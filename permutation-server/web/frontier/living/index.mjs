@@ -1,0 +1,169 @@
+// The living map (workstream 07, living/): the map shows who is doing what, and everything that moves on it stands
+// for a record. Loaded on demand with `?living=1` (app.mjs); without it nothing of this folder is fetched and the map
+// is exactly what it was.
+//
+// How it joins the map, without a line of the map's own painters changed:
+//   the model    the map asks its source for the page's records once a draw. `startLiving` stands between the two
+//                and keeps what the map was given (`map.source`), so the cast is made from the very records the map
+//                drew this frame from (living/facts.mjs → living/actors.mjs).
+//   the figures  the effects engine's `over` pass (fx/engine.mjs onPaint: inside the tile painter, after the land's
+//                props and before the hosts) paints the cast's figures in the map's world space, upright under the
+//                tilt (living/paint.mjs). At the far views the tile painter does not run and nothing is drawn here.
+//   the tags     after each picture (`map.onDraw`) the cast's tags go on the map's own upright label canvas, with the
+//                map's own tag painter (map/hostmarks.mjs paintBellTag) and the frame's no-go boxes of the HUD.
+//   the frames   while a figure moves, the map is asked for an animation frame (`tick`: the still layers are kept)
+//                about twenty times a second, and only when nothing else has painted meanwhile. With motion reduced
+//                the figures stand still and nothing is asked but one frame a second for the countdowns.
+//
+// What is on the board and why can be read back: `globalThis.__wyllsLiving` gives the cast, the record each actor
+// stands for, and what the last picture drew of it.
+import { fx } from '../fx/engine.mjs';
+import { setSmokeRule } from '../fx/idle.mjs';
+import { FS } from '../fstate.mjs';
+import { setScaffoldStages } from '../people/units.mjs';
+import { paintBellTag } from '../map/hostmarks.mjs';
+import { armUpright, disarmUpright } from '../map/tilt.mjs';
+import { castOf, evidenceOf, newTrainings } from './actors.mjs';
+import { readFacts } from './facts.mjs';
+import { playTraining } from './moments.mjs';
+import { paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
+
+/** The longest the land stands still while a figure of the cast moves, ms. */
+export const LIVING_FRAME_MS = 50;
+/** The cast is made anew from the records at most this often, ms (the records change by the second, not by the frame). */
+export const CAST_EVERY_MS = 200;
+
+/** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
+export function startLiving({ map, engine = fx, fs = FS } = {}) {
+  if (!map || typeof map.source !== 'function') return null;
+  if (map.living) return map.living;
+  const wall = () => globalThis.performance?.now?.() ?? Date.now();
+  const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
+  let warned = false;
+  const warn = e => { if (!warned) { warned = true; globalThis.console?.warn?.('living map:', e); } };
+  let model = null, cast = [], castAt = -Infinity, drawn = [], timer = null, last = 0;
+
+  // ---- the model: what the map itself was given for this draw
+  const source = map.source;
+  map.source = () => (model = source());
+  const seenTrainings = new Set(), moments = [];
+  const refresh = () => {
+    const w = wall();
+    if (w - castAt < CAST_EVERY_MS) return;
+    castAt = w;
+    try {
+      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null });
+      cast = facts ? castOf(facts) : [];
+      if (facts) trainings(facts);
+    } catch (e) { warn(e); cast = []; }
+    try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
+  };
+  /** The trainings that are news (living/actors.mjs newTrainings): each plays once at its village, when that village is drawn and in sight. */
+  function trainings(facts) {
+    // ("fresh": about three quarters of a minute of the viewer's own time, whatever the world's clock runs at)
+    const rate = Math.max(1, Number(fs.chain?.rate) || 1), tiles = map.art?.tiles ?? [];
+    // (the board is not being drawn now — a far view, a hidden page —: the news waits for it, for as long as it is fresh)
+    if (!tiles.length || hidden()) return;
+    for (const t of newTrainings(facts.trains, { now: facts.now, seen: seenTrainings, fresh: 45 * rate })) {
+      const tile = villageTile(tiles, t);
+      if (!tile || !(tile.owner >= 0 && tile.owner < 6) || (tile.lv !== undefined && tile.lv < 3)) continue;
+      const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0 });
+      moments.push({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h });
+      if (moments.length > 32) moments.shift();
+    }
+  }
+
+  // ---- the frames: another one soon, unless the map painted on its own account meanwhile (as fx/idle.mjs asks)
+  const again = st => {
+    last = wall();
+    if (timer || !globalThis.setTimeout) return;
+    const wake = () => {
+      timer = null;
+      const quiet = wall() - last;
+      if (quiet >= LIVING_FRAME_MS - 6) st.invalidate();
+      else timer = globalThis.setTimeout(wake, LIVING_FRAME_MS - quiet);
+    };
+    timer = globalThis.setTimeout(wake, LIVING_FRAME_MS);
+  };
+
+  // ---- what lies on the ground (under everything that stands), then the figures (over the land's props, before the hosts)
+  const offs = [
+    engine.onPaint('ground', (ctx, st) => {
+      refresh();
+      drawn = [];
+      return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
+    }),
+    engine.onPaint('over', (ctx, st) => {
+      const n = paintStanding(ctx, st, cast, { standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn });
+      // (a ring that fills and a figure that steps both want frames; with motion reduced neither moves)
+      if ((n || drawn.some(d => d.part === 'ring')) && st.mode === 'full' && !hidden()) again(st);
+      return n;
+    }),
+  ];
+
+  // ---- the tags, on the map's upright label canvas, after the map's own labels
+  function paintTags(v, size, lod) {
+    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;
+    const g = map.canvas?.getContext?.('2d');
+    if (!g?.setTransform) return;
+    refresh();
+    const dpr = map.dpr(), T = map.geo(v.zoom, size), { width, height } = size;
+    armUpright(g, { place: (x, y) => T.toBox((x - v.x) * v.zoom + width / 2, (y - v.y) * v.zoom + height / 2), zoom: v.zoom, ratio: dpr, scaleAt: T.flat ? null : (x, y) => T.scaleAt((y - v.y) * v.zoom + height / 2) });
+    g.save();
+    try {
+      g.setTransform(dpr * v.zoom, 0, 0, dpr * v.zoom, dpr * (width / 2 - v.x * v.zoom), dpr * (height / 2 - v.y * v.zoom));
+      const pass = map.labelPass?.(v.zoom, true) ?? null;
+      for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y } })) {
+        if (paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: 12 })) drawn.push({ id: t.id, part: 'tag', text: t.text });
+      }
+    } finally {
+      g.restore();
+      disarmUpright(g);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+  const onDraw = map.onDraw;
+  map.onDraw = (v, size, lod) => {
+    try { onDraw?.call(map, v, size, lod); }
+    finally { try { paintTags(v, size, lod); } catch (e) { warn(e); } }
+  };
+  // (a countdown on a tag is read by the second: one frame a second while a tag shows, whatever the motion setting)
+  const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;
+
+  // ---- what the map's own painters say differently while the living map is on (each is as it was without it)
+  //   the scaffold    as far along as its building is (people/units.mjs)
+  //   the smoke       no village smokes for decoration: fire and smoke say that something burns (a workshop at
+  //                   work, when the season has workshops: living/ gives that rule; until then, no smoke)
+  setScaffoldStages(true);
+  setSmokeRule(() => false);
+
+  const api = {
+    version: 1,
+    /** The cast now: one actor a record (living/actors.mjs). */
+    cast: () => cast.map(a => ({ ...a })),
+    /** The record each actor stands for. */
+    evidence: () => evidenceOf(cast),
+    /** What the last picture drew of the cast: `[{id, part: 'worker' | 'ring' | 'tag', …}]`. */
+    drawn: () => drawn.map(d => ({ ...d })),
+    /** The moments played since the page opened (the newest last): `[{kind: 'train', seq, p, q, site, unit, n, played}]`. */
+    moments: () => moments.map(m => ({ ...m })),
+    /** Take the living map off again: the map is what it was. */
+    stop() {
+      offs.forEach(f => f());
+      if (timer) globalThis.clearTimeout?.(timer);
+      if (tock) globalThis.clearInterval?.(tock);
+      timer = null;
+      setScaffoldStages(false);
+      setSmokeRule(null);
+      map.source = source; map.onDraw = onDraw;
+      delete map.living;
+      if (globalThis.__wyllsLiving === api) delete globalThis.__wyllsLiving;
+      try { if (map.canvas?.dataset) delete map.canvas.dataset.living; } catch { /* no element */ }
+      map.tick?.();
+    },
+  };
+  map.living = api;
+  globalThis.__wyllsLiving = api;
+  map.tick?.();
+  return api;
+}

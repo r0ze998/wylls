@@ -1,0 +1,68 @@
+// The living map's facts (workstream 07, living/): what the page's records say, as plain data for the cast
+// (living/actors.mjs `castOf`). Read from where the map itself reads:
+//   - the model the map drew this frame from (`model`: what `map.source()` gave it — the survey with the viewer's own
+//     board records, the public departures the page folded from the chronicle), and
+//   - the page's state (`fs`: the chain clock, the public chronicle and the life folded from it, the viewer's Holding).
+// Nothing here is new knowledge: every field is copied or computed from a record the page already holds, and what
+// the viewer may not see is cut by the cast with the survey's own level (`sight`).
+import { BELL_SECS, bellAt, bellStart } from '../clock.mjs';
+import { activeHolding } from '../fstate.mjs';
+import { marchShare } from '../map/board.mjs';
+import { scaffoldsOf } from '../map/villagework.mjs';
+
+const int = Number.isInteger;
+const clamp01 = x => Math.max(0, Math.min(1, x));
+/** TRAIN records older than this many chain seconds are not read at all (two turns). */
+const TRAIN_WINDOW = 2 * BELL_SECS;
+
+/**
+ * The facts at this moment, or null before the page knows the chain's time. `oreAt(p, q, tile)`: the terrain ore
+ * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.
+ */
+export function readFacts(fs, model, { oreAt = null } = {}) {
+  const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
+  if (!(now > 0) || genesisTs === null) return null;
+  const bell = bellAt(genesisTs, now), turnShare = clamp01((now - bellStart(genesisTs, bell)) / BELL_SECS);
+  const survey = model?.survey ?? null, board = survey?.board ?? null;
+  const viewerFaction = int(model?.viewerFaction) ? model.viewerFaction : null;
+  const sight = (p, q, tile) => { try { return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3; } catch { return 0; } };
+
+  // ---- buildings going up: the viewer's own queue (every item), other villages from the chronicle's BUILD records
+  const builds = [], work = board?.work ?? null;
+  if (work) {
+    let ore = null;
+    try { ore = oreAt?.(work.p, work.q, work.tile) ?? null; } catch { ore = null; }
+    for (const s of scaffoldsOf(work, now, { oreExtra: ore })) builds.push({ own: true, p: s.p, q: s.q, site: s.site, tile: work.tile, slot: s.slot, item: s.item, what: s.kind, queued: !!s.queued, share: s.share ?? 0, doneAt: Number(s.doneAt), faction: viewerFaction });
+  }
+  for (const [k, rec] of fs.life ?? []) {
+    const b = rec?.build;
+    if (!b || !(Number(b.doneAt) > now)) continue;
+    const [p, q, site] = String(k).split(',').map(Number);
+    if (work && p === work.p && q === work.q && site === work.site) continue;
+    const tile = fs.provinces?.get?.(`${p},${q}`)?.province?.sites?.[site];
+    // (the record has no start: the turn it was logged in began the work, to within that turn)
+    const start = bellStart(genesisTs, Number(b.bell)), doneAt = Number(b.doneAt);
+    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: b.item, what: 'build', queued: false, share: clamp01((now - start) / Math.max(60, doneAt - start)), doneAt, bell: Number(b.bell), faction: null });
+  }
+
+  // ---- the viewer's own village: troops trained and not in a host; the TRAIN records of the last two turns
+  const mine = activeHolding(fs);
+  const reserve = mine && int(mine.tile) ? { p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, faction: viewerFaction, units: Array.from(mine.reserve ?? [], (n, unit) => ({ unit, n: Number(n) || 0 })) } : null;
+  const trains = [];
+  for (const x of fs.chronicle ?? []) {
+    const r = x?.record ?? x;
+    if (r?.name !== 'TRAIN') continue;
+    const at = Number(r.done_at);
+    if (!(now - at <= TRAIN_WINDOW)) continue;
+    trains.push({ seq: String(x.seq ?? `${r.p},${r.q},${r.site},${at}`), p: Number(r.p), q: Number(r.q), site: Number(r.site), unit: Number(r.unit), n: Number(r.n), at, own: !!mine && Number(r.p) === mine.p && Number(r.q) === mine.q && Number(r.site) === mine.site });
+  }
+
+  // ---- the viewer's own hosts and marches (the board's records: only what this browser knows)
+  const hosts = (board?.hosts ?? []).map(h => ({ id: String(h.id), p: h.p, q: h.q, tile: h.tile, unit: h.unit, troops: h.troops, faction: viewerFaction, forming: !!h.forming, fromBell: h.fromBell }));
+  const marches = (board?.marches ?? []).filter(m => m.known).map(m => ({ host: String(m.host), hexes: m.hexes ?? [], departBell: m.departBell, arriveBell: m.arriveBell, arrived: !!m.arrived, share: marchShare(m, { genesisTs, now }), faction: viewerFaction }));
+
+  // ---- other nations' departures: the public DEPART records as the page folds them (origin, size, arrival turn)
+  const departures = (model?.people?.departures ?? []).map(d => ({ host: String(d.host), p: d.p, q: d.q, tile: d.tile, faction: d.faction, troops: d.troops, arriveBell: d.arriveBell }));
+
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, trains, hosts, marches, departures };
+}

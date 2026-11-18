@@ -14,7 +14,7 @@
 // them, and the page checks them only against the root. No key is made or used anywhere here.
 //
 // The story (turn T = the turn in which the page first reads the clock):
-//   T      build a farm; train 300 Spearmen; form them into a host next to the village
+//   first  build a farm; train 300 Spearmen; form them into a host next to the village — a few seconds apart (OPENING)
 //   T+1    the host that stood ready marches, sealed, to an open tile two or three hexes off (arrives T+3 or later)
 //   later  it comes home when it has rested; now and then more Spearmen are trained, another building is queued
 // The neighbours march by the world's own seeded script. Every step is tried once the world allows it and is logged
@@ -37,6 +37,8 @@ const TIP_MIN = minTipLamports(SEASON.minRevealPriorityMilli, SEASON.revealCuLim
 const FARM = 0, SPEARMAN = 0;
 /** Game seconds into a turn after which the home province has resolved the turn before (liveworld.mjs LIVE.NPC_AT, and a little). */
 const AFTER_CATCH_UP = 170;
+/** The opening's three orders, in game seconds after the world's clock began to run (at a turn of 30 wall seconds: 8, 14 and 20 seconds after the page opened). */
+export const OPENING = Object.freeze({ build: 160, train: 280, muster: 400 });
 
 /** The key of the viewer's march book in the page's storage (frontier/marchbook.mjs `bookKey`). */
 export const bookKeyOf = viewer => bookKey({ cluster: 'localnet', programId: W.PROGRAM, seasonId: W.SEASON_ID }, viewer.wallet);
@@ -57,6 +59,7 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
   const K = kernel();
   const log = [], entries = [], sent = new Map();   // host → {slot, plain, salt, ctHash, arrive}
   let t0 = null, first = null, lastTry = new Map(), timer = null;
+  const opened = { build: false, train: false, muster: false };
   const note = (s, step, r, detail = null) => { const x = { turn: s.turn, into: s.into, step, ok: !!r?.ok, ...(r?.ok ? {} : { code: r?.code ?? 'NoWorld' }), ...(detail ? { detail } : {}) }; log.push(x); say?.(x); return x; };
   /** A step is tried at most once a turn. */
   const once = (s, step) => { if (lastTry.get(step) === s.turn) return false; lastTry.set(step, s.turn); return true; };
@@ -97,10 +100,13 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
     const home = w.province(HOME.p, HOME.q), open = openTiles(home), village = s.me.tile;
     const standing = s.me.hosts.filter(h => h.state === R.ES.ROSTER && !h.pending && h.readyBell <= s.turn && h.stamina >= R.DEPART_STAMINA && !s.me.marches.some(m => m.host === h.id));
     const d = s.turn - t0;
-    // T: a farm, 300 Spearmen, a host of them next to the village
-    if (d === 0 && s.into >= 30 && once(s, 'build')) note(s, 'build', w.order('Build', { item: FARM }), { item: FARM });
-    if (d === 0 && s.into >= 150 && once(s, 'train')) note(s, 'train', w.order('Train', { unit: SPEARMAN, n: 300 }), { unit: SPEARMAN, n: 300 });
-    if (d === 0 && s.into >= 300 && once(s, 'muster')) {
+    // the opening: a farm, 300 Spearmen, a host of them next to the village — one after the other, a little apart, so a
+    // person who has just opened the page sees each of them land (game seconds since the clock began to run)
+    const since = (s.turn - first.turn) * 600 + (s.into - first.into);
+    if (!opened.build && since >= OPENING.build) { opened.build = true; note(s, 'build', w.order('Build', { item: FARM }), { item: FARM }); }
+    if (!opened.train && since >= OPENING.train) { opened.train = true; note(s, 'train', w.order('Train', { unit: SPEARMAN, n: 300 }), { unit: SPEARMAN, n: 300 }); }
+    if (!opened.muster && since >= OPENING.muster) {
+      opened.muster = true;
       const near = open.filter(t => dist(t, village) === 1);
       note(s, 'muster', near.length ? w.order('Muster', { unit: SPEARMAN, troops: 300, tile: near[0] }, HOME) : { ok: false, code: 'NoTile' }, { tile: near[0] ?? null });
     }

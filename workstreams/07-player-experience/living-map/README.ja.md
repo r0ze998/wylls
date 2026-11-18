@@ -28,8 +28,14 @@
 | LM-1d | 改善点の確定版 | 未着手 | — |
 | LM-S1 | 場面 1 の世界（台本が命令を入れる） | 実装済み・検証待ち | 下の「台本の確認」。ページでは、建設の列・控え・編成中の軍・自分の進軍（道つき）が出る |
 | LM-S2 | 場面 2 の世界（S1 の見本） | 未着手 | — |
-| LM-3 | 接続とスイッチ、俳優の台帳 | 未着手 | — |
-| LM-F1〜F11 | 事実ごとの見せ方 | 未着手 | — |
+| LM-3 | 接続とスイッチ、俳優の台帳 | 実装済み・検証待ち | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-frontier-living-actors.test.mjs'`（9 件）。`?living=1` なしでは `living/` を読み込まない（`app.mjs` の 1 か所） |
+| LM-F1 | 建設：入植者の駒 1 つ、札「農場 8:59」、足場が進み具合で 4 段 | 実装済み・検証待ち（画面はアプリ内ブラウザで確認。自動の画面試験はまだ無い） | 下の「生きた層を見る」。`__wyllsLiving.drawn()` に `worker` と `tag` |
+| LM-F2 | 訓練の入場（1 回だけ）と札「控え N」 | 実装済み・検証待ち（入場の動きは未撮影） | `__wyllsLiving.moments()` に `train` が 1 件ずつ。同じ記録で 2 度出ない（試験あり） |
+| LM-F3 | 編成：軍の足もとの輪がターンの終わりまで埋まる | 実装済み・検証待ち（画面での確認はこれから） | `__wyllsLiving.drawn()` に `ring` |
+| LM-F5 | 他国の出発：出発地に文の札（近い順に 3 つまで） | 実装済み・検証待ち（画面での確認はこれから） | 俳優に道・向きの欄が無いことは試験で固定 |
+| LM-F11 | 煙は事実だけ | 一部（生きた層では、飾りの煙を出さない。工房の煙は LM-F7 で） | — |
+| LM-F4・F6〜F10 | 自分の進軍の流れ、ターンの変わり目、工房、倉・塔・柵、隊商、国境と遠景 | 未着手 | — |
+| — | 既存の不具合の修正：建設の列の順番（`map/board.mjs villageWork`） | 実装済み・検証待ち | `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-board.test.mjs`（16 件） |
 | LM-2 | 滑らかさ：試作と決定 | 未着手 | — |
 | LM-8〜10 | カメラ・光と音・選んだときの重ね方 | 未着手 | — |
 | LM-C | 批評 → 直し → 撮り直し（2 周以上） | 未着手 | — |
@@ -46,9 +52,40 @@
 | `director.check.mjs` | 台本の確認（ブラウザなし） |
 | `run-conservative.mjs` | CI が保守的に除外している画面の試験 172 本を、鍵を拒む番人つきで 1 本ずつ流す |
 
+## 生きた層（`permutation-server/web/frontier/living/`）
+
+`?living=1` のときだけ読み込む。切れば、地図は今までどおり。
+
+| ファイル | 役目 |
+|---|---|
+| `actors.mjs` | 純粋な部品。記録 → 俳優。記録 1 件に俳優 1 つ。他国の出発の俳優には、出発地・規模・到着のターンしか無い |
+| `facts.mjs` | ページが持っている記録を、俳優の材料として読む（地図が描くのに使ったのと同じ記録） |
+| `paint.mjs` | 描き手。駒は既存のミニチュア（`people/minis.mjs`）だけを使う。働き手は、その国の「入植者」 |
+| `moments.mjs` | 1 回だけの動き（訓練した兵の入場） |
+| `index.mjs` | 地図への接続。演出エンジンの描き手として入り、札は地図の札の描き手で描く |
+
+既存の描き手に入れた継ぎ目（どれも、生きた層が入れたときだけ働く。既定は今までどおり）：
+- `people/units.mjs`：`setScaffoldStages`（足場を進み具合で 4 段に描く）
+- `fx/idle.mjs`：`setSmokeRule`（どの村から煙を出すかを決める）
+
+画面に出ているものと、その根拠は、ページのコンソールで読める：
+```
+__wyllsLiving.cast()       // 俳優の一覧
+__wyllsLiving.evidence()   // 俳優ごとの根拠の記録
+__wyllsLiving.drawn()      // 直前の絵で描いたもの（worker・ring・tag）
+__wyllsLiving.moments()    // 1 回だけの動きの履歴
+```
+
 ## 確かめ方
 
 作業ツリーの根から。
+
+**生きた層を見る**
+```
+cd permutation-gateway/screens
+node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41761 --stage holding --live --turn 30 --script --query living=1
+```
+`http://127.0.0.1:41761/start` を開き、村に寄る（ズーム 1.6 以上が見やすい）。開いて 8 秒後に農場、14 秒後に槍兵 300、20 秒後に編成、次のターンに進軍が入る。
 
 **基準の試験（CI と同じ組）**
 ```

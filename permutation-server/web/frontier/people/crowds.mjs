@@ -24,7 +24,7 @@ import { FACTION_FILL, FACTION_DARK, shade } from './avatar.mjs';
 import { paintPlayerFace } from './faces.mjs';
 import { SKIN, HAIR } from './identity.mjs';
 import { lifeAt } from './life.mjs';
-import { paintToken, routePoints, alongPath, paintRoad, scaffold, progressBadge } from './units.mjs';
+import { paintToken, routePoints, alongPath, paintRoad, scaffold, scaffoldStages, progressBadge } from './units.mjs';
 import { paintBadge } from './activity.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 
@@ -331,7 +331,9 @@ export function paintPeople(ctx, { tiles = [], zoom = 1, t = (globalThis.perform
     // (`scaffoldAt(u)`: the map says where the scaffold stands on this village; `ring` false: it draws the ring itself, upright, with its labels)
     // (`c`: the viewer's own village has a scaffold for every item of its queue; one that waits its turn is smaller and fainter)
     const { x, y, scale = 1, alpha = 1 } = scaffoldAt?.(u, c) ?? { x: u.x - RADIUS * 0.44, y: u.y + RADIUS * 0.22 };
-    standing(ctx, up?.(x, y) ?? null, x, y, () => { ctx.save(); ctx.globalAlpha *= alpha; scaffold(ctx, x, y, size * 0.9 * scale, c.queued ? 0 : t); ctx.restore(); });
+    // (the living map, living/: the building as far along as it is; an item that waits is its staked plot, at full size and strength)
+    const staged = scaffoldStages();
+    standing(ctx, up?.(x, y) ?? null, x, y, () => { ctx.save(); ctx.globalAlpha *= staged ? 1 : alpha; scaffold(ctx, x, y, size * 0.9 * (staged ? Math.max(scale, 0.86) : scale), c.queued ? 0 : t, staged ? (c.queued ? 0 : c.share ?? 0) : null); ctx.restore(); });
     if (ring && r >= PEOPLE_FULL_R) progressBadge(ctx, x - size * 0.1, y - size * 0.7, k, c.share ?? 0, c.label ?? '', { side: 'left' });
     n++;
   }

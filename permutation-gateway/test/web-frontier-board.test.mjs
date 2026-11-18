@@ -245,6 +245,13 @@ test('the village at work: its queue is serial, what it has built is read from i
   const sc = V.scaffoldsOf(h, now);
   assert.deepEqual(sc.map(c => [c.slot, c.queued, c.site]), [[0, false, 3], [1, true, 3]]);
   assert.equal(sc[1].share, 0); assert.ok(sc[0].share > 0.6);
+  // the order of the work is the order of the times, not of the record's slots: the program puts a new item in the
+  // first free slot (one a finished building left) and starts it after everything queued
+  const reused = B.villageWork({ ...h, queue: [{ doneAt: String(now + 9000), kind: 1, arg: 3 }, { doneAt: String(now + 1800), kind: 1, arg: 0 }, { doneAt: '0', kind: 0, arg: 0 }, { doneAt: '0', kind: 0, arg: 0 }] }, now);
+  assert.deepEqual(reused.queue.map(q => [q.slot, q.item]), [[1, 0], [0, 3]], 'the farm that ends first is the one being built, though it lies in the second slot');
+  assert.ok(Math.abs(reused.queue[0].share - (9000 - 1800) / 9000) < 1e-9, 'and its share is its own');
+  assert.equal(reused.queue[1].startAt, now + 1800, 'the mine waits for it');
+  assert.equal(reused.queue[1].share, 0);
   // a first copy takes 5,400 s (the card once said 3,600)
   assert.equal(B.villageWork({ tier: 0, production: [], queue: [{ doneAt: String(now + 5400), kind: 1, arg: 1 }], stores: [] }, now).queue[0].startAt, now);
   assert.equal(V.SCAFFOLD_SLOTS.length, 4, 'a stronghold\'s queue has four slots');

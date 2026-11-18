@@ -15,6 +15,7 @@
 // Run from permutation-gateway/screens:
 //   node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41760 [--stage holding] [--live] [--turn 20]
 //                                                             [--script] [--dense] [--out <folder for measurements>]
+//                                                             [--query living=1]   (what the game page opens with)
 // `--live --script`: the showcase's script gives the viewer's orders from the world's side (director.mjs), and the
 // page says so in a tag.
 // Then open http://127.0.0.1:41760/start — or http://p1.localhost:41760/start for an origin with no earlier storage.
@@ -49,10 +50,12 @@ const START_PAGE = '<!doctype html><html lang="ja"><meta charset="utf-8"><title>
 export const nokeyModule = viewer => `(${NK.init.toString()})(${JSON.stringify({ store: {}, address: viewer.wallet, name: NK.TEST_WALLET })});\n`;
 
 /** The module of /start: storage for a returning player of the keyless viewer, then the game with devWallet=off. */
-export function startModule({ lang = 'ja' } = {}) {
+export function startModule({ lang = 'ja', query = '' } = {}) {
   const values = NK.storage({ lang });
+  // (`query`: what the game page is opened with unless /start's own query says otherwise, e.g. "living=1")
   return `const values = ${JSON.stringify(values)};
 const q = new URLSearchParams(location.search);
+for (const [k, v] of new URLSearchParams(${JSON.stringify(String(query ?? ''))})) if (!q.has(k)) q.set(k, v);
 const lang = q.get('lang');
 q.delete('lang');
 if (lang === 'ja' || lang === 'en') localStorage.setItem('ps-lang', lang);
@@ -67,7 +70,7 @@ location.replace('/frontier/index.html?' + q);
  * advance, heraldWith, … as ../server.mjs gives them). `answer(req, url)` may answer a request in the fixture's place:
  * `{status?, type?, body}` or null.
  */
-export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, script = false, out = null, answer = null } = {}) {
+export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, script = false, query = '', out = null, answer = null } = {}) {
   const fixture = await startServer({ keyless: true });
   fixture.stage(stage);
   if (live) fixture.live(true, { turn });
@@ -88,7 +91,7 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
       // (the bare origin goes to /start: served at "/", the game page's relative addresses would not resolve)
       if (req.method === 'GET' && path === '/') { res.writeHead(302, { Location: '/start', 'Cache-Control': 'no-store' }); res.end(); return; }
       if (req.method === 'GET' && path === '/start') return send(res, 200, 'text/html; charset=utf-8', START_PAGE, { 'Content-Security-Policy': CSP });
-      if (req.method === 'GET' && path === '/__lm/start.mjs') return send(res, 200, 'text/javascript; charset=utf-8', startModule({ lang }));
+      if (req.method === 'GET' && path === '/__lm/start.mjs') return send(res, 200, 'text/javascript; charset=utf-8', startModule({ lang, query }));
       if (req.method === 'GET' && path === '/__lm/nokey.mjs') return send(res, 200, 'text/javascript; charset=utf-8', nokeyModule(fixture.viewer));
       // (a measurement the page hands back is kept as a file under `out`, when one was named: POST /__lm/save?name=…)
       if (req.method === 'POST' && path === '/__lm/save') {
@@ -145,7 +148,7 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = parseArgs(process.argv.slice(2));
-  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, out: typeof a.out === 'string' ? resolve(a.out) : null });
+  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, query: typeof a.query === 'string' ? a.query : '', out: typeof a.out === 'string' ? resolve(a.out) : null });
   console.log(`living-map sample world (keyless): ${world.url}/start`);
   const stop = async () => { await world.close().catch(() => {}); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
