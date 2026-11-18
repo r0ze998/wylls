@@ -1,0 +1,17 @@
+/* Living map (workstream 07): the tag of the showcase's script (director-page.mjs). Served by serve.mjs only. */
+#lm-script-tag {
+  position: fixed;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(12, 26, 23, 0.86);
+  border: 1px solid rgba(214, 180, 106, 0.55);
+  color: #f0e2bd;
+  font: 600 12px/1.4 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  white-space: nowrap;
+}

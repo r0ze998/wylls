@@ -1,0 +1,47 @@
+// Living map (workstream 07): the showcase's script against the sample world, without a browser.
+// Run from permutation-gateway/screens, under the key-refusing guard:
+//   node --import ./codex/no-key-node.mjs --test livingmap/director.check.mjs
+// (Not a CI test: the sample world's module graph names key APIs, though this path calls none — the guard proves it.)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer } from '../server.mjs';
+import { createDirector, openTiles } from './director.mjs';
+import { loadBook } from '../../../permutation-server/web/frontier/marchbook.mjs';
+import * as W from '../world.mjs';
+
+test('the script orders a farm, Spearmen, a host and a sealed march, and the world records them in that order', async () => {
+  const srv = await startServer({ keyless: true });
+  try {
+    srv.stage('holding');
+    // (a wall clock of the test's own: a turn is 20 wall seconds, stepped by hand)
+    let wall = 1_000_000;
+    const world = srv.live(true, { turn: 20, wall: () => wall });
+    const d = createDirector({ fixture: srv, every: 3_600_000 });
+    d.stop();
+    const step = (ms, n = 1) => { for (let i = 0; i < n; i++) { wall += ms; d.look(); } };
+    d.look();                      // before the clock starts: nothing
+    assert.equal(d.log.length, 0, 'nothing is ordered before the clock moves');
+    world.seen();                  // the page's first read of the season starts the clock
+    const lastSeq = world.records().at(-1)?.seq ?? -1;
+    step(500, 2 * 40 * 6);         // six turns of 20 s, looked at twice a second
+    const ok = d.log.filter(x => x.ok).map(x => x.step);
+    assert.deepEqual(ok.slice(0, 3), ['build', 'train', 'muster'], `the first turn's three orders, in order (log: ${JSON.stringify(d.log.slice(0, 6))})`);
+    const sent = d.log.find(x => x.step === 'depart' && x.ok);
+    assert.ok(sent, `a host marched (log: ${JSON.stringify(d.log)})`);
+    // the world's own records, written after the script began: BUILD (21), TRAIN (22), MUSTER (23) of the viewer's
+    // village, then the DEPART (30) of the host the script sent (the neighbours' departures are theirs, not counted)
+    const recs = world.records(lastSeq), kinds = recs.map(r => r.kind);
+    const at = k => kinds.indexOf(k), own = recs.findIndex(r => r.kind === 30 && String(r.fields.host_id) === sent.detail.host);
+    assert.ok(at(21) >= 0 && at(22) > at(21) && at(23) > at(22) && own > at(23), `BUILD, TRAIN, MUSTER, then the viewer's DEPART: ${kinds.join(' ')} (own depart at ${own})`);
+    // the book the page is handed: the page's own loader takes every entry
+    const book = d.book();
+    assert.ok(book.entries.length >= 1, 'a book entry for the march the script sent');
+    const mem = new Map([[book.key, JSON.stringify(book.entries)]]);
+    assert.equal(loadBook({ get: k => mem.get(k) ?? null }, book.key).length, book.entries.length, 'frontier/marchbook.mjs loadBook keeps every entry');
+    assert.ok(book.entries.every(e => e.state === 'landed' && e.route?.dirs?.length > 0), 'landed, with the road this browser walks');
+    // the march the script sent is revealed (here by the script's keeper step: no page is open) and arrives
+    const m = world.summary().me;
+    assert.ok(d.log.some(x => x.step === 'reveal' && x.ok) || m.marches.every(x => x.revealed), `revealed at its arrival turn (log: ${JSON.stringify(d.log.filter(x => x.step === 'reveal'))})`);
+    assert.ok(openTiles(world.province(W.HOME.p, W.HOME.q)).length > 0);
+  } finally { await srv.close(); }
+});

@@ -23,10 +23,10 @@
 |---|---|---|---|
 | LM-0 | 準備（作業ツリー、依存、基準の試験） | 実装済み・検証待ち | 下の「基準の試験」 |
 | LM-1c | 速さの基準 | 実装済み・検証待ち（機械が混んでいたので、静かなときに測り直す） | 下の「速さを測る」。`AUDIT.ja.md` 1 章と ±20% 以内か |
-| LM-1a | 試験の基準（除外された 172 本と鍵なしの画面試験） | 未着手 | — |
+| LM-1a | 試験の基準（除外された 172 本） | 実装済み・検証待ち。基準：163 本が合格、9 本は鍵の操作を断られて失敗（もともと鍵を使う試験）。鍵なしの画面試験は、Chromium を起動する了承を待っている | 下の「除外された試験」。`data/base-conservative.json` と同じ結果か |
 | LM-1b | 実地の監査（導線ごと） | 作業中 | — |
 | LM-1d | 改善点の確定版 | 未着手 | — |
-| LM-S1 | 場面 1 の世界（台本が命令を入れる） | 未着手 | — |
+| LM-S1 | 場面 1 の世界（台本が命令を入れる） | 実装済み・検証待ち | 下の「台本の確認」。ページでは、建設の列・控え・編成中の軍・自分の進軍（道つき）が出る |
 | LM-S2 | 場面 2 の世界（S1 の見本） | 未着手 | — |
 | LM-3 | 接続とスイッチ、俳優の台帳 | 未着手 | — |
 | LM-F1〜F11 | 事実ごとの見せ方 | 未着手 | — |
@@ -41,6 +41,10 @@
 | `serve.mjs` | 鍵を使わない見本の世界を、ふつうのブラウザで開けるようにする。試験用のウォレット（鍵なし・署名を断る）をページに渡し、`/start` で開く。`--live` で動き続ける世界、`--dense` で込んだ世界、`--out` で計測の保存先 |
 | `dense-world.mjs` | 込んだ世界（第 2・第 3 輪の全州に村）。計測用 |
 | `frames-page.mjs` | ページの中で動く、コマ時間の計測（`/__lm/frames.mjs` として配られる） |
+| `director.mjs` | 見本の台本。動き続ける見本の世界に、村の持ち主の命令（建設・訓練・編成・進軍）を世界の側から入れる。署名はしない。進軍の道は、ページ自身の形式の控え（進軍の帳面）として渡す |
+| `director-page.mjs`・`director.css` | 台本のページ側。帳面の控えを受け取り、「見本の再生」の札を出す |
+| `director.check.mjs` | 台本の確認（ブラウザなし） |
+| `run-conservative.mjs` | CI が保守的に除外している画面の試験 172 本を、鍵を拒む番人つきで 1 本ずつ流す |
 
 ## 確かめ方
 
@@ -52,6 +56,23 @@ scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'
 node scripts/ci/scan-node-key-tests.mjs --check
 ```
 基準の SHA では 693 件が合格、失敗 0（2026-11-18）。
+
+**除外された試験（地図の試験の多くはここ）**
+```
+node permutation-gateway/screens/livingmap/run-conservative.mjs --known workstreams/07-player-experience/living-map/data/base-conservative.json
+```
+基準で落ちる 9 本（鍵を使う試験）以外が落ちたら、終了コード 1。
+
+**台本の確認**
+```
+cd permutation-gateway/screens
+node --import ./codex/no-key-node.mjs --test livingmap/director.check.mjs
+```
+動く形で見るには：
+```
+node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41761 --stage holding --live --turn 30 --script
+```
+`http://127.0.0.1:41761/start` を開く。1 ターン 30 秒。最初のターンに農場・槍兵 300・編成、次のターンに進軍が入る。台本の記録は `/__lm/director.json`。
 
 **見本の世界を開く**
 ```

@@ -14,7 +14,9 @@
 //
 // Run from permutation-gateway/screens:
 //   node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41760 [--stage holding] [--live] [--turn 20]
-//                                                             [--dense] [--out <folder for measurements>]
+//                                                             [--script] [--dense] [--out <folder for measurements>]
+// `--live --script`: the showcase's script gives the viewer's orders from the world's side (director.mjs), and the
+// page says so in a tag.
 // Then open http://127.0.0.1:41760/start — or http://p1.localhost:41760/start for an origin with no earlier storage.
 // A query on /start is kept (e.g. /start?lang=en&probe=2).
 import { createServer, request } from 'node:http';
@@ -25,6 +27,7 @@ import { startServer, CSP } from '../server.mjs';
 import * as NK from '../ws07/nokey-page.mjs';
 import { HOME } from '../world.mjs';
 import { denseWorld } from './dense-world.mjs';
+import { createDirector } from './director.mjs';
 
 /** `--name value` and bare `--flag` arguments as an object. */
 export function parseArgs(argv) {
@@ -64,12 +67,14 @@ location.replace('/frontier/index.html?' + q);
  * advance, heraldWith, … as ../server.mjs gives them). `answer(req, url)` may answer a request in the fixture's place:
  * `{status?, type?, body}` or null.
  */
-export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, out = null, answer = null } = {}) {
+export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, script = false, out = null, answer = null } = {}) {
   const fixture = await startServer({ keyless: true });
   fixture.stage(stage);
   if (live) fixture.live(true, { turn });
   // (`dense`: a crowded still world for measuring — every site of rings 2 and 3 held, the viewer's home kept as it is)
   if (dense) { fixture.openRings(4); fixture.heraldWith(denseWorld({ keep: [HOME] })); }
+  // (`script`: the showcase's script gives the viewer's orders from the world's side — director.mjs; needs `live`)
+  const director = script && live ? createDirector({ fixture }) : null;
   const inner = new URL(fixture.url);
   const send = (res, status, type, body, extra = {}) => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(body); };
   const fetchInner = path => fetch(new URL(path, inner));
@@ -96,13 +101,18 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
         await writeFile(join(out, `${name}.json`), text);
         return send(res, 200, 'application/json', JSON.stringify({ ok: true, name }));
       }
+      // (the showcase's script: the page's helper, its tag's style, the march book entries and the script's log)
+      if (director && req.method === 'GET' && path === '/__lm/director-page.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./director-page.mjs', import.meta.url)));
+      if (director && req.method === 'GET' && path === '/__lm/director.css') return send(res, 200, 'text/css; charset=utf-8', await readFile(new URL('./director.css', import.meta.url)));
+      if (director && req.method === 'GET' && path === '/__lm/book.json') return send(res, 200, 'application/json', JSON.stringify(director.book()));
+      if (director && req.method === 'GET' && path === '/__lm/director.json') return send(res, 200, 'application/json', JSON.stringify({ log: director.log }));
       // (the frame stopwatch a person or a tool runs in the page: frames-page.mjs)
       if (req.method === 'GET' && path === '/__lm/frames.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./frames-page.mjs', import.meta.url)));
       if (req.method === 'GET' && (path === '/' || path === '/frontier' || path === '/frontier/' || path.endsWith('.html'))) {
         const r = await fetchInner(path + url.search);
         let body = await r.text();
         // (a page with the game's entry gets the key guard and the test wallet first; any other page is passed as it is)
-        if (r.ok && body.includes(ENTRY)) body = body.replace(ENTRY, `<script type="module" src="/__lm/nokey.mjs"></script>\n${ENTRY}`);
+        if (r.ok && body.includes(ENTRY)) body = body.replace(ENTRY, `<script type="module" src="/__lm/nokey.mjs"></script>\n${director ? '<script type="module" src="/__lm/director-page.mjs"></script>\n' : ''}${ENTRY}`);
         const headers = {};
         for (const h of ['content-type', 'content-security-policy', 'referrer-policy', 'x-content-type-options', 'cache-control']) if (r.headers.get(h)) headers[h] = r.headers.get(h);
         res.writeHead(r.status, headers); res.end(body);
@@ -128,13 +138,14 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
     url: `http://127.0.0.1:${at}`,
     port: at,
     fixture,
-    close: async () => { await new Promise(r => { front.closeAllConnections?.(); front.close(r); }); await fixture.close(); },
+    director,
+    close: async () => { director?.stop(); await new Promise(r => { front.closeAllConnections?.(); front.close(r); }); await fixture.close(); },
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = parseArgs(process.argv.slice(2));
-  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, out: typeof a.out === 'string' ? resolve(a.out) : null });
+  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, out: typeof a.out === 'string' ? resolve(a.out) : null });
   console.log(`living-map sample world (keyless): ${world.url}/start`);
   const stop = async () => { await world.close().catch(() => {}); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
