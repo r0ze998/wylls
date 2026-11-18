@@ -191,7 +191,9 @@ export function playLedger(engine, lines, { u = null, spotOf = () => null, stand
 }
 
 /** A building done: how long the moment is (seconds), and the shares of it the yard's dust, the light's way and its shine take. */
-export const RAISED = Object.freeze({ dur: 1.7, dust: [0, 0.5], fly: [0.14, 0.6], shine: [0.56, 1] });
+// (the dust begins a moment after the page's own flash, which would wash it out; the light is large enough to be
+// followed at the distance the page opens at: the third critique round's close pictures showed neither)
+export const RAISED = Object.freeze({ dur: 1.9, dust: [0.06, 0.62], fly: [0.2, 0.62], shine: [0.58, 1] });
 /**
  * Play a building's completion at the yard it was built in: `plot` `{x, y, s}` (the scaffold's foot and its size,
  * world px), `spot` (makerSpot of the building itself, or null where the village's picture has none): the yard's
@@ -205,12 +207,16 @@ export function playRaised(engine, { plot = null, spot = null, standAt = () => n
     // (motion reduced: the page's own caption says it; nothing flies)
     if (s.mode !== 'full') return;
     const k = s.k, kd = span(k, RAISED.dust[0], RAISED.dust[1]);
-    if (kd < 1) {
+    if (kd > 0 && kd < 1) {
       ctx.save();
-      for (let i = 0; i < 7; i++) {
-        const side = i % 2 ? 1 : -1, out = S * (0.16 + 0.34 * h01(i)) * outCubic(kd), up = S * (0.05 + 0.2 * h01(i + 9)) * kd;
-        ctx.fillStyle = `rgba(222,206,172,${(0.62 * (1 - kd) ** 1.6).toFixed(3)})`;
-        ctx.beginPath(); ctx.ellipse?.(plot.x + side * (S * 0.1 + out), plot.y - S * 0.04 - up, S * (0.1 + 0.16 * kd), S * (0.06 + 0.09 * kd), 0, 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 10; i++) {
+        const side = i % 2 ? 1 : -1, out = S * (0.2 + 0.5 * h01(i)) * outCubic(kd), up = S * (0.06 + 0.34 * h01(i + 9)) * kd;
+        const x = plot.x + side * (S * 0.1 + out), y = plot.y - S * 0.04 - up, rx = S * (0.13 + 0.2 * kd), a = (1 - kd) ** 1.3;
+        // (a puff has a shaded underside: pale dust alone is lost on pale ground)
+        ctx.fillStyle = `rgba(120,96,62,${(0.34 * a).toFixed(3)})`;
+        ctx.beginPath(); ctx.ellipse?.(x, y + rx * 0.22, rx, rx * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(232,218,186,${(0.8 * a).toFixed(3)})`;
+        ctx.beginPath(); ctx.ellipse?.(x, y, rx, rx * 0.62, 0, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
@@ -220,10 +226,13 @@ export function playRaised(engine, { plot = null, spot = null, standAt = () => n
     const kf = span(k, RAISED.fly[0], RAISED.fly[1]);
     if (kf > 0 && kf < 1) {
       ctx.save();
-      for (let i = 6; i >= 0; i--) {
-        const p = along(Math.max(0, kf - i * 0.035));
-        ctx.fillStyle = i ? `rgba(243,213,138,${(0.5 * (1 - i / 7)).toFixed(3)})` : '#fff6d6';
-        ctx.beginPath(); ctx.arc(p.x, p.y, (i ? 2.2 : 3.2) * s.px * (1 - i * 0.09), 0, Math.PI * 2); ctx.fill();
+      const head = along(kf);
+      ctx.fillStyle = 'rgba(243,213,138,.4)';
+      ctx.beginPath(); ctx.arc(head.x, head.y, 11 * s.px, 0, Math.PI * 2); ctx.fill();
+      for (let i = 9; i >= 0; i--) {
+        const p = along(Math.max(0, kf - i * 0.03));
+        ctx.fillStyle = i ? `rgba(243,213,138,${(0.62 * (1 - i / 10)).toFixed(3)})` : '#fffbe6';
+        ctx.beginPath(); ctx.arc(p.x, p.y, (i ? 3.6 : 4.8) * s.px * (1 - i * 0.07), 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
