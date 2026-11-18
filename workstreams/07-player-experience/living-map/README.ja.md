@@ -17,7 +17,7 @@
 | `RENDERER-DECISION.ja.md` | 描画方式の決定（作り直さない）と、その数値 |
 | `CRITIQUE.ja.md` | 批評 → 直し → 撮り直しの記録（周ごと）。`shots/` に写真 |
 | `FIRST-LOOK-SHEET.ja.md` | 初めて見る人に見せる用紙（写真 3 枚と 4 問）。まだ誰にも見せていない |
-| `CHECKPOINT-1.ja.html` | 節目①の資料（写真つきのページ）。見本のサーバーを動かして `http://127.0.0.1:41766/__lm/notes/CHECKPOINT-1.ja.html` で開く（ファイルのまま開くと、アプリの表示では写真が出ない） |
+| `CHECKPOINT-1.ja.html` | 節目①の資料（写真つきのページ）。見本のサーバーを動かして `http://p1.localhost:41766/__lm/notes/CHECKPOINT-1.ja.html` で開く（ファイルのまま開くと、アプリの表示では写真が出ない） |
 | `PLAN.ja.md` | 計画（第 2 版）の写しと、進めるうちに変えた点 |
 | `VERIFY.ja.md` | 検証の手引き（未作成。それまでは下の「確かめ方」） |
 
