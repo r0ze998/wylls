@@ -25,7 +25,7 @@ import { setSmokeRule } from '../fx/idle.mjs';
 import { FS } from '../fstate.mjs';
 import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
-import { armUpright, disarmUpright } from '../map/tilt.mjs';
+import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setWorkshopPlace } from '../map/village.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
 import { paintAfar } from './afar.mjs';
@@ -34,7 +34,7 @@ import { readFacts, turnNow } from './facts.mjs';
 import { FORGE_PLACE } from './forge.mjs';
 import { mountLight } from './light.mjs';
 import { playTraining } from './moments.mjs';
-import { paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
+import { figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
 export const LIVING_FRAME_MS = 50;
@@ -42,6 +42,8 @@ export const LIVING_FRAME_MS = 50;
 export const CAST_EVERY_MS = 200;
 /** From afar a moving mark is drawn again this often, ms. */
 export const FAR_FRAME_MS = 500;
+/** A tag moved farther than this from where it belongs (screen px beyond its own gap) is tied to it by a line. */
+export const LEADER_FROM = 12;
 
 /** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
 export function startLiving({ map, engine = fx, fs = FS } = {}) {
@@ -138,6 +140,15 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   };
 
   // ---- the tags, on the map's upright label canvas, after the map's own labels
+  // (they are placed with the SAME label pass the map placed its own words with this frame — the villages' plates,
+  // the hosts' tags —, so a tag of the cast stands clear of them and not only of the HUD: the pass the map makes for
+  // its frame is kept as it is handed out; a frame that made none gets a fresh one, which knows the HUD alone)
+  const labelPassWas = Object.prototype.hasOwnProperty.call(map, 'labelPass') ? map.labelPass : null;
+  let framePass = null;
+  if (typeof map.labelPass === 'function') {
+    const make = map.labelPass;
+    map.labelPass = function (z, screen = true) { const pass = make.call(this, z, screen); if (screen) framePass = { pass, z }; return pass; };
+  }
   function paintTags(v, size, lod) {
     if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;
     const g = map.canvas?.getContext?.('2d');
@@ -148,9 +159,28 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     g.save();
     try {
       g.setTransform(dpr * v.zoom, 0, 0, dpr * v.zoom, dpr * (width / 2 - v.x * v.zoom), dpr * (height / 2 - v.y * v.zoom));
-      const pass = map.labelPass?.(v.zoom, true) ?? null;
+      const kept = framePass;
+      framePass = null;
+      const pass = (kept && kept.z === v.zoom ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;
+      framePass = null;   // (the fresh pass, if one was made here, is not the next frame's)
+      // (no tag is laid over a figure of the cast: their boxes are taken before any tag is placed)
+      const tiles = map.art?.tiles ?? [], tokens = map.art?.tokens ?? [];
+      for (const b of figureBoxes(cast, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });
       for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens: map.art?.tokens ?? [], bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null })) {
-        if (paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: 12 })) drawn.push({ id: t.id, part: 'tag', text: t.text });
+        const box = paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: t.size ?? 12 });
+        if (!box) continue;
+        // a tag that had to stand away from what it names (another label had the place) is tied to it by a thin line
+        const k = 1 / v.zoom, nx = Math.max(box.x, Math.min(box.x + box.w, t.x)), ny = Math.max(box.y, Math.min(box.y + box.h, t.y));
+        const away = Math.hypot(nx - t.x, ny - t.y) > ((t.gap ?? 8) + LEADER_FROM) * k;
+        if (away) upright(g, t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, () => {
+          g.save();
+          g.lineCap = 'round';
+          g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(nx, ny); g.stroke();
+          g.strokeStyle = 'rgba(201,162,74,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(nx, ny); g.stroke();
+          g.fillStyle = 'rgba(201,162,74,.95)'; g.beginPath(); g.arc(t.x, t.y, 2 * k, 0, Math.PI * 2); g.fill();
+          g.restore();
+        });
+        drawn.push({ id: t.id, part: 'tag', text: t.text, ...(away ? { led: true } : {}) });
       }
     } finally {
       g.restore();
@@ -224,6 +254,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setWorkshopPlace(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;
+      if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;
       delete map.living;
       if (globalThis.__wyllsLiving === api) delete globalThis.__wyllsLiving;
       try { if (map.canvas?.dataset) delete map.canvas.dataset.living; } catch { /* no element */ }

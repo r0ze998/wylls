@@ -218,13 +218,17 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
 export const buildName = a => BUILDINGS[buildItemOf(a.item)?.resource] ?? '';
 /** A seal's line: the page's own sentence for a host on the road whose destination is sealed (people/activity.mjs). */
 export const sealText = a => activityText({ kind: 'depart', faction: a.faction ?? 6, until: a.arriveBell, host: a.evidence?.host ?? null, n: a.troops }, null);
-/** A caravan's line: what it carries most of, and the turn it arrives (every part is a sentence the page already says). */
-export function cartText(a) {
+/**
+ * A caravan's line: what it carries most of, and the turn it arrives (every part is a sentence the page already
+ * says). `named`: with the word for what it is before them (said from close; from the default view the cart itself
+ * says that, and the line is shorter by it). A cart with nothing to say of its load or its arrival is always named.
+ */
+export function cartText(a, { named = true } = {}) {
   let best = -1;
   (a.cargo ?? []).forEach((n, i) => { if (n > 0 && (best < 0 || n > a.cargo[best])) best = i; });
   const load = best >= 0 ? `${RESOURCES[RESOURCE_ORDER[best]] ?? ''} ${fmtNum(a.cargo[best])}`.trim() : '';
   const arrive = Number.isInteger(a.arriveBell) ? L`ターン ${fmtNum(a.arriveBell)} に到着` : '';
-  return [S1_WORDS.caravan(), load, arrive].filter(Boolean).join(' · ');
+  return [named || (!load && !arrive) ? S1_WORDS.caravan() : '', load, arrive].filter(Boolean).join(' · ');
 }
 /**
  * A building's line: its name and the turn it is done in ("農場 · ターン 44 に完成"); in that turn itself, the time
@@ -252,6 +256,25 @@ export function workshopText(a) {
 }
 /** At most this many seals are told in words in one picture (the nearest to its middle): the rest keep their mark. */
 export const SEAL_TAGS = 3;
+/** From this many screen px of hex radius the lesser lines are said too (an item that waits its turn, a workshop at full speed). */
+export const DETAIL_R = 66;
+
+/**
+ * Where the cast's figures stand, as boxes on the armed label canvas `g` (world px, each with the ground point it
+ * stands on: `{ax, ay, x, y, w, h}`): what a tag keeps clear of (the label pass's `block`), so that no line is laid
+ * over the figure it names.
+ */
+export function figureBoxes(cast, { tiles = [], zoom = 1, g = null, tokens = [] } = {}) {
+  const out = [];
+  if (RADIUS * zoom < PEOPLE_MIN_R) return out;
+  const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y); out.push({ ax: x, ay: y, x: x - (w * k) / 2, y: y - h * k, w: w * k, h: h * k }); };
+  for (const a of cast) {
+    if (a.kind === 'reserve') for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) box(s.x, s.y, s.h);
+    else if (a.kind === 'build' && a.worker) { const at = workerSpot(tiles, a, zoom); if (at) box(at.x, at.y, at.h); }
+    else if (a.kind === 'cart' && a.hexes?.length > 1) { const p = pointOn(cartRoute(a, tiles), a); box(p.x, p.y, RADIUS * 0.56, RADIUS * 1.3); }
+  }
+  return out;
+}
 
 /**
  * The tags of the cast at `zoom`: `[{id, x, y, text, anchor, gap, place}]`, world px. `g` is the armed label canvas (the
@@ -268,31 +291,41 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
   // that names something IN a village's picture is hung there)
   const stood = (ax, ay, x, y) => { const m = standAt(ax, ay); return m ? { x: x + m.sh * (y - ay), y: ay + m.vs * (y - ay) } : { x, y }; };
   if (RADIUS * zoom < PEOPLE_FULL_R) return out;
+  // (the lines that are not needed to read the board at a glance are said from this close: an item that waits, a
+  // workshop at full speed — its fire and its smoke say that much from any distance)
+  const close = RADIUS * zoom >= DETAIL_R;
   const seals = [];
   for (const a of cast) {
     if (a.kind === 'build') {
+      if (a.queued && !close) continue;
       const at = workerSpot(tiles, a, zoom);
       if (!at) continue;
       const text = a.queued ? queuedText(a) : buildText(a, bell);
       if (!text) continue;
-      // above the ring that floats over the scaffold (map/plates.mjs: the ring is 13 screen px across its metal)
+      // the one being built: above the ring that floats over its scaffold (map/plates.mjs: the ring is 13 screen px
+      // across its metal). One that waits: a smaller line under its staked plot, so the two do not stand on each other
       const ring = { x: at.scaffold.x, y: at.scaffold.y - at.scaffold.rise * rowScale(g, at.tile.x, at.tile.y) };
-      out.push({ id: a.id, x: ring.x, y: ring.y, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 17, place: 'above' });
+      if (a.queued) out.push({ id: a.id, x: at.scaffold.x, y: at.scaffold.y + RADIUS * 0.12 * at.scaffold.scale, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 2, place: 'below', size: 10.5 });
+      else out.push({ id: a.id, x: ring.x, y: ring.y, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 17, place: 'above' });
     } else if (a.kind === 'workshop') {
+      if (a.state === 'full' && !close) continue;
       const u = villageTile(tiles, a.place);
       if (!u || !u.hero) continue;
       // under the forge's foot, which is a point of the village's own upright picture
       const f = forgeAt(u), p = stood(f.cx, f.cy, f.foot.x, f.foot.y + f.U * 0.1);
       out.push({ id: a.id, x: p.x, y: p.y, text: workshopText(a), anchor: { x: u.x, y: u.y }, gap: 3, place: 'below' });
     } else if (a.kind === 'reserve') {
-      // under each of its figures: how many of that kind wait (the figure says which kind)
-      for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) out.push({ id: `${a.id}:${s.unit}`, x: s.x, y: s.y + RADIUS * 0.05, text: L`控え ${fmtNum(s.n)}`, anchor: { x: s.x, y: s.y }, gap: 2, place: 'below' });
+      // one line under the row of its figures: how many of each kind wait, in the order the figures stand
+      const spots = reserveSpots(tiles, a, zoom, tokens) ?? [];
+      if (!spots.length) continue;
+      const row = spots.slice().sort((p, q) => p.x - q.x), mid = { x: (row[0].x + row[row.length - 1].x) / 2, y: row[0].y };
+      out.push({ id: a.id, x: mid.x, y: mid.y + RADIUS * 0.05, text: L`控え ${row.map(s => fmtNum(s.n)).join(' · ')}`, anchor: mid, gap: 2, place: 'below', size: 11 });
     } else if (a.kind === 'seal') {
       const p = placePoint(a.place);
       if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });
     } else if (a.kind === 'cart' && a.hexes?.length > 1) {
       const p = pointOn(cartRoute(a, tiles), a);
-      out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above' });
+      out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a, { named: close }), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above' });
     }
   }
   for (const { a, p } of seals.sort((x, y) => x.d - y.d).slice(0, SEAL_TAGS)) {
