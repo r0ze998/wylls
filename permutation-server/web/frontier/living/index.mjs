@@ -151,25 +151,31 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // there some seconds later (the third critique round's captures). It is told the same way here, once, on the
   // page's own bus, so the very same effects play)
   let marching = null, ownDepartAt = -Infinity;
+  // (the kinds of the viewer's own hosts, as the board's records last said them: a host that has marched out may be
+  // gone from the roster the page reads by the time its march is seen)
+  const kinds = new Map();
   const pageDepart = a => { if (a?.name === 'Depart' && !String(a.id ?? '').startsWith('living:')) ownDepartAt = wall(); };
   const offDeparts = ['action:busy', 'action:sent', 'march:sealed'].map(type => busOn(type, pageDepart));
-  const tellSealed = a => {
+  const tellSealed = (a, unit) => {
     try {
       const first = a.hexes[0], last = a.hexes[a.hexes.length - 1], from = locate(first.q, first.r), to = locate(last.q, last.r);
-      busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit: a.unit,...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
+      busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit, ...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
         tile: { p: from.p, q: from.q, tile: from.idx }, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
       return true;
     } catch (e) { warn(e); return false; }
   };
   function departures(facts) {
+    for (const h of facts.hosts ?? []) if (Number.isInteger(h.unit)) kinds.set(String(h.id), h.unit);
+    if (kinds.size > 256) kinds.delete(kinds.keys().next().value);
     const now = new Set(cast.filter(a => a.kind === 'march' && a.own).map(a => a.id));
     // (the first look after the page opened: a march already on the road is no news)
     if (marching) for (const a of cast) {
       if (a.kind !== 'march' || !a.own || marching.has(a.id) || !(a.hexes?.length > 1)) continue;
-      const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell, known = Number.isInteger(a.unit);
-      // (a host whose kind the page's records do not say: the column would be a guess — nothing is played)
+      const unit = Number.isInteger(a.unit) ? a.unit : kinds.get(String(a.evidence?.host)) ?? null;
+      const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell, known = Number.isInteger(unit);
+      // (a host whose kind the page's records never said: the column would be a guess — nothing is played)
       if (own || !fresh || !known || hidden() || seen?.lod !== 'tile') { note({ kind: 'sealed', id: a.id, played: false, by: own ? 'page' : !fresh ? 'late' : !known ? 'kind unknown' : 'not in view' }); continue; }
-      note({ kind: 'sealed', id: a.id, played: tellSealed(a), by: 'living' });
+      note({ kind: 'sealed', id: a.id, unit, played: tellSealed(a, unit), by: 'living' });
     }
     marching = now;
   }
