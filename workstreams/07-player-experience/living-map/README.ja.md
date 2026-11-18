@@ -42,9 +42,11 @@
 | LM-F4・F6・F8 | 自分の進軍の流れの印、ターンの変わり目（封が開く）、倉の中身の段 | 未着手（S1 の絵では、ターンの変わり目に戦いの再生が既にある。足りない所を 2 周目の批評で見極める） | — |
 | — | 既存の不具合の修正：建設の列の順番（`map/board.mjs villageWork`） | 実装済み・検証待ち | `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-board.test.mjs`（16 件） |
 | LM-2 | 滑らかさ：大きな画面のキャッシュ | 実装済み・検証待ち。決定は `RENDERER-DECISION.ja.md`（作り直さない。上限を機械の記憶に合わせる）。寄り引きの引っかかりは未着手 | `?living=1&cache=default` と `?living=1` を、同じ窓で続けて測る（下の「速さを測る」）。`data/ab-player-2056x1200-*.json` と同じ向きの差が出るか。`scripts/ci/node-keyfree.sh permutation-gateway 'test/web-frontier-living-budget.test.mjs'`（5 件） |
-| LM-9 | 光：ターンの終盤に琥珀色、変わり目に朝の光（案。`?light=0` で消せる） | 実装済み・検証待ち（画面で色の変化を確認。朝の光の動きは未撮影）。音は未着手 | `document.querySelector('.living-dusk')` の不透明度が、ターンの 6 割までは 0、終わりで約 0.55 |
-| LM-8・LM-10 | カメラ、選んだときの重ね方 | 未着手 | — |
-| LM-C | 批評 → 直し → 撮り直し（2 周以上） | 未着手 | — |
+| LM-9 | 光：ターンの終盤に琥珀色、変わり目に朝の光（案。`?light=0` で消せる） | 実装済み・検証待ち（画面で色の変化を確認。朝の光の動きは未撮影） | `document.querySelector('.living-dusk')` の不透明度が、ターンの 6 割までは 0、終わりで約 0.55 |
+| LM-9 | 音：工房の槌（火花と同じ拍）と火の低い音、足場の木槌、荷車の車輪と軸のきしみ。描かれているものだけ・近景だけ・画面の中央ほど大きく・左右の位置つき。録音は使わず、その場で合成。消音と「最初の操作まで無音」は、ページの音のスイッチに従う。`?sound=0` で消せる | 実装済み・検証待ち（消音のまま、鳴った回数で確認。耳では未確認：節目①でオーナーに聞いてもらう。CC0 の録音との聞き比べは未着手） | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-frontier-living-sound.test.mjs'`（7 件）。ページで地図を 1 回押したあと `__wyllsLiving.sound()`：`context` が `running`、工房が見えていれば `played.clink` が 1 秒に 0.8 回ずつ増える |
+| — | 札の整理：地図が自分の名札を置いたのと同じ台帳で札を置く（村の名札・軍の札に重ならない）。駒の上に札を置かない。離れて置かれた札は細い線で結ぶ。既定の距離では、要るものだけ | 実装済み・検証待ち（画面で確認） | `__wyllsLiving.drawn()` の `tag` に、離れて置かれたものは `led: true` |
+| LM-8・LM-10 | カメラ、選んだときの重ね方 | 未着手（「村へ戻る」印・届く範囲・塔の見張る範囲は、今の地図に既にある） | — |
+| LM-C | 批評 → 直し → 撮り直し（2 周以上） | 2 周目の写真を撮影済み（`shots/round2/` 16 枚。S1 の絵、変更前との比較つき）。点検役の批評を `CRITIQUE.ja.md` に記録する | — |
 
 ## 道具（`permutation-gateway/screens/livingmap/`）
 
@@ -53,6 +55,7 @@
 | `serve.mjs` | 鍵を使わない見本の世界を、ふつうのブラウザで開けるようにする。試験用のウォレット（鍵なし・署名を断る）をページに渡し、`/start` で開く。`--live` で動き続ける世界、`--dense` で込んだ世界、`--out` で計測の保存先 |
 | `dense-world.mjs` | 込んだ世界（第 2・第 3 輪の全州に村）。計測用 |
 | `frames-page.mjs` | ページの中で動く、コマ時間の計測（`/__lm/frames.mjs` として配られる） |
+| `check-page.mjs` | ページの中で動く、俳優の決まりの点検（`/__lm/check.mjs`）。コンソールで `const { check } = await import('/__lm/check.mjs'); check()`。描かれたものに俳優がいるか（`orphan`）、俳優が根拠の記録を名指ししているか（`noEvidence`）、他国の出発に余計な欄が無いか（`sealExtra`）、見えていない土地に他人の俳優がいないか（`hiddenLand`）。2026-11-19：見本の世界（`--script --s1`）の近景・中距離・世界図で `ok: true` |
 | `director.mjs` | 見本の台本。動き続ける見本の世界に、村の持ち主の命令（建設・訓練・編成・進軍）を世界の側から入れる。署名はしない。進軍の道は、ページ自身の形式の控え（進軍の帳面）として渡す |
 | `director-page.mjs`・`director.css` | 台本のページ側。帳面の控えを受け取り、「見本の再生」の札を出す |
 | `director.check.mjs` | 台本の確認（ブラウザなし） |
@@ -71,6 +74,7 @@
 | `workshop.mjs` | 純粋な部品（ほかを何も読み込まない）。村の工房が、ある秒にどの速さで動いているかを、規則の精算（`Holding::settle`）と同じ手順で求める |
 | `forge.mjs` | 工房の火・火花・煙の描き手。村の絵の中の工房の位置（`map/village.mjs workshopSpots`）に重ねる |
 | `afar.mjs` | 遠景の描き手。中距離と世界図で、同じ俳優を小さな印として同じ場所に描く |
+| `sound.mjs` | 何が聞こえるか（描かれたものから決める純粋な部品）と、音の合成（ブラウザの中だけ） |
 | `carts.mjs` | 純粋な部品。隊商の道と、いまの位置（記録された歩み） |
 | `moments.mjs` | 1 回だけの動き（訓練した兵の入場） |
 | `index.mjs` | 地図への接続。演出エンジンの描き手として入り、札は地図の札の描き手で描く |

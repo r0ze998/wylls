@@ -124,6 +124,8 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
       if (director && req.method === 'GET' && path === '/__lm/director.json') return send(res, 200, 'application/json', JSON.stringify({ log: director.log }));
       // (the frame stopwatch a person or a tool runs in the page: frames-page.mjs)
       if (req.method === 'GET' && path === '/__lm/frames.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./frames-page.mjs', import.meta.url)));
+      // (the cast's rules, asked of the page itself: check-page.mjs)
+      if (req.method === 'GET' && path === '/__lm/check.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./check-page.mjs', import.meta.url)));
       if (req.method === 'GET' && (path === '/' || path === '/frontier' || path === '/frontier/' || path.endsWith('.html'))) {
         const r = await fetchInner(path + url.search);
         let body = await r.text();
