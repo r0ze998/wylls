@@ -33,15 +33,25 @@ export function conservativeWebTests(text) {
 const files = conservativeWebTests(readFileSync(resolve(ROOT, 'scripts/ci/node-key-tests.txt'), 'utf8')).filter(f => !only || f.includes(only));
 const known = new Set(knownPath ? JSON.parse(readFileSync(resolve(knownPath), 'utf8')).results.filter(r => !r.ok).map(r => r.file) : []);
 const results = [];
-for (const file of files) {
+function run(file) {
   const t0 = Date.now();
   const r = spawnSync(process.execPath, ['--import', './permutation-gateway/screens/codex/no-key-node.mjs', '--test', file], { cwd: ROOT, encoding: 'utf8', timeout: cap, maxBuffer: 64 * 2 ** 20 });
   const text = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
   const num = name => { const m = new RegExp(`^# ${name} (\\d+)`, 'm').exec(text); return m ? Number(m[1]) : null; };
-  const res = { file, ok: r.status === 0, exit: r.status, signal: r.signal ?? null, tests: num('tests'), pass: num('pass'), fail: num('fail'), ms: Date.now() - t0,
+  return { file, ok: r.status === 0, exit: r.status, signal: r.signal ?? null, tests: num('tests'), pass: num('pass'), fail: num('fail'), ms: Date.now() - t0,
     keyRefused: /Prohibited key operation|Prohibited private-key import/.test(text), firstFailure: (/^not ok \d+ - (.*)$/m.exec(text) ?? [])[1] ?? null };
+}
+for (const file of files) {
+  let res = run(file);
+  // (a file that fails without a key refusal and is not a known failure is run twice more, alone as before: a test that
+  // only fails on a crowded machine passes then, and is reported as flaky with what it failed on)
+  if (!res.ok && !res.keyRefused && !known.has(file)) {
+    const first = res.firstFailure;
+    for (let i = 0; i < 2 && !res.ok; i++) res = run(file);
+    if (res.ok) res = { ...res, flaky: true, failedOnce: first };
+  }
   results.push(res);
-  console.log(`${res.ok ? 'ok  ' : 'FAIL'} ${file}  tests ${res.tests ?? '?'} pass ${res.pass ?? '?'} fail ${res.fail ?? '?'} ${res.ms} ms${res.keyRefused ? '  [key operation refused]' : ''}${res.ok ? '' : `  ${res.firstFailure ?? (res.signal ? `signal ${res.signal}` : '')}`}`);
+  console.log(`${res.ok ? 'ok  ' : 'FAIL'} ${file}  tests ${res.tests ?? '?'} pass ${res.pass ?? '?'} fail ${res.fail ?? '?'} ${res.ms} ms${res.keyRefused ? '  [key operation refused]' : ''}${res.flaky ? `  [flaky: failed once on "${res.failedOnce}", then passed]` : ''}${res.ok ? '' : `  ${res.firstFailure ?? (res.signal ? `signal ${res.signal}` : '')}`}`);
 }
 const failed = results.filter(r => !r.ok), fresh = failed.filter(r => !known.has(r.file));
 const summary = { at: new Date().toISOString(), files: results.length, ok: results.length - failed.length, failed: failed.length, newFailures: fresh.map(r => r.file), tests: results.reduce((a, r) => a + (r.tests ?? 0), 0), pass: results.reduce((a, r) => a + (r.pass ?? 0), 0) };

@@ -24,7 +24,9 @@ import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
 import { armUpright, disarmUpright } from '../map/tilt.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
-import { readFacts } from './facts.mjs';
+import { cacheBudget, machineNow } from './budget.mjs';
+import { readFacts, turnNow } from './facts.mjs';
+import { mountLight } from './light.mjs';
 import { playTraining } from './moments.mjs';
 import { paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
 
@@ -130,12 +132,33 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // (a countdown on a tag is read by the second: one frame a second while a tag shows, whatever the motion setting)
   const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;
 
+  // ---- the light on the table: the time left in the turn (living/light.mjs; a proposal: `?light=0` leaves it out)
+  let lightOn = true;
+  try { lightOn = new URLSearchParams(globalThis.location?.search ?? '').get('light') !== '0'; } catch { lightOn = true; }
+  const light = lightOn ? mountLight(globalThis.document, map.stage?.parentElement ?? null, { still: () => engine.motionLevel?.() !== 'full' }) : null;
+  let lightBell = null;
+  const lightTick = light ? globalThis.setInterval?.(() => {
+    if (hidden()) return;
+    const t = turnNow(fs);
+    if (!t) return;
+    light.set(t.turnShare);
+    if (lightBell !== null && t.bell > lightBell) light.dawn();
+    lightBell = t.bell;
+  }, 250) ?? null : null;
+
   // ---- what the map's own painters say differently while the living map is on (each is as it was without it)
   //   the scaffold    as far along as its building is (people/units.mjs)
   //   the smoke       no village smokes for decoration: fire and smoke say that something burns (a workshop at
   //                   work, when the season has workshops: living/ gives that rule; until then, no smoke)
   setScaffoldStages(true);
   setSmokeRule(() => false);
+  //   the kept pictures   as large as this machine's memory allows (living/budget.mjs), so that a large window does
+  //                       not paint the whole land on every frame. `?cache=default` keeps the map's own caps (for
+  //                       measuring one against the other)
+  let budget = { still: null, apron: null };
+  try { if (new URLSearchParams(globalThis.location?.search ?? '').get('cache') !== 'default') budget = cacheBudget(machineNow()); } catch { /* no address */ }
+  if (budget.still) map.stillMax = budget.still;
+  if (budget.apron) map.apronMax = budget.apron;
 
   const api = {
     version: 1,
@@ -145,6 +168,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     evidence: () => evidenceOf(cast),
     /** What the last picture drew of the cast: `[{id, part: 'worker' | 'ring' | 'tag', …}]`. */
     drawn: () => drawn.map(d => ({ ...d })),
+    /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */
+    budget: () => ({ ...budget }),
     /** The moments played since the page opened (the newest last): `[{kind: 'train', seq, p, q, site, unit, n, played}]`. */
     moments: () => moments.map(m => ({ ...m })),
     /** Take the living map off again: the map is what it was. */
@@ -152,9 +177,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       offs.forEach(f => f());
       if (timer) globalThis.clearTimeout?.(timer);
       if (tock) globalThis.clearInterval?.(tock);
+      if (lightTick) globalThis.clearInterval?.(lightTick);
+      light?.remove();
       timer = null;
       setScaffoldStages(false);
       setSmokeRule(null);
+      delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;
       delete map.living;
       if (globalThis.__wyllsLiving === api) delete globalThis.__wyllsLiving;

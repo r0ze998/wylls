@@ -2262,7 +2262,8 @@ export class FrontierMap {
     const px = dpr * view.zoom;
     // (the margin gives way on a very large canvas; below a quarter of it an apron is not worth its pixels)
     let M = APRON.margin;
-    while (M >= APRON.margin / 4 && (W + 2 * M) * (H + 2 * M) > APRON.pixels) M = Math.floor(M / 2);
+    // (`apronMax`, `stillMax` below: a page may give this map larger caps than the defaults on a machine that has the memory — living/budget.mjs)
+    while (M >= APRON.margin / 4 && (W + 2 * M) * (H + 2 * M) > (this.apronMax ?? APRON.pixels)) M = Math.floor(M / 2);
     if (M < APRON.margin / 4 || !(px > 0)) { this.apron = null; return null; }
     let a = this.apron;
     const scale = a ? px / a.px : 1;
@@ -2308,7 +2309,7 @@ export class FrontierMap {
    */
   stamped(ctx, name, key, W, H, dpr, paint) {
     let slot = this[name];
-    if (W * H > STILL_MAX_PIXELS) { this[name] = null; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx); return; }
+    if (W * H > (this.stillMax ?? STILL_MAX_PIXELS)) { this[name] = null; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx); return; }
     if (!slot || slot.cv.width !== W || slot.cv.height !== H) {
       const cv = spareCanvas(this.canvas.ownerDocument, W, H), g = cv?.getContext?.('2d');
       slot = this[name] = g ? { cv, g, key: null } : null;
@@ -3464,7 +3465,7 @@ export class FrontierMap {
    */
   paintLayered(ctx, tiles, opts, world, now, under) {
     const W = this.ground.width, H = this.ground.height;
-    if (W * H > STILL_MAX_PIXELS) { this.layers = null; return null; }
+    if (W * H > (this.stillMax ?? STILL_MAX_PIXELS)) { this.layers = null; return null; }
     const L = this.layers ??= { key: null, at: 0 };
     for (const n of ['ground', 'props']) {
       if (L[n]?.cv.width === W && L[n].cv.height === H) continue;

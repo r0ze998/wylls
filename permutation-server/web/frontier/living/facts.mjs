@@ -15,6 +15,14 @@ const clamp01 = x => Math.max(0, Math.min(1, x));
 /** TRAIN records older than this many chain seconds are not read at all (two turns). */
 const TRAIN_WINDOW = 2 * BELL_SECS;
 
+/** The turn now and how far it has run: `{bell, turnShare}` by the chain's clock, or null before the page knows the chain's time. */
+export function turnNow(fs) {
+  const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
+  if (!(now > 0) || genesisTs === null) return null;
+  const bell = bellAt(genesisTs, now);
+  return { bell, turnShare: clamp01((now - bellStart(genesisTs, bell)) / BELL_SECS) };
+}
+
 /**
  * The facts at this moment, or null before the page knows the chain's time. `oreAt(p, q, tile)`: the terrain ore
  * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.

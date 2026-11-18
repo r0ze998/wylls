@@ -36,8 +36,9 @@
 | LM-F11 | 煙は事実だけ | 一部（生きた層では、飾りの煙を出さない。工房の煙は LM-F7 で） | — |
 | LM-F4・F6〜F10 | 自分の進軍の流れ、ターンの変わり目、工房、倉・塔・柵、隊商、国境と遠景 | 未着手 | — |
 | — | 既存の不具合の修正：建設の列の順番（`map/board.mjs villageWork`） | 実装済み・検証待ち | `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-board.test.mjs`（16 件） |
-| LM-2 | 滑らかさ：試作と決定 | 未着手 | — |
-| LM-8〜10 | カメラ・光と音・選んだときの重ね方 | 未着手 | — |
+| LM-2 | 滑らかさ：大きな画面のキャッシュ | 実装済み・検証待ち。決定は `RENDERER-DECISION.ja.md`（作り直さない。上限を機械の記憶に合わせる）。寄り引きの引っかかりは未着手 | `?living=1&cache=default` と `?living=1` を、同じ窓で続けて測る（下の「速さを測る」）。`data/ab-player-2056x1200-*.json` と同じ向きの差が出るか。`scripts/ci/node-keyfree.sh permutation-gateway 'test/web-frontier-living-budget.test.mjs'`（5 件） |
+| LM-9 | 光：ターンの終盤に琥珀色、変わり目に朝の光（案。`?light=0` で消せる） | 実装済み・検証待ち（画面で色の変化を確認。朝の光の動きは未撮影）。音は未着手 | `document.querySelector('.living-dusk')` の不透明度が、ターンの 6 割までは 0、終わりで約 0.55 |
+| LM-8・LM-10 | カメラ、選んだときの重ね方 | 未着手 | — |
 | LM-C | 批評 → 直し → 撮り直し（2 周以上） | 未着手 | — |
 
 ## 道具（`permutation-gateway/screens/livingmap/`）
@@ -63,10 +64,15 @@
 | `paint.mjs` | 描き手。駒は既存のミニチュア（`people/minis.mjs`）だけを使う。働き手は、その国の「入植者」 |
 | `moments.mjs` | 1 回だけの動き（訓練した兵の入場） |
 | `index.mjs` | 地図への接続。演出エンジンの描き手として入り、札は地図の札の描き手で描く |
+| `budget.mjs` | 地図が取っておく絵の大きさの上限を、機械の記憶に合わせて決める（純粋な部品） |
+| `light.mjs`・`living.css` | 卓の灯りでターンの残りを伝える（案） |
 
 既存の描き手に入れた継ぎ目（どれも、生きた層が入れたときだけ働く。既定は今までどおり）：
 - `people/units.mjs`：`setScaffoldStages`（足場を進み具合で 4 段に描く）
 - `fx/idle.mjs`：`setSmokeRule`（どの村から煙を出すかを決める）
+- `map/fmap.mjs`：`stillMax`・`apronMax`（取っておく絵の大きさの上限を、地図ごとに差し替える。3 か所）
+
+試験についての注意：機械が混んでいると、時間に頼る試験が一度だけ落ちることがある（2026-11-19 に `web-frontier-marches.test.mjs` が 1 回。単独では 2 回とも合格）。`run-conservative.mjs` は、基準に無い失敗を 2 回まで流し直し、通れば「flaky」と書く。
 
 画面に出ているものと、その根拠は、ページのコンソールで読める：
 ```
