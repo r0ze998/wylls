@@ -156,7 +156,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const tellSealed = a => {
     try {
       const first = a.hexes[0], last = a.hexes[a.hexes.length - 1], from = locate(first.q, first.r), to = locate(last.q, last.r);
-      busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit: Number.isInteger(a.unit) ? a.unit : 0, ...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
+      busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit: a.unit,...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
         tile: { p: from.p, q: from.q, tile: from.idx }, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
       return true;
     } catch (e) { warn(e); return false; }
@@ -166,8 +166,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     // (the first look after the page opened: a march already on the road is no news)
     if (marching) for (const a of cast) {
       if (a.kind !== 'march' || !a.own || marching.has(a.id) || !(a.hexes?.length > 1)) continue;
-      const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell;
-      if (own || !fresh || hidden() || seen?.lod !== 'tile') { note({ kind: 'sealed', id: a.id, played: false, by: own ? 'page' : fresh ? 'not in view' : 'late' }); continue; }
+      const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell, known = Number.isInteger(a.unit);
+      // (a host whose kind the page's records do not say: the column would be a guess — nothing is played)
+      if (own || !fresh || !known || hidden() || seen?.lod !== 'tile') { note({ kind: 'sealed', id: a.id, played: false, by: own ? 'page' : !fresh ? 'late' : !known ? 'kind unknown' : 'not in view' }); continue; }
       note({ kind: 'sealed', id: a.id, played: tellSealed(a), by: 'living' });
     }
     marching = now;

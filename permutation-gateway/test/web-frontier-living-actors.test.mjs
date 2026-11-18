@@ -109,6 +109,11 @@ test('the viewer\'s own march is a march, never also a seal; a march that has ar
     departures: [{ host: '7', p: 2, q: 0, tile: 7, faction: 0, troops: 600, arriveBell: BELL + 1 }] });
   assert.deepEqual(cast.map(a => a.id), ['march:7']);
   assert.equal(cast[0].hexes.length, 3);
+  // the marching host's own kind is carried when the record says it (the column that sets off is of that kind);
+  // a record that does not say it gives none, never a guess
+  assert.equal(cast[0].unit, null);
+  const [horse] = castOf({ ...base, marches: [{ host: '7', unit: 3, hexes, departBell: BELL, arriveBell: BELL + 2, share: 0, arrived: false, faction: 0 }] });
+  assert.equal(horse.unit, 3);
 });
 
 test('a host that is forming fills its ring through the turn before it stands; a formed host is no actor', () => {

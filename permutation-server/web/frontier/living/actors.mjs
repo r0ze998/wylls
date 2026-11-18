@@ -90,7 +90,7 @@ export function castOf(facts = {}) {
   }
   for (const m of facts.marches ?? []) {
     if (m.arrived || !(m.hexes?.length > 1)) continue;
-    out.push({ id: `march:${m.host}`, kind: 'march', own: true, faction: m.faction ?? null, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
+    out.push({ id: `march:${m.host}`, kind: 'march', own: true, faction: m.faction ?? null, unit: Number.isInteger(m.unit) ? m.unit : null, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
       evidence: { record: 'marchbook+Holding.transit', host: String(m.host), arriveBell: m.arriveBell } });
   }
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
