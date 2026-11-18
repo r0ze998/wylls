@@ -422,12 +422,15 @@ function scaffoldAt(ctx, x, y, s, t, stage) {
     ctx.restore();
     return;
   }
-  // the walls: a course a stage
+  // the walls: a course a stage, in fresh plaster (paler than the trodden ground they stand on: the second critique
+  // round could not tell the frame from the field)
   const wall = s * 0.1 * stage;
-  ctx.fillStyle = '#c9b48a'; ctx.strokeStyle = INK; ctx.lineWidth = s * 0.025;
+  ctx.fillStyle = '#f1e7cb'; ctx.strokeStyle = INK; ctx.lineWidth = s * 0.03;
   ctx.fillRect(x - s * 0.3, y - wall, s * 0.6, wall); ctx.strokeRect(x - s * 0.3, y - wall, s * 0.6, wall);
   ctx.strokeStyle = 'rgba(60,40,20,.5)'; ctx.lineWidth = s * 0.012;
   for (let i = 1; i < stage; i++) { ctx.beginPath(); ctx.moveTo(x - s * 0.3, y - s * 0.1 * i); ctx.lineTo(x + s * 0.3, y - s * 0.1 * i); ctx.stroke(); }
+  // (the door's opening, from the second course: a house, not a box)
+  if (stage >= 2) { ctx.fillStyle = 'rgba(46,34,22,.82)'; ctx.fillRect(x - s * 0.05, y - s * 0.16, s * 0.1, s * 0.16); }
   // poles and planks: higher as the walls rise (each over a dark line, so the frame reads on pale ground: the first
   // critique round took it for a fence)
   const top = s * (stage === 1 ? 0.42 : 0.62);

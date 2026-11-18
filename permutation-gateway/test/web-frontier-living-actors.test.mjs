@@ -16,7 +16,7 @@ test('a building in the viewer\'s queue is one actor with one worker; one that w
   ] });
   assert.deepEqual(cast.map(a => a.id), ['build:2,0,3:0', 'build:2,0,3:1']);
   const [first, second] = cast;
-  assert.equal(first.worker, true); assert.equal(first.stage, 1); assert.equal(first.left, 1500);
+  assert.equal(first.worker, true); assert.equal(first.stage, 2); assert.equal(first.left, 1500);
   assert.deepEqual(first.evidence, { record: 'Holding.queue', slot: 0, doneAt: NOW + 1500 });
   assert.equal(second.worker, false); assert.equal(second.share, 0); assert.equal(second.stage, 0);
 });
@@ -51,8 +51,33 @@ test('the viewer\'s own workshops are one actor that says how fast they run and 
   assert.deepEqual(castOf({ ...base, workshop: { ...w, state: 'burning' } }), [], 'a state the cast does not know is not shown');
 });
 
+test('a threat at the gates is one actor a village: who stands there, how many, and where each is seen — nothing about where anyone goes', () => {
+  const threat = { ...village, stances: true, by: [{ faction: 2, troops: 300, x: 910, y: -340 }, { faction: 2, troops: 200, x: 850, y: -300 }, { faction: 5, troops: 400, x: 930, y: -360 }] };
+  const [a] = castOf({ ...base, viewerFaction: 0, threats: [threat] });
+  assert.equal(a.id, 'threat:2,0,3'); assert.equal(a.kind, 'threat'); assert.equal(a.own, true);
+  assert.deepEqual(a.factions, [2, 5]);
+  assert.equal(a.troops, 900);
+  assert.deepEqual(a.at, [{ x: 910, y: -340, faction: 2, troops: 300 }, { x: 850, y: -300, faction: 2, troops: 200 }, { x: 930, y: -360, faction: 5, troops: 400 }]);
+  assert.deepEqual(a.evidence, { record: 'Province.entries+nations.json', hosts: 3 });
+  assert.deepEqual(Object.keys(a).sort(), ['at', 'evidence', 'faction', 'factions', 'id', 'kind', 'own', 'place', 'troops'], 'no road, no heading, no arrival');
+  // a season without stances names only the hosts' own record; no hosts, no actor
+  assert.equal(castOf({ ...base, threats: [{ ...threat, stances: false }] })[0].evidence.record, 'Province.entries');
+  assert.deepEqual(castOf({ ...base, threats: [{ ...village, by: [] }] }), []);
+});
+
+test('from afar the armies are a count a province and a nation: one actor a province with hosts, and nothing more precise', () => {
+  const cast = castOf({ ...base, hostsAfar: [{ p: 2, q: 0, counts: [3, 0, 1, 0, 0, 0], bell: 41 }, { p: 1, q: 1, counts: [0, 0, 0, 0, 0, 0], bell: 41 }, { p: 2, q: -1, counts: [0, 2], bell: 40 }] });
+  assert.deepEqual(cast.map(a => a.id), ['hosts:2,-1', 'hosts:2,0']);
+  const a = cast.find(x => x.id === 'hosts:2,0');
+  assert.deepEqual(a, { id: 'hosts:2,0', kind: 'hosts', own: false, faction: null, place: { p: 2, q: 0, tile: null }, counts: [3, 0, 1, 0, 0, 0], evidence: { record: 'overview', bell: 41 } });
+  assert.deepEqual(cast.find(x => x.id === 'hosts:2,-1').counts, [0, 2, 0, 0, 0, 0], 'always six nations');
+});
+
 test('the scaffold\'s stages follow the share of the time gone', () => {
-  assert.deepEqual([0, 0.24, 0.25, 0.5, 0.75, 0.99, 1, 2, -1].map(buildStage), [0, 0, 1, 2, 3, 3, 3, 3, 0]);
+  // (a building being built is never the staked plot, stage 0: that is the look of an item that waits its turn)
+  assert.deepEqual([0, 0.24, 0.25, 0.34, 0.5, 0.67, 0.99, 1, 2, -1].map(buildStage), [1, 1, 1, 2, 2, 3, 3, 3, 3, 1]);
+  const [waits] = castOf({ ...base, builds: [{ own: true, ...village, slot: 1, item: 2, queued: true, share: 0.9, doneAt: NOW + 6000, faction: 0 }] });
+  assert.equal(waits.stage, 0, 'whatever share its record carries');
   assert.equal(BUILD_STAGES, 4);
 });
 

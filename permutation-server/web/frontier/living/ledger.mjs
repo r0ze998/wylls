@@ -1,0 +1,60 @@
+// The living map's turn ledger (workstream 07, living/): what the viewer's own village made in a turn, counted from
+// what the page saw its stores do.
+//
+// A village's stores grow by the second (holding.rs: an accrual a store), not by the turn: nothing is carried
+// anywhere when a turn changes, and nothing here says so. But a turn is the game's own beat, and what a village made
+// in the one that just ended is a true number: the sum of what each store grew by while that turn ran. The ledger is
+// given the stores once a second or so and keeps that sum, a turn at a time:
+//   - only growth is counted (a store that fell — the workshop's ore, a store spent on an order — made nothing);
+//   - a jump between two different records is not growth (an order landed: the record was written anew), so the
+//     samples of one record are only compared with samples of the same record;
+//   - a turn the page did not watch from its start is not told at all (half a turn's sum would be read as a poor turn).
+// Pure: a function of the samples it is given.
+
+/** A turn whose first sample came later than this many seconds after it began was not watched whole. */
+export const WATCHED_FROM = 12;
+/** How many turns the ledger keeps. */
+const KEEP = 4;
+
+/**
+ * `sample(bell, into, key, values)`: the stores now — `bell` the turn, `into` seconds since it began, `key` what names
+ * the record the stores are read from (it changes when an order rewrites the record), `values` thousandths by store.
+ * `turn(bell)`: `{whole, gains: [thousandths by store]}` for a turn, or null for one never sampled.
+ */
+export function createLedger() {
+  let last = null;
+  const turns = new Map();
+  return {
+    sample(bell, into, key, values) {
+      if (!Number.isInteger(bell) || !Array.isArray(values)) return;
+      let t = turns.get(bell);
+      if (!t) {
+        t = { whole: Number(into) <= WATCHED_FROM, gains: values.map(() => 0) };
+        turns.set(bell, t);
+        for (const b of [...turns.keys()]) if (b < bell - KEEP) turns.delete(b);
+      }
+      // (the same record, the same turn or the one before it — a sample across the turn's change belongs to the new
+      // turn only by the second or so since the last one: it is counted there)
+      if (last && last.key === key && last.values.length === values.length && (last.bell === bell || last.bell === bell - 1)) {
+        values.forEach((v, i) => { const d = Number(v) - last.values[i]; if (d > 0) t.gains[i] += d; });
+      }
+      last = { bell, key, values: values.map(Number) };
+    },
+    turn(bell) { const t = turns.get(bell); return t ? { whole: t.whole, gains: [...t.gains] } : null; },
+  };
+}
+
+/**
+ * What to tell of a turn's gains (`gains`: thousandths by store; `order`: the stores' names by index): the stores
+ * that made at least a tenth of a unit, the largest first, at most `most` of them — `[{store, resource, n}]`, `n` in
+ * whole units below ten to one decimal (a workshop's 0.7 arms a turn is not nothing).
+ */
+export function ledgerLines(gains, order, { most = 4 } = {}) {
+  const out = [];
+  (gains ?? []).forEach((g, i) => {
+    const units = Number(g) / 1000;
+    if (!(units >= 0.1) || !order?.[i]) return;
+    out.push({ store: i, resource: order[i], n: units >= 10 ? Math.floor(units) : Math.floor(units * 10) / 10 });
+  });
+  return out.sort((a, b) => b.n - a.n || a.store - b.store).slice(0, most);
+}

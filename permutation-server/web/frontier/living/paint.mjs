@@ -10,8 +10,8 @@
 // A painter draws what it is given: which actors there are is the cast's business, not the painter's.
 import { FLATTEN, RADIUS } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER } from '../fi18n.mjs';
-import { buildItemOf } from '../fland.mjs';
+import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER, factionName, unitCount } from '../fi18n.mjs';
+import { UNIT_ORDER, buildItemOf } from '../fland.mjs';
 import { span } from '../hud/hud.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { placePoint } from '../map/opening.mjs';
@@ -23,7 +23,7 @@ import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
 import { pointOn, routePoints } from './carts.mjs';
-import { forgeAt, paintForge } from './forge.mjs';
+import { FORGE_WARN, forgeAt, paintForge } from './forge.mjs';
 import { gateOf } from './moments.mjs';
 
 /** A worker stands this far to the right of its scaffold and this far in front of it (shares of the scaffold's size), and is this tall (shares of a host's token). */
@@ -100,7 +100,8 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     if (!u || !u.hero || !inView(st, u.x, u.y, RADIUS * 4)) continue;
     const did = paintForge(ctx, st, a, u, { standAt }), mouth = forgeAt(u).mouth;
     drawn?.push({ id: a.id, part: 'forge', state: a.state, bps: a.bps, x: mouth.x, y: mouth.y, q: u.q, r: u.r, ...did });
-    if (did.fire) n++;
+    // (a fire moves; so does the sign over a forge that is held back)
+    if (did.fire || did.warn) n++;
   }
   // the reserve: the troops trained and not in a host stand before the gate, one figure a kind (they stand: nothing
   // here says they drill)
@@ -150,6 +151,38 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
 export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   let n = 0;
+  // the yard the reserve stands in: trodden earth under its row (they wait here; a host on the board has a ring and a flag)
+  for (const a of cast) {
+    if (a.kind !== 'reserve') continue;
+    const spots = reserveSpots(st.tiles, a, st.zoom, tokens) ?? [];
+    if (!spots.length || !inView(st, spots[0].x, spots[0].y, RADIUS * 2)) continue;
+    const xs = spots.map(s => s.x), x0 = Math.min(...xs), x1 = Math.max(...xs), cx = (x0 + x1) / 2, cy = spots[0].y + RADIUS * 0.02;
+    ctx.save();
+    ctx.fillStyle = 'rgba(150,118,72,.5)';
+    ctx.beginPath(); ctx.ellipse?.(cx, cy, (x1 - x0) / 2 + RADIUS * 0.34, RADIUS * 0.17, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(88,64,34,.5)'; ctx.lineWidth = 1.2 * st.px; ctx.setLineDash?.([4 * st.px, 4 * st.px]);
+    ctx.beginPath(); ctx.ellipse?.(cx, cy, (x1 - x0) / 2 + RADIUS * 0.34, RADIUS * 0.17, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash?.([]);
+    ctx.restore();
+  }
+  // a threat at the gates: a red ring under each host of a nation at war that stands by the viewer's own village
+  // (it beats slowly; with motion reduced it stands)
+  for (const a of cast) {
+    if (a.kind !== 'threat') continue;
+    const beat = st.mode === 'full' ? 0.5 + 0.5 * Math.sin(st.t * 3.2) : 0.6;
+    for (const t of a.at ?? []) {
+      if (!inView(st, t.x, t.y, RADIUS * 2)) continue;
+      const rx = RADIUS * (0.44 + 0.05 * beat), ry = rx * FLATTEN, cy = t.y + RADIUS * 0.02;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(40,8,6,.6)'; ctx.lineWidth = 5.4 * st.px;
+      ctx.beginPath(); ctx.ellipse?.(t.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(226,74,52,${(0.62 + 0.36 * beat).toFixed(3)})`; ctx.lineWidth = 2.8 * st.px;
+      ctx.beginPath(); ctx.ellipse?.(t.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    drawn?.push({ id: a.id, part: 'threat', hosts: (a.at ?? []).length, troops: a.troops });
+    n++;
+  }
   for (const a of cast) {
     if (a.kind !== 'forming') continue;
     const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(a.id.slice('forming:'.length)));
@@ -228,8 +261,13 @@ export function cartText(a, { named = true } = {}) {
   (a.cargo ?? []).forEach((n, i) => { if (n > 0 && (best < 0 || n > a.cargo[best])) best = i; });
   const load = best >= 0 ? `${RESOURCES[RESOURCE_ORDER[best]] ?? ''} ${fmtNum(a.cargo[best])}`.trim() : '';
   const arrive = Number.isInteger(a.arriveBell) ? L`ターン ${fmtNum(a.arriveBell)} に到着` : '';
-  return [named || (!load && !arrive) ? S1_WORDS.caravan() : '', load, arrive].filter(Boolean).join(' · ');
+  // (where it goes: the viewer's own village by its name, any other village as a village, a storehouse as one)
+  const dest = a.to?.name || (a.to?.kind === 'vault' ? S1_WORDS.vault() : a.to?.kind === 'village' ? L`村` : '');
+  const what = load && dest ? `${load} → ${dest}` : load || (dest ? `→ ${dest}` : '');
+  return [named || (!what && !arrive) ? S1_WORDS.caravan() : '', what, arrive].filter(Boolean).join(' · ');
 }
+/** The colour of a threat at the gates: its rings on the ground and its tag's edge. */
+export const THREAT_COLOUR = '#e24a34';
 /**
  * A building's line: its name and the turn it is done in ("農場 · ターン 44 に完成"); in that turn itself, the time
  * left to the second. `bell`: the turn now. A march's tag speaks in turns: so does this.
@@ -313,13 +351,21 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       if (!u || !u.hero) continue;
       // under the forge's foot, which is a point of the village's own upright picture
       const f = forgeAt(u), p = stood(f.cx, f.cy, f.foot.x, f.foot.y + f.U * 0.1);
-      out.push({ id: a.id, x: p.x, y: p.y, text: workshopText(a), anchor: { x: u.x, y: u.y }, gap: 3, place: 'below' });
+      // (held back: the tag's edge is the colour of the sign over the forge's roof)
+      out.push({ id: a.id, x: p.x, y: p.y, text: workshopText(a), anchor: { x: u.x, y: u.y }, gap: 3, place: 'below', ...(FORGE_WARN[a.state] ? { accent: FORGE_WARN[a.state] } : {}) });
     } else if (a.kind === 'reserve') {
-      // one line under the row of its figures: how many of each kind wait, in the order the figures stand
-      const spots = reserveSpots(tiles, a, zoom, tokens) ?? [];
-      if (!spots.length) continue;
-      const row = spots.slice().sort((p, q) => p.x - q.x), mid = { x: (row[0].x + row[row.length - 1].x) / 2, y: row[0].y };
-      out.push({ id: a.id, x: mid.x, y: mid.y + RADIUS * 0.05, text: L`控え ${row.map(s => fmtNum(s.n)).join(' · ')}`, anchor: mid, gap: 2, place: 'below', size: 11 });
+      // under each of its figures: what it is and how many of them wait in the village (「槍兵 600」: the page's own
+      // words for a unit and its count). The second critique round could not tell which number was whose
+      for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) {
+        out.push({ id: a.id, x: s.x, y: s.y + RADIUS * 0.05, text: unitCount(UNIT_ORDER[s.unit], s.n), anchor: { x: s.x, y: s.y }, gap: 2, place: 'below', size: 10.5 });
+      }
+    } else if (a.kind === 'threat') {
+      const u = villageTile(tiles, a.place);
+      if (!u) continue;
+      // under the village's gate, in the colour of an alarm: who stands at the gates and how many (the page's own word for it)
+      const g = gateOf(u), who = (a.factions ?? []).map(f => factionName(f)).filter(Boolean);
+      const names = who.length > 1 ? L`${who[0]}と${who[1]}` : who[0] ?? '';
+      out.push({ id: a.id, x: g.x, y: g.y + RADIUS * 0.62, text: [L`来襲の恐れ`, `${names} ${fmtNum(a.troops)}`.trim()].filter(Boolean).join(' · '), anchor: { x: u.x, y: u.y }, gap: 2, place: 'below', accent: THREAT_COLOUR });
     } else if (a.kind === 'seal') {
       const p = placePoint(a.place);
       if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });

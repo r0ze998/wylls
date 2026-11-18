@@ -20,9 +20,13 @@ const key = p => `${p.p},${p.q},${p.site ?? `t${p.tile}`}`;
 
 /** The survey level from which another player's living things show (map/survey.mjs L3: in sight). */
 export const SIGHT = 3;
-/** How a scaffold stands by the share of the building's time gone: staked, framed, walled, roofed. */
+/**
+ * How a scaffold stands: 0 a staked plot (an item that waits its turn), then the three stages of a building being
+ * built by the share of its time gone — its first course, its walls, its roof's timbers. A building being built is
+ * never at 0 (people/crowds.mjs BUILDING_FROM: the same rule for the picture).
+ */
 export const BUILD_STAGES = 4;
-export const buildStage = share => Math.min(BUILD_STAGES - 1, Math.floor(clamp01(share) * BUILD_STAGES));
+export const buildStage = share => Math.min(BUILD_STAGES - 1, 1 + Math.floor(clamp01(share) * (BUILD_STAGES - 1)));
 
 /** The fields an actor of another nation's departure has: all of them, and no other (a test holds this list). */
 export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'troops', 'arriveBell', 'evidence']);
@@ -39,8 +43,12 @@ export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *   hosts        [{id, p, q, tile, unit, troops, faction, forming, fromBell}] — the viewer's own
  *   marches      [{host, hexes, departBell, arriveBell, share, arrived, faction}] — the viewer's own, known to this browser
  *   departures   [{host, p, q, tile, faction, troops, arriveBell}] — public DEPART records of others
- *   carts        [{key, ownerTag, seq, own, faction, cargo, hexes, secs, depart, arriveTs, arriveBell}] — caravans on the road
+ *   carts        [{key, ownerTag, seq, own, faction, cargo, hexes, secs, depart, arriveTs, arriveBell, to}] — caravans on the road
  *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
+ *   threats      [{p, q, site, tile, by: [{faction, troops, x, y}], stances}] — hosts of a nation at war that the
+ *                viewer sees standing at the gates of the viewer's own village (living/facts.mjs)
+ *   hostsAfar    [{p, q, counts: [6], bell}] — how many hosts of each nation stand in a province the viewer sees
+ *                (the rings' public overviews)
  * Returns the actors, own first, in a stable order.
  */
 export function castOf(facts = {}) {
@@ -53,7 +61,7 @@ export function castOf(facts = {}) {
     out.push({
       id: `build:${key(b)}:${b.slot ?? 0}`, kind: 'build', own: !!b.own, faction: b.faction ?? null,
       place: { p: b.p, q: b.q, site: b.site, tile: b.tile ?? null }, slot: b.slot ?? 0, item: b.item ?? null, queued: !!b.queued,
-      share, stage: buildStage(share), left: Number(b.doneAt) - now, doneAt: Number(b.doneAt),
+      share, stage: b.queued ? 0 : buildStage(share), left: Number(b.doneAt) - now, doneAt: Number(b.doneAt),
       // (the turn it is done in, and for an item that waits its place in the line: 1 is next)
       doneBell: Number.isInteger(b.doneBell) ? b.doneBell : null, order: b.queued && Number.isInteger(b.order) ? b.order : 0,
       // (one figure at the one scaffold that is being worked on: an item that waits its turn has a staked plot and nobody at it)
@@ -99,7 +107,26 @@ export function castOf(facts = {}) {
     if (at.done) continue;                                                    // arrived: its goods are in the stores, the cart is gone
     out.push({ id: `cart:${c.key}`, kind: 'cart', own: !!c.own, faction: c.faction ?? null, cargo: [...(c.cargo ?? [])], hexes: c.hexes.map(h => ({ q: h.q, r: h.r })), k: at.k, f: at.f,
       marks: turnMarks(c.secs, c.depart, facts.genesisTs ?? 0), arriveBell: c.arriveBell ?? null,
+      // (where it goes, as the public feed names it: a village — with its name when it is the viewer's own — or a storehouse)
+      to: c.to ? { p: c.to.p, q: c.to.q, tile: c.to.tile, kind: c.to.kind ?? null, name: c.to.name ?? null } : null,
       evidence: { record: 'caravans.json', ownerTag: String(c.ownerTag), seq: c.seq, arriveTs: c.arriveTs } });
+  }
+  // a threat at the gates of the viewer's own village: hosts of a nation at war that the viewer sees standing on its
+  // tile or the next one. One actor a village; it says who and how many, and where each of them stands (they are
+  // seen: nothing here is a guess about where anyone is going)
+  for (const t of facts.threats ?? []) {
+    if (!(t.by?.length > 0)) continue;
+    const factions = [...new Set(t.by.map(b => b.faction))].sort((a, b) => a - b);
+    out.push({ id: `threat:${key(t)}`, kind: 'threat', own: true, faction: facts.viewerFaction ?? null, place: { p: t.p, q: t.q, site: t.site, tile: t.tile ?? null },
+      factions, troops: t.by.reduce((a, b) => a + (Number(b.troops) || 0), 0), at: t.by.map(b => ({ x: b.x, y: b.y, faction: b.faction, troops: b.troops })),
+      evidence: { record: t.stances ? 'Province.entries+nations.json' : 'Province.entries', hosts: t.by.length } });
+  }
+  // the armies from afar: how many hosts of each nation stand in a province the viewer sees (the public overview).
+  // One actor a province; the near view has the hosts themselves and does not draw it
+  for (const h of facts.hostsAfar ?? []) {
+    const counts = Array.from({ length: 6 }, (_, f) => Number(h.counts?.[f]) || 0);
+    if (!counts.some(n => n > 0)) continue;
+    out.push({ id: `hosts:${h.p},${h.q}`, kind: 'hosts', own: false, faction: null, place: { p: h.p, q: h.q, tile: null }, counts, evidence: { record: 'overview', bell: h.bell ?? null } });
   }
   return out.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

@@ -129,6 +129,33 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
     }
   }
 
+  // ---- the armies: in each province the viewer sees, a small pennon a nation that has hosts there, with how many
+  // (the viewer's own nation first). From the public overview: a count in a province, not a place in it
+  for (const a of cast) {
+    if (a.kind !== 'hosts') continue;
+    const c = placePoint(a.place);
+    if (!c) continue;
+    const order = [...Array(6).keys()].filter(f => a.counts?.[f] > 0).sort((x, y) => (x === faction ? -1 : y === faction ? 1 : x - y));
+    if (!order.length) continue;
+    const w = (mid ? 22 : 17) * px, h = (mid ? 14 : 11) * px, gap = 3 * px, total = order.length * w + (order.length - 1) * gap;
+    const x0 = c.x - total / 2, y0 = c.y + RADIUS * (mid ? 2.7 : 2.3);
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `700 ${(mid ? 10.5 : 8.5) * px}px system-ui, -apple-system, "Hiragino Sans", sans-serif`;
+    order.forEach((f, i) => {
+      const x = x0 + i * (w + gap);
+      // a pennon: the nation's colour, a notch in its fly, a dark edge (gold for the viewer's own)
+      ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x + w, y0); ctx.lineTo(x + w - h * 0.32, y0 + h / 2); ctx.lineTo(x + w, y0 + h); ctx.lineTo(x, y0 + h); ctx.closePath();
+      ctx.fillStyle = FACTION_FILL[f] ?? '#8a8a80'; ctx.fill();
+      ctx.strokeStyle = f === faction ? YOURS.gold : 'rgba(20,14,6,.85)'; ctx.lineWidth = (f === faction ? 1.8 : 1.2) * px; ctx.stroke();
+      ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = 'rgba(20,14,6,.7)'; ctx.lineWidth = 2.2 * px;
+      const label = String(a.counts[f]);
+      ctx.strokeText?.(label, x + w * 0.42, y0 + h / 2 + 0.5 * px); ctx.fillText?.(label, x + w * 0.42, y0 + h / 2 + 0.5 * px);
+    });
+    ctx.restore();
+    drawn?.push({ id: a.id, part: 'far:hosts', x: c.x, y: y0, counts: [...a.counts] });
+    n++;
+  }
+
   // ---- another nation's departure: the page's "departed" badge where it left (a point on the world chart)
   for (const a of cast) {
     if (a.kind !== 'seal') continue;

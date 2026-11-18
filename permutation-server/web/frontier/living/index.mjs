@@ -20,11 +20,15 @@
 //
 // What is on the board and why can be read back: `globalThis.__wyllsLiving` gives the cast, the record each actor
 // stands for, and what the last picture drew of it.
+import { BELL_SECS } from '../clock.mjs';
 import { audio as pageAudio } from '../fx/audio.mjs';
+import { on as busOn } from '../fx/bus.mjs';
 import { fxNow } from '../fx/clock.mjs';
 import { fx } from '../fx/engine.mjs';
 import { setSmokeRule } from '../fx/idle.mjs';
-import { FS } from '../fstate.mjs';
+import { FS, activeHolding } from '../fstate.mjs';
+import { buildingsOf } from '../map/board.mjs';
+import { RESOURCE_ORDER } from '../resources.mjs';
 import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
 import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
@@ -32,12 +36,14 @@ import { setWorkshopPlace } from '../map/village.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
 import { paintAfar } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
-import { readFacts, turnNow } from './facts.mjs';
+import { readFacts, tierBaseOf, turnNow } from './facts.mjs';
 import { FORGE_PLACE, hammerPhase } from './forge.mjs';
+import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
-import { playTraining } from './moments.mjs';
-import { figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
+import { makerSpot, playArrival, playLedger, playTraining } from './moments.mjs';
+import { cartRoute, figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
+import { settleS1 } from './workshop.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
 export const LIVING_FRAME_MS = 50;
@@ -49,6 +55,10 @@ export const FAR_FRAME_MS = 500;
 export const LEADER_FROM = 12;
 /** What is heard is looked at again this often, ms (the hammer's blow is struck within this of its spark). */
 export const SOUND_EVERY_MS = 100;
+/** The village's stores are looked at this often for the turn's ledger, ms. */
+export const LEDGER_EVERY_MS = 1000;
+/** A training's record that arrives within this of an order of this browser's own to train (wall ms) is the stage's to play. */
+export const OWN_TRAIN_MS = 15000;
 
 /** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
 export function startLiving({ map, engine = fx, fs = FS } = {}) {
@@ -72,15 +82,23 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     return { ...m, s1: { ...m.s1, caravans: marks.filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } };
   };
   const seenTrainings = new Set(), moments = [];
+  const note = m => { moments.push(m); if (moments.length > 32) moments.shift(); };
+  // (when an order of this browser's own to train landed, by the page's bus: the stage plays that one)
+  let trainLanded = -Infinity;
+  const offLanded = busOn('action:landed', a => { if (a?.name === 'Train') trainLanded = wall(); });
+  // (the viewer's own caravans that were on the road at the last look: one that is gone when its time has come has arrived)
+  let onRoad = new Map();
   const refresh = () => {
     const w = wall();
     if (w - castAt < CAST_EVERY_MS) return;
     castAt = w;
     try {
-      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null });
+      // (`tokens`: the hosts the map shows now, for a threat at the gates — only while the near view draws them:
+      // from afar the map makes no tokens, and the last ones it made are not looked at)
+      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: seen?.lod === 'tile' ? map.art?.tokens ?? null : null });
       cast = facts ? castOf(facts) : [];
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
-      if (facts) trainings(facts);
+      if (facts) { trainings(facts); arrivals(facts); }
     } catch (e) { warn(e); cast = []; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
@@ -93,10 +111,27 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     for (const t of newTrainings(facts.trains, { now: facts.now, seen: seenTrainings, fresh: 45 * rate })) {
       const tile = villageTile(tiles, t);
       if (!tile || !(tile.owner >= 0 && tile.owner < 6) || (tile.lv !== undefined && tile.lv < 3)) continue;
+      // (an order of this browser's own that just landed: the page's stage walks its recruits in — fx/stage.mjs
+      // playRecruits —, and the record of the same training is not played a second time here)
+      if (tile.hero && wall() - trainLanded < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
       const h = playTraining(engine, { tile, unit: t.unit, faction: tile.owner, standAt: (x, y) => map.standAt?.(x, y) ?? null, seed: Number(t.seq) || 0 });
-      moments.push({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h });
-      if (moments.length > 32) moments.shift();
+      note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: !!h });
     }
+  }
+  /** A caravan of the viewer's own that was on the road and is not any more, its time come: named once where its road ended. */
+  function arrivals(facts) {
+    const now = new Map(cast.filter(a => a.kind === 'cart' && a.own).map(a => [a.id, a]));
+    const tiles = map.art?.tiles ?? [], rate = Math.max(1, Number(fs.chain?.rate) || 1);
+    for (const [id, a] of onRoad) {
+      if (now.has(id)) continue;
+      const at = Number(a.evidence?.arriveTs);
+      // (gone before its time, or long after — the page was away —: nothing is said)
+      if (!(facts.now >= at - 2) || facts.now - at > 30 * rate || !tiles.length || hidden()) continue;
+      const pts = cartRoute(a, tiles), end = pts[pts.length - 1];
+      const played = end ? playArrival(engine, { x: end.x, y: end.y, cargo: a.cargo, order: RESOURCE_ORDER, seed: id }) : false;
+      note({ kind: 'arrival', id, cargo: a.cargo, played });
+    }
+    onRoad = now;
   }
 
   // ---- the frames: another one soon, unless the map painted on its own account meanwhile (as fx/idle.mjs asks)
@@ -117,9 +152,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   let seen = null;
   const offs = [
     engine.onPaint('ground', (ctx, st) => {
+      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };
       refresh();
       drawn = [];
-      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };
       return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
     }),
     engine.onPaint('over', (ctx, st) => {
@@ -136,9 +171,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const afarWas = map.afar;
   map.afar = (ctx, st) => {
     try { afarWas?.call(map, ctx, st); } catch (e) { warn(e); }
+    seen = { view: null, size: null, lod: st.lod };
     refresh();
     drawn = [];
-    seen = { view: null, size: null, lod: st.lod };
     const s1 = model?.s1 ?? null, marks = s1 ? { vaults: s1.vaults ?? [], structures: s1.structures ?? [], caravans: (s1.caravans ?? []).filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
     let n = 0;
     ctx.save?.();
@@ -176,7 +211,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       const tiles = map.art?.tiles ?? [], tokens = map.art?.tokens ?? [];
       for (const b of figureBoxes(cast, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });
       for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens: map.art?.tokens ?? [], bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null })) {
-        const box = paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: t.size ?? 12 });
+        const box = paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: t.size ?? 12, ...(t.accent ? { accent: t.accent } : {}) });
         if (!box) continue;
         // a tag that had to stand away from what it names (another label had the place) is tied to it by a thin line
         const k = 1 / v.zoom, nx = Math.max(box.x, Math.min(box.x + box.w, t.x)), ny = Math.max(box.y, Math.min(box.y + box.h, t.y));
@@ -218,6 +253,36 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     if (lightBell !== null && t.bell > lightBell) light.dawn();
     lightBell = t.bell;
   }, 250) ?? null : null;
+
+  // ---- the turn's making (living/ledger.mjs): the viewer's own village's stores are looked at once a second, as
+  // the rules' next settle will find them; when a turn changes, what the turn that ended made rises as numbers over
+  // the places that made it (living/moments.mjs playLedger). A turn not watched from its start is not told.
+  const ledger = createLedger();
+  let ledgerBell = null;
+  const ledgerTick = globalThis.setInterval?.(() => {
+    if (hidden()) return;
+    try {
+      const t = turnNow(fs), mine = activeHolding(fs);
+      if (!t || !mine?.stores?.length) return;
+      const s = settleS1(mine, fs.chain.now(), { tierBase: tierBaseOf(mine) });
+      if (!s) return;
+      ledger.sample(t.bell, t.turnShare * BELL_SECS, `${mine.p},${mine.q},${mine.site}:${mine.stores[0].t0}`, s.stores.map(a => Number(a.value)));
+      if (ledgerBell !== null && t.bell === ledgerBell + 1) tellTurn(ledgerBell, mine);
+      ledgerBell = t.bell;
+    } catch (e) { warn(e); }
+  }, LEDGER_EVERY_MS) ?? null;
+  function tellTurn(bell, mine) {
+    const got = ledger.turn(bell);
+    if (!got?.whole) { note({ kind: 'ledger', bell, played: 0, why: got ? 'not watched whole' : 'not watched' }); return; }
+    const lines = ledgerLines(got.gains, RESOURCE_ORDER);
+    const tiles = map.art?.tiles ?? [], u = villageTile(tiles, { p: mine.p, q: mine.q, site: mine.site });
+    // (the village is not drawn now — a far view —: the numbers are kept in the record of moments, not played)
+    if (!lines.length || !u || seen?.lod !== 'tile') { note({ kind: 'ledger', bell, lines, played: 0, why: lines.length ? 'village not drawn' : 'nothing made' }); return; }
+    let built = null;
+    try { built = buildingsOf(mine, { oreExtra: map.art?.oreAround?.(mine.p, mine.q, mine.tile)?.total ?? null }); } catch { built = null; }
+    const played = playLedger(engine, lines, { spotOf: i => makerSpot(u, i, built, (x, y) => map.standAt?.(x, y) ?? null), seed: bell });
+    note({ kind: 'ledger', bell, lines, played });
+  }
 
   // ---- what is heard of the cast (living/sound.mjs; `?sound=0` leaves it out): the forge's hammer and fire, the
   // mallet at a scaffold, a cart's wheels — only what the last picture drew, only in the near view, and nothing while
@@ -269,6 +334,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       if (afarWas) map.afar = afarWas; else delete map.afar;
       if (soundTick) globalThis.clearInterval?.(soundTick);
       ambience?.stop();
+      if (ledgerTick) globalThis.clearInterval?.(ledgerTick);
+      try { offLanded?.(); } catch { /* the bus's own */ }
       if (tock) globalThis.clearInterval?.(tock);
       if (lightTick) globalThis.clearInterval?.(lightTick);
       light?.remove();

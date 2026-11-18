@@ -75,6 +75,12 @@ test('the cast has a cart for a caravan on the road, with the record it stands f
   const [a] = castOf({ now: 1270, bell: 1, genesisTs: 400, carts: [cart] });
   assert.equal(a.id, 'cart:77:3'); assert.equal(a.kind, 'cart'); assert.equal(a.k, 1); assert.equal(a.f, 0.5);
   assert.deepEqual(a.evidence, { record: 'caravans.json', ownerTag: '77', seq: 3, arriveTs: 1720 });
+  assert.equal(a.to, null, 'a record that does not say where it goes: the actor does not either');
+  // where it goes is what the public feed says: a village (named when it is the viewer's own) or a storehouse
+  const [b] = castOf({ now: 1270, bell: 1, genesisTs: 400, carts: [{ ...cart, to: { p: 2, q: 0, tile: 7, kind: 'village', name: 'ラマール' } }] });
+  assert.deepEqual(b.to, { p: 2, q: 0, tile: 7, kind: 'village', name: 'ラマール' });
+  const [c] = castOf({ now: 1270, bell: 1, genesisTs: 400, carts: [{ ...cart, to: { p: 2, q: 0, tile: 44, kind: 'vault' } }] });
+  assert.deepEqual(c.to, { p: 2, q: 0, tile: 44, kind: 'vault', name: null });
   assert.deepEqual(a.marks, [{ bell: 2, k: 3, f: 1 / 3 }]);
   assert.deepEqual(castOf({ now: 1720, bell: 2, genesisTs: 400, carts: [cart] }), []);
 });

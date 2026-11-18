@@ -62,6 +62,23 @@ export function forgeAt(u) {
   return { cx, cy, U, flip, chimney: at(S.chimney), door, mouth: { x: door.reduce((a, p) => a + p.x, 0) / 4, y: door.reduce((a, p) => a + p.y, 0) / 4 }, foot: at(S.foot) };
 }
 
+/** The colours of what a forge that is held back says with: its sign over the roof, and its tag's edge (living/paint.mjs). */
+export const FORGE_WARN = Object.freeze({ short: '#f0b33a', cold: '#d6543c' });
+/** The sign over a forge that is held back: a small warning triangle (amber: short of an input; red: it stands cold). It bobs a little, and stands still with motion reduced. */
+function warnSign(ctx, x, y, s, colour, t, still) {
+  const bob = still ? 0 : Math.sin(t * 2.4) * s * 0.07;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.95, s * 0.72); ctx.lineTo(-s * 0.95, s * 0.72); ctx.closePath();
+  ctx.strokeStyle = 'rgba(20,14,6,.92)'; ctx.lineWidth = s * 0.26; ctx.stroke();
+  ctx.fillStyle = colour; ctx.fill();
+  ctx.fillStyle = '#1c150c';
+  ctx.fillRect(-s * 0.11, -s * 0.42, s * 0.22, s * 0.6);
+  ctx.beginPath(); ctx.arc(0, s * 0.44, s * 0.13, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
 /**
  * Paint the forge of `actor` (kind 'workshop') at village tile `u`: `st` the effects engine's painter state
  * (`{t, mode}`), `standAt(x, y)` what the tilt asks of a picture there (the village's own picture stands on its
@@ -70,15 +87,19 @@ export function forgeAt(u) {
 export function paintForge(ctx, st, actor, u, { standAt = () => null } = {}) {
   const at = forgeAt(u), look = forgeLook(actor), still = st.mode !== 'full';
   const seed = forgeSeed(u), t = still ? 3.3 : st.t;
-  const out = { fire: look.fire > 0, sparks: 0, puffs: 0 };
+  const warn = actor?.state === 'short' || actor?.state === 'cold' ? actor.state : null;
+  const out = { fire: look.fire > 0, sparks: 0, puffs: 0, warn };
   standing(ctx, standAt(at.cx, at.cy), at.cx, at.cy, () => {
     const U = at.U, m = at.mouth;
+    // (held back: the sign over the roof, on the forge's outer side, clear of its chimney)
+    const sign = () => { if (warn) warnSign(ctx, at.foot.x + at.flip * U * 0.17, at.foot.y - U * 0.4, U * 0.1, FORGE_WARN[warn], t, still); };
     ctx.save();
     if (!(look.fire > 0)) {
       // cold: the door is dark (the picture under it is lit whatever the workshop does)
       ctx.beginPath(); at.door.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath();
       ctx.fillStyle = '#2a2521'; ctx.fill();
       ctx.strokeStyle = 'rgba(16,12,8,.85)'; ctx.lineWidth = Math.max(0.009 * U, 0.4); ctx.stroke();
+      sign();
       ctx.restore();
       return;
     }
@@ -116,25 +137,34 @@ export function paintForge(ctx, st, actor, u, { standAt = () => null } = {}) {
     // the smoke over the chimney: each puff leaves the mouth small and lit from below, and stands pale as it rises,
     // with its own shade under it (so it reads as smoke on pale ground and on dark wood alike)
     const c = at.chimney;
+    // (the root of the plume: dark and dense in the very mouth of the chimney, so the smoke is seen to come OUT of it
+    // — the second critique round saw "a white haze that is not joined to the chimney")
+    const root = ctx.createRadialGradient?.(c.x, c.y - U * 0.01, 0, c.x, c.y - U * 0.01, U * 0.07);
+    if (root?.addColorStop) { root.addColorStop(0, `rgba(52,50,48,${(0.78 * look.dense).toFixed(3)})`); root.addColorStop(0.6, `rgba(84,80,76,${(0.5 * look.dense).toFixed(3)})`); root.addColorStop(1, 'rgba(110,106,100,0)'); ctx.fillStyle = root; ctx.beginPath(); ctx.arc(c.x, c.y - U * 0.01, U * 0.07, 0, TAU); ctx.fill(); }
     for (let i = 0; i < look.puffs; i++) {
-      const k = (t * look.pace + i / look.puffs + hash01(seed, 2)) % 1;
+      const k0 = (t * look.pace + i / look.puffs + hash01(seed, 2)) % 1;
+      // (a puff leaves the mouth slowly and rises faster: the column is thickest where it starts)
+      const k = k0 ** 1.35;
       // (the wind is the board's own: every plume leans the way the banners fly, whichever way the picture is mirrored)
       const rise = k * U * look.rise, lean = k * k * U * look.drift + Math.sin(t * 0.5 + i * 3.1 + seed) * U * 0.03 * k;
-      const r = U * (look.r0 + look.r1 * k), o = Math.sin(Math.min(1, k * 6) * Math.PI / 2) * (1 - k) ** 0.8 * look.dense;
+      const r = U * (look.r0 + look.r1 * k), o = Math.min(1, k0 * 30) * (1 - k) ** 0.9 * look.dense;
       const x = c.x + lean, y = c.y - rise, warm = Math.max(0, 1 - k * 3.2) * look.fire;
       const mix = (a, b) => Math.round(a + (b - a) * warm);
+      // (grey at the mouth, paler as it thins: a forge's smoke, not a mist — and its own shade under each puff)
+      const pale = Math.min(1, k * 2.2), body = v => Math.round(v * (0.62 + 0.38 * pale));
       const sh = ctx.createRadialGradient?.(x + r * 0.12, y + r * 0.24, 0, x + r * 0.12, y + r * 0.24, r);
-      if (sh?.addColorStop) { sh.addColorStop(0, `rgba(58,56,54,${(o * 0.5).toFixed(3)})`); sh.addColorStop(1, 'rgba(58,56,54,0)'); ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x + r * 0.12, y + r * 0.24, r, 0, TAU); ctx.fill(); }
+      if (sh?.addColorStop) { sh.addColorStop(0, `rgba(48,46,44,${(o * 0.55).toFixed(3)})`); sh.addColorStop(1, 'rgba(48,46,44,0)'); ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x + r * 0.12, y + r * 0.24, r, 0, TAU); ctx.fill(); }
       const g = ctx.createRadialGradient?.(x - r * 0.1, y - r * 0.12, 0, x, y, r);
       if (g?.addColorStop) {
-        g.addColorStop(0, `rgba(${mix(246, 255)},${mix(243, 206)},${mix(236, 150)},${o.toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(${mix(226, 240)},${mix(222, 170)},${mix(214, 110)},${(o * 0.78).toFixed(3)})`);
+        g.addColorStop(0, `rgba(${mix(body(246), 255)},${mix(body(243), 206)},${mix(body(236), 150)},${o.toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(${mix(body(226), 240)},${mix(body(222), 170)},${mix(body(214), 110)},${(o * 0.8).toFixed(3)})`);
         g.addColorStop(1, 'rgba(206,202,194,0)');
         ctx.fillStyle = g;
       } else ctx.fillStyle = `rgba(232,228,220,${(o * 0.5).toFixed(3)})`;
       ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
       out.puffs++;
     }
+    sign();
     ctx.restore();
   });
   return out;

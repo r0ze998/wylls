@@ -5,8 +5,10 @@
 //   - the page's state (`fs`: the chain clock, the public chronicle and the life folded from it, the viewer's Holding).
 // Nothing here is new knowledge: every field is copied or computed from a record the page already holds, and what
 // the viewer may not see is cut by the cast with the survey's own level (`sight`).
+import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
+import { tileHex } from '../fgeo.mjs';
 import { TIER_BONUS_PCT, baseProduction } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
@@ -19,6 +21,19 @@ const int = Number.isInteger;
 const clamp01 = x => Math.max(0, Math.min(1, x));
 /** TRAIN records older than this many chain seconds are not read at all (two turns). */
 const TRAIN_WINDOW = 2 * BELL_SECS;
+/**
+ * A host stands "at the gates" within this many hex radii of the village's middle, on the unflattened board: the
+ * village's own tile and the six round it (two neighbouring tiles' middles are √3 ≈ 1.73 radii apart; a token stands
+ * up to a third of a radius off its tile's middle).
+ */
+export const THREAT_REACH = 2.2;
+
+/**
+ * The season's base production of a tier for `holding`, thousandths by store, as a function of the tier: what a
+ * promotion that is done changes (fland.mjs projectedHolding reads the same — on S1 the ore's from the village's
+ * terrain, the M1 base while that is not known). For living/workshop.mjs `settleS1` and `workshopAt`.
+ */
+export const tierBaseOf = holding => tier => { const m1 = baseProduction(tier); return seasonBase(m1, holding, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 }).map((v, i) => v ?? m1[i]); };
 
 /** The turn now and how far it has run: `{bell, turnShare}` by the chain's clock, or null before the page knows the chain's time. */
 export function turnNow(fs) {
@@ -32,7 +47,7 @@ export function turnNow(fs) {
  * The facts at this moment, or null before the page knows the chain's time. `oreAt(p, q, tile)`: the terrain ore
  * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.
  */
-export function readFacts(fs, model, { oreAt = null } = {}) {
+export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
   const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
   if (!(now > 0) || genesisTs === null) return null;
   const bell = bellAt(genesisTs, now), turnShare = clamp01((now - bellStart(genesisTs, bell)) / BELL_SECS);
@@ -66,10 +81,7 @@ export function readFacts(fs, model, { oreAt = null } = {}) {
   // ---- its workshops (S1): how fast they run at this second, as the rules' next settle will find it (living/workshop.mjs)
   let workshop = null;
   if (mine && int(mine.tile)) {
-    // (a promotion that is done changes the village's base production: the season's table, as fland.mjs
-    // projectedHolding reads it — on S1 the ore's from the village's terrain, the M1 base while that is not known)
-    const tierBase = tier => { const m1 = baseProduction(tier); return seasonBase(m1, mine, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 }).map((v, i) => v ?? m1[i]); };
-    const w = workshopAt(mine, now, { tierBase });
+    const w = workshopAt(mine, now, { tierBase: tierBaseOf(mine) });
     if (w) workshop = { p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, faction: viewerFaction, ...w, dryBell: w.dryAt === null ? null : bellAt(genesisTs, w.dryAt) };
   }
   const trains = [];
@@ -107,8 +119,38 @@ export function readFacts(fs, model, { oreAt = null } = {}) {
     const total = secs[secs.length - 1], depart = c.arriveTs - total;
     if (turnsOnRoad(depart, total, genesisTs) !== c.runs.reduce((a, r) => a + r.n, 0)) continue;
     const last = c.runs[c.runs.length - 1];
-    carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell: last.firstBell + last.n });
+    // (where it goes, as the feed names it: a village — one of the viewer's own has its name — or a storehouse)
+    const d = c.dst ?? null, mineAt = d ? (fs.holdings ?? []).find(h => h.p === d.p && h.q === d.q && h.tile === d.tile) ?? null : null;
+    const to = d ? { p: d.p, q: d.q, tile: d.tile, kind: d.kind === 1 ? 'village' : d.kind === 2 ? 'vault' : null, name: mineAt?.name ?? null } : null;
+    carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell: last.firstBell + last.n, to });
   }
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, carts };
+  // ---- a threat at the gates: hosts of a nation at war with the viewer's that stand on the viewer's own village's
+  // tile or the next one. From the map's own tokens of this frame (`tokens`: only what the viewer sees is a token)
+  // and the nations' public stances (S1; a season without stances has no peace: every other nation counts).
+  const threats = [];
+  if (mine && int(mine.tile) && viewerFaction !== null && tokens?.length) {
+    const st = fs.s1?.nations?.stances ?? null;
+    const atWar = f => int(f) && f >= 0 && f < 6 && f !== viewerFaction && (!st || (st[viewerFaction]?.[f] ?? 0) === 0 || (st[f]?.[viewerFaction] ?? 0) === 0);
+    const h = tileHex(mine.p, mine.q, mine.tile), c = h ? project(h.q, h.r) : null;
+    const by = c ? tokens.filter(t => atWar(t.faction) && Number(t.troops) > 0 && Math.hypot(t.x - c.x, (t.y - c.y) / FLATTEN) <= RADIUS * THREAT_REACH)
+      .map(t => ({ faction: t.faction, troops: Number(t.troops), x: t.x, y: t.y })) : [];
+    if (by.length) threats.push({ p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, by, troops: by.reduce((a, t) => a + t.troops, 0), stances: !!st });
+  }
+
+  // ---- the hosts in each province the viewer sees, by nation: the rings' public overviews (herald.mjs
+  // decodeOverview `hosts`), cut to the provinces the viewer's survey has in sight. What the far views say of the
+  // armies: how many hosts of which nation stand in a province — never where in it, never whose
+  const hostsAfar = [];
+  for (const ov of model?.overviews?.values?.() ?? []) {
+    for (const r of ov?.provinces ?? []) {
+      let level = 0;
+      try { level = survey?.province ? survey.province(r.p, r.q)?.max ?? 0 : 3; } catch { level = 0; }
+      if (level < 3) continue;
+      const counts = Array.from({ length: 6 }, (_, f) => Number(r.hosts?.[f]) || 0);
+      if (counts.some(n => n > 0)) hostsAfar.push({ p: r.p, q: r.q, counts, bell: int(ov.bell) ? ov.bell : null });
+    }
+  }
+
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, carts, threats, hostsAfar };
 }
