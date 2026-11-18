@@ -38,6 +38,10 @@ export const FORGE = Object.freeze({
 });
 /** The hammer's beat at full speed, blows a second. */
 export const HAMMER_BEAT = 0.8;
+/** The seed of a village tile's forge: its fire, its smoke and its hammer are the same for the same village (`{q, r}`). */
+export const forgeSeed = u => ((u.q * 73 + u.r * 151) | 0) + 11;
+/** Where in its beat the hammer of village tile `u`'s forge is at effects time `t` seconds: 0 is the blow (the sparks fly from it; living/sound.mjs strikes on it). */
+export const hammerPhase = (t, u) => (t * HAMMER_BEAT + hash01(forgeSeed(u), 7)) % 1;
 /** The look for an actor: a workshop short of an input burns lower the smaller its share (between `short` and almost `full`). */
 export function forgeLook(actor) {
   const base = FORGE[actor?.state] ?? FORGE.cold;
@@ -65,7 +69,7 @@ export function forgeAt(u) {
  */
 export function paintForge(ctx, st, actor, u, { standAt = () => null } = {}) {
   const at = forgeAt(u), look = forgeLook(actor), still = st.mode !== 'full';
-  const seed = ((u.q * 73 + u.r * 151) | 0) + 11, t = still ? 3.3 : st.t;
+  const seed = forgeSeed(u), t = still ? 3.3 : st.t;
   const out = { fire: look.fire > 0, sparks: 0, puffs: 0 };
   standing(ctx, standAt(at.cx, at.cy), at.cx, at.cy, () => {
     const U = at.U, m = at.mouth;
@@ -79,7 +83,7 @@ export function paintForge(ctx, st, actor, u, { standAt = () => null } = {}) {
       return;
     }
     // the hammer's beat: the fire jumps at each blow and sinks until the next (a low fire has no blows: it only flickers)
-    const beat = still || !look.sparks ? 1 : (t * HAMMER_BEAT + hash01(seed, 7)) % 1, blow = still || !look.sparks ? 0 : Math.max(0, 1 - beat * 3.5);
+    const beat = still || !look.sparks ? 1 : hammerPhase(t, u), blow = still || !look.sparks ? 0 : Math.max(0, 1 - beat * 3.5);
     const flick = still ? 0.92 : 0.82 + 0.12 * wobble(t, seed) + 0.18 * blow, f = look.fire * flick;
     // the light the hearth throws on the ground before it, and round its mouth
     const px = m.x - at.flip * U * 0.05, py = m.y + U * 0.08, pr = U * 0.42;

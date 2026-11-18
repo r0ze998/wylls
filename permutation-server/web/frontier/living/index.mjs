@@ -20,6 +20,8 @@
 //
 // What is on the board and why can be read back: `globalThis.__wyllsLiving` gives the cast, the record each actor
 // stands for, and what the last picture drew of it.
+import { audio as pageAudio } from '../fx/audio.mjs';
+import { fxNow } from '../fx/clock.mjs';
 import { fx } from '../fx/engine.mjs';
 import { setSmokeRule } from '../fx/idle.mjs';
 import { FS } from '../fstate.mjs';
@@ -31,7 +33,8 @@ import { castOf, evidenceOf, newTrainings } from './actors.mjs';
 import { paintAfar } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { readFacts, turnNow } from './facts.mjs';
-import { FORGE_PLACE } from './forge.mjs';
+import { FORGE_PLACE, hammerPhase } from './forge.mjs';
+import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
 import { playTraining } from './moments.mjs';
 import { figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
@@ -44,6 +47,8 @@ export const CAST_EVERY_MS = 200;
 export const FAR_FRAME_MS = 500;
 /** A tag moved farther than this from where it belongs (screen px beyond its own gap) is tied to it by a line. */
 export const LEADER_FROM = 12;
+/** What is heard is looked at again this often, ms (the hammer's blow is struck within this of its spark). */
+export const SOUND_EVERY_MS = 100;
 
 /** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
 export function startLiving({ map, engine = fx, fs = FS } = {}) {
@@ -108,10 +113,13 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   };
 
   // ---- what lies on the ground (under everything that stands), then the figures (over the land's props, before the hosts)
+  // (`seen`: the picture the cast was last drawn in — for what is heard of it, living/sound.mjs)
+  let seen = null;
   const offs = [
     engine.onPaint('ground', (ctx, st) => {
       refresh();
       drawn = [];
+      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };
       return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
     }),
     engine.onPaint('over', (ctx, st) => {
@@ -130,6 +138,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try { afarWas?.call(map, ctx, st); } catch (e) { warn(e); }
     refresh();
     drawn = [];
+    seen = { view: null, size: null, lod: st.lod };
     const s1 = model?.s1 ?? null, marks = s1 ? { vaults: s1.vaults ?? [], structures: s1.structures ?? [], caravans: (s1.caravans ?? []).filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
     let n = 0;
     ctx.save?.();
@@ -210,6 +219,17 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     lightBell = t.bell;
   }, 250) ?? null : null;
 
+  // ---- what is heard of the cast (living/sound.mjs; `?sound=0` leaves it out): the forge's hammer and fire, the
+  // mallet at a scaffold, a cart's wheels — only what the last picture drew, only in the near view, and nothing while
+  // the page is hidden or something of the page stands over the map
+  let soundOn = true;
+  try { soundOn = new URLSearchParams(globalThis.location?.search ?? '').get('sound') !== '0'; } catch { soundOn = true; }
+  const ambience = soundOn ? createAmbience({ pageAudio: pageAudio() }) : null;
+  const soundTick = ambience ? globalThis.setInterval?.(() => {
+    const scene = hidden() || !seen || map.openHold || map.piece ? null : sceneOf(drawn, seen.view, seen.size, { lod: seen.lod, phaseOf: d => hammerPhase(fxNow(), d) });
+    ambience.update(scene, { now: wall() / 1000 });
+  }, SOUND_EVERY_MS) ?? null : null;
+
   // ---- what the map's own painters say differently while the living map is on (each is as it was without it)
   //   the scaffold    as far along as its building is (people/units.mjs)
   //   the smoke       no village smokes for decoration: fire and smoke say that something burns (a workshop at
@@ -236,6 +256,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     drawn: () => drawn.map(d => ({ ...d })),
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */
     budget: () => ({ ...budget }),
+    /** What is heard (living/sound.mjs): `{on, context, muted, played: {clink, knock, creak}}`; `{on: false}` with `?sound=0`. */
+    sound: () => ambience?.state() ?? { on: false },
     /** The moments played since the page opened (the newest last): `[{kind: 'train', seq, p, q, site, unit, n, played}]`. */
     moments: () => moments.map(m => ({ ...m })),
     /** Take the living map off again: the map is what it was. */
@@ -245,6 +267,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       if (farTimer) globalThis.clearTimeout?.(farTimer);
       farTimer = null;
       if (afarWas) map.afar = afarWas; else delete map.afar;
+      if (soundTick) globalThis.clearInterval?.(soundTick);
+      ambience?.stop();
       if (tock) globalThis.clearInterval?.(tock);
       if (lightTick) globalThis.clearInterval?.(lightTick);
       light?.remove();

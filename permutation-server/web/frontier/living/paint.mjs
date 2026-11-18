@@ -98,8 +98,8 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     const u = villageTile(st.tiles, a.place);
     // (the map draws what a village has built on the viewer's own, larger village only: there the forge stands)
     if (!u || !u.hero || !inView(st, u.x, u.y, RADIUS * 4)) continue;
-    const did = paintForge(ctx, st, a, u, { standAt });
-    drawn?.push({ id: a.id, part: 'forge', state: a.state, bps: a.bps, ...did });
+    const did = paintForge(ctx, st, a, u, { standAt }), mouth = forgeAt(u).mouth;
+    drawn?.push({ id: a.id, part: 'forge', state: a.state, bps: a.bps, x: mouth.x, y: mouth.y, q: u.q, r: u.r, ...did });
     if (did.fire) n++;
   }
   // the reserve: the troops trained and not in a host stand before the gate, one figure a kind (they stand: nothing
