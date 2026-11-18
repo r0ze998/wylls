@@ -45,3 +45,30 @@ test('the script orders a farm, Spearmen, a host and a sealed march, and the wor
     assert.ok(openTiles(world.province(W.HOME.p, W.HOME.q)).length > 0);
   } finally { await srv.close(); }
 });
+
+test('after the opening the script keeps a rhythm: a spent host is dissolved, a fresh one is formed, and it marches', async () => {
+  const srv = await startServer({ keyless: true });
+  try {
+    srv.stage('holding');
+    let wall = 1_000_000;
+    const world = srv.live(true, { turn: 20, wall: () => wall });
+    const d = createDirector({ fixture: srv, every: 3_600_000 });
+    d.stop();
+    const step = (ms, n = 1) => { for (let i = 0; i < n; i++) { wall += ms; d.look(); } };
+    d.look();
+    world.seen();
+    step(500, 2 * 20 * 40);        // forty turns of 20 s, looked at twice a second
+    const ok = d.log.filter(x => x.ok), steps = ok.map(x => `${x.turn}:${x.step}`);
+    const departs = ok.filter(x => x.step === 'depart'), dissolved = ok.filter(x => x.step === 'dissolve'), formed = ok.filter(x => x.step === 'muster');
+    assert.ok(dissolved.length >= 2, `spent hosts were dissolved (${steps.join(' ')})`);
+    assert.ok(formed.length >= 2, `a fresh host was formed after the opening's (${steps.join(' ')})`);
+    // a march every few turns, not one in thirty: at least four in forty turns, and one of them by a host formed after the opening
+    assert.ok(departs.length >= 4, `the viewer's hosts kept marching (${steps.join(' ')})`);
+    const later = formed.slice(1).map(x => x.turn);
+    assert.ok(departs.some(x => later.some(t => x.turn > t)), 'a host formed after the opening marched');
+    // never an error of the script itself, and what the world refused is in the log with the world's own code
+    assert.equal(d.log.filter(x => x.step === 'error').length, 0, JSON.stringify(d.log.filter(x => x.step === 'error')));
+    const st = d.state();
+    assert.ok(st && Number.isInteger(st.turn) && Array.isArray(st.hosts) && Array.isArray(st.reserve), 'what the script looks at can be read back');
+  } finally { await srv.close(); }
+});

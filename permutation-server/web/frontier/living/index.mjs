@@ -20,7 +20,10 @@
 //
 // What is on the board and why can be read back: `globalThis.__wyllsLiving` gives the cast, the record each actor
 // stands for, and what the last picture drew of it.
+import { RADIUS, project } from '../../map.mjs';
 import { BELL_SECS } from '../clock.mjs';
+import { locate } from '../fgeo.mjs';
+import { buildItemOf } from '../fland.mjs';
 import { audio as pageAudio } from '../fx/audio.mjs';
 import { emit as busEmit, on as busOn } from '../fx/bus.mjs';
 import { fxNow } from '../fx/clock.mjs';
@@ -29,20 +32,23 @@ import { setSmokeRule } from '../fx/idle.mjs';
 import { FS, activeHolding } from '../fstate.mjs';
 import { buildingsOf } from '../map/board.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
+import { setCharacterBeside } from '../people/onboard.mjs';
 import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
+import { villagePlace } from '../map/plates.mjs';
 import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setWorkshopPlace } from '../map/village.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
 import { paintAfar } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { readFacts, tierBaseOf, turnNow } from './facts.mjs';
-import { FORGE_PLACE, hammerPhase } from './forge.mjs';
+import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
-import { makerSpot, playArrival, playLedger, playTraining } from './moments.mjs';
-import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
+import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining } from './moments.mjs';
+import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
+import { HUSH_REACH, blockRoom, tagsClearOf } from './room.mjs';
 import { settleS1 } from './workshop.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
@@ -61,6 +67,8 @@ export const LEDGER_EVERY_MS = 1000;
 export const OWN_TRAIN_MS = 15000;
 /** A village's last building is done: the page's own telling of it is waited for this long, ms, before the living map tells it. */
 export const BUILT_WAIT_MS = 3500;
+/** A march that appears within this of an order of this browser's own to march (wall ms) is the page's to tell: its controller says when the seal came down. */
+export const OWN_DEPART_MS = 180000;
 
 /** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
 export function startLiving({ map, engine = fx, fs = FS } = {}) {
@@ -98,20 +106,71 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   let rising = new Map();
   const builtAt = new Map();
   const offBuilt = busOn('moment', m => { if (m?.kind === 'built') builtAt.set(`${m.p},${m.q},${m.site}`, wall()); });
-  const tellBuilt = a => {
+  // (`raised`: what the yard's own moment played — 'building': the dust and the light to the building itself;
+  // 'yard': the dust alone, the village's picture having no such building; false: nothing, the village not drawn)
+  const tellBuilt = (a, raised = false) => {
     try { busEmit('moment', { kind: 'built', p: a.place.p, q: a.place.q, site: a.place.site, tile: a.place.tile, own: true, faction: a.faction ?? undefined, label: buildName(a), id: a.id, t0: wall() / 1000 }); } catch (e) { warn(e); }
-    note({ kind: 'built', id: a.id, item: a.item, by: 'living' });
+    note({ kind: 'built', id: a.id, item: a.item, by: 'living', raised });
+  };
+  /** The yard's dust and the light to the building itself (living/moments.mjs playRaised), when the village is drawn. */
+  const raise = a => {
+    try {
+      if (seen?.lod !== 'tile') return false;
+      const plot = plotOf(map.art?.tiles ?? [], a, seen.view?.zoom ?? 1), mine = activeHolding(fs);
+      if (!plot) return false;
+      const stand = (x, y) => map.standAt?.(x, y) ?? null;
+      // (the building itself, where the village's picture has it: the one that makes the store this item is for)
+      let spot = null;
+      const store = RESOURCE_ORDER.indexOf(buildItemOf(a.item)?.resource);
+      if (store >= 0 && mine && mine.p === a.place.p && mine.q === a.place.q && mine.site === a.place.site) {
+        let built = null;
+        try { built = buildingsOf(mine, { oreExtra: map.art?.oreAround?.(mine.p, mine.q, mine.tile)?.total ?? null }); } catch { built = null; }
+        spot = makerSpot(plot.tile, store, built, stand);
+      }
+      return playRaised(engine, { plot, spot, standAt: stand, seed: a.doneAt }) ? (spot?.at === 'building' ? 'building' : 'yard') : false;
+    } catch (e) { warn(e); return false; }
   };
   function completions(facts) {
     const now = new Map(cast.filter(a => a.kind === 'build' && a.own && !a.queued).map(a => [a.id, a]));
     for (const [id, a] of rising) {
       const still = now.get(id);
       if ((still && still.doneAt === a.doneAt) || !(facts.now >= a.doneAt - 1) || facts.now - a.doneAt > 60 * Math.max(1, Number(fs.chain?.rate) || 1) || hidden()) continue;
+      const raised = raise(a);
       const key = `${a.place.p},${a.place.q},${a.place.site}`, more = cast.some(b => b.kind === 'build' && b.own && b.place.p === a.place.p && b.place.q === a.place.q && b.place.site === a.place.site);
-      if (more) tellBuilt(a);
-      else globalThis.setTimeout?.(() => { if (wall() - (builtAt.get(key) ?? -Infinity) > BUILT_WAIT_MS + 500) tellBuilt(a); else note({ kind: 'built', id: a.id, item: a.item, by: 'page' }); }, BUILT_WAIT_MS);
+      if (more) tellBuilt(a, raised);
+      else globalThis.setTimeout?.(() => { if (wall() - (builtAt.get(key) ?? -Infinity) > BUILT_WAIT_MS + 500) tellBuilt(a, raised); else note({ kind: 'built', id: a.id, item: a.item, by: 'page', raised }); }, BUILT_WAIT_MS);
     }
     rising = now;
+  }
+  // (the viewer's own marches that were on the road at the last look: one that is new, in the turn it left, has just
+  // departed. A march this browser sealed is told by the page itself — the controller's `march:sealed`: the seal
+  // comes down on the far end of its ribbon and the column sets off (fx/stage.mjs playSealed), the dust rises
+  // (fx/sheetfx.mjs), the character walks out (people/onboard.mjs). A march of the viewer's that this browser did
+  // not order but knows the road of — the sample world's script gives the viewer's orders from the world's side and
+  // hands the page its book entries; a second window of the same browser — had no such moment: the column was simply
+  // there some seconds later (the third critique round's captures). It is told the same way here, once, on the
+  // page's own bus, so the very same effects play)
+  let marching = null, ownDepartAt = -Infinity;
+  const pageDepart = a => { if (a?.name === 'Depart' && !String(a.id ?? '').startsWith('living:')) ownDepartAt = wall(); };
+  const offDeparts = ['action:busy', 'action:sent', 'march:sealed'].map(type => busOn(type, pageDepart));
+  const tellSealed = a => {
+    try {
+      const first = a.hexes[0], last = a.hexes[a.hexes.length - 1], from = locate(first.q, first.r), to = locate(last.q, last.r);
+      busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit: Number.isInteger(a.unit) ? a.unit : 0, ...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
+        tile: { p: from.p, q: from.q, tile: from.idx }, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
+      return true;
+    } catch (e) { warn(e); return false; }
+  };
+  function departures(facts) {
+    const now = new Set(cast.filter(a => a.kind === 'march' && a.own).map(a => a.id));
+    // (the first look after the page opened: a march already on the road is no news)
+    if (marching) for (const a of cast) {
+      if (a.kind !== 'march' || !a.own || marching.has(a.id) || !(a.hexes?.length > 1)) continue;
+      const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell;
+      if (own || !fresh || hidden() || seen?.lod !== 'tile') { note({ kind: 'sealed', id: a.id, played: false, by: own ? 'page' : fresh ? 'not in view' : 'late' }); continue; }
+      note({ kind: 'sealed', id: a.id, played: tellSealed(a), by: 'living' });
+    }
+    marching = now;
   }
   const refresh = () => {
     const w = wall();
@@ -123,7 +182,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: seen?.lod === 'tile' ? map.art?.tokens ?? null : null });
       cast = facts ? castOf(facts) : [];
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
-      if (facts) { trainings(facts); arrivals(facts); completions(facts); }
+      if (facts) { trainings(facts); arrivals(facts); completions(facts); departures(facts); }
     } catch (e) { warn(e); cast = []; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
@@ -153,7 +212,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // (gone before its time, or long after — the page was away —: nothing is said)
       if (!(facts.now >= at - 2) || facts.now - at > 30 * rate || !tiles.length || hidden()) continue;
       const pts = cartRoute(a, tiles), end = pts[pts.length - 1];
-      const played = end ? playArrival(engine, { x: end.x, y: end.y, cargo: a.cargo, order: RESOURCE_ORDER, seed: id }) : false;
+      const village = a.to?.kind === 'village' ? { p: a.to.p, q: a.to.q, tile: a.to.tile } : null;
+      const played = end ? playArrival(engine, { x: end.x, y: end.y, cargo: a.cargo, order: RESOURCE_ORDER, village, seed: id }) : false;
       note({ kind: 'arrival', id, cargo: a.cargo, played });
     }
     onRoad = now;
@@ -214,9 +274,27 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // its frame is kept as it is handed out; a frame that made none gets a fresh one, which knows the HUD alone)
   const labelPassWas = Object.prototype.hasOwnProperty.call(map, 'labelPass') ? map.labelPass : null;
   let framePass = null;
+  // (the numbers of a turn's making stand for a moment where the village's plate stands — living/moments.mjs
+  // playLedger —: while they do, that room is taken in the frame's pass BEFORE the map places its own words, so a
+  // tag of the map that would hang there — an own march's, over its column beside the village — stands clear of
+  // them. `block`: `{from, until (wall ms), u (the village's tile), n, pitch}`)
+  let block = null;
+  const reserve = (pass, z) => {
+    if (!block) return;
+    const w = wall();
+    if (w > block.until) { block = null; return; }
+    if (w < block.from || !pass?.block) return;
+    const u = block.u, pl = villagePlace(u), ax = u.x + pl.x, ay = u.y + pl.y;
+    const room = blockRoom(block.n, { pitch: block.pitch, row: LEDGER.row, base: ledgerBase(map.pileRise?.({ p: u.p, q: u.pq, tile: u.idx }, z) ?? null, z), rise: LEDGER.rise });
+    if (room) pass.block(ax, ay, { x: ax + room.x / z, y: ay + room.y / z, w: room.w / z, h: room.h / z });
+  };
   if (typeof map.labelPass === 'function') {
     const make = map.labelPass;
-    map.labelPass = function (z, screen = true) { const pass = make.call(this, z, screen); if (screen) framePass = { pass, z }; return pass; };
+    map.labelPass = function (z, screen = true) {
+      const pass = make.call(this, z, screen);
+      if (screen) { framePass = { pass, z }; try { reserve(pass, z); } catch (e) { warn(e); } }
+      return pass;
+    };
   }
   function paintTags(v, size, lod) {
     if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;
@@ -235,7 +313,11 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // (no tag is laid over a figure of the cast: their boxes are taken before any tag is placed)
       const tiles = map.art?.tiles ?? [], tokens = map.art?.tokens ?? [];
       for (const b of figureBoxes(cast, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });
-      for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens: map.art?.tokens ?? [], bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null })) {
+      // (while something plays on a tile the map puts that tile's own labels away — fx `hush` —: the cast's tags near
+      // it make way with them, living/room.mjs)
+      const piles = map.hiddenLabels, hushed = piles?.size ? tiles.filter(u => piles.has(`${u.p},${u.pq},${u.idx}`)) : [];
+      const tags = tagsClearOf(tagsOf(cast, { tiles, zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens, bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null }), hushed, RADIUS * HUSH_REACH);
+      for (const t of tags) {
         const box = paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: t.size ?? 12, ...(t.accent ? { accent: t.accent } : {}) });
         if (!box) continue;
         // a tag that had to stand away from what it names (another label had the place) is tied to it by a thin line
@@ -305,7 +387,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     if (!lines.length || !u || seen?.lod !== 'tile') { note({ kind: 'ledger', bell, lines, played: 0, why: lines.length ? 'village not drawn' : 'nothing made' }); return; }
     let built = null;
     try { built = buildingsOf(mine, { oreExtra: map.art?.oreAround?.(mine.p, mine.q, mine.tile)?.total ?? null }); } catch { built = null; }
-    const played = playLedger(engine, lines, { spotOf: i => makerSpot(u, i, built, (x, y) => map.standAt?.(x, y) ?? null), seed: bell });
+    const stand = (x, y) => map.standAt?.(x, y) ?? null;
+    const played = playLedger(engine, lines, { u, spotOf: i => makerSpot(u, i, built, stand), standAt: stand, seed: bell });
+    // (their room in the frames' label passes, for as long as they stand)
+    // (until just before the village's own labels come back — the hush's end repaints the map —, so the frame that
+    // brings them back places the map's words where they belong again)
+    if (played) block = { from: wall() + (LEDGER.at - 0.4) * 1000, until: wall() + (LEDGER.at + (played - 1) * LEDGER.gap + LEDGER.dur - 0.15) * 1000, u, n: played, pitch: ledgerWords(lines).pitch };
     note({ kind: 'ledger', bell, lines, played });
   }
 
@@ -325,9 +412,22 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   //   the smoke       no village smokes for decoration: fire and smoke say that something burns (a workshop at
   //                   work, when the season has workshops: living/ gives that rule; until then, no smoke)
   //   the forge       beside the standard's pole, where its chimney is not behind the banner (map/village.mjs)
+  //   the character   not on the forge: beside the standard's pole is the viewer's character's own first place, and
+  //                   the forge stands there now. While the village has a workshop the character's first place is a
+  //                   body beyond the forge: the village, its standard, its forge, its player (people/onboard.mjs)
   setScaffoldStages(true);
   setSmokeRule(() => false);
   setWorkshopPlace([...FORGE_PLACE]);
+  setCharacterBeside(centre => {
+    try {
+      if (!cast.some(a => a.kind === 'workshop')) return null;
+      const u = (map.art?.tiles ?? []).find(t => t.hero && Math.abs(t.x - centre.x) < 1 && Math.abs(t.y - centre.y) < 1);
+      if (!u) return null;
+      // (the forge's foot is a point of the village's upright picture: across the board it is where the tilt stands it)
+      const f = forgeAt(u), m = map.standAt?.(f.cx, f.cy) ?? null;
+      return { x: m ? f.foot.x + m.sh * (f.foot.y - f.cy) : f.foot.x, half: f.U * FORGE_HALF };
+    } catch (e) { warn(e); return null; }
+  });
   //   the kept pictures   as large as this machine's memory allows (living/budget.mjs), so that a large window does
   //                       not paint the whole land on every frame. `?cache=default` keeps the map's own caps (for
   //                       measuring one against the other)
@@ -360,7 +460,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       if (soundTick) globalThis.clearInterval?.(soundTick);
       ambience?.stop();
       if (ledgerTick) globalThis.clearInterval?.(ledgerTick);
-      try { offLanded?.(); offBuilt?.(); } catch { /* the bus's own */ }
+      try { offLanded?.(); offBuilt?.(); offDeparts.forEach(f => f?.()); } catch { /* the bus's own */ }
       if (tock) globalThis.clearInterval?.(tock);
       if (lightTick) globalThis.clearInterval?.(lightTick);
       light?.remove();
@@ -368,6 +468,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setScaffoldStages(false);
       setSmokeRule(null);
       setWorkshopPlace(null);
+      setCharacterBeside(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;
       if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;

@@ -47,6 +47,11 @@ export function parseArgs(argv) {
 
 const ENTRY = '<script type="module" src="app.mjs"></script>';
 const START_PAGE = '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls</title><body><p>世界を開いています…</p><script type="module" src="/__lm/start.mjs"></script></body></html>';
+/** The bare origin of a world with a script: a still page with the one link (nothing here reads the world, so its clock has not started). */
+const DOOR_PAGE = Object.freeze({
+  ja: '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls — 見本の世界</title><body><h1>Wylls — 見本の世界</h1><p>これは見本の再生です。村の命令は台本が入れます（署名も鍵も使いません）。世界の時計は、開いたときに動き始めます。</p><p><a href="/start">見本の世界を開く</a></p></body></html>',
+  en: '<!doctype html><html lang="en"><meta charset="utf-8"><title>Wylls — sample world</title><body><h1>Wylls — sample world</h1><p>This is a sample replay. The village\'s orders are given by a script (nothing is signed, no key is used). The world\'s clock starts when you open it.</p><p><a href="/start">Open the sample world</a></p></body></html>',
+});
 
 /** The module the game page runs before app.mjs: the key guard and the test wallet (no storage is written here). */
 export const nokeyModule = viewer => `(${NK.init.toString()})(${JSON.stringify({ store: {}, address: viewer.wallet, name: NK.TEST_WALLET })});\n`;
@@ -101,7 +106,11 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
         const own = await a(req, url, { inner: ask });
         if (own) return send(res, own.status ?? 200, own.type ?? 'application/json', typeof own.body === 'string' || own.body instanceof Uint8Array ? own.body : JSON.stringify(own.body));
       }
-      // (the bare origin goes to /start: served at "/", the game page's relative addresses would not resolve)
+      // (the bare origin goes to /start: served at "/", the game page's relative addresses would not resolve.
+      // A world with a script: the bare origin is a still page with the one link — the script's opening is meant to
+      // be watched from its first second, and the world's clock starts when a page first reads it; a tool that opens
+      // the bare origin on its own would otherwise have played the opening to nobody)
+      if (req.method === 'GET' && path === '/' && director) return send(res, 200, 'text/html; charset=utf-8', DOOR_PAGE[lang] ?? DOOR_PAGE.ja, { 'Content-Security-Policy': CSP });
       if (req.method === 'GET' && path === '/') { res.writeHead(302, { Location: '/start', 'Cache-Control': 'no-store' }); res.end(); return; }
       if (req.method === 'GET' && path === '/start') return send(res, 200, 'text/html; charset=utf-8', START_PAGE, { 'Content-Security-Policy': CSP });
       if (req.method === 'GET' && path === '/__lm/start.mjs') return send(res, 200, 'text/javascript; charset=utf-8', startModule({ lang, query }));
@@ -121,7 +130,7 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
       if (director && req.method === 'GET' && path === '/__lm/director-page.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./director-page.mjs', import.meta.url)));
       if (director && req.method === 'GET' && path === '/__lm/director.css') return send(res, 200, 'text/css; charset=utf-8', await readFile(new URL('./director.css', import.meta.url)));
       if (director && req.method === 'GET' && path === '/__lm/book.json') return send(res, 200, 'application/json', JSON.stringify(director.book()));
-      if (director && req.method === 'GET' && path === '/__lm/director.json') return send(res, 200, 'application/json', JSON.stringify({ log: director.log }));
+      if (director && req.method === 'GET' && path === '/__lm/director.json') return send(res, 200, 'application/json', JSON.stringify({ log: director.log, state: director.state() }));
       // (the frame stopwatch a person or a tool runs in the page: frames-page.mjs)
       if (req.method === 'GET' && path === '/__lm/frames.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./frames-page.mjs', import.meta.url)));
       // (the cast's rules, asked of the page itself: check-page.mjs)

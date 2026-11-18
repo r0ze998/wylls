@@ -14,9 +14,13 @@
 // them, and the page checks them only against the root. No key is made or used anywhere here.
 //
 // The story (turn T = the turn in which the page first reads the clock):
-//   first  build a farm; train 300 Spearmen; form them into a host next to the village — a few seconds apart (OPENING)
-//   T+1    the host that stood ready marches, sealed, to an open tile two or three hexes off (arrives T+3 or later)
-//   later  it comes home when it has rested; now and then more Spearmen are trained, another building is queued
+//   first  build a farm; train 300 Spearmen; form them into a host next to the village — a few seconds apart, after
+//          the page's own opening (OPENING)
+//   next   the turn after the host was formed, a host that stands ready marches, sealed, to an open tile two or
+//          three hexes off (it arrives two turns later or more); the turn after that, the other one
+//   later  a host that has marched is spent for some thirty turns: it is dissolved, a fresh one is formed from the
+//          reserve and marches (a march every nine turns or so); now and then more Spearmen are trained, another
+//          building is queued
 // The neighbours march by the world's own seeded script. Every step is tried once the world allows it and is logged
 // with the world's answer (`log`); a refusal is not retried in the same turn.
 import * as W from '../world.mjs';
@@ -37,8 +41,15 @@ const TIP_MIN = minTipLamports(SEASON.minRevealPriorityMilli, SEASON.revealCuLim
 const FARM = 0, SPEARMAN = 0;
 /** Game seconds into a turn after which the home province has resolved the turn before (liveworld.mjs LIVE.NPC_AT, and a little). */
 const AFTER_CATCH_UP = 170;
-/** The opening's three orders, in game seconds after the world's clock began to run (at a turn of 30 wall seconds: 8, 14 and 20 seconds after the page opened). */
-export const OPENING = Object.freeze({ build: 160, train: 280, muster: 400 });
+/**
+ * The opening's three orders, in game seconds after the world's clock began to run (at a turn of 30 wall seconds:
+ * 32, 44 and 50 seconds after the page opened). Not sooner: a page that has just opened first shows what happened
+ * while its owner was away — the battle of the turn before is played, the camera on it, for some 28 seconds in the
+ * sample world —, and an order that lands meanwhile lands where nobody looks (the third critique round's first
+ * captures: the orders were given under the replay). The first comes before the second turn of the page begins
+ * (38 seconds), the other two after that turn's own moment has played.
+ */
+export const OPENING = Object.freeze({ build: 640, train: 880, muster: 1000 });
 
 /** The key of the viewer's march book in the page's storage (frontier/marchbook.mjs `bookKey`). */
 export const bookKeyOf = viewer => bookKey({ cluster: 'localnet', programId: W.PROGRAM, seasonId: W.SEASON_ID }, viewer.wallet);
@@ -60,6 +71,7 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
   const log = [], entries = [], sent = new Map();   // host → {slot, plain, salt, ctHash, arrive}
   let t0 = null, first = null, lastTry = new Map(), timer = null;
   const opened = { build: false, train: false, muster: false };
+  let musterTurn = null;
   const note = (s, step, r, detail = null) => { const x = { turn: s.turn, into: s.into, step, ok: !!r?.ok, ...(r?.ok ? {} : { code: r?.code ?? 'NoWorld' }), ...(detail ? { detail } : {}) }; log.push(x); say?.(x); return x; };
   /** A step is tried at most once a turn. */
   const once = (s, step) => { if (lastTry.get(step) === s.turn) return false; lastTry.set(step, s.turn); return true; };
@@ -106,13 +118,14 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
     if (!opened.build && since >= OPENING.build) { opened.build = true; note(s, 'build', w.order('Build', { item: FARM }), { item: FARM }); }
     if (!opened.train && since >= OPENING.train) { opened.train = true; note(s, 'train', w.order('Train', { unit: SPEARMAN, n: 300 }), { unit: SPEARMAN, n: 300 }); }
     if (!opened.muster && since >= OPENING.muster) {
-      opened.muster = true;
+      opened.muster = true; musterTurn = s.turn;
       const near = open.filter(t => dist(t, village) === 1);
       note(s, 'muster', near.length ? w.order('Muster', { unit: SPEARMAN, troops: 300, tile: near[0] }, HOME) : { ok: false, code: 'NoTile' }, { tile: near[0] ?? null });
     }
     // T+1 and after: a host that stands ready marches out (sealed); one that stands away from home comes back
     // (not before the province has caught up with the turn: liveworld.mjs gives the neighbours' orders at NPC_AT for the same reason)
-    if (d >= 1 && s.into >= AFTER_CATCH_UP && s.me.marches.length < 2 && standing.length && once(s, 'depart')) {
+    // (and not before the turn after the opening's host was formed: the story is build, train, form, then march)
+    if (d >= 1 && musterTurn !== null && s.turn > musterTurn && s.into >= AFTER_CATCH_UP && s.me.marches.length < 2 && standing.length && once(s, 'depart')) {
       const host = standing.find(h => h.unit !== R.SCOUT) ?? null;
       if (host) {
         const away = dist(host.tile, village) > 1;
@@ -125,9 +138,30 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
       const mine = sent.get(m.host);
       if (mine && !m.revealed && s.turn === m.arriveBell && s.into >= 60 && once(s, `reveal:${m.host}`)) note(s, 'reveal', w.revealNow(m.slot, mine.plain, mine.salt, mine.ctHash), { host: m.host });
     }
-    // every fourth turn after the first: more Spearmen, and another building while the queue has room
-    if (d >= 3 && d % 4 === 3 && s.into >= 200 && once(s, 'train-more')) note(s, 'train', w.order('Train', { unit: SPEARMAN, n: 100 }), { unit: SPEARMAN, n: 100 });
-    if (d >= 2 && d % 6 === 2 && s.into >= 120 && s.me.queue.length < R.QUEUE_SLOTS[s.me.tier] && once(s, 'build-more')) { const item = 1 + ((d / 6) | 0) % 3; note(s, 'build', w.order('Build', { item }), { item }); }
+    // the rhythm after the opening. A march takes the stamina of the longest road (R.DEPART_STAMINA), so a host that
+    // has marched stands some thirty turns before it can march again, and a person who watches for a few minutes
+    // would see no march at all. The script does what a player does who wants to move now: a host that has marched
+    // and stands spent is dissolved (its troops return to the reserve), a fresh one is formed from the reserve beside
+    // the village, and that one marches the turn after (the rule above). One of the two a turn, and neither while a
+    // march of the viewer's is on the road or a host stands ready.
+    const spent = s.me.hosts.filter(h => h.state === R.ES.ROSTER && !h.pending && h.unit !== R.SCOUT && h.stamina < R.DEPART_STAMINA && !s.me.marches.some(m => m.host === h.id));
+    const forming = s.me.hosts.some(h => h.state !== R.ES.ROSTER || h.pending || h.readyBell > s.turn);
+    // (a Scout host does not march in this script: it is not what "a host stands ready" means here)
+    const ready = standing.some(h => h.unit !== R.SCOUT), afterOpening = musterTurn !== null && s.turn > musterTurn;
+    const turnToForm = d >= 4 && !ready && !s.me.marches.length && !forming;
+    if (turnToForm && s.into >= AFTER_CATCH_UP + 60) {
+      if (spent.length) { if (once(s, 'dissolve')) note(s, 'dissolve', w.order('Dissolve', { host_id: BigInt(spent[0].id) }, HOME), { host: spent[0].id }); }
+      else if ((s.me.reserve[SPEARMAN] ?? 0) >= 300 && once(s, 'muster-more')) {
+        const near = open.filter(t => dist(t, village) === 1), tile = near.length ? near[(s.turn * 5) % near.length] : null;
+        note(s, 'muster', tile !== null ? w.order('Muster', { unit: SPEARMAN, troops: 300, tile }, HOME) : { ok: false, code: 'NoTile' }, { tile });
+      }
+    }
+    // after the opening, every fourth turn: more Spearmen — but not in a turn in which a host marches out or is
+    // formed (each has its own moment at the village: one at a time) —, and every sixth another building while the
+    // queue has room
+    const busyTurn = ready || lastTry.get('depart') === s.turn || lastTry.get('muster-more') === s.turn || (turnToForm && !spent.length);
+    if (afterOpening && d % 4 === 3 && s.into >= 200 && !busyTurn && once(s, 'train-more')) note(s, 'train', w.order('Train', { unit: SPEARMAN, n: 100 }), { unit: SPEARMAN, n: 100 });
+    if (afterOpening && d % 6 === 2 && s.into >= 120 && s.me.queue.length < R.QUEUE_SLOTS[s.me.tier] && once(s, 'build-more')) { const item = 1 + ((d / 6) | 0) % 3; note(s, 'build', w.order('Build', { item }), { item }); }
   }
   timer = setInterval(() => { try { look(); } catch (e) { log.push({ step: 'error', ok: false, code: String(e?.message ?? e) }); } }, every);
   timer.unref?.();
@@ -135,6 +169,11 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
     log,
     /** The march book entries of the marches the script sent, for the page (its own format). */
     book: () => ({ key: bookKeyOf(fixture.viewer), entries: entries.map(e => ({ ...e })) }),
+    /** What the script looks at, for a person who checks it: the turn, the camp of the home province, the viewer's hosts, marches and reserve. */
+    state() {
+      const s = fixture.world()?.summary?.();
+      return s?.me ? { turn: s.turn, into: s.into, camp: s.camp, hosts: s.me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, tile: h.tile, state: h.state, stamina: h.stamina, pending: h.pending })), marches: s.me.marches, reserve: s.me.reserve, village: s.me.tile } : null;
+    },
     look,
     stop: () => { if (timer) clearInterval(timer); timer = null; },
   };

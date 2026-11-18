@@ -20,7 +20,11 @@ const TAU = Math.PI * 2;
  * above, units of its picture's `u`): beside the pole of the village's standard, a little in front of it, so that
  * neither its hearth nor the mouth of its chimney is behind the banner.
  */
-export const FORGE_PLACE = Object.freeze([1.3, -0.28]);
+// (1.16: close by the pole. At 1.3 it stood on the middle of the tile next door, where a host of that tile stands: the
+// third critique round's close picture had a host's figure half over it)
+export const FORGE_PLACE = Object.freeze([1.16, -0.28]);
+/** Half the room the forge takes across the board, with its anvil and its rack, in units of the village picture's `u` (what stands beside it keeps this far from its middle: the viewer's character, people/onboard.mjs). */
+export const FORGE_HALF = 0.2;
 const hash01 = (n, k = 0) => { let h = (Math.imul(n | 0, 374761393) + Math.imul(k | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 /** A slow wobble in −1..1 (two sines out of step: enough for a flame, and the same at the same time). */
 const wobble = (t, seed) => Math.sin(t * 6.1 + seed * 5.3) * 0.6 + Math.sin(t * 13.7 + seed * 2.1) * 0.4;

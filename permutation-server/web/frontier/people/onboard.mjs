@@ -325,8 +325,20 @@ export function hexAt(x, y) { const [q, r] = String(inverseHex(x, y)).split(',')
  * last spot is on the village's own tile, where it may always stand: with water, a wood or a mountain on every side
  * the character stands at the foot of its own gate road. Returns `{x, y, hex: {q, r}, home}` (`home`: on its own tile).
  */
-export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null } = {}) {
-  const spots = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
+/**
+ * What stands at the character's own first place beside the viewer's village, if anything: `(centre) => {x, half}`
+ * in world px (where its middle stands across the board and half its width), or null; unset — as it always was — unless something
+ * sets it. (Workstream 07, living/: the living map stands the workshop's forge beside the standard's pole, which is
+ * the character's first place; its third critique round's close picture showed the character on the forge, the fire
+ * behind the figure's back. While the forge stands there the character's first place is the same one a body's width
+ * beyond the forge — the village, its standard, its forge, its player —, and it does not stand over the forge.)
+ */
+let beside = null;
+export const setCharacterBeside = fn => { beside = typeof fn === 'function' ? fn : null; };
+/** (`beyond` `{x, half}`: something that stands at the first place — `setCharacterBeside`: the first place is then a body clear of its far side, level with where it was.) */
+export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null, beyond = null } = {}) {
+  const usual = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
+  const spots = beyond && Number.isFinite(beyond.x) && beyond.half >= 0 ? [[(beyond.x + beyond.half - centre.x) / RADIUS + CHARACTER_OUT.gap + characterBody(villageShare(own)).half, usual[0][1]], ...usual.slice(1)] : usual;
   const at = ([dx, dy]) => { const x = centre.x + dx * RADIUS, y = centre.y + dy * RADIUS, hex = hexAt(x, y); return { x, y, hex, home: hex.q === here.q && hex.r === here.r }; };
   const clear = p => taken.every(t => !coversHost(p, t, unit * RADIUS, villageShare(own)));
   const ground = p => p.home || !open || !!open(p.hex.q, p.hex.r);
@@ -548,7 +560,8 @@ export function characterTokens({ p, q, tokens = [], villages = new Set(), heroT
       if (!h) continue;
       const centre = project(h.q, h.r);
       share = villageShare(hero);
-      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open });
+      // (`beside`: what stands at the first place by the viewer's own village — setCharacterBeside; nothing unless it was set)
+      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open, beyond: hero && beside ? beside(centre) ?? null : null });
       taken = skipTiles.has(c.tile) || takenByScene({ key, own: c.own }, spot, onStage, { ownHosts, share });
     }
     const alpha = veil(id, taken, now, level === 'full');

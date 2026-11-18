@@ -47,6 +47,12 @@ export function workerSpot(tiles, actor, zoom) {
   return { x: sc.x + out * s * WORKER.dx, y: sc.y + s * WORKER.dy, h: size * WORKER.height, face: -out, scaffold: sc, tile: u, faction: actor.own && actor.faction !== null && actor.faction !== undefined ? actor.faction : u.owner };
 }
 
+/** The yard a building goes up in: `{x, y, s, tile}` — its scaffold's foot and size in world px, the village's tile —, or null where the village is not drawn. */
+export function plotOf(tiles, actor, zoom) {
+  const at = workerSpot(tiles, actor, zoom);
+  return at ? { x: at.scaffold.x, y: at.scaffold.y, s: (at.h / WORKER.height) * 0.9 * at.scaffold.scale, tile: at.tile } : null;
+}
+
 /**
  * The world points of a caravan's road: the middle of each tile, but for a village at either end the ground before
  * its gate (the cart is on the village's tile there all the same; it does not stand on the hall's roof).
