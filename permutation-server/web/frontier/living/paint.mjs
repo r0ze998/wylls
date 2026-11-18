@@ -19,10 +19,11 @@ import { scaffoldAt, villagePlace } from '../map/plates.mjs';
 import { S1_WORDS } from '../map/s1marks.mjs';
 import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { rowScale, standing } from '../map/tilt.mjs';
-import { cartPoint } from './carts.mjs';
 import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
-import { paintMini } from '../people/minis.mjs';
+import { MINI_KINDS, paintMini } from '../people/minis.mjs';
+import { cartPoint } from './carts.mjs';
+import { gateOf } from './moments.mjs';
 
 /** A worker stands this far to the right of its scaffold and this far in front of it (shares of the scaffold's size), and is this tall (shares of a host's token). */
 export const WORKER = Object.freeze({ dx: 0.6, dy: 0.14, height: 0.62, beat: 1.15 });
@@ -39,7 +40,29 @@ export function workerSpot(tiles, actor, zoom) {
   const u = villageTile(tiles, actor.place);
   if (!u || (!actor.own && !inSight(u))) return null;
   const size = RADIUS * 0.66 * zoomBoost(RADIUS * zoom), sc = scaffoldAt(u, { slot: actor.slot, queued: actor.queued }), s = size * 0.9 * sc.scale;
-  return { x: sc.x + s * WORKER.dx, y: sc.y + s * WORKER.dy, h: size * WORKER.height, scaffold: sc, tile: u, faction: actor.own && actor.faction !== null && actor.faction !== undefined ? actor.faction : u.owner };
+  // (on the scaffold's OUTER side, away from the village's houses: the first critique round found him standing on a
+  // roof, red on red; he faces the work)
+  const out = sc.x <= u.x ? -1 : 1;
+  return { x: sc.x + out * s * WORKER.dx, y: sc.y + s * WORKER.dy, h: size * WORKER.height, face: -out, scaffold: sc, tile: u, faction: actor.own && actor.faction !== null && actor.faction !== undefined ? actor.faction : u.owner };
+}
+
+/** At most this many kinds of the reserve stand as figures (the largest first); each is this tall (shares of a host's token). */
+export const RESERVE = Object.freeze({ kinds: 3, height: 0.74 });
+/**
+ * Where the reserve of the viewer's own village stands: one figure a kind of troops it holds, in a row to the left
+ * of the gate road in front of the palisade — `[{unit, n, x, y, h, faction}]`, or null where the village is not
+ * drawn. `tokens`: the map's own host tokens (a host of the village's that already stands there sends the row a
+ * step nearer the viewer).
+ */
+export function reserveSpots(tiles, actor, zoom, tokens = []) {
+  const u = villageTile(tiles, actor.place);
+  if (!u) return null;
+  const pl = villagePlace(u), g = gateOf(u), size = RADIUS * 0.66 * zoomBoost(RADIUS * zoom);
+  const x0 = g.x - RADIUS * 0.44 * pl.scale;
+  let y = g.y + RADIUS * 0.3 * pl.scale;
+  if ((tokens ?? []).some(t => t.onVillage && Math.hypot(t.x - x0, t.y - y) < RADIUS * 0.5)) y += RADIUS * 0.4;
+  const faction = actor.faction !== null && actor.faction !== undefined ? actor.faction : u.owner;
+  return actor.units.slice().sort((a, b) => b.n - a.n || a.unit - b.unit).slice(0, RESERVE.kinds).map((k, i) => ({ unit: k.unit, n: k.n, x: x0 - i * RADIUS * 0.42, y, h: size * RESERVE.height, faction }));
 }
 
 /**
@@ -48,10 +71,20 @@ export function workerSpot(tiles, actor, zoom) {
  * of a figure there (map.standAt), `drawn` an array that takes `{id, part, x, y}` of each figure drawn.
  * Returns how many figures were drawn.
  */
-export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = null } = {}) {
+export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = null, tokens = [] } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   const still = st.mode !== 'full';
   let n = 0;
+  // the reserve: the troops trained and not in a host stand before the gate, one figure a kind (they stand: nothing
+  // here says they drill)
+  for (const a of cast) {
+    if (a.kind !== 'reserve') continue;
+    for (const s of reserveSpots(st.tiles, a, st.zoom, tokens) ?? []) {
+      if (!(s.faction >= 0 && s.faction < 6) || !inView(st, s.x, s.y, RADIUS * 2)) continue;
+      const ok = standing(ctx, standAt(s.x, s.y), s.x, s.y, () => paintMini(ctx, s.x, s.y, s.h, MINI_KINDS[s.unit] ?? MINI_KINDS[0], { faction: s.faction, face: 1, shade: 0.75 }));
+      if (ok !== false) drawn?.push({ id: a.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y });
+    }
+  }
   for (const a of cast) {
     if (a.kind !== 'build' || !a.worker) continue;
     const at = workerSpot(st.tiles, a, st.zoom);
@@ -59,7 +92,7 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     if (!(at.faction >= 0 && at.faction < 6)) continue;
     // the worker's own unhurried beat: a step in place, turned to the work
     const step = still ? 0 : st.t * WORKER.beat + hash01(a.id);
-    const ok = standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintMini(ctx, at.x, at.y, at.h, 'settler', { faction: at.faction, face: -1, walking: !still, step, shade: 0.75 }));
+    const ok = standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintMini(ctx, at.x, at.y, at.h, 'settler', { faction: at.faction, face: at.face, walking: !still, step, shade: 0.75 }));
     if (ok === false) continue;   // its sheet is on the way: the map draws again when it is here
     drawn?.push({ id: a.id, part: 'worker', x: at.x, y: at.y });
     n++;
@@ -176,7 +209,7 @@ export const SEAL_TAGS = 3;
  *   reserve   「控え N」 under the viewer's own village: the troops trained and not in a host
  *   seal      where another nation's host left: its size and arrival turn, and that its destination is sealed
  */
-export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null } = {}) {
+export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, tokens = [] } = {}) {
   const out = [];
   if (RADIUS * zoom < PEOPLE_FULL_R) return out;
   const seals = [];
@@ -189,11 +222,8 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null } =
       const ring = { x: at.scaffold.x, y: at.scaffold.y - at.scaffold.rise * rowScale(g, at.tile.x, at.tile.y) };
       out.push({ id: a.id, x: ring.x, y: ring.y, text: name ? `${name} ${left}` : left, anchor: { x: at.tile.x, y: at.tile.y }, gap: 17, place: 'above' });
     } else if (a.kind === 'reserve') {
-      const u = villageTile(tiles, a.place);
-      if (!u) continue;
-      const pl = villagePlace(u);
-      // left of the gate road, under the palisade (the hosts stand to the right of it first: map/plates.mjs HERO.hosts)
-      out.push({ id: a.id, x: u.x + pl.x - RADIUS * 0.62 * pl.scale, y: u.y + pl.y + RADIUS * 0.5 * pl.scale, text: L`控え ${fmtNum(a.total)}`, anchor: { x: u.x, y: u.y }, gap: 2, place: 'below' });
+      // under each of its figures: how many of that kind wait (the figure says which kind)
+      for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) out.push({ id: `${a.id}:${s.unit}`, x: s.x, y: s.y + RADIUS * 0.05, text: L`控え ${fmtNum(s.n)}`, anchor: { x: s.x, y: s.y }, gap: 2, place: 'below' });
     } else if (a.kind === 'seal') {
       const p = placePoint(a.place);
       if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });

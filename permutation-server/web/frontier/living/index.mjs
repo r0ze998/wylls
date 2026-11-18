@@ -105,7 +105,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
     }),
     engine.onPaint('over', (ctx, st) => {
-      const n = paintStanding(ctx, st, cast, { standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn });
+      const n = paintStanding(ctx, st, cast, { standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, tokens: map.art?.tokens ?? [] });
       // (a ring that fills and a figure that steps both want frames; with motion reduced neither moves)
       if ((n || drawn.some(d => d.part === 'ring')) && st.mode === 'full' && !hidden()) again(st);
       return n;
@@ -124,7 +124,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try {
       g.setTransform(dpr * v.zoom, 0, 0, dpr * v.zoom, dpr * (width / 2 - v.x * v.zoom), dpr * (height / 2 - v.y * v.zoom));
       const pass = map.labelPass?.(v.zoom, true) ?? null;
-      for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y } })) {
+      for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens: map.art?.tokens ?? [] })) {
         if (paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: 12 })) drawn.push({ id: t.id, part: 'tag', text: t.text });
       }
     } finally {

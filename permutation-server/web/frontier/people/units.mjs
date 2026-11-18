@@ -428,12 +428,15 @@ function scaffoldAt(ctx, x, y, s, t, stage) {
   ctx.fillRect(x - s * 0.3, y - wall, s * 0.6, wall); ctx.strokeRect(x - s * 0.3, y - wall, s * 0.6, wall);
   ctx.strokeStyle = 'rgba(60,40,20,.5)'; ctx.lineWidth = s * 0.012;
   for (let i = 1; i < stage; i++) { ctx.beginPath(); ctx.moveTo(x - s * 0.3, y - s * 0.1 * i); ctx.lineTo(x + s * 0.3, y - s * 0.1 * i); ctx.stroke(); }
-  // poles and planks: higher as the walls rise
+  // poles and planks: higher as the walls rise (each over a dark line, so the frame reads on pale ground: the first
+  // critique round took it for a fence)
   const top = s * (stage === 1 ? 0.42 : 0.62);
-  ctx.strokeStyle = WOOD; ctx.lineWidth = s * 0.035;
-  for (const dx of [-0.34, 0, 0.34]) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + s * 0.02); ctx.lineTo(x + dx * s, y - top); ctx.stroke(); }
-  ctx.lineWidth = s * 0.045;
-  for (const dy of stage === 1 ? [0.3] : [0.3, 0.55]) { ctx.beginPath(); ctx.moveTo(x - s * 0.38, y - dy * s); ctx.lineTo(x + s * 0.38, y - dy * s); ctx.stroke(); }
+  for (const [colour, more] of [['rgba(29,26,22,.78)', 0.03], [WOOD, 0]]) {
+    ctx.strokeStyle = colour; ctx.lineWidth = s * (0.035 + more);
+    for (const dx of [-0.34, 0, 0.34]) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + s * 0.02); ctx.lineTo(x + dx * s, y - top); ctx.stroke(); }
+    ctx.lineWidth = s * (0.045 + more);
+    for (const dy of stage === 1 ? [0.3] : [0.3, 0.55]) { ctx.beginPath(); ctx.moveTo(x - s * 0.38, y - dy * s); ctx.lineTo(x + s * 0.38, y - dy * s); ctx.stroke(); }
+  }
   if (stage === 3) {
     // the roof's timbers over the full walls
     ctx.strokeStyle = '#a9743f'; ctx.lineWidth = s * 0.035;
