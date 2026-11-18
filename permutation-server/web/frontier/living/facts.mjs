@@ -6,7 +6,9 @@
 // Nothing here is new knowledge: every field is copied or computed from a record the page already holds, and what
 // the viewer may not see is cut by the cast with the survey's own level (`sight`).
 import { BELL_SECS, bellAt, bellStart } from '../clock.mjs';
+import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
 import { activeHolding } from '../fstate.mjs';
+import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { marchShare } from '../map/board.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
 
@@ -72,5 +74,27 @@ export function readFacts(fs, model, { oreAt = null } = {}) {
   // ---- other nations' departures: the public DEPART records as the page folds them (origin, size, arrival turn)
   const departures = (model?.people?.departures ?? []).map(d => ({ host: String(d.host), p: d.p, q: d.q, tile: d.tile, faction: d.faction, troops: d.troops, arriveBell: d.arriveBell }));
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, trains, hosts, marches, departures };
+  // ---- caravans on the road (S1; public): the walk of each, worked out from its own records (living/carts.mjs). One
+  // whose road crosses a Province this page has not read, or whose walk does not give the turns the feed's own
+  // schedule gives, is left to the map's estimate (and so is one a raid holds: the map says that)
+  const carts = [], marks = model?.s1?.caravans ?? [];
+  for (const c of fs.s1?.caravans?.moving ?? []) {
+    const mark = marks.find(m => String(m.ownerTag) === String(c.ownerTag) && m.seq === c.seq) ?? null;
+    if (c.raided || mark?.held || mark?.raided) continue;
+    const dirs = unpackPath(c.path, c.steps), provs = c.provinces ?? [];
+    if (!dirs?.length || !provs.length || !(c.runs?.length > 0)) continue;
+    const lands = provs.map(pr => fs.provinces?.get?.(`${pr.p},${pr.q}`)?.province ?? null);
+    if (lands.some(l => !l)) continue;
+    const origin = { p: c.src.p, q: c.src.q, tile: c.src.tile };
+    let secs = null;
+    try { secs = stepSecsOf(origin, dirs, lands.map(landOfProvince)); } catch { secs = null; }
+    const hexes = routeHexes(origin, dirs);
+    if (!secs?.length || !hexes) continue;
+    const total = secs[secs.length - 1], depart = c.arriveTs - total;
+    if (turnsOnRoad(depart, total, genesisTs) !== c.runs.reduce((a, r) => a + r.n, 0)) continue;
+    const last = c.runs[c.runs.length - 1];
+    carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell: last.firstBell + last.n });
+  }
+
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, trains, hosts, marches, departures, carts };
 }

@@ -46,8 +46,16 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   let model = null, cast = [], castAt = -Infinity, drawn = [], timer = null, last = 0;
 
   // ---- the model: what the map itself was given for this draw
+  // (a caravan whose walk the cast worked out from its records — living/carts.mjs — is drawn where that walk has it:
+  // the map is not given that caravan's mark, whose place is an estimate on a straight line)
   const source = map.source;
-  map.source = () => (model = source());
+  let walked = new Set();
+  map.source = () => {
+    const m = model = source();
+    const marks = m?.s1?.caravans;
+    if (!walked.size || !marks?.length) return m;
+    return { ...m, s1: { ...m.s1, caravans: marks.filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } };
+  };
   const seenTrainings = new Set(), moments = [];
   const refresh = () => {
     const w = wall();
@@ -56,8 +64,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try {
       const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null });
       cast = facts ? castOf(facts) : [];
+      walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
       if (facts) trainings(facts);
-    } catch (e) { warn(e); cast = []; }
+    } catch (e) { warn(e); cast = []; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
   /** The trainings that are news (living/actors.mjs newTrainings): each plays once at its village, when that village is drawn and in sight. */

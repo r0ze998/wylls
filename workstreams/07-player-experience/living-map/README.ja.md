@@ -34,7 +34,10 @@
 | LM-F3 | 編成：軍の足もとの輪がターンの終わりまで埋まる | 実装済み・検証待ち（画面での確認はこれから） | `__wyllsLiving.drawn()` に `ring` |
 | LM-F5 | 他国の出発：出発地に文の札（近い順に 3 つまで） | 実装済み・検証待ち（画面での確認はこれから） | 俳優に道・向きの欄が無いことは試験で固定 |
 | LM-F11 | 煙は事実だけ | 一部（生きた層では、飾りの煙を出さない。工房の煙は LM-F7 で） | — |
-| LM-F4・F6〜F10 | 自分の進軍の流れ、ターンの変わり目、工房、倉・塔・柵、隊商、国境と遠景 | 未着手 | — |
+| LM-S2 | 場面 2 の世界（S1 の見本：工房・倉・隊商・塔・柵・国の構え） | 実装済み・検証待ち | `node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41763 --live --turn 30 --s1 --query living=1`（`permutation-gateway/screens` で）。ページが S1 として読む（`s1On()` が true、配信 3 本が読める） |
+| LM-F9 | 隊商：牛車が記録の道の上を、時計どおりに連続して進む。道にターンごとの目盛り、御者の駒、札「隊商 · 鉱石 200 · ターン 55 に到着」 | 実装済み・検証待ち（画面はアプリ内ブラウザで確認） | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-frontier-living-carts.test.mjs'`（6 件）。`__wyllsLiving.drawn()` に `road`・`cart`・`tag`。地図の「位置は推定」の荷車は、歩みを計算できた隊商については出ない |
+| LM-C | 批評の 1 周目 | 済（`CRITIQUE.ja.md`）。直しは未着手 | — |
+| LM-F4・F6〜F8・F10 | 自分の進軍の流れ、ターンの変わり目、工房、倉・塔・柵、国境と遠景 | 未着手 | — |
 | — | 既存の不具合の修正：建設の列の順番（`map/board.mjs villageWork`） | 実装済み・検証待ち | `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-board.test.mjs`（16 件） |
 | LM-2 | 滑らかさ：大きな画面のキャッシュ | 実装済み・検証待ち。決定は `RENDERER-DECISION.ja.md`（作り直さない。上限を機械の記憶に合わせる）。寄り引きの引っかかりは未着手 | `?living=1&cache=default` と `?living=1` を、同じ窓で続けて測る（下の「速さを測る」）。`data/ab-player-2056x1200-*.json` と同じ向きの差が出るか。`scripts/ci/node-keyfree.sh permutation-gateway 'test/web-frontier-living-budget.test.mjs'`（5 件） |
 | LM-9 | 光：ターンの終盤に琥珀色、変わり目に朝の光（案。`?light=0` で消せる） | 実装済み・検証待ち（画面で色の変化を確認。朝の光の動きは未撮影）。音は未着手 | `document.querySelector('.living-dusk')` の不透明度が、ターンの 6 割までは 0、終わりで約 0.55 |

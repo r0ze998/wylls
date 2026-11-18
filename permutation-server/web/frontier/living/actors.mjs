@@ -13,6 +13,8 @@
 //   - another nation's departure is a seal at the place it left: its actor carries the origin, the size and the
 //     arrival turn the public record carries, and NOTHING that points anywhere (no road, no heading, no pace);
 //   - what the viewer does not see is not in the cast: another village's work shows only in sight (survey level 3).
+import { cartAt, turnMarks } from './carts.mjs';
+
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const key = p => `${p.p},${p.q},${p.site ?? `t${p.tile}`}`;
 
@@ -35,6 +37,8 @@ export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *   hosts        [{id, p, q, tile, unit, troops, faction, forming, fromBell}] — the viewer's own
  *   marches      [{host, hexes, departBell, arriveBell, share, arrived, faction}] — the viewer's own, known to this browser
  *   departures   [{host, p, q, tile, faction, troops, arriveBell}] — public DEPART records of others
+ *   carts        [{key, ownerTag, seq, own, faction, cargo, hexes, secs, depart, arriveTs, arriveBell}] — caravans on the road
+ *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
  * Returns the actors, own first, in a stable order.
  */
 export function castOf(facts = {}) {
@@ -76,6 +80,14 @@ export function castOf(facts = {}) {
     if (sight(d.p, d.q, d.tile) < SIGHT) continue;
     out.push({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: d.faction ?? null, place: { p: d.p, q: d.q, tile: d.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell,
       evidence: { record: 'DEPART', host: String(d.host), arriveBell: d.arriveBell } });
+  }
+  // caravans on the road (public): where each is on its own recorded walk at this moment (living/carts.mjs)
+  for (const c of facts.carts ?? []) {
+    const at = cartAt(c.secs, c.depart, now);
+    if (at.done) continue;                                                    // arrived: its goods are in the stores, the cart is gone
+    out.push({ id: `cart:${c.key}`, kind: 'cart', own: !!c.own, faction: c.faction ?? null, cargo: [...(c.cargo ?? [])], hexes: c.hexes.map(h => ({ q: h.q, r: h.r })), k: at.k, f: at.f,
+      marks: turnMarks(c.secs, c.depart, facts.genesisTs ?? 0), arriveBell: c.arriveBell ?? null,
+      evidence: { record: 'caravans.json', ownerTag: String(c.ownerTag), seq: c.seq, arriveTs: c.arriveTs } });
   }
   return out.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

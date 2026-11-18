@@ -8,14 +8,18 @@
 // the worker at a scaffold is the nation's own Settler, the one figure of the eight that carries no weapon. Nothing
 // here is drawn by hand as a person (design session 2026-10-02: hand-drawn figures do not fit the world).
 // A painter draws what it is given: which actors there are is the cast's business, not the painter's.
-import { FLATTEN, RADIUS } from '../../map.mjs';
+import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { BUILDINGS } from '../fi18n.mjs';
+import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER } from '../fi18n.mjs';
 import { buildItemOf } from '../fland.mjs';
 import { span } from '../hud/hud.mjs';
+import { YOURS } from '../map/chart.mjs';
 import { placePoint } from '../map/opening.mjs';
 import { scaffoldAt, villagePlace } from '../map/plates.mjs';
+import { S1_WORDS } from '../map/s1marks.mjs';
+import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { rowScale, standing } from '../map/tilt.mjs';
+import { cartPoint } from './carts.mjs';
 import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { paintMini } from '../people/minis.mjs';
@@ -60,6 +64,20 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
     drawn?.push({ id: a.id, part: 'worker', x: at.x, y: at.y });
     n++;
   }
+  // a caravan: the ox and its cart where the walk has them now, the driver (the owner's nation's Settler) beside it
+  for (const a of cast) {
+    if (a.kind !== 'cart' || !(a.hexes?.length > 1)) continue;
+    const at = cartPoint(a.hexes, a);
+    if (!inView(st, at.x, at.y, RADIUS * 2)) continue;
+    const u = RADIUS * 0.95 * 1.25, size = RADIUS * 0.66 * zoomBoost(RADIUS * st.zoom);
+    // (the cart rocks a little as it rolls; with motion reduced it stands as it is)
+    const rock = still ? 0 : Math.sin(st.t * 7 + hash01(a.id) * 6) * RADIUS * 0.008;
+    standing(ctx, standAt(at.x, at.y), at.x, at.y, () => paintCartArt(ctx, at.x, at.y + rock, u, { faction: a.faction ?? 0, own: a.own, load: loadOf(a.cargo), dir: at.dir }));
+    const dx = at.x - at.dir * RADIUS * 0.46, dy = at.y + RADIUS * 0.1;
+    if (a.faction >= 0 && a.faction < 6) standing(ctx, standAt(dx, dy), dx, dy, () => paintMini(ctx, dx, dy, size * WORKER.height, 'settler', { faction: a.faction, face: at.dir, walking: !still, step: st.t * 1.9 + hash01(a.id), shade: 0.75 }));
+    drawn?.push({ id: a.id, part: 'cart', x: at.x, y: at.y, k: a.k, f: a.f });
+    n++;
+  }
   return n;
 }
 
@@ -93,6 +111,46 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
     drawn?.push({ id: a.id, part: 'ring', share: a.share });
     n++;
   }
+  // a caravan's road: the way it has come in ink, the way ahead dashed in its owner's colour, a tick where it stands
+  // at the start of each turn, its end ringed
+  for (const a of cast) {
+    if (a.kind !== 'cart' || !(a.hexes?.length > 1)) continue;
+    const pts = a.hexes.map(h => project(h.q, h.r));
+    if (!pts.some(p => inView(st, p.x, p.y, RADIUS * 3))) continue;
+    const k = st.px, colour = a.own ? YOURS.gold : FACTION_COLORS[a.faction] ?? '#9a9a9a';
+    const at = cartPoint(a.hexes, a), line = (from, to, head = null, tail = null) => {
+      ctx.beginPath();
+      if (head) ctx.moveTo(head.x, head.y); else ctx.moveTo(pts[from].x, pts[from].y);
+      for (let i = head ? from : from + 1; i <= to; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      if (tail) ctx.lineTo(tail.x, tail.y);
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // behind it: where it has been
+    ctx.strokeStyle = 'rgba(20,14,6,.42)'; ctx.lineWidth = 2.4 * k; ctx.setLineDash?.([]);
+    line(0, Math.min(a.k, pts.length - 1), null, at);
+    // ahead of it: where it goes
+    ctx.strokeStyle = 'rgba(20,14,6,.3)'; ctx.lineWidth = 4.4 * k;
+    line(Math.min(a.k + 1, pts.length - 1), pts.length - 1, at);
+    ctx.strokeStyle = colour; ctx.lineWidth = 2.1 * k; ctx.setLineDash?.([7 * k, 6 * k]);
+    line(Math.min(a.k + 1, pts.length - 1), pts.length - 1, at);
+    ctx.setLineDash?.([]);
+    const end = pts[pts.length - 1];
+    ctx.beginPath(); ctx.ellipse?.(end.x, end.y, RADIUS * 0.34, RADIUS * 0.34 * FLATTEN, 0, 0, Math.PI * 2); ctx.stroke();
+    // the turns: a small bar across the road where the cart stands as each turn begins
+    for (const m of a.marks ?? []) {
+      const p = cartPoint(a.hexes, m), i = Math.min(m.k, pts.length - 2), sx = pts[i + 1].x - pts[i].x, sy = pts[i + 1].y - pts[i].y, len = Math.hypot(sx, sy) || 1;
+      const nx = -sy / len, ny = sx / len;   // across the step it is on
+      ctx.strokeStyle = 'rgba(14,22,20,.8)'; ctx.lineWidth = 3.6 * k;
+      ctx.beginPath(); ctx.moveTo(p.x - nx * 6 * k, p.y - ny * 6 * k); ctx.lineTo(p.x + nx * 6 * k, p.y + ny * 6 * k); ctx.stroke();
+      ctx.strokeStyle = '#f4efe0'; ctx.lineWidth = 1.6 * k;
+      ctx.beginPath(); ctx.moveTo(p.x - nx * 5 * k, p.y - ny * 5 * k); ctx.lineTo(p.x + nx * 5 * k, p.y + ny * 5 * k); ctx.stroke();
+    }
+    ctx.restore();
+    drawn?.push({ id: a.id, part: 'road', steps: a.hexes.length - 1, turns: (a.marks ?? []).length });
+    n++;
+  }
   return n;
 }
 
@@ -100,6 +158,14 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
 export const buildName = a => BUILDINGS[buildItemOf(a.item)?.resource] ?? '';
 /** A seal's line: the page's own sentence for a host on the road whose destination is sealed (people/activity.mjs). */
 export const sealText = a => activityText({ kind: 'depart', faction: a.faction ?? 6, until: a.arriveBell, host: a.evidence?.host ?? null, n: a.troops }, null);
+/** A caravan's line: what it carries most of, and the turn it arrives (every part is a sentence the page already says). */
+export function cartText(a) {
+  let best = -1;
+  (a.cargo ?? []).forEach((n, i) => { if (n > 0 && (best < 0 || n > a.cargo[best])) best = i; });
+  const load = best >= 0 ? `${RESOURCES[RESOURCE_ORDER[best]] ?? ''} ${fmtNum(a.cargo[best])}`.trim() : '';
+  const arrive = Number.isInteger(a.arriveBell) ? L`ターン ${fmtNum(a.arriveBell)} に到着` : '';
+  return [S1_WORDS.caravan(), load, arrive].filter(Boolean).join(' · ');
+}
 /** At most this many seals are told in words in one picture (the nearest to its middle): the rest keep their mark. */
 export const SEAL_TAGS = 3;
 
@@ -131,6 +197,9 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null } =
     } else if (a.kind === 'seal') {
       const p = placePoint(a.place);
       if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });
+    } else if (a.kind === 'cart' && a.hexes?.length > 1) {
+      const p = cartPoint(a.hexes, a);
+      out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above' });
     }
   }
   for (const { a, p } of seals.sort((x, y) => x.d - y.d).slice(0, SEAL_TAGS)) {
