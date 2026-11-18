@@ -173,7 +173,7 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = parseArgs(process.argv.slice(2));
-  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, s1: a.s1 === 'dry' ? 'dry' : !!a.s1, query: typeof a.query === 'string' ? a.query : '', out: typeof a.out === 'string' ? resolve(a.out) : null });
+  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, s1: a.s1 === 'dry' || a.s1 === 'cold' ? a.s1 : !!a.s1, query: typeof a.query === 'string' ? a.query : '', out: typeof a.out === 'string' ? resolve(a.out) : null });
   console.log(`living-map sample world (keyless): ${world.url}/start`);
   const stop = async () => { await world.close().catch(() => {}); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);

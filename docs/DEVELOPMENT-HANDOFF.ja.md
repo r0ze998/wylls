@@ -60,3 +60,15 @@ Eternum UX 調査の提案を採用する前に、次を確認する。
 - 注意：
   - 本来の画面を loopback の host（127.0.0.1 など）で、localnet のシーズンとして開くと、開発用ウォレットの鍵が自動で作られる。
   - 画面テストのサーバーは、既定の起動で固定シードから鍵を導く。鍵を使わない試験では `startServer({ keyless: true })` を使う。
+
+## ⑦ の下：生きた文明の地図（2026-11-18〜19）
+
+- 依頼（オーナー、2026-11-18）：UI/UX を改めて上げる。最初に完成品質の見本を作る主役は「生きた文明の地図」（動くものはすべて記録にある事実。寄ると暮らし、引くと戦況）。確認の節目は 2 回（①監査と見本ができたとき、②全画面へ広げる前）。
+- ブランチ：`design/living-map`（基準は main `f85dbf88a`。作業ツリーは `outputs/.claude/worktrees/living-map`）。**push・PR・マージはしていない。** main はその後 105 commit 進んでおり、両方で変わったファイルは 4 つ（`web/frontier/app.mjs`、`map/fmap.mjs`、`lang/en-frontier-play.mjs`、`scripts/ci/node-key-reviewed.txt`）。取り込みは単位の区切りで行い、点検済みリストを付け直す。
+- 記録：`workstreams/07-player-experience/living-map/`（README＝単位と状態・確かめ方、AUDIT＝実地の監査、CRITIQUE＝批評 3 周の記録と写真、RENDERER-DECISION＝描画方式の決定、DISCREPANCIES＝資料とコードの食い違い 55 件、PLAN＝計画第 2 版と変更点）。
+- 状態：すべて「実装済み・検証待ち」。実装者（Claude Code）は、鍵を使わない見本の世界とアプリ内ブラウザで確かめた。Codex の検証はまだ。
+- 入れ方：`?living=1` をつけたときだけ `web/frontier/living/` を読み込む（`app.mjs` の 1 か所）。つけなければ、新しいフォルダへの要求は 0 で、地図は今までどおり。既存の描き手に入れた継ぎ目は README の「継ぎ目」の一覧にある（どれも、生きた層が入れたときだけ働く）。
+- 見本：`node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage holding --live --turn 30 --script --s1 --query living=1`（`permutation-gateway/screens` で）。`http://127.0.0.1:41766/` の入口から開く。鍵は作らない。命令は台本が世界の側から入れる。
+- 試験：CI と同じ組（`scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'`）751 件合格。生きた層の試験 7 本・58 件。台本の確認 2 件（鍵を拒む番人つき）。点検済みリストは、この作業で読む範囲が変わった 12 本を付け直してある（理由は各行に書いた）。
+- この作業で見つけた既存の不具合（直していない。持ち主の作業に渡す）：`AUDIT.ja.md` 3b の 1〜15。重いものは、S1 で資源バーと村の画面が兵器を多く見積もること、完成の演出が列の最後でしか鳴らないこと、左のカードの建設時間が地図と食い違うこと。
+- 未着手・了承待ち：自動の画面試験と動画（導入済みの Chromium を起動する了承が要る）、倉の中身の段、国境の線の種類、寄り引きの切り替えの引っかかり（42〜50 ms）、CC0 の録音との聞き比べ。
