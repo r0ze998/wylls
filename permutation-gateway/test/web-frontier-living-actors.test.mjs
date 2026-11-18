@@ -21,6 +21,36 @@ test('a building in the viewer\'s queue is one actor with one worker; one that w
   assert.equal(second.worker, false); assert.equal(second.share, 0); assert.equal(second.stage, 0);
 });
 
+test('a building carries the turn it is done in; an item that waits carries its place in the line, and one being built has none', () => {
+  const cast = castOf({ ...base, builds: [
+    { own: true, ...village, slot: 1, item: 0, queued: false, share: 0.4, doneAt: NOW + 1500, doneBell: 44, faction: 0 },
+    { own: true, ...village, slot: 0, item: 2, queued: true, share: 0, doneAt: NOW + 6000, doneBell: 52, order: 1, faction: 0 },
+    { own: true, ...village, slot: 2, item: 1, queued: true, share: 0, doneAt: NOW + 9000, doneBell: 57, order: 2, faction: 0 },
+  ] });
+  const by = Object.fromEntries(cast.map(a => [a.slot, a]));
+  assert.deepEqual([by[1].doneBell, by[1].order], [44, 0], 'the one being built: no place in a line (whatever the record says)');
+  assert.deepEqual([by[0].doneBell, by[0].order], [52, 1]);
+  assert.deepEqual([by[2].doneBell, by[2].order], [57, 2]);
+  // a record without them says nothing of either
+  const [bare] = castOf({ ...base, builds: [{ own: true, ...village, slot: 0, item: 0, queued: true, share: 0, doneAt: NOW + 10, faction: 0 }] });
+  assert.deepEqual([bare.doneBell, bare.order], [null, 0]);
+});
+
+test('the viewer\'s own workshops are one actor that says how fast they run and what holds them back; no reading, no actor', () => {
+  const w = { ...village, faction: 0, copies: 2, bps: 7500, state: 'short', lacking: ['Ore'], perHour: 6000, dormant: false, dryBell: null, dryInput: null, t0: NOW - 500 };
+  const [a] = castOf({ ...base, workshop: w });
+  assert.equal(a.id, 'workshop:2,0,3'); assert.equal(a.kind, 'workshop'); assert.equal(a.own, true);
+  assert.deepEqual([a.copies, a.bps, a.state, a.lacking, a.perHour], [2, 7500, 'short', ['Ore'], 6000]);
+  assert.deepEqual(a.evidence, { record: 'Holding.production+stores', settledAt: NOW - 500, arms: 6000 });
+  assert.notEqual(a.lacking, w.lacking, 'the actor keeps its own list');
+  // at full speed the reading may say the turn an input runs dry
+  const [full] = castOf({ ...base, workshop: { ...w, bps: 10000, state: 'full', lacking: [], perHour: 8000, dryBell: 47, dryInput: 'Ore' } });
+  assert.deepEqual([full.state, full.dryBell, full.dryInput], ['full', 47, 'Ore']);
+  assert.deepEqual(castOf({ ...base, workshop: null }), []);
+  assert.deepEqual(castOf({ ...base, workshop: { ...w, copies: 0 } }), []);
+  assert.deepEqual(castOf({ ...base, workshop: { ...w, state: 'burning' } }), [], 'a state the cast does not know is not shown');
+});
+
 test('the scaffold\'s stages follow the share of the time gone', () => {
   assert.deepEqual([0, 0.24, 0.25, 0.5, 0.75, 0.99, 1, 2, -1].map(buildStage), [0, 0, 1, 2, 3, 3, 3, 3, 0]);
   assert.equal(BUILD_STAGES, 4);

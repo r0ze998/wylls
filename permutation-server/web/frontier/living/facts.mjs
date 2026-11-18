@@ -7,8 +7,11 @@
 // the viewer may not see is cut by the cast with the survey's own level (`sight`).
 import { BELL_SECS, bellAt, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
+import { TIER_BONUS_PCT, baseProduction } from '../fland.mjs';
+import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
+import { workshopAt } from './workshop.mjs';
 import { marchShare } from '../map/board.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
 
@@ -42,7 +45,9 @@ export function readFacts(fs, model, { oreAt = null } = {}) {
   if (work) {
     let ore = null;
     try { ore = oreAt?.(work.p, work.q, work.tile) ?? null; } catch { ore = null; }
-    for (const s of scaffoldsOf(work, now, { oreExtra: ore })) builds.push({ own: true, p: s.p, q: s.q, site: s.site, tile: work.tile, slot: s.slot, item: s.item, what: s.kind, queued: !!s.queued, share: s.share ?? 0, doneAt: Number(s.doneAt), faction: viewerFaction });
+    for (const s of scaffoldsOf(work, now, { oreExtra: ore })) builds.push({ own: true, p: s.p, q: s.q, site: s.site, tile: work.tile, slot: s.slot, item: s.item, what: s.kind, queued: !!s.queued, share: s.share ?? 0, doneAt: Number(s.doneAt), doneBell: bellAt(genesisTs, Number(s.doneAt)), faction: viewerFaction });
+    // (the items that wait their turn, in the order they will be built: the one that ends first is next)
+    builds.filter(b => b.own && b.queued).sort((a, b) => a.doneAt - b.doneAt || a.slot - b.slot).forEach((b, i) => { b.order = i + 1; });
   }
   for (const [k, rec] of fs.life ?? []) {
     const b = rec?.build;
@@ -52,12 +57,21 @@ export function readFacts(fs, model, { oreAt = null } = {}) {
     const tile = fs.provinces?.get?.(`${p},${q}`)?.province?.sites?.[site];
     // (the record has no start: the turn it was logged in began the work, to within that turn)
     const start = bellStart(genesisTs, Number(b.bell)), doneAt = Number(b.doneAt);
-    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: b.item, what: 'build', queued: false, share: clamp01((now - start) / Math.max(60, doneAt - start)), doneAt, bell: Number(b.bell), faction: null });
+    builds.push({ own: false, p, q, site, tile: int(tile) ? tile : null, slot: 0, item: b.item, what: 'build', queued: false, share: clamp01((now - start) / Math.max(60, doneAt - start)), doneAt, doneBell: bellAt(genesisTs, doneAt), bell: Number(b.bell), faction: null });
   }
 
   // ---- the viewer's own village: troops trained and not in a host; the TRAIN records of the last two turns
   const mine = activeHolding(fs);
   const reserve = mine && int(mine.tile) ? { p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, faction: viewerFaction, units: Array.from(mine.reserve ?? [], (n, unit) => ({ unit, n: Number(n) || 0 })) } : null;
+  // ---- its workshops (S1): how fast they run at this second, as the rules' next settle will find it (living/workshop.mjs)
+  let workshop = null;
+  if (mine && int(mine.tile)) {
+    // (a promotion that is done changes the village's base production: the season's table, as fland.mjs
+    // projectedHolding reads it — on S1 the ore's from the village's terrain, the M1 base while that is not known)
+    const tierBase = tier => { const m1 = baseProduction(tier); return seasonBase(m1, mine, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 }).map((v, i) => v ?? m1[i]); };
+    const w = workshopAt(mine, now, { tierBase });
+    if (w) workshop = { p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, faction: viewerFaction, ...w, dryBell: w.dryAt === null ? null : bellAt(genesisTs, w.dryAt) };
+  }
   const trains = [];
   for (const x of fs.chronicle ?? []) {
     const r = x?.record ?? x;
@@ -96,5 +110,5 @@ export function readFacts(fs, model, { oreAt = null } = {}) {
     carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell: last.firstBell + last.n });
   }
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, trains, hosts, marches, departures, carts };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, carts };
 }

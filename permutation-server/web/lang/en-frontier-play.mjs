@@ -826,6 +826,14 @@ export default {
   'このターンに衝突がありました': 'A clash this turn',
   '編成中（ターン {0} から使えます）': 'Forming up (ready from turn {0})',
   '城壁を建設中（ターン {0} に完成）': 'Raising walls (finished on turn {0})',
+  // (2026-11-19, workstream 07 living/: the tags of the living map — a building and the turn it is done in, the items
+  // that wait their turn, the viewer's own workshop short of an input or cold)
+  '{0} · ターン {1} に完成': '{0} · done on turn {1}',
+  '次：{0}': 'Next: {0}',
+  '{0} 番目：{1}': 'No. {0}: {1}',
+  '{0}不足で速さ {1}%': 'short of {0}: {1}% speed',
+  '{0}がなく停止中': 'no {0}: stopped',
+  '{0}と{1}': '{0} and {1}',
   '守備隊を増員中（ターン {0} から +{1}）': 'Reinforcing the garrison (+{1} from turn {0})',
   '休息中（ターン {0} に回復）': 'Resting (ready on turn {0})',
   '保護中（ターン {0} まで攻撃されません）': 'Shielded (cannot be attacked until turn {0})',

@@ -11,6 +11,9 @@
 //                tilt (living/paint.mjs). At the far views the tile painter does not run and nothing is drawn here.
 //   the tags     after each picture (`map.onDraw`) the cast's tags go on the map's own upright label canvas, with the
 //                map's own tag painter (map/hostmarks.mjs paintBellTag) and the frame's no-go boxes of the HUD.
+//   from afar    at the middle distance and on the world chart the tile painter does not run: the map calls `afar`
+//                after its own far marks (map/fmap.mjs), and the cast is drawn there as small marks at the same
+//                places (living/afar.mjs).
 //   the frames   while a figure moves, the map is asked for an animation frame (`tick`: the still layers are kept)
 //                about twenty times a second, and only when nothing else has painted meanwhile. With motion reduced
 //                the figures stand still and nothing is asked but one frame a second for the countdowns.
@@ -23,9 +26,12 @@ import { FS } from '../fstate.mjs';
 import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
 import { armUpright, disarmUpright } from '../map/tilt.mjs';
+import { setWorkshopPlace } from '../map/village.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
+import { paintAfar } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { readFacts, turnNow } from './facts.mjs';
+import { FORGE_PLACE } from './forge.mjs';
 import { mountLight } from './light.mjs';
 import { playTraining } from './moments.mjs';
 import { paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
@@ -34,6 +40,8 @@ import { paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mj
 export const LIVING_FRAME_MS = 50;
 /** The cast is made anew from the records at most this often, ms (the records change by the second, not by the frame). */
 export const CAST_EVERY_MS = 200;
+/** From afar a moving mark is drawn again this often, ms. */
+export const FAR_FRAME_MS = 500;
 
 /** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
 export function startLiving({ map, engine = fx, fs = FS } = {}) {
@@ -112,6 +120,23 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     }),
   ];
 
+  // ---- from afar (the middle distance, the world chart): the same cast as small marks, with the map's own far marks
+  // (living/afar.mjs; the tile painter and with it the painters above do not run there)
+  let farTimer = null;
+  const afarWas = map.afar;
+  map.afar = (ctx, st) => {
+    try { afarWas?.call(map, ctx, st); } catch (e) { warn(e); }
+    refresh();
+    drawn = [];
+    const s1 = model?.s1 ?? null, marks = s1 ? { vaults: s1.vaults ?? [], structures: s1.structures ?? [], caravans: (s1.caravans ?? []).filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
+    let n = 0;
+    ctx.save?.();
+    try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn }); } catch (e) { warn(e); }
+    ctx.restore?.();
+    // (a cart moves a few screen px a minute from here: one frame every half second shows it, and only while one is drawn)
+    if (n && !st.still && !hidden() && !farTimer && drawn.some(d => d.part === 'far:cart') && globalThis.setTimeout) farTimer = globalThis.setTimeout(() => { farTimer = null; map.tick?.(); }, FAR_FRAME_MS);
+  };
+
   // ---- the tags, on the map's upright label canvas, after the map's own labels
   function paintTags(v, size, lod) {
     if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;
@@ -124,7 +149,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try {
       g.setTransform(dpr * v.zoom, 0, 0, dpr * v.zoom, dpr * (width / 2 - v.x * v.zoom), dpr * (height / 2 - v.y * v.zoom));
       const pass = map.labelPass?.(v.zoom, true) ?? null;
-      for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens: map.art?.tokens ?? [] })) {
+      for (const t of tagsOf(cast, { tiles: map.art?.tiles ?? [], zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens: map.art?.tokens ?? [], bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null })) {
         if (paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: 12 })) drawn.push({ id: t.id, part: 'tag', text: t.text });
       }
     } finally {
@@ -159,8 +184,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   //   the scaffold    as far along as its building is (people/units.mjs)
   //   the smoke       no village smokes for decoration: fire and smoke say that something burns (a workshop at
   //                   work, when the season has workshops: living/ gives that rule; until then, no smoke)
+  //   the forge       beside the standard's pole, where its chimney is not behind the banner (map/village.mjs)
   setScaffoldStages(true);
   setSmokeRule(() => false);
+  setWorkshopPlace([...FORGE_PLACE]);
   //   the kept pictures   as large as this machine's memory allows (living/budget.mjs), so that a large window does
   //                       not paint the whole land on every frame. `?cache=default` keeps the map's own caps (for
   //                       measuring one against the other)
@@ -175,7 +202,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     cast: () => cast.map(a => ({ ...a })),
     /** The record each actor stands for. */
     evidence: () => evidenceOf(cast),
-    /** What the last picture drew of the cast: `[{id, part: 'worker' | 'ring' | 'tag', …}]`. */
+    /** What the last picture drew of the cast: `[{id, part: 'forge' | 'reserve' | 'worker' | 'cart' | 'ring' | 'road' | 'tag', …}]`. */
     drawn: () => drawn.map(d => ({ ...d })),
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */
     budget: () => ({ ...budget }),
@@ -185,22 +212,28 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     stop() {
       offs.forEach(f => f());
       if (timer) globalThis.clearTimeout?.(timer);
+      if (farTimer) globalThis.clearTimeout?.(farTimer);
+      farTimer = null;
+      if (afarWas) map.afar = afarWas; else delete map.afar;
       if (tock) globalThis.clearInterval?.(tock);
       if (lightTick) globalThis.clearInterval?.(lightTick);
       light?.remove();
       timer = null;
       setScaffoldStages(false);
       setSmokeRule(null);
+      setWorkshopPlace(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;
       delete map.living;
       if (globalThis.__wyllsLiving === api) delete globalThis.__wyllsLiving;
       try { if (map.canvas?.dataset) delete map.canvas.dataset.living; } catch { /* no element */ }
-      map.tick?.();
+      // (the villages' pictures changed back: the kept layers are made anew, not only the moving ones)
+      (map.invalidate ?? map.tick)?.call(map);
     },
   };
   map.living = api;
   globalThis.__wyllsLiving = api;
-  map.tick?.();
+  // (the forge moved and the scaffolds stand by stages: the map's kept layers are made anew with them)
+  (map.invalidate ?? map.tick)?.call(map);
   return api;
 }

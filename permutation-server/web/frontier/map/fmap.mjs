@@ -2579,6 +2579,9 @@ export class FrontierMap {
     const looked = !waiting && limited && Number.isInteger(src.focusNation) ? src.focusNation : null;
     // from afar: the viewer's land in its colour, and on the world chart its village as a gold beacon with its name
     const names = lod === 'world' ? this.farPass(ctx, F) : (lod === 'province' && this.farPass(ctx, F), []);
+    // (workstream 07, living/: what the living map shows from afar is painted with the far marks, in world space —
+    // `afar(ctx, {zoom, lod, now, still})`; nothing sets it unless the living map is on)
+    if (lod !== 'tile' && this.afar) { ctx.setTransform(...world); this.afar(ctx, { zoom: z, lod, now: F.fx, still: F.still }); }
     // the names a map has (drawn with the other words, upright: `over`)
     let realm = null;
     if (lod === 'world' && (artCells.length || names.length)) {

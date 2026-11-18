@@ -64,6 +64,34 @@ export function scheduleOf(departTs, origin, steps) {
 }
 
 /**
+ * A ring's overview as an S1 herald serves it (herald.mjs decodeOverviewV2: PSFOV2, 40 B a Province), made from the
+ * fixture's own (PSFOV1, 24 B a Province): the same header under the other magic, each record followed by what an S1
+ * world adds — nobody occupies a site (7), no siege, a site with a village is a holding (1) and any other is free
+ * (3), no keep (0xff, no troops), nothing immune. The page of an S1 season asks for this file and says on the map
+ * that a ring's villages were not read when it does not come.
+ */
+export function overviewV2(v1) {
+  const HEADER = 32, V1 = 24, V2 = 40, b = Uint8Array.from(v1);
+  if (b.length < HEADER || Buffer.from(b.subarray(0, 8)).toString('latin1') !== 'PSFOV1\0\0') return null;
+  const n = b[18] | (b[19] << 8);
+  if (b.length !== HEADER + n * V1) return null;
+  const out = new Uint8Array(HEADER + n * V2);
+  out.set(b.subarray(0, HEADER));
+  out.set(Buffer.from('PSFOV2\0\0', 'latin1'));
+  for (let i = 0; i < n; i++) {
+    const from = HEADER + i * V1, o = HEADER + i * V2;
+    out.set(b.subarray(from, from + V1), o);
+    out.set([0xff, 0xff, 0xff, 0xff, 0x0f], o + 24);                       // occupiers: 12 × 3 bits, all "none"
+    const sites = b[from + 9] | (b[from + 10] << 8) | (b[from + 11] << 16);
+    let kinds = 0;
+    for (let s = 0; s < 12; s++) kinds |= (((sites >> (2 * s)) & 3) === 1 ? 1 : 3) << (2 * s);
+    out.set([kinds & 255, (kinds >> 8) & 255, (kinds >> 16) & 255], o + 32);   // (the siege states before them stay 0)
+    out[o + 35] = 0xff;                                                    // no keep
+  }
+  return out;
+}
+
+/**
  * The S1 sample world over `fixture` (a keyless fixture server): `{answer(req, url, {inner}), places, cartsAt(now)}`.
  * `now()`: the world's clock in chain seconds (a live world's, or a still one's fixed time). `dry`: the village's
  * workshop is short of ore.
@@ -138,14 +166,16 @@ export function s1World({ fixture, now = () => W.LATEST_UNIX, dry = false } = {}
       // what the village makes an hour (thousandths): the fixture's own where it says, else a town's; one workshop
       const prod = Array.from(h.PRODUCTION ?? [], big), base = [72_000n, 55_000n, 30_000n, 21_000n, 0n, 22_000n, 7_000n, 0n];
       const production = prod.map((p, i) => (p > 0n ? p : base[i]));
-      // (`dry`: the village's own ore is 6 an hour — the least the S1 rules give — against the 8 a workshop uses)
-      if (dry) production[3] = 6_000n;
+      // (`dry`: the village's own ore is 6 an hour — the least the S1 rules give — against the 8 a workshop uses;
+      // 'cold': it makes no ore at all, which S1 gives no village: only for looking at the cold forge)
+      if (dry) production[3] = dry === 'cold' ? 0n : 6_000n;
       production[4] = WORKSHOP.arms;
       const share = production[3] >= WORKSHOP.ore ? 1000n : (production[3] * 1000n) / WORKSHOP.ore;   // thousandths of full speed when the ore store is empty
       const stores = (h.STORES ?? []).map((a, i) => {
         const s = { ...a };
-        if (i === 1) s.RATE = big(a.RATE) - WORKSHOP.wood;
-        if (i === 3) { if (dry) { s.VALUE = 0n; s.RATE = 0n; s.FRAC = 0n; } else s.RATE = production[3] - WORKSHOP.ore; }
+        // (short of ore the workshop uses its inputs at the same share it runs at: holding.rs limited_rates)
+        if (i === 1) s.RATE = big(a.RATE) - (dry ? (WORKSHOP.wood * share) / 1000n : WORKSHOP.wood);
+        if (i === 3) { if (dry) { s.VALUE = 0n; s.RATE = production[3] - (WORKSHOP.ore * share) / 1000n; s.FRAC = 0n; } else s.RATE = production[3] - WORKSHOP.ore; }
         if (i === 4) { s.VALUE = 60_000n; s.CAP = 2_000_000n; s.RATE = dry ? (WORKSHOP.arms * share) / 1000n : WORKSHOP.arms; }
         return s;
       });
@@ -186,6 +216,11 @@ export function s1World({ fixture, now = () => W.LATEST_UNIX, dry = false } = {}
     const path = url.pathname;
     let m;
     if ((m = /^\/h\/(caravans|structures|nations)\.json$/.exec(path))) return { body: feeds()[m[1]] };
+    // (a ring's villages as an S1 herald lists them: the fixture's own list in the S1 file's form)
+    if ((m = /^\/h\/overview2\/(\d+)\/([\w-]+)\.bin$/.exec(path))) {
+      const r = await inner(`/h/overview/${m[1]}/${m[2]}.bin${url.search}`), made = r.ok ? overviewV2(r.bytes) : null;
+      return made ? { body: made, type: 'application/octet-stream' } : { status: r.ok ? 502 : r.status, body: r.ok ? JSON.stringify({ ok: false, code: 'BadOverview' }) : r.text, type: r.type };
+    }
     if (path !== '/h/season' && !/^\/h\/(me|province)\//.test(path)) return null;
     const r = await inner(path + url.search);
     let j = null;

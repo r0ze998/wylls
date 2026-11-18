@@ -58,15 +58,27 @@ export function cartAt(secs, depart, now) {
   return { k, f: clamp01((t - from) / Math.max(1, secs[k] - from)), done: false };
 }
 
-/** The world point of a cart on its route (`hexes`: routeHexes) at `{k, f}`, with the way it faces: `{x, y, dir (±1)}`. */
-export function cartPoint(hexes, at) {
-  const a = hexes[Math.min(at.k, hexes.length - 1)], b = hexes[Math.min(at.k + 1, hexes.length - 1)];
-  const A = project(a.q, a.r), B = project(b.q, b.r);
+/**
+ * The world points of a route (`hexes`: routeHexes): the middle of each of its tiles. `ends`: `{first, last}`, a point
+ * that stands in for the first or the last of them (a caravan leaves and reaches a village by its gate, not through
+ * the roof of its hall: the place is still on that tile).
+ */
+export function routePoints(hexes, ends = {}) {
+  const pts = hexes.map(h => project(h.q, h.r));
+  if (ends?.first && pts.length) pts[0] = { x: ends.first.x, y: ends.first.y };
+  if (ends?.last && pts.length > 1) pts[pts.length - 1] = { x: ends.last.x, y: ends.last.y };
+  return pts;
+}
+/** The point of a cart on the points of its route (`pts`: routePoints) at `{k, f}`, with the way it faces: `{x, y, dir (±1)}`. */
+export function pointOn(pts, at) {
+  const n = pts.length, A = pts[Math.min(at.k, n - 1)], B = pts[Math.min(at.k + 1, n - 1)];
   // (facing: the way of the step it is on; standing at the end, the way it came)
-  const prev = hexes[Math.max(0, Math.min(at.k, hexes.length - 1) - 1)], P = project(prev.q, prev.r);
+  const P = pts[Math.max(0, Math.min(at.k, n - 1) - 1)];
   const dx = B.x !== A.x ? B.x - A.x : A.x - P.x;
   return { x: A.x + (B.x - A.x) * at.f, y: A.y + (B.y - A.y) * at.f, dir: dx >= 0 ? 1 : -1 };
 }
+/** The world point of a cart on its route (`hexes`: routeHexes) at `{k, f}`, with the way it faces: `{x, y, dir (±1)}`. */
+export const cartPoint = (hexes, at) => pointOn(routePoints(hexes), at);
 
 /** Where on its route a cart is at the start of each turn it is on the road: `[{bell, k, f}]` (the marks of the turns along the road). */
 export function turnMarks(secs, depart, genesisTs, bellSecs = 600) {

@@ -34,6 +34,8 @@ export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *   sight(p, q, tile) → the viewer's survey level there (default: in sight)
  *   builds       [{own, p, q, site, tile, slot, item, queued, share, doneAt, bell?, faction?}]
  *   reserve      {p, q, site, tile, faction, units: [{unit, n}]} — the viewer's own village's troops not in a host
+ *   workshop     {p, q, site, tile, faction, copies, bps, state, lacking, perHour, dormant, dryBell, dryInput, t0} — the
+ *                viewer's own village's workshops at this second (living/workshop.mjs workshopAt), or nothing
  *   hosts        [{id, p, q, tile, unit, troops, faction, forming, fromBell}] — the viewer's own
  *   marches      [{host, hexes, departBell, arriveBell, share, arrived, faction}] — the viewer's own, known to this browser
  *   departures   [{host, p, q, tile, faction, troops, arriveBell}] — public DEPART records of others
@@ -52,6 +54,8 @@ export function castOf(facts = {}) {
       id: `build:${key(b)}:${b.slot ?? 0}`, kind: 'build', own: !!b.own, faction: b.faction ?? null,
       place: { p: b.p, q: b.q, site: b.site, tile: b.tile ?? null }, slot: b.slot ?? 0, item: b.item ?? null, queued: !!b.queued,
       share, stage: buildStage(share), left: Number(b.doneAt) - now, doneAt: Number(b.doneAt),
+      // (the turn it is done in, and for an item that waits its place in the line: 1 is next)
+      doneBell: Number.isInteger(b.doneBell) ? b.doneBell : null, order: b.queued && Number.isInteger(b.order) ? b.order : 0,
       // (one figure at the one scaffold that is being worked on: an item that waits its turn has a staked plot and nobody at it)
       worker: !b.queued,
       evidence: b.own ? { record: 'Holding.queue', slot: b.slot ?? 0, doneAt: Number(b.doneAt) } : { record: 'BUILD', bell: b.bell ?? null, doneAt: Number(b.doneAt) },
@@ -61,6 +65,14 @@ export function castOf(facts = {}) {
   if (r && (r.units ?? []).some(u => u.n > 0)) {
     const units = r.units.filter(u => u.n > 0).map(u => ({ unit: u.unit, n: u.n }));
     out.push({ id: `reserve:${key(r)}`, kind: 'reserve', own: true, faction: r.faction ?? null, place: { p: r.p, q: r.q, site: r.site, tile: r.tile ?? null }, units, total: units.reduce((a, u) => a + u.n, 0), evidence: { record: 'Holding.reserve' } });
+  }
+  // the viewer's own workshops (S1): one actor for the village's forge, with how fast it runs and what holds it back
+  const w = facts.workshop;
+  if (w && w.copies > 0 && ['full', 'short', 'cold'].includes(w.state)) {
+    out.push({ id: `workshop:${key(w)}`, kind: 'workshop', own: true, faction: w.faction ?? null, place: { p: w.p, q: w.q, site: w.site, tile: w.tile ?? null },
+      copies: w.copies, bps: w.bps, state: w.state, lacking: [...(w.lacking ?? [])], perHour: w.perHour, dormant: !!w.dormant,
+      dryBell: w.dryBell ?? null, dryInput: w.dryInput ?? null,
+      evidence: { record: 'Holding.production+stores', settledAt: w.t0 ?? null, arms: w.perHour } });
   }
   for (const h of facts.hosts ?? []) {
     if (!h.forming) continue;                                                 // formed: the map's own token stands there

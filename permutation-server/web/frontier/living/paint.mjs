@@ -8,7 +8,7 @@
 // the worker at a scaffold is the nation's own Settler, the one figure of the eight that carries no weapon. Nothing
 // here is drawn by hand as a person (design session 2026-10-02: hand-drawn figures do not fit the world).
 // A painter draws what it is given: which actors there are is the cast's business, not the painter's.
-import { FLATTEN, RADIUS, project } from '../../map.mjs';
+import { FLATTEN, RADIUS } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER } from '../fi18n.mjs';
 import { buildItemOf } from '../fland.mjs';
@@ -22,7 +22,8 @@ import { rowScale, standing } from '../map/tilt.mjs';
 import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
-import { cartPoint } from './carts.mjs';
+import { pointOn, routePoints } from './carts.mjs';
+import { forgeAt, paintForge } from './forge.mjs';
 import { gateOf } from './moments.mjs';
 
 /** A worker stands this far to the right of its scaffold and this far in front of it (shares of the scaffold's size), and is this tall (shares of a host's token). */
@@ -44,6 +45,21 @@ export function workerSpot(tiles, actor, zoom) {
   // roof, red on red; he faces the work)
   const out = sc.x <= u.x ? -1 : 1;
   return { x: sc.x + out * s * WORKER.dx, y: sc.y + s * WORKER.dy, h: size * WORKER.height, face: -out, scaffold: sc, tile: u, faction: actor.own && actor.faction !== null && actor.faction !== undefined ? actor.faction : u.owner };
+}
+
+/**
+ * The world points of a caravan's road: the middle of each tile, but for a village at either end the ground before
+ * its gate (the cart is on the village's tile there all the same; it does not stand on the hall's roof).
+ */
+export function cartRoute(a, tiles) {
+  const hexes = a.hexes ?? [];
+  const before = h => {
+    const u = h ? (tiles ?? []).find(t => t.q === h.q && t.r === h.r && t.site !== undefined && t.state === 1) ?? null : null;
+    if (!u) return null;
+    const g = gateOf(u);
+    return { x: g.x + RADIUS * 0.12 * villagePlace(u).scale, y: g.y + RADIUS * 0.2 * villagePlace(u).scale };
+  };
+  return routePoints(hexes, { first: before(hexes[0]), last: before(hexes[hexes.length - 1]) });
 }
 
 /** At most this many kinds of the reserve stand as figures (the largest first); each is this tall (shares of a host's token). */
@@ -75,6 +91,17 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   const still = st.mode !== 'full';
   let n = 0;
+  // the forge of the viewer's own workshops: its fire and its smoke as fast as they run (living/forge.mjs); a forge
+  // that burns moves, a cold one is only its dark door
+  for (const a of cast) {
+    if (a.kind !== 'workshop') continue;
+    const u = villageTile(st.tiles, a.place);
+    // (the map draws what a village has built on the viewer's own, larger village only: there the forge stands)
+    if (!u || !u.hero || !inView(st, u.x, u.y, RADIUS * 4)) continue;
+    const did = paintForge(ctx, st, a, u, { standAt });
+    drawn?.push({ id: a.id, part: 'forge', state: a.state, bps: a.bps, ...did });
+    if (did.fire) n++;
+  }
   // the reserve: the troops trained and not in a host stand before the gate, one figure a kind (they stand: nothing
   // here says they drill)
   for (const a of cast) {
@@ -100,7 +127,7 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
   // a caravan: the ox and its cart where the walk has them now, the driver (the owner's nation's Settler) beside it
   for (const a of cast) {
     if (a.kind !== 'cart' || !(a.hexes?.length > 1)) continue;
-    const at = cartPoint(a.hexes, a);
+    const at = pointOn(cartRoute(a, st.tiles), a);
     if (!inView(st, at.x, at.y, RADIUS * 2)) continue;
     const u = RADIUS * 0.95 * 1.25, size = RADIUS * 0.66 * zoomBoost(RADIUS * st.zoom);
     // (the cart rocks a little as it rolls; with motion reduced it stands as it is)
@@ -148,10 +175,10 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
   // at the start of each turn, its end ringed
   for (const a of cast) {
     if (a.kind !== 'cart' || !(a.hexes?.length > 1)) continue;
-    const pts = a.hexes.map(h => project(h.q, h.r));
+    const pts = cartRoute(a, st.tiles);
     if (!pts.some(p => inView(st, p.x, p.y, RADIUS * 3))) continue;
     const k = st.px, colour = a.own ? YOURS.gold : FACTION_COLORS[a.faction] ?? '#9a9a9a';
-    const at = cartPoint(a.hexes, a), line = (from, to, head = null, tail = null) => {
+    const at = pointOn(pts, a), line = (from, to, head = null, tail = null) => {
       ctx.beginPath();
       if (head) ctx.moveTo(head.x, head.y); else ctx.moveTo(pts[from].x, pts[from].y);
       for (let i = head ? from : from + 1; i <= to; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -173,7 +200,7 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
     ctx.beginPath(); ctx.ellipse?.(end.x, end.y, RADIUS * 0.34, RADIUS * 0.34 * FLATTEN, 0, 0, Math.PI * 2); ctx.stroke();
     // the turns: a small bar across the road where the cart stands as each turn begins
     for (const m of a.marks ?? []) {
-      const p = cartPoint(a.hexes, m), i = Math.min(m.k, pts.length - 2), sx = pts[i + 1].x - pts[i].x, sy = pts[i + 1].y - pts[i].y, len = Math.hypot(sx, sy) || 1;
+      const p = pointOn(pts, m), i = Math.min(m.k, pts.length - 2), sx = pts[i + 1].x - pts[i].x, sy = pts[i + 1].y - pts[i].y, len = Math.hypot(sx, sy) || 1;
       const nx = -sy / len, ny = sx / len;   // across the step it is on
       ctx.strokeStyle = 'rgba(14,22,20,.8)'; ctx.lineWidth = 3.6 * k;
       ctx.beginPath(); ctx.moveTo(p.x - nx * 6 * k, p.y - ny * 6 * k); ctx.lineTo(p.x + nx * 6 * k, p.y + ny * 6 * k); ctx.stroke();
@@ -199,28 +226,64 @@ export function cartText(a) {
   const arrive = Number.isInteger(a.arriveBell) ? L`ターン ${fmtNum(a.arriveBell)} に到着` : '';
   return [S1_WORDS.caravan(), load, arrive].filter(Boolean).join(' · ');
 }
+/**
+ * A building's line: its name and the turn it is done in ("農場 · ターン 44 に完成"); in that turn itself, the time
+ * left to the second. `bell`: the turn now. A march's tag speaks in turns: so does this.
+ */
+export function buildText(a, bell) {
+  const name = buildName(a);
+  if (Number.isInteger(a.doneBell) && Number.isInteger(bell) && a.doneBell > bell && name) return L`${name} · ターン ${fmtNum(a.doneBell)} に完成`;
+  const left = span(a.left);
+  return name ? `${name} ${left}` : left;
+}
+/** The line of an item that waits its turn in the queue: what it is and its place in the line ("次：石切り場"). */
+export function queuedText(a) {
+  const name = buildName(a);
+  if (!name) return '';
+  return a.order > 1 ? L`${fmtNum(a.order + 1)} 番目：${name}` : L`次：${name}`;
+}
+/** A workshop's line: what it makes an hour at full speed; short of an input, which and how fast it still runs; cold, why. */
+export function workshopText(a) {
+  const name = BUILDINGS.Horses ?? '', inputs = (a.lacking ?? []).map(r => RESOURCES[r] ?? r);
+  const what = inputs.length > 1 ? L`${inputs[0]}と${inputs[1]}` : inputs[0] ?? '';
+  const say = a.state === 'full' || !what ? L`${RESOURCES.Horses ?? ''} +${fmtNum((a.perHour ?? 0) / 1000, { maximumFractionDigits: 1 })}/時`
+    : a.state === 'short' ? L`${what}不足で速さ ${fmtNum(Math.round((a.bps ?? 0) / 100))}%` : L`${what}がなく停止中`;
+  return [name, say].filter(Boolean).join(' · ');
+}
 /** At most this many seals are told in words in one picture (the nearest to its middle): the rest keep their mark. */
 export const SEAL_TAGS = 3;
 
 /**
  * The tags of the cast at `zoom`: `[{id, x, y, text, anchor, gap, place}]`, world px. `g` is the armed label canvas (the
  * row's scale under the tilt is asked of it); `centre` the world point in the middle of the picture.
- *   build     the building's name and the time left, over the scaffold's ring (a queued item has its ring only)
- *   reserve   「控え N」 under the viewer's own village: the troops trained and not in a host
+ *   build     the building's name and the turn it is done in, over the scaffold's ring; an item that waits, its
+ *             name and its place in the line, over its staked plot
+ *   workshop  what the viewer's own forge makes an hour, or what it is short of and how fast it still runs
+ *   reserve   「控え N」 under each figure of the viewer's own village's reserve: the troops trained and not in a host
  *   seal      where another nation's host left: its size and arrival turn, and that its destination is sealed
  */
-export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, tokens = [] } = {}) {
+export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, tokens = [], bell = null, standAt = () => null } = {}) {
   const out = [];
+  // (a point of a picture that stands upright on (ax, ay) is, on the ground plane, where `standing` puts it: a tag
+  // that names something IN a village's picture is hung there)
+  const stood = (ax, ay, x, y) => { const m = standAt(ax, ay); return m ? { x: x + m.sh * (y - ay), y: ay + m.vs * (y - ay) } : { x, y }; };
   if (RADIUS * zoom < PEOPLE_FULL_R) return out;
   const seals = [];
   for (const a of cast) {
-    if (a.kind === 'build' && !a.queued) {
+    if (a.kind === 'build') {
       const at = workerSpot(tiles, a, zoom);
       if (!at) continue;
-      const name = buildName(a), left = span(a.left);
+      const text = a.queued ? queuedText(a) : buildText(a, bell);
+      if (!text) continue;
       // above the ring that floats over the scaffold (map/plates.mjs: the ring is 13 screen px across its metal)
       const ring = { x: at.scaffold.x, y: at.scaffold.y - at.scaffold.rise * rowScale(g, at.tile.x, at.tile.y) };
-      out.push({ id: a.id, x: ring.x, y: ring.y, text: name ? `${name} ${left}` : left, anchor: { x: at.tile.x, y: at.tile.y }, gap: 17, place: 'above' });
+      out.push({ id: a.id, x: ring.x, y: ring.y, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 17, place: 'above' });
+    } else if (a.kind === 'workshop') {
+      const u = villageTile(tiles, a.place);
+      if (!u || !u.hero) continue;
+      // under the forge's foot, which is a point of the village's own upright picture
+      const f = forgeAt(u), p = stood(f.cx, f.cy, f.foot.x, f.foot.y + f.U * 0.1);
+      out.push({ id: a.id, x: p.x, y: p.y, text: workshopText(a), anchor: { x: u.x, y: u.y }, gap: 3, place: 'below' });
     } else if (a.kind === 'reserve') {
       // under each of its figures: how many of that kind wait (the figure says which kind)
       for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) out.push({ id: `${a.id}:${s.unit}`, x: s.x, y: s.y + RADIUS * 0.05, text: L`控え ${fmtNum(s.n)}`, anchor: { x: s.x, y: s.y }, gap: 2, place: 'below' });
@@ -228,7 +291,7 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       const p = placePoint(a.place);
       if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });
     } else if (a.kind === 'cart' && a.hexes?.length > 1) {
-      const p = cartPoint(a.hexes, a);
+      const p = pointOn(cartRoute(a, tiles), a);
       out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above' });
     }
   }

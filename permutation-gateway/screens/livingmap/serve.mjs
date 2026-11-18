@@ -16,7 +16,7 @@
 //   node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41760 [--stage holding] [--live] [--turn 20]
 //                                                             [--script] [--dense] [--out <folder for measurements>]
 //                                                             [--query living=1]   (what the game page opens with)
-//                                                             [--s1 | --s1 dry]    (the S1 sample world: s1-world.mjs)
+//                                                             [--s1 | --s1 dry | --s1 cold]    (the S1 sample world: s1-world.mjs)
 // `--live --script`: the showcase's script gives the viewer's orders from the world's side (director.mjs), and the
 // page says so in a tag.
 // Then open http://127.0.0.1:41760/start — or http://p1.localhost:41760/start for an origin with no earlier storage.
@@ -82,7 +82,9 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
   const director = script && live ? createDirector({ fixture }) : null;
   // (`s1`: the S1 sample world over the fixture — s1-world.mjs: a workshop, storehouses, caravans, towers, stances;
   // 'dry': the workshop is short of ore)
-  const sample = s1 ? s1World({ fixture, now: () => fixture.world()?.now?.() ?? LATEST_UNIX, dry: s1 === 'dry' }) : null;
+  // 'cold': it stands cold — a state the rules allow only to a village whose own ore is nothing, kept for looking at
+  // how the cold forge is drawn, not for a showcase)
+  const sample = s1 ? s1World({ fixture, now: () => fixture.world()?.now?.() ?? LATEST_UNIX, dry: s1 === 'dry' || s1 === 'cold' ? s1 : false }) : null;
   const answers = [answer, sample?.answer].filter(Boolean);
   const inner = new URL(fixture.url);
   const send = (res, status, type, body, extra = {}) => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(body); };
@@ -93,7 +95,8 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
     const path = url.pathname;
     try {
       // (an answer in the fixture's place: the caller's own, then the S1 sample world's; each may ask for the fixture's answer with `inner`)
-      const ask = async p => { const r = await fetchInner(p); return { ok: r.ok, status: r.status, text: await r.text(), type: r.headers.get('content-type') ?? 'application/json' }; };
+      // (`bytes`: the body as it came, for an answer made from a binary file; `text`: the same as words)
+      const ask = async p => { const r = await fetchInner(p), bytes = new Uint8Array(await r.arrayBuffer()); return { ok: r.ok, status: r.status, bytes, text: Buffer.from(bytes).toString('utf8'), type: r.headers.get('content-type') ?? 'application/json' }; };
       for (const a of answers) {
         const own = await a(req, url, { inner: ask });
         if (own) return send(res, own.status ?? 200, own.type ?? 'application/json', typeof own.body === 'string' || own.body instanceof Uint8Array ? own.body : JSON.stringify(own.body));

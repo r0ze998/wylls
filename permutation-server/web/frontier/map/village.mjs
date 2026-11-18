@@ -282,9 +282,34 @@ export const VILLAGE_PALETTE = Object.freeze({ WALL, WOOD, STONE, BRASS, F, roof
  * picture, never on a hex of their own. `k` = r / 0.78: the ring's size against a town's.
  */
 export const ANNEX_AT = Object.freeze([[-1.3, -0.16], [-1.02, -0.6], [-0.6, -1.0], [0.84, -0.86], [0.34, -1.1], [-0.2, -1.16], [1.24, -0.74]]);
+/**
+ * Where the workshop of a village of `tier` stands in its picture, in units of `u` from the ground's middle (x to the
+ * right before the layout's mirror, y down the picture): the mouth of its chimney, the four corners of its hearth's
+ * door, and the foot of the forge. For what is drawn ON the picture from outside (workstream 07, living/: the fire
+ * and the smoke of a workshop at work); the numbers are those `annexes` draws the forge with.
+ */
+export function workshopSpots(tier = 0) {
+  const [gx, gy] = workshopGround(VILLAGE.ring[Math.max(0, Math.min(3, tier | 0))] / 0.78);
+  const P = (x, y, z = 0) => [x, y * F - z], Q = (a, b, z = 0) => P(gx + (a - b) * 0.5, gy + (a + b) * 0.5, z);
+  return { chimney: Q(-0.06, -0.04, 0.32), door: [Q(-0.03, 0.09, 0), Q(0.05, 0.09, 0), Q(0.05, 0.09, 0.06), Q(-0.03, 0.09, 0.06)], foot: P(gx, gy) };
+}
+/**
+ * Where the workshop stands on the village's ground (the ground seen from above, units of `u`), for a village whose
+ * ring is `k` towns' rings: its place among the annexes, or the place the living map gave it.
+ * (Among the annexes it stands behind the standard of the viewer's own village, whose banner hides its chimney and
+ * whatever rises from it. The living map, which says by fire and smoke whether the workshop is at work, moves it
+ * beside the standard's pole: `setWorkshopPlace([x, y])`, the same for every tier as the standard's place is;
+ * `null` gives it back. Every kept picture of a village is made anew.)
+ */
+let workshopPlace = null;
+const workshopGround = k => workshopPlace ?? [ANNEX_AT[6][0] * k, ANNEX_AT[6][1] * k];
+export function setWorkshopPlace(at) {
+  workshopPlace = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? [at[0], at[1]] : null;
+  sprites.clear();
+}
 function annexes(g, K, u, lw, k, annex, roof, add) {
   const has = i => (annex?.[i] ?? 0) > 0;
-  const at = i => [ANNEX_AT[i][0] * k, ANNEX_AT[i][1] * k];
+  const at = i => (i === 6 ? workshopGround(k) : [ANNEX_AT[i][0] * k, ANNEX_AT[i][1] * k]);
   const straw = { lit: '#ecd58c', mid: '#d9b860', shade: '#b08f3e', deep: '#8a6e2c', ridge: '#f6e6ad', line: 'rgba(96,70,22,.8)' };
   const slate = { lit: '#9aa7ad', mid: '#77868d', shade: '#56646b', deep: '#3d484e', ridge: '#c3cdd1', line: 'rgba(30,38,42,.8)' };
   const brass = { lit: BRASS.lit, mid: BRASS.mid, shade: '#a67c2c', deep: BRASS.dark, ridge: '#fff0b8', line: 'rgba(70,48,12,.8)' };

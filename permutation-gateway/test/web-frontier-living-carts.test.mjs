@@ -2,7 +2,7 @@
 // walk at any moment, and the cast's cart actor (living/actors.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { unpackPath, routeHexes, turnsOnRoad, cartAt, cartPoint, turnMarks } from '../../permutation-server/web/frontier/living/carts.mjs';
+import { unpackPath, routeHexes, turnsOnRoad, cartAt, cartPoint, pointOn, routePoints, turnMarks } from '../../permutation-server/web/frontier/living/carts.mjs';
 import { castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { pack } from '../../permutation-server/web/frontier/fcaravan.mjs';
 
@@ -50,6 +50,23 @@ test('the cart\'s place is on the line of the step it is on, and it faces the wa
   assert.ok(Math.abs(mid.x - (start.x + next.x) / 2) < 1e-9 && Math.abs(mid.y - (start.y + next.y) / 2) < 1e-9);
   assert.equal(cartPoint(hexes, { k: 0, f: 0.2 }).dir, 1, 'east');
   assert.equal(cartPoint(hexes, { k: 1, f: 0.2 }).dir, -1, 'back west');
+});
+
+test('a road\'s ends may stand before a village\'s gate: only the first and the last point move, and the cart walks to them', () => {
+  const hexes = routeHexes({ p: 2, q: 0, tile: 30 }, [0, 0, 0]);
+  const plain = routePoints(hexes), gate = { x: plain[3].x - 7, y: plain[3].y + 21 }, yard = { x: plain[0].x + 5, y: plain[0].y + 9 };
+  const pts = routePoints(hexes, { first: yard, last: gate });
+  assert.deepEqual(pts[0], yard); assert.deepEqual(pts[3], gate);
+  assert.deepEqual(pts.slice(1, 3), plain.slice(1, 3), 'the tiles between are their own middles');
+  assert.notEqual(pts[3], gate, 'a copy: the caller\'s point is not kept');
+  // on its last step the cart goes from the third tile's middle to the gate, and stands there when it has arrived
+  const half = pointOn(pts, { k: 2, f: 0.5 });
+  assert.ok(Math.abs(half.x - (plain[2].x + gate.x) / 2) < 1e-9 && Math.abs(half.y - (plain[2].y + gate.y) / 2) < 1e-9);
+  assert.deepEqual({ x: pointOn(pts, { k: 3, f: 0 }).x, y: pointOn(pts, { k: 3, f: 0 }).y }, gate);
+  // without ends it is the plain road, as cartPoint walks it
+  assert.deepEqual(pointOn(routePoints(hexes), { k: 1, f: 0.25 }), cartPoint(hexes, { k: 1, f: 0.25 }));
+  // a road of one tile has no last point to move
+  assert.equal(routePoints(hexes.slice(0, 1), { last: gate }).length, 1);
 });
 
 test('the cast has a cart for a caravan on the road, with the record it stands for, and none once it has arrived', () => {
