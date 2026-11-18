@@ -1,0 +1,141 @@
+// Living map (workstream 07): a KEYLESS sample world that a person can open in an ordinary browser.
+//
+// The fixture server (../server.mjs, started keyless: the viewer is named without deriving a key) sits behind a small
+// front server that
+//  - gives the page the test wallet of ../ws07/nokey-page.mjs (an address and NO key: it refuses to sign, WebCrypto key
+//    operations and Workers refuse and are counted) by adding one module script before app.mjs, and serves
+//    web/session.mjs with its key functions replaced by refusals — what `prepare` does for a Playwright context, done
+//    here for any browser;
+//  - answers /start: a page that writes the language, "title seen" and the wallet's name to storage (only what is not
+//    there yet) and goes to the game with devWallet=off (frontier/config.mjs), so the page never makes a dev wallet;
+//  - passes everything else through unchanged (the fixture's files, its fake herald and its fake relay).
+// Nothing here derives a key, signs, or touches a chain. It listens on 127.0.0.1 only. The viewer's orders are refused
+// by the fixture (a keyless viewer signs nothing): this is for LOOKING at the map, not for playing a season.
+//
+// Run from permutation-gateway/screens:
+//   node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41760 [--stage holding] [--live] [--turn 20]
+//                                                             [--dense] [--out <folder for measurements>]
+// Then open http://127.0.0.1:41760/start — or http://p1.localhost:41760/start for an origin with no earlier storage.
+// A query on /start is kept (e.g. /start?lang=en&probe=2).
+import { createServer, request } from 'node:http';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { startServer, CSP } from '../server.mjs';
+import * as NK from '../ws07/nokey-page.mjs';
+import { HOME } from '../world.mjs';
+import { denseWorld } from './dense-world.mjs';
+
+/** `--name value` and bare `--flag` arguments as an object. */
+export function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith('--')) continue;
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) out[a.slice(2)] = true;
+    else { out[a.slice(2)] = next; i++; }
+  }
+  return out;
+}
+
+const ENTRY = '<script type="module" src="app.mjs"></script>';
+const START_PAGE = '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls</title><body><p>世界を開いています…</p><script type="module" src="/__lm/start.mjs"></script></body></html>';
+
+/** The module the game page runs before app.mjs: the key guard and the test wallet (no storage is written here). */
+export const nokeyModule = viewer => `(${NK.init.toString()})(${JSON.stringify({ store: {}, address: viewer.wallet, name: NK.TEST_WALLET })});\n`;
+
+/** The module of /start: storage for a returning player of the keyless viewer, then the game with devWallet=off. */
+export function startModule({ lang = 'ja' } = {}) {
+  const values = NK.storage({ lang });
+  return `const values = ${JSON.stringify(values)};
+const q = new URLSearchParams(location.search);
+const lang = q.get('lang');
+q.delete('lang');
+if (lang === 'ja' || lang === 'en') localStorage.setItem('ps-lang', lang);
+for (const [k, v] of Object.entries(values)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
+q.set('devWallet', 'off');
+location.replace('/frontier/index.html?' + q);
+`;
+}
+
+/**
+ * Start the sample world: `{url, port, fixture, close()}`. `fixture` is the keyless fixture server (stage, live,
+ * advance, heraldWith, … as ../server.mjs gives them). `answer(req, url)` may answer a request in the fixture's place:
+ * `{status?, type?, body}` or null.
+ */
+export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, out = null, answer = null } = {}) {
+  const fixture = await startServer({ keyless: true });
+  fixture.stage(stage);
+  if (live) fixture.live(true, { turn });
+  // (`dense`: a crowded still world for measuring — every site of rings 2 and 3 held, the viewer's home kept as it is)
+  if (dense) { fixture.openRings(4); fixture.heraldWith(denseWorld({ keep: [HOME] })); }
+  const inner = new URL(fixture.url);
+  const send = (res, status, type, body, extra = {}) => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(body); };
+  const fetchInner = path => fetch(new URL(path, inner));
+
+  const front = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const path = url.pathname;
+    try {
+      const own = answer ? await answer(req, url) : null;
+      if (own) return send(res, own.status ?? 200, own.type ?? 'application/json', typeof own.body === 'string' || own.body instanceof Uint8Array ? own.body : JSON.stringify(own.body));
+      // (the bare origin goes to /start: served at "/", the game page's relative addresses would not resolve)
+      if (req.method === 'GET' && path === '/') { res.writeHead(302, { Location: '/start', 'Cache-Control': 'no-store' }); res.end(); return; }
+      if (req.method === 'GET' && path === '/start') return send(res, 200, 'text/html; charset=utf-8', START_PAGE, { 'Content-Security-Policy': CSP });
+      if (req.method === 'GET' && path === '/__lm/start.mjs') return send(res, 200, 'text/javascript; charset=utf-8', startModule({ lang }));
+      if (req.method === 'GET' && path === '/__lm/nokey.mjs') return send(res, 200, 'text/javascript; charset=utf-8', nokeyModule(fixture.viewer));
+      // (a measurement the page hands back is kept as a file under `out`, when one was named: POST /__lm/save?name=…)
+      if (req.method === 'POST' && path === '/__lm/save') {
+        if (!out) return send(res, 404, 'application/json', JSON.stringify({ code: 'NoOut', error: 'started without --out' }));
+        const name = (url.searchParams.get('name') ?? 'result').replace(/[^\w.-]/g, '_').slice(0, 80) || 'result';
+        const parts = []; for await (const chunk of req) parts.push(chunk);
+        const text = Buffer.concat(parts).toString('utf8');
+        JSON.parse(text);   // (only JSON is kept)
+        await mkdir(out, { recursive: true });
+        await writeFile(join(out, `${name}.json`), text);
+        return send(res, 200, 'application/json', JSON.stringify({ ok: true, name }));
+      }
+      // (the frame stopwatch a person or a tool runs in the page: frames-page.mjs)
+      if (req.method === 'GET' && path === '/__lm/frames.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./frames-page.mjs', import.meta.url)));
+      if (req.method === 'GET' && (path === '/' || path === '/frontier' || path === '/frontier/' || path.endsWith('.html'))) {
+        const r = await fetchInner(path + url.search);
+        let body = await r.text();
+        // (a page with the game's entry gets the key guard and the test wallet first; any other page is passed as it is)
+        if (r.ok && body.includes(ENTRY)) body = body.replace(ENTRY, `<script type="module" src="/__lm/nokey.mjs"></script>\n${ENTRY}`);
+        const headers = {};
+        for (const h of ['content-type', 'content-security-policy', 'referrer-policy', 'x-content-type-options', 'cache-control']) if (r.headers.get(h)) headers[h] = r.headers.get(h);
+        res.writeHead(r.status, headers); res.end(body);
+        return;
+      }
+      if (req.method === 'GET' && /\/session\.mjs$/.test(path)) {
+        const r = await fetchInner(path + url.search);
+        const body = await r.text();
+        if (!/export async function keyFromSeed/.test(body) || !/export async function publicKeyOf/.test(body)) return send(res, 500, 'application/json', JSON.stringify({ code: 'GuardStale', error: 'web/session.mjs changed: the keyless guard no longer knows its key functions' }));
+        return send(res, r.status, 'text/javascript; charset=utf-8', body + NK.SESSION_GUARD);
+      }
+      // everything else: the fixture's own answer, passed through
+      const p = request({ host: inner.hostname, port: inner.port, path: req.url, method: req.method, headers: { ...req.headers, host: inner.host } }, r => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+      p.on('error', e => { if (!res.headersSent) send(res, 502, 'application/json', JSON.stringify({ code: 'FixtureDown', error: String(e?.message ?? e) })); else res.destroy(); });
+      req.pipe(p);
+    } catch (e) {
+      if (!res.headersSent) send(res, 500, 'application/json', JSON.stringify({ code: 'FrontError', error: String(e?.message ?? e) })); else res.destroy();
+    }
+  });
+  await new Promise((resolve, reject) => { front.once('error', reject); front.listen(port, '127.0.0.1', resolve); });
+  const at = front.address().port;
+  return {
+    url: `http://127.0.0.1:${at}`,
+    port: at,
+    fixture,
+    close: async () => { await new Promise(r => { front.closeAllConnections?.(); front.close(r); }); await fixture.close(); },
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const a = parseArgs(process.argv.slice(2));
+  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, out: typeof a.out === 'string' ? resolve(a.out) : null });
+  console.log(`living-map sample world (keyless): ${world.url}/start`);
+  const stop = async () => { await world.close().catch(() => {}); process.exit(0); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+}
