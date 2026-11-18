@@ -15,7 +15,7 @@ import { UNIT_ORDER, buildItemOf } from '../fland.mjs';
 import { span } from '../hud/hud.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { placePoint } from '../map/opening.mjs';
-import { scaffoldAt, villagePlace } from '../map/plates.mjs';
+import { scaffoldAt, villageName, villagePlace } from '../map/plates.mjs';
 import { S1_WORDS } from '../map/s1marks.mjs';
 import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { rowScale, standing } from '../map/tilt.mjs';
@@ -261,8 +261,8 @@ export function cartText(a, { named = true } = {}) {
   (a.cargo ?? []).forEach((n, i) => { if (n > 0 && (best < 0 || n > a.cargo[best])) best = i; });
   const load = best >= 0 ? `${RESOURCES[RESOURCE_ORDER[best]] ?? ''} ${fmtNum(a.cargo[best])}`.trim() : '';
   const arrive = Number.isInteger(a.arriveBell) ? L`ターン ${fmtNum(a.arriveBell)} に到着` : '';
-  // (where it goes: the viewer's own village by its name, any other village as a village, a storehouse as one)
-  const dest = a.to?.name || (a.to?.kind === 'vault' ? S1_WORDS.vault() : a.to?.kind === 'village' ? L`村` : '');
+  // (where it goes: a village by its name — the page's own name for that place —, a storehouse as one)
+  const dest = a.to?.kind === 'village' ? (Number.isInteger(a.to.site) ? villageName({ p: a.to.p, q: a.to.q, site: a.to.site }) : L`村`) : a.to?.kind === 'vault' ? S1_WORDS.vault() : '';
   const what = load && dest ? `${load} → ${dest}` : load || (dest ? `→ ${dest}` : '');
   return [named || (!what && !arrive) ? S1_WORDS.caravan() : '', what, arrive].filter(Boolean).join(' · ');
 }

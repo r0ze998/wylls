@@ -22,7 +22,7 @@
 // stands for, and what the last picture drew of it.
 import { BELL_SECS } from '../clock.mjs';
 import { audio as pageAudio } from '../fx/audio.mjs';
-import { on as busOn } from '../fx/bus.mjs';
+import { emit as busEmit, on as busOn } from '../fx/bus.mjs';
 import { fxNow } from '../fx/clock.mjs';
 import { fx } from '../fx/engine.mjs';
 import { setSmokeRule } from '../fx/idle.mjs';
@@ -42,7 +42,7 @@ import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
 import { makerSpot, playArrival, playLedger, playTraining } from './moments.mjs';
-import { cartRoute, figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
+import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, tagsOf, villageTile } from './paint.mjs';
 import { settleS1 } from './workshop.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
@@ -59,6 +59,8 @@ export const SOUND_EVERY_MS = 100;
 export const LEDGER_EVERY_MS = 1000;
 /** A training's record that arrives within this of an order of this browser's own to train (wall ms) is the stage's to play. */
 export const OWN_TRAIN_MS = 15000;
+/** A village's last building is done: the page's own telling of it is waited for this long, ms, before the living map tells it. */
+export const BUILT_WAIT_MS = 3500;
 
 /** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
 export function startLiving({ map, engine = fx, fs = FS } = {}) {
@@ -88,6 +90,29 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const offLanded = busOn('action:landed', a => { if (a?.name === 'Train') trainLanded = wall(); });
   // (the viewer's own caravans that were on the road at the last look: one that is gone when its time has come has arrived)
   let onRoad = new Map();
+  // (the viewer's own buildings that were being built at the last look: one that is gone when its time has come is done.
+  // The page plays a building's completion — fx/stage.mjs playMoment 'built', the pack's build_complete sheet — but
+  // tells it only when the village has nothing else in its queue (app.mjs: one construction a village is compared,
+  // people/moments.mjs detectMoments). With more in the queue the living map tells the page's own bus, so the same
+  // effect plays for every building; with nothing more it waits a moment for the page's own, and tells only if none came)
+  let rising = new Map();
+  const builtAt = new Map();
+  const offBuilt = busOn('moment', m => { if (m?.kind === 'built') builtAt.set(`${m.p},${m.q},${m.site}`, wall()); });
+  const tellBuilt = a => {
+    try { busEmit('moment', { kind: 'built', p: a.place.p, q: a.place.q, site: a.place.site, tile: a.place.tile, own: true, faction: a.faction ?? undefined, label: buildName(a), id: a.id, t0: wall() / 1000 }); } catch (e) { warn(e); }
+    note({ kind: 'built', id: a.id, item: a.item, by: 'living' });
+  };
+  function completions(facts) {
+    const now = new Map(cast.filter(a => a.kind === 'build' && a.own && !a.queued).map(a => [a.id, a]));
+    for (const [id, a] of rising) {
+      const still = now.get(id);
+      if ((still && still.doneAt === a.doneAt) || !(facts.now >= a.doneAt - 1) || facts.now - a.doneAt > 60 * Math.max(1, Number(fs.chain?.rate) || 1) || hidden()) continue;
+      const key = `${a.place.p},${a.place.q},${a.place.site}`, more = cast.some(b => b.kind === 'build' && b.own && b.place.p === a.place.p && b.place.q === a.place.q && b.place.site === a.place.site);
+      if (more) tellBuilt(a);
+      else globalThis.setTimeout?.(() => { if (wall() - (builtAt.get(key) ?? -Infinity) > BUILT_WAIT_MS + 500) tellBuilt(a); else note({ kind: 'built', id: a.id, item: a.item, by: 'page' }); }, BUILT_WAIT_MS);
+    }
+    rising = now;
+  }
   const refresh = () => {
     const w = wall();
     if (w - castAt < CAST_EVERY_MS) return;
@@ -98,7 +123,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: seen?.lod === 'tile' ? map.art?.tokens ?? null : null });
       cast = facts ? castOf(facts) : [];
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
-      if (facts) { trainings(facts); arrivals(facts); }
+      if (facts) { trainings(facts); arrivals(facts); completions(facts); }
     } catch (e) { warn(e); cast = []; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
@@ -257,7 +282,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // ---- the turn's making (living/ledger.mjs): the viewer's own village's stores are looked at once a second, as
   // the rules' next settle will find them; when a turn changes, what the turn that ended made rises as numbers over
   // the places that made it (living/moments.mjs playLedger). A turn not watched from its start is not told.
-  const ledger = createLedger();
+  const ledger = createLedger({ bellSecs: BELL_SECS });
   let ledgerBell = null;
   const ledgerTick = globalThis.setInterval?.(() => {
     if (hidden()) return;
@@ -335,7 +360,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       if (soundTick) globalThis.clearInterval?.(soundTick);
       ambience?.stop();
       if (ledgerTick) globalThis.clearInterval?.(ledgerTick);
-      try { offLanded?.(); } catch { /* the bus's own */ }
+      try { offLanded?.(); offBuilt?.(); } catch { /* the bus's own */ }
       if (tock) globalThis.clearInterval?.(tock);
       if (lightTick) globalThis.clearInterval?.(lightTick);
       light?.remove();

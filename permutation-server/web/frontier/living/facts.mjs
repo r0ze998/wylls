@@ -119,9 +119,9 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
     const total = secs[secs.length - 1], depart = c.arriveTs - total;
     if (turnsOnRoad(depart, total, genesisTs) !== c.runs.reduce((a, r) => a + r.n, 0)) continue;
     const last = c.runs[c.runs.length - 1];
-    // (where it goes, as the feed names it: a village — one of the viewer's own has its name — or a storehouse)
-    const d = c.dst ?? null, mineAt = d ? (fs.holdings ?? []).find(h => h.p === d.p && h.q === d.q && h.tile === d.tile) ?? null : null;
-    const to = d ? { p: d.p, q: d.q, tile: d.tile, kind: d.kind === 1 ? 'village' : d.kind === 2 ? 'vault' : null, name: mineAt?.name ?? null } : null;
+    // (where it goes, as the feed names it: a village — its site, by which the page names every village — or a storehouse)
+    const d = c.dst ?? null;
+    const to = d ? { p: d.p, q: d.q, tile: d.tile, kind: d.kind === 1 ? 'village' : d.kind === 2 ? 'vault' : null, site: d.kind === 1 && int(d.at) ? d.at : null } : null;
     carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell: last.firstBell + last.n, to });
   }
 

@@ -8,37 +8,45 @@
 //   - only growth is counted (a store that fell — the workshop's ore, a store spent on an order — made nothing);
 //   - a jump between two different records is not growth (an order landed: the record was written anew), so the
 //     samples of one record are only compared with samples of the same record;
-//   - a turn the page did not watch from its start is not told at all (half a turn's sum would be read as a poor turn).
+//   - two samples far apart are not compared either (the page was hidden, or away): what grew unseen is not told;
+//   - a turn the page did not watch from its start is not told at all (half a turn's sum would be read as a poor
+//     turn). Watched from its start: the page was already looking a moment before the turn began, or looked within
+//     its first seconds.
 // Pure: a function of the samples it is given.
 
-/** A turn whose first sample came later than this many seconds after it began was not watched whole. */
+/** A turn whose first sample came this many chain seconds or less after it began was watched from its start (whatever came before). */
 export const WATCHED_FROM = 12;
+/** Two samples farther apart than this many chain seconds are not compared (a sample a second at twenty times the clock is twenty apart). */
+export const MAX_GAP = 90;
 /** How many turns the ledger keeps. */
 const KEEP = 4;
 
 /**
- * `sample(bell, into, key, values)`: the stores now — `bell` the turn, `into` seconds since it began, `key` what names
- * the record the stores are read from (it changes when an order rewrites the record), `values` thousandths by store.
- * `turn(bell)`: `{whole, gains: [thousandths by store]}` for a turn, or null for one never sampled.
+ * `sample(bell, into, key, values)`: the stores now — `bell` the turn, `into` chain seconds since it began, `key` what
+ * names the record the stores are read from (it changes when an order rewrites the record), `values` thousandths by
+ * store. `turn(bell)`: `{whole, gains: [thousandths by store]}` for a turn, or null for one never sampled.
+ * `bellSecs`: a turn's length in chain seconds.
  */
-export function createLedger() {
+export function createLedger({ bellSecs = 600 } = {}) {
   let last = null;
   const turns = new Map();
   return {
     sample(bell, into, key, values) {
       if (!Number.isInteger(bell) || !Array.isArray(values)) return;
+      const at = bell * bellSecs + (Number(into) || 0), near = !!last && at - last.at >= 0 && at - last.at <= MAX_GAP;
       let t = turns.get(bell);
       if (!t) {
-        t = { whole: Number(into) <= WATCHED_FROM, gains: values.map(() => 0) };
+        // (watched from its start: the last look was just before the turn began, or this one is within its first seconds)
+        t = { whole: Number(into) <= WATCHED_FROM || (near && last.bell === bell - 1), gains: values.map(() => 0) };
         turns.set(bell, t);
         for (const b of [...turns.keys()]) if (b < bell - KEEP) turns.delete(b);
       }
-      // (the same record, the same turn or the one before it — a sample across the turn's change belongs to the new
-      // turn only by the second or so since the last one: it is counted there)
-      if (last && last.key === key && last.values.length === values.length && (last.bell === bell || last.bell === bell - 1)) {
+      // (the same record, a moment apart: what grew between the two looks was made — in this turn, to within the
+      // moment the look across a turn's change spans)
+      if (near && last.key === key && last.values.length === values.length) {
         values.forEach((v, i) => { const d = Number(v) - last.values[i]; if (d > 0) t.gains[i] += d; });
       }
-      last = { bell, key, values: values.map(Number) };
+      last = { bell, at, key, values: values.map(Number) };
     },
     turn(bell) { const t = turns.get(bell); return t ? { whole: t.whole, gains: [...t.gains] } : null; },
   };

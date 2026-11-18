@@ -3,7 +3,7 @@
 // not told at all for a turn the page did not watch from its start.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLedger, ledgerLines, WATCHED_FROM } from '../../permutation-server/web/frontier/living/ledger.mjs';
+import { createLedger, ledgerLines, MAX_GAP, WATCHED_FROM } from '../../permutation-server/web/frontier/living/ledger.mjs';
 
 const ORDER = ['Food', 'Wood', 'Stone', 'Ore', 'Horses', 'Gold', 'Science', 'Influence'];
 const stores = (food, wood, ore, arms) => [food, wood, 0, ore, arms, 0, 0, 0];
@@ -34,10 +34,10 @@ test('an order that rewrote the record is not a making: the stores of two record
 
 test('the sample across a change of turn is counted in the new turn; a turn not watched from its start is not whole', () => {
   const L = createLedger();
-  L.sample(41, 300, 'h:100', stores(10_000, 0, 0, 0));
-  L.sample(41, 599, 'h:100', stores(15_980, 0, 0, 0));
+  // (food grows by 20 a second; a look a minute)
+  for (const s of [300, 360, 420, 480, 540, 599]) L.sample(41, s, 'h:100', stores(10_000 + (s - 300) * 20, 0, 0, 0));
   L.sample(42, 1, 'h:100', stores(16_020, 0, 0, 0));
-  L.sample(42, 600, 'h:100', stores(28_000, 0, 0, 0));
+  for (const s of [61, 121, 181, 241, 301, 361, 421, 481, 541, 600]) L.sample(42, s, 'h:100', stores(16_000 + s * 20, 0, 0, 0));
   assert.equal(L.turn(41).whole, false, `first seen ${300 - WATCHED_FROM} s too late`);
   assert.equal(L.turn(41).gains[0], 5_980);
   assert.equal(L.turn(42).whole, true);
@@ -52,6 +52,32 @@ test('a gap of more than a turn is not bridged', () => {
   assert.equal(L.turn(44).gains[0], 0);
   L.sample(44, 65, 'h:100', stores(47_200, 0, 0, 0));
   assert.equal(L.turn(44).gains[0], 1_200);
+});
+
+test('a clock that runs fast: a look a second is twenty chain seconds apart, and a turn seen from the look before it began is whole', () => {
+  const L = createLedger();
+  // (the sample world: twenty chain seconds between two looks; the first look of turn 42 is 14 s into it)
+  for (let s = 414; s < 600; s += 20) L.sample(41, s, 'h:1', stores(1_000 + s * 20, 0, 0, 0));
+  for (let s = 14; s < 600; s += 20) L.sample(42, s, 'h:1', stores(13_000 + s * 20, 0, 0, 0));
+  L.sample(43, 14, 'h:1', stores(13_000 + 614 * 20, 0, 0, 0));
+  assert.equal(L.turn(41).whole, false, 'first seen 414 s into it');
+  assert.equal(L.turn(42).whole, true, `the look before it began was ${MAX_GAP} s or less ago`);
+  // (what the stores grew by from the last look of turn 41 to the last look of turn 42: 600 s of 20 a second)
+  assert.equal(L.turn(42).gains[0], 600 * 20 + (13_000 - 1_000 - 600 * 20));
+  assert.equal(L.turn(43).whole, true);
+});
+
+test('two looks far apart are not compared: what grew while the page was hidden is not told, and the turn is not whole', () => {
+  const L = createLedger();
+  L.sample(41, 100, 'h:1', stores(10_000, 0, 0, 0));
+  L.sample(41, 110, 'h:1', stores(10_200, 0, 0, 0));
+  L.sample(41, 500, 'h:1', stores(18_000, 0, 0, 0));   // (hidden for 390 s)
+  L.sample(41, 510, 'h:1', stores(18_200, 0, 0, 0));
+  assert.equal(L.turn(41).gains[0], 400);
+  // the page comes back in the next turn after a long absence: that turn was not seen from its start
+  L.sample(42, 300, 'h:1', stores(30_000, 0, 0, 0));
+  assert.equal(L.turn(42).whole, false);
+  assert.equal(L.turn(42).gains[0], 0);
 });
 
 test('only a few turns are kept', () => {

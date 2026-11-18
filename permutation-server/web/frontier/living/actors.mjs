@@ -107,8 +107,8 @@ export function castOf(facts = {}) {
     if (at.done) continue;                                                    // arrived: its goods are in the stores, the cart is gone
     out.push({ id: `cart:${c.key}`, kind: 'cart', own: !!c.own, faction: c.faction ?? null, cargo: [...(c.cargo ?? [])], hexes: c.hexes.map(h => ({ q: h.q, r: h.r })), k: at.k, f: at.f,
       marks: turnMarks(c.secs, c.depart, facts.genesisTs ?? 0), arriveBell: c.arriveBell ?? null,
-      // (where it goes, as the public feed names it: a village — with its name when it is the viewer's own — or a storehouse)
-      to: c.to ? { p: c.to.p, q: c.to.q, tile: c.to.tile, kind: c.to.kind ?? null, name: c.to.name ?? null } : null,
+      // (where it goes, as the public feed names it: a village — with its site, by which every village has its name — or a storehouse)
+      to: c.to ? { p: c.to.p, q: c.to.q, tile: c.to.tile, kind: c.to.kind ?? null, site: Number.isInteger(c.to.site) ? c.to.site : null } : null,
       evidence: { record: 'caravans.json', ownerTag: String(c.ownerTag), seq: c.seq, arriveTs: c.arriveTs } });
   }
   // a threat at the gates of the viewer's own village: hosts of a nation at war that the viewer sees standing on its
