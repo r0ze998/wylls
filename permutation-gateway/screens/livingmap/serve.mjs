@@ -47,11 +47,14 @@ export function parseArgs(argv) {
 
 const ENTRY = '<script type="module" src="app.mjs"></script>';
 const START_PAGE = '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls</title><body><p>世界を開いています…</p><script type="module" src="/__lm/start.mjs"></script></body></html>';
-/** The bare origin of a world with a script: a still page with the one link (nothing here reads the world, so its clock has not started). */
+/** The bare origin of a world with a script: a still page with the link into the world and the link to this work's notes (nothing here reads the world, so its clock has not started). */
 const DOOR_PAGE = Object.freeze({
-  ja: '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls — 見本の世界</title><body><h1>Wylls — 見本の世界</h1><p>これは見本の再生です。村の命令は台本が入れます（署名も鍵も使いません）。世界の時計は、開いたときに動き始めます。</p><p><a href="/start">見本の世界を開く</a></p></body></html>',
-  en: '<!doctype html><html lang="en"><meta charset="utf-8"><title>Wylls — sample world</title><body><h1>Wylls — sample world</h1><p>This is a sample replay. The village\'s orders are given by a script (nothing is signed, no key is used). The world\'s clock starts when you open it.</p><p><a href="/start">Open the sample world</a></p></body></html>',
+  ja: '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls — 見本の世界</title><body><h1>Wylls — 見本の世界</h1><p>これは見本の再生です。村の命令は台本が入れます（署名も鍵も使いません）。世界の時計は、開いたときに動き始めます。</p><p><a href="/start">見本の世界を開く</a></p><p><a href="/__lm/notes/CHECKPOINT-1.ja.html">節目①の資料（写真つき）を読む</a></p></body></html>',
+  en: '<!doctype html><html lang="en"><meta charset="utf-8"><title>Wylls — sample world</title><body><h1>Wylls — sample world</h1><p>This is a sample replay. The village\'s orders are given by a script (nothing is signed, no key is used). The world\'s clock starts when you open it.</p><p><a href="/start">Open the sample world</a></p><p><a href="/__lm/notes/CHECKPOINT-1.ja.html">Read the notes of checkpoint 1 (Japanese, with photographs)</a></p></body></html>',
 });
+/** The folder of this work's records, and the kinds of file of it a page may be given (GET /__lm/notes/<file>). */
+const NOTES = new URL('../../../workstreams/07-player-experience/living-map/', import.meta.url);
+const NOTE_TYPES = Object.freeze({ '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.md': 'text/markdown; charset=utf-8', '.json': 'application/json' });
 
 /** The module the game page runs before app.mjs: the key guard and the test wallet (no storage is written here). */
 export const nokeyModule = viewer => `(${NK.init.toString()})(${JSON.stringify({ store: {}, address: viewer.wallet, name: NK.TEST_WALLET })});\n`;
@@ -135,6 +138,16 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
       if (req.method === 'GET' && path === '/__lm/frames.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./frames-page.mjs', import.meta.url)));
       // (the cast's rules, asked of the page itself: check-page.mjs)
       if (req.method === 'GET' && path === '/__lm/check.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./check-page.mjs', import.meta.url)));
+      // (this work's own records, for reading beside the sample world: the checkpoint page and its photographs. A
+      // page opened as a file shows no photograph in the desktop app's preview; served from here it does. Only a file
+      // of that one folder, by a plain relative name, of a kind a page shows)
+      if (req.method === 'GET' && path.startsWith('/__lm/notes/')) {
+        let rel = '';
+        try { rel = decodeURIComponent(path.slice('/__lm/notes/'.length)); } catch { rel = ''; }
+        const type = NOTE_TYPES[rel.slice(rel.lastIndexOf('.'))];
+        if (!type || !/^[\w.\-/]+$/.test(rel) || rel.split('/').some(s => s === '' || s === '.' || s === '..')) return send(res, 404, 'text/plain; charset=utf-8', 'not a note');
+        try { return send(res, 200, type, await readFile(new URL(rel, NOTES))); } catch { return send(res, 404, 'text/plain; charset=utf-8', 'no such note'); }
+      }
       if (req.method === 'GET' && (path === '/' || path === '/frontier' || path === '/frontier/' || path.endsWith('.html'))) {
         const r = await fetchInner(path + url.search);
         let body = await r.text();
