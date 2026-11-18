@@ -16,6 +16,7 @@
 //   node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41760 [--stage holding] [--live] [--turn 20]
 //                                                             [--script] [--dense] [--out <folder for measurements>]
 //                                                             [--query living=1]   (what the game page opens with)
+//                                                             [--s1 | --s1 dry]    (the S1 sample world: s1-world.mjs)
 // `--live --script`: the showcase's script gives the viewer's orders from the world's side (director.mjs), and the
 // page says so in a tag.
 // Then open http://127.0.0.1:41760/start — or http://p1.localhost:41760/start for an origin with no earlier storage.
@@ -26,9 +27,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startServer, CSP } from '../server.mjs';
 import * as NK from '../ws07/nokey-page.mjs';
-import { HOME } from '../world.mjs';
+import { HOME, LATEST_UNIX } from '../world.mjs';
 import { denseWorld } from './dense-world.mjs';
 import { createDirector } from './director.mjs';
+import { s1World } from './s1-world.mjs';
 
 /** `--name value` and bare `--flag` arguments as an object. */
 export function parseArgs(argv) {
@@ -70,7 +72,7 @@ location.replace('/frontier/index.html?' + q);
  * advance, heraldWith, … as ../server.mjs gives them). `answer(req, url)` may answer a request in the fixture's place:
  * `{status?, type?, body}` or null.
  */
-export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, script = false, query = '', out = null, answer = null } = {}) {
+export async function serve({ port = 0, stage = 'holding', live = false, turn = 20, lang = 'ja', dense = false, script = false, s1 = false, query = '', out = null, answer = null } = {}) {
   const fixture = await startServer({ keyless: true });
   fixture.stage(stage);
   if (live) fixture.live(true, { turn });
@@ -78,6 +80,10 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
   if (dense) { fixture.openRings(4); fixture.heraldWith(denseWorld({ keep: [HOME] })); }
   // (`script`: the showcase's script gives the viewer's orders from the world's side — director.mjs; needs `live`)
   const director = script && live ? createDirector({ fixture }) : null;
+  // (`s1`: the S1 sample world over the fixture — s1-world.mjs: a workshop, storehouses, caravans, towers, stances;
+  // 'dry': the workshop is short of ore)
+  const sample = s1 ? s1World({ fixture, now: () => fixture.world()?.now?.() ?? LATEST_UNIX, dry: s1 === 'dry' }) : null;
+  const answers = [answer, sample?.answer].filter(Boolean);
   const inner = new URL(fixture.url);
   const send = (res, status, type, body, extra = {}) => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(body); };
   const fetchInner = path => fetch(new URL(path, inner));
@@ -86,8 +92,12 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
     const url = new URL(req.url, 'http://127.0.0.1');
     const path = url.pathname;
     try {
-      const own = answer ? await answer(req, url) : null;
-      if (own) return send(res, own.status ?? 200, own.type ?? 'application/json', typeof own.body === 'string' || own.body instanceof Uint8Array ? own.body : JSON.stringify(own.body));
+      // (an answer in the fixture's place: the caller's own, then the S1 sample world's; each may ask for the fixture's answer with `inner`)
+      const ask = async p => { const r = await fetchInner(p); return { ok: r.ok, status: r.status, text: await r.text(), type: r.headers.get('content-type') ?? 'application/json' }; };
+      for (const a of answers) {
+        const own = await a(req, url, { inner: ask });
+        if (own) return send(res, own.status ?? 200, own.type ?? 'application/json', typeof own.body === 'string' || own.body instanceof Uint8Array ? own.body : JSON.stringify(own.body));
+      }
       // (the bare origin goes to /start: served at "/", the game page's relative addresses would not resolve)
       if (req.method === 'GET' && path === '/') { res.writeHead(302, { Location: '/start', 'Cache-Control': 'no-store' }); res.end(); return; }
       if (req.method === 'GET' && path === '/start') return send(res, 200, 'text/html; charset=utf-8', START_PAGE, { 'Content-Security-Policy': CSP });
@@ -142,13 +152,14 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
     port: at,
     fixture,
     director,
+    sample,
     close: async () => { director?.stop(); await new Promise(r => { front.closeAllConnections?.(); front.close(r); }); await fixture.close(); },
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = parseArgs(process.argv.slice(2));
-  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, query: typeof a.query === 'string' ? a.query : '', out: typeof a.out === 'string' ? resolve(a.out) : null });
+  const world = await serve({ port: Number(a.port ?? 0), stage: typeof a.stage === 'string' ? a.stage : 'holding', live: !!a.live, turn: Number(a.turn ?? 20), lang: a.lang === 'en' ? 'en' : 'ja', dense: !!a.dense, script: !!a.script, s1: a.s1 === 'dry' ? 'dry' : !!a.s1, query: typeof a.query === 'string' ? a.query : '', out: typeof a.out === 'string' ? resolve(a.out) : null });
   console.log(`living-map sample world (keyless): ${world.url}/start`);
   const stop = async () => { await world.close().catch(() => {}); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
