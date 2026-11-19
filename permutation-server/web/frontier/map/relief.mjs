@@ -98,6 +98,16 @@ function glow(g, x, y, r0, r1, stops) {
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
 
 /**
+ * What draws a piece more finely, set from outside (workstream 07, living/detail/relief.mjs): `peak(g, o)` inside a
+ * peak's own silhouette once its wash and grain are laid, `mountain(g, o)` when a massif is whole, `fir(g, o)` after
+ * each tier of a fir, `leaf(g, o)` after a crown. Each is given the piece's own measures, and a number of its own to
+ * draw from (never the piece's stream: a finer picture does not move the coarser one). Nothing is set by default:
+ * the pieces as they were. Setting it empties the kept bitmaps, which were made without it.
+ */
+let detail = null;
+export function setReliefDetail(d) { detail = d && typeof d === 'object' ? d : null; sprites.clear(); }
+
+/**
  * A wash: what `draw(c)` paints (in the caller's own units, over `box` = [x0, y0, x1, y1]) is painted `coarse` times
  * coarser than the context's pixels and stretched back, so no edge inside it is hard: one face turns into the next
  * as in a soft render. The caller clips it to the form's own silhouette, which stays crisp. Without a spare canvas
@@ -155,6 +165,8 @@ function peak(g, x, y, u, P, R) {
   const lit = [...L, ...baseL.slice(1), ...ridge.slice(1, -1).reverse()];
   const whole = [...L, ...baseL.slice(1), ...baseR.slice(1), ...Rr.slice(1, -1).reverse()];
   const box = [cx - w * 1.2, top - 0.02 * u, cx + w * 1.2, y + sag + 0.02 * u];
+  /** The snow's two fields as they were laid (for what draws the peak more finely). */
+  let snow = null;
   g.save();
   path(g, whole); g.closePath(); g.clip?.();
   // ---- the form, as one wash: the shaded face under everything, the lit face over it, and what turns them
@@ -185,8 +197,10 @@ function peak(g, x, y, u, P, R) {
       };
       const l0 = along(L, s * 0.94), r0 = along(Rr, s * 0.86), m0 = along(ridge, s * 1.1);
       const upL = L.filter((p, i) => i / (L.length - 1) < s * 0.94), upR = Rr.filter((p, i) => i / (Rr.length - 1) < s * 0.86), upM = ridge.filter((p, i) => i / (ridge.length - 1) < s * 1.1);
-      poly(c, [...upM, m0, ...tongues(m0, r0, 5, 0.075), r0, ...upR.slice(1).reverse()], grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.shade], [1, SNOW.deep]]));
-      poly(c, [...upL, l0, ...tongues(l0, m0, 6, 0.085), m0, ...upM.slice(1).reverse()], grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.lit], [0.7, SNOW.mid], [1, SNOW.mid]]));
+      const shaded = [...upM, m0, ...tongues(m0, r0, 5, 0.075), r0, ...upR.slice(1).reverse()], lit = [...upL, l0, ...tongues(l0, m0, 6, 0.085), m0, ...upM.slice(1).reverse()];
+      poly(c, shaded, grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.shade], [1, SNOW.deep]]));
+      poly(c, lit, grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.lit], [0.7, SNOW.mid], [1, SNOW.mid]]));
+      snow = { lit, shaded, line: m0[1] };
     }
   });
   // ---- the grain, fine and faint: the rock's own lines run down its faces, as the render's do
@@ -199,6 +213,8 @@ function peak(g, x, y, u, P, R) {
     g.strokeStyle = R() < 0.55 ? rgba(ROCK.deep, 0.12 + R() * 0.14) : rgba(ROCK.top, 0.12 + R() * 0.14); g.lineWidth = lw * (0.9 + R() * 1.6);
     g.beginPath(); g.moveTo(px, py); g.lineTo(px + lean * len, py + len); g.stroke();
   }
+  // (drawn more finely, inside its own silhouette: the living map's detail)
+  detail?.peak?.(g, { u, cx, w, h, sx, top, y, sag, L, Rr, ridge, rb, snow, n: Math.round(P.x * 1000) * 31 + Math.round(P.h * 1000) });
   g.restore();
   return { cx, w, sag, whole };
 }
@@ -265,6 +281,7 @@ export function paintMountain(g, x, y, u, { variant = 0 } = {}) {
   for (const [dx, dy, w, h] of hills.slice(0, 4 + (v === 2 ? 1 : 0))) mound(g, x + (dx + (R() - 0.5) * 0.08) * u, y + dy * u, w * u, h * u);
   for (let i = 0; i < 4; i++) boulder(g, x + (-0.7 + R() * 1.4) * u, y + (0.3 + R() * 0.14) * u, (0.035 + R() * 0.035) * u);
   if (v !== 1) paintTree(g, x + (v ? -0.42 : 0.5) * u, y + 0.42 * u, u * 0.5, { kind: 'fir', variant: v });
+  detail?.mountain?.(g, { x, y, u, v });
   g.restore();
 }
 
@@ -300,6 +317,7 @@ export function paintTree(g, x, y, u, { kind = 'fir', variant = 0 } = {}) {
       skirt(); g.fillStyle = grade(g, 0, ty, 0, yb + 0.05 * u, [[0, 'rgba(8,22,12,.34)'], [0.34, 'rgba(8,22,12,0)'], [0.8, 'rgba(8,22,12,0)'], [1, 'rgba(8,22,12,.3)']]); g.fill();
       // the light along its upper left
       g.strokeStyle = rgba(c.lit, 0.5); g.lineWidth = Math.max(0.5, 0.016 * u); g.beginPath(); g.moveTo(x - ww * 0.14, lerp(ty, yb, 0.2)); g.quadraticCurveTo(x - ww * 0.5, lerp(ty, yb, 0.66), x - ww * 0.8, yb - 0.01 * u); g.stroke();
+      detail?.fir?.(g, { u, x, ty, yb, ww, c, i, tiers, v });
     }
   } else {
     const c = LEAF[v], r = (0.2 + (v === 0 ? 0.02 : 0)) * u, cy = y - (0.29 + v * 0.03) * u;
@@ -316,6 +334,7 @@ export function paintTree(g, x, y, u, { kind = 'fir', variant = 0 } = {}) {
       g.fillStyle = gr?.addColorStop ? gr : c.mid;
       g.beginPath(); g.arc(lx, ly, lr, 0, Math.PI * 2); g.fill();
     }
+    detail?.leaf?.(g, { u, x, y, cy, r, lobes, c, v });
   }
   g.restore();
 }

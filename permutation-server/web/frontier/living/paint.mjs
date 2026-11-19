@@ -24,6 +24,7 @@ import { rowScale, standing } from '../map/tilt.mjs';
 import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
+import { characterBody } from '../people/onboard.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FORGE_WARN, forgeAt, paintForge, warnSign } from './forge.mjs';
 import { gateOf } from './moments.mjs';
@@ -368,6 +369,13 @@ export function figureBoxes(cast, { tiles = [], zoom = 1, g = null, tokens = [] 
     else if (a.kind === 'cart' && a.hexes?.length > 1) { const p = pointOn(cartRoute(a, tiles), a); box(p.x, p.y, RADIUS * 0.56, RADIUS * 1.3); }
     // (the warning sign beside a host that threatens: no line is laid over the sign that says "look here")
     else if (a.kind === 'threat') for (const t of a.at ?? []) box(t.x + RADIUS * THREAT_SIGN.dx, t.y + RADIUS * (THREAT_SIGN.r - THREAT_SIGN.dy), RADIUS * THREAT_SIGN.r * 2, RADIUS * THREAT_SIGN.r * 2);
+  }
+  // (the players' characters, the map's own figures: no line is laid over the player, from its toes to its head and
+  // as wide as what it stands on)
+  for (const t of tokens) {
+    if (!t?.character || t.character.taken || !(t.alpha ?? 1)) continue;
+    const b = characterBody(t.character.share ?? 1);
+    box(t.x, t.y + b.down * RADIUS, (b.up + b.down) * RADIUS, 2 * b.half * RADIUS * 1.15);
   }
   return out;
 }

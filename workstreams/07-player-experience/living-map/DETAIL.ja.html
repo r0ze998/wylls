@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>タイルと建物の細部・プレイヤーの置き方</title>
+<style>
+  :root { --bg: #f6f2e7; --ink: #1f2a26; --soft: #5b6660; --card: #fffdf6; --line: #d9d0b8; --accent: #9a6a12; --warn: #a3371f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111a17; --ink: #efe9d8; --soft: #a9b3ab; --card: #18231f; --line: #2f3d37; --accent: #e1b860; --warn: #ef8a70; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 27px; line-height: 1.35; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: inherit; }
+  .lead { color: var(--soft); margin: 0 0 18px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .ask { border-left: 4px solid var(--accent); }
+  .no { border-left: 4px solid var(--warn); }
+  ul, ol { margin: 6px 0; padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--line) 45%, transparent); padding: 1px 5px; border-radius: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0 4px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0 4px; }
+  @media (max-width: 760px) { .pair, .three { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 8px 12px 10px; font-size: 14px; line-height: 1.6; color: var(--soft); }
+  figcaption b { color: var(--ink); }
+  .wide { margin: 12px 0 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: color-mix(in srgb, var(--line) 35%, transparent); font-weight: 600; }
+  .note { font-size: 14px; color: var(--soft); }
+</style>
+</head>
+<body>
+<main>
+<h1>タイルと建物の細部・プレイヤーの置き方</h1>
+<p class="lead">2026-11-19 の依頼の結果です。写真はすべて、鍵を使わない見本の世界を 1440×900 の窓（画面の倍率 2）で開いて撮りました。状態は「実装済み・検証待ち」（検証役の確認はまだです）。</p>
+
+<div class="box">
+<p><b>頼まれたこと（原文）</b></p>
+<p>「タイルや建物のディテールを上げてほしい。プレイヤーも違和感ない感じでおいてほしい。時間をいくらかけても構わないので品質を優先してください。慣れない機能はゼロから書かず、まず GitHub でオープンソースプロジェクトを検索してアプローチを比較してから手を動かして下さい。」</p>
+</div>
+
+<div class="box ask">
+<p><b>決めてほしいこと：プレイヤーの像の大きさ</b></p>
+<p>像の大きさは、2026-10-10 にあなたが「大きく」と決めたものです。今回、生きた地図を入れたときだけ、その 0.72 倍にしました（下の 4 章に、3 つの大きさを並べた写真があります）。どれにするかは、あなたが決めてください。番地の末尾に <code>&amp;figure=1</code>（2026-10-10 の大きさ）、<code>&amp;figure=0.6</code>（さらに小さく）を付けると、盤の上で見比べられます。</p>
+</div>
+
+<h2>1. 見方</h2>
+<ul>
+<li>入口：<a href="/">http://127.0.0.1:41766/</a>（「見本の世界を開く」）。</li>
+<li>比べる：開いたあと、番地の末尾に <code>&amp;detail=0</code> を足すと、細部なし（今まで）の絵になります。<code>&amp;detail=soft</code> は「寄ったときの重ね描き」だけを外します。</li>
+<li>像が自分の町に立っているのは、開いてから 1 分ほどです（そのあと、台本の進軍で軍と一緒に出かけます）。</li>
+</ul>
+
+<h2>2. いつもの距離（開いたときの見え方）</h2>
+<div class="pair">
+<figure><img src="shots/detail/13-before-default-view.jpg" alt="変更前の全体"><figcaption><b>変更前</b>（<code>detail=0&amp;figure=1</code>）。像は町の左、塔と同じ高さ。地面は 1 色に近く、山と森はなめらか。</figcaption></figure>
+<figure><img src="shots/detail/10-after-default-view.jpg" alt="変更後の全体"><figcaption><b>変更後</b>。像は町の右前に、石の台に乗って立つ。地面に草・花・石、山に尾根筋、畑に畝。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/15-before-default-twice.jpg" alt="変更前を 2 倍に拡大"><figcaption><b>変更前</b>。同じ場面を 2 倍に拡大。</figcaption></figure>
+<figure><img src="shots/detail/12-after-default-twice.jpg" alt="変更後を 2 倍に拡大"><figcaption><b>変更後</b>。同じ場面を 2 倍に拡大。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/14-before-default-pixels-town-and-player.jpg" alt="変更前、画面の画素どおり"><figcaption><b>変更前</b>。画面の 1 画素を 1 画素で写したもの。像（左）は畑と荷車に重なり、「軍勢は…」の札は像から離れた右にある。</figcaption></figure>
+<figure><img src="shots/detail/11-after-default-pixels-town-and-player.jpg" alt="変更後、画面の画素どおり"><figcaption><b>変更後</b>。像は台の上、札は像の足もとから右へ。屋根の段、窓、塔の石積み、庭の樽や薪が見える。</figcaption></figure>
+</div>
+
+<h2>3. いちばん寄ったとき（地図の画素をそのまま写したもの）</h2>
+<p class="note">地図が自分で描いた絵（傾ける前）を 1 画素＝ 1 画素で写しています。立っている物は、画面で見るより 1 割ほど縦長に写ります。左が変更前、右が変更後。確認用の世界（台本なし）で撮ったので、像は軍と一緒に出かけていて写っていません。</p>
+<h3>町</h3>
+<div class="pair">
+<figure><img src="shots/detail/30-before-closest-town.jpg" alt="変更前の町"><figcaption><b>変更前</b>。家は「壁 2 面・屋根 1 面・暗い窓 1 つ」。</figcaption></figure>
+<figure><img src="shots/detail/20-after-closest-town.jpg" alt="変更後の町"><figcaption><b>変更後</b>。屋根の段と継ぎ目、枠つきの窓、戸と踏み石、石の土台、木組み、塔の石積み、柵の尖った先、庭の小物。</figcaption></figure>
+</div>
+<h3>草地</h3>
+<div class="pair">
+<figure><img src="shots/detail/31-before-closest-meadow.jpg" alt="変更前の草地"><figcaption><b>変更前</b>。176 px の絵を 2.2 倍に引き伸ばしていて、ぼける。</figcaption></figure>
+<figure><img src="shots/detail/21-after-closest-meadow.jpg" alt="変更後の草地"><figcaption><b>変更後</b>。地面の絵はそのまま（色と光の土台）。その上に、色のむら、草、花、石、茂みを画面の細かさで重ねた。</figcaption></figure>
+</div>
+<h3>丘と山</h3>
+<div class="pair">
+<figure><img src="shots/detail/32-before-closest-hills-and-mountain.jpg" alt="変更前の丘と山"><figcaption><b>変更前</b>。</figcaption></figure>
+<figure><img src="shots/detail/22-after-closest-hills-and-mountain.jpg" alt="変更後の丘と山"><figcaption><b>変更後</b>。山に尾根筋と岩の面、裾に草と石。丘の絵そのものは変えていない（ぼけたまま）。</figcaption></figure>
+</div>
+<h3>森・隣の町・湖</h3>
+<div class="pair">
+<figure><img src="shots/detail/33-before-closest-wood-and-town.jpg" alt="変更前の森と隣の町"><figcaption><b>変更前</b>。</figcaption></figure>
+<figure><img src="shots/detail/23-after-closest-wood-and-town.jpg" alt="変更後の森と隣の町"><figcaption><b>変更後</b>。モミに枝と葉先、広葉樹に葉のかたまり。隣の町の家にも窓と屋根の段。</figcaption></figure>
+</div>
+<h3>畑・農場・鉱山</h3>
+<div class="pair">
+<figure><img src="shots/detail/34-before-closest-fields-and-mine.jpg" alt="変更前の畑と鉱山"><figcaption><b>変更前</b>。</figcaption></figure>
+<figure><img src="shots/detail/24-after-closest-fields-and-mine.jpg" alt="変更後の畑と鉱山"><figcaption><b>変更後</b>。畑に畝の作物と生け垣の葉、鉱山に枕木・鉱石・つるはし。三角の束（蔵の量を表す印）は前から同じ。</figcaption></figure>
+</div>
+
+<h2>4. プレイヤーの像</h2>
+<div class="wide"><figure><img src="shots/detail/40-player-three-sizes.jpg" alt="像の 3 つの大きさ"><figcaption>無地の台に、同じ町と像を 3 通り。左：2026-10-10 の大きさ（旗竿の右、草地の上の金の輪）。中：今回（0.72 倍、町の右前、石の台）。右：さらに小さい案（0.6 倍）。</figcaption></figure></div>
+<div class="three">
+<figure><img src="shots/detail/41-player-size-of-2026-10-10.jpg" alt="2026-10-10 の大きさ"><figcaption><b>2026-10-10 の大きさ</b>。塔と同じ高さ。</figcaption></figure>
+<figure><img src="shots/detail/42-player-living-map.jpg" alt="今回の大きさ"><figcaption><b>今回（0.72 倍）</b>。大きな家より少し高く、塔より低い。</figcaption></figure>
+<figure><img src="shots/detail/43-player-smaller.jpg" alt="さらに小さい案"><figcaption><b>0.6 倍</b>。右半分に写っているのは、後ろの実際の画面。</figcaption></figure>
+</div>
+<p>変えたこと：大きさ（0.72 倍）、足もと（町の石の色の台・金の縁・右下に落ちる影）、立つ場所（町の右前。今までの第一は旗竿の右で、工房があるとその向こうの遠い草地になった）、札（「軍勢は…」を像の足もとから右へ伸ばし、像の体には札を置かない）。進軍中の像も同じ倍率です。</p>
+
+<h2>5. どう作ったか（公開プロジェクトから採った考え方）</h2>
+<table>
+<tr><th>題</th><th>読んだもの</th><th>採ったこと</th></tr>
+<tr><td>地面</td><td>redblobgames/mapgen2・mapgen4（Apache-2.0）、Azgaar/Fantasy-Map-Generator、wesnoth（GPL-2.0）</td><td>絵を色の土台に残し、雑音の模様を重ねる。小物は間隔を保った点に置き、足もとの順に描く。絵は少数の使い回し。場所の番号から決める（毎回同じ）</td></tr>
+<tr><td>建物</td><td>isomer・obelisk.js・zdog、OSMBuildings、openstreetmap-carto、widelands・s25client（GPL-2.0）</td><td>面ごとの決まった明るさ、屋根の段、壁の足もとと軒下の暗い帯、窓は壁の幅で数を決める、画面上の大きさで細かさを段階に分ける</td></tr>
+<tr><td>像</td><td>wesnoth、0 A.D.、widelands・s25client</td><td>主役は大きさではなく台と縁の色で示す。影は黒ではなく色のついた暗さ</td></tr>
+</table>
+<p>コードも絵も写していません。ライブラリも素材も足していません（承認の要る導入はありません）。くわしい比較は記録（<code>DETAIL.ja.md</code>）にあります。</p>
+
+<h2>6. 分かっている限界</h2>
+<div class="box no">
+<ul>
+<li>地面の絵そのもの（1 マス 176 px）と丘の絵は、寄るとぼけたままです。上に細かい小物が乗るので目立ちにくくなりましたが、絵を作り直したわけではありません。</li>
+<li>野営地・自由都市・遺物・道しるべの絵は変えていません（寄るとぼけます）。新しい素材が要ります。</li>
+<li>プレイヤーの像の絵は、いちばん寄ると引き伸ばされて柔らかく見えます。</li>
+<li>とても大きな窓（地図が絵を取っておける上限を超える窓）では、「寄ったときの重ね描き」は働きません（焼き込んだ分だけ見えます）。</li>
+<li>検証役（Codex）の確認はまだです。</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

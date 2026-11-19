@@ -32,12 +32,13 @@ import { setSmokeRule } from '../fx/idle.mjs';
 import { FS, activeHolding } from '../fstate.mjs';
 import { buildingsOf } from '../map/board.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
-import { setCharacterBeside } from '../people/onboard.mjs';
+import { setCharacterBeside, setCharacterGround, setCharacterShare } from '../people/onboard.mjs';
+import { setMarcherShare } from '../map/marcher.mjs';
 import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
 import { villagePlace } from '../map/plates.mjs';
 import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
-import { setWorkshopPlace } from '../map/village.mjs';
+import { setVillageDetail, setWorkshopPlace } from '../map/village.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
 import { paintAfar } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
@@ -49,6 +50,11 @@ import { mountLight } from './light.mjs';
 import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining } from './moments.mjs';
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
+import { LAND_DETAIL_SIG, landDetail, landOver } from './detail/ground.mjs';
+import { TOWN_DETAIL } from './detail/town.mjs';
+import { RELIEF_DETAIL } from './detail/relief.mjs';
+import { setReliefDetail } from '../map/relief.mjs';
+import { FIGURE_PLACES, figureGround, figureShare } from './detail/figure.mjs';
 import { settleS1 } from './workshop.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
@@ -470,15 +476,38 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   setSmokeRule(() => false);
   setWorkshopPlace([...FORGE_PLACE]);
   setCharacterBeside(centre => {
+    // (with the detail on, the character's first place is before the town at its right-hand corner, level with the
+    // hosts that stand before the gate and outside them: under its standard, the forge behind it in sight, clear of the
+    // building plots at the town's left — living/detail/figure.mjs FIGURE_PLACES)
+    const order = detailOn ? [...FIGURE_PLACES] : null;
     try {
-      if (!cast.some(a => a.kind === 'workshop')) return null;
+      if (!cast.some(a => a.kind === 'workshop')) return order ? { order } : null;
       const u = (map.art?.tiles ?? []).find(t => t.hero && Math.abs(t.x - centre.x) < 1 && Math.abs(t.y - centre.y) < 1);
-      if (!u) return null;
+      if (!u) return order ? { order } : null;
       // (the forge's foot is a point of the village's upright picture: across the board it is where the tilt stands it)
       const f = forgeAt(u), m = map.standAt?.(f.cx, f.cy) ?? null;
-      return { x: m ? f.foot.x + m.sh * (f.foot.y - f.cy) : f.foot.x, half: f.U * FORGE_HALF };
-    } catch (e) { warn(e); return null; }
+      return { x: m ? f.foot.x + m.sh * (f.foot.y - f.cy) : f.foot.x, half: f.U * FORGE_HALF, ...(order ? { order } : {}) };
+    } catch (e) { warn(e); return order ? { order } : null; }
   });
+  //   the detail      what lies on the land besides its baked sprite, baked with the province's ground and, where
+  //                   that bitmap is shown larger than it was made, laid once more for the screen's own pixels in the
+  //                   pictures the map keeps (living/detail/ground.mjs). `?detail=0` leaves the land as it was (for
+  //                   looking at one against the other); `?detail=soft` leaves out the second pass
+  let detailOn = true, detailOver = true;
+  try { const d = new URLSearchParams(globalThis.location?.search ?? '').get('detail'); detailOn = d !== '0'; detailOver = d !== 'soft'; } catch { /* no address */ }
+  if (detailOn && map.art) { map.art.landDetail = landDetail; map.art.landDetailSig = LAND_DETAIL_SIG; if (detailOver) map.art.landOver = landOver; }
+  //                   and how finely the buildings are drawn (living/detail/town.mjs, over map/village.mjs's kit), and
+  //                   the mountains and the trees (living/detail/relief.mjs, over map/relief.mjs's pieces)
+  if (detailOn) { setVillageDetail(TOWN_DETAIL); setReliefDetail(RELIEF_DETAIL); }
+  //   the player      the character stands on a plinth of the town's stone, at a size between the soldiers' and the
+  //                   tower's (living/detail/figure.mjs); standing and marching it is one size. `?figure=1` shows the
+  //                   size of 2026-10-10
+  if (detailOn) {
+    let share = 1;
+    try { share = figureShare(globalThis.location?.search ?? ''); } catch { share = 1; }
+    setCharacterShare(share); setMarcherShare(share);
+    setCharacterGround(figureGround);
+  }
   //   the kept pictures   as large as this machine's memory allows (living/budget.mjs), so that a large window does
   //                       not paint the whole land on every frame. `?cache=default` keeps the map's own caps (for
   //                       measuring one against the other)
@@ -520,6 +549,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setSmokeRule(null);
       setWorkshopPlace(null);
       setCharacterBeside(null);
+      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOver; }
+      setVillageDetail(null); setReliefDetail(null);
+      setCharacterShare(1); setMarcherShare(1); setCharacterGround(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;
       if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;

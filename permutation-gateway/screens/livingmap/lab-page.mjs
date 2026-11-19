@@ -1,0 +1,237 @@
+// Living map (workstream 07): a bench for the pictures the map draws by code, run IN the game page (served by
+// serve.mjs as /__lm/lab.mjs).
+//
+//   const { lab, closeLab } = await import('/__lm/lab.mjs');
+//   await lab('villages')                  // the four tiers at the sizes the map draws them at, on plain ground
+//   await lab('villages', { detail: false })   // the same without the living map's detail (the pictures as they were)
+//   await lab('town', { u: 640 })          // one town, very large: every stroke of a house can be looked at
+//   await lab('pair')                      // one town twice, side by side: as it was, and with the detail
+//   await lab('tiers')                     // a hamlet, a town, a city and a stronghold at one size
+//   await lab('relief', { u: 200 })        // the three massifs, the three firs and the three crowns
+//   await lab('things')                    // every picture of every kind of thing the land scatters
+//   closeLab()
+//
+// It draws on a canvas laid over the page and changes nothing of the game: the village painter's detail is put back
+// as it was when the bench has drawn. A person runs it from the console; a tool may run it the same way.
+// Why a bench: on the board a village stands among labels, hosts and effects, on ground of many colours, and is made
+// at one of eleven sizes; what a change to a house's picture does cannot be seen there stroke by stroke.
+const GROUND = '#6f8f47';
+
+function canvas() {
+  document.getElementById('lm-lab')?.remove();
+  const dpr = globalThis.devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+  const cv = document.createElement('canvas');
+  cv.id = 'lm-lab';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  // (the page's style rules allow no inline style attribute; properties set from script are allowed)
+  Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: `${w}px`, height: `${h}px`, zIndex: '99999' });
+  document.body.append(cv);
+  const g = cv.getContext('2d');
+  g.fillStyle = GROUND; g.fillRect(0, 0, cv.width, cv.height);
+  return { cv, g, W: cv.width, H: cv.height };
+}
+
+/** The living map's detail for the village painter, or null where it is not on this page (an older build). */
+async function townDetail() {
+  try { return (await import('/frontier/living/detail/town.mjs')).TOWN_DETAIL ?? null; } catch { return null; }
+}
+
+export function closeLab() { document.getElementById('lm-lab')?.remove(); }
+
+// ------------------------------------------------------------------ looking at the board itself, pixel for pixel
+//   const { ready, view, peep, unpeep, timeOver } = await import('/__lm/lab.mjs');
+//   await ready()                 // the map is up, the opening has played; returns where the viewer's own town stands
+//   view(1.15, 0, 0)              // the camera on the town (zoom, and how far from it in world px)
+//   await peep(2.2, 150, 110)     // …and the page enlarged about that point, so a screenshot taken at a part of the
+//                                 // screen's size shows the canvas's own pixels (`k` 3.6: one a pixel at 1440 × 900)
+//   unpeep()
+//   timeOver()                    // times the land's second pass from now on; read `timeOver.log`
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const board = () => globalThis.__wyllsMap;
+let home = null;
+/** Wait for the map and the end of its opening; mute the sound; returns `{x, y, tiles}`. */
+export async function ready({ wait = 40000 } = {}) {
+  for (let n = 0; !board()?.art?.lastModel && n < 80; n++) await sleep(500);
+  const m = board();
+  if (!m?.art?.lastModel) return null;
+  try { globalThis.__fxAudio?.setMuted?.(true); } catch { /* no sound engine */ }
+  // (the opening has played and the camera rests: nothing of it for three looks in a row)
+  for (let t = 0, calm = 0; calm < 3 && t < wait; t += 300) { calm = m.piece || m.dive || m.cam.moving ? 0 : calm + 1; await sleep(300); }
+  await sleep(300);
+  const tiles = [...m.art.lastModel.byHex.values()], own = tiles.find(t => t.hero && t.state === 1) ?? tiles.find(t => t.site !== undefined) ?? tiles[0];
+  home = { x: own.x, y: own.y };
+  return { ...home, tiles: tiles.length, zoom: m.cam.view.zoom, dpr: globalThis.devicePixelRatio };
+}
+let holding = null;
+/** Say, now and every second from now on, that a person has just moved the map (the map's own clock for it). `release()` ends it. */
+function hold() {
+  const touch = () => { const m = board(); if (m) m.touchedAt = performance.now(); };
+  touch();
+  holding ??= setInterval(touch, 1000);
+}
+export function release() { if (holding) clearInterval(holding); holding = null; }
+/** Put the camera `dx`, `dy` world px from the viewer's own town at `zoom`. */
+export function view(zoom, dx = 0, dy = 0) {
+  const m = board();
+  if (!m || !home) return null;
+  // (as a person's own move of the map, made now: the page does not take the camera back to the village while one is
+  // busy with it — `hold` says so again for as long as a picture is being looked at)
+  hold();
+  m.cam.halt?.(); m.cam.set({ x: home.x + dx, y: home.y + dy, zoom }); m.invalidate?.();
+  return { zoom, x: home.x + dx, y: home.y + dy };
+}
+// (the whole page is enlarged, not the map's own element: the map writes that element's transform itself, for the
+// board's tilt, and an enlargement written there is lost with the next change of the camera, or takes the tilt away)
+const frame = () => document.body;
+/** Take the enlargement off. */
+export function unpeep() { const a = frame(); if (a) { a.style.transform = ''; a.style.transformOrigin = ''; } }
+/** The camera at `zoom` on a point `dx`, `dy` from the town, then the page enlarged `k` times about that point. */
+export async function peep(zoom, dx = 0, dy = 0, k = 3.6, { settle = 2200 } = {}) {
+  const m = board(), a = frame();
+  if (!m || !a || !home) return null;
+  unpeep();
+  // (until a frame has been painted for that camera, and a little longer for what a first frame leaves to the next;
+  // and again if the page moved the camera meanwhile: its opening, a moment it flies to)
+  const there = v => v && Math.abs(v.zoom - zoom) < 1e-6 && Math.abs(v.x - (home.x + dx)) < 0.5 && Math.abs(v.y - (home.y + dy)) < 0.5;
+  for (let go = 0; go < 4; go++) {
+    view(zoom, dx, dy);
+    for (let t = 0; t < 4000 && !there(m.cam.drawn); t += 100) { m.tick?.(); await sleep(100); }
+    await sleep(settle);
+    if (there(m.cam.view) && there(m.cam.drawn) && !m.cam.moving) break;
+  }
+  const p = m.project(home.x + dx, home.y + dy, { box: true }), c = m.canvas.getBoundingClientRect(), ox = c.left + p.x, oy = c.top + p.y;
+  if (k !== 1) { a.style.transformOrigin = `${(k * ox - innerWidth / 2) / (k - 1)}px ${(k * oy - innerHeight / 2) / (k - 1)}px`; a.style.transform = `scale(${k})`; }
+  await sleep(150);
+  return { zoom, k };
+}
+/** Take the copy of the map's pixels off. */
+export function uncrop() { document.getElementById('lm-crop')?.remove(); }
+/**
+ * The map's own pixels, one a pixel of a screenshot: the camera at `zoom` on a point `dx`, `dy` from the town, then a
+ * copy of the middle `w` × `h` device px of the map's ground canvas (and of the effects' canvas over it) laid over
+ * the page, enlarged to fill it. Nothing of the page is enlarged, moved or measured anew (an enlargement of the page
+ * itself makes the map's panels look as if they covered the board, and the map then takes its camera home). The
+ * ground canvas is the board before its tilt: what stands on it is a tenth taller here than on screen.
+ * `ox`, `oy`: move the copy off the middle (device px).
+ */
+export async function crop(zoom, dx = 0, dy = 0, { settle = 1500, w = 800, h = 500, ox = 0, oy = 0 } = {}) {
+  const m = board();
+  if (!m || !home) return null;
+  uncrop(); unpeep();
+  const there = v => v && Math.abs(v.zoom - zoom) < 1e-6 && Math.abs(v.x - (home.x + dx)) < 0.5 && Math.abs(v.y - (home.y + dy)) < 0.5;
+  for (let go = 0; go < 4; go++) {
+    view(zoom, dx, dy);
+    for (let t = 0; t < 4000 && !there(m.cam.drawn); t += 100) { m.tick?.(); await sleep(100); }
+    await sleep(settle);
+    if (there(m.cam.view) && there(m.cam.drawn) && !m.cam.moving) break;
+  }
+  const G = m.ground, F = document.getElementById('fx-top');
+  if (!G?.width) return null;
+  const cv = document.createElement('canvas');
+  cv.id = 'lm-crop'; cv.width = w; cv.height = h;
+  Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: `${innerWidth}px`, height: `${innerHeight}px`, zIndex: '99998' });
+  const g = cv.getContext('2d'), sx = Math.round(G.width / 2 - w / 2 + ox), sy = Math.round(G.height / 2 - h / 2 + oy);
+  g.drawImage(G, sx, sy, w, h, 0, 0, w, h);
+  if (F?.width === G.width) g.drawImage(F, sx, sy, w, h, 0, 0, w, h);
+  document.body.append(cv);
+  await sleep(200);
+  return { zoom, at: [Math.round(m.cam.view.x), Math.round(m.cam.view.y), m.cam.view.zoom], ground: [G.width, G.height] };
+}
+/** Time every call of the land's second pass from now on: `timeOver.log` is `[[ms, things, px a world px, canvas width, travelling], …]`. */
+export function timeOver() {
+  const art = board()?.art, over = art?.landOver;
+  if (!over || over.timed) return !!over;
+  timeOver.log = [];
+  art.landOver = Object.assign((...a) => { const t0 = performance.now(), n = over(...a); timeOver.log.push([+(performance.now() - t0).toFixed(2), n, +a[0].getTransform().a.toFixed(2), a[0].canvas.width, !!a[2]?.passing]); return n; }, { timed: true });
+  return true;
+}
+
+/**
+ * Draw a sheet: 'villages' | 'town' | 'pair' | 'tiers' | 'relief' | 'things'. `detail`: with the living map's detail (default true). `u`: the size a
+ * 'town', a 'pair' or the 'tiers' are drawn at (device px for one hex radius of the village's own scale). `tier`, `faction`,
+ * `annex`: what is drawn. Returns `{sheet, detail, sizes}`.
+ */
+export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1, faction = 0, annex = [1, 1, 1, 1, 1, 1, 1] } = {}) {
+  const V = await import('/frontier/map/village.mjs');
+  const D = detail ? await townDetail() : null;
+  const { g, W, H } = canvas();
+  const put = (d, fn) => { V.setVillageDetail?.(d); try { fn(); } finally { V.setVillageDetail?.(globalThis.__wyllsLiving ? D0 : null); } };
+  // (what the page had set: the living map sets the detail when it starts; the bench leaves it so)
+  const D0 = globalThis.__wyllsLiving ? await townDetail() : null;
+  let sizes = [];
+  if (sheet === 'town') {
+    sizes = [u];
+    put(D, () => V.paintVillage(g, W * 0.48, H * 0.66, u, { tier, faction, annex }));
+  } else if (sheet === 'tiers') {
+    // the four tiers at one size, two by two (a hamlet, a town, a city, a stronghold), each with every annex
+    const uu = Math.min(u, W * 0.105, H * 0.17);
+    sizes = [uu];
+    put(D, () => [[0.27, 0.36], [0.74, 0.36], [0.27, 0.86], [0.74, 0.86]].forEach(([fx, fy], t) => V.paintVillage(g, W * fx, H * fy, uu, { tier: t, faction: (faction + t) % 6, annex })));
+  } else if (sheet === 'relief') {
+    // the three massifs, then the three firs and the three crowns, at the size of the closest view (`u`: px for one
+    // hex radius of the piece's own scale); `detail: false` shows them as the map draws them without the living map
+    const Rl = await import('/frontier/map/relief.mjs'), RD = detail ? (await import('/frontier/living/detail/relief.mjs').catch(() => null))?.RELIEF_DETAIL ?? null : null;
+    const uu = Math.min(u, W * 0.14, H * 0.2);
+    sizes = [uu];
+    Rl.setReliefDetail?.(RD);
+    try {
+      [0, 1, 2].forEach(v => Rl.paintMountain(g, W * (0.18 + v * 0.32), H * 0.44, uu, { variant: v }));
+      [0, 1, 2].forEach(v => Rl.paintTree(g, W * (0.1 + v * 0.14), H * 0.94, uu * 1.1, { kind: 'fir', variant: v }));
+      [0, 1, 2].forEach(v => Rl.paintTree(g, W * (0.56 + v * 0.15), H * 0.94, uu * 1.1, { kind: 'leaf', variant: v }));
+    } finally { Rl.setReliefDetail?.(globalThis.__wyllsLiving ? (await import('/frontier/living/detail/relief.mjs').catch(() => null))?.RELIEF_DETAIL ?? null : null); }
+  } else if (sheet === 'figure') {
+    // the viewer's own town with its character, three times at `u` px a world px (default 3): at the size of
+    // 2026-10-10 on the ground it stood on then, by the standard's pole; where and as the living map stands it (before
+    // the town at its right-hand corner, on its plinth: living/detail/figure.mjs); and smaller still, for comparing.
+    // The figure is the map's own painter's (people/onboard.mjs), so its sheet must have arrived: call it again a
+    // moment later if a figure is missing (`figures` in the result says how many were drawn)
+    const O = await import('/frontier/people/onboard.mjs'), F = await import('/frontier/living/detail/figure.mjs'), P = await import('/frontier/map/plates.mjs');
+    // (three towns side by side: the size of 2026-10-10 as it stood then; the living map's; a smaller one for comparing)
+    const res = u > 12 ? 3 : u, R = 44, U = R * P.HERO.scale * res;
+    sizes = [res];
+    let figures = 0;
+    const scene = (cx, cy, { share, ground, spot }) => {
+      put(D, () => V.paintVillage(g, cx + P.HERO.at.x * res, cy + P.HERO.at.y * res, U, { tier, faction, annex }));
+      const [sx, sy] = O.characterSpots(true, tier)[spot];
+      O.setCharacterGround(ground);
+      // (the wait view's painter draws the one figure this page has a sheet for: its unit is asked for through the standard's)
+      const unit = O.characterUnit(share) * res, su = unit / O.waitCharacterUnit(1);
+      const fx = cx + sx * R * res, fy = cy + sy * R * res;
+      if (O.paintWaitCharacter(g, { x: fx, y: fy + unit * O.WAIT_LIFT, u: su, box: { h: su * 1.48 } }, { faction, level: 'still' })) figures++;
+    };
+    const had = globalThis.__wyllsLiving ? F.figureGround : null;
+    const smaller = 0.6;
+    try {
+      scene(W * 0.17, H * 0.5, { share: 1, ground: null, spot: 0 });
+      scene(W * 0.5, H * 0.5, { share: F.FIGURE.share, ground: F.figureGround, spot: F.FIGURE_PLACES[0] });
+      scene(W * 0.83, H * 0.5, { share: smaller, ground: F.figureGround, spot: F.FIGURE_PLACES[0] });
+    } finally { O.setCharacterGround(had); }
+    return { sheet, detail: !!D, sizes, figures, shares: [1, F.FIGURE.share, smaller] };
+  } else if (sheet === 'things') {
+    // every picture of every kind of thing the land scatters, a row a kind, at `u` px a world px (default: the closest view's 4.4)
+    const G = await import('/frontier/living/detail/ground.mjs'), res = u > 12 ? 4.4 : u;
+    sizes = [res];
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    G.KINDS.forEach((kind, k) => { for (let v = 0; v < G.VARIANTS; v++) { g.save(); g.translate(W * 0.04 + v * (W * 0.92 / G.VARIANTS) + 30, 70 + k * (H - 90) / G.KINDS.length + 40); g.scale(res, res); G.paintThing(g, kind, v, 0, 0); g.restore(); } });
+  } else if (sheet === 'pair') {
+    const uu = Math.min(u, W * 0.16);
+    sizes = [uu];
+    put(null, () => V.paintVillage(g, W * 0.25, H * 0.62, uu, { tier, faction, annex }));
+    put(D, () => V.paintVillage(g, W * 0.75, H * 0.62, uu, { tier, faction, annex }));
+  } else {
+    // the sizes of the board at 1440 × 900 on a screen of ratio 2: the viewer's own town at the closest view (319),
+    // at the view the page opens at (167), another village there (105) and at the far end of the tile view (60)
+    sizes = [319, 167, 105, 60];
+    put(D, () => {
+      V.paintVillage(g, W * 0.27, H * 0.64, 319, { tier: 1, faction: 0, annex });
+      V.paintVillage(g, W * 0.64, H * 0.3, 167, { tier: 1, faction: 0, annex });
+      V.paintVillage(g, W * 0.86, H * 0.3, 105, { tier: 1, faction: 2 });
+      V.paintVillage(g, W * 0.6, H * 0.66, 105, { tier: 0, faction: 3 });
+      V.paintVillage(g, W * 0.76, H * 0.7, 167, { tier: 2, faction: 4 });
+      V.paintVillage(g, W * 0.92, H * 0.7, 105, { tier: 3, faction: 5 });
+      V.paintVillage(g, W * 0.52, H * 0.9, 60, { tier: 1, faction: 1 });
+      V.paintVillage(g, W * 0.6, H * 0.9, 60, { tier: 0, faction: 4 });
+    });
+  }
+  return { sheet, detail: !!D, sizes };
+}

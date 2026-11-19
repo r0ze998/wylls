@@ -59,10 +59,29 @@ const poly = (g, pts, fill, stroke = null, lw = 0) => {
 const line = (g, pts, stroke, lw) => { g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); };
 
 /**
+ * What is drawn over the kit's own pictures, or null (the pictures as they are). A set of painters, each called
+ * right after the kit has drawn the thing it names, with that thing's own geometry: `house`, `tower`, `keep`, `ring`,
+ * `gate`, `tree`, `field`, `well`, `stall`, `hay`, `ground`, `annex`; and `village`, which may add what stands in a
+ * village (`add(gy, fn)`: drawn in depth order with the houses). For the detail the living map lays on the board's
+ * buildings (workstream 07, living/detail/): nothing of a village's layout is decided there, only how finely a thing
+ * that is already there is drawn. `setVillageDetail(d)` sets it; every kept picture of a village is made anew.
+ */
+let detail = null;
+let detailStamp = 0;
+export function setVillageDetail(d) {
+  detail = d && typeof d === 'object' ? d : null;
+  detailStamp++;
+  sprites.clear(); fortSprites.clear();
+}
+/** A number that changes whenever the detail does (for a picture kept elsewhere that was drawn with the kit). */
+export const villageDetailStamp = () => detailStamp;
+
+/**
  * The drawing kit for one village: `P(gx, gy, z)` is the point `z` above ground point (gx, gy) (the ground seen from
  * above: x to the right, y toward the eye; units of `u`).
  */
 function kit(g, x, y, u, lw) {
+  const D = detail;
   const P = (gx, gy, z = 0) => [x + gx * u, y + gy * F * u - z * u];
   // a house's own axes run along the square's diagonals: `a` to the lower right, `b` to the lower left
   const Q = (cx, cy, a, b, z = 0) => P(cx + (a - b) * 0.5, cy + (a + b) * 0.5, z);
@@ -118,6 +137,7 @@ function kit(g, x, y, u, lw) {
       poly(g, [[c[0] - w, c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] - hh], [c[0] - w, c[1] - hh]], STONE.mid, STONE.line, lw * 0.8);
       poly(g, [[c[0], c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] - hh], [c[0], c[1] - hh]], STONE.shade);
     }
+    D?.house?.(g, { u, lw, q, gx, gy, ha, hb, h, rh, along, roof, wall, door, chimney, timber, near, eave: e });
   };
   /** A round tower with a cone roof, its foot at ground point (gx, gy). */
   const tower = ({ gx, gy, r = 0.075, h = 0.3, roof, cone = 0.2 }) => {
@@ -136,6 +156,7 @@ function kit(g, x, y, u, lw) {
     g.fill(); g.strokeStyle = roof.line; g.lineWidth = lw; g.stroke();
     line(g, [[bx - er * 0.3, top - cone * u * 0.3], [bx, top - cone * u]], roof.ridge, lw * 1.3);
     g.fillStyle = BRASS.mid; g.beginPath(); g.arc(bx, top - cone * u - 0.012 * u, 0.016 * u, 0, Math.PI * 2); g.fill();
+    D?.tower?.(g, { u, lw, bx, by, rr, ry, top, er, h, cone, roof });
   };
   /** A square keep seen on its corner: half width `a`, `h` high, battlements, a pyramid roof (`cap` high) or none. */
   const keep = ({ gx, gy, a = 0.2, h = 0.42, roof, cap = 0.22, stone = STONE }) => {
@@ -169,6 +190,7 @@ function kit(g, x, y, u, lw) {
       poly(g, [q(r0, -r0, z0), q(r0, r0, z0), apex], roof.shade, roof.line, lw);
       line(g, [q(r0, r0, z0), apex], roof.ridge, lw * 1.4);
     }
+    D?.keep?.(g, { u, lw, q, a, h, cap, roof, stone, o, hb });
     return q(0, 0, h + 0.05 + cap);
   };
   /** A pole with a pennon in the nation's colour, its foot at screen point `at`. */
@@ -213,6 +235,7 @@ function kit(g, x, y, u, lw) {
         g.strokeStyle = back ? WOOD.mid : WOOD.lit; g.lineWidth = lw * 1.3; g.beginPath(); g.ellipse?.(x, y - hh, rx, ry, 0, s, e); g.stroke();
       }
       g.restore();
+      D?.ring?.(g, { u, lw, x, y, rx, ry, hh, s, e, n, back, stone });
     }
     if (!back) {
       // the gate's posts
@@ -221,6 +244,7 @@ function kit(g, x, y, u, lw) {
         poly(g, [[px - w, py + w * 0.3], [px + w, py + w * 0.3], [px + w, py - hh * 1.55], [px - w, py - hh * 1.55]], stone ? STONE.lit : WOOD.lit, stone ? STONE.line : 'rgba(46,30,14,.8)', lw);
         poly(g, [[px, py + w * 0.3], [px + w, py + w * 0.3], [px + w, py - hh * 1.55], [px, py - hh * 1.55]], stone ? STONE.shade : WOOD.shade);
       }
+      D?.gate?.(g, { u, lw, x, y, rx, ry, hh, gate, stone });
     }
   };
   const tree = (gx, gy, s = 1) => {
@@ -229,6 +253,7 @@ function kit(g, x, y, u, lw) {
     line(g, [[tx, ty], [tx, ty - r * 0.9]], WOOD.dark, lw * 2);
     for (const [dx, dy, rr, c] of [[0.1, -1.25, 1.0, '#2f5a2c'], [-0.42, -1.05, 0.72, '#3f7436'], [0.36, -1.0, 0.66, '#356a30'], [-0.14, -1.6, 0.7, '#57903f']]) { g.fillStyle = c; g.beginPath(); g.arc(tx + dx * r, ty + dy * r, rr * r, 0, Math.PI * 2); g.fill(); }
     g.strokeStyle = 'rgba(20,36,16,.5)'; g.lineWidth = lw * 0.8; g.beginPath(); g.arc(tx + 0.1 * r, ty - 1.25 * r, r * 1.02, 0.2, Math.PI * 0.9); g.stroke();
+    D?.tree?.(g, { u, lw, tx, ty, r });
   };
   /** A strip field: ground parallelogram with furrows. */
   const field = (gx, gy, w, d, turn, colours) => {
@@ -237,6 +262,7 @@ function kit(g, x, y, u, lw) {
     g.save(); g.strokeStyle = colours[1]; g.lineWidth = Math.max(lw, 0.016 * u);
     for (let i = 1; i < 6; i++) { const j = -d + (2 * d * i) / 6; g.beginPath(); g.moveTo(...at(-w, j)); g.lineTo(...at(w, j)); g.stroke(); }
     g.restore();
+    D?.field?.(g, { u, lw, at, w, d, colours });
   };
   const well = (gx, gy) => {
     const [wx, wy] = P(gx, gy), r = 0.05 * u;
@@ -246,6 +272,7 @@ function kit(g, x, y, u, lw) {
     g.fillStyle = '#2c4650'; g.beginPath(); g.ellipse?.(wx, wy - r * 0.5, r * 0.62, r * F * 0.62, 0, 0, Math.PI * 2); g.fill();
     line(g, [[wx - r * 0.9, wy - r * 0.4], [wx - r * 0.9, wy - r * 2.1]], WOOD.dark, lw * 1.6); line(g, [[wx + r * 0.9, wy - r * 0.4], [wx + r * 0.9, wy - r * 2.1]], WOOD.dark, lw * 1.6);
     poly(g, [[wx - r * 1.3, wy - r * 2.0], [wx, wy - r * 2.9], [wx + r * 1.3, wy - r * 2.0]], WOOD.mid, 'rgba(46,30,14,.8)', lw);
+    D?.well?.(g, { u, lw, wx, wy, r });
   };
   const stall = (gx, gy, colour) => {
     const [sx, sy] = P(gx, gy), w = 0.07 * u, h = 0.085 * u;
@@ -254,12 +281,14 @@ function kit(g, x, y, u, lw) {
     poly(g, [[sx - w * 1.2, sy - h * 0.72], [sx + w * 1.2, sy - h * 0.72], [sx + w * 0.86, sy - h * 1.22], [sx - w * 0.86, sy - h * 1.22]], '#f4ead2', 'rgba(46,30,14,.7)', lw * 0.8);
     g.fillStyle = colour;
     for (let i = 0; i < 3; i++) { const k0 = -1 + i * 0.8, k1 = k0 + 0.4; g.beginPath(); g.moveTo(sx + w * 1.2 * k0, sy - h * 0.72); g.lineTo(sx + w * 1.2 * k1, sy - h * 0.72); g.lineTo(sx + w * 0.86 * k1, sy - h * 1.22); g.lineTo(sx + w * 0.86 * k0, sy - h * 1.22); g.closePath(); g.fill(); }
+    D?.stall?.(g, { u, lw, sx, sy, w, h, colour });
   };
   const hay = (gx, gy) => {
     const [hx, hy] = P(gx, gy), r = 0.04 * u;
     g.fillStyle = 'rgba(30,26,14,.2)'; g.beginPath(); g.ellipse?.(hx + r * 0.6, hy + r * 0.1, r * 1.3, r * 0.5, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#d9b860'; g.strokeStyle = 'rgba(96,70,22,.7)'; g.lineWidth = lw * 0.8;
     g.beginPath(); g.moveTo(hx - r, hy); g.quadraticCurveTo(hx - r * 0.9, hy - r * 1.8, hx, hy - r * 1.9); g.quadraticCurveTo(hx + r * 0.9, hy - r * 1.8, hx + r, hy); g.closePath(); g.fill(); g.stroke();
+    D?.hay?.(g, { u, lw, hx, hy, r });
   };
   return { P, Q, house, tower, keep, banner, ring, tree, field, well, stall, hay };
 }
@@ -391,6 +420,8 @@ function annexes(g, K, u, lw, k, annex, roof, add) {
     const [gx, gy] = at(5);
     add(gy, () => { K.tower({ gx, gy, r: 0.06, h: 0.36, cone: 0.16, roof: slate }); const [px, py] = K.P(gx, gy, 0.36 + 0.17); g.fillStyle = BRASS.lit; g.strokeStyle = BRASS.dark; g.lineWidth = lw * 0.8; g.beginPath(); g.arc(px, py, 0.018 * u, 0, Math.PI * 2); g.fill(); g.stroke(); });
   }
+  // (what the detail adds beside each: drawn after the annex itself, a step nearer the eye)
+  if (detail?.annex) for (let i = 0; i < ANNEX_AT.length; i++) if (has(i)) { const [gx, gy] = at(i); detail.annex(i, { g, K, u, lw, gx, gy, add, roof, n: annex[i] }); }
 }
 
 /** The packed earth a village stands on, and the paths that leave it. */
@@ -413,6 +444,7 @@ function ground(g, x, y, u, r, { paths = [Math.PI / 2] } = {}) {
     }
   }
   g.restore();
+  detail?.ground?.(g, { u, x, y, r, paths, F });
 }
 
 /**
@@ -492,6 +524,7 @@ export function paintVillage(g, x, y, u, { tier = 0, faction = 0, walls = false,
     for (const a of [0.1, 0.3, 0.7, 0.9]) add(Math.sin(a * Math.PI) * r + 0.02, () => K.tower({ gx: Math.cos(a * Math.PI) * r, gy: Math.sin(a * Math.PI) * r, r: 0.095, h: 0.38, cone: 0.23, roof }));
   }
   if (annex?.some?.(n => n > 0)) annexes(g, K, u, lw, r / 0.78, annex, roof, add);
+  detail?.village?.({ g, K, u, lw, add, tier: t, r, roof, stone, faction, variant, annex, x, y });
   things.sort((a, b) => a.gy - b.gy);
   // what stands behind the near half of the ring, then the ring's near half with its gate, then what stands on it
   const nearRing = r * 0.74;
@@ -505,6 +538,9 @@ const sprites = new Map();
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
 /** The steps of resolution a village is kept at (device px per unit `u`). */
 const SIZES = Object.freeze([12, 18, 26, 36, 50, 68, 92, 124, 164, 216, 280]);
+/** With a detail set, two steps more: its joints and bars are a pixel wide, and a picture stretched from 280 to the closest view's 319 loses them. */
+const SIZES_FINE = Object.freeze([...SIZES, 340, 420]);
+const sizeFor = px => { const steps = detail ? SIZES_FINE : SIZES; return steps.find(s => s >= px * 0.97) ?? steps[steps.length - 1]; };
 
 // ------------------------------------------------------------------ a province's keep (conquest)
 /**
@@ -557,7 +593,7 @@ export function paintFortress(g, x, y, u, { faction = null, mine = false } = {})
 const fortSprites = new Map();
 /** A keep's fortress as a bitmap for `px` device px of `u` (as `villageSprite`): `{cv, ox, oy, w, h}` in units of `u`, or null. */
 export function fortressSprite(px, { faction = null, mine = false } = {}) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1];
+  const r = sizeFor(px);
   const f = Number.isInteger(faction) && faction >= 0 && faction < 6 ? faction : 'x', key = `${r}|${f}|${mine ? 1 : 0}`;
   if (fortSprites.has(key)) return fortSprites.get(key);
   const B = FORTRESS.box, w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
@@ -576,7 +612,7 @@ export function fortressSprite(px, { faction = null, mine = false } = {}) {
  * be made (the caller paints it straight). It is never made smaller than it is shown: no picture is stretched.
  */
 export function villageSprite(px, { tier = 0, faction = 0, walls = false, variant = 0, annex = null } = {}) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1];
+  const r = sizeFor(px);
   const mask = (annex ?? []).reduce((m, n, i) => m | ((n > 0 ? 1 : 0) << i), 0);
   const key = `${r}|${tier}|${faction}|${walls ? 1 : 0}|${variant ? 1 : 0}|${mask}`;
   if (sprites.has(key)) return sprites.get(key);

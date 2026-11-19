@@ -25,8 +25,15 @@ export const MARCHER = Object.freeze({
 });
 /** How tall a character's figure stands in the unit `u`. */
 const tall = u => leaderCellWidth(u) * LEADER_FIGURE.up;
+/**
+ * The share of its one size the marching character is drawn at: 1 by default; whoever sets the standing characters'
+ * share (people/onboard.mjs setCharacterShare) sets this one with it, so that a character is one size standing and
+ * marching.
+ */
+let share = 1;
+export function setMarcherShare(k) { share = Number.isFinite(k) && k > 0 ? k : 1; }
 /** The character's unit at `zoom`: as on the board, and never under MARCHER.minPx tall on screen. */
-export const marcherUnit = zoom => Math.max(MARCHER.unit, MARCHER.minPx / (zoom * tall(1)));
+export const marcherUnit = zoom => Math.max(MARCHER.unit * share, (MARCHER.minPx * share) / (zoom * tall(1)));
 /** How tall the marching figure is drawn at `zoom` (world px): the tag over it hangs above this. */
 export const marcherTop = (zoom, lead = true) => (lead ? tall(marcherUnit(zoom)) : Math.max(MARCHER.miniUnit, MARCHER.miniMinPx / zoom) * 1.5);
 

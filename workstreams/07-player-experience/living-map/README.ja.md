@@ -18,6 +18,7 @@
 | `CRITIQUE.ja.md` | 批評 → 直し → 撮り直しの記録（周ごと）。`shots/` に写真 |
 | `FIRST-LOOK-SHEET.ja.md` | 初めて見る人に見せる用紙（写真 4 枚と 5 問）。まだ誰にも見せていない。人ではない点検役の答えを参考として載せてある |
 | `CHECKPOINT-1.ja.html` | 節目①の資料（写真つきのページ）。見本のサーバーを動かして `http://127.0.0.1:41766/__lm/notes/CHECKPOINT-1.ja.html` で開く（ファイルのまま開くと、アプリの表示では写真が出ない） |
+| `DETAIL.ja.md` | タイルと建物のディテール、プレイヤーの置き方（2026-11-19 の依頼）。いまの状態、公開プロジェクトの比較、決めたこと、単位、確かめ方、限界。写真は `shots/detail/` |
 | `PLAN.ja.md` | 計画（第 2 版）の写しと、進めるうちに変えた点 |
 | `VERIFY.ja.md` | 検証の手引き（検証役が流し直すコマンドと、画面で確かめる点） |
 
@@ -72,6 +73,7 @@
 | `director.check.mjs` | 台本の確認（ブラウザなし） |
 | `s1-world.mjs` | S1 の見本の世界。見本のサーバーの答えを S1 の形に直す（季節・村・州を layout 2 に、工房 1 つ、倉 3、隊商 2、塔・柵、国の構え、輪ごとの村の一覧 PSFOV2）。隊商は、規則と同じ歩みで動き続ける |
 | `run-conservative.mjs` | CI が保守的に除外している画面の試験 172 本を、鍵を拒む番人つきで 1 本ずつ流す |
+| `lab-page.mjs` | 見本台と撮影の道具（`/__lm/lab.mjs`）。コードで描く絵（村・山・木・小物・プレイヤーの像）を無地の上に大きく並べる `lab(…)`、地図の画素をそのまま写す `crop(…)`、重ね描きの時間を測る `timeOver()` |
 
 ## 生きた層（`permutation-server/web/frontier/living/`）
 
@@ -93,6 +95,11 @@
 | `index.mjs` | 地図への接続。演出エンジンの描き手として入り、札は地図の札の描き手で描く |
 | `budget.mjs` | 地図が取っておく絵の大きさの上限を、機械の記憶に合わせて決める（純粋な部品） |
 | `light.mjs`・`living.css` | 卓の灯りでターンの残りを伝える（案） |
+| `detail/noise.mjs` | 純粋な部品。ハッシュ・乱数・つなぎ目のない雑音・間隔を保った点の置き方 |
+| `detail/ground.mjs` | 地面の細部。むら・きめ・小物（草・花・石・茂みなど 12 種×16 通り）を州の地面の絵に焼き込み、寄ったときは画面の細かさで重ね描きする。畑の作物、鉱山・石切り場・伐採場の重ね描き |
+| `detail/town.mjs` | 建物の細部。村の描き手（`map/village.mjs`）が描いた家・塔・砦・柵に、屋根の段・窓・戸・土台・木組み・石積み・庭の小物を足す。大きさで 4 段階 |
+| `detail/relief.mjs` | 山と木の細部。尾根筋・岩の面・稜線・雪の縁・裾の小物、モミの枝と葉先、広葉樹の葉のかたまり |
+| `detail/figure.mjs` | プレイヤーの像。大きさ（2026-10-10 の 0.72 倍）、石の台と金の縁、影、立つ場所の順 |
 
 既存の描き手に入れた継ぎ目（どれも、生きた層が入れたときだけ働く。既定は今までどおり）：
 - `people/units.mjs`：`setScaffoldStages`（足場を進み具合で 4 段に描く）
@@ -102,6 +109,7 @@
 - `lang/en-frontier-play.mjs`：札の文 6 つ（「{0} · ターン {1} に完成」「次：{0}」「{0} 番目：{1}」「{0}不足で速さ {1}%」「{0}がなく停止中」「{0}と{1}」）
 - `people/onboard.mjs`：`setCharacterBeside`（自分の村の旗竿の右に何かが立っているとき、キャラクターの第一候補をその向こう側にする。生きた層は工房を渡す）
 - `people/crowds.mjs`：`BUILDING_FROM`（建設中の建物は、必ず土台より先の段から描く）
+- 細部（`DETAIL.ja.md` の 4 章に一覧）：`map/village.mjs setVillageDetail`、`map/relief.mjs setReliefDetail`、`map/sprites.mjs` の `landDetail`・`landOver`・`kept`、`map/fmap.mjs`（取っておく絵に `kept: true`、「進軍中」の札を像の足もとへ）、`map/hostmarks.mjs` の札の `start`、`map/landuse.mjs fieldPlan`、`map/marcher.mjs setMarcherShare`、`people/onboard.mjs` の `setCharacterShare`・`setCharacterGround`・場所の順（`order`）
 
 ページのバス（`fx/bus.mjs`）に生きた層が出す知らせ（どちらも、ページ自身が出すのと同じ形。ページが出したときは出さない）：
 - `moment {kind: 'built'}`：列に次がある建物の完成
