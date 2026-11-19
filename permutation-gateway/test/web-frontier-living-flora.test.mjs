@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
-import { FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, SHORE, STANDS, STAND_BLEND, STAND_NEAR, TREES, TREE_GREENS, TREE_OVER, WIDE_AT, WOOD_FRONT, WOOD_LOOSE, WOOD_RIM, WOOD_WET, floraGround, landStanding, paintFlora, standAt, standValue, woodFloor, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
+import { FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, SHORE, STANDS, STAND_BLEND, STAND_NEAR, TREES, TREE_GREENS, TREE_OVER, WIDE_AT, WOOD_FIRS, WOOD_FRONT, WOOD_LOOSE, WOOD_RIM, WOOD_WET, floraGround, landStanding, paintFlora, standAt, standValue, woodFloor, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
 import { FLOWER_HEAD, HAZE, SCATTER, PATCH_ACROSS, PATCH_CELL, PATCH_CORE, PATCH_DENSE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, acrossOf, coreShare, cornerNear, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
@@ -187,16 +187,24 @@ test('the stands: five kinds of wood, each of one kind of tree for the most part
   // from the darkest to the lightest, apart at its ends, and by steps: each stand lighter than the one before it,
   // no two neighbours far apart
   const tones = STANDS.map(s => luma(TREE_GREENS[s.name].mid));
-  // (apart by forty and more: the dark end was lifted twice — the twelfth and the thirteenth check both found the
-  // wood of spruces darker than the map's wood had been — and the stands are told by their shapes and stems first)
-  assert.ok(tones[4] - tones[0] >= 40, `a wood of birch is ${(tones[4] - tones[0]).toFixed(0)} lighter than one of spruce`);
-  for (let i = 1; i < tones.length; i++) { assert.ok(tones[i] - tones[i - 1] < 30, `${STANDS[i - 1].name} → ${STANDS[i].name}`); assert.ok(tones[i] >= tones[i - 1] + 6, `${STANDS[i].name} is lighter than ${STANDS[i - 1].name}`); }
+  // (apart by thirty and more, and each a little lighter than the one before. The dark end was lifted three times:
+  // the twelfth, the thirteenth and the fourteenth check all found the wood of spruces darker than the map's wood
+  // had been, and on 2026-11-20 the owner chose a lighter wood of conifers over woods that are far apart in tone —
+  // the ends were forty apart and each stand six over the last until then. The stands are told by their shapes
+  // and stems first: a spruce, a pine and an oak are about as light as one another)
+  assert.ok(tones[4] - tones[0] >= 30, `a wood of birch is ${(tones[4] - tones[0]).toFixed(0)} lighter than one of spruce`);
+  for (let i = 1; i < tones.length; i++) { assert.ok(tones[i] - tones[i - 1] < 30, `${STANDS[i - 1].name} → ${STANDS[i].name}`); assert.ok(tones[i] >= tones[i - 1] + 1.5, `${STANDS[i].name} is lighter than ${STANDS[i - 1].name}`); }
+  // (the conifers are no darker than this: as light as an elm at the least, and their shade well over the map's own
+  // fir's — a wood of spires whose every tree was dark down its right side was a dark wood, whatever its mean)
+  for (const kind of ['spruce', 'pine']) { assert.ok(luma(TREE_GREENS[kind].mid) >= 105, `${kind}: ${luma(TREE_GREENS[kind].mid).toFixed(0)}`); assert.ok(luma(TREE_GREENS[kind].shade) >= luma(TREE_GREENS.fir.shade) + 30 && luma(TREE_GREENS[kind].deep) >= luma(TREE_GREENS.fir.deep) + 22, `${kind}: its shade`); }
   // not the darkest thing on the map, and not the lightest: a spruce is no darker than the map's own fir (darker and
   // bluer, a wood of spruces was "the darkest, coldest, heaviest thing on the map" — the twelfth check), a birch's
   // green a step over the meadow's and no more (paler, a wood of birches was an orchard in blossom)
   assert.ok(luma(TREE_GREENS.spruce.mid) >= luma(TREE_GREENS.fir.mid) + 18);
-  // (and the map's own dark fir is a fifth of the spruces' wood at most; a thorn among them is no lighter than they)
-  assert.ok(STANDS[0].mix.find(m => m[0] === 'fir')[1] <= 0.22);
+  // (and the map's own dark fir is a tenth of the spruces' wood and a little more at most — a fifth of it until the
+  // owner's word of 2026-11-20 —, and is in it still: a wood of spruces has its dark cones; a thorn among them is no
+  // lighter than they)
+  { const k = STANDS[0].mix.find(m => m[0] === 'fir')[1]; assert.ok(k >= 0.05 && k <= 0.12, `${k} of a wood of spruces are the map's firs`); }
   assert.ok(luma(TREE_GREENS.thorn.mid) <= luma(TREE_GREENS.spruce.mid) && luma(TREE_GREENS.thorn.lit) <= luma(TREE_GREENS.spruce.lit));
   { const [r, g, b] = [1, 3, 5].map(i => parseInt(TREE_GREENS.spruce.mid.slice(i, i + 2), 16)); assert.ok(g > b + 20 && g > r + 30, 'a spruce is green, not teal'); }
   assert.ok(luma(TREE_GREENS.birch.mid) <= 145);
@@ -237,6 +245,9 @@ test('a wood: every tree stands about the place the map gave it, the stand at it
         sizes.add(Math.round((tr.s / cands[0].s) * 20));
       }
       for (let k = 1; k < a.length; k++) assert.ok(a[k].y >= a[k - 1].y, 'back to front');
+      // (the map's own dark firs: a few a tile and no more, whatever chance gives — one tile in three hundred had
+      // six, and a tile of the sample world's north wood was one)
+      assert.ok(a.filter(tr => tr.kind === 'fir').length <= WOOD_FIRS, `${a.filter(tr => tr.kind === 'fir').length} firs on one tile of ${s.name}`);
       // whatever the tile's own number says of firs and crowns (the map gives a wood a third to three quarters of
       // conifers by it), the wood is its stand's: of conifers or of crowns
       // (on one tile of twenty trees or so: half at least, two in five at most, on nearly every tile — a wood of

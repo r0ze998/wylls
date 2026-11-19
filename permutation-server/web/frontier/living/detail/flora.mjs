@@ -85,7 +85,7 @@ import { RELIEF_DETAIL, tint } from './relief.mjs';
 import { slowAt, takesScatter } from './ground.mjs';
 
 /** In the far bitmaps' keys and (through the land's own signature) the ground's: change it when what stands changes. */
-export const FLORA_SIG = 'flora-7';
+export const FLORA_SIG = 'flora-8';
 /** How many pictures each kind has. */
 export const FLORA_VARIANTS = 4;
 
@@ -107,12 +107,16 @@ const BARK = Object.freeze({
 });
 const pal = (lit, mid, shade, deep) => Object.freeze({ lit, mid, shade, deep });
 /**
- * The greens. Each kind of tree has its own, and they stand well apart — in how light they are first, then in their
- * hue: from the spruce's dark green through the pine's dusty grey-green and the oak's warm green to the birch's
- * light yellow-green. (Each was first a small step off the relief's two greens, ten or twenty of 255: seven checks of
- * the photographs in a row could not tell one wood from another at the distance the page opens at.) What keeps a
- * light crown from standing out of a dark wood like a ball (the fourth check: "tennis balls") is the stand, not the
- * colour: a wood is of one kind and of its neighbours in this order (`STANDS`), so a light tree stands among light ones.
+ * The greens. Each kind of tree has its own: the spruce's fresh green, the pine's and the oak's warmer ones — the
+ * three about as light as one another —, then the beech's and the birch's light yellow-green, each a clear step
+ * lighter. (Each was first a small step off the relief's two greens, ten or twenty of 255: seven checks of the
+ * photographs in a row could not tell one wood from another at the distance the page opens at. Then they stood far
+ * apart in how light they were, from a dark spruce up: the woods were told apart, and the wood of spruces was found
+ * darker than the map's own wood had been, three checks running. On 2026-11-20 the owner chose the lighter conifers
+ * — and with them woods that are less unlike: a spruce, a pine and an oak are told by their shapes and stems now.)
+ * What keeps a light crown from standing out of a dark wood like a ball (the fourth check: "tennis balls") is the
+ * stand, not the colour: a wood is of one kind and of its neighbours in this order (`STANDS`), so a light tree
+ * stands among light ones.
  */
 const GREEN = Object.freeze({
   // (a spruce a step lighter than the map's own fir, and a green, not a teal: as dark and as blue as it was first
@@ -120,7 +124,13 @@ const GREEN = Object.freeze({
   // third and more under its green: a quarter under, the spires were still teal beside the map's firs. And lighter
   // again after the thirteenth check: with the map's dark firs among them a wood of spruces was still "darker than
   // before the feature, the darkest natural block on the map")
-  spruce: pal('#6ea264', '#42744a', '#2e5236', '#1c3925'),
+  // (and once more, and warmer, on the owner's word of 2026-11-20 — "make it lighter", the woods then less unlike
+  // one another. The fourteenth check had read the spires as "the same dark green" still. Counted in the
+  // photographs, the wood was by then no darker than the map's own had been — its pixels 98 of 255 on average
+  // against 95 —, but bluer and duller: a fifth more blue in it, an eighth less colour. So every tone a step up,
+  // the shaded ones most, and the blue taken down: a spruce is as light as a pine and an oak now, and told from
+  // them by its shape)
+  spruce: pal('#72aa58', '#4c843e', '#3a6834', '#284c28'),
   // (a grey-green of its own: in the spruce's blue-green a juniper was "baby spruces", or crystals — the twelfth
   // check. And no paler than a wood's shade, and a green: grey and pale it was "a heap of pebbles" from the distance
   // the page opens at, and a pale lump at the foot of a dark wood — the thirteenth)
@@ -129,7 +139,8 @@ const GREEN = Object.freeze({
   // turns to one of oaks, or under a mountain, stood out of both: seen in the photographs, 2026-11-20. And a green:
   // grey-dark, the pines of a wood were "dull, dusty trees" that added weight to it, and the crowns of other trees
   // among them were light balls — the thirteenth check)
-  pine: pal('#80a85c', '#547842', '#3c5a34', '#283e24'),
+  // (a step up with the spruce, 2026-11-20: between the spruce and the oak still, and its shade lifted as theirs)
+  pine: pal('#84aa54', '#5a803c', '#466636', '#324a28'),
   // (an oak's green is a green: as olive as it was first drawn, an oak by itself was "browner than the grass it
   // stands on, dry", and a wood of oaks sank into the hills — the twelfth check)
   oak: pal('#86a84e', '#5a8438', '#42642c', '#2c4620'),
@@ -145,7 +156,9 @@ const GREEN = Object.freeze({
   willow: pal('#94b85c', '#6c9448', '#50763a', '#38582c'),
   // (a thorn as dark as the pines it stands among: in the map's own bright leaf-green, a step down, it was "the one
   // bright-green tree among the spruces" — the thirteenth check)
-  thorn: pal('#648a40', '#487030', '#345426', '#22381a'),
+  // (a step up with them, 2026-11-20, and still no lighter than a spruce: left as it was it would be the dark round
+  // among spires that are lighter now)
+  thorn: pal('#6c9244', '#4e7834', '#3a5c2a', '#27401e'),
   elm: pal('#7c9e4a', '#587c38', '#3f5e2b', '#2b4320'),
   // (a thicket no greener than the ground it grows on — as green as the woods' crowns it was "the most saturated
   // thing on a dull ground", the sixth check — and no paler than a wood's shade: pale, the bushes at the foot of a
@@ -240,7 +253,9 @@ function tiers(g, x, y, u, c, { h, w, n, v, taper = 0.6, stem = 0.09, lean = 0, 
     const cx = mid((y - yb) / H), tx = mid((y - ty) / H), side = (i + v) % 2 ? 1 : -1, wl = ww * (1 + side * sway), wr = ww * (1 - side * sway);
     const skirt = () => { g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo(cx - wl * 0.42, lerp(ty, yb, 0.62), cx - wl, yb); g.quadraticCurveTo(cx - wl * 0.5, yb + 0.05 * u, cx, yb + 0.022 * u); g.quadraticCurveTo(cx + wr * 0.5, yb + 0.05 * u, cx + wr, yb); g.quadraticCurveTo(cx + wr * 0.42, lerp(ty, yb, 0.62), tx, ty); g.closePath(); };
     skirt(); g.fillStyle = grade(g, cx - wl, 0, cx + wr, 0, [[0, c.lit], [0.3, c.lit], [0.52, c.mid], [0.8, c.shade], [1, c.deep]]); g.fill();
-    skirt(); g.fillStyle = grade(g, 0, ty, 0, yb + 0.05 * u, [[0, 'rgba(8,22,12,.34)'], [0.34, 'rgba(8,22,12,0)'], [0.8, 'rgba(8,22,12,0)'], [1, 'rgba(8,22,12,.3)']]); g.fill();
+    // (the dark under the tier above and along this tier's own hem: a quarter and a fifth. A third each, they were
+    // most of what made a wood of spires a dark one — every tier dark at its top and at its foot)
+    skirt(); g.fillStyle = grade(g, 0, ty, 0, yb + 0.05 * u, [[0, 'rgba(8,22,12,.24)'], [0.34, 'rgba(8,22,12,0)'], [0.8, 'rgba(8,22,12,0)'], [1, 'rgba(8,22,12,.2)']]); g.fill();
     // (the relief's needles are laid about one middle, as wide as the tier's narrower side: none stands out of it)
     RELIEF_DETAIL.fir(g, { u, x: cx, ty, yb, ww: Math.min(wl, wr), c, i, tiers: n, v });
   }
@@ -772,8 +787,8 @@ const APOTHEM = Math.sqrt(3) / 2;
  * floor shows between its stems). 'fir' is the relief's own.
  *
  * The order is the order of the stands across the country, and it runs from the darkest wood to the lightest: spruce
- * and fir (dark spires and cones), pine (grey-green crowns on red-brown stems), oak (broad green crowns), beech,
- * birch (a light green on white stems).
+ * and a few firs (green spires, a dark cone here and there), pine (green crowns on red-brown stems), oak (broad green
+ * crowns) — these three about as light as one another since 2026-11-20 —, beech, birch (a light green on white stems).
  *
  * A wood is still a wood of several trees: two trees in five of a stand are other kinds — other shapes: a round crown
  * among spires, a column among crowns —, taken from the stands next to it in the order, none much lighter than the
@@ -800,7 +815,11 @@ export const STANDS = Object.freeze([
   // before the feature —; a few conifers among the oaks and the beeches — the one wood all spires and the other all
   // round crowns were "two terrain kinds" —; and no poplar in any stand: a column over the crowns of a wood was "a
   // thin spike above the canopy", a clipped tree. It stands at the water only)
-  Object.freeze({ name: 'spruce', open: 0.06, mix: Object.freeze([['spruce', 0.5], ['fir', 0.2], ['pine', 0.15], ['thorn', 0.15]]) }),
+  // (on the owner's word of 2026-11-20 — the conifers' wood lighter —: about one tree in sixteen of it is the map's
+  // dark fir, where it was one in five; the others of those are spruces. At one in ten the sample world's north
+  // wood still had twelve firs among its sixty-five trees — a wood's trees are few, and the dark ones are what is
+  // counted)
+  Object.freeze({ name: 'spruce', open: 0.06, mix: Object.freeze([['spruce', 0.64], ['fir', 0.06], ['pine', 0.15], ['thorn', 0.15]]) }),
   Object.freeze({ name: 'pine', open: 0.2, mix: Object.freeze([['pine', 0.6], ['oak', 0.12], ['fir', 0.1], ['elm', 0.1], ['thorn', 0.08]]) }),
   Object.freeze({ name: 'oak', open: 0.1, mix: Object.freeze([['oak', 0.56], ['elm', 0.13], ['beech', 0.11], ['thorn', 0.08], ['pine', 0.07], ['fir', 0.05]]) }),
   Object.freeze({ name: 'beech', open: 0.05, mix: Object.freeze([['beech', 0.6], ['oak', 0.14], ['birch', 0.1], ['elm', 0.08], ['pine', 0.08]]) }),
@@ -839,6 +858,13 @@ export const STAND_NEAR = Object.freeze({ mountain: 0.72 });
 export const WOOD_RIM = Object.freeze({ band: 0.2, gone: 0.36, young: 0.34, fringe: 0.56 });
 /** What share of a wood's trees are young (smaller) anywhere in it. */
 export const WOOD_YOUNG = 0.18;
+/**
+ * How many of the map's own dark firs one tile of a wood has at the most: a further one is the stand's own tree. (A
+ * stand says what share of its trees are firs, and a tile has some twenty-five trees: by chance one tile in three
+ * hundred had six of them — a tile of the sample world's north wood did —, a dark clump in a wood that the owner had
+ * asked to be made lighter, 2026-11-20.)
+ */
+export const WOOD_FIRS = 2;
 /** Round a village in a wood: how far before the tile's middle (hex radii, on the board before its flattening) a tree may still stand. */
 export const WOOD_FRONT = 0.1;
 const pick = (table, k) => { let acc = 0; for (const [name, share] of table) { acc += share; if (k < acc) return name; } return table[table.length - 1][0]; };
@@ -870,7 +896,7 @@ export function woodKinds(t, trees, { nameAt = () => null, ring = false, valueAt
   // (a village, a camp, a free city: every site that is held carries a picture drawn over the wood)
   const village = ring && (t.state === 1 || t.state === 2 || t.state === 5);
   const out = [];
-  let conifers = 0;
+  let conifers = 0, firs = 0;
   trees.forEach((tr, i) => {
     const K = rng(hash32(t.q * 31 + i, t.r, 223)), a = K(), b = K(), c = K(), d = K(), e2 = K(), f = K(), h = K(), jx = K(), jy = K(), age = K();
     // (where it stands: off the map's own place for it, a little — the map's places are rows)
@@ -889,6 +915,8 @@ export function woodKinds(t, trees, { nameAt = () => null, ring = false, valueAt
     const stand = standOf(w + (f - 0.5) * STAND_BLEND);
     if (h < stand.open) return;
     let kind = pick(stand.mix, a);
+    // (the map's dark firs: a few a tile and no more — `WOOD_FIRS`)
+    if (kind === 'fir' && ++firs > WOOD_FIRS) kind = stand.name;
     // (a willow where a tree stands at the water)
     if (b < WOOD_WET.share && AWAY.some(([ax, ay], e) => near[e] === 'water' && APOTHEM - (ux * ax + uy * ay) < WOOD_WET.band)) kind = b < WOOD_WET.share * WOOD_WET.willow ? 'willow' : 'poplar';
     const young = d < (rim < WOOD_RIM.band * 1.6 ? WOOD_RIM.young : WOOD_YOUNG), old = !young && age < WOOD_LOOSE.old;
@@ -936,8 +964,8 @@ export const FLOOR = Object.freeze({
   elm: Object.freeze(['118,108,58', 0.18, 0.36]),
   pine: Object.freeze(['174,146,98', 0.32, 0.36]),
   // (moss: a green lighter than the map's own shade under a wood — a cool dark was laid here first, under a wood
-  // that was already the darkest thing on the map: the twelfth check)
-  spruce: Object.freeze(['78,116,70', 0.22, 0.34]),
+  // that was already the darkest thing on the map: the twelfth check. Lighter again with the spruces, 2026-11-20)
+  spruce: Object.freeze(['92,128,66', 0.26, 0.34]),
 });
 /**
  * Lay the floors of the woods of `tiles` through `g` (world px): under each tree what its kind lays (`FLOOR`), then
