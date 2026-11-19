@@ -67,7 +67,12 @@ export async function ready({ wait = 40000 } = {}) {
   // (the opening has played and the camera rests: nothing of it for three looks in a row)
   for (let t = 0, calm = 0; calm < 3 && t < wait; t += 300) { calm = m.piece || m.dive || m.cam.moving ? 0 : calm + 1; await sleep(300); }
   await sleep(300);
-  const tiles = [...m.art.lastModel.byHex.values()], own = tiles.find(t => t.hero && t.state === 1) ?? tiles.find(t => t.site !== undefined) ?? tiles[0];
+  // (the viewer's own town is in the model once the page has read its village: waited for, ten seconds at most. A
+  // first model without it gave the camera a home thirteen tiles off — seen 2026-11-19, on a page asked the moment
+  // it had loaded: every photograph taken from that home was of clouds)
+  const ownOf = () => [...(board()?.art?.lastModel?.byHex?.values?.() ?? [])].find(t => t.hero && t.state === 1);
+  for (let n = 0; n < 40 && !ownOf(); n++) await sleep(250);
+  const tiles = [...m.art.lastModel.byHex.values()], own = ownOf() ?? tiles.find(t => t.site !== undefined) ?? tiles[0];
   home = { x: own.x, y: own.y };
   return { ...home, tiles: tiles.length, zoom: m.cam.view.zoom, dpr: globalThis.devicePixelRatio };
 }

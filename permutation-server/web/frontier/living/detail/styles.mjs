@@ -24,11 +24,45 @@
 //                   Cinder    sand-coloured stone under low hipped roofs; broad squat towers with battlements, a keep
 //                             with turrets at its corners
 //                   Dunmar    grey stone; towers and keep with a timber gallery under a low roof
-//                   Ember     walls of dark stone, tall houses; roofs set back within battlements — a tower's cone
-//                             rises from behind its merlons, the keep's great gabled roof likewise
+//                   Ember     houses of dark burnt brick with brick chimneys; on most, the gables stand up over the
+//                             roof in steps; a town's wall, its towers and keep of the kit's own pale stone (the
+//                             white nation's white is its roofs: its great masses must not carry a colour of their
+//                             own) under plain roofs — but the top storey of a tower is of the same brick, so that
+//                             its white roof stands on something dark; a stepped gable over a city's and a
+//                             stronghold's gate
 //                   Fjordal   boarded long houses whose roofs come low; towers boarded above their stone foot, under
 //                             a steep roof that flares at the eave
 //   a gate        a walled town's gate is a gatehouse wall with its arch between two towers
+//
+// Where each way comes from (2026-11-19, after the owner's leave to read it: the world's own description, WYLLS 世界観
+// バイブル, a draft of 2026-10-07 — it says who each nation is, in three lines, and nothing of how any of them builds;
+// its section 11 leaves the nations' colours and motifs open, so the colours are the game's own, palette.mjs):
+//   Aster     keeps the old registers and lineages          the old way, kept: timber frames, steep gables
+//   Borealis  the far north, a hard land, silence           the steepest roofs (snow), tall and narrow, closed
+//   Cinder    rebuilt out of the ashes; "only what the      all of stone and nothing that burns in sight: low
+//             fire left is real"                            hipped roofs, squat towers with no roof to burn
+//   Dunmar    lives on the trade roads of the waste         field stone, and a lookout's gallery on every tower
+// (The eighth check, reading the description cold and then the pictures, took Cinder's sand-coloured stone for "a
+// desert sand-fort, which is Dunmar's ground". The two stones were changed over on the bench — Cinder ash-grey, Dunmar
+// sand — and changed back: a nation's great masses are read as its colour, and sand-coloured walls are yellow's, the
+// colour of Cinder's roofs. On grey its flat-headed towers showed little yellow at all, and Dunmar's purple stood on
+// another nation's colour.)
+//   Ember     furnaces and workshops; makes, burns, pulls   what a kiln makes: houses of burnt brick, and the gable
+//             down and makes again                          a bricklayer builds — in steps. Never a furnace, smoke
+//                                                           or a glow: a workshop is a building of the record (and
+//                                                           its fire a state of it), not a manner of building
+//   Fjordal   many small communities on the inlets; nothing boat-builders' boards, and long houses: a hall is
+//             begins "until everyone is seated"             where everyone sits
+// Five of the six were drawn before the description was read; whether each agrees with it was put to an independent
+// check of the photographs (the record: ITEMS.ja.md: none contradicts it; most are neither borne out nor contradicted,
+// the description being silent on building). Ember is drawn anew from it. What four tries have taught about the white
+// nation: whatever colour its great masses have — a town's wall, its towers, its keep — is read as the nation's
+// colour, before its roofs (salmon brick: "the reverse of an Aster town"; a dark stone: "the grey nation"; a slate
+// brick: "the blue one", "an ice castle"). So those are of the kit's own pale stone, as three other nations' are,
+// and the white of the roofs is what a walled Ember town shows first; the brick is its houses', small and dark under
+// white roofs, and the one storey a tower's white roof stands on (a roof of white reads as white where it stands on
+// something dark: on pale stone alone a stronghold was "Aster's with the colour left out"). Not the keep's: on the
+// tallest building at the middle of a city a storey of brick was the nation's dark at its heart.
 //
 // What was drawn first and taken out after the fourth independent check of the photographs (2026-11-19): a dome on
 // Ember's towers and keep (read, rightly, as a grain silo and as a temple: a store and a shrine are buildings no
@@ -38,9 +72,26 @@
 // a beam with a little roof across a palisade's gate (wider than any house of the village). And after the fifth
 // check: Ember's walls of white lime under its white roofs (an unpainted model: white on white), and the small
 // gabled house its towers carried (a dovecote, a birdhouse on a post). And after the sixth: Ember's walls of brick (a
-// white nation read salmon, its wall the colour of its palisade — a dark stone of no hue now), and the bare stone on
-// the heads of Cinder's roofless towers (the nation's yellow was gone from its skyline: the walk within a parapet is
-// roofed flat in the nation's colour now).
+// white nation read salmon, its wall the colour of its palisade), and the bare stone on the heads of Cinder's roofless
+// towers (the nation's yellow was gone from its skyline: the walk within a parapet is roofed flat in the nation's
+// colour now). And after the seventh: Ember's walls of a dark stone of no hue ("the grey nation": grey walls under
+// pale grey roofs, one with the grey mountain beside it — and unworked stone is the opposite of what a nation of
+// makers builds with), the cone its towers carried within a ring of battlements (a pencil: a small tip on a thick
+// shaft, twice), and the great gabled roof on its keep (a church, twice: no nation's keep is gabled now). And after
+// the eighth: Ember's brick of a slate blue-grey on houses, walls, towers and keep alike (the game's own dark for
+// that nation — but walled, the town read slate before white, "the blue one" in a game with a blue nation, an ice
+// castle under snow, the colour of the lake beside it; and the one dark fortress of the six looked the strongest),
+// the copings of white stone on every step of every gable (icing; every cottage in dressed masonry looked the
+// richest), and its stacks a quarter taller than the kit's on every house (a mill town's bristle; a small house with
+// a tall stack is the picture of a forge). And after the ninth: one thin course of brick under a tower's eave and a
+// keep's battlements (a collar, no brick; a ring of red on a white tower was the top of a lighthouse; the stronghold
+// "Aster's with the colour left out", its white roofs running into one another), the hall's stack (a stub strapped to
+// the banner's pole), stepped gables and a stack on every house (two or three dark teeth to a roof, a hamlet "more
+// town than hamlet"), three small steps on a small house (jagged raster edges), and the stepped gable over a walled
+// town's gate, which has no towers beside it ("the nearest thing to a chapel front"). And after the tenth: the
+// keep's top storey and battlements in brick (a boarded storey; dark teeth round the white cap; "the dark red-brown
+// one is about half back" for a city), the stacks on the stepped houses alone (two classes of house), and a tower's
+// brick storey as a flat band (courses and joints from near, now).
 //
 // A province's keep (map/village.mjs paintFortress) is ONE building that changes hands: the nation that holds it is
 // told by the colour of its roofs and by the standard the board flies over it, as it always was. It is not rebuilt in
@@ -61,29 +112,33 @@ const { WOOD, STONE, F } = VILLAGE_PALETTE;
 const WALLS = Object.freeze({
   sand: Object.freeze({ lit: '#ecd9a6', mid: '#d6c28c', shade: '#b39c66', dark: '#8a774a', timber: '#6a4c30', line: 'rgba(66,50,24,.62)' }),
   rubble: Object.freeze({ lit: '#cfc9bb', mid: '#b4ae9f', shade: '#8a8578', dark: '#66625a', timber: '#55504a', line: 'rgba(46,42,36,.64)' }),
-  // (a dark stone without a hue of its own: the nation's roofs are what is coloured — brick, tried first, made a
-  // white nation salmon, between one neighbour's red and another's orange: the sixth check)
-  flint: Object.freeze({ lit: '#aca597', mid: '#948d80', shade: '#736d62', dark: '#544f47', timber: '#4a4138', line: 'rgba(40,34,28,.66)' }),
+  // (burnt brick: a dark, dull red-brown — on houses only. Far darker and duller than the salmon of the sixth check's
+  // brick, which stood between one neighbour's red and another's orange; darker and redder than the timber of a
+  // palisade and than Fjordal's boards. Warm: a slate blue-grey, the eighth check's, was ice)
+  kiln: Object.freeze({ lit: '#9a6b5a', mid: '#7a4e41', shade: '#5a372d', dark: '#40251f', timber: '#38211b', line: 'rgba(38,18,12,.7)' }),
   board: Object.freeze({ lit: '#b98f5e', mid: '#9a7446', shade: '#74552f', dark: '#523a1f', timber: '#4a321a', line: 'rgba(40,26,12,.7)' }),
 });
 /** Stone of another colour than the kit's (the kit's STONE: `{top, lit, mid, shade, dark, line}`), for a keep. */
 const STONES = Object.freeze({
   sand: Object.freeze({ top: '#f1e3b6', lit: '#e8d6a0', mid: '#d2bd84', shade: '#aa945e', dark: '#847045', line: 'rgba(66,50,24,.6)' }),
   rubble: Object.freeze({ top: '#dcdbd2', lit: '#cfcec4', mid: '#b2b1a6', shade: '#89887d', dark: '#65645b', line: 'rgba(44,42,38,.62)' }),
-  flint: Object.freeze({ top: '#bcb5a7', lit: '#a8a092', mid: '#8e877a', shade: '#6d675d', dark: '#4f4a43', line: 'rgba(40,34,28,.64)' }),
 });
 /** The same stone laid as a wash over what the kit has drawn in its own (a tower's drum, a wall's ring). */
-const WASH = Object.freeze({ sand: 'rgba(206,166,80,.3)', rubble: 'rgba(108,114,122,.36)', flint: 'rgba(66,60,52,.5)' });
-/** The stones so much darker than the kit's that the kit's own light on a keep's face (it fades from near white) is laid over. */
-const DARK_STONE = new Set(['flint']);
-const BOARD = WALLS.board;
+const WASH = Object.freeze({ sand: 'rgba(206,166,80,.3)', rubble: 'rgba(108,114,122,.36)' });
+const BOARD = WALLS.board, BRICK = WALLS.kiln;
+/** How much of a tower's drum, from its top down, Ember builds in its brick: the storey its white roof stands on. */
+export const BRICK_HEAD = 0.28;
+/** The least height (px) of a course of that brick: nothing finer is drawn. */
+const MIN_COURSE = 3.4;
 /**
  * The six ways of building, by the nation's number. `house`: how steep a roof is against the kit's own (`pitch`), how
  * tall a wall (`wall`), how long a house (`long`), what share of the houses have a second storey (`tall`), are under
- * a hipped roof (`hip`), show their timber frame (`frame`). `of`: what its houses' walls are of (null: the kit's
- * plaster). `stone`: the colour of its stone (null: the kit's). `tower`: how it tops a tower (`style`), and the cone,
- * the girth and the height against the kit's (a cone of 0: the top is all the style's own). `keep`: how it tops a
- * keep (`style`), and the cap, the width and the height against the kit's.
+ * a hipped roof (`hip`), show their timber frame (`frame`), have gables that stand up over the roof in steps (`step`:
+ * the hall with them, where there are any), carry a chimney (`chimney`; else every nation's share, `HOUSES.chimney`).
+ * `of`: what its houses' walls are of (null: the kit's plaster). `stone`: the colour of its stone (null: the kit's).
+ * `tower`: how it tops a tower (`style`), and the cone, the girth and the height against the kit's (a cone of 0: the
+ * top is all the style's own). `keep`: how it tops a keep (`style`), and the cap, the width and the height against
+ * the kit's. `gate`: what stands over a walled town's gateway ('steps': a stepped gable; else the wall's merlons).
  */
 const S = (o) => Object.freeze({ ...o, house: Object.freeze(o.house), tower: Object.freeze(o.tower), keep: Object.freeze(o.keep) });
 export const STYLES = Object.freeze([
@@ -95,8 +150,8 @@ export const STYLES = Object.freeze([
     tower: { style: 'flat', cone: 0, r: 1.16, h: 0.9 }, keep: { style: 'turrets', cap: 0, a: 1.06, h: 0.94 } }),
   S({ name: 'gallery', house: { pitch: 0.9, wall: 1.04, long: 1, tall: 0.16, hip: 0.2, frame: 0 }, of: 'rubble', stone: 'rubble',
     tower: { style: 'hoard', cone: 0, r: 1.06, h: 1 }, keep: { style: 'hoard', cap: 0.6, a: 1, h: 1 } }),
-  S({ name: 'flint', house: { pitch: 1.02, wall: 1.04, long: 0.96, tall: 0.4, hip: 0, frame: 0 }, of: 'flint', stone: 'flint',
-    tower: { style: 'crown', cone: 0, r: 1, h: 1.04 }, keep: { style: 'saddle', cap: 0.92, a: 1, h: 1 } }),
+  S({ name: 'kiln', house: { pitch: 1.14, wall: 1.02, long: 0.98, tall: 0.34, hip: 0, frame: 0, step: 0.6, chimney: 0.7 }, of: 'kiln', stone: null,
+    tower: { style: 'band', cone: 1.14, r: 1.04, h: 1 }, keep: { style: 'cap', cap: 0.8, a: 1.06, h: 0.96 }, gate: 'steps' }),
   S({ name: 'board', house: { pitch: 1.22, wall: 0.84, long: 1.1, tall: 0.08, hip: 0, frame: 0 }, of: 'board', stone: null,
     tower: { style: 'timber', cone: 1.16, r: 1.02, h: 0.96 }, keep: { style: 'timber', cap: 1.2, a: 1, h: 1 } }),
 ]);
@@ -131,11 +186,11 @@ export const styleNow = () => (now && !now.fortress && Number.isInteger(now.fact
 const houseStream = (gx, gy, layer) => rng(hash32(Math.round(gx * 997) + (now?.look ?? 0) * 7919, Math.round(gy * 991) + (now?.tier ?? 0) * 31, layer));
 /**
  * The own numbers of the house at ground point (gx, gy) of the village being drawn: `{pitch (against the kit's),
- * tall, chimney, hip, frame, tone (−1 … 1)}`. The same for whoever asks (the kit's `shape`, the detail's painter).
+ * tall, chimney, hip, frame, tone (−1 … 1), step}`. The same for whoever asks (the kit's `shape`, the detail's painter).
  */
 export function houseOf(o) {
-  const H = styleNow()?.house ?? PLAIN, K = houseStream(o?.gx ?? 0, o?.gy ?? 0, 307), a = K(), b = K(), c = K(), d = K(), e = K(), f = K();
-  return { pitch: H.pitch * (HOUSES.pitch[0] + a * (HOUSES.pitch[1] - HOUSES.pitch[0])), tall: b < H.tall, chimney: c < HOUSES.chimney, hip: d < H.hip, tone: e * 2 - 1, frame: f < H.frame };
+  const H = styleNow()?.house ?? PLAIN, K = houseStream(o?.gx ?? 0, o?.gy ?? 0, 307), a = K(), b = K(), c = K(), d = K(), e = K(), f = K(), s = K();
+  return { pitch: H.pitch * (HOUSES.pitch[0] + a * (HOUSES.pitch[1] - HOUSES.pitch[0])), tall: b < H.tall, chimney: c < (H.chimney ?? HOUSES.chimney), hip: d < H.hip, tone: e * 2 - 1, frame: f < H.frame, step: s < (H.step ?? 0) };
 }
 
 // ------------------------------------------------------------------ tones
@@ -183,18 +238,22 @@ export function shape(kind, o) {
   if (kind === 'house') {
     const N = houseOf(o), H = St?.house ?? PLAIN, wall = o.wall ?? (St?.of ? WALLS[St.of] : undefined);
     // (the hall keeps its measures but for a little of its nation's pitch: the banner on its ridge and the smoke of
-    // its chimney are placed by the kit's own numbers. Its roof is the nation's colour as it is)
-    if (o.timber) return { ...o, rh: (o.rh ?? 0.1) * Math.max(HOUSES.hall[0], Math.min(HOUSES.hall[1], H.pitch)), wall, form: null };
+    // its chimney are placed by the kit's own numbers. Its roof is the nation's colour as it is; where its nation
+    // builds stepped gables it has them — the largest house of a town is the one a way of building is read from)
+    if (o.timber) return { ...o, rh: (o.rh ?? 0.1) * Math.max(HOUSES.hall[0], Math.min(HOUSES.hall[1], H.pitch)), wall, form: H.step ? 'step' : null };
     const step = stepOf(N.tone);
     return {
       ...o,
       rh: (o.rh ?? 0.1) * N.pitch,
       h: (o.h ?? 0.11) * H.wall * (N.tall ? 1.4 : 1),
       ha: (o.ha ?? 0.13) * H.long,
-      chimney: N.chimney,
+      // (where a nation builds stepped gables its stacks are of the house's brick, and the kit — whose own stack is
+      // of pale stone, an odd one out: the eighth check — is asked for one only on a stepped house, whose painter
+      // draws it. A plain house's is drawn after the kit: `plainStack`)
+      chimney: H.step ? N.step && N.chimney : N.chimney,
       roof: palette(o.roof, step, HOUSES.tone / 2),
       wall: wall ? palette(wall, -step, HOUSES.tone / 4) : wall,
-      form: N.hip ? 'hip' : null,
+      form: N.hip ? 'hip' : N.step ? 'step' : null,
     };
   }
   if (!St) return o;
@@ -287,6 +346,122 @@ export function leanTo(g, o) {
  * house in the middle of a town it stood across the market's stalls (the fourth check of the photographs).
  */
 export const hasLeanTo = (o) => !!now && !now.fortress && !o.timber && (o.ha ?? 0) <= 0.16 && (o.gx ?? 0) >= HOUSES.shedFrom && houseStream(o.gx ?? 0, o.gy ?? 0, 313)() < HOUSES.shed;
+
+// ------------------------------------------------------------------ a house with stepped gables
+/**
+ * A stepped gable's measures: the top piece's half width (a share of the gable's), how far a step stands over the
+ * roof under it (a share of the roof's height, and a least), how much more the top piece does (`crest`), from how
+ * many px of roof height a step more.
+ */
+// (`px` was 7: on the board at its nearest a neighbour's cottage got three steps of three or four px each, "jagged
+// raster edges against the smooth outlines elsewhere" — the ninth check. A step is now ten px of roof or none more)
+export const STEPS = Object.freeze({ top: 0.24, over: 0.12, least: 0.008, crest: 1, px: 10, most: 3, hall: 4 });
+/**
+ * The two gable walls of a house whose gables stand up over its roof in steps (crow steps: what a bricklayer builds
+ * where a mason would cut a slope). `o`: a house's geometry. Gives, for the gable on `side` (−1 the far one, 1 the
+ * near one): `wall(side)` the whole wall from the ground to its steps, `over(side)` only what stands over the roof's
+ * line, `edge(side)` the steps' own outline. `n`: steps a side (by the roof's height in px: two on a house drawn
+ * small — a step under two px is no step). The steps are the wall's own brick and nothing more: dark against the
+ * roof they stand over. (A coping of white stone on every step was drawn first: against a white roof it was lost,
+ * against a wall it was a row of dots — icing, to the eighth check — and it made every cottage a dressed house.)
+ */
+function gableOf(o) {
+  const { u, q, ha, hb, h, rh, along, timber } = o;
+  const w = along === 'a' ? hb : ha, n = Math.max(2, Math.min(timber ? STEPS.hall : STEPS.most, Math.round((rh * u) / STEPS.px)));
+  const m = rh * STEPS.over + STEPS.least, treads = [];
+  // (a tread from `x0` in to `x1`, at height `z`: so much over the roof at its inner end, where the roof is highest under it)
+  for (let k = 0; k < n; k++) { const x0 = 1 - (k * (1 - STEPS.top)) / n, x1 = 1 - ((k + 1) * (1 - STEPS.top)) / n; treads.push([x0 * w, x1 * w, h + rh * (1 - x1) + m]); }
+  const zt = h + rh + m * STEPS.crest, xt = STEPS.top * w;
+  const pt = (side, c, z) => (along === 'a' ? q(side * ha, c, z) : q(c, side * hb, z));
+  /** The steps' outline from the one eave over the top to the other, as (across, up) pairs. */
+  const outline = () => { const half = []; for (const [x0, x1, z] of treads) half.push([x0, z], [x1, z]); half.push([xt, zt]); return [...half, ...half.map(([x, z]) => [-x, z]).reverse()]; };
+  return {
+    n,
+    wall: (side) => [pt(side, w, 0), ...outline().map(([c, z]) => pt(side, c, z)), pt(side, -w, 0)],
+    // (`d`: how far under the roof's line the piece reaches — it is laid over the lines the wall under it and the
+    // roof beside it were drawn with, so that the wall is one face from the ground to its steps; `edge`: the steps'
+    // own outline, from the one eave to the other)
+    over: (side, d = 0) => [...outline().map(([c, z]) => pt(side, c, z)), pt(side, -w, h - d), pt(side, 0, h + rh - d), pt(side, w, h - d)],
+    edge: (side, d = 0) => [pt(side, w, h - d), ...outline().map(([c, z]) => pt(side, c, z)), pt(side, -w, h - d)],
+  };
+}
+/**
+ * A house with stepped gables, drawn as the kit draws its gabled one (map/village.mjs `house`: the same walls, door
+ * and window, the same tones of the roof) — but its roof stops against its two gable walls, which stand up over it in
+ * steps. Here: the far gable, of which the steps show over the roof; the roof; the walls. What stands before the roof
+ * — the near gable's steps, the chimney's stack — is `stepGable`'s, after the detail has drawn the roof's rows. `o`:
+ * the geometry the kit hands a form's painter. Returns the slope that faces the viewer most (`near`).
+ */
+export function stepHouse(g, o) {
+  const { lw, q, ha, hb, h, rh, along, roof, wall, door, eave: e = 0.028, ez = 0.012 } = o, G = gableOf(o);
+  g.save();
+  g.lineCap = 'butt';
+  poly(g, G.wall(-1), along === 'a' ? wall.shade : wall.mid, wall.line, lw);
+  let near;
+  if (along === 'a') {
+    poly(g, [q(-ha, -hb - e, h - ez), q(ha, -hb - e, h - ez), q(ha, 0, h + rh), q(-ha, 0, h + rh)], roof.deep, roof.line, lw);
+    poly(g, [q(ha, -hb, 0), q(ha, hb, 0), q(ha, hb, h), q(ha, 0, h + rh), q(ha, -hb, h)], wall.shade, wall.line, lw);
+    poly(g, [q(-ha, hb, 0), q(ha, hb, 0), q(ha, hb, h), q(-ha, hb, h)], wall.lit, wall.line, lw);
+    near = [q(-ha, hb + e, h - ez), q(ha, hb + e, h - ez), q(ha, 0, h + rh), q(-ha, 0, h + rh)];
+  } else {
+    poly(g, [q(-ha - e, -hb, h - ez), q(-ha - e, hb, h - ez), q(0, hb, h + rh), q(0, -hb, h + rh)], roof.mid, roof.line, lw);
+    poly(g, [q(ha, -hb, 0), q(ha, hb, 0), q(ha, hb, h), q(ha, -hb, h)], wall.shade, wall.line, lw);
+    poly(g, [q(-ha, hb, 0), q(ha, hb, 0), q(ha, hb, h), q(0, hb, h + rh), q(-ha, hb, h)], wall.lit, wall.line, lw);
+    near = [q(ha + e, -hb, h - ez), q(ha + e, hb, h - ez), q(0, hb, h + rh), q(0, -hb, h + rh)];
+  }
+  if (door) {
+    const d0 = along === 'a' ? ha * 0.3 : -ha * 0.1, dw = Math.min(0.03, ha * 0.24);
+    poly(g, [q(d0 - dw, hb, 0), q(d0 + dw, hb, 0), q(d0 + dw, hb, h * 0.62), q(d0 - dw, hb, h * 0.62)], '#3a2a1a', wall.line, lw * 0.8);
+  }
+  poly(g, [q(ha, -hb * 0.35, h * 0.38), q(ha, hb * 0.2, h * 0.38), q(ha, hb * 0.2, h * 0.74), q(ha, -hb * 0.35, h * 0.74)], 'rgba(30,18,12,.74)');
+  poly(g, near, grade(g, near[3], near[0], along === 'a' ? roof.lit : roof.mid, along === 'a' ? roof.mid : roof.shade), roof.line, lw);
+  line(g, [near[3], near[2]], roof.ridge, lw * 1.5);
+  g.restore();
+  return { near };
+}
+/**
+ * What of a stepped house stands before its roof: its chimney's stack — the kit's own stack in its measures, of the
+ * house's own brick, toward the near gable — and the near gable's steps. `o`: the same geometry as `stepHouse`'s.
+ * (The stack was a quarter taller and stood toward the far gable: a dozen of them were a mill town's bristle, one on
+ * a small house the picture of a forge, and on the hall it made, with the far gable's top piece, a pair of dark stubs
+ * beside the banner — the eighth check. Moved to the banner's other side it crowded the pole, "strapped to it" — the
+ * ninth: the hall, whose ridge the banner stands on, has no stack. No village smokes while the living map is on, so
+ * none is missed.)
+ */
+export function stepGable(g, o) {
+  const { u, lw, along, wall, chimney } = o, G = gableOf(o);
+  g.save();
+  g.lineCap = 'butt';
+  if (chimney && !o.timber) stack(g, o);
+  const d = Math.max(1.4, lw * 1.2) / u;
+  poly(g, G.over(1, d), along === 'a' ? wall.shade : wall.lit);
+  line(g, G.edge(1, d), wall.line, lw);
+  g.restore();
+}
+/** A house's stack: the kit's own in its measures, of the house's own brick, toward the near gable. `o`: a house's geometry. */
+function stack(g, o) {
+  const { u, lw, q, ha, hb, h, rh, along, wall } = o;
+  const c = along === 'a' ? q(ha * 0.4, -hb * 0.1, h + rh * 0.86) : q(-ha * 0.1, hb * 0.4, h + rh * 0.86), w = 0.022 * u, hh = 0.085 * u;
+  poly(g, [[c[0] - w, c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] - hh], [c[0] - w, c[1] - hh]], wall.lit, wall.line, lw * 0.8);
+  poly(g, [[c[0], c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] - hh], [c[0], c[1] - hh]], wall.shade);
+  // (its rim: a course that stands out a little, of the same brick)
+  poly(g, [[c[0] - w * 1.12, c[1] - hh], [c[0] + w * 1.12, c[1] - hh], [c[0] + w * 1.12, c[1] - hh - w * 0.34], [c[0] - w * 1.12, c[1] - hh - w * 0.34]], wall.dark);
+}
+/**
+ * The stack of a PLAIN house of a nation that builds its stacks in brick, drawn after the kit has drawn the house
+ * without one (`shape` asks the kit for none: the kit's own stack is of pale stone, an odd one out among brick ones).
+ * On the same share of the plain houses as of the stepped ones: stacks on the stepped houses alone read as better-off
+ * and worse-off houses — "two classes of house", a thing no record says (the tenth check). `o`: the geometry the kit
+ * hands the detail's house painter. True where one was drawn.
+ */
+export function plainStack(g, o) {
+  if (!styleNow()?.house?.step || !o || o.form || o.timber || !o.wall || !o.q || !houseOf(o).chimney) return false;
+  g.save();
+  g.lineCap = 'butt';
+  stack(g, o);
+  g.restore();
+  return true;
+}
 
 // ------------------------------------------------------------------ round things
 /** The side of a drum of radius `r` between `y0` (its top) and `y1` (its foot), as a path: its top edge the near arc of its rim. */
@@ -389,34 +564,36 @@ export function towerTop(g, o, tier = 0) {
     }
     const R0 = hr * 1.1, C0 = rr * 1.2;
     coneRoof(g, bx, y0, R0, f, C0, roof, lw, rowsOf(C0, R0, tier));
-  } else if (style === 'crown') {
-    // Ember: battlements that stand out a little over the drum, and the roof set back within them — a cone that
-    // rises from behind the merlons (the keep's gabled roof sits within its battlements the same way)
-    const pr = rr * 1.2, ph = Math.max(2, rr * 0.5), mh = Math.max(1.5, rr * 0.34), y0 = top - ph, y1 = top + rr * 0.06;
-    g.fillStyle = 'rgba(40,30,14,.3)'; g.beginPath(); g.ellipse(bx, y1 + rr * 0.12, pr * 0.95, pr * 0.95 * f, 0, 0, Math.PI); g.fill();
-    // (the far merlons stand behind the roof)
-    if (rr >= 5) for (let i = 0; i < 5; i++) {
-      const t0 = Math.PI + (Math.PI * (i + 0.22)) / 5, t1 = Math.PI + (Math.PI * (i + 0.72)) / 5, p = t => [bx + Math.cos(t) * pr, y0 + Math.sin(t) * pr * f];
-      const a = p(t0), b = p(t1);
-      poly(g, [a, b, [b[0], b[1] - mh], [a[0], a[1] - mh]], P.mid, P.line, lw * 0.7);
+  } else if (style === 'band') {
+    // Ember: the kit's own cone, plain, on the kit's own drum of pale stone — whose head, the storey under the eave,
+    // is of the nation's burnt brick: a white roof on dark brick, as on its houses (a white roof reads as white
+    // where it stands on something dark; on pale stone alone a stronghold was "Aster's with the colour left out",
+    // its white roofs running into one another — the ninth check. One thin course of brick there was a collar, and
+    // a ring of red on a white tower by a lake the top of a lighthouse). No battlements under the roof: a cone
+    // within a ring of them was a pencil (a small tip on a thick shaft: the sixth check and the seventh)
+    const H = h * u, y0 = top + rr * 0.2, y1 = top + Math.max(rr * 0.9, H * BRICK_HEAD);
+    side(g, bx, y0, y1, rr * 1.015, f);
+    g.fillStyle = across(g, bx - rr, bx + rr, BRICK.lit, BRICK.mid, BRICK.dark); g.fill(); g.strokeStyle = BRICK.line; g.lineWidth = Math.max(0.5, lw * 0.6); g.stroke();
+    // (its courses, and the joints between the bricks, staggered course by course — from near: a flat band of
+    // maroon was "a banded tower, not a brick storey", the tenth check)
+    if (tier >= 2) {
+      const rows = Math.max(2, Math.min(5, Math.round((y1 - y0) / Math.max(MIN_COURSE, rr * 0.3)))), r1 = rr * 1.015;
+      g.save();
+      side(g, bx, y0, y1, r1, f); g.clip?.();
+      g.strokeStyle = 'rgba(28,12,8,.34)'; g.lineWidth = Math.max(0.5, lw * 0.5);
+      for (let i = 1; i < rows; i++) { const yy = y0 + ((y1 - y0) * i) / rows; g.beginPath(); g.ellipse(bx, yy, r1, r1 * f, 0, 0.08, Math.PI - 0.08); g.stroke(); }
+      if (tier >= 3) for (let i = 0; i < rows; i++) for (let j = 0; j < 6; j++) {
+        const t = 0.26 + (j + (i % 2 ? 0.5 : 0)) * 0.46;
+        if (t > Math.PI - 0.2) continue;
+        const px = bx + Math.cos(t) * r1, ya = y0 + ((y1 - y0) * i) / rows + Math.sin(t) * r1 * f, yb = ya + (y1 - y0) / rows;
+        g.beginPath(); g.moveTo(px, ya); g.lineTo(px, yb); g.stroke();
+      }
+      g.restore();
     }
-    side(g, bx, y0, y1, pr, f);
-    g.fillStyle = across(g, bx - pr, bx + pr, P.lit, P.mid, P.dark); g.fill(); g.strokeStyle = P.line; g.lineWidth = lw; g.stroke();
-    g.fillStyle = P.top; g.beginPath(); g.ellipse(bx, y0, pr, pr * f, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    if (rr >= 7) {
-      g.fillStyle = 'rgba(40,30,14,.4)';
-      for (let i = 0; i < 6; i++) { const t = Math.PI * (0.12 + (0.76 * i) / 5), px = bx + Math.cos(t) * pr, py = y1 + Math.sin(t) * pr * f; g.fillRect(px - rr * 0.07, py - rr * 0.04, rr * 0.14, rr * 0.2); }
-    }
-    // (a roof as wide as the walk allows and twice the drum's radius high: a small tip on a thick shaft was a
-    // pencil's, the sixth check)
-    const R0 = pr * 0.88, C0 = rr * 2.1;
-    coneRoof(g, bx, y0, R0, f, C0, roof, lw, rowsOf(C0, R0, tier));
-    // (the near merlons stand before the roof's foot)
-    for (let i = 0; i < 7; i++) {
-      const t0 = (Math.PI * (i + 0.2)) / 7, t1 = (Math.PI * (i + 0.72)) / 7, p = t => [bx + Math.cos(t) * pr, y0 + Math.sin(t) * pr * f];
-      const a = p(t0), b = p(t1);
-      poly(g, [a, b, [b[0], b[1] - mh], [a[0], a[1] - mh]], i < 3 ? P.shade : P.top, P.line, lw * 0.8);
-    }
+    // (a slit in the storey: it is a tower's, to stand watch in)
+    if (rr >= 5) { g.fillStyle = 'rgba(26,14,10,.82)'; g.fillRect(bx - rr * 0.5, y0 + (y1 - y0) * 0.5 + rr * f * 0.8, Math.max(1, rr * 0.16), Math.max(1.5, (y1 - y0) * 0.36)); }
+    // (the storey lies over the eave's near lip: the cone again, whole)
+    coneRoof(g, bx, top, er, f, C, roof, lw, rowsOf(C, er, tier));
   } else if (style === 'timber') {
     // Fjordal: the tower is boarded above its stone foot, and its steep roof flares at the eave
     const H = h * u, cr = rr * 1.09, y0 = top - rr * 0.02, y1 = top + H * 0.46;
@@ -442,21 +619,6 @@ export function towerTop(g, o, tier = 0) {
 }
 
 // ------------------------------------------------------------------ how a keep is topped
-/**
- * A keep's lit face in its nation's dark stone. The kit lays its own light on that face — a fade from near white to
- * the stone —, which on a dark stone is a second, white material beside dark towers ("two materials on one
- * building", the sixth check): the face is laid over in the stone's own light, with the courses and the door the kit
- * has drawn there. Nothing for a stone as light as the kit's. `o`: the geometry the kit hands the detail's keep painter.
- */
-export function keepWash(g, o) {
-  const St = styleNow(), P = St?.stone && DARK_STONE.has(St.stone) ? STONES[St.stone] : null;
-  if (!P || !o?.q) return;
-  const { q, a, h, lw } = o;
-  const left = [q(-a, a, 0), q(a, a, 0), q(a, a, h), q(-a, a, h)];
-  poly(g, left, grade(g, left[3], left[1], P.top, P.lit), P.line, lw);
-  for (let i = 1; i < 5; i++) line(g, [q(-a, a, (h * i) / 5), q(a, a, (h * i) / 5)], 'rgba(40,34,28,.22)', lw * 0.8);
-  poly(g, [q(-a * 0.2, a, 0), q(a * 0.2, a, 0), q(a * 0.2, a, h * 0.26), q(0, a, h * 0.34), q(-a * 0.2, a, h * 0.26)], '#3a2a18', P.line, lw * 0.8);
-}
 /** A keep's top in its nation's way, over what the kit has drawn. `o`: the geometry the kit hands the detail's keep painter. */
 export function keepTop(g, o) {
   const { u, lw, q, a, h, cap, roof, stone = STONE, hb = 0.05, style } = o;
@@ -464,19 +626,13 @@ export function keepTop(g, o) {
   const ink = 'rgba(46,30,14,.8)';
   g.save();
   g.lineJoin = 'round';
-  if (style === 'saddle') {
-    // Ember: a great gabled roof inside the battlements (its ridge through the middle, where the kit plants the banner)
-    const r0 = a * 0.86, z0 = h + hb, zr = z0 + cap;
-    poly(g, [q(-r0, -r0, z0), q(r0, -r0, z0), q(r0, 0, zr), q(-r0, 0, zr)], roof.deep, roof.line, lw);
-    poly(g, [q(r0, -r0, z0), q(r0, r0, z0), q(r0, 0, zr)], stone.shade, stone.line, lw);
-    const near = [q(-r0, r0, z0), q(r0, r0, z0), q(r0, 0, zr), q(-r0, 0, zr)];
-    poly(g, near, grade(g, near[3], near[0], roof.lit, roof.mid), roof.line, lw);
-    g.strokeStyle = 'rgba(30,14,8,.22)'; g.lineWidth = Math.max(0.6, lw * 0.7);
-    for (const k of [0.3, 0.56, 0.8]) { const m = (p0, p1) => [p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k]; g.beginPath(); g.moveTo(...m(near[3], near[0])); g.lineTo(...m(near[2], near[1])); g.stroke(); }
-    line(g, [near[3], near[2]], roof.ridge, lw * 1.5);
-    // a narrow window in the gable that shows
-    poly(g, [q(r0, -r0 * 0.1, z0 + cap * 0.3), q(r0, r0 * 0.1, z0 + cap * 0.3), q(r0, r0 * 0.1, z0 + cap * 0.56), q(r0, -r0 * 0.1, z0 + cap * 0.56)], 'rgba(30,22,14,.8)');
-  } else if (style === 'hoard') {
+  // (Ember's keep is the kit's own, of pale stone under the kit's own cap, and nothing is laid on it — `cap`. What was:
+  // a great gabled roof within the battlements, a church to the sixth check and to the seventh; then one thin course
+  // of brick under the battlements, which left them to vanish between it and the white cap — the ninth; then its top
+  // storey and battlements in brick, which read as a boarded storey, ringed the cap with dark teeth and put the
+  // nation's dark at the middle of a city, on its tallest building: "the dark red-brown one is about half back" —
+  // the tenth. The keep is the greatest of a town's masses: it carries no colour of its own)
+  if (style === 'hoard') {
     // Dunmar: a timber gallery round the keep under its battlements, on the two faces that show — boards, a row of openings
     const o2 = a * 1.2, z0 = h - 0.085, z1 = h + 0.004;
     poly(g, [q(-o2, o2, z0 - 0.014), q(o2, o2, z0 - 0.014), q(o2, -o2, z0 - 0.014), q(o2, -o2, z0), q(o2, o2, z0), q(-o2, o2, z0)], 'rgba(30,20,10,.34)');
@@ -564,8 +720,24 @@ export function gateSpan(g, o) {
     g.beginPath(); g.moveTo(x0 + span * 0.14, yb); g.lineTo(x0 + span * 0.14, yb - zs); g.quadraticCurveTo?.(mx, yb - zs - span * 0.42, x1 - span * 0.14, yb - zs); g.lineTo(x1 - span * 0.14, yb); g.closePath();
     g.fillStyle = 'rgba(34,24,14,.86)'; g.fill(); g.strokeStyle = P.line; g.lineWidth = lw; g.stroke();
     poly(g, [[x0, yb - z * 0.94], [x1, yb - z * 0.94], [x1, yb - z * 0.82], [x0, yb - z * 0.82]], 'rgba(40,32,20,.14)');
-    const n = 4, mw = span / (n * 2 - 1), mh = hh * 0.3;
-    for (let i = 0; i < n; i++) { const xa = x0 + mw * 2 * i; poly(g, [[xa, yb - z], [xa + mw, yb - z], [xa + mw, yb - z - mh], [xa, yb - z - mh]], P.top, P.line, lw * 0.8); }
+    if (styleNow()?.gate === 'steps' && (now?.tier ?? 0) >= 2) {
+      // (a nation that builds stepped gables: one over its gateway, of the gate's own pale stone — against the brick
+      // houses behind it — each step under a course of the nation's brick. Over a city's and a stronghold's gate,
+      // which stands between two towers: on a walled town's, which has none, a stepped front with one arch was "the
+      // nearest thing to a chapel front" — the ninth check)
+      const n = 3, sw = span / (n * 2 + 1), sh = hh * 0.27, top = yb - z, pts = [[x0, top]], treads = [];
+      for (let i = 0; i < n; i++) { pts.push([x0 + sw * i, top - sh * (i + 1)], [x0 + sw * (i + 1), top - sh * (i + 1)]); treads.push([x0 + sw * i, x0 + sw * (i + 1), top - sh * (i + 1)]); }
+      pts.push([x0 + sw * n, top - sh * (n + 1)], [x1 - sw * n, top - sh * (n + 1)]); treads.push([x0 + sw * n, x1 - sw * n, top - sh * (n + 1)]);
+      for (let i = n - 1; i >= 0; i--) { pts.push([x1 - sw * (i + 1), top - sh * (i + 1)], [x1 - sw * i, top - sh * (i + 1)]); treads.push([x1 - sw * (i + 1), x1 - sw * i, top - sh * (i + 1)]); }
+      pts.push([x1, top]);
+      poly(g, pts, P.lit, P.line, lw);
+      const t = Math.max(1.2, 0.016 * u);
+      g.strokeStyle = BRICK.mid; g.lineWidth = t; g.lineCap = 'butt';
+      for (const [xa, xb, y] of treads) { g.beginPath(); g.moveTo(xa, y + t * 0.5); g.lineTo(xb, y + t * 0.5); g.stroke(); }
+    } else {
+      const n = 4, mw = span / (n * 2 - 1), mh = hh * 0.3;
+      for (let i = 0; i < n; i++) { const xa = x0 + mw * 2 * i; poly(g, [[xa, yb - z], [xa + mw, yb - z], [xa + mw, yb - z - mh], [xa, yb - z - mh]], P.top, P.line, lw * 0.8); }
+    }
   }
   g.restore();
 }

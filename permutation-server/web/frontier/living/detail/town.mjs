@@ -31,7 +31,7 @@
 // per building so a finer tier never changes a coarser one's picture. No code of theirs is here.
 import { VILLAGE_PALETTE } from '../../map/village.mjs';
 import { hash32, rng, poisson } from './noise.mjs';
-import { begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, keepWash, leanTo, ringWash, shape, styleNow, towerTop } from './styles.mjs';
+import { begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, leanTo, plainStack, ringWash, shape, stepGable, stepHouse, styleNow, towerTop } from './styles.mjs';
 
 const { WOOD, STONE, BRASS } = VILLAGE_PALETTE;
 
@@ -162,8 +162,9 @@ function house(g, o) {
     poly(g, [S(-hb, 0), S(hb, 0), S(hb, zf), S(-hb, zf)], STONE.shade);
     seg(g, S(-hb, zf), S(hb, zf), 'rgba(40,32,20,.45)', Math.max(0.6, lw * 0.6));
   }
-  // ---- timber: posts, a rail and braces on the wall that faces the viewer (the hall always; one cottage in three)
-  if ((tier >= 3 || (tier >= 2 && (timber || styled))) && (timber || (styled && own ? own.frame : R() < 0.34))) {
+  // ---- timber: posts, a rail and braces on the wall that faces the viewer (the hall always; one cottage in three).
+  // (None on a house of brick with stepped gables: its hall is of brick as its houses are)
+  if (o.form !== 'step' && (tier >= 3 || (tier >= 2 && (timber || styled))) && (timber || (styled && own ? own.frame : R() < 0.34))) {
     const c = timber ? 'rgba(92,64,36,.62)' : 'rgba(104,76,46,.5)', w = Math.max(0.9, lw * 1.05), zr = 0.56 * h;
     const posts = timber ? [-0.96, 0.96] : [-0.94, 0.94];
     for (const k of posts) seg(g, L(ha * k, 0), L(ha * k, h), c, w);
@@ -290,8 +291,6 @@ function tower(g, o) {
 function keep(g, o) {
   const { u, lw, q, a, h } = o;
   const tier = tierOf(a * 2 * u);
-  // (a nation's dark stone on the keep's lit face, before anything is drawn on it: living/detail/styles.mjs)
-  keepWash(g, o);
   // (a keep's top in its nation's way, at every size: living/detail/styles.mjs)
   if (tier < 2) { keepTop(g, o); return; }
   const R = rng(hash32(Math.round(a * 1000), Math.round(h * 1000), 9));
@@ -624,13 +623,22 @@ const STRUCTURE_GEOMETRY = Object.freeze({
 // (`begin`, `end`, `shape`, `forms`, `gate`: the ways of building — living/detail/styles.mjs. A house of a form the
 // kit has not is painted there and then finished here as every house is)
 export const TOWN_DETAIL = Object.freeze({
-  house: (g, o) => onDevice(g, o, { q: 'f', near: 'pp' }, house),
+  // (…and, after it, the brick stack of a plain house of a nation that builds its stacks in brick: living/detail/styles.mjs)
+  house: (g, o) => onDevice(g, o, { q: 'f', near: 'pp' }, (c, oo) => { house(c, oo); plainStack(c, oo); }),
   tower: (g, o) => onDevice(g, o, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
   keep: (g, o) => onDevice(g, o, { q: 'f' }, keep),
   ring, ground, field, stall, hay, well, tree, village: o => village(o), annex,
   structure: (kind, g, o) => onDevice(g, o, STRUCTURE_GEOMETRY[kind] ?? {}, (c, geometry) => structure(kind, c, geometry)),
   begin, end, shape,
-  forms: Object.freeze({ house: (g, o) => { if (o.form !== 'hip') return false; const made = hipHouse(g, o); house(g, { ...o, ...made }); return true; } }),
+  forms: Object.freeze({
+    house: (g, o) => {
+      if (o.form === 'hip') { const made = hipHouse(g, o); house(g, { ...o, ...made }); return true; }
+      // (a house with stepped gables: its roof and walls, then what every house is finished with — but for the
+      // chimney's cap, the stack is the form's own —, then what stands before the roof: the stack, the near gable)
+      if (o.form === 'step') { const made = stepHouse(g, o); house(g, { ...o, ...made, chimney: false }); stepGable(g, o); return true; }
+      return false;
+    },
+  }),
   gate: gateSpan,
 });
 /** The same without the nations' ways of building: every village the kit's one village, drawn finely (`?items=0`, for looking at one against the other). */

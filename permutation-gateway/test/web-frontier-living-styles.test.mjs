@@ -7,10 +7,11 @@
 // drew; and a village is the same every time.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FORTS, HOUSES, STYLES, begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, leanTo, ringWash, shape, styleNow, toned, towerTop } from '../../permutation-server/web/frontier/living/detail/styles.mjs';
+import { BRICK_HEAD, FORTS, HOUSES, STEPS, STYLES, begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, leanTo, plainStack, ringWash, shape, stepGable, stepHouse, styleNow, toned, towerTop } from '../../permutation-server/web/frontier/living/detail/styles.mjs';
 import { TOWN_DETAIL } from '../../permutation-server/web/frontier/living/detail/town.mjs';
 import { VILLAGE, VILLAGE_PALETTE, paintFortress, paintVillage, setVillageDetail } from '../../permutation-server/web/frontier/map/village.mjs';
 import { paintFortArt, paintTowerArt, paintVaultArt } from '../../permutation-server/web/frontier/map/structures.mjs';
+import { NATION_FILL, NATION_LAND } from '../../permutation-server/web/frontier/palette.mjs';
 
 /** A context that takes any call and remembers its name; gradients are things that take stops. */
 function recorder() {
@@ -23,7 +24,10 @@ function recorder() {
 const draw = (fn) => { const g = recorder(); fn(g); return g.calls; };
 const roof = VILLAGE_PALETTE.roofOf(0);
 const q = (a, b, z = 0) => [100 + (a - b) * 50, 100 + (a + b) * 30 - z * 100];
-const TOPS = ['collar', 'needle', 'flat', 'hoard', 'crown', 'timber'];
+const TOPS = ['collar', 'needle', 'flat', 'hoard', 'band', 'timber'];
+/** A plain colour's three parts (`#rrggbb` or `rgb(r,g,b)`). */
+const parts = (c) => { const s = String(c), m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(s); return m ? m.slice(1).map(Number) : [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)); };
+const lightOf = (c) => { const [r, g, b] = parts(c); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 
 test('six ways of building: each nation tops its towers its own way, no two are alike, and every top is a tower\'s', () => {
   assert.equal(STYLES.length, 6);
@@ -32,10 +36,13 @@ test('six ways of building: each nation tops its towers its own way, no two are 
   // (what was drawn first and read as other buildings, or as other cultures' — a dome, a second eave, a spire with a
   // pole; a little house on a tower's head, a dovecote to the fifth check — is no style of any nation's tower)
   for (const s of STYLES) for (const style of [s.tower.style, s.keep.style]) assert.ok(!['dome', 'eave', 'spire', 'onion', 'pagoda'].includes(style), `${s.name}: ${style}`);
-  for (const s of STYLES) assert.notEqual(s.tower.style, 'saddle', s.name);
+  // (nor what Ember's were, three times: a cone within a ring of battlements — a pencil, to two checks — and a great
+  // gabled roof on a keep — a church, to two)
+  for (const s of STYLES) for (const style of [s.tower.style, s.keep.style]) assert.ok(!['saddle', 'crown'].includes(style), `${s.name}: ${style}`);
   for (const s of STYLES) {
     const H = s.house;
     assert.ok(H.pitch >= 0.7 && H.pitch <= 1.5 && H.wall >= 0.8 && H.wall <= 1.1 && H.long >= 0.9 && H.long <= 1.12 && H.tall >= 0 && H.tall <= 0.5 && H.hip >= 0 && H.hip <= 0.8 && H.frame >= 0 && H.frame <= 1, s.name);
+    assert.ok((H.step ?? 0) >= 0 && (H.step ?? 0) <= 1 && (H.chimney ?? HOUSES.chimney) > 0 && (H.chimney ?? HOUSES.chimney) <= 1 && !(H.step && H.hip), `${s.name}: a house is hipped or stepped, not both`);
     assert.ok(s.tower.r >= 0.8 && s.tower.r <= 1.2 && s.tower.h >= 0.85 && s.tower.h <= 1.2 && s.tower.cone >= 0 && s.tower.cone <= 1.75, s.name);
     // no keep with its banner may stand so tall that it leaves the box a village's picture is kept in (a stronghold's
     // keep stands 0.2 behind the middle, 0.56 high under a cap of 0.3, and its banner is 0.276 tall)
@@ -70,17 +77,19 @@ test('outside a village nothing is re-shaped; inside, a house is its own, the ha
       assert.equal(a.hb, house.hb); assert.equal(a.gx, house.gx); assert.equal(a.gy, house.gy);
       assert.ok(a.rh >= house.rh * S.house.pitch * HOUSES.pitch[0] - 1e-9 && a.rh <= house.rh * S.house.pitch * HOUSES.pitch[1] + 1e-9, `nation ${f}: its pitch`);
       assert.ok(Math.abs(a.h - house.h * S.house.wall * (own.tall ? 1.4 : 1)) < 1e-9, 'one storey, or two');
-      assert.equal(a.form, own.hip ? 'hip' : null);
-      if (!S.house.hip) assert.equal(a.form, null);
-      assert.equal(a.chimney, own.chimney);
+      assert.equal(a.form, own.hip ? 'hip' : own.step ? 'step' : null);
+      if (!S.house.hip && !S.house.step) assert.equal(a.form, null);
+      // (where a nation builds stepped gables, only its stepped houses carry a stack — the form's own, of the house's
+      // brick: a plain house's would be the kit's, of pale stone)
+      assert.equal(a.chimney, S.house.step ? own.step && own.chimney : own.chimney);
       // its roof is its nation's, a step of tone off at most: the same keys, plain colours
       assert.deepEqual(Object.keys(a.roof).sort(), Object.keys(roof).sort());
       for (const c of Object.values(a.roof)) assert.match(String(c), /^(#[0-9a-f]{6}|rgb\(\d+,\d+,\d+\))$/i);
       // the hall (the house the kit frames in timber): its footprint, its walls and its chimney as asked; its form the
-      // kit's own; its roof the nation's colour as it is
+      // kit's own — or stepped, where its nation builds stepped gables —; its roof the nation's colour as it is
       const hall = { gx: -0.08, gy: -0.36, ha: 0.3, hb: 0.16, h: 0.17, rh: 0.17, along: 'a', roof, chimney: true, timber: true };
       const h2 = shape('house', hall);
-      assert.deepEqual([h2.ha, h2.hb, h2.h, h2.chimney, h2.timber, h2.form], [0.3, 0.16, 0.17, true, true, null]);
+      assert.deepEqual([h2.ha, h2.hb, h2.h, h2.chimney, h2.timber, h2.form], [0.3, 0.16, 0.17, true, true, S.house.step ? 'step' : null]);
       assert.equal(h2.roof, roof);
       assert.ok(h2.rh >= hall.rh * HOUSES.hall[0] - 1e-9 && h2.rh <= hall.rh * HOUSES.hall[1] + 1e-9, 'a little of its nation\'s pitch, no more');
       assert.equal(hasLeanTo(hall), false);
@@ -143,6 +152,123 @@ test('outside a village nothing is re-shaped; inside, a house is its own, the ha
   }
 });
 
+test('Ember builds with what a kiln makes: houses of dark burnt brick under white roofs, their gables in steps — and its great masses of the kit\'s own pale stone, no gable on its keep', () => {
+  const S = STYLES[4], white = VILLAGE_PALETTE.roofOf(4);
+  // (its keep is the kit's own under the kit's own cap: the greatest mass of a town carries no colour of its own —
+  // a storey of brick on it was "the dark red-brown one, about half back" for a city: the tenth check)
+  assert.deepEqual([S.name, S.of, S.stone, S.tower.style, S.keep.style, S.gate], ['kiln', 'kiln', null, 'band', 'cap', 'steps']);
+  // (the other five build no stepped gable and no stepped gate: it is what Ember's towns are told by)
+  for (let f = 0; f < 6; f++) if (f !== 4) { assert.ok(!STYLES[f].house.step, STYLES[f].name); assert.notEqual(STYLES[f].gate, 'steps'); }
+  // most houses stepped, not every one (every cottage of a hamlet with two raised gables looked "more town than
+  // hamlet", and every roof carried "two or three dark teeth": the ninth check); a chimney on most of those, not on
+  // every one (a stack on every roof of a city was a mill town's bristle: the eighth)
+  assert.ok(S.house.step >= 0.5 && S.house.step < 1 && S.house.chimney > HOUSES.chimney && S.house.chimney < 1 && S.house.hip === 0 && S.house.frame === 0);
+  // its towers carry the kit's own cone (a roof in the nation's colour) and its keep the kit's own cap
+  assert.ok(S.tower.cone >= 1 && S.keep.cap > 0.5);
+  begin({ tier: 2, faction: 4, look: 1 });
+  try {
+    const hall = shape('house', { gx: -0.08, gy: -0.36, ha: 0.3, hb: 0.16, h: 0.17, rh: 0.17, along: 'a', roof: white, chimney: true, timber: true });
+    const far = (c0, c1) => Math.hypot(...parts(c0).map((v, i) => v - parts(c1)[i]));
+    for (const [what, c] of [['a wall in the light', hall.wall.lit], ['a wall', hall.wall.mid]]) {
+      const [r, g, b] = parts(c);
+      // far darker than the roof over it (walls of white under roofs of white were an unpainted model: the fifth check)
+      assert.ok(lightOf(white.mid) - lightOf(c) >= 100, `${what}: ${c} under a roof of ${white.mid}`);
+      // a warm brick: red over green over blue (a slate blue-grey was "the blue one" and an ice castle: the eighth
+      // check; a grey of no hue was the mountain's: the seventh) — but dark and dull, no salmon (the sixth check's
+      // brick stood between one neighbour's red and another's orange): no part brighter than 165, and far from every
+      // nation's own colour
+      assert.ok(r > g && g > b && r - b >= 30 && r <= 165, `${what}: ${c} is a dark red-brown`);
+      for (let f = 0; f < 6; f++) assert.ok(far(c, NATION_FILL[f]) >= 80, `${what}: ${c} is not nation ${f}'s colour ${NATION_FILL[f]}`);
+    }
+    // its great masses — a town's wall, its towers, its keep — are of the kit's own pale stone, as asked: whatever
+    // colour they had was read as the nation's, before its white roofs (salmon, grey, slate: three checks)
+    const asked = { gx: 0, gy: 0, a: 0.2, h: 0.46, cap: 0.26, roof: white };
+    assert.equal(shape('keep', asked).stone, undefined, 'a keep in the kit\'s stone');
+    assert.equal(shape('ring', { r: 0.9, h: 0.16, back: true, stone: true }).style ?? null, null, 'a wall in the kit\'s stone');
+    const tower = { u: 200, lw: 2, bx: 100, by: 200, rr: 16, ry: 9.7, top: 110, er: 19.5, h: 0.44, cone: 0.24, roof: white, style: 'band' };
+    assert.equal(draw(c => drumWash(c, tower)).length, 0, 'a tower\'s drum in the kit\'s stone');
+    // …but for the storey a tower's white roof stands on: a part of a tower, and the smaller part (a white roof on
+    // pale stone alone was a stronghold "with the colour left out": the ninth check)
+    assert.ok(BRICK_HEAD >= 0.2 && BRICK_HEAD <= 0.34, `the brick head is ${BRICK_HEAD} of a tower`);
+    // a stack of the house's brick on a plain house as on a stepped one, by the same number of the house's own (on
+    // the stepped houses alone, stacks told two classes of house apart: the tenth check). The kit is asked for none
+    // on a plain house — its own is of pale stone —, and the stack is drawn after it; never on the hall
+    const plain = { u: 200, lw: 2, q, ha: 0.12, hb: 0.1, h: 0.11, rh: 0.1, along: 'a', roof: white, wall: hall.wall, door: true, eave: 0.028 };
+    let stacks = 0, plains = 0;
+    for (let i = 0; i < 60; i++) {
+      const at = { gx: -0.7 + i * 0.023, gy: 0.1 }, own = houseOf(at), made = shape('house', { ...at, ha: 0.12, hb: 0.1, h: 0.11, rh: 0.1, along: 'a', roof: white });
+      if (own.step) { assert.equal(made.form, 'step'); assert.equal(made.chimney, own.chimney); assert.equal(plainStack(recorder(), { ...plain, ...at, form: 'step' }), false, 'a stepped house\'s stack is its form\'s own'); continue; }
+      plains++;
+      assert.equal(made.form, null); assert.equal(made.chimney, false, 'the kit is asked for no stack on a plain house');
+      const calls = draw(c => plainStack(c, { ...plain, ...at, form: null }));
+      assert.equal(calls.filter(k => k === 'fill').length, own.chimney ? 3 : 0, 'a brick stack by the house\'s own number');
+      if (own.chimney) stacks++;
+    }
+    assert.ok(plains >= 12 && stacks >= 6 && stacks < plains, `${stacks} of ${plains} plain houses carry a stack`);
+    assert.equal(plainStack(recorder(), { ...plain, gx: -0.08, gy: -0.36, timber: true, form: null }), false, 'no stack on the hall');
+    // …and the game's own dark for the white nation (a slate blue-grey) is on none of its walls
+    assert.ok(far(hall.wall.mid, NATION_LAND[4]) >= 60);
+  } finally { end(); }
+});
+
+test('a house with stepped gables: its far gable, its roof and its walls; then its stack and its near gable — steps by the size it is drawn at', () => {
+  const house = { u: 200, lw: 2, q, gx: 0, gy: 0, ha: 0.13, hb: 0.1, h: 0.11, rh: 0.1, roof, wall: VILLAGE_PALETTE.WALL, door: true, chimney: true, eave: 0.028, ez: 0.012 };
+  const count = (calls, k) => calls.filter(c => c === k).length;
+  for (const along of ['a', 'b']) {
+    const g = recorder(), made = stepHouse(g, { ...house, along });
+    assert.equal(made.near.length, 4);
+    assert.ok(count(g.calls, 'fill') >= 7, 'the far gable, the far slope, two walls, a door, a window, the near slope');
+    assert.equal(count(g.calls, 'save'), count(g.calls, 'restore'));
+    assert.deepEqual(draw(c => stepHouse(c, { ...house, along })), g.calls, 'the same twice');
+    const top = draw(c => stepGable(c, { ...house, along })), bare = draw(c => stepGable(c, { ...house, along, chimney: false }));
+    assert.equal(count(top, 'save'), count(top, 'restore'));
+    assert.equal(count(top, 'fill') - count(bare, 'fill'), 3, 'the stack: its two faces and its rim');
+    assert.equal(count(bare, 'fill'), 1, 'the near gable over the roof, one face with the wall under it');
+    // the steps are the wall's own brick and nothing more: their outline, and no coping laid on them (a coping of
+    // white stone on every step was icing, and made every cottage a dressed house: the eighth check)
+    assert.equal(count(bare, 'stroke'), 1);
+  }
+  // two steps a side on a house drawn small (a step under two px is no step), one more on a hall drawn large:
+  // counted by the corners of the piece over the roof and of its outline (4n + 5 and 4n + 4 for n steps a side)
+  const corners = (o) => { const calls = draw(c => stepGable(c, { ...house, along: 'a', chimney: false, ...o })); return count(calls, 'moveTo') + count(calls, 'lineTo'); };
+  assert.equal(corners({ u: 24 }), 8 * 2 + 9);
+  assert.equal(corners({ u: 400 }), 8 * STEPS.most + 9);
+  assert.equal(corners({ u: 400, timber: true }), 8 * STEPS.hall + 9);
+  // every step stands over the roof under it: the steps' outline never dips under the roof's line
+  // (`q` here: across the gable to the right, up the picture as z grows — so a point's height is read back from it)
+  for (const u of [24, 200, 400]) {
+    const seen = [];
+    const g = new Proxy({}, { get: (t, k) => (k === 'moveTo' || k === 'lineTo' ? (x, y) => seen.push([x, y]) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : typeof k === 'string' ? () => {} : undefined), set: () => true });
+    stepGable(g, { ...house, u, along: 'a', chimney: false, q: (a, b, z = 0) => [b * 1000, -z * 1000] });
+    // (the near gable's own piece: its outline's points over the roof's line at their place across the gable)
+    for (const [x, y] of seen) { const b = x / 1000, z = -y / 1000; if (Math.abs(b) <= house.hb + 1e-9 && z > house.h + 0.012) assert.ok(z >= house.h + house.rh * (1 - Math.abs(b) / house.hb) - 0.012, `u ${u}: a point at ${b.toFixed(3)} stands ${z.toFixed(3)}`); }
+  }
+  // the detail finishes a stepped house as it finishes every house
+  assert.equal(TOWN_DETAIL.forms.house(recorder(), { ...house, along: 'a', form: 'step' }), true);
+  assert.equal(TOWN_DETAIL.forms.house(recorder(), { ...house, along: 'b', form: 'step', timber: true }), true);
+  // a stepped gable over a town's gate, where the nation builds them: more is drawn there than a wall's merlons
+  // (both in the kit's own stone: Ember's gate, and Aster's)
+  const gate = { u: 200, lw: 2, x: 100, y: 100, rx: 150, ry: 90, hh: 20, gate: 0.2, stone: true };
+  begin({ tier: 2, faction: 4, look: 1 });
+  let stepped; try { stepped = draw(c => gateSpan(c, gate)); } finally { end(); }
+  begin({ tier: 2, faction: 0, look: 1 });
+  let plain; try { plain = draw(c => gateSpan(c, gate)); } finally { end(); }
+  assert.ok(count(stepped, 'stroke') > count(plain, 'stroke') && count(stepped, 'fill') < count(plain, 'fill'), 'one gable with a course of brick under each of its seven steps, where the other has four merlons');
+  // …over a city's gate and a stronghold's, which stands between two towers: a walled town's has none, and a stepped
+  // front with one arch standing alone was "the nearest thing to a chapel front" (the ninth check) — its gate is the
+  // wall's own, with merlons
+  begin({ tier: 1, faction: 4, look: 1, walls: true });
+  try { assert.deepEqual(draw(c => gateSpan(c, gate)), plain, 'a walled town\'s gate: as every nation\'s'); } finally { end(); }
+  // the hall, on whose ridge the banner stands, has no stack (beside the pole it was a stub "strapped to it")
+  assert.equal(count(draw(c => stepGable(c, { ...house, along: 'a', timber: true })), 'fill'), 1, 'the hall: its near gable and nothing more');
+  // a stack stands toward the near gable (toward the far one it made, with that gable's top piece, a pair of stubs
+  // beside the hall's banner): its place on a house with its ridge along `a`, read back from where it is drawn
+  const at = [];
+  const g2 = new Proxy({}, { get: (t, k) => (k === 'moveTo' ? (x, y) => at.push([x, y]) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : typeof k === 'string' ? () => {} : undefined), set: () => true });
+  stepGable(g2, { ...house, along: 'a', q: (a, b, z = 0) => [a * 1000, -z * 1000] });
+  assert.ok(at[0][0] > 0, `the stack's foot at ${(at[0][0] / 1000).toFixed(3)} along the ridge: on the near gable's side`);
+});
+
 test('tones: lighter and darker of a plain colour; anything else is left', () => {
   assert.equal(toned('#808080', 0), '#808080');
   const light = toned('#808080', 0.2), dark = toned('rgb(128,128,128)', -0.2);
@@ -167,20 +293,26 @@ test('a house under a hipped roof, a lean-to, a tower\'s and a keep\'s top, a wa
   const tower = { u: 200, lw: 2, bx: 100, by: 200, rr: 16, ry: 9.7, top: 110, er: 19.5, h: 0.44, cone: 0.24, roof };
   // (the kit's own cone, and a needle of it, are the kit's to draw)
   for (const style of ['cone', 'needle', null]) assert.equal(draw(c => towerTop(c, { ...tower, style }, 3)).filter(k => k === 'fill').length, 0, `${style}: the kit's own cone and nothing more`);
-  for (const style of ['collar', 'flat', 'hoard', 'crown', 'timber']) for (const tier of [0, 3]) {
-    const o = { ...tower, style, cone: style === 'collar' || style === 'timber' ? 0.24 : 0 };
+  for (const style of ['collar', 'flat', 'hoard', 'band', 'timber']) for (const tier of [0, 3]) {
+    const o = { ...tower, style, cone: style === 'collar' || style === 'timber' || style === 'band' ? 0.24 : 0 };
     const calls = draw(c => towerTop(c, o, tier));
-    assert.ok(calls.filter(k => k === 'fill').length >= 3, style);
+    // (a course of brick under the kit's own cone is two things drawn — one course, at every size: a second half way
+    // down made a striped tower)
+    assert.ok(calls.filter(k => k === 'fill').length >= (style === 'band' ? 2 : 3), style);
+    if (style === 'band') assert.equal(calls.filter(k => k === 'fill').length, 2);
     assert.equal(calls.filter(k => k === 'save').length, calls.filter(k => k === 'restore').length, style);
     assert.deepEqual(draw(c => towerTop(c, o, tier)), calls);
   }
   const keep = { u: 200, lw: 2, q, a: 0.2, h: 0.46, cap: 0.2, roof, hb: 0.05 };
   for (const style of ['cap', null]) assert.equal(draw(c => keepTop(c, { ...keep, style })).length, 0);
-  for (const style of ['saddle', 'hoard', 'turrets', 'timber']) {
+  for (const style of ['hoard', 'turrets', 'timber']) {
     const calls = draw(c => keepTop(c, { ...keep, style }));
     assert.ok(calls.includes('fill'), style);
     assert.equal(calls.filter(k => k === 'save').length, calls.filter(k => k === 'restore').length, style);
   }
+  // (a gabled roof on a keep is no style any more, nor a storey of brick on one: asked for, nothing is drawn)
+  for (const style of ['saddle', 'band']) assert.equal(draw(c => keepTop(c, { ...keep, style })).filter(k => k === 'fill').length, 0, style);
+  assert.equal(draw(c => towerTop(c, { ...tower, style: 'crown' }, 3)).filter(k => k === 'fill').length, 0);
   // a wash is a nation's stone over the kit's: only within a village of a nation whose stone is its own
   assert.equal(draw(c => drumWash(c, { ...tower, style: 'flat' })).length, 0, 'outside a village');
   begin({ tier: 2, faction: 2, look: 1 });

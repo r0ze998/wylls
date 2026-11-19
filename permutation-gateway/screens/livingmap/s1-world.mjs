@@ -67,8 +67,11 @@ export const NEIGHBOURS = Object.freeze({
   // north-west (Fjordal's wedge): the fixture's town there is Ember's and has stone walls; a Fjordal town and a
   // Fjordal hamlet in the wood
   '2,-1': Object.freeze({ 5: [4, 1, true], 2: [5, 1, false], 3: [5, 0, false] }),
-  // south: a Borealis city
-  '1,1': Object.freeze({ 9: [1, 2, false] }),
+  // south: an Ember city, on open land beside a lake. (A Borealis city until 2026-11-19: Ember's one village in sight
+  // was the town to the north-west, half behind a mountain — the map draws a peak over what stands behind it — and
+  // four checks of the photographs in a row had no whole village of the white nation to look at. Borealis keeps its
+  // stronghold to the north-east)
+  '1,1': Object.freeze({ 9: [4, 2, false] }),
 });
 /**
  * The keeps (SAMPLE VALUES): in a conquest season every Province from the second ring outward has a keep, and the
