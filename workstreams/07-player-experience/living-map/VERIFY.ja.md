@@ -6,16 +6,16 @@
 
 ## 1. 機械で確かめられること
 
-| # | 何を | コマンド | 期待する結果（2026-11-19、`6512a9083` 時点） |
+| # | 何を | コマンド | 期待する結果（2026-11-19、コードは `b372549bd` 時点。そのあとの commit は記録だけ） |
 |---|---|---|---|
-| 1 | CI と同じ組 | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'` | 751 件合格、失敗 0 |
-| 2 | 生きた層の試験 | `node --test permutation-gateway/test/web-frontier-living-*.test.mjs` | 7 本・58 件合格 |
+| 1 | CI と同じ組 | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'` | 754 件合格、失敗 0 |
+| 2 | 生きた層の試験 | `node --test permutation-gateway/test/web-frontier-living-*.test.mjs` | 7 本・61 件合格 |
 | 3 | 鍵の台帳 | `node scripts/ci/scan-node-key-tests.mjs --check` | 終了コード 0。「19 reviewed and runnable」。stale の行が無い |
 | 4 | 除外された試験（1 本ずつ、番人つき） | `node permutation-gateway/screens/livingmap/run-conservative.mjs --known workstreams/07-player-experience/living-map/data/base-conservative.json` | 172 本：163 合格、9 失敗（9 本とも基準で落ちる、鍵を使う試験）。終了コード 0 |
 | 5 | 見本の台本 | `cd permutation-gateway/screens && node --import ./codex/no-key-node.mjs --test livingmap/director.check.mjs` | 2 件合格（開幕の順番／開幕のあとの周期） |
 | 6 | 入れなければ何も変わらない | `?living=1` なしでページを開き、ネットワークの記録を見る | `/frontier/living/` への要求が 0 |
 
-点検済みリスト（`scripts/ci/node-key-reviewed.txt`）は、この作業で 12 行を付け直した。各行の先頭の「living-map delta review」に、読む範囲で何が変わったかを書いてある。差分そのものを読んで、鍵・署名・ウォレット・保存・通信の経路が増えていないことを確かめてほしい。
+点検済みリスト（`scripts/ci/node-key-reviewed.txt`）は、この作業で 12 行を付け直した（最後は「seventh」：`people/units.mjs` の、待ちの区画の描き方）。各行の先頭の「living-map delta review」に、読む範囲で何が変わったかを書いてある。差分そのものを読んで、鍵・署名・ウォレット・保存・通信の経路が増えていないことを確かめてほしい。
 
 ## 2. 画面で確かめること
 
@@ -23,20 +23,25 @@
 ```
 node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage holding --live --turn 30 --script --s1 --query living=1
 ```
-ブラウザで `http://p1.localhost:41766/` を開き、「見本の世界を開く」。ページは画面に出した状態で開く。1 ターン 30 秒。
+ブラウザで `http://127.0.0.1:41766/`（入口）を開き、「見本の世界を開く」。立ち上げごとの新しい番地（`lm-….localhost`）で開く。ページは画面に出した状態で開く。1 ターン 30 秒。
+見本の世界の時計は、世界を最初に開いたときに動き出す。開幕をもう一度見るには、サーバーを立ち上げ直して入口から開く。
 開発者ツールのコンソールで、下の式を使う。
 
 | # | 何を | やり方 | 期待する結果 |
 |---|---|---|---|
 | 7 | 描かれたものすべてに、根拠の記録がある。見えていない土地に他人の姿が無い。他国の出発に余計な欄が無い | `const { check } = await import('/__lm/check.mjs'); await check()` を、近景（ズーム 1.7）・中距離（0.42）・世界図（0.27）で | 3 つとも `ok: true`、`orphan`・`noEvidence`・`sealExtra`・`hiddenLand` が空 |
-| 8 | ターンの変わり目に、作った分が出る | 開いて 2 回目以降のターンの変わり目のあと `__wyllsLiving.moments().filter(m => m.kind === 'ledger')` | `played: 4`（最初のターンは `played: 0, why: 'not watched whole'`）。数は、上の資源バーの増え方と合う（食料・木材・石・金） |
+| 8 | ターンの変わり目に、作った分が出る | 開いて 2 回目以降のターンの変わり目のあと `__wyllsLiving.moments().filter(m => m.kind === 'ledger')` | `played: 4`（最初のターンは `played: 0, why: 'not watched whole'`）。数は、上の資源バーの増え方と合う（食料・木材・石・金）。画面では、見出し「ターン N」（終わったターン）の下に 4 枚 |
 | 9 | 建物の完成 | 6 分ごろ（ターン 55）のあと `…filter(m => m.kind === 'built')` | `by: 'living'`（列に次があるとき）か `'page'`、`raised: 'building'` か `'yard'` |
-| 10 | 自分の進軍の出発 | 1 分 16 秒ごろ（ターン 45）のあと `…filter(m => m.kind === 'sealed')` | `by: 'living', played: true, unit: 0`。画面に封蝋と隊列 |
+| 10 | 自分の進軍の出発 | 1 分 16 秒ごろ（ターン 45）のあと `…filter(m => m.kind === 'sealed')` | `by: 'living', played: true, unit: 0, troops: 600`。画面に封蝋と隊列。演出のあと、行軍のあいだずっと `__wyllsLiving.drawn()` の `tag` に「槍兵 600」（ページ元来の「ターン 47 に到着 · あなたにだけ見えます」に重ならない） |
 | 11 | 隊商の到着 | `…filter(m => m.kind === 'arrival')` | `played: true` |
 | 12 | 工房の 3 つの状態 | `--s1`（全速）／`--s1 dry`（不足）／`--s1 cold`（停止）で起動し直し、`__wyllsLiving.cast().find(a => a.kind === 'workshop')` | `state` が `full`／`short`（`bps: 7500`、`lacking: ['Ore']`）／`cold`（`bps: 0`）。絵は、火と高い煙／黄色の印と細い煙／赤い印で火も煙も無い |
 | 13 | 隠す情報 | 他国の軍・他国の町のまわりを見る | 他国の駒から線・矢印が出ていない。他国の町に、控えの駒・煙・札が出ていない。`__wyllsLiving.cast().filter(a => a.kind === 'seal')` の各要素に、道・向き・行き先の欄が無い |
 | 14 | 音 | 地図を 1 回押してから `__wyllsLiving.sound()` | `context: 'running'`、工房が見えていれば `played.clink` が増える |
 | 15 | 英語 | `http://p2.localhost:41766/start?lang=en` | 札がすべて英語（例：「Quarry · done on turn 64」「Possible attack · Cinder 200」） |
+| 16 | 門前の危険 | ターン 47 ごろから、門の前にシンダーの軍 200 が立つ | 駒の足もとに、その国の色（シンダーの色）の歯つきの輪。駒の右に赤い三角と「来襲の恐れ · シンダー 200」。隣の町（イスフォード）の名札や家に掛からない |
+| 17 | 控えの札 | いつもの距離（ズーム 1.15）と、寄ったとき（2.2） | 1 枚だけ。寄ると「控え 槍兵 N・斥候 100」。いつもの距離は「控え N」か、空きが無ければ出ない。「斥候 100」だけが出ることは無い |
+| 18 | 引いたとき | 中距離（0.42）と世界図（0.27）で `__wyllsLiving.drawn().map(d => d.part)` | `far:hosts` が無い（州ごとの軍の数は出さない） |
+| 19 | 立ち上げ直し | 進軍が出たあとサーバーを止めて起動し直し、入口の 2 つ目のリンク（同じ番地のまま開く）で開く | 前の立ち上げの進軍（「ターン N に到着」が今のターンより大きくずれた札）が出ない。`localStorage.getItem('lm-run')` が新しい立ち上げの名前 |
 
 ## 3. 実装者が確かめられていないこと
 
