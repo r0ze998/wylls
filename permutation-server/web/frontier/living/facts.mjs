@@ -140,19 +140,11 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
     if (by.length) threats.push({ p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, by, troops: by.reduce((a, t) => a + t.troops, 0), stances: !!st });
   }
 
-  // ---- the hosts in each province the viewer sees, by nation: the rings' public overviews (herald.mjs
-  // decodeOverview `hosts`), cut to the provinces the viewer's survey has in sight. What the far views say of the
-  // armies: how many hosts of which nation stand in a province — never where in it, never whose
-  const hostsAfar = [];
-  for (const ov of model?.overviews?.values?.() ?? []) {
-    for (const r of ov?.provinces ?? []) {
-      let level = 0;
-      try { level = survey?.province ? survey.province(r.p, r.q)?.max ?? 0 : 3; } catch { level = 0; }
-      if (level < 3) continue;
-      const counts = Array.from({ length: 6 }, (_, f) => Number(r.hosts?.[f]) || 0);
-      if (counts.some(n => n > 0)) hostsAfar.push({ p: r.p, q: r.q, counts, bell: int(ov.bell) ? ov.bell : null });
-    }
-  }
+  // (No count of hosts by province is read from the rings' overviews. The second critique round asked for the armies
+  // from afar and a pennon with such a count was drawn; the third found two things wrong with it. A province's count
+  // takes in hosts on tiles the viewer does not see, so the pennon told of armies the near view rightly hides; and it
+  // stood at the province's middle, not where a host stands, so the same fact was not at the same place near and far.
+  // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile.)
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, carts, threats, hostsAfar };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, carts, threats };
 }

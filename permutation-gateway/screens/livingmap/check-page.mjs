@@ -23,8 +23,10 @@ export function check() {
   const sealExtra = cast.filter(a => a.kind === 'seal').flatMap(a => Object.keys(a).filter(k => !SEAL_FIELDS.includes(k)).map(k => `${a.id}.${k}`));
   let survey = null;
   try { survey = map?.source?.()?.survey ?? null; } catch { survey = null; }
-  // (an actor of a tile: that tile's level; an actor of a whole province — the hosts counted in it —: the province's best)
-  const level = p => { try { return Number.isInteger(p.tile) ? (survey?.levelOf ? survey.levelOf(p.p, p.q, p.tile) : null) : (survey?.province ? survey.province(p.p, p.q)?.max ?? null : null); } catch { return null; } };
+  // (an actor of a tile: that tile's level. An actor of another's that names no tile — one that would stand for a whole
+  // province, as the hosts counted in it once did — is taken as standing on land out of sight: no such actor is made
+  // any more, and one that came back would fail this check)
+  const level = p => { try { return Number.isInteger(p.tile) ? (survey?.levelOf ? survey.levelOf(p.p, p.q, p.tile) : null) : 0; } catch { return null; } };
   const hiddenLand = cast.filter(a => !a.own && !PUBLIC_KINDS.has(a.kind) && a.place && (level(a.place) ?? 3) < 3).map(a => a.id);
   return { ok: !orphan.length && !noEvidence.length && !sealExtra.length && !hiddenLand.length, cast: cast.length, drawn: drawn.length, orphan, noEvidence, sealExtra, hiddenLand,
     kinds: Object.fromEntries([...new Set(cast.map(a => a.kind))].map(k => [k, cast.filter(a => a.kind === k).length])) };

@@ -23,11 +23,14 @@ import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
 import { pointOn, routePoints } from './carts.mjs';
-import { FORGE_WARN, forgeAt, paintForge } from './forge.mjs';
+import { FORGE_WARN, forgeAt, paintForge, warnSign } from './forge.mjs';
 import { gateOf } from './moments.mjs';
+import { reserveSaid } from './room.mjs';
 
 /** A worker stands this far to the right of its scaffold and this far in front of it (shares of the scaffold's size), and is this tall (shares of a host's token). */
-export const WORKER = Object.freeze({ dx: 0.6, dy: 0.14, height: 0.62, beat: 1.15 });
+// (dx 0.36: close by the scaffold's outer pole. At 0.6 he stood where the next plot of the queue is staked, with that
+// plot's hourglass over his head, and the item that waited looked like the one being built: the third critique round)
+export const WORKER = Object.freeze({ dx: 0.36, dy: 0.14, height: 0.62, beat: 1.15 });
 
 const hash01 = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; };
 const inView = (st, x, y, pad) => Math.abs(x - st.view.x) < st.size.width / 2 / st.zoom + pad && Math.abs(y - st.view.y) < st.size.height / 2 / st.zoom + pad;
@@ -68,6 +71,11 @@ export function cartRoute(a, tiles) {
   return routePoints(hexes, { first: before(hexes[0]), last: before(hexes[hexes.length - 1]) });
 }
 
+/**
+ * The warning sign beside a host that threatens the viewer's own village (hex radii about the host's ground point):
+ * its middle `dx` to the right and `dy` up, its size `r`; the threat's line begins `tag` to the right, beyond the sign.
+ */
+export const THREAT_SIGN = Object.freeze({ dx: 0.52, dy: 0.1, r: 0.15, tag: 0.8 });
 /** At most this many kinds of the reserve stand as figures (the largest first); each is this tall (shares of a host's token). */
 export const RESERVE = Object.freeze({ kinds: 3, height: 0.74 });
 /**
@@ -119,6 +127,17 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
       if (ok !== false) drawn?.push({ id: a.id, part: 'reserve', unit: s.unit, n: s.n, x: s.x, y: s.y });
     }
   }
+  // a threat at the gates: beside each host that threatens the village, the small warning sign a forge shows when
+  // it is held back — red: a shape that says "look here" whatever the nations' colours are
+  for (const a of cast) {
+    if (a.kind !== 'threat') continue;
+    for (const t of a.at ?? []) {
+      if (!inView(st, t.x, t.y, RADIUS * 2)) continue;
+      const sx = t.x + RADIUS * THREAT_SIGN.dx, sy = t.y - RADIUS * THREAT_SIGN.dy;
+      standing(ctx, standAt(sx, t.y), sx, t.y, () => warnSign(ctx, sx, sy, RADIUS * THREAT_SIGN.r, THREAT_COLOUR, st.t, still));
+      n++;
+    }
+  }
   for (const a of cast) {
     if (a.kind !== 'build' || !a.worker) continue;
     const at = workerSpot(st.tiles, a, st.zoom);
@@ -163,27 +182,29 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
     const spots = reserveSpots(st.tiles, a, st.zoom, tokens) ?? [];
     if (!spots.length || !inView(st, spots[0].x, spots[0].y, RADIUS * 2)) continue;
     const xs = spots.map(s => s.x), x0 = Math.min(...xs), x1 = Math.max(...xs), cx = (x0 + x1) / 2, cy = spots[0].y + RADIUS * 0.02;
+    // (trodden earth and nothing round it: a dashed line round the patch read as the ring of a host that had gone —
+    // the third critique round)
     ctx.save();
     ctx.fillStyle = 'rgba(150,118,72,.5)';
     ctx.beginPath(); ctx.ellipse?.(cx, cy, (x1 - x0) / 2 + RADIUS * 0.34, RADIUS * 0.17, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(88,64,34,.5)'; ctx.lineWidth = 1.2 * st.px; ctx.setLineDash?.([4 * st.px, 4 * st.px]);
-    ctx.beginPath(); ctx.ellipse?.(cx, cy, (x1 - x0) / 2 + RADIUS * 0.34, RADIUS * 0.17, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash?.([]);
     ctx.restore();
   }
-  // a threat at the gates: a red ring under each host of a nation at war that stands by the viewer's own village
-  // (it beats slowly; with motion reduced it stands)
+  // a threat at the gates: under each host of a nation at war that stands by the viewer's own village, a toothed
+  // ring in that nation's own colour (it beats slowly; with motion reduced it stands). Toothed, so that it is no
+  // host's ordinary ring; the nation's colour, because a red ring read as the viewer's own nation's — which is red —
+  // and the enemy's figures as the viewer's (the third critique round)
   for (const a of cast) {
     if (a.kind !== 'threat') continue;
     const beat = st.mode === 'full' ? 0.5 + 0.5 * Math.sin(st.t * 3.2) : 0.6;
     for (const t of a.at ?? []) {
       if (!inView(st, t.x, t.y, RADIUS * 2)) continue;
-      const rx = RADIUS * (0.44 + 0.05 * beat), ry = rx * FLATTEN, cy = t.y + RADIUS * 0.02;
+      const rx = RADIUS * (0.46 + 0.04 * beat), ry = rx * FLATTEN, cy = t.y + RADIUS * 0.02, teeth = 22;
+      const ring = () => { ctx.beginPath(); for (let i = 0; i <= teeth * 2; i++) { const ang = (i * Math.PI) / teeth, k = i % 2 ? 1 : 0.84; const x = t.x + Math.cos(ang) * rx * k, y = cy + Math.sin(ang) * ry * k; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.closePath(); };
       ctx.save();
-      ctx.strokeStyle = 'rgba(40,8,6,.6)'; ctx.lineWidth = 5.4 * st.px;
-      ctx.beginPath(); ctx.ellipse?.(t.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = `rgba(226,74,52,${(0.62 + 0.36 * beat).toFixed(3)})`; ctx.lineWidth = 2.8 * st.px;
-      ctx.beginPath(); ctx.ellipse?.(t.x, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(20,14,6,.8)'; ctx.lineWidth = 5 * st.px; ring(); ctx.stroke();
+      ctx.globalAlpha = 0.7 + 0.3 * beat;
+      ctx.strokeStyle = FACTION_COLORS[t.faction] ?? '#d8d2c0'; ctx.lineWidth = 2.6 * st.px; ring(); ctx.stroke();
       ctx.restore();
     }
     drawn?.push({ id: a.id, part: 'threat', hosts: (a.at ?? []).length, troops: a.troops });
@@ -235,8 +256,11 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
     ctx.strokeStyle = colour; ctx.lineWidth = 2.1 * k; ctx.setLineDash?.([7 * k, 6 * k]);
     line(Math.min(a.k + 1, pts.length - 1), pts.length - 1, at);
     ctx.setLineDash?.([]);
+    // (the road's end is a small filled point: a ring there read as the ring of a host that was no longer in it —
+    // the third critique round)
     const end = pts[pts.length - 1];
-    ctx.beginPath(); ctx.ellipse?.(end.x, end.y, RADIUS * 0.34, RADIUS * 0.34 * FLATTEN, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(20,14,6,.7)'; ctx.beginPath(); ctx.arc(end.x, end.y, 4.4 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(end.x, end.y, 2.8 * k, 0, Math.PI * 2); ctx.fill();
     // the turns: a small bar across the road where the cart stands as each turn begins
     for (const m of a.marks ?? []) {
       const p = pointOn(pts, m), i = Math.min(m.k, pts.length - 2), sx = pts[i + 1].x - pts[i].x, sy = pts[i + 1].y - pts[i].y, len = Math.hypot(sx, sy) || 1;
@@ -300,8 +324,13 @@ export function workshopText(a) {
 }
 /** At most this many seals are told in words in one picture (the nearest to its middle): the rest keep their mark. */
 export const SEAL_TAGS = 3;
-/** From this many screen px of hex radius the lesser lines are said too (an item that waits its turn, a workshop at full speed). */
-export const DETAIL_R = 66;
+/**
+ * From this many screen px of hex radius the lesser lines are said too (the item that is next in the queue, a workshop
+ * at full speed, the smaller kinds of the reserve, the word for a caravan): about twice the zoom the page opens at.
+ * (It was 66: at one step in from the opening view ten lines stood round a village some sixty px wide, and the board
+ * read as a table — the third critique round.)
+ */
+export const DETAIL_R = 88;
 
 /**
  * Where the cast's figures stand, as boxes on the armed label canvas `g` (world px, each with the ground point it
@@ -316,6 +345,8 @@ export function figureBoxes(cast, { tiles = [], zoom = 1, g = null, tokens = [] 
     if (a.kind === 'reserve') for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) box(s.x, s.y, s.h);
     else if (a.kind === 'build' && a.worker) { const at = workerSpot(tiles, a, zoom); if (at) box(at.x, at.y, at.h); }
     else if (a.kind === 'cart' && a.hexes?.length > 1) { const p = pointOn(cartRoute(a, tiles), a); box(p.x, p.y, RADIUS * 0.56, RADIUS * 1.3); }
+    // (the warning sign beside a host that threatens: no line is laid over the sign that says "look here")
+    else if (a.kind === 'threat') for (const t of a.at ?? []) box(t.x + RADIUS * THREAT_SIGN.dx, t.y + RADIUS * (THREAT_SIGN.r - THREAT_SIGN.dy), RADIUS * THREAT_SIGN.r * 2, RADIUS * THREAT_SIGN.r * 2);
   }
   return out;
 }
@@ -341,7 +372,10 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
   const seals = [];
   for (const a of cast) {
     if (a.kind === 'build') {
-      if (a.queued && !close) continue;
+      // (of the items that wait, only the next one is named, and only from close: 「3 番目：…」 stood between the
+      // reserve's figures and their counts and read as theirs — the third critique round; the queue is the village
+      // panel's to list)
+      if (a.queued && (!close || a.order > 1)) continue;
       const at = workerSpot(tiles, a, zoom);
       if (!at) continue;
       const text = a.queued ? queuedText(a) : buildText(a, bell);
@@ -349,7 +383,7 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       // the one being built: above the ring that floats over its scaffold (map/plates.mjs: the ring is 13 screen px
       // across its metal). One that waits: a smaller line under its staked plot, so the two do not stand on each other
       const ring = { x: at.scaffold.x, y: at.scaffold.y - at.scaffold.rise * rowScale(g, at.tile.x, at.tile.y) };
-      if (a.queued) out.push({ id: a.id, x: at.scaffold.x, y: at.scaffold.y + RADIUS * 0.12 * at.scaffold.scale, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 2, place: 'below', size: 10.5 });
+      if (a.queued) out.push({ id: a.id, x: at.scaffold.x, y: at.scaffold.y + RADIUS * 0.12 * at.scaffold.scale, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 2, place: 'below', size: 10.5, yields: true });
       else out.push({ id: a.id, x: ring.x, y: ring.y, text, anchor: { x: at.tile.x, y: at.tile.y }, gap: 17, place: 'above' });
     } else if (a.kind === 'workshop') {
       if (a.state === 'full' && !close) continue;
@@ -358,30 +392,52 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       // under the forge's foot, which is a point of the village's own upright picture
       const f = forgeAt(u), p = stood(f.cx, f.cy, f.foot.x, f.foot.y + f.U * 0.1);
       // (held back: the tag's edge is the colour of the sign over the forge's roof)
-      out.push({ id: a.id, x: p.x, y: p.y, text: workshopText(a), anchor: { x: u.x, y: u.y }, gap: 3, place: 'below', ...(FORGE_WARN[a.state] ? { accent: FORGE_WARN[a.state] } : {}) });
+      out.push({ id: a.id, x: p.x, y: p.y, text: workshopText(a), anchor: { x: u.x, y: u.y }, gap: 3, place: 'below', ...(FORGE_WARN[a.state] ? { accent: FORGE_WARN[a.state] } : { yields: true }) });
     } else if (a.kind === 'reserve') {
-      // under each of its figures: what it is and how many of them wait in the village (「槍兵 600」: the page's own
-      // words for a unit and its count). The second critique round could not tell which number was whose
-      for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) {
-        out.push({ id: a.id, x: s.x, y: s.y + RADIUS * 0.05, text: unitCount(UNIT_ORDER[s.unit], s.n), anchor: { x: s.x, y: s.y }, gap: 2, place: 'below', size: 10.5 });
-      }
+      // One line for the yard, under the middle of its row of figures: what they are — 「控え」, the page's own word for
+      // troops trained and not in a host (a first-time reader of the third round could not tell whether they guarded,
+      // waited or were about to leave) — and how many: the whole count from the opening view (「控え 500」; a reserve
+      // of one kind is named there too), each kind from close (「控え 槍兵 400・斥候 100」: living/room.mjs
+      // reserveSaid). A line a figure did not work: two of them could not both stand under figures a step apart, and
+      // the one left out was the one with the word in it
+      const spots = reserveSpots(tiles, a, zoom, tokens) ?? [], said = reserveSaid(a.units, { close, figures: RESERVE.kinds });
+      if (!spots.length || !said) continue;
+      const what = said.kinds.length ? [...said.kinds.map(k => unitCount(UNIT_ORDER[k.unit], k.n)), ...(said.rest > 0 ? [L`ほか ${fmtNum(said.rest)}`] : [])].join(L`・`) : fmtNum(said.total);
+      const x = (spots[0].x + spots[spots.length - 1].x) / 2, y = spots[0].y;
+      // (from close it is never left out: the figures of the nearest view have their line)
+      out.push({ id: a.id, x, y: y + RADIUS * 0.05, text: L`控え ${what}`, anchor: { x, y }, gap: 2, place: 'below', size: 10.5, ...(close ? {} : { yields: true }) });
     } else if (a.kind === 'threat') {
       const u = villageTile(tiles, a.place);
       if (!u) continue;
-      // under the village's gate, in the colour of an alarm: who stands at the gates and how many (the page's own word for it)
+      // in the colour of an alarm: who stands at the gates and how many (the page's own word for it)
       const g = gateOf(u), who = (a.factions ?? []).map(f => factionName(f)).filter(Boolean);
       const names = who.length > 1 ? L`${who[0]}と${who[1]}` : who[0] ?? '';
-      out.push({ id: a.id, x: g.x, y: g.y + RADIUS * 0.62, text: [L`来襲の恐れ`, `${names} ${fmtNum(a.troops)}`.trim()].filter(Boolean).join(' · '), anchor: { x: u.x, y: u.y }, gap: 2, place: 'below', accent: THREAT_COLOUR });
+      const text = [L`来襲の恐れ`, `${names} ${fmtNum(a.troops)}`.trim()].filter(Boolean).join(' · ');
+      // Beside the host that threatens (the largest of them), right of its warning sign: the toothed ring, the sign
+      // and the line are read as one thing. Under the gate it hung over the next village's houses, below that
+      // village's name plate, and read as a line about that village (the photographs after the third critique round).
+      // With no room on that side: on its other side, and then under the gate as before
+      // (`stay`: it does not make way while a moment plays at the village — a march setting out is the very time the
+      // enemy at the gates matters: living/room.mjs)
+      const by = (a.at ?? []).slice().sort((p, q) => (q.troops ?? 0) - (p.troops ?? 0))[0] ?? null;
+      const under = { x: g.x, y: g.y + RADIUS * 0.62, place: 'below', gap: 2 };
+      if (by) out.push({ id: a.id, x: by.x + RADIUS * THREAT_SIGN.tag, y: by.y - RADIUS * THREAT_SIGN.dy, side: 1, alts: [{ x: by.x - RADIUS * 0.5, y: by.y - RADIUS * THREAT_SIGN.dy, side: -1 }, under], text, anchor: { x: by.x, y: by.y }, accent: THREAT_COLOUR, stay: true });
+      else out.push({ id: a.id, ...under, text, anchor: { x: u.x, y: u.y }, accent: THREAT_COLOUR, stay: true });
     } else if (a.kind === 'seal') {
       const p = placePoint(a.place);
       if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });
     } else if (a.kind === 'cart' && a.hexes?.length > 1) {
       const p = pointOn(cartRoute(a, tiles), a);
-      out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a, { named: close }), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above' });
+      out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a, { named: close }), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above', yields: true });
     }
   }
   for (const { a, p } of seals.sort((x, y) => x.d - y.d).slice(0, SEAL_TAGS)) {
     out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.95 * rowScale(g, p.x, p.y), text: sealText(a), anchor: p, gap: 4, place: 'above' });
   }
-  return out;
+  // The order they are placed in: a threat first, then the lines that are never left out (a building going up, a
+  // forge held back, a seal), then the ones that yield (`yields`: a line that has no place near what it names is
+  // left out rather than laid over another label — 「来襲の恐れ」 stood on the next village's name plate, and a
+  // reserve's count under it read as that village's: the third critique round)
+  const rank = t => (t.stay ? 0 : t.yields ? 2 : 1);
+  return out.map((t, i) => [t, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([t]) => t);
 }

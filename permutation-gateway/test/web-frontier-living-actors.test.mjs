@@ -65,12 +65,18 @@ test('a threat at the gates is one actor a village: who stands there, how many, 
   assert.deepEqual(castOf({ ...base, threats: [{ ...village, by: [] }] }), []);
 });
 
-test('from afar the armies are a count a province and a nation: one actor a province with hosts, and nothing more precise', () => {
-  const cast = castOf({ ...base, hostsAfar: [{ p: 2, q: 0, counts: [3, 0, 1, 0, 0, 0], bell: 41 }, { p: 1, q: 1, counts: [0, 0, 0, 0, 0, 0], bell: 41 }, { p: 2, q: -1, counts: [0, 2], bell: 40 }] });
-  assert.deepEqual(cast.map(a => a.id), ['hosts:2,-1', 'hosts:2,0']);
-  const a = cast.find(x => x.id === 'hosts:2,0');
-  assert.deepEqual(a, { id: 'hosts:2,0', kind: 'hosts', own: false, faction: null, place: { p: 2, q: 0, tile: null }, counts: [3, 0, 1, 0, 0, 0], evidence: { record: 'overview', bell: 41 } });
-  assert.deepEqual(cast.find(x => x.id === 'hosts:2,-1').counts, [0, 2, 0, 0, 0, 0], 'always six nations');
+test('no actor is made of a count of hosts in a province: such a count takes in hosts the viewer does not see', () => {
+  // (the third critique round: a pennon with the overview's count stood in a province's middle — it told of armies on
+  // tiles the near view hides, and not where any host stands. Facts that carry such counts make no actor)
+  const cast = castOf({ ...base, hostsAfar: [{ p: 2, q: 0, counts: [3, 0, 1, 0, 0, 0], bell: 41 }, { p: 2, q: -1, counts: [0, 2], bell: 40 }], overviews: [{ p: 2, q: 0, hosts: [3, 0, 1, 0, 0, 0] }] });
+  assert.deepEqual(cast, []);
+  // and no kind of actor stands for a whole province: every actor has a tile, a road or figures of its own
+  const every = castOf({ ...base,
+    builds: [{ own: true, p: 2, q: 0, site: 3, tile: 7, slot: 0, item: 0, queued: false, share: 0.5, doneAt: base.now + 600, doneBell: BELL + 1, faction: 0 }],
+    reserve: { p: 2, q: 0, site: 3, tile: 7, faction: 0, units: [{ unit: 0, n: 300 }] },
+    departures: [{ host: '900', p: 2, q: 0, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }] });
+  for (const a of every) assert.ok(a.kind !== 'hosts' && (Number.isInteger(a.place?.tile) || a.hexes?.length > 0), `${a.id}: a place of its own`);
+  assert.ok(every.length >= 3);
 });
 
 test('the scaffold\'s stages follow the share of the time gone', () => {

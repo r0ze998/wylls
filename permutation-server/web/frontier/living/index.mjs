@@ -46,9 +46,9 @@ import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
-import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining } from './moments.mjs';
+import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playDeparture, playLedger, playRaised, playTraining } from './moments.mjs';
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
-import { HUSH_REACH, blockRoom, tagsClearOf } from './room.mjs';
+import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { settleS1 } from './workshop.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
@@ -59,6 +59,10 @@ export const CAST_EVERY_MS = 200;
 export const FAR_FRAME_MS = 500;
 /** A tag moved farther than this from where it belongs (screen px beyond its own gap) is tied to it by a line. */
 export const LEADER_FROM = 12;
+/** A line that yields is left out when it would have to stand farther than this from where it belongs (screen px). */
+export const YIELD_REACH = 34;
+/** The face a tag's words are drawn in (the stack of map/hostmarks.mjs paintBellTag: a plate is measured in the face it is drawn in). */
+const TAG_FONT = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Noto Serif CJK JP", Georgia, "Times New Roman", serif';
 /** What is heard is looked at again this often, ms (the hammer's blow is struck within this of its spark). */
 export const SOUND_EVERY_MS = 100;
 /** The village's stores are looked at this often for the turn's ledger, ms. */
@@ -156,26 +160,29 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const kinds = new Map();
   const pageDepart = a => { if (a?.name === 'Depart' && !String(a.id ?? '').startsWith('living:')) ownDepartAt = wall(); };
   const offDeparts = ['action:busy', 'action:sent', 'march:sealed'].map(type => busOn(type, pageDepart));
-  const tellSealed = (a, unit) => {
+  const tellSealed = (a, unit, troops) => {
     try {
       const first = a.hexes[0], last = a.hexes[a.hexes.length - 1], from = locate(first.q, first.r), to = locate(last.q, last.r);
+      const origin = { p: from.p, q: from.q, tile: from.idx };
       busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit, ...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
-        tile: { p: from.p, q: from.q, tile: from.idx }, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
+        tile: origin, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
+      // (who set out and how many, where they left from: the page's own moment says neither — the third critique round)
+      playDeparture(engine, { origin, unit, troops, arriveBell: a.arriveBell, seed: a.id });
       return true;
     } catch (e) { warn(e); return false; }
   };
   function departures(facts) {
-    for (const h of facts.hosts ?? []) if (Number.isInteger(h.unit)) kinds.set(String(h.id), h.unit);
+    for (const h of facts.hosts ?? []) if (Number.isInteger(h.unit)) kinds.set(String(h.id), { unit: h.unit, troops: Number(h.troops) || null });
     if (kinds.size > 256) kinds.delete(kinds.keys().next().value);
     const now = new Set(cast.filter(a => a.kind === 'march' && a.own).map(a => a.id));
     // (the first look after the page opened: a march already on the road is no news)
     if (marching) for (const a of cast) {
       if (a.kind !== 'march' || !a.own || marching.has(a.id) || !(a.hexes?.length > 1)) continue;
-      const unit = Number.isInteger(a.unit) ? a.unit : kinds.get(String(a.evidence?.host)) ?? null;
+      const was = kinds.get(String(a.evidence?.host)) ?? null, unit = Number.isInteger(a.unit) ? a.unit : was?.unit ?? null;
       const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell, known = Number.isInteger(unit);
       // (a host whose kind the page's records never said: the column would be a guess — nothing is played)
       if (own || !fresh || !known || hidden() || seen?.lod !== 'tile') { note({ kind: 'sealed', id: a.id, played: false, by: own ? 'page' : !fresh ? 'late' : !known ? 'kind unknown' : 'not in view' }); continue; }
-      note({ kind: 'sealed', id: a.id, unit, played: tellSealed(a, unit), by: 'living' });
+      note({ kind: 'sealed', id: a.id, unit, troops: was?.troops ?? null, played: tellSealed(a, unit, was?.troops ?? null), by: 'living' });
     }
     marching = now;
   }
@@ -292,7 +299,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     if (w > block.until) { block = null; return; }
     if (w < block.from || !pass?.block) return;
     const u = block.u, pl = villagePlace(u), ax = u.x + pl.x, ay = u.y + pl.y;
-    const room = blockRoom(block.n, { pitch: block.pitch, row: LEDGER.row, base: ledgerBase(map.pileRise?.({ p: u.p, q: u.pq, tile: u.idx }, z) ?? null, z), rise: LEDGER.rise });
+    const room = blockRoom(block.n, { pitch: block.pitch, row: LEDGER.row, base: ledgerBase(map.pileRise?.({ p: u.p, q: u.pq, tile: u.idx }, z) ?? null, z), rise: LEDGER.rise, head: LEDGER.row });
     if (room) pass.block(ax, ay, { x: ax + room.x / z, y: ay + room.y / z, w: room.w / z, h: room.h / z });
   };
   if (typeof map.labelPass === 'function') {
@@ -324,21 +331,46 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // it make way with them, living/room.mjs)
       const piles = map.hiddenLabels, hushed = piles?.size ? tiles.filter(u => piles.has(`${u.p},${u.pq},${u.idx}`)) : [];
       const tags = tagsClearOf(tagsOf(cast, { tiles, zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens, bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null }), hushed, RADIUS * HUSH_REACH);
+      // (a tag's plate as the map's tag painter makes it — map/hostmarks.mjs paintBellTag —: its size in world px)
+      const k0 = 1 / v.zoom;
+      const plateOf = t => {
+        const size = t.size ?? 12;
+        g.save(); g.font = `600 ${size * k0}px ${TAG_FONT}`;
+        const tw = (g.measureText?.(t.text)?.width ?? String(t.text).length * size * k0) + 22 * k0;
+        g.restore();
+        return { tw, th: (size + 10) * k0 };
+      };
+      // (whether a place is free near enough: asked of the frame's label pass without taking the place)
+      const free = (t, s) => {
+        const move = pass.place(t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, s.box, { solid: false, reach: YIELD_REACH });
+        return !!move && Math.hypot(move.dx, move.dy) * v.zoom <= YIELD_REACH;
+      };
       for (const t of tags) {
-        const box = paintBellTag(g, t.x, t.y, t.text, { zoom: v.zoom, place: t.place ?? 'above', gap: t.gap, anchor: t.anchor, pass, size: t.size ?? 12, ...(t.accent ? { accent: t.accent } : {}) });
+        // The places a tag may take, its own first (living/room.mjs seatOf): it takes the first that is free within
+        // YIELD_REACH of where it is asked. With none free, a line that yields — living/paint.mjs tagsOf — is not
+        // drawn this frame (the map's tag painter never leaves a tag out, and lays it over another label when
+        // nothing near is free); any other takes its own place and is moved as the painter moves it
+        const plate = plateOf(t), seats = [t, ...(t.alts ?? [])].map(c => seatOf(c, plate, { place: t.place ?? 'above', gap: t.gap ?? 8, k: k0 }));
+        let s = seats[0];
+        if (pass?.place && (t.yields || seats.length > 1)) {
+          const open = seats.find(c => free(t, c));
+          if (!open && t.yields) continue;
+          s = open ?? seats[0];
+        }
+        const box = paintBellTag(g, s.x, s.y, t.text, { zoom: v.zoom, place: s.place, gap: s.gap, anchor: t.anchor, pass, size: t.size ?? 12, ...(t.accent ? { accent: t.accent } : {}) });
         if (!box) continue;
         // a tag that had to stand away from what it names (another label had the place) is tied to it by a thin line
-        const k = 1 / v.zoom, nx = Math.max(box.x, Math.min(box.x + box.w, t.x)), ny = Math.max(box.y, Math.min(box.y + box.h, t.y));
-        const away = Math.hypot(nx - t.x, ny - t.y) > ((t.gap ?? 8) + LEADER_FROM) * k;
+        const k = 1 / v.zoom, from = s.from, nx = Math.max(box.x, Math.min(box.x + box.w, from.x)), ny = Math.max(box.y, Math.min(box.y + box.h, from.y));
+        const away = Math.hypot(nx - from.x, ny - from.y) > (s.gap + LEADER_FROM) * k;
         if (away) upright(g, t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, () => {
           g.save();
           g.lineCap = 'round';
-          g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(nx, ny); g.stroke();
-          g.strokeStyle = 'rgba(201,162,74,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(nx, ny); g.stroke();
-          g.fillStyle = 'rgba(201,162,74,.95)'; g.beginPath(); g.arc(t.x, t.y, 2 * k, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(nx, ny); g.stroke();
+          g.strokeStyle = 'rgba(201,162,74,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(nx, ny); g.stroke();
+          g.fillStyle = 'rgba(201,162,74,.95)'; g.beginPath(); g.arc(from.x, from.y, 2 * k, 0, Math.PI * 2); g.fill();
           g.restore();
         });
-        drawn.push({ id: t.id, part: 'tag', text: t.text, ...(away ? { led: true } : {}) });
+        drawn.push({ id: t.id, part: 'tag', text: t.text, ...(away ? { led: true } : {}), ...(s !== seats[0] ? { seat: seats.indexOf(s) } : {}) });
       }
     } finally {
       g.restore();
@@ -395,7 +427,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     let built = null;
     try { built = buildingsOf(mine, { oreExtra: map.art?.oreAround?.(mine.p, mine.q, mine.tile)?.total ?? null }); } catch { built = null; }
     const stand = (x, y) => map.standAt?.(x, y) ?? null;
-    const played = playLedger(engine, lines, { u, spotOf: i => makerSpot(u, i, built, stand), standAt: stand, seed: bell });
+    const played = playLedger(engine, lines, { u, turn: bell, spotOf: i => makerSpot(u, i, built, stand), standAt: stand, seed: bell });
     // (their room in the frames' label passes, for as long as they stand)
     // (until just before the village's own labels come back — the hush's end repaints the map —, so the frame that
     // brings them back places the map's words where they belong again)

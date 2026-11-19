@@ -129,7 +129,10 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
       const host = standing.find(h => h.unit !== R.SCOUT) ?? null;
       if (host) {
         const away = dist(host.tile, village) > 1;
-        const goal = away ? open.filter(t => dist(t, village) === 1) : open.filter(t => { const k = dist(t, host.tile); return k >= 2 && k <= 3; });
+        // (a host that stands by the village goes two or three hexes off, and not onto a tile next to the village: the
+        // viewer's standard, forge and character stand on that ground, and the seal of the march came down on them —
+        // the third critique round)
+        const goal = away ? open.filter(t => dist(t, village) === 1) : open.filter(t => { const k = dist(t, host.tile); return k >= 2 && k <= 3 && dist(t, village) >= 2; });
         if (goal.length) march(w, s, host, goal[(s.turn * 7) % goal.length]);
       }
     }

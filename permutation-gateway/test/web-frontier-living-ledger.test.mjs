@@ -88,12 +88,13 @@ test('only a few turns are kept', () => {
   assert.notEqual(L.turn(16), null);
 });
 
-test('what is told: at least a tenth of a unit, the largest first, a few at most; whole units from ten, a decimal below', () => {
+test('what is told: at least a tenth of a unit, the largest first, a few at most; whole units from one, a decimal below one', () => {
   assert.deepEqual(ledgerLines([12_900, 99, 100, 0, 9_990, 250_000, 0, 0], ORDER, { most: 3 }), [
     { store: 5, resource: 'Gold', n: 250 },
     { store: 0, resource: 'Food', n: 12 },
-    { store: 4, resource: 'Horses', n: 9.9 },
+    { store: 4, resource: 'Horses', n: 9 },
   ]);
+  assert.deepEqual(ledgerLines([7_400, 0, 0, 0, 700], ORDER), [{ store: 0, resource: 'Food', n: 7 }, { store: 4, resource: 'Horses', n: 0.7 }]);
   assert.deepEqual(ledgerLines([0, 0, 0, 0, 0, 0, 0, 0], ORDER), []);
   assert.deepEqual(ledgerLines(null, ORDER), []);
   assert.deepEqual(ledgerLines([5_000], []), [], 'a store without a name is not told');

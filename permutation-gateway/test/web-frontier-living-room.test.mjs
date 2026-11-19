@@ -2,7 +2,7 @@
 // label pile the map has put away make way with it, and the numbers of a turn stand in a block, never on each other.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK_ROW, HUSH_REACH, blockRoom, blockSlots, chipWidth, tagsClearOf } from '../../permutation-server/web/frontier/living/room.mjs';
+import { BLOCK_ROW, HUSH_REACH, blockRoom, blockSlots, chipWidth, reserveSaid, seatOf, tagsClearOf } from '../../permutation-server/web/frontier/living/room.mjs';
 
 const R = 44, REACH = R * HUSH_REACH;
 
@@ -26,6 +26,12 @@ test('a tag that names something on the tile, or on the ring of tiles round it, 
   assert.deepEqual(tagsClearOf(tags, [village], REACH).map(t => t.id), ['cart-two-off', 'seal-far']);
   // (the tag's own point may lie within reach while what it names does not: it is the place of what it names that counts)
   assert.deepEqual(tagsClearOf([{ id: 'x', x: 1020, y: 400, anchor: { x: 1300, y: 400 } }], [village], REACH).map(t => t.id), ['x']);
+});
+
+test('a tag that is marked to stay stands whatever plays: a threat at the gates is not put away for a moment\'s caption', () => {
+  const village = { x: 1000, y: 400 };
+  const tags = [{ id: 'threat', x: 1000, y: 470, anchor: { x: 1000, y: 400 }, stay: true }, { id: 'build', x: 960, y: 380, anchor: { x: 1000, y: 400 } }];
+  assert.deepEqual(tagsClearOf(tags, [village], REACH).map(t => t.id), ['threat']);
 });
 
 test('two tiles put away: a tag near either makes way', () => {
@@ -62,6 +68,9 @@ test('the room the block takes: as wide as its longest row, from its lowest plat
   // four numbers: two rows of two; the upper row's middle is 31 px above the lower's, and the block climbs 10 px
   const four = blockRoom(4, { pitch: 80, row: 31, base: 60, rise: 10 });
   assert.deepEqual(four, { x: -80, y: -(60 + 31 + 10 + 13.5), w: 160, h: 31 + 10 + 27 });
+  // with a heading over it, the room is that much taller at its top and no different at its foot
+  const headed = blockRoom(4, { pitch: 80, row: 31, base: 60, rise: 10, head: 31 });
+  assert.deepEqual(headed, { x: -80, y: four.y - 31, w: 160, h: four.h + 31 });
   // three in a row are wider than four in two rows; five take the width of three
   assert.equal(blockRoom(3, { pitch: 80, row: 31, base: 60 }).w, 240);
   assert.equal(blockRoom(5, { pitch: 80, row: 31, base: 60 }).w, 240);
@@ -74,6 +83,48 @@ test('the room the block takes: as wide as its longest row, from its lowest plat
       assert.ok(cy - 13.5 - 10 >= room.y - 1e-9 && cy + 13.5 <= room.y + room.h + 1e-9, `${n}: up and down`);
     }
   }
+});
+
+test('a reserve\'s yard has one line: its whole count from the opening view, each kind that stands there from close', () => {
+  assert.equal(reserveSaid([], {}), null);
+  assert.equal(reserveSaid(null, { close: true }), null);
+  assert.equal(reserveSaid([{ unit: 0, n: 0 }], { close: true }), null, 'no troops: no line');
+  // one kind: it is named from any distance
+  assert.deepEqual(reserveSaid([{ unit: 0, n: 400 }]), { kinds: [{ unit: 0, n: 400 }], rest: 0, total: 400 });
+  assert.deepEqual(reserveSaid([{ unit: 0, n: 400 }, { unit: 2, n: 0 }], { close: true }), { kinds: [{ unit: 0, n: 400 }], rest: 0, total: 400 });
+  // several kinds, from the opening view: the whole count and no kind
+  assert.deepEqual(reserveSaid([{ unit: 6, n: 100 }, { unit: 0, n: 400 }]), { kinds: [], rest: 0, total: 500 });
+  // from close: the largest first (a tie: the lower unit first), as the figures stand
+  assert.deepEqual(reserveSaid([{ unit: 6, n: 100 }, { unit: 0, n: 400 }], { close: true }), { kinds: [{ unit: 0, n: 400 }, { unit: 6, n: 100 }], rest: 0, total: 500 });
+  assert.deepEqual(reserveSaid([{ unit: 3, n: 200 }, { unit: 1, n: 200 }], { close: true }).kinds.map(k => k.unit), [1, 3]);
+  // more kinds than figures: the ones that stand there are named, the others are a count — nothing is dropped from the sum
+  const many = reserveSaid([{ unit: 0, n: 400 }, { unit: 1, n: 300 }, { unit: 2, n: 200 }, { unit: 6, n: 100 }, { unit: 4, n: 50 }], { close: true, figures: 3 });
+  assert.deepEqual(many.kinds.map(k => k.unit), [0, 1, 2]);
+  assert.equal(many.rest, 150);
+  assert.equal(many.kinds.reduce((n, k) => n + k.n, 0) + many.rest, many.total);
+  // (what it is given is not put in another order)
+  const given = [{ unit: 6, n: 100 }, { unit: 0, n: 400 }];
+  reserveSaid(given, { close: true });
+  assert.deepEqual(given.map(k => k.unit), [6, 0]);
+});
+
+test('the places a tag may take: above or below its point, or beside it with its edge on the point', () => {
+  const plate = { tw: 100, th: 20 };
+  // above: the plate's foot is `gap` screen px over the point (k: world px to a screen px)
+  assert.deepEqual(seatOf({ x: 500, y: 300 }, plate, { place: 'above', gap: 8, k: 0.5 }), { x: 500, y: 300, place: 'above', gap: 8, from: { x: 500, y: 300 }, box: { x: 450, y: 276, w: 100, h: 20 } });
+  // below, by the tag's own word or the place's
+  assert.deepEqual(seatOf({ x: 500, y: 300 }, plate, { place: 'below', gap: 2, k: 1 }).box, { x: 450, y: 302, w: 100, h: 20 });
+  assert.deepEqual(seatOf({ x: 500, y: 300, place: 'below', gap: 4 }, plate, { place: 'above', gap: 8, k: 1 }).box, { x: 450, y: 304, w: 100, h: 20 });
+  // beside, to the right: the plate's left edge on the point, its middle at the point's height
+  const right = seatOf({ x: 500, y: 300, side: 1 }, plate, { k: 1 });
+  assert.deepEqual(right.box, { x: 500, y: 290, w: 100, h: 20 });
+  assert.deepEqual(right.from, { x: 500, y: 300 });
+  // (what the map's tag painter is asked — a plate centred on x whose foot is `gap` over y — gives that same rectangle)
+  assert.deepEqual({ x: right.x - plate.tw / 2, y: right.y - right.gap - plate.th }, { x: right.box.x, y: right.box.y });
+  // to the left: its right edge on the point
+  const left = seatOf({ x: 500, y: 300, side: -1 }, plate, { k: 1 });
+  assert.deepEqual(left.box, { x: 400, y: 290, w: 100, h: 20 });
+  assert.deepEqual({ x: left.x - plate.tw / 2, y: left.y - left.gap - plate.th }, { x: left.box.x, y: left.box.y });
 });
 
 test('a chip is as wide as its words ask before it is laid out', () => {

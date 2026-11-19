@@ -68,8 +68,8 @@ export function forgeAt(u) {
 
 /** The colours of what a forge that is held back says with: its sign over the roof, and its tag's edge (living/paint.mjs). */
 export const FORGE_WARN = Object.freeze({ short: '#f0b33a', cold: '#d6543c' });
-/** The sign over a forge that is held back: a small warning triangle (amber: short of an input; red: it stands cold). It bobs a little, and stands still with motion reduced. */
-function warnSign(ctx, x, y, s, colour, t, still) {
+/** The sign over a forge that is held back: a small warning triangle (amber: short of an input; red: it stands cold). It bobs a little, and stands still with motion reduced. (Also the sign beside a host that threatens the viewer's village: living/paint.mjs.) */
+export function warnSign(ctx, x, y, s, colour, t, still) {
   const bob = still ? 0 : Math.sin(t * 2.4) * s * 0.07;
   ctx.save();
   ctx.translate(x, y + bob);

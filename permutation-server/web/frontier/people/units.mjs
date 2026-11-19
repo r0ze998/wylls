@@ -408,17 +408,15 @@ function scaffoldAt(ctx, x, y, s, t, stage) {
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x, y, s * 0.42, s * 0.12, 0, 0, Math.PI * 2); ctx.fill();
   if (stage === 0) {
-    // the plot: trodden earth, four stakes and the line between them; the timber and the stone that were brought
+    // the plot: trodden earth, four short stakes and the line between them — ground marked out, and nothing on it.
+    // (It had the timber and the stone that were brought beside it as well; a pile under four stakes read as a frame
+    // going up, so the item that waited looked begun: the living map's third critique round.)
     ctx.fillStyle = 'rgba(150,118,72,.55)'; ctx.beginPath(); ctx.ellipse(x, y - s * 0.02, s * 0.34, s * 0.09, 0, 0, Math.PI * 2); ctx.fill();
     const stakes = [[-0.3, 0.02], [0.3, 0.02], [0.24, -0.1], [-0.24, -0.1]];
     ctx.strokeStyle = 'rgba(236,224,196,.9)'; ctx.lineWidth = s * 0.012;
-    ctx.beginPath(); stakes.forEach(([dx, dy], i) => { const px = x + dx * s, py = y + dy * s - s * 0.1; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath(); ctx.stroke();
-    ctx.strokeStyle = WOOD; ctx.lineWidth = s * 0.03;
-    for (const [dx, dy] of stakes) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + dy * s); ctx.lineTo(x + dx * s, y + dy * s - s * 0.13); ctx.stroke(); }
-    // logs laid side by side, and dressed stone
-    ctx.strokeStyle = INK; ctx.lineWidth = s * 0.012;
-    for (let i = 0; i < 3; i++) { ctx.fillStyle = i === 1 ? '#a9743f' : '#8a5f34'; ctx.beginPath(); ctx.ellipse(x + s * (0.02 + i * 0.07), y + s * 0.05 - i * s * 0.004, s * 0.045, s * 0.03, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = '#c9b48a'; for (const [dx, dy] of [[-0.16, 0.04], [-0.1, 0.05], [-0.13, 0.0]]) { ctx.fillRect(x + dx * s, y + dy * s - s * 0.04, s * 0.06, s * 0.04); ctx.strokeRect(x + dx * s, y + dy * s - s * 0.04, s * 0.06, s * 0.04); }
+    ctx.beginPath(); stakes.forEach(([dx, dy], i) => { const px = x + dx * s, py = y + dy * s - s * 0.055; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath(); ctx.stroke();
+    ctx.strokeStyle = WOOD; ctx.lineWidth = s * 0.026;
+    for (const [dx, dy] of stakes) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + dy * s); ctx.lineTo(x + dx * s, y + dy * s - s * 0.075); ctx.stroke(); }
     ctx.restore();
     return;
   }

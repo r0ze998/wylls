@@ -55,14 +55,15 @@ export function createLedger({ bellSecs = 600 } = {}) {
 /**
  * What to tell of a turn's gains (`gains`: thousandths by store; `order`: the stores' names by index): the stores
  * that made at least a tenth of a unit, the largest first, at most `most` of them — `[{store, resource, n}]`, `n` in
- * whole units below ten to one decimal (a workshop's 0.7 arms a turn is not nothing).
+ * whole units as the stores' own strip counts them, and to one decimal below one (a workshop's 0.7 arms a turn is
+ * not nothing). (Below ten it was to one decimal: 「+7.4」 beside a strip that says 712 — the third critique round.)
  */
 export function ledgerLines(gains, order, { most = 4 } = {}) {
   const out = [];
   (gains ?? []).forEach((g, i) => {
     const units = Number(g) / 1000;
     if (!(units >= 0.1) || !order?.[i]) return;
-    out.push({ store: i, resource: order[i], n: units >= 10 ? Math.floor(units) : Math.floor(units * 10) / 10 });
+    out.push({ store: i, resource: order[i], n: units >= 1 ? Math.floor(units) : Math.floor(units * 10) / 10 });
   });
   return out.sort((a, b) => b.n - a.n || a.store - b.store).slice(0, most);
 }

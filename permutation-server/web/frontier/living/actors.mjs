@@ -47,9 +47,8 @@ export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
  *   threats      [{p, q, site, tile, by: [{faction, troops, x, y}], stances}] — hosts of a nation at war that the
  *                viewer sees standing at the gates of the viewer's own village (living/facts.mjs)
- *   hostsAfar    [{p, q, counts: [6], bell}] — how many hosts of each nation stand in a province the viewer sees
- *                (the rings' public overviews)
- * Returns the actors, own first, in a stable order.
+ * Returns the actors, own first, in a stable order. (No actor is made of a count of hosts in a province: such a count
+ * takes in hosts the viewer does not see — living/facts.mjs.)
  */
 export function castOf(facts = {}) {
   const now = Number(facts.now ?? 0), bell = Number(facts.bell ?? 0), sight = typeof facts.sight === 'function' ? facts.sight : () => SIGHT;
@@ -120,13 +119,6 @@ export function castOf(facts = {}) {
     out.push({ id: `threat:${key(t)}`, kind: 'threat', own: true, faction: facts.viewerFaction ?? null, place: { p: t.p, q: t.q, site: t.site, tile: t.tile ?? null },
       factions, troops: t.by.reduce((a, b) => a + (Number(b.troops) || 0), 0), at: t.by.map(b => ({ x: b.x, y: b.y, faction: b.faction, troops: b.troops })),
       evidence: { record: t.stances ? 'Province.entries+nations.json' : 'Province.entries', hosts: t.by.length } });
-  }
-  // the armies from afar: how many hosts of each nation stand in a province the viewer sees (the public overview).
-  // One actor a province; the near view has the hosts themselves and does not draw it
-  for (const h of facts.hostsAfar ?? []) {
-    const counts = Array.from({ length: 6 }, (_, f) => Number(h.counts?.[f]) || 0);
-    if (!counts.some(n => n > 0)) continue;
-    out.push({ id: `hosts:${h.p},${h.q}`, kind: 'hosts', own: false, faction: null, place: { p: h.p, q: h.q, tile: null }, counts, evidence: { record: 'overview', bell: h.bell ?? null } });
   }
   return out.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

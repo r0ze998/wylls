@@ -1,0 +1,47 @@
+# 検証の手引き（生きた文明の地図）
+
+検証する人（Codex）向け。実装者（Claude Code）が確かめたことは「実装済み・検証待ち」であって、「検証済み」ではない。
+ここに書いた手順を流し直し、同じ結果になるかを見る。鍵は作らない・署名しない（どの手順も、鍵を拒む番人の下で動く）。
+作業ツリーの根（`design/living-map` の先頭）から。
+
+## 1. 機械で確かめられること
+
+| # | 何を | コマンド | 期待する結果（2026-11-19、`6512a9083` 時点） |
+|---|---|---|---|
+| 1 | CI と同じ組 | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'` | 751 件合格、失敗 0 |
+| 2 | 生きた層の試験 | `node --test permutation-gateway/test/web-frontier-living-*.test.mjs` | 7 本・58 件合格 |
+| 3 | 鍵の台帳 | `node scripts/ci/scan-node-key-tests.mjs --check` | 終了コード 0。「19 reviewed and runnable」。stale の行が無い |
+| 4 | 除外された試験（1 本ずつ、番人つき） | `node permutation-gateway/screens/livingmap/run-conservative.mjs --known workstreams/07-player-experience/living-map/data/base-conservative.json` | 172 本：163 合格、9 失敗（9 本とも基準で落ちる、鍵を使う試験）。終了コード 0 |
+| 5 | 見本の台本 | `cd permutation-gateway/screens && node --import ./codex/no-key-node.mjs --test livingmap/director.check.mjs` | 2 件合格（開幕の順番／開幕のあとの周期） |
+| 6 | 入れなければ何も変わらない | `?living=1` なしでページを開き、ネットワークの記録を見る | `/frontier/living/` への要求が 0 |
+
+点検済みリスト（`scripts/ci/node-key-reviewed.txt`）は、この作業で 12 行を付け直した。各行の先頭の「living-map delta review」に、読む範囲で何が変わったかを書いてある。差分そのものを読んで、鍵・署名・ウォレット・保存・通信の経路が増えていないことを確かめてほしい。
+
+## 2. 画面で確かめること
+
+見本の世界を起動する（`permutation-gateway/screens` で）：
+```
+node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage holding --live --turn 30 --script --s1 --query living=1
+```
+ブラウザで `http://p1.localhost:41766/` を開き、「見本の世界を開く」。ページは画面に出した状態で開く。1 ターン 30 秒。
+開発者ツールのコンソールで、下の式を使う。
+
+| # | 何を | やり方 | 期待する結果 |
+|---|---|---|---|
+| 7 | 描かれたものすべてに、根拠の記録がある。見えていない土地に他人の姿が無い。他国の出発に余計な欄が無い | `const { check } = await import('/__lm/check.mjs'); await check()` を、近景（ズーム 1.7）・中距離（0.42）・世界図（0.27）で | 3 つとも `ok: true`、`orphan`・`noEvidence`・`sealExtra`・`hiddenLand` が空 |
+| 8 | ターンの変わり目に、作った分が出る | 開いて 2 回目以降のターンの変わり目のあと `__wyllsLiving.moments().filter(m => m.kind === 'ledger')` | `played: 4`（最初のターンは `played: 0, why: 'not watched whole'`）。数は、上の資源バーの増え方と合う（食料・木材・石・金） |
+| 9 | 建物の完成 | 6 分ごろ（ターン 55）のあと `…filter(m => m.kind === 'built')` | `by: 'living'`（列に次があるとき）か `'page'`、`raised: 'building'` か `'yard'` |
+| 10 | 自分の進軍の出発 | 1 分 16 秒ごろ（ターン 45）のあと `…filter(m => m.kind === 'sealed')` | `by: 'living', played: true, unit: 0`。画面に封蝋と隊列 |
+| 11 | 隊商の到着 | `…filter(m => m.kind === 'arrival')` | `played: true` |
+| 12 | 工房の 3 つの状態 | `--s1`（全速）／`--s1 dry`（不足）／`--s1 cold`（停止）で起動し直し、`__wyllsLiving.cast().find(a => a.kind === 'workshop')` | `state` が `full`／`short`（`bps: 7500`、`lacking: ['Ore']`）／`cold`（`bps: 0`）。絵は、火と高い煙／黄色の印と細い煙／赤い印で火も煙も無い |
+| 13 | 隠す情報 | 他国の軍・他国の町のまわりを見る | 他国の駒から線・矢印が出ていない。他国の町に、控えの駒・煙・札が出ていない。`__wyllsLiving.cast().filter(a => a.kind === 'seal')` の各要素に、道・向き・行き先の欄が無い |
+| 14 | 音 | 地図を 1 回押してから `__wyllsLiving.sound()` | `context: 'running'`、工房が見えていれば `played.clink` が増える |
+| 15 | 英語 | `http://p2.localhost:41766/start?lang=en` | 札がすべて英語（例：「Quarry · done on turn 64」「Possible attack · Cinder 200」） |
+
+## 3. 実装者が確かめられていないこと
+
+- 自動の画面試験が無い（Chromium を起動する了承を待っている）。上の 7〜15 は手で確かめた。
+- 自分で命令したときの手応え（鍵が要る）。
+- 実際の配信元（herald）での動き。見本のサーバーは、配信のうち 3 つ（`/h/control/latest.bin`・`/h/standings/latest.json`・`/h/conquest/0.json`）を返さない。
+- main（`1c55036b1`）を取り込んだあとの状態。取り込みはまだ。
+- 音を耳で聞くこと。

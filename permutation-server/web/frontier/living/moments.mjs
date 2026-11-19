@@ -22,7 +22,8 @@
 // off, and stands still with motion reduced.
 import { FLATTEN, RADIUS } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { RESOURCES } from '../fi18n.mjs';
+import { RESOURCES, UNITS, unitCount } from '../fi18n.mjs';
+import { UNIT_ORDER } from '../fland.mjs';
 import { inOutCubic, inQuad, lerp, outCubic, outQuart, span } from '../fx/ease.mjs';
 import { node, setVars } from '../fx/effects.mjs';
 import { TOLL_CLEAR } from '../fx/stage.mjs';
@@ -112,14 +113,15 @@ export function ledgerWords(lines) {
  * `at`: the village's middle (world px); `tile` `{p, q, tile}` whose plate it stands in the place of; `slot`
  * (living/room.mjs blockSlots) and `pitch` (screen px between two plates of a row) say where in the block.
  */
-function madeChip({ at, tile = null, slot, pitch, text, resource }) {
+function madeChip({ at, tile = null, slot, pitch, text, resource = null, tone = 'gold' }) {
   return {
     make(doc) {
       const el = node(doc, 'span', 'fx-tag');
-      el.dataset.tone = 'gold';
+      el.dataset.tone = tone;
       const plate = node(doc, 'span', 'fx-tag-plate');
-      // (the picture the HUD's own strip of stores shows for this store: the pack's where the pack is shown)
-      try { plate.insertAdjacentHTML?.('afterbegin', String(resourceIcon(resource, 'fx-tag-ic'))); } catch { /* no markup here: the words alone */ }
+      // (the picture the HUD's own strip of stores shows for this store: the pack's where the pack is shown; the
+      // block's heading has none)
+      if (resource) { try { plate.insertAdjacentHTML?.('afterbegin', String(resourceIcon(resource, 'fx-tag-ic'))); } catch { /* no markup here: the words alone */ } }
       const ic = plate.firstElementChild;
       if (ic?.tagName === 'IMG' && ic.style) { ic.style.width = '20px'; ic.style.height = '20px'; ic.style.marginBlock = '-3px'; }
       plate.append(node(doc, 'span', 'fx-tag-text', text));
@@ -167,11 +169,15 @@ function star(ctx, x, y, r, a) {
  * and 「+12」; `spotOf(store)` (makerSpot) says where the building that made it stands, and that building glints as
  * its number comes. The village's own labels make way meanwhile. Returns how many numbers were played.
  */
-export function playLedger(engine, lines, { u = null, spotOf = () => null, standAt = () => null, seed = 0 } = {}) {
+export function playLedger(engine, lines, { u = null, turn = null, spotOf = () => null, standAt = () => null, seed = 0 } = {}) {
   if (!engine?.add || !u || !lines?.length) return 0;
   const pl = villagePlace(u), at = { x: u.x + pl.x, y: u.y + pl.y };
   const tile = [u.p, u.pq, u.idx].every(Number.isInteger) ? { p: u.p, q: u.pq, tile: u.idx } : null;
   const { texts, pitch } = ledgerWords(lines), slots = blockSlots(lines.length);
+  // the block's heading: the turn whose making it is (`turn`). Without it the numbers, which stand as the turn
+  // changes, read as something handed out at the change — the stores grew by the second all through that turn
+  if (Number.isInteger(turn)) engine.add({ layer: 'hud', name: 'living:made', dur: LEDGER.dur + (lines.length - 1) * LEDGER.gap + 0.1, delay: LEDGER.at - 0.1, seed: `living:ledger|${seed}|head`,
+    dom: madeChip({ at, tile, slot: { col: 0, row: -1, rows: slots[0].rows }, pitch, text: L`ターン ${fmtNum(turn)}`, tone: 'ivory' }) });
   let n = 0;
   lines.forEach((l, i) => {
     const delay = LEDGER.at + i * LEDGER.gap;
@@ -188,6 +194,22 @@ export function playLedger(engine, lines, { u = null, spotOf = () => null, stand
   });
   if (n && tile) engine.hush?.(tile, LEDGER.dur + (n - 1) * LEDGER.gap + 0.25, LEDGER.at - 0.3);
   return n;
+}
+
+/**
+ * A march of the viewer's own has set out (told once: living/index.mjs): who and how many, over the tile they left —
+ * 「槍兵 300 · 出陣 · ターン 61 に到着」, every part a phrase the page already says. The page's own moment (the seal,
+ * the column) says where to and that only the viewer sees it; this says who. `origin` `{p, q, tile}`; a host whose
+ * number the page's records did not say is named by its kind alone. Returns whether a caption was played.
+ */
+export function playDeparture(engine, { origin = null, unit = null, troops = null, arriveBell = null, seed = 0 } = {}) {
+  if (!engine?.play || !origin || ![origin.p, origin.q, origin.tile].every(Number.isInteger) || !Number.isInteger(unit) || !UNIT_ORDER[unit]) return false;
+  const who = troops > 0 ? unitCount(UNIT_ORDER[unit], troops) : UNITS[UNIT_ORDER[unit]] ?? '';
+  const when = Number.isInteger(arriveBell) ? L`出陣 · ターン ${fmtNum(arriveBell)} に到着` : '';
+  const text = [who, when].filter(Boolean).join(' · ');
+  if (!text) return false;
+  engine.play('tag', { p: origin.p, q: origin.q, tile: origin.tile, text, icon: 'march', tone: 'gold', lift: 1.5, delay: 0.55, dur: 3.6, seed: `living:depart|${seed}` });
+  return true;
 }
 
 /** A building done: how long the moment is (seconds), and the shares of it the yard's dust, the light's way and its shine take. */
