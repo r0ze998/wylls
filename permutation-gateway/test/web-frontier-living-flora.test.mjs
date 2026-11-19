@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
 import { FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, SHORE, STANDS, STAND_BLEND, STAND_NEAR, TREES, TREE_GREENS, TREE_OVER, WIDE_AT, WOOD_FRONT, WOOD_LOOSE, WOOD_RIM, WOOD_WET, floraGround, landStanding, paintFlora, standAt, standValue, woodFloor, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
-import { FLOWER_HEAD, HAZE, SCATTER, PATCH_CELL, PATCH_CORE, PATCH_DENSE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, cornerNear, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { FLOWER_HEAD, HAZE, SCATTER, PATCH_ACROSS, PATCH_CELL, PATCH_CORE, PATCH_DENSE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, acrossOf, coreShare, cornerNear, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
 
@@ -680,6 +680,76 @@ test('the land\'s patches and its sward: a stretch of country that is one thing 
   assert.ok(rimAlone < rimJoined * 0.45, `${rimAlone} of ${rimJoined} at the hex's rim`);
   assert.equal(sownLone, 0, 'a hex by itself carries no patch');
   assert.ok(plain > 1000 && lone / plain < 0.1, `${lone} of ${plain} things on hexes by themselves are flowers: the mix's own few`);
+});
+
+test('a patch is laid where it lies across hexes: a hex lays it as thick as its cores lie on the next hex over an edge it may cross', () => {
+  // (a patch's core in one hex, and beyond that hex's edges a lake, a field, two sites nobody holds: what it sowed
+  // gathered in the one hex — "a flower tile" beside a keep, through four checks of the photographs)
+  assert.ok(PATCH_ACROSS.none >= 0.1 && PATCH_ACROSS.none < PATCH_ACROSS.full && PATCH_ACROSS.full <= 0.45);
+  // how thick, by the two shares: not at all, at its full, between the two as much thinner; a hex that lies in no
+  // core lays a patch's rim as it is
+  assert.ok(acrossOf(0.8, 0) === 0 && acrossOf(0.8, 0.8 * PATCH_ACROSS.none) < 1e-9);
+  assert.ok(acrossOf(0.8, 0.8 * PATCH_ACROSS.full) > 1 - 1e-9 && acrossOf(0.8, 0.9) === 1);
+  assert.ok(Math.abs(acrossOf(0.8, 0.8 * (PATCH_ACROSS.none + PATCH_ACROSS.full) / 2) - 0.5) < 1e-9);
+  assert.equal(acrossOf(0, 0), 1); assert.equal(acrossOf(0, 0.7), 1);
+  // `coreShare`: what share of a hex of the board lies in a patch's core — the same every time, and about what a
+  // finer reading of the hex gives
+  const SQ3 = Math.sqrt(3), mid = (q, r) => [SQ3 * RADIUS * (q + r / 2), 1.5 * RADIUS * r], WAYS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
+  const [, share, , size] = SCATTER.grassland.patches[0], layer = Object.keys(SCATTER).indexOf('grassland') * 7;
+  let inCores = 0, off = 0, lowest = Infinity;
+  for (let q = -10; q <= 10; q++) for (let r = -10; r <= 10; r++) {
+    const own = coreShare(q, r, layer, share, size);
+    assert.ok(own >= 0 && own <= 1);
+    assert.equal(coreShare(q, r, layer, share, size), own);
+    const [hx, hy] = mid(q, r);
+    let all = 0, core = 0;
+    for (let dx = -RADIUS; dx <= RADIUS; dx += 4) for (let dy = -RADIUS; dy <= RADIUS; dy += 4) {
+      if (Math.abs(dx) > (SQ3 / 2) * RADIUS || Math.abs(dy) > RADIUS - Math.abs(dx) / SQ3) continue;
+      all++; if (patchAt(hx + dx, (hy + dy) * FLATTEN, layer, share, size) >= PATCH_CORE) core++;
+    }
+    off = Math.max(off, Math.abs(own - core / all));
+    if (!(own > 0)) continue;
+    inCores++;
+    lowest = Math.min(lowest, Math.max(...WAYS.map(([dq, dr]) => coreShare(q + dq, r + dr, layer, share, size))) / own);
+  }
+  assert.ok(off < 0.2, `a hex read at a few points is at most ${off.toFixed(2)} off a finer reading of it`);
+  assert.ok(inCores > 60, `${inCores} hexes lie in a core`);
+  // a patch's middle lies on a corner of the hexes, so in a country that is one kind of land no hex has a core to
+  // itself: the next hex lies in it half as much at the least. Every hex lays its patches at their full there — the
+  // country is what it was before this rule
+  assert.ok(lowest > PATCH_ACROSS.full + 0.05, `the least a next hex lies in a core, against the hex itself: ${lowest.toFixed(2)}`);
+  // (this file's tiles lie on the board's hexes to within a few px and are numbered from a tile of their own: the hex
+  // of the board a tile is — the one with the nearest middle — is the tile's own (q, r) and one offset for all of them)
+  const hexIn = (x, y) => {
+    let best = null, near = Infinity;
+    const r0 = Math.round(y / (1.5 * RADIUS));
+    for (let r = r0 - 1; r <= r0 + 1; r++) { const q0 = Math.round(x / (SQ3 * RADIUS) - r / 2); for (let q = q0 - 1; q <= q0 + 1; q++) { const [hx, hy] = mid(q, r), d = Math.hypot(x - hx, y - hy); if (d < near) { near = d; best = [q, r]; } } }
+    return best;
+  };
+  const [oq, or] = hexIn(300, 200 / FLATTEN);
+  for (let q = -9; q <= 9; q += 3) for (let r = -9; r <= 9; r += 3) { const t = tile(q, r, 'grassland'); assert.deepEqual(hexIn(t.x, t.y / FLATTEN), [q + oq, r + or]); }
+  // a hex that lies in a core, where a patch may cross only toward hexes that hardly lie in it (the others are a lake,
+  // a field, a site): nothing of the patch of flowers is laid there — and where no other patch sows either, the hex is
+  // the meadow it would be without patches. Let the patch cross one more edge, toward a hex that lies in the core as
+  // well, and it is laid
+  const sown = list => list.filter(it => it.haze === 'flowers').length;
+  let alone = 0, plain = 0, joined = 0, laid = 0;
+  for (let q = -8; q <= 8; q++) for (let r = -8; r <= 8; r++) {
+    const t = tile(q, r, 'grassland'), own = coreShare(q + oq, r + or, layer, share, size);
+    if (own < 0.3) continue;
+    const next = WAYS.map(([dq, dr]) => coreShare(q + oq + dq, r + or + dr, layer, share, size));
+    const thin = next.map(v => v < own * PATCH_ACROSS.none * 0.9), thick = next.findIndex(v => v >= own * PATCH_ACROSS.full);
+    if (!thin.some(Boolean) || thick < 0) continue;
+    const byItself = scatterOf(t, { same: e => thin[e] });
+    assert.equal(sown(byItself), 0, `${sown(byItself)} flowers of a patch on a hex that has its core to itself`);
+    alone++;
+    if (!byItself.some(it => it.haze)) { plain++; assert.deepEqual(byItself, scatterOf(t, { same: () => false })); }
+    const across = sown(scatterOf(t, { same: e => thin[e] || e === thick }));
+    if (across > 0) joined++;
+    laid += across;
+  }
+  assert.ok(alone >= 8 && plain >= 4, `${alone} hexes with a core to themselves, ${plain} of them with no other patch`);
+  assert.ok(joined >= alone * 0.7 && laid >= alone * 4, `${joined} of ${alone} lay their patch once it may cross toward the next hex in its core: ${laid} flowers`);
 });
 
 test('a patch from afar: its own tone lies under what it has sown, in the ground\'s hues and never in a nation\'s colour', () => {

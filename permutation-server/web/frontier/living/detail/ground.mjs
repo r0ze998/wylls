@@ -57,7 +57,7 @@ import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landus
 import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-12';
+export const LAND_DETAIL_SIG = 'land-13';
 /** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
 export const LAND_OWNS_LOW = true;
 /** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
@@ -161,17 +161,56 @@ export const PATCH_MIDDLE = 0.36;
  * √3·R·(q + r/2), 1.5·R·r, its corners a radius from it — at its top and bottom and to either side of them).
  */
 export function cornerNear(x, y) {
-  const rf = y / (1.5 * RADIUS), qf = x / (Math.sqrt(3) * RADIUS) - rf / 2, sf = -qf - rf;
-  let q = Math.round(qf), r = Math.round(rf);
-  const s = Math.round(sf), dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
-  if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
-  const hx = Math.sqrt(3) * RADIUS * (q + r / 2), hy = 1.5 * RADIUS * r;
+  const [q, r] = hexOf(x, y), hx = Math.sqrt(3) * RADIUS * (q + r / 2), hy = 1.5 * RADIUS * r;
   let best = [hx, hy - RADIUS], near = Infinity;
   for (let k = 0; k < 6; k++) {
     const a = Math.PI / 6 + (k * Math.PI) / 3, vx = hx + RADIUS * Math.cos(a), vy = hy + RADIUS * Math.sin(a), d = (vx - x) * (vx - x) + (vy - y) * (vy - y);
     if (d < near) { near = d; best = [vx, vy]; }
   }
   return best;
+}
+/** The hex of the board a point lies in (the point on the board before its flattening): `[q, r]`. */
+function hexOf(x, y) {
+  const rf = y / (1.5 * RADIUS), qf = x / (Math.sqrt(3) * RADIUS) - rf / 2, sf = -qf - rf;
+  let q = Math.round(qf), r = Math.round(rf);
+  const s = Math.round(sf), dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
+  if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
+  return [q, r];
+}
+/**
+ * A patch is a drift across the country, seen where it lies across hexes. Where its core lies in one hex and hardly
+ * in the next — the other hexes about its middle are a lake, a field, a village, a site nobody holds, land of another
+ * kind — what it sowed gathered in that one hex: "a flower tile" beside a keep, through four checks of the
+ * photographs, wherever in the hex the patch's middle was put. So a hex lays what its patches sow by how the cores
+ * lie on the hexes round it (`coreShare`): at its full where, beyond one of the edges a patch may run on over, the
+ * next hex lies in a core at least `full` times as much as this hex does; not at all where none does `none` times as
+ * much — the hex is then the meadow it would be without patches —; between the two, as much thinner. A hex that lies
+ * in no core, at a patch's rim only, lays that rim as it is.
+ * (Told by the hexes and not by the patch: two patches side by side, each mostly in a hex of its own, are one drift
+ * across both — the west hills of the sample world —, and a rule that asked each patch for two hexes took one away.)
+ */
+export const PATCH_ACROSS = Object.freeze({ none: 0.15, full: 0.4 });
+/** How thick (0 … 1) a hex lays a patch whose cores lie on `own` of it and on `next` of the next hex over an edge the patch may cross — the one of those hexes they lie on most. */
+export const acrossOf = (own, next) => (own > 0 ? Math.max(0, Math.min(1, (next / own - PATCH_ACROSS.none) / (PATCH_ACROSS.full - PATCH_ACROSS.none))) : 1);
+/** Where a hex is read for `coreShare` (hex radii from its middle): its middle, six points round it, twelve farther out. */
+const COVER_AT = Object.freeze([[0, 0], ...Array.from({ length: 6 }, (_, k) => [0.45 * Math.cos((k * Math.PI) / 3), 0.45 * Math.sin((k * Math.PI) / 3)]), ...Array.from({ length: 12 }, (_, k) => [0.78 * Math.cos(Math.PI / 12 + (k * Math.PI) / 6), 0.78 * Math.sin(Math.PI / 12 + (k * Math.PI) / 6)])]);
+const covers = new Map();
+/**
+ * What share of hex (q, r) of the board lies in the core of a patch of one layer (`patchAt` at `PATCH_CORE` or over
+ * it): 0 … 1, read at COVER_AT's points of the hex. `layer`, `share`, `size` as `patchAt`'s. Kept: it is the same
+ * every time, whatever stands on the land.
+ */
+export function coreShare(q, r, layer, share, size) {
+  const key = `${layer}|${share}|${size}|${q},${r}`;
+  let v = covers.get(key);
+  if (v === undefined) {
+    const hx = Math.sqrt(3) * RADIUS * (q + r / 2), hy = 1.5 * RADIUS * r;
+    let n = 0;
+    for (const [dx, dy] of COVER_AT) if (patchAt(hx + dx * RADIUS, (hy + dy * RADIUS) * FLATTEN, layer, share, size) >= PATCH_CORE) n++;
+    if (covers.size > 40000) covers.clear();
+    covers.set(key, (v = n / COVER_AT.length));
+  }
+  return v;
 }
 /**
  * How far inside a patch world point (x, y) lies: 0 outside every patch, toward 1 at a patch's middle. `layer`: which
@@ -206,7 +245,8 @@ export const PATCH_POCKET = 3;
 /** In the core of a patch of flowers: what share of the sward's own places carry flowers too. */
 export const PATCH_DENSE = 0.24;
 /**
- * A patch from afar: under each thing a patch has sown lies a soft dab of the patch's own tone — the lighter, fresher
+ * A patch from afar, where it is asked for (`setPatchHaze`: it is left out otherwise — below, at `hazeOn`): under
+ * each thing a patch has sown lies a soft dab of the patch's own tone — the lighter, fresher
  * green of a meadow in flower, the deeper green of a stand of tall grass, the pale straw of the plain's dry grass —
  * `[rgb, how strong at its middle, how wide, how high]` (world px). The dabs of a patch run into one another; where
  * the patch thins — toward its rim, toward land of another kind, about a tile's middle — so do they: the haze has the
@@ -231,9 +271,13 @@ export const HAZE = Object.freeze({
   dry: Object.freeze(['232,224,188', 0.24, 12, 7.2]),
 });
 const HAZES = Object.freeze(Object.keys(HAZE));
-let hazeOn = true;
-/** Lay the patches' hazes, or leave them out (for comparing the two: the living map's `?haze=0`). */
-export function setPatchHaze(on) { hazeOn = on !== false; }
+// (left out unless asked for. Since a patch's core is sown thick a meadow in flower is seen at the distance the page
+// opens at by its flowers alone, and the fifteenth check, shown the same hills with the tone and without, read the
+// ones without as flowers and the ones with as "bleached": the tone turned the yellow heads to cream, and lifted a
+// nation's own wash where it lay under a patch — a marked tile)
+let hazeOn = false;
+/** Lay the patches' hazes (for comparing the two: the living map's `?haze=1`), or leave them out as they are left unless asked for. */
+export function setPatchHaze(on) { hazeOn = on === true; }
 /** The sward grows in clumps: how fast the fine noise that says where changes (noise px a world px), what share of the land it leaves barer, and how much of the sward stays there. */
 export const SWARD_CLUMP = Object.freeze({ pace: 2.3, bare: 0.4, thin: 0.22 });
 /** A thing's foot keeps this far inside its hex's edge where nothing asks for more (world px): just off the grid's line. */
@@ -431,7 +475,8 @@ export function takesScatter(t, used = null) {
  * its kind each is. The same list every time. The places are the world's (`pointTile`): those that lie in this hex.
  * `clear`: how far the scatter keeps from each of the hex's six edges (world px, in the order of the six ways out:
  * north-west … — `EDGE_DIRS`), where something asks for more than INSET. `open(dq, dr)`: whether the neighbour that
- * way is water too (a water tile keeps what floats on it off its coast).
+ * way is water too (a water tile keeps what floats on it off its coast). `same(e)`: whether a patch runs on over the
+ * tile's e-th edge — the land beyond it is this tile's kind and carries what a patch sows.
  */
 export function scatterOf(t, { open = () => true, clear = null, same = () => true } = {}) {
   const S = SCATTER[t.name];
@@ -446,16 +491,27 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
   // one free hex beside a keep was filled "wall to wall" inside its own border, a flower tile still — the thirteenth
   // check. `PATCH_POCKET`: over how many edges a patch must be free to run on for the hex to carry it at its full)
   const pocket = others ? Math.min(1, others.filter(o => !o).length / PATCH_POCKET) : 1;
+  // (and a patch is a drift across hexes: each of the tile's patches — the j-th kind — is laid as thick as its cores
+  // lie on the next hex over an edge it may cross as they do on this one: `PATCH_ACROSS`. The hexes are the board's
+  // own, found from where the tile lies)
+  const land = Object.keys(SCATTER).indexOf(t.name), [q0, r0] = hexOf(t.x, t.y / FLATTEN);
+  const across = patches ? patches.map(([, share, , size], j) => {
+    const own = coreShare(q0, r0, land * 7 + j, share, size);
+    if (!(own > 0)) return 1;
+    let next = 0;
+    EDGE_DIRS.forEach(([dq, dr], e) => { if (!others[e]) next = Math.max(next, coreShare(q0 + dq, r0 + dr, land * 7 + j, share, size)); });
+    return acrossOf(own, next);
+  }) : null;
   const coast = t.name === 'water' && EDGE_DIRS.some(([dq, dr]) => !open(dq, dr));
   const hex = hexPoints(t.x, t.y, coast ? RADIUS * 0.46 : INSET), xs = hex.map(p => p[0]), ys = hex.map(p => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
-  const tile = pointTile(S.r), n = POINTS.size, B = POINTS.bucket, bw = n / B, land = Object.keys(SCATTER).indexOf(t.name);
+  const tile = pointTile(S.r), n = POINTS.size, B = POINTS.bucket, bw = n / B;
   // (a site nobody holds: its ring of stones stands in a hole the sward keeps out of, and no thing lies on its tile
   // at all — between the ring's hole and the clear band along a border only a thin strip was left, and the sprigs in
   // it stood in a row along the tile's edge: "planted hedgerows", the fifth check)
   const site = vacantSite(t), hole = site ? CLEAR.site * RADIUS : 0;
   const out = [];
-  // (`dense`: the tile's patch of flowers, where one of its places lies in that patch's core — `[layer, share, size]`)
+  // (`dense`: the tile's patch of flowers, where one of its places lies in that patch's core — `[layer, share, size, how thick the tile lays it: across[j]]`)
   let dense = null;
   if (!site) for (let by = Math.floor(y0 / B); by <= Math.floor(y1 / B); by++) for (let bx = Math.floor(x0 / B); bx <= Math.floor(x1 / B); bx++) {
     const cx = Math.floor(bx / bw), cy = Math.floor(by / bw);
@@ -482,8 +538,8 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
           if (name === 'tall' && Math.hypot(dx, dy) < PATCH_MIDDLE * RADIUS) return false;
           const in0 = patchAt(x, y, land * 7 + j, share, size);
           if (in0 <= 0) return false;
-          if (name === 'flowers' && in0 >= PATCH_CORE) dense = [land * 7 + j, share, size];
-          if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade)) * pocket) own = name;
+          if (name === 'flowers' && in0 >= PATCH_CORE) dense = [land * 7 + j, share, size, across[j]];
+          if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade)) * pocket * across[j]) own = name;
           return true;
         });
         // (`haze`: which patch sowed it — the patch's tone is laid under it: `HAZE`)
@@ -526,7 +582,7 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
           let fade = 1;
           for (const o of others) if (o) fade = Math.min(fade, (EDGE_OUT.apothem - (dx * o[0] + dy * o[1])) / (PATCH_FADE * RADIUS));
           // (`under`: it lies at one of the sward's places, not at one of the things': nearer its neighbours than a thing is)
-          if (D() < PATCH_DENSE * Math.max(0, Math.min(1, fade)) * pocket) { out.push({ x, y, kind: FLOWERS[hueAt(x, y)], v: Math.floor(D() * VARIANTS), haze: 'flowers', under: true }); continue; }
+          if (D() < PATCH_DENSE * Math.max(0, Math.min(1, fade)) * pocket * dense[3]) { out.push({ x, y, kind: FLOWERS[hueAt(x, y)], v: Math.floor(D() * VARIANTS), haze: 'flowers', under: true }); continue; }
         }
         const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.under));
         // (in clumps: a fine noise of its own leaves small bare spots between them — sown evenly the sward was a
@@ -797,9 +853,11 @@ export function clearOf(t, nameAt = () => null, paints = () => true) {
  */
 function listOf(t, nameAt, paints, takes = null) {
   // (`mask`: the edges beyond which the land is of this tile's own kind — water's coast; `soft`: of those, the edges
-  // beyond which the land also takes what a patch sows — no field, village or road there: over such an edge a patch
-  // of one thing runs on, toward every other it thins. `takes(q, r)`: whether a hex's ground takes the scatter, where
-  // the caller knows the hexes' tiles; without it every tile of this kind does)
+  // beyond which the land also carries what a patch sows — no field, village, road or keep there, and no site nobody
+  // holds: over such an edge a patch of one thing runs on, toward every other it thins, and by the hexes beyond such
+  // edges it is told whether a patch lies across hexes here (`PATCH_ACROSS`). `takes(q, r)`: whether a hex's ground
+  // carries what a patch sows, where the caller knows the hexes' tiles (`takesOf`); without it every tile of this
+  // kind does)
   let mask = 0, soft = 0;
   EDGE_DIRS.forEach(([dq, dr], e) => { if (nameAt(t.q + dq, t.r + dr) === t.name) { mask |= 1 << e; if (!takes || takes(t.q + dq, t.r + dr)) soft |= 1 << e; } });
   const clear = clearOf(t, nameAt, paints);
@@ -1103,12 +1161,15 @@ export function landDetail(g, tiles, { use = null, muted = () => false, nameAt =
   return lay(g, m, tiles, { used, nameAt, paints, takes, alphaOf: t => (muted(t) ? 0.45 : 1), fine: res >= 1.5 });
 }
 /**
- * Whether a hex's ground takes the scatter, for a tile's neighbours (`listOf`): `tileAt(q, r)` a hex's tile where
- * the caller has it, `used` the tiles that carry the land's use, `bare(t)` the caller's own word that a tile takes
- * none. A hex whose tile is not known takes it (its kind of land is all that is known of it). Null without `tileAt`.
- * The first pass and the second are given the same answers: a tile's list is one list.
+ * Whether a hex's ground carries what a patch sows, for a tile's neighbours (`listOf`): `tileAt(q, r)` a hex's tile
+ * where the caller has it, `used` the tiles that carry the land's use, `bare(t)` the caller's own word that a tile
+ * takes no scatter. A site nobody holds does not carry it: its tile
+ * takes the sward and no thing (`scatterOf`). Counted as carrying — as it was through the fifteenth check — a patch
+ * ran at its full to that tile's edge and stopped there, and the one free hex between two such sites and a lake was
+ * "a flower tile". A hex whose tile is not known carries it (its kind of land is all that is known of it). Null
+ * without `tileAt`. The first pass and the second are given the same answers: a tile's list is one list.
  */
-const takesOf = (tileAt, used, bare) => (tileAt ? (q, r) => { const nb = tileAt(q, r); return !nb || (takesScatter(nb, used) && !bare?.(nb)); } : null);
+const takesOf = (tileAt, used, bare) => (tileAt ? (q, r) => { const nb = tileAt(q, r); return !nb || (takesScatter(nb, used) && !bare?.(nb) && !vacantSite(nb)); } : null);
 
 // ------------------------------------------------------------------ the second pass: for the screen's own pixels
 /**

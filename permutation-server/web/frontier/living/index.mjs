@@ -511,11 +511,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   //                   looking at one against the other); `?detail=soft` leaves out the second pass
   let detailOn = true, detailOver = true;
   try { const d = new URLSearchParams(globalThis.location?.search ?? '').get('detail'); detailOn = d !== '0'; detailOver = d !== 'soft'; } catch { /* no address */ }
-  // (`?haze=0`: the land's patches without the haze of their own tone under them — for comparing the two. In the
-  // key of the ground's bitmaps, so a bitmap made the one way is not shown the other)
+  // (`?haze=1`: the land's patches with the haze of their own tone under them — for comparing the two; without it
+  // the tone is left out (`?haze=0` asks for what is there anyway). In the key of the ground's bitmaps, so a bitmap
+  // made the one way is not shown the other)
   let hazeSig = '';
-  try { if (new URLSearchParams(globalThis.location?.search ?? '').get('haze') === '0') hazeSig = '~h0'; } catch { /* no address */ }
-  setPatchHaze(!hazeSig);
+  try { if (new URLSearchParams(globalThis.location?.search ?? '').get('haze') === '1') hazeSig = '~h1'; } catch { /* no address */ }
+  setPatchHaze(!!hazeSig);
   // (a province's keep stands on a tile that is no site: the board draws its fortress there — map/keeps.mjs. The
   // land's scatter keeps off that tile — what lay round a keep's foot lay in a row along its tile's edge, a hedge —,
   // and what stands on open land keeps off it and off the corners next to it, as it does round a village: the keeps
@@ -623,7 +624,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setCharacterBeside(null);
       if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; delete map.art.villageLook; }
       if (map.keeps) map.keeps.fortLook = null;
-      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(true);
+      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(false);
       setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;

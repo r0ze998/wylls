@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RADIUS, hexPoints } from '../../permutation-server/web/map.mjs';
-import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, setPatchHaze, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { ANNEX_YARD, BAY, FURNITURE, MIN_PITCH, STRUCTURE_FROM, TIERS, TOWN_DETAIL, YARD, baysOf, tierOf } from '../../permutation-server/web/frontier/living/detail/town.mjs';
 import { FLATTEN } from '../../permutation-server/web/map.mjs';
 import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
@@ -319,6 +319,83 @@ test('the land\'s detail draws nothing through a context that cannot say its sca
   assert.equal(landDetail(null, [tile(0, 0, 'grassland')]), 0);
   assert.equal(landDetail({ save() {} }, [tile(0, 0, 'grassland')]), 0);
   assert.equal(landDetail({ save() {}, getTransform: () => ({ a: 2, b: 0 }) }, []), 0);
+});
+
+test('a patch does not run on toward a site nobody holds: it thins toward that edge as toward a village\'s', () => {
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    const id = (q, r) => `${q},${r}`, WAYS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
+    // a country of meadow — the board as the map tells it to the detail —, and the same with some hexes changed
+    const country = (changed = new Map()) => {
+      const all = new Map();
+      for (let q = -9; q <= 9; q++) for (let r = -9; r <= 9; r++) all.set(id(q, r), tile(q, r, 'grassland', changed.get(id(q, r)) ?? {}));
+      return { all, o: { nameAt: (q, r) => all.get(id(q, r))?.name ?? null, tileAt: (q, r) => all.get(id(q, r)) ?? null } };
+    };
+    // what is laid on one tile of a country, kind by kind in the order it is laid (a copy a thing: its row on the sheet says its kind)
+    const sheet = sheetFor(2), kindAt = new Map(sheet.rows.map((row, k) => [row.y, KINDS[k]]));
+    const laid = (W, q, r) => {
+      const drawn = [];
+      const n = landDetail({ canvas: { width: 4000, height: 3000 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, ellipse() {}, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), drawImage: (...a) => drawn.push(kindAt.get(a[2])) }, [W.all.get(id(q, r))], W.o);
+      assert.equal(n, drawn.length);
+      return drawn;
+    };
+    // what a tile's list is to be: its own scatter, a patch running on over the edges beyond which the hex carries
+    // what a patch sows — meadow that is no site, held or not
+    const want = (W, q, r) => scatterOf(W.all.get(id(q, r)), { same: e => { const nb = W.all.get(id(q + WAYS[e][0], r + WAYS[e][1])); return !!nb && nb.site === undefined; } });
+    const kinds = list => list.map(it => it.kind), sown = list => list.filter(it => it.haze).length;
+    const plain = country();
+    let tried = 0, full = 0, thinned = 0;
+    for (let q = -5; q <= 5 && tried < 5; q++) for (let r = -5; r <= 5 && tried < 5; r++) {
+      const among = want(plain, q, r);
+      if (sown(among) < 12) continue;
+      tried++;
+      assert.deepEqual(laid(plain, q, r), kinds(among));
+      // four of the hexes round it are sites nobody holds — their tiles take the sward and no thing —: the patch
+      // thins toward those edges and is laid thinner, as it is where they are four villages. (Counted as land a
+      // patch runs on over, it ran to a site's edge at its full and stopped there: the flower tile beside a keep)
+      const four = [0, 1, 2, 3].map(e => id(q + WAYS[e][0], r + WAYS[e][1]));
+      const sites = country(new Map(four.map((k, i) => [k, { site: 3 + i }]))), left = want(sites, q, r);
+      assert.deepEqual(laid(sites, q, r), kinds(left));
+      assert.deepEqual(laid(country(new Map(four.map((k, i) => [k, { site: 3 + i, state: 1 }]))), q, r), kinds(left));
+      full += sown(among); thinned += sown(left);
+      // all six of them: no patch is laid on the hex at all
+      const ringed = country(new Map(WAYS.map(([dq, dr], i) => [id(q + dq, r + dr), { site: 3 + i }])));
+      assert.equal(sown(want(ringed, q, r)), 0);
+      assert.deepEqual(laid(ringed, q, r), kinds(want(ringed, q, r)));
+    }
+    assert.ok(tried >= 3, `${tried} tiles in a patch`);
+    assert.ok(thinned < full * 0.7, `${thinned} of ${full} things of a patch are left where four of the hexes round the tile are sites nobody holds`);
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('the patches\' own tone is left out unless it is asked for', () => {
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    // a tile of meadow with things a patch has sown, among meadow on every side
+    let t = null, sown = 0;
+    for (let q = -6; q <= 6 && !t; q++) for (let r = -6; r <= 6 && !t; r++) { const m = tile(q, r, 'grassland'), n = scatterOf(m).filter(it => it.haze).length; if (n >= 6) { t = m; sown = n; } }
+    assert.ok(t, 'a tile in a patch');
+    // (the tone is a round dab under each thing a patch has sown: the only arcs drawn into the bitmap itself)
+    const dabs = () => {
+      let arcs = 0;
+      landDetail({ canvas: { width: 4000, height: 3000 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, ellipse() {}, translate() {}, scale() {}, beginPath() {}, fill() {}, arc: () => { arcs++; }, createRadialGradient: () => ({ addColorStop() {} }), getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), drawImage() {} }, [t], { nameAt: () => 'grassland' });
+      return arcs;
+    };
+    assert.equal(dabs(), 0, 'no tone under a patch: its flowers are seen by themselves');
+    setPatchHaze(true);
+    try { assert.equal(dabs(), sown); } finally { setPatchHaze(false); }
+    assert.equal(dabs(), 0);
+    // (anything but a plain yes leaves it out)
+    setPatchHaze(); assert.equal(dabs(), 0);
+    setPatchHaze(1); assert.equal(dabs(), 0);
+  } finally {
+    setPatchHaze(false);
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
 });
 
 test('every picture of every kind of thing keeps inside its kind\'s cell, and is the same picture whoever draws it', () => {
