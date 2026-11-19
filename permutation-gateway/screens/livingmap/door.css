@@ -1,0 +1,15 @@
+/* Living map (workstream 07): the door of a sample world with a script (serve.mjs: the bare origin). A still page:
+   what this is, the one button into the world, the link to the notes. Read in light and in dark. */
+:root { color-scheme: light dark; --bg: #f6f2e7; --ink: #1f2a26; --soft: #5b6660; --card: #fffdf6; --line: #d9d0b8; --go: #1d3a33; --go-ink: #f4efe0; --edge: #c9a24a; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111a17; --ink: #efe9d8; --soft: #a9b3ab; --card: #18231f; --line: #2f3d37; --go: #c9a24a; --go-ink: #10221f; --edge: #e1b860; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); color: var(--ink); font: 17px/1.8 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+main { width: 100%; max-width: 620px; padding: 28px 28px 22px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+h1 { margin: 0 0 10px; font: 600 26px/1.3 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif; }
+p { margin: 10px 0; }
+a { color: inherit; }
+.go { display: inline-block; margin: 8px 0 4px; padding: 12px 22px; border: 1px solid var(--edge); border-radius: 8px; background: var(--go); color: var(--go-ink); font-weight: 600; text-decoration: none; }
+.go:hover, .go:focus-visible { filter: brightness(1.12); }
+small { color: var(--soft); }
