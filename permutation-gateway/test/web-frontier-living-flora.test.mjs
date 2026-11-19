@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
 import { FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, SHORE, STANDS, STAND_BLEND, STAND_NEAR, TREES, TREE_GREENS, TREE_OVER, WIDE_AT, WOOD_FRONT, WOOD_LOOSE, WOOD_RIM, WOOD_WET, floraGround, landStanding, paintFlora, standAt, standValue, woodFloor, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
-import { FLOWER_HEAD, HAZE, SCATTER, PATCH_CELL, PATCH_CORE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { FLOWER_HEAD, HAZE, SCATTER, PATCH_CELL, PATCH_CORE, PATCH_DENSE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, cornerNear, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
 
@@ -574,6 +574,20 @@ test('the land\'s patches and its sward: a stretch of country that is one thing 
   // (a flower's head is larger than it was first drawn — under a pixel at the distance the page opens at, a meadow
   // in flower was "a sprinkle you must search for" — and no more than half as large again: a head is a head)
   assert.ok(FLOWER_HEAD > 1.1 && FLOWER_HEAD <= 1.5);
+  // a patch's middle lies on a corner of the board's hexes — where three meet —, so no patch lies in one hex and
+  // fills it (the one beside a keep did, "wall to wall", through two checks). `cornerNear`: a radius from the middle
+  // of the hex the point lies in, never farther from the point than that, and a corner's own nearest corner
+  const SQ3 = Math.sqrt(3);
+  for (let i = 0; i < 400; i++) {
+    const x = ((i * 137) % 1900) - 950, y = ((i * 71) % 1300) - 650, [vx, vy] = cornerNear(x, y);
+    assert.ok(Math.hypot(vx - x, vy - y) <= RADIUS + 1e-6, `${Math.hypot(vx - x, vy - y).toFixed(1)} from its corner`);
+    // (a corner lies a radius from the three hexes' middles: from the middle of the hex at r = round(vy / 1.5R) or of one beside it)
+    let near = Infinity;
+    for (let r = Math.round(vy / (1.5 * RADIUS)) - 1; r <= Math.round(vy / (1.5 * RADIUS)) + 1; r++) for (let dq = -2; dq <= 2; dq++) { const q = Math.round(vx / (SQ3 * RADIUS) - r / 2) + dq; near = Math.min(near, Math.abs(Math.hypot(vx - SQ3 * RADIUS * (q + r / 2), vy - 1.5 * RADIUS * r) - RADIUS)); }
+    assert.ok(near < 1e-6, 'a corner of the hexes');
+    const [wx, wy] = cornerNear(vx, vy);
+    assert.ok(Math.hypot(wx - vx, wy - vy) < 1e-6, 'a corner is its own nearest corner');
+  }
   // a patch is a round of its own, not a ridge of a noise: `patchAt` is 0 over most of the country, the same every
   // time, and where it is not 0 the country round it within a hex radius is mostly in the patch too (a trail of
   // clusters along a line, as a noise's ridge gave, would have most of its neighbourhood outside)
@@ -589,6 +603,15 @@ test('the land\'s patches and its sward: a stretch of country that is one thing 
   }
   assert.ok(inside > all * 0.04 && inside < all * 0.4, `${inside} of ${all} places lie in a patch of flowers`);
   assert.ok(cores > 50 && around / (cores * 4) > 0.95, 'a patch\'s middle has the patch all round it');
+  // (a patch is at its full at a corner of the hexes: every place found at a patch's very fullest — it is drawn out,
+  // so its fullest part is a short line through its middle — lies about a corner, nearer it than half a hex
+  // radius; a hex's own middle lies a whole radius from its corners)
+  let peaks = 0, atCorner = 0;
+  for (let x = -900; x < 900; x += 6) for (let y = -600; y < 600; y += 5) {
+    if (!(patchAt(x, y, layer, share, size) > 0.995)) continue;
+    peaks++; const [vx, vy] = cornerNear(x, y / FLATTEN); if (Math.hypot(vx - x, vy - y / FLATTEN) < RADIUS * 0.5) atCorner++;
+  }
+  assert.ok(peaks > 10 && atCorner === peaks, `${atCorner} of ${peaks} places at a patch's fullest lie about a corner`);
   // (each kind of patch of each land has its own rounds: two layers are not one pattern)
   let differ = 0;
   for (let x = -900; x < 900; x += 30) for (let y = -600; y < 600; y += 30) if ((patchAt(x, y, layer, share, size) > 0) !== (patchAt(x, y, layerOf('grassland', 1), share, size) > 0)) differ++;
@@ -603,6 +626,17 @@ test('the land\'s patches and its sward: a stretch of country that is one thing 
   }
   assert.ok(inP > 100 && inFl / inP > 0.8, `${inFl} of ${inP} things in the middle of a patch of flowers are flowers`);
   assert.ok(outFl / outP < 0.1, `${outFl} of ${outP} out of it`);
+  // the core of a patch of flowers is sown thick — a mass from afar, not a sprinkle: there some of the sward's own
+  // places (a closer set than the things') carry flowers too (`under`), of the colour that grows there, and nowhere
+  // else; about as many again as the things' places carry
+  assert.ok(PATCH_DENSE >= 0.1 && PATCH_DENSE <= 0.4);
+  let dense = 0, coreMain = 0;
+  for (let q = -14; q < 14; q++) for (let r = -14; r < 14; r++) for (const it of scatterOf(tile(q, r, 'grassland'))) {
+    const v = patchAt(it.x, it.y, layer, share, size), flower = ['daisy', 'buttercup', 'campion', 'bluebell', 'marigold'].includes(it.kind);
+    if (it.under) { dense++; assert.ok(flower && it.haze === 'flowers' && v >= PATCH_CORE, `${it.kind} at one of the sward's places, ${v.toFixed(2)} into a patch`); }
+    else if (flower && it.haze === 'flowers' && v >= PATCH_CORE) coreMain++;
+  }
+  assert.ok(dense > coreMain * 0.5 && dense < coreMain * 2.5, `${dense} flowers at the sward's places in the cores, ${coreMain} at the things'`);
   // tall grass stands loose in its patch (a hex full of it was another terrain) and keeps off a tile's middle, where
   // a host stands; there is tall grass elsewhere
   assert.ok(PATCH_MIDDLE > 0.25 && PATCH_MIDDLE < 0.5);

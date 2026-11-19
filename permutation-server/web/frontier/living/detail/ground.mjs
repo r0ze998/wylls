@@ -57,7 +57,7 @@ import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landus
 import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-11';
+export const LAND_DETAIL_SIG = 'land-12';
 /** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
 export const LAND_OWNS_LOW = true;
 /** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
@@ -147,7 +147,7 @@ export const CELL = Object.freeze({
   straw: Object.freeze([2.1, 3.3, 2.0, 0.6]),
 });
 /** The layers' own numbers (each layer its own stream: a later layer never moves an earlier one). */
-const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53, patch: 67, under: 71 });
+const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53, patch: 67, under: 71, dense: 83 });
 /** How wide the rim of a patch is, in the noise's own measure: over it the patch thins out to the country round it. */
 /** A patch's cells (world px a side, on the board before its flattening), and from how far into a patch it is at its full (`patchAt`'s 0 … 1: below it, toward the rim, it thins). */
 export const PATCH_CELL = RADIUS * 4;
@@ -156,6 +156,23 @@ export const PATCH_CORE = 0.5;
 export const PATCH_LONG = Object.freeze([1.3, 2.5]);
 /** How far from a tile's middle (hex radii, on the board before its flattening) a patch's tall grass keeps. */
 export const PATCH_MIDDLE = 0.36;
+/**
+ * The corner of the board's hexes nearest a point (both on the board before its flattening: a hex's middle lies at
+ * √3·R·(q + r/2), 1.5·R·r, its corners a radius from it — at its top and bottom and to either side of them).
+ */
+export function cornerNear(x, y) {
+  const rf = y / (1.5 * RADIUS), qf = x / (Math.sqrt(3) * RADIUS) - rf / 2, sf = -qf - rf;
+  let q = Math.round(qf), r = Math.round(rf);
+  const s = Math.round(sf), dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
+  if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
+  const hx = Math.sqrt(3) * RADIUS * (q + r / 2), hy = 1.5 * RADIUS * r;
+  let best = [hx, hy - RADIUS], near = Infinity;
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 6 + (k * Math.PI) / 3, vx = hx + RADIUS * Math.cos(a), vy = hy + RADIUS * Math.sin(a), d = (vx - x) * (vx - x) + (vy - y) * (vy - y);
+    if (d < near) { near = d; best = [vx, vy]; }
+  }
+  return best;
+}
 /**
  * How far inside a patch world point (x, y) lies: 0 outside every patch, toward 1 at a patch's middle. `layer`: which
  * patches (a land's j-th kind has its own); `share`: how often a cell holds one; `size`: its radius in hex radii
@@ -167,7 +184,10 @@ export function patchAt(x, y, layer, share, size) {
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
     const K = rng(hash32(cx + i, cy + j, 401 + layer * 17));
     if (K() >= share) continue;
-    const px = (cx + i + 0.18 + K() * 0.64) * G, py = (cy + j + 0.18 + K() * 0.64) * G, r = size * RADIUS * (0.72 + K() * 0.56), long = PATCH_LONG[0] + K() * (PATCH_LONG[1] - PATCH_LONG[0]), turn = K() * Math.PI;
+    // (a patch's middle lies on a corner of the board's hexes — where three of them meet: about any other point a
+    // patch a hex wide could lie in one hex and fill it "wall to wall", a flower tile, as the one beside a keep did
+    // through the thirteenth and the fourteenth check; about a corner it lies across three)
+    const [px, py] = cornerNear((cx + i + 0.18 + K() * 0.64) * G, (cy + j + 0.18 + K() * 0.64) * G), r = size * RADIUS * (0.72 + K() * 0.56), long = PATCH_LONG[0] + K() * (PATCH_LONG[1] - PATCH_LONG[0]), turn = K() * Math.PI;
     const ex = x - px, ey = uy - py, c = Math.cos(turn), s = Math.sin(turn), a = (ex * c + ey * s) / long, b = -ex * s + ey * c, d2 = (a * a + b * b) / (r * r);
     if (d2 < 1) best = Math.max(best, 1 - d2);
   }
@@ -181,7 +201,10 @@ export function patchAt(x, y, layer, share, size) {
  */
 export const PATCH_FADE = 0.62;
 /** Over how many of a hex's six edges a patch must be free to run on for the hex to carry it at its full: with fewer, as much thinner. */
-export const PATCH_POCKET = 4;
+// (three: with four, the hexes of a strip of hills two hexes wide — each free over three edges — carried their patches a quarter thinner)
+export const PATCH_POCKET = 3;
+/** In the core of a patch of flowers: what share of the sward's own places carry flowers too. */
+export const PATCH_DENSE = 0.24;
 /**
  * A patch from afar: under each thing a patch has sown lies a soft dab of the patch's own tone — the lighter, fresher
  * green of a meadow in flower, the deeper green of a stand of tall grass, the pale straw of the plain's dry grass —
@@ -200,7 +223,9 @@ export const HAZE = Object.freeze({
   // at any distance. A stand of tall grass is laid weaker: a hex darker than its neighbours is another terrain — the
   // fifth check)
   // (a meadow in flower a step stronger after the thirteenth check, which saw its tone "only by switching between
-  // the two" pictures — with it and without. Not a nation's colour: the white nation's land is washed blue-grey)
+  // the two" pictures — with it and without. Not a nation's colour: the white nation's land is washed blue-grey.
+  // Since the fourteenth check a patch's core is sown about twice as thick (`PATCH_DENSE`), so there twice as many
+  // dabs lie over one another and the core is lighter than its rim: the tone thins outward as the flowers do)
   flowers: Object.freeze(['208,222,136', 0.27, 11.5, 6.9]),
   tall: Object.freeze(['44,84,36', 0.2, 12, 7.2]),
   dry: Object.freeze(['232,224,188', 0.24, 12, 7.2]),
@@ -430,6 +455,8 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
   // it stood in a row along the tile's edge: "planted hedgerows", the fifth check)
   const site = vacantSite(t), hole = site ? CLEAR.site * RADIUS : 0;
   const out = [];
+  // (`dense`: the tile's patch of flowers, where one of its places lies in that patch's core — `[layer, share, size]`)
+  let dense = null;
   if (!site) for (let by = Math.floor(y0 / B); by <= Math.floor(y1 / B); by++) for (let bx = Math.floor(x0 / B); bx <= Math.floor(x1 / B); bx++) {
     const cx = Math.floor(bx / bw), cy = Math.floor(by / bw);
     for (const i of tile.buckets[(((by % bw) + bw) % bw) * bw + (((bx % bw) + bw) % bw)]) {
@@ -455,6 +482,7 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
           if (name === 'tall' && Math.hypot(dx, dy) < PATCH_MIDDLE * RADIUS) return false;
           const in0 = patchAt(x, y, land * 7 + j, share, size);
           if (in0 <= 0) return false;
+          if (name === 'flowers' && in0 >= PATCH_CORE) dense = [land * 7 + j, share, size];
           if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade)) * pocket) own = name;
           return true;
         });
@@ -489,6 +517,17 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
         const dx = x - t.x, dy = (y - t.y) / FLATTEN;
         if (hole > 0 && Math.hypot(dx, dy) < hole) continue;
         if (clear && EDGE_OUT.away.some(([ax, ay], e) => clear[e] > 0 && EDGE_OUT.apothem - (dx * ax + dy * ay) < clear[e])) continue;
+        // (the core of a patch of flowers is sown thick: there some of the sward's own places — a closer set than the
+        // things' — carry flowers too. A meadow in flower is a mass from afar, not a sprinkle: with the things' places
+        // alone a patch was "about twenty specks of a pixel or two over four hexes", the fourteenth check. Toward its
+        // rim the patch is sown as it was, so it thins outward from its middle)
+        if (dense && patchAt(x, y, dense[0], dense[1], dense[2]) >= PATCH_CORE) {
+          const D = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.dense));
+          let fade = 1;
+          for (const o of others) if (o) fade = Math.min(fade, (EDGE_OUT.apothem - (dx * o[0] + dy * o[1])) / (PATCH_FADE * RADIUS));
+          // (`under`: it lies at one of the sward's places, not at one of the things': nearer its neighbours than a thing is)
+          if (D() < PATCH_DENSE * Math.max(0, Math.min(1, fade)) * pocket) { out.push({ x, y, kind: FLOWERS[hueAt(x, y)], v: Math.floor(D() * VARIANTS), haze: 'flowers', under: true }); continue; }
+        }
         const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.under));
         // (in clumps: a fine noise of its own leaves small bare spots between them — sown evenly the sward was a
         // carpet of one mark, the fourth check)

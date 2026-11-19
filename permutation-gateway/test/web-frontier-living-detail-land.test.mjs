@@ -12,8 +12,11 @@ import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
 import { fieldPlan, paintFields } from '../../permutation-server/web/frontier/map/landuse.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, ...more });
-/** A tile's things without its sward (the ground's own fine marks, from a closer set of places of their own: held in web-frontier-living-flora.test.mjs). */
-const thingsOf = (t, o) => scatterOf(t, o).filter(it => it.kind !== SCATTER[t.name]?.under?.kind);
+/**
+ * A tile's things without what lies at the sward's own closer set of places: the sward itself (the ground's own fine
+ * marks) and the flowers the core of a patch sows there (both held in web-frontier-living-flora.test.mjs).
+ */
+const thingsOf = (t, o) => scatterOf(t, o).filter(it => it.kind !== SCATTER[t.name]?.under?.kind && !it.under);
 
 /**
  * A context that draws nothing and remembers how far what was drawn reached (in its own units, through the moves and
