@@ -151,6 +151,13 @@ export const characterShare = () => boardShare;
  */
 let groundUnder = null;
 export function setCharacterGround(fn) { groundUnder = typeof fn === 'function' ? fn : null; }
+/**
+ * What is laid under a standing character's frame before the frame is drawn (people/leader-motion.mjs
+ * paintLeaderMotion `edge`): `fn(ctx, image, sx, cell, x, y, width, devicePx)`. Null (the default): the frame as it
+ * is. (Workstream 07, living/detail/figure.mjs figureEdge: a dark edge about the figure, as the soldiers' have.)
+ */
+let edgeUnder = null;
+export function setCharacterEdge(fn) { edgeUnder = typeof fn === 'function' ? fn : null; }
 /** The unit a character is drawn in (world px) beside a village drawn at `share` of the hero's scale. */
 export const characterUnit = (share = 1) => CHARACTER_UNIT * share;
 /**
@@ -360,9 +367,13 @@ export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_
   const usual = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
   const placed = beyond && Number.isFinite(beyond.x) && beyond.half >= 0 ? [[(beyond.x + beyond.half - centre.x) / RADIUS + CHARACTER_OUT.gap + characterBody(villageShare(own)).half, usual[0][1]], ...usual.slice(1)] : usual;
   const order = Array.isArray(beyond?.order) ? [...new Set(beyond.order.filter(i => Number.isInteger(i) && i >= 0 && i < placed.length - 1))] : null;
-  const spots = order?.length ? [...order.map(i => placed[i]), ...placed.slice(0, -1).filter((_, i) => !order.includes(i)), placed[placed.length - 1]] : placed;
+  const ordered = order?.length ? [...order.map(i => placed[i]), ...placed.slice(0, -1).filter((_, i) => !order.includes(i)), placed[placed.length - 1]] : placed;
+  // (`beyond.places`: places of the asker's own, in hex radii from the tile's centre as the usual ones are, tried
+  // before any of those — and held to the same two rules: clear of the hosts, on ground a character can stand on)
+  const own_ = Array.isArray(beyond?.places) ? beyond.places.filter(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)).slice(0, 4) : [];
+  const spots = own_.length ? [...own_, ...ordered] : ordered;
   // (`asked`: the places were asked for in another order: what speaks of where the figure stands reads its token, not the first place)
-  const asked = !!order?.length;
+  const asked = !!order?.length || own_.length > 0;
   const at = ([dx, dy]) => { const x = centre.x + dx * RADIUS, y = centre.y + dy * RADIUS, hex = hexAt(x, y); return { x, y, hex, home: hex.q === here.q && hex.r === here.r, ...(asked ? { asked } : {}) }; };
   const clear = p => taken.every(t => !coversHost(p, t, unit * RADIUS, villageShare(own)));
   const ground = p => p.home || !open || !!open(p.hex.q, p.hex.r);
@@ -585,7 +596,8 @@ export function characterTokens({ p, q, tokens = [], villages = new Set(), heroT
       const centre = project(h.q, h.r);
       share = villageShare(hero);
       // (`beside`: what stands at the first place by the viewer's own village — setCharacterBeside; nothing unless it was set)
-      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open, beyond: hero && beside ? beside(centre) ?? null : null });
+      // (the asker is told the village's tier and the hosts' unit here: what the usual places are made from)
+      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open, beyond: hero && beside ? beside(centre, { tier: c.tier, unit }) ?? null : null });
       taken = skipTiles.has(c.tile) || takenByScene({ key, own: c.own }, spot, onStage, { ownHosts, share });
     }
     const alpha = veil(id, taken, now, level === 'full');
@@ -688,7 +700,7 @@ function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, bre
     paintYoursRing(ctx, x, y, u, alpha, own);
   }
   let drawn = false;
-  standing(ctx, up?.(x, y) ?? null, x, y, () => { drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath }); });
+  standing(ctx, up?.(x, y) ?? null, x, y, () => { drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath, edge: edgeUnder }); });
   return drawn;
 }
 

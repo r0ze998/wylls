@@ -14,8 +14,14 @@
 //
 // Nothing of a village's layout is decided here: what stands where is map/village.mjs's (and behind it the record's:
 // the tier, the nation, the buildings built). This only draws a thing that is already there more finely, and adds to
-// a village's yard the small still things a yard has (barrels, crates, a woodpile). No people, no animals, no smoke,
-// no lit window: those would say that something is happening.
+// a village's yard the small still things a yard is furnished with (a bench, a hitching rail, a bush, a stump). No
+// goods and no tools: barrels, crates, sacks, a woodpile, baskets on the stalls, ore and charcoal by the annexes, an
+// axe in the chopping block and a water trough (a box: it read as a chest) were drawn first, and the independent
+// checks read them, rightly, as stores and as work — a village's stores are a record, and none says what lies in its
+// yard. No people, no animals, no smoke, no lit window: those would say that something is happening.
+//
+// The things of the redesign's first stage that are drawn with the kit (map/structures.mjs: the watchtower, the
+// palisade, the fort) get the same: planks, grain, the rows of a roof, the joints of a stone facing (`structure`).
 //
 // How it was chosen (the record: workstreams/07-player-experience/living-map/DETAIL.ja.md): nothing is bundled. The
 // open-source projects read for this agree on a few rules, and those are followed in this painter's own code — a
@@ -62,7 +68,10 @@ export const baysOf = (width, storey) => Math.max(1, Math.round(width / (BAY * s
 // ------------------------------------------------------------------ a roof slope in rows
 /**
  * The courses of a roof slope `[eave0, eave1, ridge1, ridge0]` (screen points): rows from the ridge down, each with a
- * light upper band and a dark lower one; from tier 3 the joints between the shingles, staggered row by row.
+ * light upper band and a dark lower one (a row's lower edge lies on the next row: its shadow is what a tiled roof
+ * shows); from tier 3 the joints between the shingles, staggered row by row — faint, and only down the lower half of
+ * a row. (Drawn as dark as the rows' shadows and from top to bottom of a row, the joints boxed every shingle in:
+ * the independent check read the roofs as brickwork.)
  */
 function courses(g, slope, { tier, lw, roof, R }) {
   const [e0, e1, r1, r0] = slope, run = (dist(r0, e0) + dist(r1, e1)) / 2, wide = (dist(e0, e1) + dist(r0, r1)) / 2;
@@ -71,17 +80,20 @@ function courses(g, slope, { tier, lw, roof, R }) {
   g.save();
   g.beginPath(); slope.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.clip?.();
   const at = (k, s) => mix(mix(r0, e0, k), mix(r1, e1, k), s);
+  // (a small roof has its rows a little stronger: at the view the page opens at a cottage's roof is twenty px from
+  // ridge to eave, and rows as faint as a large roof's were not seen there at all)
+  const lightA = tier >= 3 ? 0.12 : 0.17, darkA = tier >= 3 ? 0.2 : 0.3;
   for (let i = 0; i < n; i++) {
     const k0 = i / n, k1 = (i + 1) / n, top = k0 + (k1 - k0) * 0.3, low = k0 + (k1 - k0) * 0.8;
-    poly(g, [at(k0, 0), at(k0, 1), at(top, 1), at(top, 0)], 'rgba(255,244,214,.13)');
-    poly(g, [at(low, 0), at(low, 1), at(k1, 1), at(k1, 0)], 'rgba(24,12,6,.24)');
+    poly(g, [at(k0, 0), at(k0, 1), at(top, 1), at(top, 0)], `rgba(255,244,214,${lightA})`);
+    poly(g, [at(low, 0), at(low, 1), at(k1, 1), at(k1, 0)], `rgba(24,12,6,${darkA})`);
     if (tier >= 3) {
       const joints = Math.max(2, Math.round(wide / (run / n * (tier >= 4 ? 1.5 : 2.1))));
-      g.strokeStyle = 'rgba(24,12,6,.2)'; g.lineWidth = Math.max(0.6, lw * 0.55);
+      g.strokeStyle = `rgba(24,12,6,${tier >= 4 ? 0.11 : 0.085})`; g.lineWidth = Math.max(0.6, lw * 0.5);
       for (let j = 0; j < joints; j++) {
-        const s = (j + (i % 2 ? 0.5 : 0) + (R() - 0.5) * 0.16) / joints;
+        const s = (j + (i % 2 ? 0.5 : 0) + (R() - 0.5) * 0.3) / joints;
         if (s <= 0.02 || s >= 0.98) continue;
-        g.beginPath(); g.moveTo(...at(k0 + (k1 - k0) * 0.12, s)); g.lineTo(...at(k1, s)); g.stroke();
+        g.beginPath(); g.moveTo(...at(k0 + (k1 - k0) * 0.5, s)); g.lineTo(...at(k1, s)); g.stroke();
       }
     }
   }
@@ -112,12 +124,12 @@ function windowOn(g, W, c, half, z0, z1, { tier, lw, lit, R }) {
   poly(g, quad(c - half, c + half, z0, z1), glass);
   // (the sky in the glass: a paler corner at its upper left)
   poly(g, [W(c - half, z1), W(c + half * 0.2, z1), W(c - half, z0 + (z1 - z0) * 0.35)], 'rgba(236,246,246,.2)');
+  // the sill: a lighter ledge under it (on a small house too: a window with its sill is seen where a dark dot is not)
+  poly(g, quad(c - half - f * 1.8, c + half + f * 1.8, z0 - fz * 2.2, z0 - fz), lit ? '#e9dcbd' : '#a99a7a');
   if (tier >= 3) {
     const bar = lit ? 'rgba(90,64,38,.9)' : 'rgba(60,44,26,.9)', w = Math.max(0.6, lw * 0.6);
     seg(g, W(c, z0), W(c, z1), bar, w);
     seg(g, W(c - half, (z0 + z1) / 2), W(c + half, (z0 + z1) / 2), bar, w);
-    // the sill: a lighter ledge under it
-    poly(g, quad(c - half - f * 1.8, c + half + f * 1.8, z0 - fz * 2.2, z0 - fz), lit ? '#e9dcbd' : '#a99a7a');
   }
 }
 
@@ -132,13 +144,14 @@ function house(g, o) {
   const d0 = along === 'a' ? ha * 0.3 : -ha * 0.1, dw = Math.min(0.03, ha * 0.24);
   g.save();
   g.lineJoin = 'round'; g.lineCap = 'butt';
-  // ---- a stone footing under the plaster (not across the door)
-  if (tier >= 3) {
+  // ---- a stone footing under the plaster (not across the door); its joints from tier 3
+  if (tier >= 2) {
     const zf = 0.16 * h, m = dw * 1.25;
     for (const [a0, a1] of door ? [[-ha, d0 - m], [d0 + m, ha]] : [[-ha, ha]]) {
       if (a1 - a0 < 0.01) continue;
       poly(g, [L(a0, 0), L(a1, 0), L(a1, zf), L(a0, zf)], STONE.mid);
       seg(g, L(a0, zf), L(a1, zf), 'rgba(70,58,36,.45)', Math.max(0.6, lw * 0.6));
+      if (tier < 3) continue;
       const n = Math.max(1, Math.round(((a1 - a0) * u) / 9));
       for (let i = 1; i < n; i++) { const a = a0 + ((a1 - a0) * (i + (R() - 0.5) * 0.3)) / n; seg(g, L(a, 0), L(a, zf), 'rgba(70,58,36,.3)', Math.max(0.5, lw * 0.5)); }
     }
@@ -146,7 +159,7 @@ function house(g, o) {
     seg(g, S(-hb, zf), S(hb, zf), 'rgba(40,32,20,.45)', Math.max(0.6, lw * 0.6));
   }
   // ---- timber: posts, a rail and braces on the wall that faces the viewer (the hall always; one cottage in three)
-  if (tier >= 3 && (timber || R() < 0.34)) {
+  if ((tier >= 3 || (tier >= 2 && timber)) && (timber || R() < 0.34)) {
     const c = timber ? 'rgba(92,64,36,.62)' : 'rgba(104,76,46,.5)', w = Math.max(0.9, lw * 1.05), zr = 0.56 * h;
     const posts = timber ? [-0.96, 0.96] : [-0.94, 0.94];
     for (const k of posts) seg(g, L(ha * k, 0), L(ha * k, h), c, w);
@@ -201,9 +214,12 @@ function house(g, o) {
   // ---- the chimney's cap
   if (chimney && tier >= 2) {
     const c = along === 'a' ? q(-ha * 0.4, -hb * 0.1, h + rh * 0.86) : q(-ha * 0.1, -hb * 0.4, h + rh * 0.86), w = 0.022 * u, hh = 0.085 * u;
-    if (tier >= 3) for (const k of [0.36, 0.68]) seg(g, [c[0] - w, c[1] - hh * k], [c[0] + w, c[1] - hh * k], 'rgba(58,48,32,.35)', Math.max(0.5, lw * 0.5));
-    poly(g, [[c[0] - w * 1.32, c[1] - hh + w * 0.2], [c[0] + w * 1.32, c[1] - hh + w * 0.2], [c[0] + w * 1.32, c[1] - hh - w * 0.5], [c[0] - w * 1.32, c[1] - hh - w * 0.5]], STONE.lit, STONE.line, Math.max(0.6, lw * 0.7));
-    poly(g, [[c[0] - w * 0.7, c[1] - hh - w * 0.5], [c[0] + w * 0.7, c[1] - hh - w * 0.5], [c[0] + w * 0.7, c[1] - hh - w * 0.86], [c[0] - w * 0.7, c[1] - hh - w * 0.86]], '#2a2018');
+    // (a narrow cap of the stack's own stone and the dark of its flue: a wide pale cap on every stack was the same
+    // white box on every roof of the town)
+    if (tier >= 3) for (const k of [0.36, 0.68]) seg(g, [c[0] - w, c[1] - hh * k], [c[0] + w, c[1] - hh * k], 'rgba(58,48,32,.3)', Math.max(0.5, lw * 0.5));
+    poly(g, [[c[0] - w * 1.14, c[1] - hh + w * 0.14], [c[0] + w * 1.14, c[1] - hh + w * 0.14], [c[0] + w * 1.14, c[1] - hh - w * 0.3], [c[0] - w * 1.14, c[1] - hh - w * 0.3]], STONE.mid, STONE.line, Math.max(0.5, lw * 0.6));
+    poly(g, [[c[0] + w * 0.1, c[1] - hh + w * 0.14], [c[0] + w * 1.14, c[1] - hh + w * 0.14], [c[0] + w * 1.14, c[1] - hh - w * 0.3], [c[0] + w * 0.1, c[1] - hh - w * 0.3]], STONE.shade);
+    poly(g, [[c[0] - w * 0.6, c[1] - hh - w * 0.3], [c[0] + w * 0.6, c[1] - hh - w * 0.3], [c[0] + w * 0.6, c[1] - hh - w * 0.52], [c[0] - w * 0.6, c[1] - hh - w * 0.52]], '#2a2018');
   }
   g.restore();
 }
@@ -214,19 +230,26 @@ function tower(g, { u, lw, bx, by, rr, ry, top, er, h, cone, roof }) {
   if (tier < 2) return;
   const R = rng(hash32(Math.round(bx), Math.round(by), 3)), H = h * u;
   g.save();
-  // courses of blocks: the painter's two bands become rows, each with its joints
+  // courses of blocks: the painter's two bands become rows, faint, and here and there the joint between two blocks.
+  // (Every row drawn firmly and every joint in its place made a running bond: the strongest pattern in the town, and
+  // it read as brick. A tower is of rough stone: its courses are hinted at, a joint shows on one block in two or three)
   const rows = Math.max(3, Math.min(10, Math.round(H / Math.max(MIN_PITCH * 1.6, rr * 0.5))));
-  g.strokeStyle = 'rgba(70,58,36,.24)'; g.lineWidth = Math.max(0.5, lw * 0.55);
+  g.lineWidth = Math.max(0.5, lw * 0.5);
   for (let i = 1; i < rows; i++) {
     const yy = by - (H * i) / rows;
+    g.strokeStyle = 'rgba(70,58,36,.13)';
     g.beginPath(); g.ellipse?.(bx, yy, rr, ry, 0, 0.12, Math.PI - 0.12); g.stroke();
     if (tier >= 3) for (let j = 0; j < 5; j++) {
-      const t = 0.3 + (j + (i % 2 ? 0.5 : 0) + (R() - 0.5) * 0.2) * 0.52;
-      if (t > Math.PI - 0.2) continue;
+      const t = 0.3 + (j + (i % 2 ? 0.5 : 0) + (R() - 0.5) * 0.3) * 0.52, show = R() < 0.42;
+      if (t > Math.PI - 0.2 || !show) continue;
       const px = bx + Math.cos(t) * rr, py = yy + Math.sin(t) * ry;
+      g.strokeStyle = 'rgba(70,58,36,.15)';
       g.beginPath(); g.moveTo(px, py); g.lineTo(px, py + H / rows); g.stroke();
     }
   }
+  // (a drum that carries no cone is not a tower one goes into: the stone footing of a watchtower is drawn with the
+  // kit's tower too — map/structures.mjs. It has its courses and nothing else: no slit, no door, no roof's rows)
+  if (!(cone > 0)) { g.restore(); return; }
   // the shaded side falls off a little more; a second slit; a door at its foot
   if (tier >= 3) {
     g.fillStyle = 'rgba(40,32,20,.75)'; g.fillRect(bx + rr * 0.32, top + H * 0.56, rr * 0.16, H * 0.14);
@@ -336,27 +359,38 @@ function ground(g, { u, x, y, r, paths, F }) {
 }
 
 // ------------------------------------------------------------------ the small things
-function field(g, { u, lw, at, w, d, colours }) {
+function field(g, { u, lw, at, w, d }) {
   if (u < 90) return;
+  const R = rng(hash32(Math.round(w * 1000), Math.round(d * 1000), 61));
   g.save();
-  // the crop along each furrow: short strokes standing in the row, a little lighter than the soil between
-  g.lineCap = 'round'; g.strokeStyle = 'rgba(255,248,214,.34)'; g.lineWidth = Math.max(0.7, u * 0.006);
-  const step = Math.max(0.03, 5 / u);
+  // the crop along each furrow: the row itself, a little lighter than the soil between, broken here and there where
+  // a plant is missing. Rows only. (Short strokes standing up in every row were drawn first: across the furrows'
+  // own lines they made a hatch, and a field read as a woven mat)
+  g.lineCap = 'round'; g.strokeStyle = 'rgba(255,248,214,.26)'; g.lineWidth = Math.max(0.8, u * 0.007);
   for (let i = 0; i < 6; i++) {
     const j = -d + (2 * d * (i + 0.5)) / 6;
-    for (let k = -w + step * 0.5; k < w; k += step) { const p = at(k, j); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[0], p[1] - Math.max(1.2, u * 0.012)); g.stroke(); }
+    for (let k = -w + R() * 0.03; k < w;) {
+      const k1 = Math.min(w, k + 0.05 + R() * 0.2);
+      g.beginPath(); g.moveTo(...at(k, j)); g.lineTo(...at(k1, j)); g.stroke();
+      k = k1 + 0.012 + R() * 0.04;
+    }
   }
-  // its near edges a little darker (the furrow's own depth), its far edges lighter
-  g.strokeStyle = 'rgba(60,44,18,.34)'; g.lineWidth = Math.max(0.8, lw * 0.9);
+  // its near edges a little darker (the furrow's own depth)
+  g.strokeStyle = 'rgba(60,44,18,.3)'; g.lineWidth = Math.max(0.8, lw * 0.9);
   g.beginPath(); g.moveTo(...at(-w, d)); g.lineTo(...at(w, d)); g.lineTo(...at(w, -d)); g.stroke();
-  void colours;
   g.restore();
 }
-function stall(g, { u, sx, sy, w, h }) {
+function stall(g, { u, lw = 1, sx, sy, w, h }) {
   if (u < 100) return;
-  // what is laid out on its counter: a row of baskets
-  const cols = ['#c8573c', '#e0b24a', '#7fa24a', '#b9763c'];
-  for (let i = 0; i < 4; i++) { const px = sx + w * (-0.72 + i * 0.48), py = sy - h * 0.5; g.fillStyle = 'rgba(40,26,12,.5)'; g.beginPath(); g.ellipse?.(px, py + w * 0.02, w * 0.2, w * 0.1, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = cols[i]; g.beginPath(); g.ellipse?.(px, py - w * 0.04, w * 0.17, w * 0.11, 0, Math.PI, 0); g.fill(); }
+  // how it is built: the two posts that carry its awning, the planks of its counter, the awning's own shade on the
+  // counter. Its counter is bare: what a stall sells is no record's (baskets of goods were drawn first)
+  const t = Math.max(0.6, lw * 0.7);
+  for (const k of [-0.94, 0.94]) seg(g, [sx + w * k, sy - h * 0.5], [sx + w * k, sy - h * 0.74], WOOD.dark, Math.max(1, lw * 1.3));
+  poly(g, [[sx - w, sy - h * 0.5], [sx + w, sy - h * 0.5], [sx + w, sy - h * 0.4], [sx - w, sy - h * 0.4]], 'rgba(30,20,10,.22)');
+  g.strokeStyle = 'rgba(46,30,14,.4)'; g.lineWidth = Math.max(0.5, lw * 0.5);
+  for (const k of [-0.5, 0, 0.5]) { g.beginPath(); g.moveTo(sx + w * k, sy - h * 0.48); g.lineTo(sx + w * k, sy - 0.5); g.stroke(); }
+  // (the counter's top edge catches the light)
+  seg(g, [sx - w, sy - h * 0.5], [sx + w, sy - h * 0.5], 'rgba(240,214,170,.5)', t);
 }
 function hay(g, { u, lw, hx, hy, r }) {
   if (u < 100) return;
@@ -379,80 +413,126 @@ function tree(g, { u, tx, ty, r }) {
   g.fillStyle = 'rgba(16,30,14,.2)'; g.beginPath(); g.ellipse(tx + r * 0.36, ty - r * 0.78, r * 0.7, r * 0.34, 0.3, 0, Math.PI * 2); g.fill();
 }
 
-// ------------------------------------------------------------------ what stands in a yard
-const barrel = (g, K, u, lw, gx, gy, s = 1) => {
-  const [bx, by] = K.P(gx, gy), w = 0.026 * u * s, hh = 0.05 * u * s;
-  g.fillStyle = 'rgba(30,22,12,.24)'; g.beginPath(); g.ellipse?.(bx + w * 0.7, by + w * 0.15, w * 1.5, w * 0.5, 0, 0, Math.PI * 2); g.fill();
-  const body = fade(g, [bx - w, by], [bx + w, by], WOOD.lit, WOOD.dark);
-  g.beginPath(); g.moveTo(bx - w, by - hh); g.quadraticCurveTo(bx - w * 1.22, by - hh / 2, bx - w, by); g.ellipse?.(bx, by, w, w * 0.42, 0, Math.PI, 0, true); g.quadraticCurveTo(bx + w * 1.22, by - hh / 2, bx + w, by - hh); g.closePath();
-  g.fillStyle = body; g.fill(); g.strokeStyle = 'rgba(46,30,14,.75)'; g.lineWidth = Math.max(0.5, lw * 0.7); g.stroke();
-  g.fillStyle = WOOD.mid; g.beginPath(); g.ellipse?.(bx, by - hh, w, w * 0.42, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-  g.strokeStyle = 'rgba(60,60,60,.7)'; g.lineWidth = Math.max(0.6, lw * 0.6);
-  for (const k of [0.28, 0.74]) { g.beginPath(); g.ellipse?.(bx, by - hh * k, w * 1.1, w * 0.44, 0, 0.1, Math.PI - 0.1); g.stroke(); }
+// ------------------------------------------------------------------ what a yard is furnished with
+const INK = 'rgba(46,30,14,.75)';
+/**
+ * A box standing on the ground at (gx, gy), seen on its corner as the houses are: half sizes `a` (to the lower right)
+ * and `b` (to the lower left), from `z0` up to `z1`; `cols`: its lit face, its shaded face, its top.
+ */
+const box = (g, K, lw, gx, gy, a, b, z0, z1, [lit, shaded, top]) => {
+  const q = (da, db, z) => K.Q(gx, gy, da, db, z), w = Math.max(0.5, lw * 0.6);
+  poly(g, [q(a, -b, z0), q(a, b, z0), q(a, b, z1), q(a, -b, z1)], shaded, INK, w);
+  poly(g, [q(-a, b, z0), q(a, b, z0), q(a, b, z1), q(-a, b, z1)], lit, INK, w);
+  poly(g, [q(-a, -b, z1), q(a, -b, z1), q(a, b, z1), q(-a, b, z1)], top, INK, w);
 };
-const crate = (g, K, u, lw, gx, gy, s = 1) => {
-  const a = 0.028 * s, h = 0.036 * s, q = (da, db, z) => K.Q(gx, gy, da, db, z);
-  poly(g, [q(-a, a, 0), q(a + h, a, 0), q(a + h, -a, 0), q(a, -a, 0)], 'rgba(30,22,12,.22)');
-  poly(g, [q(a, -a, 0), q(a, a, 0), q(a, a, h), q(a, -a, h)], WOOD.shade, 'rgba(46,30,14,.75)', Math.max(0.5, lw * 0.6));
-  poly(g, [q(-a, a, 0), q(a, a, 0), q(a, a, h), q(-a, a, h)], WOOD.lit, 'rgba(46,30,14,.75)', Math.max(0.5, lw * 0.6));
-  poly(g, [q(-a, -a, h), q(a, -a, h), q(a, a, h), q(-a, a, h)], WOOD.mid, 'rgba(46,30,14,.75)', Math.max(0.5, lw * 0.6));
-  seg(g, q(-a, a, 0), q(a, a, h), 'rgba(46,30,14,.4)', Math.max(0.5, lw * 0.5));
+/** The shadow a low thing of half sizes (a, b) and height `h` lays to the lower right. */
+const cast = (g, K, gx, gy, a, b, h) => poly(g, [K.Q(gx, gy, -a, b, 0), K.Q(gx, gy, a + h, b, 0), K.Q(gx, gy, a + h, -b, 0), K.Q(gx, gy, a, -b, 0)], 'rgba(30,22,12,.2)');
+/** A bench: a plank on two trestles. */
+const bench = (g, K, u, lw, gx, gy) => {
+  const a = 0.044, b = 0.013, h = 0.024, t = 0.007;
+  cast(g, K, gx, gy, a, b, h);
+  for (const k of [-0.74, 0.74]) box(g, K, lw, gx + a * k * 0.5, gy + a * k * 0.5, 0.005, b * 0.8, 0, h - t, [WOOD.shade, WOOD.dark, WOOD.dark]);
+  box(g, K, lw, gx, gy, a, b, h - t, h, [WOOD.lit, WOOD.shade, WOOD.mid]);
 };
-const woodpile = (g, K, u, lw, gx, gy) => {
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 4 - i; j++) {
-    const [lx, ly] = K.P(gx + (j + i * 0.5) * 0.03, gy, 0.014 + i * 0.024), r = 0.014 * u;
-    g.fillStyle = '#7d5630'; g.strokeStyle = 'rgba(46,30,14,.8)'; g.lineWidth = Math.max(0.5, lw * 0.6); g.beginPath(); g.arc(lx, ly, r, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = '#d2ac74'; g.beginPath(); g.arc(lx, ly, r * 0.52, 0, Math.PI * 2); g.fill();
-  }
+/** A hitching rail: two posts and the bar across them. */
+const rail = (g, K, u, lw, gx, gy) => {
+  const a = 0.05, h = 0.042, p = 0.0055;
+  cast(g, K, gx, gy, a, p, h * 0.7);
+  for (const k of [-0.82, 0.82]) box(g, K, lw, gx + a * k * 0.5, gy + a * k * 0.5, p, p, 0, h, [WOOD.lit, WOOD.shade, WOOD.mid]);
+  box(g, K, lw, gx, gy, a, 0.004, h * 0.72, h * 0.72 + 0.007, [WOOD.lit, WOOD.shade, WOOD.mid]);
 };
-const sacks = (g, K, u, lw, gx, gy) => {
-  for (const [dx, dy, s] of [[0, 0, 1], [0.03, 0.012, 0.9], [0.014, -0.012, 0.86]]) {
-    const [sx, sy] = K.P(gx + dx, gy + dy), w = 0.02 * u * s;
-    g.fillStyle = 'rgba(30,22,12,.2)'; g.beginPath(); g.ellipse?.(sx + w * 0.5, sy + w * 0.1, w * 1.2, w * 0.4, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#cdb98a'; g.strokeStyle = 'rgba(86,66,32,.75)'; g.lineWidth = Math.max(0.5, lw * 0.6);
-    g.beginPath(); g.moveTo(sx - w, sy); g.quadraticCurveTo(sx - w * 1.1, sy - w * 1.5, sx - w * 0.2, sy - w * 1.7); g.quadraticCurveTo(sx + w * 0.2, sy - w * 2.0, sx + w * 0.4, sy - w * 1.6); g.quadraticCurveTo(sx + w * 1.1, sy - w * 1.2, sx + w, sy); g.closePath(); g.fill(); g.stroke();
-  }
+// (no water trough: a box of planks was drawn, the water in it. Small, in a yard, the water did not read, and the
+// second check took it for a chest left lying in the road: goods. Nothing box-shaped is furniture here)
+/** A bush: the kit's own tree, small (its trunk hidden in its leaf). */
+const bush = (g, K, u, lw, gx, gy) => K.tree?.(gx, gy, 0.4);
+/** A stump: what a tree leaves (by the woodcutter's: the block wood is split on, with nothing on it). */
+const stump = (g, K, u, lw, gx, gy) => {
+  const [bx, by] = K.P(gx, gy), r = 0.022 * u;
+  g.fillStyle = 'rgba(30,22,12,.2)'; g.beginPath(); g.ellipse?.(bx + r * 0.7, by + r * 0.14, r * 1.4, r * 0.5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#7d5630'; g.strokeStyle = INK; g.lineWidth = Math.max(0.5, lw * 0.7);
+  g.beginPath(); g.moveTo(bx - r, by - r * 0.7); g.lineTo(bx - r, by); g.ellipse?.(bx, by, r, r * 0.5, 0, Math.PI, 0, true); g.lineTo(bx + r, by - r * 0.7); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#c9a26a'; g.beginPath(); g.ellipse?.(bx, by - r * 0.7, r, r * 0.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(120,86,46,.6)'; g.lineWidth = Math.max(0.5, lw * 0.45); g.beginPath(); g.ellipse?.(bx, by - r * 0.7, r * 0.5, r * 0.25, 0, 0, Math.PI * 2); g.stroke();
 };
-/** Where the still things of a yard stand, by tier (ground units about the village's middle): clear of the houses, the well, the stalls and the gate's road. */
+/**
+ * Where the furniture of a yard stands, by tier (ground units about the village's middle): clear of the houses, the
+ * well, the stalls and the gate's road. Only what a yard is furnished with: nothing that is stored, sold or worked with.
+ */
 export const YARD = Object.freeze([
-  Object.freeze([['barrel', 0.2, 0.08], ['woodpile', -0.46, 0.22], ['crate', 0.3, 0.3]]),
-  Object.freeze([['barrel', 0.31, 0.12], ['barrel', 0.355, 0.15], ['crate', -0.36, 0.3], ['crate', -0.31, 0.335], ['woodpile', 0.62, 0.06], ['sacks', -0.09, 0.3], ['barrel', -0.66, 0.02]]),
-  Object.freeze([['barrel', 0.16, 0.42], ['crate', -0.4, 0.26], ['sacks', 0.44, 0.44], ['barrel', -0.1, 0.12]]),
-  Object.freeze([['crate', 0.12, 0.3], ['crate', -0.12, 0.3], ['barrel', 0.4, 0.2], ['barrel', -0.4, 0.2]]),
+  Object.freeze([['bench', 0.2, 0.08], ['bush', -0.46, 0.22], ['bush', 0.3, 0.3]]),
+  Object.freeze([['bench', 0.33, 0.13], ['bush', -0.345, 0.31], ['rail', 0.62, 0.06], ['bush', -0.66, 0.02]]),
+  Object.freeze([['bench', 0.16, 0.42], ['bush', -0.4, 0.26], ['bush', 0.44, 0.44], ['rail', -0.1, 0.12]]),
+  Object.freeze([['rail', 0.12, 0.3], ['rail', -0.12, 0.3], ['bench', 0.4, 0.2], ['bench', -0.4, 0.2]]),
 ]);
-const PROPS = { barrel, crate, woodpile, sacks };
+/** The kinds of furniture a yard has. */
+export const FURNITURE = Object.freeze({ bench, rail, bush, stump });
 function village({ g, K, u, lw, add, tier }) {
   if (u < 100) return;
-  for (const [kind, gx, gy] of YARD[tier] ?? []) add(gy, () => PROPS[kind](g, K, u, lw, gx, gy));
+  for (const [kind, gx, gy] of YARD[tier] ?? []) add(gy, () => FURNITURE[kind](g, K, u, lw, gx, gy));
 }
-/** Beside each annex (map/village.mjs annexes: 0 farm, 1 woodcutter, 2 quarry, 3 mine, 4 market, 5 school, 6 workshop): the things of that trade. */
+/**
+ * Beside an annex (map/village.mjs annexes: 0 farm, 1 woodcutter, 2 quarry, 3 mine, 4 market, 5 school, 6 workshop):
+ * a piece of furniture where one belongs, `[kind, dx, dy]` from the annex. Nothing of the trade itself — no sacks, no
+ * ore, no charcoal, no tool: what an annex has made or holds is the record's to say.
+ */
+export const ANNEX_YARD = Object.freeze({ 0: ['rail', 0.2, -0.02], 1: ['stump', 0.16, 0.2], 4: ['bench', -0.14, 0.12] });
 function annex(i, { g, K, u, lw, gx, gy, add }) {
-  if (u < 110) return;
-  if (i === 0) add(gy + 0.02, () => { sacks(g, K, u, lw, gx + 0.2, gy - 0.02); barrel(g, K, u, lw, gx - 0.1, gy - 0.02, 0.9); });
-  else if (i === 1) add(gy + 0.14, () => {
-    // a chopping block with the axe in it
-    const [bx, by] = K.P(gx + 0.16, gy + 0.2), r = 0.022 * u;
-    g.fillStyle = '#7d5630'; g.strokeStyle = 'rgba(46,30,14,.8)'; g.lineWidth = Math.max(0.5, lw * 0.7);
-    g.beginPath(); g.ellipse?.(bx, by, r, r * 0.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = '#c9a26a'; g.beginPath(); g.ellipse?.(bx, by - r * 0.7, r, r * 0.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    seg(g, [bx + r * 0.1, by - r * 0.8], [bx + r * 1.3, by - r * 2.6], WOOD.dark, Math.max(1, lw * 1.2));
-    poly(g, [[bx - r * 0.3, by - r * 1.0], [bx + r * 0.36, by - r * 0.62], [bx + r * 0.2, by - r * 1.35]], '#9aa3a8', 'rgba(30,34,36,.8)', Math.max(0.5, lw * 0.6));
-  });
-  else if (i === 2) add(gy + 0.04, () => { crate(g, K, u, lw, gx - 0.2, gy + 0.06, 0.9); });
-  else if (i === 3) add(gy + 0.1, () => {
-    // a heap of ore by the rail
-    const [ox, oy] = K.P(gx - 0.16, gy + 0.12), r = 0.016 * u;
-    for (const [dx, dy, k] of [[-1.3, 0, 1], [0, 0.2, 1.1], [1.2, 0.05, 0.9], [-0.5, -0.8, 0.9], [0.6, -0.75, 0.85]]) { g.fillStyle = k > 0.95 ? '#6f7a82' : '#56616a'; g.strokeStyle = 'rgba(26,30,34,.8)'; g.lineWidth = Math.max(0.5, lw * 0.6); g.beginPath(); g.ellipse?.(ox + dx * r, oy + dy * r, r * k, r * k * 0.74, 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
-    g.fillStyle = 'rgba(214,226,232,.6)'; g.beginPath(); g.arc(ox - r * 0.5, oy - r * 1.0, Math.max(0.7, r * 0.18), 0, Math.PI * 2); g.fill();
-  });
-  else if (i === 4) add(gy + 0.1, () => { crate(g, K, u, lw, gx - 0.16, gy + 0.1); barrel(g, K, u, lw, gx - 0.1, gy + 0.14, 0.9); sacks(g, K, u, lw, gx + 0.06, gy + 0.16); });
-  else if (i === 6) add(gy + 0.18, () => {
-    // by the forge: the quenching trough and a heap of charcoal
-    barrel(g, K, u, lw, gx - 0.14, gy + 0.2, 0.95);
-    const [cx, cy] = K.P(gx + 0.1, gy + 0.24), r = 0.014 * u;
-    for (const [dx, dy] of [[-1, 0], [0.2, 0.2], [1.1, 0], [0, -0.7]]) { g.fillStyle = '#26221e'; g.beginPath(); g.ellipse?.(cx + dx * r, cy + dy * r, r, r * 0.7, 0, 0, Math.PI * 2); g.fill(); }
-  });
+  const it = ANNEX_YARD[i];
+  if (u < 110 || !it) return;
+  add(gy + it[2], () => FURNITURE[it[0]](g, K, u, lw, gx + it[1], gy + it[2]));
+}
+
+// ------------------------------------------------------------------ the things drawn with the kit (map/structures.mjs)
+/** From how large (`u`, px) a structure's own detail is drawn. */
+export const STRUCTURE_FROM = 80;
+/**
+ * A watchtower, a palisade, a fort, drawn more finely: only what the thing is made of — the planks of a platform and
+ * of a gate, the light along a timber's edge, the grain of a stake, the rows of a roof, the joints of a stone facing.
+ * `o`: the geometry the thing's own painter has just used (map/structures.mjs). These are painted with every frame
+ * (no picture of them is kept), so each is a few strokes.
+ */
+function structure(kind, g, o) {
+  const { u, lw } = o;
+  if (!(u >= STRUCTURE_FROM) || !g?.save) return;
+  const thin = Math.max(0.5, lw * 0.5), dark = 'rgba(46,30,14,.34)', light = 'rgba(255,236,196,.3)';
+  g.save();
+  g.lineCap = 'butt';
+  if (kind === 'tower') {
+    const { P, legs, top, s, r0, z0, apex } = o;
+    // the light along the two legs that face it; the planks of the platform; the rows of the roof's two faces
+    for (const i of [0, 3]) { const [b, t] = legs[i]; seg(g, [b[0] - lw * 0.7, b[1]], [t[0] - lw * 0.7, t[1]], light, thin); }
+    for (const k of [-0.5, 0, 0.5]) seg(g, P(s * k, -s, top), P(s * k, s, top), dark, thin);
+    for (const [e0, e1, c] of [[P(-r0, r0, z0), P(r0, r0, z0), 'rgba(24,12,6,.2)'], [P(r0, -r0, z0), P(r0, r0, z0), 'rgba(24,12,6,.26)']]) {
+      for (const k of [0.36, 0.68]) seg(g, mix(e0, apex, k), mix(e1, apex, k), c, thin);
+    }
+  } else if (kind === 'palisade') {
+    const { stakes, gate } = o;
+    // each stake: the light on its left edge, a line of its grain; the gate's planks and the studs of its band
+    for (const [px, py, h, w] of stakes ?? []) {
+      seg(g, [px - w + lw * 0.8, py - h * 0.08], [px - w + lw * 0.8, py - h * 0.96], light, thin);
+      seg(g, [px - w * 0.2, py - h * 0.12], [px - w * 0.2, py - h * 0.86], 'rgba(46,30,14,.22)', thin);
+    }
+    if (gate?.length === 5) {
+      const [x0, y0, x1, y1, gh] = gate;
+      for (const k of [0.25, 0.5, 0.75]) { const p = mix([x0, y0], [x1, y1], k); seg(g, p, [p[0], p[1] - gh], 'rgba(30,20,10,.4)', thin); }
+      g.fillStyle = 'rgba(210,216,220,.75)';
+      for (const k of [0.14, 0.38, 0.62, 0.86]) { const p = mix([x0, y0 - gh * 0.5], [x1, y1 - gh * 0.5], k); g.beginPath(); g.arc?.(p[0], p[1], Math.max(0.7, 0.007 * u), 0, Math.PI * 2); g.fill(); }
+    }
+  } else if (kind === 'fort') {
+    const { Q, o: half, h } = o;
+    // the joints of the bank's stone facing, row over row, on its two faces
+    const bands = [[0, 0.035], [0.035, 0.07], [0.07, h]];
+    bands.forEach(([z0, z1], row) => {
+      for (let j = 0; j < 7; j++) {
+        const k = -1 + (2 * (j + (row % 2 ? 0.5 : 0.1))) / 7;
+        if (k > 0.96) continue;
+        seg(g, Q(half * k, half, z0), Q(half * k, half, z1), 'rgba(70,58,36,.2)', thin);
+        seg(g, Q(half, -half * k, z0), Q(half, -half * k, z1), 'rgba(40,32,20,.24)', thin);
+      }
+    });
+  }
+  g.restore();
 }
 
 /** The set of painters the village painter calls (map/village.mjs `setVillageDetail`). */
-export const TOWN_DETAIL = Object.freeze({ house, tower, keep, ring, ground, field, stall, hay, well, tree, village, annex });
+export const TOWN_DETAIL = Object.freeze({ house, tower, keep, ring, ground, field, stall, hay, well, tree, village, annex, structure });

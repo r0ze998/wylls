@@ -96,10 +96,10 @@
 | `budget.mjs` | 地図が取っておく絵の大きさの上限を、機械の記憶に合わせて決める（純粋な部品） |
 | `light.mjs`・`living.css` | 卓の灯りでターンの残りを伝える（案） |
 | `detail/noise.mjs` | 純粋な部品。ハッシュ・乱数・つなぎ目のない雑音・間隔を保った点の置き方 |
-| `detail/ground.mjs` | 地面の細部。むら・きめ・小物（草・花・石・茂みなど 12 種×16 通り）を州の地面の絵に焼き込み、寄ったときは画面の細かさで重ね描きする。畑の作物、鉱山・石切り場・伐採場の重ね描き |
-| `detail/town.mjs` | 建物の細部。村の描き手（`map/village.mjs`）が描いた家・塔・砦・柵に、屋根の段・窓・戸・土台・木組み・石積み・庭の小物を足す。大きさで 4 段階 |
-| `detail/relief.mjs` | 山と木の細部。尾根筋・岩の面・稜線・雪の縁・裾の小物、モミの枝と葉先、広葉樹の葉のかたまり |
-| `detail/figure.mjs` | プレイヤーの像。大きさ（2026-10-10 の 0.72 倍）、石の台と金の縁、影、立つ場所の順 |
+| `detail/ground.mjs` | 地面の細部。むら・きめ・小物（草・花 5 種・石・茂みなど 16 種×16 通り）を州の地面の絵に焼き込み、寄ったときは画面の細かさで重ね描きする。小物は、世界に固定した点の表から取り、マスの境をまたいで場所ごとにまとまる（濃淡と種類をゆっくりした雑音で決める）。縁・岸・別の土地との境・空き地のまわりには置かない。陰では暗くなる（州の絵の明るさを 1 度読む）。地面の絵が持つ低い小物は焼き込ませず、草地と平原のタイルの絵の中の点はならす（一層だけ）。畑の作物、鉱山・石切り場・伐採場の重ね描き。品物・道具・水面の筋は描かない |
+| `detail/town.mjs` | 建物の細部。村の描き手（`map/village.mjs`）が描いた家・塔・砦・柵に、屋根の段・窓・戸・土台・木組み・石積みを足す。見張り台・柵・砦（`map/structures.mjs`）には、床板・屋根の段・杭の木目・門の板・石垣の継ぎ目。庭には家具だけ（腰掛け・つなぎ柵・低木・切り株）。大きさで 4 段階 |
+| `detail/relief.mjs` | 山と木の細部。線ではなく面で描く：支稜の光と陰の面・稜線・雪の縁・裾の小物、モミの針と葉先、広葉樹の葉の明暗と縁の葉 |
+| `detail/figure.mjs` | プレイヤーの像。大きさ（2026-10-10 の 0.55 倍）、兵の駒と同じ暗い丸い台と金の縁、影、暗い縁取り、立つ場所（町の右前、畑の束より手前） |
 
 既存の描き手に入れた継ぎ目（どれも、生きた層が入れたときだけ働く。既定は今までどおり）：
 - `people/units.mjs`：`setScaffoldStages`（足場を進み具合で 4 段に描く）
@@ -109,7 +109,7 @@
 - `lang/en-frontier-play.mjs`：札の文 6 つ（「{0} · ターン {1} に完成」「次：{0}」「{0} 番目：{1}」「{0}不足で速さ {1}%」「{0}がなく停止中」「{0}と{1}」）
 - `people/onboard.mjs`：`setCharacterBeside`（自分の村の旗竿の右に何かが立っているとき、キャラクターの第一候補をその向こう側にする。生きた層は工房を渡す）
 - `people/crowds.mjs`：`BUILDING_FROM`（建設中の建物は、必ず土台より先の段から描く）
-- 細部（`DETAIL.ja.md` の 4 章に一覧）：`map/village.mjs setVillageDetail`、`map/relief.mjs setReliefDetail`、`map/sprites.mjs` の `landDetail`・`landOver`・`kept`、`map/fmap.mjs`（取っておく絵に `kept: true`、「進軍中」の札を像の足もとへ）、`map/hostmarks.mjs` の札の `start`、`map/landuse.mjs fieldPlan`、`map/marcher.mjs setMarcherShare`、`people/onboard.mjs` の `setCharacterShare`・`setCharacterGround`・場所の順（`order`）
+- 細部（`DETAIL.ja.md` の 4 章に一覧）：`map/village.mjs setVillageDetail`（道具が持ち出す `detail` と、`structure` の入口を含む）、`map/structures.mjs`（見張り台・柵・砦を描いたあとの `detail.structure`）、`map/relief.mjs setReliefDetail`（`grain` を含む）、`map/sprites.mjs` の `landDetail`・`landOver`・`kept`・`paints`・`landOwnsLow`・`landCalm`、`map/fmap.mjs`（取っておく絵に `kept: true`、「進軍中」の札を像の足もとへ）、`map/hostmarks.mjs` の札の `start`、`map/landuse.mjs fieldPlan`、`map/marcher.mjs` の `setMarcherShare`・`setMarcherEdge`、`people/onboard.mjs` の `setCharacterShare`・`setCharacterGround`・`setCharacterEdge`・場所の順（`order`）・持ち込みの場所（`places`）、`people/leader-motion.mjs` の `paintLeaderMotion` の `edge`
 
 ページのバス（`fx/bus.mjs`）に生きた層が出す知らせ（どちらも、ページ自身が出すのと同じ形。ページが出したときは出さない）：
 - `moment {kind: 'built'}`：列に次がある建物の完成

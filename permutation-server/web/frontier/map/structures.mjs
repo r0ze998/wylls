@@ -116,6 +116,8 @@ export function paintTowerArt(g, x, y, u, { faction = 0, own = false } = {}) {
   const lamp = g.createRadialGradient?.(lx, ly, 0, lx, ly, 0.1 * u);
   if (lamp?.addColorStop) { const gr = lamp; gr.addColorStop(0, 'rgba(255,214,128,.9)'); gr.addColorStop(1, 'rgba(255,214,128,0)'); g.fillStyle = gr; g.beginPath(); g.arc(lx, ly, 0.1 * u, 0, Math.PI * 2); g.fill(); }
   g.fillStyle = '#ffe2a0'; g.beginPath(); g.arc(lx, ly, 0.022 * u, 0, Math.PI * 2); g.fill();
+  // (drawn more finely, where something is set for it: map/village.mjs setVillageDetail `structure`. Nothing by default)
+  K.detail?.structure?.('tower', g, { u, lw, P, legs, top, s, r0, z0, apex });
   g.restore();
 }
 
@@ -131,12 +133,14 @@ export function paintPalisadeArt(g, x, y, u, { faction = 0, own = false } = {}) 
   // the earth thrown up along its foot
   const [ax, ay] = K.P(...at(0)), [bx, by] = K.P(...at(1));
   g.strokeStyle = 'rgba(110,88,50,.5)'; g.lineWidth = 0.12 * u; g.beginPath(); g.moveTo(ax, ay + 0.02 * u); g.lineTo(bx, by + 0.02 * u); g.stroke();
+  const stakes = [];
   for (let i = 0; i < n; i++) {
     const k = i / (n - 1);
     if (Math.abs(k - 0.5) < 0.08) continue;
     const [gx, gy] = at(k), [px, py] = K.P(gx, gy), h = (0.3 + ((i * 7) % 3) * 0.025) * u, w = 0.032 * u;
     poly(g, [[px - w, py], [px - w, py - h], [px, py - h - w * 1.6], [px + w, py - h], [px + w, py]], WOOD.lit, 'rgba(46,30,14,.85)', lw);
     poly(g, [[px, py], [px, py - h - w * 1.6], [px + w, py - h], [px + w, py]], WOOD.shade);
+    stakes.push([px, py, h, w]);
   }
   // two rails tying the stakes
   for (const z of [0.1, 0.22]) line(g, [K.P(...at(0), z), K.P(...at(0.42), z)], WOOD.dark, lw * 1.6), line(g, [K.P(...at(0.58), z), K.P(...at(1), z)], WOOD.dark, lw * 1.6);
@@ -147,6 +151,8 @@ export function paintPalisadeArt(g, x, y, u, { faction = 0, own = false } = {}) 
   line(g, [[g0x, g0y - gh * 0.5], [g1x, g1y - gh * 0.5]], IRON.mid, lw * 1.6);
   const mx = (g0x + g1x) / 2, my = (g0y + g1y) / 2 - gh * 0.95;
   poly(g, [[mx - 0.07 * u, my], [mx + 0.07 * u, my + 0.03 * u], [mx + 0.07 * u, my + 0.17 * u], [mx, my + 0.22 * u], [mx - 0.07 * u, my + 0.14 * u]], roof.mid, roof.line, lw);
+  // (drawn more finely, where something is set for it: map/village.mjs setVillageDetail `structure`. Nothing by default)
+  K.detail?.structure?.('palisade', g, { u, lw, stakes, gate: [g0x, g0y, g1x, g1y, gh] });
   g.restore();
 }
 
@@ -167,6 +173,8 @@ export function paintFortArt(g, x, y, u, { faction = 0, own = false } = {}) {
   for (const z of [0.035, 0.07]) { g.beginPath(); g.moveTo(...Q(-o, o, z)); g.lineTo(...Q(o, o, z)); g.lineTo(...Q(o, -o, z)); g.stroke(); }
   // the yard inside, trodden
   poly(g, [Q(-o * 0.78, -o * 0.78, h), Q(o * 0.78, -o * 0.78, h), Q(o * 0.78, o * 0.78, h), Q(-o * 0.78, o * 0.78, h)], EARTH.mid);
+  // (drawn more finely, where something is set for it: map/village.mjs setVillageDetail `structure`. Nothing by default)
+  K.detail?.structure?.('fort', g, { u, lw, Q, o, h });
   // the keep: lower than a city's, no cap; the banner on it
   g.save(); g.translate(0, -h * u);
   const top = K.keep({ gx: -0.04, gy: -0.04, a: 0.15, h: 0.26, cap: 0, roof });

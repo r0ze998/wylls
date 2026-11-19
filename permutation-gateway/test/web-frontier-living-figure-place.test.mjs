@@ -36,6 +36,25 @@ test('the figure\'s places: asked for in another order, the spot says so and is 
   assert.ok(asked.x > centre.x + RADIUS && asked.y > centre.y + RADIUS * 0.5);
 });
 
+test('places of the asker\'s own are tried before the usual ones, held to the same rules, and the spot says it was asked', () => {
+  const centre = { x: 500, y: 300 }, mine = [[1.6, 1.4], [-1.6, 1.4]];
+  const first = characterSpot(centre, true, [], 1, { beyond: { order: [...FIGURE_PLACES], places: mine } });
+  assert.equal(first.asked, true);
+  assert.ok(Math.abs(first.x - (centre.x + 1.6 * RADIUS)) < 1e-9 && Math.abs(first.y - (centre.y + 1.4 * RADIUS)) < 1e-9);
+  // ground a character cannot stand on there: the next of the asker's places; none of them open: the order asked for
+  const hexOf = p => first.hex.q === p.q && first.hex.r === p.r;
+  const second = characterSpot(centre, true, [], 1, { open: (q, r) => !hexOf({ q, r }), beyond: { order: [...FIGURE_PLACES], places: mine } });
+  assert.ok(Math.abs(second.x - (centre.x - 1.6 * RADIUS)) < 1e-9 && second.asked === true);
+  const usual = characterSpots(true, 1), byOrder = characterSpot(centre, true, [], 1, { beyond: { order: [...FIGURE_PLACES] } });
+  assert.ok(Math.abs(byOrder.x - (centre.x + usual[FIGURE_PLACES[0]][0] * RADIUS)) < 1e-9);
+  // places that are no places are left out; with none left the spot is the one the order alone gives
+  const none = characterSpot(centre, true, [], 1, { beyond: { order: [...FIGURE_PLACES], places: [[NaN, 1], 'x', [1]] } });
+  assert.deepEqual([none.x, none.y, none.asked], [byOrder.x, byOrder.y, true]);
+  // the asker's places alone (no order) are asked for too; unasked, nothing changes
+  assert.equal(characterSpot(centre, true, [], 1, { beyond: { places: mine } }).asked, true);
+  assert.equal(characterSpot(centre, true, [], 1, { beyond: { places: [] } }).asked, undefined);
+});
+
 test('no line of the living map is laid over a player\'s figure: its box reaches from its toes to its head', () => {
   const b = characterBody(FIGURE.share), tok = { x: 400, y: 200, alpha: 1, character: { share: FIGURE.share, own: true } };
   const boxes = figureBoxes([], { tokens: [tok, { x: 10, y: 10 }], zoom: 1.15 });

@@ -8,7 +8,9 @@
 //   await lab('pair')                      // one town twice, side by side: as it was, and with the detail
 //   await lab('tiers')                     // a hamlet, a town, a city and a stronghold at one size
 //   await lab('relief', { u: 200 })        // the three massifs, the three firs and the three crowns
-//   await lab('things')                    // every picture of every kind of thing the land scatters
+//   await lab('things', { u: 9 })          // every picture of every kind of thing the land scatters (`u`: px a world px)
+//   await lab('structures')                // the store, the watchtower, the palisade, the fort, the cart: with the detail above
+//   await lab('figure')                    // the viewer's town with its character at three sizes (how it stood, 0.72, the living map's)
 //   closeLab()
 //
 // It draws on a canvas laid over the page and changes nothing of the game: the village painter's detail is put back
@@ -45,7 +47,10 @@ export function closeLab() { document.getElementById('lm-lab')?.remove(); }
 //   await peep(2.2, 150, 110)     // …and the page enlarged about that point, so a screenshot taken at a part of the
 //                                 // screen's size shows the canvas's own pixels (`k` 3.6: one a pixel at 1440 × 900)
 //   unpeep()
+//   await crop(2.2, 150, 110, { oy: 230 })   // the map's own pixels about that point, one a pixel of a screenshot
+//                                 // (`fx: false`: the ground alone, without the effects' canvas); uncrop()
 //   timeOver()                    // times the land's second pass from now on; read `timeOver.log`
+//   timeBake()                    // has every province's ground made anew and times the land's first pass; read `timeBake.log`
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const board = () => globalThis.__wyllsMap;
 let home = null;
@@ -112,9 +117,9 @@ export function uncrop() { document.getElementById('lm-crop')?.remove(); }
  * the page, enlarged to fill it. Nothing of the page is enlarged, moved or measured anew (an enlargement of the page
  * itself makes the map's panels look as if they covered the board, and the map then takes its camera home). The
  * ground canvas is the board before its tilt: what stands on it is a tenth taller here than on screen.
- * `ox`, `oy`: move the copy off the middle (device px).
+ * `ox`, `oy`: move the copy off the middle (device px). `fx: false`: leave the effects' canvas out.
  */
-export async function crop(zoom, dx = 0, dy = 0, { settle = 1500, w = 800, h = 500, ox = 0, oy = 0 } = {}) {
+export async function crop(zoom, dx = 0, dy = 0, { settle = 1500, w = 800, h = 500, ox = 0, oy = 0, fx = true } = {}) {
   const m = board();
   if (!m || !home) return null;
   uncrop(); unpeep();
@@ -132,7 +137,8 @@ export async function crop(zoom, dx = 0, dy = 0, { settle = 1500, w = 800, h = 5
   Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: `${innerWidth}px`, height: `${innerHeight}px`, zIndex: '99998' });
   const g = cv.getContext('2d'), sx = Math.round(G.width / 2 - w / 2 + ox), sy = Math.round(G.height / 2 - h / 2 + oy);
   g.drawImage(G, sx, sy, w, h, 0, 0, w, h);
-  if (F?.width === G.width) g.drawImage(F, sx, sy, w, h, 0, 0, w, h);
+  // (`fx: false`: the ground alone, without what the effects lay over it — the water's glints, smoke, the turn's light)
+  if (fx && F?.width === G.width) g.drawImage(F, sx, sy, w, h, 0, 0, w, h);
   document.body.append(cv);
   await sleep(200);
   return { zoom, at: [Math.round(m.cam.view.x), Math.round(m.cam.view.y), m.cam.view.zoom], ground: [G.width, G.height] };
@@ -147,7 +153,25 @@ export function timeOver() {
 }
 
 /**
- * Draw a sheet: 'villages' | 'town' | 'pair' | 'tiers' | 'relief' | 'things'. `detail`: with the living map's detail (default true). `u`: the size a
+ * Time every call of the land's first pass (into a province's bitmap) from now on, and have every province's bitmap
+ * made anew: `timeBake.log` is `[[ms, things, px a world px, tiles, kept], …]`. (The bitmaps are made a few a frame:
+ * wait a moment before reading the log.)
+ */
+export function timeBake() {
+  const m = board(), art = m?.art, first = art?.landDetail;
+  if (!first) return false;
+  if (!first.timed) {
+    timeBake.log = [];
+    art.landDetail = Object.assign((...a) => { const t0 = performance.now(), n = first(...a); timeBake.log.push([+(performance.now() - t0).toFixed(2), n, +a[0].getTransform().a.toFixed(2), a[1].length, !!a[2]?.kept]); return n; }, { timed: true });
+  }
+  // (a signature of its own: no bitmap made before this call is found again)
+  art.landDetailSig = `${String(art.landDetailSig ?? '').split('#')[0]}#${Date.now() % 100000}`;
+  m.invalidate?.();
+  return true;
+}
+
+/**
+ * Draw a sheet: 'villages' | 'town' | 'pair' | 'tiers' | 'relief' | 'things' | 'structures' | 'figure'. `detail`: with the living map's detail (default true). `u`: the size a
  * 'town', a 'pair' or the 'tiers' are drawn at (device px for one hex radius of the village's own scale). `tier`, `faction`,
  * `annex`: what is drawn. Returns `{sheet, detail, sizes}`.
  */
@@ -181,8 +205,10 @@ export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1
     } finally { Rl.setReliefDetail?.(globalThis.__wyllsLiving ? (await import('/frontier/living/detail/relief.mjs').catch(() => null))?.RELIEF_DETAIL ?? null : null); }
   } else if (sheet === 'figure') {
     // the viewer's own town with its character, three times at `u` px a world px (default 3): at the size of
-    // 2026-10-10 on the ground it stood on then, by the standard's pole; where and as the living map stands it (before
-    // the town at its right-hand corner, on its plinth: living/detail/figure.mjs); and smaller still, for comparing.
+    // 2026-10-10 on the ground it stood on then, by the standard's pole; at 0.72 of it as the living map stands a
+    // figure (before the town at a front corner, below the field's sheaves, on its plinth, with its edge:
+    // living/detail/figure.mjs); and at the living map's own size. A full field's sheaves are laid as the map lays
+    // them (over what stands before them), so a figure that reaches them shows it.
     // The figure is the map's own painter's (people/onboard.mjs), so its sheet must have arrived: call it again a
     // moment later if a figure is missing (`figures` in the result says how many were drawn)
     const O = await import('/frontier/people/onboard.mjs'), F = await import('/frontier/living/detail/figure.mjs'), P = await import('/frontier/map/plates.mjs');
@@ -190,23 +216,42 @@ export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1
     const res = u > 12 ? 3 : u, R = 44, U = R * P.HERO.scale * res;
     sizes = [res];
     let figures = 0;
-    const scene = (cx, cy, { share, ground, spot }) => {
+    const Wk = await import('/frontier/map/villagework.mjs');
+    const scene = (cx, cy, { share, ground, spot, asked = false, edge = null }) => {
       put(D, () => V.paintVillage(g, cx + P.HERO.at.x * res, cy + P.HERO.at.y * res, U, { tier, faction, annex }));
-      const [sx, sy] = O.characterSpots(true, tier)[spot];
-      O.setCharacterGround(ground);
+      // (a full field's sheaves, as the map lays them over what stands before them)
+      Wk.paintSheaves(g, cx + P.HERO.at.x * res, cy + P.HERO.at.y * res, U, { tier, farm: !!annex?.[0], share: 1 });
+      O.setCharacterShare(share);
+      const usual = O.characterSpots(true, tier), Fl = 0.76 * 0.8;
+      const fields = Wk.fieldSpots(tier, { farm: true }).map(([gx, gy, w]) => [P.HERO.at.x / R + gx * P.HERO.scale, P.HERO.at.y / R + gy * Fl * P.HERO.scale, w * P.HERO.scale]);
+      const [sx, sy] = asked ? F.figurePlaces(usual, fields, O.characterBody(O.villageShare(true)), P.HERO.scale)[0] : usual[spot];
+      O.setCharacterGround(ground); O.setCharacterEdge?.(edge);
       // (the wait view's painter draws the one figure this page has a sheet for: its unit is asked for through the standard's)
       const unit = O.characterUnit(share) * res, su = unit / O.waitCharacterUnit(1);
       const fx = cx + sx * R * res, fy = cy + sy * R * res;
       if (O.paintWaitCharacter(g, { x: fx, y: fy + unit * O.WAIT_LIFT, u: su, box: { h: su * 1.48 } }, { faction, level: 'still' })) figures++;
     };
     const had = globalThis.__wyllsLiving ? F.figureGround : null;
-    const smaller = 0.6;
+    const larger = 0.72, living = !!globalThis.__wyllsLiving, shareWas = O.characterShare?.() ?? 1;
     try {
       scene(W * 0.17, H * 0.5, { share: 1, ground: null, spot: 0 });
-      scene(W * 0.5, H * 0.5, { share: F.FIGURE.share, ground: F.figureGround, spot: F.FIGURE_PLACES[0] });
-      scene(W * 0.83, H * 0.5, { share: smaller, ground: F.figureGround, spot: F.FIGURE_PLACES[0] });
-    } finally { O.setCharacterGround(had); }
-    return { sheet, detail: !!D, sizes, figures, shares: [1, F.FIGURE.share, smaller] };
+      scene(W * 0.5, H * 0.5, { share: larger, ground: F.figureGround, asked: true, edge: F.figureEdge });
+      scene(W * 0.83, H * 0.5, { share: F.FIGURE.share, ground: F.figureGround, asked: true, edge: F.figureEdge });
+    } finally { O.setCharacterGround(had); O.setCharacterShare(shareWas); O.setCharacterEdge?.(living ? F.figureEdge : null); }
+    return { sheet, detail: !!D, sizes, figures, shares: [1, larger, F.FIGURE.share] };
+  } else if (sheet === 'structures') {
+    // the store, the watchtower, the palisade, the fort and the cart (map/structures.mjs: they are drawn with the
+    // village's kit, so the buildings' detail reaches them): above with the detail, below as they were, at `u` px
+    const S = await import('/frontier/map/structures.mjs'), uu = Math.min(u, W * 0.09, H * 0.2), all = await townDetail();
+    sizes = [uu];
+    const row = (y, d) => put(d, () => {
+      S.paintVaultArt(g, W * 0.12, y, uu, { faction, own: true });
+      S.paintTowerArt(g, W * 0.31, y, uu, { faction });
+      S.paintPalisadeArt(g, W * 0.5, y, uu, { faction });
+      S.paintFortArt(g, W * 0.69, y, uu, { faction });
+      S.paintCartArt(g, W * 0.88, y, uu, { faction, load: null });
+    });
+    row(H * 0.42, all); row(H * 0.9, null);
   } else if (sheet === 'things') {
     // every picture of every kind of thing the land scatters, a row a kind, at `u` px a world px (default: the closest view's 4.4)
     const G = await import('/frontier/living/detail/ground.mjs'), res = u > 12 ? 4.4 : u;

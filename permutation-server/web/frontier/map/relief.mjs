@@ -101,7 +101,9 @@ const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenC
  * What draws a piece more finely, set from outside (workstream 07, living/detail/relief.mjs): `peak(g, o)` inside a
  * peak's own silhouette once its wash and grain are laid, `mountain(g, o)` when a massif is whole, `fir(g, o)` after
  * each tier of a fir, `leaf(g, o)` after a crown. Each is given the piece's own measures, and a number of its own to
- * draw from (never the piece's stream: a finer picture does not move the coarser one). Nothing is set by default:
+ * draw from (never the piece's stream: a finer picture does not move the coarser one). `grain` on it — `false`, or
+ * `grain(u)` that says `false` for a peak of that size: a peak's own thin lines down its faces are left out (its
+ * numbers are drawn all the same). Nothing is set by default:
  * the pieces as they were. Setting it empties the kept bitmaps, which were made without it.
  */
 let detail = null;
@@ -211,7 +213,10 @@ function peak(g, x, y, u, P, R) {
     const t0 = 0.1 + R() * 0.8, len = (0.06 + R() * 0.12) * h, px = lerp(a[0], b[0], t0), py = lerp(a[1], b[1], t0);
     const lean = (px - sx) / Math.max(1e-6, h) * 0.5;
     g.strokeStyle = R() < 0.55 ? rgba(ROCK.deep, 0.12 + R() * 0.14) : rgba(ROCK.top, 0.12 + R() * 0.14); g.lineWidth = lw * (0.9 + R() * 1.6);
-    g.beginPath(); g.moveTo(px, py); g.lineTo(px + lean * len, py + len); g.stroke();
+    // (`grain` on what draws the peak more finely — `false`, or a function of the peak's size that says `false`: that
+    // one lays the rock's planes itself, and these lines across them read as scratches. The numbers are drawn either
+    // way: the peak's form does not move)
+    if ((typeof detail?.grain === 'function' ? detail.grain(u) : detail?.grain) !== false) { g.beginPath(); g.moveTo(px, py); g.lineTo(px + lean * len, py + len); g.stroke(); }
   }
   // (drawn more finely, inside its own silhouette: the living map's detail)
   detail?.peak?.(g, { u, cx, w, h, sx, top, y, sag, L, Rr, ridge, rb, snow, n: Math.round(P.x * 1000) * 31 + Math.round(P.h * 1000) });

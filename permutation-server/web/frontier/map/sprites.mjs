@@ -1108,8 +1108,16 @@ export class SpriteArt {
       const img = t.river ? this.image('rivers', s.key, `${t.name}_${String(t.river).padStart(2, '0')}`)
         : this.image(siteGround(t) ? 'sites' : 'terrain', s.key, `${coded(t) ? RELIEF_GROUND[t.name] : t.name}_${t.v}`);
       if (!img) { polygon(g, hexPoints(t.x, t.y, 0), FLAT[t.name][0], null); return; }
-      draw(img, t);
-      if (lowProp(t)) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
+      // (`landCalm`: what lays the land's detail may give the sprite back with the small marks of its own top face
+      // painted out — `landCalm(img, {w, h, cx, cy, k, land}, hole)`: the sprite's size, the middle of its top face
+      // in it, its px a world px, the kind of land it is a picture of, and a round part about the middle to leave as
+      // it is (a site's cleared ground) — set with `landDetail`, whose signature is in the bitmap's key; unset by
+      // default: the sprite as it always was. Not a river's sprite)
+      const calm = !far && this.landCalm && !t.river ? this.landCalm(img, { w: s.w, h: s.h, cx: s.ax, cy: s.ay - TOP_LIFT / k, k: 1 / k, land: coded(t) ? RELIEF_GROUND[t.name] : t.name }, siteGround(t) ? RADIUS * 0.62 : 0) : null;
+      draw(calm ?? img, t);
+      // (`landOwnsLow`: what lays the land's detail lays these low things itself, finer — set with `landDetail`,
+      // whose signature is in the bitmap's key; unset by default: the sprite as it always was)
+      if (lowProp(t) && !this.landOwnsLow) { const low = this.image('props', s.key, `${t.name}_${t.v}`); if (low) draw(low, t); }
       // (a wood's floor lies on the ground: the shade under the crowns, each tree's own shadow)
       if (t.name === 'forest' && coded(t)) paintWoodFloor(g, t.x, t.y, RADIUS, woodAt(t), { ring: siteGround(t) });
       EDGE_DIRS.forEach(([dq, dr], e) => {
@@ -1170,7 +1178,9 @@ export class SpriteArt {
       // (what lies on the land besides: `landDetail(g, tiles, {use, muted, nameAt})`, set from outside — workstream 07,
       // living/detail/ground.mjs. Flat on the ground, so it is in the province's ground bitmap with the land use; its
       // signature `landDetailSig` is in that bitmap's key. Nothing is set by default: the land as it was)
-      this.landDetail?.(g, list, { use: this.luBy, muted: t => t.lv === L2, nameAt: chartName });
+      // (`kept`: `g` is a province's own bitmap, made once and kept — not the screen, painted with every frame;
+      // `paints`: whether a hex is land this picture paints)
+      this.landDetail?.(g, list, { use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, kept: g !== ctx });
     };
     // territory over the ground of one tile: the nation's wash, and its border where the realm ends
     const washOf = (t) => {
@@ -1350,7 +1360,7 @@ export class SpriteArt {
       // was made: `landOver(ctx, tiles, {made, use, muted, nameAt, passing})`, set from outside like `landDetail` —
       // workstream 07, living/detail/ground.mjs. Only in a picture that is kept, and not over the coarse stand-ins of
       // the opening's dive. Nothing is set by default)
-      if (!far && kept && !lo && !rush) this.landOver?.(ctx, tiles, { made: s.r / RADIUS, use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, passing });
+      if (!far && kept && !lo && !rush) this.landOver?.(ctx, tiles, { made: s.r / RADIUS, use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, passing });
       if (!far) between?.(ctx);
     }
     if (far === 'ground' || part === 'ground') return tiles.length;

@@ -61,8 +61,9 @@ const line = (g, pts, stroke, lw) => { g.beginPath(); pts.forEach(([px, py], i) 
 /**
  * What is drawn over the kit's own pictures, or null (the pictures as they are). A set of painters, each called
  * right after the kit has drawn the thing it names, with that thing's own geometry: `house`, `tower`, `keep`, `ring`,
- * `gate`, `tree`, `field`, `well`, `stall`, `hay`, `ground`, `annex`; and `village`, which may add what stands in a
- * village (`add(gy, fn)`: drawn in depth order with the houses). For the detail the living map lays on the board's
+ * `gate`, `tree`, `field`, `well`, `stall`, `hay`, `ground`, `annex`; `village`, which may add what stands in a
+ * village (`add(gy, fn)`: drawn in depth order with the houses); and `structure`, called by what draws with the kit
+ * a thing the kit has no piece for (map/structures.mjs). For the detail the living map lays on the board's
  * buildings (workstream 07, living/detail/): nothing of a village's layout is decided there, only how finely a thing
  * that is already there is drawn. `setVillageDetail(d)` sets it; every kept picture of a village is made anew.
  */
@@ -290,7 +291,9 @@ function kit(g, x, y, u, lw) {
     g.beginPath(); g.moveTo(hx - r, hy); g.quadraticCurveTo(hx - r * 0.9, hy - r * 1.8, hx, hy - r * 1.9); g.quadraticCurveTo(hx + r * 0.9, hy - r * 1.8, hx + r, hy); g.closePath(); g.fill(); g.stroke();
     D?.hay?.(g, { u, lw, hx, hy, r });
   };
-  return { P, Q, house, tower, keep, banner, ring, tree, field, well, stall, hay };
+  // (`detail`: what is drawn over the kit's own pictures, for one who draws with the kit a thing the kit has no piece
+  // for — map/structures.mjs: `detail.structure(kind, g, geometry)`. Null by default)
+  return { P, Q, house, tower, keep, banner, ring, tree, field, well, stall, hay, detail: D };
 }
 
 /**

@@ -39,7 +39,7 @@
 <body>
 <main>
 <h1>タイルと建物の細部・プレイヤーの置き方</h1>
-<p class="lead">2026-11-19 の依頼の結果です。写真はすべて、鍵を使わない見本の世界を 1440×900 の窓（画面の倍率 2）で開いて撮りました。状態は「実装済み・検証待ち」（検証役の確認はまだです）。</p>
+<p class="lead">2026-11-19 の依頼の結果です。写真はすべて、鍵を使わない見本の世界を 1440×900 の窓（画面の倍率 2）で開いて撮りました。状態は「実装済み・検証待ち」（検証役の確認はまだです）。独立の点検役による批評を 3 回受け、そのたびに直して撮り直しました（7 章）。下の「変更後」の写真は、3 回目の直しのあとのものです。</p>
 
 <div class="box">
 <p><b>頼まれたこと（原文）</b></p>
@@ -48,7 +48,7 @@
 
 <div class="box ask">
 <p><b>決めてほしいこと：プレイヤーの像の大きさ</b></p>
-<p>像の大きさは、2026-10-10 にあなたが「大きく」と決めたものです。今回、生きた地図を入れたときだけ、その 0.72 倍にしました（下の 4 章に、3 つの大きさを並べた写真があります）。どれにするかは、あなたが決めてください。番地の末尾に <code>&amp;figure=1</code>（2026-10-10 の大きさ）、<code>&amp;figure=0.6</code>（さらに小さく）を付けると、盤の上で見比べられます。</p>
+<p>像の大きさは、2026-10-10 にあなたが「大きく」と決めたものです。今回、生きた地図を入れたときだけ、その 0.55 倍にしました（4 章に、大きさを並べた写真があります）。はじめは 0.72 倍、次に 0.62 倍にしましたが、点検役が 2 回とも「まだ大きい」（1 回目「模型の村の外に立つ銅像に見える」、2 回目「家の 2 倍を超える」）と指摘したためです。いまは兵の駒の約 1.3 倍です。どれにするかは、あなたが決めてください。番地の末尾に <code>&amp;figure=1</code>（2026-10-10 の大きさ）、<code>&amp;figure=0.72</code> を付けると、盤の上で見比べられます。</p>
 </div>
 
 <h2>1. 見方</h2>
@@ -61,55 +61,106 @@
 <h2>2. いつもの距離（開いたときの見え方）</h2>
 <div class="pair">
 <figure><img src="shots/detail/13-before-default-view.jpg" alt="変更前の全体"><figcaption><b>変更前</b>（<code>detail=0&amp;figure=1</code>）。像は町の左、塔と同じ高さ。地面は 1 色に近く、山と森はなめらか。</figcaption></figure>
-<figure><img src="shots/detail/10-after-default-view.jpg" alt="変更後の全体"><figcaption><b>変更後</b>。像は町の右前に、石の台に乗って立つ。地面に草・花・石、山に尾根筋、畑に畝。</figcaption></figure>
-</div>
-<div class="pair">
-<figure><img src="shots/detail/15-before-default-twice.jpg" alt="変更前を 2 倍に拡大"><figcaption><b>変更前</b>。同じ場面を 2 倍に拡大。</figcaption></figure>
-<figure><img src="shots/detail/12-after-default-twice.jpg" alt="変更後を 2 倍に拡大"><figcaption><b>変更後</b>。同じ場面を 2 倍に拡大。</figcaption></figure>
+<figure><img src="shots/detail/10-after-default-view.jpg" alt="変更後の全体"><figcaption><b>変更後</b>。像は町の右前に、兵の駒と同じ暗い台に乗って立つ。草や花は場所ごとにまとまり、山には岩の面。</figcaption></figure>
 </div>
 <div class="pair">
 <figure><img src="shots/detail/14-before-default-pixels-town-and-player.jpg" alt="変更前、画面の画素どおり"><figcaption><b>変更前</b>。画面の 1 画素を 1 画素で写したもの。像（左）は畑と荷車に重なり、「軍勢は…」の札は像から離れた右にある。</figcaption></figure>
-<figure><img src="shots/detail/11-after-default-pixels-town-and-player.jpg" alt="変更後、画面の画素どおり"><figcaption><b>変更後</b>。像は台の上、札は像の足もとから右へ。屋根の段、窓、塔の石積み、庭の樽や薪が見える。</figcaption></figure>
+<figure><img src="shots/detail/11-after-default-pixels-town-and-player.jpg" alt="変更後、画面の画素どおり"><figcaption><b>変更後</b>。像は町の右前、畑の束より手前。屋根の段、窓、塔の石積みが見える。</figcaption></figure>
 </div>
+<div class="pair">
+<figure><img src="shots/detail/35-before-default-town-pixels.jpg" alt="変更前の町、いつもの距離"><figcaption><b>変更前</b>。確認用の世界の同じ場所（像は軍と出かけている）。</figcaption></figure>
+<figure><img src="shots/detail/25-after-default-town-pixels.jpg" alt="変更後の町、いつもの距離"><figcaption><b>変更後</b>。</figcaption></figure>
+</div>
+<div class="wide"><figure><img src="shots/detail/12-after-default-twice.jpg" alt="変更後の町を 2 倍に拡大"><figcaption><b>変更後</b>の町を、いつもの距離のまま 2 倍に拡大したもの。</figcaption></figure></div>
 
 <h2>3. いちばん寄ったとき（地図の画素をそのまま写したもの）</h2>
-<p class="note">地図が自分で描いた絵（傾ける前）を 1 画素＝ 1 画素で写しています。立っている物は、画面で見るより 1 割ほど縦長に写ります。左が変更前、右が変更後。確認用の世界（台本なし）で撮ったので、像は軍と一緒に出かけていて写っていません。</p>
+<p class="note">地図が自分で描いた絵（傾ける前）を 1 画素＝ 1 画素で写しています。立っている物は、画面で見るより 1 割ほど縦長に写ります。左が変更前、右が変更後（同じ場所・同じカメラ）。</p>
 <h3>町</h3>
 <div class="pair">
 <figure><img src="shots/detail/30-before-closest-town.jpg" alt="変更前の町"><figcaption><b>変更前</b>。家は「壁 2 面・屋根 1 面・暗い窓 1 つ」。</figcaption></figure>
-<figure><img src="shots/detail/20-after-closest-town.jpg" alt="変更後の町"><figcaption><b>変更後</b>。屋根の段と継ぎ目、枠つきの窓、戸と踏み石、石の土台、木組み、塔の石積み、柵の尖った先、庭の小物。</figcaption></figure>
+<figure><img src="shots/detail/20-after-closest-town.jpg" alt="変更後の町"><figcaption><b>変更後</b>。屋根の段、枠つきの窓、戸と踏み石、石の土台、木組み、塔の石積み、柵の尖った先。庭には家具だけ（腰掛け・つなぎ柵・低木）。</figcaption></figure>
 </div>
 <h3>草地</h3>
 <div class="pair">
-<figure><img src="shots/detail/31-before-closest-meadow.jpg" alt="変更前の草地"><figcaption><b>変更前</b>。176 px の絵を 2.2 倍に引き伸ばしていて、ぼける。</figcaption></figure>
-<figure><img src="shots/detail/21-after-closest-meadow.jpg" alt="変更後の草地"><figcaption><b>変更後</b>。地面の絵はそのまま（色と光の土台）。その上に、色のむら、草、花、石、茂みを画面の細かさで重ねた。</figcaption></figure>
+<figure><img src="shots/detail/31-before-closest-meadow.jpg" alt="変更前の草地"><figcaption><b>変更前</b>。176 px の絵を 2.2 倍に引き伸ばしていて、小物はぼけた点。</figcaption></figure>
+<figure><img src="shots/detail/21-after-closest-meadow.jpg" alt="変更後の草地"><figcaption><b>変更後</b>。地面の絵は色と光の土台として残し、絵の中のぼけた点はならした。その上に、草・花・石・茂みを画面の細かさで重ねた。草はマスの境をまたいで広がり、濃い所と開けた所がある。花はひとまとまりが 1 色。空き地の石の輪のまわりには置かない。見張り台と柵にも板目と屋根の段。</figcaption></figure>
 </div>
 <h3>丘と山</h3>
 <div class="pair">
 <figure><img src="shots/detail/32-before-closest-hills-and-mountain.jpg" alt="変更前の丘と山"><figcaption><b>変更前</b>。</figcaption></figure>
-<figure><img src="shots/detail/22-after-closest-hills-and-mountain.jpg" alt="変更後の丘と山"><figcaption><b>変更後</b>。山に尾根筋と岩の面、裾に草と石。丘の絵そのものは変えていない（ぼけたまま）。</figcaption></figure>
+<figure><img src="shots/detail/22-after-closest-hills-and-mountain.jpg" alt="変更後の丘と山"><figcaption><b>変更後</b>。山は支稜を「光の面」と「陰の面」で描いた（線は引かない）。丘の陰にある草と石は暗い。丘の絵そのものは変えていない。</figcaption></figure>
 </div>
 <h3>森・隣の町・湖</h3>
 <div class="pair">
 <figure><img src="shots/detail/33-before-closest-wood-and-town.jpg" alt="変更前の森と隣の町"><figcaption><b>変更前</b>。</figcaption></figure>
-<figure><img src="shots/detail/23-after-closest-wood-and-town.jpg" alt="変更後の森と隣の町"><figcaption><b>変更後</b>。モミに枝と葉先、広葉樹に葉のかたまり。隣の町の家にも窓と屋根の段。</figcaption></figure>
+<figure><img src="shots/detail/23-after-closest-wood-and-town.jpg" alt="変更後の森と隣の町"><figcaption><b>変更後</b>。広葉樹は丸みを残したまま、葉の明暗と縁の葉。モミは針の筆と裾の葉先。隣の町の家にも窓と屋根の段。</figcaption></figure>
 </div>
 <h3>畑・農場・鉱山</h3>
 <div class="pair">
-<figure><img src="shots/detail/34-before-closest-fields-and-mine.jpg" alt="変更前の畑と鉱山"><figcaption><b>変更前</b>。</figcaption></figure>
-<figure><img src="shots/detail/24-after-closest-fields-and-mine.jpg" alt="変更後の畑と鉱山"><figcaption><b>変更後</b>。畑に畝の作物と生け垣の葉、鉱山に枕木・鉱石・つるはし。三角の束（蔵の量を表す印）は前から同じ。</figcaption></figure>
+<figure><img src="shots/detail/34-before-closest-fields-and-mine.jpg" alt="変更前の畑と鉱山"><figcaption><b>変更前</b>。鉱山の入口は黒い四角。</figcaption></figure>
+<figure><img src="shots/detail/24-after-closest-fields-and-mine.jpg" alt="変更後の畑と鉱山"><figcaption><b>変更後</b>。畑に畝の作物と生け垣の葉。鉱山の入口は土手に埋め、奥へ暗くなる坑道と内側の枠、線路の枕木（鉱石や道具は描かない）。三角の束（蔵の量を表す印）は前から同じ。</figcaption></figure>
 </div>
+<h3>平原</h3>
+<div class="pair">
+<figure><img src="shots/detail/38-before-closest-plains.jpg" alt="変更前の平原"><figcaption><b>変更前</b>。</figcaption></figure>
+<figure><img src="shots/detail/36-after-closest-plains.jpg" alt="変更後の平原"><figcaption><b>変更後</b>。絵の中のぼけた点をならし、枯れ草のまとまり、枯れた低木、砂色の石を重ねた。地図の紙の縁（右上）には何も置かない。</figcaption></figure>
+</div>
+<h3>湖</h3>
+<div class="wide"><figure><img src="shots/detail/37-after-closest-water.jpg" alt="変更後の湖"><figcaption><b>変更後</b>。水面には何も足していない（白い光の筋は、水の絵がもともと持っているもの）。岸の草地に草と花。</figcaption></figure></div>
 
 <h2>4. プレイヤーの像</h2>
-<div class="wide"><figure><img src="shots/detail/40-player-three-sizes.jpg" alt="像の 3 つの大きさ"><figcaption>無地の台に、同じ町と像を 3 通り。左：2026-10-10 の大きさ（旗竿の右、草地の上の金の輪）。中：今回（0.72 倍、町の右前、石の台）。右：さらに小さい案（0.6 倍）。</figcaption></figure></div>
+<div class="pair">
+<figure><img src="shots/detail/39-before-closest-player-afield.jpg" alt="変更前、出先の像"><figcaption><b>変更前</b>（出先。軍の先頭）。草地の上に金の輪。兵の駒の 2 倍あまり。</figcaption></figure>
+<figure><img src="shots/detail/26-after-closest-player-afield.jpg" alt="変更後、出先の像"><figcaption><b>変更後</b>。0.55 倍、兵の駒と同じ暗い台に金の縁、暗い縁取り。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/39b-before-default-player-afield.jpg" alt="変更前、出先の像、いつもの距離"><figcaption><b>変更前</b>。いつもの距離。</figcaption></figure>
+<figure><img src="shots/detail/27-after-default-player-afield.jpg" alt="変更後、出先の像、いつもの距離"><figcaption><b>変更後</b>。いつもの距離。</figcaption></figure>
+</div>
+<div class="wide"><figure><img src="shots/detail/29-after-closest-player-at-home.jpg" alt="変更後、自分の町の前の像"><figcaption><b>変更後</b>、自分の町の右前（いちばん寄ったとき）。畑の束は像の頭の上にあり、重ならない。</figcaption></figure></div>
+<div class="wide"><figure><img src="shots/detail/40-player-three-sizes.jpg" alt="像の 3 つの大きさ"><figcaption>無地の台に、同じ町と像を 3 通り。左：2026-10-10 の大きさ（旗竿の右、草地の上の金の輪）。中：はじめの案（0.72 倍）。右：今回（0.55 倍）。中と右は、町の右前・畑の束の下・暗い台・暗い縁取り。</figcaption></figure></div>
 <div class="three">
 <figure><img src="shots/detail/41-player-size-of-2026-10-10.jpg" alt="2026-10-10 の大きさ"><figcaption><b>2026-10-10 の大きさ</b>。塔と同じ高さ。</figcaption></figure>
-<figure><img src="shots/detail/42-player-living-map.jpg" alt="今回の大きさ"><figcaption><b>今回（0.72 倍）</b>。大きな家より少し高く、塔より低い。</figcaption></figure>
-<figure><img src="shots/detail/43-player-smaller.jpg" alt="さらに小さい案"><figcaption><b>0.6 倍</b>。右半分に写っているのは、後ろの実際の画面。</figcaption></figure>
+<figure><img src="shots/detail/43-player-first-try-0.72.jpg" alt="はじめの案"><figcaption><b>はじめの案（0.72 倍）</b>。</figcaption></figure>
+<figure><img src="shots/detail/42-player-living-map.jpg" alt="今回の大きさ"><figcaption><b>今回（0.55 倍）</b>。</figcaption></figure>
 </div>
-<p>変えたこと：大きさ（0.72 倍）、足もと（町の石の色の台・金の縁・右下に落ちる影）、立つ場所（町の右前。今までの第一は旗竿の右で、工房があるとその向こうの遠い草地になった）、札（「軍勢は…」を像の足もとから右へ伸ばし、像の体には札を置かない）。進軍中の像も同じ倍率です。</p>
+<p>変えたこと：大きさ（0.55 倍。兵の駒の約 1.3 倍）、足もと（兵の駒と同じ暗い丸い台・金の縁・右下に落ちる影）、縁取り（兵の駒と同じく暗い縁）、立つ場所（町の右前、畑の束より手前）、札（「軍勢は…」を像の足もとから右へ伸ばし、像の体には札を置かない）。進軍中の像も同じです。</p>
 
-<h2>5. どう作ったか（公開プロジェクトから採った考え方）</h2>
+<h2>5. 見本台（盤より大きく、1 つずつ）</h2>
+<h3>山と木</h3>
+<div class="pair">
+<figure><img src="shots/detail/46-relief-as-it-was.jpg" alt="山、今まで"><figcaption><b>今まで</b>。</figcaption></figure>
+<figure><img src="shots/detail/45-relief-with-detail.jpg" alt="山、細部あり"><figcaption><b>細部あり</b>。支稜の面、稜線、くっきりした雪の縁、裾の草と石。面の上の細い線は引かない。</figcaption></figure>
+</div>
+<div class="wide"><figure><img src="shots/detail/45a-massif-with-detail-pixels.jpg" alt="山 1 つ、画素どおり"><figcaption><b>細部あり</b>の山を 1 つ、描いた画素のまま。</figcaption></figure></div>
+<div class="pair">
+<figure><img src="shots/detail/46c-crowns-as-they-were.jpg" alt="広葉樹、今まで"><figcaption><b>今まで</b>。</figcaption></figure>
+<figure><img src="shots/detail/45c-crowns-with-detail.jpg" alt="広葉樹、細部あり"><figcaption><b>細部あり</b>。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/46b-firs-as-they-were.jpg" alt="モミ、今まで"><figcaption><b>今まで</b>。</figcaption></figure>
+<figure><img src="shots/detail/45b-firs-with-detail.jpg" alt="モミ、細部あり"><figcaption><b>細部あり</b>。</figcaption></figure>
+</div>
+<h3>小物（盤の 2 倍の大きさ）</h3>
+<div class="pair">
+<figure><img src="shots/detail/44a-things-close-upper.jpg" alt="小物の上半分"><figcaption>上から：草むら、枯れ草、シダ、花 5 種（白・黄・桃・青・橙）。種類ごとに 16 通り（写真は左の 8 通り）。</figcaption></figure>
+<figure><img src="shots/detail/44b-things-close-lower.jpg" alt="小物の下半分"><figcaption>上から：石、砂色の石（平原）、茂み、枯れた低木（平原）、土の見えた所、倒木（切り口なし）、キノコ、睡蓮の葉。品物や道具は無い。</figcaption></figure>
+</div>
+<h3>建物</h3>
+<div class="pair">
+<figure><img src="shots/detail/48a-town-close.jpg" alt="町"><figcaption>町（すべての付属の建物つき）。庭の家具：腰掛け、つなぎ柵、低木、伐採場の切り株。丸太の山・石材・荷車の鉱石・干し草は、前からある地図の絵。</figcaption></figure>
+<figure><img src="shots/detail/48b-city-close.jpg" alt="都市"><figcaption>都市。城壁と塔の石積み、砦の窓。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/48-tiers.jpg" alt="村の 4 段階"><figcaption>村の 4 段階（集落・町・都市・城塞）。</figcaption></figure>
+<figure><img src="shots/detail/47-structures-with-detail-above.jpg" alt="倉・見張り台・柵・砦"><figcaption>倉・見張り台・柵・砦・荷車。上の段が細部あり、下の段が今まで。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/47b-structures-as-they-were-close.jpg" alt="見張り台・柵・砦、今まで"><figcaption><b>今まで</b>。</figcaption></figure>
+<figure><img src="shots/detail/47a-structures-with-detail-close.jpg" alt="見張り台・柵・砦、細部あり"><figcaption><b>細部あり</b>。見張り台の脚の光・床板・屋根の段、柵の杭の木目と門の板、砦の石垣の継ぎ目。</figcaption></figure>
+</div>
+
+<h2>6. どう作ったか（公開プロジェクトから採った考え方）</h2>
 <table>
 <tr><th>題</th><th>読んだもの</th><th>採ったこと</th></tr>
 <tr><td>地面</td><td>redblobgames/mapgen2・mapgen4（Apache-2.0）、Azgaar/Fantasy-Map-Generator、wesnoth（GPL-2.0）</td><td>絵を色の土台に残し、雑音の模様を重ねる。小物は間隔を保った点に置き、足もとの順に描く。絵は少数の使い回し。場所の番号から決める（毎回同じ）</td></tr>
@@ -118,12 +169,48 @@
 </table>
 <p>コードも絵も写していません。ライブラリも素材も足していません（承認の要る導入はありません）。くわしい比較は記録（<code>DETAIL.ja.md</code>）にあります。</p>
 
-<h2>6. 分かっている限界</h2>
+<h2>7. 批評と直し</h2>
+<p>実装した本人ではない点検役（別の Claude。コードも記録も見せず、写真だけを渡しました。毎回、前の回を知らない新しい点検役です）に 3 回見てもらいました。点検役の判定は、品質の保証ではありません。指摘と、それにどう応えたかを書きます。</p>
+<h3>1 回目</h3>
+<p>判定：地面＝一部達成、建物＝達成、像＝未達成。</p>
+<table>
+<tr><th>指摘</th><th>直し</th></tr>
+<tr><td>畑の束が像の頭の上に描かれ、角に見える</td><td>像を束より手前に立たせる</td></tr>
+<tr><td>台が盤より平たい。兵の 1.6 倍で塔と同じ高さ。縁が無い</td><td>台の丸さを盤に合わせ、0.72 → 0.62 倍、暗い縁取り</td></tr>
+<tr><td>「軍勢は…」の札が像の説明に見える</td><td>札を像の足もとから右へ。像の体には置かない</td></tr>
+<tr><td>山の面に長い斜めの線（ナイフの傷）</td><td>線をやめ、面で描く</td></tr>
+<tr><td>くっきりした小物の下に、古いぼけた点。陰の石と茂みが明るいまま</td><td>地面の絵の低い小物を焼き込ませない。陰では暗く</td></tr>
+<tr><td>丘に等間隔の白い石。湖のさざ波が顔に見える。小枝が骨、桃色の石が卵、茂みがキャベツ</td><td>石を土地の色に寄せて 1 つずつ。さざ波・小枝・桃色の石をやめた</td></tr>
+<tr><td>樽・丸太の山・袋・鉱石・つるはし（記録に無い蓄えや仕事に見える）</td><td>品物と道具をすべて外した（家具だけ）</td></tr>
+<tr><td>見張り台の柱が消えた。鉱山の入口が黒い四角。屋根がレンガ、畝が編み物</td><td>土台には石積みの段だけ。坑道と内側の枠。継ぎ目を薄く</td></tr>
+</table>
+<h3>2 回目</h3>
+<p>判定（寄ったとき／いつもの距離）：地面＝一部／一部、建物＝一部／未達成（違いが見えない）、像＝一部／一部。「丘・山・モミ・町は出せる。草地・平原・像は出せない」。</p>
+<table>
+<tr><th>指摘</th><th>直し</th></tr>
+<tr><td>像が家の上にそびえる。台が画面でいちばん明るい。陰影が柔らかい</td><td>0.62 → 0.55 倍。兵と同じ暗い台。縁取りを太く。陰影は絵のままで、直していません（8 章）</td></tr>
+<tr><td>草が等間隔で壁紙のよう。草の絨毯がマスの縁で止まる。草が戸口と同じ高さ</td><td>世界に固定した点の表から置き、マスの境をまたぐ。濃淡を大小 2 枚に。草を短く</td></tr>
+<tr><td>平原と草地で、新しい草の下に古いぼけた点</td><td>草地と平原のタイルの絵の中の点をならす</td></tr>
+<tr><td>白い花の同じ絵が 20 回ほど。陰の中の橙の花が明るい</td><td>花を 5 種類に。深い陰には花を置かない</td></tr>
+<tr><td>地図の紙の縁に草。平原に緑の茂み（キャベツ）</td><td>縁・岸・別の土地との境に空き。平原は枯れた低木</td></tr>
+<tr><td>水桶が道に置かれた箱に見える。倒木に切り口（仕事に見える）</td><td>水桶をやめた。切り口のない朽ちた幹</td></tr>
+<tr><td>塔の石積みがレンガ、広葉樹がレタス、ぶどうの列が鎖、煙突に同じ白い箱</td><td>塔は薄い段と少しの継ぎ目。木の縁の丸は外側だけ。畝は途切れた列。煙突は細く石の色</td></tr>
+<tr><td>山の陰の面にひっかき傷。鉱山の入口が草地に立つ戸の枠</td><td>山の細い線を引かせない。入口を土手に埋めた</td></tr>
+<tr><td>見張り台・柵・砦がほとんど変わっていない</td><td>床板・屋根の段・杭の木目・門の板と鋲・石垣の継ぎ目</td></tr>
+<tr><td>いつもの距離では、建物の違いが見えない</td><td>小さい段階でも段の影を濃くした。それでも違いは小さいです（8 章）</td></tr>
+</table>
+<h3>3 回目</h3>
+<!-- ROUND3 -->
+
+<h2>8. 分かっている限界</h2>
 <div class="box no">
 <ul>
-<li>地面の絵そのもの（1 マス 176 px）と丘の絵は、寄るとぼけたままです。上に細かい小物が乗るので目立ちにくくなりましたが、絵を作り直したわけではありません。</li>
+<li>地面の絵そのもの（1 マス 176 px）は、寄るとぼけたままです。草地と平原は、絵の中の点をならしてから細かい小物を乗せました。丘は、起伏を残すためにならしていないので、絵に描き込まれた点がぼけたまま残ります。絵を作り直したわけではありません。</li>
 <li>野営地・自由都市・遺物・道しるべの絵は変えていません（寄るとぼけます）。新しい素材が要ります。</li>
-<li>プレイヤーの像の絵は、いちばん寄ると引き伸ばされて柔らかく見えます。</li>
+<li>プレイヤーの像の絵は、3D から描き出した柔らかい陰影のままです（兵の駒のような平らな塗りにするには、絵を作り直す必要があります）。いちばん寄ると引き伸ばされて柔らかく見えます。</li>
+<li>いつもの距離では、建物の細部は 1〜2 画素で、変更前との違いは小さいです。はっきり違うのは、寄ったときです。</li>
+<li>前からある地図の絵のうち、品物や活動に見える物（伐採場の丸太、石切り場の石材、鉱山の荷車の鉱石、干し草、倉の木箱、工房の火の色と煙）は、そのままです。今回足した細部には、品物も道具もありません。</li>
+<li>「同じ問題の直しは 3 回まで」に達したもの：像の大きさと台、草花の散らし方。この先は、あなたの判断（像の大きさ）か、新しい素材（地面の絵・像の絵）が要ります。</li>
 <li>とても大きな窓（地図が絵を取っておける上限を超える窓）では、「寄ったときの重ね描き」は働きません（焼き込んだ分だけ見えます）。</li>
 <li>検証役（Codex）の確認はまだです。</li>
 </ul>

@@ -6,16 +6,16 @@
 
 ## 1. 機械で確かめられること
 
-| # | 何を | コマンド | 期待する結果（2026-11-19、コードは `b372549bd` 時点。そのあとの commit は記録だけ） |
+| # | 何を | コマンド | 期待する結果（2026-11-19、細部の作業のあと） |
 |---|---|---|---|
-| 1 | CI と同じ組 | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'` | 754 件合格、失敗 0 |
-| 2 | 生きた層の試験 | `node --test permutation-gateway/test/web-frontier-living-*.test.mjs` | 7 本・61 件合格 |
+| 1 | CI と同じ組 | `scripts/ci/node-keyfree.sh permutation-gateway 'test/web-*.test.mjs'` | 786 件合格、失敗 0（細部の作業の前は 754 件） |
+| 2 | 生きた層の試験 | `node --test permutation-gateway/test/web-frontier-living-*.test.mjs` | 11 本・97 件合格（細部の作業の前は 7 本・61 件）。うち `web-frontier-living-figure-place.test.mjs`（4 件）は `people/onboard.mjs` を読むので、CI の組には入らない（4 番の組に入る） |
 | 3 | 鍵の台帳 | `node scripts/ci/scan-node-key-tests.mjs --check` | 終了コード 0。「19 reviewed and runnable」。stale の行が無い |
-| 4 | 除外された試験（1 本ずつ、番人つき） | `node permutation-gateway/screens/livingmap/run-conservative.mjs --known workstreams/07-player-experience/living-map/data/base-conservative.json` | 172 本：163 合格、9 失敗（9 本とも基準で落ちる、鍵を使う試験）。終了コード 0 |
+| 4 | 除外された試験（1 本ずつ、番人つき） | `node permutation-gateway/screens/livingmap/run-conservative.mjs --known workstreams/07-player-experience/living-map/data/base-conservative.json` | 173 本：164 合格、9 失敗（9 本とも基準で落ちる、鍵を使う試験。「0 not in --known」）。終了コード 0。細部の作業の前は 172 本（1 本は今回足した `web-frontier-living-figure-place.test.mjs`） |
 | 5 | 見本の台本 | `cd permutation-gateway/screens && node --import ./codex/no-key-node.mjs --test livingmap/director.check.mjs` | 2 件合格（開幕の順番／開幕のあとの周期） |
 | 6 | 入れなければ何も変わらない | `?living=1` なしでページを開き、ネットワークの記録を見る | `/frontier/living/` への要求が 0 |
 
-点検済みリスト（`scripts/ci/node-key-reviewed.txt`）は、この作業で 12 行を付け直した（最後は「seventh」：`people/units.mjs` の、待ちの区画の描き方）。各行の先頭の「living-map delta review」に、読む範囲で何が変わったかを書いてある。差分そのものを読んで、鍵・署名・ウォレット・保存・通信の経路が増えていないことを確かめてほしい。
+点検済みリスト（`scripts/ci/node-key-reviewed.txt`）は、この作業で 12 行を付け直した（「seventh」：`people/units.mjs` の、待ちの区画の描き方。「eighth」：細部の継ぎ目。7 行。`map/` の 7 ファイルと `people/onboard.mjs` に、既定では働かない描き方の継ぎ目を足した。「ninth」：点検のあとの直し。同じ 7 行。`map/sprites.mjs` の `landOwnsLow`・`landCalm`・`paints`・`kept`、`people/onboard.mjs` の持ち込みの場所と `setCharacterEdge`、`people/leader-motion.mjs` の `paintLeaderMotion` の引数 `edge`、`map/marcher.mjs` の `setMarcherEdge`、`map/village.mjs` の道具が持ち出す `detail`、`map/structures.mjs` の `detail.structure` の呼び出し、`map/relief.mjs` の `grain`。行ごとに、その試験が読む分だけを書いてある）。各行の先頭の「living-map delta review」に、読む範囲で何が変わったかを書いてある。差分そのものを読んで、鍵・署名・ウォレット・保存・通信の経路が増えていないことを確かめてほしい。
 
 ## 2. 画面で確かめること
 
@@ -47,14 +47,16 @@ node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage h
 
 | # | 何を | やり方 | 期待する結果 |
 |---|---|---|---|
-| 20 | 入れなければ出ない | `?living=1` なしで開く | `__wyllsMap.art.landDetail` と `landOver` が `undefined`。`/frontier/living/` への要求が 0 |
-| 21 | 細部の切り替え | 番地の末尾に `&detail=0`／`&detail=soft`／なし | `detail=0`：今までの絵（屋根は 1 面、地面に小物なし、像は 2026-10-10 の場所の順）。`soft`：小物はあるが、寄るとぼける。なし：寄っても小物がくっきり |
-| 22 | 寄ったときの重ね描き | `L.timeOver()` のあと地図を動かし、`L.timeOver.log` | 1 行が `[ミリ秒, 置いた数, 1 世界 px あたりの画素, 絵の幅, 移動中か]`。止まっているときは毎回。この Mac では、約 1,500 個で 0.4〜0.6 ms、新しい細かさの最初の回だけ 5〜6 ms |
-| 23 | 地図の画素 | `await L.crop(2.2, 150, 110, {oy: 230})`（草地）、`(2.2, 20, 0, {oy: 230})`（町）、`(2.2, -235, -40, {oy: 230})`（丘と山）。`L.uncrop()` で戻す | 写真 `shots/detail/21`・`20`・`22` と同じ絵（軍や荷車は時刻で違う） |
-| 24 | 小物は記録を表さない | `L.lab('things')` と盤 | 草・花・石・茂み・枯れ草・シダ・キノコ・倒木・さざ波・浮き葉だけ。村・畑・道・川・野営地のマスに小物が無い。束（三角）は畑の細部ではなく、蔵の印（前から同じ場所・同じ数） |
-| 25 | 山と木 | `L.lab('relief', {u: 200})` と `L.lab('relief', {u: 200, detail: false})` | 写真 `45`・`46` |
-| 26 | 像の大きさと台 | `L.lab('figure')`。盤では、開いて 1 分以内に町の右前 | 写真 `40`〜`43`。盤では像が石の台（金の縁）に立ち、「軍勢は…」の札が像の足もとから右へ伸び、像に掛からない（写真 `11`） |
-| 27 | 像の大きさの比較 | 番地の末尾に `&figure=1`／`&figure=0.6` | 像だけが大きく／小さくなる。`figure=1` でも台と場所は生きた地図のもの（`detail=0` を足すと 2026-10-10 のまま） |
+| 20 | 入れなければ出ない | `?living=1` なしで開く | `__wyllsMap.art.landDetail`・`landOver`・`landOwnsLow`・`landCalm` が `undefined`。`/frontier/living/` への要求が 0 |
+| 21 | 細部の切り替え | 番地の末尾に `&detail=0`／`&detail=soft`／なし | `detail=0`：今までの絵（屋根は 1 面、地面の小物はぼけた点、像は 2026-10-10 の場所の順）。`soft`：小物はあるが、寄るとぼける（写真 `28`）。なし：寄っても小物がくっきり |
+| 22 | 寄ったときの重ね描き | `L.timeOver()` のあと地図を動かし、`L.timeOver.log` | 1 行が `[ミリ秒, 置いた数, 1 世界 px あたりの画素, 絵の幅, 移動中か]`。止まっているときは毎回。この Mac では、約 750〜1,230 個で 0.3〜0.6 ms（その細かさの絵の表を初めて作る 1 回だけ 6〜7 ms） |
+| 22b | 焼き込み | `L.timeBake()` のあと数秒待ち、`L.timeBake.log` | 1 行が `[ミリ秒, 置いた数, 1 世界 px あたりの画素, マスの数, 州の絵か]`。この Mac では、州の絵（最後の値が `true` の行）1 枚につき 4.5〜9.5 ms・中央値 6.1 ms（小物 195〜795 個）。最後の値が `false` の行（毎コマの画面）は 0 ms（何も描かない） |
+| 23 | 地図の画素 | `await L.crop(2.2, 185, 110, {oy: 230})`（草地）、`(2.2, 0, 0, {oy: 230})`（町）、`(2.2, -250, 30, {oy: 230})`（丘と山）、`(2.2, -85, 140, …)`（森と隣町）、`(2.2, -135, 20, …)`（畑と鉱山）、`(2.2, 250, -140, …)`（平原）、`(2.2, 325, 125, …)`（湖）。`L.uncrop()` で戻す | 写真 `shots/detail/21`・`20`・`22`・`23`・`24`・`36`・`37` と同じ絵（軍や荷車は時刻で違う）。`&detail=0&figure=1` で同じ式なら、写真 `31`・`30`・`32`・`33`・`34`・`38` |
+| 24 | 小物は記録を表さない | `L.lab('things', {u: 9})` と盤 | 草むら・枯れ草・シダ・花 5 種（白・黄・桃・青・橙）・石・砂色の石・茂み・枯れた低木・土の見えた所・倒木（切り口なし）・キノコ・睡蓮の葉だけ（写真 `44`・`44a`・`44b`）。村・畑・道・川・野営地のマスに小物が無い。空き地の石の輪のまわり、地図の紙の縁、岸、別の土地との境にも無い。同じ土地が続く所では、草の広がりがマスの境で切れない（写真 `21`・`36`）。束（三角）は畑の細部ではなく、蔵の印（前から同じ場所・同じ数）。水面の白い筋は水の絵のもの（`&detail=0` でも同じ場所にある） |
+| 24b | 品物と道具が無い | `L.lab('tiers', {u: 340})`、`L.lab('structures', {u: 340})` | 庭に足されているのは腰掛け・つなぎ柵・低木・切り株だけ。屋台の台は空。見張り台の石の土台に戸や窓が無い。見張り台・柵・砦に足されているのは、脚の光・床板・屋根の段・杭の木目・門の板と鋲・石垣の継ぎ目だけ（写真 `47`・`47a`・`47b`・`48`）。丸太の山・石材・荷車の鉱石・干し草・倉の木箱は、前からある地図の絵（`detail: false` でも出る） |
+| 25 | 山と木 | `L.lab('relief', {u: 200})` と `L.lab('relief', {u: 200, detail: false})` | 写真 `45`（`45a`・`45b`・`45c`）と `46`（`46b`・`46c`）。山と広葉樹の細部に線が無い。細部ありの山には、山の描き手の細い線（`46` に見える斜めの線）も無い |
+| 26 | 像の大きさと台 | `L.lab('figure')`。盤では、開いて 1 分以内に町の右前 | 写真 `40`〜`43`（左から 2026-10-10 の大きさ・0.72 倍・0.55 倍）。盤では像が、兵の駒と同じ暗い丸い台（金の縁）に立ち、暗い縁取りがあり、畑の束は像の頭より上にあって重ならない（写真 `29`・`11`）。「軍勢は…」の札は像の足もとから右へ伸び、像に掛からない |
+| 27 | 像の大きさの比較 | 番地の末尾に `&figure=1`／`&figure=0.72` | 像だけが大きくなる。`figure=1` でも台と場所は生きた地図のもの（`detail=0` を足すと 2026-10-10 のまま） |
 
 ## 3. 実装者が確かめられていないこと
 

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hash32, rng, noiseTile, poisson } from '../../permutation-server/web/frontier/living/detail/noise.mjs';
-import { FIGURE, FIGURE_PLACES, PLINTH, figureGround, figureShare } from '../../permutation-server/web/frontier/living/detail/figure.mjs';
+import { EDGE, FIGURE, FIGURE_PLACES, PLINTH, SHEAF, figureEdge, figureGround, figurePlaces, figureShare } from '../../permutation-server/web/frontier/living/detail/figure.mjs';
 
 test('a hash is the same for the same three numbers and differs for near ones', () => {
   assert.equal(hash32(3, -7, 11), hash32(3, -7, 11));
@@ -73,6 +73,66 @@ test('the figure\'s size: the living map\'s own share unless the address asks fo
 test('at home the figure stands before the town first, and the gate road\'s foot is never asked for by number', () => {
   assert.deepEqual([...FIGURE_PLACES], [2, 3, 0, 1]);
   assert.ok(!FIGURE_PLACES.includes(4));
+});
+
+test('before the town the figure stands below the sheaves of a field of the town\'s own: its head never reaches them', () => {
+  const spots = [[1.2, 0.1], [-1.2, 0.1], [1.5, 1.0], [-1.5, 1.0], [0, 1.4]], body = { up: 0.8, half: 0.2 }, scale = 1.65;
+  // no fields: the usual places before the town, as they are
+  assert.deepEqual(figurePlaces(spots, [], body, scale), [[1.5, 1.0], [-1.5, 1.0]]);
+  // a field in the right-hand figure's column, behind it: the figure stands as far down as it takes for its head to
+  // be clear of the sheaves; the other side has no field and is as it was
+  const fields = [[1.6, 0.6, 0.4]];
+  const [right, left] = figurePlaces(spots, fields, body, scale);
+  assert.equal(right[0], 1.5);
+  assert.ok(Math.abs(right[1] - (0.6 + SHEAF.below * scale + SHEAF.room + body.up)) < 1e-9);
+  assert.ok(right[1] - body.up > 0.6 + SHEAF.below * scale, 'its head is below the sheaves');
+  assert.deepEqual(left, [-1.5, 1.0]);
+  // a field far to the side or before the figure moves nothing, and a place is never moved up the board
+  for (const f of [[3.2, 0.6, 0.4], [1.6, 1.6, 0.4], [1.6, -2, 0.4]]) assert.deepEqual(figurePlaces(spots, [f], body, scale)[0], [1.5, 1.0], JSON.stringify(f));
+  // what is not given gives nothing; a field that is no field is left out
+  assert.deepEqual(figurePlaces(null), []);
+  assert.deepEqual(figurePlaces([[0, 0]], fields, body, 1), []);
+  assert.deepEqual(figurePlaces(spots, [[NaN, 0, 1], 'x', [1.6]], body, scale), [[1.5, 1.0], [-1.5, 1.0]]);
+  assert.ok(SHEAF.below > 0 && SHEAF.room > 0);
+});
+
+test('a dark edge about the figure: its own silhouette laid eight times about its place, the edge\'s width off it', () => {
+  const had = globalThis.OffscreenCanvas, made = [];
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) { this.width = w; this.height = h; this.calls = []; made.push(this); }
+    getContext() { const cv = this; return { set globalCompositeOperation(v) { cv.calls.push(['op', v]); }, set fillStyle(v) { cv.calls.push(['colour', v]); }, clearRect() {}, drawImage: (...a) => cv.calls.push(['draw', ...a]), fillRect: (...a) => cv.calls.push(['rect', ...a]) }; }
+  };
+  try {
+    const drawn = [], ctx = { drawImage: (...a) => drawn.push(a) }, image = {};
+    assert.equal(figureEdge(ctx, image, 512, 256, -40, -90, 100, 200), true);
+    assert.equal(drawn.length, 8);
+    const d = Math.max(EDGE.min, Math.min(EDGE.max, 200 * EDGE.share)) * (100 / 200);
+    for (const [cv, x, y, w, h] of drawn) {
+      assert.equal(cv, made[0]); assert.equal(w, 100); assert.equal(h, 100);
+      assert.ok(Math.abs(Math.hypot(x + 40, y + 90) - d) < d * 0.02 + 1e-9, 'the edge\'s width off the figure\'s place');
+    }
+    // the silhouette: the frame that is about to be drawn, then the edge's colour kept only where the frame is
+    const calls = made[0].calls, iDraw = calls.findIndex(c => c[0] === 'draw'), iIn = calls.findIndex(c => c[0] === 'op' && c[1] === 'source-in');
+    assert.ok(iDraw >= 0 && iIn > iDraw);
+    assert.deepEqual(calls[iDraw].slice(1, 6), [image, 512, 0, 256, 256]);
+    assert.ok(calls.some(c => c[0] === 'colour' && c[1] === EDGE.colour));
+    // on the device the edge is never thinner than EDGE.min nor wider than EDGE.max, whatever the figure's size
+    for (const px of [40, 200, 900]) {
+      drawn.length = 0;
+      figureEdge(ctx, image, 0, 256, 0, 0, px, px);
+      const reach = Math.max(...drawn.map(([, x, y]) => Math.hypot(x, y)));
+      assert.ok(reach >= EDGE.min - 1e-9 && reach <= EDGE.max + 1e-9, `${px} px: an edge of ${reach}`);
+    }
+    // nothing where it cannot be laid: no image, a figure of a few px, a context that cannot draw
+    drawn.length = 0;
+    assert.equal(figureEdge(ctx, null, 0, 256, 0, 0, 100, 200), false);
+    assert.equal(figureEdge(ctx, image, 0, 256, 0, 0, 100, 6), false);
+    assert.equal(figureEdge({}, image, 0, 256, 0, 0, 100, 200), false);
+    assert.equal(drawn.length, 0);
+    assert.ok(/^rgba\(/.test(EDGE.colour) && !/^rgba\(0,\s*0,\s*0/.test(EDGE.colour), 'a dark of the board\'s shadows, not black');
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
 });
 
 test('under the figure: a shadow, a plinth with the rim of whose it is, the dark at the feet — and nothing else is touched', () => {

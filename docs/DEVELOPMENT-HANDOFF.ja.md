@@ -65,7 +65,7 @@ Eternum UX 調査の提案を採用する前に、次を確認する。
 
 - 依頼（オーナー、2026-11-18）：UI/UX を改めて上げる。最初に完成品質の見本を作る主役は「生きた文明の地図」（動くものはすべて記録にある事実。寄ると暮らし、引くと戦況）。確認の節目は 2 回（①監査と見本ができたとき、②全画面へ広げる前）。
 - ブランチ：`design/living-map`（基準は main `f85dbf88a`。作業ツリーは `outputs/.claude/worktrees/living-map`）。**push・PR・マージはしていない。** main はその後 140 commit 進んでおり（2026-11-19 朝の時点で `efad187b6`）、両方で変わったファイルは 4 つ（`web/frontier/app.mjs`、`map/fmap.mjs`、`lang/en-frontier-play.mjs`、`scripts/ci/node-key-reviewed.txt`）。作業ツリーに触れない試し（`git merge-tree`）では、衝突するのは点検済みリストだけで、ほかの 3 つは自動で合わさる。取り込みは節目①のあとの最初の作業として行い、点検済みリストを付け直して、全体を「検証待ち」に戻す。
-- 記録：`workstreams/07-player-experience/living-map/`（README＝単位と状態・確かめ方、AUDIT＝実地の監査、CRITIQUE＝批評 3 周の記録と写真、RENDERER-DECISION＝描画方式の決定、DISCREPANCIES＝資料とコードの食い違い 57 件、PLAN＝計画第 2 版と変更点、VERIFY＝検証役が流し直す手順、FIRST-LOOK-SHEET＝初めて見る人に見せる用紙、CHECKPOINT-1＝節目①の資料）。
+- 記録：`workstreams/07-player-experience/living-map/`（README＝単位と状態・確かめ方、AUDIT＝実地の監査、CRITIQUE＝批評 3 周の記録と写真、RENDERER-DECISION＝描画方式の決定、DISCREPANCIES＝資料とコードの食い違い 62 件、DETAIL＝タイル・建物の細部とプレイヤーの像（批評 3 回の記録つき）、PLAN＝計画第 2 版と変更点、VERIFY＝検証役が流し直す手順、FIRST-LOOK-SHEET＝初めて見る人に見せる用紙、CHECKPOINT-1＝節目①の資料）。
 - 状態：すべて「実装済み・検証待ち」。実装者（Claude Code）は、鍵を使わない見本の世界とアプリ内ブラウザで確かめた。Codex の検証はまだ。
 - 入れ方：`?living=1` をつけたときだけ `web/frontier/living/` を読み込む（`app.mjs` の 1 か所）。つけなければ、新しいフォルダへの要求は 0 で、地図は今までどおり。既存の描き手に入れた継ぎ目は README の「継ぎ目」の一覧にある（どれも、生きた層が入れたときだけ働く）。
 - 見本：`node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage holding --live --turn 30 --script --s1 --query living=1`（`permutation-gateway/screens` で）。`http://127.0.0.1:41766/` の入口から開く（入口のリンクは、立ち上げごとの新しい番地 `lm-….localhost` で世界を開く。見本の世界は立ち上げ直しても季節とウォレットが同じなので、同じ番地で開くと前回の進軍の記録が盤に出た）。鍵は作らない。命令は台本が世界の側から入れる。
@@ -76,10 +76,12 @@ Eternum UX 調査の提案を採用する前に、次を確認する。
 - 残したもの：英語の辞書（`lang/en-frontier-play.mjs`）の「出陣 · ターン {0} に到着」は、使わなくなった（出発の数秒だけの札をやめたため）。辞書を次に触るときに一緒に消す（辞書を変えると、点検済みリストの付け直しが 12 行要る）。
 - 未着手・了承待ち：自動の画面試験と動画（導入済みの Chromium を起動する了承が要る）、引いたときの戦況、建物ごとの絵、倉の中身の段、国境の線の種類、寄り引きの切り替えの引っかかり（42〜50 ms）、CC0 の録音との聞き比べ。
 - **タイルと建物の細部・プレイヤーの置き方（2026-11-19 の依頼）**：記録は `workstreams/07-player-experience/living-map/DETAIL.ja.md`（いまの状態、公開プロジェクトの比較、決めたこと、単位、確かめ方、限界）と `DETAIL.ja.html`（前後の写真のページ。見本のサーバーの `/__lm/notes/DETAIL.ja.html`）。状態は「実装済み・検証待ち」。
-  - 中身：`web/frontier/living/detail/`（`noise`・`ground`・`town`・`relief`・`figure`）。地面にむら・きめ・小物（焼き込み＋寄ったときの重ね描き）、畑の作物、建物の屋根・窓・戸・土台・石積み・庭の小物、山の尾根筋と木の葉、プレイヤーの像（2026-10-10 の 0.72 倍、石の台、町の右前、札は足もとから右へ）。素材もライブラリも足していない。
-  - 既存の描き手に足した継ぎ目（既定では絵は変わらない）：`map/village.mjs`・`map/relief.mjs`・`map/sprites.mjs`・`map/fmap.mjs`・`map/hostmarks.mjs`・`map/landuse.mjs`・`map/marcher.mjs`・`people/onboard.mjs`（一覧は `DETAIL.ja.md` の 4 章）。
+  - 中身：`web/frontier/living/detail/`（`noise`・`ground`・`town`・`relief`・`figure`）。地面にむら・きめ・小物（焼き込み＋寄ったときの重ね描き。マスの境をまたぐ場所ごとのまとまり、陰では暗く、低い小物は一層だけ＝地面の絵の中の点はならす）、畑の作物、建物の屋根・窓・戸・土台・石積み・庭の家具、見張り台・柵・砦の板目と継ぎ目、山の面と木の葉、プレイヤーの像（2026-10-10 の 0.55 倍、兵の駒と同じ暗い丸い台、暗い縁取り、町の右前で畑の束より手前、札は足もとから右へ）。素材もライブラリも足していない。
+  - 決まり：細部に品物・道具を描かない（樽・木箱・袋・薪・籠・鉱石・木炭・斧・つるはしは 1 回目の点検のあと外した）。水面には何も足さない（水の絵が自分で光の筋を持つ）。山と木は線ではなく面で描く。
+  - 独立の点検（写真だけを見せた批評）を 3 回受け、そのたびに直して撮り直した（`DETAIL.ja.md` の 7 章）。像の大きさと台、草花の散らし方は「同じ問題の直しは 3 回まで」に達した。
+  - 既存の描き手に足した継ぎ目（既定では絵は変わらない）：`map/village.mjs`・`map/structures.mjs`・`map/relief.mjs`・`map/sprites.mjs`・`map/fmap.mjs`・`map/hostmarks.mjs`・`map/landuse.mjs`・`map/marcher.mjs`・`people/onboard.mjs`・`people/leader-motion.mjs`（一覧は `DETAIL.ja.md` の 4 章）。
   - 切り替え：`&detail=0`（細部なし）、`&detail=soft`（重ね描きなし）、`&figure=1`（像を 2026-10-10 の大きさに）。
-  - **オーナーの判断待ち**：像の大きさ（2026-10-10 の「大きく」を、生きた地図を入れたときだけ 0.72 倍に変えている。写真 `shots/detail/40`〜`43`）。
-  - 限界：地面の絵（176 px）と丘、野営地・自由都市・遺物の絵は寄るとぼけたまま（新しい素材が要る）。像の絵は最接近で柔らかい。
-  - 道具：`permutation-gateway/screens/livingmap/lab-page.mjs`（見本台 `lab(…)`、地図の画素を写す `crop(…)`）。ページを CSS で拡大して撮ると、地図が「パネルが盤を覆った」と見てカメラを村へ戻すので、拡大ではなく写しを使う。
+  - **オーナーの判断待ち**：像の大きさ（2026-10-10 の「大きく」を、生きた地図を入れたときだけ 0.55 倍に変えている。0.72 → 0.62 → 0.55 と 3 回変えた。写真 `shots/detail/40`〜`43`）。
+  - 限界：地面の絵（176 px）と丘、野営地・自由都市・遺物の絵は寄るとぼけたまま（新しい素材が要る）。像の絵は最接近で柔らかい。前からある地図の絵のうち品物に見える物（丸太・石材・荷車の鉱石・干し草・倉の木箱）はそのまま。
+  - 道具：`permutation-gateway/screens/livingmap/lab-page.mjs`（見本台 `lab(…)`、地図の画素を写す `crop(…)`、焼き込みの時間 `timeBake()`）。ページを CSS で拡大して撮ると、地図が「パネルが盤を覆った」と見てカメラを村へ戻すので、拡大ではなく写しを使う。水面の白い筋は水の絵のもの（`crop(…, {fx: false})` と `&detail=0` で確かめた）。
   - 試験の注意：`web-frontier-wave4-integ.test.mjs` は `map/fmap.mjs` の読み込みの 1 行を文字どおり固定している。`people/onboard.mjs` から別の名前を読むときは行を分ける。

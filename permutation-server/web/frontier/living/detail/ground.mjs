@@ -12,24 +12,38 @@
 //             anchored to the world so it runs across tile and province edges): the land is not one flat tint a tile
 //   grain     a fine tooth, one texel a pixel of the bitmap: an enlarged sprite has no pixel-sized detail of its own
 //   scatter   small things that grow or lie on that kind of land — tufts, flowers, stones, bushes, dry grass, ferns,
-//             mushrooms, scree, ripples — placed by Poisson-disc sampling inside each hex from a hash of the hex (so
-//             a tile is the same every time it is drawn) and drawn from the back of the picture to the front
+//             mushrooms, lily pads — at places a Poisson-disc sampling gives, anchored to the world and not to the
+//             hexes (one set of places repeated across the country, so the scatter runs over a hex's edge as the land
+//             does and draws no grid; a tile is the same every time it is drawn), thick in one patch of the country
+//             and bare in the next, each kind in drifts of its own (slow noises anchored to the world say how thick,
+//             which kind and which colour of flower), darker where the ground under them lies in shade, and laid from
+//             the back of the picture to the front
 //   crops     on a tile that carries fields (map/landuse.mjs): the plants standing in their rows, the hedges in leaf
 //
 // in the hand of the ground art: no ink line, soft fills, light from the upper left, the colours of the ground art
 // (map/relief.mjs GROUND_PALETTE). Nothing here stands for a record: these are the land's own, like the sprite's
 // tufts, and say nothing about what anyone does. The scatter is left off the tiles that carry a picture of something
 // that IS a record (a village, a field, a yard, a road, a river, a camp, a relic), and the crops only draw more
-// finely the fields the map has already drawn there (no sheaf, no stook: those are the living map's sign for a
-// village's stores, and are drawn from its record alone — living/paint.mjs).
+// finely the fields the map has already drawn there. No goods and no tools: no sheaf (the map's own sign for a
+// village's stores), no ore, no sack, nothing a reader could take for a store or for work being done.
 //
-// Twice, and the same both times. In the bitmap of a province (`landDetail`) the things are drawn once at the bitmap's
+// One layer. The land's sprites carry low things of their own: tufts, flowers and stones painted into the sprite
+// itself (art/terrain) and once more as a layer over it (art/props). Shown larger than they were made they are soft
+// blots under the detail's own, two kinds of focus on one ground and twice the marks. While this detail is set the
+// map leaves the layer out (`LAND_OWNS_LOW`: map/sprites.mjs `landOwnsLow`) and draws the sprite with the marks of
+// its top face painted out (`landCalm`: the face reduced and enlarged again — its colour and its light stay, its
+// specks are gone), and the scatter is the land's only low things.
+//
+// Where the scatter keeps clear (`CLEAR`): a border's line, the shore, the rim where the survey fades into the chart,
+// the ring of a site nobody holds. Everywhere else it runs to the hex's edge and over it.
+//
+// Twice, and the same both times. In the bitmap of a province (`landDetail`) the things are laid once at the bitmap's
 // own fineness: that is what a frame that keeps no picture shows, and what every view shows where the bitmap is as
 // fine as the screen. Where the bitmap is shown larger than it was made (`landOver`), the same things are laid over
-// it once more for the screen's own pixels, each exactly on its softer self: stamped from a sheet of their pictures
-// made for that fineness, one copy a thing, into a picture that is kept (so it costs a resting frame nothing, and a
-// travelling one only when its apron is made again). A thing's picture is one of VARIANTS of its kind, chosen by the
-// thing's own number, so the two passes draw the same picture.
+// it once more for the screen's own pixels, each exactly on its softer self. Both lay copies from a sheet of the
+// things' pictures made for that fineness (one copy a thing; a thing's picture is one of VARIANTS of its kind, chosen
+// by the thing's own number), `landOver` into a picture that is kept, so it costs a resting frame nothing and a
+// travelling one only when its apron is made again.
 //
 // The approach (the record: workstreams/07-player-experience/living-map/DETAIL.ja.md): the sprite as the colour base,
 // noise blended over it and seeded scatter in depth order, as the open-source projects read for this do it
@@ -40,66 +54,112 @@ import { FLATTEN, RADIUS, hexPoints } from '../../../map.mjs';
 import { L2 } from '../../map/survey.mjs';
 import { GROUND_PALETTE } from '../../map/relief.mjs';
 import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landuse.mjs';
-import { hash32, rng, noiseTile, poisson } from './noise.mjs';
+import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-2';
+export const LAND_DETAIL_SIG = 'land-4';
+/** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
+export const LAND_OWNS_LOW = true;
+/** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
+// (the meadow's and the plain's sprites only: a hill's sprite is its mounds, painted in it, and the water's marks are its glints)
+export const CALM = Object.freeze({ by: 9, inset: 0.4, lands: Object.freeze(['grassland', 'plains']) });
 /** The mottle: its tile (px, one a world px), how far its greys stand from the middle grey, how strongly it is laid. */
 export const MOTTLE = Object.freeze({ size: 256, cells: 4, octaves: 3, swing: 52, alpha: 0.2 });
 /** The grain: its tile (px, one a bitmap px), how far its greys stand from the middle grey, how strongly it is laid. */
 export const GRAIN = Object.freeze({ size: 128, swing: 16, alpha: 0.85 });
-/** Per kind of land: how far apart the scattered things are (world px), what share of the places is used, and how often each thing is chosen. */
+/**
+ * Per kind of land: how far apart the scattered things are (world px), what share of the places is used where the
+ * land is sown as thick as it is on average, and how often each thing is chosen: `[kind, share]`, or `[kind, share,
+ * 'even']` for a kind that lies singly, anywhere (a stone, a fallen trunk: a patch of nothing but stones is a heap
+ * someone tipped there). The others grow in drifts, and the order of a mix is the order of the drifts across the
+ * country: neighbours in the list are neighbours on the land.
+ */
 export const SCATTER = Object.freeze({
-  grassland: Object.freeze({ r: 6.4, keep: 0.72, mix: Object.freeze([['tuft', 0.56], ['flowers', 0.16], ['bush', 0.1], ['stone', 0.08], ['earth', 0.1]]) }),
-  plains: Object.freeze({ r: 7.0, keep: 0.66, mix: Object.freeze([['dry', 0.58], ['stone', 0.14], ['shrub', 0.1], ['earth', 0.18]]) }),
-  hills: Object.freeze({ r: 7.6, keep: 0.6, mix: Object.freeze([['tuft', 0.5], ['stone', 0.28], ['bush', 0.12], ['flowers', 0.1]]) }),
-  forest: Object.freeze({ r: 7.4, keep: 0.5, mix: Object.freeze([['fern', 0.56], ['stone', 0.14], ['log', 0.08], ['mushroom', 0.08], ['tuft', 0.14]]) }),
-  mountain: Object.freeze({ r: 8.4, keep: 0.42, mix: Object.freeze([['stone', 0.7], ['tuft', 0.3]]) }),
-  water: Object.freeze({ r: 10.5, keep: 0.5, mix: Object.freeze([['ripple', 0.86], ['pad', 0.14]]) }),
+  // (a meadow: grass in drifts with bare ground between them, a drift of flowers here and there, a bush, a stone.
+  // Sown twice as thick and evenly it was a carpet: wallpaper, the second check called it)
+  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.09], ['tuft', 0.66], ['bush', 0.07], ['earth', 0.13], ['stone', 0.05, 'even']]) }),
+  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]) }),
+  hills: Object.freeze({ r: 7.2, keep: 0.44, mix: Object.freeze([['flowers', 0.1], ['tuft', 0.66], ['bush', 0.1], ['stone', 0.14, 'even']]) }),
+  forest: Object.freeze({ r: 7.4, keep: 0.42, mix: Object.freeze([['mushroom', 0.08], ['fern', 0.6], ['tuft', 0.15], ['log', 0.07, 'even'], ['stone', 0.1, 'even']]) }),
+  mountain: Object.freeze({ r: 8.4, keep: 0.36, mix: Object.freeze([['tuft', 0.4], ['stone', 0.6]]) }),
+  // (water: lily pads, few. Its glints are the water art's own)
+  water: Object.freeze({ r: 13, keep: 0.1, mix: Object.freeze([['pad', 1]]) }),
 });
+/**
+ * How unevenly the land is sown: where it is thinnest a place is used `thin` times as often as on average, where it
+ * is thickest `thin + span` times (never more than always); `jitter`: how far a thing may choose off its drift's kind.
+ * How fast each of the slow noises changes across the country (noise px a world px): `wide` and `near`, the two that
+ * say how thick together (`share`: how much of the say the wide one has) — a stretch of land is a little fuller or
+ * barer than the next, and within a hex there are two or three drifts with bare ground between them —, `kind` which
+ * kind grows, `hue` which colour of flower.
+ */
+export const DRIFT = Object.freeze({ thin: 0.06, span: 1.88, jitter: 0.34, wide: 0.5, near: 1.3, share: 0.28, kind: 0.7, hue: 0.17 });
 /** How many pictures each kind of thing has: a thing's own number chooses one. */
 export const VARIANTS = 16;
+/** The flowers, by their colour (white, yellow, pink, blue, orange): a mix names `flowers`, and the place's own colour says which of these grows there. */
+export const FLOWERS = Object.freeze(['daisy', 'buttercup', 'campion', 'bluebell', 'marigold']);
 /** The kinds of thing, in the order of their rows on a sheet of pictures. */
-export const KINDS = Object.freeze(['tuft', 'dry', 'fern', 'flowers', 'stone', 'bush', 'shrub', 'earth', 'log', 'mushroom', 'ripple', 'pad']);
+export const KINDS = Object.freeze(['tuft', 'dry', 'fern', ...FLOWERS, 'stone', 'sandstone', 'bush', 'shrub', 'earth', 'log', 'mushroom', 'pad']);
 /**
  * How far a kind's pictures reach from their foot (world px): `[left, up, right, down]`. No picture of the kind draws
  * outside it, and it is no wider than they need (a kind has VARIANTS pictures and no others: the test measures them).
  */
 export const CELL = Object.freeze({
-  tuft: Object.freeze([3.2, 5.2, 3.1, 1.4]),
-  dry: Object.freeze([4.0, 6.7, 3.0, 1.5]),
-  fern: Object.freeze([3.8, 5.9, 3.5, 1.6]),
-  flowers: Object.freeze([4.6, 3.9, 4.2, 2.0]),
-  stone: Object.freeze([3.9, 3.0, 5.0, 2.5]),
-  bush: Object.freeze([5.0, 5.0, 6.0, 2.5]),
-  shrub: Object.freeze([3.5, 3.9, 4.7, 2.0]),
-  earth: Object.freeze([5.4, 2.9, 5.4, 2.9]),
-  log: Object.freeze([5.1, 1.9, 6.4, 2.7]),
-  mushroom: Object.freeze([4.3, 3.1, 4.3, 1.4]),
-  ripple: Object.freeze([6.3, 2.1, 6.3, 2.7]),
-  pad: Object.freeze([4.0, 2.3, 5.0, 2.9]),
+  tuft: Object.freeze([2.8, 4.6, 3.0, 1.3]),
+  dry: Object.freeze([3.4, 4.6, 2.8, 1.3]),
+  fern: Object.freeze([3.6, 4.7, 3.5, 1.4]),
+  daisy: Object.freeze([4.3, 3.6, 4.6, 1.8]),
+  buttercup: Object.freeze([3.8, 3.2, 3.8, 1.6]),
+  campion: Object.freeze([3.4, 3.4, 3.8, 1.8]),
+  bluebell: Object.freeze([3.8, 3.3, 3.9, 1.7]),
+  marigold: Object.freeze([3.2, 3.2, 3.5, 1.8]),
+  stone: Object.freeze([3.3, 2.5, 4.0, 2.1]),
+  sandstone: Object.freeze([2.7, 2.6, 3.9, 2.2]),
+  bush: Object.freeze([4.4, 5.4, 5.4, 2.1]),
+  shrub: Object.freeze([2.3, 3.5, 3.6, 1.5]),
+  earth: Object.freeze([5.6, 3.0, 5.6, 3.0]),
+  log: Object.freeze([4.9, 2.7, 6.1, 2.6]),
+  mushroom: Object.freeze([3.7, 3.4, 3.7, 1.5]),
+  pad: Object.freeze([4.4, 2.3, 4.8, 3.0]),
 });
 /** The layers' own numbers (each layer its own stream: a later layer never moves an earlier one). */
 const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53 });
-/** A hex keeps its scatter this far inside its edge (world px): the grid and a border's line stay clear. */
-export const INSET = RADIUS * 0.13;
+/** A thing's foot keeps this far inside its hex's edge where nothing asks for more (world px): just off the grid's line. */
+export const INSET = RADIUS * 0.03;
+/**
+ * Where the scatter keeps clear, in hex radii: of an edge a border's line runs along; of an edge with water beyond
+ * (the shore's own band); of an edge beyond which the land is not painted (the rim where the survey fades into the
+ * chart: a tuft there stood on paper); of the middle of a site nobody holds (its ring of stones).
+ */
+export const CLEAR = Object.freeze({ border: 0.15, shore: 0.2, rim: 0.34, site: 0.62 });
+/** The set of places the scatter is laid at: a square of the world `size` px wide, repeated; found through squares `bucket` px wide. */
+export const POINTS = Object.freeze({ size: 256, bucket: 32, tries: 10 });
 /**
  * The second pass (`landOver`): from how much larger than it was made a province's bitmap is shown (`from`; below it
  * the bitmap is as fine as the screen); while the camera travels a new sheet of pictures is made only from `travel`
  * (a zoom passes through finenesses it does not stay at); how many sheets of pictures are kept; how many tiles'
  * lists; how many tiles' crops.
  */
-export const CRISP = Object.freeze({ from: 1.08, travel: 1.3, sheets: 3, tiles: 3000, crops: 24 });
+export const CRISP = Object.freeze({ from: 1.08, travel: 1.3, sheets: 9, tiles: 3000, crops: 24 });
+/**
+ * A thing in shade: how much darker than its land's usual ground the ground under it must be for the first and the
+ * second step of shade (shares of the usual), and how dark each step lays over the thing's picture.
+ */
+export const SHADE = Object.freeze({ under: Object.freeze([0.9, 0.76]), dark: Object.freeze([0, 0.17, 0.32]), tint: '20,28,22' });
 
 const { rock: ROCK } = GROUND_PALETTE;
 const COLOURS = Object.freeze({
-  tuft: Object.freeze(['#547f35', '#6b9a40', '#84ad4b', '#466f2e']),
-  dry: Object.freeze(['#b39f55', '#c7b366', '#9c8844', '#a9a85a']),
+  // (grass: the meadow's own greens, a step either way — lighter it stood off the ground it grows from)
+  tuft: Object.freeze(['#4f7a33', '#5e8a39', '#6a943e', '#446d2d']),
+  // (dry grass of the plains: the plain's own olive gold, a step off it either way — paler it read as bone)
+  dry: Object.freeze(['#9a8a47', '#a99853', '#84763a', '#8f8e4c']),
   fern: Object.freeze(['#2f5a2e', '#3d6e36', '#254a27', '#4c7f3e']),
-  flowers: Object.freeze(['#f6f2e2', '#f3d560', '#eaa6b6', '#a9bfee', '#f1b25a']),
-  /** A bush in leaf: lighter than the turf it stands on where the light falls, no darker than a wood's shade where it does not. */
-  bush: Object.freeze([Object.freeze({ lit: '#8fae54', mid: '#6d9140', shade: '#527634', deep: '#40622b' }), Object.freeze({ lit: '#86a44e', mid: '#66883b', shade: '#4c6f31', deep: '#3b5c28' })]),
-  shrub: Object.freeze({ lit: '#b6b36a', mid: '#8f9650', shade: '#6b783c', deep: '#566430' }),
+  /** The flowers' heads, in the order of FLOWERS. */
+  flowers: Object.freeze(['#f1ecdb', '#ecce62', '#e2a1b0', '#a3b7e3', '#eaac5a']),
+  /** A bush in leaf: the greens of the woods' own crowns (lighter it read as a cabbage). */
+  bush: Object.freeze([Object.freeze({ lit: '#7f9f4a', mid: '#5f8239', shade: '#48682e', deep: '#385326' }), Object.freeze({ lit: '#76964a', mid: '#587a38', shade: '#43622d', deep: '#344e25' })]),
+  /** A dry shrub of the plains: the plain's own straw, greyed (greener it was a cabbage in a plot). */
+  shrub: Object.freeze({ lit: '#a39a66', mid: '#878053', shade: '#6c6642', deep: '#565134' }),
   cap: Object.freeze(['#b5533a', '#c9a26a', '#a8643c', '#d8c9a6']),
 });
 const EDGE_DIRS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
@@ -133,6 +193,88 @@ const grainTile = () => (grainCv !== undefined ? grainCv : (grainCv = (() => {
   return greys(GRAIN.size, v, GRAIN.swing);
 })()));
 
+// ------------------------------------------------------------------ how thick, and which kind: two slow noises
+const FIELD_SIZE = 256;
+let driftFields = null;
+/** The two fields, each a tile of FIELD_SIZE² values spread evenly over 0..1 (a share of a mix is then that share of the land). */
+function drifts() {
+  if (driftFields) return driftFields;
+  const even = (cells, from) => {
+    const v = noiseTile(FIELD_SIZE, { cells, octaves: 2, from }), sorted = Float32Array.from(v).sort(), out = new Float32Array(v.length);
+    for (let i = 0; i < v.length; i++) {
+      let lo = 0, hi = sorted.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < v[i]) lo = mid + 1; else hi = mid; }
+      out[i] = lo / sorted.length;
+    }
+    return out;
+  };
+  return (driftFields = { thick: even(6, 7101), kind: even(8, 7102), near: even(7, 7103) });
+}
+const fieldAt = (tile, x, y) => { const n = FIELD_SIZE, xi = ((Math.floor(x) % n) + n) % n, yi = ((Math.floor(y) % n) + n) % n; return tile[yi * n + xi]; };
+/**
+ * How thickly the land is sown at world point (x, y): 0 (bare) … 1 (thickest). Two noises together, a wide one and a
+ * near one (their repeats do not fall together within many screens), spread evenly over 0..1 again.
+ */
+export const thickAt = (x, y) => {
+  const F = drifts(), a = DRIFT.share, u = a * fieldAt(F.thick, x * DRIFT.wide + 31, y * DRIFT.wide + 57) + (1 - a) * fieldAt(F.near, x * DRIFT.near + 5, y * DRIFT.near + 83);
+  // (a weighted mean of two even numbers lies oftener in the middle: this spreads it evenly again)
+  return u < a ? (u * u) / (2 * a * (1 - a)) : u <= 1 - a ? (u - a / 2) / (1 - a) : 1 - ((1 - u) * (1 - u)) / (2 * a * (1 - a));
+};
+/** Which of a mix's drifts lies at world point (x, y): 0 … 1, the same over a patch of a hex or so. */
+export const driftAt = (x, y) => fieldAt(drifts().kind, x * DRIFT.kind + 113, y * DRIFT.kind + 7);
+/** Which colour the flowers are at world point (x, y): 0 … FLOWERS.length − 1, the same over a patch (a meadow's flowers stand in drifts of one colour). */
+// (read more slowly than the drifts themselves: a drift of flowers is of one colour, and the next drift of another)
+export const hueAt = (x, y) => Math.min(FLOWERS.length - 1, Math.floor(fieldAt(drifts().thick, x * DRIFT.hue + 171, y * DRIFT.hue + 193) * FLOWERS.length));
+
+// ------------------------------------------------------------------ the places: one set, repeated across the world
+const pointTiles = new Map();
+/**
+ * The places for a spacing of `r` world px: a square of the world POINTS.size wide, sampled so that no two places are
+ * nearer than `r` — across the square's own edges too, so it can be laid side by side without a seam (Bridson's
+ * Poisson-disc sampling on a torus) — `{pts: Float32Array [x, y, …], buckets: [[index, …], …]}`. The same every time.
+ */
+export function pointTile(r) {
+  const key = Math.round(r * 100);
+  const had = pointTiles.get(key);
+  if (had) return had;
+  const n = POINTS.size, R = rng(hash32(key, 7, LAYER.place)), gw = Math.ceil((n * Math.SQRT2) / r), cell = n / gw;
+  const grid = new Int32Array(gw * gw).fill(-1), pts = [], active = [];
+  const wrap = v => ((v % n) + n) % n, mod = i => ((i % gw) + gw) % gw;
+  const free = (x, y) => {
+    const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      const q = grid[mod(gy + j) * gw + mod(gx + i)];
+      if (q < 0) continue;
+      let dx = Math.abs(pts[q * 2] - x), dy = Math.abs(pts[q * 2 + 1] - y);
+      if (dx > n / 2) dx = n - dx;
+      if (dy > n / 2) dy = n - dy;
+      if (dx * dx + dy * dy < r * r) return false;
+    }
+    return true;
+  };
+  const add = (x, y) => { grid[Math.min(gw - 1, Math.floor(y / cell)) * gw + Math.min(gw - 1, Math.floor(x / cell))] = pts.length / 2; active.push(pts.length / 2); pts.push(x, y); };
+  add(R() * n, R() * n);
+  while (active.length) {
+    const ai = Math.floor(R() * active.length), a = active[ai];
+    let placed = false;
+    for (let t = 0; t < POINTS.tries && !placed; t++) {
+      const ang = R() * Math.PI * 2, d = r * (1 + R()), x = wrap(pts[a * 2] + Math.cos(ang) * d), y = wrap(pts[a * 2 + 1] + Math.sin(ang) * d);
+      if (free(x, y)) { add(x, y); placed = true; }
+    }
+    if (!placed) { active[ai] = active[active.length - 1]; active.pop(); }
+  }
+  const bw = n / POINTS.bucket, buckets = Array.from({ length: bw * bw }, () => []);
+  for (let i = 0; i < pts.length / 2; i++) buckets[Math.min(bw - 1, Math.floor(pts[i * 2 + 1] / POINTS.bucket)) * bw + Math.min(bw - 1, Math.floor(pts[i * 2] / POINTS.bucket))].push(i);
+  const tile = { pts: Float32Array.from(pts), buckets, r };
+  pointTiles.set(key, tile);
+  return tile;
+}
+/** The six ways out of a hex (EDGE_DIRS), as unit vectors on the board before its flattening, and how far its edge lies from its middle. */
+const EDGE_OUT = Object.freeze({
+  away: Object.freeze(EDGE_DIRS.map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return Object.freeze([x / d, y / d]); })),
+  apothem: (RADIUS * Math.sqrt(3)) / 2,
+});
+
 /** Whether (px, py) lies inside the convex polygon `pts` (given clockwise, as hexPoints gives a hex). */
 export function inside(pts, px, py) {
   for (let i = 0; i < pts.length; i++) {
@@ -142,50 +284,79 @@ export function inside(pts, px, py) {
   return true;
 }
 
+/** A site nobody holds: a tile that carries a site which is no village, no camp and no free city (the map draws its ring of stones). */
+const vacantSite = t => t.site !== undefined && t.state !== 1 && t.state !== 2 && t.state !== 5;
 /**
- * Whether a tile's ground takes the scatter: land or open water the viewer has painted, with nothing of its own on it.
+ * Whether a tile's ground takes the scatter: land or open water the viewer has painted, with nothing of its own on it
+ * (a site nobody holds takes it round its ring: `scatterOf` keeps the ring clear).
  * `used`: the tiles that carry a picture of the land's use (fields, a yard, a quarry, a mine).
  */
 export function takesScatter(t, used = null) {
   if (!t || t.cloud || !(t.lv >= L2 || t.fringe) || !SCATTER[t.name]) return false;
-  if (t.site !== undefined || t.river || t.road || t.camp || t.relic || t.waystone || (t.centre && t.ring === 1)) return false;
+  if ((t.site !== undefined && !vacantSite(t)) || t.river || t.road || t.camp || t.relic || t.waystone || (t.centre && t.ring === 1)) return false;
   return !used?.has(t);
 }
 
 /**
  * What is scattered on tile `t`: `[{x, y, kind, v}]` in world px, back to front; `v` (0..VARIANTS−1) which picture of
- * its kind each is. The same list every time. `open(dq, dr)`: whether the neighbour that way is water too (a water
- * tile keeps its ripples off its coast).
+ * its kind each is. The same list every time. The places are the world's (`pointTile`): those that lie in this hex.
+ * `clear`: how far the scatter keeps from each of the hex's six edges (world px, in the order of the six ways out:
+ * north-west … — `EDGE_DIRS`), where something asks for more than INSET. `open(dq, dr)`: whether the neighbour that
+ * way is water too (a water tile keeps what floats on it off its coast).
  */
-export function scatterOf(t, { open = () => true } = {}) {
+export function scatterOf(t, { open = () => true, clear = null } = {}) {
   const S = SCATTER[t.name];
   if (!S) return [];
   const coast = t.name === 'water' && EDGE_DIRS.some(([dq, dr]) => !open(dq, dr));
-  const pts = hexPoints(t.x, t.y, coast ? RADIUS * 0.46 : INSET), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const R = rng(hash32(t.q, t.r, LAYER.place));
-  const found = poisson(R, { box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], r: S.r, inside: (x, y) => inside(pts, x, y), tries: 8 });
+  const hex = hexPoints(t.x, t.y, coast ? RADIUS * 0.46 : INSET), xs = hex.map(p => p[0]), ys = hex.map(p => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+  const tile = pointTile(S.r), n = POINTS.size, B = POINTS.bucket, bw = n / B, land = Object.keys(SCATTER).indexOf(t.name);
+  const hole = vacantSite(t) ? CLEAR.site * RADIUS : 0;
   const out = [];
-  found.forEach(([x, y], i) => {
-    const K = rng(hash32(t.q * 4099 + i, t.r * 6151 + i, LAYER.thing));
-    if (K() > S.keep) return;
-    let pick = K(), kind = S.mix[S.mix.length - 1][0];
-    for (const [name, share] of S.mix) { if (pick < share) { kind = name; break; } pick -= share; }
-    out.push({ x, y, kind, v: hash32(t.q + i * 31, t.r - i * 17, 5) % VARIANTS });
-  });
+  for (let by = Math.floor(y0 / B); by <= Math.floor(y1 / B); by++) for (let bx = Math.floor(x0 / B); bx <= Math.floor(x1 / B); bx++) {
+    const cx = Math.floor(bx / bw), cy = Math.floor(by / bw);
+    for (const i of tile.buckets[(((by % bw) + bw) % bw) * bw + (((bx % bw) + bw) % bw)]) {
+      const x = tile.pts[i * 2] + cx * n, y = tile.pts[i * 2 + 1] + cy * n;
+      if (x < x0 || x > x1 || y < y0 || y > y1 || !inside(hex, x, y)) continue;
+      const dx = x - t.x, dy = (y - t.y) / FLATTEN;
+      if (hole > 0 && Math.hypot(dx, dy) < hole) continue;
+      // (clear of an edge that asks for it: how far the place lies from that edge, on the board before its flattening)
+      if (clear && EDGE_OUT.away.some(([ax, ay], e) => clear[e] > 0 && EDGE_OUT.apothem - (dx * ax + dy * ay) < clear[e])) continue;
+      const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.thing));
+      // (thick here and bare there: the country is not sown evenly)
+      if (K() > S.keep * (DRIFT.thin + DRIFT.span * thickAt(x, y))) continue;
+      // (what lies singly lies anywhere, as often as its share; the rest grows in drifts: the place's own drift, a
+      // little off it either way, read along the kinds that drift)
+      const one = K(), off = K();
+      let kind = null, acc = 0;
+      for (const [name, share, how] of S.mix) if (how === 'even') { acc += share; if (one < acc) { kind = name; break; } }
+      if (!kind) {
+        let pick = Math.max(0, Math.min(0.9999, driftAt(x, y) + (off - 0.5) * DRIFT.jitter)) * (1 - acc);
+        for (const [name, share, how] of S.mix) { if (how === 'even') continue; kind = name; if (pick < share) break; pick -= share; }
+      }
+      // (flowers stand in drifts of one colour: the flower of the colour that grows here)
+      if (kind === 'flowers') kind = FLOWERS[hueAt(x, y)];
+      out.push({ x, y, kind, v: Math.floor(K() * VARIANTS) });
+    }
+  }
   out.sort((a, b) => a.y - b.y || a.x - b.x);
   return out;
 }
 
 // ------------------------------------------------------------------ the things
-/** A few blades standing from one foot; returns the tips of the two tallest (for what a kind sets on them). */
+/**
+ * A tuft: blades standing close from one foot, the tallest in the middle; returns the tips of the two tallest (for
+ * what a kind sets on them). (Three or four blades spread wide were drawn first: they read as a three-pronged sprig.)
+ */
 const blades = (g, x, y, R, cols, s, lean = 0) => {
-  const n = 3 + Math.floor(R() * 3), h = (2.5 + R() * 1.7) * s, tips = [];
-  g.fillStyle = 'rgba(26,44,18,.2)'; g.beginPath(); g.ellipse(x + 0.35 * s, y + 0.2 * s, 1.7 * s, 0.62 * s, 0, 0, Math.PI * 2); g.fill();
+  // (no taller than a house's door is high: beside the gate a tuft four px tall was as tall as the doors)
+  const n = 5 + Math.floor(R() * 4), h = (1.9 + R() * 1.3) * s, tips = [];
+  g.fillStyle = 'rgba(26,44,18,.2)'; g.beginPath(); g.ellipse(x + 0.3 * s, y + 0.16 * s, 1.6 * s, 0.55 * s, 0, 0, Math.PI * 2); g.fill();
   for (let i = 0; i < n; i++) {
-    const k = n > 1 ? i / (n - 1) - 0.5 : 0, a = k * 1.5 + (R() - 0.5) * 0.3 + lean, len = h * (1 - Math.abs(k) * 0.7) * (0.8 + R() * 0.4);
-    const tx = x + Math.sin(a) * len, ty = y - Math.cos(a) * len * 0.92;
-    g.strokeStyle = cols[Math.floor(R() * cols.length)]; g.lineWidth = (0.5 + R() * 0.3) * s;
-    g.beginPath(); g.moveTo(x + k * 1.3 * s, y); g.quadraticCurveTo(x + Math.sin(a) * len * 0.3, y - len * 0.62, tx, ty); g.stroke();
+    const k = i / (n - 1) - 0.5, a = k * 1.05 + (R() - 0.5) * 0.28 + lean, len = h * (1 - Math.abs(k) * 0.55) * (0.74 + R() * 0.5);
+    const tx = x + k * 1.5 * s + Math.sin(a) * len, ty = y - Math.cos(a) * len * 0.92;
+    g.strokeStyle = cols[Math.floor(R() * cols.length)]; g.lineWidth = (0.4 + R() * 0.26) * s;
+    g.beginPath(); g.moveTo(x + k * 1.5 * s, y); g.quadraticCurveTo(x + k * 1.5 * s + Math.sin(a) * len * 0.3, y - len * 0.62, tx, ty); g.stroke();
     tips.push([tx, ty, len]);
   }
   return tips.sort((a, b) => b[2] - a[2]).slice(0, 2);
@@ -201,77 +372,92 @@ const form = (g, x, y, rx, ry, pal) => {
 };
 const shade = (g, x, y, rx, ry, a) => { g.fillStyle = `rgba(22,26,14,${a})`; g.beginPath(); g.ellipse(x, y, rx, ry, 0.2, 0, Math.PI * 2); g.fill(); };
 const dab = (g, x, y, rx, ry, rot, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); };
-const STONE = Object.freeze({ lit: ROCK.top, mid: ROCK.lit, shade: ROCK.mid, deep: ROCK.shade });
-const PEBBLE = Object.freeze({ lit: '#d6ccb6', mid: ROCK.top, shade: ROCK.lit, deep: ROCK.mid });
-
-/** A clump of leaf: lobes in a low dome, the light on their crowns, leaves picked out where it falls and where it does not. */
-const clump = (g, x, y, r, R, pal, lobes) => {
-  shade(g, x + r * 0.45, y + r * 0.14, r * 1.25, r * 0.4, 0.17);
-  for (const [dx, dy, k] of lobes) form(g, x + dx * r, y + dy * r, r * k, r * k * 0.84, pal);
-  // (leaves: small lights on the side the light falls on, small darks under the crown)
-  for (let i = 0; i < 5; i++) { const a = Math.PI * (0.95 + R() * 0.85), d = R() * 0.72; dab(g, x + Math.cos(a) * d * r * 0.95, y - r * 0.62 + Math.sin(a) * d * r * 0.62, r * (0.13 + R() * 0.07), r * (0.07 + R() * 0.04), -0.5, 'rgba(206,230,144,.3)'); }
-  for (let i = 0; i < 4; i++) dab(g, x + (0.1 + R() * 0.75) * r, y - (0.05 + R() * 0.5) * r, r * (0.12 + R() * 0.06), r * (0.07 + R() * 0.03), 0.4, 'rgba(36,62,28,.3)');
+/** A stone of the land (see `stone` below): the rock of the mountains, a step under their lit face (as light as that it was the lightest mark on a hillside, and read as litter). */
+const STONE = Object.freeze({ lit: ROCK.lit, mid: '#857c6b', shade: ROCK.mid, deep: ROCK.shade, top: 'rgba(206,198,178,.24)' });
+/** A stone of the plains: the plain's own ochre, greyed (the mountains' grey rock on that yellow ground read as blue pebbles). */
+const SANDSTONE = Object.freeze({ lit: '#b4a57c', mid: '#9b8c66', shade: '#7e7051', deep: '#5e533c', top: 'rgba(226,212,170,.26)' });
+/** A stone lying in the grass, one in three with a smaller one beside it; `moss`: how often moss grows on it. */
+const stone = (g, x, y, R, s, pal, moss) => {
+  const rx = (1.0 + R() * 1.1) * s, ry = rx * (0.58 + R() * 0.16);
+  shade(g, x + rx * 0.45, y + ry * 0.4, rx * 1.15, ry * 0.7, 0.24);
+  form(g, x, y - ry * 0.35, rx, ry, pal);
+  // (its top catches a little light; its foot sits in its own dark)
+  dab(g, x - rx * 0.26, y - ry * 0.7, rx * 0.4, ry * 0.26, -0.3, pal.top);
+  g.strokeStyle = 'rgba(40,34,26,.3)'; g.lineWidth = 0.32 * s; g.beginPath(); g.ellipse(x, y - ry * 0.35, rx * 0.97, ry * 0.97, 0, 0.2, Math.PI * 0.86); g.stroke();
+  if (R() < moss) dab(g, x + rx * 0.2, y - ry * 0.86, rx * 0.4, ry * 0.26, 0.2, 'rgba(92,128,60,.6)');
+  if (R() < 0.36) { const r2 = rx * 0.5; shade(g, x - rx * 0.9 + r2 * 0.4, y + 0.44 * s, r2 * 1.1, r2 * 0.45, 0.2); form(g, x - rx * 0.9, y + 0.08 * s, r2, r2 * 0.62, pal); }
 };
 
+/**
+ * A clump of leaf: a tall mass, a lower one beside it and a small one before them, unlike in size (three alike in a
+ * dome read as a cabbage), the dark where they meet, a few leaves picked out.
+ */
+const clump = (g, x, y, r, R, pal) => {
+  const side = R() < 0.5 ? -1 : 1;
+  shade(g, x + r * 0.4, y + r * 0.1, r * 1.1, r * 0.34, 0.2);
+  const parts = [[side * (0.5 + R() * 0.14), -0.4, 0.5 + R() * 0.1], [-side * (0.1 + R() * 0.16), -0.74, 0.74 + R() * 0.12], [-side * (0.44 + R() * 0.2), -0.28, 0.4 + R() * 0.1]];
+  for (const [dx, dy, k] of parts) form(g, x + dx * r, y + dy * r, r * k, r * k * 0.9, pal);
+  // (the dark where two masses meet; leaves in the light, leaves in the shade)
+  dab(g, x + side * 0.22 * r, y - 0.36 * r, r * 0.16, r * 0.3, side * 0.3, 'rgba(26,46,22,.34)');
+  for (let i = 0; i < 4; i++) { const a = Math.PI * (1.0 + R() * 0.7), d = R() * 0.6; dab(g, x - side * 0.12 * r + Math.cos(a) * d * r, y - r * 0.8 + Math.sin(a) * d * r * 0.6, r * (0.1 + R() * 0.05), r * (0.055 + R() * 0.03), -0.5, 'rgba(190,216,128,.26)'); }
+  for (let i = 0; i < 3; i++) dab(g, x + (R() - 0.3) * 0.8 * r, y - (0.08 + R() * 0.4) * r, r * (0.11 + R() * 0.05), r * (0.06 + R() * 0.03), 0.4, 'rgba(30,52,24,.3)');
+};
+
+/**
+ * A patch of flowers of one colour: the plants' own green under them, then the heads — few or many, close or loose
+ * (never three alone: three pale dots are a face) — each with its own small shade, a speck in the middle of the
+ * larger ones. (One size of patch, set down twenty times on a meadow, was confetti.)
+ */
+const flowers = colour => (g, x, y, R, s) => {
+  const n = 4 + Math.floor(R() * R() * 7), reach = (1.1 + R() * 0.5 + n * 0.16) * s;
+  // (the leaves they stand in: a soft dark-green bed, so the heads are flowers of a plant and not dots on the ground)
+  shade(g, x + 0.2 * s, y - 0.7 * s, reach * 1.06, reach * 0.56, 0.13);
+  blades(g, x, y, R, COLOURS.tuft, s * 0.6);
+  for (let i = 0; i < n; i++) {
+    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * reach, fx = x + Math.cos(a) * d, fy = y - 0.9 * s + Math.sin(a) * d * 0.55, r = (0.34 + R() * 0.28) * s;
+    g.fillStyle = 'rgba(30,44,20,.3)'; g.beginPath(); g.arc(fx + 0.2 * s, fy + 0.24 * s, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = colour; g.beginPath(); g.arc(fx, fy, r, 0, Math.PI * 2); g.fill();
+    if (r > 0.52 * s) { g.fillStyle = 'rgba(150,104,30,.55)'; g.beginPath(); g.arc(fx, fy, r * 0.32, 0, Math.PI * 2); g.fill(); }
+  }
+};
 const THINGS = {
   tuft: (g, x, y, R, s) => { blades(g, x, y, R, COLOURS.tuft, s); },
   dry: (g, x, y, R, s) => {
     // dry grass: its two tallest stalks carry a head, a little paler than the stalk
-    for (const [tx, ty] of blades(g, x, y, R, COLOURS.dry, s * 1.05, (R() - 0.5) * 0.5)) dab(g, tx, ty, 0.34 * s, 0.6 * s, (R() - 0.5) * 0.8, '#d8c67c');
+    for (const [tx, ty] of blades(g, x, y, R, COLOURS.dry, s * 1.04, (R() - 0.5) * 0.4)) dab(g, tx, ty, 0.26 * s, 0.52 * s, (R() - 0.5) * 0.8, '#b9a862');
   },
-  fern: (g, x, y, R, s) => { blades(g, x, y, R, COLOURS.fern, s * 1.15, (R() - 0.5) * 0.3); },
-  flowers: (g, x, y, R, s) => {
-    // a few blades, then the heads: three to six of one colour, a darker fleck under each, a speck in the middle of the larger ones
-    blades(g, x, y, R, COLOURS.tuft, s * 0.7);
-    const c = COLOURS.flowers[Math.floor(R() * COLOURS.flowers.length)], n = 3 + Math.floor(R() * 4);
-    for (let i = 0; i < n; i++) {
-      const a = R() * Math.PI * 2, d = (0.6 + R() * 2.2) * s, fx = x + Math.cos(a) * d, fy = y - 1.2 * s + Math.sin(a) * d * 0.6, r = (0.5 + R() * 0.32) * s;
-      g.fillStyle = 'rgba(30,44,20,.3)'; g.beginPath(); g.arc(fx + 0.25 * s, fy + 0.3 * s, r, 0, Math.PI * 2); g.fill();
-      g.fillStyle = c; g.beginPath(); g.arc(fx, fy, r, 0, Math.PI * 2); g.fill();
-      if (r > 0.66 * s) { g.fillStyle = 'rgba(150,104,30,.55)'; g.beginPath(); g.arc(fx, fy, r * 0.32, 0, Math.PI * 2); g.fill(); }
-    }
-  },
-  stone: (g, x, y, R, s) => {
-    const rx = (1.25 + R() * 1.25) * s, ry = rx * (0.6 + R() * 0.16);
-    shade(g, x + rx * 0.45, y + ry * 0.4, rx * 1.15, ry * 0.7, 0.22);
-    form(g, x, y - ry * 0.35, rx, ry, STONE);
-    // (its top catches the light; its foot sits in its own dark; moss on one in three)
-    dab(g, x - rx * 0.26, y - ry * 0.72, rx * 0.46, ry * 0.3, -0.3, 'rgba(236,228,208,.34)');
-    g.strokeStyle = 'rgba(40,34,26,.3)'; g.lineWidth = 0.34 * s; g.beginPath(); g.ellipse(x, y - ry * 0.35, rx * 0.97, ry * 0.97, 0, 0.2, Math.PI * 0.86); g.stroke();
-    if (R() < 0.34) dab(g, x + rx * 0.2, y - ry * 0.86, rx * 0.4, ry * 0.26, 0.2, 'rgba(98,136,62,.6)');
-    if (R() < 0.5) { const r2 = rx * 0.55; shade(g, x - rx * 0.9 + r2 * 0.4, y + 0.5 * s, r2 * 1.1, r2 * 0.45, 0.18); form(g, x - rx * 0.9, y + 0.1 * s, r2, r2 * 0.62, PEBBLE); }
-  },
-  bush: (g, x, y, R, s) => {
-    const r = (2.1 + R() * 1.3) * s, pal = COLOURS.bush[R() < 0.5 ? 0 : 1];
-    clump(g, x, y, r, R, pal, [[-0.66, -0.36, 0.7], [0.62, -0.32, 0.68], [-0.28, -0.7, 0.74], [0.3, -0.76, 0.7], [0, -0.34, 0.8]]);
-    // (one in four is in blossom)
-    if (R() < 0.26) { const c = R() < 0.5 ? '#f7f1e2' : '#f0b7c4'; for (let i = 0; i < 6; i++) { const a = R() * Math.PI * 2, d = R() * 0.8; g.fillStyle = c; g.beginPath(); g.arc(x + Math.cos(a) * d * r * 0.9, y - r * 0.6 + Math.sin(a) * d * r * 0.55, 0.3 * s, 0, Math.PI * 2); g.fill(); } }
-  },
+  fern: (g, x, y, R, s) => { blades(g, x, y, R, COLOURS.fern, s * 1.12, (R() - 0.5) * 0.3); },
+  ...Object.fromEntries(FLOWERS.map((name, i) => [name, flowers(COLOURS.flowers[i])])),
+  stone: (g, x, y, R, s) => stone(g, x, y, R, s, STONE, 0.34),
+  sandstone: (g, x, y, R, s) => stone(g, x, y, R, s, SANDSTONE, 0),
+  bush: (g, x, y, R, s) => { clump(g, x, y, (2.0 + R() * 1.2) * s, R, COLOURS.bush[R() < 0.5 ? 0 : 1]); },
   shrub: (g, x, y, R, s) => {
-    // a low dry shrub of the plains: twigs, then two or three lobes of dusty leaf
-    const r = (1.7 + R() * 0.9) * s;
-    g.strokeStyle = 'rgba(96,78,44,.6)'; g.lineWidth = 0.3 * s;
-    for (const k of [-0.7, 0.1, 0.8]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + k * r, y - r * (0.9 + R() * 0.3)); g.stroke(); }
-    clump(g, x, y, r * 0.92, R, COLOURS.shrub, [[-0.55, -0.5, 0.66], [0.52, -0.56, 0.7], [0, -0.86, 0.6]]);
+    // a low dry shrub of the plains: bare twigs, a little dusty leaf low among them
+    const r = (1.3 + R() * 0.7) * s, n = 4 + Math.floor(R() * 3);
+    shade(g, x + r * 0.4, y + r * 0.1, r * 1.1, r * 0.34, 0.18);
+    for (const [dx, dy, k] of [[-0.3, -0.34, 0.42 + R() * 0.1], [0.34, -0.3, 0.36 + R() * 0.1]]) form(g, x + dx * r, y + dy * r, r * k, r * k * 0.8, COLOURS.shrub);
+    g.strokeStyle = 'rgba(96,78,44,.7)'; g.lineWidth = 0.28 * s;
+    for (let i = 0; i < n; i++) { const k = (i / (n - 1) - 0.5) * 1.9 + (R() - 0.5) * 0.3, h = r * (0.8 + R() * 0.6); g.beginPath(); g.moveTo(x + k * r * 0.2, y); g.quadraticCurveTo(x + k * r * 0.5, y - h * 0.6, x + k * r * 0.8, y - h); g.stroke(); }
   },
   earth: (g, x, y, R, s) => {
-    // a worn patch: the soil under the grass, soft at its rim, a few pebbles on it
+    // a worn patch: the soil under the grass, soft at its rim
     const rx = (2.2 + R() * 2.4) * s, ry = rx * 0.5, gr = g.createRadialGradient?.(x, y, rx * 0.1, x, y, rx);
-    if (gr?.addColorStop) {
-      gr.addColorStop(0, 'rgba(134,106,64,.3)'); gr.addColorStop(1, 'rgba(134,106,64,0)');
-      g.save(); g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y); g.fillStyle = gr; g.beginPath(); g.arc(x, y, rx, 0, Math.PI * 2); g.fill(); g.restore();
-    }
-    for (let i = 0; i < 3; i++) { const px = x + (R() - 0.5) * rx * 1.1, py = y + (R() - 0.5) * ry * 0.9, pr = (0.26 + R() * 0.2) * s; dab(g, px + pr * 0.4, py + pr * 0.4, pr, pr * 0.6, 0, 'rgba(70,52,28,.26)'); dab(g, px, py, pr, pr * 0.66, 0, 'rgba(206,190,156,.8)'); }
+    if (!gr?.addColorStop) return;
+    gr.addColorStop(0, 'rgba(126,100,60,.28)'); gr.addColorStop(1, 'rgba(126,100,60,0)');
+    g.save(); g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y); g.fillStyle = gr; g.beginPath(); g.arc(x, y, rx, 0, Math.PI * 2); g.fill(); g.restore();
   },
   log: (g, x, y, R, s) => {
+    // a trunk long fallen: weathered, rounded at both ends, the stub of a bough, moss along its back. No sawn face
+    // and no rings (a pale, clean end is a cut log: timber someone felled, and no record says so)
     const len = (3.4 + R() * 2.2) * s, a = (R() - 0.5) * 0.9, dx = Math.cos(a) * len, dy = Math.sin(a) * len * 0.5;
     shade(g, x + 0.6 * s, y + 0.7 * s, len * 0.9, 0.9 * s, 0.22);
-    g.strokeStyle = '#4a3622'; g.lineWidth = 1.7 * s; g.beginPath(); g.moveTo(x - dx / 2, y - dy / 2); g.lineTo(x + dx / 2, y + dy / 2); g.stroke();
-    g.strokeStyle = '#7a5c3a'; g.lineWidth = 0.7 * s; g.beginPath(); g.moveTo(x - dx / 2, y - dy / 2 - 0.4 * s); g.lineTo(x + dx / 2, y + dy / 2 - 0.4 * s); g.stroke();
-    g.fillStyle = '#c7a473'; g.beginPath(); g.ellipse(x + dx / 2, y + dy / 2, 0.55 * s, 0.82 * s, a, 0, Math.PI * 2); g.fill();
-    // (the cut end's rings; moss on its back)
-    g.strokeStyle = 'rgba(110,80,44,.6)'; g.lineWidth = 0.2 * s; g.beginPath(); g.ellipse(x + dx / 2, y + dy / 2, 0.28 * s, 0.44 * s, a, 0, Math.PI * 2); g.stroke();
-    dab(g, x - dx * 0.16, y - dy * 0.16 - 0.62 * s, len * 0.16, 0.34 * s, a * 0.5, 'rgba(104,140,62,.55)');
+    g.lineCap = 'round';
+    g.strokeStyle = '#46341f'; g.lineWidth = 1.6 * s; g.beginPath(); g.moveTo(x - dx / 2, y - dy / 2); g.lineTo(x + dx / 2, y + dy / 2); g.stroke();
+    g.strokeStyle = '#6c5335'; g.lineWidth = 0.6 * s; g.beginPath(); g.moveTo(x - dx * 0.4, y - dy * 0.4 - 0.4 * s); g.lineTo(x + dx * 0.4, y + dy * 0.4 - 0.4 * s); g.stroke();
+    const k = (R() - 0.5) * 0.5;
+    g.strokeStyle = '#46341f'; g.lineWidth = 0.6 * s; g.beginPath(); g.moveTo(x + dx * k, y + dy * k - 0.5 * s); g.lineTo(x + dx * k - 0.7 * s, y + dy * k - 1.5 * s); g.stroke();
+    dab(g, x - dx * 0.18, y - dy * 0.18 - 0.62 * s, len * 0.17, 0.34 * s, a * 0.5, 'rgba(104,140,62,.6)');
+    dab(g, x + dx * 0.24, y + dy * 0.24 - 0.56 * s, len * 0.1, 0.28 * s, a * 0.5, 'rgba(92,128,60,.5)');
   },
   mushroom: (g, x, y, R, s) => {
     // two to four on the wood's floor: a pale stem, a cap darker at its edge, a light on it
@@ -279,57 +465,73 @@ const THINGS = {
     for (let i = 0; i < n; i++) {
       const mx = x + (i - (n - 1) / 2) * 1.5 * s + (R() - 0.5) * 0.6 * s, my = y + (R() - 0.5) * 0.9 * s, h = (0.9 + R() * 0.7) * s, r = (0.62 + R() * 0.4) * s;
       dab(g, mx + 0.3 * s, my + 0.1 * s, r * 0.9, r * 0.34, 0, 'rgba(18,30,14,.26)');
-      g.strokeStyle = '#e9dfc6'; g.lineWidth = 0.42 * s; g.beginPath(); g.moveTo(mx, my); g.lineTo(mx, my - h); g.stroke();
+      g.strokeStyle = '#d9cfb6'; g.lineWidth = 0.42 * s; g.beginPath(); g.moveTo(mx, my); g.lineTo(mx, my - h); g.stroke();
       g.fillStyle = c; g.beginPath(); g.ellipse(mx, my - h, r, r * 0.62, 0, Math.PI, 0); g.fill();
       g.fillStyle = 'rgba(40,20,10,.26)'; g.beginPath(); g.ellipse(mx, my - h, r, r * 0.18, 0, 0, Math.PI * 2); g.fill();
-      dab(g, mx - r * 0.34, my - h - r * 0.34, r * 0.24, r * 0.14, -0.4, 'rgba(255,244,220,.6)');
+      dab(g, mx - r * 0.34, my - h - r * 0.34, r * 0.24, r * 0.14, -0.4, 'rgba(255,244,220,.5)');
     }
   },
-  ripple: (g, x, y, R, s) => {
-    // two short arcs of light on the water, one under the other
-    const w = (2.6 + R() * 2.6) * s;
-    g.strokeStyle = 'rgba(226,244,244,.34)'; g.lineWidth = 0.55 * s;
-    g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x, y - 1.1 * s, x + w, y); g.stroke();
-    g.strokeStyle = 'rgba(226,244,244,.2)';
-    g.beginPath(); g.moveTo(x - w * 0.55 + 1.2 * s, y + 1.6 * s); g.quadraticCurveTo(x + 1.2 * s, y + 0.8 * s, x + w * 0.55 + 1.2 * s, y + 1.6 * s); g.stroke();
-  },
+  // (no ripples: the water's own art has its glints. Arcs of light were laid on it first — an arc over a shorter arc
+  // is a brow over a mouth, and a small lake grew a face —, then strokes; either way they stood beside the art's own
+  // glints as a second kind of mark on one water)
   pad: (g, x, y, R, s) => {
     const n = 2 + Math.floor(R() * 2);
     for (let i = 0; i < n; i++) {
       const px = x + (R() - 0.5) * 5 * s, py = y + (R() - 0.5) * 2.4 * s, r = (0.9 + R() * 0.6) * s;
       g.fillStyle = 'rgba(20,50,50,.25)'; g.beginPath(); g.ellipse(px + 0.3 * s, py + 0.3 * s, r, r * 0.55, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = i % 2 ? '#5f9a4c' : '#74ad55'; g.beginPath(); g.ellipse(px, py, r, r * 0.55, 0, 0.5, Math.PI * 2); g.fill();
-      dab(g, px - r * 0.3, py - r * 0.14, r * 0.34, r * 0.14, -0.2, 'rgba(206,234,160,.4)');
-      if (!i && R() < 0.4) { g.fillStyle = '#f6f0e4'; g.beginPath(); g.arc(px + r * 0.2, py - r * 0.1, 0.34 * s, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = i % 2 ? '#5f9a4c' : '#6fa652'; g.beginPath(); g.ellipse(px, py, r, r * 0.55, 0, 0.5, Math.PI * 2); g.fill();
+      dab(g, px - r * 0.3, py - r * 0.14, r * 0.34, r * 0.14, -0.2, 'rgba(196,226,150,.34)');
     }
   },
 };
+/** A number of a kind's own, from its name (not its place in KINDS: a kind added later does not change the others' pictures). */
+const KIND_SEED = Object.freeze(Object.fromEntries(KINDS.map(k => [k, [...k].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 65521, 7)])));
 /** The things too fine for a bitmap coarser than this many px a world px: left off there (the same places are kept for the rest). */
-const FINE = new Set(['tuft', 'dry', 'fern', 'flowers', 'mushroom', 'ripple', 'pad', 'earth']);
+const FINE = new Set(['tuft', 'dry', 'fern', ...FLOWERS, 'mushroom', 'pad', 'earth']);
+/** By a kind's place in KINDS: whether it is a flower (a flower does not grow in deep shade: none is laid there). */
+const IS_FLOWER = Object.freeze(KINDS.map(k => FLOWERS.includes(k)));
 
 /**
  * Draw picture `v` of `kind` with its foot at (x, y), through `g` whose units are world px. The same picture for the
- * same kind and number, whatever draws it: a province's bitmap, a sheet of pictures.
+ * same kind and number, whatever draws it: a sheet of pictures, a bench, the apron of a mountain.
  */
 export function paintThing(g, kind, v, x, y) {
   const paint = THINGS[kind];
   if (!paint || !g?.ellipse) return false;
-  const R = rng(hash32(KINDS.indexOf(kind), v, LAYER.picture)), s = 0.9 + R() * 0.3;
-  paint(g, x, y, R, s);
+  const R = rng(hash32(KIND_SEED[kind], v, LAYER.picture)), s = 0.9 + R() * 0.3;
+  paint(g, x, y, R, s, v);
   return true;
 }
 
 // ------------------------------------------------------------------ a tile's list, kept
 const lists = new Map();
-/** A tile's scatter, kept by the hex, its kind of land and (water) which neighbours are water: `{n, xy, kind, v}`. */
-function listOf(t, nameAt) {
+/**
+ * How far the scatter of land tile `t` keeps from each of its six edges (world px; 0: only INSET), by what lies
+ * beyond the edge and along it: land that is not painted (the survey's rim), water (the shore), a border's line.
+ */
+export function clearOf(t, nameAt = () => null, paints = () => true) {
+  return EDGE_DIRS.map(([dq, dr], e) => {
+    if (t.name === 'water') return 0;
+    const nb = nameAt(t.q + dq, t.r + dr);
+    let c = nb === 'cloud' || !paints(t.q + dq, t.r + dr) ? CLEAR.rim : nb === 'water' ? CLEAR.shore : 0;
+    if (t.wash?.edges?.[e]) c = Math.max(c, CLEAR.border);
+    return c * RADIUS;
+  });
+}
+/**
+ * A tile's scatter, kept by the hex, its kind of land, what its edges ask for and (water) which neighbours are water:
+ * `{n, xy, kind, v, shade}` — `shade` each thing's step of shade (0 none), read from the ground under it when the
+ * tile's province was last baked (`shadeTiles`); 0 until then.
+ */
+function listOf(t, nameAt, paints) {
   let mask = 0;
   if (t.name === 'water') EDGE_DIRS.forEach(([dq, dr], e) => { if (nameAt(t.q + dq, t.r + dr) === 'water') mask |= 1 << e; });
-  const key = `${t.q},${t.r}|${t.name}|${mask}`;
+  const clear = clearOf(t, nameAt, paints);
+  const key = `${t.q},${t.r}|${t.name}|${mask}|${clear.map(c => Math.round(c)).join('.')}|${t.site !== undefined ? `s${t.state ?? ''}` : ''}`;
   let hit = lists.get(key);
   if (hit) { lists.delete(key); lists.set(key, hit); return hit; }
-  const list = scatterOf(t, { open: (dq, dr) => (mask >> EDGE_DIRS.findIndex(d => d[0] === dq && d[1] === dr)) & 1 });
-  hit = { n: list.length, xy: new Float32Array(list.length * 2), kind: new Uint8Array(list.length), v: new Uint8Array(list.length) };
+  const list = scatterOf(t, { clear, open: (dq, dr) => (mask >> EDGE_DIRS.findIndex(d => d[0] === dq && d[1] === dr)) & 1 });
+  hit = { n: list.length, xy: new Float32Array(list.length * 2), kind: new Uint8Array(list.length), v: new Uint8Array(list.length), shade: new Uint8Array(list.length) };
   list.forEach((it, i) => { hit.xy[i * 2] = it.x; hit.xy[i * 2 + 1] = it.y; hit.kind[i] = KINDS.indexOf(it.kind); hit.v[i] = it.v; });
   lists.set(key, hit);
   while (lists.size > CRISP.tiles) lists.delete(lists.keys().next().value);
@@ -337,21 +539,80 @@ function listOf(t, nameAt) {
 }
 const usedOf = use => { const used = new Set(); for (const e of use?.values?.() ?? []) for (const u of e.list ?? []) used.add(u.t); return used; };
 
+/** The step of shade of a thing whose ground is `share` as light as its land's usual ground: 0, 1 or 2. */
+export const shadeStep = share => (share < SHADE.under[1] ? 2 : share < SHADE.under[0] ? 1 : 0);
+/**
+ * Read, from a province's bitmap `g` (transform `m`: px a world px and where the world's origin lies), how light the
+ * ground is under each thing of `tiles`, and set each thing's step of shade: against the usual lightness of the
+ * ground under the things of its kind of land in this bitmap (their median). A thing on the shaded side of a
+ * hill, under a wood's crowns or in a mountain's shadow is then drawn darker, as the ground it stands on is.
+ * One reading of the bitmap; nothing is read where the context cannot be read. Returns how many things it set.
+ */
+function shadeTiles(g, m, tiles, used, nameAt, paints) {
+  const cv = g.canvas, res = m.a;
+  if (!cv?.width || !g.getImageData) return 0;
+  const want = [];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const t of tiles) {
+    if (!takesScatter(t, used) || t.name === 'water') continue;
+    const L = listOf(t, nameAt, paints);
+    if (!L.n) continue;
+    want.push([t, L]);
+    for (let i = 0; i < L.n; i++) { const px = L.xy[i * 2] * res + m.e, py = L.xy[i * 2 + 1] * res + m.f; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
+  }
+  if (!want.length) return 0;
+  const pad = Math.ceil(2 * res) + 1;
+  const bx = Math.max(0, Math.floor(x0) - pad), by = Math.max(0, Math.floor(y0) - pad), bw = Math.min(cv.width, Math.ceil(x1) + pad + 1) - bx, bh = Math.min(cv.height, Math.ceil(y1) + pad + 1) - by;
+  if (!(bw > 0 && bh > 0)) return 0;
+  let data = null;
+  try { data = g.getImageData(bx, by, bw, bh).data; } catch { return 0; }
+  // (how light the ground is about a point: nine readings a world px and a half apart)
+  const step = Math.max(1, Math.round(1.5 * res));
+  const lightAt = (px, py) => {
+    let sum = 0, n = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const xx = Math.round(px) - bx + i * step, yy = Math.round(py) - by + j * step;
+      if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue;
+      const o = (yy * bw + xx) * 4;
+      if (data[o + 3] < 200) continue;
+      sum += 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2]; n++;
+    }
+    return n ? sum / n : -1;
+  };
+  const byLand = new Map(), lights = [];
+  for (const [t, L] of want) {
+    const row = new Float32Array(L.n);
+    for (let i = 0; i < L.n; i++) row[i] = lightAt(L.xy[i * 2] * res + m.e, L.xy[i * 2 + 1] * res + m.f);
+    lights.push(row);
+    const all = byLand.get(t.name) ?? byLand.set(t.name, []).get(t.name);
+    for (const v of row) if (v >= 0) all.push(v);
+  }
+  const usual = new Map();
+  for (const [name, all] of byLand) { all.sort((a, b) => a - b); usual.set(name, all.length ? all[all.length >> 1] : 0); }
+  let set = 0;
+  want.forEach(([t, L], k) => {
+    const u = usual.get(t.name) || 0;
+    for (let i = 0; i < L.n; i++) { L.shade[i] = u > 0 && lights[k][i] >= 0 ? shadeStep(lights[k][i] / u) : 0; set++; }
+  });
+  return set;
+}
+
 // ------------------------------------------------------------------ fields, drawn more finely
-/** How each crop of map/landuse.mjs CROPS stands in its rows: `[light, dark, dash, width]` (world px). */
+/** How each crop of map/landuse.mjs CROPS stands in its rows: `[light, dark, width]` (world px). */
 const CROP_ROWS = Object.freeze([
-  ['rgba(255,246,196,.55)', 'rgba(122,92,24,.42)', [0.5, 0.95], 0.85],   // ripe corn: ears, close together
-  ['rgba(216,242,150,.6)', 'rgba(38,72,22,.45)', [0.02, 1.75], 1.05],    // greens: round heads
-  ['rgba(226,186,134,.42)', 'rgba(66,42,20,.4)', [1.5, 1.1], 0.55],      // ploughed: the ridge of each furrow
-  ['rgba(255,250,214,.5)', 'rgba(130,108,52,.4)', [0.5, 1.2], 0.8],      // straw
-  ['rgba(250,232,150,.5)', 'rgba(118,90,22,.42)', [0.6, 0.8], 0.85],     // barley
-  ['rgba(196,232,132,.55)', 'rgba(34,66,20,.45)', [0.02, 1.5], 0.95],    // young greens
+  ['rgba(255,246,196,.44)', 'rgba(122,92,24,.3)', 0.8],    // ripe corn
+  ['rgba(216,242,150,.46)', 'rgba(38,72,22,.32)', 0.95],   // greens
+  ['rgba(226,186,134,.34)', 'rgba(66,42,20,.3)', 0.55],    // ploughed: the ridge of each furrow
+  ['rgba(255,250,214,.4)', 'rgba(130,108,52,.28)', 0.75],  // straw
+  ['rgba(250,232,150,.4)', 'rgba(118,90,22,.3)', 0.8],     // barley
+  ['rgba(196,232,132,.44)', 'rgba(34,66,20,.32)', 0.9],    // young greens
 ]);
 /** How much of a field's detail shows at this distance from its tile's middle (in hex radii, the ground's own flattening undone): the field melts into the grass round it. */
 export const fieldFade = d => Math.max(0, Math.min(1, (0.8 - d) / 0.36));
 /**
  * The plants of a tile of fields (centre x, y; the tile's `seed` of map/landuse.mjs), through `g` in world px: in each
- * parcel five rows between its furrows, light where the plant stands and dark beside it; the hedges in leaf.
+ * parcel four rows between its furrows, light where a plant stands and dark beside it, every row with lengths of
+ * plant and of gap of its own (rows of even dots were drawn first: they read as knitting); the hedges as bands of leaf.
  */
 export function paintCrops(g, x, y, seed, alpha = 1) {
   if (!g?.setLineDash || !g.createLinearGradient) return 0;
@@ -371,18 +632,19 @@ export function paintCrops(g, x, y, seed, alpha = 1) {
   g.save();
   g.lineCap = 'round';
   for (const p of parcels) {
-    const [light, dark, dash, lw] = CROP_ROWS[p.crop] ?? CROP_ROWS[0];
-    g.setLineDash(dash); g.lineWidth = lw;
-    for (let k = 0; k < 5; k++) {
-      const fx = p.x0 + (W * (k + 0.5)) / 5, a = at(fx, p.y0 + 0.6), b = at(fx, p.y1 - 0.6);
-      g.lineDashOffset = R() * (dash[0] + dash[1]);
-      drawn += run(a, b, dark, peakOf(dark), 0.3, 0.34);
+    const [light, dark, lw] = CROP_ROWS[p.crop] ?? CROP_ROWS[0];
+    for (let k = 0; k < 4; k++) {
+      const fx = p.x0 + (W * (k + 0.5)) / 4 + (R() - 0.5) * 0.5, a = at(fx, p.y0 + 0.5 + R() * 0.9), b = at(fx, p.y1 - 0.5 - R() * 0.9);
+      g.setLineDash([0.3 + R() * 0.9, 0.5 + R() * 1.1, 0.2 + R() * 0.7, 0.6 + R() * 1.3]);
+      g.lineDashOffset = R() * 3; g.lineWidth = lw * (0.85 + R() * 0.3);
+      drawn += run(a, b, dark, peakOf(dark), 0.28, 0.3);
       drawn += run(a, b, light, peakOf(light));
     }
   }
-  // the hedges between the parcels: a row of small crowns, lit from the upper left
-  g.setLineDash([0.02, 2.05]); g.lineWidth = 1.15; g.lineDashOffset = 0;
-  const hedge = (a, b) => { drawn += run(a, b, 'rgba(34,58,26,.5)', 0.5, 0.3, 0.3); drawn += run(a, b, 'rgba(166,200,96,.62)', 0.62, -0.26, -0.36); };
+  // the hedges between the parcels: one low band of leaf, dark along its foot and lit along its top, unbroken (a row
+  // of small crowns was drawn first, evenly enough to read as a chain laid across the field)
+  g.setLineDash([]); g.lineDashOffset = 0;
+  const hedge = (a, b) => { g.lineWidth = 1.5; drawn += run(a, b, 'rgba(34,58,26,.4)', 0.4, 0.22, 0.26); g.lineWidth = 0.7; drawn += run(a, b, 'rgba(150,186,90,.36)', 0.36, -0.2, -0.3); };
   for (let a = -cols / 2; a <= cols / 2; a += 2) hedge(at(a * W, -rows * D), at(a * W, rows * D));
   hedge(at((-cols / 2) * W, 0), at((cols / 2) * W, 0));
   g.setLineDash([]);
@@ -390,16 +652,104 @@ export function paintCrops(g, x, y, seed, alpha = 1) {
   return drawn;
 }
 
+// ------------------------------------------------------------------ the sheets of pictures
+const sheets = new Map();
+/**
+ * The sheet of pictures for `res` px a world px at step `level` of shade: every kind a row, every variant a cell,
+ * each drawn once at that fineness and (from step 1) darkened as its ground is: `{cv, rows: [{y, w, h, fx, fy}],
+ * res, level}` (`fx`, `fy`: where a thing's foot lies in its cell), or null where no spare canvas can be made. The
+ * last few are kept.
+ */
+export function sheetFor(res, level = 0) {
+  const key = Math.round(res * 64) * 4 + level;
+  const had = sheets.get(key);
+  if (had !== undefined) { sheets.delete(key); sheets.set(key, had); return had; }
+  let sheet = null;
+  if (level > 0) {
+    // (in shade: a copy of the sheet in the light, the dark of the ground's own shade over what is drawn on it and
+    // over nothing else. A copy and one fill: the pictures are drawn once a fineness, not once a step of shade)
+    const lit = sheetFor(res, 0), cv = lit && SHADE.dark[level] > 0 ? spare(lit.cv.width, lit.cv.height) : null, g = cv?.getContext?.('2d');
+    if (g?.drawImage) {
+      g.drawImage(lit.cv, 0, 0);
+      g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(${SHADE.tint},${SHADE.dark[level]})`; g.fillRect(0, 0, cv.width, cv.height);
+      g.globalCompositeOperation = 'source-over';
+      sheet = { cv, rows: lit.rows, res, level };
+    } else sheet = lit;
+  } else {
+    const rows = [];
+    let y = 0, wide = 0;
+    for (const kind of KINDS) {
+      const [l, u, r, d] = CELL[kind], w = Math.ceil((l + r) * res) + 2, h = Math.ceil((u + d) * res) + 2;
+      rows.push({ y, w, h, fx: 1 + l * res, fy: 1 + u * res });
+      y += h; wide = Math.max(wide, w * VARIANTS);
+    }
+    const cv = wide > 0 && y > 0 && wide * y < 6_000_000 ? spare(wide, y) : null, g = cv?.getContext?.('2d');
+    if (g?.ellipse && g.clip) {
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      KINDS.forEach((kind, k) => {
+        const row = rows[k];
+        for (let v = 0; v < VARIANTS; v++) {
+          g.save();
+          g.beginPath(); g.rect(v * row.w, row.y, row.w, row.h); g.clip();
+          g.setTransform(res, 0, 0, res, v * row.w + row.fx, row.y + row.fy);
+          paintThing(g, kind, v, 0, 0);
+          g.restore();
+        }
+      });
+      sheet = { cv, rows, res, level: 0 };
+    }
+  }
+  sheets.set(key, sheet);
+  while (sheets.size > CRISP.sheets) sheets.delete(sheets.keys().next().value);
+  return sheet;
+}
+
+/**
+ * Lay the scatter of `tiles` through `ctx`, one copy a thing from the sheets for `res`, pixel for pixel, the rows of
+ * tiles from the back to the front. `m`: the context's transform (px a world px, no turn); it is set aside while the
+ * copies are laid. `alphaOf(t)`: how strongly a tile's things are laid; `fine`: the fine kinds too.
+ */
+function lay(ctx, m, tiles, { used, nameAt, paints, alphaOf = () => 1, fine = true }) {
+  const res = m.a, S = [null, null, null];
+  let laid = 0;
+  const order = [...tiles].sort((a, b) => a.y - b.y || a.x - b.x);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const t of order) {
+    if (!takesScatter(t, used)) continue;
+    const L = listOf(t, nameAt, paints);
+    ctx.globalAlpha = alphaOf(t);
+    for (let i = 0; i < L.n; i++) {
+      if (!fine && FINE.has(KINDS[L.kind[i]])) continue;
+      const lv = L.shade[i];
+      // (no flower in deep shade: a bright head there was the one thing in the hollow the shade did not reach)
+      if (lv === 2 && IS_FLOWER[L.kind[i]]) continue;
+      const sheet = (S[lv] ??= sheetFor(res, lv));
+      if (!sheet) continue;
+      const row = sheet.rows[L.kind[i]];
+      ctx.drawImage(sheet.cv, L.v[i] * row.w, row.y, row.w, row.h, Math.round(L.xy[i * 2] * res + m.e - row.fx), Math.round(L.xy[i * 2 + 1] * res + m.f - row.fy), row.w, row.h);
+      laid++;
+    }
+  }
+  ctx.restore();
+  return laid;
+}
+/** A context's transform if it only scales evenly and moves (px a world px in `a`), else null. */
+const plain = ctx => { const m = ctx?.getTransform?.(); return m && m.a > 0 && Math.abs(m.b) < 1e-9 && Math.abs(m.c) < 1e-9 && Math.abs(m.d - m.a) < 1e-6 ? m : null; };
+
 // ------------------------------------------------------------------ the first pass: in a province's bitmap
 /**
  * Lay the detail on the ground of `tiles` (the map's tile objects: `{q, r, x, y, name, lv, fringe, …}`), through `g`
  * whose units are world px. `use`: the land use of the picture (Map of province → `{list: [{t, kind, seed}]}`),
- * `muted(t)`: the tile is surveyed but out of sight (its detail is quieter), `nameAt(q, r)`: the kind of land of a hex.
+ * `muted(t)`: the tile is surveyed but out of sight (its detail is quieter), `nameAt(q, r)`: the kind of land of a
+ * hex, `paints(q, r)`: whether a hex is land the viewer's picture paints (the scatter keeps off the rim where it is
+ * not), `kept`: `g` is a province's own bitmap, made once (the ground under each thing is read from it then, for the
+ * thing's shade; a context that is painted with every frame is not read).
  * Context-tolerant: with no gradients, no image data or no transform to read, less or nothing is drawn; nothing throws.
  */
-export function landDetail(g, tiles, { use = null, muted = () => false, nameAt = () => null } = {}) {
+export function landDetail(g, tiles, { use = null, muted = () => false, nameAt = () => null, paints = () => true, kept = false } = {}) {
   if (!g?.save || !tiles?.length) return 0;
-  const m = g.getTransform?.(), res = m && Number.isFinite(m.a) ? Math.hypot(m.a, m.b) : 0;
+  const m0 = g.getTransform?.(), res = m0 && Number.isFinite(m0.a) ? Math.hypot(m0.a, m0.b) : 0;
   if (!(res > 0)) return 0;
   const land = tiles.filter(t => t && !t.cloud && (t.lv >= L2 || t.fringe) && SCATTER[t.name] && t.name !== 'water');
   // ---- mottle and grain: over the land's own hexes only (a blend lays its colour on bare pixels too)
@@ -427,87 +777,34 @@ export function landDetail(g, tiles, { use = null, muted = () => false, nameAt =
   if (res >= 1.5) for (const e of use?.values?.() ?? []) for (const u of e.list ?? []) {
     if (!own.has(u.t)) continue;
     if (u.kind === 'field') paintCrops(g, u.t.x, u.t.y, u.seed, muted(u.t) ? 0.5 : 1);
-    else if (WORKS[u.kind]) { g.save(); g.lineCap = 'round'; if (muted(u.t)) g.globalAlpha = 0.55; WORKS[u.kind](g, u.t.x, u.t.y); g.restore(); }
+    else if (WORKS[u.kind]) { g.save(); g.lineCap = 'round'; if (muted(u.t)) g.globalAlpha = 0.55; WORKS[u.kind](g, u.t.x, u.t.y, u.seed); g.restore(); }
   }
-  // ---- scatter: every tile's own things, the whole picture from back to front
-  const used = usedOf(use), all = [];
-  for (const t of tiles) {
-    if (!takesScatter(t, used)) continue;
-    const L = listOf(t, nameAt), quiet = muted(t);
-    for (let i = 0; i < L.n; i++) {
-      const kind = KINDS[L.kind[i]];
-      if (res < 1.5 && FINE.has(kind)) continue;
-      all.push({ x: L.xy[i * 2], y: L.xy[i * 2 + 1], kind, v: L.v[i], quiet });
-    }
-  }
-  all.sort((a, b) => a.y - b.y || a.x - b.x);
-  g.save();
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  for (const it of all) {
-    g.globalAlpha = it.quiet ? 0.45 : 1;
-    paintThing(g, it.kind, it.v, it.x, it.y);
-  }
-  g.restore();
-  return all.length;
+  // ---- scatter: every tile's own things, darker where their ground is, the whole picture from back to front
+  const m = plain(g), used = usedOf(use);
+  if (!m || !g.drawImage) return 0;
+  if (kept) shadeTiles(g, m, tiles, used, nameAt, paints);
+  return lay(g, m, tiles, { used, nameAt, paints, alphaOf: t => (muted(t) ? 0.45 : 1), fine: res >= 1.5 });
 }
 
 // ------------------------------------------------------------------ the second pass: for the screen's own pixels
-const sheets = new Map();
 /**
- * The sheet of pictures for `res` px a world px: every kind a row, every variant a cell, each drawn once at that
- * fineness: `{cv, rows: [{y, w, h, fx, fy}]}` (`fx`, `fy`: where a thing's foot lies in its cell), or null where no
- * spare canvas can be made. The last few are kept.
- */
-export function sheetFor(res) {
-  const key = Math.round(res * 64);
-  const had = sheets.get(key);
-  if (had !== undefined) { sheets.delete(key); sheets.set(key, had); return had; }
-  const rows = [];
-  let y = 0, wide = 0;
-  for (const kind of KINDS) {
-    const [l, u, r, d] = CELL[kind], w = Math.ceil((l + r) * res) + 2, h = Math.ceil((u + d) * res) + 2;
-    rows.push({ y, w, h, fx: 1 + l * res, fy: 1 + u * res });
-    y += h; wide = Math.max(wide, w * VARIANTS);
-  }
-  const cv = wide > 0 && y > 0 && wide * y < 6_000_000 ? spare(wide, y) : null, g = cv?.getContext?.('2d');
-  let sheet = null;
-  if (g?.ellipse && g.clip) {
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    KINDS.forEach((kind, k) => {
-      const row = rows[k];
-      for (let v = 0; v < VARIANTS; v++) {
-        g.save();
-        g.beginPath(); g.rect(v * row.w, row.y, row.w, row.h); g.clip();
-        g.setTransform(res, 0, 0, res, v * row.w + row.fx, row.y + row.fy);
-        paintThing(g, kind, v, 0, 0);
-        g.restore();
-      }
-    });
-    sheet = { cv, rows, res };
-  }
-  sheets.set(key, sheet);
-  while (sheets.size > CRISP.sheets) sheets.delete(sheets.keys().next().value);
-  return sheet;
-}
-
-/**
- * Lay the scatter and the crops once more for the screen's own pixels, over a picture of the ground that is kept:
- * `ctx` carries the picture's world transform (device px a world px, no turn), `made` is how many px a world px the
- * provinces' bitmaps under it were made at. Where those are as fine as the picture, nothing is drawn: they are the
- * picture. `passing`: the camera is on its way. The other options as `landDetail`'s. Returns how many things were laid.
+ * Lay the scatter and the land's use once more for the screen's own pixels, over a picture of the ground that is
+ * kept: `ctx` carries the picture's world transform (device px a world px, no turn), `made` is how many px a world px
+ * the provinces' bitmaps under it were made at. Where those are as fine as the picture, nothing is drawn: they are
+ * the picture. `passing`: the camera is on its way. The other options as `landDetail`'s. Returns how many things
+ * were laid.
  *
  * Only on land in the viewer's sight. In a province's bitmap the survey lies over the detail (land out of sight is
  * muted, the survey's rim fades into the chart); what is laid here lies over the survey, so it is left off that land,
  * which keeps its softer, quieter self.
  */
-export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null, passing = false } = {}) {
-  if (!ctx?.drawImage || !ctx.getTransform || !tiles?.length) return 0;
-  const m = ctx.getTransform(), res = m.a;
-  if (!(res > 0) || Math.abs(m.b) > 1e-9 || Math.abs(m.c) > 1e-9 || Math.abs(m.d - res) > 1e-6) return 0;
-  if (!(res > made * CRISP.from)) return 0;
+export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null, paints = () => true, passing = false } = {}) {
+  if (!ctx?.drawImage || !tiles?.length) return 0;
+  const m = plain(ctx), res = m?.a ?? 0;
+  if (!m || !(res > made * CRISP.from)) return 0;
   // (a camera on its way: a pan keeps its fineness, and the sheet made for the resting picture serves it; a zoom passes
   // through finenesses it does not stay at, and a sheet is made for one of those only where the bitmap shows much softer)
-  if (passing && res <= made * CRISP.travel && !sheets.get(Math.round(res * 64))) return 0;
+  if (passing && res <= made * CRISP.travel && !sheets.get(Math.round(res * 64) * 4)) return 0;
   const W = ctx.canvas?.width ?? 0, H = ctx.canvas?.height ?? 0;
   if (!(W > 0 && H > 0)) return 0;
   // (the part of the world this picture shows, a tile's reach wider)
@@ -515,33 +812,64 @@ export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null
   const seen = tiles.filter(t => t && !t.cloud && t.lv > L2 && t.x > x0 && t.x < x1 && t.y > y0 && t.y < y1);
   if (!seen.length) return 0;
   let laid = 0;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
   // ---- the land's use: a tile's own picture of it, made once for this fineness (the fields' plants; a yard, a
   // quarry and a mine as the map paints them, and what a nearer look expects of each)
   const own = new Set(seen);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (const e of use?.values?.() ?? []) for (const u of e.list ?? []) {
     if (!own.has(u.t)) continue;
     const c = useTile(u.t, u.kind, u.seed, res);
     if (c) { ctx.drawImage(c.cv, Math.round((u.t.x + c.x) * res + m.e) - 1, Math.round((u.t.y + c.y) * res + m.f) - 1); laid++; }
   }
-  // ---- the scatter: one copy a thing from the sheet, pixel for pixel, the rows of tiles from the back to the front
-  const sheet = sheetFor(res);
-  if (sheet) {
-    const used = usedOf(use);
-    seen.sort((a, b) => a.y - b.y || a.x - b.x);
-    for (const t of seen) {
-      if (!takesScatter(t, used)) continue;
-      const L = listOf(t, nameAt);
-      for (let i = 0; i < L.n; i++) {
-        const row = sheet.rows[L.kind[i]];
-        ctx.drawImage(sheet.cv, L.v[i] * row.w, row.y, row.w, row.h, Math.round(L.xy[i * 2] * res + m.e - row.fx), Math.round(L.xy[i * 2 + 1] * res + m.f - row.fy), row.w, row.h);
-      }
-      laid += L.n;
-    }
-  }
   ctx.restore();
-  return laid;
+  // ---- the scatter
+  return laid + lay(ctx, m, seen, { used: usedOf(use), nameAt, paints });
+}
+
+// ------------------------------------------------------------------ the sprite's own small marks, painted out
+const calmed = new WeakMap();
+/**
+ * A land sprite with the small marks of its own top face painted out — the tufts, flowers and stones that lie in the
+ * sprite's own picture (art/terrain) and are soft blots under the detail's own where the ground is shown larger than
+ * it was made. The face is reduced to a px for every CALM.by world px and enlarged again, and that is laid back
+ * inside the face: its colour, its light and its edge stay, its specks are gone. `at`: `{w, h, cx, cy, k, land}` —
+ * the sprite's size, the middle of its top face in it, how many of its px a world px is, and the kind of land it is a
+ * picture of (only CALM.lands are calmed); `hole`: a round part about the middle left as it is (world px: the cleared
+ * ground of a site). Returns a canvas of the sprite's size, kept by the sprite; null where the sprite is to be drawn
+ * as it is (another kind of land, or no canvas can be made).
+ */
+export function landCalm(img, at, hole = 0) {
+  if (!img || !(at?.w > 0) || !(at.h > 0) || !(at.k > 0) || !CALM.lands.includes(at.land)) return null;
+  let by = calmed.get(img);
+  if (!by) calmed.set(img, (by = new Map()));
+  const key = Math.round(hole * 8);
+  if (by.has(key)) return by.get(key);
+  const { w, h, cx, cy, k } = at, n = Math.max(2, Math.round(CALM.by * k)), sw = Math.max(2, Math.ceil(w / n)), sh = Math.max(2, Math.ceil(h / n));
+  const cv = spare(w, h), g = cv?.getContext?.('2d'), small = spare(sw, sh), sg = small?.getContext?.('2d');
+  let out = null;
+  if (g?.clip && sg?.clip && g.drawImage) {
+    const face = (c, sx, sy, inset) => {
+      c.beginPath();
+      hexPoints(0, 0, inset).forEach(([px, py], i) => { const x = (cx + px * k) * sx, y = (cy + py * k) * sy; if (i) c.lineTo(x, y); else c.moveTo(x, y); });
+      c.closePath();
+    };
+    try {
+      g.drawImage(img, 0, 0, w, h);
+      // (only the face's own colours feed the reduction: nothing of the tile's side, nothing of its bare corners)
+      sg.save(); face(sg, sw / w, sh / h, 0); sg.clip(); sg.drawImage(img, 0, 0, sw, sh); sg.restore();
+      g.save();
+      face(g, 1, 1, CALM.inset);
+      // (the cleared ground of a site keeps its own picture: the hole is cut out of what is laid back)
+      if (hole > 0 && g.ellipse) { g.moveTo(cx + hole * k, cy); g.ellipse(cx, cy, hole * k, hole * k * FLATTEN, 0, 0, Math.PI * 2, true); g.clip('evenodd'); } else g.clip();
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(small, 0, 0, sw, sh, 0, 0, w, h);
+      g.restore();
+      out = cv;
+    } catch { out = null; }
+  }
+  by.set(key, out);
+  return out;
 }
 
 const useTiles = new Map();
@@ -549,36 +877,53 @@ const useTiles = new Map();
 const HEX_BOX = (() => { const p = hexPoints(0, 0, 0), xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; })();
 /**
  * What a nearer look expects of a yard, a quarry and a mine (map/landuse.mjs paints each about the tile's middle at
- * fixed world sizes; these lie on those pictures): small still things, no people and no light.
+ * fixed world sizes; these lie on those pictures). Only what the thing is made of: no goods, no tools, nothing that
+ * says work is being done (ore in the cart, a pick against the frame and a log on the sawhorse were drawn first, and
+ * the independent check read them, rightly, as stores and work that no record carries).
  */
 const WORKS = {
   timber: (g, x, y) => {
-    // sawdust under the sawhorse, bark on the stacked logs, the saw's cut in the log on the horse
-    for (let i = 0; i < 9; i++) { const R = rng(hash32(i, 3, LAYER.crop)); dab(g, x + 9 + R() * 10, y + 3 + R() * 3, 0.5, 0.3, 0, 'rgba(236,214,160,.7)'); }
+    // the bark of the stacked logs (the map's own picture has their ends)
     g.strokeStyle = 'rgba(46,30,14,.5)'; g.lineWidth = 0.3;
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) { const lx = x - 8 + j * 6 + i * 3, ly = y + 2 - i * 4.2; g.beginPath(); g.ellipse(lx, ly, 0.9, 0.6, 0, 0, Math.PI * 2); g.stroke(); }
-    g.strokeStyle = '#8a6a44'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(x + 9, y - 4.6); g.lineTo(x + 19, y - 4.6); g.stroke();
-    g.strokeStyle = 'rgba(236,214,160,.8)'; g.lineWidth = 0.3; g.beginPath(); g.moveTo(x + 14, y - 5.2); g.lineTo(x + 14, y - 4); g.stroke();
   },
   quarry: (g, x, y) => {
-    // the joints of the cut faces, a light on each step's edge, chips at the foot
-    g.strokeStyle = 'rgba(96,84,60,.42)'; g.lineWidth = 0.3;
+    // the joints of the cut faces, a light on each step's edge
     for (const [dx, dy, w, h] of [[-16, -6, 30, 7], [-13, 1, 26, 6], [-9, 7, 20, 5]]) {
+      g.strokeStyle = 'rgba(96,84,60,.42)'; g.lineWidth = 0.3;
       for (let k = 1; k < Math.round(w / 5); k++) { const px = x + dx + k * 5 + (k % 2 ? 0.8 : -0.6); g.beginPath(); g.moveTo(px, y + dy - 2 * ((px - x - dx) / w) + 0.6); g.lineTo(px, y + dy + h - 2 * ((px - x - dx) / w) - 1.8); g.stroke(); }
       g.strokeStyle = 'rgba(255,250,234,.7)'; g.beginPath(); g.moveTo(x + dx + 0.4, y + dy + 0.5); g.lineTo(x + dx + w - 0.4, y + dy - 1.5); g.stroke();
-      g.strokeStyle = 'rgba(96,84,60,.42)';
     }
-    for (let i = 0; i < 7; i++) { const R = rng(hash32(i, 5, LAYER.crop)); dab(g, x - 12 + R() * 22, y + 13 + R() * 2.4, 0.6 + R() * 0.5, 0.4, R(), 'rgba(232,224,204,.85)'); }
   },
-  mine: (g, x, y) => {
-    // the sleepers of the rail, the planks of the frame, ore in the cart and beside it, a pick against the frame
-    g.strokeStyle = 'rgba(52,40,24,.7)'; g.lineWidth = 0.5;
-    for (let k = 0; k < 6; k++) { const t = k / 5.4, px = x - 4 + t * 20, py = y + 4.4 + t * 5; g.beginPath(); g.moveTo(px - 0.5, py - 0.4); g.lineTo(px + 0.5, py + 2.4); g.stroke(); }
+  mine: (g, x, y, seed) => {
+    // the bank the adit is driven into: a low mound of earth and turf behind the frame, lit from the upper left (the
+    // map's own picture is a frame standing on open grass: a door with nothing behind it), and the map's own picture
+    // once more over it
+    if (g.bezierCurveTo && g.createLinearGradient) {
+      shade(g, x - 2, y + 4.2, 15, 3.4, 0.2);
+      const bank = () => { g.beginPath(); g.moveTo(x - 21, y + 4); g.bezierCurveTo(x - 18, y - 6, x - 12, y - 13.5, x - 5, y - 13.5); g.bezierCurveTo(x + 3, y - 13.5, x + 7, y - 5, x + 10, y + 4); g.closePath(); };
+      const up = g.createLinearGradient(x, y - 13.5, x, y + 4);
+      up.addColorStop(0, '#7a8c4a'); up.addColorStop(0.5, '#6d7a44'); up.addColorStop(1, '#6b5d3f');
+      bank(); g.fillStyle = up; g.fill();
+      const side = g.createLinearGradient(x - 21, y, x + 10, y);
+      side.addColorStop(0, 'rgba(255,246,214,.16)'); side.addColorStop(0.45, 'rgba(255,246,214,0)'); side.addColorStop(0.6, 'rgba(20,16,10,0)'); side.addColorStop(1, 'rgba(20,16,10,.3)');
+      bank(); g.fillStyle = side; g.fill();
+      paintMine(g, x, y, seed);
+    }
+    // the adit goes into the hill: dark at its back, the day on its floor, a second frame inside the first (the map's
+    // own picture is a black opening in a frame seen from the front: it read as a missing picture); the planks of the
+    // frame; the sleepers of the rail
+    const mouth = () => { g.beginPath(); g.moveTo(x - 9, y + 3); g.lineTo(x - 9, y - 5); g.quadraticCurveTo(x - 5, y - 9, x - 1, y - 5); g.lineTo(x - 1, y + 3); g.closePath(); };
+    const gr = g.createLinearGradient?.(x - 5, y - 8, x - 5, y + 3);
+    if (gr?.addColorStop) { gr.addColorStop(0, '#0f0c09'); gr.addColorStop(0.55, '#1d1610'); gr.addColorStop(1, '#4a3a27'); mouth(); g.fillStyle = gr; g.fill(); }
+    g.strokeStyle = 'rgba(132,102,62,.55)'; g.lineWidth = 0.55;
+    g.beginPath(); g.moveTo(x - 7.4, y + 2.6); g.lineTo(x - 7.4, y - 3.6); g.quadraticCurveTo(x - 5, y - 6.2, x - 2.6, y - 3.6); g.lineTo(x - 2.6, y + 2.6); g.stroke();
+    g.strokeStyle = 'rgba(92,70,42,.4)'; g.lineWidth = 0.4;
+    g.beginPath(); g.moveTo(x - 6.2, y + 2.2); g.lineTo(x - 6.2, y - 2.6); g.quadraticCurveTo(x - 5, y - 4.2, x - 3.8, y - 2.6); g.lineTo(x - 3.8, y + 2.2); g.stroke();
     g.strokeStyle = 'rgba(92,64,34,.6)'; g.lineWidth = 0.3;
     for (const px of [-10.6, -9.4, -0.6, 0.6]) { g.beginPath(); g.moveTo(x + px, y + 3); g.lineTo(x + px, y - 5.6); g.stroke(); }
-    for (const [dx, dy] of [[7.4, 2.2], [9, 1.6], [10.6, 2.3], [13.6, 7.6], [15, 8.4]]) { dab(g, x + dx, y + dy, 0.9, 0.6, 0.3, '#7e8c94'); dab(g, x + dx - 0.25, y + dy - 0.2, 0.3, 0.2, 0, 'rgba(226,236,240,.8)'); }
-    g.strokeStyle = '#6a4c2c'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(x - 12.4, y + 3.4); g.lineTo(x - 13.4, y - 3.4); g.stroke();
-    g.strokeStyle = '#8f9aa0'; g.lineWidth = 0.55; g.beginPath(); g.moveTo(x - 15, y - 2.6); g.quadraticCurveTo(x - 13.4, y - 4.6, x - 11.8, y - 2.8); g.stroke();
+    g.strokeStyle = 'rgba(52,40,24,.7)'; g.lineWidth = 0.5;
+    for (let k = 0; k < 6; k++) { const t = k / 5.4, px = x - 4 + t * 20, py = y + 4.4 + t * 5; g.beginPath(); g.moveTo(px - 0.5, py - 0.4); g.lineTo(px + 0.5, py + 2.4); g.stroke(); }
   },
 };
 /**
@@ -599,7 +944,7 @@ function useTile(t, kind, seed, res) {
     if (g?.setLineDash && g.ellipse) {
       g.setTransform(res, 0, 0, res, 1 - (t.x + l) * res, 1 - (t.y + u) * res);
       g.lineCap = 'round';
-      if (paint) { paint(g, t.x, t.y, seed); WORKS[kind]?.(g, t.x, t.y); } else paintCrops(g, t.x, t.y, seed);
+      if (paint) { paint(g, t.x, t.y, seed); WORKS[kind]?.(g, t.x, t.y, seed); } else paintCrops(g, t.x, t.y, seed);
       out = { cv, x: l, y: u };
     }
   }

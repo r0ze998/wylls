@@ -20,7 +20,7 @@
 //
 // What is on the board and why can be read back: `globalThis.__wyllsLiving` gives the cast, the record each actor
 // stands for, and what the last picture drew of it.
-import { RADIUS, project } from '../../map.mjs';
+import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS } from '../clock.mjs';
 import { locate } from '../fgeo.mjs';
 import { buildItemOf } from '../fland.mjs';
@@ -32,11 +32,12 @@ import { setSmokeRule } from '../fx/idle.mjs';
 import { FS, activeHolding } from '../fstate.mjs';
 import { buildingsOf } from '../map/board.mjs';
 import { RESOURCE_ORDER } from '../resources.mjs';
-import { setCharacterBeside, setCharacterGround, setCharacterShare } from '../people/onboard.mjs';
-import { setMarcherShare } from '../map/marcher.mjs';
+import { characterBody, characterSpots, setCharacterBeside, setCharacterEdge, setCharacterGround, setCharacterShare, villageShare } from '../people/onboard.mjs';
+import { setMarcherEdge, setMarcherShare } from '../map/marcher.mjs';
+import { fieldSpots } from '../map/villagework.mjs';
 import { setScaffoldStages } from '../people/units.mjs';
 import { paintBellTag } from '../map/hostmarks.mjs';
-import { villagePlace } from '../map/plates.mjs';
+import { HERO, villagePlace } from '../map/plates.mjs';
 import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setVillageDetail, setWorkshopPlace } from '../map/village.mjs';
 import { castOf, evidenceOf, newTrainings } from './actors.mjs';
@@ -50,11 +51,11 @@ import { mountLight } from './light.mjs';
 import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining } from './moments.mjs';
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
-import { LAND_DETAIL_SIG, landDetail, landOver } from './detail/ground.mjs';
+import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver } from './detail/ground.mjs';
 import { TOWN_DETAIL } from './detail/town.mjs';
 import { RELIEF_DETAIL } from './detail/relief.mjs';
 import { setReliefDetail } from '../map/relief.mjs';
-import { FIGURE_PLACES, figureGround, figureShare } from './detail/figure.mjs';
+import { FIGURE_PLACES, figureEdge, figureGround, figurePlaces, figureShare } from './detail/figure.mjs';
 import { settleS1 } from './workshop.mjs';
 
 /** The longest the land stands still while a figure of the cast moves, ms. */
@@ -475,19 +476,32 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   setScaffoldStages(true);
   setSmokeRule(() => false);
   setWorkshopPlace([...FORGE_PLACE]);
-  setCharacterBeside(centre => {
+  setCharacterBeside((centre, at = {}) => {
     // (with the detail on, the character's first place is before the town at its right-hand corner, level with the
-    // hosts that stand before the gate and outside them: under its standard, the forge behind it in sight, clear of the
-    // building plots at the town's left — living/detail/figure.mjs FIGURE_PLACES)
-    const order = detailOn ? [...FIGURE_PLACES] : null;
+    // hosts that stand before the gate and outside them — under its standard, the forge behind it in sight, clear of
+    // the building plots at the town's left — and far enough down the board for its head to stand below the sheaves
+    // of the town's own field behind it: living/detail/figure.mjs figurePlaces, FIGURE_PLACES)
+    let asked = null;
+    const u = (map.art?.tiles ?? []).find(t => t.hero && Math.abs(t.x - centre.x) < 1 && Math.abs(t.y - centre.y) < 1) ?? null;
+    if (detailOn) {
+      asked = { order: [...FIGURE_PLACES] };
+      try {
+        const tier = Number.isInteger(at.tier) ? at.tier : 1, F = FLATTEN * 0.8;
+        // (the town's own fields, where the town is drawn: the farm's too, whether or not it is built yet — and on the
+        // other side where the town's picture is its mirror, as the sheaves are laid: map/sprites.mjs, `flip`)
+        const side = u && ((u.q * 7 + u.r * 13) & 1) ? -1 : 1;
+        const fields = fieldSpots(tier, { farm: true }).map(([gx, gy, w]) => [(HERO.at.x / RADIUS) + side * gx * HERO.scale, (HERO.at.y / RADIUS) + gy * F * HERO.scale, w * HERO.scale]);
+        const places = figurePlaces(characterSpots(true, tier, at.unit), fields, characterBody(villageShare(true)), HERO.scale);
+        if (places.length) asked.places = places;
+      } catch (e) { warn(e); }
+    }
     try {
-      if (!cast.some(a => a.kind === 'workshop')) return order ? { order } : null;
-      const u = (map.art?.tiles ?? []).find(t => t.hero && Math.abs(t.x - centre.x) < 1 && Math.abs(t.y - centre.y) < 1);
-      if (!u) return order ? { order } : null;
+      if (!cast.some(a => a.kind === 'workshop')) return asked;
+      if (!u) return asked;
       // (the forge's foot is a point of the village's upright picture: across the board it is where the tilt stands it)
       const f = forgeAt(u), m = map.standAt?.(f.cx, f.cy) ?? null;
-      return { x: m ? f.foot.x + m.sh * (f.foot.y - f.cy) : f.foot.x, half: f.U * FORGE_HALF, ...(order ? { order } : {}) };
-    } catch (e) { warn(e); return order ? { order } : null; }
+      return { x: m ? f.foot.x + m.sh * (f.foot.y - f.cy) : f.foot.x, half: f.U * FORGE_HALF, ...(asked ?? {}) };
+    } catch (e) { warn(e); return asked; }
   });
   //   the detail      what lies on the land besides its baked sprite, baked with the province's ground and, where
   //                   that bitmap is shown larger than it was made, laid once more for the screen's own pixels in the
@@ -495,7 +509,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   //                   looking at one against the other); `?detail=soft` leaves out the second pass
   let detailOn = true, detailOver = true;
   try { const d = new URLSearchParams(globalThis.location?.search ?? '').get('detail'); detailOn = d !== '0'; detailOver = d !== 'soft'; } catch { /* no address */ }
-  if (detailOn && map.art) { map.art.landDetail = landDetail; map.art.landDetailSig = LAND_DETAIL_SIG; if (detailOver) map.art.landOver = landOver; }
+  // (one layer of low things: while the detail is on, the land's sprites' own tufts and stones — soft where the bitmap
+  // is shown larger than it was made — are left out of the ground and painted out of the sprites' own faces, and the
+  // detail's are the land's only ones)
+  if (detailOn && map.art) { map.art.landDetail = landDetail; map.art.landDetailSig = LAND_DETAIL_SIG; map.art.landOwnsLow = LAND_OWNS_LOW; map.art.landCalm = landCalm; if (detailOver) map.art.landOver = landOver; }
   //                   and how finely the buildings are drawn (living/detail/town.mjs, over map/village.mjs's kit), and
   //                   the mountains and the trees (living/detail/relief.mjs, over map/relief.mjs's pieces)
   if (detailOn) { setVillageDetail(TOWN_DETAIL); setReliefDetail(RELIEF_DETAIL); }
@@ -507,6 +524,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try { share = figureShare(globalThis.location?.search ?? ''); } catch { share = 1; }
     setCharacterShare(share); setMarcherShare(share);
     setCharacterGround(figureGround);
+    // (a dark edge about the figure, standing and marching: asked for through the board's own two painters of a
+    // character — no other module names the characters' painter: the truth rule, web-frontier-leader-demo.test.mjs)
+    setCharacterEdge(figureEdge); setMarcherEdge(figureEdge);
   }
   //   the kept pictures   as large as this machine's memory allows (living/budget.mjs), so that a large window does
   //                       not paint the whole land on every frame. `?cache=default` keeps the map's own caps (for
@@ -549,9 +569,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setSmokeRule(null);
       setWorkshopPlace(null);
       setCharacterBeside(null);
-      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOver; }
+      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; }
       setVillageDetail(null); setReliefDetail(null);
-      setCharacterShare(1); setMarcherShare(1); setCharacterGround(null);
+      setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;
       if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;
