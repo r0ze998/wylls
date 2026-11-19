@@ -63,6 +63,8 @@
 // white roofs, and the one storey a tower's white roof stands on (a roof of white reads as white where it stands on
 // something dark: on pale stone alone a stronghold was "Aster's with the colour left out"). Not the keep's: on the
 // tallest building at the middle of a city a storey of brick was the nation's dark at its heart.
+// The owner's word on Ember's houses of brick with stepped gables, after the eleventh check had found them richer
+// and more a town's than the other five's (2026-11-20): 「このまま進める」 — they stay.
 //
 // What was drawn first and taken out after the fourth independent check of the photographs (2026-11-19): a dome on
 // Ember's towers and keep (read, rightly, as a grain silo and as a temple: a store and a shrine are buildings no
