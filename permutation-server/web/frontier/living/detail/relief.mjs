@@ -176,7 +176,9 @@ function fir(g, { u, x, ty, yb, ww, c, i, tiers, v }) {
 }
 
 // ------------------------------------------------------------------ a crown
-function leaf(g, { u, x, cy, r, lobes, c, v }) {
+// (`half`: how far from x the crown's picture may reach, in units of u — the relief's own tree is kept in a bitmap
+// 0.3 to either side; a crown of another kind says its own: living/detail/flora.mjs)
+function leaf(g, { u, x, cy, r, lobes, c, v, half = 0.292 }) {
   if (!(u >= RELIEF_FINE.boughs) || !g?.ellipse) return;
   const R = rng(hash32(v, 7, 83)), fine = u >= RELIEF_FINE.needles;
   if (!g.createRadialGradient) return;
@@ -198,7 +200,7 @@ function leaf(g, { u, x, cy, r, lobes, c, v }) {
     const lx = x + dx * r, ly = cy + dy * r, lr = s * r, away = Math.atan2(dy, dx || 1e-6);
     for (let j = 0; j < 3; j++) {
       const a = away + (j - 1) * 0.9 + (R() - 0.5) * 0.5, d = lr * (0.86 + R() * 0.12), bx = lx + Math.cos(a) * d, by = ly + Math.sin(a) * d, br = lr * (0.2 + R() * 0.08);
-      if (Math.abs(bx - x) + br > 0.292 * u) continue;   // (inside the piece's bitmap)
+      if (Math.abs(bx - x) + br > half * u) continue;   // (inside the piece's bitmap)
       // (only on the crown's own outline: a round of leaf on a round's rim inside the crown was a scallop across
       // it, and rows of them made the crown a head of lettuce)
       if (lobes.some(([ox, oy, os]) => (ox !== dx || oy !== dy) && Math.hypot(bx - (x + ox * r), by - (cy + oy * r)) < os * r * 0.94)) continue;
@@ -219,9 +221,11 @@ function leaf(g, { u, x, cy, r, lobes, c, v }) {
     { const a = Math.PI * (0.1 + R() * 0.4), d = (0.3 + R() * 0.36) * lr; soft(lx + Math.cos(a) * d, ly + Math.sin(a) * d, lr * (0.3 + R() * 0.14), c.deep, 0.2 + R() * 0.1); }
   }
   // ---- flecks: single leaves that catch the light on the side it falls on, and a few lost in the shade on the other
+  // (each on a round of the crown, on the side of it the fleck's own light or shade lies: laid about the crown's
+  // middle by the crown's whole reach, the flecks of a crown that is a column stood in the air beside it)
   if (fine && g.ellipse) for (let j = 0; j < 12; j++) {
-    const lit = j < 8, a = lit ? Math.PI * (0.95 + R() * 0.7) : Math.PI * (-0.05 + R() * 0.5), d = (0.15 + R() * 0.7) * reach * 0.86;
-    const fx = x + Math.cos(a) * d, fy = cy + Math.sin(a) * d * 0.9, fr = Math.max(0.8, 0.012 * u) * (0.8 + R() * 0.6);
+    const lit = j < 8, a = lit ? Math.PI * (0.95 + R() * 0.7) : Math.PI * (-0.05 + R() * 0.5), [dx, dy, s] = lobes[Math.floor(R() * lobes.length)], d = (0.15 + R() * 0.62) * s * r;
+    const fx = x + dx * r + Math.cos(a) * d, fy = cy + dy * r + Math.sin(a) * d * 0.9, fr = Math.max(0.8, 0.012 * u) * (0.8 + R() * 0.6);
     g.fillStyle = lit ? 'rgba(214,236,156,.3)' : 'rgba(18,40,20,.26)';
     g.beginPath(); g.ellipse(fx, fy, fr * 1.5, fr * 0.8, -0.5 + R() * 0.4, 0, Math.PI * 2); g.fill();
   }

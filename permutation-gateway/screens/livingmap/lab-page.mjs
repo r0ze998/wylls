@@ -252,6 +252,19 @@ export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1
       S.paintCartArt(g, W * 0.88, y, uu, { faction, load: null });
     });
     row(H * 0.42, all); row(H * 0.9, null);
+  } else if (sheet === 'flora') {
+    // every picture of every kind of tree, bush and rock (living/detail/flora.mjs), a cell a kind and its variants side
+    // by side, four cells a row, in the order of FLORA; the last cell holds the relief's own fir and crown for
+    // comparing. `u`: px for one hex radius of a piece's own scale (the closest view's is about 180)
+    const Fl = await import('/frontier/living/detail/flora.mjs'), Rl = await import('/frontier/map/relief.mjs'), RD = (await import('/frontier/living/detail/relief.mjs')).RELIEF_DETAIL;
+    const cols = 4, rows = Math.ceil((Fl.FLORA.length + 1) / cols), cw = W / cols, ch = H / rows, uu = Math.min(u, (cw / Fl.FLORA_VARIANTS) * 0.98, ch * 0.9);
+    sizes = [uu];
+    const cell = (i) => [(i % cols) * cw, Math.floor(i / cols) * ch + ch * 0.92];
+    Fl.FLORA.forEach((kind, i) => { const [x0, y0] = cell(i); for (let v = 0; v < Fl.FLORA_VARIANTS; v++) Fl.paintFlora(g, x0 + (v + 0.5) * (cw / Fl.FLORA_VARIANTS), y0, uu, { kind, variant: v }); });
+    Rl.setReliefDetail?.(RD);
+    try { const [x0, y0] = cell(Fl.FLORA.length); [0, 1].forEach(v => Rl.paintTree(g, x0 + (v + 0.5) * (cw / 4), y0, uu, { kind: 'fir', variant: v })); [0, 1].forEach(v => Rl.paintTree(g, x0 + (v + 2.5) * (cw / 4), y0, uu, { kind: 'leaf', variant: v })); }
+    finally { Rl.setReliefDetail?.(globalThis.__wyllsLiving ? RD : null); }
+    return { sheet, detail: true, sizes, kinds: [...Fl.FLORA] };
   } else if (sheet === 'things') {
     // every picture of every kind of thing the land scatters, a row a kind, at `u` px a world px (default: the closest view's 4.4)
     const G = await import('/frontier/living/detail/ground.mjs'), res = u > 12 ? 4.4 : u;

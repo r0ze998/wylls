@@ -483,7 +483,8 @@ export class SpriteArt {
    * host that moves repaints no land, only that overlay.
    */
   farKey(e, res, stateKey, sv) {
-    const raw = `${e.p},${e.q}@${res}|${!sv ? e.fog : sv.kind === 'mixed' ? `m${sv.sig2}` : sv.kind}|${sv?.kind === 'chart' ? '' : stateKey}`;
+    // (`standSig`: what `woodKinds` and `landStanding` are, where they are set — a far bitmap made without them is not one made with them)
+    const raw = `${e.p},${e.q}@${res}|${!sv ? e.fog : sv.kind === 'mixed' ? `m${sv.sig2}` : sv.kind}|${sv?.kind === 'chart' ? '' : stateKey}${this.standSig ? `|${this.standSig}` : ''}`;
     return { raw, key: sv?.kind === 'mixed' ? `${raw}|${sv.sig}` : raw };
   }
   farBitmap(e, { res, dpr = 1, terrainAt, fogAt, alliedPairs = [], stateKey = '', canPaint = () => true, survey = null }) {
@@ -1097,7 +1098,22 @@ export class SpriteArt {
     // a tile whose relief is drawn by code (not one a river or a road runs through, nor a site's clearing: their baked ground is their own)
     // (a site in a wood keeps its clearing: its ground is a site's on grass, and the wood stands round it)
     const coded = (t) => !RELIEF_OFF && CODE_RELIEF[t.name] === true && !t.river && !t.road && (!siteGround(t) || t.name === 'forest');
-    const woodAt = (t) => (t.wood ??= woodOf(t.q, t.r, t.v, { ring: siteGround(t) }));
+    // (`woodKinds`: what may say of which kinds a wood's trees are, and add what else stands in it — set from outside,
+    // workstream 07 living/detail/flora.mjs: `woodKinds(t, trees, {nameAt, paints, ring})` gives the list back, each
+    // entry as `woodOf`'s (`kind` a name `reliefSprite` knows). Unset by default: the wood as it always was.
+    // `landStanding`: what stands on a tile that carries nothing else — `landStanding(t, {nameAt, paints, use})` gives
+    // `[{x, y, s, kind, variant}]` as a wood's trees are given, or nothing. Unset by default. `standSig` names what
+    // is set, in the far bitmaps' keys.)
+    // (a tile's record outlives a frame — `model` keeps it while nothing of the world changes — so what is kept on it
+    // is kept under the name of what made it)
+    const standSig = this.standSig ?? '', tileAt = (q, r) => byHex.get(keyOf(q, r)) ?? null;
+    const woodAt = (t) => {
+      if (!t.wood || t.woodSig !== standSig) { const trees = woodOf(t.q, t.r, t.v, { ring: siteGround(t) }); t.wood = this.woodKinds?.(t, trees, { nameAt: chartName, paints: paintsAt, tileAt, ring: siteGround(t) }) ?? trees; t.woodSig = standSig; }
+      return t.wood;
+    };
+    // (what stands on a tile depends on the land's use, which changes while the tile's record stays: asked anew each
+    // time; whoever sets `landStanding` keeps its answers)
+    const standsAt = (t) => this.landStanding?.(t, { nameAt: chartName, paints: paintsAt, use: this.luBy, tileAt }) ?? null;
     // what lies low on a tile (tufts and flowers on grass, plains and hills, what floats on water) is part of its still
     // ground at the tile view: it is in the province's ground bitmap, not drawn tile by tile on every moving frame
     // (some 600 sprites a frame, most of a moving frame's props). Not where a tile carries something of its own
@@ -1180,7 +1196,7 @@ export class SpriteArt {
       // signature `landDetailSig` is in that bitmap's key. Nothing is set by default: the land as it was)
       // (`kept`: `g` is a province's own bitmap, made once and kept — not the screen, painted with every frame;
       // `paints`: whether a hex is land this picture paints)
-      this.landDetail?.(g, list, { use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, kept: g !== ctx });
+      this.landDetail?.(g, list, { use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, tileAt, kept: g !== ctx });
     };
     // territory over the ground of one tile: the nation's wash, and its border where the realm ends
     const washOf = (t) => {
@@ -1407,6 +1423,7 @@ export class SpriteArt {
         else if (!far && (t.name === 'mountain' || t.name === 'forest') && !t.river) risen(pr, t);
         else stand(pr, t);
       }
+      if (!coded(t) && this.landStanding) standingOf(t);
       if (opening !== null && t.ring === opening && openFrame < 8) { const c = this.image('fog', s.key, `cloud_1_open_${openFrame}`); if (c) draw(c, t); }
       if (t.camp) { const c = this.image('specials', s.key, 'barbarian_1'); if (c) stand(c, t); }
       if (t.site === undefined) return;
@@ -1450,6 +1467,19 @@ export class SpriteArt {
       // (its shadow lies on the ground: laid flat, and not cut out of a host that stands behind it)
       if (g === ctx) paintMountainShadow(g, t.x, t.y, u, { alpha: RELIEF.shadow * (muted ? 0.6 : 1) });
       put('mountain', t.v - 1, t.x, t.y, u, t.y + RADIUS * RELIEF.foot);
+    };
+    // what stands on a tile besides (`landStanding`, set from outside: a lone tree, a thicket, a crag, reeds): each
+    // upright on its own spot as a wood's trees are, a bitmap for the size on screen
+    const standingOf = (t) => {
+      const list = standsAt(t);
+      if (!list?.length) return;
+      const px = Math.max(zoom, artZoom) * dpr, muted = t.lv === L2 && !far;
+      for (const pc of list) {
+        const x = t.x + pc.x * RADIUS, y = t.y + pc.y * RADIUS, u = RADIUS * pc.s, sp = reliefSprite(pc.kind, u * px, pc.variant);
+        if (!sp) continue;
+        const pic = muted ? mutedSprite(sp.cv) : sp.cv;
+        raise(x, y, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, x - sp.ox * u, y - sp.oy * u, sp.w * u, sp.h * u); g.imageSmoothingEnabled = was; });
+      }
     };
     const shieldOf = (t) => { if (t.shield) { const d = this.image('holdings', s.key, 'shield'); if (d) stand(d, t); } };
     // a village: its picture for this size on screen (the tilt draws the near rows larger: the picture is made for that)
@@ -1600,7 +1630,8 @@ export class SpriteArt {
       // a host stands in the scene: a mountain, a wood or a town on a tile in front of it covers it. The figure
       // is drawn on a scratch, the things in front are cut out of it, and what is left goes onto the map
       const m = ctx.getTransform?.() ?? null, sc = m && m.a > 0 ? this.scratch ??= spare(8, 8) : null, sg = sc?.getContext?.('2d') ?? null;
-      const tall = (u) => !!u && !u.cloud && (TALL.has(u.name) || u.camp || (u.site !== undefined && u.state !== undefined && u.state !== 0) || (u.centre && u.ring <= 1));
+      // (a tile on which something stands by `landStanding` covers a host behind it as a wood does)
+      const tall = (u) => !!u && !u.cloud && (TALL.has(u.name) || u.camp || (u.site !== undefined && u.state !== undefined && u.state !== 0) || (u.centre && u.ring <= 1) || (!!this.landStanding && !!standsAt(u)?.length));
       for (const tok of tokens) {
         if (!figures && !(tok.character && RADIUS * zoom * (tok.character.share ?? 1) >= CHARACTER_FIGURE_MIN_R)) continue;
         // (a player's character stands beside its village, often on the tile next door: what is in front of it is in front of THAT hex)

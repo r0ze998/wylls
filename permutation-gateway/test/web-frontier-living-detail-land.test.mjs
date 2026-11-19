@@ -12,6 +12,8 @@ import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
 import { fieldPlan, paintFields } from '../../permutation-server/web/frontier/map/landuse.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, ...more });
+/** A tile's things without its sward (the ground's own fine marks, from a closer set of places of their own: held in web-frontier-living-flora.test.mjs). */
+const thingsOf = (t, o) => scatterOf(t, o).filter(it => it.kind !== SCATTER[t.name]?.under?.kind);
 
 /**
  * A context that draws nothing and remembers how far what was drawn reached (in its own units, through the moves and
@@ -57,9 +59,10 @@ test('the scatter is left off every tile that carries a picture of a record, and
   const round = scatterOf(vacant);
   assert.ok(round.length >= 4, `${round.length} things round a site nobody holds`);
   for (const it of round) assert.ok(Math.hypot(it.x - vacant.x, (it.y - vacant.y) / FLATTEN) >= CLEAR.site * RADIUS - 1e-9, 'its ring of stones is kept clear');
-  // not surveyed (the chart): nothing; the fringe of the survey is painted land
+  // not surveyed (the chart): nothing. The fringe of the survey is painted land that fades into the chart's paper:
+  // nothing there either (a tuft on it stood on the paper: the second and the third check of the photographs)
   assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1 })), false);
-  assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1, fringe: true })), true);
+  assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1, fringe: true })), false);
   // a tile whose land is worked (a field, a yard, a quarry, a mine) has that picture and no scatter
   const worked = tile(1, 0, 'plains');
   assert.equal(takesScatter(worked, new Set([worked])), false);
@@ -71,14 +74,15 @@ test('the scatter is left off every tile that carries a picture of a record, and
 
 test('a tile\'s scatter is the same every time, lies inside its hex clear of the edge, and is of its kind of land', () => {
   for (const name of Object.keys(SCATTER)) {
-    // (a mix names `flowers`; the place's own colour says which flower)
-    const kinds = new Set(SCATTER[name].mix.flatMap(m => (m[0] === 'flowers' ? FLOWERS : [m[0]])));
+    // (a mix names `flowers`; the place's own colour says which flower. A land's patches are of its kinds too)
+    const kinds = new Set([...SCATTER[name].mix, ...(SCATTER[name].patches ?? [])].flatMap(m => (m[0] === 'flowers' ? FLOWERS : [m[0]])));
+    if (SCATTER[name].under) kinds.add(SCATTER[name].under.kind);
     let all = 0;
     // (a patch of the country: a tile where the land is sown thin has few things, and the patch as a whole has many)
     for (let q = 2; q <= 6; q++) for (let r = -5; r <= -1; r++) {
-      const t = tile(q, r, name), a = scatterOf(t), b = scatterOf(t);
+      const t = tile(q, r, name), a = scatterOf(t), b = scatterOf(t), main = thingsOf(t);
       assert.deepEqual(a, b, name);
-      all += a.length;
+      all += main.length;
       const hex = hexPoints(t.x, t.y, INSET * 0.98);
       for (const it of a) {
         assert.ok(inside(hex, it.x, it.y), `${name}: a thing outside its hex`);
@@ -86,7 +90,7 @@ test('a tile\'s scatter is the same every time, lies inside its hex clear of the
         assert.ok(Number.isInteger(it.v) && it.v >= 0 && it.v < VARIANTS, `${name}: picture ${it.v}`);
       }
       // no two nearer than the kind's spacing; laid from the back of the picture to the front
-      for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) assert.ok(Math.hypot(a[i].x - a[j].x, a[i].y - a[j].y) >= SCATTER[name].r - 1e-9);
+      for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) assert.ok(Math.hypot(main[i].x - main[j].x, main[i].y - main[j].y) >= SCATTER[name].r - 1e-9);
       for (let i = 1; i < a.length; i++) assert.ok(a[i].y >= a[i - 1].y);
     }
     // (water has few: its glints are its own art's, and only lily pads are laid on it)
@@ -123,7 +127,7 @@ test('the places are the world\'s, not a hex\'s: one set repeated without a seam
   // up to that edge (no bare band along it)
   let across = Infinity, atEdge = 0;
   for (let q = -5; q <= 5; q++) for (let r = -5; r <= 5; r++) {
-    const a = tile(q, r, 'grassland'), A = scatterOf(a), B = scatterOf(tile(q + 1, r, 'grassland'));
+    const a = tile(q, r, 'grassland'), A = thingsOf(a), B = thingsOf(tile(q + 1, r, 'grassland'));
     for (const p of A) { if (a.x + (RADIUS * Math.sqrt(3)) / 2 - p.x < 3) atEdge++; for (const o of B) across = Math.min(across, Math.hypot(p.x - o.x, p.y - o.y)); }
   }
   assert.ok(across >= SCATTER.grassland.r - 1e-4, `two things of neighbouring tiles ${across} apart`);
@@ -221,7 +225,7 @@ test('the land is sown in patches: thick here and thin there, each kind in drift
   const counts = [], near = { flowers: [0, 0], stone: [0, 0] }, share = { flowers: 0, stone: 0 };
   let things = 0, sameHue = 0, pairs = 0;
   for (let q = -8; q <= 8; q++) for (let r = -8; r <= 8; r++) {
-    const list = scatterOf(tile(q, r, 'grassland'));
+    const list = thingsOf(tile(q, r, 'grassland'));
     counts.push(list.length); things += list.length;
     list.forEach((it, i) => {
       if (isFlower(it.kind)) assert.equal(FLOWERS.indexOf(it.kind), hueAt(it.x, it.y), 'a flower is of the colour that grows where it stands');
@@ -507,8 +511,9 @@ test('a stall\'s counter is bare: its posts and planks are drawn, nothing is lai
 
 test('the detail names only what the village painter draws, and draws nothing where a thing is too small', () => {
   assert.deepEqual(Object.keys(TOWN_DETAIL).sort(), ['annex', 'field', 'ground', 'hay', 'house', 'keep', 'ring', 'stall', 'structure', 'tower', 'tree', 'village', 'well']);
-  // a recorder that fails the test if anything is drawn
-  const quiet = new Proxy({}, { get: (t, k) => (k === 'save' || k === 'restore' ? () => {} : () => { throw new Error(`drew ${String(k)}`); }) });
+  // a recorder that fails the test if anything is drawn (asking the context how it is scaled draws nothing: a painter
+  // asks, to know a thing's size on screen where it is painted straight onto the board)
+  const quiet = new Proxy({}, { get: (t, k) => (k === 'save' || k === 'restore' ? () => {} : k === 'getTransform' ? () => undefined : () => { throw new Error(`drew ${String(k)}`); }) });
   const q = (a, b, z) => [a * 10, b * 10 - z * 10];
   assert.doesNotThrow(() => TOWN_DETAIL.house(quiet, { u: 60, lw: 1, q, gx: 0, gy: 0, ha: 0.12, hb: 0.1, h: 0.1, rh: 0.1, along: 'a', roof: {}, wall: {}, door: true, chimney: false, timber: false, near: [[0, 0], [1, 0], [1, 1], [0, 1]] }));
   assert.doesNotThrow(() => TOWN_DETAIL.ring(quiet, { u: 40, lw: 1, x: 0, y: 0, rx: 10, ry: 6, hh: 3, s: 0, e: 3, n: 6, back: false, stone: false }));

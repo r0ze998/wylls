@@ -534,5 +534,42 @@ function structure(kind, g, o) {
   g.restore();
 }
 
+// ------------------------------------------------------------------ painted straight onto the board
+/** How many device px one unit of the context is: 1 on a bitmap of a piece's own, the board's zoom where a thing is painted straight onto the map. */
+export const scaleOf = (g) => { const m = g?.getTransform?.(), k = m && Number.isFinite(m.a) ? Math.hypot(m.a, m.b) : 1; return k > 0 ? k : 1; };
+/**
+ * A painter of this file decides what to draw by a thing's size in px (`u`, and what is measured with it), which is
+ * right on a bitmap made for the size on screen (a village's). The things of map/structures.mjs are painted straight
+ * onto the board with every frame: their `u` is in world px, a third or a fifth of their size on screen, and every
+ * painter here found them too small for anything (the third check of the photographs: the watchtower and the fence
+ * were finer on the bench and as they had been on the board). So where the context is scaled, the painter is given
+ * the same geometry in device px on a context brought back to them. `how`: which of the geometry's fields are in
+ * the context's units — 'n' a length, 'p' a point (or a list of lengths), 'pp' a list of points, 'ppp' a list of
+ * lists of points, 'f' a function that gives a point; every other field is a share of `u` and stays.
+ */
+export function onDevice(g, o, how, paint) {
+  const k = scaleOf(g);
+  if (Math.abs(k - 1) < 0.02 || !g?.save || !g.scale) return paint(g, o);
+  const sc = p => p.map(v => v * k), out = { ...o, u: o.u * k, lw: (o.lw ?? 1) * k };
+  for (const [key, kind] of Object.entries(how)) {
+    const v = o[key];
+    if (v === null || v === undefined) continue;
+    out[key] = kind === 'n' ? v * k : kind === 'p' ? sc(v) : kind === 'pp' ? v.map(sc) : kind === 'ppp' ? v.map(row => row.map(sc)) : kind === 'f' ? (...a) => sc(v(...a)) : v;
+  }
+  g.save(); g.scale(1 / k, 1 / k);
+  try { return paint(g, out); } finally { g.restore(); }
+}
+const STRUCTURE_GEOMETRY = Object.freeze({
+  tower: { P: 'f', legs: 'ppp', apex: 'p' },
+  palisade: { stakes: 'pp', gate: 'p' },
+  fort: { Q: 'f' },
+});
+
 /** The set of painters the village painter calls (map/village.mjs `setVillageDetail`). */
-export const TOWN_DETAIL = Object.freeze({ house, tower, keep, ring, ground, field, stall, hay, well, tree, village, annex, structure });
+export const TOWN_DETAIL = Object.freeze({
+  house: (g, o) => onDevice(g, o, { q: 'f', near: 'pp' }, house),
+  tower: (g, o) => onDevice(g, o, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
+  keep: (g, o) => onDevice(g, o, { q: 'f' }, keep),
+  ring, ground, field, stall, hay, well, tree, village, annex,
+  structure: (kind, g, o) => onDevice(g, o, STRUCTURE_GEOMETRY[kind] ?? {}, (c, geometry) => structure(kind, c, geometry)),
+});

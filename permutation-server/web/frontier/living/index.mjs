@@ -54,7 +54,8 @@ import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver } from './detail/ground.mjs';
 import { TOWN_DETAIL } from './detail/town.mjs';
 import { RELIEF_DETAIL } from './detail/relief.mjs';
-import { setReliefDetail } from '../map/relief.mjs';
+import { setReliefDetail, setReliefKinds } from '../map/relief.mjs';
+import { FLORA_KINDS, FLORA_SIG, floraGround, landStanding, woodKinds } from './detail/flora.mjs';
 import { FIGURE_PLACES, figureEdge, figureGround, figurePlaces, figureShare } from './detail/figure.mjs';
 import { settleS1 } from './workshop.mjs';
 
@@ -516,6 +517,17 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   //                   and how finely the buildings are drawn (living/detail/town.mjs, over map/village.mjs's kit), and
   //                   the mountains and the trees (living/detail/relief.mjs, over map/relief.mjs's pieces)
   if (detailOn) { setVillageDetail(TOWN_DETAIL); setReliefDetail(RELIEF_DETAIL); }
+  //   the items       more kinds of what stands on the land (living/detail/flora.mjs): the woods' trees by their
+  //                   kinds, a tree, a thicket or a crag on open land, reeds at a shore; their shadows are laid with
+  //                   the land's detail. `?items=0` leaves them out (the wood of two kinds of tree, open land bare)
+  let itemsOn = detailOn;
+  try { if (new URLSearchParams(globalThis.location?.search ?? '').get('items') === '0') itemsOn = false; } catch { /* no address */ }
+  if (itemsOn && map.art) {
+    setReliefKinds(FLORA_KINDS);
+    map.art.woodKinds = woodKinds; map.art.landStanding = landStanding; map.art.standSig = FLORA_SIG;
+    map.art.landDetail = (g, tiles, o) => { floraGround(g, tiles, o); return landDetail(g, tiles, o); };
+    map.art.landDetailSig = `${LAND_DETAIL_SIG}+${FLORA_SIG}`;
+  }
   //   the player      the character stands on a plinth of the town's stone, at a size between the soldiers' and the
   //                   tower's (living/detail/figure.mjs); standing and marching it is one size. `?figure=1` shows the
   //                   size of 2026-10-10
@@ -569,8 +581,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setSmokeRule(null);
       setWorkshopPlace(null);
       setCharacterBeside(null);
-      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; }
-      setVillageDetail(null); setReliefDetail(null);
+      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; }
+      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null);
       setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;

@@ -57,7 +57,7 @@ import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landus
 import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-4';
+export const LAND_DETAIL_SIG = 'land-5';
 /** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
 export const LAND_OWNS_LOW = true;
 /** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
@@ -77,9 +77,17 @@ export const GRAIN = Object.freeze({ size: 128, swing: 16, alpha: 0.85 });
 export const SCATTER = Object.freeze({
   // (a meadow: grass in drifts with bare ground between them, a drift of flowers here and there, a bush, a stone.
   // Sown twice as thick and evenly it was a carpet: wallpaper, the second check called it)
-  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.09], ['tuft', 0.66], ['bush', 0.07], ['earth', 0.13], ['stone', 0.05, 'even']]) }),
-  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]) }),
-  hills: Object.freeze({ r: 7.2, keep: 0.44, mix: Object.freeze([['flowers', 0.1], ['tuft', 0.66], ['bush', 0.1], ['stone', 0.14, 'even']]) }),
+  // (`patches`: stretches of the country that are one thing, sown thick — a meadow in flower, a stand of tall grass,
+  // a field of tussocks: `[kind, from, keep, pace]`, where a slow noise of its own (`pace` noise px a world px) is
+  // over `from` (0 … 1: the share of the land that is NOT such a patch), `keep` of the places carry the kind. The
+  // third check: with the land's own soft marks gone and the scatter thin, a meadow was "a lawn", emptier than before)
+  // (`under`: the sward — the ground's own fine marks, short blades a shade lighter or darker than the ground, from a
+  // closer set of places: `r` their spacing, `keep` the share used where the country is thickest, `thin` the share of
+  // that where it is barest. The third check: the detail was "sparse crisp stamps on blurred paint"; with a sward the
+  // ground itself is as crisp as what stands on it, and a hex between two drifts is not empty)
+  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.09], ['tuft', 0.66], ['bush', 0.05], ['earth', 0.15], ['stone', 0.05, 'even']]), patches: Object.freeze([['flowers', 0.84, 0.86, 0.4], ['tall', 0.8, 0.94, 0.46]]), under: Object.freeze({ kind: 'sward', r: 3.1, keep: 0.8, thin: 0.3 }) }),
+  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]), patches: Object.freeze([['dry', 0.8, 0.94, 0.44]]), under: Object.freeze({ kind: 'straw', r: 3.3, keep: 0.76, thin: 0.3 }) }),
+  hills: Object.freeze({ r: 7.2, keep: 0.44, mix: Object.freeze([['flowers', 0.1], ['tuft', 0.66], ['bush', 0.08], ['stone', 0.16, 'even']]), patches: Object.freeze([['flowers', 0.88, 0.8, 0.4], ['tall', 0.86, 0.9, 0.46]]), under: Object.freeze({ kind: 'sward', r: 3.4, keep: 0.72, thin: 0.3 }) }),
   forest: Object.freeze({ r: 7.4, keep: 0.42, mix: Object.freeze([['mushroom', 0.08], ['fern', 0.6], ['tuft', 0.15], ['log', 0.07, 'even'], ['stone', 0.1, 'even']]) }),
   mountain: Object.freeze({ r: 8.4, keep: 0.36, mix: Object.freeze([['tuft', 0.4], ['stone', 0.6]]) }),
   // (water: lily pads, few. Its glints are the water art's own)
@@ -99,7 +107,7 @@ export const VARIANTS = 16;
 /** The flowers, by their colour (white, yellow, pink, blue, orange): a mix names `flowers`, and the place's own colour says which of these grows there. */
 export const FLOWERS = Object.freeze(['daisy', 'buttercup', 'campion', 'bluebell', 'marigold']);
 /** The kinds of thing, in the order of their rows on a sheet of pictures. */
-export const KINDS = Object.freeze(['tuft', 'dry', 'fern', ...FLOWERS, 'stone', 'sandstone', 'bush', 'shrub', 'earth', 'log', 'mushroom', 'pad']);
+export const KINDS = Object.freeze(['tuft', 'dry', 'fern', ...FLOWERS, 'stone', 'sandstone', 'bush', 'shrub', 'earth', 'log', 'mushroom', 'pad', 'tall', 'sward', 'straw']);
 /**
  * How far a kind's pictures reach from their foot (world px): `[left, up, right, down]`. No picture of the kind draws
  * outside it, and it is no wider than they need (a kind has VARIANTS pictures and no others: the test measures them).
@@ -113,17 +121,22 @@ export const CELL = Object.freeze({
   campion: Object.freeze([3.4, 3.4, 3.8, 1.8]),
   bluebell: Object.freeze([3.8, 3.3, 3.9, 1.7]),
   marigold: Object.freeze([3.2, 3.2, 3.5, 1.8]),
-  stone: Object.freeze([3.3, 2.5, 4.0, 2.1]),
-  sandstone: Object.freeze([2.7, 2.6, 3.9, 2.2]),
-  bush: Object.freeze([4.4, 5.4, 5.4, 2.1]),
+  stone: Object.freeze([3.5, 2.5, 4.0, 2.1]),
+  sandstone: Object.freeze([3.3, 2.6, 3.9, 2.1]),
+  bush: Object.freeze([3.8, 4.7, 4.8, 1.7]),
   shrub: Object.freeze([2.3, 3.5, 3.6, 1.5]),
   earth: Object.freeze([5.6, 3.0, 5.6, 3.0]),
-  log: Object.freeze([4.9, 2.7, 6.1, 2.6]),
+  log: Object.freeze([4.9, 2.7, 6.1, 2.3]),
   mushroom: Object.freeze([3.7, 3.4, 3.7, 1.5]),
   pad: Object.freeze([4.4, 2.3, 4.8, 3.0]),
+  tall: Object.freeze([4.7, 6.6, 4.7, 1.7]),
+  sward: Object.freeze([2.1, 2.5, 1.6, 0.6]),
+  straw: Object.freeze([1.8, 2.6, 2.0, 0.6]),
 });
 /** The layers' own numbers (each layer its own stream: a later layer never moves an earlier one). */
-const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53 });
+const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53, patch: 67, under: 71 });
+/** How wide the rim of a patch is, in the noise's own measure: over it the patch thins out to the country round it. */
+export const PATCH_RIM = 0.045;
 /** A thing's foot keeps this far inside its hex's edge where nothing asks for more (world px): just off the grid's line. */
 export const INSET = RADIUS * 0.03;
 /**
@@ -154,6 +167,12 @@ const COLOURS = Object.freeze({
   // (dry grass of the plains: the plain's own olive gold, a step off it either way — paler it read as bone)
   dry: Object.freeze(['#9a8a47', '#a99853', '#84763a', '#8f8e4c']),
   fern: Object.freeze(['#2f5a2e', '#3d6e36', '#254a27', '#4c7f3e']),
+  /** Tall grass: the meadow's greens a step darker (it stands in its own shade), and the straw of its heads. */
+  tall: Object.freeze(['#416d2c', '#4d7b33', '#5a8839', '#386026']),
+  seed: '#b9b46c',
+  /** The sward's blades: the ground's own green and straw, a shade lighter and a shade darker, thin (they are the ground's surface: they do not stand off it). */
+  sward: Object.freeze(['rgba(118,160,72,.62)', 'rgba(52,92,38,.5)', 'rgba(100,146,62,.56)', 'rgba(40,76,32,.44)']),
+  straw: Object.freeze(['rgba(196,180,108,.62)', 'rgba(118,104,54,.5)', 'rgba(178,162,94,.56)', 'rgba(98,88,46,.44)']),
   /** The flowers' heads, in the order of FLOWERS. */
   flowers: Object.freeze(['#f1ecdb', '#ecce62', '#e2a1b0', '#a3b7e3', '#eaac5a']),
   /** A bush in leaf: the greens of the woods' own crowns (lighter it read as a cabbage). */
@@ -220,6 +239,12 @@ export const thickAt = (x, y) => {
   // (a weighted mean of two even numbers lies oftener in the middle: this spreads it evenly again)
   return u < a ? (u * u) / (2 * a * (1 - a)) : u <= 1 - a ? (u - a / 2) / (1 - a) : 1 - ((1 - u) * (1 - u)) / (2 * a * (1 - a));
 };
+/**
+ * A slow noise across the country at world point (x, y): 0 … 1, spread evenly, changing `pace` noise px a world px
+ * (0.1: the same over a few hexes); `ox`, `oy`: which part of the field is read (two readers that should not agree
+ * read different parts). For what belongs to a stretch of country and not to a hex: living/detail/flora.mjs.
+ */
+export const slowAt = (x, y, pace = 0.1, ox = 0, oy = 0) => fieldAt(drifts().thick, x * pace + ox, y * pace + oy);
 /** Which of a mix's drifts lies at world point (x, y): 0 … 1, the same over a patch of a hex or so. */
 export const driftAt = (x, y) => fieldAt(drifts().kind, x * DRIFT.kind + 113, y * DRIFT.kind + 7);
 /** Which colour the flowers are at world point (x, y): 0 … FLOWERS.length − 1, the same over a patch (a meadow's flowers stand in drifts of one colour). */
@@ -292,7 +317,9 @@ const vacantSite = t => t.site !== undefined && t.state !== 1 && t.state !== 2 &
  * `used`: the tiles that carry a picture of the land's use (fields, a yard, a quarry, a mine).
  */
 export function takesScatter(t, used = null) {
-  if (!t || t.cloud || !(t.lv >= L2 || t.fringe) || !SCATTER[t.name]) return false;
+  // (not the survey's fringe: its ground is painted, and fades into the chart's paper across the tile — what was
+  // scattered there stood on the paper)
+  if (!t || t.cloud || !(t.lv >= L2) || !SCATTER[t.name]) return false;
   if ((t.site !== undefined && !vacantSite(t)) || t.river || t.road || t.camp || t.relic || t.waystone || (t.centre && t.ring === 1)) return false;
   return !used?.has(t);
 }
@@ -323,6 +350,19 @@ export function scatterOf(t, { open = () => true, clear = null } = {}) {
       // (clear of an edge that asks for it: how far the place lies from that edge, on the board before its flattening)
       if (clear && EDGE_OUT.away.some(([ax, ay], e) => clear[e] > 0 && EDGE_OUT.apothem - (dx * ax + dy * ay) < clear[e])) continue;
       const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.thing));
+      // (a patch of one thing, sown thick: a meadow in flower, tall grass, tussocks — its own stream of numbers, so
+      // the country round it is the country it would be without the patch)
+      if (S.patches) {
+        const P = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.patch));
+        let own = null;
+        S.patches.some(([name, from, keep, pace], j) => {
+          const over = slowAt(x, y, pace, 300 + 97 * j, 500 + 53 * j) - from;
+          if (over <= 0) return false;
+          if (P() < Math.min(1, over / PATCH_RIM) * keep) own = name;
+          return true;
+        });
+        if (own) { out.push({ x, y, kind: own === 'flowers' ? FLOWERS[hueAt(x, y)] : own, v: Math.floor(P() * VARIANTS) }); continue; }
+      }
       // (thick here and bare there: the country is not sown evenly)
       if (K() > S.keep * (DRIFT.thin + DRIFT.span * thickAt(x, y))) continue;
       // (what lies singly lies anywhere, as often as its share; the rest grows in drifts: the place's own drift, a
@@ -337,6 +377,24 @@ export function scatterOf(t, { open = () => true, clear = null } = {}) {
       // (flowers stand in drifts of one colour: the flower of the colour that grows here)
       if (kind === 'flowers') kind = FLOWERS[hueAt(x, y)];
       out.push({ x, y, kind, v: Math.floor(K() * VARIANTS) });
+    }
+  }
+  // ---- the sward: the ground's own fine marks, from a closer set of places of its own (`under`). Thicker where the
+  // country is, as the things are, and never none: it is the ground's surface, not things on it
+  if (S.under) {
+    const U = S.under, ut = pointTile(U.r);
+    for (let by = Math.floor(y0 / B); by <= Math.floor(y1 / B); by++) for (let bx = Math.floor(x0 / B); bx <= Math.floor(x1 / B); bx++) {
+      const cx = Math.floor(bx / bw), cy = Math.floor(by / bw);
+      for (const i of ut.buckets[(((by % bw) + bw) % bw) * bw + (((bx % bw) + bw) % bw)]) {
+        const x = ut.pts[i * 2] + cx * n, y = ut.pts[i * 2 + 1] + cy * n;
+        if (x < x0 || x > x1 || y < y0 || y > y1 || !inside(hex, x, y)) continue;
+        const dx = x - t.x, dy = (y - t.y) / FLATTEN;
+        if (hole > 0 && Math.hypot(dx, dy) < hole) continue;
+        if (clear && EDGE_OUT.away.some(([ax, ay], e) => clear[e] > 0 && EDGE_OUT.apothem - (dx * ax + dy * ay) < clear[e])) continue;
+        const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.under));
+        if (K() > U.keep * (U.thin + (1 - U.thin) * thickAt(x, y))) continue;
+        out.push({ x, y, kind: U.kind, v: Math.floor(K() * VARIANTS) });
+      }
     }
   }
   out.sort((a, b) => a.y - b.y || a.x - b.x);
@@ -361,6 +419,15 @@ const blades = (g, x, y, R, cols, s, lean = 0) => {
   }
   return tips.sort((a, b) => b[2] - a[2]).slice(0, 2);
 };
+/** A mark of the sward: a few short blades side by side, each its own lean. */
+const sward = (g, x, y, R, s, cols) => {
+  const n = 2 + Math.floor(R() * 3);
+  for (let i = 0; i < n; i++) {
+    const bx = x + (i - (n - 1) / 2) * 0.62 * s + (R() - 0.5) * 0.3 * s, h = (0.8 + R() * 1.0) * s, lean = (R() - 0.5) * 0.8 * s;
+    g.strokeStyle = cols[Math.floor(R() * cols.length)]; g.lineWidth = (0.26 + R() * 0.14) * s;
+    g.beginPath(); g.moveTo(bx, y); g.lineTo(bx + lean, y - h); g.stroke();
+  }
+};
 /**
  * A rounded form lit from the upper left: light where the light falls, turning to shade toward the lower right, and
  * no dark rim on its lit side (a rim all round reads as a hole in the meadow, not as a thing standing on it).
@@ -370,7 +437,13 @@ const form = (g, x, y, rx, ry, pal) => {
   if (gr?.addColorStop) { gr.addColorStop(0, pal.lit); gr.addColorStop(0.36, pal.mid); gr.addColorStop(0.76, pal.shade); gr.addColorStop(1, pal.deep); g.fillStyle = gr; } else g.fillStyle = pal.mid;
   g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
 };
-const shade = (g, x, y, rx, ry, a) => { g.fillStyle = `rgba(22,26,14,${a})`; g.beginPath(); g.ellipse(x, y, rx, ry, 0.2, 0, Math.PI * 2); g.fill(); };
+// (soft to its rim: a flat dark ellipse under a bush was "a hard dark shadow", the third check — an edge of its own)
+const shade = (g, x, y, rx, ry, a) => {
+  const gr = g.createRadialGradient?.(0, 0, 0.16, 0, 0, 1);
+  if (!gr?.addColorStop) { g.fillStyle = `rgba(22,26,14,${a})`; g.beginPath(); g.ellipse(x, y, rx, ry, 0.2, 0, Math.PI * 2); g.fill(); return; }
+  gr.addColorStop(0, `rgba(22,26,14,${Math.min(1, a * 1.3)})`); gr.addColorStop(0.55, `rgba(22,26,14,${a * 0.7})`); gr.addColorStop(1, 'rgba(22,26,14,0)');
+  g.save(); g.translate(x, y); g.scale(rx, ry); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+};
 const dab = (g, x, y, rx, ry, rot, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); };
 /** A stone of the land (see `stone` below): the rock of the mountains, a step under their lit face (as light as that it was the lightest mark on a hillside, and read as litter). */
 const STONE = Object.freeze({ lit: ROCK.lit, mid: '#857c6b', shade: ROCK.mid, deep: ROCK.shade, top: 'rgba(206,198,178,.24)' });
@@ -380,7 +453,14 @@ const SANDSTONE = Object.freeze({ lit: '#b4a57c', mid: '#9b8c66', shade: '#7e705
 const stone = (g, x, y, R, s, pal, moss) => {
   const rx = (1.0 + R() * 1.1) * s, ry = rx * (0.58 + R() * 0.16);
   shade(g, x + rx * 0.45, y + ry * 0.4, rx * 1.15, ry * 0.7, 0.24);
+  // (not every stone a smooth oval: the third check counted seven alike on one plain. One in two has a broken side —
+  // a flat face cut across its lower right, in its shade — and they are not all one roundness)
   form(g, x, y - ry * 0.35, rx, ry, pal);
+  if (R() < 0.5) {
+    const cy = y - ry * 0.35, a0 = 0.15 + R() * 0.5, a1 = a0 + 0.9 + R() * 0.5;
+    g.fillStyle = pal.deep; g.beginPath(); g.moveTo(x + Math.cos(a0) * rx, cy + Math.sin(a0) * ry); g.lineTo(x + Math.cos((a0 + a1) / 2) * rx * 0.62, cy + Math.sin((a0 + a1) / 2) * ry * 0.5); g.lineTo(x + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
+    g.ellipse(x, cy, rx, ry, 0, a1, a0, true); g.closePath(); g.globalAlpha = 0.5; g.fill(); g.globalAlpha = 1;
+  }
   // (its top catches a little light; its foot sits in its own dark)
   dab(g, x - rx * 0.26, y - ry * 0.7, rx * 0.4, ry * 0.26, -0.3, pal.top);
   g.strokeStyle = 'rgba(40,34,26,.3)'; g.lineWidth = 0.32 * s; g.beginPath(); g.ellipse(x, y - ry * 0.35, rx * 0.97, ry * 0.97, 0, 0.2, Math.PI * 0.86); g.stroke();
@@ -427,10 +507,18 @@ const THINGS = {
     for (const [tx, ty] of blades(g, x, y, R, COLOURS.dry, s * 1.04, (R() - 0.5) * 0.4)) dab(g, tx, ty, 0.26 * s, 0.52 * s, (R() - 0.5) * 0.8, '#b9a862');
   },
   fern: (g, x, y, R, s) => { blades(g, x, y, R, COLOURS.fern, s * 1.12, (R() - 0.5) * 0.3); },
+  // the sward: two to four short blades, no shade of their own
+  sward: (g, x, y, R, s) => sward(g, x, y, R, s, COLOURS.sward),
+  straw: (g, x, y, R, s) => sward(g, x, y, R, s, COLOURS.straw),
+  // tall grass: two tufts grown together, half as tall again as the meadow's, its tallest stalks in seed
+  tall: (g, x, y, R, s) => {
+    blades(g, x - 0.9 * s, y - 0.3 * s, R, COLOURS.tall, s * 1.25, -0.08);
+    for (const [tx, ty] of blades(g, x + 0.7 * s, y, R, COLOURS.tall, s * 1.5, (R() - 0.5) * 0.3)) dab(g, tx, ty, 0.24 * s, 0.56 * s, (R() - 0.5) * 0.7, COLOURS.seed);
+  },
   ...Object.fromEntries(FLOWERS.map((name, i) => [name, flowers(COLOURS.flowers[i])])),
   stone: (g, x, y, R, s) => stone(g, x, y, R, s, STONE, 0.34),
   sandstone: (g, x, y, R, s) => stone(g, x, y, R, s, SANDSTONE, 0),
-  bush: (g, x, y, R, s) => { clump(g, x, y, (2.0 + R() * 1.2) * s, R, COLOURS.bush[R() < 0.5 ? 0 : 1]); },
+  bush: (g, x, y, R, s) => { clump(g, x, y, (1.7 + R() * 1.1) * s, R, COLOURS.bush[R() < 0.5 ? 0 : 1]); },
   shrub: (g, x, y, R, s) => {
     // a low dry shrub of the plains: bare twigs, a little dusty leaf low among them
     const r = (1.3 + R() * 0.7) * s, n = 4 + Math.floor(R() * 3);
@@ -487,7 +575,7 @@ const THINGS = {
 /** A number of a kind's own, from its name (not its place in KINDS: a kind added later does not change the others' pictures). */
 const KIND_SEED = Object.freeze(Object.fromEntries(KINDS.map(k => [k, [...k].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 65521, 7)])));
 /** The things too fine for a bitmap coarser than this many px a world px: left off there (the same places are kept for the rest). */
-const FINE = new Set(['tuft', 'dry', 'fern', ...FLOWERS, 'mushroom', 'pad', 'earth']);
+const FINE = new Set(['tuft', 'dry', 'fern', ...FLOWERS, 'mushroom', 'pad', 'earth', 'tall', 'sward', 'straw']);
 /** By a kind's place in KINDS: whether it is a flower (a flower does not grow in deep shade: none is laid there). */
 const IS_FLOWER = Object.freeze(KINDS.map(k => FLOWERS.includes(k)));
 

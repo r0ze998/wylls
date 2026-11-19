@@ -108,6 +108,16 @@ const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenC
  */
 let detail = null;
 export function setReliefDetail(d) { detail = d && typeof d === 'object' ? d : null; sprites.clear(); }
+/**
+ * Pieces of other kinds than this file's own three, set from outside (workstream 07, living/detail/flora.mjs: more
+ * kinds of tree, a thicket, a crag, reeds): `{name: {paint(g, x, y, u, {variant}), box: {left, right, top, bottom},
+ * variants}}` — a painter as `paintTree` is one (the piece's foot at (x, y), `u` the hex radius of its own scale),
+ * the box its picture needs about its foot in units of `u` (as `RELIEF.tree`), and how many variants it has.
+ * `reliefSprite` keeps their bitmaps as it keeps its own. Nothing is set by default: the three kinds as they were.
+ * A name of this file's own ('mountain', 'fir', 'leaf') is never taken from here.
+ */
+let kinds = null;
+export function setReliefKinds(k) { kinds = k && typeof k === 'object' ? k : null; sprites.clear(); }
 
 /**
  * A wash: what `draw(c)` paints (in the caller's own units, over `box` = [x0, y0, x1, y1]) is painted `coarse` times
@@ -405,16 +415,21 @@ const PAINT = { mountain: paintMountain, fir: (g, x, y, u, o) => paintTree(g, x,
  * A piece of relief as a bitmap for `px` device px of `u` on screen: `{cv, ox, oy, w, h}` in units of `u` (draw it at
  * `(x − ox·u, y − oy·u, w·u, h·u)` for the middle of its footprint, a tree's foot, at (x, y)), or null where no spare
  * canvas can be made (the caller paints it straight). `kind` 'mountain' | 'fir' | 'leaf'; `variant` 0..2.
+ * (A kind set from outside — `setReliefKinds` — has its own box and its own number of variants; a kind nobody
+ * knows has no picture: null.)
  * Never made smaller than it is shown.
  */
 export function reliefSprite(kind, px, variant = 0) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1], v = ((variant % 3) + 3) % 3;
+  const X = PAINT[kind] ? null : kinds?.[kind] ?? null;
+  if (!PAINT[kind] && !(typeof X?.paint === 'function' && X.box)) return null;
+  const n = X ? Math.max(1, X.variants | 0) : 3;
+  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1], v = ((variant % n) + n) % n;
   const key = `${kind}|${r}|${v}`;
   if (sprites.has(key)) return sprites.get(key);
-  const B = RELIEF[kind === 'fir' || kind === 'leaf' ? 'tree' : kind], w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
+  const B = X ? X.box : RELIEF[kind === 'fir' || kind === 'leaf' ? 'tree' : kind], w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
   const cv = spare(w, h), g = cv?.getContext?.('2d');
   if (!g) { sprites.set(key, null); return null; }
-  PAINT[kind](g, B.left * r, B.top * r, r, { variant: v });
+  (X ? X.paint : PAINT[kind])(g, B.left * r, B.top * r, r, { variant: v });
   const out = { cv, ox: B.left, oy: B.top, w: B.left + B.right, h: B.top + B.bottom };
   sprites.set(key, out);
   return out;
