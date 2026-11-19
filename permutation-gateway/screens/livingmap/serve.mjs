@@ -21,6 +21,8 @@
 // page says so in a tag.
 // Then open http://127.0.0.1:41760/start — or http://p1.localhost:41760/start for an origin with no earlier storage.
 // A query on /start is kept (e.g. /start?lang=en&probe=2).
+// With `--script`, http://127.0.0.1:41760/ is a still page (the door) whose link opens the world at an address of this
+// run's own, so no storage of an earlier run is met there; the world's clock starts when the world is first opened.
 import { createServer, request } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -48,10 +50,13 @@ export function parseArgs(argv) {
 const ENTRY = '<script type="module" src="app.mjs"></script>';
 const START_PAGE = '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls</title><body><p>世界を開いています…</p><script type="module" src="/__lm/start.mjs"></script></body></html>';
 /** The bare origin of a world with a script: a still page with the link into the world and the link to this work's notes (nothing here reads the world, so its clock has not started). */
-const DOOR_PAGE = Object.freeze({
-  ja: '<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls — 見本の世界</title><body><h1>Wylls — 見本の世界</h1><p>これは見本の再生です。村の命令は台本が入れます（署名も鍵も使いません）。世界の時計は、開いたときに動き始めます。</p><p><a href="/start">見本の世界を開く</a></p><p><a href="/__lm/notes/CHECKPOINT-1.ja.html">節目①の資料（写真つき）を読む</a></p></body></html>',
-  en: '<!doctype html><html lang="en"><meta charset="utf-8"><title>Wylls — sample world</title><body><h1>Wylls — sample world</h1><p>This is a sample replay. The village\'s orders are given by a script (nothing is signed, no key is used). The world\'s clock starts when you open it.</p><p><a href="/start">Open the sample world</a></p><p><a href="/__lm/notes/CHECKPOINT-1.ja.html">Read the notes of checkpoint 1 (Japanese, with photographs)</a></p></body></html>',
-});
+// (`fresh`: the world at an address of this run's own — `lm-<run>.localhost`, which a browser takes for this machine —
+// so that the page finds no storage of an earlier run there: a world that is started again is another world, and what
+// a page kept of the last one (its march book above all, its guide's place, what it has shown) is not this one's.
+// `/start` at the address the door was opened at stays as the second link, for a browser that does not take such a name)
+const doorPage = (lang, fresh) => (lang === 'en'
+  ? `<!doctype html><html lang="en"><meta charset="utf-8"><title>Wylls — sample world</title><body><h1>Wylls — sample world</h1><p>This is a sample replay. The village's orders are given by a script (nothing is signed, no key is used). The world's clock starts when you open it.</p><p><a href="${fresh}">Open the sample world</a></p><p><a href="/__lm/notes/CHECKPOINT-1.ja.html">Read the notes of checkpoint 1 (Japanese, with photographs)</a></p><p><small>If the link above does not open: <a href="/start">open it at this address</a>.</small></p></body></html>`
+  : `<!doctype html><html lang="ja"><meta charset="utf-8"><title>Wylls — 見本の世界</title><body><h1>Wylls — 見本の世界</h1><p>これは見本の再生です。村の命令は台本が入れます（署名も鍵も使いません）。世界の時計は、開いたときに動き始めます。</p><p><a href="${fresh}">見本の世界を開く</a></p><p><a href="/__lm/notes/CHECKPOINT-1.ja.html">節目①の資料（写真つき）を読む</a></p><p><small>上のリンクが開かないとき：<a href="/start">この番地のまま開く</a></small></p></body></html>`);
 /** The folder of this work's records, and the kinds of file of it a page may be given (GET /__lm/notes/<file>). */
 const NOTES = new URL('../../../workstreams/07-player-experience/living-map/', import.meta.url);
 const NOTE_TYPES = Object.freeze({ '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.md': 'text/markdown; charset=utf-8', '.json': 'application/json' });
@@ -88,6 +93,8 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
   if (dense) { fixture.openRings(4); fixture.heraldWith(denseWorld({ keep: [HOME] })); }
   // (`script`: the showcase's script gives the viewer's orders from the world's side — director.mjs; needs `live`)
   const director = script && live ? createDirector({ fixture }) : null;
+  // (this run of the world, by the second it was started in: the door's link and the page's helper name it)
+  const run = Date.now().toString(36);
   // (`s1`: the S1 sample world over the fixture — s1-world.mjs: a workshop, storehouses, caravans, towers, stances;
   // 'dry': the workshop is short of ore)
   // 'cold': it stands cold — a state the rules allow only to a village whose own ore is nothing, kept for looking at
@@ -113,7 +120,7 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
       // A world with a script: the bare origin is a still page with the one link — the script's opening is meant to
       // be watched from its first second, and the world's clock starts when a page first reads it; a tool that opens
       // the bare origin on its own would otherwise have played the opening to nobody)
-      if (req.method === 'GET' && path === '/' && director) return send(res, 200, 'text/html; charset=utf-8', DOOR_PAGE[lang] ?? DOOR_PAGE.ja, { 'Content-Security-Policy': CSP });
+      if (req.method === 'GET' && path === '/' && director) return send(res, 200, 'text/html; charset=utf-8', doorPage(lang, `http://lm-${run}.localhost:${front.address()?.port ?? port}/start`), { 'Content-Security-Policy': CSP });
       if (req.method === 'GET' && path === '/') { res.writeHead(302, { Location: '/start', 'Cache-Control': 'no-store' }); res.end(); return; }
       if (req.method === 'GET' && path === '/start') return send(res, 200, 'text/html; charset=utf-8', START_PAGE, { 'Content-Security-Policy': CSP });
       if (req.method === 'GET' && path === '/__lm/start.mjs') return send(res, 200, 'text/javascript; charset=utf-8', startModule({ lang, query }));
@@ -130,7 +137,9 @@ export async function serve({ port = 0, stage = 'holding', live = false, turn = 
         return send(res, 200, 'application/json', JSON.stringify({ ok: true, name }));
       }
       // (the showcase's script: the page's helper, its tag's style, the march book entries and the script's log)
-      if (director && req.method === 'GET' && path === '/__lm/director-page.mjs') return send(res, 200, 'text/javascript; charset=utf-8', await readFile(new URL('./director-page.mjs', import.meta.url)));
+      // (the page's helper is told which run of the world this is and where the page keeps its march book: what the
+      // book holds of an earlier run is put away before the page reads it — director-page.mjs)
+      if (director && req.method === 'GET' && path === '/__lm/director-page.mjs') return send(res, 200, 'text/javascript; charset=utf-8', (await readFile(new URL('./director-page.mjs', import.meta.url), 'utf8')).replace('"__LM_RUN__"', JSON.stringify(run)).replace('"__LM_BOOK_KEY__"', JSON.stringify(String(director.book().key ?? ''))));
       if (director && req.method === 'GET' && path === '/__lm/director.css') return send(res, 200, 'text/css; charset=utf-8', await readFile(new URL('./director.css', import.meta.url)));
       if (director && req.method === 'GET' && path === '/__lm/book.json') return send(res, 200, 'application/json', JSON.stringify(director.book()));
       if (director && req.method === 'GET' && path === '/__lm/director.json') return send(res, 200, 'application/json', JSON.stringify({ log: director.log, state: director.state() }));

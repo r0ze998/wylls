@@ -8,12 +8,14 @@
 // the worker at a scaffold is the nation's own Settler, the one figure of the eight that carries no weapon. Nothing
 // here is drawn by hand as a person (design session 2026-10-02: hand-drawn figures do not fit the world).
 // A painter draws what it is given: which actors there are is the cast's business, not the painter's.
-import { FLATTEN, RADIUS } from '../../map.mjs';
+import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER, factionName, unitCount } from '../fi18n.mjs';
+import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER, UNITS, factionName, unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, buildItemOf } from '../fland.mjs';
+import { pathAt, smoothPath } from '../fx/draw.mjs';
 import { span } from '../hud/hud.mjs';
 import { YOURS } from '../map/chart.mjs';
+import { marcherTop } from '../map/marcher.mjs';
 import { placePoint } from '../map/opening.mjs';
 import { scaffoldAt, villageName, villagePlace } from '../map/plates.mjs';
 import { S1_WORDS } from '../map/s1marks.mjs';
@@ -71,6 +73,25 @@ export function cartRoute(a, tiles) {
   return routePoints(hexes, { first: before(hexes[0]), last: before(hexes[hexes.length - 1]) });
 }
 
+/**
+ * What the map's own line over a march's column takes above the column's head (screen px: its gap, its plate, a
+ * breath — map/fmap.mjs hangs it with gap 5, map/hostmarks.mjs paintBellTag makes a 12 px line 22 px high): the
+ * line that says who marches stands over it.
+ */
+export const MARCH_TAG_OVER = 5 + 22 + 3;
+/** How far from the column that line may stand (screen px: map/labelpass.mjs LABEL_PASS.reach, as far as the map moves any label). */
+export const MARCH_TAG_REACH = 96;
+/**
+ * Where the column of a march of the viewer's own is now: the point of its road the map's own marker stands on
+ * (map/hostmarks.mjs paintSealedMarch: never on the seal itself, never before the road's first step), world px;
+ * null for a march without a road.
+ */
+export function marchPoint(actor) {
+  if (!(actor?.hexes?.length > 1)) return null;
+  const path = smoothPath(actor.hexes.map(h => project(h.q, h.r)));
+  if (!(path.pts?.length > 1)) return null;
+  return pathAt(path, Math.min(0.94, Math.max(0.03, actor.share ?? 0))) ?? null;
+}
 /**
  * The warning sign beside a host that threatens the viewer's own village (hex radii about the host's ground point):
  * its middle `dx` to the right and `dy` up, its size `r`; the threat's line begins `tag` to the right, beyond the sign.
@@ -406,6 +427,18 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       const x = (spots[0].x + spots[spots.length - 1].x) / 2, y = spots[0].y;
       // (from close it is never left out: the figures of the nearest view have their line)
       out.push({ id: a.id, x, y: y + RADIUS * 0.05, text: L`控え ${what}`, anchor: { x, y }, gap: 2, place: 'below', size: 10.5, ...(close ? {} : { yields: true }) });
+    } else if (a.kind === 'march' && a.own) {
+      // Who marches and how many, over the column and above the map's own line for it (「ターン 61 に到着 · あなたにだけ
+      // 見えます」: map/fmap.mjs) — the two are read as one, 「槍兵 300」 over 「ターン 61 に到着 …」. A first-time reader
+      // of the third round asked what it was that arrived; the reviewer, who had set out. For as long as the march
+      // is on the road, not for a moment: a caption that played once as the march left lay on the map's own line and
+      // said the arrival turn a second time. It yields, but from farther than the others (`reach`: as far as the map
+      // lets any label go): by a village the ground round the column is taken, and the line then stands a little
+      // away, tied to the column by its thin line; with no place even there it is left out
+      const at = marchPoint(a), name = Number.isInteger(a.unit) ? UNIT_ORDER[a.unit] : null;
+      if (!at || !name) continue;
+      const who = a.troops > 0 ? unitCount(name, a.troops) : UNITS[name] ?? '';
+      if (who) out.push({ id: a.id, x: at.x, y: at.y - marcherTop(zoom, !!a.lead) * 1.1, text: who, anchor: { x: at.x, y: at.y }, gap: MARCH_TAG_OVER, place: 'above', yields: true, reach: MARCH_TAG_REACH });
     } else if (a.kind === 'threat') {
       const u = villageTile(tiles, a.place);
       if (!u) continue;

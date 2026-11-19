@@ -5,8 +5,24 @@
 //    book (frontier/marchbook.mjs, in localStorage). The script sends the viewer's marches from the world's side, so
 //    it hands the page the book entries of those marches (GET /__lm/book.json, written in the page's own format). This
 //    adds the ones the book does not hold yet; it never changes an entry the page has.
+//    A world that is started again is another world, with the same season and the same wallet: the book the page kept
+//    of the last run would be read as this one's — a march of turn 97 stood on the board of turn 42, and the marches
+//    of the new run were not drawn (the photographs taken for checkpoint 1). So the book of an earlier run is put away
+//    before the page reads it: serve.mjs names the run and the book's key in the two lines below as it serves this
+//    file, and the run the book belongs to is kept beside it. In this world every entry of the book is the script's
+//    (the viewer has no key and seals nothing), so nothing of a person's is lost.
 // 2. A tag that says what this is: the orders on this page are given by a script, not by the person looking.
 // Nothing here touches a key: the entries carry no seal key (marchbook.mjs refuses such fields) and nothing is signed.
+const RUN = "__LM_RUN__";
+const BOOK_KEY = "__LM_BOOK_KEY__";
+try {
+  // (served as a plain file, the two names are still the placeholders: nothing is put away)
+  if (!RUN.startsWith('__LM') && !BOOK_KEY.startsWith('__LM') && BOOK_KEY && localStorage.getItem('lm-run') !== RUN) {
+    localStorage.removeItem(BOOK_KEY);
+    localStorage.setItem('lm-run', RUN);
+  }
+} catch { /* storage is closed: the page keeps no book either */ }
+
 const same = (a, b) => String(a.host) === String(b.host) && a.transitSlot === b.transitSlot && a.arriveBell === b.arriveBell;
 
 async function pull() {

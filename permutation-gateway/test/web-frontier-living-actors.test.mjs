@@ -118,6 +118,12 @@ test('the viewer\'s own march is a march, never also a seal; a march that has ar
   // the marching host's own kind is carried when the record says it (the column that sets off is of that kind);
   // a record that does not say it gives none, never a guess
   assert.equal(cast[0].unit, null);
+  // so is its number (the line over the column says who marches and how many), and whether the viewer's own
+  // character leads it; a record that says neither leaves them unsaid
+  const [said] = castOf({ ...base, marches: [{ host: '7', unit: 0, troops: 300, lead: true, hexes, departBell: BELL, arriveBell: BELL + 2, share: 0, arrived: false, faction: 0 }] });
+  assert.deepEqual([said.unit, said.troops, said.lead], [0, 300, true]);
+  const [unsaid] = castOf({ ...base, marches: [{ host: '7', hexes, departBell: BELL, arriveBell: BELL + 2, share: 0, arrived: false, faction: 0 }] });
+  assert.deepEqual([unsaid.unit, unsaid.troops, unsaid.lead], [null, null, false]);
   const [horse] = castOf({ ...base, marches: [{ host: '7', unit: 3, hexes, departBell: BELL, arriveBell: BELL + 2, share: 0, arrived: false, faction: 0 }] });
   assert.equal(horse.unit, 3);
 });

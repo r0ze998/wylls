@@ -46,7 +46,7 @@ import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
-import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playDeparture, playLedger, playRaised, playTraining } from './moments.mjs';
+import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining } from './moments.mjs';
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { settleS1 } from './workshop.mjs';
@@ -160,29 +160,39 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const kinds = new Map();
   const pageDepart = a => { if (a?.name === 'Depart' && !String(a.id ?? '').startsWith('living:')) ownDepartAt = wall(); };
   const offDeparts = ['action:busy', 'action:sent', 'march:sealed'].map(type => busOn(type, pageDepart));
-  const tellSealed = (a, unit, troops) => {
+  const tellSealed = (a, unit) => {
     try {
       const first = a.hexes[0], last = a.hexes[a.hexes.length - 1], from = locate(first.q, first.r), to = locate(last.q, last.r);
-      const origin = { p: from.p, q: from.q, tile: from.idx };
       busEmit('march:sealed', { id: `living:${a.id}:${a.departBell}`, name: 'Depart', host: a.evidence?.host ?? null, unit, ...(a.faction !== null && a.faction !== undefined ? { faction: a.faction } : {}),
-        tile: origin, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
-      // (who set out and how many, where they left from: the page's own moment says neither — the third critique round)
-      playDeparture(engine, { origin, unit, troops, arriveBell: a.arriveBell, seed: a.id });
+        tile: { p: from.p, q: from.q, tile: from.idx }, dest: { p: to.p, q: to.q, tile: to.idx }, points: a.hexes.map(h => project(h.q, h.r)) });
       return true;
     } catch (e) { warn(e); return false; }
   };
-  function departures(facts) {
+  /**
+   * What the page's roster says of the viewer's own hosts is kept (`kinds`), and a march whose record does not say
+   * its host's kind or number is given what the roster last said of that host: who marches and how many is said
+   * over the column for as long as it is on the road (living/paint.mjs tagsOf), and a host on the road does not grow.
+   */
+  function remember(facts) {
     for (const h of facts.hosts ?? []) if (Number.isInteger(h.unit)) kinds.set(String(h.id), { unit: h.unit, troops: Number(h.troops) || null });
     if (kinds.size > 256) kinds.delete(kinds.keys().next().value);
+    for (const a of cast) {
+      if (a.kind !== 'march' || !a.own) continue;
+      const id = String(a.evidence?.host), was = kinds.get(id) ?? null;
+      if (Number.isInteger(a.unit) && a.troops > 0) kinds.set(id, { unit: a.unit, troops: a.troops });
+      else if (was) { if (!Number.isInteger(a.unit)) a.unit = was.unit; if (!(a.troops > 0)) a.troops = was.troops ?? null; }
+    }
+  }
+  function departures(facts) {
     const now = new Set(cast.filter(a => a.kind === 'march' && a.own).map(a => a.id));
     // (the first look after the page opened: a march already on the road is no news)
     if (marching) for (const a of cast) {
       if (a.kind !== 'march' || !a.own || marching.has(a.id) || !(a.hexes?.length > 1)) continue;
-      const was = kinds.get(String(a.evidence?.host)) ?? null, unit = Number.isInteger(a.unit) ? a.unit : was?.unit ?? null;
+      const unit = Number.isInteger(a.unit) ? a.unit : null;
       const own = wall() - ownDepartAt < OWN_DEPART_MS, fresh = a.departBell === facts.bell, known = Number.isInteger(unit);
       // (a host whose kind the page's records never said: the column would be a guess — nothing is played)
       if (own || !fresh || !known || hidden() || seen?.lod !== 'tile') { note({ kind: 'sealed', id: a.id, played: false, by: own ? 'page' : !fresh ? 'late' : !known ? 'kind unknown' : 'not in view' }); continue; }
-      note({ kind: 'sealed', id: a.id, unit, troops: was?.troops ?? null, played: tellSealed(a, unit, was?.troops ?? null), by: 'living' });
+      note({ kind: 'sealed', id: a.id, unit, troops: a.troops ?? null, played: tellSealed(a, unit), by: 'living' });
     }
     marching = now;
   }
@@ -196,7 +206,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: seen?.lod === 'tile' ? map.art?.tokens ?? null : null });
       cast = facts ? castOf(facts) : [];
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
-      if (facts) { trainings(facts); arrivals(facts); completions(facts); departures(facts); }
+      if (facts) { remember(facts); trainings(facts); arrivals(facts); completions(facts); departures(facts); }
     } catch (e) { warn(e); cast = []; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
@@ -340,10 +350,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
         g.restore();
         return { tw, th: (size + 10) * k0 };
       };
-      // (whether a place is free near enough: asked of the frame's label pass without taking the place)
+      // (whether a place is free near enough: asked of the frame's label pass without taking the place. `reach`: how
+      // far a tag may stand from where it is asked, screen px — a tag that says so itself may stand farther, tied to
+      // what it names by its line)
       const free = (t, s) => {
-        const move = pass.place(t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, s.box, { solid: false, reach: YIELD_REACH });
-        return !!move && Math.hypot(move.dx, move.dy) * v.zoom <= YIELD_REACH;
+        const reach = t.reach ?? YIELD_REACH, move = pass.place(t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, s.box, { solid: false, reach });
+        return !!move && Math.hypot(move.dx, move.dy) * v.zoom <= reach;
       };
       for (const t of tags) {
         // The places a tag may take, its own first (living/room.mjs seatOf): it takes the first that is free within

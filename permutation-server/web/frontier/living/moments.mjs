@@ -22,8 +22,7 @@
 // off, and stands still with motion reduced.
 import { FLATTEN, RADIUS } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { RESOURCES, UNITS, unitCount } from '../fi18n.mjs';
-import { UNIT_ORDER } from '../fland.mjs';
+import { RESOURCES } from '../fi18n.mjs';
 import { inOutCubic, inQuad, lerp, outCubic, outQuart, span } from '../fx/ease.mjs';
 import { node, setVars } from '../fx/effects.mjs';
 import { TOLL_CLEAR } from '../fx/stage.mjs';
@@ -194,22 +193,6 @@ export function playLedger(engine, lines, { u = null, turn = null, spotOf = () =
   });
   if (n && tile) engine.hush?.(tile, LEDGER.dur + (n - 1) * LEDGER.gap + 0.25, LEDGER.at - 0.3);
   return n;
-}
-
-/**
- * A march of the viewer's own has set out (told once: living/index.mjs): who and how many, over the tile they left —
- * 「槍兵 300 · 出陣 · ターン 61 に到着」, every part a phrase the page already says. The page's own moment (the seal,
- * the column) says where to and that only the viewer sees it; this says who. `origin` `{p, q, tile}`; a host whose
- * number the page's records did not say is named by its kind alone. Returns whether a caption was played.
- */
-export function playDeparture(engine, { origin = null, unit = null, troops = null, arriveBell = null, seed = 0 } = {}) {
-  if (!engine?.play || !origin || ![origin.p, origin.q, origin.tile].every(Number.isInteger) || !Number.isInteger(unit) || !UNIT_ORDER[unit]) return false;
-  const who = troops > 0 ? unitCount(UNIT_ORDER[unit], troops) : UNITS[UNIT_ORDER[unit]] ?? '';
-  const when = Number.isInteger(arriveBell) ? L`出陣 · ターン ${fmtNum(arriveBell)} に到着` : '';
-  const text = [who, when].filter(Boolean).join(' · ');
-  if (!text) return false;
-  engine.play('tag', { p: origin.p, q: origin.q, tile: origin.tile, text, icon: 'march', tone: 'gold', lift: 1.5, delay: 0.55, dur: 3.6, seed: `living:depart|${seed}` });
-  return true;
 }
 
 /** A building done: how long the moment is (seconds), and the shares of it the yard's dust, the light's way and its shine take. */

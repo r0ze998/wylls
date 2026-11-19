@@ -41,7 +41,9 @@ export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *   workshop     {p, q, site, tile, faction, copies, bps, state, lacking, perHour, dormant, dryBell, dryInput, t0} — the
  *                viewer's own village's workshops at this second (living/workshop.mjs workshopAt), or nothing
  *   hosts        [{id, p, q, tile, unit, troops, faction, forming, fromBell}] — the viewer's own
- *   marches      [{host, hexes, departBell, arriveBell, share, arrived, faction}] — the viewer's own, known to this browser
+ *   marches      [{host, unit, troops, lead, hexes, departBell, arriveBell, share, arrived, faction}] — the viewer's own,
+ *                known to this browser (`unit`, `troops`: null where the page's roster no longer holds the host; `lead`:
+ *                the host the viewer's own character leads)
  *   departures   [{host, p, q, tile, faction, troops, arriveBell}] — public DEPART records of others
  *   carts        [{key, ownerTag, seq, own, faction, cargo, hexes, secs, depart, arriveTs, arriveBell, to}] — caravans on the road
  *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
@@ -89,7 +91,7 @@ export function castOf(facts = {}) {
   }
   for (const m of facts.marches ?? []) {
     if (m.arrived || !(m.hexes?.length > 1)) continue;
-    out.push({ id: `march:${m.host}`, kind: 'march', own: true, faction: m.faction ?? null, unit: Number.isInteger(m.unit) ? m.unit : null, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
+    out.push({ id: `march:${m.host}`, kind: 'march', own: true, faction: m.faction ?? null, unit: Number.isInteger(m.unit) ? m.unit : null, troops: Number(m.troops) > 0 ? Number(m.troops) : null, lead: !!m.lead, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
       evidence: { record: 'marchbook+Holding.transit', host: String(m.host), arriveBell: m.arriveBell } });
   }
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));

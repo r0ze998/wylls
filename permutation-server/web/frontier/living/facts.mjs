@@ -95,9 +95,14 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
 
   // ---- the viewer's own hosts and marches (the board's records: only what this browser knows)
   const hosts = (board?.hosts ?? []).map(h => ({ id: String(h.id), p: h.p, q: h.q, tile: h.tile, unit: h.unit, troops: h.troops, faction: viewerFaction, forming: !!h.forming, fromBell: h.fromBell }));
-  // (`unit`: the marching host's own, from the board's record of that host — the column that sets off is of its kind)
-  const unitOf = id => { const h = (board?.hosts ?? []).find(x => String(x.id) === String(id)); return Number.isInteger(h?.unit) ? h.unit : null; };
-  const marches = (board?.marches ?? []).filter(m => m.known).map(m => ({ host: String(m.host), unit: unitOf(m.host), hexes: m.hexes ?? [], departBell: m.departBell, arriveBell: m.arriveBell, arrived: !!m.arrived, share: marchShare(m, { genesisTs, now }), faction: viewerFaction }));
+  // (`unit`, `troops`: the marching host's own, from the board's record of that host — the column that sets off is of
+  // its kind, and its line says who marches and how many; null where the roster no longer holds the host)
+  const hostOf = id => (board?.hosts ?? []).find(x => String(x.id) === String(id)) ?? null;
+  const unitOf = id => { const h = hostOf(id); return Number.isInteger(h?.unit) ? h.unit : null; };
+  const troopsOf = id => { const n = Number(hostOf(id)?.troops); return n > 0 ? n : null; };
+  // (`lead`: the host the viewer's own character leads — the map draws that column taller: map/fmap.mjs boardTop)
+  const led = board?.lead !== null && board?.lead !== undefined ? String(board.lead) : null;
+  const marches = (board?.marches ?? []).filter(m => m.known).map(m => ({ host: String(m.host), unit: unitOf(m.host), troops: troopsOf(m.host), lead: led !== null && led === String(m.host), hexes: m.hexes ?? [], departBell: m.departBell, arriveBell: m.arriveBell, arrived: !!m.arrived, share: marchShare(m, { genesisTs, now }), faction: viewerFaction }));
 
   // ---- other nations' departures: the public DEPART records as the page folds them (origin, size, arrival turn)
   const departures = (model?.people?.departures ?? []).map(d => ({ host: String(d.host), p: d.p, q: d.q, tile: d.tile, faction: d.faction, troops: d.troops, arriveBell: d.arriveBell }));
