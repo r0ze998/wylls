@@ -277,8 +277,11 @@ test('a thing in shade is drawn darker: the step of shade is read from the groun
       getImageData: (x0, y0, w, h) => { const data = new Uint8ClampedArray(w * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = (x0 + i) / 2 > edge ? 80 : 200, o = (j * w + i) * 4; data[o] = data[o + 1] = data[o + 2] = v; data[o + 3] = 255; } return { data }; },
       drawImage: (...a) => drawn.push(a),
     };
-    const things = scatterOf(t);
-    assert.equal(landDetail(ctx, [t], { kept: true }), things.length);
+    // (the tile among plains on every side, for the list and for the passes alike: a patch of dry grass runs on over
+    // an edge beyond which the land is the tile's own kind and thins toward any other, so a tile's list is the list
+    // of the tile with those neighbours)
+    const things = scatterOf(t), among = () => 'plains';
+    assert.equal(landDetail(ctx, [t], { kept: true, nameAt: among }), things.length);
     let inShade = 0;
     drawn.forEach(([cv], i) => {
       const x = things[i].x;
@@ -288,7 +291,7 @@ test('a thing in shade is drawn darker: the step of shade is read from the groun
     // the second pass lays them from the same sheets' finer selves: what was dark in the bitmap is dark over it
     const over = [];
     const top = { canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: 4.4, b: 0, c: 0, d: 4.4, e: 600 - t.x * 4.4, f: 400 - t.y * 4.4 }), save() {}, restore() {}, setTransform() {}, drawImage: (...a) => over.push(a) };
-    assert.equal(landOver(top, [t], { made: 2 }), things.length);
+    assert.equal(landOver(top, [t], { made: 2, nameAt: among }), things.length);
     over.forEach(([cv], i) => { if (things[i].x > edge + 3) assert.equal(cv, sheetFor(4.4, 2).cv); else if (things[i].x < edge - 3) assert.equal(cv, sheetFor(4.4, 0).cv); });
     // a bitmap that is painted with every frame is not read: nothing changes
     const t2 = tile(9, 7, 'plains'), plainDrawn = [];
@@ -302,7 +305,7 @@ test('a thing in shade is drawn darker: the step of shade is read from the groun
     // (the meadow in the middle of its bitmap, wherever on the board it was found)
     const e = 600 - meadow.x * 2, f = 400 - meadow.y * 2;
     const shady = { ...ctx, canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e, f }), drawImage: (...a) => laid.push(a), getImageData: (x0, y0, w, h) => { const data = new Uint8ClampedArray(w * h * 4); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = (x0 + i - e) / 2 > meadow.x + 14 ? 60 : 200, o = (j * w + i) * 4; data[o] = data[o + 1] = data[o + 2] = v; data[o + 3] = 255; } return { data }; } };
-    const count = landDetail(shady, [meadow], { kept: true }), gone = all.filter(it => FLOWERS.includes(it.kind) && it.x > meadow.x + 17).length;
+    const count = landDetail(shady, [meadow], { kept: true, nameAt: () => 'grassland' }), gone = all.filter(it => FLOWERS.includes(it.kind) && it.x > meadow.x + 17).length;
     assert.ok(gone >= 1 && count <= all.length - gone && count >= all.length - all.filter(it => FLOWERS.includes(it.kind)).length, `${count} of ${all.length} things laid, ${gone} flowers in the dark`);
   } finally {
     if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;

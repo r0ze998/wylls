@@ -12,6 +12,8 @@
 //   await lab('structures')                // the store, the watchtower, the palisade, the fort, the cart: with the detail above
 //   await lab('figure')                    // the viewer's town with its character at three sizes (how it stood, 0.72, the living map's)
 //   await lab('flora')                     // every kind of tree, bush, rock and reeds, four pictures of each
+//   await lab('woods')                     // the stands of a wood: one long wood through the whole order, a small wood of each stand
+//   await lab('woods', { tier: 9 })        // one wide wood of the country itself (eleven hexes by six), its stands as the game's own noise gives them
 //   await lab('nations', { nations: [0, 1, 2], tiers: [1, 3] })   // the nations' villages: which columns (nations) and rows (tiers)
 //   await lab('nation', { faction: 4 })    // one nation: its town and its stronghold above, its hamlet and its city below
 //   await lab('castles')                   // a province's keep: a row a build (its own number), a column a holder
@@ -72,9 +74,13 @@ export async function ready({ wait = 40000 } = {}) {
   // it had loaded: every photograph taken from that home was of clouds)
   const ownOf = () => [...(board()?.art?.lastModel?.byHex?.values?.() ?? [])].find(t => t.hero && t.state === 1);
   for (let n = 0; n < 40 && !ownOf(); n++) await sleep(250);
-  const tiles = [...m.art.lastModel.byHex.values()], own = ownOf() ?? tiles.find(t => t.site !== undefined) ?? tiles[0];
+  // (`own`: whether the viewer's own town was found. Where it was not, the home given back is some other tile's and
+  // every photograph taken from it is of another place — a page that loaded while its pane was hidden reads neither
+  // the survey nor a village, and shows the land as flat fields of the nations' colours: seen twice, 2026-11-20. The
+  // caller looks at `own` before it trusts the home, and loads the page again with its pane shown)
+  const mine = ownOf(), tiles = [...m.art.lastModel.byHex.values()], own = mine ?? tiles.find(t => t.site !== undefined) ?? tiles[0];
   home = { x: own.x, y: own.y };
-  return { ...home, tiles: tiles.length, zoom: m.cam.view.zoom, dpr: globalThis.devicePixelRatio };
+  return { ...home, tiles: tiles.length, zoom: m.cam.view.zoom, dpr: globalThis.devicePixelRatio, own: !!mine };
 }
 let holding = null;
 /** Say, now and every second from now on, that a person has just moved the map (the map's own clock for it). `release()` ends it. */
@@ -303,6 +309,67 @@ export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1
     try { const [x0, y0] = cell(Fl.FLORA.length); [0, 1].forEach(v => Rl.paintTree(g, x0 + (v + 0.5) * (cw / 4), y0, uu, { kind: 'fir', variant: v })); [0, 1].forEach(v => Rl.paintTree(g, x0 + (v + 2.5) * (cw / 4), y0, uu, { kind: 'leaf', variant: v })); }
     finally { Rl.setReliefDetail?.(globalThis.__wyllsLiving ? RD : null); }
     return { sheet, detail: true, sizes, kinds: [...Fl.FLORA] };
+  } else if (sheet === 'woods') {
+    // the stands of a wood (living/detail/flora.mjs STANDS), drawn as the map draws a wood — the map's own places for
+    // the trees (map/relief.mjs woodOf), its floor, then the stand's floor and its trees — at `u` px a world px
+    // (default 2.3: the view the page opens at, on a screen of ratio 2). Above: one long wood across which the
+    // country runs through the whole order of the stands, the darkest at the left, the lightest at the right. In the
+    // middle: a small wood of each stand, in that order. Below: the wood as the map draws it without the
+    // kinds, and the small woods once more at half the size (a screen of ratio 1)
+    const Fl = await import('/frontier/living/detail/flora.mjs'), Rl = await import('/frontier/map/relief.mjs'), M = await import('/map.mjs'), RD = (await import('/frontier/living/detail/relief.mjs')).RELIEF_DETAIL;
+    const k0 = u > 12 ? 2.3 : u, R = M.RADIUS, FL = M.FLATTEN;
+    sizes = [k0];
+    const wood = (hexes, ox, oy, k, valueAt, kinds = true) => {
+      const set = new Set(hexes.map(([q, r]) => `${q},${r}`)), nameAt = (q, r) => (set.has(`${q},${r}`) ? 'forest' : 'grassland');
+      const tiles = hexes.map(([q, r]) => {
+        const t = { q, r, x: R * Math.sqrt(3) * (q + r / 2), y: R * 1.5 * r * FL, name: 'forest', lv: 3, v: 1 + ((((q * 7 + r * 13) % 3) + 3) % 3) };
+        const trees = Rl.woodOf(q, r, t.v);
+        t.wood = kinds ? Fl.woodKinds(t, trees, { nameAt, valueAt }) : trees;
+        return t;
+      });
+      g.save(); g.setTransform(k, 0, 0, k, ox, oy);
+      g.lineWidth = 0.5; g.strokeStyle = 'rgba(34,52,26,.22)';
+      for (const t of tiles) { g.beginPath(); M.hexPoints(t.x, t.y, 0).forEach(([px, py], j) => (j ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.stroke(); }
+      for (const t of tiles) Rl.paintWoodFloor(g, t.x, t.y, R, t.wood);
+      if (kinds) Fl.woodFloor?.(g, tiles);
+      g.restore();
+      const all = tiles.flatMap(t => t.wood.map(tr => ({ tr, x: ox + (t.x + tr.x * R) * k, y: oy + (t.y + tr.y * R) * k }))).sort((a, b) => a.y - b.y || a.x - b.x);
+      for (const { tr, x, y } of all) { const uu = R * tr.s * k; if (tr.kind === 'fir' || tr.kind === 'leaf') Rl.paintTree(g, x, y, uu, { kind: tr.kind, variant: tr.variant }); else Fl.paintFlora(g, x, y, uu, { kind: tr.kind, variant: tr.variant }); }
+      return tiles.reduce((n, t) => n + t.wood.length, 0);
+    };
+    const label = (text, x, y) => { g.font = '26px sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(24,36,18,.86)'; g.fillText(text, x, y); };
+    Rl.setReliefDetail?.(RD);
+    let trees = 0;
+    if (tier === 9) {
+      // (`tier: 9`: instead, one wide wood of the country itself — eleven hexes by six, at a place where the country
+      // runs through most of its stands —, with the stands the game's own noise gives: how two stands meet, and
+      // that the line between them is not the hexes')
+      const cols = 11, rows = 6, at = (q0, r0) => { const out = []; for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push([q0 + c - Math.floor(r / 2), r0 + r]); return out; };
+      let best = null;
+      for (let q0 = -60; q0 <= 60; q0 += 3) for (let r0 = -60; r0 <= 60; r0 += 3) {
+        const names = new Set(at(q0, r0).map(([q, r]) => Fl.standAt(R * Math.sqrt(3) * (q + r / 2), R * 1.5 * r * FL).name));
+        if (!best || names.size > best.n) best = { q0, r0, n: names.size };
+      }
+      const hexes = at(best.q0, best.r0), x0 = R * Math.sqrt(3) * (best.q0 + best.r0 / 2), y0 = R * 1.5 * best.r0 * FL;
+      try { trees = wood(hexes, 120 - (x0 - R) * k0, H * 0.2 - y0 * k0, k0, undefined); } finally { Rl.setReliefDetail?.(globalThis.__wyllsLiving ? RD : null); }
+      return { sheet, detail: true, sizes, at: [best.q0, best.r0], stands: best.n, trees };
+    }
+    try {
+      // one long wood, two rows of hexes: the order of the stands from its left end to its right
+      const cols = Math.max(4, Math.min(12, Math.floor((W - 160) / (R * Math.sqrt(3) * k0)) - 1)), long = [];
+      for (let q = 0; q < cols; q++) { long.push([q, 0]); long.push([q, 1]); }
+      const span = R * Math.sqrt(3) * (cols + 0.5);
+      trees += wood(long, 80 + R * k0, H * 0.14, k0, (wx) => Math.max(0, Math.min(0.9999, (wx + R * 0.87) / span)));
+      Fl.STANDS.forEach((s, i) => label(s.name, 80 + span * k0 * ((i + 0.5) / Fl.STANDS.length), H * 0.14 + R * 2.7 * FL * k0 + 34));
+      // a small wood of each stand
+      const three = [[0, 0], [1, 0], [0, 1]], cw = W / Fl.STANDS.length;
+      Fl.STANDS.forEach((s, i) => { trees += wood(three, cw * i + cw * 0.5 - R * 0.87 * k0, H * 0.5, k0, () => (i + 0.5) / Fl.STANDS.length); label(s.name, cw * (i + 0.5), H * 0.5 + R * 2.7 * FL * k0 + 34); });
+      // the wood without the kinds (the map's own fir and crown), and the small woods at half the size
+      wood(three, cw * 0.5 - R * 0.87 * k0, H * 0.84, k0, null, false); label('the map\'s own', cw * 0.5, H * 0.84 + R * 2.7 * FL * k0 + 34);
+      const sw = (W - cw) / Fl.STANDS.length;
+      Fl.STANDS.forEach((s, i) => { wood(three, cw + sw * (i + 0.5) - R * 0.87 * k0 * 0.5, H * 0.86, k0 / 2, () => (i + 0.5) / Fl.STANDS.length); label(s.name, cw + sw * (i + 0.5), H * 0.86 + R * 2.7 * FL * k0 * 0.5 + 30); });
+    } finally { Rl.setReliefDetail?.(globalThis.__wyllsLiving ? RD : null); }
+    return { sheet, detail: true, sizes, stands: Fl.STANDS.map(s => s.name), trees };
   } else if (sheet === 'things') {
     // every picture of every kind of thing the land scatters, a row a kind, at `u` px a world px (default: the closest view's 4.4)
     const G = await import('/frontier/living/detail/ground.mjs'), res = u > 12 ? 4.4 : u;

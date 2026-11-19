@@ -25,10 +25,36 @@
 // as tall again as its houses; the trees of a wood before a village that stands in it (a bare trunk under its
 // palisade); two crags of one picture in neighbouring hexes, as light as the mountains' rock.
 //
-//   a wood             its trees keep their places and their class (`map/relief.mjs woodOf`: a conifer stays a
-//                      conifer, a crown a crown): only which conifer and which crown is said here, by the stand the
-//                      wood belongs to (a slow noise across the country: spruce and fir, pine and birch, oak, beech,
-//                      a birch grove), with willows where it meets water and a thicket where it meets open land
+// And after the owner's choice of 2026-11-20 ("森と地面を見分けやすく": at the distance the page opens at, one wood
+// could not be told from another and nothing of this showed on the ground — the fifth, the sixth and the seventh
+// check): a stand is one kind of wood (four trees in five of it are the tree it is named for; a stand was a list of
+// conifers and a list of crowns shared out by each tile's own number, so every wood was a mixed wood); the stands lie
+// in an order that runs from the darkest to the lightest, and each kind's green stands well apart from the next; a
+// tree's stand is the country's at the tree's own place, so two stands meet along a line of their own and not along
+// a hex's edge; each kind lays its own floor under it. Redrawn: the juniper (two or three dark flames: a cypress, a
+// planted tree), the thicket, the gorse and the scrub (three or four rounds of one size in a row: a length of hedge),
+// the crag (a large lump over lesser ones: a stone table), the pine (a round crown on a stem: a broadleaf), the
+// birch, and the four pictures of the spruce, the poplar and the boulder (nearly one picture).
+// And after the twelfth check (2026-11-20; that first drawing made the woods tellable and each of them poorer — "a
+// field of identical teal spikes: a plantation", "four kinds of tree before, two now", hard bands where two stands
+// met): three trees in five of a stand are its own and the rest three or four other kinds, of other shapes; five
+// stands, the fir's folded into the spruce's; the stands grow into one another over a wider band; a tree stands a
+// little off the place the map gave it, and some are old and larger; the spruce is a green, a step lighter than the
+// map's fir. Redrawn again: the juniper (crystals), the thicket, the crag (a ridge tent), the boulder, the thorn and
+// the sapling (four of one picture). No poplar on open land (an avenue's tree); a wide low thing keeps to its
+// corner, off the lanes.
+// And after the thirteenth check (2026-11-20; the woods could be told apart at every size, and three things stood
+// against it: the wood of spruces still darker than before the feature, a column of leaf on the skyline of the
+// leafy woods, the two woods of the sample "two terrain kinds"): the spruce and the pine lighter and greener, fewer
+// of the map's dark firs among the spruces; a few conifers among the oaks and the beeches; the poplar out of every
+// stand and drawn again — a slender tree on a stem, at the water only; the thorn, the juniper, the willow and the
+// scrub greener.
+//
+//   a wood             its trees stand about the places the map gave them (`map/relief.mjs woodOf`); which kind of
+//                      tree each is, the stand at its own place says (a slow noise across the country, in the order
+//                      spruce, pine, oak, beech, birch — from the darkest wood to the lightest; under a mountain a
+//                      wood turns to conifers), with willows where it meets water and a thicket where it meets open
+//                      land; under each tree the floor its kind lays (`FLOOR`)
 //   open land          a tree, a thicket, a crag: few — one tree at most to a tile —, and only on a tile that
 //                      carries nothing else; never in the tile's middle (a host stands there) nor on the lanes from
 //                      the middle to its edges (an army walks them); a tree well to the middle's side and so low on
@@ -47,7 +73,10 @@
 // needles by the size on screen). Each is the same every time: its numbers come from its kind and its variant.
 // The approach (the record: workstreams/07-player-experience/living-map/ITEMS.ja.md): species as parameters of two
 // forms (a crown of rounds, a conifer of tiers), a table of stands by a slow noise, kinds chosen by a hash of the
-// place — after the open-source projects read for this. No code or art of theirs is here.
+// place — after the open-source projects read for this. What tells one kind of wood from another at a small size was
+// measured on their pictures (ITEMS.ja.md, chapter 12): the ground or shade under a stand first, then the canopy's
+// hue and how light it is, its saturation, how densely it stands; a silhouette alone tells little; a kind that ends
+// on a tile's edge reads as another terrain. No code or art of theirs is here.
 import { FLATTEN, RADIUS } from '../../../map.mjs';
 import { L2 } from '../../map/survey.mjs';
 import { GROUND_PALETTE } from '../../map/relief.mjs';
@@ -56,7 +85,7 @@ import { RELIEF_DETAIL, tint } from './relief.mjs';
 import { slowAt, takesScatter } from './ground.mjs';
 
 /** In the far bitmaps' keys and (through the land's own signature) the ground's: change it when what stands changes. */
-export const FLORA_SIG = 'flora-4';
+export const FLORA_SIG = 'flora-7';
 /** How many pictures each kind has. */
 export const FLORA_VARIANTS = 4;
 
@@ -69,35 +98,74 @@ const lerp = (a, b, k) => a + (b - a) * k;
 /** The barks. */
 const BARK = Object.freeze({
   brown: Object.freeze({ lit: '#6f5a3c', shade: '#3f3020' }),
-  red: Object.freeze({ lit: '#99694a', shade: '#583726' }),
-  white: Object.freeze({ lit: '#ece8dc', shade: '#aaa598' }),
-  grey: Object.freeze({ lit: '#8b8375', shade: '#4f483f' }),
+  // (a pine's: the one warm colour in a wood of pines — it is what tells the stand from afar. A red-brown, not an
+  // orange: as orange as it was first drawn, a wood of pines had "a rusty speckle" — the twelfth check)
+  // (and browner again after the thirteenth: on plain ground the stems were salmon still)
+  red: Object.freeze({ lit: '#8f6040', shade: '#553724' }),
+  white: Object.freeze({ lit: '#f1eee4', shade: '#b4b0a4' }),
+  grey: Object.freeze({ lit: '#9a9488', shade: '#57514a' }),
 });
-/** The greens: the relief's two (the ground art's own), each kind a step off them. */
+const pal = (lit, mid, shade, deep) => Object.freeze({ lit, mid, shade, deep });
+/**
+ * The greens. Each kind of tree has its own, and they stand well apart — in how light they are first, then in their
+ * hue: from the spruce's dark green through the pine's dusty grey-green and the oak's warm green to the birch's
+ * light yellow-green. (Each was first a small step off the relief's two greens, ten or twenty of 255: seven checks of
+ * the photographs in a row could not tell one wood from another at the distance the page opens at.) What keeps a
+ * light crown from standing out of a dark wood like a ball (the fourth check: "tennis balls") is the stand, not the
+ * colour: a wood is of one kind and of its neighbours in this order (`STANDS`), so a light tree stands among light ones.
+ */
 const GREEN = Object.freeze({
-  spruce: shift(FIR, [-9, -3, 9]),
-  juniper: shift(FIR, [-4, 2, 4]),
-  pine: shift(FIR, [12, 10, -6]),
-  oak: shift(LEAF, [-18, -12, -8]),
-  beech: shift(LEAF, [-4, 0, -6]),
-  // (a birch no lighter than the wood about it — its white trunk tells it: as light as it was first drawn, a lime
-  // green, its crowns stood out of an oak wood like tennis balls, the fourth check)
-  birch: shift(LEAF, [-14, -8, -12]),
-  poplar: shift(LEAF, [-10, -2, 6]),
-  willow: shift(LEAF, [2, 8, 10]),
-  thorn: shift(LEAF, [-26, -18, -12]),
-  elm: shift(LEAF, [-10, -6, -10]),
-  thicket: shift(LEAF, [-12, -8, -6]),
+  // (a spruce a step lighter than the map's own fir, and a green, not a teal: as dark and as blue as it was first
+  // drawn, a wood of spruces was "the darkest, coldest, heaviest thing on the map" — the twelfth check. Its blue a
+  // third and more under its green: a quarter under, the spires were still teal beside the map's firs. And lighter
+  // again after the thirteenth check: with the map's dark firs among them a wood of spruces was still "darker than
+  // before the feature, the darkest natural block on the map")
+  spruce: pal('#6ea264', '#42744a', '#2e5236', '#1c3925'),
+  // (a grey-green of its own: in the spruce's blue-green a juniper was "baby spruces", or crystals — the twelfth
+  // check. And no paler than a wood's shade, and a green: grey and pale it was "a heap of pebbles" from the distance
+  // the page opens at, and a pale lump at the foot of a dark wood — the thirteenth)
+  juniper: pal('#76905e', '#526e42', '#3c5433', '#2a3e26'),
+  // (a pine no lighter than an oak: as pale as it was first drawn — a silver green — the pines where a wood of firs
+  // turns to one of oaks, or under a mountain, stood out of both: seen in the photographs, 2026-11-20. And a green:
+  // grey-dark, the pines of a wood were "dull, dusty trees" that added weight to it, and the crowns of other trees
+  // among them were light balls — the thirteenth check)
+  pine: pal('#80a85c', '#547842', '#3c5a34', '#283e24'),
+  // (an oak's green is a green: as olive as it was first drawn, an oak by itself was "browner than the grass it
+  // stands on, dry", and a wood of oaks sank into the hills — the twelfth check)
+  oak: pal('#86a84e', '#5a8438', '#42642c', '#2c4620'),
+  beech: pal('#94b85a', '#689240', '#4c7234', '#345228'),
+  // (a birch a step over the meadow's green and no lighter: paler, a wood of birches was an orchard in blossom.
+  // Its shade no darker than this: a birch's crown is thin, the light comes through it — with a dark shade the
+  // leaf in the shade of each round was a dark dot on a pale one, seen at the closest view, 2026-11-20)
+  birch: pal('#aac66e', '#7ca052', '#628444', '#4e6c3a'),
+  // (a poplar's green as warm as a beech's: with more blue in it, a column among oaks was the one cool tree of the wood)
+  poplar: pal('#90b04e', '#648c3c', '#486c30', '#314e24'),
+  // (a willow's green is a green too: greyed to a silver it was "the one grey tree in a green set, frosted or dying"
+  // — and "the palest, greyest tree" still after the first greening: the thirteenth check)
+  willow: pal('#94b85c', '#6c9448', '#50763a', '#38582c'),
+  // (a thorn as dark as the pines it stands among: in the map's own bright leaf-green, a step down, it was "the one
+  // bright-green tree among the spruces" — the thirteenth check)
+  thorn: pal('#648a40', '#487030', '#345426', '#22381a'),
+  elm: pal('#7c9e4a', '#587c38', '#3f5e2b', '#2b4320'),
+  // (a thicket no greener than the ground it grows on — as green as the woods' crowns it was "the most saturated
+  // thing on a dull ground", the sixth check — and no paler than a wood's shade: pale, the bushes at the foot of a
+  // dark wood were the tennis balls again, in the undergrowth — the twelfth check)
+  thicket: pal('#6e8a48', '#506a36', '#3a502a', '#27381e'),
+  bramble: pal('#627c40', '#465e30', '#334626', '#22321b'),
   gorse: shift(FIR, [10, 12, -8]),
-  // (the plain's scrub: a living grey-green, not the dry ochre of dead brush)
-  scrub: Object.freeze({ lit: '#8f9d62', mid: '#74834c', shade: '#5a683c', deep: '#434f2d' }),
+  // (the plain's scrub: a living green greyed a little, not the dry ochre of dead brush — and not so grey that it
+  // is pebbles)
+  scrub: Object.freeze({ lit: '#88a056', mid: '#6a8040', shade: '#526634', deep: '#3c4c28' }),
 });
+/** The green of each kind of tree, the relief's own for its fir: for whoever checks that the stands' order runs from dark to light (a test, a bench). */
+export const TREE_GREENS = Object.freeze({ fir: FIR, spruce: GREEN.spruce, pine: GREEN.pine, oak: GREEN.oak, beech: GREEN.beech, birch: GREEN.birch, poplar: GREEN.poplar, willow: GREEN.willow, elm: GREEN.elm, thorn: GREEN.thorn });
 /** The grass that grows up a rock's foot: the meadow's and the hill's green, the plain's dry gold (living/detail/ground.mjs has the same). */
 const BLADES = Object.freeze({ green: Object.freeze(['#4f7a33', '#5e8a39', '#446d2d']), dry: Object.freeze(['#9a8a47', '#a99853', '#84763a']) });
 // (a shade under the mountains' own rock, and the plain's stone under the straw's light: as light as the massifs a
 // crag was "the brightest thing on its ground", the fifth check)
-const STONE = Object.freeze({ top: tone(ROCK.top, [-24, -24, -22]), lit: tone(ROCK.lit, [-16, -16, -14]), mid: '#7d7566', shade: ROCK.mid, deep: ROCK.shade });
-const SANDSTONE = Object.freeze({ top: '#bfb088', lit: '#a99a72', mid: '#93855f', shade: '#7a6c4e', deep: '#5c513a' });
+// (and greyer than both were: a taupe slab was a ridge tent, a tan one canvas — the twelfth check)
+const STONE = Object.freeze({ top: '#a5a096', lit: '#8c877c', mid: '#75716a', shade: '#605c55', deep: '#47443f' });
+const SANDSTONE = Object.freeze({ top: '#b9ae93', lit: '#a2977c', mid: '#8b8169', shade: '#736a56', deep: '#575041' });
 
 // ------------------------------------------------------------------ the forms
 const poly = (g, pts, fill) => { g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.fillStyle = fill; g.fill(); };
@@ -126,10 +194,11 @@ function trunk(g, x, y, top, w0, w1, bark, lean = 0) {
  * it, every round lit from the upper left and soft at its rim, then the relief's own leaf (masses, rim, flecks).
  * `half`: how far from x the crown may reach (units of u); `flat`: how much flatter than round it is drawn.
  */
-function crown(g, x, cy, r, lobes, c, { u, v, n = 0, half = 0.292, flat = 1 }) {
+// (`under`: the dark under the rounds — the crown's deepest green; a loose, light crown says a lighter one)
+function crown(g, x, cy, r, lobes, c, { u, v, n = 0, half = 0.292, flat = 1, under = c.deep }) {
   g.save();
   if (flat !== 1) { g.translate(x, cy); g.scale(1, flat); g.translate(-x, -cy); }
-  g.fillStyle = c.deep; g.beginPath();
+  g.fillStyle = under; g.beginPath();
   for (const [dx, dy, s] of lobes) { g.moveTo(x + dx * r + s * r * 1.03, cy + dy * r + 0.03 * u); g.arc(x + dx * r, cy + dy * r + 0.03 * u, s * r * 1.03, 0, Math.PI * 2); }
   g.fill();
   for (const [dx, dy, s] of lobes) {
@@ -149,31 +218,31 @@ function ringOf(R, { n, ax, ay, s0, s1, core = 1 }) {
   for (let i = 0; i < core; i++) out.push([(R() - 0.5) * 0.24 * ax, (R() - 0.5) * 0.2 * ay - 0.06, 0.9 + R() * 0.14]);
   return out.sort((p, q) => q[1] - p[1]);
 }
-/** Rounds one over another (a column): from `lo` below the middle to `hi` above it, widest a third of the way up. */
-function stackOf(R, { n, lo, hi, s0, s1, sway = 0.16 }) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const k = i / (n - 1), dy = lerp(lo, -hi, k), wide = 1 - Math.abs(k - 0.36) * 1.15;
-    out.push([(i % 2 ? 1 : -1) * sway * (0.5 + R() * 0.8) * Math.max(0.2, wide), dy, lerp(s0, s1, Math.max(0, wide)) * (0.92 + R() * 0.16)]);
-  }
-  return out;
-}
 /**
  * A conifer of tiers, its foot at (x, y): `h` high and `w` half as wide at its lowest tier (units of u), `n` tiers,
  * each `keep` as wide as the one below would make it at the top. As the relief's own fir is laid, and finished by
  * the relief's needles.
  */
-function tiers(g, x, y, u, c, { h, w, n, v, taper = 0.6, stem = 0.09 }) {
-  const H = h * u, W = w * u;
-  g.fillStyle = BARK.brown.shade; g.fillRect(x - 0.02 * u, y - stem * u, 0.04 * u, stem * u);
+// (`lean`: how far to the right its tip stands off its foot (units of u); `sway`: how far each tier's boughs reach
+// farther on the one side than on the other, by turns (a share of the tier's width) — a tree that is the mirror of
+// itself, four times at four sizes, was "one picture in four sizes", the seventh check; `bare`: how much of its
+// height from the ground is bare stem, as on a tree grown in a stand's shade)
+function tiers(g, x, y, u, c, { h, w, n, v, taper = 0.6, stem = 0.09, lean = 0, sway = 0, bare = 0 }) {
+  const H = h * u, W = w * u, low = Math.max(0.06, bare) * u;
+  const mid = k => x + lean * u * k;
+  if (bare > 0.06) poly(g, [[x - 0.018 * u, y], [x + 0.018 * u, y], [mid(bare / h) + 0.013 * u, y - low - 0.04 * u], [mid(bare / h) - 0.013 * u, y - low - 0.04 * u]], grade(g, x - 0.02 * u, 0, x + 0.02 * u, 0, [[0, BARK.brown.lit], [1, BARK.brown.shade]]));
+  else { g.fillStyle = BARK.brown.shade; g.fillRect(x - 0.02 * u, y - stem * u, 0.04 * u, stem * u); }
   for (let i = 0; i < n; i++) {
-    const k0 = i / n, k1 = (i + 1.55) / n, base = 0.06 * u;
-    const yb = y - base - (H - base) * k0 * 0.86, yt = y - Math.min(H, base + (H - base) * Math.min(1, k1 * 0.92)), ww = W * (1 - k0 * taper);
+    const k0 = i / n, k1 = (i + 1.55) / n;
+    const yb = y - low - (H - low) * k0 * 0.86, yt = y - Math.min(H, low + (H - low) * Math.min(1, k1 * 0.92)), ww = W * (1 - k0 * taper);
     const ty = i === n - 1 ? y - H : yt;
-    const skirt = () => { g.beginPath(); g.moveTo(x, ty); g.quadraticCurveTo(x - ww * 0.42, lerp(ty, yb, 0.62), x - ww, yb); g.quadraticCurveTo(x - ww * 0.5, yb + 0.05 * u, x, yb + 0.022 * u); g.quadraticCurveTo(x + ww * 0.5, yb + 0.05 * u, x + ww, yb); g.quadraticCurveTo(x + ww * 0.42, lerp(ty, yb, 0.62), x, ty); g.closePath(); };
-    skirt(); g.fillStyle = grade(g, x - ww, 0, x + ww, 0, [[0, c.lit], [0.3, c.lit], [0.52, c.mid], [0.8, c.shade], [1, c.deep]]); g.fill();
+    // (where this tier hangs: under the stem at its own height; its two sides unlike)
+    const cx = mid((y - yb) / H), tx = mid((y - ty) / H), side = (i + v) % 2 ? 1 : -1, wl = ww * (1 + side * sway), wr = ww * (1 - side * sway);
+    const skirt = () => { g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo(cx - wl * 0.42, lerp(ty, yb, 0.62), cx - wl, yb); g.quadraticCurveTo(cx - wl * 0.5, yb + 0.05 * u, cx, yb + 0.022 * u); g.quadraticCurveTo(cx + wr * 0.5, yb + 0.05 * u, cx + wr, yb); g.quadraticCurveTo(cx + wr * 0.42, lerp(ty, yb, 0.62), tx, ty); g.closePath(); };
+    skirt(); g.fillStyle = grade(g, cx - wl, 0, cx + wr, 0, [[0, c.lit], [0.3, c.lit], [0.52, c.mid], [0.8, c.shade], [1, c.deep]]); g.fill();
     skirt(); g.fillStyle = grade(g, 0, ty, 0, yb + 0.05 * u, [[0, 'rgba(8,22,12,.34)'], [0.34, 'rgba(8,22,12,0)'], [0.8, 'rgba(8,22,12,0)'], [1, 'rgba(8,22,12,.3)']]); g.fill();
-    RELIEF_DETAIL.fir(g, { u, x, ty, yb, ww, c, i, tiers: n, v });
+    // (the relief's needles are laid about one middle, as wide as the tier's narrower side: none stands out of it)
+    RELIEF_DETAIL.fir(g, { u, x: cx, ty, yb, ww: Math.min(wl, wr), c, i, tiers: n, v });
   }
 }
 /** A low bush: a few rounds sitting on the ground about (x, y), `r` their measure (px). */
@@ -186,84 +255,155 @@ function bush(g, x, y, r, c, R, { u, v, n = 0 }) {
 const stream = (kind, v) => rng(hash32(v, kind, 211));
 const PAINT = {
   // ---- conifers
-  /** A spruce: narrow, many short tiers; as tall as the map's own fir (half as tall again, a town stood under giants). */
+  /**
+   * A spruce: a narrow spire of many short tiers; no taller than the map's own fir may be (half as tall again, a town
+   * stood under giants). Its four are four trees — a slim one, a fuller and shorter one, the tallest with a tip that
+   * leans, and one grown in the stand's shade, bare a quarter of the way up — and none is the mirror of itself.
+   */
   spruce(g, x, y, u, v) {
+    // (unlike enough to be told in a wood: the squat one has four broad tiers to the slim one's six and the tallest
+    // one's seven narrow ones — "the same cone repeated", the twelfth check, of four that differed by a tenth)
+    const S = [{ h: 0.76, w: 0.122, n: 6, taper: 0.72, lean: -0.012, sway: 0.08 }, { h: 0.6, w: 0.168, n: 4, taper: 0.56, lean: 0.018, sway: 0.12 }, { h: 0.82, w: 0.112, n: 7, taper: 0.76, lean: 0.036, sway: 0.06 }, { h: 0.7, w: 0.142, n: 5, taper: 0.64, lean: -0.024, sway: 0.1, bare: 0.24 }][v];
     foot(g, x, y, u, 0.17);
-    tiers(g, x, y, u, GREEN.spruce, { h: 0.7 + (v % 2) * 0.05, w: 0.135 + (v === 2 ? 0.015 : 0), n: 5 + (v % 2), v, taper: 0.68 });
+    tiers(g, x, y, u, GREEN.spruce, { ...S, v });
   },
   /**
-   * A juniper: a bush of two or three dark flames standing close, leaf to the ground. (A column of tiers on a stem
-   * was drawn first: a small spruce.)
+   * A juniper: a low bush that spreads — wider than it is tall —, its sprays standing out of its back to unlike
+   * heights, a dusty blue-green no darker than a wood's shade. (Two or three dark flames standing close were drawn
+   * before: a cypress — a planted tree —, alone on its tile and the darkest thing on it, the seventh check. And first
+   * of all a column of tiers on a stem: a small spruce.)
    */
   juniper(g, x, y, u, v) {
-    const R = stream(2, v), n = 2 + (v % 2), c = GREEN.juniper;
-    foot(g, x, y, u, 0.14, 0.36);
-    // (each flame one smooth form — rounds one over another were a stack of balls —, the tallest behind)
-    const flames = Array.from({ length: n }, (_, i) => ({ fx: x + ((i + 0.5) / n - 0.5) * 0.16 * u + (R() - 0.5) * 0.02 * u, h: (0.2 + R() * 0.14) * u, w: (0.042 + R() * 0.014) * u, lean: (R() - 0.5) * 0.03 * u })).sort((a, b) => b.h - a.h);
-    for (const f of flames) {
-      const tip = [f.fx + f.lean, y - f.h];
-      const path = () => { g.beginPath(); g.moveTo(tip[0], tip[1]); g.bezierCurveTo(f.fx - f.w * 0.5, y - f.h * 0.72, f.fx - f.w * 1.25, y - f.h * 0.3, f.fx - f.w * 0.8, y - f.h * 0.04); g.quadraticCurveTo(f.fx, y + f.h * 0.03, f.fx + f.w * 0.8, y - f.h * 0.04); g.bezierCurveTo(f.fx + f.w * 1.25, y - f.h * 0.3, f.fx + f.w * 0.5, y - f.h * 0.72, tip[0], tip[1]); g.closePath(); };
-      if (!g.bezierCurveTo) continue;
-      path(); g.fillStyle = grade(g, f.fx - f.w, 0, f.fx + f.w, 0, [[0, c.lit], [0.34, c.mid], [0.74, c.shade], [1, c.deep]]); g.fill();
-      // its sprays: a few short dark clefts that rise with it, a light one on its lit side
-      if (u >= 30 && g.stroke) {
-        g.save(); g.lineCap = 'round'; g.lineWidth = Math.max(0.6, f.w * 0.1);
-        for (let i = 0; i < 4; i++) { const k = 0.14 + (i / 4) * 0.62 + R() * 0.08, sx = f.fx + (R() - 0.3) * f.w * 0.9; g.strokeStyle = i === 1 ? tint(c.lit, 0.5) : tint(c.deep, 0.5); g.beginPath(); g.moveTo(sx, y - f.h * k); g.lineTo(sx + f.lean * 0.2 + (R() - 0.5) * f.w * 0.3, y - f.h * (k + 0.16)); g.stroke(); }
-        g.restore();
+    const R = stream(2, v), c = GREEN.juniper, side = v % 2 ? 1 : -1;
+    // (each hump of the bush: how far to the side of its foot, how far behind (−) or before (+), how wide (half),
+    // how high — units of u; the highest off the middle, no two alike)
+    // (none taller than it is wide: the tall one of a clump was "two stubby flames" still — the twelfth check)
+    const humps = [
+      [[-0.1, -0.012, 0.06, 0.075], [0.02, -0.02, 0.082, 0.108], [0.13, -0.006, 0.056, 0.07], [-0.03, 0.012, 0.066, 0.058], [0.09, 0.016, 0.05, 0.048]],
+      [[0.12, -0.014, 0.066, 0.078], [-0.01, -0.016, 0.086, 0.1], [-0.15, -0.004, 0.056, 0.064], [0.05, 0.014, 0.07, 0.054], [-0.09, 0.016, 0.054, 0.044], [0.19, 0.01, 0.04, 0.04]],
+      [[-0.07, -0.014, 0.076, 0.104], [0.06, -0.01, 0.07, 0.084], [0, 0.014, 0.07, 0.058], [0.15, 0.008, 0.046, 0.044]],
+      [[0, -0.016, 0.096, 0.094], [-0.13, -0.004, 0.06, 0.07], [0.13, -0.002, 0.066, 0.074], [-0.05, 0.016, 0.066, 0.05], [0.07, 0.018, 0.054, 0.044]],
+    ][v];
+    foot(g, x, y, u, 0.26, 0.34);
+    if (!g.bezierCurveTo) return;
+    const at = humps.map(([dx, dy, w, h], i) => ({ hx: x + side * dx * u + (R() - 0.5) * 0.01 * u, hy: y + dy * u, w: w * u, h: h * u * (0.94 + R() * 0.12), lean: (R() - 0.5) * 0.02 * u, i })).sort((p, q) => p.hy - q.hy);
+    for (const f of at) {
+      // one hump: a dense mass of leaf to the ground, broad at its foot, its top a round and off its middle (a thin
+      // pointed one was a cypress; pointed ones with pointed tips at their sides, for a day, the leaves of an aloe;
+      // smooth ones with a few strokes on them, crystals or eggs)
+      const top = [f.hx + f.lean, f.hy - f.h];
+      g.beginPath(); g.moveTo(f.hx - f.w * 0.94, f.hy - f.h * 0.02);
+      g.bezierCurveTo(f.hx - f.w * 1.22, f.hy - f.h * 0.5, f.hx - f.w * 0.84 + f.lean, f.hy - f.h * 0.98, top[0] - f.w * 0.3, top[1] + f.h * 0.02);
+      g.quadraticCurveTo(top[0], top[1] - f.h * 0.04, top[0] + f.w * 0.3, top[1] + f.h * 0.02);
+      g.bezierCurveTo(f.hx + f.w * 0.84 + f.lean, f.hy - f.h * 0.98, f.hx + f.w * 1.22, f.hy - f.h * 0.5, f.hx + f.w * 0.94, f.hy - f.h * 0.02);
+      g.quadraticCurveTo(f.hx, f.hy + f.h * 0.06, f.hx - f.w * 0.94, f.hy - f.h * 0.02);
+      g.closePath();
+      g.fillStyle = grade(g, f.hx - f.w, f.hy - f.h, f.hx + f.w * 0.8, f.hy, [[0, c.lit], [0.34, c.mid], [0.74, c.shade], [1, c.deep]]); g.fill();
+      if (!g.stroke) continue;
+      g.save(); g.lineCap = 'round';
+      // its edge: sprays of leaf that stand out of its outline all round its back, each its own length — the outline
+      // of a bush is a feathered one; a clean one is a stone's
+      const m = u >= 30 ? 11 : 6;
+      g.lineWidth = Math.max(0.7, f.w * 0.15);
+      for (let i = 0; i < m; i++) {
+        const a = Math.PI * (1.08 + ((i + R() * 0.7) / m) * 0.84), ex = f.hx + f.lean * 0.7 + Math.cos(a) * f.w * 1.0, ey = f.hy + Math.sin(a) * f.h * 0.94, len = f.h * (0.1 + R() * 0.12);
+        g.strokeStyle = Math.cos(a) < -0.2 ? c.lit : Math.cos(a) < 0.4 ? c.mid : c.shade;
+        g.beginPath(); g.moveTo(ex - Math.cos(a) * f.w * 0.16, ey - Math.sin(a) * f.h * 0.16); g.lineTo(ex + Math.cos(a) * len * 0.5, ey + Math.sin(a) * len - len * 0.3); g.stroke();
       }
+      // and the sprays on it: short strokes that rise with it, light where the light falls and dark on the other side
+      const n = u >= 30 ? 9 : 3;
+      g.lineWidth = Math.max(0.7, f.w * 0.12);
+      for (let i = 0; i < n; i++) {
+        const k = 0.14 + (i / n) * 0.66 + R() * 0.05, off = (R() - 0.5) * 1.5 * (1 - k * 0.6), sx = f.hx + off * f.w + f.lean * k, sy = f.hy - f.h * k;
+        g.strokeStyle = off < -0.1 ? tint(c.lit, 0.8) : off < 0.2 ? tint(c.shade, 0.7) : tint(c.deep, 0.62);
+        g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + off * f.w * 0.2 + f.lean * 0.2, sy - f.h * (0.14 + R() * 0.08)); g.stroke();
+      }
+      g.restore();
     }
   },
-  /** A pine: a bare red trunk, its crown a few flat pads high up, a lesser pad on a bough lower down. */
+  /**
+   * A pine: a tall bare trunk, red where the light falls on it; its crown broad and flat-topped high up, a little
+   * heavier on the side it leans to, and one bough below it on the other side with a lesser mass of needles of its
+   * own; a dusty grey-green. Its four: unlike in height, in how far they lean and in where the bough leaves.
+   * (Drawn before: one dark round crown on a stem — from the distance the page opens at, a broadleaf with a long
+   * trunk —; and, for a day, four or five small flat pads to a tree — a wood of them was a table of dark discs. And
+   * first of all a crown as flat as a table: the savanna's tree.)
+   */
   pine(g, x, y, u, v) {
-    const R = stream(3, v), top = y - (0.44 + R() * 0.06) * u, lean = (R() - 0.5) * 0.07 * u;
+    const R = stream(3, v), side = v % 2 ? 1 : -1, c = GREEN.pine;
+    const top = y - [0.47, 0.43, 0.52, 0.4][v] * u, lean = side * [0.018, 0.05, 0.03, 0.07][v] * u;
     foot(g, x, y, u, 0.2);
-    trunk(g, x, y, top, 0.03 * u, 0.019 * u, BARK.red, lean);
-    const side = v % 2 ? 1 : -1, by = lerp(y, top, 0.62);
-    // the bough and its pad
-    poly(g, [[x + lean * 0.6, by], [x + lean * 0.6 + side * 0.14 * u, by - 0.05 * u], [x + lean * 0.6 + side * 0.14 * u, by - 0.064 * u], [x + lean * 0.6, by - 0.024 * u]], BARK.red.shade);
-    crown(g, x + lean * 0.6 + side * 0.17 * u, by - 0.075 * u, 0.085 * u, [[0.5, 0.12, 0.7], [-0.5, 0.1, 0.72], [0, -0.2, 0.9]], GREEN.pine, { u, v, n: 3, half: 9, flat: 0.62 });
+    trunk(g, x, y, top, 0.03 * u, 0.018 * u, BARK.red, lean);
+    // the bough and its needles: on the side the tree leans from
+    const k = [0.6, 0.66, 0.56, 0.64][v], bx = x + lean * k, by = lerp(y, top, k), ex = bx - side * [0.15, 0.13, 0.16, 0.12][v] * u, ey = by - 0.06 * u;
+    poly(g, [[bx, by + 0.012 * u], [ex, ey + 0.006 * u], [ex, ey - 0.008 * u], [bx, by - 0.014 * u]], BARK.red.shade);
+    crown(g, ex - side * 0.02 * u, ey - 0.035 * u, [0.085, 0.075, 0.09, 0.07][v] * u, [[-0.5, 0.1, 0.72], [0.52, 0.06, 0.7], [0.04, -0.24, 0.86]], c, { u, v: v + 5, n: 3, half: 9, flat: 0.72, under: c.shade });
     // (a crown with some height to it: as flat as it was first drawn, a pine on a hill was the savanna's tree again)
-    crown(g, x + lean, top - 0.09 * u, 0.18 * u, ringOf(R, { n: 6, ax: 1.2, ay: 1.05, s0: 0.5, s1: 0.68, core: 2 }), GREEN.pine, { u, v, n: 4, half: 0.35, flat: 0.86 });
+    const r = ([0.165, 0.15, 0.175, 0.155][v] + R() * 0.012) * u;
+    crown(g, x + lean + side * 0.012 * u, top - 0.07 * u, r, ringOf(R, { n: 6, ax: 1.3, ay: 0.78, s0: 0.5, s1: 0.68, core: 2 }), c, { u, v, n: 4, half: 0.36 - Math.abs(lean) / u - 0.012, flat: 0.84, under: c.shade });
   },
   // ---- broadleaf
   /** An oak: wider than it is tall, on a short thick trunk whose boughs show under the crown. */
   oak(g, x, y, u, v) {
     // (its crown stands clear of the ground: sitting on it, an oak was a large bush)
-    const R = stream(5, v), r = (0.185 + R() * 0.02) * u, cy = y - (0.34 + R() * 0.02) * u, side = v % 2 ? 1 : -1;
+    // (its four: a broad one, a rounder one that leans, the broadest and lowest, one with its weight to a side)
+    const R = stream(5, v), side = v % 2 ? 1 : -1;
+    const r = ([0.19, 0.172, 0.2, 0.18][v] + R() * 0.012) * u, cy = y - ([0.34, 0.37, 0.32, 0.36][v] + R() * 0.02) * u, lean = side * [0.008, 0.03, 0.016, 0.042][v] * u;
     foot(g, x, y, u, 0.3);
-    trunk(g, x, y, cy + r * 0.2, 0.042 * u, 0.03 * u, BARK.brown);
+    trunk(g, x, y, cy + r * 0.2, 0.042 * u, 0.03 * u, BARK.brown, lean * 0.5);
     // two boughs that leave the trunk low and go up into the crown
-    trunk(g, x - 0.012 * u, y - 0.1 * u, cy + r * 0.1, 0.016 * u, 0.01 * u, BARK.brown, -side * 0.11 * u);
-    trunk(g, x + 0.012 * u, y - 0.12 * u, cy, 0.014 * u, 0.009 * u, BARK.brown, side * 0.13 * u);
-    crown(g, x, cy, r, ringOf(R, { n: 7, ax: 1.55, ay: 0.72, s0: 0.5, s1: 0.7, core: 2 }), GREEN.oak, { u, v, n: 5, half: 0.44 });
+    trunk(g, x - 0.012 * u, y - 0.1 * u, cy + r * 0.1, 0.016 * u, 0.01 * u, BARK.brown, -side * 0.11 * u + lean);
+    trunk(g, x + 0.012 * u, y - 0.12 * u, cy, 0.014 * u, 0.009 * u, BARK.brown, side * 0.13 * u + lean);
+    crown(g, x + lean, cy, r, ringOf(R, { n: 7, ax: [1.55, 1.38, 1.6, 1.46][v], ay: [0.72, 0.86, 0.66, 0.78][v], s0: 0.5, s1: 0.7, core: 2 }), GREEN.oak, { u, v, n: 5, half: 0.44 - Math.abs(lean) / u });
   },
   /** A beech: a tall narrow crown high on a long smooth grey trunk. */
   beech(g, x, y, u, v) {
-    const R = stream(6, v), r = (0.145 + R() * 0.015) * u, cy = y - (0.43 + R() * 0.03) * u;
+    const R = stream(6, v), side = v % 2 ? 1 : -1;
+    const r = ([0.148, 0.136, 0.158, 0.142][v] + R() * 0.01) * u, cy = y - ([0.43, 0.47, 0.41, 0.45][v] + R() * 0.02) * u, lean = side * [0.006, 0.02, 0.012, 0.03][v] * u;
     foot(g, x, y, u, 0.19);
-    trunk(g, x, y, cy, 0.026 * u, 0.017 * u, BARK.grey, (R() - 0.5) * 0.02 * u);
-    crown(g, x, cy, r, ringOf(R, { n: 7, ax: 0.8, ay: 1.42, s0: 0.5, s1: 0.66, core: 2 }), GREEN.beech, { u, v, n: 6, half: 0.26 });
+    trunk(g, x, y, cy, 0.026 * u, 0.017 * u, BARK.grey, lean);
+    crown(g, x + lean, cy, r, ringOf(R, { n: 7, ax: [0.8, 0.74, 0.88, 0.78][v], ay: [1.42, 1.5, 1.3, 1.46][v], s0: 0.5, s1: 0.66, core: 2 }), GREEN.beech, { u, v, n: 6, half: 0.26 - Math.abs(lean) / u });
   },
-  /** A birch: a thin white trunk that shows through a light, loose crown of small rounds. */
+  /**
+   * A birch: a thin white trunk — two from one foot now and then — under a light, loose crown, taller than wide, that
+   * hangs at its sides and lets the trunk show through. (A small dark round on a white stem was drawn before, darkened
+   * after the fourth check so that it should not stand out of a dark wood: it no longer told a birch wood from any
+   * other. A birch is light; it stands among birches — `STANDS`.)
+   */
   birch(g, x, y, u, v) {
-    const R = stream(7, v), r = (0.14 + R() * 0.015) * u, cy = y - (0.4 + R() * 0.03) * u, lean = (R() - 0.5) * 0.05 * u, top = cy - r * 0.7;
+    const R = stream(7, v), c = GREEN.birch;
     foot(g, x, y, u, 0.15, 0.34);
-    const lobes = ringOf(R, { n: 8, ax: 0.98, ay: 1.34, s0: 0.34, s1: 0.48, core: 1 });
-    // the rounds behind the trunk, the trunk, the rounds before it
-    const back = lobes.filter((l, i) => i % 2 === 0), front = lobes.filter((l, i) => i % 2 === 1);
-    crown(g, x + lean * 0.7, cy, r, back, GREEN.birch, { u, v, n: 7 });
-    trunk(g, x, y, top, 0.017 * u, 0.008 * u, BARK.white, lean);
-    // its marks: short dark bars across the white
-    g.fillStyle = 'rgba(46,40,34,.6)';
-    for (let i = 0; i < 6; i++) { const k = 0.08 + i * 0.13 + R() * 0.05, bw = lerp(0.017, 0.009, k) * u; g.fillRect(x + lean * k - bw * (R() < 0.5 ? 1 : 0.2), lerp(y, top, k), bw * 0.9, Math.max(0.7, 0.008 * u)); }
-    crown(g, x + lean * 0.7, cy, r, front, GREEN.birch, { u, v: v + 1, n: 8 });
+    // [where its foot stands off the tree's, how far its top leans, how tall against the tree's own]
+    const stems = v === 2 ? [[-0.03, -0.075, 0.9], [0.028, 0.062, 1]] : [[0, [0.022, -0.036, 0, 0.046][v], 1]];
+    stems.forEach(([off, tilt, tall], j) => {
+      const sx = x + off * u, lean = tilt * u, r = ([0.128, 0.14, 0.112, 0.122][v] + R() * 0.008) * u, cy = y - ([0.42, 0.38, 0.43, 0.47][v] + R() * 0.02) * u * tall, lx = sx + lean, top = cy - r * 0.9, half = 0.29 - Math.abs(lx - x) / u;
+      // (its rounds drawn taller than wide: leaf that hangs. As rounds they were balls on a stick)
+      const droop = 1.28, lobes = ringOf(R, { n: 8, ax: 0.92, ay: 1.36 / droop, s0: 0.4, s1: 0.54, core: 1 });
+      // (what hangs lowest: a small round below the crown at either side)
+      const hang = [[-0.84 - R() * 0.1, (1.08 + R() * 0.2) / droop, 0.3], [0.8 + R() * 0.1, (0.98 + R() * 0.3) / droop, 0.28]];
+      // the rounds behind the trunk, the trunk, the rounds before it
+      const back = [...hang, ...lobes.filter((l, i) => i % 2 === 0)].sort((p, q) => q[1] - p[1]), front = lobes.filter((l, i) => i % 2 === 1);
+      crown(g, lx, cy, r, back, c, { u, v: v + j * 3, n: 7, half, under: c.shade, flat: droop });
+      trunk(g, sx, y, top, 0.016 * u, 0.007 * u, BARK.white, lean);
+      // its marks: short dark bars across the white
+      g.fillStyle = 'rgba(46,40,34,.6)';
+      for (let i = 0; i < 6; i++) { const k = 0.08 + i * 0.13 + R() * 0.05, bw = lerp(0.016, 0.008, k) * u; g.fillRect(sx + lean * k - bw * (R() < 0.5 ? 1 : 0.2), lerp(y, top, k), bw * 0.9, Math.max(0.7, 0.008 * u)); }
+      crown(g, lx, cy, r, front, c, { u, v: v + 1 + j * 3, n: 8, half, under: c.shade, flat: droop });
+    });
   },
-  /** A poplar: a column of leaf, no taller than a wood's firs. */
+  /**
+   * A poplar of the waterside (an aspen): a slender tree — a narrow crown, taller than wide, high on a thin pale stem
+   * that shows for a third of its height and more. Its four: unlike in height, in girth and in how far they lean.
+   * (A column of leaf from the ground up was drawn before, rounds stacked one over another: a clipped tree, "a stack
+   * of green balls", the planted tree of an avenue — the twelfth and the thirteenth check.)
+   */
   poplar(g, x, y, u, v) {
-    const R = stream(8, v), r = (0.092 + R() * 0.01) * u, cy = y - 0.38 * u;
-    foot(g, x, y, u, 0.14, 0.38);
-    trunk(g, x, y, cy + r * 1.8, 0.02 * u, 0.014 * u, BARK.grey);
-    crown(g, x, cy, r, stackOf(R, { n: 8, lo: 2.3, hi: 3.1, s0: 0.56, s1: 1, sway: 0.1 }), GREEN.poplar, { u, v, n: 9, half: 0.2 });
+    const R = stream(8, v), side = v % 2 ? 1 : -1;
+    // (its crown near twice as tall as it is wide: a small round one high on a long stem was a balloon on a stick)
+    const r = ([0.12, 0.13, 0.11, 0.125][v] + R() * 0.006) * u, cy = y - ([0.46, 0.34, 0.5, 0.42][v] + R() * 0.012) * u, lean = side * [0.008, 0.026, 0.014, 0.036][v] * u;
+    foot(g, x, y, u, 0.15, 0.36);
+    trunk(g, x, y, cy + r * 0.4, 0.02 * u, 0.012 * u, BARK.grey, lean);
+    crown(g, x + lean, cy, r, ringOf(R, { n: 9, ax: [0.6, 0.66, 0.56, 0.62][v], ay: [1.9, 1.7, 2.1, 1.8][v], s0: 0.42, s1: 0.6, core: 2 }), GREEN.poplar, { u, v, n: 9, half: 0.22 - Math.abs(lean) / u });
   },
   /** A willow: a round crown whose leaf hangs in strands. */
   willow(g, x, y, u, v) {
@@ -286,12 +426,14 @@ const PAINT = {
    * A thorn: small, dense and dark on a short leaning stem, its crown a little heavier on the side it leans to. (A
    * flat crown swept far to one side on a long bare stem was tried: the savanna's tree again, small.)
    */
+  // (its four: unlike in girth, in height and in how far they lean; one of them broad and low, one small on a longer
+  // stem — four of one picture were left from the first drawing, the twelfth check)
   thorn(g, x, y, u, v) {
-    const R = stream(10, v), side = v % 2 ? 1 : -1, r = (0.1 + R() * 0.012) * u, lean = side * (0.03 + R() * 0.02) * u, top = y - (0.13 + R() * 0.02) * u;
+    const R = stream(10, v), side = v % 2 ? 1 : -1, r = ([0.1, 0.118, 0.086, 0.106][v] + R() * 0.008) * u, lean = side * [0.03, 0.055, 0.016, 0.07][v] * u, top = y - [0.13, 0.11, 0.19, 0.15][v] * u, wide = [1, 1.2, 0.9, 1.08][v];
     foot(g, x, y, u, 0.18);
     trunk(g, x, y, top, 0.022 * u, 0.015 * u, BARK.brown, lean);
-    const lobes = [[side * 0.86, 0.3, 0.46], [-side * 0.56, 0.26, 0.5], [side * 0.5, -0.1, 0.62], [-side * 0.2, -0.2, 0.6], [side * 0.14, -0.56, 0.6]].sort((p, q) => q[1] - p[1]);
-    crown(g, x + lean, top - 0.07 * u, r, lobes, GREEN.thorn, { u, v, n: 11, half: 0.26 });
+    const lobes = [[side * 0.86 * wide, 0.3, 0.46], [-side * 0.56 * wide, 0.26, 0.5], [side * 0.5 * wide, -0.1, 0.62], [-side * 0.2 * wide, -0.2, 0.6], [side * 0.14, -0.56 / wide, 0.6]].sort((p, q) => q[1] - p[1]);
+    crown(g, x + lean, top - 0.07 * u, r, lobes, GREEN.thorn, { u, v, n: 11, half: 0.28 - Math.abs(lean) / u });
   },
   /**
    * An elm: its trunk forks low into limbs that spread as they rise, and its crown is widest at the top (a vase).
@@ -311,25 +453,74 @@ const PAINT = {
     crown(g, x + lean, top - 0.085 * u, r, lobes, c, { u, v, n: 12, half: 0.42 });
   },
   /** A young tree: a thin stem most of its height, and a few leaves at its top. */
+  // (its four: a short one, a tall thin one whose leaf stands in two tufts one over the other, a bushy one, one that
+  // leans — and none a round on a stick: four of one picture, each a ball on a stem, were lollipops, the twelfth check)
   sapling(g, x, y, u, v) {
-    const R = stream(12, v), r = (0.048 + R() * 0.008) * u, cy = y - (0.24 + R() * 0.04) * u, lean = (R() - 0.5) * 0.03 * u;
+    const R = stream(12, v), r = [0.05, 0.042, 0.06, 0.048][v] * u, cy = y - [0.22, 0.3, 0.17, 0.25][v] * u, lean = [0.008, -0.012, 0.004, 0.034][v] * u, c = v % 2 ? GREEN.elm : GREEN.oak;
     foot(g, x, y, u, 0.08, 0.28);
     trunk(g, x, y, cy, 0.008 * u, 0.005 * u, BARK.brown, lean);
-    crown(g, x + lean, cy - r * 0.2, r, [[0.56, 0.5, 0.56], [-0.6, 0.3, 0.6], [0.1, -0.5, 0.86]], v % 2 ? GREEN.beech : GREEN.birch, { u, v, n: 13, half: 9 });
+    // (its leaf no lighter than an oak's or an elm's: a young tree stands at the rim of every wood, a dark one too)
+    // (its leaf: a few small masses up its stem, unlike on its two sides — a tuft lower down on the taller ones)
+    const leaf = [
+      [[0.7, 0.5, 0.5], [-0.8, 0.2, 0.56], [0.2, -0.5, 0.7]],
+      [[0.6, 0.3, 0.5], [-0.5, -0.3, 0.6], [0.1, -1.0, 0.56]],
+      [[0.9, 0.5, 0.56], [-0.9, 0.4, 0.6], [0.3, -0.1, 0.7], [-0.3, -0.5, 0.66], [0.2, -0.9, 0.5]],
+      [[0.8, 0.3, 0.5], [-0.4, 0.1, 0.56], [0.5, -0.6, 0.62]],
+    ][v];
+    if (v === 1) crown(g, x + lean * 0.5 - 0.03 * u, cy + 0.11 * u, r * 0.8, [[0, 0, 0.8], [-0.8, 0.3, 0.5]], c, { u, v: v + 4, n: 13, half: 9 });
+    crown(g, x + lean, cy - r * 0.2, r, leaf, c, { u, v, n: 13, half: 9 });
   },
   // ---- bushes
-  /** A thicket: bushes grown into one another. */
+  /**
+   * A thicket: bushes grown into one another — a clump with a back and a front, its rounds unlike in size, its
+   * highest mass off its middle, a spray or two arching out of it. Its four are four shapes: a mound, a long one high
+   * at one end, a large one with a lesser clump off it, a broad low one. (Three or four rounds of one size side by
+   * side were drawn before: a length of hedge, the seventh check.)
+   */
   thicket(g, x, y, u, v) {
-    const R = stream(14, v), n = 3 + (v % 2);
+    const R = stream(14, v), side = v % 2 ? 1 : -1;
     foot(g, x, y, u, 0.3, 0.36);
-    const at = Array.from({ length: n }, (_, i) => [x + ((i + 0.5) / n - 0.5) * 0.48 * u + (R() - 0.5) * 0.04 * u, y - (i % 2 ? 0.035 : 0) * u - R() * 0.01 * u, (0.068 + R() * 0.026) * u]).sort((p, q) => p[1] - q[1]);
-    at.forEach(([bx, by, r], i) => bush(g, bx, by, r, i % 2 ? GREEN.thicket : GREEN.thorn, R, { u, v: v + i, n: 14 }));
+    // (each bush: how far to the side of the clump's foot, how far behind (−) or before (+) it, how large — units of
+    // u. One large mass behind, lesser ones before it and to its sides, a third and a fifth of its size: bushes of
+    // nearly one size, set a pixel or two behind one another, were still a short row of three or four round bushes
+    // on the map, and two of the four shapes were long and low — the twelfth check)
+    const shape = [
+      [[0, -0.05, 0.1], [-0.115, 0, 0.068], [0.105, 0.012, 0.058], [-0.02, 0.04, 0.044]],
+      [[-0.04, -0.045, 0.105], [0.105, -0.01, 0.072], [0.02, 0.036, 0.052]],
+      [[0.05, -0.05, 0.098], [-0.085, -0.018, 0.082], [0.135, 0.02, 0.048], [-0.02, 0.042, 0.048]],
+      [[0, -0.04, 0.102], [0.12, 0.006, 0.064], [-0.12, 0.012, 0.058]],
+    ][v];
+    const at = shape.map(([dx, dy, r], i) => [x + side * dx * u + (R() - 0.5) * 0.012 * u, y + dy * u, r * u * (0.96 + R() * 0.08), i]).sort((p, q) => p[1] - q[1]);
+    for (const [bx, by, r, i] of at) bush(g, bx, by, r, i % 3 === 1 ? GREEN.bramble : GREEN.thicket, R, { u, v: v + i, n: 14 });
+    // its sprays: stems that arch out of its top and its sides, a leaf or two on each — at every size the map shows
+    // it at: its outline is ragged, not three rounds
+    if (g.stroke && u >= 12) {
+      const [tx, ty, tr] = at.reduce((best, b) => (b[2] > best[2] ? b : best), at[0]);
+      g.save(); g.lineCap = 'round';
+      // (short ones: as long as a third of the clump's height they stood up out of it like feelers — seen on the
+      // bench, 2026-11-20)
+      for (let i = 0; i < 5; i++) {
+        const dir = i % 2 ? -side : side, sx = tx + dir * tr * (0.1 + R() * 0.7), sy = ty - tr * (1.3 + R() * 0.5), len = (0.03 + R() * 0.03) * u, ex = sx + dir * len * (0.7 + R() * 0.4), ey = sy - len * (0.1 + R() * 0.4);
+        g.strokeStyle = GREEN.bramble.shade; g.lineWidth = Math.max(0.7, 0.009 * u);
+        g.beginPath(); g.moveTo(sx, sy + tr * 0.3); g.quadraticCurveTo(sx + dir * len * 0.2, ey - len * 0.3, ex, ey); g.stroke();
+        if (g.ellipse) for (const k of [0.55, 1]) { g.fillStyle = k === 1 ? GREEN.thicket.lit : GREEN.thicket.mid; g.beginPath(); g.ellipse(lerp(sx, ex, k), lerp(sy, ey, k) - (k < 1 ? len * 0.16 : 0), Math.max(1, 0.017 * u), Math.max(0.7, 0.01 * u), dir * 0.5, 0, Math.PI * 2); g.fill(); }
+      }
+      g.restore();
+    }
   },
   /** Gorse: a low dark bush in yellow flower. */
   gorse(g, x, y, u, v) {
     const R = stream(15, v);
     foot(g, x, y, u, 0.22, 0.36);
-    const at = [[x - 0.08 * u, y - 0.01 * u, 0.062 * u], [x + 0.07 * u, y, 0.07 * u], [x, y - 0.03 * u, 0.055 * u]].sort((p, q) => p[1] - q[1]);
+    // (its four are four shapes, none a row: three rounds of one size side by side were a length of hedge, as the
+    // thicket's were — each bush: how far to the side, how far behind (−) or before (+), how large, units of u)
+    const shape = [
+      [[-0.07, -0.012, 0.064], [0.06, 0.004, 0.074], [0, -0.034, 0.054]],
+      [[0.09, -0.008, 0.056], [-0.03, -0.022, 0.08], [-0.12, 0.008, 0.048], [0.03, 0.018, 0.046]],
+      [[-0.04, -0.016, 0.084], [0.08, 0.006, 0.05]],
+      [[0, -0.03, 0.06], [-0.1, -0.004, 0.07], [0.1, 0, 0.062], [0.02, 0.02, 0.048]],
+    ][v];
+    const at = shape.map(([dx, dy, r]) => [x + dx * u, y + dy * u, r * u]).sort((p, q) => p[1] - q[1]);
     at.forEach(([bx, by, r], i) => bush(g, bx, by, r, GREEN.gorse, R, { u, v: v + i, n: 15 }));
     if (u >= 30 && g.ellipse) for (let i = 0; i < 16; i++) {
       const a = Math.PI * (0.9 + R() * 1.2), d = R() * 0.12 * u, fx = x + Math.cos(a) * d * 1.3, fy = y - 0.05 * u + Math.sin(a) * d * 0.5 - 0.02 * u, fr = Math.max(0.7, 0.008 * u);
@@ -343,7 +534,14 @@ const PAINT = {
   scrub(g, x, y, u, v) {
     const R = stream(16, v);
     foot(g, x, y, u, 0.2, 0.3);
-    const at = [[x - 0.07 * u, y, 0.05 * u], [x + 0.062 * u, y - 0.004 * u, 0.056 * u], [x - 0.006 * u, y - 0.02 * u, 0.046 * u]].sort((p, q) => p[1] - q[1]);
+    // (four shapes, none a row of three alike: at the distance the page opens at such a row was grey pebbles)
+    const shape = [
+      [[-0.07, 0, 0.05], [0.062, -0.004, 0.058], [-0.006, -0.022, 0.044]],
+      [[0.03, -0.02, 0.066], [-0.09, -0.002, 0.046], [0.11, 0.008, 0.04]],
+      [[-0.05, -0.012, 0.062], [0.05, 0.01, 0.046], [0.13, -0.006, 0.036], [-0.13, 0.012, 0.034]],
+      [[0.01, -0.016, 0.07], [-0.08, 0.012, 0.042]],
+    ][v];
+    const at = shape.map(([dx, dy, r]) => [x + dx * u, y + dy * u, r * u]).sort((p, q) => p[1] - q[1]);
     at.forEach(([bx, by, r], i) => bush(g, bx, by, r, GREEN.scrub, R, { u, v: v + i, n: 16 }));
     if (g.stroke && u >= 26) {
       g.save(); g.lineCap = 'round'; g.lineWidth = Math.max(0.6, 0.008 * u);
@@ -352,16 +550,32 @@ const PAINT = {
     }
   },
   // ---- rock
-  crag(g, x, y, u, v) { rock(g, x, y, u, v, STONE, 17, BLADES.green, 0.4); },
-  sandcrag(g, x, y, u, v) { rock(g, x, y, u, v, SANDSTONE, 18, BLADES.dry, 0); },
-  /** A boulder, or one and a lesser one beside it, half sunk in the ground. */
+  crag(g, x, y, u, v) { outcrop(g, x, y, u, v, STONE, 17, BLADES.green, 0.4); },
+  sandcrag(g, x, y, u, v) { outcrop(g, x, y, u, v, SANDSTONE, 18, BLADES.dry, 0); },
+  /**
+   * A boulder, half sunk in the ground. Its four: one by itself; one and a lesser one beside it; one split in two,
+   * the dark of the cleft between its halves; a low broad one with a stone or two before it. (One stone, or one and a
+   * lesser one, four times: "nearly one picture", the seventh check.)
+   */
   boulder(g, x, y, u, v) {
     const R = stream(19, v), side = v % 2 ? 1 : -1;
-    foot(g, x, y, u, 0.2, 0.4);
-    const w = (0.07 + R() * 0.035) * u;
-    if (v > 1) lump(g, x + side * (w + 0.03 * u), y - 0.004 * u, w * (0.5 + R() * 0.14), w * (0.34 + R() * 0.14), STONE, R, u, 0.4);
-    lump(g, x - (v > 1 ? side * 0.02 * u : 0), y, w, w * (0.6 + R() * 0.26), STONE, R, u, 0.5);
-    grass(g, x, y, u, w * 1.5, R, BLADES.green, 5);
+    // (large enough to be seen from the distance the page opens at: a third smaller, the four were "four
+    // near-identical tiny stones" there — the twelfth check)
+    const w = [0.112, 0.096, 0.094, 0.14][v] * u;
+    foot(g, x, y, u, 0.14 + w / u, 0.4);
+    if (v === 0) lump(g, x, y, w, w * (0.76 + R() * 0.12), STONE, R, u, 0.5);
+    else if (v === 1) { lump(g, x + side * (w + 0.03 * u), y - 0.004 * u, w * (0.5 + R() * 0.14), w * (0.34 + R() * 0.14), STONE, R, u, 0.4); lump(g, x - side * 0.02 * u, y, w, w * (0.6 + R() * 0.2), STONE, R, u, 0.5); }
+    else if (v === 2) {
+      // two halves of one stone, leaning apart: the greater, the lesser, and the dark between them
+      lump(g, x - side * w * 0.62, y, w * 0.78, w * (0.74 + R() * 0.1), STONE, R, u, 0.4);
+      lump(g, x + side * w * 0.66, y + 0.004 * u, w * 0.6, w * (0.56 + R() * 0.1), STONE, R, u, 0.3);
+      poly(g, [[x - side * w * 0.02, y - w * 0.5], [x + side * w * 0.14, y - w * 0.38], [x + side * w * 0.1, y + 0.004 * u], [x - side * w * 0.04, y + 0.004 * u]], tint(STONE.deep, 0.62));
+    } else {
+      lump(g, x, y, w, w * (0.4 + R() * 0.08), STONE, R, u, 0.6);
+      lump(g, x - side * w * 0.9, y + 0.012 * u, w * 0.3, w * 0.2, STONE, R, u, 0);
+      lump(g, x + side * w * 0.5, y + 0.018 * u, w * 0.22, w * 0.15, STONE, R, u, 0);
+    }
+    grass(g, x, y + (v === 3 ? 0.02 * u : 0), u, w * 1.5, R, BLADES.green, 5);
   },
   // ---- at a shore
   /**
@@ -437,22 +651,82 @@ function grass(g, x, y, u, span, R, cols, n) {
   g.restore();
 }
 /**
- * An outcrop of rock: the ground's own rock breaking its surface — one large stone off the middle and lesser ones
- * against it, all low (wider than tall), none squared, none upright, no two alike; the grass of the ground it lies in
- * grown up its foot (`blades`: that ground's colours). (Blocks with flat tops on a pad of green turf were drawn
- * first: dressed stone, standing stones, a quarry's marker, the fourth check read — and pasted on.)
+ * One bed of rock that dips into the ground: it comes out of the turf at its low end, its back rises at a low slant
+ * to a crest `h` high and breaks off there in a short steep face — toward `dip` (1: to the right, −1: to the left).
+ * Three planes, lit from the upper left: its back the lightest (it looks up at the sky), its flank toward the eye in
+ * half shade with the rock's beds running across it as its back does, its face in the light or turned from it.
+ * (x, y): the middle of its foot; `w`: half its length (px). `R`: its own numbers.
  */
-function rock(g, x, y, u, v, pal, n0, blades, moss) {
-  const R = stream(n0, v), n = 2 + (v % 2) + (R() < 0.4 ? 1 : 0), side = v % 2 ? 1 : -1;
-  foot(g, x, y, u, 0.34, 0.4);
-  const big = (0.13 + R() * 0.05) * u, stones = [{ sx: x - side * 0.07 * u, sy: y - 0.012 * u, w: big, h: big * (0.52 + R() * 0.22) }];
-  for (let i = 0; i < n; i++) {
-    const w = (0.05 + R() * 0.05) * u, d = i % 2 ? -1 : 1;
-    stones.push({ sx: x + side * d * (0.1 + R() * 0.08 + (i > 1 ? 0.06 : 0)) * u + (d < 0 ? -side * 0.08 * u : 0), sy: y + (R() - 0.3) * 0.02 * u, w, h: w * (0.46 + R() * 0.32) });
+function slab(g, x, y, w, h, dip, pal, R, u, moss) {
+  const L = [x - dip * w, y], C = [x + dip * w * (0.3 + R() * 0.2), y - h], T = [x + dip * w * (0.84 + R() * 0.16), y + h * 0.04];
+  /** How far its far edge lies behind its near one, as the eye sees it. */
+  const d = w * 0.3;
+  // the near edge of its back, from the low end to the crest: it rises in steps, where one bed ends on the next —
+  // a straight run from end to crest was a ramp, a lean-to
+  const m = 4, near = [L];
+  for (let i = 1; i < m; i++) { const k = i / m, step = i % 2 ? 0.1 : -0.06; near.push([lerp(L[0], C[0], k) + (R() - 0.5) * 0.1 * w, lerp(L[1], C[1], Math.min(1, Math.pow(k, 0.8) + step + (R() - 0.5) * 0.08))]); }
+  near.push(C);
+  // (the crest is blunt: a second point a little down its face)
+  const C1 = [C[0] + dip * w * (0.1 + R() * 0.08), C[1] + h * (0.06 + R() * 0.1)];
+  const far = near.map(([px, py], i) => [px + dip * w * 0.05 * (i / m), py - d * Math.min(1, (i / m) * 1.25)]);
+  const C2 = far[m], B = [lerp(C1[0], T[0], 0.46 + R() * 0.2) + dip * w * 0.05, lerp(C1[1], T[1], 0.4 + R() * 0.2)], T2 = [T[0] + dip * w * 0.04, T[1] - d * 0.8];
+  /** A closed outline through `pts`, its corners rounded as weather rounds a rock's (`k`: how far toward the corner a curve runs before it turns). */
+  const round = (pts) => {
+    const n = pts.length, mid = i => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2];
+    g.beginPath();
+    if (!g.quadraticCurveTo) { pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); return; }
+    const m0 = mid(n - 1); g.moveTo(m0[0], m0[1]);
+    for (let i = 0; i < n; i++) { const q = mid(i); g.quadraticCurveTo(pts[i][0], pts[i][1], q[0], q[1]); }
+    g.closePath();
+  };
+  // its flank, toward the eye
+  round([...near, C1, B, T, [x + dip * w * 0.2, y + h * 0.16], [x - dip * w * 0.5, y + h * 0.12]]);
+  g.fillStyle = grade(g, 0, y - h, 0, y + h * 0.1, [[0, pal.mid], [0.62, pal.shade], [1, pal.deep]]); g.fill();
+  // (the flank is not one flat face: a joint runs down it from the back, and the rock beyond the joint — toward the
+  // face — stands a little in its own shade)
+  { const p = near[2], foot = [lerp(p[0], T[0], 0.3), y + h * 0.1]; poly(g, [p, C, C1, B, [lerp(B[0], T[0], 0.5), lerp(B[1], T[1], 0.5)], foot], tint(pal.deep, 0.22)); }
+  // the beds across it: each runs from the ground up to the face, as the back does
+  if (g.stroke && w >= 5) {
+    g.save(); g.lineCap = 'round'; g.lineWidth = Math.max(0.5, w * 0.022); g.strokeStyle = tint(pal.deep, 0.34);
+    for (const s0 of [0.36, 0.62, 0.84]) { const s = s0 + (R() - 0.5) * 0.08, a = [lerp(L[0], T[0], s), lerp(L[1], T[1], s)], b = [lerp(C1[0], T[0], s), lerp(C1[1], T[1], s)]; g.beginPath(); g.moveTo(lerp(a[0], b[0], 0.12), lerp(a[1], b[1], 0.12)); g.lineTo(lerp(a[0], b[0], 0.9), lerp(a[1], b[1], 0.9)); g.stroke(); }
+    g.restore();
   }
-  stones.sort((a, b) => a.sy - b.sy);
-  for (const s of stones) lump(g, s.sx, s.sy, s.w, s.h, pal, R, u, moss);
-  grass(g, x, y + 0.006 * u, u, 0.3 * u, R, blades, 8);
+  // its face: where the beds break off
+  poly(g, [C, C2, T2, T, B, C1], dip > 0 ? grade(g, C[0], C[1], T2[0], T[1], [[0, pal.shade], [1, pal.deep]]) : grade(g, T2[0], T[1], C[0], C[1], [[0, pal.top], [0.5, pal.lit], [1, pal.mid]]));
+  // its back: the lightest plane
+  round([...near, ...far.slice(1).reverse()]);
+  g.fillStyle = grade(g, C2[0], C2[1], L[0], L[1], [[0, pal.top], [0.55, pal.lit], [1, pal.mid]]); g.fill();
+  // (the dark of a step, where one bed ends on the next)
+  { const p = near[1], q = far[1]; poly(g, [[p[0], p[1]], [lerp(p[0], q[0], 0.9), lerp(p[1], q[1], 0.9)], [lerp(p[0], q[0], 0.9) - dip * w * 0.07, lerp(p[1], q[1], 0.9) + h * 0.04], [p[0] - dip * w * 0.06, p[1] + h * 0.06]], tint(pal.deep, 0.3)); }
+  if (g.ellipse && R() < moss) { const p = near[2], q = far[2]; g.fillStyle = tint(TURF.mid, 0.5); g.beginPath(); g.ellipse((p[0] + q[0]) / 2 - dip * w * 0.1, (p[1] + q[1]) / 2, w * 0.18, Math.max(0.6, d * 0.14), -dip * 0.3, 0, Math.PI * 2); g.fill(); }
+}
+/**
+ * An outcrop: the ground's own rock breaking its surface in beds that all dip one way — the largest off the middle,
+ * lesser ones behind and before it —, a few fallen stones at the foot of their faces, the grass of the ground it
+ * lies in grown up its low end (`blades`: that ground's colours). All low: wider than tall, nothing upright, nothing
+ * squared, nothing standing on anything. (Lumps were drawn before, a large one among lesser: where the large one
+ * stood over the small it was "a stone table" — a dolmen, a mushroom —, the seventh check. And first of all blocks
+ * with flat tops on a pad of green turf: dressed stone, standing stones, a quarry's marker, the fourth check.)
+ */
+function outcrop(g, x, y, u, v, pal, n0, blades, moss) {
+  const R = stream(n0, v), dip = v % 2 ? 1 : -1;
+  foot(g, x, y, u, 0.36, 0.4);
+  // (each bed: how far toward the dip of the outcrop's foot, how far behind (−) or before (+) it, half its length,
+  // how high against that — units of u)
+  // (ledges, one behind another: the one at the back short and the highest, a longer and lower one before it, a
+  // lesser one before that — the outcrop steps up toward its back. One long bed that was the highest by far, with
+  // lesser ones at its ends, was "one clean ridge: a ridge tent, an upturned boat" — the twelfth check. And none
+  // longer than a third of a hex radius to either side: half as long again, an outcrop pressed on the lanes)
+  const beds = [
+    [[0.06, -0.03, 0.12, 0.64], [-0.03, 0, 0.17, 0.36], [0.12, 0.022, 0.07, 0.4]],
+    [[0.02, -0.028, 0.14, 0.5], [-0.08, 0.002, 0.15, 0.3], [0.08, 0.024, 0.085, 0.34], [-0.19, 0.016, 0.045, 0.4]],
+    [[0.08, -0.026, 0.105, 0.68], [0, 0, 0.16, 0.4], [-0.15, 0.018, 0.05, 0.42]],
+    [[-0.09, -0.022, 0.115, 0.42], [0.06, -0.006, 0.145, 0.34], [-0.02, 0.022, 0.095, 0.3]],
+  ][v];
+  for (const [dx, dy, w, k] of [...beds].sort((a, b) => a[1] - b[1])) slab(g, x + dip * dx * u, y + dy * u, w * u, w * u * k * (0.92 + R() * 0.16), dip, pal, R, u, moss);
+  // what has fallen from the faces: small stones before them
+  if (u >= 26) for (let i = 0; i < 3 + (v % 2); i++) { const pw = (0.012 + R() * 0.012) * u; lump(g, x + dip * (0.06 + R() * 0.2) * u, y + (0.026 + R() * 0.02) * u, pw, pw * (0.5 + R() * 0.3), pal, R, u, 0); }
+  grass(g, x - dip * 0.12 * u, y + 0.008 * u, u, 0.18 * u, R, blades, 8);
 }
 
 /** The boxes the pictures need about their feet (units of u, as map/relief.mjs RELIEF.tree). */
@@ -492,80 +766,215 @@ const EDGE_DIRS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
 const AWAY = Object.freeze(EDGE_DIRS.map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return Object.freeze([x / d, y / d]); }));
 const APOTHEM = Math.sqrt(3) / 2;
 /**
- * The stands: which conifers and which crowns a wood of each has, `[kind, share]` (a share of the wood's conifers,
- * of its crowns). 'fir' and 'leaf' are the relief's own two. The order is the order of the stands across the country.
+ * The stands: what a wood is made of. Each is one kind of wood — `mix`: of which kinds its trees are, `[kind, share]`,
+ * the first the most by far: three trees in five of it, or the spruce and the map's own fir together in the first —,
+ * and `open`: what share of the wood's places it leaves empty (a wood of pines or of birches is an airy one: its
+ * floor shows between its stems). 'fir' is the relief's own.
+ *
+ * The order is the order of the stands across the country, and it runs from the darkest wood to the lightest: spruce
+ * and fir (dark spires and cones), pine (grey-green crowns on red-brown stems), oak (broad green crowns), beech,
+ * birch (a light green on white stems).
+ *
+ * A wood is still a wood of several trees: two trees in five of a stand are other kinds — other shapes: a round crown
+ * among spires, a column among crowns —, taken from the stands next to it in the order, none much lighter than the
+ * stand's own (light crowns among dark ones were "tennis balls", the fourth check).
+ *
+ * What a stand was before, and what each did:
+ *  - a list of conifers and a list of crowns, every tree keeping the class the map had given it. The map gives a wood
+ *    between a third and three quarters of conifers by its tile's own number, so a "spruce wood" was two thirds birch
+ *    on one tile and a "birch wood" half conifers on the next: six stands on paper and one wood in the picture — "the
+ *    woods cannot be told apart", the fifth, the sixth and the seventh check;
+ *  - then four trees in five of one kind, six stands: woods that could be told apart, and of which each had lost its
+ *    variety — "before, four kinds of tree in these two woods; now two" —, a wood of spruces that was "a field of
+ *    identical teal spikes, evenly spaced: a plantation", stands that sat "as five hard bands", and a stand of firs
+ *    that nobody could tell from the stand of spruces beside it: the twelfth check. The fir's stand is the spruce's
+ *    now (five stands), and the stands grow into one another over a wider band.
  */
 // (the relief's own round crown — 'leaf' — is in no stand: three checks in a row read it as a cabbage. Its fir is.)
 export const STANDS = Object.freeze([
-  Object.freeze({ name: 'spruce', fir: [['spruce', 0.72], ['fir', 0.28]], leaf: [['birch', 0.7], ['thorn', 0.3]] }),
-  Object.freeze({ name: 'fir', fir: [['fir', 0.68], ['spruce', 0.32]], leaf: [['beech', 0.5], ['birch', 0.5]] }),
-  Object.freeze({ name: 'pine', fir: [['pine', 0.84], ['fir', 0.16]], leaf: [['birch', 0.62], ['oak', 0.38]] }),
-  Object.freeze({ name: 'birch', fir: [['pine', 0.5], ['spruce', 0.5]], leaf: [['birch', 0.76], ['poplar', 0.1], ['elm', 0.14]] }),
-  Object.freeze({ name: 'beech', fir: [['fir', 1]], leaf: [['beech', 0.72], ['elm', 0.12], ['oak', 0.16]] }),
-  Object.freeze({ name: 'oak', fir: [['fir', 0.6], ['pine', 0.4]], leaf: [['oak', 0.66], ['elm', 0.18], ['thorn', 0.16]] }),
+  // (no oak among the spruces: its crown is a fifth lighter than a spire, and a light round among dark spires was
+  // the tennis ball of the fourth check again — seen on the bench, 2026-11-20; the round crown of a wood of
+  // spruces is the thorn's, as dark as a pine. And no pine among the birches, for the same reason the other way
+  // round: a dark flat crown over a wood of light ones stood on it like a lid)
+  // (after the thirteenth check: fewer of the map's dark firs among the spruces — the wood was still darker than
+  // before the feature —; a few conifers among the oaks and the beeches — the one wood all spires and the other all
+  // round crowns were "two terrain kinds" —; and no poplar in any stand: a column over the crowns of a wood was "a
+  // thin spike above the canopy", a clipped tree. It stands at the water only)
+  Object.freeze({ name: 'spruce', open: 0.06, mix: Object.freeze([['spruce', 0.5], ['fir', 0.2], ['pine', 0.15], ['thorn', 0.15]]) }),
+  Object.freeze({ name: 'pine', open: 0.2, mix: Object.freeze([['pine', 0.6], ['oak', 0.12], ['fir', 0.1], ['elm', 0.1], ['thorn', 0.08]]) }),
+  Object.freeze({ name: 'oak', open: 0.1, mix: Object.freeze([['oak', 0.56], ['elm', 0.13], ['beech', 0.11], ['thorn', 0.08], ['pine', 0.07], ['fir', 0.05]]) }),
+  Object.freeze({ name: 'beech', open: 0.05, mix: Object.freeze([['beech', 0.6], ['oak', 0.14], ['birch', 0.1], ['elm', 0.08], ['pine', 0.08]]) }),
+  Object.freeze({ name: 'birch', open: 0.14, mix: Object.freeze([['birch', 0.6], ['beech', 0.16], ['oak', 0.12], ['elm', 0.12]]) }),
 ]);
 /** How a kind's size stands to the relief's own tree of the same place. */
-const SIZE = Object.freeze({ spruce: 1, pine: 1, oak: 1, beech: 1, birch: 0.94, poplar: 1, willow: 1, elm: 1, thorn: 0.9, sapling: 0.9, juniper: 0.9, thicket: 0.9, gorse: 0.86, scrub: 0.86, crag: 0.9, sandcrag: 0.86, boulder: 0.86, reeds: 0.95 });
+const SIZE = Object.freeze({ spruce: 1, pine: 1, oak: 1, beech: 1.02, birch: 0.96, poplar: 1, willow: 1, elm: 1, thorn: 0.9, sapling: 0.9, juniper: 1, thicket: 0.92, gorse: 0.86, scrub: 0.86, crag: 0.92, sandcrag: 0.9, boulder: 1, reeds: 0.95 });
 /** How fast the stands change across the country (noise px a world px): a stand is a few hexes across. */
 export const STAND_PACE = 0.085;
-/** A wood's rim toward open land: how deep the band is in which it thins (hex radii from the edge), what share of that band's trees are missing, what share of the trees near it are young. */
-export const WOOD_RIM = Object.freeze({ band: 0.2, gone: 0.36, young: 0.34 });
+/**
+ * Where one stand ends and the next begins: how far a tree may choose off its own place in the order of the stands
+ * (a share of the whole order) — two stands grow into one another over a band about a hex wide, they do not meet at
+ * a line. (Over a band a third as wide, a stand "flipped to the next within a fifth of a tile": the twelfth check.)
+ */
+export const STAND_BLEND = 0.13;
+/**
+ * A wood's trees are not set out in rows: how far each stands off the place the map gave it (hex radii, either way:
+ * `off` to its side, `up` behind or before it), what share of them are old — a little larger than the rest —, and
+ * how much larger. (The map sets a wood's trees in seven rows, each place pushed about a little. Under round crowns
+ * of many sizes that is not seen; narrow spires of one size on those places were "evenly spaced: a palisade, a
+ * forestry plantation" — the twelfth check. Farther behind or before than to the side: the rows lie a quarter of a
+ * hex radius apart, and moved a fifth of that either way they still showed as stripes across a wide wood — seen on
+ * the bench, 2026-11-20.)
+ */
+export const WOOD_LOOSE = Object.freeze({ off: 0.055, up: 0.09, old: 0.12, larger: 1.1 });
+/**
+ * What the land beside a wood does to it: under a mountain a wood turns to conifers (`mountain`: by how much of the
+ * way a tree at the mountain's own edge is drawn toward the dark end of the order — the conifers are its first two
+ * fifths); a tree at the far side of the tile is the tree it would be without the mountain, so the wood changes
+ * across the tile and not at its edge. (By the dry plain a wood turned to pine and oak, as long as a stand was its
+ * tile's: said tree by tree it gave a wood of spruces three pines at its rim — seen in the photographs, 2026-11-20;
+ * taken out.)
+ */
+export const STAND_NEAR = Object.freeze({ mountain: 0.72 });
+/** A wood's rim toward open land: how deep the band is in which it thins (hex radii from the edge), what share of that band's trees are missing, what share of the trees near it are young, how often each of an edge's three places carries a bush or a young tree. */
+export const WOOD_RIM = Object.freeze({ band: 0.2, gone: 0.36, young: 0.34, fringe: 0.56 });
 /** What share of a wood's trees are young (smaller) anywhere in it. */
-export const WOOD_YOUNG = 0.13;
+export const WOOD_YOUNG = 0.18;
 /** Round a village in a wood: how far before the tile's middle (hex radii, on the board before its flattening) a tree may still stand. */
 export const WOOD_FRONT = 0.1;
 const pick = (table, k) => { let acc = 0; for (const [name, share] of table) { acc += share; if (k < acc) return name; } return table[table.length - 1][0]; };
+/** Where in the order of the stands world point (x, y) lies: 0 (the darkest wood) … 1 (the lightest), the same over a few hexes. */
+export const standValue = (x, y) => slowAt(x, y, STAND_PACE, 61, 17);
+const standOf = v => STANDS[Math.max(0, Math.min(STANDS.length - 1, Math.floor(v * STANDS.length)))];
 /** The stand of the wood at world point (x, y). */
-export const standAt = (x, y) => STANDS[Math.min(STANDS.length - 1, Math.floor(slowAt(x, y, STAND_PACE, 61, 17) * STANDS.length))];
+export const standAt = (x, y) => standOf(standValue(x, y));
+/** A wood's rim toward water: how far inside the edge a tree is the water's (hex radii), how often it is, and how often of those a willow (the rest poplars). */
+export const WOOD_WET = Object.freeze({ band: 0.3, share: 0.6, willow: 0.7 });
 
 /**
  * A wood's trees by their kinds (map/sprites.mjs `woodKinds`): `trees` as `map/relief.mjs woodOf` gives them (each
- * keeps its place and its size, and stays a conifer or a crown), `t` the tile, `nameAt(q, r)` the kind of land of a
- * hex. Where the wood meets water its nearest crowns are willows; where it meets open land a thicket or a sapling
- * stands at its rim. The same wood every time.
+ * keeps its place and its size; which kind of tree it is, the stand at its own place says — a conifer or a crown as
+ * the stand is, not as the list had it), `t` the tile, `nameAt(q, r)` the kind of land of a hex. An airy stand
+ * leaves some places empty; where the wood meets water its nearest trees are willows; where it meets open land it
+ * thins, and a thicket, a sapling or a thorn stands at its rim. The same wood every time.
+ * `valueAt(x, y)`: where in the order of the stands a world point lies (a bench says its own).
  */
-export function woodKinds(t, trees, { nameAt = () => null, ring = false } = {}) {
+export function woodKinds(t, trees, { nameAt = () => null, ring = false, valueAt = standValue } = {}) {
   if (!t || !Array.isArray(trees)) return trees;
   const near = EDGE_DIRS.map(([dq, dr]) => nameAt(t.q + dq, t.r + dr));
-  // (the stand is the country's, and the ground's beside it: under a mountain a wood is of conifers, by the dry
-  // plain of pine or oak)
-  let si = Math.min(STANDS.length - 1, Math.floor(slowAt(t.x, t.y, STAND_PACE, 61, 17) * STANDS.length));
-  if (near.includes('mountain')) si %= 3; else if (near.filter(n => n === 'plains').length >= 2) si = si % 2 ? 2 : 5;
-  const stand = STANDS[si], open = near.map(nb => !!nb && nb !== 'forest' && nb !== 'water' && nb !== 'mountain' && nb !== 'cloud');
+  const open = near.map(nb => !!nb && nb !== 'forest' && nb !== 'water' && nb !== 'mountain' && nb !== 'cloud');
+  // (how near a place on the tile lies to land of one kind: 1 at an edge beyond which it lies, 0 at the edge across)
+  const toward = (name, ux, uy) => { let best = 0; AWAY.forEach(([ax, ay], e) => { if (near[e] === name) best = Math.max(best, 1 - (APOTHEM - (ux * ax + uy * ay)) / (2 * APOTHEM)); }); return Math.min(1, best); };
   // (a village in the wood: the map draws the wood first and the village over it, so a tree before the village's
   // middle is under its picture but for its foot — a bare trunk stood out below the palisade, "a trunk with no crown",
   // the fifth check. The wood stands behind such a village and to its sides, not before it)
   // (a village, a camp, a free city: every site that is held carries a picture drawn over the wood)
   const village = ring && (t.state === 1 || t.state === 2 || t.state === 5);
   const out = [];
+  let conifers = 0;
   trees.forEach((tr, i) => {
-    const K = rng(hash32(t.q * 31 + i, t.r, 223)), a = K(), b = K(), c = K(), d = K(), e2 = K();
-    const ux = tr.x, uy = tr.y / FLATTEN;
+    const K = rng(hash32(t.q * 31 + i, t.r, 223)), a = K(), b = K(), c = K(), d = K(), e2 = K(), f = K(), h = K(), jx = K(), jy = K(), age = K();
+    // (where it stands: off the map's own place for it, a little — the map's places are rows)
+    const ux = tr.x + (jx - 0.5) * 2 * WOOD_LOOSE.off, uy = tr.y / FLATTEN + (jy - 0.5) * 2 * WOOD_LOOSE.up;
     if (village && uy > WOOD_FRONT) return;
     // (how near the wood's rim toward open land this tree stands, in hex radii: the wood thins there, and its trees
     // are younger — a wood that ends in a wall of full-grown trees along a hex's edge draws the grid)
     let rim = Infinity;
     AWAY.forEach(([ax, ay], e) => { if (open[e]) rim = Math.min(rim, APOTHEM - (ux * ax + uy * ay)); });
     if (!ring && rim < WOOD_RIM.band && c < WOOD_RIM.gone) return;
-    let kind = pick(tr.kind === 'fir' ? stand.fir : stand.leaf, a);
-    // (a willow where a crown stands by the water)
-    if (tr.kind !== 'fir' && AWAY.some(([ax, ay], e) => near[e] === 'water' && APOTHEM - (ux * ax + uy * ay) < 0.42) && b < 0.7) kind = b < 0.5 ? 'willow' : 'poplar';
-    const young = d < (rim < WOOD_RIM.band * 1.6 ? WOOD_RIM.young : WOOD_YOUNG);
-    out.push({ ...tr, kind, s: tr.s * (SIZE[kind] ?? 1) * (young ? 0.6 + e2 * 0.16 : 1), variant: Math.floor(K() * FLORA_VARIANTS) });
+    // (the stand is the country's at the tree's own place — not its tile's: where two stands meet, the line between
+    // them runs through the hexes as it likes, and a tile is no "tile of birch" beside a "tile of spruce": that would
+    // be two terrains —, and the ground's beside it: under a mountain a wood turns to conifers)
+    let w = valueAt(t.x + ux * RADIUS, t.y + uy * FLATTEN * RADIUS);
+    w *= 1 - STAND_NEAR.mountain * toward('mountain', ux, uy);
+    const stand = standOf(w + (f - 0.5) * STAND_BLEND);
+    if (h < stand.open) return;
+    let kind = pick(stand.mix, a);
+    // (a willow where a tree stands at the water)
+    if (b < WOOD_WET.share && AWAY.some(([ax, ay], e) => near[e] === 'water' && APOTHEM - (ux * ax + uy * ay) < WOOD_WET.band)) kind = b < WOOD_WET.share * WOOD_WET.willow ? 'willow' : 'poplar';
+    const young = d < (rim < WOOD_RIM.band * 1.6 ? WOOD_RIM.young : WOOD_YOUNG), old = !young && age < WOOD_LOOSE.old;
+    if (kind === 'fir' || kind === 'spruce' || kind === 'pine') conifers++;
+    // (an old tree is larger, but no larger than the wood's largest are anyway: no tree stands over a town's tower)
+    out.push({ ...tr, x: ux, y: uy * FLATTEN, kind, s: tr.s * (SIZE[kind] ?? 1) * (young ? 0.6 + e2 * 0.16 : old ? Math.max(1, Math.min(WOOD_LOOSE.larger, 1 / tr.s)) : 1), variant: Math.floor(K() * FLORA_VARIANTS) });
   });
-  // the rim toward open land: a thicket, a sapling, a thorn
+  // the rim toward open land: a thicket, a sapling, a thorn — a juniper where the wood is of conifers —, at unlike
+  // depths inside the edge (two at one depth along every open edge were a row: the grid again)
+  const dark = conifers * 2 > out.length;
   if (!ring) AWAY.forEach(([ax, ay], e) => {
     const nb = near[e];
     if (!nb || nb === 'forest' || nb === 'water' || nb === 'mountain' || nb === 'cloud') return;
     const K = rng(hash32(t.q * 7 + e, t.r * 13 + e, 227));
+    // (two places an edge, each anywhere along it and at its own depth; the second not beside the first, and never a
+    // second young tree: three small trees at even steps along an edge were a planted row — seen 2026-11-20)
+    let first = null;
     for (let j = 0; j < 2; j++) {
-      if (K() > 0.62) continue;
-      const along = (K() - 0.5) * 0.74, d = APOTHEM - 0.07 - K() * 0.08, x = ax * d - ay * along, y = (ay * d + ax * along) * FLATTEN;
-      out.push({ x, y, s: 0.8 + K() * 0.2, kind: pick([['thicket', 0.5], ['sapling', 0.22], ['thorn', 0.28]], K()), variant: Math.floor(K() * FLORA_VARIANTS) });
+      const go = K(), along = (K() - 0.5) * 0.8, d = APOTHEM - 0.05 - K() * 0.2, x = ax * d - ay * along, y = (ay * d + ax * along) * FLATTEN, s = 0.8 + K() * 0.2, which = K(), variant = Math.floor(K() * FLORA_VARIANTS);
+      if (go > WOOD_RIM.fringe || (first && Math.abs(along - first.along) < 0.24)) continue;
+      let kind = pick(dark ? [['thicket', 0.4], ['juniper', 0.3], ['sapling', 0.3]] : [['thicket', 0.46], ['sapling', 0.24], ['thorn', 0.3]], which);
+      if (first && first.kind !== 'thicket' && kind !== 'thicket') kind = 'thicket';
+      first ??= { along, kind };
+      // (`rim`: it is the rim's own, not one of the wood's trees)
+      out.push({ x, y, s, kind, variant, rim: true });
     }
   });
   out.sort((a, b) => a.y - b.y || a.x - b.x);
   return out;
+}
+
+// ------------------------------------------------------------------ a wood's floor, by its stand
+/**
+ * What lies under each kind of tree, as a soft light or dark about its foot (`[rgb, alpha, how wide in hex radii of
+ * the tree's own scale]`): a birch stands in sunlit grass, a beech in its own copper leaves, an oak in brown ones, a
+ * pine on pale needles and sand, a spruce in a cool dark. The floor is what shows of a stand between its stems and
+ * at its rim — the stand's colour from afar as much as its crowns are. No kind named: the map's own floor.
+ */
+export const FLOOR = Object.freeze({
+  birch: Object.freeze(['154,180,88', 0.34, 0.36]),
+  poplar: Object.freeze(['138,170,84', 0.24, 0.3]),
+  willow: Object.freeze(['132,166,92', 0.22, 0.34]),
+  beech: Object.freeze(['150,106,58', 0.32, 0.38]),
+  oak: Object.freeze(['118,100,54', 0.24, 0.4]),
+  elm: Object.freeze(['118,108,58', 0.18, 0.36]),
+  pine: Object.freeze(['174,146,98', 0.32, 0.36]),
+  // (moss: a green lighter than the map's own shade under a wood — a cool dark was laid here first, under a wood
+  // that was already the darkest thing on the map: the twelfth check)
+  spruce: Object.freeze(['78,116,70', 0.22, 0.34]),
+});
+/**
+ * Lay the floors of the woods of `tiles` through `g` (world px): under each tree what its kind lays (`FLOOR`), then
+ * every tree's own shadow once more, to its lower right (the map laid them before the floor; they lie on it).
+ * A tile's trees are read from `t.wood`, where the map keeps what `woodKinds` gave it. `muted(t)`: a tile out of
+ * sight has a fainter floor. Returns how many floors were laid.
+ */
+export function woodFloor(g, tiles, { muted = () => false } = {}) {
+  if (!g?.arc || !g.scale || !g.createRadialGradient || !tiles?.length) return 0;
+  // (one fill a kind and one for the shadows, each a round of radius 1 that is moved and sized to its tree: a wood
+  // has some twenty trees a tile, and a fill made anew for every one of them was most of this pass's time)
+  const fills = new Map(), floorOf = (kind) => {
+    if (!fills.has(kind)) { const [rgb, a] = FLOOR[kind], gr = g.createRadialGradient(0, 0, 0.1, 0, 0, 1); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.6, `rgba(${rgb},${(a * 0.5).toFixed(3)})`); gr.addColorStop(1, `rgba(${rgb},0)`); fills.set(kind, gr); }
+    return fills.get(kind);
+  };
+  const shadow = g.createRadialGradient(0, 0, 0.15, 0, 0, 1);
+  shadow.addColorStop(0, 'rgba(18,38,20,.36)'); shadow.addColorStop(1, 'rgba(18,38,20,0)');
+  let laid = 0;
+  g.save();
+  for (const t of tiles) {
+    if (!t || t.name !== 'forest' || t.cloud || !Array.isArray(t.wood)) continue;
+    const own = [];
+    g.globalAlpha = muted(t) ? 0.5 : 1;
+    for (const tr of t.wood) {
+      if (!FLOOR[tr.kind]) continue;
+      const rx = FLOOR[tr.kind][2] * tr.s * RADIUS;
+      g.save(); g.translate(t.x + tr.x * RADIUS, t.y + tr.y * RADIUS); g.scale(rx, rx * 0.5); g.fillStyle = floorOf(tr.kind); g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+      own.push(tr); laid++;
+    }
+    // (their shadows, over the floor: as map/relief.mjs paintWoodFloor lays them)
+    for (const tr of own) {
+      const rx = (CAST[tr.kind] ?? 0.24) * tr.s * RADIUS;
+      g.save(); g.translate(t.x + (tr.x + 0.1 * tr.s) * RADIUS, t.y + (tr.y + 0.03 * tr.s) * RADIUS); g.rotate(0.2); g.scale(rx, rx * 0.44); g.fillStyle = shadow; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+    }
+  }
+  g.restore();
+  return laid;
 }
 
 // ------------------------------------------------------------------ where they stand: open land and the shore
@@ -575,7 +984,9 @@ export function woodKinds(t, trees, { nameAt = () => null, ring = false } = {}) 
  * (`low`: it may stand before the tile's middle too — a tall thing stands behind it or well to its side).
  */
 export const OPEN = Object.freeze({
-  grassland: Object.freeze({ chance: 0.5, more: 0.42, most: 0.3, mix: Object.freeze([['oak', 0.18], ['beech', 0.11], ['birch', 0.14], ['elm', 0.08], ['thorn', 0.1], ['poplar', 0.05], ['thicket', 0.2, true], ['sapling', 0.07, true], ['boulder', 0.07, true]]) }),
+  // (no poplar on open land: a column of leaf standing by itself in a meadow is an avenue's tree, a planted one —
+  // the twelfth check. It stands in woods, among crowns)
+  grassland: Object.freeze({ chance: 0.5, more: 0.42, most: 0.3, mix: Object.freeze([['oak', 0.18], ['beech', 0.11], ['birch', 0.14], ['elm', 0.13], ['thorn', 0.1], ['thicket', 0.2, true], ['sapling', 0.07, true], ['boulder', 0.07, true]]) }),
   plains: Object.freeze({ chance: 0.4, more: 0.3, most: 0.2, mix: Object.freeze([['elm', 0.16], ['oak', 0.06], ['thorn', 0.14], ['scrub', 0.4, true], ['sandcrag', 0.16, true], ['juniper', 0.08, true]]) }),
   // (no tree on a hill: one stood alone on an open slope through two checks — a landmark —, whatever said how
   // wooded the country was; a hill's own are its rocks, its juniper and its gorse)
@@ -608,6 +1019,9 @@ export const PARK_TREES = 0.5;
  * bush, a rock — stand toward any corner.
  */
 const CORNERS = Object.freeze([-90, -30, 30, 90, 150, -150].map((deg) => { const a = (deg * Math.PI) / 180; return Object.freeze({ x: Math.cos(a), y: Math.sin(a), tall: deg === 30 || deg === 150, e: deg }); }));
+/** The low things that are wide, and where toward a corner such a thing stands: how far it may turn off the corner's own line (radians, the whole spread), from how far out, over what span (hex radii). */
+const WIDE = new Set(['crag', 'sandcrag', 'thicket']);
+export const WIDE_AT = Object.freeze({ turn: 0.2, from: 0.6, span: 0.1 });
 /** Which two edges (indices of EDGE_DIRS) a corner lies between. */
 const CORNER_EDGES = Object.freeze(CORNERS.map(c => AWAY.map(([ax, ay], e) => [ax * c.x + ay * c.y, e]).sort((p, q) => q[0] - p[0]).slice(0, 2).map(p => p[1])));
 
@@ -695,7 +1109,11 @@ export function landStanding(t, { nameAt = () => null, paints = () => true, use 
       if (!low && t.name === 'grassland' && CORNER_EDGES[ci].some(e => near[e] === 'w') && wet < WILLOW) kind = 'willow';
       if (!low) tree = true;
       // (well inside the tile: a crown at a hex's corner stood on the lines that meet there)
-      const turn = (K() - 0.5) * 0.44, rad = 0.5 + K() * 0.18, cx = c.x * Math.cos(turn) - c.y * Math.sin(turn), cy = c.x * Math.sin(turn) + c.y * Math.cos(turn);
+      // (a wide thing — an outcrop, a thicket — stands nearer its corner's own line and farther out than a narrow
+      // one may: the lanes run a twelfth of a turn to either side of that line, and an outcrop a third of a hex
+      // radius wide that stood halfway out and well off the line "pressed on the lanes" — the twelfth check)
+      const wide = WIDE.has(kind), t0 = K(), r0 = K();
+      const turn = (t0 - 0.5) * (wide ? WIDE_AT.turn : 0.44), rad = wide ? WIDE_AT.from + r0 * WIDE_AT.span : 0.5 + r0 * 0.18, cx = c.x * Math.cos(turn) - c.y * Math.sin(turn), cy = c.x * Math.sin(turn) + c.y * Math.cos(turn);
       // (no two of a kind on a tile are one picture: the second takes the next. And no two tiles side by side begin
       // with one picture: a tile's first is one of three by a number no neighbour shares — the hexes fall into three
       // sets none of which touches itself —, the fourth now and then. Two crags of one picture in neighbouring hexes

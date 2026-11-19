@@ -57,7 +57,7 @@ import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landus
 import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-8';
+export const LAND_DETAIL_SIG = 'land-11';
 /** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
 export const LAND_OWNS_LOW = true;
 /** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
@@ -94,10 +94,13 @@ export const SCATTER = Object.freeze({
   // (tall grass and tussocks stand loose in their patch, under half of its places: sown as thick as flowers are, a
   // hex of tall grass was dark clumps to its edges and through its middle — "a seventh terrain, a special tile", the
   // fifth check; and a plain's patch of tussocks was one tuft at even spacing, a carpet again)
-  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.03], ['tuft', 0.72], ['bush', 0.05], ['earth', 0.15], ['stone', 0.05, 'even']]), patches: Object.freeze([['flowers', 0.5, 0.86, 0.8], ['tall', 0.3, 0.44, 0.62]]), under: Object.freeze({ kind: 'sward', r: 3.1, keep: 0.8, thin: 0.3 }) }),
-  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]), patches: Object.freeze([['dry', 0.5, 0.6, 0.85]]), under: Object.freeze({ kind: 'straw', r: 3.3, keep: 0.76, thin: 0.3 }) }),
+  // (a patch is a drift across the country, larger than a hex and drawn out: as large as a hex or smaller — its size
+  // until the twelfth check — a patch that happened to lie in one hex was "a flower tile", and from the distance the
+  // page opens at none was seen at all. About as much of the land lies in patches as before: fewer of them, larger)
+  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.03], ['tuft', 0.72], ['bush', 0.05], ['earth', 0.15], ['stone', 0.05, 'even']]), patches: Object.freeze([['flowers', 0.44, 0.86, 1.4], ['tall', 0.26, 0.44, 1.1]]), under: Object.freeze({ kind: 'sward', r: 3.1, keep: 0.8, thin: 0.3 }) }),
+  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]), patches: Object.freeze([['dry', 0.44, 0.6, 1.4]]), under: Object.freeze({ kind: 'straw', r: 3.3, keep: 0.76, thin: 0.3 }) }),
   // (a hill's sward is never thin: a hill between two drifts was "a dozen ticks on blurred paint", unfinished — the fourth check)
-  hills: Object.freeze({ r: 7.0, keep: 0.5, mix: Object.freeze([['flowers', 0.03], ['tuft', 0.73], ['bush', 0.08], ['stone', 0.16, 'even']]), patches: Object.freeze([['flowers', 0.36, 0.8, 0.7], ['tall', 0.24, 0.4, 0.55]]), under: Object.freeze({ kind: 'sward', r: 3.2, keep: 0.9, thin: 0.56 }) }),
+  hills: Object.freeze({ r: 7.0, keep: 0.5, mix: Object.freeze([['flowers', 0.03], ['tuft', 0.73], ['bush', 0.08], ['stone', 0.16, 'even']]), patches: Object.freeze([['flowers', 0.4, 0.8, 1.35], ['tall', 0.24, 0.4, 1.1]]), under: Object.freeze({ kind: 'sward', r: 3.2, keep: 0.9, thin: 0.56 }) }),
   forest: Object.freeze({ r: 7.4, keep: 0.42, mix: Object.freeze([['mushroom', 0.08], ['fern', 0.6], ['tuft', 0.15], ['log', 0.07, 'even'], ['stone', 0.1, 'even']]) }),
   mountain: Object.freeze({ r: 8.4, keep: 0.36, mix: Object.freeze([['tuft', 0.4], ['stone', 0.6]]) }),
   // (water: lily pads, few. Its glints are the water art's own)
@@ -126,8 +129,8 @@ export const CELL = Object.freeze({
   tuft: Object.freeze([2.8, 4.6, 3.0, 1.3]),
   dry: Object.freeze([3.4, 4.6, 2.8, 1.3]),
   fern: Object.freeze([3.6, 4.7, 3.5, 1.4]),
-  daisy: Object.freeze([3.4, 3.2, 3.8, 1.4]),
-  buttercup: Object.freeze([3.4, 2.9, 3.7, 1.3]),
+  daisy: Object.freeze([3.6, 3.4, 3.8, 1.6]),
+  buttercup: Object.freeze([3.5, 3.0, 3.7, 1.5]),
   campion: Object.freeze([2.9, 3.0, 3.4, 1.2]),
   bluebell: Object.freeze([2.8, 3.1, 3.5, 1.5]),
   marigold: Object.freeze([2.9, 2.9, 3.4, 1.2]),
@@ -147,8 +150,10 @@ export const CELL = Object.freeze({
 const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53, patch: 67, under: 71 });
 /** How wide the rim of a patch is, in the noise's own measure: over it the patch thins out to the country round it. */
 /** A patch's cells (world px a side, on the board before its flattening), and from how far into a patch it is at its full (`patchAt`'s 0 … 1: below it, toward the rim, it thins). */
-export const PATCH_CELL = RADIUS * 2.6;
+export const PATCH_CELL = RADIUS * 4;
 export const PATCH_CORE = 0.5;
+/** How much longer than wide a patch is drawn out, along a slant of its own: the least and the most. */
+export const PATCH_LONG = Object.freeze([1.3, 2.5]);
 /** How far from a tile's middle (hex radii, on the board before its flattening) a patch's tall grass keeps. */
 export const PATCH_MIDDLE = 0.36;
 /**
@@ -162,14 +167,48 @@ export function patchAt(x, y, layer, share, size) {
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
     const K = rng(hash32(cx + i, cy + j, 401 + layer * 17));
     if (K() >= share) continue;
-    const px = (cx + i + 0.18 + K() * 0.64) * G, py = (cy + j + 0.18 + K() * 0.64) * G, r = size * RADIUS * (0.72 + K() * 0.56), long = 1 + K() * 0.9, turn = K() * Math.PI;
+    const px = (cx + i + 0.18 + K() * 0.64) * G, py = (cy + j + 0.18 + K() * 0.64) * G, r = size * RADIUS * (0.72 + K() * 0.56), long = PATCH_LONG[0] + K() * (PATCH_LONG[1] - PATCH_LONG[0]), turn = K() * Math.PI;
     const ex = x - px, ey = uy - py, c = Math.cos(turn), s = Math.sin(turn), a = (ex * c + ey * s) / long, b = -ex * s + ey * c, d2 = (a * a + b * b) / (r * r);
     if (d2 < 1) best = Math.max(best, 1 - d2);
   }
   return best;
 }
-/** How far from an edge of the hex beyond which the land is another kind a patch has thinned to nothing … to its full (hex radii: a band). */
+/**
+ * How far from an edge of the hex beyond which a patch does not run on it has thinned to nothing … to its full (hex
+ * radii: a band). A patch runs on over an edge beyond which the land is of this tile's kind and takes what a patch
+ * sows; it thins toward land of another kind, and toward a field, a village or a road of its own kind (to such an
+ * edge at its full, a patch was cut to the hex's shape: a tile of another colour, the fourth check).
+ */
 export const PATCH_FADE = 0.62;
+/** Over how many of a hex's six edges a patch must be free to run on for the hex to carry it at its full: with fewer, as much thinner. */
+export const PATCH_POCKET = 4;
+/**
+ * A patch from afar: under each thing a patch has sown lies a soft dab of the patch's own tone — the lighter, fresher
+ * green of a meadow in flower, the deeper green of a stand of tall grass, the pale straw of the plain's dry grass —
+ * `[rgb, how strong at its middle, how wide, how high]` (world px). The dabs of a patch run into one another; where
+ * the patch thins — toward its rim, toward land of another kind, about a tile's middle — so do they: the haze has the
+ * patch's own shape and no edge of its own. It is what a patch is at the distance the page opens at, where a flower's
+ * head is less than a pixel and a patch was not seen at all (the seventh check: "no difference on the ground").
+ * In the ground's own hues only, never in a flower's colour: a soft red, yellow or blue lying on the land is a
+ * nation's colour here — the map's sign for whose the land is.
+ */
+export const HAZE = Object.freeze({
+  // (how strong: a dab is two things' spacing wide, so where a patch is at its full four or five lie over one
+  // another and the ground is about a third of the way to the haze's colour — a meadow in flower —, a quarter of
+  // the way for the plain's dry grass. Dabs a third narrower and stronger at their middles gave the same paint in
+  // spots: at the distance the page opens at a patch was a sprinkle of dots still, and the twelfth check saw no haze
+  // at any distance. A stand of tall grass is laid weaker: a hex darker than its neighbours is another terrain — the
+  // fifth check)
+  // (a meadow in flower a step stronger after the thirteenth check, which saw its tone "only by switching between
+  // the two" pictures — with it and without. Not a nation's colour: the white nation's land is washed blue-grey)
+  flowers: Object.freeze(['208,222,136', 0.27, 11.5, 6.9]),
+  tall: Object.freeze(['44,84,36', 0.2, 12, 7.2]),
+  dry: Object.freeze(['232,224,188', 0.24, 12, 7.2]),
+});
+const HAZES = Object.freeze(Object.keys(HAZE));
+let hazeOn = true;
+/** Lay the patches' hazes, or leave them out (for comparing the two: the living map's `?haze=0`). */
+export function setPatchHaze(on) { hazeOn = on !== false; }
 /** The sward grows in clumps: how fast the fine noise that says where changes (noise px a world px), what share of the land it leaves barer, and how much of the sward stays there. */
 export const SWARD_CLUMP = Object.freeze({ pace: 2.3, bare: 0.4, thin: 0.22 });
 /** A thing's foot keeps this far inside its hex's edge where nothing asks for more (world px): just off the grid's line. */
@@ -374,6 +413,14 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
   if (!S) return [];
   // (the edges beyond which the land is another kind: a patch thins toward them)
   const others = S.patches ? EDGE_OUT.away.map((v, e) => (same(e) ? null : v)) : null;
+  // (a hex over none of whose edges a patch runs on carries none: thinned toward all six, a patch was a round of
+  // flowers in the middle of one hex among fields — "a flower tile", the twelfth check. A patch is seen where it
+  // lies across two hexes or more)
+  const patches = others?.some(o => !o) ? S.patches : null;
+  // (and a hex in a pocket — a patch may run on over one or two of its edges only — carries it thin: sown thick, the
+  // one free hex beside a keep was filled "wall to wall" inside its own border, a flower tile still — the thirteenth
+  // check. `PATCH_POCKET`: over how many edges a patch must be free to run on for the hex to carry it at its full)
+  const pocket = others ? Math.min(1, others.filter(o => !o).length / PATCH_POCKET) : 1;
   const coast = t.name === 'water' && EDGE_DIRS.some(([dq, dr]) => !open(dq, dr));
   const hex = hexPoints(t.x, t.y, coast ? RADIUS * 0.46 : INSET), xs = hex.map(p => p[0]), ys = hex.map(p => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
@@ -394,7 +441,7 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
       const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.thing));
       // (a patch of one thing, sown thick: a meadow in flower, tall grass, tussocks — its own stream of numbers, so
       // the country round it is the country it would be without the patch)
-      if (S.patches) {
+      if (patches) {
         const P = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.patch));
         let own = null;
         // (a patch has no edge of its own: it thins over a band at its rim, and toward an edge of the hex beyond which
@@ -402,16 +449,17 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
         // of another colour, the fourth check: a bonus tile)
         let fade = 1;
         for (const o of others) if (o) fade = Math.min(fade, (EDGE_OUT.apothem - (dx * o[0] + dy * o[1])) / (PATCH_FADE * RADIUS));
-        S.patches.some(([name, share, keep, size], j) => {
+        patches.some(([name, share, keep, size], j) => {
           // (tall grass keeps off the tile's middle: a host stands there, and clumps as tall as its feet stood on
           // the spot — the sixth check)
           if (name === 'tall' && Math.hypot(dx, dy) < PATCH_MIDDLE * RADIUS) return false;
           const in0 = patchAt(x, y, land * 7 + j, share, size);
           if (in0 <= 0) return false;
-          if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade))) own = name;
+          if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade)) * pocket) own = name;
           return true;
         });
-        if (own) { out.push({ x, y, kind: own === 'flowers' ? FLOWERS[hueAt(x, y)] : own, v: Math.floor(P() * VARIANTS) }); continue; }
+        // (`haze`: which patch sowed it — the patch's tone is laid under it: `HAZE`)
+        if (own) { out.push({ x, y, kind: own === 'flowers' ? FLOWERS[hueAt(x, y)] : own, v: Math.floor(P() * VARIANTS), haze: own }); continue; }
       }
       // (thick here and bare there: the country is not sown evenly)
       if (K() > S.keep * (DRIFT.thin + DRIFT.span * thickAt(x, y))) continue;
@@ -579,6 +627,7 @@ const clump = (g, x, y, r, R, pal) => {
 // (not one patch set down again and again: a patch is, by its own number, two or three heads by themselves, a loose
 // handful, or a drift of a dozen drawn out along its own slant, its heads of two sizes — the fourth check counted "one
 // cluster stamp repeated", and a row of them was a trail)
+export const FLOWER_HEAD = 1.3;
 const flowers = colour => (g, x, y, R, s) => {
   const size = R(), n = size < 0.3 ? 2 + Math.floor(R() * 2) : size < 0.72 ? 4 + Math.floor(R() * 3) : 7 + Math.floor(R() * 4);
   const long = 1 + R() * (n > 6 ? 0.9 : 0.4), turn = (R() - 0.5) * 1.8, reach = Math.min(3.0, (0.8 + R() * 0.4 + n * 0.14)) * s, small = R() < 0.5;
@@ -588,10 +637,12 @@ const flowers = colour => (g, x, y, R, s) => {
   const ct = Math.cos(turn), st = Math.sin(turn);
   for (let i = 0; i < n; i++) {
     const a = R() * Math.PI * 2, d = Math.sqrt(R()) * reach, ex = Math.cos(a) * d, ey = Math.sin(a) * d / long;
-    const fx = x + ex * ct - ey * st, fy = y - 0.9 * s + (ex * st + ey * ct) * 0.55, r = (small ? 0.26 + R() * 0.2 : 0.32 + R() * 0.3) * s * (i % 3 === 2 ? 0.74 : 1);
+    // (`FLOWER_HEAD`: how much larger a head is than it was first drawn — at the distance the page opens at a head
+    // was under a pixel, and a meadow in flower "a sprinkle you must search for": the twelfth and the thirteenth check)
+    const fx = x + ex * ct - ey * st, fy = y - 0.9 * s + (ex * st + ey * ct) * 0.55, r = (small ? 0.26 + R() * 0.2 : 0.32 + R() * 0.3) * FLOWER_HEAD * s * (i % 3 === 2 ? 0.74 : 1);
     g.fillStyle = 'rgba(30,44,20,.3)'; g.beginPath(); g.arc(fx + 0.2 * s, fy + 0.24 * s, r, 0, Math.PI * 2); g.fill();
     g.fillStyle = colour; g.beginPath(); g.arc(fx, fy, r, 0, Math.PI * 2); g.fill();
-    if (r > 0.52 * s) { g.fillStyle = 'rgba(150,104,30,.55)'; g.beginPath(); g.arc(fx, fy, r * 0.32, 0, Math.PI * 2); g.fill(); }
+    if (r > 0.52 * FLOWER_HEAD * s) { g.fillStyle = 'rgba(150,104,30,.55)'; g.beginPath(); g.arc(fx, fy, r * 0.32, 0, Math.PI * 2); g.fill(); }
   }
 };
 const THINGS = {
@@ -705,18 +756,21 @@ export function clearOf(t, nameAt = () => null, paints = () => true) {
  * `{n, xy, kind, v, shade}` — `shade` each thing's step of shade (0 none), read from the ground under it when the
  * tile's province was last baked (`shadeTiles`); 0 until then.
  */
-function listOf(t, nameAt, paints) {
-  // (`mask`: the edges beyond which the land is of this tile's own kind — water's coast, and where a patch of one
-  // thing must not end on a hex's edge)
-  let mask = 0;
-  EDGE_DIRS.forEach(([dq, dr], e) => { if (nameAt(t.q + dq, t.r + dr) === t.name) mask |= 1 << e; });
+function listOf(t, nameAt, paints, takes = null) {
+  // (`mask`: the edges beyond which the land is of this tile's own kind — water's coast; `soft`: of those, the edges
+  // beyond which the land also takes what a patch sows — no field, village or road there: over such an edge a patch
+  // of one thing runs on, toward every other it thins. `takes(q, r)`: whether a hex's ground takes the scatter, where
+  // the caller knows the hexes' tiles; without it every tile of this kind does)
+  let mask = 0, soft = 0;
+  EDGE_DIRS.forEach(([dq, dr], e) => { if (nameAt(t.q + dq, t.r + dr) === t.name) { mask |= 1 << e; if (!takes || takes(t.q + dq, t.r + dr)) soft |= 1 << e; } });
   const clear = clearOf(t, nameAt, paints);
-  const key = `${t.q},${t.r}|${t.name}|${mask}|${clear.map(c => Math.round(c)).join('.')}|${t.site !== undefined ? `s${t.state ?? ''}` : ''}`;
+  const key = `${t.q},${t.r}|${t.name}|${mask}.${soft}|${clear.map(c => Math.round(c)).join('.')}|${t.site !== undefined ? `s${t.state ?? ''}` : ''}`;
   let hit = lists.get(key);
   if (hit) { lists.delete(key); lists.set(key, hit); return hit; }
-  const list = scatterOf(t, { clear, open: (dq, dr) => (mask >> EDGE_DIRS.findIndex(d => d[0] === dq && d[1] === dr)) & 1, same: e => (mask >> e) & 1 });
-  hit = { n: list.length, xy: new Float32Array(list.length * 2), kind: new Uint8Array(list.length), v: new Uint8Array(list.length), shade: new Uint8Array(list.length) };
-  list.forEach((it, i) => { hit.xy[i * 2] = it.x; hit.xy[i * 2 + 1] = it.y; hit.kind[i] = KINDS.indexOf(it.kind); hit.v[i] = it.v; });
+  const list = scatterOf(t, { clear, open: (dq, dr) => (mask >> EDGE_DIRS.findIndex(d => d[0] === dq && d[1] === dr)) & 1, same: e => (soft >> e) & 1 });
+  // (`haze`: 0, or which patch sowed the thing — its place in HAZES and one)
+  hit = { n: list.length, xy: new Float32Array(list.length * 2), kind: new Uint8Array(list.length), v: new Uint8Array(list.length), shade: new Uint8Array(list.length), haze: new Uint8Array(list.length) };
+  list.forEach((it, i) => { hit.xy[i * 2] = it.x; hit.xy[i * 2 + 1] = it.y; hit.kind[i] = KINDS.indexOf(it.kind); hit.v[i] = it.v; hit.haze[i] = it.haze ? HAZES.indexOf(it.haze) + 1 : 0; });
   lists.set(key, hit);
   while (lists.size > CRISP.tiles) lists.delete(lists.keys().next().value);
   return hit;
@@ -732,14 +786,14 @@ export const shadeStep = share => (share < SHADE.under[1] ? 2 : share < SHADE.un
  * hill, under a wood's crowns or in a mountain's shadow is then drawn darker, as the ground it stands on is.
  * One reading of the bitmap; nothing is read where the context cannot be read. Returns how many things it set.
  */
-function shadeTiles(g, m, tiles, used, nameAt, paints) {
+function shadeTiles(g, m, tiles, used, nameAt, paints, takes = null) {
   const cv = g.canvas, res = m.a;
   if (!cv?.width || !g.getImageData) return 0;
   const want = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const t of tiles) {
     if (!takesScatter(t, used) || t.name === 'water') continue;
-    const L = listOf(t, nameAt, paints);
+    const L = listOf(t, nameAt, paints, takes);
     if (!L.n) continue;
     want.push([t, L]);
     for (let i = 0; i < L.n; i++) { const px = L.xy[i * 2] * res + m.e, py = L.xy[i * 2 + 1] * res + m.f; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
@@ -893,7 +947,7 @@ export function sheetFor(res, level = 0) {
  * tiles from the back to the front. `m`: the context's transform (px a world px, no turn); it is set aside while the
  * copies are laid. `alphaOf(t)`: how strongly a tile's things are laid; `fine`: the fine kinds too.
  */
-function lay(ctx, m, tiles, { used, nameAt, paints, alphaOf = () => 1, fine = true }) {
+function lay(ctx, m, tiles, { used, nameAt, paints, takes = null, alphaOf = () => 1, fine = true }) {
   const res = m.a, S = [null, null, null];
   let laid = 0;
   const order = [...tiles].sort((a, b) => a.y - b.y || a.x - b.x);
@@ -901,7 +955,7 @@ function lay(ctx, m, tiles, { used, nameAt, paints, alphaOf = () => 1, fine = tr
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   for (const t of order) {
     if (!takesScatter(t, used)) continue;
-    const L = listOf(t, nameAt, paints);
+    const L = listOf(t, nameAt, paints, takes);
     ctx.globalAlpha = alphaOf(t);
     for (let i = 0; i < L.n; i++) {
       if (!fine && FINE.has(KINDS[L.kind[i]])) continue;
@@ -916,6 +970,37 @@ function lay(ctx, m, tiles, { used, nameAt, paints, alphaOf = () => 1, fine = tr
     }
   }
   ctx.restore();
+  return laid;
+}
+/**
+ * Lay the hazes of the patches of `tiles` through `g` (world px): under each thing a patch has sown, the patch's own
+ * tone (`HAZE`), soft to its rim. Before the things themselves, in a province's bitmap: a haze is soft, and the
+ * bitmap shown larger than it was made shows it as it is. None in deep shade. Returns how many were laid.
+ */
+function hazes(g, tiles, { used, nameAt, paints, takes = null, alphaOf = () => 1 }) {
+  if (!hazeOn || !g.createRadialGradient || !g.arc || !g.scale) return 0;
+  const grads = HAZES.map((name) => {
+    const [rgb, a] = HAZE[name], gr = g.createRadialGradient(0, 0, 0.08, 0, 0, 1);
+    if (!gr?.addColorStop) return null;
+    gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.5, `rgba(${rgb},${(a * 0.6).toFixed(3)})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    return gr;
+  });
+  let laid = 0;
+  g.save();
+  for (const t of tiles) {
+    if (!takesScatter(t, used) || t.name === 'water') continue;
+    const L = listOf(t, nameAt, paints, takes);
+    let any = false;
+    for (let i = 0; i < L.n; i++) {
+      const hz = L.haze[i], gr = hz ? grads[hz - 1] : null;
+      if (!gr || L.shade[i] === 2) continue;
+      if (!any) { g.globalAlpha = alphaOf(t); any = true; }
+      const [, , rx, ry] = HAZE[HAZES[hz - 1]];
+      g.save(); g.translate(L.xy[i * 2], L.xy[i * 2 + 1] - 1); g.scale(rx, ry); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+      laid++;
+    }
+  }
+  g.restore();
   return laid;
 }
 /** A context's transform if it only scales evenly and moves (px a world px in `a`), else null. */
@@ -972,9 +1057,19 @@ export function landDetail(g, tiles, { use = null, muted = () => false, nameAt =
   const m = plain(g), used = usedOf(use);
   if (!m || !g.drawImage) return 0;
   if (bare) for (const t of tiles) if (t && bare(t)) used.add(t);
-  if (kept) shadeTiles(g, m, tiles, used, nameAt, paints);
-  return lay(g, m, tiles, { used, nameAt, paints, alphaOf: t => (muted(t) ? 0.45 : 1), fine: res >= 1.5 });
+  const takes = takesOf(tileAt, used, bare);
+  if (kept) shadeTiles(g, m, tiles, used, nameAt, paints, takes);
+  // (the patches' hazes under everything that is scattered: what a patch is from afar)
+  hazes(g, tiles, { used, nameAt, paints, takes, alphaOf: t => (muted(t) ? 0.45 : 1) });
+  return lay(g, m, tiles, { used, nameAt, paints, takes, alphaOf: t => (muted(t) ? 0.45 : 1), fine: res >= 1.5 });
 }
+/**
+ * Whether a hex's ground takes the scatter, for a tile's neighbours (`listOf`): `tileAt(q, r)` a hex's tile where
+ * the caller has it, `used` the tiles that carry the land's use, `bare(t)` the caller's own word that a tile takes
+ * none. A hex whose tile is not known takes it (its kind of land is all that is known of it). Null without `tileAt`.
+ * The first pass and the second are given the same answers: a tile's list is one list.
+ */
+const takesOf = (tileAt, used, bare) => (tileAt ? (q, r) => { const nb = tileAt(q, r); return !nb || (takesScatter(nb, used) && !bare?.(nb)); } : null);
 
 // ------------------------------------------------------------------ the second pass: for the screen's own pixels
 /**
@@ -1017,7 +1112,7 @@ export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null
   // ---- the scatter
   const used = usedOf(use);
   if (bare) for (const t of seen) if (bare(t)) used.add(t);
-  return laid + lay(ctx, m, seen, { used, nameAt, paints });
+  return laid + lay(ctx, m, seen, { used, nameAt, paints, takes: takesOf(tileAt, used, bare) });
 }
 
 // ------------------------------------------------------------------ the sprite's own small marks, painted out
