@@ -65,7 +65,7 @@ Eternum UX 調査の提案を採用する前に、次を確認する。
 
 - 依頼（オーナー、2026-11-18）：UI/UX を改めて上げる。最初に完成品質の見本を作る主役は「生きた文明の地図」（動くものはすべて記録にある事実。寄ると暮らし、引くと戦況）。確認の節目は 2 回（①監査と見本ができたとき、②全画面へ広げる前）。
 - ブランチ：`design/living-map`（基準は main `f85dbf88a`。作業ツリーは `outputs/.claude/worktrees/living-map`）。**push・PR・マージはしていない。** main はその後 140 commit 進んでおり（2026-11-19 朝の時点で `efad187b6`）、両方で変わったファイルは 4 つ（`web/frontier/app.mjs`、`map/fmap.mjs`、`lang/en-frontier-play.mjs`、`scripts/ci/node-key-reviewed.txt`）。作業ツリーに触れない試し（`git merge-tree`）では、衝突するのは点検済みリストだけで、ほかの 3 つは自動で合わさる。取り込みは節目①のあとの最初の作業として行い、点検済みリストを付け直して、全体を「検証待ち」に戻す。
-- 記録：`workstreams/07-player-experience/living-map/`（README＝単位と状態・確かめ方、AUDIT＝実地の監査、CRITIQUE＝批評 3 周の記録と写真、RENDERER-DECISION＝描画方式の決定、DISCREPANCIES＝資料とコードの食い違い 62 件、DETAIL＝タイル・建物の細部とプレイヤーの像（批評 3 回の記録つき）、PLAN＝計画第 2 版と変更点、VERIFY＝検証役が流し直す手順、FIRST-LOOK-SHEET＝初めて見る人に見せる用紙、CHECKPOINT-1＝節目①の資料）。
+- 記録：`workstreams/07-player-experience/living-map/`（README＝単位と状態・確かめ方、AUDIT＝実地の監査、CRITIQUE＝批評 3 周の記録と写真、RENDERER-DECISION＝描画方式の決定、DISCREPANCIES＝資料とコードの食い違い 73 件、DETAIL＝タイル・建物の細部とプレイヤーの像（批評 3 回の記録つき）、ITEMS＝地図の上の物を増やす（森・街・城）、PLAN＝計画第 2 版と変更点、VERIFY＝検証役が流し直す手順、FIRST-LOOK-SHEET＝初めて見る人に見せる用紙、CHECKPOINT-1＝節目①の資料）。
 - 状態：すべて「実装済み・検証待ち」。実装者（Claude Code）は、鍵を使わない見本の世界とアプリ内ブラウザで確かめた。Codex の検証はまだ。
 - 入れ方：`?living=1` をつけたときだけ `web/frontier/living/` を読み込む（`app.mjs` の 1 か所）。つけなければ、新しいフォルダへの要求は 0 で、地図は今までどおり。既存の描き手に入れた継ぎ目は README の「継ぎ目」の一覧にある（どれも、生きた層が入れたときだけ働く）。
 - 見本：`node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage holding --live --turn 30 --script --s1 --query living=1`（`permutation-gateway/screens` で）。`http://127.0.0.1:41766/` の入口から開く（入口のリンクは、立ち上げごとの新しい番地 `lm-….localhost` で世界を開く。見本の世界は立ち上げ直しても季節とウォレットが同じなので、同じ番地で開くと前回の進軍の記録が盤に出た）。鍵は作らない。命令は台本が世界の側から入れる。
@@ -83,5 +83,14 @@ Eternum UX 調査の提案を採用する前に、次を確認する。
   - 切り替え：`&detail=0`（細部なし）、`&detail=soft`（重ね描きなし）、`&figure=1`（像を 2026-10-10 の大きさに）。
   - **オーナーの判断待ち**：像の大きさ（2026-10-10 の「大きく」を、生きた地図を入れたときだけ 0.55 倍に変えている。0.72 → 0.62 → 0.55 と 3 回変えた。写真 `shots/detail/40`〜`43`）。
   - 限界：地面の絵（176 px）と丘、野営地・自由都市・遺物の絵は寄るとぼけたまま（新しい素材が要る）。像の絵は最接近で柔らかい。前からある地図の絵のうち品物に見える物（丸太・石材・荷車の鉱石・干し草・倉の木箱）はそのまま。
+  - **地図の上の物を増やす（2026-11-19 の追加の依頼「アイテムも増やして欲しい。城や森とか街とかなど civ7 参考にして」）**：記録は `workstreams/07-player-experience/living-map/ITEMS.ja.md`（いままでの物、Civ7 と公開プロジェクトの比較、決めたこと、単位、確かめ方、限界）。状態は「実装済み・検証待ち」。
+    - 森と自然：木・茂み・岩・葦 18 種類（`living/detail/flora.mjs`）。森は「林の型」で木の種類が変わり、開けた土地にも木や岩がところどころ立つ（木は 1 マスに 1 本まで）。岸に葦。地面に花畑・背の高い草・芝目（`ground.mjs`）。
+    - 街と城：国ごとの建て方 6 つと、家ごとの違い（`living/detail/styles.mjs`）。「1 つの文明・6 つの国」なので、建物は 1 つの系統の中で変える（別の文化に見える形と、足した旗は 4 回目の点検のあとで外した）。州の砦は造りが 3 つで、州の番号で決まり、持ち主では変わらない。
+    - 見本の世界：自分の町のまわりに、6 つの国・4 つの段階の村 8 つと州の砦 3 つを置いた（見本の値。入口のページに断り書き）。支配の記録を入れたので、ゲームがもともと持つ「領地の色」が地面に出る。倉・見張り台・柵と隊商の道は、水のマスと州の砦のマスを避ける（確かめる道具 `livingmap/s1-world.check.mjs`）。
+    - 独立の点検：今回の依頼で 3 回（4〜6 回目。記録は `ITEMS.ja.md` の 6〜8 章）。5 回目の判定は、寄ったとき＝森・街・城とも「達成」、いつもの距離＝街と城は「達成」、森と地面は「一部」。直せていない物（見張り台と柵の細部は 3 回続けて「前と同じ」／村の配置は国によらず 1 つ／砦の造りはいつもの距離で 2 つしか見分けられない）は `ITEMS.ja.md` の 9 章。
+    - 決まり：記録に無い建物・品物・仕事の跡・廃墟は足さない。土地の種類が読めること、軍の立つ場所と通り道を空けること。Civ7 は考え方の参考で、見た目は写していない。素材もライブラリも足していない。
+    - 切り替え：`&items=0`。
+    - 継ぎ目：`map/relief.mjs setReliefKinds`、`map/sprites.mjs`（`woodKinds`・`landStanding`・`standSig`・`tileAt`・`villageLook`）、`map/village.mjs`（`shape`・`forms`・`begin`／`end`・`look`、`paintFortress`・`fortressSprite` の `look`）、`map/keeps.mjs`（`KeepBoard.fortLook`・`lookOf`）。既定では絵は変わらない（試験で固定）。
+    - 既存のコードで気づいたこと（変えていない。`DISCREPANCIES.ja.md` の 64〜67）：fixture の州は「すべて通れる」だが、ページの地形には水のマスがある／`map/fmap.mjs settled` の写しに州の持ち主が入らない／1 つ目の輪の州の中心の隣の村は描かれない／村の畑は水のマスにも描かれる。
   - 道具：`permutation-gateway/screens/livingmap/lab-page.mjs`（見本台 `lab(…)`、地図の画素を写す `crop(…)`、焼き込みの時間 `timeBake()`）。ページを CSS で拡大して撮ると、地図が「パネルが盤を覆った」と見てカメラを村へ戻すので、拡大ではなく写しを使う。水面の白い筋は水の絵のもの（`crop(…, {fx: false})` と `&detail=0` で確かめた）。
   - 試験の注意：`web-frontier-wave4-integ.test.mjs` は `map/fmap.mjs` の読み込みの 1 行を文字どおり固定している。`people/onboard.mjs` から別の名前を読むときは行を分ける。

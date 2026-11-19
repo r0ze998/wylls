@@ -57,7 +57,7 @@ import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landus
 import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-5';
+export const LAND_DETAIL_SIG = 'land-7';
 /** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
 export const LAND_OWNS_LOW = true;
 /** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
@@ -78,16 +78,26 @@ export const SCATTER = Object.freeze({
   // (a meadow: grass in drifts with bare ground between them, a drift of flowers here and there, a bush, a stone.
   // Sown twice as thick and evenly it was a carpet: wallpaper, the second check called it)
   // (`patches`: stretches of the country that are one thing, sown thick — a meadow in flower, a stand of tall grass,
-  // a field of tussocks: `[kind, from, keep, pace]`, where a slow noise of its own (`pace` noise px a world px) is
-  // over `from` (0 … 1: the share of the land that is NOT such a patch), `keep` of the places carry the kind. The
-  // third check: with the land's own soft marks gone and the scatter thin, a meadow was "a lawn", emptier than before)
+  // a field of tussocks: `[kind, share, keep, size]`. A patch is a round of its own (`patchAt`): the country is laid
+  // out in cells, a cell holds a patch `share` of the time, about `size` hex radii in radius, a little drawn out,
+  // thick in its middle (`keep` of the places carry the kind) and thinning to its rim. The third check: with the
+  // land's own soft marks gone and the scatter thin, a meadow was "a lawn", emptier than before. — First a patch was
+  // where a slow noise was over a mark: along a narrow ridge of that noise a patch was a trail of clusters, the third
+  // and the fourth check, and no thinning of its rim made a ridge a round)
   // (`under`: the sward — the ground's own fine marks, short blades a shade lighter or darker than the ground, from a
   // closer set of places: `r` their spacing, `keep` the share used where the country is thickest, `thin` the share of
   // that where it is barest. The third check: the detail was "sparse crisp stamps on blurred paint"; with a sward the
   // ground itself is as crisp as what stands on it, and a hex between two drifts is not empty)
-  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.09], ['tuft', 0.66], ['bush', 0.05], ['earth', 0.15], ['stone', 0.05, 'even']]), patches: Object.freeze([['flowers', 0.84, 0.86, 0.4], ['tall', 0.8, 0.94, 0.46]]), under: Object.freeze({ kind: 'sward', r: 3.1, keep: 0.8, thin: 0.3 }) }),
-  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]), patches: Object.freeze([['dry', 0.8, 0.94, 0.44]]), under: Object.freeze({ kind: 'straw', r: 3.3, keep: 0.76, thin: 0.3 }) }),
-  hills: Object.freeze({ r: 7.2, keep: 0.44, mix: Object.freeze([['flowers', 0.1], ['tuft', 0.66], ['bush', 0.08], ['stone', 0.16, 'even']]), patches: Object.freeze([['flowers', 0.88, 0.8, 0.4], ['tall', 0.86, 0.9, 0.46]]), under: Object.freeze({ kind: 'sward', r: 3.4, keep: 0.72, thin: 0.3 }) }),
+  // (few flowers in the mix itself: a kind of the mix grows where the slow noise of the kinds is in its band, and the
+  // band of a small share is a narrow one — clusters of flowers along it were "a trail", the third and the fourth
+  // check. A meadow's flowers are its patches')
+  // (tall grass and tussocks stand loose in their patch, under half of its places: sown as thick as flowers are, a
+  // hex of tall grass was dark clumps to its edges and through its middle — "a seventh terrain, a special tile", the
+  // fifth check; and a plain's patch of tussocks was one tuft at even spacing, a carpet again)
+  grassland: Object.freeze({ r: 6.0, keep: 0.42, mix: Object.freeze([['flowers', 0.03], ['tuft', 0.72], ['bush', 0.05], ['earth', 0.15], ['stone', 0.05, 'even']]), patches: Object.freeze([['flowers', 0.5, 0.86, 0.8], ['tall', 0.3, 0.44, 0.62]]), under: Object.freeze({ kind: 'sward', r: 3.1, keep: 0.8, thin: 0.3 }) }),
+  plains: Object.freeze({ r: 6.6, keep: 0.44, mix: Object.freeze([['shrub', 0.05], ['dry', 0.7], ['earth', 0.18], ['sandstone', 0.07, 'even']]), patches: Object.freeze([['dry', 0.5, 0.6, 0.85]]), under: Object.freeze({ kind: 'straw', r: 3.3, keep: 0.76, thin: 0.3 }) }),
+  // (a hill's sward is never thin: a hill between two drifts was "a dozen ticks on blurred paint", unfinished — the fourth check)
+  hills: Object.freeze({ r: 7.0, keep: 0.5, mix: Object.freeze([['flowers', 0.03], ['tuft', 0.73], ['bush', 0.08], ['stone', 0.16, 'even']]), patches: Object.freeze([['flowers', 0.36, 0.8, 0.7], ['tall', 0.24, 0.4, 0.55]]), under: Object.freeze({ kind: 'sward', r: 3.2, keep: 0.9, thin: 0.56 }) }),
   forest: Object.freeze({ r: 7.4, keep: 0.42, mix: Object.freeze([['mushroom', 0.08], ['fern', 0.6], ['tuft', 0.15], ['log', 0.07, 'even'], ['stone', 0.1, 'even']]) }),
   mountain: Object.freeze({ r: 8.4, keep: 0.36, mix: Object.freeze([['tuft', 0.4], ['stone', 0.6]]) }),
   // (water: lily pads, few. Its glints are the water art's own)
@@ -116,13 +126,13 @@ export const CELL = Object.freeze({
   tuft: Object.freeze([2.8, 4.6, 3.0, 1.3]),
   dry: Object.freeze([3.4, 4.6, 2.8, 1.3]),
   fern: Object.freeze([3.6, 4.7, 3.5, 1.4]),
-  daisy: Object.freeze([4.3, 3.6, 4.6, 1.8]),
-  buttercup: Object.freeze([3.8, 3.2, 3.8, 1.6]),
-  campion: Object.freeze([3.4, 3.4, 3.8, 1.8]),
-  bluebell: Object.freeze([3.8, 3.3, 3.9, 1.7]),
-  marigold: Object.freeze([3.2, 3.2, 3.5, 1.8]),
-  stone: Object.freeze([3.5, 2.5, 4.0, 2.1]),
-  sandstone: Object.freeze([3.3, 2.6, 3.9, 2.1]),
+  daisy: Object.freeze([3.4, 3.2, 3.8, 1.4]),
+  buttercup: Object.freeze([3.4, 2.9, 3.7, 1.3]),
+  campion: Object.freeze([2.9, 3.0, 3.4, 1.2]),
+  bluebell: Object.freeze([2.8, 3.1, 3.5, 1.5]),
+  marigold: Object.freeze([2.9, 2.9, 3.4, 1.2]),
+  stone: Object.freeze([3.4, 2.4, 4.3, 2.2]),
+  sandstone: Object.freeze([3.0, 2.4, 4.0, 2.2]),
   bush: Object.freeze([3.8, 4.7, 4.8, 1.7]),
   shrub: Object.freeze([2.3, 3.5, 3.6, 1.5]),
   earth: Object.freeze([5.6, 3.0, 5.6, 3.0]),
@@ -130,13 +140,36 @@ export const CELL = Object.freeze({
   mushroom: Object.freeze([3.7, 3.4, 3.7, 1.5]),
   pad: Object.freeze([4.4, 2.3, 4.8, 3.0]),
   tall: Object.freeze([4.7, 6.6, 4.7, 1.7]),
-  sward: Object.freeze([2.1, 2.5, 1.6, 0.6]),
-  straw: Object.freeze([1.8, 2.6, 2.0, 0.6]),
+  sward: Object.freeze([1.9, 2.8, 1.9, 0.6]),
+  straw: Object.freeze([2.1, 3.3, 2.0, 0.6]),
 });
 /** The layers' own numbers (each layer its own stream: a later layer never moves an earlier one). */
 const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53, patch: 67, under: 71 });
 /** How wide the rim of a patch is, in the noise's own measure: over it the patch thins out to the country round it. */
-export const PATCH_RIM = 0.045;
+/** A patch's cells (world px a side, on the board before its flattening), and from how far into a patch it is at its full (`patchAt`'s 0 … 1: below it, toward the rim, it thins). */
+export const PATCH_CELL = RADIUS * 2.6;
+export const PATCH_CORE = 0.5;
+/**
+ * How far inside a patch world point (x, y) lies: 0 outside every patch, toward 1 at a patch's middle. `layer`: which
+ * patches (a land's j-th kind has its own); `share`: how often a cell holds one; `size`: its radius in hex radii
+ * (each a little smaller or larger, and drawn out up to twice as long as wide along a slant of its own).
+ */
+export function patchAt(x, y, layer, share, size) {
+  const G = PATCH_CELL, uy = y / FLATTEN, cx = Math.floor(x / G), cy = Math.floor(uy / G);
+  let best = 0;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const K = rng(hash32(cx + i, cy + j, 401 + layer * 17));
+    if (K() >= share) continue;
+    const px = (cx + i + 0.18 + K() * 0.64) * G, py = (cy + j + 0.18 + K() * 0.64) * G, r = size * RADIUS * (0.72 + K() * 0.56), long = 1 + K() * 0.9, turn = K() * Math.PI;
+    const ex = x - px, ey = uy - py, c = Math.cos(turn), s = Math.sin(turn), a = (ex * c + ey * s) / long, b = -ex * s + ey * c, d2 = (a * a + b * b) / (r * r);
+    if (d2 < 1) best = Math.max(best, 1 - d2);
+  }
+  return best;
+}
+/** How far from an edge of the hex beyond which the land is another kind a patch has thinned to nothing … to its full (hex radii: a band). */
+export const PATCH_FADE = 0.62;
+/** The sward grows in clumps: how fast the fine noise that says where changes (noise px a world px), what share of the land it leaves barer, and how much of the sward stays there. */
+export const SWARD_CLUMP = Object.freeze({ pace: 2.3, bare: 0.4, thin: 0.22 });
 /** A thing's foot keeps this far inside its hex's edge where nothing asks for more (world px): just off the grid's line. */
 export const INSET = RADIUS * 0.03;
 /**
@@ -144,7 +177,8 @@ export const INSET = RADIUS * 0.03;
  * (the shore's own band); of an edge beyond which the land is not painted (the rim where the survey fades into the
  * chart: a tuft there stood on paper); of the middle of a site nobody holds (its ring of stones).
  */
-export const CLEAR = Object.freeze({ border: 0.15, shore: 0.2, rim: 0.34, site: 0.62 });
+// (the rim: half a radius. At a third, sprigs still lay where the paint had begun to fade — "on paper", the fifth check)
+export const CLEAR = Object.freeze({ border: 0.15, shore: 0.2, rim: 0.5, site: 0.62 });
 /** The set of places the scatter is laid at: a square of the world `size` px wide, repeated; found through squares `bucket` px wide. */
 export const POINTS = Object.freeze({ size: 256, bucket: 32, tries: 10 });
 /**
@@ -174,9 +208,11 @@ const COLOURS = Object.freeze({
   sward: Object.freeze(['rgba(118,160,72,.62)', 'rgba(52,92,38,.5)', 'rgba(100,146,62,.56)', 'rgba(40,76,32,.44)']),
   straw: Object.freeze(['rgba(196,180,108,.62)', 'rgba(118,104,54,.5)', 'rgba(178,162,94,.56)', 'rgba(98,88,46,.44)']),
   /** The flowers' heads, in the order of FLOWERS. */
-  flowers: Object.freeze(['#f1ecdb', '#ecce62', '#e2a1b0', '#a3b7e3', '#eaac5a']),
+  // (the white a cream, a step under the stones of a site's ring: as white as those, a meadow's daisies were the same
+  // white dots as the ring that marks a site, and brighter — the fourth check)
+  flowers: Object.freeze(['#e2dcc2', '#ecce62', '#e2a1b0', '#a3b7e3', '#eaac5a']),
   /** A bush in leaf: the greens of the woods' own crowns (lighter it read as a cabbage). */
-  bush: Object.freeze([Object.freeze({ lit: '#7f9f4a', mid: '#5f8239', shade: '#48682e', deep: '#385326' }), Object.freeze({ lit: '#76964a', mid: '#587a38', shade: '#43622d', deep: '#344e25' })]),
+  bush: Object.freeze([Object.freeze({ lit: '#6f9044', mid: '#557634', shade: '#40602a', deep: '#304a22' }), Object.freeze({ lit: '#688a44', mid: '#4f7033', shade: '#3c5a29', deep: '#2d4520' })]),
   /** A dry shrub of the plains: the plain's own straw, greyed (greener it was a cabbage in a plot). */
   shrub: Object.freeze({ lit: '#a39a66', mid: '#878053', shade: '#6c6642', deep: '#565134' }),
   cap: Object.freeze(['#b5533a', '#c9a26a', '#a8643c', '#d8c9a6']),
@@ -331,22 +367,26 @@ export function takesScatter(t, used = null) {
  * north-west … — `EDGE_DIRS`), where something asks for more than INSET. `open(dq, dr)`: whether the neighbour that
  * way is water too (a water tile keeps what floats on it off its coast).
  */
-export function scatterOf(t, { open = () => true, clear = null } = {}) {
+export function scatterOf(t, { open = () => true, clear = null, same = () => true } = {}) {
   const S = SCATTER[t.name];
   if (!S) return [];
+  // (the edges beyond which the land is another kind: a patch thins toward them)
+  const others = S.patches ? EDGE_OUT.away.map((v, e) => (same(e) ? null : v)) : null;
   const coast = t.name === 'water' && EDGE_DIRS.some(([dq, dr]) => !open(dq, dr));
   const hex = hexPoints(t.x, t.y, coast ? RADIUS * 0.46 : INSET), xs = hex.map(p => p[0]), ys = hex.map(p => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
   const tile = pointTile(S.r), n = POINTS.size, B = POINTS.bucket, bw = n / B, land = Object.keys(SCATTER).indexOf(t.name);
-  const hole = vacantSite(t) ? CLEAR.site * RADIUS : 0;
+  // (a site nobody holds: its ring of stones stands in a hole the sward keeps out of, and no thing lies on its tile
+  // at all — between the ring's hole and the clear band along a border only a thin strip was left, and the sprigs in
+  // it stood in a row along the tile's edge: "planted hedgerows", the fifth check)
+  const site = vacantSite(t), hole = site ? CLEAR.site * RADIUS : 0;
   const out = [];
-  for (let by = Math.floor(y0 / B); by <= Math.floor(y1 / B); by++) for (let bx = Math.floor(x0 / B); bx <= Math.floor(x1 / B); bx++) {
+  if (!site) for (let by = Math.floor(y0 / B); by <= Math.floor(y1 / B); by++) for (let bx = Math.floor(x0 / B); bx <= Math.floor(x1 / B); bx++) {
     const cx = Math.floor(bx / bw), cy = Math.floor(by / bw);
     for (const i of tile.buckets[(((by % bw) + bw) % bw) * bw + (((bx % bw) + bw) % bw)]) {
       const x = tile.pts[i * 2] + cx * n, y = tile.pts[i * 2 + 1] + cy * n;
       if (x < x0 || x > x1 || y < y0 || y > y1 || !inside(hex, x, y)) continue;
       const dx = x - t.x, dy = (y - t.y) / FLATTEN;
-      if (hole > 0 && Math.hypot(dx, dy) < hole) continue;
       // (clear of an edge that asks for it: how far the place lies from that edge, on the board before its flattening)
       if (clear && EDGE_OUT.away.some(([ax, ay], e) => clear[e] > 0 && EDGE_OUT.apothem - (dx * ax + dy * ay) < clear[e])) continue;
       const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.thing));
@@ -355,10 +395,15 @@ export function scatterOf(t, { open = () => true, clear = null } = {}) {
       if (S.patches) {
         const P = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.patch));
         let own = null;
-        S.patches.some(([name, from, keep, pace], j) => {
-          const over = slowAt(x, y, pace, 300 + 97 * j, 500 + 53 * j) - from;
-          if (over <= 0) return false;
-          if (P() < Math.min(1, over / PATCH_RIM) * keep) own = name;
+        // (a patch has no edge of its own: it thins over a band at its rim, and toward an edge of the hex beyond which
+        // the land is another kind — a patch that filled one hex of meadow among plains to its six edges was a tile
+        // of another colour, the fourth check: a bonus tile)
+        let fade = 1;
+        for (const o of others) if (o) fade = Math.min(fade, (EDGE_OUT.apothem - (dx * o[0] + dy * o[1])) / (PATCH_FADE * RADIUS));
+        S.patches.some(([name, share, keep, size], j) => {
+          const in0 = patchAt(x, y, land * 7 + j, share, size);
+          if (in0 <= 0) return false;
+          if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade))) own = name;
           return true;
         });
         if (own) { out.push({ x, y, kind: own === 'flowers' ? FLOWERS[hueAt(x, y)] : own, v: Math.floor(P() * VARIANTS) }); continue; }
@@ -392,7 +437,10 @@ export function scatterOf(t, { open = () => true, clear = null } = {}) {
         if (hole > 0 && Math.hypot(dx, dy) < hole) continue;
         if (clear && EDGE_OUT.away.some(([ax, ay], e) => clear[e] > 0 && EDGE_OUT.apothem - (dx * ax + dy * ay) < clear[e])) continue;
         const K = rng(hash32(i + cx * 8191, cy * 131 + land, LAYER.under));
-        if (K() > U.keep * (U.thin + (1 - U.thin) * thickAt(x, y))) continue;
+        // (in clumps: a fine noise of its own leaves small bare spots between them — sown evenly the sward was a
+        // carpet of one mark, the fourth check)
+        const clump = slowAt(x, y, SWARD_CLUMP.pace, 811, 643) < SWARD_CLUMP.bare ? SWARD_CLUMP.thin : 1;
+        if (K() > U.keep * (U.thin + (1 - U.thin) * thickAt(x, y)) * clump) continue;
         out.push({ x, y, kind: U.kind, v: Math.floor(K() * VARIANTS) });
       }
     }
@@ -419,13 +467,30 @@ const blades = (g, x, y, R, cols, s, lean = 0) => {
   }
   return tips.sort((a, b) => b[2] - a[2]).slice(0, 2);
 };
-/** A mark of the sward: a few short blades side by side, each its own lean. */
+/**
+ * A mark of the sward. Not one mark: by its own number a single blade, a pair leaning apart, a few side by side, a
+ * bent blade with a shorter one, or a fleck lying flat — unlike in size. (Two to four straight blades, every mark,
+ * were "one three-blade shape in two or three sizes": a carpet, the fourth check.)
+ */
 const sward = (g, x, y, R, s, cols) => {
-  const n = 2 + Math.floor(R() * 3);
-  for (let i = 0; i < n; i++) {
-    const bx = x + (i - (n - 1) / 2) * 0.62 * s + (R() - 0.5) * 0.3 * s, h = (0.8 + R() * 1.0) * s, lean = (R() - 0.5) * 0.8 * s;
-    g.strokeStyle = cols[Math.floor(R() * cols.length)]; g.lineWidth = (0.26 + R() * 0.14) * s;
-    g.beginPath(); g.moveTo(bx, y); g.lineTo(bx + lean, y - h); g.stroke();
+  const form = R(), k = 0.7 + R() * 0.8, pick = () => cols[Math.floor(R() * cols.length)];
+  const blade = (bx, h, lean, w) => { g.strokeStyle = pick(); g.lineWidth = w * s; g.beginPath(); g.moveTo(bx, y); g.lineTo(bx + lean, y - h); g.stroke(); };
+  if (form < 0.22) blade(x, (0.9 + R() * 0.9) * s * k, (R() - 0.5) * 0.7 * s, 0.3 + R() * 0.12);
+  // (a pair from one foot, leaning apart, unlike in length: two upright strokes side by side were a stitch, and a few of them in a row a seam)
+  else if (form < 0.44) { const sp = (0.5 + R() * 0.5) * s; blade(x, (0.9 + R() * 0.7) * s * k, -sp * (0.7 + R() * 0.6), 0.26 + R() * 0.1); blade(x, (0.5 + R() * 0.6) * s * k, sp, 0.26 + R() * 0.1); }
+  else if (form < 0.7) {
+    // a few from one foot, fanned, the middle ones the taller (side by side and upright they were the teeth of a comb)
+    const n = 3 + Math.floor(R() * 2);
+    for (let i = 0; i < n; i++) { const f = i / (n - 1) - 0.5; blade(x + f * 0.5 * s, (0.6 + R() * 0.7 + (0.5 - Math.abs(f)) * 0.7) * s * k, f * 1.5 * s + (R() - 0.5) * 0.3 * s, 0.24 + R() * 0.14); }
+  } else if (form < 0.88) {
+    // a blade bent over, a shorter one at its foot
+    const side = R() < 0.5 ? -1 : 1, h = (1.0 + R() * 0.7) * s * k;
+    g.strokeStyle = pick(); g.lineWidth = (0.26 + R() * 0.1) * s; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + side * 0.2 * s, y - h, x + side * (0.8 + R() * 0.5) * s, y - h * 0.62); g.stroke();
+    blade(x - side * 0.3 * s, h * 0.5, -side * 0.2 * s, 0.24);
+  } else {
+    // a fleck: a leaf lying flat
+    const a = (R() - 0.5) * 1.2, len = (0.5 + R() * 0.5) * s * k;
+    g.strokeStyle = pick(); g.lineWidth = (0.3 + R() * 0.14) * s; g.beginPath(); g.moveTo(x - Math.cos(a) * len, y - 0.3 * s - Math.sin(a) * len * 0.5); g.lineTo(x + Math.cos(a) * len, y - 0.3 * s + Math.sin(a) * len * 0.5); g.stroke();
   }
 };
 /**
@@ -450,22 +515,40 @@ const STONE = Object.freeze({ lit: ROCK.lit, mid: '#857c6b', shade: ROCK.mid, de
 /** A stone of the plains: the plain's own ochre, greyed (the mountains' grey rock on that yellow ground read as blue pebbles). */
 const SANDSTONE = Object.freeze({ lit: '#b4a57c', mid: '#9b8c66', shade: '#7e7051', deep: '#5e533c', top: 'rgba(226,212,170,.26)' });
 /** A stone lying in the grass, one in three with a smaller one beside it; `moss`: how often moss grows on it. */
+/**
+ * One stone as a lump: its outline a handful of points about a round, each its own distance out, joined by curves
+ * (no oval: three checks in a row counted the same grey oval across a plain), lit from the upper left with a darker
+ * facet down its lower right.
+ */
+const pebble = (g, x, y, rx, ry, R, pal) => {
+  const m = 7, a0 = R() * Math.PI * 2, pts = [];
+  for (let i = 0; i < m; i++) { const a = a0 + (i / m) * Math.PI * 2, k = 0.72 + R() * 0.36; pts.push([x + Math.cos(a) * rx * k, y + Math.sin(a) * ry * (Math.sin(a) > 0.2 ? Math.min(k, 0.84) : k)]); }
+  const path = (from = 0, to = m) => {
+    const mid = (i) => [(pts[i % m][0] + pts[(i + 1) % m][0]) / 2, (pts[i % m][1] + pts[(i + 1) % m][1]) / 2];
+    g.beginPath(); g.moveTo(...mid(from));
+    for (let i = from + 1; i <= to; i++) { const p = pts[i % m], q = mid(i); g.quadraticCurveTo(p[0], p[1], q[0], q[1]); }
+  };
+  const gr = g.createRadialGradient?.(x - rx * 0.36, y - ry * 0.46, rx * 0.08, x - rx * 0.3, y - ry * 0.4, rx * 1.75);
+  if (gr?.addColorStop) { gr.addColorStop(0, pal.lit); gr.addColorStop(0.36, pal.mid); gr.addColorStop(0.76, pal.shade); gr.addColorStop(1, pal.deep); g.fillStyle = gr; } else g.fillStyle = pal.mid;
+  path(); g.closePath(); g.fill();
+  // its facet in shade: the part of its outline that faces the lower right, closed across the stone
+  let k0 = 0;
+  for (let i = 0; i < m; i++) { const a = a0 + (i / m) * Math.PI * 2; if (Math.cos(a - 0.6) > Math.cos(a0 + (k0 / m) * Math.PI * 2 - 0.6)) k0 = i; }
+  path(k0 + m - 1, k0 + m + 1); g.lineTo(x + rx * (0.05 + R() * 0.2), y - ry * (0.1 + R() * 0.2)); g.closePath();
+  g.fillStyle = pal.deep; g.globalAlpha = 0.46; g.fill(); g.globalAlpha = 1;
+};
 const stone = (g, x, y, R, s, pal, moss) => {
-  const rx = (1.0 + R() * 1.1) * s, ry = rx * (0.58 + R() * 0.16);
+  const rx = (0.9 + R() * 1.2) * s, ry = rx * (0.5 + R() * 0.26);
   shade(g, x + rx * 0.45, y + ry * 0.4, rx * 1.15, ry * 0.7, 0.24);
-  // (not every stone a smooth oval: the third check counted seven alike on one plain. One in two has a broken side —
-  // a flat face cut across its lower right, in its shade — and they are not all one roundness)
-  form(g, x, y - ry * 0.35, rx, ry, pal);
-  if (R() < 0.5) {
-    const cy = y - ry * 0.35, a0 = 0.15 + R() * 0.5, a1 = a0 + 0.9 + R() * 0.5;
-    g.fillStyle = pal.deep; g.beginPath(); g.moveTo(x + Math.cos(a0) * rx, cy + Math.sin(a0) * ry); g.lineTo(x + Math.cos((a0 + a1) / 2) * rx * 0.62, cy + Math.sin((a0 + a1) / 2) * ry * 0.5); g.lineTo(x + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
-    g.ellipse(x, cy, rx, ry, 0, a1, a0, true); g.closePath(); g.globalAlpha = 0.5; g.fill(); g.globalAlpha = 1;
-  }
-  // (its top catches a little light; its foot sits in its own dark)
-  dab(g, x - rx * 0.26, y - ry * 0.7, rx * 0.4, ry * 0.26, -0.3, pal.top);
-  g.strokeStyle = 'rgba(40,34,26,.3)'; g.lineWidth = 0.32 * s; g.beginPath(); g.ellipse(x, y - ry * 0.35, rx * 0.97, ry * 0.97, 0, 0.2, Math.PI * 0.86); g.stroke();
-  if (R() < moss) dab(g, x + rx * 0.2, y - ry * 0.86, rx * 0.4, ry * 0.26, 0.2, 'rgba(92,128,60,.6)');
-  if (R() < 0.36) { const r2 = rx * 0.5; shade(g, x - rx * 0.9 + r2 * 0.4, y + 0.44 * s, r2 * 1.1, r2 * 0.45, 0.2); form(g, x - rx * 0.9, y + 0.08 * s, r2, r2 * 0.62, pal); }
+  // (a lesser stone against it, behind or beside: one in two)
+  const two = R() < 0.5, side = R() < 0.5 ? -1 : 1, r2 = rx * (0.4 + R() * 0.2);
+  if (two) { shade(g, x + side * rx * 0.9 + r2 * 0.4, y + 0.3 * s, r2 * 1.1, r2 * 0.45, 0.2); pebble(g, x + side * rx * 0.92, y - ry * 0.2 + 0.1 * s, r2, r2 * (0.56 + R() * 0.2), R, pal); }
+  pebble(g, x, y - ry * 0.35, rx, ry, R, pal);
+  // (its top catches a little light; moss on some; the grass comes up its foot)
+  dab(g, x - rx * 0.26, y - ry * 0.7, rx * 0.36, ry * 0.22, -0.3, pal.top);
+  if (R() < moss) dab(g, x + rx * 0.16, y - ry * 0.84, rx * 0.36, ry * 0.22, 0.2, 'rgba(92,128,60,.6)');
+  g.strokeStyle = moss > 0 ? 'rgba(74,116,48,.8)' : 'rgba(150,134,70,.8)'; g.lineWidth = 0.28 * s;
+  for (let i = 0; i < 3; i++) { const bx = x + (i - 1) * rx * 0.7 + (R() - 0.5) * 0.3 * s, h = (0.5 + R() * 0.5) * s; g.beginPath(); g.moveTo(bx, y + ry * 0.5); g.lineTo(bx + (R() - 0.5) * 0.4 * s, y + ry * 0.5 - h); g.stroke(); }
 };
 
 /**
@@ -488,13 +571,19 @@ const clump = (g, x, y, r, R, pal) => {
  * (never three alone: three pale dots are a face) — each with its own small shade, a speck in the middle of the
  * larger ones. (One size of patch, set down twenty times on a meadow, was confetti.)
  */
+// (not one patch set down again and again: a patch is, by its own number, two or three heads by themselves, a loose
+// handful, or a drift of a dozen drawn out along its own slant, its heads of two sizes — the fourth check counted "one
+// cluster stamp repeated", and a row of them was a trail)
 const flowers = colour => (g, x, y, R, s) => {
-  const n = 4 + Math.floor(R() * R() * 7), reach = (1.1 + R() * 0.5 + n * 0.16) * s;
+  const size = R(), n = size < 0.3 ? 2 + Math.floor(R() * 2) : size < 0.72 ? 4 + Math.floor(R() * 3) : 7 + Math.floor(R() * 4);
+  const long = 1 + R() * (n > 6 ? 0.9 : 0.4), turn = (R() - 0.5) * 1.8, reach = Math.min(3.0, (0.8 + R() * 0.4 + n * 0.14)) * s, small = R() < 0.5;
   // (the leaves they stand in: a soft dark-green bed, so the heads are flowers of a plant and not dots on the ground)
   shade(g, x + 0.2 * s, y - 0.7 * s, reach * 1.06, reach * 0.56, 0.13);
   blades(g, x, y, R, COLOURS.tuft, s * 0.6);
+  const ct = Math.cos(turn), st = Math.sin(turn);
   for (let i = 0; i < n; i++) {
-    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * reach, fx = x + Math.cos(a) * d, fy = y - 0.9 * s + Math.sin(a) * d * 0.55, r = (0.34 + R() * 0.28) * s;
+    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * reach, ex = Math.cos(a) * d, ey = Math.sin(a) * d / long;
+    const fx = x + ex * ct - ey * st, fy = y - 0.9 * s + (ex * st + ey * ct) * 0.55, r = (small ? 0.26 + R() * 0.2 : 0.32 + R() * 0.3) * s * (i % 3 === 2 ? 0.74 : 1);
     g.fillStyle = 'rgba(30,44,20,.3)'; g.beginPath(); g.arc(fx + 0.2 * s, fy + 0.24 * s, r, 0, Math.PI * 2); g.fill();
     g.fillStyle = colour; g.beginPath(); g.arc(fx, fy, r, 0, Math.PI * 2); g.fill();
     if (r > 0.52 * s) { g.fillStyle = 'rgba(150,104,30,.55)'; g.beginPath(); g.arc(fx, fy, r * 0.32, 0, Math.PI * 2); g.fill(); }
@@ -612,13 +701,15 @@ export function clearOf(t, nameAt = () => null, paints = () => true) {
  * tile's province was last baked (`shadeTiles`); 0 until then.
  */
 function listOf(t, nameAt, paints) {
+  // (`mask`: the edges beyond which the land is of this tile's own kind — water's coast, and where a patch of one
+  // thing must not end on a hex's edge)
   let mask = 0;
-  if (t.name === 'water') EDGE_DIRS.forEach(([dq, dr], e) => { if (nameAt(t.q + dq, t.r + dr) === 'water') mask |= 1 << e; });
+  EDGE_DIRS.forEach(([dq, dr], e) => { if (nameAt(t.q + dq, t.r + dr) === t.name) mask |= 1 << e; });
   const clear = clearOf(t, nameAt, paints);
   const key = `${t.q},${t.r}|${t.name}|${mask}|${clear.map(c => Math.round(c)).join('.')}|${t.site !== undefined ? `s${t.state ?? ''}` : ''}`;
   let hit = lists.get(key);
   if (hit) { lists.delete(key); lists.set(key, hit); return hit; }
-  const list = scatterOf(t, { clear, open: (dq, dr) => (mask >> EDGE_DIRS.findIndex(d => d[0] === dq && d[1] === dr)) & 1 });
+  const list = scatterOf(t, { clear, open: (dq, dr) => (mask >> EDGE_DIRS.findIndex(d => d[0] === dq && d[1] === dr)) & 1, same: e => (mask >> e) & 1 });
   hit = { n: list.length, xy: new Float32Array(list.length * 2), kind: new Uint8Array(list.length), v: new Uint8Array(list.length), shade: new Uint8Array(list.length) };
   list.forEach((it, i) => { hit.xy[i * 2] = it.x; hit.xy[i * 2 + 1] = it.y; hit.kind[i] = KINDS.indexOf(it.kind); hit.v[i] = it.v; });
   lists.set(key, hit);
@@ -835,8 +926,13 @@ const plain = ctx => { const m = ctx?.getTransform?.(); return m && m.a > 0 && M
  * thing's shade; a context that is painted with every frame is not read).
  * Context-tolerant: with no gradients, no image data or no transform to read, less or nothing is drawn; nothing throws.
  */
-export function landDetail(g, tiles, { use = null, muted = () => false, nameAt = () => null, paints = () => true, kept = false } = {}) {
+export function landDetail(g, tiles, { use = null, muted = () => false, nameAt = () => null, paints: painted = () => true, tileAt = null, kept = false, bare = null } = {}) {
   if (!g?.save || !tiles?.length) return 0;
+  // (`bare(t)`: a tile that takes no scatter though nothing of its own says so — something stands on it that the
+  // tile does not carry: a province's keep. What was scattered round a keep's foot lay in a row along its tile's edge)
+  // (`tileAt(q, r)`: a hex's tile, where the caller has it. The survey's fringe is painted land that fades into the
+  // chart's paper across the tile: for the scatter it is the rim — what stood at the edge toward it stood in the fade)
+  const paints = tileAt ? (q, r) => painted(q, r) && !tileAt(q, r)?.fringe : painted;
   const m0 = g.getTransform?.(), res = m0 && Number.isFinite(m0.a) ? Math.hypot(m0.a, m0.b) : 0;
   if (!(res > 0)) return 0;
   const land = tiles.filter(t => t && !t.cloud && (t.lv >= L2 || t.fringe) && SCATTER[t.name] && t.name !== 'water');
@@ -870,6 +966,7 @@ export function landDetail(g, tiles, { use = null, muted = () => false, nameAt =
   // ---- scatter: every tile's own things, darker where their ground is, the whole picture from back to front
   const m = plain(g), used = usedOf(use);
   if (!m || !g.drawImage) return 0;
+  if (bare) for (const t of tiles) if (t && bare(t)) used.add(t);
   if (kept) shadeTiles(g, m, tiles, used, nameAt, paints);
   return lay(g, m, tiles, { used, nameAt, paints, alphaOf: t => (muted(t) ? 0.45 : 1), fine: res >= 1.5 });
 }
@@ -886,8 +983,9 @@ export function landDetail(g, tiles, { use = null, muted = () => false, nameAt =
  * muted, the survey's rim fades into the chart); what is laid here lies over the survey, so it is left off that land,
  * which keeps its softer, quieter self.
  */
-export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null, paints = () => true, passing = false } = {}) {
+export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null, paints: painted = () => true, tileAt = null, passing = false, bare = null } = {}) {
   if (!ctx?.drawImage || !tiles?.length) return 0;
+  const paints = tileAt ? (q, r) => painted(q, r) && !tileAt(q, r)?.fringe : painted;
   const m = plain(ctx), res = m?.a ?? 0;
   if (!m || !(res > made * CRISP.from)) return 0;
   // (a camera on its way: a pan keeps its fineness, and the sheet made for the resting picture serves it; a zoom passes
@@ -912,7 +1010,9 @@ export function landOver(ctx, tiles, { made = 2, use = null, nameAt = () => null
   }
   ctx.restore();
   // ---- the scatter
-  return laid + lay(ctx, m, seen, { used: usedOf(use), nameAt, paints });
+  const used = usedOf(use);
+  if (bare) for (const t of seen) if (bare(t)) used.add(t);
+  return laid + lay(ctx, m, seen, { used, nameAt, paints });
 }
 
 // ------------------------------------------------------------------ the sprite's own small marks, painted out

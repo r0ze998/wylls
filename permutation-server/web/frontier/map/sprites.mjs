@@ -1376,7 +1376,7 @@ export class SpriteArt {
       // was made: `landOver(ctx, tiles, {made, use, muted, nameAt, passing})`, set from outside like `landDetail` —
       // workstream 07, living/detail/ground.mjs. Only in a picture that is kept, and not over the coarse stand-ins of
       // the opening's dive. Nothing is set by default)
-      if (!far && kept && !lo && !rush) this.landOver?.(ctx, tiles, { made: s.r / RADIUS, use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, passing });
+      if (!far && kept && !lo && !rush) this.landOver?.(ctx, tiles, { made: s.r / RADIUS, use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, tileAt, passing });
       if (!far) between?.(ctx);
     }
     if (far === 'ground' || part === 'ground') return tiles.length;
@@ -1487,7 +1487,9 @@ export class SpriteArt {
       const pl = villagePlace(t), U = RADIUS * pl.scale, cx = t.x + pl.x, cy = t.y + pl.y;
       // (the viewer's own active village shows what it has built: one addition a kind of building, map/village.mjs annexes)
       const annex = t.hero && workNow && workNow.p === t.p && workNow.q === t.pq && workNow.tile === t.idx ? workNow.built : null;
-      const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex });
+      // (`villageLook`: a number of the village's own, for what is set over the village's kit — map/village.mjs
+      // paintVillage `look`. Unset by default: every village of a tier and a nation the one picture)
+      const v = villageSprite(U * Math.max(zoom, artZoom) * dpr, { tier: t.tier ?? 0, faction: t.owner, walls: !!t.walls, variant: ((t.q * 7 + t.r * 13) & 1), annex, look: this.villageLook?.(t) ?? 0 });
       if (!v) return;
       const pic = t.lv === L2 ? mutedSprite(v.cv) : v.cv;
       raise(cx, cy, () => { const was = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true; g.drawImage(pic, cx - v.ox * U, cy - v.oy * U, v.w * U, v.h * U); g.imageSmoothingEnabled = was; });

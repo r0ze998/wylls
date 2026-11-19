@@ -19,6 +19,9 @@
 | `FIRST-LOOK-SHEET.ja.md` | 初めて見る人に見せる用紙（写真 4 枚と 5 問）。まだ誰にも見せていない。人ではない点検役の答えを参考として載せてある |
 | `CHECKPOINT-1.ja.html` | 節目①の資料（写真つきのページ）。見本のサーバーを動かして `http://127.0.0.1:41766/__lm/notes/CHECKPOINT-1.ja.html` で開く（ファイルのまま開くと、アプリの表示では写真が出ない） |
 | `DETAIL.ja.md` | タイルと建物のディテール、プレイヤーの置き方（2026-11-19 の依頼）。いまの状態、公開プロジェクトの比較、決めたこと、単位、確かめ方、限界。写真は `shots/detail/` |
+| `DETAIL.ja.html` | 上の写真つきのページ。`http://127.0.0.1:41766/__lm/notes/DETAIL.ja.html` |
+| `ITEMS.ja.md` | 地図の上の物を増やす：森・街・城（2026-11-19 の追加の依頼）。いままでの物、Civ7 と公開プロジェクトの比較、決めたこと、単位、確かめ方、独立の点検 3 回（4〜6 回目）の指摘と対応、限界 |
+| `ITEMS.ja.html` | 上の写真つきのページ。`http://127.0.0.1:41766/__lm/notes/ITEMS.ja.html` |
 | `PLAN.ja.md` | 計画（第 2 版）の写しと、進めるうちに変えた点 |
 | `VERIFY.ja.md` | 検証の手引き（検証役が流し直すコマンドと、画面で確かめる点） |
 
@@ -71,9 +74,10 @@
 | `door.css` | 入口のページの見た目（台本つきの見本の世界の `/`） |
 | `director-page.mjs`・`director.css` | 台本のページ側。帳面の控えを受け取り、「見本の再生」の札を出す。前回の立ち上げの帳面がブラウザに残っていたら、ページが読む前に片づける（見本の世界は、立ち上げ直しても季節とウォレットが同じ） |
 | `director.check.mjs` | 台本の確認（ブラウザなし） |
-| `s1-world.mjs` | S1 の見本の世界。見本のサーバーの答えを S1 の形に直す（季節・村・州を layout 2 に、工房 1 つ、倉 3、隊商 2、塔・柵、国の構え、輪ごとの村の一覧 PSFOV2）。隊商は、規則と同じ歩みで動き続ける |
+| `s1-world.mjs` | S1 の見本の世界。見本のサーバーの答えを S1 の形に直す（季節・村・州を layout 2 に、工房 1 つ、倉 3、隊商 2、塔・柵、国の構え、輪ごとの村の一覧 PSFOV2）。隊商は、規則と同じ歩みで動き続ける。自分の町のまわりに、6 つの国・4 つの段階の村 8 つと州の砦 3 つを置く（見本の値。砦を読む 3 つの記録に答える）。倉・塔・柵と隊商の道は、水のマスと州の砦のマスを避ける |
+| `s1-world.check.mjs` | 見本の世界の置き場所の確認（ブラウザなし。3 件） |
 | `run-conservative.mjs` | CI が保守的に除外している画面の試験 172 本を、鍵を拒む番人つきで 1 本ずつ流す |
-| `lab-page.mjs` | 見本台と撮影の道具（`/__lm/lab.mjs`）。コードで描く絵（村・山・木・小物・プレイヤーの像）を無地の上に大きく並べる `lab(…)`、地図の画素をそのまま写す `crop(…)`、重ね描きの時間を測る `timeOver()` |
+| `lab-page.mjs` | 見本台と撮影の道具（`/__lm/lab.mjs`）。コードで描く絵（村・山・木・小物・プレイヤーの像・自然の物・国ごとの町と城塞・州の砦）を無地の上に大きく並べる `lab(…)`、地図の画素をそのまま写す `crop(…)`、重ね描きの時間を測る `timeOver()` |
 
 ## 生きた層（`permutation-server/web/frontier/living/`）
 
@@ -99,6 +103,8 @@
 | `detail/ground.mjs` | 地面の細部。むら・きめ・小物（草・花 5 種・石・茂みなど 16 種×16 通り）を州の地面の絵に焼き込み、寄ったときは画面の細かさで重ね描きする。小物は、世界に固定した点の表から取り、マスの境をまたいで場所ごとにまとまる（濃淡と種類をゆっくりした雑音で決める）。縁・岸・別の土地との境・空き地のまわりには置かない。陰では暗くなる（州の絵の明るさを 1 度読む）。地面の絵が持つ低い小物は焼き込ませず、草地と平原のタイルの絵の中の点はならす（一層だけ）。畑の作物、鉱山・石切り場・伐採場の重ね描き。品物・道具・水面の筋は描かない |
 | `detail/town.mjs` | 建物の細部。村の描き手（`map/village.mjs`）が描いた家・塔・砦・柵に、屋根の段・窓・戸・土台・木組み・石積みを足す。見張り台・柵・砦（`map/structures.mjs`）には、床板・屋根の段・杭の木目・門の板・石垣の継ぎ目。庭には家具だけ（腰掛け・つなぎ柵・低木・切り株）。大きさで 4 段階 |
 | `detail/relief.mjs` | 山と木の細部。線ではなく面で描く：支稜の光と陰の面・稜線・雪の縁・裾の小物、モミの針と葉先、広葉樹の葉の明暗と縁の葉 |
+| `detail/flora.mjs` | 地図に立つ自然の物（`ITEMS.ja.md`）。木・茂み・岩・葦の 18 種類 × 4 通り。森の木の種類を「林の型」で決め、開けた土地（木は 1 マスに 1 本まで）と岸（葦を縁に沿って連ねる）に立つ物を置き、その影を地面に落とす。記録を表さない（切り株・枯れ木・積んだ石・廃墟などは無い） |
+| `detail/styles.mjs` | 国ごとの建て方 6 つ（同じ建物の系統の中で、屋根の傾き・壁の材・塔の太さと高さ・塔と天守の頭を変える）と、家ごとの違い（傾き・階数・煙突・寄棟・木組み・差し掛け）、石の壁の町の門。州の砦の造り 3 つ（州の番号で決まり、持ち主では変わらない）。村と砦の描画の間だけ働く（村の外の物は変えない） |
 | `detail/figure.mjs` | プレイヤーの像。大きさ（2026-10-10 の 0.55 倍）、兵の駒と同じ暗い丸い台と金の縁、影、暗い縁取り、立つ場所（町の右前、畑の束より手前） |
 
 既存の描き手に入れた継ぎ目（どれも、生きた層が入れたときだけ働く。既定は今までどおり）：
@@ -109,6 +115,7 @@
 - `lang/en-frontier-play.mjs`：札の文 6 つ（「{0} · ターン {1} に完成」「次：{0}」「{0} 番目：{1}」「{0}不足で速さ {1}%」「{0}がなく停止中」「{0}と{1}」）
 - `people/onboard.mjs`：`setCharacterBeside`（自分の村の旗竿の右に何かが立っているとき、キャラクターの第一候補をその向こう側にする。生きた層は工房を渡す）
 - `people/crowds.mjs`：`BUILDING_FROM`（建設中の建物は、必ず土台より先の段から描く）
+- 地図の上の物（`ITEMS.ja.md` の 4 章に一覧）：`map/relief.mjs setReliefKinds`、`map/sprites.mjs` の `woodKinds`・`landStanding`・`standSig`・`tileAt`・`villageLook`、`map/village.mjs` の `shape`・`forms`・`begin`／`end`・`look`（村）と `paintFortress`・`fortressSprite` の `look`（州の砦の造り）、`map/keeps.mjs` の `KeepBoard.fortLook`・`lookOf`
 - 細部（`DETAIL.ja.md` の 4 章に一覧）：`map/village.mjs setVillageDetail`（道具が持ち出す `detail` と、`structure` の入口を含む）、`map/structures.mjs`（見張り台・柵・砦を描いたあとの `detail.structure`）、`map/relief.mjs setReliefDetail`（`grain` を含む）、`map/sprites.mjs` の `landDetail`・`landOver`・`kept`・`paints`・`landOwnsLow`・`landCalm`、`map/fmap.mjs`（取っておく絵に `kept: true`、「進軍中」の札を像の足もとへ）、`map/hostmarks.mjs` の札の `start`、`map/landuse.mjs fieldPlan`、`map/marcher.mjs` の `setMarcherShare`・`setMarcherEdge`、`people/onboard.mjs` の `setCharacterShare`・`setCharacterGround`・`setCharacterEdge`・場所の順（`order`）・持ち込みの場所（`places`）、`people/leader-motion.mjs` の `paintLeaderMotion` の `edge`
 
 ページのバス（`fx/bus.mjs`）に生きた層が出す知らせ（どちらも、ページ自身が出すのと同じ形。ページが出したときは出さない）：
@@ -151,10 +158,11 @@ node permutation-gateway/screens/livingmap/run-conservative.mjs --known workstre
 ```
 基準で落ちる 9 本（鍵を使う試験）以外が落ちたら、終了コード 1。
 
-**台本の確認**
+**台本と、見本の世界の置き場所の確認**
 ```
 cd permutation-gateway/screens
 node --import ./codex/no-key-node.mjs --test livingmap/director.check.mjs
+node --import ./codex/no-key-node.mjs --test livingmap/s1-world.check.mjs
 ```
 動く形で見るには：
 ```

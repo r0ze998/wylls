@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地図の上の物を増やす：森・街・城</title>
+<style>
+  :root { --bg: #f6f2e7; --ink: #1f2a26; --soft: #5b6660; --card: #fffdf6; --line: #d9d0b8; --accent: #9a6a12; --warn: #a3371f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111a17; --ink: #efe9d8; --soft: #a9b3ab; --card: #18231f; --line: #2f3d37; --accent: #e1b860; --warn: #ef8a70; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 27px; line-height: 1.35; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: inherit; }
+  .lead { color: var(--soft); margin: 0 0 18px; }
+  .note { color: var(--soft); font-size: 15px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .ask { border-left: 4px solid var(--accent); }
+  .no { border-left: 4px solid var(--warn); }
+  ul, ol { margin: 6px 0; padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--line) 45%, transparent); padding: 1px 5px; border-radius: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0 4px; }
+  .trio { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin: 12px 0 4px; }
+  @media (max-width: 760px) { .pair, .trio { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 8px 12px 10px; font-size: 14px; line-height: 1.6; color: var(--soft); }
+  figcaption b { color: var(--ink); }
+  .wide { margin: 12px 0 4px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: color-mix(in srgb, var(--line) 35%, transparent); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>地図の上の物を増やす：森・街・城</h1>
+<p class="lead">2026-11-19 の追加の依頼の結果です。写真はすべて、鍵を使わない見本の世界を 1440×900 の窓（画面の倍率 2）で開いて撮りました。状態は「実装済み・検証待ち」（検証役の確認はまだです）。</p>
+
+<div class="box">
+<p><b>頼まれたこと（原文）</b></p>
+<p>「加えて、アイテムも、増やして欲しい。城や森とか街とかなど civ7 参考にして増やして」</p>
+</div>
+
+<div class="box">
+<p><b>ひとことで</b></p>
+<ul>
+<li><b>森</b>：木が 2 種類から 10 種類に（針葉樹 3、広葉樹 7）。場所ごとに林の種類が変わり（トウヒ林・マツ林・白樺林・ブナ林・ナラ林など）、森の縁はまばらになります。</li>
+<li><b>開けた土地と水辺</b>：草地・平原・丘に、木・茂み・岩がところどころ立ちます（木は 1 マスに 1 本まで）。岸に葦。地面に花畑・背の高い草・芝目。</li>
+<li><b>街</b>：家が 1 軒ずつ違います（屋根の傾き・階数・煙突・寄棟・木組み・差し掛け）。6 つの国が、同じ建物の系統の中で、それぞれの建て方を持ちます。</li>
+<li><b>城</b>：州の砦に造りが 3 つ。都市と城塞は、国ごとの塔と天守、門の壁を持ちます。</li>
+<li><b>見本の世界</b>：自分の町のまわりに、6 つの国・4 つの段階の村 8 つと、州の砦 3 つを置きました（見本の値です）。</li>
+<li>素材もライブラリも足していません。Civ7 は考え方の参考で、見た目は写していません。</li>
+<li>記録に無い建物・品物・仕事の跡は足していません。地図が言うのは、いままでどおり記録にある事実だけです。</li>
+</ul>
+</div>
+
+<h2>1. 見方</h2>
+<ul>
+<li>入口：<a href="/">http://127.0.0.1:41766/</a>（「見本の世界を開く」）。</li>
+<li>比べる：開いたあと、番地の末尾に <code>&amp;items=0</code> を足すと、今回の物を外した絵になります。</li>
+<li>地面や水面が赤茶や橙に色づいて見えるのは、ゲームがもともと持っている「領地の色」です（国の色を塗ったマスが、その国の領地）。見本の世界に州の砦と「誰がどの州を持っているか」の記録を入れたので、出るようになりました。今回足した物ではありません。</li>
+</ul>
+
+<h2>2. 同じ世界で比べる（左が今回の物を外した絵、右がいま）</h2>
+<p class="note">左は、同じ見本の世界を <code>&amp;items=0</code> で開いた絵です。村の場所・段階・国は同じで、描き方だけが違います。</p>
+<div class="pair">
+<figure><img src="shots/detail/133-items-off-default-view.jpg" alt="今回の物を外した絵、全体"><figcaption><b>外した絵</b>。どの国の村も同じ造りで、屋根の色だけが違う。森は 2 種類の木。</figcaption></figure>
+<figure><img src="shots/detail/110-now-default-view.jpg" alt="いま、全体"><figcaption><b>いま</b>。国ごとに塔と壁が違い、開けた土地に木や岩が立つ。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/134-items-off-closest-fjordal-town.jpg" alt="外した絵、森の中の町"><figcaption><b>外した絵</b>。フィヨルダルの町。漆喰の家と円錐の塔。森はモミと丸い広葉樹。</figcaption></figure>
+<figure><img src="shots/detail/124-now-closest-fjordal-town-in-the-wood.jpg" alt="いま、森の中の町"><figcaption><b>いま</b>。板張りの長い家、石の足もとの上を板張りにした塔。森にトウヒ・白樺・ナラ。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/135-items-off-closest-cinder-city.jpg" alt="外した絵、都市"><figcaption><b>外した絵</b>。シンダーの都市。</figcaption></figure>
+<figure><img src="shots/detail/121-now-closest-cinder-city.jpg" alt="いま、都市"><figcaption><b>いま</b>。砂色の石、屋根の無い太い塔、天守の角に小塔、寄棟の家、門の壁。薄い丸い覆いは、ゲームがもともと描く「新しい村の保護の期間」の印です。</figcaption></figure>
+</div>
+
+<h2>3. 地図：いつもの距離（画面の画素どおりに切り出した絵）</h2>
+<div class="pair">
+<figure><img src="shots/detail/111-now-default-north-cities-and-keep.jpg" alt="北：都市と砦"><figcaption>北。シンダーの都市、ボレアリスの城塞（針の屋根）、自分の州の砦。左はフィヨルダルの集落。</figcaption></figure>
+<figure><img src="shots/detail/112-now-default-south-city-keep-storehouse.jpg" alt="南：都市・砦・倉"><figcaption>南。森の中のアステルの都市、木の回廊のある州の砦、倉と柵。下はボレアリスの都市。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/113-now-default-east-stronghold.jpg" alt="東：城塞"><figcaption>東。ダンマーの城塞（灰色の石、木の回廊）。下に見張り台とプレイヤーの像。</figcaption></figure>
+<figure><img src="shots/detail/114-now-default-west-ember-town-and-fjordal-town.jpg" alt="西：エンバーの町とフィヨルダルの町"><figcaption>西。石の壁のエンバーの町（れんが）、森の中のフィヨルダルの町。</figcaption></figure>
+</div>
+
+<h2>4. 地図：いちばん寄ったとき（左が今回の依頼の前、右がいま）</h2>
+<p class="note">左は、前の依頼（タイルと建物の細部）の 3 回目の直しのあとの写真です。そのときの見本の世界には、自分の町のほかに町が 3 つあるだけでした。</p>
+<div class="pair">
+<figure><img src="shots/detail/23-after-closest-wood-and-town.jpg" alt="前、森と隣町"><figcaption><b>前</b>。森はモミと丸い広葉樹の 2 種類。</figcaption></figure>
+<figure><img src="shots/detail/116-now-closest-wood-and-aster-city.jpg" alt="いま、森と都市"><figcaption><b>いま</b>。トウヒ・白樺・ナラが混ざり、縁はまばら。隣町は都市になりました。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/20-after-closest-town.jpg" alt="前、町"><figcaption><b>前</b>。どの家も同じ形。</figcaption></figure>
+<figure><img src="shots/detail/115-now-closest-home-town.jpg" alt="いま、町"><figcaption><b>いま</b>。木組みの見える家、2 階建て（窓が 2 段）、煙突のある家とない家。配置は同じです。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/21-after-closest-meadow.jpg" alt="前、草地"><figcaption><b>前</b>。</figcaption></figure>
+<figure><img src="shots/detail/128-now-closest-meadow.jpg" alt="いま、草地"><figcaption><b>いま</b>。背の高い草のまばらな株、芝目、花。左上は空き地（石の輪）。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/36-after-closest-plains.jpg" alt="前、平原"><figcaption><b>前</b>。</figcaption></figure>
+<figure><img src="shots/detail/118-now-closest-plains.jpg" alt="いま、平原"><figcaption><b>いま</b>。枯れ草、砂色の岩。地図の紙の縁（右上）には何も置きません。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/22-after-closest-hills-and-mountain.jpg" alt="前、丘と山"><figcaption><b>前</b>。</figcaption></figure>
+<figure><img src="shots/detail/119-now-closest-hills.jpg" alt="いま、丘と山"><figcaption><b>いま</b>。丘に岩の露頭。隣のマスの岩は別の絵です。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/37-after-closest-water.jpg" alt="前、湖"><figcaption><b>前</b>。</figcaption></figure>
+<figure><img src="shots/detail/120-now-closest-shore-reeds.jpg" alt="いま、湖"><figcaption><b>いま</b>。岸に沿って葦。水面の色の変化は「領地の色」です。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/117-now-closest-watchtower-and-palisade.jpg" alt="見張り台と柵"><figcaption>見張り台（小屋の板、筋交い、屋根の段）と柵（杭の木目、横木）。独立の点検は 3 回続けて「前と同じに見える」と判定しています（9 章）。</figcaption></figure>
+<figure><img src="shots/detail/117b-now-closest-own-watchtower-and-storehouse.jpg" alt="自分の見張り台と倉"><figcaption>自分の見張り台と、隣国の倉。</figcaption></figure>
+</div>
+
+<h2>5. 6 つの国の建て方</h2>
+<p>「1 つの文明・6 つの国」なので、建物の一式を国ごとに作り分けるのではなく、同じ道具（漆喰・石・れんが・板の壁、傾いた屋根、丸い塔、四角い天守）を、屋根の傾き・壁の材・塔の太さと高さ・塔の頭で変えています。色ではなく、影絵と明暗で見分けられることを優先しました。別の文化の建物に見える形（丸屋根、重ねたひさしなど）は使っていません。配置（集会所・塔・井戸・家の場所）は、どの国も同じです。</p>
+<div class="scroll">
+<table>
+<tr><th>国</th><th>家</th><th>壁の材</th><th>塔</th><th>天守（都市・城塞）</th></tr>
+<tr><td>アステル（赤）</td><td>急な切妻。木組みが見える</td><td>漆喰と木組み</td><td>石の持ち送りの輪の上に円錐</td><td>四角錐の屋根</td></tr>
+<tr><td>ボレアリス（青）</td><td>いちばん急な屋根。細く高い家</td><td>漆喰</td><td>細く高い塔に針の屋根</td><td>高い四角錐の屋根</td></tr>
+<tr><td>シンダー（黄）</td><td>低い寄棟</td><td>砂色の石</td><td>太く低い塔。屋根は無く、胸壁</td><td>四隅に小塔</td></tr>
+<tr><td>ダンマー（紫）</td><td>やや低い屋根</td><td>灰色の石</td><td>木の回廊と低い屋根</td><td>木の回廊</td></tr>
+<tr><td>エンバー（白）</td><td>高い家</td><td>れんが</td><td>胸壁の内側から立つ円錐の屋根</td><td>胸壁の内側に大きな切妻屋根</td></tr>
+<tr><td>フィヨルダル（橙）</td><td>屋根が低くまで下りる長い家</td><td>板張り</td><td>石の足もとの上を板張りに。すそが開いた急な屋根</td><td>板張りの階と四角錐の屋根</td></tr>
+</table>
+</div>
+<h3>見本台（左が町、右が城塞）</h3>
+<div class="trio">
+<figure><img src="shots/detail/92a-bench-nation-aster-town-and-stronghold.jpg" alt="アステル"><figcaption>アステル。</figcaption></figure>
+<figure><img src="shots/detail/92b-bench-nation-borealis-town-and-stronghold.jpg" alt="ボレアリス"><figcaption>ボレアリス。</figcaption></figure>
+<figure><img src="shots/detail/92c-bench-nation-cinder-town-and-stronghold.jpg" alt="シンダー"><figcaption>シンダー。</figcaption></figure>
+</div>
+<div class="trio">
+<figure><img src="shots/detail/92d-bench-nation-dunmar-town-and-stronghold.jpg" alt="ダンマー"><figcaption>ダンマー。</figcaption></figure>
+<figure><img src="shots/detail/132e-now-bench-nation-ember-town-and-stronghold.jpg" alt="エンバー"><figcaption>エンバー。</figcaption></figure>
+<figure><img src="shots/detail/92f-bench-nation-fjordal-town-and-stronghold.jpg" alt="フィヨルダル"><figcaption>フィヨルダル。</figcaption></figure>
+</div>
+<h3>世界の中で</h3>
+<div class="pair">
+<figure><img src="shots/detail/122-now-closest-borealis-stronghold.jpg" alt="ボレアリスの城塞"><figcaption>ボレアリスの城塞。</figcaption></figure>
+<figure><img src="shots/detail/123-now-closest-dunmar-stronghold.jpg" alt="ダンマーの城塞"><figcaption>ダンマーの城塞。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/130-now-closest-ember-walled-town.jpg" alt="石の壁のエンバーの町"><figcaption>石の壁のエンバーの町。手前の山は、前からの絵の重なりです。</figcaption></figure>
+<figure><img src="shots/detail/129-now-closest-borealis-city.jpg" alt="ボレアリスの都市"><figcaption>ボレアリスの都市。見えている土地の縁にあるので、下が地図の紙に掛かります。</figcaption></figure>
+</div>
+<p class="note">エンバーは、5 回目の点検のあとで変えました。変える前（白い石灰塗りの壁、塔の上に切妻の小さな家）：</p>
+<div class="wide"><figure><img src="shots/detail/92e-bench-nation-ember-town-and-stronghold.jpg" alt="変える前のエンバー"><figcaption><b>変える前</b>のエンバー。点検役は「色を塗っていない模型」「柱の上の巣箱」と読みました。</figcaption></figure></div>
+
+<h2>6. 城（州の砦）</h2>
+<p>州の砦は「持ち主が変わる 1 つの建物」です。造りは 3 つあり、どれになるかは州で決まります。持ち主が変わっても造りは変わらず、屋根の色と旗だけが変わります。いつもの距離で見分けられるのは、木の回廊のある造り 2 と、それ以外の 2 つです（造り 0 と 1 の違いは、寄ったときに分かります）。</p>
+<div class="wide"><figure><img src="shots/detail/93a-bench-keeps-three-builds-four-holders.jpg" alt="砦の 3 つの造りと 4 通りの持ち主"><figcaption>見本台。行が造り（上から 0・1・2）、列が持ち主（誰のでもない・アステル＝自分の国は金の線・シンダー・フィヨルダル）。</figcaption></figure></div>
+<div class="trio">
+<figure><img src="shots/detail/126-now-closest-keep-build-0-home.jpg" alt="自分の州の砦"><figcaption>世界の中の造り 0（自分の州）。</figcaption></figure>
+<figure><img src="shots/detail/125-now-closest-keep-build-1-fjordal-held.jpg" alt="フィヨルダルが持つ砦"><figcaption>造り 1（フィヨルダルが持つ）。塔に持ち送りの輪、天守の角に小塔。</figcaption></figure>
+<figure><img src="shots/detail/127-now-closest-keep-build-2-and-storehouse.jpg" alt="木の回廊の砦"><figcaption>造り 2（アステルが持つ）。右は倉。</figcaption></figure>
+</div>
+
+<h2>7. 木・茂み・岩・葦（見本台。種類ごとに 4 通り）</h2>
+<div class="pair">
+<figure><img src="shots/detail/91a-bench-flora-spruce-pine-birch-poplar.jpg" alt="トウヒ、マツ、白樺、ポプラ"><figcaption>上：トウヒ、マツ。下：白樺、ポプラ。</figcaption></figure>
+<figure><img src="shots/detail/91b-bench-flora-oak-beech-willow-elm.jpg" alt="ナラ、ブナ、柳、ニレ"><figcaption>上：ナラ、ブナ。下：柳、ニレ。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/detail/131e-now-bench-flora-thorn-sapling-gorse-scrub-boulder-reeds.jpg" alt="サンザシ、若木、ハリエニシダ、低木、石、葦"><figcaption>上：サンザシ、若木。中：ハリエニシダ、平原の灰緑の低木。下：大きな石、葦。</figcaption></figure>
+<figure><img src="shots/detail/131d-now-bench-flora-juniper-thicket-crag-sandcrag.jpg" alt="ビャクシン、茂み、岩"><figcaption>上：ビャクシン、茂み。下：岩の露頭（丘の灰色、平原の砂色）。</figcaption></figure>
+</div>
+
+<h2>8. どう決めたか</h2>
+<div class="scroll">
+<table>
+<tr><th>題</th><th>読んだもの</th><th>採ったこと</th></tr>
+<tr><td>Civ7</td><td>公式の開発日誌・用語集・更新の記録、開発者への取材、レビュー</td><td>土地ごとに生える物の形が違う／少ない軸の掛け算で種類を作る／型を共有し、中心の目印だけ作り分ける／遠くから読める細かさ、開けた土地を残す。採らない：どのマスも埋めること（発売後に「地図が読みにくい」と批判され、開発元が直す対象に挙げた）</td></tr>
+<tr><td>森と自然</td><td>Azgaar/Fantasy-Map-Generator、wesnoth、OpenTTD、widelands、freeciv、Unciv、0 A.D.、Cataclysm-DDA、shan-shui-inf、mapgen2</td><td>土地ごとの重みつきの表、主になる木と添える木、若木を混ぜる、森の縁をまばらに、まとまりの外に 1 本立つ木</td></tr>
+<tr><td>街と城</td><td>freeciv、Unciv、FreeCol、wesnoth、widelands、0 A.D.、OpenTTD、Seven Kingdoms、TownGeneratorOS、iso-building-generator</td><td>事実（段階 × 国）から絵を引く表、形と明暗で見分ける、目印は「いちばん大きな家」だけ、城壁の角と門に塔</td></tr>
+</table>
+</div>
+<p>3 つの進め方（いまの描き手を広げる／CC0 の絵を入れる／丸ごと生成する仕組み）を比べ、どれも「いまの描き手を広げる」を採りました。CC0 の絵（Kenney など）は画風が合わず、記録に無い働きを名乗る建物が多いためです。コードも絵も写していません。くわしい比較は記録（<code>ITEMS.ja.md</code>）にあります。</p>
+
+<h2>9. 独立の点検</h2>
+<p>実装者ではない点検役（別の Claude）に、写真だけを見せて判定させています。前の依頼の 3 回に続けて、今回の依頼で 3 回（4〜6 回目）。指摘と対応の全部は記録（<code>ITEMS.ja.md</code> の 6〜8 章）にあります。</p>
+<div class="scroll">
+<table>
+<tr><th>回</th><th>森と自然（寄る／いつも）</th><th>街（寄る／いつも）</th><th>城（寄る／いつも）</th><th>主な指摘</th></tr>
+<tr><td>4 回目</td><td>達成／一部</td><td>一部／<b>未達成</b></td><td><b>未達成</b>／<b>未達成</b></td><td>世界の写真に城が 1 つも無い。砦は「1 つの体に 6 つの帽子」。丸屋根と重ねたひさしが、別の文化や記録に無い建物に見える。枯れ木、緑の台に載った岩、台に載った葦、1 マスの形の花畑</td></tr>
+<tr><td>5 回目</td><td><b>達成</b>／一部（未達成に近い）</td><td><b>達成</b>／<b>達成</b></td><td><b>達成</b>／あることは達成</td><td>背の高い草の 1 マスが「7 つ目の地形」に見える。エンバーが白一色。森の中の町の柵の下から幹。国境の点に立つ木。葦が畑の端に。同じ岩が隣に 2 つ。見張り台と柵は前と同じ</td></tr>
+<!-- REVIEW6ROW -->
+</table>
+</div>
+<!-- REVIEW6 -->
+
+<h2>10. 分かっている限界と、決めてほしいこと</h2>
+<div class="box no">
+<p><b>限界</b></p>
+<ul>
+<li><b>寄らない人には、森と地面の違いは小さいです。</b>いつもの距離で「増えた」と分かるのは、街と城です（5 回目の点検の判定）。</li>
+<li><b>国ごとの建て方は、私（実装者）の提案です。</b>拠り所は、コードにある 6 つの国の名前と色だけです。世界設定の資料は、作業フォルダの外にあるので読んでいません。</li>
+<li><b>村の配置は、国によらず段階ごとに 1 つです。</b>集会所・塔・井戸・家の場所は同じで、変えるには村の描き手の作り直しが要ります。</li>
+<li><b>州の砦の造りは 3 つですが、いつもの距離で見分けられるのは 2 つです。</b></li>
+<li><b>見張り台と柵の細部は、3 回直しても、点検役には 3 回続けて「前と同じ」に見えています。</b>同じ問題の直しの上限に達したので、止めました。</li>
+<li>前からの絵の性質で、今回変えていない物：自分の村がほかの村より大きい／村から出る短い道が壁や木の下で終わる／村の畑が水のマスにも描かれる／山が隣の村に重なる／石の壁の町でも名札は柵の町と同じ。</li>
+<li>野営地・自由都市・遺物・空き地（石の輪）の絵と、丘の地面の暗い緑の丸は、古いままです。空き地のマスの古い絵が持つ小さな草は、マスの縁に沿って残ります。新しい素材が要ります。</li>
+<li>山は 3 つの形のままです。トウヒとポプラの 4 通りはほとんど同じです。</li>
+<li>見本の世界では、見えている土地が狭いので、縁にある砦と都市が地図の紙に掛かります。世界の中に出ているのは、集落が 1 国、城塞が 2 国です（見本台ではどれも描けます）。砦が持ち主を変える所は撮っていません。</li>
+<li>「領地の色」で、草地が赤茶に、湖が灰色がかって見えます。今回足した物ではありませんが、土地の種類は読みにくくなっています。</li>
+<li>速さは見本の世界で計った値です（地面の絵 1 枚 5〜9 ms、自分の州だけ 19 ms。作り直すときだけ）。大きな世界では計っていません。</li>
+<li>検証役（Codex）の確認はまだです。</li>
+</ul>
+</div>
+<div class="box ask">
+<p><b>決めてほしいこと</b></p>
+<ol>
+<li>国ごとの建て方（5 章の表）は、この向きでよいですか。世界設定の資料を読んで合わせてよいですか。</li>
+<li>開けた土地の物の多さは、これでよいですか（もっとにぎやかに／もっと開けたままに）。</li>
+<li>プレイヤーの像の大きさと台（前の依頼から続いています。<a href="DETAIL.ja.html">細部のページ</a>の冒頭）。</li>
+<li>村の配置を国ごと・村ごとに変える作り直しに進みますか。</li>
+<li>持ち主のパックの、まだ取り込んでいない素材（地形 v2・建物のボード）を使ってよいですか（古い絵の置き換えに要ります）。</li>
+</ol>
+</div>
+</main>
+</body>
+</html>

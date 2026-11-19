@@ -22,7 +22,7 @@
 // stands for, and what the last picture drew of it.
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS } from '../clock.mjs';
-import { locate } from '../fgeo.mjs';
+import { locate, tileHex } from '../fgeo.mjs';
 import { buildItemOf } from '../fland.mjs';
 import { audio as pageAudio } from '../fx/audio.mjs';
 import { emit as busEmit, on as busOn } from '../fx/bus.mjs';
@@ -52,10 +52,11 @@ import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, pl
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver } from './detail/ground.mjs';
-import { TOWN_DETAIL } from './detail/town.mjs';
+import { TOWN_DETAIL, TOWN_DETAIL_PLAIN } from './detail/town.mjs';
 import { RELIEF_DETAIL } from './detail/relief.mjs';
 import { setReliefDetail, setReliefKinds } from '../map/relief.mjs';
 import { FLORA_KINDS, FLORA_SIG, floraGround, landStanding, woodKinds } from './detail/flora.mjs';
+import { hash32 } from './detail/noise.mjs';
 import { FIGURE_PLACES, figureEdge, figureGround, figurePlaces, figureShare } from './detail/figure.mjs';
 import { settleS1 } from './workshop.mjs';
 
@@ -513,20 +514,53 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // (one layer of low things: while the detail is on, the land's sprites' own tufts and stones — soft where the bitmap
   // is shown larger than it was made — are left out of the ground and painted out of the sprites' own faces, and the
   // detail's are the land's only ones)
-  if (detailOn && map.art) { map.art.landDetail = landDetail; map.art.landDetailSig = LAND_DETAIL_SIG; map.art.landOwnsLow = LAND_OWNS_LOW; map.art.landCalm = landCalm; if (detailOver) map.art.landOver = landOver; }
+  // (a province's keep stands on a tile that is no site: the board draws its fortress there — map/keeps.mjs. The
+  // land's scatter keeps off that tile — what lay round a keep's foot lay in a row along its tile's edge, a hedge —,
+  // and what stands on open land keeps off it and off the corners next to it, as it does round a village: the keeps
+  // are the board's own, read from its book whenever its rows are another reading's. The far bitmaps and the
+  // ground's own carry the keeps in their keys, so they are made anew when a keep is first read)
+  const KEEP_SITE = Object.freeze({ site: -1, state: 0, keep: true });
+  let keepRows = null, keepHexes = new Set(), keepSig = '0';
+  const keepsNow = () => {
+    const rows = map.keeps?.book?.rows ?? null;
+    if (rows !== keepRows) {
+      keepRows = rows; keepHexes = new Set();
+      let h = 0;
+      for (const r of rows?.values?.() ?? []) { if (!Number.isInteger(r?.tile)) continue; const at = tileHex(r.p, r.q, r.tile); keepHexes.add(`${at.q},${at.r}`); h = (h + hash32(at.q, at.r, 331)) >>> 0; }
+      keepSig = `${keepHexes.size}.${h}`;
+    }
+    return keepHexes;
+  };
+  const keepAt = (q, r) => keepsNow().has(`${q},${r}`);
+  const bare = t => keepAt(t.q, t.r);
+  if (detailOn && map.art) {
+    map.art.landDetail = (g, tiles, o) => landDetail(g, tiles, { ...o, bare });
+    Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}|${keepSig}`; } });
+    map.art.landOwnsLow = LAND_OWNS_LOW; map.art.landCalm = landCalm;
+    if (detailOver) map.art.landOver = (ctx, tiles, o) => landOver(ctx, tiles, { ...o, bare });
+  }
   //                   and how finely the buildings are drawn (living/detail/town.mjs, over map/village.mjs's kit), and
   //                   the mountains and the trees (living/detail/relief.mjs, over map/relief.mjs's pieces)
-  if (detailOn) { setVillageDetail(TOWN_DETAIL); setReliefDetail(RELIEF_DETAIL); }
   //   the items       more kinds of what stands on the land (living/detail/flora.mjs): the woods' trees by their
   //                   kinds, a tree, a thicket or a crag on open land, reeds at a shore; their shadows are laid with
-  //                   the land's detail. `?items=0` leaves them out (the wood of two kinds of tree, open land bare)
+  //                   the land's detail. And the towns and castles (living/detail/styles.mjs): six nations' ways of
+  //                   building, houses that are not one house, a gate between towers. `?items=0` leaves them out
+  //                   (the wood of two kinds of tree, open land bare, every village the kit's one village)
   let itemsOn = detailOn;
   try { if (new URLSearchParams(globalThis.location?.search ?? '').get('items') === '0') itemsOn = false; } catch { /* no address */ }
+  if (detailOn) { setVillageDetail(itemsOn ? TOWN_DETAIL : TOWN_DETAIL_PLAIN); setReliefDetail(RELIEF_DETAIL); }
   if (itemsOn && map.art) {
     setReliefKinds(FLORA_KINDS);
-    map.art.woodKinds = woodKinds; map.art.landStanding = landStanding; map.art.standSig = FLORA_SIG;
-    map.art.landDetail = (g, tiles, o) => { floraGround(g, tiles, o); return landDetail(g, tiles, o); };
-    map.art.landDetailSig = `${LAND_DETAIL_SIG}+${FLORA_SIG}`;
+    const standing =(t, o = {}) => (!t || keepAt(t.q, t.r) ? null : landStanding(t, { ...o, tileAt: (q, r) => (keepAt(q, r) ? KEEP_SITE : o.tileAt?.(q, r) ?? null) }));
+    map.art.woodKinds = woodKinds; map.art.landStanding = standing;
+    Object.defineProperty(map.art, 'standSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${FLORA_SIG}|${keepSig}`; } });
+    // (a village's own number, one of three: its houses are its own — living/detail/styles.mjs)
+    map.art.villageLook = t => 1 + (hash32(t?.q ?? 0, t?.r ?? 0, 311) % 3);
+    // (a keep's own number, by its province: one of three builds — 0 the kit's fortress. Never by its holder: a keep
+    // is one building that changes hands)
+    if (map.keeps) map.keeps.fortLook = row => hash32(row?.p ?? 0, row?.q ?? 0, 351) % 3;
+    map.art.landDetail = (g, tiles, o) => { floraGround(g, tiles, { ...o, standing }); return landDetail(g, tiles, { ...o, bare }); };
+    Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}+${FLORA_SIG}|${keepSig}`; } });
   }
   //   the player      the character stands on a plinth of the town's stone, at a size between the soldiers' and the
   //                   tower's (living/detail/figure.mjs); standing and marching it is one size. `?figure=1` shows the
@@ -581,7 +615,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setSmokeRule(null);
       setWorkshopPlace(null);
       setCharacterBeside(null);
-      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; }
+      if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; delete map.art.villageLook; }
+      if (map.keeps) map.keeps.fortLook = null;
       setVillageDetail(null); setReliefDetail(null); setReliefKinds(null);
       setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);
       delete map.stillMax; delete map.apronMax;

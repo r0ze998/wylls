@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
-import { FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, SHORE, STANDS, WOOD_RIM, floraGround, landStanding, paintFlora, standAt, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
-import { SCATTER, PATCH_RIM, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, SHORE, STANDS, TREES, TREE_OVER, WOOD_FRONT, WOOD_RIM, floraGround, landStanding, paintFlora, standAt, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
+import { SCATTER, PATCH_CELL, PATCH_CORE, PATCH_FADE, SWARD_CLUMP, patchAt, scatterOf } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, v: 1, ...more });
@@ -32,6 +32,7 @@ function recorder() {
     beginPath: log('beginPath', () => { path = []; }), closePath: log('closePath'),
     moveTo: log('moveTo', (x, y) => reach(x, y)), lineTo: log('lineTo', (x, y) => reach(x, y)),
     quadraticCurveTo: log('quadraticCurveTo', (cx, cy, x, y) => { reach(cx, cy); reach(x, y); }),
+    bezierCurveTo: log('bezierCurveTo', (ax, ay, bx, by, x, y) => { reach(ax, ay); reach(bx, by); reach(x, y); }),
     arc: log('arc', (x, y, r) => reach(x, y, r, r)),
     ellipse: log('ellipse', (x, y, rx, ry, rot = 0) => reach(x, y, Math.hypot(rx * Math.cos(rot), ry * Math.sin(rot)), Math.hypot(rx * Math.sin(rot), ry * Math.cos(rot)))),
     fillRect: log('fillRect', (x, y, w, h) => { path = []; reach(x, y); reach(x + w, y + h); commit(0); path = []; }),
@@ -42,12 +43,25 @@ function recorder() {
   return rec;
 }
 
-const CONIFERS = new Set(['fir', 'spruce', 'pine', 'juniper', 'snag']);
-const CROWNS = new Set(['leaf', 'oak', 'beech', 'birch', 'poplar', 'willow', 'thorn']);
+const CONIFERS = new Set(['fir', 'spruce', 'pine']);
+const CROWNS = new Set(['oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn']);
 
 test('the kinds: none is a thing somebody made, each has four pictures that are the same every time and stay inside their box', () => {
-  // (the list itself: a kind is added on purpose. No stump, no stack, no post, no standing stone, no ruin)
-  assert.deepEqual([...FLORA], ['spruce', 'juniper', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'thorn', 'umbrella', 'sapling', 'snag', 'thicket', 'gorse', 'scrub', 'crag', 'sandcrag', 'boulder', 'reeds']);
+  // (the list itself: a kind is added on purpose. No stump, no stack, no post, no standing stone, no ruin — and, since
+  // the fourth independent check of the photographs, no dead tree (a blasted landmark: an event no record holds) and
+  // no flat-crowned tree of a savanna)
+  assert.deepEqual([...FLORA], ['spruce', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn', 'sapling', 'juniper', 'thicket', 'gorse', 'scrub', 'crag', 'sandcrag', 'boulder', 'reeds']);
+  for (const gone of ['snag', 'umbrella', 'stump', 'stack', 'post', 'menhir', 'ruin']) assert.ok(!FLORA.includes(gone), gone);
+  assert.deepEqual([...TREES], ['spruce', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn']);
+  for (const kind of TREES) assert.ok(FLORA.includes(kind));
+  // no tree stands taller than the map's own fir may (half as tall again, a spruce stood over a town's tower); a rock
+  // is low and wide: nothing upright, nothing squared
+  for (const kind of TREES) for (let v = 0; v < FLORA_VARIANTS; v++) { const g = recorder(); paintFlora(g, 0, 0, 100, { kind, variant: v }); assert.ok(-g.box[1] / 100 <= 0.86, `${kind} ${v}: ${(-g.box[1] / 100).toFixed(2)} tall`); }
+  for (const kind of ['crag', 'sandcrag', 'boulder']) for (let v = 0; v < FLORA_VARIANTS; v++) {
+    const g = recorder(); paintFlora(g, 0, 0, 100, { kind, variant: v });
+    assert.ok(-g.box[1] / 100 <= 0.3, `${kind} ${v}: ${(-g.box[1] / 100).toFixed(2)} tall`);
+    assert.ok(g.box[2] - g.box[0] > -g.box[1] * 1.6, `${kind} ${v}: wider than it is tall`);
+  }
   assert.equal(FLORA_VARIANTS, 4);
   assert.match(FLORA_SIG, /^flora-\d+$/);
   for (const kind of FLORA) {
@@ -66,7 +80,8 @@ test('the kinds: none is a thing somebody made, each has four pictures that are 
       assert.ok(-x0 <= K.box.left && x1 <= K.box.right && -y0 <= K.box.top && y1 <= K.box.bottom, `${kind} ${v} at ${u}: reaches ${[-x0, -y0, x1, y1].map(n => n.toFixed(3))} of a box ${JSON.stringify(K.box)}`);
     }
     // (the variants are different pictures, and a variant out of range is one of them)
-    const pic = v => { const g = recorder(); paintFlora(g, 0, 0, 120, { kind, variant: v }); return JSON.stringify(g.box); };
+    // (by how far it reaches and by how many strokes it is made of: a stone and a lesser one beside it are two pictures though one shadow holds both)
+    const pic = v => { const g = recorder(); paintFlora(g, 0, 0, 120, { kind, variant: v }); return JSON.stringify([g.box, g.calls.length]); };
     assert.ok(new Set([0, 1, 2, 3].map(pic)).size >= 2, `${kind}: its variants differ`);
     assert.equal(pic(5), pic(1));
   }
@@ -103,6 +118,8 @@ test('a wood: every tree keeps its place and its class, the stand says which kin
     assert.ok(Math.abs(s[side].reduce((a, [, share]) => a + share, 0) - 1) < 1e-9, `${s.name}: the ${side} shares are the whole`);
     for (const [kind] of s[side]) assert.ok((side === 'fir' ? CONIFERS : CROWNS).has(kind), `${s.name}: ${kind} among its ${side}`);
   }
+  // (the relief's own round crown is in no stand: three checks in a row read it as a cabbage)
+  assert.ok(!STANDS.some(s => s.leaf.some(([kind]) => kind === 'leaf')));
   assert.ok(STANDS.includes(standAt(300, 200)));
   const inWood = () => 'forest';
   for (let q = 0; q < 6; q++) for (let r = 0; r < 5; r++) for (const v of [1, 2, 3]) {
@@ -144,6 +161,16 @@ test('a wood: every tree keeps its place and its class, the stand says which kin
   assert.ok(wet >= 3, `${wet} willows by the water`);
   const ringed = woodOf(4, 4, 1, { ring: true });
   assert.equal(woodKinds(tile(4, 4, 'forest'), ringed, { nameAt: () => 'grassland', ring: true }).length, ringed.length);
+  // round a village (the map draws it over the wood): no tree before the village's middle — only its foot showed
+  // below the village's picture, a bare trunk; the wood behind it and at its sides stands
+  assert.ok(ringed.some(tr => tr.y / FLATTEN > WOOD_FRONT) && ringed.some(tr => tr.y / FLATTEN <= WOOD_FRONT), 'a ring has trees before and behind the middle');
+  for (const state of [1, 2, 5]) {
+    const held = woodKinds(tile(4, 4, 'forest', { site: 3, state }), ringed, { nameAt: () => 'forest', ring: true });
+    assert.equal(held.length, ringed.filter(tr => tr.y / FLATTEN <= WOOD_FRONT).length, `state ${state}: the trees behind and beside stay`);
+    for (const tr of held) assert.ok(tr.y / FLATTEN <= WOOD_FRONT + 1e-9, `state ${state}: a tree ${(tr.y / FLATTEN).toFixed(2)} before the middle`);
+  }
+  // (a site nobody holds has its whole ring of trees: nothing is drawn over them)
+  assert.equal(woodKinds(tile(4, 4, 'forest', { site: 3, state: 0 }), ringed, { nameAt: () => 'forest', ring: true }).length, ringed.length);
   // what is not a wood's list is given back as it came
   assert.equal(woodKinds(tile(0, 0, 'forest'), null), null);
 });
@@ -162,20 +189,44 @@ test('open land: something stands on some tiles, three things at most, clear of 
       if (!a) continue;
       counts.with++; counts.things += a.length;
       assert.ok(a.length >= 1 && a.length <= 3);
+      // one tree at most (two were a grove: another terrain than the treeless tiles round it); no two things of a
+      // kind on a tile are one picture
+      assert.ok(a.filter(pc => TREES.includes(pc.kind)).length <= 1, `${name} ${q},${r}: ${a.map(pc => pc.kind)}`);
+      assert.equal(new Set(a.map(pc => `${pc.kind}|${pc.variant}`)).size, a.length);
       for (let i = 1; i < a.length; i++) assert.ok(a[i].y >= a[i - 1].y, 'back to front');
       for (const pc of a) {
         assert.ok(kinds.has(pc.kind), `${name}: ${pc.kind}`);
         const ux = pc.x, uy = pc.y / FLATTEN, d = Math.hypot(ux, uy), deg = (Math.atan2(uy, ux) * 180) / Math.PI;
-        assert.ok(d >= 0.45 && d <= 0.72, `${d.toFixed(2)} hex radii from the middle`);
+        // (a tall tree's foot is moved toward the viewer until its crown ends at the tile's upper edge: a little
+        // farther from the middle, still well inside the hex — its lower edges lie 0.9 away that way)
+        assert.ok(d >= 0.45 && d <= (low.has(pc.kind) ? 0.72 : 0.8), `${pc.kind} ${d.toFixed(2)} hex radii from the middle`);
         // (the lanes run from the middle to the edges' middles: at 0°, ±60°, ±120°, 180°)
         const lane = Math.min(...[0, 60, 120, 180, -60, -120, -180].map(l => Math.abs(deg - l)));
         assert.ok(lane >= 15, `${lane.toFixed(0)}° off a lane`);
-        // (a tall thing does not stand before the tile's middle: a host there would be drawn over a tree nearer the eye)
-        if (!low.has(pc.kind)) assert.ok(!(deg > 60 && deg < 120), `${pc.kind} at ${deg.toFixed(0)}°`);
+        // (a tall thing stands toward one of the two lower corners at the tile's sides — 30° and 150°, a little off
+        // either way — and nowhere else: well to the side of a host in the middle, and low enough on its tile that
+        // its crown ends under the tile's own upper edges, where a border's line may run)
+        if (!low.has(pc.kind)) {
+          assert.ok(Math.min(Math.abs(deg - 30), Math.abs(deg - 150)) <= 16, `${pc.kind} at ${deg.toFixed(0)}°`);
+          // the top of its picture (the kind's box at its size: a picture stands upright, so in hex radii on screen)
+          // against the tile's upper edge at the tree's own x — the edges run from the top corner (0, −1) to the
+          // upper side corners (±√3/2, −½) on the board, flattened on screen
+          const top = uy * FLATTEN - FLORA_KINDS[pc.kind].box.top * pc.s, edge = -FLATTEN * (1 - (Math.abs(ux) / (Math.sqrt(3) / 2)) * 0.5);
+          assert.ok(top >= edge - TREE_OVER - 1e-9, `${pc.kind}'s picture ${(edge - top).toFixed(2)} hex radii over its tile's upper edge`);
+        }
         assert.ok(pc.s > 0.6 && pc.s < 1.3);
       }
     }
   }
+  // no two tiles side by side begin with one picture of a kind (three of the four pictures by the tile's own number
+  // of three, the fourth now and then): of neighbours that carry the same kind first, few are one picture
+  let pairs = 0, twins = 0;
+  for (let q = -12; q < 12; q++) for (let r = -12; r < 12; r++) {
+    const a = landStanding(tile(q, r, 'hills'), env)?.[0], b = landStanding(tile(q + 1, r, 'hills'), env)?.[0];
+    if (!a || !b || a.kind !== b.kind) continue;
+    pairs++; if (a.variant === b.variant) twins++;
+  }
+  assert.ok(pairs > 20 && twins / pairs < 0.12, `${twins} of ${pairs} neighbours with one kind are one picture`);
   assert.ok(counts.with > counts.tiles * 0.15 && counts.with < counts.tiles * 0.7, `${counts.with} of ${counts.tiles} tiles carry something`);
   assert.ok(counts.things / counts.tiles < 1.2, 'open land stays open');
   // where nothing stands: a tile with a record's picture, land not surveyed or its fringe, a wood, a mountain
@@ -194,24 +245,67 @@ test('open land: something stands on some tiles, three things at most, clear of 
     const t = tile(q, 11, 'grassland'), a = landStanding(t, { ...env, paints: (qq, rr) => !(qq === t.q + 1 && rr === t.r) });
     for (const pc of a ?? []) assert.ok(!(pc.x > 0.3 && Math.abs(pc.y) < 0.5), `nothing toward the unpainted side (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
   }
+  // beside a site (another's village, a ring of stones nobody holds): no corner next to that edge is used either
+  let beside = 0;
+  for (let q = 0; q < 60; q++) {
+    const t = tile(q, 13, 'grassland'), a = landStanding(t, { ...env, tileAt: (qq, rr) => (qq === t.q + 1 && rr === t.r ? { site: 4, state: 0 } : null) });
+    for (const pc of a ?? []) { beside++; assert.ok(!(pc.x > 0.3 && Math.abs(pc.y) < 0.5), `nothing toward the site (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`); }
+  }
+  assert.ok(beside > 5, 'the rest of such a tile is used');
+  // a meadow's tree at a corner by the water is often a willow; no willow stands away from water
+  let wet = 0, dry = 0;
+  for (let q = 0; q < 200; q++) {
+    // (the water lies beyond the two edges to the right: the corners next to them are the top's, at −90°, and the two on the right, at −30° and 30°)
+    for (const pc of landStanding(tile(q, 15, 'grassland'), { ...env, nameAt: (qq) => (qq > q ? 'water' : 'grassland') }) ?? []) if (pc.kind === 'willow') { wet++; const deg = (Math.atan2(pc.y / FLATTEN, pc.x) * 180) / Math.PI; assert.ok(deg > -115 && deg < 55, `a willow at ${deg.toFixed(0)}°: at a corner by the water`); }
+    for (const pc of landStanding(tile(q, 17, 'grassland'), env) ?? []) if (pc.kind === 'willow') dry++;
+  }
+  assert.ok(wet >= 3, `${wet} willows by the water`);
+  assert.equal(dry, 0);
 });
 
-test('a shore: reeds stand in the water at an edge toward land, and nowhere on open water', () => {
-  assert.ok(SHORE.chance > 0 && SHORE.inside[0] < SHORE.inside[1]);
-  let stands = 0;
+test('a shore: reeds are strung along an edge of water toward land, in the shallows, and stand nowhere on open water', () => {
+  assert.ok(SHORE.chance > 0 && SHORE.inside[0] < SHORE.inside[1] && SHORE.inside[1] <= 0.24 && SHORE.step > 0.1 && SHORE.gap < 0.5);
+  let stands = 0, shores = 0;
   for (let q = 0; q < 40; q++) for (let r = 0; r < 6; r++) {
     const t = tile(q, r, 'water');
     assert.equal(landStanding(t, { nameAt: () => 'water' }), null, 'open water');
     const a = landStanding(t, { nameAt: (qq) => (qq > t.q ? 'grassland' : 'water') });
+    assert.deepEqual(landStanding(tile(q, r, 'water'), { nameAt: (qq) => (qq > q ? 'grassland' : 'water') }), a, 'the same every time');
+    if (a) shores++;
     for (const pc of a ?? []) {
       stands++;
       assert.equal(pc.kind, 'reeds');
       const ux = pc.x, uy = pc.y / FLATTEN, off = Math.min(...OPEN_WAYS.map(([ax, ay]) => 0.866 - (ux * ax + uy * ay)));
-      assert.ok(off > 0.1 && off < SHORE.inside[1] + 0.06, `${off.toFixed(2)} hex radii inside the edge toward the land`);
-      assert.ok(Math.hypot(ux, uy) < 0.95, 'inside its own hex');
+      assert.ok(off > SHORE.inside[0] - 0.02 && off < SHORE.inside[1] + 0.06, `${off.toFixed(2)} hex radii inside the edge toward the land`);
+      assert.ok(Math.hypot(ux, uy) < 0.98, 'inside its own hex');
+      // (small stands: a fringe, not a token)
+      assert.ok(pc.s <= 0.86, `a stand ${pc.s.toFixed(2)} of full size`);
     }
   }
-  assert.ok(stands > 20, `${stands} stands of reeds on 240 tiles of shore`);
+  assert.ok(shores > 40, `${shores} of 240 tiles of shore carry reeds`);
+  assert.ok(stands / shores >= 3, `${(stands / shores).toFixed(1)} stands a shore: a fringe`);
+  // beside a village (a site's tile to the right: the edge toward it, and the edges on either side of that one):
+  // no reeds — its fields reach onto the water's tile there; the three edges away from it keep theirs
+  // (the six ways out of a hex in the order the map names its edges: north-west, west, south-west, south-east, east,
+  // north-east; which edge a stand belongs to: the one it is nearest)
+  const SIX = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]].map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
+  // (how far toward the nearest of some edges a stand lies; a stand at the end of an edge's fringe lies as near the
+  // next edge as its own, so "at the village's side" is: nearer one of its three edges than any other, clearly)
+  const toward = (pc, edges) => Math.max(...edges.map(i => pc.x * SIX[i][0] + (pc.y / FLATTEN) * SIX[i][1]));
+  const villageSide = pc => toward(pc, [3, 4, 5]) > toward(pc, [0, 1, 2]) + 0.02;
+  let away = 0, without = 0;
+  for (let q = 0; q < 240; q++) {
+    const t = tile(q, 21, 'water'), land = { nameAt: () => 'grassland' };
+    // (the village lies to the east: edge 4; the edges on either side of it are 3 and 5)
+    for (const pc of landStanding(t, { ...land, tileAt: (qq, rr) => (qq === t.q + 1 && rr === t.r ? { site: 2, state: 1 } : null) }) ?? []) {
+      assert.ok(!villageSide(pc), `reeds beside the village (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
+      away++;
+    }
+    // (the same tile with no village beside it has reeds at those three edges too: the rule is the village's)
+    for (const pc of landStanding(t, land) ?? []) if (villageSide(pc)) without++;
+  }
+  assert.ok(away > 30, `${away} stands at the edges away from the village`);
+  assert.ok(without > 30, `${without} stands at the three edges where no village lies`);
 });
 
 test('the shadows of what stands on open land are laid on the ground, one a thing, none for reeds', () => {
@@ -231,24 +325,57 @@ test('the shadows of what stands on open land are laid on the ground, one a thin
 
 test('the land\'s patches and its sward: a stretch of country that is one thing sown thick, and the ground\'s own fine marks under everything', () => {
   for (const [name, S] of Object.entries(SCATTER)) {
-    for (const [kind, from, keep, pace] of S.patches ?? []) { assert.ok(from > 0.5 && from < 1 && keep > 0 && keep <= 1 && pace > 0, `${name}: ${kind}`); }
+    for (const [kind, share, keep, size] of S.patches ?? []) { assert.ok(share > 0.1 && share < 0.8 && keep > 0 && keep <= 1 && size > 0.3 && size < 1.2, `${name}: ${kind}`); }
     if (S.under) assert.ok(S.under.r < S.r && S.under.keep <= 1 && S.under.thin > 0 && S.under.thin < 1, name);
   }
-  assert.ok(PATCH_RIM > 0 && PATCH_RIM < 0.2);
+  assert.ok(PATCH_CORE > 0.2 && PATCH_CORE < 0.8 && PATCH_CELL > RADIUS * 2);
+  // a patch is a round of its own, not a ridge of a noise: `patchAt` is 0 over most of the country, the same every
+  // time, and where it is not 0 the country round it within a hex radius is mostly in the patch too (a trail of
+  // clusters along a line, as a noise's ridge gave, would have most of its neighbourhood outside)
+  const layerOf = (name, j) => Object.keys(SCATTER).indexOf(name) * 7 + j;
+  const [, share, , size] = SCATTER.grassland.patches[0], layer = layerOf('grassland', 0);
+  let inside = 0, all = 0, around = 0, cores = 0;
+  for (let x = -900; x < 900; x += 9) for (let y = -600; y < 600; y += 7) {
+    const v = patchAt(x, y, layer, share, size);
+    assert.equal(patchAt(x, y, layer, share, size), v);
+    assert.ok(v >= 0 && v <= 1);
+    all++; if (v > 0) inside++;
+    if (v > 0.7) { cores++; for (const [dx, dy] of [[14, 0], [-14, 0], [0, 10], [0, -10]]) if (patchAt(x + dx, y + dy, layer, share, size) > 0) around++; }
+  }
+  assert.ok(inside > all * 0.04 && inside < all * 0.4, `${inside} of ${all} places lie in a patch of flowers`);
+  assert.ok(cores > 50 && around / (cores * 4) > 0.95, 'a patch\'s middle has the patch all round it');
+  // (each kind of patch of each land has its own rounds: two layers are not one pattern)
+  let differ = 0;
+  for (let x = -900; x < 900; x += 30) for (let y = -600; y < 600; y += 30) if ((patchAt(x, y, layer, share, size) > 0) !== (patchAt(x, y, layerOf('grassland', 1), share, size) > 0)) differ++;
+  assert.ok(differ > 100, 'the patches of tall grass lie elsewhere than those of flowers');
   // in a patch of flowers the places carry flowers; out of every patch they do so only as often as the mix says
-  const [, from, , pace] = SCATTER.grassland.patches[0];
   let inP = 0, inFl = 0, outP = 0, outFl = 0, sward = 0, things = 0;
-  for (let q = -10; q < 10; q++) for (let r = -10; r < 10; r++) for (const it of scatterOf(tile(q, r, 'grassland'))) {
+  for (let q = -14; q < 14; q++) for (let r = -14; r < 14; r++) for (const it of scatterOf(tile(q, r, 'grassland'))) {
     things++;
     if (it.kind === 'sward') { sward++; continue; }
-    const flower = ['daisy', 'buttercup', 'campion', 'bluebell', 'marigold'].includes(it.kind), over = slowAt(it.x, it.y, pace, 300, 500) - from;
-    if (over > PATCH_RIM) { inP++; if (flower) inFl++; } else if (over < 0) { outP++; if (flower) outFl++; }
+    const flower = ['daisy', 'buttercup', 'campion', 'bluebell', 'marigold'].includes(it.kind), v = patchAt(it.x, it.y, layer, share, size);
+    if (v > PATCH_CORE) { inP++; if (flower) inFl++; } else if (v === 0) { outP++; if (flower) outFl++; }
   }
-  assert.ok(inP > 100 && inFl / inP > 0.9, `${inFl} of ${inP} things in a patch of flowers are flowers`);
-  assert.ok(outFl / outP < 0.3, `${outFl} of ${outP} out of it`);
+  assert.ok(inP > 100 && inFl / inP > 0.8, `${inFl} of ${inP} things in the middle of a patch of flowers are flowers`);
+  assert.ok(outFl / outP < 0.1, `${outFl} of ${outP} out of it`);
   // the sward: most of what lies on a meadow, on every tile, and none on water or under a wood
   assert.ok(sward > things * 0.5, `${sward} of ${things}`);
   for (let q = 0; q < 12; q++) assert.ok(scatterOf(tile(q, 3, 'grassland')).filter(it => it.kind === 'sward').length >= 20, 'no tile of meadow is bare of it');
   for (const name of ['water', 'forest', 'mountain']) assert.ok(!scatterOf(tile(2, 2, name)).some(it => it.kind === 'sward' || it.kind === 'straw'), name);
   assert.ok(scatterOf(tile(2, 2, 'plains')).some(it => it.kind === 'straw'));
+  // (the sward grows in clumps: a fine noise of its own leaves barer spots)
+  assert.ok(SWARD_CLUMP.pace > 1 && SWARD_CLUMP.bare > 0.2 && SWARD_CLUMP.bare < 0.6 && SWARD_CLUMP.thin > 0 && SWARD_CLUMP.thin < 0.5);
+  // a patch has no edge on a hex's edge: where the land beyond an edge is another kind, the patch thins toward it —
+  // near such an edge (within a third of PATCH_FADE) hardly a place carries the patch, far from every edge as many as before
+  assert.ok(PATCH_FADE > 0.3 && PATCH_FADE < 0.9);
+  const flowerKinds = ['daisy', 'buttercup', 'campion', 'bluebell', 'marigold'], apothem = (RADIUS * Math.sqrt(3)) / 2;
+  let alone = 0, joined = 0, rimAlone = 0, rimJoined = 0;
+  for (let q = -10; q < 10; q++) for (let r = -10; r < 10; r++) {
+    const t = tile(q, r, 'grassland');
+    const count = (same) => { let all = 0, rim = 0; for (const it of scatterOf(t, { same })) { if (!flowerKinds.includes(it.kind) || !(patchAt(it.x, it.y, layer, share, size) > PATCH_CORE)) continue; all++; const d = Math.hypot(it.x - t.x, (it.y - t.y) / FLATTEN); if (d > apothem - PATCH_FADE * RADIUS * 0.3) rim++; } return [all, rim]; };
+    const [a0, r0] = count(() => false), [a1, r1] = count(() => true);
+    alone += a0; rimAlone += r0; joined += a1; rimJoined += r1;
+  }
+  assert.ok(joined > 100 && alone < joined * 0.75, `${alone} of ${joined} flowers of a patch are left where the land round the hex is another kind`);
+  assert.ok(rimAlone < rimJoined * 0.45, `${rimAlone} of ${rimJoined} at the hex's rim`);
 });

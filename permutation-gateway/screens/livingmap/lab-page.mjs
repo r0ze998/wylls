@@ -11,6 +11,10 @@
 //   await lab('things', { u: 9 })          // every picture of every kind of thing the land scatters (`u`: px a world px)
 //   await lab('structures')                // the store, the watchtower, the palisade, the fort, the cart: with the detail above
 //   await lab('figure')                    // the viewer's town with its character at three sizes (how it stood, 0.72, the living map's)
+//   await lab('flora')                     // every kind of tree, bush, rock and reeds, four pictures of each
+//   await lab('nations', { nations: [0, 1, 2], tiers: [1, 3] })   // the nations' villages: which columns (nations) and rows (tiers)
+//   await lab('nation', { faction: 4 })    // one nation: its town and its stronghold above, its hamlet and its city below
+//   await lab('castles')                   // a province's keep: a row a build (its own number), a column a holder
 //   closeLab()
 //
 // It draws on a canvas laid over the page and changes nothing of the game: the village painter's detail is put back
@@ -164,8 +168,12 @@ export function timeBake() {
     timeBake.log = [];
     art.landDetail = Object.assign((...a) => { const t0 = performance.now(), n = first(...a); timeBake.log.push([+(performance.now() - t0).toFixed(2), n, +a[0].getTransform().a.toFixed(2), a[1].length, !!a[2]?.kept]); return n; }, { timed: true });
   }
-  // (a signature of its own: no bitmap made before this call is found again)
-  art.landDetailSig = `${String(art.landDetailSig ?? '').split('#')[0]}#${Date.now() % 100000}`;
+  // (a signature of its own: no bitmap made before this call is found again. The living map says its signature
+  // through a getter — it changes with the keeps on the map —, so what is there, a getter or a plain value, is
+  // wrapped; assigning to it threw once the getter came, and this timer was dead: seen 2026-11-19)
+  const was = (timeBake.sigWas ??= Object.getOwnPropertyDescriptor(art, 'landDetailSig') ?? { value: art.landDetailSig });
+  const base = () => String((was.get ? was.get.call(art) : was.value) ?? ''), stamp = Date.now() % 100000;
+  Object.defineProperty(art, 'landDetailSig', { configurable: true, enumerable: true, get: () => `${base()}#${stamp}` });
   m.invalidate?.();
   return true;
 }
@@ -175,7 +183,7 @@ export function timeBake() {
  * 'town', a 'pair' or the 'tiers' are drawn at (device px for one hex radius of the village's own scale). `tier`, `faction`,
  * `annex`: what is drawn. Returns `{sheet, detail, sizes}`.
  */
-export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1, faction = 0, annex = [1, 1, 1, 1, 1, 1, 1] } = {}) {
+export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1, faction = 0, annex = [1, 1, 1, 1, 1, 1, 1], nations = [0, 1, 2, 3, 4, 5], tiers = [0, 1, 2, 3], walls = false } = {}) {
   const V = await import('/frontier/map/village.mjs');
   const D = detail ? await townDetail() : null;
   const { g, W, H } = canvas();
@@ -252,6 +260,31 @@ export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1
       S.paintCartArt(g, W * 0.88, y, uu, { faction, load: null });
     });
     row(H * 0.42, all); row(H * 0.9, null);
+  } else if (sheet === 'nations') {
+    // the six nations' ways of building (living/detail/styles.mjs): a column a nation, a row a tier (a hamlet, a
+    // town, a city, a stronghold), each village with its own number `tier` (0: the village the kit draws without one)
+    // (`nations` and `tiers`: which columns and rows — fewer of them, each village larger; `walls`: a hamlet's and a
+    // town's ring in stone)
+    const cw = W / nations.length, ch = H / tiers.length, uu = Math.min(u, cw / 3.3, ch / 2.86);
+    sizes = [uu];
+    put(D, () => { nations.forEach((f, i) => tiers.forEach((t, j) => V.paintVillage(g, cw * (i + 0.47), ch * (j + 0.64), uu, { tier: t, faction: f, look: tier, walls }))); });
+  } else if (sheet === 'nation') {
+    // one nation's villages, two to each half of the sheet's left side, so that one photograph at half the sheet's
+    // size holds a pair: its town and its stronghold above, its hamlet and its city below. `faction`: the nation;
+    // `tier`: the villages' own number
+    const uu = Math.min(u, 300);
+    sizes = [uu];
+    put(D, () => {
+      V.paintVillage(g, 380, 590, uu, { tier: 1, faction, look: tier, walls }); V.paintVillage(g, 1010, 610, uu, { tier: 3, faction, look: tier });
+      V.paintVillage(g, 380, 1490, uu, { tier: 0, faction, look: tier, walls }); V.paintVillage(g, 1010, 1510, uu, { tier: 2, faction, look: tier });
+    });
+  } else if (sheet === 'castles') {
+    // the keeps of a province (map/village.mjs paintFortress)
+    // (a row a build — the keep's own number 0, 1, 2: living/detail/styles.mjs FORTS —, a column a holder: nobody,
+    // the viewer's nation, two others. A keep is one building whoever holds it; `tiers`: which builds)
+    const builds = tiers.filter(t => t >= 0 && t <= 2), holders = [null, 0, 2, 5], cw = W / holders.length, ch = H / builds.length, uu = Math.min(u, cw / 2.4, ch * 0.4);
+    sizes = [uu];
+    put(D, () => { builds.forEach((look, j) => holders.forEach((f, i) => V.paintFortress(g, cw * (i + 0.46), ch * (j + 0.68), uu, { faction: f, mine: f === 0, look }))); });
   } else if (sheet === 'flora') {
     // every picture of every kind of tree, bush and rock (living/detail/flora.mjs), a cell a kind and its variants side
     // by side, four cells a row, in the order of FLORA; the last cell holds the relief's own fir and crown for

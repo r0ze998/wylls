@@ -31,6 +31,7 @@
 // per building so a finer tier never changes a coarser one's picture. No code of theirs is here.
 import { VILLAGE_PALETTE } from '../../map/village.mjs';
 import { hash32, rng, poisson } from './noise.mjs';
+import { begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, leanTo, ringWash, shape, styleNow, towerTop } from './styles.mjs';
 
 const { WOOD, STONE, BRASS } = VILLAGE_PALETTE;
 
@@ -139,6 +140,9 @@ function house(g, o) {
   const tier = tierOf((ha + hb) * u);
   if (!tier || !near) return;
   const R = rng(hash32(Math.round(gx * 997), Math.round(gy * 991), Math.round(ha * 1000)));
+  // (the house's own numbers, where it stands in a village drawn in a nation's way: whether it shows its timber
+  // frame, whether it has a second storey — living/detail/styles.mjs. Elsewhere: one cottage in three framed)
+  const own = o.wall && !timber ? houseOf(o) : null, styled = !!styleNow();
   /** The wall that faces the lower left (lit) and the one that faces the lower right (shaded). */
   const L = (a, z) => q(a, hb, z), S = (b, z) => q(ha, b, z);
   const d0 = along === 'a' ? ha * 0.3 : -ha * 0.1, dw = Math.min(0.03, ha * 0.24);
@@ -159,7 +163,7 @@ function house(g, o) {
     seg(g, S(-hb, zf), S(hb, zf), 'rgba(40,32,20,.45)', Math.max(0.6, lw * 0.6));
   }
   // ---- timber: posts, a rail and braces on the wall that faces the viewer (the hall always; one cottage in three)
-  if ((tier >= 3 || (tier >= 2 && timber)) && (timber || R() < 0.34)) {
+  if ((tier >= 3 || (tier >= 2 && (timber || styled))) && (timber || (styled && own ? own.frame : R() < 0.34))) {
     const c = timber ? 'rgba(92,64,36,.62)' : 'rgba(104,76,46,.5)', w = Math.max(0.9, lw * 1.05), zr = 0.56 * h;
     const posts = timber ? [-0.96, 0.96] : [-0.94, 0.94];
     for (const k of posts) seg(g, L(ha * k, 0), L(ha * k, h), c, w);
@@ -167,7 +171,7 @@ function house(g, o) {
     // braces in the upper panels, leaning in from the corner posts
     seg(g, L(-ha * 0.96, zr), L(-ha * 0.62, h), c, w * 0.9);
     seg(g, L(ha * 0.96, zr), L(ha * 0.62, h), c, w * 0.9);
-    if (along === 'b') {
+    if (along === 'b' && o.form !== 'hip') {
       // the gable faces the viewer: a king post and two struts under the ridge
       seg(g, L(0, h), L(0, h + rh * 0.86), c, w);
       seg(g, L(-ha * 0.5, h), L(0, h + rh * 0.55), c, w * 0.85);
@@ -183,16 +187,22 @@ function house(g, o) {
     else poly(g, [S(-hb, zt), S(hb, zt), S(hb, zt - ze), S(-hb, zt - ze)], fade(g, S(0, zt), S(0, zt - ze), 'rgba(24,16,8,.32)', 'rgba(24,16,8,0)'));
   }
   // ---- openings: one a bay on the wall that faces the viewer; the door keeps its own bay
-  const bays = baysOf(2 * ha, h), bw = (2 * ha) / bays, half = Math.min(bw * 0.27, 0.034), z0 = 0.4 * h, z1 = 0.8 * h;
+  // (a house of two storeys has a row of windows to each: the kit's wall is 1.4 times as tall there, and one row of
+  // tall windows made it a hall, not a house with an upper floor)
+  const two = !!own?.tall && styled, hs = two ? h / 1.4 : h;
+  const bays = baysOf(2 * ha, hs), bw = (2 * ha) / bays, half = Math.min(bw * 0.27, 0.034), z0 = 0.4 * hs, z1 = 0.8 * hs;
   if (half * u >= 1.6) for (let i = 0; i < bays; i++) {
     const c = -ha + (i + 0.5) * bw;
+    if (two) windowOn(g, L, c, half, hs * 1.03, hs * 1.3, { tier, lw, lit: true, R });
     if (door && Math.abs(c - d0) < dw + half + bw * 0.1) continue;
     windowOn(g, L, c, half, z0, z1, { tier, lw, lit: true, R });
   }
+  // (the floor between the two storeys: a faint line across both walls)
+  if (two && tier >= 2) { seg(g, L(-ha, hs * 0.92), L(ha, hs * 0.92), 'rgba(70,52,30,.3)', Math.max(0.6, lw * 0.7)); seg(g, S(-hb, hs * 0.92), S(hb, hs * 0.92), 'rgba(30,22,12,.3)', Math.max(0.6, lw * 0.7)); }
   // (the one window the painter drew on the shaded wall: its frame and glass)
   if (tier >= 2) windowOn(g, S, -hb * 0.075, hb * 0.24, 0.4 * h, 0.76 * h, { tier, lw, lit: false, R });
-  // an attic window in the gable that shows
-  if (tier >= 3 && rh * u >= 14) {
+  // an attic window in the gable that shows (a hipped roof has no gable)
+  if (tier >= 3 && rh * u >= 14 && o.form !== 'hip') {
     if (along === 'a') windowOn(g, S, 0, hb * 0.15, h + rh * 0.2, h + rh * 0.5, { tier: Math.min(tier, 3), lw, lit: false, R });
     else windowOn(g, L, 0, ha * 0.13, h + rh * 0.2, h + rh * 0.5, { tier: Math.min(tier, 3), lw, lit: true, R });
   }
@@ -209,11 +219,13 @@ function house(g, o) {
       poly(g, [q(d0 - dw * 1.3, hb, 0), q(d0 + dw * 1.3, hb, 0), q(d0 + dw * 1.3, hb + 0.03, 0), q(d0 - dw * 1.3, hb + 0.03, 0)], STONE.lit, 'rgba(70,58,36,.5)', Math.max(0.5, lw * 0.5));
     }
   }
-  // ---- the roof in rows
+  // ---- the roof in rows (a hipped roof: its end slope too)
   if (tier >= 2) courses(g, near, { tier, lw, roof, R });
+  if (tier >= 2 && o.hip) courses(g, [o.hip[0], o.hip[1], o.hip[2], o.hip[2]], { tier: Math.min(tier, 2), lw, roof, R });
   // ---- the chimney's cap
   if (chimney && tier >= 2) {
-    const c = along === 'a' ? q(-ha * 0.4, -hb * 0.1, h + rh * 0.86) : q(-ha * 0.1, -hb * 0.4, h + rh * 0.86), w = 0.022 * u, hh = 0.085 * u;
+    const ck = o.form === 'hip' ? 0.3 : 0.4;
+    const c = along === 'a' ? q(-ha * ck, -hb * 0.1, h + rh * 0.86) : q(-ha * 0.1, -hb * ck, h + rh * 0.86), w = 0.022 * u, hh = 0.085 * u;
     // (a narrow cap of the stack's own stone and the dark of its flue: a wide pale cap on every stack was the same
     // white box on every roof of the town)
     if (tier >= 3) for (const k of [0.36, 0.68]) seg(g, [c[0] - w, c[1] - hh * k], [c[0] + w, c[1] - hh * k], 'rgba(58,48,32,.3)', Math.max(0.5, lw * 0.5));
@@ -221,14 +233,20 @@ function house(g, o) {
     poly(g, [[c[0] + w * 0.1, c[1] - hh + w * 0.14], [c[0] + w * 1.14, c[1] - hh + w * 0.14], [c[0] + w * 1.14, c[1] - hh - w * 0.3], [c[0] + w * 0.1, c[1] - hh - w * 0.3]], STONE.shade);
     poly(g, [[c[0] - w * 0.6, c[1] - hh - w * 0.3], [c[0] + w * 0.6, c[1] - hh - w * 0.3], [c[0] + w * 0.6, c[1] - hh - w * 0.52], [c[0] - w * 0.6, c[1] - hh - w * 0.52]], '#2a2018');
   }
+  // ---- a lean-to against the shaded wall of some houses (living/detail/styles.mjs: which, by the house's own number)
+  if (tier >= 2 && o.wall && hasLeanTo(o)) { const slope = leanTo(g, o); courses(g, slope, { tier: Math.min(tier, 2), lw, roof, R }); }
   g.restore();
 }
 
 // ------------------------------------------------------------------ a round tower
-function tower(g, { u, lw, bx, by, rr, ry, top, er, h, cone, roof }) {
+function tower(g, o) {
+  const { u, lw, bx, by, rr, ry, top, er, h, cone, roof, style = null } = o;
   const tier = tierOf(rr * 3.4);
-  if (tier < 2) return;
-  const R = rng(hash32(Math.round(bx), Math.round(by), 3)), H = h * u;
+  // (a tower in its nation's stone and under its nation's top is its silhouette and its value: drawn at every size
+  // — living/detail/styles.mjs. A top that is all the style's own draws its own rows)
+  drumWash(g, o);
+  if (tier < 2) { towerTop(g, o, tier); return; }
+  const R = rng(hash32(Math.round(bx), Math.round(by), 3)), H = h * u, own = !!style && style !== 'cone' && style !== 'needle';
   g.save();
   // courses of blocks: the painter's two bands become rows, faint, and here and there the joint between two blocks.
   // (Every row drawn firmly and every joint in its place made a running bond: the strongest pattern in the town, and
@@ -249,7 +267,7 @@ function tower(g, { u, lw, bx, by, rr, ry, top, er, h, cone, roof }) {
   }
   // (a drum that carries no cone is not a tower one goes into: the stone footing of a watchtower is drawn with the
   // kit's tower too — map/structures.mjs. It has its courses and nothing else: no slit, no door, no roof's rows)
-  if (!(cone > 0)) { g.restore(); return; }
+  if (!(cone > 0) && !style) { g.restore(); return; }
   // the shaded side falls off a little more; a second slit; a door at its foot
   if (tier >= 3) {
     g.fillStyle = 'rgba(40,32,20,.75)'; g.fillRect(bx + rr * 0.32, top + H * 0.56, rr * 0.16, H * 0.14);
@@ -257,18 +275,23 @@ function tower(g, { u, lw, bx, by, rr, ry, top, er, h, cone, roof }) {
     g.fillStyle = '#3d2a16'; g.beginPath(); g.moveTo(bx - dw2, fy); g.lineTo(bx - dw2, fy - dh * 0.7); g.quadraticCurveTo(bx, fy - dh * 1.1, bx + dw2, fy - dh * 0.7); g.lineTo(bx + dw2, fy); g.closePath(); g.fill();
     g.strokeStyle = 'rgba(30,20,10,.8)'; g.lineWidth = Math.max(0.6, lw * 0.7); g.stroke();
   }
-  // the cone's rows
-  const C = cone * u, bands = Math.max(2, Math.min(5, Math.round(C / Math.max(MIN_PITCH * 1.5, er * 0.5))));
-  g.strokeStyle = 'rgba(30,14,8,.26)'; g.lineWidth = Math.max(0.6, lw * 0.6);
-  for (let i = 1; i < bands; i++) { const k = i / bands; g.beginPath(); g.ellipse?.(bx, top - C * k, er * (1 - k), er * (1 - k) * (ry / rr), 0, 0.1, Math.PI - 0.1); g.stroke(); }
-  if (tier >= 3) { g.strokeStyle = 'rgba(30,14,8,.16)'; for (const k of [-0.5, 0.05, 0.55]) { g.beginPath(); g.moveTo(bx + er * k, top + er * (ry / rr) * Math.sqrt(Math.max(0, 1 - k * k))); g.lineTo(bx, top - C); g.stroke(); } }
+  // the cone's rows (the kit's own cone: a top of the style's own has drawn over it)
+  if (cone > 0 && !own) {
+    const C = cone * u, bands = Math.max(2, Math.min(5, Math.round(C / Math.max(MIN_PITCH * 1.5, er * 0.5))));
+    g.strokeStyle = 'rgba(30,14,8,.26)'; g.lineWidth = Math.max(0.6, lw * 0.6);
+    for (let i = 1; i < bands; i++) { const k = i / bands; g.beginPath(); g.ellipse?.(bx, top - C * k, er * (1 - k), er * (1 - k) * (ry / rr), 0, 0.1, Math.PI - 0.1); g.stroke(); }
+    if (tier >= 3) { g.strokeStyle = 'rgba(30,14,8,.16)'; for (const k of [-0.5, 0.05, 0.55]) { g.beginPath(); g.moveTo(bx + er * k, top + er * (ry / rr) * Math.sqrt(Math.max(0, 1 - k * k))); g.lineTo(bx, top - C); g.stroke(); } }
+  }
   g.restore();
+  towerTop(g, o, tier);
 }
 
 // ------------------------------------------------------------------ a keep
-function keep(g, { u, lw, q, a, h }) {
+function keep(g, o) {
+  const { u, lw, q, a, h } = o;
   const tier = tierOf(a * 2 * u);
-  if (tier < 2) return;
+  // (a keep's top in its nation's way, at every size: living/detail/styles.mjs)
+  if (tier < 2) { keepTop(g, o); return; }
   const R = rng(hash32(Math.round(a * 1000), Math.round(h * 1000), 9));
   g.save();
   g.strokeStyle = 'rgba(70,58,36,.2)'; g.lineWidth = Math.max(0.5, lw * 0.55);
@@ -288,10 +311,13 @@ function keep(g, { u, lw, q, a, h }) {
   poly(g, [q(a, -a, 0), q(a, a, 0), q(a, a, zb), q(a, -a, zb)], fade(g, q(a, 0, 0), q(a, 0, zb), 'rgba(26,20,12,.3)', 'rgba(26,20,12,0)'));
   if (tier >= 3) for (const k of [-0.5, 0.5]) poly(g, [q(a * (k - 0.1), a, h * 0.58), q(a * (k + 0.1), a, h * 0.58), q(a * (k + 0.1), a, h * 0.72), q(a * (k - 0.1), a, h * 0.72)], 'rgba(52,40,24,.78)');
   g.restore();
+  keepTop(g, o);
 }
 
 // ------------------------------------------------------------------ a ring fence
-function ring(g, { u, lw, x, y, rx, ry, hh, s, e, n, back, stone }) {
+function ring(g, { u, lw, x, y, rx, ry, hh, s, e, n, back, stone, style = null }) {
+  // (a wall in its nation's stone, at every size: living/detail/styles.mjs)
+  if (style) ringWash(g, { x, y, rx, ry, hh, s, e, stone, style });
   if (u < 60) return;
   g.save();
   if (stone) {
@@ -466,7 +492,9 @@ export const YARD = Object.freeze([
 ]);
 /** The kinds of furniture a yard has. */
 export const FURNITURE = Object.freeze({ bench, rail, bush, stump });
-function village({ g, K, u, lw, add, tier }) {
+function village({ g, K, u, lw, add, tier, r, roof }, { gates = true } = {}) {
+  // (a walled town's gate stands between two towers, at every size: living/detail/styles.mjs)
+  if (gates) gateTowers({ K, add, tier, r, roof });
   if (u < 100) return;
   for (const [kind, gx, gy] of YARD[tier] ?? []) add(gy, () => FURNITURE[kind](g, K, u, lw, gx, gy));
 }
@@ -494,23 +522,48 @@ export const STRUCTURE_FROM = 80;
 function structure(kind, g, o) {
   const { u, lw } = o;
   if (!(u >= STRUCTURE_FROM) || !g?.save) return;
-  const thin = Math.max(0.5, lw * 0.5), dark = 'rgba(46,30,14,.34)', light = 'rgba(255,236,196,.3)';
+  // (strokes a pixel wide and a third opaque were drawn first: on the board, at the closest view, the third and the
+  // fourth check of the photographs saw no difference from the thing without them. A plank's joint, a roof's row and
+  // a rail are drawn to be seen: from 0.8 px, at half strength and more)
+  const thin = Math.max(0.8, lw * 0.6), mid = Math.max(1, lw * 0.9), dark = 'rgba(46,30,14,.5)', light = 'rgba(255,236,196,.5)';
   g.save();
   g.lineCap = 'butt';
   if (kind === 'tower') {
     const { P, legs, top, s, r0, z0, apex } = o;
-    // the light along the two legs that face it; the planks of the platform; the rows of the roof's two faces
+    // the light along the two legs that face it; the boards of the lookout's two walls that show, dark under its
+    // eave; the planks of the platform; the rows of the roof's two faces, each a light band over a dark line
     for (const i of [0, 3]) { const [b, t] = legs[i]; seg(g, [b[0] - lw * 0.7, b[1]], [t[0] - lw * 0.7, t[1]], light, thin); }
+    if (z0 > top) {
+      for (let i = 1; i < 5; i++) { const k = -1 + (2 * i) / 5; seg(g, P(s * k, s, top), P(s * k, s, z0), dark, thin); seg(g, P(s, -s * k, top), P(s, -s * k, z0), 'rgba(30,20,10,.56)', thin); }
+      const ze = top + (z0 - top) * 0.74;
+      poly(g, [P(-s, s, ze), P(s, s, ze), P(s, s, z0), P(-s, s, z0)], 'rgba(40,26,12,.26)');
+      poly(g, [P(s, -s, ze), P(s, s, ze), P(s, s, z0), P(s, -s, z0)], 'rgba(24,14,6,.3)');
+    }
     for (const k of [-0.5, 0, 0.5]) seg(g, P(s * k, -s, top), P(s * k, s, top), dark, thin);
-    for (const [e0, e1, c] of [[P(-r0, r0, z0), P(r0, r0, z0), 'rgba(24,12,6,.2)'], [P(r0, -r0, z0), P(r0, r0, z0), 'rgba(24,12,6,.26)']]) {
-      for (const k of [0.36, 0.68]) seg(g, mix(e0, apex, k), mix(e1, apex, k), c, thin);
+    for (const [e0, e1, c, hi] of [[P(-r0, r0, z0), P(r0, r0, z0), 'rgba(24,12,6,.42)', 'rgba(255,244,214,.3)'], [P(r0, -r0, z0), P(r0, r0, z0), 'rgba(24,12,6,.5)', 'rgba(255,244,214,.14)']]) {
+      for (const k of [0.26, 0.5, 0.74]) {
+        seg(g, mix(e0, apex, k), mix(e1, apex, k), c, mid);
+        seg(g, mix(e0, apex, k + 0.05), mix(e1, apex, k + 0.05), hi, thin);
+      }
     }
   } else if (kind === 'palisade') {
     const { stakes, gate } = o;
-    // each stake: the light on its left edge, a line of its grain; the gate's planks and the studs of its band
-    for (const [px, py, h, w] of stakes ?? []) {
+    // each stake: the light on its left edge, a line of its grain; the rail that binds them, two thirds up; the gate's
+    // planks and the studs of its band
+    const list = stakes ?? [];
+    for (const [px, py, h, w] of list) {
       seg(g, [px - w + lw * 0.8, py - h * 0.08], [px - w + lw * 0.8, py - h * 0.96], light, thin);
-      seg(g, [px - w * 0.2, py - h * 0.12], [px - w * 0.2, py - h * 0.86], 'rgba(46,30,14,.22)', thin);
+      seg(g, [px - w * 0.2, py - h * 0.12], [px - w * 0.2, py - h * 0.86], 'rgba(46,30,14,.4)', thin);
+    }
+    // (the rail at one height above the ground along the whole fence — the stakes are of unlike heights, and a rail
+    // at a share of each stake's own height ran zigzag: a garland)
+    const hr = list.length ? (list.reduce((n, st) => n + st[2], 0) / list.length) * 0.58 : 0;
+    for (let i = 1; i < list.length; i++) {
+      const [x0, y0, , w0] = list[i - 1], [x1, y1] = list[i];
+      // (only between stakes that stand side by side: the gate's gap is not railed across)
+      if (Math.abs(x1 - x0) > w0 * 3.2) continue;
+      seg(g, [x0, y0 - hr], [x1, y1 - hr], 'rgba(40,26,12,.56)', mid);
+      seg(g, [x0, y0 - hr - mid], [x1, y1 - hr - mid], 'rgba(240,214,170,.34)', thin);
     }
     if (gate?.length === 5) {
       const [x0, y0, x1, y1, gh] = gate;
@@ -526,8 +579,8 @@ function structure(kind, g, o) {
       for (let j = 0; j < 7; j++) {
         const k = -1 + (2 * (j + (row % 2 ? 0.5 : 0.1))) / 7;
         if (k > 0.96) continue;
-        seg(g, Q(half * k, half, z0), Q(half * k, half, z1), 'rgba(70,58,36,.2)', thin);
-        seg(g, Q(half, -half * k, z0), Q(half, -half * k, z1), 'rgba(40,32,20,.24)', thin);
+        seg(g, Q(half * k, half, z0), Q(half * k, half, z1), 'rgba(70,58,36,.36)', thin);
+        seg(g, Q(half, -half * k, z0), Q(half, -half * k, z1), 'rgba(40,32,20,.42)', thin);
       }
     });
   }
@@ -566,10 +619,17 @@ const STRUCTURE_GEOMETRY = Object.freeze({
 });
 
 /** The set of painters the village painter calls (map/village.mjs `setVillageDetail`). */
+// (`begin`, `end`, `shape`, `forms`, `gate`: the ways of building — living/detail/styles.mjs. A house of a form the
+// kit has not is painted there and then finished here as every house is)
 export const TOWN_DETAIL = Object.freeze({
   house: (g, o) => onDevice(g, o, { q: 'f', near: 'pp' }, house),
   tower: (g, o) => onDevice(g, o, { bx: 'n', by: 'n', rr: 'n', ry: 'n', top: 'n', er: 'n' }, tower),
   keep: (g, o) => onDevice(g, o, { q: 'f' }, keep),
-  ring, ground, field, stall, hay, well, tree, village, annex,
+  ring, ground, field, stall, hay, well, tree, village: o => village(o), annex,
   structure: (kind, g, o) => onDevice(g, o, STRUCTURE_GEOMETRY[kind] ?? {}, (c, geometry) => structure(kind, c, geometry)),
+  begin, end, shape,
+  forms: Object.freeze({ house: (g, o) => { if (o.form !== 'hip') return false; const made = hipHouse(g, o); house(g, { ...o, ...made }); return true; } }),
+  gate: gateSpan,
 });
+/** The same without the nations' ways of building: every village the kit's one village, drawn finely (`?items=0`, for looking at one against the other). */
+export const TOWN_DETAIL_PLAIN = Object.freeze({ ...TOWN_DETAIL, village: o => village(o, { gates: false }), begin: undefined, end: undefined, shape: undefined, forms: undefined, gate: undefined });

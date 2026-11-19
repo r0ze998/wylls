@@ -57,8 +57,13 @@ test('the scatter is left off every tile that carries a picture of a record, and
   const vacant = tile(2, 2, 'grassland', { site: 3 });
   assert.equal(takesScatter(vacant), true);
   const round = scatterOf(vacant);
-  assert.ok(round.length >= 4, `${round.length} things round a site nobody holds`);
+  // (the sward only — the ground's own fine marks —, and it keeps the ring of stones clear. No thing lies on such a
+  // tile: between the ring's hole and the clear band of a border only a strip along the tile's edge was left, and
+  // the sprigs in it were a row — "planted hedgerows", the fifth check of the photographs)
+  assert.ok(round.length >= 4, `${round.length} marks of the sward round a site nobody holds`);
   for (const it of round) assert.ok(Math.hypot(it.x - vacant.x, (it.y - vacant.y) / FLATTEN) >= CLEAR.site * RADIUS - 1e-9, 'its ring of stones is kept clear');
+  assert.equal(thingsOf(vacant).length, 0, 'no thing on a site nobody holds');
+  assert.ok(thingsOf(tile(2, 2, 'grassland')).length > 0, 'the same tile without a site has its things');
   // not surveyed (the chart): nothing. The fringe of the survey is painted land that fades into the chart's paper:
   // nothing there either (a tuft on it stood on the paper: the second and the third check of the photographs)
   assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1 })), false);
@@ -364,7 +369,8 @@ test('the second pass lays one copy a thing at whole pixels, only where the bitm
     assert.equal(landOver({ ...ctxAt(4.4), canvas: null }, tiles, { made: 2 }), 0);
     assert.equal(landOver(null, tiles), 0);
     // at rest, shown more than twice as large as it was made: the things of the one tile in sight, in the picture
-    const c = ctxAt(4.4), want = scatterOf(tiles[0]), sheet = sheetFor(4.4);
+    // (no neighbour's land is known here, so a patch thins toward every edge of the hex: `same` false)
+    const c = ctxAt(4.4), want = scatterOf(tiles[0], { same: () => false }), sheet = sheetFor(4.4);
     assert.equal(landOver(c, tiles, { made: 2 }), want.length);
     assert.equal(c.drawn.length, want.length);
     c.drawn.forEach(([cv, sx, sy, sw, sh, dx, dy, dw, dh], i) => {
@@ -380,6 +386,13 @@ test('the second pass lays one copy a thing at whole pixels, only where the bitm
     assert.equal(sheet.rows.length, KINDS.length);
     KINDS.forEach((kind, k) => { const [l, u, r, d] = CELL[kind]; assert.equal(sheet.rows[k].w, Math.ceil((l + r) * 4.4) + 2); assert.equal(sheet.rows[k].h, Math.ceil((u + d) * 4.4) + 2); });
     assert.equal(sheetFor(4.4), sheet, 'kept');
+    // a tile the caller says is bare (something stands on it that the tile does not carry: a province's keep) has
+    // no scatter; the tiles beside it keep theirs
+    // (the tile to the left: inside this picture, as the first is)
+    const b = ctxAt(4.4), beside = tile(-1, 0, 'grassland'), wantBeside = scatterOf(beside, { same: () => false });
+    assert.ok(wantBeside.length > 0);
+    assert.equal(landOver(b, [tiles[0], beside], { made: 2, bare: t => t === tiles[0] }), wantBeside.length);
+    assert.equal(landOver(ctxAt(4.4), [tiles[0]], { made: 2, bare: () => true }), 0);
     // a tile of fields in sight has its plants, and no scatter
     const field = tile(0, 0, 'plains'), use = new Map([['0,0', { list: [{ t: field, kind: 'field', seed: 77 }] }]]);
     const f = ctxAt(4.4);
@@ -510,7 +523,8 @@ test('a stall\'s counter is bare: its posts and planks are drawn, nothing is lai
 });
 
 test('the detail names only what the village painter draws, and draws nothing where a thing is too small', () => {
-  assert.deepEqual(Object.keys(TOWN_DETAIL).sort(), ['annex', 'field', 'ground', 'hay', 'house', 'keep', 'ring', 'stall', 'structure', 'tower', 'tree', 'village', 'well']);
+  // (`begin`, `end`, `shape`, `forms`, `gate`: the nations' ways of building — held in web-frontier-living-styles.test.mjs)
+  assert.deepEqual(Object.keys(TOWN_DETAIL).sort(), ['annex', 'begin', 'end', 'field', 'forms', 'gate', 'ground', 'hay', 'house', 'keep', 'ring', 'shape', 'stall', 'structure', 'tower', 'tree', 'village', 'well']);
   // a recorder that fails the test if anything is drawn (asking the context how it is scaled draws nothing: a painter
   // asks, to know a thing's size on screen where it is painted straight onto the board)
   const quiet = new Proxy({}, { get: (t, k) => (k === 'save' || k === 'restore' ? () => {} : k === 'getTransform' ? () => undefined : () => { throw new Error(`drew ${String(k)}`); }) });
