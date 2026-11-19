@@ -14,6 +14,7 @@
   h2 { font-size: 21px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
   h3 { font-size: 17px; margin: 26px 0 8px; }
   p { margin: 8px 0; }
+  a { color: inherit; }
   .lead { color: var(--soft); margin: 0 0 18px; }
   .box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
   .ask { border-left: 4px solid var(--accent); }
@@ -37,12 +38,17 @@
 <body>
 <main>
 <h1>生きた文明の地図 — 節目①</h1>
-<p class="lead">2026-11-19。作業ブランチ <code>design/living-map</code>（push・マージはしていません）。ここに書いた状態は、すべて「実装済み・検証待ち」です。</p>
+<p class="lead">2026-11-19。作業用の枝 <code>design/living-map</code> の中だけにあります（本線にも外にも出していません）。ここに書いた状態は、すべて「実装済み・検証待ち」です。作った本人（Claude Code）が確かめただけで、別の検証役（Codex）の確認はまだ、という意味です。今回足した部分（このページでは「生きた層」と呼びます）は、この見本でスイッチを入れたときだけ動きます。いまのゲームは変わっていません。</p>
+
+<div class="box no">
+  <b>このページのあとの依頼について</b>
+  <p>このページは 2026-11-19 朝の時点のものです。そのあと「タイルと建物のディテールを上げる。プレイヤーも違和感なく置く」という依頼を受け、その作業を続けています。下の写真は、その作業に入る前の状態です。</p>
+</div>
 
 <div class="box ask">
   <b>お願いしたいこと</b>
   <ol>
-    <li>見本の世界を 2 分ほど触って、2026-10-09 の評価（「遊びたくなる演出が何もない」）が動いたかどうかを教えてください。動いていなければ、見本を作り直します。</li>
+    <li>見本の世界を 2 分半ほど触って（進軍の到着まで。建物の完成まで見るなら 6 分）、2026-10-09 の評価（「遊びたくなる演出が何もない」）が動いたかどうかを教えてください。動いていなければ、見本を作り直します。</li>
     <li>下の「判断してほしい点」に答えてください。</li>
     <li>下の「了承が要ること」3 つに、可否をください。</li>
   </ol>
@@ -51,21 +57,21 @@
 <h2>1. 見本の開き方</h2>
 <div class="box">
   <p>アプリの右のブラウザ（または自分のブラウザ）で <code>http://127.0.0.1:41766/</code>（入口）を開き、「見本の世界を開く」を押します。開いた瞬間に世界の時計が動き始めます。</p>
-  <p class="small">（入口のリンクは、立ち上げごとの新しい番地 <code>lm-….localhost</code> で世界を開きます。前回の記録がブラウザに残っていても混ざらず、音も既定のままです。そのリンクが開けないブラウザ用に、入口に 2 つ目のリンク「この番地のまま開く」があります。こちらは確認の作業中に音を消してあります。）</p>
-  <p class="small">開幕をもう一度見たいときは、言ってください。世界を立ち上げ直します（時計は、最初に開いたときから進み続けます）。</p>
+  <p class="small">入口のボタンは、立ち上げごとの新しい番地（<code>lm-….localhost</code>）で世界を開きます。前回の記録がブラウザに残っていても混ざらず、音は最初から出る設定です。ボタンで開けないときは、入口の 2 つ目のリンク「この番地のまま開く」を使ってください。こちらは確認中に音を消したままなので、右上のスピーカーを押すと出ます。</p>
+  <p class="small">うまく開かないとき：見本のサーバーが動いている必要があります（このページの写真も、サーバー経由で開いたときだけ出ます）。地図が赤い平らな絵になったら、ブラウザの表示を前に出して読み直してください。開幕をもう一度見たいときは、言ってください。世界を立ち上げ直します（時計は、最初に開いたときから進み続けます）。</p>
   <ul>
     <li>時計は 20 倍速です（1 ターン＝30 秒）。画面の左上と下に「見本の世界」「見本の再生」と出ます。</li>
-    <li>村の命令は台本が入れます。鍵は作らず、署名もしません。地図を動かす・寄る・引く・選ぶことはできます。</li>
+    <li>町の命令は台本が入れます。鍵は作らず、署名もしません。地図を動かす・寄る・引く・選ぶことはできます。</li>
     <li>音は、地図を一度押したあとから出ます（工房の槌と火、足場の木槌、荷車の車輪。右上のスピーカーで消せます）。音は、こちらでは鳴った回数でしか確かめていません。耳で聞いた感想をください。</li>
   </ul>
   <div class="scroll">
   <table>
     <tr><th>開いてから</th><th>起きること</th></tr>
-    <tr><td>〜28 秒</td><td>留守のあいだの戦いを、ページが自動で再生します（これは前からある部分です）</td></tr>
+    <tr><td>〜28 秒</td><td>留守のあいだの戦いを、ページが自動で再生します。前からある部分で、同じ戦いが 2 回続けて流れます（前からある不具合）。今回の作業はこのあとからです</td></tr>
     <tr><td>32 秒</td><td>農場を建て始める（町の左に足場と働き手）</td></tr>
-    <tr><td>38 秒</td><td>ターンが変わる。町の上に、終わったターンに作った分（「ターン 43」の見出しと、食料・木材・石・金）が出る</td></tr>
-    <tr><td>44 秒</td><td>槍兵 300 を訓練する（兵が 1 人、門から入る）</td></tr>
-    <tr><td>50 秒</td><td>軍を編成する（町の横に軍。次のターンに整列）</td></tr>
+    <tr><td>38 秒</td><td>ターンが変わる。町の上に、終わったターンに作った分（「ターン 43」の見出しと、食料・木材・石材・鉱石の増えた数）が出る</td></tr>
+    <tr><td>44 秒</td><td>槍兵 300 を訓練する（兵が 1 人、門から入る。この動きは、こちらでは写真に撮れていません）</td></tr>
+    <tr><td>50 秒</td><td>軍を編成する（町の横に軍。足もとの輪がターンの終わりまで埋まる。輪は、こちらでは画面で確かめきれていません）</td></tr>
     <tr><td>1 分 20 秒ごろ</td><td>進軍の出発。道の先に封蝋が降り、隊列が歩き出す。行軍のあいだ、隊列の上に「槍兵 600」</td></tr>
     <tr><td>2 分 8 秒</td><td>到着。封が開く。このころ、門の前にシンダーの軍 200 が立つ（歯つきの輪と「来襲の恐れ」）</td></tr>
     <tr><td>そのあと</td><td>約 9 ターン（4 分半）ごとに進軍。荷車は道を進み続け、6 分ごろ農場が完成します</td></tr>
@@ -74,80 +80,87 @@
 </div>
 
 <h2>2. 変更前と後（止まった絵）</h2>
-<p>写真は 1440×900 の画面を 800×500 に縮めたものです。動き・音・光の移り変わりは写っていません。</p>
+<p>写真は 1440×900 の画面を 800×500 に縮めたものです。動き・音・光の移り変わりは写っていません。写真は小さく表示されます。押すと、その写真だけが別のタブで開きます。</p>
 <div class="row">
-  <figure><img src="shots/round2/01-before-default.jpg" alt="変更前のいつもの距離の地図"><figcaption><b>前</b>：いつもの距離（別の時点）。何を建てているか、荷車が何をどこへ運ぶか、工房が動いているかは、地図からは読めない</figcaption></figure>
-  <figure><img src="shots/round3/40-default-zoom1.15.jpg" alt="変更後のいつもの距離の地図"><figcaption><b>後</b>：いつもの距離。札は、建設中の 1 枚だけ（「伐採場 · ターン 85 に完成」）。足場と働き手、門の左に控えの兵、動いている工房の煙</figcaption></figure>
+  <figure><a href="shots/round2/01-before-default.jpg" target="_blank" rel="noopener"><img src="shots/round2/01-before-default.jpg" alt="変更前のいつもの距離の地図"></a><figcaption><b>前</b>：いつもの距離（別の時点）。何を建てているか、荷車が何をどこへ運ぶか、工房が動いているかは、地図からは読めない</figcaption></figure>
+  <figure><a href="shots/round3/40-default-zoom1.15.jpg" target="_blank" rel="noopener"><img src="shots/round3/40-default-zoom1.15.jpg" alt="変更後のいつもの距離の地図"></a><figcaption><b>後</b>：いつもの距離。札は、建設中の 1 枚だけ（「伐採場 · ターン 85 に完成」）。足場（槌の印）、門の左に控えの兵、動いている工房の煙</figcaption></figure>
 </div>
 <div class="row">
-  <figure><img src="shots/round2/02-before-village-x1.8.jpg" alt="変更前の町の拡大"><figcaption><b>前</b>：町のまわり（1.8 倍に拡大）</figcaption></figure>
-  <figure><img src="shots/round3/41-default-x1.8.jpg" alt="変更後の町の拡大"><figcaption><b>後</b>：同じ場所（1.8 倍に拡大）。3 周目の批評で「札が主役になっている」と言われ、いつもの距離の札を減らしました。3 周目に見せた版は <code>shots/round3/02</code></figcaption></figure>
+  <figure><a href="shots/round2/02-before-village-x1.8.jpg" target="_blank" rel="noopener"><img src="shots/round2/02-before-village-x1.8.jpg" alt="変更前の町の拡大"></a><figcaption><b>前</b>：町のまわり（寄った距離を拡大。右の写真より町が大きく写っています）</figcaption></figure>
+  <figure><a href="shots/round3/41-default-x1.8.jpg" target="_blank" rel="noopener"><img src="shots/round3/41-default-x1.8.jpg" alt="変更後の町の拡大"></a><figcaption><b>後</b>：同じ町（いつもの距離を 1.8 倍に拡大）。3 周目の批評で「札が主役になっている」と言われ、いつもの距離の札を減らしました。3 周目に見せた版は <a href="shots/round3/02-default-view-x1.8.jpg" target="_blank" rel="noopener">この写真</a></figcaption></figure>
 </div>
 <div class="row">
-  <figure><img src="shots/round3/42-close-zoom2.2.jpg" alt="いちばん寄った町"><figcaption><b>寄ると</b>：控えの内訳「控え 槍兵 1,370・斥候 100」、次の建物「次：石切り場」（杭と縄だけの区画）、工房の速さ「工房 · 兵器 +4/時」</figcaption></figure>
-  <figure><img src="shots/round3/53-cart-x2.jpg" alt="荷車と札"><figcaption><b>荷車</b>（2 倍に拡大）：道の上を時計どおりに進む。「木材 300 → 貯蔵庫 · ターン 98 に到着」。足場の札は、完成するターンに入ると残りの分と秒「石切り場 4:18」</figcaption></figure>
+  <figure><a href="shots/round3/42-close-zoom2.2.jpg" target="_blank" rel="noopener"><img src="shots/round3/42-close-zoom2.2.jpg" alt="いちばん寄った町"></a><figcaption><b>寄ると</b>（字は小さいので、押して開いてください）：控えの内訳「控え 槍兵 1,370・斥候 100」、次に建てる場所（杭と縄だけ）と「次：石切り場」、工房の速さ「工房 · 兵器 +4/時」</figcaption></figure>
+  <figure><a href="shots/round3/53-cart-x2.jpg" target="_blank" rel="noopener"><img src="shots/round3/53-cart-x2.jpg" alt="荷車と札"></a><figcaption><b>荷車</b>（2 倍に拡大。荷車は右上の隅、札は中央上で、この写真では離れて写っています）：道の上を時計どおりに進む。札「木材 300 → 貯蔵庫 · ターン 98 に到着」。建設中の札は、完成するターンになると残り時間に変わります（「石切り場 4:18」＝あと 4 分 18 秒）</figcaption></figure>
 </div>
 
-<h2>3. 瞬間（連続写真）</h2>
+<h2>3. 瞬間（写真）</h2>
+<div class="box no">
+  <b>この章と 4 章の写真について</b>
+  <p>ターンの帯（05）、到着（13・15）、建物の完成（17〜19、33〜36）、4 章の工房（23・25・26）は、<b>3 周目の直しの前</b>に撮った写真です。そこに写っている札の多さ、駒ごとの控えの札、門の下の危険の札、小数のままのターンの数は古いものです。いまの姿は、2 章の写真と、この章の 46（ターンの数）、4 章の 38（危険）のとおりです。</p>
+  <p>また、並べた写真は、同じ出来事の連続とは限りません（別のターン、別の進軍、別の建物の写真を含みます）。</p>
+</div>
 <h3>ターンの変わり目</h3>
-<p>終わったターンのあいだに、自分の町の蓄えが実際に増えた分です（規則では蓄えは 1 秒ごとに増えます。運ぶ絵は描いていません）。</p>
+<p>ターンが変わると、終わったターンのあいだに自分の町の蓄えが増えた数が出ます。蓄えは 1 秒ごとに少しずつ増えていて、変わり目にまとめて届くわけではないので、荷が運ばれる絵は描いていません。数は、町の記録から規則と同じ計算で出した蓄えを 1 秒ごとに見て、その差を取ったものです（上の資源バーの見積もりは使っていません）。</p>
 <div class="row">
-  <figure><img src="shots/round3/05-turn-a-0.4s.jpg" alt="ターンの変わり目 0.4 秒後"><figcaption>0.4 秒後：光の輪とターンの帯（前からある部分）</figcaption></figure>
-  <figure><img src="shots/round3/46-turn-block-default.jpg" alt="ターンの変わり目 3.3 秒後"><figcaption>3.3 秒後：帯が消えてから、町の名札の場所に「ターン 81」の見出しと、食料 +14・木材 +8・石 +6・金 +3。作った建物がきらめく。3 秒弱で消える</figcaption></figure>
+  <figure><a href="shots/round3/05-turn-a-0.4s.jpg" target="_blank" rel="noopener"><img src="shots/round3/05-turn-a-0.4s.jpg" alt="ターンの変わり目 0.4 秒後"></a><figcaption>0.4 秒後：光の輪とターンの帯（前からある部分。直す前の版の写真）</figcaption></figure>
+  <figure><a href="shots/round3/46-turn-block-default.jpg" target="_blank" rel="noopener"><img src="shots/round3/46-turn-block-default.jpg" alt="ターンの変わり目 3.3 秒後"></a><figcaption>3.3 秒後（別のターンで撮影）：帯が消えてから、町の名札の場所に「ターン 81」の見出しと、食料 +14・木材 +8・石材 +6・鉱石 +3。作った建物が 1 回きらめきます（写真には写っていません）。3 秒弱で消える</figcaption></figure>
 </div>
 <h3>進軍の出発（封をする）</h3>
 <div class="row three">
-  <figure><img src="shots/round3/47-depart-a-0.6s.jpg" alt="出発 0.6 秒後"><figcaption>道の先に封蝋が降りる（行き先は自分にだけ見える）</figcaption></figure>
-  <figure><img src="shots/round3/49-depart-c-3.2s.jpg" alt="出発 3.2 秒後"><figcaption>隊列が道を歩き出す。札「ターン 47 に到着・あなたにだけ見えます」（前からある札）</figcaption></figure>
-  <figure><img src="shots/round3/51-march-who-x2.jpg" alt="出発 5.8 秒後の拡大"><figcaption>（2 倍に拡大）行軍のあいだ、隊列から線でつないで「槍兵 600」。誰が何人歩いているか</figcaption></figure>
+  <figure><a href="shots/round3/47-depart-a-0.6s.jpg" target="_blank" rel="noopener"><img src="shots/round3/47-depart-a-0.6s.jpg" alt="出発 0.6 秒後"></a><figcaption>道の先に封蝋が降りる（行き先は自分にだけ見える）。前からある札「ターン 47 に到着・あなたにだけ見えます」が、封蝋に半分かかっています</figcaption></figure>
+  <figure><a href="shots/round3/49-depart-c-3.2s.jpg" target="_blank" rel="noopener"><img src="shots/round3/49-depart-c-3.2s.jpg" alt="出発 3.2 秒後"></a><figcaption>隊列が歩き出す（町の家並みの上の、暗い駒 2 つ。この大きさでは見分けにくい）。札が封蝋を隠しています</figcaption></figure>
+  <figure><a href="shots/round3/51-march-who-x2.jpg" target="_blank" rel="noopener"><img src="shots/round3/51-march-who-x2.jpg" alt="出発 5.8 秒後の拡大"></a><figcaption>（2 倍に拡大）行軍のあいだ、隊列から線でつないで「槍兵 600」。誰が何人歩いているか</figcaption></figure>
 </div>
-<p class="small">封蝋と隊列の演出は前からあります（自分で命じた進軍に出る）。見本の世界では鳴っていなかったので、鳴るようにしました。「槍兵 600」の札は今回足しました。</p>
+<p class="small">封蝋と隊列の演出は前からあります（自分で命じた進軍に出る）。見本の世界では出ていなかったので、出るようにしました。「槍兵 600」の札は今回足しました。</p>
 <h3>到着（封が開く）</h3>
 <div class="row">
-  <figure><img src="shots/round3/13-arrive-a-0.4s.jpg" alt="到着 0.4 秒後"><figcaption>ターンが変わる。「到着・開封を待っています」</figcaption></figure>
-  <figure><img src="shots/round3/15-arrive-c-5.3s.jpg" alt="到着 5.3 秒後"><figcaption>「開封されました」。軍が着いたマスに立つ</figcaption></figure>
+  <figure><a href="shots/round3/13-arrive-a-0.4s.jpg" target="_blank" rel="noopener"><img src="shots/round3/13-arrive-a-0.4s.jpg" alt="到着 0.4 秒後"></a><figcaption>（別の進軍。ターン 61 の到着。直す前の版）ターンが変わる。「到着・開封を待っています」</figcaption></figure>
+  <figure><a href="shots/round3/15-arrive-c-5.3s.jpg" target="_blank" rel="noopener"><img src="shots/round3/15-arrive-c-5.3s.jpg" alt="到着 5.3 秒後"></a><figcaption>（直す前の版）「開封されました」。軍が着いたマスに立つ</figcaption></figure>
 </div>
 <p class="small">到着と開封は、前からある部分のままです。点検役は「封が開く瞬間を、この遊びの見せ場に」を、次に効く直しの 1 番に挙げています。</p>
 <h3>建物の完成</h3>
 <div class="row three">
-  <figure><img src="shots/round3/17-built-a-before.jpg" alt="完成の 16 秒前"><figcaption>完成の少し前：「石切り場 5:24」。上は荷車の到着「到着 · 鉱石 200」</figcaption></figure>
-  <figure><img src="shots/round3/18-built-b-0.2s.jpg" alt="完成 0.2 秒後"><figcaption>完成：町が光る。まわりの札は下がる</figcaption></figure>
-  <figure><img src="shots/round3/19-built-c-0.65s.jpg" alt="完成 0.65 秒後"><figcaption>「石切り場が完成」</figcaption></figure>
+  <figure><a href="shots/round3/17-built-a-before.jpg" target="_blank" rel="noopener"><img src="shots/round3/17-built-a-before.jpg" alt="完成の 16 秒前"></a><figcaption>（直す前の版）完成の少し前：「石切り場 5:24」。上は荷車の到着「到着 · 鉱石 200」</figcaption></figure>
+  <figure><a href="shots/round3/18-built-b-0.2s.jpg" target="_blank" rel="noopener"><img src="shots/round3/18-built-b-0.2s.jpg" alt="完成 0.2 秒後"></a><figcaption>完成：町が光る。まわりの札は下がる</figcaption></figure>
+  <figure><a href="shots/round3/19-built-c-0.65s.jpg" target="_blank" rel="noopener"><img src="shots/round3/19-built-c-0.65s.jpg" alt="完成 0.65 秒後"></a><figcaption>「石切り場が完成」</figcaption></figure>
 </div>
 <div class="row three">
-  <figure><img src="shots/round3/33-yard-alone-x2-a-0.26s.jpg" alt="足場の土ぼこり"><figcaption>（拡大）足場のあった場所に土ぼこり</figcaption></figure>
-  <figure><img src="shots/round3/35-yard-alone-x2-c-1.16s.jpg" alt="建物への光"><figcaption>（拡大）そこから建物そのものへ光が飛ぶ</figcaption></figure>
-  <figure><img src="shots/round3/36-yard-alone-x2-d-1.5s.jpg" alt="建物が光る"><figcaption>（拡大）完成した建物が 1 回光る</figcaption></figure>
+  <figure><a href="shots/round3/33-yard-alone-x2-a-0.26s.jpg" target="_blank" rel="noopener"><img src="shots/round3/33-yard-alone-x2-a-0.26s.jpg" alt="足場の土ぼこり"></a><figcaption>（別の建物の完成。ターン 115。拡大）足場の足もとに土ぼこり（木の枠は、次の建物のために残ります）</figcaption></figure>
+  <figure><a href="shots/round3/35-yard-alone-x2-c-1.16s.jpg" target="_blank" rel="noopener"><img src="shots/round3/35-yard-alone-x2-c-1.16s.jpg" alt="建物に着いた光"></a><figcaption>（拡大）足場から飛んだ光が建物に着いて、輪になる</figcaption></figure>
+  <figure><a href="shots/round3/36-yard-alone-x2-d-1.5s.jpg" target="_blank" rel="noopener"><img src="shots/round3/36-yard-alone-x2-d-1.5s.jpg" alt="建物が光る"></a><figcaption>（拡大）完成した建物が 1 回光る</figcaption></figure>
 </div>
 
-<h2>4. 状態（見れば分かるようにしたもの）</h2>
+<h2>4. 状態（絵でも出すようにしたもの）</h2>
 <div class="row three">
-  <figure><img src="shots/round3/23-forge-full-x2.jpg" alt="全速の工房"><figcaption><b>工房（全速）</b>：火と高い煙。「工房 · 兵器 +4/時」</figcaption></figure>
-  <figure><img src="shots/round3/25-forge-short-x2.jpg" alt="鉱石不足の工房"><figcaption><b>鉱石不足</b>：黄色の印、細い煙。「鉱石不足で速さ 75%」</figcaption></figure>
-  <figure><img src="shots/round3/26-forge-cold-x2.jpg" alt="止まった工房"><figcaption><b>停止</b>：赤い印、火も煙も無い。「鉱石がなく停止中」</figcaption></figure>
+  <figure><a href="shots/round3/23-forge-full-x2.jpg" target="_blank" rel="noopener"><img src="shots/round3/23-forge-full-x2.jpg" alt="全速の工房"></a><figcaption><b>工房（全速）</b>（2 倍に拡大）：火と高い煙。「工房 · 兵器 +4/時」</figcaption></figure>
+  <figure><a href="shots/round3/25-forge-short-x2.jpg" target="_blank" rel="noopener"><img src="shots/round3/25-forge-short-x2.jpg" alt="鉱石不足の工房"></a><figcaption><b>鉱石不足</b>（2 倍に拡大）：黄色の印、細い煙。「鉱石不足で速さ 75%」</figcaption></figure>
+  <figure><a href="shots/round3/26-forge-cold-x2.jpg" target="_blank" rel="noopener"><img src="shots/round3/26-forge-cold-x2.jpg" alt="止まった工房"></a><figcaption><b>停止</b>（2 倍に拡大）：赤い印、火も煙も無い。「鉱石がなく停止中」</figcaption></figure>
 </div>
+<p class="small">不足と停止は、鉱石を減らした別の見本で撮りました。いまの見本で見られるのは全速だけです。右端の切れた箱は、前からある知らせです。</p>
 <div class="row">
-  <figure><img src="shots/round3/38-default-x1.8-threat.jpg" alt="門前の危険"><figcaption><b>門前の危険</b>（1.8 倍に拡大）：戦争中の国の軍が町の隣にいると、足もとにその国の色の歯つきの輪、横に赤い三角と「来襲の恐れ · シンダー 200」</figcaption></figure>
-  <figure><img src="shots/round3/44-mid-zoom0.42-x2.4.jpg" alt="引いた絵"><figcaption><b>引いた絵</b>（2.4 倍に拡大）：建設の印と工房の灯り。荷車が道にいれば、道とターンの目盛り。<b>軍の数は出していません</b>（7 章）</figcaption></figure>
+  <figure><a href="shots/round3/38-default-x1.8-threat.jpg" target="_blank" rel="noopener"><img src="shots/round3/38-default-x1.8-threat.jpg" alt="門前の危険"></a><figcaption><b>門前の危険</b>（1.8 倍に拡大）：戦争中の国の軍が町の隣にいると、足もとにその国の色の歯つきの輪、横に赤い三角と「来襲の恐れ · シンダー 200」</figcaption></figure>
+  <figure><a href="shots/round3/44-mid-zoom0.42-x2.4.jpg" target="_blank" rel="noopener"><img src="shots/round3/44-mid-zoom0.42-x2.4.jpg" alt="引いた絵"></a><figcaption><b>引いた絵</b>（2.4 倍に拡大）：建設の印と工房の灯り。この写真に荷車はいません（いれば、道とターンの目盛りが出ます）。<b>軍の数は出していません</b>（7 章）</figcaption></figure>
 </div>
 
 <h2>5. 批評 3 周の要約</h2>
-<p>批評は毎回、実装していない独立の点検役が、写真だけを見て行いました。全文は <code>CRITIQUE.ja.md</code> にあります。</p>
+<p>批評は毎回、実装していない独立の点検役が行いました。点検役は人ではなく、別に立てた AI です。動く画面は見ず、写真と、写真ごとの事実だけの説明を見ています。全文は <a href="CRITIQUE.ja.md" target="_blank" rel="noopener"><code>CRITIQUE.ja.md</code></a> にあります。</p>
 <div class="scroll">
 <table>
   <tr><th>周</th><th>点検役の判定</th><th>そのあと直したこと</th></tr>
-  <tr><td>1</td><td>事実は出ているが、何の数か・誰の駒か分からない。足場の段が読めない</td><td>控えの駒と札、働き手の位置、札を「ターン N」で言う、待ちの建物の名前</td></tr>
+  <tr><td>1</td><td>10-09 と 11-18 の言葉には、まだ何も答えていない。事実は出ているが、何の数か・誰の駒か分からない。足場がどこまで進んだか読めない</td><td>控えの駒と札、働き手の位置、札を「ターン N」で言う、待ちの建物の名前</td></tr>
   <tr><td>2</td><td>求められた所までの道のりの <b>2 割ほど</b>。寄れば言葉で読めるが、伝えているのはほぼ全部が文字の札。「遊びたくなる演出が何もない」はほとんど動いていない</td><td>札を足すのをやめ、瞬間を作った：ターンの変わり目に作った分、建物の完成、荷車の到着、進軍の出発、門前の危険。工房の 3 つの状態を絵で</td></tr>
-  <tr><td>3</td><td>道のりの <b>3 割弱</b>。工房の状態がいちばんの前進。主役はまだ札（町のまわりに 10 枚）。いちばん良い場面は、前からある戦いの再生。寄っても得るものが増えない。引くと戦況が無い。公開できる品質には遠い</td><td>いつもの距離の札を 1〜2 枚に。控えを 1 枚に。危険の輪を敵の国の色の歯つきに、札を敵の駒の横に。ターンの数に見出し、整数に。待ちの区画は杭と縄だけ。行軍の隊列に「槍兵 600」。引いたときの軍の数は外した</td></tr>
+  <tr><td>3</td><td>道のりの <b>3 割弱</b>。工房の状態がいちばんの前進。主役はまだ札（町のまわりに 10 枚）。いちばん良い場面は、前からある戦いの再生。寄っても得るものが増えない。引くと戦況が無い。公開できる品質には遠い</td><td>いつもの距離の札を 1〜2 枚に（工房が止まっていればもう 1 枚）。控えを 1 枚に。危険の輪を敵の国の色の歯つきに、札を敵の駒の横に。ターンの数に見出し、整数に。待ちの場所は杭と縄だけ。行軍の隊列に「槍兵 600」。引いたときの軍の数は外した</td></tr>
 </table>
 </div>
 <div class="box">
   <b>3 周目の指摘 39 件の内訳</b>
-  <p>対応した 10／一部 9／未対応 2（引いたときの戦況、寄ったときの絵）／前からある部品の問題として記録・相談・提案 17／意図どおり 1。</p>
+  <p>対応した 10／一部 9／未対応 2（引いたときの戦況、寄ったときの絵）／前からある部分の問題として記録・相談・提案 17／意図どおり 1。</p>
+  <p class="small">この内訳は実装者の判定です。点検役は、直したあとの写真（37〜53）をまだ見ていません。点検役自身が 2 周目の 15 件を見直したときは、「直った」は 1 件だけでした。</p>
   <b>点検役が挙げた、次に効く 3 つ（効く順）</b>
   <ol>
     <li>封が開く瞬間を、この遊びの見せ場にする（封じる・待つ・開く・戦いの再生がひと続き）。</li>
-    <li>建設の札を、区画ごとの絵に置き換える（どこに何が建つかが絵で分かる）。</li>
+    <li>建設の札を、建てる場所ごとの絵に置き換える（どこに何が建つかが絵で分かる）。</li>
     <li>食い違いと、開発向けの言葉を無くす（時計の食い違い、「Other」、空の「まとめ」）。</li>
   </ol>
   <p class="small">4 番目が、引いたときの戦況です。</p>
@@ -158,37 +171,38 @@
     <li>危険の札が門の下に出て、隣の町の家の上・名札の下に掛かり、その町の札に読めた → 敵の駒の横に置く。</li>
     <li>控えの札を駒ごとに出すと、「控え」の語のある札だけが場所が無くて消え、「斥候 100」だけが残った → 控え全体で 1 枚。</li>
     <li>出発の言葉（数秒だけの札）が、前からある「ターン N に到着・あなたにだけ見えます」に重なり、到着のターンを二度言っていた → 行軍のあいだずっと出る「槍兵 600」に置き換えた。</li>
-    <li>見本の世界を立ち上げ直すと、ブラウザに残った前回の進軍の記録が新しい世界の盤に出た → 入口が、立ち上げごとの新しい番地で開く。</li>
+    <li>見本の世界を立ち上げ直すと、ブラウザに残った前回の進軍の記録が新しい世界の地図に出た → 入口が、立ち上げごとの新しい番地で開く。</li>
   </ul>
 </div>
 <div class="box no">
-  <b>隠す決まりについて</b>
+  <b>隠す決まり（他の人に見えてはいけないものを、地図に出さない決まり）について</b>
   <ul>
-    <li>他国の駒に、線・矢印・向きは 1 つも出していません。他国の町に、控え・煙・札は出ません。</li>
+    <li>今回足した部分は、他国の駒に線・矢印・向きを出さない作りです。他国の町に、控え・煙・札も出しません。点検役が見た写真の中にもありませんでした（検証待ち）。</li>
     <li>2 周目に足した「引いたときの、州ごとの軍の数（小旗）」は<b>外しました</b>。調べると、公開の一覧の数は、あなたに見えていないマスにいる軍も数えていました。見えている軍 1 つずつから作り直します。</li>
-    <li>前からある部品が描くもので、決まりどおりか確かめていない点が 3 つあります（霧の中の灰色の「C 200」、灰色の乗り手へ伸びる荷車の細い線、他国の町の名札の守備の数）。監査に記録しました。</li>
+    <li>点検役が「確かめるように」と挙げた、前からある部分の 3 点（雲の縁の灰色の「C 200」、灰色の乗り手へ伸びる荷車の細い線、他国の町の名札の守備の数）は、実装者がコードを読んだかぎりでは、3 点とも決まりどおりに見えます（軍の駒と名札の数は「あなたに見えているときだけ出す」作り。荷車の線は、公開の道がその軍の場所を通っているだけ）。検証役の確認も、画面での確認もまだです。</li>
   </ul>
 </div>
 
 <h2>6. 判断してほしい点</h2>
+<p class="small">比べて見たいものがあれば言ってください。その設定で開く番地を用意します。</p>
 <div class="box ask">
   <ol>
     <li><b>ターンの変わり目に「作った分」を出すか。</b> 毎ターン（実際の世界では 10 分ごと）、町の名札が 3 秒ほど下がって数が出ます。うるさければ、数だけ小さく出す形にもできます。</li>
-    <li><b>光をターンの時計にするか。</b> ターンの終盤に卓の灯りが琥珀色になり、変わり目に朝の光が差します。<code>?living=1&amp;light=0</code> で消した状態と比べられます。</li>
-    <li><b>音。</b> いまは録音を使わず、その場で合成しています。耳で聞いて、このまま進めるか、CC0 の録音と聞き比べる用意をするかを決めてください。<code>&amp;sound=0</code> で消せます。</li>
-    <li><b>人の姿。</b> いまは「記録 1 件に駒 1 つ」（働き手 1 人、控えは兵種ごとに 1 人、荷車に御者 1 人）です。人を出さず場所だけを動かす形と、どちらがよいか。</li>
-    <li><b>札の量。</b> いつもの距離の札は、建設中の 1 枚と、危険があればもう 1 枚にしました。控え・荷車・次の建物・工房の速さは、空きがあるときか、寄ったときに出ます。これで足りないか、まだ多いか。</li>
+    <li><b>光をターンの時計にするか。</b> ターンの終盤に地図全体の明かりが琥珀色になり、変わり目に朝の光が差します。消した状態と比べられます。</li>
+    <li><b>音。</b> いまは録音を使わず、その場で合成しています。耳で聞いて、このまま進めるか、自由に使ってよい録音（CC0）と聞き比べる用意をするかを決めてください。</li>
+    <li><b>人の姿。</b> いまは、建設 1 件に働き手 1 人、控えは兵の種類ごとに 1 人、荷車 1 台に御者 1 人を立たせています。人は出さず、足場や建物だけを動かす形もできます。どちらがよいか。</li>
+    <li><b>札の量。</b> いつもの距離の札は、建設中の 1 枚と、危険があればもう 1 枚、工房が止まっていればもう 1 枚にしました。控え・荷車・次の建物・工房の速さは、空きがあるときか、寄ったときに出ます。これで足りないか、まだ多いか。</li>
     <li><b>「来襲の恐れ」という言い方。</b> 起きている事実は「戦争中の国の軍が門の前にいる」です。ページの上の帯の言葉（来襲の恐れ）に合わせましたが、推定に聞こえます。「門前にシンダー 200」のような事実だけの言い方にするか。</li>
-    <li><b>寄れる上限と、縁の表示。</b> いちばん寄っても、町は画面の幅の 6 分の 1 ほどです（2 周目の点検役の指摘）。上限を上げる（絵が少しぼける）か、寄ったときに縁の表示を引くかは、既存の部品の変更になります。</li>
-    <li><b>時間の言い方。</b> 地図の札は「ターン 44 に完成」にそろえました。左下のカードは「あと 1 時間 50 分」のままです。「あと 3 ターン」のほうが読みやすければ、そろえます。</li>
-    <li><b>自分の町のまわりの配置。</b> 旗・キャラクター・工房・門前の軍が、町の右と前に集まって込み合います。通しで配置を見直す作業を、展開の段に入れてよいか。</li>
+    <li><b>寄れる上限と、画面の縁の表示。</b> いちばん寄っても、町は画面の幅の 6 分の 1 ほどです（2 周目の点検役の指摘）。寄れる上限を上げる（絵が少しぼける）か、寄ったときだけ画面の縁の表示（上の帯・左下のカード・小地図）を端へ下げるか。どちらも前からある部分を変えます。進めてよいですか。</li>
+    <li><b>時間の言い方。</b> 地図の札は「ターン 55 に完成」のように、ターンで言う形にそろえました。左下のカードは「あと 1 時間 50 分」のままです。「あと 11 ターン」のほうが読みやすければ、そろえます。</li>
+    <li><b>自分の町のまわりの配置。</b> 旗・キャラクター・工房・門前の軍が、町の右と前に集まって込み合います。通しで配置を見直してよいか（「プレイヤーも違和感なく置く」の依頼と合わせて進めます）。</li>
   </ol>
 </div>
 <div class="box ask">
   <b>了承が要ること</b>
   <ol>
-    <li>自動の画面試験・実寸の撮影・動画のために、この Mac に導入済みの Chromium（<code>~/Library/Caches/ms-playwright/</code>。作業フォルダの外）を起動してよいか。</li>
-    <li>絵のパックの、まだ取り込んでいない「タイルの動きのシート」「地形 v2」を使ってよいか（使うなら場所を教えてください）。</li>
+    <li>自動の画面試験・実寸の撮影・動画のために、試験用のブラウザ Chromium を起動してよいか（この Mac にすでに入っています。置き場所は <code>~/Library/Caches/ms-playwright/</code> で、作業フォルダの外です）。</li>
+    <li>絵のパックの、まだ取り込んでいない「タイルの動きのシート」「地形 v2」「建物のボード」を使ってよいか（使うなら場所を教えてください。作業フォルダの外にあるので、許可なしには開きません）。</li>
     <li>自分で命令を試せる版（試験専用の鍵をブラウザに入れる。資金とは無関係）も要るか。</li>
   </ol>
 </div>
@@ -197,33 +211,38 @@
 <div class="box no">
   <ul>
     <li><b>動画が無い。</b> 写真だけです。動きは、見本の世界を開いて見てもらうしかありません（Chromium の了承が出れば撮れます）。</li>
-    <li><b>人に見せていない。</b> 初めて見る人に見せる用紙（写真 4 枚と 5 問）は用意しましたが、まだ誰にも見せていません。人ではない点検役に答えてもらった結果だけがあります。</li>
+    <li><b>自動の画面試験が無い。</b> 画面は、手で開いて確かめました。</li>
+    <li><b>人に見せていない。</b> 初めて見る人に見せる用紙（写真 4 枚と 5 問）は用意しましたが、まだ誰にも見せていません。あるのは、人ではない点検役が、直す前の版の用紙（写真 3 枚）に答えた結果だけです。その答えは、ほとんどが札の文字から読んだもので、確かさは 5〜6 割、読み違いが 1 つありました。いまの用紙には、まだ誰も答えていません。</li>
     <li><b>自分で命令した手応えは、見本では確かめられない。</b> 鍵を使わないページは命令を出せないためです。</li>
+    <li><b>実際の配信元では動かしていない。</b> 見本のサーバーだけです。</li>
+    <li><b>こちらで確かめきれていないもの：</b>編成の輪、他国の出発の札（どちらも画面で未確認）、訓練した兵が門から入る動き（未撮影）。</li>
     <li><b>引いたときの戦況が無い。</b> 軍の数の小旗は外しました（5 章）。見えている軍 1 つずつの印から作り直します。</li>
     <li><b>寄っても絵が増えない。</b> 寄ると札は増えますが、建物ごとの絵はまだありません（点検役の 2 番）。</li>
     <li><b>封が開く瞬間は、前からある部分のまま</b>です（点検役の 1 番）。</li>
-    <li><b>未着手：</b>倉の中身の段、国境の線の種類（戦争・通行・同盟）、収穫の絵、自分のほかの町の暮らし、選んだときの重ね方。</li>
-    <li><b>前からある部分の食い違い</b>（左下のカードの残り時間が地図と合わない、「進軍の結果：Other」、空の「まとめ」など 21 件）は、直さずに監査に記録しました。</li>
-    <li><b>寄り引きで段が変わる瞬間の引っかかり</b>（42〜50 ms）は残っています。</li>
-    <li><b>main はこのブランチの基準から 131 commit 進んでいます。</b> 取り込みはまだです。試したところ、衝突するのは点検済みリストの 1 ファイルだけでした（ほかは自動で合わさります）。節目①のあと、最初に取り込みます。</li>
+    <li><b>古い荷車の印が残る。</b> 前からある「隊商 ターン N 着・位置は推定」の荷車が、新しい荷車の横に出ることがあります。</li>
+    <li><b>未着手：</b>倉にどれだけ入っているかの見た目、国境の線の種類（戦争・通行・同盟）、収穫の絵、自分のほかの町の暮らし、町や軍を選んだときに上に出す表示、カメラの止まる位置、導線ごとの監査の残り。</li>
+    <li><b>前からある部分の食い違い</b>（左下のカードの残り時間が地図と合わない、「進軍の結果：Other」、中身のない「まとめ」など）は、22 件を監査に記録しました。うち 7 件は、見本の側か今回足した側で手当てし、残りは直していません。</li>
+    <li><b>寄り引きで絵の細かさが切り替わる瞬間の引っかかり</b>が残っています（1440×900 で 42〜50 ms、大きな画面 2056×1200 では最大 75 ms）。村の多い世界で大きく引いたときは、1 秒に 60 コマ前後にとどまります。</li>
+    <li><b>本線（main）には、この作業を始めたあと 140 回分の変更が入っています（2026-11-19 朝の時点）。</b> まだ取り込んでいません。試しに合わせると、手で直すのは 1 ファイル（試験の点検済みリスト）だけでした。</li>
     <li><b>検証（Codex）はまだです。</b></li>
   </ul>
 </div>
 
-<h2>8. 速さ（実機で測った値）</h2>
+<h2>8. 速さ（この Mac で測った値）</h2>
 <div class="scroll">
 <table>
   <tr><th>場面（2056×1200、村の多い世界）</th><th>直す前</th><th>直した後</th></tr>
-  <tr><td>マスで静止</td><td>8.4／25.4／33.5 ms</td><td>8.3／9.1／9.3 ms</td></tr>
-  <tr><td>マスでドラッグ</td><td>33.1／41.7／50.9 ms</td><td>8.3／9.4／50.4 ms</td></tr>
-  <tr><td>地方 → マスへ寄る</td><td>8.5／33.4／108.2 ms</td><td>8.3／32.5／74.9 ms</td></tr>
+  <tr><td>マスで静止</td><td>8.4／25.4／33.5</td><td>8.3／9.1／9.3</td></tr>
+  <tr><td>マスでドラッグ</td><td>33.1／41.7／50.9</td><td>8.3／9.4／50.4</td></tr>
+  <tr><td>地方 → マスへ寄る</td><td>8.5／33.4／108.2</td><td>8.3／32.5／74.9</td></tr>
+  <tr><td>マス → 遠景へ引く</td><td>8.4／25.1／75.0</td><td>8.3／25.3／66.7</td></tr>
 </table>
 </div>
-<p class="small">1 コマの間隔の p50／p95／最大。地図の描き方は作り直していません（今の Canvas 2D のまま、大きな画面で絵を取っておけない上限だけを直しました）。生きた層を入れた 1440×900 では、静止・ドラッグとも p50 8.3 ms／p95 9.3 ms。機械が混んでいたときの値なので、静かなときに測り直します。根拠は <code>RENDERER-DECISION.ja.md</code>。</p>
+<p class="small">数字は、1 コマを描く間隔（1000 分の 1 秒）。左から、真ん中の値／遅いほうから 5% の境目／いちばん遅い値。8.3 なら 1 秒に 120 コマ、33 なら 30 コマです。地図の描き方の仕組みは今のままで、大きな画面で絵を取っておけなかった上限だけを直しました。今回足した部分を入れた 1440×900 では、静止・ドラッグとも 8.3／9.3。機械が混んでいたときの値なので、静かなときに測り直します。根拠は <a href="RENDERER-DECISION.ja.md" target="_blank" rel="noopener"><code>RENDERER-DECISION.ja.md</code></a>。</p>
 
 <h2>9. 記録の場所</h2>
-<p><code>workstreams/07-player-experience/living-map/</code>：README（単位と状態・確かめ方）／AUDIT（実地の監査）／CRITIQUE（批評 3 周と写真）／RENDERER-DECISION（描画方式の決定）／DISCREPANCIES（資料とコードの食い違い 55 件）／PLAN（計画と変更点）／FIRST-LOOK-SHEET（初めて見る人用の用紙）／VERIFY（検証役が流し直す手順）。</p>
-<p class="small">試験（どれも鍵を使わない）：CI と同じ組 754 件合格／生きた層 61 件合格／除外された 172 本のうち 163 本合格（残り 9 本は、もともと鍵を使う試験）／台本の確認 2 件合格。実装者が流した結果で、検証役の確認はまだです。</p>
+<p><code>workstreams/07-player-experience/living-map/</code>：<a href="README.ja.md" target="_blank" rel="noopener">README</a>（単位と状態・確かめ方）／<a href="AUDIT.ja.md" target="_blank" rel="noopener">AUDIT</a>（実地の監査）／<a href="CRITIQUE.ja.md" target="_blank" rel="noopener">CRITIQUE</a>（批評 3 周と写真）／<a href="RENDERER-DECISION.ja.md" target="_blank" rel="noopener">RENDERER-DECISION</a>（描画方式の決定）／<a href="DISCREPANCIES.ja.md" target="_blank" rel="noopener">DISCREPANCIES</a>（資料とコードの食い違い 57 件）／<a href="PLAN.ja.md" target="_blank" rel="noopener">PLAN</a>（計画と変更点）／<a href="FIRST-LOOK-SHEET.ja.md" target="_blank" rel="noopener">FIRST-LOOK-SHEET</a>（初めて見る人用の用紙）／<a href="VERIFY.ja.md" target="_blank" rel="noopener">VERIFY</a>（検証役が流し直す手順）。</p>
+<p class="small">試験：毎回自動で流す試験と同じ組が 754 件合格（うち今回足した試験が 61 件）。ふだんの自動試験から外されている 172 本は、163 本が合格、9 本が失敗（鍵が要る試験で、この作業の前から同じ）。見本の台本の確認 2 件合格。今回の作業の試験は、どれも鍵を使いません。実装者が流した結果で、検証役の確認はまだです。</p>
 </main>
 </body>
 </html>

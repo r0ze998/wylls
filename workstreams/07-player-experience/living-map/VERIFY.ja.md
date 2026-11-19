@@ -30,7 +30,7 @@ node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage h
 | # | 何を | やり方 | 期待する結果 |
 |---|---|---|---|
 | 7 | 描かれたものすべてに、根拠の記録がある。見えていない土地に他人の姿が無い。他国の出発に余計な欄が無い | `const { check } = await import('/__lm/check.mjs'); await check()` を、近景（ズーム 1.7）・中距離（0.42）・世界図（0.27）で | 3 つとも `ok: true`、`orphan`・`noEvidence`・`sealExtra`・`hiddenLand` が空 |
-| 8 | ターンの変わり目に、作った分が出る | 開いて 2 回目以降のターンの変わり目のあと `__wyllsLiving.moments().filter(m => m.kind === 'ledger')` | `played: 4`（最初のターンは `played: 0, why: 'not watched whole'`）。数は、上の資源バーの増え方と合う（食料・木材・石・金）。画面では、見出し「ターン N」（終わったターン）の下に 4 枚 |
+| 8 | ターンの変わり目に、作った分が出る | 開いて 2 回目以降のターンの変わり目のあと `__wyllsLiving.moments().filter(m => m.kind === 'ledger')` | `played: 4`（最初のターンは `played: 0, why: 'not watched whole'`）。数は、村の記録から規則と同じ計算（`living/workshop.mjs settleS1`）で出した蓄えの、1 秒ごとの差（食料・木材・石材・鉱石）。上の資源バーの増え方とふつうは合うが、S1 では鉱石が尽きたあとなどにバーの見積もりのほうがずれる（`AUDIT.ja.md` 3b の 1）。画面では、見出し「ターン N」（終わったターン）の下に 4 枚 |
 | 9 | 建物の完成 | 6 分ごろ（ターン 55）のあと `…filter(m => m.kind === 'built')` | `by: 'living'`（列に次があるとき）か `'page'`、`raised: 'building'` か `'yard'` |
 | 10 | 自分の進軍の出発 | 1 分 16 秒ごろ（ターン 45）のあと `…filter(m => m.kind === 'sealed')` | `by: 'living', played: true, unit: 0, troops: 600`。画面に封蝋と隊列。演出のあと、行軍のあいだずっと `__wyllsLiving.drawn()` の `tag` に「槍兵 600」（ページ元来の「ターン 47 に到着 · あなたにだけ見えます」に重ならない） |
 | 11 | 隊商の到着 | `…filter(m => m.kind === 'arrival')` | `played: true` |
@@ -48,5 +48,5 @@ node --import ./codex/no-key-node.mjs livingmap/serve.mjs --port 41766 --stage h
 - 自動の画面試験が無い（Chromium を起動する了承を待っている）。上の 7〜15 は手で確かめた。
 - 自分で命令したときの手応え（鍵が要る）。
 - 実際の配信元（herald）での動き。見本のサーバーは、配信のうち 3 つ（`/h/control/latest.bin`・`/h/standings/latest.json`・`/h/conquest/0.json`）を返さない。
-- main（`1c55036b1`）を取り込んだあとの状態。取り込みはまだ。
+- main（2026-11-19 朝の時点で `efad187b6`。基準から 140 commit）を取り込んだあとの状態。取り込みはまだ。作業ツリーに触れない試し（`git merge-tree`）では、衝突するのは点検済みリストの 1 ファイルだけ。
 - 音を耳で聞くこと。
