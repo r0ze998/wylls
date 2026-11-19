@@ -57,7 +57,7 @@ import { fieldPlan, paintMine, paintQuarry, paintTimber } from '../../map/landus
 import { hash32, rng, noiseTile } from './noise.mjs';
 
 /** In the key of every ground bitmap that carries this detail: change it when what is drawn changes. */
-export const LAND_DETAIL_SIG = 'land-7';
+export const LAND_DETAIL_SIG = 'land-8';
 /** While this detail is set, the land's sprites' own low things are left out of the ground (map/sprites.mjs `landOwnsLow`). */
 export const LAND_OWNS_LOW = true;
 /** Painting out a sprite's own small marks (`landCalm`): the face is reduced to one px for every `by` world px and enlarged again, and laid back this far (world px) inside the face's edge. */
@@ -149,6 +149,8 @@ const LAYER = Object.freeze({ place: 11, thing: 23, picture: 41, crop: 53, patch
 /** A patch's cells (world px a side, on the board before its flattening), and from how far into a patch it is at its full (`patchAt`'s 0 … 1: below it, toward the rim, it thins). */
 export const PATCH_CELL = RADIUS * 2.6;
 export const PATCH_CORE = 0.5;
+/** How far from a tile's middle (hex radii, on the board before its flattening) a patch's tall grass keeps. */
+export const PATCH_MIDDLE = 0.36;
 /**
  * How far inside a patch world point (x, y) lies: 0 outside every patch, toward 1 at a patch's middle. `layer`: which
  * patches (a land's j-th kind has its own); `share`: how often a cell holds one; `size`: its radius in hex radii
@@ -401,6 +403,9 @@ export function scatterOf(t, { open = () => true, clear = null, same = () => tru
         let fade = 1;
         for (const o of others) if (o) fade = Math.min(fade, (EDGE_OUT.apothem - (dx * o[0] + dy * o[1])) / (PATCH_FADE * RADIUS));
         S.patches.some(([name, share, keep, size], j) => {
+          // (tall grass keeps off the tile's middle: a host stands there, and clumps as tall as its feet stood on
+          // the spot — the sixth check)
+          if (name === 'tall' && Math.hypot(dx, dy) < PATCH_MIDDLE * RADIUS) return false;
           const in0 = patchAt(x, y, land * 7 + j, share, size);
           if (in0 <= 0) return false;
           if (P() < Math.min(1, in0 / PATCH_CORE) * keep * Math.max(0, Math.min(1, fade))) own = name;

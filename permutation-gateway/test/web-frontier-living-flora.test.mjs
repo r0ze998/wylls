@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
-import { FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, SHORE, STANDS, TREES, TREE_OVER, WOOD_FRONT, WOOD_RIM, floraGround, landStanding, paintFlora, standAt, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
-import { SCATTER, PATCH_CELL, PATCH_CORE, PATCH_FADE, SWARD_CLUMP, patchAt, scatterOf } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, SHORE, STANDS, TREES, TREE_OVER, WOOD_FRONT, WOOD_RIM, floraGround, landStanding, paintFlora, standAt, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
+import { SCATTER, PATCH_CELL, PATCH_CORE, PATCH_FADE, PATCH_MIDDLE, SWARD_CLUMP, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, v: 1, ...more });
@@ -207,6 +207,10 @@ test('open land: something stands on some tiles, three things at most, clear of 
         // either way — and nowhere else: well to the side of a host in the middle, and low enough on its tile that
         // its crown ends under the tile's own upper edges, where a border's line may run)
         if (!low.has(pc.kind)) {
+          // (a tree stands in company — in a stretch of country at least as wooded as the average —, never alone
+          // on bare land: a lone tree on an open hill was a landmark)
+          assert.ok(slowAt(t.x, t.y, PARK_PACE, 9, 141) >= PARK_TREES, `${pc.kind} on bare country (${name} ${q},${r})`);
+          counts.trees = (counts.trees ?? 0) + 1;
           assert.ok(Math.min(Math.abs(deg - 30), Math.abs(deg - 150)) <= 16, `${pc.kind} at ${deg.toFixed(0)}°`);
           // the top of its picture (the kind's box at its size: a picture stands upright, so in hex radii on screen)
           // against the tile's upper edge at the tree's own x — the edges run from the top corner (0, −1) to the
@@ -228,6 +232,7 @@ test('open land: something stands on some tiles, three things at most, clear of 
   }
   assert.ok(pairs > 20 && twins / pairs < 0.12, `${twins} of ${pairs} neighbours with one kind are one picture`);
   assert.ok(counts.with > counts.tiles * 0.15 && counts.with < counts.tiles * 0.7, `${counts.with} of ${counts.tiles} tiles carry something`);
+  assert.ok(counts.trees > counts.tiles * 0.05, `${counts.trees} trees on ${counts.tiles} tiles: the wooded stretches have theirs`);
   assert.ok(counts.things / counts.tiles < 1.2, 'open land stays open');
   // where nothing stands: a tile with a record's picture, land not surveyed or its fringe, a wood, a mountain
   for (const more of [{ site: 3 }, { site: 3, state: 1 }, { river: 5 }, { road: true }, { camp: true }, { relic: {} }, { waystone: {} }, { cloud: true }, { lv: 1 }, { lv: 1, fringe: true }, { centre: true, ring: 1 }]) {
@@ -284,28 +289,36 @@ test('a shore: reeds are strung along an edge of water toward land, in the shall
   }
   assert.ok(shores > 40, `${shores} of 240 tiles of shore carry reeds`);
   assert.ok(stands / shores >= 3, `${(stands / shores).toFixed(1)} stands a shore: a fringe`);
-  // beside a village (a site's tile to the right: the edge toward it, and the edges on either side of that one):
-  // no reeds — its fields reach onto the water's tile there; the three edges away from it keep theirs
+  // beside a village (a site's tile to the right): no reeds at the edge toward it — its fields reach onto the water's
+  // tile there —, and at the two edges next to that one only on the half that lies away from the village; the three
+  // edges away from it keep theirs
   // (the six ways out of a hex in the order the map names its edges: north-west, west, south-west, south-east, east,
-  // north-east; which edge a stand belongs to: the one it is nearest)
+  // north-east; which edge a stand belongs to: the one it is nearest; where along that edge: toward the next way round)
   const SIX = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]].map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
-  // (how far toward the nearest of some edges a stand lies; a stand at the end of an edge's fringe lies as near the
-  // next edge as its own, so "at the village's side" is: nearer one of its three edges than any other, clearly)
-  const toward = (pc, edges) => Math.max(...edges.map(i => pc.x * SIX[i][0] + (pc.y / FLATTEN) * SIX[i][1]));
-  const villageSide = pc => toward(pc, [3, 4, 5]) > toward(pc, [0, 1, 2]) + 0.02;
-  let away = 0, without = 0;
+  // (the village lies to the east: edge 4; the edges on either side of it are 3 and 5. A stand at the village's end
+  // of edge 3 or 5 lies as near edge 4 as its own, and is "at edge 4" here: it is beside the village either way)
+  const beside = pc => {
+    const p = [pc.x, pc.y / FLATTEN], e = SIX.map((a, i) => [p[0] * a[0] + p[1] * a[1], i]).sort((x, y) => y[0] - x[0])[0][1];
+    if (e === 4) return true;
+    if (e !== 3 && e !== 5) return false;
+    const t = [-SIX[e][1], SIX[e][0]], along = p[0] * t[0] + p[1] * t[1], side = t[0] * SIX[4][0] + t[1] * SIX[4][1];
+    return along * side > -SHORE.off + 1e-9;
+  };
+  const nearEdge = pc => { const p = [pc.x, pc.y / FLATTEN]; return SIX.map((a, i) => [p[0] * a[0] + p[1] * a[1], i]).sort((x, y) => y[0] - x[0])[0][1]; };
+  let away = 0, without = 0, next = 0;
   for (let q = 0; q < 240; q++) {
     const t = tile(q, 21, 'water'), land = { nameAt: () => 'grassland' };
-    // (the village lies to the east: edge 4; the edges on either side of it are 3 and 5)
     for (const pc of landStanding(t, { ...land, tileAt: (qq, rr) => (qq === t.q + 1 && rr === t.r ? { site: 2, state: 1 } : null) }) ?? []) {
-      assert.ok(!villageSide(pc), `reeds beside the village (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
+      assert.ok(!beside(pc), `reeds beside the village (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
       away++;
+      if ([3, 5].includes(nearEdge(pc))) next++;
     }
-    // (the same tile with no village beside it has reeds at those three edges too: the rule is the village's)
-    for (const pc of landStanding(t, land) ?? []) if (villageSide(pc)) without++;
+    // (the same tile with no village beside it has reeds there too: the rule is the village's)
+    for (const pc of landStanding(t, land) ?? []) if (beside(pc)) without++;
   }
-  assert.ok(away > 30, `${away} stands at the edges away from the village`);
-  assert.ok(without > 30, `${without} stands at the three edges where no village lies`);
+  assert.ok(away > 30, `${away} stands away from the village`);
+  assert.ok(next > 8, `${next} stands on the far halves of the two edges next to the village's (a lake by a village is not bare)`);
+  assert.ok(without > 30, `${without} stands beside where no village lies`);
 });
 
 test('the shadows of what stands on open land are laid on the ground, one a thing, none for reeds', () => {
@@ -358,6 +371,17 @@ test('the land\'s patches and its sward: a stretch of country that is one thing 
   }
   assert.ok(inP > 100 && inFl / inP > 0.8, `${inFl} of ${inP} things in the middle of a patch of flowers are flowers`);
   assert.ok(outFl / outP < 0.1, `${outFl} of ${outP} out of it`);
+  // tall grass stands loose in its patch (a hex full of it was another terrain) and keeps off a tile's middle, where
+  // a host stands; there is tall grass elsewhere
+  assert.ok(PATCH_MIDDLE > 0.25 && PATCH_MIDDLE < 0.5);
+  let tall = 0;
+  for (const land of ['grassland', 'hills']) for (let q = -14; q < 14; q++) for (let r = -14; r < 14; r++) {
+    const t = tile(q, r, land), mine = scatterOf(t).filter(it => it.kind === 'tall');
+    tall += mine.length;
+    assert.ok(mine.length <= 26, `${mine.length} clumps of tall grass on one tile of ${land}`);
+    for (const it of mine) assert.ok(Math.hypot(it.x - t.x, (it.y - t.y) / FLATTEN) >= PATCH_MIDDLE * RADIUS - 1e-9, `tall grass on the middle of ${land} ${q},${r}`);
+  }
+  assert.ok(tall > 200, `${tall} clumps of tall grass in all`);
   // the sward: most of what lies on a meadow, on every tile, and none on water or under a wood
   assert.ok(sward > things * 0.5, `${sward} of ${things}`);
   for (let q = 0; q < 12; q++) assert.ok(scatterOf(tile(q, 3, 'grassland')).filter(it => it.kind === 'sward').length >= 20, 'no tile of meadow is bare of it');

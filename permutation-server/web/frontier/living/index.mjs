@@ -511,9 +511,6 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   //                   looking at one against the other); `?detail=soft` leaves out the second pass
   let detailOn = true, detailOver = true;
   try { const d = new URLSearchParams(globalThis.location?.search ?? '').get('detail'); detailOn = d !== '0'; detailOver = d !== 'soft'; } catch { /* no address */ }
-  // (one layer of low things: while the detail is on, the land's sprites' own tufts and stones — soft where the bitmap
-  // is shown larger than it was made — are left out of the ground and painted out of the sprites' own faces, and the
-  // detail's are the land's only ones)
   // (a province's keep stands on a tile that is no site: the board draws its fortress there — map/keeps.mjs. The
   // land's scatter keeps off that tile — what lay round a keep's foot lay in a row along its tile's edge, a hedge —,
   // and what stands on open land keeps off it and off the corners next to it, as it does round a village: the keeps
@@ -533,6 +530,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   };
   const keepAt = (q, r) => keepsNow().has(`${q},${r}`);
   const bare = t => keepAt(t.q, t.r);
+  // (one layer of low things: while the detail is on, the land's sprites' own tufts and stones — soft where the bitmap
+  // is shown larger than it was made — are left out of the ground and painted out of the sprites' own faces, and the
+  // detail's are the land's only ones)
   if (detailOn && map.art) {
     map.art.landDetail = (g, tiles, o) => landDetail(g, tiles, { ...o, bare });
     Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}|${keepSig}`; } });

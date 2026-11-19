@@ -31,7 +31,7 @@
 // per building so a finer tier never changes a coarser one's picture. No code of theirs is here.
 import { VILLAGE_PALETTE } from '../../map/village.mjs';
 import { hash32, rng, poisson } from './noise.mjs';
-import { begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, leanTo, ringWash, shape, styleNow, towerTop } from './styles.mjs';
+import { begin, drumWash, end, gateSpan, gateTowers, hasLeanTo, hipHouse, houseOf, keepTop, keepWash, leanTo, ringWash, shape, styleNow, towerTop } from './styles.mjs';
 
 const { WOOD, STONE, BRASS } = VILLAGE_PALETTE;
 
@@ -290,6 +290,8 @@ function tower(g, o) {
 function keep(g, o) {
   const { u, lw, q, a, h } = o;
   const tier = tierOf(a * 2 * u);
+  // (a nation's dark stone on the keep's lit face, before anything is drawn on it: living/detail/styles.mjs)
+  keepWash(g, o);
   // (a keep's top in its nation's way, at every size: living/detail/styles.mjs)
   if (tier < 2) { keepTop(g, o); return; }
   const R = rng(hash32(Math.round(a * 1000), Math.round(h * 1000), 9));

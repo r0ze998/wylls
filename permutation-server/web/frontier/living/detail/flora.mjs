@@ -56,7 +56,7 @@ import { RELIEF_DETAIL, tint } from './relief.mjs';
 import { slowAt, takesScatter } from './ground.mjs';
 
 /** In the far bitmaps' keys and (through the land's own signature) the ground's: change it when what stands changes. */
-export const FLORA_SIG = 'flora-3';
+export const FLORA_SIG = 'flora-4';
 /** How many pictures each kind has. */
 export const FLORA_VARIANTS = 4;
 
@@ -577,7 +577,9 @@ export function woodKinds(t, trees, { nameAt = () => null, ring = false } = {}) 
 export const OPEN = Object.freeze({
   grassland: Object.freeze({ chance: 0.5, more: 0.42, most: 0.3, mix: Object.freeze([['oak', 0.18], ['beech', 0.11], ['birch', 0.14], ['elm', 0.08], ['thorn', 0.1], ['poplar', 0.05], ['thicket', 0.2, true], ['sapling', 0.07, true], ['boulder', 0.07, true]]) }),
   plains: Object.freeze({ chance: 0.4, more: 0.3, most: 0.2, mix: Object.freeze([['elm', 0.16], ['oak', 0.06], ['thorn', 0.14], ['scrub', 0.4, true], ['sandcrag', 0.16, true], ['juniper', 0.08, true]]) }),
-  hills: Object.freeze({ chance: 0.56, more: 0.4, most: 0.25, mix: Object.freeze([['crag', 0.3, true], ['juniper', 0.18, true], ['pine', 0.14], ['gorse', 0.22, true], ['boulder', 0.1, true], ['birch', 0.06]]) }),
+  // (no tree on a hill: one stood alone on an open slope through two checks — a landmark —, whatever said how
+  // wooded the country was; a hill's own are its rocks, its juniper and its gorse)
+  hills: Object.freeze({ chance: 0.56, more: 0.4, most: 0.25, mix: Object.freeze([['crag', 0.3, true], ['juniper', 0.22, true], ['gorse', 0.24, true], ['boulder', 0.14, true], ['thicket', 0.1, true]]) }),
 });
 /**
  * Reeds: how often an edge of water toward land carries them (`chance`), how far inside the water's hex they stand
@@ -585,13 +587,16 @@ export const OPEN = Object.freeze({
  * (`step`), and what share of a fringe's places is a gap (`gap`). A fringe is three or four small stands strung
  * along the edge (two stands a lake, each by itself, were tokens set on the water: the fourth check).
  */
-export const SHORE = Object.freeze({ chance: 0.56, inside: Object.freeze([0.1, 0.2]), step: 0.2, gap: 0.2 });
+// (`off`: at an edge next to a site's edge, how far past the edge's middle, away from the site, a stand must lie)
+export const SHORE = Object.freeze({ chance: 0.56, inside: Object.freeze([0.1, 0.2]), step: 0.2, gap: 0.2, off: 0.03 });
 /** How often a tree at a corner by the water is a willow (a meadow's). */
 export const WILLOW = 0.6;
 /** How far over its own tile's upper edge the top of a tree's picture may reach (hex radii, on screen). */
 export const TREE_OVER = 0.12;
 /** How fast the country turns from open to wooded and back (noise px a world px). */
 export const PARK_PACE = 0.11;
+/** From how wooded a stretch of open country is (0 … 1, as that noise says) a tree may stand on it. */
+export const PARK_TREES = 0.5;
 /**
  * Where on a tile a thing may stand, as the six corners of the hex (unit vectors before the flattening, and whether a
  * tall thing may stand there). The lanes from the middle to the edges' middles stay free between them.
@@ -645,14 +650,19 @@ export function landStanding(t, { nameAt = () => null, paints = () => true, use 
       // (every number of the edge is drawn whether its fringe grows or not: an edge's reeds are its own)
       const k = K(), m = 3 + Math.floor(K() * 2), start = (K() - 0.5) * 0.16, picks = Array.from({ length: 4 }, () => [K(), K(), K(), K()]);
       const wooded = slowAt(t.x + ax * RADIUS, t.y + ay * RADIUS * FLATTEN, PARK_PACE, 9, 141);
-      // (nor at the edges on either side of a site's: a village's fields lie round it and reach onto the water's
-      // tile there — reeds stood at the end of a field. Seen in the photographs, 2026-11-19)
-      if (near[(e + 1) % 6] === 'S' || near[(e + 5) % 6] === 'S') return;
+      // (at an edge next to a site's: only the half of the fringe that lies away from the site — a village's fields
+      // lie round it and reach onto the water's tile at that corner, and reeds stood at the end of a field. Seen in
+      // the photographs, 2026-11-19. None at all there took the reeds off every lake a village stands by: the sixth
+      // check — "for the shore, more items went backwards". `toward`: for each such neighbour, which way along this
+      // edge it lies)
+      const toward = [(e + 1) % 6, (e + 5) % 6].filter(n => near[n] === 'S').map(n => -ay * AWAY[n][0] + ax * AWAY[n][1]);
+      if (toward.length === 2) return;
       if (k > SHORE.chance * (0.5 + wooded)) return;
       for (let j = 0; j < m; j++) {
         const [a1, a2, a3, a4] = picks[j];
         if (a4 < SHORE.gap) continue;
         const along = start + (j - (m - 1) / 2) * SHORE.step + (a1 - 0.5) * 0.08, d = APOTHEM - lerp(SHORE.inside[0], SHORE.inside[1], a2);
+        if (toward.some(s => along * s > -SHORE.off)) continue;
         // (no taller than a house's eaves: half as tall again, reeds stood over the roofs of the town at their shore)
         out.push({ x: ax * d - ay * along, y: (ay * d + ax * along) * FLATTEN, s: 0.36 + a3 * 0.26, kind: 'reeds', variant: (Math.floor(a3 * 97) + j) % FLORA_VARIANTS });
       }
@@ -671,8 +681,11 @@ export function landStanding(t, { nameAt = () => null, paints = () => true, use 
       let p = (drift + (K() - 0.5) * 0.5 + 1) % 1, kind = table.mix[table.mix.length - 1][0], low = false;
       for (const [name, share, isLow] of table.mix) { if (p < share) { kind = name; low = !!isLow; break; } p -= share; }
       const again = K();
-      // (one tree at most to a tile: a second thing is a bush or a rock — two trees were a grove, another terrain)
-      if (!low && tree) { if (!lows.length) continue; kind = lows[Math.floor(again * lows.length)][0]; low = true; }
+      // (one tree at most to a tile: a second thing is a bush or a rock — two trees were a grove, another terrain.
+      // And a tree stands in company: where the country is as wooded as on average or more — parkland, a tree on
+      // tile after tile —; in open country what stands is a bush or a rock. One tree alone on a bare hill was a
+      // landmark: the fifth and the sixth check)
+      if (!low && (tree || wooded < PARK_TREES)) { if (!lows.length) continue; kind = lows[Math.floor(again * lows.length)][0]; low = true; }
       const can = free.filter(i => low || CORNERS[i].tall);
       if (!can.length) continue;
       const ci = can[Math.floor(K() * can.length)], c = CORNERS[ci];

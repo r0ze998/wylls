@@ -189,7 +189,15 @@ export function s1World({ fixture, now = () => W.LATEST_UNIX, dry = false, neigh
   const land = { p: HOME.p, q: HOME.q, passable: BigInt(home.PASSABLE_MASK) & ~shut, rough: home.ROUGH_MASK, road: home.ROAD_MASK };
   // (the home Province's keep stands on a tile of its own: no storehouse, tower or palisade is put there)
   const taken = new Set([...Array.from(home.SITES ?? []).slice(0, home.SITE_COUNT ?? 12), ...(home.CAMP ?? []).filter(c => c.STATE === 1).map(c => c.TILE), ...(home.ENTRIES ?? []).filter(e => e.STATE !== 0).map(e => e.TILE), ...(homeKeep ? [homeKeep[0]] : [])]);
-  const free = t => ((BigInt(land.passable) >> BigInt(t)) & 1n) === 1n && !taken.has(t);
+  // (nor on the tile two rows behind a keep: its standard flies there, over the keep, and the board draws a
+  // structure over a standard — the palisade stood before the standard of the keep to its south and hid two thirds
+  // of it. The sixth check; the keeps of the Provinces beside the home one count too)
+  const flown = new Set();
+  if (neighbours) for (const [key, k] of Object.entries(KEEPS)) {
+    const [kp, kq] = key.split(',').map(Number), at = tileHex(kp, kq, k[0]), o = locate(at.q + 1, at.r - 2);
+    if (o && o.p === HOME.p && o.q === HOME.q) flown.add(o.idx);
+  }
+  const free = t => ((BigInt(land.passable) >> BigInt(t)) & 1n) === 1n && !taken.has(t) && !flown.has(t);
   const all = [...Array(61).keys()].filter(free);
   // (chosen by geometry, so a fixture whose village moved still gets a sensible layout: the storehouses far from the
   // village and from each other, the towers where they see the roads)
@@ -199,7 +207,9 @@ export function s1World({ fixture, now = () => W.LATEST_UNIX, dry = false, neigh
   const otherVaultB = pick(t => (dist(t, HOME.tile) >= 3 ? 10 : 0) + Math.min(dist(t, otherVaultA), 5) * 2 + Math.min(dist(t, ownVault), 3), [ownVault, otherVaultA]);
   const ownTower = pick(t => (dist(t, HOME.tile) === 2 ? 10 : 0) + (dist(t, ownVault) <= 3 ? 3 : 0), [ownVault, otherVaultA, otherVaultB]);
   const otherTower = pick(t => (dist(t, otherVaultA) === 2 ? 10 : 0) + dist(t, HOME.tile), [ownVault, otherVaultA, otherVaultB, ownTower]);
-  const otherPalisade = pick(t => (dist(t, otherTower) === 1 ? 10 : 0) + dist(t, HOME.tile), [ownVault, otherVaultA, otherVaultB, ownTower, otherTower]);
+  // (not beside the camp either: the viewer's character stands there when its host has marched on it)
+  const camps = (home.CAMP ?? []).filter(c => c.STATE === 1).map(c => c.TILE);
+  const otherPalisade = pick(t => (dist(t, otherTower) === 1 ? 10 : 0) + dist(t, HOME.tile) - (camps.some(c => dist(t, c) <= 1) ? 20 : 0), [ownVault, otherVaultA, otherVaultB, ownTower, otherTower]);
   const places = { village: HOME.tile, ownVault, otherVaultA, otherVaultB, ownTower, otherTower, otherPalisade };
   const cover = tile => all.concat([...taken]).filter(t => dist(t, tile) <= 2).sort((a, b) => a - b);
 

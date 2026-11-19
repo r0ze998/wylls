@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { startServer } from '../server.mjs';
 import { HOME_WATER, KEEPS, NEIGHBOURS, controlRecord, s1World } from './s1-world.mjs';
 import { decodeControl } from '../../../permutation-server/web/frontier/herald.mjs';
+import { locate, tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import * as W from '../world.mjs';
 
 const HOME_KEY = `${W.HOME.p},${W.HOME.q}`;
@@ -31,6 +32,12 @@ test('nothing of the sample stands on water, on a site, on the keep, or on anoth
     assert.ok(keep, 'the home Province has a keep');
     assert.ok(!tiles.includes(keep[0]), `nothing stands on the keep's tile (${keep[0]})`);
     assert.ok(!HOME_WATER.includes(keep[0]) && !W.HOME_SITES.includes(keep[0]), 'the keep stands on open land');
+    // nor on the tile two rows behind a keep — of the home Province or of one beside it —, where the keep's standard
+    // flies: the board draws a structure over a standard, and a palisade there hid it
+    for (const [key, k] of Object.entries(KEEPS)) {
+      const [p, q] = key.split(',').map(Number), at = tileHex(p, q, k[0]), o = locate(at.q + 1, at.r - 2);
+      if (o.p === W.HOME.p && o.q === W.HOME.q) assert.ok(!others.some(n => s.places[n] === o.idx), `nothing behind the keep of ${key} (tile ${o.idx})`);
+    }
   } finally { await srv.close(); }
 });
 

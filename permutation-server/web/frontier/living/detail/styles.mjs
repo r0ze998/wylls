@@ -24,8 +24,8 @@
 //                   Cinder    sand-coloured stone under low hipped roofs; broad squat towers with battlements, a keep
 //                             with turrets at its corners
 //                   Dunmar    grey stone; towers and keep with a timber gallery under a low roof
-//                   Ember     brick walls, tall houses; roofs set back within battlements — a tower's cone rises
-//                             from behind its merlons, the keep's great gabled roof likewise
+//                   Ember     walls of dark stone, tall houses; roofs set back within battlements — a tower's cone
+//                             rises from behind its merlons, the keep's great gabled roof likewise
 //                   Fjordal   boarded long houses whose roofs come low; towers boarded above their stone foot, under
 //                             a steep roof that flares at the eave
 //   a gate        a walled town's gate is a gatehouse wall with its arch between two towers
@@ -36,8 +36,11 @@
 // second eave half way up Fjordal's caps (a pagoda: the same two faults); a pennon on every one of Cinder's towers (a
 // flag says who holds a thing: the banner on the hall is the village's one); a pole on Borealis's spires (an aerial);
 // a beam with a little roof across a palisade's gate (wider than any house of the village). And after the fifth
-// check: Ember's walls of white lime under its white roofs (an unpainted model: white on white — brick now), and the
-// small gabled house its towers carried (a dovecote, a birdhouse on a post).
+// check: Ember's walls of white lime under its white roofs (an unpainted model: white on white), and the small
+// gabled house its towers carried (a dovecote, a birdhouse on a post). And after the sixth: Ember's walls of brick (a
+// white nation read salmon, its wall the colour of its palisade — a dark stone of no hue now), and the bare stone on
+// the heads of Cinder's roofless towers (the nation's yellow was gone from its skyline: the walk within a parapet is
+// roofed flat in the nation's colour now).
 //
 // A province's keep (map/village.mjs paintFortress) is ONE building that changes hands: the nation that holds it is
 // told by the colour of its roofs and by the standard the board flies over it, as it always was. It is not rebuilt in
@@ -58,17 +61,21 @@ const { WOOD, STONE, F } = VILLAGE_PALETTE;
 const WALLS = Object.freeze({
   sand: Object.freeze({ lit: '#ecd9a6', mid: '#d6c28c', shade: '#b39c66', dark: '#8a774a', timber: '#6a4c30', line: 'rgba(66,50,24,.62)' }),
   rubble: Object.freeze({ lit: '#cfc9bb', mid: '#b4ae9f', shade: '#8a8578', dark: '#66625a', timber: '#55504a', line: 'rgba(46,42,36,.64)' }),
-  brick: Object.freeze({ lit: '#d29a7a', mid: '#bb8163', shade: '#955f48', dark: '#704434', timber: '#5a3a28', line: 'rgba(54,28,18,.64)' }),
+  // (a dark stone without a hue of its own: the nation's roofs are what is coloured — brick, tried first, made a
+  // white nation salmon, between one neighbour's red and another's orange: the sixth check)
+  flint: Object.freeze({ lit: '#aca597', mid: '#948d80', shade: '#736d62', dark: '#544f47', timber: '#4a4138', line: 'rgba(40,34,28,.66)' }),
   board: Object.freeze({ lit: '#b98f5e', mid: '#9a7446', shade: '#74552f', dark: '#523a1f', timber: '#4a321a', line: 'rgba(40,26,12,.7)' }),
 });
 /** Stone of another colour than the kit's (the kit's STONE: `{top, lit, mid, shade, dark, line}`), for a keep. */
 const STONES = Object.freeze({
   sand: Object.freeze({ top: '#f1e3b6', lit: '#e8d6a0', mid: '#d2bd84', shade: '#aa945e', dark: '#847045', line: 'rgba(66,50,24,.6)' }),
   rubble: Object.freeze({ top: '#dcdbd2', lit: '#cfcec4', mid: '#b2b1a6', shade: '#89887d', dark: '#65645b', line: 'rgba(44,42,38,.62)' }),
-  brick: Object.freeze({ top: '#dfae8f', lit: '#d29a7a', mid: '#b97e60', shade: '#925d46', dark: '#6d4232', line: 'rgba(54,28,18,.62)' }),
+  flint: Object.freeze({ top: '#bcb5a7', lit: '#a8a092', mid: '#8e877a', shade: '#6d675d', dark: '#4f4a43', line: 'rgba(40,34,28,.64)' }),
 });
 /** The same stone laid as a wash over what the kit has drawn in its own (a tower's drum, a wall's ring). */
-const WASH = Object.freeze({ sand: 'rgba(206,166,80,.3)', rubble: 'rgba(108,114,122,.36)', brick: 'rgba(176,84,48,.46)' });
+const WASH = Object.freeze({ sand: 'rgba(206,166,80,.3)', rubble: 'rgba(108,114,122,.36)', flint: 'rgba(66,60,52,.5)' });
+/** The stones so much darker than the kit's that the kit's own light on a keep's face (it fades from near white) is laid over. */
+const DARK_STONE = new Set(['flint']);
 const BOARD = WALLS.board;
 /**
  * The six ways of building, by the nation's number. `house`: how steep a roof is against the kit's own (`pitch`), how
@@ -88,7 +95,7 @@ export const STYLES = Object.freeze([
     tower: { style: 'flat', cone: 0, r: 1.16, h: 0.9 }, keep: { style: 'turrets', cap: 0, a: 1.06, h: 0.94 } }),
   S({ name: 'gallery', house: { pitch: 0.9, wall: 1.04, long: 1, tall: 0.16, hip: 0.2, frame: 0 }, of: 'rubble', stone: 'rubble',
     tower: { style: 'hoard', cone: 0, r: 1.06, h: 1 }, keep: { style: 'hoard', cap: 0.6, a: 1, h: 1 } }),
-  S({ name: 'brick', house: { pitch: 1.02, wall: 1.04, long: 0.96, tall: 0.4, hip: 0, frame: 0 }, of: 'brick', stone: 'brick',
+  S({ name: 'flint', house: { pitch: 1.02, wall: 1.04, long: 0.96, tall: 0.4, hip: 0, frame: 0 }, of: 'flint', stone: 'flint',
     tower: { style: 'crown', cone: 0, r: 1, h: 1.04 }, keep: { style: 'saddle', cap: 0.92, a: 1, h: 1 } }),
   S({ name: 'board', house: { pitch: 1.22, wall: 0.84, long: 1.1, tall: 0.08, hip: 0, frame: 0 }, of: 'board', stone: null,
     tower: { style: 'timber', cone: 1.16, r: 1.02, h: 0.96 }, keep: { style: 'timber', cap: 1.2, a: 1, h: 1 } }),
@@ -349,7 +356,12 @@ export function towerTop(g, o, tier = 0) {
     side(g, bx, y0, y1, pr, f);
     g.fillStyle = across(g, bx - pr, bx + pr, P.lit, P.mid, P.dark); g.fill(); g.strokeStyle = P.line; g.lineWidth = lw; g.stroke();
     g.fillStyle = P.top; g.beginPath(); g.ellipse(bx, y0, pr, pr * f, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = P.shade; g.beginPath(); g.ellipse(bx, y0, pr * 0.72, pr * 0.72 * f, 0, 0, Math.PI * 2); g.fill();
+    // (the walk within the parapet is roofed flat, in the nation's colour: bare stone there took the nation's colour
+    // off its towers altogether — who holds a village was harder to read from afar than with the kit's cones)
+    g.fillStyle = roof.mid; g.beginPath(); g.ellipse(bx, y0, pr * 0.74, pr * 0.74 * f, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = roof.line; g.lineWidth = lw * 0.7; g.stroke();
+    g.fillStyle = roof.lit; g.beginPath(); g.ellipse(bx - pr * 0.14, y0 - pr * f * 0.12, pr * 0.46, pr * 0.46 * f, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = P.line; g.lineWidth = lw;
     if (rr >= 7) {
       g.fillStyle = 'rgba(40,30,14,.4)';
       for (let i = 0; i < 6; i++) { const t = Math.PI * (0.12 + (0.76 * i) / 5), px = bx + Math.cos(t) * pr, py = y1 + Math.sin(t) * pr * f; g.fillRect(px - rr * 0.07, py - rr * 0.04, rr * 0.14, rr * 0.2); }
@@ -395,7 +407,9 @@ export function towerTop(g, o, tier = 0) {
       g.fillStyle = 'rgba(40,30,14,.4)';
       for (let i = 0; i < 6; i++) { const t = Math.PI * (0.12 + (0.76 * i) / 5), px = bx + Math.cos(t) * pr, py = y1 + Math.sin(t) * pr * f; g.fillRect(px - rr * 0.07, py - rr * 0.04, rr * 0.14, rr * 0.2); }
     }
-    const R0 = pr * 0.8, C0 = rr * 1.75;
+    // (a roof as wide as the walk allows and twice the drum's radius high: a small tip on a thick shaft was a
+    // pencil's, the sixth check)
+    const R0 = pr * 0.88, C0 = rr * 2.1;
     coneRoof(g, bx, y0, R0, f, C0, roof, lw, rowsOf(C0, R0, tier));
     // (the near merlons stand before the roof's foot)
     for (let i = 0; i < 7; i++) {
@@ -428,6 +442,21 @@ export function towerTop(g, o, tier = 0) {
 }
 
 // ------------------------------------------------------------------ how a keep is topped
+/**
+ * A keep's lit face in its nation's dark stone. The kit lays its own light on that face — a fade from near white to
+ * the stone —, which on a dark stone is a second, white material beside dark towers ("two materials on one
+ * building", the sixth check): the face is laid over in the stone's own light, with the courses and the door the kit
+ * has drawn there. Nothing for a stone as light as the kit's. `o`: the geometry the kit hands the detail's keep painter.
+ */
+export function keepWash(g, o) {
+  const St = styleNow(), P = St?.stone && DARK_STONE.has(St.stone) ? STONES[St.stone] : null;
+  if (!P || !o?.q) return;
+  const { q, a, h, lw } = o;
+  const left = [q(-a, a, 0), q(a, a, 0), q(a, a, h), q(-a, a, h)];
+  poly(g, left, grade(g, left[3], left[1], P.top, P.lit), P.line, lw);
+  for (let i = 1; i < 5; i++) line(g, [q(-a, a, (h * i) / 5), q(a, a, (h * i) / 5)], 'rgba(40,34,28,.22)', lw * 0.8);
+  poly(g, [q(-a * 0.2, a, 0), q(a * 0.2, a, 0), q(a * 0.2, a, h * 0.26), q(0, a, h * 0.34), q(-a * 0.2, a, h * 0.26)], '#3a2a18', P.line, lw * 0.8);
+}
 /** A keep's top in its nation's way, over what the kit has drawn. `o`: the geometry the kit hands the detail's keep painter. */
 export function keepTop(g, o) {
   const { u, lw, q, a, h, cap, roof, stone = STONE, hb = 0.05, style } = o;
@@ -460,7 +489,14 @@ export function keepTop(g, o) {
   } else if (style === 'turrets') {
     // Cinder: a small round turret corbelled out from each corner that shows, flat-topped as the nation's towers are
     // (short and stout: tall thin ones at a keep's corners were chimneys)
-    const o2 = a * 1.12, tr = a * 0.31 * u, f = F, zt = h + hb * 2.3, zb = h * 0.8;
+    const o2 = a * 1.12, tr = a * 0.31 * u, f = F, zt = h + hb * 2.3, zb = h * 0.8, own = !!styleNow();
+    // (a village's keep: its head within the battlements is roofed flat in the nation's colour, as its towers are.
+    // A province's keep keeps its head of bare stone: the board plants the holder's standard on it)
+    if (own) {
+      const r0 = a * 0.78, z = h + hb * 1.04;
+      poly(g, [q(-r0, -r0, z), q(r0, -r0, z), q(r0, r0, z), q(-r0, r0, z)], roof.mid, roof.line, lw * 0.8);
+      poly(g, [q(-r0, -r0, z), q(r0 * 0.1, -r0, z), q(r0 * 0.1, r0 * 0.1, z), q(-r0, r0 * 0.1, z)], roof.lit);
+    }
     for (const [da, db] of [[-o2, o2], [o2, -o2], [o2, o2]]) {
       const [cx, yt] = q(da, db, zt), yb = q(da, db, zb)[1];
       // its corbel: the turret narrows to the wall under it
@@ -469,7 +505,7 @@ export function keepTop(g, o) {
         side(g, cx, yt, yb, tr, f);
         g.fillStyle = across(g, cx - tr, cx + tr, stone.lit, stone.mid, stone.dark); g.fill(); g.strokeStyle = stone.line; g.lineWidth = lw * 0.9; g.stroke();
         g.fillStyle = stone.top; g.beginPath(); g.ellipse(cx, yt, tr, tr * f, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-        g.fillStyle = stone.shade; g.beginPath(); g.ellipse(cx, yt, tr * 0.6, tr * 0.6 * f, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = own ? roof.mid : stone.shade; g.beginPath(); g.ellipse(cx, yt, tr * 0.6, tr * 0.6 * f, 0, 0, Math.PI * 2); g.fill();
         if (tr >= 4) { g.fillStyle = 'rgba(30,22,14,.72)'; g.fillRect(cx - tr * 0.12, yt + tr * f + (yb - yt) * 0.24, tr * 0.24, (yb - yt) * 0.3); }
       }
     }
