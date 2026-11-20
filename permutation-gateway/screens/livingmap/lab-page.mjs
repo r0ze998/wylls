@@ -55,6 +55,12 @@ export function closeLab() { document.getElementById('lm-lab')?.remove(); }
 //   unpeep()
 //   await crop(2.2, 150, 110, { oy: 230 })   // the map's own pixels about that point, one a pixel of a screenshot
 //                                 // (`fx: false`: the ground alone, without the effects' canvas); uncrop()
+//   await shade({ oy: 230 })      // where the cloud shadows lie in that copy now, and how much light they take
+//   await cropClear(2.2, 150, 110, { oy: 230 })   // the copy, taken at a moment when no cloud's shadow lies on it
+//                                 // (`{ rects: [[300, 250, 520, 380]] }`: on those parts of it, px of the copy;
+//                                 // `{ world: […] }`: on those pieces of the world); `await whenClear(o, guard)`:
+//                                 // in how many seconds that will be, and for how long; `await clearOf({ w: 0 },
+//                                 // guard)`: the same wait for the ground canvas itself, before a screenshot of the page
 //   timeOver()                    // times the land's second pass from now on; read `timeOver.log`
 //   timeBake()                    // has every province's ground made anew and times the land's first pass; read `timeBake.log`
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -152,11 +158,171 @@ export async function crop(zoom, dx = 0, dy = 0, { settle = 1500, w = 800, h = 5
   Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: `${innerWidth}px`, height: `${innerHeight}px`, zIndex: '99998' });
   const g = cv.getContext('2d'), sx = Math.round(G.width / 2 - w / 2 + ox), sy = Math.round(G.height / 2 - h / 2 + oy);
   g.drawImage(G, sx, sy, w, h, 0, 0, w, h);
-  // (`fx: false`: the ground alone, without what the effects lay over it — the water's glints, smoke, the turn's light)
+  // (`fx: false`: the ground alone, without what the effects' top canvas lays over it — the turn's light, an effect's
+  // sparks. The water's glints, the cloud shadows and the smoke are painted into the map's own canvas, fx/idle.mjs,
+  // and stay: a note here said they went with the effects' canvas, and a first tool that looked for the shadows there
+  // found none in forty-eight seconds — 2026-11-20)
   if (fx && F?.width === G.width) g.drawImage(F, sx, sy, w, h, 0, 0, w, h);
   document.body.append(cv);
   await sleep(200);
   return { zoom, at: [Math.round(m.cam.view.x), Math.round(m.cam.view.y), m.cam.view.zoom], ground: [G.width, G.height] };
+}
+// ------------------------------------------------------------------ the cloud shadows, and a copy taken clear of them
+// Seven cloud shadows drift over the land (fx/idle.mjs paints them into the map's own canvas, over the props, from
+// the effects' clock): each takes up to a quarter of the light where it lies. They are not looked for in the
+// pixels: the painter itself is asked where it would draw them now, with a pen that only notes what it is told.
+let cloudPainter = null;
+/**
+ * The cloud shadows that can reach into a piece of the world now (`box`: `[x0, y0, x1, y1]`, world px; without one,
+ * the middle of the ground canvas): `[{ x, y, r, flat, r0, stops }]` — the middle, the radius, how far it is
+ * flattened, and the painter's own gradient (`stops`: `[share of the way from r0 to r, share of the light taken]`).
+ */
+export async function clouds(box = null, ahead = 0) {
+  const m = board();
+  if (!m?.groundView || !globalThis.__fxNow) return null;
+  cloudPainter ??= (await import('/frontier/fx/idle.mjs')).paintClouds;
+  // (`ahead`: where they will be that many seconds from now — they drift by the effects' clock alone)
+  const gv = m.groundView(), [x0, y0, x1, y1] = box ?? [gv.x, gv.y, gv.x, gv.y], t = globalThis.__fxNow() + ahead, seen = new Map();
+  let at = null;
+  const pen = {
+    save() {}, restore() {}, beginPath() {}, fill() {},
+    translate(x, y) { at = { x, y, r: 0, flat: 1, r0: 0, stops: [] }; },
+    scale(_sx, sy) { if (at) at.flat = sy; },
+    createRadialGradient(_x0, _y0, r0) {
+      const c = at;
+      if (c) c.r0 = r0;
+      return { addColorStop(s, colour) { c?.stops.push([s, Number(/,\s*([\d.]+)\s*\)\s*$/.exec(colour)?.[1] ?? 1)]); } };
+    },
+    arc(_x, _y, r) { if (at) { at.r = r; seen.set(`${Math.round(at.x)},${Math.round(at.y)}`, at); } },
+  };
+  // (the painter draws, of each shadow, the copy nearest its view's middle: asked from points no more than 400 world
+  // px apart, it names every copy that can reach into the box)
+  const nx = Math.max(1, Math.ceil((x1 - x0) / 400)), ny = Math.max(1, Math.ceil((y1 - y0) / 400));
+  for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) {
+    cloudPainter(pen, { t, zoom: 1, tiles: [], size: { width: 1e7, height: 1e7 }, view: { x: x0 + ((x1 - x0) * i) / nx, y: y0 + ((y1 - y0) * j) / ny } });
+  }
+  return [...seen.values()];
+}
+/** The share of the light the shadows take at the darkest point of a piece of the world (`[x0, y0, x1, y1]`, world px): 0 where none reaches it. */
+function shadowIn(list, [x0, y0, x1, y1]) {
+  let worst = 0;
+  for (const c of list) {
+    // (the box's point nearest the shadow's middle, in the shadow's own measure: a circle before it is flattened)
+    const px = Math.min(Math.max(c.x, x0), x1), py = Math.min(Math.max(c.y, y0), y1), d = Math.hypot(px - c.x, (py - c.y) / c.flat);
+    if (d >= c.r || !c.stops.length) continue;
+    const s = (d - c.r0) / (c.r - c.r0);
+    let a = c.stops[0][1];
+    for (let i = 1; i < c.stops.length; i++) {
+      const [s0, a0] = c.stops[i - 1], [s1, a1] = c.stops[i];
+      if (s >= s0) a = s >= s1 ? a1 : a0 + ((a1 - a0) * (s - s0)) / (s1 - s0);
+    }
+    if (a > worst) worst = a;
+  }
+  return worst;
+}
+/**
+ * Where the cloud shadows lie now in the copy `crop` would take (`o`: its `w`, `h`, `ox`, `oy`; `{ w: 0 }`: the whole
+ * ground canvas, for a screenshot of the page itself). Returns `{ worst, whole, shadows }`: the share of the light
+ * the darkest point loses to one (0 … 0.26) — of `rects` of the copy (`[[x0, y0, x1, y1], …]`, px of the copy) and
+ * of `world` (the same in world px), where either is given —, the same for the whole copy, and the shadows that
+ * reach into it (`[x, y, rx, ry]`: middle and half-axes, px of the copy). `ahead`: as it will be that many seconds
+ * from now. A shadow is cut to the land in sight: one named here may lie on the chart and show nothing.
+ */
+export async function shade(o = {}, { rects = null, world = null, ahead = 0 } = {}) {
+  const m = board(), G = m?.ground;
+  if (!G?.width || !m.groundView) return null;
+  let { w = 800, h = 500, ox = 0, oy = 0 } = o;
+  if (!w) { w = G.width; h = G.height; ox = 0; oy = 0; }
+  // (the ground canvas shows `groundView()` at its middle, `k` device px a world px: map/fmap.mjs paintScene)
+  const gv = m.groundView(), k = gv.zoom * (G.width / m.groundSize().width);
+  const toWorld = ([a, b, c, d]) => [gv.x + (ox - w / 2 + a) / k, gv.y + (oy - h / 2 + b) / k, gv.x + (ox - w / 2 + c) / k, gv.y + (oy - h / 2 + d) / k];
+  const all = toWorld([0, 0, w, h]), parts = [...(rects ?? []).map(toWorld), ...(world ?? [])];
+  // (the shadows are asked for over the copy and over every part named, which may lie outside it)
+  const reach = parts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[2]), Math.max(b[3], p[3])], all);
+  const list = await clouds(reach, ahead);
+  if (!list) return null;
+  const whole = shadowIn(list, all), worst = parts.length ? Math.max(0, ...parts.map(p => shadowIn(list, p))) : whole;
+  const shadows = list.filter(c => shadowIn([c], all) > 0).map(c => [(c.x - gv.x) * k + w / 2 - ox, (c.y - gv.y) * k + h / 2 - oy, c.r * k, c.r * c.flat * k].map(Math.round));
+  return { worst: Math.round(worst * 1000) / 1000, whole: Math.round(whole * 1000) / 1000, shadows };
+}
+/**
+ * When the copy `crop` would take (`o`, as `shade`) will be clear of the cloud shadows — its `rects` and `world`
+ * parts, where given —, and for how long: `[[in, for], …]` in seconds from now, every such stretch of the next
+ * `within` seconds (none: it will not be). The seven drift as one: whether a piece of the world comes clear, and
+ * when, is known ahead.
+ */
+export async function whenClear(o = {}, { rects = null, world = null, tol = 0.02, within = 600, step = 0.5 } = {}) {
+  const out = [];
+  let from = null;
+  for (let s = 0; s <= within; s += step) {
+    const sh = await shade(o, { rects, world, ahead: s });
+    if (!sh) return null;
+    if (sh.worst <= tol) { if (from === null) from = s; } else if (from !== null) { out.push([from, s - from]); from = null; }
+  }
+  if (from !== null) out.push([from, within - from]);
+  return out;
+}
+/**
+ * The greatest change the effects' canvas makes, now, to the mean of a cell of the copy `crop` would take (luma,
+ * Rec. 709; `nx` × `ny` cells, read small): the turn's light lies over whole pieces of the land for a few seconds of
+ * every turn; a glint on the water or a wisp of smoke changes a cell by less than one. 0 where the effects have no
+ * canvas of the ground's size.
+ */
+export function fxOver({ w = 800, h = 500, ox = 0, oy = 0, nx = 8, ny = 5 } = {}) {
+  const G = board()?.ground, F = document.getElementById('fx-top');
+  if (!G?.width) return null;
+  if (F?.width !== G.width) return 0;
+  if (!w) { w = G.width; h = G.height; ox = 0; oy = 0; }
+  const cw = 40 * nx, ch = 40 * ny, cv = document.createElement('canvas');
+  cv.width = cw; cv.height = ch;
+  const g = cv.getContext('2d', { willReadFrequently: true }), sx = Math.round(G.width / 2 - w / 2 + ox), sy = Math.round(G.height / 2 - h / 2 + oy);
+  const read = fx => {
+    g.clearRect(0, 0, cw, ch); g.drawImage(G, sx, sy, w, h, 0, 0, cw, ch);
+    if (fx) g.drawImage(F, sx, sy, w, h, 0, 0, cw, ch);
+    const d = g.getImageData(0, 0, cw, ch).data, sum = new Float64Array(nx * ny);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      const i = (y * cw + x) * 4;
+      sum[Math.floor(y / 40) * nx + Math.floor(x / 40)] += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    }
+    return sum;
+  };
+  const bare = read(false), lit = read(true);
+  let most = 0;
+  for (let k = 0; k < bare.length; k++) most = Math.max(most, Math.abs(bare[k] - lit[k]) / 1600);
+  return Math.round(most * 10) / 10;
+}
+/**
+ * Wait for a moment when no cloud's shadow lies on the copy `crop` would take (`o`, as `shade`) — on its `rects` and
+ * `world` parts, where given — and the turn's light is not over it. Looks every 250 ms, `wait` ms at most. `tol`:
+ * the share of the light a shadow's rim may still take there (0.02: two of a hundred at its darkest point, less
+ * than one of a patch's mean). `quiet`: the most the effects' canvas may change a cell's mean (`fxOver`).
+ * Returns `{ clear, waited, worst, whole, shadows, fx }` (as `shade` and `fxOver`, of the last look).
+ */
+export async function clearOf(o = {}, { wait = 25000, tol = 0.02, quiet = 2, rects = null, world = null } = {}) {
+  let s = null, fx = 0;
+  for (let t = 0; t <= wait; t += 250) {
+    s = await shade(o, { rects, world });
+    if (!s) return null;
+    fx = fxOver(o) ?? 0;
+    if (s.worst <= tol && fx <= quiet) return { clear: true, waited: t, fx, ...s };
+    await sleep(250);
+  }
+  return { clear: false, waited: wait, fx, ...s };
+}
+/**
+ * `crop`, taken at such a moment (`clearOf`): the copy is made the moment the shadows are off it. Returns crop's
+ * answer and `clearOf`'s; where no such moment came within `wait` ms, `clear: false` and the copy is of the first look.
+ * Why: a copy taken under a cloud's shadow reads ten to thirty darker there than its pair of another hour, and the
+ * difference can be read as a change of the picture — seen 2026-11-20 on three rounds' photographs of the woods; one
+ * patch of the land, measured beside the wood, did not see a shadow that lay on the other half of the copy.
+ * A copy of the usual distance's size (1600 × 1000) is hardly ever clear as a whole: give it the `rects` that matter.
+ */
+export async function cropClear(zoom, dx = 0, dy = 0, o = {}, guard = {}) {
+  const first = await crop(zoom, dx, dy, o);
+  if (!first) return null;
+  const c = await clearOf(o, guard);
+  if (!c) return null;
+  return { ...(c.clear ? await crop(zoom, dx, dy, { ...o, settle: 0 }) : first), ...c };
 }
 /** Time every call of the land's second pass from now on: `timeOver.log` is `[[ms, things, px a world px, canvas width, travelling], …]`. */
 export function timeOver() {

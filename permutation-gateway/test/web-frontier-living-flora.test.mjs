@@ -123,52 +123,72 @@ test('the kinds: none is a thing somebody made, each has four pictures that are 
   for (let v = 0; v < FLORA_VARIANTS; v++) for (const kind of ['crag', 'sandcrag']) { const b = boxOf(kind, v); assert.ok(-b[1] / 100 <= 0.2, `${kind} ${v}: ${(-b[1] / 100).toFixed(2)} tall`); }
 });
 
-test('a pine carries its needles in pads — flat, apart, the widest on its top —, and a fir\'s four pictures are four trees', () => {
+test('a pine carries its needles in clumps and pads — a crown of two unequal clumps, a bough or two under it, the trunk bare between —, and a fir\'s four pictures are four trees', () => {
   // (the pine: drawn with a leafy tree's rounds it was "an oak on a red stem" through two checks, whatever its
   // green — "change the pine's crown shape: flatter, separate pads, more gaps; not more colour", the eighteenth.
-  // What its pads are held to is what keeps them from the three drawings before: no table, no discs, no dome)
+  // Drawn then with one flat pad on the trunk's end, in its middle, the same on every tree, and a left and a right
+  // pad under it: "a bonsai" alone and close, "an umbrella" over other trees, "saucers" in a wood, "pictures 1 and
+  // 3 mirror twins" — the nineteenth. What its parts are held to is what keeps them from the drawings before)
   assert.equal(PINE_SHAPES.length, FLORA_VARIANTS);
   const stems = [];
   for (let v = 0; v < FLORA_VARIANTS; v++) {
-    const T = pineLayout(v), pads = [...T.boughs.map(b => b.pad), T.top];
+    const T = pineLayout(v), [A, B] = T.crown, pads = [...T.boughs.map(b => b.pad), B, A];
     assert.deepEqual(pineLayout(v), T, 'the same every time');
     assert.deepEqual(pineLayout(v + FLORA_VARIANTS), T, 'a picture out of range is one of the four');
     stems.push(T.stem);
-    // two or three pads to a tree, each large (four or five small ones to a tree: "a table of dark discs" in a wood)
-    assert.ok(pads.length >= 2 && pads.length <= 3, `pine ${v}: ${pads.length} pads`);
-    for (const p of pads) {
-      // flat — some two and a half times as wide as high — and no plate: under four times, and of humps of unlike heights
-      const flat = (2 * p.w) / p.h, high = p.humps.map(h => h[1]);
-      assert.ok(flat >= 2.3 && flat <= 4, `pine ${v}: a pad ${flat.toFixed(2)} times as wide as high`);
-      assert.ok(p.humps.length >= 2 && p.humps.length <= 4 && Math.max(...high) === 1 && Math.max(...high) - Math.min(...high) >= 0.25, `pine ${v}: humps ${high}`);
-      assert.ok(p.w >= 0.1, `pine ${v}: a pad ${p.w} half as wide`);
-      for (const [k] of p.humps) assert.ok(k > -0.8 && k < 0.8);
-    }
-    // the top pad is the widest, on the trunk's end; a bough's pad three quarters of it at the most, off to a side
-    assert.equal(T.top.out, 0);
-    assert.ok(Math.abs(T.top.x - T.lean) <= 0.02 && T.top.y <= T.stem && T.top.y >= T.stem - 0.03);
+    assert.equal(T.crown.length, 2);
+    // the crown: two unequal clumps, domed — each about twice as wide as it is high (a flat lens was the bonsai)
+    for (const c of T.crown) { const dome = (2 * c.w) / c.h; assert.ok(dome >= 1.8 && dome <= 2.4, `pine ${v}: a clump ${dome.toFixed(2)} times as wide as high`); }
+    // the greater sits on the trunk's end — it covers it — and off its middle
+    assert.equal(A.out, 0);
+    assert.ok(A.x - A.w < T.lean && T.lean < A.x + A.w && A.y <= T.stem && A.y >= T.stem - 0.03, `pine ${v}: the greater clump on the trunk's end`);
+    assert.ok(Math.abs(A.x - T.lean) >= 0.015 && Math.abs(A.x - T.lean) <= 0.08, `pine ${v}: ${(A.x - T.lean).toFixed(3)} off the trunk's end`);
+    // the lesser: on the greater's other side, lower, two thirds of its width at the most, and touching it — one
+    // crown, heavier on one side; a short limb carries it
+    assert.ok((B.x - T.lean) * (A.x - T.lean) < 0, `pine ${v}: the lesser clump on the other side`);
+    assert.ok(B.w <= A.w * 0.67 && B.w >= A.w * 0.4, `pine ${v}: clumps ${A.w} and ${B.w}`);
+    assert.ok(B.y <= A.y - 0.03 && B.y + B.h >= A.y && Math.abs(B.x - A.x) <= A.w + B.w, `pine ${v}: the lesser clump lower than the greater, and against it`);
+    assert.ok(B.out === 1 || B.out === -1);
+    assert.ok(T.limb.by < B.y && T.limb.by >= T.stem - 0.15 && Math.abs(T.limb.ex - B.x) <= B.w && Math.abs(T.limb.bx - T.lean) < 0.02);
+    // under the crown one or two boughs, a flat pad on each (four or five small pads to a tree: "a table of dark
+    // discs" in a wood)
+    assert.ok(T.boughs.length >= 1 && T.boughs.length <= 2, `pine ${v}: ${T.boughs.length} boughs`);
     for (const b of T.boughs) {
-      assert.ok(b.pad.w <= T.top.w * 0.75, `pine ${v}: a bough's pad ${b.pad.w} against the top's ${T.top.w}`);
+      const flat = (2 * b.pad.w) / b.pad.h;
+      assert.ok(flat >= 2.3 && flat <= 3.2, `pine ${v}: a bough's pad ${flat.toFixed(2)} times as wide as high`);
+      assert.ok(b.pad.w >= 0.1 && b.pad.w <= A.w * 0.9, `pine ${v}: a bough's pad ${b.pad.w} against the greater clump's ${A.w}`);
       assert.ok(b.pad.out === 1 || b.pad.out === -1);
       assert.ok((b.pad.x - b.bx) * b.pad.out > 0.1, 'its pad lies out from the trunk');
-      // apart: between a bough's pad and the top pad a gap in which the trunk goes on bare
-      const gap = T.top.y - (b.pad.y + b.pad.h);
-      assert.ok(gap >= 0.07, `pine ${v}: ${gap.toFixed(3)} between a bough's pad and the top's`);
+      // apart: between a bough's pad and the crown a gap in which the trunk goes on bare
+      const gap = Math.min(A.y, B.y) - (b.pad.y + b.pad.h);
+      assert.ok(gap >= 0.07, `pine ${v}: ${gap.toFixed(3)} between a bough's pad and the crown`);
       // the bough rises to its pad, and leaves the trunk in its upper part: the lower third and more is bare stem
       assert.ok(b.ey > b.by && b.by >= T.stem * 0.3 && b.by <= T.stem * 0.75);
     }
     // two boughs leave to opposite sides and not at one height
     if (T.boughs.length === 2) { assert.equal(T.boughs[0].pad.out, -T.boughs[1].pad.out); assert.ok(T.boughs[0].by - T.boughs[1].by >= 0.06); }
+    // every clump and pad: two or three humps of unlike heights (of one height it was a disc)
+    for (const p of pads) {
+      const high = p.humps.map(h => h[1]);
+      assert.ok(p.humps.length >= 2 && p.humps.length <= 3 && Math.max(...high) === 1 && Math.max(...high) - Math.min(...high) >= 0.25, `pine ${v}: humps ${high}`);
+      for (const [k] of p.humps) assert.ok(k > -0.8 && k < 0.8);
+    }
     // taller than it is wide (a wide flat crown on a short stem was the savanna's tree, twice)
-    const reach = pads.flatMap(p => [p.x - p.w, p.x + p.w]), wide = Math.max(...reach) - Math.min(...reach), tall = T.top.y + T.top.h;
+    const reach = pads.flatMap(p => [p.x - p.w, p.x + p.w]), wide = Math.max(...reach) - Math.min(...reach), tall = A.y + A.h;
     assert.ok(tall >= wide * 1.08, `pine ${v}: ${tall.toFixed(2)} tall, ${wide.toFixed(2)} wide`);
   }
-  // the four are unlike: in height (the tallest a fifth over the shortest and more), in how far they lean, and in
-  // their boughs — one of them has one bough only
+  // the four are unlike: in height (the tallest a fifth over the shortest and more), in how far they lean, in the
+  // number of their boughs — and no two are set out alike: to which side the greater clump sits and to which sides
+  // the boughs leave is each picture's own (two that were each other's mirror were "twins")
+  // (What is held here is held against the lean, which changes side from picture to picture — not on the canvas:
+  // the three pictures of one bough carry it on the left, all three, and pictures 3 and 4 have one crown. The
+  // twentieth check saw it in the photographs. Not mended: what a check finds waits for the owner's word)
   assert.equal(new Set(stems).size, FLORA_VARIANTS);
   assert.ok(Math.max(...stems) / Math.min(...stems) >= 1.2);
   assert.equal(new Set(PINE_SHAPES.map(p => p.lean)).size, FLORA_VARIANTS);
   assert.ok(new Set(PINE_SHAPES.map(p => p.boughs.length)).size >= 2);
+  { const set = (v) => { const T = pineLayout(v), to = (x) => ((x - T.lean) * T.side > 0 ? 'to' : 'from'); return `${to(T.crown[0].x)}|${T.boughs.map(b => (b.pad.out === T.side ? 'to' : 'from')).join()}`; };
+    assert.equal(new Set([0, 1, 2, 3].map(set)).size, FLORA_VARIANTS, `${[0, 1, 2, 3].map(set)}`); }
   // (and its picture has more to it than a crown's rounds: strokes — its needles — from the size boughs are drawn at)
   { const g = recorder(); paintFlora(g, 0, 0, 100, { kind: 'pine', variant: 0 }); const small = recorder(); paintFlora(small, 0, 0, 20, { kind: 'pine', variant: 0 });
     assert.ok(g.calls.filter(k => k === 'stroke').length >= 40, 'needles');
