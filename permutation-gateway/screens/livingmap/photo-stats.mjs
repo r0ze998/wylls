@@ -14,6 +14,11 @@
 // photograph's upper left corner (an 8 × 8 patch); a pixel is ground when the three channels together stand less
 // than 30 (or the number given) off it.
 //
+// Before two photographs of the world are compared: cloud shadows drift over the sample world's land, and a
+// photograph taken under one reads ten and more darker. Measure a patch of bare ground beside the wood in both (the
+// patches and their values: VERIFY.ja.md, row 40); if they differ, one of the two was taken under a cloud — take it
+// again.
+//
 // It reads a file and prints one line. It makes no key, signs nothing and opens no connection.
 import fs from 'node:fs';
 

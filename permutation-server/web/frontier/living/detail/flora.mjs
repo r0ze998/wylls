@@ -56,6 +56,13 @@
 // "an oak on a red stem"): a fir of this file's own where the map's stood — the broad cone of a wood of conifers,
 // in the spruce's green a step darker, one tree in five of a wood of spruces —, and the pine's green half the way
 // back to what it was.
+// And a third time that day ("はい、直す" again, after the eighteenth — the firs were right, "the pine complaint
+// stands: change the pine's crown shape, not more colour", and the fir's four pictures were "near-twins"): the pine
+// drawn anew, its needles in pads on its boughs and the trunk bare between them (`PINE_SHAPES`, `pad`); the fir's
+// four made four trees (`FIR_SHAPES`). The nineteenth check kept both — a wood of pines is told from a wood of oaks
+// at a glance now — and left the pine these: its top pad is "one flat lens capping the stem, the same on every
+// tree" (alone and close, a bonsai; above other trees, an umbrella); its four are too alike; its tufts are drawn
+// like the ground's grass; a wood of it is the darkest of the five.
 //
 //   a wood             its trees stand about the places the map gave them (`map/relief.mjs woodOf`); which kind of
 //                      tree each is, the stand at its own place says (a slow noise across the country, in the order
@@ -92,7 +99,7 @@ import { RELIEF_DETAIL, tint } from './relief.mjs';
 import { slowAt, takesScatter } from './ground.mjs';
 
 /** In the far bitmaps' keys and (through the land's own signature) the ground's: change it when what stands changes. */
-export const FLORA_SIG = 'flora-9';
+export const FLORA_SIG = 'flora-10';
 /** How many pictures each kind has. */
 export const FLORA_VARIANTS = 4;
 
@@ -283,6 +290,118 @@ function bush(g, x, y, r, c, R, { u, v, n = 0 }) {
   const lobes = [[-0.62 + (R() - 0.5) * 0.2, 0.1, 0.7 + R() * 0.14], [0.6 + (R() - 0.5) * 0.2, 0.14, 0.64 + R() * 0.14], [(R() - 0.5) * 0.3, -0.34, 0.84 + R() * 0.14]].sort((p, q) => q[1] - p[1]);
   crown(g, x, y - r * 0.62, r, lobes, c, { u, v, n, half: 9 });
 }
+/**
+ * A pad of a pine's needles: a flat mass on a bough, the middle of its underside at (x, y), `w` half as wide and `h`
+ * high (px). Its upper outline is a few humps of unlike heights with a dip between each two (`humps`: `[where along
+ * the pad (−1 … 1), how high (of h)]` each); its underside is nearly level — the needles lie on the bough. It turns
+ * from the light on its upper left to shade on its lower right and is darkest along its underside. From the size a
+ * tree's boughs are drawn at, needles stand out of its upper outline in tufts and hang short under it: a pine's
+ * outline bristles, a leafy crown's is a row of rounds. `out`: the side its outer end lies to (±1; 0: it lies on the
+ * tree's top) — that end hangs by `droop` (px). `R`: the tree's own numbers.
+ */
+function pad(g, x, y, w, h, c, R, { u, humps, out = 0, droop = 0 }) {
+  const sag = (px) => (out ? Math.max(0, (out * (px - x)) / w) * droop : 0);
+  const at = (k, up) => { const px = x + k * w; return [px, y - up * h + sag(px)]; };
+  // its upper outline, from its left end over its humps to its right end (the outline is drawn through the middles
+  // of these points' joins, so a hump is set a little higher than it comes out)
+  // (a dip between two humps goes well down: with shallow ones a pad was a plate with a comb on it — seen in the
+  // world at the closest view, 2026-11-20)
+  const ridge = [at(-1, 0.16)];
+  humps.forEach(([k, hh], i) => { if (i) { const [k0, h0] = humps[i - 1]; ridge.push(at((k0 + k) / 2, Math.min(h0, hh) * 0.44)); } ridge.push(at(k, hh * 1.2)); });
+  ridge.push(at(1, 0.16));
+  const all = [...ridge, at(0.82, -0.05), at(0.3, -0.13), at(-0.3, -0.11), at(-0.82, -0.05)];
+  const outline = () => {
+    const n = all.length, mid = i => [(all[i % n][0] + all[(i + 1) % n][0]) / 2, (all[i % n][1] + all[(i + 1) % n][1]) / 2];
+    g.beginPath();
+    if (!g.quadraticCurveTo) { all.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); return; }
+    const m0 = mid(n - 1); g.moveTo(m0[0], m0[1]);
+    for (let i = 0; i < n; i++) { const q = mid(i); g.quadraticCurveTo(all[i][0], all[i][1], q[0], q[1]); }
+    g.closePath();
+  };
+  outline(); g.fillStyle = grade(g, x - w * 0.8, y - h, x + w * 0.7, y + h * 0.14, [[0, c.lit], [0.34, c.mid], [0.72, c.shade], [1, c.deep]]); g.fill();
+  // (its underside: the needles there hang in the pad's own shade)
+  outline(); g.fillStyle = grade(g, 0, y - h * 0.62, 0, y + h * 0.16, [[0, 'rgba(10,26,12,0)'], [0.52, 'rgba(10,26,12,0)'], [1, 'rgba(10,26,12,.34)']]); g.fill();
+  // each hump a mass of its own: the light on its upper left
+  if (g.ellipse) for (const [k, hh] of humps) { const [hx, hy] = at(k - 0.1, hh * 0.62); g.fillStyle = tint(c.lit, 0.3); g.beginPath(); g.ellipse(hx, hy, w * 0.2, h * hh * 0.2, -0.2, 0, Math.PI * 2); g.fill(); }
+  if (!g.stroke || u < 30) return;
+  g.save(); g.lineCap = 'round';
+  const fine = u >= 60, lw = Math.max(0.7, 0.011 * u);
+  // the needles on its upper outline: tufts of three that stand up and lean outward, light where the light falls —
+  // many and short: its outline is a rough one (few and long, they were the teeth of a comb)
+  for (let j = 0, m = fine ? 14 : 7; j < m; j++) {
+    const t = ((j + 0.3 + R() * 0.4) / m) * (ridge.length - 1), i = Math.min(ridge.length - 2, Math.floor(t)), f = t - i;
+    const px = lerp(ridge[i][0], ridge[i + 1][0], f), py = lerp(ridge[i][1], ridge[i + 1][1], f) + h * 0.14, k = (px - x) / w, len = h * (0.2 + R() * 0.16);
+    g.strokeStyle = k < -0.25 ? c.lit : k < 0.35 ? c.mid : c.shade;
+    for (const fan of [-0.5, 0.05, 0.6]) {
+      const a = -Math.PI / 2 + k * 0.7 + fan + (R() - 0.5) * 0.2;
+      g.lineWidth = lw * (0.8 + R() * 0.5);
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len); g.stroke();
+    }
+  }
+  // tufts on its face: light ones toward the light, dark ones turned from it
+  for (let j = 0, m = fine ? 6 : 3; j < m; j++) {
+    const k = -0.72 + R() * 1.44, px = x + k * w * 0.8, py = y - h * (0.2 + R() * 0.3) + sag(px), len = h * (0.22 + R() * 0.12);
+    g.strokeStyle = k < 0 ? tint(c.lit, 0.7) : tint(c.deep, 0.5); g.lineWidth = lw;
+    for (const fan of [-0.55, 0.55]) { const a = -Math.PI / 2 + fan + k * 0.4; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len); g.stroke(); }
+  }
+  // and the needles that hang under it
+  g.strokeStyle = tint(c.deep, 0.7); g.lineWidth = lw;
+  for (let j = 0, m = fine ? 7 : 4; j < m; j++) {
+    const k = -0.8 + (1.6 * (j + R())) / m, px = x + k * w, py = y + h * 0.05 + sag(px), len = h * (0.14 + R() * 0.12);
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px + (R() - 0.5) * len * 0.6, py + len); g.stroke();
+  }
+  g.restore();
+}
+const hump = (...h) => Object.freeze(h.map(Object.freeze));
+/**
+ * A pine's four pictures. `stem`: how tall its trunk is; `lean`: how far its top stands to the side it leans to
+ * (hex radii of the tree's own scale — every measure here is); `top`: the pad of needles on its top — `[w: half its
+ * width, h: its height, humps]`; `boughs`: the pads on its boughs, the highest first — `[k: where on the trunk the
+ * bough leaves (0 its foot … 1 its top), dir: toward the side the tree leans to (1) or from it (−1), reach: how far
+ * out the bough goes, rise: how far up, w, h, humps]`. A hump: `[where along the pad (−1 … 1), how high (of h)]`.
+ *
+ * What the table is held to (a test reads it, through `pineLayout`): two or three pads to a tree; every pad flat —
+ * two and a half times as wide as it is high, or near it — and no plate: of two to four humps of unlike heights;
+ * the top pad the tree's widest; under the top pad a gap before the next pad begins — the trunk shows in it —; two
+ * boughs of one tree leave to opposite sides and not at one height; and a pine stands taller than it is wide (a
+ * wide flat crown on a short stem was the savanna's tree, twice).
+ */
+export const PINE_SHAPES = Object.freeze([
+  { stem: 0.56, lean: 0.018, top: [0.23, 0.165, hump([-0.62, 0.6], [-0.08, 1], [0.55, 0.7])], boughs: [[0.54, 1, 0.09, 0.035, 0.15, 0.115, hump([-0.45, 0.7], [0.3, 1])], [0.38, -1, 0.1, 0.03, 0.13, 0.1, hump([-0.3, 1], [0.5, 0.65])]] },
+  { stem: 0.5, lean: 0.05, top: [0.21, 0.155, hump([-0.5, 0.72], [0.15, 1], [0.7, 0.58])], boughs: [[0.46, -1, 0.1, 0.04, 0.14, 0.11, hump([-0.5, 0.65], [0.1, 1], [0.62, 0.7])], [0.34, 1, 0.08, 0.03, 0.11, 0.09, hump([-0.3, 0.7], [0.4, 1])]] },
+  { stem: 0.58, lean: 0.03, top: [0.23, 0.17, hump([-0.7, 0.55], [-0.2, 0.9], [0.3, 1], [0.75, 0.6])], boughs: [[0.56, -1, 0.1, 0.03, 0.14, 0.11, hump([-0.45, 1], [0.4, 0.7])], [0.4, 1, 0.09, 0.035, 0.14, 0.105, hump([-0.5, 0.65], [0.3, 1])]] },
+  { stem: 0.47, lean: 0.07, top: [0.2, 0.15, hump([-0.45, 1], [0.35, 0.68])], boughs: [[0.46, -1, 0.11, 0.04, 0.14, 0.11, hump([-0.4, 0.7], [0.3, 1])]] },
+].map(p => Object.freeze({ ...p, top: Object.freeze(p.top), boughs: Object.freeze(p.boughs.map(Object.freeze)) })));
+/**
+ * Where the parts of pine `v` lie, as its painter sets them out: hex radii of the tree's own scale, x from its foot
+ * to the right and y above it. `side`: the side it leans to (±1); `lean`: where its top stands; `stem`: how tall its
+ * trunk is; `boughs`: each from (bx, by) on the trunk to its end (ex, ey), with its `pad`; `top`: the pad on its top.
+ * A pad: the middle of its underside (x, y), `w` half its width, `h` its height, its `humps`, and `out` — the side
+ * its outer end lies to (0: the top's own).
+ */
+export function pineLayout(v) {
+  const i = ((v % PINE_SHAPES.length) + PINE_SHAPES.length) % PINE_SHAPES.length, P = PINE_SHAPES[i], side = i % 2 ? 1 : -1, lean = side * P.lean;
+  const boughs = P.boughs.map(([k, dir, reach, rise, w, h, humps]) => {
+    const out = side * dir, bx = lean * k, by = P.stem * k, ex = bx + out * reach, ey = by + rise;
+    return { bx, by, ex, ey, pad: { x: ex + out * w * 0.36, y: ey + 0.004, w, h, humps, out } };
+  });
+  return { side, lean, stem: P.stem, boughs, top: { x: lean + side * 0.01, y: P.stem - 0.012, w: P.top[0], h: P.top[1], humps: P.top[2], out: 0 } };
+}
+/**
+ * A fir's four pictures, as `tiers` is given them: `h` how tall, `w` half as wide at its lowest tier (hex radii of
+ * the tree's own scale), `n` tiers, `taper`, `lean`, `sway`, and `bare` — how much of its height from the ground is
+ * bare stem (none said: its skirts reach the ground).
+ *
+ * What the table is held to (a test reads it): four trees and not four sizes of one — no two of as many tiers, the
+ * tallest a third taller than the shortest and more, the broadest a quarter broader than the narrowest and more,
+ * two with their skirts to the ground and two on a bare stem —, and every one broader than the broadest spruce.
+ */
+export const FIR_SHAPES = Object.freeze([
+  { h: 0.66, w: 0.2, n: 4, taper: 0.62, lean: 0.01, sway: 0.08 },
+  { h: 0.54, w: 0.235, n: 3, taper: 0.5, lean: -0.014, sway: 0.1 },
+  { h: 0.76, w: 0.2, n: 6, taper: 0.7, lean: 0.02, sway: 0.06, bare: 0.1 },
+  { h: 0.62, w: 0.18, n: 5, taper: 0.6, lean: -0.03, sway: 0.18, bare: 0.16 },
+].map(Object.freeze));
 
 // ------------------------------------------------------------------ the kinds
 const stream = (kind, v) => rng(hash32(v, kind, 211));
@@ -302,17 +421,20 @@ const PAINT = {
   },
   /**
    * A fir (a silver fir): the broad cone of a wood of conifers — as wide as the map's own fir and of as few tiers,
-   * three to five wide skirts down to the ground, no bare stem —, in the spruce's green a step darker. Its four: a
-   * full one, a squat and the broadest one of three tiers, the tallest of five, a narrower one that leans.
+   * wide skirts —, in the spruce's green a step darker. Its four are four trees (`FIR_SHAPES`): a full one, its skirts down
+   * to the ground; a squat one, the broadest, of three tiers; an old tall one of six, its lowest boughs gone and a
+   * little of its stem bare; a narrower one grown in the stand's shade, its two sides unlike, leaning, on a bare
+   * stem.
    * (What stood here before was the map's own fir, the ground art's blue-black cone: the one dark, wide tree of a
    * wood whose spruces had been made lighter and slimmer. Few were left — one tree in sixteen —, and those few were
    * "off-hue blots, another art set", while the wood round them "reads young and thin: slim same-green spires on
-   * visible trunks, bare ground between" — the seventeenth check. This is that tree drawn in the wood's own green.)
+   * visible trunks, bare ground between" — the seventeenth check. This is that tree drawn in the wood's own green.
+   * Its four were first four sizes of one cone, all to the ground: "near-twins: at the closest view one cone
+   * repeats and looks stamped", "trunkless like game pieces" — the eighteenth.)
    */
   silverfir(g, x, y, u, v) {
-    const S = [{ h: 0.66, w: 0.2, n: 4, taper: 0.62, lean: 0.01, sway: 0.08 }, { h: 0.58, w: 0.228, n: 3, taper: 0.56, lean: -0.014, sway: 0.1 }, { h: 0.74, w: 0.208, n: 5, taper: 0.66, lean: 0.02, sway: 0.06 }, { h: 0.63, w: 0.19, n: 4, taper: 0.58, lean: -0.022, sway: 0.12 }][v];
     foot(g, x, y, u, 0.2);
-    tiers(g, x, y, u, GREEN.silverfir, { ...S, v });
+    tiers(g, x, y, u, GREEN.silverfir, { ...FIR_SHAPES[v], v });
   },
   /**
    * A juniper: a low bush that spreads — wider than it is tall —, its sprays standing out of its back to unlike
@@ -369,25 +491,31 @@ const PAINT = {
     }
   },
   /**
-   * A pine: a tall bare trunk, red where the light falls on it; its crown broad and flat-topped high up, a little
-   * heavier on the side it leans to, and one bough below it on the other side with a lesser mass of needles of its
-   * own; a dusty grey-green. Its four: unlike in height, in how far they lean and in where the bough leaves.
-   * (Drawn before: one dark round crown on a stem — from the distance the page opens at, a broadleaf with a long
-   * trunk —; and, for a day, four or five small flat pads to a tree — a wood of them was a table of dark discs. And
-   * first of all a crown as flat as a table: the savanna's tree.)
+   * A pine: a tall bare trunk, red where the light falls on it, and its needles in pads — flat masses on its boughs,
+   * as a pine carries them: the widest on its top, one or two lesser ones on boughs lower down, to either side, and
+   * between the pads a clear gap in which the trunk goes on. Its four (`PINE_SHAPES`): unlike in height, in how far they
+   * lean, in how many boughs they have and where those leave.
+   * (Drawn before, in this order: a crown as flat as a table — the savanna's tree; for a day, four or five small
+   * flat pads to a tree — a wood of them was a table of dark discs; one dark round crown on a stem — from the
+   * distance the page opens at, a broadleaf with a long trunk; a broad crown of rounds, flat-topped, with one bough
+   * and a lesser round of needles below it — drawn with a leafy tree's rounds and a leafy tree's leaf, it was "an oak
+   * on a red stem" through two checks, the seventeenth and the eighteenth, whatever its green: "change the pine's
+   * crown shape — flatter, separate pads, more gaps —, not more colour". These pads are not those of the second
+   * drawing: two or three to a tree and large, each a mass of humps and no disc, bristling with needles, in a
+   * green as light as an oak's.)
+   * (The nineteenth check, of this drawing: "it says pine, and is plainly not an oak" — kept. Not solved: the top
+   * pad is one neat lens on the stem's end, the same on all four — "a bonsai" when a pine is seen alone and close,
+   * "an umbrella" where only its top shows over other trees; pictures 1 and 3 are mirror twins; the tufts are the
+   * ground's grass tufts over again.)
    */
   pine(g, x, y, u, v) {
-    const R = stream(3, v), side = v % 2 ? 1 : -1, c = GREEN.pine;
-    const top = y - [0.47, 0.43, 0.52, 0.4][v] * u, lean = side * [0.018, 0.05, 0.03, 0.07][v] * u;
+    const R = stream(3, v), c = GREEN.pine, T = pineLayout(v);
     foot(g, x, y, u, 0.2);
-    trunk(g, x, y, top, 0.03 * u, 0.018 * u, BARK.red, lean);
-    // the bough and its needles: on the side the tree leans from
-    const k = [0.6, 0.66, 0.56, 0.64][v], bx = x + lean * k, by = lerp(y, top, k), ex = bx - side * [0.15, 0.13, 0.16, 0.12][v] * u, ey = by - 0.06 * u;
-    poly(g, [[bx, by + 0.012 * u], [ex, ey + 0.006 * u], [ex, ey - 0.008 * u], [bx, by - 0.014 * u]], BARK.red.shade);
-    crown(g, ex - side * 0.02 * u, ey - 0.035 * u, [0.085, 0.075, 0.09, 0.07][v] * u, [[-0.5, 0.1, 0.72], [0.52, 0.06, 0.7], [0.04, -0.24, 0.86]], c, { u, v: v + 5, n: 3, half: 9, flat: 0.72, under: c.shade });
-    // (a crown with some height to it: as flat as it was first drawn, a pine on a hill was the savanna's tree again)
-    const r = ([0.165, 0.15, 0.175, 0.155][v] + R() * 0.012) * u;
-    crown(g, x + lean + side * 0.012 * u, top - 0.07 * u, r, ringOf(R, { n: 6, ax: 1.3, ay: 0.78, s0: 0.5, s1: 0.68, core: 2 }), c, { u, v, n: 4, half: 0.36 - Math.abs(lean) / u - 0.012, flat: 0.84, under: c.shade });
+    // its boughs: each leaves the trunk and rises a little to where its pad lies (the trunk is drawn over their roots)
+    for (const b of T.boughs) poly(g, [[x + b.bx * u, y - (b.by - 0.012) * u], [x + b.ex * u, y - (b.ey - 0.007) * u], [x + b.ex * u, y - (b.ey + 0.007) * u], [x + b.bx * u, y - (b.by + 0.014) * u]], BARK.red.shade);
+    trunk(g, x, y, y - T.stem * u, 0.03 * u, 0.018 * u, BARK.red, T.lean * u);
+    // the pads: the lowest first, the top's own last — over the trunk's end
+    for (const p of [...T.boughs.map(b => b.pad).reverse(), T.top]) pad(g, x + p.x * u, y - p.y * u, p.w * u, p.h * u, c, R, { u, humps: p.humps, out: p.out, droop: p.out ? 0.014 * u : 0 });
   },
   // ---- broadleaf
   /** An oak: wider than it is tall, on a short thick trunk whose boughs show under the crown. */

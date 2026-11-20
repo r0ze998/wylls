@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
-import { FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, SHORE, STANDS, STAND_BLEND, STAND_NEAR, TREES, TREE_GREENS, TREE_OVER, WIDE_AT, WOOD_FIRS, WOOD_FRONT, WOOD_LOOSE, WOOD_RIM, WOOD_WET, floraGround, landStanding, paintFlora, standAt, standValue, woodFloor, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
+import { FIR_SHAPES, FLOOR, FLORA, FLORA_KINDS, FLORA_SIG, FLORA_VARIANTS, OPEN, PARK_PACE, PARK_TREES, PINE_SHAPES, SHORE, STANDS, STAND_BLEND, STAND_NEAR, TREES, TREE_GREENS, TREE_OVER, WIDE_AT, WOOD_FIRS, WOOD_FRONT, WOOD_LOOSE, WOOD_RIM, WOOD_WET, floraGround, landStanding, paintFlora, pineLayout, standAt, standValue, woodFloor, woodKinds } from '../../permutation-server/web/frontier/living/detail/flora.mjs';
 import { FLOWER_HEAD, HAZE, SCATTER, PATCH_ACROSS, PATCH_CELL, PATCH_CORE, PATCH_DENSE, PATCH_FADE, PATCH_LONG, PATCH_MIDDLE, PATCH_POCKET, SWARD_CLUMP, acrossOf, coreShare, cornerNear, patchAt, scatterOf, slowAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { NATION_FILL } from '../../permutation-server/web/frontier/palette.mjs';
 import { RELIEF, reliefSprite, setReliefKinds, woodOf } from '../../permutation-server/web/frontier/map/relief.mjs';
@@ -121,6 +121,71 @@ test('the kinds: none is a thing somebody made, each has four pictures that are 
   // a boulder is large enough to be seen from the distance the page opens at; an outcrop no wider than the space
   // between two lanes (it stands toward a corner, a twelfth of a turn off each: `WIDE_AT`)
   for (let v = 0; v < FLORA_VARIANTS; v++) for (const kind of ['crag', 'sandcrag']) { const b = boxOf(kind, v); assert.ok(-b[1] / 100 <= 0.2, `${kind} ${v}: ${(-b[1] / 100).toFixed(2)} tall`); }
+});
+
+test('a pine carries its needles in pads — flat, apart, the widest on its top —, and a fir\'s four pictures are four trees', () => {
+  // (the pine: drawn with a leafy tree's rounds it was "an oak on a red stem" through two checks, whatever its
+  // green — "change the pine's crown shape: flatter, separate pads, more gaps; not more colour", the eighteenth.
+  // What its pads are held to is what keeps them from the three drawings before: no table, no discs, no dome)
+  assert.equal(PINE_SHAPES.length, FLORA_VARIANTS);
+  const stems = [];
+  for (let v = 0; v < FLORA_VARIANTS; v++) {
+    const T = pineLayout(v), pads = [...T.boughs.map(b => b.pad), T.top];
+    assert.deepEqual(pineLayout(v), T, 'the same every time');
+    assert.deepEqual(pineLayout(v + FLORA_VARIANTS), T, 'a picture out of range is one of the four');
+    stems.push(T.stem);
+    // two or three pads to a tree, each large (four or five small ones to a tree: "a table of dark discs" in a wood)
+    assert.ok(pads.length >= 2 && pads.length <= 3, `pine ${v}: ${pads.length} pads`);
+    for (const p of pads) {
+      // flat — some two and a half times as wide as high — and no plate: under four times, and of humps of unlike heights
+      const flat = (2 * p.w) / p.h, high = p.humps.map(h => h[1]);
+      assert.ok(flat >= 2.3 && flat <= 4, `pine ${v}: a pad ${flat.toFixed(2)} times as wide as high`);
+      assert.ok(p.humps.length >= 2 && p.humps.length <= 4 && Math.max(...high) === 1 && Math.max(...high) - Math.min(...high) >= 0.25, `pine ${v}: humps ${high}`);
+      assert.ok(p.w >= 0.1, `pine ${v}: a pad ${p.w} half as wide`);
+      for (const [k] of p.humps) assert.ok(k > -0.8 && k < 0.8);
+    }
+    // the top pad is the widest, on the trunk's end; a bough's pad three quarters of it at the most, off to a side
+    assert.equal(T.top.out, 0);
+    assert.ok(Math.abs(T.top.x - T.lean) <= 0.02 && T.top.y <= T.stem && T.top.y >= T.stem - 0.03);
+    for (const b of T.boughs) {
+      assert.ok(b.pad.w <= T.top.w * 0.75, `pine ${v}: a bough's pad ${b.pad.w} against the top's ${T.top.w}`);
+      assert.ok(b.pad.out === 1 || b.pad.out === -1);
+      assert.ok((b.pad.x - b.bx) * b.pad.out > 0.1, 'its pad lies out from the trunk');
+      // apart: between a bough's pad and the top pad a gap in which the trunk goes on bare
+      const gap = T.top.y - (b.pad.y + b.pad.h);
+      assert.ok(gap >= 0.07, `pine ${v}: ${gap.toFixed(3)} between a bough's pad and the top's`);
+      // the bough rises to its pad, and leaves the trunk in its upper part: the lower third and more is bare stem
+      assert.ok(b.ey > b.by && b.by >= T.stem * 0.3 && b.by <= T.stem * 0.75);
+    }
+    // two boughs leave to opposite sides and not at one height
+    if (T.boughs.length === 2) { assert.equal(T.boughs[0].pad.out, -T.boughs[1].pad.out); assert.ok(T.boughs[0].by - T.boughs[1].by >= 0.06); }
+    // taller than it is wide (a wide flat crown on a short stem was the savanna's tree, twice)
+    const reach = pads.flatMap(p => [p.x - p.w, p.x + p.w]), wide = Math.max(...reach) - Math.min(...reach), tall = T.top.y + T.top.h;
+    assert.ok(tall >= wide * 1.08, `pine ${v}: ${tall.toFixed(2)} tall, ${wide.toFixed(2)} wide`);
+  }
+  // the four are unlike: in height (the tallest a fifth over the shortest and more), in how far they lean, and in
+  // their boughs — one of them has one bough only
+  assert.equal(new Set(stems).size, FLORA_VARIANTS);
+  assert.ok(Math.max(...stems) / Math.min(...stems) >= 1.2);
+  assert.equal(new Set(PINE_SHAPES.map(p => p.lean)).size, FLORA_VARIANTS);
+  assert.ok(new Set(PINE_SHAPES.map(p => p.boughs.length)).size >= 2);
+  // (and its picture has more to it than a crown's rounds: strokes — its needles — from the size boughs are drawn at)
+  { const g = recorder(); paintFlora(g, 0, 0, 100, { kind: 'pine', variant: 0 }); const small = recorder(); paintFlora(small, 0, 0, 20, { kind: 'pine', variant: 0 });
+    assert.ok(g.calls.filter(k => k === 'stroke').length >= 40, 'needles');
+    assert.equal(small.calls.filter(k => k === 'stroke').length, 0, 'none at a small size');
+    assert.equal(g.calls.filter(k => k === 'arc').length, 1, 'no round of leaf: the one arc is the dark at its foot'); }
+
+  // the fir: four trees and not four sizes of one cone ("near-twins: at the closest view one cone repeats and looks
+  // stamped", "trunkless like game pieces" — the eighteenth check)
+  assert.equal(FIR_SHAPES.length, FLORA_VARIANTS);
+  assert.equal(new Set(FIR_SHAPES.map(f => f.n)).size, FLORA_VARIANTS, 'no two of as many tiers');
+  { const tall = FIR_SHAPES.map(f => f.h), wide = FIR_SHAPES.map(f => f.w);
+    assert.ok(Math.max(...tall) / Math.min(...tall) >= 1.33, `firs ${tall} tall`);
+    assert.ok(Math.max(...wide) / Math.min(...wide) >= 1.25, `firs ${wide} half as wide`);
+    assert.equal(FIR_SHAPES.filter(f => f.bare > 0.06).length, 2, 'two on a bare stem');
+    assert.equal(FIR_SHAPES.filter(f => !(f.bare > 0.06)).length, 2, 'two with their skirts to the ground');
+    // (every one broader than the broadest spruce is drawn: the kinds' own test measures the pictures)
+    for (const f of FIR_SHAPES) assert.ok(f.w >= 0.175 && f.w <= 0.24 && f.h <= 0.78 && f.n >= 3 && f.n <= 6); }
 });
 
 test('the relief keeps a picture of a kind set from outside as it keeps its own, and none of a kind nobody knows', () => {
