@@ -46,16 +46,20 @@ function recorder() {
   return rec;
 }
 
-const CONIFERS = new Set(['fir', 'spruce', 'pine']);
+const CONIFERS = new Set(['fir', 'silverfir', 'spruce', 'pine']);
 const CROWNS = new Set(['oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn']);
 
 test('the kinds: none is a thing somebody made, each has four pictures that are the same every time and stay inside their box', () => {
   // (the list itself: a kind is added on purpose. No stump, no stack, no post, no standing stone, no ruin — and, since
   // the fourth independent check of the photographs, no dead tree (a blasted landmark: an event no record holds) and
   // no flat-crowned tree of a savanna)
-  assert.deepEqual([...FLORA], ['spruce', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn', 'sapling', 'juniper', 'thicket', 'gorse', 'scrub', 'crag', 'sandcrag', 'boulder', 'reeds']);
+  // (and since the owner's word of 2026-11-20 a fir of this file's own — 'silverfir' —, where the map's own stood
+  // in a wood: the map's is the ground art's blue-black, "another art set" beside spruces that had been made lighter)
+  assert.deepEqual([...FLORA], ['spruce', 'silverfir', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn', 'sapling', 'juniper', 'thicket', 'gorse', 'scrub', 'crag', 'sandcrag', 'boulder', 'reeds']);
   for (const gone of ['snag', 'umbrella', 'stump', 'stack', 'post', 'menhir', 'ruin']) assert.ok(!FLORA.includes(gone), gone);
-  assert.deepEqual([...TREES], ['spruce', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn']);
+  assert.deepEqual([...TREES], ['spruce', 'silverfir', 'pine', 'oak', 'beech', 'birch', 'poplar', 'willow', 'elm', 'thorn']);
+  // (the relief's own names stay the relief's: this file's fir has a name of its own)
+  for (const own of ['fir', 'leaf', 'mountain']) assert.ok(!FLORA.includes(own), own);
   for (const kind of TREES) assert.ok(FLORA.includes(kind));
   // no tree stands taller than the map's own fir may (half as tall again, a spruce stood over a town's tower); a rock
   // is low and wide: nothing upright, nothing squared
@@ -96,7 +100,7 @@ test('the kinds: none is a thing somebody made, each has four pictures that are 
   const boxOf = (kind, v) => { const g = recorder(); paintFlora(g, 0, 0, 100, { kind, variant: v }); return g.box; };
   const strokesOf = (kind, v) => { const g = recorder(); paintFlora(g, 0, 0, 100, { kind, variant: v }); return g.calls.length; };
   // (by how far it reaches and by how many strokes it is made of: a low thing lies inside its own shadow's reach)
-  for (const kind of ['spruce', 'poplar', 'juniper', 'pine', 'birch', 'thicket', 'crag', 'sandcrag', 'boulder', 'thorn', 'sapling', 'gorse', 'scrub']) {
+  for (const kind of ['spruce', 'silverfir', 'poplar', 'juniper', 'pine', 'birch', 'thicket', 'crag', 'sandcrag', 'boulder', 'thorn', 'sapling', 'gorse', 'scrub']) {
     assert.equal(new Set([0, 1, 2, 3].map(v => `${boxOf(kind, v).map(n => n.toFixed(1)).join()}|${strokesOf(kind, v)}`)).size, 4, `${kind}: four pictures`);
   }
   assert.equal(new Set([0, 1, 2, 3].map(v => strokesOf('boulder', v))).size, 4, 'a boulder: one, one and a lesser one, one split in two, a low one with stones before it');
@@ -104,6 +108,12 @@ test('the kinds: none is a thing somebody made, each has four pictures that are 
   // spruce's in the number of its tiers
   for (const kind of ['spruce', 'poplar']) { const tall = [0, 1, 2, 3].map(v => -boxOf(kind, v)[1]); assert.ok(Math.max(...tall) / Math.min(...tall) >= 1.22, `${kind}: ${tall.map(n => n.toFixed(0))}`); }
   assert.ok(new Set([0, 1, 2, 3].map(v => strokesOf('spruce', v))).size >= 3, 'spruces of four, five, six and seven tiers');
+  // a fir is the broad cone among the spires: every one of its four reaches wider than every spruce — a fifth wider
+  // on average, their shadows counted in —, and none is taller than the tallest spruce (a wood of slim spires alone
+  // "reads young and thin" — the seventeenth check)
+  { const wide = (kind) => [0, 1, 2, 3].map(v => { const b = boxOf(kind, v); return b[2] - b[0]; }), tall = (kind) => [0, 1, 2, 3].map(v => -boxOf(kind, v)[1]), mean = (a) => a.reduce((p, q) => p + q, 0) / a.length;
+    assert.ok(Math.min(...wide('silverfir')) > Math.max(...wide('spruce')) && mean(wide('silverfir')) >= mean(wide('spruce')) * 1.18, `firs ${wide('silverfir').map(n => n.toFixed(0))} wide, spruces ${wide('spruce').map(n => n.toFixed(0))}`);
+    assert.ok(Math.max(...tall('silverfir')) <= Math.max(...tall('spruce'))); }
   // a juniper and a thicket are low: a juniper of thin flames a third of a hex radius high was a cypress — a planted
   // tree, alone on its tile and the darkest thing on it (the seventh check); "two stubby flames" was still one of its
   // four (the twelfth)
@@ -149,16 +159,16 @@ const share = (list, has) => (list.length ? list.filter(has).length / list.lengt
 test('the stands: five kinds of wood, each of one kind of tree for the most part and of a few others, in an order that runs from the darkest to the lightest', () => {
   // (the order, on purpose: the stands lie across the country in it — two that are neighbours here are neighbours on
   // the land —, so the wood grows lighter or darker by steps and no light wood lies against a dark one. No stand of
-  // firs by itself: nobody could tell it from the spruces' — the twelfth check; the map's own fir stands with them)
+  // firs by itself: nobody could tell it from the spruces' — the twelfth check; the fir stands with them)
   assert.deepEqual(STANDS.map(s => s.name), ['spruce', 'pine', 'oak', 'beech', 'birch']);
   for (const s of STANDS) {
     assert.ok(Math.abs(s.mix.reduce((a, [, k]) => a + k, 0) - 1) < 1e-9, `${s.name}: the shares are the whole`);
     // one kind of wood: the tree it is named for is the most by far — three trees in five; in the first stand the
-    // spruce and the map's own fir together. (As long as a stand was a list of conifers and a list of crowns, shared
+    // spruce and the fir together. (As long as a stand was a list of conifers and a list of crowns, shared
     // out by the tile's own number, a "spruce wood" was two thirds birch on one tile: seven checks of the
     // photographs could not tell one wood from another)
     assert.equal(s.mix[0][0], s.name);
-    const own = s.mix[0][1] + (s.name === 'spruce' ? s.mix.find(m => m[0] === 'fir')[1] : 0);
+    const own = s.mix[0][1] + (s.name === 'spruce' ? s.mix.find(m => m[0] === 'silverfir')[1] : 0);
     assert.ok(own >= 0.56 && s.mix[0][1] >= 0.44, `${s.name}: ${own} of it`);
     // and a wood of several trees: at least three other kinds, a quarter of the wood and more between them, none a
     // third of it — and not all of the stand's own shape (a round crown among spires, a conifer or a column among
@@ -182,29 +192,51 @@ test('the stands: five kinds of wood, each of one kind of tree for the most part
     // of birches stood on it like a lid — seen on the bench, 2026-11-20)
     for (const [kind] of s.mix.slice(1)) { const off = luma(TREE_GREENS[kind].mid) - luma(TREE_GREENS[s.name].mid); assert.ok(off <= 18 && off > -40, `${kind} in a wood of ${s.name}: ${off.toFixed(0)}`); }
   }
-  // (the relief's own round crown is in no stand: three checks in a row read it as a cabbage)
-  assert.ok(!STANDS.some(s => s.mix.some(([kind]) => kind === 'leaf')));
-  // from the darkest to the lightest, apart at its ends, and by steps: each stand lighter than the one before it,
-  // no two neighbours far apart
+  // (the relief's own round crown is in no stand: three checks in a row read it as a cabbage. Nor is its fir, since
+  // the owner's word of 2026-11-20: the ground art's blue-black cone among spruces that had been made lighter was
+  // "an off-hue blot, another art set" — the seventeenth check. The fir of a wood is this file's own)
+  assert.ok(!STANDS.some(s => s.mix.some(([kind]) => kind === 'leaf' || kind === 'fir')));
+  // from the darkest to the lightest, apart at its ends, and by steps: no two neighbours far apart, the conifers'
+  // two woods as light as one another, and from there each stand lighter than the one before it
   const tones = STANDS.map(s => luma(TREE_GREENS[s.name].mid));
-  // (apart by thirty and more, and each a little lighter than the one before. The dark end was lifted three times:
-  // the twelfth, the thirteenth and the fourteenth check all found the wood of spruces darker than the map's wood
-  // had been, and on 2026-11-20 the owner chose a lighter wood of conifers over woods that are far apart in tone —
-  // the ends were forty apart and each stand six over the last until then. The stands are told by their shapes
-  // and stems first: a spruce, a pine and an oak are about as light as one another)
+  // (apart by thirty and more. The dark end was lifted three times: the twelfth, the thirteenth and the fourteenth
+  // check all found the wood of spruces darker than the map's wood had been, and on 2026-11-20 the owner chose a
+  // lighter wood of conifers over woods that are far apart in tone — the ends were forty apart and each stand six
+  // over the last until then. The stands are told by their shapes and stems first: a spruce, a pine and an oak are
+  // about as light as one another. A pine is no step over a spruce any more: lifted a whole step with it, its crown
+  // had the oak's own green — "an oak on a red stem", the seventeenth check —, and half of that step was taken
+  // back the same day)
   assert.ok(tones[4] - tones[0] >= 30, `a wood of birch is ${(tones[4] - tones[0]).toFixed(0)} lighter than one of spruce`);
-  for (let i = 1; i < tones.length; i++) { assert.ok(tones[i] - tones[i - 1] < 30, `${STANDS[i - 1].name} → ${STANDS[i].name}`); assert.ok(tones[i] >= tones[i - 1] + 1.5, `${STANDS[i].name} is lighter than ${STANDS[i - 1].name}`); }
+  assert.ok(Math.abs(tones[1] - tones[0]) <= 3, `a pine against a spruce: ${(tones[1] - tones[0]).toFixed(1)}`);
+  for (let i = 2; i < tones.length; i++) { assert.ok(tones[i] - tones[i - 1] < 30, `${STANDS[i - 1].name} → ${STANDS[i].name}`); assert.ok(tones[i] >= Math.max(tones[i - 1], tones[0]) + 1.5, `${STANDS[i].name} is lighter than ${STANDS[i - 1].name}`); }
+  // (by what stands in them, the woods run from dark to light all the same: a stand's trees by their shares — the
+  // firs among the spruces make theirs the darkest)
+  { const whole = STANDS.map(s => s.mix.reduce((a, [kind, k]) => a + k * luma(TREE_GREENS[kind].mid), 0)); for (let i = 1; i < whole.length; i++) assert.ok(whole[i] > whole[i - 1], `a wood of ${STANDS[i].name} (${whole[i].toFixed(1)}) against one of ${STANDS[i - 1].name} (${whole[i - 1].toFixed(1)})`); }
   // (the conifers are no darker than this: as light as an elm at the least, and their shade well over the map's own
   // fir's — a wood of spires whose every tree was dark down its right side was a dark wood, whatever its mean)
   for (const kind of ['spruce', 'pine']) { assert.ok(luma(TREE_GREENS[kind].mid) >= 105, `${kind}: ${luma(TREE_GREENS[kind].mid).toFixed(0)}`); assert.ok(luma(TREE_GREENS[kind].shade) >= luma(TREE_GREENS.fir.shade) + 30 && luma(TREE_GREENS[kind].deep) >= luma(TREE_GREENS.fir.deep) + 22, `${kind}: its shade`); }
+  // (a pine's green is not an oak's: greyer — less colour in it — and its shade darker)
+  { const sat = (hex) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b); };
+    assert.ok(sat(TREE_GREENS.pine.mid) <= sat(TREE_GREENS.oak.mid) - 0.06, `a pine's green ${sat(TREE_GREENS.pine.mid).toFixed(2)}, an oak's ${sat(TREE_GREENS.oak.mid).toFixed(2)}`);
+    assert.ok(luma(TREE_GREENS.pine.mid) <= luma(TREE_GREENS.oak.mid) - 3 && luma(TREE_GREENS.pine.shade) < luma(TREE_GREENS.oak.shade)); }
   // not the darkest thing on the map, and not the lightest: a spruce is no darker than the map's own fir (darker and
   // bluer, a wood of spruces was "the darkest, coldest, heaviest thing on the map" — the twelfth check), a birch's
   // green a step over the meadow's and no more (paler, a wood of birches was an orchard in blossom)
   assert.ok(luma(TREE_GREENS.spruce.mid) >= luma(TREE_GREENS.fir.mid) + 18);
-  // (and the map's own dark fir is a tenth of the spruces' wood and a little more at most — a fifth of it until the
-  // owner's word of 2026-11-20 —, and is in it still: a wood of spruces has its dark cones; a thorn among them is no
-  // lighter than they)
-  { const k = STANDS[0].mix.find(m => m[0] === 'fir')[1]; assert.ok(k >= 0.05 && k <= 0.12, `${k} of a wood of spruces are the map's firs`); }
+  // (the fir of a wood: the spruce's own green — the same hue, as much colour —, every tone of it a step darker and
+  // no more: well over the map's blue-black fir, about halfway from it to the spruce. A sixth to a quarter of a
+  // wood of spruces: the broad cones among its spires; fewer in a wood of pines, a few among the oaks. A thorn among
+  // the spruces is no lighter than they)
+  { const hsv = (hex) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), hi = Math.max(r, g, b), lo = Math.min(r, g, b); return [60 * (2 + (b - r) / (hi - lo)), (hi - lo) / hi]; };
+    for (const tone of ['lit', 'mid', 'shade', 'deep']) {
+      const [h, s] = hsv(TREE_GREENS.silverfir[tone]), [h0, s0] = hsv(TREE_GREENS.spruce[tone]), off = luma(TREE_GREENS.spruce[tone]) - luma(TREE_GREENS.silverfir[tone]);
+      assert.ok(Math.abs(h - h0) <= 4 && Math.abs(s - s0) <= 0.04, `a fir's ${tone}: hue ${h.toFixed(0)} against ${h0.toFixed(0)}, colour ${s.toFixed(2)} against ${s0.toFixed(2)}`);
+      assert.ok(off >= 8 && off <= 24, `a fir's ${tone} is ${off.toFixed(0)} under a spruce's`);
+      assert.ok(luma(TREE_GREENS.silverfir[tone]) >= luma(TREE_GREENS.fir[tone]) + 12, `a fir's ${tone} over the map's own`);
+    }
+    const share = (i) => STANDS[i].mix.find(m => m[0] === 'silverfir')?.[1] ?? 0;
+    assert.ok(share(0) >= 0.16 && share(0) <= 0.25, `${share(0)} of a wood of spruces are firs`);
+    assert.ok(share(1) > 0 && share(1) <= share(0) && share(2) > 0 && share(2) <= share(1) && share(3) === 0 && share(4) === 0); }
   assert.ok(luma(TREE_GREENS.thorn.mid) <= luma(TREE_GREENS.spruce.mid) && luma(TREE_GREENS.thorn.lit) <= luma(TREE_GREENS.spruce.lit));
   { const [r, g, b] = [1, 3, 5].map(i => parseInt(TREE_GREENS.spruce.mid.slice(i, i + 2), 16)); assert.ok(g > b + 20 && g > r + 30, 'a spruce is green, not teal'); }
   assert.ok(luma(TREE_GREENS.birch.mid) <= 145);
@@ -222,7 +254,7 @@ test('a wood: every tree stands about the place the map gave it, the stand at it
   assert.ok(WOOD_LOOSE.off > 0.03 && WOOD_LOOSE.off <= 0.08 && WOOD_LOOSE.up >= WOOD_LOOSE.off && WOOD_LOOSE.up <= 0.11 && WOOD_LOOSE.old > 0 && WOOD_LOOSE.old < 0.3 && WOOD_LOOSE.larger > 1 && WOOD_LOOSE.larger <= 1.15);
   STANDS.forEach((s, i) => {
     const at = (i + 0.5) / STANDS.length, all = [];
-    let places = 0, moved = 0, tiles = 0, odd = 0;
+    let places = 0, moved = 0, tiles = 0, odd = 0, most = 0;
     const sizes = new Set();
     for (let q = 0; q < 6; q++) for (let r = 0; r < 5; r++) for (const v of [1, 2, 3]) {
       const t = tile(q, r, 'forest', { v }), trees = woodOf(q, r, v), a = woodAt(t, trees, at);
@@ -236,8 +268,11 @@ test('a wood: every tree stands about the place the map gave it, the stand at it
         const cands = trees.filter(w => off(w) <= Math.hypot(WOOD_LOOSE.off, WOOD_LOOSE.up) + 1e-9).sort((p, q) => off(p) - off(q));
         assert.ok(cands.length >= 1, `a tree ${Math.min(...trees.map(off)).toFixed(3)} hex radii off the nearest place the wood has`);
         if (off(cands[0]) > 0.01) moved++;
-        assert.ok(tr.kind === 'fir' || FLORA.includes(tr.kind));
+        // (every tree of a wood is one of this file's kinds: neither the relief's round crown nor — since the
+        // owner's word of 2026-11-20 — its blue-black fir)
+        assert.ok(FLORA.includes(tr.kind), tr.kind);
         assert.notEqual(tr.kind, 'leaf');
+        assert.notEqual(tr.kind, 'fir');
         assert.ok(Number.isInteger(tr.variant) && tr.variant >= 0 && tr.variant < FLORA_VARIANTS);
         // (about the size of the place it stands at: a young one smaller, an old one a little larger — and no
         // larger than a wood's largest are: nothing stands over a town's tower)
@@ -245,9 +280,10 @@ test('a wood: every tree stands about the place the map gave it, the stand at it
         sizes.add(Math.round((tr.s / cands[0].s) * 20));
       }
       for (let k = 1; k < a.length; k++) assert.ok(a[k].y >= a[k - 1].y, 'back to front');
-      // (the map's own dark firs: a few a tile and no more, whatever chance gives — one tile in three hundred had
-      // six, and a tile of the sample world's north wood was one)
-      assert.ok(a.filter(tr => tr.kind === 'fir').length <= WOOD_FIRS, `${a.filter(tr => tr.kind === 'fir').length} firs on one tile of ${s.name}`);
+      // (the firs — the broad, darker cones: so many a tile and no more, whatever chance gives. Of the map's own
+      // blue-black ones one tile in three hundred had six, and a tile of the sample world's north wood was one)
+      assert.ok(a.filter(tr => tr.kind === 'silverfir').length <= WOOD_FIRS, `${a.filter(tr => tr.kind === 'silverfir').length} firs on one tile of ${s.name}`);
+      if (a.length >= 12) most = Math.max(most, share(a, tr => tr.kind === 'silverfir'));
       // whatever the tile's own number says of firs and crowns (the map gives a wood a third to three quarters of
       // conifers by it), the wood is its stand's: of conifers or of crowns
       // (on one tile of twenty trees or so: half at least, two in five at most, on nearly every tile — a wood of
@@ -264,8 +300,12 @@ test('a wood: every tree stands about the place the map gave it, the stand at it
     assert.ok(moved > all.length * 0.8, 'the trees stand off the map\'s rows');
     assert.ok(sizes.size >= 4, 'young trees, grown ones and old ones');
     // the stand's own tree is the most by far, and the wood is still one of several trees
-    const mine = share(all, tr => tr.kind === s.name || (s.name === 'spruce' && tr.kind === 'fir'));
+    const mine = share(all, tr => tr.kind === s.name || (s.name === 'spruce' && tr.kind === 'silverfir'));
     assert.ok(mine >= 0.54 && mine <= 0.82, `${s.name}: ${mine.toFixed(2)} of a wood of it`);
+    // (the firs of a wood of spruces: about one tree in five over the whole wood, and on no tile so many that the
+    // tile is a wood of firs — two trees in five at the most)
+    if (s.name === 'spruce') { const firs = share(all, tr => tr.kind === 'silverfir'); assert.ok(firs >= 0.15 && firs <= 0.23, `${firs.toFixed(3)} of a wood of spruces are firs`); assert.ok(most <= 0.4, `${most.toFixed(2)} of one tile`); }
+    if (s.name === 'beech' || s.name === 'birch') assert.equal(share(all, tr => tr.kind === 'silverfir'), 0);
     assert.ok(new Set(all.map(tr => tr.kind)).size >= 4, `${s.name}: ${[...new Set(all.map(tr => tr.kind))]}`);
     assert.ok(CONIFERS.has(s.name) ? share(all, tr => CONIFERS.has(tr.kind)) >= 0.66 : share(all, tr => CONIFERS.has(tr.kind)) <= 0.14, `${s.name}: ${share(all, tr => CONIFERS.has(tr.kind)).toFixed(2)} conifers in all`);
     // an airy stand leaves places empty
@@ -380,7 +420,9 @@ test('a wood\'s floor: under each tree what its kind lays, and the trees\' shado
   // under beeches, pale needles under pines, moss under spruces — a green, and lighter than the map's own shade under
   // a wood: a cool dark there made the darkest wood darker still, the twelfth check)
   { const [r, g, b] = FLOOR.spruce[0].split(',').map(Number); assert.ok(g > r + 20 && g > b + 20 && 0.299 * r + 0.587 * g + 0.114 * b > 85, 'moss under a spruce'); }
-  for (const kind of ['birch', 'beech', 'oak', 'pine', 'spruce']) assert.ok(FLOOR[kind], kind);
+  for (const kind of ['birch', 'beech', 'oak', 'pine', 'spruce', 'silverfir']) assert.ok(FLOOR[kind], kind);
+  // (under this file's fir the spruces' moss: it stands among them)
+  assert.deepEqual(FLOOR.silverfir, FLOOR.spruce);
   assert.equal(FLOOR.fir, undefined, 'the map\'s own floor under its own fir');
   for (const [kind, [rgb, a, wide]] of Object.entries(FLOOR)) { assert.match(rgb, /^\d+,\d+,\d+$/, kind); assert.ok(a > 0.1 && a <= 0.4 && wide > 0.2 && wide < 0.5, kind); }
   // light under the light woods, dark under the darkest
