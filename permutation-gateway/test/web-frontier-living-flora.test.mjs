@@ -182,7 +182,8 @@ test('a pine carries its needles in clumps and pads — a crown of two unequal c
   // the boughs leave is each picture's own (two that were each other's mirror were "twins")
   // (What is held here is held against the lean, which changes side from picture to picture — not on the canvas:
   // the three pictures of one bough carry it on the left, all three, and pictures 3 and 4 have one crown. The
-  // twentieth check saw it in the photographs. Not mended: what a check finds waits for the owner's word)
+  // twentieth check saw it in the photographs. Not mended: the owner's word on it was to stop here — "ここで止める",
+  // 2026-11-20)
   assert.equal(new Set(stems).size, FLORA_VARIANTS);
   assert.ok(Math.max(...stems) / Math.min(...stems) >= 1.2);
   assert.equal(new Set(PINE_SHAPES.map(p => p.lean)).size, FLORA_VARIANTS);

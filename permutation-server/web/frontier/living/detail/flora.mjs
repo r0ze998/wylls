@@ -67,7 +67,8 @@
 // trunk's middle; its four set out unlike; its needles short sprays from points; the shade under its clumps a
 // third of what it was. The twentieth check: better, mostly alone and close ("a storybook Scots pine"; a bonsai
 // to one in four, where it was two in five), no rule broken at the distance the page opens at, a wood of spruces
-// the darkest of the five now — and at that distance nothing a player would notice. What it left is at `pine`.
+// the darkest of the five now — and at that distance nothing a player would notice. What it left is at `pine`;
+// the owner's word on it, that day: "ここで止める" — the wood is mended no further.
 //
 //   a wood             its trees stand about the places the map gave them (`map/relief.mjs woodOf`); which kind of
 //                      tree each is, the stand at its own place says (a slow noise across the country, in the order
@@ -540,11 +541,12 @@ const PAINT = {
    * twins; the tufts the ground's grass tufts over again. The crown of two clumps and the sprays are what was made
    * of that.)
    * (The twentieth check, of this one: better alone and close, the lens and the row of teeth gone, the needles no
-   * longer grass; no rule broken. Left, and not mended — what a check finds waits for the owner's word: in a wood
-   * of pines the bare stems show more, the clumps being smaller than the pads were; on pictures 1 and 2 the lesser
-   * clump reads as a pom apart on its limb; the three pictures of one bough carry it on the LEFT, all three, and 3
-   * and 4 have one crown — the four were held unlike against their lean, which changes side from picture to
-   * picture, and not on the canvas; and a spray stands straight up on every top.)
+   * longer grass; no rule broken. Left as they are, on the owner's word — "ここで止める", 2026-11-20: the wood's
+   * mending ends with this drawing —: in a wood of pines the bare stems show more, the clumps being smaller than
+   * the pads were; on pictures 1 and 2 the lesser clump reads as a pom apart on its limb; the three pictures of
+   * one bough carry it on the LEFT, all three, and 3 and 4 have one crown — the four were held unlike against
+   * their lean, which changes side from picture to picture, and not on the canvas; and a spray stands straight up
+   * on every top.)
    */
   pine(g, x, y, u, v) {
     const R = stream(3, v), c = GREEN.pine, T = pineLayout(v);
