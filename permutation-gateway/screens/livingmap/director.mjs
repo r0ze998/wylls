@@ -51,12 +51,17 @@ const AFTER_CATCH_UP = 170;
 /**
  * The opening's three orders, in game seconds after the world's clock began to run (at a turn of 30 wall seconds:
  * 32, 44 and 50 seconds after the page opened). Not sooner: a page that has just opened first shows what happened
- * while its owner was away — the clash of the turn before is told: in the third critique round's first captures
- * its replay played for some 28 seconds and the orders were given under it; as the sample stands the page tells it
- * with two captions and a card, some thirteen seconds in, and does not start the replay or move its camera by
- * itself (the march is not one this browser sealed, and the camera follows only with the player's own setting:
- * seen 2026-11-20) —, and an order that lands meanwhile lands where nobody looks. The first comes before the second
- * turn of the page begins (38 seconds), the other two after that turn's own moment has played.
+ * while its owner was away — the clash of the turn before is told. How depends on the sample world (both were run
+ * through and timed, 2026-11-21): with `--s1` (the showcase) the page replays that battle twice, close up, from 14
+ * seconds in until 28 — what the third critique round's first captures showed —, and the first order falls four
+ * seconds after it; without `--s1` the page tells it with two captions and a card, some thirteen seconds in, and
+ * starts no replay and does not move its camera. (The S1 sample's season is a season with keeps — layout 2,
+ * program 4 —, the plain sample's is not: in a season with keeps the page's refresh asks for a repaint before it
+ * has read the chronicle — controller.mjs refreshConquest —, so the notice of the page's own march and the notice
+ * of the province's clash reach it apart — hud/feed.mjs diffFeed — and each is played; and the camera's following
+ * is switched on once, map/autopan.mjs. Read from the code by an independent reader, not run.) An order that lands
+ * meanwhile lands where nobody looks. The first comes before the second turn of the page begins (38 seconds), the
+ * other two after that turn's own moment has played.
  */
 export const OPENING = Object.freeze({ build: 640, train: 880, muster: 1000 });
 
