@@ -63,6 +63,12 @@ const AFTER_CATCH_UP = 170;
  * third critique round's first captures showed.) An order that lands meanwhile lands where nobody looks. The
  * first comes before the second turn of the page begins (38 seconds), the other two after that turn's own moment
  * has played.
+ * All of this holds for the page whose first reading starts the world's clock. A page that opens later than some
+ * twelve seconds after it — the clock was started by another page: one left open on the same port over a restart
+ * does that, whatever host name it was served under (seen 2026-11-22: 14.4 seconds) — first sees that march resolved
+ * and tells nothing of it; with `--s1` the away summary tells the same clash instead (「あなたの村のある州で戦いがありました」)
+ * and its replay runs close up from 2.4 seconds in until 9.4. A run-through's log says which it was: its first
+ * change of turn is 8.4 seconds in (turn 43) when the page's own reading started the clock.
  */
 export const OPENING = Object.freeze({ build: 640, train: 880, muster: 1000 });
 

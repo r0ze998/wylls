@@ -37,32 +37,49 @@ export const KEEP_NEWS_BELLS = 6;
 const marchKey = m => String(m.entry?.host ?? m.transit?.hostId ?? '');
 
 /**
- * A march whose turn is resolved waits for its turn's CLASH record through this many readings of the chronicle at
- * most (and never into the next turn): then it is told without the record, as a clash, as it was before 2026-11-22.
+ * A march whose turn is resolved waits for its turn's CLASH record until the page has read its chronicle this many
+ * times without finding it: then its line is made without the record, as a clash (as every such line was before
+ * 2026-11-22). Only readings that came are counted: a page that reads no chronicle — a hidden one reads its marches
+ * alone (controller.mjs, the poll's revealTick), and so does one whose herald does not answer — goes on waiting,
+ * through as many turns as that lasts.
  */
 export const AWAIT_RECORD_READS = 2;
 
+/** What the record of a march's province and arrival turn says of it, as `told` keeps it: a fight, or nobody to fight. */
+const recordSays = n => (n > 0 ? 'fought' : 'quiet');
+
 /**
  * What the page knows now, reduced to what notifications compare. `prev` is the snapshot before this one: what a
- * march has once been seen to be stays so (its seal open, its turn resolved: the herald's per-turn files come and go
- * and a line was told twice), and its destination keeps the name it had while its arrival turn had not ended.
+ * march has once been seen to be stays so (its seal open, its turn resolved — also while its line waits for its
+ * record: the herald's per-turn files come and go and a line was told twice), and its destination keeps the name it
+ * had while its arrival turn had not ended.
  *
- * A march's resolution waits for its record (2026-11-22). What is told of a resolved march is what the CLASH record
- * of its province and arrival turn says — a battle, or an arrival nobody fought (diffFeed). The page reads its
- * marches before its chronicle, and in a season with keeps it paints, and compares, in between (controller.mjs
- * refresh, refreshConquest): the resolution was seen a twentieth of a second before its record. An arrival nobody
- * met was then told as a clash decided and staged as a battle, and a battle was told twice, by the march's line
- * and by the record's a moment later, and replayed twice (seen in the S1 sample world, every turn). So while the
- * page has a reading of the chronicle to wait for (`FS.chronicleRead`: a new object after every reading), a march
- * that is resolved and whose record has not been read is kept as it was before — `wait` says since when — until the
- * record is there, AWAIT_RECORD_READS readings have ended without it, or the turn has changed. A state with no
- * such reading (a test's) has nothing to wait for: the resolution is taken at once, as before. `told`: the
- * resolution was seen to happen between two snapshots, and so was told (diffFeed).
+ * Two readings tell of one event, a march of the viewer's arriving: the march's own turn facts (its turn is
+ * resolved) and the CLASH record of its province and arrival turn (a fight, or an arrival nobody fought). They
+ * come in either order and seconds, or turns, apart: the page reads its marches before its chronicle and, in a
+ * season with keeps, paints and compares in between (controller.mjs refresh, refreshConquest); a hidden page
+ * reads its marches alone. Told as each came, an arrival nobody met was a clash decided, staged as a battle, and a
+ * battle was told and replayed twice (seen in the S1 sample world, every turn, 2026-11-21). So one line is made
+ * for the event, when both are known:
+ *  - a march whose record has been read is resolved: the record is written when its province's turn is, whatever
+ *    the march's own facts say yet (the record first, the facts a reading later: one line, by the record);
+ *  - a march seen resolved whose record has not been read waits for it — `wait: {read, reads}`: the chronicle
+ *    reading it was last counted under, and how many readings have come since the wait began — while the page has
+ *    a reading of the chronicle to count from (`FS.chronicleRead`: a new object after every reading, `ok` when it
+ *    came). The wait goes on whatever its facts say next, and whether or not the march is still in the page's list
+ *    (`gone`: it has left it — settled, or another village's marches are listed now —; its line is still owed).
+ *    A state with no such reading (a test's) has nothing to wait for: the line is made at once, as before;
+ *  - `told` says how its line was made (diffFeed makes it in the comparison that first has the march resolved;
+ *    whether the list kept it is the list's affair — pushFeed keeps one line an id): 'fought' or 'quiet' by its
+ *    record, 'unread' without it. A line made without the record is owed a second look: the entry stays until the
+ *    record is read, also once the march has left the list, and a record that says nobody fought is then told as
+ *    that (diffFeed, the `rq:` line).
+ * What is owed belongs to the viewer and world the marches were read for (`who`): nothing is carried over a change.
  */
 export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
-  // (`fights`: the engagements of every CLASH record read, by "p,q,bell". The program logs a CLASH for every turn
+  // (`fights`: the engagements of every CLASH record read, by "p,q,turn". The program logs a CLASH for every turn
   // of a province it resolves with arrivals, also when nobody stood against them: `engagements` 0 is an arrival
-  // with no fight, and is not told as a battle. Read before the marches: a march's resolution waits for its record)
+  // with no fight, and is not told as a battle. Read before the marches: a march's line waits for its record)
   const own = new Set((FS.holdings ?? []).map(h => `${h.p},${h.q}`));
   const clashes = new Set(), fights = new Map();
   for (const x of FS.chronicle ?? []) {
@@ -72,7 +89,27 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
     fights.set(k, Number(r.engagements ?? 1));
     if (own.has(`${Number(r.p)},${Number(r.q)}`)) clashes.add(k);
   }
-  const read = FS.chronicleRead ?? null, bellNow = FS.nowBell ?? null;
+  const read = FS.chronicleRead ?? null;
+  /**
+   * Where a march stands: `{pipeline, wait, told}`. `was`: its entry in the snapshot before (`same`: of this very
+   * march, not of an earlier one of the same host); `cur`: what its turn facts say now (null: not read, or the march
+   * has left the list).
+   */
+  const stageOf = (was, same, cur, dest, arrive) => {
+    const n = dest ? fights.get(`${dest.p},${dest.q},${arrive}`) : undefined, rec = n !== undefined;
+    // (its line is made: it stays resolved, and a line made without the record learns what the record says)
+    if (same && was.pipeline === 'resolved') return { pipeline: 'resolved', wait: null, told: was.told === 'unread' && rec ? recordSays(n) : was.told ?? null };
+    // (not resolved by anything the page has read: as its facts say)
+    if (cur !== 'resolved' && !rec && !(same && was.wait)) return { pipeline: cur, wait: null, told: null };
+    // (resolved when the page first sees this march: not news, no line)
+    if (!same) return { pipeline: 'resolved', wait: null, told: null };
+    if (!rec && read && dest) {
+      const since = was.wait ?? { read, reads: 0 };
+      const reads = since.reads + (since.read === read || read.ok === false ? 0 : 1);
+      if (reads < AWAIT_RECORD_READS) return { pipeline: was.pipeline ?? null, wait: { read, reads }, told: null };
+    }
+    return { pipeline: 'resolved', wait: null, told: dest ? (rec ? recordSays(n) : 'unread') : null };
+  };
   const marches = new Map();
   for (const m of FS.marches ?? []) {
     const k = marchKey(m);
@@ -85,18 +122,19 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
     const ended = Number.isInteger(arrive) && Number.isInteger(FS.nowBell) && FS.nowBell > arrive;
     const destName = ended && was && was.bell === arrive && was.destName ? was.destName : nameNow;
     const same = !!was && was.bell === arrive;
-    let pipeline = same && was.pipeline === 'resolved' ? 'resolved' : m.facts?.pipeline ?? null, wait = null;
-    // (resolved now, not yet when the page last looked, and its turn's record not read: it waits — see above)
-    const fresh = pipeline === 'resolved' && same && was.pipeline !== 'resolved';
-    if (fresh && read && m.dest && !fights.has(`${m.dest.p},${m.dest.q},${arrive}`)) {
-      const since = was.wait ?? { read, reads: 0, bell: bellNow };
-      const reads = since.reads + (since.read === read ? 0 : 1);
-      if (reads < AWAIT_RECORD_READS && since.bell === bellNow) { pipeline = was.pipeline ?? null; wait = { read, reads, bell: since.bell }; }
-    }
-    const told = same && (!!was.told || (pipeline === 'resolved' && was.pipeline !== 'resolved' && !!m.dest));
-    if (k) marches.set(k, { pipeline,
+    const s = stageOf(was, same, m.facts?.pipeline ?? null, m.dest ?? null, arrive);
+    if (k) marches.set(k, { pipeline: s.pipeline,
       revealed: !!m.facts?.slotPresent || (same && was.revealed), settle: !!m.facts?.settleReady,
-      dest: m.dest ?? null, destName, bell: arrive, outcome: m.transit?.outcome ?? null, ...(wait ? { wait } : {}), ...(told ? { told: true } : {}) });
+      dest: m.dest ?? null, destName, bell: arrive, outcome: m.transit?.outcome ?? null, ...(s.wait ? { wait: s.wait } : {}), ...(s.told ? { told: s.told } : {}) });
+  }
+  // (a march that has left the list while something is owed of it — its line, or the second look of a line made
+  // without its record —: kept as it was, for the same viewer and world only)
+  const who = FS.marchesRead ? `${FS.marchesRead.key ?? ''}|${FS.marchesRead.world ?? ''}` : null;
+  if (prev && (prev.who ?? null) === who) for (const [k, was] of prev.marches) {
+    if (marches.has(k) || !(was.wait || was.told === 'unread')) continue;
+    const s = stageOf(was, true, null, was.dest, was.bell);
+    marches.set(k, { pipeline: s.pipeline, revealed: was.revealed, settle: was.settle, dest: was.dest, destName: was.destName, bell: was.bell, outcome: was.outcome, gone: true,
+      ...(s.wait ? { wait: s.wait } : {}), ...(s.told ? { told: s.told } : {}) });
   }
   const builds = new Set(), pendingBuilds = new Set(), holdings = new Map();
   for (const h of FS.holdings ?? []) {
@@ -129,8 +167,11 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   }
   // keep events (controller refreshKeepEvents): null until the season's days are read, so the past is not news
   const keeps = Array.isArray(FS.conquest?.events) ? new Map(FS.conquest.events.map(e => [`${e.kind}:${e.seq}`, { ...e, side: keepEventSide(e, FS.citizen?.faction) }])) : null;
-  return { bell: FS.nowBell ?? null, now, keeps, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
+  return { bell: FS.nowBell ?? null, now, who, keeps, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
 }
+
+/** The line of a march that came to a tile where nobody stood (also the words of its `rq:` line, said after the record). */
+const arrivedQuiet = (name, turn) => L`${name}に着きました。戦いはありませんでした（ターン ${fmtNum(turn)} の到着）`;
 
 const SIDE_TEXT = { gain: () => L`あなたの国が得た`, loss: () => L`あなたの国が失った`, attack: () => L`あなたの国が攻めている`, defend: () => L`あなたの国が守っている` };
 
@@ -167,23 +208,29 @@ export function diffFeed(prev, next) {
     if (!was.revealed && m.revealed && d) out.push({ id: `rv:${k}`, kind: 'march', bell, p: d.p, q: d.q, text: L`${destOf(m)}への進軍の封が開けられました` });
     if (was.pipeline !== 'resolved' && m.pipeline === 'resolved' && d) {
       // (the place by the name it had before the turn was resolved: a camp that this very clash cleared is still
-      // "the camp" in the line that tells of it. With no engagement in the record nobody stood there: the host
-      // simply arrived, and no battle is staged for it. The record is there when the page has a reading of the
-      // chronicle to wait for — snapshot keeps the march as it was until then —; without one, or when the record
-      // did not come, it is told as a clash, as before)
+      // "the camp" in the line that tells of it. With no engagement in the record nobody fought in that province
+      // that turn: the host simply arrived, and no battle is staged for it. The record is there when the page has
+      // a reading of the chronicle to count from — snapshot keeps the march as it was until then —; without one,
+      // or when the record did not come in AWAIT_RECORD_READS readings, the line is made as a clash, as before)
       const name = was.destName ?? destOf(m), quiet = next.fights?.get(`${d.p},${d.q},${m.bell}`) === 0;
-      if (quiet) out.push({ id: `rs:${k}`, kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text: L`${name}に着きました。戦いはありませんでした（ターン ${fmtNum(m.bell)} の到着）` });
+      if (quiet) out.push({ id: `rs:${k}`, kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text: arrivedQuiet(name, m.bell) });
       else out.push({ id: `rs:${k}`, kind: 'battle', bell, p: d.p, q: d.q, battle: { p: d.p, q: d.q, bell: m.bell }, text: L`${name}の衝突が決着しました（ターン ${fmtNum(m.bell)} の到着）` });
     }
+    // (its line was made without its record — a clash decided —, and the record, read at last, says that nobody
+    // fought: said once, as what it was. A line of its own, with the arrival turn in its id: the earlier line
+    // stays in the list as it was said, and this one is no result of the turn to be played on the map again)
+    if (was.told === 'unread' && m.told === 'quiet' && d) out.push({ id: `rq:${k}:${m.bell}`, kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text: arrivedQuiet(was.destName ?? destOf(m), m.bell) });
     if (!was.settle && m.settle && d) out.push({ id: `st:${k}`, kind: 'march', bell, p: d.p, q: d.q, text: L`${destOf(m)}への進軍の結果を受け取れます` });
   }
   for (const c of next.clashes) {
     if (prev.clashes.has(c)) continue;
     const [p, q, b] = c.split(',').map(Number);
     if (out.some(x => x.battle && x.battle.p === p && x.battle.q === q && x.battle.bell === b)) continue;
-    // (the viewer's own march into that province and turn was told when it was resolved, in a comparison before this
-    // one — its record was waited for in vain, snapshot's AWAIT_RECORD_READS, and is read only now —: the record is
-    // that same event, not a second one. It was told a second time, and its battle played a second time, 2026-11-21)
+    // (a line was made, in a comparison before this one, for a march of the viewer's into that province in that
+    // turn — without the record: no chronicle reading to count from, or AWAIT_RECORD_READS readings without it —:
+    // the record read now is the word of that same turn of that province, not a second event. It was told a second
+    // time, and its battle played a second time, 2026-11-21. What it says of the march is the `rq:` line's affair.
+    // The record counts the province's whole turn: a fight on another tile of it is not told apart, as before)
     if ([...prev.marches.values()].some(m => m.told && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b)) continue;
     // (an arrival nobody fought: said as what it was, with no battle to watch; the viewer's own arrival there has its own line)
     // (`quiet`: kept in the list and counted in the turn's summary, not raised as a card over the map: in a province
