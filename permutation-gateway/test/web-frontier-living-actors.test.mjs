@@ -2,7 +2,7 @@
 // actor; nothing of another nation's march but where it left, how large it was and the turn it arrives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { castOf, evidenceOf, newTrainings, buildStage, BUILD_STAGES, SEAL_FIELDS, SIGHT } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BUILD_STAGES, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
 
 const NOW = 1_800_000_000, BELL = 42;
 const base = { now: NOW, bell: BELL, turnShare: 0.25 };
@@ -126,6 +126,124 @@ test('the viewer\'s own march is a march, never also a seal; a march that has ar
   assert.deepEqual([unsaid.unit, unsaid.troops, unsaid.lead], [null, null, false]);
   const [horse] = castOf({ ...base, marches: [{ host: '7', unit: 3, hexes, departBell: BELL, arriveBell: BELL + 2, share: 0, arrived: false, faction: 0 }] });
   assert.equal(horse.unit, 3);
+});
+
+test('a seal whose arrival turn has come stays where it left, due, until a record opens it — and still points nowhere', () => {
+  const due = [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: null }];
+  const [seal] = castOf({ ...base, due });
+  assert.deepEqual(Object.keys(seal), [...SEAL_FIELDS], 'exactly the listed fields');
+  assert.equal(seal.due, true);
+  assert.deepEqual(seal.place, { p: 1, q: 1, tile: 20 }, 'where it left from: it has arrived somewhere, and nothing says where');
+  const text = JSON.stringify(seal);
+  for (const word of ['dest', 'route', 'heading', 'speed', 'hexes', 'path', 'dirs', 'share', 'opened', 'to']) assert.ok(!text.includes(`"${word}"`), `no "${word}" in a seal`);
+  // a seal on the road is not due
+  assert.equal(castOf({ ...base, departures: [{ ...due[0], arriveBell: BELL + 1 }] })[0].due, false);
+  // opened: no seal where it left (its opening is told once, as news). Out of sight: none
+  assert.deepEqual(castOf({ ...base, due: [{ ...due[0], opened: { p: 2, q: 0, tile: 12, bell: BELL } }] }).filter(a => a.kind === 'seal'), []);
+  assert.deepEqual(castOf({ ...base, due, sight: () => 2 }), []);
+  // the turn after: the round that ended its turn opens it within the first part of the next — it is kept that long
+  const late = [{ ...due[0], arriveBell: BELL - 1 }];
+  assert.equal(castOf({ ...base, turnShare: SEAL_GRACE - 0.05, due: late }).length, 1);
+  assert.deepEqual(castOf({ ...base, turnShare: SEAL_GRACE + 0.05, due: late }), [], 'unopened past that: nothing is known of it, and nothing is said');
+  assert.deepEqual(castOf({ ...base, turnShare: 0, due: [{ ...due[0], arriveBell: BELL - 2 }] }), []);
+  // one seal a host, and never the viewer's own
+  assert.equal(castOf({ ...base, departures: [{ ...due[0], arriveBell: BELL + 1 }], due }).length, 1);
+  assert.deepEqual(castOf({ ...base, due, hosts: [{ id: '900', p: 2, q: 0, tile: 3, unit: 0, troops: 900, faction: 0, forming: false, fromBell: BELL - 9 }] }), []);
+});
+
+test('the public log says where a march left and, once it is opened, where it arrived: DEPART and REVEAL', () => {
+  const depart = (host, arrive, o = {}) => ({ record: { name: 'DEPART', host_id: host, origin_p: 1, origin_q: 1, origin_tile: 20, depart_bell: arrive - 2, arrive_bell: arrive, dep_mass: 900, ...o } });
+  const reveal = (host, arrive, tile) => ({ name: 'REVEAL', p: 2, q: 0, arrive, faction: 2, i: 0, host_id: host, tile, stance: 0 });
+  const factionOf = h => (h === '77' ? null : 2);
+  const log = [depart(900n, BELL), depart(901n, BELL - 1), depart(902n, BELL - 2), depart(904n, BELL - 3), depart(903n, BELL + 1), depart(77n, BELL), reveal(901n, BELL - 1, 12), reveal(900n, BELL - 5, 9)];
+  const due = dueSeals(log, BELL, { factionOf });
+  assert.deepEqual(due.map(d => d.host), ['900', '901', '902'], 'the arrivals of this turn and of the two before (a turn\'s clashes are decided in the turn after next); older ones are gone, later ones are on the road, a host of nobody\'s village is not told');
+  assert.deepEqual(due[0], { host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: null }, 'sealed: where it left, how large, when — and no word of where it went (a reveal of an older march of the same host does not open this one)');
+  assert.deepEqual(due[1].opened, { p: 2, q: 0, tile: 12, bell: BELL - 1 });
+  assert.deepEqual(dueSeals(log, BELL, { factionOf, back: 1 }).map(d => d.host), ['900', '901']);
+  assert.deepEqual(dueSeals(log, null, { factionOf }), []);
+  assert.deepEqual(dueSeals(null, BELL), []);
+});
+
+test('another nation\'s host whose seal is open lies on the tile it arrived on until the map shows it or its turn\'s draw is past — only in sight, and with no word of where it came from', () => {
+  const opened = { p: 2, q: 0, tile: 12, bell: BELL - 1 };
+  const due = [{ host: '901', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL - 1, opened, decideBell: BELL + 1, waitShare: 0.4, standing: false, over: false }];
+  const [landed] = castOf({ ...base, due });
+  assert.deepEqual(Object.keys(landed), [...LANDED_FIELDS], 'exactly the listed fields');
+  assert.deepEqual([landed.id, landed.kind, landed.own, landed.faction, landed.troops, landed.arriveBell, landed.earliest, landed.share], ['landed:901', 'landed', false, 2, 900, BELL - 1, BELL + 1, 0.4]);
+  assert.deepEqual(landed.place, { p: 2, q: 0, tile: 12 }, 'the tile its public REVEAL record names');
+  assert.deepEqual(landed.evidence, { record: 'REVEAL', host: '901', arriveBell: BELL - 1 });
+  // nothing in it says where the host left from, or points anywhere
+  const text = JSON.stringify(landed);
+  assert.ok(!text.includes('"tile":20'), 'not the tile it left');
+  for (const word of ['from', 'origin', 'dest', 'route', 'heading', 'speed', 'hexes', 'path', 'dirs', 'to', 'stance']) assert.ok(!text.includes(`"${word}"`), `no "${word}" in a host that has arrived`);
+  // where the viewer does not see the tile it arrived on: nothing (whatever is seen of the place it left)
+  assert.deepEqual(castOf({ ...base, due, sight: (p, q, tile) => (tile === 12 ? 2 : 3) }), []);
+  // the map itself shows the host (the Province holds it): the map's token is the host, and the opened seal is gone
+  assert.deepEqual(castOf({ ...base, due: [{ ...due[0], standing: true }] }), []);
+  // the draw of its arrival turn is past: nothing more is known of it here
+  assert.deepEqual(castOf({ ...base, due: [{ ...due[0], over: true }] }), []);
+  // still sealed: a seal where it left, no host anywhere. The viewer's own: the board's to tell
+  assert.deepEqual(castOf({ ...base, due: [{ ...due[0], opened: null, arriveBell: BELL }] }).map(a => a.kind), ['seal']);
+  assert.deepEqual(castOf({ ...base, due, marches: [{ host: '901', hexes: [], arriveBell: BELL - 1, arrived: true }] }), []);
+  // the page does not hold the season's figures: it lies there all the same, with no turn named and no ring filled
+  const [bare] = castOf({ ...base, due: [{ host: '901', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL - 1, opened }] });
+  assert.deepEqual([bare.kind, bare.earliest, bare.share], ['landed', null, null]);
+});
+
+test('an opening is news once; it says where the host arrived only where the viewer sees that tile, and never tells the viewer\'s own', () => {
+  const due = [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: { p: 2, q: 0, tile: 12, bell: BELL } }, { host: '901', p: 1, q: 1, tile: 21, faction: 3, troops: 200, arriveBell: BELL, opened: null }];
+  const seen = new Set();
+  const [o] = newOpenings({ ...base, due }, { seen });
+  assert.deepEqual(Object.keys(o), [...OPENING_FIELDS], 'exactly the listed fields');
+  assert.deepEqual([o.host, o.faction, o.troops, o.bell], ['900', 2, 900, BELL]);
+  assert.deepEqual(o.from, { p: 1, q: 1, tile: 20 }); assert.deepEqual(o.to, { p: 2, q: 0, tile: 12 });
+  assert.deepEqual(o.evidence, { record: 'REVEAL', host: '900', arriveBell: BELL });
+  assert.deepEqual(newOpenings({ ...base, due }, { seen }), [], 'not twice; a seal that is not open is no news');
+  assert.ok(!seen.has('901'), 'and is not marked as told: its opening is still to come');
+  // it arrived where the viewer does not see: the seal is open, and nothing is said of where
+  const far = newOpenings({ ...base, due, sight: (p, q, tile) => (tile === 12 ? 2 : 3) }, { seen: new Set() });
+  assert.equal(far.length, 1); assert.equal(far[0].to, null);
+  assert.ok(!JSON.stringify(far[0]).includes('12'), 'the tile it arrived on is nowhere in it');
+  // it left from where the viewer does not see: the viewer never saw the seal, and its opening is not told
+  const blind = new Set();
+  assert.deepEqual(newOpenings({ ...base, due, sight: (p, q, tile) => (tile === 20 ? 2 : 3) }, { seen: blind }), []);
+  assert.ok(blind.has('900'), 'nor later, when the place comes into sight');
+  // the viewer's own march is the board's to tell
+  assert.deepEqual(newOpenings({ ...base, due, marches: [{ host: '900', hexes: [], arriveBell: BELL, arrived: true }] }, { seen: new Set() }), []);
+});
+
+test('the viewer\'s own march that has arrived stands sealed on its destination until the board opens it, then waits for its turn to be resolved', () => {
+  const hexes = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], dest = { p: 2, q: 0, tile: 12 };
+  const m = { host: '8', unit: 0, troops: 600, lead: true, hexes, departBell: BELL - 2, arriveBell: BELL, share: 1, arrived: true, faction: 0, dest };
+  const [wait] = castOf({ ...base, marches: [{ ...m, open: false, stage: 'open' }] });
+  assert.deepEqual([wait.id, wait.kind, wait.own, wait.unit, wait.troops, wait.lead], ['await:8', 'await', true, 0, 600, true]);
+  assert.deepEqual(wait.place, dest);
+  assert.deepEqual(wait.evidence, { record: 'marchbook', host: '8', arriveBell: BELL, open: false });
+  // open: it waits. Where the facts do not say until when (the page does not hold the season's figures), its ring
+  // fills with the turn it arrived in and no turn is named
+  const [pend] = castOf({ ...base, marches: [{ ...m, open: true, stage: 'open' }] });
+  assert.deepEqual([pend.id, pend.kind, pend.stage, pend.share, pend.earliest], ['pending:8', 'pending', 'open', 0.25, null]);
+  assert.deepEqual(pend.place, dest);
+  assert.deepEqual(pend.evidence, { record: 'ArrivalSlot+pipeline', host: '8', arriveBell: BELL, stage: 'open' });
+  // the turn over: every stage of the pipeline before the last is still a wait, the ring full
+  for (const stage of UNRESOLVED) {
+    const [a] = castOf({ ...base, bell: BELL + 1, marches: [{ ...m, open: true, stage }] });
+    assert.deepEqual([a.kind, a.stage, a.share], ['pending', stage, 1]);
+  }
+  // where they do: the earliest turn its clashes can be decided in is carried (the turn after next, with a reveal
+  // window of one turn), and the ring fills with the whole of that wait — not with the turn it arrived in, which
+  // would promise the outcome a turn too soon
+  const [known] = castOf({ ...base, marches: [{ ...m, open: true, stage: 'open', decideBell: BELL + 2, waitShare: 0.12 }] });
+  assert.deepEqual([known.earliest, known.share, known.evidence.earliest], [BELL + 2, 0.12, BELL + 2]);
+  const [later] = castOf({ ...base, bell: BELL + 1, marches: [{ ...m, open: true, stage: 'revealing', decideBell: BELL + 2, waitShare: 0.6 }] });
+  assert.deepEqual([later.stage, later.earliest, later.share], ['revealing', BELL + 2, 0.6]);
+  assert.equal(castOf({ ...base, marches: [{ ...m, open: true, stage: 'open', decideBell: BELL + 2, waitShare: 7 }] })[0].share, 1);
+  // resolved: no actor (what happened is told by its own record). A stage that was not read: nothing is claimed
+  assert.deepEqual(castOf({ ...base, bell: BELL + 1, marches: [{ ...m, open: true, stage: 'resolved' }] }), []);
+  assert.deepEqual(castOf({ ...base, marches: [{ ...m, open: true, stage: null }] }), []);
+  // no word of "fighting" anywhere in what it carries
+  assert.ok(!/fight|battle|clash/i.test(JSON.stringify([wait, pend])));
 });
 
 test('a host that is forming fills its ring through the turn before it stands; a formed host is no actor', () => {

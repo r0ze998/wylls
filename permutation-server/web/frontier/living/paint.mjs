@@ -12,7 +12,8 @@ import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER, UNITS, factionName, unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, buildItemOf } from '../fland.mjs';
-import { pathAt, smoothPath } from '../fx/draw.mjs';
+import { troopsOf } from '../fmarch.mjs';
+import { pathAt, smoothPath, waxSeal } from '../fx/draw.mjs';
 import { span } from '../hud/hud.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { marcherTop } from '../map/marcher.mjs';
@@ -101,6 +102,67 @@ export const THREAT_SIGN = Object.freeze({ dx: 0.52, dy: 0.1, r: 0.15, tag: 0.8 
 /** At most this many kinds of the reserve stand as figures (the largest first); each is this tall (shares of a host's token). */
 export const RESERVE = Object.freeze({ kinds: 3, height: 0.74 });
 /**
+ * Another nation's seal on the board: the page's own wax seal (fx/draw.mjs waxSeal — the one that comes down on a
+ * march when it is sealed and breaks open on its arrival) pressed on the map over the place the host left. It lies
+ * where the page breaks a seal open (fx/pieces.mjs unseal: `lift` hex radii above the tile's middle), so the seal
+ * that waits is the seal that breaks. `rest`, `due`: how large it is across, screen px, on the road and with its
+ * turn come; `ring`: the ring round a seal whose turn has come, of the seal's radius; `rim`: its thin rim in its
+ * nation's colour, screen px; `apart`: between two seals of one place, screen px.
+ */
+export const SEAL = Object.freeze({ lift: 0.55, rest: 20, due: 27, ring: 1.62, rim: 1.6, apart: 38 });
+/** The ring round the viewer's own seal on the tile it has arrived on, screen px: its radius, and how far it swells with each beat once it is whole. */
+export const AWAIT = Object.freeze({ r: 19, swell: 3.5 });
+/**
+ * Another nation's host that has arrived, its arrival turn not yet decided: its seal lies OPENED on the tile it
+ * arrived on — the page's own wax seal in its two halves (fx/draw.mjs waxSeal `split`: as it falls apart when the
+ * page breaks one) — with the ring of its wait round it, in its nation's colour. `r`: the seal's radius, screen px;
+ * `split`: how far its halves lie apart (of the painter's own measure); `ring`: the ring's radius, of the seal's;
+ * `lift`: how far above the tile's middle it lies, `aside`: how far to the side of it when something of the
+ * viewer's own is on that tile (hex radii).
+ */
+export const LANDED = Object.freeze({ r: 10.5, split: 0.36, ring: 1.85, lift: 0.08, aside: 0.46 });
+/**
+ * Where an opened seal lies at `px` world px a screen px: `{x, y, r, tile}`, or null for a place the board does
+ * not have. It lies beside the tile's middle when that is taken: `cast` — the viewer's own march whose road ends
+ * on that tile has its seal and its marker there, and then its host —, `tokens` — a host the map draws there (a
+ * village's own host stands in front of its houses, which is the middle of the next tile: the first photographs
+ * had the opened seal under a soldier's feet).
+ */
+export function landedSpot(actor, px = 1, cast = [], tokens = []) {
+  const at = actor?.place, p = placePoint(at);
+  if (!p) return null;
+  const here = a => a.place && a.place.p === at.p && a.place.q === at.q && a.place.tile === at.tile;
+  const ends = a => { const e = a.hexes?.length > 1 ? marchPoint({ hexes: a.hexes, share: 1 }) : null; return !!e && Math.hypot(e.x - p.x, e.y - p.y) < RADIUS * 0.5; };
+  const taken = (cast ?? []).some(a => a.own && (((a.kind === 'await' || a.kind === 'pending') && here(a)) || (a.kind === 'march' && ends(a))))
+    || (tokens ?? []).some(t => Number.isFinite(t?.x) && Number.isFinite(t?.y) && Math.hypot(t.x - p.x, t.y - p.y) < RADIUS * 0.6);
+  return { x: p.x + (taken ? RADIUS * LANDED.aside : 0), y: p.y - RADIUS * LANDED.lift, r: LANDED.r * px, tile: p, aside: taken };
+}
+/**
+ * Which of the seals of one place each seal is: `Map(id → {i, n})`. Two hosts of one village may be on the road at
+ * once — one seal a march, side by side over the place they left (`SEAL.apart` screen px between two), never one
+ * on the other.
+ */
+export function sealSlots(cast) {
+  const at = new Map(), out = new Map();
+  for (const a of cast ?? []) {
+    if (a.kind !== 'seal' || !a.place) continue;
+    const k = `${a.place.p},${a.place.q},${a.place.tile}`;
+    at.set(k, [...(at.get(k) ?? []), a.id]);
+  }
+  for (const ids of at.values()) ids.sort().forEach((id, i) => out.set(id, { i, n: ids.length }));
+  return out;
+}
+/**
+ * Where a seal lies and how large it is at `px` world px a screen px: `{x, y, r, due, tile}` (`tile`: the middle of
+ * the tile it lies over), or null for a place the board does not have. `slot` `{i, n}`: which of that place's seals it is.
+ */
+export function sealSpot(actor, px = 1, slot = null) {
+  const p = placePoint(actor?.place);
+  if (!p) return null;
+  const due = !!actor.due, dx = slot && slot.n > 1 ? (slot.i - (slot.n - 1) / 2) * SEAL.apart * px : 0;
+  return { x: p.x + dx, y: p.y - RADIUS * SEAL.lift, r: ((due ? SEAL.due : SEAL.rest) / 2) * px, due, tile: p };
+}
+/**
  * Where the reserve of the viewer's own village stands: one figure a kind of troops it holds, in a row to the left
  * of the gate road in front of the palisade — `[{unit, n, x, y, h, faction}]`, or null where the village is not
  * drawn. `tokens`: the map's own host tokens (a host of the village's that already stands there sends the row a
@@ -123,10 +185,102 @@ export function reserveSpots(tiles, actor, zoom, tokens = []) {
  * of a figure there (map.standAt), `drawn` an array that takes `{id, part, x, y}` of each figure drawn.
  * Returns how many figures were drawn.
  */
-export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = null, tokens = [] } = {}) {
+export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = null, tokens = [], bell = null, turnShare = 0 } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   const still = st.mode !== 'full';
   let n = 0;
+  // another nation's seals, over the place its host left. On the road a seal lies still. Its turn come, it stirs — a
+  // slow breath, and a shiver now and then, as the page's own seal shivers before it breaks — and the ring round it
+  // fills with the turn that opens it at the latest (the round that ends the turn opens what its owner did not:
+  // clock.mjs). The ring and the seal's rim are in the nation's colour: whose seal it is can be read without its line
+  const slots = sealSlots(cast);
+  for (const a of cast) {
+    if (a.kind !== 'seal') continue;
+    const s = sealSpot(a, st.px, slots.get(a.id));
+    if (!s || !inView(st, s.x, s.y, RADIUS * 2)) continue;
+    const live = s.due && !still, h = hash01(a.id) * 6.283;
+    const breath = live ? Math.sin(st.t * 2.1 + h) : 0, shiver = live ? Math.max(0, Math.sin(st.t * 0.9 + h)) ** 10 * Math.sin(st.t * 56) : 0;
+    const colour = FACTION_COLORS[a.faction] ?? '#d8d2c0', k = st.px;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (s.due) {
+      // the whole of its wait: a faint dashed track; the part of the turn gone: the nation's colour over a dark line
+      const share = Number.isInteger(bell) && Number(a.arriveBell) < bell ? 1 : Math.max(0, Math.min(1, turnShare)), rr = s.r * SEAL.ring;
+      ctx.strokeStyle = 'rgba(20,14,6,.42)'; ctx.lineWidth = 2 * k; ctx.setLineDash?.([3.5 * k, 3.5 * k]);
+      ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash?.([]);
+      if (share > 0.005) {
+        ctx.strokeStyle = 'rgba(14,22,20,.6)'; ctx.lineWidth = 4.6 * k;
+        ctx.beginPath(); ctx.arc(s.x, s.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+        ctx.strokeStyle = colour; ctx.lineWidth = 2.6 * k;
+        ctx.beginPath(); ctx.arc(s.x, s.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+      }
+    }
+    // (its rim: a thin line of its nation's colour round the wax, over a dark one — the wax is the same red for all)
+    const r = s.r * (1 + 0.035 * breath);
+    ctx.strokeStyle = 'rgba(20,14,6,.7)'; ctx.lineWidth = (SEAL.rim + 2.2) * k;
+    ctx.beginPath(); ctx.arc(s.x, s.y, r + SEAL.rim * 0.5 * k, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = colour; ctx.lineWidth = SEAL.rim * k;
+    ctx.beginPath(); ctx.arc(s.x, s.y, r + SEAL.rim * 0.5 * k, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    waxSeal(ctx, s.x, s.y, r, { sx: 1 + 0.07 * shiver, sy: 1 });
+    // (`tx`, `ty`: the ground point under it — where it breaks when it is opened, living/moments.mjs)
+    drawn?.push({ id: a.id, part: 'seal', due: s.due, x: s.x, y: s.y, tx: s.x, ty: s.tile.y });
+    // (a seal asks for no frames of its own: one that stirs moves with the frames the land's idle life already has —
+    // some six a second, fx/idle.mjs —, which is enough for a breath and makes of its shiver a start now and then)
+  }
+  // another nation's host that has arrived and waits for its arrival turn to be decided: its seal, opened, on the
+  // tile its REVEAL record names (the map draws the host itself once the Province holds it — a turn and more
+  // later). Round it the ring of its wait, as under the viewer's own host that waits, in its nation's colour
+  for (const a of cast) {
+    if (a.kind !== 'landed') continue;
+    const s = landedSpot(a, st.px, cast, tokens);
+    if (!s || !inView(st, s.x, s.y, RADIUS * 2)) continue;
+    const colour = FACTION_COLORS[a.faction] ?? '#d8d2c0', k = st.px, rr = s.r * LANDED.ring, share = a.share === null || a.share === undefined ? null : Math.max(0, Math.min(1, a.share));
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(20,14,6,.42)'; ctx.lineWidth = 2 * k; ctx.setLineDash?.([3.5 * k, 3.5 * k]);
+    ctx.beginPath(); ctx.arc(s.x, s.y, rr, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash?.([]);
+    if (share > 0.005) {
+      ctx.strokeStyle = 'rgba(14,22,20,.6)'; ctx.lineWidth = 4.6 * k;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+      ctx.strokeStyle = colour; ctx.lineWidth = 2.6 * k;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+    }
+    ctx.restore();
+    waxSeal(ctx, s.x, s.y, s.r, { split: LANDED.split });
+    drawn?.push({ id: a.id, part: 'landed', x: s.x, y: s.y, share });
+  }
+  // the viewer's own march that has arrived and is still sealed. The map itself has its seal on that tile — at the
+  // far end of the march's ribbon, under its marker (map/hostmarks.mjs paintSealedMarch) — and says 「到着 · 開封を
+  // 待っています」 over it. Round that seal a ring in the viewer's gold fills with the turn it arrived in, as the
+  // ring of another nation's seal does: a player's page opens its own seal when that turn has ended and its key is
+  // out (marchbook.mjs revealStep, the rule of 2026-10-31), so the ring is whole when the seal is opened; whole and
+  // still unopened, it beats slowly. (It only beat, at first, and said nothing of when: the sample's script opened
+  // the seal three seconds into its turn, a turn sooner than a page does — 2026-11-21. And a second seal laid over
+  // the tile, where another nation's lies, was behind the map's own marker and could not be seen: 2026-11-20)
+  for (const a of cast) {
+    if (a.kind !== 'await') continue;
+    const p = placePoint(a.place);
+    if (!p || !inView(st, p.x, p.y, RADIUS * 2)) continue;
+    const share = Number.isInteger(bell) && Number(a.arriveBell) < bell ? 1 : Math.max(0, Math.min(1, turnShare));
+    const k = st.px, beat = share >= 1 && !still ? 0.5 + 0.5 * Math.sin(st.t * 3.4 + hash01(a.id) * 6.283) : 1, rr = (AWAIT.r + (share >= 1 ? AWAIT.swell * beat : 0)) * k;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(20,14,6,.42)'; ctx.lineWidth = 2 * k; ctx.setLineDash?.([3.5 * k, 3.5 * k]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash?.([]);
+    if (share > 0.005) {
+      ctx.strokeStyle = 'rgba(20,14,6,.55)'; ctx.lineWidth = 4.8 * k;
+      ctx.beginPath(); ctx.arc(p.x, p.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+      ctx.globalAlpha = 0.55 + 0.45 * beat;
+      ctx.strokeStyle = YOURS.gold; ctx.lineWidth = 2.8 * k;
+      ctx.beginPath(); ctx.arc(p.x, p.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+    }
+    ctx.restore();
+    drawn?.push({ id: a.id, part: 'await', share, x: p.x, y: p.y });
+  }
   // the forge of the viewer's own workshops: its fire and its smoke as fast as they run (living/forge.mjs); a forge
   // that burns moves, a cold one is only its dark door
   for (const a of cast) {
@@ -253,6 +407,33 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
     drawn?.push({ id: a.id, part: 'ring', share: a.share });
     n++;
   }
+  // the viewer's own host that has arrived and is open: under it the ring of its wait, as a forming host has one.
+  // It fills from the start of the turn it arrived in to the earliest moment the clashes of that turn can be
+  // decided (living/facts.mjs `waitShare`: the turn's end, the season's reveal window, the draw's margin — with a
+  // window of one turn, a minute into the turn after next); whole, it beats slowly until the pipeline says they are
+  // (nothing here says that anyone fights: a fight is told by its own record, when it comes)
+  for (const a of cast) {
+    if (a.kind !== 'pending') continue;
+    const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(a.id.slice('pending:'.length))), p = tok ?? placePoint(a.place);
+    if (!p || !inView(st, p.x, p.y, RADIUS * 2)) continue;
+    const k = st.px, rx = (tok?.size ?? RADIUS * 0.66) * 0.62, ry = rx * FLATTEN, cx = p.x, cy = p.y + RADIUS * 0.02, share = Math.max(0, Math.min(1, a.share ?? 0));
+    const beat = share >= 1 && st.mode === 'full' ? 0.55 + 0.45 * Math.sin(st.t * 2.6) : 1;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(243,213,138,.34)'; ctx.lineWidth = 2.2 * k; ctx.setLineDash?.([4 * k, 4 * k]);
+    ctx.beginPath(); ctx.ellipse?.(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash?.([]);
+    if (share > 0.005) {
+      ctx.strokeStyle = 'rgba(14,22,20,.55)'; ctx.lineWidth = 5 * k;
+      ctx.beginPath(); ctx.ellipse?.(cx, cy, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+      ctx.globalAlpha = beat;
+      ctx.strokeStyle = '#f3d58a'; ctx.lineWidth = 2.8 * k;
+      ctx.beginPath(); ctx.ellipse?.(cx, cy, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
+    }
+    ctx.restore();
+    drawn?.push({ id: a.id, part: 'wait', share, stage: a.stage });
+    n++;
+  }
   // a caravan's road: the way it has come in ink, the way ahead dashed in its owner's colour, a tick where it stands
   // at the start of each turn, its end ringed
   for (const a of cast) {
@@ -301,8 +482,44 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
 
 /** The name of what a build actor is building, in the page's language ('' for what has no name of its own here). */
 export const buildName = a => BUILDINGS[buildItemOf(a.item)?.resource] ?? '';
-/** A seal's line: the page's own sentence for a host on the road whose destination is sealed (people/activity.mjs). */
-export const sealText = a => activityText({ kind: 'depart', faction: a.faction ?? 6, until: a.arriveBell, host: a.evidence?.host ?? null, n: a.troops }, null);
+/**
+ * A seal's line. On the road: the page's own sentence for a host whose destination is sealed (people/activity.mjs:
+ * 「シンダーの軍勢 900 — ターン 47 に到着（行き先は封印中）」). Its turn come (`due`): it has arrived, and waits to be
+ * opened — 「シンダーの軍勢 900 — 到着 · 開封待ち（行き先は封印中）」: the same words, and still no word of where.
+ */
+export function sealText(a) {
+  if (!a.due) return activityText({ kind: 'depart', faction: a.faction ?? 6, until: a.arriveBell, host: a.evidence?.host ?? null, n: a.troops }, null);
+  const who = a.faction >= 0 && a.faction < 6 ? factionName(a.faction) : null, n = troopsOf(a.troops ?? 0);
+  if (n <= 0) return who ? L`${who}の軍勢 — 到着 · 開封待ち（行き先は封印中）` : L`軍勢 — 到着 · 開封待ち（行き先は封印中）`;
+  return who ? L`${who}の軍勢 ${fmtNum(n)} — 到着 · 開封待ち（行き先は封印中）` : L`軍勢 ${fmtNum(n)} — 到着 · 開封待ち（行き先は封印中）`;
+}
+/**
+ * The line of the viewer's own host that has arrived, is open and waits. The stage its arrival turn's pipeline is
+ * at, in the page's own words for it (screens/bell.mjs: 開封待ち, 開封中, 決着待ち, 決着中), and — until the draw is at
+ * hand — the earliest turn its clashes can be decided in: 「決着は早くてもターン 49」 in the turn it arrived in,
+ * 「開封中 · 決着は早くてもターン 49」 in the next. (A first line said 「決着はターン 47 の終わり」: the rules take the
+ * turn's seals for a whole reveal window after the turn has ended, and decide a minute into turn 49 — it promised
+ * the outcome a turn too soon. Seen on the sample world, 2026-11-21.) `bell`: the turn now — the earliest turn is
+ * not said once it has come. Where the page does not hold the season's figures: only that it is not in this turn.
+ */
+/**
+ * The line of another nation's host that has arrived and waits: whose it is, how many set out, that it has arrived —
+ * the page's own words for a host on the road, without the seal (「シンダーの軍勢 200 — 到着」) — and, until that turn
+ * has come, the earliest turn its arrival turn's clashes can be decided in (「… · 決着は早くてもターン 46」).
+ */
+export function landedText(a, bell = null) {
+  const who = a.faction >= 0 && a.faction < 6 ? factionName(a.faction) : null, n = troopsOf(a.troops ?? 0);
+  const base = n > 0 ? (who ? L`${who}の軍勢 ${fmtNum(n)} — 到着` : L`軍勢 ${fmtNum(n)} — 到着`) : who ? L`${who}の軍勢 — 到着` : L`軍勢 — 到着`;
+  const soonest = Number.isInteger(a.earliest) && !(Number.isInteger(bell) && bell >= a.earliest) ? L`決着は早くてもターン ${fmtNum(a.earliest)}` : '';
+  return [base, soonest].filter(Boolean).join(' · ');
+}
+export function pendingText(a, bell = null) {
+  const word = { awaitingBeacon: () => L`開封待ち`, revealing: () => L`開封中`, awaitingSeed: () => L`決着待ち`, resolving: () => L`決着中` }[a.stage]?.() ?? '';
+  if (a.stage === 'awaitingSeed' || a.stage === 'resolving') return word;
+  const soonest = Number.isInteger(a.earliest) && !(Number.isInteger(bell) && bell >= a.earliest) ? L`決着は早くてもターン ${fmtNum(a.earliest)}` : '';
+  if (a.stage === 'open') return soonest || L`決着はこのターンが終わってから`;
+  return [word, soonest].filter(Boolean).join(' · ');
+}
 /**
  * A caravan's line: what it carries most of, and the turn it arrives (every part is a sentence the page already
  * says). `named`: with the word for what it is before them (said from close; from the default view the cart itself
@@ -346,6 +563,10 @@ export function workshopText(a) {
 }
 /** At most this many seals are told in words in one picture (the nearest to its middle): the rest keep their mark. */
 export const SEAL_TAGS = 3;
+/** Where the line of a second seal of one place is asked when there is no room over its own seal: this far under the middle of the tile it left (hex radii). */
+export const SEAL_TAG_UNDER = 0.6;
+/** How far from there that line may stand, screen px (it is tied to its seal by its thin line). */
+export const SEAL_TAG_REACH = 72;
 /**
  * From this many screen px of hex radius the lesser lines are said too (the item that is next in the queue, a workshop
  * at full speed, the smaller kinds of the reserve, the word for a caravan): about twice the zoom the page opens at.
@@ -362,6 +583,7 @@ export const DETAIL_R = 88;
 export function figureBoxes(cast, { tiles = [], zoom = 1, g = null, tokens = [] } = {}) {
   const out = [];
   if (RADIUS * zoom < PEOPLE_MIN_R) return out;
+  let slots = null;
   const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y); out.push({ ax: x, ay: y, x: x - (w * k) / 2, y: y - h * k, w: w * k, h: h * k }); };
   for (const a of cast) {
     if (a.kind === 'reserve') for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) box(s.x, s.y, s.h);
@@ -369,6 +591,9 @@ export function figureBoxes(cast, { tiles = [], zoom = 1, g = null, tokens = [] 
     else if (a.kind === 'cart' && a.hexes?.length > 1) { const p = pointOn(cartRoute(a, tiles), a); box(p.x, p.y, RADIUS * 0.56, RADIUS * 1.3); }
     // (the warning sign beside a host that threatens: no line is laid over the sign that says "look here")
     else if (a.kind === 'threat') for (const t of a.at ?? []) box(t.x + RADIUS * THREAT_SIGN.dx, t.y + RADIUS * (THREAT_SIGN.r - THREAT_SIGN.dy), RADIUS * THREAT_SIGN.r * 2, RADIUS * THREAT_SIGN.r * 2);
+    // (a seal, with the ring round it: its own line stands over it, and no other line on it)
+    else if (a.kind === 'seal') { const s = sealSpot(a, 1 / zoom, (slots ??= sealSlots(cast)).get(a.id)); if (s) { const r = s.r * (s.due ? SEAL.ring : 1.15); out.push({ ax: s.tile.x, ay: s.tile.y, x: s.x - r, y: s.y - r, w: 2 * r, h: 2 * r }); } }
+    else if (a.kind === 'landed') { const s = landedSpot(a, 1 / zoom, cast, tokens); if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.x - r, y: s.y - r, w: 2 * r, h: 2 * r }); } }
   }
   // (the players' characters, the map's own figures: no line is laid over the player, from its toes to its head and
   // as wide as what it stands on)
@@ -399,6 +624,7 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
   // workshop at full speed — its fire and its smoke say that much from any distance)
   const close = RADIUS * zoom >= DETAIL_R;
   const seals = [];
+  let slots = null;
   for (const a of cast) {
     if (a.kind === 'build') {
       // (of the items that wait, only the next one is named, and only from close: 「3 番目：…」 stood between the
@@ -447,6 +673,32 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       if (!at || !name) continue;
       const who = a.troops > 0 ? unitCount(name, a.troops) : UNITS[name] ?? '';
       if (who) out.push({ id: a.id, x: at.x, y: at.y - marcherTop(zoom, !!a.lead) * 1.1, text: who, anchor: { x: at.x, y: at.y }, gap: MARCH_TAG_OVER, place: 'above', yields: true, reach: MARCH_TAG_REACH });
+    } else if (a.kind === 'await' && a.own) {
+      // Arrived and still sealed: who it is stays said where it was said on the road — over the column's marker at
+      // the end of its ribbon, above the map's own line, which now reads 「到着 · 開封を待っています（あなたにだけ見えます）」.
+      // (The line went with the march's actor at the turn's change, and the ribbon stood nameless until it opened)
+      const at = marchPoint({ hexes: a.hexes, share: 1 }), name = Number.isInteger(a.unit) ? UNIT_ORDER[a.unit] : null;
+      if (!at || !name) continue;
+      const who = a.troops > 0 ? unitCount(name, a.troops) : UNITS[name] ?? '';
+      if (who) out.push({ id: a.id, x: at.x, y: at.y - marcherTop(zoom, !!a.lead) * 1.1, text: who, anchor: { x: at.x, y: at.y }, gap: MARCH_TAG_OVER, place: 'above', yields: true, reach: MARCH_TAG_REACH });
+    } else if (a.kind === 'pending') {
+      // Open, and waiting for its turn to be decided: under the host, below the ring of its wait. With that place
+      // taken — a building's line, a village's plate: the first photographs had it lying on 「農場 · ターン 55 に完成」
+      // — beside the host, on the side that is free. It is never left out: it says when the host's fate is decided
+      const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(a.id.slice('pending:'.length))), p = tok ?? placePoint(a.place), text = pendingText(a, bell);
+      if (p && text) out.push({ id: a.id, x: p.x, y: p.y + RADIUS * 0.3, text, anchor: { x: p.x, y: p.y }, gap: 2, place: 'below', size: 10.5,
+        alts: [{ x: p.x + RADIUS * 0.5, y: p.y - RADIUS * 0.06, side: 1 }, { x: p.x - RADIUS * 0.5, y: p.y - RADIUS * 0.06, side: -1 }] });
+    } else if (a.kind === 'landed') {
+      // Over its opened seal; under it when the place above is taken. Where the seal lies beside something on the
+      // tile's middle — a host, the viewer's own march — the line stands beside it too, on the outer side: over the
+      // middle of that tile the map says its own line of the viewer's march (「ターン 47 に到着 · あなたにだけ見えます」),
+      // which the cast's lines are not placed against, and the first photographs had this one lying on it.
+      // Never left out: it is a host on the board
+      const s = landedSpot(a, 1 / zoom, cast, tokens), text = landedText(a, bell);
+      if (!s || !text) continue;
+      const over = { x: s.x, y: s.y - s.r * LANDED.ring, place: 'above', gap: 5 }, under = { x: s.x, y: s.y + s.r * LANDED.ring, place: 'below', gap: 5 };
+      const beside = { x: s.x + s.r * LANDED.ring + 6 / zoom, y: s.y, side: 1 }, seats = s.aside ? [beside, over, under] : [over, under];
+      out.push({ id: a.id, ...seats[0], alts: seats.slice(1), text, anchor: { x: s.x, y: s.y }, size: 11 });
     } else if (a.kind === 'threat') {
       const u = villageTile(tiles, a.place);
       if (!u) continue;
@@ -465,15 +717,31 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       if (by) out.push({ id: a.id, x: by.x + RADIUS * THREAT_SIGN.tag, y: by.y - RADIUS * THREAT_SIGN.dy, side: 1, alts: [{ x: by.x - RADIUS * 0.5, y: by.y - RADIUS * THREAT_SIGN.dy, side: -1 }, under], text, anchor: { x: by.x, y: by.y }, accent: THREAT_COLOUR, stay: true });
       else out.push({ id: a.id, ...under, text, anchor: { x: u.x, y: u.y }, accent: THREAT_COLOUR, stay: true });
     } else if (a.kind === 'seal') {
-      const p = placePoint(a.place);
-      if (p) seals.push({ a, p, d: centre ? Math.hypot(p.x - centre.x, p.y - centre.y) : 0 });
+      // (over its own seal: two seals of one place lie side by side, and each has its line)
+      const s = sealSpot(a, 1 / zoom, (slots ??= sealSlots(cast)).get(a.id)), p = s ? { x: s.x, y: s.tile.y } : null;
+      if (p) seals.push({ a, p, s, d: centre ? Math.hypot(s.tile.x - centre.x, s.tile.y - centre.y) : 0 });
     } else if (a.kind === 'cart' && a.hexes?.length > 1) {
       const p = pointOn(cartRoute(a, tiles), a);
       out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.62 * rowScale(g, p.x, p.y), text: cartText(a, { named: close }), anchor: { x: p.x, y: p.y }, gap: 4, place: 'above', yields: true });
     }
   }
-  for (const { a, p } of seals.sort((x, y) => x.d - y.d).slice(0, SEAL_TAGS)) {
-    out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.95 * rowScale(g, p.x, p.y), text: sealText(a), anchor: p, gap: 4, place: 'above' });
+  // The seals' lines: of the nearest places first, and of one place's seals the one that arrives first (its turn has
+  // come, or comes sooner). The line of a second seal of a place stands over its own seal where there is room for it
+  // (the map's tag painter stacks it on the first's), else under the place, as far from there as `SEAL_TAG_REACH`
+  // and tied to its own seal by its thin line (`from`: under a place is over the next one, and a line that floats
+  // there reads as that one's) — and with no room there either it is left out for as long as that lasts, never laid
+  // on the first's: among the plates of a city and its neighbours the two lines lay on each other and only the upper
+  // one could be read (seen on the S1 sample world, 2026-11-21). The seal itself lies there all the same.
+  // (Known, not mended: for the seconds in which the map has the place's own plate put away, the first line stands
+  // under the place too, and the second's thin line then crosses it. Two other ways were tried the same day: the
+  // second line left out whenever its own place is taken — it was out for most of the time two seals lay there —,
+  // and the second right under the first — the seals themselves lie under the first line, so there was never room)
+  const said = new Set();
+  for (const { a, p, s } of seals.sort((x, y) => x.d - y.d || x.a.arriveBell - y.a.arriveBell || (String(x.a.id) < String(y.a.id) ? -1 : 1)).slice(0, SEAL_TAGS)) {
+    const k = `${a.place.p},${a.place.q},${a.place.tile}`, second = said.has(k);
+    said.add(k);
+    out.push({ id: a.id, x: p.x, y: p.y - RADIUS * 0.95 * rowScale(g, p.x, p.y), text: sealText(a), anchor: p, gap: 4, place: 'above',
+      ...(second ? { alts: [{ x: p.x, y: p.y + RADIUS * SEAL_TAG_UNDER, place: 'below', gap: 4, reach: SEAL_TAG_REACH, from: { x: s.x, y: s.y } }], yields: true } : {}) });
   }
   // The order they are placed in: a threat first, then the lines that are never left out (a building going up, a
   // forge held back, a seal), then the ones that yield (`yields`: a line that has no place near what it names is

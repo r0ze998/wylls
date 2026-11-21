@@ -6,9 +6,15 @@
 //   the model    the map asks its source for the page's records once a draw. `startLiving` stands between the two
 //                and keeps what the map was given (`map.source`), so the cast is made from the very records the map
 //                drew this frame from (living/facts.mjs → living/actors.mjs).
-//   the figures  the effects engine's `over` pass (fx/engine.mjs onPaint: inside the tile painter, after the land's
-//                props and before the hosts) paints the cast's figures in the map's world space, upright under the
-//                tilt (living/paint.mjs). At the far views the tile painter does not run and nothing is drawn here.
+//   the figures  the effects engine's two passes inside the tile painter (fx/engine.mjs onPaint): `ground`, under
+//                everything that stands — the rings and roads that lie on the ground —, and `over`, after the land's
+//                props and before the hosts — the cast's figures and seals in the map's world space, upright under
+//                the tilt (living/paint.mjs). At the far views the tile painter does not run and nothing is drawn
+//                here. (This named the `over` pass alone until 2026-11-21, though both were hooked.)
+//   the moments  what happens once because a record arrived is played once (living/moments.mjs): a training, the
+//                turn's making, a building raised, a seal of another nation that is opened. A seal that has been
+//                opened lies until its break begins, and the host it held is shown on its tile when the opening has
+//                gone there (`showing`).
 //   the tags     after each picture (`map.onDraw`) the cast's tags go on the map's own upright label canvas, with the
 //                map's own tag painter (map/hostmarks.mjs paintBellTag) and the frame's no-go boxes of the HUD.
 //   from afar    at the middle distance and on the world chart the tile painter does not run: the map calls `afar`
@@ -40,7 +46,8 @@ import { paintBellTag } from '../map/hostmarks.mjs';
 import { HERO, villagePlace } from '../map/plates.mjs';
 import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setVillageDetail, setWorkshopPlace } from '../map/village.mjs';
-import { castOf, evidenceOf, newTrainings } from './actors.mjs';
+import { TOLL_CLEAR } from '../fx/stage.mjs';
+import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
 import { paintAfar } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { readFacts, tierBaseOf, turnNow } from './facts.mjs';
@@ -48,7 +55,7 @@ import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
-import { LEDGER, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playRaised, playTraining } from './moments.mjs';
+import { LEDGER, OPENING, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playOpening, playRaised, playTraining } from './moments.mjs';
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setPatchHaze } from './detail/ground.mjs';
@@ -66,6 +73,8 @@ export const LIVING_FRAME_MS = 50;
 export const CAST_EVERY_MS = 200;
 /** From afar a moving mark is drawn again this often, ms. */
 export const FAR_FRAME_MS = 500;
+/** A seal that has been opened lies this long into its own break (the page's piece, which starts with the seal whole), ms. */
+export const HELD_OVER_MS = 70;
 /** A tag moved farther than this from where it belongs (screen px beyond its own gap) is tied to it by a line. */
 export const LEADER_FROM = 12;
 /** A line that yields is left out when it would have to stand farther than this from where it belongs (screen px). */
@@ -205,6 +214,61 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     }
     marching = now;
   }
+  // (another nation's seals that have just been opened — living/actors.mjs newOpenings: the REVEAL record of a
+  // march whose seal the viewer could see has been read. Each breaks where it lay, once: living/moments.mjs
+  // playOpening. Until now such a seal was simply gone from the board when its turn came, and where its host had
+  // gone was left to be found by looking for a host that had not been there. What was open at the first look after
+  // the page opened is no news; nor is one read long after its turn — the page was away. One that is read while the
+  // turn's own band stands over the map waits for the band to go, as the turn's own results do: fx/stage.mjs.
+  // `?trace=0`: without the spark that goes to the tile the host arrived on)
+  // (`held`: a seal that has been opened lies where it lay until its break begins — the break waits for the turn's
+  // band to go, a second and more, and the first photographs had the seal gone from the board for that long and a
+  // new one appear out of nothing to be broken: 2026-11-21. `sealWas`: the seals of the cast's last making)
+  // `landing`: the host of a seal that is being opened is not shown on the tile it arrived on before the opening's
+  // spark has gone there — the same photographs had its opened seal lying on that tile while the seal it came from
+  // had still to break)
+  const openedSeen = new Set(), sealAt = new Map(), held = new Map(), sealWas = new Map(), landing = new Map();
+  let openingsPrimed = false, tolledAt = -Infinity, traceOn = true;
+  try { traceOn = new URLSearchParams(globalThis.location?.search ?? '').get('trace') !== '0'; } catch { traceOn = true; }
+  const offToll = busOn('bell', () => { tolledAt = wall(); });
+  function openings(facts) {
+    // (before the public log has been read there is nothing to compare with: its first reading is the first look)
+    if (!openingsPrimed && !fs.chronicle) return;
+    const fresh = newOpenings(facts, { seen: openedSeen });
+    if (openedSeen.size > 512) openedSeen.delete(openedSeen.values().next().value);
+    if (!openingsPrimed) { openingsPrimed = true; for (const o of fresh) note({ kind: 'opening', host: o.host, bell: o.bell, played: false, by: 'open at the first look' }); return; }
+    const wait = Math.max(0, TOLL_CLEAR - (wall() - tolledAt) / 1000);
+    fresh.forEach((o, i) => {
+      // (its own turn, or the first part of the next: the round that ended its turn opened it)
+      const late = !(o.bell === facts.bell || (o.bell === facts.bell - 1 && facts.turnShare < 0.5));
+      // (it breaks where it lay in the last picture: two seals of one place lie side by side)
+      const id = `seal:${o.host}`, spot = sealAt.get(id) ?? null, was = sealWas.get(id) ?? null, delay = wait + i * OPENING.gap;
+      sealAt.delete(id);
+      const did = late || hidden() ? false : playOpening(engine, o, { delay, trace: traceOn, spot }), played = !!did;
+      // (the land is painted again when a hold ends: the seal that lay is not left under the one that breaks, and
+      // the host stands on its tile the moment the ring opens there)
+      const paintIn = secs => globalThis.setTimeout?.(() => { try { map.tick?.(); } catch (e) { warn(e); } }, secs * 1000 + 8);
+      // (the record that opened it is named with it: it is a seal whose REVEAL has been read, for these moments more)
+      if (played && was) { held.set(id, { actor: { ...was, due: true, evidence: { ...was.evidence, opened: true } }, until: wall() + delay * 1000 + HELD_OVER_MS }); paintIn(delay + HELD_OVER_MS / 1000); }
+      if (did && did.lands > 0) { landing.set(`landed:${o.host}`, wall() + did.lands * 1000); paintIn(did.lands); }
+      note({ kind: 'opening', host: o.host, faction: o.faction, troops: o.troops, from: o.from, to: o.to, bell: o.bell, played, ...(late ? { by: 'read late' } : {}) });
+    });
+  }
+  /**
+   * The cast as it is shown: with the seals that have been opened and lie until their break begins (`held`), and
+   * without the hosts that have arrived whose opening has still to reach their tile (`landing`).
+   */
+  const showing = () => {
+    if (!held.size && !landing.size) return cast;
+    const w = wall();
+    for (const [id, h] of held) if (w >= h.until || cast.some(a => a.id === id)) held.delete(id);
+    for (const [id, at] of landing) if (w >= at) landing.delete(id);
+    if (!held.size && !landing.size) return cast;
+    return [...cast.filter(a => !landing.has(a.id)), ...[...held.values()].map(h => h.actor)];
+  };
+  // (the viewer's own march whose seal the board has just found open: the page's own stage breaks the seal there —
+  // fx/stage.mjs `board:arrival` — and the camera eases to it; kept here in the record of moments)
+  const offArrival = busOn('board:arrival', a => { note({ kind: 'opened', host: String(a?.host ?? ''), p: a?.p, q: a?.q, tile: a?.tile, by: 'page' }); });
   const refresh = () => {
     const w = wall();
     if (w - castAt < CAST_EVERY_MS) return;
@@ -215,7 +279,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: seen?.lod === 'tile' ? map.art?.tokens ?? null : null });
       cast = facts ? castOf(facts) : [];
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
-      if (facts) { remember(facts); trainings(facts); arrivals(facts); completions(facts); departures(facts); }
+      if (facts) { remember(facts); trainings(facts); arrivals(facts); completions(facts); departures(facts); openings(facts); }
+      sealWas.clear();
+      for (const a of cast) if (a.kind === 'seal') sealWas.set(a.id, a);
     } catch (e) { warn(e); cast = []; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
@@ -276,9 +342,17 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
     }),
     engine.onPaint('over', (ctx, st) => {
-      const n = paintStanding(ctx, st, cast, { standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, tokens: map.art?.tokens ?? [] });
-      // (a ring that fills and a figure that steps both want frames; with motion reduced neither moves)
-      if ((n || drawn.some(d => d.part === 'ring')) && st.mode === 'full' && !hidden()) again(st);
+      // (`bell`, `turnShare`: the ring round a seal whose turn has come fills with the turn — by the clock of this
+      // very frame, not of the cast's last making)
+      const turn = turnNow(fs);
+      const n = paintStanding(ctx, st, showing(), { standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, tokens: map.art?.tokens ?? [], bell: turn?.bell ?? null, turnShare: turn?.turnShare ?? 0 });
+      // (where each seal of another nation lay in this picture: one that is opened breaks there)
+      for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) { sealAt.set(d.id, { x: d.tx, y: d.ty }); if (sealAt.size > 64) sealAt.delete(sealAt.keys().next().value); }
+      // (a ring that fills and a figure that steps both want frames; with motion reduced neither moves. The ring of
+      // a host that waits for its turn to be resolved fills by the second — the tags' own frame a second shows it —
+      // and wants frames only once it is whole and beats. A seal that stirs asks for none: it moves with the frames
+      // the land's own idle life has, some six a second)
+      if ((n || drawn.some(d => d.part === 'ring' || ((d.part === 'wait' || d.part === 'await') && d.share >= 1))) && st.mode === 'full' && !hidden()) again(st);
       return n;
     }),
   ];
@@ -345,11 +419,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       framePass = null;   // (the fresh pass, if one was made here, is not the next frame's)
       // (no tag is laid over a figure of the cast: their boxes are taken before any tag is placed)
       const tiles = map.art?.tiles ?? [], tokens = map.art?.tokens ?? [];
-      for (const b of figureBoxes(cast, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });
+      const shown = showing();
+      for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });
       // (while something plays on a tile the map puts that tile's own labels away — fx `hush` —: the cast's tags near
       // it make way with them, living/room.mjs)
       const piles = map.hiddenLabels, hushed = piles?.size ? tiles.filter(u => piles.has(`${u.p},${u.pq},${u.idx}`)) : [];
-      const tags = tagsClearOf(tagsOf(cast, { tiles, zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens, bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null }), hushed, RADIUS * HUSH_REACH);
+      const tags = tagsClearOf(tagsOf(shown, { tiles, zoom: v.zoom, g, centre: { x: v.x, y: v.y }, tokens, bell: turnNow(fs)?.bell ?? null, standAt: (x, y) => map.standAt?.(x, y) ?? null }), hushed, RADIUS * HUSH_REACH);
       // (a tag's plate as the map's tag painter makes it — map/hostmarks.mjs paintBellTag —: its size in world px)
       const k0 = 1 / v.zoom;
       const plateOf = t => {
@@ -363,15 +438,19 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // far a tag may stand from where it is asked, screen px — a tag that says so itself may stand farther, tied to
       // what it names by its line)
       const free = (t, s) => {
-        const reach = t.reach ?? YIELD_REACH, move = pass.place(t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, s.box, { solid: false, reach });
+        const reach = s.reach ?? t.reach ?? YIELD_REACH, move = pass.place(t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, s.box, { solid: false, reach });
         return !!move && Math.hypot(move.dx, move.dy) * v.zoom <= reach;
       };
       for (const t of tags) {
         // The places a tag may take, its own first (living/room.mjs seatOf): it takes the first that is free within
         // YIELD_REACH of where it is asked. With none free, a line that yields — living/paint.mjs tagsOf — is not
         // drawn this frame (the map's tag painter never leaves a tag out, and lays it over another label when
-        // nothing near is free); any other takes its own place and is moved as the painter moves it
-        const plate = plateOf(t), seats = [t, ...(t.alts ?? [])].map(c => seatOf(c, plate, { place: t.place ?? 'above', gap: t.gap ?? 8, k: k0 }));
+        // nothing near is free); any other takes its own place and is moved as the painter moves it. (A place may say
+        // its own `reach` and the point it belongs to, `from`: the line of a second seal of one place may stand
+        // farther from under that place than from over its own seal, and is tied to its seal from there —
+        // living/paint.mjs tagsOf)
+        const plate = plateOf(t), seats = [t, ...(t.alts ?? [])].map(c => ({ ...seatOf(c, plate, { place: t.place ?? 'above', gap: t.gap ?? 8, k: k0 }),
+          ...(c !== t && Number.isFinite(c.reach) ? { reach: c.reach } : {}), ...(c !== t && c.from ? { from: { x: c.from.x, y: c.from.y } } : {}) }));
         let s = seats[0];
         if (pass?.place && (t.yields || seats.length > 1)) {
           const open = seats.find(c => free(t, c));
@@ -591,17 +670,31 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
 
   const api = {
     version: 1,
-    /** The cast now: one actor a record (living/actors.mjs). */
-    cast: () => cast.map(a => ({ ...a })),
+    /**
+     * The cast now: one actor a record (living/actors.mjs) — with a seal that has just been opened, for the second
+     * it lies until its break begins (its `evidence.opened` says so).
+     */
+    cast: () => showing().map(a => ({ ...a })),
     /** The record each actor stands for. */
-    evidence: () => evidenceOf(cast),
-    /** What the last picture drew of the cast: `[{id, part: 'forge' | 'reserve' | 'worker' | 'cart' | 'ring' | 'road' | 'tag', …}]`. */
+    evidence: () => evidenceOf(showing()),
+    /**
+     * What the last picture drew of the cast: `[{id, part, …}]` — near: 'forge' | 'reserve' | 'worker' | 'cart' | 'seal'
+     * (a seal, `due` when its turn has come) | 'landed' (the opened seal of another nation's host that has arrived) |
+     * 'await' (the ring round the viewer's own arrived seal) | 'ring' (a forming host's) | 'wait' (an arrived host's,
+     * until its turn is decided) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' | 'far:build' | 'far:forge' |
+     * 'far:seal' | 'far:landed'.
+     */
     drawn: () => drawn.map(d => ({ ...d })),
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */
     budget: () => ({ ...budget }),
     /** What is heard (living/sound.mjs): `{on, context, muted, played: {clink, knock, creak}}`; `{on: false}` with `?sound=0`. */
     sound: () => ambience?.state() ?? { on: false },
-    /** The moments played since the page opened (the newest last): `[{kind: 'train', seq, p, q, site, unit, n, played}]`. */
+    /**
+     * The moments since the page opened (the newest last, the last 32): `[{kind, …, played}]` — 'train' (a training's
+     * entry), 'built', 'sealed' (the viewer's own march set out), 'arrival' (a caravan's), 'ledger' (a turn's making),
+     * 'opening' (another nation's seal was opened: `{host, faction, troops, from, to, bell}`), 'opened' (the board
+     * found the viewer's own seal open: the page's stage plays it).
+     */
     moments: () => moments.map(m => ({ ...m })),
     /** Take the living map off again: the map is what it was. */
     stop() {
@@ -613,7 +706,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       if (soundTick) globalThis.clearInterval?.(soundTick);
       ambience?.stop();
       if (ledgerTick) globalThis.clearInterval?.(ledgerTick);
-      try { offLanded?.(); offBuilt?.(); offDeparts.forEach(f => f?.()); } catch { /* the bus's own */ }
+      try { offLanded?.(); offBuilt?.(); offDeparts.forEach(f => f?.()); offToll?.(); offArrival?.(); } catch { /* the bus's own */ }
       if (tock) globalThis.clearInterval?.(tock);
       if (lightTick) globalThis.clearInterval?.(lightTick);
       light?.remove();

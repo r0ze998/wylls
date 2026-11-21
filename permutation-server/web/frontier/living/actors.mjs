@@ -12,6 +12,18 @@
 //   - one actor a record: never a crowd, and every actor can be labelled with what it is doing;
 //   - another nation's departure is a seal at the place it left: its actor carries the origin, the size and the
 //     arrival turn the public record carries, and NOTHING that points anywhere (no road, no heading, no pace);
+//   - a seal is a seal until a record opens it. A march that has arrived is still sealed: its owner opens it in the
+//     turn it arrives in, or — the turn over and its key out — anyone does, the keepers at once (the pipeline,
+//     clock.mjs). So a seal whose turn has come stays where it left — `due` — until its REVEAL record is read, and
+//     the viewer's own march that has arrived stands sealed on its destination (`await`) until the board says it is
+//     open; opened, it waits for the turn's clashes to be decided (`pending`). The rules decide them after the turn
+//     has ended, its seals have been taken for the season's reveal window and the draw has come: with a window of
+//     one turn, a minute into the turn after next. Nothing here says that anyone is fighting: a fight is told when
+//     its record comes (the page's own battle, fx/battle.mjs);
+//   - another nation's host whose seal has been opened has arrived on the tile its public REVEAL record names: where
+//     the viewer sees that tile it lies there, opened (`landed`), until the map itself shows the host — the Province
+//     holds it once its arrival turn is decided — or that draw is past. It carries where it arrived, how many set
+//     out and the turn it arrived in: not where it came from, and nothing of what it will do;
 //   - what the viewer does not see is not in the cast: another village's work shows only in sight (survey level 3).
 import { cartAt, turnMarks } from './carts.mjs';
 
@@ -28,8 +40,27 @@ export const SIGHT = 3;
 export const BUILD_STAGES = 4;
 export const buildStage = share => Math.min(BUILD_STAGES - 1, 1 + Math.floor(clamp01(share) * (BUILD_STAGES - 1)));
 
-/** The fields an actor of another nation's departure has: all of them, and no other (a test holds this list). */
-export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'troops', 'arriveBell', 'evidence']);
+/**
+ * The fields an actor of another nation's departure has: all of them, and no other (a test holds this list).
+ * `due`: its arrival turn has come and no record has opened it yet (it has arrived somewhere, sealed).
+ */
+export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'troops', 'arriveBell', 'due', 'evidence']);
+/**
+ * A seal whose arrival turn has ended unopened is kept for this share of the next turn: the keepers open what its
+ * owner did not as soon as the turn's key is out, a few seconds into the next (clock.mjs: the reveal window opens
+ * then), and the page reads that with its next poll. One still unopened after that is taken off the board unsaid:
+ * nothing is known of it (the window itself stays open longer — a turn, by the season's figure —, and a seal
+ * opened late in it is told only if it is read in the first half of that turn: living/index.mjs).
+ */
+export const SEAL_GRACE = 0.25;
+/** The stages of a turn's pipeline in which its clashes are not yet resolved (clock.mjs PIPELINE, all but the last). */
+export const UNRESOLVED = Object.freeze(['open', 'awaitingBeacon', 'revealing', 'awaitingSeed', 'resolving']);
+/**
+ * The fields an actor of another nation's host has that has arrived, its seal opened, its arrival turn not yet
+ * decided: all of them, and no other (a test holds this list). `place` is the tile it arrived on, as its public
+ * REVEAL record names it; nothing says where it came from or what it will do.
+ */
+export const LANDED_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'troops', 'arriveBell', 'earliest', 'share', 'evidence']);
 
 /**
  * The cast for `facts` (living/facts.mjs `readFacts`; every part optional):
@@ -41,10 +72,18 @@ export const SEAL_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *   workshop     {p, q, site, tile, faction, copies, bps, state, lacking, perHour, dormant, dryBell, dryInput, t0} — the
  *                viewer's own village's workshops at this second (living/workshop.mjs workshopAt), or nothing
  *   hosts        [{id, p, q, tile, unit, troops, faction, forming, fromBell}] — the viewer's own
- *   marches      [{host, unit, troops, lead, hexes, departBell, arriveBell, share, arrived, faction}] — the viewer's own,
- *                known to this browser (`unit`, `troops`: null where the page's roster no longer holds the host; `lead`:
- *                the host the viewer's own character leads)
- *   departures   [{host, p, q, tile, faction, troops, arriveBell}] — public DEPART records of others
+ *   marches      [{host, unit, troops, lead, hexes, departBell, arriveBell, share, arrived, faction, dest?, open?, stage?}]
+ *                — the viewer's own, known to this browser (`unit`, `troops`: null where the page's roster no longer
+ *                holds the host; `lead`: the host the viewer's own character leads; `dest` `{p, q, tile}`, `open` and
+ *                `stage` of one that has arrived: its destination, whether the board says its seal is open, and the
+ *                stage of its arrival turn's pipeline — clock.mjs PIPELINE; `decideBell`, `waitShare` of the same:
+ *                the earliest turn its clashes can be decided in, and how much of the wait until then is over)
+ *   departures   [{host, p, q, tile, faction, troops, arriveBell}] — public DEPART records of others, on the road
+ *   due          [{host, p, q, tile, faction, troops, arriveBell, opened, decideBell?, waitShare?, standing?, over?}] —
+ *                the same records of marches whose arrival turn is this one or one of the two before; `opened`: the
+ *                REVEAL record of that host (`{p, q, tile, bell}`: where it arrived), or nothing; of one that is
+ *                opened: the earliest turn its arrival turn's clashes can be decided in and how much of the wait
+ *                until then is over, whether the map itself shows the host now, and whether that draw is past
  *   carts        [{key, ownerTag, seq, own, faction, cargo, hexes, secs, depart, arriveTs, arriveBell, to}] — caravans on the road
  *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
  *   threats      [{p, q, site, tile, by: [{faction, troops, x, y}], stances}] — hosts of a nation at war that the
@@ -90,17 +129,62 @@ export function castOf(facts = {}) {
       evidence: { record: 'Province.entries', host: String(h.id), state: 'forming', fromBell: h.fromBell } });
   }
   for (const m of facts.marches ?? []) {
-    if (m.arrived || !(m.hexes?.length > 1)) continue;
-    out.push({ id: `march:${m.host}`, kind: 'march', own: true, faction: m.faction ?? null, unit: Number.isInteger(m.unit) ? m.unit : null, troops: Number(m.troops) > 0 ? Number(m.troops) : null, lead: !!m.lead, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
-      evidence: { record: 'marchbook+Holding.transit', host: String(m.host), arriveBell: m.arriveBell } });
+    const who = { own: true, faction: m.faction ?? null, unit: Number.isInteger(m.unit) ? m.unit : null, troops: Number(m.troops) > 0 ? Number(m.troops) : null, lead: !!m.lead };
+    if (!m.arrived) {
+      if (m.hexes?.length > 1) out.push({ id: `march:${m.host}`, kind: 'march', ...who, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
+        evidence: { record: 'marchbook+Holding.transit', host: String(m.host), arriveBell: m.arriveBell } });
+      continue;
+    }
+    // arrived. A record that does not say where (an older book entry, a march this browser did not seal) is no actor
+    const d = m.dest;
+    if (!d || ![d.p, d.q, d.tile].every(Number.isInteger)) continue;
+    const place = { p: d.p, q: d.q, tile: d.tile };
+    // sealed on its destination until the board says its seal is open (its ArrivalSlot is there)
+    // (`hexes`: its own road, which this browser holds — what was said over its column is said at the road's end)
+    if (!m.open) out.push({ id: `await:${m.host}`, kind: 'await', ...who, place, hexes: (m.hexes ?? []).map(h => ({ q: h.q, r: h.r })), arriveBell: m.arriveBell, evidence: { record: 'marchbook', host: String(m.host), arriveBell: m.arriveBell, open: false } });
+    // open: its turn's clashes are decided after the turn has ended, the seals of that turn have been taken for the
+    // season's reveal window, and the draw has come (clock.mjs pipeline). Until the pipeline says so it waits.
+    // `earliest`: the first turn in which that can be (living/facts.mjs `decideBell` — a bound, by the season's own
+    // figures); `share`: how much of the wait until then is over (where the facts do not say: the turn it arrived in)
+    else if (UNRESOLVED.includes(m.stage)) out.push({ id: `pending:${m.host}`, kind: 'pending', ...who, place, arriveBell: m.arriveBell, stage: m.stage,
+      earliest: Number.isInteger(m.decideBell) ? m.decideBell : null,
+      share: Number.isFinite(m.waitShare) ? clamp01(m.waitShare) : Number(m.arriveBell) >= bell ? clamp01(facts.turnShare ?? 0) : 1,
+      evidence: { record: 'ArrivalSlot+pipeline', host: String(m.host), arriveBell: m.arriveBell, stage: m.stage, ...(Number.isInteger(m.decideBell) ? { earliest: m.decideBell } : {}) } });
   }
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
+  const seal = (d, due) => ({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: d.faction ?? null, place: { p: d.p, q: d.q, tile: d.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell, due,
+    evidence: { record: 'DEPART', host: String(d.host), arriveBell: d.arriveBell } });
+  const sealed = new Set();
   for (const d of facts.departures ?? []) {
     if (mine.has(String(d.host))) continue;                                   // the viewer's own march is the actor above
-    if (!(Number(d.arriveBell) > bell)) continue;                             // its arrival turn has come: the seal is opened by the turn, not kept
+    if (!(Number(d.arriveBell) > bell)) continue;                             // its arrival turn has come: `due` below says what is known of it then
     if (sight(d.p, d.q, d.tile) < SIGHT) continue;
-    out.push({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: d.faction ?? null, place: { p: d.p, q: d.q, tile: d.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell,
-      evidence: { record: 'DEPART', host: String(d.host), arriveBell: d.arriveBell } });
+    sealed.add(String(d.host));
+    out.push(seal(d, false));
+  }
+  // a seal whose arrival turn has come: where it left, until a record opens it (or, the turn after, for SEAL_GRACE of
+  // that turn: the round that ended its turn opens it then). Opened, it is no actor: its opening is told once (`newOpenings`)
+  for (const d of facts.due ?? []) {
+    const arrive = Number(d.arriveBell);
+    if (mine.has(String(d.host)) || sealed.has(String(d.host)) || d.opened) continue;
+    if (!(arrive === bell || (arrive === bell - 1 && (facts.turnShare ?? 0) < SEAL_GRACE))) continue;
+    if (sight(d.p, d.q, d.tile) < SIGHT) continue;
+    sealed.add(String(d.host));
+    out.push(seal(d, true));
+  }
+  // another nation's host whose seal has been opened: it has arrived on the tile its REVEAL record names, and the
+  // clashes of its arrival turn are not yet decided — for a turn and more the Province does not hold it, so the map
+  // draws no host there, and where the opening's spark went nothing stood (seen on the sample world, 2026-11-21:
+  // the viewer's own host marched onto a tile that looked empty). It lies there, opened, until the map itself
+  // shows the host (`standing`) or its turn's draw is past (`over`) — and only where the viewer sees that tile.
+  // `earliest`, `share`: as the viewer's own host that waits (living/facts.mjs)
+  for (const d of facts.due ?? []) {
+    const o = d.opened;
+    if (!o || d.standing || d.over || mine.has(String(d.host))) continue;
+    if (![o.p, o.q, o.tile].every(Number.isInteger) || sight(o.p, o.q, o.tile) < SIGHT) continue;
+    out.push({ id: `landed:${d.host}`, kind: 'landed', own: false, faction: d.faction ?? null, place: { p: o.p, q: o.q, tile: o.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell,
+      earliest: Number.isInteger(d.decideBell) ? d.decideBell : null, share: Number.isFinite(d.waitShare) ? clamp01(d.waitShare) : null,
+      evidence: { record: 'REVEAL', host: String(d.host), arriveBell: d.arriveBell } });
   }
   // caravans on the road (public): where each is on its own recorded walk at this moment (living/carts.mjs)
   for (const c of facts.carts ?? []) {
@@ -127,6 +211,64 @@ export function castOf(facts = {}) {
 
 /** The evidence of a cast, one line an actor: what a test (or a person) reads to see that nothing is made up. */
 export const evidenceOf = cast => cast.map(a => ({ id: a.id, kind: a.kind, own: a.own, place: a.place ?? null, evidence: a.evidence }));
+
+/**
+ * The marches of the public record whose arrival turn is `bell` or one of the `back` turns before it, each with
+ * what opened it: `[{host, p, q, tile, faction, troops, arriveBell, opened}]` — `p`, `q`, `tile` where it LEFT (a
+ * DEPART record says no more of where: origin, size, the turn it arrives), `opened` the REVEAL record of that host
+ * (`{p, q, tile, bell}`: the province and tile it arrived at) or null while it is sealed. `chronicle`: the page's
+ * public log (`[{record: {name, …}} | {name, …}]`); `factionOf(host)`: the nation that holds the village the host is
+ * of, or null (a host of a village nobody is known to hold is not told, as the page's own list of departures has
+ * it). `back` 2: a turn's clashes are decided in the turn after next (clock.mjs pipeline), and a host that has
+ * arrived is told until then (`castOf`: `landed`).
+ */
+export function dueSeals(chronicle, bell, { factionOf = () => null, back = 2 } = {}) {
+  if (!Number.isInteger(bell)) return [];
+  const reveals = new Map(), out = [], told = new Set(), near = arrive => Number.isInteger(arrive) && arrive <= bell && arrive >= bell - back;
+  for (const x of chronicle ?? []) {
+    const r = x?.record ?? x;
+    if (r?.name !== 'REVEAL') continue;
+    const arrive = Number(r.arrive), at = { p: Number(r.p), q: Number(r.q), tile: Number(r.tile), bell: arrive };
+    if (near(arrive) && [at.p, at.q, at.tile].every(Number.isInteger)) reveals.set(`${r.host_id}|${arrive}`, at);
+  }
+  for (const x of chronicle ?? []) {
+    const r = x?.record ?? x;
+    if (r?.name !== 'DEPART') continue;
+    const arrive = Number(r.arrive_bell), host = String(r.host_id);
+    if (!near(arrive) || told.has(host)) continue;
+    const faction = factionOf(host);
+    if (!Number.isInteger(faction) || faction < 0 || faction >= 6) continue;
+    told.add(host);
+    out.push({ host, p: Number(r.origin_p), q: Number(r.origin_q), tile: Number(r.origin_tile), faction, troops: Number(r.dep_mass ?? 0), arriveBell: arrive, opened: reveals.get(`${host}|${arrive}`) ?? null });
+  }
+  return out;
+}
+
+/**
+ * Seals that have just been opened: `[{host, faction, troops, from: {p, q, tile}, to: {p, q, tile} | null, bell}]` of
+ * the marches in `facts.due` whose REVEAL record has been read (`opened`) and whose host is not in `seen` (a Set of
+ * host ids, which is added to — an opening is news once). Only a seal the viewer could see is told: one that left
+ * from a place out of sight is not (`facts.sight`), and the viewer's own (`facts.marches`, `facts.hosts`) is the
+ * board's to tell. `to` — the tile the host arrived on, as its REVEAL record names it — is given only where the
+ * viewer sees that tile: of a host that arrived out of sight nothing is said but that its seal is open.
+ * The fields of an opening are these and no other (OPENING_FIELDS: a test holds the list).
+ */
+export const OPENING_FIELDS = Object.freeze(['host', 'faction', 'troops', 'from', 'to', 'bell', 'evidence']);
+export function newOpenings(facts = {}, { seen = new Set() } = {}) {
+  const sight = typeof facts.sight === 'function' ? facts.sight : () => SIGHT;
+  const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
+  const out = [];
+  for (const d of facts.due ?? []) {
+    const k = String(d.host), o = d.opened;
+    if (!o || seen.has(k)) continue;
+    seen.add(k);
+    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;
+    const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;
+    out.push({ host: k, faction: d.faction ?? null, troops: d.troops ?? 0, from: { p: d.p, q: d.q, tile: d.tile }, to: there ? { p: o.p, q: o.q, tile: o.tile } : null, bell: Number(d.arriveBell),
+      evidence: { record: 'REVEAL', host: k, arriveBell: Number(d.arriveBell) } });
+  }
+  return out;
+}
 
 /**
  * TRAIN records that are news: `[{seq, p, q, site, unit, n}]` of those in `trains` (`[{seq, p, q, site, unit, n, at}]`,

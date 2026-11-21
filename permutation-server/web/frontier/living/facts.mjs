@@ -6,7 +6,7 @@
 // Nothing here is new knowledge: every field is copied or computed from a record the page already holds, and what
 // the viewer may not see is cut by the cast with the survey's own level (`sight`).
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
-import { BELL_SECS, bellAt, bellStart } from '../clock.mjs';
+import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
 import { tileHex } from '../fgeo.mjs';
 import { TIER_BONUS_PCT, baseProduction } from '../fland.mjs';
@@ -16,6 +16,9 @@ import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { workshopAt } from './workshop.mjs';
 import { marchShare } from '../map/board.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
+import { hostParts } from '../faddr.mjs';
+import { ownerFaction } from '../people/scene.mjs';
+import { dueSeals } from './actors.mjs';
 
 const int = Number.isInteger;
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -27,6 +30,13 @@ const TRAIN_WINDOW = 2 * BELL_SECS;
  * up to a third of a radius off its tile's middle).
  */
 export const THREAT_REACH = 2.2;
+/**
+ * Another nation's host that has arrived is told as waiting until this many chain seconds after the earliest
+ * moment its arrival turn's clashes can be decided: the draw comes then, a keeper resolves the turn, and the page
+ * reads the Province with its next poll — two minutes cover them. A host the Province holds by then is the map's
+ * own to show; one that is not there was broken or turned away, and nothing more is known of it here.
+ */
+export const LANDED_GRACE = 120;
 
 /**
  * The season's base production of a tier for `holding`, thousandths by store, as a function of the tier: what a
@@ -102,10 +112,48 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
   const troopsOf = id => { const n = Number(hostOf(id)?.troops); return n > 0 ? n : null; };
   // (`lead`: the host the viewer's own character leads — the map draws that column taller: map/fmap.mjs boardTop)
   const led = board?.lead !== null && board?.lead !== undefined ? String(board.lead) : null;
-  const marches = (board?.marches ?? []).filter(m => m.known).map(m => ({ host: String(m.host), unit: unitOf(m.host), troops: troopsOf(m.host), lead: led !== null && led === String(m.host), hexes: m.hexes ?? [], departBell: m.departBell, arriveBell: m.arriveBell, arrived: !!m.arrived, share: marchShare(m, { genesisTs, now }), faction: viewerFaction }));
+  // (`dest`, `open`, `stage` of a march that has arrived: where — the viewer's own sealed destination, which this
+  // browser holds —, whether the board says its seal is open, and the stage of its arrival turn's pipeline as the
+  // page's own list of marches last read it: fstate `marches[].facts.pipeline`, clock.mjs PIPELINE)
+  const stageOf = id => { const x = (fs.marches ?? []).find(y => String(y?.entry?.host ?? y?.transit?.hostId ?? '') === String(id)); return typeof x?.facts?.pipeline === 'string' ? x.facts.pipeline : null; };
+  // (`decideBell`, `waitShare`: the earliest turn in which the clashes of its arrival turn can be decided, and how
+  // much of the wait until then is over. The key of a turn comes out when the turn has ended; from then the seals
+  // are taken for the season's reveal window, and the draw that decides is the first round at or after the window's
+  // close plus the season's margin — clock.mjs pipeline, the contract §5.1. With a window of one turn the clashes
+  // of turn 47 are decided a minute into turn 49: a line that said 「決着はターン 47 の終わり」 was wrong by a whole
+  // turn — seen on the sample world, 2026-11-21. It is a bound, not a forecast: the anchor may come later than the
+  // turn's end, never sooner. Null where the page does not hold the season's figures)
+  const decideFrom = b => { const w = Number(fs?.clock?.window?.(b)), d = Number(fs?.clock?.margin); return int(b) && Number.isFinite(w) && Number.isFinite(d) && w >= 0 && d >= 0 ? bellEnd(genesisTs, b) + w + d : null; };
+  const waitOf = b => { const at = decideFrom(b), from = bellStart(genesisTs, b); return at === null ? {} : { decideBell: bellAt(genesisTs, at), waitShare: clamp01((now - from) / Math.max(1, at - from)) }; };
+  const marches = (board?.marches ?? []).filter(m => m.known).map(m => ({ host: String(m.host), unit: unitOf(m.host), troops: troopsOf(m.host), lead: led !== null && led === String(m.host), hexes: m.hexes ?? [], departBell: m.departBell, arriveBell: m.arriveBell, arrived: !!m.arrived, share: marchShare(m, { genesisTs, now }), faction: viewerFaction,
+    ...(m.arrived ? { dest: m.dest ?? null, open: !!m.open, stage: stageOf(m.host), ...waitOf(Number(m.arriveBell)) } : {}) }));
 
   // ---- other nations' departures: the public DEPART records as the page folds them (origin, size, arrival turn)
-  const departures = (model?.people?.departures ?? []).map(d => ({ host: String(d.host), p: d.p, q: d.q, tile: d.tile, faction: d.faction, troops: d.troops, arriveBell: d.arriveBell }));
+  // (the map's source hands the people layer's inputs over as a function — app.mjs peopleSource, kept for a second —,
+  // not as a list. This read `model.people.departures` as if it were one, found nothing, and no seal of another
+  // nation ever stood on the board: seen 2026-11-20, the first time a sample world with marching neighbours was
+  // looked at for them)
+  let people = null;
+  try { people = typeof model?.people === 'function' ? model.people() : model?.people ?? null; } catch { people = null; }
+  const departures = (people?.departures ?? []).map(d => ({ host: String(d.host), p: d.p, q: d.q, tile: d.tile, faction: d.faction, troops: d.troops, arriveBell: d.arriveBell }));
+  // ---- the same records of marches whose arrival turn has come. The page's list keeps a departure only while it is
+  // on the road (people/scene.mjs departuresAt: until its arrival turn begins); a march that has arrived is still
+  // sealed until it is revealed — by its owner in the turn it arrives in, or by the round that ends that turn —,
+  // so the DEPART records whose arrival turn is this one or the one before are read too, each with the REVEAL
+  // record (public: the host, and the province and tile it arrived at) that opened it, if one has been read
+  // (living/actors.mjs dueSeals; whose host it is, as the page's own list of departures asks it: the nation that
+  // holds the village the host is of — people/scene.mjs)
+  const factionOf = host => { try { const h = hostParts(host); return h ? ownerFaction(fs.overviews, h.p, h.q, h.site) : null; } catch { return null; } };
+  // (of one that has been opened: until when it is told as a host that has arrived and waits — the earliest its
+  // arrival turn's clashes can be decided, as for the viewer's own; `over`: that moment is LANDED_GRACE chain seconds
+  // past — the draw came, and a host the Province then holds is the map's to show; `standing`: the map shows the
+  // host now — its tokens name the hosts they stand for. Null tokens — a far view — say nothing of it)
+  const shown = new Set((tokens ?? []).flatMap(t => (t?.hosts ?? []).map(String)));
+  const due = dueSeals(fs.chronicle, bell, { factionOf }).map(d => {
+    if (!d.opened) return d;
+    const at = decideFrom(Number(d.arriveBell));
+    return { ...d, ...waitOf(Number(d.arriveBell)), standing: shown.has(String(d.host)), over: at === null ? bell > Number(d.arriveBell) + 2 : now >= at + LANDED_GRACE };
+  });
 
   // ---- caravans on the road (S1; public): the walk of each, worked out from its own records (living/carts.mjs). One
   // whose road crosses a Province this page has not read, or whose walk does not give the turns the feed's own
@@ -151,5 +199,5 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
   // stood at the province's middle, not where a host stands, so the same fact was not at the same place near and far.
   // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile.)
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, carts, threats };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats };
 }

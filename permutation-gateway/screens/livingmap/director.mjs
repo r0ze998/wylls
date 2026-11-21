@@ -9,15 +9,22 @@
 // The viewer's march is the one thing a page shows from its OWN notes and not from the chain: a sealed march's road is
 // known only to the browser that sealed it (the march book, frontier/marchbook.mjs). The script therefore writes the
 // book entry of each march it sends, in the page's own format (`entryOf`), and serve.mjs hands those entries to the
-// page (`book()`), which then walks its column and reveals the march at its arrival turn by itself, as it does for a
-// march it sealed. The seal bytes are filler, as world.mjs `liveMarch` makes them: no time-lock is made, nothing opens
+// page (`book()`), which then walks its column as it does for a march it sealed. The script opens the seal of each
+// march it sent a minute into its arrival turn (`KEEPER_AT`: why then, and how a player's page differs, is said there). The seal bytes are filler, as world.mjs `liveMarch` makes them: no time-lock is made, nothing opens
 // them, and the page checks them only against the root. No key is made or used anywhere here.
 //
 // The story (turn T = the turn in which the page first reads the clock):
 //   first  build a farm; train 300 Spearmen; form them into a host next to the village — a few seconds apart, after
 //          the page's own opening (OPENING)
 //   next   the turn after the host was formed, a host that stands ready marches, sealed, to an open tile two or
-//          three hexes off (it arrives two turns later or more); the turn after that, the other one
+//          three hexes off (it arrives two turns later or more); the turn after that, the other one. The smaller
+//          goes first: the larger stays by the village
+//   a foe  when a host of another nation stands within two hexes of the village, or its seal has just been opened
+//          on such a tile (the neighbours' own script brings one there in the first minutes), and a ready host of
+//          the viewer's is at least twice as many, that host marches, sealed, onto the foe's tile: its seal opens
+//          on a defended tile, the turn's draw is waited for, and the world resolves the clash with the rules
+//          kernel as it resolves any other (liveworld.mjs) — the battle the page then tells is that record. Once
+//          a foe. What the script knows of a foe is what a player's page knows: the public DEPART and REVEAL records
 //   later  a host that has marched is spent for some thirty turns: it is dissolved, a fresh one is formed from the
 //          reserve and marches (a march every nine turns or so); now and then more Spearmen are trained, another
 //          building is queued
@@ -44,10 +51,12 @@ const AFTER_CATCH_UP = 170;
 /**
  * The opening's three orders, in game seconds after the world's clock began to run (at a turn of 30 wall seconds:
  * 32, 44 and 50 seconds after the page opened). Not sooner: a page that has just opened first shows what happened
- * while its owner was away — the battle of the turn before is played, the camera on it, for some 28 seconds in the
- * sample world —, and an order that lands meanwhile lands where nobody looks (the third critique round's first
- * captures: the orders were given under the replay). The first comes before the second turn of the page begins
- * (38 seconds), the other two after that turn's own moment has played.
+ * while its owner was away — the clash of the turn before is told: in the third critique round's first captures
+ * its replay played for some 28 seconds and the orders were given under it; as the sample stands the page tells it
+ * with two captions and a card, some thirteen seconds in, and does not start the replay or move its camera by
+ * itself (the march is not one this browser sealed, and the camera follows only with the player's own setting:
+ * seen 2026-11-20) —, and an order that lands meanwhile lands where nobody looks. The first comes before the second
+ * turn of the page begins (38 seconds), the other two after that turn's own moment has played.
  */
 export const OPENING = Object.freeze({ build: 640, train: 880, muster: 1000 });
 
@@ -61,6 +70,14 @@ export function openTiles(pv) {
   return [...Array(61).keys()].filter(t => ((BigInt(pv.passableMask) >> BigInt(t)) & 1n) === 1n && !sites.has(t) && !(pv.camp?.state === 1 && pv.camp.tile === t) && !taken.has(t));
 }
 const dist = (a, b) => hexDistance(TILE_OFFSETS[a].q, TILE_OFFSETS[a].r, TILE_OFFSETS[b].q, TILE_OFFSETS[b].r);
+/** Game seconds into a march's arrival turn at which the script opens a seal of its own that nobody has opened. */
+export const KEEPER_AT = 60;
+/** A foe is met when it stands within this many hexes of the village, by a host at least this many times its size. */
+export const MEET = Object.freeze({ within: 2, odds: 2 });
+/** Hosts of other nations that stand formed in a province within `MEET.within` hexes of `village`: `[{id, faction, tile, troops}]` (troops in thousandths, as the Province holds them). */
+export function foesNear(pv, village, nation) {
+  return pv.entries.filter(e => e && e.state === R.ES.ROSTER && e.faction !== nation && dist(e.tile, village) <= MEET.within).map(e => ({ id: String(e.id), faction: e.faction, tile: e.tile, troops: e.troops }));
+}
 
 /**
  * Start the script on a fixture server whose live world is on: `{log, book(), stop()}`. `every`: wall ms between
@@ -69,6 +86,29 @@ const dist = (a, b) => hexDistance(TILE_OFFSETS[a].q, TILE_OFFSETS[a].r, TILE_OF
 export function createDirector({ fixture, every = 500, say = null } = {}) {
   const K = kernel();
   const log = [], entries = [], sent = new Map();   // host → {slot, plain, salt, ctHash, arrive}
+  const met = new Set();   // the foes a host has been sent to meet
+  // (what the script has read of the world's public log, as a player's page reads it: the size each host set out
+  // with — DEPART, 30 — and the seals opened on the home province — REVEAL, 31: who arrived on which tile)
+  const read = { seq: -1, mass: new Map(), opened: [] };
+  function readRecords(w) {
+    for (const r of w.records(read.seq)) {
+      read.seq = Math.max(read.seq, r.seq);
+      const f = r.fields ?? {};
+      if (r.kind === 30) read.mass.set(String(f.host_id), Number(f.dep_mass));
+      else if (r.kind === 31 && f.p === HOME.p && f.q === HOME.q) read.opened.push({ id: String(f.host_id), faction: f.faction, tile: f.tile, arrive: f.arrive, troops: read.mass.get(String(f.host_id)) ?? 0 });
+    }
+    if (read.opened.length > 64) read.opened.splice(0, read.opened.length - 64);
+  }
+  /**
+   * The foes near the gates: the hosts of other nations that stand formed within `MEET.within` hexes of the village
+   * (`foesNear`), and those whose seal was opened on such a tile this turn or the last — arrived, their own turn not
+   * yet decided: a player sees such a host on the board the moment its seal opens, and answers then.
+   */
+  function foesAtGates(home, s, village) {
+    const standing = foesNear(home, village, s.me.nation);
+    const arrived = read.opened.filter(o => o.faction !== s.me.nation && o.arrive >= s.turn - 1 && o.troops > 0 && dist(o.tile, village) <= MEET.within && !standing.some(e => e.id === o.id));
+    return [...standing, ...arrived.map(o => ({ id: o.id, faction: o.faction, tile: o.tile, troops: o.troops }))];
+  }
   let t0 = null, first = null, lastTry = new Map(), timer = null;
   const opened = { build: false, train: false, muster: false };
   let musterTurn = null;
@@ -76,7 +116,7 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
   /** A step is tried at most once a turn. */
   const once = (s, step) => { if (lastTry.get(step) === s.turn) return false; lastTry.set(step, s.turn); return true; };
 
-  function march(w, s, host, dest) {
+  function march(w, s, host, dest, meets = null) {
     const plan = K.call('plan_path', { start: tileHex(HOME.p, HOME.q, host.tile), dest: tileHex(HOME.p, HOME.q, dest), unit: host.unit, blocked: [], seeds: RINGS });
     if (!plan.ok || !plan.value || plan.value.dirs.length > R.MAX_PATH_STEPS) return note(s, 'depart', { ok: false, code: 'NoPath' });
     const t = Math.floor(w.now());
@@ -98,7 +138,7 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
       entries.push({ ...e, state: 'landed' });
       sent.set(String(host.id), { slot, plain, salt, ctHash, arrive });
     }
-    return note(s, 'depart', r, { host: String(host.id), from: host.tile, to: dest, arrive });
+    return note(s, 'depart', r, { host: String(host.id), from: host.tile, to: dest, arrive, ...(meets ? { meets } : {}) });
   }
 
   function look() {
@@ -126,8 +166,15 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
     // (not before the province has caught up with the turn: liveworld.mjs gives the neighbours' orders at NPC_AT for the same reason)
     // (and not before the turn after the opening's host was formed: the story is build, train, form, then march)
     if (d >= 1 && musterTurn !== null && s.turn > musterTurn && s.into >= AFTER_CATCH_UP && s.me.marches.length < 2 && standing.length && once(s, 'depart')) {
-      const host = standing.find(h => h.unit !== R.SCOUT) ?? null;
-      if (host) {
+      // (the smaller host first: the larger stays by the village — and goes to meet a foe that stands near the gates,
+      // when it is at least twice as many. `met`: once a foe, whatever became of that march)
+      const ready = standing.filter(h => h.unit !== R.SCOUT).sort((a, b) => a.troops - b.troops || String(a.id).localeCompare(String(b.id)));
+      const big = ready[ready.length - 1] ?? null;
+      readRecords(w);
+      const foe = big ? foesAtGates(home, s, village).find(e => !met.has(e.id) && big.troops * R.MILLI >= MEET.odds * e.troops) ?? null : null;
+      const host = foe ? big : ready[0] ?? null;
+      if (host && foe) { met.add(foe.id); march(w, s, host, foe.tile, foe.id); }
+      else if (host) {
         const away = dist(host.tile, village) > 1;
         // (a host that stands by the village goes two or three hexes off, and not onto a tile next to the village: the
         // viewer's standard, forge and character stand on that ground, and the seal of the march came down on them —
@@ -136,10 +183,18 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
         if (goal.length) march(w, s, host, goal[(s.turn * 7) % goal.length]);
       }
     }
-    // (a march of the script that the page did not reveal by 60 game seconds into its arrival turn: the keeper's part)
+    // (a march of the script that nobody has revealed KEEPER_AT game seconds into its arrival turn: the script
+    // opens it, as its owner may — the program takes an owner's reveal within the arrival turn. A player's PAGE does
+    // not do that: it sends its own reveal only when the arrival turn has ended and that turn's key is out
+    // (marchbook.mjs revealStep, the rule of 2026-10-31), so on a played world the viewer's seal is seen open about
+    // a minute into the turn AFTER its arrival. The sample cannot show that: its world hands a page only the
+    // arrival slots of the turn that is running (liveworld.mjs `live`), and a slot of the turn before is seen again
+    // only when that turn is decided — a seal opened after its turn was shown open together with the outcome of its
+    // clash, with no wait between them (tried and seen, 2026-11-21: at 16 and at 96 game seconds into the next
+    // turn). So the sample opens the viewer's seal a turn sooner than a player's page would; the records say so)
     for (const m of s.me.marches) {
       const mine = sent.get(m.host);
-      if (mine && !m.revealed && s.turn === m.arriveBell && s.into >= 60 && once(s, `reveal:${m.host}`)) note(s, 'reveal', w.revealNow(m.slot, mine.plain, mine.salt, mine.ctHash), { host: m.host });
+      if (mine && !m.revealed && s.turn === m.arriveBell && s.into >= KEEPER_AT && once(s, `reveal:${m.host}`)) note(s, 'reveal', w.revealNow(m.slot, mine.plain, mine.salt, mine.ctHash), { host: m.host });
     }
     // the rhythm after the opening. A march takes the stamina of the longest road (R.DEPART_STAMINA), so a host that
     // has marched stands some thirty turns before it can march again, and a person who watches for a few minutes
@@ -175,7 +230,9 @@ export function createDirector({ fixture, every = 500, say = null } = {}) {
     /** What the script looks at, for a person who checks it: the turn, the camp of the home province, the viewer's hosts, marches and reserve. */
     state() {
       const s = fixture.world()?.summary?.();
-      return s?.me ? { turn: s.turn, into: s.into, camp: s.camp, hosts: s.me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, tile: h.tile, state: h.state, stamina: h.stamina, pending: h.pending })), marches: s.me.marches, reserve: s.me.reserve, village: s.me.tile } : null;
+      const home = s?.me ? fixture.world()?.province?.(HOME.p, HOME.q) ?? null : null;
+      return s?.me ? { turn: s.turn, into: s.into, camp: s.camp, hosts: s.me.hosts.map(h => ({ id: h.id, unit: h.unit, troops: h.troops, tile: h.tile, state: h.state, stamina: h.stamina, pending: h.pending })), marches: s.me.marches, reserve: s.me.reserve, village: s.me.tile,
+        foes: home ? foesAtGates(home, s, s.me.tile) : [], met: [...met] } : null;
     },
     look,
     stop: () => { if (timer) clearInterval(timer); timer = null; },

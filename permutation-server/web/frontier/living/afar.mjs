@@ -10,11 +10,14 @@
 //                         up, with its share as a ring, and for another nation's departure where it left; the forge
 //                         as a point of light, or a dark point
 //   the world chart       the caravans' roads as lines with a bead where each cart is; a departure as a point
+//   at both               another nation's host that has arrived and waits for its arrival turn to be decided: its
+//                         opened seal where it arrived, ringed in its nation's colour (a ring alone on the world chart)
 //
 // A departure is its origin and nothing more here too: no line, no heading (the badge is the page's own "departed"
 // flag, the one its tooltips use). Sizes are in screen px, so a mark is as large on any zoom.
 import { RADIUS } from '../../map.mjs';
 import { FACTION_COLORS } from '../fi18n.mjs';
+import { waxSeal } from '../fx/draw.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { placePoint } from '../map/opening.mjs';
 import { paintS1Marks } from '../map/s1marks.mjs';
@@ -25,8 +28,11 @@ import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 
 const TAU = Math.PI * 2;
-/** Screen sizes of the far marks, px: a cart's body, a badge's radius, the forge's point, a bead on the world chart. */
-export const AFAR = Object.freeze({ cart: 30, badge: 9, forge: 4.2, bead: 3.4, seal: 3 });
+/**
+ * Screen sizes of the far marks, px: a cart's body, a badge's radius, the forge's point, a bead on the world chart,
+ * a departure's point there, and the opened seal of a host that has arrived (its radius at the middle distance).
+ */
+export const AFAR = Object.freeze({ cart: 30, badge: 9, forge: 4.2, bead: 3.4, seal: 3, landed: 6 });
 
 /** A caravan's road and where its cart is, world px: `{pts, at}` (the tiles' middles: from afar a village's gate is the village). */
 const roadOf = a => { const pts = routePoints(a.hexes); return { pts, at: pointOn(pts, a) }; };
@@ -146,6 +152,22 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
       ctx.restore();
     }
     drawn?.push({ id: a.id, part: 'far:seal', x: p.x, y: p.y });
+    n++;
+  }
+
+  // ---- another nation's host that has arrived and waits for its turn to be decided: its opened seal on the tile it
+  // arrived on, ringed in its nation's colour (on the world chart a ring with no point in it: a departure is a point)
+  for (const a of cast) {
+    if (a.kind !== 'landed') continue;
+    const p = placePoint(a.place);
+    if (!p) continue;
+    const colour = FACTION_FILL[a.faction ?? 6] ?? '#8a8a80', rr = (mid ? AFAR.landed * 1.6 : AFAR.seal + 1.8) * px;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(20,14,6,.72)'; ctx.lineWidth = (mid ? 3.6 : 2.8) * px; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = colour; ctx.lineWidth = (mid ? 1.9 : 1.5) * px; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.stroke();
+    ctx.restore();
+    if (mid) waxSeal(ctx, p.x, p.y, AFAR.landed * px, { split: 0.36 });
+    drawn?.push({ id: a.id, part: 'far:landed', x: p.x, y: p.y });
     n++;
   }
   return n;

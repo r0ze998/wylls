@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>封が開く瞬間</title>
+<style>
+  :root { --bg: #f6f2e7; --ink: #1f2a26; --soft: #5b6660; --card: #fffdf6; --line: #d9d0b8; --accent: #9a6a12; --warn: #a3371f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111a17; --ink: #efe9d8; --soft: #a9b3ab; --card: #18231f; --line: #2f3d37; --accent: #e1b860; --warn: #ef8a70; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 27px; line-height: 1.35; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: inherit; }
+  .lead { color: var(--soft); margin: 0 0 18px; }
+  .note { color: var(--soft); font-size: 15px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .ask { border-left: 4px solid var(--accent); }
+  .no { border-left: 4px solid var(--warn); }
+  ul, ol { margin: 6px 0; padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--line) 45%, transparent); padding: 1px 5px; border-radius: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0 4px; }
+  .trio { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin: 12px 0 4px; }
+  @media (max-width: 760px) { .pair, .trio { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 8px 12px 10px; font-size: 14px; line-height: 1.6; color: var(--soft); }
+  figcaption b { color: var(--ink); }
+  .wide { margin: 12px 0 4px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: color-mix(in srgb, var(--line) 35%, transparent); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>封が開く瞬間</h1>
+<p class="lead">2026-11-20〜21 の作業の結果です。写真はすべて、鍵を使わない見本の世界を 1440×900 の窓（画面の倍率 2）で開いて撮りました。状態は「実装済み・検証待ち」（検証役の確認はまだです）。くわしい記録は <code>UNSEAL.ja.md</code> です。</p>
+
+<div class="box">
+<p><b>頼まれたこと（原文）</b></p>
+<p>「次は『封が開く瞬間』を見せ場にする作業に進んでよいですか」への答え：「はい、進める」</p>
+<p class="note">そのときの約束：「封じる、待つ、ターンの変わり目に着いたマスで封が開く、戦いの再生、をひと続きにします」「先に GitHub の公開プロジェクトでやり方を比べてから作ります。他国の進軍は、開くまで線も向きも出しません。」</p>
+</div>
+
+<div class="box">
+<p><b>ひとことで</b></p>
+<ul>
+<li><b>他国の進軍</b>が、地図の上でつながって見えるようになりました：出発地の封蝋 → 到着のターンに輪が満ちる → 封が割れる → 着いたマスに開いた封蝋が残る → 軍の駒。開くまでは、線も向きも行き先も出しません。</li>
+<li><b>自分の進軍</b>は：着いて封が開くのを待つ輪 → 開封（ページがもともと持つ演出）→ 決着を待つ輪と札「決着は早くてもターン N」→ 戦いの再生（ページがもともと持つもの）。</li>
+<li><b>見本の世界</b>に、門の前に来た隣国の軍を迎え撃つ一手を足しました。開いて約 3 分 15 秒で、封が開いた先の戦いまでを通しで見られます。</li>
+<li><b>調べて分かったこと</b>：戦いが決まるのは、着いたターンの終わりではありません。早くても、その次の次のターンのはじめの約 1 分後です（ターン 47 に着いたら、ターン 49 のはじめ）。最初に作った札「決着はターン 47 の終わり」は 1 ターン早い約束だったので、作り直しました。</li>
+<li><b>見本と実際の違い</b>：遊ぶ人のページは、自分の封を、着いたターンが終わってから開けます。見本の台本は、着いたターンの数秒後に開けます。見本では、自分の封が 1 ターン早く開きます（入口のページにも書きました）。</li>
+<li><b>独立の点検（1 回）</b>：「前より強い。実装済み・検証待ちとして渡してよい。ただし 5 点を既知の問題として添えること」。5 点は直していません（8 章。直すかどうかを決めてください）。</li>
+<li><b>S1 つきの世界</b>（オーナーに見せる見本と同じ絵）で、他国の封の流れを確かめました。そこで見つけた「2 つの封蝋の札が重なって読めない」は直しました（6 章）。<b>自分の進軍の部分は、S1 つきの世界ではまだ見ていません</b>（9 章）。</li>
+<li>素材もライブラリも足していません。規則・数・記録は変えていません。</li>
+</ul>
+</div>
+
+<h2>1. 見方</h2>
+<ul>
+<li>入口：<a href="/">http://127.0.0.1:41766/</a>（「見本の世界を開く」）。世界の時計は、開いたときに動き始めます。1 ターンは 30 秒です。</li>
+<li>見る場所と時刻（開いてからの秒。S1 なしの見本で測った値です）：
+  <ul>
+  <li>3 秒〜：北の都市ロウェル（シンダー）の上に封蝋。札は「シンダーの軍勢 200 — ターン 44 に到着（行き先は封印中）」。</li>
+  <li>38 秒〜：ターン 44。封蝋が少し大きくなり、輪が満ちていきます。46 秒ごろ、2 つ目の封蝋（300）。</li>
+  <li>69〜72 秒：ターン 45 のはじめ。封が割れ、「開封されました · シンダー 200」。光の筋が、自分の町ラマールの南東のマスへ飛び、そこに開いた封蝋が残ります。</li>
+  <li>78 秒：台本が、槍兵 600 をそのマスへ封じて進ませます（ターン 47 に到着）。</li>
+  <li>128〜133 秒：ターン 47。自分の軍が着き、金の輪 → 開封 → 「決着は早くてもターン 49」。</li>
+  <li>158 秒〜：ターン 48。「開封中 · 決着は早くてもターン 49」。</li>
+  <li>188〜200 秒：ターン 49。「決着待ち」→ 戦いの再生（600 対 200。勝ち、556 残る）。</li>
+  </ul>
+</li>
+<li>光の筋を消して比べる：開いたあと、番地の末尾に <code>&amp;trace=0</code> を足します。</li>
+<li>開幕をもう一度見るには、見本のサーバーを立ち上げ直して、入口から開きます。</li>
+</ul>
+
+<h2>2. もともと出ていたもの</h2>
+<p class="note">ページは、自分の進軍の開封と戦いを、もともと出していました。他国の進軍は、決着が付くまで地図に何も出ませんでした。出発の封蝋は、生きた地図が出すはずでしたが、読み違いがあって、一度も画面に出ていませんでした（<code>DISCREPANCIES.ja.md</code> の 99）。</p>
+<div class="pair">
+<figure><img src="shots/unseal/00b-before-seal-opened-tags.jpg" alt="前：自分の封が開いたときの札"><figcaption><b>前</b>。自分の進軍の封が開いたときの、ページの札。</figcaption></figure>
+<figure><img src="shots/unseal/01b-before-battle-replay-on-request-melee.jpg" alt="前：戦いの再生"><figcaption><b>前</b>。戦いの再生（ページがもともと持つもの。今回は変えていません）。</figcaption></figure>
+</div>
+
+<h2>3. 他国の進軍：封蝋 → 期日 → 開封 → 着いた印</h2>
+<div class="pair">
+<figure><img src="shots/unseal/10-page-seal-on-the-road.jpg" alt="道中の封蝋、窓全体"><figcaption><b>道中</b>（ターン 42）。北の町ロウェルの上に封蝋と札「シンダーの軍勢 200 — ターン 44 に到着（行き先は封印中）」。線も矢印もありません。</figcaption></figure>
+<figure><img src="shots/unseal/11-strip-seal-on-the-road.jpg" alt="道中の封蝋、地図の画素"><figcaption>同じ封蝋を、地図の画素のまま。縁の細い線が国の色です。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/12-strip-due-ring-fills.jpg" alt="期日の輪"><figcaption><b>期日が来た</b>（ターン 44）。封蝋が少し大きくなり、まわりの輪が、そのターンの進みで満ちていきます（満ちたら、封を開ける鍵が出ます）。左の小さい封蝋は、あとから出た 300 の軍です。場所は出発地のままで、行き先は出ません。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/13a-strip-seal-lies-then-breaks.jpg" alt="封が割れる連続写真"><figcaption><b>封が割れる</b>（ターン 45 のはじめ）。ターンの帯が消えるまで封蝋は置いたままで、その場で割れます。時刻は、開封を読んでからのミリ秒です。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/14-strip-spark-to-arrival-tile.jpg" alt="光の筋が着いたマスへ"><figcaption><b>着いたマスへ</b>。光の筋が、割れた封蝋から着いたマスへ飛び、そこに輪が開きます（0.55〜0.95 秒）。着いたマスが<b>見えているときだけ</b>です。</figcaption></figure>
+<figure><img src="shots/unseal/13-page-seal-opened-words-and-ring.jpg" alt="開封の言葉と輪、窓全体"><figcaption>同じ瞬間の窓全体。上に「開封されました · シンダー 200」、町の右下に輪。町の上の数は、終わったターンに村が作った分です（前からあるもの）。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/16-strip-opened-seal-then-own-march.jpg" alt="開いた封蝋と、自分の進軍"><figcaption><b>着いた印</b>。着いたマスに、2 つに割れた封蝋と輪（早い決着の時刻まで満ちます）。門の前には自分の兵が立っているので、横に置きます。下の段：台本が、そのマスへ自分の軍を封じて進ませたところ（矢印の印と封蝋は、ページがもともと持つ自分の進軍の印です）。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/16a-words-host-arrived.jpg" alt="着いた軍の札"><figcaption>札は「シンダーの軍勢 200 — 到着 · 決着は早くてもターン 46」。そのターンになると「…— 到着」だけになります。</figcaption></figure>
+<figure><img src="shots/unseal/21a-strip-opened-seal-on-open-tile.jpg" alt="空いたマスの開いた封蝋"><figcaption>何も無いマスに着いた軍（2 つ目の 300）。マスの真ん中に置きます。</figcaption></figure>
+</div>
+
+<h2>4. 自分の進軍：待つ → 開く → 決着を待つ → 戦い</h2>
+<div class="wide">
+<figure><img src="shots/unseal/50-strip-own-seal-awaits-a-whole-turn.jpg" alt="自分の封を待つ輪"><figcaption><b>着いて、開くのを待つ</b>。行き先の封蝋（ページがもともと持つ印）のまわりの金の輪が、着いたターンの進みで満ちていきます。満ちたら鍵が出て、ページが開けに行きます。遊ぶ人のページでは、このように 1 ターンかけて満ちます（この 1 枚は、台本の開ける時刻を遅らせて撮りました）。歯のついた輪と三角は、同じマスにいる敵の「来襲の恐れ」の印です。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/22a-strip-own-seal-opened.jpg" alt="自分の封が開く"><figcaption><b>開く</b>。ページがもともと持つ開封の演出です（今回は足していません）。割れたあと、自分の軍（赤い旗）と、そこにいたシンダーの軍（黄色い旗）が並んで見えます。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/24-page-own-host-waits.jpg" alt="決着を待つ、窓全体"><figcaption><b>決着を待つ</b>（ターン 47）。町の右下に「決着は早くてもターン 49」。右には、2 つ目のシンダーの軍の「…— 到着 · 決着は早くてもターン 48」。</figcaption></figure>
+<figure><img src="shots/unseal/24a-words-earliest-turn.jpg" alt="札：決着は早くてもターン 49"><figcaption>札の実寸。「早くても」は予測ではなく下限です（7 章）。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/25-strip-wait-ring-beside-foe.jpg" alt="決着待ちの輪"><figcaption>軍の足もとの輪が、早い決着の時刻まで満ちていきます。<b>淡い色で、兵の陰になって見えにくい</b>です（点検の 5 番。直していません）。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/26-page-turn-48-opening-seals.jpg" alt="ターン 48、窓全体"><figcaption><b>次のターン</b>（ターン 48）。札は「開封中 · 決着は早くてもターン 49」になります。</figcaption></figure>
+<figure><img src="shots/unseal/26a-words-opening-seals.jpg" alt="札：開封中"><figcaption>「開封中」は、ページがもともと使う言葉です（そのターンに着いた封の受付が続いている、の意味）。前のターンに「開封されました」と出たあとなので、<b>逆戻りに読めます</b>（点検の 3 番。直していません）。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/34-strip-battle.jpg" alt="戦いの再生"><figcaption><b>戦い</b>（ターン 49 のはじめ）。ページがもともと持つ再生です。槍兵 600 対 シンダー 200。勝ち、556 残ります。見本の台本が迎え撃たせた軍ですが、勝ち負けは、世界が規則どおりに決めています。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/35-page-turn-50-no-battle-told.jpg" alt="戦いなしの決着"><figcaption><b>戦いなしの決着</b>（ターン 50）。空いたマスへ進んだ 300 の決着。「平原に着きました。戦いはありませんでした」。</figcaption></figure>
+<figure><img src="shots/unseal/36-strip-settle-without-battle-page-breaks-a-seal-again.jpg" alt="決着でもう一度封が割れる"><figcaption>このとき、ページは<b>もう一度</b>封が割れる演出と「開封されました」を出します（封は 2 ターン前に開いています。ページがもともと持つ動きで、今回は変えていません。<code>DISCREPANCIES.ja.md</code> の 105）。</figcaption></figure>
+</div>
+
+<h2>5. 英語、動きを減らす設定、引いたとき</h2>
+<div class="trio">
+<figure><img src="shots/unseal/40-en-seal-on-the-road.jpg" alt="英語、道中の封蝋"><figcaption>英語。「Cinder's host of 200 — arriving on turn 44 (destination sealed)」。</figcaption></figure>
+<figure><img src="shots/unseal/41-en-reduced-motion-seal-opened.jpg" alt="英語、動きを減らす設定"><figcaption>動きを減らす設定。光の筋は飛ばず、言葉と輪は出ます。</figcaption></figure>
+<figure><img src="shots/unseal/42-en-host-arrived-line.jpg" alt="英語、着いた軍の札"><figcaption>英語の札。日本語より長くなります。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/44-far-province-opened-seal.jpg" alt="中距離"><figcaption>引いたとき（中距離）。出発地に封蝋の印、着いたマスに開いた封蝋の小さな印と輪。</figcaption></figure>
+<figure><img src="shots/unseal/43-far-world-chart-seals.jpg" alt="世界図"><figcaption>さらに引いたとき（世界図）。出発は点、着いた軍は国の色の輪。線は出ません。</figcaption></figure>
+</div>
+
+<h2>6. S1 つきの世界で確かめたこと</h2>
+<p>オーナーに見せる見本（<code>41766</code>）は、S1 の絵（まわりの 8 つの村、州の砦、倉、見張り台、柵）が入った世界です。上の写真は、S1 なしの見本（<code>41761</code>）で撮りました。そこで、別の S1 の世界（<code>41763</code>。台本なし）を開いて、他国の封の流れを確かめました（2026-11-21）。オーナー用の見本そのものは、最初の開幕を残すために、開いていません。</p>
+<ul>
+<li>出た時刻は、S1 なしの見本と同じでした（封蝋・期日・開封・着いた印・軍の駒と「来襲の恐れ」）。</li>
+<li>S1 の世界では、ロウェルは都市で、まわりに名札が多くあります。そこで、<b>同じ村から出た 2 つの封蝋の札が重なり、下の 1 枚が読めない</b>のを見つけました（約 22 秒のあいだ）。直しました：2 つ目の札は、自分の封蝋の上に場所があればそこへ、無ければ村の下に置き、自分の封蝋と細い線で結びます。そこにも場所が無ければ、そのあいだは出しません（封蝋は残ります）。</li>
+<li>この直しは 3 回試して、上限で止めました（記録の 9 章の 13）。残った欠点：S1 なしの世界で、2 つ目の封蝋が出た直後の約 4 秒、下の札の細い線が上の札を横切ります（下の 3 枚目の写真）。もう 1 回直す案があります（10 章の 7）。</li>
+</ul>
+<div class="pair">
+<figure><img src="shots/unseal/64-s1-words-two-seal-lines-on-each-other-before-the-fix.jpg" alt="直す前：札が重なる"><figcaption><b>直す前</b>（地図の文字の層だけ）。左に「シン」だけ見えているのが、300 の軍の札です。</figcaption></figure>
+<figure><img src="shots/unseal/65-s1-words-two-seal-lines-after-the-fix.jpg" alt="直したあと：札が 2 枚"><figcaption><b>直したあと</b>。2 枚とも読めます。下の札は、自分の封蝋から細い線で結ばれます。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/69-words-two-seal-lines-plate-put-away-thin-line-crosses.jpg" alt="残った欠点：細い線が札を横切る"><figcaption><b>残った欠点</b>（S1 なしの世界。2 つ目の封蝋が出た直後の約 4 秒）。地図がロウェルの名札を下げているあいだ、上の札も村の下に来て、下の札の細い線がそれを横切ります。</figcaption></figure>
+<figure><img src="shots/unseal/69a-words-two-seal-lines-plate-back.jpg" alt="そのあと"><figcaption>そのあと（残りの約 17 秒）。名札が戻ると、上の札は名札の上、下の札は村の下に落ち着きます。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/66-s1-strip-two-seals-over-the-city.jpg" alt="S1 の世界、都市の上の封蝋"><figcaption>S1 の世界の地図。都市ロウェルの上に 2 つの封蝋。右が、期日の来た 200（輪つき）。下は、自分の州の砦です。</figcaption></figure>
+<figure><img src="shots/unseal/60-s1-strip-two-seals-due-ring-fills.jpg" alt="S1 の世界、輪が満ちる"><figcaption>同じ場所で、輪が満ちていくところ（7.5 秒のあいだ）。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/61-s1-strip-seal-lies-then-breaks.jpg" alt="S1 の世界、封が割れる"><figcaption>S1 の世界で、封が割れるまで（0.11 秒おき）。封蝋は置いたままで、1.5 秒ごろに割れ始め、2 秒ごろに光の筋が下へ出ます。途中の弧は、ターンの帯の光です。</figcaption></figure>
+</div>
+<div class="wide">
+<figure><img src="shots/unseal/62-s1-strip-spark-arrives-opened-seal.jpg" alt="S1 の世界、光が着く"><figcaption>S1 の世界で、門の前のマスに光が着くところ（0.15 秒おき）。0.75 秒に光の玉、0.9 秒に輪が開き、開いた封蝋が残ります。右の柵は、S1 の絵です。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/unseal/67-s1-strip-opened-seal-on-open-tile.jpg" alt="S1 の世界、空いたマスの開いた封蝋"><figcaption>S1 の世界の東の端。空いたマスに着いた 300 の、開いた封蝋と輪。</figcaption></figure>
+<figure><img src="shots/unseal/68-s1-strip-host-at-the-gate-after-its-turn.jpg" alt="S1 の世界、門の前の軍"><figcaption>決着のあと（ターン 46）。開いた封蝋は消え、ページの駒と「来襲の恐れ」の印に替わります。</figcaption></figure>
+</div>
+
+<h2>7. 規則の事実（いつ開いて、いつ決まるか）</h2>
+<p class="note">コードで確かめました（<code>clock.mjs</code> の <code>pipeline</code>、季節の値：開封の受付 600 秒＝ 1 ターン、乱数の余裕 60 秒）。</p>
+<div class="scroll">
+<table>
+<tr><th>いつ</th><th>何が起きるか</th><th>公開されているもの</th></tr>
+<tr><td>進軍を送る</td><td>行き先を封じて送る</td><td>出発地・規模・到着のターン。行き先は無い</td></tr>
+<tr><td>到着のターンのあいだ</td><td>プログラムは、持ち主が開けることを受け付ける。遊ぶ人のページは、このあいだは開けない</td><td>開けたら、着いたマス</td></tr>
+<tr><td>到着のターンが終わる</td><td>封を開ける鍵が出る。誰でも開けられる。ページは、数秒〜25 秒後に自分の封を開けに行く</td><td>同上</td></tr>
+<tr><td>次のターン（まるごと）</td><td>開封の受付。ページの言葉で「開封中」</td><td>—</td></tr>
+<tr><td>その次のターンのはじめの約 1 分後</td><td>公開の乱数が出て、衝突が決まる</td><td>結果（戦い・占領）</td></tr>
+</table>
+</div>
+<p>「決着は早くてもターン N」は、この下限です。遅れることはあります（そのときは、札からターンの数が消え、段階の言葉だけになります）。自然な速さ（1 ターン 10 分）では、着いてから決着まで 10〜20 分です。</p>
+
+<h2>8. 独立の点検（1 回。2026-11-21）</h2>
+<p>実装者ではない点検役（別の Claude）に、写真 45 枚だけを渡しました。判定は「前より強くなった（確信 85%）」「実装済み・検証待ちとして渡してよい（確信 70%）。ただし下の 5 点を既知の問題として添えること」「開く前に行き先を漏らす絵は見つからなかった（確信 85%）」。</p>
+<div class="box no">
+<p><b>点検役が挙げた 5 つの問題（直していません。決まりどおり、直すかどうかはオーナーの判断です）</b></p>
+<ol>
+<li><b>封蝋が、どの国も同じ赤に見える。</b>自分の国アステルも赤なので、文字を読まないと誰の軍か分からない。黄色い縁が、国の色なのか進み具合なのか分からない。</li>
+<li><b>開封の瞬間に、どこへ着いたかを見失う。</b>言葉は出発地（北）に出て、着いた輪は町の脇。つなぐ光は 0.3〜0.6 秒で、言葉に場所が書かれていない。動きを減らす設定では、手がかりが無い。</li>
+<li><b>「開封されました」のあと、次のターンに「開封中」と出て、逆戻りに読める。</b>戦いなしの決着では、もう一度「開封されました」が出る（ページがもともと持つ動き）。</li>
+<li><b>文が長い。</b>右の知らせの札の下に入って、肝心のターンの数が欠ける所がある。</li>
+<li><b>自分の軍の待ちの輪が淡く、兵の陰でほぼ見えない。</b>他国の側の濃い金の輪と、同じ意味に見えない。</li>
+</ol>
+<p class="note">ほかの指摘（輪は「早くても」を表せない／空いたマスに着いた軍にも「決着」と出る／封蝋の紋が、ターンの旧称のころの絵（ベルの形）のまま、など）は、<code>UNSEAL.ja.md</code> の 10 章に全部あります。</p>
+</div>
+<p class="note">点検のあとに変えたのは 3 つです：自分の封を待つ輪を「脈打つだけ」から「ターンの進みで満ちる」に（4 章の 1 枚目）／見本の台本の開ける時刻を試して元に戻した／S1 の世界で見つけた札の重なり（6 章）。この 3 つの写真は、点検役は見ていません。</p>
+
+<h2>9. 限界</h2>
+<ul>
+<li><b>S1 つき・台本つきの見本（オーナーに見せる世界）では、通しで見ていません。</b>他国の封の流れは、台本なしの S1 の世界で確かめました。自分の進軍の部分（待つ輪・決着待ちの札・戦い）は、S1 なしの見本でだけ確かめています。オーナー用の見本を私が先に開くと、最初の開幕を使ってしまうので、開いていません（確かめてから立ち上げ直すことはできます。10 章の 6）。</li>
+<li>自然な速さでは、封が開く瞬間と戦いは、ひと続きの時間にはなりません（あいだが 10〜20 分）。ひと続きにしたのは、同じ場所で途切れない印です。</li>
+<li>見本は、自分の封が開くのが、遊ぶ人のページより 1 ターン早い（「ひとことで」に書いたとおりです。入口のページにも書きました）。</li>
+<li>同じ村から 2 つの軍が出ているあいだの札：S1 なしの世界で約 4 秒、細い線が札を横切ります（6 章）。2 つ目の札は、村の下にも場所が無ければ、そのあいだ出ません（封蝋は出ます）。</li>
+<li>離れて置かれた札の細い線は、その札を押しのけた名札の上を通ることがあります（6 章の最後の写真：上の札の線が「ロウェル 町」の名札の右端を通ります）。前からある線の描き方で、今回は変えていません。</li>
+<li>着いた軍の印は、ページがその軍の駒を描いたら消えます。その軍が衝突で壊れたときは、早い決着の時刻の 2 分後に、黙って消えます。</li>
+<li>人に見せて確かめてはいません。音は耳で確かめていません。実際の配信（鍵が要る世界）では確かめていません。</li>
+</ul>
+
+<h2>10. 決めてほしいこと</h2>
+<div class="box ask">
+<div class="scroll">
+<table>
+<tr><th>#</th><th>問い</th><th>選択肢（最初が提案）</th></tr>
+<tr><td>1</td><td>点検で見つかった 5 点を直すか</td><td><b>直す</b>（国の色を封蝋そのものに入れる／言葉に着いた場所を言わせ、着いた輪を長く残す／「開封中」を「開封の受付中」のような言葉に替える（生きた地図の札だけ）／長い文を短くする／自分の待ちの輪を濃い金にして兵の手前に出す）｜このままにする｜選んで直す</td></tr>
+<tr><td>2</td><td>着いたマスへ飛ぶ光の筋</td><td><b>出す</b>（見えているマスだけ。いまの動き）｜出さない（<code>&amp;trace=0</code> と同じ）</td></tr>
+<tr><td>3</td><td>見本の台本の「迎え撃ち」</td><td><b>残す</b>（封が開いた先の戦いまで通しで見られる）｜外す</td></tr>
+<tr><td>4</td><td>見本で、自分の封が実際より 1 ターン早く開くこと（入口のページには書きました）</td><td><b>このまま</b>｜見本の世界の配信を、実際と同じ返し方に直す（ほかの作業と共有の道具なので、了承が要ります）</td></tr>
+<tr><td>5</td><td>ページがもともと持つ動き（戦いなしの決着でもう一度封が割れる／戦いの再生を飛ばせない／開幕の戦いが州の真ん中に出る）</td><td><b>節目②の範囲に入れて直す</b>｜いま直す｜直さない</td></tr>
+<tr><td>6</td><td>S1 つき・台本つきの見本を、私が先に通しで確かめるか（約 4 分。確かめたあと、立ち上げ直して最初の開幕に戻します）</td><td><b>確かめる</b>｜オーナーが先に見る</td></tr>
+<tr><td>7</td><td>同じ村の 2 つの封蝋の札を、もう 1 回直すか（直しは 3 回の上限に達しています。案：1 つ目のすぐ下 → 村の下 → 自分の封蝋の上、の順に場所を探す）</td><td><b>もう 1 回だけ直す</b>｜このまま</td></tr>
+</table>
+</div>
+</div>
+<p class="note">確かめ方（検証役向けのコマンドと期待する結果）は <code>VERIFY.ja.md</code> の 42〜52、記録の全体は <code>UNSEAL.ja.md</code>、資料とコードの食い違いは <code>DISCREPANCIES.ja.md</code> の 99〜108 です。</p>
+</main>
+</body>
+</html>

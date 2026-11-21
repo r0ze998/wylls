@@ -61,6 +61,12 @@ export function closeLab() { document.getElementById('lm-lab')?.remove(); }
 //                                 // `{ world: […] }`: on those pieces of the world); `await whenClear(o, guard)`:
 //                                 // in how many seconds that will be, and for how long; `await clearOf({ w: 0 },
 //                                 // guard)`: the same wait for the ground canvas itself, before a screenshot of the page
+//   await strip({ x, y }, { when: () => …, n: 8 })   // eight copies of the map about a world point, one every 150 ms,
+//                                 // from the moment the condition holds; `showStrip(0)`, `showStrip(4)`: four of them
+//                                 // over the page, for a screenshot — what lasts a second: a seal that breaks
+//   await saveStrip(0, { name: 'strip', cols: 4, rows: 2, as: 'seal-breaks' })   // the same sheet kept as a file, at
+//                                 // its own pixels (the server's `--out` folder; livingmap/strip-files.mjs)
+//   await strip({ x, y }, { layer: 'labels', n: 1 })   // the map's words about that point, sharp
 //   timeOver()                    // times the land's second pass from now on; read `timeOver.log`
 //   timeBake()                    // has every province's ground made anew and times the land's first pass; read `timeBake.log`
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -323,6 +329,106 @@ export async function cropClear(zoom, dx = 0, dy = 0, o = {}, guard = {}) {
   const c = await clearOf(o, guard);
   if (!c) return null;
   return { ...(c.clear ? await crop(zoom, dx, dy, { ...o, settle: 0 }) : first), ...c };
+}
+// ------------------------------------------------------------------ a strip of pictures, of what lasts a second
+// A seal that breaks, a ring that closes, a spark that flies: gone before a screenshot can be asked for. `strip`
+// keeps copies of the map's own pixels about a world point, taken a few times a second from the moment a condition
+// first holds; `showStrip` lays four of them over the page, each a pixel of a screenshot at 1440 × 900, with its time.
+// (The words — the map's tags, the page's captions — are not on these canvases: they are read from the page itself.)
+// (kept on the page, not in this module: the bench is loaded anew under another address whenever its file has
+// changed, and a strip taken by the copy before could not be shown by the copy after — 2026-11-21)
+const strips = globalThis.__lmStrips ??= new Map();
+/** The times of the pictures kept by the strip `name`, ms from its first: `[ms]`. */
+export const stripTimes = (name = 'strip') => (strips.get(name) ?? []).map(f => f.ms);
+/**
+ * Keep `n` copies of `w` × `h` device px of the map about the world point `at` (`{x, y}`, or a function that gives
+ * it), one every `every` ms, from now — or from `lead` ms after `when()` first holds, waited for `wait` ms at most.
+ * `fx: false` leaves the effects' canvas out. `name`: the strip's (two may be taken at once, of two places).
+ * `layer: 'labels'`: the map's upright canvas instead — its words (the villages' plates, the hosts' badges, the
+ * cast's tags), sharp, on a plain ground: whether two lines lie on each other cannot be read from a screenshot of
+ * the pane, which is the page at little more than half its size. (The captions of a moment are elements of the
+ * page and on neither canvas.) Returns `{taken, waited}`.
+ */
+export async function strip(at, { w = 400, h = 250, every = 150, n = 8, when = null, wait = 30000, lead = 0, fx = true, name = 'strip', layer = 'ground' } = {}) {
+  const m = board();
+  if (!m?.ground?.width || !m.groundView) return null;
+  const t0 = performance.now();
+  if (when) {
+    while (!when() && performance.now() - t0 < wait) await sleep(40);
+    if (!when()) return { taken: 0, waited: Math.round(performance.now() - t0) };
+    if (lead > 0) await sleep(lead);
+  }
+  const waited = Math.round(performance.now() - t0), start = performance.now(), frames = [];
+  strips.set(name, frames);
+  for (let i = 0; i < n; i++) {
+    const G = m.ground, F = document.getElementById('fx-top'), pt = typeof at === 'function' ? at() : at;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d');
+    if (layer === 'labels') {
+      const C = m.canvas, box = C.getBoundingClientRect(), p = m.project(pt.x, pt.y, { box: true }), k = C.width / Math.max(1, box.width);
+      g.fillStyle = '#5c7244'; g.fillRect(0, 0, w, h);
+      g.drawImage(C, Math.round(p.x * k - w / 2), Math.round(p.y * k - h / 2), w, h, 0, 0, w, h);
+    } else {
+      const gv = m.groundView(), k = gv.zoom * (G.width / m.groundSize().width);
+      const sx = Math.round((pt.x - gv.x) * k + G.width / 2 - w / 2), sy = Math.round((pt.y - gv.y) * k + G.height / 2 - h / 2);
+      g.drawImage(G, sx, sy, w, h, 0, 0, w, h);
+      if (fx && F?.width === G.width) g.drawImage(F, sx, sy, w, h, 0, 0, w, h);
+    }
+    frames.push({ cv, ms: Math.round(performance.now() - start) });
+    await sleep(Math.max(0, start + (i + 1) * every - performance.now()));
+  }
+  return { taken: frames.length, waited };
+}
+/**
+ * Lay pictures of the strip `name` over the page, `cols` a row and `rows` rows, from picture `from` on, each with
+ * its time (ms from the strip's first). The sheet keeps its shape: it is as large as fits the page (four pictures of
+ * 400 × 250, two by two, are a pixel of a screenshot each at 1440 × 900). `step` 3: every third picture (a long
+ * strip at a glance). Returns how many are shown (`uncrop()` takes them off).
+ */
+export function showStrip(from = 0, { name = 'strip', cols = 2, rows = 2, step = 1 } = {}) {
+  uncrop();
+  const s = sheetOf(from, { name, cols, rows, step });
+  if (!s) return 0;
+  const cv = s.cv, fit = Math.min(innerWidth / cv.width, innerHeight / cv.height);
+  cv.id = 'lm-crop';
+  Object.assign(cv.style, { position: 'fixed', left: '0', top: '0', width: `${cv.width * fit}px`, height: `${cv.height * fit}px`, zIndex: '99998', boxShadow: '0 0 0 4000px #1c2622' });
+  document.body.append(cv);
+  return s.n;
+}
+/** The pictures of a strip on one sheet, each with its time: `{cv, n, times}`, or null for a strip that has none there. */
+function sheetOf(from, { name, cols, rows, step }) {
+  const list = (strips.get(name) ?? []).slice(from).filter((_, i) => i % Math.max(1, step) === 0).slice(0, cols * rows);
+  if (!list.length) return null;
+  const w = list[0].cv.width, h = list[0].cv.height, cv = document.createElement('canvas');
+  cv.width = w * Math.min(cols, list.length); cv.height = h * Math.ceil(list.length / cols);
+  const g = cv.getContext('2d');
+  g.fillStyle = '#1c2622'; g.fillRect(0, 0, cv.width, cv.height);
+  list.forEach((f, i) => {
+    const x = (i % cols) * w, y = Math.floor(i / cols) * h;
+    g.drawImage(f.cv, x, y);
+    g.fillStyle = 'rgba(14,22,20,.82)'; g.fillRect(x, y, 92, 22);
+    g.fillStyle = '#f4efe0'; g.font = '600 14px ui-monospace, Menlo, monospace'; g.fillText(`${f.ms} ms`, x + 6, y + 16);
+    g.strokeStyle = '#1c2622'; g.lineWidth = 2; g.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  });
+  return { cv, n: list.length, times: list.map(f => f.ms) };
+}
+/**
+ * Keep a sheet of a strip as a file, every picture at its own pixels: it is handed to the server this bench comes
+ * from (POST /__lm/save, which keeps what it is given under the folder it was started with — `--out` — as
+ * `<as>.json`: `{name, from, cols, n, w, h, times, image}`, the sheet a JPEG in `image` as a data address;
+ * livingmap/strip-files.mjs writes the pictures out of such files). A strip lives in the page: a pane that is
+ * closed takes every strip not yet kept with it (seen 2026-11-21, two minutes into a four-minute take), and a
+ * screenshot of the pane shows a sheet at little more than half its size. Returns `{ok, n, bytes}`.
+ */
+export async function saveStrip(from = 0, { name = 'strip', cols = 2, rows = 2, step = 1, as = name, quality = 0.9 } = {}) {
+  const s = sheetOf(from, { name, cols, rows, step });
+  if (!s) return { ok: false, code: 'NoStrip' };
+  const image = s.cv.toDataURL('image/jpeg', quality);
+  try {
+    const r = await fetch(`/__lm/save?name=${encodeURIComponent(as)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, from, cols, n: s.n, w: s.cv.width, h: s.cv.height, times: s.times, image }) });
+    return { ok: r.ok, n: s.n, bytes: image.length };
+  } catch (e) { return { ok: false, code: String(e?.message ?? e) }; }
 }
 /** Time every call of the land's second pass from now on: `timeOver.log` is `[[ms, things, px a world px, canvas width, travelling], …]`. */
 export function timeOver() {

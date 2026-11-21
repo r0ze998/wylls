@@ -16,18 +16,27 @@
 //   raised      a building of the viewer's own is done: the dust of the yard it was built in, and a light that goes
 //               from the yard to the building itself in the village's picture and shines there once (the page's own
 //               moment — fx/stage.mjs 'built' — lights the village and says its name).
+//   opening     another nation's seal that the viewer could see is opened (its public REVEAL record has been
+//               read): the seal that lay over the place its host left breaks there — the page's own piece for a
+//               seal that is opened —, a line says whose it was and how many, and, where the viewer sees the tile
+//               the host arrived on, a spark goes there and a ring opens (from then the host lies on that tile as
+//               an opened seal: living/actors.mjs `landed`). Of a host that arrived out of sight nothing is said
+//               but that its seal is open. No road is drawn and nothing moves before the record is there.
 //
 // A moment is an effect of the page's effects engine (fx/engine.mjs: `add` on the top layer for a figure, a node of
 // its HUD layer or `play` of the page's own caption for words), so it stops with the clock, is left out with effects
 // off, and stands still with motion reduced.
 import { FLATTEN, RADIUS } from '../../map.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { RESOURCES } from '../fi18n.mjs';
+import { RESOURCES, factionName } from '../fi18n.mjs';
+import { troopsOf } from '../fmarch.mjs';
 import { inOutCubic, inQuad, lerp, outCubic, outQuart, span } from '../fx/ease.mjs';
 import { node, setVars } from '../fx/effects.mjs';
 import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { RESOURCE_ICON, resourceIcon } from '../hud/icons.mjs';
+import { placePoint } from '../map/opening.mjs';
 import { villagePlace } from '../map/plates.mjs';
+import { FACTION_FILL, FACTION_LIGHT } from '../people/avatar.mjs';
 import { standing } from '../map/tilt.mjs';
 import { ANNEX_AT, VILLAGE, workshopSpots } from '../map/village.mjs';
 import { zoomBoost } from '../people/crowds.mjs';
@@ -251,6 +260,76 @@ export function playRaised(engine, { plot = null, spot = null, standAt = () => n
       standing(ctx, standAt(to.x, to.y), to.x, to.y, () => star(ctx, end.x, end.y, RADIUS * 0.5 * outCubic(span(ks, 0, 0.4)), 1 - inQuad(span(ks, 0.35, 1))));
     }
   } });
+}
+
+/**
+ * A seal's opening: seconds after its start the seal breaks (the page's own piece's, fx/pieces.mjs unseal), how long
+ * the spark takes from the broken seal to where the host arrived, how long the line stands, and the pause between
+ * two seals that open in one look (they are opened by one round and read with one poll: they break one after the
+ * other, close together, so that each can be seen).
+ */
+export const OPENING = Object.freeze({ break: 0.3, fly: 0.55, flyMax: 0.95, speed: 620, words: 2.6, gap: 0.14, size: 40 });
+/** How long the spark of an opening is on its way over `d` world px: `fly` seconds at the least, `speed` px a second, `flyMax` at the most. */
+export const sparkSecs = d => Math.min(OPENING.flyMax, Math.max(OPENING.fly, (Number(d) || 0) / OPENING.speed));
+/** The line of an opening: the page's own word for a seal that was opened, whose it was and how many — 「開封されました · シンダー 900」. */
+export function openingWords(o) {
+  const who = o?.faction >= 0 && o.faction < 6 ? factionName(o.faction) : '', n = troopsOf(o?.troops ?? 0);
+  return [L`開封されました`, [who, n > 0 ? fmtNum(n) : ''].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+}
+/**
+ * Another nation's seal is opened (living/actors.mjs newOpenings: its REVEAL record has been read): the seal over the
+ * place its host left breaks open — the page's own piece, where the living map's seal lay — and a line says whose
+ * it was and how many. `o.to`, the tile the host arrived on, is there only where the viewer sees that tile: a spark
+ * goes from the broken seal to it and a ring opens there (the host stands there in the map's own picture; the
+ * page's own `arrive` moment says so too). Without it nothing is said of where. From afar the piece is a point.
+ * `trace: false` leaves the spark out. `spot` `{x, y}`: where the seal lay, as the ground point under it (two seals
+ * of one place lie side by side; without it, over the tile's middle). Returns false where nothing was played, else
+ * `{lands}`: in how many seconds the ring opens at the tile the host arrived on (null where nothing goes there) —
+ * what lies on that tile from then on is not shown before it (living/index.mjs).
+ */
+export function playOpening(engine, o, { delay = 0, trace = true, spot = null } = {}) {
+  const at = o?.from;
+  if (!engine?.play || !at || ![at.p, at.q, at.tile].every(Number.isInteger)) return false;
+  const here = { p: at.p, q: at.q, tile: at.tile }, f = o.faction, colour = FACTION_FILL[f] ?? '#b07a12', seed = `living:opening|${o.host}|${o.bell}`;
+  const from = spot && Number.isFinite(spot.x) && Number.isFinite(spot.y) ? { x: spot.x, y: spot.y } : placePoint(at);
+  engine.play('unseal', { ...(from ? { x: from.x, y: from.y } : here), color: colour, size: OPENING.size, delay, seed });
+  engine.play('tag', { ...here, text: openingWords(o), icon: 'seal', color: colour, delay: delay + OPENING.break + 0.04, dur: OPENING.words, seed });
+  engine.hush?.(here, OPENING.words + 0.5, delay);
+  engine.sound?.('shimmer', { delay: delay + OPENING.break, seed });
+  const to = trace && o.to && [o.to.p, o.to.q, o.to.tile].every(Number.isInteger) ? placePoint(o.to) : null;
+  if (!from || !to || !engine.add) return { lands: null };
+  const a = { x: from.x, y: from.y - RADIUS * 0.55 }, b = { x: to.x, y: to.y - RADIUS * 0.12 }, light = FACTION_LIGHT[f] ?? '#fff6dc';
+  const way = Math.hypot(b.x - a.x, b.y - a.y), fly = sparkSecs(way);
+  // (the way of the spark: a straight line lifted a little in its middle — it is no road, and it is gone in under a second)
+  const along = q => { const e = inOutCubic(q); return { x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e) - Math.sin(Math.PI * e) * Math.min(RADIUS * 0.9, way * 0.16) }; };
+  engine.add({ layer: 'top', name: 'living:opening', dur: fly, delay: delay + OPENING.break, seed: `${seed}|spark`, draw(ctx, s) {
+    // (motion reduced: nothing flies; the ring at the tile it arrived on is drawn all the same)
+    if (s.mode !== 'full') return;
+    const px = s.px, N = 12, reach = 0.2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    // its tail: the way it has just come, thinner and fainter toward its end — the nation's colour over a dark line,
+    // so that it is seen over light ground and over dark. (A first spark was a row of soft dots four screen px
+    // across: on the fields it could hardly be found in its own photographs — 2026-11-21)
+    for (const dark of [true, false]) {
+      for (let i = N; i >= 1; i--) {
+        const p0 = along(Math.max(0, s.k - (i / N) * reach)), p1 = along(Math.max(0, s.k - ((i - 1) / N) * reach)), w = 1 - (i - 0.5) / N;
+        ctx.globalAlpha = (dark ? 0.5 : 0.92) * w;
+        ctx.strokeStyle = dark ? 'rgba(20,14,6,1)' : colour;
+        ctx.lineWidth = ((dark ? 7.4 : 4.4) * w + (dark ? 1.6 : 0.8)) * px;
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+      }
+    }
+    // its head: a bead of the nation's light colour, rimmed dark
+    const h = along(s.k);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(20,14,6,.78)'; ctx.beginPath(); ctx.arc(h.x, h.y, 6.8 * px, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(h.x, h.y, 5.6 * px, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = light; ctx.beginPath(); ctx.arc(h.x, h.y, 3.4 * px, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  } });
+  engine.play('ripple', { p: o.to.p, q: o.to.q, tile: o.to.tile, color: light, radius: 1.5, delay: delay + OPENING.break + fly - 0.05, seed: `${seed}|at` });
+  return { lands: delay + OPENING.break + fly - 0.05 };
 }
 
 /**
