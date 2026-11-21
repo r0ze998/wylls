@@ -224,6 +224,7 @@ permutation-gateway/test/web-frontier-expedition-reverse.test.mjs
 permutation-gateway/test/web-frontier-expedition-route-read.test.mjs
 permutation-gateway/test/web-frontier-expedition-route.test.mjs
 permutation-gateway/test/web-frontier-external-session.test.mjs
+permutation-gateway/test/web-frontier-feed-await-record.test.mjs
 permutation-gateway/test/web-frontier-first-battle.test.mjs
 permutation-gateway/test/web-frontier-first-village-ui.test.mjs
 permutation-gateway/test/web-frontier-firstminute.test.mjs

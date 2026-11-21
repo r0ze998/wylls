@@ -67,6 +67,9 @@ export function closeLab() { document.getElementById('lm-lab')?.remove(); }
 //   await saveStrip(0, { name: 'strip', cols: 4, rows: 2, as: 'seal-breaks' })   // the same sheet kept as a file, at
 //                                 // its own pixels (the server's `--out` folder; livingmap/strip-files.mjs)
 //   await strip({ x, y }, { layer: 'labels', n: 1 })   // the map's words about that point, sharp
+//   await runThrough({ prefix: 'run' })   // armed right after the page opened: the whole four-minute story of the
+//                                 // sample world kept as a record (what changed and when, the page's own notices,
+//                                 // strips of every step), `<prefix>-log.json` and pictures under `--out`
 //   timeOver()                    // times the land's second pass from now on; read `timeOver.log`
 //   timeBake()                    // has every province's ground made anew and times the land's first pass; read `timeBake.log`
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -459,6 +462,202 @@ export function timeBake() {
   Object.defineProperty(art, 'landDetailSig', { configurable: true, enumerable: true, get: () => `${base()}#${stamp}` });
   m.invalidate?.();
   return true;
+}
+
+// ------------------------------------------------------------------ a whole run of the sample world, kept as a record
+// The showcase's story takes four minutes and most of its steps last a second or less. `runThrough` is armed once,
+// right after the page has opened (the world's clock runs from then), and keeps by itself:
+//  - a line whenever the cast of the seal's story, its tags, its parts on the map or the page's own captions change,
+//    looked at ten times a second: `log`, `[seconds, cast, tags, parts, captions]`;
+//  - the page's own notices — the effects' bus: `turn:results`, `turn:scene`, `feed`, `board:arrival` — in `notes`,
+//    when a turn began in `turns`, and when the map's close view of a battle began and ended in `piece`;
+//  - with `pictures`, strips and wide pictures of the story's steps (the first seal, two seals of one place, the due
+//    ring, each opening and its spark, each opened seal, the viewer's own march, its wait, its opening, the stages
+//    of the wait for the draw, what follows it), kept as `<prefix>-<name>.json` under the server's `--out` folder;
+//  - and, `until` seconds in, the whole record as `<prefix>-log.json` there (with the script's own log, where the
+//    server runs one). The record is also the page's `globalThis.__lmRun` while the page lives.
+// It moves nothing: no camera, no order, no click. (Written out of the script that was pasted into the page for the
+// runs of 2026-11-21 — data/unseal-run-*.json —, so that a run can be repeated with one line:
+//   const L = await import('/__lm/lab.mjs?<n>'); await L.runThrough({ prefix: 'run' })   )
+export async function runThrough({ prefix = 'run', until = 256, pictures = true } = {}) {
+  const O = await import('/frontier/map/opening.mjs'), { bus } = await import('/frontier/fx/bus.mjs');
+  const now = () => performance.now(), T = () => +(now() / 1000).toFixed(2);
+  const C = globalThis.__lmRun = { prefix, log: [], turns: [], notes: [], tok: [], saved: [], out: {}, snaps: {}, errs: [], piece: [], ready: null, kept: null };
+  globalThis.addEventListener('error', e => C.errs.push([T(), 'error', String(e.message).slice(0, 200)]));
+  globalThis.addEventListener('unhandledrejection', e => C.errs.push([T(), 'rejection', String(e.reason?.message ?? e.reason).slice(0, 200)]));
+  document.addEventListener('securitypolicyviolation', e => C.errs.push([T(), 'csp', `${e.violatedDirective} ${e.blockedURI}`]));
+  const wait = async (f, ms = 300000) => { const t = now(); let v; while (!(v = f()) && now() - t < ms) await sleep(25); return v || null; };
+  bus.on('bell', p => C.turns.push([T(), p?.turn]));
+  await wait(() => globalThis.__wyllsLiving && board()?.ground?.width, 30000);
+  const lv = globalThis.__wyllsLiving, m = board();
+  if (!lv || !m) return { ok: false, at: T() };
+  // (the sound is put off and the viewer's own town looked for — `own` false: the page read no land, see `ready`)
+  ready({ wait: 12000 }).then(r => { C.ready = [T(), r]; }).catch(e => { C.ready = [T(), String(e)]; });
+  const kinds = ['seal', 'landed', 'await', 'pending', 'march', 'threat', 'forming'], story = /^(seal|await|pending|march|landed|threat|forming)/;
+  const short = id => String(id).replace(/\d{8,}(\d{4})/, '$1');
+  const brief = i => `${String(i.id).slice(0, 3)}${String(i.id).slice(-4)} ${i.kind ?? ''} ${String(i.text ?? '').slice(0, 40)}`;
+  bus.on('board:arrival', p => {
+    C.notes.push([T(), 'board:arrival', p?.tile]);
+    const o = Object.values(C.out).find(x => x && x.place && x.place.tile === p?.tile && x.awaitAt && !x.arrivalAt);
+    if (o) o.arrivalAt = T();
+  });
+  bus.on('turn:results', p => C.notes.push([T(), 'turn:results', (p?.items ?? []).map(brief)]));
+  bus.on('turn:scene', p => C.notes.push([T(), 'turn:scene', `${String(p?.id ?? '').slice(-8)} ${p?.kind} t${p?.tile}`]));
+  bus.on('feed', p => C.notes.push([T(), 'feed', (p?.fresh ?? []).map(brief)]));
+  let sig = '', tsig = '', psig = '';
+  C.timer = setInterval(() => {
+    try {
+      const cast = lv.cast().filter(a => kinds.includes(a.kind)).map(a => short(a.id) + (a.due ? ':due' : '') + (a.stage ? `:${a.stage}` : '') + (a.evidence?.opened ? ':held' : '') + (a.kind === 'landed' ? `:t${a.place.tile}:e${a.earliest}` : ''));
+      const dr = lv.drawn();
+      const tags = dr.filter(d => d.part === 'tag' && (story.test(String(d.id)) || /軍勢|槍兵|決着|開封|来襲|到着/.test(String(d.text)))).map(d => d.text + (d.seat ? ` [seat ${d.seat}]` : '') + (d.led ? ' [led]' : ''));
+      const parts = dr.filter(d => ['seal', 'await', 'wait', 'landed'].includes(d.part)).map(d => `${d.part}:${short(d.id)}${d.due ? ':due' : ''}${d.part !== 'seal' ? `:${Number(d.share).toFixed(2)}` : ''}`);
+      const said = [...document.querySelectorAll('.fx-tag-text, .fx-banner, .fx-word')].map(e => e.textContent.trim()).filter(Boolean);
+      const s = JSON.stringify([cast, tags, parts.map(x => x.replace(/:\d\.\d\d$/, '')), said]);
+      if (s !== sig) { sig = s; C.log.push([T(), cast.join(' '), tags.join(' | '), parts.join(' '), said.join(' | ')]); }
+      const ts = (m.art?.tokens ?? []).filter(t => !t.own).map(t => `${(t.hosts ?? []).map(short).join('+')}:${t.status}:t${t.tile}:${t.troops}`).join(' ');
+      if (ts !== tsig) { tsig = ts; C.tok.push([T(), ts]); }
+      const ps = (m.piece ? 'piece' : '') + (m.dive ? ' dive' : '');
+      if (ps !== psig) { psig = ps; C.piece.push([T(), ps]); }
+    } catch (e) { C.log.push([T(), 'err', String(e)]); }
+  }, 100);
+  const P = o => O.placePoint(o), K = () => m.groundView().zoom * (m.ground.width / m.groundSize().width);
+  const keep = (name, o = {}) => saveStrip(o.from ?? 0, { name, cols: o.cols ?? 4, rows: o.rows ?? 2, step: o.step ?? 1, as: `${prefix}-${o.as ?? name}` }).then(x => { C.saved.push([o.as ?? name, x.ok, x.n, x.bytes ?? x.code]); return x; });
+  const take = (at, o) => (pictures ? strip(at, o) : Promise.resolve(null));
+  const snap = name => { try { C.snaps[name] = [T(), lv.drawn().filter(d => d.part === 'tag').map(d => `${short(d.id)}=${d.text}${d.seat ? ` [seat ${d.seat}]` : ''}${d.led ? ' [led]' : ''}`)]; } catch (e) { C.snaps[name] = [T(), `err ${e}`]; } };
+  // (the words and the ground of the home province's east half, where the story plays: 1900 × 1200 device px)
+  const WIDE = { x: 1080, y: -450 };
+  const wide = async (as, lead = 0) => {
+    if (lead) await sleep(lead);
+    snap(as);
+    if (!pictures) return;
+    await strip(WIDE, { name: as, w: 1900, h: 1200, n: 1, layer: 'labels' }); await keep(as, { cols: 1, rows: 1 });
+    await strip(WIDE, { name: `${as}-g`, w: 1900, h: 1200, n: 1 }); await keep(`${as}-g`, { cols: 1, rows: 1 });
+  };
+  const kept = (name, o) => () => (pictures ? keep(name, o) : null);
+  // the first seal
+  (async () => {
+    const s = await wait(() => lv.cast().find(a => a.kind === 'seal'), 40000);
+    if (!s) return;
+    const p = P(s.place);
+    C.out.seal = { at: T(), id: short(s.id), p: [Math.round(p.x), Math.round(p.y)] };
+    await take({ x: p.x, y: p.y - 26 }, { name: 'road', w: 440, h: 300, n: 1, when: () => true, lead: 1500 }).then(kept('road', { cols: 1, rows: 1 }));
+    await wide('w1-seal', 1500);
+  })();
+  // two seals of one place: their lines early, in the middle and late
+  (async () => {
+    if (!await wait(() => lv.cast().filter(a => a.kind === 'seal').length >= 2)) return;
+    C.out.two = { at: T() };
+    for (const [as, lead] of [['two-early', 1500], ['two-mid', 5500], ['two-late', 10000]]) {
+      await sleep(lead);
+      snap(as);
+      if (!pictures) continue;
+      await strip({ x: 915, y: -600 }, { name: as, w: 1100, h: 620, n: 1, layer: 'labels' }); await keep(as, { cols: 1, rows: 1 });
+      await strip({ x: 915, y: -560 }, { name: `${as}-g`, w: 900, h: 560, n: 1 }); await keep(`${as}-g`, { cols: 1, rows: 1 });
+    }
+  })();
+  // the due ring
+  (async () => {
+    const s = await wait(() => lv.cast().find(a => a.kind === 'seal' && a.due));
+    if (!s) return;
+    const p = P(s.place);
+    C.out.due = { at: T(), id: short(s.id) };
+    await take({ x: p.x, y: p.y - 26 }, { name: 'due', w: 440, h: 300, n: 8, every: 3300, when: () => true, lead: 1500 }).then(kept('due', { cols: 4, rows: 2 }));
+  })();
+  // each opening of another nation's seal, and its spark
+  (async () => {
+    const seen = new Set();
+    for (let k = 1; k <= 2; k++) {
+      const o = await wait(() => lv.moments().find(x => x.kind === 'opening' && x.played && !seen.has(x.host)));
+      if (!o) break;
+      seen.add(o.host);
+      const turnAt = C.turns.length ? C.turns[C.turns.length - 1][0] : -99, since = T() - turnAt, hold = Math.max(0, 1.88 - since);
+      const a = P(o.from), b = o.to ? P(o.to) : null, kk = K();
+      const out = C.out[`open${k}`] = { at: T(), since: +since.toFixed(2), host: short(o.host), from: o.from, to: o.to, troops: o.troops };
+      if (k === 1) wide('w2-opening', 2000).then(() => wide('w3-landed', 3500));
+      const jobs = [take({ x: a.x, y: a.y - 26 }, { name: `open${k}`, w: 440, h: 300, n: 36, every: 120 }).then(v => { kept(`open${k}`, { from: 8, cols: 4, rows: 3 })(); return v; })];
+      if (b) {
+        const w = Math.min(1300, Math.round(Math.abs(b.x - a.x) * kk + 380)), h = Math.min(1300, Math.round(Math.abs(b.y - a.y) * kk + 340));
+        out.spark = [w, h];
+        jobs.push(take({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 20 }, { name: `spark${k}`, w, h, n: 18, every: 80, when: () => true, lead: Math.max(0, hold * 1000 + 180) }).then(v => { kept(`spark${k}`, w > 800 ? { from: 3, cols: 3, rows: 3 } : { from: 1, cols: 8, rows: 2 })(); return v; }));
+      }
+      out.res = await Promise.all(jobs);
+    }
+  })();
+  // each opened seal where a host arrived
+  (async () => {
+    const seen = new Set();
+    for (let k = 1; k <= 2; k++) {
+      const a = await wait(() => lv.cast().find(x => x.kind === 'landed' && !seen.has(x.id)));
+      if (!a) break;
+      seen.add(a.id);
+      const p = P(a.place);
+      C.out[`landed${k}`] = { at: T(), id: short(a.id), place: a.place, earliest: a.earliest };
+      take({ x: p.x, y: p.y - 10 }, { name: `landw${k}`, w: 900, h: 560, n: 3, every: 7000, layer: 'labels', when: () => true, lead: 5000 }).then(kept(`landw${k}`, { cols: 1, rows: 3 }));
+      take({ x: p.x, y: p.y - 14 }, { name: `land${k}`, w: 600, h: 400, n: 6, every: 3500, when: () => true, lead: 1500 }).then(kept(`land${k}`, { cols: 3, rows: 2 }));
+    }
+  })();
+  // the viewer's own march on its way, and the threat at the gate
+  (async () => {
+    const a = await wait(() => lv.cast().find(x => x.kind === 'march'));
+    if (!a) return;
+    C.out.march = { at: T(), id: short(a.id) };
+    await wide('w4-own-march', 2500); await wide('w4b-own-march', 12000);
+  })();
+  (async () => {
+    const a = await wait(() => lv.cast().find(x => x.kind === 'threat'));
+    if (!a) return;
+    C.out.threat = { at: T(), id: short(a.id) };
+    await wide('w5-threat', 2500);
+  })();
+  // each of the viewer's own marches: arrived and sealed, opened, the stages of its wait, what follows
+  (async () => {
+    const seen = new Set();
+    for (let k = 1; k <= 2; k++) {
+      const a = await wait(() => lv.cast().find(x => x.kind === 'await' && !seen.has(x.id)));
+      if (!a) break;
+      seen.add(a.id);
+      const host = a.id.slice(6), p = P(a.place), at = { x: p.x, y: p.y - 20 };
+      const out = C.out[`own${k}`] = { awaitAt: T(), host: short(host), place: a.place, arrive: a.arriveBell };
+      take(at, { name: `own${k}`, w: 440, h: 300, n: 64, every: 120 }).then(v => { out.ownRes = v; kept(`own${k}`, { cols: 8, rows: 4, step: 2 })(); });
+      take(at, { name: `awaitw${k}`, w: 900, h: 560, n: 1, layer: 'labels', when: () => true, lead: 1500 }).then(kept(`awaitw${k}`, { cols: 1, rows: 1 }));
+      (async () => {
+        const pd = await wait(() => lv.cast().find(x => x.id === `pending:${host}`), 90000);
+        if (!pd) return;
+        out.pendingAt = T(); out.earliest = pd.earliest; out.stage0 = pd.stage;
+        if (k === 1) wide('w6-pending', 4000);
+        take(at, { name: `pendw${k}`, w: 900, h: 560, n: 2, every: 12000, layer: 'labels', when: () => true, lead: 5000 }).then(kept(`pendw${k}`, { cols: 1, rows: 2 }));
+        take(at, { name: `pend${k}`, w: 440, h: 300, n: 8, every: 3000, when: () => true, lead: 2500 }).then(kept(`pend${k}`, { cols: 4, rows: 2 }));
+        let stage = pd.stage;
+        for (let n = 2; n <= 3; n++) {
+          const nx = await wait(() => { const q = lv.cast().find(x => x.id === `pending:${host}`); return q && q.stage !== stage ? q : null; }, 120000);
+          if (!nx) break;
+          stage = nx.stage;
+          out[`stage${n}`] = [T(), nx.stage];
+          if (k === 1) wide(`w${5 + n}-stage-${nx.stage}`, 3000);
+          take(at, { name: `stagew${n}-${k}`, w: 900, h: 560, n: 1, layer: 'labels', when: () => true, lead: 3000 }).then(kept(`stagew${n}-${k}`, { cols: 1, rows: 1 }));
+          take(at, { name: `stage${n}-${k}`, w: 440, h: 300, n: 4, every: 1500, when: () => true, lead: 1500 }).then(kept(`stage${n}-${k}`, { cols: 4, rows: 1 }));
+        }
+      })();
+      (async () => {
+        await wait(() => out.pendingAt && !lv.cast().some(x => x.id === `pending:${host}`), 200000);
+        out.goneAt = T();
+        if (k === 1) wide('w9-battle', 2500).then(() => wide('w10-battle-b', 6000)).then(() => wide('w11-after', 14000));
+        take({ x: p.x, y: p.y - 30 }, { name: `afterw${k}`, w: 900, h: 560, n: 3, every: 7000, layer: 'labels', when: () => true, lead: 2000 }).then(kept(`afterw${k}`, { cols: 1, rows: 3 }));
+        out.afterRes = await take({ x: p.x, y: p.y - 30 }, { name: `after${k}`, w: 600, h: 400, n: 96, every: 250 });
+        kept(`after${k}`, { cols: 8, rows: 4, step: 3 })();
+      })();
+    }
+  })();
+  // the whole record, kept as a file `until` seconds in
+  setTimeout(async () => {
+    try {
+      const director = await fetch('/__lm/director.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const body = { at: T(), href: location.href, prefix, log: C.log, turns: C.turns, notes: C.notes, tok: C.tok, saved: C.saved, out: C.out, snaps: C.snaps, errs: C.errs, piece: C.piece, ready: C.ready, cam: [m.cam.view.x, m.cam.view.y, m.cam.view.zoom], director };
+      const r = await fetch(`/__lm/save?name=${encodeURIComponent(`${prefix}-log`)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      C.kept = r.ok;
+    } catch (e) { C.kept = String(e); }
+  }, Math.max(1000, until * 1000 - now()));
+  return { ok: true, at: T(), prefix, until, pictures, path: location.pathname + location.search, hidden: document.hidden };
 }
 
 /**
