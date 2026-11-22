@@ -58,9 +58,12 @@ const AFTER_CATCH_UP = 170;
  * sample's season is a season with keeps — layout 2, program 4 —, the plain sample's is not: in a season with
  * keeps the camera's following is switched on once, map/autopan.mjs, and the page's refresh asks for a repaint
  * before it has read the chronicle — controller.mjs refreshConquest. Until the page's notices were mended on
- * 2026-11-22 — hud/feed.mjs: a march's resolution waits for its turn's record — the march's notice and the
- * record's were made apart there and each was played: the battle ran twice, until 28 seconds, which is what the
- * third critique round's first captures showed.) An order that lands meanwhile lands where nobody looks. The
+ * 2026-11-22 — hud/feed.mjs, in three rounds: the march's line says what happened by the summary of its turn in
+ * the march's own reading, and that turn's record is no second notice — the march's notice and the record's were
+ * made apart there and each was played: the battle ran twice, until 28 seconds, which is what the third critique
+ * round's first captures showed. The seconds above were timed before the third round, which makes the line at the
+ * look of the marches, a tenth of a second sooner than the look of the chronicle; the showcase was not timed
+ * again after it.) An order that lands meanwhile lands where nobody looks. The
  * first comes before the second turn of the page begins (38 seconds), the other two after that turn's own moment
  * has played.
  * All of this holds for the page whose first reading starts the world's clock. A page that opens later than some
