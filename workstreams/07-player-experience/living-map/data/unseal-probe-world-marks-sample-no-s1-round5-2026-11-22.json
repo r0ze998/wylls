@@ -1,0 +1,20 @@
+{
+  "what": "Round 5 probe on the plain sample page (41761, no S1), during its run-through of 2026-11-22: every 50 ms, while the page held a chronicle, the three marks hud/feed.mjs sets against each other were read — FS.chronicleWorld (the world the chronicle was read for: controller.mjs refreshChronicle), FS.holdingsWorld (the world the viewer's villages were read for: applyMeResult) and FS.marchesRead.world (the world the march list was read for: readMarches) — and counted as differing when the chronicle's was not the villages', or not the list's while the list was read.",
+  "why": "Round 5 makes a line of a province of the viewer's only when the chronicle is of the world the villages were read for. If the page wrote the two marks in different words, no such line would be made at all.",
+  "page": "http://lm-mwreawjn.localhost:41761/frontier/index.html?living=1&devWallet=off",
+  "samples": 5417,
+  "differing": 0,
+  "states": [
+    { "fromSecond": 0.989, "chronicleWorld": "1|localnet|4ZjDxeRE37J6DarUc1s3VZjXjBP325xEboBz7BQ1dCCQ|F1rbAbDSTqXBr3jG67BQFwP5nkLm1hPkHax4tqRL3VLK", "holdingsWorld": "1|localnet|4ZjDxeRE37J6DarUc1s3VZjXjBP325xEboBz7BQ1dCCQ|F1rbAbDSTqXBr3jG67BQFwP5nkLm1hPkHax4tqRL3VLK", "marchesWorld": "1|localnet|4ZjDxeRE37J6DarUc1s3VZjXjBP325xEboBz7BQ1dCCQ|F1rbAbDSTqXBr3jG67BQFwP5nkLm1hPkHax4tqRL3VLK", "villages": 1 }
+  ],
+  "provinceLinesInTheListAfterTheRun": [
+    ["cl:2,0,44", "march", "told in turn 46", "quiet"],
+    ["cl:2,0,46", "march", "told in turn 48", "quiet"],
+    ["cl:2,0,49", "march", "told in turn 51", "quiet"]
+  ],
+  "read": [
+    "One state for the whole run: the three marks are the same text (the pin's generation, the cluster, the program and the Season's address), with one village.",
+    "The three lines of the viewer's province that the runs of rounds 0–4 had (other hosts arriving with nobody to fight, turns 44, 46 and 49) are made as before.",
+    "This world is one world: no change of world was made on a page. What round 5 changes is shown by the tests and the tools only."
+  ]
+}

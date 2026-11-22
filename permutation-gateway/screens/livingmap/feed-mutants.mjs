@@ -15,7 +15,7 @@
 //                                                                                say or do). Rewrites that are no program (they do not parse) are counted apart
 //   node permutation-gateway/screens/livingmap/feed-mutants.mjs --rev e912ac814  the tests against the file of an earlier revision (git show: a read):
 //                                                                                18082d410 before the rounds, e912ac814 the first, 062468def the second,
-//                                                                                1511bcf02 the third
+//                                                                                1511bcf02 the third, 1429d8142 the fourth
 //   (from the worktree's root)
 //
 // Keys: the tests are run under the guard that refuses key operations (screens/codex/no-key-node.mjs), as always.
@@ -48,9 +48,18 @@ const MUTANTS = [
   // ---- the world the chronicle is of (round 4)
   ['a chronicle of another world is the word of these marches (its record)', RECORD, 'return dest ? fights.get(turnKey(dest, arrive)) : undefined;'],
   ['a chronicle of another world is the word of these marches (its readings are counted)', 'const read = theirs ? FS.chronicleRead ?? null : null;', 'const read = FS.chronicleRead ?? null;'],
-  ['a state that names no world for its chronicle is of another world', 'FS.chronicleWorld === undefined || ', ''],
+  ['a state that names no world for its chronicle is of another world', '!FS.marchesRead || FS.chronicleWorld === undefined || ', '!FS.marchesRead || '],
   ['the chronicle is of the marches\' world whenever the two are named', "FS.chronicleWorld === (FS.marchesRead.world ?? null);", 'true;'],
   ['a list mark that names no world is of no chronicle that says null', "(FS.marchesRead.world ?? null);", 'FS.marchesRead.world;'],
+  // ---- the world the viewer's villages were read for (round 5)
+  ['a chronicle of another world than the villages\' gives lines of the viewer\'s provinces (round 4: the former world\'s record told as the new village\'s province\'s own)', 'if (home && own.has(', 'if (own.has('],
+  ['the chronicle is of the villages\' world whenever both are named', 'FS.chronicleWorld === FS.holdingsWorld;', 'true;'],
+  ['a state that names no world for its villages is of another world than its chronicle', 'FS.holdingsWorld === undefined || ', ''],
+  ['a state that names no world for its chronicle has no province line', 'const home = FS.chronicleWorld === undefined || ', 'const home = '],
+  ['the villages\' world is judged by the marches\' (no province line while the list is emptied; a march\'s world stands in for the villages\')', 'FS.chronicleWorld === FS.holdingsWorld;', 'FS.chronicleWorld === (FS.marchesRead?.world ?? null);'],
+  ['the records of another world\'s chronicle are the measure of what is news in this one\'s (round 4: the new world\'s record of the same province and turn is not told)', '? prev.clashes : NO_RECORDS;', '? prev.clashes : prev.clashes;'],
+  ['the records of the look before are never the measure: every record is news at every look', '? prev.clashes : NO_RECORDS;', '? NO_RECORDS : NO_RECORDS;'],
+  ['a snapshot does not keep which world its chronicle was of', 'chron: FS.chronicleWorld, ', ''],
   // ---- the wait
   ['a reading that did not come is counted', '(since.read === read || read.ok === false ? 0 : 1)', '(since.read === read ? 0 : 1)'],
   ['a reading that did not come starts the count again', 'since ? { read, reads: since.reads + (since.read === read || read.ok === false ? 0 : 1) }', 'since && read.ok !== false ? { read, reads: since.reads + (since.read === read ? 0 : 1) }'],
@@ -137,7 +146,7 @@ const MUTANTS = [
   ['a record whose turn a march\'s line told of at a look before is told as the province\'s own', 'if (saidWas?.has(c) || now.has(c)) continue;', 'if (now.has(c)) continue;'],
   ['a record whose turn a march\'s line tells of at this look is told as the province\'s own', 'if (saidWas?.has(c) || now.has(c)) continue;', 'if (saidWas?.has(c)) continue;'],
   ['a record is not held for a march that is still to be told of', '.some(m => m.pipeline !== \'resolved\' && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b));', '.some(m => false));'],
-  ['a held record is forgotten at the next look', 'if (prev.clashes.has(c) && !heldWas?.has(c)) continue;', 'if (prev.clashes.has(c)) continue;'],
+  ['a held record is forgotten at the next look', 'if (had.has(c) && !heldWas?.has(c)) continue;', 'if (had.has(c)) continue;'],
   ['a record is held for a march into another turn of that province', "m.dest.p === p && m.dest.q === q && m.bell === b));", 'm.dest.p === p && m.dest.q === q));'],
   ['a record is held for a march into another province', "m.pipeline !== 'resolved' && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b));", "m.pipeline !== 'resolved' && m.dest && m.bell === b));"],
   ['a record is held for a march whose line is made', ".some(m => m.pipeline !== 'resolved' && m.dest &&", '.some(m => m.dest &&'],
@@ -185,13 +194,15 @@ const MUTANTS = [
  * Lines of the notices' code that --auto does not rewrite (each is found by a text it contains): the rounds did not
  * write them, and what they do is as it was before — they read the chronicle's CLASH records, name the villages, and
  * make the seal's line, the result's line and the province's own two lines; web-frontier-hud.test.mjs is their test.
- * (Two lines that name a march's place stood here until the third reader showed that the rounds had changed what
- * they read: they are rewritten now.)
+ * (Lines that stood here and that the rounds did change are rewritten now: the two that name a march's place — the
+ * third reader's finding —, the line that takes a record for a province of the viewer's — round 5 —, and
+ * `const d = m.dest;`, which named a line of the rounds' own as well — the fourth reader's finding; the generator
+ * makes no rewrite of that text.)
  */
 const PRE_EXISTING = ['export function snapshot(', 'const own = new Set(', 'const clashes = new Set(), fights = new Map();', 'for (const x of FS.chronicle ?? []) {', 'const r = x.record ?? x;',
-  "if (r.name !== 'CLASH') continue;", 'const k = `${Number(r.p)},${Number(r.q)},${Number(r.bell)}`;', 'fights.set(k, Number(r.engagements ?? 1));', 'if (own.has(`${Number(r.p)},${Number(r.q)}`)) clashes.add(k);',
+  "if (r.name !== 'CLASH') continue;", 'const k = `${Number(r.p)},${Number(r.q)},${Number(r.bell)}`;', 'fights.set(k, Number(r.engagements ?? 1));',
   'const ended = ', 'if (!prev) return [];', 'const out = [];', 'const bell = next.bell;', 'const own = { holdings: ', 'const village = ', 'const villageIn = ', 'const destOf = ',
-  'id: `rv:${k}`', 'id: `st:${k}`', 'id: `cl:${c}`', 'if (next.fights?.get(c) === 0) {', 'const d = m.dest;'];
+  'id: `rv:${k}`', 'id: `st:${k}`', 'id: `cl:${c}`', 'if (next.fights?.get(c) === 0) {'];
 
 /**
  * Rewrites of --auto that are judged to change nothing the notices say or do: [a text the REWRITTEN line contains,
