@@ -1,13 +1,14 @@
 // Living map (workstream 07): do the notice tests catch a rewrite of web/frontier/hud/feed.mjs?
 //
 // The independent readers of the rounds (2026-11-22) each found rewrites of that file that passed every test (three,
-// then fourteen, then fourteen of their own twenty-nine). This runs two test files — web-frontier-feed-await-record
-// (the rounds' own) and web-frontier-hud (the notices as they were before the rounds; other test files read
-// hud/feed.mjs for other things, and are not run here) — against rewrites made IN MEMORY by a loader hook
-// (feed-mutants-load.mjs): no file is changed.
+// then fourteen, then fourteen of their own twenty-nine, then fifteen of thirty-one). This runs two test files —
+// web-frontier-feed-await-record (the rounds' own) and web-frontier-hud (the notices as they were before the rounds;
+// other test files read hud/feed.mjs for other things, and are not run here) — against rewrites made IN MEMORY by a
+// loader hook (feed-mutants-load.mjs): no file is changed.
 //
 //   node permutation-gateway/screens/livingmap/feed-mutants.mjs                  the rewrites named below, each with its intent (exit 1 when one is MISSED);
-//                                                                                the last few are of fx/stage.mjs, the one other module the mending touched
+//                                                                                the last few are of fx/stage.mjs (round 4's line there). The mending also
+//                                                                                changed app.mjs (round 3: feedTile), which this tool does not rewrite
 //   node permutation-gateway/screens/livingmap/feed-mutants.mjs --auto           every small rewrite the generator below makes of the lines that make the
 //                                                                                march and clash notices (not of the lines listed in PRE_EXISTING: see there);
 //                                                                                lists those no test catches (exit 1 when one is neither caught nor in
@@ -15,7 +16,7 @@
 //                                                                                say or do). Rewrites that are no program (they do not parse) are counted apart
 //   node permutation-gateway/screens/livingmap/feed-mutants.mjs --rev e912ac814  the tests against the file of an earlier revision (git show: a read):
 //                                                                                18082d410 before the rounds, e912ac814 the first, 062468def the second,
-//                                                                                1511bcf02 the third, 1429d8142 the fourth
+//                                                                                1511bcf02 the third, 1429d8142 the fourth, 38408efc9 the fifth
 //   (from the worktree's root)
 //
 // Keys: the tests are run under the guard that refuses key operations (screens/codex/no-key-node.mjs), as always.
@@ -49,17 +50,45 @@ const MUTANTS = [
   ['a chronicle of another world is the word of these marches (its record)', RECORD, 'return dest ? fights.get(turnKey(dest, arrive)) : undefined;'],
   ['a chronicle of another world is the word of these marches (its readings are counted)', 'const read = theirs ? FS.chronicleRead ?? null : null;', 'const read = FS.chronicleRead ?? null;'],
   ['a state that names no world for its chronicle is of another world', '!FS.marchesRead || FS.chronicleWorld === undefined || ', '!FS.marchesRead || '],
-  ['the chronicle is of the marches\' world whenever the two are named', "FS.chronicleWorld === (FS.marchesRead.world ?? null);", 'true;'],
-  ['a list mark that names no world is of no chronicle that says null', "(FS.marchesRead.world ?? null);", 'FS.marchesRead.world;'],
+  ['the chronicle is of the marches\' world whenever the two are named', 'sameWorld(FS.chronicleWorld, FS.marchesRead.world ?? null);', 'true;'],
+  ['a list mark that names no world is of no chronicle that says null', 'sameWorld(FS.chronicleWorld, FS.marchesRead.world ?? null);', 'sameWorld(FS.chronicleWorld, FS.marchesRead.world);'],
   // ---- the world the viewer's villages were read for (round 5)
   ['a chronicle of another world than the villages\' gives lines of the viewer\'s provinces (round 4: the former world\'s record told as the new village\'s province\'s own)', 'if (home && own.has(', 'if (own.has('],
-  ['the chronicle is of the villages\' world whenever both are named', 'FS.chronicleWorld === FS.holdingsWorld;', 'true;'],
+  ['the chronicle is of the villages\' world whenever both are named', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld);', 'true;'],
   ['a state that names no world for its villages is of another world than its chronicle', 'FS.holdingsWorld === undefined || ', ''],
   ['a state that names no world for its chronicle has no province line', 'const home = FS.chronicleWorld === undefined || ', 'const home = '],
-  ['the villages\' world is judged by the marches\' (no province line while the list is emptied; a march\'s world stands in for the villages\')', 'FS.chronicleWorld === FS.holdingsWorld;', 'FS.chronicleWorld === (FS.marchesRead?.world ?? null);'],
-  ['the records of another world\'s chronicle are the measure of what is news in this one\'s (round 4: the new world\'s record of the same province and turn is not told)', '? prev.clashes : NO_RECORDS;', '? prev.clashes : prev.clashes;'],
-  ['the records of the look before are never the measure: every record is news at every look', '? prev.clashes : NO_RECORDS;', '? NO_RECORDS : NO_RECORDS;'],
-  ['a snapshot does not keep which world its chronicle was of', 'chron: FS.chronicleWorld, ', ''],
+  ['the villages\' world is judged by the marches\' (no province line while the list is emptied; a march\'s world stands in for the villages\')', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld);', 'sameWorld(FS.chronicleWorld, FS.marchesRead?.world ?? null);'],
+  ['villages read under no pin are of the world of any chronicle (the fifth reader\'s)', 'FS.holdingsWorld === undefined || ', 'FS.holdingsWorld == null || '],
+  ['a chronicle inside its first reading is taken to be of the villages\' world (the fifth reader\'s)', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld);', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld) || FS.chronicleRead === undefined;'],
+  ['a chronicle the look before had records of is taken to be of the villages\' world (the fifth reader\'s)', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld);', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld) || (!!prev && prev.chron === FS.chronicleWorld && prev.clashes.size > 0);'],
+  ['the first snapshot takes another world\'s records (the fifth reader\'s)', 'if (home && own.has(', 'if ((home || !prev) && own.has('],
+  ['the records of another world\'s chronicle are the measure of what is news in this one\'s (round 4: the new world\'s record of the same province and turn is not told)', '? seenAt(prev) : NO_RECORDS;', '? seenAt(prev) : seenAt(prev);'],
+  ['the records of the look before are never the measure: every record is news at every look', '? seenAt(prev) : NO_RECORDS;', '? NO_RECORDS : NO_RECORDS;'],
+  ['a snapshot does not keep which world its chronicle was of', 'chron: away ? prev.chron : FS.chronicleWorld, ', ''],
+  ['a look before that named no world for its chronicle is of this look\'s world (the fifth reader\'s)', 'const had = sameWorld(prev.chron, next.chron) ?', 'const had = prev.chron === undefined || sameWorld(prev.chron, next.chron) ?'],
+  ['a look that names no world for its chronicle is of the look before\'s world (the fifth reader\'s)', 'const had = sameWorld(prev.chron, next.chron) ?', 'const had = next.chron === undefined || sameWorld(prev.chron, next.chron) ?'],
+  ['the same viewer and list stand in for the same chronicle (the fifth reader\'s)', 'const had = sameWorld(prev.chron, next.chron) ?', 'const had = sameWorld(prev.chron, next.chron) || mine ?'],
+  ['a look with an emptied list measures by the look before whatever the chronicle (the fifth reader\'s)', 'const had = sameWorld(prev.chron, next.chron) ?', 'const had = sameWorld(prev.chron, next.chron) || (next.marches.size === 0 && next.who === null) ?'],
+  ['across a change of chronicle the quiet records of the look before stay the measure (the fifth reader\'s)', '? seenAt(prev) : NO_RECORDS;', '? seenAt(prev) : new Set([...seenAt(prev)].filter(c => prev.fights.get(c) === 0));'],
+  ['across a change of chronicle what was told of stays told of (the fifth reader\'s)', 'if (had.has(c) && !heldWas?.has(c)) continue;', 'if (had.has(c) && !heldWas?.has(c)) continue;\n    if (!sameWorld(prev.chron, next.chron) && prev.said?.has(c)) continue;'],
+  ['a record the look before had under another chronicle is news only when its count differs (the fifth reader\'s)', 'if (had.has(c) && !heldWas?.has(c)) continue;',
+    'if ((had.has(c) || (!sameWorld(prev.chron, next.chron) && seenAt(prev).has(c) && next.fights.get(c) === prev.fights.get(c))) && !heldWas?.has(c)) continue;'],
+  // ---- one world under two generations of the pin; what was seen is handed on (round 6)
+  ['the marks of a world are compared as written, generation and all (round 5: a page back in its world told every old record again)', 'const sameWorld = (a, b) => worldOf(a) === worldOf(b);', 'const sameWorld = (a, b) => a === b;'],
+  ['the villages\' mark is compared as written', 'sameWorld(FS.chronicleWorld, FS.holdingsWorld);', 'FS.chronicleWorld === FS.holdingsWorld;'],
+  ['the list\'s mark is compared as written', 'sameWorld(FS.chronicleWorld, FS.marchesRead.world ?? null);', 'FS.chronicleWorld === (FS.marchesRead.world ?? null);'],
+  ['the chronicle\'s marks of two looks are compared as written', 'const had = sameWorld(prev.chron, next.chron) ?', 'const had = prev.chron === next.chron ?'],
+  ['every mark names one world', "mark.replace(/^\\d+\\|/, '') : mark);", "'' : mark);"],
+  ['the cluster is left out with the generation', "mark.replace(/^\\d+\\|/, '')", "mark.replace(/^\\d+\\|[^|]*\\|/, '')"],
+  ['the Season is left out with the generation', "mark.replace(/^\\d+\\|/, '')", "mark.replace(/^\\d+\\|/, '').replace(/\\|[^|]*$/, '')"],
+  ['a number and a bar are left out wherever they stand', "mark.replace(/^\\d+\\|/, '')", "mark.replace(/\\d+\\|/g, '')"],
+  ['under another world\'s chronicle than the villages\' the measure is emptied (round 5: back in its world with the other world\'s villages read, the page told every old record again)', 'seen: away ? seenAt(prev) : clashes,', 'seen: clashes,'],
+  ['what was seen is handed on for one look only', 'seen: away ? seenAt(prev) : clashes,', 'seen: away ? prev.clashes : clashes,'],
+  ['the measure is the look before\'s own records, not what it kept as seen', 'const had = sameWorld(prev.chron, next.chron) ? seenAt(prev) :', 'const had = sameWorld(prev.chron, next.chron) ? prev.clashes :'],
+  ['the world of what was seen is not handed on: the chronicle\'s own mark at every look (the other world\'s record of a province and turn the page had seen is not told)', 'chron: away ? prev.chron : FS.chronicleWorld, ', 'chron: FS.chronicleWorld, '],
+  ['what was seen is handed on also at a look under the villages\' own chronicle (nothing is ever news after the first look)', 'seen: away ? seenAt(prev) : clashes,', 'seen: prev ? seenAt(prev) : clashes,'],
+  ['the records of the viewer\'s provinces are kept, not emptied, under another world\'s chronicle (the fifth reader\'s)', 'const clashes = new Set(), fights = new Map();', 'const clashes = new Set(!home && prev ? prev.clashes : []), fights = new Map();'],
+  ['a snapshot made by hand (no `seen`) has no measure', 'const seenAt = snap => snap.seen ?? snap.clashes;', 'const seenAt = snap => snap.seen;'],
   // ---- the wait
   ['a reading that did not come is counted', '(since.read === read || read.ok === false ? 0 : 1)', '(since.read === read ? 0 : 1)'],
   ['a reading that did not come starts the count again', 'since ? { read, reads: since.reads + (since.read === read || read.ok === false ? 0 : 1) }', 'since && read.ok !== false ? { read, reads: since.reads + (since.read === read ? 0 : 1) }'],
@@ -217,7 +246,8 @@ const EQUIVALENT = [
   ['const read = theirs ? FS.chronicleRead || null : null;', 'a reading is an object'],
   ['read: since?.read || null', 'a reading is an object or null'],
   ['reads: since?.reads || 0', '0 for 0: the same count'],
-  ['(FS.marchesRead.world || null)', 'a world is null or a text with a "|" in it (controller.mjs providerWorld): never empty'],
+  ['FS.marchesRead.world || null)', 'a world is null or a text with a "|" in it (controller.mjs providerWorld): never empty'],
+  ['snap.seen || snap.clashes', 'a Set or missing'],
   ['had = was?.dest || null', 'a destination is an object or null'],
   ['tileWhat(FS, dest.p, dest.q, dest.tile).name || null', 'a place\'s name is null or a word of the dictionary: never empty'],
   ['`rs:${k}:${was.bell}`', 'the second line under one id at a look is a kept march\'s, which is compared with itself: was.bell is m.bell (the lines of the list are made first, one a host)'],

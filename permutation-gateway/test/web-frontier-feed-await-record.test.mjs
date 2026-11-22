@@ -4,7 +4,7 @@
 // CLASH record's) and replayed twice, and an arrival nobody met told as a clash decided and staged as a battle. The
 // page reads its marches before its chronicle and, in a season with keeps, paints and compares in between
 // (controller.mjs refresh, refreshConquest); a hidden page reads no chronicle, and its marches only while this
-// device's book holds a march that is not settled (the poll's revealTick).
+// device's book holds a march that is neither settled nor failed (the poll's revealTick).
 //
 // Rounds 1 and 2 (commits e912ac814, 062468def) made the march's line wait for the chronicle's record. Their
 // independent readers found what that cannot mend: a page that reads on after a long absence no longer keeps the
@@ -29,6 +29,16 @@
 // of another world than the viewer's villages' gives no line of a province of the viewer's and no turn told of, and
 // its records are no measure of what is news in the next world's chronicle. And the sentences that reader showed
 // not to be true, here and in the module, were written again.
+//
+// Round 6 (on the owner's word): what round 5's independent reader found that round 5 had made worse — a page that
+// left its world and came back, the other world's chronicle never read, told every old record of the viewer's
+// province again. Two things made it so. The marks of a world carry the pin's generation, which moves each time
+// the pinned addresses change, and round 5 compared them as written: back in its world with nothing of the other
+// read, the page took its own chronicle for another world's. The marks are now set against each other by their
+// addresses alone. And — found with the real controller while mending that — with the other world's villages
+// read, the looks beside them emptied what the page had seen of its provinces: what was seen is now handed on
+// over such looks. (The tests of round 4 named two worlds that differed in the generation alone: they name two
+// sets of addresses now.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,10 +78,10 @@ const flat = markup => [markup].flat(Infinity).map(String).join('');
 const acts = text => [...text.matchAll(/data-act="([^"]+)"/g)].map(m => m[1]).filter(a => !/dismiss/.test(a));
 /**
  * The effects layer as the page mounts it (fx/stage.mjs installStage), on an engine that plays nothing: `feed(turn,
- * lines, FS)` hands it the lines as app.mjs tickFeed does while battles are played by themselves and the camera does
- * not follow — each with the tile noticeTile gives and, a line with a battle, a scene of 7 seconds and `focus` false
- * (tickFeed gives a scene only while the chosen battle speed is above 0, and `focus` as the camera option says:
- * neither is varied here) —, and returns what it published: the turn's results, the scenes it gave a place in the
+ * lines, FS, focus)` hands it the lines as app.mjs tickFeed does while battles are played by themselves — each with
+ * the tile noticeTile gives and, a line with a battle, a scene of 7 seconds and `focus` (tickFeed gives a scene only
+ * while the chosen battle speed is above 0: that is not varied here; and `focus` as the camera option says: false
+ * here unless a test passes true, as the last test does) —, and returns what it published: the turn's results, the scenes it gave a place in the
  * turn's order (`cues`: run one and the page is told to start that battle, `turn:scene`), and those starts (`scenes`).
  * The engine sees every tile (`onStage` true) and moves at full motion.
  */
@@ -363,7 +373,7 @@ test('the march\'s own reading does not follow its turn\'s record: after AWAIT_R
   const tick4 = ticker(state({ chronicleRead: R[0], marches: [] }));
   tick4(state({ chronicleRead: R[1], marches: [march('awaitingSeed')], chronicle: [clash(47, 0)] }));
   assert.deepEqual(tick4(state({ chronicleRead: R[1], marches: [], chronicle: [clash(47, 0)] })).map(x => [x.id, x.kind, x.quiet]), [['cl:2,0,47', 'march', true]], 'a quiet one: kept in the list, not raised');
-  // a state that is not the page's does not wait: the march's line is made at once, by the record
+  // a plain state (no reading of the chronicle, no mark of the list) has nothing to wait by: the march's line is made at once, by the record
   const plain = ticker(state());
   assert.deepEqual(shape(plain(state({ chronicle: log }))), [['rs:4248', 'battle', 'battle']]);
   assert.deepEqual(plain(state({ marches: [march('resolved')], chronicle: log })), []);
@@ -680,7 +690,8 @@ test('what is remembered belongs to the viewer and world the marches were read f
 
 test('another world is pinned: the chronicle the page still holds — the former world\'s, until its own reading begins — says nothing of the new world\'s marches, however many looks fall in between, and its readings are not counted', () => {
   const R = Array.from({ length: 8 }, () => reading());
-  const KEY = 'cluster|program|season|wallet', A = '1|cluster|program|season', B = '2|cluster|program|season';
+  // (a world's mark as the page writes it: the pin's generation, then the pinned addresses. Two worlds are two sets of addresses)
+  const KEY = 'cluster|program|season|wallet', A = '1|cluster|programA|seasonA', B = '2|cluster|programB|seasonB';
   /** The page's state: the marches as read for world `m` (null: the list emptied and marked not read), the chronicle of world `c`. */
   const page = (m, c, o) => state({ marchesRead: m ? { key: KEY, world: m } : null, chronicleWorld: c, ...o });
   // the former world's chronicle says: province 2,0, turn 47, a fight. In the new world a march of the viewer's
@@ -1227,6 +1238,25 @@ test('another world is pinned: the chronicle the page still holds gives the view
   // …also when no look falls between the emptied list and B's chronicle: the records of A's chronicle are no measure of what is news in B's
   const tick3 = inA();
   assert.deepEqual(tick3(same(B, B, B, { chronicleRead: R[2], marches: [], chronicle: [clash(47, 0)] })).map(x => [x.id, x.kind, x.quiet]), [['cl:2,0,47', 'march', true]]);
+  // …whatever the two records say: the same count in both worlds, or nobody in the one and a fight in the other
+  const tick3b = inA();
+  assert.deepEqual(shape(tick3b(same(B, B, B, { chronicleRead: R[2], marches: [], chronicle: [clash(47, 1)] }))), [['cl:2,0,47', 'battle', 'battle']], 'the same count in B: B\'s own battle all the same');
+  const tick3c = ticker(same(A, A, A, { chronicleRead: R[0], marches: [], chronicle: [] }));
+  assert.deepEqual(tick3c(same(A, A, A, { chronicleRead: R[1], marches: [], chronicle: [clash(47, 0)] })).map(x => [x.id, x.quiet]), [['cl:2,0,47', true]], 'in A nobody fought there');
+  tick3c(same(A, null, A, { chronicleRead: R[1], marches: [], chronicle: [clash(47, 0)] }));
+  assert.deepEqual(shape(tick3c(same(B, B, B, { chronicleRead: R[2], marches: [], chronicle: [clash(47, 2)] }))), [['cl:2,0,47', 'battle', 'battle']], 'in B it is a fight, and is told as one');
+  // the other way round: a refresh under way when the pin lands reads B's chronicle before B's villages are read
+  // (controller.mjs refresh: the chronicle's reading follows the pin, the villages are read by the next refresh) —
+  // nothing of B's chronicle is the province's own until the villages are B's
+  const tick3d = ticker(same(A, A, A, { chronicleRead: R[0], marches: [], chronicle: [] }));
+  assert.deepEqual(tick3d(same(A, null, B, { chronicleRead: undefined, marches: [], chronicle: [clash(46, 1)] })), [], 'the list emptied; B\'s chronicle inside its first reading, beside A\'s villages');
+  assert.deepEqual(tick3d(same(A, null, B, { chronicleRead: R[1], marches: [], chronicle: [clash(46, 1)] })), [], 'read to its end');
+  assert.deepEqual(shape(tick3d(same(B, null, B, { chronicleRead: R[1], marches: [], chronicle: [clash(46, 1)] }))), [['cl:2,0,46', 'battle', 'battle']], 'B\'s villages read: B\'s record of their province, once');
+  assert.deepEqual(tick3d(same(B, B, B, { chronicleRead: R[2], marches: [], chronicle: [clash(46, 1)] })), []);
+  // …and with no look at all between A's line and B's chronicle: what A's line told of is not told of in B
+  const tick3e = ticker(same(A, A, A, { chronicleRead: R[0], marches: [], chronicle: [] }));
+  assert.deepEqual(ids(tick3e(same(A, A, A, { chronicleRead: R[1], marches: [], chronicle: [clash(47, 1)] }))), ['cl:2,0,47']);
+  assert.deepEqual(shape(tick3e(same(B, B, B, { chronicleRead: R[2], marches: [], chronicle: [clash(47, 2)] }))), [['cl:2,0,47', 'battle', 'battle']]);
   // (in one world, as ever: a record the look before had is not news)
   const tick4 = ticker(same(A, A, A, { chronicleRead: R[0], marches: [], chronicle: [clash(47, 1)] }));
   assert.deepEqual(tick4(same(A, A, A, { chronicleRead: R[1], marches: [], chronicle: [clash(47, 1)] })), []);
@@ -1242,6 +1272,7 @@ test('another world is pinned: the chronicle the page still holds gives the view
   assert.deepEqual(one({ chronicleWorld: B }), ['cl:2,0,47'], 'none named for the villages');
   assert.deepEqual(one({ holdingsWorld: B, chronicleWorld: A }), [], 'another world\'s');
   assert.deepEqual(one({ holdingsWorld: B, chronicleWorld: null }), [], 'a chronicle of no pinned world is not world B\'s');
+  assert.deepEqual(one({ holdingsWorld: null, chronicleWorld: B }), [], 'nor are villages read under no pin of the world of B\'s chronicle');
   // the province's line is the villages' affair, a march's word the marches': neither world stands in for the other
   assert.deepEqual(one({ holdingsWorld: B, chronicleWorld: B, marchesRead: null }), ['cl:2,0,47'], 'the list emptied and not read, in the same world: told as ever');
   assert.deepEqual(one({ holdingsWorld: B, chronicleWorld: B, marchesRead: { key: KEY, world: A } }), ['cl:2,0,47']);
@@ -1250,6 +1281,120 @@ test('another world is pinned: the chronicle the page still holds gives the view
   assert.deepEqual(tick5(state({ ...apart, chronicleRead: R[0], marches: [march('resolved')] })), [], 'seen resolved, nothing known: waits');
   assert.deepEqual(shape(tick5(state({ ...apart, chronicleRead: R[1], marches: [march('resolved')], chronicle: [clash(47, 1), clash(46, 1)] }))), [['rs:4248', 'battle', 'battle']],
     'the record is the march\'s word; no line of the province is made of this chronicle (turn 46)');
+});
+
+test('the page leaves its world and comes back: the same world under a new generation of the pin is one world — its chronicle is its own, and nothing that was on the page before is news', () => {
+  const R = Array.from({ length: 6 }, () => reading());
+  // (the pin's generation moves each time the pinned addresses change — fchainio.mjs setPin —: world A is 1 and, after another world, 3)
+  const KEY = 'localnet|programA|seasonA|wallet', A1 = '1|localnet|programA|seasonA', B2 = '2|localnet|programB|seasonB', A3 = '3|localnet|programA|seasonA';
+  /** The page: the villages as read for `h`, the list for `m` (null: emptied, not read), the chronicle of `c`. */
+  const page = (h, m, c, o) => state({ holdingsWorld: h, marchesRead: m ? { key: KEY, world: m } : null, chronicleWorld: c, marches: [], ...o });
+  const log = [clash(41, 1), clash(43, 0), clash(44, 2), clash(46, 1)];
+  // world A, its four records of the viewer's province on the page from the first look; another world is pinned, and
+  // its first refresh fails before it reads anything: the villages, the chronicle and their marks stay A's
+  const away = () => { const tick = ticker(page(A1, A1, A1, { chronicleRead: R[0], chronicle: log })); assert.deepEqual(tick(page(A1, null, A1, { chronicleRead: R[0], chronicle: log })), [], 'another world pinned: the list emptied'); return tick; };
+  // world A is pinned again: its villages and its list are read under generation 3, beside the chronicle of generation 1…
+  const tick = away();
+  for (const look of [1, 2]) assert.deepEqual(tick(page(A3, A3, A1, { chronicleRead: R[0], chronicle: log })), [], `back in A, look ${look}: beside its own chronicle, held from before`);
+  assert.deepEqual([...tick.snap().clashes].sort(), ['2,0,41', '2,0,43', '2,0,44', '2,0,46'], 'that chronicle is of the villages\' world');
+  // …and the chronicle is read again under the new mark: the records that were on the page are not news
+  assert.deepEqual(tick(page(A3, A3, A3, { chronicleRead: R[1], chronicle: log })), [], 'read again: nothing of it is news');
+  assert.deepEqual(ids(tick(page(A3, A3, A3, { chronicleRead: R[2], chronicle: [...log, clash(48, 1)] }))), ['cl:2,0,48'], 'a record read after the return is');
+  assert.deepEqual(tick(page(A3, A3, A3, { chronicleRead: R[3], chronicle: [...log, clash(48, 1)] })), []);
+  // with no look between the return and the new reading; and with a look when the villages are read and the list is not yet
+  assert.deepEqual(away()(page(A3, A3, A3, { chronicleRead: R[1], chronicle: log })), []);
+  const tick1 = away();
+  assert.deepEqual(tick1(page(A3, null, A1, { chronicleRead: R[0], chronicle: log })), []);
+  assert.deepEqual(tick1(page(A3, A3, A3, { chronicleRead: R[1], chronicle: log })), []);
+  // a march of the viewer's, in the list again under generation 3 beside the chronicle of generation 1: that
+  // chronicle's readings count for its wait, and its record is the march's word
+  const tick2 = ticker(page(A1, A1, A1, { chronicleRead: R[0], chronicle: [], marches: [march('awaitingSeed')] }));
+  tick2(page(A1, null, A1, { chronicleRead: R[0], chronicle: [] }));
+  assert.deepEqual(tick2(page(A3, A3, A1, { chronicleRead: R[0], chronicle: [], marches: [march('awaitingSeed')] })), [], 'in the list again');
+  assert.deepEqual(tick2(page(A3, A3, A1, { chronicleRead: R[0], chronicle: [], marches: [march('resolved')] })), [], 'seen resolved, nothing known: waits');
+  assert.deepEqual(tick2.snap().marches.get('4248').wait, { read: R[0], reads: 0, seen: true }, 'counted under the reading of its own world\'s chronicle');
+  assert.deepEqual(shape(tick2(page(A3, A3, A1, { chronicleRead: R[0], chronicle: [clash(47, 1)], marches: [march('resolved')] }))), [['rs:4248', 'battle', 'battle']]);
+  // the generation is all that is left out: other addresses are another world, whatever the generation says
+  const one = o => { const t = ticker(state({ chronicleRead: R[0], marches: [], ...o })); return ids(t(state({ chronicleRead: R[1], marches: [], chronicle: [clash(47, 1)], ...o }))); };
+  assert.deepEqual(one({ holdingsWorld: A3, chronicleWorld: A1 }), ['cl:2,0,47'], 'one world, two generations');
+  assert.deepEqual(one({ holdingsWorld: '7|localnet|programA|seasonA', chronicleWorld: '12|localnet|programA|seasonA' }), ['cl:2,0,47']);
+  assert.deepEqual(one({ holdingsWorld: A3, chronicleWorld: B2 }), [], 'other addresses');
+  assert.deepEqual(one({ holdingsWorld: '1|localnet|programA|seasonA', chronicleWorld: '1|localnet|programA|seasonB' }), [], 'the same generation, another Season');
+  assert.deepEqual(one({ holdingsWorld: '1|localnet|programA|seasonA', chronicleWorld: '1|devnet|programA|seasonA' }), [], 'another cluster');
+  // (a mark that does not begin with a generation is compared as it is)
+  assert.deepEqual(one({ holdingsWorld: 'world-A', chronicleWorld: 'world-A' }), ['cl:2,0,47']);
+  assert.deepEqual(one({ holdingsWorld: 'world-A', chronicleWorld: 'world-B' }), []);
+  assert.deepEqual(one({ holdingsWorld: 'A|1|x', chronicleWorld: 'A|2|x' }), [], 'a number that does not stand first is no generation');
+  // the measure of what is news, across two generations and across two worlds (the chronicle's marks alone: no village mark, no list)
+  const again = ticker(state({ chronicleWorld: A1, chronicleRead: R[0], marches: [], chronicle: log }));
+  assert.deepEqual(again(state({ chronicleWorld: A3, chronicleRead: R[1], marches: [], chronicle: log })), [], 'one world: what the look before had is the measure');
+  const all = ['cl:2,0,41', 'cl:2,0,43', 'cl:2,0,44', 'cl:2,0,46'];
+  const other = ticker(state({ chronicleWorld: A1, chronicleRead: R[0], marches: [], chronicle: log }));
+  assert.deepEqual(ids(other(state({ chronicleWorld: B2, chronicleRead: R[1], marches: [], chronicle: log }))).sort(), all, 'another world: each of its records is its own news');
+  // (a look that names a world for its chronicle beside one that names none: taken for another world's, either way round)
+  const named = ticker(state({ chronicleRead: R[0], marches: [], chronicle: log }));
+  assert.deepEqual(ids(named(state({ chronicleWorld: A1, chronicleRead: R[1], marches: [], chronicle: log }))).sort(), all);
+  const unnamed = ticker(state({ chronicleWorld: A1, chronicleRead: R[0], marches: [], chronicle: log }));
+  assert.deepEqual(ids(unnamed(state({ chronicleRead: R[1], marches: [], chronicle: log }))).sort(), all);
+  // (told once all the same: the turns a line has told of are remembered whatever the chronicle's mark says)
+  assert.deepEqual(unnamed(state({ chronicleWorld: A1, chronicleRead: R[2], marches: [], chronicle: log })), []);
+  const none = ticker(state({ chronicleRead: R[0], marches: [], chronicle: log }));
+  assert.deepEqual(none(state({ chronicleRead: R[1], marches: [], chronicle: log })), [], 'none named at either look: one world');
+});
+
+test('the page leaves its world and comes back with the other world\'s villages read and its chronicle not: the looks beside those villages see nothing of the viewer\'s provinces, and what the page had seen before them is still seen when it is back', () => {
+  const R = Array.from({ length: 6 }, () => reading());
+  const KEY = 'localnet|programA|seasonA|wallet', A1 = '1|localnet|programA|seasonA', B2 = '2|localnet|programB|seasonB', A3 = '3|localnet|programA|seasonA';
+  const villageB = { p: 5, q: 1, site: 2, tile: 30, state: 2, tier: 1, queue: [] };
+  /** The page: the villages as read for `h`, the list for `m` (null: emptied, not read), the chronicle of `c`. */
+  const page = (h, m, c, o) => state({ holdingsWorld: h, marchesRead: m ? { key: KEY, world: m } : null, chronicleWorld: c, marches: [], ...o });
+  // world A's chronicle: four records of the viewer's province 2,0 and one of 5,1, on the page from its first look
+  const log = [clash(41, 1), clash(43, 0), clash(44, 2), clash(47, 0, 5, 1), clash(46, 1)], mine = ['2,0,41', '2,0,43', '2,0,44', '2,0,46'];
+  /** World B is pinned and its villages are read — in the same province, or in 5,1 —, then its list: A's chronicle is still the one held. */
+  const away = (o = {}) => {
+    const tick = ticker(page(A1, A1, A1, { chronicleRead: R[0], chronicle: log }));
+    assert.deepEqual(tick(page(A1, null, A1, { chronicleRead: R[0], chronicle: log })), [], 'B pinned: the list emptied');
+    assert.deepEqual(tick(page(B2, null, A1, { chronicleRead: R[0], chronicle: log, ...o })).filter(x => /^(cl|rs|rq):/.test(x.id)), [], 'B\'s villages beside A\'s chronicle: no line of a province');
+    assert.deepEqual(tick(page(B2, B2, A1, { chronicleRead: R[0], chronicle: log, ...o })), [], 'B\'s list read');
+    // (nothing of the viewer's provinces is seen at such a look; what was seen, and in which world's chronicle, is handed on)
+    assert.deepEqual([[...tick.snap().clashes], [...tick.snap().seen].sort(), tick.snap().chron], [[], mine, A1]);
+    return tick;
+  };
+  for (const [where, o] of [['the same province', {}], ['another province', { holdings: [villageB] }]]) {
+    // B's chronicle is asked for and does not come: the chronicle the page held is forgotten when that reading
+    // begins, and the page takes no look without one (app.mjs tickFeed). A is pinned again and read anew
+    const tick = away(o);
+    assert.deepEqual(tick(page(A3, A3, A3, { chronicleRead: R[1], chronicle: log })).filter(x => /^(cl|rs|rq):/.test(x.id)), [], `${where}, back in A: its records were on the page before`);
+    assert.deepEqual(ids(tick(page(A3, A3, A3, { chronicleRead: R[2], chronicle: [...log, clash(48, 1)] }))), ['cl:2,0,48'], 'a record read after the return is news');
+    assert.deepEqual(tick(page(A3, A3, A3, { chronicleRead: R[3], chronicle: [...log, clash(48, 1)] })), []);
+    // the pin turns back before B's chronicle is asked for: A's is read again under the new mark beside B's
+    // villages — a look inside that reading, one at its end —, then A's villages and A's list
+    const tick1 = away(o);
+    assert.deepEqual(tick1(page(B2, null, A1, { chronicleRead: R[0], chronicle: log, ...o })), [], 'A pinned again: the list emptied');
+    assert.deepEqual(tick1(page(B2, null, A3, { chronicleRead: undefined, chronicle: log, ...o })), [], 'A\'s chronicle inside its reading, beside B\'s villages');
+    assert.deepEqual(tick1(page(B2, null, A3, { chronicleRead: R[1], chronicle: log, ...o })), [], 'read to its end');
+    assert.deepEqual([[...tick1.snap().clashes], [...tick1.snap().seen].sort(), tick1.snap().chron], [[], mine, A1], 'handed on from look to look');
+    assert.deepEqual(tick1(page(A3, null, A3, { chronicleRead: R[1], chronicle: log })).filter(x => /^(cl|rs|rq):/.test(x.id)), [], `${where}: A\'s villages read`);
+    assert.deepEqual(tick1(page(A3, A3, A3, { chronicleRead: R[1], chronicle: log })), [], 'and its list');
+    assert.deepEqual(ids(tick1(page(A3, A3, A3, { chronicleRead: R[2], chronicle: [...log, clash(48, 1)] }))), ['cl:2,0,48']);
+  }
+  // what is handed on is A's: when B's chronicle is read, its record of the same province and turn is B's own news
+  const tick2 = away();
+  assert.deepEqual(shape(tick2(page(B2, B2, B2, { chronicleRead: R[1], chronicle: [clash(46, 2)] }))), [['cl:2,0,46', 'battle', 'battle']]);
+  assert.deepEqual([[...tick2.snap().seen], tick2.snap().chron], [['2,0,46'], B2]);
+  // …also the other way round — B's chronicle read before B's villages (a refresh under way when the pin landed) —:
+  // the measure stays A's, of A's world, until the villages are B's
+  const tick3 = ticker(page(A1, A1, A1, { chronicleRead: R[0], chronicle: log }));
+  assert.deepEqual(tick3(page(A1, null, B2, { chronicleRead: R[1], chronicle: [clash(46, 2)] })), [], 'A\'s villages beside B\'s chronicle');
+  assert.deepEqual([[...tick3.snap().seen].sort(), tick3.snap().chron], [mine, A1]);
+  assert.deepEqual(shape(tick3(page(B2, null, B2, { chronicleRead: R[1], chronicle: [clash(46, 2)] }))), [['cl:2,0,46', 'battle', 'battle']], 'B\'s villages read: B\'s record, though A\'s chronicle had one of that province and turn');
+  // a first look under another world's chronicle than the villages' has seen nothing, and hands on nothing
+  const first = FEED.snapshot(page(B2, null, A1, { chronicleRead: R[0], chronicle: log }));
+  assert.deepEqual([[...first.clashes], [...first.seen], first.chron], [[], [], A1]);
+  // a snapshot made by hand keeps no `seen` (web-frontier-words.test.mjs makes such): its `clashes` are the measure
+  const { seen, ...bare } = FEED.snapshot(state({ marches: [], chronicle: [clash(47, 1)] }));
+  assert.deepEqual([...seen], ['2,0,47']);
+  assert.deepEqual(ids(FEED.diffFeed(bare, FEED.snapshot(state({ marches: [], chronicle: [clash(47, 1), clash(48, 1)] }), undefined, bare))), ['cl:2,0,48']);
 });
 
 test('a line with no tile: the effects layer puts its mark on tile 0 of the line\'s province, and plays its battle by itself only when the camera follows — as it did before the rounds', () => {

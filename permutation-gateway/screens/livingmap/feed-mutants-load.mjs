@@ -7,7 +7,8 @@
 //                                        each a JSON string
 //   FEED_MUTANT_AT / FEED_MUTANT_PUT     a line number (1-based) and the text that stands in its place (a JSON string)
 //   FEED_MUTANT_FILE                     with FIND/PUT: the rewrite is of this module of web/frontier instead
-//                                        ("fx/stage.mjs": the one other module the notices' mending touched)
+//                                        ("fx/stage.mjs": round 4 of the notices' mending changed one line there; the
+//                                        mending also changed app.mjs — round 3: feedTile —, which no tool here rewrites)
 //   FEED_MUTANT_REV                      a git revision: hud/feed.mjs as it was there is served instead (git show: a read)
 //   …/hud/feed.mjs?rev=<git revision>    the same for one import (the query names the revision), whatever the environment says
 import { readFile } from 'node:fs/promises';

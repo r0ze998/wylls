@@ -62,6 +62,17 @@ const newest = (all, max) => { while (all.size > max) all.delete(all.keys().next
 
 /** Whether two snapshots are of one viewer and world: the ones their marches were read for (`who`). */
 const sameViewer = (prev, next) => (prev.who ?? null) === (next.who ?? null);
+/**
+ * Whether two marks of a world name one world. The page writes a world as the pin's generation and then its
+ * addresses — "3|cluster|program|season": controller.mjs providerWorld —, and the generation moves every time the
+ * pinned addresses change (fchainio.mjs setPin): a page that leaves a world and comes back to it marks the same
+ * world anew, 1 and then 3. The addresses are the world; the generation is left out. A mark that does not begin
+ * with a number and a bar, and one that is no text (null: no world is pinned), is compared as it is.
+ */
+const worldOf = mark => (typeof mark === 'string' ? mark.replace(/^\d+\|/, '') : mark);
+const sameWorld = (a, b) => worldOf(a) === worldOf(b);
+/** The records of the viewer's provinces that a snapshot keeps as seen (`seen`; a snapshot made by hand has none: its `clashes`). */
+const seenAt = snap => snap.seen ?? snap.clashes;
 /** This very march at the look before: in the list then, or remembered while off it (`kept`: the same viewer and world only). */
 const sameBefore = (prev, mine, host, turn) => {
   const w = prev.marches.get(host);
@@ -118,10 +129,16 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  *    with a reading it waits like the page. What becomes known later sets an 'unread' right, and a line that said
  *    a clash of an arrival nobody fought is followed by one that says so (diffFeed, `rq:`);
  *  - with no destination ever named for it, it stays as it was: no line can be made of it.
- * Which world the chronicle is of matters twice. After another world is pinned the page reads the viewer's
- * villages first, then the marches, and the chronicle last: until the chronicle's own reading begins, and forgets
- * what it held, the page still holds the former world's, and it compares in between (controller.mjs refresh,
- * refreshChronicle: `FS.chronicleWorld`, in the words of `FS.marchesRead.world` and `FS.holdingsWorld`).
+ * Which world the chronicle is of matters twice. A refresh reads the viewer's villages first, then the marches,
+ * and the chronicle last (controller.mjs refresh): after another world is pinned, until the chronicle's own
+ * reading begins, and forgets what it held, the page still holds the former world's, and it compares in between
+ * (refreshChronicle: `FS.chronicleWorld`, in the words of `FS.marchesRead.world` and `FS.holdingsWorld`). The
+ * other way round as well: a refresh that has read its villages when the pin lands may go on to read the new
+ * world's chronicle, and the new world's villages are read by the refresh after it. Two marks name one world
+ * when their addresses are the same, whatever the pin's generation (`sameWorld`): rounds 4 and 5 compared the
+ * marks as written, and under round 5 a page that had left its world and come back with nothing of the other
+ * world read took its own chronicle for another world's, and told every old record of the viewer's province
+ * again.
  *  - `theirs`: the chronicle is of the world the marches were read for. Only then is a CLASH record the word of
  *    these marches (`known`) and are the chronicle's readings counted: a record of the same province and turn in
  *    the former world's chronicle was taken for the new world's march, and a line was made of it.
@@ -130,9 +147,21 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  *    of the viewer's (`clashes`), or a turn told of (`said`), or held (`held`): a record of the former world in the
  *    province of the viewer's NEW village was told there as that province's own, its turn counted as told of, and
  *    the new world's battle of that turn was then not played, or its record not told.
- * A state that names no world for its chronicle, or none for what is set against it, is taken to be of one world.
- * The snapshot also keeps which world its chronicle was of (`chron`): the records of another world's chronicle
- * are no measure of what is news in this one (clashNews).
+ * `theirs` and `home` hold for a state that names no world for its chronicle; `home` also for one that names none
+ * for its villages, and `theirs` for one that has no mark of the list at all (a mark of the list that names no
+ * world is set against the chronicle's as null).
+ * The snapshot also keeps the measure of what is news among the records of the viewer's provinces (clashNews):
+ * those records as the page last saw them in a chronicle of its villages' world (`seen`), and which world that
+ * chronicle was of (`chron`). At a look whose chronicle is of the villages' world — and at a first look — they are
+ * that look's own (`clashes`, `FS.chronicleWorld`); at a look whose chronicle is another world's than the
+ * villages' they are handed on as the look before had them: such a look sees nothing of the viewer's provinces,
+ * and what was seen before it is still seen after it (under round 5 a page that had left its world and come back
+ * with the other world's villages read and its chronicle not — that reading had failed, or the pin had turned
+ * back before it began — told every old record of the viewer's province again, as the code before the rounds did
+ * when the other world's village lay in another province: found in the sixth round, with the real controller).
+ * The records of another world's chronicle are no measure of what is news in this one — and there a look that
+ * names a world for its chronicle beside one that names none, before it or after it, is taken for another
+ * world's.
  * A march the page sees for the first time is as its facts say. Resolved already, it is not news — unless its host
  * had another march in the list at the look before, left unresolved there: the lines of a march in the list are
  * told against that one, as ever (`before`).
@@ -143,7 +172,9 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  * turns of provinces ("p,q,turn") a line has told of — a march's, or the province's own (`cl:`), with the quiet
  * record that diffFeed leaves out beside a march's line of the same look —; `held`: the records of the viewer's
  * provinces whose turn a march of the viewer's is still to be told of (clashNews). These three are of the viewer
- * and world the marches were read for (`who`): nothing of them is carried over a change of either; `kept` and
+ * and world the marches were read for (`who`): nothing of them is carried over a change of either that the list's
+ * mark shows (two looks whose list is emptied and not read both have no mark: what was told of at the first is
+ * still told of at the second, whatever was pinned in between); `kept` and
  * `said` are cut to their newest KEPT_MAX and SAID_MAX. `said` and `held` are what diffFeed makes of `prev` and
  * this snapshot (empty without `prev`).
  */
@@ -153,7 +184,10 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   // with no fight, and is not told as a battle. `clashes`: those of the provinces the viewer has a village in —
   // none while the chronicle is of another world than the villages', `home`)
   const own = new Set((FS.holdings ?? []).map(h => `${h.p},${h.q}`));
-  const home = FS.chronicleWorld === undefined || FS.holdingsWorld === undefined || FS.chronicleWorld === FS.holdingsWorld;
+  const home = FS.chronicleWorld === undefined || FS.holdingsWorld === undefined || sameWorld(FS.chronicleWorld, FS.holdingsWorld);
+  // (`away`: a look after the first whose chronicle is of another world than the villages' — it hands on what the
+  // look before kept as seen, and of which world: `chron`, `seen` below)
+  const away = !home && !!prev;
   const clashes = new Set(), fights = new Map();
   for (const x of FS.chronicle ?? []) {
     const r = x.record ?? x;
@@ -166,7 +200,7 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   const mine = !!prev && (prev.who ?? null) === who;
   // (`theirs`: the chronicle at this look is of the world the marches were read for; `read`: its last reading, to
   // count the waits under — none while it is another world's)
-  const theirs = !FS.marchesRead || FS.chronicleWorld === undefined || FS.chronicleWorld === (FS.marchesRead.world ?? null);
+  const theirs = !FS.marchesRead || FS.chronicleWorld === undefined || sameWorld(FS.chronicleWorld, FS.marchesRead.world ?? null);
   const read = theirs ? FS.chronicleRead ?? null : null;
   /** The engagements of turn `arrive` of `dest` as known at this look (`m`: the march as the list has it; null off the list). */
   const known = (m, dest, arrive) => {
@@ -190,7 +224,7 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
     if (!dest) return { pipeline: as, wait: was.wait };
     if (seen && n !== undefined) return { pipeline: 'resolved', told: says(n) };
     // (the wait at this look: counted under the reading, or — the page with none to count — as it stands; a state
-    // that is not the page's has none)
+    // with neither a reading nor a mark of the list has none)
     const wait = read || who !== null ? { ...counted(was.wait, read), ...(seen ? { seen } : {}), ...(n !== undefined ? { eng: n } : {}) } : null;
     return wait && wait.reads < AWAIT_RECORD_READS ? { pipeline: as, wait } : { pipeline: 'resolved', told: n !== undefined ? says(n) : 'unread' };
   };
@@ -258,7 +292,9 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   }
   // keep events (controller refreshKeepEvents): null until the season's days are read, so the past is not news
   const keeps = Array.isArray(FS.conquest?.events) ? new Map(FS.conquest.events.map(e => [`${e.kind}:${e.seq}`, { ...e, side: keepEventSide(e, FS.citizen?.faction) }])) : null;
-  const next = { bell: FS.nowBell ?? null, now, who, chron: FS.chronicleWorld, keeps, territory, territoryKnown, territorySeen, marches, kept, said: new Set(), held: new Set(), builds, pendingBuilds, holdings, clashes, fights, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
+  // (`chron`, `seen`: the measure of what is news among the records of the viewer's provinces — this look's own,
+  // or, under a chronicle of another world than the villages' (`away`), the look before's, handed on: see above)
+  const next = { bell: FS.nowBell ?? null, now, who, chron: away ? prev.chron : FS.chronicleWorld, keeps, territory, territoryKnown, territorySeen, marches, kept, said: new Set(), held: new Set(), builds, pendingBuilds, holdings, clashes, seen: away ? seenAt(prev) : clashes, fights, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
   if (prev) {
     // (what diffFeed tells between `prev` and this snapshot, by its own two readers: the turns its lines tell of
     // join `said`, the records it holds back are `held`)
@@ -291,15 +327,18 @@ function resolutions(prev, next) {
  * files: frontier-node herald, runner — read there, not run), or else by this record once the march has waited for
  * its own reading (snapshot); until then the record is not told as the province's own, and it is told so only if no
  * such march is left.
- * "Read since the look before" is measured against that look's records only when its chronicle was of the same
- * world as this one's (`chron`, the same mark at both looks — on the page it is set before the first look and
- * moves only when another world is pinned): a record of the same province and turn in the former world's chronicle
- * is not this world's record read before.
+ * "Read since the look before" is measured against what that look kept as seen (`seen`: its own records of the
+ * viewer's provinces, or — a look under a chronicle of another world than its villages' — what the look before it
+ * handed on; a snapshot made by hand has none, and its `clashes` are taken), and only when that was seen in a
+ * chronicle of the same world as this one's (`chron`, set against this look's by `sameWorld`: on the page the mark
+ * is set before the first look, and it names other addresses only when another world is pinned): a record of the
+ * same province and turn in the former world's chronicle is not this world's record read before. The chronicle of
+ * a world the page left and came back to is that world's own, and its records were read before.
  */
 function clashNews(prev, next, made) {
   const mine = sameViewer(prev, next), heldWas = mine ? prev.held : null, saidWas = mine ? prev.said : null;
   const now = new Set(made.map(x => turnKey(x.m.dest, x.m.bell))), out = new Map();
-  const had = prev.chron === next.chron ? prev.clashes : NO_RECORDS;
+  const had = sameWorld(prev.chron, next.chron) ? seenAt(prev) : NO_RECORDS;
   for (const c of next.clashes) {
     if (had.has(c) && !heldWas?.has(c)) continue;
     if (saidWas?.has(c) || now.has(c)) continue;

@@ -25,19 +25,35 @@
 //    the owner's word: a chronicle of another world than the viewer's villages' gives no line of a province of the
 //    viewer's and no turn told of (the page says which world the villages were read for: `holdingsWorld`), and its
 //    records are no measure of what is news in the next world's. Case 27 is NOT mended.
-//  - Cases 28–29: found in round 5 by ITS independent reader (2026-11-22), NOT mended. Case 28 is something round 5
-//    MADE WORSE than every round before it and than the code before the rounds. They were added here after that
-//    reading, with the corrections it asked of this file's own words (this header's "round 4"; what case 26 says of
-//    rounds 3 and 4; that the recipe below stops at case 19 for the three oldest revisions); nothing else was changed
-//    after it.
+//  - Cases 28–29: found in round 5 by ITS independent reader (2026-11-22). Case 28 is something round 5 MADE WORSE
+//    than every round before it and than the code before the rounds. They were added here after that reading, with
+//    the corrections it asked of this file's own words (this header's "round 4"; what case 26 says of rounds 3 and
+//    4; that the recipe below stops at case 19 for the three oldest revisions). Case 28 was mended in a sixth round,
+//    on the owner's word: two marks name one world when their addresses are the same, whatever the pin's generation.
+//    Case 29 is NOT mended.
+//  - Cases 30–31: said by round 6's author. 30 — case 28's going away and back with the other world's VILLAGES read
+//    and its chronicle not (found with the real controller while mending 28; round 5 had made this worse as well
+//    when the villages of both worlds lie in one province): mended in round 6 — what the page had seen of its
+//    provinces is handed on over the looks under another world's chronicle than the villages'. 31 — what round 6
+//    leaves to the page as it is: away and back after the other world's chronicle WAS read (NOT mended).
+//  - Cases 32–33: found in round 6 by ITS independent reader (2026-11-22), on the real controller; NOT mended. They
+//    were added here after that reading, with the corrections it asked of this file's own words (case 30's title
+//    named two paths and ran one; what the titles of 28, 30 and 31 say of the code before the rounds is not run by
+//    this file; two of the closing lines). 32 — a record held for a march's line when the page leaves its world is
+//    never told after the return (round 3's doing; round 5 had masked it by telling everything again). 33 — the
+//    page's FIRST look falls under a chronicle of another world than its villages': back at home everything is
+//    told (made by round 5).
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/feed-gaps.mjs
 //
 // To see what an earlier revision told in the same cases, serve its file IN MEMORY (no file is changed, no checkout):
 //   FEED_MUTANT_REV=062468def node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-gaps.mjs
-//   (18082d410: before the rounds; e912ac814: round 1; 062468def: round 2; 1511bcf02: round 3; 1429d8142: round 4.
-//   For the first three the run stops at case 19 — those files have no `noticeTile` — and cases 19–29 do not print:
-//   what those revisions told in the later cases is not shown by this file)
+//   (18082d410: before the rounds; e912ac814: round 1; 062468def: round 2; 1511bcf02: round 3; 1429d8142: round 4;
+//   38408efc9: round 5. For the first three the run stops at case 19 — those files have no `noticeTile` — and
+//   cases 19–33 do not print: what those revisions told in the later cases is not shown by this file. Where a
+//   title below speaks of "the code before the rounds" in cases 28–33, it rests on the real controller taken
+//   through the same scene — feed-away-back.mjs, which serves 18082d410 too —, or on the probes of the reader
+//   that found the case)
 //
 // Each case is a sequence of the page's ticks, as app.mjs tickFeed takes them: a snapshot of the state, compared
 // with the snapshot before it. `chronicleRead` is the page's last reading of the chronicle (a new object after
@@ -356,7 +372,7 @@ const loose = (pipeline, dest, o = {}) => ({ entry: null, transit: { slot: 0, st
       ['back in the list, by its province alone, not resolved yet', tick(state({ chronicleRead: R0, marches: [loose('awaitingSeed', { p: 5, q: 1 })] }))],
       ['resolved (summary 47/1)', tick(state({ chronicleRead: R0, marches: [loose('resolved', { p: 5, q: 1 }, { env: env(47, 1) })] }))]]);
 }
-// ---- found in round 5 by its independent reader (2026-11-22). NOT mended.
+// ---- found in round 5 by its independent reader (2026-11-22). 28: mended in round 6; 29: NOT mended.
 { // 28
   // (the page's own words for a world: the pin's generation, then its addresses — controller.mjs providerWorld. The
   // generation moves whenever the pinned addresses change: A → B → A is 1, 2, 3 — fchainio.mjs setPin)
@@ -364,7 +380,7 @@ const loose = (pipeline, dest, o = {}) => ({ entry: null, transit: { slot: 0, st
   const A1 = '1|localnet|programA|seasonA', A3 = '3|localnet|programA|seasonA', key = 'localnet|programA|seasonA|wallet';
   const at = (holdingsWorld, marches, chronicleWorld, o) => state({ holdingsWorld, marchesRead: marches ? { key, world: marches } : null, chronicleWorld, marches: [], ...o });
   const tick = ticker(at(A1, A1, A1, { chronicleRead: R[0], chronicle: log }));
-  say('28. NOT MENDED — MADE BY ROUND 5: worse than round 4 and than the code before the rounds, which tell nothing here (found by round 5\'s reader, on the real controller). The pin leaves this world and comes back before anything of the other world\'s chronicle is read (its first refresh fails): the same world under a new generation. Round 5 compares the worlds\' marks as they are written, generation and all: the chronicle the page holds — this world\'s own — is taken for another world\'s, and when it is read again every record of the viewer\'s province in it is news',
+  say('28. MENDED in round 6, on the owner\'s word (found by round 5\'s reader, on the real controller: MADE BY ROUND 5 — worse than round 4 and than the code before the rounds, which tell nothing here). The pin leaves this world and comes back before anything of the other world is read (its first refresh fails): the same world under a new generation. Round 5 compared the worlds\' marks as they are written, generation and all: the chronicle the page holds — this world\'s own — was taken for another world\'s, and when it was read again every record of the viewer\'s province in it was news (all four, the battles replayed)',
     'nothing: these four records were on the page before, in this very world',
     [['world A (generation 1): its four records of 2,0 are on the page, read before', tick(at(A1, A1, A1, { chronicleRead: R[1], chronicle: log }))],
       ['another world is pinned (generation 2): the list emptied; its refresh fails before it reads its chronicle', tick(at(A1, null, A1, { chronicleRead: R[1], chronicle: log }))],
@@ -383,6 +399,60 @@ const loose = (pipeline, dest, o = {}) => ({ entry: null, transit: { slot: 0, st
     'the new world\'s line in the list', [['world A: its record (a fight)', a], ['world B: its record of the same province and turn (nobody fought)', b]]);
   console.log(`  the list after both (pushFeed, as app.mjs tickFeed and clashTold call it): ${FEED.pushFeed(FEED.pushFeed([], a, 1000), b, 2000).map(x => `${x.id} "${x.text}"`).join('  |  ')}`);
 }
-console.log('\nAlso found by round 5\'s reader, not mended, and not shown by this file: controller.mjs `cq-outpost` writes the viewer\'s villages without the world they were read for (the two marks then both say the former world, and the stale line of case 26 is told as before); two looks with the list emptied, across a change of world, carry what was told of (`who` is null at both); a line of an exploration\'s result (`ex:`) is still made from the former world\'s chronicle; the page\'s refresh that is under way when the pin lands may read the new world\'s chronicle before the new world\'s villages (round 5 then tells nothing until the villages are read).');
+// ---- said by round 6's author (2026-11-22). 30: mended in round 6; 31: left as it was before the rounds.
+{ // 30, 31
+  const R = Array.from({ length: 5 }, reading), log = [clash(41, 1), clash(43, 0), clash(44, 2), clash(47, 0, 5, 1), clash(46, 1)];
+  const A1 = '1|localnet|programA|seasonA', B2 = '2|localnet|programB|seasonB', A3 = '3|localnet|programA|seasonA', key = 'localnet|programA|seasonA|wallet';
+  const villageB = { p: 5, q: 1, site: 2, tile: 30, state: 2, tier: 1, queue: [] };
+  const at = (holdingsWorld, marches, chronicleWorld, o) => state({ holdingsWorld, marchesRead: marches ? { key, world: marches } : null, chronicleWorld, marches: [], ...o });
+  /** The lines of marches and provinces (the village's own lines — one made, one lost — are another matter). */
+  const lines = items => items.filter(x => /^(cl|rs|rq):/.test(x.id));
+  for (const [where, o] of [['in the SAME province, 2,0 (round 5 MADE THIS WORSE: round 4 and the code before the rounds tell nothing; round 5 told all four again)', {}], ['in ANOTHER province, 5,1 (the code before the rounds and round 4 told the stale line of 5,1 and then all four again; round 5 all four)', { holdings: [villageB] }]]) {
+    const tick = ticker(at(A1, A1, A1, { chronicleRead: R[0], chronicle: log }));
+    say(`30. MENDED in round 6 (found by its author with the real controller while mending case 28). Away and back with the other world's villages read — ${where} — and its chronicle not: that reading is asked for and does not come (the chronicle the page held is forgotten when it begins, and the page takes no look without one). The other way to the same scene — the pin turns back before that reading is asked for, and this world's chronicle is read anew beside the other world's villages — is not run here: the notice test runs it, and feed-away-back.mjs (cases 2 and 3) on the real controller`,
+      'nothing until the new record: the four records of 2,0 were on the page before the page left this world',
+      [['world A (generation 1): its records are on the page, read before', lines(tick(at(A1, A1, A1, { chronicleRead: R[1], chronicle: log })))],
+        ['another world is pinned (generation 2): the list emptied', lines(tick(at(A1, null, A1, { chronicleRead: R[1], chronicle: log })))],
+        ['its villages are read, then its list; the chronicle of world A still held', [...lines(tick(at(B2, null, A1, { chronicleRead: R[1], chronicle: log, ...o }))), ...lines(tick(at(B2, B2, A1, { chronicleRead: R[1], chronicle: log, ...o })))]],
+        ['(its chronicle is asked for and does not come: no look) world A is pinned again (generation 3) and read anew', lines(tick(at(A3, A3, A3, { chronicleRead: R[2], chronicle: log })))],
+        ['the next reading has a new record of 2,0 (turn 48)', lines(tick(at(A3, A3, A3, { chronicleRead: R[3], chronicle: [...log, clash(48, 1)] })))],
+        ['the next reading', lines(tick(at(A3, A3, A3, { chronicleRead: R[4], chronicle: [...log, clash(48, 1)] })))]]);
+  }
+  const tick = ticker(at(A1, A1, A1, { chronicleRead: R[0], chronicle: log }));
+  say('31. NOT MENDED — the page\'s own, older than the rounds: away and back after the other world\'s chronicle WAS read. A world\'s records are news when its chronicle is read, so world A\'s old records are told again when the page is back (the code before the rounds and round 4 told all but the one of a province and turn that the other world had a record of too, and did not tell that record of the other world; since round 5 each is told)',
+    'nothing of world A a second time (the owner decides: it is the page\'s "the past of a world is news when the page comes to it")',
+    [['world A: its records are on the page, read before', lines(tick(at(A1, A1, A1, { chronicleRead: R[1], chronicle: log })))],
+      ['world B is pinned: the list emptied; its villages (in 2,0) and list read beside world A\'s chronicle', [...lines(tick(at(A1, null, A1, { chronicleRead: R[1], chronicle: log }))), ...lines(tick(at(B2, B2, A1, { chronicleRead: R[1], chronicle: log })))]],
+      ['world B\'s chronicle is read: one record of 2,0, turn 46', lines(tick(at(B2, B2, B2, { chronicleRead: R[2], chronicle: [clash(46, 2)] })))],
+      ['world A is pinned again: the list emptied; its villages and list read beside world B\'s chronicle', [...lines(tick(at(B2, null, B2, { chronicleRead: R[2], chronicle: [clash(46, 2)] }))), ...lines(tick(at(A3, A3, B2, { chronicleRead: R[2], chronicle: [clash(46, 2)] })))]],
+      ['world A\'s chronicle is read anew', lines(tick(at(A3, A3, A3, { chronicleRead: R[3], chronicle: log })))],
+      ['the next reading', lines(tick(at(A3, A3, A3, { chronicleRead: R[4], chronicle: log })))]]);
+}
+// ---- found in round 6 by its independent reader (2026-11-22), on the real controller. NOT mended.
+{ // 32, 33
+  const R = Array.from({ length: 4 }, reading), log = [clash(41, 1), clash(43, 0), clash(44, 2), clash(46, 1)];
+  const A1 = '1|localnet|programA|seasonA', B2 = '2|localnet|programB|seasonB', A3 = '3|localnet|programA|seasonA', key = 'localnet|programA|seasonA|wallet';
+  const at = (holdingsWorld, marches, chronicleWorld, o) => state({ holdingsWorld, marchesRead: marches ? { key, world: marches } : null, chronicleWorld, marches: [], ...o });
+  const lines = items => items.filter(x => /^(cl|rs|rq):/.test(x.id));
+  const done = march('resolved', { env: env(47, 1) });
+  const tick = ticker(at(A1, A1, A1, { chronicleRead: R[0], marches: [march('awaitingSeed')] }));
+  say('32. NOT MENDED (found by round 6\'s reader, on the real controller). A march of the viewer\'s into their own province fights in turn 47. Its turn\'s record is read while the march\'s own reading lags (the turn\'s file is not served yet): the record is HELD for the march\'s line. The page leaves its world and comes back (nothing of the other world read), and the file is served meanwhile. Round 3\'s doing — what is held, kept and told of is dropped when the list\'s mark changes, and back in the list the march is one "seen for the first time, resolved" —; rounds 3 and 4 and the file as it stands tell nothing at all. Round 5 told the record — as it told every record of the province again — by the mistake case 28 shows; the code before the rounds told the record as it was read (the reader\'s probe: this file cannot run it). Without leaving, every revision tells the fight once',
+    'one line of that fight — the march\'s, or the province\'s own',
+    [['world A: the record of turn 47 is read; the march is not resolved yet', lines(tick(at(A1, A1, A1, { chronicleRead: R[1], marches: [march('resolving')], chronicle: [clash(47, 1)] })))],
+      ['another world is pinned: the list emptied; nothing of it is read', lines(tick(at(A1, null, A1, { chronicleRead: R[1], chronicle: [clash(47, 1)] })))],
+      ['world A is pinned again: its villages and list read — the march resolved, summary 47/1 —, the chronicle as held', lines(tick(at(A3, A3, A1, { chronicleRead: R[1], marches: [done], chronicle: [clash(47, 1)] })))],
+      ['its chronicle is read anew', lines(tick(at(A3, A3, A3, { chronicleRead: R[2], marches: [done], chronicle: [clash(47, 1)] })))],
+      ['the next reading', lines(tick(at(A3, A3, A3, { chronicleRead: R[3], marches: [done], chronicle: [clash(47, 1)] })))]]);
+  // (a first look: the snapshot the ticker is made with — nothing is told at it)
+  const first = ticker(at(B2, null, A1, { chronicleRead: R[0], chronicle: log }));
+  say('33. NOT MENDED (found by round 6\'s reader, on the real controller; MADE BY ROUND 5 — round 4 tells nothing here, nor the code before the rounds by the reader\'s probe, the other world\'s village lying in the same province). The page\'s FIRST look falls under a chronicle of another world than its villages\': no wallet while world A was pinned (its chronicle is read all the same, and the page takes no look without a Citizen); world B is pinned, the wallet is connected and B\'s villages are read beside A\'s chronicle; the pin turns back. A first look under such a chronicle has seen nothing of the viewer\'s provinces, so at the first look at home every record of world A is news',
+    'nothing: these four records were in world A\'s chronicle before the page took its first look',
+    [['(the first look: world B\'s villages, in 2,0, beside world A\'s chronicle) world A is pinned again: its villages read', lines(first(at(A3, null, A1, { chronicleRead: R[0], chronicle: log })))],
+      ['its list is read', lines(first(at(A3, A3, A1, { chronicleRead: R[0], chronicle: log })))],
+      ['its chronicle is read anew', lines(first(at(A3, A3, A3, { chronicleRead: R[1], chronicle: log })))]]);
+}
+console.log('\nAlso seen by round 6\'s author with the real controller (feed-away-back.mjs, cases 7 and 8), as old as the page, not mended, and not shown by this file: a chronicle is read in up to four pages, and it is written page by page; when the page looks between two pages — it has just opened, or the chronicle was just forgotten (a change of world, or of herald) — the records of the LATER pages in the viewer\'s provinces are news at the next look, and are told, the battles replayed. The code before the rounds, round 4 and the file as it stands tell the same there; round 5 told the earlier pages\' records as well when the page was back in its world. How many pages a chronicle comes in is the herald\'s: the sample world serves 400 events a page (screens/liveworld.mjs) and the real herald 500 (herald server.rs EVENTS_PAGE), and the page starts 500 events behind the head — a sample world\'s chronicle is one page while its log has at most 400 events (the plain sample\'s had 13 when it was opened and 18 fifty seconds later: measured 2026-11-22); with the real herald the first page holds the whole of what the page starts from when the head it was given is the newest (read there, not run).');
+console.log('\nAlso found by round 6\'s reader, older than the rounds, not mended, and not shown by this file: a fight that the march\'s own line told of before the page left its world is told a second time, as the province\'s own and played again, when its record is first read after the return (what was told of is dropped with the list\'s mark; every revision the same); a march into a province where the viewer has no village, unresolved when the page leaves, gets no line in any revision; and — only if no look at all falls between leaving and the list being read again, which the page does not do: it draws after every pin — what is kept, held and told of is dropped although the world is the same, since the list\'s mark carries the pin\'s generation.');
+console.log('\nAlso found by round 5\'s reader, not mended, and not shown by this file: controller.mjs `cq-outpost` writes the viewer\'s villages without the world they were read for (the two marks then both say the former world, and the stale line of case 26 is told as before); two looks with the list emptied, across a change of world, carry what was told of (`who` is null at both); a line of an exploration\'s result (`ex:`) is still made from the former world\'s chronicle. (That reader also noted that the page\'s refresh under way when the pin lands may read the new world\'s chronicle before the new world\'s villages: nothing to mend — nothing is told until the villages are read —, and the notice test runs it since round 6.)');
 console.log('\nAlso found by round 4\'s reader, not mended in round 5 (the owner\'s word was for the change of world and for the sentences), and not shown by this file (it runs the notices\' module alone): a line with no tile is not placed "nowhere" — fx/stage.mjs playResult puts its mark on tile 0 of its province (as ever) —; the seal\'s line and the result\'s line (`rv:`, `st:`) never carry a tile; a line that says `again` is not played even when the first line\'s battle was not played either (the first had no tile, the camera does not follow); a wait that is not counted goes on for ever if the first reading of a chronicle never ends.');
 console.log('\nNot shown here (the page\'s, not this file\'s): the real herald, a tab the browser has really hidden and a page taken through a change of world were not run; the tile a line is placed on is hud/feed.mjs noticeTile (tested), which app.mjs feedTile calls; that the battle of a line that says `again` is not played a second time is fx/stage.mjs (run by the notice test).');

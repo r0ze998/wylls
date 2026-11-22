@@ -26,8 +26,19 @@
 //           list; and the new world may have a record of the village's province that is no march's.
 //           (Not drawn: no look between the two lists AND one host in both. The lists are then compared as ever —
 //           a host of one id is taken for one host —, which the rounds did not change.)
+// And what the fifth round's reader found (--no-back leaves it out):
+//   back    after the sequence has ended — everything served, read and told — the page leaves its world and comes
+//           back to it under a new generation of the pin, and the other world's chronicle is never read: nothing of
+//           the other world is read at all; or its villages are (in the same province, or in 5,1) and the pin turns
+//           back before its chronicle is asked for; or its villages are and its chronicle is asked for and does not
+//           come (the page then holds no chronicle, and takes no look, until the first world's is read anew). Back
+//           in the first world its villages, its list and its chronicle are read in the page's order — or the
+//           chronicle first, beside the other world's villages —, with looks in between; then a record of the
+//           viewer's province that is no march's may be read (turn 53). Not drawn with `world` in one sequence.
 // Still not drawn: a village that changes within one world; a march that leaves the list neither resolved nor
-// waiting; records of a province of the viewer's that are no march's, in a world that is not left.
+// waiting; records of a province of the viewer's that are no march's, in a world that is not left (but for `back`'s
+// one); a world left and come back to after the other world's chronicle WAS read (its records are then told again,
+// as before the rounds); a march still owed when the page leaves its world.
 //
 // Rules (per march; a march resolved when the page first saw it is not news and must have no line. Of a march of a
 // world that was left — what was owed of it is dropped with the world — "one" asks only that there be no second
@@ -52,18 +63,24 @@
 //         province — the march's, another host's, the province's own — carries `battle` without `again`
 //   told  a record of the new world that is no march's, of the village's province, with a fight: told once, as
 //         the province's own
+//   again (back) no line of a march or of a province after the page has left its world, until the end — but for
+//         the record read after the return: everything else was on the page, and told, before it left
+//   fresh (back) the record of the viewer's province read after the return is told once, as the province's own
 //
-//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--no-late] [--no-resend] [--no-lose] [--no-world] [--rev <git revision>]
+//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--no-late] [--no-resend] [--no-lose] [--no-world] [--no-back] [--rev <git revision>]
 //
-// --rev runs the same sequences against the file of an earlier revision, served in memory (no file is changed):
-// 18082d410 before the rounds, e912ac814 the first, 062468def the second, 1511bcf02 the third.
+// --rev runs sequences drawn the same way against the file of an earlier revision, served in memory (no file is
+// changed) — not the very same sequences: what is drawn at a look depends on what that revision's snapshot kept at
+// the look before (a march may leave the list, or be sent again, once the snapshot has it resolved or waiting), so
+// the counts of two revisions are not of one set of sequences. 18082d410 before the rounds, e912ac814 the first,
+// 062468def the second, 1511bcf02 the third, 1429d8142 the fourth, 38408efc9 the fifth.
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { setLang } from '../../../permutation-server/web/lang.mjs';
 
 const args = process.argv.slice(2), opt = (name, d) => (args.includes(name) ? args[args.indexOf(name) + 1] : d), on = name => !args.includes(`--no-${name}`);
 const RUNS = Number(opt('--runs', 40000)), OFF = args.includes('--off'), REV = opt('--rev', null);
-const DRAW = { late: on('late'), resend: on('resend'), lose: on('lose'), world: on('world') };
+const DRAW = { late: on('late'), resend: on('resend'), lose: on('lose'), world: on('world'), back: on('back') };
 const FEED = await import(`${pathToFileURL(path.resolve('permutation-server/web/frontier/hud/feed.mjs')).href}${REV ? `?rev=${REV}` : ''}`);
 setLang('ja');
 
@@ -73,7 +90,10 @@ const pick = (list, weights) => { let t = rnd() * weights.reduce((a, b) => a + b
 
 const VILLAGE = { p: 2, q: 0, site: 3, tile: 30, state: 2, tier: 1, queue: [] }, VILLAGE_B = { p: 5, q: 1, site: 2, tile: 30, state: 2, tier: 1, queue: [] };
 const HOME = { p: 2, q: 0, tile: 9 }, HOME2 = { p: 2, q: 0, tile: 12 }, AWAY = { p: 5, q: 1, tile: 7 };
-const KEY = 'cluster|program|season|wallet', WORLDS = ['1|cluster|program|season', '2|cluster|program|season'];
+// (a world's mark as the page writes it: the pin's generation, then the addresses — controller.mjs providerWorld.
+// Two worlds are two sets of addresses; BACK is the first world under the generation after the page came back to it)
+const KEY = 'cluster|program|season|wallet', WORLDS = ['1|cluster|programA|seasonA', '2|cluster|programB|seasonB'], BACK = '3|cluster|programA|seasonA';
+const addresses = mark => mark.replace(/^\d+\|/, '');
 const SKIP = 'passed over';
 const turnOf = m => `${m.dest.p},${m.dest.q},${m.turn}`;
 
@@ -115,7 +135,9 @@ function looked(m, i, calm) {
 const broken = new Map();
 const note = (rule, trace) => { const had = broken.get(rule); if (!had) broken.set(rule, { n: 1, trace }); else { had.n++; if (trace.length < had.trace.length) had.trace = trace; } };
 let lines = 0, blind = 0, set = 0;
-const drawn = { late: 0, resend: 0, lose: 0, world: 0 };
+const drawn = { late: 0, resend: 0, lose: 0, world: 0, back: 0 };
+/** The lines of marches and provinces at one look, as a trace shows them. */
+const shown = out => out.filter(x => /^(rs|rq|cl):/.test(x.id)).map(x => `${x.id}[${x.kind}${x.battle ? (x.again ? ',again' : ',played') : ''}${x.quiet ? ',quiet' : ''}]`).join(' ') || '-';
 
 for (let run = 0; run < RUNS; run++) {
   const sc = { marches: [], truth: new Map() };
@@ -142,8 +164,15 @@ for (let run = 0; run < RUNS; run++) {
     if (rnd() < 0.5 && other.key !== turnOf(n)) { sw.other = other; len = Math.max(len, other.from + 1); }
     drawn.world++;
   }
+  // (away and back, after the sequence: what of the other world is read, and how the first world is read again)
+  let bk = null;
+  if (DRAW.back && !sw && rnd() < 0.15) {
+    bk = { read: pick(['nothing', 'villages', 'failed'], [1, 1, 1]), village: rnd() < 0.5 ? VILLAGE_B : VILLAGE, more: rnd() < 0.5, emptied: rnd() < 0.5, early: rnd() < 0.4, listed: rnd() < 0.5, page: rnd() < 0.4,
+      fresh: rnd() < 0.6 ? { key: `${VILLAGE.p},${VILLAGE.q},53`, eng: pick([0, 1, 2], [1, 1, 1]) } : null };
+    drawn.back++;
+  }
   const chronicle = [], trace = [], staged = new Map(), own = new Map();
-  let R = { ok: true }, prev = null, lost = false;
+  let R = { ok: true }, prev = null, lost = false, threw = false;
   for (let i = 0; i < len + 4; i++) {
     const calm = i >= len, world = sw && i >= sw.at ? 1 : 0;
     // (a change of world: the list emptied; then the new list beside the former world's chronicle; then, that
@@ -184,9 +213,9 @@ for (let run = 0; run < RUNS; run++) {
     const FS = { nowBell: 49 + Math.floor(i / 3), chain: { now: () => 0 }, holdings: [hw ? sw.village : VILLAGE], holdingsWorld: WORLDS[hw], incoming: [], marchesRead: empty ? null : { key: KEY, world: WORLDS[world] },
       chronicleWorld: WORLDS[cw], chronicle: [...chronicle], chronicleRead: first ? undefined : R, marches: list };
     let out;
-    try { const snap = FEED.snapshot(FS, undefined, prev); out = prev ? FEED.diffFeed(prev, snap) : []; prev = snap; } catch (e) { note(`it threw: ${e.message}`, [...trace, `look ${i}`]); break; }
+    try { const snap = FEED.snapshot(FS, undefined, prev); out = prev ? FEED.diffFeed(prev, snap) : []; prev = snap; } catch (e) { note(`it threw: ${e.message}`, [...trace, `look ${i}`]); threw = true; break; }
     const phase = empty ? 'world 2 pinned, the list emptied' : stale ? 'world 2: its list, the chronicle of world 1' : first ? 'world 2: inside its chronicle\'s first reading' : `world ${world + 1}; reading ${reading}`;
-    trace.push(`look ${i}: ${list.map(x => `${x.entry.host}@${x.entry.arriveBell}:${x.facts.pipeline}${x.env ? `/summary ${x.env.province.resolveSummary.bell}=${x.env.province.resolveSummary.engagements}` : ''}${x.dest ? (Number.isInteger(x.dest.tile) ? '' : '/no tile') : '/no dest'}`).join('  ') || '(list empty)'}  [${phase}; records ${chronicle.map(x => `${x.key}=${x.record.engagements}`).join(' ') || 'none'}]  → ${out.filter(x => /^(rs|rq|cl):/.test(x.id)).map(x => `${x.id}[${x.kind}${x.battle ? (x.again ? ',again' : ',played') : ''}${x.quiet ? ',quiet' : ''}]`).join(' ') || '-'}`);
+    trace.push(`look ${i}: ${list.map(x => `${x.entry.host}@${x.entry.arriveBell}:${x.facts.pipeline}${x.env ? `/summary ${x.env.province.resolveSummary.bell}=${x.env.province.resolveSummary.engagements}` : ''}${x.dest ? (Number.isInteger(x.dest.tile) ? '' : '/no tile') : '/no dest'}`).join('  ') || '(list empty)'}  [${phase}; records ${chronicle.map(x => `${x.key}=${x.record.engagements}`).join(' ') || 'none'}]  → ${shown(out)}`);
     const ids = new Set();
     for (const x of out) {
       lines++;
@@ -213,6 +242,56 @@ for (let run = 0; run < RUNS; run++) {
     }
     // (--off, resend: a march may leave the list from the look after it was seen resolved, or began to wait, in the list)
     for (const m of sc.marches) { if (m.world !== world || m.gone) continue; const e = prev.marches.get(m.host); m.mayLeave = m.mayLeave || (e?.bell === m.turn && (e.pipeline === 'resolved' || !!e.wait)); }
+  }
+  // (away and back: the looks after the sequence. `h`: the villages and the world they were read for; `list`: the
+  // world the list was read for — none: emptied, not read —; `c`: the world of the chronicle the page holds)
+  if (bk && !threw) {
+    const W = WORLDS[0], B = WORLDS[1], away = bk.read === 'nothing' ? [VILLAGE, W] : [bk.village, B], home = [VILLAGE, BACK], early = bk.read === 'villages' && bk.early;
+    const steps = [{ phase: 'world 2 pinned, the list emptied', h: [VILLAGE, W], c: W }];
+    if (bk.read === 'nothing') { if (bk.more) steps.push({ phase: 'world 2: nothing of it is read', h: away, c: W }); }
+    else { steps.push({ phase: 'world 2: its villages read, beside the chronicle of world 1', h: away, c: W }); if (bk.more) steps.push({ phase: 'world 2: its list read as well', h: away, list: B, c: W }); }
+    // (world 1 is pinned again. `failed`: world 2's chronicle was asked for and did not come — the page holds
+    // none, and takes no look, until world 1's is read anew)
+    if (bk.read !== 'failed') {
+      if (bk.emptied) steps.push({ phase: 'world 1 pinned again, the list emptied', h: away, c: W });
+      if (early) {
+        // (the refresh that began under world 2 goes on to read world 1's chronicle anew, beside world 2's villages)
+        if (bk.page) steps.push({ phase: 'world 1\'s chronicle inside its reading, beside the villages of world 2', h: away, c: BACK, read: 'page' });
+        steps.push({ phase: 'world 1\'s chronicle read anew, beside the villages of world 2', h: away, c: BACK, read: 'new' });
+      } else {
+        steps.push({ phase: 'world 1\'s villages read, beside its chronicle as held', h: home, c: W });
+        if (bk.listed) steps.push({ phase: 'world 1\'s list read, beside its chronicle as held', h: home, list: BACK, c: W });
+      }
+    }
+    if (!early && bk.page) steps.push({ phase: 'world 1\'s chronicle inside its reading', h: home, list: bk.listed ? BACK : null, c: BACK, read: 'page' });
+    for (let k = 0; k < 3; k++) steps.push({ phase: `world 1 again; reading new${k && bk.fresh ? ', with the record of turn 53' : ''}`, h: home, list: BACK, c: BACK, read: 'new', fresh: k > 0 });
+    // (what was drawn is named with the rule, so that the counts are by what of the other world was read)
+    const how = bk.read === 'nothing' ? 'nothing of the other world read' : `the other world's villages read, in ${bk.village === VILLAGE ? 'the same province' : 'another province'}; its chronicle ${bk.read === 'failed' ? 'asked for and not served' : 'not asked for'}`;
+    let told = 0;
+    for (const [k, s] of steps.entries()) {
+      const i = len + 4 + k;
+      if (s.read === 'new') R = { ok: true };
+      if (s.fresh && bk.fresh && !chronicle.some(x => x.key === bk.fresh.key)) { const [p, q, bell] = bk.fresh.key.split(',').map(Number); chronicle.push({ key: bk.fresh.key, record: { name: 'CLASH', p, q, bell, engagements: bk.fresh.eng } }); }
+      // (the first world's marches are in its list again as they ended: resolved)
+      const list = s.list === BACK ? sc.marches.filter(m => m.world === 0 && !m.gone).map(m => looked(m, i, true)) : [];
+      const FS = { nowBell: 49 + Math.floor(i / 3), chain: { now: () => 0 }, holdings: [s.h[0]], holdingsWorld: s.h[1], incoming: [], marchesRead: s.list ? { key: KEY, world: s.list } : null,
+        chronicleWorld: s.c, chronicle: [...chronicle], chronicleRead: s.read === 'page' ? undefined : R, marches: list };
+      let out;
+      try { const snap = FEED.snapshot(FS, undefined, prev); out = FEED.diffFeed(prev, snap); prev = snap; } catch (e) { note(`it threw: ${e.message}`, [...trace, `look ${i}`]); break; }
+      trace.push(`look ${i}: ${list.length ? `${list.map(x => `${x.entry.host}@${x.entry.arriveBell}:${x.facts.pipeline}`).join('  ')}` : '(list empty)'}  [${s.phase}; villages ${s.h[0].p},${s.h[0].q}; records ${chronicle.map(x => `${x.key}=${x.record.engagements}`).join(' ') || 'none'}]  → ${shown(out)}`);
+      const ids = new Set();
+      for (const x of out) {
+        lines++;
+        if (ids.has(x.id)) note('id: two lines under one id at one look', trace.slice());
+        ids.add(x.id);
+        if (!/^(rs|rq|cl):/.test(x.id)) continue;
+        if (x.id.startsWith('cl:') && addresses(s.c) !== addresses(s.h[1])) note('stale: a line of a province is made from a chronicle of another world than the villages\'', trace.slice());
+        if (x.battle && !x.again) { const c = `back|${x.battle.p},${x.battle.q},${x.battle.bell}`; staged.set(c, (staged.get(c) ?? 0) + 1); }
+        if (bk.fresh && x.id === `cl:${bk.fresh.key}`) told++;
+        else note(`again: away and back (${how}), the page tells what was on it, and told, before it left`, trace.slice());
+      }
+    }
+    if (bk.fresh && told !== 1) note(`fresh: away and back (${how}), a record of the viewer's province read after the return is told ${told} times as the province's own`, trace.slice());
   }
   for (const [, n] of staged) if (n > 1) note(`once: the battle of one turn of one province is played ${n} times`, trace.slice());
   if (sw?.other?.read && sw.other.eng > 0 && own.get(`1|${sw.other.key}`) !== 1) note(`told: a record of the viewer's province that is no march's is told ${own.get(`1|${sw.other.key}`) ?? 0} times as the province's own`, trace.slice());

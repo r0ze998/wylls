@@ -1,0 +1,267 @@
+
+=== 1. Nothing of world B is read (/h/me fails there): A (generation 1) → B → A (generation 3). MENDED in round 6: round 5 told the four records of 2,0 again
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle none [generation 3 of A]
+  the first refresh in A again: the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   now: -
+  the refresh asks /h/me (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the next refresh in A (A has logged CLASH 2,0 turn 48): the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 2,0,t48=1 [of generation 3 of A]
+      r0: cl:2,0,48[battle,play]   |   r4: cl:2,0,48[battle,play]   |   r5: cl:2,0,48[battle,play]   |   now: cl:2,0,48[battle,play]
+
+=== 2. World B's villages are read — in the SAME province, 2,0 — and the pin turns back to A inside that refresh's refreshConquest (a season with keeps), before B's chronicle is asked for. MENDED in round 6: round 5 told the four records again
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshConquest asks the control file
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshConquest asks the control file
+   villages 2,0 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world A is pinned (generation 3); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle none [generation 3 of A]
+  the refresh that began under B (A was pinned again inside its refreshConquest): the refresh has ended
+   villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   now: -
+  refreshConquest asks the control file
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the next refresh in A (A has logged CLASH 2,0 turn 48): the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 2,0,t48=1 [of generation 3 of A]
+      r0: cl:2,0,48[battle,play]   |   r4: cl:2,0,48[battle,play]   |   r5: cl:2,0,48[battle,play]   |   now: cl:2,0,48[battle,play]
+
+=== 3. As 2, world B's village in ANOTHER province, 5,1. MENDED in round 6: before the rounds and in round 4 the stale line of 5,1 and then the four records again; in round 5 the four records
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshConquest asks the control file
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 5,1
+   villages 5,1 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: cl:5,1,47[march,quiet]   |   r4: cl:5,1,47[march,quiet]   |   r5: -   |   now: -
+  refreshConquest asks the control file
+   villages 5,1 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world A is pinned (generation 3); adoptPinnedWorld forgot the former world's reads
+   villages 5,1 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 5,1 [read for generation 2 of B] · list emptied, not read · chronicle none [generation 3 of A]
+  the refresh that began under B (A was pinned again inside its refreshConquest): the refresh has ended
+   villages 5,1 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   r4: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   now: -
+  refreshConquest asks the control file
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the next refresh in A (A has logged CLASH 2,0 turn 48): the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 2,0,t48=1 [of generation 3 of A]
+      r0: cl:2,0,48[battle,play]   |   r4: cl:2,0,48[battle,play]   |   r5: cl:2,0,48[battle,play]   |   now: cl:2,0,48[battle,play]
+
+=== 4. World B's villages are read — in the SAME province — and its chronicle is asked for and not served: the chronicle the page held is forgotten when that reading begins, and the page takes no look without one. MENDED in round 6: round 5 told the four records again
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves B)
+   (no look: no chronicle)  villages 2,0 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle none [generation 2 of B]
+  world A is pinned (generation 3); adoptPinnedWorld forgot the former world's reads
+   (no look: no chronicle)  villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle none [generation 2 of B]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle none [generation 2 of B]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle none [generation 3 of A]
+  the first refresh in A again: the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   now: -
+  the refresh asks /h/me (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the next refresh in A (A has logged CLASH 2,0 turn 48): the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 2,0,t48=1 [of generation 3 of A]
+      r0: cl:2,0,48[battle,play]   |   r4: cl:2,0,48[battle,play]   |   r5: cl:2,0,48[battle,play]   |   now: cl:2,0,48[battle,play]
+
+=== 5. As 4, world B's village in ANOTHER province, 5,1. MENDED in round 6
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 5,1
+   villages 5,1 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: cl:5,1,47[march,quiet]   |   r4: cl:5,1,47[march,quiet]   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves B)
+   (no look: no chronicle)  villages 5,1 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle none [generation 2 of B]
+  world A is pinned (generation 3); adoptPinnedWorld forgot the former world's reads
+   (no look: no chronicle)  villages 5,1 [read for generation 2 of B] · list emptied, not read · chronicle none [generation 2 of B]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle none [generation 2 of B]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle none [generation 3 of A]
+  the first refresh in A again: the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   r4: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   now: -
+  the refresh asks /h/me (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the next refresh in A (A has logged CLASH 2,0 turn 48): the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 2,0,t48=1 [of generation 3 of A]
+      r0: cl:2,0,48[battle,play]   |   r4: cl:2,0,48[battle,play]   |   r5: cl:2,0,48[battle,play]   |   now: cl:2,0,48[battle,play]
+
+=== 6. World B is read whole (its village in the SAME province), then A is pinned again. NOT MENDED, the page's own: a world's records are news when its chronicle is read, and world A's are told again
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves B)
+   (no look: no chronicle)  villages 2,0 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle none [generation 2 of B]
+  a refresh in B: the refresh has ended
+   villages 2,0 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle 2,0,t46=2 [of generation 2 of B]
+      r0: -   |   r4: -   |   r5: cl:2,0,46[battle,play]   |   now: cl:2,0,46[battle,play]
+  the refresh asks /h/me (the herald serves B)
+   villages 2,0 [read for generation 2 of B] · list read [for generation 2 of B] · chronicle 2,0,t46=2 [of generation 2 of B]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world A is pinned (generation 3); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 2 of B] · list emptied, not read · chronicle 2,0,t46=2 [of generation 2 of B]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle 2,0,t46=2 [of generation 2 of B]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle none [generation 3 of A]
+  the first refresh in A again: the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play]   |   r4: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play]   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]   |   now: cl:2,0,41[battle,play] cl:2,0,43[march,quiet] cl:2,0,44[battle,play] cl:2,0,46[battle,play]
+  the refresh asks /h/me (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the next refresh in A (A has logged CLASH 2,0 turn 48): the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 2,0,t48=1 [of generation 3 of A]
+      r0: cl:2,0,48[battle,play]   |   r4: cl:2,0,48[battle,play]   |   r5: cl:2,0,48[battle,play]   |   now: cl:2,0,48[battle,play]
+
+=== 7. One world, the page just opened: its chronicle is served in pages of two records, and the page looks between them. NOT MENDED, as old as the page: the records of the later pages are news
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  refreshChronicle asks the events after 2 (the herald serves A)
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 [of generation 1 of A] (inside its reading)
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 4 (the herald serves A)
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 [of generation 1 of A] (inside its reading)
+      r0: cl:2,0,44[battle,play]   |   r4: cl:2,0,44[battle,play]   |   r5: cl:2,0,44[battle,play]   |   now: cl:2,0,44[battle,play]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: cl:2,0,46[battle,play]   |   r4: cl:2,0,46[battle,play]   |   r5: cl:2,0,46[battle,play]   |   now: cl:2,0,46[battle,play]
+  the refresh asks /h/me (the herald serves A)
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+
+=== 8. As 1, and back in A its chronicle is served in pages of two records: the later pages' records are news, as in 7 (round 5 told the first page's as well)
+  world A is pinned (generation 1); adoptPinnedWorld forgot nothing
+   (no look: no Citizen)  villages - [read for none] · list emptied, not read · chronicle none [none]
+  the refresh asks the province 2,0
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle none [none]
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle none [generation 1 of A]
+  a refresh in A: the refresh has ended
+   villages 2,0 [read for generation 1 of A] · list read [for generation 1 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  world B is pinned (generation 2); adoptPinnedWorld forgot the former world's reads
+   villages 2,0 [read for generation 1 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  the refresh asks the province 2,0
+   villages 2,0 [read for generation 3 of A] · list emptied, not read · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 1 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
+  refreshChronicle asks the events after 0 (the herald serves A)
+   (no look: no chronicle)  villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle none [generation 3 of A]
+  refreshChronicle asks the events after 2 (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 [of generation 3 of A] (inside its reading)
+      r0: -   |   r4: -   |   r5: cl:2,0,41[battle,play] cl:2,0,43[march,quiet]   |   now: -
+  refreshChronicle asks the events after 4 (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 [of generation 3 of A] (inside its reading)
+      r0: cl:2,0,44[battle,play]   |   r4: cl:2,0,44[battle,play]   |   r5: cl:2,0,44[battle,play]   |   now: cl:2,0,44[battle,play]
+  the first refresh in A again: the refresh has ended
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: cl:2,0,46[battle,play]   |   r4: cl:2,0,46[battle,play]   |   r5: cl:2,0,46[battle,play]   |   now: cl:2,0,46[battle,play]
+  the refresh asks /h/me (the herald serves A)
+   villages 2,0 [read for generation 3 of A] · list read [for generation 3 of A] · chronicle 2,0,t41=1 2,0,t43=0 2,0,t44=2 5,1,t47=0 2,0,t46=1 [of generation 3 of A]
+      r0: -   |   r4: -   |   r5: -   |   now: -
