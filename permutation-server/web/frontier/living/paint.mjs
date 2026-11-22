@@ -13,7 +13,7 @@ import { L, fmtNum } from '../../lang.mjs';
 import { BUILDINGS, FACTION_COLORS, RESOURCES, RESOURCE_ORDER, UNITS, factionName, unitCount } from '../fi18n.mjs';
 import { UNIT_ORDER, buildItemOf } from '../fland.mjs';
 import { troopsOf } from '../fmarch.mjs';
-import { pathAt, smoothPath, waxSeal } from '../fx/draw.mjs';
+import { pathAt, smoothPath } from '../fx/draw.mjs';
 import { span } from '../hud/hud.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { marcherTop } from '../map/marcher.mjs';
@@ -22,14 +22,16 @@ import { scaffoldAt, villageName, villagePlace } from '../map/plates.mjs';
 import { S1_WORDS } from '../map/s1marks.mjs';
 import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { rowScale, standing } from '../map/tilt.mjs';
-import { activityText } from '../people/activity.mjs';
 import { PEOPLE_MIN_R, PEOPLE_FULL_R, zoomBoost } from '../people/crowds.mjs';
 import { MINI_KINDS, paintMini } from '../people/minis.mjs';
 import { characterBody } from '../people/onboard.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FORGE_WARN, forgeAt, paintForge, warnSign } from './forge.mjs';
 import { gateOf } from './moments.mjs';
+import { RING_LAP, WAIT_RING, clearOf, ringHalves } from './rings.mjs';
 import { reserveSaid } from './room.mjs';
+import { SEAL_LIFT, paintSeal, tone } from './seal.mjs';
+import { dueLine, landedLine, roadLine, waitLine } from './words.mjs';
 
 /** A worker stands this far to the right of its scaffold and this far in front of it (shares of the scaffold's size), and is this tall (shares of a host's token). */
 // (dx 0.36: close by the scaffold's outer pole. At 0.6 he stood where the next plot of the queue is staked, with that
@@ -102,20 +104,22 @@ export const THREAT_SIGN = Object.freeze({ dx: 0.52, dy: 0.1, r: 0.15, tag: 0.8 
 /** At most this many kinds of the reserve stand as figures (the largest first); each is this tall (shares of a host's token). */
 export const RESERVE = Object.freeze({ kinds: 3, height: 0.74 });
 /**
- * Another nation's seal on the board: the page's own wax seal (fx/draw.mjs waxSeal — the one that comes down on a
- * march when it is sealed and breaks open on its arrival) pressed on the map over the place the host left. It lies
- * where the page breaks a seal open (fx/pieces.mjs unseal: `lift` hex radii above the tile's middle), so the seal
- * that waits is the seal that breaks. `rest`, `due`: how large it is across, screen px, on the road and with its
- * turn come; `ring`: the ring round a seal whose turn has come, of the seal's radius; `rim`: its thin rim in its
- * nation's colour, screen px; `apart`: between two seals of one place, screen px.
+ * Another nation's seal on the board: a wax seal in that nation's own wax, its sigil pressed in it (living/seal.mjs
+ * paintSeal), on the map over the place the host left. It lies as high over the tile's middle as the page's own
+ * seal does when it breaks (`lift` hex radii: fx/pieces.mjs unseal), and it breaks there itself, as it lay
+ * (living/moments.mjs): the seal that waits is the seal that breaks. `rest`, `due`: how large it is across, screen
+ * px, on the road and with its turn come; `ring`: the ring round a seal whose turn has come, of the seal's radius;
+ * `apart`: between two seals of one place, screen px.
+ * (Until 2026-11-22 it was the page's own red seal with a thin rim of the nation's colour, `rim`: every nation's
+ * seal was the same red, the viewer's own too — the independent review of 2026-11-21, its first point.)
  */
-export const SEAL = Object.freeze({ lift: 0.55, rest: 20, due: 27, ring: 1.62, rim: 1.6, apart: 38 });
+export const SEAL = Object.freeze({ lift: SEAL_LIFT, rest: 20, due: 27, ring: 1.62, apart: 38 });
 /** The ring round the viewer's own seal on the tile it has arrived on, screen px: its radius, and how far it swells with each beat once it is whole. */
 export const AWAIT = Object.freeze({ r: 19, swell: 3.5 });
 /**
  * Another nation's host that has arrived, its arrival turn not yet decided: its seal lies OPENED on the tile it
- * arrived on — the page's own wax seal in its two halves (fx/draw.mjs waxSeal `split`: as it falls apart when the
- * page breaks one) — with the ring of its wait round it, in its nation's colour. `r`: the seal's radius, screen px;
+ * arrived on — that nation's wax seal in its two halves (living/seal.mjs paintSeal `split`: as it fell apart when
+ * it broke) — with the ring of its wait round it, in its nation's colour. `r`: the seal's radius, screen px;
  * `split`: how far its halves lie apart (of the painter's own measure); `ring`: the ring's radius, of the seal's;
  * `lift`: how far above the tile's middle it lies, `aside`: how far to the side of it when something of the
  * viewer's own is on that tile (hex radii).
@@ -189,10 +193,11 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   const still = st.mode !== 'full';
   let n = 0;
-  // another nation's seals, over the place its host left. On the road a seal lies still. Its turn come, it stirs — a
-  // slow breath, and a shiver now and then, as the page's own seal shivers before it breaks — and the ring round it
-  // fills with the turn that opens it at the latest (the round that ends the turn opens what its owner did not:
-  // clock.mjs). The ring and the seal's rim are in the nation's colour: whose seal it is can be read without its line
+  // another nation's seals, over the place its host left: each in its nation's own wax, with that nation's sigil
+  // (living/seal.mjs) — whose seal it is can be read without its line. On the road a seal lies still. Its turn come,
+  // it stirs — a slow breath, and a shiver now and then, as the page's own seal shivers before it breaks — and the
+  // ring round it, in the same colour, fills with the turn that opens it at the latest (the round that ends the turn
+  // opens what its owner did not: clock.mjs)
   const slots = sealSlots(cast);
   for (const a of cast) {
     if (a.kind !== 'seal') continue;
@@ -216,16 +221,13 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
         ctx.beginPath(); ctx.arc(s.x, s.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
       }
     }
-    // (its rim: a thin line of its nation's colour round the wax, over a dark one — the wax is the same red for all)
-    const r = s.r * (1 + 0.035 * breath);
-    ctx.strokeStyle = 'rgba(20,14,6,.7)'; ctx.lineWidth = (SEAL.rim + 2.2) * k;
-    ctx.beginPath(); ctx.arc(s.x, s.y, r + SEAL.rim * 0.5 * k, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = colour; ctx.lineWidth = SEAL.rim * k;
-    ctx.beginPath(); ctx.arc(s.x, s.y, r + SEAL.rim * 0.5 * k, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
-    waxSeal(ctx, s.x, s.y, r, { sx: 1 + 0.07 * shiver, sy: 1 });
-    // (`tx`, `ty`: the ground point under it — where it breaks when it is opened, living/moments.mjs)
-    drawn?.push({ id: a.id, part: 'seal', due: s.due, x: s.x, y: s.y, tx: s.x, ty: s.tile.y });
+    // (the wax is the nation's own: no rim of its colour is drawn round it any more — living/seal.mjs says why)
+    const r = s.r * (1 + 0.035 * breath);
+    paintSeal(ctx, s.x, s.y, r, { faction: a.faction, sx: 1 + 0.07 * shiver, sy: 1, px: k });
+    // (`tx`, `ty`: the ground point under it — where it breaks when it is opened, living/moments.mjs; `r`: how large
+    // it lay, screen px — it breaks from that size; `wax`: the nation whose wax it is, null for none)
+    drawn?.push({ id: a.id, part: 'seal', due: s.due, x: s.x, y: s.y, tx: s.x, ty: s.tile.y, r: s.r / k, wax: Number.isInteger(a.faction) ? a.faction : null });
     // (a seal asks for no frames of its own: one that stirs moves with the frames the land's idle life already has —
     // some six a second, fx/idle.mjs —, which is enough for a breath and makes of its shiver a start now and then)
   }
@@ -249,8 +251,8 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
       ctx.beginPath(); ctx.arc(s.x, s.y, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
     }
     ctx.restore();
-    waxSeal(ctx, s.x, s.y, s.r, { split: LANDED.split });
-    drawn?.push({ id: a.id, part: 'landed', x: s.x, y: s.y, share });
+    paintSeal(ctx, s.x, s.y, s.r, { faction: a.faction, split: LANDED.split, px: k });
+    drawn?.push({ id: a.id, part: 'landed', x: s.x, y: s.y, share, wax: Number.isInteger(a.faction) ? a.faction : null });
   }
   // the viewer's own march that has arrived and is still sealed. The map itself has its seal on that tile — at the
   // far end of the march's ribbon, under its marker (map/hostmarks.mjs paintSealedMarch) — and says 「到着 · 開封を
@@ -344,12 +346,100 @@ export function paintStanding(ctx, st, cast, { standAt = () => null, drawn = nul
 }
 
 /**
- * What lies on the ground under the cast's figures, in the map's world space (the effects engine's `ground` pass:
- * under everything that stands): the ring of a host that is forming, which fills through the turn before it stands.
- * `tokens`: the map's own host tokens of this frame (`map.art.tokens`: where the host's figure stands). Returns how
- * many marks were drawn.
+ * Where the ring of the viewer's own host that waits lies (a `pending` actor): `{cx, cy, rx, ry, share, x, y}`, world
+ * px — round the host's own figure where the map draws it (`tokens`: `map.art.tokens`), else round the middle of
+ * its tile; `x`, `y` the ground point the host stands on. Null for a place the board does not have.
  */
-export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = {}) {
+export function waitRingOf(actor, tokens = []) {
+  const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(String(actor?.id ?? '').slice('pending:'.length))), p = tok ?? placePoint(actor?.place);
+  if (!p) return null;
+  const rx = (tok?.size ?? RADIUS * 0.66) * WAIT_RING.reach;
+  return { cx: p.x, cy: p.y + RADIUS * 0.02, rx, ry: rx * FLATTEN, share: Math.max(0, Math.min(1, actor.share ?? 0)), x: p.x, y: p.y };
+}
+/** How bright the ring of a wait is now, 0..1: whole, it beats slowly (with motion reduced it stands). */
+const waitBeat = (ring, st) => (ring.share >= 1 && st.mode === 'full' ? 0.5 + 0.5 * Math.sin(st.t * 2.6) : 1);
+/**
+ * One half of the ring of a wait (living/rings.mjs ringHalves: 'back' the far half, 'front' the near one). What is
+ * still to come: a dashed dark track, as round the other rings of a wait. What is over: the viewer's own gold on a
+ * dark keyline (palette.mjs YOURS_MARK; living/rings.mjs WAIT_RING says why without that mark's ivory core). Every
+ * line of it is opaque — the far half runs on a little under the near one (`RING_LAP`), and where two lines of one
+ * colour lie on each other nothing shows —, so the beat of a whole ring is a change of its gold's tone, not of its
+ * opacity.
+ * (Until 2026-11-22: one pale line in the cream of the page's own ring round an own host's base, painted with the
+ * ground and so under the figures — the independent review of 2026-11-21, its fifth point.)
+ */
+function strokeWait(ctx, ring, half, k, beat = 1, seen = null) {
+  const all = ringHalves(ring.share), arcs = all[half], lap = half === 'back' ? RING_LAP : 0;
+  // (a point of the ring: in the ground's own plane, or — `seen` — where the tilted board shows it on a flat canvas)
+  const at = a => { const x = ring.cx + Math.cos(a) * ring.rx, y = ring.cy + Math.sin(a) * ring.ry; return seen ? seen(x, y) : { x, y }; };
+  const arc = (a0, a1) => {
+    ctx.beginPath();
+    if (!seen) ctx.ellipse?.(ring.cx, ring.cy, ring.rx, ring.ry, 0, a0, a1);
+    else { const steps = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 0.09)); for (let i = 0; i <= steps; i++) { const p = at(a0 + ((a1 - a0) * i) / steps); if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); } }
+    ctx.stroke();
+  };
+  // (the far half's two quarters each run on a little into the near half, where they are painted over — at the
+  // right-hand point no farther than the filling has got)
+  const reach = all.head ? all.head.at : Infinity;
+  const lapped = ([a0, a1]) => [Math.abs(a0 - Math.PI) < 1e-6 ? a0 - lap : a0, Math.abs(a1) < 1e-6 ? a1 + Math.min(lap, Math.max(0, reach)) : a1];
+  const lines = [[YOURS.key, WAIT_RING.key], [tone(YOURS.gold, -0.34 * (1 - beat)), WAIT_RING.gold]];
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'butt'; ctx.setLineDash?.([WAIT_RING.dash * k, WAIT_RING.dash * k]);
+  ctx.strokeStyle = 'rgba(20,14,6,.5)'; ctx.lineWidth = WAIT_RING.track * k;
+  for (const t of arcs.track) arc(t[0], t[1]);
+  ctx.setLineDash?.([]);
+  for (const [colour, w] of lines) {
+    ctx.strokeStyle = colour; ctx.lineWidth = w * k;
+    for (const d of arcs.done) { const [a0, a1] = lapped(d); arc(a0, a1); }
+    // (where the filling has got to: a round end, in the half that point lies in)
+    if (all.head?.half === half) { const p = at(all.head.at); ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(p.x, p.y, (w / 2) * k, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+}
+/**
+ * The near half of the ring of each of the viewer's own hosts that wait, painted AFTER the figures, so that it
+ * passes in front of the host it goes round. The figures stand on the ground canvas, which the tilt lays down;
+ * what is painted after them is painted on the flat canvas over the board (the map's label canvas: living/index.mjs
+ * paints this in its label pass). So the half is drawn there as the tilted board shows it: `seen(x, y)` gives where
+ * a world point is seen on that canvas, `rowAt(x, y)` how large its row is seen (map/tilt.mjs toBox, scaleAt), `k`
+ * one screen px in that canvas's units — a line is as wide as the far half's is seen in its row. That canvas is
+ * the one the map's words are on, and they are on it already: `under`, the boxes of those words there (`[{x, y,
+ * w, h}]`, that canvas's units), are left out of what is painted — the ring lies on the ground, and a village's
+ * name plate stands over it, not under it. `st`: `{t, mode, zoom, view, size}` of the picture the far halves were
+ * painted in. Returns how many were painted.
+ */
+export function paintWaitFront(ctx, st, cast, { tokens = [], drawn = null, seen = null, rowAt = () => 1, k = st.px, under = [] } = {}) {
+  if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
+  let n = 0;
+  for (const a of cast) {
+    if (a.kind !== 'pending') continue;
+    const ring = waitRingOf(a, tokens);
+    if (!ring || !inView(st, ring.x, ring.y, RADIUS * 2)) continue;
+    const kk = k * (rowAt(ring.cx, ring.cy) || 1), at = (x, y) => (seen ? seen(x, y) : { x, y });
+    // (where the near half lies on that canvas: between its right-hand, nearest and left-hand points, and a line's width more)
+    const ends = [at(ring.cx + ring.rx, ring.cy), at(ring.cx, ring.cy + ring.ry), at(ring.cx - ring.rx, ring.cy)], m = WAIT_RING.key * kk;
+    const x0 = Math.min(...ends.map(p => p.x)) - m, x1 = Math.max(...ends.map(p => p.x)) + m, y0 = Math.min(...ends.map(p => p.y)) - m, y1 = Math.max(...ends.map(p => p.y)) + m;
+    const pieces = clearOf({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, under);
+    if (pieces.length) {
+      ctx.save();
+      if (under?.length && ctx.clip) { ctx.beginPath(); for (const p of pieces) ctx.rect?.(p.x, p.y, p.w, p.h); ctx.clip(); }
+      strokeWait(ctx, ring, 'front', kk, waitBeat(ring, st), seen);
+      ctx.restore();
+    }
+    drawn?.push({ id: a.id, part: 'wait:front', share: ring.share, ...(pieces.length ? {} : { hidden: true }) });
+    n++;
+  }
+  return n;
+}
+
+/**
+ * What lies on the ground under the cast's figures, in the map's world space (the effects engine's `ground` pass:
+ * under everything that stands): the ring of a host that is forming, which fills through the turn before it stands;
+ * the far half of the ring of a host that waits (`front`: its near half too — see there). `tokens`: the map's own
+ * host tokens of this frame (`map.art.tokens`: where the host's figure stands). Returns how many marks were drawn.
+ */
+export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null, front = true } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   let n = 0;
   // the yard the reserve stands in: trodden earth under its row (they wait here; a host on the board has a ring and a flag)
@@ -407,31 +497,22 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
     drawn?.push({ id: a.id, part: 'ring', share: a.share });
     n++;
   }
-  // the viewer's own host that has arrived and is open: under it the ring of its wait, as a forming host has one.
+  // the viewer's own host that has arrived and is open: round it the ring of its wait, in the viewer's own gold.
   // It fills from the start of the turn it arrived in to the earliest moment the clashes of that turn can be
   // decided (living/facts.mjs `waitShare`: the turn's end, the season's reveal window, the draw's margin — with a
   // window of one turn, a minute into the turn after next); whole, it beats slowly until the pipeline says they are
-  // (nothing here says that anyone fights: a fight is told by its own record, when it comes)
+  // (nothing here says that anyone fights: a fight is told by its own record, when it comes).
+  // Here, with the ground, its far half — behind the host — is painted; its near half is painted after the figures
+  // (`paintWaitFront`, from the label pass), so that the ring goes round the host and is not under it: living/rings.mjs.
+  // `front: true` paints the near half here too (a picture in which the label pass does not run)
   for (const a of cast) {
     if (a.kind !== 'pending') continue;
-    const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(a.id.slice('pending:'.length))), p = tok ?? placePoint(a.place);
-    if (!p || !inView(st, p.x, p.y, RADIUS * 2)) continue;
-    const k = st.px, rx = (tok?.size ?? RADIUS * 0.66) * 0.62, ry = rx * FLATTEN, cx = p.x, cy = p.y + RADIUS * 0.02, share = Math.max(0, Math.min(1, a.share ?? 0));
-    const beat = share >= 1 && st.mode === 'full' ? 0.55 + 0.45 * Math.sin(st.t * 2.6) : 1;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(243,213,138,.34)'; ctx.lineWidth = 2.2 * k; ctx.setLineDash?.([4 * k, 4 * k]);
-    ctx.beginPath(); ctx.ellipse?.(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash?.([]);
-    if (share > 0.005) {
-      ctx.strokeStyle = 'rgba(14,22,20,.55)'; ctx.lineWidth = 5 * k;
-      ctx.beginPath(); ctx.ellipse?.(cx, cy, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
-      ctx.globalAlpha = beat;
-      ctx.strokeStyle = '#f3d58a'; ctx.lineWidth = 2.8 * k;
-      ctx.beginPath(); ctx.ellipse?.(cx, cy, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); ctx.stroke();
-    }
-    ctx.restore();
-    drawn?.push({ id: a.id, part: 'wait', share, stage: a.stage });
+    const ring = waitRingOf(a, tokens);
+    if (!ring || !inView(st, ring.x, ring.y, RADIUS * 2)) continue;
+    const beat = waitBeat(ring, st);
+    strokeWait(ctx, ring, 'back', st.px, beat);
+    if (front) strokeWait(ctx, ring, 'front', st.px, beat);
+    drawn?.push({ id: a.id, part: 'wait', share: ring.share, stage: a.stage, rx: ring.rx / st.px, front: !!front });
     n++;
   }
   // a caravan's road: the way it has come in ink, the way ahead dashed in its owner's colour, a tick where it stands
@@ -482,43 +563,36 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
 
 /** The name of what a build actor is building, in the page's language ('' for what has no name of its own here). */
 export const buildName = a => BUILDINGS[buildItemOf(a.item)?.resource] ?? '';
+/** What the lines' words are made with: the page's own translator and its numbers (living/words.mjs takes them, and reads no module of the page itself). */
+const SAY = Object.freeze({ L, num: fmtNum });
+/** Whose host an actor is, by its nation's name, and how many troops set out (the record's public mass; 0 where it says none). */
+const whoOf = a => (a.faction >= 0 && a.faction < 6 ? factionName(a.faction) : null), massOf = a => troopsOf(a.troops ?? 0);
 /**
- * A seal's line. On the road: the page's own sentence for a host whose destination is sealed (people/activity.mjs:
- * 「シンダーの軍勢 900 — ターン 47 に到着（行き先は封印中）」). Its turn come (`due`): it has arrived, and waits to be
- * opened — 「シンダーの軍勢 900 — 到着 · 開封待ち（行き先は封印中）」: the same words, and still no word of where.
+ * A seal's line (living/words.mjs). On the road: whose host, how many, the turn it arrives in, and that its
+ * destination is sealed. Its turn come (`due`): it has arrived, and waits to be opened; still no word of where.
+ * (Until 2026-11-22 these were the page's own sentence for a host on the road, people/activity.mjs, and one made
+ * like it: half as long again — the independent review of 2026-11-21, its fourth point.)
  */
 export function sealText(a) {
-  if (!a.due) return activityText({ kind: 'depart', faction: a.faction ?? 6, until: a.arriveBell, host: a.evidence?.host ?? null, n: a.troops }, null);
-  const who = a.faction >= 0 && a.faction < 6 ? factionName(a.faction) : null, n = troopsOf(a.troops ?? 0);
-  if (n <= 0) return who ? L`${who}の軍勢 — 到着 · 開封待ち（行き先は封印中）` : L`軍勢 — 到着 · 開封待ち（行き先は封印中）`;
-  return who ? L`${who}の軍勢 ${fmtNum(n)} — 到着 · 開封待ち（行き先は封印中）` : L`軍勢 ${fmtNum(n)} — 到着 · 開封待ち（行き先は封印中）`;
+  return a.due ? dueLine(SAY, { who: whoOf(a), n: massOf(a) }) : roadLine(SAY, { who: whoOf(a), n: massOf(a), turn: Number.isInteger(a.arriveBell) ? a.arriveBell : null });
 }
 /**
- * The line of the viewer's own host that has arrived, is open and waits. The stage its arrival turn's pipeline is
- * at, in the page's own words for it (screens/bell.mjs: 開封待ち, 開封中, 決着待ち, 決着中), and — until the draw is at
- * hand — the earliest turn its clashes can be decided in: 「決着は早くてもターン 49」 in the turn it arrived in,
- * 「開封中 · 決着は早くてもターン 49」 in the next. (A first line said 「決着はターン 47 の終わり」: the rules take the
- * turn's seals for a whole reveal window after the turn has ended, and decide a minute into turn 49 — it promised
- * the outcome a turn too soon. Seen on the sample world, 2026-11-21.) `bell`: the turn now — the earliest turn is
- * not said once it has come. Where the page does not hold the season's figures: only that it is not in this turn.
- */
-/**
- * The line of another nation's host that has arrived and waits: whose it is, how many set out, that it has arrived —
- * the page's own words for a host on the road, without the seal (「シンダーの軍勢 200 — 到着」) — and, until that turn
- * has come, the earliest turn its arrival turn's clashes can be decided in (「… · 決着は早くてもターン 46」).
+ * The line of another nation's host that has arrived and waits: whose it is, how many set out, that it has arrived,
+ * and — until that turn has come — the earliest turn its arrival turn's clashes can be decided in. `bell`: the turn now.
  */
 export function landedText(a, bell = null) {
-  const who = a.faction >= 0 && a.faction < 6 ? factionName(a.faction) : null, n = troopsOf(a.troops ?? 0);
-  const base = n > 0 ? (who ? L`${who}の軍勢 ${fmtNum(n)} — 到着` : L`軍勢 ${fmtNum(n)} — 到着`) : who ? L`${who}の軍勢 — 到着` : L`軍勢 — 到着`;
-  const soonest = Number.isInteger(a.earliest) && !(Number.isInteger(bell) && bell >= a.earliest) ? L`決着は早くてもターン ${fmtNum(a.earliest)}` : '';
-  return [base, soonest].filter(Boolean).join(' · ');
+  return landedLine(SAY, { who: whoOf(a), n: massOf(a), earliest: a.earliest, bell });
 }
+/**
+ * The line of the viewer's own host that has arrived, is open and waits: the stage its arrival turn's pipeline is
+ * at and — until the draw is at hand — the earliest turn its clashes can be decided in (living/words.mjs waitLine).
+ * (A first line said 「決着はターン 47 の終わり」: the rules take the turn's seals for a whole reveal window after the
+ * turn has ended, and decide a minute into turn 49 — it promised the outcome a turn too soon. Seen on the sample
+ * world, 2026-11-21.) `bell`: the turn now — the earliest turn is not said once it has come. Where the page does
+ * not hold the season's figures: only that it is not in this turn.
+ */
 export function pendingText(a, bell = null) {
-  const word = { awaitingBeacon: () => L`開封待ち`, revealing: () => L`開封中`, awaitingSeed: () => L`決着待ち`, resolving: () => L`決着中` }[a.stage]?.() ?? '';
-  if (a.stage === 'awaitingSeed' || a.stage === 'resolving') return word;
-  const soonest = Number.isInteger(a.earliest) && !(Number.isInteger(bell) && bell >= a.earliest) ? L`決着は早くてもターン ${fmtNum(a.earliest)}` : '';
-  if (a.stage === 'open') return soonest || L`決着はこのターンが終わってから`;
-  return [word, soonest].filter(Boolean).join(' · ');
+  return waitLine(SAY, { stage: a.stage, earliest: a.earliest, bell });
 }
 /**
  * A caravan's line: what it carries most of, and the turn it arrives (every part is a sentence the page already
@@ -567,6 +641,12 @@ export const SEAL_TAGS = 3;
 export const SEAL_TAG_UNDER = 0.6;
 /** How far from there that line may stand, screen px (it is tied to its seal by its thin line). */
 export const SEAL_TAG_REACH = 72;
+/**
+ * How far the line of the viewer's own host that waits may stand from the place it is asked, screen px: under the
+ * host hardly at all (`under`: that place is the line's own only while it is free as it is), beside the host as far
+ * as a line that yields may (`beside`: living/index.mjs YIELD_REACH).
+ */
+export const WAIT_TAG = Object.freeze({ under: 8, beside: 34 });
 /**
  * From this many screen px of hex radius the lesser lines are said too (the item that is next in the queue, a workshop
  * at full speed, the smaller kinds of the reserve, the word for a caravan): about twice the zoom the page opens at.
@@ -685,9 +765,19 @@ export function tagsOf(cast, { tiles = [], zoom = 1, g = null, centre = null, to
       // Open, and waiting for its turn to be decided: under the host, below the ring of its wait. With that place
       // taken — a building's line, a village's plate: the first photographs had it lying on 「農場 · ターン 55 に完成」
       // — beside the host, on the side that is free. It is never left out: it says when the host's fate is decided
-      const tok = (tokens ?? []).find(t => (t.hosts ?? []).includes(a.id.slice('pending:'.length))), p = tok ?? placePoint(a.place), text = pendingText(a, bell);
-      if (p && text) out.push({ id: a.id, x: p.x, y: p.y + RADIUS * 0.3, text, anchor: { x: p.x, y: p.y }, gap: 2, place: 'below', size: 10.5,
-        alts: [{ x: p.x + RADIUS * 0.5, y: p.y - RADIUS * 0.06, side: 1 }, { x: p.x - RADIUS * 0.5, y: p.y - RADIUS * 0.06, side: -1 }] });
+      // (the places it is asked are the ones it had before the ring was made wider, 2026-11-22 — under the host by
+      // 0.3 of a hex radius, beside it by half of one —, and farther only where the ring itself reaches farther: a
+      // first seat a few px lower stood free right under the next village's name plate, where the line read as that
+      // village's — seen on the sample world the same day)
+      // (and under the host it stands only where that place itself is free — `WAIT_TAG.under` —: the line is shorter
+      // than it was, and a shorter plate found room there a hand's breadth away, tied to the host by its thin line,
+      // right under the next village's name plate; beside the host it may stand as far off as any line that yields)
+      const ring = waitRingOf(a, tokens), text = pendingText(a, bell);
+      if (ring && text) {
+        const under = Math.max(ring.y + RADIUS * 0.3, ring.cy + ring.ry), beside = Math.max(RADIUS * 0.5, ring.rx + 5 / zoom);
+        out.push({ id: a.id, x: ring.x, y: under, text, anchor: { x: ring.x, y: ring.y }, gap: 2, place: 'below', size: 10.5, reach: WAIT_TAG.under,
+          alts: [{ x: ring.x + beside, y: ring.y - RADIUS * 0.06, side: 1, reach: WAIT_TAG.beside }, { x: ring.x - beside, y: ring.y - RADIUS * 0.06, side: -1, reach: WAIT_TAG.beside }] });
+      }
     } else if (a.kind === 'landed') {
       // Over its opened seal; under it when the place above is taken. Where the seal lies beside something on the
       // tile's middle — a host, the viewer's own march — the line stands beside it too, on the outer side: over the

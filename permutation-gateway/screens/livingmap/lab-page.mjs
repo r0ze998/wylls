@@ -17,6 +17,8 @@
 //   await lab('nations', { nations: [0, 1, 2], tiers: [1, 3] })   // the nations' villages: which columns (nations) and rows (tiers)
 //   await lab('nation', { faction: 4 })    // one nation: its town and its stronghold above, its hamlet and its city below
 //   await lab('castles')                   // a province's keep: a row a build (its own number), a column a holder
+//   await lab('seals')                     // another nation's seal in its own wax, a column a nation; then one of no nation and the page's own
+//   await keepLab('seals')                 // the sheet as a file under the server's `--out` folder (strip-files.mjs writes the picture)
 //   closeLab()
 //
 // It draws on a canvas laid over the page and changes nothing of the game: the village painter's detail is put back
@@ -45,6 +47,20 @@ async function townDetail() {
 }
 
 export function closeLab() { document.getElementById('lm-lab')?.remove(); }
+/**
+ * Keep the sheet the bench has drawn as a file, at its own pixels: handed to the server this bench comes from as a
+ * strip's sheet is (POST /__lm/save → `<as>.json` under its `--out` folder; livingmap/strip-files.mjs writes the
+ * picture out of it). Returns `{ok, bytes}`.
+ */
+export async function keepLab(as = 'lab', quality = 0.92) {
+  const cv = document.getElementById('lm-lab');
+  if (!cv) return { ok: false, code: 'NoSheet' };
+  const image = cv.toDataURL('image/jpeg', quality);
+  try {
+    const r = await fetch(`/__lm/save?name=${encodeURIComponent(as)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: as, from: 0, cols: 1, n: 1, w: cv.width, h: cv.height, times: [0], image }) });
+    return { ok: r.ok, bytes: image.length };
+  } catch (e) { return { ok: false, code: String(e?.message ?? e) }; }
+}
 
 // ------------------------------------------------------------------ looking at the board itself, pixel for pixel
 //   const { ready, view, peep, unpeep, timeOver } = await import('/__lm/lab.mjs');
@@ -138,6 +154,45 @@ export async function peep(zoom, dx = 0, dy = 0, k = 3.6, { settle = 2200 } = {}
   if (k !== 1) { a.style.transformOrigin = `${(k * ox - innerWidth / 2) / (k - 1)}px ${(k * oy - innerHeight / 2) / (k - 1)}px`; a.style.transform = `scale(${k})`; }
   await sleep(150);
   return { zoom, k };
+}
+/**
+ * The page enlarged `k` times about the place the world point (x, y) is seen at, the camera left where it is: a
+ * screenshot then shows that part of the page as it is seen — the tilted ground, what stands on it, the flat canvas
+ * of the labels over it — at more of its own pixels (`unpeep()` takes the enlargement off). For what a copy of one
+ * canvas cannot show: something painted on two of them, such as a ring whose far half is on the ground and whose
+ * near half is on the label canvas. Returns (a promise of) `{k, x, y, goes, off}`: where that point is seen, client
+ * px of the page before its enlargement; how many times the enlargement was laid; how far the point last moved
+ * between two of them, px (under 1: the point is in the middle of the picture).
+ * (The camera does NOT stay where it was: an enlarged page looks to the map as if its panels covered the board, and
+ * the map moves its camera once — some fifty world px on the sample world; `hold()`, which `view` uses and which is
+ * called here too, keeps the page from taking the camera home but not from that move. A first picture taken this
+ * way was a third of the screen off, and a first version of this function, which only held, was off by that move.
+ * So the enlargement is laid, the camera is left `settle` ms to come to rest, and the enlargement is laid again
+ * about the place the point is seen at THEN — until that place no longer moves. The labels may have taken other
+ * seats meanwhile: the map measures the room its panels leave from the enlarged page. `release()` lets the camera
+ * go again, after `unpeep()`.)
+ */
+export async function magnify(x, y, k = 2, { settle = 1100, goes = 4 } = {}) {
+  const m = board(), a = frame();
+  if (!m || !a || !(k > 1)) return null;
+  unpeep();
+  hold();
+  // (the map's canvas where the page lays it out: read with the enlargement off — a transform does not move it)
+  const c = m.canvas.getBoundingClientRect(), left = c.left, top = c.top;
+  // (where the point is seen in the picture last painted: px from the canvas's own corner, whatever the enlargement)
+  const seenAt = () => { const p = m.project(x, y, { box: true }); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: left + p.x, y: top + p.y } : null; };
+  let at = seenAt(), n = 0, off = Infinity;
+  if (!at) return null;
+  for (; n < goes; n++) {
+    a.style.transformOrigin = `${(k * at.x - innerWidth / 2) / (k - 1)}px ${(k * at.y - innerHeight / 2) / (k - 1)}px`; a.style.transform = `scale(${k})`;
+    await sleep(settle);
+    const now = seenAt();
+    if (!now) break;
+    off = Math.hypot(now.x - at.x, now.y - at.y);
+    at = now;
+    if (off < 1 && !m.cam.moving) { n++; break; }
+  }
+  return { k, x: at.x, y: at.y, goes: n, off: +off.toFixed(2) };
 }
 /** Take the copy of the map's pixels off. */
 export function uncrop() { document.getElementById('lm-crop')?.remove(); }
@@ -579,6 +634,8 @@ export async function runThrough({ prefix = 'run', until = 256, pictures = true 
         const w = Math.min(1300, Math.round(Math.abs(b.x - a.x) * kk + 380)), h = Math.min(1300, Math.round(Math.abs(b.y - a.y) * kk + 340));
         out.spark = [w, h];
         jobs.push(take({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 20 }, { name: `spark${k}`, w, h, n: 18, every: 80, when: () => true, lead: Math.max(0, hold * 1000 + 180) }).then(v => { kept(`spark${k}`, w > 800 ? { from: 3, cols: 3, rows: 3 } : { from: 1, cols: 8, rows: 2 })(); return v; }));
+        // (the ring on the tile it arrived on, for as long as it stands — it stays for seconds since 2026-11-22)
+        jobs.push(take({ x: b.x, y: b.y - 6 }, { name: `ring${k}`, w: 440, h: 300, n: 10, every: 480, when: () => true, lead: Math.max(0, hold * 1000 + 700) }).then(v => { kept(`ring${k}`, { cols: 5, rows: 2 })(); return v; }));
       }
       out.res = await Promise.all(jobs);
     }
@@ -661,7 +718,7 @@ export async function runThrough({ prefix = 'run', until = 256, pictures = true 
 }
 
 /**
- * Draw a sheet: 'villages' | 'town' | 'pair' | 'tiers' | 'relief' | 'things' | 'structures' | 'figure'. `detail`: with the living map's detail (default true). `u`: the size a
+ * Draw a sheet: 'villages' | 'town' | 'pair' | 'tiers' | 'relief' | 'things' | 'structures' | 'figure' | 'seals' (and the others named at the head of this file). `detail`: with the living map's detail (default true). `u`: the size a
  * 'town', a 'pair' or the 'tiers' are drawn at (device px for one hex radius of the village's own scale). `tier`, `faction`,
  * `annex`: what is drawn. Returns `{sheet, detail, sizes}`.
  */
@@ -742,6 +799,33 @@ export async function lab(sheet = 'villages', { detail = true, u = 640, tier = 1
       S.paintCartArt(g, W * 0.88, y, uu, { faction, load: null });
     });
     row(H * 0.42, all); row(H * 0.9, null);
+  } else if (sheet === 'seals') {
+    // another nation's seal in its own wax (living/seal.mjs), a column a nation — then one of no nation, then, for
+    // comparison, the page's own red seal, which is the viewer's (fx/draw.mjs) —: large, whole and opened; and at
+    // the sizes the board draws it at: on the road, its turn come with the ring of that turn half full, opened with
+    // the ring of its wait — once on green ground, once on pale
+    const S = await import('/frontier/living/seal.mjs'), X = await import('/frontier/fx/draw.mjs'), d = globalThis.devicePixelRatio || 1;
+    g.fillStyle = '#d8c690'; g.fillRect(0, H * 0.78, W, H * 0.22);
+    const cols = [0, 1, 2, 3, 4, 5, null, 'own'], cw = W / cols.length, big = Math.min(cw * 0.3, H * 0.13);
+    sizes = [big];
+    const seal = (f, x, y, r, o = {}) => (f === 'own' ? X.waxSeal(g, x, y, r, o) : S.paintSeal(g, x, y, r, { faction: f, px: d, ...o }));
+    const ring = (f, x, y, r, share) => {
+      const arc = (a0, a1) => { g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke(); };
+      g.save(); g.lineCap = 'round';
+      g.strokeStyle = 'rgba(20,14,6,.42)'; g.lineWidth = 2 * d; g.setLineDash([3.5 * d, 3.5 * d]); arc(0, Math.PI * 2); g.setLineDash([]);
+      g.strokeStyle = 'rgba(14,22,20,.6)'; g.lineWidth = 4.6 * d; arc(-Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+      g.strokeStyle = f === 'own' ? '#ffd24d' : S.sealWax(f).mid; g.lineWidth = 2.6 * d; arc(-Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share);
+      g.restore();
+    };
+    cols.forEach((f, i) => {
+      const x = cw * (i + 0.5);
+      seal(f, x, H * 0.17, big); seal(f, x, H * 0.47, big, { split: 0.36 });
+      for (const y of [H * 0.7, H * 0.89]) {
+        seal(f, x - cw * 0.3, y, 10 * d);
+        ring(f, x, y, 13.5 * d * 1.62, 0.5); seal(f, x, y, 13.5 * d);
+        ring(f, x + cw * 0.3, y, 10.5 * d * 1.85, 0.7); seal(f, x + cw * 0.3, y, 10.5 * d, { split: 0.36 });
+      }
+    });
   } else if (sheet === 'nations') {
     // the six nations' ways of building (living/detail/styles.mjs): a column a nation, a row a tier (a hamlet, a
     // town, a city, a stronghold), each village with its own number `tier` (0: the village the kit draws without one)

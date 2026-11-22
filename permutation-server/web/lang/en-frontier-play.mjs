@@ -834,18 +834,20 @@ export default {
   '{0}不足で速さ {1}%': 'short of {0}: {1}% speed',
   '{0}がなく停止中': 'no {0}: stopped',
   '{0}と{1}': '{0} and {1}',
-  // (2026-11-21, workstream 07 living/: a seal whose turn has come — it has arrived and waits to be opened —,
-  // another nation's host whose seal is open and that lies on the tile it arrived on, and the earliest turn the
-  // clashes of an arrival turn can be decided in — said of that host and of the viewer's own that waits)
-  '{0}の軍勢 {1} — 到着 · 開封待ち（行き先は封印中）': '{0}\'s host of {1} — arrived · seal not yet opened (destination sealed)',
-  '軍勢 {0} — 到着 · 開封待ち（行き先は封印中）': 'A host of {0} — arrived · seal not yet opened (destination sealed)',
-  '{0}の軍勢 — 到着 · 開封待ち（行き先は封印中）': '{0}\'s host — arrived · seal not yet opened (destination sealed)',
-  '軍勢 — 到着 · 開封待ち（行き先は封印中）': 'A host — arrived · seal not yet opened (destination sealed)',
-  '{0}の軍勢 {1} — 到着': '{0}\'s host of {1} — arrived',
-  '軍勢 {0} — 到着': 'A host of {0} — arrived',
-  '{0}の軍勢 — 到着': '{0}\'s host — arrived',
-  '軍勢 — 到着': 'A host — arrived',
-  '決着は早くてもターン {0}': 'Decided in turn {0} at the earliest',
+  // (2026-11-22, workstream 07 living/words.mjs: the lines beside another nation's seal — on the road, its turn
+  // come, opened, arrived — and under the viewer's own host that waits. These nine replace nine of the ten entries
+  // of 2026-11-21 (the tenth, the last of this group, stays), which were up to half as long again. A host is
+  // 「シンダー 900」 / "Cinder 900", as in the caption of an opening and the line of a threat; no line names a place
+  // but the caption of an opening, and that one only a tile the viewer sees)
+  '{0}の軍勢': '{0}\'s host',
+  '{0} の軍勢': 'A host of {0}',
+  'ある軍勢': 'A host',
+  '{0} 出発 · ターン {1} に到着 · 行き先は封印中': '{0} departed · arrives turn {1} · destination sealed',
+  '{0} · どこかに到着 · 開封待ち': '{0} · arrived somewhere · seal still closed',
+  'ターン {0} 以降に決着': 'Resolved turn {0} or later',
+  'ほかの開封待ち': 'Waiting on other seals',
+  '{0}が{1}に到着': (h, a) => `{0} arrived ${atPlace(a)}`,
+  'あなたの{0}': a => `your ${inText(a).replace(/^the /, '')}`,
   '決着はこのターンが終わってから': 'Decided after this turn has ended',
   '守備隊を増員中（ターン {0} から +{1}）': 'Reinforcing the garrison (+{1} from turn {0})',
   '休息中（ターン {0} に回復）': 'Resting (ready on turn {0})',

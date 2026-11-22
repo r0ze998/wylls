@@ -17,7 +17,6 @@
 // flag, the one its tooltips use). Sizes are in screen px, so a mark is as large on any zoom.
 import { RADIUS } from '../../map.mjs';
 import { FACTION_COLORS } from '../fi18n.mjs';
-import { waxSeal } from '../fx/draw.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { placePoint } from '../map/opening.mjs';
 import { paintS1Marks } from '../map/s1marks.mjs';
@@ -26,6 +25,7 @@ import { standing } from '../map/tilt.mjs';
 import { paintBadge } from '../people/activity.mjs';
 import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
 import { pointOn, routePoints } from './carts.mjs';
+import { paintSeal } from './seal.mjs';
 
 const TAU = Math.PI * 2;
 /**
@@ -166,8 +166,9 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
     ctx.strokeStyle = 'rgba(20,14,6,.72)'; ctx.lineWidth = (mid ? 3.6 : 2.8) * px; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.stroke();
     ctx.strokeStyle = colour; ctx.lineWidth = (mid ? 1.9 : 1.5) * px; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.stroke();
     ctx.restore();
-    if (mid) waxSeal(ctx, p.x, p.y, AFAR.landed * px, { split: 0.36 });
-    drawn?.push({ id: a.id, part: 'far:landed', x: p.x, y: p.y });
+    // (the seal in its nation's own wax, as it lies near — living/seal.mjs —; at this size it carries no sigil)
+    if (mid) paintSeal(ctx, p.x, p.y, AFAR.landed * px, { faction: a.faction, split: 0.36, crest: false });
+    drawn?.push({ id: a.id, part: 'far:landed', x: p.x, y: p.y, wax: Number.isInteger(a.faction) ? a.faction : null });
     n++;
   }
   return n;
