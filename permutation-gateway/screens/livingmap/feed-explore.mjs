@@ -6,29 +6,53 @@
 // look from which the herald serves the record and the look from which it serves the turn's file, in either order.
 // Each look then draws what the page managed to read: the march's facts (they come and go), its envelope with the
 // turn's summary (or not: a failed read, or the facts read again without it), the chronicle (the same reading, a new
-// one, one that did not come), whether the list names the destination, and — with --off — whether the list holds
-// the march at all once it was seen resolved or began to wait. The sequence ends with four calm looks (listed,
-// everything read, a new reading each) so that every line that is owed can be made.
+// one, one that did not come), whether the list names the destination (whole, by its province alone, or not at
+// all), and — with --off — whether the list holds the march at all once it was seen resolved or began to wait. The
+// sequence ends with four calm looks (listed, everything read, a new reading each) so that every line that is owed
+// can be made.
 //
-// Rules (per march the page saw unresolved first):
+// What the third round's independent reader found missing here is drawn as well (each can be left out: --no-late,
+// --no-resend, --no-lose, --no-world):
+//   late    a march is in the list only from a later look — it may be resolved when the page first sees it
+//   resend  the first host is sent again (turn 52) once its march may leave the list: the list has the new march
+//           from then on, the last one never again
+//   lose    from some look on, a new reading may no longer hold the records (a busy world: the page keeps 400)
+//   world   another world is pinned: the list is emptied for a look (or none), the new world's march is listed —
+//           the same host and turn, or another — while the page still holds the former world's chronicle, for up
+//           to three looks; then that chronicle is forgotten, and up to two looks fall inside the new one's first
+//           reading (its pages come, it is not marked read). The former world's marches are gone with it.
+//           (Not drawn: no look between the two lists AND one host in both. The lists are then compared as ever —
+//           a host of one id is taken for one host —, which the rounds did not change.)
+//
+// Rules (per march; a march resolved when the page first saw it is not news and must have no line; of a march of a
+// world that was left only "true", "once" and "id" are asked):
 //   one   exactly one `rs:` line, and at most one `rq:` line
 //   kind  the last word (`rs:`, or `rq:` after it) says what happened: a clash when there was a fight, an arrival
-//         when nobody fought; a turn passed over is said as a clash (as before all three rounds: not mended)
-//   once  one turn of one province is staged at most once (`battle` on a march's line or on the province's own)
-//   own   the record of a turn a listed march of the viewer's goes into is never told as the province's own (`cl:`)
+//         when nobody fought; a turn passed over is said as a clash (as before the rounds: not mended). Not asked of
+//         a march that left the list for good (resend) when its record was no longer kept: its line was made
+//         without knowing, and nothing can set it right
+//   once  the battle of one turn of one province is played at most once (`battle` without `again`, on a march's
+//         line or on the province's own)
+//   own   the record of a turn into which a march goes that the page has seen unresolved, with its destination
+//         named, is never told as the province's own (`cl:`) — with --off as well: a march that may leave the list
+//         is remembered
 //   soon  the line is made at the first look that has the march's facts resolved together with the turn's summary
-//   true  no line before the turn is resolved (neither the record nor the file is served yet)
+//   true  no line before the turn is resolved in the march's own world (neither its record nor its file is served)
+//   id    no two lines under one id at one look
+//   tile  (the file as it stands only) a line of a march whose destination the page has seen named with its tile
+//         carries that tile
 //
-//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--rev <git revision>]
+//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--no-late] [--no-resend] [--no-lose] [--no-world] [--rev <git revision>]
 //
 // --rev runs the same sequences against the file of an earlier revision, served in memory (no file is changed):
-// 18082d410 before the three rounds, e912ac814 the first, 062468def the second.
+// 18082d410 before the rounds, e912ac814 the first, 062468def the second, 1511bcf02 the third.
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { setLang } from '../../../permutation-server/web/lang.mjs';
 
-const args = process.argv.slice(2), opt = (name, d) => (args.includes(name) ? args[args.indexOf(name) + 1] : d);
+const args = process.argv.slice(2), opt = (name, d) => (args.includes(name) ? args[args.indexOf(name) + 1] : d), on = name => !args.includes(`--no-${name}`);
 const RUNS = Number(opt('--runs', 40000)), OFF = args.includes('--off'), REV = opt('--rev', null);
+const DRAW = { late: on('late'), resend: on('resend'), lose: on('lose'), world: on('world') };
 const FEED = await import(`${pathToFileURL(path.resolve('permutation-server/web/frontier/hud/feed.mjs')).href}${REV ? `?rev=${REV}` : ''}`);
 setLang('ja');
 
@@ -38,24 +62,32 @@ const pick = (list, weights) => { let t = rnd() * weights.reduce((a, b) => a + b
 
 const VILLAGE = { p: 2, q: 0, site: 3, tile: 30, state: 2, tier: 1, queue: [] };
 const HOME = { p: 2, q: 0, tile: 9 }, HOME2 = { p: 2, q: 0, tile: 12 }, AWAY = { p: 5, q: 1, tile: 7 };
-const WHO = { key: 'cluster|program|season|wallet', world: '1|cluster|program|season' };
+const KEY = 'cluster|program|season|wallet', WORLDS = ['1|cluster|program|season', '2|cluster|program|season'];
 const SKIP = 'passed over';
 const turnOf = m => `${m.dest.p},${m.dest.q},${m.turn}`;
 
-/** What happened, and from which looks the herald serves it: one truth a turn of a province. */
-function truths(marches) {
-  const by = new Map();
-  for (const m of marches) {
-    if (!by.has(turnOf(m))) { const record = 1 + Math.floor(rnd() * 5); by.set(turnOf(m), { eng: pick([0, 1, 2, SKIP], [3, 3, 1, 1]), record, file: Math.max(1, record + pick([-4, -3, -1, 0, 0, 1, 2], [1, 1, 1, 3, 3, 2, 1])) }); }
-    m.truth = by.get(turnOf(m));
-    // (one march in five: its envelope is not read before the calm looks — its facts were read again without it)
-    m.blindEnv = rnd() < 0.2;
+/**
+ * A march of the model, in the list from look `from` of world `world`; what happened in its turn of its province,
+ * and from which looks the herald serves it, is one truth a world, province and turn (drawn after look `base`).
+ */
+function march(sc, host, turn, dest, from, world, base) {
+  const m = { host, turn, dest, from, world, forced: true, mayLeave: false, gone: false, first: null, tileSeen: false, both: null, said: [] };
+  const key = `${world}|${turnOf(m)}`;
+  if (!sc.truth.has(key)) {
+    const record = base + 1 + Math.floor(rnd() * 5);
+    sc.truth.set(key, { world, key: turnOf(m), eng: pick([0, 1, 2, SKIP], [3, 3, 1, 1]), record, file: Math.max(base + 1, record + pick([-4, -3, -1, 0, 0, 1, 2], [1, 1, 1, 3, 3, 2, 1])), lost: false });
   }
-  return by;
+  m.truth = sc.truth.get(key);
+  // (one march in five: its envelope is not read before the calm looks — its facts were read again without it)
+  m.blindEnv = rnd() < 0.2;
+  sc.marches.push(m);
+  return m;
 }
 
-/** One look at one march: what the page's list says of it. */
+/** One look at one march: what the page's list says of it (null: the list does not hold it). */
 function looked(m, i, calm) {
+  // (the look a march is first in the list — the page saw it before its turn —: whole and unresolved)
+  if (m.forced && i === m.from) return { entry: { host: m.host, arriveBell: m.turn }, dest: m.dest, facts: { pipeline: 'awaitingSeed', slotPresent: true, settleReady: false } };
   const t = m.truth, served = i >= t.file;
   const listed = calm || !OFF || !m.mayLeave || rnd() < 0.8;
   if (!listed) return null;
@@ -72,68 +104,111 @@ function looked(m, i, calm) {
 const broken = new Map();
 const note = (rule, trace) => { const had = broken.get(rule); if (!had) broken.set(rule, { n: 1, trace }); else { had.n++; if (trace.length < had.trace.length) had.trace = trace; } };
 let lines = 0, blind = 0, set = 0;
+const drawn = { late: 0, resend: 0, lose: 0, world: 0 };
 
 for (let run = 0; run < RUNS; run++) {
-  const two = rnd() < 0.4;
-  const marches = [{ host: '4248', turn: 47, dest: rnd() < 0.6 ? HOME : AWAY }];
-  if (two) marches.push({ host: '4249', turn: pick([47, 48], [3, 1]), dest: pick([HOME2, AWAY], [3, 1]) });
-  const truth = truths(marches);
+  const sc = { marches: [], truth: new Map() };
+  const a = march(sc, '4248', 47, rnd() < 0.6 ? HOME : AWAY, 0, 0, 0);
+  if (rnd() < 0.4) march(sc, '4249', pick([47, 48], [3, 1]), pick([HOME2, AWAY], [3, 1]), 0, 0, 0);
+  if (DRAW.late && rnd() < 0.15) { const m = sc.marches.at(-1); m.from = 1 + Math.floor(rnd() * 4); m.forced = false; drawn.late++; }
+  let resend = DRAW.resend && rnd() < 0.2;
+  const lose = DRAW.lose && rnd() < 0.15 ? 2 + Math.floor(rnd() * 4) : Infinity;
   // (the calm looks begin once the herald serves everything: a wait then has its readings to end in)
-  const len = Math.max(3 + Math.floor(rnd() * 8), ...[...truth.values()].flatMap(t => [t.record, t.file])), chronicle = [], trace = [];
-  let R = { ok: true }, prev = null;
-  const seenLine = new Map(), staged = new Map(), firstBoth = new Map();
+  let len = Math.max(3 + Math.floor(rnd() * 8), ...[...sc.truth.values()].flatMap(t => [t.record, t.file]));
+  let sw = null;
+  if (DRAW.world && rnd() < 0.12) {
+    const at = 2 + Math.floor(rnd() * Math.max(1, len - 2)), host = pick([a.host, '4300'], [1, 1]);
+    sw = { at, empty: host === a.host ? 1 : pick([0, 1], [1, 2]), stale: pick([0, 1, 2, 3], [1, 2, 2, 1]), first: pick([0, 1, 2], [2, 1, 1]) };
+    sw.listed = at + sw.empty; sw.read = sw.listed + sw.stale; sw.ends = sw.read + sw.first;
+    const n = march(sc, host, pick([a.turn, 50], [3, 1]), pick([a.dest, AWAY], [3, 1]), sw.listed, 1, sw.listed);
+    len = Math.max(n.truth.record, n.truth.file, sw.ends + 1);
+    drawn.world++;
+  }
+  const chronicle = [], trace = [], staged = new Map();
+  let R = { ok: true }, prev = null, lost = false;
   for (let i = 0; i < len + 4; i++) {
-    const calm = i >= len;
-    const reading = i === 0 || calm ? 'new' : pick(['same', 'new', 'failed'], [3, 3, 1]);
-    if (reading === 'new') {
-      R = { ok: true };
-      for (const [c, t] of truth) if (t.eng !== SKIP && i >= t.record && !chronicle.some(x => x.key === c)) { const [p, q, bell] = c.split(',').map(Number); chronicle.push({ key: c, record: { name: 'CLASH', p, q, bell, engagements: t.eng } }); }
-    } else if (reading === 'failed') R = { ok: false };
-    const list = [];
-    for (const m of marches) {
-      // (the first look has every march in the list, unresolved: the page saw it before its turn)
-      const x = i === 0 ? { entry: { host: m.host, arriveBell: m.turn }, dest: m.dest, facts: { pipeline: 'awaitingSeed', slotPresent: true, settleReady: false } } : looked(m, i, calm);
-      if (x) list.push(x);
-      const both = !!x && x.facts.pipeline === 'resolved' && Number(x.env?.province?.resolveSummary?.bell) === m.turn && !!x.dest;
-      if (both && !firstBoth.has(m.host)) firstBoth.set(m.host, i);
+    const calm = i >= len, world = sw && i >= sw.at ? 1 : 0;
+    // (a change of world: the list emptied; then the new list beside the former world's chronicle; then, that
+    // chronicle forgotten, the new one's first pages)
+    const empty = !!sw && i >= sw.at && i < sw.listed, stale = !!sw && i >= sw.listed && i < sw.read, first = !!sw && i >= sw.read && i < sw.ends;
+    const cw = sw && i >= sw.read ? 1 : 0;
+    if (sw && i === sw.read) chronicle.length = 0;
+    let reading = 'same';
+    if (!empty && !stale) {
+      reading = first ? 'page' : i === 0 || calm || (sw && i === sw.ends) ? 'new' : pick(['same', 'new', 'failed'], [3, 3, 1]);
+      if (reading === 'new' || reading === 'page') {
+        if (reading === 'new') R = { ok: true };
+        if (i >= lose && !calm && rnd() < 0.4) { lost = true; drawn.lose++; }
+        if (lost) { for (const x of chronicle) sc.truth.get(`${cw}|${x.key}`).lost = true; chronicle.length = 0; }
+        for (const t of sc.truth.values()) if (t.world === cw && !t.lost && t.eng !== SKIP && i >= t.record && !chronicle.some(x => x.key === t.key)) { const [p, q, bell] = t.key.split(',').map(Number); chronicle.push({ key: t.key, record: { name: 'CLASH', p, q, bell, engagements: t.eng } }); }
+      } else if (reading === 'failed') R = { ok: false };
     }
-    const FS = { nowBell: 49 + Math.floor(i / 3), chain: { now: () => 0 }, holdings: [VILLAGE], incoming: [], marchesRead: WHO, chronicle: [...chronicle], chronicleRead: R, marches: list };
+    // (the first host is sent again: its new march is in the list from this look, its last one never again)
+    if (resend && world === 0 && !calm && !a.gone && a.mayLeave && rnd() < 0.5) {
+      a.gone = true; resend = false; drawn.resend++;
+      const b = march(sc, a.host, 52, pick([HOME, AWAY], [1, 1]), i, 0, i);
+      if (!sw) len = Math.max(len, b.truth.record, b.truth.file);
+    }
+    const list = [];
+    if (!empty) for (const m of sc.marches) {
+      if (m.world !== world || m.gone || i < m.from) continue;
+      const x = looked(m, i, calm);
+      if (!x) continue;
+      list.push(x);
+      if (!m.first) m.first = { i, resolved: x.facts.pipeline === 'resolved' };
+      if (x.dest) m.destSeen = true;
+      if (Number.isInteger(x.dest?.tile)) m.tileSeen = true;
+      if (m.both === null && x.facts.pipeline === 'resolved' && Number(x.env?.province?.resolveSummary?.bell) === m.turn && !!x.dest) m.both = i;
+    }
+    const FS = { nowBell: 49 + Math.floor(i / 3), chain: { now: () => 0 }, holdings: [VILLAGE], incoming: [], marchesRead: empty ? null : { key: KEY, world: WORLDS[world] },
+      chronicleWorld: WORLDS[cw], chronicle: [...chronicle], chronicleRead: first ? undefined : R, marches: list };
     let out;
     try { const snap = FEED.snapshot(FS, undefined, prev); out = prev ? FEED.diffFeed(prev, snap) : []; prev = snap; } catch (e) { note(`it threw: ${e.message}`, [...trace, `look ${i}`]); break; }
-    trace.push(`look ${i}: ${list.map(x => `${x.entry.host}:${x.facts.pipeline}${x.env ? `/summary ${x.env.province.resolveSummary.bell}=${x.env.province.resolveSummary.engagements}` : ''}${x.dest ? (Number.isInteger(x.dest.tile) ? '' : '/no tile') : '/no dest'}`).join('  ') || '(list empty)'}  [${reading}; records ${chronicle.map(x => `${x.key}=${x.record.engagements}`).join(' ') || 'none'}]  → ${out.filter(x => /^(rs|rq|cl):/.test(x.id)).map(x => `${x.id}[${x.kind}${x.battle ? ',staged' : x.fight ? ',offered' : ''}${x.quiet ? ',quiet' : ''}]`).join(' ') || '-'}`);
+    const phase = empty ? 'world 2 pinned, the list emptied' : stale ? 'world 2: its list, the chronicle of world 1' : first ? 'world 2: inside its chronicle\'s first reading' : `world ${world + 1}; reading ${reading}`;
+    trace.push(`look ${i}: ${list.map(x => `${x.entry.host}@${x.entry.arriveBell}:${x.facts.pipeline}${x.env ? `/summary ${x.env.province.resolveSummary.bell}=${x.env.province.resolveSummary.engagements}` : ''}${x.dest ? (Number.isInteger(x.dest.tile) ? '' : '/no tile') : '/no dest'}`).join('  ') || '(list empty)'}  [${phase}; records ${chronicle.map(x => `${x.key}=${x.record.engagements}`).join(' ') || 'none'}]  → ${out.filter(x => /^(rs|rq|cl):/.test(x.id)).map(x => `${x.id}[${x.kind}${x.battle ? (x.again ? ',again' : ',played') : ''}${x.quiet ? ',quiet' : ''}]`).join(' ') || '-'}`);
+    const ids = new Set();
     for (const x of out) {
       lines++;
-      const m = marches.find(y => x.id === `rs:${y.host}` || x.id.startsWith(`rq:${y.host}:`));
+      if (ids.has(x.id)) note('id: two lines under one id at one look', trace.slice());
+      ids.add(x.id);
+      const host = /^r[sq]:([^:]+)/.exec(x.id)?.[1] ?? null, turn = Number(/ターン ([\d,]+) の到着/.exec(x.text ?? '')?.[1]);
+      const m = host ? sc.marches.find(y => y.world === world && y.host === host && y.turn === turn) ?? null : null;
+      if (host && !m) note('world: a line of a march that is not of the world the page is in', trace.slice());
       if (m) {
-        const had = seenLine.get(m.host) ?? []; had.push({ ...x, look: i }); seenLine.set(m.host, had);
+        m.said.push({ ...x, look: i });
         if (x.id.startsWith('rs:')) {
           if (i < Math.min(m.truth.record, m.truth.file)) note('true: a line before the turn is resolved', trace.slice());
-          if (firstBoth.has(m.host) && firstBoth.get(m.host) < i && !had.slice(0, -1).some(y => y.id.startsWith('rs:'))) note('soon: the line came later than the first look that had the facts resolved with the turn\'s summary', trace.slice());
+          if (m.both !== null && m.both < i && !m.said.slice(0, -1).some(y => y.id.startsWith('rs:'))) note('soon: the line came later than the first look that had the facts resolved with the turn\'s summary', trace.slice());
         }
+        if (!REV && m.tileSeen && !Number.isInteger(x.tile)) note('tile: a line of a march whose destination was seen with its tile carries none', trace.slice());
       }
-      if (x.battle) { const c = `${x.battle.p},${x.battle.q},${x.battle.bell}`; staged.set(c, (staged.get(c) ?? 0) + 1); }
-      // (with --off a march may be off the list at the look its record is read: the province's own line is then right)
-      if (x.id.startsWith('cl:') && !OFF && marches.some(y => `cl:${turnOf(y)}` === x.id)) note('own: the record of a turn a listed march goes into is told as the province\'s own', trace.slice());
+      if (x.battle && !x.again) { const c = `${world}|${x.battle.p},${x.battle.q},${x.battle.bell}`; staged.set(c, (staged.get(c) ?? 0) + 1); }
+      // (a march whose destination the list has not named yet goes nowhere the page knows of: it holds no record)
+      if (x.id.startsWith('cl:') && sc.marches.some(y => y.world === world && `cl:${turnOf(y)}` === x.id && y.first && !y.first.resolved && y.destSeen)) note('own: the record of a turn a march the page has seen unresolved goes into is told as the province\'s own', trace.slice());
     }
-    // (--off: a march may leave the list from the look after it was seen resolved, or began to wait, in the list)
-    for (const m of marches) { const e = prev.marches.get(m.host); m.mayLeave = m.mayLeave || (e?.bell === m.turn && (e.pipeline === 'resolved' || !!e.wait)); }
+    // (--off, resend: a march may leave the list from the look after it was seen resolved, or began to wait, in the list)
+    for (const m of sc.marches) { if (m.world !== world || m.gone) continue; const e = prev.marches.get(m.host); m.mayLeave = m.mayLeave || (e?.bell === m.turn && (e.pipeline === 'resolved' || !!e.wait)); }
   }
-  for (const [c, n] of staged) if (n > 1) note(`once: one turn of one province is staged ${n} times`, trace.slice());
-  for (const m of marches) {
-    const said = seenLine.get(m.host) ?? [], rs = said.filter(x => x.id.startsWith('rs:')), rq = said.filter(x => x.id.startsWith('rq:'));
+  for (const [, n] of staged) if (n > 1) note(`once: the battle of one turn of one province is played ${n} times`, trace.slice());
+  for (const m of sc.marches) {
+    const rs = m.said.filter(x => x.id.startsWith('rs:')), rq = m.said.filter(x => x.id.startsWith('rq:'));
+    // (a march of a world that was left: what was owed of it is dropped with the world)
+    if (sw && m.world === 0) { if (rs.length > 1 || rq.length > 1) note('one: more than one line of a kind of one march', trace.slice()); continue; }
+    if (!m.first || m.first.resolved) { if (m.said.length) note('news: a march that was resolved when the page first saw it is told', trace.slice()); continue; }
     if (rs.length !== 1) note(`one: ${rs.length} \`rs:\` lines of one march`, trace.slice());
     if (rq.length > 1) note('one: more than one `rq:` line of one march', trace.slice());
-    const last = said.at(-1);
+    const last = m.said.at(-1);
     if (!last) continue;
-    if (rs[0] && !Number.isInteger(rs[0].tile) && rs[0].look >= len) note('a line made in the calm looks carries no tile', trace.slice());
     if (rq.length) set++;
-    if (m.truth.eng === SKIP) { blind++; if (last.kind !== 'battle' || rq.length) note('kind: a turn passed over is not said as a clash (it was, before all three rounds)', trace.slice()); }
+    if (m.gone && m.truth.lost) continue;
+    if (m.truth.eng === SKIP) { blind++; if (last.kind !== 'battle' || rq.length) note('kind: a turn passed over is not said as a clash (it was, before the rounds)', trace.slice()); }
     else if (m.truth.eng === 0 && last.kind !== 'march') note('kind: nobody fought, and the last word is a clash', trace.slice());
     else if (m.truth.eng > 0 && (last.kind !== 'battle' || rq.length)) note('kind: there was a fight, and the last word is an arrival', trace.slice());
   }
 }
 
 console.log(`hud/feed.mjs ${REV ? `of ${REV}` : 'as it stands'}: ${RUNS} sequences${OFF ? ' (--off: a march may be off the list once it was seen resolved or waits)' : ''}, ${lines} lines, ${set} set right by a second line, ${blind} marches into a turn passed over`);
+console.log(`drawn: ${Object.entries(drawn).map(([k, n]) => `${k} ${DRAW[k] ? n : 'off'}`).join(', ')}`);
 if (!broken.size) console.log('no rule broke');
 for (const [rule, b] of broken) { console.log(`\n* ${rule} — ${b.n} sequence(s); the shortest:`); for (const t of b.trace) console.log(`    ${t}`); }
 process.exit(broken.size ? 1 : 0);

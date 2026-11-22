@@ -1,0 +1,22 @@
+{
+  "what": "Round 4 probe of the opening on the plain sample page (41761, no S1), a fresh world, 2026-11-22: the page's state was sampled every 10 ms (the march of host …4247 in FS.marches: its facts, its destination, the summary its envelope carries; the chronicle: how many records, whether it holds the CLASH record of turn 41, how many readings have ended; whether the page's two world marks agree: FS.chronicleWorld === FS.marchesRead.world), beside the bus events `board:arrival` (the map's own), `feed` (app.mjs tickFeed) and the turn. Seconds are of the page (performance.now()).",
+  "why": "In the round-4 run-through the notices came 0.15–0.26 s later, beside the map's own arrival mark, than in the runs of rounds 0–3. This looks at whether the notice now waits one look more.",
+  "page": "http://lm-mwrb3rs9.localhost:41761/frontier/index.html?living=1&devWallet=off",
+  "rows": [
+    [1.483, "state", { "listed": true, "pipeline": null, "slot": false, "dest": null, "summary": null, "chronicle": 10, "clash41": false, "reads": 1, "readOk": true, "sameWorld": true }],
+    [8.795, "turn", 43],
+    [9.036, "state", { "listed": true, "pipeline": null, "slot": false, "dest": null, "summary": null, "chronicle": 10, "clash41": false, "reads": 2, "readOk": true, "sameWorld": true }],
+    [9.134, "state", { "listed": true, "pipeline": null, "slot": false, "dest": null, "summary": null, "chronicle": 10, "clash41": false, "reads": 3, "readOk": true, "sameWorld": true }],
+    [13.046, "board:arrival", 32],
+    [13.136, "state", { "listed": true, "pipeline": "resolved", "slot": true, "dest": { "p": 2, "q": 0 }, "summary": [41, 1], "chronicle": 10, "clash41": false, "reads": 3, "readOk": true, "sameWorld": true }],
+    [13.2, "feed", "rv:…4247, rs:…4247"],
+    [13.219, "state", { "listed": true, "pipeline": "resolved", "slot": true, "dest": { "p": 2, "q": 0 }, "summary": [41, 1], "chronicle": 13, "clash41": true, "reads": 4, "readOk": true, "sameWorld": true }],
+    [16.578, "state", { "listed": true, "pipeline": "resolved", "slot": true, "dest": { "p": 2, "q": 0 }, "summary": [41, 1], "chronicle": 13, "clash41": true, "reads": 5, "readOk": true, "sameWorld": true }]
+  ],
+  "read": [
+    "The notice (13.200 s) is made 0.064 s after the list first has the march resolved with the summary of its turn (13.136 s, within the 10 ms of the sampling), and before the chronicle's reading that brings the record of turn 41 (13.219 s): it does not wait for the chronicle, nor for a second look.",
+    "The map's own arrival mark (13.046 s) comes 0.09 s before the list has the march: the map reads the province, the list is read after it (controller.mjs refresh, readMarches: not touched by the rounds). In the runs of rounds 0–3 the two came within 0.01 s. Why that reading took longer in today's later runs was not looked into (the machine's load was not measured).",
+    "The page's two world marks agree at every sample (sameWorld), so the chronicle counts as the marches' own.",
+    "The list names the march's destination by its province alone (dest has no tile; before that it named none at all): the page never saw this march with its tile, and the line carries none. No battle is played by itself at the opening, as in rounds 0–3. (Corrected after round 4's independent reading: this said the line \"is placed nowhere\". fx/stage.mjs playResult puts the mark of a line with no tile on tile 0 of its province, as ever; this probe did not record where the mark was drawn.)"
+  ]
+}

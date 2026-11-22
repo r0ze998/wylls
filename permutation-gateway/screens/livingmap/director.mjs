@@ -63,7 +63,9 @@ const AFTER_CATCH_UP = 170;
  * made apart there and each was played: the battle ran twice, until 28 seconds, which is what the third critique
  * round's first captures showed. The seconds above were timed before the third round, which makes the line at the
  * look of the marches, a tenth of a second sooner than the look of the chronicle; the showcase was not timed
- * again after it.) An order that lands meanwhile lands where nobody looks. The
+ * again after it, nor after a fourth round of the same day, which leaves the opening as it was: the plain sample,
+ * timed again, tells it thirteen seconds in and starts no replay.) An order that lands meanwhile lands where
+ * nobody looks. The
  * first comes before the second turn of the page begins (38 seconds), the other two after that turn's own moment
  * has played.
  * All of this holds for the page whose first reading starts the world's clock. A page that opens later than some

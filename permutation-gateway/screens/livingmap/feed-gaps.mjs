@@ -4,7 +4,7 @@
 // in the cases the third round's own author found while testing it. This prints what is told in each case — it
 // asserts nothing and changes nothing.
 //
-// Round 3 (the file as it stands): a march's line is made at the look that first has it resolved, by the summary of
+// Round 3 (and, with the mendings of round 4 named below, the file as it stands): a march's line is made at the look that first has it resolved, by the summary of
 // its arrival turn that its own reading carries (`env.province.resolveSummary`); the record is the second source.
 // Cases 1–3 and 6–13 are run twice: as the page's list has the march (with the envelope of its arrival turn), and
 // without the envelope (a failed read, or the facts read again without it: what is left of the old wait).
@@ -12,15 +12,23 @@
 //    here, with ONE look between the new world's marches and the forgetting of the old chronicle: see case 17).
 //  - Cases 4 and 5: older than all three rounds, NOT mended (the owner decides).
 //  - Cases 14–16: what round 3 leaves as it was, or does on purpose; said here so that nobody has to find it.
-//  - Cases 17–21: found in round 3 by ITS independent reader (2026-11-22), NOT mended: the mending has had its
-//    three rounds. They were added here after that reading, with the two corrections it asked of this file's own
-//    words (this line's note on case 9; case 14's "destroyed where it left"); nothing else was changed after it.
+//  - Cases 17–21: found in round 3 by ITS independent reader (2026-11-22). Cases 17–20 were mended in a fourth
+//    round, on the owner's word (beyond the three a mending has): 17 — a chronicle of another world than the
+//    marches' says nothing of them (the page says which world each is of: `chronicleWorld`, `marchesRead.world`);
+//    18 — the second line carries its battle, with `again`; 19 — a destination named by its province alone keeps
+//    the tile the page has seen (case 24: when it has seen none); 20 — the second line carries its turn in its id.
+//    Case 21 is NOT mended.
+//  - Cases 22–25: said by round 4's author: what round 4 leaves as it was (22–24), and one more thing it mended (25).
+//  - Cases 26–27: found in round 4 by ITS independent reader (2026-11-22), NOT mended (nothing a reader finds is
+//    mended without the owner's word). They were added here after that reading, with four corrections it asked of
+//    this file's own words (this header's "the file as it stands"; "--rev"; how the list names a march with no book
+//    entry; "placed nowhere" in case 24); nothing else was changed after it.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/feed-gaps.mjs
 //
 // To see what an earlier revision told in the same cases, serve its file IN MEMORY (no file is changed, no checkout):
 //   FEED_MUTANT_REV=062468def node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-gaps.mjs
-//   (18082d410: before the rounds; e912ac814: round 1; 062468def: round 2)
+//   (18082d410: before the rounds; e912ac814: round 1; 062468def: round 2; 1511bcf02: round 3)
 //
 // Each case is a sequence of the page's ticks, as app.mjs tickFeed takes them: a snapshot of the state, compared
 // with the snapshot before it. `chronicleRead` is the page's last reading of the chronicle (a new object after
@@ -37,7 +45,8 @@ const march = (pipeline, o = {}) => ({ entry: { host: '4248', arriveBell: 47 }, 
 const clash = (turn, engagements, p = 2, q = 0) => ({ record: { name: 'CLASH', p, q, bell: turn, ...(engagements === undefined ? {} : { engagements }) } });
 const state = (o = {}) => ({ nowBell: 49, chain: { now: () => 0 }, holdings: [VILLAGE], incoming: [], chronicle: [], marches: [march('awaitingSeed')], ...o });
 const ticker = first => { let prev = FEED.snapshot(first); return FS => { const snap = FEED.snapshot(FS, undefined, prev), out = FEED.diffFeed(prev, snap); prev = snap; return out; }; };
-const told = items => (items.length ? items.map(x => `${x.id} [${x.kind}${x.quiet ? ', quiet' : ''}${x.battle ? ', a battle to stage' : x.fight ? ', a battle offered, not staged' : ''}${Number.isInteger(x.tile) ? `, tile ${x.tile}` : ''}, stamped turn ${x.bell}] ${x.text}`).join('  |  ') : '(nothing)');
+// (`fight`: round 3's field for the second line's battle — read here so that its file, served in memory with FEED_MUTANT_REV, prints as it was)
+const told = items => (items.length ? items.map(x => `${x.id} [${x.kind}${x.quiet ? ', quiet' : ''}${x.battle ? (x.again ? ', its battle offered, not played again' : ', a battle to play') : x.fight ? ', a battle offered without its buttons in the turn\'s card (round 3)' : ''}${Number.isInteger(x.tile) ? `, tile ${x.tile}` : ''}, stamped turn ${x.bell}] ${x.text}`).join('  |  ') : '(nothing)');
 const reading = () => ({ ok: true });
 const say = (title, want, lines) => { console.log(`\n${title}\n  wanted: ${want}`); for (const [what, items] of lines) console.log(`  ${what}: ${told(items)}`); };
 /** A case run twice: `run(done)` with `done(engagements, o)` the march at a look that has it resolved — with its envelope, then without. */
@@ -114,13 +123,14 @@ twice('9. Another world is pinned: its marches are read (controller.mjs refresh)
   'the march of the new world is told when ITS turn is resolved', done => {
     const RA = reading(), RB1 = reading(), RB2 = reading(), RB3 = reading(), old = [clash(47, 1, 5, 1)], away = o => ({ dest: AWAY, ...o });
     const A = { key: 'cluster|program|season-A|wallet', world: 'world-A' }, B = { key: 'cluster|program|season-B|wallet', world: 'world-B' };
-    const tick = ticker(state({ marchesRead: A, chronicleRead: RA, marches: [], chronicle: old }));
-    return [['pinned: the list emptied, the old chronicle still held', tick(state({ marchesRead: null, chronicleRead: RA, marches: [], chronicle: old }))],
-      ['the new world\'s marches read; the old chronicle still held', tick(state({ marchesRead: B, chronicleRead: RA, marches: [march('awaitingSeed', away())], chronicle: old }))],
-      ['the new world\'s chronicle read (turn 47 not resolved there yet)', tick(state({ marchesRead: B, chronicleRead: RB1, marches: [march('awaitingSeed', away())], chronicle: [] }))],
-      ['the new world resolves turn 47: the facts say resolved', tick(state({ marchesRead: B, chronicleRead: RB1, marches: [done(1, away())], chronicle: [] }))],
-      ['its record (1 engagement) is read', tick(state({ marchesRead: B, chronicleRead: RB2, marches: [done(1, away())], chronicle: [clash(47, 1, 5, 1)] }))],
-      ['the next reading', tick(state({ marchesRead: B, chronicleRead: RB3, marches: [done(1, away())], chronicle: [clash(47, 1, 5, 1)] }))]];
+    // (`chronicleWorld`: the world the chronicle the page holds is of, as controller.mjs refreshChronicle writes it)
+    const tick = ticker(state({ marchesRead: A, chronicleWorld: 'world-A', chronicleRead: RA, marches: [], chronicle: old }));
+    return [['pinned: the list emptied, the old chronicle still held', tick(state({ marchesRead: null, chronicleWorld: 'world-A', chronicleRead: RA, marches: [], chronicle: old }))],
+      ['the new world\'s marches read; the old chronicle still held', tick(state({ marchesRead: B, chronicleWorld: 'world-A', chronicleRead: RA, marches: [march('awaitingSeed', away())], chronicle: old }))],
+      ['the new world\'s chronicle read (turn 47 not resolved there yet)', tick(state({ marchesRead: B, chronicleWorld: 'world-B', chronicleRead: RB1, marches: [march('awaitingSeed', away())], chronicle: [] }))],
+      ['the new world resolves turn 47: the facts say resolved', tick(state({ marchesRead: B, chronicleWorld: 'world-B', chronicleRead: RB1, marches: [done(1, away())], chronicle: [] }))],
+      ['its record (1 engagement) is read', tick(state({ marchesRead: B, chronicleWorld: 'world-B', chronicleRead: RB2, marches: [done(1, away())], chronicle: [clash(47, 1, 5, 1)] }))],
+      ['the next reading', tick(state({ marchesRead: B, chronicleWorld: 'world-B', chronicleRead: RB3, marches: [done(1, away())], chronicle: [clash(47, 1, 5, 1)] }))]];
   });
 twice('10. Two hosts of the viewer\'s arrive in the same province in the same turn: one record, one battle',
   'two lines, the battle staged once', done => {
@@ -196,53 +206,58 @@ twice('12. A march into another province is off the list at the look its record 
       ['the second', tick(state({ chronicleRead: R[3], marches: [march('resolving')], chronicle: log }))],
       ['the facts load at last', tick(state({ chronicleRead: R[4], marches: [march('resolved', { env: env(47, 1) })], chronicle: log }))]]);
 }
-// ---- found in round 3 by its independent reader (2026-11-22). NOT mended.
+// ---- found in round 3 by its independent reader (2026-11-22). 17–20: mended in round 4; 21: NOT mended.
+const WA = { key: 'cluster|program|season-A|wallet', world: 'world-A' }, WB = { key: 'cluster|program|season-B|wallet', world: 'world-B' };
+/** The page's state at a change of world: the marches as read for `who` (null: the list emptied), the chronicle of `world`. */
+const page = (who, world, o) => state({ marchesRead: who, chronicleWorld: world, ...o });
 { // 17
   const R = Array.from({ length: 6 }, reading), old = [clash(47, 0)];
-  const A = { key: 'cluster|program|season-A|wallet', world: 'world-A' }, B = { key: 'cluster|program|season-B|wallet', world: 'world-B' };
-  const tick = ticker(state({ marchesRead: A, chronicleRead: R[0], marches: [], chronicle: old }));
-  say('17. NOT MENDED (worse than every earlier round in this). Another world is pinned, and TWO looks fall between its marches being read and the old chronicle being forgotten (a season with keeps repaints twice there: controller.mjs refreshConquest). The old chronicle\'s record of the same province and turn — "nobody fought" — is taken for the new world\'s march, and kept by its wait',
+  const tick = ticker(page(WA, 'world-A', { chronicleRead: R[0], marches: [], chronicle: old }));
+  say('17. MENDED in round 4 (round 3 told "arrived, nobody fought" at reading 2, and never the fight). Another world is pinned, and TWO looks fall between its marches being read and the old chronicle being forgotten (a season with keeps repaints twice there: controller.mjs refreshConquest). The old chronicle holds a record of the same province and turn: "nobody fought"',
     'the march of the new world is told when ITS turn is resolved, as what happened there (a fight)',
-    [['pinned: the list emptied', tick(state({ marchesRead: null, chronicleRead: R[0], marches: [], chronicle: old }))],
-      ['the new world\'s marches read; the old chronicle still held (first repaint)', tick(state({ marchesRead: B, chronicleRead: R[0], marches: [march('awaitingSeed')], chronicle: old }))],
-      ['the same (second repaint)', tick(state({ marchesRead: B, chronicleRead: R[0], marches: [march('awaitingSeed')], chronicle: old }))],
-      ['the new world\'s chronicle read (reading 1): no record of turn 47', tick(state({ marchesRead: B, chronicleRead: R[1], marches: [march('awaitingSeed')], chronicle: [] }))],
-      ['the next reading (2)', tick(state({ marchesRead: B, chronicleRead: R[2], marches: [march('awaitingSeed')], chronicle: [] }))],
-      ['the new world resolves turn 47: a fight (summary 47/2)', tick(state({ marchesRead: B, chronicleRead: R[2], marches: [march('resolved', { env: env(47, 2) })], chronicle: [] }))],
-      ['its record (2 engagements) is read', tick(state({ marchesRead: B, chronicleRead: R[3], marches: [march('resolved', { env: env(47, 2) })], chronicle: [clash(47, 2)] }))]]);
+    [['pinned: the list emptied', tick(page(null, 'world-A', { chronicleRead: R[0], marches: [], chronicle: old }))],
+      ['the new world\'s marches read; the old chronicle still held (first repaint)', tick(page(WB, 'world-A', { chronicleRead: R[0], marches: [march('awaitingSeed')], chronicle: old }))],
+      ['the same (second repaint)', tick(page(WB, 'world-A', { chronicleRead: R[0], marches: [march('awaitingSeed')], chronicle: old }))],
+      ['the new world\'s chronicle read (reading 1): no record of turn 47', tick(page(WB, 'world-B', { chronicleRead: R[1], marches: [march('awaitingSeed')], chronicle: [] }))],
+      ['the next reading (2)', tick(page(WB, 'world-B', { chronicleRead: R[2], marches: [march('awaitingSeed')], chronicle: [] }))],
+      ['the new world resolves turn 47: a fight (summary 47/2)', tick(page(WB, 'world-B', { chronicleRead: R[2], marches: [march('resolved', { env: env(47, 2) })], chronicle: [] }))],
+      ['its record (2 engagements) is read', tick(page(WB, 'world-B', { chronicleRead: R[3], marches: [march('resolved', { env: env(47, 2) })], chronicle: [clash(47, 2)] }))]]);
 }
 { // 18
   const R0 = reading(), other = { entry: { host: '4249', arriveBell: 47 }, dest: { p: 2, q: 0, tile: 12 } };
   const tick = ticker(state({ chronicleRead: R0, marches: [march('awaitingSeed'), march('awaitingSeed', other)] }));
   const lines = tick(state({ chronicleRead: R0, marches: [march('resolved', { env: env(47, 1) }), march('resolved', { ...other, env: env(47, 1) })] }));
   const acts = markup => [...String([markup].flat(Infinity).map(String).join('')).matchAll(/data-act="([a-z-]+)"/g)].map(m => m[1]).filter(a => !/dismiss/.test(a)).join(', ') || '(none)';
-  console.log('\n18. NOT MENDED (the battle is staged once now; the second line\'s buttons are fewer than before the rounds, where both lines had them and the battle was staged twice). Two hosts of the viewer\'s in one province and turn: what each line offers, where the page shows it');
-  console.log('  wanted: both lines offer the battle (見る, 報告) wherever they are shown');
+  console.log('\n18. MENDED in round 4 (round 3: the second line\'s row of the turn\'s card, and of the turn\'s list, offered the way there only). Two hosts of the viewer\'s in one province and turn: what each line offers, where the page shows it');
+  console.log('  wanted: both lines offer the battle (見る, 報告) wherever they are shown; the battle is played once');
   for (const x of lines) {
-    // (the turn's card and the "this turn" list are given the line as fx/stage.mjs pubResult and hud/turnlist.mjs
-    // turnModel publish it: `battle: x.battle ?? null` — `fight` is not passed on. While the card stands the page
-    // does not show the line's own notice: app.mjs renderFeed)
+    // (the turn's card and the turn's list are given the line as fx/stage.mjs pubResult and hud/turnlist.mjs
+    // turnModel publish it: `battle: x.battle ?? null`. While the card stands the page does not show the line's own
+    // notice: app.mjs renderFeed. That the effects layer does not play the battle of a line that says `again` is in
+    // the notice test, which runs fx/stage.mjs)
     const row = FEED.renderTurnStrip({ turn: 49, items: [{ id: x.id, kind: 'battle', p: x.p, q: x.q, tile: x.tile ?? null, text: x.text, battle: x.battle ?? null }] });
-    console.log(`  ${x.id} [${x.battle ? 'battle' : 'fight'}]: its own notice offers ${acts(FEED.renderToast(x))}; its row of the turn's card offers ${acts(row)}`);
+    console.log(`  ${x.id} [${x.battle ? (x.again ? 'battle, again' : 'battle') : x.fight ? 'fight (round 3)' : 'no battle'}]: its own notice offers ${acts(FEED.renderToast(x))}; its row of the turn's card offers ${acts(row)}`);
   }
 }
+// (a transit with no book entry — in local play, every march —, as controller.mjs readMarches lists it: with no
+// destination before its arrival turn; from then on by the destination of the page's own order, with its tile, when
+// that turn's region record was read and this page holds the order; and by the transit's own destination, the
+// province alone, once the transit is gathered: `t.dest ?? ownMarchDest(…)`)
+const loose = (pipeline, dest, o = {}) => ({ entry: null, transit: { slot: 0, state: 2, hostId: 4248n, arriveBell: 47 }, dest, facts: { nowBell: 49, pipeline, slotPresent: !!pipeline, settleReady: false }, ...o });
 { // 19
-  // (a transit with no book entry — in local play, every march: once gathered, the list names its province alone:
-  // controller.mjs readMarches, `t.dest ?? ownMarchDest(…)`)
-  const loose = (pipeline, dest, o = {}) => ({ entry: null, transit: { slot: 0, state: 2, hostId: 4248n, arriveBell: 47 }, dest, facts: { nowBell: 49, pipeline, slotPresent: !!pipeline, settleReady: false }, ...o });
   const R0 = reading(), tick = ticker(state({ chronicleRead: R0, marches: [loose('awaitingSeed', HOME)] }));
   const done = state({ chronicleRead: R0, marches: [loose('resolved', { p: 2, q: 0 }, { env: env(47, 1) })] });
   const lines = tick(done);
-  say('19. NOT MENDED (as before the rounds). A march with no book entry: the list names its tile until it is gathered, and its province alone at the look that has it resolved',
+  say('19. MENDED in round 4, in the notices alone and only while the page remembers the march — cases 24 and 27 — (the list itself still names the province alone: controller.mjs, not touched). A march with no book entry: the list names its tile until it is gathered, and its province alone at the look that has it resolved',
     'the line carries the tile the host came to (9)', [['resolved; the list names the province alone', lines]]);
-  console.log(`  the tile the effects layer is given: ${String(FEED.noticeTile(lines[0], done))} while the march is in the list; ${String(FEED.noticeTile(lines[0], state({ marches: [] })))} once it is off it (the village's tile)`);
+  console.log(`  the tile the effects layer is given: ${String(FEED.noticeTile(lines[0], done))} while the march is in the list; ${String(FEED.noticeTile(lines[0], state({ marches: [] })))} once it is off it`);
 }
 { // 20
   const R = [reading(), reading(), reading()], away = { dest: AWAY }, tick = ticker(state({ chronicleRead: R[0], marches: [march('awaitingSeed', away)] }));
   const next = march('resolved', { entry: { host: '4248', arriveBell: 52 }, dest: AWAY, env: env(52, 1) });
   const first = tick(state({ chronicleRead: R[0], marches: [march('resolved', away)] }));
   const both = tick(state({ chronicleRead: R[1], nowBell: 54, marches: [next], chronicle: [clash(47, 0, 5, 1)] }));
-  say('20. NOT MENDED (rounds 0–2 made one line here). The march of turn 47 waits (no envelope); at the look its record is read, the host\'s next march (turn 52) is first seen, resolved: two lines under one id in one look',
+  say('20. MENDED in round 4 (round 3: two lines under the id rs:4248; rounds 0–2 made one line here). The march of turn 47 waits (no envelope); at the look its record is read, the host\'s next march (turn 52) is first seen, resolved',
     'two lines the list can tell apart', [['march 47 seen resolved, nothing known', first], ['the record of 47 read; march 52 first seen resolved', both]]);
   console.log(`  the list after it (pushFeed keeps one line an id only against lines already in it): ${FEED.pushFeed([], both, 1000).map(x => `${x.id} "${x.text.slice(-12)}"`).join('  |  ')}`);
 }
@@ -257,4 +272,76 @@ twice('12. A march into another province is off the list at the look its record 
       ['second run: the same host marches for turn 47 again', tick(of({ chronicleRead: R[4], nowBell: 46, marches: [march('awaitingSeed')], chronicle: [clash(47, 1)] }))],
       ['second run: its turn is resolved (a fight)', tick(of({ chronicleRead: R[5], nowBell: 49, marches: [march('resolved', { env: env(47, 1) })], chronicle: [clash(47, 1)] }))]]);
 }
-console.log('\nNot shown here (the page\'s, not this file\'s): the real herald and a tab the browser has really hidden were not run; the tile a line is placed on is hud/feed.mjs noticeTile (tested), which app.mjs feedTile calls.');
+// ---- said by round 4's author (2026-11-22)
+{ // 22
+  const R = Array.from({ length: 4 }, reading), old = [clash(47, 1)];
+  const tick = ticker(page(WA, 'world-A', { chronicleRead: R[0], chronicle: [] }));
+  say('22. AS BEFORE THE ROUNDS (not mended). Another world is pinned and NO look falls between the two lists, and a host of the same id marches for the same turn in both (a sample world started again under another pin): the lists are compared as ever — a host of one id is taken for one host —, so what the former world\'s march was is what the new world\'s march is compared with',
+    'the march of the new world is told when ITS turn is resolved',
+    [['world A: the march is resolved (a fight), and told', tick(page(WA, 'world-A', { chronicleRead: R[0], marches: [march('resolved', { env: env(47, 1) })], chronicle: old }))],
+      ['world B is pinned; its list, read before any look, has the same host for the same turn, unresolved', tick(page(WB, 'world-A', { chronicleRead: R[0], marches: [march('awaitingSeed')], chronicle: old }))],
+      ['world B\'s chronicle is read', tick(page(WB, 'world-B', { chronicleRead: R[1], marches: [march('awaitingSeed')], chronicle: [] }))],
+      ['world B resolves turn 47: nobody fought (summary 47/0)', tick(page(WB, 'world-B', { chronicleRead: R[2], marches: [march('resolved', { env: env(47, 0) })], chronicle: [] }))],
+      ['its record is read', tick(page(WB, 'world-B', { chronicleRead: R[3], marches: [march('resolved', { env: env(47, 0) })], chronicle: [clash(47, 0)] }))]]);
+}
+{ // 23
+  const R = Array.from({ length: 3 }, reading), past = [clash(31, 1), clash(38, 0), clash(44, 2)];
+  const tick = ticker(page(WA, 'world-A', { chronicleRead: R[0], marches: [], chronicle: [clash(40, 1)] }));
+  say('23. AS BEFORE THE ROUNDS (not mended; read in the code, shown here at the notices\' own level — no page was taken through a change of world). The page keeps what it compared across a change of world (app.mjs: feedPrev is never reset), so the records of the new world\'s chronicle in the viewer\'s provinces — its past — are all news at the first look that has them',
+    '(the owner decides: at a first page load the past is not news)',
+    [['world B is pinned: the list emptied', tick(page(null, 'world-A', { chronicleRead: R[0], marches: [], chronicle: [clash(40, 1)] }))],
+      ['world B\'s list (no march) and its chronicle: three records of turns long resolved', tick(page(WB, 'world-B', { chronicleRead: R[1], marches: [], chronicle: past }))],
+      ['the next reading', tick(page(WB, 'world-B', { chronicleRead: R[2], marches: [], chronicle: past }))]]);
+}
+{ // 24
+  const R0 = reading(), tick = ticker(state({ chronicleRead: R0, marches: [loose('awaitingSeed', { p: 2, q: 0 })] }));
+  const done = state({ chronicleRead: R0, marches: [loose('resolved', { p: 2, q: 0 }, { env: env(47, 1) })] });
+  const lines = tick(done);
+  say('24. AS BEFORE THE ROUNDS (what is left of case 19; its root is controller.mjs readMarches, not touched). A march with no book entry that the page never saw with its tile — the page was opened after the transit was gathered, or the march was sent from another device —: the line knows no tile',
+    '(the tile the host came to is not known to the page)', [['resolved; the list has named the province alone from the first look', lines]]);
+  console.log(`  the tile the effects layer is given: ${String(FEED.noticeTile(lines[0], done))} while the march is in the list (as before round 4, where the value was \`undefined\`: fx/stage.mjs playResult then puts the line's mark on tile 0 of the province, and no battle is played by itself unless the camera follows); ${String(FEED.noticeTile(lines[0], state({ marches: [] })))} once it is off it (the viewer's village in that province, as ever)`);
+}
+{ // 25
+  const R1 = reading(), R2 = reading(), WHO = { key: 'cluster|program|season|wallet', world: 'w' };
+  const inside = o => state({ marchesRead: WHO, chronicleWorld: 'w', chronicleRead: undefined, ...o });
+  const tick = ticker(inside());
+  say('25. MENDED in round 4 (round 3 told it at once, as a clash). A look falls inside the first reading of a chronicle — the page has just opened, or another world\'s chronicle was just forgotten; the pages come one by one, the reading is not marked read — and the march is seen resolved with nothing known of its turn',
+    'it waits, counted from the readings that end; here: told by the record that the reading\'s last page brings',
+    [['inside the reading: seen resolved, no envelope, no record', tick(inside({ marches: [march('resolved')] }))],
+      ['another look inside it', tick(inside({ marches: [march('resolved')] }))],
+      ['the reading ends; its last page had the record (0 engagements)', tick(inside({ chronicleRead: R1, marches: [march('resolved')], chronicle: [clash(47, 0)] }))],
+      ['the next reading', tick(inside({ chronicleRead: R2, marches: [march('resolved')], chronicle: [clash(47, 0)] }))]]);
+}
+// ---- found in round 4 by its independent reader (2026-11-22). NOT mended.
+{ // 26
+  // (in world A the viewer's village is in 2,0 and A's chronicle holds a record of ANOTHER province, 5,1; in world B
+  // the viewer's village is in 5,1)
+  const R = Array.from({ length: 4 }, reading), old = [clash(47, 0, 5, 1)], villageB = { p: 5, q: 1, site: 2, tile: 30, state: 2, tier: 1, queue: [] };
+  const inB = (world, o) => page(WB, world, { holdings: [villageB], ...o }), into = (pipeline, o = {}) => march(pipeline, { dest: AWAY, ...o });
+  const run = last => {
+    const tick = ticker(page(WA, 'world-A', { chronicleRead: R[0], marches: [], chronicle: old }));
+    return [['pinned: the list emptied', tick(page(null, 'world-A', { chronicleRead: R[0], marches: [], chronicle: old }))],
+      ['B: the viewer\'s village is in 5,1; its list is read (no march); A\'s chronicle still held', tick(inB('world-A', { chronicleRead: R[0], marches: [], chronicle: old }))],
+      ['B\'s chronicle, reading 1: no record of turn 47', tick(inB('world-B', { chronicleRead: R[1], marches: [], chronicle: [] }))],
+      ...last(tick)];
+  };
+  say('26. NOT MENDED (found by round 4\'s reader; round 3 the same; before the rounds the new world\'s battle was told and played). Another world is pinned, and a look falls between the new world\'s village and list being read and the old chronicle being forgotten. The old chronicle holds a record of the province the viewer\'s village is in NOW — "nobody fought" —: it is told as that province\'s own line, and its turn counts as told of in the new world. A march of the viewer\'s then fights there in that turn',
+    'the new world\'s battle is told as a battle to play',
+    run(tick => [['a march of the viewer\'s into 5,1 for turn 47 is listed', tick(inB('world-B', { chronicleRead: R[1], marches: [into('awaitingSeed')], chronicle: [] }))],
+      ['B resolves turn 47: a fight (summary 47/2)', tick(inB('world-B', { chronicleRead: R[1], marches: [into('resolved', { env: env(47, 2) })], chronicle: [] }))],
+      ['its record (2 engagements) is read', tick(inB('world-B', { chronicleRead: R[2], marches: [into('resolved', { env: env(47, 2) })], chronicle: [clash(47, 2, 5, 1)] }))]]));
+  say('   …and with no march of the viewer\'s: the new world\'s own record of that turn says the village\'s province was fought in (3 engagements)',
+    'the province\'s own line, a battle',
+    run(tick => [['B\'s chronicle, reading 2: its record of 5,1, turn 47', tick(inB('world-B', { chronicleRead: R[2], marches: [], chronicle: [clash(47, 3, 5, 1)] }))],
+      ['reading 3', tick(inB('world-B', { chronicleRead: R[3], marches: [], chronicle: [clash(47, 3, 5, 1)] }))]]));
+}
+{ // 27
+  const R0 = reading(), tick = ticker(state({ chronicleRead: R0, marches: [loose('awaitingSeed', AWAY)] }));
+  say('27. NOT MENDED (found by round 4\'s reader: what case 19\'s mending does not reach). A march with no book entry that the page HAS seen with its tile leaves the list before it was seen resolved (another village\'s marches are listed: nothing is remembered of it) and comes back gathered',
+    'the line carries the tile the page saw (7)',
+    [['off the list, unresolved', tick(state({ chronicleRead: R0, marches: [] }))],
+      ['back in the list, by its province alone, not resolved yet', tick(state({ chronicleRead: R0, marches: [loose('awaitingSeed', { p: 5, q: 1 })] }))],
+      ['resolved (summary 47/1)', tick(state({ chronicleRead: R0, marches: [loose('resolved', { p: 5, q: 1 }, { env: env(47, 1) })] }))]]);
+}
+console.log('\nAlso found by round 4\'s reader, and not shown by this file (it runs the notices\' module alone): a line with no tile is not placed "nowhere" — fx/stage.mjs playResult puts its mark on tile 0 of its province (as ever) —; the seal\'s line and the result\'s line (`rv:`, `st:`) never carry a tile; a line that says `again` is not played even when the first line\'s battle was not played either (the first had no tile, the camera does not follow); a wait that is not counted goes on for ever if the first reading of a chronicle never ends.');
+console.log('\nNot shown here (the page\'s, not this file\'s): the real herald, a tab the browser has really hidden and a page taken through a change of world were not run; the tile a line is placed on is hud/feed.mjs noticeTile (tested), which app.mjs feedTile calls; that the battle of a line that says `again` is not played a second time is fx/stage.mjs (run by the notice test).');

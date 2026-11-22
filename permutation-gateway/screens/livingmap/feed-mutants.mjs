@@ -1,17 +1,21 @@
 // Living map (workstream 07): do the notice tests catch a rewrite of web/frontier/hud/feed.mjs?
 //
-// The independent readers of the first two rounds (2026-11-22) each found rewrites of that file that passed every
-// test (three, then fourteen). This runs the two test files that read the notices — web-frontier-feed-await-record
-// (the three rounds') and web-frontier-hud (the notices as they were before them) — against rewrites made IN MEMORY
-// by a loader hook (feed-mutants-load.mjs): no file is changed.
+// The independent readers of the rounds (2026-11-22) each found rewrites of that file that passed every test (three,
+// then fourteen, then fourteen of their own twenty-nine). This runs two test files — web-frontier-feed-await-record
+// (the rounds' own) and web-frontier-hud (the notices as they were before the rounds; other test files read
+// hud/feed.mjs for other things, and are not run here) — against rewrites made IN MEMORY by a loader hook
+// (feed-mutants-load.mjs): no file is changed.
 //
-//   node permutation-gateway/screens/livingmap/feed-mutants.mjs                  the rewrites named below, each with its intent (exit 1 when one is MISSED)
-//   node permutation-gateway/screens/livingmap/feed-mutants.mjs --auto           every small rewrite the generator below makes of the lines the three rounds
-//                                                                                wrote (the lines they left as they were are not rewritten: PRE_EXISTING);
+//   node permutation-gateway/screens/livingmap/feed-mutants.mjs                  the rewrites named below, each with its intent (exit 1 when one is MISSED);
+//                                                                                the last few are of fx/stage.mjs, the one other module the mending touched
+//   node permutation-gateway/screens/livingmap/feed-mutants.mjs --auto           every small rewrite the generator below makes of the lines that make the
+//                                                                                march and clash notices (not of the lines listed in PRE_EXISTING: see there);
 //                                                                                lists those no test catches (exit 1 when one is neither caught nor in
-//                                                                                EQUIVALENT, the rewrites that change nothing the page does, each with why)
+//                                                                                EQUIVALENT: rewrites judged, each with why, to change nothing the notices
+//                                                                                say or do). Rewrites that are no program (they do not parse) are counted apart
 //   node permutation-gateway/screens/livingmap/feed-mutants.mjs --rev e912ac814  the tests against the file of an earlier revision (git show: a read):
-//                                                                                18082d410 before the rounds, e912ac814 the first, 062468def the second
+//                                                                                18082d410 before the rounds, e912ac814 the first, 062468def the second,
+//                                                                                1511bcf02 the third
 //   (from the worktree's root)
 //
 // Keys: the tests are run under the guard that refuses key operations (screens/codex/no-key-node.mjs), as always.
@@ -26,15 +30,27 @@ const TESTS = ['permutation-gateway/test/web-frontier-feed-await-record.test.mjs
 const FILE = path.join(root, 'permutation-server/web/frontier/hud/feed.mjs');
 const args = process.argv.slice(2), rev = args.includes('--rev') ? args[args.indexOf('--rev') + 1] : null, auto = args.includes('--auto');
 
-// [what the rewrite does, the exact text of hud/feed.mjs it replaces, the replacement]
+// [what the rewrite does, the exact text it replaces, the replacement, the module of web/frontier it is in (hud/feed.mjs when not said)]
+const SUMMARY = 'if (s && s.engagements != null && Number(s.bell) === arrive) return Number(s.engagements);', RECORD = 'return dest && theirs ? fights.get(turnKey(dest, arrive)) : undefined;';
+const DEST_NAME = 'const destName = ended && was?.destName ? was.destName : nameNow;', KEEP_IF = "if (marches.get(host)?.bell === was.bell || !(was.pipeline === 'resolved' || was.wait)) return;";
 const MUTANTS = [
   // ---- what is known of the turn
   ['the summary is taken whatever its turn', 's.engagements != null && Number(s.bell) === arrive', 's.engagements != null'],
-  ['the summary is never read (the record alone, as in rounds 1 and 2)', 'if (s && s.engagements != null && Number(s.bell) === arrive) return Number(s.engagements);', ''],
-  ['the record first, the summary second', 'if (s && s.engagements != null && Number(s.bell) === arrive) return Number(s.engagements);',
-    'const rec = dest ? fights.get(turnKey(dest, arrive)) : undefined; if (rec !== undefined) return rec; if (s && s.engagements != null && Number(s.bell) === arrive) return Number(s.engagements);'],
-  ['a record counted only in a province of the viewer\'s own (found 2026-11-22)', 'return dest ? fights.get(turnKey(dest, arrive)) : undefined;', 'return dest && clashes.has(turnKey(dest, arrive)) ? fights.get(turnKey(dest, arrive)) : undefined;'],
+  ['the summary is never read (the record alone, as in rounds 1 and 2)', SUMMARY, ''],
+  ['the record first, the summary second', SUMMARY,
+    `const rec = dest && theirs ? fights.get(turnKey(dest, arrive)) : undefined; if (rec !== undefined) return rec; ${SUMMARY}`],
+  ['a record counted only in a province of the viewer\'s own (found 2026-11-22)', RECORD, 'return dest && theirs && clashes.has(turnKey(dest, arrive)) ? fights.get(turnKey(dest, arrive)) : undefined;'],
   ['a fight and "nobody fought" swapped', "eng > 0 ? 'fought' : 'quiet'", "eng > 0 ? 'quiet' : 'fought'"],
+  ['a summary of the turn without a count is taken as a count ("nobody fought") (the third reader\'s)', SUMMARY, 'if (s && Number(s.bell) === arrive) return Number(s.engagements);'],
+  ['the summary is read only when the facts of this look say resolved (the third reader\'s)', SUMMARY, "if (s && s.engagements != null && Number(s.bell) === arrive && m.facts?.pipeline === 'resolved') return Number(s.engagements);"],
+  ['the record is not looked up for a march whose envelope was read (the third reader\'s)', RECORD, 'return dest && theirs && !s ? fights.get(turnKey(dest, arrive)) : undefined;'],
+  ['a record counts for a march in the list only while its facts are read (the third reader\'s)', RECORD, 'return dest && theirs && (m === null || m.facts?.pipeline != null) ? fights.get(turnKey(dest, arrive)) : undefined;'],
+  // ---- the world the chronicle is of (round 4)
+  ['a chronicle of another world is the word of these marches (its record)', RECORD, 'return dest ? fights.get(turnKey(dest, arrive)) : undefined;'],
+  ['a chronicle of another world is the word of these marches (its readings are counted)', 'const read = theirs ? FS.chronicleRead ?? null : null;', 'const read = FS.chronicleRead ?? null;'],
+  ['a state that names no world for its chronicle is of another world', 'FS.chronicleWorld === undefined || ', ''],
+  ['the chronicle is of the marches\' world whenever the two are named', "FS.chronicleWorld === (FS.marchesRead.world ?? null);", 'true;'],
+  ['a list mark that names no world is of no chronicle that says null', "(FS.marchesRead.world ?? null);", 'FS.marchesRead.world;'],
   // ---- the wait
   ['a reading that did not come is counted', '(since.read === read || read.ok === false ? 0 : 1)', '(since.read === read ? 0 : 1)'],
   ['a reading that did not come starts the count again', 'since ? { read, reads: since.reads + (since.read === read || read.ok === false ? 0 : 1) }', 'since && read.ok !== false ? { read, reads: since.reads + (since.read === read ? 0 : 1) }'],
@@ -45,8 +61,15 @@ const MUTANTS = [
   ['the wait forgets what was known when the record is no longer kept', 'n = eng ?? was.wait?.eng', 'n = eng'],
   ['the record alone resolves the march at once (round 2: the line before the herald may serve the battle)', 'if (seen && n !== undefined) return', 'if (n !== undefined) return'],
   ['its own facts alone resolve the march at once (before the rounds: a clash said of an arrival nobody met)', "if (seen && n !== undefined) return { pipeline: 'resolved', told: says(n) };", "if (seen) return { pipeline: 'resolved', told: n !== undefined ? says(n) : 'unread' };"],
-  ['a state with no reading to count from waits for ever', 'const wait = read ? {', 'const wait = true ? {'],
-  ['no wait begins under a reading that did not come (told at once)', 'const wait = read ? {', 'const wait = read && (read.ok !== false || was.wait) ? {'],
+  ['a state that is not the page\'s waits for ever', 'const wait = read || who !== null ? {', 'const wait = true ? {'],
+  ['no wait begins under a reading that did not come (told at once)', 'const wait = read || who !== null ? {', 'const wait = (read ? read.ok !== false || was.wait : who !== null) ? {'],
+  ['the page with no reading to count — inside a chronicle\'s first reading, or under another world\'s — does not wait (told at once) (round 4)', 'const wait = read || who !== null ? {', 'const wait = read ? {'],
+  ['a look with no reading to count starts the count again (round 4)', '!read ? { read: since?.read ?? null, reads: since?.reads ?? 0 }', '!read ? { read: null, reads: 0 }'],
+  ['a look with no reading to count counts one (round 4)', '!read ? { read: since?.read ?? null, reads: since?.reads ?? 0 }', '!read ? { read: since?.read ?? null, reads: (since?.reads ?? 0) + 1 }'],
+  ['a wait that began with no reading does not count the first that ends (round 4)', 'since ? { read, reads: since.reads + (since.read === read || read.ok === false ? 0 : 1) }', 'since ? { read, reads: since.reads + (since.read === read || since.read === null || read.ok === false ? 0 : 1) }'],
+  ['what the wait knew is dropped when it was known under another reading (the third reader\'s)', 'n = eng ?? was.wait?.eng', 'n = eng ?? (was.wait?.read === read ? was.wait?.eng : undefined)'],
+  ['what a wait that has not seen knew is dropped under another reading (the third reader\'s)', 'n = eng ?? was.wait?.eng', 'n = eng ?? (was.wait?.seen || was.wait?.read === read ? was.wait?.eng : undefined)'],
+  ['a wait that only knows never ends by the readings (the third reader\'s)', 'wait && wait.reads < AWAIT_RECORD_READS ?', 'wait && (wait.reads < AWAIT_RECORD_READS || !seen) ?'],
   ['a waiting march forgets that its seal was opened', 'revealed: !!m.facts?.slotPresent || !!was?.revealed, settle', 'revealed: !!m.facts?.slotPresent || (!was?.wait && !!was?.revealed), settle'],
   ['the record of a province where the viewer has no village does not make a march wait for its own reading', 'if (!seen && n === undefined) return { pipeline: cur };', 'if (!seen && (n === undefined || !clashes.has(turnKey(dest ?? { p: NaN, q: NaN }, was.bell)))) return { pipeline: cur };'],
   ['a waiting march shows as resolved', "{ pipeline: as, wait } : { pipeline: 'resolved', told: n !== undefined", "{ pipeline: 'resolved', wait } : { pipeline: 'resolved', told: n !== undefined"],
@@ -54,13 +77,25 @@ const MUTANTS = [
   ['a line made without knowing never learns what is known', "told: was.told === 'unread' && eng !== undefined ? says(eng) : was.told", 'told: was.told'],
   // ---- the destination
   ['a march with no destination is resolved all the same (and never told)', 'if (!dest) return { pipeline: as, wait: was.wait };', ''],
-  ['a look that names no destination forgets the one it had', 'const dest = m.dest ?? was?.dest ?? null;', 'const dest = m.dest ?? null;'],
+  ['a look that names no destination forgets the one it had', 'const named = m.dest ?? was?.dest ?? null,', 'const named = m.dest ?? null,'],
+  ['a destination named by its province alone loses the tile it had (round 4)', '? { ...named, tile: had.tile } : named;', '? named : named;'],
+  ['the tile of another province is kept (round 4)', ' && had.p === named.p && had.q === named.q ? { ...named', ' ? { ...named'],
+  ['the tile of a province with the same p is kept (round 4)', ' && had.p === named.p && had.q === named.q ? { ...named', ' && had.p === named.p ? { ...named'],
+  ['a destination named with a tile of its own takes the tile it had before (round 4)', 'named && !Number.isInteger(named.tile) && had', 'named && had'],
+  ['the place\'s name is taken from the list\'s own destination only (the third reader\'s)', 'const nameNow = dest && Number.isInteger(dest.tile) ? tileWhat(FS, dest.p, dest.q, dest.tile).name ?? null : null;',
+    'const nameNow = m.dest && Number.isInteger(m.dest.tile) ? tileWhat(FS, m.dest.p, m.dest.q, m.dest.tile).name ?? null : null;'],
+  ['the place\'s name is never kept from the look before (the third reader\'s)', DEST_NAME, 'const destName = nameNow;'],
+  ['the place\'s name is kept only from the list, not from a march taken up from what was kept (the third reader\'s)', DEST_NAME, 'const destName = ended && was?.destName && prev.marches.get(k) === was ? was.destName : nameNow;'],
+  ['the place\'s name is kept whether or not the arrival turn has ended (the third reader\'s)', DEST_NAME, 'const destName = was?.destName ? was.destName : nameNow;'],
   // ---- the marches off the list
   ['nothing is kept of a march that has left the list', 'for (const [k, was] of prev.marches) keep(k, was);', ''],
   ['a march off the list is kept for one look only', 'for (const was of (prev.kept ?? NONE).values()) keep(was.host, was);', ''],
   ['only a waiting march is kept: one that was told is told again when the list has it back', "!(was.pipeline === 'resolved' || was.wait)", '!was.wait'],
   ['only a resolved march is kept: one that waits is forgotten', "!(was.pipeline === 'resolved' || was.wait)", "!(was.pipeline === 'resolved')"],
-  ['a march in the list is kept as well (told twice: once in the list, once off it)', "if (marches.get(host)?.bell === was.bell || !(was.pipeline === 'resolved' || was.wait)) return;", "if (!(was.pipeline === 'resolved' || was.wait)) return;"],
+  ['a march in the list is kept as well (told twice: once in the list, once off it)', KEEP_IF, "if (!(was.pipeline === 'resolved' || was.wait)) return;"],
+  ['a host with any march in the list is not kept: its new march takes its place (the third reader\'s)', KEEP_IF, "if (marches.has(host) || !(was.pipeline === 'resolved' || was.wait)) return;"],
+  ['a march first seen resolved, never told, is not kept (the third reader\'s)', KEEP_IF, "if (marches.get(host)?.bell === was.bell || !((was.pipeline === 'resolved' && was.told) || was.wait)) return;"],
+  ['the seal\'s line is told again for a march taken up from what was kept (the third reader\'s)', 'revealed: !!m.facts?.slotPresent || !!was?.revealed, settle', 'revealed: !!m.facts?.slotPresent || (!!was?.revealed && !was.host), settle'],
   ['a kept march is not taken up when the list has it back', "return w && w.bell === turn ? w : (mine ? prev.kept?.get(`${host}:${turn}`) : null) ?? null;", 'return w && w.bell === turn ? w : null;'],
   ['the host\'s next march takes the place of its last one (one entry a host)', "return w && w.bell === turn ? w : (mine ? prev.kept?.get(`${host}:${turn}`) : null) ?? null;", 'return w ?? (mine ? prev.kept?.get(`${host}:${turn}`) : null) ?? null;'],
   ['a kept march loses the name of its place', 'dest: was.dest, destName: was.destName, bell: was.bell', 'dest: was.dest, destName: null, bell: was.bell'],
@@ -76,15 +111,28 @@ const MUTANTS = [
   ['what was told of is carried to another world (the snapshot)', '...(mine ? prev.said ?? [] : []), ...made.map', '...(prev.said ?? []), ...made.map'],
   ['what was told of is carried to another world (the lines)', 'const said = new Set(mine ? prev.said ?? [] : []);', 'const said = new Set(prev.said ?? []);'],
   ['a held record is carried to another world', 'heldWas = mine ? prev.held : null', 'heldWas = prev.held'],
+  ['the lines are made as of one viewer and world whatever the two snapshots say (the third reader\'s)', '  const mine = sameViewer(prev, next);\n  // (the turns of provinces a line has told of', '  const mine = true;\n  // (the turns of provinces a line has told of'],
+  ['what the snapshot counts as told is taken as of one viewer and world (the third reader\'s)', 'const mine = sameViewer(prev, next), out = [];', 'const mine = true, out = [];'],
+  ['the turns told of in another world hide this world\'s record (the third reader\'s)', 'saidWas = mine ? prev.said : null;', 'saidWas = prev.said;'],
   // ---- one turn of one province, once
-  ['the second line of one turn stages it again', "[again ? 'fight' : 'battle']", "['battle']"],
-  ['no line stages the battle', "[again ? 'fight' : 'battle']", "['fight']"],
+  ['the second line of one turn does not say `again` (its battle is played a second time)', '...(again ? { again } : {}), text:', 'text:'],
+  ['every line that says a clash says `again` (no battle is played)', '...(again ? { again } : {}), text:', 'again: true, text:'],
+  ['the second line of one turn carries no battle (round 3: no buttons in the turn\'s card and list)', 'battle: { p: d.p, q: d.q, bell: m.bell }, ...(again ? { again } : {}), text:', "[again ? 'fight' : 'battle']: { p: d.p, q: d.q, bell: m.bell }, text:"],
+  ['a line that says `again` has no buttons in the notice', '  if (x.battle) {\n    acts.push', '  if (x.battle && !x.again) {\n    acts.push'],
   ['a march\'s line does not say that it told of its turn (the same look)', 'said.add(c);', ''],
+  ['a quiet line does not say that it told of its turn (the third reader\'s)', 'said.add(c);', "if (!(m.told ? m.told === 'quiet' : m.eng === 0)) said.add(c);"],
+  ['the snapshot does not remember the turns of quiet records (the third reader\'s)', '...[...news].filter(([, held]) => !held).map(([c]) => c)]), SAID_MAX);', '...[...news].filter(([c, held]) => !held && next.fights.get(c) !== 0).map(([c]) => c)]), SAID_MAX);'],
+  ['the lines of marches kept off the list are made before those of the list (the third reader\'s)',
+    '  for (const [k, m] of next.marches) {\n    const was = before(prev, mine, k, m);\n    const d = m.dest;\n    if (!was) continue;',
+    '  for (const m of (next.kept ?? NONE).values()) { const was = sameBefore(prev, mine, m.host, m.bell); if (was) arrival(m.host, m, was); }\n  for (const [k, m] of next.marches) {\n    const was = before(prev, mine, k, m);\n    const d = m.dest;\n    if (!was) continue;'],
+  // ---- one id, one line (round 4)
+  ['two lines of one host at one look have one id', 'const id = out.some(x => x.id === `rs:${k}`) ? `rs:${k}:${m.bell}` : `rs:${k}`;', 'const id = `rs:${k}`;'],
+  ['every line of a march\'s resolution carries its turn in its id', 'const id = out.some(x => x.id === `rs:${k}`) ? `rs:${k}:${m.bell}` : `rs:${k}`;', 'const id = `rs:${k}:${m.bell}`;'],
+  ['the second line of a host at one look carries the turn it is told in, not its arrival turn', 'const id = out.some(x => x.id === `rs:${k}`) ? `rs:${k}:${m.bell}` : `rs:${k}`;', 'const id = out.some(x => x.id === `rs:${k}`) ? `rs:${k}:${bell}` : `rs:${k}`;'],
   ['a march\'s line does not say that it told of its turn (the looks after)', '...made.map(x => turnKey(x.m.dest, x.m.bell)), ...[...news]', '...[...news]'],
   ['the province\'s own line does not say that it told of its turn', '...[...news].filter(([, held]) => !held).map(([c]) => c)]), SAID_MAX);', ']), SAID_MAX);'],
   ['the newest turns told of are forgotten first', 'next.said = newest(new Set([', 'next.said = (s => { while (s.size > SAID_MAX) s.delete([...s].at(-1)); return s; })(new Set(['],
   ['one turn more is remembered', 'SAID_MAX = 256', 'SAID_MAX = 257'],
-  ['a line that offers a battle without staging it has no buttons', 'const b = x.battle ?? x.fight ?? null;', 'const b = x.battle ?? null;'],
   // ---- the record of the viewer's province
   ['a record whose turn a march\'s line told of at a look before is told as the province\'s own', 'if (saidWas?.has(c) || now.has(c)) continue;', 'if (now.has(c)) continue;'],
   ['a record whose turn a march\'s line tells of at this look is told as the province\'s own', 'if (saidWas?.has(c) || now.has(c)) continue;', 'if (saidWas?.has(c)) continue;'],
@@ -95,16 +143,20 @@ const MUTANTS = [
   ['a record is held for a march whose line is made', ".some(m => m.pipeline !== 'resolved' && m.dest &&", '.some(m => m.dest &&'],
   ['a march off the list does not hold its record', '[...next.marches.values(), ...(next.kept ?? NONE).values()].some', '[...next.marches.values()].some'],
   ['every held record is told as the province\'s own at once', 'if (held) continue;', ''],
+  ['a held record is told as the province\'s own as soon as the march that holds it waits (the third reader\'s)', ".some(m => m.pipeline !== 'resolved' && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b));", ".some(m => m.pipeline !== 'resolved' && !m.wait && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b));"],
+  ['the province\'s own quiet line is told also beside a march\'s line of the same look (the third reader\'s)', "if (!out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) out.push", 'if (true) out.push'],
   // ---- the lines
   ['the line that sets right: also when what is known says there was a fight', "was.told === 'unread' && m.told === 'quiet' && d", "was.told === 'unread' && m.told !== 'unread' && d"],
   ['no line that sets right', "was.told === 'unread' && m.told === 'quiet' && d", 'false && d'],
   ['the line that sets right under the first line\'s id', 'id: `rq:${k}:${m.bell}`', 'id: `rs:${k}`'],
-  ['the line that sets right stamped with the arrival turn', "id: `rq:${k}:${m.bell}`, kind: 'march', bell, p: d.p", "id: `rq:${k}:${m.bell}`, kind: 'march', bell: m.bell, p: d.p"],
-  ['the line that sets right without its tile', "id: `rq:${k}:${m.bell}`, kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text:", "id: `rq:${k}:${m.bell}`, kind: 'march', bell, p: d.p, q: d.q, text:"],
+  ['the line that sets right stamped with the arrival turn', "id: `rq:${k}:${m.bell}`, kind: 'march', ...at, text:", "id: `rq:${k}:${m.bell}`, kind: 'march', ...at, bell: m.bell, text:"],
+  ['the line that sets right without its tile', "id: `rq:${k}:${m.bell}`, kind: 'march', ...at, text:", "id: `rq:${k}:${m.bell}`, kind: 'march', bell, p: d.p, q: d.q, text:"],
   ['the lines of an arrival name the province, not the place', 'const name = d ? was.destName ?? destOf(m) : null;', 'const name = d ? provinceName(own, d.p, d.q) : null;'],
-  ['the line that sets right names the province, not the place', "tile: d.tile, text: arrivedQuiet(name, m.bell) });\n  };", "tile: d.tile, text: arrivedQuiet(provinceName(own, d.p, d.q), m.bell) });\n  };"],
-  ['the quiet arrival loses its tile', "id: `rs:${k}`, kind: 'march', bell, p: d.p, q: d.q, tile: d.tile, text: arrivedQuiet(name, m.bell) });", "id: `rs:${k}`, kind: 'march', bell, p: d.p, q: d.q, text: arrivedQuiet(name, m.bell) });"],
-  ['the battle carries no tile', "...(Number.isInteger(d.tile) ? { tile: d.tile } : {}), [again", '[again'],
+  ['the line that sets right names the province, not the place', "...at, text: arrivedQuiet(name, m.bell) });\n  };", "...at, text: arrivedQuiet(provinceName(own, d.p, d.q), m.bell) });\n  };"],
+  ['the quiet arrival loses its tile', "out.push({ id, kind: 'march', ...at, text: arrivedQuiet(name, m.bell) });", "out.push({ id, kind: 'march', bell, p: d.p, q: d.q, text: arrivedQuiet(name, m.bell) });"],
+  ['the battle carries no tile', "out.push({ id, kind: 'battle', ...at, battle:", "out.push({ id, kind: 'battle', bell, p: d.p, q: d.q, battle:"],
+  ['a line carries a tile also when it knows none (the third reader\'s)', "...(Number.isInteger(d.tile) ? { tile: d.tile } : {}) } : null;", 'tile: d.tile } : null;'],
+  ['a kept march\'s line is made only while its host has no march in the list (the third reader\'s)', '    if (was) arrival(m.host, m, was);', '    if (was && !next.marches.has(m.host)) arrival(m.host, m, was);'],
   ['the kind of the line by what this look knows, not by how the march was resolved (a record that is no longer kept)', "if (m.told ? m.told === 'quiet' : m.eng === 0) out.push", 'if (m.eng === 0) out.push'],
   ['the kind of the line by `told` alone (a snapshot that was not taken from the one before it)', "if (m.told ? m.told === 'quiet' : m.eng === 0) out.push", "if (m.told === 'quiet') out.push"],
   ['no line of a march kept while off the list', 'if (was) arrival(m.host, m, was);', ''],
@@ -117,28 +169,47 @@ const MUTANTS = [
   ['the battle told from its report is placed by the list', '/^(cl|rs|rq):/', '/^(rs|rq):/'],
   ['every line is placed by its own tile', '/^(cl|rs|rq):/', '/^/'],
   ['a line without a tile of its own is placed on none', 'if (Number.isInteger(x.tile) && /^(cl|rs|rq):/.test(id)) return x.tile;', 'if (/^(cl|rs|rq):/.test(id)) return x.tile ?? null;'],
+  ['a tile that is not undefined is the line\'s own (the third reader\'s)', 'if (Number.isInteger(x.tile) && /^(cl|rs|rq):/.test(id)) return x.tile;', 'if (x.tile !== undefined && /^(cl|rs|rq):/.test(id)) return x.tile;'],
+  ['a march in the list whose destination names no tile places the line on `undefined` (round 4)', 'return Number.isInteger(m.dest.tile) ? m.dest.tile : null;', 'return m.dest.tile;'],
+  ['a march in the list whose destination names no tile places the line on the viewer\'s village (round 4)', 'if (m?.dest && m.dest.p === x.p && m.dest.q === x.q) return Number.isInteger(m.dest.tile) ? m.dest.tile : null;',
+    'if (m?.dest && m.dest.p === x.p && m.dest.q === x.q && Number.isInteger(m.dest.tile)) return m.dest.tile;'],
+  ['a march in the list places the line whatever province it goes into', 'if (m?.dest && m.dest.p === x.p && m.dest.q === x.q) return', 'if (m?.dest) return'],
+  // ---- the effects layer (fx/stage.mjs: round 4)
+  ['the battle of a line that says `again` is played a second time', "if (x.result !== 'battle' || x.again || !(x.scene > 0)) return 0;", "if (x.result !== 'battle' || !(x.scene > 0)) return 0;", 'fx/stage.mjs'],
+  ['the turn\'s card is not given the battle of a result', 'battle: x.battle ?? null, at: x.at', 'battle: null, at: x.at', 'fx/stage.mjs'],
+  ['a result is given the battle only when it is played', 'battle: x.battle ?? null, at: x.at', 'battle: x.plays ? x.battle ?? null : null, at: x.at', 'fx/stage.mjs'],
+  ['a march\'s arrival with nobody to fight is no result of the turn', "if (id.startsWith('rs:') && x?.kind === 'march') return 'arrival';", '', 'fx/stage.mjs'],
 ];
 
 /**
- * Lines of the notices' code that the three rounds left as they were (each is found by a text it contains): --auto
- * does not rewrite them. They read the chronicle's CLASH records, name places, and make the seal's line, the
- * result's line and the province's own two lines; web-frontier-hud.test.mjs is their test.
+ * Lines of the notices' code that --auto does not rewrite (each is found by a text it contains): the rounds did not
+ * write them, and what they do is as it was before — they read the chronicle's CLASH records, name the villages, and
+ * make the seal's line, the result's line and the province's own two lines; web-frontier-hud.test.mjs is their test.
+ * (Two lines that name a march's place stood here until the third reader showed that the rounds had changed what
+ * they read: they are rewritten now.)
  */
 const PRE_EXISTING = ['export function snapshot(', 'const own = new Set(', 'const clashes = new Set(), fights = new Map();', 'for (const x of FS.chronicle ?? []) {', 'const r = x.record ?? x;',
   "if (r.name !== 'CLASH') continue;", 'const k = `${Number(r.p)},${Number(r.q)},${Number(r.bell)}`;', 'fights.set(k, Number(r.engagements ?? 1));', 'if (own.has(`${Number(r.p)},${Number(r.q)}`)) clashes.add(k);',
-  'const nameNow = ', 'const ended = ', 'const destName = ', 'if (!prev) return [];', 'const out = [];', 'const bell = next.bell;', 'const own = { holdings: ', 'const village = ', 'const villageIn = ', 'const destOf = ',
+  'const ended = ', 'if (!prev) return [];', 'const out = [];', 'const bell = next.bell;', 'const own = { holdings: ', 'const village = ', 'const villageIn = ', 'const destOf = ',
   'id: `rv:${k}`', 'id: `st:${k}`', 'id: `cl:${c}`', 'if (next.fights?.get(c) === 0) {', 'const d = m.dest;'];
 
 /**
- * Rewrites of --auto that change nothing the page does: [a text the REWRITTEN line contains, why]. They are counted
- * apart, not as missed. Nearly all put `||` for `??` where what stands before it is never 0, '' or false.
+ * Rewrites of --auto that are judged to change nothing the notices say or do: [a text the REWRITTEN line contains,
+ * why]. They are counted apart, not as missed; the judgement is this file's author's, and each stands with its
+ * reason to be read against. Nearly all put `||` for `??` where what stands before it is never 0, '' or false.
  */
 const EQUIVALENT = [
   ['(prev.who || null) === (next.who ?? null)', '`who` is null or a text with a "|" in it: never empty'],
   ['(prev.who ?? null) === (next.who || null)', 'as above'],
   ['const mine = !!prev && (prev.who || null) === who;', 'as above'],
   ['prev.kept?.get(`${host}:${turn}`) : null) || null', 'a kept march is an object'],
-  ['const read = FS.chronicleRead || null;', 'a reading is an object'],
+  ['const read = theirs ? FS.chronicleRead || null : null;', 'a reading is an object'],
+  ['read: since?.read || null', 'a reading is an object or null'],
+  ['reads: since?.reads || 0', '0 for 0: the same count'],
+  ['(FS.marchesRead.world || null)', 'a world is null or a text with a "|" in it (controller.mjs providerWorld): never empty'],
+  ['had = was?.dest || null', 'a destination is an object or null'],
+  ['tileWhat(FS, dest.p, dest.q, dest.tile).name || null', 'a place\'s name is null or a word of the dictionary: never empty'],
+  ['`rs:${k}:${was.bell}`', 'the second line under one id at a look is a kept march\'s, which is compared with itself: was.bell is m.bell (the lines of the list are made first, one a host)'],
   ["${FS.marchesRead.key || ''}|", "'' for '': the same text"],
   ["|${FS.marchesRead.world || ''}", "'' for '': the same text"],
   ['cur || was.pipeline', 'a pipeline is null or a name: never empty'],
@@ -148,7 +219,6 @@ const EQUIVALENT = [
   ['outcome: m.transit?.outcome || null', 'the notices do not read `outcome`'],
   ['(prev.kept || NONE).values()', 'a Map or missing'],
   ['(next.kept || NONE).values()', 'a Map or missing'],
-  ['bell: FS.nowBell || null', 'differs in turn 0 alone, where no march has arrived (the stamp is as before the rounds)'],
   ['(FS.incoming || [])', 'an array or missing (as before the rounds)'],
   ['prev.said || []', 'a Set or missing'],
   ["String(x.id || '')", "an id is a text: '' for ''"],
@@ -169,12 +239,13 @@ function run(env) {
     const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
     child.on('close', () => {
       clearTimeout(timer);
+      // (`unread`: the rewritten file is no program — it does not parse —, so no test ran against it)
       resolve({ pass: Number(/^# pass (\d+)/m.exec(out)?.[1] ?? -1), fail: Number(/^# fail (\d+)/m.exec(out)?.[1] ?? -1),
-        failed: [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map(m => m[1]), broken: /feed-mutants: [^\n]*/.exec(out)?.[0] ?? null });
+        failed: [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map(m => m[1]), broken: /feed-mutants: [^\n]*/.exec(out)?.[0] ?? null, unread: /SyntaxError/.test(out) });
     });
   });
 }
-const clean = () => { const env = { ...process.env }; for (const k of ['FEED_MUTANT_FIND', 'FEED_MUTANT_PUT', 'FEED_MUTANT_REV', 'FEED_MUTANT_AT']) delete env[k]; return env; };
+const clean = () => { const env = { ...process.env }; for (const k of ['FEED_MUTANT_FIND', 'FEED_MUTANT_PUT', 'FEED_MUTANT_REV', 'FEED_MUTANT_AT', 'FEED_MUTANT_FILE']) delete env[k]; return env; };
 /** Run `jobs` (functions returning promises) a few at a time, in order. */
 async function pool(jobs, size = Math.max(2, Math.min(8, os.cpus().length - 1))) {
   const out = new Array(jobs.length);
@@ -191,11 +262,13 @@ function generated() {
   const lines = readFileSync(FILE, 'utf8').split('\n');
   const from = lines.findIndex(l => l.startsWith('const marchKey = ')), to = lines.findIndex(l => l.includes('for (const [k, c] of next.territory ?? [])'));
   const skipFrom = lines.findIndex(l => l.startsWith('const SIDE_TEXT')), skipTo = lines.findIndex(l => l.startsWith('export function diffFeed'));
-  const acts = lines.findIndex(l => l.includes('const b = x.battle ?? x.fight ?? null;'));
+  // (the notice's two buttons of a battle: itemActions)
+  const acts = lines.findIndex(l => l === '  if (x.battle) {');
   // (inside snapshot, the lines between the marches and the notices' own part are other notices': left alone)
   const otherFrom = lines.findIndex(l => l.startsWith('  const builds = new Set()')), otherTo = lines.findIndex(l => l.startsWith('  const next = { bell: FS.nowBell'));
   const SWAPS = [['===', '!=='], ['!==', '==='], ['&&', '||'], ['||', '&&'], [' < ', ' <= '], [' > ', ' >= '], [' > ', ' < '], [' < ', ' > '], ['!= null', '== null'], ['??', '||'],
-    ["'resolved'", "'resolving'"], ["'unread'", "'quiet'"], ["'quiet'", "'fought'"], ["'fought'", "'quiet'"], ["'fight'", "'battle'"], ["'battle'", "'fight'"], ["'march'", "'battle'"],
+    ["'resolved'", "'resolving'"], ["'unread'", "'quiet'"], ["'quiet'", "'fought'"], ["'fought'", "'quiet'"], ["'battle'", "'march'"], ["'march'", "'battle'"], ['x.battle', 'x.again'],
+    ['{ again }', '{}'], ['theirs ? ', 'true ? '], ['&& theirs', ''], ['=== undefined ||', '!== undefined ||'], ['who !== null', 'who === null'], ['had.tile', 'named.tile'], ['had.p', 'had.q'],
     ['true', 'false'], ['false', 'true'], [' ? 0 : 1', ' ? 1 : 0'], ['reads: 0', 'reads: 1'], [' + ', ' - '], ['!== undefined', '!== null'], ['=== undefined', '=== null'],
     ['prev.marches', 'next.marches'], ['next.marches', 'prev.marches'], ['prev.kept', 'next.kept'], ['next.kept', 'prev.kept'], ['prev.clashes', 'next.clashes'], ['next.clashes', 'prev.clashes'],
     ['was.bell', 'm.bell'], ['m.bell', 'was.bell'], ['was.dest', 'm.dest'], ['d.p', 'd.q'], ['dest.p', 'dest.q'], ['was.destName ?? destOf(m)', 'destOf(m)'], ['.has(', '.hasOwnProperty('],
@@ -209,7 +282,7 @@ function generated() {
     const add = (put, what) => { if (put !== l) out.push({ at: i + 1, was: l, put, what }); };
     for (const [a, b] of SWAPS) for (let at = l.indexOf(a); at >= 0; at = l.indexOf(a, at + 1)) add(l.slice(0, at) + b + l.slice(at + a.length), `${a} → ${b}`);
     for (const m of l.matchAll(NOT)) add(l.slice(0, m.index) + l.slice(m.index + 1), 'a "!" taken out');
-    for (const m of l.matchAll(/(?<![!=<>?])\b(prev|was|m|dest|d|read|eng|n|wait|since|seen|mine|held|again|s)\b(?= &&| \|\|| \?[^?.])/g)) add(l.slice(0, m.index) + '!' + l.slice(m.index), `!${m[1]}`);
+    for (const m of l.matchAll(/(?<![!=<>?])\b(prev|was|m|dest|d|read|eng|n|wait|since|seen|mine|held|again|s|theirs|named|had)\b(?= &&| \|\|| \?[^?.])/g)) add(l.slice(0, m.index) + '!' + l.slice(m.index), `!${m[1]}`);
     for (const m of l.matchAll(/\b(0|1|2)\b(?![.'`\]])/g)) add(l.slice(0, m.index) + (Number(m[1]) + 1) + l.slice(m.index + 1), `${m[1]} → ${Number(m[1]) + 1}`);
     // (the line taken out: only a statement of its own — a call, an `if … continue/return`, a `for` on one line)
     if (/^(if \(.*\) (continue|return[^;]*);|[a-zA-Z.]+\((.*)\);|for \(.*\) [^{]*;|if \(.*\) [a-zA-Z.]+\(.*\);)$/.test(code)) add('', 'the line taken out');
@@ -229,25 +302,27 @@ if (!(base.fail === 0 && base.pass > 0)) process.exit(1);
 if (auto) {
   const list = generated();
   const got = await pool(list.map(x => () => run({ ...clean(), FEED_MUTANT_AT: String(x.at), FEED_MUTANT_PUT: JSON.stringify(x.put) })));
-  let caught = 0, same = 0;
+  let caught = 0, same = 0, unread = 0;
   const missed = [];
   list.forEach((x, i) => {
     const r = got[i];
-    // (a rewrite that does not load — not a program any more — fails every test: caught)
-    if (r.fail > 0 || r.pass <= 0) caught++;
+    // (a rewrite that is no program — it does not parse — is run against no test: counted apart, neither caught nor missed)
+    if (r.unread) unread++;
+    else if (r.fail > 0 || r.pass <= 0) caught++;
     else if (EQUIVALENT.some(([text]) => `${x.put}\n`.includes(text) && !`${x.was}\n`.includes(text))) same++;
     else missed.push(x);
   });
-  console.log(`${list.length} small rewrites of ${new Set(list.map(x => x.at)).size} lines: ${caught} caught, ${same} not caught that change nothing (EQUIVALENT, each with why), ${missed.length} missed`);
+  console.log(`${list.length} small rewrites of ${new Set(list.map(x => x.at)).size} lines: ${unread} are no program (not counted); of the other ${list.length - unread}: ${caught} caught, ${same} not caught and judged to change nothing (EQUIVALENT, each with why), ${missed.length} missed`);
   for (const x of missed) console.log(`\nMISSED  line ${x.at}: ${x.what}\n   was: ${x.was.trim()}\n   put: ${x.put.trim()}`);
   process.exit(missed.length ? 1 : 0);
 }
-const got = await pool(MUTANTS.map(([, find, put]) => () => run({ ...clean(), FEED_MUTANT_FIND: JSON.stringify(find), FEED_MUTANT_PUT: JSON.stringify(put) })));
+const got = await pool(MUTANTS.map(([, find, put, file]) => () => run({ ...clean(), FEED_MUTANT_FIND: JSON.stringify(find), FEED_MUTANT_PUT: JSON.stringify(put), ...(file ? { FEED_MUTANT_FILE: file } : {}) })));
 let missed = 0;
-MUTANTS.forEach(([name], i) => {
-  const r = got[i], verdict = r.broken ? 'BROKEN' : r.fail > 0 || r.pass <= 0 ? 'CAUGHT' : 'MISSED';
+MUTANTS.forEach(([name, , , file], i) => {
+  // (a named rewrite must be a program: one that does not parse is BROKEN, not caught)
+  const r = got[i], verdict = r.broken || r.unread ? 'BROKEN' : r.fail > 0 || r.pass <= 0 ? 'CAUGHT' : 'MISSED';
   if (verdict !== 'CAUGHT') missed++;
-  console.log(`${verdict}  ${i + 1}. ${name}: pass ${r.pass}, fail ${r.fail}${r.broken ? `  (${r.broken})` : ''}`);
+  console.log(`${verdict}  ${i + 1}. ${file ? `[${file}] ` : ''}${name}: pass ${r.pass}, fail ${r.fail}${r.broken ? `  (${r.broken})` : r.unread ? '  (the rewrite does not parse)' : ''}`);
 });
 console.log(missed ? `\n${missed} not caught` : `\nall ${MUTANTS.length} rewrites are caught`);
 process.exit(missed ? 1 : 0);
