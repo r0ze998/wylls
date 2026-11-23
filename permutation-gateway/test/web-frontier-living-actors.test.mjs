@@ -12,6 +12,13 @@ const base = { now: NOW, bell: BELL, turnShare: 0.25 };
  * tell of a host on land the viewer has never seen (the independent check of 2026-11-23, in the afternoon).
  */
 const UNSEEN = Object.freeze([0, 1, 2]);
+/**
+ * A survey in which ONE tile — tile `T` of province (`P`, `Q`) — is at `level`, and every other tile at `rest` (in
+ * sight, where nothing is said). "Out of sight" is asked of a tile by its province AND its number: a rule that
+ * asked the province alone, or the number alone, would tell of a host on a tile the viewer does not see (the
+ * fifth check, 2026-11-23, and its re-check: both slips passed while every tile here was at one level).
+ */
+const only = (P, Q, T, level, rest = 3) => (p, q, tile) => (p === P && q === Q && tile === T ? level : rest);
 const village = { p: 2, q: 0, site: 3, tile: 7 };
 
 test('a building in the viewer\'s queue is one actor with one worker; one that waits has none; one that is done is gone', () => {
@@ -97,6 +104,9 @@ test('another village\'s work shows only in sight, and names the BUILD record', 
   const builds = [{ own: false, p: 1, q: 1, site: 4, tile: 20, slot: 0, item: 1, queued: false, share: 0.5, doneAt: NOW + 900, bell: 40, faction: 2 }];
   assert.equal(SIGHT, 3, 'in sight is the survey\'s level 3');
   for (const level of UNSEEN) assert.deepEqual(castOf({ ...base, builds, sight: () => level }), [], `out of sight (level ${level}): not in the cast`);
+  // (that village's own tile out of sight, and every other tile of its province in sight: not in the cast; that
+  // tile alone in sight: there)
+  for (const level of UNSEEN) assert.deepEqual([castOf({ ...base, builds, sight: only(1, 1, 20, level) }).length, castOf({ ...base, builds, sight: only(1, 1, 20, 3, level) }).length], [0, 1], `its tile alone at level ${level}, and its tile alone in sight`);
   const [a] = castOf({ ...base, builds, sight: () => SIGHT });
   assert.equal(a.own, false);
   assert.deepEqual(a.evidence, { record: 'BUILD', bell: 40, doneAt: NOW + 900 });
@@ -112,6 +122,15 @@ test('another nation\'s departure is a seal: origin, size, arrival turn — and 
   assert.deepEqual(seal.evidence, { record: 'DEPART', host: '900', arriveBell: BELL + 2 });
   // out of sight: no seal; its arrival turn come: no seal (the turn opens it)
   for (const level of UNSEEN) assert.deepEqual(castOf({ ...base, departures, sight: () => level }), [], `level ${level}`);
+  // (out of sight is the TILE it left being out of sight: with every other tile of that province in sight — the
+  // tiles beside it, the tile of that number in another province — there is no seal; with that tile alone in
+  // sight there is. The re-check of the fifth check asked the province's sight, and a seal lay over a place the
+  // viewer did not see wherever any tile of its province was seen)
+  for (const level of UNSEEN) {
+    assert.deepEqual(castOf({ ...base, departures, sight: only(1, 1, 20, level) }), [], `the place it left alone at level ${level}`);
+    assert.deepEqual(castOf({ ...base, departures, sight: only(1, 1, 20, 3, level) }).map(a => a.id), ['seal:900'], `the place it left alone in sight (all else at level ${level})`);
+    for (const [P, Q, T] of [[1, 1, 21], [2, 0, 20], [1, 1, undefined]]) assert.equal(castOf({ ...base, departures, sight: only(P, Q, T, level) }).length, 1, `another tile out of sight (${P}, ${Q}, ${T}) at level ${level}`);
+  }
   assert.deepEqual(castOf({ ...base, bell: BELL + 2, departures }), []);
 });
 
@@ -148,6 +167,12 @@ test('a seal whose arrival turn has come stays where it left, due, until a recor
   // opened: no seal where it left (its opening is told once, as news). Out of sight: none
   assert.deepEqual(castOf({ ...base, due: [{ ...due[0], opened: { p: 2, q: 0, tile: 12, bell: BELL } }] }).filter(a => a.kind === 'seal'), []);
   for (const level of UNSEEN) assert.deepEqual(castOf({ ...base, due, sight: () => level }), [], `level ${level}`);
+  // (and out of sight is that TILE out of sight — the place it left, tile 20 of province (1, 1) —, whatever else of
+  // its province is seen; that tile alone in sight: its seal lies there)
+  for (const level of UNSEEN) {
+    assert.deepEqual(castOf({ ...base, due, sight: only(1, 1, 20, level) }), [], `the place it left alone at level ${level}`);
+    assert.deepEqual(castOf({ ...base, due, sight: only(1, 1, 20, 3, level) }).map(a => a.id), ['seal:900'], `the place it left alone in sight (all else at level ${level})`);
+  }
   // the turn after: the round that ended its turn opens it within the first part of the next — it is kept that long
   const late = [{ ...due[0], arriveBell: BELL - 1 }];
   assert.equal(castOf({ ...base, turnShare: SEAL_GRACE - 0.05, due: late }).length, 1);
@@ -195,7 +220,6 @@ test('another nation\'s host whose seal is open lies on the tile it arrived on u
   // number. Every other tile in sight, and it alone not: nothing. Until 2026-11-23 the tiles were told apart here by
   // their number alone, and the fifth check asked the sight of the tile of that number in the province the host
   // LEFT — a leak of where a sealed host went — without a test noticing)
-  const only = (P, Q, T, level, rest = 3) => (p, q, tile) => (p === P && q === Q && tile === T ? level : rest);
   for (const level of UNSEEN) assert.deepEqual(castOf({ ...base, due, sight: only(2, 0, 12, level) }), [], `the tile it arrived on at level ${level}`);
   // (and it is the tile it ARRIVED on that is asked, in its own province: the place it left being out of sight
   // changes nothing; nor does the tile of the same number in the province it left, nor the next tile of the province
@@ -232,7 +256,6 @@ test('an opening is news once; it says where the host arrived only where the vie
   // it arrived where the viewer does not see: the seal is open, and nothing is said of where
   // (at every level short of sight. The host left province (1, 1) and arrived in province (2, 0): the tile asked is
   // the tile it ARRIVED on — its province and its number —, whatever else is in sight)
-  const only = (P, Q, T, level, rest = 3) => (p, q, tile) => (p === P && q === Q && tile === T ? level : rest);
   for (const level of UNSEEN) {
     const far = newOpenings({ ...base, due, sight: only(2, 0, 12, level) }, { seen: new Set() });
     assert.equal(far.length, 1, `level ${level}`); assert.equal(far[0].to, null, `level ${level}: no tile`);

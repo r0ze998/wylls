@@ -7,9 +7,10 @@
 //     motion level —, stands over the place the host LEFT, after the seal has broken, for its seconds; that place's
 //     own labels make way for it, and the opening is heard — whatever the page says of the tile it arrived on;
 //   - the piece that breaks the seal is drawn where the seal lay, in its nation's wax from its first moment to its
-//     last, from the size it lay at; fallen in two, its halves lie apart by the numbers held here; with motion
-//     reduced it is the seal in two halves, for its moment; its mist rises as the piece begins, its wax and its
-//     sparks fly as it falls in two, from where the seal lay;
+//     last, from the size it lay at; its halves fall apart through six tenths of a second, by the numbers held
+//     here — at five moments of the fall and at its end —; with motion reduced it is the seal in two halves, for
+//     its moment; its mist rises as the piece begins, its wax and its sparks fly as it falls in two, from where
+//     the seal lay — and all the engine is told of each is how many, how hard, how far up and how long: no way to go;
 //   - the ring on the tile a host arrived on: it stands its seconds, opens as the spark gets there — on THAT tile,
 //     about its middle, whether or not the caller says where the seal lay (`spot`: the page does for a seal its
 //     near view has painted before the opening is read), whether or not the tile has a name or is a village of the
@@ -58,10 +59,13 @@
 //     beats slowly; the ground's marks lie in their order; the sizes of the seals on the board are numbers held here;
 //   - the lines (living/paint.mjs tagsOf, what the page's label canvas is asked to write): the line beside an opened
 //     seal and the line under the viewer's own host that waits are told the turn now; which seals are told in words
-//     — the three nearest the picture's middle; of one place's the one that arrives first —; where a seal's, an
-//     opened seal's and a waiting host's line is asked and where else each may stand, to the number; that only a
-//     second seal of the SAME place yields; three seals of one place in a row; the order the lines are placed in;
-//     and from how far out they are written;
+//     — the three nearest the picture's middle, whatever turn each arrives in; of one place's the one that arrives
+//     first —; where a seal's, an opened seal's and a waiting host's line is asked and where else each may stand,
+//     to the number — an opened seal's beside its seal where that lies beside a host of the map's or something of
+//     the viewer's own —; that only a second seal of the SAME place yields; three seals of one place in a row; the
+//     order the lines are placed in; and from how far out they are written. (This is what the page's label canvas
+//     is ASKED: what the page then writes — that a line which does not yield is written even where no place is
+//     free — is the other file's);
 //   - a box is taken for every figure of the cast, so that no line is laid over one (living/paint.mjs figureBoxes):
 //     a seal with its ring — two of one place each where it lies —, an opened seal with its ring where it lies,
 //     each figure of a reserve, the worker at a scaffold, a cart where it is on its road, the sign of a threat
@@ -386,11 +390,29 @@ test('the piece that breaks the seal is drawn where the seal lay, in its nation\
     const lay = where ?? placePoint(FROM), up = RADIUS * 0.55;
     assert.deepEqual(fliesOf(wait, where), [{ kind: 'mist', delay: wait, x: lay.x, y: lay.y, z: 0 }, { kind: 'shard', delay: +(wait + 0.3).toFixed(9), x: lay.x, y: lay.y, z: up }, { kind: 'spark', delay: +(wait + 0.3).toFixed(9), x: lay.x, y: lay.y, z: up }], `after ${wait} s, ${where ? 'with' : 'without'} the seal's place`);
   }
+  // and HOW each flies — all the engine is told of it, and no more: how many, how hard, how far up, how large, how
+  // wide and how long; no way it is to go (the engine scatters it about the seal: a direction given here would
+  // point somewhere). The re-check of the fifth check let the wax fly ten times as hard, and gave the sparks a
+  // bearing: only when and from where were read
+  assert.deepEqual(e.emitted.map(({ seed, colors, ...rest }) => ({ ...rest, delay: +rest.delay.toFixed(9), seeded: typeof seed === 'string', colours: colors?.length ?? 0 })), [
+    { kind: 'mist', x: spot.x, y: spot.y, n: 9, delay: 0, radius: RADIUS * 0.4, power: 1.3, life: 0.6, seeded: true, colours: 0 },
+    { kind: 'shard', x: spot.x, y: spot.y, z: RADIUS * 0.55, n: 8, delay: 0.3, power: 0.7, up: 0.6, size: 0.7, seeded: true, colours: 3 },
+    { kind: 'spark', x: spot.x, y: spot.y, z: RADIUS * 0.55, n: 14, delay: 0.3, power: 0.8, seeded: true, colours: 3 },
+  ]);
+  assert.deepEqual([e.emitted[2].colors[0], e.emitted[2].colors[2]], ['#fff6dc', NATION_FILL[2]], 'the sparks: a pale light, a brass one, the nation\'s colour');
   // once it has fallen in two its halves lie APART — each half the seal's radius to its side of the break when they
   // have fallen wholly (six tenths of a second after the break), sunk a little, fallen outward by half a radian;
   // with motion reduced, seven tenths of that — and are not two halves laid together, which is a seal that is shut
   const apart = (level, t) => { const g = drawn(pieceOf(level === 'full' ? e : calm, 'living:unseal'), t, level); return { moves: movesOf(g).filter(m => m.op === 'translate').slice(1).filter(m => Math.abs(m.a[0]) > 1e-9).map(m => m.a.map(v => +v.toFixed(6))), turns: movesOf(g).filter(m => m.op === 'rotate').slice(1).map(m => +m.a[0].toFixed(6)) }; };
   assert.deepEqual(apart('full', OPENING.break + 0.6), { moves: [[-R1 * 0.5, R1 * 0.3], [R1 * 0.5, R1 * 0.3]], turns: [-0.5, 0.5] }, 'fallen wholly apart');
+  // (and they FALL apart through those six tenths of a second, fast at first and easing out — they do not stay
+  // together and jump: at a tenth of the way they are a quarter apart already, half-way seven eighths. The
+  // re-check of the fifth check kept them together until the last hundredth: only the end was read)
+  const eased = q => 1 - (1 - q) ** 3;
+  for (const q of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+    const s = eased(q), six = v => +v.toFixed(6);
+    assert.deepEqual(apart('full', OPENING.break + 0.6 * q), { moves: [[six(-R1 * 0.5 * s), six(R1 * 0.3 * s * s)], [six(R1 * 0.5 * s), six(R1 * 0.3 * s * s)]], turns: [six(-0.5 * s), six(0.5 * s)] }, `${q} of the way: ${(s * 100).toFixed(0)}% apart`);
+  }
   assert.deepEqual(apart('reduced', 0.5), { moves: [[-R1 * 0.35, +(R1 * 0.3 * 0.49).toFixed(6)], [R1 * 0.35, +(R1 * 0.3 * 0.49).toFixed(6)]], turns: [-0.35, 0.35] }, 'motion reduced: in two halves from the first');
   assert.deepEqual(apart('full', 0.2), { moves: [], turns: [] }, 'before the break: whole');
   // the wax that flies is the nation's too, with and without the seal's place; of a record that names no nation, grey
@@ -1032,7 +1054,7 @@ test('the line beside an opened seal and the line under the viewer\'s own host t
   assert.ok(near(aside.x, p.x + RADIUS * PAINT.LANDED.aside + reach + 6 * k) && near(aside.y, p.y - RADIUS * PAINT.LANDED.lift) && aside.side === 1, `beside its seal, which lies beside the host (${aside.x - p.x} px from the tile's middle)`);
 });
 
-test('which seals are told in words — the three nearest the picture\'s middle, of one place\'s the one that arrives first —, where each line of a seal, an opened seal and a waiting host is asked and where else it may stand, the order the lines are placed in, and from how far out they are written', () => {
+test('which seals are told in words — the three nearest the picture\'s middle, whatever turn each arrives in; of one place\'s the one that arrives first —, where each line of a seal, an opened seal and a waiting host is asked and where else it may stand, the order the lines are placed in, and from how far out they are written', () => {
   // (living/paint.mjs tagsOf: what the page's label canvas is asked to write. The fifth check, 2026-11-23, changed
   // every one of these without a test noticing: only the first place of two lines, at one zoom, was read)
   const tidy = v => (typeof v === 'number' ? +v.toFixed(6) : Array.isArray(v) ? v.map(tidy) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([f, x]) => [f, tidy(x)])) : v);
@@ -1048,10 +1070,15 @@ test('which seals are told in words — the three nearest the picture\'s middle,
     assert.equal(new Set(five.map(a => far(a).toFixed(3))).size, 5, 'no two of them are as far from the middle');
     assert.deepEqual(tags(five, { centre: at(middle) }).map(t => t.id), near3.map(a => a.id), `the picture's middle on tile ${middle}`);
     assert.deepEqual(tags([...five].reverse(), { centre: at(middle) }).map(t => t.id), near3.map(a => a.id), 'whatever the order of the cast');
+    // (and whatever turn each arrives in: the FARTHEST of the five arrives soonest here, the nearest last — what is
+    // nearest the middle is told all the same. When a seal arrives orders the seals of ONE place, and no others)
+    const hurried = [...five].sort((x, y) => far(y) - far(x)).map((a, i) => ({ ...a, arriveBell: 46 + i, due: i === 0 }));
+    assert.deepEqual(tags(hurried, { centre: at(middle) }).map(t => t.id), near3.map(a => a.id), `tile ${middle}: the nearest, not the soonest`);
   }
   assert.equal(PAINT.SEAL_TAGS, 3);
   // ---- a seal's line: over its own seal — 0.95 of a hex radius over the ground point under it —, four px above
-  // that; it belongs to that ground point, is never left out, and has no other place
+  // that; it belongs to that ground point, does not yield (it is asked as a line that is never left out: what the
+  // page then writes is the board file's), and has no other place
   const p = at(9), one = sealOn('a', 9);
   assert.deepEqual(tidy(tags([one])), tidy([{ id: 'seal:a', x: p.x, y: p.y - RADIUS * 0.95, text: DUE, anchor: { x: p.x, y: p.y }, gap: 4, place: 'above' }]));
   // ---- two seals of ONE place lie side by side, 19 screen px to either side of the tile's middle, and each has its
@@ -1077,16 +1104,21 @@ test('which seals are told in words — the three nearest the picture\'s middle,
   assert.deepEqual(tags(three).map(t => [t.id, +((t.x - p.x) / k).toFixed(6), t.yields ?? false]), [['seal:a', -38, false], ['seal:b', 0, true], ['seal:c', 38, true]]);
   // ---- an opened seal's line: over the top of the ring round it, five px above; under the ring where that place is
   // taken. Where the seal lies beside something on the tile's middle: beside the ring on the outer side, six px
-  // off, then over it, then under it. It belongs to the seal, and is never left out
+  // off, then over it, then under it. It belongs to the seal, and does not yield
   const landed = { ...OTHERS.find(a => a.kind === 'landed'), place: { p: 1, q: 0, tile: 9 }, troops: 900000, earliest: 49 }, lies = { x: p.x, y: p.y - RADIUS * 0.08 }, ring = 10.5 * k * 1.85, SAYS = 'シンダー 900 · ターン 49 以降に決着';
   assert.deepEqual(tidy(tags([landed])), tidy([{ id: 'landed:77', x: lies.x, y: lies.y - ring, place: 'above', gap: 5, alts: [{ x: lies.x, y: lies.y + ring, place: 'below', gap: 5 }], text: SAYS, anchor: lies, size: 11 }]));
   const off = { x: lies.x + RADIUS * 0.46, y: lies.y };
-  assert.deepEqual(tidy(tags([landed], { tokens: [{ hosts: ['9'], x: p.x, y: p.y, size: 29 }] })), tidy([{ id: 'landed:77', x: off.x + ring + 6 * k, y: off.y, side: 1,
-    alts: [{ x: off.x, y: off.y - ring, place: 'above', gap: 5 }, { x: off.x, y: off.y + ring, place: 'below', gap: 5 }], text: SAYS, anchor: off, size: 11 }]));
+  const besideIt = { id: 'landed:77', x: off.x + ring + 6 * k, y: off.y, side: 1, alts: [{ x: off.x, y: off.y - ring, place: 'above', gap: 5 }, { x: off.x, y: off.y + ring, place: 'below', gap: 5 }], text: SAYS, anchor: off, size: 11 };
+  assert.deepEqual(tidy(tags([landed], { tokens: [{ hosts: ['9'], x: p.x, y: p.y, size: 29 }] })), tidy([besideIt]));
+  // (the same where what has the middle of the tile is the viewer's OWN — its host that waits there, its arrived
+  // seal, the marker of its march whose road ends there —: the line goes with the seal, beside it. The re-check of
+  // the fifth check asked it over the middle — over that host — in these three: only a host of the map's was tried)
+  const h9 = tileHex(1, 0, 9), ownOnes = [{ ...WAITS[0], place: landed.place }, { ...OTHERS.find(a => a.kind === 'await'), place: landed.place }, { ...OTHERS.find(a => a.kind === 'march'), hexes: [{ q: h9.q - 1, r: h9.r }, { q: h9.q, r: h9.r }] }];
+  for (const own of ownOnes) assert.deepEqual(tidy(tags([landed, own]).find(t => t.id === 'landed:77')), tidy(besideIt), `beside the viewer's own ${own.kind}`);
   // ---- the line under the viewer's own host that waits: under the host, below the ring of its wait, two px under
   // that — and there only where that very place is free (it may be moved eight px, no more); else beside the host,
   // right of the ring and then left of it, five px off the ring and at the least half a hex radius from the host,
-  // as far off as a line that yields may stand (34 px). It belongs to the host, and is never left out
+  // as far off as a line that yields may stand (34 px). It belongs to the host, and does not yield
   const waits = { ...WAITS[0], earliest: 49 }, rx = HOST.size * 0.74, under = Math.max(HOST.y + RADIUS * 0.3, HOST.y + RADIUS * 0.02 + rx * FLATTEN), side = Math.max(RADIUS * 0.5, rx + 5 * k);
   assert.deepEqual(tidy(tags([waits], { tokens: [HOST] })), tidy([{ id: 'pending:77', x: HOST.x, y: under, text: 'ターン 49 以降に決着', anchor: { x: HOST.x, y: HOST.y }, gap: 2, place: 'below', size: 10.5, reach: 8,
     alts: [{ x: HOST.x + side, y: HOST.y - RADIUS * 0.06, side: 1, reach: 34 }, { x: HOST.x - side, y: HOST.y - RADIUS * 0.06, side: -1, reach: 34 }] }]));

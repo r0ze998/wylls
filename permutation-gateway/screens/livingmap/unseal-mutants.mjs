@@ -10,8 +10,9 @@
 // then), the 22 its third pass wrote after the tests had been mended again (20 of the 22 passed then; one of
 // them, T08, was kept in NOT_HELD until the fifth round), the one its fourth look wrote (it passed then), and —
 // the fifth round, late on 2026-11-23 — 48 the implementer wrote for what that fourth look said no test read (the
-// boxes of the other figures, a line that has to stand away with its thin line, how high a line hangs), and the
-// 59 another reviewer wrote after those (58 of them passed all four files then):
+// boxes of the other figures, a line that has to stand away with its thin line, how high a line hangs), the 59
+// another reviewer wrote after those (58 of them passed all four files then), and the 20 its re-check wrote after
+// the tests had been mended for the 59 (all 20 passed then):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -51,7 +52,7 @@
 //     "fx:" or "fx painter:" is NO VERDICT: where it cannot tell, the tool says so rather than CAUGHT.
 // The list is the implementer's and the checks': what it says is that THESE rewrites are caught, not that every
 // rewrite is. A check of the tests brings its own — each of the eight so far found rewrites that passed (the
-// last, 58 of 59: it looked where none had looked before).
+// last, 58 of 59, and 20 of 20 when it looked again at the mending: it looked where none had looked before).
 // And it is a list of rewrites of the tests' SUBJECT: it does not find a defect the page has as it stands. The
 // fifth round's check found one by reading and by a run of its own — a host that marches a second time in one
 // page has no opening played (UNSEAL.ja.md chapter 12, number 28) —, which no rewrite here is.
@@ -103,6 +104,11 @@ const W_LEAD = "g.lineCap = 'round';\n          g.strokeStyle = 'rgba(14,22,20,.
 const W_PLAY = 'playOpening(engine, o, { delay, trace: traceOn, spot, where, yours })', W_WENT = 'facts.due.find(x => String(x.host) === o.host)?.opened';
 const W_GRACE = 'export const SEAL_GRACE = 0.25;', W_KEY = "export const SEAL_KEY = Object.freeze({ colour: 'rgba(23,16,6,.92)', share: 0.13, px: 1.5 });";
 const W_OPENED = 'return { ...d, ...waitOf(Number(d.arriveBell)), standing: shown.has(String(d.host)),';
+// (and of its re-check's: `X_EACH` goes through every tile a REVEAL record of the public log names — in the viewer's
+// sight or not —, as `c`, its middle in world px; the other two are the lines of living/actors.mjs that ask the
+// viewer's sight of the place a host left)
+const X_EACH = "for (const x of fs.chronicle ?? []) { const r = x?.record ?? x; if (r?.name !== 'REVEAL') continue; const h = tileHex(Number(r.p), Number(r.q), Number(r.tile)), c = h ? project(h.q, h.r) : null;";
+const X_ROAD = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, false));', X_DUE = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, true));';
 const MUTANTS = [
   // ---- the ring's colour
   ['colour', PA, 'the ring is cream (the page\'s own ring round an own host\'s base), not the viewer\'s gold', GOLD, "tone('#f3d58a', -0.34 * (1 - beat))"],
@@ -498,6 +504,35 @@ const MUTANTS = [
   ['sight', AC, 'LEAK: an opening names the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it arrived on, in another province, is in sight [W57]', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(d.p, d.q, o.tile) >= SIGHT;'],
   ['sight', AC, 'LEAK: the opened seal lies on the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it lies on is in sight [W58]', '|| sight(o.p, o.q, o.tile) < SIGHT) continue;', '|| sight(d.p, d.q, o.tile) < SIGHT) continue;'],
   ['colour', SE, 'the light of every nation\'s wax is darker than its shade (a seal is darkest where the light falls on it) [W59]', 'hi: tone(c.fill, 0.36),', 'hi: tone(c.fill, -0.7),'],
+  // ================ the same reviewer's re-check (2026-11-23, towards midnight; after the tests had been mended for
+  // the 59): its 20 new rewrites, aimed at what the new and changed assertions claim, as it wrote them — all 20
+  // passed all four files then
+  // ---- a host that arrived OUT of sight: what the page shows, asks of the engine, and hands to its readers
+  ['sight', IX, 'LEAK: as its opening is read, the tile a host arrived on FLASHES — out of sight too (the page\'s own flash, asked of the engine by the tile\'s hex; it is over before the seal breaks) [X01]', 'const paintIn = secs =>', `if (did && !o.to) { const d = ${W_WENT}, h = d ? tileHex(d.p, d.q, d.tile) : null; if (h) engine.play('flash', { q: h.q, r: h.r }); }\n      const paintIn = secs =>`],
+  ['sight', IX, 'LEAK: among the figures a pale disc is painted on every tile a REVEAL record names — in sight or not —, and nothing is recorded of it [X02]', 'const turn = turnNow(fs);', `const turn = turnNow(fs); ${X_EACH} if (c) { ctx.save(); ctx.fillStyle = 'rgba(255,246,214,.8)'; ctx.beginPath(); ctx.arc(c.x, c.y, 6 * st.px, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } }`],
+  ['sight', IX, 'LEAK: where the host arrived out of sight, the wax and the sparks of its breaking seal fly TOWARD the tile it went to (a heading) [X03]', W_PLAY, `playOpening(o.to ? engine : new Proxy(engine, { get: (t, k) => (k === 'emit' ? (kind, a = {}) => { const d = ${W_WENT}; if (!d) return t.emit(kind, a); const g = tileHex(o.from.p, o.from.q, o.from.tile), h = tileHex(d.p, d.q, d.tile), p0 = project(g.q, g.r), p1 = project(h.q, h.r); return t.emit(kind, { ...a, dir: Math.atan2(p1.y - p0.y, p1.x - p0.x), spread: 0.5 }); } : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }), o, { delay, trace: traceOn, spot, where, yours })`],
+  ['sight', IX, 'LEAK: the page\'s reader `drawn()` says the world point of every tile a REVEAL record names — in sight or not — (a mark `went`, with nothing painted) [X04]', "for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) {", X_EACH + " if (c) drawn.push({ id: `went:${r.host_id}`, part: 'went', x: c.x, y: c.y }); }\n      for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) {"],
+  ['sight', IX, 'where the host arrived out of sight, the frame\'s label pass is handed a box about the tile it arrived on (no line of the cast may stand there) [X05]', W_BOXES, `for (const x of fs.chronicle ?? []) { const r = x?.record ?? x; if (r?.name !== 'REVEAL') continue; let lv = 3; try { lv = model?.survey?.levelOf?.(Number(r.p), Number(r.q), Number(r.tile)) ?? 3; } catch { lv = 0; } const h = lv < 3 ? tileHex(Number(r.p), Number(r.q), Number(r.tile)) : null, c = h ? project(h.q, h.r) : null; if (c) pass?.block?.(c.x, c.y, { x: c.x - 20 / v.zoom, y: c.y - 20 / v.zoom, w: 40 / v.zoom, h: 40 / v.zoom }); }\n      ${W_BOXES}`],
+  // ---- the rule itself (living/actors.mjs, in the key-free CI job): the place a host LEFT
+  ['sight', AC, 'LEAK: another nation\'s seal on the road lies over a place the viewer does NOT see, where the viewer sees any tile of that province (the sight asked is the province\'s, not the tile\'s) [X06]', X_ROAD, 'if (sight(d.p, d.q) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, false));'],
+  ['sight', AC, 'LEAK: another nation\'s seal whose turn has come lies over a place the viewer does not see, where the viewer sees any tile of that province [X07]', X_DUE, 'if (sight(d.p, d.q) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, true));'],
+  // ---- the canvas of the words: what a list of allowed calls and sets lets through
+  ['tags', IX, 'the thin line is painted at another place on the screen: the canvas is set anew under it (setTransform — a call the arming makes too) [X08]', W_LEAD, "g.lineCap = 'round'; g.setTransform(1, 0, 0, 1, 0, 0);\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
+  ['tags', IX, 'the thin line casts a black shadow, 24 px soft, 30 px under it (a shadow\'s three settings are ones a plate sets too) [X09]', W_LEAD, "g.lineCap = 'round'; g.shadowColor = '#000'; g.shadowBlur = 24; g.shadowOffsetY = 30;\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
+  ['tags', IX, 'every line of the cast is a blank plate: a dark rectangle is laid over its words (fillRect — a call a plate makes for its edge) [X10]', 'if (!box) continue;', "if (!box) continue;\n        upright(g, t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, () => { g.fillStyle = '#10221f'; g.fillRect(box.x + 4 / v.zoom, box.y + 2 / v.zoom, box.w - 5 / v.zoom, box.h - 4 / v.zoom); });"],
+  ['tags', IX, 'a line that is never left out — the viewer\'s own waiting host\'s, an opened seal\'s — IS left out where none of its places is free [X11]', 'if (!open && t.yields) continue;', 'if (!open) continue;'],
+  // ---- the lines
+  ['tags', PA, 'the line of an opened seal that lies beside the viewer\'s OWN waiting host (or arrived seal, or march) is asked over the middle of the tile — over that host —, not beside the seal [X12]', 'const s = landedSpot(a, 1 / zoom, cast, tokens), text = landedText(a, bell);', 'const s = landedSpot(a, 1 / zoom, [], tokens), text = landedText(a, bell);'],
+  ['tags', PA, 'which seals are told in words goes by the turn they arrive in before it goes by what is nearest: a far seal that arrives sooner takes the line of a near one [X13]', 'seals.sort((x, y) => x.d - y.d || x.a.arriveBell - y.a.arriveBell ||', 'seals.sort((x, y) => x.a.arriveBell - y.a.arriveBell || x.d - y.d ||'],
+  // ---- living/index.mjs: hosts, memory, the frame a second, stop
+  ['board', IX, 'only hosts the map draws as figures are handed to the ground\'s painter: where hosts are flags, the ring of a wait lies round the middle of the tile, not round the host [X14]', 'return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });', 'return paintGroundMarks(ctx, st, cast, { tokens: (map.art?.tokens ?? []).filter(t => t.size > 0), drawn });'],
+  ['board', IX, 'the page remembers only the last three openings: with four seals opened by one round the oldest is news again, over and over [X15]', 'if (openedSeen.size > 512) openedSeen.delete(openedSeen.values().next().value);', 'if (openedSeen.size > 3) openedSeen.delete(openedSeen.values().next().value);'],
+  ['beat', IX, 'once the page has been hidden the frame a second never comes again: back on the page, a ring that fills and a line that counts turns stand still [X16]', "const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;", "const tock = globalThis.setInterval?.(() => { if (hidden()) { globalThis.clearInterval?.(tock); return; } if (drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;"],
+  ['board', IX, 'taken off (`stop`), the living map still asks the map to paint once a second: its timer is not cleared [X17]', 'if (tock) globalThis.clearInterval?.(tock);', ''],
+  // ---- the moment and the seal
+  ['line', MO, 'the seal that breaks stays in one piece for six tenths of a second after its break — its halves together —, then they jump apart, half faded [X18]', 'split: outCubic(span(u, 0, 0.6)), alpha:', 'split: Math.max(0.002, span(u, 0.59, 0.6)), alpha:'],
+  ['line', MO, 'the wax flies ten times as hard when the seal breaks (power 7): shards across the tiles about it [X19]', 'delay: delay + OPENING.break, power: 0.7, up: 0.6', 'delay: delay + OPENING.break, power: 7, up: 0.6'],
+  ['own', SE, 'the sigil pressed in every seal is a speck (0.04 of the seal, not 0.36): whose seal it is can be told by its colour alone [X20]', 'const rs = r * 0.36;', 'const rs = r * 0.04;'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

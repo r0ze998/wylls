@@ -112,6 +112,19 @@ test('the painted seal: the nation\'s wax and its sigil; an opened one in two ha
     assert.equal(count(g, 'clip'), 0, 'a whole seal is one piece');
     assert.deepEqual(g.calls.find(c => c[0] === 'translate').slice(1), [100, 50]);
   }
+  // how LARGE the sigil is pressed: it reaches 0.36 of the seal's radius — 4.9 px in a seal 27 px across —, its
+  // shade a hair below it and then the mark itself, the same shape twice. A speck in the wax is no sigil: whose seal
+  // it is could then be told by its colour alone (the re-check of the fifth check, 2026-11-23: only the mark's
+  // colour was read)
+  const pressed = f => { const c = recorder(); paintSeal(c, 0, 0, 13.5, { faction: f }); return c.calls; };
+  // (the corners of what is pressed in the wax: a seal's own outline is scalloped at 0.86 of its radius and more)
+  const cornersIn = f => pressed(f).filter(c => (c[0] === 'moveTo' || c[0] === 'lineTo') && Math.hypot(c[1], c[2]) < 13.5 * 0.6).map(c => [+c[1].toFixed(3), +c[2].toFixed(3)]);
+  const triangle = [[0, -4.86], [4.209, 2.43], [-4.209, 2.43]];
+  assert.deepEqual(cornersIn(1), [...triangle, ...triangle], 'the triangle: its shade, then the mark, each reaching 4.86 px');
+  assert.deepEqual(cornersIn(3), [[0, -4.86], [4.86, 0], [0, 4.86], [-4.86, 0], [0, -4.86], [4.86, 0], [0, 4.86], [-4.86, 0]], 'the diamond');
+  assert.deepEqual([cornersIn(2).length, cornersIn(4).length, cornersIn(5).length, Math.max(...cornersIn(5).map(([x, y]) => Math.hypot(x, y))).toFixed(2)], [8, 24, 12, '4.86'], 'the square, the cross, the hexagon: each twice');
+  // (the circle of nation 0: two discs of 0.9 of that reach, beside the pressed ring's two arcs and the highlight)
+  assert.deepEqual(pressed(0).filter(c => c[0] === 'arc' && Math.abs(c[3] - 13.5 * 0.36 * 0.9) < 1e-9).length, 2, 'the circle: its shade, then the mark');
   const split = recorder();
   paintSeal(split, 0, 0, 10.5, { faction: 2, split: 0.36 });
   assert.equal(count(split, 'clip'), 2, 'an opened seal lies in two halves');
