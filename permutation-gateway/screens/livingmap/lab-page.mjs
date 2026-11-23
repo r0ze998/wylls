@@ -156,21 +156,29 @@ export async function peep(zoom, dx = 0, dy = 0, k = 3.6, { settle = 2200 } = {}
   return { zoom, k };
 }
 /**
- * The page enlarged `k` times about the place the world point (x, y) is seen at, the camera left where it is: a
- * screenshot then shows that part of the page as it is seen — the tilted ground, what stands on it, the flat canvas
- * of the labels over it — at more of its own pixels (`unpeep()` takes the enlargement off). For what a copy of one
- * canvas cannot show: something painted on two of them, such as a ring whose far half is on the ground and whose
- * near half is on the label canvas. Returns (a promise of) `{k, x, y, goes, off}`: where that point is seen, client
- * px of the page before its enlargement; how many times the enlargement was laid; how far the point last moved
- * between two of them, px (under 1: the point is in the middle of the picture).
- * (The camera does NOT stay where it was: an enlarged page looks to the map as if its panels covered the board, and
- * the map moves its camera once — some fifty world px on the sample world; `hold()`, which `view` uses and which is
- * called here too, keeps the page from taking the camera home but not from that move. A first picture taken this
- * way was a third of the screen off, and a first version of this function, which only held, was off by that move.
- * So the enlargement is laid, the camera is left `settle` ms to come to rest, and the enlargement is laid again
- * about the place the point is seen at THEN — until that place no longer moves. The labels may have taken other
- * seats meanwhile: the map measures the room its panels leave from the enlarged page. `release()` lets the camera
- * go again, after `unpeep()`.)
+ * The page enlarged `k` times about the place the world point (x, y) is seen at: a screenshot then shows that part
+ * of the page as it is seen — the tilted ground, what stands on it, the flat canvas of the labels over it — at more
+ * of its own pixels (`unpeep()` takes the enlargement off). For what a copy of one canvas cannot show: what lies on
+ * the ground together with what stands over it on the label canvas — a ring on the ground under a figure, a troop
+ * flag, a name plate. Returns (a promise of) `{k, x, y, goes, off}`: where that point is seen, client px of the
+ * page before its enlargement; how many times the enlargement was laid; how far the point last moved between two
+ * of them, px (under 1: the point is in the middle of the picture).
+ * (This function moves no camera, but the camera does NOT stay where it was: an enlarged page looks to the map as
+ * if its panels covered the board, and the map moves its camera once — some forty to fifty world px on the sample
+ * world, from its home view; `hold()`, which `view` uses and which is called here too, keeps the page from taking
+ * the camera home at that zoom but not from that move. A first picture taken this way was a third of the screen
+ * off, and a first version of this function, which only held, was off by that move. So the enlargement is laid, the
+ * camera is left `settle` ms to come to rest, and the enlargement is laid again about the place the point is seen
+ * at THEN — until that place no longer moves. The labels may have taken other seats meanwhile: the map measures
+ * the room its panels leave from the enlarged page. `release()` lets the camera go again, after `unpeep()`.
+ * At the home zoom only: farther out the map takes its camera home, zoom and all, when the page is enlarged — seen
+ * at zoom 0.65, 2026-11-23 —, and what is wanted there is taken a layer at a time, with `strip`.
+ * It does not always come to rest: with the point at the lower right of the picture it was still 79.5 px off after
+ * four goes (the same day; `off` in what is returned says so, and the picture is then not about the point).
+ * A picture of the page as it is seen from farther out was taken another way that day, by hand: the camera put on
+ * the point with `view`, its own `set`, `from`, `retarget` and `fling` put out of use in the page for as long as
+ * the page is enlarged — the map then cannot take its camera home —, and the enlargement laid about the middle of
+ * the picture; workstreams/07-player-experience/living-map/VERIFY.ja.md, row 80, has the lines.)
  */
 export async function magnify(x, y, k = 2, { settle = 1100, goes = 4 } = {}) {
   const m = board(), a = frame();

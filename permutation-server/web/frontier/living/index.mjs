@@ -57,7 +57,7 @@ import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
 import { mountLight } from './light.mjs';
 import { LEDGER, OPENING, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playOpening, playRaised, playTraining } from './moments.mjs';
-import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, paintWaitFront, plotOf, tagsOf, villageTile } from './paint.mjs';
+import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setPatchHaze } from './detail/ground.mjs';
 import { TOWN_DETAIL, TOWN_DETAIL_PLAIN } from './detail/town.mjs';
@@ -343,20 +343,14 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
 
   // ---- what lies on the ground (under everything that stands), then the figures (over the land's props, before the hosts)
   // (`seen`: the picture the cast was last drawn in — for what is heard of it, living/sound.mjs)
-  // (`groundAt`: the clock and the motion of the picture the ground was last painted in — the near half of a ring
-  // that is painted after the figures, from the label pass, beats with its far half)
-  let seen = null, groundAt = null;
-  /** Whether the label pass paints in this picture (`paintTags` below: the same conditions): it paints the near halves of the rings of a wait. */
-  const labelsPaint = () => !!map.stage && !map.openHold && !map.piece && typeof map.canvas?.getContext === 'function';
+  let seen = null;
   const offs = [
     engine.onPaint('ground', (ctx, st) => {
       seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };
-      groundAt = { t: st.t, mode: st.mode };
       refresh();
       drawn = [];
-      // (`front`: the near half of the ring of a host that waits is painted here only when nothing paints it after
-      // the figures — living/paint.mjs paintWaitFront, living/rings.mjs)
-      return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn, front: !labelsPaint() });
+      // (the ring of a host that waits is among these marks, whole: living/rings.mjs)
+      return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
     }),
     engine.onPaint('over', (ctx, st) => {
       // (`bell`, `turnShare`: the ring round a seal whose turn has come fills with the turn — by the clock of this
@@ -412,23 +406,11 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     const room = blockRoom(block.n, { pitch: block.pitch, row: LEDGER.row, base: ledgerBase(map.pileRise?.({ p: u.p, q: u.pq, tile: u.idx }, z) ?? null, z), rise: LEDGER.rise, head: LEDGER.row });
     if (room) pass.block(ax, ay, { x: ax + room.x / z, y: ay + room.y / z, w: room.w / z, h: room.h / z });
   };
-  /**
-   * The boxes of the words a frame's pass places from now on (px from the map's corner: map/labelpass.mjs keeps the
-   * box of every label it has found a place for — `taken` —, and those of the sprites labels keep clear of with
-   * them; these are the labels' alone). The near half of a wait's ring is painted on the words' canvas after the
-   * words: it is painted round these, so that it passes under a name plate (living/paint.mjs paintWaitFront).
-   */
-  const wordsOf = pass => {
-    const boxes = [], place = pass?.place;
-    if (typeof place !== 'function' || !Array.isArray(pass.taken)) return boxes;
-    try { pass.place = function (...a) { const n = pass.taken.length, r = place.apply(this, a); if (pass.taken.length > n) boxes.push(pass.taken[pass.taken.length - 1]); return r; }; } catch { /* a pass that cannot be listened to: nothing is known of its words */ }
-    return boxes;
-  };
   if (typeof map.labelPass === 'function') {
     const make = map.labelPass;
     map.labelPass = function (z, screen = true) {
       const pass = make.call(this, z, screen);
-      if (screen) { framePass = { pass, z, words: wordsOf(pass) }; try { reserve(pass, z); } catch (e) { warn(e); } }
+      if (screen) { framePass = { pass, z }; try { reserve(pass, z); } catch (e) { warn(e); } }
       return pass;
     };
   }
@@ -449,20 +431,6 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // (no tag is laid over a figure of the cast: their boxes are taken before any tag is placed)
       const tiles = map.art?.tiles ?? [], tokens = map.art?.tokens ?? [];
       const shown = showing();
-      // (the near half of the ring of each of the viewer's own hosts that wait: after the figures — they stand on the
-      // ground canvas, under this one — and before the cast's lines. This canvas lies flat over the tilted board, so
-      // the half is drawn as the board shows it, in this canvas's own px; and the map's own words are on it already,
-      // so the half is painted round their boxes — a little more than each — and passes under them:
-      // living/paint.mjs paintWaitFront, living/rings.mjs)
-      try {
-        const under = (kept && kept.z === v.zoom ? kept.words ?? [] : []).map(b => ({ x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 }));
-        g.save();
-        g.setTransform(dpr, 0, 0, dpr, 0, 0);
-        try {
-          paintWaitFront(g, { t: groundAt?.t ?? fxNow(), mode: groundAt?.mode ?? engine.motionLevel?.() ?? 'full', px: 1 / v.zoom, zoom: v.zoom, view: v, size }, shown, { tokens, drawn, k: 1, under,
-            seen: (x, y) => T.toBox((x - v.x) * v.zoom + width / 2, (y - v.y) * v.zoom + height / 2), rowAt: T.flat ? () => 1 : (x, y) => T.scaleAt((y - v.y) * v.zoom + height / 2) });
-        } finally { g.restore(); }
-      } catch (e) { warn(e); }
       for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });
       // (while something plays on a tile the map puts that tile's own labels away — fx `hush` —: the cast's tags near
       // it make way with them, living/room.mjs)
@@ -724,9 +692,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
      * What the last picture drew of the cast: `[{id, part, …}]` — near: 'forge' | 'reserve' | 'worker' | 'cart' | 'seal'
      * (a seal, `due` when its turn has come) | 'landed' (the opened seal of another nation's host that has arrived) |
      * 'await' (the ring round the viewer's own arrived seal) | 'ring' (a forming host's) | 'wait' (an arrived host's,
-     * until its turn is decided: `front` says whether its near half was painted with the ground) | 'wait:front'
-     * (that near half, painted after the figures) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' | 'far:build' |
-     * 'far:forge' | 'far:seal' | 'far:landed'. A 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
+     * until its turn is decided: the whole ring, on the ground) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' |
+     * 'far:build' | 'far:forge' | 'far:seal' | 'far:landed'. A 'seal' and a 'landed' say whose wax they are (`wax`:
+     * the nation).
      */
     drawn: () => drawn.map(d => ({ ...d })),
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */

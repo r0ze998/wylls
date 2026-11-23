@@ -844,7 +844,9 @@ export default {
   'ある軍勢': 'A host',
   '{0} 出発 · ターン {1} に到着 · 行き先は封印中': '{0} departed · arrives turn {1} · destination sealed',
   '{0} · どこかに到着 · 開封待ち': '{0} · arrived somewhere · seal still closed',
-  'ターン {0} 以降に決着': 'Resolved turn {0} or later',
+  // (2026-11-23: it said "Resolved turn {0} or later", which reads as done — the Japanese is of what is still to
+  // come, the earliest turn it can be decided in: the independent review of 2026-11-22)
+  'ターン {0} 以降に決着': 'Resolves turn {0} or later',
   'ほかの開封待ち': 'Waiting on other seals',
   '{0}が{1}に到着': (h, a) => `{0} arrived ${atPlace(a)}`,
   'あなたの{0}': a => `your ${inText(a).replace(/^the /, '')}`,

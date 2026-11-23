@@ -29,6 +29,12 @@ const two = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart
 export const tone = (hex, k) => `#${rgbOf(hex).map(v => two(k >= 0 ? v + (255 - v) * k : v * (1 + k))).join('')}`;
 const rgba = (hex, a) => { const [r, g, b] = rgbOf(hex); return `rgba(${r},${g},${b},${a})`; };
 
+/**
+ * Whether `f` is one of the six nations (a whole number, 0..5). A record that names no nation gives null, and
+ * `null >= 0` is true: a painter that asked only that named such a host by the name of nation "null" (the
+ * independent review of 2026-11-22). The seal's wax, its line and the caption of its opening all ask this.
+ */
+export const isNation = f => Number.isInteger(f) && f >= 0 && f < 6;
 /** The wax of a host whose nation is not known (the board tells none such now: living/actors.mjs dueSeals; kept for a record that names none). */
 const PLAIN = Object.freeze({ fill: '#8a8a80', dark: '#55554e', ink: '#3a3a34', on: '#f4efe0' });
 
@@ -39,7 +45,7 @@ const PLAIN = Object.freeze({ fill: '#8a8a80', dark: '#55554e', ink: '#3a3a34', 
  * fill), `shine` its wet highlight, `sigil` the shape. For anything that is not a nation: grey wax with a ring.
  */
 export function sealWax(f) {
-  const ok = Number.isInteger(f) && f >= 0 && f < 6;
+  const ok = isNation(f);
   const c = ok ? { fill: NATION_FILL[f], dark: NATION_DARK[f], ink: NATION_INK[f], on: NATION_ON[f] } : PLAIN;
   return { nation: ok ? f : null, mid: c.fill, hi: tone(c.fill, 0.36), lo: c.dark, edge: c.ink, mark: c.on, shine: tone(c.fill, 0.72), sigil: ok ? SEAL_SIGILS[f] : 'ring' };
 }

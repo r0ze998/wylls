@@ -1,14 +1,18 @@
 // The living map's seals after the first independent review (2026-11-21, its five points; mended 2026-11-22):
 //   living/seal.mjs    another nation's seal is that nation's own wax with its sigil, never one red for all
-//   living/rings.mjs   the ring of the viewer's own wait in two halves, the near one for after the figures
+//   living/rings.mjs   the ring of the viewer's own wait: one ring, gold on a keyline, laid on the ground (for a
+//                      day it was painted in two halves on two canvases — the review of that change, 2026-11-22)
 //   living/words.mjs   the lines beside a seal and under a waiting host: shorter, the turn not last, no bare
 //                      「到着」 on a seal that lies where its host LEFT, no bare 「開封…」 under the viewer's own host,
 //                      and never a place but in the caption of an opening that is given one
-// None of the three reads a module of the page (words.mjs is handed its translator), so this file loads nothing else.
+// None of the three reads the page's state or its translator (words.mjs is handed one); seal.mjs and this file read
+// the palette's colours (palette.mjs, which reads nothing). What the painters and the moments do with these three —
+// living/paint.mjs, living/moments.mjs, which read the page — is held by web-frontier-living-opening.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RING_LAP, WAIT_RING, clearOf, ringHalves } from '../../permutation-server/web/frontier/living/rings.mjs';
-import { SEAL_KEY, SEAL_LIFT, SEAL_SIGILS, SIGIL_FROM, paintSeal, sealShards, sealWax, sigilPath, tone } from '../../permutation-server/web/frontier/living/seal.mjs';
+import * as RINGS from '../../permutation-server/web/frontier/living/rings.mjs';
+import { WAIT_RING, ringArcs } from '../../permutation-server/web/frontier/living/rings.mjs';
+import { SEAL_KEY, SEAL_LIFT, SEAL_SIGILS, SIGIL_FROM, isNation, paintSeal, sealShards, sealWax, sigilPath, tone } from '../../permutation-server/web/frontier/living/seal.mjs';
 import { dueLine, hostHead, landedLine, openedLine, roadLine, soonestLine, waitLine } from '../../permutation-server/web/frontier/living/words.mjs';
 import { NATION_DARK, NATION_FILL, NATION_INK, NATION_ON, contrast } from '../../permutation-server/web/frontier/palette.mjs';
 
@@ -111,42 +115,27 @@ test('the painted seal: the nation\'s wax and its sigil; an opened one in two ha
   assert.ok(SEAL_KEY.px >= 1.2 && SEAL_KEY.share > 0.08);
 });
 
-// ------------------------------------------------------------------ the ring of a wait, in two halves
-const span = arcs => arcs.reduce((n, [a, b]) => n + (b - a), 0);
+// ------------------------------------------------------------------ the ring of a wait
 const near = (a, b) => Math.abs(a - b) < 1e-9;
+const TOP = -Math.PI / 2, WHOLE = 2 * Math.PI;
 
-test('the ring fills clockwise from its top: what is filled and what is to come add up to the whole, in each half', () => {
-  for (const s of [0, 0.01, 0.1, 0.25, 0.3, 0.5, 0.74, 0.75, 0.76, 0.99, 1]) {
-    const h = ringHalves(s);
-    assert.ok(near(span(h.back.done) + span(h.front.done), 2 * Math.PI * s), `share ${s}: the filled part`);
-    assert.ok(near(span(h.back.done) + span(h.back.track), Math.PI), `share ${s}: the far half is half the ring`);
-    assert.ok(near(span(h.front.done) + span(h.front.track), Math.PI), `share ${s}: the near half is half the ring`);
-    // the near half is the arc from the right-hand point round the nearest point to the left-hand point: 0..π
-    for (const [a, b] of [...h.front.done, ...h.front.track]) assert.ok(a >= -1e-9 && b <= Math.PI + 1e-9 && a < b);
-    // the far half lies outside it
-    for (const [a, b] of [...h.back.done, ...h.back.track]) assert.ok((a >= -Math.PI / 2 - 1e-9 && b <= 1e-9) || (a >= Math.PI - 1e-9 && b <= 1.5 * Math.PI + 1e-9));
+test('the ring fills clockwise from its top: what is filled and what is to come are one ring, end to end', () => {
+  for (const s of [0.01, 0.1, 0.25, 0.3, 0.5, 0.74, 0.75, 0.76, 0.99]) {
+    const { done, track, head } = ringArcs(s);
+    assert.ok(near(done[0], TOP), `share ${s}: it begins at the top`);
+    assert.ok(near(done[1] - done[0], WHOLE * s), `share ${s}: the filled part`);
+    assert.ok(near(track[0], done[1]) && near(track[1], TOP + WHOLE), `share ${s}: what is to come runs on from it, round to the top`);
+    assert.ok(near(head, done[1]), `share ${s}: its round end is where the filling has got to`);
   }
+  // by its quarters (the canvas's own angles: 0 the right-hand point, π/2 the point nearest the viewer, π the left)
+  assert.ok(near(ringArcs(0.25).head, 0) && near(ringArcs(0.5).head, Math.PI / 2) && near(ringArcs(0.75).head, Math.PI));
 });
 
-test('the ring by its quarters: first behind the host on the right, then all round the front, then behind it on the left', () => {
-  const q = Math.PI / 2;
-  assert.deepEqual(ringHalves(0), { back: { done: [], track: [[-q, 0], [Math.PI, 3 * q]] }, front: { done: [], track: [[0, Math.PI]] }, head: null });
-  const tenth = ringHalves(0.1);
-  assert.deepEqual([tenth.back.done.length, tenth.front.done.length, tenth.head.half], [1, 0, 'back'], 'the first quarter is behind the host');
-  const half = ringHalves(0.5);
-  assert.deepEqual(half.back.done, [[-q, 0]]);
-  assert.ok(near(half.front.done[0][0], 0) && near(half.front.done[0][1], q) && near(half.front.track[0][0], q) && near(half.front.track[0][1], Math.PI));
-  assert.deepEqual(half.back.track, [[Math.PI, 3 * q]]);
-  assert.equal(half.head.half, 'front', 'half way, the filling\'s end is at the point nearest the viewer');
-  assert.ok(near(half.head.at, q));
-  const late = ringHalves(0.9);
-  assert.deepEqual([late.back.done.length, late.front.track.length, late.head.half], [2, 0, 'back'], 'the last quarter is behind the host again');
-  assert.deepEqual(ringHalves(1), { back: { done: [[-q, 0], [Math.PI, 3 * q]], track: [] }, front: { done: [[0, Math.PI]], track: [] }, head: null });
-  // what is no share is no ring; more than the whole is the whole
-  assert.deepEqual(ringHalves(-2), ringHalves(0));
-  assert.deepEqual(ringHalves(NaN), ringHalves(0));
-  assert.deepEqual(ringHalves(undefined), ringHalves(0));
-  assert.deepEqual(ringHalves(7), ringHalves(1));
+test('an empty ring is all track, a whole ring all filled, and neither has an end to show; what is no share is none, more than the whole is the whole', () => {
+  assert.deepEqual(ringArcs(0), { done: null, track: [TOP, TOP + WHOLE], head: null });
+  assert.deepEqual(ringArcs(1), { done: [TOP, TOP + WHOLE], track: null, head: null });
+  for (const none of [-2, NaN, undefined, null, 'x']) assert.deepEqual(ringArcs(none), ringArcs(0));
+  assert.deepEqual(ringArcs(7), ringArcs(1));
 });
 
 test('the ring is well clear of the page\'s own ring round an own host\'s base: gold on a keyline wider than the gold, and no core', () => {
@@ -155,28 +144,19 @@ test('the ring is well clear of the page\'s own ring round an own host\'s base: 
   assert.ok(WAIT_RING.reach >= 0.34 * 2);
   assert.ok(WAIT_RING.key >= WAIT_RING.gold + 2 && WAIT_RING.gold >= 3, 'a gold line of three screen px and more, a dark px on either side');
   assert.equal(WAIT_RING.core, undefined, 'no ivory core: in a line this narrow it turned the gold to cream');
-  assert.ok(RING_LAP > 0 && RING_LAP < 0.2);
 });
 
-test('the near half is painted round the map\'s words: what is left of its room when their boxes are taken out', () => {
-  const area = { x: 0, y: 0, w: 100, h: 60 }, sum = ps => ps.reduce((n, p) => n + p.w * p.h, 0);
-  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-  assert.deepEqual(clearOf(area, []), [area], 'no words: the whole room');
-  assert.deepEqual(clearOf(area), [area]);
-  assert.deepEqual(clearOf(area, [{ x: 200, y: 0, w: 50, h: 50 }]), [area], 'a plate elsewhere takes nothing');
-  assert.deepEqual(clearOf(area, [{ x: -10, y: -10, w: 200, h: 200 }]), [], 'a plate over all of it: nothing is painted');
-  assert.deepEqual(clearOf({ x: 0, y: 0, w: 0, h: 10 }, []), [], 'no room at all');
-  // a plate over the lower left corner (a neighbouring village's name plate under the host): what is left is the rest
-  const plate = { x: -20, y: 30, w: 70, h: 50 }, left = clearOf(area, [plate]);
-  assert.equal(sum(left), 100 * 60 - 50 * 30);
-  for (const p of left) assert.equal(overlap(p, plate), 0);
-  // plates that lie on each other, and one that reaches outside: the pieces never lie on a plate nor on each other, and nothing else is lost
-  const plates = [{ x: 10, y: 10, w: 30, h: 20 }, { x: 25, y: 20, w: 40, h: 25 }, { x: 80, y: -5, w: 40, h: 30 }, { x: 0, y: 0, w: 0, h: 5 }, null];
-  const pieces = clearOf(area, plates);
-  for (const p of pieces) { assert.ok(p.w > 0 && p.h > 0 && p.x >= 0 && p.y >= 0 && p.x + p.w <= 100 && p.y + p.h <= 60); for (const b of plates.slice(0, 3)) assert.equal(overlap(p, b), 0); }
-  for (let i = 0; i < pieces.length; i++) for (let j = i + 1; j < pieces.length; j++) assert.equal(overlap(pieces[i], pieces[j]), 0);
-  // (the plates' own area inside the room, counted once: 30·20 + 40·25 − their common 15·10, + 20·25)
-  assert.equal(sum(pieces), 100 * 60 - (30 * 20 + 40 * 25 - 15 * 10 + 20 * 25));
+test('the ring is one piece: nothing here cuts it in halves for two canvases, nor makes room for it among the map\'s words', () => {
+  // (2026-11-22 it was painted in two halves, the near one on the canvas of the map's words: it crossed the host's
+  // own flag and was missing at the picture's top edge. What made that possible is gone, not only unused)
+  assert.deepEqual(Object.keys(RINGS).sort(), ['WAIT_RING', 'ringArcs']);
+});
+
+test('a nation is a whole number from 0 to 5: what a record without a nation gives is none — and is never named as one', () => {
+  for (const f of [0, 1, 2, 3, 4, 5]) assert.equal(isNation(f), true);
+  // (`null >= 0` is true: a check without the whole-number test called such a host by the name of nation "null")
+  for (const f of [null, undefined, NaN, -1, 6, 2.5, '2', true, {}]) assert.equal(isNation(f), false, String(f));
+  assert.equal(sealWax(null).nation, null);
 });
 
 // ------------------------------------------------------------------ the lines

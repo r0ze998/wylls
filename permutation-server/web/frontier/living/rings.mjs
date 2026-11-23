@@ -1,11 +1,16 @@
-// The ring of a wait, in two halves (workstream 07, living/).
+// The ring of a wait (workstream 07, living/).
 //
-// The ring under the viewer's own host that has arrived and waits for its turn to be decided lies on the ground
-// round the host's feet. Painted with the ground it was behind the figures that stand in it: two soldiers hid most
-// of it (the independent review of 2026-11-21, its fifth point). A ring round something that stands is seen as one
-// when its far half passes behind the thing and its near half in front of it; so the ring is painted in two halves —
-// the far one with the ground, the near one after the figures (living/paint.mjs) — and this says which arcs of it lie
-// in which half. No page state is read here.
+// The ring round the viewer's own host that has arrived and waits for its turn to be decided lies on the ground
+// round the host's feet, and it is painted with the ground (living/paint.mjs paintGroundMarks): whatever stands on
+// the board is over it — the host's own figure, the troop flag that stands for the host from farther out, a wood, a
+// mountain or a town on the tile in front, the map's own words.
+// (For one day, 2026-11-22, its near half was painted after the figures, on the canvas of the map's words, so that
+// the ring passed in front of the host. The independent review of that change found the half crossing the host's
+// own troop flag at the zooms where hosts are flags, missing at the top edge of the picture, and lying over whatever
+// stood in front of the host; the owner had it laid on the ground again, 2026-11-23. The host's own figure never
+// hid that half — it stands above its feet —: what the half gained by being painted late was to pass in front of
+// OTHER figures that stand on the ring, and that is what was given up.)
+// This says what the ring is made of and which of its arcs are filled. No page state is read here.
 
 const TAU = Math.PI * 2, EPS = 1e-6;
 
@@ -19,53 +24,15 @@ const TAU = Math.PI * 2, EPS = 1e-6;
  * and measured on a canvas, 2026-11-22.)
  */
 export const WAIT_RING = Object.freeze({ reach: 0.74, key: 5.6, gold: 3.4, track: 2.2, dash: 4 });
-/** How far the far half's lines run on into the near half, radians: the near half is painted over that, and no seam shows where the two meet. */
-export const RING_LAP = 0.07;
 
 /**
- * What is left of the rectangle `area` when the rectangles `boxes` are taken out of it: `[{x, y, w, h}]`, pieces that
- * do not lie on each other and together are exactly `area` less every box (boxes may lie on each other and reach
- * outside it). The near half of a ring is painted on the canvas the map's words are on, after them: it is painted
- * only into these pieces — `boxes` the words' plates —, so that a ring that lies on the ground passes under a name
- * plate and not over it.
+ * The arcs of a ring that fills clockwise from its top by `share` (0..1): `{done, track, head}` — `done` what is
+ * filled and `track` what is still to come, each `[from, to]` in the canvas's own angles (−π/2 the top, where it
+ * begins; 0 the right-hand point; π/2 the point nearest the viewer; π the left-hand point; 3π/2 the top again), or
+ * null where there is none of it; `head` the angle the filling has reached, or null for a ring that is empty or
+ * whole. What is no share is no filling; more than the whole is the whole.
  */
-export function clearOf(area, boxes = []) {
-  let pieces = area && area.w > 0 && area.h > 0 ? [{ x: area.x, y: area.y, w: area.w, h: area.h }] : [];
-  for (const b of boxes ?? []) {
-    if (!(b?.w > 0) || !(b.h > 0)) continue;
-    const next = [];
-    for (const p of pieces) {
-      const x0 = Math.max(p.x, b.x), y0 = Math.max(p.y, b.y), x1 = Math.min(p.x + p.w, b.x + b.w), y1 = Math.min(p.y + p.h, b.y + b.h);
-      if (x0 >= x1 || y0 >= y1) { next.push(p); continue; }               // the box does not reach this piece
-      if (y0 > p.y) next.push({ x: p.x, y: p.y, w: p.w, h: y0 - p.y });                       // above the box
-      if (y1 < p.y + p.h) next.push({ x: p.x, y: y1, w: p.w, h: p.y + p.h - y1 });           // below it
-      if (x0 > p.x) next.push({ x: p.x, y: y0, w: x0 - p.x, h: y1 - y0 });                    // left of it
-      if (x1 < p.x + p.w) next.push({ x: x1, y: y0, w: p.x + p.w - x1, h: y1 - y0 });        // right of it
-    }
-    pieces = next;
-  }
-  return pieces;
-}
-
-/**
- * The arcs of a ring that fills clockwise from its top by `share` (0..1), by the half they lie in:
- * `{back: {done, track}, front: {done, track}, head}` — each a list of `[from, to]` in the canvas's own angles (0
- * the right-hand point, π/2 the point nearest the viewer, π the left-hand point, −π/2 the top, where it begins).
- * `back`: the far half (the quarter from the top to the right, and the quarter from the left back to the top);
- * `front`: the near half (from the right round the near point to the left). `done`: what is filled; `track`: what
- * is still to come. `head`: `{at, half}` — the angle the filling has reached and the half that point lies in — or
- * null for a ring that is empty or whole.
- */
-export function ringHalves(share) {
-  const s = Math.max(0, Math.min(1, Number(share) || 0)), end = -Math.PI / 2 + TAU * s;
-  const part = (a0, a1) => {
-    const cut = Math.max(a0, Math.min(a1, end));
-    return { done: cut > a0 + EPS ? [a0, cut] : null, track: cut < a1 - EPS ? [cut, a1] : null };
-  };
-  const right = part(-Math.PI / 2, 0), near = part(0, Math.PI), left = part(Math.PI, 1.5 * Math.PI);
-  return {
-    back: { done: [right.done, left.done].filter(Boolean), track: [right.track, left.track].filter(Boolean) },
-    front: { done: [near.done].filter(Boolean), track: [near.track].filter(Boolean) },
-    head: s > EPS && s < 1 - EPS ? { at: end, half: end > EPS && end < Math.PI - EPS ? 'front' : 'back' } : null,
-  };
+export function ringArcs(share) {
+  const s = Math.max(0, Math.min(1, Number(share) || 0)), top = -Math.PI / 2, end = top + TAU * s;
+  return { done: s > EPS ? [top, end] : null, track: s < 1 - EPS ? [end, top + TAU] : null, head: s > EPS && s < 1 - EPS ? end : null };
 }

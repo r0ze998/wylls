@@ -28,9 +28,9 @@ import { characterBody } from '../people/onboard.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FORGE_WARN, forgeAt, paintForge, warnSign } from './forge.mjs';
 import { gateOf } from './moments.mjs';
-import { RING_LAP, WAIT_RING, clearOf, ringHalves } from './rings.mjs';
+import { WAIT_RING, ringArcs } from './rings.mjs';
 import { reserveSaid } from './room.mjs';
-import { SEAL_LIFT, paintSeal, tone } from './seal.mjs';
+import { SEAL_LIFT, isNation, paintSeal, tone } from './seal.mjs';
 import { dueLine, landedLine, roadLine, waitLine } from './words.mjs';
 
 /** A worker stands this far to the right of its scaffold and this far in front of it (shares of the scaffold's size), and is this tall (shares of a host's token). */
@@ -359,87 +359,42 @@ export function waitRingOf(actor, tokens = []) {
 /** How bright the ring of a wait is now, 0..1: whole, it beats slowly (with motion reduced it stands). */
 const waitBeat = (ring, st) => (ring.share >= 1 && st.mode === 'full' ? 0.5 + 0.5 * Math.sin(st.t * 2.6) : 1);
 /**
- * One half of the ring of a wait (living/rings.mjs ringHalves: 'back' the far half, 'front' the near one). What is
- * still to come: a dashed dark track, as round the other rings of a wait. What is over: the viewer's own gold on a
- * dark keyline (palette.mjs YOURS_MARK; living/rings.mjs WAIT_RING says why without that mark's ivory core). Every
- * line of it is opaque — the far half runs on a little under the near one (`RING_LAP`), and where two lines of one
- * colour lie on each other nothing shows —, so the beat of a whole ring is a change of its gold's tone, not of its
- * opacity.
- * (Until 2026-11-22: one pale line in the cream of the page's own ring round an own host's base, painted with the
- * ground and so under the figures — the independent review of 2026-11-21, its fifth point.)
+ * The ring of a wait, on the ground (living/rings.mjs ringArcs). What is still to come: a dashed dark track, as
+ * round the other rings of a wait — it lets half of the ground through. What is over: the viewer's own gold on a
+ * dark keyline (palette.mjs YOURS_MARK; living/rings.mjs WAIT_RING says why without that mark's ivory core), with
+ * a round end where the filling has got to; neither lets the ground through, and the beat of a whole ring is a
+ * change of its gold's tone, not of its opacity.
+ * (Until 2026-11-22: one pale line in the cream of the page's own ring round an own host's base — the independent
+ * review of 2026-11-21, its fifth point. For a day after that its near half was painted after the figures, on the
+ * canvas of the map's words: living/rings.mjs says what came of it.)
  */
-function strokeWait(ctx, ring, half, k, beat = 1, seen = null) {
-  const all = ringHalves(ring.share), arcs = all[half], lap = half === 'back' ? RING_LAP : 0;
-  // (a point of the ring: in the ground's own plane, or — `seen` — where the tilted board shows it on a flat canvas)
-  const at = a => { const x = ring.cx + Math.cos(a) * ring.rx, y = ring.cy + Math.sin(a) * ring.ry; return seen ? seen(x, y) : { x, y }; };
-  const arc = (a0, a1) => {
-    ctx.beginPath();
-    if (!seen) ctx.ellipse?.(ring.cx, ring.cy, ring.rx, ring.ry, 0, a0, a1);
-    else { const steps = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 0.09)); for (let i = 0; i <= steps; i++) { const p = at(a0 + ((a1 - a0) * i) / steps); if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); } }
-    ctx.stroke();
-  };
-  // (the far half's two quarters each run on a little into the near half, where they are painted over — at the
-  // right-hand point no farther than the filling has got)
-  const reach = all.head ? all.head.at : Infinity;
-  const lapped = ([a0, a1]) => [Math.abs(a0 - Math.PI) < 1e-6 ? a0 - lap : a0, Math.abs(a1) < 1e-6 ? a1 + Math.min(lap, Math.max(0, reach)) : a1];
-  const lines = [[YOURS.key, WAIT_RING.key], [tone(YOURS.gold, -0.34 * (1 - beat)), WAIT_RING.gold]];
+function strokeWait(ctx, ring, k, beat = 1) {
+  const arcs = ringArcs(ring.share);
+  const arc = ([a0, a1]) => { ctx.beginPath(); ctx.ellipse?.(ring.cx, ring.cy, ring.rx, ring.ry, 0, a0, a1); ctx.stroke(); };
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'butt'; ctx.setLineDash?.([WAIT_RING.dash * k, WAIT_RING.dash * k]);
-  ctx.strokeStyle = 'rgba(20,14,6,.5)'; ctx.lineWidth = WAIT_RING.track * k;
-  for (const t of arcs.track) arc(t[0], t[1]);
-  ctx.setLineDash?.([]);
-  for (const [colour, w] of lines) {
+  ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+  if (arcs.track) {
+    ctx.setLineDash?.([WAIT_RING.dash * k, WAIT_RING.dash * k]);
+    ctx.strokeStyle = 'rgba(20,14,6,.5)'; ctx.lineWidth = WAIT_RING.track * k;
+    arc(arcs.track);
+    ctx.setLineDash?.([]);
+  }
+  if (arcs.done) for (const [colour, w] of [[YOURS.key, WAIT_RING.key], [tone(YOURS.gold, -0.34 * (1 - beat)), WAIT_RING.gold]]) {
     ctx.strokeStyle = colour; ctx.lineWidth = w * k;
-    for (const d of arcs.done) { const [a0, a1] = lapped(d); arc(a0, a1); }
-    // (where the filling has got to: a round end, in the half that point lies in)
-    if (all.head?.half === half) { const p = at(all.head.at); ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(p.x, p.y, (w / 2) * k, 0, Math.PI * 2); ctx.fill(); }
+    arc(arcs.done);
+    // (where the filling has got to: a round end)
+    if (arcs.head !== null) { ctx.fillStyle = colour; ctx.beginPath(); ctx.arc(ring.cx + Math.cos(arcs.head) * ring.rx, ring.cy + Math.sin(arcs.head) * ring.ry, (w / 2) * k, 0, Math.PI * 2); ctx.fill(); }
   }
   ctx.restore();
-}
-/**
- * The near half of the ring of each of the viewer's own hosts that wait, painted AFTER the figures, so that it
- * passes in front of the host it goes round. The figures stand on the ground canvas, which the tilt lays down;
- * what is painted after them is painted on the flat canvas over the board (the map's label canvas: living/index.mjs
- * paints this in its label pass). So the half is drawn there as the tilted board shows it: `seen(x, y)` gives where
- * a world point is seen on that canvas, `rowAt(x, y)` how large its row is seen (map/tilt.mjs toBox, scaleAt), `k`
- * one screen px in that canvas's units — a line is as wide as the far half's is seen in its row. That canvas is
- * the one the map's words are on, and they are on it already: `under`, the boxes of those words there (`[{x, y,
- * w, h}]`, that canvas's units), are left out of what is painted — the ring lies on the ground, and a village's
- * name plate stands over it, not under it. `st`: `{t, mode, zoom, view, size}` of the picture the far halves were
- * painted in. Returns how many were painted.
- */
-export function paintWaitFront(ctx, st, cast, { tokens = [], drawn = null, seen = null, rowAt = () => 1, k = st.px, under = [] } = {}) {
-  if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
-  let n = 0;
-  for (const a of cast) {
-    if (a.kind !== 'pending') continue;
-    const ring = waitRingOf(a, tokens);
-    if (!ring || !inView(st, ring.x, ring.y, RADIUS * 2)) continue;
-    const kk = k * (rowAt(ring.cx, ring.cy) || 1), at = (x, y) => (seen ? seen(x, y) : { x, y });
-    // (where the near half lies on that canvas: between its right-hand, nearest and left-hand points, and a line's width more)
-    const ends = [at(ring.cx + ring.rx, ring.cy), at(ring.cx, ring.cy + ring.ry), at(ring.cx - ring.rx, ring.cy)], m = WAIT_RING.key * kk;
-    const x0 = Math.min(...ends.map(p => p.x)) - m, x1 = Math.max(...ends.map(p => p.x)) + m, y0 = Math.min(...ends.map(p => p.y)) - m, y1 = Math.max(...ends.map(p => p.y)) + m;
-    const pieces = clearOf({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, under);
-    if (pieces.length) {
-      ctx.save();
-      if (under?.length && ctx.clip) { ctx.beginPath(); for (const p of pieces) ctx.rect?.(p.x, p.y, p.w, p.h); ctx.clip(); }
-      strokeWait(ctx, ring, 'front', kk, waitBeat(ring, st), seen);
-      ctx.restore();
-    }
-    drawn?.push({ id: a.id, part: 'wait:front', share: ring.share, ...(pieces.length ? {} : { hidden: true }) });
-    n++;
-  }
-  return n;
 }
 
 /**
  * What lies on the ground under the cast's figures, in the map's world space (the effects engine's `ground` pass:
  * under everything that stands): the ring of a host that is forming, which fills through the turn before it stands;
- * the far half of the ring of a host that waits (`front`: its near half too — see there). `tokens`: the map's own
- * host tokens of this frame (`map.art.tokens`: where the host's figure stands). Returns how many marks were drawn.
+ * the ring of a host that waits. `tokens`: the map's own host tokens of this frame (`map.art.tokens`: where the
+ * host's figure stands). Returns how many marks were drawn.
  */
-export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null, front = true } = {}) {
+export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;
   let n = 0;
   // the yard the reserve stands in: trodden earth under its row (they wait here; a host on the board has a ring and a flag)
@@ -502,17 +457,14 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null, fro
   // decided (living/facts.mjs `waitShare`: the turn's end, the season's reveal window, the draw's margin — with a
   // window of one turn, a minute into the turn after next); whole, it beats slowly until the pipeline says they are
   // (nothing here says that anyone fights: a fight is told by its own record, when it comes).
-  // Here, with the ground, its far half — behind the host — is painted; its near half is painted after the figures
-  // (`paintWaitFront`, from the label pass), so that the ring goes round the host and is not under it: living/rings.mjs.
-  // `front: true` paints the near half here too (a picture in which the label pass does not run)
+  // The whole ring lies here, on the ground: the host's figure, its troop flag from farther out, whatever stands on
+  // the tile in front and the map's words are over it (living/rings.mjs)
   for (const a of cast) {
     if (a.kind !== 'pending') continue;
     const ring = waitRingOf(a, tokens);
     if (!ring || !inView(st, ring.x, ring.y, RADIUS * 2)) continue;
-    const beat = waitBeat(ring, st);
-    strokeWait(ctx, ring, 'back', st.px, beat);
-    if (front) strokeWait(ctx, ring, 'front', st.px, beat);
-    drawn?.push({ id: a.id, part: 'wait', share: ring.share, stage: a.stage, rx: ring.rx / st.px, front: !!front });
+    strokeWait(ctx, ring, st.px, waitBeat(ring, st));
+    drawn?.push({ id: a.id, part: 'wait', share: ring.share, stage: a.stage, rx: ring.rx / st.px });
     n++;
   }
   // a caravan's road: the way it has come in ink, the way ahead dashed in its owner's colour, a tick where it stands
@@ -565,8 +517,12 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null, fro
 export const buildName = a => BUILDINGS[buildItemOf(a.item)?.resource] ?? '';
 /** What the lines' words are made with: the page's own translator and its numbers (living/words.mjs takes them, and reads no module of the page itself). */
 const SAY = Object.freeze({ L, num: fmtNum });
-/** Whose host an actor is, by its nation's name, and how many troops set out (the record's public mass; 0 where it says none). */
-const whoOf = a => (a.faction >= 0 && a.faction < 6 ? factionName(a.faction) : null), massOf = a => troopsOf(a.troops ?? 0);
+/**
+ * Whose host an actor is, by its nation's name — null for a record that names no nation: the lines then say it as
+ * a host of no known nation (living/words.mjs hostHead) —, and how many troops set out (the record's public mass; 0
+ * where it says none).
+ */
+const whoOf = a => (isNation(a.faction) ? factionName(a.faction) : null), massOf = a => troopsOf(a.troops ?? 0);
 /**
  * A seal's line (living/words.mjs). On the road: whose host, how many, the turn it arrives in, and that its
  * destination is sealed. Its turn come (`due`): it has arrived, and waits to be opened; still no word of where.
