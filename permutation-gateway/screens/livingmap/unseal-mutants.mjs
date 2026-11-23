@@ -7,8 +7,10 @@
 // that morning), the 24 the implementer had chosen before and more of the same kinds — some in the implementer's
 // own words —, 58 of the 93 the check of that afternoon wrote (the 53 that passed every test it ran then, and five
 // more), the 35 its re-check wrote after the tests had been mended for those (29 of them passed all four files
-// then), 21 of the 22 its third pass wrote after the tests had been mended again (20 of the 22 passed then; the
-// one that is not in the list is in NOT_HELD, with why), and the one its fourth look wrote (it passed then):
+// then), the 22 its third pass wrote after the tests had been mended again (20 of the 22 passed then; one of
+// them, T08, was kept in NOT_HELD until the fifth round), the one its fourth look wrote (it passed then), and —
+// the fifth round, 2026-11-24 — 48 the implementer wrote for what that fourth look said no test read (the boxes
+// of the other figures, a line that has to stand away with its thin line, how high a line hangs):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -355,14 +357,72 @@ const MUTANTS = [
   // third pass, without a new hunt): the one rewrite it wrote, for a title that said more than its test held — it
   // passed all four files then
   ['board', PA, 'no box is taken for an opened seal: another line of the cast may be laid over it [Q01]', 'if (s) { const r = s.r * LANDED.ring; out.push(', 'if (s && false) { const r = s.r * LANDED.ring; out.push('],
+  // ================ the fifth round (2026-11-24): what that fourth look said no test read — the boxes of the other
+  // figures, a line that has to stand away with its thin line, how high a line hangs — put to the tests by the
+  // implementer, each with its own number; and the one rewrite of the third pass that passed until then (T08)
+  // ---- living/paint.mjs figureBoxes: the boxes no line is laid over
+  ['boxes', PA, 'no box is taken for the figures of a reserve [V01]', "if (a.kind === 'reserve') for (const s of reserveSpots(tiles, a, zoom, tokens) ?? []) box(s.x, s.y, s.h);", "if (a.kind === 'reserve') for (const s of []) box(s.x, s.y, s.h);"],
+  ['boxes', PA, 'the boxes of a reserve\'s figures are a third as high as the figures [V02]', 'box(s.x, s.y, s.h);', 'box(s.x, s.y, s.h / 3);'],
+  ['boxes', PA, 'the worker\'s box is taken at his scaffold, not where he stands [V03]', 'if (at) box(at.x, at.y, at.h); }', 'if (at) box(at.scaffold.x, at.scaffold.y, at.h); }'],
+  ['boxes', PA, 'a box is taken at the plot of an item that waits its turn (nobody stands there) [V04]', "else if (a.kind === 'build' && a.worker) { const at = workerSpot(tiles, a, zoom);", "else if (a.kind === 'build') { const at = workerSpot(tiles, a, zoom);"],
+  ['boxes', PA, 'a cart\'s box is taken where its road begins, not where the cart is [V05]', 'box(p.x, p.y, RADIUS * 0.56, RADIUS * 1.3); }', 'box(cartRoute(a, tiles)[0].x, cartRoute(a, tiles)[0].y, RADIUS * 0.56, RADIUS * 1.3); }'],
+  ['boxes', PA, 'a cart\'s box is as narrow as a figure\'s (a third of the cart) [V06]', 'box(p.x, p.y, RADIUS * 0.56, RADIUS * 1.3); }', 'box(p.x, p.y, RADIUS * 0.56); }'],
+  ['boxes', PA, 'no box is taken for the warning sign of a threat [V07]', "else if (a.kind === 'threat') for (const t of a.at ?? []) box(", "else if (a.kind === 'threat') for (const t of []) box("],
+  ['boxes', PA, 'the box of a threat\'s sign is taken at the host\'s feet, not about the sign [V08]', 'box(t.x + RADIUS * THREAT_SIGN.dx, t.y + RADIUS * (THREAT_SIGN.r - THREAT_SIGN.dy),', 'box(t.x, t.y,'],
+  ['boxes', PA, 'of a threat with several hosts only the first one\'s sign has a box [V09]', "else if (a.kind === 'threat') for (const t of a.at ?? []) box(", "else if (a.kind === 'threat') for (const t of (a.at ?? []).slice(0, 1)) box("],
+  ['boxes', PA, 'the boxes of what stands on the board are not as large as their row [V10]', 'const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y);', 'const box = (x, y, h, w = h * 0.6) => { const k = 1;'],
+  ['boxes', PA, 'a seal on the road has a box half the size of its seal [V11]', 'const r = s.r * (s.due ? SEAL.ring : 1.15);', 'const r = s.r * (s.due ? SEAL.ring : 0.5);'],
+  ['boxes', PA, 'two seals of one place have one box between them, over the tile\'s middle [V12]', 'const s = sealSpot(a, 1 / zoom, (slots ??= sealSlots(cast)).get(a.id)); if (s) { const r = s.r * (s.due', 'const s = sealSpot(a, 1 / zoom, null); if (s) { const r = s.r * (s.due'],
+  ['boxes', PA, 'the box of an opened seal is over the tile\'s middle though the seal lies beside it [V13]', 'if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.x - r,', 'if (s) { const r = s.r * LANDED.ring; out.push({ ax: s.tile.x, ay: s.tile.y, x: s.tile.x - r,'],
+  ['boxes', PA, 'from the farthest views the figures are painted at no box is taken [V14]', 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;', 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;'],
+  // ---- living/index.mjs: the boxes are handed on
+  ['boxes', IX, 'only the boxes of seals are handed to the frame\'s label pass [V15]', 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', "for (const b of figureBoxes(shown.filter(a => a.kind === 'seal' || a.kind === 'landed'), { tiles, zoom: v.zoom, g, tokens })) pass?.block?.("],
+  ['boxes', IX, 'the boxes are made without the board\'s tiles (none for what stands by a village) [V16]', '{ tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', '{ tiles: [], zoom: v.zoom, g, tokens })) pass?.block?.('],
+  ['boxes', IX, 'the boxes are made without the board\'s hosts [V17]', '{ tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', '{ tiles, zoom: v.zoom, g, tokens: [] })) pass?.block?.('],
+  ['boxes', IX, 'the boxes are made without the rows of the picture (every row at the board\'s own size) [V18]', '{ tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', '{ tiles, zoom: v.zoom, g: null, tokens })) pass?.block?.('],
+  ['boxes', IX, 'the boxes are made for zoom 1, whatever the picture\'s [V19]', '{ tiles, zoom: v.zoom, g, tokens })) pass?.block?.(', '{ tiles, zoom: 1, g, tokens })) pass?.block?.('],
+  ['boxes', IX, 'a box is handed to the pass with the corner of the box as the point it belongs to [V20]', 'pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });', 'pass?.block?.(b.x, b.y, { x: b.x, y: b.y, w: b.w, h: b.h });'],
+  // ---- living/index.mjs: a line that has to stand away, and its thin line
+  ['tags', IX, 'every line of the cast is written clear (opacity 0 on the label canvas): the thin line that ties a line to what it names is not seen [T08]', TAG, `g.globalAlpha = 0; ${TAG}`],
+  ['tags', IX, 'a line that has to stand away has no thin line to what it names [V21]', 'if (away) upright(g, t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, () => {', 'if (false) upright(g, t.anchor?.x ?? t.x, t.anchor?.y ?? t.y, () => {'],
+  ['tags', IX, 'the thin line\'s dark line goes on to the middle of the plate, across the words [V22]', "g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(nx, ny); g.stroke();", "g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(box.x + box.w / 2, box.y + box.h / 2); g.stroke();"],
+  ['tags', IX, 'the thin line begins at the tile\'s middle, not at the point the line belongs to (a second seal\'s is not tied to its own seal) [V23]', 'const k = 1 / v.zoom, from = s.from,', 'const k = 1 / v.zoom, from = { x: t.anchor?.x ?? t.x, y: t.anchor?.y ?? t.y },'],
+  ['tags', IX, 'the thin line is a bar: its dark line ten times as wide [V24]', "g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k;", "g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 28 * k;"],
+  ['tags', IX, 'the thin line is a dark line alone (no brass line on it) [V25]', "g.strokeStyle = 'rgba(201,162,74,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(nx, ny); g.stroke();", ''],
+  ['tags', IX, 'the thin line has square ends [V26]', "g.lineCap = 'round';\n          g.strokeStyle = 'rgba(14,22,20,.7)';", "g.lineCap = 'butt';\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
+  ['tags', IX, 'the dot where the thin line begins is 20 px in radius [V27]', 'g.arc(from.x, from.y, 2 * k, 0, Math.PI * 2); g.fill();', 'g.arc(from.x, from.y, 20 * k, 0, Math.PI * 2); g.fill();'],
+  ['tags', IX, 'a line that stands away is not recorded as led [V28]', '...(away ? { led: true } : {}),', '...(false ? { led: true } : {}),'],
+  ['tags', IX, 'a line is tied to what it names only from 120 screen px away (LEADER_FROM) [V29]', 'export const LEADER_FROM = 12;', 'export const LEADER_FROM = 120;'],
+  ['tags', IX, 'a line that yields is laid over what has its place rather than left out [V30]', 'if (!open && t.yields) continue;', ''],
+  ['tags', IX, 'the second place a line may take is never tried [V31]', 'const open = seats.find(c => free(t, c));', 'const open = free(t, seats[0]) ? seats[0] : null;'],
+  ['tags', IX, 'a line that yields may stand ten times as far from where it is asked (YIELD_REACH 340) [V32]', 'export const YIELD_REACH = 34;', 'export const YIELD_REACH = 340;'],
+  ['tags', IX, 'a place\'s own reach is not kept (a line under a place may stand no farther off than one over its seal) [V33]', '...(c !== t && Number.isFinite(c.reach) ? { reach: c.reach } : {}),', ''],
+  ['tags', IX, 'which place a line took is not recorded [V34]', '...(s !== seats[0] ? { seat: seats.indexOf(s) } : {}) });', '});'],
+  ['tags', IX, 'every line is written twelve px high, whatever its own size [V35]', 'anchor: t.anchor, pass, size: t.size ?? 12,', 'anchor: t.anchor, pass, size: 12,'],
+  // ---- living/paint.mjs tagsOf: where the lines are asked
+  ['tags', PA, 'the second seal of a place has no second place for its line (none under the place) [V36]', "...(second ? { alts: [{ x: p.x, y: p.y + RADIUS * SEAL_TAG_UNDER, place: 'below', gap: 4, reach: SEAL_TAG_REACH, from: { x: s.x, y: s.y } }], yields: true } : {}) });", '...(second ? { yields: true } : {}) });'],
+  ['tags', PA, 'the second seal\'s line never yields (with no room it is laid over the first\'s) [V37]', 'from: { x: s.x, y: s.y } }], yields: true } : {}) });', 'from: { x: s.x, y: s.y } }] } : {}) });'],
+  ['tags', PA, 'the second seal\'s line under the place is tied to the tile\'s middle, not to its own seal [V38]', 'reach: SEAL_TAG_REACH, from: { x: s.x, y: s.y } }]', 'reach: SEAL_TAG_REACH, from: { x: s.tile.x, y: s.tile.y } }]'],
+  ['tags', PA, 'the second seal\'s line under the place hangs a hex radius lower (SEAL_TAG_UNDER 1.6) [V39]', 'export const SEAL_TAG_UNDER = 0.6;', 'export const SEAL_TAG_UNDER = 1.6;'],
+  ['tags', PA, 'a line under a place may stand no farther than 20 px from there (SEAL_TAG_REACH) [V40]', 'export const SEAL_TAG_REACH = 72;', 'export const SEAL_TAG_REACH = 20;'],
+  ['tags', PA, 'only the first seal of a place is told in words (SEAL_TAGS 1) [V41]', 'export const SEAL_TAGS = 3;', 'export const SEAL_TAGS = 1;'],
+  ['tags', PA, 'a seal\'s line is asked at one height over its tile, whatever the row is drawn at [V42]', 'y: p.y - RADIUS * 0.95 * rowScale(g, p.x, p.y), text: sealText(a)', 'y: p.y - RADIUS * 0.95, text: sealText(a)'],
+  ['tags', PA, 'a seal\'s line hangs 14 px over the place it is asked, not 4 [V43]', "text: sealText(a), anchor: p, gap: 4, place: 'above',", "text: sealText(a), anchor: p, gap: 14, place: 'above',"],
+  ['tags', PA, 'a seal\'s line is asked half a hex radius over its tile (on the seal) [V44]', 'y: p.y - RADIUS * 0.95 * rowScale(g, p.x, p.y), text: sealText(a)', 'y: p.y - RADIUS * 0.5 * rowScale(g, p.x, p.y), text: sealText(a)'],
+  ['tags', PA, 'an opened seal\'s line hangs 15 px over its ring, not 5 [V45]', "y: s.y - s.r * LANDED.ring, place: 'above', gap: 5 }", "y: s.y - s.r * LANDED.ring, place: 'above', gap: 15 }"],
+  ['tags', PA, 'an opened seal\'s line is asked over the seal without its ring (it lies on the ring) [V46]', "const over = { x: s.x, y: s.y - s.r * LANDED.ring, place: 'above', gap: 5 }", "const over = { x: s.x, y: s.y - s.r, place: 'above', gap: 5 }"],
+  ['tags', PA, 'the line under the viewer\'s own waiting host hangs 12 px under the ring, not 2 [V47]', "anchor: { x: ring.x, y: ring.y }, gap: 2, place: 'below', size: 10.5, reach: WAIT_TAG.under,", "anchor: { x: ring.x, y: ring.y }, gap: 12, place: 'below', size: 10.5, reach: WAIT_TAG.under,"],
+  ['tags', PA, 'the line under the viewer\'s own waiting host is asked at the host\'s feet (on the ring) [V48]', 'const under = Math.max(ring.y + RADIUS * 0.3, ring.cy + ring.ry),', 'const under = ring.y,'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
 // and says of each whether that is still so (MISSED): one that is caught now belongs in the list above.
 // [the kind, the module, what it does, the exact text it replaces, the replacement, why no test catches it]
+// (Until the fifth round this held T08 of the third pass — every line written with no opacity: the map's own tag
+// painter sets a tag's opacity itself, map/hostmarks.mjs paintBellTag, so the plates and the words are written all
+// the same, and what the rewrite makes clear is the thin line of a line that has to stand away; no test had such a
+// line. The board's test has one now, and T08 is in the list above.)
 const NOT_HELD = [
-  ['board', IX, 'every line of the cast is written clear (opacity 0 on the label canvas: it is not seen) [T08]', TAG, `g.globalAlpha = 0; ${TAG}`,
-    'the map\'s own tag painter sets the opacity of a tag itself (map/hostmarks.mjs paintBellTag: `g.globalAlpha = alpha`), so a tag\'s plate and its words are written with full opacity all the same — on the test\'s canvas, which keeps and gives back the opacity as a canvas does, and by that same line on a real one. What the rewrite does make clear is the thin line that ties a tag to what it names where the tag has to stand away from it: no test here has such a tag. (The check that brought it read the rewrite, and did not run it on a page.)'],
 ].map(([kind, file, name, find, put, why]) => ({ kind, file, name, find, put, why }));
 
 // `--self`: what is no verdict on the tests — none of these may be called CAUGHT, or MISSED

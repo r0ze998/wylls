@@ -51,6 +51,13 @@
 //     ground's marks lie in their order; the sizes of the seals on the board are numbers held here;
 //   - the line beside an opened seal and the line under the viewer's own host that waits are told the turn now, and
 //     are asked to stand where these tests say, at the sizes they say;
+//   - a box is taken for every figure of the cast, so that no line is laid over one (living/paint.mjs figureBoxes):
+//     a seal with its ring — two of one place each where it lies —, an opened seal with its ring where it lies,
+//     each figure of a reserve, the worker at a scaffold, a cart where it is on its road, the sign of a threat
+//     beside each of its hosts; about the ground point each stands on, as large as the figure is and — what stands
+//     on the board — as large as its row under the tilt; none for what has no figure of the cast's own, and none
+//     from farther out than the figures are painted at. (WHERE a reserve's figures and the worker stand is
+//     living/paint.mjs reserveSpots' and workerSpot's to say, which the painter asks too: that is not held here);
 //   - a record that names no nation is never called by the name of nation "null";
 //   - in English the earliest turn is of what is still to come.
 // (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: the key-free
@@ -59,10 +66,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
+import { FLATTEN, RADIUS, project } from '../../permutation-server/web/map.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
 import { NATION_FILL, NATION_LIGHT, YOURS_MARK } from '../../permutation-server/web/frontier/palette.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
+import { armUpright } from '../../permutation-server/web/frontier/map/tilt.mjs';
+import { zoomBoost } from '../../permutation-server/web/frontier/people/crowds.mjs';
 import { OPENING, openingWords, playOpening, sparkSecs } from '../../permutation-server/web/frontier/living/moments.mjs';
 import * as PAINT from '../../permutation-server/web/frontier/living/paint.mjs';
 import { landedText, paintGroundMarks, paintStanding, pendingText, sealText } from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -930,6 +939,79 @@ test('the line beside an opened seal and the line under the viewer\'s own host t
   // its line beside the seal's ring on the outer side, six screen px off — not over the host)
   const [aside] = PAINT.tagsOf([landed], { zoom: 1.1, tokens: [{ hosts: ['9'], x: p.x, y: p.y, size: 29 }], bell: 47 });
   assert.ok(near(aside.x, p.x + RADIUS * PAINT.LANDED.aside + reach + 6 * k) && near(aside.y, p.y - RADIUS * PAINT.LANDED.lift) && aside.side === 1, `beside its seal, which lies beside the host (${aside.x - p.x} px from the tile's middle)`);
+});
+
+test('no line is laid over a figure of the cast: a box is taken for each — a seal with its ring, an opened seal with its ring, each figure of a reserve, the worker at a scaffold, a cart, the sign of a threat — about the ground point it stands on and as large as it is; what stands on the board is as large as its row; what has no figure has no box', () => {
+  // (living/paint.mjs figureBoxes: the boxes the frame's label pass is handed before a line is placed — that the
+  // page hands them on is held by web-frontier-living-opening-board.test.mjs. Until 2026-11-24 only a seal's box
+  // and an opened seal's were read by a test, and only there: the fourth look of the check of 2026-11-23 said so)
+  const zoom = 1.1, k = 1 / zoom, fix = b => Object.fromEntries(Object.entries(b).map(([f, v]) => [f, +v.toFixed(6)]));
+  // a box that STANDS on (x, y): `h` high and `w` wide, its foot's middle on the point, `row` times as large
+  const on = (x, y, h, w = h * 0.6, row = 1) => fix({ ax: x, ay: y, x: x - (w * row) / 2, y: y - h * row, w: w * row, h: h * row });
+  // a box ABOUT (x, y), `r` to each side, that belongs to the ground point (ax, ay)
+  const about = (ax, ay, x, y, r) => fix({ ax, ay, x: x - r, y: y - r, w: 2 * r, h: 2 * r });
+  // a village as the map's art model has one (map/sprites.mjs): the reserve's row and the worker stand by it
+  const VILLAGE = { p: 0, pq: 0, idx: 0, site: 0, state: 1, tier: 1, owner: 0, q: 0, r: 0, x: 30, y: 40 }, tiles = [VILLAGE];
+  const boxes = (cast, more = {}) => PAINT.figureBoxes(cast, { tiles, zoom, tokens: [], ...more }).map(fix);
+  const one = kind => OTHERS.find(a => a.kind === kind);
+  // ---- a seal of another nation: the seal with the ring a due seal has; on the road, with a sixth of its size about
+  // it. Sizes of the screen: 27 and 20 px across. About the point it lies on, 0.55 of a hex radius over its tile's
+  // middle, which is the ground point it belongs to
+  const SPOT = { p: 1, q: 0, tile: 9 }, mid = placePoint(SPOT), seal = { ...one('seal'), place: SPOT };
+  assert.deepEqual(boxes([seal]), [about(mid.x, mid.y, mid.x, mid.y - RADIUS * 0.55, 13.5 * k * 1.62)]);
+  assert.deepEqual(boxes([{ ...seal, due: false }]), [about(mid.x, mid.y, mid.x, mid.y - RADIUS * 0.55, 10 * k * 1.15)]);
+  // (two seals of one place lie side by side, 38 screen px apart: a box for each, where it lies)
+  assert.deepEqual(boxes([seal, { ...seal, id: 'seal:78' }]), [-19, 19].map(dx => about(mid.x, mid.y, mid.x + dx * k, mid.y - RADIUS * 0.55, 13.5 * k * 1.62)));
+  // ---- an opened seal: with the ring of its wait, 10.5 px in radius and 1.85 times that with the ring; beside the
+  // tile's middle where a host stands on it — and the box is about the seal where it LIES
+  const landed = { ...one('landed'), place: SPOT }, r = 10.5 * k * 1.85;
+  assert.deepEqual(boxes([landed]), [about(mid.x, mid.y, mid.x, mid.y - RADIUS * 0.08, r)]);
+  assert.deepEqual(boxes([landed], { tokens: [{ hosts: ['9'], x: mid.x, y: mid.y, size: 29 }] }), [about(mid.x, mid.y, mid.x + RADIUS * 0.46, mid.y - RADIUS * 0.08, r)]);
+  // ---- the reserve of the viewer's own village: one figure a kind of troops, the three largest, each on the spot
+  // the painter stands it on (living/paint.mjs reserveSpots, which both ask): a level row, 0.42 of a hex radius
+  // from figure to figure, each 0.74 of a host's token high and 0.6 of that wide
+  const reserve = { ...one('reserve'), units: [{ unit: 0, n: 300 }, { unit: 2, n: 120 }, { unit: 1, n: 80 }, { unit: 3, n: 5 }] };
+  const token = RADIUS * 0.66 * zoomBoost(RADIUS * zoom), spots = PAINT.reserveSpots(tiles, reserve, zoom, []);
+  assert.deepEqual([spots.length, spots.map(s => s.unit), spots.map(s => +(s.x - spots[0].x).toFixed(6)), new Set(spots.map(s => s.y)).size], [3, [0, 2, 1], [0, -RADIUS * 0.42, -RADIUS * 0.84].map(v => +v.toFixed(6)), 1]);
+  assert.deepEqual(boxes([reserve]), spots.map(s => on(s.x, s.y, token * 0.74)));
+  // (a host of the village's own in their row sends the row a step nearer the viewer: the boxes go with the figures)
+  const stepped = PAINT.reserveSpots(tiles, reserve, zoom, [{ onVillage: true, x: spots[0].x, y: spots[0].y }]);
+  assert.ok(near(stepped[0].y - spots[0].y, RADIUS * 0.4));
+  assert.deepEqual(boxes([reserve], { tokens: [{ onVillage: true, x: spots[0].x, y: spots[0].y }] }), stepped.map(s => on(s.x, s.y, token * 0.74)));
+  // ---- the worker at the scaffold of a building going up: on the spot he stands on (workerSpot), 0.62 of a host's
+  // token high; an item that waits its turn has a staked plot and nobody at it — no box
+  const build = one('build'), man = PAINT.workerSpot(tiles, build, zoom);
+  assert.ok(man && Math.hypot(man.x - man.scaffold.x, man.y - man.scaffold.y) > 1, 'the worker stands beside his scaffold, not on it');
+  assert.deepEqual(boxes([build]), [on(man.x, man.y, token * 0.62)]);
+  assert.deepEqual(boxes([{ ...build, queued: true, worker: false }]), []);
+  // ---- a cart: where it is on its road — half way from the first tile's middle to the second's —, 0.56 of a hex
+  // radius high and 1.3 wide; a cart without a road has no figure
+  const cart = one('cart'), a = project(0, 0), b = project(1, 0);
+  assert.deepEqual(boxes([cart], { tiles: [] }), [on((a.x + b.x) / 2, (a.y + b.y) / 2, RADIUS * 0.56, RADIUS * 1.3)]);
+  assert.deepEqual(boxes([{ ...cart, hexes: [{ q: 0, r: 0 }] }], { tiles: [] }), []);
+  // ---- a threat at the gates: the warning sign beside each host that threatens — a square 0.3 of a hex radius
+  // across, its middle 0.52 of a radius to the right of the host's ground point and 0.1 over it
+  const threat = { ...one('threat'), at: [{ x: 30, y: 40, faction: 2, troops: 900 }, { x: -80, y: 95, faction: 3, troops: 100 }] };
+  assert.deepEqual(boxes([threat]), threat.at.map(t => on(t.x + RADIUS * 0.52, t.y + RADIUS * 0.05, RADIUS * 0.3, RADIUS * 0.3)));
+  for (const [i, t] of threat.at.entries()) { const [x, y] = [boxes([threat])[i].x + RADIUS * 0.15, boxes([threat])[i].y + RADIUS * 0.15]; assert.ok(near(x, t.x + RADIUS * 0.52, 1e-5) && near(y, t.y - RADIUS * 0.1, 1e-5), 'about the sign\'s middle'); }
+  // ---- what has no figure of the cast's own has no box: the viewer's own host that waits and its arrived seal (the
+  // map draws those), a march, a host that forms, a workshop
+  for (const kind of ['pending', 'await', 'march', 'forming', 'workshop']) assert.deepEqual(boxes([kind === 'pending' ? WAITS[0] : one(kind)], { tokens: [HOST] }), [], kind);
+  // ---- every figure of a cast has its box, in the cast's order
+  const all = [seal, landed, reserve, build, cart, threat, WAITS[0]];
+  assert.deepEqual(boxes(all), [...boxes([seal]), ...boxes([landed]), ...boxes([reserve]), ...boxes([build]), ...boxes([cart]), ...boxes([threat])]);
+  // ---- what STANDS on the board is as large as its row under the tilt, about its foot (the label canvas says how
+  // large a row is drawn: map/tilt.mjs); a seal's size is of the screen, the same in every row
+  const g = recorder();
+  armUpright(g, { place: (x, y) => ({ x, y }), zoom, scaleAt: () => 0.8 });
+  const rowed = (cast, more = {}) => boxes(cast, { g, ...more });
+  assert.deepEqual(rowed([reserve]), spots.map(s => on(s.x, s.y, token * 0.74, token * 0.74 * 0.6, 0.8)));
+  assert.deepEqual(rowed([build]), [on(man.x, man.y, token * 0.62, token * 0.62 * 0.6, 0.8)]);
+  assert.deepEqual(rowed([cart], { tiles: [] }), [on((a.x + b.x) / 2, (a.y + b.y) / 2, RADIUS * 0.56, RADIUS * 1.3, 0.8)]);
+  assert.deepEqual(rowed([threat]), threat.at.map(t => on(t.x + RADIUS * 0.52, t.y + RADIUS * 0.05, RADIUS * 0.3, RADIUS * 0.3, 0.8)));
+  assert.deepEqual([rowed([seal]), rowed([landed])], [boxes([seal]), boxes([landed])]);
+  // ---- from farther out than the figures are painted at, no boxes; at the farthest view they are painted at, all
+  assert.deepEqual([PAINT.figureBoxes(all, { tiles, zoom: 0.45, tokens: [] }).length, PAINT.figureBoxes(all, { tiles, zoom: 0.5, tokens: [] }).length], [0, boxes(all).length]);
 });
 
 test('from farther out, where hosts are flags, the ring is still on the ground and whole — under the flag, not across it', () => {
