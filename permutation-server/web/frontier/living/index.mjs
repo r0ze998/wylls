@@ -217,8 +217,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // march whose seal the viewer could see has been read. Each breaks where it lay, once: living/moments.mjs
   // playOpening. Until now such a seal was simply gone from the board when its turn came, and where its host had
   // gone was left to be found by looking for a host that had not been there. What was open at the first look after
-  // the page opened is no news; nor is one read long after its turn — the page was away. One that is read while the
-  // turn's own band stands over the map waits for the band to go, as the turn's own results do: fx/stage.mjs.
+  // the page opened is no news; nor is one read long after its turn — the page was away. One that is read within
+  // the band's own time of a turn's beginning (`TOLL_CLEAR` from the moment the page's bus says a turn has begun)
+  // waits out what is left of that time, as the turn's own results do: fx/stage.mjs. (The stage holds the band back
+  // for a battle that is on stage, up to `TOLL_WAIT_MAX`: an opening does not wait for that.)
   // `?trace=0`: without the spark that goes to the tile the host arrived on)
   // (`held`: a seal that has been opened lies where it lay until its break begins — the break waits for the turn's
   // band to go, a second and more, and the first photographs had the seal gone from the board for that long and a
@@ -260,8 +262,14 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // what lies on the tile the host arrived on is there the moment it may be shown)
       const paintIn = secs => globalThis.setTimeout?.(() => { try { map.tick?.(); } catch (e) { warn(e); } }, secs * 1000 + 8);
       // (both holds are counted from ONE reading of the clock, in the seconds the opening gave: where the two are
-      // one number — effects off — they end at one moment, and `showing`, which asks the clock once for both,
-      // never gives the seal that lay and the opened one together, and never neither)
+      // one number — effects off — they end at one moment, and one call of `showing`, which asks the clock once
+      // for both, gives the seal that lay until that moment and the opened one from it: never the two together,
+      // and — where a seal lay to be held — never neither. Where no seal of it was in the cast's last making when
+      // its opening is read (`was` is null: its grace was over, for one — living/actors.mjs SEAL_GRACE), there is
+      // nothing to hold, and the opened one is kept back until `lands` all the same: for `delay` — what is left
+      // of the band's time since the turn began (`wait`, above), and `OPENING.gap` for each seal before it in the
+      // same read — nothing of that host is on the picture, at any motion level; then, where the engine adds
+      // one, the piece that breaks a seal which did not lie there, until `lands`)
       const t0 = wall();
       // (the record that opened it is named with it: it is a seal whose REVEAL has been read, for these moments more)
       if (played && was) { held.set(id, { actor: { ...was, due: true, evidence: { ...was.evidence, opened: true } }, until: t0 + did.goes * 1000 }); paintIn(did.goes); }
@@ -272,6 +280,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   /**
    * The cast as it is shown: with the seals that have been opened and lie until their break begins (`held`), and
    * without the hosts that have arrived whose opening has still to reach their tile (`landing`).
+   * (Asked by the near view's figures and, later in the same picture, by its tags — each asks the clock for itself:
+   * a hold that ends between the two leaves that one picture with a figure whose line is not there, or a line
+   * whose figure is not — and by the page's own readers, `cast` and `evidence`. The far views draw the cast as it
+   * was made: the holds are not kept there, living/afar.mjs.)
    */
   const showing = () => {
     if (!held.size && !landing.size) return cast;

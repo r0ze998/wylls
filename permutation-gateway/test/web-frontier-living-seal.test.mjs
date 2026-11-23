@@ -129,6 +129,15 @@ test('the ring fills clockwise from its top: what is filled and what is to come 
   }
   // by its quarters (the canvas's own angles: 0 the right-hand point, π/2 the point nearest the viewer, π the left)
   assert.ok(near(ringArcs(0.25).head, 0) && near(ringArcs(0.5).head, Math.PI / 2) && near(ringArcs(0.75).head, Math.PI));
+  // and evenly, through the whole of the wait: every thousandth of it is the same share of the ring — no stretch of
+  // the wait runs ahead of the clock, or stands (the independent check of 2026-11-23, in the afternoon, put a kink
+  // between a half and six tenths, and nothing noticed)
+  for (let i = 1; i < 1000; i++) {
+    const s = i / 1000, { done, track, head } = ringArcs(s);
+    assert.ok(done && track && head !== null, `share ${s}: it has its filling, its track and its end`);
+    assert.ok(near(done[0], TOP) && near(done[1], TOP + WHOLE * s), `share ${s}: filled from the top to exactly its share`);
+    assert.ok(near(track[0], TOP + WHOLE * s) && near(track[1], TOP + WHOLE) && near(head, TOP + WHOLE * s), `share ${s}`);
+  }
 });
 
 test('an empty ring is all track, a whole ring all filled, and neither has an end to show; what is no share is none, more than the whole is the whole', () => {
@@ -136,6 +145,10 @@ test('an empty ring is all track, a whole ring all filled, and neither has an en
   assert.deepEqual(ringArcs(1), { done: [TOP, TOP + WHOLE], track: null, head: null });
   for (const none of [-2, NaN, undefined, null, 'x']) assert.deepEqual(ringArcs(none), ringArcs(0));
   assert.deepEqual(ringArcs(7), ringArcs(1));
+  // a ring is whole only when its wait is, and empty only when it has not begun: a ten-thousandth short of either
+  // it still has its track, its filling and its end (the painter beats a ring whose share is 1, and no other: a ring
+  // that lost its track sooner would stand whole and still)
+  for (const s of [1e-4, 1e-5, 1 - 1e-4, 1 - 1e-5]) { const { done, track, head } = ringArcs(s); assert.ok(done && track && head !== null, `share ${s}: neither empty nor whole`); }
 });
 
 test('the ring is well clear of the page\'s own ring round an own host\'s base: gold on a keyline wider than the gold, and no core', () => {

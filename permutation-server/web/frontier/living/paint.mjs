@@ -466,8 +466,9 @@ export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = 
   // decided (living/facts.mjs `waitShare`: the turn's end, the season's reveal window, the draw's margin — with a
   // window of one turn, a minute into the turn after next); whole, it beats slowly until the pipeline says they are
   // (nothing here says that anyone fights: a fight is told by its own record, when it comes).
-  // The whole ring lies here, on the ground: the host's figure, its troop flag from farther out, whatever stands on
-  // the tile in front and the map's words are over it (living/rings.mjs)
+  // The whole ring lies here, on the ground, under all the map paints after its land: the ink of a province's
+  // border, what stands on the land — on the host's own tile as on the tiles about it —, the host's own figure, its
+  // troop flag from farther out, the map's words (living/rings.mjs)
   for (const a of cast) {
     if (a.kind !== 'pending') continue;
     const ring = waitRingOf(a, tokens);

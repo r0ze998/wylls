@@ -35,7 +35,16 @@ const known = new Set(knownPath ? JSON.parse(readFileSync(resolve(knownPath), 'u
 const results = [];
 function run(file) {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, ['--import', './permutation-gateway/screens/codex/no-key-node.mjs', '--test', file], { cwd: ROOT, encoding: 'utf8', timeout: cap, maxBuffer: 64 * 2 ** 20 });
+  // (the runner starts another process for the test file, and a runner stopped at the cap would leave that one
+  // running with no parent. It is started through run-group.mjs, `detached`: that one leads a process group of its
+  // own with the runner and the test process in it. At the cap it is told to end and ends its whole group;
+  // whatever is left of the group is stopped here when it has ended; and where THIS tool is ended from outside —
+  // it waits here and hears nothing meanwhile — run-group.mjs finds its parent gone and ends its group itself.
+  // 2026-11-23, after two other tools of this folder had left such processes behind, and after the check of that
+  // night had ended this one by an interrupt and found its runner and its test process left)
+  const GUARD = './permutation-gateway/screens/codex/no-key-node.mjs';
+  const r = spawnSync(process.execPath, ['--import', GUARD, './permutation-gateway/screens/livingmap/run-group.mjs', String(cap / 1000 + 5), String(process.pid), process.execPath, '--import', GUARD, '--test', file], { cwd: ROOT, encoding: 'utf8', timeout: cap, maxBuffer: 64 * 2 ** 20, detached: true });
+  try { if (r.pid > 0) process.kill(-r.pid, 'SIGKILL'); } catch { /* the group has ended */ }
   const text = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
   const num = name => { const m = new RegExp(`^# ${name} (\\d+)`, 'm').exec(text); return m ? Number(m[1]) : null; };
   return { file, ok: r.status === 0, exit: r.status, signal: r.signal ?? null, tests: num('tests'), pass: num('pass'), fail: num('fail'), ms: Date.now() - t0,

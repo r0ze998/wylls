@@ -7,10 +7,12 @@
 // one; what stands on the land — on the host's own tile as on the tiles about it: a wood's trees, a mountain, a
 // town's houses —; the host's own figure; the troop flag that stands for the host from farther out; the map's own
 // words.
-// (That flag is wider than the ring and stands from about the ring's middle down: where hosts are flags, some six
-// tenths of the ring's line are under the flag of a host that stands alone on open land, and more on a tile with a
-// village — the independent review of 2026-11-23, its second finding. How a wait is shown from that far is left to
-// the far view's own unit.)
+// (That flag is wider than the ring and stands from about the ring's middle down. Where hosts are flags — a hex
+// radius of 22 to 35 screen px —, how much of the ring's line is under the flag, as the independent review of
+// 2026-11-23 reckoned it from the two shapes (its second finding; a reckoning, not a measurement on the page):
+// 59 to 62 in a hundred for a host that stands alone on open land; for a host on another nation's village's tile
+// 100, 78 and 47 in a hundred at zooms 0.55, 0.65 and 0.78. How a wait is shown from that far is left to the far
+// view's own unit.)
 // (For one day, 2026-11-22, its near half was painted after the figures, on the canvas of the map's words, so that
 // the ring passed in front of the host. The independent review of that change found the half crossing the host's
 // own troop flag at the zooms where hosts are flags, missing at the top edge of the picture, and lying over whatever

@@ -1,23 +1,56 @@
 // The living map's opening of a seal and the ring of a wait, as the page's own painters and moments make them
-// (permutation-server/web/frontier/living/moments.mjs playOpening, living/paint.mjs paintGroundMarks and the lines'
-// callers). What web-frontier-living-seal.test.mjs holds of the three pure modules says nothing of how they are
-// USED: the independent review of 2026-11-22 listed rewrites of these callers that no test would have noticed. Held
-// here:
-//   - the caption of an opening names a place only for a tile that is given — a name alone is never said —, and a
-//     host that arrived out of sight gets no ring, no ripple and no spark;
-//   - the ring on the tile a host arrived on stands its seconds, opens as the spark gets there — on THAT tile, about
-//     its middle, not on the one the host left —, and waits for no spark that is not drawn (motion reduced, `trace`
-//     off);
+// (permutation-server/web/frontier/living/moments.mjs playOpening, living/paint.mjs paintGroundMarks and
+// paintStanding). What web-frontier-living-seal.test.mjs holds of the three pure modules says nothing of how they are
+// USED: seven independent checks (2026-11-22, six on 2026-11-23 — the last a narrow look at one mending) put
+// rewrites of these callers to the tests and listed the ones no test noticed — each of them found some. Held here:
+//   - the line of an opening: it names a place only for a tile that is given — a name alone is never said, at any
+//     motion level —, stands over the place the host LEFT, after the seal has broken, for its seconds; that place's
+//     own labels make way for it, and the opening is heard — whatever the page says of the tile it arrived on;
+//   - the piece that breaks the seal is drawn where the seal lay, in its nation's wax from its first moment to its
+//     last, from the size it lay at; with motion reduced it is the seal in two halves, for its moment;
+//   - the ring on the tile a host arrived on: it stands its seconds, opens as the spark gets there — on THAT tile,
+//     about its middle, whether or not the caller says where the seal lay (`spot`: the page does for a seal its
+//     near view has painted before the opening is read), whether or not the tile has a name or is a village of the
+//     viewer's own, in another province as in the same one —, can be seen (its lines are not clear, are as wide
+//     as the numbers held here, and are of the screen: as wide on it at twice the zoom), and waits for no spark
+//     that is not drawn (motion reduced, `trace` off); with motion reduced it does not open or swell;
+//   - the spark goes from the broken seal to that tile — a village of the viewer's own or not —, and is drawn: its
+//     head and its tail, in the sizes held here;
+//   - ring, spark, line and flying wax are in the nation's own colours;
+//   - where each of these is painted is where its numbers say, and all of it is painted: the ring of a wait, the
+//     ring on the tile and the spark do not move, turn, stretch or clip the canvas; a seal — breaking, lying, opened
+//     — moves it to the point it lies on and from there only within its own size, upright but for the slant it is
+//     pressed with (a recorder of paths cannot see a canvas moved under them: the tests ask that it is not); and
+//     each makes on the context it is handed only the calls it is known to make, sets of it — and on its canvas —
+//     only what it is known to set, lays its paint plainly over what is there, and inks what it is known to ink
+//     and no more: so many lines and fills, in its own paints. That is how much these tests see of a picture that
+//     is reset, wiped or painted over — by a call, by something set, or with a painter's own kinds of call. What a
+//     painter might do to the picture by another way than the context it is handed, they do not see;
+//     the wax of a seal that breaks is not clear — solid until a quarter of a second after it has fallen in two;
 //   - the two moments an opening gives the board: when the seal that lay over the place the host left is taken off
 //     (`goes`) and when what lies on the tile it arrived on is shown (`lands`). With a piece that breaks the seal the
 //     first is a moment into that piece and the second comes later; with effects off, where there is neither piece
-//     nor ring, the two are ONE number. (What living/index.mjs does with the two — it counts both from one reading
-//     of the clock — is read by no test: nothing here loads that file. It was looked at on the sample world.)
+//     nor ring, the two are ONE number. (What living/index.mjs does with the two is held by
+//     web-frontier-living-opening-board.test.mjs, which runs that file itself.)
 //   - the ring of the viewer's own wait is ONE ring, painted with the ground — also from farther out, where hosts
-//     are flags —, and nothing of it is left for another canvas; it is the viewer's gold on the dark keyline, in the
-//     widths living/rings.mjs gives, the same on screen at every zoom; the dashes of what is to come keep their
-//     places while it fills; whole, it beats by the tone of its gold with motion full, and stands with motion
-//     reduced; and only a `pending` actor — the viewer's own host that waits — has one;
+//     are flags —, round its own host whichever the map drew first, up to the picture's edge, at every stage of its
+//     turn that is short of resolved, and nothing of it is left for another canvas; it is the viewer's gold on the
+//     dark keyline, in the widths living/rings.mjs gives, the same on screen at each of eight zooms from the
+//     farthest to the nearest and at each of twenty-four shares of the wait, square-ended, its arcs from the ring's
+//     top, painted over what is there with nothing that would dim it; the dashes of what is to come keep their
+//     places while it fills, whatever an earlier painter left set — at four zooms, farther out than the page opens
+//     at as nearer in; whole, it beats by the tone of its gold alone, once in some two and a half seconds, with
+//     motion full — its lines, its size and its place do not move —, near and far, and stands with motion reduced
+//     and with effects off; of the kinds of actor the cast is made of — each tried as it is and in other states of
+//     it —, only `pending`, the viewer's own host that waits, has one; among the figures nothing of it is painted,
+//     token or none, and another nation's seals there — shut and whole, opened and in two — lie on their own tile
+//     in their nation's wax, their rings in that nation's colour and in the widths held here, as they stand and as
+//     they move (motion reduced, effects off, and three moments with motion full), down to the farthest view the
+//     figures are painted at; an opened seal lies beside the middle of its tile where a host stands there; the ring
+//     round the viewer's own arrived seal is its three lines, as large as it is said to be, and beats slowly; the
+//     ground's marks lie in their order; the sizes of the seals on the board are numbers held here;
+//   - the line beside an opened seal and the line under the viewer's own host that waits are told the turn now, and
+//     are asked to stand where these tests say, at the sizes they say;
 //   - a record that names no nation is never called by the name of nation "null";
 //   - in English the earliest turn is of what is still to come.
 // (This file reads living/moments.mjs and living/paint.mjs, whose imports reach the page's own modules: the key-free
@@ -25,90 +58,442 @@
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-opening.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RADIUS } from '../../permutation-server/web/map.mjs';
+import { readFileSync } from 'node:fs';
+import { FLATTEN, RADIUS } from '../../permutation-server/web/map.mjs';
 import { lang, setLang } from '../../permutation-server/web/lang.mjs';
-import { YOURS_MARK } from '../../permutation-server/web/frontier/palette.mjs';
+import { NATION_FILL, NATION_LIGHT, YOURS_MARK } from '../../permutation-server/web/frontier/palette.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { OPENING, openingWords, playOpening, sparkSecs } from '../../permutation-server/web/frontier/living/moments.mjs';
 import * as PAINT from '../../permutation-server/web/frontier/living/paint.mjs';
-import { landedText, paintGroundMarks, pendingText, sealText } from '../../permutation-server/web/frontier/living/paint.mjs';
+import { landedText, paintGroundMarks, paintStanding, pendingText, sealText } from '../../permutation-server/web/frontier/living/paint.mjs';
+import { UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { WAIT_RING } from '../../permutation-server/web/frontier/living/rings.mjs';
-import { tone } from '../../permutation-server/web/frontier/living/seal.mjs';
+import { SEAL_LIFT, sealShards, sealWax, tone } from '../../permutation-server/web/frontier/living/seal.mjs';
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
-/** An effects engine that keeps what it is asked for: `level` its motion level; with 'off' it adds nothing (fx/engine.mjs add). */
+/**
+ * An effects engine that keeps what it is asked for: `level` its motion level; with 'off' it adds nothing, and only
+ * with 'full' does anything fly (fx/engine.mjs add, emit).
+ */
 function engineOf(level = 'full') {
-  const added = [], played = [];
+  const added = [], played = [], emitted = [], hushed = [], sounds = [];
   return {
-    added, played,
+    added, played, emitted, hushed, sounds,
     motionLevel: () => level,
     add(spec) { added.push({ ...spec, kept: level !== 'off' }); return level === 'off' ? null : { id: added.length, cancel() {} }; },
     play(name, args) { played.push({ name, ...args }); return []; },
-    emit() {}, hush() {}, sound() { return true; },
+    emit(kind, o = {}) { emitted.push({ kind, ...o }); return level === 'full' ? o.n ?? 1 : 0; },
+    hush(at, dur, delay) { hushed.push({ at, dur, delay }); },
+    sound(name, o = {}) { sounds.push({ name, ...o }); return true; },
     names: kept => added.filter(e => !kept || e.kept).map(e => e.name),
   };
 }
-const FROM = { p: 1, q: 0, tile: 3 }, TO = { p: 1, q: 0, tile: 9 };
+/**
+ * The place a host left, and two tiles it may have arrived on: `TO` in the same province, `FAR` in another one and
+ * with a number that is neither's (a ring or a ripple placed by a tile's number alone, or in the province the host
+ * left, is not on it).
+ */
+const FROM = { p: 1, q: 0, tile: 3 }, TO = { p: 1, q: 0, tile: 9 }, FAR = { p: 2, q: -1, tile: 14 };
+/**
+ * Where the page says the seal lay (`spot`, living/index.mjs: the ground point under it in the last picture, and its
+ * radius in screen px): beside the tile's middle, as the second of two seals of one place lies.
+ */
+const spotOf = () => { const a = placePoint(FROM); return { x: a.x + 19, y: a.y, r: 13.5 }; };
 /** A seal of Cinder's, 900 strong, opened in turn 5: arrived on `to` (null: out of the viewer's sight — living/actors.mjs gives no tile then). */
 const opened = (to = TO, more = {}) => ({ host: '77', faction: 2, troops: 900000, from: FROM, to, bell: 5, ...more });
 const captionOf = e => e.played.find(p => p.name === 'tag')?.text ?? null;
-const ringOf = e => e.added.find(a => a.name === 'living:landing') ?? null;
+const pieceOf = (e, name) => e.added.find(a => a.name === name) ?? null;
+const ringOf = e => pieceOf(e, 'living:landing');
 
-test('the caption names a place only for a tile that is given: a name without a tile is not said, and nothing is shown of where', () => {
-  const e = engineOf('full');
-  // (a caller that handed a place's name for a host that arrived out of sight: the name must not reach the screen)
-  const did = playOpening(e, opened(null), { where: '草原', yours: true });
-  // (nothing lies on a tile for the viewer; the seal that lay goes a moment into the piece that breaks it)
-  assert.deepEqual(did, { lands: null, goes: OPENING.over });
-  assert.equal(captionOf(e), '開封されました · シンダー 900');
-  assert.deepEqual(e.names(), ['living:unseal'], 'the seal breaks where it lay; no ring, no spark');
-  assert.equal(e.played.some(p => p.name === 'ripple'), false);
-  // a tile that is no tile is no tile
-  const e2 = engineOf('full');
-  assert.deepEqual(playOpening(e2, opened({ p: 1, q: 0, tile: null }), { where: '草原' }), { lands: null, goes: OPENING.over });
-  assert.equal(captionOf(e2).includes('草原'), false);
-  assert.equal(ringOf(e2), null);
+/**
+ * A context that keeps what is painted. `calls`: every call by name and what it was made with, and the look of the
+ * line and the fill as they were set when it was made. `inked`: every `stroke` and `fill`, each with the calls of
+ * the path it painted and the look AT THAT MOMENT — a line is what is set when it is stroked, not when its path is
+ * made. `sets`: the name of everything that was set. A look: the line's width (`width`), colour (`colour`), dash
+ * (`dashed`, `dash`, `offset`), ends (`cap`) and joints (`join`); the fill (`fill`: a colour, or a gradient with
+ * its `stops`); the opacity (`alpha`); how it is laid on what is there (`composite`), and through what (`filter`).
+ * `save` and `restore` keep and give back the look, as a canvas does. `start`: what an earlier painter left set.
+ */
+function recorder(start = {}) {
+  const calls = [], inked = [], sets = [], stack = [];
+  let s = { lineWidth: 1, strokeStyle: '', fillStyle: '', globalAlpha: 1, lineDashOffset: 0, lineCap: 'butt', lineJoin: 'miter', globalCompositeOperation: 'source-over', filter: 'none', ...start }, dash = [], path = [];
+  const look = () => ({ width: s.lineWidth, colour: s.strokeStyle, fill: s.fillStyle, alpha: s.globalAlpha, dashed: dash.length > 0, dash: [...dash], offset: s.lineDashOffset, cap: s.lineCap, join: s.lineJoin, composite: s.globalCompositeOperation, filter: s.filter });
+  const gradient = (...a) => ({ a, stops: [], addColorStop(at, colour) { this.stops.push(colour); } });
+  const own = {
+    calls, inked, sets,
+    save() { stack.push([{ ...s }, [...dash]]); },
+    restore() { if (stack.length) [s, dash] = stack.pop(); },
+    setLineDash(d) { dash = [...d]; sets.push('lineDash'); },
+    getLineDash: () => [...dash],
+    createRadialGradient: gradient, createLinearGradient: gradient,
+    measureText: text => ({ width: String(text).length * 7 }),
+    beginPath() { path = []; },
+    stroke() { inked.push({ op: 'stroke', path: [...path], ...look() }); },
+    fill() { inked.push({ op: 'fill', path: [...path], ...look() }); },
+  };
+  // (whatever else is got of the context is handed out as a call, kept when it is made. Something SET on what was
+  // handed out is kept among `sets` by its path: `ctx.canvas.width = …` wipes a canvas and undoes its transform
+  // without one call and without setting anything of the context itself — the check of 2026-11-23 at night did that)
+  const handed = k => new Proxy((...a) => { const c = { op: k, a, ...look() }; calls.push(c); path.push(c); }, { set(_, p) { sets.push(`${k}.${String(p)}`); return true; } });
+  return new Proxy({}, {
+    get(_, k) {
+      if (Object.hasOwn(own, k)) return own[k];
+      if (Object.hasOwn(s, k)) return s[k];
+      return typeof k === 'string' ? handed(k) : undefined;
+    },
+    set(_, k, v) { s[k] = v; sets.push(k); return true; },
+  });
+}
+/** What was inked of paths that are ONE call of `op` (an ellipse, an arc), each with that call's arguments (`a`). */
+const inkOf = (g, op, how = null) => g.inked.filter(i => i.path.length === 1 && i.path[0].op === op && (!how || i.op === how)).map(i => ({ ...i, a: i.path[0].a }));
+/**
+ * The calls that move, turn, stretch or clip the canvas. The numbers a path is made with say where it is painted
+ * only while the canvas is not moved under it, and all of it is painted only while nothing clips it: a painter that
+ * is held to a place is held to making none of these, or to the ones it is known to make (the check of 2026-11-23,
+ * in the afternoon, moved and clipped the canvas before each painter, and no test noticed).
+ */
+const MOVES = Object.freeze(['translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'clip']);
+const movesOf = g => g.calls.filter(c => MOVES.includes(c.op));
+/**
+ * Every kind of call a painter made on the canvas, but the ones the recorder keeps to itself (the look's keeping and
+ * giving back, the dash, a new path, `stroke`, `fill`, a gradient). A painter is held to the calls it is known to
+ * make: a canvas that is reset, wiped under what was painted, or moved by a call no list of moves names, is none of
+ * them (the re-check of 2026-11-23 did each, and the list of seven moves noticed none). A list of calls does not see
+ * what is no call — something set on the context's canvas: that is among `sets` — nor what is painted WITH a
+ * painter's own kinds of call: that is in what it inked (`inksOf`, below).
+ */
+const callsOf = g => [...new Set(g.calls.map(c => c.op))].sort();
+/** How every line and fill of a picture was laid on what was there, and through what: `source-over` and no filter is paint laid plainly over it. */
+const laidOf = g => [...new Set(g.inked.map(i => `${i.composite} ${i.filter}`))].sort();
+/** What a painter set of the canvas's look, by name. */
+const setOf = g => [...new Set(g.sets)].sort();
+/**
+ * The calls a wax seal is laid with (living/seal.mjs paintSeal: its shadow, its scalloped body, its pressed ring,
+ * its sigil, its halves — each half moved, turned and clipped), and the ring round it (an arc).
+ */
+const SEAL_CALLS = Object.freeze(['arc', 'clip', 'closePath', 'ellipse', 'lineTo', 'moveTo', 'rect', 'rotate', 'scale', 'translate']);
+/**
+ * How far a seal is turned at the most, rad: it is pressed a little askew (0.14), and each half of an opened seal
+ * falls away by up to half a radian more. A seal on its head, or with its sigil lying on its side, is neither.
+ */
+const SEAL_TURN = 0.6;
+/** What a seal's painters set of the canvas's look: their paint, their lines, their opacity; the light of a seal that breaks is added to what is there. */
+const SEAL_SETS = Object.freeze(['fillStyle', 'globalAlpha', 'globalCompositeOperation', 'lineCap', 'lineDash', 'lineJoin', 'lineWidth', 'strokeStyle']);
+/**
+ * How many times a wax seal inks: its shadow, and for its body — for each half of one that is in two — its keyline,
+ * its wax, its edge, its pressed ring (two lines), its sigil (its shade and the mark) and its wet highlight
+ * (living/seal.mjs paintSeal, from 7 screen px of radius, where the sigil is pressed in it).
+ */
+const sealInks = halves => 1 + (halves ? 2 : 1) * 8;
+/**
+ * Every `stroke` and every `fill` of a picture, in order: each stroke by its line's colour, each fill by what it was
+ * filled with (a gradient: its stops). The lists of calls say which calls a painter makes; this says what it painted
+ * with its paths — a black disc under a ring, a square over a seal, a line along a spark's way are made of a
+ * painter's own kinds of path (the check of 2026-11-23 at night did each). What is painted by another call —
+ * `fillRect`, `fillText`, `drawImage` — is not here: it is among the calls, and a list of calls names it.
+ */
+const inksOf = g => g.inked.map(i => `${i.op} ${i.op === 'stroke' ? i.colour : Array.isArray(i.fill?.stops) ? i.fill.stops.join('/') : i.fill}`);
+/** How many inked paths of a picture hold a `rect`: a seal makes one only to clip each of its halves, never to paint. */
+const squaresOf = g => g.inked.filter(i => i.path.some(c => c.op === 'rect')).length;
+/** What an effect draws at `t` seconds into its `dur`, one screen px a world px (`more`: another scale): the recorder. */
+const drawn = (piece, t, mode, more = {}) => { const g = recorder(); piece.draw(g, { t, k: piece.dur > 0 ? t / piece.dur : 1, dur: piece.dur, px: 1, zoom: 1, mode, ...more }); return g; };
+/** The same at twice the zoom: a screen px is half a world px. What is measured in screen px is half as large in the map's own space. */
+const NEAR = Object.freeze({ px: 0.5, zoom: 2 });
+
+test('the caption names a place only for a tile that is given: a name without a tile is not said, and nothing is shown of where — at every motion level', () => {
+  for (const level of ['full', 'reduced', 'off']) for (const spot of [null, spotOf()]) {
+    const e = engineOf(level), say = `motion ${level}${spot ? ', with the seal\'s place' : ''}`;
+    // (a caller that handed a place's name for a host that arrived out of sight: the name must not reach the screen)
+    const did = playOpening(e, opened(null), { where: '草原', yours: true, spot });
+    // (nothing lies on a tile for the viewer; the seal that lay goes a moment into the piece that breaks it — with
+    // effects off there is no piece, and it goes at once)
+    assert.deepEqual(did, { lands: null, goes: level === 'off' ? 0 : OPENING.over }, say);
+    assert.equal(captionOf(e), '開封されました · シンダー 900', say);
+    assert.deepEqual(e.names(), ['living:unseal'], `${say}: the seal breaks where it lay; no ring and no spark are so much as asked for`);
+    assert.equal(e.played.some(p => p.name === 'ripple'), false, say);
+    // a tile that is no tile is no tile
+    const e2 = engineOf(level);
+    assert.deepEqual(playOpening(e2, opened({ p: 1, q: 0, tile: null }), { where: '草原', yours: true, spot }), { lands: null, goes: level === 'off' ? 0 : OPENING.over }, say);
+    assert.equal(captionOf(e2), '開封されました · シンダー 900', say);
+    assert.deepEqual([ringOf(e2), e2.played.some(p => p.name === 'ripple')], [null, false], say);
+  }
 });
 
-test('in sight: the caption says where, a spark goes there, and the ring opens on that tile as the spark arrives and stands its seconds', () => {
-  const e = engineOf('full'), delay = 0.2;
-  const did = playOpening(e, opened(), { delay, where: '草原' });
-  assert.equal(captionOf(e), '開封されました · シンダー 900が草原に到着');
-  assert.deepEqual(e.names(), ['living:unseal', 'living:landing', 'living:opening']);
-  const a = placePoint(FROM), b = placePoint(TO), ring = ringOf(e), spark = e.added.find(x => x.name === 'living:opening');
-  assert.ok(a && b && Math.hypot(b.x - a.x, b.y - a.y) > 1, 'the two tiles are apart');
-  assert.equal(ring.layer, 'ground', 'the ring lies on the ground');
-  assert.equal(ring.dur, OPENING.ring);
-  assert.ok(OPENING.ring >= 3, 'it stays: a ring that was gone in a second was the review\'s second point');
-  assert.ok(spark.dur >= OPENING.fly && spark.dur <= OPENING.flyMax && near(spark.delay, delay + OPENING.break));
-  assert.ok(near(did.lands, delay + OPENING.break + spark.dur - 0.05), 'the ring opens as the spark gets there');
-  assert.ok(near(ring.delay, did.lands));
-  // (the seal that lay is left a moment into the piece that breaks it, and is long gone when the ring opens)
-  assert.ok(near(did.goes, delay + OPENING.over) && did.goes < did.lands);
-  const ripple = e.played.find(p => p.name === 'ripple');
-  assert.ok(ripple && near(ripple.delay, did.lands) && ripple.tile === TO.tile);
+test('in sight: the caption says where, a spark goes there, and the ring opens on that tile as the spark arrives and stands its seconds — in the same province and in another', () => {
+  for (const to of [TO, FAR]) for (const spot of [null, spotOf()]) {
+    const e = engineOf('full'), delay = 0.2;
+    const did = playOpening(e, opened(to), { delay, where: '草原', spot });
+    assert.equal(captionOf(e), '開封されました · シンダー 900が草原に到着');
+    assert.deepEqual(e.names(), ['living:unseal', 'living:landing', 'living:opening']);
+    // (the spark sets out from where the seal lay: `spot`, or the middle of the place the host left)
+    const a = spot ?? placePoint(FROM), b = placePoint(to), ring = ringOf(e), spark = pieceOf(e, 'living:opening');
+    assert.ok(a && b && Math.hypot(b.x - a.x, b.y - a.y) > 1, 'the two tiles are apart');
+    assert.equal(ring.layer, 'ground', 'the ring lies on the ground');
+    assert.equal(ring.dur, OPENING.ring);
+    assert.ok(OPENING.ring >= 3, 'it stays: a ring that was gone in a second was the review\'s second point');
+    assert.ok(spark.dur >= OPENING.fly && spark.dur <= OPENING.flyMax && near(spark.delay, delay + OPENING.break));
+    assert.ok(near(spark.dur, sparkSecs(Math.hypot(b.x - a.x, b.y - RADIUS * 0.12 - (a.y - RADIUS * SEAL_LIFT)))), 'as long on its way as the way is long');
+    assert.ok(near(did.lands, delay + OPENING.break + spark.dur - 0.05), 'the ring opens as the spark gets there');
+    assert.ok(near(ring.delay, did.lands));
+    // (the seal that lay is left a moment into the piece that breaks it, and is long gone when the ring opens)
+    assert.ok(near(did.goes, delay + OPENING.over) && did.goes < did.lands);
+    // the page's own ripple goes out from the very tile — its province and its number —, a tile and a half wide
+    const ripple = e.played.find(p => p.name === 'ripple');
+    assert.ok(ripple && near(ripple.delay, did.lands));
+    assert.deepEqual({ p: ripple.p, q: ripple.q, tile: ripple.tile, radius: ripple.radius }, { ...to, radius: 1.5 });
+    // and so it is where the tile is a village of the viewer's own, or has no name: the same pieces, the same moments,
+    // the ripple from the same tile
+    for (const more of [{ where: '草原', yours: true }, { where: '' }]) {
+      const e2 = engineOf('full'), did2 = playOpening(e2, opened(to), { delay, spot, ...more }), ripple2 = e2.played.find(p => p.name === 'ripple');
+      assert.deepEqual([e2.names(), did2], [e.names(), did], JSON.stringify(more));
+      assert.deepEqual({ p: ripple2?.p, q: ripple2?.q, tile: ripple2?.tile, radius: ripple2?.radius, delay: ripple2?.delay }, { ...to, radius: 1.5, delay: ripple.delay }, JSON.stringify(more));
+      assert.deepEqual([pieceOf(e2, 'living:opening').dur, pieceOf(e2, 'living:opening').delay], [spark.dur, spark.delay], JSON.stringify(more));
+    }
+  }
+  // the spark's seconds: 620 px a second, never under 0.55 s, never over 0.95 s
   assert.ok(near(sparkSecs(0), OPENING.fly) && near(sparkSecs(1e9), OPENING.flyMax));
+  assert.ok(near(sparkSecs(620 * 0.7), 0.7) && near(sparkSecs(620 * 0.9), 0.9));
 });
 
-test('the ring opens on the tile the host arrived on — about that tile\'s middle, about as wide as the tile — and not on the one it left', () => {
-  const a = placePoint(FROM), b = placePoint(TO), R = RADIUS * OPENING.reach;
-  for (const level of ['full', 'reduced']) {
-    const e = engineOf(level);
-    playOpening(e, opened(), { where: '草原' });
+test('the line of an opening stands over the place the host left, once the seal has broken, for its seconds; that place\'s own labels make way for it; the opening is heard', () => {
+  // (whatever the page says of the tile the host arrived on — its name, that it is a village of the viewer's own, or
+  // no name at all: the line is one line, there, then, in the nation's colour, and the opening is heard)
+  for (const level of ['full', 'reduced', 'off']) for (const said of [{ where: '草原' }, { where: '草原', yours: true }, { where: '' }]) {
+    const e = engineOf(level), delay = 0.7, say = `${level} ${JSON.stringify(said)}`;
+    playOpening(e, opened(FAR), { delay, spot: spotOf(), ...said });
+    const tags = e.played.filter(p => p.name === 'tag');
+    assert.equal(tags.length, 1, `${say}: one line`);
+    const [tag] = tags;
+    // (over the place it left — that is where the seal breaks —, not over the tile it arrived on)
+    assert.deepEqual({ p: tag.p, q: tag.q, tile: tag.tile }, FROM, say);
+    assert.ok(near(tag.delay, delay + OPENING.break + 0.04), `${say}: it is said as the seal falls in two, not before`);
+    assert.equal(tag.dur, OPENING.words);
+    assert.ok(OPENING.words >= 3, 'long enough to be read');
+    assert.deepEqual([tag.icon, tag.color], ['seal', NATION_FILL[2]], `${say}: with the seal's mark, in Cinder's colour`);
+    // the place's own labels are put away from `delay` until the line has gone
+    assert.deepEqual(e.hushed, [{ at: FROM, dur: OPENING.words + 0.5, delay }], say);
+    assert.deepEqual(e.sounds.map(x => [x.name, +x.delay.toFixed(9)]), [['shimmer', +(delay + OPENING.break).toFixed(9)]], say);
+  }
+});
+
+test('the piece that breaks the seal is drawn where the seal lay, in its nation\'s own wax from its first moment to its last, and begins at the size the seal lay at; with motion reduced it is the seal in two halves, for a little over a second', () => {
+  const wax = sealWax(2), grey = sealWax(null), R1 = OPENING.size / 2;
+  assert.notEqual(wax.mid, grey.mid);
+  /**
+   * What a picture of the piece shows of the seal: the wax of every body painted (a seal's body is filled with a
+   * gradient about its own middle, no wider than the seal; the light that goes out from it as it breaks is another,
+   * three times as wide), how the canvas is moved, and how many halves the seal is in.
+   */
+  const bodiesOf = g => g.inked.filter(i => i.op === 'fill' && Array.isArray(i.fill?.stops) && i.fill.a[5] < R1 * 2);
+  const seen = g => ({ waxes: bodiesOf(g).map(i => i.fill.stops), clear: bodiesOf(g).map(i => i.alpha), moves: movesOf(g), halves: g.calls.filter(c => c.op === 'clip').length });
+  for (const spot of [spotOf(), null]) for (const delay of [0, 0.7]) for (const [level, times] of [['full', [0, OPENING.over, 0.2, OPENING.break + 0.05, 0.6, 0.9]], ['reduced', [OPENING.over, 0.5, 1.1]]]) {
+    const e = engineOf(level), say = `motion ${level}, ${spot ? 'with' : 'without'} the seal's place${delay ? ', after a wait' : ''}`;
+    playOpening(e, opened(), { where: '草原', spot, delay });
+    const piece = pieceOf(e, 'living:unseal');
+    assert.ok(piece, `${say}: a piece breaks the seal`);
+    assert.deepEqual([piece.layer, piece.dur, piece.delay], ['top', OPENING.dur, delay], say);
+    // where the seal lay: `spot`, or over the middle of the place the host left — lifted as a lying seal is
+    const lay = spot ?? placePoint(FROM), at = { x: lay.x, y: lay.y - RADIUS * SEAL_LIFT };
+    for (const t of times) {
+      const g = drawn(piece, t, level), s = seen(g);
+      assert.ok(s.waxes.length >= 1, `${say} @${t}: its wax is painted`);
+      for (const w of s.waxes) assert.deepEqual(w, [wax.hi, wax.mid, wax.lo], `${say} @${t}: Cinder's wax, not grey wax`);
+      // the wax is not clear: solid until a quarter of a second after it has fallen in two, then going (with
+      // motion reduced it comes and goes in a fifth of a second at either end of its moment)
+      for (const a of s.clear) assert.ok(level === 'full' && t <= OPENING.break + 0.25 ? a === 1 : a > 0.5, `${say} @${t}: its wax is plain to see (${a})`);
+      if (level === 'reduced' && t === 0.5) assert.deepEqual([...new Set(s.clear)], [1], say);
+      // the canvas is moved to that point first, and from there only as a seal is laid: squashed by a few
+      // hundredths while it shivers, turned a little as it was pressed — its halves a little more —, its halves and
+      // its device set within its own size
+      const [first, ...rest] = s.moves;
+      assert.ok(first?.op === 'translate' && near(first.a[0], at.x) && near(first.a[1], at.y), `${say} @${t}: where it lay`);
+      for (const m of rest) {
+        if (m.op === 'translate') assert.ok(Math.hypot(m.a[0], m.a[1]) <= R1, `${say} @${t}: a part of the seal, within the seal (${m.a.map(v => v.toFixed(1))})`);
+        else if (m.op === 'scale') assert.ok(Math.abs(m.a[0] - 1) <= 0.07 && m.a[1] === 1, `${say} @${t}: its shiver, and no other stretch (${m.a})`);
+        else if (m.op === 'rotate') assert.ok(Math.abs(m.a[0]) <= SEAL_TURN, `${say} @${t}: upright but for the slant it was pressed with (${m.a[0]} rad)`);
+        else assert.equal(m.op, 'clip', `${say} @${t}`);
+      }
+      // it makes no call on the context that a seal is not laid with, and sets nothing of it — or on its canvas —
+      // but a seal's own; its paint is laid plainly over what is there, but for the light that goes out from it as
+      // it breaks, which is added to what is there
+      assert.deepEqual(callsOf(g).filter(op => !SEAL_CALLS.includes(op)), [], `${say} @${t}`);
+      assert.deepEqual(setOf(g).filter(k => !SEAL_SETS.includes(k)), [], `${say} @${t}`);
+      assert.deepEqual(laidOf(g).filter(l => l !== 'source-over none' && l !== 'lighter none'), [], `${say} @${t}`);
+      // and it inks the seal and no more: whole, its shadow and its body; in two, its shadow and both halves; and,
+      // for the first three tenths of a second after the break, the light that goes out from it — a glow and four
+      // rays. Nothing is painted with a square (a seal makes one only to clip each half)
+      const light = level === 'full' && t >= OPENING.break && t - OPENING.break < 0.3 - 1e-9 ? 5 : 0;
+      assert.equal(g.inked.length, sealInks(level === 'reduced' || t >= OPENING.break) + light, `${say} @${t}: ${inksOf(g).join(' | ')}`);
+      assert.equal(squaresOf(g), 0, `${say} @${t}`);
+      // whole until it breaks, in two after; with motion reduced in two from the first
+      assert.equal(s.halves, level === 'reduced' || t >= OPENING.break ? 2 : 0, `${say} @${t}`);
+    }
+    // with motion full it begins at the size the seal lay at (its shadow is 1.02 of its radius across) — also
+    // when the opening has waited: for the band, or for a seal that broke before it
+    if (level === 'full') assert.ok(near(inkOf(drawn(piece, 0, 'full'), 'ellipse', 'fill')[0]?.a[2] / 1.02, spot ? spot.r : OPENING.size / 4), `${say}: at the size it lay at`);
+  }
+  // with motion reduced it is gone after its moment (1.2 s), though the piece's own time runs on
+  const calm = engineOf('reduced');
+  playOpening(calm, opened(), { where: '草原', spot: spotOf() });
+  assert.equal(drawn(pieceOf(calm, 'living:unseal'), 1.25, 'reduced').inked.length, 0);
+  // with motion full it begins as the seal that lay: at that size (its shadow is 1.02 of its radius across) — in
+  // screen px, whatever the zoom — and swells to the size a breaking seal has
+  const spot = spotOf(), e = engineOf('full');
+  playOpening(e, opened(), { where: '草原', spot });
+  const piece = pieceOf(e, 'living:unseal'), shadowAt = (t, more) => inkOf(drawn(piece, t, 'full', more), 'ellipse', 'fill')[0];
+  assert.ok(shadowAt(0), 'the seal is drawn from the piece\'s first moment');
+  assert.ok(near(shadowAt(0).a[2] / 1.02, spot.r), `it lay ${spot.r} px in radius: it begins there, not at ${R1}`);
+  assert.ok(near(shadowAt(0, NEAR).a[2] / 1.02, spot.r * NEAR.px), 'the same on screen at twice the zoom');
+  // (by then it shivers: its width is its size but for the shiver's few hundredths)
+  const about = (v, want) => Math.abs(v / want - 1) <= 0.07;
+  assert.ok(about(shadowAt(0.25).a[2] / 1.02, R1) && about(shadowAt(0.25, NEAR).a[2] / 1.02, R1 * NEAR.px), `then it is as large as a breaking seal: ${R1} px in radius`);
+  // (where the caller says no size, it begins at half that — a seal on the road is 20 px across)
+  const bare = engineOf('full');
+  playOpening(bare, opened(), { where: '草原' });
+  assert.ok(near(inkOf(drawn(pieceOf(bare, 'living:unseal'), 0, 'full'), 'ellipse', 'fill')[0]?.a[2] / 1.02, OPENING.size / 4));
+  // what flies as it breaks: its mist as it stirs, then eight shards of wax and fourteen sparks — and no more of them
+  assert.deepEqual(e.emitted.map(x => [x.kind, x.n]), [['mist', 9], ['shard', 8], ['spark', 14]]);
+  // the wax that flies is the nation's too, with and without the seal's place; of a record that names no nation, grey
+  assert.deepEqual(e.emitted.find(x => x.kind === 'shard')?.colors, sealShards(2));
+  assert.deepEqual(bare.emitted.find(x => x.kind === 'shard')?.colors, sealShards(2));
+  const none = engineOf('full');
+  playOpening(none, opened(TO, { faction: null }), { spot });
+  assert.deepEqual(none.emitted.find(x => x.kind === 'shard')?.colors, sealShards(null));
+});
+
+test('the ring opens on the tile the host arrived on — about that tile\'s middle, about as wide as the tile, and to be seen — and not on the one it left: whether or not the caller says where the seal lay, whether or not the tile has a name, whether or not it is a village of the viewer\'s own', () => {
+  const a = placePoint(FROM), R = RADIUS * OPENING.reach;
+  for (const to of [TO, FAR]) for (const spot of [null, spotOf()]) for (const level of ['full', 'reduced']) for (const where of ['草原', '']) for (const yours of [false, true]) {
+    const b = placePoint(to), e = engineOf(level), say = `${level}, ${to === FAR ? 'another province' : 'the same province'}, ${spot ? 'with' : 'without'} the seal's place, ${where ? 'named' : 'unnamed'}${yours ? ', the viewer\'s own' : ''}`;
+    // (with `spot`: the page's own way of calling it — living/index.mjs gives where the seal lay for a seal its near
+    // view has painted before the opening is read; `where`, `yours`: what the page says of the tile)
+    playOpening(e, opened(to), { where, yours, spot });
     const ring = ringOf(e);
+    assert.ok(ring, `${say}: a ring is added`);
+    // (the line: whose seal it was, and — where the tile has a name — where it arrived, as a village of the viewer's own or not)
+    assert.equal(captionOf(e), !where ? '開封されました · シンダー 900' : yours ? '開封されました · シンダー 900があなたの草原に到着' : '開封されました · シンダー 900が草原に到着', say);
+    // the canvas is not moved or clipped under it: the numbers below say where it is painted, and all of it is
+    assert.deepEqual(movesOf(drawn(ring, 1.2, level)).map(m => m.op), [], say);
     // (once it has opened and before it goes: living/moments.mjs landingRing)
     for (const t of [0.6, 1.2, 2.4]) {
-      const g = recorder();
-      ring.draw(g, { t, k: t / OPENING.ring, dur: OPENING.ring, px: 1, zoom: 1, mode: level });
-      const rings = g.calls.filter(c => c.op === 'ellipse');
-      assert.ok(rings.length >= 3, `${level} @${t}: its lit ground and its lines`);
+      const g = drawn(ring, t, level), rings = inkOf(g, 'ellipse');
+      assert.deepEqual(rings.map(c => c.op), ['fill', 'stroke', 'stroke', 'stroke'], `${say} @${t}: its lit ground and its three lines`);
+      // and that is all it inks: four times, each one ellipse. It makes no other call on the context, sets nothing
+      // of it but its own paint — and nothing on its canvas —, and lays its paint plainly over what is there: not
+      // under it, not through a filter
+      assert.equal(g.inked.length, 4, `${say} @${t}: ${inksOf(g).join(' | ')}`);
+      assert.deepEqual([callsOf(g), laidOf(g)], [['ellipse'], ['source-over none']], `${say} @${t}`);
+      assert.deepEqual(setOf(g).filter(k => !['fillStyle', 'globalAlpha', 'lineWidth', 'strokeStyle'].includes(k)), [], `${say} @${t}`);
       for (const c of rings) {
-        assert.ok(near(c.a[0], b.x) && near(c.a[1], b.y), `${level} @${t}: round the middle of the tile it arrived on`);
-        assert.ok(Math.hypot(c.a[0] - a.x, c.a[1] - a.y) > RADIUS, 'not round the tile it left');
-        assert.ok(c.a[2] > R * 0.9 && c.a[2] < R * 1.1, `${level} @${t}: about the tile itself (${(c.a[2] / RADIUS).toFixed(2)} of a hex radius)`);
+        assert.ok(near(c.a[0], b.x) && near(c.a[1], b.y), `${say} @${t}: round the middle of the tile it arrived on`);
+        assert.ok(Math.hypot(c.a[0] - a.x, c.a[1] - a.y) > RADIUS, `${say}: not round the tile it left`);
+        if (spot) assert.ok(Math.hypot(c.a[0] - spot.x, c.a[1] - spot.y) > RADIUS, `${say}: not round where the seal lay`);
+        assert.ok(c.a[2] > R * 0.9 && c.a[2] < R * 1.1, `${say} @${t}: about the tile itself (${(c.a[2] / RADIUS).toFixed(2)} of a hex radius)`);
+        assert.ok(near(c.a[3], c.a[2] * FLATTEN), 'flat on the ground');
       }
+      // to be seen: the nation's colour, opaque, over a wider dark line, a light line within; the ground lit faintly
+      const [lit, dark, colour, light] = rings;
+      assert.equal(colour.colour, NATION_FILL[2]);
+      assert.equal(colour.alpha, 1, `${say} @${t}: its line is not clear`);
+      assert.ok(dark.alpha >= 0.7 && dark.width > colour.width && colour.width > light.width && light.width > 0);
+      // (in screen px: the dark line 5.8 wide, the nation's colour 3.4 on it, the light line 1.1 within — a dark
+      // line ten times as wide is a black band over the tile)
+      assert.deepEqual([dark, colour, light].map(c => +c.width.toFixed(9)), [5.8, 3.4, 1.1], `${say} @${t}`);
+      assert.equal(dark.colour, '#140e06', say);
+      assert.equal(light.colour, NATION_LIGHT[2]);
+      assert.ok(light.alpha >= 0.7);
+      assert.equal(lit.fill, NATION_FILL[2]);
+      assert.ok(lit.alpha > 0.05 && lit.alpha < 0.3, 'the tile under it is lit, faintly');
+      // its lines are of the screen, not of the map: at twice the zoom they are half as wide in the map's own space
+      const close = inkOf(drawn(ring, t, level, NEAR), 'ellipse', 'stroke');
+      assert.deepEqual(close.map(c => +(c.width / NEAR.px).toFixed(9)), [dark, colour, light].map(c => +c.width.toFixed(9)), `${say} @${t}`);
+      assert.ok(near(close[1].a[2], colour.a[2]), 'and it is as large on the map as ever: it is the tile\'s');
     }
+    // it stands its seconds: towards its end it is still there, going (a ring cut off a second early is not)
+    const late = inkOf(drawn(ring, 3.0, level), 'ellipse', 'stroke'), last = inkOf(drawn(ring, OPENING.ring - 0.1, level), 'ellipse', 'stroke');
+    assert.ok(late.length === 3 && late[1].alpha >= 0.7, `${say} @3.0: still plain to see (${late[1]?.alpha})`);
+    assert.ok(last.length === 3 && last[1].alpha > 0.05 && last[1].alpha < late[1].alpha, `${say}: and fading as it goes`);
+  }
+});
+
+test('with motion full the ring opens from small and swells once by about a twentieth; with motion reduced it neither opens nor swells — it stands, and fades in and out', () => {
+  // (the ring's coloured line at `t`: the second of its three)
+  const R = RADIUS * OPENING.reach, radius = (ring, t, level) => { const lines = inkOf(drawn(ring, t, level), 'ellipse', 'stroke'); assert.equal(lines.length, 3, `motion ${level} @${t.toFixed(2)}: its three lines are drawn`); return lines[1]; };
+  const full = engineOf('full'), calm = engineOf('reduced');
+  playOpening(full, opened(), { where: '草原' });
+  playOpening(calm, opened(), { where: '草原' });
+  const moving = ringOf(full), still = ringOf(calm), times = Array.from({ length: 33 }, (_, i) => 0.05 + i * 0.1);
+  assert.ok(radius(moving, 0.02, 'full').a[2] < R * 0.5, 'it opens: small at first');
+  const widest = Math.max(...times.map(t => radius(moving, t, 'full').a[2]));
+  assert.ok(widest > R * 1.03 && widest < R * 1.06, `it swells by about a twentieth (${(widest / R).toFixed(3)})`);
+  // (one slow wave: it is wider than the tile's ring once, for a stretch, and not again)
+  const over = times.map(t => radius(moving, t, 'full').a[2] > R * 1.001).join(',').replace(/(true,?)+/g, 'T').replace(/(false,?)+/g, 'F');
+  assert.equal(over, 'FTF', 'one swell');
+  for (const t of times) assert.ok(near(radius(still, t, 'reduced').a[2], R), `motion reduced @${t.toFixed(2)}: at its size`);
+  assert.ok(radius(still, 0.05, 'reduced').alpha < 1 && radius(still, 1.5, 'reduced').alpha === 1 && radius(still, OPENING.ring - 0.05, 'reduced').alpha < 1, 'it fades in and out');
+});
+
+test('the spark goes from the broken seal to the tile the host arrived on — a village of the viewer\'s own or not —, and it is drawn: its head and its tail, in their sizes, laid plainly over what is there', () => {
+  for (const spot of [null, spotOf()]) for (const yours of [false, true]) {
+    const e = engineOf('full'), from = spot ?? placePoint(FROM), to = placePoint(FAR);
+    playOpening(e, opened(FAR), { where: '草原', spot, yours });
+    const spark = pieceOf(e, 'living:opening');
+    assert.ok(spark, 'a spark is added');
+    assert.equal(spark.layer, 'top');
+    // its head: three beads on one point — dark, the nation's colour, its light —, 6.8, 5.6 and 3.4 screen px in radius
+    const head = (k, more) => inkOf(drawn(spark, k * spark.dur, 'full', more), 'arc', 'fill');
+    const start = head(0), end = head(1), mid = head(0.5);
+    for (const beads of [start, mid, end]) {
+      assert.deepEqual(beads.map(b => b.fill).slice(1), [NATION_FILL[2], NATION_LIGHT[2]]);
+      assert.deepEqual(beads.map(b => +b.a[2].toFixed(9)), [6.8, 5.6, 3.4]);
+    }
+    assert.deepEqual(head(0.5, NEAR).map(b => +(b.a[2] / NEAR.px).toFixed(9)), [6.8, 5.6, 3.4], 'the same on screen at twice the zoom');
+    // the canvas is not moved or clipped under it
+    assert.deepEqual(movesOf(drawn(spark, 0.5 * spark.dur, 'full')).map(m => m.op), []);
+    assert.ok(start.every(b => near(b.a[0], from.x, 1e-6) && near(b.a[1], from.y - RADIUS * SEAL_LIFT, 1e-6)), 'it sets out from the seal, where it lay');
+    assert.ok(end.every(b => near(b.a[0], to.x, 1e-6) && near(b.a[1], to.y - RADIUS * 0.12, 1e-6)), 'and ends just over the middle of the tile the host arrived on');
+    assert.ok(Math.hypot(mid[0].a[0] - from.x, mid[0].a[1] - from.y) > RADIUS && Math.hypot(mid[0].a[0] - to.x, mid[0].a[1] - to.y) > RADIUS, 'half-way it is on its way');
+    // its tail is drawn: lines behind the head, in the nation's colour over a dark line
+    const tail = drawn(spark, 0.5 * spark.dur, 'full').inked.filter(i => i.op === 'stroke');
+    assert.ok(tail.length >= 8 && tail.some(i => i.colour === NATION_FILL[2] && i.alpha > 0.5 && i.width > 2));
+    // — twelve pieces of the way it has just come, each a dark line and the nation's colour on it, thinner toward
+    // its end: the dark from under 9 screen px to under 2, the colour from about 5 to 1 (a tail ten times as wide is
+    // a bar across the board) —, the same on screen at twice the zoom
+    const widths = (more, colour) => drawn(spark, 0.5 * spark.dur, 'full', more).inked.filter(i => i.op === 'stroke' && i.colour === colour).map(i => i.width / (more.px ?? 1));
+    for (const more of [{}, NEAR]) for (const [colour, wide, fine] of [['rgba(20,14,6,1)', 7.4, 1.6], [NATION_FILL[2], 4.4, 0.8]]) {
+      const w = widths(more, colour);
+      assert.equal(w.length, 12, `${colour}: twelve pieces`);
+      assert.ok(near(Math.max(...w), wide * (23 / 24) + fine) && near(Math.min(...w), wide / 24 + fine), `${colour}: ${Math.max(...w).toFixed(2)} to ${Math.min(...w).toFixed(2)} screen px`);
+    }
+    // all it inks — on its way, as it sets out and as it gets there — is its tail's twenty-four lines, the dark
+    // twelve and then the nation's twelve, and its head's three beads: no line of another colour, none wider than
+    // its widest, nothing else. It makes no other call on the context, sets nothing of it but its own paint and its
+    // lines' ends — and nothing on its canvas —, and lays its paint plainly over what is there: not under it, not
+    // through a filter
+    const DARK = 'rgba(20,14,6,1)', TAIL = [...Array(12).fill(`stroke ${DARK}`), ...Array(12).fill(`stroke ${NATION_FILL[2]}`)];
+    for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+      const g = drawn(spark, k * spark.dur, 'full');
+      assert.deepEqual(inksOf(g), [...TAIL, 'fill rgba(20,14,6,.78)', `fill ${NATION_FILL[2]}`, `fill ${NATION_LIGHT[2]}`], `@${k} of its way`);
+      assert.ok(Math.max(...g.inked.filter(i => i.op === 'stroke').map(i => i.width)) < 9, `@${k}: no line of it is wider than its tail's widest`);
+      assert.deepEqual([callsOf(g), laidOf(g)], [['arc', 'lineTo', 'moveTo'], ['source-over none']], `@${k} of its way`);
+      assert.deepEqual(setOf(g).filter(s => !['fillStyle', 'globalAlpha', 'lineCap', 'lineWidth', 'strokeStyle'].includes(s)), [], `@${k} of its way`);
+      assert.ok(g.inked.every(i => i.alpha > 0), `@${k}: none of it is clear`);
+    }
+  }
+});
+
+test('ring, spark, line and flying wax are in the nation\'s own colours, with and without the seal\'s place: no two nations\' openings look alike', () => {
+  for (const spot of [null, spotOf()]) {
+    const looks = [0, 1, 2, 3, 4, 5].map(f => {
+      const e = engineOf('full');
+      playOpening(e, opened(TO, { faction: f }), { where: '草原', spot });
+      assert.deepEqual(e.names(), ['living:unseal', 'living:landing', 'living:opening'], `nation ${f}`);
+      const ring = inkOf(drawn(ringOf(e), 1.2, 'full'), 'ellipse', 'stroke'), spark = pieceOf(e, 'living:opening'), head = inkOf(drawn(spark, 0.5 * spark.dur, 'full'), 'arc', 'fill');
+      return { tag: e.played.find(p => p.name === 'tag')?.color, ring: ring[1]?.colour, light: ring[2]?.colour, bead: head[1]?.fill, ripple: e.played.find(p => p.name === 'ripple')?.color, wax: e.emitted.find(x => x.kind === 'shard')?.colors };
+    });
+    looks.forEach((l, f) => assert.deepEqual(l, { tag: NATION_FILL[f], ring: NATION_FILL[f], light: NATION_LIGHT[f], bead: NATION_FILL[f], ripple: NATION_LIGHT[f], wax: sealShards(f) }, `nation ${f}${spot ? ', with the seal\'s place' : ''}`));
+    assert.equal(new Set(looks.map(l => l.ring)).size, 6);
   }
 });
 
@@ -138,6 +523,7 @@ test('effects off: the line is said, nothing is drawn, and the seal that lay is 
   assert.equal(did.lands, did.goes, 'one number: the host is not on the board twice, and not for a moment not at all');
   assert.deepEqual(playOpening(engineOf('off'), opened(), { where: '草原' }), { lands: 0, goes: 0 }, 'no wait before it: none after it');
   assert.deepEqual(playOpening(engineOf('off'), opened(), { delay: 0.7, trace: false, where: '草原' }), { lands: 0.7, goes: 0.7 });
+  assert.deepEqual(playOpening(engineOf('off'), opened(FAR), { delay: 0.7, where: '草原', spot: spotOf() }), { lands: 0.7, goes: 0.7 }, 'called as the page calls it');
   assert.deepEqual(e.names(true), [], 'the engine added nothing');
   assert.equal(captionOf(e), '開封されました · シンダー 900が草原に到着');
   // out of sight there is nothing on a tile to show, with effects off as with them on; the seal that lay goes at `delay`
@@ -147,11 +533,31 @@ test('effects off: the line is said, nothing is drawn, and the seal that lay is 
   for (const level of ['full', 'reduced']) {
     const d = playOpening(engineOf(level), opened(), { delay: 0.7, where: '草原' });
     assert.ok(near(d.goes, 0.7 + OPENING.over) && d.lands > d.goes, level);
+    assert.ok(near(playOpening(engineOf(level), opened(null), { delay: 0.7 }).goes, 0.7 + OPENING.over), `${level}, out of sight: the piece breaks it all the same`);
   }
-  assert.ok(OPENING.over > 0 && OPENING.over <= 0.1 && OPENING.over < OPENING.break, 'a frame or two, and gone before the seal breaks');
   // (and where nothing can be played at all — no engine, no place the host left — nothing is)
   assert.equal(playOpening(null, opened()), false);
   assert.equal(playOpening(engineOf('full'), { ...opened(), from: null }), false);
+});
+
+test('the seconds and sizes of an opening are these', () => {
+  // (each is said where it is used: living/moments.mjs OPENING. `over` — how long the seal that lay is left under
+  // the piece that breaks it, "a frame or two of both" — is 0.07 s: two pictures at thirty a second, four at sixty.
+  // A thousandth of a second would take the seal off before a picture of the piece was painted; and it is well
+  // inside the fifth of a second in which that piece swells from the size the seal lay at — the test above —, so
+  // the seal is not seen beside it. A number held as a number: the check of 2026-11-23 put 0.001, 0.1 and 0.3 in
+  // its place, and only the last was noticed)
+  assert.deepEqual({ ...OPENING }, { break: 0.3, dur: 1.5, fly: 0.55, flyMax: 0.95, speed: 620, words: 3, gap: 0.14, size: 40, ring: 3.4, reach: 0.8, ringIn: 0.45, ringOut: 0.8, over: 0.07 });
+  assert.ok(Object.isFrozen(OPENING));
+  assert.ok(OPENING.over >= 2 / 30 && OPENING.over < 0.2 && OPENING.over < OPENING.break);
+  // the seals on the board, in screen px (living/paint.mjs): a seal on the road and one whose turn has come, the
+  // ring round the second, how far apart two seals of one place lie; an opened seal, its halves, its ring, where it
+  // lies; the ring round the viewer's own arrived seal. (Tests that place a seal by these would follow them
+  // anywhere: here they are numbers.)
+  assert.deepEqual({ ...PAINT.SEAL }, { lift: 0.55, rest: 20, due: 27, ring: 1.62, apart: 38 });
+  assert.deepEqual({ ...PAINT.LANDED }, { r: 10.5, split: 0.36, ring: 1.85, lift: 0.08, aside: 0.46 });
+  assert.deepEqual({ ...PAINT.AWAIT }, { r: 19, swell: 3.5 });
+  assert.equal(SEAL_LIFT, 0.55);
 });
 
 test('a record that names no nation is a host of no known nation — in the caption, beside its seal, beside its opened seal — and never nation "null"', () => {
@@ -169,135 +575,361 @@ test('a record that names no nation is a host of no known nation — in the capt
   assert.equal(sealText({ faction: 2, troops: 900000, arriveBell: 47, due: false }), 'シンダー 900 出発 · ターン 47 に到着 · 行き先は封印中');
 });
 
+const HOST = { hosts: ['77'], x: 30, y: 40, size: 29 }, PLACE = { p: 0, q: 0, tile: 0 };
+const WAITS = [{ id: 'pending:77', kind: 'pending', own: true, share: 0.6, stage: 'revealing', place: PLACE }];
 /**
- * A context that keeps every call by name and what it was made with: the line's width (`width`), colour (`colour`)
- * and dash (`dashed`, `dash`, `offset`), the fill's colour (`fill`), the opacity (`alpha`). (It keeps no stack:
- * what is set stays set after a `restore`.)
+ * What the ground's painter draws of `cast` at `zoom`: `t` the effects' clock (seconds), `mode` the motion level,
+ * `left` what an earlier painter left set in the context. `arcs`: the lines stroked round an ellipse; `dots`: the
+ * discs filled.
  */
-function recorder() {
-  const calls = [], state = { lineWidth: 1, strokeStyle: '', fillStyle: '', globalAlpha: 1, lineDashOffset: 0, dash: [] };
-  return new Proxy(state, {
-    get(t, k) {
-      if (k === 'calls') return calls;
-      if (k in t) return t[k];
-      if (k === 'setLineDash') return d => { t.dash = [...d]; };
-      return typeof k === 'string' ? (...a) => { calls.push({ op: k, a, width: t.lineWidth, colour: t.strokeStyle, fill: t.fillStyle, alpha: t.globalAlpha, dashed: t.dash.length > 0, dash: [...t.dash], offset: t.lineDashOffset }); } : undefined;
-    },
-    set(t, k, v) { t[k] = v; return true; },
-  });
-}
-const HOST = { hosts: ['77'], x: 30, y: 40, size: 29 }, WAITS = [{ id: 'pending:77', kind: 'pending', share: 0.6, stage: 'revealing', place: { p: 0, q: 0, tile: 0 } }];
-/** What the ground's painter draws of `cast` at `zoom`: `t` the effects' clock (seconds), `mode` the motion level. */
-const groundAt = (zoom, tokens = [HOST], cast = WAITS, { t = 0, mode = 'full' } = {}) => {
-  const g = recorder(), drawn = [];
-  const n = paintGroundMarks(g, { t, zoom, px: 1 / zoom, tiles: [], mode, view: { x: 0, y: 0 }, size: { width: 1440, height: 900 } }, cast, { tokens, drawn });
-  return { g, drawn, n, arcs: g.calls.filter(c => c.op === 'ellipse') };
+const groundAt = (zoom, tokens = [HOST], cast = WAITS, { t = 0, mode = 'full', left = {} } = {}) => {
+  const g = recorder(left), marks = [];
+  const n = paintGroundMarks(g, { t, zoom, px: 1 / zoom, tiles: [], mode, view: { x: 0, y: 0 }, size: { width: 1440, height: 900 } }, cast, { tokens, drawn: marks });
+  return { g, drawn: marks, n, arcs: inkOf(g, 'ellipse', 'stroke'), dots: inkOf(g, 'arc', 'fill') };
 };
+const waiting = (share, more = {}) => [{ ...WAITS[0], share, ...more }];
 const TOP = -Math.PI / 2, WHOLE = 2 * Math.PI;
 
 test('the ring of the viewer\'s own wait is one ring, painted with the ground: what is to come dashed, what is over in gold on its keyline, end to end', () => {
-  const { drawn, n, arcs, g } = groundAt(1.1);
+  const { drawn: marks, n, arcs, dots } = groundAt(1.1);
   assert.equal(n, 1);
-  assert.deepEqual(drawn.map(d => d.part), ['wait'], 'one mark, and nothing left for another canvas');
-  assert.equal('front' in drawn[0], false);
-  assert.ok(near(drawn[0].share, 0.6));
+  assert.deepEqual(marks.map(d => d.part), ['wait'], 'one mark, and nothing left for another canvas');
+  assert.equal('front' in marks[0], false);
+  assert.ok(near(marks[0].share, 0.6));
   // the track, then the keyline, then the gold: three arcs of one ellipse about the host
   assert.equal(arcs.length, 3);
-  const [track, key, gold] = arcs, end = TOP + WHOLE * 0.6;
-  for (const c of arcs) assert.deepEqual(c.a.slice(0, 5).map(v => +v.toFixed(6)), [30, +(40 + 44 * 0.02).toFixed(6), +(29 * 0.74).toFixed(6), +(29 * 0.74 * 0.76).toFixed(6), 0]);
+  const [track, key, gold] = arcs, end = TOP + WHOLE * 0.6, cx = 30, cy = 40 + RADIUS * 0.02, rx = 29 * WAIT_RING.reach, ry = rx * FLATTEN;
+  for (const c of arcs) assert.deepEqual(c.a.slice(0, 5).map(v => +v.toFixed(6)), [cx, cy, rx, ry, 0].map(v => +v.toFixed(6)));
   // what is to come: between the filling's end and the top — drawn from the top back to the filling's end
   assert.ok(track.dashed && near(track.a[5], TOP + WHOLE) && near(track.a[6], end) && track.a[7] === true, 'what is to come: the rest of the ring, to the top');
   assert.ok(!key.dashed && !gold.dashed && near(key.a[5], TOP) && near(key.a[6], end) && near(gold.a[5], TOP) && near(gold.a[6], end));
   assert.ok(!key.a[7] && !gold.a[7], 'what is over runs with the clock, from the top');
   assert.ok(key.width > gold.width && gold.width > track.width, 'gold on a keyline wider than the gold');
   assert.notEqual(key.colour, gold.colour);
-  // its round end: two dots where the filling has got to
-  assert.equal(g.calls.filter(c => c.op === 'arc').length, 2);
+  // its round end: two dots ON the ring, where the filling has got to
+  assert.equal(dots.length, 2);
+  for (const d of dots) assert.ok(near(d.a[0], cx + Math.cos(end) * rx) && near(d.a[1], cy + Math.sin(end) * ry), 'at the filling\'s end, on the ring\'s line');
   // a whole ring has no track and no end; an empty one no gold
-  const whole = groundAt(1.1, [HOST], [{ ...WAITS[0], share: 1 }]), empty = groundAt(1.1, [HOST], [{ ...WAITS[0], share: 0 }]);
-  assert.deepEqual([whole.arcs.length, whole.arcs.every(c => !c.dashed), whole.g.calls.filter(c => c.op === 'arc').length], [2, true, 0]);
-  assert.deepEqual([empty.arcs.length, empty.arcs[0].dashed], [1, true]);
+  const whole = groundAt(1.1, [HOST], waiting(1)), empty = groundAt(1.1, [HOST], waiting(0));
+  assert.deepEqual([whole.arcs.length, whole.arcs.every(c => !c.dashed), whole.dots.length], [2, true, 0]);
+  assert.deepEqual([empty.arcs.length, empty.arcs[0]?.dashed, empty.dots.length], [1, true, 0]);
+  // it lies round ITS host — the token that names it, whichever the map drew first — and round the middle of its
+  // tile where the map draws no token of it
+  const other = { hosts: ['12'], x: -120, y: 90, size: 29 };
+  for (const tokens of [[other, HOST], [HOST, other]]) for (const c of groundAt(1.1, tokens).arcs) assert.ok(near(c.a[0], cx) && near(c.a[1], cy), 'round its own host');
+  const bare = groundAt(1.1, [other]), mid = placePoint(PLACE);
+  assert.equal(bare.arcs.length, 3);
+  for (const c of bare.arcs) assert.ok(near(c.a[0], mid.x) && near(c.a[1], mid.y + RADIUS * 0.02) && near(c.a[2], RADIUS * 0.66 * WAIT_RING.reach), 'round its tile\'s middle, as large as round a host of the usual size');
+  // at every stage of its turn's pipeline that is short of resolved (living/actors.mjs UNRESOLVED) it is the same ring
+  assert.deepEqual([...UNRESOLVED], ['open', 'awaitingBeacon', 'revealing', 'awaitingSeed', 'resolving']);
+  for (const stage of UNRESOLVED) {
+    const now = groundAt(1.1, [HOST], waiting(0.6, { stage }));
+    assert.deepEqual([now.n, now.drawn.map(d => [d.part, d.stage]), now.arcs.map(c => c.a)], [1, [['wait', stage]], arcs.map(c => c.a)], stage);
+  }
+  // up to the picture's edge and a little beyond it (a ring whose host stands just outside reaches in); not farther
+  const edge = 1440 / 2 / 1.1;
+  for (const [dx, there] of [[-RADIUS, true], [RADIUS * 1.5, true], [RADIUS * 2.5, false]]) assert.equal(groundAt(1.1, [{ ...HOST, x: edge + dx, y: 0 }]).arcs.length, there ? 3 : 0, `a host ${dx / RADIUS} hex radii beyond the picture's edge`);
+  // the canvas is not moved or clipped under it: the numbers above say where it is painted, and all of it is
+  assert.deepEqual(movesOf(groundAt(1.1).g).map(m => m.op), []);
+  assert.deepEqual(movesOf(whole.g).map(m => m.op), []);
 });
 
-test('the ring is the viewer\'s gold on the dark keyline, in the widths the ring is given — the same on screen at every zoom', () => {
+test('the ring is the viewer\'s gold on the dark keyline, in the widths the ring is given — the same on screen at each of eight zooms and twenty-four shares of the wait —, square-ended, its arcs from the ring\'s top; it inks its own lines and no others, sets no opacity, no other way of laying paint and no filter, and makes no call on the context but its arcs and its dots', () => {
   // (the viewer's mark, palette.mjs: this gold, this keyline. A ring in the cream of the page's own ring round an own
   // host's base, or on a white line, is not the ring the owner was shown)
   assert.deepEqual([YOURS_MARK.gold, YOURS_MARK.key], ['#ffd24d', '#171006']);
   assert.deepEqual({ ...WAIT_RING }, { reach: 0.74, key: 5.6, gold: 3.4, track: 2.2, dash: 4 });
-  for (const zoom of [0.65, 1.1, 2]) {
-    const { arcs, g } = groundAt(zoom), [track, key, gold] = arcs;
-    assert.equal(arcs.length, 3);
-    assert.deepEqual([key.colour, gold.colour, track.colour], ['#171006', '#ffd24d', 'rgba(20,14,6,.5)'], `zoom ${zoom}`);
+  // (as it stands — motion reduced, effects off — and, with motion full, at the crest of a whole ring's beat, where
+  // its gold is its own colour: the beat is the next test's but one)
+  // (from the farthest view the ground's marks are drawn at — a hex radius of 22 screen px, zoom 0.5 — to the
+  // nearest, and through the whole of the wait: its first hundredths, every twentieth, its last thousandth, whole)
+  const crestAt = Math.PI / 2 / 2.6, shares = [0.005, 0.02, ...Array.from({ length: 19 }, (_, i) => +((i + 1) * 0.05).toFixed(2)), 0.99, 0.999, 1];
+  for (const zoom of [0.5, 0.55, 0.65, 0.8, 1.1, 1.6, 2, 2.2]) for (const share of shares) for (const [mode, t] of [['reduced', 0], ['off', 3.1], ['full', crestAt]]) {
+    const { arcs, dots, g } = groundAt(zoom, [HOST], waiting(share), { mode, t }), say = `zoom ${zoom}, share ${share}, motion ${mode}`;
+    const track = arcs.find(c => c.dashed) ?? null, solid = arcs.filter(c => !c.dashed), [key, gold] = solid;
+    assert.deepEqual([arcs.length, solid.length], share < 1 ? [3, 2] : [2, 2], `${say}: its track, dashed, and its two solid lines`);
+    assert.deepEqual([key.colour, gold.colour], ['#171006', '#ffd24d'], say);
     // (screen px: a width in the map's own space times the zoom)
-    assert.ok(near(key.width * zoom, 5.6) && near(gold.width * zoom, 3.4) && near(track.width * zoom, 2.2), `zoom ${zoom}: ${[key.width, gold.width, track.width].map(w => (w * zoom).toFixed(2))}`);
-    assert.deepEqual(track.dash.map(d => +(d * zoom).toFixed(9)), [4, 4], 'dashes of four screen px, four apart');
+    assert.ok(near(key.width * zoom, 5.6) && near(gold.width * zoom, 3.4), `${say}: ${[key.width, gold.width].map(w => (w * zoom).toFixed(2))}`);
     assert.deepEqual([key.dash, gold.dash], [[], []]);
+    if (track) {
+      assert.equal(track.colour, 'rgba(20,14,6,.5)', say);
+      assert.ok(near(track.width * zoom, 2.2), say);
+      assert.deepEqual(track.dash.map(d => +(d * zoom).toFixed(9)), [4, 4], 'dashes of four screen px, four apart');
+    }
+    // square ends: a dash of four px of a line 2.2 px wide stays a dash (with round ends the row nearly closes up),
+    // and what is over ends exactly where the filling has got to — its round end is the two dots below
+    for (const c of arcs) assert.deepEqual([c.cap, c.join], ['butt', 'round'], say);
     // its round end: the keyline's dot under the gold's, each as wide as its line
-    const dots = g.calls.filter(c => c.op === 'arc');
-    assert.deepEqual(dots.map(d => d.fill), ['#171006', '#ffd24d']);
-    assert.ok(near(dots[0].a[2] * zoom * 2, 5.6) && near(dots[1].a[2] * zoom * 2, 3.4));
-    // none of its lines is made fainter by an opacity (the track's own colour is what lets the ground through)
-    assert.ok(g.calls.every(c => c.alpha === 1));
+    assert.deepEqual(dots.map(d => d.fill), share < 1 ? ['#171006', '#ffd24d'] : [], say);
+    if (dots.length) assert.ok(near(dots[0].a[2] * zoom * 2, 5.6) && near(dots[1].a[2] * zoom * 2, 3.4));
+    // none of its lines is made fainter by an opacity (the track's own colour is what lets the ground through), none
+    // is laid under what is there or through a filter, and nothing else is set that could do the like
+    for (const i of g.inked) assert.deepEqual([i.alpha, i.composite, i.filter], [1, 'source-over', 'none'], say);
+    assert.deepEqual(setOf(g).filter(k => !['lineJoin', 'lineCap', 'lineDash', 'lineDashOffset', 'strokeStyle', 'lineWidth', 'fillStyle'].includes(k)), [], `${say}: of the canvas's look the painter sets its lines' and nothing more`);
+    // and it does not move, turn, stretch or clip the canvas: all of the ring is painted, where its numbers say
+    assert.deepEqual(movesOf(g).map(m => m.op), [], say);
+    // all it inks: what is to come — its track —, then what is over — its keyline and its gold, each with its end's
+    // dot while the ring still fills —, in those colours and no other: nothing is painted under the ring or over it
+    // with the ring's own kinds of call. Of calls on the context it makes its arcs and its dots and no other, and
+    // it sets nothing on the context's canvas (the list of what it sets, above, would name it)
+    assert.deepEqual(inksOf(g), share < 1 ? ['stroke rgba(20,14,6,.5)', 'stroke #171006', 'fill #171006', 'stroke #ffd24d', 'fill #ffd24d'] : ['stroke #171006', 'stroke #ffd24d'], say);
+    assert.deepEqual(callsOf(g).filter(op => !['arc', 'ellipse'].includes(op)), [], say);
+    // its arcs, at this zoom as at any: what is over from the ring's top with the clock to where the filling has
+    // got to; what is to come from the top against the clock back to there, its dashes unshifted
+    const end = TOP + WHOLE * share;
+    for (const c of solid) assert.ok(near(c.a[5], TOP) && near(c.a[6], end) && !c.a[7], `${say}: what is over, from the top`);
+    if (track) assert.ok(near(track.a[5], TOP + WHOLE) && near(track.a[6], end) && track.a[7] === true && track.offset === 0, `${say}: what is to come, from the top back to the filling's end`);
+    for (const d of dots) assert.ok(near(d.a[0], arcs[0].a[0] + Math.cos(end) * arcs[0].a[2]) && near(d.a[1], arcs[0].a[1] + Math.sin(end) * arcs[0].a[3]), `${say}: its end, on its line`);
   }
 });
 
-test('the dashes of what is to come keep their places while the ring fills: the track is drawn from the ring\'s top back to the filling\'s end', () => {
+test('the dashes of what is to come keep their places while the ring fills: the track is drawn from the ring\'s top back to the filling\'s end, its pattern unshifted whatever was left set', () => {
   // (a dash pattern is counted from where its path begins. Drawn FROM the filling's end, the whole row of dashes
   // crept round with the filling: the independent review of 2026-11-23, its fifth finding)
-  const tracks = [0, 0.1, 0.35, 0.6, 0.9, 0.999].map(share => ({ share, track: groundAt(1.1, [HOST], [{ ...WAITS[0], share }]).arcs.find(c => c.dashed) }));
-  for (const { share, track } of tracks) {
-    assert.ok(track, `share ${share}: there is something still to come`);
-    assert.ok(near(track.a[5], TOP + WHOLE), `share ${share}: its path — and with it its dashes — begins at the ring's top`);
-    assert.ok(near(track.a[6], TOP + WHOLE * share), `share ${share}: and ends where the filling has got to`);
-    assert.equal(track.a[7], true, `share ${share}: against the clock, the way the filling does not go`);
-    assert.equal(track.offset, 0, 'the pattern is not shifted');
-    assert.deepEqual(track.dash, tracks[0].track.dash, 'one pattern for every share');
+  // (`left`: an earlier painter of the same canvas left its own dashes shifted)
+  // (from the farthest view the ring is drawn at to the nearest: farther out than the page opens at — where a
+  // screen px is more than a world px — as nearer in. The re-check of 2026-11-23 had the dashes creep, and the
+  // track drawn from the filling's end, at zooms under 1 only: this test then looked at zoom 1.1 alone)
+  for (const zoom of [0.5, 0.65, 1.1, 2.2]) {
+    const tracks = [0, 0.1, 0.35, 0.6, 0.9, 0.999].map(share => ({ share, track: groundAt(zoom, [HOST], waiting(share), { left: { lineDashOffset: 5 } }).arcs.find(c => c.dashed) }));
+    for (const { share, track } of tracks) {
+      const say = `zoom ${zoom}, share ${share}`;
+      assert.ok(track, `${say}: there is something still to come`);
+      assert.ok(near(track.a[5], TOP + WHOLE), `${say}: its path — and with it its dashes — begins at the ring's top`);
+      assert.ok(near(track.a[6], TOP + WHOLE * share), `${say}: and ends where the filling has got to`);
+      assert.equal(track.a[7], true, `${say}: against the clock, the way the filling does not go`);
+      // (read as the line is stroked: a pattern shifted after its path was made is shifted all the same)
+      assert.equal(track.offset, 0, `${say}: the pattern is not shifted`);
+      assert.deepEqual(track.dash, tracks[0].track.dash, `${say}: one pattern for every share`);
+    }
+    // (with motion reduced, and whatever the effects' clock says: the same path, the same pattern)
+    const calm = groundAt(zoom, [HOST], WAITS, { t: 7.3, mode: 'reduced', left: { lineDashOffset: 5 } }).arcs.find(c => c.dashed), was = tracks.find(x => x.share === 0.6).track;
+    assert.deepEqual([calm.a, calm.dash, calm.offset], [was.a, was.dash, 0], `zoom ${zoom}`);
   }
-  // (with motion reduced, and whatever the effects' clock says: the same path)
-  const calm = groundAt(1.1, [HOST], WAITS, { t: 7.3, mode: 'reduced' }).arcs.find(c => c.dashed);
-  assert.deepEqual(calm.a, tracks.find(x => x.share === 0.6).track.a);
 });
 
-test('whole, the ring beats — by the tone of its gold, with motion full; with motion reduced, and while it still fills, it stands', () => {
-  // (living/paint.mjs: a whole ring's gold goes with sin(2.6 t) — its crest and its trough)
-  const crestAt = Math.PI / 2 / 2.6, troughAt = (3 * Math.PI) / 2 / 2.6;
-  const at = (share, t, mode) => { const { arcs, g } = groundAt(1.1, [HOST], [{ ...WAITS[0], share }], { t, mode }), solid = arcs.filter(c => !c.dashed); return { key: solid[0].colour, gold: solid[1].colour, opaque: g.calls.every(c => c.alpha === 1), lines: solid.length }; };
-  const crest = at(1, crestAt, 'full'), trough = at(1, troughAt, 'full');
-  assert.deepEqual([crest.lines, trough.lines], [2, 2]);
-  assert.equal(crest.gold, YOURS_MARK.gold, 'at its brightest it is the viewer\'s gold');
-  assert.equal(trough.gold, tone(YOURS_MARK.gold, -0.34), 'at its darkest, a third toward black');
-  assert.notEqual(crest.gold, trough.gold, 'it beats');
-  assert.deepEqual([crest.key, trough.key], [YOURS_MARK.key, YOURS_MARK.key], 'the keyline does not');
-  assert.ok(crest.opaque && trough.opaque, 'a change of tone, never of opacity: the ground does not show through a ring that beats');
-  for (const t of [0, crestAt, 1.3, troughAt]) {
-    assert.equal(at(1, t, 'reduced').gold, YOURS_MARK.gold, `motion reduced @${t.toFixed(2)}: it stands`);
-    assert.equal(at(0.6, t, 'full').gold, YOURS_MARK.gold, `still filling @${t.toFixed(2)}: it does not beat`);
-    assert.equal(at(0.999, t, 'full').gold, YOURS_MARK.gold);
+test('whole, the ring beats — by the tone of its gold alone, once in some two and a half seconds, with motion full; with motion reduced, with effects off, and while it still fills, it stands', () => {
+  // (living/paint.mjs waitBeat: a whole ring's gold is at its own colour when sin(2.6 t) is 1 and a third toward
+  // black when it is −1 — one beat in 2π / 2.6 ≈ 2.4 s)
+  // (at the usual view, round a host's figure; at the nearest; and from the farthest views, where the host is a flag
+  // — its token has no size — and the ring is some eleven screen px in radius: it beats there as anywhere)
+  const flag = { hosts: ['77'], x: 30, y: 40 };
+  for (const [zoom, tokens] of [[1.1, [HOST]], [2.2, [HOST]], [0.65, [flag]], [0.5, [flag]]]) {
+    const at = (share, t, mode) => { const { arcs, g, dots } = groundAt(zoom, tokens, waiting(share), { t, mode }), solid = arcs.filter(c => !c.dashed); return { key: solid[0], gold: solid[1], opaque: g.inked.every(i => i.alpha === 1), lines: solid.length, dots: dots.length }; };
+    const times = Array.from({ length: 301 }, (_, i) => i * 0.04), still = at(1, 0, 'reduced'), tones = [], say = t => `zoom ${zoom} @${t.toFixed(2)}`;
+    for (const t of times) {
+      const now = at(1, t, 'full'), beat = 0.5 + 0.5 * Math.sin(2.6 * t);
+      assert.equal(now.lines, 2, say(t));
+      assert.equal(now.gold.colour, tone(YOURS_MARK.gold, -0.34 * (1 - beat)), `${say(t)}: the gold's tone, between its own colour and a third toward black`);
+      tones.push(parseInt(now.gold.colour.slice(1, 3), 16));
+      // nothing else of it moves: not the keyline's colour, not a line's width, not the ring's size or place, not its opacity
+      assert.equal(now.key.colour, YOURS_MARK.key, `${say(t)}: the keyline does not beat`);
+      assert.ok(near(now.key.width * zoom, 5.6) && near(now.gold.width * zoom, 3.4), `${say(t)}: its lines are as wide as ever`);
+      assert.deepEqual([now.key.a, now.gold.a], [still.key.a, still.gold.a], `${say(t)}: it is as large as ever, and where it was`);
+      assert.ok(now.opaque, 'a change of tone, never of opacity: the ground does not show through a ring that beats');
+      // with motion reduced and with effects off it stands, whatever the clock says; so does a ring that still fills
+      for (const mode of ['reduced', 'off']) assert.equal(at(1, t, mode).gold?.colour, YOURS_MARK.gold, `motion ${mode}, ${say(t)}: it stands`);
+      for (const share of [0.6, 0.99, 0.999]) assert.equal(at(share, t, 'full').gold?.colour, YOURS_MARK.gold, `share ${share}, ${say(t)}: still filling, it does not beat`);
+    }
+    // its brightest is the viewer's gold, its darkest a third toward black
+    assert.deepEqual([Math.max(...tones), Math.min(...tones)], [0xff, parseInt(tone(YOURS_MARK.gold, -0.34).slice(1, 3), 16)]);
+    // slow: in these twelve seconds it comes to its brightest five times (a flicker would be there twenty-five times)
+    const crests = tones.filter((v, i) => v === 0xff && tones[i - 1] !== 0xff).length;
+    assert.equal(crests, 5, `zoom ${zoom}`);
   }
-  // (the page asks for the frames of a beat only for a ring that is recorded as whole — living/index.mjs, which no
-  // test loads: a whole ring is recorded as whole, a ring short of it as short of it)
-  const shareOf = share => groundAt(1.1, [HOST], [{ ...WAITS[0], share }]).drawn[0].share;
+  // (the page asks for the frames of a beat only for a ring that is recorded as whole — living/index.mjs; held by
+  // web-frontier-living-opening-board.test.mjs: a whole ring is recorded as whole, a ring short of it as short of it)
+  const shareOf = share => groundAt(1.1, [HOST], waiting(share)).drawn[0].share;
   assert.deepEqual([shareOf(1), shareOf(7), shareOf(0.999)], [1, 1, 0.999]);
 });
 
-test('only the viewer\'s own host that waits has the ring: another nation\'s host that has arrived, a seal, the viewer\'s own seal have none', () => {
+/** One actor of each kind the cast is made of but `pending` (living/actors.mjs castOf), each as that function makes it, on the board's tile 0. */
+const OTHERS = [
+  { id: 'seal:77', kind: 'seal', own: false, faction: 2, place: PLACE, troops: 900, arriveBell: 46, due: true },
+  { id: 'landed:77', kind: 'landed', own: false, faction: 2, place: PLACE, troops: 900, arriveBell: 46, earliest: 48, share: 0.6 },
+  { id: 'await:77', kind: 'await', own: true, faction: 0, place: PLACE, hexes: [], arriveBell: 46 },
+  { id: 'march:77', kind: 'march', own: true, faction: 0, unit: 0, troops: 300, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], share: 0.5, departBell: 45, arriveBell: 47 },
+  { id: 'forming:77', kind: 'forming', own: true, faction: 0, place: PLACE, unit: 0, troops: 300, fromBell: 47, turnsLeft: 1, share: 0.6 },
+  { id: 'build:0,0,0:0', kind: 'build', own: true, faction: 0, place: { p: 0, q: 0, site: 0, tile: 0 }, slot: 0, item: 0, queued: false, share: 0.5, stage: 2, worker: true, doneAt: 9e9 },
+  { id: 'reserve:0,0,0', kind: 'reserve', own: true, faction: 0, place: { p: 0, q: 0, site: 0, tile: 0 }, units: [{ unit: 0, n: 300 }], total: 300 },
+  { id: 'workshop:0,0,0', kind: 'workshop', own: true, faction: 0, place: { p: 0, q: 0, site: 0, tile: 0 }, copies: 1, bps: 10000, state: 'full', lacking: [], perHour: [], dormant: false },
+  { id: 'cart:9:1', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 200, 0], hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], k: 0, f: 0.5, marks: [] },
+  { id: 'threat:0,0,0', kind: 'threat', own: true, faction: 0, place: { p: 0, q: 0, site: 0, tile: 0 }, factions: [2], troops: 900, at: [{ x: 30, y: 40, faction: 2, troops: 900 }] },
+];
+
+test('of the kinds of actor the cast is made of, only the viewer\'s own host that waits has the ring of a wait: it lies on the ground; among the figures nothing of it is painted, and another nation\'s rings there are in that nation\'s colour', () => {
   // (a `pending` actor is made of the viewer's own march alone: living/actors.mjs, held by
-  // web-frontier-living-actors.test.mjs. Here: the ground's painter gives the ring to no other kind)
-  const place = { p: 0, q: 0, tile: 0 };
-  const others = [
-    { id: 'landed:77', kind: 'landed', own: false, faction: 2, place, troops: 900, arriveBell: 46, earliest: 48, share: 0.6 },
-    { id: 'seal:77', kind: 'seal', own: false, faction: 2, place, troops: 900, arriveBell: 46, due: true },
-    { id: 'await:77', kind: 'await', own: true, place, share: 0.6 },
-  ];
-  for (const a of others) {
-    const { n, drawn, arcs, g } = groundAt(1.1, [HOST], [a]);
-    assert.deepEqual([n, drawn.length, arcs.length], [0, 0, 0], `${a.kind}: nothing on the ground`);
-    assert.equal(g.calls.some(c => c.colour === YOURS_MARK.gold || c.fill === YOURS_MARK.gold), false, `${a.kind}: no gold`);
+  // web-frontier-living-actors.test.mjs. Here: the ground's painter gives the ring of a wait to an actor of no other
+  // kind — each kind is tried with one actor, on one tile —, and the figures' painter paints none.
+  // The kinds are read out of the cast's own source, so that a kind added there is not left out here unnoticed)
+  const kinds = [...new Set([...readFileSync(new URL('../../permutation-server/web/frontier/living/actors.mjs', import.meta.url), 'utf8').matchAll(/\bkind: '([a-z]+)'/g)].map(m => m[1]))].sort();
+  assert.deepEqual(kinds, [...OTHERS.map(a => a.kind), 'pending'].sort(), 'every kind the cast can hold is tried below');
+  // (how often something is painted in `colour`: a line stroked in it, or a shape filled with it)
+  const inks = (g, colour) => g.inked.filter(i => (i.op === 'stroke' ? i.colour : i.fill) === colour).length;
+  // (each kind as it stands above, and as it may also be: its wait whole, its wait not begun, a seal still on the
+  // road, a building that waits its turn, a stage of the turn's pipeline set on it — which only a host that waits
+  // has —, the viewer's own made another's and another's the viewer's — none of these makes it a host that waits)
+  const also = a => [a, { ...a, share: 1 }, { ...a, share: 0 }, { ...a, due: false }, { ...a, queued: true, worker: false }, { ...a, stage: 'resolving' }, { ...a, own: !a.own }];
+  for (const a of OTHERS.flatMap(also)) {
+    const { drawn: marks, g } = groundAt(1.1, [HOST], [a]), say = `${a.kind} ${JSON.stringify({ share: a.share, due: a.due, queued: a.queued, stage: a.stage, own: a.own })}`;
+    assert.deepEqual(marks.filter(d => d.part === 'wait'), [], `${say}: no ring of a wait on the ground`);
+    assert.equal(inks(g, YOURS_MARK.key), 0, `${say}: nothing in the wait ring's keyline`);
+    // (the viewer's gold is the wait ring's and the road's of the viewer's own caravan; no other kind has it on the ground)
+    if (!(a.kind === 'cart' && a.own)) assert.equal(inks(g, YOURS_MARK.gold), 0, `${say}: no gold`);
   }
-  // beside them the viewer's own waiting host: one ring, and it is that host's
-  const both = groundAt(1.1, [HOST], [...others, WAITS[0]]);
-  assert.deepEqual(both.drawn.map(d => [d.id, d.part]), [['pending:77', 'wait']]);
-  assert.equal(both.arcs.length, 3);
+  // beside all of them the viewer's own waiting host: one ring, and it is that host's
+  const all = groundAt(1.1, [HOST], [...OTHERS, WAITS[0]]);
+  assert.deepEqual(all.drawn.filter(d => d.part === 'wait').map(d => d.id), ['pending:77']);
+  assert.equal(inks(all.g, YOURS_MARK.key), 2, 'one keyline and its dot');
+  // the ground's marks lie in their order: a threat's toothed ring, the ring of a host that forms, the ring of a
+  // wait, a caravan's road (the yard of a reserve, which is first, is not recorded)
+  assert.deepEqual(all.drawn.map(d => d.part), ['threat', 'ring', 'wait', 'road']);
+  // among the figures (the `over` pass) nothing is drawn of a host that waits — its whole ring is on the ground —,
+  // and the ring round another nation's opened seal, and round its seal whose turn has come, is in that nation's
+  // colour: never the viewer's gold on the viewer's keyline
+  // (`mode`, `t`: the motion level and the effects' clock. With motion full a seal whose turn has come stirs — a
+  // slow breath of a few hundredths of its size, a shiver now and then —, and that is all the motion level changes
+  // of these figures: each is looked at as it stands and as it moves. The re-check of 2026-11-23 gave another
+  // nation's seal the viewer's gold, and laid an opened seal whole, with motion full only: these were then read
+  // with motion reduced alone)
+  const figures = (cast, more = {}, { mode = 'reduced', t = 0.4, zoom = 1.1 } = {}) => { const g = recorder(), marks = []; const n = paintStanding(g, { t, zoom, px: 1 / zoom, tiles: [], mode, view: { x: 0, y: 0 }, size: { width: 1440, height: 900 } }, cast, { standAt: () => null, drawn: marks, tokens: [], bell: 46, turnShare: 0.6, ...more }); return { g, marks, n }; };
+  const LOOKS = [{ mode: 'reduced', t: 0.4 }, { mode: 'off', t: 0.4 }, { mode: 'full', t: 0.4 }, { mode: 'full', t: 1.7 }, { mode: 'full', t: 3.3 }];
+  // (a host that waits, at every stage and share, where the map draws its figure — a token — and where it draws none)
+  for (const look of LOOKS) for (const tokens of [[], [HOST]]) for (const share of [0.6, 1]) for (const stage of UNRESOLVED) {
+    const alone = figures(waiting(share, { stage }), { tokens }, look);
+    assert.deepEqual([alone.n, alone.marks, alone.g.inked.length], [0, [], 0], `a host that waits (${stage}, share ${share}, ${tokens.length} token, motion ${look.mode}): nothing among the figures`);
+  }
+  // another nation's seals lie on a tile that is not the province's first (a seal placed by its province alone would
+  // lie elsewhere): the seal over the place its host left — on the road, and with its turn come —, and the opened
+  // seal on the tile its host arrived on — its wait running, and whole
+  const SPOT = { p: 1, q: 0, tile: 9 }, mid = placePoint(SPOT), k = 1 / 1.1;
+  const cases = [
+    ['seal', { due: true }, { x: mid.x, y: mid.y - RADIUS * PAINT.SEAL.lift, r: PAINT.SEAL.due / 2, ring: PAINT.SEAL.ring, halves: 0 }],
+    ['seal', { due: false }, { x: mid.x, y: mid.y - RADIUS * PAINT.SEAL.lift, r: PAINT.SEAL.rest / 2, ring: null, halves: 0 }],
+    ['landed', { share: 0.6 }, { x: mid.x, y: mid.y - RADIUS * PAINT.LANDED.lift, r: PAINT.LANDED.r, ring: PAINT.LANDED.ring, halves: 2 }],
+    ['landed', { share: 1 }, { x: mid.x, y: mid.y - RADIUS * PAINT.LANDED.lift, r: PAINT.LANDED.r, ring: PAINT.LANDED.ring, halves: 2 }],
+  ];
+  for (const look of LOOKS) for (const f of [0, 1, 2, 3, 4, 5]) for (const [kind, more, want] of cases) {
+    const { g, marks } = figures([{ ...OTHERS.find(a => a.kind === kind), place: SPOT, faction: f, ...more }], {}, look), say = `${kind} ${JSON.stringify(more)} of nation ${f}, motion ${look.mode} @${look.t}`;
+    // (only a seal whose turn has come stirs, and only with motion full: by 0.035 of its size as it breathes, and
+    // by 0.07 of its width as it shivers — living/paint.mjs)
+    const stirs = look.mode === 'full' && kind === 'seal' && more.due, breath = stirs ? 0.035 : 0, shiver = stirs ? 0.07 : 0;
+    assert.deepEqual(marks.map(d => [d.part, d.wax, +d.x.toFixed(6), +d.y.toFixed(6)]), [[kind, f, +want.x.toFixed(6), +want.y.toFixed(6)]], say);
+    // where it lies: the canvas is moved to that point first — the seal is laid about it —, and from there only as
+    // a seal is laid (its halves and its device, within its own size; upright but for the slant it was pressed with)
+    const [first, ...rest] = movesOf(g);
+    assert.ok(first?.op === 'translate' && near(first.a[0], want.x) && near(first.a[1], want.y), `${say}: laid on its own tile`);
+    for (const m of rest) assert.ok(m.op === 'translate' ? Math.hypot(m.a[0], m.a[1]) <= want.r * k * (1 + breath) : m.op === 'scale' ? Math.abs(m.a[0] - 1) <= shiver && m.a[1] === 1 : m.op === 'rotate' ? Math.abs(m.a[0]) <= SEAL_TURN : m.op === 'clip', `${say}: ${m.op} ${m.a}`);
+    // it makes no call on the context that a seal and its ring are not laid with, sets nothing of it — or on its
+    // canvas — but a seal's own, and its paint is laid plainly over what is there
+    assert.deepEqual([callsOf(g).filter(op => !SEAL_CALLS.includes(op)), laidOf(g), setOf(g).filter(s => !SEAL_SETS.includes(s))], [[], ['source-over none'], []], say);
+    // and it inks the seal — its shadow and its body, or both its halves — and, where it has one, its ring's three
+    // lines, and no more: nothing is painted over it or under it, and nothing with a square
+    assert.equal(g.inked.length, sealInks(want.halves > 0) + (want.ring ? 3 : 0), `${say}: ${inksOf(g).join(' | ')}`);
+    assert.equal(squaresOf(g), 0, say);
+    // a seal that is shut is whole; one that has been opened lies in its two halves — as it stands and as it moves
+    assert.equal(g.calls.filter(c => c.op === 'clip').length, want.halves, say);
+    // in its nation's wax, not clear, as large as it is said to be (its shadow is 1.02 of its radius across)
+    const wax = sealWax(f), bodies = g.inked.filter(i => i.op === 'fill' && Array.isArray(i.fill?.stops));
+    assert.ok(bodies.length >= 1 && bodies.every(b => b.fill.stops.join() === [wax.hi, wax.mid, wax.lo].join() && b.alpha === 1), `${say}: its nation's wax`);
+    const across = inkOf(g, 'ellipse', 'fill')[0]?.a[2] / 1.02 / (want.r * k);
+    assert.ok(stirs ? Math.abs(across - 1) <= breath + shiver + 0.01 : near(across, 1), `${say}: ${want.r} screen px in radius (${across})`);
+    // its ring, round the same point: the dashed track of the whole wait, then what is over — a dark line, and on
+    // it the nation's colour. A seal that is still on the road has none
+    const ring = inkOf(g, 'arc', 'stroke').filter(i => near(i.a[0], want.x) && near(i.a[1], want.y));
+    if (!want.ring) { assert.deepEqual(ring, [], `${say}: no ring`); assert.equal(inks(g, NATION_FILL[f]), 0, say); }
+    else {
+      assert.deepEqual(ring.map(i => [i.dashed, +(i.a[2] / k).toFixed(6)]), [[true, +(want.r * want.ring).toFixed(6)], [false, +(want.r * want.ring).toFixed(6)], [false, +(want.r * want.ring).toFixed(6)]], say);
+      assert.equal(ring[2].colour, NATION_FILL[f], `${say}: its ring is in its nation's colour`);
+      assert.ok(ring[1].width > ring[2].width && ring[2].alpha === 1);
+      // (in screen px: a track 2 wide in dashes of 3.5; what is over 2.6 of the nation's colour on a dark line of
+      // 4.6 — a hair of colour on that dark line is a dark ring, and whose seal it is cannot be told by it)
+      assert.deepEqual([ring.map(i => +(i.width / k).toFixed(6)), ring[0].dash.map(d => +(d / k).toFixed(6)), ring.map(i => i.alpha)], [[2, 4.6, 2.6], [3.5, 3.5], [1, 1, 1]], say);
+      assert.deepEqual([ring[0].colour, ring[1].colour], ['rgba(20,14,6,.42)', 'rgba(14,22,20,.6)'], say);
+      // (what is over: from the ring's top, with the clock, by the share of the wait that is over)
+      const over = kind === 'landed' ? more.share : 0.6;
+      for (const i of ring.slice(1)) assert.ok(near(i.a[3], TOP) && near(i.a[4], TOP + WHOLE * over) && !i.a[5], `${say}: ${over} of its wait is over`);
+    }
+    assert.deepEqual([inks(g, YOURS_MARK.gold), inks(g, YOURS_MARK.key)], [0, 0], `${say}: not the viewer's gold, not the viewer's keyline`);
+  }
+  // what the page keeps of a seal for its opening (living/index.mjs): the ground point UNDER it, and its size in screen px
+  const [lay] = figures([{ ...OTHERS[0], place: SPOT }]).marks;
+  assert.deepEqual([+lay.tx.toFixed(6), +lay.ty.toFixed(6), +lay.r.toFixed(6)], [+mid.x.toFixed(6), +mid.y.toFixed(6), PAINT.SEAL.due / 2]);
+  // an opened seal lies on the middle of its tile (the cases above) — and BESIDE it, by 0.46 of a hex radius, where
+  // the middle is taken: by a host the map draws there, by the viewer's own host that waits there, by the viewer's
+  // own arrived seal. Never under them
+  const landed = { ...OTHERS.find(a => a.kind === 'landed'), place: SPOT }, beside = { x: mid.x + RADIUS * PAINT.LANDED.aside, y: mid.y - RADIUS * PAINT.LANDED.lift };
+  const taken = [
+    ['a host the map draws on the tile', [landed], [{ hosts: ['9'], x: mid.x, y: mid.y, size: 29 }]],
+    ['the viewer\'s own host that waits on the tile', [landed, { ...WAITS[0], place: SPOT }], []],
+    ['the viewer\'s own arrived seal on the tile', [landed, { ...OTHERS.find(a => a.kind === 'await'), place: SPOT }], []],
+  ];
+  for (const [what, cast, tokens] of taken) {
+    const at = figures(cast, { tokens }).marks.find(d => d.part === 'landed');
+    assert.ok(at && near(at.x, beside.x) && near(at.y, beside.y), `${what}: the opened seal lies beside it (${at?.x - mid.x} px from the tile's middle)`);
+  }
+  assert.deepEqual({ ...PAINT.landedSpot(landed, k, [landed], []), tile: null }, { x: mid.x, y: mid.y - RADIUS * PAINT.LANDED.lift, r: PAINT.LANDED.r * k, tile: null, aside: false });
+  // from farther out too, down to the farthest view the figures are painted at — a hex radius of 22 screen px —,
+  // the seals are there; beyond it nothing of the cast is
+  for (const [zoom, there] of [[0.75, true], [0.6, true], [0.5, true], [0.45, false]]) {
+    const far = figures([{ ...OTHERS[0], place: SPOT }, landed], {}, { zoom });
+    assert.deepEqual([far.marks.map(d => d.part), far.g.inked.length > 0], [there ? ['seal', 'landed'] : [], there], `zoom ${zoom}`);
+  }
+  // the viewer's own seal that has arrived and is still shut: the ring round it is recorded as whole once its turn
+  // is over — the page asks the frames of its beat by that —, and by the turn's own share before
+  const own = OTHERS.find(a => a.kind === 'await');
+  assert.deepEqual(figures([own], { bell: 46, turnShare: 0.6 }).marks.map(d => [d.part, d.share]), [['await', 0.6]]);
+  assert.deepEqual(figures([own], { bell: 47, turnShare: 0.1 }).marks.map(d => [d.part, d.share]), [['await', 1]]);
+  // that ring lies round the middle of the tile the seal is on, in screen px: 19 in radius while it fills — a
+  // dashed track 2 wide, and what is over in the viewer's gold, 2.8, on a dark line of 4.8 —; whole it is 22.5 as it
+  // stands, and with motion full it beats between the two, its gold never fainter than a little over half
+  const at = placePoint(PLACE), awaitRing = (more, look) => inkOf(figures([own], more, look).g, 'arc', 'stroke');
+  for (const look of LOOKS) {
+    const filling = awaitRing({ bell: 46, turnShare: 0.6 }, look), whole = awaitRing({ bell: 47, turnShare: 0.1 }, look), say = `motion ${look.mode} @${look.t}`;
+    assert.deepEqual(filling.map(i => [+(i.a[2] / k).toFixed(6), +(i.width / k).toFixed(6), i.dashed]), [[PAINT.AWAIT.r, 2, true], [PAINT.AWAIT.r, 4.8, false], [PAINT.AWAIT.r, 2.8, false]], say);
+    assert.deepEqual([filling[2].colour, filling[2].alpha], [YOURS_MARK.gold, 1], say);
+    // (its lines and no more: a faint dark track in dashes of 3.5 px, a dark line, the gold on it — the map itself
+    // has the seal there, under its own marker)
+    for (const more of [{ bell: 46, turnShare: 0.6 }, { bell: 47, turnShare: 0.1 }]) assert.deepEqual(inksOf(figures([own], more, look).g), ['stroke rgba(20,14,6,.42)', 'stroke rgba(20,14,6,.55)', `stroke ${YOURS_MARK.gold}`], say);
+    assert.deepEqual([filling[0].dash.map(d => +(d / k).toFixed(6)), whole[0].dash.map(d => +(d / k).toFixed(6))], [[3.5, 3.5], [3.5, 3.5]], say);
+    assert.deepEqual(whole.map(i => [+(i.width / k).toFixed(6), i.dashed]), [[2, true], [4.8, false], [2.8, false]], say);
+    for (const i of [...filling, ...whole]) assert.ok(near(i.a[0], at.x) && near(i.a[1], at.y), `${say}: round the middle of its tile`);
+    const r = whole[2].a[2] / k, a = whole[2].alpha;
+    if (look.mode === 'full') assert.ok(r >= PAINT.AWAIT.r - 1e-9 && r <= PAINT.AWAIT.r + PAINT.AWAIT.swell + 1e-9 && a >= 0.55 && a <= 1, `${say}: it beats within its swell (${r} px, ${a})`);
+    else assert.ok(near(r, PAINT.AWAIT.r + PAINT.AWAIT.swell) && a === 1, `${say}: whole, it stands at its full swell (${r} px)`);
+    assert.equal(whole[2].colour, YOURS_MARK.gold, say);
+  }
+  // whole, with motion full, it swells and draws in slowly — once in under two seconds: in twelve seconds it turns
+  // about thirteen times (a flicker, ten times as fast, would turn over a hundred times)
+  const sizes = Array.from({ length: 601 }, (_, i) => awaitRing({ bell: 47, turnShare: 0.1 }, { mode: 'full', t: i * 0.02 })[2].a[2]);
+  const turns = sizes.filter((v, i) => i > 0 && i < 600 && (v - sizes[i - 1]) * (sizes[i + 1] - v) < 0).length;
+  assert.ok(turns >= 12 && turns <= 14, `it turns ${turns} times in twelve seconds`);
+});
+
+test('the line beside an opened seal and the line under the viewer\'s own host that waits are told the turn now: the earliest turn is said while it is ahead, and no longer once it has come', () => {
+  // (living/paint.mjs tagsOf, the lines the page writes beside the cast: the turn now is handed on to each line's
+  // words. The re-check of 2026-11-23 handed these two no turn: they then go on saying 「ターン 49 以降に決着」 in turn
+  // 49 and after it — a promise of what is already due)
+  const landed = { ...OTHERS.find(a => a.kind === 'landed'), place: { p: 1, q: 0, tile: 9 }, troops: 900000, earliest: 49 };
+  const mine = { ...WAITS[0], earliest: 49 };
+  const lines = bell => Object.fromEntries(PAINT.tagsOf([landed, mine], { zoom: 1.1, tokens: [HOST], bell }).map(t => [t.id, t.text]));
+  assert.deepEqual(lines(47), { 'landed:77': 'シンダー 900 · ターン 49 以降に決着', 'pending:77': 'ターン 49 以降に決着' });
+  assert.deepEqual(lines(48), { 'landed:77': 'シンダー 900 · ターン 49 以降に決着', 'pending:77': 'ターン 49 以降に決着' });
+  for (const bell of [49, 50]) assert.deepEqual(lines(bell), { 'landed:77': 'シンダー 900 · 決着待ち', 'pending:77': 'ほかの開封待ち' }, `turn ${bell}`);
+  // (and where each is asked to stand, in world px, and how large it is written, in screen px: the opened seal's
+  // line over the top of its seal's ring — the seal lies over the middle of its tile, lifted by 0.08 of a hex
+  // radius —, at 11 px; the host's line under the host, below the ring of its wait, at 10.5 px)
+  const p = placePoint(landed.place), k = 1 / 1.1, reach = PAINT.LANDED.r * k * PAINT.LANDED.ring;
+  const tags = PAINT.tagsOf([landed, mine], { zoom: 1.1, tokens: [HOST], bell: 47 });
+  const over = tags.find(t => t.id === 'landed:77'), under = tags.find(t => t.id === 'pending:77');
+  assert.ok(near(over.x, p.x) && near(over.y, p.y - RADIUS * PAINT.LANDED.lift - reach) && over.place === 'above', 'over its opened seal');
+  assert.ok(near(under.x, HOST.x) && near(under.y, Math.max(HOST.y + RADIUS * 0.3, HOST.y + RADIUS * 0.02 + HOST.size * WAIT_RING.reach * FLATTEN)) && under.place === 'below', 'under its host, below its ring');
+  assert.deepEqual([over.size, under.size], [11, 10.5]);
+  // (where a host stands on the middle of that tile the opened seal lies beside it, by 0.46 of a hex radius, and
+  // its line beside the seal's ring on the outer side, six screen px off — not over the host)
+  const [aside] = PAINT.tagsOf([landed], { zoom: 1.1, tokens: [{ hosts: ['9'], x: p.x, y: p.y, size: 29 }], bell: 47 });
+  assert.ok(near(aside.x, p.x + RADIUS * PAINT.LANDED.aside + reach + 6 * k) && near(aside.y, p.y - RADIUS * PAINT.LANDED.lift) && aside.side === 1, `beside its seal, which lies beside the host (${aside.x - p.x} px from the tile's middle)`);
 });
 
 test('from farther out, where hosts are flags, the ring is still on the ground and whole — under the flag, not across it', () => {
@@ -305,15 +937,22 @@ test('from farther out, where hosts are flags, the ring is still on the ground a
   // tokens no size. For one day the ring's near half was painted on that canvas after the flags: it crossed the
   // host's own troop count — the review of 2026-11-22, its first finding)
   const flag = { hosts: ['77'], x: 30, y: 40 };
-  const { drawn, arcs } = groundAt(0.65, [flag]);
-  assert.deepEqual(drawn.map(d => d.part), ['wait']);
+  const { drawn: marks, arcs } = groundAt(0.65, [flag]);
+  assert.deepEqual(marks.map(d => d.part), ['wait']);
   assert.equal(arcs.length, 3);
+  // as large as round a host of the usual size (0.66 of a hex radius), in the same lines
+  for (const c of arcs) assert.ok(near(c.a[2], RADIUS * 0.66 * WAIT_RING.reach) && near(c.a[3], RADIUS * 0.66 * WAIT_RING.reach * FLATTEN) && near(c.a[0], 30) && near(c.a[1], 40 + RADIUS * 0.02));
+  assert.deepEqual(arcs.map(c => +(c.width * 0.65).toFixed(9)), [2.2, 5.6, 3.4]);
   // nothing in the painters paints a part of the ring anywhere else
   assert.equal(PAINT.paintWaitFront, undefined);
   assert.deepEqual(Object.keys(PAINT).filter(k => /wait.*front|front.*wait/i.test(k)), []);
   // and a host that is not in the picture has no ring — by the one test, for the whole ring
   const away = groundAt(1.1, [{ ...HOST, x: 5000, y: 5000 }]);
   assert.deepEqual([away.n, away.drawn.length, away.arcs.length], [0, 0, 0]);
+  // (farther out than the farthest view the ground's marks are drawn at — a hex radius under 22 screen px —, nothing
+  // is: living/paint.mjs, PEOPLE_MIN_R. At that view itself, zoom 0.5, the ring is there)
+  assert.equal(groundAt(0.45, [flag]).n, 0);
+  assert.deepEqual([groundAt(0.5, [flag]).n, groundAt(0.5, [flag]).arcs.length], [1, 3]);
 });
 
 test('in English the earliest turn is of what is still to come: "Resolves turn N or later", never "Resolved"', () => {

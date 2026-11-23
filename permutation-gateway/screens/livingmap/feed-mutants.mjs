@@ -270,16 +270,34 @@ const EQUIVALENT = [
   ['arrivedQuiet(name, was.bell) });\n', 'as above'],
 ];
 
+/** The runs that are on, each by the function that stops it: none is left behind when this tool is ended from outside by a signal it can hear (for the others, run-group.mjs). */
+const RUNNING = new Set();
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGALRM', 'SIGQUIT']) process.on(signal, () => { for (const stop of RUNNING) stop(); process.exit(130); });
+process.on('exit', () => { for (const stop of RUNNING) stop(); });
+
 function run(env) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, ['--import', './permutation-gateway/screens/codex/no-key-node.mjs', '--import', path.join(here, 'feed-mutants-hook.mjs'), '--test', ...TESTS], { cwd: root, env });
+    // (the runner starts another process for each test file, and stopping the runner alone left those running. Until
+    // 2026-11-23 it was stopped alone: each rewrite that never returned left its two test processes spinning with no
+    // parent, and 35 of them were found on this machine a day later. The runner is started through run-group.mjs,
+    // `detached`: that one leads a process group of its own with the runner and the test processes in it, and the
+    // whole group is stopped — by this tool after a minute and when the run has ended, and by run-group.mjs itself
+    // when this tool, whose process id it is given, is gone: what can still be left then is said in that file's head)
+    const GUARD = './permutation-gateway/screens/codex/no-key-node.mjs';
+    const child = spawn(process.execPath, ['--import', GUARD, path.join(here, 'run-group.mjs'), '65', String(process.pid), process.execPath, '--import', GUARD, '--import', path.join(here, 'feed-mutants-hook.mjs'), '--test', ...TESTS], { cwd: root, env, detached: true });
+    const stopGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the group has ended */ } };
+    RUNNING.add(stopGroup);
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
-    // (a rewrite that never returns — a loop that does not end — is caught: the tests do not pass)
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
+    // (a rewrite that never returns — a loop that does not end — is stopped after a minute and counted as CAUGHT
+    // here: its tests do not pass. The newer tool of this folder, unseal-mutants.mjs, calls the same case NO VERDICT:
+    // a run that was stopped says nothing of what the tests hold)
+    const timer = setTimeout(stopGroup, 60000);
     child.on('close', () => {
       clearTimeout(timer);
+      stopGroup();
+      RUNNING.delete(stopGroup);
       // (`unread`: the rewritten file is no program — it does not parse —, so no test ran against it)
       resolve({ pass: Number(/^# pass (\d+)/m.exec(out)?.[1] ?? -1), fail: Number(/^# fail (\d+)/m.exec(out)?.[1] ?? -1),
         failed: [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map(m => m[1]), broken: /feed-mutants: [^\n]*/.exec(out)?.[0] ?? null, unread: /SyntaxError/.test(out) });
