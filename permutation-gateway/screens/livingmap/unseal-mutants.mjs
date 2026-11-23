@@ -11,8 +11,9 @@
 // them, T08, was kept in NOT_HELD until the fifth round), the one its fourth look wrote (it passed then), and —
 // the fifth round, late on 2026-11-23 — 48 the implementer wrote for what that fourth look said no test read (the
 // boxes of the other figures, a line that has to stand away with its thin line, how high a line hangs), the 59
-// another reviewer wrote after those (58 of them passed all four files then), and the 20 its re-check wrote after
-// the tests had been mended for the 59 (all 20 passed then):
+// another reviewer wrote after those (58 of them passed all four files then), the 20 its re-check wrote after
+// the tests had been mended for the 59 (all 20 passed then), and — 2026-11-24, with the mending of the page's
+// defect that reviewer had found — nine the implementer wrote for the lines of that mending:
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -55,7 +56,9 @@
 // last, 58 of 59, and 20 of 20 when it looked again at the mending: it looked where none had looked before).
 // And it is a list of rewrites of the tests' SUBJECT: it does not find a defect the page has as it stands. The
 // fifth round's check found one by reading and by a run of its own — a host that marches a second time in one
-// page has no opening played (UNSEAL.ja.md chapter 12, number 28) —, which no rewrite here is.
+// page had no opening played (UNSEAL.ja.md chapter 12, number 28) —, which no rewrite here was. It was mended on
+// 2026-11-24 (UNSEAL.ja.md 6-13), and nine rewrites of the lines that mending wrote are at the end of the list —
+// the implementer's own; [Y01] is the defect itself, put back.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -109,6 +112,9 @@ const W_OPENED = 'return { ...d, ...waitOf(Number(d.arriveBell)), standing: show
 // viewer's sight of the place a host left)
 const X_EACH = "for (const x of fs.chronicle ?? []) { const r = x?.record ?? x; if (r?.name !== 'REVEAL') continue; const h = tileHex(Number(r.p), Number(r.q), Number(r.tile)), c = h ? project(h.q, h.r) : null;";
 const X_ROAD = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, false));', X_DUE = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, true));';
+// (the mending of 2026-11-24 — what the page remembers of an opening is the march, not the host: the lines it wrote)
+const SEAL_LAY = 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r, bell: Number(sealWas.get(d.id)?.arriveBell) });';
+const Y_ONCE = 'once = `${k}|${Number(d.arriveBell)}`;', Y_SPOT = 'spot = lay && lay.bell === o.bell ? lay : null,';
 const MUTANTS = [
   // ---- the ring's colour
   ['colour', PA, 'the ring is cream (the page\'s own ring round an own host\'s base), not the viewer\'s gold', GOLD, "tone('#f3d58a', -0.34 * (1 - beat))"],
@@ -289,7 +295,7 @@ const MUTANTS = [
   ['board', IX, 'the line names the place the host LEFT as the place it arrived at', 'const what = o.to ? tileWhat(fs, o.to.p, o.to.q, o.to.tile) : null;', 'const what = o.to ? tileWhat(fs, o.from.p, o.from.q, o.from.tile) : null;'],
   ['board', IX, 'what was open at the first look after the page opened is played as news', "if (!openingsPrimed) { openingsPrimed = true; for (const o of fresh) note({ kind: 'opening', host: o.host, bell: o.bell, played: false, by: 'open at the first look' }); return; }", 'openingsPrimed = true;'],
   ['board', IX, 'once a turn has ever begun every opening waits the band\'s whole time, however long ago the band went', 'const wait = Math.max(0, TOLL_CLEAR - (wall() - tolledAt) / 1000);', 'const wait = Number.isFinite(tolledAt) ? TOLL_CLEAR : 0;'],
-  ['board', IX, 'the opening is not told how large the seal lay (its piece begins at 10 px, whatever lay there)', 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r });', 'sealAt.set(d.id, { x: d.tx, y: d.ty });'],
+  ['board', IX, 'the opening is not told how large the seal lay (its piece begins at 10 px, whatever lay there)', SEAL_LAY, 'sealAt.set(d.id, { x: d.tx, y: d.ty, bell: Number(sealWas.get(d.id)?.arriveBell) });'],
   ['board', IX, 'the SECOND seal of one read is not held (it is gone at once, and one breaks out of nothing after)', 'until: t0 + did.goes * 1000 });', 'until: t0 + (i ? -1 : did.goes * 1000) });'],
   ['board', IX, 'the page\'s reader `evidence` says the cast as it was made, not as it is shown', 'evidence: () => evidenceOf(showing()),', 'evidence: () => evidenceOf(cast),'],
   ['board', IX, 'an opening read at any later time is played (no "read late")', '(o.bell === facts.bell - 1 && facts.turnShare < 0.5)', '(o.bell <= facts.bell - 1)'],
@@ -328,7 +334,7 @@ const MUTANTS = [
   ['line', PA, 'the line under the viewer\'s own waiting host never learns the turn now [N28]', 'const ring = waitRingOf(a, tokens), text = pendingText(a, bell);', 'const ring = waitRingOf(a, tokens), text = pendingText(a, null);'],
   // ---- the second seal, the piece's first size
   ['board', IX, 'the second seal of one read is taken off when the FIRST breaks [N72]', 'until: t0 + did.goes * 1000 });', 'until: t0 + (did.goes - i * OPENING.gap) * 1000 });'],
-  ['board', IX, 'where and how large a seal lay is kept from the FIRST picture of it (not as it lay last: a seal grows when its turn comes) [N33]', 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r });', 'if (!sealAt.has(d.id)) sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r });'],
+  ['board', IX, 'where and how large a seal lay is kept from the FIRST picture of it (not as it lay last: a seal grows when its turn comes) [N33]', SEAL_LAY, `if (!sealAt.has(d.id)) ${SEAL_LAY}`],
   ['line', MO, 'an opening that waits (the band stands, or another seal breaks first) begins its piece at 10 px, whatever lay there [N34]', 'r0: spot?.r > 0 ? spot.r : OPENING.size / 4, delay, seed', 'r0: spot?.r > 0 && !(delay > 0) ? spot.r : OPENING.size / 4, delay, seed'],
   // ---- sizes that were not numbers held
   ['own', PA, 'the nation\'s colour of the ring round an opened seal is a hair (0.3 px) on its dark line [N35]', '\n      ctx.strokeStyle = colour; ctx.lineWidth = 2.6 * k;', '\n      ctx.strokeStyle = colour; ctx.lineWidth = 0.3 * k;'],
@@ -533,6 +539,20 @@ const MUTANTS = [
   ['line', MO, 'the seal that breaks stays in one piece for six tenths of a second after its break — its halves together —, then they jump apart, half faded [X18]', 'split: outCubic(span(u, 0, 0.6)), alpha:', 'split: Math.max(0.002, span(u, 0.59, 0.6)), alpha:'],
   ['line', MO, 'the wax flies ten times as hard when the seal breaks (power 7): shards across the tiles about it [X19]', 'delay: delay + OPENING.break, power: 0.7, up: 0.6', 'delay: delay + OPENING.break, power: 7, up: 0.6'],
   ['own', SE, 'the sigil pressed in every seal is a speck (0.04 of the seal, not 0.36): whose seal it is can be told by its colour alone [X20]', 'const rs = r * 0.36;', 'const rs = r * 0.04;'],
+  // ================ the mending of 2026-11-24 (the owner's answer to the page's defect the fifth round's check
+  // found: a host that marches again while the page is open is opened again). The implementer's rewrites of the
+  // lines that mending wrote — [Y01] and [Y07] are those lines as they were
+  // ---- the rule (living/actors.mjs, in the key-free CI job): what is told once is a march
+  ['again', AC, 'what is remembered of an opening is the HOST again, not the march: a host that marches a second time while the page is open has no opening played — the defect itself, as the page had it until 2026-11-24 [Y01]', Y_ONCE, 'once = k;'],
+  ['again', AC, 'nothing is remembered of what was told: every look tells every open seal again [Y02]', 'seen.add(once);', ''],
+  ['again', AC, 'what is remembered is the TURN alone: of two hosts whose seals are opened in one turn only the first is told [Y03]', Y_ONCE, 'once = `${Number(d.arriveBell)}`;'],
+  ['again', AC, 'what is remembered is the host and the turn its record is READ in: a march is news again in each turn its record stays in the list [Y04]', Y_ONCE, 'once = `${k}|${facts.bell}`;'],
+  ['again', AC, 'a march is remembered only once it is TOLD: one whose seal left from a place out of sight is news when that place comes into sight [Y05]', 'seen.add(once);\n    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', 'if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;\n    seen.add(once);'],
+  // ---- the page (living/index.mjs): its memory of what was told, and of where a seal lay
+  ['again', IX, 'the page hands the rule a fresh memory at every look: every open seal is news with every look [Y06]', 'const fresh = newOpenings(facts, { seen: openedSeen });', 'const fresh = newOpenings(facts, { seen: new Set() });'],
+  ['again', IX, 'where a seal lay is remembered by its HOST alone: a seal that is opened without having been drawn breaks where the seal of an earlier march of its host was last drawn — the line as it was until 2026-11-24 [Y07]', Y_SPOT, 'spot = lay,'],
+  ['again', IX, 'where a seal lay is asked for by the turn its opening is READ in, not the turn its march arrived in: no seal breaks from the size it lay at [Y08]', Y_SPOT, 'spot = lay && lay.bell === facts.bell ? lay : null,'],
+  ['again', IX, 'the turn of a seal\'s march is not kept with the place it lay: no seal is known to have lain anywhere, and none breaks from the size it lay at [Y09]', SEAL_LAY, 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r });'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

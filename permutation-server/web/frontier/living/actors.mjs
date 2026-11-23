@@ -246,11 +246,17 @@ export function dueSeals(chronicle, bell, { factionOf = () => null, back = 2 } =
 
 /**
  * Seals that have just been opened: `[{host, faction, troops, from: {p, q, tile}, to: {p, q, tile} | null, bell}]` of
- * the marches in `facts.due` whose REVEAL record has been read (`opened`) and whose host is not in `seen` (a Set of
- * host ids, which is added to — an opening is news once). Only a seal the viewer could see is told: one that left
- * from a place out of sight is not (`facts.sight`), and the viewer's own (`facts.marches`, `facts.hosts`) is the
- * board's to tell. `to` — the tile the host arrived on, as its REVEAL record names it — is given only where the
- * viewer sees that tile: of a host that arrived out of sight nothing is said but that its seal is open.
+ * the marches in `facts.due` whose REVEAL record has been read (`opened`) and that are not in `seen` — a Set this
+ * function keeps and adds to: one entry a march it has found open, the host AND the turn it arrived in. An opening
+ * is news once a MARCH: a host that marches again is sealed again, and the opening of that seal is news again.
+ * (Until 2026-11-24 the entry was the host alone, and of a host that marched a second time while the page stayed
+ * open nothing was told — living/index.mjs played no opening: the seal went, and the opened seal was on its tile at
+ * once. The fifth check of the tests found it, 2026-11-23; on the sample world's page, whose neighbours march
+ * again some thirty turns on, it was seen the next morning.) Only a seal the viewer could see is told: one that
+ * left from a place out of sight is not (`facts.sight`) — nor later, when that place has come into sight —, and
+ * the viewer's own (`facts.marches`, `facts.hosts`) is the board's to tell. `to` — the tile the host arrived on, as
+ * its REVEAL record names it — is given only where the viewer sees that tile: of a host that arrived out of sight
+ * nothing is said but that its seal is open.
  * The fields of an opening are these and no other (OPENING_FIELDS: a test holds the list).
  */
 export const OPENING_FIELDS = Object.freeze(['host', 'faction', 'troops', 'from', 'to', 'bell', 'evidence']);
@@ -259,9 +265,9 @@ export function newOpenings(facts = {}, { seen = new Set() } = {}) {
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
   const out = [];
   for (const d of facts.due ?? []) {
-    const k = String(d.host), o = d.opened;
-    if (!o || seen.has(k)) continue;
-    seen.add(k);
+    const k = String(d.host), o = d.opened, once = `${k}|${Number(d.arriveBell)}`;
+    if (!o || seen.has(once)) continue;
+    seen.add(once);
     if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;
     const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;
     out.push({ host: k, faction: d.faction ?? null, troops: d.troops ?? 0, from: { p: d.p, q: d.q, tile: d.tile }, to: there ? { p: o.p, q: o.q, tile: o.tile } : null, bell: Number(d.arriveBell),

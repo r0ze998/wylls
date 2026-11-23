@@ -231,6 +231,14 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // `lands`: the first a moment into the piece that breaks the seal; the second when the ring opens on the tile —
   // as the spark gets there, or, where no spark is drawn, as the seal breaks. With effects off there is neither
   // piece nor ring, and the two holds end at one moment: the seal that lay goes as the opened one is shown)
+  // (what is remembered from one march of a host to its next. `openedSeen`: the marches whose opening has been
+  // read — living/actors.mjs newOpenings keeps one entry a MARCH, a host and the turn it arrived in; kept by host
+  // alone, until 2026-11-24, a host that marched again while the page stayed open had no opening played. `sealAt`:
+  // where each seal lay in the last picture that drew it, WITH the turn that seal's march arrives in — a seal
+  // breaks where it lay, and a host's next seal may lie somewhere else: one that is opened without having been
+  // drawn — the page was at a far view while it lay, for one — breaks over the middle of the place its own march
+  // left, not where the seal of an earlier march of that host was last drawn. `held` and `landing` end by the
+  // clock, seconds after the opening they belong to is read, and `sealWas` is made anew with every cast)
   const openedSeen = new Set(), sealAt = new Map(), held = new Map(), sealWas = new Map(), landing = new Map();
   let openingsPrimed = false, tolledAt = -Infinity, traceOn = true;
   try { traceOn = new URLSearchParams(globalThis.location?.search ?? '').get('trace') !== '0'; } catch { traceOn = true; }
@@ -245,8 +253,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     fresh.forEach((o, i) => {
       // (its own turn, or the first part of the next: the round that ended its turn opened it)
       const late = !(o.bell === facts.bell || (o.bell === facts.bell - 1 && facts.turnShare < 0.5));
-      // (it breaks where it lay in the last picture, from the size it lay at: two seals of one place lie side by side)
-      const id = `seal:${o.host}`, spot = sealAt.get(id) ?? null, was = sealWas.get(id) ?? null, delay = wait + i * OPENING.gap;
+      // (it breaks where it lay in the last picture, from the size it lay at: two seals of one place lie side by side.
+      // Where the SEAL OF THIS MARCH lay: what is kept of a seal of an earlier march of the host is not its place)
+      const id = `seal:${o.host}`, lay = sealAt.get(id) ?? null, spot = lay && lay.bell === o.bell ? lay : null, was = sealWas.get(id) ?? null, delay = wait + i * OPENING.gap;
       sealAt.delete(id);
       // (where it arrived, by the name the page has for that tile — a village's name, a camp, the land — and only
       // where the viewer sees that tile: `o.to` is there only then, living/actors.mjs newOpenings)
@@ -374,8 +383,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // very frame, not of the cast's last making)
       const turn = turnNow(fs);
       const n = paintStanding(ctx, st, showing(), { standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, tokens: map.art?.tokens ?? [], bell: turn?.bell ?? null, turnShare: turn?.turnShare ?? 0 });
-      // (where each seal of another nation lay in this picture: one that is opened breaks there)
-      for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) { sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r }); if (sealAt.size > 64) sealAt.delete(sealAt.keys().next().value); }
+      // (where each seal of another nation lay in this picture, and the turn its march arrives in — the cast's last
+      // making says that of every seal this picture draws but the held ones: one that is opened breaks there)
+      for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) { sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r, bell: Number(sealWas.get(d.id)?.arriveBell) }); if (sealAt.size > 64) sealAt.delete(sealAt.keys().next().value); }
       // (a ring that fills and a figure that steps both want frames; with motion reduced neither moves. The ring of
       // a host that waits for its turn to be resolved fills by the second — the tags' own frame a second shows it —
       // and wants frames only once it is whole and beats. A seal that stirs asks for none: it moves with the frames
