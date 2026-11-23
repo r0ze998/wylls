@@ -360,23 +360,29 @@ export function waitRingOf(actor, tokens = []) {
 const waitBeat = (ring, st) => (ring.share >= 1 && st.mode === 'full' ? 0.5 + 0.5 * Math.sin(st.t * 2.6) : 1);
 /**
  * The ring of a wait, on the ground (living/rings.mjs ringArcs). What is still to come: a dashed dark track, as
- * round the other rings of a wait — it lets half of the ground through. What is over: the viewer's own gold on a
- * dark keyline (palette.mjs YOURS_MARK; living/rings.mjs WAIT_RING says why without that mark's ivory core), with
- * a round end where the filling has got to; neither lets the ground through, and the beat of a whole ring is a
- * change of its gold's tone, not of its opacity.
+ * round the other rings of a wait — it lets half of the ground through. Its dashes keep their places: the track
+ * is drawn from the ring's top back to where the filling has got to, so the filling comes up to a dash and takes
+ * it. What is over: the viewer's own gold on a dark keyline (palette.mjs YOURS_MARK; living/rings.mjs WAIT_RING
+ * says why without that mark's ivory core), with a round end where the filling has got to; neither lets the
+ * ground through, and the beat of a whole ring is a change of its gold's tone, not of its opacity.
  * (Until 2026-11-22: one pale line in the cream of the page's own ring round an own host's base — the independent
  * review of 2026-11-21, its fifth point. For a day after that its near half was painted after the figures, on the
- * canvas of the map's words: living/rings.mjs says what came of it.)
+ * canvas of the map's words: living/rings.mjs says what came of it. Until 2026-11-23 the track was drawn FROM the
+ * filling's end, and the whole row of dashes crept round with the filling — a tenth of a screen px a second by the
+ * world's clock, two by the sample world's —: the independent review of that day, its fifth finding.)
  */
 function strokeWait(ctx, ring, k, beat = 1) {
   const arcs = ringArcs(ring.share);
-  const arc = ([a0, a1]) => { ctx.beginPath(); ctx.ellipse?.(ring.cx, ring.cy, ring.rx, ring.ry, 0, a0, a1); ctx.stroke(); };
+  // (`back`: from the arc's end to its beginning, against the clock)
+  const arc = ([a0, a1], back = false) => { ctx.beginPath(); ctx.ellipse?.(ring.cx, ring.cy, ring.rx, ring.ry, 0, back ? a1 : a0, back ? a0 : a1, back); ctx.stroke(); };
   ctx.save();
   ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
   if (arcs.track) {
     ctx.setLineDash?.([WAIT_RING.dash * k, WAIT_RING.dash * k]);
+    ctx.lineDashOffset = 0;
     ctx.strokeStyle = 'rgba(20,14,6,.5)'; ctx.lineWidth = WAIT_RING.track * k;
-    arc(arcs.track);
+    // (from the top, where the dashes begin, back to the filling's end)
+    arc(arcs.track, true);
     ctx.setLineDash?.([]);
   }
   if (arcs.done) for (const [colour, w] of [[YOURS.key, WAIT_RING.key], [tone(YOURS.gold, -0.34 * (1 - beat)), WAIT_RING.gold]]) {
@@ -390,9 +396,12 @@ function strokeWait(ctx, ring, k, beat = 1) {
 
 /**
  * What lies on the ground under the cast's figures, in the map's world space (the effects engine's `ground` pass:
- * under everything that stands): the ring of a host that is forming, which fills through the turn before it stands;
- * the ring of a host that waits. `tokens`: the map's own host tokens of this frame (`map.art.tokens`: where the
- * host's figure stands). Returns how many marks were drawn.
+ * under everything that stands), five kinds of mark, laid in this order: the trodden yard a village's reserve
+ * stands in; the toothed ring of a threat at the viewer's gates, under each of its hosts; the ring of a host that
+ * is forming, which fills through the turn before it stands; the ring of the viewer's own host that waits; a
+ * caravan's road. `tokens`: the map's own host tokens of this frame (`map.art.tokens`: where the host's figure
+ * stands). Returns a count: one a threat (whether or not a host of it is in the picture), and one a forming host,
+ * a waiting host and a caravan's road that is in the picture; the yards are not counted.
  */
 export function paintGroundMarks(ctx, st, cast, { tokens = [], drawn = null } = {}) {
   if (RADIUS * st.zoom < PEOPLE_MIN_R) return 0;

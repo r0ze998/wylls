@@ -74,8 +74,6 @@ export const LIVING_FRAME_MS = 50;
 export const CAST_EVERY_MS = 200;
 /** From afar a moving mark is drawn again this often, ms. */
 export const FAR_FRAME_MS = 500;
-/** A seal that has been opened lies this long into its own break (the page's piece, which starts with the seal whole), ms. */
-export const HELD_OVER_MS = 70;
 /** A tag moved farther than this from where it belongs (screen px beyond its own gap) is tied to it by a line. */
 export const LEADER_FROM = 12;
 /** A line that yields is left out when it would have to stand farther than this from where it belongs (screen px). */
@@ -224,10 +222,13 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // `?trace=0`: without the spark that goes to the tile the host arrived on)
   // (`held`: a seal that has been opened lies where it lay until its break begins — the break waits for the turn's
   // band to go, a second and more, and the first photographs had the seal gone from the board for that long and a
-  // new one appear out of nothing to be broken: 2026-11-21. `sealWas`: the seals of the cast's last making)
-  // `landing`: the host of a seal that is being opened is not shown on the tile it arrived on before the opening's
-  // spark has gone there — the same photographs had its opened seal lying on that tile while the seal it came from
-  // had still to break)
+  // new one appear out of nothing to be broken: 2026-11-21. `sealWas`: the seals of the cast's last making.
+  // `landing`: the host of a seal that is being opened is not shown on the tile it arrived on before the opening
+  // has got there — the same photographs had its opened seal lying on that tile while the seal it came from had
+  // still to break. When each hold ends is the opening's own to say — living/moments.mjs playOpening, `goes` and
+  // `lands`: the first a moment into the piece that breaks the seal; the second when the ring opens on the tile —
+  // as the spark gets there, or, where no spark is drawn, as the seal breaks. With effects off there is neither
+  // piece nor ring, and the two holds end at one moment: the seal that lay goes as the opened one is shown)
   const openedSeen = new Set(), sealAt = new Map(), held = new Map(), sealWas = new Map(), landing = new Map();
   let openingsPrimed = false, tolledAt = -Infinity, traceOn = true;
   try { traceOn = new URLSearchParams(globalThis.location?.search ?? '').get('trace') !== '0'; } catch { traceOn = true; }
@@ -256,11 +257,15 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       } catch { where = ''; yours = false; }
       const did = late || hidden() ? false : playOpening(engine, o, { delay, trace: traceOn, spot, where, yours }), played = !!did;
       // (the land is painted again when a hold ends: the seal that lay is not left under the one that breaks, and
-      // the host stands on its tile the moment the ring opens there)
+      // what lies on the tile the host arrived on is there the moment it may be shown)
       const paintIn = secs => globalThis.setTimeout?.(() => { try { map.tick?.(); } catch (e) { warn(e); } }, secs * 1000 + 8);
+      // (both holds are counted from ONE reading of the clock, in the seconds the opening gave: where the two are
+      // one number — effects off — they end at one moment, and `showing`, which asks the clock once for both,
+      // never gives the seal that lay and the opened one together, and never neither)
+      const t0 = wall();
       // (the record that opened it is named with it: it is a seal whose REVEAL has been read, for these moments more)
-      if (played && was) { held.set(id, { actor: { ...was, due: true, evidence: { ...was.evidence, opened: true } }, until: wall() + delay * 1000 + HELD_OVER_MS }); paintIn(delay + HELD_OVER_MS / 1000); }
-      if (did && did.lands > 0) { landing.set(`landed:${o.host}`, wall() + did.lands * 1000); paintIn(did.lands); }
+      if (played && was) { held.set(id, { actor: { ...was, due: true, evidence: { ...was.evidence, opened: true } }, until: t0 + did.goes * 1000 }); paintIn(did.goes); }
+      if (did && did.lands > 0) { landing.set(`landed:${o.host}`, t0 + did.lands * 1000); paintIn(did.lands); }
       note({ kind: 'opening', host: o.host, faction: o.faction, troops: o.troops, from: o.from, to: o.to, ...(o.to && where ? { where, yours } : {}), bell: o.bell, played, ...(late ? { by: 'read late' } : {}) });
     });
   }

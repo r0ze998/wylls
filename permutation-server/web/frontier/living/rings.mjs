@@ -1,9 +1,16 @@
 // The ring of a wait (workstream 07, living/).
 //
 // The ring round the viewer's own host that has arrived and waits for its turn to be decided lies on the ground
-// round the host's feet, and it is painted with the ground (living/paint.mjs paintGroundMarks): whatever stands on
-// the board is over it — the host's own figure, the troop flag that stands for the host from farther out, a wood, a
-// mountain or a town on the tile in front, the map's own words.
+// round the host's feet, and it is painted with the ground's marks (living/paint.mjs paintGroundMarks), after the
+// land — with its shores, roads, grid and the marks of whose territory it is — and before everything else the map
+// paints (map/sprites.mjs: `between`). So all of that is over it: the ink of a province's border, where the ring reaches
+// one; what stands on the land — on the host's own tile as on the tiles about it: a wood's trees, a mountain, a
+// town's houses —; the host's own figure; the troop flag that stands for the host from farther out; the map's own
+// words.
+// (That flag is wider than the ring and stands from about the ring's middle down: where hosts are flags, some six
+// tenths of the ring's line are under the flag of a host that stands alone on open land, and more on a tile with a
+// village — the independent review of 2026-11-23, its second finding. How a wait is shown from that far is left to
+// the far view's own unit.)
 // (For one day, 2026-11-22, its near half was painted after the figures, on the canvas of the map's words, so that
 // the ring passed in front of the host. The independent review of that change found the half crossing the host's
 // own troop flag at the zooms where hosts are flags, missing at the top edge of the picture, and lying over whatever

@@ -274,10 +274,13 @@ export function playRaised(engine, { plot = null, spot = null, standAt = () => n
  * with one poll: they break one after the other, close together, so that each can be seen), how large the seal is
  * as it breaks (screen px across), and the ring on the tile the host arrived on: how long it stands (`ring`,
  * seconds), how far it reaches (`reach`, hex radii: about the tile itself), how long it takes to open and to go.
+ * `over`: how long the seal that lay there is left lying under the piece of its breaking, seconds — that piece
+ * starts where the seal lay (with the seal whole, at the size it lay at, when things move; in two halves that fade
+ * in, with motion reduced), and a frame or two of both keeps the board from being without it.
  * (Until 2026-11-22 the line stood 2.6 s and the ring was the page's own ripple, gone in a second — a third of a
  * second with motion reduced —, and the line did not say where: the independent review of 2026-11-21, its second point.)
  */
-export const OPENING = Object.freeze({ break: 0.3, dur: 1.5, fly: 0.55, flyMax: 0.95, speed: 620, words: 3, gap: 0.14, size: 40, ring: 3.4, reach: 0.8, ringIn: 0.45, ringOut: 0.8 });
+export const OPENING = Object.freeze({ break: 0.3, dur: 1.5, fly: 0.55, flyMax: 0.95, speed: 620, words: 3, gap: 0.14, size: 40, ring: 3.4, reach: 0.8, ringIn: 0.45, ringOut: 0.8, over: 0.07 });
 /** How long the spark of an opening is on its way over `d` world px: `fly` seconds at the least, `speed` px a second, `flyMax` at the most. */
 export const sparkSecs = d => Math.min(OPENING.flyMax, Math.max(OPENING.fly, (Number(d) || 0) / OPENING.speed));
 /**
@@ -338,8 +341,8 @@ function breakSeal(engine, { at, faction = null, colour, r0 = 10, delay = 0, see
 
 /**
  * The ring on the tile a host has arrived on (`at`: the tile's middle, world px): it opens, stands for
- * `OPENING.ring` seconds in all — it swells once, slowly, by a twentieth, and draws in a little as it comes to
- * rest (one slow wave, not two) — and goes. It lies on the ground, about as wide as the tile: this tile is the
+ * `OPENING.ring` seconds in all — it swells once, slowly, by a twentieth, draws in by nearly as much, and comes
+ * to rest (one slow wave, not two) — and goes. It lies on the ground, about as wide as the tile: this tile is the
  * one. The nation's colour over a dark line, so that it is seen on light ground and on dark, the tile under it lit
  * faintly in the same colour. With motion reduced it does not open or swell: it stands, and fades in and out.
  * Returns the effect's handle, or null where the engine added none (effects off: the opened seal and its line say
@@ -372,15 +375,22 @@ function landingRing(engine, { at, colour, light, delay = 0, seed = 0 }) {
  * is on its way and nothing waits for it — the ring opens as the seal breaks. With effects off no ring is added at
  * all. `spot` `{x, y, r}`: where the seal lay — the ground point under it (two seals of one place lie side by side;
  * without it, over the tile's middle) — and how large (its radius, screen px).
- * Returns false where nothing was played, else `{lands}`: in how many seconds what lies on the tile the host
- * arrived on may be shown (living/index.mjs keeps it back till then) — when the ring opens there; with effects
- * off, where no ring is added, when the seal over the place the host left is gone (`delay`) —, or null where the
- * tile is not in sight (nothing lies there for the viewer).
+ * Returns false where nothing was played, else `{lands, goes}`, both in seconds from now, for living/index.mjs,
+ * which holds what the board shows meanwhile:
+ *   `goes`   when the seal that lay over the place the host left is to be taken off the board: `OPENING.over`
+ *            into the piece of its breaking, which begins after `delay` where that seal lay; where the engine
+ *            added no such piece — effects off, or no point on the board for that place — at `delay` itself.
+ *   `lands`  when what lies on the tile the host arrived on may be shown: when the ring opens there; where the
+ *            engine added no ring — effects off —, at `goes`, the very moment the seal that lay is taken off — the
+ *            two are one number then. Null where nothing is kept back: the tile is not in sight (nothing lies
+ *            there for the viewer), the place the host left has no point on the board, or the engine cannot add.
  * (Until 2026-11-23 the ring waited out the flight of a spark that was not drawn — with motion reduced about a
  * second —, and with effects off the opened seal was kept back as long for a ring that never came, with nothing of
  * the host on the board meanwhile: the independent review of 2026-11-22. A first mending kept nothing back with
  * effects off: the opened seal then lay on its tile a second before the seal over the place it left was gone —
- * one host in two places, seen on the sample world the same day.)
+ * one host in two places, seen on the sample world the same day. A second had it shown at `delay`, while the seal
+ * that lay was left for `over` more, as if a piece broke it: both were drawn for those 0.07 s — the review of that
+ * mending, the same day. That is why the two moments are said here, by the one function that knows what was added.)
  */
 export function playOpening(engine, o, { delay = 0, trace = true, spot = null, where = '', yours = false } = {}) {
   const at = o?.from;
@@ -388,22 +398,24 @@ export function playOpening(engine, o, { delay = 0, trace = true, spot = null, w
   const here = { p: at.p, q: at.q, tile: at.tile }, f = o.faction, colour = FACTION_FILL[f] ?? '#b07a12', seed = `living:opening|${o.host}|${o.bell}`;
   const from = spot && Number.isFinite(spot.x) && Number.isFinite(spot.y) ? { x: spot.x, y: spot.y } : placePoint(at);
   const to = o.to && [o.to.p, o.to.q, o.to.tile].every(Number.isInteger) ? placePoint(o.to) : null;
-  if (from) breakSeal(engine, { at: from, faction: Number.isInteger(f) ? f : null, colour, r0: spot?.r > 0 ? spot.r : OPENING.size / 4, delay, seed });
+  const piece = from ? breakSeal(engine, { at: from, faction: Number.isInteger(f) ? f : null, colour, r0: spot?.r > 0 ? spot.r : OPENING.size / 4, delay, seed }) : null;
+  // (when the seal that lay there is taken off: a moment into the piece that breaks it; with no piece, at `delay`)
+  const goes = delay + (piece ? OPENING.over : 0);
   engine.play('tag', { ...here, text: openingWords(o, to ? where : '', yours), icon: 'seal', color: colour, delay: delay + OPENING.break + 0.04, dur: OPENING.words, seed });
   engine.hush?.(here, OPENING.words + 0.5, delay);
   engine.sound?.('shimmer', { delay: delay + OPENING.break, seed });
-  if (!from || !to || !engine.add) return { lands: null };
+  if (!from || !to || !engine.add) return { lands: null, goes };
   const a = { x: from.x, y: from.y - RADIUS * SEAL_LIFT }, b = { x: to.x, y: to.y - RADIUS * 0.12 }, light = FACTION_LIGHT[f] ?? '#fff6dc';
   // (the spark: only where things move, and not with `trace` off)
   const full = (engine.motionLevel?.() ?? 'full') === 'full', flies = trace && full;
   const way = Math.hypot(b.x - a.x, b.y - a.y), fly = flies ? sparkSecs(way) : 0, lands = delay + OPENING.break + Math.max(0, fly - 0.05);
   // (the ring on the tile it arrived on: it opens as the spark gets there — without a spark, as the seal breaks —
   // and stays; with motion full the page's own ripple goes out from it first. Where the engine adds no ring —
-  // effects off — what lies on that tile is shown as the seal over the place the host left goes, `delay` from now:
-  // not before it, or the host would lie in two places, and not after it, or it would lie in none)
-  if (!landingRing(engine, { at: to, colour, light, delay: lands, seed })) return { lands: delay };
+  // effects off — what lies on that tile is shown at the very moment the seal over the place the host left is
+  // taken off, `goes`: not before it, or the host would lie in two places, and not after it, or it would lie in none)
+  if (!landingRing(engine, { at: to, colour, light, delay: lands, seed })) return { lands: goes, goes };
   if (full) engine.play('ripple', { p: o.to.p, q: o.to.q, tile: o.to.tile, color: light, radius: 1.5, delay: lands, seed: `${seed}|at` });
-  if (!flies) return { lands };
+  if (!flies) return { lands, goes };
   // (the way of the spark: a straight line lifted a little in its middle — it is no road, and it is gone in under a second)
   const along = q => { const e = inOutCubic(q); return { x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e) - Math.sin(Math.PI * e) * Math.min(RADIUS * 0.9, way * 0.16) }; };
   engine.add({ layer: 'top', name: 'living:opening', dur: fly, delay: delay + OPENING.break, seed: `${seed}|spark`, draw(ctx, s) {
@@ -430,7 +442,7 @@ export function playOpening(engine, o, { delay = 0, trace = true, spot = null, w
     ctx.fillStyle = light; ctx.beginPath(); ctx.arc(h.x, h.y, 3.4 * px, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   } });
-  return { lands };
+  return { lands, goes };
 }
 
 /**

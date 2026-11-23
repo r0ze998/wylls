@@ -144,6 +144,10 @@ test('the ring is well clear of the page\'s own ring round an own host\'s base: 
   assert.ok(WAIT_RING.reach >= 0.34 * 2);
   assert.ok(WAIT_RING.key >= WAIT_RING.gold + 2 && WAIT_RING.gold >= 3, 'a gold line of three screen px and more, a dark px on either side');
   assert.equal(WAIT_RING.core, undefined, 'no ivory core: in a line this narrow it turned the gold to cream');
+  // (the ring as the owner was shown it, 2026-11-23: its reach of the figure's height, its three lines and the
+  // dashes of its track in screen px. A line three times as wide passed every test until these were held)
+  assert.deepEqual({ ...WAIT_RING }, { reach: 0.74, key: 5.6, gold: 3.4, track: 2.2, dash: 4 });
+  assert.ok(Object.isFrozen(WAIT_RING));
 });
 
 test('the ring is one piece: nothing here cuts it in halves for two canvases, nor makes room for it among the map\'s words', () => {
