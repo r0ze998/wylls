@@ -1,6 +1,6 @@
 // Living map (workstream 07): do the tests of the wait ring and of a seal's opening catch a rewrite of what they hold?
 //
-// Independent checks (2026-11-22, and six times on 2026-11-23) put rewrites of the living map's painters, of its
+// Independent checks (2026-11-22, and seven times on 2026-11-23) put rewrites of the living map's painters, of its
 // moments and of living/index.mjs to the tests, and each found some that every test passed (UNSEAL.ja.md, chapter
 // 10). This puts the rewrites below to the four test files that hold these parts now: the ones of the checks of
 // 2026-11-23 before its afternoon that passed every test when they were made (25 of the one at noon, 14 of the one
@@ -9,8 +9,9 @@
 // more), the 35 its re-check wrote after the tests had been mended for those (29 of them passed all four files
 // then), the 22 its third pass wrote after the tests had been mended again (20 of the 22 passed then; one of
 // them, T08, was kept in NOT_HELD until the fifth round), the one its fourth look wrote (it passed then), and —
-// the fifth round, 2026-11-24 — 48 the implementer wrote for what that fourth look said no test read (the boxes
-// of the other figures, a line that has to stand away with its thin line, how high a line hangs):
+// the fifth round, late on 2026-11-23 — 48 the implementer wrote for what that fourth look said no test read (the
+// boxes of the other figures, a line that has to stand away with its thin line, how high a line hangs), and the
+// 59 another reviewer wrote after those (58 of them passed all four files then):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -49,7 +50,11 @@
 //   - the other way round, a rewrite that IS such a program and whose run prints a line that begins "living map:",
 //     "fx:" or "fx painter:" is NO VERDICT: where it cannot tell, the tool says so rather than CAUGHT.
 // The list is the implementer's and the checks': what it says is that THESE rewrites are caught, not that every
-// rewrite is. A check of the tests brings its own — each of the seven so far found rewrites that passed.
+// rewrite is. A check of the tests brings its own — each of the eight so far found rewrites that passed (the
+// last, 58 of 59: it looked where none had looked before).
+// And it is a list of rewrites of the tests' SUBJECT: it does not find a defect the page has as it stands. The
+// fifth round's check found one by reading and by a run of its own — a host that marches a second time in one
+// page has no opening played (UNSEAL.ja.md chapter 12, number 28) —, which no rewrite here is.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -91,6 +96,13 @@ const TRACK = "ctx.strokeStyle = 'rgba(20,14,6,.5)'; ctx.lineWidth = WAIT_RING.t
 const PATH = 'back ? a1 : a0, back ? a0 : a1, back); ctx.stroke(); };', OVER = 'ringOut: 0.8, over: 0.07 });', RING_AT = "const t = s.t, k = s.px, full = s.mode === 'full', R = RADIUS * OPENING.reach;";
 const RIPPLE = "engine.play('ripple', { p: o.to.p, q: o.to.q, tile: o.to.tile,", WAIT_LOOP = `    ${OWN}\n    const ring = waitRingOf(a, tokens);`;
 const CAPTION = "openingWords(o, to ? where : '', yours)", RING_SAVE = 'ctx.save();\n    ctx.globalAlpha = o * 0.16;', TAG = 'const box = paintBellTag(g, s.x, s.y, t.text, {';
+// (the texts the fifth check's rewrites replace, as its own list names them)
+const SE = 'living/seal.mjs', W_BOX = 'const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y);', W_BOXES = 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(';
+const W_PASS = 'const pass = (kept && kept.z === v.zoom ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;', W_FULL_R = 'if (RADIUS * zoom < PEOPLE_FULL_R) return out;';
+const W_LEAD = "g.lineCap = 'round';\n          g.strokeStyle = 'rgba(14,22,20,.7)';", W_TAGS_OF = 'centre: { x: v.x, y: v.y }, tokens, bell:';
+const W_PLAY = 'playOpening(engine, o, { delay, trace: traceOn, spot, where, yours })', W_WENT = 'facts.due.find(x => String(x.host) === o.host)?.opened';
+const W_GRACE = 'export const SEAL_GRACE = 0.25;', W_KEY = "export const SEAL_KEY = Object.freeze({ colour: 'rgba(23,16,6,.92)', share: 0.13, px: 1.5 });";
+const W_OPENED = 'return { ...d, ...waitOf(Number(d.arriveBell)), standing: shown.has(String(d.host)),';
 const MUTANTS = [
   // ---- the ring's colour
   ['colour', PA, 'the ring is cream (the page\'s own ring round an own host\'s base), not the viewer\'s gold', GOLD, "tone('#f3d58a', -0.34 * (1 - beat))"],
@@ -326,7 +338,8 @@ const MUTANTS = [
   ['own', PA, 'with motion FULL another nation\'s opened seal lies whole (it looks shut) [N52]', 'split: LANDED.split, px: k });', 'split: still ? LANDED.split : 0, px: k });'],
   // ================ the third pass of the same reviewer (2026-11-23, at night, after the tests had been mended a
   // third time): its 22 new rewrites, as it wrote them, each with its own number — 20 of them passed all four files
-  // then (T11 and T58 were caught). One of the 22, T08, is not here but in NOT_HELD below
+  // then (T11 and T58 were caught). One of the 22, T08, is not among these 21: it was in NOT_HELD until the fifth
+  // round, and is with that round's rewrites now, farther down
   // ---- the call lists: what is no call, and what is one of the calls a painter is known to make
   ['moved', PA, 'the canvas is wiped and its transform undone before the wait ring is painted (canvas.width = canvas.width: no call, no look of the context set) [T01]', CAPS, `${CAPS} ctx.canvas.width = ctx.canvas.width;`],
   ['moved', MO, 'the canvas is wiped and its transform undone before the landing ring is painted (canvas.width = canvas.width) [T03]', RING_SAVE, 'ctx.save(); ctx.canvas.width = ctx.canvas.width;\n    ctx.globalAlpha = o * 0.16;'],
@@ -357,7 +370,7 @@ const MUTANTS = [
   // third pass, without a new hunt): the one rewrite it wrote, for a title that said more than its test held — it
   // passed all four files then
   ['board', PA, 'no box is taken for an opened seal: another line of the cast may be laid over it [Q01]', 'if (s) { const r = s.r * LANDED.ring; out.push(', 'if (s && false) { const r = s.r * LANDED.ring; out.push('],
-  // ================ the fifth round (2026-11-24): what that fourth look said no test read — the boxes of the other
+  // ================ the fifth round (late on 2026-11-23): what that fourth look said no test read — the boxes of the other
   // figures, a line that has to stand away with its thin line, how high a line hangs — put to the tests by the
   // implementer, each with its own number; and the one rewrite of the third pass that passed until then (T08)
   // ---- living/paint.mjs figureBoxes: the boxes no line is laid over
@@ -413,6 +426,78 @@ const MUTANTS = [
   ['tags', PA, 'an opened seal\'s line is asked over the seal without its ring (it lies on the ring) [V46]', "const over = { x: s.x, y: s.y - s.r * LANDED.ring, place: 'above', gap: 5 }", "const over = { x: s.x, y: s.y - s.r, place: 'above', gap: 5 }"],
   ['tags', PA, 'the line under the viewer\'s own waiting host hangs 12 px under the ring, not 2 [V47]', "anchor: { x: ring.x, y: ring.y }, gap: 2, place: 'below', size: 10.5, reach: WAIT_TAG.under,", "anchor: { x: ring.x, y: ring.y }, gap: 12, place: 'below', size: 10.5, reach: WAIT_TAG.under,"],
   ['tags', PA, 'the line under the viewer\'s own waiting host is asked at the host\'s feet (on the ring) [V48]', 'const under = Math.max(ring.y + RADIUS * 0.3, ring.cy + ring.ry),', 'const under = ring.y,'],
+  // ================ the fifth independent check (2026-11-23, late evening; another reviewer; after the 48 above):
+  // its 59 new rewrites, as it wrote them, each with its own number — 58 of them passed all four files then (W06
+  // was caught; W01 was caught by a fifth file, web-frontier-living-figure-place.test.mjs, which this tool does
+  // not run)
+  // ---- the boxes no line is laid over
+  ['boxes', PA, 'no box is taken for a player\'s character — the map\'s own figure, which figureBoxes keeps the lines off too —: a line of the cast may be laid over the player [W01]', 'if (!t?.character || t.character.taken || !(t.alpha ?? 1)) continue;', 'if (true) continue;'],
+  ['boxes', PA, 'each box of what stands on the board is as large as the row SIX hex radii farther up the board is drawn, not as its own row [W02]', W_BOX, 'const box = (x, y, h, w = h * 0.6) => { const k = rowScale(g, x, y - RADIUS * 6);'],
+  ['boxes', IX, 'the boxes are made of the cast as it was MADE, not as it is shown: a seal that is held (it still lies there) has none, and the opened seal that is kept back has one already [W03]', W_BOXES, 'for (const b of figureBoxes(cast, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.('],
+  ['boxes', IX, 'the pass the map made for its frame is never used: the cast\'s boxes and lines go to a fresh pass, which knows the HUD alone — a line of the cast may be laid over a village\'s name plate or a host\'s tag [W04]', W_PASS, 'const pass = map.labelPass?.(v.zoom, true) ?? null;'],
+  ['boxes', IX, 'a pass the map made at ANOTHER zoom is used for this picture\'s boxes and lines [W05]', W_PASS, 'const pass = (kept ? kept.pass : null) ?? map.labelPass?.(v.zoom, true) ?? null;'],
+  ['boxes', IX, 'the fresh pass made for one picture\'s lines is kept and used for the next picture\'s (it still holds the last picture\'s plates) [W06]', 'framePass = null;   // (the fresh pass, if one was made here, is not the next frame\'s)', ''],
+  ['boxes', PA, 'where the viewer\'s own host waits on the tile, the opened seal lies beside it — and its box is taken over the tile\'s middle all the same [W07]', 'const s = landedSpot(a, 1 / zoom, cast, tokens); if (s) { const r = s.r * LANDED.ring;', 'const s = landedSpot(a, 1 / zoom, [], tokens); if (s) { const r = s.r * LANDED.ring;'],
+  // ---- which seals are told in words, where a second line may stand, the order the lines are placed in
+  ['tags', PA, 'every seal in the picture is told in words (SEAL_TAGS 30), not the three nearest its middle [W08]', 'export const SEAL_TAGS = 3;', 'export const SEAL_TAGS = 30;'],
+  ['tags', PA, 'of more seals than are told in words, the ones FARTHEST from the picture\'s middle have the lines [W09]', 'seals.sort((x, y) => x.d - y.d ||', 'seals.sort((x, y) => y.d - x.d ||'],
+  ['tags', PA, 'of the seals of one place the one that arrives LAST has the first line (the one whose turn has come yields) [W10]', 'x.a.arriveBell - y.a.arriveBell ||', 'y.a.arriveBell - x.a.arriveBell ||'],
+  ['tags', PA, 'once one seal has its line, the first seal of ANOTHER place is taken for a second seal: its line yields and is left out where there is no room [W11]', 'second = said.has(k);', 'second = said.size > 0;'],
+  ['tags', PA, 'of three seals of one place the third lies on the first [W12]', 'dx = slot && slot.n > 1 ? (slot.i - (slot.n - 1) / 2) * SEAL.apart * px : 0;', 'dx = slot && slot.n > 1 ? ((slot.i % 2) - (Math.min(slot.n, 2) - 1) / 2) * SEAL.apart * px : 0;'],
+  ['tags', PA, 'two lone seals of two places of ONE province lie beside the middle of their tiles, as if they were two seals of one place [W13]', '`${a.place.p},${a.place.q},${a.place.tile}`;\n    at.set(k,', '`${a.place.p},${a.place.q}`;\n    at.set(k,'],
+  ['tags', PA, 'a line under a place may stand twice as far from there as the page says (SEAL_TAG_REACH 150) [W14]', 'export const SEAL_TAG_REACH = 72;', 'export const SEAL_TAG_REACH = 150;'],
+  ['tags', PA, 'the lines are placed in the order of the cast: a line that yields may take the place of one that is never left out [W15]', 'const rank = t => (t.stay ? 0 : t.yields ? 2 : 1);', 'const rank = () => 0;'],
+  ['tags', PA, 'the lines of the cast are written from farther out too, where hosts are flags (a hex radius of 22 to 34 screen px) [W16]', W_FULL_R, 'if (RADIUS * zoom < PEOPLE_MIN_R) return out;'],
+  ['tags', PA, 'no line of the cast is written until a hex radius of 48 screen px: at the view the page opens at (44 px) there is none [W17]', W_FULL_R, 'if (RADIUS * zoom < PEOPLE_FULL_R * 1.4) return out;'],
+  ['tags', PA, 'the line under the viewer\'s own waiting host may stand 80 px from under the host (WAIT_TAG.under), tied to it by its thin line [W18]', 'export const WAIT_TAG = Object.freeze({ under: 8, beside: 34 });', 'export const WAIT_TAG = Object.freeze({ under: 80, beside: 34 });'],
+  ['tags', PA, 'the line under the viewer\'s own waiting host has no place beside the host: with the place under it taken it is moved as the map moves any label [W19]', 'alts: [{ x: ring.x + beside, y: ring.y - RADIUS * 0.06, side: 1, reach: WAIT_TAG.beside }, { x: ring.x - beside, y: ring.y - RADIUS * 0.06, side: -1, reach: WAIT_TAG.beside }] });', '});'],
+  ['tags', PA, 'the line of an opened seal has no second place (none under the seal, none over it where it lies beside a host) [W20]', 'out.push({ id: a.id, ...seats[0], alts: seats.slice(1), text, anchor: { x: s.x, y: s.y }, size: 11 });', 'out.push({ id: a.id, ...seats[0], alts: [], text, anchor: { x: s.x, y: s.y }, size: 11 });'],
+  // ---- the canvas of the words
+  ['tags', IX, 'every line of the cast — plate, words, thin line — is written through a filter that makes it clear (opacity(0)): none is seen [W21]', TAG, `g.filter = 'opacity(0)'; ${TAG}`],
+  ['tags', IX, 'every line of the cast is written 200 screen px to the right of what it names (the canvas of the words is armed with a place that is moved) [W22]', 'armUpright(g, { place: (x, y) => T.toBox((x - v.x) * v.zoom + width / 2, (y - v.y) * v.zoom + height / 2),', 'armUpright(g, { place: (x, y) => T.toBox((x - v.x) * v.zoom + width / 2 + 200, (y - v.y) * v.zoom + height / 2),'],
+  ['tags', IX, 'the thin line is painted a hex radius to the right of where its numbers say (the canvas is moved under it) [W23]', W_LEAD, "g.lineCap = 'round'; g.translate(RADIUS, 0);\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
+  ['tags', IX, 'the thin line is a row of dots (dashes of one px, seven apart), not a line [W24]', W_LEAD, "g.lineCap = 'round'; g.setLineDash([1 * k, 7 * k]);\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
+  ['tags', IX, 'the lines are made without the picture\'s middle: which seals are told in words is not by what is nearest it [W25]', W_TAGS_OF, 'centre: null, tokens, bell:'],
+  ['tags', IX, 'the lines are made without the board\'s hosts: the line of the viewer\'s own waiting host is asked under its tile\'s middle, not under the host the map draws [W26]', W_TAGS_OF, 'centre: { x: v.x, y: v.y }, tokens: [], bell:'],
+  // ---- living/index.mjs: what is kept across pictures and turns
+  ['board', IX, 'the page remembers only the last two openings: with three seals opened within three turns the oldest is news again — its seal breaks out of nothing and its line is said, over and over [W27]', 'if (openedSeen.size > 512) openedSeen.delete(openedSeen.values().next().value);', 'if (openedSeen.size > 2) openedSeen.delete(openedSeen.values().next().value);'],
+  ['board', IX, 'where a seal lay is kept for two seals only: of three seals in the picture, one breaks over the middle of its tile and from 10 px — not where and as it lay [W28]', 'if (sealAt.size > 64) sealAt.delete(sealAt.keys().next().value);', 'if (sealAt.size > 2) sealAt.delete(sealAt.keys().next().value);'],
+  ['board', IX, 'a seal that has been opened jumps to tile 0 of its province for as long as it is held (it does not lie where it lay) [W29]', 'return [...cast.filter(a => !landing.has(a.id)), ...[...held.values()].map(h => h.actor)];', 'return [...cast.filter(a => !landing.has(a.id)), ...[...held.values()].map(h => ({ ...h.actor, place: { ...h.actor.place, tile: 0 } }))];'],
+  ['board', IX, 'the ground\'s painter is not handed the board\'s hosts: the ring of a wait lies round the middle of the tile, not round the host the map draws [W30]', 'return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });', 'return paintGroundMarks(ctx, st, cast, { tokens: [], drawn });'],
+  ['board', IX, 'the figures\' painter is not handed the board\'s hosts: an opened seal is painted under the host that stands on its tile (its box and its line are kept beside it) [W31]', 'drawn, tokens: map.art?.tokens ?? [], bell: turn?.bell ?? null,', 'drawn, tokens: [], bell: turn?.bell ?? null,'],
+  ['beat', IX, 'no frame a second while a line shows: with motion reduced a ring that fills, and a line that counts turns, stand still until something else paints the map [W32]', "const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;", 'const tock = null;'],
+  ['beat', IX, 'frames are asked twenty times a second for as long as another nation\'s seal — shut or opened — is in the picture (the page: a seal asks for none) [W33]', "d.part === 'ring' || ((d.part", "d.part === 'ring' || d.part === 'seal' || d.part === 'landed' || ((d.part"],
+  ['board', IX, 'stop() leaves the living map\'s two painters on the engine: taken off, the cast is still painted (the app as it stands never calls stop) [W34]', 'offs.forEach(f => f());\n      if (timer) globalThis.clearTimeout?.(timer);', 'if (timer) globalThis.clearTimeout?.(timer);'],
+  // ---- what the viewer may not see: a host that arrived OUT of sight
+  ['sight', IX, 'LEAK: where the host arrived OUT of sight, its seal breaks 0.4 of a hex radius from where it lay, toward the tile it went to (a heading) [W35]', W_PLAY, `playOpening(engine, o, { delay, trace: traceOn, spot: (() => { const d = o.to ? null : ${W_WENT}; if (!d) return spot; const g = tileHex(o.from.p, o.from.q, o.from.tile), h = tileHex(d.p, d.q, d.tile), a = project(g.q, g.r), b = project(h.q, h.r), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (spot?.x ?? a.x) + ((b.x - a.x) / L) * RADIUS * 0.4, y: (spot?.y ?? a.y) + ((b.y - a.y) / L) * RADIUS * 0.4, r: spot?.r }; })(), where, yours })`],
+  ['sight', IX, 'LEAK: the record of moments says the PROVINCE a host arrived in, whether or not the viewer sees the tile [W36]', "bell: o.bell, played, ...(late ? { by: 'read late' } : {}) });", `bell: o.bell, played, ...(late ? { by: 'read late' } : {}), went: (d => (d ? [d.p, d.q] : null))(${W_WENT}) });`],
+  ['sight', IX, 'LEAK: while a seal that has been opened still lies, the page\'s readers (`cast`, `evidence`) say the tile its host arrived on — out of sight too [W37]', 'evidence: { ...was.evidence, opened: true } }', `evidence: { ...was.evidence, opened: true, at: ${W_WENT} ?? null } }`],
+  ['sight', IX, 'LEAK: where the host arrived out of sight, the labels of the tile it arrived on are put away while the line stands (a far village\'s name plate goes out as the seal breaks) [W38]', 'const paintIn = secs =>', `if (did && !o.to) { const d = ${W_WENT}; if (d) engine.hush?.({ p: d.p, q: d.q, tile: d.tile }, OPENING.words + 0.5, delay); }\n      const paintIn = secs =>`],
+  // ---- numbers that no test wrote as a number; boundaries
+  ['number', AC, 'a seal whose turn ended unopened is off the board the moment the turn ends (SEAL_GRACE 0): it is gone before the round\'s opening is read, and one breaks out of nothing [W39]', W_GRACE, 'export const SEAL_GRACE = 0;'],
+  ['number', AC, 'a seal nobody opened lies over the place its host left for nine tenths of the next turn (SEAL_GRACE 0.9) [W40]', W_GRACE, 'export const SEAL_GRACE = 0.9;'],
+  ['number', FA, 'another nation\'s opened seal lies on its tile to the end of the turn its fate is decided in — nine minutes after the draw, not two (LANDED_GRACE) [W41]', 'export const LANDED_GRACE = 120;', 'export const LANDED_GRACE = 12000;'],
+  ['own', FA, 'the opened seal stays on the tile when the map itself shows the host there (one host twice: its figure and its opened seal) [W42]', W_OPENED, 'return { ...d, ...waitOf(Number(d.arriveBell)), standing: false,'],
+  ['own', FA, 'the ring round another nation\'s opened seal never fills (how much of its wait is over is not handed on) [W43]', W_OPENED, 'return { ...d, ...waitOf(Number(d.arriveBell)), waitShare: null, standing: shown.has(String(d.host)),'],
+  ['board', IX, 'an opening read up to 0.54 of the turn after its own is played (the page: in the first half) [W44]', '(o.bell === facts.bell - 1 && facts.turnShare < 0.5)', '(o.bell === facts.bell - 1 && facts.turnShare < 0.54)'],
+  ['number', SE, 'the dark line round every seal is more than twice as wide (SEAL_KEY.share 0.29: 3.9 px round a seal whose turn has come, not 1.8) [W45]', W_KEY, "export const SEAL_KEY = Object.freeze({ colour: 'rgba(23,16,6,.92)', share: 0.29, px: 1.5 });"],
+  ['colour', SE, 'the line round every seal is white — a pale halo —, not dark (SEAL_KEY.colour) [W46]', W_KEY, "export const SEAL_KEY = Object.freeze({ colour: '#ffffff', share: 0.13, px: 1.5 });"],
+  // ---- the figures: another nation's seals
+  ['own', PA, 'the ring round another nation\'s seal whose turn has ENDED starts again from empty in the next turn (while it waits for the round\'s opening, and while it is held) [W47]', 'const share = Number.isInteger(bell) && Number(a.arriveBell) < bell ? 1 : Math.max(0, Math.min(1, turnShare)), rr = s.r * SEAL.ring;', 'const share = Math.max(0, Math.min(1, turnShare)), rr = s.r * SEAL.ring;'],
+  ['own', PA, 'a seal whose turn has come lies still with motion full too: no breath, no shiver [W48]', 'const live = s.due && !still, h = hash01(a.id) * 6.283;', 'const live = false, h = hash01(a.id) * 6.283;'],
+  ['own', PA, 'another nation\'s seal within a hex radius of the picture\'s edge is not painted [W49]', 'if (!s || !inView(st, s.x, s.y, RADIUS * 2)) continue;\n    const live = s.due && !still', 'if (!s || !inView(st, s.x, s.y, RADIUS * -1)) continue;\n    const live = s.due && !still'],
+  ['own', PA, 'an opened seal lies on the middle of its tile, under the marker of the viewer\'s own march whose road ends there [W50]', " || (a.kind === 'march' && ends(a))))", '))'],
+  ['own', PA, 'an opened seal steps aside only for a host that stands exactly on its tile\'s middle: under one that stands a little off it (as hosts do), it lies [W51]', 'Math.hypot(t.x - p.x, t.y - p.y) < RADIUS * 0.6);', 'Math.hypot(t.x - p.x, t.y - p.y) < RADIUS * 0.05);'],
+  ['own', SE, 'the two halves of an opened seal lie together: an opened seal on its tile looks whole (shut), and the seal that breaks does not fall in two [W52]', 'ctx.translate(d * r * 0.5 * split, r * 0.3 * split * split); ctx.rotate(d * 0.5 * split);', 'ctx.translate(d * r * 0.001 * split, 0); ctx.rotate(d * 0.001 * split);'],
+  ['own', SE, 'the triangle pressed in a seal points DOWN (on the nation\'s banners it points up); the other sigils stand as they did [W53]', 'const a = -Math.PI / 2 + (k * TAU) / n;', 'const a = Math.PI / 2 + (k * TAU) / n;'],
+  // ---- the moment
+  ['line', MO, 'the wax flies at the opening\'s first moment, three tenths of a second before the seal falls in two [W54]', 'delay: delay + OPENING.break, power: 0.7, up: 0.6', 'delay, power: 0.7, up: 0.6'],
+  ['line', MO, 'the wax flies from a point three hex radii to the right of the seal [W55]', "engine.emit?.('shard', { x, y: at.y,", "engine.emit?.('shard', { x: x + RADIUS * 3, y: at.y,"],
+  ['line', MO, 'the spark is lobbed six hex radii high on its way (the page: a straight line lifted a little in its middle) [W56]', 'Math.min(RADIUS * 0.9, way * 0.16)', 'RADIUS * 6'],
+  // ---- the rule itself (living/actors.mjs, held by the key-free CI job): WHICH tile the viewer's sight is asked of
+  ['sight', AC, 'LEAK: an opening names the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it arrived on, in another province, is in sight [W57]', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(d.p, d.q, o.tile) >= SIGHT;'],
+  ['sight', AC, 'LEAK: the opened seal lies on the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it lies on is in sight [W58]', '|| sight(o.p, o.q, o.tile) < SIGHT) continue;', '|| sight(d.p, d.q, o.tile) < SIGHT) continue;'],
+  ['colour', SE, 'the light of every nation\'s wax is darker than its shade (a seal is darkest where the light falls on it) [W59]', 'hi: tone(c.fill, 0.36),', 'hi: tone(c.fill, -0.7),'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them

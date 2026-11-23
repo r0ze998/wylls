@@ -39,18 +39,20 @@ const [secs, starter, command, ...args] = process.argv.slice(2), cap = Number(se
 if (!(cap > 0) || !Number.isInteger(parent) || !(parent > 0) || !command) { console.error('usage: node run-group.mjs <seconds> <the starter\'s process id> <command> [args…]'); process.exit(2); }
 // (the starter is gone already: nothing is started)
 if (process.ppid !== parent) { console.error('# run-group: the process that was to start this is gone'); process.exit(1); }
-const child = spawn(command, args, { stdio: ['ignore', 'inherit', 'inherit'] });
-let leaving = false;
+let child = null, leaving = false;
 /** End the whole group, this process with it; where this leads no group, the command alone. */
 function sweep(why) {
   if (leaving) return;
   leaving = true;
   try { process.stderr.write(`# run-group: ${why}\n`); } catch { /* nobody listens any more */ }
   try { process.kill(-process.pid, 'SIGKILL'); } catch { /* no group of its own: started without `detached` */ }
-  try { child.kill('SIGKILL'); } catch { /* it has ended */ }
+  try { child?.kill('SIGKILL'); } catch { /* it has ended */ }
   process.exit(1);
 }
+// (the signals are listened for BEFORE the command is started: one that came between the two would have ended this
+// process by itself, with the command started and nobody watching it — the fifth check, 2026-11-23, by reading)
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGALRM', 'SIGQUIT']) process.on(s, () => sweep(`ended by ${s}`));
+child = spawn(command, args, { stdio: ['ignore', 'inherit', 'inherit'] });
 const watch = setInterval(() => { if (process.ppid !== parent) sweep('the process that started this is gone'); }, 250);
 const last = setTimeout(() => sweep(`not ended in ${cap} s`), cap * 1000);
 child.on('error', e => { console.error(`run-group: ${e.message}`); process.exit(127); });

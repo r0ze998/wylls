@@ -48,6 +48,16 @@ test('each nation\'s seal is its own wax: the colour of its banners, its sigil i
   assert.equal(new Set(NATIONS.map(f => sealWax(f).mid)).size, 6, 'six waxes');
   assert.equal(new Set(NATIONS.map(f => sealWax(f).sigil)).size, 6, 'six sigils: a nation is never told by colour alone');
   assert.deepEqual([...SEAL_SIGILS], ['circle', 'triangle', 'square', 'diamond', 'cross', 'hexagon'], 'the board\'s own shapes (map/layers.mjs SIGILS)');
+  // the light of a wax is that wax a third toward white, its wet highlight nearly three quarters toward white — and
+  // the light is LIGHTER than the wax, the wax lighter than its shade (how light a colour is: the share of light it
+  // gives back, by the usual weights of red, green and blue. The fifth check, 2026-11-23, made the light of every
+  // wax darker than its shade, and the comparison with the wax's own list of colours noticed nothing)
+  const light = hex => { const n = parseInt(hex.slice(1), 16); return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); };
+  for (const f of NATIONS) {
+    const w = sealWax(f);
+    assert.deepEqual([w.hi, w.shine], [tone(NATION_FILL[f], 0.36), tone(NATION_FILL[f], 0.72)], `nation ${f}`);
+    assert.ok(light(w.shine) > light(w.hi) && light(w.hi) > light(w.mid) && light(w.mid) > light(w.lo), `nation ${f}: highlight, light, wax, shade — each darker than the one before (${[w.shine, w.hi, w.mid, w.lo].map(c => light(c).toFixed(0))})`);
+  }
 });
 
 test('what is not a nation has grey wax and a ring, and never a nation\'s colour', () => {
@@ -80,6 +90,14 @@ test('the sigils\' paths: a circle, three corners, four, four, twelve, six; the 
   const g = recorder(); sigilPath(g, 'square', 10);
   const xs = g.calls.filter(c => c[0] === 'moveTo' || c[0] === 'lineTo').map(c => [Math.round(Math.abs(c[1]) * 100) / 100, Math.round(Math.abs(c[2]) * 100) / 100]);
   assert.ok(xs.every(([x, y]) => x === 6.2 && y === 6.2), JSON.stringify(xs));
+  // which way each stands, as on the nations' banners (y grows downward): the triangle on its base with its point
+  // UP, the diamond and the hexagon with a corner up, the cross upright (the fifth check, 2026-11-23, stood the
+  // triangle on its point, and a count of corners noticed nothing)
+  const cornersOf = shape => { const c = recorder(); sigilPath(c, shape, 10); return c.calls.filter(x => x[0] === 'moveTo' || x[0] === 'lineTo').map(x => [+x[1].toFixed(2), +x[2].toFixed(2)]); };
+  assert.deepEqual(cornersOf('triangle'), [[0, -10], [8.66, 5], [-8.66, 5]], 'its point up, its base below');
+  assert.deepEqual(cornersOf('diamond'), [[0, -10], [10, 0], [0, 10], [-10, 0]]);
+  assert.deepEqual(cornersOf('hexagon'), [[0, -10], [8.66, -5], [8.66, 5], [0, 10], [-8.66, 5], [-8.66, -5]]);
+  assert.deepEqual(cornersOf('cross'), [[-3.8, -10], [3.8, -10], [3.8, -3.8], [10, -3.8], [10, 3.8], [3.8, 3.8], [3.8, 10], [-3.8, 10], [-3.8, 3.8], [-10, 3.8], [-10, -3.8], [-3.8, -3.8]]);
 });
 
 test('the painted seal: the nation\'s wax and its sigil; an opened one in two halves; a small one without the sigil; nothing for nothing', () => {
@@ -98,6 +116,13 @@ test('the painted seal: the nation\'s wax and its sigil; an opened one in two ha
   paintSeal(split, 0, 0, 10.5, { faction: 2, split: 0.36 });
   assert.equal(count(split, 'clip'), 2, 'an opened seal lies in two halves');
   assert.equal(split.stops.length, 6, 'each half is the whole seal\'s wax');
+  // the halves lie APART: each is moved away from the break by half the seal's radius times how far it has split,
+  // sinks a little, and falls outward by half a radian times the same (the fifth check, 2026-11-23, left the two
+  // halves together — an opened seal that looks shut —, and a count of two halves noticed nothing)
+  const halves = (r, how) => { const c = recorder(); paintSeal(c, 0, 0, r, { faction: 2, split: how, crest: false }); return { moves: c.calls.filter(x => x[0] === 'translate').slice(1).map(x => [+x[1].toFixed(6), +x[2].toFixed(6)]), turns: c.calls.filter(x => x[0] === 'rotate').slice(1).map(x => +x[1].toFixed(6)) }; };
+  assert.deepEqual(halves(10.5, 0.36), { moves: [[-1.89, 0.40824], [1.89, 0.40824]], turns: [-0.18, 0.18] }, 'as an opened seal lies on its tile: 1.9 px to either side of the break');
+  assert.deepEqual(halves(20, 1), { moves: [[-10, 6], [10, 6]], turns: [-0.5, 0.5] }, 'fallen wholly apart: half its radius to either side');
+  assert.deepEqual(halves(20, 0), { moves: [], turns: [] }, 'a seal that is shut is not moved apart at all');
   // too small for its sigil: said outright, or by the size it is on screen
   const bare = recorder(); paintSeal(bare, 0, 0, 6, { faction: 2, crest: false });
   assert.ok(!bare.colours.includes(sealWax(2).mark));
@@ -113,6 +138,12 @@ test('the painted seal: the nation\'s wax and its sigil; an opened one in two ha
   assert.ok(Math.abs(widths(20, 1) - 20 * SEAL_KEY.share) < 1e-9, 'a large seal: a share of its radius');
   assert.equal(widths(5, 1), SEAL_KEY.px, 'a small one: never thinner than that on screen');
   assert.ok(SEAL_KEY.px >= 1.2 && SEAL_KEY.share > 0.08);
+  // (the line as the owner was shown it, 2026-11-22: dark, 0.13 of the seal's radius beyond the wax — 1.8 screen px
+  // round a seal whose turn has come —, and a px and a half at the least. Until 2026-11-23 only what follows from
+  // these numbers was held, not the numbers: a line more than twice as wide, and a white one, passed)
+  assert.deepEqual({ ...SEAL_KEY }, { colour: 'rgba(23,16,6,.92)', share: 0.13, px: 1.5 });
+  assert.ok(Object.isFrozen(SEAL_KEY));
+  assert.ok(Math.abs(widths(13.5, 1) - 1.755) < 1e-9, 'round a seal 27 px across: 1.755 px beyond the wax');
 });
 
 // ------------------------------------------------------------------ the ring of a wait

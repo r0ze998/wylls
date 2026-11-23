@@ -4,58 +4,90 @@
 //
 // web-frontier-living-opening.test.mjs holds what an opening GIVES the board (living/moments.mjs playOpening: the two
 // moments `goes` and `lands`); until 2026-11-23 no test loaded living/index.mjs, which is what KEEPS the board by
-// them, and the independent checks of that day listed rewrites of it that every test passed. Held here:
-//   - a seal that has been opened lies where it lay until its break begins (`held`), and the opened seal is not on
-//     the tile its host arrived on before the opening has got there (`landing`): the two are never on the board
-//     together — as figures, as lines, in what the page's readers say (`cast`, `evidence`); with effects off — no
-//     piece, no ring — the one goes at the very moment the other comes, and the host is at no moment on the board
-//     not at all; with a piece that breaks the seal that piece is playing between the two, where the seal lay and
-//     from the size it lay at; the map is asked to paint again as each hold ends;
+// them, and the independent checks of that day listed rewrites of it that every test passed. Held here — each as
+// far as the sentence says, and no farther (the fifth check, late that day, found this head and three titles saying
+// more than the tests read, in seven points: the head is written again, and what is NOT read is said with each):
+//   - one seal that has been opened lies until its break begins (`held`) where it lay and as large as it lay — where
+//     it is painted, and the box the frame's label pass is handed for it —, and the opened seal is not on the tile
+//     its host arrived on before the opening has got there (`landing`): the two are never on the board together —
+//     as figures, as lines, in what the page's readers say (`cast`, `evidence`); with effects off — no piece, no
+//     ring — the one goes at the very moment the other comes, and the host is at no moment on the board not at
+//     all; with a piece that breaks the seal that piece is playing between the two, where the seal lay and from the
+//     size it lay at; the map is asked to paint again as each hold ends;
 //   - an opening waits for what is left of the turn's band, not for all of it — and its piece then begins at the
 //     size the seal lay at all the same; what was open when the page was first looked at — the first look is the
 //     first READING of the public log, however often the page was looked at before —, an opening that is read late,
 //     and one that is read while the page is hidden are not played; one that is read in its own arrival turn, or in
-//     the first half of the next, is;
-//   - the opening is played as the page calls it: where the seal LAY (two seals of one place lie side by side, and
-//     each breaks where it lay, one after the other — each held until its own break) and the ring on the tile each
-//     host arrived on; the line names the tile the host ARRIVED on, and says it is the viewer's own only of a
-//     village of the viewer's — not of another nation's village;
-//   - of a host that arrived on a tile that is not in the viewer's sight — at each of the survey's levels short of
-//     sight, and where the survey cannot say — nothing says where: not the line, not the record of moments, not the
-//     board;
+//     the first half of the next — to the second —, is;
+//   - the opening is played as the page calls it: each of two, and of three, seals of one place breaks where it LAY
+//     and from the size it lay at, one after the other — each held until its own break —, and the ring opens on the
+//     tile each host arrived on; each opening is said once, and not again in the turns after; the line names the
+//     tile the host ARRIVED on, and says it is the viewer's own only of a village of the viewer's — not of another
+//     nation's village;
+//   - of a host that arrived on a tile that is not in the viewer's sight — in the province it left or in another,
+//     at each of the survey's levels short of sight, and where the survey cannot say —: the piece is drawn where
+//     the seal lay; the record of moments, the seal that still lies in the cast, its evidence and what was drawn of
+//     it are these fields and no other; what the engine is asked to say, to put away and to let fly is of the place
+//     the host LEFT; and nowhere in any of them — nor in what the frame's label pass is asked — is that tile named
+//     by its province and its number;
 //   - of the lines of the cast, three — a shut seal's, an opened seal's, the viewer's own waiting host's — are
-//     written where they are asked (over the seal, over the opened seal, under the host): the words' middle to a
-//     hundredth of a world px across, and the plate they are written on to the number — its foot four screen px
-//     over the place a seal's line is asked, which is as far over the tile's middle as that tile's ROW is drawn
-//     large under the tilt; five over the ring of an opened seal; its top two under the ring of a wait —, with full
-//     opacity, at their sizes, and not led there from afar;
+//     written in their first places (over the seal, over the opened seal, under the host) at the one zoom of these
+//     pictures: the words' middle to a hundredth of a world px across, the plate they are written on to the number
+//     — its foot four screen px over the place a seal's line is asked, which is as far over the tile's middle as
+//     that tile's ROW is drawn large under the tilt; five over the ring of an opened seal; its top two under the
+//     ring of a wait —, at their sizes, not led there from afar; a seal's line is SEEN where the board shows its
+//     tile (by what the canvas of the words is set to before the line is written); and that canvas is written
+//     plainly: no call is made on it, and nothing is set of it, but what a plate, its words, a thin line and the
+//     arming are known to need — it is not moved, cleared, dashed, or written through a filter. With its first
+//     place taken, a waiting host's line stands beside the host, right and then left, and an opened seal's under
+//     its seal. (Read are the numbers of the calls on a canvas that keeps them: what a real canvas makes of them
+//     is not);
 //   - the second seal of one place has its line too: stacked on the first's where there is room over its own seal,
-//     and tied to the place it was asked by its thin line; under the place — or farther down, as far as a line
-//     under a place may stand and no farther — and tied to its OWN seal where there is none; left out, the seal
-//     lying there all the same, where there is no room there either. The thin line is a dark line with a brass
-//     one on it, round-ended, not clear, from the point the line belongs to — a dot — to the nearest point of its
-//     plate, and with the two plates it is all that is inked on the canvas of the words;
-//   - the frame's label pass is handed the box of every figure of the cast before a place is asked for a line —
-//     the boxes living/paint.mjs figureBoxes gives (the other file holds which), made of the cast as it is shown,
-//     with the board's own tiles and hosts, at the picture's zoom, each as large as its row —: a shut seal's, an
-//     opened seal's, and those of the reserve of a village of the viewer's own are on the board here;
+//     and tied to the place it was asked by its thin line; under the place — or farther down, some fifty px, and
+//     not some ninety — and tied to its OWN seal where there is none; left out, the seal lying there all the same,
+//     where there is no room there either. The thin line is a dark line with a brass one on it, round-ended, not
+//     clear, from the point the line belongs to — a dot — to the nearest point of its plate; with the two plates
+//     these are all the paths inked on the canvas of the words;
+//   - which seals are told in words: of five in the picture, the three nearest its middle;
+//   - the frame's label pass: the lines of the cast are placed with the pass the map made for this very frame —
+//     the test's map makes one, with a plate of its own, as map/fmap.mjs does before it calls `onDraw` —, a pass
+//     made at another zoom is not used, and a pass is one frame's. That pass is handed the box of every figure of
+//     the cast before a place is asked for a line: made of the cast as it is SHOWN (the seal that is held has one,
+//     the opened seal that is kept back has none), and with the board's own tiles and hosts, at the picture's zoom,
+//     by the rows of the picture — that these four are handed on is read by comparing with what living/paint.mjs
+//     figureBoxes gives for them; WHICH boxes it gives, and how large, is the other file's;
+//   - the board's own hosts are handed to the ground's painter, the figures' painter and the lines: the ring of a
+//     wait lies round the host the map draws, its line under it; an opened seal lies beside a host on its tile;
+//   - an opened seal lies until two minutes after the earliest moment its arrival turn can be decided, or until the
+//     map itself shows the host; the ring round it fills with that wait;
 //   - no line is written while a set piece or an opening of the page's own holds the map; and the lines are told
 //     the turn of the picture they are written in. (The other lines of the cast — a building's, a workshop's, a
 //     reserve's, a march's, a caravan's, a threat's — and what the map's own tag painter sets of a plate's look
 //     are not read here);
-//   - a whole ring of the viewer's own wait, and of the viewer's own arrived seal, asks for the frames of its beat —
-//     one after each picture, twenty a second; after a picture of the map's own that falls inside the wait, fifty
-//     milliseconds after that one —, with motion full, on a page that is not hidden, and only once it is whole.
+//   - the frames: a whole ring of the viewer's own wait, and of the viewer's own arrived seal, asks for the frames
+//     of its beat — one after each picture, twenty a second; after a picture of the map's own that falls inside the
+//     wait, fifty milliseconds after that one —, with motion full, on a page that is not hidden, and only once it
+//     is whole; a seal asks for none; while a line shows the map is asked to paint once a second, at every motion
+//     level, and not on a hidden page;
+//   - taken off (`stop`), the living map paints nothing and the map is what it was; put on again, it begins anew.
 // NOT held here (the page does these, and no test reads them):
+//   - KNOWN, and with the owner (UNSEAL.ja.md chapter 12, number 28): the page remembers an opening by its HOST, not
+//     by its march. A host that marches again later in the same page — a host can, some thirty turns on — has no
+//     opening played the second time: its seal goes, and the opened seal is on its tile at once. The fifth check
+//     found it; no test here opens one host twice;
+//   - KNOWN (UNSEAL.ja.md chapter 11): of two seals of one place opened in one read, the SECOND is painted over the
+//     middle of the tile — not where it lay, 19 px beside it — from the moment the first is taken off until its own
+//     break begins, 0.14 s later. That each BREAKS where it lay is held; where the second is painted meanwhile is not;
 //   - an opening that is read when its seal is already off the board and not yet late (between a quarter and a half
 //     of the turn after its own: the seal's grace is over). That it is played is held; that the board is without
 //     anything of that host until the opened seal is shown is not;
 //   - a hold that ends between the figures' pass and the tags' pass of ONE picture (the clock stands still inside a
 //     picture here);
 //   - the map's own putting away of a tile's labels while something plays on it (the engine is mounted on no map:
-//     the lines of the cast stay where they are);
+//     the lines of the cast stay where they are. WHICH tiles the page asks to be put away is read);
+//   - the lines at other zooms than these pictures' (from how far out a line is written is the other file's);
 //   - the middle distance and the world chart (living/afar.mjs: the holds are not kept there);
-//   - anything of the real map: its layers, its tilt's picture, its own words.
+//   - anything of the real map: its layers, its tilt's picture, its own words, the pass it makes (stood in for here).
 //
 // The seal that lay must have been on the board when its opening is read: but for the tests that say otherwise, the
 // test looks at the board in the turn the seal is on the road, in the turn it is due, and reads the REVEAL record
@@ -78,6 +110,7 @@ import { createLabelPass } from '../../permutation-server/web/frontier/map/label
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { TILT, armUpright, tiltGeo } from '../../permutation-server/web/frontier/map/tilt.mjs';
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
+import { LANDED_GRACE } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 import { OPENING, sparkSecs } from '../../permutation-server/web/frontier/living/moments.mjs';
 import { LANDED, SEAL, figureBoxes, reserveSpots } from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -85,8 +118,13 @@ import { WAIT_RING } from '../../permutation-server/web/frontier/living/rings.mj
 import { SEAL_LIFT } from '../../permutation-server/web/frontier/living/seal.mjs';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
-/** A number to a millionth; a plate's middle across, its top and its foot, world px (`plates` of a picture). */
-const fix = v => +v.toFixed(6), edges = p => ({ mid: fix(p.x + p.w / 2), top: fix(p.y), foot: fix(p.y + p.h) });
+/**
+ * A number to a millionth; a plate's middle across, its top and its foot, world px (`plates` of a picture); its left
+ * and its right edge with its middle's height. Of a plate that is not there: null — a test that asks where a line
+ * stands fails by what it asks, not by reading a plate that was never written.
+ */
+const fix = v => +v.toFixed(6), edges = p => (p ? { mid: fix(p.x + p.w / 2), top: fix(p.y), foot: fix(p.y + p.h) } : null);
+const sides = p => (p ? { left: fix(p.x), right: fix(p.x + p.w), level: fix(p.y + p.h / 2) } : null);
 
 /**
  * A context that keeps every call by name and what it was made with — and, with each, the opacity and the face that
@@ -96,9 +134,9 @@ const fix = v => +v.toFixed(6), edges = p => ({ mid: fix(p.x + p.w / 2), top: fi
  * or what it was filled with (`colour`), its line's width and ends.
  */
 function recorder() {
-  const calls = [], inked = [], stack = [], gradient = () => ({ addColorStop() {} });
+  const calls = [], inked = [], sets = [], stack = [], gradient = () => ({ addColorStop() {} });
   let look = { globalAlpha: 1, font: '', strokeStyle: '', fillStyle: '', lineWidth: 1, lineCap: 'butt' }, path = [];
-  const own = { calls, inked, createRadialGradient: gradient, createLinearGradient: gradient, measureText: text => ({ width: String(text).length * 7 }), getLineDash: () => [],
+  const own = { calls, inked, sets, createRadialGradient: gradient, createLinearGradient: gradient, measureText: text => ({ width: String(text).length * 7 }), getLineDash: () => [],
     save() { stack.push({ ...look }); calls.push({ op: 'save', a: [] }); }, restore() { if (stack.length) look = stack.pop(); calls.push({ op: 'restore', a: [] }); } };
   const made = (k, a) => {
     const c = { op: k, a, alpha: look.globalAlpha, font: look.font };
@@ -107,11 +145,20 @@ function recorder() {
     else if (k === 'stroke' || k === 'fill') inked.push({ op: k, path: [...path], alpha: look.globalAlpha, colour: k === 'stroke' ? look.strokeStyle : look.fillStyle, width: look.lineWidth, cap: look.lineCap });
     else path.push(c);
   };
+  // (`sets`: the name of everything that was set of the context — whatever it is, kept or not: a filter, a way of
+  // laying paint, a shadow are none of the looks kept above, and each is named here)
   return new Proxy({}, {
     get: (_, k) => (Object.hasOwn(own, k) ? own[k] : Object.hasOwn(look, k) ? look[k] : typeof k === 'string' ? (...a) => made(k, a) : undefined),
-    set: (_, k, v) => { if (Object.hasOwn(look, k)) look[k] = v; return true; },
+    set: (_, k, v) => { sets.push(k); if (Object.hasOwn(look, k)) look[k] = v; return true; },
   });
 }
+/**
+ * What the canvas of the words is written with (living/index.mjs paintTags, which arms it and ties a line that stands
+ * away; map/hostmarks.mjs paintBellTag, the map's own tag painter): every kind of call that is made on it, and
+ * everything that is set of it. Nothing moves, clears, dashes or filters it but the arming's own `setTransform`.
+ */
+const WORDS_CALLS = Object.freeze(['arc', 'beginPath', 'fill', 'fillRect', 'fillText', 'lineTo', 'moveTo', 'restore', 'roundRect', 'save', 'setTransform', 'stroke']);
+const WORDS_SETS = Object.freeze(['fillStyle', 'font', 'globalAlpha', 'lineCap', 'lineWidth', 'shadowBlur', 'shadowColor', 'shadowOffsetY', 'strokeStyle', 'textAlign', 'textBaseline']);
 /** The calls that move, turn, stretch or clip the canvas: with none of them made, what a pass paints is where its numbers say, and all of it. */
 const MOVES = Object.freeze(['translate', 'scale', 'rotate', 'transform', 'setTransform', 'resetTransform', 'clip']);
 
@@ -132,28 +179,37 @@ const LAND = Object.freeze({ names: ['Grassland', 'Forest', 'Hills', 'Plains'], 
  * document are the test's: `end()` takes the living map off and gives them back — and they are given back at once
  * if the page cannot be made (`breaks`: it cannot). `sight(p, q, tile)`: the viewer's survey level there (3: in
  * sight). `nogo`: the rectangles of the page's own things over the map, screen px — no line stands in one
- * (map/labelpass.mjs); the list may be added to while the page lives.
+ * (map/labelpass.mjs); the list may be added to while the page lives. `intervals`: the page's repeating timers run
+ * too (by default the test world has none: the frame a second of the lines, the stores' ledger and what is heard
+ * do not tick — and the map is asked to paint only by what a test looks at).
  */
-function world({ motion = 'full', search = '', sight = () => 3, breaks = false, nogo = [] } = {}) {
+function world({ motion = 'full', search = '', sight = () => 3, breaks = false, nogo = [], intervals = false } = {}) {
   const kept = new Map();
   const put = (k, v) => { kept.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
   const back = () => { for (const [k, d] of kept) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } kept.clear(); };
   let wall = 1_000_000, fxNow = 100, chain = 0, hidden = false, asks = 0;
-  const timers = [], ticks = [], said = [], villages = new Map();
+  const timers = [], ticks = [], said = [], hushed = [], emitted = [], passes = [], villages = new Map();
   try {
     put('performance', { now: () => wall });
     put('setTimeout', (fn, ms = 0) => timers.push({ fn, at: wall + (Number.isFinite(ms) ? ms : 0), dead: false }));
     put('clearTimeout', id => { if (timers[id - 1]) timers[id - 1].dead = true; });
-    put('setInterval', () => null);
-    put('clearInterval', () => {});
+    put('setInterval', (fn, ms = 0) => (intervals ? timers.push({ fn, at: wall + ms, every: ms, dead: false }) : null));
+    put('clearInterval', id => { if (id && timers[id - 1]) timers[id - 1].dead = true; });
     put('location', { search });
     put('document', { get hidden() { return hidden; } });
     // (`breaks`: the making of the page fails here, with the page's clock and timers already the test's)
     if (breaks) throw new Error('the page cannot be made');
     const engine = createEngine({ clock: { now: () => fxNow, wall: () => wall, frozen: false, rate: 1 }, motion: () => motion, audio: () => ({ play: () => true }) });
     installEffects(engine);
-    // (what the living map asks the engine to say and to play is kept; the engine does it all the same)
-    const heard = new Proxy(engine, { get(t, k) { const v = t[k]; if (k === 'play') return (name, a = {}) => { said.push({ name, ...a }); return v.call(t, name, a); }; return typeof v === 'function' ? v.bind(t) : v; } });
+    // (what the living map asks the engine to say and to play is kept — and which tiles' labels it asks to be put
+    // away, and what it lets fly from where; the engine does it all the same)
+    const heard = new Proxy(engine, { get(t, k) {
+      const v = t[k];
+      if (k === 'play') return (name, a = {}) => { said.push({ name, ...a }); return v.call(t, name, a); };
+      if (k === 'hush') return (at, dur, delay) => { hushed.push({ at: { ...at }, dur, delay }); return v.call(t, at, dur, delay); };
+      if (k === 'emit') return (kind, o = {}) => { emitted.push({ kind, ...o }); return v.call(t, kind, o); };
+      return typeof v === 'function' ? v.bind(t) : v;
+    } });
     const view = { x: placePoint(FROM).x, y: placePoint(FROM).y, zoom: 1.15 }, size = { width: 1440, height: 900 };
     engine.mount({ map: null, camera: () => view, size: () => size, groundInPainter: () => true, invalidate: () => { asks++; } });
     // (a province's sites, as the page's terrain reading gives them: the tile of each, −1 where there is none)
@@ -170,10 +226,12 @@ function world({ motion = 'full', search = '', sight = () => 3, breaks = false, 
     const logged = pass => new Proxy(pass, { get(t, k) { const v = t[k]; return typeof v === 'function' ? (...a) => { asked.push({ op: k, a }); return v.apply(t, a); } : v; } });
     const map = { source: () => model, art: { tiles: [], tokens: [] }, stage: {}, openHold: null, piece: false, canvas: { getContext: () => label, dataset: {} }, dpr: () => 1, geo, hiddenLabels: new Map(), pileRise: () => null,
       standAt: () => null, tick() { ticks.push(wall); }, invalidate() { ticks.push(wall); },
-      labelPass(z, screen = true) { const T = geo(); return logged(createLabelPass({ nogo, zoom: z, bounds: screen ? { w: size.width, h: size.height } : null, screen: screen ? (x, y) => T.toBox((x - view.x) * z + size.width / 2, (y - view.y) * z + size.height / 2) : null })); } };
+      labelPass(z, screen = true) { const T = geo(); passes.push(z); return logged(createLabelPass({ nogo, zoom: z, bounds: screen ? { w: size.width, h: size.height } : null, screen: screen ? (x, y) => T.toBox((x - view.x) * z + size.width / 2, (y - view.y) * z + size.height / 2) : null })); } };
+    // (what the map was before the living map was put on it: `stop()` gives these back)
+    const was = { source: map.source, labelPass: map.labelPass, onDraw: map.onDraw };
     const living = startLiving({ map, engine: heard, fs });
     return {
-      fs, board, engine, living, view, size, said, ticks, map, nogo, geo,
+      fs, board, engine, living, view, size, said, hushed, emitted, passes, ticks, map, nogo, geo, was,
       get wall() { return wall; }, get asks() { return asks; },
       setChain(t) { chain = t; }, setHidden(h) { hidden = !!h; },
       /**
@@ -194,7 +252,9 @@ function world({ motion = 'full', search = '', sight = () => 3, breaks = false, 
           if (!due) break;
           const at = Math.max(wall, due.at);
           fxNow += (at - wall) / 1000; wall = at;
-          due.dead = true; due.fn();
+          // (a repeating timer is due again after its time; any other has had its turn)
+          if (due.every > 0) due.at += due.every; else due.dead = true;
+          due.fn();
         }
         fxNow += (to - wall) / 1000; wall = to;
       },
@@ -211,22 +271,34 @@ function world({ motion = 'full', search = '', sight = () => 3, breaks = false, 
        * `stroke` and `fill` on the label canvas in this picture, in order, by the calls of its path; `leads`: of
        * those, the lines stroked along one straight path — the thin line that ties a line of the cast to what it
        * names — `{from, to, colour, width (screen px), alpha, cap}`; `dots`: the discs filled — that line's end
-       * `{at, r (screen px), colour, alpha}`.
+       * `{at, r (screen px), colour, alpha}`. Each word also says where it is SEEN (`seen`: screen px — by what
+       * the canvas was set to before it was written: the arming of the label canvas puts the point a line belongs
+       * to where the tilted board shows it); `ops`, `sets`: every kind of call made on the canvas of the words in
+       * this picture, and everything set of it.
+       * `frame`: the map makes the label pass of its frame, and places its own words with it, BEFORE it calls
+       * `onDraw` (map/fmap.mjs) — `{zoom, own: [{ax, ay, box}]}`: the zoom that pass is made at (the picture's
+       * own, where none is said), and the map's own plates placed with it.
        */
-      picture() {
-        const ground = recorder(), over = recorder(), from = label.calls.length, inkFrom = label.inked.length, since = asked.length;
+      picture({ frame = null } = {}) {
+        const ground = recorder(), over = recorder(), from = label.calls.length, inkFrom = label.inked.length, setFrom = label.sets.length, since = asked.length;
         map.source();
         engine.paintGround(ground, { zoom: view.zoom, tiles: map.art.tiles });
         engine.paintOver(over, { zoom: view.zoom, tiles: map.art.tiles });
+        if (frame) { const pass = map.labelPass(frame.zoom ?? view.zoom, true); for (const o of frame.own ?? []) pass.place(o.ax, o.ay, o.box, { keep: true }); }
         map.onDraw(view, size, 'tile');
         const drawn = living.drawn(), cast = living.cast(), evidence = living.evidence(), tags = drawn.filter(d => d.part === 'tag');
-        const words = label.calls.slice(from).filter(c => c.op === 'fillText').map(c => ({ text: c.a[0], x: c.a[1], y: c.a[2], alpha: c.alpha, px: +(parseFloat(/([\d.]+)px/.exec(c.font ?? '')?.[1] ?? 'NaN') * view.zoom).toFixed(6) }));
-        const plates = label.calls.slice(from).filter(c => c.op === 'roundRect').map(c => ({ x: c.a[0], y: c.a[1], w: c.a[2], h: c.a[3] }));
+        const made = label.calls.slice(from), setOf = i => made.slice(0, i).reverse().find(c => c.op === 'setTransform')?.a ?? [1, 0, 0, 1, 0, 0];
+        const words = made.map((c, i) => [c, i]).filter(([c]) => c.op === 'fillText').map(([c, i]) => ({ text: c.a[0], x: c.a[1], y: c.a[2], alpha: c.alpha, px: +(parseFloat(/([\d.]+)px/.exec(c.font ?? '')?.[1] ?? 'NaN') * view.zoom).toFixed(6),
+          seen: [setOf(i)[0] * c.a[1] + setOf(i)[4], setOf(i)[3] * c.a[2] + setOf(i)[5]] }));
+        const plates = made.filter(c => c.op === 'roundRect').map(c => ({ x: c.a[0], y: c.a[1], w: c.a[2], h: c.a[3] }));
         const inked = label.inked.slice(inkFrom), kindOf = i => `${i.op} ${i.path.map(c => c.op).join('+')}`;
         const leads = inked.filter(i => kindOf(i) === 'stroke moveTo+lineTo').map(i => ({ from: i.path[0].a, to: i.path[1].a, colour: i.colour, width: +(i.width * view.zoom).toFixed(6), alpha: i.alpha, cap: i.cap }));
         const dots = inked.filter(i => kindOf(i) === 'fill arc').map(i => ({ at: i.path[0].a.slice(0, 2), r: +(i.path[0].a[2] * view.zoom).toFixed(6), colour: i.colour, alpha: i.alpha }));
-        return { ground, over, drawn, cast, evidence, tags, words, plates, inks: inked.map(kindOf), leads, dots, asked: asked.slice(since), has: part => drawn.some(d => d.part === part), is: kind => cast.some(a => a.kind === kind), lines: tags.map(d => d.id) };
+        return { ground, over, drawn, cast, evidence, tags, words, plates, inks: inked.map(kindOf), leads, dots, ops: [...new Set(made.map(c => c.op))].sort(), sets: [...new Set(label.sets.slice(setFrom))].sort(),
+          asked: asked.slice(since), has: part => drawn.some(d => d.part === part), is: kind => cast.some(a => a.kind === kind), lines: tags.map(d => d.id) };
       },
+      /** Where a world point is seen on the screen when it belongs to `anchor` (a line stands upright about the point it belongs to: that point where the tilted board shows it, the rest at the picture's zoom from there). */
+      seenAt(anchor, pt = anchor) { const T = geo(), a = T.toBox((anchor.x - view.x) * view.zoom + size.width / 2, (anchor.y - view.y) * view.zoom + size.height / 2); return [a.x + (pt.x - anchor.x) * view.zoom, a.y + (pt.y - anchor.y) * view.zoom]; },
       /** What the engine draws over the map at this moment (its pieces that stand: a breaking seal, a spark): the recorder. */
       top() { const g = recorder(); engine.drawTop(g, { t: fxNow, view, size, dpr: 1, ground: false }); return g; },
       end() { try { living.stop(); } finally { back(); } },
@@ -235,8 +307,14 @@ function world({ motion = 'full', search = '', sight = () => 3, breaks = false, 
 }
 
 const hostOf = seq => hostId({ ...HOME, gen: 0, seq }).toString();
-const depart = (host, departBell, arriveBell, mass = 900000) => ({ record: { name: 'DEPART', host_id: host, origin_p: FROM.p, origin_q: FROM.q, origin_tile: FROM.tile, dep_mass: mass, depart_bell: departBell, arrive_bell: arriveBell } });
+/** The public record of a march of `host` that left `from` in turn `departBell` to arrive in turn `arriveBell`; and of its seal's opening: it arrived on `at`. */
+const depart = (host, departBell, arriveBell, mass = 900000, from = FROM) => ({ record: { name: 'DEPART', host_id: host, origin_p: from.p, origin_q: from.q, origin_tile: from.tile, dep_mass: mass, depart_bell: departBell, arrive_bell: arriveBell } });
 const reveal = (host, at, arrive) => ({ record: { name: 'REVEAL', host_id: host, arrive, p: at.p, q: at.q, tile: at.tile } });
+/** Cinder holds the village the hosts of these tests are of (the rings' overview, as the page reads it). */
+const cinder = w => w.fs.overviews.set(1, { provinces: [{ p: HOME.p, q: HOME.q, sites: [1, ...Array(11).fill(0)], owners: [2, ...Array(11).fill(255)] }] });
+/** A box the frame's label pass was handed (`asked`: a `block`), and the box about (x, y) that reaches `r` to each side and belongs to the ground point (ax, ay) — numbers to a millionth. */
+const boxOf = q => ({ ax: fix(q.a[0]), ay: fix(q.a[1]), x: fix(q.a[2].x), y: fix(q.a[2].y), w: fix(q.a[2].w), h: fix(q.a[2].h) });
+const about = (ax, ay, x, y, r) => ({ ax: fix(ax), ay: fix(ay), x: fix(x - r), y: fix(y - r), w: fix(2 * r), h: fix(2 * r) });
 
 /**
  * A world in which hosts of Cinder's left `FROM` in turn 3 to arrive in turn 5 — one for each tile of `arrivals` —,
@@ -321,6 +399,16 @@ test('before its opening is read a seal lies over the place its host left, with 
       const asked = mid.y - RADIUS * 0.95, [plate] = shot.plates;
       assert.deepEqual([shot.plates.length, edges(plate)], [1, { mid: fix(mid.x), top: fix(asked - 26 * k), foot: fix(asked - 4 * k) }], 'its plate, four screen px over the place it is asked');
       assert.ok(word.y > plate.y && word.y < plate.y + plate.h && word.x > plate.x && word.x < plate.x + plate.w, 'its words are on its plate');
+      // where the words are SEEN: the numbers above are of the canvas as it was set for this line — so that the
+      // ground point under the seal is where the board shows it: the picture's middle, (720, 450) — and the words
+      // are a px and a half right of that point, 62.6 px above it (the fifth check, 2026-11-23, armed the canvas of
+      // the words 200 px to the right, and the numbers the lines are written with did not change)
+      assert.deepEqual(word.seen.map(v => +v.toFixed(3)), w.seenAt(mid, word).map(v => +v.toFixed(3)), 'seen where the board shows what it names');
+      assert.deepEqual(word.seen.map(v => +v.toFixed(2)), [721.5, +(450 - RADIUS * 0.95 * w.view.zoom - 14.5).toFixed(2)], 'a px and a half right of the picture\'s middle, over it');
+      // and the canvas of the words is written plainly: no call on it but a plate's, a word's and the arming's own,
+      // nothing set of it but a plate's and a word's look — it is not moved, cleared, dashed or written through a
+      // filter (the same check wrote every line through a filter that makes it clear)
+      assert.deepEqual([shot.ops.filter(op => !WORDS_CALLS.includes(op)), shot.sets.filter(s => !WORDS_SETS.includes(s))], [[], []], 'written plainly');
     }
   } finally { w.end(); }
   // that place is as far over the tile's middle as its ROW is drawn large: under the tilt a row nearer the top of
@@ -338,12 +426,16 @@ test('before its opening is read a seal lies over the place its host left, with 
       const shot = v.picture(), row = v.geo().scaleAt(v.size.height / 2 - up), asked = mid.y - RADIUS * 0.95 * row;
       rows.push(+row.toFixed(3));
       assert.deepEqual([shot.plates.length, edges(shot.plates[0])], [1, { mid: fix(mid.x), top: fix(asked - 26 * k), foot: fix(asked - 4 * k) }], `the tile ${up} screen px above the picture's middle: its row is drawn at ${row.toFixed(3)} of its size`);
+      // (and seen where the tilted board shows that tile: off the picture's middle row the board is drawn smaller
+      // or larger, and the line stands upright about the point it belongs to)
+      assert.deepEqual(shot.words[0].seen.map(n => +n.toFixed(3)), v.seenAt(mid, shot.words[0]).map(n => +n.toFixed(3)), `${up} px above the middle: seen where the board shows its tile`);
+      assert.ok(near(shot.words[0].seen[0], 721.5, 0.01) && (up === 0 || Math.abs(shot.words[0].seen[1] - (450 - up - RADIUS * 0.95 * v.view.zoom - 14.5)) > 4), 'a row off the middle is not where a flat board would have it');
     }
     assert.deepEqual(rows, [1, 0.911, 1.108], 'the rows of the three pictures are not drawn alike');
   } finally { v.end(); }
 });
 
-test('three lines of the cast — a shut seal\'s, an opened seal\'s, the viewer\'s own waiting host\'s — are written with full opacity, at their sizes, where they are asked; a seal\'s own box, shut or opened, is handed to the frame\'s label pass before a place is asked for a line; none is written while a set piece or an opening of the page\'s own holds the map', () => {
+test('three lines of the cast — a shut seal\'s, an opened seal\'s, the viewer\'s own waiting host\'s — are written with full opacity, at their sizes, in the places they are first asked; a seal\'s own box, shut or opened, is handed to the frame\'s label pass before a place is asked for a line; none is written while a set piece or an opening of the page\'s own holds the map', () => {
   // (effects off, no band: the opened seal lies on its tile in the very picture its opening is read in)
   const { w, road, due } = staged({ motion: 'off' });
   try {
@@ -397,11 +489,14 @@ test('three lines of the cast — a shut seal\'s, an opened seal\'s, the viewer\
   } finally { v.end(); }
 });
 
-test('the frame\'s label pass is handed the box of every figure of the cast before a place is asked for a line: of the cast as it is shown, with the board\'s own tiles and hosts, at the picture\'s zoom, each as large as its row under the tilt', () => {
-  // (WHICH boxes there are is living/paint.mjs figureBoxes' to say: web-frontier-living-opening.test.mjs holds that,
-  // kind by kind. Here: the page hands the frame's pass those very boxes — of another nation's seal, and of the
-  // reserve of the viewer's own village, whose figures stand by the village as the board's tiles have it, a step
-  // nearer the viewer where a host of the village's stands in their row, and as large as their row is drawn)
+test('the frame\'s label pass is handed the boxes that living/paint.mjs figureBoxes gives for the board\'s own tiles and hosts, the picture\'s zoom and the rows of the picture — all of them, and before a place is asked for a line', () => {
+  // (WHICH boxes there are, and how large each is, is living/paint.mjs figureBoxes' to say:
+  // web-frontier-living-opening.test.mjs holds that, kind by kind and row by row. Here: the page hands the frame's
+  // pass those very boxes — of another nation's seal, and of the reserve of the viewer's own village, whose figures
+  // stand by the village as the board's tiles have it, a step nearer the viewer where a host of the village's stands
+  // in their row, and as large as their row is drawn. What is wanted is what figureBoxes gives when it is handed
+  // those four; that each of the four changes the boxes is asked first. That the boxes are of the cast as it is
+  // SHOWN — a seal that is held, an opened seal that is kept back — is held by the test of effects off, above)
   const w = world({ motion: 'reduced' });
   try {
     w.fs.overviews.set(1, { provinces: [{ p: HOME.p, q: HOME.q, sites: [1, ...Array(11).fill(0)], owners: [2, ...Array(11).fill(255)] }] });
@@ -455,12 +550,24 @@ test('effects off: the seal that lay is on the board until the very moment the o
         for (const shot of [read, at(1), at(goes * 500), at(goes * 1000 - 0.5)]) assert.equal(shows(shot), SEAL_LIES, say);
         assert.deepEqual(seals(read).map(a => [a.id, a.due, a.evidence.opened]), [[`seal:${hosts[0]}`, true, true]]);
         assert.deepEqual(read.tags.map(d => d.text), ['シンダー 900 · どこかに到着 · 開封待ち'], 'its line is still the line of a seal that waits to be opened');
+        // it lies WHERE IT LAY, as large as it lay — over the middle of the place the host left —, and the box the
+        // frame's label pass is handed is ITS box: the boxes are of the cast as it is SHOWN — the seal that is held
+        // has one, the opened seal that is kept back has none yet (the fifth check, 2026-11-23, moved a held seal
+        // to another tile, and made the boxes of the cast as it was made — unnoticed)
+        const mid = placePoint(FROM), k = 1 / w.view.zoom;
+        for (const shot of [read, at(goes * 1000 - 0.5)]) {
+          assert.deepEqual(shot.drawn.filter(d => d.part === 'seal').map(d => [d.id, fix(d.x), fix(d.y), d.r]), [[`seal:${hosts[0]}`, fix(mid.x), fix(mid.y - RADIUS * SEAL_LIFT), SEAL.due / 2]], `${say}: the held seal, where it lay`);
+          assert.deepEqual(shot.asked.filter(q => q.op === 'block').map(boxOf), [about(mid.x, mid.y, mid.x, mid.y - RADIUS * SEAL_LIFT, (SEAL.due / 2) * k * SEAL.ring)], `${say}: the box of the seal that lies, and no other`);
+        }
       }
       // from that moment on the opened seal lies on the tile the host arrived on, with its line, and the first is gone
       const after = at(goes * 1000 + 0.5);
       assert.equal(shows(after), OPENED_LIES, say);
       assert.deepEqual(landeds(after).map(a => [a.id, a.place]), [[`landed:${hosts[0]}`, TO]]);
       assert.deepEqual(after.tags.map(d => d.text), ['シンダー 900 · ターン 7 以降に決着'], say);
+      // (and the one box the pass is handed from then on is the opened seal's, about the tile the host arrived on)
+      const there = placePoint(TO);
+      assert.deepEqual(after.asked.filter(q => q.op === 'block').map(boxOf), [about(there.x, there.y, there.x, there.y - RADIUS * LANDED.lift, LANDED.r / w.view.zoom * LANDED.ring)], `${say}: the opened seal's box`);
       // (and at no moment about it both, or neither: a picture every twentieth of a millisecond)
       const w2 = staged({ motion: 'off', band });
       try {
@@ -498,8 +605,11 @@ test('with a piece that breaks the seal — motion full, with and without the sp
       const toCome = w.engine.pending();
       const begins = Object.fromEntries(w.engine.playing().filter(name => name.startsWith('living:')).map(name => [name, +(toCome.find(e => e.name === name)?.in ?? 0).toFixed(6)]));
       assert.deepEqual(begins, { 'living:unseal': +delay.toFixed(6), 'living:landing': +lands.toFixed(6), ...(motion === 'full' && !search ? { 'living:opening': +(delay + OPENING.break).toFixed(6) } : {}) }, say);
-      // the seal lies until a moment into the piece that breaks it …
-      for (const shot of [read, at(goes * 1000 - 0.5)]) assert.equal(shows(shot), SEAL_LIES, say);
+      // the seal lies until a moment into the piece that breaks it — where it lay, and as large as it lay …
+      for (const shot of [read, at(goes * 1000 - 0.5)]) {
+        assert.equal(shows(shot), SEAL_LIES, say);
+        assert.deepEqual(shot.drawn.filter(d => d.part === 'seal').map(d => [d.id, fix(d.x), fix(d.y), d.r]), [[`seal:${hosts[0]}`, fix(placePoint(FROM).x), fix(placePoint(FROM).y - RADIUS * SEAL_LIFT), SEAL.due / 2]], `${say}: the held seal, where it lay`);
+      }
       assert.deepEqual(seals(read).map(a => [a.id, a.due, a.evidence.opened]), [[`seal:${hosts[0]}`, true, true]]);
       // … then neither lies on the board, and the piece is playing: the host is on the picture as its breaking seal
       for (const ms of [goes * 1000 + 0.5, (goes + lands) * 500, lands * 1000 - 0.5]) {
@@ -621,20 +731,26 @@ test('the second seal of one place has its line too: stacked over the first\'s w
   // (living/paint.mjs tagsOf says where the second line may stand, living/index.mjs paintTags finds the place and
   // ties a line that had to stand away to what it names: a dark line 2.8 screen px wide with a brass one of 1.2 on
   // it, round-ended, from the point the line belongs to — a brass dot of 2 px — to the nearest point of its plate.
-  // Until 2026-11-24 no test had a line that stood away: the check of 2026-11-23 at night wrote every line with no
-  // opacity, which makes that thin line clear, and no test noticed)
+  // Until the fifth round, late on 2026-11-23, no test had a line that stood away: the check of that night wrote
+  // every line with no opacity, which makes that thin line clear, and no test noticed)
   const said = 'シンダー 900 · どこかに到着 · 開封待ち', mid = placePoint(FROM), LEAD = [['rgba(14,22,20,.7)', 2.8], ['rgba(201,162,74,.95)', 1.2]];
   // (the page's own things over the map, screen px — the seals lie about the picture's middle, (720, 450): a bar
-  // over the top of the picture, down to just above the first seal's line; a strip under the seals, sixty px high;
-  // a panel over the picture's foot, up to just under the seals)
-  const BAR = { x: 0, y: 0, w: 1440, h: 368 }, STRIP = { x: 0, y: 470, w: 1440, h: 60 }, PANEL = { x: 0, y: 470, w: 1440, h: 430 };
-  const cases = [['room over its own seal', [], 'stacked'], ['the room over it taken', [BAR], 'under'], ['the room over it taken, and a strip under the place', [BAR, STRIP], 'lower'], ['no room over it, and none under the place', [BAR, PANEL], 'out']];
+  // over the top of the picture, down to just above the first seal's line; a strip under the seals, sixty px high,
+  // and one a hundred px high; a panel over the picture's foot, up to just under the seals)
+  const BAR = { x: 0, y: 0, w: 1440, h: 368 }, STRIP = { x: 0, y: 470, w: 1440, h: 60 }, BAND = { x: 0, y: 470, w: 1440, h: 100 }, PANEL = { x: 0, y: 470, w: 1440, h: 430 };
+  const cases = [['room over its own seal', [], 'stacked'], ['the room over it taken', [BAR], 'under'], ['the room over it taken, and a strip under the place', [BAR, STRIP], 'lower'],
+    // (a hundred px of the page's own under the place: the nearest free place is some ninety px from where the
+    // line is asked — farther than a line under a place may stand, 72 —, and it is left out)
+    ['the room over it taken, and a hundred px under the place', [BAR, BAND], 'out'], ['no room over it, and none under the place', [BAR, PANEL], 'out']];
   for (const [what, nogo, where] of cases) {
     const { w, hosts, due } = staged({ motion: 'reduced', arrivals: [TO, FAR], nogo });
     try {
       const k = 1 / w.view.zoom, [first, second] = hosts.map(h => `seal:${h}`).sort();
       // both seals lie there, side by side, whatever becomes of the second's line
       assert.deepEqual(due.drawn.filter(d => d.part === 'seal').map(d => d.id).sort(), [first, second], what);
+      // (the canvas of the words is written plainly, thin line and all: it is not moved under the thin line, and
+      // the thin line is not dashed — the fifth check did each)
+      assert.deepEqual([due.ops.filter(op => !WORDS_CALLS.includes(op)), due.sets.filter(s => !WORDS_SETS.includes(s))], [[], []], `${what}: written plainly`);
       // the first seal's line: over its own seal — the left one, 19 screen px left of the tile's middle —, its plate's
       // foot four screen px over the place it is asked (0.95 of a hex radius over the tile's middle, on the picture's
       // middle row), 22 px high; not led
@@ -693,22 +809,34 @@ test('the line names the tile the host ARRIVED on, and says it is the viewer\'s 
       assert.equal(line.text.includes(left), false, `${say}: not the name of the place it left`);
       // it stands over the place the host left, where the seal breaks
       assert.deepEqual({ p: line.p, q: line.q, tile: line.tile }, FROM, say);
-      assert.deepEqual(w.living.moments().filter(m => m.kind === 'opening').map(m => [m.host, m.played, m.to, m.where, m.yours]), [[hosts[0], true, to, there, yours]], say);
+      // (all the record of moments says of it: these fields and no other)
+      assert.deepEqual(w.living.moments().filter(m => m.kind === 'opening'), [{ kind: 'opening', host: hosts[0], faction: 2, troops: 900000, from: FROM, to, where: there, yours, bell: 5, played: true }], say);
+      // the labels that are put away for the line are those of the place the host LEFT, and no other tile's
+      assert.deepEqual(w.hushed.map(h => h.at), [FROM], say);
     } finally { w.end(); }
   }
 });
 
-test('a host that arrived on a tile that is not in the viewer\'s sight — at each of the survey\'s levels short of sight, and where the survey cannot say: its seal breaks where it lay and nothing says where it went — not the line, not the record of moments, not the board', () => {
+/** Whether `v` — an object, a list, anything inside them — names the tile `at` by its province and its number. */
+const names = (v, at) => !!v && typeof v === 'object' && ((v.p === at.p && v.q === at.q && v.tile === at.tile) || Object.values(v).some(x => names(x, at)));
+
+test('a host that arrived on a tile that is not in the viewer\'s sight — in the province it left or in another, at each of the survey\'s levels short of sight, and where the survey cannot say: its seal breaks where it lay, and nothing the page shows, says, asks of the engine or hands to its readers tells where it went', () => {
   // (map/survey.mjs: 0 the cloud sea, 1 a chart the viewer never had in sight, 2 seen before and not now; 3 is in sight.
   // 'cannot say': the survey throws when it is asked of that tile — what is not known to be in sight is not in
   // sight, living/facts.mjs)
-  for (const level of [0, 1, 2, 'cannot say']) for (const motion of ['full', 'reduced', 'off']) {
-    // (the viewer sees the place the host left, and not the tile it arrived on)
-    const sight = (p, q, tile) => { if (!(p === TO.p && q === TO.q && tile === TO.tile)) return 3; if (level === 'cannot say') throw new Error('the survey cannot say'); return level; };
-    const { w, hosts } = staged({ motion, band: true, sight }), say = `level ${level}, motion ${motion}`;
+  // (the tile it arrived on: in the province it left, and in ANOTHER province — and there the tile of the same
+  // number in the province it left IS in sight: only that one tile is not. Until the fifth check, 2026-11-23, every
+  // arrival out of sight here was in the province the host left, and what this test read of the page was three
+  // fields of the record of moments, the kinds in the cast and the words of the line: the check broke the seal
+  // toward the tile, wrote the province into the record of moments, the tile into the cast's evidence, and put
+  // that tile's labels away — unnoticed)
+  for (const to of [TO, FAR]) for (const level of [0, 1, 2, 'cannot say']) for (const motion of ['full', 'reduced', 'off']) {
+    // (the viewer sees the place the host left and everything else, and not the tile it arrived on)
+    const sight = (p, q, tile) => { if (!(p === to.p && q === to.q && tile === to.tile)) return 3; if (level === 'cannot say') throw new Error('the survey cannot say'); return level; };
+    const { w, hosts } = staged({ motion, band: true, sight, arrivals: [to] }), say = `arriving on ${JSON.stringify(to)} at level ${level}, motion ${motion}`;
     try {
       const goes = TOLL_CLEAR + (motion === 'off' ? 0 : OPENING.over), t0 = w.wall, at = ms => { w.pass(t0 + ms - w.wall); return w.picture(); };
-      const read = w.picture();
+      const read = w.picture(), mid = placePoint(FROM), id = `seal:${hosts[0]}`, shots = [read];
       assert.equal(shows(read), SEAL_LIES, say);
       // the line: whose seal it was and how many, and no place
       assert.deepEqual(w.said.filter(p => p.name === 'tag').map(p => [p.text, { p: p.p, q: p.q, tile: p.tile }]), [['開封されました · シンダー 900', FROM]], say);
@@ -716,17 +844,43 @@ test('a host that arrived on a tile that is not in the viewer\'s sight — at ea
       // (`playing`: what plays or is still to begin)
       assert.deepEqual(w.engine.playing().filter(n => n.startsWith('living:')), motion === 'off' ? [] : ['living:unseal'], say);
       assert.equal(w.said.some(p => p.name === 'ripple'), false, say);
-      // the record of moments keeps no tile and no name of one
+      // the record of moments: these fields and no other — whose seal, how many, where it LEFT, the turn it arrived
+      // in, that it was played; no tile, no province, no name of a place
       const told = w.living.moments().filter(m => m.kind === 'opening');
-      assert.deepEqual(told.map(m => [m.host, m.played, m.to, 'where' in m, 'yours' in m]), [[hosts[0], true, null, false, false]], say);
-      assert.equal(JSON.stringify(told).includes(`"tile":${TO.tile}`), false, say);
+      assert.deepEqual(told, [{ kind: 'opening', host: hosts[0], faction: 2, troops: 900000, from: FROM, to: null, bell: 5, played: true }], say);
+      // the seal that still lies — in the cast and in its evidence, as the page's readers hand them out —: the seal
+      // as it was, with the one word that its record has been read, and nothing of where
+      const record = { record: 'DEPART', host: hosts[0], arriveBell: 5, opened: true };
+      assert.deepEqual(read.cast, [{ id, kind: 'seal', own: false, faction: 2, place: FROM, troops: 900000, arriveBell: 5, due: true, evidence: record }], say);
+      assert.deepEqual(read.evidence, [{ id, kind: 'seal', own: false, place: FROM, evidence: record }], say);
+      // and it is painted where it lay, as it lay: over the middle of the place the host left
+      assert.deepEqual(read.drawn.filter(d => d.part === 'seal').map(d => ({ ...d, x: fix(d.x), y: fix(d.y), tx: fix(d.tx), ty: fix(d.ty) })), [{ id, part: 'seal', due: true, x: fix(mid.x), y: fix(mid.y - RADIUS * SEAL_LIFT), tx: fix(mid.x), ty: fix(mid.y), r: 13.5, wax: 2 }], say);
       // the seal lies until its break begins and is gone; no opened seal comes onto the board, then or later —
       // no figure, no line, nothing in the cast or its evidence —, and nothing is painted on the ground
-      assert.equal(shows(at(goes * 1000 - 0.5)), SEAL_LIES, say);
+      shots.push(at(goes * 1000 - 0.5));
+      assert.equal(shows(shots[1]), SEAL_LIES, say);
       const seen = new Set(), grounds = [];
-      for (let ms = goes * 1000 + 0.5; ms <= goes * 1000 + 4000; ms += 100) { const shot = at(ms); seen.add(shows(shot)); grounds.push(painted(shot.ground).length); }
+      for (let ms = goes * 1000 + 0.5; ms <= goes * 1000 + 4000; ms += 100) {
+        const shot = at(ms);
+        shots.push(shot); seen.add(shows(shot)); grounds.push(painted(shot.ground).length);
+        // the piece that breaks the seal is drawn WHERE THE SEAL LAY — over the middle of the place the host left,
+        // to the px: not a step toward the tile it went to
+        const piece = w.top().calls.find(c => c.op === 'translate');
+        if (w.engine.playing().includes('living:unseal') && piece) assert.deepEqual(piece.a.map(fix), [fix(mid.x), fix(mid.y - RADIUS * SEAL_LIFT)], `${say} @${ms.toFixed(1)} ms: the piece is where the seal lay`);
+      }
       assert.deepEqual([...seen], [NEITHER], say);
       assert.equal(Math.max(...grounds), 0, `${say}: nothing is painted on the ground`);
+      // what the engine is asked to let fly as it breaks is to fly from where the seal lay (with effects off the
+      // engine lets nothing fly: it is asked all the same); the labels put away for the line are those of the
+      // place the host left, and no other tile's
+      assert.deepEqual(w.emitted.map(e => [e.kind, fix(e.x), fix(e.y)]), ['mist', 'shard', 'spark'].map(kind => [kind, fix(mid.x), fix(mid.y)]), say);
+      assert.deepEqual(w.hushed.map(h => h.at), [FROM], say);
+      // and NOWHERE is that tile named — its province and its number together —: not in what any of these pictures
+      // drew, held in its cast or said of its evidence, not in the record of moments, not in what the engine was
+      // asked to say, to put away or to let fly, not in what the frame's label pass was asked
+      const all = { pictures: shots.map(s => [s.drawn, s.cast, s.evidence, s.tags, s.asked]), moments: w.living.moments(), said: w.said, hushed: w.hushed, emitted: w.emitted };
+      for (const [what, v] of Object.entries(all)) assert.equal(names(v, to), false, `${say}: the tile it arrived on is not named in the ${what}`);
+      assert.equal(names({ x: [{ y: { ...to } }] }, to) && !names({ p: to.p, q: to.q, tile: to.tile + 1 }, to), true, 'the search finds a tile that is named, and no other');
     } finally { w.end(); }
   }
 });
@@ -760,6 +914,10 @@ test('an opening is played when it is read in its own arrival turn, and twenty s
     ['in its own arrival turn', { readIn: 5, into: 400 }, true],
     ['twenty seconds into the next turn', { readIn: 6, into: 20 }, true],
     ['at 0.45 of the next turn', { readIn: 6, into: BELL_SECS * 0.45 }, true],
+    // (the first HALF of the next turn, to the second: one second short of half is in time, half is late)
+    ['a second short of half the next turn', { readIn: 6, into: BELL_SECS * 0.5 - 1 }, true],
+    ['at half the next turn', { readIn: 6, into: BELL_SECS * 0.5 }, false],
+    ['at 0.52 of the next turn', { readIn: 6, into: BELL_SECS * 0.52 }, false],
     ['at 0.55 of the next turn', { readIn: 6, into: BELL_SECS * 0.55 }, false],
     ['two turns on', { readIn: 7, into: 20 }, false],
   ];
@@ -824,6 +982,283 @@ test('the first look is the first READING of the public log: a page that was loo
   }
 });
 
+test('the lines of the cast are placed with the label pass the map made for this very frame — they keep clear of the map\'s own words —; a pass the map made at another zoom is not this frame\'s, and a fresh one is made', () => {
+  // (map/fmap.mjs makes the label pass of its frame, places its own words with it — the villages' plates, the
+  // hosts' tags —, and then calls `onDraw`: living/index.mjs keeps that pass as it is handed out and places the
+  // cast's boxes and lines with it. Until the fifth check, 2026-11-23, the test's map never made one: every line
+  // here was placed with a pass made on the spot, which knows the page's own things alone — and the check took the
+  // map's pass away, or handed on one made at another zoom, without a test noticing)
+  const w = world({ motion: 'reduced' });
+  try {
+    cinder(w);
+    w.fs.chronicle = [depart(hostOf(7), 3, 5)];
+    w.setChain(4 * BELL_SECS + 100); w.pass(300);
+    const mid = placePoint(FROM), k = 1 / w.view.zoom, asked = mid.y - RADIUS * 0.95, own = { mid: fix(mid.x), top: fix(asked - 26 * k), foot: fix(asked - 4 * k) };
+    // (a plate of the map's own exactly where the seal's line would stand: a village's name, say)
+    const plate = { ax: mid.x, ay: mid.y, box: { x: mid.x - 70, y: asked - 26 * k, w: 140, h: 22 * k } };
+    // with no words of the map's there the line stands in its own place; the page makes the frame's pass itself
+    const alone = w.picture();
+    assert.deepEqual([edges(alone.plates[0]), alone.tags.map(d => d.led ?? false), w.passes], [own, [false], [w.view.zoom]]);
+    // the map's own plate is there: the line of the cast stands clear of it — on it, a plate's height and the room
+    // between two labels higher (27 screen px) —, tied to the place it was asked by its thin line; and no other
+    // pass is made for the picture than the map's own
+    w.pass(300);
+    const made = w.passes.length, shot = w.picture({ frame: { own: [plate] } });
+    assert.deepEqual(w.passes.slice(made), [w.view.zoom], 'one pass for the frame: the map\'s');
+    assert.deepEqual([edges(shot.plates[0]), shot.tags.map(d => d.led ?? false)], [{ mid: fix(mid.x), top: fix(asked - 53 * k), foot: fix(asked - 31 * k) }, [true]], 'clear of the map\'s own plate');
+    assert.deepEqual(shot.asked.map(q => q.op), ['place', 'block', 'place'], 'the map\'s plate, then the seal\'s box, then the seal\'s line — all asked of one pass');
+    // a pass made at ANOTHER zoom (the map's last frame, before the view was zoomed) is not this picture's: a fresh
+    // one is made at the picture's zoom, and the line stands where it would with no such plate
+    w.pass(300);
+    const before = w.passes.length, stale = w.picture({ frame: { zoom: 0.8, own: [plate] } });
+    assert.deepEqual(w.passes.slice(before), [0.8, w.view.zoom], 'the map\'s, at its zoom; then one of the picture\'s own');
+    assert.deepEqual([edges(stale.plates[0]), stale.tags.map(d => d.led ?? false)], [own, [false]]);
+    // and a pass is one frame's: the next picture, for which the map makes none, has a fresh one — the plates of
+    // the last picture are not in it
+    w.pass(300);
+    const then = w.passes.length, next = w.picture();
+    assert.deepEqual([w.passes.slice(then), edges(next.plates[0])], [[w.view.zoom], own]);
+  } finally { w.end(); }
+});
+
+test('the board\'s own hosts are handed to the ground\'s painter, to the figures\' painter and to the lines: the ring of a wait lies round the host the map draws, its line under that host; an opened seal lies beside a host that stands on its tile, with its box and its line', () => {
+  // (living/index.mjs hands `map.art.tokens` — the hosts the map draws in this frame — to living/paint.mjs
+  // paintGroundMarks, paintStanding, figureBoxes and tagsOf. The other file holds what each does with them; until
+  // the fifth check, 2026-11-23, no test here had a host on the board, and the check left them out of each of the
+  // three — unnoticed)
+  // ---- the viewer's own host that waits, where the map draws its figure: a little off the middle of its tile
+  const v = marched('reduced', 6 * BELL_SECS + 30);
+  try {
+    const tile = placePoint(FROM), k = 1 / v.view.zoom, host = { hosts: ['M'], x: tile.x + 20, y: tile.y + 6, size: 29 };
+    v.map.art.tokens = [host];
+    const shot = v.picture(), rx = host.size * WAIT_RING.reach, rings = shot.ground.calls.filter(c => c.op === 'ellipse');
+    // the ring: round the host's figure, as large as its figure asks
+    assert.ok(rings.length >= 2, 'the ring is painted');
+    for (const c of rings) assert.deepEqual(c.a.slice(0, 4).map(fix), [host.x, host.y + RADIUS * 0.02, rx, rx * FLATTEN].map(fix), 'round the host the map draws, not round the middle of its tile');
+    // its line: under that host, two px under the foot of the ring
+    const foot = host.y + RADIUS * 0.02 + rx * FLATTEN;
+    assert.deepEqual([shot.tags.map(d => [d.text, d.led ?? false, d.seat ?? 0]), edges(shot.plates[0])], [[['ターン 7 以降に決着', false, 0]], { mid: fix(host.x), top: fix(foot + 2 * k), foot: fix(foot + 22.5 * k) }]);
+  } finally { v.end(); }
+  // ---- another nation's opened seal on a tile a host stands on (a quarter of a hex radius off its middle, as
+  // hosts stand): the seal lies beside the middle of the tile, its box is taken there, its line stands beside it
+  const { w, hosts } = staged({ motion: 'off' });
+  try {
+    const b = placePoint(TO), k = 1 / w.view.zoom, lies = { x: b.x + RADIUS * LANDED.aside, y: b.y - RADIUS * LANDED.lift }, ring = LANDED.r * k * LANDED.ring;
+    w.map.art.tokens = [{ hosts: ['31'], x: b.x + RADIUS * 0.2, y: b.y - RADIUS * 0.15, size: 29 }];
+    const shot = w.picture();
+    assert.deepEqual(shot.drawn.filter(d => d.part === 'landed').map(d => [d.id, fix(d.x), fix(d.y)]), [[`landed:${hosts[0]}`, fix(lies.x), fix(lies.y)]], 'the opened seal: beside the host, not under it');
+    assert.deepEqual(shot.asked.filter(q => q.op === 'block').map(boxOf), [about(b.x, b.y, lies.x, lies.y, ring)], 'its box, where it lies');
+    // (its line: beside the ring on the outer side, six px off, level with the seal)
+    assert.deepEqual([shot.tags.map(d => [d.text, d.led ?? false, d.seat ?? 0]), sides(shot.plates[0])?.left, sides(shot.plates[0])?.level], [[['シンダー 900 · ターン 7 以降に決着', false, 0]], fix(lies.x + ring + 6 * k), fix(lies.y)]);
+    // (with no host there the same seal lies on the middle of its tile, and its line over it)
+    w.map.art.tokens = [];
+    w.pass(300);
+    const bare = w.picture();
+    assert.deepEqual([bare.drawn.filter(d => d.part === 'landed').map(d => [fix(d.x), fix(d.y)]), edges(bare.plates[0])?.mid], [[[fix(b.x), fix(lies.y)]], fix(b.x)]);
+  } finally { w.end(); }
+});
+
+test('with its first place taken a line stands in its next: the waiting host\'s beside the host — on the right, then on the left —, an opened seal\'s under its seal', () => {
+  // (living/paint.mjs tagsOf says which places a line may take — the other file holds them, to the number —;
+  // living/index.mjs takes the first that is free. The second seal of a place has its own test, above; these two
+  // lines are never left out, and until the fifth check, 2026-11-23, only their first places were ever taken here)
+  // ---- the viewer's own waiting host: the place under it is the line's own only while it is free as it is
+  // (the page's own things over the map, screen px: a panel over everything from 15 px under the picture's middle;
+  // and, with it, one over the right-hand part of the picture)
+  const UNDER = { x: 0, y: 465, w: 1440, h: 435 }, RIGHT = { x: 740, y: 0, w: 700, h: 900 };
+  for (const [what, nogo, seat, side] of [['the place under the host taken', [UNDER], 1, 1], ['the places under the host and on its right taken', [UNDER, RIGHT], 2, -1]]) {
+    const v = marched('reduced', 6 * BELL_SECS + 30);
+    try {
+      v.nogo.push(...nogo);
+      const at = placePoint(FROM), k = 1 / v.view.zoom, shot = v.picture(), [plate] = shot.plates;
+      // beside the host: five px off the ring of its wait, a little above the host's feet — the plate's near edge there
+      const beside = Math.max(RADIUS * 0.5, RADIUS * 0.66 * WAIT_RING.reach + 5 * k), edge = at.x + side * beside;
+      assert.deepEqual(shot.tags.map(d => [d.text, d.led ?? false, d.seat ?? 0]), [['ターン 7 以降に決着', false, seat]], what);
+      assert.deepEqual([sides(plate)?.[side > 0 ? 'left' : 'right'], sides(plate)?.level], [fix(edge), fix(at.y - RADIUS * 0.06)], `${what}: beside the host on the ${side > 0 ? 'right' : 'left'}`);
+    } finally { v.end(); }
+  }
+  // ---- another nation's opened seal: with the place over its ring taken, under the ring
+  const { w } = staged({ motion: 'off' });
+  try {
+    const b = placePoint(TO), k = 1 / w.view.zoom, lies = { x: b.x, y: b.y - RADIUS * LANDED.lift }, ring = LANDED.r * k * LANDED.ring;
+    const first = w.picture(), [over] = first.plates;
+    assert.deepEqual([first.tags.map(d => d.seat ?? 0), edges(over)], [[0], { mid: fix(lies.x), top: fix(lies.y - ring - 26 * k), foot: fix(lies.y - ring - 5 * k) }], 'over its ring, while that place is free');
+    // (something of the page's own where that plate stands, as it is seen, and for sixty px above it: no place is
+    // free within reach of where the line is asked — over a smaller thing the line would be moved up, not under)
+    const [sx, sy] = w.seenAt(lies, over);
+    w.nogo.push({ x: sx, y: sy - 60, w: over.w * w.view.zoom, h: over.h * w.view.zoom + 60 });
+    w.pass(300);
+    const shot = w.picture();
+    assert.deepEqual([shot.tags.map(d => [d.led ?? false, d.seat ?? 0]), edges(shot.plates[0])], [[[false, 1]], { mid: fix(lies.x), top: fix(lies.y + ring + 5 * k), foot: fix(lies.y + ring + 26 * k) }], 'under its ring, five px below');
+  } finally { w.end(); }
+});
+
+test('five seals in the picture: the three nearest its middle are told in words; three seals of one place opened in one read: each breaks where it lay and as large as it lay, and each opening is said once — and not again in the turns after', () => {
+  // ---- which seals are told in words: by what is nearest the picture's middle (living/paint.mjs tagsOf holds the
+  // rule; here: the page hands it the picture's middle). Five hosts of one village leave from five tiles
+  const w = world({ motion: 'reduced' });
+  try {
+    cinder(w);
+    const tiles = [3, 9, 22, 30, 40].map(tile => ({ p: 1, q: 0, tile })), mid = placePoint(FROM), far = at => Math.hypot(placePoint(at).x - mid.x, placePoint(at).y - mid.y);
+    assert.equal(new Set(tiles.map(at => far(at).toFixed(3))).size, 5, 'no two of the five are as far from the picture\'s middle');
+    // (the hosts whose names come first leave from the tiles FARTHEST from the middle: a rule by name would tell them)
+    const names5 = [7, 8, 9, 10, 11].map(hostOf).sort(), from = [...tiles].sort((a, b) => far(b) - far(a));
+    w.fs.chronicle = names5.map((h, i) => depart(h, 3, 5, 900000, from[i]));
+    w.setChain(4 * BELL_SECS + 100); w.pass(300);
+    const shot = w.picture(), nearest = names5.map((h, i) => [h, far(from[i])]).sort((a, b) => a[1] - b[1]).slice(0, 3).map(([h]) => `seal:${h}`);
+    assert.equal(shot.drawn.filter(d => d.part === 'seal').length, 5, 'all five seals lie on the board');
+    assert.deepEqual(shot.lines, nearest, 'the lines of the three nearest the picture\'s middle, the nearest first');
+    assert.notDeepEqual(shot.lines, names5.slice(0, 3).map(h => `seal:${h}`));
+  } finally { w.end(); }
+  // ---- three seals of one place, opened by one round and read in one look
+  const { w: v, hosts, due } = staged({ motion: 'full', arrivals: [TO, FAR, OURS] });
+  try {
+    const mid = placePoint(FROM), k = 1 / v.view.zoom, ids = hosts.map(h => `seal:${h}`), row = [...ids].sort(), dx = id => fix((row.indexOf(id) - 1) * SEAL.apart * k);
+    // they lay in a row, 38 screen px from one to the next, each 27 px across
+    assert.deepEqual(due.drawn.filter(d => d.part === 'seal').map(d => [d.id, fix(d.x - mid.x), d.r]).sort(), row.map(id => [id, dx(id), SEAL.due / 2]).sort());
+    v.picture();
+    // (each piece that plays over the place: where it is — from the tile's middle, world px — and how large its
+    // seal is at this moment: its shadow is 1.02 of its radius across)
+    const pieces = () => { const calls = v.top().calls, out = []; calls.forEach((c, i) => { if (c.op === 'translate' && near(c.a[1], mid.y - RADIUS * SEAL_LIFT)) out.push([fix(c.a[0] - mid.x), calls.slice(i).find(x => x.op === 'ellipse')?.a[2] / 1.02 / k]); }); return out; };
+    const t0 = v.wall;
+    for (const [i, id] of ids.entries()) {
+      // a third of a millisecond into its own break (they break one after the other, 0.14 s apart): it is where
+      // it lay, and as large as it lay — not over the tile's middle, not at the size of a seal that lay nowhere
+      v.pass(t0 + i * OPENING.gap * 1000 + 0.3 - v.wall);
+      const now = pieces(), mine = now.find(([x]) => x === dx(id));
+      assert.deepEqual(now.map(([x]) => x).sort(), ids.slice(0, i + 1).map(dx).sort(), `the ${i + 1}. opening: the pieces that play are where their seals lay`);
+      assert.ok(mine && mine[1] >= SEAL.due / 2 - 1e-6 && mine[1] < (SEAL.due / 2) * 1.01, `the ${i + 1}. seal breaks from the size it lay at, ${SEAL.due / 2} px in radius (${mine?.[1].toFixed(2)})`);
+    }
+    // each opening is said once — and stays said once through the three seconds its line stands, and into the
+    // turns after: an opening is news once (the fifth check let the page forget all but the last two, and the
+    // oldest was news again with every look)
+    const linesNow = () => v.said.filter(p => p.name === 'tag').length;
+    for (let i = 0; i < 40; i++) { v.pass(100); v.picture(); }
+    assert.deepEqual([linesNow(), v.living.moments().filter(m => m.kind === 'opening').map(m => [m.host, m.played])], [3, hosts.map(h => [h, true])]);
+    for (const secs of [6 * BELL_SECS + 200, 7 * BELL_SECS + 20, 7 * BELL_SECS + 400]) { v.setChain(secs); v.pass(300); v.picture(); v.pass(300); v.picture(); }
+    assert.deepEqual([linesNow(), v.living.moments().filter(m => m.kind === 'opening').length], [3, 3], 'not again, in the turns after');
+  } finally { v.end(); }
+});
+
+test('an opened seal lies on its tile until two minutes after the earliest moment its arrival turn can be decided — and no longer —, or until the map itself shows the host; the ring round it fills with that wait', () => {
+  // (living/facts.mjs: the clashes of turn 5 can be decided a minute into turn 7 — the turn's end, a reveal window
+  // of one turn, the draw's margin of sixty seconds: chain second 4,260 —, and the host is told as arrived and
+  // waiting for LANDED_GRACE, 120 s, after that. Until the fifth check, 2026-11-23, no test had this number or what
+  // the page's facts hand on of the wait: the check let the seal lie nine minutes longer, left it lying beside the
+  // host the map draws, and emptied its ring — unnoticed)
+  assert.equal(LANDED_GRACE, 120);
+  const { w, hosts } = staged({ motion: 'off' });
+  try {
+    const b = placePoint(TO), k = 1 / w.view.zoom, at = { x: b.x, y: b.y - RADIUS * LANDED.lift }, TOP = -Math.PI / 2;
+    const look = secs => { w.setChain(secs); w.pass(300); return w.picture(); };
+    // how much of its wait is over: from the start of the turn it arrived in (3,000) to that moment (4,260)
+    for (const [secs, share] of [[6 * BELL_SECS + 20, 620 / 1260], [6 * BELL_SECS + 330, 930 / 1260], [7 * BELL_SECS + 30, 1230 / 1260], [7 * BELL_SECS + 60, 1], [7 * BELL_SECS + 179, 1]]) {
+      const shot = look(secs), [mark] = shot.drawn.filter(d => d.part === 'landed');
+      assert.ok(mark && near(mark.share, share), `at ${secs} s: ${share.toFixed(3)} of its wait is over (${mark?.share})`);
+      // (the ring round it is painted to that share: its dark line and its nation's colour, from the top, with the clock)
+      const arcs = shot.over.calls.filter(c => c.op === 'arc' && near(c.a[0], at.x) && near(c.a[1], at.y) && near(c.a[2], LANDED.r * k * LANDED.ring)).slice(1);
+      assert.deepEqual(arcs.map(c => [fix(c.a[3]), fix(c.a[4])]), [[fix(TOP), fix(TOP + 2 * Math.PI * share)], [fix(TOP), fix(TOP + 2 * Math.PI * share)]], `at ${secs} s: its ring`);
+    }
+    // two minutes after that moment it is gone: the draw has come, and what the Province then holds is the map's to show
+    assert.deepEqual([landeds(look(7 * BELL_SECS + 181)), look(7 * BELL_SECS + 400).lines], [[], []]);
+  } finally { w.end(); }
+  // the map itself shows the host (its token names it): the opened seal is not there beside it — one host, once
+  const { w: v, hosts: there } = staged({ motion: 'off' });
+  try {
+    const b = placePoint(TO);
+    assert.deepEqual(landeds(v.picture()).map(a => a.id), [`landed:${there[0]}`]);
+    v.map.art.tokens = [{ hosts: [there[0]], x: b.x, y: b.y, size: 29 }];
+    v.pass(300);
+    const shot = v.picture();
+    assert.deepEqual([landeds(shot), shot.lines, shot.has('landed')], [[], [], false], 'the map draws the host: no opened seal, no line of it');
+    // (a host of another name on the tile is not this host: the seal stays, beside it)
+    v.map.art.tokens = [{ hosts: ['31'], x: b.x, y: b.y, size: 29 }];
+    v.pass(300);
+    assert.deepEqual(landeds(v.picture()).map(a => a.id), [`landed:${there[0]}`]);
+  } finally { v.end(); }
+});
+
+test('the frame a second of the lines: while a line of the cast shows, the map is asked to paint once a second, whatever the motion level — not on a hidden page, not while no line shows; a seal asks for no frames of its own', () => {
+  // (living/index.mjs `tock`: a line that counts down, and a ring that fills by the second, are read by the second.
+  // The test world has no repeating timers by default — this one has; the fifth check, 2026-11-23, took the timer
+  // out, and nothing noticed. `?sound=0`: what is heard is left out of this page)
+  const made = (how = {}) => { const w = world({ motion: 'reduced', intervals: true, search: '?sound=0', ...how }); cinder(w); w.fs.chronicle = [depart(hostOf(7), 3, 5)]; w.setChain(4 * BELL_SECS + 100); w.pass(300); return w; };
+  const ticksIn = (w, ms) => { const from = w.ticks.length, t0 = w.wall; w.pass(ms); return w.ticks.slice(from).map(t => Math.round(t - t0)); };
+  for (const motion of ['reduced', 'full', 'off']) {
+    const w = made({ motion });
+    try {
+      assert.deepEqual(w.picture().lines.length, 1, `motion ${motion}: the seal's line shows`);
+      const got = ticksIn(w, 3000);
+      assert.equal(got.length, 3, `motion ${motion}: three frames in three seconds (${got})`);
+      assert.deepEqual(got.slice(1).map((t, i) => t - got[i]), [1000, 1000], `motion ${motion}: a second apart`);
+      // on a hidden page: none
+      w.setHidden(true);
+      assert.deepEqual(ticksIn(w, 3000), [], `motion ${motion}: a hidden page`);
+    } finally { w.end(); }
+  }
+  // no line shows — from farther out, where the seal is painted and no line is written —: none
+  const far = made();
+  try {
+    far.view.zoom = 0.7;
+    const shot = far.picture();
+    assert.deepEqual([shot.has('seal'), shot.lines], [true, []]);
+    assert.deepEqual(ticksIn(far, 3000), []);
+  } finally { far.end(); }
+  // and a seal — on the road, with its turn come, opened — asks for no frames of its own, with motion full: it
+  // moves with the frames the land's own life has (the fifth check asked twenty a second for every seal in the picture)
+  const { w, due } = staged({ motion: 'full' });
+  try {
+    assert.equal(due.has('seal'), true);
+    const before = w.asks;
+    w.setChain(5 * BELL_SECS + 200);
+    for (let i = 0; i < 20; i++) { w.picture(); w.pass(51); }
+    assert.equal(w.asks - before, 0, 'a seal whose turn has come: no frames asked');
+    w.setChain(6 * BELL_SECS + 20); w.pass(300); w.picture(); w.pass(4000);
+    const then = w.asks, shot = w.picture();
+    assert.equal(shot.has('landed'), true);
+    for (let i = 0; i < 20; i++) { w.picture(); w.pass(51); }
+    assert.equal(w.asks - then, 0, 'an opened seal: no frames asked');
+  } finally { w.end(); }
+});
+
+test('taken off, the living map paints nothing and the map is what it was; put on again, it begins anew', () => {
+  // (living/index.mjs `stop`. The page as it stands never takes the living map off; what `stop` gives back is held
+  // here because the fifth check, 2026-11-23, left the two painters on the engine, and nothing noticed)
+  const w = world({ motion: 'reduced' });
+  try {
+    cinder(w);
+    w.fs.chronicle = [depart(hostOf(7), 3, 5)];
+    w.setChain(4 * BELL_SECS + 100); w.pass(300);
+    // (a picture's two passes, as the map makes them: it asks its source for the page's records, then the engine paints)
+    const on = w.picture(), paints = () => { const ground = recorder(), over = recorder(); w.map.source(); w.engine.paintGround(ground, { zoom: w.view.zoom, tiles: [] }); w.engine.paintOver(over, { zoom: w.view.zoom, tiles: [] }); return painted(ground).length + painted(over).length; };
+    assert.ok(painted(on.over).length > 0 && on.lines.length === 1 && w.map.living === w.living && globalThis.__wyllsLiving === w.living, 'put on: the seal is painted, its line written');
+    assert.ok(w.map.source !== w.was.source && w.map.labelPass !== w.was.labelPass && typeof w.map.onDraw === 'function' && typeof w.map.afar === 'function');
+    w.living.stop();
+    // nothing of the cast is painted any more — on the ground, among the figures, on the canvas of the words
+    const marks = w.map.canvas.getContext('2d').calls.length;
+    assert.equal(paints(), 0, 'taken off: the engine paints nothing of it');
+    w.map.onDraw?.(w.view, w.size, 'tile');
+    assert.equal(w.map.canvas.getContext('2d').calls.length, marks, 'and nothing is written on the canvas of the words');
+    // the map is what it was: its own source, its own label pass, no follower of its pictures, no far marks of the cast
+    assert.deepEqual([w.map.source === w.was.source, w.map.labelPass === w.was.labelPass, w.map.onDraw, 'afar' in w.map, 'living' in w.map, '__wyllsLiving' in globalThis, 'living' in w.map.canvas.dataset],
+      [true, true, w.was.onDraw, false, false, false, false]);
+    // put on again: it paints again — and what is on the board now is its first look (a seal that is open already
+    // is no news to it)
+    const again = startLiving({ map: w.map, engine: w.engine, fs: w.fs });
+    try {
+      assert.ok(again && again !== w.living && w.map.living === again);
+      w.pass(300);
+      assert.ok(paints() > 0, 'put on again: the seal is painted');
+      w.setChain(5 * BELL_SECS + 100); w.pass(300);
+      assert.ok(paints() > 0, 'its turn come: the seal is painted');
+      w.fs.chronicle = [...w.fs.chronicle, reveal(hostOf(7), TO, 5)];
+      w.setChain(6 * BELL_SECS + 20); w.pass(300);
+      paints();
+      assert.deepEqual(again.moments().filter(m => m.kind === 'opening').map(m => [m.played, m.by ?? null]), [[true, null]], 'it saw the seal shut: its opening is news, and is played');
+    } finally { again.stop(); }
+  } finally { w.end(); }
+});
+
 test('a whole ring of the viewer\'s own wait, and of the viewer\'s own arrived seal, asks for the frames of its beat — one after each picture, twenty a second, and after a picture that falls inside the wait fifty milliseconds after that one — with motion full, on a page that is not hidden, and only once it is whole', () => {
   assert.equal(LIVING_FRAME_MS, 50, 'twenty frames a second');
   /**
@@ -873,7 +1308,8 @@ test('a whole ring of the viewer\'s own wait, and of the viewer\'s own arrived s
   } finally { w.end(); }
 });
 
-test('the page\'s clock, timers, address and document are given back when a page ends, and when one cannot be made', () => {
+test('the test\'s own tidying: the clock, timers, address and document a test world takes are given back when it ends, and when it cannot be made', () => {
+  // (of the test world, not of the page: what the page's own `stop` gives back is the test before the last)
   const names = ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'location', 'document'];
   const now = () => names.map(k => Object.getOwnPropertyDescriptor(globalThis, k)?.value ?? Object.getOwnPropertyDescriptor(globalThis, k)?.get ?? null);
   const was = now();
