@@ -165,7 +165,9 @@ test('the lines of a border: the outer in the colour of the nation whose land it
       { of: 'theirs', stance: theirs, kind: LINE_OF[theirs], inset: BORDER.theirs, out: true, by: 2 },
       { of: 'ours', stance: ours, kind: LINE_OF[ours], inset: BORDER.ours, out: false, by: 0 },
     ];
-    const harsher = [{ of: 'one', stance: Math.min(theirs, ours), kind: LINE_OF[Math.min(theirs, ours)], inset: BORDER.one, out: true, by: 2 }];
+    // (one line: the harsher of the two AS ITSELF — that nation's colour and teeth out of the land where its stance is
+    // the harsher or the two are the same; the viewer's nation's colour and teeth into the land where the viewer's is)
+    const harsher = [ours < theirs ? { of: 'one', stance: ours, kind: LINE_OF[ours], inset: BORDER.one, out: false, by: 0 } : { of: 'one', stance: theirs, kind: LINE_OF[theirs], inset: BORDER.one, out: true, by: 2 }];
     // where each lets the other pass — and there alone —, ONE dotted line says both, in the colour of the nation whose land it is
     const quiet = theirs === 1 && ours === 1;
     assert.deepEqual(linesOf({ nation: 2, theirs, ours }, 0), quiet ? [{ of: 'both', stance: 1, kind: 'dots', inset: BORDER.one, out: true, by: 2 }] : two, say);
@@ -178,9 +180,13 @@ test('the lines of a border: the outer in the colour of the nation whose land it
     for (const how of ['', 'two', 'one']) assert.deepEqual(linesOf({ nation: 2, theirs, ours }, 0, { how, fit: false }), harsher, `${say}, '${how}', no room for two`);
   }
   assert.deepEqual(linesOf({ nation: 4, theirs: 2, ours: 0 }, 5).map(l => [l.of, l.kind, l.by]), [['theirs', 'plain', 4], ['ours', 'teeth', 5]]);
+  // the single line, said out for the pairs whose two ways differ: whose stance it is, in whose colour, its teeth which way
+  const single = (theirs, ours) => linesOf({ nation: 4, theirs, ours }, 5, { fit: false }).map(l => [l.kind, l.by, l.out]);
+  assert.deepEqual([single(0, 1), single(1, 0), single(0, 2), single(2, 0), single(1, 2), single(2, 1)],
+    [[['teeth', 4, true]], [['teeth', 5, false]], [['teeth', 4, true]], [['teeth', 5, false]], [['dots', 4, true]], [['dots', 5, false]]]);
 });
 
-test('a line is whole at any zoom: never so deep in the land that the outline\'s corners fold over, two lines too near to tell apart are one, dots keep their gap, teeth keep their distance — and a tooth is never higher than its line is deep', () => {
+test('a line is whole at any zoom: never so deep in the land that the outline\'s corners fold over, two lines too near to tell apart are one, dots keep their gap, no tooth is a sliver — and a tooth is never higher than its line is deep', () => {
   assert.deepEqual({ ...BORDER, teeth: { ...BORDER.teeth }, dots: { ...BORDER.dots } }, { theirs: 3.6, ours: 7.6, one: 3.6, width: 1.5, halo: 3.4, tooth: 3.4, teeth: { mid: 2, world: 1 }, dots: { mid: 3, world: 2 }, dot: 2.3, deep: 0.8, apart: 2.5, gap: 4, foot: 5 });
   // a tooth that points out of the land ends inside its rim: no higher than the outer line, or the single one, is deep
   assert.ok(BORDER.tooth < BORDER.theirs && BORDER.tooth < BORDER.one);
@@ -217,6 +223,17 @@ test('a line is whole at any zoom: never so deep in the land that the outline\'s
           });
           const t = teethAt(zoom, true), h = Math.min(BORDER.tooth / zoom, deep);
           for (const [f0, tip, f1] of teethOf(line, { ...t, h, out: true })) { const back = { x: tip.x + ((f0.x + f1.x) / 2 - tip.x) * 0.001, y: tip.y + ((f0.y + f1.y) / 2 - tip.y) * 0.001 }; assert.ok(inside.has(provinceAt(back)), `${say}: a tooth's point inside the land`); }
+          // the teeth as the painter asks for them — none on a side shorter than half a tile's edge, one where two
+          // would each be narrower than BORDER.foot on screen —: no tooth is a sliver. A tooth's foot is as wide as
+          // BORDER.foot, or it is the one tooth of its side and as wide as that side — at least half a tile's edge
+          const teeth = teethOf(line, { ...t, h, out: false, short: RADIUS / 2, foot: BORDER.foot / zoom });
+          const sideOf = f => line.findIndex((a, i) => { const b = line[(i + 1) % n], len = Math.hypot(b.x - a.x, b.y - a.y), along = ((f.x - a.x) * (b.x - a.x) + (f.y - a.y) * (b.y - a.y)) / len; return Math.abs((f.x - a.x) * (b.y - a.y) - (f.y - a.y) * (b.x - a.x)) / len < 1e-6 && along > -1e-6 && along < len + 1e-6; });
+          for (const [f0, , f1] of teeth) {
+            const foot = Math.hypot(f1.x - f0.x, f1.y - f0.y), mid = { x: (f0.x + f1.x) / 2, y: (f0.y + f1.y) / 2 }, i = sideOf(mid), side = Math.hypot(line[(i + 1) % n].x - line[i].x, line[(i + 1) % n].y - line[i].y);
+            assert.ok(i >= 0, `${say}: a tooth stands on a side of its line`);
+            assert.ok(side >= RADIUS / 2 - 1e-9, `${say}: no tooth on a side ${side} long`);
+            assert.ok(foot * zoom >= BORDER.foot - 1e-9 || Math.abs(foot - side) < 1e-6, `${say}: a tooth ${foot * zoom} px wide on a side ${side * zoom} px long`);
+          }
         }
       }
     }
@@ -226,6 +243,19 @@ test('a line is whole at any zoom: never so deep in the land that the outline\'s
   assert.deepEqual(teethOf(square, { per: 1, h: 2, out: true, every: 2 }).map(t => t[1]), [{ x: 5, y: -2 }, { x: 5, y: 12 }]);
   assert.deepEqual(teethOf(square, { per: 2, h: 2, out: true, every: 3 }).map(t => t[1]), [{ x: 2.5, y: -2 }, { x: 7.5, y: -2 }, { x: -2, y: 7.5 }, { x: -2, y: 2.5 }]);
   assert.equal(teethOf(landLoops(['2,0'])[0], { per: 1, h: 3, every: 4 }).length, 14);
+  // a side too short for a tooth has none; a side whose two teeth would be narrow has one, as wide as the side
+  const strip = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 4 }, { x: 0, y: 4 }];   // sides 10, 4, 10, 4
+  assert.deepEqual(teethOf(strip, { per: 1, h: 1, out: true, short: 5 }).map(t => t[1]), [{ x: 5, y: -1 }, { x: 5, y: 5 }], 'the two short sides have none');
+  assert.deepEqual(teethOf(strip, { per: 1, h: 1, out: true, short: 4 }).length, 4, 'a side as long as the least has its tooth');
+  assert.deepEqual(teethOf(strip, { per: 2, h: 1, out: true, foot: 3 }).map(t => [t[0].x, t[0].y, t[2].x, t[2].y]), [[0, 0, 5, 0], [5, 0, 10, 0], [10, 0, 10, 4], [10, 4, 5, 4], [5, 4, 0, 4], [0, 4, 0, 0]], 'the long sides two teeth each, the short ones one');
+  assert.equal(teethOf(strip, { per: 2, h: 1, out: true, foot: 5 }).length, 6, 'two teeth of exactly the least foot are two');
+  assert.equal(teethOf(strip, { per: 2, h: 1, out: true, foot: 5.01 }).length, 4);
+  // one Province's inner line on the sample's world chart: the six sides at its corners are too short for a tooth
+  // (they carried slivers under a px wide), the other 48 have one each; its outer line at the middle distance's
+  // far end has two to a side but for those six, which have one
+  const one = landLoops(['2,0'])[0];
+  const count = (px, zoom, mid) => teethOf(insetLoop(one, depthOf(px, zoom)), { ...teethAt(zoom, mid), h: 1, short: RADIUS / 2, foot: BORDER.foot / zoom }).length;
+  assert.deepEqual([count(BORDER.ours, 0.19, false), count(BORDER.ours, 0.27, false), count(BORDER.theirs, 0.3, true), count(BORDER.theirs, 0.42, true), count(BORDER.ours, 0.42, true)], [48, 48, 48 * 2 + 6, 54 * 2, 48 * 2 + 6]);
 });
 
 test('the cast makes one actor of each border — these fields and no other —, and asks the viewer\'s survey nothing for it', () => {

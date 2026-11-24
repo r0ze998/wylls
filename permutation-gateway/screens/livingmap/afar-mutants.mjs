@@ -43,10 +43,10 @@ const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.m
 // (texts more than one rewrite replaces)
 const SIGHT = 'if (sight(pv.p, pv.q, h.tile) < 3) return;', AGE = 'if (old(env)) continue;', OLD = 'const old = env => bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE;';
 const ON_TILE = 'const onTile = t => int(t) && t >= 0 && t < PROVINCE_TILES;', HANG = '{ drops, ties } = mid ? hangFlags(flags, k) : { drops: new Map(), ties: [] };';
-const OLD_ROW = 'const oldRow = h => old(fs.provinces?.get?.(`${h.p},${h.q}`));';
+const ROW_OF = 'const h = old(fs.provinces?.get?.(`${row.p},${row.q}`)) ? freshRow(String(row.id)) : row;';
 const AFOOT = '((int(m.arriveBell) && !m.arrived) || (!!m.route && m.route.p === h.p && m.route.q === h.q && m.route.tile === h.tile))';
 const WHENCE = 'const whence = (host, p, q, tile) => `${host}|${p},${q},${tile}`;', LEFT = 'if (int(arrive) && arrive >= bell - LEFT_BACK) gone.add(';
-const OWN_ROW = 'if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h) || oldRow(h)) continue;', READY = 'ready: canAct(h, nowBell)';
+const OWN_ROW = 'if (!h || h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;', READY = 'ready: canAct(h, nowBell)';
 const MIRROR = 'if (mirror) return mirror.state === 1 ? nation(mirror.faction) : null;', OVERVIEW = 'rec.siteKinds?.[site] !== 2 && rec.sites?.[site] === 1 ? nation(rec.owners?.[site]) : null;';
 const SLIP = '} catch (e) { standing.length = 0; try { warn?.(e); } catch { /* the caller\'s own note failed */ } }';
 const CAST_SIGHT = 'if (!h.own && sight(h.p, h.q, h.tile) < SIGHT) continue;', CAST_ORDER = 'order: Number.isInteger(h.order) && h.order >= 0 ? h.order : 0,';
@@ -64,7 +64,8 @@ const BORDERS_ON = "if (bordersHow !== '0' && lens === 'realm') { try { paintBor
 const BORDER_LINE = `    ${BORDERS_ON}ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, ${HOW} } catch (e) { warn(e); } }`;
 const FLAGS_NOTE = "    // (`flags`: whether this picture's hosts get their flags, later, on the canvas of the words — `paintFarOver`)";
 const AFAR_LINE = '    try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, flags: farWordsNow(), warn }); } catch (e) { warn(e); }';
-const TOOTH_H = 'const h = line.out ? Math.min(BORDER.tooth * px, deep) : BORDER.tooth * px;', TEETH = 'for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out })) { const [f0, tip, f1] = tooth.map(onBoard);';
+const TOOTH_H = 'const h = line.out ? Math.min(BORDER.tooth * px, deep) : BORDER.tooth * px;', TEETH = 'for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth.map(onBoard);';
+const ONE_LINE = "if (how === 'one' || !fit) return [{ ...(border.ours < border.theirs ? ours : theirs), of: 'one', inset: BORDER.one }];";
 const QUIET = "if (how !== 'two' && border.theirs === STANCE.pass && border.ours === STANCE.pass) return";
 const STEP = 'if (w - castAt < CAST_EVERY_MS && near === castNear) return;', FOUND = 'const foundTick = globalThis.setInterval?.(() => { try { markFound(fs); } catch (e) { warn(e); } }, 1000) ?? null;';
 
@@ -86,7 +87,7 @@ const LIST = [
   ['F12', FA, 'a Province\'s sites are asked as a plain list only (a decoded Province has a typed array): no village is found', "const site = typeof pv.sites?.indexOf === 'function' ? pv.sites.indexOf(tile) : -1;", 'const site = Array.isArray(pv.sites) ? pv.sites.indexOf(tile) : -1;'],
   ['F13', FA, 'the hosts that left: the public log is not read (the page\'s list of departures on the road alone)', LEFT, 'if (false) gone.add('],
   ['F14', FA, '"can be ordered" is asked without the host\'s rest (readyBell taken as 0)', READY, 'ready: canAct({ ...h, readyBell: 0 }, nowBell)'],
-  ['F15', FA, 'of the viewer\'s own rows only those the roster has as state 1 stand (a host mustered for THIS turn is left out)', OWN_ROW, 'if (h.state !== 1 || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h) || oldRow(h)) continue;'],
+  ['F15', FA, 'of the viewer\'s own rows only those the roster has as state 1 stand (a host mustered for THIS turn is left out)', OWN_ROW, 'if (!h || h.state !== 1 || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;'],
   // (the implementer's, of the first step)
   ['M12', FA, 'another\'s host is listed whatever the survey says of its tile', `        ${SIGHT}\n`, ''],
   ['M13', FA, 'sight is asked of the province, not of the tile', SIGHT, 'if (sight(pv.p, pv.q) < 3) return;'],
@@ -96,7 +97,7 @@ const LIST = [
   ['M17', FA, 'a Province record of any age is told', `      ${AGE}\n`, ''],
   ['M18', FA, 'a host that has set out (state 3) is told as standing', '(h.state !== 1 && h.state !== 2)', '(h.state < 1 || h.state > 3)'],
   ['M19', FA, 'troops in thousandths are told as troops', 'const troops = Math.floor(Number(h.troops) / 1000);', 'const troops = Math.floor(Number(h.troops));'],
-  ['M20', FA, 'a row of the viewer\'s own that does not stand is told', OWN_ROW, 'if (!int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h) || oldRow(h)) continue;'],
+  ['M20', FA, 'a row of the viewer\'s own that does not stand is told', OWN_ROW, 'if (!h || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;'],
   ['M21', FA, 'garrison is said of every host on a held village, whoever holds it', 'garrison: lord !== null && lord === h.faction,', 'garrison: lord !== null,'],
   ['M37', FA, 'a host that has set out still has its flag where it left', '        if (gone.has(whence(h.id, pv.p, pv.q, h.tile))) return;\n', ''],
   ['M38', FA, 'on a tile some host has left, no host is told any more', WHENCE, 'const whence = (host, p, q, tile) => `${p},${q},${tile}`;'],
@@ -111,7 +112,7 @@ const LIST = [
   ['N06', FA, 'a march of the log is read for the tile its host left only while it is on the road (one that has arrived, sealed, keeps its flag where it left)', LEFT, 'if (int(arrive) && arrive > bell) gone.add('],
   ['N07', FA, 'a march of the log is read for the tile its host left for a turn longer than the seals are told', LEFT, 'if (int(arrive) && arrive >= bell - LEFT_BACK - 1) gone.add('],
   ['N08', FA, 'the page\'s own list of the departures on the road is not read for the tiles their hosts left', 'const gone = new Set(departures.map(d => whence(d.host, d.p, d.q, d.tile)));', 'const gone = new Set();'],
-  ['N09', FA, 'the viewer\'s own host on a march keeps its flag where it set out (the board\'s marches are not asked)', OWN_ROW, 'if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || oldRow(h)) continue;'],
+  ['N09', FA, 'the viewer\'s own host on a march keeps its flag where it set out (the board\'s marches are not asked)', OWN_ROW, 'if (!h || h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile)) continue;'],
   ['N10', FA, 'a march with no arrival turn said takes its host\'s flag for good', AFOOT, '(!m.arrived || (!!m.route && m.route.p === h.p && m.route.q === h.q && m.route.tile === h.tile))'],
   ['N11', FA, 'a march that has arrived takes its host\'s flag wherever the host stands', AFOOT, '((int(m.arriveBell) && !m.arrived) || !!m.route)'],
   ['N12', FA, 'the tile a route began on is compared by its number alone, in whatever province', AFOOT, '((int(m.arriveBell) && !m.arrived) || (!!m.route && m.route.tile === h.tile))'],
@@ -128,7 +129,7 @@ const LIST = [
   ['N22', FA, 'the overview is asked of the first province it lists, whichever it is', 'const rec = o?.provinces?.find?.(x => x.p === pv.p && x.q === pv.q);', 'const rec = o?.provinces?.[0];'],
   ['N53', FA, 'a look at the records before the page knows the chain\'s time counts as finding them at second 0: their hosts are left out from the first cast on', '  if (!(now > 0)) return;\n  for (const env of fs?.provinces?.values?.() ?? [])', '  for (const env of fs?.provinces?.values?.() ?? [])'],
   ['N54', FA, 'an arrival of the viewer\'s own on a tile number that is no tile is listed', 'if (!int(a.p) || !int(a.q) || !onTile(a.tile) || listed.some(', 'if (!int(a.p) || !int(a.q) || listed.some('],
-  ['N55', FA, 'a row of the viewer\'s own on a tile number that is no tile is listed', OWN_ROW, 'if (h.standing !== true || !int(h.p) || !int(h.q) || afoot(h) || oldRow(h)) continue;'],
+  ['N55', FA, 'a row of the viewer\'s own on a tile number that is no tile is listed', OWN_ROW, 'if (!h || h.standing !== true || !int(h.p) || !int(h.q) || afoot(h)) continue;'],
   ['N56', FA, 'another\'s host on a tile number that is no tile is listed', ' || !onTile(h.tile) || ownIds.has(String(h.id))) return;', ' || !int(h.tile) || ownIds.has(String(h.id))) return;'],
   ['N57', FA, 'the viewer\'s own host on its own village is not told as being in a village of its nation', 'own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false }', 'own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: false, forming: false }'],
   // ---------------------------------------------------------------- living/actors.mjs: the cast
@@ -239,17 +240,17 @@ const LIST = [
   ['B06', BO, 'the lines are moved OUT of the land (to the left hand of the walk)', 'const right = d => ({ x: -d.y, y: d.x });', 'const right = d => ({ x: d.y, y: -d.x });'],
   ['B07', BO, 'a line\'s corners are not mitred: it runs nearer the rim at every corner than it says', 'k = d / (1 + n0.x * n1.x + n0.y * n1.y);', 'k = d / 2;'],
   ['B08', BO, 'teeth said to point out of the land point into it, and the other way round', 's = out ? -h : h;', 's = out ? h : -h;'],
-  ['B09', BO, 'one tooth a side however many are asked for', 'for (let j = 0; j < per; j++) {', 'for (let j = 0; j < 1; j++) {'],
+  ['B09', BO, 'one tooth a side however many are asked for', 'const count = per > 1 && len / per < foot ? 1 : per;', 'const count = 1;'],
   ['B10', BO, 'the table is read the other way round: what B has declared of A is taken for what A has of B', 'const v = Array.isArray(stances[0]) ? stances[n]?.[f] : stances[n * 6 + f];', 'const v = Array.isArray(stances[0]) ? stances[f]?.[n] : stances[f * 6 + n];'],
   ['B11', BO, 'a value of the table that is no stance is read as war', 'return v === 0 || v === 1 || v === 2 ? v : null;', 'return v === 0 || v === 1 || v === 2 ? v : 0;'],
   ['B12', BO, 'a table that has not been read is read as war everywhere (as the walk reads it): saw-teeth round every nation\'s land', 'if (!stances || !Number.isInteger(n)', 'if (!stances) return 0;\n  if (!Number.isInteger(n)'],
   ['B13', BO, 'the viewer\'s own nation\'s land is given a border too', ' || c === viewer || !Number.isInteger(r.p)', ' || !Number.isInteger(r.p)'],
   ['B15', BO, 'what a nation has declared of the viewer\'s and what the viewer\'s has of it are swapped', 'const theirs = stanceIn(stances, nation, viewer), ours = stanceIn(stances, viewer, nation);', 'const ours = stanceIn(stances, nation, viewer), theirs = stanceIn(stances, viewer, nation);'],
   ['B16', BO, 'a nation of which the table says only one way is given a border all the same', 'if (theirs === null || ours === null) continue;', 'if (theirs === null && ours === null) continue;'],
-  ['B18', BO, 'the inner line is in the colour of the nation whose land it is, not the viewer\'s nation\'s', 'inset: BORDER.ours, out: false, by: viewer },', 'inset: BORDER.ours, out: false, by: border.nation },'],
+  ['B18', BO, 'the inner line is in the colour of the nation whose land it is, not the viewer\'s nation\'s', 'inset: BORDER.ours, out: false, by: viewer };', 'inset: BORDER.ours, out: false, by: border.nation };'],
   ['B19', BO, 'the outer line shows what the VIEWER\'s nation has declared', "{ of: 'theirs', stance: border.theirs, kind: LINE_OF[border.theirs],", "{ of: 'theirs', stance: border.ours, kind: LINE_OF[border.ours],"],
-  ['B20', BO, 'the single line shows the MILDER of the two stances', 'const stance = Math.min(border.theirs, border.ours);', 'const stance = Math.max(border.theirs, border.ours);'],
-  ['B21', BO, 'the inner line\'s teeth point out of the land too', 'inset: BORDER.ours, out: false, by: viewer },', 'inset: BORDER.ours, out: true, by: viewer },'],
+  ['B20', BO, 'the single line shows the MILDER of the two stances', 'border.ours < border.theirs ? ours : theirs', 'border.ours > border.theirs ? ours : theirs'],
+  ['B21', BO, 'the inner line\'s teeth point out of the land too', 'inset: BORDER.ours, out: false, by: viewer };', 'inset: BORDER.ours, out: true, by: viewer };'],
   ['B22', BO, 'war is drawn dotted and passage with teeth', "export const LINE_OF = Object.freeze(['teeth', 'dots', 'plain']);", "export const LINE_OF = Object.freeze(['dots', 'teeth', 'plain']);"],
   ['B23', BO, 'the "inner" line lies nearer the rim than the "outer"', 'theirs: 3.6, ours: 7.6,', 'theirs: 7.6, ours: 3.6,'],
   ['C01', AC, 'a border is an actor only where the viewer\'s survey says so (it is asked of a tile)', "    if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)", "    if (sight(0, 0, 0) < SIGHT || !Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)"],
@@ -270,7 +271,7 @@ const LIST = [
   ['E03', AF, 'a dotted line is drawn whole (passage reads as alliance)', 'ctx.setLineDash?.(dots ? [0.01 * px, gap] : []);', 'ctx.setLineDash?.([]);'],
   ['E04', AF, 'no teeth are drawn (war reads as alliance)', "if (line.kind === 'teeth') {", 'if (false) {'],
   ['E05', AF, 'every line has teeth', "if (line.kind === 'teeth') {", 'if (true) {'],
-  ['E06', AF, 'the painter points every line\'s teeth out of the land', 'every: teeth.every, h, out: line.out })', 'every: teeth.every, h, out: true })'],
+  ['E06', AF, 'the painter points every line\'s teeth out of the land', 'every: teeth.every, h, out: line.out, short:', 'every: teeth.every, h, out: true, short:'],
   ['E07', BO, 'the world chart has as many teeth an edge as the middle distance', 'most = mid ? BORDER.teeth.mid : BORDER.teeth.world;', 'most = BORDER.teeth.mid;'],
   ['E08', AF, 'the lines are drawn on the rim itself (both on one another)', 'const on = insetLoop(loop, deep), path = on.map(onBoard);', 'const on = insetLoop(loop, 0), path = on.map(onBoard);'],
   ['E09', AF, 'a line\'s distance from the rim is not kept in screen px (it shrinks as the viewer steps back)', 'deep = depthOf(line.inset, z);', 'deep = depthOf(line.inset, 1);'],
@@ -315,7 +316,7 @@ const LIST = [
   ['R16', FF, 'the hosts of TWO nations on one tile are one flag (the first one\'s colour, the troops added)', KEY, "key = `${tile}|${a.own ? 1 : 0}|${state ?? ''}`;"],
   ['R17', AF, 'a border\'s lines are stroked with flat ends: a dotted line (dots of no length) draws NOTHING — passage has no line at all', "ctx.lineJoin = 'round'; ctx.lineCap = 'round';", "ctx.lineJoin = 'round';"],
   ['R18', AF, 'a tooth\'s height is not kept in screen px: stepping back the teeth shrink to nothing (war reads as a plain line: alliance)', TOOTH_H, 'const h = line.out ? Math.min(BORDER.tooth, deep) : BORDER.tooth;'],
-  ['R19', AF, 'the teeth stand on the land\'s RIM, not on their line: the inner line is a plain line with its teeth some px away', TEETH, 'for (const tooth of teethOf(loop, { per: teeth.per, every: teeth.every, h, out: line.out })) { const [f0, tip, f1] = tooth.map(onBoard);'],
+  ['R19', AF, 'the teeth stand on the land\'s RIM, not on their line: the inner line is a plain line with its teeth some px away', TEETH, 'for (const tooth of teethOf(loop, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth.map(onBoard);'],
   ['R20', AF, 'on the world chart the thin lines of rows "hung away" are drawn (the pennons are not moved there): lines from tiles to nowhere', HANG, '{ drops, ties } = hangFlags(flags, k);'],
   ['R21', AF, 'the rows are hung as if a screen px were a world px: at the middle distance flags lie on each other', HANG, '{ drops, ties } = mid ? hangFlags(flags, 1) : { drops: new Map(), ties: [] };'],
   ['R22', BO, 'a land\'s outline is kept by HOW MANY Provinces it has: a land that changes (a keep taken, another lost) keeps its old outline', "const list = [...new Set((land ?? []).map(String))].sort(), sig = list.join(' ');", 'const list = [...new Set((land ?? []).map(String))].sort(), sig = String(list.length);'],
@@ -330,14 +331,14 @@ const LIST = [
   // (W: the implementer's, for the lines of this mending — the viewer's own host of a record that is not read again;
   // a tile that is none, of a host that forms or has arrived; one dotted line where each lets the other pass; a line
   // that is whole at any zoom)
-  ['W01', FA, 'the viewer\'s own host of a Province record the page has not read for turns keeps its gold flag (the rule before the second check)', OWN_ROW, 'if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;'],
-  ['W02', FA, 'a row of the viewer\'s own in a Province the page holds no record of is left out', OLD_ROW, 'const oldRow = h => { const env = fs.provinces?.get?.(`${h.p},${h.q}`); return !env || old(env); };'],
-  ['W03', FA, 'a row\'s age is asked of ANOTHER Province\'s record (its two numbers swapped)', OLD_ROW, 'const oldRow = h => old(fs.provinces?.get?.(`${h.q},${h.p}`));'],
+  ['W01', FA, 'the viewer\'s own host of a Province record the page has not read for turns keeps its gold flag (the rule before the second check)', ROW_OF, 'const h = row;'],
+  ['W02', FA, 'a row of the viewer\'s own in a Province the page holds no record of is left out', ROW_OF, 'const env = fs.provinces?.get?.(`${row.p},${row.q}`), h = !env || old(env) ? freshRow(String(row.id)) : row;'],
+  ['W03', FA, 'a row\'s age is asked of ANOTHER Province\'s record (its two numbers swapped)', ROW_OF, 'const h = old(fs.provinces?.get?.(`${row.q},${row.p}`)) ? freshRow(String(row.id)) : row;'],
   ['W05', FF, 'a tile number that is no tile makes a flag of the viewer\'s own that forms or has arrived (on the Province\'s middle)', ' || at.tile < 0 || at.tile >= TILES) return;', ') return;'],
   ['W06', FF, 'a Province\'s last tile is no tile for a flag', 'at.tile >= TILES) return;', 'at.tile >= TILES - 1) return;'],
   ['W07', FF, 'a Province\'s first tile is no tile for a flag', 'at.tile < 0 || at.tile >= TILES) return;', 'at.tile <= 0 || at.tile >= TILES) return;'],
   ['V01', AF, 'a tooth that points out of the land is as high as any other, however shallow its line (from far off its point lies outside the land)', TOOTH_H, 'const h = BORDER.tooth * px;'],
-  ['V02', AF, 'the teeth are made on the board after it is flattened (the way before this mending): a tooth is not the height its line\'s depth was measured in', TEETH, 'for (const tooth of teethOf(path, { per: teeth.per, every: teeth.every, h, out: line.out })) { const [f0, tip, f1] = tooth;'],
+  ['V02', AF, 'the teeth are made on the board after it is flattened (the way before this mending): a tooth is not the height its line\'s depth was measured in', TEETH, 'for (const tooth of teethOf(path, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth;'],
   ['V03', AF, 'two lines are drawn however near to each other they are (no single line from far off)', 'const fit = twoFit(z),', 'const fit = true,'],
   ['V04', BO, 'the dots keep no gap on screen: from far off a dotted line is a whole one (passage reads as alliance)', 'Math.max(RADIUS / (mid ? BORDER.dots.mid : BORDER.dots.world), BORDER.gap / zoom)', 'RADIUS / (mid ? BORDER.dots.mid : BORDER.dots.world)'],
   ['V05', BO, 'every edge has its tooth however short it is on screen', 'every: Math.max(1, Math.ceil(BORDER.foot / edge))', 'every: 1'],
@@ -349,11 +350,41 @@ const LIST = [
   ['V11', BO, 'every stance that is the same both ways is one line: war both ways is a single saw', "border.theirs === STANCE.pass && border.ours === STANCE.pass", 'border.theirs === border.ours'],
   ['V12', BO, 'one dotted line where only ONE of the two lets the other pass', "border.theirs === STANCE.pass && border.ours === STANCE.pass", '(border.theirs === STANCE.pass || border.ours === STANCE.pass)'],
   ['V13', BO, 'asked for both lines always, where each lets the other pass one line is drawn all the same', QUIET, "if (border.theirs === STANCE.pass && border.ours === STANCE.pass) return"],
-  ['V14', BO, 'two lines that cannot be told apart are drawn as two all the same', "if (how === 'one' || !fit) {", "if (how === 'one') {"],
+  ['V14', BO, 'two lines that cannot be told apart are drawn as two all the same', "if (how === 'one' || !fit) return", "if (how === 'one') return"],
   ['V15', BO, 'the one dotted line is in the colour of the VIEWER\'s nation, not of the nation whose land it is', "{ of: 'both', stance: STANCE.pass, kind: LINE_OF[STANCE.pass], inset: BORDER.one, out: true, by: border.nation }", "{ of: 'both', stance: STANCE.pass, kind: LINE_OF[STANCE.pass], inset: BORDER.one, out: true, by: viewer }"],
   ['V16', BO, 'a tooth on every side of a line though one to every second is asked for', '    if (every > 1 && i % every) continue;\n', ''],
   ['V17', AF, 'the teeth are as many to an edge on the world chart as the painter is told for the middle distance (it asks the rule as if every picture were one)', 'teeth = teethAt(z, mid), gap = dotGapAt(z, mid);', 'teeth = teethAt(z, true), gap = dotGapAt(z, mid);'],
   ['V18', AF, 'the dots are as near on the world chart as at the middle distance (the painter asks the rule as if every picture were one)', 'teeth = teethAt(z, mid), gap = dotGapAt(z, mid);', 'teeth = teethAt(z, mid), gap = dotGapAt(z, true);'],
+  // ================================================================ the re-check of that mending (2026-11-24, later)
+  // (T: the re-check's own 16 rewrites, 4 of which passed every test then — T01, T02, T03, T14 —, each put to the code
+  // as it is after the second mending; X: the implementer's, for the lines of that second mending — a row of an old
+  // record is asked of the board again; the single line as the harsher line itself; no sliver of a tooth)
+  ['T01', FA, 'a row of the viewer\'s own that stands on its own village is listed whatever the age of its record ("home is always fresh")', ROW_OF, 'const h = !row.home && old(fs.provinces?.get?.(`${row.p},${row.q}`)) ? freshRow(String(row.id)) : row;'],
+  ['T02', FA, 'the viewer\'s own host whose seal is open is left out where the page has held the DESTINATION\'s record for turns', ' || listed.some(([h]) => h.id === String(a.id))) continue;', ' || listed.some(([h]) => h.id === String(a.id)) || old(fs.provinces?.get?.(`${a.p},${a.q}`))) continue;'],
+  ['T03', FA, 'a row\'s age is asked of the record of its VILLAGE\'s Province, not of the Province it stands in (the board\'s rows carry their village)', ROW_OF, 'const h = old(fs.provinces?.get?.(`${row.village?.p ?? row.p},${row.village?.q ?? row.q}`)) ? freshRow(String(row.id)) : row;'],
+  ['T04', FA, 'the viewer\'s own rows are given a turn more than any other host of the same record', ROW_OF, 'const h = bellAt(genesisTs, foundAt.get(fs.provinces?.get?.(`${row.p},${row.q}`)) ?? now) < bell - SEEN_MAX_AGE - 1 ? freshRow(String(row.id)) : row;'],
+  ['T14', FA, 'the record of the viewer\'s own village\'s Province never grows old for the hosts of others in it', AGE, 'if (old(env) && !(mine && pv.p === mine.p && pv.q === mine.q)) continue;'],
+  ['T07', FF, 'tile number 61 is a tile for the viewer\'s own that forms or has arrived (a flag on the Province\'s middle)', 'at.tile >= TILES) return;', 'at.tile > TILES) return;'],
+  ['T08', IX, 'the borders are drawn with every lens but the land\'s own (with the hosts\' and the free sites\' too)', BORDERS_ON, "if (bordersHow !== '0' && lens !== 'land') { try { paintBorders("],
+  ['T09', IX, 'with `?borders=one` or `?borders=two` no border is drawn at all', BORDERS_ON, "if (bordersHow === '' && lens === 'realm') { try { paintBorders("],
+  ['T10', AF, 'asked for both lines always, the painter draws two also from so far off that they cannot be told apart', 'theirs: a.theirs, ours: a.ours }, faction, { how, fit });', "theirs: a.theirs, ours: a.ours }, faction, { how, fit: fit || how === 'two' });"],
+  ['T16', AF, 'the inner line has one tooth to an edge where the outer has two', 'teethOf(on, { per: teeth.per,', 'teethOf(on, { per: line.out ? teeth.per : 1,'],
+  ['T17', AF, 'a tooth that points out is no higher than its line is deep ON THE FLATTENED BOARD (three quarters of it): the outer teeth are 2.7 px for 3.4', TOOTH_H, 'const h = line.out ? Math.min(BORDER.tooth * px, deep * 0.76) : BORDER.tooth * px;'],
+  ['T21', AF, 'at the middle distance two lines are drawn however near they are (on a larger world the middle distance begins at 0.14)', 'const fit = twoFit(z),', 'const fit = twoFit(z) || mid,'],
+  ['T11', BO, 'whether two lines can be told apart is asked of the flattened board: on the sample\'s chart at 0.19 a border is one line', '* zoom >= BORDER.apart;', '* zoom * FLATTEN >= BORDER.apart;'],
+  ['T12', BO, 'only the inner line is kept from running too deep: from far off the outer and the single line fold over at a Province\'s corners', 'Math.min(px / zoom, RADIUS * BORDER.deep)', 'Math.min(px / zoom, px > 5 ? RADIUS * BORDER.deep : Infinity)'],
+  ['T13', BO, 'the dots\' least gap is 4 px of the plane, not of the screen: from far off a dotted line is a whole one', 'BORDER.gap / zoom)', 'BORDER.gap)'],
+  ['T18', BO, 'from far off the one line shows what THAT nation has declared alone: a war of the viewer\'s own nation on it is not drawn', ONE_LINE, "if (how === 'one' || !fit) return [{ ...(fit && border.ours < border.theirs ? ours : theirs), of: 'one', inset: BORDER.one }];"],
+  ['X01', FA, 'a row made of an old record is simply left out (the first mending of the fallen host): a live host that marched on while the page read nothing has no flag anywhere', ROW_OF, 'const h = old(fs.provinces?.get?.(`${row.p},${row.q}`)) ? null : row;'],
+  ['X02', FA, 'the board is asked again of ALL the records the page holds, the old ones too: the old roster shadows the fresh one, and the fallen host is back', '.filter(([, env]) => !old(env))', ''],
+  ['X03', FA, 'the board is asked again without the turn (turn 0): a host mustered for a turn that has begun is told as forming, and has no flag', "ownHostRows({ ...fs, nowBell, provinces:", 'ownHostRows({ ...fs, nowBell: 0, provinces:'],
+  ['X04', BO, 'the single line is always in the colour of the nation whose land it is, its teeth out (the rule before the re-check): a war only the viewer\'s nation has declared reads as one that nation declared', ONE_LINE, "if (how === 'one' || !fit) { const s = Math.min(border.theirs, border.ours); return [{ ...theirs, stance: s, kind: LINE_OF[s], of: 'one', inset: BORDER.one }]; }"],
+  ['X05', BO, 'where the two stances are the same the single line is the viewer\'s nation\'s (its colour, teeth into the land)', 'border.ours < border.theirs ? ours : theirs', 'border.ours <= border.theirs ? ours : theirs'],
+  ['X06', BO, 'the single line of the viewer\'s nation runs as deep as the inner line of two (not on the single line\'s depth)', "of: 'one', inset: BORDER.one }];", "of: 'one' }];"],
+  ['X07', BO, 'a side too short for a tooth carries its teeth all the same: slivers at the corners of a deep line', '    if (len < short) continue;\n', ''],
+  ['X08', BO, 'a side carries as many teeth as asked for however narrow each would be', 'const count = per > 1 && len / per < foot ? 1 : per;', 'const count = per;'],
+  ['X09', AF, 'the painter does not ask for short sides to be left without teeth', 'out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })', 'out: line.out, foot: BORDER.foot * px })'],
+  ['X10', AF, 'the painter asks for a least foot in plane px, not screen px: at the middle distance every side has one tooth', 'short: RADIUS / 2, foot: BORDER.foot * px })', 'short: RADIUS / 2, foot: BORDER.foot })'],
 ];
 /**
  * Rewrites that pass every test, with why each is left so. (`--not-held` runs them: one that no longer passes is to

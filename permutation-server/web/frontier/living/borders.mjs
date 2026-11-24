@@ -24,13 +24,17 @@
 // independent check of that day). `two`: both lines always. `one`: a single line of the harsher of the two stances
 // (the other ways to draw it: FARVIEW.ja.md 8, number 7).
 // The lines and the points of their teeth lie INSIDE the land they speak of (a tooth is no higher than its line is
-// deep), so where two such lands meet each has its own on its own side.
+// deep), so where two such lands meet each has its own on its own side. (From very far off — under zoom 0.04 — the
+// lines of two lands that meet run within two or three px of each other: nothing here keeps those apart.)
 //
 // A line's sizes are screen px, and a land is made of tiles that shrink with the zoom: the rules below keep a line
 // whole at any zoom — no line deeper into the land than `deep` of a tile's radius (beyond 0.866 of it the corners of
-// a Province's outline fold over), two lines too near to be told apart drawn as one, no two dots nearer than `gap`,
-// no tooth with a foot narrower than `foot`. On the sample worlds (zoom 0.19 and up) only the first is reached —
-// under zoom 0.22 the inner line runs a little nearer the rim than its screen px say.
+// a Province's outline fold over), two lines too near to be told apart drawn as one, no two dots nearer than `gap`;
+// and of the teeth: none on a side shorter than half a tile's edge, one to a side where two would each be narrower
+// than `foot`, and where a tile's edge itself is narrower than `foot` a tooth to every second side, every third… —
+// such a tooth is as wide as its side, narrower than `foot`. On the sample worlds (zoom 0.19 and up) the first is
+// reached under zoom 0.22 (the inner line runs a little nearer the rim than its screen px say), and the inner
+// line's sides at a Province's corners are short enough to carry one tooth, or none.
 import { FLATTEN, RADIUS, SQRT3 } from '../../map.mjs';
 import { PROVINCE_TILES, cellOf, tileHex } from '../fgeo.mjs';
 
@@ -45,8 +49,8 @@ export const LINE_OF = Object.freeze(['teeth', 'dots', 'plain']);
  * dots a tile's edge has at the middle distance and on the world chart; a dot's size.
  * And what keeps a line whole at any zoom: `deep` — no line runs deeper into the land than this share of a tile's
  * radius; `apart` — two lines nearer to each other than this are drawn as one; `gap` — two dots are at least this
- * far apart; `foot` — a tooth's foot is at least this wide (fewer teeth to an edge, then a tooth on every second
- * edge, every third…).
+ * far apart; `foot` — two teeth share a side only where each has a foot this wide, and where a tile's edge itself is
+ * narrower than this a tooth stands on every second side, every third… (`teethAt`, `teethOf`).
  */
 export const BORDER = Object.freeze({ theirs: 3.6, ours: 7.6, one: 3.6, width: 1.5, halo: 3.4, tooth: 3.4, teeth: Object.freeze({ mid: 2, world: 1 }), dots: Object.freeze({ mid: 3, world: 2 }), dot: 2.3,
   deep: 0.8, apart: 2.5, gap: 4, foot: 5 });
@@ -145,14 +149,20 @@ export function insetLoop(loop, d) {
  * The teeth of a line along a loop: `per` to each side of the loop — of every `every`-th side —, each a triangle
  * `[foot, point, foot]` whose feet are on the line and whose point is `h` plane px off it — `out`: to the left hand
  * of the walk (out of the land), else to the right (into it).
+ * `short`: a side shorter than this (plane px) carries no tooth; `foot`: a side whose teeth would each have a foot
+ * narrower than this carries one tooth, not `per`. (A line deep in the land has short sides at the corners of a
+ * Province's outline — the two sides that meet there both turn the same way —: `per` teeth on such a side were
+ * slivers under a px wide and a tooth high. The check of 2026-11-24's mending found them.)
  */
-export function teethOf(loop, { per = 2, h = 4, out = true, every = 1 } = {}) {
+export function teethOf(loop, { per = 2, h = 4, out = true, every = 1, short = 0, foot = 0 } = {}) {
   const teeth = [], n = loop.length;
   for (let i = 0; i < n; i++) {
     if (every > 1 && i % every) continue;
     const a = loop[i], b = loop[(i + 1) % n], d = unit(a, b), len = Math.hypot(b.x - a.x, b.y - a.y), off = right(d), s = out ? -h : h;
-    for (let j = 0; j < per; j++) {
-      const t0 = j / per, t1 = (j + 1) / per, tm = (t0 + t1) / 2;
+    if (len < short) continue;
+    const count = per > 1 && len / per < foot ? 1 : per;
+    for (let j = 0; j < count; j++) {
+      const t0 = j / count, t1 = (j + 1) / count, tm = (t0 + t1) / 2;
       teeth.push([{ x: a.x + d.x * len * t0, y: a.y + d.y * len * t0 }, { x: a.x + d.x * len * tm + off.x * s, y: a.y + d.y * len * tm + off.y * s }, { x: a.x + d.x * len * t1, y: a.y + d.y * len * t1 }]);
     }
   }
@@ -195,15 +205,18 @@ export function bordersOf(provinces, stances, viewer) {
  * (the nation whose stance it is: its colour)}]`.
  *   - two, the outer (`theirs`) first; but where each lets the other pass, ONE dotted line (`both`), in the colour
  *     of the nation whose land it is;
- *   - `how` 'two': the two lines always; 'one': a single line (`one`) of the harsher of the two stances, in the
- *     colour of the nation whose land it is;
+ *   - `how` 'two': the two lines always; 'one': a single line (`one`) — the harsher of the two lines AS ITSELF: with
+ *     the colour and the teeth of the line it is (that nation's colour and teeth out of the land where that nation's
+ *     stance is the harsher, or the two are the same; the viewer's nation's colour and teeth into the land where the
+ *     viewer's is). So a war that only the viewer's nation has declared is not drawn as one that nation declared
+ *     (until the check of 2026-11-24's mending the single line was always in that nation's colour, teeth out: the
+ *     sign of "they declared it");
  *   - `fit` false — the two lines cannot be told apart at this zoom (`twoFit`) —: that single line, whatever `how`.
  */
 export function linesOf(border, viewer, { how = '', fit = true } = {}) {
-  if (how === 'one' || !fit) { const stance = Math.min(border.theirs, border.ours); return [{ of: 'one', stance, kind: LINE_OF[stance], inset: BORDER.one, out: true, by: border.nation }]; }
+  const theirs = { of: 'theirs', stance: border.theirs, kind: LINE_OF[border.theirs], inset: BORDER.theirs, out: true, by: border.nation };
+  const ours = { of: 'ours', stance: border.ours, kind: LINE_OF[border.ours], inset: BORDER.ours, out: false, by: viewer };
+  if (how === 'one' || !fit) return [{ ...(border.ours < border.theirs ? ours : theirs), of: 'one', inset: BORDER.one }];
   if (how !== 'two' && border.theirs === STANCE.pass && border.ours === STANCE.pass) return [{ of: 'both', stance: STANCE.pass, kind: LINE_OF[STANCE.pass], inset: BORDER.one, out: true, by: border.nation }];
-  return [
-    { of: 'theirs', stance: border.theirs, kind: LINE_OF[border.theirs], inset: BORDER.theirs, out: true, by: border.nation },
-    { of: 'ours', stance: border.ours, kind: LINE_OF[border.ours], inset: BORDER.ours, out: false, by: viewer },
-  ];
+  return [theirs, ours];
 }

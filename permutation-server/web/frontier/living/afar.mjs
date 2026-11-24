@@ -324,7 +324,8 @@ export function paintBorders(ctx, st, cast, { faction = null, how = '', drawn = 
               // point stays inside the land's rim)
               const h = line.out ? Math.min(BORDER.tooth * px, deep) : BORDER.tooth * px;
               ctx.beginPath();
-              for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out })) { const [f0, tip, f1] = tooth.map(onBoard); ctx.moveTo(f0.x, f0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(f1.x, f1.y); ctx.closePath(); }
+              // (no tooth on a side shorter than half a tile's edge, one where two would be narrower than BORDER.foot on screen)
+              for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth.map(onBoard); ctx.moveTo(f0.x, f0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(f1.x, f1.y); ctx.closePath(); }
               ctx.fillStyle = colour; ctx.fill();
             }
           }

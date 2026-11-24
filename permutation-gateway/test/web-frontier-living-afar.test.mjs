@@ -26,11 +26,12 @@ import { PROVINCE_TILES } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { FACTION_COLORS } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { marchTagText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
+import { ownHostRows } from '../../permutation-server/web/frontier/map/board.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { FACTION_DARK } from '../../permutation-server/web/frontier/people/avatar.mjs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { FLAG, FLAG_ROWS, farFlags, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
-import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, onBoard, teethAt, twoFit } from '../../permutation-server/web/frontier/living/borders.mjs';
+import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, onBoard, teethAt, teethOf, twoFit } from '../../permutation-server/web/frontier/living/borders.mjs';
 import * as rules from '../../permutation-server/web/frontier/living/farflags.mjs';
 import { SEEN_MAX_AGE, markFound, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { marchPoint } from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -409,8 +410,8 @@ function page({ sight = () => 3, rows = [], own = [], provinces = [], departures
 }
 /** A roster entry, as a decoded Province holds one (troops in thousandths). */
 const entry = (id, tile, more = {}) => ({ id, state: 1, tile, faction: 2, unit: 0, troops: 400000, staminaValue: 90, fromBell: 0, ...more });
-/** A row of the board's own hosts (map/board.mjs ownHostRows). */
-const row = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false, ...more });
+/** A row of the board's own hosts (map/board.mjs ownHostRows): with the village it is of, as the board's rows carry it — in another Province than the row stands in. */
+const row = (id, tile, more = {}) => ({ id, village: { p: 9, q: 9, tile: 5 }, p: 2, q: 0, tile, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false, ...more });
 /** A DEPART record of the public log: `host` set out from tile `tile` of province (p, 0), to arrive in turn `arrive`. */
 const leave = (host, tile, arrive, p = 2) => ({ record: { name: 'DEPART', host_id: host, origin_p: p, origin_q: 0, origin_tile: tile, dep_mass: 400000, depart_bell: arrive - 2, arrive_bell: arrive } });
 const ids = x => readFacts(x.fs, x.model).standing.map(h => h.id);
@@ -508,24 +509,32 @@ test('a host on a village of its own nation is marked so (the map\'s flags leave
 
 test('a Province record tells of now for as long as the page has held it no longer than a turn — counted from when the PAGE first held that record, not from a number in it', () => {
   assert.equal(SEEN_MAX_AGE, 1);
-  // (the viewer's own 21 stands in the Province whose record the page holds; its own 22 in a Province the page holds
-  // no record of — the board made that row otherwise)
-  const old = page({ rows: [row('21', 9), row('22', 9, { p: 5, q: 5 })], provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] });
+  // (the viewer's own 21 stands — on its own village — in the Province whose record the page holds; its own 22 in a
+  // Province the page holds no record of — the board made that row otherwise —; its own 28 has just arrived there,
+  // its seal open: the page's list of marches tells that one, not a roster)
+  const old = page({ rows: [row('21', 9, { home: true }), row('22', 9, { p: 5, q: 5 })], provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }], arrivals: [{ id: '28', p: 2, q: 0, tile: 36, unit: 0, troops: 300, stamina: 80 }] });
   // whatever turn the record carries: with a herald that is the turn its Province was last resolved through, which
   // lags many turns behind for a quiet Province and says nothing of when the record was read
-  for (const bell of [BELL, BELL - 1, BELL - 2, BELL - 30, 0, undefined, BELL + 5]) { old.fs.provinces.get('2,0').bell = bell; assert.deepEqual(ids(old), ['31', '21', '22'], `a record that carries turn ${bell}, just read`); }
+  for (const bell of [BELL, BELL - 1, BELL - 2, BELL - 30, 0, undefined, BELL + 5]) { old.fs.provinces.get('2,0').bell = bell; assert.deepEqual(ids(old), ['31', '21', '28', '22'], `a record that carries turn ${bell}, just read`); }
   // the same record, held on: told through the turn after the one it was found in, and not after
-  old.clock.now = (BELL + 1) * BELL_SECS; assert.deepEqual(ids(old), ['31', '21', '22'], 'the turn after');
-  old.clock.now = (BELL + 2) * BELL_SECS - 1; assert.deepEqual(ids(old), ['31', '21', '22'], 'the last second of the turn after');
-  // (the viewer's OWN host too: the board makes its row of that very record, and a record the page does not read
-  // again — its host fell away from home, and the viewer's own record lists it no more — kept its gold flag for good)
-  old.clock.now = (BELL + 2) * BELL_SECS; assert.deepEqual(ids(old), ['22'], 'the second turn after: the hosts of that record are left out, the viewer\'s own with them — the row that is made of no record stays');
-  old.clock.now = (BELL + 40) * BELL_SECS; assert.deepEqual(ids(old), ['22']);
+  old.clock.now = (BELL + 1) * BELL_SECS; assert.deepEqual(ids(old), ['31', '21', '28', '22'], 'the turn after');
+  old.clock.now = (BELL + 2) * BELL_SECS - 1; assert.deepEqual(ids(old), ['31', '21', '28', '22'], 'the last second of the turn after');
+  // (the viewer's OWN host too — on its own village as anywhere —: the board makes its row of that very record, and a
+  // record the page does not read again — its host fell away from home, and the viewer's own record lists it no
+  // more — kept its gold flag for good. Not the host whose seal is open: no roster tells that one)
+  old.clock.now = (BELL + 2) * BELL_SECS; assert.deepEqual(ids(old), ['22', '28'], 'the second turn after: the hosts of that record are left out, the viewer\'s own with them — the row that is made of no record stays, and the host that has just arrived');
+  old.clock.now = (BELL + 40) * BELL_SECS; assert.deepEqual(ids(old), ['22', '28']);
   // …whatever turn it carries then
-  for (const bell of [BELL + 40, BELL + 39, undefined]) { old.fs.provinces.get('2,0').bell = bell; assert.deepEqual(ids(old), ['22'], `held for forty turns, carrying turn ${bell}`); }
+  for (const bell of [BELL + 40, BELL + 39, undefined]) { old.fs.provinces.get('2,0').bell = bell; assert.deepEqual(ids(old), ['22', '28'], `held for forty turns, carrying turn ${bell}`); }
   // the page reads the Province again — a new record in the old one's place (controller.mjs loadEnvelope) —: told again
   old.fs.provinces.set('2,0', { ...old.fs.provinces.get('2,0'), bell: BELL - 30 });
-  assert.deepEqual(ids(old), ['31', '21', '22'], 'a record just read, though it carries a turn seventy turns ago');
+  assert.deepEqual(ids(old), ['31', '21', '28', '22'], 'a record just read, though it carries a turn seventy turns ago');
+  // the Province of the viewer's own village is no exception: the hosts of others in it are left out of an old record as anywhere
+  const home = page({ provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] });
+  home.fs.holdings = [{ p: 2, q: 0, site: 0, gen: 0, tile: 30, transit: [] }];
+  assert.deepEqual(ids(home), ['31']);
+  home.clock.now = (BELL + 2) * BELL_SECS;
+  assert.deepEqual(ids(home), []);
   // a record that is none (the page's map holds something else under that Province): the row is taken as it is
   for (const none of [null, 5, 'x']) { const odd = page({ rows: [row('21', 9)] }); odd.fs.provinces.set('2,0', none); odd.clock.now = (BELL + 40) * BELL_SECS; assert.deepEqual(ids(odd), ['21'], `a record that is ${JSON.stringify(none)}`); }
   // a record the page came to hold while nothing was drawn — no cast was made — is found by the look the living map
@@ -549,6 +558,43 @@ test('a Province record tells of now for as long as the page has held it no long
   assert.deepEqual(readFacts(bare.fs, bare.model).standing, []);
   bare.fs.provinces.set('9,9', { bell: BELL, province: null }); bare.fs.provinces.set('8,8', null); bare.fs.provinces.set('7,7', 5);
   assert.deepEqual(readFacts(bare.fs, bare.model).standing, []);
+});
+
+test('a host of the viewer\'s own that marched on while the page read nothing: the old record of the Province it left does not take its flag — the board is asked again of the records that are not old, and the host stands where a fresh one has it; one that no fresh record has stands nowhere', () => {
+  // (rows as the board itself makes them — map/board.mjs ownHostRows —, of a village of the viewer's own and real host numbers)
+  const HOLD = { p: 2, q: 0, site: 0, gen: 0, tile: 30, transit: [] }, H = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 1 }), G = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 2 });
+  const own = (id, tile, more = {}) => ({ id, state: 1, tile, faction: 0, unit: 0, troops: 600000, staminaValue: 120, staminaBell: 0, readyBell: 0, fromBell: 0, pendOp: 0, ...more });
+  const x = page();
+  x.fs.holdings = [HOLD];
+  const put = (p, q, entries) => x.fs.provinces.set(`${p},${q}`, { bell: BELL, province: { p, q, entries, sites: Array(12).fill(-1) } });
+  const board = () => { x.model.survey.board.hosts = ownHostRows({ ...x.fs, nowBell: BELL }); return x.model.survey.board.hosts.map(h => [h.id, h.p, h.q, h.tile, h.standing]); };
+  const stands = () => readFacts(x.fs, x.model).standing.map(h => [h.id, h.p, h.q, h.tile, h.own, h.troops]);
+  // H stands in Province (3, 0), G in (5, 0)
+  put(3, 0, [own(H, 9)]); put(5, 0, [own(G, 4)]);
+  assert.deepEqual(board(), [[String(H), 3, 0, 9, true], [String(G), 5, 0, 4, true]]);
+  assert.deepEqual(stands(), [[String(H), 3, 0, 9, true, 600], [String(G), 5, 0, 4, true, 600]]);
+  // two turns on. The page was hidden and read nothing; now it reads the Provinces its own record lists hosts in:
+  // H has marched on to (4, 0); G fell. (3, 0) and (5, 0) are read no more, and their old records still have the two
+  x.clock.now = (BELL + 2) * BELL_SECS + 5;
+  put(4, 0, [own(H, 12, { troops: 550000 })]);
+  // (the board keeps the first roster it finds H standing in — the old one —, and G's)
+  assert.deepEqual(board(), [[String(H), 3, 0, 9, true], [String(G), 5, 0, 4, true]]);
+  assert.deepEqual(stands(), [[String(H), 4, 0, 12, true, 550]], 'H where the fresh record has it, with what that record says of it; G, which no fresh record has, nowhere');
+  assert.deepEqual(castOf(readFacts(x.fs, x.model)).map(a => [a.id, a.place, a.own]), [[`host:${H}`, { p: 4, q: 0, tile: 12 }, true]]);
+  // …and it is told once, as the viewer's own: the fresh roster's entry of it is not told a second time as another's
+  x.model.survey.ownHosts = new Set([String(H), String(G)]);
+  assert.deepEqual(stands().map(h => h[0]), [String(H)]);
+  // a fresh record that has H mustered for a turn that has begun: it stands there (the board is asked with the turn now)
+  put(4, 0, [own(H, 12, { state: 2, fromBell: BELL })]);
+  assert.deepEqual(stands(), [[String(H), 4, 0, 12, true, 600]]);
+  // …forming for a turn that has not begun, or sealed for a march: it does not stand there
+  put(4, 0, [own(H, 12, { state: 2, fromBell: BELL + 9 })]);
+  assert.deepEqual(stands(), []);
+  put(4, 0, [own(H, 12, { state: 3 })]);
+  assert.deepEqual(stands(), []);
+  // the old records read again: the board's rows are of fresh records, and are taken as the map was given them
+  put(3, 0, [own(H, 9)]); put(4, 0, []); put(5, 0, []);
+  assert.deepEqual([board(), stands()], [[[String(H), 3, 0, 9, true]], [[String(H), 3, 0, 9, true, 600]]]);
 });
 
 test('a host the public log says has set out no longer stands on the tile it left, whatever its roster still says — whoever holds its village; and it stands where it arrived', () => {
@@ -818,17 +864,21 @@ test('a border is painted inside the land it is the rim of: the outer line in th
     // screen px off it (on the plane the board is drawn from) — the outer line's away from the land's middle, the
     // inner line's towards it —, and no point of a tooth lies outside the land
     for (const [fill, line, out, px] of [[outerTeeth, outer, true, BORDER.theirs], [innerTeeth, inner, false, BORDER.ours]]) {
-      assert.equal(fill.path.length, 54 * teeth.per * 3, `${say}: ${teeth.per} teeth an edge`);
-      const on = insetLoop(LOOP, depthOf(px, zoom));
+      // (which sides carry how many teeth is the rule's — living/borders.mjs teethOf: none on a side shorter than half
+      // a tile's edge, one where two would be narrower than BORDER.foot on screen —: here, that the painter asks it
+      // of ITS line, with the sizes of this picture)
+      const on = insetLoop(LOOP, depthOf(px, zoom)), high = out ? Math.min(BORDER.tooth * k, depthOf(px, zoom)) : BORDER.tooth * k;
+      const want = teethOf(on, { per: teeth.per, every: teeth.every, h: high, out, short: RADIUS / 2, foot: BORDER.foot * k });
+      assert.ok(want.length >= 48 && want.length <= 54 * teeth.per, `${say}: ${want.length} teeth`);
+      assert.deepEqual(fill.path.map(p => [fix(p.x), fix(p.y)]), want.flat().map(onBoard).map(p => [fix(p.x), fix(p.y)]), `${say}: the teeth of this line`);
       for (let i = 0; i < fill.path.length; i += 3) {
         const [f0, tip, f1] = fill.path.slice(i, i + 3), foot = { x: (f0.x + f1.x) / 2, y: (f0.y + f1.y) / 2 }, at = `${say}: ${out ? 'outer' : 'inner'} tooth ${i / 3}`;
         assert.equal(far(tip) > far(foot), out, `${at} points ${out ? 'out of' : 'into'} the land`);
         assert.ok(offPath(line.path, f0) < 1e-6 && offPath(line.path, f1) < 1e-6, `${at}: its feet are on its line`);
         const [a, t, b] = [f0, tip, f1].map(onPlane), len = Math.hypot(b.x - a.x, b.y - a.y);
         assert.equal(fix(Math.abs((t.x - a.x) * (b.y - a.y) - (t.y - a.y) * (b.x - a.x)) / len * zoom), BORDER.tooth, `${at}: as high as a tooth is`);
-        // (the teeth of one side of the line share that side between them)
-        const s = Math.floor(i / 3 / teeth.per), side = Math.hypot(on[(s + 1) % on.length].x - on[s].x, on[(s + 1) % on.length].y - on[s].y);
-        assert.equal(fix(len), fix(side / teeth.per), `${at}: its foot a share of its side of the line`);
+        // (no sliver: a foot as wide as BORDER.foot on screen, or the one tooth of a side at least half a tile's edge long)
+        assert.ok(len * zoom >= BORDER.foot - 1e-9 || len >= RADIUS / 2 - 1e-9, `${at}: a foot ${len * zoom} px wide`);
         assert.ok(within(rim, tip), `${at}: its point is inside the land`);
       }
     }
@@ -858,11 +908,18 @@ test('a border is painted inside the land it is the rim of: the outer line in th
     assert.deepEqual(mixed.drawn[0].lines, [{ of: 'theirs', kind: 'teeth', by: 2 }, { of: 'ours', kind: 'plain', by: 0 }]);
     // …one of the two lets the other pass, the other does not: two lines — the dotted one with the other's
     assert.deepEqual([paint([border(2, 1, 0)]).drawn[0].lines, paint([border(2, 2, 1)]).drawn[0].lines], [[{ of: 'theirs', kind: 'dots', by: 2 }, { of: 'ours', kind: 'teeth', by: 0 }], [{ of: 'theirs', kind: 'plain', by: 2 }, { of: 'ours', kind: 'dots', by: 0 }]]);
-    // ---- the other way to draw it: one line, of the harsher of the two, in the colour of the nation whose land it is
+    // ---- the other way to draw it: one line — the harsher of the two AS ITSELF. Here the viewer's nation is at war
+    // with one that is allied to it: the line is in the VIEWER's nation's colour and its teeth point INTO that land —
+    // the sign of "you declared it" in the two-line picture —, not in that nation's colour with teeth out
     const one = paint([border(2, 2, 0)], { how: 'one' });
-    assert.deepEqual(one.inks.map(c => [c.op, c.op === 'stroke' ? c.stroke : c.fill]), [['stroke', HALO], ['stroke', FACTION_DARK[2]], ['fill', FACTION_DARK[2]]]);
+    assert.deepEqual(one.inks.map(c => [c.op, c.op === 'stroke' ? c.stroke : c.fill]), [['stroke', HALO], ['stroke', FACTION_DARK[0]], ['fill', FACTION_DARK[0]]]);
     assert.deepEqual(one.inks[1].path.map(p => [fix(p.x), fix(p.y)]), lineAt(BORDER.one));
-    assert.deepEqual(one.drawn[0].lines, [{ of: 'one', kind: 'teeth', by: 2 }]);
+    assert.deepEqual(one.drawn[0].lines, [{ of: 'one', kind: 'teeth', by: 0 }]);
+    for (let i = 0; i < one.inks[2].path.length; i += 3) { const [f0, tip, f1] = one.inks[2].path.slice(i, i + 3); assert.ok(far(tip) < far({ x: (f0.x + f1.x) / 2, y: (f0.y + f1.y) / 2 }), `${say}: the single line's tooth ${i / 3} points into the land`); }
+    // …and the other way round: that nation at war, the viewer's allied — its colour, teeth out
+    const theirWar = paint([border(2, 0, 2)], { how: 'one' });
+    assert.deepEqual([theirWar.inks.map(c => (c.op === 'stroke' ? c.stroke : c.fill)), theirWar.drawn[0].lines], [[HALO, FACTION_DARK[2], FACTION_DARK[2]], [{ of: 'one', kind: 'teeth', by: 2 }]]);
+    for (let i = 0; i < theirWar.inks[2].path.length; i += 3) { const [f0, tip, f1] = theirWar.inks[2].path.slice(i, i + 3); assert.ok(far(tip) > far({ x: (f0.x + f1.x) / 2, y: (f0.y + f1.y) / 2 }), `${say}: tooth ${i / 3} points out of the land`); }
     // ---- a land in two pieces: each piece its own loops; two borders: both, in the cast's order
     const many = paint([border(2, 2, 2, ['2,0', '5,5']), border(4, 1, 1, ['-3,0'])]);
     assert.deepEqual(many.drawn.map(d => [d.id, d.provinces, d.loops]), [['border:2', 2, 2], ['border:4', 1, 1]]);
@@ -891,12 +948,21 @@ test('from far off a border is still whole: two lines that could not be told apa
       assert.deepEqual(war.inks.map(c => c.op), ['stroke', 'stroke', 'fill']);
       const line = war.inks[1], fill = war.inks[2];
       assert.deepEqual(line.path.map(p => [fix(p.x), fix(p.y)]), insetLoop(LOOP, depthOf(BORDER.one, zoom)).map(onBoard).map(p => [fix(p.x), fix(p.y)]));
-      assert.equal(fill.path.length, Math.ceil(54 / teeth.every) * teeth.per * 3, `${say}: a tooth on every ${teeth.every}. edge`);
+      // (the teeth the rule gives for this line at this zoom: a tooth to every `every`-th side, none on a side too short)
+      const deep = depthOf(BORDER.one, zoom), want = teethOf(insetLoop(LOOP, deep), { per: teeth.per, every: teeth.every, h: Math.min(BORDER.tooth / zoom, deep), out: true, short: RADIUS / 2, foot: BORDER.foot / zoom });
+      assert.ok(want.length > 0 && want.length <= Math.ceil(54 / teeth.every) * teeth.per, `${say}: ${want.length} teeth, a tooth to every ${teeth.every}. side at most`);
+      assert.deepEqual(fill.path.map(p => [fix(p.x), fix(p.y)]), want.flat().map(onBoard).map(p => [fix(p.x), fix(p.y)]), `${say}: the teeth of the single line`);
       // (a tooth as high as its line is deep ends ON the rim: asked a thousandth of its height back from its point)
       for (let i = 0; i < fill.path.length; i += 3) { const [f0, tip, f1] = fill.path.slice(i, i + 3), back = { x: tip.x + ((f0.x + f1.x) / 2 - tip.x) * 0.001, y: tip.y + ((f0.y + f1.y) / 2 - tip.y) * 0.001 }; assert.ok(within(rim, back), `${say}: tooth ${i / 3} ends inside the land`); }
     }
-    // a harsher stance one way: that one's line
-    assert.deepEqual(paintedBorders([borderActor(3, 2, 1)], zoom, lod).drawn[0].lines, [{ of: 'one', kind: 'dots', by: 3 }]);
+    // a harsher stance one way: THAT one's line, as itself — whose stance it is stays told from far off (a war only
+    // the viewer's nation has declared is in the viewer's nation's colour, its teeth into that land)
+    assert.deepEqual(paintedBorders([borderActor(3, 2, 1)], zoom, lod).drawn[0].lines, [{ of: 'one', kind: 'dots', by: 0 }]);
+    assert.deepEqual(paintedBorders([borderActor(3, 1, 2)], zoom, lod).drawn[0].lines, [{ of: 'one', kind: 'dots', by: 3 }]);
+    const ourWar = paintedBorders([borderActor(2, 1, 0)], zoom, lod), mid9 = placePoint({ p: 2, q: 0, tile: 30 }), off = p => Math.hypot(p.x - mid9.x, p.y - mid9.y);
+    assert.deepEqual([ourWar.drawn[0].lines, ourWar.inks.map(c => (c.op === 'stroke' ? c.stroke : c.fill))], [[{ of: 'one', kind: 'teeth', by: 0 }], [BORDER_HALO, FACTION_DARK[0], FACTION_DARK[0]]]);
+    for (let i = 0; i < ourWar.inks[2].path.length; i += 3) { const [f0, tip, f1] = ourWar.inks[2].path.slice(i, i + 3); assert.ok(off(tip) < off({ x: (f0.x + f1.x) / 2, y: (f0.y + f1.y) / 2 }), `${say}: a tooth of the viewer's own war points into the land`); }
+    assert.deepEqual(paintedBorders([borderActor(2, 0, 1)], zoom, lod).drawn[0].lines, [{ of: 'one', kind: 'teeth', by: 2 }]);
     // dots: never nearer than BORDER.gap on screen
     const pass = paintedBorders([borderActor(4, 1, 1)], zoom, lod), gap = pass.inks[1].dash[1];
     assert.ok(gap * zoom >= BORDER.gap - 1e-9, `${say}: dots ${gap * zoom} px apart`);

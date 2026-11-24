@@ -16,7 +16,7 @@ import { territoryEnabled } from '../territory.mjs';
 import { bordersOf } from './borders.mjs';
 import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { workshopAt } from './workshop.mjs';
-import { canAct, marchShare } from '../map/board.mjs';
+import { canAct, marchShare, ownHostRows } from '../map/board.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
 import { hostParts } from '../faddr.mjs';
 import { ownerFaction } from '../people/scene.mjs';
@@ -216,9 +216,23 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     // it. A row of a Province the page holds no record of is not made of a record that can be old: it is taken as
     // it is — what was never found is as new as this moment)
     const old = env => bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE;
-    const oldRow = h => old(fs.provinces?.get?.(`${h.p},${h.q}`));
-    for (const h of board?.hosts ?? []) {
-      if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h) || oldRow(h)) continue;
+    // (…and a row made of an old record is not simply left out: the board keeps the FIRST roster it finds a host
+    // standing in, so the old record of a Province the host has marched on from — never read again — would shadow
+    // the fresh record that has the host now, and a live host would lose its flag two turns after such a move. The
+    // check of that mending found it. For such a row the board itself is asked again, of the records that are not
+    // old alone — its own function, with all it knows of marches and seasons —: the host's row where a fresh record
+    // has it, or none. Only then: a board whose rows are all made of fresh records is taken as the map was given it)
+    let fresh = null;
+    const freshRow = id => {
+      if (!fresh) {
+        fresh = new Map();
+        try { for (const r of ownHostRows({ ...fs, nowBell, provinces: new Map([...(fs.provinces ?? [])].filter(([, env]) => !old(env))) })) fresh.set(String(r.id), r); } catch { /* the board cannot say: no row */ }
+      }
+      return fresh.get(id) ?? null;
+    };
+    for (const row of board?.hosts ?? []) {
+      const h = old(fs.provinces?.get?.(`${row.p},${row.q}`)) ? freshRow(String(row.id)) : row;
+      if (!h || h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;
       listed.push([{ id: String(h.id), p: h.p, q: h.q, tile: h.tile, faction: viewerFaction, unit: int(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: steady(h.stamina),
         own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false }, rosterPlace(h.p, h.q, String(h.id))]);
     }
