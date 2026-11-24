@@ -63,6 +63,10 @@ test('a land\'s words may stand on the middle of a Province of it that is inside
   const view = { x: 1000, y: 500, w: 800, h: 400 };   // the picture: x 600…1400, y 300…700
   const a = { x: 620, y: 500 }, b = { x: 1100, y: 650 }, c = { x: 1500, y: 500 }, d = { x: 1000, y: 100 }, e = { x: 1010, y: 505 };
   assert.deepEqual(wordSpots([a, b, c, d, e], view), [e, b, a], 'the two outside are left out; the rest, the nearest first');
+  // (nearest as the crow flies: one 60 px aside and 60 px up is nearer than one 100 px aside on the level — though
+  // the sum of its two distances is the larger)
+  const diagonal = { x: 1060, y: 440 }, level = { x: 1100, y: 500 };
+  assert.deepEqual([wordSpots([level, diagonal], view), wordSpots([diagonal, level], view)], [[diagonal, level], [diagonal, level]]);
   assert.deepEqual(wordSpots([c, d], view), [], 'all outside: no place');
   // kept clear of the picture's sides
   assert.deepEqual(wordSpots([a], view, 30), []);

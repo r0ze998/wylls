@@ -14,7 +14,11 @@
 // (2026-11-24, the evening: of that step and of the second mending) brought 41 more, 14 of which passed every test
 // then: they are here (Q, U), with the implementer's for the lines of the mending of what it found (Y). For the
 // fourth step (the far words at the middle distance: living/farwords.mjs, the painter that lays them and the page's
-// call of it) the implementer's own (Z).
+// call of it) the implementer's own (Z). A fourth independent check (2026-11-24, the night: of that step and of the
+// mending of the third check's findings) brought 40 more, 16 of which passed every test then: they are here (H: its
+// own of the far words; J: its own of that mending), each put to the code as it is after the mending of what it
+// found — some worded for lines that were rewritten, four left out with why —, with the implementer's for the lines
+// of that mending (L).
 // Seven test files hold these parts:
 //   web-frontier-living-actors.test.mjs          the cast (in the key-free CI job): "cast"
 //   web-frontier-living-farflags.test.mjs        which hosts make a flag, their order, their rows (in that job): "flags"
@@ -35,16 +39,21 @@
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/afar-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/afar-mutants.mjs --self
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/afar-mutants.mjs --not-held
-//   (from the worktree's root; `words`: only the rewrites whose number, file or description has every one of them;
+//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/afar-mutants.mjs --stale
+//   (from the worktree's root; `words`: only the rewrites whose number, file or description has every one of them —
+//   a word with commas in it stands for any one of its parts: `K14,K46,Q06` runs those three;
 //   `--self`: instead of the list, rewrites that are no verdict on the tests — what throws as a module loads, what
 //   the page swallows with a warning — to see that none is called CAUGHT or MISSED, and one real rewrite, to see
 //   that it is CAUGHT; `--not-held`: the rewrites of NOT_HELD — ones the tests do not catch, each with why it is
-//   left so — to see that each still passes every test)
+//   left so — to see that each still passes every test; `--stale`: no test is run — only which rewrites name a text
+//   that is not in the code exactly once any more, to be reworded before the list is run)
 // Prints one line a rewrite with its verdict, the files that failed and the first test that did. Exit 0 when every
 // chosen rewrite is CAUGHT (`--self`: when the tool tells them apart; `--not-held`: when each is MISSED, as
-// recorded); 1 when one is MISSED, STALE or NO VERDICT; 2 when the files do not pass as they stand; 3 when the
-// words choose no rewrite.
-import { runner } from './mutant-runner.mjs';
+// recorded; `--stale`: when none is stale); 1 when one is MISSED, STALE or NO VERDICT; 2 when the files do not pass
+// as they stand, or a number is in the lists twice; 3 when the words choose no rewrite.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { FRONTIER, ROOT, runner } from './mutant-runner.mjs';
 
 const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['traces', 'permutation-gateway/test/web-frontier-living-traces.test.mjs'], ['words', 'permutation-gateway/test/web-frontier-living-farwords.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
 const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs', TR = 'living/traces.mjs', FW = 'living/farwords.mjs';
@@ -67,7 +76,7 @@ const FLAGGED = "const flagged = flags ? new Set(farFlags(cast).filter(f => mid 
 const ROAD_OF = "if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;", RIM = 'if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);';
 const GATE = "if (lod === 'tile' || !farWordsNow()) return;", NOW_ON = 'const farWordsNow = () => !!map.stage && !map.openHold && !map.piece;';
 const FAR_PASS = 'const farPass = mapped ?? map.labelPass?.(z, true) ?? null;', LAY = 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });';
-const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, warn });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });';
+const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, marks, warn });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });';
 const BORDERS_ON = "if (bordersHow !== '0' && lens === 'realm') { try { paintBorders(", HOW = "how: bordersHow === 'one' || bordersHow === 'two' ? bordersHow : '', drawn, warn });";
 // (the three lines of living/index.mjs that paint a far picture's ground: the borders, a note, the other marks)
 const BORDER_LINE = `    ${BORDERS_ON}ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, ${HOW} } catch (e) { warn(e); } }`;
@@ -79,16 +88,40 @@ const QUIET = "if (how !== 'two' && border.theirs === STANCE.pass && border.ours
 const STEP = 'if (w - castAt < CAST_EVERY_MS && near === castNear) return;', FOUND = '    try { markFound(fs); } catch (e) { warn(e); }\n';
 // (the third step: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more than one rewrite replaces)
 const FOUGHT = '(a.fate === DESTROYED ? !(said && came < HALF) : said && left < came)', SEEN = 'seen: level >= 3,', TOLD = 'if (!mine && !t.seen) continue;';
-const WANTED = 'wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q));', GONE = 'const gone = T => bell > lastAsk(T) || bell < T;', LAST_ASK = 'const lastAsk = T => earliest(T) + turns - 1 + LATE_TURNS;';
+const WANTED = 'wanted = ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q);', GONE = 'const gone = T => bell > lastAsk(T) || bell < T;', LAST_ASK = 'const lastAsk = T => earliest(T) + turns - 1 + LATE_TURNS;';
 const SHOWN = 'if (bell > c.from + turns - 1 || bell < c.bell) { if (bell > lastAsk(c.bell)) judged.delete(key); continue; }', MOMENT = 'd = s > 0 ? turnOf?.(s) ?? null : null;';
 const HELD_ROW = 'if (h.world !== world || h.viewer !== who || gone(T)) continue;', FORGET = 'judged.clear(); asked.clear(); ownEver.clear(); ownLand.clear();';
-const LET_GO = 'asked.delete(key); if (!gone(w.bell)) judged.set(key, { ...w, from: earliest(w.bell), tiles: [] }); continue; }';
+const LET_GO = 'asked.delete(key); if (!gone(w.bell)) judged.set(key, { ...w, from: earliest(w.bell), tiles: [], unread: true }); continue; }';
 const FROM_OF = 'return int(d) && d > T ? d : T + DECIDED_AFTER;', LANDS = 'for (const [k, at] of ownLand) if (bell - at > turns + DECIDED_AFTER || bell < at) ownLand.delete(k);';
 const TRACE_AT = 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;';
 const FADE = 'ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];', GOLD = 'if (a.own) { blades(); ctx.strokeStyle = YOURS.gold;', GUARD = 'if (mid) { const gx = hx + (tx - hx) * 0.3,';
 const TURNED = 'if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); }', TRACES_OF = "traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : null;";
 const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : true)";
 const TRACE_ACTOR = "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,";
+// (the mending of what the fourth check found: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more
+// than one rewrite replaces)
+const NO_FIGHT = 'if (!(Number(sum.engagements) > 0)) { judged.set(key, { ...w, from: earliest(sum.bell), tiles: [], unread: true }); continue; }';
+const NOT_READ = 'if (wanted) asked.set(key, w);', OWN_RECORD = 'if (!had || had.unread) judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);';
+const VILLAGE = 'if (!t.village && mineAt.has(`${c.p},${c.q},${t.tile}`)) t.village = true;', MINE = 'const mine = t.village || t.fought.some(id => ownEver.has(id));';
+const AHEAD = 'return d <= bell + 1 ? d : Math.max(T + 1, bell);', NOT_YET = '        if (bell < c.from) continue;\n';
+const CUT = 'return px < 0 || py < 0 || px + w > size.w || py + h > size.h ? null : move;', IN_PICTURE = 'if (!inPicture(s)) continue;';
+const IN_OF = 'const inPicture = s => !!s && s.x >= 0 && s.y >= 0 && s.x <= size.w && s.y <= size.h;', CART_IN = 'if (!at || (sized && !inPicture(seen(at.x, at.y)))) continue;';
+const TRACE_AGE = 'age: bell - c.from, own: mine });';
+const BLOCK = 'const move = room(at, { x: at.x - wide / 2, y: at.y + FAR_WORDS.under * k, w: wide, h: high });', BLOCK_Y = 'let y = at.y + FAR_WORDS.under * k + move.dy;';
+const LINE = "const box = paintBellTag(g, at.x + move.dx, y, line.text, { zoom, place: 'below', gap: 0, anchor: at, pass, size: FAR_WORDS.size, alpha, ...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {}) });";
+const HUSH = 'const alpha = lines.length === 1 && a.theirs === 1 && a.ours === 1 ? FAR_WORDS.quiet : 1;', HIGH = 'high = plates.reduce((sum, p) => sum + p.th, 0) + FAR_WORDS.stack * k * (lines.length - 1);';
+const SEAL_LAY = 'const text = sealText(a), box = lay(from.x, from.y, text, { gap: FAR_WORDS.seal, anchor: from });', SEAL_ROW = '      seals.push({ a, from, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); }';
+const MARKS = "marks = lod === 'province' ? [...farMarkBoxes(drawn, z), ...warningBoxes(model?.threats, { zoom: z, label: model?.threatLabel, g })] : [];";
+const TAKEN = 'if (pass?.block) for (const b of marks ?? []) { try { if (b) pass.block(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h }); } catch (e) { note(e); } }';
+const RING = 'const r = Math.max(RADIUS * 1.3, 18 * k) * 1.12;', WARN_BOX = 'h: Math.max(2 * r, r + r * 0.78 + (tw > 0 ? (4 + 18) * k : 0)) });', CART_BOX = 'const u = Math.max(RADIUS * 0.95 * 1.25, AFAR.cart * k);';
+const SEAL_BOX = "if (d.part === 'far:seal') disc(d, d.part, d.x, d.y - RADIUS * 0.5, (AFAR.badge + 1) * k);";
+// (blocks of the code as it stands, for the rewrites that move one whole: the painter's three blocks of lines that
+// yield — the departures', the caravans', the borders' —, and the page's lines from the flags to the words. Where a
+// mark of a block is gone its text is one no file has, and the rewrite is STALE)
+const between = (file, from, to) => { const src = readFileSync(path.join(ROOT, FRONTIER, file), 'utf8'), a = src.indexOf(from), b = a < 0 ? -1 : src.indexOf(to, a); return b < 0 ? `(a mark of this block is gone: ${from.trim().slice(0, 40)})` : src.slice(a, b); };
+const CARTS_AT = "  // ---- a caravan of the viewer's own:", LANDS_AT = "  // ---- the nations' borders:";
+const SEAL_LINES = between(AF, '  const seals = [];\n', CARTS_AT), CART_LINES = between(AF, CARTS_AT, LANDS_AT), LAND_LINES = between(AF, LANDS_AT, '  return n;\n}\n');
+const LAID = between(IX, `      ${LAY}\n`, '    } finally {\n      g.restore();\n      disarmUpright(g);');
 
 // [the number (the check's own for its 40: F, A, P, I; M for the implementer's first 50; N for the mending's), the
 //  module of web/frontier, what the wrong program does, the exact text it replaces, the replacement]
@@ -422,20 +455,22 @@ const LIST = [
   ['K11', TR, 'a tile the viewer has only surveyed (level 2) is in sight', SEEN, 'seen: level >= 2,'],
   ['K12', TR, 'the viewer\'s own fight is told only where its tile is in sight', TOLD, 'if (!t.seen) continue;'],
   ['K13', TR, 'every tile of a clash is a trace: no sight is asked', TOLD, ''],
-  ['K14', TR, 'every trace is told as the viewer\'s own', 'age: Math.max(0, bell - c.from), own: mine });', 'age: Math.max(0, bell - c.from), own: true });'],
+  ['K14', TR, 'every trace is told as the viewer\'s own', TRACE_AGE, 'age: bell - c.from, own: true });'],
   ['K15', TR, 'sight is asked of the Province, not of the tile', 'level = Number(sight(w.p, w.q, t.tile)) || 0;', 'level = Number(sight(w.p, w.q)) || 0;'],
   ['K16', TR, 'a survey that fails shows everything', 'try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 0; }', 'try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 3; }'],
   ['K17', TR, 'a clash is judged anew at every look: a tile that comes into sight later gets its trace', 'if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', 'if (asked.has(key) || gone(sum.bell)) continue;'],
-  ['K18', TR, 'the record of a march of the viewer\'s own is judged anew at every look: a trace is lost when its tile goes out of sight', 'if (!judged.has(key)) judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);', 'judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);'],
-  ['K19', TR, 'the viewer\'s own village\'s tile is not the viewer\'s own', 'village: mineAt.has(`${w.p},${w.q},${t.tile}`),', 'village: false,'],
+  ['K18', TR, 'the record of a march of the viewer\'s own is judged anew at every look: a trace is lost when its tile goes out of sight', OWN_RECORD, 'judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);'],
+  ['K19', TR, 'the viewer\'s own village\'s tile is not the viewer\'s own', `          ${VILLAGE}\n`, ''],
   ['K20', TR, 'the viewer\'s own hosts are not remembered from look to look: a host that fell is in no list when its clash\'s record comes', 'for (const id of ownHosts ?? []) own(id);', 'ownEver.clear(); for (const id of ownHosts ?? []) own(id);'],
   ['K21', TR, 'the host of a march the page lists is not the viewer\'s own unless another list has it', '        for (const id of h.hosts) own(id);\n', ''],
   // …which records are read
-  ['K22', TR, 'a clash without an engagement is asked for', WANTED, 'wanted = (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q));'],
-  ['K23', TR, 'the clash of every Province the page holds is asked for, read by the viewer or not', WANTED, 'wanted = Number(sum.engagements) > 0;'],
-  ['K24', TR, 'the viewer\'s own land is not read unless a tile of it is in sight', WANTED, 'wanted = Number(sum.engagements) > 0 && !!reads(pv.p, pv.q);'],
-  ['K25', TR, 'a survey that fails reads every Province', 'try { wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q)); } catch { wanted = false; }', 'try { wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q)); } catch { wanted = true; }'],
-  ['K26', TR, 'a Province the viewer does not read is not judged at once: when it comes into sight its OLD clash is asked for and told', 'if (wanted) asked.set(key, w); else judged.set(key, { ...w, from: earliest(sum.bell), tiles: [] });', 'if (wanted) asked.set(key, w);'],
+  ['K22', TR, 'a clash without an engagement is asked for', `        ${NO_FIGHT}\n`, ''],
+  ['K23', TR, 'the clash of every Province the page holds is asked for, read by the viewer or not', WANTED, 'wanted = true;'],
+  ['K24', TR, 'the viewer\'s own land is not read unless a tile of it is in sight', WANTED, 'wanted = !!reads(pv.p, pv.q);'],
+  ['K25', TR, 'a survey that fails reads every Province', `try { ${WANTED} } catch { wanted = false; }`, `try { ${WANTED} } catch { wanted = true; }`],
+  // (until the fourth check K26 held the rule that a clash of a Province the viewer does not read is judged at once,
+  // "nothing", for good. That rule was the fault the check found: K26 is now the rule itself, put back)
+  ['K26', TR, 'a clash of a Province the viewer does not read is judged at once — nothing, for good: when the viewer comes to read the Province, or the page learns who looks only then, its last clash is never asked for', NOT_READ, `${NOT_READ} else judged.set(key, { ...w, from: earliest(sum.bell), tiles: [] });`],
   ['K27', TR, 'the record of another turn of the Province is taken for the clash that is waited for', '(int(inputs.bell) && inputs.bell !== w.bell) || ', ''],
   ['K28', TR, 'a record that is not decided yet is judged: its clash leaves no trace when it is', 'if (!inputs || (int(inputs.bell) && inputs.bell !== w.bell) || !decided(inputs)) continue;', 'if (!inputs || (int(inputs.bell) && inputs.bell !== w.bell)) continue;'],
   ['K29', TR, 'a record that never comes is waited for without end', LET_GO, 'continue; }'],
@@ -455,7 +490,7 @@ const LIST = [
   ['K42', TR, 'the season\'s own figures are not asked: the earliest a clash can be decided in is always taken as two turns on', FROM_OF, 'return T + DECIDED_AFTER;'],
   ['K43', TR, 'figures that say a clash can be decided in its own turn or before are believed: it is shown as old at once', FROM_OF, 'return int(d) ? d : T + DECIDED_AFTER;'],
   ['K105', TR, 'the record\'s own moment is not read: a clash decided late is counted from the earliest turn it could have been decided in — a turn old the moment it is decided, or never told', MOMENT, 'd = null;'],
-  ['K106', TR, 'a record\'s moment that lies in its clash\'s own turn, or before it, is believed', 'return int(d) && d > T ? Math.max(T + 1, Math.min(d, bell)) : earliest(T); };', 'return int(d) ? Math.max(T + 1, Math.min(d, bell)) : earliest(T); };'],
+  ['K106', TR, 'a record\'s moment that lies in its clash\'s own turn, or before it, is believed', 'if (int(d) && d > T) return d <= bell + 1', 'if (int(d)) return d <= bell + 1'],
   ['K108', TR, 'a clash decided later than the earliest turn is not asked for once a trace of an earliest decision would be over', LAST_ASK, 'const lastAsk = T => earliest(T) + turns - 1;'],
   ['K109', TR, 'a clash\'s record is asked for a turn longer than the allowance for a late decision', LAST_ASK, 'const lastAsk = T => earliest(T) + turns + LATE_TURNS;'],
   ['K110', TR, 'a clash that was decided as late as is still asked for is let go with the asking: its trace is shown for one turn of its three', SHOWN, 'if (bell > lastAsk(c.bell)) { judged.delete(key); continue; }\n        if (bell > c.from + turns - 1 || bell < c.bell) continue;'],
@@ -464,8 +499,10 @@ const LIST = [
   ['K113', TR, 'the allowance for a late decision is two turns', 'export const LATE_TURNS = 12;', 'export const LATE_TURNS = 2;'],
   ['K44', TR, 'without the season\'s figures a clash is taken as decided a turn on', 'export const DECIDED_AFTER = 2;', 'export const DECIDED_AFTER = 1;'],
   ['K45', TR, 'a trace lasts four turns', 'export const TRACE_TURNS = 3;', 'export const TRACE_TURNS = 4;'],
-  ['K46', TR, 'a trace learned late is told as new', 'age: Math.max(0, bell - c.from), own: mine });', 'age: 0, own: mine });'],
-  ['K47', TR, 'a trace learned before the earliest turn of its decision has an age below nothing', 'age: Math.max(0, bell - c.from), own: mine });', 'age: bell - c.from, own: mine });'],
+  ['K46', TR, 'a trace learned late is told as new', TRACE_AGE, 'age: 0, own: mine });'],
+  // (K47 — "a trace learned before the turn of its decision has an age below nothing", the age without its floor of
+  // nothing — is gone: since the mending of the fourth check a clash is not told before the turn it was decided in
+  // (L10 holds that line), the floor guarded nothing, and the code is what K47 put)
   ['K48', TR, 'of two clashes on one tile the older is the one told', 'if (!was || was.bell < c.bell) out.set(at,', 'if (!was || was.bell > c.bell) out.set(at,'],
   ['K49', TR, 'two clashes on one tile are two traces', 'const at = `${c.p},${c.q},${t.tile}`, was = out.get(at);', 'const at = `${c.p},${c.q},${t.tile},${c.bell}`, was = out.get(at);'],
   ['K50', TR, 'the traces are told in the order their clashes were judged in', '.sort((a, b) => a.p - b.p || a.q - b.q || a.tile - b.tile);', ';'],
@@ -537,7 +574,7 @@ const LIST = [
   ['Q03', TR, 'one put-away record at a time: of two marches of the viewer\'s own decided between two looks, one is judged', 'export const HELD_MAX = 32;', 'export const HELD_MAX = 1;'],
   ['Q04', TR, 'another world\'s records do not empty the memory of the viewer\'s own hosts', FORGET, 'judged.clear(); asked.clear(); ownLand.clear();'],
   ['Q05', TR, 'another world\'s records do not empty the viewer\'s own lands', FORGET, 'judged.clear(); asked.clear(); ownEver.clear();'],
-  ['Q06', TR, 'a tile\'s trace is the viewer\'s own if an OLDER clash on it was (the newer one, which is told, was not)', 'age: Math.max(0, bell - c.from), own: mine });', 'age: Math.max(0, bell - c.from), own: mine || !!was?.own });'],
+  ['Q06', TR, 'a tile\'s trace is the viewer\'s own if an OLDER clash on it was (the newer one, which is told, was not)', TRACE_AGE, 'age: bell - c.from, own: mine || !!was?.own });'],
   ['Q07', TR, 'a host of the viewer\'s own that arrived on a tile and did not fight makes another\'s fight there the viewer\'s own (the first rule: "arrived")', `if (!(int(a.fate) && a.fate > 0 && ${FOUGHT})) continue;`, `if (!(int(a.fate) && a.fate > 0 && (${FOUGHT} || (inputs.arrivals ?? []).some(b => b && b !== a && b.tile === a.tile && (b.present === 1 || b.present === true) && Number(b.troopsAfter) < Number(b.troops))))) continue;`],
   ['Q08', TR, 'a look does not put the records of the viewer\'s own marches away itself (only the look of a second does)', '      keep(marches);\n', ''],
   ['Q10', TR, 'of two rows of one clash only the first row\'s host is remembered as the viewer\'s own', 'if (host !== null) had.hosts.add(host); continue; }', 'continue; }'],
@@ -576,12 +613,13 @@ const LIST = [
   ['Y01', TR, 'another viewer of the page does not empty the memory: the former viewer\'s traces, and hosts, are this one\'s', 'world = here; who = viewer; forget(); }', 'const sameWorld = here === world; world = here; who = viewer; if (!sameWorld) forget(); }'],
   ['Y02', TR, 'a record of a march put away for another viewer is read', HELD_ROW, 'if (h.world !== world || gone(T)) continue;'],
   ['Y03', TR, 'the wait for a clash goes on after its Province\'s record names another turn: the map\'s reader reads that other turn\'s clash', 'if (gone(w.bell) || latest.get(`${w.p},${w.q}`) !== w.bell) {', 'if (gone(w.bell)) {'],
-  ['Y04', TR, 'a wait that was let go is taken up again', 'if (!gone(w.bell)) judged.set(key, { ...w, from: earliest(w.bell), tiles: [] }); ', ''],
+  ['Y04', TR, 'a wait that was let go is taken up again', 'if (!gone(w.bell)) judged.set(key, { ...w, from: earliest(w.bell), tiles: [], unread: true }); ', ''],
   ['Y05', TR, 'a clock that dips before a clash\'s turn lets it be judged a second time', 'if (bell > lastAsk(c.bell)) judged.delete(key);', 'if (gone(c.bell)) judged.delete(key);'],
-  ['Y06', TR, 'a record\'s moment ahead of the page\'s clock is believed: its trace is new until that moment comes', 'Math.max(T + 1, Math.min(d, bell))', 'd'],
+  ['Y06', TR, 'a record\'s moment however far ahead of the page\'s clock is believed: its trace is not told until that turn comes', AHEAD, 'return d;'],
   ['Y07', TR, 'a host handed over at every look is let go as soon as others fill the memory', 'ownEver.delete(k); ownEver.add(k);', 'ownEver.add(k);'],
   ['Y08', TR, 'a tile is the viewer\'s own only by the hosts known when its clash was judged: a host listed later does not make it so', 'fought: t.fought });', 'fought: t.fought.filter(id => ownEver.has(id)) });'],
-  ['Y09', TR, 'while the clock is before a clash\'s turn its Province is judged all the same: not read then, it is never asked for', 'if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', 'if (judged.has(key) || asked.has(key)) continue;'],
+  // (Y09 — the look does not leave out a clash that is not asked for now — is among the rewrites that are not held,
+  // below: since the mending of the fourth check it changes nothing)
   ['Y10', FA, 'the page\'s viewer is not handed to the memory', 'bell, viewer: viewerOf(fs),', 'bell,'],
   ['Y11', FA, 'the viewer is the wallet even while an NFT is played', 'fs?.resident?.asset ?? fs?.wallet?.address ?? null', 'fs?.wallet?.address ?? null'],
   ['Y12', FA, 'whom the list of marches was read for is not handed over', 'viewer: fs?.marchesRead?.viewer ?? null,', 'viewer: null,'],
@@ -613,14 +651,16 @@ const LIST = [
   ['Z19', FW, 'a name that is no number is read as a Province', 'w.every(t => /^-?\\d+$/.test(t))', "w.every(t => t !== '')"],
   // living/afar.mjs: laying the far words
   ['Z20', AF, 'a border is said in words though this picture has not drawn it', "if (a.kind !== 'border' || !borders.has(a.id)) continue;", "if (a.kind !== 'border') continue;"],
-  ['Z21', AF, 'a land\'s words are asked OVER the middle of its Province (on what the map draws there)', 'y = at.y + FAR_WORDS.under * k, laid = 0;', 'y = at.y - FAR_WORDS.under * k, laid = 0;'],
-  ['Z22', AF, 'a border\'s second line is asked where the first lies', 'y = box.y + box.h + FAR_WORDS.stack * k; laid++; n++;', 'y = box.y; laid++; n++;'],
-  ['Z23', AF, 'a border\'s second line does not follow its first aside', 'x = box.x + box.w / 2; y = box.y + box.h', 'y = box.y + box.h'],
+  ['Z21', AF, 'a land\'s words are asked, and laid, OVER the middle of its Province (on what the map draws there)', `${BLOCK}\n        if (!move) continue;\n        ${BLOCK_Y}`, `${BLOCK.replace('y: at.y + FAR_WORDS.under * k,', 'y: at.y - FAR_WORDS.under * k - high,')}\n        if (!move) continue;\n        let y = at.y - FAR_WORDS.under * k - high + move.dy;`],
+  ['Z22', AF, 'a border\'s second line is asked where the first lies', 'y = box.y + box.h + FAR_WORDS.stack * k; n++;', 'y = box.y; n++;'],
+  ['Z23', AF, 'a border\'s lines do not follow the room that was found for them aside: they are laid where they were first asked', LINE, LINE.replace('at.x + move.dx, y,', 'at.x, y,')],
   ['Z24', AF, 'only the nearest Province of a land is tried: with no room there the land has no words', '.slice(0, FAR_WORDS.tries)) {', '.slice(0, 1)) {'],
   ['Z25', AF, 'every Province of a land is tried, however many', '.slice(0, FAR_WORDS.tries)) {', ') {'],
-  ['Z26', AF, 'a land\'s words are laid at every Province tried, not at the first that has room', '        if (laid) break;\n', ''],
-  ['Z27', AF, 'a line that has no free place near is laid all the same', 'if (!move || Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;', ''],
-  ['Z28', AF, 'a line slid in from the picture\'s side is laid however far from what it names', 'if (!move || Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;', 'if (!move) return null;'],
+  ['Z26', AF, 'a land\'s words are laid at every Province tried, not at the first that has room', '        break;\n', ''],
+  ['Z27', AF, 'a line that has no free place near is laid all the same', "    if (!room(anchor, { x: x - p.tw / 2, y: place === 'below' ? y + gap * k : y - gap * k - p.th, w: p.tw, h: p.th })) return null;\n", ''],
+  // (Z28 — the painter does not measure the pass's answer once more itself — is gone: the mending of the fourth check
+  // took that measure out, for it counted how far a plate is slid in from the picture's side; how far a line may
+  // stand aside is the pass's to hold, with the reach it is handed: Z29, Z30, H01)
   ['Z29', AF, 'the place is TAKEN when it is first asked: the tag painter then finds it taken', '{ solid: false, reach: FAR_WORDS.reach });', '{ reach: FAR_WORDS.reach });'],
   ['Z30', AF, 'a line that yields may stand twice as far from where it is asked', '{ solid: false, reach: FAR_WORDS.reach });', '{ solid: false, reach: FAR_WORDS.reach * 2 });'],
   ['Z31', AF, 'a plate is measured without its margins', '?? String(text).length * FAR_WORDS.size * k) + 22 * k; g.restore(); return { tw,', '?? String(text).length * FAR_WORDS.size * k) + 12 * k; g.restore(); return { tw,'],
@@ -632,16 +672,16 @@ const LIST = [
   ['Z37', AF, 'the departures FARTHEST from the picture\'s middle are said', 'seals.sort((s, t) => s.d - t.d ||', 'seals.sort((s, t) => t.d - s.d ||'],
   ['Z38', AF, 'of two as near, the one that arrives LATER is said first', '|| s.turn - t.turn ||', '|| t.turn - s.turn ||'],
   ['Z39', AF, 'of two as near that arrive together, the later name is said first', "(String(s.a.id) < String(t.a.id) ? -1 : 1));", "(String(s.a.id) < String(t.a.id) ? 1 : -1));"],
-  ['Z40', AF, 'a departure\'s line is asked under its badge, on the tile it left', 'lay(from.x, from.y, text, { gap: FAR_WORDS.seal, anchor: p });', "lay(from.x, from.y, text, { place: 'below', gap: FAR_WORDS.seal, anchor: p });"],
-  ['Z41', AF, 'a departure\'s line is asked over the middle of its tile, on its badge', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = sealText(a),', 'const from = { x: p.x, y: p.y }, text = sealText(a),'],
-  ['Z42', AF, 'another nation\'s departure is said in the words of the viewer\'s own march', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = sealText(a),', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null),'],
+  ['Z40', AF, 'a departure\'s line is asked under its badge, on the tile it left', SEAL_LAY, SEAL_LAY.replace('{ gap: FAR_WORDS.seal,', "{ place: 'below', gap: FAR_WORDS.seal,")],
+  ['Z41', AF, 'a departure\'s line is asked over the middle of its tile, on its badge', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 };', 'const from = { x: p.x, y: p.y };'],
+  ['Z42', AF, 'another nation\'s departure is said in the words of the viewer\'s own march', 'const text = sealText(a), box = lay(from.x, from.y,', 'const text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null), box = lay(from.x, from.y,'],
   ['Z43', AF, 'another\'s caravan is said in words', "if (a.kind !== 'cart' || !a.own || !(a.hexes?.length > 1)) continue;", "if (a.kind !== 'cart' || !(a.hexes?.length > 1)) continue;"],
   ['Z44', AF, 'a caravan\'s line begins with the word for what it is (the cart says that)', 'cartText(a, { named: false })', 'cartText(a)'],
-  ['Z45', AF, 'a caravan\'s line is asked on its cart', '{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;', '{ gap: 2, anchor: { x: at.x, y: at.y } }) : null;'],
-  ['Z46', AF, 'a departure\'s line is tied to its badge by a thin line (a first version did: where two hosts left one tile the tie of the upper line ran through the lower)', "{ gap: FAR_WORDS.seal, anchor: p });\n      if (!box) continue;\n", "{ gap: FAR_WORDS.seal, anchor: p });\n      if (!box) continue;\n      g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(from.x, box.y + box.h); g.stroke();\n"],
-  ['Z47', AF, 'a caravan\'s line is tied to its cart by a thin line', "{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;\n      if (!box) continue;\n", "{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;\n      if (!box) continue;\n      g.beginPath(); g.moveTo(at.x, at.y); g.lineTo(at.x, box.y + box.h); g.stroke();\n"],
-  ['Z50', AF, 'a border\'s words carry no nation\'s colour', 'accent: FACTION_COLORS[line.by] ?? null });', 'accent: null });'],
-  ['Z51', AF, 'both lines of a border are marked in the land\'s nation\'s colour', 'accent: FACTION_COLORS[line.by] ?? null });', 'accent: FACTION_COLORS[a.faction] ?? null });'],
+  ['Z45', AF, 'a caravan\'s line is asked on its cart', '{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } });', '{ gap: 2, anchor: { x: at.x, y: at.y } });'],
+  ['Z46', AF, 'a departure\'s line is tied to its badge by a thin line (a first version did: where two hosts left one tile the tie of the upper line ran through the lower)', "{ gap: FAR_WORDS.seal, anchor: from });\n      if (!box) continue;\n", "{ gap: FAR_WORDS.seal, anchor: from });\n      if (!box) continue;\n      g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(from.x, box.y + box.h); g.stroke();\n"],
+  ['Z47', AF, 'a caravan\'s line is tied to its cart by a thin line', "{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } });\n      if (!box) continue;\n", "{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } });\n      if (!box) continue;\n      g.beginPath(); g.moveTo(at.x, at.y); g.lineTo(at.x, box.y + box.h); g.stroke();\n"],
+  ['Z50', AF, 'a border\'s words carry no nation\'s colour', LINE, LINE.replace(', alpha, ...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {}) });', ', alpha });')],
+  ['Z51', AF, 'both lines of a border are marked in the land\'s nation\'s colour', LINE, LINE.replace('...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {})', '...(FACTION_COLORS[a.faction] ? { accent: FACTION_COLORS[a.faction] } : {})')],
   ['Z52', AF, 'the viewer\'s nation is not handed to the words', 'viewer: faction, theirs: a.theirs, ours: a.ours });', 'viewer: null, theirs: a.theirs, ours: a.ours });'],
   ['Z53', AF, 'what each nation has declared is handed over the wrong way round', 'viewer: faction, theirs: a.theirs, ours: a.ours });', 'viewer: faction, theirs: a.ours, ours: a.theirs });'],
   ['Z54', AF, 'a land is named by the viewer\'s nation\'s name', 'who: factionName(a.faction), nation: a.faction,', 'who: factionName(faction), nation: a.faction,'],
@@ -650,17 +690,133 @@ const LIST = [
   ['Z57', AF, 'a border\'s line is called a march\'s, a departure\'s or a cart\'s', "drawn?.push({ id: a.id, part: 'far:words', of: line.of, by: line.by, text: line.text });", "drawn?.push({ id: a.id, part: 'far:tag', text: line.text });"],
   ['Z58', AF, 'the viewer\'s own march\'s line yields too: with no room it is left out', "const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });", 'const box = lay(at.x, at.y, text, { gap: 12, anchor: { x: at.x, y: at.y } });'],
   ['Z59', AF, 'the march\'s line is written larger than the other far words', "anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });", "anchor: { x: at.x, y: at.y }, pass, size: 13 });"],
-  ['Z60', AF, 'a departure with no place stops every word after it', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); }', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); return n; }'],
-  ['Z61', AF, 'a seal that cannot be said is not told of', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); }', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch { /* not told */ }'],
+  ['Z60', AF, 'a departure with no place stops every word after it', SEAL_ROW, SEAL_ROW.replace('note(e); }', 'note(e); return n; }')],
+  ['Z61', AF, 'a seal that cannot be said is not told of', SEAL_ROW, SEAL_ROW.replace('} catch (e) { note(e); }', '} catch { /* not told */ }')],
   ['Z62', AF, 'the far words are larger than the tile view\'s own', 'export const FAR_WORDS = Object.freeze({ size: 11.5,', 'export const FAR_WORDS = Object.freeze({ size: 13,'],
   // living/index.mjs: the page's call
-  ['Z70', IX, 'a border is said in words wherever the cast holds one, drawn or not (another lens of the map, `?borders=0`)', 'borders: lined, warn });', "borders: new Set(cast.filter(a => a.kind === 'border').map(a => a.id)), warn });"],
+  ['Z70', IX, 'a border is said in words wherever the cast holds one, drawn or not (another lens of the map, `?borders=0`)', 'borders: lined, marks, warn });', "borders: new Set(cast.filter(a => a.kind === 'border').map(a => a.id)), marks, warn });"],
   ['Z71', IX, 'the painter is not told how the picture shows the world: no land has words', 'seen: seenAt, size: { w: W, h: H },', 'seen: null, size: { w: W, h: H },'],
   ['Z72', IX, 'the painter is told of a FLAT picture: a land is asked for in the picture where the tilted board does not show it', 'seen: seenAt, size: { w: W, h: H },', 'seen: (wx, wy) => ({ x: (wx - v.x) * z + W / 2, y: (wy - v.y) * z + H / 2 }), size: { w: W, h: H },'],
   ['Z73', IX, 'the picture\'s width and height are handed over the wrong way round', 'size: { w: W, h: H }, faction:', 'size: { w: H, h: W }, faction:'],
   ['Z74', IX, 'the viewer\'s nation is not handed to the far words', "size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined", 'size: { w: W, h: H }, faction: null, borders: lined'],
-  ['Z75', IX, 'a slip while the far words are laid is not told of', 'borders: lined, warn });', 'borders: lined });'],
+  ['Z75', IX, 'a slip while the far words are laid is not told of', 'borders: lined, marks, warn });', 'borders: lined, marks });'],
   ['Z76', IX, 'the borders drawn are looked for among the flags', "const lined = new Set(drawn.filter(d => d.part === 'far:border').map(d => d.id));", "const lined = new Set(drawn.filter(d => d.part === 'far:host').map(d => d.id));"],
+  // ---------------------------------------------------------------- the fourth independent check (2026-11-24, the night): its own rewrites
+  // of the fourth step (H: its W01–W25) and of the mending of the third check's findings (J: its V01–V15), each put
+  // to the code as it is after the mending of what it found. Worded anew for lines that were rewritten: H01, H02,
+  // H05 (the other way round: the code has since taken what that rewrite put — a departure's line stands about its
+  // badge), H07, H08, H10, H16, H17, H18, H23, H24; H01 (the painter no longer measures how far a line stands aside:
+  // the pass does, with the reach it is handed — the rewrite hands it the wrong unit). Not here: its W06 (a land's
+  // first line said twice: the lines of a border are asked as one block now, and no small rewrite says it — Z26 is
+  // the nearest), its W25 (it is M06), its V08 (it is K103) and its V09 (it is K104). Its W15 is H15, among the
+  // rewrites that are not held (below).
+  ['H01', AF, 'how far a line may stand aside is handed to the pass in the board\'s px, not the screen\'s: at the middle distance it may stand two and a half times as far', '{ solid: false, reach: FAR_WORDS.reach });', '{ solid: false, reach: FAR_WORDS.reach * k });'],
+  ['H02', AF, 'room is asked for a border\'s first line alone: its second is laid where it has none', BLOCK, BLOCK.replace('h: high', 'h: plates[0].th')],
+  ['H03', IX, 'the flags are laid AFTER the words: no flag\'s box is in the pass when a line is asked its place, and a flag is painted over the words', LAID, `${LAID.replace(`      ${LAY}\n`, '')}      ${LAY}\n`],
+  ['H04', FW, 'the Province "nearest the picture\'s middle" is the nearest along the picture\'s sides, not straight', 'inside.push({ s, d: Math.hypot(dx, dy) });', 'inside.push({ s, d: Math.abs(dx) + Math.abs(dy) });'],
+  ['H05', AF, 'a departure\'s line stands upright about the tile it left, not about its badge: on the tilted board it stands higher over the badge than asked', SEAL_LAY, SEAL_LAY.replace('anchor: from', 'anchor: placePoint(a.place)')],
+  ['H07', AF, 'a border\'s words stand upright about the place they are asked, not about the Province\'s middle', LINE, LINE.replace('anchor: at,', 'anchor: { x: at.x + move.dx, y },')],
+  ['H08', AF, 'the place first asked is under the point where the tag painter then lays the line over it (and the other way round)', "y: place === 'below' ? y + gap * k : y - gap * k - p.th, w: p.tw, h: p.th })) return null;", "y: place === 'below' ? y - gap * k - p.th : y + gap * k, w: p.tw, h: p.th })) return null;"],
+  ['H09', AF, 'the tag painter is not handed the pass: a line is drawn where it was asked though it was told aside, and takes no place', 'return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size, ...(accent ? { accent } : {}) });', 'return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, size: FAR_WORDS.size, ...(accent ? { accent } : {}) });'],
+  ['H10', AF, 'of two departures as near, the turn they arrive in does not decide which is said', 'seals.push({ a, from, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });', 'seals.push({ a, from, d, turn: 0 });'],
+  ['H11', AF, 'a host that has arrived and is open is said in a departure\'s words', "    if (a.kind !== 'seal') continue;\n    try {\n      const p = placePoint(a.place);", "    if (a.kind !== 'seal' && a.kind !== 'landed') continue;\n    try {\n      const p = placePoint(a.place);"],
+  ['H12', FW, 'the one line of a border names the viewer\'s nation first', "if (theirs === ours) return [{ text: `${who} ↔ ${you}: ${a}`, by: nation, of: 'both' }];", "if (theirs === ours) return [{ text: `${you} ↔ ${who}: ${a}`, by: nation, of: 'both' }];"],
+  ['H13', FW, 'a Province with a negative number is no Province: lands to the west and north have no words', 'w.every(t => /^-?\\d+$/.test(t))', 'w.every(t => /^\\d+$/.test(t))'],
+  ['H14', FW, 'a Province whose middle is on the margin\'s line is out of the picture', 'if (Math.abs(dx) > halfW || Math.abs(dy) > halfH) continue;', 'if (Math.abs(dx) >= halfW || Math.abs(dy) >= halfH) continue;'],
+  // (its W15 — a land's words under tile 30 of its Province, not under its middle — is among the rewrites that are not
+  // held, below, as H15: tile 30 is the middle)
+  ['H16', AF, 'a departure the picture cannot place is among those said, as if it were at the picture\'s middle', `${IN_PICTURE}\n        d = Math.hypot(s.x - size.w / 2, s.y - size.h / 2);`, 'if (s && !inPicture(s)) continue;\n        d = s ? Math.hypot(s.x - size.w / 2, s.y - size.h / 2) : 0;'],
+  ['H17', AF, 'the box first asked begins at the line\'s middle (half its width to the right of the plate that is then made)', 'if (!room(anchor, { x: x - p.tw / 2, y: place', 'if (!room(anchor, { x: x, y: place'],
+  ['H18', AF, 'a caravan\'s line names where the cart IS, not what it carries and where to (the words of a caravan that has no load)', 'const text = cartText(a, { named: false }), box = lay(', 'const text = cartText({ ...a, cargo: [] }, { named: false }), box = lay('],
+  ['H19', AF, 'words are said without the caller saying how the picture shows the world (a land\'s words then fail, and are told of)', 'if (sized && borders?.size) for (const a of cast ?? []) {', 'if (borders?.size) for (const a of cast ?? []) {'],
+  ['H20', AF, 'the far words are said on any picture that is not the world chart', "if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;", "if (!g?.save || !(zoom > 0) || lod === 'world') return 0;"],
+  ['H21', AF, 'a caravan\'s line is laid before the departures\': of the two it has the room', SEAL_LINES + CART_LINES, CART_LINES + SEAL_LINES],
+  ['H22', AF, 'the lands\' words are laid before the departures\' and the caravans\' lines (the order before it was changed)', SEAL_LINES + CART_LINES + LAND_LINES, LAND_LINES + SEAL_LINES + CART_LINES],
+  ['H23', AF, 'the first asking is about the place asked, the tag painter\'s about the anchor: on the tilted board two places', 'move = pass.place(anchor.x, anchor.y, box, {', 'move = pass.place(box.x + box.w / 2, box.y, box, {'],
+  ['H24', AF, 'a land\'s words are marked in the DARK shade of its nation — the very colour its line on the ground is drawn in', LINE, LINE.replace('...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {})', '...(FACTION_DARK[line.by] ? { accent: FACTION_DARK[line.by] } : {})')],
+  ['J01', TR, 'another viewer, or another world, does not end the waits for clashes\' records', FORGET, 'judged.clear(); ownEver.clear(); ownLand.clear();'],
+  ['J02', TR, 'the hosts of a march record put away for ANOTHER viewer are remembered as this viewer\'s own', `${HELD_ROW}\n        for (const id of h.hosts) own(id);`, `for (const id of h.hosts) own(id);\n        ${HELD_ROW}`],
+  ['J03', FA, 'a row read again is "at home" on any tile with its village\'s number, in whatever Province', 'made.home = pv.p === h.p && pv.q === h.q && r.tile === h.tile;', 'made.home = r.tile === h.tile;'],
+  ['J04', FA, 'the rosters are read again for the viewer\'s first village alone', '(fs.holdings ?? []).forEach((h, holding) => {', '(fs.holdings ?? []).slice(0, 1).forEach((h, holding) => {'],
+  ['J05', FA, 'a row read again is never at rest (the pip of a host that cannot be ordered yet)', 'stamina: r.stamina, readyBell: r.readyBell ?? 0, fromBell: r.fromBell ?? 0 };', 'stamina: r.stamina, readyBell: 0, fromBell: r.fromBell ?? 0 };'],
+  ['J06', FA, 'a row read again is of the first kind of troops, whatever its roster says', 'p: pv.p, q: pv.q, tile: r.tile, unit: r.unit, troops: r.troops, state: r.state,', 'p: pv.p, q: pv.q, tile: r.tile, unit: 0, troops: r.troops, state: r.state,'],
+  ['J07', FA, 'the list of marches is taken as read for whoever looks now', 'viewer: fs?.marchesRead?.viewer ?? null,', 'viewer: viewerOf(fs),'],
+  ['J10', TR, 'a march of one viewer and a march of another into one clash are one put-away record, the first viewer\'s', 'if (had && had.world === marches.world && had.viewer === whose) {', 'if (had && had.world === marches.world) {'],
+  ['J11', TR, 'a Province\'s present turn is noted only when its clash is new to the memory: a wait ends at the next look', '        latest.set(`${pv.p},${pv.q}`, sum.bell);\n        const key = keyOf(pv.p, pv.q, sum.bell);\n        if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', '        const key = keyOf(pv.p, pv.q, sum.bell);\n        if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;\n        latest.set(`${pv.p},${pv.q}`, sum.bell);'],
+  ['J12', TR, 'a trace on a tile out of sight is the viewer\'s own by its village alone: a host\'s fight there is not told', MINE, 'const mine = t.village || (t.seen && t.fought.some(id => ownEver.has(id)));'],
+  ['J13', TR, 'a wait is not ended when the page holds no Province of that name any more', 'if (gone(w.bell) || latest.get(`${w.p},${w.q}`) !== w.bell) {', 'if (gone(w.bell) || (latest.has(`${w.p},${w.q}`) && latest.get(`${w.p},${w.q}`) !== w.bell)) {'],
+  ['J14', TR, 'a record put away for a viewer is read for nobody (a page with no wallet): its hosts are nobody\'s', HELD_ROW, 'if (h.world !== world || (who !== null && h.viewer !== who) || gone(T)) continue;'],
+  ['J15', FA, 'a row read again keeps the board\'s word of whether it stands (a host sealed in the fresh roster stands)', 'made.standing = isStanding(made, nowBell); made.forming = isForming(made, nowBell); made.sealed = r.state === 3;', 'made.standing = true; made.forming = isForming(made, nowBell); made.sealed = r.state === 3;'],
+  // ---------------------------------------------------------------- the mending of that check's findings (the implementer's)
+  // living/traces.mjs: a clash the viewer does not read, a judgement made without the record, a village, a moment ahead
+  ['L01', TR, 'a judgement made without the clash\'s record is final: the record of the viewer\'s own march, when it comes, is not judged — its fight in a Province the viewer does not read leaves no trace', OWN_RECORD, OWN_RECORD.replace('!had || had.unread', '!had')],
+  ['L02', TR, 'a turn without an engagement is judged for good, not "without its record": the viewer\'s own march\'s record of that turn is not judged', NO_FIGHT, NO_FIGHT.replace(', unread: true', '')],
+  ['L03', TR, 'a wait that ended is judged for good, not "without its record"', LET_GO, LET_GO.replace(', unread: true', '')],
+  ['L04', TR, 'a clash of a Province the viewer does not read is judged at once, "without its record": it is never asked for when the viewer comes to read the Province', NOT_READ, `${NOT_READ} else judged.set(key, { ...w, from: earliest(sum.bell), tiles: [], unread: true });`],
+  ['L05', TR, 'whether a tile is a village of the viewer\'s own is asked once, at the first look its trace could be told at: a village the page lists only later is not the viewer\'s own', VILLAGE, 'if (!t.asked && mineAt.has(`${c.p},${c.q},${t.tile}`)) t.village = true; t.asked = true;'],
+  ['L06', TR, 'a tile is a village of the viewer\'s own only while the page lists it: a village lost in that fight loses its gold', `${VILLAGE}\n          ${MINE}`, 'const mine = mineAt.has(`${c.p},${c.q},${t.tile}`) || t.fought.some(id => ownEver.has(id));'],
+  ['L07', TR, 'every tile of a clash counts as a village of the viewer\'s own: every fight is told, in gold', 'seen: level >= 3, village: false,', 'seen: level >= 3, village: true,'],
+  ['L08', TR, 'a moment one turn ahead of the page\'s clock is taken as this turn (as until the fourth check: the trace is gone a turn early)', AHEAD, 'return d <= bell ? d : Math.max(T + 1, bell);'],
+  ['L09', TR, 'a moment two turns ahead of the page\'s clock is kept', AHEAD, 'return d <= bell + 2 ? d : Math.max(T + 1, bell);'],
+  ['L10', TR, 'a trace decided a turn ahead of the page\'s clock is told at once, new for two turns', NOT_YET, ''],
+  ['L11', TR, 'a moment too far ahead is counted from the turn after the clash\'s, whatever the clock says', AHEAD, 'return d <= bell + 1 ? d : T + 1;'],
+  // living/afar.mjs: the boxes of what the ground shows, and of the map's own warnings
+  ['L20', AF, 'the marks handed over are not taken in the pass: the words lie on them as before', TAKEN, TAKEN.replace('if (pass?.block) for', 'if (false) for')],
+  ['L21', AF, 'a box that cannot be taken is not told of', TAKEN, TAKEN.replace('} catch (e) { note(e); } }', '} catch { /* unsaid */ } }')],
+  ['L22', AF, 'a mark\'s box is taken about the board\'s first point, not about the point of the board the mark stands on', TAKEN, TAKEN.replace('pass.block(b.ax, b.ay,', 'pass.block(0, 0,')],
+  ['L23', AF, 'a departure\'s badge is not among the marks', `${SEAL_BOX}\n    else if (d.part === 'far:landed')`, "if (d.part === 'far:landed')"],
+  ['L24', AF, 'the box of a departure\'s badge lies on the middle of its tile, half a tile under the badge', SEAL_BOX, SEAL_BOX.replace('d.y - RADIUS * 0.5,', 'd.y,')],
+  ['L25', AF, 'an opened seal is not among the marks', "    else if (d.part === 'far:landed') disc(d, d.part, d.x, d.y, (AFAR.landed * 1.6 + 2) * k);\n", ''],
+  ['L26', AF, 'a battle\'s trace is not among the marks', "    else if (d.part === 'far:trace') disc(d, d.part, d.x, d.y, (Number.isFinite(d.r) ? d.r : TRACE.r * k) + TRACE.halo[0] / 2 * k);\n", ''],
+  ['L27', AF, 'a building\'s badge is not among the marks', "    else if (d.part === 'far:build') disc(d, d.part, d.x, d.y, (AFAR.badge + 4 + 2) * k);\n", ''],
+  ['L28', AF, 'the forge\'s point is not among the marks', "    else if (d.part === 'far:forge') disc(d, d.part, d.x, d.y, (AFAR.forge + 2) * k);\n", ''],
+  ['L29', AF, 'a cart is not among the marks', "else if (d.part === 'far:cart') {", "else if (d.part === 'far:cart' && false) {"],
+  ['L30', AF, 'the arrowhead of the viewer\'s own march is not among the marks', '      disc(d, d.part, d.x, d.y, (MARCH_AFAR.head + 0.5) * k);\n', ''],
+  ['L31', AF, 'the ring at the end of the viewer\'s own road is not among the marks', "      if (Number.isFinite(d.end?.x) && Number.isFinite(d.end?.y)) disc(d, 'far:march:end', d.end.x, d.end.y, (MARCH_AFAR.end + 1.5) * k);\n", ''],
+  ['L32', AF, 'the marks\' boxes are sized in the board\'s px: at the middle distance half of each mark is left bare', '  const k = 1 / zoom;\n  const disc =', '  const k = 1;\n  const disc ='],
+  ['L33', AF, 'the trace\'s box leaves its pale halo out', '(Number.isFinite(d.r) ? d.r : TRACE.r * k) + TRACE.halo[0] / 2 * k);', '(Number.isFinite(d.r) ? d.r : TRACE.r * k));'],
+  ['L34', AF, 'the cart\'s box is of the art\'s size in the board\'s px alone: at the middle distance smaller than the cart', CART_BOX, 'const u = RADIUS * 0.95 * 1.25;'],
+  ['L35', AF, 'the cart\'s box does not reach its ox ahead (as wide as it is high)', 'x: d.x - 0.62 * u, y: d.y - 0.47 * u, w: 1.24 * u, h: 0.84 * u });', 'x: d.x - 0.42 * u, y: d.y - 0.47 * u, w: 0.84 * u, h: 0.84 * u });'],
+  ['L36', AF, 'the cart\'s box leaves its load out (it begins at the cart\'s foot)', 'x: d.x - 0.62 * u, y: d.y - 0.47 * u, w: 1.24 * u, h: 0.84 * u });', 'x: d.x - 0.62 * u, y: d.y, w: 1.24 * u, h: 0.37 * u });'],
+  ['L37', AF, 'a mark\'s box says its corner as the point of the board the mark stands on', 'out.push({ id: d.id, part, ax: x, ay: y, x: x - r, y: y - r, w: 2 * r, h: 2 * r });', 'out.push({ id: d.id, part, ax: x - r, ay: y - r, x: x - r, y: y - r, w: 2 * r, h: 2 * r });'],
+  ['L40', AF, 'the map\'s warning is taken with its ring at rest, not at its widest', RING, 'const r = Math.max(RADIUS * 1.3, 18 * k);'],
+  ['L41', AF, 'a warning\'s box is its ring alone: the words under it are not kept clear of', WARN_BOX, 'h: 2 * r });'],
+  ['L48', AF, 'a warning with no words has a box that ends short of its ring\'s foot', WARN_BOX, 'h: r + r * 0.78 + (tw > 0 ? (4 + 18) * k : 0) });'],
+  ['L42', AF, 'a warning\'s box is as wide as its ring, however long its words', 'const half = Math.max(r, tw / 2);', 'const half = r;'],
+  ['L43', AF, 'a warning\'s words are measured without their margins', 'tw = g.measureText(text).width + 12 * k;', 'tw = g.measureText(text).width;'],
+  ['L44', AF, 'a warning\'s words are measured in a lighter face than the map writes them in', 'g.font = `700 ${12 * k}px system-ui, sans-serif`;', 'g.font = `400 ${12 * k}px system-ui, sans-serif`;'],
+  ['L45', AF, 'a warning\'s words are not asked for: its box is the ring\'s', "const text = typeof label === 'function' ? label(w) : null;", 'const text = null;'],
+  ['L46', AF, 'a warning that names no tile is a box on its Province\'s middle', 'if (!Number.isInteger(w?.tile) || seen.has(key)) continue;', 'if (seen.has(key)) continue;'],
+  ['L47', AF, 'the warning\'s ring is sized in screen px alone: at the middle distance smaller than the map draws it', RING, 'const r = 18 * k * 1.12;'],
+  // living/afar.mjs: room for a line that yields; which departures are said; a border's lines as one block; the quiet words
+  ['L50', AF, 'the painter measures the pass\'s answer once more itself, and counts how far the plate was slid in from the picture\'s side as standing aside (as until the fourth check: no line for a departure near the picture\'s left or right side)', '    const a = seen(anchor.x, anchor.y);\n    if (!a) return null;', '    if (Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;\n    const a = seen(anchor.x, anchor.y);\n    if (!a) return null;'],
+  ['L51', AF, 'a cart that has walked out of the picture has its line where a plate over it still fits in', CART_IN, 'if (!at) continue;'],
+  ['L52', AF, 'where the caller does not say how the picture shows the world, a cart has no line', CART_IN, 'if (!at || !sized || !inPicture(seen(at.x, at.y))) continue;'],
+  ['L53', AF, 'a mark that is out through the picture\'s foot counts as in the picture: its line stands in the picture over a mark that is not', IN_OF, IN_OF.replace(' && s.y <= size.h', '')],
+  ['L54', AF, 'a plate the picture would cut is laid', CUT, 'return move;'],
+  ['L55', AF, 'a plate cut by the picture\'s top is laid (as until the fourth check)', CUT, 'return px < 0 || px + w > size.w || py + h > size.h ? null : move;'],
+  ['L56', AF, 'a plate cut by the picture\'s bottom is laid', CUT, 'return px < 0 || py < 0 || px + w > size.w ? null : move;'],
+  ['L57', AF, 'a plate cut by the picture\'s left side is laid', CUT, 'return py < 0 || px + w > size.w || py + h > size.h ? null : move;'],
+  ['L58', AF, 'a plate cut by the picture\'s right side is laid', CUT, 'return px < 0 || py < 0 || py + h > size.h ? null : move;'],
+  ['L59', AF, 'a departure whose badge is out of the picture is among those said (the three nearest of ALL, as until the fourth check)', IN_PICTURE, 'if (!s) continue;'],
+  ['L60', AF, 'a departure is in the picture by the middle of the tile it left, not by its badge', 'const s = seen(from.x, from.y);', 'const s = seen(p.x, p.y);'],
+  ['L61', AF, 'room is asked for a block as wide as a border\'s first line, not its widest', 'const wide = Math.max(...plates.map(p => p.tw)),', 'const wide = plates[0].tw,'],
+  ['L62', AF, 'the room between a border\'s two lines is not counted in the block that is asked', HIGH, 'high = plates.reduce((sum, p) => sum + p.th, 0);'],
+  ['L63', AF, 'a border\'s lines are laid as high as they were first asked, not as far up or down as their block was moved', BLOCK_Y, 'let y = at.y + FAR_WORDS.under * k;'],
+  ['L64', AF, 'the words of two nations that let each other pass are written whole, like those of war', HUSH, 'const alpha = 1;'],
+  ['L65', AF, 'every border\'s words are quiet', HUSH, 'const alpha = FAR_WORDS.quiet;'],
+  ['L66', AF, 'the words of two nations at war with each other are quiet too (any stance that is the same both ways)', HUSH, HUSH.replace('a.theirs === 1 && a.ours === 1', 'a.theirs === a.ours')],
+  ['L67', AF, 'the words are quiet where ONE of the two lets the other pass', HUSH, HUSH.replace('lines.length === 1 && a.theirs === 1 && a.ours === 1', '(a.theirs === 1 || a.ours === 1)')],
+  ['L68', AF, 'how quiet a border\'s words are is not handed to the tag painter', LINE, LINE.replace('size: FAR_WORDS.size, alpha,', 'size: FAR_WORDS.size,')],
+  ['L69', AF, 'the quiet words are half as clear', 'tries: 3, quiet: 0.78,', 'tries: 3, quiet: 0.5,'],
+  // living/index.mjs: what the page hands the far words to keep clear of
+  ['L70', IX, 'the far words are not handed what the ground shows', MARKS, MARKS.replace('...farMarkBoxes(drawn, z), ', '')],
+  ['L71', IX, 'the far words are not handed the map\'s warnings', MARKS, MARKS.replace(', ...warningBoxes(model?.threats, { zoom: z, label: model?.threatLabel, g })', '')],
+  ['L72', IX, 'the marks are not handed to the painter', 'borders: lined, marks, warn });', 'borders: lined, warn });'],
+  ['L73', IX, 'the marks\' boxes are made for the tile view\'s zoom', MARKS, MARKS.replace('farMarkBoxes(drawn, z)', 'farMarkBoxes(drawn, 1)')],
+  ['L74', IX, 'the warnings\' boxes are made for the tile view\'s zoom', MARKS, MARKS.replace('{ zoom: z, label:', '{ zoom: 1, label:')],
+  ['L75', IX, 'the map\'s words for a warning are not handed over: its box is the ring\'s', MARKS, MARKS.replace('label: model?.threatLabel, g', 'g')],
+  ['L76', IX, 'the canvas a warning\'s words are measured on is not handed over', MARKS, MARKS.replace('label: model?.threatLabel, g }', 'label: model?.threatLabel }')],
 ];
 /**
  * Rewrites that pass every test, with why each is left so. (`--not-held` runs them: one that no longer passes is to
@@ -673,6 +829,10 @@ const NOT_HELD_LIST = [
     'the list is filled in the block\'s very last step, so when anything before that step throws there is nothing "listed so far"; the line that empties the list guards a throw in that last step itself, which no record a test can write makes'],
   ['B26', BO, 'a Province said twice in a land (two rings\' overviews both list it) is walked twice', 'const list = [...new Set((land ?? []).map(String))].sort(),', 'const list = (land ?? []).map(String).sort(),',
     'nothing differs: a Province\'s edges are kept by the corner each begins at, so walking it a second time puts the same edges in the same places; only the name the outline is kept under differs (the facts give each Province once anyway: living/borders.mjs bordersOf)'],
+  ['Y09', TR, 'the look does not leave out a clash that is not asked for now (so long after its turn, or with the clock before it): its Province is taken up all the same', 'if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', 'if (judged.has(key) || asked.has(key)) continue;',
+    'nothing differs for a player since the mending of the fourth check: a clash taken up while it is not asked for is let go by the very next lines of the same look (its wait ends at once, and nothing is judged); a turn without an engagement is judged "without its record" either way, with the same turn of decision, and is let go again once it is so long after. Until that mending a Province the viewer did not read was judged at once, for good — then the line mattered, and a test held it. The line saves the work, and says the intent'],
+  ['H15', AF, 'a land\'s words are asked under tile 30 of its Province, not under its middle (the fourth check\'s W15)', 'const at = placePoint(pv), s = at ? seen(at.x, at.y) : null;', 'const at = placePoint({ ...pv, tile: 30 }), s = at ? seen(at.x, at.y) : null;',
+    'nothing differs: tile 30 is the middle tile of a Province, and its middle is the Province\'s — the two points are the same to the last digit (measured over 81 Provinces: 0 px apart)'],
 ];
 /** Rewrites that are no verdict on the tests (`--self`): each must be called NO VERDICT. */
 const NO_VERDICT_LIST = [
@@ -686,9 +846,18 @@ const MUTANTS = LIST.map(shape), NOT_HELD = NOT_HELD_LIST.map(shape), NO_VERDICT
 
 const { stands, verdictOf, whole } = runner(TESTS);
 const line = (m, v) => `${m.id.padEnd(4)} ${`${v.verdict}${v.by.length ? ` by ${v.by.join(' + ')}` : ''}`.padEnd(30)} ${m.file.slice('living/'.length).padEnd(13)} ${m.name}${v.why ? `  — ${v.why}` : ''}${v.first ? `  — ${v.first.slice(0, 64)}…` : ''}`;
-const args = process.argv.slice(2), self = args.includes('--self'), notHeld = args.includes('--not-held'), words = args.filter(a => a !== '--self' && a !== '--not-held').map(w => w.toLowerCase());
-const twice = MUTANTS.map(m => m.id).filter((id, i, all) => all.indexOf(id) !== i);
+const args = process.argv.slice(2), self = args.includes('--self'), notHeld = args.includes('--not-held'), stale = args.includes('--stale');
+const words = args.filter(a => a !== '--self' && a !== '--not-held' && a !== '--stale').map(w => w.toLowerCase());
+const twice = [...MUTANTS, ...NOT_HELD, ...NO_VERDICTS].map(m => m.id).filter((id, i, all) => all.indexOf(id) !== i);
 if (twice.length) { console.log(`a number is in the list twice: ${twice.join(' ')}`); process.exit(2); }
+if (stale) {
+  // (no test is run: only whether each rewrite still names a text of the code as it stands)
+  const all = [...MUTANTS, ...NOT_HELD, ...NO_VERDICTS];
+  const off = all.map(m => [m, readFileSync(path.join(ROOT, FRONTIER, m.file), 'utf8').split(m.find).length - 1]).filter(([, n]) => n !== 1);
+  for (const [m, n] of off) console.log(`${m.id.padEnd(4)} ${m.file.slice('living/'.length).padEnd(13)} its text is in the file ${n} times  — ${m.name}`);
+  console.log(off.length ? `${off.length} of ${all.length} rewrites name a text that is not in its file exactly once` : `each of the ${all.length} rewrites names a text that is in its file exactly once`);
+  process.exit(off.length ? 1 : 0);
+}
 const fails = await stands();
 if (fails) { console.log(fails); process.exit(2); }
 const stand = `the ${TESTS.length} files pass as they stand (${TESTS.map(([label]) => `${label} ${whole.get(label)}`).join(', ')} tests)`;
@@ -709,7 +878,8 @@ if (notHeld) {
   console.log(changed ? `${changed} of ${NOT_HELD.length} no longer passes every test` : `as recorded: ${NOT_HELD.length} of ${NOT_HELD.length} still pass every test`);
   process.exit(changed ? 1 : 0);
 }
-const chosen = MUTANTS.filter(m => words.every(w => `${m.id} ${m.file} ${m.name}`.toLowerCase().includes(w)));
+// (a word with commas in it: any one of its parts — `K14,K46,Q06` chooses those three)
+const chosen = MUTANTS.filter(m => words.every(w => w.split(',').filter(Boolean).some(part => `${m.id} ${m.file} ${m.name}`.toLowerCase().includes(part))));
 if (!chosen.length) { console.log(`no rewrite has every one of these words: ${words.join(' ')} (${MUTANTS.length} rewrites)`); process.exit(3); }
 console.log(`${stand}; ${chosen.length} rewrite(s) of ${MUTANTS.length}`);
 let bad = 0;

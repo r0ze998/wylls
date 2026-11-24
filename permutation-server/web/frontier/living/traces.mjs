@@ -26,10 +26,11 @@
 //                  on one tile and lose nothing did not fight. A fight among hosts that were there already is not in
 //                  the record's arrivals, and leaves no trace; nor does an arrival that fought and lost nothing.
 //   whose to see   a tile of a clash is the viewer's to see when
-//                    - it was in the viewer's sight (survey level 3) at the first look after the page held the
-//                      record — judged ONCE: a tile that comes into sight later does not get its trace, and one
-//                      that goes out of sight keeps it (it was seen) —, or
-//                    - it was then a village of the viewer's own (judged with it), or
+//                    - it was in the viewer's sight (survey level 3) at the first look at which the page held the
+//                      clash's record — judged ONCE: a tile that comes into sight after that does not get its
+//                      trace, and one that goes out of sight keeps it (it was seen) —, or
+//                    - it is a village of the viewer's own, by the villages the page lists at each look (once it
+//                      was, it stays so: a village lost in that fight keeps its trace as the viewer's own), or
 //                    - one of the arrivals that FOUGHT there is a host of the viewer's own — by the hosts the page
 //                      knows to be the viewer's at each look: the page may hold a clash's record before it has
 //                      listed the march that host was on, and a host that fell is in no list afterwards (those it
@@ -38,8 +39,16 @@
 //                  The clash's record is asked for only of a Province the viewer reads — a tile of it in sight, or
 //                  a village, a host or a march's end of the viewer's own there — and of a turn that had an
 //                  engagement, and only while the Province's record still names that turn (the map's reader reads
-//                  the clash of the turn the record names NOW: asked later it would start another clash's read);
-//                  of any other the judgement is made at once: nothing.
+//                  the clash of the turn the record names NOW: asked later it would start another clash's read).
+//                  A clash of a Province the viewer does not read is NOT judged: it is looked at again at every
+//                  look, and asked for when the viewer comes to read its Province — as a page opened at that
+//                  moment would ask for it. (Until the independent check of 2026-11-24, the night, such a clash was
+//                  judged at once, "nothing", for good: a page that held a Province before it knew its viewer — a
+//                  wallet connected or changed on an open page — showed no trace of that Province's last clash,
+//                  the viewer's own village's among them; and the viewer's own fight in a Province it did not read
+//                  was lost when the march's record came after that judgement.) Where a judgement was made without
+//                  the clash's record — a turn without an engagement, a wait that ended — the record of a march of
+//                  the viewer's own, when it comes, is judged all the same.
 //                  (What is asked is the sight at the moment the page first holds the record, not at the moment of
 //                  the fight: the page has no record of what was in sight then. The map's own marks of the last
 //                  clash in the tile view follow the sight of the moment they are drawn in: map/sprites.mjs.)
@@ -48,8 +57,11 @@
 //                  turns, already as old as it is, and one that learns after them shows nothing. A record that does
 //                  not say its moment is counted from the earliest turn its clash can have been decided in
 //                  (`decideBell(T)`, the season's own figures; T + DECIDED_AFTER where the page does not hold
-//                  them): never as newer than it can be. A moment that lies ahead of the page's own clock is taken
-//                  as this turn.
+//                  them) — or from this turn, where that earliest turn has not come by the page's clock: it IS
+//                  decided. A moment one turn ahead of the page's own clock (a clock a little behind the chain's) is
+//                  kept, and the trace is told from the turn that moment falls in, once the page's clock has come
+//                  to it; a moment further ahead is none the page can count from: this turn. (For some hours of
+//                  2026-11-24 a moment a turn ahead was taken as this turn: such a trace was gone a turn early.)
 //                  (A clash may be decided turns after that earliest turn — a Province no keeper has resolved yet
 //                  is caught up later —, and the Province's record does not say when: so the clash's record is
 //                  asked for until LATE_TURNS turns after the turns a trace of an earliest decision would last,
@@ -140,11 +152,13 @@ export function foughtTiles(inputs) {
 export function createTraces({ turns = TRACE_TURNS } = {}) {
   const NONE = Symbol('none seen yet');
   let world = NONE, who = NONE;
-  // `judged`: "p,q|T" → {p, q, bell, from, tiles: [{tile, seen, village, fought}]} — a clash that has been judged:
-  // `from` the turn it was decided in; of EVERY tile an arrival fought on, whether it was in sight then (`seen`),
-  // whether it was a village of the viewer's own then (`village`), and which hosts fought there (`fought`: kept so
-  // that a host the page learns to be the viewer's own only later makes its tile the viewer's — nothing of a tile
-  // that is neither seen, nor a village, nor such a host's is ever told). `tiles` empty: nothing to tell.
+  // `judged`: "p,q|T" → {p, q, bell, from, tiles: [{tile, seen, village, fought}], unread?} — a clash that has been
+  // judged: `from` the turn it was decided in; of EVERY tile an arrival fought on, whether it was in sight then
+  // (`seen`), whether it has been a village of the viewer's own at a look since (`village`), and which hosts
+  // fought there (`fought`: kept so that a host the page learns to be the viewer's own only later makes its tile
+  // the viewer's — nothing of a tile that is neither seen, nor a village, nor such a host's is ever told). `tiles`
+  // empty: nothing to tell. `unread`: judged WITHOUT the clash's record (a turn without an engagement; a wait
+  // that ended): the record of a march of the viewer's own, when it comes, is judged in its place.
   // `asked`: "p,q|T" → {p, q, bell} — a clash whose record is waited for.
   // `held`: "p,q|T" → {world, viewer, inputs, hosts} — a decided record of marches of the viewer's own, not looked at yet.
   const judged = new Map(), asked = new Map(), held = new Map(), ownEver = new Set(), ownLand = new Map();
@@ -186,20 +200,27 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
       const earliest = T => { let d = null; try { d = decideBell?.(T) ?? null; } catch { d = null; } return int(d) && d > T ? d : T + DECIDED_AFTER; };
       /**
        * The turn a clash of T was decided in: the record's own moment where it says one that can be — after T, and
-       * not ahead of this turn (a clock of the page a little behind the chain's: this turn) —, else the earliest.
+       * at most a turn ahead of the page's clock (a clock a little behind the chain's: the trace is told once that
+       * turn has come; a moment further ahead is none to count from: this turn) —; where it says none, the
+       * earliest turn it can have been decided in, and no later than this turn (it IS decided).
        */
-      const decidedIn = (T, inputs) => { let d = null; try { const s = Number(inputs?.resolvedTs); d = s > 0 ? turnOf?.(s) ?? null : null; } catch { d = null; } return int(d) && d > T ? Math.max(T + 1, Math.min(d, bell)) : earliest(T); };
+      const decidedIn = (T, inputs) => {
+        let d = null;
+        try { const s = Number(inputs?.resolvedTs); d = s > 0 ? turnOf?.(s) ?? null : null; } catch { d = null; }
+        if (int(d) && d > T) return d <= bell + 1 ? d : Math.max(T + 1, bell);
+        return Math.min(earliest(T), Math.max(T + 1, bell));
+      };
       /** The last turn in which the record of the clash of T is still asked for. */
       const lastAsk = T => earliest(T) + turns - 1 + LATE_TURNS;
       /** The record of the clash of T is not asked for now: it is so long after that turn, or the clock is before it. */
       const gone = T => bell > lastAsk(T) || bell < T;
-      /** Judge a clash's tiles by what the viewer sees at this moment: once. */
+      /** Judge a clash's tiles by what the viewer sees at this moment — the first at which the page holds its record —: once. */
       const judge = (key, w, inputs) => {
         const tiles = [];
         for (const t of foughtTiles(inputs)) {
           let level = 0;
           try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 0; }
-          tiles.push({ tile: t.tile, seen: level >= 3, village: mineAt.has(`${w.p},${w.q},${t.tile}`), fought: t.fought });
+          tiles.push({ tile: t.tile, seen: level >= 3, village: false, fought: t.fought });
         }
         asked.delete(key);
         judged.set(key, { ...w, from: decidedIn(w.bell, inputs), tiles });
@@ -210,11 +231,14 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
         const T = h.inputs.bell;
         if (h.world !== world || h.viewer !== who || gone(T)) continue;
         for (const id of h.hosts) own(id);
-        // (judged already — by the Province's own record, before the page had listed the march —: its hosts are
-        // the viewer's own from now on, and the tiles they fought on with them; nothing is judged a second time)
-        if (!judged.has(key)) judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);
+        // (judged already by the clash's record — the map's reader brought it before the page had listed the
+        // march —: its hosts are the viewer's own from now on, and the tiles they fought on with them; nothing is
+        // judged a second time. Judged WITHOUT the record — no engagement said, or a wait that ended —: this is
+        // the first time the page holds it, and it is judged now)
+        const had = judged.get(key);
+        if (!had || had.unread) judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);
       }
-      // the Provinces the page holds: a turn resolved with an engagement that is not judged yet
+      // the Provinces the page holds: a turn resolved with an engagement, not judged yet
       const latest = new Map();
       for (const env of envs) {
         const pv = env.province, sum = pv.resolveSummary;
@@ -223,15 +247,19 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
         const key = keyOf(pv.p, pv.q, sum.bell);
         if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;
         const w = { p: pv.p, q: pv.q, bell: sum.bell };
+        // (a turn without an engagement has no fight to tell: judged, without its record)
+        if (!(Number(sum.engagements) > 0)) { judged.set(key, { ...w, from: earliest(sum.bell), tiles: [], unread: true }); continue; }
         let wanted = false;
-        try { wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q)); } catch { wanted = false; }
-        // (not the viewer's to read, or a turn without an engagement: judged at once — nothing, and never asked again)
-        if (wanted) asked.set(key, w); else judged.set(key, { ...w, from: earliest(sum.bell), tiles: [] });
+        try { wanted = ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q); } catch { wanted = false; }
+        // (not the viewer's to read NOW: nothing is asked, and nothing is judged — it is looked at again at the
+        // next look, and asked for when the viewer comes to read the Province)
+        if (wanted) asked.set(key, w);
       }
       for (const [key, w] of asked) {
         // (so long after: let go. And the Province's record names another turn by now, or is not held any more: the
-        // map's reader would read THAT turn's clash — of which nothing was asked —, and this one's can come no more)
-        if (gone(w.bell) || latest.get(`${w.p},${w.q}`) !== w.bell) { asked.delete(key); if (!gone(w.bell)) judged.set(key, { ...w, from: earliest(w.bell), tiles: [] }); continue; }
+        // map's reader would read THAT turn's clash — of which nothing was asked —, and this one's can come no more
+        // from it: judged without its record)
+        if (gone(w.bell) || latest.get(`${w.p},${w.q}`) !== w.bell) { asked.delete(key); if (!gone(w.bell)) judged.set(key, { ...w, from: earliest(w.bell), tiles: [], unread: true }); continue; }
         let inputs = null;
         try { inputs = clashOf?.(w.p, w.q) ?? null; } catch { inputs = null; }
         // (not come yet; or the record of another turn; or not decided)
@@ -244,11 +272,16 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
       const out = new Map();
       for (const [key, c] of judged) {
         if (bell > c.from + turns - 1 || bell < c.bell) { if (bell > lastAsk(c.bell)) judged.delete(key); continue; }
+        // (decided in a turn the page's clock has not come to yet — a clock a little behind the chain's: told from that turn)
+        if (bell < c.from) continue;
         for (const t of c.tiles) {
+          // (a village of the viewer's own, by the villages the page lists NOW — and once it was, it stays so)
+          if (!t.village && mineAt.has(`${c.p},${c.q},${t.tile}`)) t.village = true;
           const mine = t.village || t.fought.some(id => ownEver.has(id));
           if (!mine && !t.seen) continue;
           const at = `${c.p},${c.q},${t.tile}`, was = out.get(at);
-          if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: Math.max(0, bell - c.from), own: mine });
+          // (`age`: the clock has come to the turn of the decision — above —, so it is never below nothing)
+          if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: bell - c.from, own: mine });
         }
       }
       return [...out.values()].sort((a, b) => a.p - b.p || a.q - b.q || a.tile - b.tile);

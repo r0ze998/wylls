@@ -49,7 +49,7 @@ import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setVillageDetail, setWorkshopPlace } from '../map/village.mjs';
 import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
-import { paintAfar, paintBorders, paintFarFlags, paintFarWords } from './afar.mjs';
+import { farMarkBoxes, paintAfar, paintBorders, paintFarFlags, paintFarWords, warningBoxes } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { marchRecords, markFound, readFacts, tierBaseOf, turnNow } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
@@ -588,7 +588,11 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // (a land's border is said in words only where this picture has drawn that border on the ground — `afar`, above,
       // with the lens of the realms —: the words explain lines that are there)
       const lined = new Set(drawn.filter(d => d.part === 'far:border').map(d => d.id));
-      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, warn });
+      // (…and the words keep clear of what this picture's ground shows of the cast, and of the map's own warnings
+      // of an attack, which the map writes without its label pass — its source's `threats`, and its words for one)
+      let marks = [];
+      try { marks = lod === 'province' ? [...farMarkBoxes(drawn, z), ...warningBoxes(model?.threats, { zoom: z, label: model?.threatLabel, g })] : []; } catch (e) { warn(e); }
+      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, marks, warn });
     } finally {
       g.restore();
       disarmUpright(g);

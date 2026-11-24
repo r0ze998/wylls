@@ -1941,8 +1941,12 @@ test('from afar the page lays the hosts that stand on the canvas of the words �
     const mid = afar(m, 'province', 0.4);
     assert.deepEqual(mid.drawn.filter(d => d.part === 'far:march' || d.part === 'far:tag').map(d => [d.id, d.part]), [['march:M', 'far:march'], ['march:M', 'far:tag']]);
     assert.equal(mid.texts.filter(t => !String(t).includes('⚔')).length, 1, 'one line: the march\'s');
-    // (its place is asked of the same pass the flags' boxes were taken in: after them)
-    assert.deepEqual(mid.asked.map(q => q.op), ['block', 'block', 'block', 'place']);
+    // (its place is asked of the same pass the flags' boxes were taken in: after them — and after the boxes of what
+    // this picture's ground shows of the cast, which the words keep clear of: here the march's own arrowhead and the
+    // ring at its road's end, living/afar.mjs farMarkBoxes)
+    assert.deepEqual(mid.asked.map(q => q.op), ['block', 'block', 'block', 'block', 'block', 'place']);
+    const head = mid.drawn.find(d => d.part === 'far:march');
+    assert.deepEqual(mid.asked.slice(3, 5).map(q => [fix(q.a[0]), fix(q.a[1]), fix(q.a[2].w * 0.4)]), [[fix(head.x), fix(head.y), 19], [fix(head.end.x), fix(head.end.y), 16]]);
     assert.deepEqual(flagsOf(mid).map(f => f[4]), ['host:21', 'host:32', 'host:31'], 'no flag of the host that is on the road');
     const chart = afar(m, 'world', 0.2);
     assert.deepEqual(chart.drawn.filter(d => d.part === 'far:march' || d.part === 'far:tag').map(d => d.part), ['far:march'], 'the road stays on the world chart; its line is not said there');
@@ -2209,14 +2213,15 @@ test('from afar, at the middle distance, the page says in words what its marks a
     assert.deepEqual(words(mid), [WAR, ALLY, PASS], 'Cinder\'s land: each nation\'s stance, in its own line; nation 4\'s: one line for both');
     assert.deepEqual(mid.texts, [WAR[3], ALLY[3], PASS[3]], 'written on the canvas of the words');
     assert.equal(lined(mid), 2);
-    // each line is asked of the picture's label pass about the middle of its land's Province — first without taking
-    // the place, then by the tag painter —: the first plate's top 22 screen px under that middle, the second under
-    // the first
+    // a land's words are asked of the picture's label pass about the middle of its land's Province — first as ONE
+    // block, without taking the place (all its lines or none), then each line by the tag painter —: the block's top
+    // 22 screen px under that middle, the second line under the first
     const places = mid.asked.filter(a => a.op === 'place').map(a => ({ at: [fix(a.a[0]), fix(a.a[1])], box: a.a[2], opts: a.a[3] }));
     const cinderLand = placePoint({ p: -1, q: 1 }), fourLand = placePoint({ p: 0, q: -1 }), C = [fix(cinderLand.x), fix(cinderLand.y)], F = [fix(fourLand.x), fix(fourLand.y)];
-    assert.deepEqual(places.map(p => [p.at, p.opts]), [[C, { solid: false, reach: 34 }], [C, { keep: true }], [C, { solid: false, reach: 34 }], [C, { keep: true }], [F, { solid: false, reach: 34 }], [F, { keep: true }]]);
-    assert.deepEqual([0, 2, 4].map(i => fix(places[i].box.y)), [fix(cinderLand.y + 22 * k), fix(cinderLand.y + (22 + 21.5 + 3) * k), fix(fourLand.y + 22 * k)]);
-    for (const i of [0, 2, 4]) assert.deepEqual(places[i + 1].box, places[i].box, 'the place asked is the place the tag painter takes');
+    assert.deepEqual(places.map(p => [p.at, p.opts]), [[C, { solid: false, reach: 34 }], [C, { keep: true }], [C, { keep: true }], [F, { solid: false, reach: 34 }], [F, { keep: true }]]);
+    assert.deepEqual(places.map(p => fix(p.box.y)), [fix(cinderLand.y + 22 * k), fix(cinderLand.y + 22 * k), fix(cinderLand.y + (22 + 21.5 + 3) * k), fix(fourLand.y + 22 * k), fix(fourLand.y + 22 * k)]);
+    assert.deepEqual([fix(places[0].box.h), fix(places[0].box.w), fix(places[0].box.x + places[0].box.w / 2)], [fix((2 * 21.5 + 3) * k), fix(Math.max(places[1].box.w, places[2].box.w)), fix(cinderLand.x)], 'the block holds both lines');
+    assert.deepEqual(places[4].box, places[3].box, 'one line: the place asked is the place the tag painter takes');
     // the world chart: the borders are drawn there, and nothing is said
     const chart = afar(w, 'world', 0.2);
     assert.deepEqual([words(chart), chart.texts, lined(chart)], [[], [], 2]);
@@ -2282,8 +2287,27 @@ test('from afar, at the middle distance, the page says in words what its marks a
     assert.deepEqual(told.drawn.filter(d => d.part === 'far:tag').map(d => [d.id, d.text]), [[id, nearLine]]);
     assert.ok(told.texts.includes(nearLine));
     assert.equal(words(told).length, 3, 'with the borders\' words');
+    // …its line is asked about the point its BADGE stands on (half a tile over the middle of the tile it left), and
+    // before any line is asked a place the badge's own box is taken in the pass: no word is laid on what the ground
+    // of this picture shows of the cast (living/afar.mjs farMarkBoxes)
+    const badge = { x: placePoint(FROM).x, y: placePoint(FROM).y - RADIUS * 0.5 }, ops = told.asked.map(a => a.op);
+    const sealAsk = told.asked.filter(a => a.op === 'place' && near(a.a[0], badge.x) && near(a.a[1], badge.y));
+    assert.deepEqual(sealAsk.map(a => a.a[3]), [{ solid: false, reach: 34 }, { keep: true }]);
+    const blocks = told.asked.filter(a => a.op === 'block').map(a => [fix(a.a[0]), fix(a.a[1]), fix(a.a[2].w * ZOOM)]);
+    assert.deepEqual(blocks, [[fix(badge.x), fix(badge.y), 20]], 'the badge: a box 20 px across, about the point it stands on');
+    assert.ok(ops.indexOf('block') < ops.indexOf('place'), 'taken before any place is asked');
+    // …and so is the map's own warning of an attack, which the map writes without its label pass: the ring round the
+    // threatened holding, with the words under it — from the map's own source (its `threats`, its words for one)
+    w.model.threats = [{ p: FROM.p, q: FROM.q, tile: 22, bell: 7 }];
+    w.model.threatLabel = t => `来襲の恐れ · ターン ${t.bell}`;
+    const warnedOf = afar(w, 'province', ZOOM), ring = placePoint({ p: FROM.p, q: FROM.q, tile: 22 }), r = Math.max(RADIUS * 1.3, 18 * k) * 1.12;
+    const taken = warnedOf.asked.filter(a => a.op === 'block').map(a => [fix(a.a[0]), fix(a.a[1]), fix(a.a[2].y), fix(a.a[2].h)]);
+    assert.deepEqual(taken, [[fix(badge.x), fix(badge.y), fix(badge.y - 10 * k), fix(20 * k)], [fix(ring.x), fix(ring.y), fix(ring.y - r), fix(r + r * 0.78 + 22 * k)]]);
+    delete w.model.threats; delete w.model.threatLabel;
+    assert.equal(afar(w, 'province', ZOOM).asked.filter(a => a.op === 'block').length, 1, 'no warning: its box is not taken');
+    // (on the world chart nothing is laid, and nothing is taken)
     const onChart = afar(w, 'world', 0.2);
-    assert.deepEqual([onChart.drawn.filter(d => d.part === 'far:tag'), onChart.drawn.filter(d => d.part === 'far:seal').map(d => d.id)], [[], [id]], 'the world chart keeps its mark, without words');
+    assert.deepEqual([onChart.drawn.filter(d => d.part === 'far:tag'), onChart.drawn.filter(d => d.part === 'far:seal').map(d => d.id), onChart.asked.filter(a => a.op === 'block' || a.op === 'place').length], [[], [id], 0], 'the world chart keeps its mark, without words');
   } finally { w.end(); }
   // `?borders=0`: no border is drawn, and none is said; the other ways to draw a border change nothing of what is said
   const none = staged('?borders=0');
@@ -2307,7 +2331,7 @@ test('from afar, at the middle distance, the page says in words what its marks a
   } finally { globalThis.console.warn = say; slip.end(); }
 });
 
-test('from afar the page marks where a fight was decided, of the records it holds: judged by what the viewer sees when the page first holds the clash\'s record — in the tile view too —, drawn on the ground at the picture\'s own zoom; near, nothing of it; a fight on a tile the viewer does not see changes nothing of the cast, of what is drawn or of what is painted; the records of the viewer\'s own marches are put away once a second; and a trace asks for one picture when the turn has changed', () => {
+test('from afar the page marks where a fight was decided, of the records it holds: judged by what the viewer sees when the page first holds the clash\'s record — in the tile view too —, drawn on the ground at the picture\'s own zoom; near, nothing of it; a fight on a tile the viewer does not see changes nothing of the cast, of what is drawn or of what is painted; the records of the viewer\'s own marches are put away once a second; and while the map shows a trace drawn of another turn\'s cast, a picture is asked for each second', () => {
   // (living/index.mjs keeps the memory, shows it the page's records with every making of the cast, calls the painter
   // and takes its look of a second: when, with what. The memory's rules are held by web-frontier-living-traces
   // .test.mjs; what the facts hand it, and the painter, by web-frontier-living-afar.test.mjs)
@@ -2375,6 +2399,23 @@ test('from afar the page marks where a fight was decided, of the records it hold
       assert.equal(v.picture().cast.filter(a => a.kind === 'trace').length, 0);
       level = then;
       assert.equal(traces(v.far('province', 0.38)).length, want, `level ${first} at the first look, in the tile view; then ${then}`);
+    } finally { v.end(); }
+  }
+  // (in those scenes the Province was the viewer's to read at the first look. A Province of which the viewer sees NO
+  // tile is not read — the map's survey says so —: its clash is not asked for and nothing is settled; when a tile of
+  // it comes into sight its record is asked for THEN, and judged by the sight of that look, as on a page opened at
+  // that moment. Until the independent check of 2026-11-24, the night, the first look settled "nothing" for good)
+  {
+    let level = 0;
+    const v = staged({ sight: () => level });
+    try {
+      v.model.survey.province = () => ({ max: level });
+      assert.deepEqual([traces(v.far('province', 0.38)).length, v.asked.length], [0, 0], 'not read: not asked for');
+      v.pass(250); v.picture(); v.pass(250);
+      assert.deepEqual([traces(v.far('province', 0.38)).length, v.asked.length], [0, 0], 'however often the page looks');
+      level = 3; v.pass(250);
+      assert.deepEqual(traces(v.far('province', 0.38)), [['trace:1,0,9', 0, false]]);
+      assert.deepEqual([...new Set(v.asked)], ['1,0']);
     } finally { v.end(); }
   }
   // a fight on a tile the viewer does not see — another nation's, and one of the viewer's own NATION that is not the
@@ -2492,16 +2533,26 @@ test('from afar the page marks where a fight was decided, of the records it hold
     assert.deepEqual(traces(stale.far('province', 0.38)), [['trace:1,0,9', 1, false]]);
   } finally { stale.end(); }
   // another viewer of the page — its wallet changes, the Provinces it holds stay —: what the former viewer was shown
-  // is not shown to this one, who sees nothing there
+  // is not shown to this one, who sees nothing there. And nothing is settled for it while the page does not know
+  // what THIS viewer sees (the page empties the viewer's own record at the change, and reads the new one after):
+  // once it does, the Province's last clash is judged for this viewer, by its own sight
   let level = 3;
   const turned = staged({ sight: () => level });
   try {
+    turned.model.survey.province = () => ({ max: level });
     turned.fs.wallet = { address: 'wallet-A' };
     assert.equal(traces(turned.far('province', 0.38)).length, 1);
     turned.fs.wallet = { address: 'wallet-B' }; level = 0;
     turned.pass(250);
     const after = turned.far('province', 0.38);
     assert.deepEqual([traces(after), after.cast.filter(a => a.kind === 'trace').length, after.ground.inked.length], [[], 0, 0]);
+    turned.pass(250); turned.picture(); turned.pass(250);
+    assert.equal(traces(turned.far('province', 0.38)).length, 0);
+    level = 3; turned.pass(250);
+    assert.deepEqual(traces(turned.far('province', 0.38)), [['trace:1,0,9', 0, false]], 'the new viewer\'s record has come: judged for it');
+    // (back to the first wallet: judged anew for it, too — nothing of the earlier judgement is kept)
+    turned.fs.wallet = { address: 'wallet-A' }; level = 0; turned.pass(250);
+    assert.equal(traces(turned.far('province', 0.38)).length, 0);
   } finally { turned.end(); }
   // a map without its art gives no reader of a clash: no trace is made of the Provinces' own records, and nothing fails
   const bare = staged();

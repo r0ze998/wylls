@@ -34,7 +34,8 @@ import { placePoint } from '../../permutation-server/web/frontier/map/opening.mj
 import { FACTION_DARK } from '../../permutation-server/web/frontier/people/avatar.mjs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
-import { FAR_WORDS, FLAG, FLAG_ROWS, TRACE, farFlags, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
+import { paintCartArt } from '../../permutation-server/web/frontier/map/structures.mjs';
+import { AFAR, FAR_WORDS, FLAG, FLAG_ROWS, MARCH_AFAR, TRACE, farFlags, farMarkBoxes, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn, warningBoxes } from '../../permutation-server/web/frontier/living/afar.mjs';
 import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, onBoard, teethAt, teethOf, twoFit } from '../../permutation-server/web/frontier/living/borders.mjs';
 import * as rules from '../../permutation-server/web/frontier/living/farflags.mjs';
 import { SEEN_MAX_AGE, marchRecords, markFound, readFacts, viewerOf } from '../../permutation-server/web/frontier/living/facts.mjs';
@@ -588,7 +589,7 @@ test('a Province record tells of now for as long as the page has held it no long
   assert.deepEqual(readFacts(bare.fs, bare.model).standing, []);
 });
 
-test('a host of the viewer\'s own that marched on while the page read nothing: the old record of the Province it left does not take its flag — the board is asked again of the records that are not old, and the host stands where a fresh one has it; one that no fresh record has stands nowhere', () => {
+test('a host of the viewer\'s own that marched on while the page read nothing: the old record of the Province it left does not take its flag — the rosters that are not old are read again, and the host stands where a fresh one has it; one that no fresh record has stands nowhere', () => {
   // (rows as the board itself makes them — map/board.mjs ownHostRows —, of a village of the viewer's own and real host numbers)
   const HOLD = { p: 2, q: 0, site: 0, gen: 0, tile: 30, transit: [] }, H = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 1 }), G = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 2 });
   const own = (id, tile, more = {}) => ({ id, state: 1, tile, faction: 0, unit: 0, troops: 600000, staminaValue: 120, staminaBell: 0, readyBell: 0, fromBell: 0, pendOp: 0, ...more });
@@ -680,6 +681,42 @@ test('the row asked again is the fresh record\'s in all it says — its place in
   for (const k of ['3,0', '4,0']) z.fs.provinces.get(k).province.entries = [];
   z.fs.marches = [{ entry: { host: String(H) }, transit: null, facts: { pipeline: 'open' } }];
   assert.deepEqual(ownHostRows({ ...z.fs, nowBell: BELL }).filter(r => r.id === String(H)).map(r => [!!r.road, r.troops]), [[true, 600]]);
+
+  // every field of the row read again that the far views use is the fresh record's own — three hosts that tell them
+  // apart, each moved on from the old record of (3, 0) to the fresh one of (4, 0): a Scout, tired (it can be ordered
+  // all the same: its kind says so); a rested host that is at rest until a later turn (it cannot); and a host that
+  // stands abroad on a tile with the NUMBER of its village's tile (it is not at home)
+  const S = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 4 }), R = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 5 }), A = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 6 });
+  const three = ({ old = true } = {}) => {
+    const v = page();
+    v.fs.holdings = [HOLD];
+    const put = (p, q, entries) => v.fs.provinces.set(`${p},${q}`, { bell: BELL, province: { p, q, entries, sites: Array(12).fill(-1) } });
+    if (old) { put(3, 0, [own(S, 1), own(R, 2), own(A, 3)]); readFacts(v.fs, v.model); }
+    v.clock.now = (BELL + 2) * BELL_SECS + 5;
+    put(4, 0, [own(S, 13, { unit: 6, staminaValue: 10, staminaBell: BELL }), own(R, 14, { readyBell: BELL + 5 }), own(A, HOLD.tile)]);
+    v.model.survey.board.hosts = ownHostRows({ ...v.fs, nowBell: BELL });
+    return v;
+  };
+  const moved = three();
+  assert.deepEqual(moved.model.survey.board.hosts.map(h => [h.id, h.p, h.tile]), [[String(S), 3, 1], [String(R), 3, 2], [String(A), 3, 3]], 'the board\'s rows are the old record\'s');
+  const rows = list(moved);
+  assert.deepEqual(rows, [
+    [String(S), 4, 0, 13, true, 600, 10, true, false, false, 0],        // a Scout: the pip, tired as it is
+    [String(R), 4, 0, 14, true, 600, 120, false, false, false, 1],      // rested, and at rest until a later turn: no pip
+    [String(A), 4, 0, HOLD.tile, true, 600, 120, true, false, false, 2], // on tile 30 of ANOTHER Province: not at home
+  ]);
+  assert.deepEqual(list(three({ old: false })), rows, 'as the board itself makes them of the fresh record');
+  // …and of every village of the viewer's: a host of a second village that moved on is read again like one of the first
+  const HOLD2 = { p: 6, q: 0, site: 1, gen: 0, tile: 8, transit: [] }, W = hostId({ p: 6, q: 0, site: 1, gen: 0, seq: 1 });
+  const second = page();
+  second.fs.holdings = [HOLD, HOLD2];
+  const put2 = (p, q, entries) => second.fs.provinces.set(`${p},${q}`, { bell: BELL, province: { p, q, entries, sites: Array(12).fill(-1) } });
+  put2(7, 0, [own(W, 3)]); readFacts(second.fs, second.model);
+  second.clock.now = (BELL + 2) * BELL_SECS + 5;
+  put2(8, 0, [own(W, 5, { troops: 450000 })]);
+  second.model.survey.board.hosts = ownHostRows({ ...second.fs, nowBell: BELL });
+  assert.deepEqual(second.model.survey.board.hosts.map(h => [h.id, h.p, h.tile]), [[String(W), 7, 3]]);
+  assert.deepEqual(readFacts(second.fs, second.model).standing.map(h => [h.id, h.p, h.q, h.tile, h.own, h.troops]), [[String(W), 8, 0, 5, true, 450]]);
 });
 
 test('a host the public log says has set out no longer stands on the tile it left, whatever its roster still says — whoever holds its village; and it stands where it arrived', () => {
@@ -1096,6 +1133,9 @@ test('what the page\'s memory of fights is shown: the Provinces the page holds, 
   assert.equal(o.marches.rows[0].inputs, inputs, 'the record itself');
   assert.deepEqual(o.marches, marchRecords(x.fs));
   assert.deepEqual([marchRecords(null), marchRecords({}), marchRecords({ marches: null, marchesRead: null })], [{ world: undefined, viewer: null, rows: [] }, { world: undefined, viewer: null, rows: [] }, { world: undefined, viewer: null, rows: [] }]);
+  // (whom the list was read FOR is the list's own mark — not who looks now: a list still held from the former
+  // viewer of the page is the former viewer's, and the memory does not read it for this one)
+  assert.deepEqual([marchRecords({ marches: [], marchesRead: { world: 'W', viewer: 'wallet-1' }, wallet: { address: 'wallet-2' } }).viewer, marchRecords({ marches: [], marchesRead: { world: 'W' }, wallet: { address: 'wallet-2' } }).viewer], ['wallet-1', null]);
   // who looks: the page's own mark of its viewer — the NFT played, else the wallet; nobody: null (another viewer of
   // the page empties the memory: the page keeps its Provinces when its wallet changes)
   assert.equal(o.viewer, 'wallet-1');
@@ -1318,9 +1358,13 @@ test('a trace is painted on the ground of its tile: two crossed blades, pale und
 /** Where the words of a plate are written (world px): a plate whose top is `top` under (or over) `c`, in row `row` of a stack. The numbers are the tag painter's, written out: a plate is 11.5 + 10 px high, its words half a px under its middle, a px and a half right of it. */
 const wordsAt = (c, top, k, row = 0) => ({ x: fix(c.x + 1.5 * k), y: fix(c.y + (top + row * (21.5 + 3) + 10.75 + 0.5) * k) });
 const hitsBox = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** How wide a letter is in the face `font`, on a canvas made by `faced()`: a number that differs with every face, weight and size — as a real canvas's widths do. */
+const letterIn = font => 4 + [...String(font)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 100;
+/** A recording canvas on which a text's width depends on the face it is measured in. */
+const faced = () => { const r = recorder(); return new Proxy(r, { get: (t, key) => (key === 'measureText' ? s => ({ width: String(s).length * letterIn(t.font) }) : t[key]), set: (t, key, v) => { t[key] = v; return true; } }); };
 
 test('the far words\' numbers are written out here, a far line yields as far as a line of the tile view, and a plate is measured in the face the map\'s tag painter writes in', () => {
-  assert.deepEqual({ ...FAR_WORDS }, { size: 11.5, reach: 34, under: 22, stack: 3, margin: 80, tries: 3, seal: 13, cart: 22 });
+  assert.deepEqual({ ...FAR_WORDS }, { size: 11.5, reach: 34, under: 22, stack: 3, margin: 80, tries: 3, quiet: 0.78, seal: 13, cart: 22 });
   assert.ok(Object.isFrozen(FAR_WORDS));
   assert.equal(SEAL_TAGS, 3);
   const index = sourceOf('permutation-server/web/frontier/living/index.mjs');
@@ -1334,11 +1378,15 @@ test('the far words\' numbers are written out here, a far line yields as far as 
   assert.equal(face('permutation-server/web/frontier/living/index.mjs', 'TAG_FONT'), serif);
   // …and the plate asked of a pass is the plate the tag painter then makes — its size is measured the same way
   const zoom = 0.4, k = 1 / zoom, asked = [], g = recorder();
-  const pass = { place: (ax, ay, box, opts) => { asked.push({ box: { ...box }, opts: { ...opts } }); return { dx: 0, dy: 0 }; }, block: () => null };
+  const pass = { place: (ax, ay, box, opts) => { asked.push({ at: [fix(ax), fix(ay)], box: { ...box }, opts: { ...opts } }); return { dx: 0, dy: 0 }; }, block: () => null };
   const seal = { id: 'seal:9', kind: 'seal', own: false, faction: 2, place: AT(20), troops: 900000, arriveBell: BELL + 2, due: false };
   assert.equal(paintFarWords(g, [seal], { zoom, lod: 'province', pass }), 1);
   assert.equal(asked.length, 2, 'asked once without taking the place, then by the tag painter');
   assert.deepEqual(asked.map(a => a.opts), [{ solid: false, reach: 34 }, { keep: true }]);
+  // (the point of the board a departure's line belongs to is the point its BADGE stands on — half a tile over the
+  // middle of the tile —, both times: on a tilted board the line stands upright about that point)
+  const badge20 = placePoint(AT(20));
+  assert.deepEqual(asked.map(a => a.at), [[fix(badge20.x), fix(badge20.y - RADIUS * 0.5)], [fix(badge20.x), fix(badge20.y - RADIUS * 0.5)]]);
   assert.deepEqual(asked[1].box, asked[0].box);
   assert.deepEqual(plates(g), [asked[0].box]);
   const text = 'シンダー 900 出発 · ターン 44 に到着 · 行き先は封印中';
@@ -1346,7 +1394,6 @@ test('the far words\' numbers are written out here, a far line yields as far as 
   assert.ok(g.calls.filter(c => c.op === 'fillText').every(c => c.font === `600 ${11.5 * k}px ${serif}`));
   // (a canvas on which a text's width depends on the face it is measured in, as a real one's does: the plate asked
   // is still the plate made — the words are measured in the very face, weight and size they are then written in)
-  const faced = () => { const r = recorder(); return new Proxy(r, { get: (t, key) => (key === 'measureText' ? s => ({ width: String(s).length * (4 + [...String(t.font)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 100) }) : t[key]), set: (t, key, v) => { t[key] = v; return true; } }); };
   for (const line of [seal, { id: 'cart:a', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 300, 0, 0], hexes: ROAD, k: 0, f: 0.5, arriveBell: BELL + 2, to: null }, borderActor(2, 0, 0, ['2,0'])]) {
     const gf = faced(), probes = [];
     const logging = { place: (ax, ay, box, opts) => { probes.push({ ...box }); return { dx: 0, dy: 0 }; }, block: () => null };
@@ -1360,27 +1407,48 @@ test('the far words\' numbers are written out here, a far line yields as far as 
   assert.deepEqual(gm.calls.filter(c => c.op === 'fillText').map(c => c.font), [`600 ${11.5 * k}px ${serif}`]);
 });
 
-test('at the middle distance another nation\'s departure is said in the tile view\'s own line, over its badge — of the three nearest the picture\'s middle —; one whose turn has come says that it waits to be opened; and no word of one on the world chart', () => {
+test('at the middle distance another nation\'s departure is said in the tile view\'s own line, over its badge — of the three nearest the picture\'s middle among those in the picture —; one whose turn has come says that it waits to be opened; and no word of one on the world chart', () => {
   const zoom = 0.4, k = 1 / zoom;
   const cast = castOf({ ...base, departures: [leaving(901, 20, 900, BELL + 2), leaving(902, 7, 300, BELL + 1), leaving(903, 44, 1200, BELL + 3), leaving(904, 9, 500, BELL + 2)], due: [leaving(905, 30, 700, BELL)] });
   const seals = cast.filter(a => a.kind === 'seal');
   assert.deepEqual(seals.map(a => [a.id, a.due]), [['seal:901', false], ['seal:902', false], ['seal:903', false], ['seal:904', false], ['seal:905', true]]);
-  // the picture's middle on tile 20: by the board's own geometry the three nearest are tile 20, tile 30, tile 7
-  const view = placePoint(AT(20)), off = a => { const p = placePoint(a.place); return Math.hypot(p.x - view.x, p.y - view.y); };
-  assert.deepEqual([...seals].sort((a, b) => off(a) - off(b)).map(a => a.place.tile), [20, 30, 7, 44, 9]);
+  // the picture's middle on tile 20: by the board's own geometry the badges nearest it — a badge stands half a tile
+  // over the middle of the tile its host left — are those of tile 20, tile 7, tile 30
+  const view = placePoint(AT(20)), off = a => { const p = placePoint(a.place); return Math.hypot(p.x - view.x, p.y - RADIUS * 0.5 - view.y); };
+  assert.deepEqual([...seals].sort((a, b) => off(a) - off(b)).map(a => a.place.tile), [20, 7, 30, 9, 44]);
   const g = recorder(), drawn = [];
   assert.equal(paintFarWords(g, cast, { zoom, lod: 'province', drawn, seen: flat(view, zoom), size: PIC }), 3);
-  const lines = ['シンダー 900 出発 · ターン 44 に到着 · 行き先は封印中', 'シンダー 700 · どこかに到着 · 開封待ち', 'シンダー 300 出発 · ターン 43 に到着 · 行き先は封印中'];
-  // (over its badge: the badge stands half a tile over the middle of the tile the host left; the plate's foot 13 px over the badge's middle)
+  const lines = ['シンダー 900 出発 · ターン 44 に到着 · 行き先は封印中', 'シンダー 300 出発 · ターン 43 に到着 · 行き先は封印中', 'シンダー 700 · どこかに到着 · 開封待ち'];
+  // (over its badge: the plate's foot 13 px over the badge's middle)
   const over = tile => { const p = placePoint(AT(tile)); return wordsAt({ x: p.x, y: p.y - RADIUS * 0.5 }, -(13 + 21.5), k); };
-  assert.deepEqual(texts(g), [{ text: lines[0], ...over(20) }, { text: lines[1], ...over(30) }, { text: lines[2], ...over(7) }]);
-  assert.deepEqual(drawn, [{ id: 'seal:901', part: 'far:tag', text: lines[0] }, { id: 'seal:905', part: 'far:tag', text: lines[1] }, { id: 'seal:902', part: 'far:tag', text: lines[2] }]);
+  assert.deepEqual(texts(g), [{ text: lines[0], ...over(20) }, { text: lines[1], ...over(7) }, { text: lines[2], ...over(30) }]);
+  assert.deepEqual(drawn, [{ id: 'seal:901', part: 'far:tag', text: lines[0] }, { id: 'seal:902', part: 'far:tag', text: lines[1] }, { id: 'seal:905', part: 'far:tag', text: lines[2] }]);
+  // only those whose badge is IN the picture are among the three: a picture whose left side cuts through the
+  // Province — tiles 30 and 44 in it, the nearer three of all (20, 7, 9) out of it — says those two, each slid in
+  // from the side so far that its plate is whole (a plate the picture would cut is no line), and still over its badge
+  const cut = { x: view.x + PIC.w / 2 / zoom + 50, y: view.y }, cutSeen = flat(cut, zoom), gc = recorder(), dc = [];
+  assert.deepEqual(seals.map(a => { const p = placePoint(a.place), s = cutSeen(p.x, p.y - RADIUS * 0.5); return s.x >= 0 && s.x <= PIC.w; }), [false, false, true, false, true]);
+  paintFarWords(gc, cast, { zoom, lod: 'province', drawn: dc, pass: createLabelPass({ zoom, screen: cutSeen, bounds: PIC }), seen: cutSeen, size: PIC });
+  assert.deepEqual(dc.map(d => d.id), ['seal:903', 'seal:905']);
+  for (const [i, tile] of [[0, 44], [1, 30]]) {
+    const p = placePoint(AT(tile)), badge = cutSeen(p.x, p.y - RADIUS * 0.5), box = plates(gc)[i], s = cutSeen(box.x, box.y);
+    assert.ok(s.x >= 0 && s.x + box.w * zoom <= PIC.w, `tile ${tile}: its plate is whole in the picture`);
+    assert.ok(s.x <= badge.x && badge.x <= s.x + box.w * zoom && fix(s.y + box.h * zoom) === fix(badge.y - 13), `tile ${tile}: over its badge, at its own height`);
+  }
+  // (with no pass nothing slides a plate in: one the picture's side would cut is left out)
+  const bare = []; paintFarWords(recorder(), cast, { zoom, lod: 'province', drawn: bare, seen: cutSeen, size: PIC });
+  assert.deepEqual(bare, []);
   // each is the tile view's own line of that seal (living/paint.mjs), and its numbers are the record's
   for (const d of drawn) assert.equal(d.text, sealText(seals.find(a => a.id === d.id)), d.id);
   assert.equal(g.depth(), 0);
   // the picture's middle elsewhere: another three
   const far9 = []; paintFarWords(recorder(), cast, { zoom, lod: 'province', drawn: far9, seen: flat(placePoint(AT(9)), zoom), size: PIC });
   assert.deepEqual(far9.map(d => d.id), ['seal:904', 'seal:902', 'seal:905']);
+  // (a departure the picture cannot place — `seen` has no answer for its badge's point — is not among the three: it
+  // takes no line from one that can be placed. Here the nearest of all cannot be: the next three are said)
+  const badge20 = placePoint(AT(20)), unplaced = (x, y) => (Math.abs(x - badge20.x) < 1e-6 && Math.abs(y - (badge20.y - RADIUS * 0.5)) < 1e-6 ? null : flat(view, zoom)(x, y));
+  const placed = []; paintFarWords(recorder(), cast, { zoom, lod: 'province', drawn: placed, seen: unplaced, size: PIC });
+  assert.deepEqual(placed.map(d => d.id), ['seal:902', 'seal:905', 'seal:904']);
   // (two as near as each other: the one that arrives sooner first, then by its name — the tile view's own rule)
   const twins = [{ ...seals[0], id: 'seal:b', arriveBell: BELL + 2 }, { ...seals[0], id: 'seal:a', arriveBell: BELL + 2 }, { ...seals[0], id: 'seal:c', arriveBell: BELL + 1 }, { ...seals[0], id: 'seal:d', arriveBell: BELL + 3 }], order = [];
   paintFarWords(recorder(), twins, { zoom, lod: 'province', drawn: order, seen: flat(view, zoom), size: PIC });
@@ -1419,7 +1487,7 @@ test('a caravan of the viewer\'s own is said in the tile view\'s line of it, ove
   assert.equal(paintFarWords(recorder(), [own], { zoom: 0.2, lod: 'world' }), 0);
 });
 
-test('a border is said in words under the middle of a Province of its land — the one nearest the picture\'s middle —: one line where the two nations have declared the same, two where they differ, each marked in the colour its line on the ground is drawn in; only of a border the picture has drawn, and only of a land in the picture', () => {
+test('a border is said in words under the middle of a Province of its land — the one nearest the picture\'s middle —: one line where the two nations have declared the same, two where they differ, each marked in the bright colour of the nation whose stance it says; quieter where each lets the other pass; only of a border the picture has drawn, and only of a land in the picture', () => {
   const zoom = 0.4, k = 1 / zoom, land = ['2,0', '3,0', '5,0'];
   const A = placePoint({ p: 2, q: 0 }), B = placePoint({ p: 3, q: 0 });
   const words = (cast, view, more = {}) => { const g = recorder(), drawn = []; const n = paintFarWords(g, cast, { zoom, lod: 'province', drawn, seen: flat(view, zoom), size: PIC, faction: 0, borders: new Set(cast.filter(a => a.kind === 'border').map(a => a.id)), ...more }); return { g, drawn, n }; };
@@ -1428,9 +1496,20 @@ test('a border is said in words under the middle of a Province of its land — t
   assert.equal(war.n, 1);
   assert.deepEqual(texts(war.g), [{ text: 'シンダー ↔ あなたの国: 戦争', ...wordsAt(B, 22, k) }]);
   assert.deepEqual(plates(war.g).map(p => [fix(p.x + p.w / 2), fix(p.y), fix(p.h)]), [[fix(B.x), fix(B.y + 22 * k), fix(21.5 * k)]]);
+  // (marked in that nation's own bright colour — of its land and its flags —: the hue of its line on the ground, which
+  // is drawn in the nation's dark shade, not that colour itself)
   assert.deepEqual(accents(war.g), [FACTION_COLORS[2]], 'marked in that nation\'s colour');
+  assert.notEqual(FACTION_COLORS[2], FACTION_DARK[2]);
   assert.deepEqual(war.drawn, [{ id: 'border:2', part: 'far:words', of: 'both', by: 2, text: 'シンダー ↔ あなたの国: 戦争' }]);
   assert.equal(war.g.depth(), 0);
+  // how clear a land's words are written: war and alliance whole; where each lets the other pass — the quiet case of
+  // the borders, one dotted line — quieter (0.78); two lines (the stances differ) whole, also when one of them is passage
+  const clearOf = shot => [...new Set(shot.g.calls.filter(c => ['fill', 'stroke', 'fillRect', 'fillText'].includes(c.op)).map(c => c.alpha))];
+  assert.deepEqual([[0, 0], [2, 2], [1, 1], [0, 1], [1, 2]].map(([theirs, ours]) => clearOf(words([borderActor(2, theirs, ours, land)], B))), [[1], [1], [0.78], [1], [1]]);
+  // (the opacity is given back: what is painted after a quiet land's words is whole)
+  const after = recorder(); after.globalAlpha = 1;
+  paintFarWords(after, [borderActor(2, 1, 1, land)], { zoom, lod: 'province', seen: flat(B, zoom), size: PIC, faction: 0, borders: new Set(['border:2']) });
+  assert.equal(after.globalAlpha, 1);
   // the same land, the picture's middle beside Province (2, 0): the words are under THAT Province's middle
   assert.deepEqual(texts(words([borderActor(2, 0, 0, land)], { x: A.x + 30, y: A.y - 20 }).g), [{ text: 'シンダー ↔ あなたの国: 戦争', ...wordsAt(A, 22, k) }]);
   // the other two stances, both ways
@@ -1453,16 +1532,21 @@ test('a border is said in words under the middle of a Province of its land — t
   assert.deepEqual([side(PIC.w - 79), side(PIC.w - 81), side(79), side(81), side(PIC.w + 5)], [0, 1, 0, 1, 0]);
   // only of a border this picture has drawn on the ground
   assert.equal(words([borderActor(2, 0, 0, land), borderActor(4, 1, 1, ['2,0'])], B, { borders: new Set(['border:4']) }).drawn.map(d => d.id).join(), 'border:4');
-  for (const none of [{ borders: new Set() }, { borders: null }, { seen: null }, { size: null }, { size: { w: 0, h: 800 } }, { lod: 'world' }]) {
-    const quiet = words([borderActor(2, 0, 0, land)], B, none);
-    assert.deepEqual([quiet.n, quiet.g.calls.length], [0, 0], JSON.stringify(Object.keys(none)));
+  // …and only where the caller says how the picture shows the world; at no distance but the middle one — the painter
+  // itself lays nothing for the tile view or the world chart, whoever calls it —; nothing of it is a slip to be told of
+  for (const none of [{ borders: new Set() }, { borders: null }, { seen: null }, { size: null }, { size: { w: 0, h: 800 } }, { lod: 'world' }, { lod: 'tile' }, { lod: 'region' }]) {
+    const said = [], quiet = words([borderActor(2, 0, 0, land)], B, { ...none, warn: e => said.push(e) });
+    assert.deepEqual([quiet.n, quiet.g.calls.length, said.length], [0, 0, 0], JSON.stringify(Object.keys(none)));
   }
+  // a land's words are laid once: under the first of its Provinces that has room, and under no other
+  assert.equal(words([borderActor(2, 0, 1, land)], B).n, 2, 'two lines, at one Province');
+  assert.equal(plates(words([borderActor(2, 0, 0, land)], B).g).length, 1);
   // a border that cannot be said — its land no list, made by hand — is left out and told of; the others are said
   const told = [], slip = words([{ ...borderActor(2, 0, 0), land: 5 }, borderActor(4, 1, 1, ['3,0'])], B, { warn: e => told.push(e), borders: new Set(['border:2', 'border:4']) });
   assert.deepEqual([slip.drawn.map(d => d.id), told.length, slip.g.depth()], [['border:4'], 1, 0]);
 });
 
-test('every far line but the march\'s yields: it is laid only where a place near enough is free of the other labels — a flag, the map\'s own words, the HUD —; a land\'s words go to the next Province of it that has room, of three; a line that had to stand aside is a plate and nothing else', () => {
+test('every far line but the march\'s yields: it is laid only where a place near enough is free of what the frame\'s pass holds — a flag, a box taken in it, the HUD —; a land\'s words go to the next Province of it that has room, of three; a line that had to stand aside is a plate and nothing else; a plate the picture would cut is no line', () => {
   const zoom = 0.4, k = 1 / zoom;
   const [A, B, C, D] = [2, 3, 4, 5].map(p => placePoint({ p, q: 0 })), view = B, seen = flat(view, zoom);
   const passOf = (nogo = []) => createLabelPass({ nogo, zoom, screen: seen, bounds: PIC });
@@ -1542,14 +1626,41 @@ test('every far line but the march\'s yields: it is laid only where a place near
   assert.ok(hitsBox(onScreen(sealPlate), onScreen({ x: B.x - sealPlate.w / 2, y: B.y + 22 * k, w: sealPlate.w, h: 21.5 * k })), '(it lies on the place the land\'s words are asked at)');
   assert.ok(!hitsBox(onScreen(sealPlate), onScreen(wordsPlate)) && fix(wordsPlate.y) !== fix(B.y + 22 * k), 'the land\'s words stand aside');
 
-  // a line whose plate would have to be slid in from the picture's side by more than its reach is left out (a
-  // departure seen at the very side of the picture): the pass slides a label in however far, and a line that far
-  // from its badge would name nothing
-  const atSide = px => { const v = { x: from.x - (px - PIC.w / 2) / zoom, y: from.y }, s = flat(v, zoom), g = recorder(), d = []; paintFarWords(g, [seal], { zoom, lod: 'province', drawn: d, pass: createLabelPass({ zoom, screen: s, bounds: PIC }), seen: s, size: PIC }); return d.length; };
-  assert.deepEqual([atSide(20), atSide(600), atSide(PIC.w - 20)], [0, 1, 0]);
+  // at the picture's sides: a departure seen at the very side has its line all the same — the pass slides the plate
+  // in, whole, and it still stands over its badge: how far the side made it slide is not "standing aside" (for a
+  // while such a line was left out: a departure within some 170 px of either side had none) —; one whose badge is
+  // out of the picture has none; and near the top, where its plate would be cut, it has none either
+  const at = (px, py = PIC.h / 2) => {
+    const v = { x: from.x - (px - PIC.w / 2) / zoom, y: from.y - (py - PIC.h / 2) / zoom }, s = flat(v, zoom), g = recorder(), d = [];
+    paintFarWords(g, [seal], { zoom, lod: 'province', drawn: d, pass: createLabelPass({ zoom, screen: s, bounds: PIC }), seen: s, size: PIC });
+    const box = plates(g)[0] ?? null, c = box ? s(box.x, box.y) : null;
+    return { n: d.length, left: c ? fix(c.x) : null, right: c ? fix(c.x + box.w * zoom) : null, top: c ? fix(c.y) : null, foot: c ? fix(c.y + box.h * zoom) : null };
+  };
+  const wide = (sealText(seal).length * 7 + 22 * k) * zoom;
+  assert.ok(wide / 2 > 20 + 34, 'at 20 px from the side the plate must slide farther than a line may stand aside');
+  for (const px of [20, 600, PIC.w - 20]) {
+    const laid = at(px);
+    assert.equal(laid.n, 1, `the badge ${px} px from the left side`);
+    assert.ok(laid.left >= 0 && laid.right <= PIC.w && laid.left <= px && px <= laid.right, `${px}: whole in the picture, and over its badge`);
+    assert.equal(laid.foot, fix(PIC.h / 2 - 13), `${px}: at its own height over the badge`);
+  }
+  assert.deepEqual([at(-10).n, at(PIC.w + 10).n, at(600, -10).n, at(600, PIC.h + 10).n], [0, 0, 0, 0], 'the badge out of the picture: no line');
+  // (the plate is 21.5 px high, its foot 13 px over the badge: a badge less than 34.5 px under the picture's top has no line)
+  assert.deepEqual([at(600, 20).n, at(600, 34).n, at(600, 35).n, at(600, 60).n], [0, 0, 1, 1]);
+  assert.equal(at(600, 35).top, 0.5);
+  // (…a plate the picture would cut is no line at ANY of its sides. With no pass nothing slides a plate in: a badge
+  // 20 px from the right side, or from the left, has no line — its plate would be cut there)
+  const unslid = px => { const v = { x: from.x - (px - PIC.w / 2) / zoom, y: from.y }, d = []; paintFarWords(recorder(), [seal], { zoom, lod: 'province', drawn: d, seen: flat(v, zoom), size: PIC }); return d.length; };
+  assert.deepEqual([unslid(20), unslid(600), unslid(PIC.w - 20)], [0, 1, 0]);
+  // (and at the foot: a land's two lines that a pass moves down — 30 px, within their reach — out through the
+  // picture's foot are not laid; moved as far where there is room under them, they are. The Province's middle is
+  // 81 px over the foot of the picture in the one, 200 px in the other: the block of two lines ends 68 px under it)
+  const down = { place: (ax, ay, box, opts = {}) => (opts.keep ? { dx: 0, dy: 0 } : { dx: 0, dy: 30 * k }), block: () => null };
+  const footed = over => { const v = { x: B.x, y: B.y - (PIC.h / 2 - over) / zoom }, d = []; paintFarWords(recorder(), [borderActor(2, 0, 1, ['3,0'])], { zoom, lod: 'province', drawn: d, pass: down, seen: flat(v, zoom), size: PIC, faction: 0, borders: new Set(['border:2']) }); return d.length; };
+  assert.deepEqual([footed(81), footed(200)], [0, 2]);
 
-  // a border's second line stands under its first where the first had to stand aside: something beside the first
-  // row alone (the second row's place is clear of it) — the two plates still share a middle
+  // a border's two lines are one block: where something beside the first row makes them stand aside (the second
+  // row's own place is clear of it), BOTH stand aside — the second still under the first, the two sharing a middle
   const pair = borderActor(2, 0, 1, ['3,0']), rowTop = 22, rowH = 21.5;
   const beside = passOf(), w0 = 'シンダー → あなたの国: 戦争'.length * 7 + 22 * k;
   // (a box that covers the first row's left end, and ends before the second row begins)
@@ -1560,14 +1671,54 @@ test('every far line but the march\'s yields: it is laid only where a place near
   assert.equal(fix(both[0].y), fix(B.y + rowTop * k), '…in its own row');
   assert.equal(fix(both[1].x + both[1].w / 2), fix(both[0].x + both[0].w / 2), 'the second row under the first');
   assert.equal(fix(both[1].y), fix(both[0].y + (rowH + 3) * k), '…three px under it');
+  assert.ok(both.every(b => !hitsBox(onScreen(b), beside.taken[0])), 'neither lies on what was in the way');
+  // …and both or NEITHER: with room near for ONE row and none for two (something wide lies under the place: one
+  // row can stand a little higher, clear of it; two rows would have to stand farther than a line may), the land has
+  // no words under that Province — its first line alone would say what one nation has declared and nothing of the
+  // other. With another Province of the land in the picture: there
+  const under2 = () => { const pass = passOf(); pass.block(B.x, B.y, { x: B.x - 120 * k, y: B.y + (rowTop + 16) * k, w: 240 * k, h: 90 * k }); return pass; };
+  assert.equal(run([borderActor(2, 0, 0, ['3,0'])], under2()).n, 1, '(one line has room there)');
+  const neither = run([pair], under2());
+  assert.deepEqual([neither.n, neither.drawn, plates(neither.g).length], [0, [], 0], 'no half of a border\'s words');
+  const elsewhere = run([borderActor(2, 0, 1, ['3,0', '2,0'])], under2());
+  assert.deepEqual(texts(elsewhere.g), [{ text: 'シンダー → あなたの国: 戦争', ...wordsAt(A, 22, k, 0) }, { text: 'あなたの国 → シンダー: 通行を許す', ...wordsAt(A, 22, k, 1) }]);
+  // (the place taken in the pass is each row's own plate — a later label keeps clear of both)
+  const taken2 = passOf(), laid2 = run([pair], taken2);
+  assert.deepEqual(taken2.taken.map(b => [fix(b.x), fix(b.y), fix(b.w), fix(b.h)]), plates(laid2.g).map(onScreen).map(b => [fix(b.x), fix(b.y), fix(b.w), fix(b.h)]));
+  // (the block is as wide as its WIDEST row. The second row of this pair is the wider: something just right of the
+  // first row's end, where only the second row reaches, makes the BLOCK stand aside — both rows, still sharing a
+  // middle, neither on what was in the way)
+  const w1 = 'あなたの国 → シンダー: 通行を許す'.length * 7 + 22 * k;
+  assert.ok(w1 * zoom - w0 * zoom > 2 * 2.4, 'the second row is the wider by more than the pass keeps between two boxes, twice');
+  const rightOf = passOf(), edge = px(B).x + (w0 * zoom) / 2 + 2.4;   // (2 px is the room the pass keeps between a line and a taken box)
+  assert.ok(edge < px(B).x + (w1 * zoom) / 2);
+  const post = rightOf.block(B.x, B.y, { x: B.x + (edge - px(B).x) * k, y: B.y + rowTop * k, w: 30 * k, h: (2 * rowH + 3) * k });
+  const widest = run([pair], rightOf), rows = plates(widest.g);
+  assert.equal(widest.n, 2);
+  assert.ok(rows.every(b => !hitsBox(onScreen(b), post)), 'neither row lies on it');
+  assert.equal(fix(rows[1].x + rows[1].w / 2), fix(rows[0].x + rows[0].w / 2), 'the rows share a middle');
+  assert.equal(fix(rows[1].y), fix(rows[0].y + (rowH + 3) * k), 'the second three px under the first');
+  assert.ok(fix(rows[0].x + rows[0].w / 2) !== fix(B.x) || fix(rows[0].y) !== fix(B.y + rowTop * k), 'the block stood aside');
+  // (…and where the block is moved UP — something lies under the SECOND row's place alone —, both rows are laid
+  // that much higher: the first is not left where it was asked, with the second pushed about on its own. The thing
+  // begins 10 px under the second row's top: the block's foot is 11.5 px in it, and the pass keeps 5 px clear)
+  const lowPass = passOf(), sill = lowPass.block(B.x, B.y, { x: B.x - 150 * k, y: B.y + (rowTop + rowH + 3 + 10) * k, w: 300 * k, h: 60 * k });
+  const lifted = run([pair], lowPass), up = plates(lifted.g);
+  assert.equal(lifted.n, 2);
+  assert.deepEqual(up.map(b => [fix(b.x + b.w / 2), fix(b.y)]), [[fix(B.x), fix(B.y + (rowTop - 16.5) * k)], [fix(B.x), fix(B.y + (rowTop - 16.5 + rowH + 3) * k)]], 'both rows 16.5 px higher, the second under the first');
+  assert.ok(up.every(b => !hitsBox(onScreen(b), sill)));
 
   // a pass with no room for anything: no line that yields is laid — a border's, a departure's, a cart's
   const cart = { id: 'cart:a', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 300, 0, 0], hexes: ROAD, k: 0, f: 0.5, arriveBell: BELL + 2, to: null };
   const full = run([border, seal, cart], { place: () => null, block: () => null });
   assert.deepEqual([full.n, full.g.calls.filter(c => c.op === 'fillText').length], [0, 0]);
-  // …and with no pass at all every line is laid where it is asked — each a plate and nothing else
+  // …and with no pass at all every line that is in the picture is laid where it is asked — each a plate and nothing
+  // else (the cart of this test walks far out of this picture: a line the picture does not hold is not laid)
   const plain = run([border, seal, cart], null);
-  assert.deepEqual([plain.n, lineOps(plain.g), plates(plain.g).length], [3, [], 3]);
+  assert.deepEqual([plain.drawn.map(d => d.id), lineOps(plain.g), plates(plain.g).length], [['seal:9', 'border:2'], [], 2]);
+  const unsized = recorder(), du = [];
+  paintFarWords(unsized, [border, seal, cart], { zoom, lod: 'province', drawn: du });
+  assert.deepEqual(du.map(d => d.id), ['seal:9', 'cart:a'], 'where the caller does not say how the picture shows the world: a departure and a cart, where they are asked; no land\'s words');
   // (a cart's line that had to stand higher is not tied to its cart either)
   const road0 = project(ROAD[0].q, ROAD[0].r), road1 = project(ROAD[1].q, ROAD[1].r), cartAt = { x: (road0.x + road1.x) / 2, y: (road0.y + road1.y) / 2 };
   const cartSeen = flat(cartAt, zoom), over = createLabelPass({ zoom, screen: cartSeen, bounds: PIC });
@@ -1576,4 +1727,161 @@ test('every far line but the march\'s yields: it is laid only where a place near
   assert.equal(paintFarWords(gc, [cart], { zoom, lod: 'province', drawn: dc, pass: over, seen: cartSeen, size: PIC }), 1);
   assert.ok(plates(gc)[0].y + plates(gc)[0].h < cartAt.y - 40 * k, 'over what was in the way');
   assert.deepEqual([dc, lineOps(gc)], [[{ id: 'cart:a', part: 'far:tag', text: cartText(cart, { named: false }) }], []]);
+  // only a cart that is IN the picture has its line (as a departure's badge): one that has walked 20 px out through
+  // the picture's foot has none — though a plate 22 px over it would still lie whole in the picture —, nor one just
+  // over the picture's top; 20 px inside the foot, and 60 px under the top, it has
+  const cartLine = py => { const s = flat({ x: cartAt.x, y: cartAt.y - (py - PIC.h / 2) / zoom }, zoom), d = []; paintFarWords(recorder(), [cart], { zoom, lod: 'province', drawn: d, pass: createLabelPass({ zoom, screen: s, bounds: PIC }), seen: s, size: PIC }); return d.length; };
+  assert.deepEqual([cartLine(PIC.h - 20), cartLine(PIC.h + 20), cartLine(-5), cartLine(60)], [1, 0, 0, 1]);
+  // a departure's line is laid before a cart's: where both want one place, the departure's stands where it is asked
+  // (the cart of this scene is right under the badge: its line would lie on the departure's)
+  const hex20 = (() => { const want = placePoint({ p: 3, q: 0, tile: 20 }); for (let q = -40; q <= 40; q++) for (let r = -40; r <= 40; r++) { const c = project(q, r); if (Math.hypot(c.x - want.x, c.y - want.y) < 1) return { q, r }; } return null; })();
+  assert.ok(hex20, 'the hex of that tile');
+  const there = { ...cart, id: 'cart:t', hexes: [hex20, { q: hex20.q + 1, r: hex20.r }], k: 0, f: 0 };
+  const order = run([there, seal], passOf());
+  assert.deepEqual(order.drawn.map(d => d.id).slice(0, 1), ['seal:9']);
+  assert.deepEqual(texts(order.g)[0], { text: sealText(seal), ...wordsAt(from, -(13 + 21.5), k) }, 'the departure\'s line where it is asked');
+  assert.ok(order.drawn.length === 1 || !hitsBox(onScreen(plates(order.g)[0]), onScreen(plates(order.g)[1])), 'the cart\'s line gives way');
+});
+
+test('what the ground shows of the cast has a box each, which holds its mark — a battle\'s trace, a departure\'s badge, an opened seal, a cart, a building\'s badge, the forge, the arrowhead of the viewer\'s own march and its road\'s end —; the far words are laid clear of them, each mark\'s own line still where it is asked', () => {
+  const zoom = 0.4, k = 1 / zoom, st = { zoom, lod: 'province', still: true };
+  const mark = (actor, part) => { const g = recorder(), drawn = []; paintAfar(g, st, [actor], { drawn }); const d = drawn.find(x => x.part === part); assert.ok(d, `${part} is drawn`); return { g, d, boxes: farMarkBoxes(drawn, zoom) }; };
+  /** The one box of that kind among `boxes` — that there IS one is asserted (a mark with no box is the fault this test is for). */
+  const oneOf = (boxes, part) => { const found = boxes.filter(b => b.part === part); assert.equal(found.length, 1, `one box of ${part}`); return found[0]; };
+  const boxOf = (shot, part) => oneOf(shot.boxes, part);
+  const square = b => [fix(b.ax), fix(b.ay), fix(b.x), fix(b.y), fix(b.w), fix(b.h)];
+  const disc = (x, y, r) => [fix(x), fix(y), fix(x - r), fix(y - r), fix(2 * r), fix(2 * r)];
+  // (the numbers are the painter's own, written out: a badge 9 px, an opened seal's ring 9.6, a trace 8 with a halo
+  // 5 wide, the forge's point 4.2, an arrowhead 9, the ring at a road's end 6.5 — each with a little for its rim)
+  assert.deepEqual([AFAR.badge, AFAR.landed, AFAR.forge, AFAR.cart, TRACE.r, TRACE.halo[0], MARCH_AFAR.head, MARCH_AFAR.end], [9, 6, 4.2, 30, 8, 5, 9, 6.5]);
+  // a battle's trace: about the mark's own middle (eight px over its tile's), as far as its blades and their halo reach
+  const trace = mark({ id: 'trace:2,0,20', kind: 'trace', own: true, faction: null, place: AT(20), bell: BELL - 2, age: 0 }, 'far:trace'), c20 = placePoint(AT(20));
+  assert.deepEqual(square(boxOf(trace, 'far:trace')), disc(c20.x, c20.y - 8 * k, (8 + 2.5) * k));
+  const blades = trace.g.calls.filter(c => c.op === 'moveTo' || c.op === 'lineTo').map(c => ({ x: c.a[0], y: c.a[1] })), tb = boxOf(trace, 'far:trace');
+  assert.ok(blades.length >= 4 && blades.every(q => q.x >= tb.x && q.x <= tb.x + tb.w && q.y >= tb.y && q.y <= tb.y + tb.h), 'its blades lie in the box');
+  // a departure's badge: half a tile over the middle of the tile it left — where the page's badge is drawn (it is
+  // moved there, and drawn about that point: its discs' radii are within the box)
+  const seal = mark({ id: 'seal:9', kind: 'seal', own: false, faction: 2, place: AT(7), troops: 900000, arriveBell: BELL + 2, due: false }, 'far:seal'), c7 = placePoint(AT(7));
+  assert.deepEqual(square(boxOf(seal, 'far:seal')), disc(c7.x, c7.y - RADIUS * 0.5, 10 * k));
+  assert.deepEqual(seal.g.calls.filter(c => c.op === 'translate').map(c => c.a.map(fix)), [[fix(c7.x), fix(c7.y - RADIUS * 0.5)]]);
+  assert.ok(Math.max(...seal.g.calls.filter(c => c.op === 'arc').map(c => c.a[2])) <= 10 * k);
+  // an opened seal, in its ring
+  const landed = mark({ id: 'landed:77', kind: 'landed', own: false, faction: 2, place: AT(30), troops: 400000, arriveBell: BELL - 2, earliest: BELL, share: 1 }, 'far:landed'), c30 = placePoint(AT(30));
+  assert.deepEqual(square(boxOf(landed, 'far:landed')), disc(c30.x, c30.y, (9.6 + 2) * k));
+  assert.ok(Math.max(...landed.g.calls.filter(c => c.op === 'arc' && fix(c.a[0]) === fix(c30.x) && fix(c.a[1]) === fix(c30.y)).map(c => c.a[2] + c.width / 2)) <= 11.6 * k + 1e-9, 'its ring, as wide as it is stroked');
+  // a building's badge with the ring of its share, and the forge's point (a cold forge: a lit one has a soft glow about it, which a line may cross)
+  const build = mark({ id: 'build:x', kind: 'build', own: true, faction: 0, place: AT(9), share: 0.4, queued: false }, 'far:build'), c9 = placePoint(AT(9));
+  assert.deepEqual(square(boxOf(build, 'far:build')), disc(c9.x - RADIUS * 0.9, c9.y - RADIUS * 0.35, 15 * k));
+  assert.ok(Math.max(...build.g.calls.filter(c => c.op === 'arc' && fix(c.a[0]) === fix(c9.x - RADIUS * 0.9)).map(c => c.a[2] + c.width / 2)) <= 15 * k + 1e-9);
+  const forge = mark({ id: 'workshop:x', kind: 'workshop', own: true, faction: 0, place: AT(9), state: 'cold' }, 'far:forge');
+  assert.deepEqual(square(boxOf(forge, 'far:forge')), disc(c9.x + RADIUS * 1.0, c9.y - RADIUS * 0.3, 6.2 * k));
+  assert.ok(Math.max(...forge.g.calls.filter(c => c.op === 'arc').map(c => c.a[2])) <= 6.2 * k);
+  // a cart: the box holds the cart's art, whichever way it faces (the art itself, painted as the far painter paints it)
+  const cartActor = { id: 'cart:a', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 300, 0, 0], hexes: ROAD, k: 0, f: 0.5, arriveBell: BELL + 2, to: null }, cart = mark(cartActor, 'far:cart'), cb = boxOf(cart, 'far:cart');
+  const u = Math.max(RADIUS * 0.95 * 1.25, 30 * k);
+  assert.deepEqual(square(cb), [fix(cart.d.x), fix(cart.d.y), fix(cart.d.x - 0.62 * u), fix(cart.d.y - 0.47 * u), fix(1.24 * u), fix(0.84 * u)]);
+  // (the art itself, painted on a canvas that has gradients — the art asks for them — far from the board's origin,
+  // so that what it draws about its own foot is told from what it draws under a moved canvas: its soft shadow.
+  // Every place it inks — the ends of its lines, its ellipses as wide as they are stroked — as a share of its size)
+  const X = 5000, Y = 3000, art = (() => { const r = recorder(); return new Proxy(r, { get: (t, key) => (key === 'createLinearGradient' || key === 'createRadialGradient' ? () => ({ addColorStop() {} }) : t[key]), set: (t, key, v) => { t[key] = v; return true; } }); })();
+  paintCartArt(art, X, Y, u, { faction: 0, own: true, load: null, dir: 1 });
+  const pts = art.calls.flatMap(c => (c.op === 'ellipse' ? [[c.a[0] - c.a[2] - c.width / 2, c.a[1] - c.a[3] - c.width / 2], [c.a[0] + c.a[2] + c.width / 2, c.a[1] + c.a[3] + c.width / 2]] : c.op === 'moveTo' || c.op === 'lineTo' ? [[c.a[0], c.a[1]]] : c.op === 'bezierCurveTo' ? [[c.a[0], c.a[1]], [c.a[2], c.a[3]], [c.a[4], c.a[5]]] : []))
+    .filter(([x]) => Math.abs(x - X) < 3 * u).map(([x, y]) => [(x - X) / u, (y - Y) / u]);
+  assert.ok(pts.length > 40, 'the art is drawn about its own foot');
+  // (facing right as drawn, and facing left — the same art mirrored about the cart's foot)
+  for (const way of [1, -1]) for (const [x, y] of pts) assert.ok(way * x >= -0.62 && way * x <= 0.62 && y >= -0.47 - 1e-9 && y <= 0.37, `the cart's art at ${fix(x)}, ${fix(y)} of its size, facing ${way}`);
+  assert.ok(Math.max(...pts.map(q => q[0])) > 0.55 && Math.min(...pts.map(q => q[1])) < -0.4 && Math.max(...pts.map(q => q[1])) > 0.3, 'and the box is no larger than the art asks');
+  // the viewer's own march: its arrowhead, and the ring at its road's end
+  const march = mark(castOf({ ...base, marches: [{ host: '51', unit: 0, troops: 300, hexes: ROAD, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 }] })[0], 'far:march');
+  assert.deepEqual(march.boxes.map(b => [b.part, ...square(b)]), [['far:march', ...disc(march.d.x, march.d.y, 9.5 * k)], ['far:march:end', ...disc(march.d.end.x, march.d.end.y, 8 * k)]]);
+  // what is no such mark has no box: a border, a flag (its box is taken where it is laid), a mark with no place
+  assert.deepEqual(farMarkBoxes([{ id: 'border:2', part: 'far:border' }, { id: 'f', part: 'far:host', x: 1, y: 2 }, { id: 't', part: 'far:trace' }, { id: 'w', part: 'far:words', text: 'x' }, null], zoom), []);
+  assert.deepEqual([farMarkBoxes(null, zoom), farMarkBoxes([{ id: 's', part: 'far:seal', x: 1, y: 2 }], 0)], [[], []]);
+
+  // ---- the words are laid clear of them
+  const B = placePoint({ p: 3, q: 0 }), seen = flat(B, zoom), land = borderActor(2, 0, 0, ['3,0']);
+  const onScreen = b => { const s = seen(b.x, b.y); return { x: s.x, y: s.y, w: b.w * zoom, h: b.h * zoom }; };
+  const laid = (cast, more = {}) => {
+    const ground = recorder(), drawn = [], g = recorder();
+    paintAfar(ground, st, cast, { drawn });
+    const marks = farMarkBoxes(drawn, zoom), pass = createLabelPass({ zoom, screen: seen, bounds: PIC });
+    const n = paintFarWords(g, cast, { zoom, lod: 'province', drawn, pass, seen, size: PIC, faction: 0, borders: new Set(['border:2']), marks, ...more });
+    return { g, drawn, n, marks, pass };
+  };
+  // a tile right under the middle of the land's Province: a battle's trace on it lies where the land's words are asked
+  const under = Array.from({ length: PROVINCE_TILES }, (_, tile) => ({ tile, at: placePoint({ p: 3, q: 0, tile }) })).map(t => ({ ...t, dx: (t.at.x - B.x) * zoom, dy: (t.at.y - B.y) * zoom }))
+    .filter(t => Math.abs(t.dx) <= 20 && t.dy >= 22 + 8 && t.dy <= 22 + 21.5 + 8).sort((a, b) => a.dy - b.dy)[0];
+  assert.ok(under, 'a tile whose trace lies on the place under the Province\'s middle');
+  const fought = { id: `trace:3,0,${under.tile}`, kind: 'trace', own: false, faction: null, place: { p: 3, q: 0, tile: under.tile }, bell: BELL - 2, age: 0 };
+  const withTrace = laid([land, fought]), mb = onScreen(oneOf(withTrace.marks, 'far:trace'));
+  assert.ok(hitsBox(mb, { x: 600 - 50, y: 400 + 22, w: 100, h: 21.5 }), '(the trace lies on the place the words are asked at)');
+  assert.equal(withTrace.n, 1);
+  assert.ok(!hitsBox(onScreen(plates(withTrace.g)[0]), mb), 'the land\'s words stand clear of the trace');
+  // (without the boxes handed over they lie on it — as they did)
+  const covered = (() => { const g = recorder(); paintFarWords(g, [land, fought], { zoom, lod: 'province', pass: createLabelPass({ zoom, screen: seen, bounds: PIC }), seen, size: PIC, faction: 0, borders: new Set(['border:2']) }); return onScreen(plates(g)[0]); })();
+  assert.ok(hitsBox(covered, mb));
+  // the same with a departure's badge there: its own line stands over the badge, where it is asked — its own badge
+  // does not push it away —, and the land's words are clear of the badge
+  const dep = { id: 'seal:5', kind: 'seal', own: false, faction: 2, place: { p: 3, q: 0, tile: under.tile }, troops: 900000, arriveBell: BELL + 2, due: false };
+  const withBadge = laid([land, dep]), badge = onScreen(oneOf(withBadge.marks, 'far:seal'));
+  assert.deepEqual(withBadge.drawn.filter(d => d.part === 'far:tag' || d.part === 'far:words').map(d => d.part), ['far:tag', 'far:words']);
+  assert.deepEqual(texts(withBadge.g)[0], { text: sealText(dep), ...wordsAt({ x: under.at.x, y: under.at.y - RADIUS * 0.5 }, -(13 + 21.5), k) });
+  for (const p of plates(withBadge.g)) assert.ok(!hitsBox(onScreen(p), badge), 'no plate on the badge');
+  // two hosts that left one tile near the picture's top: the second line has no place over the first (the picture
+  // would cut it) — and it is not put on the badge: it is left out
+  const top = { x: under.at.x, y: under.at.y - RADIUS * 0.5 + (PIC.h / 2 - 40) / zoom }, topSeen = flat(top, zoom);
+  const twoG = recorder(), twoGround = recorder(), twoDrawn = [], pair = [dep, { ...dep, id: 'seal:6', arriveBell: BELL + 3 }];
+  paintAfar(twoGround, st, pair, { drawn: twoDrawn });
+  const twoMarks = farMarkBoxes(twoDrawn, zoom);
+  paintFarWords(twoG, pair, { zoom, lod: 'province', drawn: twoDrawn, pass: createLabelPass({ zoom, screen: topSeen, bounds: PIC }), seen: topSeen, size: PIC, marks: twoMarks });
+  assert.deepEqual(twoDrawn.filter(d => d.part === 'far:tag').map(d => d.id), ['seal:5']);
+  // a cart, and the viewer's own march: each line where it is asked, over its own mark
+  const ownCart = laid([cartActor], { seen: flat(cart.d, zoom), pass: createLabelPass({ zoom, screen: flat(cart.d, zoom), bounds: PIC }) });
+  assert.deepEqual(texts(ownCart.g), [{ text: cartText(cartActor, { named: false }), ...wordsAt(cart.d, -(22 + 21.5), k) }]);
+  const marching = castOf({ ...base, marches: [{ host: '51', unit: 0, troops: 300, hexes: ROAD, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 }] });
+  const head = marchPoint(marching[0]), ownMarch = laid(marching, { seen: flat(head, zoom), pass: createLabelPass({ zoom, screen: flat(head, zoom), bounds: PIC }) });
+  assert.deepEqual(texts(ownMarch.g), [{ text: marchTagText(BELL + 2), ...wordsAt(head, -(12 + 21.5), k) }]);
+  // a mark's box that cannot be taken — a pass that fails — is told of, and the words are laid all the same
+  const told = [], failing = { block: () => { throw new TypeError('no room for boxes'); }, place: () => ({ dx: 0, dy: 0 }) };
+  assert.equal(paintFarWords(recorder(), [dep], { zoom, lod: 'province', pass: failing, marks: [{ ax: 0, ay: 0, x: 0, y: 0, w: 1, h: 1 }, null], warn: e => told.push(e) }), 1);
+  assert.equal(told.length, 1);
+});
+
+test('the map\'s own warning of an attack — the red ring round a holding of the viewer\'s, and the earliest turn under it, which the map writes without its label pass — has a box the far words keep clear of', () => {
+  const zoom = 0.4, k = 1 / zoom, c = placePoint(AT(30));
+  // (the map's own measures of that label, as text: the ring's size and its breath, the face of the words, their margins and where they hang)
+  const fmap = sourceOf('permutation-server/web/frontier/map/fmap.mjs');
+  for (const line of ['const r = Math.max(RADIUS * 1.3, 18 * k) * (1 + pulse * 0.12);', 'ctx.font = `700 ${12 * k}px system-ui, sans-serif`; ctx.textAlign = \'center\'; ctx.textBaseline = \'middle\';', 'const tw = ctx.measureText(text).width + 12 * k, th = 18 * k, y = c.y + r * 0.78 + 4 * k;', "if (src.threats?.length) { paintThreats(o, src.threats, z, src.threatLabel ?? null, 'label'); this.invalidateSoon(); }"]) assert.ok(fmap.includes(line), line);
+  const label = w => `来襲の恐れ · ターン ${w.bell}`, g = recorder();
+  const boxes = warningBoxes([{ p: 2, q: 0, tile: 30, bell: 44 }, { p: 2, q: 0, tile: 30, bell: 45 }, { p: 2, q: 0, bell: 44 }, null], { zoom, label, g });
+  const r = Math.max(RADIUS * 1.3, 18 * k) * 1.12, tw = label({ bell: 44 }).length * 7 + 12 * k, half = Math.max(r, tw / 2);
+  assert.deepEqual(boxes.map(b => [b.id, b.part, fix(b.ax), fix(b.ay), fix(b.x), fix(b.y), fix(b.w), fix(b.h)]), [['threat:2,0,30', 'map:threat', fix(c.x), fix(c.y), fix(c.x - half), fix(c.y - r), fix(2 * half), fix(r + r * 0.78 + 22 * k)]], 'one a holding: the ring at its widest, and the words under it');
+  assert.equal(g.depth(), 0);
+  // (the words' rectangle as the map draws it at any moment of the ring's breath lies in the box)
+  for (const pulse of [0, 0.5, 1]) { const rr = Math.max(RADIUS * 1.3, 18 * k) * (1 + pulse * 0.12), y = c.y + rr * 0.78 + 4 * k, b = boxes[0]; assert.ok(c.x - tw / 2 >= b.x - 1e-9 && c.x + tw / 2 <= b.x + b.w + 1e-9 && y >= b.y && y + 18 * k <= b.y + b.h + 1e-9 && c.y - rr >= b.y - 1e-9, `pulse ${pulse}`); }
+  // (these words are narrower than the ring: the box is as wide as the ring. Longer words — made up for this test:
+  // the page's own are short — make it as wide as their plate, measured in the very face the map writes them in, with
+  // its margins: on a canvas where every face has its own widths)
+  assert.ok(tw / 2 < r);
+  const long = w => `来襲の恐れ · ターン ${w.bell} · 門の前の軍は、兵 12,000`, gf = faced();
+  const wideBox = warningBoxes([{ p: 2, q: 0, tile: 30, bell: 44 }], { zoom, label: long, g: gf })[0];
+  const twLong = long({ bell: 44 }).length * letterIn(`700 ${12 * k}px system-ui, sans-serif`) + 12 * k;
+  assert.ok(twLong / 2 > r && letterIn(`700 ${12 * k}px system-ui, sans-serif`) !== letterIn(`400 ${12 * k}px system-ui, sans-serif`));
+  assert.deepEqual([fix(wideBox.x), fix(wideBox.w), fix(wideBox.y), fix(wideBox.h)], [fix(c.x - twLong / 2), fix(twLong), fix(c.y - r), fix(r + r * 0.78 + 22 * k)]);
+  assert.equal(gf.depth(), 0);
+  // no words to say (the map draws the ring alone), no canvas to measure them on: the ring's box — the ring whole
+  assert.deepEqual(warningBoxes([{ p: 2, q: 0, tile: 30 }], { zoom }).map(b => [fix(b.x), fix(b.y), fix(b.w), fix(b.h)]), [[fix(c.x - r), fix(c.y - r), fix(2 * r), fix(2 * r)]]);
+  assert.deepEqual(warningBoxes([{ p: 2, q: 0, tile: 30 }], { zoom, label, g: null }).map(b => fix(b.h)), [fix(2 * r)]);
+  assert.deepEqual(warningBoxes([{ p: 2, q: 0, tile: 30 }], { zoom, label: () => { throw new Error('no words'); }, g: recorder() }).map(b => fix(b.h)), [fix(2 * r)]);
+  assert.deepEqual(warningBoxes([{ p: 2, q: 0, tile: 30 }], { zoom, label: () => '', g: recorder() }).map(b => fix(b.h)), [fix(2 * r)], 'words that are none');
+  assert.deepEqual([warningBoxes(null), warningBoxes([], { zoom }), warningBoxes([{ p: 2, q: 0, tile: 30 }], { zoom: 0 })], [[], [], []]);
+  // a departure next to the threatened holding: its line would lie on the warning — it stands clear of it, or is left out
+  const tile = Array.from({ length: PROVINCE_TILES }, (_, i) => ({ i, at: placePoint(AT(i)) })).filter(t => Math.abs(t.at.x - c.x) * zoom <= 12 && (t.at.y - c.y) * zoom >= 60 && (t.at.y - c.y) * zoom <= 100).sort((a, b) => a.at.y - b.at.y)[0];
+  assert.ok(tile, 'a tile under the holding, whose departure\'s line would lie on the warning\'s words');
+  const dep = { id: 'seal:5', kind: 'seal', own: false, faction: 2, place: AT(tile.i), troops: 900000, arriveBell: BELL + 2, due: false }, seen = flat(c, zoom);
+  const onScreen = b => { const s = seen(b.x, b.y); return { x: s.x, y: s.y, w: b.w * zoom, h: b.h * zoom }; };
+  const run = marks => { const gw = recorder(), d = []; paintFarWords(gw, [dep], { zoom, lod: 'province', drawn: d, pass: createLabelPass({ zoom, screen: seen, bounds: PIC }), seen, size: PIC, marks }); return plates(gw).map(onScreen); };
+  const warning = onScreen(boxes[0]);
+  assert.ok(run([]).some(p => hitsBox(p, warning)), '(without the box the line lies on the warning)');
+  assert.ok(run(boxes).every(p => !hitsBox(p, warning)), 'with it: clear of the warning, or not laid');
 });

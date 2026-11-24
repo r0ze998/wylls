@@ -13,8 +13,10 @@
 //
 // Both parties are named in every line: a border's lines speak of that nation and the VIEWER's, never of two other
 // nations (the independent check of 2026-11-24 read a saw that faces another nation's dots as those two at war). A
-// line is marked with the colour its line on the ground is drawn in (`by`): the words and the line they explain are
-// tied by that colour. A name and a stance are joined as the village's screen joins them (「シンダー: 戦争」).
+// line is marked with the nation whose stance it says (`by`): the painter marks its plate in that nation's own
+// bright colour — the colour of its land and its flags; its line on the ground is drawn in the same nation's DARK
+// shade, so the two are of one hue, not of one colour. A name and a stance are joined as the village's screen joins
+// them (「シンダー: 戦争」).
 //
 // Nothing here is of what the viewer sees or does not see: a border is made of two public records (who holds a
 // Province's keep, what the nations have declared), and so are its words.

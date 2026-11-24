@@ -66,16 +66,23 @@
 //   the middle distance   a land's border in words, once a land in the picture, under the middle of the Province of
 //                         it that is nearest the picture's middle: whose land, and what that nation and the viewer's
 //                         have declared of each other — one line where both have declared the same, two where they
-//                         differ, each marked in the colour its line on the ground is drawn in (living/farwords.mjs).
-//                         Only of a border this picture has drawn. Over another nation's departure, the tile view's
-//                         own line of it (who, how many, the turn it arrives in, that where it goes is sealed) — of
-//                         the three nearest the picture's middle, as near. Over a caravan of the viewer's own, the
-//                         tile view's line of it (what it carries, where to, the turn it arrives in).
+//                         differ (both or neither), each marked in the bright colour of the nation whose stance it
+//                         says: the hue of that nation's line on the ground, which is drawn in its dark shade
+//                         (living/farwords.mjs). Quieter where each lets the other pass. Only of a border this
+//                         picture has drawn. Over another nation's departure, the tile view's own line of it (who,
+//                         how many, the turn it arrives in, that where it goes is sealed) — of the three nearest the
+//                         picture's middle among those in the picture. Over a caravan of the viewer's own that is
+//                         in the picture, the tile view's line of it (what it carries, where to, the turn it
+//                         arrives in).
 //   the world chart       no words.
-// Every line but the march's own YIELDS: it is laid only where a place near enough is free of every other label —
-// the map's own words, the flags, the HUD — and is left out of the picture otherwise (its mark stays). No word is
-// new: each is a sentence or a name the page already says. And none is of anything the cast does not hold: a seal is
-// in the cast only where the viewer sees the tile it left (living/actors.mjs), a border is public.
+// Every line but the march's own YIELDS: it is laid only where a place near enough is free of what the frame's label
+// pass knows — the labels the map places through it (a village's plate), the flags, the HUD —, of what the ground
+// shows of the cast (a battle's trace, a badge, an opened seal, a cart: `farMarkBoxes`) and of the map's own warning
+// of an attack (`warningBoxes`), and is left out of the picture otherwise (its mark stays). What the pass is not
+// told, a line may still lie on: the map's own pictures on the ground, and the words the map writes without its
+// pass (a nation's name, a pin, a provisional village's tag). No word is new: each is a sentence or a name the page
+// already says. And none is of anything the cast does not hold: a seal is in the cast only where the viewer sees
+// the tile it left (living/actors.mjs), a border is public.
 import { L } from '../../lang.mjs';
 import { RADIUS, project } from '../../map.mjs';
 import { FACTION_COLORS, factionName } from '../fi18n.mjs';
@@ -123,14 +130,16 @@ const TRACE_HALO = 'rgba(250,246,232,.8)', TRACE_INK = 'rgba(20,14,6,.92)';
  * tiles beside it, stays in sight — a keep drawn at the middle distance reaches some 20 px under the middle of its
  * tile: at 14 the plate lay on the foot of a keep, seen on the sample world's page), the room between its two lines
  * (`stack`), how far inside the picture's sides that middle must lie (`margin`) and how many of the land's Provinces
- * are tried (`tries`) —; and how far over a departure's badge (`seal`) and over a cart (`cart`) its line is asked.
+ * are tried (`tries`), and how clear they are written where the two nations let each other pass (`quiet`: the
+ * quiet case of the borders, one dotted line; war and alliance are written whole) —; and how far over a departure's
+ * badge (`seal`) and over a cart (`cart`) its line is asked.
  * (No far line is tied to what it names by a thin line, as a line of the tile view that stands away is: none stands
  * farther than `reach` from where it is asked — and what makes a line stand aside is most often another line of
  * the same place, which a tie would cross. A first version tied them. On the sample world's page two hosts had left
  * one tile and their lines stood one over the other: by that version's rule the tie of the upper ran through the
  * lower — worked out from the code then; the picture of that moment was too small to show it.)
  */
-export const FAR_WORDS = Object.freeze({ size: 11.5, reach: 34, under: 22, stack: 3, margin: 80, tries: 3, seal: 13, cart: 22 });
+export const FAR_WORDS = Object.freeze({ size: 11.5, reach: 34, under: 22, stack: 3, margin: 80, tries: 3, quiet: 0.78, seal: 13, cart: 22 });
 /** The face of a tag's words, as the map's tag painter sets it (map/hostmarks.mjs paintBellTag; a test holds the two together as text): a plate is measured with it before it is asked a place. */
 const WORD_FACE = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Noto Serif CJK JP", Georgia, "Times New Roman", serif';
 /** The page's translator, for the lines made in living/farwords.mjs. */
@@ -520,46 +529,147 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
 }
 
 /**
+ * What the ground of a middle-distance picture shows of the cast, as boxes the far words keep clear of: of each mark
+ * `paintAfar` says it drew (`drawn`, as it fills it), the box it lies in, world px — `{id, part, ax, ay, x, y, w,
+ * h}` (`ax`, `ay`: the point of the board the mark stands on). A departure's badge, an opened seal, a battle's
+ * trace, a cart, a building's badge with its ring, the forge's point, the arrowhead of the viewer's own march and
+ * the ring at its road's end. Sizes are the painter's own (AFAR, TRACE, MARCH_AFAR), a little more for a rim.
+ * (The frame's label pass knows the labels and the HUD; of what is drawn on the ground it knows nothing. Until the
+ * independent check of 2026-11-24, the night, a land's words could lie on a battle's trace, on a departure's badge
+ * or on a cart that walked under the middle of a Province.)
+ */
+export function farMarkBoxes(drawn, zoom) {
+  const out = [];
+  if (!(zoom > 0)) return out;
+  const k = 1 / zoom;
+  const disc = (d, part, x, y, r) => out.push({ id: d.id, part, ax: x, ay: y, x: x - r, y: y - r, w: 2 * r, h: 2 * r });
+  for (const d of drawn ?? []) {
+    if (!Number.isFinite(d?.x) || !Number.isFinite(d?.y)) continue;
+    if (d.part === 'far:seal') disc(d, d.part, d.x, d.y - RADIUS * 0.5, (AFAR.badge + 1) * k);
+    else if (d.part === 'far:landed') disc(d, d.part, d.x, d.y, (AFAR.landed * 1.6 + 2) * k);
+    else if (d.part === 'far:trace') disc(d, d.part, d.x, d.y, (Number.isFinite(d.r) ? d.r : TRACE.r * k) + TRACE.halo[0] / 2 * k);
+    else if (d.part === 'far:build') disc(d, d.part, d.x, d.y, (AFAR.badge + 4 + 2) * k);
+    else if (d.part === 'far:forge') disc(d, d.part, d.x, d.y, (AFAR.forge + 2) * k);
+    else if (d.part === 'far:cart') {
+      // (the cart's art about its foot — map/structures.mjs paintCartArt, drawn facing either way —: its ox ahead
+      // and the gold ring of the viewer's own to the sides and under it, its load above. Measured of the art: it
+      // reaches 0.48 to 0.60 of its size to the sides, 0.47 up, 0.37 down; a test holds the box against it)
+      const u = Math.max(RADIUS * 0.95 * 1.25, AFAR.cart * k);
+      out.push({ id: d.id, part: d.part, ax: d.x, ay: d.y, x: d.x - 0.62 * u, y: d.y - 0.47 * u, w: 1.24 * u, h: 0.84 * u });
+    } else if (d.part === 'far:march') {
+      disc(d, d.part, d.x, d.y, (MARCH_AFAR.head + 0.5) * k);
+      if (Number.isFinite(d.end?.x) && Number.isFinite(d.end?.y)) disc(d, 'far:march:end', d.end.x, d.end.y, (MARCH_AFAR.end + 1.5) * k);
+    }
+  }
+  return out;
+}
+
+/**
+ * The map's own warnings of an attack as it writes them at the middle distance — round a holding of the viewer's
+ * that an enemy may reach a red ring, and under it the earliest turn (map/fmap.mjs paintThreats) —, as boxes the far
+ * words keep clear of. The map writes these words without asking its label pass, so the pass does not know them: a
+ * far line could be laid on the warning (the independent check of 2026-11-24, the night, by reading).
+ * `threats`: the map's source's own (`[{p, q, tile}]`), `label(w)` its words for one (its `threatLabel`); `g`: a
+ * canvas to measure those words on. The ring breathes: the box is of the ring at its widest, with the words under it.
+ * (This repeats the map's own measures of that label — its face, its margins, where it hangs: a test holds them
+ * against map/fmap.mjs as text.)
+ */
+export function warningBoxes(threats, { zoom = 1, label = null, g = null } = {}) {
+  const out = [], seen = new Set();
+  if (!(zoom > 0)) return out;
+  const k = 1 / zoom;
+  for (const w of threats ?? []) {
+    const key = `${w?.p},${w?.q},${w?.tile}`;
+    if (!Number.isInteger(w?.tile) || seen.has(key)) continue;
+    seen.add(key);
+    let c = null;
+    try { c = placePoint(w); } catch { c = null; }
+    if (!c) continue;
+    const r = Math.max(RADIUS * 1.3, 18 * k) * 1.12;
+    let tw = 0;
+    try {
+      const text = typeof label === 'function' ? label(w) : null;
+      if (text && g?.measureText) { g.save?.(); g.font = `700 ${12 * k}px system-ui, sans-serif`; tw = g.measureText(text).width + 12 * k; g.restore?.(); }
+    } catch { tw = 0; }
+    const half = Math.max(r, tw / 2);
+    // (from the ring's top to the foot of its words — they hang 4 px under the dashed ring, 18 px high —; with no
+    // words, the ring whole)
+    out.push({ id: `threat:${key}`, part: 'map:threat', ax: c.x, ay: c.y, x: c.x - half, y: c.y - r, w: 2 * half, h: Math.max(2 * r, r + r * 0.78 + (tw > 0 ? (4 + 18) * k : 0)) });
+  }
+  return out;
+}
+
+/**
  * The words of the cast from afar (the middle distance only), into `g` — the map's upright label canvas, armed as
  * for the flags —, each placed by the frame's label pass `pass` (map/labelpass.mjs):
  *   - the viewer's own march: over its arrowhead, the map's own line of the tile view — 「ターン 48 に到着 ·
  *     あなたにだけ見えます」 (map/hostmarks.mjs marchTagText). Never left out (as before);
  *   - another nation's departure: the tile view's own line of it (living/paint.mjs sealText) over its badge — of
- *     the `SEAL_TAGS` nearest the picture's middle (in the cast's order where the caller does not say `seen`);
- *   - a caravan of the viewer's own: the tile view's line of it (living/paint.mjs cartText) over its cart;
+ *     the `SEAL_TAGS` nearest the picture's middle among those whose badge is IN the picture (in the cast's order
+ *     where the caller does not say `seen`);
+ *   - a caravan of the viewer's own: the tile view's line of it (living/paint.mjs cartText) over its cart — where
+ *     the cart is IN the picture (wherever it is, where the caller does not say `seen`);
  *   - a nation's border: living/farwords.mjs `borderLines`, under the middle of the Province of its land that is
- *     nearest the picture's middle (of the first `FAR_WORDS.tries` such, the first that has room). Only of a border
- *     this picture has drawn — `borders`: the ids of those (a Set) — and only where the caller says how the picture
- *     shows the world: `seen(x, y)` → where world point (x, y) is seen, px from the picture's corner; `size`
- *     `{w, h}`, the picture's, in the same px. `faction`: the viewer's nation.
+ *     nearest the picture's middle (of the first `FAR_WORDS.tries` such, the first that has room) — all its lines or
+ *     none. Only of a border this picture has drawn — `borders`: the ids of those (a Set) — and only where the
+ *     caller says how the picture shows the world: `seen(x, y)` → where world point (x, y) is seen, px from the
+ *     picture's corner; `size` `{w, h}`, the picture's, in the same px. `faction`: the viewer's nation. Where the
+ *     two nations let each other pass the words are quieter (`FAR_WORDS.quiet`), as their one dotted line is.
  * Every line but the march's yields: it is laid only where a place within `FAR_WORDS.reach` of where it is asked is
- * free of every other label, and is left out otherwise. They are laid in the order above, so that what is laid
- * first has the room: a departure and a cart — what moves, and has its turn — before a land's words.
+ * free of the labels the pass knows, of the HUD and of `marks` — boxes (`[{ax, ay, x, y, w, h}]`, world px) that
+ * are taken in the pass before any line is laid: what the ground shows (`farMarkBoxes`), the map's own warnings
+ * (`warningBoxes`) —, and is left out otherwise; so is one the picture would cut. "Within reach" is the pass's own
+ * measure, as for every label of the map: how far it slides a plate in from the picture's side is not counted as
+ * standing aside (the plate still stands over what it names). They are laid in the order above, so that what is
+ * laid first has the room: a departure and a cart — what moves, and has its turn — before a land's words.
  * `drawn` takes `{id, part: 'far:tag', text}` of a march's, a departure's or a cart's line and `{id, part:
  * 'far:words', of, by, text}` of each line of a border. `warn(e)` is told of words that could not be laid (the
  * others are). Returns how many lines were laid.
+ * (What the pass does not know, the words may still lie on: the map's own pictures on the ground — a village, a
+ * keep, a storehouse —, and those of the map's own words it writes without its pass: a nation's name, a pin, the
+ * tag of a provisional village.)
  */
-export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, seen = null, size = null, faction = null, borders = null, warn = null } = {}) {
+export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, seen = null, size = null, faction = null, borders = null, marks = null, warn = null } = {}) {
   if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;
   const k = 1 / zoom, sized = typeof seen === 'function' && size?.w > 0 && size?.h > 0;
   let n = 0;
   const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
+  // what the ground shows, and the map's warnings, keep their place: taken in the pass before any line is laid
+  if (pass?.block) for (const b of marks ?? []) { try { if (b) pass.block(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h }); } catch (e) { note(e); } }
   /** A plate's size, world px, as the map's tag painter makes it of this text. */
   const plate = text => { g.save(); g.font = `600 ${FAR_WORDS.size * k}px ${WORD_FACE}`; const tw = (g.measureText?.(text)?.width ?? String(text).length * FAR_WORDS.size * k) + 22 * k; g.restore(); return { tw, th: (FAR_WORDS.size + 10) * k }; };
   /**
+   * Whether a plate that yields may stand: `box` (world px) about `anchor`, the point of the board it belongs to.
+   * The frame's pass is asked, without taking the place; the answer — how far it is to be moved, world px — or null:
+   * no place free near enough, or one the picture would cut.
+   * (How far is "near enough" is the pass's to hold, here as for every label of the map: it is handed the reach,
+   * counts against it what it moves a plate out from under something — not how far it slides a plate in from the
+   * picture's side, for a label whose own point is in the picture —, and answers null beyond it. For some hours of
+   * 2026-11-24 the painter measured the pass's answer once more itself, the slide with it: a departure within some
+   * 170 px of the picture's left or right side had no line.)
+   */
+  const room = (anchor, box) => {
+    let move = { dx: 0, dy: 0 };
+    if (pass?.place) { move = pass.place(anchor.x, anchor.y, box, { solid: false, reach: FAR_WORDS.reach }); if (!move) return null; }
+    if (!sized) return move;
+    const a = seen(anchor.x, anchor.y);
+    if (!a) return null;
+    // (a plate the picture would cut, or that lies outside it, is no line)
+    const px = a.x + (box.x + move.dx - anchor.x) * zoom, py = a.y + (box.y + move.dy - anchor.y) * zoom, w = box.w * zoom, h = box.h * zoom;
+    return px < 0 || py < 0 || px + w > size.w || py + h > size.h ? null : move;
+  };
+  /**
    * Lay a line that yields: `place` 'above' or 'below' (x, y) by `gap` screen px, as the map's tag painter places a
-   * tag. The frame's pass is asked first, without taking the place; with none free near enough nothing is drawn.
-   * Returns the tag's box (world px), or null.
+   * tag — where `room` says it may stand; else nothing is drawn. Returns the tag's box (world px), or null.
    */
   const lay = (x, y, text, { place = 'above', gap = 8, anchor = { x, y }, accent = null } = {}) => {
     if (!text) return null;
-    if (pass?.place) {
-      const p = plate(text), top = place === 'below' ? y + gap * k : y - gap * k - p.th;
-      const move = pass.place(anchor.x, anchor.y, { x: x - p.tw / 2, y: top, w: p.tw, h: p.th }, { solid: false, reach: FAR_WORDS.reach });
-      if (!move || Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;
-    }
+    const p = plate(text);
+    if (!room(anchor, { x: x - p.tw / 2, y: place === 'below' ? y + gap * k : y - gap * k - p.th, w: p.tw, h: p.th })) return null;
     return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size, ...(accent ? { accent } : {}) });
   };
+  /** Whether a mark is in the picture: the point of the board it stands on, as the picture shows it (`s`: what `seen` gave). */
+  const inPicture = s => !!s && s.x >= 0 && s.y >= 0 && s.x <= size.w && s.y <= size.h;
 
   // ---- the viewer's own march: the turn it arrives in (never left out)
   for (const a of cast ?? []) {
@@ -582,16 +692,23 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
     try {
       const p = placePoint(a.place);
       if (!p) continue;
+      // (its badge stands half a tile over the middle of the tile it left: paintAfar)
+      const from = { x: p.x, y: p.y - RADIUS * 0.5 };
       let d = 0;
-      if (sized) { const s = seen(p.x, p.y); d = s ? Math.hypot(s.x - size.w / 2, s.y - size.h / 2) : Infinity; }
-      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });
+      if (sized) {
+        // (only a departure whose badge is IN the picture is among those said: the nearest three of ALL were, for
+        // a while — two above the picture had the lines, and two in its corners none)
+        const s = seen(from.x, from.y);
+        if (!inPicture(s)) continue;
+        d = Math.hypot(s.x - size.w / 2, s.y - size.h / 2);
+      }
+      seals.push({ a, from, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });
     } catch (e) { note(e); }
   }
   if (sized) seals.sort((s, t) => s.d - t.d || s.turn - t.turn || (String(s.a.id) < String(t.a.id) ? -1 : 1));
-  for (const { a, p } of seals.slice(0, SEAL_TAGS)) {
+  for (const { a, from } of seals.slice(0, SEAL_TAGS)) {
     try {
-      // (its badge stands half a tile over the middle of the tile it left: paintAfar)
-      const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = sealText(a), box = lay(from.x, from.y, text, { gap: FAR_WORDS.seal, anchor: p });
+      const text = sealText(a), box = lay(from.x, from.y, text, { gap: FAR_WORDS.seal, anchor: from });
       if (!box) continue;
       drawn?.push({ id: a.id, part: 'far:tag', text });
       n++;
@@ -602,8 +719,11 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
   for (const a of cast ?? []) {
     if (a.kind !== 'cart' || !a.own || !(a.hexes?.length > 1)) continue;
     try {
-      const { at } = roadOf(a), text = at ? cartText(a, { named: false }) : '';
-      const box = at ? lay(at.x, at.y, text, { gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;
+      const { at } = roadOf(a);
+      // (as a departure's: only a cart that is IN the picture has its line — one that has walked out of it has none,
+      // though a plate over it would still fit in)
+      if (!at || (sized && !inPicture(seen(at.x, at.y)))) continue;
+      const text = cartText(a, { named: false }), box = lay(at.x, at.y, text, { gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } });
       if (!box) continue;
       drawn?.push({ id: a.id, part: 'far:tag', text });
       n++;
@@ -618,17 +738,24 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
       if (!lines.length) continue;
       // (the middles of the land's Provinces, where the picture shows them: the nearest to the picture's middle first)
       const middles = provincesOf(a.land).map(pv => { const at = placePoint(pv), s = at ? seen(at.x, at.y) : null; return s ? { x: s.x, y: s.y, at } : null; });
+      // (where each lets the other pass — the quiet case, one dotted line on the ground — the words are quiet too:
+      // of four lands that all said the same in one weight, the one at war did not stand out)
+      const alpha = lines.length === 1 && a.theirs === 1 && a.ours === 1 ? FAR_WORDS.quiet : 1;
       for (const spot of wordSpots(middles, { x: size.w / 2, y: size.h / 2, w: size.w, h: size.h }, FAR_WORDS.margin).slice(0, FAR_WORDS.tries)) {
-        const at = spot.at;
-        let x = at.x, y = at.y + FAR_WORDS.under * k, laid = 0;
+        const at = spot.at, plates = lines.map(line => plate(line.text));
+        // (all the lines of a border or none: they are asked a place as ONE block — its first line alone would say
+        // what one nation has declared and nothing of the other —; no room for the block: the next Province)
+        const wide = Math.max(...plates.map(p => p.tw)), high = plates.reduce((sum, p) => sum + p.th, 0) + FAR_WORDS.stack * k * (lines.length - 1);
+        const move = room(at, { x: at.x - wide / 2, y: at.y + FAR_WORDS.under * k, w: wide, h: high });
+        if (!move) continue;
+        let y = at.y + FAR_WORDS.under * k + move.dy;
         for (const line of lines) {
-          const box = lay(x, y, line.text, { place: 'below', gap: 0, anchor: at, accent: FACTION_COLORS[line.by] ?? null });
-          // (no room for the first: the next Province is tried; none for the second: the first stands alone)
+          const box = paintBellTag(g, at.x + move.dx, y, line.text, { zoom, place: 'below', gap: 0, anchor: at, pass, size: FAR_WORDS.size, alpha, ...(FACTION_COLORS[line.by] ? { accent: FACTION_COLORS[line.by] } : {}) });
           if (!box) break;
           drawn?.push({ id: a.id, part: 'far:words', of: line.of, by: line.by, text: line.text });
-          x = box.x + box.w / 2; y = box.y + box.h + FAR_WORDS.stack * k; laid++; n++;
+          y = box.y + box.h + FAR_WORDS.stack * k; n++;
         }
-        if (laid) break;
+        break;
       }
     } catch (e) { note(e); }
   }
