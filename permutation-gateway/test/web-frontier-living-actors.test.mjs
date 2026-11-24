@@ -2,7 +2,7 @@
 // actor; nothing of another nation's march but where it left, how large it was and the turn it arrives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BUILD_STAGES, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BUILD_STAGES, HOST_FIELDS, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
 
 const NOW = 1_800_000_000, BELL = 42;
 const base = { now: NOW, bell: BELL, turnShare: 0.25 };
@@ -384,12 +384,72 @@ test('the viewer\'s own march that has arrived stands sealed on its destination 
   assert.ok(!/fight|battle|clash/i.test(JSON.stringify([wait, pend])));
 });
 
-test('a host that is forming fills its ring through the turn before it stands; a formed host is no actor', () => {
+test('a host that is forming fills its ring through the turn before it stands; a formed host of that list is no actor', () => {
+  // (the hosts that stand are told by another list, `standing`: the tests below)
   const hosts = [{ id: '11', p: 2, q: 0, tile: 1, unit: 0, troops: 300, faction: 0, forming: true, fromBell: BELL + 1 }, { id: '12', p: 2, q: 0, tile: 9, unit: 0, troops: 600, faction: 0, forming: false, fromBell: BELL - 5 }];
   const cast = castOf({ ...base, hosts });
   assert.deepEqual(cast.map(a => a.id), ['forming:11']);
   assert.equal(cast[0].share, 0.25); assert.equal(cast[0].turnsLeft, 1);
   assert.equal(castOf({ ...base, turnShare: 0.9, hosts })[0].share, 0.9);
+});
+
+/** A host that stands, as living/facts.mjs lists it (`standing`): the viewer's own with `own`, any other without. */
+const stands = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, faction: 2, unit: 0, troops: 400, stamina: 90, own: false, ready: false, home: false, garrison: false, forming: false, order: 3, ...more });
+
+test('a host that stands is one actor on its tile: the viewer\'s own wherever it stands, another\'s only where the viewer sees that tile — and it carries no field that points anywhere', () => {
+  const mine = stands('21', 9, { faction: 0, own: true, ready: true, home: true, garrison: true, troops: 600, stamina: 120, order: -1 }), theirs = stands('31', 20);
+  const cast = castOf({ ...base, standing: [mine, theirs] });
+  assert.deepEqual(cast.map(a => a.id), ['host:21', 'host:31'], 'own first');
+  for (const a of cast) assert.deepEqual(Object.keys(a).sort(), [...HOST_FIELDS].sort(), `${a.id}: these fields and no other`);
+  assert.deepEqual(cast[0], { id: 'host:21', kind: 'host', own: true, faction: 0, place: { p: 2, q: 0, tile: 9 }, unit: 0, troops: 600, stamina: 120, ready: true, home: true, garrison: true, forming: false, order: -1, evidence: { record: 'Province.entries', host: '21' } });
+  assert.deepEqual(cast[1], { id: 'host:31', kind: 'host', own: false, faction: 2, place: { p: 2, q: 0, tile: 20 }, unit: 0, troops: 400, stamina: 90, ready: false, home: false, garrison: false, forming: false, order: 3, evidence: { record: 'Province.entries', host: '31' } });
+  // (what a list might say of another's host beyond that is not carried: whether it can be ordered, or is at home, is the viewer's own business)
+  const told = castOf({ ...base, standing: [stands('31', 20, { ready: true, home: true, forming: true, dest: { p: 9, q: 9, tile: 1 }, hexes: [{ q: 1, r: 1 }], to: 'x', route: [1, 2] })] })[0];
+  assert.deepEqual([told.ready, told.home, told.forming], [false, false, true]);
+  for (const k of ['dest', 'hexes', 'to', 'route', 'from', 'heading', 'path']) assert.equal(k in told, false, `no ${k}`);
+  // out of sight — at every level that is not "in sight", asked of the tile by its province AND its number —: no
+  // actor of another's host, and the viewer's own all the same
+  for (const level of UNSEEN) {
+    const hidden = castOf({ ...base, sight: only(2, 0, 20, level), standing: [mine, theirs, stands('32', 21), { ...stands('33', 20), p: 1 }, { ...stands('34', 20), q: 1 }] });
+    assert.deepEqual(hidden.map(a => a.id), ['host:21', 'host:32', 'host:33', 'host:34'], `level ${level}: the host on the unseen tile alone is left out`);
+    assert.deepEqual(castOf({ ...base, sight: () => level, standing: [mine, theirs] }).map(a => a.id), ['host:21'], `level ${level} everywhere: the viewer's own stays`);
+  }
+  // a list that says of another's host that it is the viewer's own would show it: `own` is the board's word alone
+  // (living/facts.mjs sets it from the board's own records) — said here so that the rule is read where it is held
+  assert.deepEqual(castOf({ ...base, sight: () => 0, standing: [stands('31', 20, { own: true })] }).map(a => a.id), ['host:31']);
+  // a host without a tile is no actor
+  assert.deepEqual(castOf({ ...base, standing: [{ ...stands('35', 20), tile: null }, { ...stands('36', 20), p: undefined }] }), []);
+});
+
+test('a world with more hosts on tiles the viewer does not see gives the very same cast: nothing of them is carried, not even a count', () => {
+  const seen = [stands('21', 9, { faction: 0, own: true, order: -1 }), stands('31', 20), stands('32', 20, { faction: 4 }), stands('33', 44)];
+  for (const level of UNSEEN) {
+    const sight = (p, q, tile) => (p === 2 && q === 0 && [9, 20, 44].includes(tile) ? 3 : level);
+    const a = castOf({ ...base, sight, standing: seen });
+    const b = castOf({ ...base, sight, standing: [...seen, stands('41', 21), stands('42', 21, { faction: 5, troops: 9000 }), stands('43', 45, { forming: true }), { ...stands('44', 20), p: 3 }, { ...stands('45', 9), q: 1, garrison: true }] });
+    assert.deepEqual(b, a, `level ${level}`);
+    assert.deepEqual(a.map(x => x.id), ['host:21', 'host:31', 'host:32', 'host:33']);
+  }
+});
+
+test('a host that has an actor of its own — on the road, arrived and waiting, or forming — is not also a host that stands', () => {
+  // (a roster the page read a moment ago may still show a host where it left: map/board.mjs ownHostRows)
+  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], dest = { p: 2, q: 0, tile: 30 };
+  const standing = [stands('51', 9, { faction: 0, own: true }), stands('52', 9, { faction: 0, own: true }), stands('53', 9, { faction: 0, own: true }), stands('54', 9, { faction: 0, own: true }), stands('55', 9, { faction: 0, own: true })];
+  const cast = castOf({ ...base, standing,
+    hosts: [{ id: '54', p: 2, q: 0, tile: 9, unit: 0, troops: 300, faction: 0, forming: true, fromBell: BELL + 1 }],
+    marches: [
+      { host: '51', unit: 0, troops: 300, hexes: road, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 },
+      { host: '52', unit: 0, troops: 300, hexes: road, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: false, dest, faction: 0 },
+      { host: '53', unit: 0, troops: 300, hexes: road, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: true, stage: 'revealing', dest, faction: 0 },
+    ] });
+  assert.deepEqual(cast.map(a => a.id), ['await:52', 'forming:54', 'host:55', 'march:51', 'pending:53']);
+  // a march that is resolved has no actor: its host, where the roster holds it, stands again
+  const after = castOf({ ...base, standing: [stands('53', 30, { faction: 0, own: true })], marches: [{ host: '53', unit: 0, troops: 300, hexes: road, departBell: BELL - 4, arriveBell: BELL - 2, arrived: true, open: true, stage: 'resolved', dest, faction: 0 }] });
+  assert.deepEqual(after.map(a => a.id), ['host:53']);
+  // and another nation's host with the same number as a march of the viewer's is not one of the viewer's: ids are
+  // whole, and the list says whose a host is
+  assert.deepEqual(castOf({ ...base, standing: [stands('510', 9)], marches: [{ host: '51', unit: 0, troops: 300, hexes: road, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 }] }).map(a => a.id), ['march:51', 'host:510']);
 });
 
 test('the reserve is one actor while there are troops in it', () => {

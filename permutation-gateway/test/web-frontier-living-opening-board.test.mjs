@@ -373,7 +373,7 @@ function world({ motion = 'full', search = '', sight = () => 3, breaks = false, 
        * it asks its source, calls `afar` after its own far marks, then `onDraw` with that level (map/fmap.mjs). The
        * tile painter does not run: the cast is made and the openings are read, and no seal is drawn.
        */
-      far(lod = 'province', zoom = 0.3) { const g = recorder(); map.source(); map.afar(g, { zoom, lod, still: false }); map.onDraw({ ...view, zoom }, size, lod); return { cast: living.cast(), drawn: living.drawn() }; },
+      far(lod = 'province', zoom = 0.3) { const g = recorder(), since = asked.length; map.source(); map.afar(g, { zoom, lod, still: false }); map.onDraw({ ...view, zoom }, size, lod); return { cast: living.cast(), drawn: living.drawn(), asked: asked.slice(since) }; },
       /** Where a world point is seen on the screen when it belongs to `anchor` (a line stands upright about the point it belongs to: that point where the tilted board shows it, the rest at the picture's zoom from there). */
       seenAt(anchor, pt = anchor) { const T = geo(), a = T.toBox((anchor.x - view.x) * view.zoom + size.width / 2, (anchor.y - view.y) * view.zoom + size.height / 2); return [a.x + (pt.x - anchor.x) * view.zoom, a.y + (pt.y - anchor.y) * view.zoom]; },
       /** What the engine draws over the map at this moment (its pieces that stand: a breaking seal, a spark): the recorder. */
@@ -1840,6 +1840,104 @@ test('a whole ring of the viewer\'s own wait, and of the viewer\'s own arrived s
     // (49, 51, 78 and 81 ms after the first picture — the second was at 30 —, then for a third of a second more)
     assert.deepEqual([after(19), after(2), after(27), after(3), after(349)], [0, 0, 0, 1, 1], 'one frame, fifty milliseconds after the later picture');
   } finally { w.end(); }
+});
+
+test('from afar the page lays the hosts that stand on the canvas of the words — a flag each at the middle distance, a pennon on the world chart —, of the viewer\'s own and of the hosts it sees alone; the viewer\'s own march keeps its road and its line; near, nothing of it; and nothing while a set piece or the opening has the board', () => {
+  // (2026-11-24: until then every host was gone from the picture the moment the viewer stepped back past the tile
+  // view. The far painters themselves are held by web-frontier-living-afar.test.mjs; here: that living/index.mjs
+  // calls them, when, with which cast)
+  const rowOf = (id, tile, more = {}) => ({ id, p: 1, q: 0, tile, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false, ...more });
+  const entryOf = (id, tile, more = {}) => ({ id, state: 1, tile, faction: 2, unit: 0, troops: 400000, staminaValue: 90, fromBell: 0, ...more });
+  const staged = (sight, extra = [], more = () => {}) => {
+    const w = world({ motion: 'full', sight });
+    w.setChain(5 * BELL_SECS + 20);
+    w.board.hosts.push(rowOf('21', 22));
+    w.fs.provinces.set('1,0', { bell: 5, province: { p: 1, q: 0, sites: Array(12).fill(-1), entries: [entryOf('31', 9), entryOf('32', 30, { faction: 4 }), ...extra] } });
+    more(w);
+    return w;
+  };
+  /** One far picture: what the page says it drew, and what was written on the canvas of the words in it. */
+  const afar = (w, lod, zoom) => { const label = w.map.canvas.getContext('2d'), from = label.calls.length, shot = w.far(lod, zoom); return { ...shot, made: label.calls.slice(from), texts: label.calls.slice(from).filter(c => c.op === 'fillText').map(c => c.a[0]) }; };
+  const flagsOf = shot => shot.drawn.filter(d => d.part === 'far:host').map(d => [d.form, d.at.tile, d.own, d.text ?? null, d.hosts.join('+')]);
+  const w = staged(() => 3);
+  try {
+    const mid = afar(w, 'province', 0.4);
+    assert.deepEqual(flagsOf(mid), [['flag', 22, true, '⚔600', 'host:21'], ['flag', 30, false, '⚔400', 'host:32'], ['flag', 9, false, '⚔400', 'host:31']]);
+    assert.deepEqual(mid.texts, ['⚔600', '⚔400', '⚔400']);
+    assert.deepEqual(mid.cast.filter(a => a.kind === 'host').map(a => a.id), ['host:21', 'host:31', 'host:32']);
+    // each flag's room is taken in the picture's label pass — one made at the picture's own zoom —, so that no line
+    // of the cast is laid over a flag
+    assert.deepEqual(mid.asked.map(q => q.op), ['block', 'block', 'block']);
+    assert.equal(w.passes.at(-1), 0.4);
+    for (const [i, q] of mid.asked.entries()) { const d = mid.drawn.filter(x => x.part === 'far:host')[i]; assert.deepEqual([fix(q.a[2].w), fix(q.a[2].h), fix(q.a[2].x), fix(q.a[2].y)], [fix(47 / 0.4), fix(22 / 0.4), fix(d.x - 1.5 / 0.4), fix(d.y - 1.5 / 0.4)], `flag ${i}`); }
+    // the canvas of the words is armed for the picture and set back as it ends: what is written of a flag is set
+    // where the board shows its tile (the first thing set of the canvas is the arming's own place for that point)
+    // (a tile's flags that hang a row away are tied to the tile by a thin line, set the same way: one more for each such tile)
+    const tied = new Set(mid.drawn.filter(d => d.part === 'far:host' && d.row).map(d => d.at.tile)).size;
+    assert.equal(mid.made.filter(c => c.op === 'setTransform').length, 2 + 3 + tied, 'once for the picture, once for each flag and each thin line, once as it ends');
+    assert.deepEqual(mid.made.at(-1).a, [1, 0, 0, 1, 0, 0], 'the canvas is given back as it was');
+    // (…for each flag the canvas is set so that its tile's middle is written where the board — tilted — shows it,
+    // at the picture's zoom: the arming's own place for that point, not the flat one)
+    const T = w.geo(), sets = mid.made.filter(c => c.op === 'setTransform').map(c => c.a.map(fix));
+    for (const tile of [22, 30, 9]) {
+      const c = placePoint({ p: 1, q: 0, tile }), p = T.toBox((c.x - w.view.x) * 0.4 + w.size.width / 2, (c.y - w.view.y) * 0.4 + w.size.height / 2);
+      assert.ok(sets.some(a => a.join() === [0.4, 0, 0, 0.4, p.x - 0.4 * c.x, p.y - 0.4 * c.y].map(fix).join()), `the flag of tile ${tile} is set where the board shows that tile`);
+    }
+    for (const e of w.living.evidence().filter(x => x.kind === 'host')) assert.equal(e.evidence.record, 'Province.entries', 'each names its record');
+    const chart = afar(w, 'world', 0.2);
+    assert.deepEqual(flagsOf(chart), [['pennon', 22, true, null, 'host:21'], ['pennon', 30, false, null, 'host:32'], ['pennon', 9, false, null, 'host:31']]);
+    assert.deepEqual(chart.texts, [], 'no figures on the world chart');
+    // near: the hosts are still in the cast — one cast at every distance —, and the tile view's painters draw
+    // nothing of them (the map's own tokens and flags are their figures there)
+    const near = w.picture();
+    assert.deepEqual(near.cast.filter(a => a.kind === 'host').map(a => a.id), ['host:21', 'host:31', 'host:32']);
+    assert.deepEqual(near.drawn.filter(d => String(d.part).startsWith('far:')), []);
+    assert.deepEqual(near.words.filter(x => String(x.text).includes('⚔')), []);
+    // while a set piece has the stage, or the opening holds the board: no flag (as no line near)
+    for (const hold of [m => { m.piece = true; }, m => { m.openHold = {}; }, m => { m.stage = null; }]) {
+      const was = { piece: w.map.piece, openHold: w.map.openHold, stage: w.map.stage };
+      hold(w.map);
+      const held = afar(w, 'province', 0.4);
+      Object.assign(w.map, was);
+      assert.deepEqual([flagsOf(held), held.texts], [[], []]);
+    }
+    assert.deepEqual(flagsOf(afar(w, 'province', 0.4)).length, 3, 'and they are back');
+  } finally { w.end(); }
+  // a host on a tile the viewer does not see — at each level that is not "in sight" —: the page's far pictures are
+  // the same with it and without it, call for call
+  for (const level of [0, 1, 2]) {
+    const sight = (p, q, tile) => (p === 1 && q === 0 && tile === 40 ? level : 3);
+    const a = staged(sight), b = staged(sight, [entryOf('41', 40, { faction: 5, troops: 9000000 }), entryOf('42', 40)]);
+    try {
+      for (const [lod, zoom] of [['province', 0.4], ['world', 0.2]]) {
+        const sa = afar(a, lod, zoom), sb = afar(b, lod, zoom);
+        assert.ok(sa.made.length > 10);
+        assert.deepEqual(sb.made, sa.made, `level ${level}, ${lod}: the canvas of the words`);
+        assert.deepEqual(sb.drawn, sa.drawn, `level ${level}, ${lod}: what was drawn`);
+        assert.deepEqual(sb.cast, sa.cast, `level ${level}, ${lod}: the cast`);
+      }
+    } finally { a.end(); b.end(); }
+    // …and with that tile in sight the host is there
+    const c = staged(() => 3, [entryOf('41', 40, { faction: 5, troops: 9000000 })]);
+    try { assert.deepEqual(flagsOf(afar(c, 'province', 0.4)).map(f => f[1]), [22, 30, 40, 9]); } finally { c.end(); }
+  }
+  // the viewer's own march on the road: its road and arrowhead on the ground, its line — the map's own of the tile
+  // view — on the canvas of the words at the middle distance; and its host has no flag where its roster still shows it
+  const m = staged(() => 3, [], x => { x.board.hosts.push(rowOf('M', 3)); x.board.marches = [{ known: true, host: 'M', hexes: [tileHex(FROM.p, FROM.q, FROM.tile), tileHex(TO.p, TO.q, TO.tile)].map(h => ({ q: h.q, r: h.r })), departBell: 5, arriveBell: 7, arrived: false }]; });
+  try {
+    const mid = afar(m, 'province', 0.4);
+    assert.deepEqual(mid.drawn.filter(d => d.part === 'far:march' || d.part === 'far:tag').map(d => [d.id, d.part]), [['march:M', 'far:march'], ['march:M', 'far:tag']]);
+    assert.equal(mid.texts.filter(t => !String(t).includes('⚔')).length, 1, 'one line: the march\'s');
+    // (its place is asked of the same pass the flags' boxes were taken in: after them)
+    assert.deepEqual(mid.asked.map(q => q.op), ['block', 'block', 'block', 'place']);
+    assert.deepEqual(flagsOf(mid).map(f => f[4]), ['host:21', 'host:32', 'host:31'], 'no flag of the host that is on the road');
+    const chart = afar(m, 'world', 0.2);
+    assert.deepEqual(chart.drawn.filter(d => d.part === 'far:march' || d.part === 'far:tag').map(d => d.part), ['far:march'], 'the road stays on the world chart; its line is not said there');
+    // (a moving mark from afar is drawn again every half second: one frame is asked for)
+    const before = m.ticks.length;
+    m.pass(600);
+    assert.equal(m.ticks.length - before, 1);
+  } finally { m.end(); }
 });
 
 test('the test\'s own tidying: the clock, timers, address and document a test world takes are given back when it ends, and when it cannot be made', () => {

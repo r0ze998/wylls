@@ -826,6 +826,9 @@ const OTHERS = [
   { id: 'workshop:0,0,0', kind: 'workshop', own: true, faction: 0, place: { p: 0, q: 0, site: 0, tile: 0 }, copies: 1, bps: 10000, state: 'full', lacking: [], perHour: [], dormant: false },
   { id: 'cart:9:1', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 200, 0], hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], k: 0, f: 0.5, marks: [] },
   { id: 'threat:0,0,0', kind: 'threat', own: true, faction: 0, place: { p: 0, q: 0, site: 0, tile: 0 }, factions: [2], troops: 900, at: [{ x: 30, y: 40, faction: 2, troops: 900 }] },
+  // (a host that stands — 2026-11-24: the far views' flag is made of it; near, the map's own token is its figure, and
+  // neither painter of the tile view draws anything of it)
+  { id: 'host:78', kind: 'host', own: true, faction: 0, place: PLACE, unit: 0, troops: 300, stamina: 120, ready: true, home: false, garrison: false, forming: false, order: 0 },
 ];
 
 test('of the kinds of actor the cast is made of, only the viewer\'s own host that waits has the ring of a wait: it lies on the ground; among the figures nothing of it is painted, and another nation\'s rings there are in that nation\'s colour', () => {

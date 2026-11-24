@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地図を引いたとき</title>
+<style>
+  :root { --bg: #f6f2e7; --ink: #1f2a26; --soft: #5b6660; --card: #fffdf6; --line: #d9d0b8; --accent: #9a6a12; --warn: #a3371f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111a17; --ink: #efe9d8; --soft: #a9b3ab; --card: #18231f; --line: #2f3d37; --accent: #e1b860; --warn: #ef8a70; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 27px; line-height: 1.35; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 8px; }
+  p { margin: 8px 0; }
+  a { color: inherit; }
+  .lead { color: var(--soft); margin: 0 0 18px; }
+  .note { color: var(--soft); font-size: 15px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .ask { border-left: 4px solid var(--accent); }
+  .no { border-left: 4px solid var(--warn); }
+  ul, ol { margin: 6px 0; padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, var(--line) 45%, transparent); padding: 1px 5px; border-radius: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0 4px; }
+  @media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 8px 12px 10px; font-size: 14px; line-height: 1.6; color: var(--soft); }
+  figcaption b { color: var(--ink); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: color-mix(in srgb, var(--line) 35%, transparent); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>地図を引いたとき：軍が消えないようにしました</h1>
+<p class="lead">遠景の単位の 1 段目。2026-11-24。状態は「実装済み・検証待ち」です（実装者の確かめだけ。独立の点検と Codex の検証は、まだです）。くわしい記録は <code>FARVIEW.ja.md</code>。</p>
+
+<div class="box">
+<ul>
+<li><b>作る前</b>：地図を少し引く（ズーム 0.45 より下）と、軍が、自分の軍も含めて全部消えていました。自分の進軍の道も、到着のターンも消えていました。</li>
+<li><b>いま</b>：引いても、軍は、立っているマスに旗で残ります。自分の軍は金の縁。このターンに命じられる軍には、真鍮の点。自分の進軍は、道と矢じりと「ターン N に到着」が残ります。いちばん引いた世界図では、小さな三角旗になります。</li>
+<li><b>隠す決まり</b>：旗になるのは、自分の軍と、いるマスが見えている軍だけです。近くで見たときの駒と同じ決まりです。見えていないマスに軍を足しても、遠景の絵がまったく同じになることを、試験で固定しました。</li>
+<li><b>見るには</b>：見本のページを読み込み直してから、地図を引いてください（右下の「−」か、ホイール）。<code>?living=1</code> のときだけ出ます。</li>
+<li>遠景の単位の残り（誰と戦争中かを国境の線で見せる／戦いのあった場所を残す／中距離の言葉）は、まだです。下に方向性の案と、決めてほしいことを書きました。</li>
+</ul>
+</div>
+
+<h2>前と後（同じ場面）</h2>
+<p>台本つきの見本の、ターン 47。自分の軍 600 が、門の隣のマスで他国の軍 200 と向かい合い、別の軍 300 が進軍の途中、という場面です。写真は、地図の絵をそのままの画素で写したものです（HUD は入っていません）。</p>
+
+<h3>中距離（ズーム 0.42）</h3>
+<div class="pair">
+<figure><img src="shots/farview/12-before-live-zoom042-own-march-gone.jpg" alt="前：軍も進軍も無い"><figcaption><b>前</b>。軍が 1 つも無く、進軍の道もありません。残っているのは、建設の丸い印、旗竿、右端の開いた封蝋だけです。</figcaption></figure>
+<figure><img src="shots/farview/14-after-live-zoom042-own-march-road-arrowhead-ground.jpg" alt="いま：進軍の道と矢じり"><figcaption><b>いま（地面）</b>。町の左上に、進軍の道（通った所は墨の線）、国の色の矢じり、道の終わりの金の輪。</figcaption></figure>
+</div>
+<div class="pair">
+<figure><img src="shots/farview/11-before-live-zoom055-own-march-words.jpg" alt="参考：少し寄ったときの旗"><figcaption><b>参考</b>。少し寄ったとき（0.55）の、地図がもともと出している旗と札。引くと、これが全部消えていました。</figcaption></figure>
+<figure><img src="shots/farview/15-after-live-zoom042-flags-own-gold-rim-pair-at-the-gates-words.jpg" alt="いま：旗"><figcaption><b>いま（旗と言葉）</b>。上から：進軍の札。町の軍 100（金の縁、命じられるので真鍮の点）。その下の段に、同じマスで向かい合う 2 枚 ― 自分の 600（着いて決着待ち：破線の縁）と、他国の 200。右に、自分の 370（体力が少ないので赤い帯）。隣り合うマスの旗は重なるので、段をずらして細い線で結んでいます。</figcaption></figure>
+</div>
+
+<h3>世界図（ズーム 0.27）</h3>
+<div class="pair">
+<figure><img src="shots/farview/13-before-live-zoom027-own-march-gone.jpg" alt="前：世界図に軍が無い"><figcaption><b>前</b>。軍も進軍も無し。</figcaption></figure>
+<figure><img src="shots/farview/17-after-live-zoom027-pennons-words-before-gold-foot.jpg" alt="いま：三角旗"><figcaption><b>いま（旗と言葉）</b>。小さな三角旗が 4 本（赤＝アステル、黄＝シンダー）。数は出しません。このあと、自分の旗の足もとに金の点を足しました（その写真は、まだありません）。</figcaption></figure>
+</div>
+
+<h3>S1 つきの見本（倉・塔・国の色の面がある世界）、中距離</h3>
+<div class="pair">
+<figure><img src="shots/farview/03-before-s1-zoom042-middle-distance-ground.jpg" alt="前：S1 の世界の中距離"><figcaption><b>前</b>。町・城・荷車・塔は見えますが、軍はありません。</figcaption></figure>
+<figure><img src="shots/farview/20-after-s1-zoom042-flags-host-at-the-gates-tied-words.jpg" alt="いま：S1 の世界の旗"><figcaption><b>いま（旗）</b>。町の自分の軍 700（2 つの軍）、門の隣に来た他国の 200、離れた自分の 370。</figcaption></figure>
+</div>
+
+<h2>作っている途中に、見本の画面で見つけて直したもの</h2>
+<ol>
+<li>出発済みの他国の軍が、旗と「出発の印」の両方で出ました。出発した軍は、出発地では旗にしないようにしました。</li>
+<li>隣り合うマスの旗が重なりました（中距離では、隣のマスまで 32 画素、旗の幅は 44 画素）。重なる旗は 1 段ずらし、細い線でマスに結びます。</li>
+<li>同じマスで向かい合う 2 つの軍の旗が、離れて置かれました。同じマスの旗は、並べたまま、まとめて動かすようにしました。</li>
+<li>自分の国の村に入っている他国の軍に、旗が出ました（近くで見たときは出ません）。村を見分ける所の誤りでした。直しました。</li>
+<li>着いて決着を待つ他国の軍が、「開いた封蝋」と旗の両方で出ました。遠景では、旗だけにしました。</li>
+<li>世界図の自分の三角旗が、ほかの旗と見分けにくかったので、足もとに金の点を足しました。</li>
+</ol>
+
+<h2>公開プロジェクトを調べて分かったこと</h2>
+<div class="box">
+<p>43 の公開リポジトリを調べました（コードは写していません）。<b>外交を「国境の線の種類」で見せているゲームは、読んだ 9 つの中に 1 つもありませんでした。</b>色だけで見せるか、何も見せないかです。線の種類で意味を言い分ける前例は、地図作りと、軍の記号にあります。計画の「戦争＝のこぎり、通行＝点線、同盟＝二重」は、ゲームとしては新しい見せ方になります。</p>
+<p class="note">もう 1 つ：戦いの跡を見せてよいかは、「起きたとき」に決める必要があります。「描くとき」に決めると、あとから見えるようになったマスの、前の戦いが出てしまいます（そうなっているゲームがありました）。3 段目は、この決まりで作ります。</p>
+</div>
+
+<h2>このあとの方向性の案</h2>
+<p>引いた地図を「戦況の卓」にします。卓から一歩下がっても、駒は立っている場所に、封蝋は置かれた場所に、戦いの跡はあった場所に残る、という考えです。</p>
+<div class="scroll"><table>
+<tr><th>段</th><th>足すもの</th><th>状態</th></tr>
+<tr><td>1</td><td>軍の旗、自分の進軍</td><td>作りました（このページ）</td></tr>
+<tr><td>2</td><td>国の方針で描き分けた国境（戦争＝のこぎりの歯、通行を許す＝点線、同盟＝二重の線）</td><td>これから</td></tr>
+<tr><td>3</td><td>戦いのあった場所の印（見えていた戦いと、自分の軍の戦いだけ。数ターンで消える）</td><td>これから</td></tr>
+<tr><td>4</td><td>中距離の言葉（他国の出発の「国・数・到着のターン」、荷車の到着のターン）</td><td>これから</td></tr>
+</table></div>
+
+<h2 id="ask">決めてほしいこと</h2>
+<div class="box ask">
+<p>先頭が、実装者の案です。</p>
+<ol>
+<li><b>方向性</b>：<b>「戦況の卓」で、残りの 3 段も作る</b>｜1 段目（軍の旗と進軍）で止める｜別の案。</li>
+<li><b>引いたままでいるあいだの、ほかの州の軍</b>：いまは、記録が 1 ターンより古くなった州の旗を消します（古い場所に出し続けないため）。<b>見えているマスのある州だけ、近くで見ているときと同じ間隔で読み直す</b>（読む数は数個）｜いまのまま（2 ターンで消える）｜古いまま出す。</li>
+<li><b>「軍事」の表示</b>（地図の左のボタン。前からあるもの）が、一部だけ見えている州の、見えていないマスの軍も数えていること：<b>節目②の範囲に入れて直す</b>｜このまま｜いま直す。</li>
+<li><b>世界図の国の名前</b>が、ほとんど出ないこと：<b>節目②の範囲に入れる</b>｜このまま。</li>
+<li><b>国の色の面に、マスごとの線が入ること</b>（蜂の巣に見えます）：<b>節目②の範囲に入れて、州の縁だけにする</b>｜このまま｜いま直す。</li>
+<li><b>少し寄ったときの旗</b>（地図がもともと出しているもの）を、遠景の旗と揃えること（自分の軍の金の縁、重なり、進軍中の軍が出発地に残ること）：<b>節目②の範囲に入れる</b>｜このまま。</li>
+<li><b>国境の描き方</b>：<b>両側に描く</b>（外側＝相手の国の方針、内側＝自分の国の方針。絵を作って、1 本の案と並べてお見せします）｜1 本で、厳しい方だけ描く。</li>
+<li><b>進め方</b>：<b>このまま 2 段目へ進む</b>（その前に、1 段目の独立の点検を 1 回受けます）｜1 段目を先に見てから決める。</li>
+</ol>
+</div>
+
+<h2>確かめていないこと</h2>
+<div class="box no">
+<ul>
+<li>人が見ての確かめ。計画の合格の条件（遠景で、誰と戦争中か、このターンの衝突がどこかを言える）は、2・3 段目のあとです。</li>
+<li>英語の画面、動きを減らす設定、効果を切った設定、スマートフォンの幅。</li>
+<li>旗がとても多い場面（3 段ずらしても置けないほど込むと、旗は重なります）。</li>
+<li>オーナーに見せる見本（<code>41766</code>）は、開いていません。</li>
+<li>独立の点検と、Codex の検証。</li>
+</ul>
+</div>
+</main>
+</body>
+</html>

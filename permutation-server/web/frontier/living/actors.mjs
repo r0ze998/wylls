@@ -61,6 +61,12 @@ export const UNRESOLVED = Object.freeze(['open', 'awaitingBeacon', 'revealing', 
  * REVEAL record names it; nothing says where it came from or what it will do.
  */
 export const LANDED_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'troops', 'arriveBell', 'earliest', 'share', 'evidence']);
+/**
+ * The fields an actor of a host that stands on the board has: all of them, and no other (a test holds this list).
+ * It carries the tile the host stands on, whose it is and how strong — what the map's own flag of that host says near
+ * —, and nothing of where it came from or where it may go. `ready`, `home`: of the viewer's own only.
+ */
+export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'unit', 'troops', 'stamina', 'ready', 'home', 'garrison', 'forming', 'order', 'evidence']);
 
 /**
  * The cast for `facts` (living/facts.mjs `readFacts`; every part optional):
@@ -88,6 +94,9 @@ export const LANDED_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'pla
  *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
  *   threats      [{p, q, site, tile, by: [{faction, troops, x, y}], stances}] — hosts of a nation at war that the
  *                viewer sees standing at the gates of the viewer's own village (living/facts.mjs)
+ *   standing     [{id, p, q, tile, faction, unit, troops, stamina, own, ready, home, garrison, forming, order}] — the
+ *                hosts that stand on the board, one entry a host of a roster: the viewer's own, and every other on
+ *                a tile the viewer sees (living/facts.mjs; the cast asks `sight` of each again)
  * Returns the actors, own first, in a stable order. (No actor is made of a count of hosts in a province: such a count
  * takes in hosts the viewer does not see — living/facts.mjs.)
  */
@@ -150,6 +159,19 @@ export function castOf(facts = {}) {
       earliest: Number.isInteger(m.decideBell) ? m.decideBell : null,
       share: Number.isFinite(m.waitShare) ? clamp01(m.waitShare) : Number(m.arriveBell) >= bell ? clamp01(facts.turnShare ?? 0) : 1,
       evidence: { record: 'ArrivalSlot+pipeline', host: String(m.host), arriveBell: m.arriveBell, stage: m.stage, ...(Number.isInteger(m.decideBell) ? { earliest: m.decideBell } : {}) } });
+  }
+  // the hosts that stand on the board: for the far views (living/afar.mjs) — near, the map's own tokens and flags are
+  // their figures. The viewer's own, wherever it stands; another's only where the viewer sees its tile; and no host
+  // that has an actor of its own above — on the road, arrived and waiting, or forming: a roster the page read a
+  // moment ago may still show such a host standing where it left (map/board.mjs ownHostRows says why)
+  const told = new Set(out.filter(a => a.kind === 'march' || a.kind === 'await' || a.kind === 'pending' || a.kind === 'forming').map(a => a.id.slice(a.id.indexOf(':') + 1)));
+  for (const h of facts.standing ?? []) {
+    if (![h.p, h.q, h.tile].every(Number.isInteger) || told.has(String(h.id))) continue;
+    if (!h.own && sight(h.p, h.q, h.tile) < SIGHT) continue;                  // another's host, out of sight
+    out.push({ id: `host:${h.id}`, kind: 'host', own: !!h.own, faction: h.faction ?? null, place: { p: h.p, q: h.q, tile: h.tile },
+      unit: Number.isInteger(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: Number.isFinite(h.stamina) ? h.stamina : null,
+      ready: !!h.own && !!h.ready, home: !!h.own && !!h.home, garrison: !!h.garrison, forming: !h.own && !!h.forming, order: Number.isInteger(h.order) ? h.order : 0,
+      evidence: { record: 'Province.entries', host: String(h.id) } });
   }
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
   const seal = (d, due) => ({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: d.faction ?? null, place: { p: d.p, q: d.q, tile: d.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell, due,

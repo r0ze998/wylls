@@ -49,7 +49,7 @@ import { armUpright, disarmUpright, upright } from '../map/tilt.mjs';
 import { setVillageDetail, setWorkshopPlace } from '../map/village.mjs';
 import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
-import { paintAfar } from './afar.mjs';
+import { paintAfar, paintFarFlags, paintFarWords } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
 import { readFacts, tierBaseOf, turnNow } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
@@ -411,8 +411,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     ctx.save?.();
     try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn }); } catch (e) { warn(e); }
     ctx.restore?.();
-    // (a cart moves a few screen px a minute from here: one frame every half second shows it, and only while one is drawn)
-    if (n && !st.still && !hidden() && !farTimer && drawn.some(d => d.part === 'far:cart') && globalThis.setTimeout) farTimer = globalThis.setTimeout(() => { farTimer = null; map.tick?.(); }, FAR_FRAME_MS);
+    // (a cart moves a few screen px a minute from here: one frame every half second shows it, and only while one is
+    // drawn — and so does the arrowhead of the viewer's own march)
+    if (n && !st.still && !hidden() && !farTimer && drawn.some(d => d.part === 'far:cart' || d.part === 'far:march') && globalThis.setTimeout) farTimer = globalThis.setTimeout(() => { farTimer = null; map.tick?.(); }, FAR_FRAME_MS);
   };
 
   // ---- the tags, on the map's upright label canvas, after the map's own labels
@@ -522,6 +523,41 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   map.onDraw = (v, size, lod) => {
     try { onDraw?.call(map, v, size, lod); }
     finally { try { paintTags(v, size, lod); } catch (e) { warn(e); } }
+  };
+  // ---- from afar, on the same upright label canvas, after the map's own words: the hosts that stand, each as the
+  // map's own flag of the tile view on its tile (the world chart: a pennon), and the line of the viewer's own march
+  // (living/afar.mjs paintFarFlags, paintFarWords). The cast is the one `afar` made for this picture; as near,
+  // nothing is laid while the opening holds the board or a set piece has the stage.
+  // (a second step round the one above, which is left as it was: the tags of the tile view are not this step's)
+  function paintFarOver(v, size, lod) {
+    if (lod === 'tile' || !map.stage || map.openHold || map.piece) return;
+    const g = map.canvas?.getContext?.('2d');
+    if (!g?.setTransform) return;
+    const dpr = map.dpr(), z = v.zoom, T = map.geo(z, size), W = size.width, H = size.height;
+    // (the canvas of the words is armed as the tile view's lines arm it: a point of the world where the board shows it)
+    const seenAt = (wx, wy) => T.toBox((wx - v.x) * z + W / 2, (wy - v.y) * z + H / 2);
+    armUpright(g, { place: seenAt, zoom: z, ratio: dpr, scaleAt: T.flat ? null : (wx, wy) => T.scaleAt((wy - v.y) * z + H / 2) });
+    g.save();
+    try {
+      g.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - v.x * z), dpr * (H / 2 - v.y * z));
+      // (the pass the map made for this far picture, with its own words placed in it; a fresh one where it made none —
+      // and whichever it is, it is this picture's alone)
+      const mapped = framePass && framePass.z === z ? framePass.pass : null;
+      framePass = null;
+      const farPass = mapped ?? map.labelPass?.(z, true) ?? null;
+      framePass = null;
+      paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });
+      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });
+    } finally {
+      g.restore();
+      disarmUpright(g);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+  const onDrawNear = map.onDraw;
+  map.onDraw = (v, size, lod) => {
+    try { onDrawNear.call(map, v, size, lod); }
+    finally { try { paintFarOver(v, size, lod); } catch (e) { warn(e); } }
   };
   // (a countdown on a tag is read by the second: one frame a second while a tag shows, whatever the motion setting)
   const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;
@@ -722,8 +758,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
      * (a seal, `due` when its turn has come) | 'landed' (the opened seal of another nation's host that has arrived) |
      * 'await' (the ring round the viewer's own arrived seal) | 'ring' (a forming host's) | 'wait' (an arrived host's,
      * until its turn is decided: the whole ring, on the ground) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' |
-     * 'far:build' | 'far:forge' | 'far:seal' | 'far:landed'. A 'seal' and a 'landed' say whose wax they are (`wax`:
-     * the nation).
+     * 'far:build' | 'far:forge' | 'far:seal' | 'far:landed' | 'far:march' (the viewer's own march: its road and its
+     * arrowhead) | 'far:host' (the hosts of one nation on one tile: `form` 'flag' at the middle distance, 'pennon'
+     * on the world chart; `hosts`: the actors it stands for) | 'far:tag' (the line of the viewer's own march). A
+     * 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
      */
     drawn: () => drawn.map(d => ({ ...d })),
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */

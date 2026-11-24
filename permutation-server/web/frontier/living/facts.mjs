@@ -14,7 +14,7 @@ import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { workshopAt } from './workshop.mjs';
-import { marchShare } from '../map/board.mjs';
+import { canAct, marchShare } from '../map/board.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
 import { hostParts } from '../faddr.mjs';
 import { ownerFaction } from '../people/scene.mjs';
@@ -37,6 +37,13 @@ export const THREAT_REACH = 2.2;
  * own to show; one that is not there was broken or turned away, and nothing more is known of it here.
  */
 export const LANDED_GRACE = 120;
+/**
+ * A Province the page read this many turns ago or less still tells where another nation's hosts stand; an older one
+ * tells nothing of now. The page reads the viewer's own provinces and those its hosts stand in again by itself
+ * (controller.mjs refresh), and any other only while the tile view shows it (app.mjs `provinceOf`): from afar such a
+ * record grows old, and its hosts are left out rather than shown where they stood some turns ago.
+ */
+export const SEEN_MAX_AGE = 1;
 
 /**
  * The season's base production of a tier for `holding`, thousandths by store, as a function of the tier: what a
@@ -144,11 +151,63 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
   // (living/actors.mjs dueSeals; whose host it is, as the page's own list of departures asks it: the nation that
   // holds the village the host is of — people/scene.mjs)
   const factionOf = host => { try { const h = hostParts(host); return h ? ownerFaction(fs.overviews, h.p, h.q, h.site) : null; } catch { return null; } };
+
+  // ---- the hosts that stand on the board and that the viewer may see, each on its own tile: what the far views tell
+  // of the armies (living/afar.mjs — near, the map's own tokens and flags are their figures). The viewer's own from
+  // the board's records, wherever they stand; every other host from the Provinces the page holds, and only where
+  // the viewer sees its tile at this moment (survey level 3: the rule of the map's own tokens and flags,
+  // map/sprites.mjs `hidden`). One entry a host of a roster; never a count.
+  // (`ready`: the viewer's own host can be given an order this turn — the brass pip, map/board.mjs canAct; `home`: it
+  // stands on its own village; `garrison`: it stands on a village of its own nation — the map's flags leave such a
+  // host to that village's plate; `forming`: mustered for a turn that has not begun; `order`: its place in its
+  // Province's roster — hosts of one tile are told in the order the map's own flags tell them)
+  const standing = [], nowBell = int(board?.nowBell) ? board.nowBell : bell;
+  const ownIds = new Set([...(board?.hosts ?? []).map(h => h.id), ...(survey?.ownHosts ?? [])].map(String));
+  for (const h of board?.hosts ?? []) {
+    if (h.standing !== true || ![h.p, h.q, h.tile].every(int)) continue;
+    standing.push({ id: String(h.id), p: h.p, q: h.q, tile: h.tile, faction: viewerFaction, unit: int(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0,
+      stamina: h.stamina === null || h.stamina === undefined || !Number.isFinite(Number(h.stamina)) ? null : Number(h.stamina), own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false, order: -1 });
+  }
+  // (a host the public log says has set out — on the road, or arrived these last turns — no longer stands on the
+  // tile it left, whatever a roster the page read a moment ago still says: its seal is its mark there, living/
+  // actors.mjs. Seen on the sample world, 2026-11-24: a flag and the mark of a departure for one host on one tile)
+  const left = new Map([...departures, ...dueSeals(fs.chronicle, bell, { factionOf })].map(d => [String(d.host), d]));
+  for (const env of fs.provinces?.values?.() ?? []) {
+    const pv = env?.province;
+    if (!Array.isArray(pv?.entries) || !int(pv.p) || !int(pv.q)) continue;
+    // (a record of some turns ago: SEEN_MAX_AGE)
+    if (int(env.bell) && env.bell < bell - SEEN_MAX_AGE) continue;
+    pv.entries.forEach((h, order) => {
+      if (!h || (h.state !== 1 && h.state !== 2) || !int(h.tile) || ownIds.has(String(h.id))) return;
+      if (sight(pv.p, pv.q, h.tile) < 3) return;
+      const gone = left.get(String(h.id));
+      if (gone && gone.p === pv.p && gone.q === pv.q && gone.tile === h.tile) return;
+      const troops = Math.floor(Number(h.troops) / 1000);
+      if (!(troops > 0)) return;
+      // (whose village it stands on, if on one — as the map's own tile model names a village's holder,
+      // map/sprites.mjs: the Province's own mirror of the site where it has one, a village that is held (state 1);
+      // else the nation the rings' overviews name for that site, people/scene.mjs. `sites`: the tile of each site —
+      // a typed array in a decoded Province: this asked `Array.isArray` of it at first, found no village anywhere,
+      // and a host in its own nation's village had a flag from afar that the tile view does not give it — seen on
+      // the S1 sample world, 2026-11-24)
+      const site = typeof pv.sites?.indexOf === 'function' ? pv.sites.indexOf(h.tile) : -1, mirror = site >= 0 ? pv.siteMirror?.[site] ?? null : null;
+      let lord = null;
+      if (mirror) lord = mirror.state === 1 && int(mirror.faction) && mirror.faction >= 0 && mirror.faction < 6 ? mirror.faction : null;
+      else { try { lord = site >= 0 ? ownerFaction(fs.overviews, pv.p, pv.q, site) : null; } catch { lord = null; } }
+      standing.push({ id: String(h.id), p: pv.p, q: pv.q, tile: h.tile, faction: int(h.faction) ? h.faction : null, unit: int(h.unit) ? h.unit : null, troops,
+        stamina: Number.isFinite(Number(h.staminaValue)) ? Number(h.staminaValue) : null, own: false, ready: false, home: false, garrison: lord !== null && lord === h.faction,
+        forming: h.state === 2 && !(int(h.fromBell) && h.fromBell > 0 && h.fromBell <= bell), order });
+    });
+  }
+
   // (of one that has been opened: until when it is told as a host that has arrived and waits — the earliest its
   // arrival turn's clashes can be decided, as for the viewer's own; `over`: that moment is LANDED_GRACE chain seconds
-  // past — the draw came, and a host the Province then holds is the map's to show; `standing`: the map shows the
-  // host now — its tokens name the hosts they stand for. Null tokens — a far view — say nothing of it)
+  // past — the draw came, and a host the Province then holds is the map's to show; `standing`: the board shows the
+  // host now — near, the map's tokens name the hosts they stand for; from afar the map makes no tokens, and the
+  // hosts the far views themselves show are the ones listed above: an opened seal and a flag of one host on one tile
+  // were both drawn there — seen on the sample world, 2026-11-24)
   const shown = new Set((tokens ?? []).flatMap(t => (t?.hosts ?? []).map(String)));
+  if (!tokens) for (const h of standing) if (!h.own && !h.garrison) shown.add(h.id);
   const due = dueSeals(fs.chronicle, bell, { factionOf }).map(d => {
     if (!d.opened) return d;
     const at = decideFrom(Number(d.arriveBell));
@@ -197,7 +256,8 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
   // from afar and a pennon with such a count was drawn; the third found two things wrong with it. A province's count
   // takes in hosts on tiles the viewer does not see, so the pennon told of armies the near view rightly hides; and it
   // stood at the province's middle, not where a host stands, so the same fact was not at the same place near and far.
-  // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile.)
+  // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile:
+  // `standing`, above.)
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing };
 }
