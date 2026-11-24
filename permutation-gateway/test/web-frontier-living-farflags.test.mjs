@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { FLAG, FLAG_ROWS, flagTroops, flagsOf, hangFlags, staminaColour } from '../../permutation-server/web/frontier/living/farflags.mjs';
+import { FLAG, FLAG_ROWS, TILES as FLAG_TILES, flagTroops, flagsOf, hangFlags, staminaColour } from '../../permutation-server/web/frontier/living/farflags.mjs';
 
 const base = { now: 25350, bell: 42, turnShare: 0.25, genesisTs: 0 };
 /** A board of this test's own: a tile's middle from its numbers alone (two tiles a number apart lie 76 px apart, as two hexes side by side do). */
@@ -106,6 +106,18 @@ test('one flag for the hosts of one nation on one tile — the viewer\'s own apa
   assert.deepEqual(flagsOf(cast, () => null), []); assert.deepEqual(flagsOf(cast, () => ({ x: NaN, y: 0 })), []);
   assert.deepEqual(flagsOf(cast, () => { throw new Error('no board'); }), []); assert.deepEqual(flagsOf(cast), []);
   assert.deepEqual(flagsOf([{ id: 'host:1', kind: 'host', own: true, faction: 0, place: { p: 2, q: 0 }, troops: 5 }, { id: 'host:2', kind: 'host', own: true, faction: 0, troops: 5 }], pointOf), []);
+  // a tile that is none — a number outside a Province's tiles —: no flag, of the viewer's own that forms or has
+  // arrived too (the board gives the Province's middle for such a number: a flag there would stand on a tile its
+  // host is not on); the first and the last tile of a Province are tiles
+  assert.equal(FLAG_TILES, TILES);
+  const march = (host, tile, more = {}) => ({ host, unit: 0, troops: 300, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], departBell: 40, arriveBell: 42, arrived: true, open: false, dest: { p: 2, q: 0, tile }, faction: 0, ...more });
+  const forms = (id, tile) => ({ id, p: 2, q: 0, tile, unit: 0, troops: 300, faction: 0, forming: true, fromBell: 43 });
+  const off = castOf({ ...base, hosts: [forms('54', TILES), forms('55', -1)], marches: [march('52', TILES), march('53', 99, { open: true, stage: 'revealing' })] });
+  assert.deepEqual(off.map(a => a.kind).sort(), ['await', 'forming', 'forming', 'pending'], 'the cast holds them');
+  assert.deepEqual(flagsOf(off, pointOf), []);
+  const ends = castOf({ ...base, hosts: [forms('54', 0)], marches: [march('52', TILES - 1), march('53', 0, { open: true, stage: 'revealing' })] });
+  assert.deepEqual(flagsOf(ends, pointOf).map(f => [f.at.tile, f.state]).sort(), [[0, 'forming'], [0, 'waiting'], [TILES - 1, 'sealed']]);
+  assert.deepEqual(flagsOf([{ id: 'host:1', kind: 'host', own: true, faction: 0, place: { p: 2, q: 0, tile: TILES }, troops: 5 }, { id: 'host:2', kind: 'host', own: true, faction: 0, place: { p: 2, q: 0, tile: -1 }, troops: 5 }], pointOf), [], 'a standing host made by hand with such a number: none either');
 });
 
 test('the flags of one tile sit in the roster\'s order, as the map\'s own flags of the tile view do — by the first host of each; the viewer\'s own that is in no roster yet sits last', () => {

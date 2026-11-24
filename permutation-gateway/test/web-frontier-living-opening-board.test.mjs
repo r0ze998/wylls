@@ -157,6 +157,7 @@ import { createLabelPass } from '../../permutation-server/web/frontier/map/label
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { TILT, armUpright, tiltGeo } from '../../permutation-server/web/frontier/map/tilt.mjs';
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
+import { BORDER } from '../../permutation-server/web/frontier/living/borders.mjs';
 import { LANDED_GRACE } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 import { OPENING, playOpening, sparkSecs } from '../../permutation-server/web/frontier/living/moments.mjs';
@@ -2055,12 +2056,14 @@ test('from afar: the flags and the march\'s line are placed with the picture\'s 
 
   // ---- the age of a Province record is counted from when the page first held it — found by the look the living map
   // takes once a second, drawn or not
-  const aged = intervals => {
+  const aged = (intervals, hidden = false) => {
     const x = world({ motion: 'full', intervals, search: '?sound=0' });
     try {
       x.setChain(5 * BELL_SECS + 20);
       roster(x, [entryOf('31', 9)]);
+      x.setHidden(hidden);
       x.pass(1500);                                  // (no picture is made: only the page's own timers run)
+      x.setHidden(false);
       x.setChain(7 * BELL_SECS + 5);
       const first = marks(x.far('province', 0.4));
       roster(x, [entryOf('31', 9)]);                 // (the page reads the Province again: a new record)
@@ -2070,9 +2073,12 @@ test('from afar: the flags and the march\'s line are placed with the picture\'s 
   };
   assert.deepEqual(aged(true), [[], ['flag host:31']], 'found by the once-a-second look in turn 5: two turns later it tells nothing; read again, it tells');
   assert.deepEqual(aged(false), [['flag host:31'], ['flag host:31']], 'a page whose timers do not run finds it at its first picture');
+  // (the look is taken on a hidden page too, whenever its timer runs: a record read while the page was hidden is not
+  // counted from the moment the page is shown again. How often a browser lets a hidden page's timer run is the browser's)
+  assert.deepEqual(aged(true, true), [[], ['flag host:31']], 'found by the look while the page was hidden');
 });
 
-test('from afar the page draws the nations\' borders by their stances on the ground, under its other far marks — of the records the page holds; `?borders=one` draws the single line, `?borders=0` none; near, nothing of them', () => {
+test('from afar the page draws the nations\' borders by their stances on the ground, under its other far marks, at the picture\'s own zoom — of the records the page holds; `?borders=two` and `?borders=one` draw them the other ways, `?borders=0` not at all; with the map\'s lens of the realms alone; near, nothing of them', () => {
   // (living/index.mjs calls the painter: when, with what. The rules are held by web-frontier-living-borders.test.mjs,
   // the painter by web-frontier-living-afar.test.mjs)
   const TABLE = Array.from({ length: 6 }, () => Array(6).fill(1));
@@ -2083,6 +2089,8 @@ test('from afar the page draws the nations\' borders by their stances on the gro
     w.fs.s1 = { nations: { stances: TABLE } };
     w.fs.overviews.set(1, { provinces: [{ p: 1, q: 0, control: 0, sites: Array(12).fill(0), owners: Array(12).fill(255) }, { p: -1, q: 1, control: 2, sites: Array(12).fill(0), owners: Array(12).fill(255) }, { p: 0, q: -1, control: 4, sites: Array(12).fill(0), owners: Array(12).fill(255) }] });
     w.board.hosts.push({ id: '21', p: 1, q: 0, tile: 22, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false });
+    // (another mark of the ground: a march of the viewer's own on its road)
+    w.board.marches = [{ known: true, host: '77', hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], departBell: 5, arriveBell: 7, arrived: false }];
     more(w);
     return w;
   };
@@ -2092,11 +2100,28 @@ test('from afar the page draws the nations\' borders by their stances on the gro
   try {
     for (const [lod, zoom] of [['province', 0.4], ['world', 0.2]]) {
       const shot = w.far(lod, zoom);
-      assert.deepEqual(borders(shot), [['border:2', 'theirs:teeth:2 ours:plain:0'], ['border:4', 'theirs:dots:4 ours:dots:0']], `${lod}: Cinder's land and nation 4's, each with its two lines`);
+      assert.deepEqual(borders(shot), [['border:2', 'theirs:teeth:2 ours:plain:0'], ['border:4', 'both:dots:4']], `${lod}: Cinder's land with its two lines; nation 4's, which lets the viewer's pass as the viewer's lets it, with one dotted line`);
       assert.deepEqual(shot.cast.filter(a => a.kind === 'border').map(a => [a.id, a.theirs, a.ours, a.land]), [['border:2', 0, 2, ['-1,1']], ['border:4', 1, 1, ['0,-1']]]);
-      // on the ground, before every other far mark of the picture (they lie under them)
-      assert.deepEqual(shot.drawn.map(d => d.part).slice(0, 2), ['far:border', 'far:border']);
+      // on the ground, BEFORE every other far mark of the picture — they lie under them: this world has a march of
+      // the viewer's own on its road, whose line would otherwise lie under a border's pale halo
+      const parts = shot.drawn.map(d => d.part);
+      assert.deepEqual(parts.slice(0, 2), ['far:border', 'far:border']);
+      assert.ok(parts.includes('far:march') && parts.lastIndexOf('far:border') < parts.indexOf('far:march'), `${lod}: ${parts}`);
       assert.ok(inked(shot) >= 9, `${lod}: lines are stroked on the ground (${inked(shot)})`);
+      // …at the picture's own zoom: the first thing inked is the pale halo of Cinder's outer line, BORDER.halo screen
+      // px wide — and with round ends (a dotted line's dots are those)
+      const first = shot.ground.inked[0];
+      assert.deepEqual([first.op, fix(first.width * zoom), first.cap], ['stroke', BORDER.halo, 'round'], `${lod} at ${zoom}`);
+      // a set piece on the stage, or the opening holding the board, takes the flags and the words away — not the
+      // borders: they are of the ground, as the map's own colours are
+      for (const hold of [{ piece: true }, { openHold: {} }, { stage: null }]) {
+        const was = { piece: w.map.piece, openHold: w.map.openHold, stage: w.map.stage };
+        Object.assign(w.map, hold);
+        const held = w.far(lod, zoom);
+        Object.assign(w.map, was);
+        assert.deepEqual([borders(held).length, held.drawn.filter(d => d.part === 'far:host').length], [2, 0], `${lod}, ${JSON.stringify(hold)}`);
+      }
+      assert.equal(w.far(lod, zoom).drawn.filter(d => d.part === 'far:host').length, 1, 'and the flag is back');
     }
     for (const e of w.living.evidence().filter(x => x.kind === 'border')) assert.equal(e.evidence.record, 'control+nations.json', 'each names its records');
     // near: no border is in the cast made for a tile picture — a border is a line of the far views alone, and what
@@ -2115,9 +2140,15 @@ test('from afar the page draws the nations\' borders by their stances on the gro
     w.pass(250);
     assert.deepEqual(borders(w.far('province', 0.4)), []);
   } finally { w.end(); }
-  // the other way to draw it, and none at all
+  // the other ways to draw it, and none at all (a word that is none of them: as none was said)
+  const two = staged('?borders=two');
+  try { assert.deepEqual(borders(two.far('province', 0.4)), [['border:2', 'theirs:teeth:2 ours:plain:0'], ['border:4', 'theirs:dots:4 ours:dots:0']]); } finally { two.end(); }
   const one = staged('?borders=one');
   try { assert.deepEqual(borders(one.far('province', 0.4)), [['border:2', 'one:teeth:2'], ['border:4', 'one:dots:4']]); } finally { one.end(); }
+  const odd = staged('?borders=1');
+  try { assert.deepEqual(borders(odd.far('province', 0.4)), [['border:2', 'theirs:teeth:2 ours:plain:0'], ['border:4', 'both:dots:4']]); } finally { odd.end(); }
+  // from far off — a zoom at which two lines could not be told apart — a border is one line, however it is asked for
+  for (const search of ['', '?borders=two']) { const far = staged(search); try { assert.deepEqual(borders(far.far('world', 0.15)), [['border:2', 'one:teeth:2'], ['border:4', 'one:dots:4']], `'${search}' at zoom 0.15`); } finally { far.end(); } }
   const none = staged('?borders=0');
   try {
     const shot = none.far('province', 0.4);
@@ -2126,11 +2157,12 @@ test('from afar the page draws the nations\' borders by their stances on the gro
   // a viewer of no nation has no border drawn (a border is of a nation and the viewer's)
   const watcher = staged('', x => { x.model.viewerFaction = null; });
   try { assert.deepEqual(borders(watcher.far('province', 0.4)), []); } finally { watcher.end(); }
-  // the lines are about the nations' lands: drawn where the map is asked for the realms' colours (its own choice
-  // when none is said) or for the hosts by nation, not where it is asked for the land itself or for the free sites
+  // a border rings the land a nation's keeps hold: drawn in the one picture in which the map colours that land by
+  // its holder — its lens of the realms, its own choice when none is said —, and with no other lens (the lens of
+  // the hosts colours no land by holder: until the independent check of 2026-11-24 the borders were drawn there too)
   const lensed = staged();
   try {
-    for (const [lens, drawn] of [[undefined, 2], ['realm', 2], ['war', 2], ['land', 0], ['settle', 0]]) {
+    for (const [lens, drawn] of [[undefined, 2], ['realm', 2], ['war', 0], ['land', 0], ['settle', 0]]) {
       lensed.model.lens = lens;
       assert.equal(borders(lensed.far('province', 0.4)).length, drawn, `lens ${lens}`);
     }

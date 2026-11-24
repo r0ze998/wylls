@@ -6,18 +6,31 @@
 //   - the land: the nation that holds each Province's keep (`control` of the rings' overviews, /h/control);
 //   - the stances: the nations' 6 × 6 table (/h/nations.json) — row N: what nation N has declared of each other
 //     nation: war, passage, alliance. A stance has a direction: what A has declared of B, and what B has of A.
-// A world without the first has no land to draw a rim of; a table that has not been read is not war — it is not
-// known, and no line is drawn of it.
+// A world without the first has no land to draw a rim of; a table the page has not read is not war — it is not
+// known, and no line is drawn of it. (A herald that has no table YET is another matter: by the rules a fresh
+// season's stances are all war — permutation-rules structure.rs —, the page stands that table up itself —
+// controller.mjs s1Fresh —, and its lines are drawn.)
 //
 // What is drawn (the owner's direction of 2026-11-24, FARVIEW.ja.md 5-2): round the land of every nation but the
-// viewer's own, just inside its rim, TWO lines about that nation and the viewer's:
-//   - the outer of the two, in that nation's colour: what THAT nation has declared of the viewer's (its palisades
+// viewer's own, just inside its rim, lines about that nation and the viewer's. Every line speaks of the VIEWER'S
+// nation and that one — never of two other nations —, all round that nation's land, its coasts too:
+//   - the outer of two, in that nation's colour: what THAT nation has declared of the viewer's (its palisades
 //     stop the viewer's hosts or let them by, its towers watch them or do not);
 //   - the inner, in the colour of the viewer's nation: what the viewer's nation has declared of that one.
 // War is a line with teeth (the outer line's point out of the land, the inner line's into it: both at war is a saw),
-// passage a dotted line, alliance a plain line (both allied: a double line). `one`: a single line instead, of the
-// harsher of the two stances (the other way to draw it: FARVIEW.ja.md 8, number 7).
-// Both lines lie INSIDE the land they speak of, so where two such lands meet each has its own pair on its own side.
+// passage a dotted line, alliance a plain line (both allied: a double line).
+// Where the two nations let each other pass — the state in which nothing is at stake — ONE dotted line says both:
+// two rows of dots round every land at peace were as loud as a war (the photographs of 2026-11-24, and the
+// independent check of that day). `two`: both lines always. `one`: a single line of the harsher of the two stances
+// (the other ways to draw it: FARVIEW.ja.md 8, number 7).
+// The lines and the points of their teeth lie INSIDE the land they speak of (a tooth is no higher than its line is
+// deep), so where two such lands meet each has its own on its own side.
+//
+// A line's sizes are screen px, and a land is made of tiles that shrink with the zoom: the rules below keep a line
+// whole at any zoom — no line deeper into the land than `deep` of a tile's radius (beyond 0.866 of it the corners of
+// a Province's outline fold over), two lines too near to be told apart drawn as one, no two dots nearer than `gap`,
+// no tooth with a foot narrower than `foot`. On the sample worlds (zoom 0.19 and up) only the first is reached —
+// under zoom 0.22 the inner line runs a little nearer the rim than its screen px say.
 import { FLATTEN, RADIUS, SQRT3 } from '../../map.mjs';
 import { PROVINCE_TILES, cellOf, tileHex } from '../fgeo.mjs';
 
@@ -26,11 +39,28 @@ export const STANCE = Object.freeze({ war: 0, pass: 1, ally: 2 });
 /** The kind of line a stance is drawn as. */
 export const LINE_OF = Object.freeze(['teeth', 'dots', 'plain']);
 /**
- * The lines' sizes, screen px: how far inside the land's rim the outer line (`theirs`) and the inner line (`ours`)
- * run — `one`: the single line of the other way to draw it —; a line's width and its pale or dark halo's; a tooth's
- * height; how many teeth and dots a tile's edge has at the middle distance and on the world chart; a dot's size.
+ * The lines' sizes, screen px on the plane the board is drawn from (the board is that plane flattened — map.mjs
+ * FLATTEN —: what runs up and down the screen is that share of these): how far inside the land's rim the outer line (`theirs`) and the inner line
+ * (`ours`) run — `one`: a single line —; a line's width and its pale halo's; a tooth's height; how many teeth and
+ * dots a tile's edge has at the middle distance and on the world chart; a dot's size.
+ * And what keeps a line whole at any zoom: `deep` — no line runs deeper into the land than this share of a tile's
+ * radius; `apart` — two lines nearer to each other than this are drawn as one; `gap` — two dots are at least this
+ * far apart; `foot` — a tooth's foot is at least this wide (fewer teeth to an edge, then a tooth on every second
+ * edge, every third…).
  */
-export const BORDER = Object.freeze({ theirs: 2.6, ours: 6.6, one: 3.2, width: 1.5, halo: 3.4, tooth: 3.4, teeth: Object.freeze({ mid: 2, world: 1 }), dots: Object.freeze({ mid: 3, world: 2 }), dot: 2.3 });
+export const BORDER = Object.freeze({ theirs: 3.6, ours: 7.6, one: 3.6, width: 1.5, halo: 3.4, tooth: 3.4, teeth: Object.freeze({ mid: 2, world: 1 }), dots: Object.freeze({ mid: 3, world: 2 }), dot: 2.3,
+  deep: 0.8, apart: 2.5, gap: 4, foot: 5 });
+/** How deep into its land a line of `px` screen px runs at `zoom`, plane px: never deeper than `BORDER.deep` of a tile's radius. */
+export const depthOf = (px, zoom) => Math.min(px / zoom, RADIUS * BORDER.deep);
+/** Whether the two lines of a border can be told apart at `zoom`. */
+export const twoFit = zoom => (depthOf(BORDER.ours, zoom) - depthOf(BORDER.theirs, zoom)) * zoom >= BORDER.apart;
+/** The teeth of a line at `zoom`: `{per (to a tile's edge), every (on every n-th edge)}` — `mid`: the middle distance. */
+export function teethAt(zoom, mid) {
+  const edge = RADIUS * zoom, most = mid ? BORDER.teeth.mid : BORDER.teeth.world;
+  return { per: edge / most < BORDER.foot ? 1 : most, every: Math.max(1, Math.ceil(BORDER.foot / edge)) };
+}
+/** How far apart two dots of a dotted line are at `zoom`, plane px. */
+export const dotGapAt = (zoom, mid) => Math.max(RADIUS / (mid ? BORDER.dots.mid : BORDER.dots.world), BORDER.gap / zoom);
 
 /** The six neighbours of a tile, as steps of (q, r). */
 const STEPS = Object.freeze([[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]);
@@ -112,13 +142,14 @@ export function insetLoop(loop, d) {
   });
 }
 /**
- * The teeth of a line along a loop: `per` to each side of the loop, each a triangle `[foot, point, foot]` whose feet
- * are on the line and whose point is `h` plane px off it — `out`: to the left hand of the walk (out of the land),
- * else to the right (into it).
+ * The teeth of a line along a loop: `per` to each side of the loop — of every `every`-th side —, each a triangle
+ * `[foot, point, foot]` whose feet are on the line and whose point is `h` plane px off it — `out`: to the left hand
+ * of the walk (out of the land), else to the right (into it).
  */
-export function teethOf(loop, { per = 2, h = 4, out = true } = {}) {
+export function teethOf(loop, { per = 2, h = 4, out = true, every = 1 } = {}) {
   const teeth = [], n = loop.length;
   for (let i = 0; i < n; i++) {
+    if (every > 1 && i % every) continue;
     const a = loop[i], b = loop[(i + 1) % n], d = unit(a, b), len = Math.hypot(b.x - a.x, b.y - a.y), off = right(d), s = out ? -h : h;
     for (let j = 0; j < per; j++) {
       const t0 = j / per, t1 = (j + 1) / per, tm = (t0 + t1) / 2;
@@ -159,13 +190,18 @@ export function bordersOf(provinces, stances, viewer) {
   return out;
 }
 /**
- * The lines of one border, as the painter is to draw them: `[{of ('theirs' | 'ours' | 'one'), stance, kind ('teeth'
- * | 'dots' | 'plain'), inset (screen px inside the land's rim), out (its teeth point out of the land), by (the nation
- * whose stance it is: its colour)}]` — two, the outer first; `one`: a single line, of the harsher of the two stances,
- * in the colour of the nation whose land it is.
+ * The lines of one border, as the painter is to draw them: `[{of ('theirs' | 'ours' | 'both' | 'one'), stance, kind
+ * ('teeth' | 'dots' | 'plain'), inset (screen px inside the land's rim), out (its teeth point out of the land), by
+ * (the nation whose stance it is: its colour)}]`.
+ *   - two, the outer (`theirs`) first; but where each lets the other pass, ONE dotted line (`both`), in the colour
+ *     of the nation whose land it is;
+ *   - `how` 'two': the two lines always; 'one': a single line (`one`) of the harsher of the two stances, in the
+ *     colour of the nation whose land it is;
+ *   - `fit` false — the two lines cannot be told apart at this zoom (`twoFit`) —: that single line, whatever `how`.
  */
-export function linesOf(border, viewer, { one = false } = {}) {
-  if (one) { const stance = Math.min(border.theirs, border.ours); return [{ of: 'one', stance, kind: LINE_OF[stance], inset: BORDER.one, out: true, by: border.nation }]; }
+export function linesOf(border, viewer, { how = '', fit = true } = {}) {
+  if (how === 'one' || !fit) { const stance = Math.min(border.theirs, border.ours); return [{ of: 'one', stance, kind: LINE_OF[stance], inset: BORDER.one, out: true, by: border.nation }]; }
+  if (how !== 'two' && border.theirs === STANCE.pass && border.ours === STANCE.pass) return [{ of: 'both', stance: STANCE.pass, kind: LINE_OF[STANCE.pass], inset: BORDER.one, out: true, by: border.nation }];
   return [
     { of: 'theirs', stance: border.theirs, kind: LINE_OF[border.theirs], inset: BORDER.theirs, out: true, by: border.nation },
     { of: 'ours', stance: border.ours, kind: LINE_OF[border.ours], inset: BORDER.ours, out: false, by: viewer },

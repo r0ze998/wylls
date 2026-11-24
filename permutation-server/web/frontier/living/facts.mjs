@@ -207,8 +207,18 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     // browser holds its sealed order —, or one that has arrived while the row still stands on the tile its route
     // began on. Without this a host on a march sealed in another browser kept its gold flag, with the pip, at home)
     const afoot = h => (board?.marches ?? []).some(m => String(m.host) === String(h.id) && ((int(m.arriveBell) && !m.arrived) || (!!m.route && m.route.p === h.p && m.route.q === h.q && m.route.tile === h.tile)));
+    // (a Province record the page has held for some turns tells nothing of now: SEEN_MAX_AGE, by the moment the page
+    // first held it. Of the viewer's OWN hosts too: the board makes a row of every record the page holds — map/
+    // board.mjs ownHostRows —, and the page reads again only the Provinces of the viewer's villages and those its own
+    // record lists a host in (controller.mjs hostProvinces). A host that fell away from home is listed no more, its
+    // Province is read no more, and the record that still has it kept its gold flag from afar for good — by then
+    // with a full bar and the pip, the row's stamina growing by the turn. The independent check of 2026-11-24 found
+    // it. A row of a Province the page holds no record of is not made of a record that can be old: it is taken as
+    // it is — what was never found is as new as this moment)
+    const old = env => bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE;
+    const oldRow = h => old(fs.provinces?.get?.(`${h.p},${h.q}`));
     for (const h of board?.hosts ?? []) {
-      if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;
+      if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h) || oldRow(h)) continue;
       listed.push([{ id: String(h.id), p: h.p, q: h.q, tile: h.tile, faction: viewerFaction, unit: int(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: steady(h.stamina),
         own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false }, rosterPlace(h.p, h.q, String(h.id))]);
     }
@@ -256,8 +266,8 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     for (const env of fs.provinces?.values?.() ?? []) {
       const pv = env?.province;
       if (!Array.isArray(pv?.entries) || !int(pv.p) || !int(pv.q)) continue;
-      // (a record this page has held for some turns: SEEN_MAX_AGE, by the moment the page first held it)
-      if (bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE) continue;
+      // (a record this page has held for some turns: `old`, above)
+      if (old(env)) continue;
       pv.entries.forEach((h, place) => {
         if (!h || (h.state !== 1 && h.state !== 2) || !onTile(h.tile) || ownIds.has(String(h.id))) return;
         if (sight(pv.p, pv.q, h.tile) < 3) return;
@@ -282,7 +292,9 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // and the viewer's nation have declared of each other. Two PUBLIC records and nothing of the viewer's survey: the
   // holder of each Province's keep (the rings' overviews' `control`), and the nations' table. No table read: no
   // border — an unread table is not war (the walk reads it so, s1walk.mjs stanceOf, for a road must be safe; a line
-  // on the map would say something is so that is not known to be). None on a sample world that tells its land
+  // on the map would say something is so that is not known to be). A herald that has no table YET is another
+  // matter: the page then holds a fresh season's table, which it stands up itself — every stance war, as the rules
+  // have a fresh season: controller.mjs s1Fresh —, and that table's lines are drawn. None on a sample world that tells its land
   // tile by tile (territory.mjs): its Provinces' `control` is not what its land is drawn from.
   // (`holderOf(p, q)`: the holder the MAP shows for a Province's land where it keeps one of its own — a season with
   // keeps: the keeps' book, which holds a capture's old holder until the capture's own picture has run, map/keeps.mjs

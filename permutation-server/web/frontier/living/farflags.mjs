@@ -24,6 +24,8 @@ export const FLAG = Object.freeze({ w: 44, h: 15, gap: 3, drop: 4, home: 12, bac
 export const FLAG_ROWS = Object.freeze([0, 1, -1, 2, -2, 3, -3]);
 /** The place in the order of a flag of the viewer's own that has no place in a roster (forming, arrived): after every host that has one. */
 const AFTER = 1e9;
+/** The tiles of a Province (fgeo.mjs PROVINCE_TILES — a test holds the two together: this part reads no other). */
+export const TILES = 61;
 
 /**
  * The hosts of the cast as the far views tell them: one flag for the hosts of one nation that stand on one tile —
@@ -47,7 +49,10 @@ export function flagsOf(cast, pointOf) {
   const groups = new Map();
   const add = (a, state, order) => {
     const at = a.place;
-    if (!at || ![at.p, at.q, at.tile].every(Number.isInteger)) return;
+    // (a tile is one of a Province's TILES: of a number that is none the board gives the Province's middle — map/
+    // opening.mjs placePoint —, and a flag there would stand on a tile its host is not on. The cast makes no standing
+    // host of such a number; one that forms or has arrived came through with it until 2026-11-24)
+    if (!at || ![at.p, at.q, at.tile].every(Number.isInteger) || at.tile < 0 || at.tile >= TILES) return;
     let c = null;
     try { c = pointOf?.(at) ?? null; } catch { c = null; }
     if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return;

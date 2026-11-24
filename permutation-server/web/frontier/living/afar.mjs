@@ -22,13 +22,16 @@
 //
 // The nations' borders (2026-11-24: until then every nation's land had the same rim, and whom the viewer's nation
 // is at war with was said in a list of the village's screen alone):
-//   at both               round the land of each other nation, just inside its rim, two lines — the outer in that
-//                         nation's colour: what it has declared of the viewer's nation; the inner in the colour of
-//                         the viewer's nation: what the viewer's has declared of it. War a line with teeth, passage
-//                         a dotted line, alliance a plain line (living/borders.mjs: which lines, where). Made of two
-//                         public records — who holds each Province's keep, the nations' table — and of nothing the
-//                         viewer's survey says. On the ground, under every other far mark. No words say what the
-//                         lines mean yet.
+//   at both               round the land of each other nation, just inside its rim, lines about that nation and the
+//                         viewer's: war a line with teeth, passage a dotted line, alliance a plain line. Two lines —
+//                         the outer in that nation's colour: what it has declared of the viewer's nation; the inner
+//                         in the colour of the viewer's nation: what the viewer's has declared of it —, but where
+//                         each lets the other pass, one dotted line; and from so far off that two lines could not be
+//                         told apart, one line of the harsher stance (living/borders.mjs: which lines, where, and
+//                         what the zoom leaves of them). Made of two public records — who holds each Province's
+//                         keep, the nations' table — and of nothing the viewer's survey says. On the ground, under
+//                         every other far mark, with the map's lens of the realms alone (living/index.mjs). No
+//                         words say what the lines mean yet.
 //
 // The armies (2026-11-24: until then every host was gone the moment the viewer stepped back past the tile view, the
 // viewer's own among them, and its own march with them):
@@ -58,7 +61,7 @@ import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { paintBadge } from '../people/activity.mjs';
 import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
-import { BORDER, insetLoop, landLoops, linesOf, onBoard, teethOf } from './borders.mjs';
+import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, linesOf, onBoard, teethAt, teethOf, twoFit } from './borders.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FLAG, FLAG_ROWS, flagTroops, flagsOf, hangFlags, staminaColour } from './farflags.mjs';
 import { marchPoint } from './paint.mjs';
@@ -282,36 +285,46 @@ const BORDER_HALO = 'rgba(250,246,232,.74)';
  * mark): round the land of each other nation, just inside its rim, the lines living/borders.mjs gives — the outer in
  * that nation's colour (what it has declared of the viewer's nation), the inner in the colour of the viewer's nation
  * `faction` (what the viewer's has declared of it): war a line with teeth, passage a dotted line, alliance a plain
- * line. `one`: the single line of the other way to draw it. `drawn` takes `{id, part: 'far:border', nation, theirs,
+ * line; where each lets the other pass, one dotted line for both. `how`: 'two' — both lines always —, 'one' — a
+ * single line of the harsher stance (the other ways to draw it). At a zoom at which two lines cannot be told apart
+ * a border is that single line (living/borders.mjs twoFit). `drawn` takes `{id, part: 'far:border', nation, theirs,
  * ours, provinces, loops, lines: [{of, kind, by}]}` of each; `warn(e)` is told of a border that could not be drawn.
  * Made of the two public records the cast's `border` actors carry, and of nothing the viewer's survey says.
  * Returns how many borders were drawn.
  */
-export function paintBorders(ctx, st, cast, { faction = null, one = false, drawn = null, warn = null } = {}) {
-  const px = 1 / st.zoom, mid = st.lod === 'province';
+export function paintBorders(ctx, st, cast, { faction = null, how = '', drawn = null, warn = null } = {}) {
+  const z = st.zoom, px = 1 / z, mid = st.lod === 'province';
   let n = 0;
+  if (!(z > 0)) return 0;
+  // (what the zoom leaves of the lines' sizes: living/borders.mjs — the same for every border of this picture)
+  const fit = twoFit(z), teeth = teethAt(z, mid), gap = dotGapAt(z, mid);
   for (const a of cast ?? []) {
     if (a.kind !== 'border') continue;
     try {
-      const loops = landLoops(a.land), lines = linesOf({ nation: a.faction, theirs: a.theirs, ours: a.ours }, faction, { one });
+      const loops = landLoops(a.land), lines = linesOf({ nation: a.faction, theirs: a.theirs, ours: a.ours }, faction, { how, fit });
       if (!loops.length) continue;
       ctx.save();
       try {
+        // (round ends: a dot of a dotted line is a dash of no length with a round end — with a flat end there is no dot)
         ctx.lineJoin = 'round'; ctx.lineCap = 'round';
         for (const line of lines) {
-          const colour = FACTION_DARK[line.by] ?? '#3a3a34', dots = line.kind === 'dots', per = mid ? BORDER.dots.mid : BORDER.dots.world;
+          const colour = FACTION_DARK[line.by] ?? '#3a3a34', dots = line.kind === 'dots', deep = depthOf(line.inset, z);
           for (const loop of loops) {
-            const path = insetLoop(loop, line.inset * px).map(onBoard);
+            // (the line on the plane the board is drawn from, then as the board shows it)
+            const on = insetLoop(loop, deep), path = on.map(onBoard);
             const trace = () => { ctx.beginPath(); path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); };
-            // (a dotted line: dots a share of a tile's edge apart — the same count along every edge at any zoom)
-            ctx.setLineDash?.(dots ? [0.01 * px, RADIUS / per] : []);
+            // (a dotted line: dots a share of a tile's edge apart, and never nearer than BORDER.gap on screen)
+            ctx.setLineDash?.(dots ? [0.01 * px, gap] : []);
             ctx.strokeStyle = BORDER_HALO; ctx.lineWidth = (dots ? BORDER.dot + 1.8 : BORDER.halo) * px; trace(); ctx.stroke();
             ctx.strokeStyle = colour; ctx.lineWidth = (dots ? BORDER.dot : BORDER.width) * px; trace(); ctx.stroke();
             ctx.setLineDash?.([]);
             if (line.kind === 'teeth') {
-              // the teeth: all of a loop's in one shape (their feet on the line, their points off it)
+              // the teeth: all of a loop's in one shape — their feet on the line, their points off it, made on the
+              // plane with the line (a tooth that points out of the land is no higher than its line is deep: its
+              // point stays inside the land's rim)
+              const h = line.out ? Math.min(BORDER.tooth * px, deep) : BORDER.tooth * px;
               ctx.beginPath();
-              for (const [f0, tip, f1] of teethOf(path, { per: mid ? BORDER.teeth.mid : BORDER.teeth.world, h: BORDER.tooth * px, out: line.out })) { ctx.moveTo(f0.x, f0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(f1.x, f1.y); ctx.closePath(); }
+              for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out })) { const [f0, tip, f1] = tooth.map(onBoard); ctx.moveTo(f0.x, f0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(f1.x, f1.y); ctx.closePath(); }
               ctx.fillStyle = colour; ctx.fill();
             }
           }

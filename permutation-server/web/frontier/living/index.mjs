@@ -406,8 +406,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // ---- from afar (the middle distance, the world chart): the same cast as small marks, with the map's own far marks
   // (living/afar.mjs; the tile painter and with it the painters above do not run there)
   let farTimer = null;
-  // (the borders, two ways to draw them, for the owner to compare: `?borders=one` draws a single line of the harsher
-  // of the two stances; `?borders=0` leaves the borders out. FARVIEW.ja.md 8, number 7)
+  // (the borders, the other ways to draw them, for the owner to compare: `?borders=two` draws both lines round every
+  // land, also where the two nations let each other pass; `?borders=one` a single line of the harsher of the two
+  // stances; `?borders=0` leaves the borders out. FARVIEW.ja.md 8, number 7)
   let bordersHow = '';
   try { bordersHow = new URLSearchParams(globalThis.location?.search ?? '').get('borders') ?? ''; } catch { bordersHow = ''; }
   /** Whether a far picture made now gets its flags and its line of words: not while the opening holds the board or a set piece has the stage (as the tile view's lines). */
@@ -421,11 +422,14 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     const s1 = model?.s1 ?? null, marks = s1 ? { vaults: s1.vaults ?? [], structures: s1.structures ?? [], caravans: (s1.caravans ?? []).filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
     let n = 0;
     ctx.save?.();
-    // (the nations' borders by their stances lie on the ground under every other far mark: living/borders.mjs. They
-    // are lines about the nations' lands: drawn where the map shows the nations — its own colours of the realms, and
-    // the hosts' count by nation —, not where it is asked for the land itself or for the free sites)
+    // (the nations' borders by their stances lie on the ground under every other far mark: living/borders.mjs. A
+    // border rings the land a nation's keeps hold: it is drawn in the one picture in which the map colours that land
+    // by its holder — its lens of the realms (map/sprites.mjs paintControlWash, `realm` alone) —, and in no other.
+    // (Until the independent check of 2026-11-24 it was drawn with the lens of the hosts too, where it ringed land
+    // the picture does not colour.) Whether a set piece has the stage or the opening holds the board is not asked:
+    // the borders are of the ground, as the map's own colours are)
     const lens = model?.lens ?? 'realm';
-    if (bordersHow !== '0' && (lens === 'realm' || lens === 'war')) { try { paintBorders(ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, one: bordersHow === 'one', drawn, warn }); } catch (e) { warn(e); } }
+    if (bordersHow !== '0' && lens === 'realm') { try { paintBorders(ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, how: bordersHow === 'one' || bordersHow === 'two' ? bordersHow : '', drawn, warn }); } catch (e) { warn(e); } }
     // (`flags`: whether this picture's hosts get their flags, later, on the canvas of the words — `paintFarOver`)
     try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, flags: farWordsNow(), warn }); } catch (e) { warn(e); }
     ctx.restore?.();
