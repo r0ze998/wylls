@@ -2329,9 +2329,22 @@ test('from afar, at the middle distance, the page says in words what its marks a
     assert.equal(warned.length, 1, 'told once');
     assert.ok(warned[0][0] === 'living map:' && warned[0][1] instanceof TypeError);
   } finally { globalThis.console.warn = say; slip.end(); }
+  // a slip while the page makes the boxes the words keep clear of — here its source's list of warnings fails as it
+  // is read — is told of by the page, once, where it happens: the words of that picture are laid all the same
+  // (without those boxes)
+  const told = [];
+  const boxless = staged('');
+  globalThis.console.warn = (...a) => { told.push(a); };
+  try {
+    Object.defineProperty(boxless.model, 'threats', { configurable: true, get() { throw new TypeError('no warnings to be had'); } });
+    const shot = afar(boxless, 'province', ZOOM);
+    assert.deepEqual([words(shot), lined(shot)], [[WAR, ALLY, PASS], 2], 'the words are laid, the borders drawn');
+    assert.equal(told.length, 1, 'told once');
+    assert.ok(told[0][0] === 'living map:' && told[0][1] instanceof TypeError);
+  } finally { globalThis.console.warn = say; boxless.end(); }
 });
 
-test('from afar the page marks where a fight was decided, of the records it holds: judged by what the viewer sees when the page first holds the clash\'s record — in the tile view too —, drawn on the ground at the picture\'s own zoom; near, nothing of it; a fight on a tile the viewer does not see changes nothing of the cast, of what is drawn or of what is painted; the records of the viewer\'s own marches are put away once a second; and while the map shows a trace drawn of another turn\'s cast, a picture is asked for each second', () => {
+test('from afar the page marks where a fight was decided, of the records it holds: judged by what the viewer sees when the page first holds the clash\'s record — in the tile view too —, drawn on the ground at the picture\'s own zoom; near, nothing of it; a fight on a tile the viewer does not see changes nothing of the cast, of what is drawn or of what is painted; the records of the viewer\'s own marches are put away once a second; and while the map shows a trace drawn of another turn\'s cast — or the memory holds one back until the turn it was decided in —, a picture is asked for each second', () => {
   // (living/index.mjs keeps the memory, shows it the page's records with every making of the cast, calls the painter
   // and takes its look of a second: when, with what. The memory's rules are held by web-frontier-living-traces
   // .test.mjs; what the facts hand it, and the painter, by web-frontier-living-afar.test.mjs)
@@ -2532,6 +2545,33 @@ test('from afar the page marks where a fight was decided, of the records it hold
     assert.equal(stale.ticks.length, n + 1, 'the next look of a second asks for a picture of this turn');
     assert.deepEqual(traces(stale.far('province', 0.38)), [['trace:1,0,9', 1, false]]);
   } finally { stale.end(); }
+  // a clash decided a turn AHEAD of the page's clock (a clock a little behind the chain's): its trace is on no
+  // picture yet — the memory holds it back until that turn —, so nothing on the map would ask for another picture.
+  // The page asks all the same when the turn changes: the trace is told then, new (the independent re-check of
+  // 2026-11-24, the night: it was told only with whatever next made a picture)
+  const early = staged({ intervals: true });
+  try {
+    early.model.clashOf = (p, q) => (p === 1 && q === 0 ? { p, q, bell: T, resolvedTs: (T + 3) * BELL_SECS + 2, arrivals: [came('71', TO.tile)] } : null);
+    assert.deepEqual(traces(early.far('province', 0.38)), [], 'decided in the turn after this one: not told yet');
+    let n = early.ticks.length;
+    early.pass(3000);
+    assert.equal(early.ticks.length, n, 'the turn has not changed: no picture is asked for');
+    early.setChain(NOW + BELL_SECS);
+    early.pass(1000);
+    assert.equal(early.ticks.length, n + 1, 'the turn it was decided in has come: a picture is asked for');
+    assert.deepEqual(traces(early.far('province', 0.38)), [['trace:1,0,9', 0, false]]);
+    n = early.ticks.length;
+    early.pass(3000);
+    assert.equal(early.ticks.length, n, 'told: nothing more is asked for');
+  } finally { early.end(); }
+  // (a far picture with no trace and none held back asks for nothing at a turn's change)
+  const none = staged({ intervals: true, fights: [came('71', TO.tile, { fate: 1, troopsAfter: 400000 })] });
+  try {
+    assert.deepEqual(traces(none.far('province', 0.38)), []);
+    const n = none.ticks.length;
+    none.setChain(NOW + BELL_SECS); none.pass(3000);
+    assert.equal(none.ticks.length, n);
+  } finally { none.end(); }
   // another viewer of the page — its wallet changes, the Provinces it holds stay —: what the former viewer was shown
   // is not shown to this one, who sees nothing there. And nothing is settled for it while the page does not know
   // what THIS viewer sees (the page empties the viewer's own record at the change, and reads the new one after):

@@ -445,8 +445,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, flags: farWordsNow(), warn }); } catch (e) { warn(e); }
     ctx.restore?.();
     // (a trace pales by the turn: which turn's cast this picture's traces are of — the look of a second, below, asks
-    // for another picture when that is no longer the turn)
-    traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : null;
+    // for another picture when that is no longer the turn. So it does while the memory holds a trace back until the
+    // page's clock comes to the turn its clash was decided in: that trace is on no picture yet, and the turn's
+    // change is what brings it)
+    traceBell = drawn.some(d => d.part === 'far:trace') || fought.ahead() > 0 ? castBell : null;
     // (a cart moves a few screen px a minute from here: one frame every half second shows it, and only while one is
     // drawn — and so does the arrowhead of the viewer's own march)
     if (n && !st.still && !hidden() && !farTimer && drawn.some(d => d.part === 'far:cart' || d.part === 'far:march') && globalThis.setTimeout) farTimer = globalThis.setTimeout(() => { farTimer = null; map.tick?.(); }, FAR_FRAME_MS);
@@ -612,7 +614,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // lists a march only until it is settled, and the record of its arrival turn may come and go while nothing is
   // drawn — living/traces.mjs `keep`; it is judged by the next making of the cast)
   // (and a trace pales by the turn and is gone after its turns: while the picture on the map has a trace drawn from
-  // the cast of another turn than this one, the map is asked for a picture — made of a cast made anew, whatever the
+  // the cast of another turn than this one — or the memory held a trace back from that cast, one decided in a turn
+  // the page's clock had not come to —, the map is asked for a picture — made of a cast made anew, whatever the
   // age of the one it has —, once a second until such a picture is on it; not on a hidden page: when it is shown
   // again. From afar nothing else need ask for one. (A first version learned the turn only at its own firing, and
   // asked once: a trace first drawn within the second before a turn's change kept its age on a still picture, and

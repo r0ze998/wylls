@@ -603,7 +603,10 @@ export function warningBoxes(threats, { zoom = 1, label = null, g = null } = {})
  * The words of the cast from afar (the middle distance only), into `g` — the map's upright label canvas, armed as
  * for the flags —, each placed by the frame's label pass `pass` (map/labelpass.mjs):
  *   - the viewer's own march: over its arrowhead, the map's own line of the tile view — 「ターン 48 に到着 ·
- *     あなたにだけ見えます」 (map/hostmarks.mjs marchTagText). Never left out (as before);
+ *     あなたにだけ見えます」 (map/hostmarks.mjs marchTagText). Never left out. Like the other lines it keeps clear of
+ *     `marks` where a place within the map's own reach for a label is free (it stays where it is asked otherwise):
+ *     since the ground's marks are taken in the pass it no longer stands 12 px over its arrowhead everywhere — near
+ *     the end of a road that runs up the picture it stands over the ring that marks that end, not on it;
  *   - another nation's departure: the tile view's own line of it (living/paint.mjs sealText) over its badge — of
  *     the `SEAL_TAGS` nearest the picture's middle among those whose badge is IN the picture (in the cast's order
  *     where the caller does not say `seen`);
@@ -671,7 +674,8 @@ export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = nul
   /** Whether a mark is in the picture: the point of the board it stands on, as the picture shows it (`s`: what `seen` gave). */
   const inPicture = s => !!s && s.x >= 0 && s.y >= 0 && s.x <= size.w && s.y <= size.h;
 
-  // ---- the viewer's own march: the turn it arrives in (never left out)
+  // ---- the viewer's own march: the turn it arrives in (never left out; clear of the marks taken above — its own
+  // road's end among them — where a place near is free)
   for (const a of cast ?? []) {
     if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;
     const at = marchPoint(a), text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null);

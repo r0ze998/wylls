@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TILES as CAST_TILES, TRACE_FIELDS, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { DECIDED_AFTER, DESTROYED, HALF, HELD_MAX, LATE_TURNS, OWN_MAX, TILES, TRACE_TURNS, createTraces, decided, foughtTiles } from '../../permutation-server/web/frontier/living/traces.mjs';
+import { DECIDED_AFTER, DESTROYED, HALF, HELD_MAX, LATE_TURNS, OWN_MAX, TILES, TRACE_TURNS, VILLAGES_MAX, createTraces, decided, foughtTiles } from '../../permutation-server/web/frontier/living/traces.mjs';
 
 const source = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 /** An arrival of a clash record (`fate` counted from 1: stays, withdrew, bounced, retreated, destroyed; 0: not decided). It came with 400 and, unless said, left with 400. */
@@ -193,6 +193,21 @@ test('a trace is shown from the turn its clash WAS decided in — the record\'s 
   // is not kept as "new" for two hundred turns, nor hidden till then)
   assert.deepEqual(run([44, 45, 46, 47], record(240)), [[0], [1], [2], []]);
   assert.deepEqual(run([44, 45, 46, 47], record(46)), [[0], [1], [2], []], 'two turns ahead: this turn');
+  // (…"this turn" is never the clash's OWN turn: a clash is decided after its turn has ended. A page whose clock
+  // still says 42 — far behind — that holds the decided record of the clash of 42 tells it from 43: with a moment
+  // too far ahead to count from, and with no moment at all)
+  assert.deepEqual(run([42, 43, 44, 45, 46], record(240)), [[], [0], [1], [2], []]);
+  assert.deepEqual(run([42, 43, 44, 45, 46], record()), [[], [0], [1], [2], []]);
+  // (while a trace waits for the turn it was decided in, the memory says so — the page asks for a picture when the
+  // turn changes —, and no longer once it is told; a clash with nothing to tell does not wait)
+  const waits = createTraces(), aheadOf = (bell, inputs) => { ages(waits, bell, inputs); return waits.ahead(); };
+  assert.deepEqual([aheadOf(44, record(45)), aheadOf(44, record(45)), aheadOf(45, record(45)), aheadOf(46, record(45))], [1, 1, 0, 0]);
+  const idle = createTraces();
+  ages(idle, 44, record(45, { arrivals: [arr('10', 6, 2, 1)] }));
+  assert.equal(idle.ahead(), 0, 'nobody fought: nothing waits');
+  assert.equal(createTraces().ahead(), 0);
+  const emptied = createTraces(); ages(emptied, 44, record(45)); emptied.look({ provinces: [], bell: 44 });
+  assert.equal(emptied.ahead(), 0, 'no Province held: nothing waits');
   // a moment that cannot be — in the clash's own turn, before it, or none —, a page that cannot say what turn a
   // moment is in, or one that fails: the earliest turn it can have been decided in
   for (const inputs of [record(42), record(41), record(null, { resolvedTs: 0 }), record(null, { resolvedTs: 'soon' }), record(null, { resolvedTs: -5 })]) assert.deepEqual(run([44, 45, 46, 47], inputs), [[0], [1], [2], []], JSON.stringify(inputs.resolvedTs));
@@ -646,4 +661,62 @@ test('what the page holds before it knows whose page it is settles nothing: a Pr
   assert.deepEqual(lookL([]), [[22, true]], 'lost since: the trace of that fight is still the viewer\'s own');
   // (a village elsewhere with the same tile number is no village here)
   assert.deepEqual(createTraces().look({ provinces: [env(1, 0, 40)], bell: 42, clashOf: () => raid, sight: () => 0, reads: () => true, ownTiles: ['2,0,22', '1,1,22', '1,0,23'] }), []);
+});
+
+test('a village of the viewer\'s own that FELL in the fight keeps its trace as the viewer\'s own: the tiles the page lists as the viewer\'s villages are remembered, each with the newest turn it was listed in — a village listed in the clash\'s turn or since is the viewer\'s own for that clash, one listed only before it is not; the memory is one viewer\'s, and bounded', () => {
+  // (the independent re-check of 2026-11-24, the night: the refresh that brings a clash's record brings the list
+  // that has dropped the village it was lost in. Asked of the list of that moment, the raid was another's — and on
+  // a tile out of sight by then it was not told at all)
+  const raid = { p: 1, q: 0, bell: 40, arrivals: [arr('500', 22, 2, 1, { troopsAfter: 300000 })] }, raidAt = turn => ({ ...raid, resolvedTs: turn * 10 + 3 });
+  const turnOf = s => Math.floor(s / 10);
+  const memory = () => { const m = createTraces(); return { m, look: (bell, ownTiles, more = {}) => m.look({ provinces: [env(1, 0, 40)], bell, clashOf: () => raid, sight: () => 0, reads: () => true, ownTiles, turnOf, ...more }).map(t => [t.tile, t.own, t.age]) }; };
+  // listed while the clash's turn ran (the record of that turn has not come: the Province still names an older one);
+  // the record comes two turns later with a list that has dropped the village: the viewer's own all the same, for
+  // the trace's three turns
+  const fallen = memory();
+  assert.deepEqual(fallen.look(40, ['1,0,22'], { provinces: [env(1, 0, 38, 0)] }), []);
+  assert.deepEqual([fallen.look(42, []), fallen.look(43, []), fallen.look(44, []), fallen.look(45, [])], [[[22, true, 0]], [[22, true, 1]], [[22, true, 2]], []]);
+  // listed a turn AFTER the clash's (the page was opened then), dropped when the record comes: the viewer's own
+  const after = memory();
+  after.look(41, ['1,0,22'], { provinces: [env(1, 0, 38, 0)] });
+  assert.deepEqual(after.look(42, []), [[22, true, 0]]);
+  // listed only BEFORE the clash's turn — the page saw nothing of that village while the turn ran —: not known as the
+  // viewer's own; out of sight, nothing is told of it; in sight, it is told as another's
+  const before = memory();
+  before.look(39, ['1,0,22'], { provinces: [env(1, 0, 38, 0)] });
+  assert.deepEqual(before.look(42, []), []);
+  const beforeSeen = memory();
+  beforeSeen.look(39, ['1,0,22'], { provinces: [env(1, 0, 38, 0)] });
+  assert.deepEqual(beforeSeen.look(42, [], { sight: () => 3 }), [[22, false, 0]]);
+  // listed when the clash is judged a turn ahead of the page's clock, dropped by the turn it is first told in: the viewer's own
+  const ahead = memory(), late = { clashOf: () => raidAt(43) };
+  assert.deepEqual([ahead.look(42, ['1,0,22'], late), ahead.m.ahead()], [[], 1]);
+  assert.deepEqual([ahead.look(43, [], late), ahead.m.ahead()], [[[22, true, 0]], 0]);
+  // a clock that dips does not make the turn a village was listed in an older one: listed in 42, and again in a look
+  // whose clock says 40; the clash of 41 comes with the village dropped — the viewer's own
+  const dip = memory(), raid41 = { ...raid, bell: 41 };
+  dip.look(42, ['1,0,22'], { provinces: [env(1, 0, 39, 0)] });
+  dip.look(40, ['1,0,22'], { provinces: [env(1, 0, 39, 0)] });
+  assert.deepEqual(dip.look(43, [], { provinces: [env(1, 0, 41)], clashOf: () => raid41 }), [[22, true, 0]]);
+  // another viewer of the page: the former viewer's villages are not this one's (the memory is emptied)
+  const two = createTraces();
+  two.look({ provinces: [env(1, 0, 38, 0)], bell: 41, viewer: 'A', sight: () => 0, reads: () => true, ownTiles: ['1,0,22'] });
+  assert.deepEqual(two.look({ provinces: [env(1, 0, 40)], bell: 42, viewer: 'B', clashOf: () => raid, sight: () => 0, reads: () => true, ownTiles: [] }), [], 'A\'s village is not B\'s');
+  // …and so is another world's
+  const worlds = createTraces();
+  worlds.look({ provinces: [env(1, 0, 38, 0, { world: 'W1' })], bell: 41, sight: () => 0, reads: () => true, ownTiles: ['1,0,22'] });
+  assert.deepEqual(worlds.look({ provinces: [env(1, 0, 40, 1, { world: 'W2' })], bell: 42, clashOf: () => raid, sight: () => 0, reads: () => true, ownTiles: [] }), []);
+  // the tiles remembered are bounded: one that is listed at every look is kept however many others are listed with
+  // it, look after look; one that is listed no more is let go once that many others have been listed since
+  assert.equal(VILLAGES_MAX, 256);
+  const others = from => Array.from({ length: VILLAGES_MAX - 1 }, (_, i) => `7,7,${from + i}`);
+  const kept = memory();
+  kept.look(41, ['1,0,22'], { provinces: [env(1, 0, 38, 0)] });
+  kept.look(41, ['1,0,22', ...others(1000)], { provinces: [env(1, 0, 38, 0)] });
+  kept.look(41, ['1,0,22', ...others(2000)], { provinces: [env(1, 0, 38, 0)] });
+  assert.deepEqual(kept.look(42, []), [[22, true, 0]], 'listed at every look: kept');
+  const gone = memory();
+  gone.look(41, ['1,0,22'], { provinces: [env(1, 0, 38, 0)] });
+  gone.look(41, [...others(1000), '7,7,9999'], { provinces: [env(1, 0, 38, 0)] });
+  assert.deepEqual(gone.look(42, []), [], 'that many listed since: let go');
 });
