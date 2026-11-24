@@ -20,7 +20,9 @@
 // found — some worded for lines that were rewritten, four left out with why —, with the implementer's for the lines
 // of that mending (L). The re-check of that mending (the same night) brought 22 more, 9 of which passed every test
 // then: they are here (O, by the check's own numbers), with the implementer's for the lines of the mending of what
-// it found (L80 on).
+// it found (L80 on). A last re-check, of that second mending, found the villages' memory it had added to tell a
+// fallen village's former owner of fights it had no part in: the memory was withdrawn (L80 is it, put back), and
+// three of that check's seven rewrites are here (O51–O53).
 // Seven test files hold these parts:
 //   web-frontier-living-actors.test.mjs          the cast (in the key-free CI job): "cast"
 //   web-frontier-living-farflags.test.mjs        which hosts make a flag, their order, their rows (in that job): "flags"
@@ -104,9 +106,9 @@ const TRACE_ACTOR = "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trac
 // than one rewrite replaces)
 const NO_FIGHT = 'if (!(Number(sum.engagements) > 0)) { judged.set(key, { ...w, from: earliest(sum.bell), tiles: [], unread: true }); continue; }';
 const NOT_READ = 'if (wanted) asked.set(key, w);', OWN_RECORD = 'if (!had || had.unread) judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);';
-const VILLAGE = 'for (const tile of ownTiles ?? []) { const k = String(tile), was = villageAt.get(k); villageAt.delete(k); villageAt.set(k, was > bell ? was : bell); if (villageAt.size > VILLAGES_MAX) villageAt.delete(villageAt.keys().next().value); }';
-const MINE = 'const mine = villageAt.get(at) >= c.bell || t.fought.some(id => ownEver.has(id));';
-const AHEAD = 'return d <= bell + 1 ? d : Math.max(T + 1, bell);', NOT_YET = 'if (bell < c.from) { if (c.tiles.length) ahead++; continue; }', NO_MOMENT = 'return Math.min(earliest(T), Math.max(T + 1, bell));';
+const VILLAGE = 'for (const c of judged.values()) for (const t of c.tiles) if (!t.village && mineAt.has(`${c.p},${c.q},${t.tile}`)) t.village = true;';
+const MINE = 'const ownAt = t => t.village || t.fought.some(id => ownEver.has(id));', LISTED = 'const mineAt = new Set([...(ownTiles ?? [])].map(String));';
+const AHEAD = 'return d <= bell + 1 ? d : Math.max(T + 1, bell);', NOT_YET = 'if (bell < c.from) { if (c.tiles.some(t => t.seen || ownAt(t))) ahead++; continue; }', NO_MOMENT = 'return Math.min(earliest(T), Math.max(T + 1, bell));';
 const CUT = 'return px < 0 || py < 0 || px + w > size.w || py + h > size.h ? null : move;', IN_PICTURE = 'if (!inPicture(s)) continue;';
 const IN_OF = 'const inPicture = s => !!s && s.x >= 0 && s.y >= 0 && s.x <= size.w && s.y <= size.h;', CART_IN = 'if (!at || (sized && !inPicture(seen(at.x, at.y)))) continue;';
 const TRACE_AGE = 'age: bell - c.from, own: mine });';
@@ -466,7 +468,7 @@ const LIST = [
   ['K16', TR, 'a survey that fails shows everything', 'try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 0; }', 'try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 3; }'],
   ['K17', TR, 'a clash is judged anew at every look: a tile that comes into sight later gets its trace', 'if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', 'if (asked.has(key) || gone(sum.bell)) continue;'],
   ['K18', TR, 'the record of a march of the viewer\'s own is judged anew at every look: a trace is lost when its tile goes out of sight', OWN_RECORD, 'judge(key, { p: h.inputs.p, q: h.inputs.q, bell: T }, h.inputs);'],
-  ['K19', TR, 'the viewer\'s own village\'s tile is not the viewer\'s own', MINE, 'const mine = t.fought.some(id => ownEver.has(id));'],
+  ['K19', TR, 'the viewer\'s own village\'s tile is not the viewer\'s own', `      ${VILLAGE}\n`, ''],
   ['K20', TR, 'the viewer\'s own hosts are not remembered from look to look: a host that fell is in no list when its clash\'s record comes', 'for (const id of ownHosts ?? []) own(id);', 'ownEver.clear(); for (const id of ownHosts ?? []) own(id);'],
   ['K21', TR, 'the host of a march the page lists is not the viewer\'s own unless another list has it', '        for (const id of h.hosts) own(id);\n', ''],
   // …which records are read
@@ -749,7 +751,7 @@ const LIST = [
   ['J07', FA, 'the list of marches is taken as read for whoever looks now', 'viewer: fs?.marchesRead?.viewer ?? null,', 'viewer: viewerOf(fs),'],
   ['J10', TR, 'a march of one viewer and a march of another into one clash are one put-away record, the first viewer\'s', 'if (had && had.world === marches.world && had.viewer === whose) {', 'if (had && had.world === marches.world) {'],
   ['J11', TR, 'a Province\'s present turn is noted only when its clash is new to the memory: a wait ends at the next look', '        latest.set(`${pv.p},${pv.q}`, sum.bell);\n        const key = keyOf(pv.p, pv.q, sum.bell);\n        if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', '        const key = keyOf(pv.p, pv.q, sum.bell);\n        if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;\n        latest.set(`${pv.p},${pv.q}`, sum.bell);'],
-  ['J12', TR, 'a trace on a tile out of sight is the viewer\'s own by its village alone: a host\'s fight there is not told', MINE, 'const mine = villageAt.get(at) >= c.bell || (t.seen && t.fought.some(id => ownEver.has(id)));'],
+  ['J12', TR, 'a trace on a tile out of sight is the viewer\'s own by its village alone: a host\'s fight there is not told', MINE, 'const ownAt = t => t.village || (t.seen && t.fought.some(id => ownEver.has(id)));'],
   ['J13', TR, 'a wait is not ended when the page holds no Province of that name any more', 'if (gone(w.bell) || latest.get(`${w.p},${w.q}`) !== w.bell) {', 'if (gone(w.bell) || (latest.has(`${w.p},${w.q}`) && latest.get(`${w.p},${w.q}`) !== w.bell)) {'],
   ['J14', TR, 'a record put away for a viewer is read for nobody (a page with no wallet): its hosts are nobody\'s', HELD_ROW, 'if (h.world !== world || (who !== null && h.viewer !== who) || gone(T)) continue;'],
   ['J15', FA, 'a row read again keeps the board\'s word of whether it stands (a host sealed in the fresh roster stands)', 'made.standing = isStanding(made, nowBell); made.forming = isForming(made, nowBell); made.sealed = r.state === 3;', 'made.standing = true; made.forming = isForming(made, nowBell); made.sealed = r.state === 3;'],
@@ -759,12 +761,12 @@ const LIST = [
   ['L02', TR, 'a turn without an engagement is judged for good, not "without its record": the viewer\'s own march\'s record of that turn is not judged', NO_FIGHT, NO_FIGHT.replace(', unread: true', '')],
   ['L03', TR, 'a wait that ended is judged for good, not "without its record"', LET_GO, LET_GO.replace(', unread: true', '')],
   ['L04', TR, 'a clash of a Province the viewer does not read is judged at once, "without its record": it is never asked for when the viewer comes to read the Province', NOT_READ, `${NOT_READ} else judged.set(key, { ...w, from: earliest(sum.bell), tiles: [], unread: true });`],
-  // (L05–L07 were worded for the first mending, which asked the village at the looks inside a trace's turns; the
-  // re-check of that mending found a village that FELL in the fight to be no one's then, and the villages the page
-  // lists are remembered now, each with the newest turn it was listed in: the three are put to those lines)
-  ['L05', TR, 'a tile is a village of the viewer\'s own only if the page lists it at this very look: a village that fell in the fight — in no list by the time the clash\'s record comes — is another\'s, and out of sight it has no trace', VILLAGE, 'villageAt.clear(); for (const tile of ownTiles ?? []) villageAt.set(String(tile), bell);'],
-  ['L06', TR, 'a village the page listed only BEFORE the clash\'s turn is the viewer\'s own for that clash (whenever it was listed)', MINE, 'const mine = villageAt.has(at) || t.fought.some(id => ownEver.has(id));'],
-  ['L07', TR, 'every tile of a clash counts as a village of the viewer\'s own — a tile the page never listed too —: every fight is told, in gold', MINE, 'const mine = !(villageAt.get(at) < c.bell) || t.fought.some(id => ownEver.has(id));'],
+  // (the village's rule was written three times in one night: asked at the looks inside a trace's turns; then the
+  // tiles the page had listed remembered with their turns — withdrawn: L80 —; now asked at every look, of the clashes
+  // judged by then. L05–L07 are put to the lines as they are)
+  ['L05', TR, 'a village is asked only at the looks inside a trace\'s turns: one listed when its clash is judged a turn ahead of the page\'s clock, and dropped by the turn the trace is told in, is another\'s', VILLAGE, VILLAGE.replace('for (const t of c.tiles)', 'if (!(bell > c.from + turns - 1 || bell < c.from)) for (const t of c.tiles)')],
+  ['L06', TR, 'a tile is a village of the viewer\'s own only while the page lists it: a village lost in that fight loses its gold — and its trace, out of sight', VILLAGE, 'for (const c of judged.values()) for (const t of c.tiles) t.village = mineAt.has(`${c.p},${c.q},${t.tile}`);'],
+  ['L07', TR, 'every tile of a clash counts as a village of the viewer\'s own: every fight is told, in gold', 'seen: level >= 3, village: false,', 'seen: level >= 3, village: true,'],
   ['L08', TR, 'a moment one turn ahead of the page\'s clock is taken as this turn (as until the fourth check: the trace is gone a turn early)', AHEAD, 'return d <= bell ? d : Math.max(T + 1, bell);'],
   ['L09', TR, 'a moment two turns ahead of the page\'s clock is kept', AHEAD, 'return d <= bell + 2 ? d : Math.max(T + 1, bell);'],
   ['L10', TR, 'a trace decided a turn ahead of the page\'s clock is told at once, new for two turns', `        ${NOT_YET}\n`, ''],
@@ -851,20 +853,22 @@ const LIST = [
   ['O31', IX, 'a slip while the page makes the boxes stops the far words of that picture (it is not caught where it happens)', `try { ${MARKS} } catch (e) { warn(e); }`, MARKS],
   ['O32', AF, 'a warning whose words cannot be had (the map\'s own words for it fail) has no box at all, not its ring\'s', '    } catch { tw = 0; }\n', '    } catch { continue; }\n'],
   // ---------------------------------------------------------------- the mending of that re-check's findings (the implementer's)
-  // living/traces.mjs: the villages the page lists are remembered; a trace held back is said to wait
-  ['L80', TR, 'the newest turn a village was listed in is overwritten by an older one when the page\'s clock dips', VILLAGE, VILLAGE.replace('was > bell ? was : bell', 'bell')],
-  ['L81', TR, 'a village listed at every look is let go as soon as others fill the memory: its place among the remembered is not renewed', VILLAGE, VILLAGE.replace('villageAt.delete(k); ', '')],
-  ['L82', TR, 'the villages remembered are without limit', VILLAGE, VILLAGE.replace(' if (villageAt.size > VILLAGES_MAX) villageAt.delete(villageAt.keys().next().value);', '')],
-  ['L83', TR, 'two villages are remembered', 'export const VILLAGES_MAX = 256;', 'export const VILLAGES_MAX = 2;'],
-  ['L84', TR, 'another viewer of the page, or another world, does not empty the villages remembered: the former viewer\'s village is this one\'s', 'ownLand.clear(); villageAt.clear(); };', 'ownLand.clear(); };'],
-  ['L85', TR, 'a village listed in the turn BEFORE the clash\'s is the viewer\'s own for it', MINE, MINE.replace('>= c.bell', '>= c.bell - 1')],
-  ['L86', TR, 'a village is the viewer\'s own for a clash only if the page listed it AFTER the clash\'s turn: one that was listed while that turn ran, and fell, is another\'s', MINE, MINE.replace('>= c.bell', '> c.bell')],
-  ['L87', TR, 'a clash with nothing to tell is said to wait for its turn', NOT_YET, NOT_YET.replace('if (c.tiles.length) ahead++;', 'ahead++;')],
+  // living/traces.mjs: a village, of the clashes judged while it is listed; a trace held back is said to wait
+  // (L81–L86 were of the villages' memory of one commit, 1d537ca27 — its turns, its bound —, which is withdrawn: its
+  // lines are gone. L80 is that memory itself, put back)
+  ['L80', TR, 'the tiles the page EVER listed as the viewer\'s villages count for the clashes judged later: after a village has fallen, the fights others have on its tile are told to its former owner, in gold, on a tile it does not see (the rule of one commit, withdrawn)', LISTED, 'const mineAt = (judged.ever ??= new Set()); for (const k of ownTiles ?? []) mineAt.add(String(k));'],
+  ['L87', TR, 'a clash of which the viewer will be told nothing is said to wait: the page asks for a picture on account of a fight the viewer does not see', NOT_YET, 'if (bell < c.from) { if (c.tiles.length) ahead++; continue; }'],
   ['L88', TR, 'a trace held back is not said to wait: the page asks for no picture when its turn comes', NOT_YET, 'if (bell < c.from) continue;'],
   ['L89', TR, 'how many traces wait is never counted anew: it grows with every look', '      ahead = 0;\n', ''],
   // living/index.mjs: the look of a second
   ['L90', IX, 'the page does not ask its memory whether a trace is held back: when that trace\'s turn comes the look of a second asks for no picture', TRACES_OF, "traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : null;"],
   ['L91', IX, 'the page takes every far picture for one a trace waits behind: a picture is asked for at every turn\'s change', TRACES_OF, TRACES_OF.replace('fought.ahead() > 0', 'true')],
+  // ---------------------------------------------------------------- the last re-check (2026-11-24, late at night): of its seven rewrites
+  // (its N1–N7) three are here. Its N1, N3 and N6 were of the villages' memory, whose lines are gone; its N2 — a
+  // mending: only a clash of which the viewer will be told waits — is what the code does now (L87 is its opposite).
+  ['O51', TR, 'only a trace on a tile that was IN SIGHT is said to wait for its turn: the viewer\'s own village\'s, or its host\'s, out of sight, is not — no picture is asked for when its turn comes (its N4)', NOT_YET, 'if (bell < c.from) { if (c.tiles.some(t => t.seen)) ahead++; continue; }'],
+  ['O52', IX, 'the page asks for a picture at the turn\'s change only when TWO or more traces wait (its N5)', TRACES_OF, TRACES_OF.replace('fought.ahead() > 0', 'fought.ahead() > 1')],
+  ['O53', IX, 'while a trace waits, the picture\'s turn is the clock\'s as it is painted, not its cast\'s: a picture made of a young cast of the turn before, painted just after the turn\'s change, asks for no other — the trace that waits is not shown then (its N7)', TRACES_OF, "traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : fought.ahead() > 0 ? turnNow(fs)?.bell ?? null : null;"],
 ];
 /**
  * Rewrites that pass every test, with why each is left so. (`--not-held` runs them: one that no longer passes is to

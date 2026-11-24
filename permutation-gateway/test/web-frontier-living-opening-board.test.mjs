@@ -2572,6 +2572,35 @@ test('from afar the page marks where a fight was decided, of the records it hold
     none.setChain(NOW + BELL_SECS); none.pass(3000);
     assert.equal(none.ticks.length, n);
   } finally { none.end(); }
+  const aheadOf = w => { w.model.clashOf = (p, q) => (p === 1 && q === 0 ? { p, q, bell: T, resolvedTs: (T + 3) * BELL_SECS + 2, arrivals: [came('71', TO.tile)] } : null); };
+  // …and not on account of a fight the viewer may NOT see: the same record, its tile out of sight — nothing of it
+  // will be told, so nothing waits, and the turn's change asks for no picture (the independent re-check of
+  // 2026-11-24: it asked, once a second — whether the page asked for a picture hung on a fight the viewer does not see)
+  const blind = staged({ intervals: true, sight: () => 0 });
+  try {
+    aheadOf(blind);
+    assert.deepEqual(traces(blind.far('province', 0.38)), []);
+    const n = blind.ticks.length;
+    blind.setChain(NOW + BELL_SECS); blind.pass(3000);
+    assert.equal(blind.ticks.length, n, 'a fight the viewer does not see asks for no picture');
+    assert.deepEqual(traces(blind.far('province', 0.38)), []);
+  } finally { blind.end(); }
+  // (the turn a picture that waits for a trace is of is its CAST's, as a picture's with a trace on it: one made a
+  // tenth of a second after the turn changed, of the cast of the turn before — in which the trace still waits — is
+  // a picture of that turn; the next look of a second asks for another, and that one shows the trace)
+  const young = staged({ intervals: true });
+  try {
+    aheadOf(young);
+    young.pass(1000 - (young.wall % 1000) + 300);
+    assert.deepEqual(traces(young.far('province', 0.38)), []);
+    young.setChain(NOW + BELL_SECS);
+    young.pass(100);
+    assert.deepEqual(traces(young.far('province', 0.38)), [], 'the cast is a tenth of a second old: the trace still waits in it');
+    const n = young.ticks.length;
+    young.pass(700);
+    assert.equal(young.ticks.length, n + 1, 'the next look of a second asks for a picture of this turn');
+    assert.deepEqual(traces(young.far('province', 0.38)), [['trace:1,0,9', 0, false]]);
+  } finally { young.end(); }
   // another viewer of the page — its wallet changes, the Provinces it holds stay —: what the former viewer was shown
   // is not shown to this one, who sees nothing there. And nothing is settled for it while the page does not know
   // what THIS viewer sees (the page empties the viewer's own record at the change, and reads the new one after):
