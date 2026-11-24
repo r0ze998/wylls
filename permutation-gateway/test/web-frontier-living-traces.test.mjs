@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TILES as CAST_TILES, TRACE_FIELDS, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { DECIDED_AFTER, DESTROYED, HALF, LATE_TURNS, TILES, TRACE_TURNS, createTraces, decided, foughtTiles } from '../../permutation-server/web/frontier/living/traces.mjs';
+import { DECIDED_AFTER, DESTROYED, HALF, HELD_MAX, LATE_TURNS, OWN_MAX, TILES, TRACE_TURNS, createTraces, decided, foughtTiles } from '../../permutation-server/web/frontier/living/traces.mjs';
 
 const source = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 /** An arrival of a clash record (`fate` counted from 1: stays, withdrew, bounced, retreated, destroyed; 0: not decided). It came with 400 and, unless said, left with 400. */
@@ -38,7 +38,7 @@ test('the part\'s numbers are the page\'s and the rules\' own: the tiles of a Pr
   // (the rules: a host under this many thousandths of a troop is destroyed — and the page's own copy of that number)
   assert.ok(source('permutation-rules/src/frontier/host.rs').includes(`pub const DESTROYED_BELOW: MilliTroops = ${HALF};`), 'host.rs DESTROYED_BELOW');
   assert.ok(source('permutation-server/web/frontier/hud/forecastmodel.mjs').includes(`export const DESTROYED_BELOW = ${HALF};`), 'hud/forecastmodel.mjs DESTROYED_BELOW');
-  assert.deepEqual([TILES, DESTROYED, HALF, TRACE_TURNS, DECIDED_AFTER, LATE_TURNS], [61, 5, 500, 3, 2, 12]);
+  assert.deepEqual([TILES, DESTROYED, HALF, TRACE_TURNS, DECIDED_AFTER, LATE_TURNS, HELD_MAX, OWN_MAX], [61, 5, 500, 3, 2, 12, 32, 512]);
   assert.equal(CAST_TILES, TILES, 'the cast takes a Province to have as many tiles');
   // (a clash record's own moment: the page's decoded record names it `resolvedTs`, and the page's own painter reads
   // a record without it as not resolved; the program writes it as seconds from the season's beginning)
@@ -97,9 +97,13 @@ test('a tile of a clash record is a trace where an arrival FOUGHT — it was des
     arr('22', 20, 2, 5, { troops: 'many', troopsAfter: 'none' }),   // destroyed, its troops not said: it fought
     arr('23', 21, 2, 1, { present: true, troopsAfter: 1 }),         // present, written as a truth value
   ] };
+  // (`fought`: the arrivals that fought on the tile — on tile 8 the one that lost troops, not the one that stayed whole beside it)
   assert.deepEqual(foughtTiles(inputs), [
-    { tile: 6, hosts: ['2'] }, { tile: 7, hosts: ['3'] }, { tile: 8, hosts: ['4', '5'] }, { tile: 14, hosts: ['15'] }, { tile: 19, hosts: ['21'] }, { tile: 20, hosts: ['22'] }, { tile: 21, hosts: ['23'] }, { tile: 60, hosts: ['16'] },
+    { tile: 6, fought: ['2'] }, { tile: 7, fought: ['3'] }, { tile: 8, fought: ['5'] }, { tile: 14, fought: ['15'] },
+    { tile: 19, fought: ['21'] }, { tile: 20, fought: ['22'] }, { tile: 21, fought: ['23'] }, { tile: 60, fought: ['16'] },
   ]);
+  // two that fought on one tile, in the record's order
+  assert.deepEqual(foughtTiles({ arrivals: [arr('b', 3, 0, 5, fell), arr('x', 3, 2, 1), arr('a', 3, 2, 2, { troopsAfter: 1 })] }), [{ tile: 3, fought: ['b', 'a'] }]);
   assert.deepEqual([foughtTiles(null), foughtTiles({}), foughtTiles({ arrivals: [] }), foughtTiles({ arrivals: [null] })], [[], [], [], []]);
   // decided: a present arrival has a fate
   assert.equal(decided(inputs), true);
@@ -366,7 +370,165 @@ test('one world: the records of another world empty the memory; with no Province
   assert.deepEqual(two([env(1, 0, 42)], 44, 42).map(t => [t.bell, t.age]), [[42, 0]]);
   assert.deepEqual(two([env(1, 0, 43)], 45, 43).map(t => [t.bell, t.age]), [[43, 0]]);
   assert.deepEqual(two([env(1, 0, 43)], 47, 43).map(t => [t.bell, t.age]), [[43, 2]]);
+  // another world's records empty the viewer's own LANDS too: a Province that was the viewer's land in the world
+  // before is not read for that in this one
+  const m9 = createTraces();
+  let n9 = 0;
+  m9.look({ provinces: [env(7, 7, 10, 0, { world: 'A' })], bell: 44, ownLands: ['7,7'] });
+  m9.look({ provinces: [env(7, 7, 42, 1, { world: 'B' })], bell: 44, clashOf: () => { n9++; return null; }, sight: () => 3, reads: () => false });
+  assert.equal(n9, 0);
   // the traces are told in the order of their Provinces and tiles, whatever order the records come in
   const m3 = createTraces(), recs = { '2,0': { p: 2, q: 0, bell: 42, arrivals: [arr('1', 9, 2, 5, fell), arr('2', 4, 2, 5, fell)] }, '1,5': { p: 1, q: 5, bell: 42, arrivals: [arr('3', 7, 2, 5, fell)] }, '1,-2': { p: 1, q: -2, bell: 42, arrivals: [arr('4', 7, 2, 5, fell)] } };
   assert.deepEqual(m3.look({ provinces: [env(2, 0, 42), env(1, 5, 42), env(1, -2, 42)], bell: 44, clashOf: (p, q) => recs[`${p},${q}`], sight: () => 3, reads: () => true }).map(t => `${t.p},${t.q},${t.tile}`), ['1,-2,7', '1,5,7', '2,0,4', '2,0,9']);
+});
+
+test('whose a fight is: the viewer\'s own where a host of the viewer\'s own FOUGHT — also when the page learns only later that the host is the viewer\'s —, never where it only arrived; two marches of the viewer\'s into one clash are both the viewer\'s; of two clashes on a tile the newer one\'s word stands', () => {
+  // a host of the viewer's own that arrived and was sent home by its own order to retreat, nothing lost: another's
+  // fight on that tile is not the viewer's — out of sight it is not told, in sight it is told as another's
+  const away = { p: 1, q: 0, bell: 42, arrivals: [arr('11', 20, 0, 4), arr('12', 20, 2, 5, fell)] };
+  const at = (inputs, level) => createTraces().look({ provinces: [env(1, 0, 42)], bell: 44, clashOf: () => inputs, sight: () => level, reads: () => true, ownHosts: ['11'] });
+  assert.deepEqual(at(away, 0), []);
+  assert.deepEqual(at(away, 3), [{ p: 1, q: 0, tile: 20, bell: 42, age: 0, own: false }]);
+  // …stayed and lost nothing beside another that fought: the same
+  assert.deepEqual(at({ ...away, arrivals: [arr('11', 20, 0, 1), arr('12', 20, 2, 5, fell)] }, 0), []);
+  // …and where it fought itself: the viewer's own, in sight or not
+  assert.deepEqual(at({ ...away, arrivals: [arr('11', 20, 0, 1, { troopsAfter: 1 }), arr('12', 20, 2, 5, fell)] }, 0), [{ p: 1, q: 0, tile: 20, bell: 42, age: 0, own: true }]);
+
+  // the clash is judged from the Province's own record BEFORE the page has listed the march the viewer's host was
+  // on (the host fell: no list has it). When the list comes, the tile that host fought on is the viewer's own —
+  // told now if it was not —, and nothing else is judged again
+  const fight = { p: 1, q: 0, bell: 42, arrivals: [arr('77', 12, 0, 5, fell), arr('90', 40, 2, 5, fell), arr('91', 41, 2, 5, fell)] };
+  for (const level of [0, 3]) {
+    const m = createTraces();
+    let seen = (p, q, tile) => (tile === 41 ? 3 : level);
+    const look = (more = {}) => m.look({ provinces: [env(1, 0, 42)], bell: 44, clashOf: () => fight, sight: (p, q, t) => seen(p, q, t), reads: () => true, ...more }).map(t => [t.tile, t.own]);
+    assert.deepEqual(look(), level === 3 ? [[12, false], [40, false], [41, false]] : [[41, false]], `level ${level}: host 77 is in no list yet`);
+    seen = () => 3;
+    const after = level === 3 ? [[12, true], [40, false], [41, false]] : [[12, true], [41, false]];
+    assert.deepEqual(look({ marches: { rows: [{ host: '77', inputs: fight }] } }), after, `level ${level}: the march is listed — tile 40, in sight only now, is not judged again`);
+    assert.deepEqual(look(), after, 'and it stays so when the march leaves the list');
+  }
+  // …or a list of the viewer's hosts names it later, with no record of its march at hand: the same
+  const m1 = createTraces();
+  const look1 = (more = {}) => m1.look({ provinces: [env(1, 0, 42)], bell: 44, clashOf: () => fight, sight: () => 0, reads: () => true, ...more }).map(t => [t.tile, t.own]);
+  assert.deepEqual(look1(), []);
+  assert.deepEqual(look1({ ownHosts: [77n] }), [[12, true]]);
+
+  // two marches of the viewer's own into one Province in one turn, both put away by the look of a second: two rows
+  // of ONE clash — both hosts are the viewer's, whichever row comes first
+  const both = { p: 3, q: -1, bell: 50, arrivals: [arr('77', 9, 0, 5, fell), arr('78', 10, 0, 1, { troopsAfter: 5 })] };
+  for (const rows of [[{ host: '77', inputs: both }, { host: '78', inputs: both }], [{ host: '78', inputs: both }, { host: '77', inputs: both }]]) {
+    const m2 = createTraces();
+    m2.keep({ marches: { rows } });
+    assert.equal(m2.kept(), 1, 'one clash, one record');
+    assert.deepEqual(m2.look({ provinces: [env(0, 0, 10)], bell: 52, sight: () => 0 }).map(t => [t.tile, t.own]), [[9, true], [10, true]]);
+  }
+  // …and put away by two looks of a second, one row each
+  const m3 = createTraces();
+  m3.keep({ marches: { rows: [{ host: '77', inputs: both }] } }); m3.keep({ marches: { rows: [{ host: '78', inputs: both }] } });
+  assert.deepEqual(m3.look({ provinces: [env(0, 0, 10)], bell: 52, sight: () => 0 }).map(t => t.tile), [9, 10]);
+
+  // two clashes on one tile within their turns: the newer is told, with ITS word of whose it is — the older's is not carried over
+  const older = { p: 1, q: 0, bell: 42, arrivals: [arr('11', 6, 0, 5, fell)] }, newer = { p: 1, q: 0, bell: 43, arrivals: [arr('30', 6, 2, 5, fell)] };
+  const m4 = createTraces();
+  const two = (provinces, bell, rec) => m4.look({ provinces, bell, clashOf: () => rec, sight: () => 3, reads: () => true, ownHosts: ['11'] }).map(t => [t.bell, t.own]);
+  assert.deepEqual(two([env(1, 0, 42)], 44, older), [[42, true]]);
+  assert.deepEqual(two([env(1, 0, 43)], 45, newer), [[43, false]]);
+  // …and a newer clash the viewer may not see does not take the older trace off the tile
+  const m5 = createTraces();
+  let seen5 = 3;
+  const two5 = (provinces, bell, rec) => m5.look({ provinces, bell, clashOf: () => rec, sight: () => seen5, reads: () => true }).map(t => t.bell);
+  assert.deepEqual(two5([env(1, 0, 42)], 44, older), [42]);
+  seen5 = 0;
+  assert.deepEqual(two5([env(1, 0, 43)], 45, newer), [42]);
+});
+
+test('the memory is of one viewer as it is of one world; it asks the map\'s reader for nothing the page did not ask of it; it does not judge twice; and it keeps the viewer\'s own hosts over many looks', () => {
+  const rec = { p: 1, q: 0, bell: 42, arrivals: [arr('11', 6, 0, 5, fell), arr('12', 7, 2, 5, fell)] };
+  // another viewer of the page (its wallet changed; the Provinces stay): the former one's traces are gone, its hosts
+  // are not this one's own, and what was judged by its sight is judged anew by this one's
+  const m = createTraces();
+  const look = (viewer, more = {}) => m.look({ provinces: [env(1, 0, 42)], bell: 44, viewer, clashOf: () => rec, sight: () => 3, reads: () => true, ...more }).map(t => [t.tile, t.own]);
+  assert.deepEqual(look('A', { ownHosts: ['11'] }), [[6, true], [7, false]]);
+  assert.deepEqual(look('B', { sight: () => 0 }), [], 'B sees nothing there and has no host: none of A\'s traces');
+  assert.deepEqual(look('B'), [], 'judged for B at B\'s first look: not again');
+  // …and a clash decided after the change, in which A's host fought: not B's own
+  const next = { p: 1, q: 0, bell: 43, arrivals: [arr('11', 9, 0, 5, fell)] };
+  assert.deepEqual(m.look({ provinces: [env(1, 0, 43)], bell: 45, viewer: 'B', clashOf: () => next, sight: () => 0, reads: () => true }), []);
+  // nobody (the wallet gone) is another viewer too
+  assert.deepEqual(look(null, { sight: () => 0 }), []);
+  assert.deepEqual(look('A', { sight: () => 0 }), [], 'back to A: A\'s memory went with the change');
+  // a record of a march put away for one viewer is not read for another
+  const m2 = createTraces(), mine = { p: 3, q: -1, bell: 42, arrivals: [arr('77', 12, 0, 5, fell)] };
+  m2.keep({ marches: { viewer: 'A', rows: [{ host: '77', inputs: mine }] } });
+  assert.deepEqual(m2.look({ provinces: [env(0, 0, 10)], bell: 44, viewer: 'B', sight: () => 3 }), []);
+  assert.equal(m2.kept(), 0);
+  m2.keep({ marches: { viewer: 'B', rows: [{ host: '77', inputs: mine }] } });
+  assert.deepEqual(m2.look({ provinces: [env(0, 0, 10)], bell: 44, viewer: 'B', sight: () => 0 }).map(t => [t.tile, t.own]), [[12, true]]);
+  // (a list read for one viewer, put away, then the same clash listed for another before any look: the newer list's)
+  const m2b = createTraces();
+  m2b.keep({ marches: { viewer: 'A', rows: [{ host: '99', inputs: mine }] } }); m2b.keep({ marches: { viewer: 'B', rows: [{ host: '77', inputs: mine }] } });
+  assert.deepEqual(m2b.look({ provinces: [env(0, 0, 10)], bell: 44, viewer: 'B', sight: () => 0 }).map(t => [t.tile, t.own]), [[12, true]]);
+
+  // the map's reader reads the clash of the turn a Province's record names NOW. Once the record names another turn —
+  // or the page holds the Province no more —, the wait for the old one ends without the reader being asked: it
+  // would read a turn of which nothing was asked
+  const m3 = createTraces(), calls = [];
+  const ask = (provinces, bell, reads = true) => m3.look({ provinces, bell, clashOf: (p, q) => { calls.push(`${p},${q}`); return null; }, sight: () => 3, reads: () => reads });
+  assert.deepEqual(ask([env(1, 0, 42)], 44), []);
+  assert.deepEqual([m3.waiting(), calls.length], [1, 1], 'waited for: its record has not come');
+  assert.deepEqual(ask([env(1, 0, 43, 0)], 45), []);
+  assert.deepEqual([m3.waiting(), calls.length], [0, 1], 'resolved through turn 43, without an engagement: the reader is not asked');
+  assert.deepEqual(ask([env(1, 0, 44)], 46, false), []);
+  assert.equal(calls.length, 1, 'through turn 44, with one, the Province no longer read by the viewer: not asked either');
+  assert.deepEqual(ask([env(1, 0, 42)], 46), [], 'and the turn that was let go is not asked for again');
+  assert.equal(calls.length, 1);
+  const m4 = createTraces();
+  let n4 = 0;
+  const ask4 = provinces => m4.look({ provinces, bell: 44, clashOf: () => { n4++; return null; }, sight: () => 3, reads: () => true });
+  ask4([env(1, 0, 42), env(9, 9, 1, 0)]); ask4([env(9, 9, 1, 0)]);
+  assert.deepEqual([m4.waiting(), n4], [0, 1], 'the page holds the Province no more: the wait ends');
+
+  // a clock that dips before the clash's turn for a moment: nothing is told then, and nothing is judged again when it is back
+  const m5 = createTraces();
+  let level = 0, n5 = 0;
+  const at5 = bell => m5.look({ provinces: [env(1, 0, 42)], bell, clashOf: () => { n5++; return rec; }, sight: () => level, reads: () => true }).length;
+  assert.equal(at5(44), 0);
+  level = 3;
+  assert.deepEqual([at5(41), at5(44), n5], [0, 0, 1]);
+  // …and while the clock is before a clash's turn nothing is decided about it: a Province the viewer did not read
+  // then, and reads when the clock is back, is asked for
+  const m5b = createTraces();
+  let reads5 = false;
+  const at5b = bell => m5b.look({ provinces: [env(1, 0, 42)], bell, clashOf: () => rec, sight: () => 3, reads: () => reads5 }).length;
+  assert.equal(at5b(41), 0);
+  reads5 = true;
+  assert.equal(at5b(44), 2);
+  // a record whose moment lies AHEAD of the page's clock (the page's clock a little behind the chain's): decided this
+  // turn — not "new" until that moment has come
+  const ahead = { p: 1, q: 0, bell: 42, resolvedTs: 60 * 10 + 3, arrivals: [arr('10', 6, 2, 5, fell)] }, m6 = createTraces();
+  const ages6 = bell => m6.look({ provinces: [env(1, 0, 42)], bell, clashOf: () => ahead, sight: () => 3, reads: () => true, turnOf: s => Math.floor(s / 10) }).map(t => t.age);
+  assert.deepEqual([ages6(44), ages6(45), ages6(46), ages6(47)], [[0], [1], [2], []]);
+
+  // the viewer's own hosts are remembered over many looks — every one that was ever handed over —
+  const m7 = createTraces(), f7 = { p: 1, q: 0, bell: 42, arrivals: [arr('a', 6, 0, 5, fell)] };
+  let rec7 = null;
+  const look7 = (ownHosts = []) => m7.look({ provinces: [env(1, 0, 42)], bell: 44, clashOf: () => rec7, sight: () => 0, reads: () => true, ownHosts }).map(t => t.tile);
+  look7(['a']); look7(['b']); look7(['c']); look7(['d']);
+  rec7 = f7;
+  assert.deepEqual(look7(), [6]);
+  // …up to OWN_MAX of them: one handed over at every look stays while six hundred others come and go — at the very
+  // look in which the others fill the memory too: handed over again it is the newest, not the oldest —; one handed
+  // over once, long ago, is let go
+  const m8 = createTraces(), f8 = { p: 1, q: 0, bell: 42, arrivals: [arr('stays', 6, 0, 5, fell), arr('once', 7, 0, 5, fell)] };
+  let rec8 = null;
+  const look8 = ownHosts => m8.look({ provinces: [env(1, 0, 42)], bell: 44, clashOf: () => rec8, sight: () => 0, reads: () => true, ownHosts }).map(t => t.tile);
+  const others = i => Array.from({ length: 100 }, (_, j) => `h${i * 100 + j}`);
+  look8(['once', 'stays']);
+  for (let i = 0; i < 5; i++) look8(['stays', ...others(i)]);
+  rec8 = f8;
+  assert.ok(OWN_MAX < 600 && OWN_MAX >= 100 && 2 + 500 <= OWN_MAX, 'the sixth hundred is the one that fills the memory');
+  assert.deepEqual(look8(['stays', ...others(5)]), [6], 'the look in which the memory fills: the host handed over first at it is kept, the one of long ago is not');
+  assert.deepEqual(look8([]), [6], 'and it is still known at a look that hands nothing over');
+  assert.deepEqual(look8(['stays']), [6]);
 });

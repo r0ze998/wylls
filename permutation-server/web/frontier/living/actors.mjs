@@ -26,10 +26,10 @@
 //     out and the turn it arrived in: not where it came from, and nothing of what it will do;
 //   - what the viewer does not see is not in the cast: another village's work shows only in sight (survey level 3);
 //   - a tile on which a fight was decided is marked for some turns after (`trace`, the far views' alone). Whose it
-//     is to see was judged when the page first held that clash's record — a tile in sight then, or the viewer's own
-//     fight — and is not asked again here: such a mark may lie on a tile the viewer no longer sees, and none comes
-//     to a tile that came into sight afterwards (living/traces.mjs). It carries the tile and the turn, and nothing
-//     of who fought.
+//     is to see is the memory's to say (living/traces.mjs) — a tile in sight when the page first held that clash's
+//     record, a village of the viewer's own then, or one a host of the viewer's own fought on — and is not asked
+//     again here: such a mark may lie on a tile the viewer no longer sees, and none comes to a tile that came into
+//     sight afterwards. It carries the tile and the turn, and nothing of who fought.
 import { cartAt, turnMarks } from './carts.mjs';
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -84,9 +84,9 @@ export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
 export const BORDER_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'theirs', 'ours', 'land', 'evidence']);
 /**
  * The fields an actor of a battle's trace has: all of them, and no other (a test holds this list). `place`: the tile
- * a fight was decided on; `bell`: the turn of that clash; `age`: turns since the earliest turn it can have been
- * decided in; `own`: the viewer's own host fought there, or it is the viewer's own village. It carries no nation and
- * no host: nothing is drawn of who fought.
+ * a fight was decided on; `bell`: the turn of that clash; `age`: turns since the turn it was decided in (0 in that
+ * turn); `own`: a host of the viewer's own fought there, or it was the viewer's own village. It carries no nation
+ * and no host: nothing is drawn of who fought.
  */
 export const TRACE_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'bell', 'age', 'evidence']);
 
@@ -252,9 +252,10 @@ export function castOf(facts = {}) {
     out.push({ id: `border:${b.nation}`, kind: 'border', own: false, faction: b.nation, theirs: b.theirs, ours: b.ours, land: b.land.map(String),
       evidence: { record: 'control+nations.json', provinces: b.land.length } });
   }
-  // where a fight was decided (living/traces.mjs): one actor a tile. Whose it is to see was judged when the page
-  // first held the clash's record — a tile in sight THEN, or the viewer's own fight —: no sight is asked here, and a
-  // tile that has gone out of sight since keeps its trace (the far views draw them: living/afar.mjs)
+  // where a fight was decided (living/traces.mjs): one actor a tile. Whose it is to see is the memory's to say — a
+  // tile in sight when the page first held the clash's record, the viewer's own village, a tile a host of the
+  // viewer's own fought on —: no sight is asked here, and a tile that has gone out of sight since keeps its trace
+  // (the far views draw them: living/afar.mjs)
   for (const t of facts.traces ?? []) {
     if (![t?.p, t?.q, t?.tile, t?.bell, t?.age].every(Number.isInteger) || !(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;
     out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,

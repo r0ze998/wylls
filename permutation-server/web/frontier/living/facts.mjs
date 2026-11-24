@@ -13,14 +13,14 @@ import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
 import { PROVINCE_TILES, tileHex } from '../fgeo.mjs';
-import { TIER_BONUS_PCT, baseProduction } from '../fland.mjs';
+import { TIER_BONUS_PCT, baseProduction, hostsIn } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { bordersOf } from './borders.mjs';
 import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { workshopAt } from './workshop.mjs';
-import { canAct, marchShare, ownHostRows } from '../map/board.mjs';
+import { canAct, isForming, isStanding, marchShare } from '../map/board.mjs';
 import { scaffoldsOf } from '../map/villagework.mjs';
 import { hostParts } from '../faddr.mjs';
 import { ownerFaction } from '../people/scene.mjs';
@@ -82,12 +82,19 @@ export function markFound(fs, now = fs?.chain?.now?.() ?? null) {
 export const tierBaseOf = holding => tier => { const m1 = baseProduction(tier); return seasonBase(m1, holding, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 }).map((v, i) => v ?? m1[i]); };
 
 /**
- * The viewer's own marches as the memory of fights reads them (living/traces.mjs): the world the page read its list
- * of marches for, and of each march its host and the clash record of its arrival turn at its destination — out of the
- * envelope the page's own list reads for it (controller.mjs slotOf), which carries that record once the turn is
- * closed; nothing while the page holds none. Nothing is read here: these are the page's own rows, as they are.
+ * The viewer's own marches as the memory of fights reads them (living/traces.mjs): the world and the viewer the page
+ * read its list of marches for, and of each march its host and the clash record of its arrival turn at its
+ * destination — out of the envelope the page's own list reads for it (controller.mjs slotOf), which carries that
+ * record once the turn is closed; nothing while the page holds none. Nothing is read here: these are the page's own
+ * rows, as they are.
  */
-export const marchRecords = fs => ({ world: fs?.marchesRead?.world, rows: (fs?.marches ?? []).map(m => ({ host: m?.entry?.host ?? m?.transit?.hostId ?? null, inputs: m?.env?.inputs ?? null })) });
+export const marchRecords = fs => ({ world: fs?.marchesRead?.world, viewer: fs?.marchesRead?.viewer ?? null, rows: (fs?.marches ?? []).map(m => ({ host: m?.entry?.host ?? m?.transit?.hostId ?? null, inputs: m?.env?.inputs ?? null })) });
+/**
+ * Who looks at the page: the page's own mark of its viewer — the NFT played, else the wallet (controller.mjs
+ * viewerKey: the same two, in the same order) —, or null. The page changes its viewer in place (a wallet event) and
+ * keeps the Provinces it holds: what the living map remembers of one viewer is not the next one's.
+ */
+export const viewerOf = fs => fs?.resident?.asset ?? fs?.wallet?.address ?? null;
 
 /** The turn now and how far it has run: `{bell, turnShare}` by the chain's clock, or null before the page knows the chain's time. */
 export function turnNow(fs) {
@@ -233,14 +240,38 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     // (…and a row made of an old record is not simply left out: the board keeps the FIRST roster it finds a host
     // standing in, so the old record of a Province the host has marched on from — never read again — would shadow
     // the fresh record that has the host now, and a live host would lose its flag two turns after such a move. The
-    // check of that mending found it. For such a row the board itself is asked again, of the records that are not
-    // old alone — its own function, with all it knows of marches and seasons —: the host's row where a fresh record
-    // has it, or none. Only then: a board whose rows are all made of fresh records is taken as the map was given it)
+    // check of that mending found it. For such a row the rosters that are NOT old are read again, as the board
+    // reads a roster — fland.mjs hostsIn, and a row made as map/board.mjs ownHostRows makes one of a roster's
+    // entry (a test holds the two together) —: the host's row where a fresh record has it, or none. Only then: a
+    // board whose rows are all made of fresh records is taken as the map was given it.
+    // Not by asking the board's own function a second time, as a first mending did: that function keeps, for the
+    // map's pictures, what the rosters last said of each host — its kind and number —, and asked of some of the
+    // records it wrote that memory: the map's own row of a host on the road then said another number of troops
+    // with the living map on than with it off. The independent check of 2026-11-24, the evening, saw it.)
     let fresh = null;
     const freshRow = id => {
       if (!fresh) {
         fresh = new Map();
-        try { for (const r of ownHostRows({ ...fs, nowBell, provinces: new Map([...(fs.provinces ?? [])].filter(([, env]) => !old(env))) })) fresh.set(String(r.id), r); } catch { /* the board cannot say: no row */ }
+        try {
+          (fs.holdings ?? []).forEach((h, holding) => {
+            if (!h || !int(h.p) || !int(h.q)) return;
+            for (const env of fs.provinces?.values?.() ?? []) {
+              const pv = env?.province;
+              if (!pv?.entries || old(env)) continue;
+              let rows = [];
+              try { rows = hostsIn(pv, h, nowBell); } catch { rows = []; }
+              for (const r of rows) {
+                const made = { id: String(r.id), holding, village: { p: h.p, q: h.q, tile: h.tile }, p: pv.p, q: pv.q, tile: r.tile, unit: r.unit, troops: r.troops, state: r.state,
+                  stamina: r.stamina, readyBell: r.readyBell ?? 0, fromBell: r.fromBell ?? 0 };
+                made.standing = isStanding(made, nowBell); made.forming = isForming(made, nowBell); made.sealed = r.state === 3;
+                made.home = pv.p === h.p && pv.q === h.q && r.tile === h.tile;
+                // (a host is in one roster: a second entry of the same id is kept only when it stands and the first did not)
+                const had = fresh.get(made.id);
+                if (!had || (made.standing && !had.standing)) fresh.set(made.id, made);
+              }
+            }
+          });
+        } catch { fresh = new Map(); /* the rosters cannot be read: no row */ }
       }
       return fresh.get(id) ?? null;
     };
@@ -348,12 +379,15 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // themselves are a mark of the far views alone (`far`): near, the map's own pictures tell a clash.
   // (`reads`: whether a tile of a Province is in the viewer's sight — the rule by which the map itself asks for a
   // Province's last clash in the tile view, map/fmap.mjs. The viewer's own hosts: every list the page has of them,
-  // a march's host among them — a host that fell is in none of them afterwards, and the memory keeps it.)
+  // a march's host among them — a host that fell is in none of them afterwards, and the memory keeps those it was
+  // ever handed. `viewer`: who looks — another viewer of this page empties the memory.)
   // (Asking the map's reader may START its read of that clash's public record — the read the tile view starts for a
   // Province in sight that it draws. The memory asks it only of a Province the viewer reads or of the viewer's own
-  // land, of a turn that had an engagement, while a trace of it could still be shown — a clash may be decided some
-  // turns late, living/traces.mjs LATE_TURNS —: so that read may come sooner than the tile view would have made it,
-  // and of a Province that is not on the screen. Nothing else here reads.)
+  // land, of a turn that had an engagement, while the Province's record still names that turn and a trace of it
+  // could still be shown — a clash may be decided some turns late, living/traces.mjs LATE_TURNS —: so that read may
+  // come sooner than the tile view would have made it, and of a Province that is not on the screen. Nothing else
+  // here reads. (The independent check of 2026-11-24 found the memory asking on after a Province had been resolved
+  // through another turn: the reader then read that other turn's clash, engagement or none.))
   // (A slip here leaves the facts without traces and nothing else.)
   let traces = [];
   try {
@@ -368,7 +402,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
       const listed = marchRecords(fs);
       const ownHosts = [...(board?.hosts ?? []).map(h => h?.id), ...(survey?.ownHosts ?? []), ...(board?.arrivals ?? []).map(a => a?.id), ...(board?.marches ?? []).map(m => m?.host), ...listed.rows.map(r => r.host)]
         .filter(id => id !== null && id !== undefined);
-      const all = fought.look({ provinces: [...(fs.provinces?.values?.() ?? [])], marches: listed, bell,
+      const all = fought.look({ provinces: [...(fs.provinces?.values?.() ?? [])], marches: listed, bell, viewer: viewerOf(fs),
         decideBell: T => { const at = decideFrom(T); return at === null ? null : bellAt(genesisTs, at); },
         // (a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn)
         turnOf: s => bellAt(genesisTs, genesisTs + s),

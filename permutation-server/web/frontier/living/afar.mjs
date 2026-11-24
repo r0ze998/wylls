@@ -53,11 +53,13 @@
 //
 // The traces of battles (2026-11-24: until then a fight that was decided left nothing on the far views — the map's
 // own mark there is one disc at a Province's middle while a clash is due in it, whichever tile it is on):
-//   at both               on the tile a fight was decided on, two crossed blades in ink on the ground — the viewer's
-//                         own fight in gold over ink —, paler with each turn since, gone after three (on the world
-//                         chart a small cross, beside where a pennon stands). Which tiles, whose to see and for how
-//                         long is the memory's to say (living/traces.mjs): a tile the viewer saw when the page
-//                         first held the clash's record, or the viewer's own fight. Nothing of who fought is drawn.
+//   at both               on the tile a fight was decided on, two crossed blades in ink on the ground — in gold over
+//                         ink where a host of the viewer's own fought, or on the viewer's own village —, paler with
+//                         each turn since, gone after three (on the world chart a small cross, beside where a pennon
+//                         stands). Which tiles, whose to see and for how long is the memory's to say (living/
+//                         traces.mjs): a tile the viewer saw when the page first held the clash's record, the
+//                         viewer's own village, a tile the viewer's own host fought on. Nothing of who fought is
+//                         drawn.
 import { RADIUS, project } from '../../map.mjs';
 import { FACTION_COLORS } from '../fi18n.mjs';
 import { smoothPath, tracePath } from '../fx/draw.mjs';

@@ -21,6 +21,7 @@
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-afar.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { FLATTEN, RADIUS, project } from '../../permutation-server/web/map.mjs';
 import { BELL_SECS } from '../../permutation-server/web/frontier/clock.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
@@ -35,7 +36,7 @@ import { TILES, castOf } from '../../permutation-server/web/frontier/living/acto
 import { FLAG, FLAG_ROWS, TRACE, farFlags, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
 import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, onBoard, teethAt, teethOf, twoFit } from '../../permutation-server/web/frontier/living/borders.mjs';
 import * as rules from '../../permutation-server/web/frontier/living/farflags.mjs';
-import { SEEN_MAX_AGE, marchRecords, markFound, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { SEEN_MAX_AGE, marchRecords, markFound, readFacts, viewerOf } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { marchPoint } from '../../permutation-server/web/frontier/living/paint.mjs';
 import { createTraces } from '../../permutation-server/web/frontier/living/traces.mjs';
 
@@ -595,9 +596,66 @@ test('a host of the viewer\'s own that marched on while the page read nothing: t
   assert.deepEqual(stands(), []);
   put(4, 0, [own(H, 12, { state: 3 })]);
   assert.deepEqual(stands(), []);
+  // two fresh records have H — the one it is sealed in for a march, read first, and the one it stands in —: the one
+  // it stands in is its row (as the board keeps a second roster's entry only when it stands and the first did not)
+  put(6, 0, [own(H, 7)]);
+  assert.deepEqual(stands(), [[String(H), 6, 0, 7, true, 600]]);
+  x.fs.provinces.delete('6,0');
   // the old records read again: the board's rows are of fresh records, and are taken as the map was given them
   put(3, 0, [own(H, 9)]); put(4, 0, []); put(5, 0, []);
   assert.deepEqual([board(), stands()], [[[String(H), 3, 0, 9, true]], [[String(H), 3, 0, 9, true, 600]]]);
+});
+
+test('the row asked again is the fresh record\'s in all it says — its place in that roster, its stamina, whether it can be ordered, whether it is at home, whether it is on a march — and is the row the board itself makes of that record; asking again writes nothing of the board\'s own memory', () => {
+  const HOLD = { p: 2, q: 0, site: 0, gen: 0, tile: 30, transit: [] }, H = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 1 }), K = hostId({ p: 2, q: 0, site: 0, gen: 0, seq: 3 });
+  const own = (id, tile, more = {}) => ({ id, state: 1, tile, faction: 0, unit: 0, troops: 600000, staminaValue: 120, staminaBell: 0, readyBell: 0, fromBell: 0, pendOp: 0, ...more });
+  /** A page two turns after it last read anything; `old`: it still holds the records of then — H first in the roster of (3, 0), rested and whole; K in (5, 0), away from home. */
+  const made = ({ old = true } = {}) => {
+    const x = page();
+    x.fs.holdings = [HOLD];
+    const put = (p, q, entries) => x.fs.provinces.set(`${p},${q}`, { bell: BELL, province: { p, q, entries, sites: Array(12).fill(-1) } });
+    if (old) { put(3, 0, [own(H, 9)]); put(5, 0, [own(K, 4)]); readFacts(x.fs, x.model); }
+    x.clock.now = (BELL + 2) * BELL_SECS + 5;
+    // the fresh records: H in (4, 0) behind another nation's host, tired — 30 four turns before the board's turn, so
+    // 34 by now: the roster is read as of the board's turn, not of the season's first —, at rest until a later turn;
+    // K at home
+    put(4, 0, [entry('31', 20), own(H, 12, { troops: 550000, staminaValue: 30, staminaBell: BELL - 4, readyBell: BELL + 5 })]);
+    put(2, 0, [own(K, 30, { troops: 200000 })]);
+    x.model.survey.board.hosts = ownHostRows({ ...x.fs, nowBell: BELL });
+    return x;
+  };
+  const list = x => readFacts(x.fs, x.model).standing.map(h => [h.id, h.p, h.q, h.tile, h.own, h.troops, h.stamina, h.ready, h.home, h.garrison, h.order]);
+  // the board's rows are the OLD records' (it keeps the first roster it finds a host in): each is asked again
+  const x = made();
+  assert.deepEqual(x.model.survey.board.hosts.map(h => [h.id, h.p, h.q, h.tile]), [[String(H), 3, 0, 9], [String(K), 5, 0, 4]]);
+  const through = list(x);
+  assert.deepEqual(through, [
+    ['31', 4, 0, 20, false, 400, 90, false, false, false, 0],
+    [String(H), 4, 0, 12, true, 550, 34, false, false, false, 1],     // behind the other host in THAT roster; tired; at rest: no pip
+    [String(K), 2, 0, 30, true, 200, 120, true, true, true, 0],       // on its own village
+  ]);
+  // …and it is the row the board itself makes of those records: a page that holds the fresh records alone lists the same
+  const alone = made({ old: false });
+  assert.deepEqual(alone.model.survey.board.hosts.map(h => [h.id, h.p, h.q, h.tile]), [[String(H), 4, 0, 12], [String(K), 2, 0, 30]]);
+  assert.deepEqual(list(alone), through);
+  // a march of H's is still listed — arrived, its road begun on the tile the OLD record has H on —: whether H is on
+  // that march is asked of the fresh row, and H stands where the fresh record has it
+  const y = made();
+  y.model.survey.board.marches = [{ host: String(H), departBell: BELL, arriveBell: BELL + 2, route: { p: 3, q: 0, tile: 9, dirs: [0] }, hexes: [], dest: { p: 4, q: 0, tile: 12 }, known: false, arrived: true, open: true }];
+  assert.deepEqual(list(y), through);
+  // (…and a march whose road began on the tile the FRESH record has it on takes its flag: that roster is the stale one)
+  y.model.survey.board.marches[0].route = { p: 4, q: 0, tile: 12, dirs: [0] };
+  assert.deepEqual(list(y).map(h => h[0]).sort(), [String(K), '31'].sort());
+  // asking again writes nothing of the board's own memory of its hosts (map/board.mjs keeps what the rosters last
+  // said of each — its kind and number — for a host on the road that no roster holds): after the facts were read,
+  // the board's row of H on the road says what the BOARD last saw of it — the first roster's 600, not the 550 the
+  // fresh record says (a first mending asked the board's own function a second time, of the fresh records alone,
+  // and the map's own row said 550 with the living map on and 600 with it off)
+  const z = made();
+  readFacts(z.fs, z.model);
+  for (const k of ['3,0', '4,0']) z.fs.provinces.get(k).province.entries = [];
+  z.fs.marches = [{ entry: { host: String(H) }, transit: null, facts: { pipeline: 'open' } }];
+  assert.deepEqual(ownHostRows({ ...z.fs, nowBell: BELL }).filter(r => r.id === String(H)).map(r => [!!r.road, r.troops]), [[true, 600]]);
 });
 
 test('a host the public log says has set out no longer stands on the tile it left, whatever its roster still says — whoever holds its village; and it stands where it arrived', () => {
@@ -995,7 +1053,8 @@ test('what the page\'s memory of fights is shown: the Provinces the page holds, 
   // (the village the page shows now has no tile said: it is a land of the viewer's, and nothing of the facts' own
   // reading of a village is asked of this test's bare records)
   x.fs.holdings = [{ p: 7, q: 7, site: 0 }, { p: 2, q: 0, site: 3, tile: 7 }, { p: 6, q: 6, site: 1, tile: 11 }];
-  x.fs.marchesRead = { key: 'k', world: 'W' };
+  x.fs.marchesRead = { key: 'k', world: 'W', viewer: 'wallet-1' };
+  x.fs.wallet = { address: 'wallet-1' };
   const asked = [];
   x.model.clashOf = function (p, q) { asked.push([p, q, this === x.model]); return inputs; };
   x.model.survey.province = (p, q) => ({ max: p === 2 ? 3 : 2 });
@@ -1009,10 +1068,16 @@ test('what the page\'s memory of fights is shown: the Provinces the page holds, 
   assert.ok(o.provinces[0] === x.fs.provinces.get('2,0') && o.provinces[1] === x.fs.provinces.get('8,8'));
   // the viewer's own marches as the page lists them: the host by the book's entry, else by the Holding's transit;
   // the record of the arrival turn out of the envelope the list read; the world the list was read for
-  assert.deepEqual(o.marches, { world: 'W', rows: [{ host: '25', inputs }, { host: 27n, inputs: null }, { host: null, inputs: null }, { host: null, inputs: null }] });
+  assert.deepEqual(o.marches, { world: 'W', viewer: 'wallet-1', rows: [{ host: '25', inputs }, { host: 27n, inputs: null }, { host: null, inputs: null }, { host: null, inputs: null }] });
   assert.equal(o.marches.rows[0].inputs, inputs, 'the record itself');
   assert.deepEqual(o.marches, marchRecords(x.fs));
-  assert.deepEqual([marchRecords(null), marchRecords({}), marchRecords({ marches: null, marchesRead: null })], [{ world: undefined, rows: [] }, { world: undefined, rows: [] }, { world: undefined, rows: [] }]);
+  assert.deepEqual([marchRecords(null), marchRecords({}), marchRecords({ marches: null, marchesRead: null })], [{ world: undefined, viewer: null, rows: [] }, { world: undefined, viewer: null, rows: [] }, { world: undefined, viewer: null, rows: [] }]);
+  // who looks: the page's own mark of its viewer — the NFT played, else the wallet; nobody: null (another viewer of
+  // the page empties the memory: the page keeps its Provinces when its wallet changes)
+  assert.equal(o.viewer, 'wallet-1');
+  assert.deepEqual([viewerOf({ wallet: { address: 'w' }, resident: { asset: 'nft' } }), viewerOf({ wallet: { address: 'w' }, resident: null }), viewerOf({ wallet: null }), viewerOf({}), viewerOf(null)], ['nft', 'w', null, null, null]);
+  // (the page's own function for that mark, as text: the same two, in the same order)
+  assert.ok(readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8').includes('const viewerKey = () => FS.resident?.asset ?? FS.wallet?.address;'), 'controller.mjs viewerKey');
   assert.equal(o.bell, BELL);
   // every list of the viewer's own hosts: the board's rows, the survey's own list, the open seals, the board's
   // marches — also one this browser does not hold the order of —, the page's own list of marches
@@ -1191,6 +1256,12 @@ test('a trace is painted on the ground of its tile: two crossed blades, pale und
     }
     // (an age that is no number of turns — an actor made by hand —: drawn as new, and said as new)
     for (const age of [undefined, null, -1, 0.5, 'old']) { const odd = paint([trace(20, { age })], lod, zoom); assert.deepEqual([odd.g.calls.filter(call => call.op === 'stroke').map(call => call.alpha), odd.drawn.map(d => d.age)], [[1, 1], [0]], `${say}, age ${age}`); }
+    // painted into a picture that is itself half-clear, after something dashed: a trace pales FROM the picture's own
+    // opacity (a turn old: eight tenths of the half), and its blades are whole lines
+    const g2 = recorder();
+    g2.globalAlpha = 0.5; g2.setLineDash([4, 4]);
+    paintAfar(g2, { zoom, lod, still: true }, [trace(20, { age: 1 })], {});
+    assert.deepEqual(g2.calls.filter(call => call.op === 'stroke').map(call => [fix(call.alpha), call.dash.length]), [[0.4, 0], [0.4, 0]], say);
     // what is painted after an old trace is not paler for it: the opacity is given back
     const seal = { id: 'seal:77', kind: 'seal', own: false, faction: 2, place: AT(30), troops: 900, arriveBell: BELL + 3, due: false };
     const both = paint([trace(20, { age: 2 }), seal], lod, zoom);

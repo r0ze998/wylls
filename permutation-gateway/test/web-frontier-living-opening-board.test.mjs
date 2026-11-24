@@ -2290,35 +2290,95 @@ test('from afar the page marks where a fight was decided, of the records it hold
   // (…and while the march is listed, the picture's own making of the cast reads the record)
   const still = staged({ engagements: 0 });
   try { still.fs.marches = [listed]; assert.deepEqual(traces(still.far('province', 0.38)), [['trace:2,-1,14', 0, true]]); } finally { still.end(); }
-  // a trace pales by the turn: while one is on the picture, the page asks the map for one picture when the turn has
-  // changed — once —; not on a hidden page, then once when the page is shown again; and for none while no trace is
-  // on the picture
+  // a trace pales by the turn. While the picture on the map has a trace drawn from the cast of another turn than this
+  // one, the page asks the map for a picture — with its look of a second, again each second until such a picture is
+  // on it —, and that picture is made of a cast made anew; not on a hidden page: when the page is shown again
   const t = staged({ intervals: true });
   try {
-    assert.equal(traces(t.far('province', 0.38)).length, 1);
-    t.pass(1500);
-    const before = t.ticks.length;
+    const asks = () => t.ticks.length, shot = () => t.far('province', 0.38);
+    assert.deepEqual(traces(shot()), [['trace:1,0,9', 0, false]]);
+    let n = asks();
     t.pass(3000);
-    assert.equal(t.ticks.length, before, 'the turn has not changed: no picture is asked for');
-    t.setChain(NOW + BELL_SECS);
+    assert.equal(asks(), n, 'the turn has not changed: no picture is asked for');
+    // the turn changes in the very second after a picture was made: asked for with the next look of a second …
+    shot(); t.setChain(NOW + BELL_SECS);
+    n = asks();
+    t.pass(1000);
+    assert.equal(asks(), n + 1, 'the turn changed within the second after the picture');
+    // …and again each second while no picture is made
+    t.pass(2000);
+    assert.equal(asks(), n + 3);
+    // the picture is made — of the new turn's cast —: nothing more is asked for
+    assert.deepEqual(traces(shot()), [['trace:1,0,9', 1, false]]);
+    n = asks();
     t.pass(3000);
-    assert.equal(t.ticks.length, before + 1, 'the turn changed: one picture, once');
-    assert.deepEqual(traces(t.far('province', 0.38)), [['trace:1,0,9', 1, false]]);
-    t.pass(1500);
-    t.setHidden(true); t.setChain(NOW + 2 * BELL_SECS);
-    const dark = t.ticks.length;
+    assert.equal(asks(), n);
+    // a picture made a tenth of a second before the look that sees the next turn, its cast made just then: the
+    // picture asked for is made of a cast made ANEW — not of that one, young as it is
+    t.pass(1000 - (t.wall % 1000) - 100);
+    assert.deepEqual(traces(shot()), [['trace:1,0,9', 1, false]]);
+    t.setChain(NOW + 2 * BELL_SECS);
+    n = asks();
+    t.pass(100);
+    assert.equal(asks(), n + 1);
+    assert.deepEqual(traces(shot()), [['trace:1,0,9', 2, false]], 'a tenth of a second after the cast of the turn before was made');
+    // hidden: nothing is asked for; shown again, the turn having changed meanwhile: asked
+    t.setHidden(true); t.setChain(NOW + 3 * BELL_SECS);
+    n = asks();
     t.pass(3000);
-    assert.equal(t.ticks.length, dark, 'hidden: nothing is asked for');
+    assert.equal(asks(), n, 'hidden: nothing is asked for');
     t.setHidden(false);
-    t.pass(3000);
-    assert.equal(t.ticks.length, dark + 1, 'shown again, the turn having changed meanwhile: one picture');
-    t.picture();
-    t.pass(1500);
-    const close = t.ticks.length;
-    t.setChain(NOW + 3 * BELL_SECS);
-    t.pass(3000);
-    assert.equal(t.ticks.length, close, 'the tile view has no trace on it: a turn\'s change asks for nothing on that account');
+    t.pass(1000);
+    assert.equal(asks(), n + 1, 'shown again');
+    // …and that picture has no trace any more — its three turns are over —: nothing more is asked for
+    assert.deepEqual(traces(shot()), []);
+    n = asks();
+    t.setChain(NOW + 4 * BELL_SECS); t.pass(3000);
+    assert.equal(asks(), n);
   } finally { t.end(); }
+  // a clock that steps BACK a turn is another turn too; and the tile view, which has no trace on it, asks for
+  // nothing on that account
+  const back = staged({ intervals: true });
+  try {
+    assert.equal(traces(back.far('province', 0.38)).length, 1);
+    back.setChain(NOW - BELL_SECS);
+    let n = back.ticks.length;
+    back.pass(1000);
+    assert.equal(back.ticks.length, n + 1, 'the clock stepped back a turn');
+    back.setChain(NOW);
+    assert.equal(traces(back.far('province', 0.38)).length, 1);
+    back.picture();
+    n = back.ticks.length;
+    back.setChain(NOW + BELL_SECS); back.pass(3000);
+    assert.equal(back.ticks.length, n, 'the tile view has no trace on it');
+  } finally { back.end(); }
+  // a far picture made of the cast of the turn before (a cast is made anew at most five times a second: a picture a
+  // tenth of a second after the turn changed still draws the old one's trace) is a picture of THAT cast's turn: the
+  // next look of a second asks for another
+  const stale = staged({ intervals: true });
+  try {
+    stale.pass(1000 - (stale.wall % 1000) + 300);
+    assert.deepEqual(traces(stale.far('province', 0.38)), [['trace:1,0,9', 0, false]]);
+    stale.setChain(NOW + BELL_SECS);
+    stale.pass(100);
+    assert.deepEqual(traces(stale.far('province', 0.38)), [['trace:1,0,9', 0, false]], 'the cast is a tenth of a second old: it is the one drawn');
+    const n = stale.ticks.length;
+    stale.pass(700);
+    assert.equal(stale.ticks.length, n + 1, 'the next look of a second asks for a picture of this turn');
+    assert.deepEqual(traces(stale.far('province', 0.38)), [['trace:1,0,9', 1, false]]);
+  } finally { stale.end(); }
+  // another viewer of the page — its wallet changes, the Provinces it holds stay —: what the former viewer was shown
+  // is not shown to this one, who sees nothing there
+  let level = 3;
+  const turned = staged({ sight: () => level });
+  try {
+    turned.fs.wallet = { address: 'wallet-A' };
+    assert.equal(traces(turned.far('province', 0.38)).length, 1);
+    turned.fs.wallet = { address: 'wallet-B' }; level = 0;
+    turned.pass(250);
+    const after = turned.far('province', 0.38);
+    assert.deepEqual([traces(after), after.cast.filter(a => a.kind === 'trace').length, after.ground.inked.length], [[], 0, 0]);
+  } finally { turned.end(); }
   // a map without its art gives no reader of a clash: no trace is made of the Provinces' own records, and nothing fails
   const bare = staged();
   try { delete bare.model.clashOf; assert.deepEqual(traces(bare.far('province', 0.38)), []); } finally { bare.end(); }

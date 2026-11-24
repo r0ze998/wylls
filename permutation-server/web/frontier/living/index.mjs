@@ -310,8 +310,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const offArrival = busOn('board:arrival', a => { note({ kind: 'opened', host: String(a?.host ?? ''), p: a?.p, q: a?.q, tile: a?.tile, by: 'page' }); });
   // (where a fight was decided: the page's memory of the clashes it has learned of — living/traces.mjs. It is shown
   // the page's records with every making of the cast, near or far, and judges each clash once; the far views mark
-  // its traces. Kept for as long as the living map is on this page, and of one world)
+  // its traces. Kept for as long as the living map is on this page; of one world and of one viewer — another of
+  // either empties it)
   const fought = createTraces();
+  // (`castBell`: the turn the cast was last made in; `traceBell`: the turn of the cast the traces of the picture
+  // that is on the map now were drawn from — null while no trace is on it: a tile picture, a far one without any)
+  let castBell = null, traceBell = null;
   /** The holder the map's own far colours show for Province (p, q) where the map keeps one of its own (the keeps' book: map/keeps.mjs farHolder), else null — as map/fmap.mjs asks it. */
   const shownHolder = (p, q) => { const ks = map.keeps, k = `${p},${q}`; return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };
   const refresh = () => {
@@ -327,11 +331,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       // from afar the map makes no tokens, and the last ones it made are not looked at)
       const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });
       cast = facts ? castOf(facts) : [];
+      castBell = facts ? facts.bell : null;
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
       if (facts) { remember(facts); trainings(facts); arrivals(facts); completions(facts); departures(facts); openings(facts); }
       sealWas.clear();
       for (const a of cast) if (a.kind === 'seal') sealWas.set(a.id, a);
-    } catch (e) { warn(e); cast = []; walked = new Set(); }
+    } catch (e) { warn(e); cast = []; castBell = null; walked = new Set(); }
     try { if (map.canvas?.dataset) map.canvas.dataset.living = String(cast.length); } catch { /* no element */ }
   };
   /** The trainings that are news (living/actors.mjs newTrainings): each plays once at its village, when that village is drawn and in sight. */
@@ -388,6 +393,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };
       refresh();
       drawn = [];
+      traceBell = null;
       // (the ring of a host that waits is among these marks, whole: living/rings.mjs)
       return paintGroundMarks(ctx, st, cast, { tokens: map.art?.tokens ?? [], drawn });
     }),
@@ -438,6 +444,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     // (`flags`: whether this picture's hosts get their flags, later, on the canvas of the words — `paintFarOver`)
     try { n = paintAfar(ctx, st, cast, { marks, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, standAt: (x, y) => map.standAt?.(x, y) ?? null, drawn, flags: farWordsNow(), warn }); } catch (e) { warn(e); }
     ctx.restore?.();
+    // (a trace pales by the turn: which turn's cast this picture's traces are of — the look of a second, below, asks
+    // for another picture when that is no longer the turn)
+    traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : null;
     // (a cart moves a few screen px a minute from here: one frame every half second shows it, and only while one is
     // drawn — and so does the arrowhead of the viewer's own march)
     if (n && !st.still && !hidden() && !farTimer && drawn.some(d => d.part === 'far:cart' || d.part === 'far:march') && globalThis.setTimeout) farTimer = globalThis.setTimeout(() => { farTimer = null; map.tick?.(); }, FAR_FRAME_MS);
@@ -593,16 +602,16 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // (with the same look the records of the viewer's own marches are put away for the memory of fights: the page
   // lists a march only until it is settled, and the record of its arrival turn may come and go while nothing is
   // drawn — living/traces.mjs `keep`; it is judged by the next making of the cast)
-  // (and a trace pales by the turn and is gone after its turns: while one is on the picture, the map is asked for a
-  // picture once when the turn has changed since the last look — from afar nothing else need ask for one)
-  let traceBell = null;
+  // (and a trace pales by the turn and is gone after its turns: while the picture on the map has a trace drawn from
+  // the cast of another turn than this one, the map is asked for a picture — made of a cast made anew, whatever the
+  // age of the one it has —, once a second until such a picture is on it; not on a hidden page: when it is shown
+  // again. From afar nothing else need ask for one. (A first version learned the turn only at its own firing, and
+  // asked once: a trace first drawn within the second before a turn's change kept its age on a still picture, and
+  // the one picture asked for could be made of the cast of the turn before — the independent check of 2026-11-24.))
   const foundTick = globalThis.setInterval?.(() => {
     try { markFound(fs); } catch (e) { warn(e); }
     try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }
-    try {
-      if (!drawn.some(d => d.part === 'far:trace')) traceBell = null;
-      else if (!hidden()) { const b = turnNow(fs)?.bell ?? null; if (traceBell !== null && b !== null && b !== traceBell) map.tick?.(); if (b !== null) traceBell = b; }
-    } catch (e) { warn(e); }
+    try { if (traceBell !== null && !hidden()) { const b = turnNow(fs)?.bell ?? null; if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }
   }, 1000) ?? null;
 
   // ---- the light on the table: the time left in the turn (living/light.mjs; a proposal: `?light=0` leaves it out)

@@ -35,6 +35,10 @@
 // such a tooth is as wide as its side, narrower than `foot`. On the sample worlds (zoom 0.19 and up) the first is
 // reached under zoom 0.22 (the inner line runs a little nearer the rim than its screen px say), and the inner
 // line's sides at a Province's corners are short enough to carry one tooth, or none.
+// (`foot` is kept by the count of teeth on a side, not by every tooth: a side between half an edge and a whole one
+// long — a corner of a deep line — carries ONE tooth as wide as itself, and from about zoom 0.2 down some of those
+// are a little narrower than `foot`: the independent check of 2026-11-24, the evening, measured 4.2 px at the
+// narrowest, on 200 of 13,392 teeth between zoom 0.19 and 0.30.)
 import { FLATTEN, RADIUS, SQRT3 } from '../../map.mjs';
 import { PROVINCE_TILES, cellOf, tileHex } from '../fgeo.mjs';
 
