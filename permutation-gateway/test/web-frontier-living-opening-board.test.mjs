@@ -2183,6 +2183,130 @@ test('from afar the page draws the nations\' borders by their stances on the gro
   } finally { delete kept.map.keeps; kept.end(); }
 });
 
+test('from afar, at the middle distance, the page says in words what its marks are — a border\'s lines, only of a border it has drawn in that picture and where the board shows its land; another nation\'s departure, in the tile view\'s own line — each asked of the picture\'s own label pass before it is laid; no such word on the world chart, near, or while a set piece has the stage', () => {
+  // (living/index.mjs calls the painter: when, with what. The words of a border are held by
+  // web-frontier-living-farwords.test.mjs, the painter by web-frontier-living-afar.test.mjs)
+  const TABLE = Array.from({ length: 6 }, () => Array(6).fill(1));
+  TABLE[2][0] = 0; TABLE[0][2] = 2;                // Cinder is at war with the viewer's nation (0); the viewer's is allied to Cinder
+  const staged = (search = '', more = () => {}) => {
+    const w = world({ motion: 'full', search });
+    w.setChain(5 * BELL_SECS + 20);
+    w.fs.s1 = { nations: { stances: TABLE } };
+    // (the viewer's nation holds the keep of (1, 0), where a village of Cinder's stands; Cinder holds (-1, 1), nation 4 (0, -1))
+    w.fs.overviews.set(1, { provinces: [{ p: 1, q: 0, control: 0, sites: [1, ...Array(11).fill(0)], owners: [2, ...Array(11).fill(255)] }, { p: -1, q: 1, control: 2, sites: Array(12).fill(0), owners: Array(12).fill(255) }, { p: 0, q: -1, control: 4, sites: Array(12).fill(0), owners: Array(12).fill(255) }] });
+    more(w);
+    return w;
+  };
+  /** One far picture: what the page says it drew, what was asked of its label pass, and what was written on the canvas of the words in it. */
+  const afar = (w, lod, zoom) => { const label = w.map.canvas.getContext('2d'), from = label.calls.length, shot = w.far(lod, zoom); return { ...shot, texts: label.calls.slice(from).filter(c => c.op === 'fillText').map(c => c.a[0]) }; };
+  const words = shot => shot.drawn.filter(d => d.part === 'far:words').map(d => [d.id, d.of, d.by, d.text]);
+  const lined = shot => shot.drawn.filter(d => d.part === 'far:border').length;
+  const WAR = ['border:2', 'theirs', 2, 'シンダー → あなたの国: 戦争'], ALLY = ['border:2', 'ours', 0, 'あなたの国 → シンダー: 同盟'], PASS = ['border:4', 'both', 4, 'エンバー ↔ あなたの国: 通行を許す'];
+  const ZOOM = 0.4, k = 1 / ZOOM;
+  const w = staged();
+  try {
+    const mid = afar(w, 'province', ZOOM);
+    assert.deepEqual(words(mid), [WAR, ALLY, PASS], 'Cinder\'s land: each nation\'s stance, in its own line; nation 4\'s: one line for both');
+    assert.deepEqual(mid.texts, [WAR[3], ALLY[3], PASS[3]], 'written on the canvas of the words');
+    assert.equal(lined(mid), 2);
+    // each line is asked of the picture's label pass about the middle of its land's Province — first without taking
+    // the place, then by the tag painter —: the first plate's top 22 screen px under that middle, the second under
+    // the first
+    const places = mid.asked.filter(a => a.op === 'place').map(a => ({ at: [fix(a.a[0]), fix(a.a[1])], box: a.a[2], opts: a.a[3] }));
+    const cinderLand = placePoint({ p: -1, q: 1 }), fourLand = placePoint({ p: 0, q: -1 }), C = [fix(cinderLand.x), fix(cinderLand.y)], F = [fix(fourLand.x), fix(fourLand.y)];
+    assert.deepEqual(places.map(p => [p.at, p.opts]), [[C, { solid: false, reach: 34 }], [C, { keep: true }], [C, { solid: false, reach: 34 }], [C, { keep: true }], [F, { solid: false, reach: 34 }], [F, { keep: true }]]);
+    assert.deepEqual([0, 2, 4].map(i => fix(places[i].box.y)), [fix(cinderLand.y + 22 * k), fix(cinderLand.y + (22 + 21.5 + 3) * k), fix(fourLand.y + 22 * k)]);
+    for (const i of [0, 2, 4]) assert.deepEqual(places[i + 1].box, places[i].box, 'the place asked is the place the tag painter takes');
+    // the world chart: the borders are drawn there, and nothing is said
+    const chart = afar(w, 'world', 0.2);
+    assert.deepEqual([words(chart), chart.texts, lined(chart)], [[], [], 2]);
+    // near: nothing of them
+    assert.deepEqual(w.picture().drawn.filter(d => String(d.part).startsWith('far:')), []);
+    // only of a border THIS picture has drawn: with another lens of the map no border is drawn, and none is said
+    for (const lens of ['war', 'land', 'settle']) {
+      w.model.lens = lens;
+      const shot = afar(w, 'province', ZOOM);
+      assert.deepEqual([words(shot), lined(shot), shot.texts], [[], 0, []], `lens ${lens}`);
+    }
+    w.model.lens = 'realm';
+    assert.equal(words(afar(w, 'province', ZOOM)).length, 3, 'and with the lens of the realms they are said again');
+    // a set piece on the stage, or the opening holding the board: the borders stay on the ground, the words are not laid
+    for (const hold of [{ piece: true }, { openHold: {} }, { stage: null }]) {
+      const was = { piece: w.map.piece, openHold: w.map.openHold, stage: w.map.stage };
+      Object.assign(w.map, hold);
+      const held = afar(w, 'province', ZOOM);
+      Object.assign(w.map, was);
+      assert.deepEqual([words(held), held.texts, lined(held)], [[], [], 2], JSON.stringify(hold));
+    }
+    // where the board shows the land: the picture looks elsewhere — the borders are the ground's (the map clips them),
+    // and nothing is said of a land that is not in the picture
+    const home = { x: w.view.x, y: w.view.y };
+    w.view.x += 6000;
+    const away = afar(w, 'province', ZOOM);
+    Object.assign(w.view, home);
+    assert.deepEqual([words(away), lined(away)], [[], 2]);
+    // …as the TILTED board shows it: the HUD lies over the place under the middle of Cinder's land (a no-go rectangle of
+    // the frame's pass, about where the board shows that middle): Cinder's words are not laid under it — its land
+    // has no other Province —, nation 4's are
+    const T = w.geo(), s = T.toBox((cinderLand.x - w.view.x) * ZOOM + w.size.width / 2, (cinderLand.y - w.view.y) * ZOOM + w.size.height / 2);
+    assert.ok(s.x > 80 && s.x < w.size.width - 80 && s.y > 80 && s.y < w.size.height - 80, 'that middle is in the picture');
+    w.nogo.push({ x: s.x - 160, y: s.y - 60, w: 320, h: 220 });
+    const under = afar(w, 'province', ZOOM);
+    w.nogo.pop();
+    assert.deepEqual(words(under), [PASS]);
+    assert.deepEqual(words(afar(w, 'province', ZOOM)), [WAR, ALLY, PASS], 'the HUD gone: all three again');
+    // …and whether a land is in the picture is asked of the tilted board too, not of a flat picture: a view in which
+    // the middle of nation 4's land is within the picture's margin (80 px) on the one and not on the other — the
+    // words follow the board
+    const flatAt = (pt, v) => ({ x: (pt.x - v.x) * ZOOM + w.size.width / 2, y: (pt.y - v.y) * ZOOM + w.size.height / 2 });
+    const tiltAt = (pt, v) => { const f = flatAt(pt, v); return w.geo().toBox(f.x, f.y); };
+    const within = p => Math.abs(p.x - w.size.width / 2) <= w.size.width / 2 - 80 && Math.abs(p.y - w.size.height / 2) <= w.size.height / 2 - 80;
+    const splits = [];
+    for (let dy = -1400; dy <= 1400; dy += 4) for (const dx of [-900, -300, 300]) { const v = { x: home.x + dx, y: home.y + dy }; if (within(flatAt(fourLand, v)) !== within(tiltAt(fourLand, v))) splits.push(v); }
+    const seenOnly = splits.find(v => within(tiltAt(fourLand, v))), flatOnly = splits.find(v => !within(tiltAt(fourLand, v)));
+    assert.ok(seenOnly && flatOnly, 'views of both kinds are found');
+    for (const [v, said] of [[seenOnly, true], [flatOnly, false]]) {
+      Object.assign(w.view, v);
+      const shot = afar(w, 'province', ZOOM);
+      Object.assign(w.view, home);
+      assert.equal(words(shot).some(x => x[0] === 'border:4'), said, `in the picture as the board shows it: ${said}`);
+    }
+
+    // another nation's departure: said from afar in the tile view's own line of it — and not on the world chart
+    const host = hostOf(7), id = `seal:${host}`;
+    w.fs.chronicle = [depart(host, 5, 7, 900000, FROM)];
+    w.pass(300);
+    const nearLine = w.picture().drawn.find(d => d.part === 'tag' && d.id === id)?.text ?? null;
+    assert.equal(nearLine, 'シンダー 900 出発 · ターン 7 に到着 · 行き先は封印中');
+    const told = afar(w, 'province', ZOOM);
+    assert.deepEqual(told.drawn.filter(d => d.part === 'far:tag').map(d => [d.id, d.text]), [[id, nearLine]]);
+    assert.ok(told.texts.includes(nearLine));
+    assert.equal(words(told).length, 3, 'with the borders\' words');
+    const onChart = afar(w, 'world', 0.2);
+    assert.deepEqual([onChart.drawn.filter(d => d.part === 'far:tag'), onChart.drawn.filter(d => d.part === 'far:seal').map(d => d.id)], [[], [id]], 'the world chart keeps its mark, without words');
+  } finally { w.end(); }
+  // `?borders=0`: no border is drawn, and none is said; the other ways to draw a border change nothing of what is said
+  const none = staged('?borders=0');
+  try { const shot = afar(none, 'province', ZOOM); assert.deepEqual([words(shot), lined(shot), shot.texts], [[], 0, []]); } finally { none.end(); }
+  for (const search of ['?borders=two', '?borders=one']) { const other = staged(search); try { assert.deepEqual(words(afar(other, 'province', ZOOM)), [WAR, ALLY, PASS], search); } finally { other.end(); } }
+  // a viewer of no nation: no border, no words
+  const watcher = staged('', x => { x.model.viewerFaction = null; });
+  try { assert.deepEqual(words(afar(watcher, 'province', ZOOM)), []); } finally { watcher.end(); }
+  // a slip while the words are laid — here the frame's pass fails when a place is asked without taking it — is told
+  // of by the page, once, and the rest of the far picture is drawn
+  const warned = [], say = globalThis.console.warn;
+  const slip = staged('', x => { x.board.hosts.push({ id: '21', p: 1, q: 0, tile: 22, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false }); });
+  globalThis.console.warn = (...a) => { warned.push(a); };
+  try {
+    const make = slip.map.labelPass;
+    slip.map.labelPass = function (z, screen) { const pass = make.call(this, z, screen); return new Proxy(pass, { get: (t, key) => (key === 'place' ? (ax, ay, box, opts = {}) => { if (opts.solid === false) throw new TypeError('the pass fails'); return t.place(ax, ay, box, opts); } : t[key]) }); };
+    const shot = afar(slip, 'province', ZOOM);
+    assert.deepEqual([words(shot), lined(shot), shot.drawn.filter(d => d.part === 'far:host').length], [[], 2, 1], 'no words; the borders and the flag are there');
+    assert.equal(warned.length, 1, 'told once');
+    assert.ok(warned[0][0] === 'living map:' && warned[0][1] instanceof TypeError);
+  } finally { globalThis.console.warn = say; slip.end(); }
+});
+
 test('from afar the page marks where a fight was decided, of the records it holds: judged by what the viewer sees when the page first holds the clash\'s record — in the tile view too —, drawn on the ground at the picture\'s own zoom; near, nothing of it; a fight on a tile the viewer does not see changes nothing of the cast, of what is drawn or of what is painted; the records of the viewer\'s own marches are put away once a second; and a trace asks for one picture when the turn has changed', () => {
   // (living/index.mjs keeps the memory, shows it the page's records with every making of the cast, calls the painter
   // and takes its look of a second: when, with what. The memory's rules are held by web-frontier-living-traces

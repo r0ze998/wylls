@@ -561,9 +561,11 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     finally { try { paintTags(v, size, lod); } catch (e) { warn(e); } }
   };
   // ---- from afar, on the same upright label canvas, after the map's own words: the hosts that stand, each as the
-  // map's own flag of the tile view on its tile (the world chart: a pennon), and the line of the viewer's own march
-  // (living/afar.mjs paintFarFlags, paintFarWords). The cast is the one `afar` made for this picture; as near,
-  // nothing is laid while the opening holds the board or a set piece has the stage.
+  // map's own flag of the tile view on its tile (the world chart: a pennon), and — at the middle distance — the far
+  // words: the line of the viewer's own march, a border's lines said in words, the line of another nation's
+  // departure and of a caravan of the viewer's own (living/afar.mjs paintFarFlags, paintFarWords). The cast is the
+  // one `afar` made for this picture; as near, nothing is laid while the opening holds the board or a set piece has
+  // the stage.
   // (a second step round the one above, which is left as it was: the tags of the tile view are not this step's)
   function paintFarOver(v, size, lod) {
     if (lod === 'tile' || !farWordsNow()) return;
@@ -583,7 +585,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       const farPass = mapped ?? map.labelPass?.(z, true) ?? null;
       framePass = null;
       paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });
-      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });
+      // (a land's border is said in words only where this picture has drawn that border on the ground — `afar`, above,
+      // with the lens of the realms —: the words explain lines that are there)
+      const lined = new Set(drawn.filter(d => d.part === 'far:border').map(d => d.id));
+      paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, warn });
     } finally {
       g.restore();
       disarmUpright(g);
@@ -812,8 +817,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
      * until its turn is decided: the whole ring, on the ground) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' |
      * 'far:build' | 'far:forge' | 'far:seal' | 'far:landed' | 'far:march' (the viewer's own march: its road and its
      * arrowhead) | 'far:host' (the hosts of one nation on one tile: `form` 'flag' at the middle distance, 'pennon'
-     * on the world chart; `hosts`: the actors it stands for) | 'far:tag' (the line of the viewer's own march) |
-     * 'far:border' (a nation's border by its stances) | 'far:trace' (the tile a fight was decided on: `age` in
+     * on the world chart; `hosts`: the actors it stands for) | 'far:tag' (a line at the middle distance: of the
+     * viewer's own march, of another nation's departure, of a caravan of the viewer's own — `text`) | 'far:words'
+     * (a line of a border said in words: `text`, `of` 'both' | 'theirs' | 'ours', `by` the nation whose colour marks
+     * it) | 'far:border' (a nation's border by its stances) | 'far:trace' (the tile a fight was decided on: `age` in
      * turns, `own`). A 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
      */
     drawn: () => drawn.map(d => ({ ...d })),

@@ -12,12 +12,15 @@
 // mending (T, X). For the third step (the traces of battles: living/traces.mjs and what hands it the page's records,
 // makes its actors, paints them and keeps it on the page) the implementer's own (K). A third independent check
 // (2026-11-24, the evening: of that step and of the second mending) brought 41 more, 14 of which passed every test
-// then: they are here (Q, U), with the implementer's for the lines of the mending of what it found (Y).
-// Six test files hold these parts:
+// then: they are here (Q, U), with the implementer's for the lines of the mending of what it found (Y). For the
+// fourth step (the far words at the middle distance: living/farwords.mjs, the painter that lays them and the page's
+// call of it) the implementer's own (Z).
+// Seven test files hold these parts:
 //   web-frontier-living-actors.test.mjs          the cast (in the key-free CI job): "cast"
 //   web-frontier-living-farflags.test.mjs        which hosts make a flag, their order, their rows (in that job): "flags"
 //   web-frontier-living-borders.test.mjs         which borders the records give, their lines, a land's outline (in that job): "borders"
 //   web-frontier-living-traces.test.mjs          where a fight was decided: which tiles, whose to see, how long; its actor (in that job): "traces"
+//   web-frontier-living-farwords.test.mjs        what a border's lines are said to mean, where a land's words may stand (in that job): "words"
 //   web-frontier-living-afar.test.mjs            the far painters and the hosts the page's records give (it loads the
 //                                                page's modules, and is outside that job): "afar"
 //   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, run on a map made for the test (outside too): "board"
@@ -43,8 +46,8 @@
 // words choose no rewrite.
 import { runner } from './mutant-runner.mjs';
 
-const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['traces', 'permutation-gateway/test/web-frontier-living-traces.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
-const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs', TR = 'living/traces.mjs';
+const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['traces', 'permutation-gateway/test/web-frontier-living-traces.test.mjs'], ['words', 'permutation-gateway/test/web-frontier-living-farwords.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
+const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs', TR = 'living/traces.mjs', FW = 'living/farwords.mjs';
 
 // (texts more than one rewrite replaces)
 const SIGHT = 'if (sight(pv.p, pv.q, h.tile) < 3) return;', AGE = 'if (old(env)) continue;', OLD = 'const old = env => bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE;';
@@ -64,7 +67,7 @@ const FLAGGED = "const flagged = flags ? new Set(farFlags(cast).filter(f => mid 
 const ROAD_OF = "if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;", RIM = 'if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);';
 const GATE = "if (lod === 'tile' || !farWordsNow()) return;", NOW_ON = 'const farWordsNow = () => !!map.stage && !map.openHold && !map.piece;';
 const FAR_PASS = 'const farPass = mapped ?? map.labelPass?.(z, true) ?? null;', LAY = 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });';
-const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });';
+const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass, seen: seenAt, size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined, warn });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });';
 const BORDERS_ON = "if (bordersHow !== '0' && lens === 'realm') { try { paintBorders(", HOW = "how: bordersHow === 'one' || bordersHow === 'two' ? bordersHow : '', drawn, warn });";
 // (the three lines of living/index.mjs that paint a far picture's ground: the borders, a note, the other marks)
 const BORDER_LINE = `    ${BORDERS_ON}ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, ${HOW} } catch (e) { warn(e); } }`;
@@ -236,7 +239,7 @@ const LIST = [
   ['M03', IX, 'the far flags are laid while the opening holds the board', NOW_ON, 'const farWordsNow = () => !!map.stage && !map.piece;'],
   ['M04', IX, 'the far flags are laid on a map without its canvas of words', NOW_ON, 'const farWordsNow = () => !map.openHold && !map.piece;'],
   ['M05', IX, 'the flags\' room is not taken in the label pass', LAY, 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: null });'],
-  ['M06', IX, 'the march\'s line is placed without the pass the flags are in', WORDS, 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: null });'],
+  ['M06', IX, 'the march\'s line is placed without the pass the flags are in', WORDS, WORDS.replace('pass: farPass', 'pass: null')],
   ['M07', IX, 'the far flags are written 200 px to the right of where the board shows their tiles', 'const seenAt = (wx, wy) => T.toBox((wx - v.x) * z + W / 2, (wy - v.y) * z + H / 2);', 'const seenAt = (wx, wy) => T.toBox((wx - v.x) * z + W / 2 + 200, (wy - v.y) * z + H / 2);'],
   ['M08', IX, 'the far flags are written at the flat place, not where the tilted board shows their tiles', 'armUpright(g, { place: seenAt, zoom: z, ratio: dpr,', 'armUpright(g, { place: (wx, wy) => ({ x: (wx - v.x) * z + W / 2, y: (wy - v.y) * z + H / 2 }), zoom: z, ratio: dpr,'],
   ['M09', IX, 'the canvas of the words is not given back after a far picture', `      ${WORDS}\n    } finally {\n      g.restore();\n      disarmUpright(g);\n      g.setTransform(dpr, 0, 0, dpr, 0, 0);`, `      ${WORDS}\n    } finally {\n      g.restore();\n      disarmUpright(g);`],
@@ -587,6 +590,77 @@ const LIST = [
   ['Y15', IX, 'the picture asked for at a turn\'s change is made of the cast the page has, young as it is', TURNED, 'if (b !== null && b !== traceBell) { map.tick?.(); }'],
   ['Y16', IX, 'a picture is asked for once only: none is made, and the trace keeps its age', TURNED, 'if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); traceBell = b; }'],
   ['Y17', IX, 'the turn a cast was made in is not kept: no far picture is ever known to be of another turn', '      castBell = facts ? facts.bell : null;\n', ''],
+  // ---------------------------------------------------------------- the fourth step: the far words (the implementer's)
+  // living/farwords.mjs: what a border's lines are said to mean, where a land's words may stand
+  ['Z01', FW, 'war is said of a nation that lets the viewer\'s pass, and passage of one at war', 's === 0 ? L`戦争` : s === 1 ? L`通行を許す`', 's === 1 ? L`戦争` : s === 0 ? L`通行を許す`'],
+  ['Z02', FW, 'what is no stance is said as an alliance', 's === 2 ? L`同盟` : \'\';', 'L`同盟`;'],
+  ['Z03', FW, 'two stances that differ are said as one line of the first', 'if (theirs === ours) return [{', 'if (theirs <= ours) return [{'],
+  ['Z04', FW, 'the line of that nation\'s stance names the viewer\'s nation as the one that declared it', 'text: `${who} → ${you}: ${a}`', 'text: `${you} → ${who}: ${a}`'],
+  ['Z05', FW, 'the viewer\'s nation\'s line says the OTHER nation\'s stance', 'text: `${you} → ${who}: ${b}`', 'text: `${you} → ${who}: ${a}`'],
+  ['Z06', FW, 'the viewer\'s nation\'s line is marked in the other nation\'s colour', "by: int(viewer) ? viewer : null, of: 'ours'", "by: nation, of: 'ours'"],
+  ['Z07', FW, 'the one line that says both is marked in the viewer\'s nation\'s colour', "by: nation, of: 'both'", "by: viewer, of: 'both'"],
+  ['Z08', FW, 'the viewer\'s own nation\'s land is given words about itself', '|| !int(nation) || nation === viewer) return [];', '|| !int(nation)) return [];'],
+  ['Z09', FW, 'a land with no name is given words all the same', 'if (!who || !a || !b ||', 'if (!a || !b ||'],
+  ['Z10', FW, 'a border of one stance alone (the other not said) is given words', 'if (!who || !a || !b ||', 'if (!who || !a ||'],
+  ['Z11', FW, 'a land\'s words are asked at its Province FARTHEST from the picture\'s middle', '? a.d - b.d : a.s.x - b.s.x', '? b.d - a.d : a.s.x - b.s.x'],
+  ['Z12', FW, 'the picture\'s margin is not kept at its left and right sides', 'halfW = view.w / 2 - margin,', 'halfW = view.w / 2,'],
+  ['Z13', FW, 'the picture\'s margin is not kept at its top and bottom', 'halfH = view.h / 2 - margin,', 'halfH = view.h / 2,'],
+  ['Z14', FW, 'a Province out of the picture to one side only is taken as in it', 'if (Math.abs(dx) > halfW || Math.abs(dy) > halfH) continue;', 'if (Math.abs(dx) > halfW && Math.abs(dy) > halfH) continue;'],
+  ['Z15', FW, 'of two Provinces as near as each other the one further RIGHT is first (not the same choice in every picture)', ': a.s.x - b.s.x || a.s.y - b.s.y', ': b.s.x - a.s.x || a.s.y - b.s.y'],
+  ['Z16', FW, 'of two as near, one above the other, the lower is first', ': a.s.x - b.s.x || a.s.y - b.s.y', ': a.s.x - b.s.x || b.s.y - a.s.y'],
+  ['Z17', FW, 'a place is handed back as a copy of what was handed in, not as it came', '.map(e => e.s);', '.map(e => ({ ...e.s }));'],
+  ['Z18', FW, 'a name of three numbers is read as a Province', 'w.length === 2 &&', 'w.length >= 2 &&'],
+  ['Z19', FW, 'a name that is no number is read as a Province', 'w.every(t => /^-?\\d+$/.test(t))', "w.every(t => t !== '')"],
+  // living/afar.mjs: laying the far words
+  ['Z20', AF, 'a border is said in words though this picture has not drawn it', "if (a.kind !== 'border' || !borders.has(a.id)) continue;", "if (a.kind !== 'border') continue;"],
+  ['Z21', AF, 'a land\'s words are asked OVER the middle of its Province (on what the map draws there)', 'y = at.y + FAR_WORDS.under * k, laid = 0;', 'y = at.y - FAR_WORDS.under * k, laid = 0;'],
+  ['Z22', AF, 'a border\'s second line is asked where the first lies', 'y = box.y + box.h + FAR_WORDS.stack * k; laid++; n++;', 'y = box.y; laid++; n++;'],
+  ['Z23', AF, 'a border\'s second line does not follow its first aside', 'x = box.x + box.w / 2; y = box.y + box.h', 'y = box.y + box.h'],
+  ['Z24', AF, 'only the nearest Province of a land is tried: with no room there the land has no words', '.slice(0, FAR_WORDS.tries)) {', '.slice(0, 1)) {'],
+  ['Z25', AF, 'every Province of a land is tried, however many', '.slice(0, FAR_WORDS.tries)) {', ') {'],
+  ['Z26', AF, 'a land\'s words are laid at every Province tried, not at the first that has room', '        if (laid) break;\n', ''],
+  ['Z27', AF, 'a line that has no free place near is laid all the same', 'if (!move || Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;', ''],
+  ['Z28', AF, 'a line slid in from the picture\'s side is laid however far from what it names', 'if (!move || Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;', 'if (!move) return null;'],
+  ['Z29', AF, 'the place is TAKEN when it is first asked: the tag painter then finds it taken', '{ solid: false, reach: FAR_WORDS.reach });', '{ reach: FAR_WORDS.reach });'],
+  ['Z30', AF, 'a line that yields may stand twice as far from where it is asked', '{ solid: false, reach: FAR_WORDS.reach });', '{ solid: false, reach: FAR_WORDS.reach * 2 });'],
+  ['Z31', AF, 'a plate is measured without its margins', '?? String(text).length * FAR_WORDS.size * k) + 22 * k; g.restore(); return { tw,', '?? String(text).length * FAR_WORDS.size * k) + 12 * k; g.restore(); return { tw,'],
+  ['Z32', AF, 'a plate is measured too low', 'return { tw, th: (FAR_WORDS.size + 10) * k }; };', 'return { tw, th: FAR_WORDS.size * k }; };'],
+  ['Z33', AF, 'a plate is measured in a lighter face than it is written in', 'g.font = `600 ${FAR_WORDS.size * k}px ${WORD_FACE}`;', 'g.font = `${FAR_WORDS.size * k}px ${WORD_FACE}`;'],
+  ['Z34', AF, 'a plate is measured in another face than it is written in', "const WORD_FACE = '\"Hiragino Mincho ProN\", ", "const WORD_FACE = '\"Hiragino Sans\", "],
+  ['Z35', AF, 'every departure in the cast is said in words, however many', 'of seals.slice(0, SEAL_TAGS)) {', 'of seals) {'],
+  ['Z36', AF, 'the departures said are the first of the cast, not the nearest to the picture\'s middle', 'if (sized) seals.sort(', 'if (false) seals.sort('],
+  ['Z37', AF, 'the departures FARTHEST from the picture\'s middle are said', 'seals.sort((s, t) => s.d - t.d ||', 'seals.sort((s, t) => t.d - s.d ||'],
+  ['Z38', AF, 'of two as near, the one that arrives LATER is said first', '|| s.turn - t.turn ||', '|| t.turn - s.turn ||'],
+  ['Z39', AF, 'of two as near that arrive together, the later name is said first', "(String(s.a.id) < String(t.a.id) ? -1 : 1));", "(String(s.a.id) < String(t.a.id) ? 1 : -1));"],
+  ['Z40', AF, 'a departure\'s line is asked under its badge, on the tile it left', 'lay(from.x, from.y, text, { gap: FAR_WORDS.seal, anchor: p });', "lay(from.x, from.y, text, { place: 'below', gap: FAR_WORDS.seal, anchor: p });"],
+  ['Z41', AF, 'a departure\'s line is asked over the middle of its tile, on its badge', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = sealText(a),', 'const from = { x: p.x, y: p.y }, text = sealText(a),'],
+  ['Z42', AF, 'another nation\'s departure is said in the words of the viewer\'s own march', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = sealText(a),', 'const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null),'],
+  ['Z43', AF, 'another\'s caravan is said in words', "if (a.kind !== 'cart' || !a.own || !(a.hexes?.length > 1)) continue;", "if (a.kind !== 'cart' || !(a.hexes?.length > 1)) continue;"],
+  ['Z44', AF, 'a caravan\'s line begins with the word for what it is (the cart says that)', 'cartText(a, { named: false })', 'cartText(a)'],
+  ['Z45', AF, 'a caravan\'s line is asked on its cart', '{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;', '{ gap: 2, anchor: { x: at.x, y: at.y } }) : null;'],
+  ['Z46', AF, 'a departure\'s line is tied to its badge by a thin line (a first version did: where two hosts left one tile the tie of the upper line ran through the lower)', "{ gap: FAR_WORDS.seal, anchor: p });\n      if (!box) continue;\n", "{ gap: FAR_WORDS.seal, anchor: p });\n      if (!box) continue;\n      g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(from.x, box.y + box.h); g.stroke();\n"],
+  ['Z47', AF, 'a caravan\'s line is tied to its cart by a thin line', "{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;\n      if (!box) continue;\n", "{ gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;\n      if (!box) continue;\n      g.beginPath(); g.moveTo(at.x, at.y); g.lineTo(at.x, box.y + box.h); g.stroke();\n"],
+  ['Z50', AF, 'a border\'s words carry no nation\'s colour', 'accent: FACTION_COLORS[line.by] ?? null });', 'accent: null });'],
+  ['Z51', AF, 'both lines of a border are marked in the land\'s nation\'s colour', 'accent: FACTION_COLORS[line.by] ?? null });', 'accent: FACTION_COLORS[a.faction] ?? null });'],
+  ['Z52', AF, 'the viewer\'s nation is not handed to the words', 'viewer: faction, theirs: a.theirs, ours: a.ours });', 'viewer: null, theirs: a.theirs, ours: a.ours });'],
+  ['Z53', AF, 'what each nation has declared is handed over the wrong way round', 'viewer: faction, theirs: a.theirs, ours: a.ours });', 'viewer: faction, theirs: a.ours, ours: a.theirs });'],
+  ['Z54', AF, 'a land is named by the viewer\'s nation\'s name', 'who: factionName(a.faction), nation: a.faction,', 'who: factionName(faction), nation: a.faction,'],
+  ['Z55', AF, 'the picture\'s middle is taken to be its corner', '{ x: size.w / 2, y: size.h / 2, w: size.w, h: size.h }, FAR_WORDS.margin)', '{ x: 0, y: 0, w: size.w, h: size.h }, FAR_WORDS.margin)'],
+  ['Z56', AF, 'the picture\'s margin is not asked for', 'w: size.w, h: size.h }, FAR_WORDS.margin)', 'w: size.w, h: size.h }, 0)'],
+  ['Z57', AF, 'a border\'s line is called a march\'s, a departure\'s or a cart\'s', "drawn?.push({ id: a.id, part: 'far:words', of: line.of, by: line.by, text: line.text });", "drawn?.push({ id: a.id, part: 'far:tag', text: line.text });"],
+  ['Z58', AF, 'the viewer\'s own march\'s line yields too: with no room it is left out', "const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });", 'const box = lay(at.x, at.y, text, { gap: 12, anchor: { x: at.x, y: at.y } });'],
+  ['Z59', AF, 'the march\'s line is written larger than the other far words', "anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });", "anchor: { x: at.x, y: at.y }, pass, size: 13 });"],
+  ['Z60', AF, 'a departure with no place stops every word after it', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); }', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); return n; }'],
+  ['Z61', AF, 'a seal that cannot be said is not told of', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch (e) { note(e); }', '      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });\n    } catch { /* not told */ }'],
+  ['Z62', AF, 'the far words are larger than the tile view\'s own', 'export const FAR_WORDS = Object.freeze({ size: 11.5,', 'export const FAR_WORDS = Object.freeze({ size: 13,'],
+  // living/index.mjs: the page's call
+  ['Z70', IX, 'a border is said in words wherever the cast holds one, drawn or not (another lens of the map, `?borders=0`)', 'borders: lined, warn });', "borders: new Set(cast.filter(a => a.kind === 'border').map(a => a.id)), warn });"],
+  ['Z71', IX, 'the painter is not told how the picture shows the world: no land has words', 'seen: seenAt, size: { w: W, h: H },', 'seen: null, size: { w: W, h: H },'],
+  ['Z72', IX, 'the painter is told of a FLAT picture: a land is asked for in the picture where the tilted board does not show it', 'seen: seenAt, size: { w: W, h: H },', 'seen: (wx, wy) => ({ x: (wx - v.x) * z + W / 2, y: (wy - v.y) * z + H / 2 }), size: { w: W, h: H },'],
+  ['Z73', IX, 'the picture\'s width and height are handed over the wrong way round', 'size: { w: W, h: H }, faction:', 'size: { w: H, h: W }, faction:'],
+  ['Z74', IX, 'the viewer\'s nation is not handed to the far words', "size: { w: W, h: H }, faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, borders: lined", 'size: { w: W, h: H }, faction: null, borders: lined'],
+  ['Z75', IX, 'a slip while the far words are laid is not told of', 'borders: lined, warn });', 'borders: lined });'],
+  ['Z76', IX, 'the borders drawn are looked for among the flags', "const lined = new Set(drawn.filter(d => d.part === 'far:border').map(d => d.id));", "const lined = new Set(drawn.filter(d => d.part === 'far:host').map(d => d.id));"],
 ];
 /**
  * Rewrites that pass every test, with why each is left so. (`--not-held` runs them: one that no longer passes is to

@@ -30,8 +30,8 @@
 //                         told apart, one line of the harsher stance (living/borders.mjs: which lines, where, and
 //                         what the zoom leaves of them). Made of two public records — who holds each Province's
 //                         keep, the nations' table — and of nothing the viewer's survey says. On the ground, under
-//                         every other far mark, with the map's lens of the realms alone (living/index.mjs). No
-//                         words say what the lines mean yet.
+//                         every other far mark, with the map's lens of the realms alone (living/index.mjs). What
+//                         the lines mean is said in words at the middle distance: below.
 //
 // The armies (2026-11-24: until then every host was gone the moment the viewer stepped back past the tile view, the
 // viewer's own among them, and its own march with them):
@@ -60,8 +60,25 @@
 //                         traces.mjs): a tile the viewer saw when the page first held the clash's record, the
 //                         viewer's own village, a tile the viewer's own host fought on. Nothing of who fought is
 //                         drawn.
+//
+// The words (2026-11-24: until then the middle distance said one thing in words, the turn the viewer's own march
+// arrives in; what a border's lines mean was said nowhere on the map):
+//   the middle distance   a land's border in words, once a land in the picture, under the middle of the Province of
+//                         it that is nearest the picture's middle: whose land, and what that nation and the viewer's
+//                         have declared of each other — one line where both have declared the same, two where they
+//                         differ, each marked in the colour its line on the ground is drawn in (living/farwords.mjs).
+//                         Only of a border this picture has drawn. Over another nation's departure, the tile view's
+//                         own line of it (who, how many, the turn it arrives in, that where it goes is sealed) — of
+//                         the three nearest the picture's middle, as near. Over a caravan of the viewer's own, the
+//                         tile view's line of it (what it carries, where to, the turn it arrives in).
+//   the world chart       no words.
+// Every line but the march's own YIELDS: it is laid only where a place near enough is free of every other label —
+// the map's own words, the flags, the HUD — and is left out of the picture otherwise (its mark stays). No word is
+// new: each is a sentence or a name the page already says. And none is of anything the cast does not hold: a seal is
+// in the cast only where the viewer sees the tile it left (living/actors.mjs), a border is public.
+import { L } from '../../lang.mjs';
 import { RADIUS, project } from '../../map.mjs';
-import { FACTION_COLORS } from '../fi18n.mjs';
+import { FACTION_COLORS, factionName } from '../fi18n.mjs';
 import { smoothPath, tracePath } from '../fx/draw.mjs';
 import { YOURS } from '../map/chart.mjs';
 import { marchTagText, paintActPip, paintBellTag } from '../map/hostmarks.mjs';
@@ -74,7 +91,8 @@ import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
 import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, linesOf, onBoard, teethAt, teethOf, twoFit } from './borders.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FLAG, FLAG_ROWS, flagTroops, flagsOf, hangFlags, staminaColour } from './farflags.mjs';
-import { marchPoint } from './paint.mjs';
+import { borderLines, provincesOf, wordSpots } from './farwords.mjs';
+import { SEAL_TAGS, cartText, marchPoint, sealText } from './paint.mjs';
 import { paintSeal } from './seal.mjs';
 
 const TAU = Math.PI * 2;
@@ -98,6 +116,25 @@ export const AFAR = Object.freeze({ cart: 30, badge: 9, forge: 4.2, bead: 3.4, s
 export const TRACE = Object.freeze({ r: 8, rWorld: 4.4, up: 8, upWorld: 3, leftWorld: 6.5,
   halo: Object.freeze([5, 3.8]), ink: Object.freeze([2, 1.6]), under: Object.freeze([3.2, 2.6]), gold: Object.freeze([1.5, 1.2]), fade: Object.freeze([1, 0.8, 0.6]) });
 const TRACE_HALO = 'rgba(250,246,232,.8)', TRACE_INK = 'rgba(20,14,6,.92)';
+/**
+ * The far words, screen px: their size (the march's own line has it too); how far a line that yields may stand from
+ * where it is asked (`reach`: as a line of the tile view that yields, living/index.mjs YIELD_REACH); a land's words —
+ * how far under the middle of a Province they are asked (`under`: what the map draws ON that middle, and on the
+ * tiles beside it, stays in sight — a keep drawn at the middle distance reaches some 20 px under the middle of its
+ * tile: at 14 the plate lay on the foot of a keep, seen on the sample world's page), the room between its two lines
+ * (`stack`), how far inside the picture's sides that middle must lie (`margin`) and how many of the land's Provinces
+ * are tried (`tries`) —; and how far over a departure's badge (`seal`) and over a cart (`cart`) its line is asked.
+ * (No far line is tied to what it names by a thin line, as a line of the tile view that stands away is: none stands
+ * farther than `reach` from where it is asked — and what makes a line stand aside is most often another line of
+ * the same place, which a tie would cross. A first version tied them. On the sample world's page two hosts had left
+ * one tile and their lines stood one over the other: by that version's rule the tie of the upper ran through the
+ * lower — worked out from the code then; the picture of that moment was too small to show it.)
+ */
+export const FAR_WORDS = Object.freeze({ size: 11.5, reach: 34, under: 22, stack: 3, margin: 80, tries: 3, seal: 13, cart: 22 });
+/** The face of a tag's words, as the map's tag painter sets it (map/hostmarks.mjs paintBellTag; a test holds the two together as text): a plate is measured with it before it is asked a place. */
+const WORD_FACE = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Noto Serif CJK JP", Georgia, "Times New Roman", serif';
+/** The page's translator, for the lines made in living/farwords.mjs. */
+const SAY = Object.freeze({ L });
 
 /** A caravan's road and where its cart is, world px: `{pts, at}` (the tiles' middles: from afar a village's gate is the village). */
 const roadOf = a => { const pts = routePoints(a.hexes); return { pts, at: pointOn(pts, a) }; };
@@ -483,21 +520,117 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
 }
 
 /**
- * The words of the viewer's own march from afar (the middle distance only): over its arrowhead, the map's own line of
- * the tile view — 「ターン 48 に到着 · あなたにだけ見えます」 (map/hostmarks.mjs marchTagText) —, placed by the frame's
- * label pass. `drawn` takes `{id, part: 'far:tag', text}`. Returns how many lines were laid.
+ * The words of the cast from afar (the middle distance only), into `g` — the map's upright label canvas, armed as
+ * for the flags —, each placed by the frame's label pass `pass` (map/labelpass.mjs):
+ *   - the viewer's own march: over its arrowhead, the map's own line of the tile view — 「ターン 48 に到着 ·
+ *     あなたにだけ見えます」 (map/hostmarks.mjs marchTagText). Never left out (as before);
+ *   - another nation's departure: the tile view's own line of it (living/paint.mjs sealText) over its badge — of
+ *     the `SEAL_TAGS` nearest the picture's middle (in the cast's order where the caller does not say `seen`);
+ *   - a caravan of the viewer's own: the tile view's line of it (living/paint.mjs cartText) over its cart;
+ *   - a nation's border: living/farwords.mjs `borderLines`, under the middle of the Province of its land that is
+ *     nearest the picture's middle (of the first `FAR_WORDS.tries` such, the first that has room). Only of a border
+ *     this picture has drawn — `borders`: the ids of those (a Set) — and only where the caller says how the picture
+ *     shows the world: `seen(x, y)` → where world point (x, y) is seen, px from the picture's corner; `size`
+ *     `{w, h}`, the picture's, in the same px. `faction`: the viewer's nation.
+ * Every line but the march's yields: it is laid only where a place within `FAR_WORDS.reach` of where it is asked is
+ * free of every other label, and is left out otherwise. They are laid in the order above, so that what is laid
+ * first has the room: a departure and a cart — what moves, and has its turn — before a land's words.
+ * `drawn` takes `{id, part: 'far:tag', text}` of a march's, a departure's or a cart's line and `{id, part:
+ * 'far:words', of, by, text}` of each line of a border. `warn(e)` is told of words that could not be laid (the
+ * others are). Returns how many lines were laid.
  */
-export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null } = {}) {
+export function paintFarWords(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null, seen = null, size = null, faction = null, borders = null, warn = null } = {}) {
   if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;
+  const k = 1 / zoom, sized = typeof seen === 'function' && size?.w > 0 && size?.h > 0;
   let n = 0;
+  const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
+  /** A plate's size, world px, as the map's tag painter makes it of this text. */
+  const plate = text => { g.save(); g.font = `600 ${FAR_WORDS.size * k}px ${WORD_FACE}`; const tw = (g.measureText?.(text)?.width ?? String(text).length * FAR_WORDS.size * k) + 22 * k; g.restore(); return { tw, th: (FAR_WORDS.size + 10) * k }; };
+  /**
+   * Lay a line that yields: `place` 'above' or 'below' (x, y) by `gap` screen px, as the map's tag painter places a
+   * tag. The frame's pass is asked first, without taking the place; with none free near enough nothing is drawn.
+   * Returns the tag's box (world px), or null.
+   */
+  const lay = (x, y, text, { place = 'above', gap = 8, anchor = { x, y }, accent = null } = {}) => {
+    if (!text) return null;
+    if (pass?.place) {
+      const p = plate(text), top = place === 'below' ? y + gap * k : y - gap * k - p.th;
+      const move = pass.place(anchor.x, anchor.y, { x: x - p.tw / 2, y: top, w: p.tw, h: p.th }, { solid: false, reach: FAR_WORDS.reach });
+      if (!move || Math.hypot(move.dx, move.dy) * zoom > FAR_WORDS.reach) return null;
+    }
+    return paintBellTag(g, x, y, text, { zoom, place, gap, anchor, pass, size: FAR_WORDS.size, ...(accent ? { accent } : {}) });
+  };
+
+  // ---- the viewer's own march: the turn it arrives in (never left out)
   for (const a of cast ?? []) {
     if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;
     const at = marchPoint(a), text = marchTagText(Number.isInteger(a.arriveBell) ? a.arriveBell : null);
     if (!at || !text) continue;
-    const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass, size: 11.5 });
+    const box = paintBellTag(g, at.x, at.y, text, { zoom, place: 'above', gap: 12, anchor: { x: at.x, y: at.y }, pass, size: FAR_WORDS.size });
     if (!box) continue;
     drawn?.push({ id: a.id, part: 'far:tag', text });
     n++;
+  }
+
+  // (what is laid first has the room: after the march's own line the lines of what moves and has its turn — a
+  // departure, a cart —, and the borders' words last: a land's words can stand under another of its Provinces)
+  // ---- another nation's departure: the tile view's own line, over its badge — of the nearest to the picture's
+  // middle, as near (living/paint.mjs tagsOf: SEAL_TAGS)
+  const seals = [];
+  for (const a of cast ?? []) {
+    if (a.kind !== 'seal') continue;
+    try {
+      const p = placePoint(a.place);
+      if (!p) continue;
+      let d = 0;
+      if (sized) { const s = seen(p.x, p.y); d = s ? Math.hypot(s.x - size.w / 2, s.y - size.h / 2) : Infinity; }
+      seals.push({ a, p, d, turn: Number.isInteger(a.arriveBell) ? a.arriveBell : 0 });
+    } catch (e) { note(e); }
+  }
+  if (sized) seals.sort((s, t) => s.d - t.d || s.turn - t.turn || (String(s.a.id) < String(t.a.id) ? -1 : 1));
+  for (const { a, p } of seals.slice(0, SEAL_TAGS)) {
+    try {
+      // (its badge stands half a tile over the middle of the tile it left: paintAfar)
+      const from = { x: p.x, y: p.y - RADIUS * 0.5 }, text = sealText(a), box = lay(from.x, from.y, text, { gap: FAR_WORDS.seal, anchor: p });
+      if (!box) continue;
+      drawn?.push({ id: a.id, part: 'far:tag', text });
+      n++;
+    } catch (e) { note(e); }
+  }
+
+  // ---- a caravan of the viewer's own: what it carries, where to and the turn it arrives in, over its cart
+  for (const a of cast ?? []) {
+    if (a.kind !== 'cart' || !a.own || !(a.hexes?.length > 1)) continue;
+    try {
+      const { at } = roadOf(a), text = at ? cartText(a, { named: false }) : '';
+      const box = at ? lay(at.x, at.y, text, { gap: FAR_WORDS.cart, anchor: { x: at.x, y: at.y } }) : null;
+      if (!box) continue;
+      drawn?.push({ id: a.id, part: 'far:tag', text });
+      n++;
+    } catch (e) { note(e); }
+  }
+
+  // ---- the nations' borders: what the lines round a land mean, once a land in the picture
+  if (sized && borders?.size) for (const a of cast ?? []) {
+    if (a.kind !== 'border' || !borders.has(a.id)) continue;
+    try {
+      const lines = borderLines(SAY, { who: factionName(a.faction), nation: a.faction, viewer: faction, theirs: a.theirs, ours: a.ours });
+      if (!lines.length) continue;
+      // (the middles of the land's Provinces, where the picture shows them: the nearest to the picture's middle first)
+      const middles = provincesOf(a.land).map(pv => { const at = placePoint(pv), s = at ? seen(at.x, at.y) : null; return s ? { x: s.x, y: s.y, at } : null; });
+      for (const spot of wordSpots(middles, { x: size.w / 2, y: size.h / 2, w: size.w, h: size.h }, FAR_WORDS.margin).slice(0, FAR_WORDS.tries)) {
+        const at = spot.at;
+        let x = at.x, y = at.y + FAR_WORDS.under * k, laid = 0;
+        for (const line of lines) {
+          const box = lay(x, y, line.text, { place: 'below', gap: 0, anchor: at, accent: FACTION_COLORS[line.by] ?? null });
+          // (no room for the first: the next Province is tried; none for the second: the first stands alone)
+          if (!box) break;
+          drawn?.push({ id: a.id, part: 'far:words', of: line.of, by: line.by, text: line.text });
+          x = box.x + box.w / 2; y = box.y + box.h + FAR_WORDS.stack * k; laid++; n++;
+        }
+        if (laid) break;
+      }
+    } catch (e) { note(e); }
   }
   return n;
 }
