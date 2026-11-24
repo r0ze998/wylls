@@ -231,14 +231,16 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // `lands`: the first a moment into the piece that breaks the seal; the second when the ring opens on the tile —
   // as the spark gets there, or, where no spark is drawn, as the seal breaks. With effects off there is neither
   // piece nor ring, and the two holds end at one moment: the seal that lay goes as the opened one is shown)
-  // (what is remembered from one march of a host to its next. `openedSeen`: the marches whose opening has been
-  // read — living/actors.mjs newOpenings keeps one entry a MARCH, a host and the turn it arrived in; kept by host
-  // alone, until 2026-11-24, a host that marched again while the page stayed open had no opening played. `sealAt`:
-  // where each seal lay in the last picture that drew it, WITH the turn that seal's march arrives in — a seal
-  // breaks where it lay, and a host's next seal may lie somewhere else: one that is opened without having been
-  // drawn — the page was at a far view while it lay, for one — breaks over the middle of the place its own march
-  // left, not where the seal of an earlier march of that host was last drawn. `held` and `landing` end by the
-  // clock, seconds after the opening they belong to is read, and `sealWas` is made anew with every cast)
+  // (what these keep from one march of another nation's host to its next. `openedSeen`: the marches whose opening
+  // has been read — living/actors.mjs newOpenings keeps one entry a MARCH, a host and the turn it arrived in; kept
+  // by host alone, until 2026-11-24, a host that marched again while the page stayed open had no opening played.
+  // `sealAt`: where each seal lay in the last picture that drew it, WITH the turn that seal's march arrives in —
+  // a seal breaks where it lay, and a host's next seal may lie somewhere else. The place is put away when the
+  // opening is read; where it never was read, and the host's next seal is opened without having been drawn — the
+  // page was at a far view while it lay, for one —, that seal breaks over the middle of the place its own march
+  // left, not where the earlier one was last drawn. `held` ends by the clock, or when the cast holds a seal of
+  // that host again; `landing` by the clock; `sealWas` is made anew with every cast. Of the viewer's OWN hosts,
+  // `kinds`, above, keeps the kind and number by host, from one march to its next)
   const openedSeen = new Set(), sealAt = new Map(), held = new Map(), sealWas = new Map(), landing = new Map();
   let openingsPrimed = false, tolledAt = -Infinity, traceOn = true;
   try { traceOn = new URLSearchParams(globalThis.location?.search ?? '').get('trace') !== '0'; } catch { traceOn = true; }

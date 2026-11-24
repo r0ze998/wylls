@@ -308,11 +308,47 @@ test('what is told once is a MARCH — a host and the turn it arrived in —, no
   assert.deepEqual(newOpenings({ ...base, due: [march('920', BELL)], sight: only(1, 1, 20, 2) }, { seen: blind }), []);
   assert.deepEqual(newOpenings({ ...base, due: [march('920', BELL)] }, { seen: blind }), []);
   assert.deepEqual(newOpenings({ ...base, bell: BELL + 31, due: [march('920', BELL + 31)] }, { seen: blind }).map(o => [o.host, o.bell]), [['920', BELL + 31]]);
-  // and a march that was not told because it was among the viewer's own — the board's to tell — does not keep the
-  // host's next march from being told where that one is not among them (lists a test makes)
+  // and a march that was not told because it was among the viewer's own — the board's to tell — is not told later
+  // as another nation's, when it is no longer among them; nor does it keep the host's next march from being told
+  // where that one is not among them (lists a test makes)
   const own = new Set(), mine = { marches: [{ host: '930', hexes: [], arriveBell: BELL, arrived: true }] };
   assert.deepEqual(newOpenings({ ...base, ...mine, due: [march('930', BELL)] }, { seen: own }), []);
+  assert.deepEqual(newOpenings({ ...base, due: [march('930', BELL)] }, { seen: own }), [], 'not later, when the board has dropped it');
   assert.deepEqual(newOpenings({ ...base, bell: BELL + 31, due: [march('930', BELL + 31)] }, { seen: own }).map(o => [o.host, o.bell]), [['930', BELL + 31]]);
+  // (the check of the mending, 2026-11-24, and what its rewrites passed.) The turn is remembered whole: a march 128
+  // turns after one that was told is news …
+  assert.deepEqual(told([march('900', BELL + 128)], BELL + 128), [['900', BELL + 128, 12, 900]]);
+  // … and the host and the turn are two things: host 12 in turn 3 and host 1 in turn 23 are not one memory
+  const two = new Set();
+  assert.deepEqual([newOpenings({ ...base, bell: 3, due: [march('12', 3)] }, { seen: two }), newOpenings({ ...base, bell: 23, due: [march('1', 23)] }, { seen: two })].map(x => x.map(o => [o.host, o.bell])), [[['12', 3]], [['1', 23]]]);
+  // an opening that was told without its tile — the tile out of sight — is not told a second time when that tile
+  // comes into sight
+  const far = new Set();
+  assert.deepEqual(newOpenings({ ...base, due: [march('950', BELL)], sight: only(2, 0, 12, 2) }, { seen: far }).map(o => o.to), [null]);
+  assert.deepEqual(newOpenings({ ...base, due: [march('950', BELL)] }, { seen: far }), [], 'not again, with its place');
+});
+
+test('what is hidden stays hidden of a host\'s LATER march as of its first: where it arrived is said only where the viewer sees that tile, and one that left a place out of sight is not told — also of a host whose earlier march was told with its tile', () => {
+  // (the check of the mending, 2026-11-24: no test told a host's later march that arrives out of sight or leaves a
+  // place out of sight. A rule that named the tile of every later march of a host it had told before — or told a
+  // later march from a place out of sight — passed)
+  const march = (host, arrive, to, tile = 20) => ({ host, p: 1, q: 1, tile, faction: 2, troops: 900, arriveBell: arrive, opened: { p: 2, q: 0, tile: to, bell: arrive } });
+  for (const level of UNSEEN) {
+    const seen = new Set();
+    // its first march: left a place in sight, arrived on a tile in sight — told with its tile
+    assert.deepEqual(newOpenings({ ...base, due: [march('960', BELL, 12)] }, { seen }).map(o => o.to), [{ p: 2, q: 0, tile: 12 }], `level ${level}`);
+    // its second arrives on tile 14, which the viewer does not see: the seal is open, and nothing is said of where
+    const later = newOpenings({ ...base, bell: BELL + 31, due: [march('960', BELL + 31, 14)], sight: only(2, 0, 14, level) }, { seen });
+    assert.deepEqual(later, [{ host: '960', faction: 2, troops: 900, from: { p: 1, q: 1, tile: 20 }, to: null, bell: BELL + 31, evidence: { record: 'REVEAL', host: '960', arriveBell: BELL + 31 } }], `level ${level}: all it says`);
+    assert.ok(!JSON.stringify(later).includes('14'), `level ${level}: the tile it arrived on is nowhere in it`);
+    // its third leaves tile 9, which the viewer does not see: it is not told — nor a fourth from there, read in the
+    // turn after its own
+    assert.deepEqual(newOpenings({ ...base, bell: BELL + 62, due: [march('960', BELL + 62, 12, 9)], sight: only(1, 1, 9, level) }, { seen }), [], `level ${level}: a later march from a place out of sight`);
+    assert.deepEqual(newOpenings({ ...base, bell: BELL + 94, due: [march('960', BELL + 93, 12, 9)], sight: only(1, 1, 9, level) }, { seen }), [], `level ${level}: and the one after`);
+    // (and the cast shows no seal over that place, on the road or with its turn come)
+    const from9 = { host: '960', p: 1, q: 1, tile: 9, faction: 2, troops: 900, arriveBell: BELL + 62 };
+    assert.deepEqual([castOf({ ...base, bell: BELL + 61, departures: [from9], sight: only(1, 1, 9, level) }), castOf({ ...base, bell: BELL + 62, due: [{ ...from9, opened: null }], sight: only(1, 1, 9, level) })], [[], []], `level ${level}: no seal over it`);
+  }
 });
 
 test('the viewer\'s own march that has arrived stands sealed on its destination until the board opens it, then waits for its turn to be resolved', () => {

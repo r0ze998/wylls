@@ -252,8 +252,9 @@ export function dueSeals(chronicle, bell, { factionOf = () => null, back = 2 } =
  * (Until 2026-11-24 the entry was the host alone, and of a host that marched a second time while the page stayed
  * open nothing was told — living/index.mjs played no opening: the seal went, and the opened seal was on its tile at
  * once. The fifth check of the tests found it, 2026-11-23; on the sample world's page, whose neighbours march
- * again some thirty turns on, it was seen the next morning.) Only a seal the viewer could see is told: one that
- * left from a place out of sight is not (`facts.sight`) — nor later, when that place has come into sight —, and
+ * again some thirty turns on, it was seen the next morning.) What is asked is whether the place the seal left is
+ * in the viewer's sight (`facts.sight`) at the look in which its opening is first found: one that is not then is
+ * not told — nor later, when that place has come into sight, and whatever was seen of the seal before —, and
  * the viewer's own (`facts.marches`, `facts.hosts`) is the board's to tell. `to` — the tile the host arrived on, as
  * its REVEAL record names it — is given only where the viewer sees that tile: of a host that arrived out of sight
  * nothing is said but that its seal is open.

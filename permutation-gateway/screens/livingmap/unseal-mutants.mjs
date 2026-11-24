@@ -13,7 +13,9 @@
 // boxes of the other figures, a line that has to stand away with its thin line, how high a line hangs), the 59
 // another reviewer wrote after those (58 of them passed all four files then), the 20 its re-check wrote after
 // the tests had been mended for the 59 (all 20 passed then), and — 2026-11-24, with the mending of the page's
-// defect that reviewer had found — nine the implementer wrote for the lines of that mending:
+// defect that reviewer had found — nine the implementer wrote for the lines of that mending, and 16 of the 25
+// another reviewer wrote when it checked that mending (18 of the 25 passed all four files then; three more of
+// those, with nothing for a player to see, are in NOT_HELD):
 //   web-frontier-living-seal.test.mjs            three pure modules (in the key-free CI job): "CI" below
 //   web-frontier-living-actors.test.mjs          the cast: which records make which actors, and what is told of a
 //                                                host only where the viewer sees (in that job too): "cast"
@@ -52,13 +54,16 @@
 //   - the other way round, a rewrite that IS such a program and whose run prints a line that begins "living map:",
 //     "fx:" or "fx painter:" is NO VERDICT: where it cannot tell, the tool says so rather than CAUGHT.
 // The list is the implementer's and the checks': what it says is that THESE rewrites are caught, not that every
-// rewrite is. A check of the tests brings its own — each of the eight so far found rewrites that passed (the
-// last, 58 of 59, and 20 of 20 when it looked again at the mending: it looked where none had looked before).
+// rewrite is. A check of the tests brings its own — each of the nine so far found rewrites that passed (the
+// eighth, 58 of 59, and 20 of 20 when it looked again at the mending: it looked where none had looked before;
+// the ninth, of the mending of 2026-11-24, 18 of 25).
 // And it is a list of rewrites of the tests' SUBJECT: it does not find a defect the page has as it stands. The
 // fifth round's check found one by reading and by a run of its own — a host that marches a second time in one
 // page had no opening played (UNSEAL.ja.md chapter 12, number 28) —, which no rewrite here was. It was mended on
-// 2026-11-24 (UNSEAL.ja.md 6-13), and nine rewrites of the lines that mending wrote are at the end of the list —
-// the implementer's own; [Y01] is the defect itself, put back.
+// 2026-11-24 (UNSEAL.ja.md 6-13), and nine rewrites of the lines that mending wrote are near the end of the list —
+// the implementer's own; [Y01] is the defect itself, put back. The check of that mending brought 25 of its own,
+// and 18 of them passed: what is said above of every check held of this one too. The tests were mended for
+// those ([Z01]–[Z16]), and THAT mending has had no independent look.
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/unseal-mutants.mjs --self
@@ -115,6 +120,12 @@ const X_ROAD = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(S
 // (the mending of 2026-11-24 — what the page remembers of an opening is the march, not the host: the lines it wrote)
 const SEAL_LAY = 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r, bell: Number(sealWas.get(d.id)?.arriveBell) });';
 const Y_ONCE = 'once = `${k}|${Number(d.arriveBell)}`;', Y_SPOT = 'spot = lay && lay.bell === o.bell ? lay : null,';
+// (the check of that mending: the texts its rewrites take, and the two tests it built them on — "an earlier march of
+// this host is remembered", in the rule and in the page)
+const Z_SEEN = 'seen.add(once);\n    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', Z_THERE = 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;';
+const Z_LAY_BELL = 'bell: Number(sealWas.get(d.id)?.arriveBell) });', Z_CAP = 'if (openedSeen.size > 512) openedSeen.delete(openedSeen.values().next().value);';
+const Z_DID = 'const did = late || hidden() ? false : playOpening(engine, o,';
+const Z_EARLIER = '[...seen].some(s => s !== once && s.startsWith(`${k}|`))', Z_LATER = '[...openedSeen].some(s => s !== `${o.host}|${o.bell}` && s.startsWith(`${o.host}|`))';
 const MUTANTS = [
   // ---- the ring's colour
   ['colour', PA, 'the ring is cream (the page\'s own ring round an own host\'s base), not the viewer\'s gold', GOLD, "tone('#f3d58a', -0.34 * (1 - beat))"],
@@ -550,9 +561,33 @@ const MUTANTS = [
   ['again', AC, 'a march is remembered only once it is TOLD: one whose seal left from a place out of sight is news when that place comes into sight [Y05]', 'seen.add(once);\n    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', 'if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;\n    seen.add(once);'],
   // ---- the page (living/index.mjs): its memory of what was told, and of where a seal lay
   ['again', IX, 'the page hands the rule a fresh memory at every look: every open seal is news with every look [Y06]', 'const fresh = newOpenings(facts, { seen: openedSeen });', 'const fresh = newOpenings(facts, { seen: new Set() });'],
-  ['again', IX, 'where a seal lay is remembered by its HOST alone: a seal that is opened without having been drawn breaks where the seal of an earlier march of its host was last drawn — the line as it was until 2026-11-24 [Y07]', Y_SPOT, 'spot = lay,'],
-  ['again', IX, 'where a seal lay is asked for by the turn its opening is READ in, not the turn its march arrived in: no seal breaks from the size it lay at [Y08]', Y_SPOT, 'spot = lay && lay.bell === facts.bell ? lay : null,'],
+  ['again', IX, 'where a seal lay is remembered by its HOST alone: a seal that is opened without having been drawn breaks where the seal of an earlier march of its host was last drawn, where the opening of that earlier march was never read (one that is read puts the place away) — the line as it was until 2026-11-24 [Y07]', Y_SPOT, 'spot = lay,'],
+  ['again', IX, 'where a seal lay is asked for by the turn its opening is READ in, not the turn its march arrived in: a seal the round opens — read in the turn after its own — does not break from the size it lay at (one read in its own arrival turn still does) [Y08]', Y_SPOT, 'spot = lay && lay.bell === facts.bell ? lay : null,'],
   ['again', IX, 'the turn of a seal\'s march is not kept with the place it lay: no seal is known to have lain anywhere, and none breaks from the size it lay at [Y09]', SEAL_LAY, 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r });'],
+  // ================ the check of that mending (2026-11-24, another reviewer): its 25 rewrites of the mended lines
+  // and of what the new tests claimed, as it wrote them — 18 passed all four files then. The 16 of those that a
+  // player would see (or that leak) are here; three with nothing to see are in NOT_HELD below. Its own numbers
+  // are kept in brackets
+  // ---- the rule (living/actors.mjs): what is remembered, and what is hidden of a later march
+  ['again', AC, 'the turn in the memory is folded (mod 128): a host that marches again 128 turns after a march already told has no opening played [Z01, the check\'s R01]', Y_ONCE, 'once = `${k}|${Number(d.arriveBell) % 128}`;'],
+  ['again', AC, 'host and turn are joined with nothing between them: host 12 in turn 3 and host 1 in turn 23 are one memory — the second is never told [Z02, R02]', Y_ONCE, 'once = k + Number(d.arriveBell);'],
+  ['again', AC, 'a march of the viewer\'s OWN is not remembered: the moment it is no longer among the viewer\'s own its opening is told as another nation\'s [Z03, R06]', Z_SEEN, 'if (mine.has(k)) continue;\n    seen.add(once);\n    if (sight(d.p, d.q, d.tile) < SIGHT) continue;'],
+  ['again', AC, 'an opening told without its tile (out of sight) is told a SECOND time when that tile comes into sight within the three turns [Z04, R07]', Y_ONCE, 'once = `${k}|${Number(d.arriveBell)}|${o ? sight(o.p, o.q, o.tile) >= SIGHT : 0}`;'],
+  ['again', AC, 'LEAK: of a host that has been opened before, the opening of a later march says WHERE IT ARRIVED whatever the viewer sees: the line names the tile, the spark flies there, the ring opens there [Z05, R08]', Z_THERE, `const there = [o.p, o.q, o.tile].every(Number.isInteger) && (sight(o.p, o.q, o.tile) >= SIGHT || ${Z_EARLIER});`],
+  ['again', AC, 'LEAK: of a host that has been opened before, a later march whose seal left from a place OUT OF SIGHT is told all the same: the seal breaks and the line is said over a tile the viewer does not see [Z06, R09]', 'if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', `if (mine.has(k) || (sight(d.p, d.q, d.tile) < SIGHT && !${Z_EARLIER})) continue;`],
+  // ---- the page (living/index.mjs): a later opening as it is played
+  ['again', IX, 'with motion REDUCED, the ring of a host\'s LATER opening opens over the place the host LEFT, not on the tile it arrived on (the line still names the right tile) [Z07, R05]', Z_DID, `const did = late || hidden() ? false : playOpening(engine, engine.motionLevel?.() === 'reduced' && o.to && ${Z_LATER} ? { ...o, to: { ...o.from } } : o,`],
+  ['again', IX, 'of a host\'s LATER opening the wax does not fly and no mist rises, and nothing sounds (what the engine is asked to let fly is nothing), at every motion level [Z08, R26]', Z_DID, `const did = late || hidden() ? false : playOpening(${Z_LATER} ? new Proxy(engine, { get: (t, k) => (k === 'emit' || k === 'sound' ? () => 0 : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }) : engine, o,`],
+  ['again', IX, 'LEAK: of a host opened BEFORE, the line of a later opening that arrived out of sight is said over the tile it ARRIVED on, not the place it left: the caption points at the hidden tile [Z09, R24]', Z_DID, `const did = late || hidden() ? false : playOpening(engine, ${Z_LATER} && facts.due.find(x => String(x.host) === o.host)?.opened && !o.to ? { ...o, from: (({ p, q, tile }) => ({ p, q, tile }))(facts.due.find(x => String(x.host) === o.host).opened) } : o,`],
+  // ---- where a seal lay, as the page looks at the board
+  ['again', IX, 'the turn kept with the place a seal lay is the turn of the PICTURE, not of its march: a seal the round opens — drawn last in the turn AFTER its arrival turn, as on the page — breaks over the tile\'s middle from the small size [Z10, R10]', Z_LAY_BELL, 'bell: turn?.bell ?? null });'],
+  ['again', IX, 'where the host\'s seal is in the cast\'s last making (the page looked from afar while it lay: it was not drawn) the place of the host\'s EARLIER seal is used [Z11, R11]', Y_SPOT, 'spot = lay && (lay.bell === o.bell || sealWas.get(id)) ? lay : null,'],
+  ['again', IX, 'the place of an earlier seal of the host is used where the two marches are less than 30 turns apart [Z12, R19]', Y_SPOT, 'spot = lay && Math.abs(lay.bell - o.bell) < 30 ? lay : null,'],
+  ['again', IX, 'a seal\'s place is kept only of a seal on the ROAD: one first drawn with its turn come is not known to have lain anywhere (breaks over the middle, from the small size) [Z13, R22]', Z_LAY_BELL, 'bell: sealWas.get(d.id)?.due ? (sealAt.get(d.id)?.bell ?? NaN) : Number(sealWas.get(d.id)?.arriveBell) });'],
+  // ---- what the page's memories hold
+  ['again', IX, 'the page remembers 40 marches, not 512: with 41 open in the list one opening is played again at every look [Z14, R14]', Z_CAP, 'if (openedSeen.size > 40) openedSeen.delete(openedSeen.values().next().value);'],
+  ['again', IX, 'at the 513th march the page forgets ALL it has told: every seal opened in this turn or the first half of the last is opened again at once — in any long session, now that one entry is one march [Z15, R15]', Z_CAP, 'if (openedSeen.size > 512) openedSeen.clear();'],
+  ['again', IX, 'the page remembers where 3 seals lay, not 64: of four in a picture one breaks over its tile\'s middle [Z16, R16]', 'if (sealAt.size > 64) sealAt.delete(sealAt.keys().next().value);', 'if (sealAt.size > 3) sealAt.delete(sealAt.keys().next().value);'],
 ].map(([kind, file, name, find, put]) => ({ kind, file, name, find, put }));
 
 // `--not-held`: rewrites a check brought that the tests do NOT catch, each with why it is left so. The tool runs them
@@ -562,7 +597,15 @@ const MUTANTS = [
 // painter sets a tag's opacity itself, map/hostmarks.mjs paintBellTag, so the plates and the words are written all
 // the same, and what the rewrite makes clear is the thin line of a line that has to stand away; no test had such a
 // line. The board's test has one now, and T08 is in the list above.)
+// (Since 2026-11-24 it holds three of the check of the mending of that day — its R12, R13 and R17: none changes
+// anything a player sees.)
 const NOT_HELD = [
+  ['again', IX, 'the place a seal lay is not put away when its opening is read [the check\'s R12]', '      sealAt.delete(id);\n', '',
+    'nothing a player sees: the turn kept with the place keeps it from the host\'s next march, and the page keeps 64 places at most'],
+  ['again', IX, 'the place a seal lay is kept of a HELD seal too [R13]', "if (d.part === 'seal' && !d.own && !held.has(d.id)) {", "if (d.part === 'seal' && !d.own) {",
+    'nothing a player sees: a held seal lies where it lay, and what is kept of it then carries no turn of a march — it is never used'],
+  ['again', AC, 'the list of marches whose turn has come holds EVERY march of a host, not one a host [R17]', 'if (!near(arrive) || told.has(host)) continue;', 'if (!near(arrive)) continue;',
+    'two marches of one host in the list of one turn: by the rules there are none — a march arrives two turns after it is ordered at the earliest and the host must be in the roster (permutation-frontier/src/proc/host.rs, as that check read it) —, and no test makes such a list'],
 ].map(([kind, file, name, find, put, why]) => ({ kind, file, name, find, put, why }));
 
 // `--self`: what is no verdict on the tests — none of these may be called CAUGHT, or MISSED
