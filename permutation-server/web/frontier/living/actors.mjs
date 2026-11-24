@@ -32,6 +32,8 @@ const key = p => `${p.p},${p.q},${p.site ?? `t${p.tile}`}`;
 
 /** The survey level from which another player's living things show (map/survey.mjs L3: in sight). */
 export const SIGHT = 3;
+/** The tiles of a Province (fgeo.mjs PROVINCE_TILES — a test holds the two together: this part reads no other). */
+export const TILES = 61;
 /**
  * How a scaffold stands: 0 a staked plot (an item that waits its turn), then the three stages of a building being
  * built by the share of its time gone — its first course, its walls, its roof's timbers. A building being built is
@@ -64,7 +66,9 @@ export const LANDED_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'pla
 /**
  * The fields an actor of a host that stands on the board has: all of them, and no other (a test holds this list).
  * It carries the tile the host stands on, whose it is and how strong — what the map's own flag of that host says near
- * —, and nothing of where it came from or where it may go. `ready`, `home`: of the viewer's own only.
+ * —, and nothing of where it came from or where it may go. `ready`, `home`: of the viewer's own only. `order`: its
+ * place among the hosts of its Province that are in the cast's facts, in the roster's order (living/facts.mjs) —
+ * a number made of the listed hosts alone.
  */
 export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'unit', 'troops', 'stamina', 'ready', 'home', 'garrison', 'forming', 'order', 'evidence']);
 
@@ -94,9 +98,10 @@ export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *                (public), each with its walk (living/carts.mjs); genesisTs: the chain second turn 0 began
  *   threats      [{p, q, site, tile, by: [{faction, troops, x, y}], stances}] — hosts of a nation at war that the
  *                viewer sees standing at the gates of the viewer's own village (living/facts.mjs)
- *   standing     [{id, p, q, tile, faction, unit, troops, stamina, own, ready, home, garrison, forming, order}] — the
- *                hosts that stand on the board, one entry a host of a roster: the viewer's own, and every other on
- *                a tile the viewer sees (living/facts.mjs; the cast asks `sight` of each again)
+ *   standing     [{id, p, q, tile, faction, unit, troops, stamina, own, ready, home, garrison, forming, order, arrived?}]
+ *                — the hosts that stand on the board, one entry a host of a roster (`arrived`: the viewer's own, in no
+ *                roster yet, its seal open): the viewer's own, and every other on a tile the viewer sees
+ *                (living/facts.mjs; the cast asks `sight` of each again)
  * Returns the actors, own first, in a stable order. (No actor is made of a count of hosts in a province: such a count
  * takes in hosts the viewer does not see — living/facts.mjs.)
  */
@@ -164,15 +169,23 @@ export function castOf(facts = {}) {
   // their figures. The viewer's own, wherever it stands; another's only where the viewer sees its tile; and no host
   // that has an actor of its own above — on the road, arrived and waiting, or forming: a roster the page read a
   // moment ago may still show such a host standing where it left (map/board.mjs ownHostRows says why)
+  // (a tile is one of a Province's TILES: a number that is none is no place — a point made of it is the Province's
+  // middle, map/opening.mjs placePoint, and the survey is then asked of the Province and not of a tile)
   const told = new Set(out.filter(a => a.kind === 'march' || a.kind === 'await' || a.kind === 'pending' || a.kind === 'forming').map(a => a.id.slice(a.id.indexOf(':') + 1)));
   for (const h of facts.standing ?? []) {
-    if (![h.p, h.q, h.tile].every(Number.isInteger) || told.has(String(h.id))) continue;
-    if (!h.own && sight(h.p, h.q, h.tile) < SIGHT) continue;                  // another's host, out of sight
+    if (![h.p, h.q, h.tile].every(Number.isInteger) || !(h.tile >= 0 && h.tile < TILES) || told.has(String(h.id))) continue;
+    if (!h.own && sight(h.p, h.q, h.tile) < SIGHT) continue;                  // another's host — of any nation, the viewer's own too —, out of sight
     out.push({ id: `host:${h.id}`, kind: 'host', own: !!h.own, faction: h.faction ?? null, place: { p: h.p, q: h.q, tile: h.tile },
       unit: Number.isInteger(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: Number.isFinite(h.stamina) ? h.stamina : null,
-      ready: !!h.own && !!h.ready, home: !!h.own && !!h.home, garrison: !!h.garrison, forming: !h.own && !!h.forming, order: Number.isInteger(h.order) ? h.order : 0,
-      evidence: { record: 'Province.entries', host: String(h.id) } });
+      ready: !!h.own && !!h.ready, home: !!h.own && !!h.home, garrison: !!h.garrison, forming: !h.own && !!h.forming, order: Number.isInteger(h.order) && h.order >= 0 ? h.order : 0,
+      // (the viewer's own that has arrived and is in no roster yet is there by its open seal: map/board.mjs `arrivals`)
+      evidence: { record: h.own && h.arrived ? 'ArrivalSlot' : 'Province.entries', host: String(h.id) } });
   }
+  // (`order` is counted again among the hosts that ARE actors, Province by Province: whatever numbers the facts
+  // carry, a host that is no actor — one out of sight — leaves no gap in the order of those that are)
+  const ranked = new Map();
+  for (const a of out) { if (a.kind !== 'host') continue; const k = `${a.place.p},${a.place.q}`; if (!ranked.has(k)) ranked.set(k, []); ranked.get(k).push(a); }
+  for (const list of ranked.values()) list.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).forEach((a, i) => { a.order = i; });
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
   const seal = (d, due) => ({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: d.faction ?? null, place: { p: d.p, q: d.q, tile: d.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell, due,
     evidence: { record: 'DEPART', host: String(d.host), arriveBell: d.arriveBell } });

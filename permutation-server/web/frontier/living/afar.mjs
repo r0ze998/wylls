@@ -2,10 +2,11 @@
 //
 // Near, the map's tile painter draws the land and the cast stands on it (living/paint.mjs). At the middle distance and
 // on the world chart that painter does not run; the map calls `afar` after its own far marks (map/fmap.mjs), and what
-// the cast says is drawn here, each thing at the place it has near. (Not all of the cast yet: the troops kept in the
-// viewer's own village — `reserve` — and a threat at its gates — `threat` — have no mark of their own from afar.
-// Until 2026-11-24 this said that nothing that is a fact near stops being one from afar; no host and no march was
-// drawn here then.)
+// the cast says is drawn here, on the tile it is on near. Not all of the cast: the troops kept in the viewer's own
+// village (`reserve`), a threat at its gates (`threat`) and a building that waits its turn in the line have no mark
+// from afar; on the world chart a building going up, the forge and a host that is forming have none either. (Until
+// 2026-11-24 this said that nothing that is a fact near stops being one from afar; no host and no march was drawn
+// here then.)
 //
 //   the middle distance   a caravan on its inked road with the turns marked, its cart at a size that reads; the S1
 //                         things the map draws near (storehouses, towers, palisades: map/s1marks.mjs, the map's own
@@ -24,12 +25,16 @@
 //   at both               the viewer's own march: its road in ink where it has been, in gold over ink where it still
 //                         goes, an arrowhead in its nation's colour where the map's own marker walks near, the
 //                         road's end ringed. This viewer's road alone: the cast holds no other
-//   the middle distance   a host that stands is the map's own flag of the tile view (map/sprites.mjs `flags`: the
-//                         nation's colour, the troops, the stamina as a bar), on the same tile — so a host is the
-//                         same thing at the same place on either side of the step between the two views. The
-//                         viewer's own has a gold rim, and the brass pip when it can be given an order this turn; one
-//                         that is forming, or has arrived and waits, has a dashed rim. On the label canvas, upright
-//   the world chart       the same hosts as small pennons (no number)
+//   the middle distance   a host that stands is a flag in the form of the map's own flag of the tile view
+//                         (map/sprites.mjs `flags`: the nation's colour, the troops, the stamina as a bar), on the
+//                         same tile. It is not that flag in everything: the viewer's own hosts have a flag apart
+//                         from the other hosts of their nation, with a gold rim, and the brass pip when one can be
+//                         given an order this turn; one that is forming, or has arrived and waits, has a dashed
+//                         rim; no bar is drawn where no record says the stamina; and a tile's row of flags that
+//                         would lie on another tile's hangs a row lower or higher, tied to its tile (the map's own
+//                         are never moved). Which hosts, in what order, in which row: living/farflags.mjs. On the
+//                         label canvas, upright
+//   the world chart       the same hosts as small pennons (no number; none for one that is forming)
 // A host is in the cast only if it is the viewer's own or stands on a tile the viewer sees (living/actors.mjs): no
 // flag here is made of a count.
 import { RADIUS, project } from '../../map.mjs';
@@ -44,25 +49,12 @@ import { standing, upright } from '../map/tilt.mjs';
 import { paintBadge } from '../people/activity.mjs';
 import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
 import { pointOn, routePoints } from './carts.mjs';
+import { FLAG, FLAG_ROWS, flagTroops, flagsOf, hangFlags, staminaColour } from './farflags.mjs';
 import { marchPoint } from './paint.mjs';
 import { paintSeal } from './seal.mjs';
 
 const TAU = Math.PI * 2;
-/**
- * A host's flag from afar, screen px: the map's own flag of the tile view where its figures are too small to stand
- * (map/sprites.mjs `flags` — a test reads the two together): `w` × `h`, `gap` between two flags of one tile, its top
- * `drop` under the tile's middle (`home`: under a village's own picture, for a host of the viewer's that stands on
- * its village), a dark back `back` wider all round with `foot` more below for the stamina's bar (`bar` high), the
- * figures `font` high; the gold rim of the viewer's own `rim` wide. `pennon`: how tall the world chart's pennon is.
- */
-export const FLAG = Object.freeze({ w: 44, h: 15, gap: 3, drop: 4, home: 12, back: 1.5, foot: 7, bar: 3, font: 12, rim: 1.6, pennon: 12 });
-/**
- * Where a flag hangs that would lie on another: the rows it is tried in, from its own (0) — one lower, one higher,
- * two lower, … (a row: the flag with its bar, and two px). Three rows away is as far as a flag is still read with its
- * tile; in a crowd that leaves it no room in any of them it stays in its own row and lies on its neighbour, as the
- * map's own flags of the tile view do (they are never moved).
- */
-export const FLAG_ROWS = Object.freeze([0, 1, -1, 2, -2, 3, -3]);
+export { FLAG, FLAG_ROWS };
 /** The viewer's own march from afar, screen px: its arrowhead's length at the middle distance and on the world chart, and the ring at its road's end. */
 export const MARCH_AFAR = Object.freeze({ head: 9, headWorld: 6.5, end: 6.5, endWorld: 4.5 });
 /**
@@ -91,11 +83,16 @@ export function shareOn(path, at) {
  * Paint the cast from afar into `ctx` (the map's world space). `st`: `{zoom, lod ('province' | 'world'), still}` as
  * the map gives it; `marks`: the map's own S1 marks of this frame (`{vaults, structures, caravans}`, without the
  * caravans the cast walks), `faction` the viewer's; `standAt(x, y)` what the tilt asks of a figure there; `drawn`
- * takes `{id, part: 'far:…'}` of each mark. Returns how many marks of the cast were drawn.
+ * takes `{id, part: 'far:…'}` of each mark. `flags`: this picture's hosts get their flags (`paintFarFlags`, laid
+ * later on the canvas of the words — the caller says whether that step runs for this picture): the opened seal of a
+ * host that has a flag is then left out, so that one host is not two marks on one tile; with no flags laid the
+ * opened seal is its mark. `warn(e)`: told of a mark that could not be drawn (the others are drawn).
+ * Returns how many marks of the cast were drawn.
  */
-export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt = () => null, drawn = null } = {}) {
+export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt = () => null, drawn = null, flags = false, warn = null } = {}) {
   const z = st.zoom, px = 1 / z, mid = st.lod === 'province';
   let n = 0;
+  const note = e => { try { warn?.(e); } catch { /* the caller's own note failed */ } };
   const stand = (x, y, fn) => standing(ctx, standAt(x, y), x, y, fn);
   // the S1 things the map draws near, at the middle distance too (its own painter, its own art)
   if (mid && marks) { try { paintS1Marks(ctx, marks, { zoom: z, faction, stand }); } catch { /* a mark that cannot be drawn is left out */ } }
@@ -153,35 +150,39 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
   // ---- the viewer's own march on the road: where it has been, in ink; where it still goes, in gold over ink (as a
   // caravan of the viewer's own); the road's end ringed; an arrowhead in its nation's colour where the map's own
   // marker walks near (living/paint.mjs marchPoint). A road is drawn of a march of the viewer's own alone
+  // (a road that cannot be drawn is left out and told of — `warn` —: the marks after it are drawn all the same)
   for (const a of cast) {
     if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;
-    const path = smoothPath(a.hexes.map(h => project(h.q, h.r))), at = marchPoint(a);
-    if (!(path.pts?.length > 1) || !(path.total > 0) || !at) continue;
-    // (how far along the path its marker stands — the marker's point is the map's own, and lies on this path)
-    const pts = path.pts, share = shareOn(path, at);
-    const end = pts[pts.length - 1], f = a.faction ?? 6;
-    ctx.save();
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash?.([]);
-    ctx.strokeStyle = 'rgba(20,14,6,.55)'; ctx.lineWidth = (mid ? 2.6 : 1.8) * px;
-    if (tracePath(ctx, path, 0, share)) ctx.stroke();
-    ctx.strokeStyle = 'rgba(20,14,6,.42)'; ctx.lineWidth = (mid ? 4.4 : 3.2) * px;
-    if (tracePath(ctx, path, share, 1)) ctx.stroke();
-    ctx.strokeStyle = YOURS.gold; ctx.lineWidth = (mid ? 2.2 : 1.6) * px; ctx.setLineDash?.(mid ? [7 * px, 5 * px] : []);
-    if (tracePath(ctx, path, share, 1)) ctx.stroke();
-    ctx.setLineDash?.([]);
-    const er = (mid ? MARCH_AFAR.end : MARCH_AFAR.endWorld) * px;
-    ctx.strokeStyle = 'rgba(20,14,6,.62)'; ctx.lineWidth = (mid ? 3.6 : 2.8) * px; ctx.beginPath(); ctx.arc(end.x, end.y, er, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = YOURS.gold; ctx.lineWidth = (mid ? 1.9 : 1.5) * px; ctx.beginPath(); ctx.arc(end.x, end.y, er, 0, TAU); ctx.stroke();
-    // the arrowhead, the way it goes
-    const L = (mid ? MARCH_AFAR.head : MARCH_AFAR.headWorld) * px, way = Math.hypot(at.dx ?? 1, at.dy ?? 0) || 1, ux = (at.dx ?? 1) / way, uy = (at.dy ?? 0) / way;
-    const head = () => { ctx.beginPath(); ctx.moveTo(at.x + ux * L * 0.62, at.y + uy * L * 0.62); ctx.lineTo(at.x - ux * L * 0.5 - uy * L * 0.48, at.y - uy * L * 0.5 + ux * L * 0.48); ctx.lineTo(at.x - ux * L * 0.2, at.y - uy * L * 0.2); ctx.lineTo(at.x - ux * L * 0.5 + uy * L * 0.48, at.y - uy * L * 0.5 - ux * L * 0.48); ctx.closePath(); };
-    ctx.lineJoin = 'round';
-    head(); ctx.strokeStyle = 'rgba(20,14,6,.85)'; ctx.lineWidth = 4.4 * px; ctx.stroke();
-    head(); ctx.strokeStyle = YOURS.gold; ctx.lineWidth = 2.4 * px; ctx.stroke();
-    head(); ctx.fillStyle = FACTION_FILL[f] ?? '#8a8a80'; ctx.fill();
-    ctx.restore();
-    drawn?.push({ id: a.id, part: 'far:march', x: at.x, y: at.y, share, end: { x: end.x, y: end.y } });
-    n++;
+    try {
+      const path = smoothPath(a.hexes.map(h => project(h.q, h.r))), at = marchPoint(a);
+      if (!(path.pts?.length > 1) || !(path.total > 0) || !at) continue;
+      // (how far along the path its marker stands — the marker's point is the map's own, and lies on this path)
+      const pts = path.pts, share = shareOn(path, at);
+      const end = pts[pts.length - 1], f = a.faction ?? 6;
+      ctx.save();
+      try {
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash?.([]);
+        ctx.strokeStyle = 'rgba(20,14,6,.55)'; ctx.lineWidth = (mid ? 2.6 : 1.8) * px;
+        if (tracePath(ctx, path, 0, share)) ctx.stroke();
+        ctx.strokeStyle = 'rgba(20,14,6,.42)'; ctx.lineWidth = (mid ? 4.4 : 3.2) * px;
+        if (tracePath(ctx, path, share, 1)) ctx.stroke();
+        ctx.strokeStyle = YOURS.gold; ctx.lineWidth = (mid ? 2.2 : 1.6) * px; ctx.setLineDash?.(mid ? [7 * px, 5 * px] : []);
+        if (tracePath(ctx, path, share, 1)) ctx.stroke();
+        ctx.setLineDash?.([]);
+        const er = (mid ? MARCH_AFAR.end : MARCH_AFAR.endWorld) * px;
+        ctx.strokeStyle = 'rgba(20,14,6,.62)'; ctx.lineWidth = (mid ? 3.6 : 2.8) * px; ctx.beginPath(); ctx.arc(end.x, end.y, er, 0, TAU); ctx.stroke();
+        ctx.strokeStyle = YOURS.gold; ctx.lineWidth = (mid ? 1.9 : 1.5) * px; ctx.beginPath(); ctx.arc(end.x, end.y, er, 0, TAU); ctx.stroke();
+        // the arrowhead, the way it goes
+        const L = (mid ? MARCH_AFAR.head : MARCH_AFAR.headWorld) * px, way = Math.hypot(at.dx ?? 1, at.dy ?? 0) || 1, ux = (at.dx ?? 1) / way, uy = (at.dy ?? 0) / way;
+        const head = () => { ctx.beginPath(); ctx.moveTo(at.x + ux * L * 0.62, at.y + uy * L * 0.62); ctx.lineTo(at.x - ux * L * 0.5 - uy * L * 0.48, at.y - uy * L * 0.5 + ux * L * 0.48); ctx.lineTo(at.x - ux * L * 0.2, at.y - uy * L * 0.2); ctx.lineTo(at.x - ux * L * 0.5 + uy * L * 0.48, at.y - uy * L * 0.5 - ux * L * 0.48); ctx.closePath(); };
+        ctx.lineJoin = 'round';
+        head(); ctx.strokeStyle = 'rgba(20,14,6,.85)'; ctx.lineWidth = 4.4 * px; ctx.stroke();
+        head(); ctx.strokeStyle = YOURS.gold; ctx.lineWidth = 2.4 * px; ctx.stroke();
+        head(); ctx.fillStyle = FACTION_FILL[f] ?? '#8a8a80'; ctx.fill();
+      } finally { ctx.restore(); }
+      drawn?.push({ id: a.id, part: 'far:march', x: at.x, y: at.y, share, end: { x: end.x, y: end.y } });
+      n++;
+    } catch (e) { note(e); }
   }
 
   // ---- the viewer's own village: a building going up (the page's badge, its share round it), the forge's light
@@ -219,8 +220,8 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
     }
   }
 
-  // (No pennon with a count of hosts stands in a province: living/facts.mjs says why. The armies from afar are still
-  // to be made, from the hosts the near view shows, each at its own tile.)
+  // (No pennon with a count of hosts stands in a province: living/facts.mjs says why. The armies from afar are the
+  // hosts of the cast, each on its own tile: `paintFarFlags`, below.)
 
   // ---- another nation's departure: the page's "departed" badge where it left (a point on the world chart)
   for (const a of cast) {
@@ -241,8 +242,13 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
 
   // ---- another nation's host that has arrived and waits for its turn to be decided: its opened seal on the tile it
   // arrived on, ringed in its nation's colour (on the world chart a ring with no point in it: a departure is a point)
+  // (Once its arrival turn is decided the Province holds the host, and from afar it is in the cast as a host that
+  // stands while this opened seal is still told for a while — living/facts.mjs LANDED_GRACE. Where this picture
+  // gives that host a flag, the flag is its mark and the seal is left out: `flags`. Near, the map's own token of the
+  // host does the same through the facts — `standing`.)
+  const flagged = flags ? new Set(farFlags(cast).filter(f => mid || f.state !== 'forming').flatMap(f => f.hosts)) : null;
   for (const a of cast) {
-    if (a.kind !== 'landed') continue;
+    if (a.kind !== 'landed' || flagged?.has(`host:${a.id.slice('landed:'.length)}`)) continue;
     const p = placePoint(a.place);
     if (!p) continue;
     const colour = FACTION_FILL[a.faction ?? 6] ?? '#8a8a80', rr = (mid ? AFAR.landed * 1.6 : AFAR.seal + 1.8) * px;
@@ -258,94 +264,33 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
   return n;
 }
 
-/**
- * The hosts of the cast as the far views tell them: one flag for the hosts of one nation that stand on one tile —
- * the viewer's own apart from the other hosts of its nation —, `[{id, x, y (the tile's middle, world px), at: {p, q,
- * tile}, faction, own, n (hosts), troops, stamina (the weakest's; null where no record says it), ready (one of them
- * can be given an order this turn), home (the viewer's own, on its own village), state (null: they stand | 'forming'
- * | 'sealed': arrived, the seal not yet open | 'waiting': arrived and open, the turn not yet decided), i (its place
- * among the flags of its tile), hosts: [the actors' ids]}]`, in a stable order.
- * A host of another nation that stands on a village of its own nation has no flag: the map's own flags leave it to
- * that village's plate, and from afar the village is its mark. A host with nothing to count (no troops said, and
- * standing) has none either, as near.
- */
-export function farFlags(cast) {
-  const groups = new Map();
-  const add = (a, state, order) => {
-    const at = a.place, c = at && [at.p, at.q, at.tile].every(Number.isInteger) ? placePoint(at) : null;
-    if (!c) return;
-    const tile = `${at.p},${at.q},${at.tile}`, key = `${tile}|${a.faction ?? 'x'}|${a.own ? 1 : 0}|${state ?? ''}`;
-    const g = groups.get(key) ?? { id: `flag:${key}`, tile, x: c.x, y: c.y, at: { p: at.p, q: at.q, tile: at.tile }, faction: a.faction ?? null, own: !!a.own, n: 0, troops: 0, stamina: null, ready: false, home: false, state: state ?? null, order, hosts: [] };
-    g.n++;
-    g.troops += Number(a.troops) > 0 ? Number(a.troops) : 0;
-    if (Number.isFinite(a.stamina)) g.stamina = g.stamina === null ? a.stamina : Math.min(g.stamina, a.stamina);
-    g.ready ||= !!a.ready; g.home ||= !!a.home; g.order = Math.min(g.order, order);
-    g.hosts.push(a.id);
-    groups.set(key, g);
-  };
-  for (const a of cast ?? []) {
-    if (a.kind === 'host') { if (a.own || !a.garrison) add(a, a.forming ? 'forming' : null, a.own ? -1 : Number.isInteger(a.order) ? a.order : 0); }
-    else if (!a.own) continue;
-    else if (a.kind === 'forming') add(a, 'forming', -1);
-    else if (a.kind === 'await') add(a, 'sealed', -1);
-    else if (a.kind === 'pending') add(a, 'waiting', -1);
-  }
-  const out = [...groups.values()].filter(g => g.troops > 0 || g.state === 'sealed' || g.state === 'waiting')
-    .sort((a, b) => (a.tile < b.tile ? -1 : a.tile > b.tile ? 1 : 0) || (a.own === b.own ? 0 : a.own ? -1 : 1) || a.order - b.order || (a.faction ?? 9) - (b.faction ?? 9) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const seats = new Map();
-  for (const g of out) { g.i = seats.get(g.tile) ?? 0; seats.set(g.tile, g.i + 1); delete g.order; }
-  return out;
-}
-
-/** Troops as the map's own flag says them: 950, 1.2k, 12k; `?` where none is said. */
-const flagTroops = n => (!(n > 0) ? '?' : n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
-/** The colour of a host's stamina bar, as the map's own flag has it: spent, not enough for a march yet, enough. */
-const staminaColour = s => (s < 40 ? '#e0533d' : s < 74 ? '#e0a83d' : '#5fbf6a');
+/** The hosts of the cast as the far views tell them — living/farflags.mjs `flagsOf`, each on the middle of its tile as the board has it. */
+export const farFlags = cast => flagsOf(cast, placePoint);
 
 /**
  * Paint the hosts of the cast from afar into `g` — the map's upright label canvas, in the map's world space, armed
- * upright (map/tilt.mjs) —: at the middle distance each as the map's own flag of the tile view, on its tile; on the
- * world chart as a small pennon. `pass`: the frame's label pass (map/labelpass.mjs): a flag's box is taken in it, so
- * that no line of the cast is laid over a flag. `drawn` takes `{id, part: 'far:host', …}` of each. Returns how many.
+ * upright (map/tilt.mjs) —: at the middle distance each as a flag in the form of the map's own of the tile view, on
+ * its tile (living/farflags.mjs: which hosts, their order, the row a tile's flags hang in); on the world chart as a
+ * small pennon. `pass`: the frame's label pass (map/labelpass.mjs): a flag's box is taken in it, so that no line of
+ * the cast is laid over a flag. `drawn` takes `{id, part: 'far:host', …}` of each. Returns how many.
  */
 export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = null, pass = null } = {}) {
   if (!g?.save || !(zoom > 0)) return 0;
   const k = 1 / zoom, mid = lod === 'province';
   let n = 0;
-  // (from here two tiles that lie side by side are closer than a flag is wide — seen on the sample world,
-  // 2026-11-24: the flag of a host at the gates lay on the flag of the hosts in the village. The flags of ONE tile
-  // stay side by side, as the map's own stand — two hosts that met on a tile are read as a pair —, and a tile's row
-  // of flags that would lie on a row already placed hangs a row lower, or with no room there a row higher, and so
-  // on: still under its own tile's middle across. A tile with a flag of the viewer's own is placed first, then the
-  // others from the top of the picture down. A tile that is a village of the viewer's own hangs its row under the
-  // village's picture, whoever stands there with the viewer's own hosts)
-  const flags = farFlags(cast), drops = new Map(), placed = [];
-  if (mid) {
-    const w = FLAG.w * k, h = (FLAG.h + FLAG.foot) * k, pitch = (FLAG.h + FLAG.foot + 2) * k;
-    const lies = b => placed.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
-    const tiles = new Map();
-    for (const f of flags) { const t = tiles.get(f.tile) ?? { tile: f.tile, x: f.x, y: f.y, n: 0, own: false, home: false }; t.n++; t.own ||= f.own; t.home ||= f.home; tiles.set(f.tile, t); }
-    for (const t of [...tiles.values()].sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || a.y - b.y || a.x - b.x)) {
-      const drop = (t.home ? FLAG.home : FLAG.drop) * k;
-      const box = { x: t.x - w / 2 - FLAG.back * k, y: t.y + drop - FLAG.back * k, w: t.n * w + (t.n - 1) * FLAG.gap * k + 2 * FLAG.back * k, h };
-      const row = FLAG_ROWS.find(r => !lies({ ...box, y: box.y + r * pitch })) ?? 0;
-      drops.set(t.tile, { y: drop + row * pitch, row });
-      placed.push({ ...box, y: box.y + row * pitch });
-      // a row that hangs away from its tile is tied to it: a thin line from the tile's middle to the row's near
-      // edge, and a dot on the tile (as a line of the cast that stands away from what it names, living/index.mjs)
-      if (row !== 0) {
-        const to = row > 0 ? t.y + drop + row * pitch - FLAG.back * k : t.y + drop + row * pitch + (FLAG.h + FLAG.foot - FLAG.back) * k;
-        upright(g, t.x, t.y, () => {
-          g.save();
-          g.lineCap = 'round'; g.setLineDash?.([]);
-          g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, to); g.stroke();
-          g.strokeStyle = 'rgba(244,239,224,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, to); g.stroke();
-          g.fillStyle = 'rgba(14,22,20,.8)'; g.beginPath(); g.arc(t.x, t.y, 3 * k, 0, TAU); g.fill();
-          g.fillStyle = 'rgba(244,239,224,.95)'; g.beginPath(); g.arc(t.x, t.y, 1.9 * k, 0, TAU); g.fill();
-          g.restore();
-        });
-      }
-    }
+  const flags = farFlags(cast), { drops, ties } = mid ? hangFlags(flags, k) : { drops: new Map(), ties: [] };
+  // a row that hangs away from its tile is tied to it: a thin line from the tile's middle to the row's near edge,
+  // and a dot on the tile (as a line of the cast that stands away from what it names, living/index.mjs)
+  for (const t of ties) {
+    upright(g, t.x, t.y, () => {
+      g.save();
+      g.lineCap = 'round'; g.setLineDash?.([]);
+      g.strokeStyle = 'rgba(14,22,20,.7)'; g.lineWidth = 2.8 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, t.to); g.stroke();
+      g.strokeStyle = 'rgba(244,239,224,.95)'; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(t.x, t.y); g.lineTo(t.x, t.to); g.stroke();
+      g.fillStyle = 'rgba(14,22,20,.8)'; g.beginPath(); g.arc(t.x, t.y, 3 * k, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(244,239,224,.95)'; g.beginPath(); g.arc(t.x, t.y, 1.9 * k, 0, TAU); g.fill();
+      g.restore();
+    });
   }
   for (const f of flags) {
     const colour = FACTION_COLORS[f.faction] ?? '#8a8f86', gold = '#f3d58a';

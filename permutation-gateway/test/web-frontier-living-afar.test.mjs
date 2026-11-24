@@ -1,43 +1,50 @@
 // The living map from afar — the armies (permutation-server/web/frontier/living/afar.mjs, and the hosts that stand as
-// living/facts.mjs lists them for it): stepping back past the tile view, a host stays where it stood, as the map's
-// own flag of the tile view; the viewer's own march keeps its road; and nothing is told of a host on a tile the
-// viewer does not see.
+// living/facts.mjs lists them for it): stepping back past the tile view, a host stays on the tile it stands on, as a
+// flag in the form of the map's own flag of the tile view; the viewer's own march keeps its road; and nothing is
+// told of a host on a tile the viewer does not see.
 //
 // What these tests hold:
-//   - the far flag IS the map's flag of the tile view: its sizes are read together with the map's own source;
-//   - which hosts have a flag: the viewer's own, wherever they stand; another's only where the viewer sees its tile
-//     (the list of living/facts.mjs, and the cast again — web-frontier-living-actors.test.mjs holds the cast's part);
-//   - a world with more hosts on unseen tiles paints the very same far pictures, call for call;
-//   - a road is drawn of the viewer's own march alone.
-// What they do not hold: how a flag LOOKS to a person (its colours are compared as values, its place as numbers),
-// and anything of the map's own far marks (map/fmap.mjs, map/sprites.mjs).
+//   - how a flag, a pennon, the road of the viewer's own march and its line are PAINTED (the calls, with numbers
+//     written out here or taken from the board's own geometry — not from the painter);
+//   - which hosts the page's records give (living/facts.mjs `standing`): the viewer's own, wherever they stand;
+//     every other only where the viewer sees its tile — another nation's and the viewer's own nation's alike;
+//   - a world with more hosts on unseen tiles paints the very same far pictures, call for call, wherever those
+//     hosts are in their roster;
+//   - one host, one mark: a flag, or its opened seal — never both, and never neither where one is due.
+// What they do not hold: WHICH hosts make a flag, their order and their rows as rules (web-frontier-living-farflags
+// .test.mjs, which the CI runs, holds those; here they are seen through the painter); how a flag LOOKS to a person
+// (its colours are compared as values, its place as numbers); anything of the map's own far marks (map/fmap.mjs,
+// map/sprites.mjs); and that the page calls these painters (web-frontier-living-opening-board.test.mjs).
 // (This file runs the page's own modules: the key-free CI job leaves it out. Run it under the guard:
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-afar.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { project } from '../../permutation-server/web/map.mjs';
 import { BELL_SECS } from '../../permutation-server/web/frontier/clock.mjs';
 import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
+import { PROVINCE_TILES } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { FACTION_COLORS } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { marchTagText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
-import { castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { FLAG, farFlags, paintAfar, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
-import { SEEN_MAX_AGE, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { FLAG, FLAG_ROWS, farFlags, paintAfar, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
+import * as rules from '../../permutation-server/web/frontier/living/farflags.mjs';
+import { SEEN_MAX_AGE, markFound, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { marchPoint } from '../../permutation-server/web/frontier/living/paint.mjs';
 
 const fix = v => +Number(v).toFixed(6);
 const GOLD = '#f3d58a', BRASS = '#c9a24a';
 /**
  * A context that keeps every call with the look it was made under (what it fills and strokes with, the line's width
- * and dashes, the opacity, the face), as a canvas would hold them through `save` and `restore`.
+ * and dashes, the opacity, the face), as a canvas would hold them through `save` and `restore`; `depth()`: how many
+ * `save`s have not been given back.
  */
 function recorder() {
   const calls = [], stack = [];
   let look = { fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '', dash: [] };
   const own = { calls, measureText: text => ({ width: String(text).length * 7 }), createRadialGradient: () => ({ addColorStop() {} }),
-    save() { stack.push({ ...look, dash: [...look.dash] }); }, restore() { if (stack.length) look = stack.pop(); },
+    save() { stack.push({ ...look, dash: [...look.dash] }); }, restore() { if (stack.length) look = stack.pop(); }, depth: () => stack.length,
     setLineDash(d) { look.dash = [...d]; }, getLineDash: () => [...look.dash] };
   return new Proxy({}, {
     get: (_, k) => (Object.hasOwn(own, k) ? own[k] : Object.hasOwn(look, k) ? look[k] : typeof k === 'string' ? (...a) => { calls.push({ op: k, a, fill: look.fillStyle, stroke: look.strokeStyle, width: look.lineWidth, alpha: look.globalAlpha, font: look.font, dash: [...look.dash] }); } : undefined),
@@ -47,68 +54,37 @@ function recorder() {
 const texts = g => g.calls.filter(c => c.op === 'fillText').map(c => ({ text: c.a[0], x: fix(c.a[1]), y: fix(c.a[2]) }));
 /** Every stroke made, with the colour, the width in screen px at `zoom`, and whether the line was dashed. */
 const strokes = (g, zoom) => g.calls.filter(c => c.op === 'stroke').map(c => ({ colour: c.stroke, width: fix(c.width * zoom), dashed: c.dash.length > 0 }));
+/** The points of the path that call number `i` (a stroke or a fill) inked: every `moveTo` and `lineTo` since the last `beginPath` before it. */
+const pathOf = (g, i) => { let from = i; while (from > 0 && g.calls[from].op !== 'beginPath') from--; return g.calls.slice(from, i).filter(c => c.op === 'moveTo' || c.op === 'lineTo').map(c => ({ x: c.a[0], y: c.a[1] })); };
+const near = (a, b, eps = 1e-6) => Math.hypot(a.x - b.x, a.y - b.y) <= eps;
 
 const NOW = 42 * BELL_SECS + 150, BELL = 42;
 const base = { now: NOW, bell: BELL, turnShare: 0.25, genesisTs: 0 };
 const AT = tile => ({ p: 2, q: 0, tile });
-/** A host that stands, as living/facts.mjs lists it. */
-const stands = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, faction: 2, unit: 0, troops: 400, stamina: 90, own: false, ready: false, home: false, garrison: false, forming: false, order: 3, ...more });
-const mine = (id, tile, more = {}) => stands(id, tile, { faction: 0, own: true, order: -1, stamina: 120, troops: 600, ...more });
-
-test('the far flag is the map\'s own flag of the tile view: its sizes, its face, its place under the tile\'s middle and the colours of its stamina are the ones the map\'s source has', () => {
-  const src = readFileSync(new URL('../../permutation-server/web/frontier/map/sprites.mjs', import.meta.url), 'utf8');
-  const flags = src.slice(src.indexOf('  flags(ctx, hosts, zoom) {'), src.indexOf('  /**\n   * The labels of the last tile view painted'));
-  assert.ok(flags.length > 500, 'the map\'s flag painter is found');
-  // (each line of the map's painter that a size of the far flag is taken from: when the map's flag changes, this
-  // fails, and the far flag is to be changed with it)
-  for (const [line, what] of [
-    [`const k = 1 / zoom, w = ${FLAG.w} * k, h = ${FLAG.h} * k;`, 'its width and height'],
-    [`const x = g.cx - w / 2 + i * (w + ${FLAG.gap} * k), y = figures ? g.cy - RADIUS * 0.95 - h : g.cy + ${FLAG.drop} * k;`, 'the gap between two flags of a hex, and its top under the hex\'s middle'],
-    [`ctx.roundRect?.(x - ${FLAG.back} * k, y - ${FLAG.back} * k, w + ${2 * FLAG.back} * k, h + ${FLAG.foot} * k, 6 * k); ctx.fillStyle = '#1a1d22'; ctx.fill();`, 'its dark back'],
-    [`ctx.fillStyle = '#fffaf0'; ctx.font = \`700 \${${FLAG.font} * k}px system-ui, sans-serif\`;`, 'its face'],
-    ['ctx.fillText(`\\u2694${t}`, x + w / 2 - (g.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);', 'its figures and where they are written'],
-    [`ctx.fillRect(x, y + h + 1.5 * k, w, ${FLAG.bar} * k);`, 'the stamina\'s bar'],
-    ["ctx.fillStyle = g.stamina < 40 ? '#e0533d' : g.stamina < 74 ? '#e0a83d' : '#5fbf6a';", 'the bar\'s colours'],
-    ["const fill = FACTION_COLORS[g.f] ?? '#8a8f86';", 'the nation\'s colour'],
-  ]) assert.ok(flags.includes(line), `the map's flag has ${what} as the far flag takes it: ${line}`);
-});
-
-test('one flag for the hosts of one nation on one tile, the viewer\'s own apart; a host of another nation on a village of its own has none; the flags of a tile stand in a stable order', () => {
-  const cast = castOf({ ...base, standing: [
-    mine('21', 9), mine('22', 9, { troops: 100, stamina: 50, ready: true }),                        // the viewer's own, two on one tile
-    stands('31', 9, { faction: 0, troops: 250 }),                                                  // the viewer's nation, another player's: a flag of its own
-    stands('32', 9), stands('33', 9, { troops: 200, stamina: 30, order: 1 }),                       // Cinder, two on that tile
-    stands('34', 20, { garrison: true }),                                                          // on a village of its own nation: no flag
-    mine('23', 7, { home: true, garrison: true, troops: 300 }),                                    // the viewer's own at home: a flag all the same
-    stands('35', 30, { forming: true, troops: 500 }),                                              // still forming
-    stands('36', 31, { troops: 0 }),                                                               // nothing to count
+/** A host that stands, as living/facts.mjs lists it (its place in the order: its number, where none is said). */
+const stands = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, faction: 2, unit: 0, troops: 400, stamina: 90, own: false, ready: false, home: false, garrison: false, forming: false, order: Number(id) || 0, ...more });
+const mine = (id, tile, more = {}) => stands(id, tile, { faction: 0, own: true, stamina: 120, troops: 600, ...more });
+const ROAD = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+/** The viewer's own that do not stand yet: one that forms (tile 9), one arrived and sealed (tile 30), one arrived, open, and waiting (tile 31). */
+const waiting = () => castOf({ ...base,
+  hosts: [{ id: '54', p: 2, q: 0, tile: 9, unit: 0, troops: 300, faction: 0, forming: true, fromBell: BELL + 1 }],
+  marches: [
+    { host: '52', unit: 0, troops: 300, hexes: ROAD, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: false, dest: AT(30), faction: 0 },
+    { host: '53', unit: 0, troops: 300, hexes: ROAD, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: true, stage: 'revealing', dest: AT(31), faction: 0 },
   ] });
+
+test('the painter\'s flags are the rules\' flags (living/farflags.mjs), each on the middle of its tile as the board has it', () => {
+  assert.equal(FLAG, rules.FLAG); assert.equal(FLAG_ROWS, rules.FLAG_ROWS);
+  assert.equal(TILES, PROVINCE_TILES, 'the cast\'s number of a Province\'s tiles is the page\'s own');
+  const cast = castOf({ ...base, standing: [mine('21', 9), stands('32', 9), stands('35', 30, { forming: true }), stands('34', 20, { garrison: true })] });
   const flags = farFlags(cast);
-  assert.deepEqual(flags.map(f => [f.at.tile, f.faction, f.own, f.n, f.troops, f.stamina, f.ready, f.home, f.state, f.i]), [
-    [30, 2, false, 1, 500, 90, false, false, 'forming', 0],
-    [7, 0, true, 1, 300, 120, false, true, null, 0],
-    [9, 0, true, 2, 700, 50, true, false, null, 0],
-    [9, 2, false, 2, 600, 30, false, false, null, 1],
-    [9, 0, false, 1, 250, 90, false, false, null, 2],
-  ]);
-  for (const f of flags) { const c = placePoint(f.at); assert.deepEqual([fix(f.x), fix(f.y)], [fix(c.x), fix(c.y)], 'at the middle of its tile'); assert.equal('order' in f, false); }
-  assert.deepEqual(flags.find(f => f.at.tile === 9 && f.own).hosts, ['host:21', 'host:22']);
-  // the same hosts in another order of the cast give the same flags
-  assert.deepEqual(farFlags([...cast].reverse()).map(f => [f.id, f.i, f.n, f.troops]), flags.map(f => [f.id, f.i, f.n, f.troops]));
-  // the viewer's own that are forming, sealed on their destination, or open and waiting: a flag each, of that state
-  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
-  const waiting = castOf({ ...base,
-    hosts: [{ id: '54', p: 2, q: 0, tile: 9, unit: 0, troops: 300, faction: 0, forming: true, fromBell: BELL + 1 }],
-    marches: [
-      { host: '52', unit: 0, troops: 300, hexes: road, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: false, dest: AT(30), faction: 0 },
-      { host: '53', unit: 0, troops: null, hexes: road, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: true, stage: 'revealing', dest: AT(31), faction: 0 },
-      { host: '51', unit: 0, troops: 300, hexes: road, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 },
-    ] });
-  assert.deepEqual(farFlags(waiting).map(f => [f.at.tile, f.state, f.own, f.troops]), [[30, 'sealed', true, 300], [31, 'waiting', true, 0], [9, 'forming', true, 300]], 'and a march on the road has no flag: its road is its mark');
+  assert.deepEqual(flags, rules.flagsOf(cast, placePoint));
+  assert.deepEqual(flags.map(f => [f.at.tile, f.own, f.state, f.i]), [[30, false, 'forming', 0], [9, true, null, 0], [9, false, null, 1]]);
+  for (const f of flags) { const c = placePoint(f.at); assert.deepEqual([fix(f.x), fix(f.y)], [fix(c.x), fix(c.y)], 'at the middle of its tile'); }
   assert.deepEqual(farFlags([]), []); assert.deepEqual(farFlags(null), []);
 });
 
-test('at the middle distance a flag is written where the map\'s own flag stands: its figures at the tile\'s middle across, its top four screen px under it; the viewer\'s own has the gold rim, and the brass pip only when it can be ordered', () => {
+test('at the middle distance a flag is written where the map\'s own flag stands: its figures at the tile\'s middle across, its top four screen px under it; the viewer\'s own has the gold rim, and the brass pip only when it can be ordered; one that does not stand yet is paler under a dashed rim', () => {
   for (const zoom of [0.42, 0.33]) {
     const k = 1 / zoom, c9 = placePoint(AT(9)), c7 = placePoint(AT(7)), c30 = placePoint(AT(30));
     const cast = castOf({ ...base, standing: [mine('21', 9, { ready: true }), stands('32', 9), stands('33', 9, { troops: 1300 }), mine('23', 7, { home: true, garrison: true, troops: 300, stamina: 20 }), stands('35', 30, { forming: true, troops: 12000, stamina: null })] });
@@ -149,6 +125,23 @@ test('at the middle distance a flag is written where the map\'s own flag stands:
     assert.deepEqual(taken.map(b => [b.w, b.h]), Array(4).fill([fix((FLAG.w + 2 * FLAG.back) * k), fix((FLAG.h + FLAG.foot) * k)]));
     assert.deepEqual(taken.map(b => [b.ax, b.ay]), [c30, c7, c9, c9].map(c => [fix(c.x), fix(c.y)]), 'each box belongs to its tile\'s middle');
     for (const [i, d] of drawn.entries()) assert.deepEqual([fix(d.x - FLAG.back * k), fix(d.y - FLAG.back * k)], [taken[i].x, taken[i].y]);
+    // the order of a tile's flags is the roster's, as near: a host of Cinder that is before the viewer's own in it has the first seat
+    const swapped = [];
+    paintFarFlags(recorder(), castOf({ ...base, standing: [mine('21', 9, { order: 5 }), stands('32', 9, { troops: 200, order: 2 })] }), { zoom, lod: 'province', drawn: swapped });
+    assert.deepEqual(swapped.map(d => [d.text, d.own, fix(d.x)]), [['⚔200', false, fix(c9.x - w / 2)], ['⚔600', true, fix(c9.x - w / 2 + w + FLAG.gap * k)]]);
+    // the viewer's own that does not stand yet — forming, arrived and sealed, arrived and waiting —: its gold rim is
+    // dashed and its body paler; no pip, and no bar (no record says the stamina of such a host)
+    const gw = recorder(), dw = [];
+    assert.equal(paintFarFlags(gw, waiting(), { zoom, lod: 'province', drawn: dw }), 3);
+    // (two of these three tiles touch: the thin line that ties a row hung away is stroked too — not in gold)
+    assert.deepEqual(strokes(gw, zoom).filter(s => s.colour === GOLD), Array(3).fill({ colour: GOLD, width: FLAG.rim, dashed: true }));
+    assert.deepEqual(strokes(gw, zoom).filter(s => s.colour !== GOLD && s.dashed), []);
+    assert.deepEqual(gw.calls.filter(c => c.op === 'fill' && c.fill === FACTION_COLORS[0]).map(c => fix(c.alpha)), [0.78, 0.78, 0.78]);
+    assert.equal(gw.calls.filter(c => c.op === 'fill' && c.fill === BRASS).length, 0);
+    assert.deepEqual(gw.calls.filter(c => c.op === 'fillRect'), []);
+    assert.deepEqual(dw.map(d => [d.at.tile, d.state, d.text, d.own, d.ready]), [[30, 'sealed', '⚔300', true, false], [31, 'waiting', '⚔300', true, false], [9, 'forming', '⚔300', true, false]]);
+    // (a body that stands is written whole)
+    assert.deepEqual(g.calls.filter(c => c.op === 'fill' && c.fill === FACTION_COLORS[0]).map(c => fix(c.alpha)), [1, 1]);
   }
 });
 
@@ -173,8 +166,8 @@ test('two tiles that lie side by side are closer than a flag is wide: a flag tha
     assert.equal(all.taken.length, 5);
     for (let i = 0; i < all.taken.length; i++) for (let j = i + 1; j < all.taken.length; j++) assert.equal(lie(all.taken[i], all.taken[j]), false, `zoom ${zoom}: flags ${i} and ${j}`);
     // the flags of ONE tile stay side by side, in one row — two hosts that met on a tile are read as a pair —: on
-    // tile 1 the viewer's own and Cinder's, on tile 8 Cinder's and Fjordal's... each pair a flag's width and the
-    // gap apart, at one height, whatever row the tile's flags hang in
+    // tile 1 the viewer's own and Cinder's, on tile 8 Fjordal's and Cinder's: each pair a flag's width and the gap
+    // apart, at one height, whatever row the tile's flags hang in
     for (const tile of [1, 8]) {
       const [a, b] = all.drawn.filter(d => d.at.tile === tile);
       assert.deepEqual([fix(b.x - a.x), fix(b.y - a.y), a.row, fix(a.x)], [fix((FLAG.w + FLAG.gap) * k), 0, b.row, fix(placePoint(AT(tile)).x - FLAG.w * k / 2)], `zoom ${zoom}, tile ${tile}`);
@@ -183,12 +176,19 @@ test('two tiles that lie side by side are closer than a flag is wide: a flag tha
     // farther left first: tile 1 keeps its row, the village (tile 7) hangs one lower, tile 8 — which has none of
     // the viewer's own — two lower
     assert.deepEqual([1, 7, 8].map(tile => all.drawn.find(d => d.at.tile === tile).row ?? 0), [0, 1, 2], `zoom ${zoom}`);
-    // a row that hangs away from its tile is tied to it by a thin line, with a dot on the tile: two rows hang away here
+    // a row that hangs away from its tile is tied to it by a thin line, with a dot on the tile: two rows hang away
+    // here, each tied from its tile's middle to the row's near edge — its top, 2.5 screen px above where its flags' tops are
     const tied = recorder();
     paintFarFlags(tied, castOf({ ...base, standing: skirmish }), { zoom, lod: 'province' });
-    const leads = tied.calls.filter((c, i, all) => c.op === 'stroke' && all[i - 1]?.op === 'lineTo' && all[i - 2]?.op === 'moveTo' && all[i - 3]?.op === 'beginPath' && c.dash.length === 0).map((c, i, list) => ({ width: fix(c.width * zoom) }));
+    const leads = tied.calls.map((c, i) => [c, i]).filter(([c, i]) => c.op === 'stroke' && tied.calls[i - 1]?.op === 'lineTo' && tied.calls[i - 2]?.op === 'moveTo' && tied.calls[i - 3]?.op === 'beginPath' && c.dash.length === 0)
+      .map(([c, i]) => ({ width: fix(c.width * zoom), from: tied.calls[i - 2].a.map(fix), to: tied.calls[i - 1].a.map(fix) }));
     assert.deepEqual(leads.map(l => l.width), [2.8, 1.2, 2.8, 1.2], 'two thin lines, each dark under pale');
-    for (const tile of [7, 8]) { const c = placePoint(AT(tile)); assert.equal(tied.calls.filter(x => x.op === 'arc' && fix(x.a[0]) === fix(c.x) && fix(x.a[1]) === fix(c.y)).length, 2, `a dot on tile ${tile}`); }
+    for (const [n, tile, drop] of [[0, 7, FLAG.home], [2, 8, FLAG.drop]]) {
+      const c = placePoint(AT(tile)), row = all.drawn.find(d => d.at.tile === tile).row;
+      assert.deepEqual([leads[n].from, leads[n].to], [[fix(c.x), fix(c.y)], [fix(c.x), fix(c.y + (drop - FLAG.back) * k + row * pitch)]], `zoom ${zoom}: the line of tile ${tile}`);
+      assert.deepEqual([leads[n + 1].from, leads[n + 1].to], [leads[n].from, leads[n].to]);
+      assert.equal(tied.calls.filter(x => x.op === 'arc' && fix(x.a[0]) === fix(c.x) && fix(x.a[1]) === fix(c.y)).length, 2, `a dot on tile ${tile}`);
+    }
     const alone = recorder();
     paintFarFlags(alone, castOf({ ...base, standing: [stands('31', 30)] }), { zoom, lod: 'province' });
     assert.deepEqual(alone.calls.filter(c => c.op === 'lineTo'), [], 'no thin line of a flag in its own row');
@@ -208,7 +208,7 @@ test('two tiles that lie side by side are closer than a flag is wide: a flag tha
   }
 });
 
-test('on the world chart a host is a pennon — no figures, no bar, no pip —, the viewer\'s own rimmed in gold; a host still forming has none', () => {
+test('on the world chart a host is a pennon — no figures, no bar, no pip —, the viewer\'s own rimmed in gold; the viewer\'s own that has arrived keeps its pennon, a host still forming has none', () => {
   const zoom = 0.2, k = 1 / zoom;
   const cast = castOf({ ...base, standing: [mine('21', 9, { ready: true }), stands('32', 9), stands('35', 30, { forming: true })] });
   const g = recorder(), drawn = [];
@@ -224,26 +224,34 @@ test('on the world chart a host is a pennon — no figures, no bar, no pip —, 
   assert.equal(strokes(g, zoom).filter(s => s.colour === GOLD).length, 2);
   // and under the viewer's own alone a gold disc at its foot (the rim round so small a cloth is hardly seen)
   assert.equal(fills.filter(f => f === GOLD).length, 1);
+  // the viewer's own that has arrived — sealed, or open and waiting — is on the world chart too; the one that forms is not
+  const dw = [];
+  assert.equal(paintFarFlags(recorder(), waiting(), { zoom, lod: 'world', drawn: dw }), 2);
+  assert.deepEqual(dw.map(d => [d.form, d.at.tile, d.state, d.own]), [['pennon', 30, 'sealed', true], ['pennon', 31, 'waiting', true]]);
   // nothing is painted without a canvas, or at no zoom
   assert.equal(paintFarFlags(null, cast, { zoom, lod: 'world' }), 0); assert.equal(paintFarFlags(recorder(), cast, { zoom: 0, lod: 'world' }), 0);
 });
 
 test('a world with more hosts on tiles the viewer does not see paints the very same far pictures, call for call — flags, pennons, the ground\'s marks', () => {
   const seen = [mine('21', 9), stands('31', 20), stands('32', 20, { faction: 4 }), stands('33', 44)];
-  const more = [stands('41', 21), stands('42', 21, { faction: 5, troops: 9000 }), stands('43', 45, { forming: true }), { ...stands('44', 20), p: 3 }, { ...stands('45', 9), q: 1 }];
+  // (the unseen ones have places in the order before, between and after the seen ones; one is of the viewer's own nation)
+  const more = [stands('41', 21, { order: 1 }), stands('42', 21, { faction: 5, troops: 9000, order: 25 }), stands('43', 45, { forming: true, order: 99 }), { ...stands('44', 20), p: 3 }, { ...stands('45', 9), q: 1 }, stands('46', 21, { faction: 0, order: 31.5 })];
   for (const level of [0, 1, 2]) {
     const sight = (p, q, tile) => (p === 2 && q === 0 && [9, 20, 44].includes(tile) ? 3 : level);
-    const a = castOf({ ...base, sight, standing: seen }), b = castOf({ ...base, sight, standing: [...seen, ...more] });
+    const a = castOf({ ...base, viewerFaction: 0, sight, standing: seen }), b = castOf({ ...base, viewerFaction: 0, sight, standing: [...seen, ...more] });
+    assert.deepEqual(b, a, `level ${level}: the cast`);
     for (const [lod, zoom] of [['province', 0.42], ['world', 0.2]]) {
       const ga = recorder(), gb = recorder(), da = [], db = [];
       paintFarFlags(ga, a, { zoom, lod, drawn: da }); paintFarFlags(gb, b, { zoom, lod, drawn: db });
       assert.ok(ga.calls.length > 10, 'something is painted');
       assert.deepEqual(gb.calls, ga.calls, `level ${level}, ${lod}: the label canvas`);
       assert.deepEqual(db, da);
-      const ha = recorder(), hb = recorder(), ea = [], eb = [];
-      paintAfar(ha, { zoom, lod, still: true }, a, { drawn: ea }); paintAfar(hb, { zoom, lod, still: true }, b, { drawn: eb });
-      assert.deepEqual(hb.calls, ha.calls, `level ${level}, ${lod}: the ground`);
-      assert.deepEqual(eb, ea);
+      for (const flags of [false, true]) {
+        const ha = recorder(), hb = recorder(), ea = [], eb = [];
+        paintAfar(ha, { zoom, lod, still: true }, a, { drawn: ea, flags }); paintAfar(hb, { zoom, lod, still: true }, b, { drawn: eb, flags });
+        assert.deepEqual(hb.calls, ha.calls, `level ${level}, ${lod}: the ground`);
+        assert.deepEqual(eb, ea);
+      }
     }
     // and the hosts that are seen are all there
     const d = []; paintFarFlags(recorder(), b, { zoom: 0.42, lod: 'province', drawn: d });
@@ -251,24 +259,45 @@ test('a world with more hosts on tiles the viewer does not see paints the very s
   }
 });
 
-test('the viewer\'s own march from afar: its road, in ink where it has been and in gold over ink where it still goes, its end ringed, an arrowhead where the map\'s own marker walks — and a road of no one else', () => {
-  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: -1 }];
+test('the viewer\'s own march from afar: its road, in ink where it has been and in gold over ink where it still goes, its end ringed, an arrowhead pointing the way it goes where the map\'s own marker walks — and a road of no one else', () => {
+  // (a straight road of three steps: where a point is ALONG it is asked of the board's own geometry, not of the painter)
+  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }];
+  const start = project(0, 0), goal = project(3, 0), span = (goal.x - start.x) ** 2 + (goal.y - start.y) ** 2;
+  const along = p => ((p.x - start.x) * (goal.x - start.x) + (p.y - start.y) * (goal.y - start.y)) / span;
+  assert.ok(span > 1000, 'the road has a length');
   const march = share => ({ host: '51', unit: 0, troops: 300, hexes: road, departBell: BELL - 1, arriveBell: BELL + 2, arrived: false, share, faction: 0 });
   for (const [lod, zoom] of [['province', 0.42], ['world', 0.2]]) {
     for (const share of [0, 0.4, 1]) {
-      const cast = castOf({ ...base, marches: [march(share)] }), g = recorder(), drawn = [];
+      const cast = castOf({ ...base, marches: [march(share)] }), g = recorder(), drawn = [], say = `${lod}, share ${share}`;
       assert.equal(paintAfar(g, { zoom, lod, still: true }, cast, { drawn }), 1);
+      assert.equal(g.depth(), 0, 'the canvas is given back as it was taken');
+      // its marker stands where the map's own marker of the tile view stands (never on the seal itself, never before the road's first step)
       const at = marchPoint(cast[0]);
-      assert.deepEqual(drawn.map(d => [d.id, d.part, fix(d.x), fix(d.y)]), [['march:51', 'far:march', fix(at.x), fix(at.y)]], `${lod}, share ${share}: its arrowhead is where the near marker is`);
-      const s = strokes(g, zoom);
-      assert.ok(s.some(x => x.colour === YOURS.gold), 'the viewer\'s gold');
-      assert.equal(s.filter(x => x.colour === YOURS.gold && x.dashed).length, lod === 'province' ? 1 : 0, 'what is ahead is dashed at the middle distance alone');
-      // the arrowhead is filled in the nation's colour, once
-      assert.equal(g.calls.filter(c => c.op === 'fill').length, 1);
-      // the road's end is ringed: two strokes of one circle about the last tile's middle
-      const end = placePoint({ p: 0, q: 0, tile: 0 }), last = drawn[0].end;
-      assert.ok(Number.isFinite(last.x) && Number.isFinite(last.y) && end);
-      assert.equal(g.calls.filter(c => c.op === 'arc' && fix(c.a[0]) === fix(last.x) && fix(c.a[1]) === fix(last.y)).length, 2);
+      assert.deepEqual(drawn.map(d => [d.id, d.part, fix(d.x), fix(d.y)]), [['march:51', 'far:march', fix(at.x), fix(at.y)]], `${say}: its arrowhead is where the near marker is`);
+      assert.ok(near(drawn[0].end, goal), `${say}: the road's end is the last tile's middle`);
+      assert.ok(along(at) > 0.02 && along(at) < 0.95);
+      const inks = g.calls.map((c, i) => ({ ...c, i, path: pathOf(g, i) })).filter(c => c.op === 'stroke' || c.op === 'fill');
+      // where it has been: one line in ink, from the road's start to the marker
+      const [been] = inks;
+      assert.ok(been.op === 'stroke' && been.stroke !== YOURS.gold && been.dash.length === 0 && near(been.path[0], start) && near(been.path.at(-1), at), `${say}: the first line runs from the road's start to the marker, in ink`);
+      // where it still goes: gold over ink, from the marker to the road's end — and nothing of the gold behind the marker
+      // (the arrowhead's outline is gold too: its path is closed, a road's is not)
+      const closed = c => g.calls[c.i - 1]?.op === 'closePath';
+      const golden = inks.filter(c => c.op === 'stroke' && c.stroke === YOURS.gold && c.path.length > 1 && !closed(c));
+      assert.equal(golden.length, 1, `${say}: one gold line`);
+      assert.ok(near(golden[0].path[0], at) && near(golden[0].path.at(-1), goal), `${say}: the gold runs from the marker to the road's end`);
+      for (const p of golden[0].path) assert.ok(along(p) >= along(at) - 1e-9, `${say}: no gold behind the marker`);
+      assert.equal(golden[0].dash.length > 0, lod === 'province', 'what is ahead is dashed at the middle distance alone');
+      const under = inks[inks.indexOf(golden[0]) - 1];
+      assert.ok(under.op === 'stroke' && under.width > golden[0].width && near(under.path[0], at) && near(under.path.at(-1), goal), `${say}: on a wider line of ink`);
+      // the road's END is ringed — two strokes of one circle about the last tile's middle —, and its start is not
+      const rings = c => g.calls.filter(x => x.op === 'arc' && near({ x: x.a[0], y: x.a[1] }, c)).length;
+      assert.deepEqual([rings(goal), rings(start)], [2, 0], `${say}: the ring`);
+      // the arrowhead: filled once, in the nation's colour; its tip is ahead of the marker and its notch behind
+      const heads = inks.filter(c => c.op === 'fill');
+      assert.equal(heads.length, 1);
+      const [tip, , notch] = heads[0].path;
+      assert.ok(heads[0].path.length === 4 && along(tip) > along(at) && along(notch) < along(at), `${say}: the arrowhead points the way the march goes`);
     }
   }
   // the arrowhead moves along the road with the march
@@ -286,6 +315,20 @@ test('the viewer\'s own march from afar: its road, in ink where it has been and 
   paintAfar(gs, { zoom: 0.2, lod: 'world', still: true }, seal, { drawn: ds });
   assert.deepEqual(ds.map(d => d.part), ['far:seal']);
   assert.deepEqual(gs.calls.filter(c => c.op === 'lineTo' || c.op === 'moveTo'), [], 'no line');
+  // a road that cannot be drawn (an actor made by hand, with tiles that are none) is left out and told of: the
+  // marks after it — another march's road, a departure — are drawn all the same, and the canvas is given back
+  const broken = { ...castOf({ ...base, marches: [march(0.4)] })[0], id: 'march:x', hexes: [null, null] };
+  const good = castOf({ ...base, marches: [march(0.4)] })[0], gb = recorder(), db = [], told = [];
+  let n = null;
+  assert.doesNotThrow(() => { n = paintAfar(gb, { zoom: 0.42, lod: 'province', still: true }, [broken, good, ...seal], { drawn: db, warn: e => told.push(e) }); }, 'a road that cannot be drawn does not stop the picture');
+  assert.equal(n, 2);
+  assert.deepEqual(db.map(d => [d.id, d.part]), [['march:51', 'far:march'], ['seal:900', 'far:seal']]);
+  assert.ok(told.length === 1 && told[0] instanceof TypeError, 'told once, of the road that failed');
+  assert.equal(gb.depth(), 0);
+  assert.doesNotThrow(() => { n = paintAfar(recorder(), { zoom: 0.42, lod: 'province', still: true }, [broken, good], {}); }, 'and with no one to tell, nothing is thrown');
+  assert.equal(n, 1);
+  assert.doesNotThrow(() => { n = paintAfar(recorder(), { zoom: 0.42, lod: 'province', still: true }, [broken, good], { warn: () => { throw new Error('the note itself fails'); } }); }, 'nor when the note itself fails');
+  assert.equal(n, 1);
 });
 
 test('how far along a path a point lies: the share of its length at the nearest place of it', () => {
@@ -296,10 +339,9 @@ test('how far along a path a point lies: the share of its length at the nearest 
   assert.equal(shareOn({ pts: [{ x: 0, y: 0 }], len: [0], total: 0 }, { x: 3, y: 3 }), 0);
 });
 
-test('the line of the viewer\'s own march from afar is the map\'s own line of the tile view, at the middle distance alone', () => {
-  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
-  const cast = castOf({ ...base, marches: [{ host: '51', unit: 0, troops: 300, hexes: road, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 }],
-    departures: [{ host: '900', p: 2, q: 0, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }], standing: [stands('31', 20)] });
+test('the line of the viewer\'s own march from afar is the map\'s own line of the tile view, at the middle distance alone — and of no march that is not the viewer\'s own', () => {
+  const march = { host: '51', unit: 0, troops: 300, hexes: ROAD, departBell: BELL, arriveBell: BELL + 2, arrived: false, share: 0.4, faction: 0 };
+  const cast = castOf({ ...base, marches: [march], departures: [{ host: '900', p: 2, q: 0, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }], standing: [stands('31', 20)] });
   const g = recorder(), drawn = [];
   assert.equal(paintFarWords(g, cast, { zoom: 0.42, lod: 'province', drawn }), 1);
   assert.deepEqual(texts(g).map(t => t.text), [marchTagText(BELL + 2)]);
@@ -308,129 +350,318 @@ test('the line of the viewer\'s own march from afar is the map\'s own line of th
   assert.equal(paintFarWords(gw, cast, { zoom: 0.2, lod: 'world' }), 0); assert.deepEqual(gw.calls, []);
   // no line of anything else: a seal and a host of another nation have no words here
   assert.equal(paintFarWords(recorder(), cast.filter(a => a.kind !== 'march'), { zoom: 0.42, lod: 'province' }), 0);
+  // (the cast makes no march of another's; the painter is asked all the same, with an actor made by hand: no words)
+  const theirs = recorder();
+  assert.equal(paintFarWords(theirs, cast.map(a => (a.kind === 'march' ? { ...a, own: false } : a)), { zoom: 0.42, lod: 'province' }), 0);
+  assert.deepEqual(theirs.calls.filter(c => c.op === 'fillText'), []);
+});
+
+test('one host, one mark: where a far picture lays a host\'s flag its opened seal is left out — in that picture and in no other; a host with no flag keeps its opened seal', () => {
+  // (the host of another nation whose seal is open and whose arrival turn is decided: the Province holds it — it is
+  // an actor that stands —, and its opened seal is still told for a while: living/facts.mjs LANDED_GRACE)
+  const landed = { id: 'landed:77', kind: 'landed', own: false, faction: 2, place: AT(30), troops: 400, arriveBell: BELL - 2, earliest: BELL, share: 1, evidence: { record: 'REVEAL', host: '77', arriveBell: BELL - 2 } };
+  const host = (more = {}, id = '77') => castOf({ ...base, standing: [stands(id, 30, more)] })[0];
+  const marks = (cast, how = {}, lod = 'province', zoom = 0.42) => { const d = []; paintAfar(recorder(), { zoom, lod, still: true }, cast, { drawn: d, ...how }); return d.map(x => `${x.part} ${x.id}`); };
+  const flagsOn = (cast, lod = 'province', zoom = 0.42) => { const d = []; paintFarFlags(recorder(), cast, { zoom, lod, drawn: d }); return d.flatMap(x => x.hosts); };
+  const SEAL = ['far:landed landed:77'];
+  // the picture lays its flags: the host's flag is its mark
+  assert.deepEqual([marks([host(), landed], { flags: true }), flagsOn([host(), landed])], [[], ['host:77']]);
+  assert.deepEqual([marks([host(), landed], { flags: true }, 'world', 0.2), flagsOn([host(), landed], 'world', 0.2)], [[], ['host:77']]);
+  // a picture that lays no flags — the opening holds the board, a set piece has the stage —: its opened seal
+  assert.deepEqual(marks([host(), landed], { flags: false }), SEAL);
+  assert.deepEqual(marks([host(), landed]), SEAL, 'no flags unless the caller says they are laid');
+  assert.deepEqual(marks([host(), landed], { flags: false }, 'world', 0.2), SEAL);
+  // a host that has no flag from afar keeps its opened seal: one on a village of its own nation, one with no troops said
+  assert.deepEqual([marks([host({ garrison: true }), landed], { flags: true }), flagsOn([host({ garrison: true }), landed])], [SEAL, []]);
+  assert.deepEqual(marks([host({ troops: 0 }), landed], { flags: true }), SEAL);
+  // not in a roster yet: its opened seal; and ANOTHER host's flag on that tile takes nothing from it
+  assert.deepEqual(marks([landed], { flags: true }), SEAL);
+  assert.deepEqual([marks([host({}, '78'), landed], { flags: true }), flagsOn([host({}, '78'), landed])], [SEAL, ['host:78']]);
+  assert.deepEqual(marks([host({}, '7'), host({}, '770'), landed], { flags: true }), SEAL, 'a host\'s number is whole');
+  // (a flag that the world chart does not draw — a host still forming has no pennon there — takes nothing either;
+  // an actor made by hand: a host that forms has not arrived)
+  assert.deepEqual(marks([host({ forming: true }), landed], { flags: true }, 'world', 0.2), SEAL);
+  assert.deepEqual(marks([host({ forming: true }), landed], { flags: true }), []);
 });
 
 // ------------------------------------------------------------------ the list the page's records give (living/facts.mjs)
-/** A page's records, as living/facts.mjs reads them: the chain's clock, the Provinces the page holds, the rings' overviews. */
-function page({ sight = () => 3, rows = [], own = [], provinces = [], departures = [], chronicle = [] } = {}) {
-  const fs = { chain: { now: () => NOW, rate: 1 }, clock: { genesisTs: 0, window: () => BELL_SECS, margin: 60 }, chronicle, overviews: new Map(), provinces: new Map(), holdings: [], marches: [], life: new Map(), s1: null };
+/**
+ * A page's records, as living/facts.mjs reads them: the chain's clock (`clock.now`, which a test may move on), the
+ * Provinces the page holds, the rings' overviews; the board's own rows (`rows`), marches (`marches`) and arrivals of
+ * the viewer's hosts, the survey's list of the viewer's hosts (`own`), the page's own list of marches (`list`).
+ */
+function page({ sight = () => 3, rows = [], own = [], provinces = [], departures = [], chronicle = [], marches = [], arrivals = [], list = [], nowBell = BELL } = {}) {
+  const clock = { now: NOW };
+  const fs = { chain: { now: () => clock.now, rate: 1 }, clock: { genesisTs: 0, window: () => BELL_SECS, margin: 60 }, chronicle, overviews: new Map(), provinces: new Map(), holdings: [], marches: list, life: new Map(), s1: null };
   for (const pv of provinces) fs.provinces.set(`${pv.p},${pv.q}`, { bell: pv.bell ?? BELL, province: { p: pv.p, q: pv.q, entries: pv.entries, sites: pv.sites ?? Array(12).fill(-1) } });
-  const model = { survey: { levelOf: sight, board: { hosts: rows, marches: [], lead: null, work: null, nowBell: BELL }, ownHosts: new Set(own) }, viewerFaction: 0, s1: null, people: () => ({ departures }) };
-  return { fs, model };
+  const model = { survey: { levelOf: sight, board: { hosts: rows, marches, arrivals, lead: null, work: null, nowBell }, ownHosts: new Set(own) }, viewerFaction: 0, s1: null, people: () => ({ departures }) };
+  return { fs, model, clock };
 }
 /** A roster entry, as a decoded Province holds one (troops in thousandths). */
 const entry = (id, tile, more = {}) => ({ id, state: 1, tile, faction: 2, unit: 0, troops: 400000, staminaValue: 90, fromBell: 0, ...more });
 /** A row of the board's own hosts (map/board.mjs ownHostRows). */
 const row = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false, ...more });
+/** A DEPART record of the public log: `host` set out from tile `tile` of province (p, 0), to arrive in turn `arrive`. */
+const leave = (host, tile, arrive, p = 2) => ({ record: { name: 'DEPART', host_id: host, origin_p: p, origin_q: 0, origin_tile: tile, dep_mass: 400000, depart_bell: arrive - 2, arrive_bell: arrive } });
+const ids = x => readFacts(x.fs, x.model).standing.map(h => h.id);
 
-test('the hosts that stand, as the page\'s records give them: the viewer\'s own from the board\'s rows, wherever they stand; another\'s from the Provinces the page holds, only on a tile the viewer sees', () => {
-  const entries = [entry('31', 20), entry('32', 21, { faction: 4, troops: 1250999 }), entry('21', 9, { faction: 0 }), entry('0', 0, { state: 0, troops: 0 }), entry('33', 22, { state: 3 }), entry('34', 23, { state: 2, fromBell: BELL + 1 }), entry('35', 24, { state: 2, fromBell: BELL }), entry('36', 25, { troops: 999 })];
-  const { fs, model } = page({ rows: [row('21', 9, { home: true }), row('22', 30, { standing: false, forming: true, state: 2 }), row('23', 31, { standing: false, sealed: true, state: 3 }), row('24', 32, { stamina: 10 })], provinces: [{ p: 2, q: 0, entries }] });
+test('the hosts that stand, as the page\'s records give them: the viewer\'s own from the board\'s rows, wherever they stand; every other from the Provinces the page holds, only on a tile the viewer sees — a host of the viewer\'s own nation too', () => {
+  const entries = [
+    entry('31', 20), entry('32', 21, { faction: 4, troops: 1250999 }), entry('21', 9, { faction: 0 }), entry('0', 0, { state: 0, troops: 0 }), entry('33', 22, { state: 3 }),
+    entry('34', 23, { state: 2, fromBell: BELL + 1 }), entry('35', 24, { state: 2, fromBell: BELL }), entry('36', 25, { troops: 999 }), entry('37', 26, { state: 2, fromBell: 0 }), entry('38', 27, { staminaValue: undefined }),
+    entry('39', PROVINCE_TILES), entry('40', -1), entry('41', 5.5), entry('42', 28, { faction: 0 }),
+  ];
+  const rows = [row('21', 9, { home: true }), row('22', 30, { standing: false, forming: true, state: 2 }), row('23', 31, { standing: false, sealed: true, state: 3 }), row('24', 32, { stamina: 10 }),
+    row('25', 33, { readyBell: BELL + 1 }), row('26', 34, { readyBell: BELL }), row('27', 35, { state: 2, fromBell: BELL }), row('28', 36, { stamina: null }), row('29', PROVINCE_TILES), row('30', -1)];
+  const { fs, model } = page({ rows, provinces: [{ p: 2, q: 0, entries }] });
   const list = readFacts(fs, model).standing;
+  // (`order`: its place among the hosts listed, in the roster's order — the viewer's own that no roster the page holds has, last)
   assert.deepEqual(list.map(h => [h.id, h.own, h.tile, h.faction, h.troops, h.stamina, h.ready, h.home, h.garrison, h.forming, h.order]), [
-    ['21', true, 9, 0, 600, 120, true, true, true, false, -1],
-    ['24', true, 32, 0, 600, 10, false, false, false, false, -1],                 // spent: it stands, and cannot be ordered
     ['31', false, 20, 2, 400, 90, false, false, false, false, 0],
     ['32', false, 21, 4, 1250, 90, false, false, false, false, 1],
-    ['34', false, 23, 2, 400, 90, false, false, false, true, 5],                  // mustered for the next turn: forming
-    ['35', false, 24, 2, 400, 90, false, false, false, false, 6],                 // mustered for this turn: it stands
-  ], 'not: an empty place of the roster, a host that has set out, a host with no whole troop, the viewer\'s own a second time, the viewer\'s own that forms or is on the road');
-  // out of sight, at each level that is not "in sight", asked of the tile by its province and its number
+    ['21', true, 9, 0, 600, 120, true, true, true, false, 2],                     // the viewer's own, third in the roster
+    ['34', false, 23, 2, 400, 90, false, false, false, true, 3],                  // mustered for the next turn: forming
+    ['35', false, 24, 2, 400, 90, false, false, false, false, 4],                 // mustered for this turn: it stands
+    ['37', false, 26, 2, 400, 90, false, false, false, true, 5],                  // mustered, with no turn said: forming (as the map's own tokens read it)
+    ['38', false, 27, 2, 400, null, false, false, false, false, 6],               // its stamina is not in the roster: none is said
+    ['42', false, 28, 0, 400, 90, false, false, false, false, 7],                 // of the viewer's own nation, another player's: seen, and not the viewer's own
+    ['24', true, 32, 0, 600, 10, false, false, false, false, 8],                  // spent: it stands, and cannot be ordered
+    ['25', true, 33, 0, 600, 120, false, false, false, false, 9],                 // it rests until the next turn
+    ['26', true, 34, 0, 600, 120, true, false, false, false, 10],                 // its rest ends this turn: it can be ordered
+    ['27', true, 35, 0, 600, 120, false, false, false, false, 11],                // mustered for this turn: it stands, and cannot be ordered until the roster says so
+    ['28', true, 36, 0, 600, null, false, false, false, false, 12],               // its stamina is not known: none is said
+  ], 'not: an empty place of the roster, a host that has set out, a host with no whole troop, a tile that is none, the viewer\'s own a second time, the viewer\'s own that forms or is on the road');
+  for (const h of list) assert.equal('arrived' in h, false);
+  // the turn "can be ordered" is asked of is the board's own
+  const later = page({ rows, provinces: [{ p: 2, q: 0, entries }], nowBell: BELL + 1 });
+  assert.deepEqual(readFacts(later.fs, later.model).standing.filter(h => h.ready).map(h => h.id), ['21', '25', '26']);
+  // out of sight, at each level that is not "in sight", asked of the tile by its province and its number — whatever nation the host is of
+  const all = list.map(h => h.id);
   for (const level of [0, 1, 2]) {
-    const one = page({ sight: (p, q, tile) => (p === 2 && q === 0 && tile === 20 ? level : 3), rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries }, { p: 3, q: 0, entries: [entry('61', 20)] }, { p: 2, q: 1, entries: [entry('62', 20)] }] });
-    assert.deepEqual(readFacts(one.fs, one.model).standing.map(h => h.id), ['21', '32', '34', '35', '61', '62'], `level ${level}: the host on the unseen tile alone is left out`);
+    for (const [tile, id] of [[20, '31'], [28, '42']]) {
+      const one = page({ sight: (p, q, t) => (p === 2 && q === 0 && t === tile ? level : 3), rows, provinces: [{ p: 2, q: 0, entries }, { p: 3, q: 0, entries: [entry('61', tile)] }, { p: 2, q: 1, entries: [entry('62', tile, { faction: 0 })] }] });
+      assert.deepEqual(ids(one), [...all.filter(x => x !== id), '61', '62'], `level ${level}: the host on the unseen tile ${tile} alone is left out`);
+    }
     const none = page({ sight: () => level, rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries }] });
-    assert.deepEqual(readFacts(none.fs, none.model).standing.map(h => h.id), ['21'], `level ${level} everywhere: the viewer's own alone`);
+    assert.deepEqual(ids(none), ['21'], `level ${level} everywhere: the viewer's own alone`);
   }
   // the viewer's own host is the viewer's own by the board's rows AND by the survey's own list of its hosts: an
   // entry of a roster with such a number is never told as another's
   const known = page({ own: ['31'], provinces: [{ p: 2, q: 0, entries }] });
-  assert.deepEqual(readFacts(known.fs, known.model).standing.map(h => [h.id, h.own]), [['32', false], ['21', false], ['34', false], ['35', false]], 'here no row says 21 is the viewer\'s own: it is told as a host of its nation that is seen, in the roster\'s order; 31 is the survey\'s, and is not told as another\'s');
+  assert.deepEqual(readFacts(known.fs, known.model).standing.map(h => [h.id, h.own]), [['32', false], ['21', false], ['34', false], ['35', false], ['37', false], ['38', false], ['42', false]], 'here no row says 21 is the viewer\'s own: it is told as a host of its nation that is seen, in the roster\'s order; 31 is the survey\'s, and is not told as another\'s');
+  // a decoded Province has its hosts' numbers as BigInts; the board's rows, the survey's list and the public log
+  // have them as text: one host is one host whichever way its number is written
+  const big = page({ rows: [row('21', 9)], own: ['22'], provinces: [{ p: 2, q: 0, entries: [entry(31n, 20), entry(21n, 9, { faction: 0 }), entry(22n, 10, { faction: 0 }), entry(32n, 21), entry(33n, 22), entry(34n, 23)] }], chronicle: [leave('32', 21, BELL + 1), leave(33n, 22, BELL)] });
+  assert.deepEqual(readFacts(big.fs, big.model).standing.map(h => [h.id, h.own, h.order]), [['31', false, 0], ['21', true, 1], ['34', false, 2]], '21 once, as the viewer\'s own, at its place in the roster — after 31; 22 not as another\'s; 32 and 33 have set out');
 });
 
-test('a host on a village of its own nation is marked so (the map\'s flags leave it to the village\'s plate); a Province read some turns ago tells nothing of now', () => {
+test('a host on a village of its own nation is marked so (the map\'s flags leave it to the village\'s plate) — by the Province\'s own mirror of the site before the rings\' overview, and never of a free city', () => {
   // (the tile of each site, as a decoded Province holds it: a typed array — the page's own. A list is read as well)
   for (const sites of [Uint8Array.from([20, 21, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49]), [20, 21, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49]]) {
     const { fs, model } = page({ provinces: [{ p: 2, q: 0, sites, entries: [entry('31', 20), entry('32', 21), entry('33', 22)] }] });
     // (site 0, on tile 20, is Cinder's; site 1, on tile 21, is Fjordal's — by the rings' overview)
-    fs.overviews.set(2, { provinces: [{ p: 2, q: 0, sites: [1, 1, ...Array(10).fill(0)], owners: [2, 5, ...Array(10).fill(255)] }] });
+    const overview = (more = {}) => ({ provinces: [{ p: 9, q: 9, sites: Array(12).fill(1), owners: Array(12).fill(2) }, { p: 2, q: 0, sites: [1, 1, ...Array(10).fill(0)], owners: [2, 5, ...Array(10).fill(255)], ...more }] });
+    fs.overviews.set(2, overview());
     assert.deepEqual(readFacts(fs, model).standing.map(h => [h.id, h.garrison]), [['31', true], ['32', false], ['33', false]]);
-    // the Province's own mirror of a site is read before the overview — as the map's tile model names a village's
-    // holder —: a village the overview does not list is Cinder's by its mirror; one that is held by another nation
-    // there, or is no village any more (state 0, or 3: taken down), is not the host's own
-    const mirrored = held => { const x = page({ provinces: [{ p: 2, q: 0, sites, entries: [entry('31', 20), entry('32', 21)] }] }); x.fs.provinces.get('2,0').province.siteMirror = held; return readFacts(x.fs, x.model).standing.map(h => h.garrison); };
+    // a free city (the overview's kind 2) is no nation's village, whatever its other numbers say; a site that is not held is none
+    fs.overviews.set(2, overview({ siteKinds: [2, 0, ...Array(10).fill(0)] }));
+    assert.deepEqual(readFacts(fs, model).standing.map(h => h.garrison), [false, false, false]);
+    fs.overviews.set(2, overview({ siteKinds: [1, 0, ...Array(10).fill(0)] }));
+    assert.deepEqual(readFacts(fs, model).standing.map(h => h.garrison), [true, false, false]);
+    fs.overviews.set(2, overview({ sites: [2, 1, ...Array(10).fill(0)] }));
+    assert.deepEqual(readFacts(fs, model).standing.map(h => h.garrison), [false, false, false], 'a camp is no village');
+    fs.overviews.set(2, overview({ owners: [6, 2, ...Array(10).fill(255)] }));
+    assert.deepEqual(readFacts(fs, model).standing.map(h => h.garrison), [false, true, false]);
+    // the Province's own mirror of a site is read BEFORE the overview — as the map's tile model names a village's
+    // holder —: where the two say different things the mirror is believed (a village that changed hands: the
+    // overview is read once in a while), and a mirror that says "no village" (state 0, or 3: taken down) is believed too
+    const mirrored = (held, over = overview()) => { const x = page({ provinces: [{ p: 2, q: 0, sites, entries: [entry('31', 20), entry('32', 21)] }] }); x.fs.overviews.set(2, over); x.fs.provinces.get('2,0').province.siteMirror = held; return readFacts(x.fs, x.model).standing.map(h => h.garrison); };
     const none = { state: 0, tier: 0, faction: 6 };
-    assert.deepEqual(mirrored([{ state: 1, tier: 2, faction: 2 }, { state: 1, tier: 0, faction: 2 }, ...Array(10).fill(none)]), [true, true]);
-    assert.deepEqual(mirrored([{ state: 1, tier: 2, faction: 5 }, { state: 3, tier: 0, faction: 2 }, ...Array(10).fill(none)]), [false, false]);
-    assert.deepEqual(mirrored([none, { state: 1, tier: 0, faction: 7 }, ...Array(10).fill(none)]), [false, false]);
+    assert.deepEqual(mirrored([{ state: 1, tier: 2, faction: 2 }, { state: 1, tier: 0, faction: 2 }, ...Array(10).fill(none)]), [true, true], 'the overview says site 1 is Fjordal\'s; the mirror, Cinder\'s');
+    assert.deepEqual(mirrored([{ state: 1, tier: 2, faction: 5 }, { state: 3, tier: 0, faction: 2 }, ...Array(10).fill(none)]), [false, false], 'the overview says site 0 is Cinder\'s; the mirror, Fjordal\'s');
+    assert.deepEqual(mirrored([none, { state: 1, tier: 0, faction: 7 }, ...Array(10).fill(none)]), [false, false], 'the overview says site 0 is Cinder\'s; the mirror, that it is no village');
+    assert.deepEqual(mirrored([null, { state: 1, tier: 0, faction: 2 }, ...Array(10).fill(none)]), [true, true], 'a site with no mirror: the overview\'s word');
+    assert.deepEqual(mirrored([{ state: 1, tier: 2, faction: 2 }, none, ...Array(10).fill(none)], { provinces: [] }), [true, false], 'no overview at all: the mirror\'s word alone');
   }
-  const sites = [20, 21, ...Array(10).fill(-1)];
-  // the record's turn: this one and the one before are told; an older one is not (SEEN_MAX_AGE)
+});
+
+test('a Province record tells of now for as long as the page has held it no longer than a turn — counted from when the PAGE first held that record, not from a number in it', () => {
   assert.equal(SEEN_MAX_AGE, 1);
-  for (const [bell, told] of [[BELL, true], [BELL - 1, true], [BELL - 2, false], [BELL - 40, false], [undefined, true]]) {
-    const old = page({ rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] });
-    old.fs.provinces.get('2,0').bell = bell;
-    assert.deepEqual(readFacts(old.fs, old.model).standing.map(h => h.id), told ? ['21', '31'] : ['21'], `a Province of turn ${bell}`);
-  }
+  const old = page({ rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] });
+  // whatever turn the record carries: with a herald that is the turn its Province was last resolved through, which
+  // lags many turns behind for a quiet Province and says nothing of when the record was read
+  for (const bell of [BELL, BELL - 1, BELL - 2, BELL - 30, 0, undefined, BELL + 5]) { old.fs.provinces.get('2,0').bell = bell; assert.deepEqual(ids(old), ['31', '21'], `a record that carries turn ${bell}, just read`); }
+  // the same record, held on: told through the turn after the one it was found in, and not after
+  old.clock.now = (BELL + 1) * BELL_SECS; assert.deepEqual(ids(old), ['31', '21'], 'the turn after');
+  old.clock.now = (BELL + 2) * BELL_SECS - 1; assert.deepEqual(ids(old), ['31', '21'], 'the last second of the turn after');
+  old.clock.now = (BELL + 2) * BELL_SECS; assert.deepEqual(ids(old), ['21'], 'the second turn after: its hosts are left out — the viewer\'s own, which the board tells, stays');
+  old.clock.now = (BELL + 40) * BELL_SECS; assert.deepEqual(ids(old), ['21']);
+  // …whatever turn it carries then
+  for (const bell of [BELL + 40, BELL + 39, undefined]) { old.fs.provinces.get('2,0').bell = bell; assert.deepEqual(ids(old), ['21'], `held for forty turns, carrying turn ${bell}`); }
+  // the page reads the Province again — a new record in the old one's place (controller.mjs loadEnvelope) —: told again
+  old.fs.provinces.set('2,0', { ...old.fs.provinces.get('2,0'), bell: BELL - 30 });
+  assert.deepEqual(ids(old), ['31', '21'], 'a record just read, though it carries a turn seventy turns ago');
+  // a record the page came to hold while nothing was drawn — no cast was made — is found by the look the living map
+  // takes once a second (`markFound`), and is counted from then: not from the first cast made much later
+  const hidden = page({ provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] });
+  markFound(hidden.fs);
+  hidden.clock.now = (BELL + 2) * BELL_SECS;
+  assert.deepEqual(ids(hidden), [], 'found two turns ago by the once-a-second look');
+  const unseen = page({ provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] });
+  unseen.clock.now = (BELL + 2) * BELL_SECS;
+  assert.deepEqual(ids(unseen), ['31'], 'never looked at before: found now');
+  // (the look takes nothing before the page knows the chain's time — a record looked at then is found by the next
+  // look, not "at second 0" —, and is not thrown by a page with no records)
+  const early = page({ provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }] }), clockOf = early.fs.chain.now;
+  for (const t of [0, null, undefined, NaN, -5]) { early.fs.chain.now = () => t; markFound(early.fs); }
+  early.fs.chain.now = clockOf;
+  assert.deepEqual(ids(early), ['31'], 'looked at before the page knew the time: found now');
+  assert.doesNotThrow(() => { markFound(null); markFound({}); markFound({ chain: { now: () => 5 }, provinces: new Map([['1,1', null], ['1,2', 7]]) }); });
   // no records at all: no list, and no error
   const bare = page();
   assert.deepEqual(readFacts(bare.fs, bare.model).standing, []);
-  bare.fs.provinces.set('9,9', { bell: BELL, province: null }); bare.fs.provinces.set('8,8', null);
+  bare.fs.provinces.set('9,9', { bell: BELL, province: null }); bare.fs.provinces.set('8,8', null); bare.fs.provinces.set('7,7', 5);
   assert.deepEqual(readFacts(bare.fs, bare.model).standing, []);
 });
 
-test('a host the public log says has set out no longer stands on the tile it left, whatever its roster still says: its seal is its mark there, not a flag as well', () => {
+test('a host the public log says has set out no longer stands on the tile it left, whatever its roster still says — whoever holds its village; and it stands where it arrived', () => {
   // (seen on the sample world, 2026-11-24: a flag and the mark of a departure for one host on one tile)
   // (hosts of the village on site 0 of province (2, 0), which the rings' overview says is Cinder's: a host's number
   // names its village — faddr.mjs —, and the page asks the overviews whose that village is)
   const H = seq => hostId({ p: 2, q: 0, site: 0, gen: 0, seq }).toString();
-  const entries = [entry(H(1), 20), entry(H(2), 21), entry(H(3), 22), entry(H(4), 23)];
-  const leave = (host, tile, arrive) => ({ record: { name: 'DEPART', host_id: host, origin_p: 2, origin_q: 0, origin_tile: tile, dep_mass: 400000, depart_bell: arrive - 2, arrive_bell: arrive } });
+  const entries = [entry(H(1), 20), entry(H(2), 21), entry(H(3), 22), entry(H(4), 23), entry(H(6), 24), entry(H(7), 21)];
   const cinder = fs => fs.overviews.set(2, { provinces: [{ p: 2, q: 0, sites: [1, ...Array(11).fill(0)], owners: [2, ...Array(11).fill(255)] }] });
-  const { fs, model } = page({ provinces: [{ p: 2, q: 0, entries }],
-    // 1 is on the road; 2 has arrived this turn, somewhere, sealed (its record is in the public log); 4 left tile 40 — its roster holds it on tile 23, where it arrived
-    departures: [{ host: H(1), p: 2, q: 0, tile: 20, faction: 2, troops: 400, arriveBell: BELL + 1 }],
-    chronicle: [leave(H(2), 21, BELL), leave(H(4), 40, BELL - 1)] });
+  // 1 is on the road (the page's own list of departures has it); 2 has arrived this turn, somewhere, sealed (its
+  // record is in the public log); 4 left tile 40 — its roster holds it on tile 23, where it arrived; 6 left tile 24
+  // of ANOTHER province and stands on tile 24 of this one; 7 stands on tile 21, which 2 left
+  const log = [leave(H(2), 21, BELL), leave(H(4), 40, BELL - 1), leave(H(6), 24, BELL - 1, 3)];
+  const { fs, model } = page({ provinces: [{ p: 2, q: 0, entries }], departures: [{ host: H(1), p: 2, q: 0, tile: 20, faction: 2, troops: 400, arriveBell: BELL + 1 }], chronicle: log });
   cinder(fs);
   const facts = readFacts(fs, model);
-  assert.deepEqual(facts.due.map(d => d.host), [H(2), H(4)], 'the two marches whose turn has come are read from the public log');
-  assert.deepEqual(facts.standing.map(h => h.id), [H(3), H(4)], '1 and 2 have set out from the tiles their roster shows them on');
+  assert.deepEqual(facts.due.map(d => d.host), [H(2), H(4), H(6)], 'the marches whose turn has come are read from the public log');
+  assert.deepEqual(facts.standing.map(h => h.id), [H(3), H(4), H(6), H(7)], '1 and 2 have set out from the tiles their roster shows them on');
   // their seals are their marks: one actor a host
   const cast = castOf(facts);
-  assert.deepEqual(cast.map(a => a.id).sort(), [`host:${H(3)}`, `host:${H(4)}`, `seal:${H(1)}`, `seal:${H(2)}`].sort());
+  assert.deepEqual(cast.map(a => a.id).sort(), [`host:${H(3)}`, `host:${H(4)}`, `host:${H(6)}`, `host:${H(7)}`, `seal:${H(1)}`, `seal:${H(2)}`].sort());
   // without those records each stands, as its roster says
   const calm = page({ provinces: [{ p: 2, q: 0, entries }] });
   cinder(calm.fs);
-  assert.deepEqual(readFacts(calm.fs, calm.model).standing.map(h => h.id), [H(1), H(2), H(3), H(4)]);
-  // a host whose seal has been opened lies on the tile it arrived on, opened, until the board shows the host itself.
-  // From afar the board's hosts are the flags: once the roster holds it there — and the viewer sees that tile —, it
-  // is a flag, and no opened seal beside it (seen on the sample world, 2026-11-24: both on one tile)
-  const opened = held => {
-    const x = page({ provinces: [{ p: 2, q: 0, entries: held ? [entry(H(5), 30)] : [] }], chronicle: [leave(H(5), 40, BELL), { record: { name: 'REVEAL', host_id: H(5), arrive: BELL, p: 2, q: 0, tile: 30 } }] });
-    cinder(x.fs);
+  assert.deepEqual(ids(calm), [H(1), H(2), H(3), H(4), H(6), H(7)]);
+  // a village whose holder the page does not know (no overview names it): no seal is told of its hosts — and a host
+  // of it that has set out does not go on standing where it left either
+  const nameless = page({ provinces: [{ p: 2, q: 0, entries }], chronicle: [leave(H(2), 21, BELL), leave(H(1), 20, BELL + 3)] });
+  assert.deepEqual(readFacts(nameless.fs, nameless.model).due, [], 'no seal: whose it is is not known');
+  assert.deepEqual(ids(nameless), [H(3), H(4), H(6), H(7)]);
+  // how long a march of the log is read for that: on the road, and while its arrival turn is not more than two turns
+  // past — after that the roster is the Province's word again (a host that was turned back stands where it left)
+  for (const [arrive, gone] of [[BELL + 9, true], [BELL, true], [BELL - 1, true], [BELL - 2, true], [BELL - 3, false], [BELL - 30, false]]) {
+    const x = page({ provinces: [{ p: 2, q: 0, entries: [entry(H(2), 21)] }], chronicle: [leave(H(2), 21, arrive)] });
+    assert.deepEqual(ids(x), gone ? [] : [H(2)], `a march that arrives in turn ${arrive}`);
+  }
+  // a record that is not a departure, or has no turn, takes nothing
+  const odd = page({ provinces: [{ p: 2, q: 0, entries: [entry(H(2), 21)] }], chronicle: [{ record: { name: 'REVEAL', host_id: H(2), arrive: BELL, p: 2, q: 0, tile: 21 } }, { record: { name: 'DEPART', host_id: H(2), origin_p: 2, origin_q: 0, origin_tile: 21 } }, null, {}] });
+  assert.deepEqual(ids(odd), [H(2)]);
+});
+
+test('a host whose seal is open: from afar the cast holds both its opened seal and — once a roster holds it — the host; near, the map\'s own token of the host takes the opened seal\'s place', () => {
+  const H = seq => hostId({ p: 2, q: 0, site: 0, gen: 0, seq }).toString();
+  const opened = (held, more = {}) => {
+    const x = page({ provinces: [{ p: 2, q: 0, sites: more.sites, entries: held ? [entry(H(5), 30)] : [] }], chronicle: [leave(H(5), 40, BELL), { record: { name: 'REVEAL', host_id: H(5), arrive: BELL, p: 2, q: 0, tile: 30 } }] });
+    x.fs.overviews.set(2, { provinces: [{ p: 2, q: 0, sites: [1, more.village ? 1 : 0, ...Array(10).fill(0)], owners: [2, more.village ? 2 : 255, ...Array(10).fill(255)] }] });
     return x;
   };
   const before = opened(false), after = opened(true);
-  assert.deepEqual(castOf(readFacts(before.fs, before.model)).map(a => a.id), [`landed:${H(5)}`], 'not in the roster yet: its opened seal');
-  assert.deepEqual(castOf(readFacts(after.fs, after.model)).map(a => a.id), [`host:${H(5)}`], 'the roster holds it: its flag, and no opened seal as well');
-  // (near, the map's own tokens say whether the board shows a host: with tokens that do not name it, the opened seal
-  // stays — that is the tile view's rule, unchanged)
-  assert.deepEqual(castOf(readFacts(after.fs, after.model, { tokens: [] })).map(a => a.id).sort(), [`host:${H(5)}`, `landed:${H(5)}`].sort());
-  assert.deepEqual(castOf(readFacts(after.fs, after.model, { tokens: [{ hosts: [H(5)] }] })).map(a => a.id), [`host:${H(5)}`]);
+  const castIds = (x, how) => castOf(readFacts(x.fs, x.model, how)).map(a => a.id).sort();
+  assert.deepEqual(castIds(before), [`landed:${H(5)}`], 'not in the roster yet: its opened seal');
+  // from afar (the map makes no tokens there): both actors — which of the two is drawn is the far painter's to say,
+  // picture by picture (the test before this one)
+  assert.deepEqual(castIds(after), [`host:${H(5)}`, `landed:${H(5)}`]);
+  const marks = (x, flags) => { const cast = castOf(readFacts(x.fs, x.model)), d = [], f = []; paintAfar(recorder(), { zoom: 0.42, lod: 'province', still: true }, cast, { drawn: d, flags }); if (flags) paintFarFlags(recorder(), cast, { zoom: 0.42, lod: 'province', drawn: f }); return [...d, ...f].map(m => m.part); };
+  assert.deepEqual(marks(after, true), ['far:host'], 'a picture with its flags: the flag');
+  assert.deepEqual(marks(after, false), ['far:landed'], 'a picture without: the opened seal — never neither');
+  assert.deepEqual(marks(before, true), ['far:landed']);
+  // (it arrived on a village of its own nation: no flag from afar — the opened seal stays its mark)
+  const home = opened(true, { village: true, sites: [40, 30, ...Array(10).fill(-1)] });
+  assert.deepEqual(readFacts(home.fs, home.model).standing.map(h => h.garrison), [true]);
+  assert.deepEqual(marks(home, true), ['far:landed']);
+  // near, the map's own tokens say whether the board shows a host: with tokens that do not name it the opened seal
+  // stays — the tile view's rule, as it was —, and with one that does it goes
+  assert.deepEqual(castIds(after, { tokens: [] }), [`host:${H(5)}`, `landed:${H(5)}`]);
+  assert.deepEqual(castIds(after, { tokens: [{ hosts: [H(5)] }] }), [`host:${H(5)}`]);
+  assert.deepEqual(castIds(before, { tokens: [{ hosts: [H(5)] }] }), []);
 });
 
-test('from the page\'s records to the far picture: a host added on an unseen tile changes nothing of what is drawn', () => {
-  const entries = [entry('31', 20), entry('32', 21, { faction: 4 })], hidden = [entry('41', 40), entry('42', 41, { faction: 5, troops: 9000000 })];
+test('the viewer\'s own host that is on a march does not stand where it set out, also when this browser does not hold the march\'s order; one whose seal is open stands where it arrived', () => {
+  const stand = x => readFacts(x.fs, x.model).standing.map(h => [h.id, h.tile, h.ready]);
+  const at9 = [row('21', 9), row('22', 10)];
+  // (a march of the board: `known` — this browser holds its sealed order, with its route —, `arrived` — its arrival turn has begun)
+  const march = (more = {}) => ({ host: '21', departBell: BELL - 1, arriveBell: BELL + 1, route: null, hexes: [], dest: null, known: false, arrived: false, open: false, ...more });
+  assert.deepEqual(stand(page({ rows: at9 })), [['21', 9, true], ['22', 10, true]], 'no march: both stand, and can be ordered');
+  // on the road by the Holding's own transit record — the order sealed in another browser: no flag at home
+  assert.deepEqual(stand(page({ rows: at9, marches: [march()] })), [['22', 10, true]]);
+  assert.deepEqual(stand(page({ rows: at9, marches: [march({ known: true, route: { p: 2, q: 0, tile: 9, dirs: [0] }, dest: AT(30) })] })), [['22', 10, true]]);
+  // its arrival turn has begun and nothing says where it set out from: the roster's word stands
+  assert.deepEqual(stand(page({ rows: at9, marches: [march({ arriveBell: BELL, arrived: true })] })), [['21', 9, true], ['22', 10, true]]);
+  // …with its route held: a row still on the tile the route began on is the old roster's — it is not there
+  assert.deepEqual(stand(page({ rows: at9, marches: [march({ known: true, arriveBell: BELL, arrived: true, route: { p: 2, q: 0, tile: 9, dirs: [0] }, dest: AT(30) })] })), [['22', 10, true]]);
+  // …and a row on another tile than the route began on is where it arrived: it stands there
+  assert.deepEqual(stand(page({ rows: [row('21', 30), row('22', 10)], marches: [march({ known: true, arriveBell: BELL - 3, arrived: true, open: true, route: { p: 2, q: 0, tile: 9, dirs: [0] }, dest: AT(30) })] })), [['21', 30, true], ['22', 10, true]]);
+  assert.deepEqual(stand(page({ rows: at9, marches: [march({ known: true, arriveBell: BELL, arrived: true, route: { p: 3, q: 0, tile: 9, dirs: [0] }, dest: AT(30) })] })), [['21', 9, true], ['22', 10, true]], 'the same tile number of another province is another tile');
+  // a march with no arrival turn said takes nothing; a march of another host takes nothing of this one
+  assert.deepEqual(stand(page({ rows: at9, marches: [march({ arriveBell: null })] })), [['21', 9, true], ['22', 10, true]]);
+  assert.deepEqual(stand(page({ rows: at9, marches: [march({ host: '210' })] })), [['21', 9, true], ['22', 10, true]]);
+  // a host whose seal is open stands on its destination, in no roster there yet (the board's `arrivals`): it is
+  // listed there, the viewer's own, not to be ordered — once, also when a row tells it
+  const landed = page({ rows: [row('22', 10)], arrivals: [{ id: '28', p: 2, q: 0, tile: 36, unit: 3, troops: 300, stamina: 80 }, { id: '22', p: 2, q: 0, tile: 37, unit: 0, troops: 600, stamina: 120 }, { id: '29', p: 2, q: 0, tile: PROVINCE_TILES, unit: 0, troops: 1, stamina: 1 }] });
+  const got = readFacts(landed.fs, landed.model).standing;
+  assert.deepEqual(got.map(h => [h.id, h.own, h.tile, h.unit, h.troops, h.stamina, h.ready, h.home, h.garrison, h.arrived ?? false]), [['22', true, 10, 0, 600, 120, true, false, false, false], ['28', true, 36, 3, 300, 80, false, false, false, true]]);
+  assert.deepEqual(castOf(readFacts(landed.fs, landed.model)).map(a => [a.id, a.evidence.record]), [['host:22', 'Province.entries'], ['host:28', 'ArrivalSlot']]);
+  // (while the page knows the stage of its arrival turn, that host is the cast's `pending`: one actor, not two)
+  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }];
+  const waits = page({ arrivals: [{ id: '28', p: 2, q: 0, tile: 36, unit: 3, troops: 300, stamina: 80 }], marches: [march({ host: '28', known: true, arriveBell: BELL, arrived: true, open: true, hexes: road, route: { p: 2, q: 0, tile: 9, dirs: [0] }, dest: AT(36) })], list: [{ entry: { host: '28' }, facts: { pipeline: 'revealing' } }] });
+  assert.deepEqual(castOf(readFacts(waits.fs, waits.model)).map(a => a.id), ['pending:28']);
+  waits.fs.marches = [{ entry: { host: '28' }, facts: {} }];
+  assert.deepEqual(castOf(readFacts(waits.fs, waits.model)).map(a => a.id), ['host:28'], 'the stage not read: it stands there by its open seal');
+});
+
+test('from the page\'s records to the far picture: hosts added on unseen tiles change nothing of what is drawn — wherever they are in the roster, whatever nation they are of', () => {
+  const entries = [entry('31', 20), entry('32', 21, { faction: 4 }), entry('33', 21)];
+  // (before, between and after the seen ones in the roster; one of the viewer's own nation; one province more)
+  const crowded = [entry('41', 40), entries[0], entry('42', 41, { faction: 5, troops: 9000000 }), entry('44', 42, { faction: 0 }), entries[1], entries[2], entry('45', 43, { state: 2, fromBell: BELL + 1 })];
   for (const level of [0, 1, 2]) {
     const sight = (p, q, tile) => (p === 2 && q === 0 && tile < 30 ? 3 : level);
-    const a = page({ sight, rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries }] }), b = page({ sight, rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries: [...entries, ...hidden] }, { p: 3, q: 0, entries: [entry('43', 5)] }] });
+    const a = page({ sight, rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries }] }), b = page({ sight, rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries: crowded }, { p: 3, q: 0, entries: [entry('43', 5)] }] });
+    assert.deepEqual(readFacts(b.fs, b.model).standing, readFacts(a.fs, a.model).standing, `level ${level}: the list`);
     const ca = castOf(readFacts(a.fs, a.model)), cb = castOf(readFacts(b.fs, b.model));
     assert.deepEqual(cb, ca, `level ${level}: the cast`);
-    assert.deepEqual(ca.filter(x => x.kind === 'host').map(x => x.id), ['host:21', 'host:31', 'host:32']);
+    assert.deepEqual(ca.filter(x => x.kind === 'host').map(x => [x.id, x.order]), [['host:21', 3], ['host:31', 0], ['host:32', 1], ['host:33', 2]]);
     for (const [lod, zoom] of [['province', 0.42], ['world', 0.2]]) {
-      const ga = recorder(), gb = recorder();
-      paintFarFlags(ga, ca, { zoom, lod }); paintFarFlags(gb, cb, { zoom, lod });
+      const ga = recorder(), gb = recorder(), da = [], db = [];
+      paintFarFlags(ga, ca, { zoom, lod, drawn: da }); paintFarFlags(gb, cb, { zoom, lod, drawn: db });
+      assert.ok(ga.calls.length > 10);
       assert.deepEqual(gb.calls, ga.calls, `level ${level}, ${lod}`);
+      assert.deepEqual(db, da);
     }
   }
+});
+
+test('a slip in the list of the hosts that stand leaves that list empty and is told of — the rest of the facts, and with them the near view\'s cast, are as they were', () => {
+  const x = page({ rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries: [entry('31', 20)] }], chronicle: [leave('900', 20, BELL + 1)] });
+  const whole = readFacts(x.fs, x.model);
+  assert.deepEqual(whole.standing.map(h => h.id), ['31', '21']);
+  // (the survey's list of the viewer's hosts is not a list: the one thing only this part of the facts reads)
+  x.model.survey.ownHosts = 5;
+  const told = [];
+  let broken = null;
+  assert.doesNotThrow(() => { broken = readFacts(x.fs, x.model, { warn: e => told.push(e) }); }, 'the slip is not thrown on');
+  assert.deepEqual(broken.standing, []);
+  assert.ok(told.length === 1 && told[0] instanceof TypeError, 'told once');
+  const rest = ({ standing, sight, ...others }) => others;
+  assert.deepEqual(rest(broken), rest(whole));
+  assert.deepEqual(castOf(broken).map(a => a.id), castOf(whole).filter(a => a.kind !== 'host').map(a => a.id));
+  // with no one to tell, or a teller that fails itself: nothing is thrown
+  assert.doesNotThrow(() => { broken = readFacts(x.fs, x.model); });
+  assert.deepEqual(broken.standing, []);
+  assert.doesNotThrow(() => { broken = readFacts(x.fs, x.model, { warn: () => { throw new Error('the note itself fails'); } }); });
+  assert.deepEqual(broken.standing, []);
 });

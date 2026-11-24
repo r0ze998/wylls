@@ -2,7 +2,7 @@
 // actor; nothing of another nation's march but where it left, how large it was and the turn it arrives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BUILD_STAGES, HOST_FIELDS, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BUILD_STAGES, HOST_FIELDS, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, TILES, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
 
 const NOW = 1_800_000_000, BELL = 42;
 const base = { now: NOW, bell: BELL, turnShare: 0.25 };
@@ -397,12 +397,22 @@ test('a host that is forming fills its ring through the turn before it stands; a
 const stands = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, faction: 2, unit: 0, troops: 400, stamina: 90, own: false, ready: false, home: false, garrison: false, forming: false, order: 3, ...more });
 
 test('a host that stands is one actor on its tile: the viewer\'s own wherever it stands, another\'s only where the viewer sees that tile — and it carries no field that points anywhere', () => {
-  const mine = stands('21', 9, { faction: 0, own: true, ready: true, home: true, garrison: true, troops: 600, stamina: 120, order: -1 }), theirs = stands('31', 20);
+  const mine = stands('21', 9, { faction: 0, own: true, ready: true, home: true, garrison: true, troops: 600, stamina: 120, order: 0 }), theirs = stands('31', 20);
   const cast = castOf({ ...base, standing: [mine, theirs] });
   assert.deepEqual(cast.map(a => a.id), ['host:21', 'host:31'], 'own first');
   for (const a of cast) assert.deepEqual(Object.keys(a).sort(), [...HOST_FIELDS].sort(), `${a.id}: these fields and no other`);
-  assert.deepEqual(cast[0], { id: 'host:21', kind: 'host', own: true, faction: 0, place: { p: 2, q: 0, tile: 9 }, unit: 0, troops: 600, stamina: 120, ready: true, home: true, garrison: true, forming: false, order: -1, evidence: { record: 'Province.entries', host: '21' } });
-  assert.deepEqual(cast[1], { id: 'host:31', kind: 'host', own: false, faction: 2, place: { p: 2, q: 0, tile: 20 }, unit: 0, troops: 400, stamina: 90, ready: false, home: false, garrison: false, forming: false, order: 3, evidence: { record: 'Province.entries', host: '31' } });
+  assert.deepEqual(cast[0], { id: 'host:21', kind: 'host', own: true, faction: 0, place: { p: 2, q: 0, tile: 9 }, unit: 0, troops: 600, stamina: 120, ready: true, home: true, garrison: true, forming: false, order: 0, evidence: { record: 'Province.entries', host: '21' } });
+  assert.deepEqual(cast[1], { id: 'host:31', kind: 'host', own: false, faction: 2, place: { p: 2, q: 0, tile: 20 }, unit: 0, troops: 400, stamina: 90, ready: false, home: false, garrison: false, forming: false, order: 1, evidence: { record: 'Province.entries', host: '31' } });
+  // `order`: the hosts' places among those that are actors, Province by Province, in the order the facts carry —
+  // counted from 0 with no gap, whatever numbers the facts have (a number that is none counts as the first)
+  const places = standing => castOf({ ...base, standing }).map(a => [a.id, a.order]);
+  assert.deepEqual(places([stands('31', 20, { order: 5 }), stands('32', 21, { order: 2 }), stands('33', 22, { order: 9 })]), [['host:31', 1], ['host:32', 0], ['host:33', 2]]);
+  assert.deepEqual(places([stands('31', 20, { order: 7 }), { ...stands('32', 21, { order: 4 }), p: 3 }, stands('33', 22, { order: 1 })]), [['host:31', 1], ['host:32', 0], ['host:33', 0]], 'each Province counts its own');
+  assert.deepEqual(places([stands('31', 20, { order: undefined }), stands('32', 21, { order: -4 }), stands('33', 22, { order: 0.5 }), stands('34', 23, { order: 1 })]), [['host:31', 0], ['host:32', 1], ['host:33', 2], ['host:34', 3]]);
+  // the viewer's own that has arrived, its seal open, and is in no roster yet: it is there by its open seal, and says so
+  assert.deepEqual(castOf({ ...base, standing: [stands('22', 30, { faction: 0, own: true, arrived: true })] })[0].evidence, { record: 'ArrivalSlot', host: '22' });
+  assert.deepEqual(castOf({ ...base, standing: [stands('31', 30, { arrived: true })] })[0].evidence, { record: 'Province.entries', host: '31' }, 'said of the viewer\'s own alone');
+  assert.equal('arrived' in castOf({ ...base, standing: [stands('22', 30, { faction: 0, own: true, arrived: true })] })[0], false);
   // (what a list might say of another's host beyond that is not carried: whether it can be ordered, or is at home, is the viewer's own business)
   const told = castOf({ ...base, standing: [stands('31', 20, { ready: true, home: true, forming: true, dest: { p: 9, q: 9, tile: 1 }, hexes: [{ q: 1, r: 1 }], to: 'x', route: [1, 2] })] })[0];
   assert.deepEqual([told.ready, told.home, told.forming], [false, false, true]);
@@ -413,7 +423,16 @@ test('a host that stands is one actor on its tile: the viewer\'s own wherever it
     const hidden = castOf({ ...base, sight: only(2, 0, 20, level), standing: [mine, theirs, stands('32', 21), { ...stands('33', 20), p: 1 }, { ...stands('34', 20), q: 1 }] });
     assert.deepEqual(hidden.map(a => a.id), ['host:21', 'host:32', 'host:33', 'host:34'], `level ${level}: the host on the unseen tile alone is left out`);
     assert.deepEqual(castOf({ ...base, sight: () => level, standing: [mine, theirs] }).map(a => a.id), ['host:21'], `level ${level} everywhere: the viewer's own stays`);
+    // "another's" is every host that is not the viewer's OWN: a host of the viewer's own nation that another player
+    // leads is out of sight like any other (the map's own tokens hide it there too: map/sprites.mjs `hidden`)
+    const ally = stands('61', 20, { faction: 0 });
+    assert.deepEqual(castOf({ ...base, viewerFaction: 0, sight: only(2, 0, 20, level), standing: [mine, ally] }).map(a => a.id), ['host:21'], `level ${level}: a host of the viewer's nation, not the viewer's own, on the unseen tile`);
+    assert.deepEqual(castOf({ ...base, viewerFaction: 0, sight: () => level, standing: [ally] }), []);
   }
+  assert.deepEqual(castOf({ ...base, viewerFaction: 0, standing: [stands('61', 20, { faction: 0 })] }).map(a => [a.id, a.own]), [['host:61', false]], 'in sight it is an actor, and not the viewer\'s own');
+  // a tile is one of the Province's tiles (0 to 60): a number that is none is no place, the viewer's own or not
+  assert.equal(TILES, 61);
+  assert.deepEqual(castOf({ ...base, standing: [stands('31', 60), stands('32', 0), stands('33', 61), stands('34', -1), stands('35', 4096), stands('36', 61, { own: true, faction: 0 }), stands('37', 2.5)] }).map(a => a.id), ['host:31', 'host:32']);
   // a list that says of another's host that it is the viewer's own would show it: `own` is the board's word alone
   // (living/facts.mjs sets it from the board's own records) — said here so that the rule is read where it is held
   assert.deepEqual(castOf({ ...base, sight: () => 0, standing: [stands('31', 20, { own: true })] }).map(a => a.id), ['host:31']);
@@ -422,13 +441,18 @@ test('a host that stands is one actor on its tile: the viewer\'s own wherever it
 });
 
 test('a world with more hosts on tiles the viewer does not see gives the very same cast: nothing of them is carried, not even a count', () => {
-  const seen = [stands('21', 9, { faction: 0, own: true, order: -1 }), stands('31', 20), stands('32', 20, { faction: 4 }), stands('33', 44)];
+  const seen = [stands('21', 9, { faction: 0, own: true, order: 0 }), stands('31', 20, { order: 1 }), stands('32', 20, { faction: 4, order: 2 }), stands('33', 44, { order: 3 })];
   for (const level of UNSEEN) {
     const sight = (p, q, tile) => (p === 2 && q === 0 && [9, 20, 44].includes(tile) ? 3 : level);
     const a = castOf({ ...base, sight, standing: seen });
     const b = castOf({ ...base, sight, standing: [...seen, stands('41', 21), stands('42', 21, { faction: 5, troops: 9000 }), stands('43', 45, { forming: true }), { ...stands('44', 20), p: 3 }, { ...stands('45', 9), q: 1, garrison: true }] });
     assert.deepEqual(b, a, `level ${level}`);
     assert.deepEqual(a.map(x => x.id), ['host:21', 'host:31', 'host:32', 'host:33']);
+    // …nor a gap in the order of the hosts that are seen: unseen hosts that are BETWEEN them in the list the facts
+    // carry (their places 1, 3 and 5 among 0 to 6) leave the cast as it is
+    const between = castOf({ ...base, sight, standing: [stands('21', 9, { faction: 0, own: true, order: 0 }), stands('41', 21, { order: 1 }), stands('31', 20, { order: 2 }), stands('42', 21, { faction: 0, order: 3 }), stands('32', 20, { faction: 4, order: 4 }), stands('43', 45, { order: 5 }), stands('33', 44, { order: 6 })] });
+    assert.deepEqual(between, a, `level ${level}: unseen hosts between the seen ones`);
+    assert.deepEqual(between.map(x => x.order), [0, 1, 2, 3]);
   }
 });
 

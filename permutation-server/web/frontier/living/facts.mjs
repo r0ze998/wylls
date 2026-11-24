@@ -8,7 +8,7 @@
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
-import { tileHex } from '../fgeo.mjs';
+import { PROVINCE_TILES, tileHex } from '../fgeo.mjs';
 import { TIER_BONUS_PCT, baseProduction } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
@@ -38,12 +38,35 @@ export const THREAT_REACH = 2.2;
  */
 export const LANDED_GRACE = 120;
 /**
- * A Province the page read this many turns ago or less still tells where another nation's hosts stand; an older one
- * tells nothing of now. The page reads the viewer's own provinces and those its hosts stand in again by itself
- * (controller.mjs refresh), and any other only while the tile view shows it (app.mjs `provinceOf`): from afar such a
- * record grows old, and its hosts are left out rather than shown where they stood some turns ago.
+ * A Province record this page came to hold in this turn or the one before still tells where another nation's hosts
+ * stand; an older one tells nothing of now. "Came to hold": the moment the page first had that very record
+ * (`foundAt`, below) — not a number the record carries. The turn in a Province record is the turn its Province was
+ * last RESOLVED through (the herald's `resolved_next`): a quiet Province lags many turns behind, a keeper catches it
+ * up in batches (controller.mjs provinceLags), and it says nothing of when the record was read. (Until 2026-11-24
+ * this compared that number with the turn now. On the sample world, whose records carry the turn they were served
+ * in, that was the age of the read; with a herald it would have left out nearly every host of another nation from
+ * afar. The independent check of the far views' first step found it.)
+ * The page reads the viewer's own provinces and those its hosts stand in again by itself (controller.mjs refresh),
+ * and any other only while the tile view shows it (app.mjs `provinceOf`): from afar such a record grows old, and its
+ * hosts are left out rather than shown where they stood some turns ago.
  */
 export const SEEN_MAX_AGE = 1;
+/** A march of the public log is still read for where its host set out from while its arrival turn is not more than this many turns past (as `dueSeals`, living/actors.mjs). */
+const LEFT_BACK = 2;
+/**
+ * When this page first held each Province record, chain seconds, by the record itself. The page keeps a record as the
+ * object its read returned, and every later read that is not older puts a new object in its place (controller.mjs
+ * loadEnvelope, latestEnvelope): so the first look at an object is the read that brought it, to within the time
+ * between two looks. `markFound` is that look: `readFacts` takes it, and the living map takes it once a second besides
+ * (living/index.mjs), so that a record read while nothing is drawn — the page hidden — is not counted from the moment
+ * the page is looked at again. (A read whose answer is older than the record held leaves the held one, and its
+ * moment, as they are.)
+ */
+const foundAt = new WeakMap();
+export function markFound(fs, now = fs?.chain?.now?.() ?? null) {
+  if (!(now > 0)) return;
+  for (const env of fs?.provinces?.values?.() ?? []) if (env && typeof env === 'object' && !foundAt.has(env)) foundAt.set(env, now);
+}
 
 /**
  * The season's base production of a tier for `holding`, thousandths by store, as a function of the tier: what a
@@ -64,9 +87,10 @@ export function turnNow(fs) {
  * The facts at this moment, or null before the page knows the chain's time. `oreAt(p, q, tile)`: the terrain ore
  * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.
  */
-export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
+export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null } = {}) {
   const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
   if (!(now > 0) || genesisTs === null) return null;
+  markFound(fs, now);
   const bell = bellAt(genesisTs, now), turnShare = clamp01((now - bellStart(genesisTs, bell)) / BELL_SECS);
   const survey = model?.survey ?? null, board = survey?.board ?? null;
   const viewerFaction = int(model?.viewerFaction) ? model.viewerFaction : null;
@@ -154,60 +178,113 @@ export function readFacts(fs, model, { oreAt = null, tokens = null } = {}) {
 
   // ---- the hosts that stand on the board and that the viewer may see, each on its own tile: what the far views tell
   // of the armies (living/afar.mjs — near, the map's own tokens and flags are their figures). The viewer's own from
-  // the board's records, wherever they stand; every other host from the Provinces the page holds, and only where
-  // the viewer sees its tile at this moment (survey level 3: the rule of the map's own tokens and flags,
-  // map/sprites.mjs `hidden`). One entry a host of a roster; never a count.
+  // the board's records, wherever they stand; every other host — another nation's, and the viewer's own nation's
+  // alike — from the Provinces the page holds, and only where the viewer sees its tile at this moment (survey level 3:
+  // the rule of the map's own tokens and flags, map/sprites.mjs `hidden`). One entry a host of a roster; never a count.
   // (`ready`: the viewer's own host can be given an order this turn — the brass pip, map/board.mjs canAct; `home`: it
   // stands on its own village; `garrison`: it stands on a village of its own nation — the map's flags leave such a
-  // host to that village's plate; `forming`: mustered for a turn that has not begun; `order`: its place in its
-  // Province's roster — hosts of one tile are told in the order the map's own flags tell them)
+  // host to that village's plate; `forming`: mustered for a turn that has not begun; `order`: its place among the
+  // hosts listed HERE of its Province, in the roster's order — the hosts of one tile are told in the order the map's
+  // own flags tell them. Not its place in the roster: that counts the hosts that are not listed here, unseen ones
+  // among them; `arrived`: of the viewer's own, in no roster yet — its seal is open and it stands where it arrived)
+  // (A slip in what follows leaves this list empty and nothing else: the near view's cast does not hang on it.)
   const standing = [], nowBell = int(board?.nowBell) ? board.nowBell : bell;
-  const ownIds = new Set([...(board?.hosts ?? []).map(h => h.id), ...(survey?.ownHosts ?? [])].map(String));
-  for (const h of board?.hosts ?? []) {
-    if (h.standing !== true || ![h.p, h.q, h.tile].every(int)) continue;
-    standing.push({ id: String(h.id), p: h.p, q: h.q, tile: h.tile, faction: viewerFaction, unit: int(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0,
-      stamina: h.stamina === null || h.stamina === undefined || !Number.isFinite(Number(h.stamina)) ? null : Number(h.stamina), own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false, order: -1 });
-  }
-  // (a host the public log says has set out — on the road, or arrived these last turns — no longer stands on the
-  // tile it left, whatever a roster the page read a moment ago still says: its seal is its mark there, living/
-  // actors.mjs. Seen on the sample world, 2026-11-24: a flag and the mark of a departure for one host on one tile)
-  const left = new Map([...departures, ...dueSeals(fs.chronicle, bell, { factionOf })].map(d => [String(d.host), d]));
-  for (const env of fs.provinces?.values?.() ?? []) {
-    const pv = env?.province;
-    if (!Array.isArray(pv?.entries) || !int(pv.p) || !int(pv.q)) continue;
-    // (a record of some turns ago: SEEN_MAX_AGE)
-    if (int(env.bell) && env.bell < bell - SEEN_MAX_AGE) continue;
-    pv.entries.forEach((h, order) => {
-      if (!h || (h.state !== 1 && h.state !== 2) || !int(h.tile) || ownIds.has(String(h.id))) return;
-      if (sight(pv.p, pv.q, h.tile) < 3) return;
-      const gone = left.get(String(h.id));
-      if (gone && gone.p === pv.p && gone.q === pv.q && gone.tile === h.tile) return;
-      const troops = Math.floor(Number(h.troops) / 1000);
-      if (!(troops > 0)) return;
-      // (whose village it stands on, if on one — as the map's own tile model names a village's holder,
-      // map/sprites.mjs: the Province's own mirror of the site where it has one, a village that is held (state 1);
-      // else the nation the rings' overviews name for that site, people/scene.mjs. `sites`: the tile of each site —
-      // a typed array in a decoded Province: this asked `Array.isArray` of it at first, found no village anywhere,
-      // and a host in its own nation's village had a flag from afar that the tile view does not give it — seen on
-      // the S1 sample world, 2026-11-24)
-      const site = typeof pv.sites?.indexOf === 'function' ? pv.sites.indexOf(h.tile) : -1, mirror = site >= 0 ? pv.siteMirror?.[site] ?? null : null;
-      let lord = null;
-      if (mirror) lord = mirror.state === 1 && int(mirror.faction) && mirror.faction >= 0 && mirror.faction < 6 ? mirror.faction : null;
-      else { try { lord = site >= 0 ? ownerFaction(fs.overviews, pv.p, pv.q, site) : null; } catch { lord = null; } }
-      standing.push({ id: String(h.id), p: pv.p, q: pv.q, tile: h.tile, faction: int(h.faction) ? h.faction : null, unit: int(h.unit) ? h.unit : null, troops,
-        stamina: Number.isFinite(Number(h.staminaValue)) ? Number(h.staminaValue) : null, own: false, ready: false, home: false, garrison: lord !== null && lord === h.faction,
-        forming: h.state === 2 && !(int(h.fromBell) && h.fromBell > 0 && h.fromBell <= bell), order });
-    });
-  }
+  try {
+    const onTile = t => int(t) && t >= 0 && t < PROVINCE_TILES;
+    // (a host that is in no roster the page holds — the viewer's own that has just arrived — comes after those that
+    // are: the map's own flags tell such a host after the roster's, map/sprites.mjs)
+    const NO_PLACE = 1e9;
+    const rosterPlace = (p, q, id) => { const es = fs.provinces?.get?.(`${p},${q}`)?.province?.entries, at = Array.isArray(es) ? es.findIndex(e => e && String(e.id) === id) : -1; return at < 0 ? NO_PLACE : at; };
+    const steady = v => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+    const listed = [];   // [the entry, its place in its Province's roster (NO_PLACE: in no roster the page holds)]
+    const ownIds = new Set([...(board?.hosts ?? []).map(h => h.id), ...(survey?.ownHosts ?? [])].map(String));
+    // (a host of the viewer's own that the page lists a march of is that march's to tell: a roster the page read
+    // before the order still shows it standing where it set out. The map's board mends that for a conquest season's
+    // marches whose order this browser holds — map/board.mjs ownHostRows —; here, of any march the page lists: one
+    // whose arrival turn has not begun — on the road by the Holding's own transit record, whether or not this
+    // browser holds its sealed order —, or one that has arrived while the row still stands on the tile its route
+    // began on. Without this a host on a march sealed in another browser kept its gold flag, with the pip, at home)
+    const afoot = h => (board?.marches ?? []).some(m => String(m.host) === String(h.id) && ((int(m.arriveBell) && !m.arrived) || (!!m.route && m.route.p === h.p && m.route.q === h.q && m.route.tile === h.tile)));
+    for (const h of board?.hosts ?? []) {
+      if (h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;
+      listed.push([{ id: String(h.id), p: h.p, q: h.q, tile: h.tile, faction: viewerFaction, unit: int(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: steady(h.stamina),
+        own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false }, rosterPlace(h.p, h.q, String(h.id))]);
+    }
+    // (a host of the viewer's own whose seal is open stands on its destination, in no roster there yet — map/board.mjs
+    // `arrivals`, which the map's own flags tell near. One that waits for its turn is the cast's `pending`; this is
+    // for the one whose arrival turn's stage the page has not read)
+    for (const a of board?.arrivals ?? []) {
+      if (!int(a.p) || !int(a.q) || !onTile(a.tile) || listed.some(([h]) => h.id === String(a.id))) continue;
+      listed.push([{ id: String(a.id), p: a.p, q: a.q, tile: a.tile, faction: viewerFaction, unit: int(a.unit) ? a.unit : null, troops: Number(a.troops) > 0 ? Number(a.troops) : 0, stamina: steady(a.stamina),
+        own: true, ready: false, home: false, garrison: false, forming: false, arrived: true }, NO_PLACE]);
+    }
+    // (a host the public log says has set out — on the road, or arrived these last turns — no longer stands on the
+    // tile it left, whatever a roster the page read a moment ago still says: its seal is its mark there, living/
+    // actors.mjs. Seen on the sample world, 2026-11-24: a flag and the mark of a departure for one host on one tile.
+    // Every DEPART record counts, whoever holds the village the host is of: the seal is told only of a village whose
+    // holder the page knows, and a host of any other village went on standing as a flag where it had left. The
+    // page's own list of the departures on the road is read with them: it is folded from the same log)
+    // (`whence`: a host and the tile it set out from, as one word — the host's number as text, whichever way a record writes it)
+    const whence = (host, p, q, tile) => `${host}|${p},${q},${tile}`;
+    const gone = new Set(departures.map(d => whence(d.host, d.p, d.q, d.tile)));
+    for (const x of fs.chronicle ?? []) {
+      const r = x?.record ?? x;
+      if (r?.name !== 'DEPART') continue;
+      const arrive = Number(r.arrive_bell);
+      if (int(arrive) && arrive >= bell - LEFT_BACK) gone.add(whence(r.host_id, Number(r.origin_p), Number(r.origin_q), Number(r.origin_tile)));
+    }
+    // (whose village a tile is, if one — as the map's own tile model names a village's holder, map/sprites.mjs: the
+    // Province's own mirror of the site where it has one, a village that is held (state 1); else what the rings'
+    // overviews say of that site — a held village, and not a free city (kind 2). `sites`: the tile of each site —
+    // a typed array in a decoded Province: this asked `Array.isArray` of it at first, found no village anywhere,
+    // and a host in its own nation's village had a flag from afar that the tile view does not give it — seen on
+    // the S1 sample world, 2026-11-24)
+    const nation = f => (int(f) && f >= 0 && f < 6 ? f : null);
+    const lordOf = (pv, tile) => {
+      const site = typeof pv.sites?.indexOf === 'function' ? pv.sites.indexOf(tile) : -1;
+      if (site < 0) return null;
+      const mirror = pv.siteMirror?.[site] ?? null;
+      if (mirror) return mirror.state === 1 ? nation(mirror.faction) : null;
+      for (const o of fs.overviews?.values?.() ?? []) {
+        const rec = o?.provinces?.find?.(x => x.p === pv.p && x.q === pv.q);
+        if (rec) return rec.siteKinds?.[site] !== 2 && rec.sites?.[site] === 1 ? nation(rec.owners?.[site]) : null;
+      }
+      return null;
+    };
+    for (const env of fs.provinces?.values?.() ?? []) {
+      const pv = env?.province;
+      if (!Array.isArray(pv?.entries) || !int(pv.p) || !int(pv.q)) continue;
+      // (a record this page has held for some turns: SEEN_MAX_AGE, by the moment the page first held it)
+      if (bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE) continue;
+      pv.entries.forEach((h, place) => {
+        if (!h || (h.state !== 1 && h.state !== 2) || !onTile(h.tile) || ownIds.has(String(h.id))) return;
+        if (sight(pv.p, pv.q, h.tile) < 3) return;
+        if (gone.has(whence(h.id, pv.p, pv.q, h.tile))) return;
+        const troops = Math.floor(Number(h.troops) / 1000);
+        if (!(troops > 0)) return;
+        const lord = lordOf(pv, h.tile);
+        listed.push([{ id: String(h.id), p: pv.p, q: pv.q, tile: h.tile, faction: int(h.faction) ? h.faction : null, unit: int(h.unit) ? h.unit : null, troops, stamina: steady(h.staminaValue),
+          own: false, ready: false, home: false, garrison: lord !== null && lord === h.faction,
+          forming: h.state === 2 && !(int(h.fromBell) && h.fromBell > 0 && h.fromBell <= bell) }, place]);
+      });
+    }
+    const byProvince = new Map();
+    for (const row of listed) { const k = `${row[0].p},${row[0].q}`; if (!byProvince.has(k)) byProvince.set(k, []); byProvince.get(k).push(row); }
+    for (const rows of byProvince.values()) {
+      rows.sort((a, b) => a[1] - b[1] || (a[0].id < b[0].id ? -1 : a[0].id > b[0].id ? 1 : 0));
+      rows.forEach(([h], i) => { h.order = i; standing.push(h); });
+    }
+  } catch (e) { standing.length = 0; try { warn?.(e); } catch { /* the caller's own note failed */ } }
 
   // (of one that has been opened: until when it is told as a host that has arrived and waits — the earliest its
   // arrival turn's clashes can be decided, as for the viewer's own; `over`: that moment is LANDED_GRACE chain seconds
   // past — the draw came, and a host the Province then holds is the map's to show; `standing`: the board shows the
-  // host now — near, the map's tokens name the hosts they stand for; from afar the map makes no tokens, and the
-  // hosts the far views themselves show are the ones listed above: an opened seal and a flag of one host on one tile
-  // were both drawn there — seen on the sample world, 2026-11-24)
+  // host now — the map's tokens name the hosts they stand for. From afar the map makes no tokens and this is false
+  // of every host: there the far views' own painter leaves the opened seal of a host out in the very picture in
+  // which it draws that host's flag, and in no other — living/afar.mjs. (For some hours of 2026-11-24 the hosts
+  // listed above were counted as shown here instead: where the far views then drew no flags — the opening holding
+  // the board, a set piece on the stage — such a host had neither its flag nor its opened seal.))
   const shown = new Set((tokens ?? []).flatMap(t => (t?.hosts ?? []).map(String)));
-  if (!tokens) for (const h of standing) if (!h.own && !h.garrison) shown.add(h.id);
   const due = dueSeals(fs.chronicle, bell, { factionOf }).map(d => {
     if (!d.opened) return d;
     const at = decideFrom(Number(d.arriveBell));
