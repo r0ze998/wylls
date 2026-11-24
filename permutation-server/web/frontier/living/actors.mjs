@@ -24,7 +24,12 @@
 //     the viewer sees that tile it lies there, opened (`landed`), until the map itself shows the host — the Province
 //     holds it once its arrival turn is decided — or that draw is past. It carries where it arrived, how many set
 //     out and the turn it arrived in: not where it came from, and nothing of what it will do;
-//   - what the viewer does not see is not in the cast: another village's work shows only in sight (survey level 3).
+//   - what the viewer does not see is not in the cast: another village's work shows only in sight (survey level 3);
+//   - a tile on which a fight was decided is marked for some turns after (`trace`, the far views' alone). Whose it
+//     is to see was judged when the page first held that clash's record — a tile in sight then, or the viewer's own
+//     fight — and is not asked again here: such a mark may lie on a tile the viewer no longer sees, and none comes
+//     to a tile that came into sight afterwards (living/traces.mjs). It carries the tile and the turn, and nothing
+//     of who fought.
 import { cartAt, turnMarks } from './carts.mjs';
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -77,6 +82,13 @@ export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  * viewer's of it (0 war, 1 passage, 2 alliance); `land`: the Provinces that nation holds (`"p,q"`).
  */
 export const BORDER_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'theirs', 'ours', 'land', 'evidence']);
+/**
+ * The fields an actor of a battle's trace has: all of them, and no other (a test holds this list). `place`: the tile
+ * a fight was decided on; `bell`: the turn of that clash; `age`: turns since the earliest turn it can have been
+ * decided in; `own`: the viewer's own host fought there, or it is the viewer's own village. It carries no nation and
+ * no host: nothing is drawn of who fought.
+ */
+export const TRACE_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'bell', 'age', 'evidence']);
 
 /**
  * The cast for `facts` (living/facts.mjs `readFacts`; every part optional):
@@ -110,6 +122,9 @@ export const BORDER_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'the
  *                (living/facts.mjs; the cast asks `sight` of each again)
  *   borders      [{nation, theirs, ours, land: ["p,q", …]}] — every other nation that holds land, with what it has
  *                declared of the viewer's nation and the viewer's of it (living/borders.mjs bordersOf): public records
+ *   traces       [{p, q, tile, bell, age, own}] — the tiles a fight was decided on these last turns, one a tile, as
+ *                the page's memory of them tells it (living/traces.mjs): whose each is to see was judged when the
+ *                page first held the clash's record
  * Returns the actors, own first, in a stable order. (No actor is made of a count of hosts in a province: such a count
  * takes in hosts the viewer does not see — living/facts.mjs.)
  */
@@ -236,6 +251,14 @@ export function castOf(facts = {}) {
     if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs) || ![0, 1, 2].includes(b.ours) || !(b.land?.length > 0)) continue;
     out.push({ id: `border:${b.nation}`, kind: 'border', own: false, faction: b.nation, theirs: b.theirs, ours: b.ours, land: b.land.map(String),
       evidence: { record: 'control+nations.json', provinces: b.land.length } });
+  }
+  // where a fight was decided (living/traces.mjs): one actor a tile. Whose it is to see was judged when the page
+  // first held the clash's record — a tile in sight THEN, or the viewer's own fight —: no sight is asked here, and a
+  // tile that has gone out of sight since keeps its trace (the far views draw them: living/afar.mjs)
+  for (const t of facts.traces ?? []) {
+    if (![t?.p, t?.q, t?.tile, t?.bell, t?.age].every(Number.isInteger) || !(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;
+    out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,
+      evidence: { record: 'ClashInputs', p: t.p, q: t.q, bell: t.bell } });
   }
   // caravans on the road (public): where each is on its own recorded walk at this moment (living/carts.mjs)
   for (const c of facts.carts ?? []) {

@@ -10,7 +10,9 @@
 //     every other only where the viewer sees its tile — another nation's and the viewer's own nation's alike;
 //   - a world with more hosts on unseen tiles paints the very same far pictures, call for call, wherever those
 //     hosts are in their roster;
-//   - one host, one mark: a flag, or its opened seal — never both, and never neither where one is due.
+//   - one host, one mark: a flag, or its opened seal — never both, and never neither where one is due;
+//   - what the page hands its memory of fights (living/traces.mjs), that a fight on a tile the viewer does not see
+//     changes neither the cast nor the far picture, and how a trace is PAINTED.
 // What they do not hold: WHICH hosts make a flag, their order and their rows as rules (web-frontier-living-farflags
 // .test.mjs, which the CI runs, holds those; here they are seen through the painter); how a flag LOOKS to a person
 // (its colours are compared as values, its place as numbers); anything of the map's own far marks (map/fmap.mjs,
@@ -30,11 +32,12 @@ import { ownHostRows } from '../../permutation-server/web/frontier/map/board.mjs
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { FACTION_DARK } from '../../permutation-server/web/frontier/people/avatar.mjs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { FLAG, FLAG_ROWS, farFlags, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
+import { FLAG, FLAG_ROWS, TRACE, farFlags, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
 import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, onBoard, teethAt, teethOf, twoFit } from '../../permutation-server/web/frontier/living/borders.mjs';
 import * as rules from '../../permutation-server/web/frontier/living/farflags.mjs';
-import { SEEN_MAX_AGE, markFound, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { SEEN_MAX_AGE, marchRecords, markFound, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { marchPoint } from '../../permutation-server/web/frontier/living/paint.mjs';
+import { createTraces } from '../../permutation-server/web/frontier/living/traces.mjs';
 
 const fix = v => +Number(v).toFixed(6);
 const GOLD = '#f3d58a', BRASS = '#c9a24a';
@@ -971,4 +974,247 @@ test('from far off a border is still whole: two lines that could not be told apa
   assert.deepEqual([teethAt(0.15, false), teethAt(0.1, false), teethAt(0.05, false), teethAt(0.14, true)], [{ per: 1, every: 1 }, { per: 1, every: 2 }, { per: 1, every: 3 }, { per: 1, every: 1 }]);
   // no zoom: nothing is drawn, and no error
   for (const zoom of [0, -1, NaN, undefined]) { const g = recorder(); assert.equal(paintBorders(g, { zoom, lod: 'world' }, [borderActor(2, 0, 0)], { faction: 0 }), 0); assert.equal(g.calls.length, 0); }
+});
+
+// ------------------------------------------------------------------ where a fight was decided (living/traces.mjs; painted by living/afar.mjs)
+/** An arrival of a clash record, as a decoded record holds one (troops in thousandths): destroyed, unless said otherwise. */
+const came = (hostId, tile, more = {}) => ({ hostId, tile, faction: 2, fate: 5, troops: 400000, troopsAfter: 0, present: 1, ...more });
+/** A march of the board that this browser does not hold the order of. */
+const afield = (host, more = {}) => ({ host, departBell: BELL - 1, arriveBell: BELL + 1, route: null, hexes: [], dest: null, known: false, arrived: false, open: false, ...more });
+/** The turn of the clashes of these tests: with the page's figures (a window of one turn, a margin of a minute) it can be decided in turn BELL at the earliest. */
+const FOUGHT = BELL - 2;
+
+test('what the page\'s memory of fights is shown: the Provinces the page holds, the viewer\'s own marches with the world their list was read for, every list of the viewer\'s own hosts, its villages\' tiles, its lands, the map\'s own reader of a clash, the survey and the season\'s figures — at every reading, near too; its traces are in the facts of a far picture alone', () => {
+  const seen = [], told = [{ p: 2, q: 0, tile: 9, bell: FOUGHT, age: 1, own: true }];
+  const spy = { look(o) { seen.push(o); return told; } };
+  const inputs = { p: 5, q: 1, bell: 41, arrivals: [came(25n, 7)] };
+  const x = page({ rows: [row('21', 9, { p: 9, q: 1 })], own: ['22'], arrivals: [{ id: '23', p: 3, q: 0, tile: 4, unit: 0, troops: 300, stamina: 80 }],
+    marches: [afield('24', { dest: { p: 4, q: 0, tile: 2 } }), afield('26')],
+    list: [{ entry: { host: '25' }, transit: { hostId: 250n }, env: { inputs }, dest: { p: 5, q: 1, tile: 7 } }, { entry: null, transit: { hostId: 27n }, env: null, dest: null }, { entry: null, transit: null }, null],
+    provinces: [{ p: 2, q: 0, entries: [] }, { p: 8, q: 8, entries: [] }] });
+  // (the village the page shows now has no tile said: it is a land of the viewer's, and nothing of the facts' own
+  // reading of a village is asked of this test's bare records)
+  x.fs.holdings = [{ p: 7, q: 7, site: 0 }, { p: 2, q: 0, site: 3, tile: 7 }, { p: 6, q: 6, site: 1, tile: 11 }];
+  x.fs.marchesRead = { key: 'k', world: 'W' };
+  const asked = [];
+  x.model.clashOf = function (p, q) { asked.push([p, q, this === x.model]); return inputs; };
+  x.model.survey.province = (p, q) => ({ max: p === 2 ? 3 : 2 });
+  const far = readFacts(x.fs, x.model, { fought: spy });
+  assert.deepEqual(far.traces, told, 'a far picture\'s facts carry what the memory tells');
+  assert.equal(seen.length, 1);
+  const o = seen[0];
+  assert.deepEqual([typeof o.clashOf, typeof o.sight, typeof o.reads, typeof o.decideBell, typeof o.turnOf], ['function', 'function', 'function', 'function', 'function'], 'the page\'s readers are handed over');
+  // the Province records, the very ones the page holds
+  assert.deepEqual(o.provinces.map(e => `${e.province.p},${e.province.q}`), ['2,0', '8,8']);
+  assert.ok(o.provinces[0] === x.fs.provinces.get('2,0') && o.provinces[1] === x.fs.provinces.get('8,8'));
+  // the viewer's own marches as the page lists them: the host by the book's entry, else by the Holding's transit;
+  // the record of the arrival turn out of the envelope the list read; the world the list was read for
+  assert.deepEqual(o.marches, { world: 'W', rows: [{ host: '25', inputs }, { host: 27n, inputs: null }, { host: null, inputs: null }, { host: null, inputs: null }] });
+  assert.equal(o.marches.rows[0].inputs, inputs, 'the record itself');
+  assert.deepEqual(o.marches, marchRecords(x.fs));
+  assert.deepEqual([marchRecords(null), marchRecords({}), marchRecords({ marches: null, marchesRead: null })], [{ world: undefined, rows: [] }, { world: undefined, rows: [] }, { world: undefined, rows: [] }]);
+  assert.equal(o.bell, BELL);
+  // every list of the viewer's own hosts: the board's rows, the survey's own list, the open seals, the board's
+  // marches — also one this browser does not hold the order of —, the page's own list of marches
+  assert.deepEqual([...o.ownHosts].map(String).sort(), ['21', '22', '23', '24', '25', '26', '27']);
+  assert.deepEqual([...o.ownTiles].sort(), ['2,0,7', '6,6,11'], 'the tiles of the viewer\'s villages');
+  // …and its lands, each by one list alone here: its villages' Provinces (2, 0), (6, 6), (7, 7); the one its host
+  // stands in (9, 1); the one a host of its has arrived in (3, 0); those its marches end in — by the board (4, 0),
+  // by the page's own list (5, 1)
+  assert.deepEqual([...o.ownLands].sort(), ['2,0', '3,0', '4,0', '5,1', '6,6', '7,7', '9,1']);
+  // the map's own reader, called as the map's source has it
+  assert.equal(o.clashOf(7, 8), inputs);
+  assert.deepEqual(asked, [[7, 8, true]]);
+  // "reads": a tile of the Province is in the viewer's sight (the survey's own word for a Province)
+  assert.deepEqual([o.reads(2, 0), o.reads(3, 0)], [true, false]);
+  assert.equal(o.sight(2, 0, 9), 3);
+  // the season's own figures: the clash of a turn can be decided two turns on (a window of one turn, a margin of a minute)
+  assert.deepEqual([o.decideBell(FOUGHT), o.decideBell(7)], [BELL, 9]);
+  // a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn
+  assert.deepEqual([o.turnOf(FOUGHT * BELL_SECS + 5), o.turnOf(BELL * BELL_SECS - 1), o.turnOf(0)], [FOUGHT, BELL - 1, 0]);
+  // (…from the SEASON's beginning, whenever that was: of a season that began at chain second 7000, too)
+  const y = page(), handed = [];
+  y.fs.clock.genesisTs = 7000; y.clock.now = 7000 + NOW;
+  readFacts(y.fs, y.model, { fought: { look(q) { handed.push(q); return []; } } });
+  assert.deepEqual([handed[0].bell, handed[0].turnOf(FOUGHT * BELL_SECS + 5), handed[0].decideBell(FOUGHT)], [BELL, FOUGHT, BELL]);
+  // near: the memory is shown the same, and the facts carry no trace
+  const near = readFacts(x.fs, x.model, { fought: spy, far: false });
+  assert.deepEqual(near.traces, []);
+  assert.equal(seen.length, 2, 'the memory looks at a near reading too');
+  assert.deepEqual([seen[1].marches, seen[1].bell, [...seen[1].ownLands].sort()], [o.marches, BELL, [...o.ownLands].sort()]);
+  // no memory, or a thing that is none: no traces, and nothing else of the facts changes
+  const rest = ({ traces, sight, ...others }) => others;
+  const whole = readFacts(x.fs, x.model);
+  assert.deepEqual(whole.traces, []);
+  assert.deepEqual(readFacts(x.fs, x.model, { fought: {} }).traces, []);
+  assert.deepEqual(rest(far), rest(whole));
+  assert.equal(seen.length, 2);
+  // a memory that fails: no traces, told of once, the rest of the facts as they were
+  const said = [];
+  let broken = null;
+  assert.doesNotThrow(() => { broken = readFacts(x.fs, x.model, { fought: { look() { throw new RangeError('the memory fails'); } }, warn: e => said.push(e) }); });
+  assert.deepEqual(broken.traces, []);
+  assert.ok(said.length === 1 && said[0] instanceof RangeError, 'told once');
+  assert.deepEqual(rest(broken), rest(whole));
+  assert.doesNotThrow(() => readFacts(x.fs, x.model, { fought: { look() { throw new Error('fails'); } }, warn: () => { throw new Error('the note itself fails'); } }));
+  // a survey with no word for a Province (the spectator's page): every Province is read; a page without the
+  // season's figures: no turn is said; a map without art: no reader
+  delete x.model.survey.province; delete x.model.clashOf; x.fs.clock = { genesisTs: 0 };
+  readFacts(x.fs, x.model, { fought: spy });
+  assert.deepEqual([seen[2].reads(3, 0), seen[2].decideBell(FOUGHT), seen[2].clashOf], [true, null, null]);
+  // before the page knows the chain's time there are no facts, and the memory is not shown anything
+  x.fs.chain.now = () => 0;
+  assert.equal(readFacts(x.fs, x.model, { fought: spy }), null);
+  assert.equal(seen.length, 3);
+});
+
+test('from the page\'s records to the far picture: a fight is a trace on the tile the viewer saw it on, or fought on — and a world with more fights on tiles the viewer does not see gives the very same cast and paints the very same far pictures, call for call', () => {
+  const sight = (p, q, tile) => (p === 2 && q === 0 && tile < 30 ? 3 : 2);
+  /** A page that holds Provinces (2, 0) — some of it in sight — and (3, 0) — none of it —, both resolved through turn FOUGHT with engagements; `fights`: the arrivals of each clash. */
+  const made = (fights, more = {}) => {
+    const x = page({ sight, rows: [row('21', 9)], provinces: [{ p: 2, q: 0, entries: [] }, { p: 3, q: 0, entries: [] }], ...more });
+    x.fs.provinces.get('2,0').province.resolveSummary = { bell: FOUGHT, engagements: 2 };
+    x.fs.provinces.get('3,0').province.resolveSummary = { bell: FOUGHT, engagements: 1 };
+    x.model.survey.province = (p, q) => ({ max: p === 2 && q === 0 ? 3 : 2 });
+    x.asked = [];
+    x.model.clashOf = (p, q) => { x.asked.push(`${p},${q}`); const arrivals = fights[`${p},${q}`]; return arrivals ? { p, q, bell: FOUGHT, arrivals } : null; };
+    return x;
+  };
+  const seenFights = { '2,0': [came('71', 20), came('72', 21, { fate: 1, troopsAfter: 300000 })] };
+  // (more: on unseen tiles of the Province in sight — one of the viewer's own NATION among them —, and in the Province out of sight)
+  const more = { '2,0': [...seenFights['2,0'], came('73', 40), came('74', 41, { faction: 0 }), came('76', 42, { fate: 2, troopsAfter: 1 })], '3,0': [came('75', 5), came('77', 20)] };
+  const a = made(seenFights), b = made(more);
+  const fa = readFacts(a.fs, a.model, { fought: createTraces() }), fb = readFacts(b.fs, b.model, { fought: createTraces() });
+  assert.deepEqual(fa.traces, [{ p: 2, q: 0, tile: 20, bell: FOUGHT, age: 0, own: false }, { p: 2, q: 0, tile: 21, bell: FOUGHT, age: 0, own: false }]);
+  assert.deepEqual(fb.traces, fa.traces, 'the list');
+  const ca = castOf(fa), cb = castOf(fb);
+  assert.deepEqual(cb, ca, 'the cast');
+  assert.deepEqual(ca.filter(x => x.kind === 'trace').map(x => [x.id, x.own, x.age, x.evidence]), [['trace:2,0,20', false, 0, { record: 'ClashInputs', p: 2, q: 0, bell: FOUGHT }], ['trace:2,0,21', false, 0, { record: 'ClashInputs', p: 2, q: 0, bell: FOUGHT }]]);
+  for (const [lod, zoom] of [['province', 0.42], ['world', 0.2]]) {
+    const ga = recorder(), gb = recorder(), da = [], db = [];
+    paintAfar(ga, { zoom, lod, still: true }, ca, { drawn: da }); paintAfar(gb, { zoom, lod, still: true }, cb, { drawn: db });
+    assert.ok(ga.calls.length > 10, lod);
+    assert.deepEqual(gb.calls, ga.calls, lod);
+    assert.deepEqual(db, da);
+    assert.deepEqual(da.filter(d => d.part === 'far:trace').map(d => d.id), ['trace:2,0,20', 'trace:2,0,21']);
+  }
+  // the clash of the Province the viewer does not read is never asked for (the viewer's host stands in (2, 0): that is its land)
+  assert.deepEqual([[...new Set(a.asked)], [...new Set(b.asked)]], [['2,0'], ['2,0']]);
+  // near: the memory judges at a near reading — by the sight of that moment — and the facts carry no trace; stepped
+  // back, the traces are there, though their tiles have gone out of sight since
+  const m = createTraces(), c = made(seenFights);
+  assert.deepEqual(readFacts(c.fs, c.model, { fought: m, far: false }).traces, []);
+  c.model.survey.levelOf = () => 0;
+  assert.deepEqual(readFacts(c.fs, c.model, { fought: m }).traces.map(t => t.tile), [20, 21]);
+  // …and a memory that first looks when those tiles are out of sight tells nothing of them — nor later, when they are in sight again
+  const d = made(seenFights), late = createTraces();
+  d.model.survey.levelOf = () => 2;
+  assert.deepEqual(readFacts(d.fs, d.model, { fought: late }).traces, []);
+  d.model.survey.levelOf = sight;
+  assert.deepEqual(readFacts(d.fs, d.model, { fought: late }).traces, []);
+  // the viewer's own march: the record of its arrival turn at its destination is in the page's own list — the tile
+  // its host fought on is the viewer's own, in a Province the viewer sees no tile of; another's fight there is not told
+  const listed = [{ entry: { host: '77' }, env: { inputs: { p: 3, q: 0, bell: FOUGHT, arrivals: [came(77n, 12, { faction: 0 }), came('90', 40)] } }, dest: { p: 3, q: 0, tile: 12 } }];
+  const own = made({}, { list: listed });
+  assert.deepEqual(readFacts(own.fs, own.model, { fought: createTraces() }).traces, [{ p: 3, q: 0, tile: 12, bell: FOUGHT, age: 0, own: true }]);
+  assert.deepEqual(castOf(readFacts(own.fs, own.model, { fought: createTraces() })).filter(x => x.kind === 'trace').map(x => [x.id, x.own]), [['trace:3,0,12', true]]);
+  // (a list read for another world than the Provinces are of is not read)
+  const other = made({}, { list: listed });
+  other.fs.marchesRead = { world: 'B' };
+  assert.deepEqual(readFacts(other.fs, other.model, { fought: createTraces() }).traces, []);
+  // the village of the viewer's own that was attacked: its tile is the viewer's own, whoever came
+  const raided = made({ '2,0': [came('71', 7, { fate: 3, troopsAfter: 100000 })] });
+  raided.fs.holdings = [{ p: 7, q: 7, site: 0 }, { p: 2, q: 0, site: 3, tile: 7 }];
+  assert.deepEqual(readFacts(raided.fs, raided.model, { fought: createTraces() }).traces, [{ p: 2, q: 0, tile: 7, bell: FOUGHT, age: 0, own: true }]);
+  // a trace is counted by the chain's turns: of a record that does not say when it was decided, from the earliest
+  // turn the season's figures allow — new in that turn, a turn older with each turn, gone after the third
+  const e = made(seenFights), kept = createTraces();
+  const agesAt = bell => { e.clock.now = bell * BELL_SECS + 150; return readFacts(e.fs, e.model, { fought: kept }).traces.map(t => t.age); };
+  assert.deepEqual([agesAt(BELL), agesAt(BELL + 1), agesAt(BELL + 2), agesAt(BELL + 3)], [[0, 0], [1, 1], [2, 2], []]);
+  // …and of a record that says when — the moment its resolve wrote —, from THAT turn: a clash of four turns ago that
+  // was decided late, in this very turn, is new now (by the earliest turn it would be in its last turn)
+  const tardy = made({});
+  tardy.fs.provinces.get('2,0').province.resolveSummary = { bell: FOUGHT - 2, engagements: 1 };
+  tardy.model.clashOf = (p, q) => (p === 2 && q === 0 ? { p, q, bell: FOUGHT - 2, resolvedTs: BELL * BELL_SECS + 40, arrivals: [came('71', 20)] } : null);
+  const late2 = createTraces();
+  assert.deepEqual(readFacts(tardy.fs, tardy.model, { fought: late2 }).traces, [{ p: 2, q: 0, tile: 20, bell: FOUGHT - 2, age: 0, own: false }]);
+  tardy.clock.now = (BELL + 2) * BELL_SECS + 150;
+  assert.deepEqual(readFacts(tardy.fs, tardy.model, { fought: late2 }).traces.map(t => t.age), [2]);
+  tardy.clock.now = (BELL + 3) * BELL_SECS + 150;
+  assert.deepEqual(readFacts(tardy.fs, tardy.model, { fought: late2 }).traces, []);
+});
+
+test('a trace is painted on the ground of its tile: two crossed blades, pale under ink — the viewer\'s own fight in gold over ink —, paler with each turn of its age; at the middle distance over the tile\'s middle, each blade with its guard; on the world chart a small cross beside where a pennon stands', () => {
+  const trace = (tile, more = {}) => ({ id: `trace:2,0,${tile}`, kind: 'trace', own: false, faction: null, place: AT(tile), bell: FOUGHT, age: 0, ...more });
+  const paint = (cast, lod, zoom, opts = {}) => { const g = recorder(), drawn = []; const n = paintAfar(g, { zoom, lod, still: true }, cast, { drawn, ...opts }); return { g, drawn, n }; };
+  const HALO = 'rgba(250,246,232,.8)', INK = 'rgba(20,14,6,.92)';
+  // (the sizes, screen px, written out here: half-size, how far over the tile's middle, how far left of it; the widths of the halo, the ink, the ink under gold, the gold)
+  for (const [lod, zoom, r, up, left, w] of [['province', 0.42, 8, 8, 0, { halo: 5, ink: 2, under: 3.2, gold: 1.5 }], ['province', 0.31, 8, 8, 0, { halo: 5, ink: 2, under: 3.2, gold: 1.5 }], ['world', 0.2, 4.4, 3, 6.5, { halo: 3.8, ink: 1.6, under: 2.6, gold: 1.2 }]]) {
+    const say = `${lod} at ${zoom}`, wide = lod === 'province', mid = placePoint(AT(20)), c = { x: mid.x - left / zoom, y: mid.y - up / zoom }, R = r / zoom, k = 0.74 * R;
+    // a blade from its hilt, low on side s, to its point, high on the other side; its guard across it, three tenths of the way up, six tenths of the half-size long
+    const blade = s => [{ x: c.x + s * k, y: c.y + k }, { x: c.x - s * k, y: c.y - k }];
+    const guard = s => { const [h, t] = blade(s), gx = h.x + (t.x - h.x) * 0.3, gy = h.y + (t.y - h.y) * 0.3, d = 0.3 * R * Math.SQRT1_2; return [{ x: gx + d, y: gy - s * d }, { x: gx - d, y: gy + s * d }]; };
+    const shape = wide ? [...blade(-1), ...guard(-1), ...blade(1), ...guard(1)] : [...blade(-1), ...blade(1)];
+    const round = pts => pts.map(p => [fix(p.x), fix(p.y)]);
+    // (the shape is what it is said to be: the blades cross at its middle, at right angles; a guard lies across its blade, its middle on it)
+    for (const s of [-1, 1]) {
+      const [h, t] = blade(s), [g0, g1] = guard(s), gm = { x: (g0.x + g1.x) / 2, y: (g0.y + g1.y) / 2 };
+      assert.ok(near({ x: (h.x + t.x) / 2, y: (h.y + t.y) / 2 }, c), `${say}: a blade's middle is the mark's`);
+      assert.ok(Math.abs((t.x - h.x) * (g1.x - g0.x) + (t.y - h.y) * (g1.y - g0.y)) < 1e-6, `${say}: the guard lies across its blade`);
+      assert.ok(Math.abs((gm.x - h.x) * (t.y - h.y) - (gm.y - h.y) * (t.x - h.x)) < 1e-6 && near({ x: h.x + (t.x - h.x) * 0.3, y: h.y + (t.y - h.y) * 0.3 }, gm), `${say}: its middle on the blade, three tenths up`);
+      assert.equal(fix(Math.hypot(g1.x - g0.x, g1.y - g0.y)), fix(0.6 * R));
+    }
+    const [b0, b1] = [blade(-1), blade(1)];
+    assert.ok(Math.abs((b0[1].x - b0[0].x) * (b1[1].x - b1[0].x) + (b0[1].y - b0[0].y) * (b1[1].y - b1[0].y)) < 1e-6, `${say}: the blades cross at right angles`);
+    // another's fight: pale, then ink — the same shape twice, round ends, no dash, nothing filled
+    const { g, drawn, n } = paint([trace(20)], lod, zoom);
+    assert.equal(n, 1, say);
+    assert.deepEqual(drawn.map(d => ({ ...d, x: fix(d.x), y: fix(d.y), r: fix(d.r) })), [{ id: 'trace:2,0,20', part: 'far:trace', x: fix(c.x), y: fix(c.y), r: fix(R), age: 0, own: false, bell: FOUGHT }], say);
+    assert.deepEqual(strokes(g, zoom), [{ colour: HALO, width: w.halo, dashed: false }, { colour: INK, width: w.ink, dashed: false }], say);
+    const inked = g.calls.map((call, i) => [call, i]).filter(([call]) => call.op === 'stroke');
+    for (const [call, i] of inked) {
+      assert.deepEqual(round(pathOf(g, i)), round(shape), `${say}: the path of a stroke`);
+      assert.deepEqual([call.cap, call.alpha], ['round', 1], say);
+    }
+    assert.equal(g.calls.filter(call => call.op === 'fill' || call.op === 'fillRect' || call.op === 'fillText' || call.op === 'arc').length, 0, `${say}: lines alone`);
+    assert.equal(g.depth(), 0, 'every save is given back');
+    // the viewer's own: pale, a wider ink, the viewer's gold over it
+    const mine2 = paint([trace(20, { own: true })], lod, zoom);
+    assert.deepEqual(strokes(mine2.g, zoom), [{ colour: HALO, width: w.halo, dashed: false }, { colour: INK, width: w.under, dashed: false }, { colour: YOURS.gold, width: w.gold, dashed: false }], say);
+    assert.deepEqual(mine2.drawn.map(d => d.own), [true]);
+    for (const [, i] of mine2.g.calls.map((call, j) => [call, j]).filter(([call]) => call.op === 'stroke')) assert.deepEqual(round(pathOf(mine2.g, i)), round(shape));
+    // paler with each turn of its age — and no paler than in its third turn, whatever the age said
+    for (const [age, alpha] of [[0, 1], [1, 0.8], [2, 0.6], [3, 0.6], [9, 0.6]]) {
+      const old = paint([trace(20, { age, own: true })], lod, zoom);
+      assert.deepEqual(old.g.calls.filter(call => call.op === 'stroke').map(call => fix(call.alpha)), [alpha, alpha, alpha], `${say}, age ${age}`);
+      assert.deepEqual(old.drawn.map(d => d.age), [age]);
+    }
+    // (an age that is no number of turns — an actor made by hand —: drawn as new, and said as new)
+    for (const age of [undefined, null, -1, 0.5, 'old']) { const odd = paint([trace(20, { age })], lod, zoom); assert.deepEqual([odd.g.calls.filter(call => call.op === 'stroke').map(call => call.alpha), odd.drawn.map(d => d.age)], [[1, 1], [0]], `${say}, age ${age}`); }
+    // what is painted after an old trace is not paler for it: the opacity is given back
+    const seal = { id: 'seal:77', kind: 'seal', own: false, faction: 2, place: AT(30), troops: 900, arriveBell: BELL + 3, due: false };
+    const both = paint([trace(20, { age: 2 }), seal], lod, zoom);
+    assert.deepEqual(both.drawn.map(d => d.part), ['far:trace', 'far:seal'], `${say}: the trace lies under a departure's mark`);
+    const after = both.g.calls.slice(both.g.calls.map(call => call.op).lastIndexOf('stroke') + 1).filter(call => call.op === 'fill' || call.op === 'stroke');
+    assert.ok(after.length > 0 && after.every(call => call.alpha === 1), `${say}: the mark after it is whole`);
+    // each trace on its own tile: two tiles, two marks, each over its own middle
+    const two = paint([trace(20), trace(31, { own: true })], lod, zoom), m31 = placePoint(AT(31));
+    assert.deepEqual(two.drawn.map(d => [d.id, fix(d.x), fix(d.y)]), [['trace:2,0,20', fix(c.x), fix(c.y)], ['trace:2,0,31', fix(m31.x - left / zoom), fix(m31.y - up / zoom)]]);
+    assert.equal(two.n, 2);
+  }
+  // the sizes are the painter's own table (screen px, at both distances)
+  assert.deepEqual([TRACE.r, TRACE.rWorld, TRACE.up, TRACE.upWorld, TRACE.leftWorld, [...TRACE.halo], [...TRACE.ink], [...TRACE.under], [...TRACE.gold], [...TRACE.fade]], [8, 4.4, 8, 3, 6.5, [5, 3.8], [2, 1.6], [3.2, 2.6], [1.5, 1.2], [1, 0.8, 0.6]]);
+  // among the far marks of one picture a trace lies on the ground under the departures and the opened seals, over
+  // the viewer's own road
+  const road = { id: 'march:52', kind: 'march', own: true, faction: 0, unit: 0, troops: 300, lead: false, hexes: ROAD, share: 0.4, departBell: BELL - 1, arriveBell: BELL + 1 };
+  const landed = { id: 'landed:78', kind: 'landed', own: false, faction: 2, place: AT(31), troops: 400, arriveBell: BELL - 1, earliest: BELL + 1, share: 0.5 };
+  assert.deepEqual(paint([landed, trace(20), road], 'province', 0.42).drawn.map(d => d.part), ['far:march', 'far:trace', 'far:landed']);
+  // a trace that cannot be drawn — an actor with no place, made by hand — is left out and told of; the marks after it are drawn
+  const told = [];
+  let slip = null;
+  assert.doesNotThrow(() => { slip = paint([{ id: 'trace:x', kind: 'trace', own: false, age: 0 }, trace(20)], 'province', 0.42, { warn: e => told.push(e) }); }, 'the slip is not thrown on');
+  assert.deepEqual([slip.drawn.map(d => d.id), told.length, slip.g.depth()], [['trace:2,0,20'], 1, 0]);
+  assert.doesNotThrow(() => paint([{ id: 'trace:x', kind: 'trace' }, trace(20)], 'province', 0.42, { warn: () => { throw new Error('the note itself fails'); } }));
+  // no trace in the cast: nothing of one is painted
+  assert.deepEqual(paint([], 'province', 0.42).g.calls, []);
 });

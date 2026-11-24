@@ -50,6 +50,14 @@
 //   the world chart       the same hosts as small pennons (no number; none for one that is forming)
 // A host is in the cast only if it is the viewer's own or stands on a tile the viewer sees (living/actors.mjs): no
 // flag here is made of a count.
+//
+// The traces of battles (2026-11-24: until then a fight that was decided left nothing on the far views — the map's
+// own mark there is one disc at a Province's middle while a clash is due in it, whichever tile it is on):
+//   at both               on the tile a fight was decided on, two crossed blades in ink on the ground — the viewer's
+//                         own fight in gold over ink —, paler with each turn since, gone after three (on the world
+//                         chart a small cross, beside where a pennon stands). Which tiles, whose to see and for how
+//                         long is the memory's to say (living/traces.mjs): a tile the viewer saw when the page
+//                         first held the clash's record, or the viewer's own fight. Nothing of who fought is drawn.
 import { RADIUS, project } from '../../map.mjs';
 import { FACTION_COLORS } from '../fi18n.mjs';
 import { smoothPath, tracePath } from '../fx/draw.mjs';
@@ -76,6 +84,18 @@ export const MARCH_AFAR = Object.freeze({ head: 9, headWorld: 6.5, end: 6.5, end
  * a departure's point there, and the opened seal of a host that has arrived (its radius at the middle distance).
  */
 export const AFAR = Object.freeze({ cart: 30, badge: 9, forge: 4.2, bead: 3.4, seal: 3, landed: 6 });
+/**
+ * A battle's trace from afar, screen px: its half-size at the middle distance (`r`) and on the world chart
+ * (`rWorld`); how far over its tile's middle it lies (`up`, `upWorld`: a host's flag hangs under the middle) and how
+ * far to the left of it on the world chart (`leftWorld`: a pennon's pole stands on the middle); the widths of its
+ * strokes — the pale halo, the ink, the ink under the viewer's own gold, that gold — at the two distances; and how
+ * it pales with each turn of its age (`fade`: the first turn, the second, the third).
+ * (The first numbers — half-size 7, the third turn at 0.46 of the first — were seen on the sample world's page: in
+ * its third turn the viewer's own trace was all but lost on brown land beside its village's ring. Hence these.)
+ */
+export const TRACE = Object.freeze({ r: 8, rWorld: 4.4, up: 8, upWorld: 3, leftWorld: 6.5,
+  halo: Object.freeze([5, 3.8]), ink: Object.freeze([2, 1.6]), under: Object.freeze([3.2, 2.6]), gold: Object.freeze([1.5, 1.2]), fade: Object.freeze([1, 0.8, 0.6]) });
+const TRACE_HALO = 'rgba(250,246,232,.8)', TRACE_INK = 'rgba(20,14,6,.92)';
 
 /** A caravan's road and where its cart is, world px: `{pts, at}` (the tiles' middles: from afar a village's gate is the village). */
 const roadOf = a => { const pts = routePoints(a.hexes); return { pts, at: pointOn(pts, a) }; };
@@ -236,6 +256,40 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
 
   // (No pennon with a count of hosts stands in a province: living/facts.mjs says why. The armies from afar are the
   // hosts of the cast, each on its own tile: `paintFarFlags`, below.)
+
+  // ---- where a fight was decided (living/traces.mjs): two crossed blades on its tile, on the ground — pale under
+  // ink, the viewer's own fight in gold over ink —, paler with each turn of its age. At the middle distance each
+  // blade has its guard; on the world chart it is a small cross beside where a pennon stands
+  // (a trace that cannot be drawn is left out and told of — `warn` —: the marks after it are drawn all the same)
+  for (const a of cast) {
+    if (a.kind !== 'trace') continue;
+    try {
+      const p = placePoint(a.place);
+      if (!p) continue;
+      const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;
+      const age = Number.isInteger(a.age) && a.age > 0 ? a.age : 0;
+      const blades = () => {
+        ctx.beginPath();
+        for (const s of [-1, 1]) {
+          // a blade from its hilt (low, on side s) to its point (high, on the other side); its guard across it, a
+          // third of the way up
+          const hx = x + s * r * 0.74, hy = y + r * 0.74, tx = x - s * r * 0.74, ty = y - r * 0.74;
+          ctx.moveTo(hx, hy); ctx.lineTo(tx, ty);
+          if (mid) { const gx = hx + (tx - hx) * 0.3, gy = hy + (ty - hy) * 0.3, nx = -Math.SQRT1_2 * r * 0.3, ny = s * Math.SQRT1_2 * r * 0.3; ctx.moveTo(gx - nx, gy - ny); ctx.lineTo(gx + nx, gy + ny); }
+        }
+      };
+      ctx.save();
+      try {
+        ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash?.([]);
+        blades(); ctx.strokeStyle = TRACE_HALO; ctx.lineWidth = TRACE.halo[i] * px; ctx.stroke();
+        blades(); ctx.strokeStyle = TRACE_INK; ctx.lineWidth = (a.own ? TRACE.under[i] : TRACE.ink[i]) * px; ctx.stroke();
+        if (a.own) { blades(); ctx.strokeStyle = YOURS.gold; ctx.lineWidth = TRACE.gold[i] * px; ctx.stroke(); }
+      } finally { ctx.restore(); }
+      drawn?.push({ id: a.id, part: 'far:trace', x, y, r, age, own: !!a.own, bell: a.bell });
+      n++;
+    } catch (e) { note(e); }
+  }
 
   // ---- another nation's departure: the page's "departed" badge where it left (a point on the world chart)
   for (const a of cast) {

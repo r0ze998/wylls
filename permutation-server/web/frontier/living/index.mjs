@@ -51,7 +51,7 @@ import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
 import { paintAfar, paintBorders, paintFarFlags, paintFarWords } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
-import { markFound, readFacts, tierBaseOf, turnNow } from './facts.mjs';
+import { marchRecords, markFound, readFacts, tierBaseOf, turnNow } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
@@ -59,6 +59,7 @@ import { mountLight } from './light.mjs';
 import { LEDGER, OPENING, ledgerBase, ledgerWords, makerSpot, playArrival, playLedger, playOpening, playRaised, playTraining } from './moments.mjs';
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
+import { createTraces } from './traces.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setPatchHaze } from './detail/ground.mjs';
 import { TOWN_DETAIL, TOWN_DETAIL_PLAIN } from './detail/town.mjs';
 import { RELIEF_DETAIL } from './detail/relief.mjs';
@@ -307,6 +308,10 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // (the viewer's own march whose seal the board has just found open: the page's own stage breaks the seal there —
   // fx/stage.mjs `board:arrival` — and the camera eases to it; kept here in the record of moments)
   const offArrival = busOn('board:arrival', a => { note({ kind: 'opened', host: String(a?.host ?? ''), p: a?.p, q: a?.q, tile: a?.tile, by: 'page' }); });
+  // (where a fight was decided: the page's memory of the clashes it has learned of — living/traces.mjs. It is shown
+  // the page's records with every making of the cast, near or far, and judges each clash once; the far views mark
+  // its traces. Kept for as long as the living map is on this page, and of one world)
+  const fought = createTraces();
   /** The holder the map's own far colours show for Province (p, q) where the map keeps one of its own (the keeps' book: map/keeps.mjs farHolder), else null — as map/fmap.mjs asks it. */
   const shownHolder = (p, q) => { const ks = map.keeps, k = `${p},${q}`; return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };
   const refresh = () => {
@@ -320,7 +325,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     try {
       // (`tokens`: the hosts the map shows now, for a threat at the gates — only while the near view draws them:
       // from afar the map makes no tokens, and the last ones it made are not looked at)
-      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near });
+      const facts = readFacts(fs, model, { oreAt: (p, q, tile) => map.art?.oreAround?.(p, q, tile)?.total ?? null, tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });
       cast = facts ? castOf(facts) : [];
       walked = new Set(cast.filter(a => a.kind === 'cart').map(a => a.id.slice('cart:'.length)));
       if (facts) { remember(facts); trainings(facts); arrivals(facts); completions(facts); departures(facts); openings(facts); }
@@ -585,7 +590,20 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   const tock = globalThis.setInterval?.(() => { if (!hidden() && drawn.some(d => d.part === 'tag')) map.tick?.(); }, 1000) ?? null;
   // (the Province records the page holds are looked at once a second, drawn or not, the page hidden or not: the
   // moment a record is first found is what its age is counted from — living/facts.mjs markFound)
-  const foundTick = globalThis.setInterval?.(() => { try { markFound(fs); } catch (e) { warn(e); } }, 1000) ?? null;
+  // (with the same look the records of the viewer's own marches are put away for the memory of fights: the page
+  // lists a march only until it is settled, and the record of its arrival turn may come and go while nothing is
+  // drawn — living/traces.mjs `keep`; it is judged by the next making of the cast)
+  // (and a trace pales by the turn and is gone after its turns: while one is on the picture, the map is asked for a
+  // picture once when the turn has changed since the last look — from afar nothing else need ask for one)
+  let traceBell = null;
+  const foundTick = globalThis.setInterval?.(() => {
+    try { markFound(fs); } catch (e) { warn(e); }
+    try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }
+    try {
+      if (!drawn.some(d => d.part === 'far:trace')) traceBell = null;
+      else if (!hidden()) { const b = turnNow(fs)?.bell ?? null; if (traceBell !== null && b !== null && b !== traceBell) map.tick?.(); if (b !== null) traceBell = b; }
+    } catch (e) { warn(e); }
+  }, 1000) ?? null;
 
   // ---- the light on the table: the time left in the turn (living/light.mjs; a proposal: `?light=0` leaves it out)
   let lightOn = true;
@@ -785,8 +803,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
      * until its turn is decided: the whole ring, on the ground) | 'threat' | 'road' | 'tag'; from afar: 'far:cart' |
      * 'far:build' | 'far:forge' | 'far:seal' | 'far:landed' | 'far:march' (the viewer's own march: its road and its
      * arrowhead) | 'far:host' (the hosts of one nation on one tile: `form` 'flag' at the middle distance, 'pennon'
-     * on the world chart; `hosts`: the actors it stands for) | 'far:tag' (the line of the viewer's own march). A
-     * 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
+     * on the world chart; `hosts`: the actors it stands for) | 'far:tag' (the line of the viewer's own march) |
+     * 'far:border' (a nation's border by its stances) | 'far:trace' (the tile a fight was decided on: `age` in
+     * turns, `own`). A 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
      */
     drawn: () => drawn.map(d => ({ ...d })),
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */

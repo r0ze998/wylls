@@ -831,6 +831,9 @@ const OTHERS = [
   { id: 'host:78', kind: 'host', own: true, faction: 0, place: PLACE, unit: 0, troops: 300, stamina: 120, ready: true, home: false, garrison: false, forming: false, order: 0 },
   // (a nation's border by its stances — 2026-11-24: a line on the far views' ground; the tile view draws nothing of it)
   { id: 'border:2', kind: 'border', own: false, faction: 2, theirs: 0, ours: 1, land: ['1,0'] },
+  // (the tile a fight was decided on — 2026-11-24: crossed blades on the far views' ground, the viewer's own in gold;
+  // the tile view draws nothing of it)
+  { id: 'trace:0,0,0', kind: 'trace', own: true, faction: null, place: PLACE, bell: 44, age: 0 },
 ];
 
 test('of the kinds of actor the cast is made of, only the viewer\'s own host that waits has the ring of a wait: it lies on the ground; among the figures nothing of it is painted, and another nation\'s rings there are in that nation\'s colour', () => {

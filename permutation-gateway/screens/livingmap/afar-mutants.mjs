@@ -8,10 +8,13 @@
 // are worded for lines that were rewritten —, and those the implementer wrote for the lines of the mending; and, for
 // the second step (the nations' borders by their stances), the implementer's own for its lines. A second independent
 // check (2026-11-24, of the mending and of the borders) brought 31 more, 15 of which passed every test then: they are
-// here too (R), with the implementer's for the lines of that second mending (W, V). Five test files hold these parts:
+// here too (R), with the implementer's for the lines of that second mending (W, V), and those of the re-check of that
+// mending (T, X). For the third step (the traces of battles: living/traces.mjs and what hands it the page's records,
+// makes its actors, paints them and keeps it on the page) the implementer's own (K). Six test files hold these parts:
 //   web-frontier-living-actors.test.mjs          the cast (in the key-free CI job): "cast"
 //   web-frontier-living-farflags.test.mjs        which hosts make a flag, their order, their rows (in that job): "flags"
 //   web-frontier-living-borders.test.mjs         which borders the records give, their lines, a land's outline (in that job): "borders"
+//   web-frontier-living-traces.test.mjs          where a fight was decided: which tiles, whose to see, how long; its actor (in that job): "traces"
 //   web-frontier-living-afar.test.mjs            the far painters and the hosts the page's records give (it loads the
 //                                                page's modules, and is outside that job): "afar"
 //   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, run on a map made for the test (outside too): "board"
@@ -37,8 +40,8 @@
 // words choose no rewrite.
 import { runner } from './mutant-runner.mjs';
 
-const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
-const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs';
+const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['traces', 'permutation-gateway/test/web-frontier-living-traces.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
+const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs', TR = 'living/traces.mjs';
 
 // (texts more than one rewrite replaces)
 const SIGHT = 'if (sight(pv.p, pv.q, h.tile) < 3) return;', AGE = 'if (old(env)) continue;', OLD = 'const old = env => bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE;';
@@ -58,7 +61,7 @@ const FLAGGED = "const flagged = flags ? new Set(farFlags(cast).filter(f => mid 
 const ROAD_OF = "if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;", RIM = 'if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);';
 const GATE = "if (lod === 'tile' || !farWordsNow()) return;", NOW_ON = 'const farWordsNow = () => !!map.stage && !map.openHold && !map.piece;';
 const FAR_PASS = 'const farPass = mapped ?? map.labelPass?.(z, true) ?? null;', LAY = 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });';
-const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near });';
+const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought });';
 const BORDERS_ON = "if (bordersHow !== '0' && lens === 'realm') { try { paintBorders(", HOW = "how: bordersHow === 'one' || bordersHow === 'two' ? bordersHow : '', drawn, warn });";
 // (the three lines of living/index.mjs that paint a far picture's ground: the borders, a note, the other marks)
 const BORDER_LINE = `    ${BORDERS_ON}ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, ${HOW} } catch (e) { warn(e); } }`;
@@ -67,7 +70,17 @@ const AFAR_LINE = '    try { n = paintAfar(ctx, st, cast, { marks, faction: Numb
 const TOOTH_H = 'const h = line.out ? Math.min(BORDER.tooth * px, deep) : BORDER.tooth * px;', TEETH = 'for (const tooth of teethOf(on, { per: teeth.per, every: teeth.every, h, out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })) { const [f0, tip, f1] = tooth.map(onBoard);';
 const ONE_LINE = "if (how === 'one' || !fit) return [{ ...(border.ours < border.theirs ? ours : theirs), of: 'one', inset: BORDER.one }];";
 const QUIET = "if (how !== 'two' && border.theirs === STANCE.pass && border.ours === STANCE.pass) return";
-const STEP = 'if (w - castAt < CAST_EVERY_MS && near === castNear) return;', FOUND = 'const foundTick = globalThis.setInterval?.(() => { try { markFound(fs); } catch (e) { warn(e); } }, 1000) ?? null;';
+const STEP = 'if (w - castAt < CAST_EVERY_MS && near === castNear) return;', FOUND = '    try { markFound(fs); } catch (e) { warn(e); }\n';
+// (the third step: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more than one rewrite replaces)
+const FOUGHT = '(a.fate === DESTROYED ? !(said && came < HALF) : said && left < came)', JUDGE = 'if (mine || level >= 3) tiles.push({ tile: t.tile, own: mine });';
+const WANTED = 'wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q));', GONE = 'const gone = T => bell > earliest(T) + turns - 1 + LATE_TURNS || bell < T;';
+const SHOWN = 'if (bell > c.from + turns - 1 || bell < c.bell) { if (gone(c.bell)) judged.delete(key); continue; }', MOMENT = 'd = s > 0 ? turnOf?.(s) ?? null : null;';
+const FROM_OF = 'return int(d) && d > T ? d : T + DECIDED_AFTER;', LANDS = 'for (const [k, at] of ownLand) if (bell - at > turns + DECIDED_AFTER || bell < at) ownLand.delete(k);';
+const TRACE_AT = 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;';
+const FADE = 'ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];', GOLD = 'if (a.own) { blades(); ctx.strokeStyle = YOURS.gold;', GUARD = 'if (mid) { const gx = hx + (tx - hx) * 0.3,';
+const TURNED = 'if (traceBell !== null && b !== null && b !== traceBell) map.tick?.();', NO_TRACE = "if (!drawn.some(d => d.part === 'far:trace')) traceBell = null;";
+const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : true)";
+const TRACE_ACTOR = "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,";
 
 // [the number (the check's own for its 40: F, A, P, I; M for the implementer's first 50; N for the mending's), the
 //  module of web/frontier, what the wrong program does, the exact text it replaces, the replacement]
@@ -209,7 +222,7 @@ const LIST = [
   // ---------------------------------------------------------------- living/index.mjs: the page's calls
   ['I01', IX, 'the far step always makes a label pass of its own (the map\'s pass of this picture, with the map\'s own words in it, is not used)', FAR_PASS, 'const farPass = map.labelPass?.(z, true) ?? null;'],
   ['I02', IX, 'a pass the far step made itself is left as "the frame\'s pass" for the next picture', `      ${FAR_PASS}\n      framePass = null;\n      paintFarFlags(`, `      ${FAR_PASS}\n      paintFarFlags(`],
-  ['I03', IX, 'the map\'s last tokens are handed to the facts from afar too (a host the map "shows" by tokens of some time ago loses its opened seal)', TOKENS, 'tokens: map.art?.tokens ?? null, warn, holderOf: shownHolder, far: !near });'],
+  ['I03', IX, 'the map\'s last tokens are handed to the facts from afar too (a host the map "shows" by tokens of some time ago loses its opened seal)', TOKENS, 'tokens: map.art?.tokens ?? null, warn, holderOf: shownHolder, far: !near, fought });'],
   ['I04', IX, 'a pass the map made at ANOTHER zoom is used for the far words', 'const mapped = framePass && framePass.z === z ? framePass.pass : null;', 'const mapped = framePass ? framePass.pass : null;'],
   ['I05', IX, 'the far step\'s own pass is made without the screen (no bounds, none of the page\'s own things over the map)', `${FAR_PASS}\n      framePass = null;\n      paintFarFlags(`, 'const farPass = mapped ?? map.labelPass?.(z, false) ?? null;\n      framePass = null;\n      paintFarFlags('],
   ['I07', IX, 'the far step asks for no frames for the viewer\'s own march (only carts move from afar)', "drawn.some(d => d.part === 'far:cart' || d.part === 'far:march')", "drawn.some(d => d.part === 'far:cart')"],
@@ -225,9 +238,9 @@ const LIST = [
   ['M10', IX, 'the far step is never called', 'finally { try { paintFarOver(v, size, lod); } catch (e) { warn(e); } }', 'finally { }'],
   ['N46', IX, 'the far ground is told that no flags are laid: a host with a flag has its opened seal beside it', 'drawn, flags: farWordsNow(), warn });', 'drawn, flags: false, warn });'],
   ['N47', IX, 'the far ground is told that flags are laid when they are not (a set piece on the stage): a host has neither flag nor opened seal', 'drawn, flags: farWordsNow(), warn });', 'drawn, flags: true, warn });'],
-  ['N48', IX, 'a slip in the facts\' list of hosts is not handed to the page\'s own note', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, holderOf: shownHolder, far: !near });'],
+  ['N48', IX, 'a slip in the facts\' list of hosts is not handed to the page\'s own note', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, holderOf: shownHolder, far: !near, fought });'],
   ['N49', IX, 'the cast is kept across the step between the tile view and a far one (a fifth of a second: an opened seal beside the map\'s own token)', STEP, 'if (w - castAt < CAST_EVERY_MS) return;'],
-  ['N50', IX, 'the page takes no look at its records once a second: a record read while nothing is drawn is counted from the next picture', FOUND, 'const foundTick = null;'],
+  ['N50', IX, 'the page takes no look at its records once a second: a record read while nothing is drawn is counted from the next picture', FOUND, ''],
   ['N51', IX, 'taken off, the living map\'s once-a-second look at the records goes on', '      if (foundTick) globalThis.clearInterval?.(foundTick);\n', ''],
   ['N52', IX, 'the cast is made again with every picture (never kept a fifth of a second)', STEP, 'if (false) return;'],
   // ================================================================ the second step: the nations' borders by their stances
@@ -286,9 +299,9 @@ const LIST = [
   ['G09', IX, 'with no word of what the map is asked to show, no border is drawn', "const lens = model?.lens ?? 'realm';", "const lens = model?.lens ?? 'none';"],
   ['G10', IX, 'the map\'s keeps are asked for a holder though they are off', 'return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };', 'return ks?.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };'],
   ['G11', IX, 'the map\'s keeps are asked for the holder of a Province their book does not hold', 'return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };', 'return ks?.on ? ks.farHolder?.(k) ?? null : null; };'],
-  ['G12', IX, 'the facts are not handed the holder the map shows', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, far: !near });'],
-  ['G13', IX, 'the cast made for a tile picture has the borders too (the tile view\'s painters are handed actors that are of no tile)', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: true });'],
-  ['G14', IX, 'the cast made for a far picture has no border', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: near });'],
+  ['G12', IX, 'the facts are not handed the holder the map shows', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, far: !near, fought });'],
+  ['G13', IX, 'the cast made for a tile picture has the borders too (the tile view\'s painters are handed actors that are of no tile)', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: true, fought });'],
+  ['G14', IX, 'the cast made for a far picture has no border', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: near, fought });'],
   ['G03', IX, '`?borders=one` draws the usual lines all the same', HOW, "how: bordersHow === 'two' ? bordersHow : '', drawn, warn });"],
   ['G04', IX, 'the single line is drawn whatever the address says', HOW, "how: 'one', drawn, warn });"],
   ['G15', IX, '`?borders=two` draws the usual lines all the same (one dotted line where each lets the other pass)', HOW, "how: bordersHow === 'one' ? bordersHow : '', drawn, warn });"],
@@ -324,7 +337,7 @@ const LIST = [
   ['R24', BO, 'a Province\'s outline is kept by its p alone: every Province of one p has the outline of the first one asked', 'const k = `${p},${q}`;\n  let rim = RIMS.get(k);', 'const k = `${p}`;\n  let rim = RIMS.get(k);'],
   ['R30', BO, 'a Province two overviews both list is twice in its nation\'s land (the actor says one Province more than there is)', 'if (!lands.has(c)) lands.set(c, new Set());\n    lands.get(c).add(`${r.p},${r.q}`);', 'if (!lands.has(c)) lands.set(c, []);\n    lands.get(c).push(`${r.p},${r.q}`);'],
   ['R25', IX, 'the borders are painted AFTER the picture\'s other ground marks: their pale halos lie over the viewer\'s own road, the carts, the seals', [BORDER_LINE, FLAGS_NOTE, AFAR_LINE].join('\n'), [FLAGS_NOTE, AFAR_LINE, BORDER_LINE].join('\n')],
-  ['R26', IX, 'the once-a-second look at the records is not taken while the page is hidden: a record read then is counted from when the page is shown again', 'try { markFound(fs); } catch (e) { warn(e); } }, 1000) ?? null;', 'try { if (!hidden()) markFound(fs); } catch (e) { warn(e); } }, 1000) ?? null;'],
+  ['R26', IX, 'the once-a-second look at the records is not taken while the page is hidden: a record read then is counted from when the page is shown again', FOUND, '    try { if (!hidden()) markFound(fs); } catch (e) { warn(e); }\n'],
   ['R27', IX, 'the border painter is handed zoom 1: at 0.4 the lines are 0.6 px wide and 1 px from the rim (all but gone)', '{ try { paintBorders(ctx, st, cast, {', '{ try { paintBorders(ctx, { ...st, zoom: 1 }, cast, {'],
   ['R28', IX, 'while a set piece has the stage the flags ARE laid though the ground was told they are not: a host has its flag and its opened seal', GATE, "if (lod === 'tile' || !map.stage || map.openHold) return;"],
   ['R29', IX, 'the borders go while the opening holds the board or a set piece has the stage (they are lines on the ground, not words)', BORDERS_ON, "if (bordersHow !== '0' && farWordsNow() && lens === 'realm') { try { paintBorders("],
@@ -385,6 +398,129 @@ const LIST = [
   ['X08', BO, 'a side carries as many teeth as asked for however narrow each would be', 'const count = per > 1 && len / per < foot ? 1 : per;', 'const count = per;'],
   ['X09', AF, 'the painter does not ask for short sides to be left without teeth', 'out: line.out, short: RADIUS / 2, foot: BORDER.foot * px })', 'out: line.out, foot: BORDER.foot * px })'],
   ['X10', AF, 'the painter asks for a least foot in plane px, not screen px: at the middle distance every side has one tooth', 'short: RADIUS / 2, foot: BORDER.foot * px })', 'short: RADIUS / 2, foot: BORDER.foot })'],
+  // ---------------------------------------------------------------- the third step: where a fight was decided (the implementer's)
+  // living/traces.mjs — which tiles of a clash record are a trace
+  ['K01', TR, 'a clash counts as decided by the fate of an arrival that is not present', '(inputs?.arrivals ?? []).some(a => present(a) && int(a.fate) && a.fate > 0)', '(inputs?.arrivals ?? []).some(a => int(a?.fate) && a.fate > 0)'],
+  ['K02', TR, 'an arrival that is not present (broken before it set out) is read: a trace where nobody came', 'if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;', 'if (!a || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;'],
+  ['K03', TR, 'a tile number one past the Province\'s last is a tile: its trace lies on the Province\'s middle', 'if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile >= TILES) continue;', 'if (!present(a) || !int(a.tile) || a.tile < 0 || a.tile > TILES) continue;'],
+  ['K04', TR, 'a fate alone makes a trace (the plan before the rules were read): a host sent home without a fight leaves one', FOUGHT, '(a.fate >= 3 || (said && left < came))'],
+  ['K05', TR, 'an arrival that lost nothing fought', FOUGHT, '(a.fate === DESTROYED ? !(said && came < HALF) : said && left <= came)'],
+  ['K06', TR, 'a host that came with less than half a troop and was broken by the rules fought', FOUGHT, '(a.fate === DESTROYED ? true : said && left < came)'],
+  ['K07', TR, 'a host that came with exactly half a troop did not fight', FOUGHT, '(a.fate === DESTROYED ? !(said && came <= HALF) : said && left < came)'],
+  ['K08', TR, 'an arrival with no fate yet whose troops read lower is a trace: a fight is told before it is decided', `if (int(a.fate) && a.fate > 0 && ${FOUGHT}) t.fought = true;`, `if (${FOUGHT}) t.fought = true;`],
+  ['K09', TR, 'the tiles of a clash are told in the record\'s order', '.map(t => ({ tile: t.tile, hosts: t.hosts })).sort((x, y) => x.tile - y.tile);', '.map(t => ({ tile: t.tile, hosts: t.hosts }));'],
+  ['K10', TR, 'a host\'s number is kept as the record writes it (a BigInt in a decoded record): the viewer\'s own host is never found among a tile\'s', 't.hosts.push(String(a.hostId));', 't.hosts.push(a.hostId);'],
+  // …whose it is to see
+  ['K11', TR, 'a tile the viewer has only surveyed (level 2) is in sight', JUDGE, 'if (mine || level >= 2) tiles.push({ tile: t.tile, own: mine });'],
+  ['K12', TR, 'the viewer\'s own fight is told only where its tile is in sight', JUDGE, 'if (level >= 3) tiles.push({ tile: t.tile, own: mine });'],
+  ['K13', TR, 'every tile of a clash is a trace: no sight is asked', JUDGE, 'tiles.push({ tile: t.tile, own: mine });'],
+  ['K14', TR, 'every trace is told as the viewer\'s own', JUDGE, 'if (mine || level >= 3) tiles.push({ tile: t.tile, own: true });'],
+  ['K15', TR, 'sight is asked of the Province, not of the tile', 'level = Number(sight(w.p, w.q, t.tile)) || 0;', 'level = Number(sight(w.p, w.q)) || 0;'],
+  ['K16', TR, 'a survey that fails shows everything', 'try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 0; }', 'try { level = Number(sight(w.p, w.q, t.tile)) || 0; } catch { level = 3; }'],
+  ['K17', TR, 'a clash is judged anew at every look: a tile that comes into sight later gets its trace', 'if (judged.has(key) || asked.has(key) || gone(sum.bell)) continue;', 'if (asked.has(key) || gone(sum.bell)) continue;'],
+  ['K18', TR, 'the record of a march of the viewer\'s own is judged anew at every look: a trace is lost when its tile goes out of sight', 'if (h.world !== world || judged.has(key) || gone(T)) continue;', 'if (h.world !== world || gone(T)) continue;'],
+  ['K19', TR, 'the viewer\'s own village\'s tile is not the viewer\'s own', ' || mineAt.has(`${w.p},${w.q},${t.tile}`);', ';'],
+  ['K20', TR, 'the viewer\'s own hosts are not remembered from look to look: a host that fell is in no list when its clash\'s record comes', 'for (const id of ownHosts ?? []) own(id);', 'ownEver.clear(); for (const id of ownHosts ?? []) own(id);'],
+  ['K21', TR, 'the host of a march the page lists is not the viewer\'s own unless another list has it', '        if (h.host !== null) own(h.host);\n', ''],
+  // …which records are read
+  ['K22', TR, 'a clash without an engagement is asked for', WANTED, 'wanted = (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q));'],
+  ['K23', TR, 'the clash of every Province the page holds is asked for, read by the viewer or not', WANTED, 'wanted = Number(sum.engagements) > 0;'],
+  ['K24', TR, 'the viewer\'s own land is not read unless a tile of it is in sight', WANTED, 'wanted = Number(sum.engagements) > 0 && !!reads(pv.p, pv.q);'],
+  ['K25', TR, 'a survey that fails reads every Province', 'try { wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q)); } catch { wanted = false; }', 'try { wanted = Number(sum.engagements) > 0 && (ownLand.has(`${pv.p},${pv.q}`) || !!reads(pv.p, pv.q)); } catch { wanted = true; }'],
+  ['K26', TR, 'a Province the viewer does not read is not judged at once: when it comes into sight its OLD clash is asked for and told', 'if (wanted) asked.set(key, w); else judged.set(key, { ...w, from: earliest(sum.bell), tiles: [] });', 'if (wanted) asked.set(key, w);'],
+  ['K27', TR, 'the record of another turn of the Province is taken for the clash that is waited for', '(int(inputs.bell) && inputs.bell !== w.bell) || ', ''],
+  ['K28', TR, 'a record that is not decided yet is judged: its clash leaves no trace when it is', 'if (!inputs || (int(inputs.bell) && inputs.bell !== w.bell) || !decided(inputs)) continue;', 'if (!inputs || (int(inputs.bell) && inputs.bell !== w.bell)) continue;'],
+  ['K29', TR, 'a record that never comes is waited for without end', 'if (gone(w.bell)) { asked.delete(key); continue; }', 'if (gone(w.bell)) continue;'],
+  ['K30', TR, 'Province records of another world are read', 'if (env.world !== world || !int(pv.p) || !int(pv.q)', 'if (!int(pv.p) || !int(pv.q)'],
+  ['K31', TR, 'the records of the viewer\'s own marches are read whatever world their list was read for', 'if (h.world !== world || judged.has(key) || gone(T)) continue;', 'if (judged.has(key) || gone(T)) continue;'],
+  ['K32', TR, 'another world\'s records do not empty the memory: the old world\'s traces lie on the new one', 'if (here !== world) { world = here; forget(); }', 'if (here !== world) { world = here; }'],
+  ['K33', TR, 'the memory is emptied whenever the page holds no Province for a moment: what was judged is judged again, by what is seen then', 'if (!envs.length) return [];', 'if (!envs.length) { forget(); return []; }'],
+  ['K34', TR, 'a record of the viewer\'s own march that is not decided yet is put away: judged empty, its fight leaves no trace', 'if (!inputs || !int(inputs.p) || !int(inputs.q) || !int(inputs.bell) || !decided(inputs)) continue;', 'if (!inputs || !int(inputs.p) || !int(inputs.q) || !int(inputs.bell)) continue;'],
+  ['K35', TR, 'the records put away unjudged are kept without limit', '      if (held.size > HELD_MAX) held.delete(held.keys().next().value);\n', ''],
+  ['K36', TR, 'a Province stays the viewer\'s own land for good', `      ${LANDS}\n`, ''],
+  ['K37', TR, 'the viewer\'s own land is let go a turn early: the clash of its last turn there is not read', LANDS, 'for (const [k, at] of ownLand) if (bell - at >= turns + DECIDED_AFTER || bell < at) ownLand.delete(k);'],
+  ['K38', TR, 'a clock that went back keeps what was the viewer\'s land "later"', LANDS, 'for (const [k, at] of ownLand) if (bell - at > turns + DECIDED_AFTER) ownLand.delete(k);'],
+  // …how long
+  ['K39', TR, 'a trace is shown a turn longer', SHOWN, 'if (bell > c.from + turns || bell < c.bell) { if (gone(c.bell)) judged.delete(key); continue; }'],
+  ['K40', TR, 'a trace is shown a turn shorter', SHOWN, 'if (bell > c.from + turns - 2 || bell < c.bell) { if (gone(c.bell)) judged.delete(key); continue; }'],
+  ['K41', TR, 'a clash of a turn that has not come (a clock that went back) is asked for and told', GONE, 'const gone = T => bell > earliest(T) + turns - 1 + LATE_TURNS;'],
+  ['K42', TR, 'the season\'s own figures are not asked: the earliest a clash can be decided in is always taken as two turns on', FROM_OF, 'return T + DECIDED_AFTER;'],
+  ['K43', TR, 'figures that say a clash can be decided in its own turn or before are believed: it is shown as old at once', FROM_OF, 'return int(d) ? d : T + DECIDED_AFTER;'],
+  ['K105', TR, 'the record\'s own moment is not read: a clash decided late is counted from the earliest turn it could have been decided in — a turn old the moment it is decided, or never told', MOMENT, 'd = null;'],
+  ['K106', TR, 'a record\'s moment that lies in its clash\'s own turn, or before it, is believed', 'return int(d) && d > T ? d : earliest(T); };', 'return int(d) ? d : earliest(T); };'],
+  ['K108', TR, 'a clash decided later than the earliest turn is not asked for once a trace of an earliest decision would be over', GONE, 'const gone = T => bell > earliest(T) + turns - 1 || bell < T;'],
+  ['K109', TR, 'a clash\'s record is asked for a turn longer than the allowance for a late decision', GONE, 'const gone = T => bell > earliest(T) + turns + LATE_TURNS || bell < T;'],
+  ['K110', TR, 'a clash that was decided as late as is still asked for is let go with the asking: its trace is shown for one turn of its three', SHOWN, 'if (gone(c.bell)) { judged.delete(key); continue; }\n        if (bell > c.from + turns - 1 || bell < c.bell) continue;'],
+  ['K111', TR, 'a clash that has had its turns is let go at once: handed over again, it is judged a second time by what is seen then', SHOWN, 'if (bell > c.from + turns - 1 || bell < c.bell) { judged.delete(key); continue; }'],
+  ['K112', TR, 'a record with its moment but no arrival that fought is not taken as decided: it is waited for until the asking ends', 'Number(inputs?.resolvedTs) > 0 || ', ''],
+  ['K113', TR, 'the allowance for a late decision is two turns', 'export const LATE_TURNS = 12;', 'export const LATE_TURNS = 2;'],
+  ['K44', TR, 'without the season\'s figures a clash is taken as decided a turn on', 'export const DECIDED_AFTER = 2;', 'export const DECIDED_AFTER = 1;'],
+  ['K45', TR, 'a trace lasts four turns', 'export const TRACE_TURNS = 3;', 'export const TRACE_TURNS = 4;'],
+  ['K46', TR, 'a trace learned late is told as new', 'age: Math.max(0, bell - c.from), own: t.own });', 'age: 0, own: t.own });'],
+  ['K47', TR, 'a trace learned before the earliest turn of its decision has an age below nothing', 'age: Math.max(0, bell - c.from), own: t.own });', 'age: bell - c.from, own: t.own });'],
+  ['K48', TR, 'of two clashes on one tile the older is the one told', 'if (!was || was.bell < c.bell) out.set(at,', 'if (!was || was.bell > c.bell) out.set(at,'],
+  ['K49', TR, 'two clashes on one tile are two traces', 'const at = `${c.p},${c.q},${t.tile}`, was = out.get(at);', 'const at = `${c.p},${c.q},${t.tile},${c.bell}`, was = out.get(at);'],
+  ['K50', TR, 'the traces are told in the order their clashes were judged in', '.sort((a, b) => a.p - b.p || a.q - b.q || a.tile - b.tile);', ';'],
+  // living/facts.mjs — what the page hands its memory
+  ['K51', FA, 'the facts of a tile picture carry the traces too: the tile view\'s painters are handed actors that are of no tile view', 'if (far) traces = all;', 'traces = all;'],
+  ['K52', FA, 'the memory is shown the page\'s records at a far reading alone: a clash first learned of in the tile view is judged by what is seen after stepping back', "if (typeof fought?.look === 'function') {", "if (far && typeof fought?.look === 'function') {"],
+  ['K53', FA, 'the memory is not handed the viewer\'s survey: every tile counts as in sight', HANDED, "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight: () => 3,"],
+  ['K54', FA, 'the map\'s reader is handed over bare: called without the model it is of', HANDED, "clashOf: typeof model?.clashOf === 'function' ? model.clashOf : null, sight,"],
+  ['K55', FA, 'every Province counts as read by the viewer', READS, 'reads: () => true'],
+  ['K56', FA, 'a Province the viewer has only surveyed counts as read', READS, "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 2 : true)"],
+  ['K57', FA, 'the tiles of the viewer\'s villages are not handed over', 'if (int(h?.p) && int(h?.q) && int(h?.tile)) ownTiles.add(`${h.p},${h.q},${h.tile}`);', ''],
+  ['K58', FA, 'the Province a host of the viewer\'s stands in is not the viewer\'s land', '      for (const h of board?.hosts ?? []) land(h);\n', ''],
+  ['K59', FA, 'the Province a host of the viewer\'s has arrived in is not the viewer\'s land', '      for (const a of board?.arrivals ?? []) land(a);\n', ''],
+  ['K60', FA, 'the end of a march the board knows is not the viewer\'s land', '      for (const m of board?.marches ?? []) land(m?.dest);\n', ''],
+  ['K61', FA, 'the end of a march the page lists is not the viewer\'s land', '      for (const m of fs.marches ?? []) land(m?.dest);\n', ''],
+  ['K62', FA, 'the hosts of the marches the page lists are not handed over as the viewer\'s own', ', ...listed.rows.map(r => r.host)]', ']'],
+  ['K63', FA, 'the survey\'s own list of the viewer\'s hosts is not handed over', '...(survey?.ownHosts ?? []), ...(board?.arrivals ?? []).map(a => a?.id),', '...(board?.arrivals ?? []).map(a => a?.id),'],
+  ['K64', FA, 'the turn handed over is the board\'s, not the chain clock\'s', 'marches: listed, bell,', 'marches: listed, bell: nowBell,'],
+  ['K65', FA, 'the earliest decision is handed over as a chain second, not as a turn', 'decideBell: T => { const at = decideFrom(T); return at === null ? null : bellAt(genesisTs, at); },', 'decideBell: T => decideFrom(T),'],
+  ['K114', FA, 'a clash record\'s moment is read as a chain second, not as seconds from the season\'s beginning', 'turnOf: s => bellAt(genesisTs, genesisTs + s),', 'turnOf: s => bellAt(genesisTs, s),'],
+  ['K115', FA, 'the memory is not handed how to read a record\'s moment: every clash is counted from the earliest turn it could have been decided in', '        turnOf: s => bellAt(genesisTs, genesisTs + s),\n', ''],
+  ['K66', FA, 'a slip of the memory is not told of', "} catch (e) { traces = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }", '} catch { traces = []; }'],
+  ['K67', FA, 'a march\'s host is read from the Holding\'s transit before the book\'s entry', 'host: m?.entry?.host ?? m?.transit?.hostId ?? null,', 'host: m?.transit?.hostId ?? m?.entry?.host ?? null,'],
+  ['K68', FA, 'the world the page read its list of marches for is not handed over', 'export const marchRecords = fs => ({ world: fs?.marchesRead?.world,', 'export const marchRecords = fs => ({ world: undefined,'],
+  ['K69', FA, 'the envelope is handed over in place of the clash record in it', 'inputs: m?.env?.inputs ?? null', 'inputs: m?.env ?? null'],
+  // living/actors.mjs — the actor of a trace
+  ['K70', AC, 'the cast asks the survey of a trace again: one whose tile has gone out of sight is dropped', TRACE_ACTOR, `if (!t.own && sight(t.p, t.q, t.tile) < SIGHT) continue;\n    ${TRACE_ACTOR}`],
+  ['K71', AC, 'a trace on a tile number one past the Province\'s last is an actor', '!(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;', '!(t.tile >= 0 && t.tile <= TILES) || t.age < 0) continue;'],
+  ['K72', AC, 'a trace with an age below nothing is an actor', '!(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;', '!(t.tile >= 0 && t.tile < TILES)) continue;'],
+  ['K73', AC, 'the traces of one Province are one actor by name', "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace',", "out.push({ id: `trace:${t.p},${t.q}`, kind: 'trace',"],
+  ['K74', AC, 'every trace is the viewer\'s own', "kind: 'trace', own: !!t.own, faction: null,", "kind: 'trace', own: true, faction: null,"],
+  ['K75', AC, 'a trace\'s actor is always new', 'bell: t.bell, age: t.age,\n', 'bell: t.bell, age: 0,\n'],
+  ['K76', AC, 'a trace\'s actor carries who the memory says fought (a field that is not drawn)', "kind: 'trace', own: !!t.own, faction: null,", "kind: 'trace', own: !!t.own, faction: null, hosts: t.hosts ?? [],"],
+  // living/afar.mjs — the painter of a trace
+  ['K77', AF, 'the trace lies on its tile\'s middle, under the host\'s flag', TRACE_AT, 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y;'],
+  ['K78', AF, 'on the world chart the trace lies on the pennon\'s pole', TRACE_AT, 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x, y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;'],
+  ['K79', AF, 'the trace is sized in world px: it shrinks with the zoom', TRACE_AT, 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld), x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;'],
+  ['K80', AF, 'the trace is as large on the world chart as at the middle distance', TRACE_AT, 'const i = mid ? 0 : 1, r = TRACE.r * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;'],
+  ['K81', AF, 'the strokes\' widths of the two distances are swapped', TRACE_AT, 'const i = mid ? 1 : 0, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;'],
+  ['K82', AF, 'a trace does not pale with its age', `        ${FADE}\n`, ''],
+  ['K83', AF, 'a trace older than the table of its paling is drawn with no opacity that is a number', FADE, 'ctx.globalAlpha *= TRACE.fade[age];'],
+  ['K84', AF, 'the paling of a trace is not given back: every mark painted after an old trace is pale', `      ctx.save();\n      try {\n        ${FADE}`, `      ${FADE}\n      ctx.save();\n      try {`],
+  ['K85', AF, 'the viewer\'s own fight has no gold', GOLD, 'if (false) { blades(); ctx.strokeStyle = YOURS.gold;'],
+  ['K86', AF, 'every trace is in the viewer\'s gold', GOLD, 'if (true) { blades(); ctx.strokeStyle = YOURS.gold;'],
+  ['K87', AF, 'the blades have their guards on the world chart too', GUARD, 'if (true) { const gx = hx + (tx - hx) * 0.3,'],
+  ['K88', AF, 'the blades have no guards', GUARD, 'if (false) { const gx = hx + (tx - hx) * 0.3,'],
+  ['K89', AF, 'the blades do not cross: each runs up its own side', 'tx = x - s * r * 0.74, ty = y - r * 0.74;', 'tx = x + s * r * 0.74, ty = y - r * 0.74;'],
+  ['K90', AF, 'the guard lies along its blade, not across it', 'nx = -Math.SQRT1_2 * r * 0.3, ny = s * Math.SQRT1_2 * r * 0.3;', 'nx = -s * Math.SQRT1_2 * r * 0.3, ny = -Math.SQRT1_2 * r * 0.3;'],
+  ['K91', AF, 'the blades\' ends are cut flat', "ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash?.([]);\n        blades(); ctx.strokeStyle = TRACE_HALO;", "ctx.lineJoin = 'round'; ctx.setLineDash?.([]);\n        blades(); ctx.strokeStyle = TRACE_HALO;"],
+  ['K92', AF, 'a trace has no pale halo: ink on dark land', '        blades(); ctx.strokeStyle = TRACE_HALO; ctx.lineWidth = TRACE.halo[i] * px; ctx.stroke();\n', ''],
+  ['K93', AF, 'a trace that cannot be drawn is left out unsaid', "bell: a.bell });\n      n++;\n    } catch (e) { note(e); }", "bell: a.bell });\n      n++;\n    } catch { /* unsaid */ }"],
+  ['K94', AF, 'what was drawn of a trace does not say its age or whose it is', "drawn?.push({ id: a.id, part: 'far:trace', x, y, r, age, own: !!a.own, bell: a.bell });", "drawn?.push({ id: a.id, part: 'far:trace', x, y, r });"],
+  ['K95', AF, 'a trace is not counted among the marks drawn', 'bell: a.bell });\n      n++;\n', 'bell: a.bell });\n'],
+  ['K96', AF, 'a trace is left out of a picture that has a departure\'s mark or an opened seal in it',"if (a.kind !== 'trace') continue;", "if (a.kind !== 'trace' || cast.some(b => b.kind === 'seal' || b.kind === 'landed')) continue;"],
+  // living/index.mjs — the memory on the page
+  ['K97', IX, 'the page\'s memory of fights is not handed to the facts', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near });'],
+  ['K98', IX, 'a new memory with every making of the cast: what was judged in the tile view is judged again after stepping back', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near, fought: createTraces() });'],
+  ['K99', IX, 'the look of a second does not put the records of the viewer\'s own marches away', '    try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }\n', ''],
+  ['K100', IX, 'a turn\'s change asks for no picture: a trace on a still far picture keeps its age', `${TURNED} `, ''],
+  ['K101', IX, 'a picture is asked for every second while a trace is on the picture', TURNED, 'if (b !== null) map.tick?.();'],
+  ['K102', IX, 'a picture is asked for on a hidden page', "else if (!hidden()) { const b = turnNow(fs)?.bell ?? null;", "else { const b = turnNow(fs)?.bell ?? null;"],
+  ['K103', IX, 'the turn is forgotten while the page is hidden: shown again after a turn\'s change, no picture is asked for', NO_TRACE, "if (hidden() || !drawn.some(d => d.part === 'far:trace')) traceBell = null;"],
+  ['K104', IX, 'the turn is kept while no trace is on the picture: a turn\'s change asks the tile view for a picture', NO_TRACE, 'if (false) traceBell = null;'],
 ];
 /**
  * Rewrites that pass every test, with why each is left so. (`--not-held` runs them: one that no longer passes is to

@@ -2183,6 +2183,147 @@ test('from afar the page draws the nations\' borders by their stances on the gro
   } finally { delete kept.map.keeps; kept.end(); }
 });
 
+test('from afar the page marks where a fight was decided, of the records it holds: judged by what the viewer sees when the page first holds the clash\'s record — in the tile view too —, drawn on the ground at the picture\'s own zoom; near, nothing of it; a fight on a tile the viewer does not see changes nothing of the cast, of what is drawn or of what is painted; the records of the viewer\'s own marches are put away once a second; and a trace asks for one picture when the turn has changed', () => {
+  // (living/index.mjs keeps the memory, shows it the page's records with every making of the cast, calls the painter
+  // and takes its look of a second: when, with what. The memory's rules are held by web-frontier-living-traces
+  // .test.mjs; what the facts hand it, and the painter, by web-frontier-living-afar.test.mjs)
+  const T = 40, NOW = (T + 2) * BELL_SECS + 20;   // (a window of one turn, a margin of a minute: the clash of turn 40 can be decided in turn 42 at the earliest)
+  const came = (hostId, tile, more = {}) => ({ hostId, tile, faction: 2, fate: 5, troops: 400000, troopsAfter: 0, present: 1, ...more });
+  /** A page that holds Province (1, 0), resolved through turn T; `fights`: the arrivals of that clash, as the map's own reader gives them. */
+  const staged = ({ sight, fights = [came('71', TO.tile)], intervals = false, engagements = 1 } = {}) => {
+    const w = world({ motion: 'full', sight, intervals });
+    w.setChain(NOW);
+    w.fs.provinces.set('1,0', { province: { p: 1, q: 0, entries: [], sites: Array(12).fill(-1), resolveSummary: { bell: T, engagements } } });
+    w.asked = [];
+    w.model.clashOf = (p, q) => { w.asked.push(`${p},${q}`); return p === 1 && q === 0 ? { p, q, bell: T, arrivals: fights } : null; };
+    return w;
+  };
+  const traces = shot => shot.drawn.filter(d => d.part === 'far:trace').map(d => [d.id, d.age, d.own]);
+  const widths = (shot, zoom) => shot.ground.inked.map(i => [i.op, fix(i.width * zoom), i.cap]);
+  const w = staged();
+  try {
+    // the middle distance: the trace on the tile of the fight — two strokes on the ground, the pale one first, at
+    // the picture's own zoom, over the middle of its tile
+    const mid = w.far('province', 0.38);
+    assert.deepEqual(traces(mid), [['trace:1,0,9', 0, false]]);
+    assert.deepEqual(mid.cast.filter(a => a.kind === 'trace').map(a => [a.id, a.place, a.bell, a.age, a.own]), [['trace:1,0,9', { ...TO }, T, 0, false]]);
+    assert.deepEqual(widths(mid, 0.38), [['stroke', 5, 'round'], ['stroke', 2, 'round']]);
+    const at = placePoint(TO), d = mid.drawn.find(x => x.part === 'far:trace');
+    assert.deepEqual([fix(d.x), fix(d.y)], [fix(at.x), fix(at.y - 8 / 0.38)]);
+    // the world chart: the same trace, smaller
+    const chart = w.far('world', 0.2);
+    assert.deepEqual(traces(chart), [['trace:1,0,9', 0, false]]);
+    assert.deepEqual(widths(chart, 0.2), [['stroke', 3.8, 'round'], ['stroke', 1.6, 'round']]);
+    for (const e of w.living.evidence().filter(x => x.kind === 'trace')) assert.deepEqual(e.evidence, { record: 'ClashInputs', p: 1, q: 0, bell: T }, 'it names its record');
+    // a set piece on the stage, or the opening holding the board, takes the flags and the words away — not the
+    // traces: they lie on the ground
+    for (const hold of [{ piece: true }, { openHold: {} }, { stage: null }]) {
+      const was = { piece: w.map.piece, openHold: w.map.openHold, stage: w.map.stage };
+      Object.assign(w.map, hold);
+      const held = w.far('province', 0.38);
+      Object.assign(w.map, was);
+      assert.equal(traces(held).length, 1, JSON.stringify(hold));
+    }
+    // near: no trace is in the cast made for a tile picture, and nothing of one is drawn; stepped back, it is there at once
+    const near = w.picture();
+    assert.deepEqual([near.cast.filter(a => a.kind === 'trace').length, near.drawn.filter(x => String(x.part).startsWith('far:')).length], [0, 0]);
+    assert.deepEqual(traces(w.far('province', 0.38)), [['trace:1,0,9', 0, false]]);
+    // the clash's record was asked for through the map's own reader, of that Province alone — and is asked for no more once judged
+    const n = w.asked.length;
+    w.pass(250); w.far('province', 0.38); w.pass(250); w.picture();
+    assert.deepEqual([w.asked.length, [...new Set(w.asked)]], [n, ['1,0']]);
+    // the turns: a turn on, it is a turn old; after its third turn it is gone from the cast and from the ground
+    w.setChain(NOW + BELL_SECS); w.pass(250);
+    assert.deepEqual(traces(w.far('province', 0.38)), [['trace:1,0,9', 1, false]]);
+    w.setChain(NOW + 2 * BELL_SECS); w.pass(250);
+    assert.deepEqual(traces(w.far('province', 0.38)), [['trace:1,0,9', 2, false]]);
+    w.setChain(NOW + 3 * BELL_SECS); w.pass(250);
+    const gone = w.far('province', 0.38);
+    assert.deepEqual([traces(gone), gone.cast.filter(a => a.kind === 'trace').length, gone.ground.inked.length], [[], 0, 0]);
+  } finally { w.end(); }
+  // judged where the page first holds the record — in the tile view too —, by the sight of THAT look: seen then,
+  // the trace is there from afar though its tile has gone out of sight since; not seen then, there is none though
+  // the tile has come into sight
+  for (const [first, then, want] of [[3, 0, 1], [3, 2, 1], [2, 3, 0], [0, 3, 0]]) {
+    let level = first;
+    const v = staged({ sight: () => level });
+    try {
+      assert.equal(v.picture().cast.filter(a => a.kind === 'trace').length, 0);
+      level = then;
+      assert.equal(traces(v.far('province', 0.38)).length, want, `level ${first} at the first look, in the tile view; then ${then}`);
+    } finally { v.end(); }
+  }
+  // a fight on a tile the viewer does not see — another nation's, and one of the viewer's own NATION that is not the
+  // viewer's — changes nothing: the same cast, the same record of what was drawn, the same calls on the ground, at
+  // both distances
+  const hid = (p, q, tile) => (tile === FAR.tile ? 2 : 3);
+  const shots = fights => {
+    const x = staged({ sight: hid, fights });
+    try { const out = [['province', 0.38], ['world', 0.2]].map(([lod, zoom]) => x.far(lod, zoom)); return { out, evidence: x.living.evidence() }; } finally { x.end(); }
+  };
+  const seenOnly = [came('71', TO.tile)], a = shots(seenOnly), b = shots([came('72', FAR.tile), ...seenOnly, came('73', FAR.tile, { faction: 0, fate: 1, troopsAfter: 1 })]);
+  for (const i of [0, 1]) {
+    assert.deepEqual(b.out[i].cast, a.out[i].cast, `picture ${i}: the cast`);
+    assert.deepEqual(b.out[i].drawn, a.out[i].drawn, `picture ${i}: what was drawn`);
+    assert.ok(a.out[i].ground.calls.length >= 8, `picture ${i}: something is painted`);
+    assert.deepEqual(b.out[i].ground.calls, a.out[i].ground.calls, `picture ${i}: the calls on the ground`);
+    assert.deepEqual(traces(a.out[i]), [['trace:1,0,9', 0, false]]);
+  }
+  assert.deepEqual(b.evidence, a.evidence);
+  // the viewer's own march: the record of its arrival turn is in the page's list of marches only until the march is
+  // settled. The page puts it away with its look of a second, drawn or not: a record that came and went between two
+  // pictures is a trace of the viewer's own at the next far picture — and without that look it would be none
+  const fight = { p: FAR.p, q: FAR.q, bell: T, arrivals: [came(77n, FAR.tile, { faction: 0 })] };
+  const listed = { entry: { host: '77' }, transit: null, env: { inputs: fight }, dest: { ...FAR }, facts: {} };
+  for (const [intervals, want, inked] of [[true, [['trace:2,-1,14', 0, true]], [5, 3.2, 1.5]], [false, [], []]]) {
+    const k = staged({ intervals, engagements: 0 });
+    try {
+      k.fs.marches = [listed];
+      k.pass(1000);
+      k.fs.marches = [];
+      const shot = k.far('province', 0.38);
+      assert.deepEqual(traces(shot), want, `the page's repeating timers ${intervals ? 'run' : 'do not run'}`);
+      // (the viewer's own: pale, ink, gold)
+      assert.deepEqual(shot.ground.inked.map(i => fix(i.width * 0.38)), inked);
+    } finally { k.end(); }
+  }
+  // (…and while the march is listed, the picture's own making of the cast reads the record)
+  const still = staged({ engagements: 0 });
+  try { still.fs.marches = [listed]; assert.deepEqual(traces(still.far('province', 0.38)), [['trace:2,-1,14', 0, true]]); } finally { still.end(); }
+  // a trace pales by the turn: while one is on the picture, the page asks the map for one picture when the turn has
+  // changed — once —; not on a hidden page, then once when the page is shown again; and for none while no trace is
+  // on the picture
+  const t = staged({ intervals: true });
+  try {
+    assert.equal(traces(t.far('province', 0.38)).length, 1);
+    t.pass(1500);
+    const before = t.ticks.length;
+    t.pass(3000);
+    assert.equal(t.ticks.length, before, 'the turn has not changed: no picture is asked for');
+    t.setChain(NOW + BELL_SECS);
+    t.pass(3000);
+    assert.equal(t.ticks.length, before + 1, 'the turn changed: one picture, once');
+    assert.deepEqual(traces(t.far('province', 0.38)), [['trace:1,0,9', 1, false]]);
+    t.pass(1500);
+    t.setHidden(true); t.setChain(NOW + 2 * BELL_SECS);
+    const dark = t.ticks.length;
+    t.pass(3000);
+    assert.equal(t.ticks.length, dark, 'hidden: nothing is asked for');
+    t.setHidden(false);
+    t.pass(3000);
+    assert.equal(t.ticks.length, dark + 1, 'shown again, the turn having changed meanwhile: one picture');
+    t.picture();
+    t.pass(1500);
+    const close = t.ticks.length;
+    t.setChain(NOW + 3 * BELL_SECS);
+    t.pass(3000);
+    assert.equal(t.ticks.length, close, 'the tile view has no trace on it: a turn\'s change asks for nothing on that account');
+  } finally { t.end(); }
+  // a map without its art gives no reader of a clash: no trace is made of the Provinces' own records, and nothing fails
+  const bare = staged();
+  try { delete bare.model.clashOf; assert.deepEqual(traces(bare.far('province', 0.38)), []); } finally { bare.end(); }
+});
+
 test('the test\'s own tidying: the clock, timers, address and document a test world takes are given back when it ends, and when it cannot be made', () => {
   // (of the test world, not of the page: what the page's own `stop` gives back is the test before the last)
   const names = ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'location', 'document'];

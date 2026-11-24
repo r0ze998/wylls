@@ -5,6 +5,10 @@
 //   - the page's state (`fs`: the chain clock, the public chronicle and the life folded from it, the viewer's Holding).
 // Nothing here is new knowledge: every field is copied or computed from a record the page already holds, and what
 // the viewer may not see is cut by the cast with the survey's own level (`sight`).
+// (One thing here may make the page read: the memory of fights is handed the map's own reader of a Province's last
+// clash, and asking it may start that reader's read of the clash's public record — which Provinces, and when, is
+// said where it is handed over, below. And one thing is not cut by the cast: whose a battle's trace is to see is
+// judged by that memory, once, with the same `sight` — living/traces.mjs.)
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
@@ -77,6 +81,14 @@ export function markFound(fs, now = fs?.chain?.now?.() ?? null) {
  */
 export const tierBaseOf = holding => tier => { const m1 = baseProduction(tier); return seasonBase(m1, holding, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 }).map((v, i) => v ?? m1[i]); };
 
+/**
+ * The viewer's own marches as the memory of fights reads them (living/traces.mjs): the world the page read its list
+ * of marches for, and of each march its host and the clash record of its arrival turn at its destination — out of the
+ * envelope the page's own list reads for it (controller.mjs slotOf), which carries that record once the turn is
+ * closed; nothing while the page holds none. Nothing is read here: these are the page's own rows, as they are.
+ */
+export const marchRecords = fs => ({ world: fs?.marchesRead?.world, rows: (fs?.marches ?? []).map(m => ({ host: m?.entry?.host ?? m?.transit?.hostId ?? null, inputs: m?.env?.inputs ?? null })) });
+
 /** The turn now and how far it has run: `{bell, turnShare}` by the chain's clock, or null before the page knows the chain's time. */
 export function turnNow(fs) {
   const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
@@ -88,8 +100,10 @@ export function turnNow(fs) {
 /**
  * The facts at this moment, or null before the page knows the chain's time. `oreAt(p, q, tile)`: the terrain ore
  * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.
+ * `fought`: the page's memory of where a fight was decided (living/traces.mjs createTraces), or nothing — it is
+ * shown the page's records at every reading, near or far; its traces are in the facts of a far picture alone.
  */
-export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null, holderOf = null, far = true } = {}) {
+export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null, holderOf = null, far = true, fought = null } = {}) {
   const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
   if (!(now > 0) || genesisTs === null) return null;
   markFound(fs, now);
@@ -325,6 +339,45 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     }
   } catch (e) { borders = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
 
+  // ---- where a fight was decided (living/traces.mjs): the tiles of the clashes the page has learned of on which an
+  // arrival fought, for some turns after. The page's memory (`fought`) is shown what the page holds at this moment —
+  // its Province records, the records of the viewer's own marches, the map's own reader of a Province's last clash
+  // (`model.clashOf`: app.mjs artClashOf, given while the map's art is on) — and judges each clash once, by what the
+  // viewer sees at that look: living/traces.mjs says how. It is shown them at every reading, near too: a clash that
+  // is first learned of in the tile view is judged there, and is a trace when the viewer steps back. The traces
+  // themselves are a mark of the far views alone (`far`): near, the map's own pictures tell a clash.
+  // (`reads`: whether a tile of a Province is in the viewer's sight — the rule by which the map itself asks for a
+  // Province's last clash in the tile view, map/fmap.mjs. The viewer's own hosts: every list the page has of them,
+  // a march's host among them — a host that fell is in none of them afterwards, and the memory keeps it.)
+  // (Asking the map's reader may START its read of that clash's public record — the read the tile view starts for a
+  // Province in sight that it draws. The memory asks it only of a Province the viewer reads or of the viewer's own
+  // land, of a turn that had an engagement, while a trace of it could still be shown — a clash may be decided some
+  // turns late, living/traces.mjs LATE_TURNS —: so that read may come sooner than the tile view would have made it,
+  // and of a Province that is not on the screen. Nothing else here reads.)
+  // (A slip here leaves the facts without traces and nothing else.)
+  let traces = [];
+  try {
+    if (typeof fought?.look === 'function') {
+      const ownLands = new Set(), ownTiles = new Set();
+      const land = at => { if (int(at?.p) && int(at?.q)) ownLands.add(`${at.p},${at.q}`); };
+      for (const h of fs.holdings ?? []) { land(h); if (int(h?.p) && int(h?.q) && int(h?.tile)) ownTiles.add(`${h.p},${h.q},${h.tile}`); }
+      for (const h of board?.hosts ?? []) land(h);
+      for (const a of board?.arrivals ?? []) land(a);
+      for (const m of board?.marches ?? []) land(m?.dest);
+      for (const m of fs.marches ?? []) land(m?.dest);
+      const listed = marchRecords(fs);
+      const ownHosts = [...(board?.hosts ?? []).map(h => h?.id), ...(survey?.ownHosts ?? []), ...(board?.arrivals ?? []).map(a => a?.id), ...(board?.marches ?? []).map(m => m?.host), ...listed.rows.map(r => r.host)]
+        .filter(id => id !== null && id !== undefined);
+      const all = fought.look({ provinces: [...(fs.provinces?.values?.() ?? [])], marches: listed, bell,
+        decideBell: T => { const at = decideFrom(T); return at === null ? null : bellAt(genesisTs, at); },
+        // (a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn)
+        turnOf: s => bellAt(genesisTs, genesisTs + s),
+        clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,
+        reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : true), ownHosts, ownTiles, ownLands });
+      if (far) traces = all;
+    }
+  } catch (e) { traces = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
+
   // (of one that has been opened: until when it is told as a host that has arrived and waits — the earliest its
   // arrival turn's clashes can be decided, as for the viewer's own; `over`: that moment is LANDED_GRACE chain seconds
   // past — the draw came, and a host the Province then holds is the map's to show; `standing`: the board shows the
@@ -385,5 +438,5 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile:
   // `standing`, above.)
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, borders };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, borders, traces };
 }
