@@ -829,6 +829,8 @@ const OTHERS = [
   // (a host that stands — 2026-11-24: the far views' flag is made of it; near, the map's own token is its figure, and
   // neither painter of the tile view draws anything of it)
   { id: 'host:78', kind: 'host', own: true, faction: 0, place: PLACE, unit: 0, troops: 300, stamina: 120, ready: true, home: false, garrison: false, forming: false, order: 0 },
+  // (a nation's border by its stances — 2026-11-24: a line on the far views' ground; the tile view draws nothing of it)
+  { id: 'border:2', kind: 'border', own: false, faction: 2, theirs: 0, ours: 1, land: ['1,0'] },
 ];
 
 test('of the kinds of actor the cast is made of, only the viewer\'s own host that waits has the ring of a wait: it lies on the ground; among the figures nothing of it is painted, and another nation\'s rings there are in that nation\'s colour', () => {

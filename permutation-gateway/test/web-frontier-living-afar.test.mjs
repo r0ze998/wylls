@@ -27,8 +27,10 @@ import { FACTION_COLORS } from '../../permutation-server/web/frontier/fi18n.mjs'
 import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { marchTagText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
+import { FACTION_DARK } from '../../permutation-server/web/frontier/people/avatar.mjs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { FLAG, FLAG_ROWS, farFlags, paintAfar, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
+import { FLAG, FLAG_ROWS, farFlags, paintAfar, paintBorders, paintFarFlags, paintFarWords, shareOn } from '../../permutation-server/web/frontier/living/afar.mjs';
+import { BORDER, insetLoop, landLoops, onBoard } from '../../permutation-server/web/frontier/living/borders.mjs';
 import * as rules from '../../permutation-server/web/frontier/living/farflags.mjs';
 import { SEEN_MAX_AGE, markFound, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { marchPoint } from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -664,4 +666,129 @@ test('a slip in the list of the hosts that stand leaves that list empty and is t
   assert.deepEqual(broken.standing, []);
   assert.doesNotThrow(() => { broken = readFacts(x.fs, x.model, { warn: () => { throw new Error('the note itself fails'); } }); });
   assert.deepEqual(broken.standing, []);
+});
+
+// ------------------------------------------------------------------ the nations' borders by their stances (living/borders.mjs; painted by living/afar.mjs)
+/** A nations' table: passage everywhere, but for what is said: `[[nation, of, stance], …]`. */
+const table = (...said) => { const t = Array.from({ length: 6 }, () => Array(6).fill(1)); for (const [n, f, s] of said) t[n][f] = s; return t; };
+
+test('the borders the page\'s records give: from the holders of the Provinces\' keeps and the nations\' table alone — nothing of the viewer\'s survey —; none without a table, for a viewer of no nation, or on a sample world that tells its land tile by tile', () => {
+  const made = () => {
+    const x = page();
+    x.fs.s1 = { nations: { stances: table([2, 0, 0], [0, 2, 0], [3, 0, 2]) } };
+    // (two rings' overviews; one Province in both; the viewer's own nation's land; a neutral Province and one of nobody)
+    x.fs.overviews.set(1, { provinces: [{ p: 1, q: 0, control: 0 }, { p: -1, q: 1, control: 2 }, { p: 0, q: -1, control: 3 }, { p: 0, q: 0, control: 6 }] });
+    x.fs.overviews.set(2, { provinces: [{ p: -2, q: 1, control: 2 }, { p: -1, q: 1, control: 2 }, { p: 2, q: 2, control: 7 }, { p: 3, q: 3 }] });
+    return x;
+  };
+  const x = made(), want = [{ nation: 2, theirs: 0, ours: 0, land: ['-1,1', '-2,1'] }, { nation: 3, theirs: 2, ours: 1, land: ['0,-1'] }];
+  assert.deepEqual(readFacts(x.fs, x.model).borders, want);
+  assert.deepEqual(castOf(readFacts(x.fs, x.model)).map(a => [a.id, a.theirs, a.ours, a.land]), [['border:2', 0, 0, ['-1,1', '-2,1']], ['border:3', 2, 1, ['0,-1']]]);
+  // the survey is not asked (this page has no host and no work: nothing else asks it either), and what it would say changes nothing
+  let asked = 0;
+  x.model.survey.levelOf = () => { asked++; return 0; };
+  assert.deepEqual(readFacts(x.fs, x.model).borders, want);
+  assert.equal(asked, 0);
+  // the table as one flat list (the feed may give it so) says the same
+  x.fs.s1.nations.stances = x.fs.s1.nations.stances.flat();
+  assert.deepEqual(readFacts(x.fs, x.model).borders, want);
+  // no table read — not yet, or a season without one —: no border at all
+  for (const s1 of [{ nations: { stances: null } }, { nations: {} }, {}, null]) { const y = made(); y.fs.s1 = s1; assert.deepEqual(readFacts(y.fs, y.model).borders, [], `s1 ${JSON.stringify(s1)}`); }
+  // a viewer of no nation: none
+  const watcher = made(); watcher.model.viewerFaction = null;
+  assert.deepEqual(readFacts(watcher.fs, watcher.model).borders, []);
+  // another viewer: the borders of the lands that are not its nation's
+  const cinder = made(); cinder.model.viewerFaction = 2;
+  assert.deepEqual(readFacts(cinder.fs, cinder.model).borders.map(b => [b.nation, b.theirs, b.ours, b.land]), [[0, 0, 0, ['1,0']], [3, 1, 1, ['0,-1']]]);
+  // a sample world that tells its land tile by tile (territory.mjs): its Provinces' holders are not what its land is drawn from — none
+  const tiled = made(); tiled.fs.sample = { territory: { mode: 'arrival-control' } };
+  assert.deepEqual(readFacts(tiled.fs, tiled.model).borders, []);
+  const plain = made(); plain.fs.sample = { territory: { mode: 'other' } };
+  assert.deepEqual(readFacts(plain.fs, plain.model).borders, want);
+  // where the map keeps a holder of its own for a Province — a season with keeps: the old holder until a capture's
+  // picture has run —, the border rings the land as the MAP colours it; where it keeps none, the overview's holder
+  const asks = [];
+  const shown = (x, holderOf) => readFacts(x.fs, x.model, { holderOf }).borders.map(b => [b.nation, b.land]);
+  assert.deepEqual(shown(made(), (p, q) => { asks.push(`${p},${q}`); return p === -1 && q === 1 ? 3 : null; }), [[2, ['-2,1']], [3, ['-1,1', '0,-1']]], 'the map shows (-1, 1) as nation 3\'s still');
+  assert.deepEqual([...new Set(asks)].sort(), ['-1,1', '-2,1', '0,-1', '0,0', '1,0', '2,2', '3,3'], 'asked of each Province the overviews list, by its own numbers');
+  assert.deepEqual(shown(made(), () => null), want.map(b => [b.nation, b.land]));
+  assert.deepEqual(shown(made(), () => undefined), want.map(b => [b.nation, b.land]));
+  assert.deepEqual(shown(made(), (p, q) => (p === 1 && q === 0 ? 4 : null)), [[2, ['-1,1', '-2,1']], [3, ['0,-1']], [4, ['1,0']]], 'the viewer\'s own nation\'s Province, shown as nation 4\'s: a border');
+  assert.deepEqual(shown(made(), (p, q) => (p === 0 && q === -1 ? 0 : null)), [[2, ['-1,1', '-2,1']]], 'a Province shown as the viewer\'s own nation\'s: no border of it');
+  // the facts made for a tile picture have no border (a border is a line of the far views alone)
+  const tile = made();
+  assert.deepEqual([readFacts(tile.fs, tile.model, { far: false }).borders, readFacts(tile.fs, tile.model, { far: true }).borders], [[], want]);
+  // a slip in reading them: no border, told of once, the rest of the facts as they were
+  const slip = made(), told = [];
+  slip.fs.overviews = { values() { throw new TypeError('no overviews'); } };
+  let facts = null;
+  assert.doesNotThrow(() => { facts = readFacts(slip.fs, slip.model, { warn: e => told.push(e) }); });
+  assert.deepEqual([facts.borders, told.length, facts.standing], [[], 1, []]);
+});
+
+test('a border is painted inside the land it is the rim of: the outer line in that nation\'s colour, the inner in the viewer\'s nation\'s — war with teeth (the outer\'s out of the land, the inner\'s into it), passage dotted, alliance plain —; or one line', () => {
+  const border = (nation, theirs, ours, land = ['2,0']) => ({ id: `border:${nation}`, kind: 'border', own: false, faction: nation, theirs, ours, land, evidence: { record: 'control+nations.json', provinces: land.length } });
+  const HALO = 'rgba(250,246,232,.74)', middle = placePoint({ p: 2, q: 0, tile: 30 });
+  // (the area a closed path goes round, and how far a point is from the Province's middle — the board's own, not the painter's)
+  const round = pts => Math.abs(pts.reduce((s, p, i) => { const n = pts[(i + 1) % pts.length]; return s + (p.x * n.y - n.x * p.y) / 2; }, 0));
+  const far = p => Math.hypot(p.x - middle.x, p.y - middle.y);
+  assert.equal(landLoops(['2,0']).length, 1, 'the Province of this test has its outline');
+  const LOOP = landLoops(['2,0'])[0], rim = LOOP.map(onBoard);
+  for (const [lod, zoom, teeth, perDot] of [['province', 0.42, BORDER.teeth.mid, BORDER.dots.mid], ['world', 0.27, BORDER.teeth.world, BORDER.dots.world]]) {
+    const k = 1 / zoom, say = `${lod}`;
+    const paint = (cast, how = {}) => { const g = recorder(), drawn = []; const n = paintBorders(g, { zoom, lod }, cast, { faction: 0, drawn, ...how }); return { g, drawn, n, inks: g.calls.map((c, i) => ({ ...c, i, path: pathOf(g, i) })).filter(c => c.op === 'stroke' || c.op === 'fill') }; };
+    const look = c => [c.op, c.op === 'stroke' ? c.stroke : c.fill, c.op === 'stroke' ? fix(c.width * zoom) : null, c.dash.map(fix)];
+    // ---- war both ways: two lines with teeth — a halo, the line, its teeth; then the same for the inner line
+    const war = paint([border(2, 0, 0)]);
+    assert.equal(war.n, 1); assert.equal(war.g.depth(), 0);
+    assert.deepEqual(war.inks.map(look), [
+      ['stroke', HALO, BORDER.halo, []], ['stroke', FACTION_DARK[2], BORDER.width, []], ['fill', FACTION_DARK[2], null, []],
+      ['stroke', HALO, BORDER.halo, []], ['stroke', FACTION_DARK[0], BORDER.width, []], ['fill', FACTION_DARK[0], null, []],
+    ], `${say}: the outer line in Cinder's colour, the inner in the viewer's nation's`);
+    const [, outer, outerTeeth, , inner, innerTeeth] = war.inks;
+    // (every line goes all the way round: its path is closed before it is stroked — no gap where the loop begins)
+    for (const c of war.inks.filter(x => x.op === 'stroke')) assert.equal(war.g.calls[c.i - 1].op, 'closePath', `${say}: a closed line`);
+    // each line is the land's own outline, moved into the land by its distance — the rule's own (living/borders.mjs)
+    for (const [line, inset] of [[outer, BORDER.theirs], [inner, BORDER.ours]]) assert.deepEqual(line.path.map(p => [fix(p.x), fix(p.y)]), insetLoop(LOOP, inset * k).map(onBoard).map(p => [fix(p.x), fix(p.y)]));
+    // …both inside the rim, the inner inside the outer (each goes round less than the one outside it)
+    assert.ok(round(rim) > round(outer.path) && round(outer.path) > round(inner.path), `${say}: rim, outer, inner`);
+    // the teeth: so many a tile's edge, all round; the outer line's point away from the land's middle, the inner line's towards it
+    for (const [fill, out] of [[outerTeeth, true], [innerTeeth, false]]) {
+      assert.equal(fill.path.length, 54 * teeth * 3, `${say}: ${teeth} teeth an edge`);
+      for (let i = 0; i < fill.path.length; i += 3) { const [f0, tip, f1] = fill.path.slice(i, i + 3), foot = { x: (f0.x + f1.x) / 2, y: (f0.y + f1.y) / 2 }; assert.equal(far(tip) > far(foot), out, `${say}: tooth ${i / 3} points ${out ? 'out of' : 'into'} the land`); }
+    }
+    assert.deepEqual(war.drawn, [{ id: 'border:2', part: 'far:border', nation: 2, theirs: 0, ours: 0, provinces: 1, loops: 1, lines: [{ of: 'theirs', kind: 'teeth', by: 2 }, { of: 'ours', kind: 'teeth', by: 0 }] }]);
+    // ---- passage both ways: two dotted lines — dots of one size, a set share of a tile's edge apart —, and no teeth
+    const pass = paint([border(4, 1, 1)]);
+    const dash = [fix(0.01 * k), fix(44 / perDot)];
+    assert.deepEqual(pass.inks.map(look), [
+      ['stroke', HALO, fix(BORDER.dot + 1.8), dash], ['stroke', FACTION_DARK[4], BORDER.dot, dash],
+      ['stroke', HALO, fix(BORDER.dot + 1.8), dash], ['stroke', FACTION_DARK[0], BORDER.dot, dash],
+    ], `${say}: dotted`);
+    // ---- alliance both ways: two plain lines (a double line)
+    const ally = paint([border(3, 2, 2)]);
+    assert.deepEqual(ally.inks.map(look), [['stroke', HALO, BORDER.halo, []], ['stroke', FACTION_DARK[3], BORDER.width, []], ['stroke', HALO, BORDER.halo, []], ['stroke', FACTION_DARK[0], BORDER.width, []]], `${say}: plain`);
+    // ---- each way its own: that nation at war with the viewer's, the viewer's allied to it — teeth outside, a plain line inside
+    const mixed = paint([border(2, 0, 2)]);
+    assert.deepEqual(mixed.inks.map(c => [c.op, c.op === 'stroke' ? c.stroke : c.fill]), [['stroke', HALO], ['stroke', FACTION_DARK[2]], ['fill', FACTION_DARK[2]], ['stroke', HALO], ['stroke', FACTION_DARK[0]]]);
+    assert.deepEqual(mixed.drawn[0].lines, [{ of: 'theirs', kind: 'teeth', by: 2 }, { of: 'ours', kind: 'plain', by: 0 }]);
+    // ---- the other way to draw it: one line, of the harsher of the two, in the colour of the nation whose land it is
+    const one = paint([border(2, 2, 0)], { one: true });
+    assert.deepEqual(one.inks.map(c => [c.op, c.op === 'stroke' ? c.stroke : c.fill]), [['stroke', HALO], ['stroke', FACTION_DARK[2]], ['fill', FACTION_DARK[2]]]);
+    assert.deepEqual(one.inks[1].path.map(p => [fix(p.x), fix(p.y)]), insetLoop(LOOP, BORDER.one * k).map(onBoard).map(p => [fix(p.x), fix(p.y)]));
+    assert.deepEqual(one.drawn[0].lines, [{ of: 'one', kind: 'teeth', by: 2 }]);
+    // ---- a land in two pieces: each piece its own loops; two borders: both, in the cast's order
+    const many = paint([border(2, 2, 2, ['2,0', '5,5']), border(4, 1, 1, ['-3,0'])]);
+    assert.deepEqual(many.drawn.map(d => [d.id, d.provinces, d.loops]), [['border:2', 2, 2], ['border:4', 1, 1]]);
+    assert.equal(many.inks.length, 2 * 2 * 2 + 2 * 2);
+    // ---- nothing of anything that is no border; nothing of a land that is none; a border that cannot be drawn is
+    // left out and told of, and the others are drawn
+    assert.equal(paint(castOf({ ...base, standing: [mine('21', 9), stands('31', 20)], departures: [{ host: '900', p: 2, q: 0, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }] })).g.calls.length, 0);
+    assert.deepEqual([paint([border(2, 0, 0, [])]).n, paint([]).n, paint(null).n], [0, 0, 0]);
+    const told = [];
+    let broken = null;
+    assert.doesNotThrow(() => { broken = paint([{ ...border(2, 0, 0), land: 5 }, border(4, 1, 1)], { warn: e => told.push(e) }); });
+    assert.deepEqual([broken.n, broken.drawn.map(d => d.id), told.length, broken.g.depth()], [1, ['border:4'], 1, 0]);
+    assert.doesNotThrow(() => paint([{ ...border(2, 0, 0), land: 5 }]));
+  }
 });

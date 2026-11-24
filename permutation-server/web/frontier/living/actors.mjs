@@ -71,6 +71,12 @@ export const LANDED_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'pla
  * a number made of the listed hosts alone.
  */
 export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place', 'unit', 'troops', 'stamina', 'ready', 'home', 'garrison', 'forming', 'order', 'evidence']);
+/**
+ * The fields an actor of a nation's border has: all of them, and no other (a test holds this list). `faction`: the
+ * nation whose land it is the rim of; `theirs`, `ours`: what that nation has declared of the viewer's, and the
+ * viewer's of it (0 war, 1 passage, 2 alliance); `land`: the Provinces that nation holds (`"p,q"`).
+ */
+export const BORDER_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'theirs', 'ours', 'land', 'evidence']);
 
 /**
  * The cast for `facts` (living/facts.mjs `readFacts`; every part optional):
@@ -102,6 +108,8 @@ export const HOST_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'place
  *                — the hosts that stand on the board, one entry a host of a roster (`arrived`: the viewer's own, in no
  *                roster yet, its seal open): the viewer's own, and every other on a tile the viewer sees
  *                (living/facts.mjs; the cast asks `sight` of each again)
+ *   borders      [{nation, theirs, ours, land: ["p,q", …]}] — every other nation that holds land, with what it has
+ *                declared of the viewer's nation and the viewer's of it (living/borders.mjs bordersOf): public records
  * Returns the actors, own first, in a stable order. (No actor is made of a count of hosts in a province: such a count
  * takes in hosts the viewer does not see — living/facts.mjs.)
  */
@@ -220,6 +228,14 @@ export function castOf(facts = {}) {
     out.push({ id: `landed:${d.host}`, kind: 'landed', own: false, faction: d.faction ?? null, place: { p: o.p, q: o.q, tile: o.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell,
       earliest: Number.isInteger(d.decideBell) ? d.decideBell : null, share: Number.isFinite(d.waitShare) ? clamp01(d.waitShare) : null,
       evidence: { record: 'REVEAL', host: String(d.host), arriveBell: d.arriveBell } });
+  }
+  // the nations' borders by their stances: one actor for every other nation that holds land — what it has declared
+  // of the viewer's nation, what the viewer's has of it, and the Provinces it holds. Public records, whole: no
+  // sight is asked (living/borders.mjs; the far views draw them: living/afar.mjs)
+  for (const b of facts.borders ?? []) {
+    if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs) || ![0, 1, 2].includes(b.ours) || !(b.land?.length > 0)) continue;
+    out.push({ id: `border:${b.nation}`, kind: 'border', own: false, faction: b.nation, theirs: b.theirs, ours: b.ours, land: b.land.map(String),
+      evidence: { record: 'control+nations.json', provinces: b.land.length } });
   }
   // caravans on the road (public): where each is on its own recorded walk at this moment (living/carts.mjs)
   for (const c of facts.carts ?? []) {

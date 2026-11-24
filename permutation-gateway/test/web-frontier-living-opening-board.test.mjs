@@ -2072,6 +2072,85 @@ test('from afar: the flags and the march\'s line are placed with the picture\'s 
   assert.deepEqual(aged(false), [['flag host:31'], ['flag host:31']], 'a page whose timers do not run finds it at its first picture');
 });
 
+test('from afar the page draws the nations\' borders by their stances on the ground, under its other far marks — of the records the page holds; `?borders=one` draws the single line, `?borders=0` none; near, nothing of them', () => {
+  // (living/index.mjs calls the painter: when, with what. The rules are held by web-frontier-living-borders.test.mjs,
+  // the painter by web-frontier-living-afar.test.mjs)
+  const TABLE = Array.from({ length: 6 }, () => Array(6).fill(1));
+  TABLE[2][0] = 0; TABLE[0][2] = 2;                // Cinder is at war with the viewer's nation (0); the viewer's is allied to Cinder
+  const staged = (search = '', more = () => {}) => {
+    const w = world({ motion: 'full', search });
+    w.setChain(5 * BELL_SECS + 20);
+    w.fs.s1 = { nations: { stances: TABLE } };
+    w.fs.overviews.set(1, { provinces: [{ p: 1, q: 0, control: 0, sites: Array(12).fill(0), owners: Array(12).fill(255) }, { p: -1, q: 1, control: 2, sites: Array(12).fill(0), owners: Array(12).fill(255) }, { p: 0, q: -1, control: 4, sites: Array(12).fill(0), owners: Array(12).fill(255) }] });
+    w.board.hosts.push({ id: '21', p: 1, q: 0, tile: 22, unit: 0, troops: 600, state: 1, standing: true, forming: false, sealed: false, stamina: 120, readyBell: 0, fromBell: 0, home: false });
+    more(w);
+    return w;
+  };
+  const borders = shot => shot.drawn.filter(d => d.part === 'far:border').map(d => [d.id, d.lines.map(l => `${l.of}:${l.kind}:${l.by}`).join(' ')]);
+  const inked = shot => shot.ground.calls.filter(c => c.op === 'stroke' || c.op === 'fill').length;
+  const w = staged();
+  try {
+    for (const [lod, zoom] of [['province', 0.4], ['world', 0.2]]) {
+      const shot = w.far(lod, zoom);
+      assert.deepEqual(borders(shot), [['border:2', 'theirs:teeth:2 ours:plain:0'], ['border:4', 'theirs:dots:4 ours:dots:0']], `${lod}: Cinder's land and nation 4's, each with its two lines`);
+      assert.deepEqual(shot.cast.filter(a => a.kind === 'border').map(a => [a.id, a.theirs, a.ours, a.land]), [['border:2', 0, 2, ['-1,1']], ['border:4', 1, 1, ['0,-1']]]);
+      // on the ground, before every other far mark of the picture (they lie under them)
+      assert.deepEqual(shot.drawn.map(d => d.part).slice(0, 2), ['far:border', 'far:border']);
+      assert.ok(inked(shot) >= 9, `${lod}: lines are stroked on the ground (${inked(shot)})`);
+    }
+    for (const e of w.living.evidence().filter(x => x.kind === 'border')) assert.equal(e.evidence.record, 'control+nations.json', 'each names its records');
+    // near: no border is in the cast made for a tile picture — a border is a line of the far views alone, and what
+    // the tile view's painters are handed is as it was before there were borders —, and nothing of one is drawn
+    const near = w.picture();
+    assert.deepEqual(near.cast.filter(a => a.kind === 'border').map(a => a.id), []);
+    assert.deepEqual(w.far('province', 0.4).cast.filter(a => a.kind === 'border').map(a => a.id), ['border:2', 'border:4'], 'stepped back: they are in the cast again, at once');
+    w.picture();
+    assert.deepEqual(near.drawn.filter(d => String(d.part).startsWith('far:')), []);
+    // the records change: the table read anew says Cinder lets the viewer's hosts by — the line changes with it
+    w.fs.s1 = { nations: { stances: TABLE.map((row, n) => (n === 2 ? row.map((v, f) => (f === 0 ? 1 : v)) : row)) } };
+    w.pass(250);
+    assert.deepEqual(borders(w.far('province', 0.4))[0], ['border:2', 'theirs:dots:2 ours:plain:0']);
+    // no table any more (a world without one): no border
+    w.fs.s1 = null;
+    w.pass(250);
+    assert.deepEqual(borders(w.far('province', 0.4)), []);
+  } finally { w.end(); }
+  // the other way to draw it, and none at all
+  const one = staged('?borders=one');
+  try { assert.deepEqual(borders(one.far('province', 0.4)), [['border:2', 'one:teeth:2'], ['border:4', 'one:dots:4']]); } finally { one.end(); }
+  const none = staged('?borders=0');
+  try {
+    const shot = none.far('province', 0.4);
+    assert.deepEqual([borders(shot), shot.cast.filter(a => a.kind === 'border').length], [[], 2], 'not drawn; the cast holds them all the same');
+  } finally { none.end(); }
+  // a viewer of no nation has no border drawn (a border is of a nation and the viewer's)
+  const watcher = staged('', x => { x.model.viewerFaction = null; });
+  try { assert.deepEqual(borders(watcher.far('province', 0.4)), []); } finally { watcher.end(); }
+  // the lines are about the nations' lands: drawn where the map is asked for the realms' colours (its own choice
+  // when none is said) or for the hosts by nation, not where it is asked for the land itself or for the free sites
+  const lensed = staged();
+  try {
+    for (const [lens, drawn] of [[undefined, 2], ['realm', 2], ['war', 2], ['land', 0], ['settle', 0]]) {
+      lensed.model.lens = lens;
+      assert.equal(borders(lensed.far('province', 0.4)).length, drawn, `lens ${lens}`);
+    }
+  } finally { lensed.end(); }
+  // a season with keeps: the map keeps the holder it SHOWS for each keep's Province — the old one until a capture's
+  // picture has run —, and the border rings the land as the map colours it; a Province the keeps' book does not
+  // hold, or keeps that are off, leave the overview's holder
+  const kept = staged('', x => { x.map.keeps = { on: true, rows: new Map([['-1,1', {}]]), farHolder: key => (key === '-1,1' ? 4 : 5) }; });
+  try {
+    const lands = shot => shot.cast.filter(a => a.kind === 'border').map(a => [a.id, a.land]);
+    assert.deepEqual(lands(kept.far('province', 0.4)), [['border:4', ['-1,1', '0,-1']]], 'the map shows (-1, 1) as nation 4\'s: one land with (0, -1)');
+    kept.map.keeps.on = false; kept.pass(250);
+    assert.deepEqual(lands(kept.far('province', 0.4)), [['border:2', ['-1,1']], ['border:4', ['0,-1']]], 'keeps off: the overview\'s holders');
+    kept.map.keeps = { on: true, rows: new Map(), farHolder: () => 5 }; kept.pass(250);
+    assert.deepEqual(lands(kept.far('province', 0.4)), [['border:2', ['-1,1']], ['border:4', ['0,-1']]], 'a book that holds no Province: the overview\'s holders');
+    kept.map.keeps = { on: true, rows: new Map([['-1,1', {}]]), farHolder: () => null }; kept.pass(250);
+    assert.deepEqual(lands(kept.far('province', 0.4)), [['border:2', ['-1,1']], ['border:4', ['0,-1']]], 'no holder shown: the overview\'s');
+  } finally { delete kept.map.keeps; kept.end(); }
+});
+
 test('the test\'s own tidying: the clock, timers, address and document a test world takes are given back when it ends, and when it cannot be made', () => {
   // (of the test world, not of the page: what the page's own `stop` gives back is the test before the last)
   const names = ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'location', 'document'];

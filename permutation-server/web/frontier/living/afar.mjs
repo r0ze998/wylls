@@ -20,6 +20,16 @@
 // A departure is its origin and nothing more here too: no line, no heading (the badge is the page's own "departed"
 // flag, the one its tooltips use). Sizes are in screen px, so a mark is as large on any zoom.
 //
+// The nations' borders (2026-11-24: until then every nation's land had the same rim, and whom the viewer's nation
+// is at war with was said in a list of the village's screen alone):
+//   at both               round the land of each other nation, just inside its rim, two lines — the outer in that
+//                         nation's colour: what it has declared of the viewer's nation; the inner in the colour of
+//                         the viewer's nation: what the viewer's has declared of it. War a line with teeth, passage
+//                         a dotted line, alliance a plain line (living/borders.mjs: which lines, where). Made of two
+//                         public records — who holds each Province's keep, the nations' table — and of nothing the
+//                         viewer's survey says. On the ground, under every other far mark. No words say what the
+//                         lines mean yet.
+//
 // The armies (2026-11-24: until then every host was gone the moment the viewer stepped back past the tile view, the
 // viewer's own among them, and its own march with them):
 //   at both               the viewer's own march: its road in ink where it has been, in gold over ink where it still
@@ -48,6 +58,7 @@ import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { paintBadge } from '../people/activity.mjs';
 import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
+import { BORDER, insetLoop, landLoops, linesOf, onBoard, teethOf } from './borders.mjs';
 import { pointOn, routePoints } from './carts.mjs';
 import { FLAG, FLAG_ROWS, flagTroops, flagsOf, hangFlags, staminaColour } from './farflags.mjs';
 import { marchPoint } from './paint.mjs';
@@ -260,6 +271,55 @@ export function paintAfar(ctx, st, cast, { marks = null, faction = null, standAt
     if (mid) paintSeal(ctx, p.x, p.y, AFAR.landed * px, { faction: a.faction, split: 0.36, crest: false });
     drawn?.push({ id: a.id, part: 'far:landed', x: p.x, y: p.y, wax: Number.isInteger(a.faction) ? a.faction : null });
     n++;
+  }
+  return n;
+}
+
+/** A border's line on the ground: the pale halo under a line, and the gap between two dots of a dotted line as a share of a tile's edge. */
+const BORDER_HALO = 'rgba(250,246,232,.74)';
+/**
+ * Paint the nations' borders of the cast into `ctx` (the map's world space, on the ground, under every other far
+ * mark): round the land of each other nation, just inside its rim, the lines living/borders.mjs gives — the outer in
+ * that nation's colour (what it has declared of the viewer's nation), the inner in the colour of the viewer's nation
+ * `faction` (what the viewer's has declared of it): war a line with teeth, passage a dotted line, alliance a plain
+ * line. `one`: the single line of the other way to draw it. `drawn` takes `{id, part: 'far:border', nation, theirs,
+ * ours, provinces, loops, lines: [{of, kind, by}]}` of each; `warn(e)` is told of a border that could not be drawn.
+ * Made of the two public records the cast's `border` actors carry, and of nothing the viewer's survey says.
+ * Returns how many borders were drawn.
+ */
+export function paintBorders(ctx, st, cast, { faction = null, one = false, drawn = null, warn = null } = {}) {
+  const px = 1 / st.zoom, mid = st.lod === 'province';
+  let n = 0;
+  for (const a of cast ?? []) {
+    if (a.kind !== 'border') continue;
+    try {
+      const loops = landLoops(a.land), lines = linesOf({ nation: a.faction, theirs: a.theirs, ours: a.ours }, faction, { one });
+      if (!loops.length) continue;
+      ctx.save();
+      try {
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        for (const line of lines) {
+          const colour = FACTION_DARK[line.by] ?? '#3a3a34', dots = line.kind === 'dots', per = mid ? BORDER.dots.mid : BORDER.dots.world;
+          for (const loop of loops) {
+            const path = insetLoop(loop, line.inset * px).map(onBoard);
+            const trace = () => { ctx.beginPath(); path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); };
+            // (a dotted line: dots a share of a tile's edge apart — the same count along every edge at any zoom)
+            ctx.setLineDash?.(dots ? [0.01 * px, RADIUS / per] : []);
+            ctx.strokeStyle = BORDER_HALO; ctx.lineWidth = (dots ? BORDER.dot + 1.8 : BORDER.halo) * px; trace(); ctx.stroke();
+            ctx.strokeStyle = colour; ctx.lineWidth = (dots ? BORDER.dot : BORDER.width) * px; trace(); ctx.stroke();
+            ctx.setLineDash?.([]);
+            if (line.kind === 'teeth') {
+              // the teeth: all of a loop's in one shape (their feet on the line, their points off it)
+              ctx.beginPath();
+              for (const [f0, tip, f1] of teethOf(path, { per: mid ? BORDER.teeth.mid : BORDER.teeth.world, h: BORDER.tooth * px, out: line.out })) { ctx.moveTo(f0.x, f0.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(f1.x, f1.y); ctx.closePath(); }
+              ctx.fillStyle = colour; ctx.fill();
+            }
+          }
+        }
+      } finally { ctx.restore(); }
+      drawn?.push({ id: a.id, part: 'far:border', nation: a.faction, theirs: a.theirs, ours: a.ours, provinces: a.land.length, loops: loops.length, lines: lines.map(l => ({ of: l.of, kind: l.kind, by: l.by })) });
+      n++;
+    } catch (e) { try { warn?.(e); } catch { /* the caller's own note failed */ } }
   }
   return n;
 }

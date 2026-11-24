@@ -5,10 +5,12 @@
 // repository; the independent check of that step brought 40 of its own, 29 of which passed every test (27 of them
 // a wrong program a player could see), and said rightly that the 50 could not be checked by anyone. This file is
 // the list: the 40 of the check, the 50 of the implementer — each put to the code as it is after the mending, so some
-// are worded for lines that were rewritten —, and those the implementer wrote for the lines of the mending. Four
-// test files hold these parts:
+// are worded for lines that were rewritten —, and those the implementer wrote for the lines of the mending; and, for
+// the second step (the nations' borders by their stances), the implementer's own for its lines — no check has looked
+// at those yet. Five test files hold these parts:
 //   web-frontier-living-actors.test.mjs          the cast (in the key-free CI job): "cast"
 //   web-frontier-living-farflags.test.mjs        which hosts make a flag, their order, their rows (in that job): "flags"
+//   web-frontier-living-borders.test.mjs         which borders the records give, their lines, a land's outline (in that job): "borders"
 //   web-frontier-living-afar.test.mjs            the far painters and the hosts the page's records give (it loads the
 //                                                page's modules, and is outside that job): "afar"
 //   web-frontier-living-opening-board.test.mjs   living/index.mjs itself, run on a map made for the test (outside too): "board"
@@ -30,12 +32,12 @@
 //   left so — to see that each still passes every test)
 // Prints one line a rewrite with its verdict, the files that failed and the first test that did. Exit 0 when every
 // chosen rewrite is CAUGHT (`--self`: when the tool tells them apart; `--not-held`: when each is MISSED, as
-// recorded); 1 when one is MISSED, STALE or NO VERDICT; 2 when the four files do not pass as they stand; 3 when the
+// recorded); 1 when one is MISSED, STALE or NO VERDICT; 2 when the files do not pass as they stand; 3 when the
 // words choose no rewrite.
 import { runner } from './mutant-runner.mjs';
 
-const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
-const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs';
+const TESTS = [['cast', 'permutation-gateway/test/web-frontier-living-actors.test.mjs'], ['flags', 'permutation-gateway/test/web-frontier-living-farflags.test.mjs'], ['borders', 'permutation-gateway/test/web-frontier-living-borders.test.mjs'], ['afar', 'permutation-gateway/test/web-frontier-living-afar.test.mjs'], ['board', 'permutation-gateway/test/web-frontier-living-opening-board.test.mjs']];
+const FA = 'living/facts.mjs', AC = 'living/actors.mjs', FF = 'living/farflags.mjs', AF = 'living/afar.mjs', IX = 'living/index.mjs', BO = 'living/borders.mjs';
 
 // (texts more than one rewrite replaces)
 const SIGHT = 'if (sight(pv.p, pv.q, h.tile) < 3) return;', AGE = 'if (bellAt(genesisTs, foundAt.get(env) ?? now) < bell - SEEN_MAX_AGE) continue;';
@@ -53,7 +55,8 @@ const FLAGGED = "const flagged = flags ? new Set(farFlags(cast).filter(f => mid 
 const ROAD_OF = "if (a.kind !== 'march' || !a.own || !(a.hexes?.length > 1)) continue;", RIM = 'if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);';
 const GATE = "if (lod === 'tile' || !farWordsNow()) return;", NOW_ON = 'const farWordsNow = () => !!map.stage && !map.openHold && !map.piece;';
 const FAR_PASS = 'const farPass = mapped ?? map.labelPass?.(z, true) ?? null;', LAY = 'paintFarFlags(g, cast, { zoom: z, lod, drawn, pass: farPass });';
-const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn });';
+const WORDS = 'paintFarWords(g, cast, { zoom: z, lod, drawn, pass: farPass });', TOKENS = 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: !near });';
+const BORDERS_ON = "if (bordersHow !== '0' && (lens === 'realm' || lens === 'war')) { try { paintBorders(";
 const STEP = 'if (w - castAt < CAST_EVERY_MS && near === castNear) return;', FOUND = 'const foundTick = globalThis.setInterval?.(() => { try { markFound(fs); } catch (e) { warn(e); } }, 1000) ?? null;';
 
 // [the number (the check's own for its 40: F, A, P, I; M for the implementer's first 50; N for the mending's), the
@@ -196,7 +199,7 @@ const LIST = [
   // ---------------------------------------------------------------- living/index.mjs: the page's calls
   ['I01', IX, 'the far step always makes a label pass of its own (the map\'s pass of this picture, with the map\'s own words in it, is not used)', FAR_PASS, 'const farPass = map.labelPass?.(z, true) ?? null;'],
   ['I02', IX, 'a pass the far step made itself is left as "the frame\'s pass" for the next picture', `      ${FAR_PASS}\n      framePass = null;\n      paintFarFlags(`, `      ${FAR_PASS}\n      paintFarFlags(`],
-  ['I03', IX, 'the map\'s last tokens are handed to the facts from afar too (a host the map "shows" by tokens of some time ago loses its opened seal)', TOKENS, 'tokens: map.art?.tokens ?? null, warn });'],
+  ['I03', IX, 'the map\'s last tokens are handed to the facts from afar too (a host the map "shows" by tokens of some time ago loses its opened seal)', TOKENS, 'tokens: map.art?.tokens ?? null, warn, holderOf: shownHolder, far: !near });'],
   ['I04', IX, 'a pass the map made at ANOTHER zoom is used for the far words', 'const mapped = framePass && framePass.z === z ? framePass.pass : null;', 'const mapped = framePass ? framePass.pass : null;'],
   ['I05', IX, 'the far step\'s own pass is made without the screen (no bounds, none of the page\'s own things over the map)', `${FAR_PASS}\n      framePass = null;\n      paintFarFlags(`, 'const farPass = mapped ?? map.labelPass?.(z, false) ?? null;\n      framePass = null;\n      paintFarFlags('],
   ['I07', IX, 'the far step asks for no frames for the viewer\'s own march (only carts move from afar)', "drawn.some(d => d.part === 'far:cart' || d.part === 'far:march')", "drawn.some(d => d.part === 'far:cart')"],
@@ -212,11 +215,74 @@ const LIST = [
   ['M10', IX, 'the far step is never called', 'finally { try { paintFarOver(v, size, lod); } catch (e) { warn(e); } }', 'finally { }'],
   ['N46', IX, 'the far ground is told that no flags are laid: a host with a flag has its opened seal beside it', 'drawn, flags: farWordsNow(), warn });', 'drawn, flags: false, warn });'],
   ['N47', IX, 'the far ground is told that flags are laid when they are not (a set piece on the stage): a host has neither flag nor opened seal', 'drawn, flags: farWordsNow(), warn });', 'drawn, flags: true, warn });'],
-  ['N48', IX, 'a slip in the facts\' list of hosts is not handed to the page\'s own note', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null });'],
+  ['N48', IX, 'a slip in the facts\' list of hosts is not handed to the page\'s own note', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, holderOf: shownHolder, far: !near });'],
   ['N49', IX, 'the cast is kept across the step between the tile view and a far one (a fifth of a second: an opened seal beside the map\'s own token)', STEP, 'if (w - castAt < CAST_EVERY_MS) return;'],
   ['N50', IX, 'the page takes no look at its records once a second: a record read while nothing is drawn is counted from the next picture', FOUND, 'const foundTick = null;'],
   ['N51', IX, 'taken off, the living map\'s once-a-second look at the records goes on', '      if (foundTick) globalThis.clearInterval?.(foundTick);\n', ''],
   ['N52', IX, 'the cast is made again with every picture (never kept a fifth of a second)', STEP, 'if (false) return;'],
+  // ================================================================ the second step: the nations' borders by their stances
+  // (the implementer's, written with the step: B the rules, C the cast, D the page's records, E the painter, G the page's call)
+  ['B01', BO, 'a Province\'s outline is walked the other way round (the land on the left hand): every line runs outside the land it speaks of', 'rim.push(Object.freeze({ a: Object.freeze({ x: mx + uy * half, y: my - ux * half }), b: Object.freeze({ x: mx - uy * half, y: my + ux * half }), to:', 'rim.push(Object.freeze({ b: Object.freeze({ x: mx + uy * half, y: my - ux * half }), a: Object.freeze({ x: mx - uy * half, y: my + ux * half }), to:'],
+  ['B02', BO, 'a tile\'s edge is drawn a little short: the outline\'s edges do not meet at the corners', 'const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, half = RADIUS / 2;', 'const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, half = RADIUS / 2.2;'],
+  ['B03', BO, 'every edge of every tile of a Province is taken for its outline', '      if (n.p === p && n.q === q) continue;\n', ''],
+  ['B04', BO, 'the edges between two Provinces of one land are drawn as its outline too', 'if (!inside.has(e.to)) from.set(cornerKey(e.a), e);', 'from.set(cornerKey(e.a), e);'],
+  ['B05', BO, 'a land\'s hole has no outline (only loops longer than a Province\'s own are kept)', 'if (loop.length > 2) loops.push(Object.freeze(loop));', 'if (loop.length > 60) loops.push(Object.freeze(loop));'],
+  ['B06', BO, 'the lines are moved OUT of the land (to the left hand of the walk)', 'const right = d => ({ x: -d.y, y: d.x });', 'const right = d => ({ x: d.y, y: -d.x });'],
+  ['B07', BO, 'a line\'s corners are not mitred: it runs nearer the rim at every corner than it says', 'k = d / (1 + n0.x * n1.x + n0.y * n1.y);', 'k = d / 2;'],
+  ['B08', BO, 'teeth said to point out of the land point into it, and the other way round', 's = out ? -h : h;', 's = out ? h : -h;'],
+  ['B09', BO, 'one tooth a side however many are asked for', 'for (let j = 0; j < per; j++) {', 'for (let j = 0; j < 1; j++) {'],
+  ['B10', BO, 'the table is read the other way round: what B has declared of A is taken for what A has of B', 'const v = Array.isArray(stances[0]) ? stances[n]?.[f] : stances[n * 6 + f];', 'const v = Array.isArray(stances[0]) ? stances[f]?.[n] : stances[f * 6 + n];'],
+  ['B11', BO, 'a value of the table that is no stance is read as war', 'return v === 0 || v === 1 || v === 2 ? v : null;', 'return v === 0 || v === 1 || v === 2 ? v : 0;'],
+  ['B12', BO, 'a table that has not been read is read as war everywhere (as the walk reads it): saw-teeth round every nation\'s land', 'if (!stances || !Number.isInteger(n)', 'if (!stances) return 0;\n  if (!Number.isInteger(n)'],
+  ['B13', BO, 'the viewer\'s own nation\'s land is given a border too', ' || c === viewer || !Number.isInteger(r.p)', ' || !Number.isInteger(r.p)'],
+  ['B15', BO, 'what a nation has declared of the viewer\'s and what the viewer\'s has of it are swapped', 'const theirs = stanceIn(stances, nation, viewer), ours = stanceIn(stances, viewer, nation);', 'const ours = stanceIn(stances, nation, viewer), theirs = stanceIn(stances, viewer, nation);'],
+  ['B16', BO, 'a nation of which the table says only one way is given a border all the same', 'if (theirs === null || ours === null) continue;', 'if (theirs === null && ours === null) continue;'],
+  ['B18', BO, 'the inner line is in the colour of the nation whose land it is, not the viewer\'s nation\'s', 'inset: BORDER.ours, out: false, by: viewer },', 'inset: BORDER.ours, out: false, by: border.nation },'],
+  ['B19', BO, 'the outer line shows what the VIEWER\'s nation has declared', "{ of: 'theirs', stance: border.theirs, kind: LINE_OF[border.theirs],", "{ of: 'theirs', stance: border.ours, kind: LINE_OF[border.ours],"],
+  ['B20', BO, 'the single line shows the MILDER of the two stances', 'const stance = Math.min(border.theirs, border.ours);', 'const stance = Math.max(border.theirs, border.ours);'],
+  ['B21', BO, 'the inner line\'s teeth point out of the land too', 'inset: BORDER.ours, out: false, by: viewer },', 'inset: BORDER.ours, out: true, by: viewer },'],
+  ['B22', BO, 'war is drawn dotted and passage with teeth', "export const LINE_OF = Object.freeze(['teeth', 'dots', 'plain']);", "export const LINE_OF = Object.freeze(['dots', 'teeth', 'plain']);"],
+  ['B23', BO, 'the "inner" line lies nearer the rim than the "outer"', 'theirs: 2.6, ours: 6.6,', 'theirs: 6.6, ours: 2.6,'],
+  ['C01', AC, 'a border is an actor only where the viewer\'s survey says so (it is asked of a tile)', "    if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)", "    if (sight(0, 0, 0) < SIGHT || !Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)"],
+  ['C02', AC, 'the actor has the two stances the wrong way round', 'theirs: b.theirs, ours: b.ours, land: b.land.map(String),', 'theirs: b.ours, ours: b.theirs, land: b.land.map(String),'],
+  ['C03', AC, 'the actor holds the facts\' own list of Provinces', 'theirs: b.theirs, ours: b.ours, land: b.land.map(String),', 'theirs: b.theirs, ours: b.ours, land: b.land,'],
+  ['C04', AC, 'a stance that is none is taken for one', "![0, 1, 2].includes(b.theirs) || ![0, 1, 2].includes(b.ours) || ", "![0, 1, 2].includes(b.ours) || "],
+  ['C05', AC, 'a border\'s actor carries more than its fields', "evidence: { record: 'control+nations.json', provinces: b.land.length } });", "evidence: { record: 'control+nations.json', provinces: b.land.length }, viewer: facts.viewerFaction ?? null });"],
+  ['D01', FA, 'borders are made on a sample world that tells its land tile by tile too', 'if (far && viewerFaction !== null && stances && !territoryEnabled(fs)) {', 'if (far && viewerFaction !== null && stances) {'],
+  ['D08', FA, 'the facts made for a tile picture have the borders too', 'if (far && viewerFaction !== null && stances && !territoryEnabled(fs)) {', 'if (viewerFaction !== null && stances && !territoryEnabled(fs)) {'],
+  ['D02', FA, 'with no table read every nation is taken to be at war (a saw round every land)', 'const stances = fs.s1?.nations?.stances ?? null;\n    if (far && viewerFaction !== null', 'const stances = fs.s1?.nations?.stances ?? Array(36).fill(0);\n    if (far && viewerFaction !== null'],
+  ['D03', FA, 'the lands are read from the first ring\'s overview alone', 'const lands = [...(fs.overviews?.values?.() ?? [])].flatMap(', 'const lands = [...(fs.overviews?.values?.() ?? [])].slice(0, 1).flatMap('],
+  ['D05', FA, 'the holder the map itself shows for a Province is not asked: a border rings the overview\'s land while the map colours another', 'control: int(shown) ? shown : r?.control }; });', 'control: r?.control }; });'],
+  ['D06', FA, 'where the map shows no holder of its own, the Province is taken to be nobody\'s (its border is gone)', 'control: int(shown) ? shown : r?.control }; });', 'control: shown }; });'],
+  ['D07', FA, 'the map is asked for the holder of one Province for all of them', 'const shown = int(r?.p) && int(r?.q) ? holderOf?.(r.p, r.q) : null;', 'const shown = int(r?.p) && int(r?.q) ? holderOf?.(0, 0) : null;'],
+  ['D04', FA, 'a slip in reading the borders is not told of', "} catch (e) { borders = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }", '} catch { borders = []; }'],
+  ['E01', AF, 'both lines are in the colour of the nation whose land it is', "const colour = FACTION_DARK[line.by] ?? '#3a3a34',", "const colour = FACTION_DARK[a.faction] ?? '#3a3a34',"],
+  ['E02', AF, 'the lines have no halo under them', '            ctx.strokeStyle = BORDER_HALO; ctx.lineWidth = (dots ? BORDER.dot + 1.8 : BORDER.halo) * px; trace(); ctx.stroke();\n', ''],
+  ['E03', AF, 'a dotted line is drawn whole (passage reads as alliance)', 'ctx.setLineDash?.(dots ? [0.01 * px, RADIUS / per] : []);', 'ctx.setLineDash?.([]);'],
+  ['E04', AF, 'no teeth are drawn (war reads as alliance)', "if (line.kind === 'teeth') {", 'if (false) {'],
+  ['E05', AF, 'every line has teeth', "if (line.kind === 'teeth') {", 'if (true) {'],
+  ['E06', AF, 'the painter points every line\'s teeth out of the land', 'h: BORDER.tooth * px, out: line.out })', 'h: BORDER.tooth * px, out: true })'],
+  ['E07', AF, 'the world chart has as many teeth an edge as the middle distance', 'per: mid ? BORDER.teeth.mid : BORDER.teeth.world, h:', 'per: BORDER.teeth.mid, h:'],
+  ['E08', AF, 'the lines are drawn on the rim itself (both on one another)', 'const path = insetLoop(loop, line.inset * px).map(onBoard);', 'const path = insetLoop(loop, 0).map(onBoard);'],
+  ['E09', AF, 'a line\'s distance from the rim is not kept in screen px (it shrinks as the viewer steps back)', 'const path = insetLoop(loop, line.inset * px).map(onBoard);', 'const path = insetLoop(loop, line.inset).map(onBoard);'],
+  ['E10', AF, 'the lines are drawn on the plane as it is before the board flattens it', 'const path = insetLoop(loop, line.inset * px).map(onBoard);', 'const path = insetLoop(loop, line.inset * px);'],
+  ['E11', AF, 'a border that cannot be drawn stops the borders after it, and the picture', "    } catch (e) { try { warn?.(e); } catch { /* the caller's own note failed */ } }\n  }\n  return n;\n}\n\n/** The hosts of the cast as the far views tell them", "    } finally { /* thrown on */ }\n  }\n  return n;\n}\n\n/** The hosts of the cast as the far views tell them"],
+  ['E12', AF, 'the painter draws two lines whatever way it is asked to draw', 'theirs: a.theirs, ours: a.ours }, faction, { one });', 'theirs: a.theirs, ours: a.ours }, faction, { one: false });'],
+  ['E13', AF, 'a line is not closed: a gap where its loop begins', 'path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); };', 'path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); };'],
+  ['E14', AF, 'the dots of a dotted line are as far apart on the world chart as at the middle distance', 'per = mid ? BORDER.dots.mid : BORDER.dots.world;', 'per = BORDER.dots.mid;'],
+  ['G02', IX, '`?borders=0` does not leave the borders out', BORDERS_ON, "if ((lens === 'realm' || lens === 'war')) { try { paintBorders("],
+  ['G07', IX, 'the borders are drawn whatever the map is asked to show (over the land\'s own picture, over the free sites)', BORDERS_ON, "if (bordersHow !== '0') { try { paintBorders("],
+  ['G08', IX, 'the borders are drawn only with the realms\' colours (not with the hosts by nation)', BORDERS_ON, "if (bordersHow !== '0' && lens === 'realm') { try { paintBorders("],
+  ['G09', IX, 'with no word of what the map is asked to show, no border is drawn', "const lens = model?.lens ?? 'realm';", "const lens = model?.lens ?? 'none';"],
+  ['G10', IX, 'the map\'s keeps are asked for a holder though they are off', 'return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };', 'return ks?.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };'],
+  ['G11', IX, 'the map\'s keeps are asked for the holder of a Province their book does not hold', 'return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };', 'return ks?.on ? ks.farHolder?.(k) ?? null : null; };'],
+  ['G12', IX, 'the facts are not handed the holder the map shows', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, far: !near });'],
+  ['G13', IX, 'the cast made for a tile picture has the borders too (the tile view\'s painters are handed actors that are of no tile)', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: true });'],
+  ['G14', IX, 'the cast made for a far picture has no border', TOKENS, 'tokens: near ? map.art?.tokens ?? null : null, warn, holderOf: shownHolder, far: near });'],
+  ['G03', IX, '`?borders=one` draws two lines all the same', "one: bordersHow === 'one', drawn, warn });", 'one: false, drawn, warn });'],
+  ['G04', IX, 'the single line is drawn whatever the address says', "one: bordersHow === 'one', drawn, warn });", 'one: true, drawn, warn });'],
+  ['G05', IX, 'the painter is not told the viewer\'s nation (the inner line has no nation\'s colour)', '{ try { paintBorders(ctx, st, cast, { faction: Number.isInteger(model?.viewerFaction) ? model.viewerFaction : null, one:', '{ try { paintBorders(ctx, st, cast, { faction: null, one:'],
+  ['G06', IX, 'the borders are never drawn', BORDERS_ON, 'if (false) { try { paintBorders('],
 ];
 /**
  * Rewrites that pass every test, with why each is left so. (`--not-held` runs them: one that no longer passes is to
@@ -227,6 +293,8 @@ const NOT_HELD_LIST = [
     'nothing differs for a player: a flag is made of hosts and the viewer\'s own marches, and the two casts differ only in other nations\' seals — the check listed it to see whether the tests tell the two casts apart, and they do not'],
   ['N21', FA, 'a slip in the list of hosts leaves the hosts listed so far', SLIP, '} catch (e) { try { warn?.(e); } catch { /* the caller\'s own note failed */ } }',
     'the list is filled in the block\'s very last step, so when anything before that step throws there is nothing "listed so far"; the line that empties the list guards a throw in that last step itself, which no record a test can write makes'],
+  ['B26', BO, 'a Province said twice in a land (two rings\' overviews both list it) is walked twice', 'const list = [...new Set((land ?? []).map(String))].sort(),', 'const list = (land ?? []).map(String).sort(),',
+    'nothing differs: a Province\'s edges are kept by the corner each begins at, so walking it a second time puts the same edges in the same places; only the name the outline is kept under differs (the facts give each Province once anyway: living/borders.mjs bordersOf)'],
 ];
 /** Rewrites that are no verdict on the tests (`--self`): each must be called NO VERDICT. */
 const NO_VERDICT_LIST = [
@@ -245,7 +313,7 @@ const twice = MUTANTS.map(m => m.id).filter((id, i, all) => all.indexOf(id) !== 
 if (twice.length) { console.log(`a number is in the list twice: ${twice.join(' ')}`); process.exit(2); }
 const fails = await stands();
 if (fails) { console.log(fails); process.exit(2); }
-const stand = `the four files pass as they stand (${TESTS.map(([label]) => `${label} ${whole.get(label)}`).join(', ')} tests)`;
+const stand = `the ${TESTS.length} files pass as they stand (${TESTS.map(([label]) => `${label} ${whole.get(label)}`).join(', ')} tests)`;
 if (self) {
   console.log(`${stand}; ${NO_VERDICTS.length} rewrites that are no verdict on the tests, and one that is a rewrite`);
   let wrong = 0;

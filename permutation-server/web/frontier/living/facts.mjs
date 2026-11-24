@@ -12,6 +12,8 @@ import { PROVINCE_TILES, tileHex } from '../fgeo.mjs';
 import { TIER_BONUS_PCT, baseProduction } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
+import { territoryEnabled } from '../territory.mjs';
+import { bordersOf } from './borders.mjs';
 import { routeHexes, turnsOnRoad, unpackPath } from './carts.mjs';
 import { workshopAt } from './workshop.mjs';
 import { canAct, marchShare } from '../map/board.mjs';
@@ -87,7 +89,7 @@ export function turnNow(fs) {
  * The facts at this moment, or null before the page knows the chain's time. `oreAt(p, q, tile)`: the terrain ore
  * around a village (S1: a queued mine's start counts the mines it has; map/sprites.mjs oreAround), or nothing.
  */
-export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null } = {}) {
+export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null, holderOf = null, far = true } = {}) {
   const now = fs?.chain?.now?.() ?? null, genesisTs = fs?.clock?.genesisTs ?? null;
   if (!(now > 0) || genesisTs === null) return null;
   markFound(fs, now);
@@ -276,6 +278,27 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null 
     }
   } catch (e) { standing.length = 0; try { warn?.(e); } catch { /* the caller's own note failed */ } }
 
+  // ---- the nations' borders by their stances (living/borders.mjs): the land every other nation holds, and what it
+  // and the viewer's nation have declared of each other. Two PUBLIC records and nothing of the viewer's survey: the
+  // holder of each Province's keep (the rings' overviews' `control`), and the nations' table. No table read: no
+  // border — an unread table is not war (the walk reads it so, s1walk.mjs stanceOf, for a road must be safe; a line
+  // on the map would say something is so that is not known to be). None on a sample world that tells its land
+  // tile by tile (territory.mjs): its Provinces' `control` is not what its land is drawn from.
+  // (`holderOf(p, q)`: the holder the MAP shows for a Province's land where it keeps one of its own — a season with
+  // keeps: the keeps' book, which holds a capture's old holder until the capture's own picture has run, map/keeps.mjs
+  // farHolder —, so that a border rings the land as the map colours it; null where the map keeps none: the
+  // overview's `control`, as the map itself falls back — map/fmap.mjs. Both are the same public record.)
+  // (`far`: the facts are for a far picture. A border is a line of the far views alone, and is in no cast made for
+  // the tile view: that cast, and what the tile view's painters are handed, is as it was before there were borders.)
+  let borders = [];
+  try {
+    const stances = fs.s1?.nations?.stances ?? null;
+    if (far && viewerFaction !== null && stances && !territoryEnabled(fs)) {
+      const lands = [...(fs.overviews?.values?.() ?? [])].flatMap(o => o?.provinces ?? []).map(r => { const shown = int(r?.p) && int(r?.q) ? holderOf?.(r.p, r.q) : null; return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control }; });
+      borders = bordersOf(lands, stances, viewerFaction);
+    }
+  } catch (e) { borders = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
+
   // (of one that has been opened: until when it is told as a host that has arrived and waits — the earliest its
   // arrival turn's clashes can be decided, as for the viewer's own; `over`: that moment is LANDED_GRACE chain seconds
   // past — the draw came, and a host the Province then holds is the map's to show; `standing`: the board shows the
@@ -336,5 +359,5 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null 
   // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile:
   // `standing`, above.)
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing };
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, borders };
 }
