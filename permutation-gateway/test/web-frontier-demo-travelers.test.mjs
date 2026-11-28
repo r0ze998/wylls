@@ -244,4 +244,9 @@ test('fix-loop33 (loop-play33 BREAK-1): the Travelers button stands only on free
   const z = Number(/#demo-trav-list\{[^}]*z-index:(\d+)/.exec(s)[1]);
   assert.ok(z < 19, `under the lowest HUD layer of frontier.css (z-index ${z})`);
   assert.match(s, /#demo-trav-list\{[^}]*visibility:hidden/, 'not shown before it has a place');
+  // (verify-pr332: the open panel is not "taken map" for the button — it blinked on a phone held sideways — and with no room
+  //  under or above the button the panel stays under it, shorter, instead of going up under the top bar)
+  assert.match(s, /find\(e => e !== list && !panel\.contains\(e\)\)/);
+  assert.match(s, /const mh = fits \? '' : /);
+  assert.doesNotMatch(s, /: floor - ph\)/);
 });

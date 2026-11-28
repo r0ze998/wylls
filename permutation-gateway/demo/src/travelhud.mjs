@@ -170,7 +170,7 @@ export function startTravelHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list); if (!isMap(top)) return false; } return true; };
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
   let placedAt = 0;
   function placeList() {
     if (list.hidden || Date.now() - placedAt < 200) return;
@@ -190,8 +190,13 @@ export function startTravelHud(doc = globalThis.document) {
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
-      const top = at ? at.top + h + 6 : 150, ph = panel.offsetHeight, floor = Math.max(120, low - 8);
-      const y = Math.round(Math.max(8, top + ph <= floor ? top : at && at.top - ph - 6 >= 8 ? at.top - ph - 6 : floor - ph));
+      const top = at ? at.top + h + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
+      // (fits neither under nor above — a phone held sideways: under the button all the same, shorter, and it scrolls; never
+      //  pushed up under the top bar, where its Close was covered — verify-pr332)
+      const fits = top + ph <= floor || (at && at.top - ph - 6 >= 8);
+      const y = Math.round(Math.max(8, top + ph <= floor || !fits ? top : at.top - ph - 6));
+      const mh = fits ? '' : `${Math.max(120, Math.floor(innerHeight - y - 8))}px`;
+      if (panel.style.maxHeight !== mh) panel.style.maxHeight = mh;
       const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8)));
       if (panel.style.top !== `${y}px`) panel.style.top = `${y}px`;
       if (panel.style.left !== `${x}px`) panel.style.left = `${x}px`;
