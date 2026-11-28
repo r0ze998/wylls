@@ -26,15 +26,34 @@ use fclient::ports::{ChainPort, PortResult};
 
 use crate::config::KeeperConfig;
 
-pub struct Payers {
-    pub reveal: Pool,
-    pub delay: Pool,
-    pub funders: Funders,
+/// keeper-test-seam: the keeper's payers are generic over their signer
+/// `K`. Production payers are `Payers<Keypair>` (the default), derived from
+/// the master seed by [`Payers::new`] / [`Payers::with_budgets`]; tests use
+/// [`Payers::from_pools`] with signers that hold no key
+/// (`testkit::FakeSigner`), so a send pass runs key-free. Every method below
+/// is the same code for both.
+pub struct Payers<K = Keypair> {
+    pub reveal: Pool<K>,
+    pub delay: Pool<K>,
+    pub funders: Funders<K>,
     balances: HashMap<Address, u64>,
     pub refreshed_slot: Option<u64>,
     /// Keys that sign as fixed payers besides the pools (the claim key of
     /// ClaimDefence: the beneficiary, W4-C).
-    pub extra: Vec<Keypair>,
+    pub extra: Vec<K>,
+}
+
+/// keeper-test-seam: what the keeper needs of a payer's signer beyond
+/// [`Signer`]: a copy it can hold while the payers are borrowed mutably
+/// (the engine's send pass). For `Keypair` this is `Keypair::insecure_clone`.
+pub trait PayerKey: Signer {
+    fn insecure_clone(&self) -> Self;
+}
+
+impl PayerKey for Keypair {
+    fn insecure_clone(&self) -> Self {
+        Keypair::insecure_clone(self)
+    }
 }
 
 /// Write locks of the Reveal the floor is priced at: the first reveal of a
@@ -45,7 +64,14 @@ pub const REVEAL_FLOOR_WRITE_LOCKS: u8 = 3;
 /// The reveal pool's floor priced at the Reveal `budgets` requests (or
 /// `keeper.toml`'s `reveal_floor`). CQ2-D: an MC season reprices it with
 /// the v2 table (its larger `L(kind)`) when the keeper follows the ABI.
-pub fn reveal_floor_for(cfg: &KeeperConfig, budgets: &Budgets) -> u64 {
+/// keeper-rent-floor: the ArrivalSlot and ArrivalDay rents at the
+/// cluster's rate once the keeper has read it (`rent`), else at the
+/// compile-time 5,080 lamports/byte (start-up, before the first read).
+pub fn reveal_floor_for(
+    cfg: &KeeperConfig,
+    budgets: &Budgets,
+    rent: Option<&crate::rent::KeeperRent>,
+) -> u64 {
     let reveal = budgets.get(fclient::abi::tag::REVEAL);
     let reveal_cost = fclient::fees::cost(
         reveal.cu_limit,
@@ -53,12 +79,18 @@ pub fn reveal_floor_for(cfg: &KeeperConfig, budgets: &Budgets) -> u64 {
         REVEAL_FLOOR_WRITE_LOCKS,
         reveal.loaded_limit,
     );
-    cfg.reveal_floor.unwrap_or_else(|| {
-        payers::reveal_floor(cfg.r99_reveals, cfg.reveal_pool.max(1), reveal_cost)
+    cfg.reveal_floor.unwrap_or_else(|| match rent {
+        Some(r) => payers::reveal_floor_at(
+            cfg.r99_reveals,
+            cfg.reveal_pool.max(1),
+            reveal_cost,
+            r.arrival_slot + r.arrival_day,
+        ),
+        None => payers::reveal_floor(cfg.r99_reveals, cfg.reveal_pool.max(1), reveal_cost),
     })
 }
 
-impl Payers {
+impl Payers<Keypair> {
     /// Derives the pools of `cfg` from `master` with the canonical budgets
     /// table (`frontier-abi/vectors/budgets.json`). The reveal floor is
     /// `F_r` from R99 (§8.2) unless configured; ceilings are 2 × floor.
@@ -78,25 +110,39 @@ impl Payers {
         cfg: &KeeperConfig,
         budgets: &Budgets,
     ) -> Result<Payers, PoolError> {
-        let fr = reveal_floor_for(cfg, budgets);
+        Payers::with_budgets_keys(cfg, budgets, |pool, i| payers::derive(master, pool, i))
+    }
+}
+
+impl<K: Signer> Payers<K> {
+    /// [`Payers::with_budgets`] with each payer's signer from
+    /// `key(pool_id, i)` instead of `fclient::payers::derive` (keeper-test-seam:
+    /// tests pass `testkit::FakeSigner`, which holds no key). The same pools,
+    /// sizes, floors and checks, built in the same order.
+    pub fn with_budgets_keys(
+        cfg: &KeeperConfig,
+        budgets: &Budgets,
+        mut key: impl FnMut(&str, u32) -> K,
+    ) -> Result<Payers<K>, PoolError> {
+        let fr = reveal_floor_for(cfg, budgets, None);
         Ok(Payers {
-            reveal: Pool::new(
-                master,
+            reveal: Pool::new_with(
                 REVEAL_POOL,
                 cfg.reveal_pool,
                 fr,
                 fr.saturating_mul(2),
                 cfg.dev,
+                |i| key(REVEAL_POOL, i),
             )?,
-            delay: Pool::new(
-                master,
+            delay: Pool::new_with(
                 DELAY_POOL,
                 cfg.delay_pool,
                 cfg.delay_floor,
                 cfg.delay_floor.saturating_mul(2),
                 cfg.dev,
+                |i| key(DELAY_POOL, i),
             )?,
-            funders: Funders::new(master, cfg.funders, cfg.dev)?,
+            funders: Funders::new_with(cfg.funders, cfg.dev, |i| key(payers::FUNDER_POOL, i))?,
             balances: HashMap::new(),
             refreshed_slot: None,
             extra: vec![],
@@ -104,7 +150,7 @@ impl Payers {
     }
 
     /// The pool a class draws from: W → reveal; D, N (and O in tests) → delay.
-    pub fn pool(&self, class: Class) -> &Pool {
+    pub fn pool(&self, class: Class) -> &Pool<K> {
         match class {
             Class::W => &self.reveal,
             _ => &self.delay,
@@ -147,11 +193,11 @@ impl Payers {
     }
 
     /// One uniform draw for a version of a `class` write (OS CSPRNG).
-    pub fn draw(&self, class: Class) -> &Keypair {
+    pub fn draw(&self, class: Class) -> &K {
         self.draw_with(class, &mut rand::rngs::OsRng)
     }
 
-    pub fn draw_with<R: Rng + ?Sized>(&self, class: Class, rng: &mut R) -> &Keypair {
+    pub fn draw_with<R: Rng + ?Sized>(&self, class: Class, rng: &mut R) -> &K {
         let bal = |a: &Address| self.balance(a);
         self.pool(class).draw(&bal, rng)
     }
@@ -162,6 +208,40 @@ impl Payers {
         self.pool(class).effective_n(&bal)
     }
 
+    /// fix-keeper-care: whether `a` can pay `need` lamports by its last
+    /// read balance (a payer never read yet is assumed able: the first care
+    /// pass reads every balance).
+    pub fn can_pay(&self, a: &Address, need: u64) -> bool {
+        self.balances.get(a).is_none_or(|b| *b >= need)
+    }
+
+    /// One uniform draw (OS CSPRNG) among the `class` pool's payers that
+    /// can pay `need` ([`Self::can_pay`]), those above the floor first;
+    /// `None` when no payer can.
+    pub fn draw_funded(&self, class: Class, need: u64) -> Option<&K> {
+        use rand::Rng as _;
+        let pool = self.pool(class);
+        let funded: Vec<usize> = (0..pool.keys.len())
+            .filter(|&i| self.can_pay(&pool.keys[i].pubkey(), need))
+            .collect();
+        let above: Vec<usize> = funded
+            .iter()
+            .copied()
+            .filter(|&i| self.balance(&pool.keys[i].pubkey()) >= pool.floor)
+            .collect();
+        let from = if above.is_empty() { funded } else { above };
+        if from.is_empty() {
+            return None;
+        }
+        let i = from[rand::rngs::OsRng.gen_range(0..from.len())];
+        Some(&pool.keys[i])
+    }
+
+    /// Sets a cached balance (tests; the next refresh overwrites it).
+    pub fn set_balance(&mut self, a: Address, lamports: u64) {
+        self.balances.insert(a, lamports);
+    }
+
     /// Debits a version's fee (and any rent it may create) until the next refresh.
     pub fn note_spend(&mut self, payer: &Address, lamports: u64) {
         let b = self.balances.entry(*payer).or_default();
@@ -169,7 +249,7 @@ impl Payers {
     }
 
     /// The keypair of a payer or funder.
-    pub fn keypair(&self, a: &Address) -> Option<&Keypair> {
+    pub fn keypair(&self, a: &Address) -> Option<&K> {
         self.reveal
             .keys
             .iter()
@@ -237,6 +317,30 @@ mod tests {
         );
         assert_eq!(p.reveal.ceiling, 2 * p.reveal.floor);
         assert_eq!(p.all_addresses().len(), 150 + 32 + 4);
+    }
+
+    /// keeper-rent-floor: once the cluster's rent is read, `F_r` prices the
+    /// ArrivalSlot and ArrivalDay at that rate (5,080: unchanged; 6,960:
+    /// higher); a configured `reveal_floor` is never repriced.
+    #[test]
+    fn reveal_floor_follows_the_cluster_rent() {
+        use crate::rent::KeeperRent;
+        let c = cfg(false, 150, 32);
+        let b = Budgets::canonical();
+        let none = reveal_floor_for(&c, &b, None);
+        assert_eq!(
+            reveal_floor_for(&c, &b, Some(&KeeperRent::at_rate(5_080))),
+            none
+        );
+        let at6960 = reveal_floor_for(&c, &b, Some(&KeeperRent::at_rate(6_960)));
+        // 3 × ⌈4,000 / 150⌉ = 81 fronts, each (1,463,040 + 1,137,920) × 6,960 / 5,080 higher in rent.
+        assert_eq!(at6960 - none, 81 * (2_600_960 / 5_080 * (6_960 - 5_080)));
+        let mut fixed = c.clone();
+        fixed.reveal_floor = Some(8_000_000);
+        assert_eq!(
+            reveal_floor_for(&fixed, &b, Some(&KeeperRent::at_rate(6_960))),
+            8_000_000
+        );
     }
 
     /// The floor follows the budgets table the keeper sends with (W6-E F1):

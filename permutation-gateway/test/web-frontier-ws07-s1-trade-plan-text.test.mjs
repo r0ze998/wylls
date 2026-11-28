@@ -72,7 +72,8 @@ test('P2 what the tile card offers', () => {
     "return { place, dst, src, fort, why: place && !dst && !src ? 'SamePlace' : null };");
   order(tile, 'const po = s1PlanOffers(FS, sel);', "po.dst ? btn('s1-plan', planData('dst'), L`ここへ隊商を送る`) : ''", "po.src ? btn('s1-plan', planData('src'), L`ここから隊商を送る`) : ''",
     "po.fort ? btn('s1-plan', planData('fort'), L`この要塞に兵を入れる`) : ''", "po.why === 'NoHolding'", 'po.dst && po.place?.other', 'ここはほかの人の場所です。着いた荷はその人のものになります。', 'まだ何も送りません。');
-  assert.ok(tile.includes('${here}</ul>` : \'\'}${plan}${raids}${seize}${siege}${expel}${build}</div>`;'));
+  // (fix-9-10-followups: the local coexist lane's 「隊商を止める」 (stops) sits after the plan, before the raid decisions)
+  assert.ok(tile.includes('${here}</ul>` : \'\'}${plan}${stops}${raids}${seize}${siege}${expel}${build}</div>`;'));
 });
 
 test('P3 handing the place over reads, sends and saves nothing', () => {
@@ -103,13 +104,15 @@ test('P5 the place takes its place in the form\'s own lists', () => {
   assert.doesNotMatch(codeOf(model), /destinations\.(unshift|splice)|sources\.(push|unshift|splice)|forts\.(push|unshift|splice)/, 'no index of the lists moves');
 });
 
+// (fix-loop6, LP6-13: the first destination is told apart from the source chosen on the map, and the amounts' bound is
+//  the selected source's stock)
 test('P6 the form: first choice in the markup, set once at the press, the amounts untouched', () => {
-  order(card, 'const pl = m.plan;', 'const firstDst = pl?.dst ?? m.destinations.findIndex(x => !x.other && !samePlace(m.sources[0], x));', 'const firstSrc = pl?.src ??',
+  order(card, 'const pl = m.plan;', 'const firstDst = pl?.dst ?? m.destinations.findIndex(x => !x.other && !samePlace(plannedSrc ?? m.sources[0], x));', 'const firstSrc = pl?.src ??',
     'data-plan="lost" data-plan-id="${pl.id ?? \'\'}"', '地図で選んだ場所を、いま読めている一覧では確かめられません。計画には入れていません。',
     '行き先の欄の最初の選択にしました。欄で選び直すと、送るのは選び直した場所です。', '出発地の欄の最初の選択にしました。欄で選び直すと、出発するのは選び直した場所です。', '運ぶものと量は、あなたが入れてください。',
     '要塞の欄の最初の選択にしました。欄で選び直すと、兵を入れるのは選び直した要塞です。入れる人数は、あなたが決めてください。',
-    "${raw(i === firstDst ? 'selected' : '')}", "<select name=\"src\" data-plan=\"${pl?.src ?? ''}\">${m.sources.map((s, i) => html`<option value=\"${i}\" ${raw(i === firstSrc ? 'selected' : '')}>",
-    "<select name=\"dst\" data-plan=\"${pl?.dst ?? ''}\">", 'type="number" min="0" max="${x.have}" step="1" value="0" inputmode="numeric"',
+    "${raw(i === firstDst ? 'selected' : '')}", "<select name=\"src\" data-plan=\"${pl?.src ?? ''}\">${m.sources.map((s, i) => html`<option value=\"${i}\" data-have=\"${haveOf6(s).join(',')}\" ${raw(i === firstSrc ? 'selected' : '')}>",
+    "<select name=\"dst\" data-plan=\"${pl?.dst ?? ''}\">", 'type="number" min="0" max="${haveOf6(srcNow)[x.i] ?? 0}" step="1" value="0" inputmode="numeric"',
     "<select name=\"tile\" data-plan=\"${pl?.fort ?? ''}\">${m.forts.map(f => html`<option value=\"${f.tile}\" ${raw(pl?.fort === f.tile ? 'selected' : '')}>",
     '${planNote}', "send, { open: !!pl && !pl.lost && pl.fort === null })}", "fort, { open: !!pl && pl.fort !== null }) : ''}");
   assert.doesNotMatch(card, /行き先に入れました|出発地に入れました/, 'the note does not say the place IS the destination: the field decides');
@@ -139,8 +142,10 @@ test('P7 the send is the one it was; a change during its preparation only stops 
     "return act('SendCaravan', { v: { seq, src, dst: target, provinces: plan.provinces, ...(dst.other ? { actor: FS.wallet.address } : {}) },",
     'fields: { seq, ...placeData(target), steps: plan.dirs.length, path: pack(plan.dirs), cargo: cargoBytes(cargo), fee: CARAVAN_FEE },',
     "...(dst.other ? { signer: 'wallet', label: () => L`ほかの人の村か貯蔵庫へ送る隊商は、ウォレットで署名します…` } : {}),", "order: orderOf('s1-caravan', 'SendCaravan', { say: () => L`隊商が出発しました` }) });");
-  assert.equal((codeOf(send).match(/await /g) ?? []).length, 2, 'the two waits it had');
-  assert.equal((codeOf(send).match(/if \(!prepHolds\(\)\) return prepChanged\(\);/g) ?? []).length, 2, 'one check after each');
+  // (fix-loop8, LP8-3: a third wait — the province record of a ① request's destination out of sight, for its tile —
+  //  followed by the same check)
+  assert.equal((codeOf(send).match(/await /g) ?? []).length, 3, 'the two waits it had, and the ① destination\'s tile read');
+  assert.equal((codeOf(send).match(/if \(!prepHolds\(\)\) return prepChanged\(\);/g) ?? []).length, 3, 'one check after each');
   assert.equal((codeOf(send).match(/\bact\(/g) ?? []).length, 1);
   assert.doesNotMatch(codeOf(send), /s1Plan|clearS1Plan/, 'the send does not read the plan: it takes the form\'s indexes, as before');
 });

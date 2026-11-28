@@ -60,7 +60,12 @@ use frontier_abi::log::{settle_outcome, Kind, NO_BELL};
 use permutation_rules::fixed::BPS_ONE;
 use permutation_rules::frontier::camp;
 use permutation_rules::frontier::geometry::{region_of, ProvinceCoord, PROVINCE_TILES};
-use permutation_rules::frontier::terrain::{generate_province, ProvinceTerrain};
+use permutation_rules::frontier::terrain::{generate_province_in, ProvinceTerrain};
+
+/// ⑭ R2: the season's conquest block says it has no centre (byte 81).
+pub fn centre_free(cq: Option<&frontier_abi::v2::presets::ConquestParams>) -> bool {
+    cq.is_some_and(|q| q.centre == frontier_abi::v2::presets::CENTRE_FREE)
+}
 use permutation_rules::hash::sha256;
 
 use super::Ctx;
@@ -108,6 +113,29 @@ pub fn terrain_digest(t: &ProvinceTerrain) -> [u8; 32] {
     sha256(&[TERRAIN_DOMAIN, &d[PV::TERRAIN..PV::SITE_MIRROR]])
 }
 
+/// V11 reads the states before a transaction through the checks' shared
+/// [`Before`] (verifier-v11-patches: V11 read only archived post-states and
+/// FAILed an honest rim FileTicket whose Frontier patch, `r_max_ext 128`,
+/// no archived write had carried forward yet; D-verify-pr166-5).
+use super::Before;
+
+/// A judgement's verdict once its states are known: a PASS from a declared
+/// state is `MissingData`.
+fn soften(pre: &Before, j: Judgement) -> Judgement {
+    match j {
+        Judgement::Pass if pre.read_declared() => Judgement::Missing(super::FROM_DECLARED.into()),
+        j => j,
+    }
+}
+
+/// A check of record `r` that passed: `MissingData` if it read a declared
+/// state ([`soften`]).
+fn declared_pass(cx: &mut Ctx, pre: &Before, what: String, r: &crate::world::Rec) {
+    if let Judgement::Missing(why) = soften(pre, Judgement::Pass) {
+        cx.missing(V, what, r.bell, Some(r.tx), why);
+    }
+}
+
 /// The ticket of a citizen: `(TICKET record, distinct provinces, n sites)`.
 struct Ticket {
     bell: u32,
@@ -153,7 +181,9 @@ pub fn run(cx: &mut Ctx) {
             );
             continue;
         };
-        let t = generate_province(seed, c);
+        // (⑭ R2: a centre-free season's (0,0) is ordinary land)
+        let centre_free = centre_free(cx.f.cq.as_ref());
+        let t = generate_province_in(seed, c, centre_free);
         if r.p32("terrain_digest") != terrain_digest(&t)
             || r.pu8("site_count") != t.site_count
             || r.pu16("ring") != ring
@@ -174,12 +204,19 @@ pub fn run(cx: &mut Ctx) {
         // `camp::place_v2` with the symmetric keep tile of rings ≥ 2).
         let cmp = if cx.f.cq.is_some() {
             use frontier_abi::v2::kernel::keep as kkeep;
-            let keep_tile = match c.wedge() {
-                Some(wd) if c.ring() >= 2 => kkeep::keep_tile(&t, &t.sites, t.site_count, wd)
-                    .filter(|&x| (x as usize) < PROVINCE_TILES),
+            let keep_wedge = if centre_free {
+                Some(c.wedge().unwrap_or(0))
+            } else {
+                c.wedge()
+            };
+            let keep_tile = match keep_wedge {
+                Some(wd) if centre_free || c.ring() >= 2 => {
+                    kkeep::keep_tile(&t, &t.sites, t.site_count, wd)
+                        .filter(|&x| (x as usize) < PROVINCE_TILES)
+                }
                 _ => None,
             };
-            camp::place_v2(seed, c, &t, day, false, true, keep_tile)
+            camp::place_v2_in(seed, c, &t, day, false, true, keep_tile, centre_free)
         } else {
             camp::place(seed, c, &t, day, false, true)
         };
@@ -219,7 +256,8 @@ pub fn run(cx: &mut Ctx) {
         let (p, q) = r.pq();
         let what = format!("camp ({p}, {q})");
         let pk = f.ctx.province(p, q);
-        let Some(before) = w.state_before(&pk, r.tx) else {
+        let pre = cx.before();
+        let Some(before) = pre.data(&pk, r.tx) else {
             cx.missing(
                 V,
                 what,
@@ -269,6 +307,8 @@ pub fn run(cx: &mut Ctx) {
                     Some(r.tx),
                     format!("a clear (troops 0) of a camp in state {at_clash:?} → {after:?}"),
                 );
+            } else if !spawned_here {
+                declared_pass(cx, &pre, what, r);
             }
             continue;
         }
@@ -311,6 +351,8 @@ pub fn run(cx: &mut Ctx) {
                     r.pu32("day")
                 ),
             );
+        } else {
+            declared_pass(cx, &pre, what, r);
         }
     }
     if !w.has_post && w.of(Kind::TICKET).next().is_some() {
@@ -455,8 +497,9 @@ fn settle(
     // earlier ticket cohort of the same Province is open (filed > settled,
     // within its 24 bells), as the Province stood before.
     if outcome == settle_outcome::FRESH && r.bell != NO_BELL {
-        if let Some(pv) = w
-            .state_before(&f.ctx.province(p, q), r.tx)
+        let pre = cx.before();
+        if let Some(pv) = pre
+            .data(&f.ctx.province(p, q), r.tx)
             .and_then(|d| fclient::decode::Province::decode(d).ok())
         {
             let open = pv.cohorts.iter().any(|c| {
@@ -471,6 +514,8 @@ fn settle(
                     Some(r.tx),
                     format!("a fresh settlement of cohort {tb} while an earlier cohort was open"),
                 );
+            } else {
+                declared_pass(cx, &pre, what.clone(), r);
             }
         }
     }
@@ -575,7 +620,11 @@ fn cohorts_match(cx: &mut Ctx, tx: usize, tally: &BTreeMap<(i32, i32, u32), (u32
 }
 
 /// Independently validate the deterministic grant; it is not a ticket win
-/// and must never be accepted by the random-score verifier as one.
+/// and must never be accepted by the random-score verifier as one. Its ring
+/// follows the season's `spawn_reach` (⑭ R3, `presets::spawn_allows`): 0 is
+/// the heartland only (9 accounts); otherwise also a settled province or one
+/// within reach of a settled witness Province (the 10th account, judged on
+/// its pre-state and its PDA).
 fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
     use fclient::decode::{Citizen, Frontier, Holding, JoinShard, Province, Season};
     use frontier_abi::layout::player::{citizen as C, holding as H};
@@ -587,6 +636,7 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
     let tx = &w.txs[r.tx];
     let (p, q, site) = r.pqs();
     let what = format!("home ({p}, {q}, {site})");
+    let pre = cx.before();
     let check = || -> Result<bool, String> {
         let ix = tx
             .ix(Ix::PlaceHome.tag())
@@ -596,7 +646,7 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
         let pk = f.ctx.province(p, q);
         let hk = f.ctx.holding(p, q, site);
         let decode_err = |_| "invalid account bytes".to_owned();
-        let cbd = w.state_before(&ck, r.tx).ok_or("no citizen pre-state")?;
+        let cbd = pre.data(&ck, r.tx).ok_or("no citizen pre-state")?;
         let cb = Citizen::decode(cbd).map_err(decode_err)?;
         // S1 1e: an expelled citizen's home carries the expelled flag
         // (`nation::mark_holding`), beside the intro build.
@@ -607,24 +657,21 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
             H::FLAG_INTRO_BUILD_AVAILABLE | if expelled { H2::FLAG_EXPELLED } else { 0 };
         let ca = Citizen::decode(tx.post_data(&ck).ok_or("no citizen post-state")?)
             .map_err(decode_err)?;
-        let pb = Province::decode(w.state_before(&pk, r.tx).ok_or("no province pre-state")?)
+        let pb = Province::decode(pre.data(&pk, r.tx).ok_or("no province pre-state")?)
             .map_err(decode_err)?;
         let pa = Province::decode(tx.post_data(&pk).ok_or("no province post-state")?)
             .map_err(decode_err)?;
         let h = Holding::decode(tx.post_data(&hk).ok_or("no holding post-state")?)
             .map_err(decode_err)?;
         let frontier = Frontier::decode(
-            w.state_before(&f.ctx.frontier(), r.tx)
+            pre.data(&f.ctx.frontier(), r.tx)
                 .ok_or("no frontier pre-state")?,
         )
         .map_err(decode_err)?;
-        let season = Season::decode(
-            w.state_before(&f.ctx.season, r.tx)
-                .ok_or("no season pre-state")?,
-        )
-        .map_err(decode_err)?;
+        let season = Season::decode(pre.data(&f.ctx.season, r.tx).ok_or("no season pre-state")?)
+            .map_err(decode_err)?;
         let sk = f.ctx.join_shard(cb.faction, cb.join_shard);
-        let sb = JoinShard::decode(w.state_before(&sk, r.tx).ok_or("no shard pre-state")?)
+        let sb = JoinShard::decode(pre.data(&sk, r.tx).ok_or("no shard pre-state")?)
             .map_err(decode_err)?;
         let sa = JoinShard::decode(tx.post_data(&sk).ok_or("no shard post-state")?)
             .map_err(decode_err)?;
@@ -641,6 +688,33 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
         let (home_nation, home_max_ring) =
             home_rule_of(f.cq.as_ref(), f.genesis_seed.as_ref(), coord)
                 .ok_or("missing or unsupported placement evidence")?;
+        // ⑭ R3: the ring rule, or the heartland / a settled province / a
+        // settled witness Province within `spawn_reach` (its pre-state, at
+        // the season's Province PDA of its own stored P, Q).
+        let spawn_reach = f.cq.as_ref().map_or(0, |cq| cq.spawn_reach);
+        let witness = match ix.accounts.len() {
+            9 => None,
+            10 => {
+                let wk = ix.key(9).ok_or("no witness account")?;
+                let wd = pre.data(&wk, r.tx).ok_or("no witness province pre-state")?;
+                let wp = Province::decode(wd).map_err(decode_err)?;
+                if f.ctx.province(wp.p as i32, wp.q as i32) != wk {
+                    return Ok(false);
+                }
+                Some((
+                    coord.distance(ProvinceCoord::new(wp.p as i32, wp.q as i32)),
+                    wp.n_sites_used,
+                ))
+            }
+            _ => return Ok(false),
+        };
+        let spawn_ok = frontier_abi::v2::presets::spawn_allows(
+            spawn_reach,
+            home_max_ring,
+            coord.ring(),
+            pb.n_sites_used,
+            witness,
+        );
         // The program counts the home under the province's wedge (its
         // `holding_wedge`, the index SettleTicket and the release use), which
         // is the nation only under placement 0.
@@ -651,7 +725,7 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
             .zip(sb.holdings_by_wedge.iter())
             .enumerate()
             .all(|(i, (a, b))| if i == wedge { *a == b + 1 } else { a == b });
-        Ok(ix.accounts.len() == 9
+        Ok(spawn_ok
             && (arg.p as i32, arg.q as i32, arg.site) == (p, q, site)
             && ix.key(2) == Some(f.ctx.season)
             && ix.key(4) == Some(f.ctx.frontier())
@@ -659,8 +733,6 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
             && ix.key(6) == Some(hk)
             && ix.key(7) == Some(sk)
             && season.program_version >= 2
-            && coord.ring() >= 2
-            && coord.ring() <= home_max_ring as u32
             && coord.ring() < frontier.rings_opened as u32
             && home_nation == cb.faction
             && cb.flags
@@ -709,17 +781,17 @@ fn placed_home(cx: &mut Ctx, r: &crate::world::Rec) {
             && r.pi64("final_ts") == tx.time
             && Some(r.p32("funder")) == ix.key(1))
     };
-    match check() {
-        Ok(true) => {}
-        Ok(false) => cx.fail(
-            V,
-            HOME_PLACEMENT_MISMATCH,
-            what,
-            r.bell,
-            Some(r.tx),
-            "first-home entitlement, selected site, ownership or mirror mismatch",
+    let judged = match check() {
+        Ok(true) => Judgement::Pass,
+        Ok(false) => Judgement::Fail(
+            "first-home entitlement, selected site, ownership or mirror mismatch".into(),
         ),
-        Err(e) => cx.missing(V, what, r.bell, Some(r.tx), e),
+        Err(e) => Judgement::Missing(e),
+    };
+    match soften(&pre, judged) {
+        Judgement::Pass => {}
+        Judgement::Fail(why) => cx.fail(V, HOME_PLACEMENT_MISMATCH, what, r.bell, Some(r.tx), why),
+        Judgement::Missing(why) => cx.missing(V, what, r.bell, Some(r.tx), why),
     }
 }
 
@@ -735,12 +807,12 @@ fn home_rule_of(
     coord: ProvinceCoord,
 ) -> Option<(u8, u8)> {
     use permutation_rules::frontier::geometry::{
-        home_nation, PLACEMENT_DISPERSED, PLACEMENT_WEDGE,
+        home_nation, PLACEMENT_DISPERSED, PLACEMENT_MIXED, PLACEMENT_WEDGE,
     };
     let cq = cq?;
     let nation = match (cq.placement, genesis_seed) {
         (PLACEMENT_WEDGE, _) => coord.wedge()?,
-        (PLACEMENT_DISPERSED, Some(seed)) => {
+        (PLACEMENT_DISPERSED | PLACEMENT_MIXED, Some(seed)) => {
             home_nation(coord, cq.placement, cq.heartland_max_ring, seed)?
         }
         _ => return None,
@@ -783,10 +855,12 @@ pub fn legacy_wedge_allowed(
 
 /// The program's FileTicket site rule from the season's evidence (its
 /// `ticket_nation_allowed` over `wedge_allowed`): inside a dispersed
-/// heartland (`placement` 1, rings `2..=heartland_max_ring`) the site's
+/// heartland (`placement` 1 or 2, rings `2..=heartland_max_ring`) the site's
 /// province must be the nation's (`home_nation`, the rule PlaceHome uses);
-/// everywhere else — the wedge placement, an M1 season, the rings outside
-/// the heartland — the legacy wedge rule with its adjacent-wedge overflow.
+/// under placement 2 the outer rings too (⑧ (b)), with the legacy overflow
+/// into another wedge kept; everywhere else — the wedge placement, an M1
+/// season, placement 1's outer rings — the legacy wedge rule with its
+/// adjacent-wedge overflow.
 /// `None` when the evidence is missing: a conquest season (`v3`) without
 /// its conquest block, a dispersed heartland site without the GENESIS_SEED,
 /// an unknown placement. An M1 season has no conquest block by design and
@@ -803,9 +877,16 @@ pub fn ticket_site_rule(
     rings_opened: u16,
 ) -> Option<bool> {
     use permutation_rules::frontier::geometry::{
-        home_nation, PLACEMENT_DISPERSED, PLACEMENT_WEDGE,
+        home_nation, PLACEMENT_DISPERSED, PLACEMENT_MIXED, PLACEMENT_WEDGE,
     };
-    let Some(wedge) = coord.wedge() else {
+    // ⑭ R2: a centre-free season (placement 2 only) has ordinary land on
+    // rings 0-1; (0,0) counts in wedge 0 as the program's `holding_wedge`.
+    let cf = centre_free(cq);
+    let Some(wedge) = (if cf {
+        Some(coord.wedge().unwrap_or(0))
+    } else {
+        coord.wedge()
+    }) else {
         return Some(false);
     };
     let legacy = legacy_wedge_allowed(
@@ -827,7 +908,33 @@ pub fn ticket_site_rule(
                 return Some(legacy);
             }
             let seed = genesis_seed?;
-            Some(home_nation(coord, PLACEMENT_DISPERSED, cq.heartland_max_ring, seed)? == faction)
+            Some(home_nation(coord, cq.placement, cq.heartland_max_ring, seed)? == faction)
+        }
+        // (placement 2, ⑧ (b): every ring ≥ 2 follows the mixed nation; past
+        //  the heartland the legacy overflow into another wedge stays, as in
+        //  the program's `ticket_nation_allowed`)
+        PLACEMENT_MIXED => {
+            let ring = coord.ring();
+            if ring < 2 && cf {
+                let seed = genesis_seed?;
+                let mixed = permutation_rules::frontier::geometry::home_nation_in(
+                    coord,
+                    cq.placement,
+                    cq.heartland_max_ring,
+                    seed,
+                    true,
+                )? == faction;
+                return Some(mixed || (legacy && wedge != faction));
+            }
+            if ring < 2 {
+                return Some(legacy);
+            }
+            let seed = genesis_seed?;
+            let mixed = home_nation(coord, cq.placement, cq.heartland_max_ring, seed)? == faction;
+            if ring <= cq.heartland_max_ring as u32 {
+                return Some(mixed);
+            }
+            Some(mixed || (legacy && wedge != faction))
         }
         _ => None,
     }
@@ -917,8 +1024,13 @@ pub fn judge_ticket(e: &TicketEvidence) -> Judgement {
             return Fail(format!("{what} lies beyond the effective r_max {r_max}"));
         };
         let ring = coord.ring();
-        if ring < 2 {
+        // (⑭ R2: rings 0-1 are ordinary land in a centre-free season)
+        if ring < 2 && !centre_free(e.cq) {
             return Fail(format!("{what} lies in a reserved ring"));
+        }
+        // ((0,0)'s site 0 stays reserved under ⑭ R2: the ticket's "no site" sentinel)
+        if (s.p, s.q, s.site) == (0, 0, 0) {
+            return Fail(format!("{what} is the reserved site 0 of (0,0)"));
         }
         if ring >= rings_opened as u32 {
             return Fail(format!(
@@ -1053,6 +1165,7 @@ fn filed_ticket(cx: &mut Ctx, r: &crate::world::Rec) {
         .iter()
         .filter(|&&n| w.recs[n].kind == Kind::TICKET && w.recs[n].k("citizen_tag15") == &tag15[..])
         .count();
+    let pre = cx.before();
     let judged = (|| -> Judgement {
         let ix = match route_ticket(&tx.ixs, &ck, &f.ctx.frontier(), n_records) {
             TicketRoute::Isolated(ix) => ix,
@@ -1074,16 +1187,16 @@ fn filed_ticket(cx: &mut Ctx, r: &crate::world::Rec) {
             genesis_seed: f.genesis_seed.as_ref(),
             r_max: f.params.as_ref().map(|p| p.r_max),
             data: &ix.data,
-            citizen_before: w.state_before(&ck, r.tx),
+            citizen_before: pre.data(&ck, r.tx),
             citizen_after: tx.post_data(&ck),
-            frontier_before: w.state_before(&f.ctx.frontier(), r.tx),
+            frontier_before: pre.data(&f.ctx.frontier(), r.tx),
             bell: r.bell,
             ticket_bell: r.pu32("ticket_bell"),
             n: r.pu8("n"),
             sites: r.p("sites"),
         })
     })();
-    match judged {
+    match soften(&pre, judged) {
         Judgement::Pass => {}
         Judgement::Fail(why) => {
             cx.fail(V, TICKET_PLACEMENT_MISMATCH, what, r.bell, Some(r.tx), why)
@@ -1129,7 +1242,13 @@ mod tests {
             // no conquest block, a dispersed season without its seed, an unknown placement
             assert_eq!(home_rule_of(None, Some(&seed), *c), None);
             assert_eq!(home_rule_of(Some(&cq(1, 3)), None, *c), None);
-            assert_eq!(home_rule_of(Some(&cq(2, 3)), Some(&seed), *c), None);
+            assert_eq!(home_rule_of(Some(&cq(3, 3)), Some(&seed), *c), None);
+            // placement 2 (⑧ wide land (i)): the dispersed heartland rule
+            assert_eq!(
+                home_rule_of(Some(&cq(2, 3)), Some(&seed), *c),
+                home_rule_of(Some(&cq(1, 3)), Some(&seed), *c)
+            );
+            assert_eq!(home_rule_of(Some(&cq(2, 3)), None, *c), None);
         }
         // the Concord has no nation under either placement
         assert_eq!(
@@ -1217,8 +1336,13 @@ mod tests {
                     None
                 );
                 assert_eq!(
-                    ticket_site_rule(true, Some(&cq(2, 3)), Some(&seed), *c, f, open, occ, rings),
+                    ticket_site_rule(true, Some(&cq(3, 3)), Some(&seed), *c, f, open, occ, rings),
                     None
+                );
+                // placement 2 (⑧ wide land (i)): tickets exactly as placement 1
+                assert_eq!(
+                    ticket_site_rule(true, Some(&cq(2, 3)), Some(&seed), *c, f, open, occ, rings),
+                    ticket_site_rule(true, Some(&cq(1, 3)), Some(&seed), *c, f, open, occ, rings)
                 );
             }
         }
@@ -1245,6 +1369,32 @@ mod tests {
         }
         assert!(legacy_wedge_allowed((w4 + 1) % 6, w4, 4, 10, 10, 5));
         assert!(!legacy_wedge_allowed((w4 + 1) % 6, w4, 4, 10, 9, 5));
+        // ⑧ (b): under placement 2 an outer site follows the mixed nation,
+        // with the legacy overflow into another wedge kept; no seed, no answer
+        for c in ring_provinces(4) {
+            let w = c.wedge().unwrap();
+            let nation = home_nation(
+                c,
+                permutation_rules::frontier::geometry::PLACEMENT_MIXED,
+                3,
+                &seed,
+            )
+            .unwrap();
+            for (open, occ) in [(10u32, 0u32), (10, 10)] {
+                for f in 0..6u8 {
+                    let legacy = legacy_wedge_allowed(f, w, 4, open, occ, 5);
+                    assert_eq!(
+                        ticket_site_rule(true, Some(&cq(2, 3)), Some(&seed), c, f, open, occ, 5),
+                        Some(nation == f || (legacy && w != f)),
+                        "{c:?} f{f}"
+                    );
+                    assert_eq!(
+                        ticket_site_rule(true, Some(&cq(2, 3)), None, c, f, open, occ, 5),
+                        None
+                    );
+                }
+            }
+        }
         // the Concord is never a ticket site
         assert_eq!(
             ticket_site_rule(
@@ -1384,6 +1534,40 @@ mod tests {
             n: sites.len() as u8,
             sites: payload,
         }
+    }
+
+    /// ⑭ R2: in a centre-free season (0,0) is ordinary land for a ticket,
+    /// except its site 0 — the entry (0,0,0) is the ticket's "no site"
+    /// sentinel, which the program refuses (`ReservedSite`).
+    #[test]
+    fn centre_free_ticket_refuses_the_no_site_sentinel() {
+        use frontier_abi::v2::presets::{CENTRE_FREE, PLACEMENT_MIXED};
+        use permutation_rules::frontier::geometry::home_nation_in;
+        let seed = [1u8; 32];
+        let origin = ProvinceCoord::new(0, 0);
+        let nation = home_nation_in(origin, PLACEMENT_MIXED, 3, &seed, true).unwrap();
+        let mut free = cq(PLACEMENT_MIXED, 3);
+        free.centre = CENTRE_FREE;
+        let quiet = frontier_bytes(5, 0, [10; 6], [0; 6]);
+        assert_eq!(
+            case(nation, &[(0, 0, 1)], Some(free), Some(seed), quiet.clone()).judge(),
+            Judgement::Pass
+        );
+        let bad = case(nation, &[(0, 0, 0)], Some(free), Some(seed), quiet.clone());
+        assert!(
+            matches!(bad.judge(), Judgement::Fail(ref m) if m.contains("reserved site 0 of (0,0)")),
+            "{:?}",
+            bad.judge()
+        );
+        // with the centre, (0,0) stays a reserved ring
+        assert!(case(
+            nation,
+            &[(0, 0, 1)],
+            Some(cq(PLACEMENT_MIXED, 3)),
+            Some(seed),
+            quiet
+        )
+        .fails());
     }
 
     /// Valid, invalid and incomplete FileTicket evidence: the dispersed

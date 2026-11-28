@@ -57,8 +57,17 @@ oracle = []
 # `drand-replay --test-key` and its own QUICKNET_PK_HASH; marker
 # PSF_TEST_BEACON_BUILD, never deployable.
 test-beacon = []
-# Local development only: unallocated wire tag, no deployment or stable ABI.
+# ⑳ NFT resident ID (tags 0xE0–0xE2, provisional). Owner decision
+# 2026-11-18 18:26 JST: implemented for local and devnet builds only (no
+# mainnet issuance, no sale). Marker PSF_NFT_EXPERIMENTAL_BUILD; the plain
+# build-frontier.sh build and the devnet profile refuse it, and
+# `build-frontier.sh --features nft-experimental` builds the devnet candidate
+# into deploy-nft-experimental/ (deployable no; `dry-run.mjs --nft-resident`).
 nft-experimental = ["program"]
+# ⑳ switch (U7, undecided): soulbound residents. Only the first holder
+# (generation 0) acts; after a TransferResident every action is refused.
+# Off by default (option B: transfers allowed).
+nft-resident-no-transfer = ["nft-experimental", "frontier-abi/resident-transfer-refused"]
 # Workstream 10 (custody), a preview: the custody instructions, embedding
 # RULESET_HASH_V4 and program_version 5 (so it refuses every S1 season, and
 # the default S1 build refuses every custody tag). Marker
@@ -107,10 +116,13 @@ expedition-dispatch-experimental = ["wide-world-experimental"]
 # scripts/build-frontier-localnet-expedition-sbf.sh. Raw departure, conquest
 # and wide→wide debit gates are unchanged.
 localnet-expedition-sbf = ["expedition-dispatch-experimental"]
-# Host-only: routes the expedition wrapper's provisional conquest kinds 12–17
-# to the EXISTING Free City lifecycle consumers (DeclareSiege,
-# ResolveWithConquest, SettleCapture, SettleSiege, CloseConquest,
-# CloseCaptureEscrow), each with its unchanged authentication. The raw
+# Host, and on SBF only the localnet conquest lanes (localnet-conquest-sbf and
+# the lanes built on it; since P14 b, 2026-11-22, NOT devnet-playable-sbf):
+# routes the expedition wrapper's provisional conquest kinds 12–17 to the
+# EXISTING Free City lifecycle consumers (DeclareSiege, ResolveWithConquest,
+# SettleCapture, SettleSiege, CloseConquest, CloseCaptureEscrow), each with
+# its unchanged authentication, and kind 18 to SettleReservation (the siege
+# reservation region of the version-2 conquest table). The raw
 # `CONQUEST_LIFECYCLE_ENABLED = false` gate and every production gate stay.
 conquest-dispatch-experimental = ["expedition-dispatch-experimental", "frontier-abi/conquest-dispatch-experimental"]
 # Isolated localnet SBF lane of the expedition revision PLUS those conquest
@@ -119,6 +131,13 @@ conquest-dispatch-experimental = ["expedition-dispatch-experimental", "frontier-
 # built only by scripts/build-frontier-localnet-conquest-sbf.sh, same
 # program id [0x45; 32] and version 0x4804.
 localnet-conquest-sbf = ["localnet-expedition-sbf", "conquest-dispatch-experimental"]
+# ⑳ The playable localnet lane WITH NFT residents (never deployable): the
+# conquest lane plus nft-experimental, version 0xC804 (the lane's 0x4804 plus
+# the resident bit 0x8000; `expedition_dispatch_ix::RESIDENT_PROGRAM_VERSION`),
+# markers PSF_LOCALNET_EXPEDITION_SBF_BUILD, PSF_LOCALNET_CONQUEST_SBF_BUILD
+# and PSF_LOCALNET_NFT_SBF_BUILD (and PSF_NFT_EXPERIMENTAL_BUILD), built only
+# by scripts/build-frontier-localnet-nft-sbf.sh, program id [0x45; 32].
+localnet-nft-sbf = ["localnet-conquest-sbf", "nft-experimental"]
 # "Standing Ground" land, a preview (local development only, 2026-11-15):
 # FoldLand / ClaimLandYield on the PROVISIONAL, unallocated tags 0xCD / 0xCE
 # (`proc::land`; ABI-ALLOCATION rev 6 lists 0xCD-0xCF as free), dispatched
@@ -129,19 +148,41 @@ localnet-conquest-sbf = ["localnet-expedition-sbf", "conquest-dispatch-experimen
 land-preview = ["program", "frontier-abi/land-preview", "permutation-rules/land-preview"]
 # The localnet conquest lane plus the land preview (one feature value for
 # cargo-build-sbf), built only by scripts/build-frontier-localnet-land-sbf.sh.
-localnet-land-sbf = ["localnet-conquest-sbf", "land-preview"]
+localnet-land-sbf = ["localnet-conquest-sbf", "land-preview", "localnet-wide-depart"]
+# TEST-ONLY (owner t385u 2026-11-19 22:32 JST, Q-W2 「おすすめで」: local play only, devnet unchanged until
+# r0ze plays it): opens WideDepart's debit gate (`proc::wide::DEPART_DEBIT_ENABLED`) in the localnet lane, so a
+# wide village's host can march wide -> wide and contest a wide keep. Requires the localnet lane (program id
+# [0x45; 32], lib.rs guards); devnet-playable-sbf never carries it. Marker PSF_LOCALNET_WIDE_DEPART_BUILD.
+# THE SWITCH: remove "localnet-wide-depart" from localnet-land-sbf above and rebuild
+# (scripts/build-frontier-localnet-land-sbf.sh) to close the gate again.
+localnet-wide-depart = ["localnet-expedition-sbf"]
 # The DEVNET build of the playable lane (owner decision B7, 2026-11-18: ship
-# the playable build, expedition / wide land / conquest, to devnet). The same
-# code as localnet-land-sbf (version 0x4804, the expedition wrapper with
-# conquest kinds 12-18, wide land, the land preview) WITHOUT the [0x45; 32]
-# program-id check: id-agnostic, like the S1 release. Carries marker
+# the playable build, expedition / wide land / conquest, to devnet). The
+# localnet land lane's code (version 0x4804, the expedition wrapper kinds
+# 0-11, wide land, the land preview) WITHOUT the [0x45; 32] program-id check
+# (id-agnostic, like the S1 release) and WITHOUT the Free City conquest kinds
+# 12-18: P14 (b), owner decision 2026-11-22 01:12 JST, drops
+# conquest-dispatch-experimental, so the wrapper refuses kinds 12-18 as
+# BadData before reading any account (no conquest record, no siege
+# reservation table; lib.rs guards it). Carries marker
 # PSF_DEVNET_PLAYABLE_BUILD and neither localnet marker; never combines with
 # a localnet lane or a test feature (lib.rs guards). Built only by
 # scripts/build-frontier-devnet-playable-sbf.sh; deployable to devnet only
 # through scripts/devnet/devnet-playable-profile.json. The raw gates
 # (EXPEDITION_ENABLED, CONQUEST_LIFECYCLE_ENABLED, the Depart debit) are
 # unchanged; tags and version stay provisional.
-devnet-playable-sbf = ["conquest-dispatch-experimental", "land-preview"]
+devnet-playable-sbf = ["expedition-dispatch-experimental", "land-preview"]
+# ②+⑨+⑩ COEXIST in one LOCAL build (2026-11-20, owner t412u/t413u; workstream 4's allocation rev 8,
+# `frontier_abi::feature_registry`, provisional): rights (0xD0-0xD5), capacity (0xF0-0xFD) and custody (0xC2-0xCC)
+# together. One exact version: 0x3005 on S1 (host) / 0x7805 on the playable lane; custody's RULESET_HASH_V4.
+# Host-testable alone or with the playable lane's features; on SBF only through localnet-coexist-sbf. Never with
+# nft-experimental or devnet-playable-sbf (lib.rs guards). Not deployable.
+coexist-experimental = ["rights-experimental", "capacity-preview", "custody-preview", "frontier-abi/feature-coexist"]
+# The localnet land lane (localnet-land-sbf: expedition, conquest kinds, wide land, land preview, wide->wide) PLUS
+# coexist-experimental, version 0x7805, program id [0x45; 32]. Markers: the land lane's two plus
+# PSF_LOCALNET_COEXIST_SBF_BUILD (and PSF_RIGHTS_EXPERIMENTAL_BUILD, PSF_CUSTODY_PREVIEW_BUILD). Built only by
+# scripts/build-frontier-localnet-coexist-sbf.sh; `scripts/play-local.sh --coexist` starts a world with it.
+localnet-coexist-sbf = ["localnet-land-sbf", "coexist-experimental"]
 
 # Dependency sections: owned by the integrator (M1 contract §3.4, I-55); the
 # set below is the one listed in docs/frontier/m1/W2-A-NOTES.md.

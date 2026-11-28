@@ -35,11 +35,11 @@ test('the turn is said from the clock: 10 game minutes, and on a faster clock th
 
 test('the deadlines are the season\'s; after the join deadline the join is off and says why', () => {
   setLang('ja');
-  assert.equal(T.deadlineLine(FSat(100)), '参加の受付は第1,512ターンまで（あと約 10 日）。このプログラム（旧方式のシーズン）が新しい命令を受け付けるのは第2,016ターンまでです（あと約 13 日）。');
+  assert.equal(T.deadlineLine(FSat(100)), '参加の受付は第1,512ターンまで（あと約 10 日）。この試しの世界が新しい命令を受け付けるのは第2,016ターンまでです（あと約 13 日。試しの世界の上限です）。');
   assert.equal(T.wrongStatusWhy(FSat(100), 'join'), null);
   assert.equal(T.wrongStatusWhy(FSat(1600), 'join'), '参加の受付は第1,512ターンで締め切られました。');
   assert.equal(T.wrongStatusWhy(FSat(1600), 'build'), null, 'other orders are still taken');
-  assert.match(T.wrongStatusWhy(FSat(2100), 'build'), /このプログラム（旧方式のシーズン）は第2,016ターンで新しい命令の受付を終えたため/);
+  assert.match(T.wrongStatusWhy(FSat(2100), 'build'), /この試しの世界は第2,016ターンで新しい命令の受付を終えたため（試しの世界の上限です）/);
   const cards = { factions: Array.from({ length: 6 }, (_, f) => ({ faction: f })) };
   const markup = s => String(renderNations({ ...FSat(s), ...cards, wallet: { address: 'W' }, joinDraft: { faction: 1 }, overviews: new Map(), homeChoice: null, inFlight: 0 }));
   assert.match(markup(100), /参加の受付は第1,512ターンまで/);
@@ -47,4 +47,20 @@ test('the deadlines are the season\'s; after the join deadline the join is off a
   assert.match(late, /参加の受付は第1,512ターンで締め切られました/);
   assert.match(late, /data-act="home-confirm"[^>]*disabled/);
   assert.equal(T.deadlineLine({}), '', 'no season: nothing said');
+});
+
+test('loop-play3: a continuous season (no-end turn + continuous flag) names neither its join close nor its end turn', () => {
+  setLang('ja');
+  const NO_END = 4294967295;
+  const kept = { genesisTs: 0, endBell: NO_END, joinCloseBell: NO_END, conquestParams: { continuous: 1 } };
+  const at = (s, bell) => ({ season: s, clock: { genesisTs: 0 }, chain: { now: () => bell * 600 + 30 } });
+  assert.equal(T.deadlineLine(at(kept, 3)), '', 'no 「第4,294,967,295ターンまで（あと約 29,826,162 日）」');
+  assert.equal(T.wrongStatusWhy(at(kept, 3), 'build'), null);
+  // a continuous world with a real join close still says that close, and never its (absent) end
+  assert.equal(T.deadlineLine(at({ ...kept, joinCloseBell: 1512 }, 100)), '参加の受付は第1,512ターンまで（あと約 10 日）。');
+  // the no-end turn alone is not continuity (clock.mjs): an inconsistent record still says its end turn
+  assert.match(T.deadlineLine(at({ ...kept, conquestParams: { continuous: 0 } }, 3)), /この試しの世界が新しい命令を受け付けるのは/);
+  setLang('en');
+  assert.equal(T.deadlineLine(at(kept, 3)), '');
+  setLang('ja');
 });

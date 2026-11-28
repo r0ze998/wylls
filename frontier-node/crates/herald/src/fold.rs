@@ -97,12 +97,23 @@ pub struct IngestHealth {
     /// or `cross_checked`); `None` for an ordered feed. Kept across
     /// failures and successes alike.
     pub coverage: Option<Value>,
+    /// herald-pull-chunk: transactions the source listed but has not handed
+    /// back yet (findex `Source::backlog`: listed − archived); `None` =
+    /// unknown (an ordered feed, or not known since the last cursor
+    /// restore). Kept across failures and successes alike.
+    pub backlog: Option<u64>,
+    /// herald-pull-chunk: the slot of the newest archived transaction
+    /// (`None`: nothing archived yet). Health compares it between runs to
+    /// tell "behind, progressing" from "stuck".
+    pub last_archived_slot: Option<u64>,
 }
 
 impl IngestHealth {
     pub fn ok(&mut self) {
         *self = IngestHealth {
             coverage: self.coverage.take(),
+            backlog: self.backlog,
+            last_archived_slot: self.last_archived_slot,
             ..IngestHealth::default()
         };
     }
@@ -122,6 +133,8 @@ impl IngestHealth {
             "error": self.error, "failures": self.failures,
             "sinceMs": (self.failures > 0).then_some(self.since_ms),
             "coverage": self.coverage,
+            "backlog": match self.backlog { Some(b) => json!(b), None => json!("unknown") },
+            "lastArchivedSlot": self.last_archived_slot,
         })
     }
 }
@@ -290,6 +303,9 @@ pub struct Fold {
     pub st: State,
     pub out: Out,
     pub season: Option<Season>,
+    /// (devnet-end-season) The last full Season bytes: after CloseSeason's final part the account is a 128-B
+    /// tombstone that no longer decodes; the herald keeps the season it had, its status read as Closed.
+    pub season_full: Option<Vec<u8>>,
     pub provinces: BTreeMap<(i16, i16), ProvMeta>,
     pub rings: BTreeMap<u16, BTreeSet<(i16, i16)>>,
     pub regions: BTreeMap<u8, BTreeSet<(i16, i16)>>,
@@ -355,6 +371,7 @@ impl Fold {
             st,
             out,
             season: None,
+            season_full: None,
             provinces: BTreeMap::new(),
             rings: BTreeMap::new(),
             regions: BTreeMap::new(),
@@ -451,7 +468,24 @@ impl Fold {
                 }
             }
             Some(AccountKind::Season) if *k == self.ctx.season => {
-                self.season = Season::decode(d).ok();
+                use frontier_abi::layout::world::season as S;
+                match Season::decode(d) {
+                    Ok(se) => {
+                        self.season = Some(se);
+                        self.season_full = Some(d.to_vec());
+                    }
+                    // (devnet-end-season) CloseSeason's tombstone: the season as it was, now Closed (else every
+                    // season view went 503 NoSeasonYet for good once the operator closed the season).
+                    Err(_) if d.len() == S::TOMBSTONE_SIZE && d[S::STATUS] == S::STATUS_CLOSED => {
+                        if let Some(se) = self.season.as_mut() {
+                            se.status = S::STATUS_CLOSED;
+                        }
+                        if let Some(b) = self.season_full.as_mut() {
+                            b[S::STATUS] = S::STATUS_CLOSED;
+                        }
+                    }
+                    Err(_) => self.season = None,
+                }
             }
             _ => {}
         }
@@ -570,6 +604,23 @@ impl Fold {
         if tx.err.is_some() {
             self.st.folded_through = tx.seq;
             return;
+        }
+        // verify-pr123: a successful transaction that ran this program but
+        // whose writes the feed could not name (so it fetched no
+        // post-state) wrote accounts this fold never sees: an alarm, not a
+        // silent gap. herald-v0v1-decode: legacy, v0 and v1 wires all
+        // decode now (`fclient::vtx`); what remains is a wire that decodes
+        // as none of them, or a v0 one whose lookups the record does not
+        // resolve (`meta.loadedAddresses` missing or not matching).
+        if tx.post.is_empty() && runs_program(&tx.logs, &self.cfg.program) {
+            if let Err(e) = fclient::vtx::decode(&tx.tx).and_then(|t| t.keys(&tx.loaded).map(drop))
+            {
+                self.st.alarms.bad_records += 1;
+                eprintln!(
+                    "herald: ALARM tx #{} ({}) ran the program but does not decode ({e}): its post-state is not folded",
+                    tx.seq, tx.signature
+                );
+            }
         }
         // 1. The post-state.
         let mut before: BTreeMap<[u8; 32], Vec<u8>> = BTreeMap::new();
@@ -1479,6 +1530,145 @@ impl Fold {
     /// The capture of an address.
     pub fn account(&self, a: &[u8; 32]) -> Option<&Capture> {
         self.cap(a)
+    }
+}
+
+/// Whether the logs show `program` invoked (at any depth).
+fn runs_program(logs: &[String], program: &Address) -> bool {
+    let head = format!("Program {program} invoke [");
+    logs.iter().any(|l| l.starts_with(&head))
+}
+
+#[cfg(test)]
+mod v1_record_tests {
+    use super::*;
+
+    fn fold(dir: &std::path::Path, program: Address) -> Fold {
+        let cfg = FoldCfg {
+            program,
+            season_id: 1,
+            builder: std::sync::Arc::new(crate::clash::Provisional),
+            exact_post: true,
+        };
+        Fold::new(cfg, crate::files::Out::new(dir.join("files")))
+    }
+
+    fn rec(seq: u64, wire: Vec<u8>, logs: Vec<String>) -> TxRecord {
+        TxRecord {
+            seq,
+            slot: 10 + seq,
+            signature: Default::default(),
+            block_time: 1_794_997_722,
+            tx: wire,
+            logs,
+            err: None,
+            code: None,
+            units: 0,
+            fee: 0,
+            post: vec![],
+            loaded: Default::default(),
+        }
+    }
+
+    /// verify-pr123: a successful transaction that ran the program but does
+    /// not decode (here a v1 prefix cut short; the feed then fetched no
+    /// post-state) raises `bad_records`; one that did not run it, a failed
+    /// one, and a decodable legacy one do not. herald-v0v1-decode: whole v0
+    /// and v1 transactions decode too.
+    #[test]
+    fn an_undecodable_transaction_of_the_program_is_an_alarm() {
+        let program = Address::new_from_array([0x51; 32]);
+        let dir = std::env::temp_dir().join(format!(
+            "herald-v1-alarm-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut f = fold(&dir, program);
+        let ran = |p: &Address| {
+            vec![
+                format!("Program {p} invoke [1]"),
+                format!("Program {p} success"),
+            ]
+        };
+        let v1 = vec![0x81, 0x01, 0x00, 0x02, 0x0f, 0, 0, 0];
+        let other = Address::new_from_array([0x52; 32]);
+        f.apply(&rec(1, v1.clone(), ran(&other)));
+        assert_eq!(f.st.alarms.bad_records, 0, "another program's");
+        let mut failed = rec(2, v1.clone(), ran(&program));
+        failed.err = Some("InstructionError".into());
+        f.apply(&failed);
+        assert_eq!(f.st.alarms.bad_records, 0, "a failed one writes nothing");
+        // A legacy wire by hand: 1 signature, header (1, 0, 1), 2 keys,
+        // a blockhash, no instruction.
+        let mut legacy = vec![1u8];
+        legacy.extend([0u8; 64]);
+        legacy.extend([1, 0, 1, 2]);
+        legacy.extend([9u8; 32]);
+        legacy.extend(program.to_bytes());
+        legacy.extend([0u8; 32]);
+        legacy.push(0);
+        assert!(fclient::tx::from_wire(&legacy).is_ok());
+        f.apply(&rec(3, legacy, ran(&program)));
+        assert_eq!(f.st.alarms.bad_records, 0, "a legacy one decodes");
+        f.apply(&rec(4, v1, ran(&program)));
+        assert_eq!(
+            f.st.alarms.bad_records, 1,
+            "an undecodable one of the program"
+        );
+        assert_eq!(f.st.folded_through, 4);
+        // herald-v0v1-decode: a whole v1 transaction and a v0 one whose
+        // lookups the record resolves decode (no alarm); a v0 one whose
+        // record lacks `meta.loadedAddresses` cannot name its writes (alarm).
+        use solana_message::{v0, v1, AddressLookupTableAccount, VersionedMessage};
+        // (key-free: a fixed payer address and placeholder signatures; the
+        // fold never verifies one)
+        let payer = Address::new_from_array([0x61; 32]);
+        let unsigned = |m: VersionedMessage| fclient::vtx::VersionedTransaction {
+            signatures: vec![fclient::ports::Signature::from([0x5a; 64])],
+            message: m,
+        };
+        let ix = fclient::Instruction {
+            program_id: program,
+            accounts: vec![
+                fclient::AccountMeta::new(payer, true),
+                fclient::AccountMeta::new(other, false),
+            ],
+            data: vec![1],
+        };
+        let bh = fclient::Hash::new_from_array([7; 32]);
+        let m1 = v1::Message::try_compile(&payer, std::slice::from_ref(&ix), bh).unwrap();
+        let w1 = fclient::vtx::wire(&unsigned(VersionedMessage::V1(m1))).unwrap();
+        f.apply(&rec(5, w1, ran(&program)));
+        assert_eq!(f.st.alarms.bad_records, 1, "a whole v1 transaction decodes");
+        let bh = fclient::Hash::new_from_array([7; 32]);
+        let m0 = v0::Message::try_compile(
+            &payer,
+            &[ix],
+            &[AddressLookupTableAccount {
+                key: Address::new_from_array([0x60; 32]),
+                addresses: vec![other],
+            }],
+            bh,
+        )
+        .unwrap();
+        let w0 = fclient::vtx::wire(&unsigned(VersionedMessage::V0(m0))).unwrap();
+        let mut resolved = rec(6, w0.clone(), ran(&program));
+        resolved.loaded.writable = vec![other];
+        f.apply(&resolved);
+        assert_eq!(
+            f.st.alarms.bad_records, 1,
+            "a v0 one with its loaded addresses"
+        );
+        f.apply(&rec(7, w0, ran(&program)));
+        assert_eq!(
+            f.st.alarms.bad_records, 2,
+            "a v0 one whose lookups the record does not resolve"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

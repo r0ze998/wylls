@@ -94,6 +94,33 @@ test('after the POST: only the relay\'s pre-send refusals say "not sent"; everyt
   }
 });
 
+test('(fix-march-held) the runner\'s definite rejection is "not sent", with the program\'s code; the host is not held', async () => {
+  const rej = Object.assign(refusal('LocalMarchRejected', 422), { detail: { code: -32002, message: 'Transaction simulation failed: InstructionError(3, Custom(26))', program_code: 26, signature: SIG } });
+  const h = harness({ answers: { '/gw/f/local-play/act/context': CONTEXT, [P.LOCAL_MARCH_SUBMIT_PATH]: rej } });
+  assert.deepEqual(await h.deps.submit({ name: 'Depart', fields: FIELDS }), { ok: false, code: 'LocalMarchRejected', error: 'LocalMarchRejected', programCode: 26 });
+  assert.equal(submits(h.posts), 1);
+  assert.deepEqual([...P.LOCAL_MARCH_REJECTED], [...R.LOCAL_MARCH_REJECTED], 'the page says "not sent" for exactly the relay\'s rejection code');
+  // a bad program code is dropped, the refusal stays
+  const h2 = harness({ answers: { '/gw/f/local-play/act/context': CONTEXT, [P.LOCAL_MARCH_SUBMIT_PATH]: Object.assign(refusal('LocalMarchRejected', 422), { detail: { program_code: -1 } }) } });
+  assert.deepEqual(await h2.deps.submit({ name: 'Depart', fields: FIELDS }), { ok: false, code: 'LocalMarchRejected', error: 'LocalMarchRejected' });
+});
+
+test('(fix-march-held) an expired march: track and ask read it as settled (never landing); the host is free again', async () => {
+  const status = v => ({ [P.LOCAL_MARCH_SUBMIT_PATH]: SUBMITTED(), '/gw/f/local-play/act/context': CONTEXT, [P.LOCAL_MARCH_STATUS_PATH]: v });
+  let h = harness({ answers: status({ signature: SIG, status: 'expired', context_slot: 400 }) });
+  await h.deps.submit({ name: 'Depart', fields: FIELDS });
+  assert.deepEqual(await h.deps.track(SIG), { ok: false, state: 'expired', code: 'LocalMarchExpired' });
+  assert.equal(h.posts.filter(p => p.path === P.LOCAL_MARCH_STATUS_PATH).length, 1, 'one read: expired is definite');
+  // ask: a held entry is let go
+  h = harness({ answers: status({ signature: SIG, status: 'expired', context_slot: 400 }) });
+  await h.deps.submit({ name: 'Depart', fields: FIELDS });
+  h.sender.storage.set(h.sender.bookKey, JSON.stringify([{ v: 1, host: String(HOST), transitSlot: 0, arriveBell: 12, state: 'sent', signature: SIG, attempts: [] }]));
+  assert.deepEqual(h.sender.held(HOST), [SIG]);
+  assert.equal(await h.sender.ask(SIG), 'expired');
+  assert.deepEqual(h.sender.held(HOST), []);
+  assert.equal(submits(h.posts), 1, 'never sent again');
+});
+
 test('track reads only; landed, failed with the program code, or unconfirmed (held); ask is one read', async () => {
   const status = v => ({ [P.LOCAL_MARCH_SUBMIT_PATH]: SUBMITTED(), '/gw/f/local-play/act/context': CONTEXT, [P.LOCAL_MARCH_STATUS_PATH]: v });
   let h = harness({ answers: status({ signature: SIG, status: 'confirmed', slot: 5 }) });
@@ -124,14 +151,15 @@ test('track reads only; landed, failed with the program code, or unconfirmed (he
 test('the memory book: the marchbook\'s storage shape, and nothing reaches the browser', () => {
   const m = P.memoryStorage(); assert.equal(m.get('k'), null); assert.equal(m.set('k', 'v'), true); assert.equal(m.get('k'), 'v');
   const src = readFileSync(new URL('../../permutation-server/web/frontier/flocalplay-march.mjs', import.meta.url), 'utf8');
-  assert.equal(src.split('LOCAL_MARCH_SUBMIT_PATH, {').length - 1, 1, 'one submit POST in the module');
+  assert.equal(src.split('post(origin, lane.submit, {').length - 1, 1, 'one submit POST in the module (local play\'s path, or devnet-page-war\'s devnet lane: LOCAL_MARCH_LANE is the default)');
+  assert.equal(P.LOCAL_MARCH_LANE.submit, P.LOCAL_MARCH_SUBMIT_PATH);
 });
 
 test('the controller: local play sends the march only when FS.localMarch is open, ONCE (sendMarch), with the memory book; never the retrying path', () => {
   const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   assert.match(src, /if \(localPlay && FS\.localMarch\?\.open !== true\) return failed\(localPlayReadOnly\(\)\);/);
-  assert.match(src, /const r = localPlay \? await sendMarch\(m, \{/);
-  const local = src.slice(src.indexOf('const r = localPlay ? await sendMarch(m, {'), src.indexOf(') : await sendMarchRetrying(m, {'));
+  assert.match(src, /\}\) : localPlay \? await sendMarch\(m, \{/);
+  const local = src.slice(src.indexOf(') : localPlay ? await sendMarch(m, {'), src.indexOf(') : await sendMarchRetrying(m, {'));
   assert.ok(local.length > 0 && local.length < 800);
   for (const w of ['nudge', 'storage: book.browserStorage', 'bookKey()', 'session: FS.session', 'onRetry', 'refresh']) assert.ok(!local.includes(w), w);
   assert.match(local, /localMarchSenderNow\(\)\.depsFor\(/);
@@ -163,10 +191,16 @@ test('the gate: march=trial and the start answer must agree; the statement needs
 test('the controller: a local march with a signature is recorded as SENT (unconfirmed, or failed on chain), never as "not sent"', () => {
   const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   const from = src.indexOf('async function sendTheMarch()'), body = src.slice(from, src.indexOf('\n}\n', from));
-  assert.match(body, /const localSent = localPlay && !r\.ok && typeof r\.signature === 'string' && r\.signature !== '';/);
-  assert.match(body, /if \(localSent && r\.code !== 'TransactionFailed'\) orderUnconfirmed\(marchOrder, r\.signature\);/);
+  assert.match(body, /const localSent = \(localPlay \|\| !!dm\) && !r\.ok && typeof r\.signature === 'string' && r\.signature !== '';/);
+  // (loop-play12: an `expired` march — never landed, never will — is answered like a chain refusal, not held)
+  assert.match(body, /const localHeld = localSent && !LOCAL_MARCH_ANSWERED\.includes\(r\.code\);/);
+  assert.match(src, /export const LOCAL_MARCH_ANSWERED = Object\.freeze\(\['TransactionFailed', 'LocalMarchExpired'\]\);/);
+  assert.match(body, /if \(localHeld\) orderUnconfirmed\(marchOrder, r\.signature\);/);
   assert.match(body, /localSent \? \{ code: r\.code \?\? null, sent: true, signature: r\.signature \} : \{ code: r\.code \?\? null, sent: false \}/);
-  assert.match(body, /if \(localSent && r\.code !== 'TransactionFailed'\) setNotice\(\{ busy: false, text: localActUnconfirmedText\(r\.signature\) \}\); else failed\(r\);/);
+  // (2026-11-19, fix-march-held) the unconfirmed notice carries its code (the "unconfirmed" state, never a refusal titled
+  // with another action's words) and starts the bounded re-check; a runner rejection goes back to the card as "not sent"
+  assert.match(body, /if \(localHeld\) \{ setNotice\(\{ busy: false, text: localMarchUnconfirmedText\(r\.signature\), code: 'LocalActUnconfirmed', unsent: 'march-send' \}\); if \(localPlay\) recheckHeldMarch\(r\.signature\); \}/);
+  assert.match(body, /else if \(localPlay && r\.code === 'LocalMarchRejected'\) failed\(\{ \.\.\.r, unsent: 'march-send'/);
   // "sent: false" appears exactly once in the function, and only on the branch without a local signature
   assert.equal(body.split('sent: false').length - 1, 1);
   assert.ok(body.indexOf('sent: false') > body.indexOf('localSent ?'), 'the not-sent record is the last alternative, after the local signature branch');
@@ -178,15 +212,19 @@ test('the controller: a local march with a signature is recorded as SENT (unconf
 });
 
 test('the order record by outcome (the controller\'s branch, replayed): signature + Unconfirmed → unconfirmed; signature + TransactionFailed → refused but sent; no signature → not sent', () => {
-  const recordOf = (localPlay, r) => {
-    const localSent = localPlay && !r.ok && typeof r.signature === 'string' && r.signature !== '';
-    if (localSent && r.code !== 'TransactionFailed') return { state: 'unconfirmed', sent: true, signature: r.signature };
+  const recordOf = (localPlay, r, dm = null) => {
+    const localSent = (localPlay || !!dm) && !r.ok && typeof r.signature === 'string' && r.signature !== '';
+    if (localSent && !['TransactionFailed', 'LocalMarchExpired'].includes(r.code)) return { state: 'unconfirmed', sent: true, signature: r.signature };
     return { state: r.ok ? 'accepted' : 'refused', ...(r.ok ? {} : localSent ? { code: r.code, sent: true, signature: r.signature } : { code: r.code, sent: false }) };
   };
   assert.deepEqual(recordOf(true, { ok: false, step: 'onChain', code: 'Unconfirmed', signature: 'S' }), { state: 'unconfirmed', sent: true, signature: 'S' });
   assert.deepEqual(recordOf(true, { ok: false, step: 'onChain', code: 'TransactionFailed', signature: 'S' }), { state: 'refused', code: 'TransactionFailed', sent: true, signature: 'S' });
   assert.deepEqual(recordOf(true, { ok: false, step: 'sent', code: 'LocalMarchCitizen' }), { state: 'refused', code: 'LocalMarchCitizen', sent: false });
+  // (loop-play12: the relay read the signature `expired` — the book let it go; the record says sent, not recorded)
+  assert.deepEqual(recordOf(true, { ok: false, step: 'onChain', code: 'LocalMarchExpired', signature: 'S' }), { state: 'refused', code: 'LocalMarchExpired', sent: true, signature: 'S' });
   assert.deepEqual(recordOf(false, { ok: false, code: 'Unconfirmed', signature: 'S' }), { state: 'refused', code: 'Unconfirmed', sent: false }, 'the chain page is as it was');
+  // (devnet-page-war: the devnet sender's march with a signature is SENT, as local play's)
+  assert.deepEqual(recordOf(false, { ok: false, step: 'onChain', code: 'Unconfirmed', signature: 'S' }, {}), { state: 'unconfirmed', sent: true, signature: 'S' });
   // the replay is the controller's own text
   const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   assert.ok(src.includes(recordOf.toString().split('\n')[1].trim()));
@@ -196,7 +234,7 @@ test('the controller: in local play the arrival offers no page SettleTransit (th
   const src = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   const lines = src.split('\n').filter(l => /const settleReady = /.test(l));
   assert.equal(lines.length, 1, 'one place decides settleReady');
-  assert.match(lines[0], /^\s*const settleReady = !localPlay && !!transit && !!env && transit\.state >= 2 && pl\.state === 'resolved' && pl\.close !== null && now\(\) >= pl\.close \+ 600;$/);
+  assert.match(lines[0], /^\s*const settleReady = !localPlay && !devnetPlay && !!transit && !!env && transit\.state >= 2 && pl\.state === 'resolved' && pl\.close !== null && now\(\) >= pl\.close \+ 600;$/);
   // (the card with no entry of this device never offers it either; and a settle asked anyway is still refused by act)
   // (round 29: the entry-less card now reads its stage when it can, but still never offers a settle)
   assert.match(src, /facts: \{ nowBell: b, pipeline: lf\?\.pipeline \?\? null, slotPresent: !!lf\?\.slot, settleReady: false \}/);

@@ -260,6 +260,40 @@ fn known_magic(d: &[u8], pv: Option<u16>) -> bool {
         || (pv == Some(super::v0_coverage::PROGRAM_VERSION_NFT_S1)
             && (m == frontier_abi::resident_policy::MAGIC
                 || m == frontier_abi::resident_binding::MAGIC))
+        // Q16-1: the playable lane's land records (VL judges them).
+        || (land_magic(&m) && super::v0_coverage::playable(pv))
+}
+
+#[cfg(feature = "playable-lane")]
+fn land_magic(m: &[u8; 8]) -> bool {
+    use frontier_abi::world_index::{land as wl, rules as wr};
+    *m == frontier_abi::land_preview::land::MAGIC
+        // Q16-1 continued: the wide land opening's records (VWL judges
+        // their writes): the ring seed, the rules configuration and the
+        // wide province.
+        || *m == wl::ring_seed::MAGIC
+        || *m == wr::rules_config::MAGIC
+        || *m == wl::province::MAGIC
+        // Q16-1 continued (2026-11-19): the wide claims' records (VWL
+        // judges their writes): the wide ticket and the wide holding.
+        || *m == frontier_abi::world_index::ticket::wide_ticket::MAGIC
+        || *m == frontier_abi::world_index::holding::wide_holding::MAGIC
+        // Q16-1 continued (2026-11-19): the wide roster side table (VWL
+        // judges its writes by WideMuster and WideResolve).
+        || *m == frontier_abi::world_index::roster::wide_roster::MAGIC
+        // Q16-1 = A (2026-11-19): the wide ClashInputs, which VX's
+        // re-executed ExpeditionGather creates and VWL's WideResolve
+        // resolves (every written byte compared by one or the other).
+        || *m == frontier_abi::world_index::arrival::wide_clash_inputs::MAGIC
+        // Player territory (#209, verifier-territory): the territory
+        // province record and the player summary, which VWL's territory
+        // replays write byte for byte (`vwl_wide_territory.rs`).
+        || *m == frontier_abi::world_index::territory::territory_province::MAGIC
+        || *m == frontier_abi::world_index::territory::territory_player::MAGIC
+}
+#[cfg(not(feature = "playable-lane"))]
+fn land_magic(_: &[u8; 8]) -> bool {
+    false
 }
 
 /// A program account of no layout `known_magic` names: a FAIL only under a
@@ -269,7 +303,20 @@ fn known_magic(d: &[u8], pv: Option<u16>) -> bool {
 /// 2026-11-18), never a PASS.
 fn unknown_account(cx: &mut Ctx, pv: Option<u16>, k: &Key, tx: Option<usize>) {
     let d = "a program account of no kind this verifier knows";
-    if pv.is_some_and(super::v0_coverage::known_version) {
+    // Q16-1: in a playable-lane season where a wide instruction succeeded,
+    // the account may be one of the wide build's own records, which no
+    // check models: UNVERIFIABLE. Without one, the program ran S1's
+    // handlers and the land preview only, which cannot write it: FAIL.
+    if super::v0_coverage::playable(pv) && super::v0_coverage::wide_ran(cx.w) {
+        cx.unverifiable(
+            V,
+            UNKNOWN_ACCOUNT,
+            ent("account", k),
+            0,
+            tx,
+            format!("{d}; a wide instruction ran in this playable-lane season, and the wide build's own records are not modelled"),
+        );
+    } else if pv.is_some_and(super::v0_coverage::known_version) {
         cx.fail(V, UNKNOWN_ACCOUNT, ent("account", k), 0, tx, d);
     } else {
         cx.unverifiable(
@@ -488,7 +535,7 @@ pub fn run(cx: &mut Ctx) {
                         x.max_units,
                         x.expires_ts,
                         tx.time,
-                    ) || x.rent != frontier_abi::layout::rent(G::SIZE)
+                    ) || x.rent != crate::rent::rent_for(input, G::SIZE)
                     {
                         rule(cx, "terms or rent the program refuses".into());
                         continue;
@@ -845,7 +892,12 @@ pub fn run(cx: &mut Ctx) {
                 }
             }
         }
-        // Any program account of no known kind.
+        // Any program account of no known kind. Q16-1 = A: a transaction
+        // VX re-executes (the expedition wrapper, the Free City conquest)
+        // has every program-owned post-state judged byte for byte there.
+        if super::v0_coverage::vx_tx(tx, pv) {
+            continue;
+        }
         for (k, a) in &tx.post {
             if let Some(a) = a {
                 if a.owner.to_bytes() == w.program
@@ -917,7 +969,14 @@ pub fn run(cx: &mut Ctx) {
                 }
             }
         } else if !known_magic(&a.data, pv) {
-            unknown_account(cx, pv, k, None);
+            // Q16-1 = A: the final state VX's last re-executed writer left.
+            let vx_last = w.posts.get(k).and_then(|v| v.last()).is_some_and(|&t| {
+                super::v0_coverage::vx_tx(&w.txs[t], pv)
+                    && w.txs[t].post.get(k).is_some_and(|p| p.as_ref() == Some(a))
+            });
+            if !vx_last {
+                unknown_account(cx, pv, k, None);
+            }
         }
     }
     let _ = issued;

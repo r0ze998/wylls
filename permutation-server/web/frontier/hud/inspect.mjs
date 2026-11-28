@@ -20,27 +20,31 @@ import { s1Marks, S1_WORDS } from '../map/s1marks.mjs';
 import { leaderHex } from '../people/leaders.mjs';
 import { identityOf, displayName } from '../people/identity.mjs';
 import { hostParts } from '../faddr.mjs';
+import { fogNow, viewOverviews, viewClash } from '../map/fog.mjs';
 import { activityText } from '../people/activity.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { hasPin } from './pins.mjs';
 import { termButton } from './glossary.mjs';
 import { placeName, placeWhere } from '../map/names.mjs';
-import { PLACE, placeNow, ringText, ringSeeded } from '../map/world.mjs';
+import { PLACE, placeNow, ringText, wideRingText, ringSeeded } from '../map/world.mjs';
 import { TERRAIN_TEXT, villageDrawn, provinceName, provinceCoords, tileName } from './place.mjs';
 import { unpack } from '../seal.mjs';
 import { materialBytes } from '../marchbook.mjs';
 import { cardHead, chip, fold, label } from '../screens/parts.mjs';
+import { wideSlots } from '../fwide.mjs';
 import { conquestEnabled, keepFor, renderKeep, renderOutpost } from '../screens/conquest.mjs';
 import { territoryEnabled, territoryOf, territoryOwner } from '../territory.mjs';
 import { landOf, landTile, landTileLines } from '../land.mjs';
 import { s1On } from '../fs1.mjs';
+import { campsOn, lootOf } from '../democamps.mjs';
 import { renderS1Tile, raidOffers } from '../screens/s1.mjs';
 
 /** Site states as the overview carries them (herald SITE_STATE) and the v2 mirror (3 = released, free again; 5 = a Free City). */
 const SITE_TEXT = { free: () => L`村を置ける場所`, holding: () => L`村`, camp: () => L`蛮族の野営地`, reserved: () => L`予約済みの場所`, freeCity: () => L`自由都市` };
 
 const overviewRec = (FS, p, q) => {
-  for (const o of FS.overviews?.values?.() ?? []) {
+  // (the overviews as the viewer may see them: the fogged ones in a local test world, map/fog.mjs)
+  for (const o of viewOverviews(FS)?.values?.() ?? []) {
     const r = o.provinces?.find(x => x.p === p && x.q === q);
     // (the clash flag speaks of the overview's own bell: an overview older than the last bell says nothing about now)
     if (r) return r.clash && Number.isInteger(o.bell) && Number.isInteger(FS.nowBell) && o.bell < FS.nowBell - 1 ? { ...r, clash: false } : r;
@@ -48,8 +52,22 @@ const overviewRec = (FS, p, q) => {
   return null;
 };
 
+/** Whether a clash of (p, q) at `bell` is the viewer's own: a village of theirs there, or a march of theirs arriving then. */
+export const ownClashPlace = (FS, p, q, bell) => !!FS.citizen && ((FS.holdings ?? []).some(h => h.p === p && h.q === q)
+  || (FS.marches ?? []).some(m => m.dest && m.dest.p === p && m.dest.q === q && (m.entry?.arriveBell ?? m.transit?.arriveBell) === bell));
+
 /** Whether factions a and b are not hostile in a province (RELATIONS bit a*8+b). */
 export const friendly = (relations, a, b) => a === b || (relations !== undefined && relations !== null && ((BigInt(relations) >> BigInt(a * 8 + b)) & 1n) === 1n);
+
+/** (fix-loop7, LP7-4) Whether province (p, q) is a province of the wide land that is open in this world (ring > 128). */
+export function wideOpen(FS, p, q) {
+  if (!Number.isInteger(p) || !Number.isInteger(q) || ringOf(p, q) <= 128) return false;
+  let land = null;
+  try { land = typeof FS?.wideLandNow === 'function' ? FS.wideLandNow() : null; } catch { land = null; }
+  if (land?.byKey?.has?.(`${p},${q}`)) return true;
+  const targets = FS?.localPlay?.wideLand?.targets;
+  return Array.isArray(targets) && targets.some(t => Number(t?.p) === p && Number(t?.q) === q);
+}
 
 /**
  * The inspector's view of the selection: `{p, q, ring, opened, owners, tile?}`
@@ -77,21 +95,31 @@ export function inspectModel(FS, terrainOf) {
   const read = prov ? null : FS.provinceReads?.get?.(`${s.p},${s.q}`) ?? null;
   // (only a ring that has an overview to read — map/world.mjs ringSeeded, as map/overviews.mjs asks it — can be "not read")
   const ringRead = !!rec || !FS.world || !ringSeeded(FS.world, ringOf(s.p, s.q)) || !!FS.overviews?.has?.(ringOf(s.p, s.q));
-  const out = { p: s.p, q: s.q, ring: ringOf(s.p, s.q), place, opened: place === PLACE.open, owners, clash: !!rec?.clash && top === 3, loaded: !!prov, read, ringRead, level: Number.isInteger(s.idx) ? lv(s.idx) : top,
+  // (fix-loop7, LP7-4: a province of the opened wide land — rings past 128, open in this world: the page's wide-land read,
+  //  FS.wideLandNow, unfogged, or the local world's start answer's opened targets — is not "not open yet". Its ring being
+  //  open is public geometry (the season record), so saying so shows nothing the fog hides. `wide` says it; the province's
+  //  own record is read by the wide-land path, not the ordinary one, so `opened` stays as it was)
+  const wide = wideOpen(FS, s.p, s.q);
+  const out = { p: s.p, q: s.q, ring: ringOf(s.p, s.q), place, opened: place === PLACE.open, wide, owners, clash: !!rec?.clash && top === 3, loaded: !!prov, read, ringRead, level: Number.isInteger(s.idx) ? lv(s.idx) : top,
     relation: Number.isInteger(viewer) && prov ? owners.filter(f => f !== viewer).map(f => ({ faction: f, friendly: friendly(prov.relations, viewer, f) })) : [],
-    reportBell: top === 3 ? prov?.resolveSummary?.bell || null : null, tile: null };
+    // (fix-loop5, L5-6: under the fog a clash is offered only where its place is in sight now, or when it is the viewer's)
+    reportBell: top === 3 && viewClash({ p: s.p, q: s.q, keepTile: rec?.keepTile ?? null, mine: ownClashPlace(FS, s.p, s.q, prov?.resolveSummary?.bell) }) ? prov?.resolveSummary?.bell || null : null, tile: null };
   if (!Number.isInteger(s.idx)) return out;
   const here = out.level;
   const j = t ? t.sites.indexOf(s.idx) : prov ? Array.from(prov.sites ?? []).indexOf(s.idx) : -1;
   const tile = { idx: s.idx, terrain: t ? t.names[t.terrain[s.idx]] : null, site: null, hosts: [], camp: null };
-  if (j >= 0 && here >= 2) {
+  // (B14: a centre place without a Province has no site: its seed's site list is not land — no 「村を置ける場所」 there)
+  if (j >= 0 && here >= 2 && place !== PLACE.centre) {
     const m = here === 3 ? prov?.siteMirror?.[j] : null;
     // (the v2 mirror: 3 is a released site, free again; 5 a genesis Free City, `site::STATE_FREE_CITY`)
     const state = m ? (m.state === 5 ? 'freeCity' : ['free', 'holding', 'camp', 'free', 'reserved'][m.state] ?? 'free') : rec?.siteKinds?.[j] === 2 ? 'freeCity' : ['free', 'holding', 'camp', 'reserved'][rec?.sites?.[j] ?? 0];
     const faction = m ? m.faction : rec?.owners?.[j];
     const mine = (FS.holdings ?? []).find(h => h.p === s.p && h.q === s.q && h.site === j) ?? null;
-    const holder = state === 'holding' ? FS.roster?.ownerOf(s.p, s.q, j) ?? null : null;
-    tile.site = { index: j, state, faction: state === 'holding' ? faction : null, owner: holder ? identityOf(holder.tag) : null, tier: m?.tier ?? (state === 'holding' ? FS.roster?.tierOf?.(s.p, s.q, j) ?? null : null), garrison: m ? troopsOf(m.garrison) : null,
+    // (the fog of war of a local test world, map/fog.mjs — verify-pr93: the roster is live, so a village seen before but out
+    //  of sight now is named, and its tier said, only when it is the viewer's nation's; its lord now is not the viewer's to know)
+    const rosterHere = here === 3 || !fogNow().on || (Number.isInteger(FS.citizen?.faction) && faction === FS.citizen.faction);
+    const holder = state === 'holding' && rosterHere ? FS.roster?.ownerOf(s.p, s.q, j) ?? null : null;
+    tile.site = { index: j, state, faction: state === 'holding' ? faction : null, owner: holder ? identityOf(holder.tag) : null, tier: m?.tier ?? (state === 'holding' && rosterHere ? FS.roster?.tierOf?.(s.p, s.q, j) ?? null : null), garrison: m ? troopsOf(m.garrison) : null,
       shield: m ? m.shieldUntilBell > (FS.nowBell ?? 0) : false, mine: !!mine, holdingIndex: mine ? FS.holdings.indexOf(mine) : -1 };
   }
   for (const e of prov?.entries ?? []) {
@@ -100,12 +128,14 @@ export function inspectModel(FS, terrainOf) {
     tile.hosts.push({ id: String(e.id), faction: e.faction, owner: hostOwner(FS.roster, e.id), unit: UNIT_ORDER[e.unit] ?? null, troops: troopsOf(e.troops), pending: e.state === 2 });
   }
   // (a camp's troops are whole troops in the account, Camp.TROOPS: not the thousandths a host's are)
-  if (here === 3 && prov?.camp?.state === 1 && prov.camp.tile === s.idx) tile.camp = { troops: Number(prov.camp.troops) };
+  // (walletless demo, demo-npc-camps: the demo's camp markers show every camp through the fog, so its tile card says it too)
+  if ((here === 3 || campsOn(FS)) && prov?.camp?.state === 1 && prov.camp.tile === s.idx) tile.camp = { troops: Number(prov.camp.troops) };
   // S1: a vault or a structure on this tile, from the herald's public feeds and by the map's own rules (map/s1marks.mjs:
   // drawn whatever the survey, the viewer's by the owner tag)
   if (FS.s1) {
     const mk = s1Marks(FS.s1, { own: ownTag(FS) });
-    const at = [...mk.vaults, ...mk.structures].filter(x => x.p === s.p && x.q === s.q && x.tile === s.idx);
+    // (under the fog of war of a local test world, map/fog.mjs — verify-pr93: another's vault or structure only in sight now)
+    const at = [...mk.vaults, ...mk.structures].filter(x => x.p === s.p && x.q === s.q && x.tile === s.idx && (x.own || here === 3 || !fogNow().on));
     if (at.length) tile.s1 = at.map(x => ({ kind: x.kind, faction: x.faction, own: x.own }));
   }
   // Ownership is current server state, so it is only shown while this tile is in sight.
@@ -202,7 +232,8 @@ export function inspectActions(FS, m) {
   const out = [];
   const t = m.tile;
   if (t?.site?.mine) out.push({ act: 'holding-pick', data: { i: t.site.holdingIndex }, text: L`この村を開く`, primary: true });
-  if (FS.compose && t && !FS.compose.sending) out.push({ act: 'dest-from-map', data: {}, text: L`ここを進軍の行き先にする`, primary: true });
+  // (B14: never a centre place without a Province — the march would be sealed for land the program cannot reveal it on)
+  if (FS.compose && t && !FS.compose.sending && m.place !== PLACE.centre) out.push({ act: 'dest-from-map', data: {}, text: L`ここを進軍の行き先にする`, primary: true });
   // the viewer's own ready hosts on this tile can be sent from here (the march card then opens on the map)
   // (a host of another of the viewer's villages says so: pressing it opens the march from that village)
   if (!FS.compose && t) for (const h of ownHostsOn(FS, m.p, m.q, t.idx)) out.push({ act: 'compose', data: { host: h.id, stay: 'map' }, text: h.other ? L`${unitCount(h.unit, h.troops)} を進軍させる（別の村の軍勢：その村から出します）` : L`${unitCount(h.unit, h.troops)} を進軍させる`, primary: true });
@@ -260,6 +291,9 @@ export function render(FS, terrainOf, activities = null) {
   if ((held || site?.state === 'freeCity') && site.garrison !== null) chips.push(chip(L`守備隊 ${fmtNum(site.garrison)}`, '', 'shield'));
   if (site?.shield) chips.push(html`${chip(L`保護中（攻撃されません）`, 'info', 'shield')}`);
   if (m.clash) chips.push(chip(L`このターンに衝突あり`, 'bad', 'swords'));
+  // (walletless demo, demo-npc-camps: a bandit camp's loot, by the world record's rule — web/frontier/democamps.mjs)
+  const campRule = t?.camp ? campsOn(FS) : null;
+  if (campRule) { const x = lootOf(t.camp.troops, campRule); chips.push(chip(L`倒すと戦利品：食料 ${fmtNum(x.food)}・鉱石 ${fmtNum(x.ore)}・金 ${fmtNum(x.gold)}`, 'ok', 'check')); }
   // every chip explains itself (UX design 12.6; the second check: the viewer's own village carried 「シンダー 敵対」 with
   // nothing to say whose stance toward whom). On another nation's village the chip says how that nation stands toward
   // the viewer's; how the other nations of the province stand is a fact of the province and waits under "details".
@@ -271,8 +305,13 @@ export function render(FS, terrainOf, activities = null) {
   // (a keep's holder, garrison and contest are the season's public record: the control snapshot and the reach list already
   // say them of every province, surveyed or not, so the panel stands for any province the player goes to: "go there" from
   // the reach list leads to the keep and its march button, not to a card that only says "unsurveyed")
+  // (loop-play4 B-9: a province where the viewer holds a wide village — a wide-bound slot of its own inventory, never one
+  //  of FS.holdings — says so, and opens that village; before, its sigil only named the province and its ring)
+  const ownWide = wideSlots(FS).find(e => e.holding && String(e.holding.p) === String(m.p) && String(e.holding.q) === String(m.q)) ?? null;
+  if (ownWide) chips.push(chip(L`あなたの村（広い土地）`, 'you', 'home'));
   const keepVisible = !!keep;
   const acts = inspectActions(FS, m);
+  if (ownWide) acts.unshift({ act: 'wide-select', data: { slot: ownWide.inventorySlot }, text: L`この村を開く`, primary: true });
   const main = acts.filter(a => a.act !== 'pin-toggle'), pin = acts.find(a => a.act === 'pin-toggle');
   const btn = (a, cls = '') => html`<button type="button" class="btn small${a.primary ? ' primary' : ''}${cls}" data-act="${a.act}" ${dataAttrs(a.data)}>${a.text}</button>`;
   const hosts = t?.hosts?.length ? html`${label(L`このマスの軍勢`)}<ul class="list insp-hosts">${t.hosts.map(h => html`<li class="host-row">${h.unit ? html`<img class="unit-card small f${h.faction}" src="${miniCardUrl(h.faction, h.unit.toLowerCase())}" alt="" width="32" height="40" loading="lazy" decoding="async">` : ''}<span class="host-what"><strong>${unitCount(h.unit, h.troops)}</strong>${h.pending ? html` <span class="muted">${L`（次のターンから）`}</span>` : ''}<span class="host-of">${h.owner ? personChip(h.owner, h.faction, { size: 30, own: isOwnIdentity(FS, h.owner) }) : html`${swatch(h.faction)}${factionName(h.faction)}`}</span></span></li>`)}</ul>` : '';
@@ -281,12 +320,12 @@ export function render(FS, terrainOf, activities = null) {
   const doing = now.length ? html`${label(L`いまの様子`)}<ul class="list doing">${now.map(a => html`<li class="doing-${a.kind}">${activityText(a, who)}</li>`)}</ul>` : '';
   const facts = [];
   // (the label is "position": in English "Ring" beside "Ring 2" read as a doubled word); the coordinates stand here and nowhere above
-  facts.push(html`<div class="row"><dt>${L`位置`}</dt><dd>${provinceCoords(m.p, m.q)} · ${ringText(m.place, m.ring)}${termButton('ring')}</dd></div>`);
+  facts.push(html`<div class="row"><dt>${L`位置`}</dt><dd>${provinceCoords(m.p, m.q)} · ${m.wide ? wideRingText(m.ring) : ringText(m.place, m.ring)}${termButton('ring')}</dd></div>`);
   if (terrain) facts.push(html`<div class="row"><dt>${L`地形`}</dt><dd>${terrain}</dd></div>`);
   if (m.relation.length) facts.push(html`<div class="row"><dt>${L`この州に村を持つほかの国`}</dt><dd>${m.relation.map(r => html`<span class="nowrap">${swatch(r.faction)}${r.friendly ? L`${factionName(r.faction)}（あなたの国と友好）` : L`${factionName(r.faction)}（あなたの国と敵対）`}</span> `)}</dd></div>`);
   if (!t && m.owners.length) facts.push(html`<div class="row"><dt>${L`村を持つ国`}</dt><dd>${m.owners.map(f => html`<span class="nowrap">${swatch(f)}${factionName(f)}</span> `)}</dd></div>`);
   return html`<section class="inspect" aria-labelledby="inspect-title">
-    ${cardHead({ id: 'inspect-title', ic: mark, pic: held ? villageDrawn(site.faction, site.tier ?? 0) : null, title: name ?? provinceName(FS, m.p, m.q), sub: name ? where : ringText(m.place, m.ring), side })}
+    ${cardHead({ id: 'inspect-title', ic: mark, pic: held ? villageDrawn(site.faction, site.tier ?? 0) : null, title: name ?? provinceName(FS, m.p, m.q), sub: name ? where : m.wide ? wideRingText(m.ring) : ringText(m.place, m.ring), side })}
     ${site?.owner ? html`<p class="inspect-owner">${personChip(site.owner, site.faction, { size: 44, full: true, own: !!site.mine, note: L`この村の領主` })}</p>` : ''}
     ${chips.length ? html`<p class="fact-chips">${chips}</p>` : ''}
     ${m.opened && m.level < 3 ? html`<p class="insp-survey">${chip(m.level === 2 ? L`測量済み` : L`未測量`, '', 'chart')}<span class="muted">${m.level === 2 ? L`前に見た範囲です。土地と村を、色を落として描きます。` : L`まだ見ていない範囲です。地形だけを図にしています。`}</span></p>` : ''}

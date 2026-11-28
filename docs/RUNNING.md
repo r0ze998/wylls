@@ -36,6 +36,10 @@ npm ci --prefix permutation-gateway
 ## 3. A browser world: conquest and the test-asset prize pool
 
 > **Status 2026-11-18 (owner decision): the prize is closed, out of scope for the playable version.** The prize recipes in this section and in sections 4 and 5 are the earlier season-end path, kept in the tree for regression only. They do not apply to a continuous world (`--continuous` refuses `--prize-so`), and the local-play launcher ([LOCAL-PLAY-START.md](frontier/LOCAL-PLAY-START.md)) does not use the prize program or the `nft-experimental` feature. Reopening needs a legal review and a settlement design for continuous worlds.
+>
+> **⑳ (owner, 2026-11-18 18:26 JST): Reopened 2026-11-18 by owner; devnet/local only.** The `nft-experimental` feature is now used by its own localnet lane (`scripts/build-frontier-localnet-nft-sbf.sh`) and by `scripts/devnet/dry-run.mjs --nft-resident`; the local-play launcher still runs the plain lane. The prize was reopened at the same time (next note).
+
+> **Update 2026-11-18 18:26 JST: ⑰ reopened (devnet/test-USDC only; mainnet needs legal review).** A continuous world can now take the prize as settlement windows: build with `scripts/build-prize.sh --features epochs`, then run `frontier-stack up --conquest --continuous --prize-so permutation-prize/target/deploy-epochs/permutation_prize.so --prize-epochs`. `--continuous` with `--prize-so` still refuses the legacy pool unless `--prize-epochs` is given. Design and open questions: [X402-PRIZE-EPOCHS.md](frontier/payments/X402-PRIZE-EPOCHS.md). The local-play launcher is still not wired to the prize.
 
 `up` stays in the foreground; use a second terminal for everything else. The flags below mirror [`ai-cq-season.toml`](../permutation-gateway/citizens/stack/ai-cq-season.toml) without bots or AI: 16 game hours (96 turns) at 10x, ended at the end of play so that provinces can be tallied. This makes a **new** world, not the recorded `own1` ledger.
 
@@ -114,7 +118,7 @@ All three verifiers are the project's own; none is an independent audit.
 
 ```sh
 V=frontier-node/target/release/frontier-verify
-R=234c0dc225e5ce323687756b913f78e330757abb969df290745eae1e9aae422d
+R=e9059c9307189f337b00a4b2166b72a46e1cbbf888068ed1057067546d89de70
 $V --program <program id from state.json> --season <N> --rpc http://127.0.0.1:41910 --localnet --test-key --ruleset $R \
   --out .local/verify --save .local/verify/fixture.json.gz
 $V tamper --fixture .local/verify/fixture.json.gz --test-key --ruleset $R --out .local/tamper
@@ -193,5 +197,6 @@ permutation-frontier/svm-tests/run.sh --release                       # game pro
 scripts/build-prize.sh && (cd permutation-prize/svm-tests && cargo test --locked)   # prize pool program tests (reads the built .so)
 (cd frontier-node && cargo test --locked --workspace)                 # off-chain workspace
 scripts/build-wasm.sh --check                                         # WebAssembly module matches the source
+scripts/build-wasm.sh --cq --check && scripts/build-wasm.sh --s1 --check   # the conquest and S1 modules (frontier-v2.wasm, frontier-v3.wasm)
 scripts/check-v9-frozen.sh                                            # earlier-version files untouched (needs full git history)
 ```

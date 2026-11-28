@@ -61,6 +61,14 @@ pub struct LandIndex {
     pub owes: BTreeSet<Address>,
     /// Provinces opened.
     pub provinces: BTreeSet<(i16, i16)>,
+    /// P9: wide provinces `(P, Q)` named by an accounted PSW1 record (the `wide-resolve` role's set).
+    pub wide_provinces: BTreeSet<(i64, i64)>,
+    /// devnet-territory-dev (`playable-lane`): the wide provinces named by a
+    /// SUCCESSFUL WideClaimTile (0xDA op 7) of this program in the feed —
+    /// the provinces that may hold a territory record (the `territory`
+    /// role's decay and conquest candidates; [`crate::territory::claimed_provinces`]).
+    /// A hint only: the role reads each record before it plans.
+    pub territory_provinces: BTreeSet<(i64, i64)>,
     /// Records ingested, by kind (status).
     pub counts: BTreeMap<&'static str, u64>,
     /// Records that did not decode.
@@ -157,6 +165,7 @@ impl LandIndex {
             return 0;
         }
         self.feed.begin_pull();
+        let scope = crate::feedguard::WideScope::of(addrs);
         for tx in page {
             if tx.seq <= self.cursor.0 {
                 continue;
@@ -165,7 +174,7 @@ impl LandIndex {
                 self.cursor = Cursor(tx.seq);
                 continue;
             }
-            let bodies = match crate::feedguard::bodies(tx, &addrs.program) {
+            let bodies = match crate::feedguard::bodies_scoped(tx, &addrs.program, scope.as_ref()) {
                 Ok(bodies) => bodies,
                 Err(reason) => {
                     self.bad += 1;
@@ -173,7 +182,22 @@ impl LandIndex {
                     break;
                 }
             };
-            for b in bodies {
+            // (P8: PSW1 records accounted for, never applied to this index)
+            self.feed.account_wide(&bodies.wide);
+            self.wide_provinces
+                .extend(bodies.wide_provinces.iter().copied());
+            #[cfg(feature = "playable-lane")]
+            self.territory_provinces
+                .extend(crate::territory::claimed_provinces(tx, &addrs.program));
+            // (P10: an expedition's settlement may raise its rim Holding's `pool_owed` with no TRANSIT_SETTLED)
+            for f in &bodies.expedition {
+                if let crate::feedguard::ExpeditionFact::Settled { holding, .. }
+                | crate::feedguard::ExpeditionFact::Failure { holding, .. } = f
+                {
+                    self.owes.insert(*holding);
+                }
+            }
+            for b in bodies.ps2 {
                 self.ingest(&b, tx.slot, addrs);
                 n += 1;
             }

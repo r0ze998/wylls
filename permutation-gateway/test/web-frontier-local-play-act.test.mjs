@@ -163,7 +163,12 @@ test('after the POST began, "not sent" is said ONLY for the relay\'s refusals be
 test('WHERE AN ORDER GOES, for every command the page can send: in local play only the six in their plain form go to the local path, everything else is refused; outside local play nothing ever does', async () => {
   const { localOrderRoute } = await import('../../permutation-server/web/frontier/flocalplay-act.mjs');
   const { SIGNED_BY } = await import('../../permutation-server/web/frontier/fplay.mjs');
-  const names = Object.keys(SIGNED_BY), ID = IDENTITY, v = { holding: HOME };
+  // (wide-local-playable: the wide claim is not an SDK shape — flocalplay-wide.mjs builds it — so it is not among SIGNED_BY)
+  // (wide -> wide marches, #94: nor are the wide village's WideTrain / WideMuster / WideDepart — flocalplay-wide-host.mjs)
+  // (territory-impl: nor is the single-tile claim — flocalplay-territory.mjs)
+  const NOT_SDK = ['WideClaim', 'TerritoryClaim', 'WideTrain', 'WideMuster', 'WideDepart'];
+  for (const n of NOT_SDK) assert.ok(!Object.hasOwn(SIGNED_BY, n), n);
+  const names = [...Object.keys(SIGNED_BY), ...NOT_SDK], ID = IDENTITY, v = { holding: HOME };
   assert.ok(names.length > 20 && LOCAL_ACT_NAMES.every(n => names.includes(n)));
   for (const name of names) {
     const want = LOCAL_ACT_NAMES.includes(name) ? 'local-act' : 'refuse';
@@ -425,18 +430,24 @@ test('COMING BACK TO A PENDING Join / PlaceHome: asked once at this scope\'s rel
   // THE CONTROLLER: in local play the home choice's re-check is this one — never the ordinary tracker — and its note is
   // cleared only on landed (a Join whose Citizen is seen) or failed; unknown and a changed scope return without touching it
   const ctl = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
-  const from = ctl.indexOf('if (saved.pending && localPlay) {'), local = ctl.slice(from, ctl.indexOf('} else if (saved.pending) {', from));
+  const from = ctl.indexOf('if (saved.pending && playLane()) {'), local = ctl.slice(from, ctl.indexOf('} else if (saved.pending) {', from));
   assert.ok(from > 0); assert.doesNotMatch(local, /tx\.track|'expired'/);
-  assert.match(local, /const s = await localAct\.recheckLocalPending\(localActLedger, lscope, saved\.pending, \{ origin: g\.relay, still \}\);\n\s+if \(s\.state === 'left' \|\| !still\(\)\) return;\n\s+if \(s\.state === 'other-scope'\) return error\('PendingHome',/);
+  assert.match(local, /const s = await localAct\.recheckLocalPending\(localActLedger, lscope, saved\.pending, \{ origin: g\.relay, still, lane: pl\.lane \}\);\n\s+if \(s\.state === 'left' \|\| !still\(\)\) return;\n\s+if \(s\.state === 'other-scope'\) return error\('PendingHome',/);
   assert.ok(local.indexOf("if (s.state === 'other-scope') return error('PendingHome'") < local.indexOf('await refresh();'), 'a note of another scope returns before anything is read or cleared');
   assert.match(local, /await refresh\(\);\n\s+if \(!still\(\)\) return;\n\s+if \(FS\.homeGrant\) return;/);
   assert.match(local, /if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(s\.state === 'failed'\) saveHomePatch\(\{ pending: null \}\);\n\s+else return error\('PendingHome',/);
   // the note is WRITTEN with the scope of the send, by both of its writers in local play
   assert.match(ctl, /onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'PlaceHome', signature: r\.signature, \.\.\.\(typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\),/);
   assert.match(ctl, /onSent: \(r, sentUnder\) => \{ if \(FS\.homeChoice\?\.busy\) saveHomePatch\(\{ pending: \{ kind: 'Join', signature: r\.signature, \.\.\.\(typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\); \},/);
-  assert.equal([...local.matchAll(/saveHomePatch\(\{ pending: null \}\)/g)].length, 2, 'the note is cleared in exactly those two cases');
-  // outside local play the re-check is word for word what it was
-  assert.match(ctl, /\} else if \(saved\.pending\) \{\n\s+pending\('confirming'\);\n\s+const tracked = await tx\.track\(saved\.pending\.signature\);\n\s+await refresh\(\);\n\s+if \(FS\.homeGrant\) return;\n\s+if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(!tracked\.ok && \['failed', 'expired'\]\.includes\(tracked\.state\)\) saveHomePatch\(\{ pending: null \}\);/);
+  // (fix-devnet-join-wait: a third case, the same rule — a rim village request's note (FileTicket) is cleared when the
+  //  page SEES its ticket or its village; a landed send not shown yet is WAITED for (waitForOwn), never cleared unseen)
+  assert.equal([...local.matchAll(/saveHomePatch\(\{ pending: null \}\)/g)].length, 3, 'the note is cleared in exactly those three cases');
+  assert.match(local, /if \(saved\.pending\.kind === 'FileTicket' && ticketShown\(\)\) \{ saveHomePatch\(\{ pending: null \}\); return; \}/);
+  assert.match(local, /if \(s\.state === 'landed'\) \{[\s\S]*?if \(!await waitForOwn\(shown, \{ what: [^\n]*still: \(\) => still\(\) && mine\(\) \}\)\) return notShown\(/);
+  assert.match(ctl, /onSent: \(r, sentUnder\) => saveHomePatch\(\{ pending: \{ kind: 'FileTicket', signature: r\.signature, \.\.\.\(typeof sentUnder\?\.scope === 'string' \? \{ scope: sentUnder\.scope \} : \{\}\) \} \}\),/);
+  // outside local play the re-check is what it was, with the same wait for a landed Join / PlaceHome not shown yet
+  assert.match(ctl, /\} else if \(saved\.pending\) \{\n\s+pending\('confirming'\);\n\s+const tracked = await tx\.track\(saved\.pending\.signature\);\n\s+await refresh\(\);\n\s+if \(FS\.homeGrant\) return;\n[\s\S]{0,900}?\n\s+if \(saved\.pending\.kind === 'Join' && FS\.citizen\) saveHomePatch\(\{ pending: null \}\);\n\s+else if \(!tracked\.ok && \['failed', 'expired'\]\.includes\(tracked\.state\)\) saveHomePatch\(\{ pending: null \}\);/);
+  assert.match(ctl, /if \(tracked\.ok && saved\.pending\.kind === 'Join' && !FS\.citizen\) \{\n\s+if \(!await waitForOwn\(\(\) => !!FS\.citizen, \{ what: 'join', still: mine \}\)\) return notShown\('join'\);/);
 });
 
 test('the controller: the six are held from the moment they are sent, an unconfirmed outcome is recorded as that (never refused), a held order is only asked about; Join and PlaceHome need no in-game key in local play', () => {
@@ -455,14 +466,16 @@ test('the controller: the six are held from the moment they are sent, an unconfi
   assert.match(sendPart, /if \(local && r\.ok && \(t\.ok \|\| t\.state === 'failed'\)\) localActLedger\.release\(lscope, lkey\);/);
   // the scope, the stable key and the relay are taken by `act` BEFORE anything is awaited, and handed to the one place that sends
   const actHead = between('async function act(name,', 'const localActLedger');
-  const taken = "const local = { scope: localAct.localActScope({ identity: localPlay, relay: g.relay }), key: localAct.localActKey(name, v, fields), origin: g.relay };";
+  // (devnet gap P1: the transport — local play's, or a verified devnet season's — is `pl`, playLane(); in local play it is localPlay's own)
+  const taken = "const local = { scope: localAct.localActScope({ identity: pl.identity, relay: g.relay }), key: localAct.localActKey(name, v, fields), origin: g.relay,\n      identity: pl.identity, lane: pl.lane, deps: pl.deps };";
+  assert.match(ctl, /if \(localPlay\) return \{ lane: localAct\.LOCAL_LANE, identity: localPlay, gate: localDepartGate, deps: localActDeps\(\), otherwise: 'refuse' \};/);
   assert.ok(actHead.indexOf(taken) >= 0 && actHead.indexOf(taken) < actHead.indexOf('await '), 'taken before the first await of the order path');
   assert.match(actHead, /const out = await localAct\.withLocalActSlot\(localActLedger, local\.scope, local\.key, \(\) => actOnce\(name, \{ v, fields, signer, requester, label, after, onSent, onLost, order, say \}, early, local\)\);/);
   assert.ok(actHead.indexOf("if (route === 'local-act') {") < actHead.indexOf('const key = sendKey(name, fields);'), 'local play never reaches the ordinary sendKey guard (which would tell two Joins apart by their expiry)');
   assert.match(ctl, /const lscope = local \? lo\.scope : null, lkey = local \? lo\.key : null;/);
-  assert.match(ctl, /const localActScopeNow = \(\) => \{ const g = localDepartGate\(\); return localAct\.localActScope\(\{ identity: localPlay, relay: g\?\.ok \? g\.relay : null \}\); \};/);
+  assert.match(ctl, /const localActScopeNow = \(\) => \{ const pl = playLane\(\), g = pl\?\.gate\(\); return localAct\.localActScope\(\{ identity: pl\?\.identity \?\? null, relay: g\?\.ok \? g\.relay : null \}\); \};/);
   // followed at the relay of the SEND, only while the page is still that scope; a page that left shows nothing and releases nothing
-  assert.match(ctl, /const f = await localAct\.followLocalAct\(signature, \{ origin: lo\.origin, still: stillScope \}\);/);
+  assert.match(ctl, /const f = await localAct\.followLocalAct\(signature, \{ origin: lo\.origin, still: stillScope, lane: lo\.lane \}\);/);
   assert.doesNotMatch(ctl, /tx\.track\(signature, \{ read: localAct\.localActRead\(\{ allowed: localDepartGate \}\) \}\)/, 'no longer followed through whatever the gate allows at each poll');
   const left = "if (local && r.ok && (t.state === 'left' || !stillScope())) { code = 'LocalActScopeChanged'; fxDone = true; return { ok: false, code, signature: r.signature, sent: true }; }";
   assert.ok(sendPart.indexOf(left) >= 0 && sendPart.indexOf(left) < sendPart.indexOf('localActLedger.release(lscope, lkey)'), 'asked after the follow, BEFORE anything is released or shown');
@@ -474,17 +487,17 @@ test('the controller: the six are held from the moment they are sent, an unconfi
   assert.ok(actPart.indexOf('if (localActLedger.held(local.scope, local.key)) {') >= 0 && actPart.indexOf('if (localActLedger.held(local.scope, local.key)) {') < actPart.indexOf('withLocalActSlot('), 'asked before anything can be sent');
   const askPart = between('async function localActAsk(', '/** What the local-play transport asks');
   assert.doesNotMatch(askPart, /submitLocalAct|tx\.submit|actOnce|send\(/);
-  assert.match(askPart, /localAct\.settleLocalAct\(localActLedger, lo\.scope, lo\.key, localAct\.localActRead\(\{ allowed: \(\) => \(\{ ok: true, relay: lo\.origin \}\) \}\), \{ still: \(\) => localActScopeNow\(\) === lo\.scope \}\);/);
+  assert.match(askPart, /localAct\.settleLocalAct\(localActLedger, lo\.scope, lo\.key, localAct\.localActRead\(\{ allowed: \(\) => \(\{ ok: true, relay: lo\.origin \}\), lane: lo\.lane \}\), \{ still: \(\) => localActScopeNow\(\) === lo\.scope \}\);/);
   assert.match(askPart, /if \(s\.state === 'left' \|\| s\.state === 'none'\) return \{ ok: false, code: 'LocalActScopeChanged', sent: s\.state === 'left' \};/);
   assert.match(askPart, /return \{ ok: false, code: 'LocalActUnconfirmed', signature: s\.signature, sent: true \};/);
   // no automatic second transaction in local play
   assert.match(ctl, /if \(!local && !t\.ok && retryAfterCatchUp\(name, t\.code\)\) \{/);
   // Join: in local play no in-game key is derived, remembered or registered; a pool or a gate is not served
   const joinPart = between('  join: async () => {', '    const pin = io.pinned();');
-  assert.match(joinPart, /if \(localPlay\) \{/); assert.doesNotMatch(joinPart, /fsession|FS\.session|SetSession|publicKeyBytes/);
+  assert.match(joinPart, /if \(localPlay \|\| devnetPlay\) \{/); assert.doesNotMatch(joinPart, /fsession|FS\.session|SetSession|publicKeyBytes/);
   assert.match(joinPart, /if \(FS\.prize \|\| FS\.season\?\.joinGate\?\.some\?\.\(x => x !== 0\)\) return failed\(localPlayReadOnly\(\)\);/);
   // PlaceHome: the session step is skipped in local play only
-  assert.match(ctl, /if \(!localPlay && !FS\.resident && \(!FS\.session \|\| FS\.sessionProblem\)\) \{\n\s+await ACTIONS\.session\(\);/);
+  assert.match(ctl, /if \(!localPlay && !devnetPlay && !FS\.resident && \(!FS\.session \|\| FS\.sessionProblem\)\) \{\n\s+await ACTIONS\.session\(\);/);
   // outside local play the ordinary path is word for word what it was where it matters: the session rule and the transport
   assert.match(ctl, /if \(!FS\.session\) return early\(\{ code: 'NoSession' \}\);/); assert.match(ctl, /return tx\.submit\(\{ name, accounts, fields, signer: sign, requester,/);
   assert.match(ctl, /if \(localPlay\) return failed\(localPlayReadOnly\(\)\);   \/\/ no faucet, no payment, no Join/, 'the paid Join stays refused in local play');
@@ -493,7 +506,8 @@ test('the controller: the six are held from the moment they are sent, an unconfi
 test('AS THE CONTROLLER CALLS THEM: each entry point\'s own arguments — the page\'s holding object with all its fields, Build\'s item beside the village, the ABI\'s widths — go through to one send of exactly that order', async () => {
   const { TAGS } = await import('../../permutation-server/web/sdk/frontier/abi-v2-tags.mjs');
   // the ABI's own argument widths, which the intent's bounds follow (a byte: 0-255; four bytes: up to 2^32 - 1)
-  const args = Object.fromEntries(TAGS.instructions.filter(i => LOCAL_ACT_NAMES.includes(i.name)).map(i => [i.name, (i.data ?? i.args ?? i.fields).map(a => `${a.name}:${a.len}`)]));
+  // (wide-local-playable: FileTicket's data is a variable list — no fixed widths — and the wide claim is no SDK shape)
+  const args = Object.fromEntries(TAGS.instructions.filter(i => LOCAL_ACT_NAMES.includes(i.name) && i.name !== 'FileTicket').map(i => [i.name, (i.data ?? i.args ?? i.fields).map(a => `${a.name}:${a.len}`)]));
   assert.deepEqual(args, { Join: ['faction:1', 'session:32', 'session_expiry:8'], PlaceHome: ['p:2', 'q:2', 'site:1'], Harvest: [], Build: ['item:1'], Train: ['unit:1', 'n:4'], Muster: ['unit:1', 'troops:4', 'tile:1'] });
   // the page's ACTIVE HOLDING as it is decoded (fstate.mjs activeHolding): far more than three coordinates, with bytes and bigints
   const holding = { p: 3, q: -2, site: 4, gen: 1, tile: 9, state: 2, seasonId: 11n, ownerCitizen: decode(CITIZEN_AT), faction: 2, hostSeq: 3, transit: [{ state: 0 }, { state: 0 }, { state: 0 }, { state: 0 }], flags: 0 };
@@ -541,12 +555,15 @@ test('THE RELAY GOING AWAY, as the page is told it: stopping or not answering be
   // the routes not served at all (404): "not served" — the controller says "reads only", as before
   r = await submitLocalAct({ name: 'Harvest', ...ORDERS.Harvest }, h.deps({ post: refusal('NotFound', 404) })); assert.deepEqual([r.ok, r.code, r.httpStatus], [false, 'LocalActNotServed', undefined]);
   assert.equal(h.sends(), 0);
-  // what the page's EXISTING notice texts make of those results (no new sentence): unavailable for 5xx, busy for 429
+  // what the page's notice texts make of those results: unavailable for 5xx; the relay's Busy (429) has its OWN sentence
+  // (fix-loop5, L5-1: it was read as the daily quota — "you can send more when the game day rolls over" — which was false)
   setLang('en');
   try {
-    const unavailable = failureText({ code: 'HTTP503' }), busy = failureText({ code: 'HTTP429' });
+    const unavailable = failureText({ code: 'HTTP503' }), quota = failureText({ code: 'HTTP429' }), busy = failureText({ ok: false, code: 'LocalActBusy', httpStatus: 429 });
     assert.equal(failureText({ ok: false, code: 'LocalActClosed', httpStatus: 503 }), unavailable); assert.equal(failureText({ ok: false, code: 'LocalActNoAnswer', httpStatus: 503 }), unavailable);
-    assert.equal(failureText({ ok: false, code: 'LocalActBusy', httpStatus: 429 }), busy); assert.notEqual(unavailable, busy);
+    assert.notEqual(busy, quota); assert.notEqual(unavailable, busy); assert.match(busy, /not resolved yet.*not sent.*Wait about a minute/); assert.doesNotMatch(busy, /today|game day/i);
+    assert.match(failureText({ ok: false, code: 'LocalMarchBusy', httpStatus: 429 }), /marches you just sent are not resolved yet/);
+    // (re-pinned 2026-11-21: 決着 is "resolved" in the play screen's English — web-frontier-words.test.mjs bans "not settled")
     assert.doesNotMatch(unavailable, /LocalAct|\?/); assert.match(failureText({ ok: false, code: 'LocalActWideHolding', httpStatus: 409 }), /LocalActWideHolding/, 'a refusal with no sentence of its own still names its code');
   } finally { setLang('ja'); }
   // the relay stops AFTER it sent (the answer never comes): the order keeps its signature — never "not sent", never "unavailable"

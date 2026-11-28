@@ -24,12 +24,17 @@
 // the inspector accepted it).
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import { decode, encode } from '../../client/src/base58.mjs';
-import { seasonPda } from '../../../permutation-server/web/frontier/faddr.mjs';
+import { seasonPda, seasonAddresses } from '../../../permutation-server/web/frontier/faddr.mjs';
+import { localPlayTurnGate } from './local-play-turns.mjs';
 import { createExpeditionDepartPrepare, ExpeditionDepartPrepareError, DEPART_PREPARE_PROGRAM_VERSION } from './expedition-depart-prepare.mjs';
+import { onLocalLane } from '../../../permutation-server/web/frontier/flocalplay-lane.mjs';
+
 
 export const LOCAL_PLAY_PROGRAM = encode(new Uint8Array(32).fill(0x45));
 export const LOCAL_PLAY_SEASON_ID = 11;
-export const LOCAL_PLAY_RULESET_HASH = '234c0dc225e5ce323687756b913f78e330757abb969df290745eae1e9aae422d';
+export let LOCAL_PLAY_RULESET_HASH = 'e9059c9307189f337b00a4b2166b72a46e1cbbf888068ed1057067546d89de70';
+// (TEST-ONLY coexist lane: a relay started with `--coexist` pins the coexist ruleset RULESET_HASH_V4 instead; plain: unchanged)
+onLocalLane(l => { LOCAL_PLAY_RULESET_HASH = l.rulesetHash; });
 export const LOCAL_PLAY_REFUSED_PORT = 41970;
 export const LOCAL_PLAY_CLUSTER = 'localnet';
 export const SUBMIT_SCHEMA = 'frontier-local-play-depart-submit-v1';
@@ -54,6 +59,12 @@ const ERRORS = Object.freeze({
   LocalPlayBusy: [429, 'too many prepared messages are waiting'],
   LocalPlayRpcUnavailable: [503, 'the local-play runner did not answer'],
   LocalPlaySendRefused: [502, 'the local-play runner refused the transaction'],
+  // (fix-loop11: the runner's send answered that it did NOT take the departure — its preflight ran it and the program
+  //  refused it, or the signature does not verify: never queued, never on the chain. detail.program_code when known)
+  LocalPlayRejected: [422, 'the local-play runner rejected the transaction before running it: it was not sent'],
+  // (one action per resident per bell, local-play-turns.mjs: only on a relay started with --resident-turns)
+  ResidentAlreadyActed: [409, 'this resident already acted in this bell'],
+  ResidentTurnUnavailable: [503, 'the resident turn lease cannot be recorded'],
 });
 export class LocalPlayError extends Error {
   constructor(code, detail) {
@@ -63,6 +74,22 @@ export class LocalPlayError extends Error {
   }
 }
 const fail = (code, detail) => { throw new LocalPlayError(code, detail); };
+/**
+ * (fix-loop11) The runner's definite "not taken" answer to `sendTransaction`, read exactly as the economy-act routes read
+ * it (their runnerRejection, deliberately not imported here — this core stays apart from them): -32002 "Transaction simulation
+ * failed" with the chain's `data.err` (but NOT AlreadyProcessed: that signature is known), or -32003 signature
+ * verification failure. → null, or `{err, programCode}`.
+ */
+function sendRejection(error) {
+  if (error === null || typeof error !== 'object' || Array.isArray(error)) return null;
+  const data = error.data !== null && typeof error.data === 'object' && !Array.isArray(error.data) ? error.data : {};
+  const message = String(error.message ?? '');
+  if (error.code === -32003 && /signature verification failure/i.test(message)) return { err: 'SignatureFailure', programCode: null };
+  if (error.code !== -32002 || !/^Transaction simulation failed/.test(message)) return null;
+  if (data.err === undefined || data.err === null || data.err === 'AlreadyProcessed' || /already been processed/i.test(message)) return null;
+  const ie = Array.isArray(data.err?.InstructionError) ? data.err.InstructionError[1] : undefined;
+  return { err: data.err, programCode: Number.isInteger(ie?.Custom) ? ie.Custom : null };
+}
 const exact = (v, fields) => v !== null && typeof v === 'object' && !Array.isArray(v)
   && Object.keys(v).length === fields.length && fields.every(k => Object.hasOwn(v, k));
 const address = v => {
@@ -179,7 +206,7 @@ const heightOf = h => (h && !h.error && Number.isSafeInteger(h.result) && h.resu
  * land": only an answer that carries this very id in the SAME status response is about the chain the transaction was
  * sent to. Without it (today: no runner states one) nothing is ever settled that way — a not-found stays `pending`.
  */
-export function createLocalPlayRelay({ cfg, prepare = null, rpc = (m, p) => fetchRpc(cfg.rpc, m, p), now = () => Date.now(), flow = null, runnerInstance = null }) {
+export function createLocalPlayRelay({ cfg, prepare = null, rpc = (m, p) => fetchRpc(cfg.rpc, m, p), now = () => Date.now(), flow = null, runnerInstance = null, turns = null }) {
   if (runnerInstance !== null && (typeof runnerInstance !== 'string' || !/^[0-9a-f]{64}$/.test(runnerInstance) || /^0{64}$/.test(runnerInstance))) throw new Error('local-play relay refused: bad runner instance');
   if (flow !== null && (!prepare || !exact(flow, ['routes', 'submitSchema', 'statusSchema', 'scopeOf']) || typeof flow.scopeOf !== 'function'
       || !exact(flow.routes, ['prepare', 'submit', 'status']) || [flow.submitSchema, flow.statusSchema].some(s => typeof s !== 'string' || s === SUBMIT_SCHEMA || s === STATUS_SCHEMA)
@@ -195,6 +222,8 @@ export function createLocalPlayRelay({ cfg, prepare = null, rpc = (m, p) => fetc
     season: cfg.season,
   });
   const walletKey = edKey(decode(cfg.wallet));
+  // (one action per resident per bell, only with `turns`: keyed by this wallet's Citizen of the pinned Season)
+  const gate = localPlayTurnGate({ turns, cfg, citizen: seasonAddresses(cfg.program, String(LOCAL_PLAY_SEASON_ID)).of('Citizen', { wallet: cfg.wallet }) });
   /**
    * The replay barrier: message_digest → {message, lastValid, state:
    * open|reserved|used|expired, at, signature?}. A digest stays here — refused for
@@ -290,6 +319,15 @@ export function createLocalPlayRelay({ cfg, prepare = null, rpc = (m, p) => fetc
       try { height = heightOf(await rpc('getBlockHeight', [{ commitment: 'confirmed' }])); } catch { height = null; }
       if (height === null) { entry.state = 'open'; fail('LocalPlayRpcUnavailable'); }
       if (height > entry.lastValid) { entry.state = 'expired'; fail('LocalPlayMessageExpired'); }
+      // A resident's relay (--resident-turns): one action per bell for the wallet's Citizen, the first writer of the
+      // bell wins. The bell is read, then claimed synchronously; a refusal gives the reservation back (nothing sent).
+      let ticket = null;
+      if (gate !== null) {
+        try {
+          const bell = await gate.bell(async (m, p) => { let r; try { r = await rpc(m, p); } catch { r = null; } if (!r || r.error !== undefined) fail('LocalPlayRpcUnavailable'); return r; }, () => fail('LocalPlayRpcUnavailable'));
+          ticket = gate.claim(bell, 'local-play', (code, detail) => fail(code, detail));
+        } catch (e) { entry.state = 'open'; throw e; }
+      }
       // From here the message is consumed, whatever happens: one send at most.
       // The signature is known from the wire, so it is recorded before sending
       // and `status` can look it up for as long as the ticket is in the barrier.
@@ -297,6 +335,7 @@ export function createLocalPlayRelay({ cfg, prepare = null, rpc = (m, p) => fetc
       // (the height just read is the slot this message is sent at: kept for `status`, which never settles an absence
       //  read at a lower slot — a chain that went backwards is another chain)
       entry.state = 'used'; entry.signature = sig; entry.sentSlot = height;
+      ticket?.sent(sig);
       let sent;
       try {
         sent = await rpc('sendTransaction', [body.transaction_b64, { encoding: 'base64', preflightCommitment: 'confirmed' }]);
@@ -304,7 +343,11 @@ export function createLocalPlayRelay({ cfg, prepare = null, rpc = (m, p) => fetc
         // timeout / network error after the send began: the outcome is unknown
         return { status: 'unknown', signature: sig, status_route: routes.status };
       }
-      if (sent?.error) fail('LocalPlaySendRefused', { code: sent.error.code, message: String(sent.error.message ?? '').slice(0, 300), signature: sig });
+      if (sent?.error) {
+        const rj = sendRejection(sent.error);
+        if (rj) fail('LocalPlayRejected', { code: sent.error.code, message: String(sent.error.message ?? '').slice(0, 300), signature: sig, err: rj.err, program_code: rj.programCode });
+        fail('LocalPlaySendRefused', { code: sent.error.code, message: String(sent.error.message ?? '').slice(0, 300), signature: sig });
+      }
       if (sent?.result !== sig) return { status: 'unknown', signature: sig, status_route: routes.status };
       return { status: 'submitted', signature: sig, status_route: routes.status };
     },

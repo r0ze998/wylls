@@ -11912,3 +11912,1161 @@ fn wide_land_marked_slot_is_taken_for_the_deployed_writers_until_unbound() {
     }
     assert_eq!(w.place_home(&a, c, 1), Err(E::AlreadyDone as u32));
 }
+
+/// **Reach from the nation's land** (expansion-gameplay-1,
+/// `world_index::reach`): a wide claim farther than `outpost_range` from
+/// the first home is refused as before; naming a reach witness (the
+/// optional thirteenth account) lets it through when the witness is the
+/// claimer's nation's land within range — a won keep or a village of the
+/// nation — and refuses a writable witness, a non-province, a genesis keep
+/// of the nation (the opening mosaic gives no reach), another nation's
+/// land and a witness itself out of range, each before any write.
+#[test]
+fn wide_claim_reaches_from_the_nations_land_not_only_from_home() {
+    let _g = begin();
+    at_bell(1);
+    let mut w = Wide::rim();
+    let (_near, _site, a, template) = w.land();
+    let payer = w.w.payer.clone();
+    w.fixture_rim_home(&a, &template, 0, 1_500 * MILLI);
+    // The target: eight provinces from the rim home; a witness two from
+    // the target (six from home), another five from it.
+    let target = c(129, -8);
+    let near_w = c(129, -6);
+    let far_w = c(129, -3);
+    for t in [target, near_w, far_w] {
+        assert_eq!(w.open_province(t.p(), t.q()), Ok(()), "{t:?}");
+    }
+    let home = WideCoord::checked(RIM.p as i64, RIM.q as i64).unwrap();
+    assert!(home.distance(target) > w.w.cq.outpost_range as u128);
+    assert!(near_w.distance(target) <= w.w.cq.outpost_range as u128);
+    assert!(far_w.distance(target) > w.w.cq.outpost_range as u128);
+    let site = {
+        let pd = w.province_data(target);
+        (0..pd[PV::SITE_COUNT])
+            .find(|s| pd[PV::site(*s as usize) + SM::STATE] == SM::STATE_FREE)
+            .expect("a free site")
+    };
+    let set_keep = |w: &mut Wide, at: WideCoord, holder: u8, changes: u16| {
+        let ai = w.province(at);
+        let mut pd = ai.try_borrow_mut_data().unwrap();
+        let mut k = read_keep(&pd).unwrap().expect("a wide keep");
+        k.holder = holder;
+        k.changes = changes;
+        frontier_abi::conquest_model::write_keep(&mut pd, &k).unwrap();
+    };
+    let file_with = |w: &mut Wide, witness: Option<AccountInfo<'static>>| {
+        let mut accts = w.file_accounts(&a, WALLET_A, target, 0, payer.clone(), None);
+        accts.extend(witness);
+        code(run_tx(
+            &accts,
+            &wix::ClaimSite {
+                p: target.p(),
+                q: target.q(),
+                site,
+                slot: 2,
+            }
+            .to_bytes(),
+        ))
+    };
+    let ro = |w: &mut Wide, at: WideCoord| with_writable(&w.province(at), false);
+    let pre = (
+        w.province_data(target),
+        w.w.citizen_data(&a),
+        w.w.payer.lamports(),
+    );
+
+    // From home alone: out of range, as before.
+    assert_eq!(
+        file_with(&mut w, None),
+        Err(CE::OutpostRule.code()),
+        "home is 8 away"
+    );
+    // The opening mosaic: the witness's keep starts with the claimer's
+    // nation but was never taken.
+    set_keep(&mut w, near_w, a.faction, 0);
+    let wit = ro(&mut w, near_w);
+    assert_eq!(
+        file_with(&mut w, Some(wit)),
+        Err(CE::OutpostRule.code()),
+        "a genesis keep"
+    );
+    // Another nation won it.
+    set_keep(&mut w, near_w, (a.faction + 1) % 6, 1);
+    let wit = ro(&mut w, near_w);
+    assert_eq!(
+        file_with(&mut w, Some(wit)),
+        Err(CE::OutpostRule.code()),
+        "another nation's"
+    );
+    // Won by the nation, but a writable witness / a legacy province / a
+    // witness five provinces from the target.
+    set_keep(&mut w, near_w, a.faction, 1);
+    let wit = with_writable(&w.province(near_w), true);
+    assert_eq!(
+        file_with(&mut w, Some(wit)),
+        Err(E::BadAccount as u32),
+        "writable"
+    );
+    let legacy = with_writable(&w.w.province(RIM), false);
+    assert_eq!(
+        file_with(&mut w, Some(legacy)),
+        Err(E::BadAccount as u32),
+        "not wide"
+    );
+    set_keep(&mut w, far_w, a.faction, 2);
+    let wit = ro(&mut w, far_w);
+    assert_eq!(
+        file_with(&mut w, Some(wit)),
+        Err(CE::OutpostRule.code()),
+        "witness out of range"
+    );
+    assert_eq!(w.province_data(target), pre.0);
+    assert_eq!(w.w.citizen_data(&a), pre.1);
+    assert_eq!(w.w.payer.lamports(), pre.2, "every refusal before a write");
+
+    // A village of the nation (any citizen of it) makes land too: a second
+    // member's claim through a settled witness.
+    let b = w.w.member(WALLET_B, a.faction);
+    w.fixture_rim_home(&b, &template, 1, 1_500 * MILLI);
+    let settled = c(129, -10);
+    assert_eq!(w.open_province(settled.p(), settled.q()), Ok(()));
+    assert!(settled.distance(target) <= w.w.cq.outpost_range as u128);
+    {
+        let ai = w.province(settled);
+        let mut pd = ai.try_borrow_mut_data().unwrap();
+        let s = (0..pd[PV::SITE_COUNT])
+            .find(|s| pd[PV::site(*s as usize) + SM::STATE] == SM::STATE_FREE)
+            .expect("a free site");
+        let o = PV::site(s as usize);
+        pd[o + SM::STATE] = SM::STATE_HOLDING;
+        pd[o + SM::FACTION] = (a.faction + 2) % 6;
+        pd[o + SM::ORDER] = 2;
+        pd[o + SM::GEN] = 1;
+    }
+    let file_b = |w: &mut Wide, site_b: u8| {
+        let mut accts = w.file_accounts(&b, WALLET_B, target, 1, payer.clone(), None);
+        accts.push(with_writable(&w.province(settled), false));
+        code(run_tx(
+            &accts,
+            &wix::ClaimSite {
+                p: target.p(),
+                q: target.q(),
+                site: site_b,
+                slot: 2,
+            }
+            .to_bytes(),
+        ))
+    };
+    assert_eq!(
+        file_b(&mut w, site),
+        Err(CE::OutpostRule.code()),
+        "another nation's village"
+    );
+    {
+        let ai = w.province(settled);
+        let mut pd = ai.try_borrow_mut_data().unwrap();
+        for s in 0..pd[PV::SITE_COUNT] as usize {
+            if pd[PV::site(s) + SM::STATE] == SM::STATE_HOLDING {
+                pd[PV::site(s) + SM::FACTION] = a.faction;
+            }
+        }
+    }
+    // The won keep lets A through; the settled witness lets B through.
+    let wit = ro(&mut w, near_w);
+    assert_eq!(
+        file_with(&mut w, Some(wit)),
+        Ok(()),
+        "a keep the nation won, two away"
+    );
+    assert!(matches!(
+        wt::pending(&w.w.citizen_data(&a)),
+        Ok(CitizenTicket::Wide { .. })
+    ));
+    let site_b = {
+        let pd = w.province_data(target);
+        (0..pd[PV::SITE_COUNT])
+            .find(|s| *s != site && pd[PV::site(*s as usize) + SM::STATE] == SM::STATE_FREE)
+            .expect("another free site")
+    };
+    assert_eq!(
+        file_b(&mut w, site_b),
+        Ok(()),
+        "a village of the nation, two away"
+    );
+}
+
+/// **Neutral wide land** (expansion-gameplay-1, owner Q-1 2026-11-24): under
+/// the `Neutral` keep-holder rule every wide province opens with its keep held
+/// by the neutral side (`KEEP_NEUTRAL`, 6) and the season's home guard, never a
+/// nation; such a keep is nobody's land, so it gives no claim reach.
+#[test]
+fn wide_land_opens_unowned_under_the_neutral_rule() {
+    let _g = begin();
+    at_bell(1);
+    let mut w = Wide::rim();
+    w.w.fold();
+    assert_eq!(w.request(FIRST_WIDE_RING), Ok(()));
+    w.seed_as_consume_would(FIRST_WIDE_RING, &RING129_SEED);
+    let neutral = (
+        RULES.0,
+        KeepHolderRule::Neutral as u8,
+        RULES.2,
+        RULES.3,
+        RULES.4,
+    );
+    assert_eq!(w.set_rules(AUTHORITY, neutral), Ok(()));
+    for q in [0i64, -6, -8] {
+        assert_eq!(w.open_province(129, q), Ok(()), "q {q}");
+        let k = read_keep(&w.province_data(c(129, q)))
+            .unwrap()
+            .expect("a wide keep");
+        assert_eq!(k.holder, wr::KEEP_NEUTRAL, "unowned");
+        assert_eq!(
+            (k.changes, k.troops),
+            (0, w.w.cq.keep_home_guard),
+            "the home guard"
+        );
+    }
+    // A neutral keep is no nation's land: no reach through it.
+    let (home, nation) = off_wedge_province();
+    let a = w.w.member(WALLET_A, nation);
+    assert_eq!(w.w.place_home(&a, home, 0), Ok(()));
+    let template = w.w.holding_data(home, 0);
+    w.fixture_rim_home(&a, &template, 0, 1_500 * MILLI);
+    let target = c(129, -8);
+    let mut accts = w.file_accounts(&a, WALLET_A, target, 0, w.w.payer.clone(), None);
+    accts.push(with_writable(&w.province(c(129, -6)), false));
+    assert_eq!(
+        code(run_tx(
+            &accts,
+            &wix::ClaimSite {
+                p: 129,
+                q: -8,
+                site: 0,
+                slot: 2
+            }
+            .to_bytes()
+        )),
+        Err(CE::OutpostRule.code()),
+        "a neutral keep gives no reach"
+    );
+}
+
+/// **Player territory** (territory-impl, owner decisions 2026-11-24 12:09
+/// JST, T-1 … T-8, E-Q1; U3 12:07) through the real dispatch: a world
+/// configured with the new-world bundle `NeutralTerritoryV1` opens weaker
+/// neutral keeps and plays single-tile claims paid in ore by the first home
+/// (one per turn, first transaction wins, reach from home / own land /
+/// nation land), food upkeep from the first home (unpaid → claims stop →
+/// after 24 turns the farthest tile returns, one per turn), villages only
+/// on one's own tile, and a captured keep moving the province's tiles.
+mod territory_tests {
+    use super::*;
+    use frontier_abi::world_index::land as wl2;
+    use frontier_abi::world_index::territory::{
+        self as wtr, TerritoryPlayer, TerritoryProvince, TERRITORY_V1,
+    };
+
+    fn absent_at(key: [u8; 32], cap: usize) -> AccountInfo<'static> {
+        info(leak(key, SYSTEM, vec![], cap, 0), false, true)
+    }
+
+    struct T {
+        w: Wide,
+        a: Member,
+        b: Member,
+        tprov: HashMap<(i64, i64), AccountInfo<'static>>,
+        tplayer: HashMap<[u8; 32], AccountInfo<'static>>,
+    }
+
+    impl T {
+        fn new() -> T {
+            let mut w = Wide::rim();
+            w.w.fold();
+            assert_eq!(w.request(FIRST_WIDE_RING), Ok(()));
+            w.seed_as_consume_would(FIRST_WIDE_RING, &RING129_SEED);
+            let bundle = (
+                wr::WIDE_RULES_CONFIG_VERSION,
+                KeepHolderRule::NeutralTerritoryV1 as u8,
+                RULES.2,
+                RULES.3,
+                RULES.4,
+            );
+            assert_eq!(w.set_rules(AUTHORITY, bundle), Ok(()));
+            for q in [0i64, -1, -2, -3, -4, -6, -8] {
+                assert_eq!(w.open_province(129, q), Ok(()), "q {q}");
+            }
+            let (home, nation) = off_wedge_province();
+            let a = w.w.member(WALLET_A, nation);
+            assert_eq!(w.w.place_home(&a, home, 0), Ok(()));
+            let template = w.w.holding_data(home, 0);
+            w.fixture_rim_home(&a, &template, 0, 1_500 * MILLI);
+            let b = w.w.member(WALLET_B, (nation + 1) % 6);
+            w.fixture_rim_home(&b, &template, 1, 1_500 * MILLI);
+            records();
+            T {
+                w,
+                a,
+                b,
+                tprov: HashMap::new(),
+                tplayer: HashMap::new(),
+            }
+        }
+
+        fn tprov(&mut self, at: WideCoord) -> AccountInfo<'static> {
+            let key = wtr::province_address(&self.w.w.ctx, at);
+            self.tprov
+                .entry((at.p(), at.q()))
+                .or_insert_with(|| absent_at(key, wtr::territory_province::SIZE))
+                .clone()
+        }
+
+        fn tplayer(&mut self, m: &Member) -> AccountInfo<'static> {
+            let key = wtr::player_address(&self.w.w.ctx, &m.key);
+            self.tplayer
+                .entry(m.key)
+                .or_insert_with(|| absent_at(key, wtr::territory_player::SIZE))
+                .clone()
+        }
+
+        fn tprov_rec(&mut self, at: WideCoord) -> TerritoryProvince {
+            TerritoryProvince::read(&self.tprov(at).try_borrow_data().unwrap()).unwrap()
+        }
+
+        fn tplayer_rec(&mut self, m: &Member) -> TerritoryPlayer {
+            TerritoryPlayer::read(&self.tplayer(m).try_borrow_data().unwrap()).unwrap()
+        }
+
+        fn home(&mut self, m: &Member) -> (AccountInfo<'static>, u8) {
+            let site = if m.key == self.a.key { 0 } else { 1 };
+            (self.w.w.holding(RIM, site), site)
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn claim(
+            &mut self,
+            m: &Member,
+            wallet_key: [u8; 32],
+            at: WideCoord,
+            tile: u8,
+            witness: Option<(u8, AccountInfo<'static>)>,
+        ) -> Result<(), u32> {
+            let (home, _) = self.home(m);
+            let mut accts = vec![
+                wallet(wallet_key, true, false, 0),
+                self.w.w.payer.clone(),
+                self.w.w.season.clone(),
+                m.citizen.clone(),
+                with_writable(&self.w.province(at), false),
+                self.tprov(at),
+                self.tplayer(m),
+                with_writable(&home, true),
+                with_writable(&self.w.w.province(RIM), false),
+                self.w.w.system.clone(),
+            ];
+            let wbyte = witness.as_ref().map_or(0, |(b, _)| *b);
+            accts.extend(witness.map(|(_, ai)| ai));
+            code(run_tx(
+                &accts,
+                &wix::ClaimTile {
+                    p: at.p(),
+                    q: at.q(),
+                    tile,
+                    witness: wbyte,
+                    village: 0,
+                }
+                .to_bytes(),
+            ))
+        }
+
+        fn settle(&mut self, m: &Member) -> Result<(), u32> {
+            let (home, _) = self.home(m);
+            let accts = vec![
+                self.w.w.payer.clone(),
+                self.w.w.season.clone(),
+                self.tplayer(m),
+                with_writable(&m.citizen, true),
+                with_writable(&home, true),
+            ];
+            code(run_tx(&accts, &wix::TerritorySettle.to_bytes()))
+        }
+
+        fn decay(&mut self, m: &Member, at: WideCoord, tile: u8) -> Result<(), u32> {
+            let accts = vec![
+                self.w.w.payer.clone(),
+                self.w.w.season.clone(),
+                self.tplayer(m),
+                self.tprov(at),
+            ];
+            code(run_tx(&accts, &wix::TerritoryDecay { tile }.to_bytes()))
+        }
+
+        /// A tile of `at` that is neither the keep's nor a village site's.
+        fn free_tiles(&mut self, at: WideCoord) -> Vec<u8> {
+            let pd = self.w.province_data(at);
+            let keep = read_keep(&pd).unwrap().map(|k| k.tile);
+            let sites = &pd[PV::SITES..PV::SITES + pd[PV::SITE_COUNT] as usize];
+            (0..61u8)
+                .filter(|t| Some(*t) != keep && !sites.contains(t))
+                .collect()
+        }
+
+        /// The member's first home with no food at `ts` and nothing accruing
+        /// (rate 0, T0 = ts): upkeep cannot be paid.
+        fn starve(&mut self, m: &Member, ts: i64) {
+            let (home, _) = self.home(m);
+            let mut hd = home.try_borrow_mut_data().unwrap();
+            let o = H::store(0);
+            put(&mut hd, o + AC::VALUE, &0i64.to_le_bytes());
+            put(&mut hd, o + AC::RATE, &0i64.to_le_bytes());
+            put(&mut hd, o + AC::T0, &ts.to_le_bytes());
+            put(&mut hd, o + AC::FRAC, &0i64.to_le_bytes());
+        }
+
+        fn store(&mut self, m: &Member, r: usize) -> i64 {
+            let (home, _) = self.home(m);
+            let hd = home.try_borrow_data().unwrap();
+            rd_i64(&hd, H::store(r) + AC::VALUE)
+        }
+    }
+
+    fn rd_i64(d: &[u8], o: usize) -> i64 {
+        i64::from_le_bytes(d[o..o + 8].try_into().unwrap())
+    }
+
+    #[test]
+    fn the_new_world_bundle_opens_weaker_neutral_keeps_with_territory() {
+        let _g = begin();
+        at_bell(1);
+        let mut t = T::new();
+        let pd = t.w.province_data(c(129, 0));
+        let k = read_keep(&pd).unwrap().expect("a wide keep");
+        assert_eq!(k.holder, wr::KEEP_NEUTRAL);
+        assert_eq!(
+            k.troops,
+            t.w.w.cq.keep_home_guard / 2,
+            "E-Q1: half the home guard"
+        );
+        assert_eq!(
+            wl2::territory_rule_of(&pd),
+            Some(Some(wtr::TerritoryRule::V1))
+        );
+        assert!(WideProvince::read(&pd).is_ok());
+    }
+
+    #[test]
+    fn a_tile_claim_is_instant_paid_in_ore_one_per_turn_first_wins() {
+        let _g = begin();
+        let mut t = T::new();
+        t.w.at(2, 10);
+        let (a, b) = (t.a.clone_member(), t.b.clone_member());
+        let target = c(129, 0);
+        let tiles = t.free_tiles(target);
+        let keep_tile = read_keep(&t.w.province_data(target)).unwrap().unwrap().tile;
+        // the keep's tile is never a player's
+        assert_eq!(
+            t.claim(&a, WALLET_A, target, keep_tile, None),
+            Err(E::ReservedSite as u32)
+        );
+        let ore0 = t.store(&a, 3);
+        assert_eq!(t.claim(&a, WALLET_A, target, tiles[0], None), Ok(()));
+        let tag_a = rd_u64(&a.citizen.try_borrow_data().unwrap(), C::CITIZEN_TAG);
+        let rec = t.tprov_rec(target);
+        assert_eq!(rec.owner[tiles[0] as usize], tag_a);
+        assert_eq!(rec.dist[tiles[0] as usize], 1, "rim home to ring 129");
+        let pl = t.tplayer_rec(&a);
+        assert_eq!((pl.tiles, pl.claimed, pl.faction), (1, 1, a.faction));
+        // 10 ore burned (plus the touch's production since the fixture)
+        assert!(t.store(&a, 3) <= ore0 - 10 * MILLI + 60 * MILLI);
+        // one claim per turn
+        assert_eq!(
+            t.claim(&a, WALLET_A, target, tiles[1], None),
+            Err(E::Cooldown as u32)
+        );
+        // first transaction wins: B cannot take A's tile (T-7)
+        assert_eq!(
+            t.claim(&b, WALLET_B, target, tiles[0], None),
+            Err(E::SiteTaken as u32)
+        );
+        assert_eq!(t.claim(&b, WALLET_B, target, tiles[1], None), Ok(()));
+        // next turn: A again; not enough ore refuses
+        t.w.at(3, 10);
+        t.w.set_stores(0, 9 * MILLI);
+        assert_eq!(
+            t.claim(&a, WALLET_A, target, tiles[2], None),
+            Err(E::Insufficient as u32)
+        );
+        t.w.set_stores(0, 1_500 * MILLI);
+        assert_eq!(t.claim(&a, WALLET_A, target, tiles[2], None), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).tiles, 2);
+    }
+
+    #[test]
+    fn reach_runs_from_home_or_own_land_and_a_far_tile_costs_more_upkeep() {
+        let _g = begin();
+        let mut t = T::new();
+        let a = t.a.clone_member();
+        let mut bell = 2;
+        // (129,-8) is 8 from the rim home: out of reach alone
+        let far = c(129, -8);
+        let ft = t.free_tiles(far)[0];
+        t.w.at(bell, 5);
+        assert_eq!(
+            t.claim(&a, WALLET_A, far, ft, None),
+            Err(CE::OutpostRule.code())
+        );
+        // creep: own land at (129,-3) reaches (129,-6), then (129,-8)
+        for at in [c(129, -2), c(129, -4), c(129, -6), far] {
+            bell += 1;
+            t.w.at(bell, 5);
+            let tile = t.free_tiles(at)[0];
+            let prev = c(at.p(), at.q() + 2);
+            let wit = (
+                wix::CLAIM_TILE_WITNESS_OWN,
+                with_writable(&t.tprov(prev), false),
+            );
+            let r = if at == c(129, -2) {
+                t.claim(&a, WALLET_A, at, tile, None)
+            } else {
+                t.claim(&a, WALLET_A, at, tile, Some(wit))
+            };
+            assert_eq!(r, Ok(()), "{at:?}");
+        }
+        let pl = t.tplayer_rec(&a);
+        assert_eq!(pl.tiles, 4);
+        // distances to the first home: 2, 4, 6, 8 → excess over 3: 1+3+5
+        assert_eq!(pl.excess_sum, 1 + 3 + 5);
+        let v1 = TERRITORY_V1.kernel.upkeep;
+        assert_eq!(
+            pl.upkeep_per_hour(),
+            Some(4 * v1.flat + 9 * v1.per_distance)
+        );
+    }
+
+    #[test]
+    fn unpaid_upkeep_stops_claims_then_the_farthest_tile_returns_one_per_turn() {
+        let _g = begin();
+        let mut t = T::new();
+        let a = t.a.clone_member();
+        let near = c(129, 0);
+        let mid = c(129, -2);
+        t.w.at(2, 5);
+        let tn = t.free_tiles(near)[0];
+        assert_eq!(t.claim(&a, WALLET_A, near, tn, None), Ok(()));
+        t.w.at(3, 5);
+        let tm = t.free_tiles(mid)[0];
+        assert_eq!(t.claim(&a, WALLET_A, mid, tm, None), Ok(()));
+        // paid: settle takes food
+        t.w.at(9, 5);
+        let food0 = t.store(&a, 0);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert!(t.tplayer_rec(&a).unpaid_since.is_none());
+        assert!(t.store(&a, 0) < food0 + 200 * MILLI);
+        // no food: unpaid since bell 20, claims refused
+        let ts = t.w.at(20, 5);
+        t.starve(&a, ts);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).unpaid_since, Some(20));
+        let ts = t.w.at(21, 5);
+        t.starve(&a, ts);
+        let tn2 = t.free_tiles(near)[1];
+        assert_eq!(
+            t.claim(&a, WALLET_A, near, tn2, None),
+            Err(E::NotEligible as u32)
+        );
+        // (verify-pr206-209) a settle just before the claim in the same
+        // second owes nothing, but does not make an empty store paying
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).unpaid_since, Some(20));
+        assert_eq!(
+            t.claim(&a, WALLET_A, near, tn2, None),
+            Err(E::NotEligible as u32)
+        );
+        // before 24 unpaid turns: no decay
+        let ts = t.w.at(43, 5);
+        t.starve(&a, ts);
+        assert_eq!(t.settle(&a), Ok(()));
+        // (two settles in one second no longer reset the unpaid clock)
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).unpaid_since, Some(20));
+        assert_eq!(t.decay(&a, mid, tm), Err(E::TooEarly as u32));
+        // at 24: the farthest (mid, distance 2) first, not the near one
+        let ts = t.w.at(44, 5);
+        t.starve(&a, ts);
+        // decay needs the settle in this second
+        assert_eq!(t.decay(&a, mid, tm), Err(E::OutOfOrder as u32));
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.decay(&a, near, tn), Err(E::OutOfOrder as u32));
+        assert_eq!(t.decay(&a, mid, tm), Ok(()));
+        assert_eq!(t.tprov_rec(mid).owner[tm as usize], 0);
+        // one per turn
+        assert_eq!(t.decay(&a, near, tn), Err(E::TooEarly as u32));
+        let ts = t.w.at(45, 5);
+        t.starve(&a, ts);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.decay(&a, near, tn), Ok(()));
+        let pl = t.tplayer_rec(&a);
+        assert_eq!((pl.tiles, pl.released), (0, 2));
+    }
+
+    #[test]
+    fn a_lost_first_home_leaves_the_land_unpaid_not_free() {
+        // (verify-pr206-209) a first home that is no longer the bound village
+        // pays nothing: upkeep is unpaid (claims stop, the land decays),
+        // instead of every settle failing and the land staying forever
+        let _g = begin();
+        let mut t = T::new();
+        let a = t.a.clone_member();
+        let near = c(129, 0);
+        t.w.at(2, 5);
+        let tn = t.free_tiles(near)[0];
+        assert_eq!(t.claim(&a, WALLET_A, near, tn, None), Ok(()));
+        t.w.at(5, 5);
+        {
+            let (home, _) = t.home(&a);
+            let mut hd = home.try_borrow_mut_data().unwrap();
+            hd[H::GEN] = hd[H::GEN].wrapping_add(1);
+        }
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).unpaid_since, Some(5));
+        t.w.at(29, 5);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.decay(&a, near, tn), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).tiles, 0);
+    }
+
+    #[test]
+    fn a_village_stands_only_on_ones_own_tile() {
+        let _g = begin();
+        let mut t = T::new();
+        let a = t.a.clone_member();
+        let target = c(129, 0);
+        let pd = t.w.province_data(target);
+        let site = (0..pd[PV::SITE_COUNT])
+            .find(|s| pd[PV::site(*s as usize) + SM::STATE] == SM::STATE_FREE)
+            .expect("a free site");
+        let site_tile = pd[PV::SITES + site as usize];
+        let payer = t.w.w.payer.clone();
+        let file = |t: &mut T, with_rec: bool| {
+            let mut accts =
+                t.w.file_accounts(&a, WALLET_A, target, 0, payer.clone(), None);
+            if with_rec {
+                accts.push(with_writable(&t.tprov(target), false));
+            }
+            code(run_tx(
+                &accts,
+                &wix::ClaimSite {
+                    p: target.p(),
+                    q: target.q(),
+                    site,
+                    slot: 2,
+                }
+                .to_bytes(),
+            ))
+        };
+        t.w.at(2, 5);
+        assert_eq!(file(&mut t, false), Err(E::TooManyAccounts as u32));
+        assert_eq!(file(&mut t, true), Err(E::NotOwner as u32), "no record yet");
+        assert_eq!(t.claim(&a, WALLET_A, target, site_tile, None), Ok(()));
+        // TQ-6 (b): a village on a neighbouring site (within 3 tiles) leaves no free site between
+        let neighbour = {
+            let pd = t.w.province_data(target);
+            let at = |s: u8| {
+                permutation_rules::frontier::geometry::tile_offset(pd[PV::SITES + s as usize])
+                    .unwrap()
+            };
+            (0..pd[PV::SITE_COUNT]).find(|s| *s != site && at(*s).distance(at(site)) <= 3)
+        };
+        t.w.at(3, 5);
+        {
+            let n = neighbour.expect("12 sites in 61 tiles: some site within 3 tiles");
+            let ai = t.w.province(target);
+            ai.try_borrow_mut_data().unwrap()[PV::site(n as usize) + SM::STATE] = SM::STATE_HOLDING;
+            assert_eq!(
+                file(&mut t, true),
+                Err(E::ReservedSite as u32),
+                "a village next door"
+            );
+            ai.try_borrow_mut_data().unwrap()[PV::site(n as usize) + SM::STATE] = SM::STATE_FREE;
+        }
+        assert_eq!(file(&mut t, true), Ok(()), "on its own tile");
+    }
+
+    #[test]
+    fn a_captured_keep_moves_the_province_tiles_to_the_captor() {
+        let _g = begin();
+        let mut t = T::new();
+        let (a, b) = (t.a.clone_member(), t.b.clone_member());
+        let target = c(129, 0);
+        t.w.at(2, 5);
+        let tiles = t.free_tiles(target);
+        assert_eq!(t.claim(&a, WALLET_A, target, tiles[0], None), Ok(()));
+        // (verify-pr206-209) A's village on a free site of the province: its
+        // tile stays with the village when the keep falls (TQ-7)
+        let pd = t.w.province_data(target);
+        let vsite = (0..pd[PV::SITE_COUNT])
+            .find(|s| pd[PV::site(*s as usize) + SM::STATE] == SM::STATE_FREE)
+            .expect("a free site") as usize;
+        let vtile = pd[PV::SITES + vsite];
+        t.w.at(3, 5);
+        assert_eq!(t.claim(&a, WALLET_A, target, vtile, None), Ok(()));
+        {
+            let ai = t.w.province(target);
+            let mut pd = ai.try_borrow_mut_data().unwrap();
+            pd[PV::site(vsite) + SM::STATE] = SM::STATE_HOLDING;
+            pd[PV::site(vsite) + SM::FACTION] = a.faction;
+        }
+        // B's host from B's first home takes the keep (what WideResolve records)
+        let gen_b = t.w.w.holding(RIM, 1).try_borrow_data().unwrap()[H::GEN];
+        let mut k = read_keep(&t.w.province_data(target)).unwrap().unwrap();
+        let conquer = |t: &mut T| {
+            let (bh, _) = t.home(&b);
+            let accts = vec![
+                t.w.w.payer.clone(),
+                t.w.w.season.clone(),
+                with_writable(&t.w.province(target), false),
+                t.tprov(target),
+                t.tplayer(&a),
+                with_writable(&bh, false),
+                with_writable(&b.citizen, false),
+                t.tplayer(&b),
+                t.w.w.system.clone(),
+            ];
+            code(run_tx(&accts, &wix::TerritoryConquer.to_bytes()))
+        };
+        t.w.at(4, 5);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(conquer(&mut t), Err(E::TooEarly as u32), "no capture yet");
+        {
+            let ai = t.w.province(target);
+            let mut pd = ai.try_borrow_mut_data().unwrap();
+            k.holder = b.faction;
+            k.changes = 1;
+            k.gen += 1;
+            frontier_abi::conquest_model::write_keep(&mut pd, &k).unwrap();
+            assert!(wl2::set_captor(
+                &mut pd,
+                &wl2::KeepCaptor {
+                    home: WideCoord::checked(RIM.p as i64, RIM.q as i64).unwrap(),
+                    site: 1,
+                    gen: gen_b,
+                    keep_gen: k.gen,
+                }
+            ));
+        }
+        assert!(WideProvince::read(&t.w.province_data(target)).is_ok());
+        assert_eq!(conquer(&mut t), Ok(()));
+        let tag_b = rd_u64(&b.citizen.try_borrow_data().unwrap(), C::CITIZEN_TAG);
+        assert_eq!(t.tprov_rec(target).owner[tiles[0] as usize], tag_b);
+        let tag_a = rd_u64(&a.citizen.try_borrow_data().unwrap(), C::CITIZEN_TAG);
+        assert_eq!(
+            t.tprov_rec(target).owner[vtile as usize],
+            tag_a,
+            "the village's tile stays"
+        );
+        assert_eq!(t.tplayer_rec(&a).tiles, 1);
+        assert_eq!(t.tplayer_rec(&b).tiles, 1);
+        // nothing left to move
+        assert_eq!(conquer(&mut t), Err(E::TooEarly as u32));
+    }
+
+    /// Q-VT-1 (b) (owner 2026-11-25 09:33, conquest-upkeep-fix): a captor
+    /// that already has a territory summary conquers again. The keeper
+    /// settles that captor in the SAME transaction (settle loser + settle
+    /// captor + conquer); the captor's WideTerritorySettle takes its Citizen
+    /// (and first home) writable, and a transaction's writability is per
+    /// account, so the conquest sees the captor Citizen writable. That must
+    /// land: with `captor_citizen` read-only (`Wr::R`) every second conquest
+    /// by the same captor was refused BadAccount (D-verifier-territory-1).
+    /// Q-CUF-1 (b) (owner 2026-11-25 12:04, upkeep-x30; it replaced the ×10
+    /// of Q-LP15-1 (b)): land upkeep ×30 BITES in play. The first home keeps
+    /// the food production the program's own PlaceHome gave a new village;
+    /// the player spends each turn's food elsewhere the moment upkeep is
+    /// paid (troops, buildings: its food store back to 0, the production
+    /// unchanged), and claims one tile a turn near home while the keeper
+    /// settles every turn. Upkeep goes unpaid at the first turn whose upkeep
+    /// passes the village's food production — at ⌊production / 990⌋ + 1
+    /// tiles (41 for a new village's 40 food/h; ×1 it took about 1,200, ×10
+    /// about 120); claims stop; 24 unpaid turns later the farthest tile
+    /// returns, and the land is paid again at what the village feeds.
+    #[test]
+    fn land_upkeep_x30_goes_unpaid_past_the_homes_food_production() {
+        let _g = begin();
+        let mut t = T::new();
+        let a = t.a.clone_member();
+        let (home, _) = t.home(&a);
+        let food_rate = rd_i64(&home.try_borrow_data().unwrap(), H::store(0) + AC::RATE);
+        let per_tile = TERRITORY_V1.kernel.upkeep.flat;
+        assert_eq!(per_tile, 990, "Q-CUF-1 (b): ×30 the decided 33");
+        assert!(food_rate > 0, "a new village makes food: {food_rate}");
+        let threshold = (food_rate / per_tile) as u32 + 1;
+        // a store set at `ts` (the production rate kept): food spent, ore plenty
+        let set_store = |home: &AccountInfo<'static>, r: usize, v: i64, ts: i64| {
+            let mut hd = home.try_borrow_mut_data().unwrap();
+            let o = H::store(r);
+            put(&mut hd, o + AC::VALUE, &v.to_le_bytes());
+            if rd_i64(&hd, o + AC::CAP) < v {
+                put(&mut hd, o + AC::CAP, &v.to_le_bytes());
+            }
+            put(&mut hd, o + AC::T0, &ts.to_le_bytes());
+            put(&mut hd, o + AC::FRAC, &0i64.to_le_bytes());
+        };
+        // tiles within the home's reach (3 provinces), nearest province first
+        let home_c = WideCoord::checked(RIM.p as i64, RIM.q as i64).unwrap();
+        let mut free: Vec<(WideCoord, u8)> = vec![];
+        for q in [0i64, -1, -2, -3] {
+            let at = c(129, q);
+            assert!(home_c.distance(at) <= 3);
+            free.extend(t.free_tiles(at).into_iter().map(|x| (at, x)));
+        }
+        assert!(
+            free.len() as u32 > threshold,
+            "{} tiles in reach for a threshold of {threshold}",
+            free.len()
+        );
+        let mut bell = 2u32;
+        let ts = t.w.at(bell, 5);
+        set_store(&home, 0, 0, ts);
+        let mut owned: Vec<(WideCoord, u8)> = vec![];
+        let unpaid_at = loop {
+            let ts = t.w.at(bell, 5);
+            set_store(&home, 3, 1_000_000 * MILLI, ts);
+            let (at, tile) = free[owned.len()];
+            let claimed = t.claim(&a, WALLET_A, at, tile, None);
+            // the keeper's settle of this turn
+            assert_eq!(t.settle(&a), Ok(()));
+            let pl = t.tplayer_rec(&a);
+            if pl.unpaid_since.is_some() {
+                assert_eq!(
+                    claimed,
+                    Err(E::NotEligible as u32),
+                    "the claim of the turn upkeep went unpaid is refused"
+                );
+                // this turn's food spent too (left alone, two turns of
+                // food cover a turn's upkeep and the land is paid again)
+                set_store(&home, 0, 0, ts);
+                break pl.tiles;
+            }
+            assert_eq!(claimed, Ok(()), "bell {bell}: {} tiles", owned.len());
+            owned.push((at, tile));
+            // the turn's food spent elsewhere
+            set_store(&home, 0, 0, ts);
+            bell += 1;
+            assert!(bell < 2 + 400, "never unpaid");
+        };
+        assert_eq!(
+            unpaid_at, threshold,
+            "unpaid at the first turn upkeep ({unpaid_at} × {per_tile}) passes the food production {food_rate} milli/h"
+        );
+        // ×1 (33 a tile) and ×10 (330) the same village paid thirty and
+        // three times the land
+        assert!((unpaid_at as i64) * 330 <= food_rate);
+        let unpaid_since = t.tplayer_rec(&a).unpaid_since.unwrap();
+        // unpaid: no claim; the food still spent each turn; 24 turns later
+        // the farthest tile returns (all at distance 1 here: any of the
+        // farthest bucket — the decay judges it)
+        let (at, tile) = free[owned.len()];
+        let mut b = bell + 1;
+        while b < unpaid_since + 24 {
+            let ts = t.w.at(b, 5);
+            assert_eq!(
+                t.claim(&a, WALLET_A, at, tile, None),
+                Err(E::NotEligible as u32)
+            );
+            assert_eq!(t.settle(&a), Ok(()));
+            assert_eq!(t.tplayer_rec(&a).unpaid_since, Some(unpaid_since));
+            set_store(&home, 0, 0, ts);
+            b += 1;
+        }
+        let ts = t.w.at(b, 5);
+        let _ = ts;
+        assert_eq!(t.settle(&a), Ok(()));
+        let far = t.tplayer_rec(&a).farthest_bucket().unwrap() as u8;
+        let (dat, dtile) = *owned
+            .iter()
+            .rev()
+            .find(|(at, x)| t.tprov_rec(*at).dist[*x as usize] == far)
+            .unwrap();
+        assert_eq!(t.decay(&a, dat, dtile), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).tiles, unpaid_at - 1);
+        assert_eq!(t.tprov_rec(dat).owner[dtile as usize], 0);
+        // what the village feeds: paid again a turn later
+        let ts = t.w.at(b + 1, 5);
+        let _ = ts;
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.tplayer_rec(&a).unpaid_since, None, "paid again");
+        println!(
+            "Q-CUF-1 bite: food production {food_rate} milli/h; unpaid at {unpaid_at} tiles (bell {unpaid_since}); x1 would need {} tiles, x10 {}",
+            food_rate / 33 + 1,
+            food_rate / 330 + 1
+        );
+    }
+
+    /// Q-LP17-1 option (b) (owner decision 2026-11-25 21:22): loop-play17's
+    /// case on the program. A new village (40 food/h) holds fits + 8 tiles near home (48 for
+    /// 40 food/h: 1.19× its food); its barn runs dry once; from then on
+    /// NOBODY touches its store — only the village's own production and
+    /// the keeper's settle each turn. Before (b) the shortfall turn took
+    /// nothing, so the next turn's production plus the untouched rest paid
+    /// a whole turn and cleared `unpaid_since` (loop-play17: unpaid about
+    /// one turn in seven at 47–48 tiles, released 0). Now a short turn
+    /// takes the store, the territory stays unpaid, the farthest tile
+    /// returns 24 turns later and then one a turn until the village feeds
+    /// the rest, and it is paid again.
+    #[test]
+    fn short_upkeep_takes_the_store_and_the_land_shrinks_to_what_the_food_feeds() {
+        let _g = begin();
+        let mut t = T::new();
+        let a = t.a.clone_member();
+        let (home, _) = t.home(&a);
+        let food_rate = rd_i64(&home.try_borrow_data().unwrap(), H::store(0) + AC::RATE);
+        let per_tile = TERRITORY_V1.kernel.upkeep.flat;
+        let fits = (food_rate / per_tile) as u32;
+        let want = fits + 8;
+        let set_store = |home: &AccountInfo<'static>, r: usize, v: i64, ts: i64| {
+            let mut hd = home.try_borrow_mut_data().unwrap();
+            let o = H::store(r);
+            put(&mut hd, o + AC::VALUE, &v.to_le_bytes());
+            if rd_i64(&hd, o + AC::CAP) < v {
+                put(&mut hd, o + AC::CAP, &v.to_le_bytes());
+            }
+            put(&mut hd, o + AC::T0, &ts.to_le_bytes());
+            put(&mut hd, o + AC::FRAC, &0i64.to_le_bytes());
+        };
+        let home_c = WideCoord::checked(RIM.p as i64, RIM.q as i64).unwrap();
+        let mut free: Vec<(WideCoord, u8)> = vec![];
+        for q in [0i64, -1, -2, -3] {
+            let at = c(129, q);
+            assert!(home_c.distance(at) <= 3);
+            free.extend(t.free_tiles(at).into_iter().map(|x| (at, x)));
+        }
+        assert!(free.len() as u32 >= want);
+        // claim `want` tiles, one a turn, paid all along (food and ore plenty)
+        let mut bell = 2u32;
+        let mut owned: Vec<(WideCoord, u8)> = vec![];
+        while (owned.len() as u32) < want {
+            let ts = t.w.at(bell, 5);
+            set_store(&home, 0, 1_000_000 * MILLI, ts);
+            set_store(&home, 3, 1_000_000 * MILLI, ts);
+            let (at, tile) = free[owned.len()];
+            assert_eq!(t.claim(&a, WALLET_A, at, tile, None), Ok(()));
+            assert_eq!(t.settle(&a), Ok(()));
+            owned.push((at, tile));
+            bell += 1;
+        }
+        assert_eq!(t.tplayer_rec(&a).tiles, want);
+        assert!(
+            (want as i64) * per_tile > food_rate,
+            "{want} tiles × {per_tile} over {food_rate} milli/h"
+        );
+        // the barn runs dry once (food spent on buildings and troops)
+        let ts = t.w.at(bell, 5);
+        set_store(&home, 0, 0, ts);
+        bell += 1;
+        // from here only the village's production and the keeper's settle
+        let mut since = None;
+        let mut releases: Vec<u32> = vec![];
+        let mut paid_again = None;
+        for _ in 0..80 {
+            t.w.at(bell, 5);
+            assert_eq!(t.settle(&a), Ok(()));
+            let pl = t.tplayer_rec(&a);
+            match (since, pl.unpaid_since) {
+                (None, Some(s)) => {
+                    since = Some(s);
+                    assert_eq!(s, bell, "unpaid from the first short turn");
+                    assert_eq!(t.store(&a, 0), 0, "a short turn takes the store");
+                }
+                (Some(s), Some(s2)) => {
+                    assert_eq!(s2, s, "stays unpaid: the next turn alone does not clear it");
+                    // (the stored value is the store settled at the write:
+                    // the turn's production, taken whole)
+                    assert_eq!(t.store(&a, 0), 0, "each short turn takes the store");
+                }
+                (Some(_), None) => {
+                    paid_again = Some(bell);
+                    break;
+                }
+                (None, None) => {}
+            }
+            if let Some(s) = since {
+                if bell >= s + 24 {
+                    let far = pl.farthest_bucket().unwrap() as u8;
+                    let i = owned
+                        .iter()
+                        .rposition(|(at, x)| {
+                            t.tprov_rec(*at).owner[*x as usize] != 0
+                                && t.tprov_rec(*at).dist[*x as usize] == far
+                        })
+                        .unwrap();
+                    let (dat, dtile) = owned.remove(i);
+                    assert_eq!(t.decay(&a, dat, dtile), Ok(()), "bell {bell}");
+                    releases.push(bell);
+                } else {
+                    let (dat, dtile) = owned[owned.len() - 1];
+                    assert_eq!(t.decay(&a, dat, dtile), Err(E::TooEarly as u32));
+                }
+            }
+            bell += 1;
+        }
+        let since = since.expect("goes unpaid");
+        assert_eq!(
+            releases.first(),
+            Some(&(since + 24)),
+            "the first tile 24 turns later"
+        );
+        for w in releases.windows(2) {
+            assert_eq!(w[1], w[0] + 1, "one a turn while unpaid");
+        }
+        let pl = t.tplayer_rec(&a);
+        assert!(
+            paid_again.is_some(),
+            "paid again once the food feeds the land"
+        );
+        assert_eq!(
+            pl.tiles, fits,
+            "the land the village feeds: ⌊{food_rate} / {per_tile}⌋"
+        );
+        assert_eq!(pl.released, want - fits);
+        println!(
+            "Q-LP17-1 (b): {want} tiles at {food_rate} milli-food/h: unpaid since bell {since}, released {} (bells {:?}), paid again at bell {:?}, {} tiles left",
+            pl.released, releases, paid_again, pl.tiles
+        );
+    }
+
+    #[test]
+    fn a_captor_with_a_summary_conquers_again_in_the_keepers_shape() {
+        let _g = begin();
+        let mut t = T::new();
+        let (a, b) = (t.a.clone_member(), t.b.clone_member());
+        let (p1, p2) = (c(129, 0), c(129, -1));
+        t.w.at(2, 5);
+        let t1 = t.free_tiles(p1)[0];
+        assert_eq!(t.claim(&a, WALLET_A, p1, t1, None), Ok(()));
+        t.w.at(3, 5);
+        let t2 = t.free_tiles(p2)[0];
+        assert_eq!(t.claim(&a, WALLET_A, p2, t2, None), Ok(()));
+        let gen_b = t.w.w.holding(RIM, 1).try_borrow_data().unwrap()[H::GEN];
+        // B's host from B's first home takes `at`'s keep (what WideResolve records)
+        let capture = |t: &mut T, at: WideCoord| {
+            let ai = t.w.province(at);
+            let mut pd = ai.try_borrow_mut_data().unwrap();
+            let mut k = read_keep(&pd).unwrap().unwrap();
+            k.holder = b.faction;
+            k.changes += 1;
+            k.gen += 1;
+            frontier_abi::conquest_model::write_keep(&mut pd, &k).unwrap();
+            assert!(wl2::set_captor(
+                &mut pd,
+                &wl2::KeepCaptor {
+                    home: WideCoord::checked(RIM.p as i64, RIM.q as i64).unwrap(),
+                    site: 1,
+                    gen: gen_b,
+                    keep_gen: k.gen,
+                }
+            ));
+        };
+        // `merged`: B's Citizen and home writable, as in the keeper's
+        // message once B's settle precedes the conquest
+        let conquer = |t: &mut T, at: WideCoord, merged: bool| {
+            let (bh, _) = t.home(&b);
+            let accts = vec![
+                t.w.w.payer.clone(),
+                t.w.w.season.clone(),
+                with_writable(&t.w.province(at), false),
+                t.tprov(at),
+                t.tplayer(&a),
+                with_writable(&bh, merged),
+                with_writable(&b.citizen, merged),
+                t.tplayer(&b),
+                t.w.w.system.clone(),
+            ];
+            code(run_tx(&accts, &wix::TerritoryConquer.to_bytes()))
+        };
+        let tag_a = rd_u64(&a.citizen.try_borrow_data().unwrap(), C::CITIZEN_TAG);
+        let tag_b = rd_u64(&b.citizen.try_borrow_data().unwrap(), C::CITIZEN_TAG);
+        // the first conquest: B has no summary yet (created here); B's
+        // Citizen read-only, as the keeper sends it then — still lands
+        t.w.at(4, 5);
+        capture(&mut t, p1);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(conquer(&mut t, p1, false), Ok(()));
+        assert_eq!(t.tprov_rec(p1).owner[t1 as usize], tag_b);
+        assert_eq!(t.tplayer_rec(&b).tiles, 1);
+        // the second conquest by the same captor, the keeper's shape
+        t.w.at(5, 5);
+        capture(&mut t, p2);
+        assert_eq!(t.settle(&a), Ok(()));
+        // the captor not settled in this second: still refused
+        assert_eq!(conquer(&mut t, p2, true), Err(E::OutOfOrder as u32));
+        assert_eq!(t.settle(&b), Ok(()));
+        let citizen_before = b.citizen.try_borrow_data().unwrap().to_vec();
+        assert_eq!(conquer(&mut t, p2, true), Ok(()), "Q-VT-1: lands");
+        // the conquest writes nothing into the captor's Citizen
+        assert_eq!(
+            b.citizen.try_borrow_data().unwrap().to_vec(),
+            citizen_before
+        );
+        assert_eq!(t.tprov_rec(p2).owner[t2 as usize], tag_b);
+        assert_ne!(t.tprov_rec(p2).owner[t2 as usize], tag_a);
+        assert_eq!(t.tplayer_rec(&b).tiles, 2);
+        assert_eq!(t.tplayer_rec(&a).tiles, 0);
+        // nothing left to move
+        t.w.at(6, 5);
+        assert_eq!(t.settle(&a), Ok(()));
+        assert_eq!(t.settle(&b), Ok(()));
+        assert_eq!(conquer(&mut t, p2, true), Err(E::TooEarly as u32));
+    }
+
+    #[test]
+    fn the_territory_world_has_no_idle_home_release() {
+        let _g = begin();
+        let mut t = T::new();
+        {
+            let mut sd = t.w.w.season.try_borrow_mut_data().unwrap();
+            put(
+                &mut sd,
+                S::RELEASE_AFTER_SECS,
+                &frontier_abi::v2::presets::RELEASE_DORMANT_NEVER.to_le_bytes(),
+            );
+        }
+        t.w.at(10_000, 0);
+        let a = t.a.clone_member();
+        let (home, _) = t.home(&a);
+        let junk = t.w.w.payer.clone();
+        let accts = vec![
+            junk.clone(),
+            t.w.w.season.clone(),
+            home,
+            t.w.w.province(RIM),
+            a.citizen.clone(),
+            junk.clone(),
+            junk.clone(),
+            junk,
+        ];
+        let data = [frontier_abi::v2::tags::Ix::ReleaseDormant as u8];
+        let r = code(run_tx(&accts, &data));
+        assert_eq!(r, Err(E::NotDormant as u32));
+    }
+
+    fn rd_u64(d: &[u8], o: usize) -> u64 {
+        u64::from_le_bytes(d[o..o + 8].try_into().unwrap())
+    }
+
+    trait CloneMember {
+        fn clone_member(&self) -> Member;
+    }
+    impl CloneMember for Member {
+        fn clone_member(&self) -> Member {
+            Member {
+                wallet: self.wallet,
+                faction: self.faction,
+                shard_i: self.shard_i,
+                key: self.key,
+                citizen: self.citizen.clone(),
+            }
+        }
+    }
+}

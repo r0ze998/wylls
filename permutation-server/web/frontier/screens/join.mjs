@@ -30,7 +30,7 @@ import { bellStart, BELL_SECS } from '../clock.mjs';
 import { leaderWords } from '../map/waitview.mjs';
 import { renderJoinTerms } from './prize.mjs';
 import { tokenUnits } from '../fprize.mjs';
-import { renderDelegated } from '../fdelegation.mjs';
+import { delegationOf, keyHint, registeredKey, renderDelegated } from '../fdelegation.mjs';
 import { deadlineLine, wrongStatusWhy } from '../seasonterms.mjs';
 import { renderWorldLines } from '../hud/worldclock.mjs';
 
@@ -63,7 +63,9 @@ export function factionCards(FS) {
   //  never by the record's length: a sparse world that seeds ring 128 alone has one entry and no ring 0)
   const open = FS.record ? contiguousRings(FS.world ?? worldOf(FS.record)) : undefined;
   const free = freeByNation(FS.overviews ?? new Map(), seasonPlace(FS.season), { ringsOpen: Number.isInteger(open) ? homeRingsOpen(FS.season, open) : Infinity });
-  return FACTIONS.map(f => ({ faction: f, name: factionName(f), doctrine: DOCTRINE_NAMES[f], free: free ? free[f] : null, chosen: FS.joinDraft?.faction === f }));
+  // (fix-loop16, owner Q-LP16-4 (a): `ai` — a local world's launcher says this nation has an operator AI resident)
+  const ai = Array.isArray(FS.localPlay?.aiNations) ? FS.localPlay.aiNations : [];
+  return FACTIONS.map(f => ({ faction: f, name: factionName(f), doctrine: DOCTRINE_NAMES[f], free: free ? free[f] : null, chosen: FS.joinDraft?.faction === f, ai: ai.includes(f) }));
 }
 
 /**
@@ -85,6 +87,20 @@ export function factionCards(FS) {
  * another order (controller rereadHomes — reads only). Not while a join / placing or a reading is under way.
  */
 const homeReread = (FS, busy) => (FS.mode === 'play' ? html`<div class="actions"><button type="button" class="btn small" data-act="home-reread" ${raw(busy || FS.homeChoice?.loading ? 'disabled' : '')}>${icon('return')}${L`土地の候補を読み直す`}</button></div>` : '');
+// (fix-devnet-join-wait, herald-load-50 F3) The confirm's wait for the page's OWN record after a send the chain took
+// (controller.mjs waitForOwn: `homeChoice.ownWait = {what, secs}` while it waits; an error with `retry` when it ended
+// without the record). The wait is said with what it waits for and how long, and a wait that ended offers to look
+// again (home-confirm: the press asks about the noted send and never sends it again) instead of the candidates' reread.
+const OWN_WAIT_WHAT = { join: () => L`参加`, ticket: () => L`村の申し込み`, home: () => L`村の確定` };
+// (cls: `nc-early` on the nation choice's dark confirm plate — readable there, as its other status lines; `home-status` on the placing card)
+const ownWaitLine = (FS, cls = 'home-status') => {
+  const w = FS.homeChoice?.ownWait;
+  if (!w) return '';
+  return html`<p class="${cls}" role="status" data-own-wait="${w.what}">${L`記録を待っています…（${OWN_WAIT_WHAT[w.what]?.() ?? ''}、${fmtNum(w.secs)} 秒）命令は受け付けられました。このページの読み取り先は確定した記録だけを読むので、devnet では反映まで数十秒かかることがあります。押し直す必要はありません。`}</p>`;
+};
+const homeErrorActions = (FS, busy) => (FS.homeChoice?.error?.retry
+  ? html`<div class="actions"><button type="button" class="btn small" data-act="home-confirm" data-own-retry="${FS.homeChoice.error.waited ?? ''}" ${raw(busy ? 'disabled' : '')}>${icon('return')}${L`もう一度確かめる`}</button></div>`
+  : homeReread(FS, busy));
 
 /**
  * (2026-11-18, ⑧ doc 31 §1 option A; page only) The heartland — the land where a first village is placed at once — has
@@ -105,7 +121,7 @@ export function renderNations(FS) {
   const cards = factionCards(FS);
   const pick = cards.find(c => c.chosen) ?? null;
   const instant = Number(FS.season?.programVersion ?? 1) >= 2;
-  const busy = !!FS.homeChoice?.busy || !!FS.homeChoice?.pending || FS.inFlight > 0;
+  const busy = !!FS.homeChoice?.busy || !!FS.homeChoice?.pending || FS.inFlight > 0 || !!FS.homeConfirmWait;
   // Before the first turn the program has no turn to place a village in (PlaceHome: WrongStatus): say so, no button to fail.
   const now = FS.chain?.now?.() ?? null, g = FS.clock?.genesisTs;
   const early = instant && now !== null && Number.isFinite(g) && now < g ? Math.max(1, Math.ceil((g - now) / 60)) : 0;
@@ -115,47 +131,71 @@ export function renderNations(FS) {
   // The season's join gate (I-51), or a relay that answered InviteRequired.
   // A season with a prize pool is joined by paying its fee (x402), not with an invite.
   const gated = !FS.prize && (FS.inviteRequired || !!FS.season?.joinGate?.some?.(x => x !== 0));
+  // (walletless demo, Q-WD-8: a browser that cannot sign with Ed25519 cannot join; the notice says what to use instead
+  //  of a button that would fail. The demo's world tests the browser at load: sample.demo.crypto)
+  const demoCrypto = FS.sample?.demo && typeof FS.sample.demo.crypto === 'string' && FS.sample.demo.crypto !== 'ok' ? FS.sample.demo.crypto : null;
   const banners = cards.map(c => html`<li><button type="button" class="banner-pick bn${c.faction}" data-act="pick-faction" data-f="${c.faction}" data-nation="${c.faction}" data-flourish="attack" aria-pressed="${c.chosen ? 'true' : 'false'}"${raw(busy ? ' disabled' : '')}>
     <span class="bn-rim"><span class="bn-cloth"><span class="bn-face"></span>
-      <span class="bn-field"><strong class="bn-name">${c.name}</strong><span class="bn-creed">${L`教義：${c.doctrine}`}</span></span></span></span>
+      <span class="bn-field"><strong class="bn-name">${c.name}</strong><span class="bn-creed">${L`教義：${c.doctrine}`}</span>${c.ai ? html`<span class="bn-ai" data-ai="1">${L`AIあり`}</span>` : ''}</span></span></span>
     <span class="bn-hex">${raw(leaderHex(c.faction, { size: 44 }))}</span>
     <span class="bn-crest">${crestSvg(c.faction, { size: 30 })}</span>${c.chosen ? html`<span class="bn-mark" aria-hidden="true">${icon('check')}</span>` : ''}
   </button><span class="bn-figure">${raw(leaderFigure(c.faction, { motion: c.chosen ? 'attack' : 'idle', once: c.chosen ? `pick-${c.faction}` : null, when: 'look' }))}</span></li>`);
   // each nation's character, its doctrine and what it is good at, in a line: the looked-at banner's, else the chosen one's
   const says = cards.map(c => html`<div class="nc-item${c.chosen ? ' nc-def' : ''}" data-n="${c.faction}" ${raw(c.chosen ? 'aria-live="polite"' : 'aria-hidden="true"')}><span class="nc-fig">${raw(leaderFigure(c.faction, { motion: c.chosen ? 'attack' : 'idle', once: c.chosen ? `pick-${c.faction}` : null }))}</span><span class="nc-face">${raw(leaderSvg(c.faction, { size: 76, shape: 'card' }))}</span>${crestSvg(c.faction, { size: 34 })}<div class="nc-text"><strong class="nc-name">${c.name} <span class="nc-title">— ${L`教義：${c.doctrine}`}</span></strong>
-      <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span></div></div>`);
+      <span class="nc-pitch">${DOCTRINE_PITCH[c.faction]()}</span>${c.ai ? html`<span class="nc-pitch nc-ai">${L`この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。`}</span>` : ''}</div></div>`);
   const confirm = html`<div class="nation-confirm${pick ? '' : ' nc-empty'}">
-    <div class="nc-what">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong><span class="nc-pitch">${L`選ぶのは国だけです。最初の村の場所は自動で決まります。`}</span></div></div>`}</div>
+    <div class="nc-what" data-stable="join-says">${says}${pick ? '' : html`<div class="nc-item nc-def"><span class="nc-hint">${icon('banner')}</span><div class="nc-text"><strong class="nc-name">${L`旗を一つ選んでください`}</strong><span class="nc-pitch">${L`選ぶのは国だけです。最初の村の場所は自動で決まります。`}</span></div></div>`}</div>
     <div class="nc-go">
       ${gated ? html`<label class="field nc-invite">${L`招待コード`}<input name="invite" autocomplete="off" data-bind="invite" value="${FS.joinDraft?.invite ?? ''}"></label>` : ''}
-      ${FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`季節の始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
+      ${demoCrypto ? demoCryptoNotice(demoCrypto) : FS.wallet ? html`<button type="button" class="btn primary nc-btn" data-stable="join-go" data-act="${instant ? 'home-confirm' : 'join'}" ${raw(pick && !busy && !early && !closed ? '' : 'disabled')}>${icon('banner')}${busy ? L`村を準備しています…` : early ? L`最初のターンの始まりを待っています` : pick ? L`${pick.name}で始める` : L`国を選んで始める`}</button>${early ? html`<p class="nc-early" role="status">${L`最初のターンが始まると参加できます（あと約 ${early} 分）。国はいま選んでおけます。`}</p>` : ''}${closed ? html`<p class="nc-early" role="status">${closed}</p>` : ''}`
         : html`<div class="nc-wallet"><span class="nc-wallet-k">${L`始めるには、先にウォレットをつなぎます。`}</span>${walletButtons(FS)}</div>`}
     </div>
-    ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeReread(FS, busy)}` : ''}
+    ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
+    ${instant ? ownWaitLine(FS, 'nc-early') : ''}
     ${instant && FS.homeChoice?.loading ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
+    ${instant && FS.homeDropped && !busy && !FS.citizen ? html`<p class="notice" role="status" data-home-dropped="${FS.homeDropped.why ?? 'context'}">${FS.homeDropped.why === 'unread'
+      ? L`土地の候補を読み終えられなかったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`
+      : L`読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
     ${nationFull(FS) ? fallbackNation(FS, busy) : ''}
-    <p class="nc-note">${territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
+    ${FS.sample?.demo ? demoRestoreNote(FS.sample.demo) : ''}
+    <p class="nc-note">${FS.sample?.demo ? (FS.sample.demo.save?.on ? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、進み具合はこのブラウザに保存されます（遊び始めてから、画面上の「最初から」でやり直せます）。` : L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません。この体験版はブラウザの中だけで動き、ページを開き直すと最初からになります。`) : territoryEnabled(FS) ? L`国を選ぶだけで始められます。この開発版の進行は、サーバーを再起動すると最初からになります。` : FS.localPlay ? L`この試験用の世界では、このページのテスト用ウォレットが自分で署名します（ウォレットの確認画面も、ゲーム内の鍵もありません）。` : FS.devnetPlay ? L`devnet では、あなたのウォレットが命令ごとに1回だけ署名し、手数料と家賃もウォレットから払います（devnet の SOL で、価値はありません。ゲーム内の鍵は作りません）。` : FS.wallet ? L`ウォレットが2回、確認を求めます。ゲーム内の鍵を作るための署名と、参加のための署名です。` : L`ウォレットを使うのは、参加の署名のときだけです。そのあとの操作はこの端末のゲーム内の鍵が署名し、手数料はゲーム側が立て替えます（テスト用の SOL で、価値はありません）。`}${pick ? html` ${pick.free === null ? L`この国の土地に村を置ける場所の数は、いまは分かりません。` : L`この国の土地には、村を置ける場所があと約 ${fmtNum(pick.free)} あります。`}` : ''}${deadlineLine(FS) ? html` <span class="nc-deadline-in">${deadlineLine(FS)}</span>` : ''}</p>
     ${deadlineLine(FS) ? html`<p class="nc-note nc-deadline">${deadlineLine(FS)}</p>` : ''}
+    ${FS.localPlay?.aiNear ? html`<p class="nc-note nc-ai-near">${L`起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。`}</p>` : ''}
     ${renderWorldLines(FS)}
     ${FS.prize && !FS.citizen ? renderJoinTerms(FS) : ''}
   </div>`;
   return html`<section class="nations" aria-labelledby="join-faction">
-    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3><p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
-    <ul class="banners">${banners}</ul>
+    <header class="nations-head"><h3 id="join-faction">${L`国を選ぶ`}</h3>${FS.sample?.demo ? html`<span class="nh-demo" data-demo-label="1">${L`体験版・ウォレット不要`}</span>` : ''}<p>${L`六つの国が、果てのない辺境を分け合っています。国で決まるのは、村を置く土地と教義、そしてあなたの姿です。`}</p></header>
+    <ul class="banners" data-stable="join-banners">${banners}</ul>
     ${confirm}
   </section>`;
 }
 
+/** The walletless demo in a browser without Ed25519 (or a page not on https): what to use instead (Q-WD-8). */
+export function demoCryptoNotice(code) {
+  return html`<div class="notice error nc-crypto" role="alert" data-demo-crypto="${code}"><strong>${L`このブラウザでは体験版を始められません`}</strong>
+    <p>${code === 'InsecureContext'
+    ? L`このページは安全な接続（https）で開かれていないため、ブラウザの署名の機能が使えません。体験版の https の住所で開いてください。`
+    : L`体験版は、ブラウザの署名の機能（WebCrypto の Ed25519）を使います。このブラウザはそれに対応していません。Chrome または Edge 137 以降、Firefox 129 以降、Safari 17 以降で開いてください。`}</p></div>`;
+}
+
+/** The walletless demo: why a saved world was not continued (an old demo version, or a save that could not be read). */
+export function demoRestoreNote(demo) {
+  const r = demo?.save?.restore;
+  if (r === 'old') return html`<p class="notice" role="status" data-demo-restore="old">${L`保存されていた体験版の世界は、体験版が新しくなる前のものなので、続きから遊べません。新しい世界で始めます。`}</p>`;
+  if (r === 'corrupt' || r === 'failed') return html`<p class="notice" role="status" data-demo-restore="${r}">${L`保存されていた体験版の世界を読み込めなかったので、新しい世界で始めます。`}</p>`;
+  return '';
+}
+
 function renderSessionFix(FS) {
-  // A different registered key can belong to another app or device. SetSession
-  // replaces that key on chain; never describe this as merely restoring a
-  // missing local key when it can revoke an existing delegation.
-  if (FS.sessionProblem === 'SessionMismatch' && FS.citizen?.session) return html`<section class="vcard" aria-labelledby="join-key">${cardHead({ id: 'join-key', ic: 'lock', title: L`ゲーム内の鍵` })}
-    <p>${L`登録されている鍵は、この端末のゲーム内の鍵と異なります。別のアプリや端末に操作を任せている可能性があります。`}</p>
-    <p>${L`自分で操作するために鍵を変更すると、現在登録されている鍵は使えなくなります。`}</p>
-    <div class="actions"><button type="button" class="btn primary" data-act="session">${L`登録鍵を変更して自分で操作する`}</button></div></section>`;
+  // A different registered key can belong to another app or device (③'s courier, an agent). SetSession replaces that
+  // key on chain: it is never described as merely restoring a missing local key, and never sent from this card's
+  // plain button (Q16-3; fdelegation.mjs renders the warning, the controller's `session` refuses to replace).
+  const held = delegationOf(FS);
+  if (held) return renderDelegated(held, { kept: !!held.foreign && FS.keyKept === held.agentKey });
   return html`<section class="vcard" aria-labelledby="join-key">${cardHead({ id: 'join-key', ic: 'lock', title: L`ゲーム内の鍵` })}
-    <p>${L`この端末にはこのシーズンのゲーム内の鍵がありません。ウォレットで同じ文面に署名すると、同じ鍵を作り直せます。`}</p>
+    <p>${L`この端末にはこの世界のゲーム内の鍵がありません。ウォレットで同じ文面に署名すると、同じ鍵を作り直せます。`}</p>
+    ${registeredKey(FS.citizen) ? keyHint() : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="session">${L`鍵を作り直す`}</button></div></section>`;
 }
 
@@ -343,19 +383,25 @@ export function renderGrant(FS) {
 
 function renderInstantPlacing(FS) {
   const choice = FS.homeChoice ?? {};
-  const busy = !!choice.busy || !!choice.pending || FS.inFlight > 0;
+  const busy = !!choice.busy || !!choice.pending || FS.inFlight > 0 || !!FS.homeConfirmWait;
   const pending = {
     connecting: () => L`参加の準備をしています…`, joining: () => L`所属国への参加を確認しています…`,
     placing: () => L`選んだ土地に村を築いています…`, confirming: () => L`村の受け取りを確認しています…`,
+    // (fix-loop6, LP6-9: the rim village's ticket, settled by the world's runner — said with its turn and the turns gone by)
+    ticket: () => {
+      const at = choice.ticketBell, now = FS.nowBell, gone = Number.isInteger(at) && Number.isInteger(now) ? Math.max(0, now - at) : null;
+      return gone === null || !FS.localPlay ? L`辺境の村の申し込みを送りました。世界の進行役がターンの終わりに決めます。`
+        : L`辺境の村の申し込みを送りました（ターン ${fmtNum(at)}、${fmtNum(gone)} ターン前）。世界の進行役がターンの終わりに決めます。マシンの負荷が高いと数十ターン（×60 で数分）かかることがあります。このページは待ち続けます。押し直す必要はありません。`;
+    },
   };
   const title = busy ? L`村を準備しています…` : L`最初の村を置いています`;
   return html`<section class="vcard wait-card" aria-labelledby="join-sites" aria-busy="${busy ? 'true' : 'false'}">
     ${waitHead(FS, title, 'instant')}
-    ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>` : html`<p>${L`選ぶのは国だけです。最初の村の場所は自動で決まります。`}</p>`}
-    ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeReread(FS, busy)}` : ''}
+    ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : html`<p>${L`選ぶのは国だけです。最初の村の場所は自動で決まります。`}</p>`}
+    ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${choice.loading ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${!FS.citizen ? renderJoinTerms(FS) : ''}
-    ${!busy ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
+    ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
   </section>`;
 }
 
@@ -394,10 +440,17 @@ export function render(FS) {
   if (instant && FS.homeGrant?.state === 2) return renderGrant(FS);
   if (stage === 'none') return html`${renderNfts(FS)}${renderNations(FS)}`;
   if (!FS.wallet) return renderWallets(FS);
-  // The key is the owner's agent's (handed over on the agent page): say so, rather than "this device has no game key".
-  if (FS.sessionProblem === 'SessionMismatch' && FS.delegation) return renderDelegated(FS.delegation);
+  // The key is the owner's agent's (handed over on the agent page), ③'s courier's, or another app's or device's: the
+  // key card says so, rather than "this device has no game key" (renderSessionFix; Q16-3).
   // ⑳: an NFT Citizen has no in-game key (its wallet signs); no key to fix.
-  if (!FS.resident && (!FS.session || FS.sessionProblem)) return renderSessionFix(FS);
+  // (loop-play4 B-7: local play's page-signed economy signs with the page's own test wallet — there is no in-game key to
+  //  make or fix (controller.mjs asks for none in local play); while a wide world's rim request settled, this card read as
+  //  a key failure for about a minute. The request's own wait view is shown instead)
+  // (verify-pr172: devnet play likewise — the connected wallet is the Join's session key and signs every command, the
+  //  page makes no in-game key there (controller.mjs confirmHome `!devnetPlay`; the nation card says 「ゲーム内の鍵は作り
+  //  ません」). This card stood over the rim request's wait — its 「記録を待っています…」 line and 「もう一度確かめる」 — and
+  //  over the whole ticket turn, offering 「鍵を作り直す」 for a key devnet never uses)
+  if (!FS.resident && !FS.localPlay && !FS.devnetPlay && (!FS.session || FS.sessionProblem)) return renderSessionFix(FS);
   if (stage === 'ticket') return renderTicket(FS);
   if (stage === 'provisional') return renderProvisional(FS);
   if (stage === 'final') return html`<p>${L`村が確定しました。「村」から始めましょう。`}</p>`;

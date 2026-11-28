@@ -274,8 +274,13 @@ export const VERIFY_STEPS = Object.freeze(['kernel', 'seed', 'inputs', 'recomput
  * herald's `clash()` answer `{report, inputs}` for (p, q, bell). Answer:
  * `{result: 'match'|'mismatch'|'unchecked', steps: {id: {ok: true|false|null,
  * why?, detail?}}, args?, outcome?, digest?, builder?}`. Never rejects.
+ * `kernelRuleset` (hex, optional): the ruleset hash the page's kernel must answer for this Season when it is not the
+ * Season's own — a LOCAL coexist world's page runs the S1 kernel under the one alias of flocalplay-lane.mjs
+ * `kernelRulesetFor` (the caller passes that function's answer; fix-loop14, LP14-4: the page loaded that kernel by
+ * the alias and this check then compared it with the Season's hash itself, so every clash of a `--coexist` world
+ * answered 「確かめられませんでした」 at the first step, RulesetMismatch). Absent: the Season's hash, as before.
  */
-export async function verifyClash({ p, q, bell, clash, herald, kernel, clock, season }) {
+export async function verifyClash({ p, q, bell, clash, herald, kernel, clock, season, kernelRuleset = null }) {
   const steps = Object.fromEntries(VERIFY_STEPS.map(id => [id, { ok: null }]));
   const out = { result: 'unchecked', steps, args: null, outcome: null, digest: null, builder: null, seed: null };
   const done = () => {
@@ -291,7 +296,7 @@ export async function verifyClash({ p, q, bell, clash, herald, kernel, clock, se
     let k = null;
     try { k = typeof kernel === 'function' ? await kernel() : kernel; } catch (e) { steps.kernel = { ok: null, why: e?.code ?? 'NoWasm' }; }
     if (k) {
-      const want = season?.rulesetHash ? hexOf(season.rulesetHash) : null;
+      const want = typeof kernelRuleset === 'string' && /^[0-9a-f]{64}$/.test(kernelRuleset) ? kernelRuleset : season?.rulesetHash ? hexOf(season.rulesetHash) : null;
       steps.kernel = want && k.rulesetHash() !== want ? { ok: false, why: 'RulesetMismatch' } : { ok: true };
     }
     // seed: THE anchor's S round.
@@ -430,6 +435,18 @@ export function rowsWithOutcome(rows, outcome, before = null) {
     const left = Math.min(troopsOf(g.troops), r.before);
     return { ...r, after: left, fate: left === 0 && r.before > 0 ? 'Destroyed' : r.fate };
   });
+}
+
+/**
+ * (fix-loop14, LP14-4) Whether the records the page holds leave a side's "after" unknown before the check: a host that
+ * stood on the tile (or a keep's defenders) when a later turn has been resolved there since, so the Province now is no
+ * longer the Province after that turn (app.mjs openReport gives `after` null). The report then read 「316 → —」 and
+ * 「あなたの損害：— / 316」 until the player pressed the check; the page runs the same check by itself for such a
+ * report (app.mjs openReport), once, and a report whose record is whole waits for the player's press as before.
+ */
+export function outcomeUnknown(r, mine = () => false) {
+  if (!r?.clash || r.verify) return false;
+  return recordRows({ inputs: r.clash.inputs, before: r.before ?? null, after: r.after ?? null, destroyed: r.destroyed ?? null }, mine).some(x => x.after === null || x.after === undefined);
 }
 
 /** Rows before verification, from the ClashInputs bytes alone (the arrivals the program wrote). */
@@ -615,7 +632,7 @@ export function fieldWhy(rows, sum) {
 const KIND_TEXT = { resident: () => L`駐留`, arrival: () => L`到着`, garrison: () => L`守備隊`, camp: () => L`蛮族の野営地` };
 // (the steps and their refusals stand under the report's "proof details": the words of the proof — 乱数, 要約 — may be said there)
 const STEP_TEXT = {
-  kernel: () => L`ルールがシーズンのものと同じ`,
+  kernel: () => L`ルールがこの世界のものと同じ`,
   seed: () => L`乱数がこのターンの公開乱数のもの`,
   inputs: () => L`衝突の入力がこの州とこのターンのもの`,
   recompute: () => L`このブラウザで衝突を計算し直した`,
@@ -624,7 +641,7 @@ const STEP_TEXT = {
 };
 const CODE_TEXT = {
   NoWasm: () => L`ルールを読み込めません`,
-  RulesetMismatch: () => L`読み込んだルールがシーズンのものと違います`,
+  RulesetMismatch: () => L`読み込んだルールがこの世界のものと違います`,
   NoBellRecord: () => L`このターンの記録をまだ読めません`,
   NoAnchor: () => L`このターンの公開乱数の記録がありません`,
   SeedNotReady: () => L`このターンの乱数がまだありません`,
@@ -757,7 +774,9 @@ function renderStake(r, stake) {
   if (!stake) return '';
   const holder = factionName(stake.holder);
   return html`<p class="report-keep">${icon('flag')}${stake.contender !== null && stake.required !== null
-    ? L`この戦いは州 ${r.p},${r.q} の砦をめぐるものです：いまの保持者 ${holder}、奪取まで ${fmtNum(stake.progress)}/${fmtNum(stake.required)} ターン`
+    // (fix-loop14, LP14-5: the count is the BESIEGER's, and the line named only the holder — 「いまの保持者 アステル、奪取まで
+    //  41/72 ターン」 read as if the holder were capturing its own keep. The besieger is named with its count)
+    ? L`この戦いは州 ${r.p},${r.q} の砦をめぐるものです：いまの保持者 ${holder}。${factionName(stake.contender)}が包囲中：${fmtNum(stake.progress)}/${fmtNum(stake.required)} ターン（すべて満たすと奪取）`
     : L`この戦いは州 ${r.p},${r.q} の砦をめぐるものです：いまの保持者 ${holder}`}${stake.taken ? html` · ${L`第${fmtNum(stake.taken.bell)}ターンに ${factionName(stake.taken.to)} が ${factionName(stake.taken.from)} から奪った`}` : ''}
     <button type="button" class="btn small" data-act="goto" data-p="${r.p}" data-q="${r.q}">${L`砦を見る`}</button></p>`;
 }
@@ -798,6 +817,9 @@ export function render(FS, mine = () => false, { whatIf = true, ownerOf = null, 
   const close = html`<button type="button" class="btn small quiet report-x" data-act="report-close">${icon('return')}${L`戻る`}</button>`;
   const head = html`<header class="doc-head"><span class="doc-titles"><h3 id="report-title"><span class="doc-kicker">${L`衝突の報告`}</span><span class="doc-place">${provinceName(FS, r.p, r.q)}</span></h3></span>${chip(html`${icon('bell')}${L`ターン ${fmtNum(r.bell)}`}`)}${close}</header>`;
   if (r.loading) return html`<section aria-labelledby="report-title" class="report doc">${head}<div class="wait-row">${ring(null)}<p class="muted">${L`読み込み中…`}</p></div></section>`;
+  // (fix-loop5, L5-6: a clash of other nations whose place is out of sight now is not read under the fog of a local world)
+  if (r.hidden) return html`<section aria-labelledby="report-title" class="report doc">${head}<p class="notice" role="status" data-report-hidden="1">${L`この場所はいま見えていません。ほかの国どうしの衝突の報告は、その場所が見えているあいだだけ開けます。`}</p>
+    <div class="actions"><button type="button" class="btn" data-act="goto" data-p="${r.p}" data-q="${r.q}">${L`地図で見る`}</button></div></section>`;
   // (2026-11-17, ⑦: a report that could not be read is not the end of the way: the same request can be made again from
   //  here — app `report-open` → openReport, which keeps its own checks of the world and of the last request — and the
   //  place can still be gone to. It said only that it could not be read, with 戻る: the person had to find the entry
@@ -840,7 +862,7 @@ export function render(FS, mine = () => false, { whatIf = true, ownerOf = null, 
     ${renderPrediction(rows, r.bell, forecastOf)}
     ${renderStake(r, keepStake(r, rows, FS.conquest?.keeps?.get?.(`${r.p},${r.q}`) ?? null))}
     <div class="doc-cols">
-      <div class="doc-col">${renderHeadline(summaryOf(rows), r)}${renderWhy(fieldWhy(rows, summaryOf(rows)), FS, r)}</div>
+      <div class="doc-col">${renderHeadline(summaryOf(rows), r)}${renderSpoils(rep.demoCamp)}${renderWhy(fieldWhy(rows, summaryOf(rows)), FS, r)}</div>
       <div class="doc-col">
         ${FS.sample ? html`<p class="muted report-sample">${L`見本の世界の報告です。数はこの見本の世界が計算したもので、チェーンの記録ではありません。`}</p>` : ''}
         ${v?.outcome ? '' : r.before ? html`<p class="muted">${L`確かめる前は、記録にある数を表示しています（到着の結果と、ターンの前後の州の記録）。`}</p>` : FS.sample ? '' : html`<p class="muted">${L`確かめる前は、チェーンに記録された到着の結果だけを表示しています。`}</p>`}
@@ -920,6 +942,19 @@ function renderHeadline(sum, r) {
   return html`<div class="report-head report-${sum.result}">${stamp(vd.key, vd.tone)}<p class="report-result"><strong>${vd.text}</strong></p>
     <p>${L`あなたの損害 ${sum.lostKnown === false ? '—' : fmtNum(sum.lost)} / ${fmtNum(sum.before)}`}${sum.reached === null || vd.key === 'arrived' ? '' : sum.reached ? html` · ${L`行き先に着いた`}` : html` · ${L`行き先に残れなかった`}`}</p>
     ${fates.length && !saidFates ? html`<p class="muted">${fates.map(f => FATE_TEXT[f] ?? f).join(' · ')}</p>` : ''}${leaderLine(sum.faction, LINE_OF[vd.key] ?? 'none')}${buttons}</div>`;
+}
+
+/**
+ * (walletless demo, demo-npc-camps) The loot of a bandit camp the viewer's host cleared in this clash: the sample world's
+ * report record carries it (`demoCamp`, web/frontier/democamps.mjs); a real report never does. What went into the village's
+ * stores (a full store takes less), and when the camp comes back.
+ */
+export function renderSpoils(c) {
+  if (!c || c.v !== 1 || !c.winner?.viewer || !c.loot) return '';
+  const got = c.loot, full = c.full ?? got;
+  const short = ['food', 'ore', 'gold'].some(k => Number(got[k]) < Number(full[k]));
+  return html`<div class="report-spoils notice ok" data-demo-spoils="1"><p><strong>${L`戦利品：食料 +${fmtNum(got.food)}・鉱石 +${fmtNum(got.ore)}・金 +${fmtNum(got.gold)}`}</strong></p>
+    <p class="muted">${short ? L`村の蔵がいっぱいの分は受け取れませんでした。` : L`村の蔵に入りました。`}${Number.isInteger(c.backAt) ? L`野営地はターン ${fmtNum(c.backAt)} 以降、そのマスが空いていれば、もっと強くなって戻ってきます。` : ''}</p></div>`;
 }
 
 /**

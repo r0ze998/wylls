@@ -58,7 +58,9 @@ pub mod cq_layout {
         PLACEMENT @ 77 : "u8" = 1;
         R_MAX_CEILING @ 78 : "u16" = 2;
         CONTINUOUS @ 80 : "u8" = 1;
-        RSV @ 81 : "rsv" = 47;
+        CENTRE @ 81 : "u8" = 1;
+        SPAWN_REACH @ 82 : "u8" = 1;
+        RSV @ 83 : "rsv" = 45;
     );
 }
 
@@ -129,10 +131,12 @@ pub const RULESET_HASH_V2: [u8; 32] = [
 /// writes in an S1 season, pinned by `ruleset_hash_v3_is_the_kernels`
 /// against `permutation_rules::frontier::ruleset_hash_v3` (and by the rules
 /// crate's `s1_ruleset_hash_pinned_and_older_hashes_unchanged`). The M1 and
-/// MC hashes are unchanged.
+/// MC hashes are unchanged. Re-pinned 2026-11-18 (⑧ (a): `geometry` 3 for
+/// placement 2): `234c0dc2…422d` → `1511ae14…3ea2`; re-pinned 2026-11-19 (⑭
+/// R2: the centre-free kernel versions): → `e9059c93…de70`.
 pub const RULESET_HASH_V3: [u8; 32] = [
-    0x23, 0x4c, 0x0d, 0xc2, 0x25, 0xe5, 0xce, 0x32, 0x36, 0x87, 0x75, 0x6b, 0x91, 0x3f, 0x78, 0xe3,
-    0x30, 0x75, 0x7a, 0xbb, 0x96, 0x9d, 0xf2, 0x90, 0x74, 0x5e, 0xae, 0x1e, 0x9a, 0xae, 0x42, 0x2d,
+    0xe9, 0x05, 0x9c, 0x93, 0x07, 0x18, 0x9f, 0x33, 0x7b, 0x00, 0xa4, 0xb2, 0x16, 0x6b, 0x72, 0xa4,
+    0x6e, 0x1c, 0xbb, 0xf8, 0x88, 0x06, 0x8e, 0xd1, 0x05, 0x70, 0x67, 0x54, 0x6d, 0x89, 0xde, 0x70,
 ];
 
 /// `RULESET_HASH_V4` (workstream 10, a preview): the hash the
@@ -142,8 +146,8 @@ pub const RULESET_HASH_V3: [u8; 32] = [
 /// `RULESET_HASH_V3`: a custody program refuses every S1 season, and the S1
 /// program (which has no custody instructions) refuses every custody one.
 pub const RULESET_HASH_V4: [u8; 32] = [
-    0x2f, 0x43, 0x0c, 0x06, 0x2f, 0xbc, 0x2f, 0x12, 0xf5, 0x87, 0xec, 0xfd, 0x46, 0xc3, 0x8e, 0x57,
-    0x2f, 0x30, 0x3a, 0xa4, 0xcb, 0x6a, 0xbc, 0x6b, 0x3d, 0x78, 0x15, 0x47, 0xfd, 0xf4, 0x86, 0x35,
+    0xa1, 0xdd, 0xb3, 0x59, 0x0f, 0x7a, 0x15, 0xc1, 0x66, 0xa7, 0x7d, 0x10, 0x36, 0x2d, 0xd2, 0xa4,
+    0x99, 0xc9, 0x71, 0x11, 0xa6, 0x02, 0x1d, 0x1e, 0xb2, 0xba, 0xad, 0x0e, 0xd3, 0x6c, 0x8b, 0x62,
 ];
 
 /// The conquest block (§5.2.5).
@@ -181,9 +185,11 @@ pub struct ConquestParams {
     pub relations: u8,
     pub flags: u8,
     /// First-home placement: [`PLACEMENT_WEDGE`] (each nation's homes in its
-    /// own wedge) or [`PLACEMENT_DISPERSED`] (each nation's homes in small
+    /// own wedge), [`PLACEMENT_DISPERSED`] (each nation's homes in small
     /// groups spread round the heartland rings,
-    /// `permutation_rules::frontier::geometry::home_nation`).
+    /// `permutation_rules::frontier::geometry::home_nation`) or
+    /// [`PLACEMENT_MIXED`] (the same mixing on every ring, so outer keeps
+    /// start mixed too).
     pub placement: u8,
     /// Map growth: the outermost ring ExtendFrontier may raise the season
     /// to (0 = no extension: `r_max` is final).
@@ -191,12 +197,71 @@ pub struct ConquestParams {
     /// Byte 80 of the conquest block. A new continuous world keeps both its
     /// end and join deadline absent.
     pub continuous: u8,
+    /// Byte 81 (⑭ R2, owner decision t346u, 2026-11-18): [`CENTRE_CONCORD`]
+    /// (ring 0 the Concord, ring 1 the six Seats: every season before the
+    /// byte) or [`CENTRE_FREE`] (rings 0 and 1 are ordinary land: sites,
+    /// keeps, camps, tickets, sieges; their keeps follow the mixed nation).
+    /// `CENTRE_FREE` needs placement 2 and an S1 season.
+    pub centre: u8,
+    /// Byte 82 (⑭ R3, owner decision t346u, 2026-11-18): where PlaceHome may
+    /// put a first home. [`SPAWN_RING`] (0, every season before the byte):
+    /// the heartland rings only. `1..=`[`SPAWN_REACH_MAX`]: the heartland, a
+    /// settled province, or a province within this many provinces of a
+    /// settled one that the transaction names as a witness
+    /// ([`spawn_allows`]). Needs placement 2 and an S1 season.
+    pub spawn_reach: u8,
 }
+
+/// `spawn_reach` 0: first homes in the heartland rings only (the ring rule).
+pub const SPAWN_RING: u8 = 0;
+/// The largest `spawn_reach` (provinces from a settled province).
+pub const SPAWN_REACH_MAX: u8 = 8;
+/// The `spawn_reach` of the playable/devnet presets (⑭ R3): one empty
+/// province of buffer, below `outpost_range` 3, so a newcomer lands next to
+/// the settled land, not inside it.
+pub const SPAWN_PLAYABLE: u8 = 2;
+
+/// ⑭ R3's PlaceHome rule beyond the nation and the open rings, shared by the
+/// program and the verifier: may a first home go to a province of `ring`?
+///
+/// - `spawn_reach` 0 (the ring rule): only `2..=heartland_max_ring`, and no
+///   witness may be named;
+/// - otherwise: ring ≥ 2 and one of: the heartland (the genesis seed of the
+///   settled land), the target province already settled
+///   (`target_used` = its `N_SITES_USED` > 0), or a witness province
+///   (`distance` from the target, its `N_SITES_USED`) that is settled and at
+///   most `spawn_reach` provinces away.
+pub fn spawn_allows(
+    spawn_reach: u8,
+    heartland_max_ring: u8,
+    ring: u32,
+    target_used: u8,
+    witness: Option<(u32, u8)>,
+) -> bool {
+    if ring < 2 {
+        return false;
+    }
+    if spawn_reach == SPAWN_RING {
+        return witness.is_none() && ring <= heartland_max_ring as u32;
+    }
+    ring <= heartland_max_ring as u32
+        || target_used > 0
+        || witness.is_some_and(|(d, used)| used > 0 && d <= spawn_reach as u32)
+}
+
+/// `centre` 0: the Concord (ring 0) and the Seats (ring 1).
+pub const CENTRE_CONCORD: u8 = 0;
+/// `centre` 1 (⑭ R2): no centre; rings 0 and 1 are ordinary land.
+pub const CENTRE_FREE: u8 = 1;
 
 /// `placement` 0: the wedge rule (every season before the field existed).
 pub const PLACEMENT_WEDGE: u8 = permutation_rules::frontier::geometry::PLACEMENT_WEDGE;
 /// `placement` 1: dispersed small groups in the heartland rings.
 pub const PLACEMENT_DISPERSED: u8 = permutation_rules::frontier::geometry::PLACEMENT_DISPERSED;
+/// `placement` 2 (⑧ wide land (i)): the dispersed rule on every ring, the
+/// heartland and beyond (`geometry::PLACEMENT_MIXED`). A new value: a
+/// program built before it refuses it at CreateSeason.
+pub const PLACEMENT_MIXED: u8 = permutation_rules::frontier::geometry::PLACEMENT_MIXED;
 
 impl ConquestParams {
     pub fn to_bytes(&self) -> [u8; CONQUEST_PARAMS_LEN] {
@@ -256,7 +321,9 @@ impl ConquestParams {
             & wr_u8(&mut d, L::FLAGS, self.flags)
             & wr_u8(&mut d, L::PLACEMENT, self.placement)
             & wr_u16(&mut d, L::R_MAX_CEILING, self.r_max_ceiling)
-            & wr_u8(&mut d, L::CONTINUOUS, self.continuous);
+            & wr_u8(&mut d, L::CONTINUOUS, self.continuous)
+            & wr_u8(&mut d, L::CENTRE, self.centre)
+            & wr_u8(&mut d, L::SPAWN_REACH, self.spawn_reach);
         d
     }
 
@@ -264,8 +331,10 @@ impl ConquestParams {
     pub fn from_bytes(d: &[u8]) -> Option<ConquestParams> {
         use cq_layout as L;
         if d.len() < CONQUEST_PARAMS_LEN
-            || d[L::PLACEMENT] > PLACEMENT_DISPERSED
+            || d[L::PLACEMENT] > PLACEMENT_MIXED
             || d[L::CONTINUOUS] > 1
+            || d[L::CENTRE] > CENTRE_FREE
+            || d[L::SPAWN_REACH] > SPAWN_REACH_MAX
             || d[L::RSV..CONQUEST_PARAMS_LEN].iter().any(|b| *b != 0)
         {
             return None;
@@ -305,6 +374,8 @@ impl ConquestParams {
             placement: rd_u8(d, L::PLACEMENT)?,
             r_max_ceiling: rd_u16(d, L::R_MAX_CEILING)?,
             continuous: rd_u8(d, L::CONTINUOUS)?,
+            centre: rd_u8(d, L::CENTRE)?,
+            spawn_reach: rd_u8(d, L::SPAWN_REACH)?,
         })
     }
 
@@ -384,7 +455,7 @@ impl ConquestParams {
                 "release_after_secs",
             ),
             (p.retire_hosts <= 1, "retire_hosts"),
-            (p.placement <= PLACEMENT_DISPERSED, "placement"),
+            (p.placement <= PLACEMENT_MIXED, "placement"),
             (p.outpost_tier_min <= 3, "outpost_tier_min"),
             (p.outpost_share_bps <= 10_000, "outpost_share_bps"),
             ((1..=8).contains(&p.outpost_range), "outpost_range"),
@@ -444,6 +515,31 @@ impl SeasonParamsV2 {
             && self.base.program_version != PROGRAM_VERSION_CUSTODY
         {
             return Err("program_version");
+        }
+        // ⑧ (a): placement 2 is an S1 rule (`geometry` 3, bound into
+        // RULESET_HASH_V3/V4 only); an MC season, whose RULESET_HASH_V2 does
+        // not commit to it, refuses it.
+        if self.cq.placement == PLACEMENT_MIXED && self.base.program_version < PROGRAM_VERSION_S1 {
+            return Err("placement");
+        }
+        // ⑭ R2: a centre-free season is an S1 season of placement 2 (its
+        // rings 0-1 keeps follow the mixed nation; RULESET_HASH_V2 does not
+        // commit to the rule).
+        if self.cq.centre > CENTRE_FREE
+            || (self.cq.centre == CENTRE_FREE
+                && (self.cq.placement != PLACEMENT_MIXED
+                    || self.base.program_version < PROGRAM_VERSION_S1))
+        {
+            return Err("centre");
+        }
+        // ⑭ R3: a hull-spawn season is an S1 season of placement 2 (a home
+        // outside the heartland takes the mixed nation of its ring).
+        if self.cq.spawn_reach > SPAWN_REACH_MAX
+            || (self.cq.spawn_reach != SPAWN_RING
+                && (self.cq.placement != PLACEMENT_MIXED
+                    || self.base.program_version < PROGRAM_VERSION_S1))
+        {
+            return Err("spawn");
         }
         if self.base.dormant_after_secs != self.cq.dormant_after_secs
             || self.base.release_after_secs != self.cq.release_after_secs
@@ -523,6 +619,8 @@ pub const FRONTIER_7: ConquestParams = ConquestParams {
     placement: PLACEMENT_WEDGE,
     r_max_ceiling: 0,
     continuous: 0,
+    centre: CENTRE_CONCORD,
+    spawn_reach: SPAWN_RING,
 };
 
 /// Frontier-28's conquest block (§3.12).
@@ -639,18 +737,175 @@ pub const fn s1(p: SeasonParamsV2) -> SeasonParamsV2 {
 /// `reveal_profile_matches_v2_budgets`).
 pub const REVEAL_LOADED_LIMIT_S1: u32 = 1_867_776;
 
+/// The placement a new playable/devnet season starts with (owner decision
+/// t346u, 2026-11-18): ⑭ R1 (no wedge pointing at (0,0)) together with ⑧ (c)
+/// — [`PLACEMENT_MIXED`], the dispersed heartland with the same mixing on
+/// every outer ring and on into the wide land. Only these presets: every
+/// MC preset and `S1_TEST` keep the wedge.
+pub const PLACEMENT_PLAYABLE: u8 = PLACEMENT_MIXED;
+
+/// A season with no centre: the playable/devnet presets' first homes are not
+/// laid out as six wedges about (0,0) but by [`PLACEMENT_PLAYABLE`] (⑭ R1,
+/// ⑧ (c)); its `centre` is [`CENTRE_PLAYABLE`] (⑭ R2) and its first homes
+/// follow the settled land ([`SPAWN_PLAYABLE`], ⑭ R3). Every other byte is
+/// unchanged.
+pub const fn centreless(p: SeasonParamsV2) -> SeasonParamsV2 {
+    let mut q = p;
+    q.cq.placement = PLACEMENT_PLAYABLE;
+    q.cq.centre = CENTRE_PLAYABLE;
+    q.cq.spawn_reach = SPAWN_PLAYABLE;
+    q
+}
+
+/// The `centre` a new playable/devnet season starts with. ⑭ R2 is
+/// implemented and validated on chain, in the verifier and in the herald,
+/// but stays [`CENTRE_CONCORD`] here until the page's own kernels take the
+/// flag (frontier-wasm `generate_province` / the path planner regenerate
+/// (0,0)'s land from its seed; with [`CENTRE_FREE`] they would draw and
+/// route the old six-fold Concord). Flipping this constant is the switch.
+pub const CENTRE_PLAYABLE: u8 = CENTRE_CONCORD;
+
 /// `S1_LOCAL_7D`, `S1_LOCAL_14D` and `S1_TEST`: the MC presets of the same
 /// names for the S1 program (redesign 30, J5: stage 1 runs in a new
-/// season).
-pub const S1_LOCAL_7D: SeasonParamsV2 = s1(MC_LOCAL_7D);
-pub const S1_LOCAL_14D: SeasonParamsV2 = s1(MC_LOCAL_14D);
+/// season). `S1_LOCAL_7D` and `S1_LOCAL_14D` are the playable presets (the
+/// S1 devnet profile, frontier-operator and the local natural world use
+/// them; the playable lane's devnet profile uses [`S1_DEVNET_WIDE_7D`], whose
+/// map can reach the wide land) and are [`centreless`] (⑭ R1); `S1_TEST`
+/// (itests and smokes only) keeps the wedge, as every MC preset does.
+pub const S1_LOCAL_7D: SeasonParamsV2 = centreless(s1(MC_LOCAL_7D));
+pub const S1_LOCAL_14D: SeasonParamsV2 = centreless(s1(MC_LOCAL_14D));
 pub const S1_TEST: SeasonParamsV2 = s1(MC_TEST);
 
+/// A season as a CONTINUOUS world (conquest byte 80 `continuous = 1`, the
+/// end and join-close bells the no-end sentinel): the shape
+/// [`SeasonParamsV2::validate`] requires of a continuous world, every other
+/// byte unchanged.
+pub const fn continuous(p: SeasonParamsV2) -> SeasonParamsV2 {
+    let mut q = p;
+    q.cq.continuous = 1;
+    q.base.end_bell = crate::presets::NO_END_BELL;
+    q.base.join_close_bell = crate::presets::NO_END_BELL;
+    q
+}
+
+/// `S1_LOCAL_7D` as a continuous world (⑧ P1: the local launcher's opt-in
+/// `--continuous local-continuous-v1`): the same parameters, no end bell, joins
+/// always open, `EndSeason` refused (`CqError::ContinuousWorld`).
+pub const S1_LOCAL_CONTINUOUS: SeasonParamsV2 = continuous(S1_LOCAL_7D);
+
+/// θ of [`S1_DEVNET_WIDE_7D`]: 1 bp, i.e. "some wedge has a settler"
+/// (`ring_occupancy_met` needs `occupied × 10,000 ≥ 1 × open`, so one
+/// occupied site in a wedge of fewer than 10,000 open sites). The ring still
+/// needs a bell since the last opening, its drand round and the funds.
+pub const THETA_DEVNET_WIDE_BPS: u16 = 1;
+
+/// `pfund_initial` of [`S1_DEVNET_WIDE_7D`]: 36 SOL, 6 SOL per wedge fund
+/// (CreateSeason's `wedge_share`). The fund checks are balance checks, not
+/// spends: the last legacy ring needs every fund above its rent by
+/// `128 × rent(4,736)`, the first wide ring by `129 × rent(4,864)` (wide
+/// province). At devnet's measured 5,080 lamports/byte that is 3.163 SOL /
+/// 3.271 SOL; at the classic 6,960 (LiteSVM, a possible devnet reset)
+/// 4.333 / 4.482 SOL. 6 SOL leaves 2.73 SOL (≈ 110 provinces) per wedge of
+/// opening headroom at 5,080 and 1.52 SOL (≈ 44) at 6,960. Test SOL; float
+/// (returned by CloseSeason, never paid out).
+pub const PFUND_DEVNET_WIDE: u64 = 36_000_000_000;
+
+/// The DEVNET playable season (owner decision B7: the playable lane,
+/// expedition / wide land / conquest, on devnet; Q-D3: a smaller preset is
+/// fine). `S1_LOCAL_7D` (centre-free placement, 7 days, `r_max` 16) with
+/// exactly four changes, the first three so the wide land that starts at ring 129
+/// (`world_index::land::FIRST_WIDE_RING`, which needs the legacy ring 128
+/// seeded) is reachable in one season:
+///
+/// - `r_max_ceiling = 128` (map growth: ExtendFrontier raises the outermost
+///   ring one ring per bell up to the legacy rim; `S1_LOCAL_7D` has 0, so its
+///   map ends at ring 16 and no wide instruction but WideSetRules can land);
+/// - `θ = 1 bp` early and late ([`THETA_DEVNET_WIDE_BPS`]): growth needs a
+///   settler in some wedge, not 55–65 % of its sites (a 50-player devnet
+///   season never crowds 55 % of even the genesis rings);
+/// - `pfund_initial` = [`PFUND_DEVNET_WIDE`] (the rim and ring 129 fund
+///   checks).
+///
+/// - `outpost_tier_min = 0` (Hamlet, [`OUTPOST_TIER_DEVNET_WIDE`]; owner
+///   decision Q-W1, 2026-11-20 t398u): a first village may also be founded
+///   on the RIM (rings 126–128, beside the wide land), as in local wide play,
+///   and that rim village anchors a wide claim while it is still a Hamlet.
+///   The rim first village itself needs no parameter: FileTicket names any
+///   opened ring of the player's nation and a keeper's `tickets` role settles
+///   it (PlaceHome stays capped at the base `r_max` 16).
+///
+/// From genesis ring 3 the rim is 125 openings away, one bell (600 s) each:
+/// ≈ 21 h of a 1,008-bell season, then ring 129 the bell after. Rings past
+/// the genesis are opened without their provinces (a keeper's
+/// `lazy_provinces`); a province opens when someone needs it (the rim's by a
+/// keeper's `rim_per_wedge`).
+pub const S1_DEVNET_WIDE_7D: SeasonParamsV2 = devnet_wide(S1_LOCAL_7D);
+
+/// The DEVNET playable world as a CONTINUOUS world (owner 2026-11-23 22:42
+/// JST: seasons abolished, "the world continues"; t481u Q11 2026-11-24:
+/// the devnet world changes to it): [`S1_DEVNET_WIDE_7D`] through
+/// [`continuous`], i.e. conquest byte 80 `continuous = 1` and the end and
+/// join-close bells the no-end sentinel, every other byte unchanged. Joins
+/// stay open, `EndSeason` is refused (`CqError::ContinuousWorld`), no
+/// CloseSeason ever runs. The deployed devnet program (base 6912906d)
+/// already validates and stores this shape (commit 2c29496f); no program
+/// change.
+pub const S1_DEVNET_WIDE_CONTINUOUS: SeasonParamsV2 = continuous(S1_DEVNET_WIDE_7D);
+
+/// `release_after_secs` meaning **never** (owner decision 2026-11-24 12:07
+/// JST U3: the 7-day idle first-village release, ReleaseDormant, is removed
+/// from the new world's rules). The program refuses ReleaseDormant
+/// (`NotDormant`) for a Season storing it, before reading anything else;
+/// CreateSeason accepts it only in a world with no end bell (a finite
+/// season's `release_after_secs ≤ season length` check refuses it). The
+/// separate dormancy rule (5 days idle → half production, Shield lapses) is
+/// unchanged.
+pub const RELEASE_DORMANT_NEVER: u32 = u32::MAX;
+
+/// `p` with the first-village release removed ([`RELEASE_DORMANT_NEVER`]
+/// in both blocks, which must agree).
+pub const fn no_dormant_release(p: SeasonParamsV2) -> SeasonParamsV2 {
+    let mut q = p;
+    q.base.release_after_secs = RELEASE_DORMANT_NEVER;
+    q.cq.release_after_secs = RELEASE_DORMANT_NEVER;
+    q
+}
+
+/// **The new devnet world** (territory-impl, owner decisions 2026-11-24
+/// 12:03–12:09 JST): [`S1_DEVNET_WIDE_CONTINUOUS`] without the idle
+/// first-village release (U3, [`no_dormant_release`]). The wide land's
+/// rules ride the experimental rules configuration, not the Season: the
+/// operator sends WideSetRules with keep holder
+/// `rules::KeepHolderRule::NeutralTerritoryV1` (every wide keep unowned and
+/// weaker, player territory V1). Not announced, not created (12:07 U2:
+/// after the upgrade).
+pub const S1_DEVNET_TERRITORY: SeasonParamsV2 = no_dormant_release(S1_DEVNET_WIDE_CONTINUOUS);
+
+/// `outpost_tier_min` of [`S1_DEVNET_WIDE_7D`]: Hamlet (`holding::Tier::Hamlet
+/// as u8`), so a fresh rim first village anchors a wide claim (owner Q-W1, the
+/// local wide world's rule). Every other preset keeps Town (1).
+pub const OUTPOST_TIER_DEVNET_WIDE: u8 = 0;
+
+/// [`S1_DEVNET_WIDE_7D`]'s four changes over any S1 season.
+pub const fn devnet_wide(p: SeasonParamsV2) -> SeasonParamsV2 {
+    let mut q = p;
+    q.cq.r_max_ceiling = permutation_rules::frontier::geometry::R_MAX_HARD;
+    q.base.theta_early_bps = THETA_DEVNET_WIDE_BPS;
+    q.base.theta_late_bps = THETA_DEVNET_WIDE_BPS;
+    q.base.pfund_initial = PFUND_DEVNET_WIDE;
+    q.cq.outpost_tier_min = OUTPOST_TIER_DEVNET_WIDE;
+    q
+}
+
 /// Every S1 preset with its name (vectors).
-pub const PRESETS_S1: [(&str, SeasonParamsV2); 3] = [
+pub const PRESETS_S1: [(&str, SeasonParamsV2); 7] = [
     ("S1_LOCAL_7D", S1_LOCAL_7D),
     ("S1_LOCAL_14D", S1_LOCAL_14D),
     ("S1_TEST", S1_TEST),
+    ("S1_LOCAL_CONTINUOUS", S1_LOCAL_CONTINUOUS),
+    ("S1_DEVNET_WIDE_7D", S1_DEVNET_WIDE_7D),
+    ("S1_DEVNET_WIDE_CONTINUOUS", S1_DEVNET_WIDE_CONTINUOUS),
+    ("S1_DEVNET_TERRITORY", S1_DEVNET_TERRITORY),
 ];
 
 #[cfg(test)]
@@ -697,13 +952,250 @@ mod tests {
         for (name, p) in PRESETS_S1 {
             assert_eq!(p.base.program_version, PROGRAM_VERSION_S1, "{name}");
             assert_eq!(p.validate(), Ok(()), "{name}");
+            if name == "S1_LOCAL_CONTINUOUS" {
+                assert_eq!(continuous(S1_LOCAL_7D), p);
+                continue;
+            }
+            if name == "S1_DEVNET_WIDE_7D" {
+                assert_eq!(devnet_wide(S1_LOCAL_7D), p);
+                continue;
+            }
+            if name == "S1_DEVNET_WIDE_CONTINUOUS" {
+                assert_eq!(continuous(devnet_wide(S1_LOCAL_7D)), p);
+                continue;
+            }
+            if name == "S1_DEVNET_TERRITORY" {
+                assert_eq!(no_dormant_release(continuous(devnet_wide(S1_LOCAL_7D))), p);
+                continue;
+            }
             let mc = PRESETS
                 .iter()
                 .find(|(n, _)| n[3..] == name[3..])
                 .map(|(_, q)| *q)
                 .unwrap();
-            assert_eq!(s1(mc), p);
+            if name == "S1_TEST" {
+                assert_eq!(s1(mc), p);
+            } else {
+                assert_eq!(centreless(s1(mc)), p, "{name}");
+            }
         }
+    }
+
+    /// ⑭ R1: the playable/devnet presets start centre-free; the MC presets
+    /// and `S1_TEST` keep the wedge; only `placement` differs from the MC
+    /// preset of the same name.
+    #[test]
+    fn playable_presets_are_centreless_r1() {
+        for p in [S1_LOCAL_7D, S1_LOCAL_14D, S1_LOCAL_CONTINUOUS] {
+            assert_eq!(p.cq.placement, PLACEMENT_PLAYABLE);
+            assert_ne!(p.cq.placement, PLACEMENT_WEDGE);
+            assert_eq!(p.validate(), Ok(()));
+        }
+        assert_eq!(S1_TEST.cq.placement, PLACEMENT_WEDGE);
+        for (_, p) in PRESETS {
+            assert_eq!(p.cq.placement, PLACEMENT_WEDGE);
+        }
+        for p in [S1_LOCAL_7D, S1_LOCAL_14D, S1_LOCAL_CONTINUOUS] {
+            assert_eq!(p.cq.centre, CENTRE_PLAYABLE);
+        }
+        assert_eq!(S1_TEST.cq.centre, CENTRE_CONCORD);
+        let mut back = S1_LOCAL_7D;
+        back.cq.placement = PLACEMENT_WEDGE;
+        back.cq.centre = CENTRE_CONCORD;
+        back.cq.spawn_reach = SPAWN_RING;
+        assert_eq!(back, s1(MC_LOCAL_7D), "nothing else changed");
+        // ⑭ R2: centre 1 needs placement 2 and S1; 2 is refused; it round-trips
+        let mut free = S1_LOCAL_7D;
+        free.cq.centre = CENTRE_FREE;
+        assert_eq!(free.validate(), Ok(()));
+        let raw = free.to_bytes();
+        assert_eq!(raw[SEASON_PARAMS_LEN + cq_layout::CENTRE], 1);
+        assert_eq!(SeasonParamsV2::from_bytes(&raw), Some(free));
+        let mut bad = free.cq.to_bytes();
+        bad[cq_layout::CENTRE] = 2;
+        assert!(ConquestParams::from_bytes(&bad).is_none());
+        let mut p = free;
+        p.cq.placement = PLACEMENT_DISPERSED;
+        assert_eq!(p.validate(), Err("centre"));
+        let mut p = MC_LOCAL_7D;
+        p.cq.centre = CENTRE_FREE;
+        p.cq.placement = PLACEMENT_MIXED;
+        assert!(p.validate().is_err());
+    }
+
+    /// ⑭ R3: the playable presets spawn by the settled land (byte 82), every
+    /// MC preset and `S1_TEST` keep the ring rule; the byte needs placement 2
+    /// and S1, is capped at `SPAWN_REACH_MAX`, and round-trips.
+    #[test]
+    fn playable_presets_spawn_by_the_settled_land_r3() {
+        for p in [S1_LOCAL_7D, S1_LOCAL_14D, S1_LOCAL_CONTINUOUS] {
+            assert_eq!(p.cq.spawn_reach, SPAWN_PLAYABLE);
+            assert_eq!(p.to_bytes()[SEASON_PARAMS_LEN + cq_layout::SPAWN_REACH], 2);
+        }
+        assert_eq!(S1_TEST.cq.spawn_reach, SPAWN_RING);
+        for (_, p) in PRESETS {
+            assert_eq!(p.cq.spawn_reach, SPAWN_RING);
+        }
+        let mut p = S1_LOCAL_7D;
+        p.cq.spawn_reach = SPAWN_REACH_MAX;
+        assert_eq!(p.validate(), Ok(()));
+        assert_eq!(SeasonParamsV2::from_bytes(&p.to_bytes()), Some(p));
+        let mut bad = p.cq.to_bytes();
+        bad[cq_layout::SPAWN_REACH] = SPAWN_REACH_MAX + 1;
+        assert!(ConquestParams::from_bytes(&bad).is_none());
+        p.cq.spawn_reach = SPAWN_REACH_MAX + 1;
+        assert_eq!(p.validate(), Err("spawn"));
+        p.cq.spawn_reach = 1;
+        p.cq.placement = PLACEMENT_DISPERSED;
+        assert_eq!(p.validate(), Err("spawn"));
+        let mut mc = MC_LOCAL_7D;
+        mc.cq.spawn_reach = 1;
+        assert!(mc.validate().is_err());
+        assert_eq!(cq_layout::RSV, 83);
+    }
+
+    /// ⑭ R3's rule table: the ring rule is today's PlaceHome exactly; the
+    /// hull rule adds the settled province and the witness within reach.
+    #[test]
+    fn spawn_allows_ring_and_hull_rules() {
+        // ring rule: 2..=heartland, no witness
+        for ring in 0..8 {
+            assert_eq!(spawn_allows(0, 3, ring, 0, None), (2..=3).contains(&ring));
+            assert_eq!(spawn_allows(0, 3, ring, 5, None), (2..=3).contains(&ring));
+        }
+        assert!(!spawn_allows(0, 3, 2, 0, Some((1, 1))));
+        // hull rule
+        assert!(!spawn_allows(2, 3, 1, 9, Some((0, 9))), "rings 0-1 never");
+        assert!(spawn_allows(2, 3, 3, 0, None), "the heartland seeds it");
+        assert!(!spawn_allows(2, 3, 4, 0, None));
+        assert!(spawn_allows(2, 3, 9, 1, None), "a settled province");
+        assert!(spawn_allows(2, 3, 9, 0, Some((2, 1))));
+        assert!(!spawn_allows(2, 3, 9, 0, Some((3, 1))), "beyond reach");
+        assert!(!spawn_allows(2, 3, 9, 0, Some((1, 0))), "an empty witness");
+        assert!(spawn_allows(8, 3, 100, 0, Some((8, 1))));
+    }
+
+    /// ⑧ P1: the local continuous preset is `S1_LOCAL_7D` with exactly the
+    /// three continuous fields changed, it round-trips, and its params hash
+    /// differs from the finite world's.
+    /// B7 / D-1: the devnet playable preset is `S1_LOCAL_7D` with only the
+    /// ceiling, θ and the province fund changed; its map can grow to the
+    /// legacy rim (so wide ring 129 can be requested), inside the season,
+    /// and every fund covers the rim's and ring 129's checks at both rent
+    /// rates with headroom. The localnet presets are unchanged.
+    #[test]
+    fn s1_devnet_wide_7d_reaches_the_wide_land() {
+        use permutation_rules::frontier::geometry::R_MAX_HARD;
+        // `world_index` is feature-gated; its two numbers, pinned below.
+        const FIRST_WIDE_RING: u64 = R_MAX_HARD as u64 + 1;
+        const WIDE_PROVINCE_SIZE: u64 = 4_864;
+        #[cfg(feature = "world-index-experimental")]
+        {
+            assert_eq!(FIRST_WIDE_RING, crate::world_index::land::FIRST_WIDE_RING);
+            assert_eq!(
+                WIDE_PROVINCE_SIZE,
+                crate::world_index::land::province::SIZE as u64
+            );
+        }
+        let (l, d) = (S1_LOCAL_7D, S1_DEVNET_WIDE_7D);
+        assert_eq!(d.validate(), Ok(()));
+        assert_eq!(SeasonParamsV2::from_bytes(&d.to_bytes()), Some(d));
+        // D-1: the localnet/devnet-profile preset cannot reach ring 128.
+        assert_eq!((l.base.r_max, l.cq.r_max_ceiling), (16, 0));
+        assert_eq!(d.cq.r_max_ceiling, R_MAX_HARD);
+        assert_eq!(FIRST_WIDE_RING, d.cq.r_max_ceiling as u64 + 1);
+        // exactly the four changes (Q-W1: a rim Hamlet anchors a wide claim)
+        assert_eq!((l.cq.outpost_tier_min, d.cq.outpost_tier_min), (1, 0));
+        assert_eq!(
+            d.to_bytes()[SEASON_PARAMS_LEN + cq_layout::OUTPOST_TIER_MIN],
+            0
+        );
+        let mut back = d;
+        back.cq.outpost_tier_min = l.cq.outpost_tier_min;
+        back.cq.r_max_ceiling = l.cq.r_max_ceiling;
+        back.base.theta_early_bps = l.base.theta_early_bps;
+        back.base.theta_late_bps = l.base.theta_late_bps;
+        back.base.pfund_initial = l.base.pfund_initial;
+        assert_eq!(back, l);
+        assert_eq!(
+            (l.base.theta_early_bps, l.base.theta_late_bps),
+            (5_500, 6_500)
+        );
+        assert_eq!(l.base.pfund_initial, 21_000_000_000);
+        // one opening per bell from the genesis ring to the rim, then 129
+        let openings = (R_MAX_HARD - d.base.genesis_ring as u16) as u32 + 1;
+        assert_eq!(openings, 126);
+        assert!(
+            openings * 4 < d.base.join_close_bell,
+            "reached in the first quarter of the joins"
+        );
+        // the fund checks (balance, not spend) at 5,080 and 6,960 lamports/byte
+        let share = d.base.pfund_initial / 6;
+        for (rate, headroom_min) in [(5_080u64, 2_700_000_000u64), (6_960, 1_500_000_000)] {
+            let rent = |len: u64| (128 + len) * rate;
+            let fund_rent = rent(crate::layout::world::province_fund::SIZE as u64);
+            let rim = R_MAX_HARD as u64 * rent(4_736);
+            let wide = FIRST_WIDE_RING * rent(WIDE_PROVINCE_SIZE);
+            assert!(wide > rim);
+            assert!(share - fund_rent >= wide + headroom_min, "rate {rate}");
+        }
+        // θ = 1 bp: one settler in a wedge of < 10,000 open sites is enough
+        // (OpenRing's `ring_occupancy_met`: open > 0 and occ × 10,000 ≥ θ × open)
+        let met =
+            |occ: u64, open: u64| open > 0 && occ * 10_000 >= THETA_DEVNET_WIDE_BPS as u64 * open;
+        assert!(met(1, 9_999));
+        assert!(!met(0, 1) && !met(0, 0));
+    }
+
+    #[test]
+    fn s1_local_continuous_is_s1_local_7d_with_no_end() {
+        let (f, c) = (S1_LOCAL_7D, S1_LOCAL_CONTINUOUS);
+        assert_eq!(c.cq.continuous, 1);
+        assert_eq!(f.cq.continuous, 0);
+        assert_eq!(c.base.end_bell, crate::presets::NO_END_BELL);
+        assert_eq!(c.base.join_close_bell, crate::presets::NO_END_BELL);
+        assert_eq!(c.validate(), Ok(()));
+        let mut back = c;
+        back.cq.continuous = 0;
+        back.base.end_bell = f.base.end_bell;
+        back.base.join_close_bell = f.base.join_close_bell;
+        assert_eq!(back, f, "nothing else changed");
+        let raw = c.to_bytes();
+        assert_eq!(SeasonParamsV2::from_bytes(&raw), Some(c));
+        assert_eq!(raw[SEASON_PARAMS_LEN + cq_layout::CONTINUOUS], 1);
+        let payout = permutation_rules::frontier::payout::PayoutParams::REV3.to_borsh();
+        assert_ne!(
+            params_hash_v2(&raw, &payout),
+            params_hash_v2(&f.to_bytes(), &payout)
+        );
+    }
+
+    /// devnet-continuous-1: the devnet continuous world is the devnet wide
+    /// preset with exactly the three continuous fields changed (same map
+    /// growth, θ, funds and Hamlet outposts), it round-trips, and it commits
+    /// to another params hash than the announced 7-day season 1.
+    #[test]
+    fn s1_devnet_wide_continuous_is_the_wide_preset_with_no_end() {
+        let (f, c) = (S1_DEVNET_WIDE_7D, S1_DEVNET_WIDE_CONTINUOUS);
+        assert_eq!(c.cq.continuous, 1);
+        assert_eq!(c.base.end_bell, crate::presets::NO_END_BELL);
+        assert_eq!(c.base.join_close_bell, crate::presets::NO_END_BELL);
+        assert_eq!(c.validate(), Ok(()));
+        let mut back = c;
+        back.cq.continuous = 0;
+        back.base.end_bell = f.base.end_bell;
+        back.base.join_close_bell = f.base.join_close_bell;
+        assert_eq!(back, f, "nothing else changed");
+        assert_eq!(c.cq.r_max_ceiling, f.cq.r_max_ceiling);
+        assert_eq!(c.base.pfund_initial, PFUND_DEVNET_WIDE);
+        let raw = c.to_bytes();
+        assert_eq!(SeasonParamsV2::from_bytes(&raw), Some(c));
+        assert_eq!(raw[SEASON_PARAMS_LEN + cq_layout::CONTINUOUS], 1);
+        let payout = permutation_rules::frontier::payout::PayoutParams::REV3.to_borsh();
+        assert_ne!(
+            params_hash_v2(&raw, &payout),
+            params_hash_v2(&f.to_bytes(), &payout)
+        );
     }
 
     #[test]
@@ -765,7 +1257,13 @@ mod tests {
         assert_eq!(bad(|p| p.base.program_version = 1), Err("program_version"));
         assert_eq!(bad(|p| p.cq.relations = 1), Err("relations"));
         assert_eq!(bad(|p| p.cq.flags = 1), Err("flags"));
-        assert_eq!(bad(|p| p.cq.placement = 2), Err("placement"));
+        assert_eq!(bad(|p| p.cq.placement = 3), Err("placement"));
+        // ⑧ (a): placement 2 is S1's (RULESET_HASH_V2 does not commit to it)
+        assert_eq!(bad(|p| p.cq.placement = PLACEMENT_MIXED), Err("placement"));
+        assert_eq!(bad(|p| p.cq.placement = PLACEMENT_DISPERSED), Ok(()));
+        let mut s = s1(base);
+        s.cq.placement = PLACEMENT_MIXED;
+        assert_eq!(s.validate(), Ok(()));
         // Map growth: 0 (no extension), or above r_max (16) and ≤ 128.
         assert_eq!(bad(|p| p.cq.r_max_ceiling = 16), Err("r_max_ceiling"));
         assert_eq!(bad(|p| p.cq.r_max_ceiling = 129), Err("r_max_ceiling"));
@@ -887,6 +1385,7 @@ mod tests {
         p.base.end_bell = crate::presets::NO_END_BELL;
         p.base.join_close_bell = crate::presets::NO_END_BELL;
         p.cq.placement = PLACEMENT_DISPERSED;
+        p.cq.spawn_reach = SPAWN_RING; // (⑭ R3 needs placement 2)
         p.cq.r_max_ceiling = 128;
         p.cq.continuous = 1;
         assert_eq!(p.validate(), Ok(()));
@@ -899,11 +1398,43 @@ mod tests {
         bad[80] = 2;
         assert!(ConquestParams::from_bytes(&bad).is_none());
         bad = raw;
-        bad[77] = 2;
+        bad[77] = 3; // (2 is PLACEMENT_MIXED since ⑧ wide land (i))
+        assert!(ConquestParams::from_bytes(&bad).is_none());
+        // byte 81 is `centre` since ⑭ R2 (1 decodes, 2 is refused); 82 is
+        // `spawn_reach` since ⑭ R3 (≤ 8 decodes, 9 is refused); 83 stays reserved
+        bad = raw;
+        bad[81] = 2;
         assert!(ConquestParams::from_bytes(&bad).is_none());
         bad = raw;
-        bad[81] = 1;
+        bad[82] = 9;
         assert!(ConquestParams::from_bytes(&bad).is_none());
+        bad = raw;
+        bad[83] = 1;
+        assert!(ConquestParams::from_bytes(&bad).is_none());
+    }
+
+    /// ⑧ wide land (i): placement 2 round-trips, byte 3 is refused, and the
+    /// value is committed by the params hash (a season of placement 2 is
+    /// never the same Season as one of placement 1).
+    #[test]
+    fn placement_mixed_round_trips_and_is_hashed() {
+        assert_eq!(PLACEMENT_MIXED, 2);
+        let mut p = S1_LOCAL_7D;
+        p.cq.placement = PLACEMENT_MIXED;
+        assert_eq!(p.validate(), Ok(()));
+        let raw = p.to_bytes();
+        assert_eq!(raw[SEASON_PARAMS_LEN + cq_layout::PLACEMENT], 2);
+        assert_eq!(SeasonParamsV2::from_bytes(&raw), Some(p));
+        let mut bad = p.cq.to_bytes();
+        bad[cq_layout::PLACEMENT] = 3;
+        assert!(ConquestParams::from_bytes(&bad).is_none());
+        let mut d = p;
+        d.cq.placement = PLACEMENT_DISPERSED;
+        let payout = permutation_rules::frontier::payout::PayoutParams::REV3.to_borsh();
+        assert_ne!(
+            params_hash_v2(&raw, &payout),
+            params_hash_v2(&d.to_bytes(), &payout)
+        );
     }
 
     #[test]
@@ -915,5 +1446,23 @@ mod tests {
             a,
             crate::presets::params_hash(&MC_LOCAL_7D.base.to_bytes(), &[1])
         );
+    }
+
+    /// U3 (owner 2026-11-24 12:07): the new devnet world has no idle
+    /// first-village release; it validates only as a continuous world.
+    #[test]
+    fn the_territory_world_never_releases_a_dormant_home() {
+        let p = S1_DEVNET_TERRITORY;
+        assert_eq!(p.base.release_after_secs, RELEASE_DORMANT_NEVER);
+        assert_eq!(p.cq.release_after_secs, RELEASE_DORMANT_NEVER);
+        assert_eq!(
+            p.cq.dormant_after_secs,
+            S1_DEVNET_WIDE_CONTINUOUS.cq.dormant_after_secs
+        );
+        assert_eq!(p.validate(), Ok(()));
+        let mut finite = no_dormant_release(S1_DEVNET_WIDE_7D);
+        assert_eq!(finite.validate(), Err("release_after_secs"));
+        finite.cq.release_after_secs = S1_DEVNET_WIDE_7D.cq.release_after_secs;
+        assert!(finite.validate().is_err());
     }
 }

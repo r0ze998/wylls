@@ -181,28 +181,32 @@ test('the hooks: the page boots once, after the gate, only for local play; the c
   // (2026-11-12, the economy path: the order path asks ONE decision before anything is built — and every order but the
   //  six economy commands in their plain form stops there. The decision itself, for every command the page can send
   //  and outside local play, is tested as behaviour in web-frontier-local-play-act.test.mjs.)
-  assert.equal(ctrl.split("const route = localAct.localOrderRoute({ localPlay, name, v, signer, requester });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1, 'every order but the six stops before anything is built');
+  // (devnet gap P1: the decision names the transport's identity and commands — in local play localPlay's and LOCAL_LANE's, refuse otherwise)
+  assert.equal(ctrl.split("const route = localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1, 'every order but the six stops before anything is built');
+  assert.match(ctrl, /if \(localPlay\) return \{ lane: localAct\.LOCAL_LANE, identity: localPlay, gate: localDepartGate, deps: localActDeps\(\), otherwise: 'refuse' \};/);
   assert.ok(ctrl.indexOf("if (route === 'refuse') return early(localPlayReadOnly());") < ctrl.indexOf('const key = sendKey(name, fields);'), 'and it is the first thing the order path does');
   const refused = /export const LOCAL_PLAY_REFUSED = Object\.freeze\(\[([^\]]*)\]\);/.exec(ctrl)[1].split(',').map(x => x.trim().replace(/'/g, ''));
   // (2026-11-12, the economy path: `join` and `home-confirm` left this list. They still make no key and pay nothing in
   //  local play — pinned just below — and what they send is only the page-signed Join / PlaceHome of flocalplay-act.mjs.)
-  for (const name of ['session', 'nft-login', 'nft-logout', 'prize-faucet', 'nudge', 'forget']) assert.ok(refused.includes(name), `${name} does not run in local play`);
-  assert.deepEqual(refused.sort(), ['forget', 'nft-login', 'nft-logout', 'nudge', 'prize-faucet', 'session'], 'and nothing else was taken off or put on');
+  for (const name of ['session', 'session-replace', 'nft-login', 'nft-logout', 'prize-faucet', 'nudge', 'forget']) assert.ok(refused.includes(name), `${name} does not run in local play`);
+  assert.deepEqual(refused.sort(), ['forget', 'nft-login', 'nft-logout', 'nudge', 'prize-faucet', 'session', 'session-replace'], 'and nothing else was taken off or put on');
   { const from = ctrl.indexOf('  join: async () => {'), local = ctrl.slice(from, ctrl.indexOf('    const pin = io.pinned();', from));
-    assert.match(local, /if \(localPlay\) \{\n\s+if \(FS\.prize \|\| FS\.season\?\.joinGate\?\.some\?\.\(x => x !== 0\)\) return failed\(localPlayReadOnly\(\)\);/, 'join in local play: a pool or a gate is refused');
+    assert.match(local, /if \(localPlay \|\| devnetPlay\) \{\n\s+if \(FS\.prize \|\| FS\.season\?\.joinGate\?\.some\?\.\(x => x !== 0\)\) return failed\(localPlayReadOnly\(\)\);/, 'join in local play: a pool or a gate is refused');
     assert.doesNotMatch(local, /fsession|FS\.session =|remember\(|publicKeyBytes|faucet|payAndJoin/, 'join in local play derives, stores and pays nothing'); }
-  assert.match(ctrl, /if \(!localPlay && !FS\.resident && \(!FS\.session \|\| FS\.sessionProblem\)\) \{\n\s+await ACTIONS\.session\(\);/, 'home-confirm in local play never asks for an in-game key');
+  assert.match(ctrl, /if \(!localPlay && !devnetPlay && !FS\.resident && \(!FS\.session \|\| FS\.sessionProblem\)\) \{\n\s+await ACTIONS\.session\(\);/, 'home-confirm in local play never asks for an in-game key');
   assert.match(ctrl, /const homeStorage = \(\) => \(localPlay \? localHomeMemory : uiStorage\);/, 'and its record is kept in the page\'s memory, not on the device');
   assert.match(ctrl, /const readHome = \(\) => homeKeyNow\(\) \? loadHome\(homeStorage\(\), homeKeyNow\(\)\)/); assert.match(ctrl, /const saveHomePatch = patch => homeKeyNow\(\) \? saveHome\(homeStorage\(\), homeKeyNow\(\), patch\) : null;/);
   assert.equal(ctrl.split('saveHome(uiStorage').length - 1 + ctrl.split('loadHome(uiStorage').length - 1, 0, 'no direct use of the device\'s storage for the home record is left');
   assert.match(ctrl, /if \(run\) ACTIONS\[name\] = \(\.\.\.a\) => \(localPlay \? failed\(localPlayReadOnly\(\)\) : run\(\.\.\.a\)\);/, 'and runs as before on an ordinary page');
   assert.match(ctrl, /if \(cfg\.dev && cfg\.devWallet !== false && pin\?\.cluster === 'localnet'\) await wallet\.enableDevWallet/, 'the dev wallet stays behind cfg.devWallet, which the gate sets false');
-  assert.match(ctrl, /const mine = \(FS\.walletList \?\? \[\]\)\.find\(w => w\.name === EPHEMERAL_WALLET_NAME && !w\.why\);\n    const c = mine \? await wallet\.connect\(mine, \{ chain: wallet\.chainOf\('localnet'\) \}\)\.catch\(\(\) => null\) : null;\n    if \(c && c\.address === localPlay\.address\) adoptConnectedWallet\(c\);/, 'connected through the ordinary Wallet Standard path, and only if it is the gate\'s wallet');
+  assert.match(ctrl, /const mine = \(FS\.walletList \?\? \[\]\)\.find\(w => LOCAL_PLAY_WALLET_NAMES\.includes\(w\.name\) && !w\.why\);\n    const c = mine \? await wallet\.connect\(mine, \{ chain: wallet\.chainOf\('localnet'\) \}\)\.catch\(\(\) => null\) : null;\n    if \(c && c\.address === localPlay\.address\) adoptConnectedWallet\(c\);/, 'connected through the ordinary Wallet Standard path, and only if it is the gate\'s wallet');
   // flocalplay.mjs itself: no storage, console, key or send API
   const code = lp.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
   assert.doesNotMatch(code, /localStorage|sessionStorage|console\.|innerHTML|insertAdjacentHTML|\.style\b|signTransaction|signMessage|keyFromSeed|fsession|sendTransaction|fetch\(/);
   // (the launcher world's standing notice and the read that confirms its end: web-frontier-local-play-session / -world-instance tests)
-  assert.deepEqual([...code.matchAll(/from '([^']+)'/g)].map(m => m[1]).sort(), ['../lang.mjs', '../sdk/base58.mjs', './faddr.mjs', './fephemeral-wallet.mjs', './flocalplay-instance.mjs', './flocalplay-session.mjs']);
+  assert.deepEqual([...code.matchAll(/from '([^']+)'/g)].map(m => m[1]).sort(), ['../lang.mjs', '../sdk/base58.mjs', './faddr.mjs', './fdemofort.mjs', './fephemeral-wallet.mjs', './flocalplay-instance.mjs', './flocalplay-keystore.mjs', './flocalplay-lane.mjs', './flocalplay-march.mjs', './flocalplay-session.mjs']);
+  // (fix-lp29-fog-fort: ./fdemofort.mjs — the TEST-ONLY capture demo's prepared fort; imports nothing, signs and sends nothing)
+  assert.doesNotMatch(readFileSync(new URL('../../permutation-server/web/frontier/fdemofort.mjs', import.meta.url), 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n'), /\bimport\b|fetch\(|localStorage|sessionStorage|indexedDB|sign/);
   // the panel's own stylesheet: every rule scoped to the panel, nothing of the game's styles named
   const css = read('flocalplay.css').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const rule of css.split('}').map(r => r.split('{')[0].trim()).filter(r => r && !r.startsWith('@'))) for (const sel of rule.split(',')) assert.match(sel.trim(), /^#local-play-(gate|session)\b/, `scoped to the panel or the standing notice: ${sel.trim()}`);

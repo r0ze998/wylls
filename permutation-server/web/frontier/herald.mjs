@@ -31,6 +31,11 @@ async function get(f, url, { binary = false, timeoutMs = 12_000 } = {}) {
   } catch {
     return fail('network');
   }
+  // (page-not-open-yet: the herald's own name for its refusal — its `{ok: false, code}` body — rides along as `refusal`;
+  //  `code` stays by the status, as before, so no reader's handling changes unless it asks for the name: season() below)
+  //  (an answer without a readable body — a proxy's page, or nothing — has no name: null)
+  const refusal = r.ok ? null : await Promise.resolve().then(() => r.json()).then(j => (typeof j?.code === 'string' && /^[A-Za-z0-9]{1,40}$/.test(j.code) ? j.code : null), () => null);
+  if (refusal) return { ...fail(r.status === 404 ? 'NotFound' : r.status === 425 ? 'TooEarly' : `HTTP${r.status}`, `HTTP ${r.status}`, r.status), refusal };
   if (!r.ok) return fail(r.status === 404 ? 'NotFound' : r.status === 425 ? 'TooEarly' : `HTTP${r.status}`, `HTTP ${r.status}`, r.status);
   try {
     return binary ? { ok: true, bytes: new Uint8Array(await r.arrayBuffer()) } : { ok: true, json: await r.json() };
@@ -44,13 +49,15 @@ async function get(f, url, { binary = false, timeoutMs = 12_000 } = {}) {
  * `WideWorldUnavailable` is that, never `HTTP503`), a missing route is `NotFound`, an abort is `Aborted`. The
  * caller's `signal` wins over the timeout. Used by the recorded wide world only (`get` above is unchanged).
  */
-async function getCoded(f, url, { signal = null, timeoutMs = 12_000, maxBytes = null } = {}) {
+async function getCoded(f, url, { signal = null, timeoutMs = 12_000, maxBytes = null, etag = null } = {}) {
   let r;
   try {
-    r = await f(url, { cache: 'no-store', signal: signal ?? AbortSignal.timeout?.(timeoutMs) });
+    // (territory-map-2: `etag` — the ETag of the answer the caller holds — asks again with If-None-Match; a 304 is `{ok, notModified}`)
+    r = await f(url, { cache: 'no-store', signal: signal ?? AbortSignal.timeout?.(timeoutMs), ...(etag ? { headers: { 'if-none-match': etag } } : {}) });
   } catch (e) {
     return fail(signal?.aborted || e?.name === 'AbortError' ? 'Aborted' : 'network');
   }
+  if (etag && r.status === 304) return { ok: true, notModified: true, etag };
   let json = null;
   try {
     if (maxBytes === null) json = await r.json();
@@ -82,7 +89,7 @@ async function getCoded(f, url, { signal = null, timeoutMs = 12_000, maxBytes = 
     return fail(code, `HTTP ${r.status}`, r.status);
   }
   if (json === null || typeof json !== 'object') return fail('BadBody', 'the herald answered something unreadable', r.status);
-  return { ok: true, json };
+  return { ok: true, json, etag: r.headers?.get?.('etag') ?? null };
 }
 
 // ------------------------------------------------------------------ small LRU
@@ -365,6 +372,13 @@ export function createHerald({ base = '', fetch: f = (...a) => globalThis.fetch(
       const r = await get(f, `${root}/h/nations.json`);
       return r.ok ? guard(() => ({ nations: parseNations(r.json) })) : r;
     },
+    // (TEST-ONLY, a coexist local world's herald — feature rights-records): ② Grants the Citizen `citizen` is a party
+    //  to (`?citizen=`). The answer is passed on as read; the page keeps its FOG RULE itself (flocalplay-rights.mjs
+    //  partyGrants). A herald without the feature answers 503 GrantsUnavailable: `{ok: false, code: 'HTTP503'}`.
+    async grants(citizen) {
+      const r = await get(f, `${root}/h/grants?citizen=${encodeURIComponent(String(citizen))}`);
+      return r.ok ? { ok: true, grants: r.json } : r;
+    },
     /**
      * GET /h/holding/{P},{Q},{site}.json: another's Holding (public chain data) for a siege or an expulsion:
      * `{ownerCitizen (base58), order, gen, p, q, site}`, decoded from its bytes and checked against the site asked
@@ -430,6 +444,32 @@ export function createHerald({ base = '', fetch: f = (...a) => globalThis.fetch(
         return await getCoded(f, `${root}/h/world/wide/route?at=${encodeURIComponent(coords.join(';'))}`, { signal, maxBytes: 64 * 1024 });
       } catch { return fail('RoutePlaces'); }
     },
+    /**
+     * (territory-map-2, owner Q-TM-4 (c)) GET /h/world/wide/territory: the captured territory province records' owned
+     * tiles (herald wide_territory.rs) — public chain data; what a player is SHOWN is the page's fog
+     * (map/territorytiles.mjs). `etag`: the ETag of the answer the CALLER last took — an unchanged world then answers
+     * 304 → `{ok, notModified, etag}`. The client keeps no answer itself (verify-pr240: holding the whole world's owners
+     * here would keep tiles the fog never let the page know); the caller keeps what its fog admits. → `{ok, json, etag}`.
+     * A herald without the route: `NotFound` (older build) or `WideWorldUnavailable`.
+     */
+    async wideTerritory({ signal = null, etag = null } = {}) {
+      const r = await getCoded(f, `${root}/h/world/wide/territory`, { signal, maxBytes: 4 * 1024 * 1024, etag: typeof etag === 'string' && etag ? etag : null });
+      if (r.ok && r.notModified) return { ok: true, notModified: true, etag: r.etag };
+      return r.ok ? { ok: true, json: r.json, etag: r.etag ?? null } : r;
+    },
+    /**
+     * (player-territory-records, owner 2026-11-25 18:50 Q-TM2-1) GET /h/world/wide/territory/player/<citizen>: ONE
+     * Citizen's captured territory summary (herald wide_territory.rs player_json: tiles, upkeep clock, unpaid, next claim
+     * price, the record's bytes) — the village card asks for its own Citizen only (flocalplay-territory.mjs
+     * heraldTerritoryPlayer checks the answer). `etag` as wideTerritory → `{ok, notModified, etag}` | `{ok, json, etag}`;
+     * a herald without the route: `NotFound` (older build) or `WideWorldUnavailable`.
+     */
+    async wideTerritoryPlayer(citizen, { signal = null, etag = null } = {}) {
+      if (typeof citizen !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(citizen)) return fail('BadCitizen');
+      const r = await getCoded(f, `${root}/h/world/wide/territory/player/${citizen}`, { signal, maxBytes: 64 * 1024, etag: typeof etag === 'string' && etag ? etag : null });
+      if (r.ok && r.notModified) return { ok: true, notModified: true, etag: r.etag };
+      return r.ok ? { ok: true, json: r.json, etag: r.etag ?? null } : r;
+    },
     /** Separate read-only index observations. Never a map/capture verification. */
     async wideIndexStatus({ signal = null, pins = {} } = {}) {
       const r = await getCoded(f, `${root}/h/wide-index/status`, { signal });
@@ -450,9 +490,13 @@ export function createHerald({ base = '', fetch: f = (...a) => globalThis.fetch(
     },
     /** Pin the season (and, for the `me` key checks, its recomputed addresses: faddr.seasonAddresses). */
     pin(id, addresses = null) { pinned = String(id); addrs = addresses; },
-    /** GET /h/season: the record, with the Season account decoded and checked. */
+    /**
+     * GET /h/season: the record, with the Season account decoded and checked. Before the world is created the herald
+     * refuses with 503 `NoSeasonYet`: that comes back by its name (world-not-open.mjs), not as `HTTP503`.
+     */
     async season() {
       const r = await get(f, `${root}/h/season`);
+      if (!r.ok && r.refusal === 'NoSeasonYet') return { ...r, code: 'NoSeasonYet' };
       if (!r.ok) return r;
       return guard(() => {
         const j = r.json;
@@ -618,11 +662,13 @@ function controlProvince(b, o, index) {
   const at = `province ${index}`;
   check((r.flags & 128) === 0, 'BadReserved', `${at}: flags bit 128`);
   check(r.control <= CONTROL_NONE, 'BadValue', `${at}: control ${r.control}`);
-  check((r.control === CONTROL_NEUTRAL) === (index === 0), 'BadValue', `${at}: control 6 is province (0,0)'s alone`);
+  // (⑭ R2: in a centre-free season (0,0) holds a keep code and no province is neutral: the rule is one-way)
+  check(r.control !== CONTROL_NEUTRAL || index === 0, 'BadValue', `${at}: control 6 is province (0,0)'s alone`);
   const pc = provinceFromIndex(index);
   check(pc !== null, 'BadValue', `${at}: index beyond ring 128`);
   const ring = ringOf(pc.p, pc.q);
-  check(((r.flags & 8) !== 0) === (ring <= 1), 'BadValue', `${at}: the seat flag marks rings 0–1 exactly`);
+  // (⑭ R2: a centre-free season has no Seats, so rings 0–1 may lack the flag; it never marks a ring ≥ 2)
+  check((r.flags & 8) === 0 || ring <= 1, 'BadValue', `${at}: the seat flag marks rings 0–1 only`);
   check((r.flags & 4) === 0 || ring >= 2, 'BadValue', `${at}: heartland in rings 0–1`);
   check(r.contender <= 5 || r.contender === CONTROL_NONE, 'BadValue', `${at}: contender ${r.contender}`);
   check(r.progress <= r.required, 'BadValue', `${at}: progress ${r.progress} > required ${r.required}`);

@@ -6,6 +6,7 @@
 // hud/glossary.mjs sealLine, UX design 11.13) and what an exploration finds.
 // Markup only; the swatches are classes of frontier.css (no inline style).
 import { html, raw } from '../../util.mjs';
+import { fogActive, fogNow } from './fog.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES } from '../fi18n.mjs';
 import { CHARACTERS, leaderHex } from '../people/leaders.mjs';
@@ -14,9 +15,10 @@ import { icon } from '../hud/icons.mjs';
 import { reachSteps } from '../hud/reach.mjs';
 import { MAX_PATH_STEPS } from '../seal.mjs';
 import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
-import { territoryEnabled } from '../territory.mjs';
+import { territoryEnabled, landClaimOn } from '../territory.mjs';
 import { PROTO_LEGEND, protoLegendLine } from './protowords.mjs';
 import { protoLabelText } from './protochip.mjs';
+import { SEA_DRAWN } from './cloudsea.mjs';
 
 const STAMINA_CAP = RULES.STAMINA_CAP;
 
@@ -28,7 +30,8 @@ export const SURVEY_LEGEND = Object.freeze([
   { id: 'sight', name: () => L`視界`, text: () => L`あなたの村と軍勢から、いま見えている範囲です。村も軍勢も、そこで起きていることも描きます。` },
   { id: 'surveyed', name: () => L`測量済み`, text: () => L`前に見た範囲です。土地と村を、色を落として描きます。` },
   { id: 'chart', name: () => L`未測量`, text: () => L`まだ見ていない範囲です。地形だけを図にしています。` },
-  { id: 'cloud', name: () => L`雲海`, text: () => L`まだひらいていない輪です。土地そのものがまだありません。` },
+  // (the ring that is not open: bare paper since the cloud sea is not laid, map/cloudsea.mjs SEA_DRAWN; the level keeps its id)
+  { id: 'cloud', name: () => (SEA_DRAWN ? L`雲海` : L`未開`), text: () => L`まだひらいていない輪です。土地そのものがまだありません。` },
 ]);
 
 /**
@@ -101,11 +104,19 @@ export function renderProtoLegend() {
     <p class="proto-legend-line">${protoLegendLine()}</p>`;
 }
 
+/**
+ * The fog of war of a local test world or a devnet season's play page (map/fog.mjs): what the map shows, in one paragraph.
+ * Said instead of the way to the whole public world, which a fogged world does not offer (a player sees only what they
+ * saw) — fog-devnet: from the page's first picture on (`fogActive`), not only once the viewer has a village.
+ */
+export const fogLegendText = () => L`霧の世界：見えるのは、自分の村と軍勢、自分の国の村と州のまわりだけです。一度見た土地は、最後に見たときのようす（薄く表示）のまま残ります。ほかの国の軍勢や進軍は、いま見えている場所でだけ表示します。まだ見ていない土地は白紙です。`;
+
 /** The section for the play page's panel: the legend, the line, the way to the whole public world. */
 export function renderSurveyHelp(FS = null) {
-  const control = territoryEnabled(FS);
-  const hosts = control ? HOST_LEGEND.map(x => x.id === 'held' ? { ...x, text: () => L`小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が移動しても、獲得した領地は残ります。` } : x) : HOST_LEGEND;
-  const lines = control ? LINE_LEGEND.map(x => x.id === 'own' ? { ...x, name: () => L`領地の色と境界`, text: () => L`国の色を塗ったマスが、現在その国の領地です。無主地は軍勢の到着後に獲得し、敵の領地は戦いの結果で所有が変わります。いま視界にないマスの所有は表示しません。` } : x) : LINE_LEGEND;
+  const control = territoryEnabled(FS), claim = landClaimOn(FS);
+  // (demo-claim-1: a `landClaim` world takes no land on arrival — the legend says how land is claimed instead)
+  const hosts = control ? HOST_LEGEND.map(x => x.id === 'held' ? { ...x, text: claim ? () => L`小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が着いても土地は増えません。土地は「1マス取る」で取ります。` : () => L`小さな旗は、軍勢がいま立っている場所です。領地の所有は国の色で示します。軍勢が移動しても、獲得した領地は残ります。` } : x) : HOST_LEGEND;
+  const lines = control ? LINE_LEGEND.map(x => x.id === 'own' ? { ...x, name: () => L`領地の色と境界`, text: claim ? () => L`国の色を塗ったマスが、現在その国の領地です。マスは「1マス取る」で1つずつ取ります（鉱石を払い、1ターンに1マス）。いま視界にないマスの所有は表示しません。` : () => L`国の色を塗ったマスが、現在その国の領地です。無主地は軍勢の到着後に獲得し、敵の領地は戦いの結果で所有が変わります。いま視界にないマスの所有は表示しません。` } : x) : LINE_LEGEND;
   return html`<section class="survey-help" id="survey-help" aria-labelledby="survey-help-title"><h3 id="survey-help-title">${L`地図の見かた`}</h3>
     <ul class="survey-legend">${SURVEY_LEGEND.map(x => html`<li><span class="survey-key survey-${x.id}" aria-hidden="true"></span><span class="survey-what"><strong>${x.name()}</strong> ${x.text()}</span></li>`)}</ul>
     <p class="survey-line">${surveyLine(FS)}</p>
@@ -120,5 +131,5 @@ export function renderSurveyHelp(FS = null) {
     <ul class="key-legend">${lines.map(x => html`<li><span class="survey-key line-${x.id}" aria-hidden="true"></span><span class="survey-what"><strong>${x.name()}</strong> ${x.text()}</span></li>`)}</ul>
     ${renderProtoLegend()}
     ${renderNationKey()}
-    <p><a class="survey-all" href="spectate.html">${L`観戦ページで世界全体を見る`}</a></p></section>`;
+    ${fogNow().on || fogActive(FS) ? html`<p class="survey-fog">${fogLegendText()}</p>` : html`<p><a class="survey-all" href="spectate.html">${L`観戦ページで世界全体を見る`}</a></p>`}</section>`;
 }

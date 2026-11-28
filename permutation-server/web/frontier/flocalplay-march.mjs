@@ -19,7 +19,7 @@ import { ringPosition } from './map/wide.mjs';
 import { accountsFor, buildShape } from './fplay.mjs';
 import { seasonAddresses } from './faddr.mjs';
 import { localDepartSigned } from './flocalplay-depart.mjs';
-import { LOCAL_ACT_CONTEXT_PATH, LOCAL_ACT_CONTEXT_SCHEMA, LOCAL_ACT_SEASON_ID, LOCAL_ACT_LOADED_LIMIT } from './flocalplay-act.mjs';
+import { LOCAL_ACT_CONTEXT_PATH, LOCAL_ACT_CONTEXT_SCHEMA, LOCAL_ACT_SEASON_ID, LOCAL_ACT_LOADED_LIMIT, DEVNET_ACT_CONTEXT_PATH } from './flocalplay-act.mjs';
 import { profileForHash } from '../sdk/frontier/profile.mjs';
 import { compileMessage, wireTransaction } from '../sdk/solana-tx.mjs';
 import { budgetPrefix } from '../sdk/frontier/budgets.mjs';
@@ -146,10 +146,38 @@ export const LOCAL_MARCH_SUBMIT_SCHEMA = 'frontier-local-play-march-submit-v1';
 export const LOCAL_MARCH_STATUS_SCHEMA = 'frontier-local-play-march-status-v1';
 /** The relay's refusals made BEFORE its send (local-play-march.mjs `LOCAL_MARCH_PRESEND_REFUSALS`): only these say "not sent". */
 export const LOCAL_MARCH_PRESEND_REFUSALS = Object.freeze(['LocalMarchInvalid', 'LocalMarchNotAllowed', 'LocalMarchWideHolding', 'LocalMarchNotYourHost', 'LocalMarchSeal',
-  'LocalMarchMessageMismatch', 'LocalMarchSigner', 'LocalMarchCitizen', 'LocalMarchHolding', 'LocalMarchProvince', 'LocalMarchBusy', 'LocalMarchRpcUnavailable', 'LocalMarchClosed']);
+  'LocalMarchMessageMismatch', 'LocalMarchSigner', 'LocalMarchCitizen', 'LocalMarchHolding', 'LocalMarchProvince', 'LocalMarchBusy', 'LocalMarchRpcUnavailable', 'LocalMarchClosed',
+  'ResidentAlreadyActed', 'ResidentTurnUnavailable']);
+/**
+ * (2026-11-19, fix-march-held) The relay's answer that the RUNNER did not take the Depart (gateway local-play-march.mjs
+ * `LOCAL_MARCH_REJECTED`; local-play-act.mjs `runnerRejection`): its preflight failed — e.g. NotResident (26) or
+ * ArrivalBell (31) when the turn rolled over under the send —, its blockhash was unknown, or its signature did not
+ * verify. The transaction was never queued or run: "not sent". The order goes back to its card with the reason; the
+ * host is NOT held. (Before this, the relay said `LocalMarchSendRefused` for these too, and the page held the host on a
+ * signature that could never land, for the rest of the world: D-r0ze-play-kit-1.)
+ */
+export const LOCAL_MARCH_REJECTED = Object.freeze(['LocalMarchRejected']);
 export const LOCAL_MARCH_BOOK_KEY = 'local-march:memory';
 export const LOCAL_MARCH_MAX_BYTES = 16 * 1024;
-const POST_PATHS = Object.freeze([LOCAL_ACT_CONTEXT_PATH, LOCAL_MARCH_SUBMIT_PATH, LOCAL_MARCH_STATUS_PATH]);
+// DEVNET PLAY (devnet-page-war): the same sender against the gateway's wallet-paid devnet march routes
+// (permutation-gateway devnet-play-act.mjs `marchSubmit` / `marchStatus`): the connected wallet signs the Depart as fee
+// payer AND actor, the gateway rebuilds it for that one signer and the Season's real id. Reveal, settle and return are
+// keeper A's (its play roles); the page hands the owner's reveal material to the keeper (`POST /gw/f/reveal`).
+export const DEVNET_MARCH_SUBMIT_PATH = '/gw/f/devnet-play/march/submit';
+export const DEVNET_MARCH_STATUS_PATH = '/gw/f/devnet-play/march/status';
+export const DEVNET_MARCH_SUBMIT_SCHEMA = 'frontier-devnet-play-march-submit-v1';
+export const DEVNET_MARCH_STATUS_SCHEMA = 'frontier-devnet-play-march-status-v1';
+const POST_PATHS = Object.freeze([LOCAL_ACT_CONTEXT_PATH, LOCAL_MARCH_SUBMIT_PATH, LOCAL_MARCH_STATUS_PATH, DEVNET_ACT_CONTEXT_PATH, DEVNET_MARCH_SUBMIT_PATH, DEVNET_MARCH_STATUS_PATH]);
+/** WHICH MARCH TRANSPORT: local play's (the default, unchanged) or a devnet season's (`devnetMarchLane`). */
+export const LOCAL_MARCH_LANE = Object.freeze({ kind: 'local', cluster: 'localnet', seasonId: LOCAL_ACT_SEASON_ID,
+  context: LOCAL_ACT_CONTEXT_PATH, contextBody: () => ({ schema: LOCAL_ACT_CONTEXT_SCHEMA }),
+  submit: LOCAL_MARCH_SUBMIT_PATH, submitSchema: LOCAL_MARCH_SUBMIT_SCHEMA, status: LOCAL_MARCH_STATUS_PATH, statusSchema: LOCAL_MARCH_STATUS_SCHEMA });
+export function devnetMarchLane(seasonId) {
+  if (typeof seasonId !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(seasonId)) fail('DevnetPlaySeason');
+  return Object.freeze({ kind: 'devnet', cluster: 'devnet', seasonId,
+    context: DEVNET_ACT_CONTEXT_PATH, contextBody: wallet => ({ schema: 'frontier-devnet-play-act-context-v1', wallet }),
+    submit: DEVNET_MARCH_SUBMIT_PATH, submitSchema: DEVNET_MARCH_SUBMIT_SCHEMA, status: DEVNET_MARCH_STATUS_PATH, statusSchema: DEVNET_MARCH_STATUS_SCHEMA });
+}
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const check = (ok, code) => { if (!ok) fail(code); };
@@ -157,6 +185,18 @@ const codeOf = (e, fallback) => (typeof e?.code === 'string' && /^[A-Za-z][A-Za-
 const address = v => { try { const b = decode(v); return typeof v === 'string' && v.length <= 44 && b.length === 32 && encode(b) === v; } catch { return false; } };
 const uintText = v => typeof v === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(v);
 const bytesOf = (v, n) => (v instanceof Uint8Array || Array.isArray(v)) && v.length === n ? Uint8Array.from(v) : null;
+
+/**
+ * TEST-ONLY, NOT FOR PRODUCTION (⑧ P2 option B): the store the next sender uses instead of a memory-only one — set
+ * only by the local-play gate, only for a page of a launcher that keeps its worlds (`persist=local`): the march book
+ * kept encrypted in this browser (flocalplay-keystore.mjs `openSealedBook`), so a reload keeps the sealed marches'
+ * reveal halves and the held state. Null (the default) keeps the memory-only book.
+ */
+let keptStorage = null;
+export function useLocalMarchStorage(storage) {
+  if (storage !== null && (typeof storage?.get !== 'function' || typeof storage?.set !== 'function')) fail('BadLocalMarchStorage');
+  keptStorage = storage;
+}
 
 /** A memory-only store with the marchbook's storage shape (`get`, `set`). Nothing reaches the browser's storage. */
 export function memoryStorage() {
@@ -204,8 +244,8 @@ export function localMarchBinding(intent) {
 }
 
 /** The message of `intent` for `identity` on `blockhash`: the game's own Depart, the wallet as fee payer and actor (the relay rebuilds the same bytes). */
-export function localMarchMessageOf(intent, identity, rulesetHash, blockhash) {
-  const A = seasonAddresses(identity.programId, LOCAL_ACT_SEASON_ID);
+export function localMarchMessageOf(intent, identity, rulesetHash, blockhash, seasonId = LOCAL_ACT_SEASON_ID) {
+  const A = seasonAddresses(identity.programId, seasonId);
   check(A.season === identity.seasonAddress, 'LocalMarchIdentity');
   const profile = profileForHash(rulesetHash), wallet = identity.address;
   const v = { addresses: A, wallet, actor: wallet, profile, holding: intent.subject.holding, province: intent.subject.province };
@@ -226,9 +266,21 @@ export async function signWithMemoryWallet(w, wallet, message) {
   return localDepartSigned(out?.signedTransaction ?? [], { message, digest: toHex(sha256(message)) }, wallet);
 }
 
-/** The relay's status answer → `{state: 'landed'|'failed'|'pending', slot?, programCode?}`; throws on anything else. */
+/**
+ * (devnet-page-war) The devnet sender's signing step: the connected Wallet Standard wallet's `signTransaction(wire)`
+ * (controller.mjs `wallet.signTransaction`) signs `message`; the signed bytes are checked as the memory wallet's are.
+ */
+export const connectedWalletSigner = signTransaction => async (_w, wallet, message) =>
+  localDepartSigned(await signTransaction(wireTransaction(message, [])), { message, digest: toHex(sha256(message)) }, wallet);
+
+/**
+ * The relay's status answer → `{state: 'landed'|'failed'|'expired'|'pending', slot?, programCode?}`; throws on anything
+ * else. `expired` (2026-11-19): the relay read the transaction's blockhash as no longer valid BEFORE it read the signature
+ * as still unknown — it can never land (Solana's block-height expiry; the runner drops it from its queue).
+ */
 function statusOf(v, signature) {
-  check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed'].includes(v.status), 'BadLocalMarchStatus');
+  check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed', 'expired'].includes(v.status), 'BadLocalMarchStatus');
+  if (v.status === 'expired') return { state: 'expired' };
   if (v.status === 'confirmed' || v.status === 'finalized') return { state: 'landed', slot: Number.isSafeInteger(v.slot) ? v.slot : null };
   if (v.status === 'failed') {
     check(v.err !== null && v.err !== undefined, 'BadLocalMarchStatus');
@@ -244,18 +296,24 @@ function statusOf(v, signature) {
  *   open()        whether `FS.localMarch?.open === true` NOW (asked before anything is signed)
  *   identity()    `fs.localPlay`;  rulesetHash() the Season's ruleset hash;  signer() the live memory wallet
  *   post, sign    (tests) the POST and the signing step; production: postLocalMarch, signWithMemoryWallet
- *   wait, tries, every  the status reads after the send (40 × 1.5 s by default)
+ *   wait, tries, every  the status reads after the send (60 × 1.5 s by default: longer than a blockhash lives, 150
+ *                       slots ≈ 60 s, so a transaction that never lands is read as `expired` inside it)
  * → `{storage, bookKey, held(host), depsFor({holding, province}), ask(signature)}`. Constructing it sends nothing.
  */
+// (devnet-page-war: `lane` = devnetMarchLane(seasonId), with `storage` / `bookKey` the devnet page's encrypted book
+//  (fdevnetbook.mjs) and `sign` the connected wallet; local play passes none of them and is unchanged)
 export function createLocalMarchSender({ allowed, open, identity, rulesetHash, signer, post = postLocalMarch, sign = signWithMemoryWallet,
-  wait = ms => new Promise(r => setTimeout(r, ms)), tries = 40, every = 1500 } = {}) {
-  const storage = memoryStorage(), bookKey = LOCAL_MARCH_BOOK_KEY;
+  wait = ms => new Promise(r => setTimeout(r, ms)), tries = 60, every = 1500, lane = LOCAL_MARCH_LANE, storage: laneStorage = null, bookKey: laneBookKey = null } = {}) {
+  const storage = laneStorage ?? keptStorage ?? memoryStorage(), bookKey = laneBookKey ?? LOCAL_MARCH_BOOK_KEY;
   const read = () => { try { const v = JSON.parse(storage.get(bookKey) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
   const patch = (signature, p) => storage.set(bookKey, JSON.stringify(read().map(e => (e.signature === signature ? { ...e, ...p } : e))));
   const origins = new Map();   // signature → the relay origin it was sent through (asked only there)
+  // (a march kept from before a reload — persisted worlds only — has no remembered origin: its status is read through
+  //  the gate's relay of NOW, the same world's; a read only, nothing is sent again)
+  const originOf = signature => origins.get(signature) ?? ((laneStorage && storage === laneStorage) || (keptStorage && storage === keptStorage) ? (() => { try { const a = allowed(); return a?.ok ? a.relay : null; } catch { return null; } })() : null);
   /** The signatures of `host`'s marches that were sent and whose outcome is not known (state `sent`). */
   const held = host => read().filter(e => (host === null || host === undefined || String(e.host) === String(host)) && e.state === 'sent' && typeof e.signature === 'string').map(e => e.signature);
-  const readStatus = async (origin, signature) => statusOf(await post(origin, LOCAL_MARCH_STATUS_PATH, { schema: LOCAL_MARCH_STATUS_SCHEMA, signature }), signature);
+  const readStatus = async (origin, signature) => statusOf(await post(origin, lane.status, { schema: lane.statusSchema, signature }), signature);
   return Object.freeze({
     storage, bookKey, held,
     depsFor({ holding, province }) {
@@ -269,14 +327,14 @@ export function createLocalMarchSender({ allowed, open, identity, rulesetHash, s
             const gate = () => { const a = allowed(); if (!a?.ok) fail(a?.code ?? 'LocalMarchGate'); if (open() !== true) fail('LocalMarchClosed'); return a.relay; };
             const origin = gate();
             const i = identity(), w = signer();
-            check(object(i) && address(i.address) && address(i.programId) && address(i.seasonAddress) && i.cluster === 'localnet', 'LocalMarchIdentity');
+            check(object(i) && address(i.address) && address(i.programId) && address(i.seasonAddress) && i.cluster === lane.cluster, 'LocalMarchIdentity');
             check(!!w && w.destroyed === false && w.address === i.address, 'LocalMarchSigner');
             const hash = rulesetHash(); check(typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash), 'LocalMarchIdentity');
             const intent = localMarchIntentOf(req.fields, holding, province);
             check(held(intent.fields.host_id).length === 0, 'LocalMarchHeld');
-            const ctx = await post(origin, LOCAL_ACT_CONTEXT_PATH, { schema: LOCAL_ACT_CONTEXT_SCHEMA });
+            const ctx = await post(origin, lane.context, lane.contextBody(i.address));
             check(object(ctx) && ctx.wallet === i.address && object(ctx.blockhash) && address(ctx.blockhash.hash) && uintText(ctx.blockhash.last_valid_block_height), 'BadLocalMarchContext');
-            const message = localMarchMessageOf(intent, i, hash, ctx.blockhash.hash);
+            const message = localMarchMessageOf(intent, i, hash, ctx.blockhash.hash, lane.seasonId);
             check(gate() === origin && signer() === w && w.destroyed === false && identity() === i, 'LocalMarchChanged');
             const signed = await sign(w, i.address, message);
             check(gate() === origin && signer() === w && w.destroyed === false && identity() === i, 'LocalMarchChanged');
@@ -284,7 +342,7 @@ export function createLocalMarchSender({ allowed, open, identity, rulesetHash, s
             sig = signed.signature;
             // from here the transaction may reach the chain: ONE POST, and the signature is this march's for good
             attempted = true; origins.set(sig, origin);
-            const answer = await post(origin, LOCAL_MARCH_SUBMIT_PATH, { schema: LOCAL_MARCH_SUBMIT_SCHEMA, ...intent, transaction_b64: toBase64(signed.wire) });
+            const answer = await post(origin, lane.submit, { schema: lane.submitSchema, ...intent, transaction_b64: toBase64(signed.wire) });
             const binding = localMarchBinding(intent);
             check(object(answer) && ['submitted', 'unknown'].includes(answer.status) && answer.signature === sig && answer.name === 'Depart'
               && answer.ct_hash === binding.ct_hash && answer.seal_root === binding.seal_root, 'BadLocalMarchSubmitted');
@@ -293,33 +351,43 @@ export function createLocalMarchSender({ allowed, open, identity, rulesetHash, s
             const code = codeOf(e, 'LocalMarchFailed');
             if (!attempted) return no(code);
             if (e?.refused === true && LOCAL_MARCH_PRESEND_REFUSALS.includes(code)) { origins.delete(sig); return no(code); }
-            // sent, outcome unknown (no answer, an unbelievable answer, the runner's refusal of the send, a used message):
+            // the runner's definite "not taken" (its preflight failed): not sent — with the program's code, so the card
+            // can say why (NotResident, ArrivalBell…)
+            if (e?.refused === true && LOCAL_MARCH_REJECTED.includes(code)) {
+              origins.delete(sig);
+              const pc = e.detail?.program_code;
+              return { ...no(code), ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) };
+            }
+            // sent, outcome unknown (no answer, an unbelievable answer, the runner's refusal of the send — other than a
+            // definite rejection —, a used message):
             // kept by its signature and followed; never sent again
             return { ok: true, signature: sig, outcome: 'unknown', relayCode: code };
           }
         },
         async track(signature) {
-          const origin = origins.get(signature);
+          const origin = originOf(signature);
           if (!origin) return { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
           for (let n = 0; n < tries; n++) {
             let s = null;
             try { s = await readStatus(origin, signature); } catch { s = null; }
             if (s?.state === 'landed') return { ok: true, slot: s.slot };
             if (s?.state === 'failed') return { ok: false, state: 'failed', code: 'TransactionFailed', programCode: s.programCode };
+            if (s?.state === 'expired') return { ok: false, state: 'expired', code: 'LocalMarchExpired' };
             if (n + 1 < tries) await wait(every);
           }
           return { ok: false, state: 'unconfirmed', code: 'Unconfirmed' };
         },
       };
     },
-    /** ONE status read of a held march, through the relay it was sent through: `'landed'`, `'failed'` (the book lets it go) or `'unconfirmed'` (still held). Sends nothing. */
+    /** ONE status read of a held march, through the relay it was sent through: `'landed'`, `'failed'` or `'expired'` (the book lets it go), or `'unconfirmed'` (still held). Sends nothing. */
     async ask(signature) {
-      const origin = origins.get(signature);
+      const origin = originOf(signature);
       if (!origin || !read().some(e => e.signature === signature && e.state === 'sent')) return 'none';
       let s = null;
       try { s = await readStatus(origin, signature); } catch { s = null; }
       if (s?.state === 'landed') { patch(signature, { state: 'landed' }); return 'landed'; }
       if (s?.state === 'failed') { patch(signature, { state: 'failed', failure: 'TransactionFailed' }); return 'failed'; }
+      if (s?.state === 'expired') { patch(signature, { state: 'failed', failure: 'LocalMarchExpired' }); return 'expired'; }
       return 'unconfirmed';
     },
   });

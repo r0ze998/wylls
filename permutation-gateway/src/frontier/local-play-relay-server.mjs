@@ -8,10 +8,22 @@
 //     --cu-limit <n> --loaded-limit <n> [--preview-bin <abs path of frontier-original-expedition-preview>]
 //     [--resident-bin <abs path of frontier-experimental-expedition-prepare>]
 //     [--conquest-bin <abs path of the conquest prepare CLI>]   (refused at start while the dispatch kind is unpinned)
+//     [--resident-turns <abs dir>]   a RESIDENT's relay: one action per bell for its wallet's Citizen on every send
+//                                    route (local-play-turns.mjs; the launcher gives it to operator residents' relays)
+//     [--no-wide-orders]             (verify-pr163, needs --resident-turns) an EXTERNAL resident's relay in a wide world:
+//                                    none of the wide land's orders — the wide claim 0xD9 and a wide village's
+//                                    Train/Muster/Depart are refused (LocalActWideOrderRefused, before anything is read)
+//                                    and the expedition routes (depart, reveal, expedition preview, Return/Dissolve) are
+//                                    not served (404); /f/local-play/info, the six orders, FileTicket and the ordinary
+//                                    (legacy-disk) march stay as for the page. (external-wide-orders: the launcher no
+//                                    longer passes it — an external resident plays the wide land as an operator
+//                                    resident does, under the same one action per turn; kept as a relay option)
 //
-// Binds 127.0.0.1 only, answers loopback peers only, bodies ≤ 16 KiB of JSON.
+// Binds 127.0.0.1 only, answers loopback peers only (Host = this listener's own address, no Origin: no DNS
+// rebinding), bodies ≤ 16 KiB of JSON.
 // Holds no key. Prints one public line when listening.
 import http from 'node:http';
+import { selectLocalLane, COEXIST_LANE } from '../../../permutation-server/web/frontier/flocalplay-lane.mjs';
 import path from 'node:path';
 import { openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +35,7 @@ import { createLocalPlayConquest, ConquestPrepareError, CONQUEST_ROUTES } from '
 import { CONQUEST_ORDERS_ROUTE } from './local-play-conquest-orders.mjs';
 import { createLocalPlayAct, LocalActError, LOCAL_ACT_ROUTES } from './local-play-act.mjs';
 import { createLocalPlayMarch, LocalMarchError, LOCAL_MARCH_ROUTES } from './local-play-march.mjs';
+import { residentTurnsFromArgs } from './local-play-turns.mjs';
 
 export const MAX_BODY = 16 * 1024;
 
@@ -54,13 +67,16 @@ function readJson(req) {
  * closing the listener closes it. `resident` (local-play-resident.mjs): the return's two player-signed steps
  * (prepare, submit, status), likewise only when given and closed with the listener.
  */
-export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null, resident = null, conquest = null, act = null, march = null } = {}) {
+export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null, resident = null, conquest = null, act = null, march = null, depart = true } = {}) {
   if (port !== 0 && (!(port >= 41_000 && port <= 41_999) || port === LOCAL_PLAY_REFUSED_PORT)) throw new Error('listen port must be 41000-41999 and not 41970');
   const handlers = {
     [ROUTES.info]: async () => relay.info(),
-    [ROUTES.prepare]: async (body, signal) => relay.prepare(body, { signal }),
-    [ROUTES.submit]: async body => relay.submit(body),
-    [ROUTES.status]: async body => relay.status(body),
+    // (`depart: false` — verify-pr163, `--no-wide-orders`: the expedition's Depart is not served; info stays)
+    ...(depart !== false ? {
+      [ROUTES.prepare]: async (body, signal) => relay.prepare(body, { signal }),
+      [ROUTES.submit]: async body => relay.submit(body),
+      [ROUTES.status]: async body => relay.status(body),
+    } : {}),
     ...(reveal ? {
       [REVEAL_ROUTES.context]: async body => reveal.context(body),
       [REVEAL_ROUTES.submit]: async body => reveal.submit(body),
@@ -98,6 +114,14 @@ export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null
   const server = http.createServer(async (req, res) => {
     const peer = req.socket.remoteAddress;
     if (peer !== '127.0.0.1' && peer !== '::ffff:127.0.0.1') return json(res, 403, { error: 'loopback only', code: 'LocalPlayLoopbackOnly' });
+    // (security-audit 2026-11-22, DNS rebinding) A page whose name was re-pointed at 127.0.0.1 reaches this port
+    // with ITS OWN name in Host, and a browser always sends Origin on a cross-origin POST. Every legitimate caller —
+    // the world herald's /gw (Host: 127.0.0.1:PORT), the launcher's world proxy, Node clients — names this listener
+    // by address and sends no Origin. Anything else is refused before a route runs.
+    const own = server.address()?.port;
+    if (req.headers.origin !== undefined || ![`127.0.0.1:${own}`, `localhost:${own}`].includes(String(req.headers.host ?? '').toLowerCase())) {
+      return json(res, 403, { error: 'host or origin not allowed', code: 'LocalPlayHostNotAllowed' });
+    }
     const key = `${req.method} ${(req.url ?? '').split('?')[0]}`;
     const handle = handlers[key];
     if (!handle) return json(res, 404, { error: 'not found', code: 'NotFound' });
@@ -126,7 +150,7 @@ export function serveLocalPlayRelay(relay, port, { reveal = null, preview = null
 const FLAGS = { '--rpc': 'rpc', '--program': 'program', '--season': 'season', '--wallet': 'wallet', '--ruleset-hash': 'rulesetHash',
   '--prepare-bin': 'prepareBin', '--cu-limit': 'cuLimit', '--loaded-limit': 'loadedLimit', '--listen-port': 'port' };
 const OPTIONAL = { '--preview-bin': 'previewBin', '--resident-bin': 'residentBin', '--conquest-bin': 'conquestBin', '--conquest-capability': 'conquestCapability',
-  '--runner-instance': 'runnerInstance', '--economy': 'economy', '--march-trial': 'marchTrial' };
+  '--runner-instance': 'runnerInstance', '--economy': 'economy', '--march-trial': 'marchTrial', '--resident-turns': 'residentTurns' };
 /** `--march-trial local-march-trial-v1` (TEST-ONLY; needs `--economy`): the march capability answers `trial: true`. */
 export const MARCH_TRIAL_MODE = 'local-march-trial-v1';
 /**
@@ -176,9 +200,13 @@ export function readConquestCapability(file, read = readBounded) {
 }
 /** The command line: `--local-play` and each flag exactly once; `--preview-bin` and `--resident-bin` may each be left out (then that route is not served). */
 export function parseArgs(argv) {
-  const cfg = {}; let localPlay = false;
+  const cfg = {}; let localPlay = false, coexist = false, noWideOrders = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--local-play') { if (localPlay) throw new Error('--local-play twice'); localPlay = true; continue; }
+    // (verify-pr163: an external resident's relay in a wide world — no wide-land orders; see the header)
+    if (argv[i] === '--no-wide-orders') { if (noWideOrders) throw new Error('--no-wide-orders twice'); noWideOrders = true; continue; }
+    // (TEST-ONLY: the ②+⑨+⑩ coexist lane — the launcher's `--coexist`; the relay's ruleset pin is then RULESET_HASH_V4)
+    if (argv[i] === '--coexist') { if (coexist) throw new Error('--coexist twice'); coexist = true; continue; }
     const k = FLAGS[argv[i]] ?? OPTIONAL[argv[i]];
     if (!k || i + 1 >= argv.length || Object.hasOwn(cfg, k)) throw new Error(`bad argument ${argv[i]}`);
     cfg[k] = argv[++i];
@@ -199,8 +227,12 @@ export function parseArgs(argv) {
   const trialWord = cfg.marchTrial ?? null; delete cfg.marchTrial;   // (apart from the relay's closed configuration)
   if (trialWord !== null && trialWord !== MARCH_TRIAL_MODE) throw new Error(`--march-trial must be ${MARCH_TRIAL_MODE}`);
   if (trialWord !== null && economyWord === null) throw new Error('--march-trial needs --economy');
+  const residentTurns = cfg.residentTurns ?? null; delete cfg.residentTurns;   // (apart from the relay's closed configuration)
+  if (residentTurns !== null && (!path.isAbsolute(residentTurns) || residentTurns.includes('\0'))) throw new Error('--resident-turns must be an absolute path');
+  if (noWideOrders && residentTurns === null) throw new Error('--no-wide-orders needs --resident-turns (a resident\'s relay)');
+  if (noWideOrders && conquestBin !== null) throw new Error('--no-wide-orders is not accepted with --conquest-bin');
   if (String(port) !== String(Number.parseInt(port, 10))) throw new Error('--listen-port');
-  return { port, cfg: { localPlay, ...cfg }, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy: economyWord !== null, marchTrial: trialWord !== null };
+  return { port, cfg: { localPlay, ...cfg }, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy: economyWord !== null, marchTrial: trialWord !== null, ...(residentTurns === null ? {} : { residentTurns }), ...(coexist ? { coexist: true } : {}), ...(noWideOrders ? { noWideOrders: true } : {}) };
 }
 
 /**
@@ -208,20 +240,20 @@ export function parseArgs(argv) {
  * otherwise `createLocalPlayAct` over the relay's own configuration, with the one runner instance when there is one.
  * `create` is for tests.
  */
-export function actFromArgs({ cfg, economy = false, runnerInstance = null }, { create = createLocalPlayAct } = {}) {
+export function actFromArgs({ cfg, economy = false, runnerInstance = null, turns = null, noWideOrders = false }, { create = createLocalPlayAct } = {}) {
   if (economy !== true) return null;
-  return create(runnerInstance === null ? { cfg } : { cfg, runnerInstance });
+  return create({ cfg, ...(runnerInstance === null ? {} : { runnerInstance }), ...(turns === null ? {} : { turns }), ...(noWideOrders === true ? { noWideOrders: true } : {}) });
 }
 
 /**
  * The ordinary march's routes of a start: ONLY with `--economy page-signed-v1`, `--march-trial local-march-trial-v1` and
  * `--runner-instance`; never otherwise (default closed). `create` is for tests.
  */
-export function marchFromArgs({ cfg, economy = false, runnerInstance = null, marchTrial = false }, { create = createLocalPlayMarch } = {}) {
+export function marchFromArgs({ cfg, economy = false, runnerInstance = null, marchTrial = false, turns = null }, { create = createLocalPlayMarch } = {}) {
   // DEFAULT CLOSED: the economy flag alone serves no march. Only the test-only trial word, with the economy routes and
   // a pinned runner instance, builds it (createLocalPlayMarch refuses anything less as well).
   if (economy !== true || marchTrial !== true || runnerInstance === null) return null;
-  return create({ cfg, runnerInstance, trial: true });
+  return create({ cfg, runnerInstance, trial: true, ...(turns === null ? {} : { turns }) });
 }
 
 /**
@@ -234,14 +266,14 @@ export function marchFromArgs({ cfg, economy = false, runnerInstance = null, mar
  * proves nothing by itself; that it is this start's is the launcher's responsibility. The relay only refuses one
  * that does not name its own program, Season and runner, and then serves nothing but that capability's city.
  */
-export function conquestFromArgs({ cfg, conquestBin, conquestCapability, runnerInstance = null }, { read = readBounded, create = createLocalPlayConquest } = {}) {
+export function conquestFromArgs({ cfg, conquestBin, conquestCapability, runnerInstance = null, turns = null }, { read = readBounded, create = createLocalPlayConquest } = {}) {
   if (conquestBin === null || conquestBin === undefined) {
     if (conquestCapability !== null && conquestCapability !== undefined) throw new Error('--conquest-capability needs --conquest-bin');
     return null;
   }
   const capability = conquestCapability === null || conquestCapability === undefined ? null : readConquestCapability(conquestCapability, read);
   // (the runner instance is handed on only when one was given: the call is the same as before for a runner that states none)
-  return create(runnerInstance === null ? { cfg, conquestBin, capability } : { cfg, conquestBin, capability, runnerInstance });
+  return create({ cfg, conquestBin, capability, ...(runnerInstance === null ? {} : { runnerInstance }), ...(turns === null ? {} : { turns }) });
 }
 
 /**
@@ -249,26 +281,31 @@ export function conquestFromArgs({ cfg, conquestBin, conquestCapability, runnerI
  * was given, and the conquest routes (`conquestFromArgs`). The ONE runner instance of the command line, when there is
  * one, goes to all three alike — they send to the same runner. `make` is for tests.
  */
-export function relaysFromArgs({ cfg, residentBin = null, conquestBin = null, conquestCapability = null, runnerInstance = null },
+export function relaysFromArgs({ cfg, residentBin = null, conquestBin = null, conquestCapability = null, runnerInstance = null, turns = null },
   { relay = createLocalPlayRelay, resident = createLocalPlayResident, conquest = conquestFromArgs } = {}) {
-  const pinned = runnerInstance === null ? {} : { runnerInstance };
+  const pinned = { ...(runnerInstance === null ? {} : { runnerInstance }), ...(turns === null ? {} : { turns }) };
   return { relay: relay({ cfg, ...pinned }), resident: residentBin === null ? null : resident({ cfg, residentBin, ...pinned }),
-    conquest: conquest({ cfg, conquestBin, conquestCapability, runnerInstance }) };
+    conquest: conquest({ cfg, conquestBin, conquestCapability, runnerInstance, ...(turns === null ? {} : { turns }) }) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    const { port, cfg, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy, marchTrial } = parseArgs(process.argv.slice(2));
+    const { port, cfg, previewBin, residentBin, conquestBin, conquestCapability, runnerInstance, economy, marchTrial, residentTurns, coexist, noWideOrders = false } = parseArgs(process.argv.slice(2));
+    // (TEST-ONLY coexist lane: selected before anything is built, so every pin of this process follows it)
+    if (coexist === true) selectLocalLane(COEXIST_LANE);
+    // (a resident's relay: one action per bell on every send route — the same lease for all of them)
+    const turns = residentTurnsFromArgs(residentTurns);
     // (the three relays that SEND: depart, resident, conquest — with the one runner instance when the command line
     //  gives one. The conquest routes throw while an opening condition is not established: asking does not open them)
-    const { relay, resident, conquest } = relaysFromArgs({ cfg, residentBin, conquestBin, conquestCapability, runnerInstance });
+    // (`--no-wide-orders`, verify-pr163: no Return/Dissolve relay, no Reveal, no expedition preview, no Depart route)
+    const { relay, resident, conquest } = relaysFromArgs({ cfg, residentBin: noWideOrders ? null : residentBin, conquestBin, conquestCapability, runnerInstance, turns });
     // (the Reveal routes over the same pins: the same wallet, program, Season and loopback runner)
-    const reveal = createLocalPlayReveal({ cfg });
-    const preview = previewBin === null ? null : createLocalPlayPreview({ cfg, previewBin });
+    const reveal = noWideOrders ? null : createLocalPlayReveal({ cfg });
+    const preview = previewBin === null || noWideOrders ? null : createLocalPlayPreview({ cfg, previewBin });
     // (the page-signed economy commands: only when the command line asks for them in words)
-    const act = actFromArgs({ cfg, economy, runnerInstance });
-    const march = marchFromArgs({ cfg, economy, runnerInstance, marchTrial });
-    const s = await serveLocalPlayRelay(relay, port, { reveal, preview, resident, conquest, act, march });
+    const act = actFromArgs({ cfg, economy, runnerInstance, turns, noWideOrders });
+    const march = marchFromArgs({ cfg, economy, runnerInstance, marchTrial, turns });
+    const s = await serveLocalPlayRelay(relay, port, { reveal, preview, resident, conquest, act, march, depart: !noWideOrders });
     console.log(JSON.stringify({ schema: 'frontier-local-play-relay-v1', listen: `127.0.0.1:${s.port}`, ...relay.info() }));
     const stop = () => s.close().then(() => process.exit(0));
     process.on('SIGINT', stop); process.on('SIGTERM', stop);

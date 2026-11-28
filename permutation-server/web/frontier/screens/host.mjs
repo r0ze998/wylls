@@ -9,13 +9,14 @@ import { activeHolding } from '../fstate.mjs';
 import { html, raw } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { unitCount, errorText } from '../fi18n.mjs';
-import { hostsIn, UNIT_ORDER, SCOUT, actionBlocks, ticketTimes } from '../fland.mjs';
+import { hostsIn, hostOfHolding, UNIT_ORDER, SCOUT, SETTLER, actionBlocks, ticketTimes } from '../fland.mjs';
+import { hostParts } from '../faddr.mjs';
 import { countdown } from '../clock.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
 import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { icon } from '../hud/icons.mjs';
-import { provinceName } from '../hud/place.mjs';
+import { provinceName, tileWhat } from '../hud/place.mjs';
 import { cardHead, stamp, bar } from './parts.mjs';
 
 /** Every host of the viewer's first holding in the provinces the page holds (home and destinations). */
@@ -117,6 +118,35 @@ function hostsAround(FS, h) {
   return html`${of}${unknown}${unread}${other}`;
 }
 
+/**
+ * (B10, loop-play2 2026-11-18) The viewer's marches whose host this list does not show: `[{id, dest, arrive}]`, one per
+ * host. A host on the march stands in no province record the page holds until its arrival is read (round 43), and
+ * from its arrival turn until the seal is opened it was simply missing from a list that showed the other hosts. Only
+ * the marches of the village this list is for (a host id that names another village is left out; one that cannot be
+ * read is kept: the page's march list is the village's own).
+ */
+export function awayHosts(FS, rows = hostRows(FS)) {
+  const h = activeHolding(FS), shown = new Set(rows.map(r => String(r.id))), out = [];
+  for (const m of FS.marches ?? []) {
+    const id = String(m?.entry?.host ?? m?.transit?.hostId ?? '');
+    if (!id || shown.has(id) || out.some(x => x.id === id)) continue;
+    if (h && hostParts(id) && !hostOfHolding(id, h)) continue;
+    const arrive = m.entry?.arriveBell ?? m.transit?.arriveBell;
+    out.push({ id, dest: m.dest ?? null, arrive: Number.isInteger(arrive) ? arrive : null });
+  }
+  return out;
+}
+/** The lines under the list for the hosts it does not show because they are on the march (B10). */
+function awayLines(FS, away) {
+  if (!away.length) return '';
+  const bell = FS.nowBell ?? 0;
+  const where = d => (d && Number.isInteger(d.p) && Number.isInteger(d.q) ? (Number.isInteger(d.tile) ? tileWhat(FS, d.p, d.q, d.tile).name : null) ?? provinceName(FS, d.p, d.q) : null);
+  return html`<div class="vcard hosts-away" role="status" data-hosts-away="${away.length}">
+    <p>${L`ほかに ${fmtNum(away.length)} の軍勢が進軍に出ています。到着が読めるまで、この一覧には出ません。到着と結果は「進軍」で確かめられます。`}</p>
+    <ul class="list">${away.map(x => { const w = where(x.dest); return html`<li data-away-host="${x.id}">${w ? L`${w}への進軍` : L`進軍中の軍勢`} <span class="muted">${x.arrive === null ? L`進軍中` : bell >= x.arrive ? L`到着しました（ターン ${fmtNum(x.arrive)}）。結果は「進軍」で確かめられます` : L`ターン ${fmtNum(x.arrive)} に到着の予定`}</span></li>`; })}</ul>
+    <div class="actions"><button type="button" class="btn small" data-act="tab" data-tab="marches">${L`進軍を開く`}</button></div></div>`;
+}
+
 /** The locked host's line (I-44). */
 export const lockedText = () => L`進軍の結果を受け取るまで、この軍勢は出発・解散・探索ができません（ふつうは自動で受け取ります）。`;
 
@@ -133,6 +163,24 @@ export function hostState(r, nowBell) {
   return { id: 'ready', text: L`出陣できる`, tone: 'ok' };
 }
 
+/** The viewer's expeditions into the wide land (TEST-ONLY wide local play, fix-wide-breaks BREAK-1): away, or standing there. */
+function wideLines(FS) {
+  const xs = (FS.marches ?? []).filter(m => m.expedition && (m.expedition.stage !== 'settled' || m.expedition.fate === 'stays'));
+  if (!xs.length) return '';
+  return html`<ul class="list wide-hosts">${xs.map(m => { const x = m.expedition, at = `${x.dest.p},${x.dest.q}`;
+    return html`<li data-host-wide="${at}">${x.stage === 'settled' ? L`広い土地の州 ${at} に軍勢が留まっています` : L`広い土地の州 ${at} へ遠征中の軍勢がいます`}${Number.isInteger(x.troopsAfter) && x.stage === 'settled' ? L`（兵 ${Math.floor(x.troopsAfter / 1000)}）` : ''}</li>`; })}</ul>`;
+}
+
+/** B18: the troops a village holds outside any host: `{reserveN}` (not Settlers) and `{garrisonN}` (its own site's garrison, when its province is read). */
+export function troopsAtHome(FS, h) {
+  if (!h) return { reserveN: 0, garrisonN: 0 };
+  const reserveN = (Array.isArray(h.reserve) ? h.reserve : []).reduce((a, n, unit) => a + (unit === SETTLER ? 0 : Math.max(0, Number(n) || 0)), 0);
+  const m = FS.provinces?.get?.(`${h.p},${h.q}`)?.province?.siteMirror?.[h.site];
+  let g = 0;
+  try { g = Number(BigInt(m?.garrison ?? 0) / 1000n); } catch { g = 0; } // the mirror holds milli-troops
+  return { reserveN, garrisonN: Number.isFinite(g) && g > 0 ? g : 0 };
+}
+
 export function render(FS) {
   const rows = hostRows(FS);
   const h = activeHolding(FS);
@@ -147,12 +195,30 @@ export function render(FS) {
   }
   // (round 43, seen in live33: a host on the march is in no province record the page holds until its arrival is read;
   // "no host, train some" was said then. The viewer's own marches say otherwise: the host is away, see Marches)
+  // (TEST-ONLY wide local play, fix-wide-breaks BREAK-1: a host that went on an expedition into the wide land stands
+  //  in a wide province the legacy reads do not hold; its own expedition record says where. Only settled expeditions
+  //  and nothing else in the list: the host is not "on the march" — it stands there, or it was lost)
+  const wideDone = (FS.marches ?? []).length > 0 && (FS.marches ?? []).every(m => m.expedition?.stage === 'settled');
+  if (!rows.length && wideDone) {
+    const standing = FS.marches.filter(m => m.expedition.fate === 'stays');
+    return html`<section class="vcard" aria-labelledby="hosts-title">${cardHead({ id: 'hosts-title', ic: 'sword', title: L`軍勢` })}
+      ${standing.length ? wideLines(FS) : html`<p>${L`広い土地への遠征は終わりました。結果は「進軍」で確かめられます。`}</p>`}
+      <div class="actions"><button type="button" class="btn" data-act="tab" data-tab="marches">${L`進軍を開く`}</button></div></section>${around}`;
+  }
   if (!rows.length && (FS.marches ?? []).length) {
     return html`<section class="vcard" aria-labelledby="hosts-title">${cardHead({ id: 'hosts-title', ic: 'sword', title: L`軍勢` })}
       <p role="status">${L`あなたの軍勢は進軍に出ています。到着と結果は「進軍」で確かめられます。`}</p>
       <div class="actions"><button type="button" class="btn primary" data-act="tab" data-tab="marches">${L`進軍を開く`}</button></div></section>${around}`;
   }
   if (!rows.length) {
+    // B18 (loop-play3): "no hosts, train some" is not said over a village that holds troops (after a capture the
+    // host's rest is back in the reserve: K-19)
+    const { reserveN, garrisonN } = troopsAtHome(FS, h);
+    if (placesKnown && !unreadPlaces && (reserveN > 0 || garrisonN > 0)) {
+      return html`<section class="vcard" aria-labelledby="hosts-title">${cardHead({ id: 'hosts-title', ic: 'sword', title: L`軍勢` })}
+        <p role="status" data-hosts="home">${reserveN > 0 ? L`いま軍勢はいませんが、村の控えに兵が ${fmtNum(reserveN)} 人います。村で軍勢に編成できます。` : L`いま軍勢はいませんが、村の守備隊に兵が ${fmtNum(garrisonN)} 人います。軍勢を作るには、村で兵を訓練して編成してください。`}</p>
+        ${h ? html`<div class="actions"><button type="button" class="btn primary" data-act="tab" data-tab="holding">${L`村を開く`}</button></div>` : ''}</section>${around}`;
+    }
     return html`<section class="vcard" aria-labelledby="hosts-title">${cardHead({ id: 'hosts-title', ic: 'sword', title: L`軍勢` })}
       <p${unreadPlaces || !placesKnown ? html` role="status" data-hosts="${placesKnown ? 'unread' : 'unknown'}"` : ''}>${!placesKnown ? L`いま読めている州には、この村の軍勢は出ていません。軍勢がどの州にいるかの一覧をまだ読めていないので、軍勢がいない、という意味ではありません。`
         : unreadPlaces ? L`いま読めている州には、この村の軍勢はいません。読めていない州があるので、軍勢がいない、という意味ではありません。` : L`軍勢はいません。村で兵を訓練し、軍勢を編成してください。`}</p>
@@ -205,6 +271,6 @@ export function render(FS) {
       ${ways}${draft}
       ${r.inTransit ? html`<p class="locked-note" role="note">${lockedText()}</p>` : blocks.length ? html`<p class="blocked">${blocks.map(errorText).join(' / ')}${blocks.includes('NotResident') && !FS.localPlay ? html` <button type="button" class="btn small" data-act="nudge" data-p="${r.p}" data-q="${r.q}" ${raw(locked ? 'disabled' : '')}>${L`追いつかせる`}</button>` : ''}</p>` : ''}
     </li>`;
-  })}</ul>
+  })}</ul>${awayLines(FS, awayHosts(FS, rows))}${wideLines(FS)}
   <p class="foot-note">${L`出発には行き先にかかわらず体力 ${DEPART_STAMINA} を使います（道のりは封の中にあるため）。`}</p></section>${around}`;
 }

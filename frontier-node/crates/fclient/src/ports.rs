@@ -118,7 +118,7 @@ pub struct FeedScan {
 }
 
 /// One transaction of the program, failed ones included, in slot order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TxRecord {
     /// Feed sequence (1, 2, …).
     pub seq: u64,
@@ -126,7 +126,9 @@ pub struct TxRecord {
     pub signature: Signature,
     /// Clock `unix_timestamp` of the slot (game time on localnet).
     pub block_time: i64,
-    /// Legacy wire bytes.
+    /// Wire bytes as the cluster served them: legacy, v0 or v1
+    /// (`crate::vtx::decode` reads all three; `crate::tx::from_wire`
+    /// legacy only).
     pub tx: Vec<u8>,
     pub logs: Vec<String>,
     pub err: Option<String>,
@@ -136,6 +138,9 @@ pub struct TxRecord {
     /// Post-transaction bytes of the accounts it wrote (localnet only;
     /// empty from a public RPC).
     pub post: Vec<(Address, Option<Account>)>,
+    /// herald-v0v1-decode: the addresses a v0 transaction's lookups
+    /// resolved to (`meta.loadedAddresses`; empty for legacy and v1).
+    pub loaded: crate::vtx::LoadedAddresses,
 }
 
 /// A drand round.
@@ -216,6 +221,35 @@ pub trait ChainPort: Send + Sync {
         &self,
         sigs: &[Signature],
     ) -> impl Future<Output = PortResult<Vec<Option<Status>>>> + Send;
+    /// [`ChainPort::statuses`] plus, per signature, whether this call's
+    /// transaction-history search (`searchTransactionHistory`) answered
+    /// `null` for it: `true` is evidence that the ledger holds no such
+    /// transaction; `false` means found, not yet finalized, or not searched
+    /// (a status-cache `null` alone proves nothing for an old signature).
+    /// verify-pr282: the keeper settles an expired version as never landed
+    /// only on that evidence. Default: no evidence.
+    fn statuses_absent(
+        &self,
+        sigs: &[Signature],
+    ) -> impl Future<Output = PortResult<(Vec<Option<Status>>, Vec<bool>)>> + Send {
+        async move {
+            let s = self.statuses(sigs).await?;
+            let n = s.len();
+            Ok((s, vec![false; n]))
+        }
+    }
+    /// [`ChainPort::statuses_absent`] whose capped history search (if the
+    /// port has one) asks for the signatures flagged in `first` before any
+    /// other; `first` may be shorter than `sigs` (unflagged). Default: the
+    /// plain read (fix-keeper-care).
+    fn statuses_absent_first(
+        &self,
+        sigs: &[Signature],
+        first: &[bool],
+    ) -> impl Future<Output = PortResult<(Vec<Option<Status>>, Vec<bool>)>> + Send {
+        let _ = first;
+        self.statuses_absent(sigs)
+    }
     /// Program transactions (incl. failed) after `after`, in slot order.
     fn feed(&self, after: Cursor) -> impl Future<Output = PortResult<Vec<TxRecord>>> + Send;
     /// [`ChainPort::feed`] and, from the same read, how far the source's

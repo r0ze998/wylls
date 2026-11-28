@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPROVAL_FLAG, checkSo, deployCost, MAX_PERMITTED_DATA_LENGTH, maxLenFor, profileProblems, run, sol } from '../plan.mjs';
+import { APPROVAL_FLAG, checkSo, deployCost, MAX_PERMITTED_DATA_LENGTH, maxLenFor, profileProblems, rentExempt, run, seasonCost, sol } from '../plan.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = f => readFileSync(path.join(REPO, f), 'utf8');
@@ -55,8 +55,9 @@ test('the playable profile is valid, devnet-only and names its own build, marker
   assert.equal(p.program.so, 'permutation-frontier/target/deploy-devnet-playable-sbf/permutation_frontier.so');
   assert.deepEqual(p.program.requiredMarkers, [MARKER]);
   assert.equal(p.program.programVersion, '0x4804');
-  assert.match(p.programId, /SET-BY-R0ZE/);
-  assert.match(p.upgradeAuthority, /SET-BY-R0ZE/);
+  // filled by devnet-deploy-1 (2026-11-23): the public keys of the devnet program and its upgrade authority
+  assert.equal(p.programId, 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr');
+  assert.equal(p.upgradeAuthority, '7sVNs9v5E3Euv5A2aeZEwmzABwc6zhDHskzqo8jz9CbA');
   assert.notEqual(p.programId, s1().programId, 'a different program from the S1 one');
   assert.ok(!/"secret|"private/i.test(read(PLAYABLE_PATH)));
 });
@@ -125,7 +126,7 @@ test('dry run with --profile playable refuses an S1 or localnet artefact (exit 3
 });
 
 test('the send gate stays closed with placeholders even with every flag', () => {
-  const a = fakeIo();
+  const a = fakeIo({ prof: { ...playable(), programId: '<SET-BY-R0ZE: program>', upgradeAuthority: '<SET-BY-R0ZE: authority>' } });
   const so = fakeSo();
   const r = run(['--profile', PROFILE_FILE, APPROVAL_FLAG, '--keypair', '/k/a.json', '--program-keypair', '/k/b.json', '--upgrade-authority', '/k/c.json', '--approved-sha256', checkSo(so, playable()).sha256], a.io);
   assert.equal(r, 0);
@@ -146,4 +147,103 @@ test('deploy cost of a playable-sized .so follows the formula (numbers in the re
   const c = deployCost({ soLen, maxLen, rate: 6960, lamportsPerSignature: 5000, writeChunkBytes: 850, signaturesPerWrite: 2 });
   assert.equal(c.programdata, (128n + 45n + BigInt(maxLen)) * 6960n);
   assert.equal(sol(c.kept), '31.7889');
+});
+
+// D-1 (verifier-wide-instrs) / devnet-preset-wide: the playable season must be able to reach the wide land
+// (ring 129, which needs the legacy ring 128 seeded). The profile's season block follows the preset frontier-abi
+// generates (vectors/v2/presets.json), and its province fund covers the rim's and ring 129's balance checks.
+test('drift guard: the playable season is S1_DEVNET_WIDE_CONTINUOUS as generated, and its funds reach ring 129', () => {
+  const season = playable().season;
+  assert.equal(season.preset, 'S1_DEVNET_WIDE_CONTINUOUS');
+  assert.equal(playable().operator.seasonId, 2, 'season 1 was announced with the 7-day preset');
+  const v = JSON.parse(read('frontier-abi/vectors/v2/presets.json'));
+  const p = v.presets_s1.find(x => x.name === season.preset);
+  assert.ok(p && p.valid, 'the preset is generated and valid');
+  // devnet-continuous-1: the 7-day preset with no end, nothing else changed
+  const finite = v.presets_s1.find(x => x.name === 'S1_DEVNET_WIDE_7D').fields;
+  assert.equal(p.fields.conquest.continuous, 1);
+  assert.equal(p.fields.base.end_bell, 4294967295);
+  assert.equal(p.fields.base.join_close_bell, 4294967295);
+  assert.deepEqual(
+    { ...p.fields.base, end_bell: finite.base.end_bell, join_close_bell: finite.base.join_close_bell },
+    finite.base,
+  );
+  assert.deepEqual({ ...p.fields.conquest, continuous: finite.conquest.continuous }, finite.conquest);
+  const { base, conquest } = p.fields;
+  assert.equal(season.rMax, base.r_max);
+  assert.equal(season.rMaxCeiling, conquest.r_max_ceiling);
+  assert.equal(season.rMaxCeiling, 128, 'the legacy rim');
+  assert.equal(season.wideFirstRing, season.rMaxCeiling + 1);
+  assert.equal(season.regions, base.regions);
+  assert.equal(String(season.lamports.pfundInitial), base.pfund_initial);
+  assert.equal(String(season.lamports.dpoolInitial), base.dpool_initial);
+  assert.equal(base.theta_early_bps, 1);
+  assert.equal(base.theta_late_bps, 1);
+  // the localnet presets are unchanged
+  const local = v.presets_s1.find(x => x.name === 'S1_LOCAL_7D').fields;
+  assert.equal(local.conquest.r_max_ceiling, 0);
+  assert.equal(local.base.pfund_initial, '21000000000');
+  assert.equal(s1().season.preset, 'S1_LOCAL_7D', 'the S1 profile keeps its preset');
+  // every legacy ring 0..=128 gets a RingSeed
+  assert.equal(season.accounts.find(a => a.name.startsWith('RingSeed')).count, season.rMaxCeiling + 1);
+  // balance checks per wedge fund (OpenRing d = 128: d x rent(4,736); WideRequestRingSeed 129: 129 x rent(4,864))
+  const share = BigInt(base.pfund_initial) / 6n;
+  for (const rate of [5080, 6960]) {
+    const free = share - rentExempt(128, rate);
+    const rim = 128n * rentExempt(4736, rate), wide = 129n * rentExempt(4864, rate);
+    assert.ok(free > wide && wide > rim, `rate ${rate}`);
+  }
+  assert.equal(sol(128n * rentExempt(4736, 5080)), '3.1627');
+  assert.equal(sol(129n * rentExempt(4864, 5080)), '3.2713');
+  // D-verify-pr125-3: the model counts exactly the wide ring seeds keeper A requests (rings 129..128 + wide_rings),
+  // not four (was 98.2163 with rings 129..132)
+  const wideSeeds = season.accounts.filter(a => a.name.startsWith('Wide ring seed'));
+  assert.equal(wideSeeds.length, 1);
+  assert.equal(wideSeeds[0].count, playable().services.keeperA.ringsDuty.wide_rings);
+  assert.equal(wideSeeds[0].bytes, 192);
+  assert.equal(sol(seasonCost(season, 5080).total), '98.2147');
+  assert.equal(sol(seasonCost(season, 6960).total), '106.2416');
+  // the rings keeper grows the map to the rim, without opening every province
+  assert.deepEqual(
+    (({ extend, extend_max_ring, lazy_provinces }) => ({ extend, extend_max_ring, lazy_provinces }))(playable().services.keeperA.ringsDuty),
+    { extend: true, extend_max_ring: season.rMaxCeiling, lazy_provinces: true });
+  // Q-W1 (owner 2026-11-20): rim first villages — keeper A opens the rim's provinces (rim_per_wedge) and settles
+  // the rim FileTickets (role tickets); the preset's Hamlet anchors a wide claim (outpost_tier_min 0), the S1 one keeps Town
+  assert.equal(playable().services.keeperA.ringsDuty.rim_per_wedge, 6);
+  // devnet-open-province (D-devnet-rim-homes-2): keeper A opens the provinces within outpost_range (3) of the settled
+  // land, so a second village (FileOutpost: ring > 3, within 3 of the home, its Province present) can be founded
+  assert.equal(playable().services.keeperA.ringsDuty.provinces_reach, 3);
+  assert.match(playable().services.keeperA.ringsDuty.provincesWhy, /FileOutpost/);
+  assert.ok(playable().services.keeperA.roles.includes('tickets') && playable().services.keeperA.roles.includes('beacon'));
+  // P6 / P7: keeper A opens the wide rings 129-131 with the rim's own n (every rim village within outpost_range of a
+  // ring-129 province) and settles / finalizes the wide claims (role wide-tickets, a playable-lane keeper build)
+  const rd = playable().services.keeperA.ringsDuty;
+  assert.equal(rd.wide_rings, 3);
+  assert.equal(rd.wide_per_wedge, rd.rim_per_wedge);
+  assert.ok(playable().services.keeperA.roles.includes('wide-tickets'));
+  // devnet-page-war: keeper A also plays the legacy war of the page's sealed marches (the S1 playtest keeper A's play
+  // roles, keeper/src/play.rs): reveal, settle the departure and the transit, gather, resolve and skip the bells, close
+  for (const r of ['reveal', 'settle-departure', 'gather', 'resolve', 'skip', 'settle', 'close', 'claims']) assert.ok(playable().services.keeperA.roles.includes(r), r);
+  // devnet-expedition-keeper (P13 + P10): keeper A sends every step of a rim -> wide expedition after the Depart
+  // (role expeditions, a playable-lane keeper build; it needs beacon, gather and resolve)
+  assert.ok(playable().services.keeperA.roles.includes('expeditions'));
+  assert.match(playable().services.keeperA.rolesWhy, /expeditions \(devnet-expedition-keeper/);
+  // devnet-p15-p9 (P9): keeper A keeps every known wide province resolved (role wide-resolve, a playable-lane keeper
+  // build; it needs beacon), so a wide village's WideMuster stays resident on later bells
+  assert.ok(playable().services.keeperA.roles.includes('wide-resolve'));
+  assert.match(playable().services.keeperA.rolesWhy, /wide-resolve \(devnet-p15-p9/);
+  for (const rate of [5080, 6960]) {
+    // after the genesis rings (≤ 7 provinces a wedge, the Concord's included), the rim (≤ 8) and wide rings 129-130
+    // (6 each), every fund still clears ring 131's balance check
+    const share = season.lamports.pfundInitial / 6;
+    const spent = 15n * rentExempt(4736, rate) + BigInt(2 * rd.wide_per_wedge) * rentExempt(4864, rate);
+    const left = BigInt(share) - rentExempt(128, rate) - spent;
+    assert.ok(left > BigInt(128 + rd.wide_rings) * rentExempt(4864, rate), `rate ${rate}`);
+  }
+  assert.equal(sol(rentExempt(192, 5080)), '0.0016');
+  assert.equal(sol(108n * rentExempt(4864, 5080)), '2.7388');
+  assert.equal(sol(108n * rentExempt(4864, 6960)), '3.7523');
+  assert.equal(conquest.outpost_tier_min, 0);
+  assert.equal(local.conquest.outpost_tier_min, 1);
+  assert.equal(sol(seasonCost(season, 6960).total), '106.2416'); // (106.2438 while the model counted four wide ring seeds)
 });

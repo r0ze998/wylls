@@ -18,7 +18,9 @@ import { setLang, lang, EN } from '../../permutation-server/web/lang.mjs';
 const SEASON_ID = '11', ADDRS = seasonAddresses(LP.LOCAL_PLAY_PROGRAM, SEASON_ID);
 const CFG = { origin: 'http://127.0.0.1:41920', herald: 'http://127.0.0.1:41920', relay: 'http://127.0.0.1:41920/gw', dev: true, mode: 'play' };
 const loc = href => { const u = new URL(href); return { href, hostname: u.hostname, origin: u.origin }; };
-const launcherLoc = () => loc('http://127.0.0.1:41920/frontier/frontier/index.html?localPlay=1&launcher=1&devWallet=off');
+// (D-verify-pr57-1: the address the launcher prints carries its owner proof in the fragment; its redirects keep it)
+const PROOF = 'Zm9yLXRlc3RzLW9ubHktbm90LWEtcmVhbC1wcm9vZi0';
+const launcherLoc = (fragment = `#owner=${PROOF}`) => loc(`http://127.0.0.1:41920/frontier/frontier/index.html?localPlay=1&launcher=1&devWallet=off${fragment}`);
 const ME = 'BbPGAbHDvV5U43zQ5E8FmSnEzZ7r2vwWAZWTNAPTTSUT', W1 = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn', W2 = 'B7yQBg4KBnypKx7TQRSaZFDD17hfhry5JN51dmz88rX3', W3 = '11111111111111111111111111111111';
 const T0 = 1_800_000_000_000;
 
@@ -77,13 +79,14 @@ test('launcher mode says what it is before anything is pressed: a memory-only ke
   await made(gate);
   assert.deepEqual(make.made.map(m => m.options), [{ cluster: 'localnet', hostname: '127.0.0.1', localPlay: true }], 'one wallet, made for local play on this host');
   assert.equal(make.made[0].wallet.announced, 1);
+  assert.equal(doc.focused, doc.byId('local-play-connect'), 'the panel is a modal dialog: once it can be used the keyboard is on its start key, not on the page behind it');
   assert.equal(doc.byId('local-play-title').textContent, '新しい世界で遊ぶ'); assert.equal(doc.byId('local-play-connect').textContent, '新しい世界を開始');
   assert.equal(doc.byId('local-play-address').textContent, ME, 'the PUBLIC address is what the panel shows');
   const points = doc.byClass('local-play-note').filter(doc.shown);
   assert.equal(points.length, 4, 'four short points'); assert.ok(points.every(e => e.tag === 'li' && e.parent.tag === 'ul'));
   assert.ok(points.some(e => /再読み込み/.test(e.textContent) && /続けられません/.test(e.textContent)));
   const said = points.map(e => e.textContent).join('\n');
-  for (const part of [/鍵は保存されない/, /再読み込み・ページを閉じると今の世界は続けられません/, /新しい世界から始めてください/, /通常速度では1ターン10分/, /同時に2つまで/, /既定は開始から2時間/, /自動的に終わり/, /進行は保存されません/, /勝手には止めません/]) assert.match(said, part);
+  for (const part of [/鍵は保存されない/, /再読み込み・ページを閉じると今の世界は続けられません/, /新しい世界から始めてください/, /通常速度では1ターン10分/, /同時に2つまで/, /自動的に終わり/, /進行は保存されません/, /勝手には止めません/]) assert.match(said, part);
   assert.equal(doc.byId('local-play-herald').hidden, true, 'no herald to name: the launcher answers where the world is');
   assert.equal(doc.byId('local-play-worlds').hidden, true); assert.equal(doc.byId('local-play-worlds-label').hidden, true); assert.deepEqual(rowsOf(doc), []);
   assert.match(doc.byId('local-play-status').textContent, /「新しい世界を開始」を押すと準備します/);
@@ -158,7 +161,7 @@ test('at the launcher\'s limit the refusal lists its worlds; ending one is the p
   assert.equal(stops(calls).length, 1);
   const [url, options] = stops(calls)[0];
   assert.equal(url, 'http://127.0.0.1:41920/local-play/stop', 'the page\'s own origin'); assert.equal(options.method, 'POST'); assert.equal(options.credentials, 'omit'); assert.equal(options.redirect, 'error'); assert.deepEqual(options.headers, { 'Content-Type': 'application/json' });
-  assert.deepEqual(JSON.parse(options.body), { wallet: W1 }, 'the public address of the chosen world, nothing else');
+  assert.deepEqual(JSON.parse(options.body), { wallet: W1, owner: PROOF }, 'the public address of the chosen world and the launcher\'s owner proof from the fragment, nothing else');
   // while it ends: said so, and no key does anything
   assert.equal(gate.state().phase, 'stopping'); assert.match(doc.byId('local-play-status').textContent, /選んだ世界を終了しています/);
   rows = rowsOf(doc); assert.deepEqual(rows.map(r => r.end.disabled), [true, true]); assert.deepEqual(rows.map(r => r.ask.hidden), [true, true]); assert.equal(doc.byId('local-play-connect').disabled, true);
@@ -211,7 +214,7 @@ test('below the limit the worlds are listed only on the player\'s own press of t
   assert.equal(stops(calls).length, 0); assert.equal(starts(calls).length, 0);
   // the two presses on its row end it; then the start is the player's own press: one world at a time
   rowsOf(doc)[0].end.click(); assert.equal(stops(calls).length, 0); rowsOf(doc)[0].yes.click(); for (let i = 0; i < 4; i++) await settle();
-  assert.deepEqual(stops(calls).map(([, o]) => JSON.parse(o.body)), [{ wallet: W1 }]); assert.deepEqual(rowsOf(doc), []); assert.equal(doc.byId('local-play-worlds').hidden, true);
+  assert.deepEqual(stops(calls).map(([, o]) => JSON.parse(o.body)), [{ wallet: W1, owner: PROOF }]); assert.deepEqual(rowsOf(doc), []); assert.equal(doc.byId('local-play-worlds').hidden, true);
   assert.match(doc.byId('local-play-status').textContent, /世界を終了しました/); assert.equal(gate.state().listed, null);
   // asking again: none
   answer.worlds = () => ({ ok: true, status: 200, json: async () => ({ worlds: running }) });
@@ -395,7 +398,7 @@ test('a verified launcher world gets a standing notice; after the page went away
   doc.byId('local-play-connect').click(); await gate.ready;
   const box = doc.byId('local-play-session'); assert.ok(box && doc.shown(box), 'shown once the world is verified');
   const said = doc.byClass('local-play-session-point').map(e => e.textContent).join('\n');
-  for (const part of [/再読み込み・タブを閉じると失われ/, /続けられません/, /このページでは確認できません/, /既定は開始から2時間/, /進行は保存されません/]) assert.match(said, part);
+  for (const part of [/再読み込み・タブを閉じると失われ/, /続けられません/, /このページでは確認できません/, /進行は保存されません/]) assert.match(said, part);
   assert.doesNotMatch(said, /[0-9]{1,2}:[0-9]{2}|残り/, 'no end time and no time left is made up (the end is not confirmed here)');
   assert.equal(doc.byClass('local-play-session-gone')[0].hidden, true);
   const asked = calls.length;
@@ -570,7 +573,7 @@ test('in English: the start, the wait, the boot; then the limit, the list, the e
     // before the press
     assert.equal(doc.byId('local-play-title').textContent, 'Play in a new world'); assert.equal(doc.byId('local-play-connect').textContent, 'Start a new world'); assert.equal(doc.byId('local-play-list').textContent, 'Check running worlds');
     const points = doc.byClass('local-play-note').filter(doc.shown).map(e => e.textContent); assert.equal(points.length, 4);
-    for (const [i, part] of [[0, /A test world on this machine only/], [1, /The key is never stored/], [1, /after a reload or closing the page this world cannot be continued/], [1, /start from a new world/], [2, /a turn takes 10 minutes/], [3, /At most two worlds/], [3, /two hours/], [3, /none is ended for you/]]) assert.match(points[i], part);
+    for (const [i, part] of [[0, /A test world on this machine only/], [1, /The key is never stored/], [1, /after a reload or closing the page this world cannot be continued/], [1, /start from a new world/], [2, /a turn takes 10 minutes/], [3, /At most two worlds/], [3, /its end time is shown once it starts/], [3, /none is ended for you/]]) assert.match(points[i], part);
     assert.equal(doc.byClass('local-play-label').filter(doc.shown)[0].textContent, 'This world\'s public address'); assert.equal(doc.byId('local-play-address').textContent, ME);
     assert.equal(status(doc), 'Press "Start a new world" to prepare one. Sending and signing are yours to confirm in the game.');
     allEnglish(doc, 'before the press');
@@ -588,7 +591,7 @@ test('in English: the start, the wait, the boot; then the limit, the list, the e
     doc.byId('local-play-connect').click(); await settle();
     assert.equal(status(doc), 'Preparing the world… (up to 70 seconds)'); assert.equal(doc.byClass('local-play-elapsed')[0].textContent, '0 seconds elapsed'); allEnglish(doc, 'the wait');
     releaseStart(); const result = await gate.ready;
-    assert.equal(status(doc), 'Connected: loading this wallet\'s citizen and village (reads only; nothing is sent).'); assert.equal(result.cfg.herald, 'http://localhost:41926');
+    assert.equal(status(doc), 'Connected: loading this wallet\'s player record and villages (reads only; nothing is sent).'); assert.equal(result.cfg.herald, 'http://localhost:41926');
     // a second page, at the limit: the refusal in words with its code, the rows, the question and its two keys
     full = true; const second = open(); second.answer.start = answer.start; second.answer.stop = answer.stop;
     await made(second.gate); second.doc.byId('local-play-connect').click(); await settle(); releaseStart(); for (let i = 0; i < 4; i++) await settle();
@@ -636,10 +639,10 @@ test('in English: a prepared world, and every way a start, a stop or a list can 
     assert.equal(status(doc), 'The world is not ready yet. You can try again with the same wallet. (LauncherTimeout)'); allEnglish(doc, 'timeout');
     // the world answers, but it is not this wallet's local play
     const refusedBy = async (season, me, said) => { const x = open(); x.h.season = season; x.h.me = me; await made(x.gate); await x.gate.connect(); assert.equal(status(x.doc), said); allEnglish(x.doc, said); };
-    await refusedBy(goodSeason({ season: { programVersion: 4 } }), goodMe, 'This herald\'s season is not the local-play revision. (LocalPlayVersion)');
+    await refusedBy(goodSeason({ season: { programVersion: 4 } }), goodMe, 'This herald\'s world is not the local-play revision. (LocalPlayVersion)');
     await refusedBy(goodSeason({ record: { programId: W2 } }), goodMe, 'This herald does not serve the dedicated local-play program. (LocalPlayProgram)');
     await refusedBy(goodSeason({ record: { cluster: 'devnet' } }), goodMe, 'The records server is not serving a localnet world. (LocalPlayCluster)');
-    await refusedBy(goodSeason({ record: { seasonAddress: W2 } }), goodMe, 'This herald\'s season is not the canonical season of the dedicated local-play program. (LocalPlaySeason)');
+    await refusedBy(goodSeason({ record: { seasonAddress: W2 } }), goodMe, 'This herald\'s world is not the canonical world of the dedicated local-play program. (LocalPlaySeason)');
     await refusedBy(goodSeason(), goodMe.bind(null, W2), 'The citizen this herald serves belongs to another wallet. (WalletBindingMismatch)');
     // the list and the end can fail too
     answer.worlds = () => { throw new Error('ECONNREFUSED'); }; doc.byId('local-play-list').click(); for (let i = 0; i < 4; i++) await settle();
@@ -665,8 +668,8 @@ test('in English: the operator\'s panel (no launcher) reads in English too', asy
     assert.equal(doc.byClass('local-play-note')[0].textContent, 'A test wallet for this machine only. Its key is kept only in this page\'s memory and is never stored. Closing or reloading the page loses it.');
     assert.equal(status(doc), 'Getting ready: start the runner and the herald for this address, then press "Connect".'); allEnglish(doc, 'operator waiting');
     await gate.connect(); assert.equal(status(doc), 'This herald cannot be reached yet. Start the runner and the herald, then connect again. (HeraldUnreachable)');
-    h.season = { ok: false, code: 'NotFound' }; await gate.connect(); assert.equal(status(doc), 'The herald answered, but it has no season record yet. Wait a moment, then connect again. (HeraldNotReady)');
-    h.season = goodSeason(); h.me = { ok: false, code: 'NotFound' }; await gate.connect(); assert.equal(status(doc), 'This herald has no citizen or village for this wallet. Start the runner with the address above. (WalletNotBound)');
+    h.season = { ok: false, code: 'NotFound' }; await gate.connect(); assert.equal(status(doc), 'The herald answered, but it has no world record yet. Wait a moment, then connect again. (HeraldNotReady)');
+    h.season = goodSeason(); h.me = { ok: false, code: 'NotFound' }; await gate.connect(); assert.equal(status(doc), 'This herald has no player record or village for this wallet. Start the runner with the address above. (WalletNotBound)');
     allEnglish(doc, 'operator refused');
     let release; h.hold = new Promise(r => { release = r; }); h.me = goodMe; const checking = gate.connect(); await settle();
     assert.equal(status(doc), 'Checking the herald\'s records…'); release(); await checking; assert.equal(gate.state().phase, 'connected');
@@ -730,13 +733,13 @@ test('a document that cannot hold the language key (the plain stub of web-fronti
   assert.equal(doc.byId('local-play-title').textContent, '新しい世界で遊ぶ');
 });
 
-test('the source: five launcher routes and no other, no storage, no markup from a reply; the page wiring is untouched', () => {
+test('the source: six launcher routes and no other, no storage, no markup from a reply; the page wiring is untouched', () => {
   const read = file => readFileSync(new URL(`../../permutation-server/web/frontier/${file}`, import.meta.url), 'utf8');
   const lp = read('flocalplay.mjs'), code = lp.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-  assert.deepEqual([...new Set([...code.matchAll(/'(\/local-play\/[^']*)'/g)].map(m => m[1]))].sort(), ['/local-play/keeper', '/local-play/pair', '/local-play/start', '/local-play/stop', '/local-play/worlds'], 'the only launcher routes the page knows (pair: TEST-ONLY contest pair, frontier-local-play-pair-guide.test.mjs)');
+  assert.deepEqual([...new Set([...code.matchAll(/'(\/local-play\/[^']*)'/g)].map(m => m[1]))].sort(), ['/local-play/demo-fort', '/local-play/keeper', '/local-play/pair', '/local-play/start', '/local-play/stop', '/local-play/worlds'], 'the only launcher routes the page knows (pair: TEST-ONLY contest pair, frontier-local-play-pair-guide.test.mjs; demo-fort: TEST-ONLY capture demo, fix-lp29-fog-fort, web-frontier-fix-lp29-fog-fort.test.mjs)');
   // (that it names no signing call either is the hooks test of web-frontier-local-play.test.mjs, which runs under the guard too)
   assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|document\.cookie|console\.|innerHTML|outerHTML|insertAdjacentHTML|\.style\b|keyFromSeed|fsession|sendTransaction|fetch\(|sendBeacon|XMLHttpRequest|WebSocket|eval\(|Function\(/);
-  assert.deepEqual([...code.matchAll(/from '([^']+)'/g)].map(m => m[1]).sort(), ['../lang.mjs', '../sdk/base58.mjs', './faddr.mjs', './fephemeral-wallet.mjs', './flocalplay-instance.mjs', './flocalplay-session.mjs']);
+  assert.deepEqual([...code.matchAll(/from '([^']+)'/g)].map(m => m[1]).sort(), ['../lang.mjs', '../sdk/base58.mjs', './faddr.mjs', './fdemofort.mjs', './fephemeral-wallet.mjs', './flocalplay-instance.mjs', './flocalplay-keystore.mjs', './flocalplay-lane.mjs', './flocalplay-march.mjs', './flocalplay-session.mjs']);
   assert.match(code, /import \{ mountSessionNotice, pairGuideView \} from '\.\/flocalplay-session\.mjs';/, 'the standing notice (a display only) and the pair answer\'s check (frontier-local-play-pair-guide.test.mjs)');
   assert.match(code, /import \{ confirmWorldEnd, worldEndOf \} from '\.\/flocalplay-instance\.mjs';/, 'and the one read that confirms its end (web-frontier-local-play-world-instance.test.mjs); worldEndOf only reads the start answer\'s expiry (no request)');
   assert.equal(code.split('confirmWorldEnd(').length - 1, 1, 'called once, after the world was verified');
@@ -752,9 +755,18 @@ test('the source: five launcher routes and no other, no storage, no markup from 
   assert.match(code, /while \(body\?\.pairWaiting === true && body\?\.herald === undefined\) \{/);
   assert.equal(code.split(`await request(new URL(route, loc.href).href, ${shape.replace('BODY', 'body')})`).length - 1, 1);
   assert.equal(code.split('request(').length - 1, 2, 'and no other request');
-  assert.deepEqual([...code.matchAll(/askLauncher\(([^)]*)\)/g)].map(m => m[1]).sort(), ["'/local-play/keeper', { wallet }, 'LauncherKeeperFailed'", "'/local-play/pair', { wallet }, 'LauncherPairFailed'", "'/local-play/stop', { wallet: address }, 'LauncherStopFailed'", "'/local-play/worlds', {}, 'LauncherListFailed'"]);
+  // (2026-11-18, the loop-play report B5: the keeper route is asked from a second place, `checkWorld` — the page's
+  //  question "does the launcher still run this world?", asked by the page only after a read of the world's herald
+  //  failed by the network (app.mjs loadSeason → flocalplay-ended.mjs createWorldWatch: one at a time, spaced, never
+  //  again once the end is known). The same route, the same body — this page's own public address —, the same bounded
+  //  request; the gate itself never calls it. web-frontier-world-ended.test.mjs, web-frontier-fix-b6-b9.test.mjs)
+  assert.deepEqual([...code.matchAll(/askLauncher\(([^)]*)\)/g)].map(m => m[1]).sort(), ["'/local-play/demo-fort', { wallet }, 'LauncherDemoFortFailed'", "'/local-play/keeper', { wallet }, 'LauncherKeeperFailed'", "'/local-play/keeper', { wallet }, 'LauncherKeeperFailed'", "'/local-play/pair', { wallet }, 'LauncherPairFailed'", "'/local-play/stop', stopBody, 'LauncherStopFailed'", "'/local-play/worlds', {}, 'LauncherListFailed'"]);
+  assert.match(code, /const checkWorld = async \(\) => \{\n    if \(!launcher \|\| !done \|\| !handle \|\| handle\.destroyed\) return null;\n    const wallet = handle\.address;\n    const result = await askLauncher\('\/local-play\/keeper', \{ wallet \}, 'LauncherKeeperFailed'\);\n    return !handle \|\| handle\.destroyed \|\| handle\.address !== wallet \? null : result;\n  \};/);
+  assert.equal(code.split('checkWorld(').length - 1, 0, 'the gate never asks it by itself: it is handed to the page (worldChecks, the gate\'s own handle)');
+  assert.match(read('app.mjs'), /if \(!r\.ok && r\.code === 'network'\) worldWatch\?\.readFailed\(\);/, 'the page asks only after a herald read failed by the network');
+  assert.equal(read('app.mjs').split('readFailed(').length - 1, 1);
   // the keeper's view: asked only from the standing notice's key, for this page's own address, never polled
-  assert.match(code, /if \(launcher\) \{ const mine = handle\.address; session = mountSessionNotice\(\{ doc, win, onCheck: \(\) => checkKeeper\(mine\), demo: claimedDemo, \.\.\.\(state\.pairRole === 'second' && claimedDemo !== null \? \{ onPair: \(\) => checkPair\(mine, \{ herald: base, expiry: claimedEnd \}\) \} : \{\}\) \}\); \}/, 'the pair key only for the second player of a capture-demo pair');
+  assert.match(code, /if \(launcher\) \{ const mine = handle\.address; session = mountSessionNotice\(\{ doc, win, onCheck: \(\) => checkKeeper\(mine\), demo: claimedDemo, \.\.\.\(state\.pairRole === 'second' && claimedDemo !== null \? \{ onPair: \(\) => checkPair\(mine, \{ herald: base, expiry: claimedEnd \}\) \} : \{\}\), \.\.\.\(persisted \? \{ persisted: true \} : \{\}\) \}\); \}/, 'the pair key only for the second player of a capture-demo pair');
   assert.equal(code.split('checkKeeper(').length - 1, 1, 'only the notice\'s key calls it');
   // the preparation is the launcher's alone: the page reads its word from the page address and its answer, and names no clock call, scale or option
   assert.doesNotMatch(code, /setScale|frontier_|prepare-scale|prepareScale/); assert.equal(code.split("searchParams.get('prepare')").length - 1, 1);
@@ -812,10 +824,42 @@ test('contest pair: while the first player waits, the panel says it is waiting f
   for (let i = 0; i < 100 && !gate.state().pairWaiting; i++) await new Promise(r => setTimeout(r, 1));
   const said = doc.byId('local-play-status').textContent;
   assert.match(said, /もう一人のプレイヤーを待っています/); assert.match(said, /別のタブ/); assert.match(said, /何も送信しません/);
-  assert.doesNotMatch(said, /新しいシーズンを最初から作っています/);
+  assert.doesNotMatch(said, /新しい世界を最初から作っています/);
   setLang('en');
   try { gate.state(); doc.byId('local-play-status'); } finally { setLang('ja'); }
   release(); await connecting; await gate.ready;
   assert.equal(gate.state().pairWaiting, false); assert.equal(gate.state().pairRole, 'first');
   assert.doesNotMatch(doc.byId('local-play-status').textContent, /もう一人のプレイヤーを待っています/);
+});
+
+test('D-verify-pr57-1: the owner proof is read only from the fragment the launcher printed; a page without it names the address alone and is told why the launcher refused', async () => {
+  for (const [href, want] of [[`http://127.0.0.1:41920/x?launcher=1#owner=${PROOF}`, PROOF], [`http://127.0.0.1:41920/x?owner=${PROOF}`, null], ['http://127.0.0.1:41920/x#owner=short', null],
+    [`http://127.0.0.1:41920/x#owner=${PROOF}x`, null], [`http://127.0.0.1:41920/x#owner=${PROOF.slice(0, 42)}+`, null], ['http://127.0.0.1:41920/x', null]]) assert.equal(LP.launcherOwnerProof(loc(href)), want, href);
+  assert.equal(LP.launcherOwnerProof({ href: 'not a url' }), null);
+  const { gate, doc, calls, answer } = open({ loc: launcherLoc('') });
+  answer.start = () => ({ ok: false, status: 409, json: async () => ({ error: 'WorldLimit', worlds: twoWorlds() }) });
+  answer.stop = () => ({ ok: false, status: 403, json: async () => ({ error: 'NotWorldOwner' }) });
+  await made(gate); doc.byId('local-play-connect').click(); await settle(); await settle();
+  assert.equal(gate.state().phase, 'refused'); assert.equal(gate.state().code, 'WorldLimit');
+  await gate.endWorld(W1); await settle();
+  assert.deepEqual(stops(calls).map(([, o]) => JSON.parse(o.body)), [{ wallet: W1 }], 'no proof to send: the address alone, which the launcher refuses');
+  assert.equal(gate.state().phase, 'refused'); assert.equal(gate.state().code, 'LauncherNotOwner');
+  assert.match(doc.byId('local-play-status').textContent, /開始サービスが表示したアドレス/);
+  assert.deepEqual(rowsOf(doc).map(r => r.where.textContent).sort(), [W1, W2].sort(), 'both worlds are still listed');
+});
+
+test('fix-loop13 LP13-4: after connecting, the hidden status line follows a language switch (the panel\'s other texts do not)', async () => {
+  setLang('ja');
+  const { gate, doc } = open();
+  await made(gate);
+  await gate.connect(); await gate.ready;
+  assert.equal(gate.state().phase, 'connected');
+  const status = doc.byId('local-play-status');
+  assert.match(status.textContent, /接続しました：このウォレットの市民と村を読み込みます/);
+  setLang('en');
+  try {
+    assert.doesNotMatch(status.textContent, /[぀-ヿ一-鿿]/, 'main kept 「接続しました：…」 on the English page');
+    assert.match(status.textContent, /^Connected/);
+  } finally { setLang('ja'); }
+  assert.match(status.textContent, /接続しました/);
 });

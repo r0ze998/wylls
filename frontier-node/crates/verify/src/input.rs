@@ -106,6 +106,313 @@ pub struct Input {
     /// V28's holder judgements (⑳, [`crate::resident_feed`]); `None`: the
     /// holder of every ResidentAct is UNVERIFIABLE.
     pub resident_feed: Option<crate::resident_feed::ResidentFeed>,
+    /// The pinned program's `.so` bytes, for VX's re-execution of the
+    /// playable lane's expedition wrapper and Free City conquest
+    /// (`--program-so`; never part of a fixture file: its sha256 must equal
+    /// `cfg.program_hash`). `None`: those transactions are UNVERIFIABLE.
+    pub program_so: Option<std::sync::Arc<Vec<u8>>>,
+    /// States the archive DECLARES rather than shows: a recorder's
+    /// `set_account` patches, each in force from before transaction `at`
+    /// (an index into `txs`). VX (as a re-execution's starting state), VWL
+    /// (as the state before an instruction it re-judges, verifier-coverage),
+    /// V7 and V11 (`checks::Before`, verifier-v11-patches /
+    /// verifier-v7-patches) and every check that reads
+    /// `World::state_before` / `lamports_before` / `state_after`
+    /// (verifier-v7-patches) take the later of the last archived post-state
+    /// and the declared patch in force; a judgement that read one is never
+    /// better than `MissingData`, and the season never better than
+    /// UNVERIFIABLE (V0E). The conquest chain walk ([`crate::conquest`])
+    /// also continues its event chains from them; VW1 (experimental) still
+    /// walks archived post-states only. A real chain archive has none.
+    pub declared: Vec<Declared>,
+    /// What the chain shows about each transaction beyond its bytes and
+    /// logs: `getTransaction`'s `meta.preBalances` / `meta.postBalances`
+    /// (which public RPC serves) and the ProgramData's upgrade authority.
+    /// With the pinned `.so`, an archive WITHOUT post-states is re-executed
+    /// from the Season's creation (`crate::genesis`, VG) instead of being
+    /// UNVERIFIABLE for want of them.
+    pub chain: ChainWitness,
+}
+
+/// Each transaction's lamports before and after it, per message key
+/// (`meta.preBalances` / `meta.postBalances`, in message key order).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Balances {
+    pub pre: Vec<u64>,
+    pub post: Vec<u64>,
+}
+
+/// See [`Input::chain`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChainWitness {
+    /// By transaction signature (base58): a reordered or re-signed
+    /// transaction keeps or loses its own.
+    pub balances: BTreeMap<String, Balances>,
+    /// The program's upgrade authority as its ProgramData shows it
+    /// (AnnounceSeason reads it). `None`: not read.
+    pub upgrade_authority: Option<Address>,
+    /// VS: the primary's extra reads and one or more witness RPCs' answers
+    /// for the same season (`--witness`, [`crate::witness`]). `None`: no
+    /// second source was asked.
+    pub cross: Option<crate::witness::CrossCheck>,
+    /// The cluster's Rent sysvar the season ran under, for VX's and VG's
+    /// re-execution (rent-live-rest; [`crate::rent::rent_of`]): read over
+    /// RPC with the final states, recorded with a fixture or a finals file,
+    /// or declared by the operator (`--lamports-per-byte`). `None`: no
+    /// source stated it — the re-execution then ASSUMES the local node's
+    /// 5,080 and the report says so (never a silent constant).
+    pub rent: Option<RentRead>,
+    /// verifier-v0v1: the address lookup table accounts every v0
+    /// transaction's lookups name, as read at the pinned slot (with the
+    /// final states: `--rpc`, a finals file's `lookup_tables`, or a
+    /// fixture's `chain.lookup_tables`). VT ([`crate::lookup`]) checks each
+    /// looked-up address the archive records (`meta.loadedAddresses`)
+    /// against them. `None`: none read (VT: UNVERIFIABLE for every lookup).
+    pub lookup_tables: Option<LookupTables>,
+    /// verifier-alt-archive (F2): lookup table snapshots — findex's, taken
+    /// the first time the archive took a transaction using each table (the
+    /// record frame's `tables`), and the verifier's own read of a closed
+    /// table's create / extend transactions (`--rpc`). VT consults them
+    /// only where the pinned read settles nothing ([`crate::lookup`]); VS
+    /// has every witness confirm them. Empty: none.
+    pub lookup_snapshots: Vec<fclient::alt::Snapshot>,
+}
+
+/// See [`ChainWitness::lookup_tables`]. A lookup table is append-only and
+/// its address (a PDA of its authority and a recent slot) cannot be created
+/// again once closed, so a state read at any later slot shows, at every
+/// index it holds, the address that index held when the transaction ran.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LookupTables {
+    /// The slot they were read at (`None`: not said).
+    pub slot: Option<u64>,
+    /// Each table's account (`None`: absent at that slot — closed).
+    pub accounts: BTreeMap<Key, Option<Account>>,
+}
+
+impl LookupTables {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "slot": self.slot,
+            "accounts": self.accounts.iter().map(|(k, a)| json!([Address::new_from_array(*k).to_string(), a.as_ref().map(account_json)])).collect::<Vec<_>>(),
+        })
+    }
+    /// Strict: present but unreadable is an error.
+    pub fn from_json(v: &Value) -> Result<LookupTables, String> {
+        let slot = match v.get("slot") {
+            None | Some(Value::Null) => None,
+            Some(x) => Some(x.as_u64().ok_or("lookup_tables.slot")?),
+        };
+        let accounts = finals_from_json(v.get("accounts").ok_or("lookup_tables.accounts")?)
+            .map_err(|e| format!("lookup_tables.accounts: {e}"))?;
+        Ok(LookupTables { slot, accounts })
+    }
+}
+
+/// See [`ChainWitness::rent`]: the Rent sysvar's 17 bytes as read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RentRead {
+    /// `lamports_per_byte_year u64 ‖ exemption_threshold f64 ‖ burn_percent u8`.
+    pub data: [u8; fclient::rent::RENT_LEN],
+    /// The slot it was read at (`None`: declared, or not said).
+    pub slot: Option<u64>,
+    /// Stated by the operator, not read from a chain.
+    pub declared: bool,
+}
+
+impl RentRead {
+    /// Rent stated as a whole rate per byte (threshold 1.0, the local
+    /// node's burn share): the operator's `--lamports-per-byte`.
+    pub fn declared(lamports_per_byte: u64) -> RentRead {
+        let mut r = crate::rent::assumed_rent();
+        r.lamports_per_byte_year = lamports_per_byte;
+        RentRead {
+            data: r.encode(),
+            slot: None,
+            declared: true,
+        }
+    }
+    /// The sysvar's own bytes as an RPC served them at `slot`.
+    pub fn from_chain(data: &[u8], slot: u64) -> Result<RentRead, String> {
+        fclient::rent::RentSysvar::decode(data)
+            .ok_or("the Rent sysvar is not 17 well-formed bytes")?;
+        Ok(RentRead {
+            data: data.try_into().map_err(|_| "the Rent sysvar length")?,
+            slot: Some(slot),
+            declared: false,
+        })
+    }
+    /// The decoded sysvar (`None`: malformed, never used).
+    pub fn sysvar(&self) -> Option<fclient::rent::RentSysvar> {
+        fclient::rent::RentSysvar::decode(&self.data)
+    }
+    /// Lamports per byte it charges (`None`: no whole rate).
+    pub fn lamports_per_byte(&self) -> Option<u64> {
+        crate::rent::rent_per_byte(&self.sysvar()?)
+    }
+    pub fn to_json(&self) -> Value {
+        json!({
+            "data": hex::encode(self.data),
+            "slot": self.slot,
+            "source": if self.declared { "declared" } else { "chain" },
+            "lamports_per_byte": self.lamports_per_byte(),
+        })
+    }
+    /// Strict: present but unreadable is an error, never silently absent.
+    pub fn from_json(v: &Value) -> Result<RentRead, String> {
+        let data: [u8; fclient::rent::RENT_LEN] =
+            hex_arr(v.get("data").and_then(|x| x.as_str()).ok_or("rent.data")?)?;
+        fclient::rent::RentSysvar::decode(&data).ok_or("rent.data: not a Rent sysvar")?;
+        let declared = match v.get("source").and_then(|x| x.as_str()) {
+            Some("chain") => false,
+            Some("declared") => true,
+            _ => return Err("rent.source: chain or declared".into()),
+        };
+        let slot = match v.get("slot") {
+            None | Some(Value::Null) => None,
+            Some(x) => Some(x.as_u64().ok_or("rent.slot")?),
+        };
+        let r = RentRead {
+            data,
+            slot,
+            declared,
+        };
+        // A stated rate that disagrees with the bytes is refused.
+        if let Some(n) = v.get("lamports_per_byte").filter(|x| !x.is_null()) {
+            if n.as_u64() != r.lamports_per_byte() {
+                return Err("rent.lamports_per_byte disagrees with rent.data".into());
+            }
+        }
+        Ok(r)
+    }
+}
+
+impl ChainWitness {
+    pub fn is_empty(&self) -> bool {
+        self.balances.is_empty()
+            && self.upgrade_authority.is_none()
+            && self.cross.is_none()
+            && self.rent.is_none()
+            && self.lookup_tables.is_none()
+            && self.lookup_snapshots.is_empty()
+    }
+    /// The balances of the transaction `t`, if archived.
+    pub fn of(&self, t: &TxRecord) -> Option<&Balances> {
+        self.balances.get(&t.signature.to_string())
+    }
+    pub fn to_json(&self) -> Value {
+        let mut v = json!({
+            "upgrade_authority": self.upgrade_authority.map(|a| a.to_string()),
+            "balances": self.balances.iter().map(|(s, b)| json!([s, b.pre, b.post])).collect::<Vec<_>>(),
+        });
+        if let Some(c) = &self.cross {
+            v["cross"] = c.to_json();
+        }
+        if let Some(r) = &self.rent {
+            v["rent"] = r.to_json();
+        }
+        if let Some(t) = &self.lookup_tables {
+            v["lookup_tables"] = t.to_json();
+        }
+        if !self.lookup_snapshots.is_empty() {
+            v["lookup_snapshots"] = snapshots_json(&self.lookup_snapshots);
+        }
+        v
+    }
+    pub fn from_json(v: &Value) -> Result<ChainWitness, String> {
+        let nums = |x: Option<&Value>, what: &str| -> Result<Vec<u64>, String> {
+            x.and_then(|a| a.as_array())
+                .ok_or(format!("chain.balances {what}"))?
+                .iter()
+                .map(|n| n.as_u64().ok_or(format!("chain.balances {what}")))
+                .collect()
+        };
+        let mut balances = BTreeMap::new();
+        for e in v
+            .get("balances")
+            .and_then(|x| x.as_array())
+            .map(|a| a.as_slice())
+            .unwrap_or_default()
+        {
+            let sig = e
+                .get(0)
+                .and_then(|x| x.as_str())
+                .ok_or("chain.balances signature")?;
+            balances.insert(
+                sig.to_string(),
+                Balances {
+                    pre: nums(e.get(1), "pre")?,
+                    post: nums(e.get(2), "post")?,
+                },
+            );
+        }
+        let upgrade_authority = match v.get("upgrade_authority") {
+            None | Some(Value::Null) => None,
+            Some(x) => Some(
+                x.as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("chain.upgrade_authority")?,
+            ),
+        };
+        Ok(ChainWitness {
+            balances,
+            upgrade_authority,
+            cross: match v.get("cross") {
+                None | Some(Value::Null) => None,
+                Some(c) => Some(crate::witness::CrossCheck::from_json(c)?),
+            },
+            rent: match v.get("rent") {
+                None | Some(Value::Null) => None,
+                Some(r) => Some(RentRead::from_json(r)?),
+            },
+            lookup_tables: match v.get("lookup_tables") {
+                None | Some(Value::Null) => None,
+                Some(t) => Some(LookupTables::from_json(t)?),
+            },
+            lookup_snapshots: snapshots_from_json(v.get("lookup_snapshots"))?,
+        })
+    }
+}
+
+/// The JSON list of [`ChainWitness::lookup_snapshots`].
+pub fn snapshots_json(s: &[fclient::alt::Snapshot]) -> Value {
+    Value::Array(s.iter().map(|x| x.to_json()).collect())
+}
+
+/// Strict: present but unreadable is an error; absent or null is none.
+pub fn snapshots_from_json(v: Option<&Value>) -> Result<Vec<fclient::alt::Snapshot>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(vec![]),
+        Some(a) => a
+            .as_array()
+            .ok_or("lookup_snapshots: not a list")?
+            .iter()
+            .map(fclient::alt::Snapshot::from_json)
+            .collect(),
+    }
+}
+
+/// The lookup table snapshots a findex archive holds (verifier-alt-archive;
+/// [`findex::archive::Archive::lookup_snapshots`]).
+pub fn archive_lookup_snapshots(dir: &Path) -> Result<Vec<fclient::alt::Snapshot>, String> {
+    let a = findex::archive::Archive::open(dir, findex::archive::SEGMENT_BYTES)
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(a.lookup_snapshots()
+        .map_err(|e| format!("{}: lookup snapshots: {e}", dir.display()))?
+        .into_iter()
+        .map(|(_, s)| s)
+        .collect())
+}
+
+/// One declared state (see [`Input::declared`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Declared {
+    /// In force from before `txs[at]`.
+    pub at: usize,
+    pub key: Key,
+    pub account: Option<Account>,
+    /// What the patch is (report text).
+    pub what: String,
 }
 
 impl Input {
@@ -127,6 +434,24 @@ impl Input {
         }
         if let Some(f) = &self.resident_feed {
             v["resident_feed"] = f.to_json();
+        }
+        if !self.chain.is_empty() {
+            v["chain"] = self.chain.to_json();
+        }
+        if !self.declared.is_empty() {
+            v["declared"] = Value::Array(
+                self.declared
+                    .iter()
+                    .map(|d| {
+                        json!([
+                            d.at,
+                            Address::new_from_array(d.key).to_string(),
+                            d.account.as_ref().map(account_json),
+                            d.what
+                        ])
+                    })
+                    .collect(),
+            );
         }
         v
     }
@@ -179,6 +504,15 @@ impl Input {
                 .get("resident_feed")
                 .map(crate::resident_feed::ResidentFeed::from_json)
                 .transpose()?,
+            program_so: None,
+            declared: match v.get("declared") {
+                None => vec![],
+                Some(d) => declared_from_json(d)?,
+            },
+            chain: match v.get("chain") {
+                None => ChainWitness::default(),
+                Some(c) => ChainWitness::from_json(c)?,
+            },
         })
     }
 
@@ -238,6 +572,27 @@ impl Input {
     }
 }
 
+fn declared_from_json(v: &Value) -> Result<Vec<Declared>, String> {
+    let mut out = vec![];
+    for p in v.as_array().ok_or("declared")? {
+        let at = p.get(0).and_then(|x| x.as_u64()).ok_or("declared at")? as usize;
+        let k: Address = p
+            .get(1)
+            .and_then(|x| x.as_str())
+            .and_then(|s| s.parse().ok())
+            .ok_or("declared key")?;
+        let account = parse_account(p.get(2).unwrap_or(&Value::Null)).map_err(|e| e.to_string())?;
+        let what = p.get(3).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        out.push(Declared {
+            at,
+            key: k.to_bytes(),
+            account,
+            what,
+        });
+    }
+    Ok(out)
+}
+
 pub fn finals_from_json(v: &Value) -> Result<BTreeMap<Key, Option<Account>>, String> {
     let mut m = BTreeMap::new();
     for p in v.as_array().ok_or("finals")? {
@@ -257,9 +612,9 @@ pub fn finals_from_json(v: &Value) -> Result<BTreeMap<Key, Option<Account>>, Str
 pub fn written_keys(txs: &[TxRecord]) -> Vec<Address> {
     let mut v: std::collections::BTreeSet<[u8; 32]> = Default::default();
     for t in txs.iter().filter(|t| t.err.is_none()) {
-        if let Ok(tx) = fclient::tx::from_wire(&t.tx) {
-            for (i, k) in tx.message.account_keys.iter().enumerate() {
-                if fclient::tx::is_writable_index(&tx.message, i) {
+        if let Ok(m) = crate::vmsg::Msg::of(t) {
+            for (i, k) in m.keys.iter().enumerate() {
+                if m.is_writable_index(i) {
                     v.insert(k.to_bytes());
                 }
             }
@@ -436,9 +791,92 @@ pub async fn seal_point_in_time(url: &str, h: &mut History) {
     }
 }
 
+/// The verifier's JSON-RPC client of `url` (B5): one [`Pacer`] per endpoint
+/// for the whole run, so every read of one public RPC is spaced (a 429
+/// backs off its method, a 503 every method: rpc-pacer-per-method), and a
+/// 429/503 is retried after the server's `Retry-After`
+/// instead of ending the run (measured 2026-11-21: the public devnet RPC
+/// allows about 10 calls of one method per 10 s, so the 11th
+/// `getTransaction` of a season stopped `frontier-verify` with `Http(429)`).
+/// An `https://` URL is paced [`DEFAULT_PUBLIC_GAP_MS`] apart; a loopback
+/// URL is unpaced unless [`set_rpc_min_gap_ms`] was given (a loopback
+/// proxy or tunnel to a public RPC), and then it also retries.
+///
+/// [`Pacer`]: fclient::rpc::Pacer
+pub fn rpc_client(url: &str) -> fclient::rpc::RpcClient {
+    let c = fclient::rpc::RpcClient::new(url);
+    match pacer_of(url) {
+        Some(p) => {
+            let forced = MIN_GAP_MS.load(std::sync::atomic::Ordering::Relaxed) != u64::MAX;
+            let c = c.with_pacer(p);
+            if forced {
+                c.with_retries(fclient::rpc::PUBLIC_RETRIES)
+            } else {
+                c
+            }
+        }
+        None => c,
+    }
+}
+
+/// [`rpc_client`]'s spacing of a public (`https://`) endpoint.
+pub const DEFAULT_PUBLIC_GAP_MS: u64 = 250;
+
+static MIN_GAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+type Pacers = std::sync::Mutex<BTreeMap<String, std::sync::Arc<fclient::rpc::Pacer>>>;
+static PACERS: std::sync::OnceLock<Pacers> = std::sync::OnceLock::new();
+
+/// `--rpc-min-gap-ms`: the spacing of EVERY endpoint, loopback included
+/// (0: none at all). Call before the first read.
+pub fn set_rpc_min_gap_ms(ms: u64) {
+    MIN_GAP_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn pacer_of(url: &str) -> Option<std::sync::Arc<fclient::rpc::Pacer>> {
+    let forced = MIN_GAP_MS.load(std::sync::atomic::Ordering::Relaxed);
+    let gap = match forced {
+        u64::MAX if url.starts_with("https://") => DEFAULT_PUBLIC_GAP_MS,
+        u64::MAX => 0,
+        g => g,
+    };
+    if gap == 0 {
+        return None;
+    }
+    let mut m = PACERS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    Some(
+        m.entry(url.to_string())
+            .or_insert_with(|| {
+                fclient::rpc::Pacer::new(
+                    std::time::Duration::from_millis(gap),
+                    std::time::Duration::from_secs(30),
+                )
+            })
+            .clone(),
+    )
+}
+
+/// Requests made (each retry counted) and of them answered 429/503, per
+/// paced endpoint, so far in this process (the run's request budget).
+pub fn rpc_calls() -> Vec<(String, u64, u64)> {
+    let Some(m) = PACERS.get() else { return vec![] };
+    let m = m.lock().unwrap_or_else(|e| e.into_inner());
+    m.iter()
+        .map(|(u, p)| {
+            (
+                fclient::https::redact(u),
+                p.calls.load(std::sync::atomic::Ordering::Relaxed),
+                p.throttles.load(std::sync::atomic::Ordering::Relaxed),
+            )
+        })
+        .collect()
+}
+
 /// The ledger a local node serves (`frontier_status.runId`), if it says.
 pub async fn ledger_id(url: &str) -> Option<String> {
-    let v = fclient::rpc::RpcClient::new(url)
+    let v = rpc_client(url)
         .call("frontier_status", json!([]))
         .await
         .ok()?;
@@ -451,7 +889,8 @@ pub async fn fetch_finals(
     keys: &[Address],
 ) -> Result<(BTreeMap<Key, Option<Account>>, u64), String> {
     use fclient::ports::ChainPort;
-    let port = fclient::rpc::RpcPort::new(url, Address::default());
+    let mut port = fclient::rpc::RpcPort::new(url, Address::default());
+    port.rpc = rpc_client(url);
     let slot = port.clock().await.map_err(|e| e.to_string())?.slot;
     let mut m = BTreeMap::new();
     for chunk in keys.chunks(100) {
@@ -476,11 +915,18 @@ pub async fn program_accounts(
     program: &Address,
     season_id: u64,
 ) -> Result<Vec<Address>, String> {
-    let c = fclient::rpc::RpcClient::new(url);
+    use base64::Engine as _;
+    let c = rpc_client(url);
+    // The season id at offset 8, filtered by the node and sliced to those 8
+    // bytes (B5: unfiltered, a public RPC sent every account's whole data,
+    // every season's, to be filtered here). Checked here again below.
+    let id = base64::engine::general_purpose::STANDARD.encode(season_id.to_le_bytes());
     let v = c
         .call(
             "getProgramAccounts",
-            serde_json::json!([program.to_string(), {"encoding": "base64", "commitment": "confirmed"}]),
+            serde_json::json!([program.to_string(), {"encoding": "base64", "commitment": "confirmed",
+                "filters": [{"memcmp": {"offset": 8, "bytes": id, "encoding": "base64"}}],
+                "dataSlice": {"offset": 8, "length": 8}}]),
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -505,7 +951,15 @@ pub async fn program_accounts(
                     .unwrap_or_default()
             })
             .unwrap_or_default();
-        if data.get(8..16).map(crate::world::le) == Some(season_id) {
+        // The 8-byte slice asked for; a node that ignored `dataSlice` (and
+        // perhaps the filter) sent the whole data: the id is at 8..16 there
+        // (verify-pr123: else such a node's accounts all read as missing).
+        let id_bytes = if data.len() == 8 {
+            data.get(..8)
+        } else {
+            data.get(8..16)
+        };
+        if id_bytes.map(crate::world::le) == Some(season_id) {
             out.push(k);
         }
     }
@@ -518,7 +972,8 @@ pub async fn program_accounts(
 /// length from its header). Integ-W4 review, W4-D major: V2's `.so` hash
 /// had no source in RPC and archive modes.
 pub async fn program_hash(url: &str, program: &Address) -> Result<(u64, [u8; 32]), String> {
-    let port = fclient::rpc::RpcPort::new(url, *program);
+    let mut port = fclient::rpc::RpcPort::new(url, *program);
+    port.rpc = rpc_client(url);
     let got = port
         .rpc
         .get_multiple_accounts(&[*program], 0)
@@ -552,6 +1007,165 @@ pub async fn program_hash(url: &str, program: &Address) -> Result<(u64, [u8; 32]
     let elf = pd.data.get(45..).ok_or("ProgramData: no ELF")?;
     let n = elf_len(elf).ok_or("ProgramData: not an ELF64")?;
     Ok((slot, permutation_rules::hash::sha256(&[&elf[..n]])))
+}
+
+/// VG's chain witness over RPC (`--balances`): every archived transaction's
+/// `meta.preBalances` / `postBalances` (finalized `getTransaction`; a public
+/// RPC serves them) and the program's upgrade authority from its
+/// ProgramData. A transaction whose balances are not served is left out
+/// (VG then says UNVERIFIABLE for it). One extra `getTransaction` per
+/// transaction: on devnet this is a read the owner approves per run (B5).
+pub async fn fetch_chain(
+    url: &str,
+    program: &Address,
+    txs: &[TxRecord],
+) -> Result<ChainWitness, String> {
+    let rpc = rpc_client(url);
+    let mut balances = BTreeMap::new();
+    for t in txs {
+        if let Some((pre, post)) = rpc
+            .get_transaction_balances(&t.signature, "finalized")
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            balances.insert(t.signature.to_string(), Balances { pre, post });
+        }
+    }
+    Ok(ChainWitness {
+        balances,
+        upgrade_authority: upgrade_authority(url, program).await?,
+        cross: None,
+        rent: None,
+        lookup_tables: None,
+        lookup_snapshots: vec![],
+    })
+}
+
+/// verifier-v0v1: every lookup table a v0 transaction of `txs` names (the
+/// accounts [`fetch_lookup_tables`] reads with the final states).
+pub fn lookup_table_keys(txs: &[TxRecord]) -> Vec<Address> {
+    let mut v: std::collections::BTreeSet<Address> = Default::default();
+    for t in txs {
+        if let Ok(d) = fclient::vtx::decode(&t.tx) {
+            v.extend(d.lookups.iter().map(|l| l.account_key));
+        }
+    }
+    v.into_iter().collect()
+}
+
+/// The lookup tables `keys` at `slot` or later, over RPC (the final
+/// states' read; VT checks the archive's `loadedAddresses` against them).
+pub async fn fetch_lookup_tables(
+    url: &str,
+    keys: &[Address],
+    slot: u64,
+) -> Result<LookupTables, String> {
+    use fclient::ports::ChainPort;
+    let mut port = fclient::rpc::RpcPort::new(url, Address::default());
+    port.rpc = rpc_client(url);
+    let mut accounts = BTreeMap::new();
+    for chunk in keys.chunks(100) {
+        let got = port
+            .accounts(chunk, slot)
+            .await
+            .map_err(|e| e.to_string())?;
+        for (k, a) in chunk.iter().zip(got) {
+            accounts.insert(k.to_bytes(), a);
+        }
+    }
+    Ok(LookupTables {
+        slot: Some(slot),
+        accounts,
+    })
+}
+
+/// verifier-alt-archive (F2): for every table of `tables` that is closed
+/// at its read (absent, or a System account with only lamports), its own
+/// create / extend transactions over RPC, as a snapshot of the verifier's
+/// ([`fclient::alt::read_history`]; VT replays it). A table whose history
+/// cannot be read is said on stderr and left without (UNVERIFIABLE).
+pub async fn fetch_closed_table_histories(
+    url: &str,
+    tables: &LookupTables,
+) -> Vec<fclient::alt::Snapshot> {
+    let rpc = rpc_client(url);
+    let mut out = vec![];
+    for (k, a) in &tables.accounts {
+        if fclient::alt::classify(a.as_ref()) != fclient::alt::Read::Closed {
+            continue;
+        }
+        let t = Address::new_from_array(*k);
+        match fclient::alt::read_history(&rpc, &t).await {
+            Ok(None) => eprintln!(
+                "frontier-verify: lookup table {t}'s history is longer than {} transactions: not read",
+                fclient::alt::HISTORY_MAX
+            ),
+            Ok(Some(h)) => out.push(fclient::alt::Snapshot {
+                table: t,
+                used_by: None,
+                read_slot: tables.slot,
+                account: None,
+                history: Some(h),
+                source: "verifier".into(),
+            }),
+            Err(e) => eprintln!("frontier-verify: lookup table {t}'s history: {e}"),
+        }
+    }
+    out
+}
+
+/// The cluster's Rent sysvar at `slot` or later, over RPC (one
+/// `getMultipleAccounts`; rent-live-rest): what VX / VG re-execute under.
+/// An absent or malformed sysvar is an error (the caller says so; the
+/// re-execution then assumes 5,080 and the report labels it).
+pub async fn fetch_rent(url: &str, slot: u64) -> Result<RentRead, String> {
+    use fclient::ports::ChainPort;
+    let mut port = fclient::rpc::RpcPort::new(url, Address::default());
+    port.rpc = rpc_client(url);
+    let key = fclient::rent::rent_sysvar();
+    let got = port
+        .accounts(&[key], slot)
+        .await
+        .map_err(|e| e.to_string())?;
+    let a = got
+        .into_iter()
+        .next()
+        .flatten()
+        .ok_or("the Rent sysvar is absent")?;
+    if a.owner != fclient::rent::sysvar_owner() {
+        return Err("the Rent sysvar is not owned by the sysvar program".into());
+    }
+    RentRead::from_chain(&a.data, slot)
+}
+
+/// The upgrade authority the program's ProgramData names (`None`: none, or
+/// not an upgradeable program).
+pub async fn upgrade_authority(url: &str, program: &Address) -> Result<Option<Address>, String> {
+    let loader: Address = "BPFLoaderUpgradeab1e11111111111111111111111"
+        .parse()
+        .map_err(|_| "the LoaderV3 id")?;
+    let (pd, _) = Address::find_program_address(&[program.as_ref()], &loader);
+    let mut port = fclient::rpc::RpcPort::new(url, *program);
+    port.rpc = rpc_client(url);
+    let got = port
+        .rpc
+        .get_multiple_accounts(&[pd], 0)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(got
+        .into_iter()
+        .next()
+        .flatten()
+        .and_then(|a| programdata_authority(&a.data)))
+}
+
+/// UpgradeableLoaderState::ProgramData `{ slot: u64, upgrade_authority:
+/// Option<Pubkey> }` after its u32 tag 3: the authority, if set.
+pub fn programdata_authority(d: &[u8]) -> Option<Address> {
+    if d.get(..4)? != 3u32.to_le_bytes() || *d.get(12)? != 1 {
+        return None;
+    }
+    Some(Address::new_from_array(d.get(13..45)?.try_into().ok()?))
 }
 
 /// The length of an ELF64 file from its header: the end of its section
@@ -663,11 +1277,12 @@ pub async fn fetch_txs(
         return Ok((out, history));
     }
     let mut s = findex::ingest::RpcPoll::new(url, *program);
+    s.rpc = rpc_client(url);
     if let Some(o) = origin {
         s = s.with_origin(o);
     }
     if let Some(w) = witness {
-        s = s.with_witness(w);
+        s.witness = Some(rpc_client(w));
     }
     let mut waits = 0;
     loop {

@@ -24,9 +24,12 @@
 //! And always, while any wide record exists: UNVERIFIABLE
 //! [`WIDE_UNMODELLED`] — the wide instructions themselves are not replayed
 //! yet, so a wide season is never PASS (V0 says the same per instruction).
+//! The one exception (`run`, Q16-1): a playable-lane season in which every
+//! wide record was printed by an instruction VWL re-ran in full (the wide
+//! economy, the garrison, a province close).
 //! Pure bytes; no key, no signature, no network.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine;
 use frontier_abi::layout::header;
@@ -185,6 +188,22 @@ fn wide_bodies(logs: &[String], program: &str) -> Result<Vec<(bool, Vec<u8>)>, &
     Ok(out)
 }
 
+/// Whether `logs` carry a `Program data:` record whose 4-byte family tag
+/// is neither PSW1 nor PSWC (e.g. PSFF). Used only for transactions VX
+/// re-executes, whose logs VX compares with the pinned program's.
+fn other_family(logs: &[String]) -> bool {
+    let b64 = base64::engine::general_purpose::STANDARD;
+    logs.iter()
+        .filter_map(|l| l.strip_prefix("Program data:"))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .filter_map(|tag| b64.decode(tag).ok())
+        .any(|tag| {
+            tag.len() == 4
+                && tag.as_slice() != &WIDE_LOG_PREFIX[..]
+                && tag.as_slice() != SIDECAR_LOG_PREFIX
+        })
+}
+
 /// Display labels are not keys: coordinates repeat in every world.
 /// Include the entity tag and the complete canonical identity bytes.
 fn target_key(t: &WideTarget) -> (u8, Vec<u8>) {
@@ -298,17 +317,49 @@ pub fn judge(
     finals: &[&[u8]],
     whole: bool,
 ) -> Vec<Judgement> {
+    judge_with(program, txs, finals, whole, &BTreeSet::new())
+}
+
+/// [`judge`], with `vx` the transactions VX re-executes (Q16-1 = A: the
+/// playable lane's expedition wrapper and Free City conquest). Their logs,
+/// records of the wrapper's own kinds included, are compared byte for byte
+/// with the pinned program's there, so a body of theirs this ABI decoder
+/// does not read is not a FAIL, and a chain whose records skip over such a
+/// transaction continues from the post-states VX proved.
+pub fn judge_with(
+    program: &str,
+    txs: &[(usize, bool, &[String])],
+    finals: &[&[u8]],
+    whole: bool,
+    vx: &BTreeSet<usize>,
+) -> Vec<Judgement> {
     let mut out = vec![];
+    let mut vx_skipped: BTreeSet<usize> = BTreeSet::new();
     let mut bodies: Vec<(usize, Vec<u8>)> = vec![];
     for (i, ok, logs) in txs {
         if !ok {
             continue;
+        }
+        // verifier-coverage: a VX transaction may advance a wide chain with
+        // a record of another family (the expedition failure, forfeit and
+        // retained-failure receipts are `PSFF`, which commit both chain
+        // advances in one record and are no PSW1 kind). VX compares its
+        // logs and the accounts' chain headers with the pinned program's, so
+        // the chain continues from the post-states VX proved, as for a PSW1
+        // body this decoder does not read.
+        if vx.contains(i) && other_family(logs) {
+            vx_skipped.insert(*i);
         }
         match wide_bodies(logs, program) {
             Ok(bs) => {
                 for (sidecar, body) in bs {
                     if sidecar {
                         match SidecarClose::decode(&body) {
+                            // VX re-executes this transaction: the sidecar's
+                            // bytes are compared with the pinned program's,
+                            // from proven starting states (verifier-archive-next;
+                            // CloseCaptureEscrow emits one).
+                            Ok(_) if vx.contains(i) => {}
                             Ok(receipt) => out.push(Judgement::Unverifiable {
                                 code: WIDE_UNMODELLED,
                                 tx: Some(*i),
@@ -347,6 +398,9 @@ pub fn judge(
     for (i, b) in &bodies {
         match WideRecord::decode(b) {
             Ok(r) => records.push((*i, r)),
+            Err(_) if vx.contains(i) => {
+                vx_skipped.insert(*i);
+            }
             Err(e) => out.push(Judgement::Fail {
                 code: WIDE_RECORD_UNDECODABLE,
                 tx: Some(*i),
@@ -413,7 +467,11 @@ pub fn judge(
             }
             Ok(w) => w,
         };
+        let first_tx = s.first().map_or(0, |x| x.tx);
         for &(tx, from, to) in &walked.gaps {
+            if vx_skipped.range(first_tx..=tx).next().is_some() {
+                continue;
+            }
             let detail =
                 format!("the records between seq {from} and seq {to} are not in the input");
             if whole {
@@ -442,6 +500,7 @@ pub fn judge(
                     detail: "the account's final bytes are not in the input (closed, or not read)".into(),
                 }),
                 Some(&(seq, head)) if (seq, head) == (last.seq, last.head) => {}
+                Some(_) if s.last().is_some_and(|x| vx_skipped.range(x.tx..).next().is_some()) => {}
                 Some(&(seq, _)) if whole => out.push(Judgement::Fail {
                     code: WIDE_CHAIN_FINAL_MISMATCH,
                     tx: None,
@@ -481,7 +540,7 @@ pub fn run(cx: &mut Ctx) {
         .enumerate()
         .map(|(i, t)| (i, t.err.is_none(), t.logs.as_slice()))
         .collect();
-    let finals: Vec<&[u8]> = cx
+    let mut finals: Vec<&[u8]> = cx
         .input
         .finals
         .values()
@@ -491,8 +550,84 @@ pub fn run(cx: &mut Ctx) {
                 .map(|a| a.data.as_slice())
         })
         .collect();
+    // Q16-1 (playable lane): VWL re-runs some wide instructions in full
+    // (every post-state byte, the chained headers included).
+    let pv = cx.f.params.as_ref().map(|p| p.program_version);
+    let playable = super::v0_coverage::playable(pv);
+    let vwl_owns = |i: usize| cx.w.txs.get(i).is_some_and(super::v0_coverage::vwl_tx);
+    // A wide holding a VWL-judged WideClose closed has no final bytes: its
+    // chain ends at its last archived state, the one the close ran from. A
+    // closed wide province's ends one record later: the terminal
+    // `ProvinceClosed` its close chained on that state's header before the
+    // account was erased.
+    let mut ended: Vec<Vec<u8>> = vec![];
+    if playable {
+        for (i, t) in cx.w.txs.iter().enumerate() {
+            if !t.ok || !vwl_owns(i) {
+                continue;
+            }
+            for (k, a) in &t.post {
+                if a.is_some() || cx.input.finals.get(k).is_some_and(|f| f.is_some()) {
+                    continue;
+                }
+                let last = cx.w.posts.get(k).and_then(|v| {
+                    v.iter()
+                        .rev()
+                        .filter(|&&u| u < i)
+                        .find_map(|&u| cx.w.txs[u].post.get(k).and_then(|a| a.as_ref()))
+                });
+                let Some(a) = last.filter(|a| a.owner == cx.cfg.program) else {
+                    continue;
+                };
+                if WideHolding::read(&a.data).is_ok() {
+                    finals.push(a.data.as_slice());
+                } else if let (Ok(p), Some((_, (seq, head)))) =
+                    (WideProvince::read(&a.data), account_chain(&a.data))
+                {
+                    let key = ProvinceKey::new(p.world, p.coord);
+                    let bodies = psw1_bodies(&cx.input.txs[i].logs, &program).unwrap_or_default();
+                    let link = bodies.iter().find_map(|b| {
+                        let r = WideRecord::decode(b).ok()?;
+                        (r.kind == frontier_abi::world_index::event::WideKind::ProvinceClosed
+                            && r.province_of() == Some(key))
+                        .then(|| advance(WideEntity::Province, seq, &head, r.body_without_tail))
+                        .flatten()
+                    });
+                    if let Some(l) = link {
+                        let mut d = a.data.clone();
+                        d[header::EVENT_SEQ..header::EVENT_SEQ + 8]
+                            .copy_from_slice(&l.seq.to_le_bytes());
+                        d[header::EVENT_HEAD..header::EVENT_HEAD + 32].copy_from_slice(&l.head);
+                        ended.push(d);
+                    }
+                }
+            }
+        }
+    }
+    finals.extend(ended.iter().map(Vec::as_slice));
+    // Every wide record of the season printed by an instruction VWL
+    // re-ran: nothing of them is left unmodelled.
+    let vx: BTreeSet<usize> =
+        cx.w.txs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| super::v0_coverage::vx_tx(t, pv))
+            .map(|(i, _)| i)
+            .collect();
+    let all_judged = playable
+        && txs.iter().all(|(i, ok, logs)| {
+            !ok || vwl_owns(*i)
+                || vx.contains(i)
+                || matches!(psw1_bodies(logs, &program), Ok(b) if b.is_empty())
+        });
     let whole = !cx.input.history.unproven();
-    for j in judge(&program, &txs, &finals, whole) {
+    for j in judge_with(&program, &txs, &finals, whole, &vx) {
+        if all_judged
+            && matches!(&j, Judgement::Unverifiable { code, tx: None, entity, .. }
+                if *code == WIDE_UNMODELLED && entity == "season")
+        {
+            continue;
+        }
         match j {
             Judgement::Fail {
                 code,

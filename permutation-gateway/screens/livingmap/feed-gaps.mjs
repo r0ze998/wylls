@@ -43,6 +43,16 @@
 //    never told after the return (round 3's doing; round 5 had masked it by telling everything again). 33 — the
 //    page's FIRST look falls under a chronicle of another world than its villages': back at home everything is
 //    told (made by round 5).
+//  - Since the merge with the main line (2026-11-28: hud/feed.mjs was merged by hand — the main line's lines kept,
+//    the rounds' waiting added): a march's line is named by its host and its arrival turn (`rs:<host>@<turn>`,
+//    marchLineId), a province is said 「州 x,y」 in every notice, and a march that leaves the list after its
+//    arrival turn has ended is kept and told by its turn's record (the main line's fix-loop22, LP22-4, on the
+//    rounds' waiting). With that, cases 4, 15 and 27 are mended as they are run here — 15 and 27 for a leaving
+//    after the arrival turn's end only: their titles say so —, and the one line of case 12 comes at the look that
+//    reads the record. Where the paragraphs above say "NOT mended" of those three, they speak of the rounds.
+//    (Run with FEED_MUTANT_REV=0a3cf8772 — the branch before the merge — the cases print as they did then, the
+//    ids and the provinces' names in the old forms; the two outputs were set side by side on 2026-11-28: beside
+//    the ids and the names, they differ in cases 4, 12, 15 and 27 only.)
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/feed-gaps.mjs
 //
@@ -105,7 +115,7 @@ twice('3. The march\'s state comes and goes (a per-turn file that failed to load
   tick(state({ chronicleRead: R[2], nowBell: 54, marches: [again], chronicle: [clash(47, 1)] }));
   const second = tick(state({ chronicleRead: R[3], nowBell: 54, marches: [{ ...again, facts: { ...again.facts, pipeline: 'resolved' }, env: env(52, 1) }], chronicle: [clash(47, 1), clash(52, 1)] }));
   const list = FEED.pushFeed(FEED.pushFeed([], first, 1000), second, 2000);
-  say('4. NOT MENDED. The same host marches a second time into the same province (older than all three rounds: the march\'s line has no turn in its id, and the list keeps one line an id)',
+  say('4. MENDED BY THE MERGE with the main line (2026-11-28: a march\'s line is named by its host and its arrival turn — hud/feed.mjs marchLineId, the main line\'s verify-pr270 —, and the list keeps the lines of both marches. Before the merge: NOT MENDED, older than all three rounds — the line had no turn in its id, and the list keeps one line an id). The same host marches a second time into the same province',
     'two lines in the list, one a march',
     [['the first march', first], ['the second march', second]]);
   console.log(`  the list after both: ${list.map(x => `${x.id} (turn ${x.bell}) ${x.text}`).join('  |  ')}`);
@@ -213,11 +223,11 @@ twice('12. A march into another province is off the list at the look its record 
   const lines = [['off the list before it was seen resolved (another village\'s marches are listed)', tick(state({ chronicleRead: R[0], marches: [] }))],
     ['its turn is resolved meanwhile; the record of the viewer\'s province is read', tick(state({ chronicleRead: R[1], marches: [], chronicle: [clash(47, 1)] }))],
     ['back in the list, resolved', tick(state({ chronicleRead: R[2], marches: [done], chronicle: [clash(47, 1)] }))]];
-  say('15. AS BEFORE THE ROUNDS (not mended). A march leaves the list before it was seen resolved and comes back resolved: like any march first seen resolved, it is not news',
-    '(as before) the province\'s own line when the province is the viewer\'s; nothing of the march itself', lines);
+  say('15. MENDED BY THE MERGE with the main line for a march that leaves the list AFTER its arrival turn has ended, as here (2026-11-28: it is kept — the main line\'s fix-loop22, LP22-4 — and told by its turn\'s record, at the look that reads it; one that leaves the list while its arrival turn has not ended is forgotten, as before the rounds, and back in the list resolved it is not news). Before the merge: AS BEFORE THE ROUNDS (not mended). A march leaves the list before it was seen resolved and comes back resolved',
+    'one line, the march\'s own, when its turn\'s record is read; nothing more when it is back (before the merge: the province\'s own line when the province is the viewer\'s; nothing of the march itself)', lines);
   const tick1 = ticker(state({ chronicleRead: R[0] }));
-  say('   …and when it comes back before its facts say resolved, after the province\'s own line was told',
-    'two lines, the battle staged once (rounds 0 and 1: staged twice; round 2: the province\'s line alone)',
+  say('   …and when it comes back before its facts say resolved, after the record was read',
+    'one line, the march\'s own, at the look that reads the record (before the merge: two lines — the province\'s own, then the march\'s with its battle offered and not played again; rounds 0 and 1: staged twice; round 2: the province\'s line alone)',
     [['off the list; the record is read', (tick1(state({ chronicleRead: R[0], marches: [] })), tick1(state({ chronicleRead: R[1], marches: [], chronicle: [clash(47, 1)] })))],
       ['back in the list, not resolved yet', tick1(state({ chronicleRead: R[2], marches: [march('resolving')], chronicle: [clash(47, 1)] }))],
       ['resolved', tick1(state({ chronicleRead: R[3], marches: [done], chronicle: [clash(47, 1)] }))]]);
@@ -366,7 +376,7 @@ const loose = (pipeline, dest, o = {}) => ({ entry: null, transit: { slot: 0, st
 }
 { // 27
   const R0 = reading(), tick = ticker(state({ chronicleRead: R0, marches: [loose('awaitingSeed', AWAY)] }));
-  say('27. NOT MENDED (found by round 4\'s reader: what case 19\'s mending does not reach). A march with no book entry that the page HAS seen with its tile leaves the list before it was seen resolved (another village\'s marches are listed: nothing is remembered of it) and comes back gathered',
+  say('27. MENDED BY THE MERGE with the main line for a march that leaves the list after its arrival turn has ended, as here (2026-11-28: it is kept, with the destination and the tile it had). Before the merge: NOT MENDED (found by round 4\'s reader: what case 19\'s mending does not reach) — nothing was remembered of it. A march with no book entry that the page HAS seen with its tile leaves the list before it was seen resolved (another village\'s marches are listed) and comes back gathered',
     'the line carries the tile the page saw (7)',
     [['off the list, unresolved', tick(state({ chronicleRead: R0, marches: [] }))],
       ['back in the list, by its province alone, not resolved yet', tick(state({ chronicleRead: R0, marches: [loose('awaitingSeed', { p: 5, q: 1 })] }))],

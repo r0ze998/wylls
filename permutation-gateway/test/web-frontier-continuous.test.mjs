@@ -34,7 +34,7 @@ const rawSeason = (continuous, endBell) => {
 test('generated ABI keeps placement, growth and continuity in disjoint bytes', () => {
   const cq = LAYOUTS.records.find(r => r.name === 'ConquestParams');
   assert.deepEqual(cq.fields.filter(f => f.off >= 77).map(f => [f.name, f.off, f.len]), [
-    ['PLACEMENT', 77, 1], ['R_MAX_CEILING', 78, 2], ['CONTINUOUS', 80, 1], ['RSV', 81, 47],
+    ['PLACEMENT', 77, 1], ['R_MAX_CEILING', 78, 2], ['CONTINUOUS', 80, 1], ['CENTRE', 81, 1], ['SPAWN_REACH', 82, 1], ['RSV', 83, 45],
   ]);
 });
 
@@ -60,9 +60,11 @@ test('raw chain Season bytes reach the page only with flag 1 and matching end be
 
 test('invalid world flags, end bells and reserved bytes fail before the page sees a Season', async () => {
   const cases = [rawSeason(2, NO_END), rawSeason(1, 96)];
-  for (const off of [77, 81]) {
+  // (placement 2 is PLACEMENT_MIXED since ⑧ wide land (i); byte 81 is `centre` since ⑭ R2: 2 is unknown;
+  //  byte 82 is `spawn_reach` since ⑭ R3: 9 is unknown; 83 reserved)
+  for (const [off, v] of [[77, 3], [81, 2], [82, 9], [83, 1]]) {
     const raw = rawSeason(1, NO_END);
-    raw[896 + off] = off === 77 ? 2 : 1;
+    raw[896 + off] = v;
     cases.push(raw);
   }
   for (const raw of cases) {
@@ -118,12 +120,12 @@ test('a continuing world shows territorial history without awarding a prize or a
   const standings = { metric: 'province-bells', bell: 200, rows: Array.from({ length: 6 }, (_, faction) => ({ faction, provinces: 2, provinceBells: '100' })) };
   const html = String(renderStandings({ mode: 'play', nowBell: 200, season: { programVersion: 4, endBell: NO_END, bellSecs: 600, conquestParams: { continuous: 1 } }, conquest: { standings }, citizen: { faction: 0 } }));
   assert.match(html, /国の領土と支配記録/);
-  assert.match(html, /賞金の成果基準は未決定です/);
+  assert.match(html, /記録だけで、これで勝ち負けや賞金は決まりません/); // (owner-answers-ui, Q-EUA2-1: reworded for a continuous world)
   assert.doesNotMatch(html, /シーズンの結果|確定した得点|の勝利/);
   setLang('en');
   try {
     const english = String(renderStandings({ mode: 'play', nowBell: 200, season: { programVersion: 4, endBell: NO_END, bellSecs: 600, conquestParams: { continuous: 1 } }, conquest: { standings }, citizen: { faction: 0 } }));
-    assert.match(english, /Prize outcome criteria are not decided yet/);
+    assert.match(english, /It is a record only: it decides no winner and no prize/);
     assert.doesNotMatch(english.replace(/<[^>]*>/g, ''), /[぀-ヿ㐀-鿿]/);
   } finally {
     setLang('ja');

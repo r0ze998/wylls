@@ -35,10 +35,15 @@
 //           in the first world its villages, its list and its chronicle are read in the page's order — or the
 //           chronicle first, beside the other world's villages —, with looks in between; then a record of the
 //           viewer's province that is no march's may be read (turn 53). Not drawn with `world` in one sequence.
+// And, since the merge with the main line (2026-11-28: its fix-loop22, LP22-4, keeps a march whose row left the list
+// after its arrival turn had ended, and the merged module tells it by its turn's record) — only with --gone:
+//   gone    a march may be off the list at any look once its arrival turn has ended by the page's own turn, whatever
+//           the snapshot has of it (neither resolved nor waiting as well), and be back at a later look
 // Still not drawn: a village that changes within one world; a march that leaves the list neither resolved nor
-// waiting; records of a province of the viewer's that are no march's, in a world that is not left (but for `back`'s
-// one); a world left and come back to after the other world's chronicle WAS read (its records are then told again,
-// as before the rounds); a march still owed when the page leaves its world.
+// waiting BEFORE its arrival turn has ended (it is forgotten, as ever); records of a province of the viewer's that
+// are no march's, in a world that is not left (but for `back`'s one); a world left and come back to after the other
+// world's chronicle WAS read (its records are then told again, as before the rounds); a march still owed when the
+// page leaves its world.
 //
 // Rules (per march; a march resolved when the page first saw it is not news and must have no line. Of a march of a
 // world that was left — what was owed of it is dropped with the world — "one" asks only that there be no second
@@ -67,19 +72,22 @@
 //         the record read after the return: everything else was on the page, and told, before it left
 //   fresh (back) the record of the viewer's province read after the return is told once, as the province's own
 //
-//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--no-late] [--no-resend] [--no-lose] [--no-world] [--no-back] [--rev <git revision>]
+//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--gone] [--no-late] [--no-resend] [--no-lose] [--no-world] [--no-back] [--rev <git revision>]
 //
 // --rev runs sequences drawn the same way against the file of an earlier revision, served in memory (no file is
 // changed) — not the very same sequences: what is drawn at a look depends on what that revision's snapshot kept at
 // the look before (a march may leave the list, or be sent again, once the snapshot has it resolved or waiting), so
 // the counts of two revisions are not of one set of sequences. 18082d410 before the rounds, e912ac814 the first,
-// 062468def the second, 1511bcf02 the third, 1429d8142 the fourth, 38408efc9 the fifth.
+// 062468def the second, 1511bcf02 the third, 1429d8142 the fourth, 38408efc9 the fifth. (A line of a march is found
+// by the host in its id, in either form: `<host>@<turn>` since the merge with the main line, `<host>` and
+// `<host>:<turn>` before it. Whether a revision before the merge still loads beside the merged modules is not
+// checked here.)
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { setLang } from '../../../permutation-server/web/lang.mjs';
 
 const args = process.argv.slice(2), opt = (name, d) => (args.includes(name) ? args[args.indexOf(name) + 1] : d), on = name => !args.includes(`--no-${name}`);
-const RUNS = Number(opt('--runs', 40000)), OFF = args.includes('--off'), REV = opt('--rev', null);
+const RUNS = Number(opt('--runs', 40000)), OFF = args.includes('--off'), GONE = args.includes('--gone'), REV = opt('--rev', null);
 const DRAW = { late: on('late'), resend: on('resend'), lose: on('lose'), world: on('world'), back: on('back') };
 const FEED = await import(`${pathToFileURL(path.resolve('permutation-server/web/frontier/hud/feed.mjs')).href}${REV ? `?rev=${REV}` : ''}`);
 setLang('ja');
@@ -95,6 +103,8 @@ const HOME = { p: 2, q: 0, tile: 9 }, HOME2 = { p: 2, q: 0, tile: 12 }, AWAY = {
 const KEY = 'cluster|program|season|wallet', WORLDS = ['1|cluster|programA|seasonA', '2|cluster|programB|seasonB'], BACK = '3|cluster|programA|seasonA';
 const addresses = mark => mark.replace(/^\d+\|/, '');
 const SKIP = 'passed over';
+/** The page's own turn at look `i` (it moves on every third look). */
+const TURN = i => 49 + Math.floor(i / 3);
 const turnOf = m => `${m.dest.p},${m.dest.q},${m.turn}`;
 
 /**
@@ -120,8 +130,11 @@ function looked(m, i, calm) {
   // (the look a march is first in the list — the page saw it before its turn —: whole and unresolved)
   if (m.forced && i === m.from) return { entry: { host: m.host, arriveBell: m.turn }, dest: m.dest, facts: { pipeline: 'awaitingSeed', slotPresent: true, settleReady: false } };
   const t = m.truth, served = i >= t.file;
-  const listed = calm || !OFF || !m.mayLeave || rnd() < 0.8;
-  if (!listed) return null;
+  // (--gone: off the list also at a look after its arrival turn has ended by the page's own turn, whatever the
+  // snapshot has of it. Without --off and --gone no number is drawn here: the sequences are the ones drawn before)
+  const mayGo = (OFF && m.mayLeave) || (GONE && TURN(i) > m.turn);
+  const listed = calm || !mayGo || rnd() < 0.8;
+  if (!listed) { if (GONE && !m.mayLeave) drawn.gone++; return null; }
   const facts = calm || rnd() < 0.85, envRead = calm || (!m.blindEnv && rnd() < 0.85);
   const pipeline = served && facts ? 'resolved' : facts ? pick(['awaitingSeed', 'resolving', 'revealing'], [2, 2, 1]) : pick([null, 'resolving'], [1, 1]);
   // (the envelope of the arrival turn: with that turn's summary once the file is served and the turn was resolved
@@ -135,7 +148,7 @@ function looked(m, i, calm) {
 const broken = new Map();
 const note = (rule, trace) => { const had = broken.get(rule); if (!had) broken.set(rule, { n: 1, trace }); else { had.n++; if (trace.length < had.trace.length) had.trace = trace; } };
 let lines = 0, blind = 0, set = 0;
-const drawn = { late: 0, resend: 0, lose: 0, world: 0, back: 0 };
+const drawn = { late: 0, resend: 0, lose: 0, world: 0, back: 0, gone: 0 };
 /** The lines of marches and provinces at one look, as a trace shows them. */
 const shown = out => out.filter(x => /^(rs|rq|cl):/.test(x.id)).map(x => `${x.id}[${x.kind}${x.battle ? (x.again ? ',again' : ',played') : ''}${x.quiet ? ',quiet' : ''}]`).join(' ') || '-';
 
@@ -221,7 +234,8 @@ for (let run = 0; run < RUNS; run++) {
       lines++;
       if (ids.has(x.id)) note('id: two lines under one id at one look', trace.slice());
       ids.add(x.id);
-      const host = /^r[sq]:([^:]+)/.exec(x.id)?.[1] ?? null, turn = Number(/ターン ([\d,]+) の到着/.exec(x.text ?? '')?.[1]);
+      // (a march's line is named `<prefix>:<host>@<arrival turn>` since the merge with the main line — hud/feed.mjs marchLineId —: the host stands before the @)
+      const host = /^r[sq]:([^:@]+)/.exec(x.id)?.[1] ?? null, turn = Number(/ターン ([\d,]+) の到着/.exec(x.text ?? '')?.[1]);
       const m = host ? sc.marches.find(y => y.world === world && y.host === host && y.turn === turn) ?? null : null;
       if (host && !m) note('world: a line of a march that is not of the world the page is in', trace.slice());
       if (m) {
@@ -313,8 +327,9 @@ for (let run = 0; run < RUNS; run++) {
   }
 }
 
-console.log(`hud/feed.mjs ${REV ? `of ${REV}` : 'as it stands'}: ${RUNS} sequences${OFF ? ' (--off: a march may be off the list once it was seen resolved or waits)' : ''}, ${lines} lines, ${set} set right by a second line, ${blind} marches into a turn passed over`);
-console.log(`drawn: ${Object.entries(drawn).map(([k, n]) => `${k} ${DRAW[k] ? n : 'off'}`).join(', ')}`);
+console.log(`hud/feed.mjs ${REV ? `of ${REV}` : 'as it stands'}: ${RUNS} sequences${OFF ? ' (--off: a march may be off the list once it was seen resolved or waits)' : ''}${GONE ? ' (--gone: a march may be off the list once its arrival turn has ended)' : ''}, ${lines} lines, ${set} set right by a second line, ${blind} marches into a turn passed over`);
+// (`gone`: the looks at which a march was off the list that the snapshot had neither resolved nor waiting — with --gone only)
+console.log(`drawn: ${Object.entries(drawn).map(([k, n]) => `${k} ${k === 'gone' ? (GONE ? `${n} looks` : 'off') : DRAW[k] ? n : 'off'}`).join(', ')}`);
 if (!broken.size) console.log('no rule broke');
 for (const [rule, b] of broken) { console.log(`\n* ${rule} — ${b.n} sequence(s); the shortest:`); for (const t of b.trace) console.log(`    ${t}`); }
 process.exit(broken.size ? 1 : 0);

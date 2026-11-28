@@ -8,18 +8,24 @@
 //! (archived and resolved everywhere), `max-age=5` before; `/h/season` is
 //! `max-age=30` with an ETag; `/h/me` is `no-store`; a full `/h/events`
 //! page (500) is `immutable`. Precompressed `.gz` siblings are sent to
-//! clients that accept gzip (`Vary: Accept-Encoding`).
+//! clients that accept gzip (`Vary: Accept-Encoding`). The web client
+//! (`/frontier/*`) has no siblings: each file is read, hashed (ETag) and
+//! gzipped once per (path, size, mtime, ctime) and kept in memory
+//! (herald-load-50, [`web_file`]).
 //!
 //! **Security headers** (as `permutation-server/src/play/http.rs`) on
 //! every answer: `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
 //! `X-Content-Type-Options: nosniff`, and a CSP — the web design §12 policy
 //! for `/frontier/*`, `default-src 'none'; frame-ancestors 'none'`
 //! elsewhere. `/h/*` answers carry `Access-Control-Allow-Origin: *` (public
-//! data; the page's loopback `?herald=` override reads them cross-origin).
+//! data; the page's loopback `?herald=` override reads them cross-origin) —
+//! except the nation chat's `/h/chat/*` (`crate::chat`: a nation's private
+//! messages, POST reads with a wallet-signed token), which carries none.
 //!
 //! **`/gw/*`** is the relay's public listener (§8.3) on this origin, as
 //! `permutation-server/src/play/proxy.rs`: GET/POST/OPTIONS only, a safe
-//! path and query, a body ≤ 64 KiB; of the browser's headers only
+//! path and query, a body ≤ 64 KiB (checked after axum buffered it, up to
+//! its 2 MiB default; audit L-11); of the browser's headers only
 //! `Content-Type` goes on; `X-Forwarded-For` is set to the browser's
 //! address (the peer, or — when the peer is this machine, a reverse proxy
 //! in front — the last address in its `X-Forwarded-For`), which the relay
@@ -65,13 +71,23 @@ use crate::views::{self, SeasonStatic};
 use crate::ws::{self, WsCfg, WsStats};
 use base64::Engine;
 
-/// The Frontier pages' policy (web design §12).
-pub const WEB_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'";
+/// The Frontier pages' policy (web design §12). security-audit (2026-11-22):
+/// plus `object-src 'none'`, `base-uri 'none'` and `form-action 'self'` —
+/// the last two do not fall back to `default-src`, so without them injected
+/// markup could re-base relative URLs or post a form off-site. The pages
+/// have no plugin, no `<base>` and only script-handled forms.
+pub const WEB_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 /// Every other answer's policy.
 pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// Events per `/h/events` page.
 pub const EVENTS_PAGE: usize = 500;
+/// Open `WS /h/ws` sockets one client address may hold (security-audit
+/// 2026-11-22): without it one client could take every socket of
+/// `WsCfg::max_sockets` and leave every player without live updates. The
+/// address is [`client_ip`]'s (behind the TLS proxy: the one it appended).
+/// Players behind one NAT share it, hence a generous number.
+pub const WS_PER_CLIENT: usize = 64;
 /// Largest `/gw/*` request body.
 pub const GW_MAX_BODY: usize = 64 * 1024;
 const GW_MAX_ANSWER: u64 = 16 << 20;
@@ -99,7 +115,48 @@ pub struct App {
     pub local_play: Option<Value>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
+    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: every `/h/chat/*` path answers 404 ChatOff.
+    pub chat: Option<Arc<crate::chat::Chat>>,
     cache: Mutex<LiveCache>,
+    /// Open sockets per client address ([`WS_PER_CLIENT`]).
+    ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
+}
+
+/// One client's hold on a socket of [`WS_PER_CLIENT`]; given back on drop.
+struct WsClientSlot {
+    app: Shared,
+    ip: IpAddr,
+}
+
+impl WsClientSlot {
+    fn take(app: &Shared, ip: IpAddr) -> Option<WsClientSlot> {
+        let mut m = app.ws_clients.lock().unwrap_or_else(|e| e.into_inner());
+        let n = m.entry(ip).or_insert(0);
+        if *n >= WS_PER_CLIENT {
+            return None;
+        }
+        *n += 1;
+        Some(WsClientSlot {
+            app: app.clone(),
+            ip,
+        })
+    }
+}
+
+impl Drop for WsClientSlot {
+    fn drop(&mut self) {
+        let mut m = self
+            .app
+            .ws_clients
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.ip) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.ip);
+            }
+        }
+    }
 }
 
 /// The host names the herald answers to (B13): loopback and the operator's
@@ -205,12 +262,19 @@ impl HostPolicy {
 type SeasonKey = (u64, Option<(u64, i64)>);
 /// A season answer: body and ETag.
 type SeasonAnswer = Arc<(Vec<u8>, String)>;
+/// A territory answer (`/h/world/wide/territory`): gzip, JSON and ETag.
+#[cfg(feature = "wide-world-experimental")]
+type TerritoryAnswer = Arc<(Vec<u8>, Vec<u8>, String)>;
 
 #[derive(Default)]
 struct LiveCache {
     season: Option<(SeasonKey, SeasonAnswer)>,
     overview: std::collections::BTreeMap<u16, (u64, Arc<Vec<u8>>)>,
     roster: std::collections::BTreeMap<u16, (u64, Arc<Vec<u8>>)>,
+    /// `/h/world/wide/territory` (`wide_territory.rs`): one answer per
+    /// territory revision — `(gzip, json, etag)` — shared by every viewer.
+    #[cfg(feature = "wide-world-experimental")]
+    territory: Option<(u64, TerritoryAnswer)>,
 }
 
 impl App {
@@ -234,7 +298,9 @@ impl App {
             ws_stats: Arc::new(WsStats::default()),
             local_play: None,
             hosts: HostPolicy::default(),
+            chat: None,
             cache: Mutex::new(LiveCache::default()),
+            ws_clients: Mutex::new(std::collections::HashMap::new()),
         }
     }
 }
@@ -253,6 +319,11 @@ pub fn router(app: Shared) -> Router {
         .route("/h/world/wide", get(world_wide))
         .route("/h/world/wide/page", get(world_wide_page))
         .route("/h/world/wide/route", get(world_wide_route))
+        .route("/h/world/wide/territory", get(world_wide_territory))
+        .route(
+            "/h/world/wide/territory/player/{citizen}",
+            get(world_wide_territory_player),
+        )
         .route("/h/overview/{ring}/{file}", get(overview))
         .route("/h/roster/{ring}/latest.bin", get(roster))
         .route("/h/province/{pq}/{bell}", get(province))
@@ -260,12 +331,16 @@ pub fn router(app: Shared) -> Router {
         .route("/h/bell/{bell}/region/{r}", get(bell_region))
         .route("/h/me/{wallet}", get(me))
         .route("/h/events", get(events))
+        // ② the Grants (`grants.rs`; feature `rights-records`, else 503 GrantsUnavailable)
+        .route("/h/grants", get(grants))
         .route("/h/wide-index/status", get(wide_index_status))
         .route("/h/wide-index/events", get(wide_index_events))
         .route("/h/ws", get(ws_route))
         // MC hook: the conquest read paths (CONQUEST-CONTRACT §4.5, §8.4)
         .merge(crate::cqroutes::mount())
         // MC hook end
+        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff)
+        .merge(crate::chat::mount())
         .route("/", get(|| async { redirect("/frontier/") }))
         .route("/frontier", get(|| async { redirect("/frontier/") }))
         .route("/frontier/", get(web))
@@ -326,7 +401,8 @@ async fn security_headers(req: Request, next: Next) -> Response {
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(csp),
     );
-    if path.starts_with("/h/") {
+    // (nation chat answers are a nation's private messages: never readable cross-origin)
+    if path.starts_with("/h/") && !path.starts_with("/h/chat/") {
         h.insert(
             header::ACCESS_CONTROL_ALLOW_ORIGIN,
             HeaderValue::from_static("*"),
@@ -456,6 +532,11 @@ async fn status(State(app): State<Shared>) -> Response {
     if let Some(lp) = &app.local_play {
         v["localPlay"] = lp.clone();
     }
+    // (devnet-end-season) the season's state: Running / Ended / Closed, its end bell, whether orders are over
+    let ss = crate::views::season_state(&f);
+    if !ss.is_empty() {
+        v["season"] = Value::Object(ss.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
+    }
     json_answer(&v, "no-store")
 }
 
@@ -546,6 +627,129 @@ async fn world_wide_route(
     }
 }
 
+/// `/h/world/wide/territory` (`wide_territory.rs`, territory-map-2): the
+/// captured territory province records' owned tiles, built once per
+/// territory revision (gzip and ETag with it); `If-None-Match` → 304.
+#[cfg(feature = "wide-world-experimental")]
+async fn world_wide_territory(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if app.season.cluster.trim().eq_ignore_ascii_case("fixture") {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "FixtureWorldUnavailable");
+    }
+    let entry = {
+        let f = read_fold(&app);
+        let Some(rev) = f.wide.as_ref().map(|w| w.territory_revision()) else {
+            return err(StatusCode::SERVICE_UNAVAILABLE, "NoSeasonYet");
+        };
+        let mut c = app.cache.lock().unwrap_or_else(|e| e.into_inner());
+        match &c.territory {
+            Some((r, e)) if *r == rev => e.clone(),
+            _ => {
+                let v = match crate::wide_territory::territory_json(&f) {
+                    Ok(v) => v,
+                    Err(e) => return err(wide_status(e), e.code()),
+                };
+                let body = serde_json::to_vec(&v).unwrap_or_default();
+                let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
+                let e = Arc::new((crate::files::gzip(&body), body, etag));
+                c.territory = Some((rev, e.clone()));
+                e
+            }
+        }
+    };
+    etag_answer(&h, &entry.0, &entry.1, &entry.2)
+}
+
+/// `/h/world/wide/territory/player/{citizen}` (`wide_territory.rs`,
+/// player-territory-records, owner 2026-11-25 18:50 Q-TM2-1): ONE Citizen's
+/// captured territory summary (tiles, upkeep clock, unpaid, next claim
+/// price), with the territory route's cache rules (`max-age=5`, ETag, gzip,
+/// `If-None-Match` → 304). Built per request: one account lookup.
+#[cfg(feature = "wide-world-experimental")]
+async fn world_wide_territory_player(
+    State(app): State<Shared>,
+    Path(citizen): Path<String>,
+    h: HeaderMap,
+) -> Response {
+    if app.season.cluster.trim().eq_ignore_ascii_case("fixture") {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "FixtureWorldUnavailable");
+    }
+    let Ok(citizen) = citizen.parse::<solana_address::Address>() else {
+        return err(StatusCode::BAD_REQUEST, "BadCitizen");
+    };
+    let body = {
+        let f = read_fold(&app);
+        match crate::wide_territory::player_json(&f, &citizen.to_bytes()) {
+            Ok(v) => serde_json::to_vec(&v).unwrap_or_default(),
+            Err(e) => return err(wide_status(e), e.code()),
+        }
+    };
+    let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
+    let gz = if accepts_gzip(&h) {
+        crate::files::gzip(&body)
+    } else {
+        vec![]
+    };
+    etag_answer(&h, &gz, &body, &etag)
+}
+
+/// A shared public JSON answer with its ETag (`max-age=5`): 304 when
+/// `If-None-Match` names it, else the gzip body when the client takes gzip.
+#[cfg(feature = "wide-world-experimental")]
+fn etag_answer(h: &HeaderMap, gz: &[u8], body: &[u8], etag: &str) -> Response {
+    let cache = "public, max-age=5";
+    if h.get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
+    {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::ETAG, etag.to_string()),
+                (header::CACHE_CONTROL, cache.into()),
+            ],
+        )
+            .into_response();
+    }
+    let mut r = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::ETAG, etag)
+        .header(header::VARY, "Accept-Encoding");
+    let out = if accepts_gzip(h) {
+        r = r.header(header::CONTENT_ENCODING, "gzip");
+        gz.to_vec()
+    } else {
+        body.to_vec()
+    };
+    r.body(Body::from(out))
+        .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Internal"))
+}
+
+/// `/h/grants?citizen=<base58>` (`grants.rs`): the season's ② Grants from
+/// their records; with `citizen`, only the Grants that Citizen is a party
+/// to (issuer or grantee) — the page asks with its own Citizen and draws
+/// no other (its fog rule). Unfiltered it is public, like the chain.
+#[cfg(feature = "rights-records")]
+async fn grants(State(app): State<Shared>, Query(q): Query<Vec<(String, String)>>) -> Response {
+    let filter = match q.as_slice() {
+        [] => None,
+        [(k, v)] if k == "citizen" => match v.parse::<solana_address::Address>() {
+            Ok(a) => Some(frontier_abi::addr::citizen_tag(&a.to_bytes())),
+            Err(_) => return err(StatusCode::BAD_REQUEST, "BadCitizen"),
+        },
+        _ => return err(StatusCode::BAD_REQUEST, "BadQuery"),
+    };
+    let f = read_fold(&app);
+    json_answer(&crate::grants::grants_json(&f, filter), "no-store")
+}
+
+/// Without the feature there are no Grant views (never an empty list dressed as one).
+#[cfg(not(feature = "rights-records"))]
+async fn grants(State(_app): State<Shared>) -> Response {
+    err(StatusCode::SERVICE_UNAVAILABLE, "GrantsUnavailable")
+}
+
 /// Without the feature the recorded wide world is explicitly unavailable
 /// (never a dense fallback dressed as one).
 #[cfg(not(feature = "wide-world-experimental"))]
@@ -560,6 +764,16 @@ async fn world_wide_page(State(_app): State<Shared>) -> Response {
 
 #[cfg(not(feature = "wide-world-experimental"))]
 async fn world_wide_route(State(_app): State<Shared>) -> Response {
+    err(StatusCode::SERVICE_UNAVAILABLE, "WideWorldUnavailable")
+}
+
+#[cfg(not(feature = "wide-world-experimental"))]
+async fn world_wide_territory(State(_app): State<Shared>) -> Response {
+    err(StatusCode::SERVICE_UNAVAILABLE, "WideWorldUnavailable")
+}
+
+#[cfg(not(feature = "wide-world-experimental"))]
+async fn world_wide_territory_player(State(_app): State<Shared>) -> Response {
     err(StatusCode::SERVICE_UNAVAILABLE, "WideWorldUnavailable")
 }
 
@@ -823,11 +1037,25 @@ async fn ws_route(State(app): State<Shared>, req: Request) -> Response {
     if app.ws_stats.open.load(std::sync::atomic::Ordering::SeqCst) >= app.ws.max_sockets {
         return err(StatusCode::SERVICE_UNAVAILABLE, "TooManySockets");
     }
+    // security-audit: at most WS_PER_CLIENT sockets per client address
+    // (a server without connect info, as some tests build it, has no address).
+    let slot = match req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| client_ip(c.0.ip(), req.headers()))
+    {
+        Some(ip) => match WsClientSlot::take(&app, ip) {
+            Some(s) => Some(s),
+            None => return err(StatusCode::TOO_MANY_REQUESTS, "TooManySocketsFromClient"),
+        },
+        None => None,
+    };
     let rx = app.diffs.subscribe();
     let on = hyper::upgrade::on(req);
     let cfg = app.ws;
     let stats = app.ws_stats.clone();
     tokio::spawn(async move {
+        let _slot = slot;
         if let Ok(u) = on.await {
             ws::serve(hyper_util::rt::TokioIo::new(u), rx, cfg, stats).await;
         }
@@ -866,6 +1094,84 @@ fn hashed(name: &str) -> bool {
         .any(|s| s.len() >= 8 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// herald-load-50: one web client file as served — its bytes, its ETag (the first 32 hex of its sha256, as before) and
+/// its gzip body (the precompressed `.gz` sibling when there is one, else gzipped here once for a compressible type).
+struct WebFile {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    /// verify-pr170: the inode change time too — a same-size rewrite whose mtime was put back (`touch -r`, `cp -p`, an
+    /// archive's extract) still moves it, and no program can set it.
+    changed: Option<(i64, i64)>,
+    etag: String,
+    body: Bytes,
+    gz: Option<Bytes>,
+}
+
+/// Files larger than this are read per request, as before (the web client's largest is ~0.4 MB).
+const WEB_CACHE_FILE_MAX: u64 = 8 << 20;
+/// Entries kept; past it the cache starts over (the client has ~400 files).
+const WEB_CACHE_ENTRIES: usize = 4096;
+
+/// herald-load-50 (the devnet 50-player load test): every `/frontier/*` request — a 304 revalidation too — used to
+/// read the whole file and hash it, and the client went out uncompressed (no `.gz` siblings in the web tree): 353
+/// requests and 8.2 MB per page load, 3.1 MB gzipped. Now each file is read, hashed and gzipped ONCE per (path, size,
+/// modification time); a request costs one `stat`. A changed file is read again on its next request (same ETag rule).
+fn web_file(p: &std::path::Path) -> Option<Arc<WebFile>> {
+    static CACHE: std::sync::OnceLock<Mutex<std::collections::HashMap<PathBuf, Arc<WebFile>>>> =
+        std::sync::OnceLock::new();
+    let meta = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
+    let (len, modified, changed) = (meta.len(), meta.modified().ok(), inode_changed(&meta));
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(f) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(p) {
+        if f.len == len && f.modified == modified && modified.is_some() && f.changed == changed {
+            return Some(f.clone());
+        }
+    }
+    let body = std::fs::read(p).ok()?;
+    let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
+    let compressible = !matches!(
+        p.extension().and_then(|e| e.to_str()),
+        Some("webp" | "png" | "woff2" | "ico" | "gz")
+    );
+    let gz = match std::fs::read(gz_path(p)) {
+        Ok(z) => Some(Bytes::from(z)),
+        // (verify-pr170: only a file the cache keeps is gzipped here — an uncached large file is not compressed
+        //  again on every request)
+        Err(_) if compressible && body.len() >= 512 && len <= WEB_CACHE_FILE_MAX => {
+            Some(Bytes::from(crate::files::gzip(&body)))
+        }
+        Err(_) => None,
+    };
+    let f = Arc::new(WebFile {
+        len: body.len() as u64,
+        modified,
+        changed,
+        etag,
+        body: Bytes::from(body),
+        gz,
+    });
+    // (only a file whose size still matches its stat is kept: a file being rewritten is served, not cached)
+    if f.len == len && len <= WEB_CACHE_FILE_MAX {
+        let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if c.len() >= WEB_CACHE_ENTRIES {
+            c.clear();
+        }
+        c.insert(p.to_path_buf(), f.clone());
+    }
+    Some(f)
+}
+
+#[cfg(unix)]
+fn inode_changed(m: &std::fs::Metadata) -> Option<(i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    Some((m.ctime(), m.ctime_nsec()))
+}
+
+#[cfg(not(unix))]
+fn inode_changed(_: &std::fs::Metadata) -> Option<(i64, i64)> {
+    None
+}
+
 async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
     let Some(root) = &app.web else {
         return err(StatusCode::NOT_FOUND, "NoWebClient");
@@ -886,11 +1192,11 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         return err(StatusCode::NOT_FOUND, "NotFound");
     }
     let p = root.join(&rel);
-    let Ok(body) = std::fs::read(&p) else {
+    let Some(f) = web_file(&p) else {
         return err(StatusCode::NOT_FOUND, "NotFound");
     };
     let name = rel.rsplit('/').next().unwrap_or(&rel);
-    let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
+    let etag = f.etag.clone();
     let cache = if hashed(name) { IMMUTABLE } else { "no-cache" };
     if h.get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -902,10 +1208,9 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
         )
             .into_response();
     }
-    let gz = gz_path(&p);
-    let (body, enc) = match (accepts_gzip(&h), std::fs::read(&gz)) {
-        (true, Ok(z)) => (z, Some("gzip")),
-        _ => (body, None),
+    let (body, enc) = match (accepts_gzip(&h), &f.gz) {
+        (true, Some(z)) => (z.clone(), Some("gzip")),
+        _ => (f.body.clone(), None),
     };
     let mut r = Response::builder()
         .status(StatusCode::OK)
@@ -925,9 +1230,17 @@ async fn web(State(app): State<Shared>, uri: Uri, h: HeaderMap) -> Response {
 /// The browser's address: the peer, or — when the peer is this machine (a
 /// reverse proxy or tunnel in front of the herald) — the last address in
 /// the `X-Forwarded-For` it set.
+///
+/// verify-pr166: the last entry over EVERY `X-Forwarded-For` header line
+/// (RFC 9110 §5.3: several lines are one comma-joined list, in order). Only
+/// the first line was read, so behind a proxy that appends a line of its own
+/// (HAProxy's `option forwardfor`) the client's own line chose the address
+/// and every per-address limit of the relay was bypassed.
 pub fn client_ip(peer: IpAddr, h: &HeaderMap) -> IpAddr {
     let fwd = h
-        .get("x-forwarded-for")
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.rsplit(',').next())
         .and_then(|a| a.trim().parse().ok());
@@ -949,6 +1262,76 @@ fn base64_text(v: &str) -> bool {
 
 fn plain(v: &str) -> bool {
     v.bytes().all(|b| b == b'\t' || (0x20..0x7f).contains(&b))
+}
+
+/// Pause before the one reconnect after a refused connect (the request
+/// never left the herald, so a second try cannot double-send it).
+const GW_RECONNECT_PAUSE: Duration = Duration::from_millis(200);
+
+/// One relay round trip on a fresh connection (`Connection: close`; the
+/// herald keeps no pool, so there is no stale keep-alive to reuse).
+///
+/// fix-herald-gw-502 (verify-pr181 O-1): the relay (Node's http server)
+/// answers some requests before reading their body (a 429 from the
+/// per-address limiter, a 404, a 503 from the funds check) and then closes
+/// the socket without lingering. A body that arrives after that close, or
+/// is still unread at it, makes the kernel send RST, and the herald's read
+/// then failed with "Connection reset by peer" although the whole answer was
+/// already in its receive buffer: the player saw 502 `RelayUnavailable`
+/// instead of the relay's 429. So:
+/// - head and body go out in ONE write (two writes let the relay answer
+///   between them; 53/200 resets in evidence/fix-herald-gw-502/race.out);
+/// - a failed write still reads the answer (the relay may have answered
+///   early and reset the rest of the upload);
+/// - a reset after a COMPLETE answer (`Content-Length` met, or the last
+///   chunk) keeps that answer; a truncated one is still an error;
+/// - only a refused connect is tried again, once: nothing was sent. A
+///   request that may have reached the relay is never sent twice (curl's
+///   rule: retry only when no byte of the request can have been acted on).
+async fn gw_exchange(relay: &str, request: &[u8]) -> Result<fclient::http::Response, String> {
+    let connect = || async {
+        tokio::time::timeout(GW_CONNECT, tokio::net::TcpStream::connect(relay))
+            .await
+            .map_err(|_| "connect timeout".to_string())
+    };
+    let mut s = match connect().await? {
+        Ok(s) => s,
+        Err(first) => {
+            tokio::time::sleep(GW_RECONNECT_PAUSE).await;
+            connect()
+                .await?
+                .map_err(|e| format!("{e} (after one reconnect; first: {first})"))?
+        }
+    };
+    let wrote = s.write_all(request).await;
+    let mut buf = vec![];
+    let read = (&mut s).take(GW_MAX_ANSWER).read_to_end(&mut buf).await;
+    match (wrote, read) {
+        (Err(we), Ok(_)) if buf.is_empty() => Err(format!("write: {we}")),
+        (_, Ok(_)) => fclient::http::parse_response(&buf).map_err(|e| format!("{e:?}")),
+        (w, Err(e)) => complete_answer(&buf).ok_or_else(|| match w {
+            Err(we) => format!("write: {we}; read: {e}"),
+            Ok(()) => e.to_string(),
+        }),
+    }
+}
+
+/// The answer in `buf` when it is whole: a `Content-Length` body that is all
+/// there, or a chunked body up to its last chunk. A body that runs to the
+/// close (neither header) cannot be told whole after a reset: `None`.
+fn complete_answer(buf: &[u8]) -> Option<fclient::http::Response> {
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&buf[..end]).ok()?.to_ascii_lowercase();
+    let framed = head.lines().skip(1).any(|l| {
+        l.split_once(':').is_some_and(|(k, v)| {
+            let k = k.trim();
+            k == "content-length" || (k == "transfer-encoding" && v.trim() == "chunked")
+        })
+    });
+    if !framed {
+        return None;
+    }
+    fclient::http::parse_response(buf).ok()
 }
 
 async fn gw(
@@ -1002,23 +1385,9 @@ async fn gw(
         "X-Forwarded-For: {}\r\n\r\n",
         client_ip(peer.ip(), &h)
     ));
-    let answer = async {
-        let mut s = tokio::time::timeout(GW_CONNECT, tokio::net::TcpStream::connect(relay))
-            .await
-            .map_err(|_| "connect timeout".to_string())?
-            .map_err(|e| e.to_string())?;
-        s.write_all(head.as_bytes())
-            .await
-            .map_err(|e| e.to_string())?;
-        s.write_all(body).await.map_err(|e| e.to_string())?;
-        let mut buf = vec![];
-        (&mut s)
-            .take(GW_MAX_ANSWER)
-            .read_to_end(&mut buf)
-            .await
-            .map_err(|e| e.to_string())?;
-        fclient::http::parse_response(&buf).map_err(|e| format!("{e:?}"))
-    };
+    let mut request = head.into_bytes();
+    request.extend_from_slice(body);
+    let answer = gw_exchange(relay, &request);
     let r = match tokio::time::timeout(GW_TIMEOUT, answer).await {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => {
@@ -1074,3 +1443,116 @@ async fn wide_index_events(State(_app): State<Shared>) -> Response {
 #[cfg(test)]
 #[path = "wide_route_http_tests.rs"]
 mod wide_route_http_tests;
+
+/// herald-load-50: the web client's file cache (read, hashed and gzipped once per path, size and modification time).
+#[cfg(test)]
+mod web_file_tests {
+    use super::web_file;
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    #[test]
+    fn a_file_is_hashed_and_gzipped_once_and_read_again_when_it_changes() {
+        let dir = std::env::temp_dir().join(format!("herald-web-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let js = dir.join("app.mjs");
+        let text = "export const x = 1;\n".repeat(200);
+        std::fs::write(&js, &text).unwrap();
+        let f = web_file(&js).expect("a file");
+        let want = format!(
+            "\"{}\"",
+            &hex::encode(Sha256::digest(text.as_bytes()))[..32]
+        );
+        assert_eq!(f.etag, want, "the ETag rule is unchanged");
+        assert_eq!(&f.body[..], text.as_bytes());
+        let mut back = String::new();
+        flate2::read::GzDecoder::new(&f.gz.as_ref().expect("gzipped")[..])
+            .read_to_string(&mut back)
+            .unwrap();
+        assert_eq!(back, text, "the gzip body is the file");
+        assert!(f.gz.as_ref().unwrap().len() < text.len() / 4);
+        let again = web_file(&js).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&f, &again), "served from the cache");
+        // a new version (other size; then same size, later mtime) is read again
+        std::fs::write(&js, "export const y = 2;\n".repeat(300)).unwrap();
+        let g = web_file(&js).unwrap();
+        assert_ne!(g.etag, f.etag);
+        let same_len = "export const z = 3;\n".repeat(300);
+        std::fs::write(&js, &same_len).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&js)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let h = web_file(&js).unwrap();
+        assert_eq!(&h.body[..], same_len.as_bytes());
+        assert_ne!(h.etag, g.etag);
+        // verify-pr170: a same-size rewrite with its modification time put back (`touch -r`, `cp -p`) is read again
+        let mtime = std::fs::metadata(&js).unwrap().modified().unwrap();
+        let back_dated = "export const w = 4;\n".repeat(300);
+        std::fs::write(&js, &back_dated).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&js)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        assert_eq!(std::fs::metadata(&js).unwrap().modified().unwrap(), mtime);
+        let k = web_file(&js).unwrap();
+        assert_eq!(
+            &k.body[..],
+            back_dated.as_bytes(),
+            "not the cached same-size version"
+        );
+        // already-compressed images and tiny files go as they are; a directory or a missing file is no file
+        let img = dir.join("a.webp");
+        std::fs::write(&img, vec![7u8; 4096]).unwrap();
+        assert!(web_file(&img).unwrap().gz.is_none());
+        let tiny = dir.join("t.mjs");
+        std::fs::write(&tiny, "export {};").unwrap();
+        assert!(web_file(&tiny).unwrap().gz.is_none());
+        assert!(web_file(&dir).is_none());
+        assert!(web_file(&dir.join("absent.mjs")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// verify-pr166: the client address behind a loopback proxy is the last
+/// entry over every `X-Forwarded-For` line, never a client-written one.
+#[cfg(test)]
+mod client_ip_tests {
+    use super::client_ip;
+    use axum::http::{HeaderMap, HeaderValue};
+    use std::net::IpAddr;
+
+    #[test]
+    fn the_proxys_line_wins_over_the_clients() {
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        let mut h = HeaderMap::new();
+        assert_eq!(client_ip(lo, &h), lo);
+        h.append("x-forwarded-for", HeaderValue::from_static("6.6.6.6"));
+        h.append(
+            "x-forwarded-for",
+            HeaderValue::from_static("7.7.7.7, 198.51.100.200"),
+        );
+        assert_eq!(
+            client_ip(lo, &h),
+            "198.51.100.200".parse::<IpAddr>().unwrap(),
+            "the appended line's last entry"
+        );
+        let mut one = HeaderMap::new();
+        one.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("6.6.6.6, 198.51.100.201"),
+        );
+        assert_eq!(
+            client_ip(lo, &one),
+            "198.51.100.201".parse::<IpAddr>().unwrap()
+        );
+        // a non-loopback peer: its own address, whatever it wrote
+        let peer: IpAddr = "203.0.113.5".parse().unwrap();
+        assert_eq!(client_ip(peer, &h), peer);
+    }
+}

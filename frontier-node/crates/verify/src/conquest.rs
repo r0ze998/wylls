@@ -114,16 +114,43 @@ pub fn applies(input: &Input) -> bool {
         .any(|a| Season::decode(&a.data).is_ok_and(|s| s.program_version >= 3))
         || input.cfg.ruleset_hash == frontier_abi::v2::presets::RULESET_HASH_V2
         || input.cfg.ruleset_hash == frontier_abi::v2::presets::RULESET_HASH_V3
+        || input.cfg.ruleset_hash == frontier_abi::v2::presets::RULESET_HASH_V4
 }
 
 /// An S1 season (redesign stage 1, program version 4): a Season with
-/// `program_version >= 4`, or the configured ruleset is `RULESET_HASH_V3`.
+/// `program_version >= 4`, or the configured ruleset is `RULESET_HASH_V3`
+/// (or `RULESET_HASH_V4`, S1 with custody).
 /// S1 keeps every MC rule, so [`applies`] is true too.
 pub fn s1_applies(input: &Input) -> bool {
     input.finals.values().flatten().any(|a| {
         Season::decode(&a.data)
             .is_ok_and(|s| s.program_version >= frontier_abi::v2::presets::PROGRAM_VERSION_S1)
     }) || input.cfg.ruleset_hash == frontier_abi::v2::presets::RULESET_HASH_V3
+        // rights-play (2026-11-20): S1 with custody (`RULESET_HASH_V4` =
+        // the V3 tables with custody's appended, permutation-rules
+        // `ruleset_hash_input_v4`), as a Season of version >= 4 already is.
+        || input.cfg.ruleset_hash == frontier_abi::v2::presets::RULESET_HASH_V4
+}
+
+/// Whether VX re-executes this successful transaction: a playable-lane
+/// season (`playable-lane` build) and an expedition dispatch envelope
+/// instruction of the program.
+fn vx_tx(input: &Input, t: &crate::vmsg::Msg) -> bool {
+    let pv = input
+        .finals
+        .get(&findex::addr_ctx(&input.cfg.program, input.cfg.season_id).season)
+        .and_then(|a| a.as_ref())
+        .and_then(|a| Season::decode(&a.data).ok())
+        .map(|s| s.program_version);
+    crate::checks::v0_coverage::playable(pv)
+        && t.view.instructions.iter().any(|ix| {
+            t.view.account_keys.get(ix.program_id_index as usize) == Some(&input.cfg.program)
+                && ix
+                    .data
+                    .first()
+                    .is_some_and(|&g| crate::checks::v0_coverage::is_wide_tag(g))
+                && crate::checks::v0_coverage::vx_judged(&ix.data)
+        })
 }
 
 pub fn verify(input: &Input) -> Report {
@@ -138,7 +165,27 @@ pub fn verify(input: &Input) -> Report {
         tx: input.txs.len() as u64,
         ..Counts::default()
     };
-    for tx in &input.txs {
+    for (ti, tx) in input.txs.iter().enumerate() {
+        // States the archive declares in force from before this transaction
+        // (a recorder's patches, `Input::declared`: never a PASS, V0E says
+        // so) are where the chains continue from.
+        for d in input.declared.iter().filter(|d| d.at == ti) {
+            match &d.account {
+                Some(a) => {
+                    if let Some(h) =
+                        chained_header(&a.data).filter(|_| entity_of(&a.data).is_some())
+                    {
+                        if heads.contains_key(&d.key) || h.event_seq != 0 {
+                            heads.insert(d.key, (h.event_seq, h.event_head));
+                        }
+                    }
+                    states.insert(d.key, a.clone());
+                }
+                None => {
+                    states.remove(&d.key);
+                }
+            }
+        }
         let sig = tx.signature.to_string();
         if !seen.insert(sig.clone()) {
             finding(
@@ -155,7 +202,7 @@ pub fn verify(input: &Input) -> Report {
             counts.failed_tx += 1;
             continue;
         }
-        let parsed = match fclient::tx::from_wire(&tx.tx) {
+        let parsed = match crate::vmsg::Msg::of(tx) {
             Ok(p) => p,
             Err(e) => {
                 finding(
@@ -171,18 +218,15 @@ pub fn verify(input: &Input) -> Report {
             }
         };
         let mut writable = Vec::new();
-        for ix in &parsed.message.instructions {
-            if parsed
-                .message
-                .account_keys
-                .get(ix.program_id_index as usize)
+        for ix in &parsed.view.instructions {
+            if parsed.view.account_keys.get(ix.program_id_index as usize)
                 != Some(&input.cfg.program)
             {
                 continue;
             }
             for &i in &ix.accounts {
-                if fclient::tx::is_writable_index(&parsed.message, i as usize) {
-                    if let Some(k) = parsed.message.account_keys.get(i as usize) {
+                if parsed.is_writable_index(i as usize) {
+                    if let Some(k) = parsed.view.account_keys.get(i as usize) {
                         if !writable.contains(&k.to_bytes()) {
                             writable.push(k.to_bytes());
                         }
@@ -217,7 +261,36 @@ pub fn verify(input: &Input) -> Report {
                 );
             }
         }
-        let bodies = match fclient::log::bodies_from_logs(&tx.logs, &input.cfg.program) {
+        // Q16-1 = A: a transaction VX re-executes (the playable lane's
+        // expedition wrapper and Free City conquest) prints records of the
+        // wrapper's own kinds (145–148), which VX compares byte for byte;
+        // the chains continue from the post-states it proved.
+        if vx_tx(input, &parsed) {
+            for (k, a) in &tx.post {
+                let key = k.to_bytes();
+                match a {
+                    Some(a) if a.owner == input.cfg.program => {
+                        if let Some(h) =
+                            chained_header(&a.data).filter(|_| entity_of(&a.data).is_some())
+                        {
+                            if heads.contains_key(&key) || h.event_seq != 0 {
+                                heads.insert(key, (h.event_seq, h.event_head));
+                            }
+                        }
+                        states.insert(key, a.clone());
+                    }
+                    Some(a) => {
+                        states.insert(key, a.clone());
+                    }
+                    None => {
+                        heads.remove(&key);
+                        states.remove(&key);
+                    }
+                }
+            }
+            continue;
+        }
+        let bodies = match crate::world::ps2_bodies(&tx.logs, &input.cfg.program) {
             Ok(x) => x,
             Err(e) => {
                 finding(
@@ -440,6 +513,12 @@ pub fn verify(input: &Input) -> Report {
         }
     }
     for (key, (seq, head)) in &heads {
+        // A declared state's account no archived transaction wrote has no
+        // final read (finals are the written keys): not a mismatch (V0E
+        // reports the declared states).
+        if !input.finals.contains_key(key) && input.declared.iter().any(|d| d.key == *key) {
+            continue;
+        }
         let actual = input
             .finals
             .get(key)
@@ -460,11 +539,39 @@ pub fn verify(input: &Input) -> Report {
     for (key, a) in &input.finals {
         if let Some(a) = a {
             if a.owner != input.cfg.program {
+                // Only the program can hand its account to another owner,
+                // and every program write is archived: a final that is no
+                // longer the program's while its last archived write still
+                // was is a missing write (D-verify-pr72-2, round 2 of #72).
+                // (Round 3: a real archive's posts and finals also hold
+                // wallets, so only a last archived state the PROGRAM owned
+                // counts.)
+                if states
+                    .get(key)
+                    .is_some_and(|s| s.owner == input.cfg.program)
+                {
+                    finding(
+                        &mut findings,
+                        "CQ1",
+                        "FinalStateMismatch",
+                        fclient::Address::new_from_array(*key).to_string(),
+                        0,
+                        "",
+                        "pinned final account is no longer owned by the program, though its last archived write was",
+                    );
+                }
                 continue;
             }
+            // Lamports reach any account by a plain system transfer, which
+            // is no program transaction and so never in the archive: a
+            // final balance ABOVE the last archived write (same data, same
+            // owner) is that, not a missing write. Only the program can
+            // debit its accounts, so a balance below it still is (Q16-1
+            // continued, 2026-11-19: before, one gifted lamport FAILed an
+            // honest season).
             if states
                 .get(key)
-                .is_none_or(|s| s.data != a.data || s.lamports != a.lamports || s.owner != a.owner)
+                .is_none_or(|s| s.data != a.data || s.lamports > a.lamports || s.owner != a.owner)
             {
                 finding(
                     &mut findings,
@@ -498,7 +605,7 @@ pub fn verify(input: &Input) -> Report {
     } else {
         Verdict::Fail
     };
-    Report { verdict, season: input.cfg.season_id, program: input.cfg.program.to_string(), slot_range: (input.txs.iter().map(|t|t.slot).min().unwrap_or(0),input.final_slot), entities: heads.len() as u64, bells, counts, findings, liveness:Liveness::default(), checks_run:vec!["CQ1:event-chains-and-final-state", "CQ2:program-and-season-identity", "CQ3:territory-time-replay"], provenance:format!("{}; CQ audit coverage: event chains, final state, identity, territory time. Legacy combat/seal economic replay is not claimed.",input.provenance), history: None }
+    Report { verdict, season: input.cfg.season_id, program: input.cfg.program.to_string(), slot_range: (input.txs.iter().map(|t|t.slot).min().unwrap_or(0),input.final_slot), entities: heads.len() as u64, bells, counts, findings, liveness:Liveness::default(), checks_run:vec!["CQ1:event-chains-and-final-state", "CQ2:program-and-season-identity", "CQ3:territory-time-replay"], provenance:format!("{}; CQ audit coverage: event chains, final state, identity, territory time. Legacy combat/seal economic replay is not claimed.",input.provenance), history: None, rent: None }
 }
 
 #[cfg(test)]

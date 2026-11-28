@@ -48,13 +48,24 @@
 //! reveal pipeline, gathers, resolves, skips, settlements, closes and claims.
 
 pub mod api;
+pub mod api_guard;
 pub mod archive;
 pub mod beacon;
 pub mod caravans;
+pub mod care;
+pub mod clock;
 pub mod clusterfeed;
 pub mod config;
 pub mod conquest;
 pub mod engine;
+/// P13: the rim → wide expedition's steps after the Depart (one copy; the
+/// `expeditions` role and the local runner's drivers).
+#[cfg(feature = "playable-lane")]
+pub mod expedition_steps;
+/// P13: the `expeditions` role (SettleOrigin, the wide Reveal, Gather, the
+/// destination's Resolve, SettleMember).
+#[cfg(feature = "playable-lane")]
+pub mod expeditions;
 /// Bounded one-shot preparation of the wallet-signed wide DeclareSiege (conquest lane).
 #[cfg(feature = "expedition-dispatch-experimental")]
 pub mod experimental_conquest_prepare;
@@ -74,10 +85,14 @@ pub mod payerlist;
 pub mod play;
 pub mod playindex;
 pub mod pools;
+pub mod rent;
 pub mod reveal_accept;
 pub mod rings;
 pub mod rounds;
 pub mod seeds;
+/// devnet-territory-dev: the `territory` role (upkeep settles, decay, conquest transfer).
+#[cfg(feature = "playable-lane")]
+pub mod territory;
 #[cfg(test)]
 pub(crate) mod testkit;
 pub mod tickets;
@@ -97,10 +112,16 @@ pub mod widefees;
 pub mod widefollow;
 #[cfg(feature = "wide-world-experimental")]
 pub mod wideindex;
+/// The playable lane's wide instructions and plan (P6, P7; one copy).
+#[cfg(feature = "playable-lane")]
+pub mod widelane;
 #[cfg(feature = "wide-world-experimental")]
 pub mod wideproof;
 #[cfg(feature = "wide-world-experimental")]
 pub mod widereconcile;
+/// P9: the `wide-resolve` role (every known wide province kept resolved).
+#[cfg(feature = "playable-lane")]
+pub mod wideresolve;
 #[cfg(feature = "wide-world-experimental")]
 pub mod widereveal;
 #[cfg(feature = "wide-world-experimental")]
@@ -111,6 +132,9 @@ pub mod widesettle;
 pub mod widesnapshot;
 #[cfg(feature = "wide-world-experimental")]
 pub mod widetick;
+/// P7: the `wide-tickets` role (WideSettleTicket, WideFinalize).
+#[cfg(feature = "playable-lane")]
+pub mod widetickets;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -129,7 +153,7 @@ use fclient::ports::{ChainPort, DrandPort, Signature, Status};
 use crate::archive::ArchiveDuty;
 use crate::beacon::BeaconDuty;
 use crate::config::KeeperConfig;
-use crate::engine::{BuildCtx, Engine, EngineParams, Outcome, WriteSpec, PAYER_CARE_KIND};
+use crate::engine::{Engine, EngineParams, Outcome, PAYER_CARE_KIND};
 use crate::explore::ExploreDuty;
 use crate::fold::FoldDuty;
 use crate::genesis::GenesisDuty;
@@ -137,14 +161,27 @@ use crate::holdings::HoldingDuty;
 use crate::journal::{Attempt, Journal};
 use crate::landindex::LandIndex;
 use crate::play::PlayDuty;
-use crate::pools::Payers;
+use crate::pools::{PayerKey, Payers};
 use crate::rings::RingDuty;
 use crate::rounds::Rounds;
 use crate::seeds::SeedFinder;
 use crate::tickets::TicketDuty;
 
 /// Land roles that need the feed index.
-const LAND_ROLES: [&str; 5] = ["tickets", "explore", "dormancy", "sweep", "fold"];
+const LAND_ROLES: [&str; 8] = [
+    "tickets",
+    "explore",
+    "dormancy",
+    "sweep",
+    "fold",
+    // (P7: its Citizens come from the feed index; a role only a
+    //  `playable-lane` build accepts)
+    "wide-tickets",
+    // (P9: its provinces come from the feed index's PSW1 records and Citizens)
+    "wide-resolve",
+    // (devnet-territory-dev: its Citizens and claimed provinces come from the feed index)
+    "territory",
+];
 /// Play roles (W4-C). **MC (W2R2-D3):** the conquest duty (settles, folds,
 /// the season-end flush) runs inside the play duty, on the Provinces and
 /// MarchStates the play reads. A role set with `fold` (a land role) but none
@@ -162,6 +199,26 @@ pub const PLAY_ROLES: [&str; 8] = [
     "claims",
 ];
 
+/// Appends what a later step of the same tick reported (the contested
+/// follow-up's polls and sends) to the tick's report.
+/// fix-devnet-join-wait (herald-load-50 F4): what the API's `feed_paused` is
+/// while a feed pass runs — the previous pass's verdict, or paused when a
+/// blocker is already known. The pass's own end sets it from
+/// `Engine::feed_writes_allowed` as before; the Engine refuses writes during
+/// the pass on its own (`set_feed_ready(false)`).
+pub(crate) fn api_paused_at_pass_start(was_paused: bool, blocked: bool) -> bool {
+    was_paused || blocked
+}
+
+fn merge_step(into: &mut crate::engine::StepReport, from: crate::engine::StepReport) {
+    into.outcomes.extend(from.outcomes);
+    into.cancelled_landed.extend(from.cancelled_landed);
+    into.sent += from.sent;
+    into.contested.extend(from.contested);
+    into.ladder.extend(from.ladder);
+    into.send_errors.extend(from.send_errors);
+}
+
 /// The role a land write key belongs to (for "the program lacks it").
 fn role_of_key(key: &str) -> Option<&'static str> {
     match key.split(':').next()? {
@@ -178,6 +235,12 @@ fn role_of_key(key: &str) -> Option<&'static str> {
         "settle" => Some("settle"),
         "close" => Some("close"),
         "claim" => Some("claims"),
+        "wide-settle" | "wide-final" => Some("wide-tickets"),
+        "wres" => Some("wide-resolve"),
+        "terr-settle" | "terr-decay" | "terr-conquer" => Some("territory"),
+        "exp-origin" | "exp-reveal" | "exp-gather" | "exp-resolve" | "exp-settle" => {
+            Some("expeditions")
+        }
         _ => None,
     }
 }
@@ -185,6 +248,22 @@ fn role_of_key(key: &str) -> Option<&'static str> {
 /// The beacon duty's latency-critical write kinds: sent as soon as they
 /// are planned, and on the idle ticks of a slot (W6T-2).
 const BEACON_KINDS: [&str; 3] = ["anchor", "anchor-multi", "seed"];
+
+/// The write kinds of the tick's contested follow-up
+/// ([`PlayDuty::contested_round`]).
+const CONTESTED_KINDS: [&str; 2] = ["gather", "resolve"];
+/// Most rounds of the contested follow-up in one tick: each round plans
+/// at most the next write of each contested province (a gather or a
+/// resolve), so `n` rounds move a lagging contested province up to about
+/// `n / 2` bells besides the tick's own write.
+pub const CONTESTED_FOLLOWUP_ROUNDS: u32 = 12;
+/// Wall-time budget of the contested follow-up in one tick.
+pub const CONTESTED_FOLLOWUP_BUDGET: std::time::Duration = std::time::Duration::from_secs(6);
+/// Pause between two polls while a contested write is in flight.
+const CONTESTED_FOLLOWUP_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+/// The follow-up stops once nothing landed, was planned or was sent for
+/// this long (a chain that does not move: the next tick takes over).
+const CONTESTED_FOLLOWUP_IDLE: std::time::Duration = std::time::Duration::from_millis(1_200);
 
 /// P_def = 2.0, P_delay = 0.5 (milli-units, §8.2).
 pub const P_DEF_MILLI: u64 = 2_000;
@@ -247,6 +326,13 @@ pub struct Shared {
     pub owner_tracks_restored: bool,
     /// `"P,Q"` → what holds the province now (W4-C, `/v1/nudge`).
     pub blocking: BTreeMap<String, Vec<Value>>,
+    /// What `/v1/reveal` and `/v1/nudge` may admit without a chain read
+    /// (published by the play duty after each feed pull; `None` until then:
+    /// the reveal gate's own budget still applies).
+    pub admission: Option<crate::api_guard::Admission>,
+    /// Admissions and refusals of the API (published in `/v1/status`
+    /// `api` and `/metrics`).
+    pub api: crate::api_guard::ApiCounters,
 }
 
 /// What one tick did.
@@ -293,12 +379,15 @@ pub fn quantile(v: &[u64], q: f64) -> Option<u64> {
     Some(s[i])
 }
 
-pub struct Keeper<P: ChainPort, D: DrandPort> {
+/// keeper-test-seam: `K` is the payers' signer. Production keepers are
+/// `Keeper<P, D>` (`K` = `Keypair`, payers derived by [`Keeper::new`]);
+/// tests use [`Keeper::with_payer_keys`] with key-free signers.
+pub struct Keeper<P: ChainPort, D: DrandPort, K: PayerKey = fclient::Keypair> {
     pub cfg: KeeperConfig,
     pub port: P,
     pub drand: D,
     pub addrs: Addresses,
-    pub payers: Payers,
+    pub payers: Payers<K>,
     pub engine: Engine,
     pub journal: Option<Journal>,
     pub rounds: Rounds,
@@ -307,8 +396,25 @@ pub struct Keeper<P: ChainPort, D: DrandPort> {
     pub genesis: GenesisDuty,
     pub archive: ArchiveDuty,
     pub rings: RingDuty,
+    /// The cluster's Rent sysvar, re-read every [`rent::RENT_REFRESH_SLOTS`]
+    /// (keeper-rent-floor): the rings duty's fund checks and the reveal floor.
+    pub rent: rent::RentCache,
+    /// A `rent-unknown` alert is up (raised once, cleared by a good read).
+    rent_alerted: bool,
     pub fold: FoldDuty,
     pub tickets: TicketDuty,
+    /// P7 (`playable-lane`): the `wide-tickets` role.
+    #[cfg(feature = "playable-lane")]
+    pub wide_tickets: widetickets::WideTicketDuty,
+    /// P13 (`playable-lane`): the `expeditions` role.
+    #[cfg(feature = "playable-lane")]
+    pub expeditions: expeditions::ExpeditionDuty,
+    /// P9 (`playable-lane`): the `wide-resolve` role.
+    #[cfg(feature = "playable-lane")]
+    pub wide_resolve: wideresolve::WideResolveDuty,
+    /// devnet-territory-dev (`playable-lane`): the `territory` role.
+    #[cfg(feature = "playable-lane")]
+    pub territory: territory::TerritoryDuty,
     pub explore: ExploreDuty,
     pub holdings: HoldingDuty,
     pub index: LandIndex,
@@ -327,12 +433,17 @@ pub struct Keeper<P: ChainPort, D: DrandPort> {
     pub spend_by_day: BTreeMap<u32, u64>,
     season_read_slot: Option<u64>,
     wrong_key_alerted: bool,
+    /// (devnet-end-season) The Season is CloseSeason's 128-B tombstone: the season is over for good, every duty
+    /// stops (no read of it can succeed again) and the keeper only polls its in-flight writes.
+    season_closed: bool,
     /// The last payer care: `(slot, Clock now, transfers planned)`.
     care_last: Option<(u64, i64, usize)>,
     /// Older keepers recorded care attempts as "expired" from slot age,
     /// without proving that the transfer never landed. Requires an operator
     /// reconciliation before care can safely resume.
     care_legacy_unknown: bool,
+    /// fix-keeper-care: payer care beside the tick's long chain reads.
+    pub care_side: care::CareSide,
     /// The season's ABI the engine's budgets follow (R-22: an MC season
     /// takes `frontier-abi/vectors/v2/budgets.json` unless `budgets_file`
     /// overrides it).
@@ -434,6 +545,40 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
         master: &[u8; 32],
         journal: Option<Journal>,
     ) -> Result<Keeper<P, D>, String> {
+        Keeper::with_payer_keys(cfg, port, drand, journal, |pool, i| {
+            fclient::payers::derive(master, pool, i)
+        })
+    }
+
+    /// Sets the ClaimDefence signer: the beneficiary's key (§5.12: the
+    /// keeper that claims is the beneficiary of the slots).
+    pub fn set_claim_key(&mut self, kp: fclient::Keypair) -> Result<(), String> {
+        use solana_signer::Signer as _;
+        if kp.pubkey() != self.cfg.beneficiary {
+            return Err(format!(
+                "the claim key {} is not the beneficiary {}",
+                kp.pubkey(),
+                self.cfg.beneficiary
+            ));
+        }
+        self.cfg.claim_key = Some(kp.pubkey());
+        self.payers.extra.push(kp);
+        Ok(())
+    }
+}
+
+impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
+    /// [`Keeper::new`] with each payer's signer from `key(pool_id, i)`
+    /// instead of the master seed's derivation (keeper-test-seam: tests pass
+    /// `testkit::FakeSigner`, which holds no key). Everything else is the
+    /// same construction.
+    pub fn with_payer_keys(
+        cfg: KeeperConfig,
+        port: P,
+        drand: D,
+        journal: Option<Journal>,
+        key: impl FnMut(&str, u32) -> K,
+    ) -> Result<Keeper<P, D, K>, String> {
         let budgets = match &cfg.budgets_file {
             Some(p) => Budgets::from_json(
                 &serde_json::from_slice(&std::fs::read(p).map_err(|e| e.to_string())?)
@@ -445,7 +590,8 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
         };
         // The reveal floor is priced at the Reveal this table requests
         // (integ-W6 review, W6-E F1).
-        let payers = Payers::with_budgets(master, &cfg, &budgets).map_err(|e| format!("{e:?}"))?;
+        let payers =
+            Payers::with_budgets_keys(&cfg, &budgets, key).map_err(|e| format!("{e:?}"))?;
         let params = EngineParams {
             d_start_milli: cfg.p_low_milli,
             p_low_milli: cfg.p_low_milli,
@@ -456,6 +602,9 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             d_resend_slots: cfg.d_resend_slots,
             cap_resend_slots: cfg.cap_resend_slots,
             max_unknown_w_versions: cfg.max_unknown_w_versions,
+            refusal_max_slots: cfg.refusal_max_slots,
+            refusal_max_passes: cfg.refusal_max_passes,
+            refusal_group_min: cfg.refusal_group_min,
             ..EngineParams::default()
         };
         let pk96 = drand.info().public_key;
@@ -480,8 +629,18 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             genesis: GenesisDuty::default(),
             archive: ArchiveDuty::default(),
             rings: RingDuty::default(),
+            rent: rent::RentCache::default(),
+            rent_alerted: false,
             fold: FoldDuty::default(),
             tickets: TicketDuty::default(),
+            #[cfg(feature = "playable-lane")]
+            wide_tickets: widetickets::WideTicketDuty::default(),
+            #[cfg(feature = "playable-lane")]
+            expeditions: expeditions::ExpeditionDuty::default(),
+            #[cfg(feature = "playable-lane")]
+            wide_resolve: wideresolve::WideResolveDuty::default(),
+            #[cfg(feature = "playable-lane")]
+            territory: territory::TerritoryDuty::default(),
             explore: ExploreDuty::default(),
             holdings: HoldingDuty::default(),
             index: LandIndex::default(),
@@ -500,8 +659,10 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             spend_by_day: BTreeMap::new(),
             season_read_slot: None,
             wrong_key_alerted: false,
+            season_closed: false,
             care_last: None,
             care_legacy_unknown: false,
+            care_side: care::CareSide::default(),
             budgets_version: abi::PROGRAM_VERSION_V1,
             #[cfg(feature = "wide-world-experimental")]
             wide_observer: None,
@@ -632,22 +793,6 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
         Ok(())
     }
 
-    /// Sets the ClaimDefence signer: the beneficiary's key (§5.12: the
-    /// keeper that claims is the beneficiary of the slots).
-    pub fn set_claim_key(&mut self, kp: fclient::Keypair) -> Result<(), String> {
-        use solana_signer::Signer as _;
-        if kp.pubkey() != self.cfg.beneficiary {
-            return Err(format!(
-                "the claim key {} is not the beneficiary {}",
-                kp.pubkey(),
-                self.cfg.beneficiary
-            ));
-        }
-        self.cfg.claim_key = Some(kp.pubkey());
-        self.payers.extra.push(kp);
-        Ok(())
-    }
-
     fn alert(&mut self, slot: u64, kind: &str, detail: String) {
         if let Some(j) = &self.journal {
             let _ = j.alert(slot, kind, &detail);
@@ -770,10 +915,18 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             self.play.index.feed.restore(block);
         }
         self.engine.set_feed_ready(false);
-        self.shared
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .feed_paused = true;
+        // fix-devnet-join-wait (herald-load-50 F4): the Engine refuses game
+        // writes for the whole pass (`set_feed_ready(false)` above); the API's
+        // flag keeps the LAST finished pass's verdict instead of going up at
+        // every pass's start. Raising it here answered every nudge/reveal that
+        // arrived during the feed read — each tick, on a remote RPC for most
+        // of it — `503 DiscoveryUnavailable` while `/v1/status` said
+        // `automatic_writes: true`. A known blocker still pauses at once.
+        {
+            let blocked = self.engine.feed_block().is_some();
+            let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+            s.feed_paused = api_paused_at_pass_start(s.feed_paused, blocked);
+        }
         let result = if self.index.feed.blocked().is_some()
             || self.play.index.feed.blocked().is_some()
         {
@@ -787,7 +940,20 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             self.play.index.feed.begin_pull();
             let mut result = Ok(());
             for _ in 0..crate::landindex::PAGES_PER_TICK {
-                let page = match self.port.feed(self.index.cursor).await {
+                let tick_slot = self.last_slot.unwrap_or(0);
+                let page = match (care::CareCtx {
+                    port: &self.port,
+                    engine: &mut self.engine,
+                    payers: &mut self.payers,
+                    journal: self.journal.as_ref(),
+                    care_last: &mut self.care_last,
+                    legacy: self.care_legacy_unknown,
+                    side: &mut self.care_side,
+                    tick_slot,
+                })
+                .during(self.port.feed(self.index.cursor))
+                .await
+                {
                     Ok(page) => page,
                     Err(e) => {
                         result = Err(e.to_string());
@@ -840,8 +1006,21 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             {
                 self.wide_legacy_pulled = true;
             }
-            let land = self.index.pull(&self.port, &self.addrs).await;
-            let play = self.play.index.pull(&self.port, &self.addrs).await;
+            let tick_slot = self.last_slot.unwrap_or(0);
+            let mut cc = care::CareCtx {
+                port: &self.port,
+                engine: &mut self.engine,
+                payers: &mut self.payers,
+                journal: self.journal.as_ref(),
+                care_last: &mut self.care_last,
+                legacy: self.care_legacy_unknown,
+                side: &mut self.care_side,
+                tick_slot,
+            };
+            let land = cc.during(self.index.pull(&self.port, &self.addrs)).await;
+            let play = cc
+                .during(self.play.index.pull(&self.port, &self.addrs))
+                .await;
             land.and(play).map(|_| ()).map_err(|e| e.to_string())
         };
         if let Some(block) = self
@@ -888,12 +1067,97 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
         let care = self.engine.budgets.get(0);
         let mut b = Budgets::canonical_for(v);
         b.set(0, care);
-        // The reveal floor follows the Reveal this table requests.
-        let fr = crate::pools::reveal_floor_for(&self.cfg, &b);
+        // (P6/P7: the wide writes' rows, on a playable-lane season only)
+        #[cfg(feature = "playable-lane")]
+        if v & fclient::budgets::LANE_VERSION_BIT != 0 {
+            crate::widelane::fill_budgets(&mut b);
+        }
+        // The reveal floor follows the Reveal this table requests (and the
+        // cluster's rent, once read).
+        let fr = crate::pools::reveal_floor_for(&self.cfg, &b, self.rent.last().as_ref());
         self.payers.reveal.floor = fr;
         self.payers.reveal.ceiling = fr.saturating_mul(2);
         self.engine.budgets = b;
         self.budgets_version = v;
+    }
+
+    /// Re-reads the Rent sysvar when due; on a new rate reprices the
+    /// reveal floor; raises `rent-unknown` once while no usable rate is
+    /// known (rings: no on-demand OpenProvince, no crowding OpenRing).
+    async fn follow_rent(&mut self, slot: u64) {
+        if let Some((old, new)) = self.rent.refresh(&self.port, slot).await {
+            let budgets = self.engine.budgets.clone();
+            let fr = crate::pools::reveal_floor_for(&self.cfg, &budgets, Some(&new));
+            self.payers.reveal.floor = fr;
+            self.payers.reveal.ceiling = fr.saturating_mul(2);
+            if old.is_some() {
+                self.alert(
+                    slot,
+                    "rent-rate",
+                    format!(
+                        "the cluster's rent rate changed: {} -> {} lamports/byte",
+                        old.map_or(0, |o| o.per_byte()),
+                        new.per_byte()
+                    ),
+                );
+            }
+        }
+        match self.rent.current(slot) {
+            Ok(_) => self.rent_alerted = false,
+            Err(why) if !self.rent_alerted => {
+                self.rent_alerted = true;
+                self.alert(
+                    slot,
+                    "rent-unknown",
+                    format!("{why}; the rings duty opens no province on demand and no crowding ring until it is read"),
+                );
+            }
+            Err(_) => {}
+        }
+    }
+
+    fn expeditions_status(&self) -> Value {
+        #[cfg(feature = "playable-lane")]
+        {
+            self.expeditions.status()
+        }
+        #[cfg(not(feature = "playable-lane"))]
+        {
+            Value::Null
+        }
+    }
+
+    fn wide_resolve_status(&self) -> Value {
+        #[cfg(feature = "playable-lane")]
+        {
+            self.wide_resolve.status(&self.index)
+        }
+        #[cfg(not(feature = "playable-lane"))]
+        {
+            Value::Null
+        }
+    }
+
+    fn territory_status(&self) -> Value {
+        #[cfg(feature = "playable-lane")]
+        {
+            self.territory.status(&self.index)
+        }
+        #[cfg(not(feature = "playable-lane"))]
+        {
+            Value::Null
+        }
+    }
+
+    fn wide_tickets_status(&self) -> Value {
+        #[cfg(feature = "playable-lane")]
+        {
+            self.wide_tickets.status()
+        }
+        #[cfg(not(feature = "playable-lane"))]
+        {
+            Value::Null
+        }
     }
 
     fn update_params(&mut self, s: &Season) {
@@ -975,6 +1239,8 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             return Ok(rep);
         }
         self.last_slot = Some(slot);
+        // fix-keeper-backoff: refusal holds count passes too.
+        self.engine.begin_pass(slot);
         let mut t_phase = std::time::Instant::now();
         let mut phase = |rep: &mut TickReport, name: &'static str, reads: u64| {
             rep.phases
@@ -982,16 +1248,36 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             t_phase = std::time::Instant::now();
         };
         // The season: every slot until it runs, then every 16 slots.
-        let stale = self.season.as_ref().is_none_or(|s| {
-            s.effective_status(now) != status::RUNNING
-                || self.season_read_slot.is_none_or(|r| slot >= r + 16)
-        });
+        let stale = !self.season_closed
+            && self.season.as_ref().is_none_or(|s| {
+                s.effective_status(now) != status::RUNNING
+                    || self.season_read_slot.is_none_or(|r| slot >= r + 16)
+            });
         if stale {
             let got = self
                 .port
                 .accounts(&[self.addrs.season], 0)
                 .await
                 .map_err(|e| e.to_string())?;
+            let tomb = got[0].as_ref().is_some_and(|a| {
+                use frontier_abi::layout::world::season as S;
+                a.owner == self.addrs.program
+                    && a.data.len() == S::TOMBSTONE_SIZE
+                    && a.data[..8] == S::MAGIC
+                    && a.data[S::STATUS] == S::STATUS_CLOSED
+            });
+            if tomb {
+                self.season_closed = true;
+                self.alert(
+                    slot,
+                    "season-closed",
+                    "the Season is CloseSeason's tombstone: the season is over, every duty stops (stop this keeper; \
+                     its floats close on the tombstone with CloseArrivalSlot / CloseArrivalDay / CloseClashInputs / \
+                     CloseSeedCache)"
+                        .into(),
+                );
+                eprintln!("frontier-keeper: season-closed: the Season is CloseSeason's tombstone; every duty stops");
+            }
             if let Some(s) = got[0]
                 .as_ref()
                 .filter(|a| a.owner == self.addrs.program)
@@ -1013,19 +1299,6 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             < fclient::payers::MIN_REVEAL.min(self.payers.reveal.keys.len())
             || self.payers.effective_n(Class::D)
                 < fclient::payers::MIN_DELAY.min(self.payers.delay.keys.len());
-        let care_pending = self.care_legacy_unknown || self.engine.care_unresolved();
-        if care_due(&self.cfg, self.care_last, slot, now, low, care_pending) {
-            self.payers
-                .refresh_at_least(
-                    &self.port,
-                    slot,
-                    self.engine.care_settled_slot().unwrap_or(0),
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-            let planned = self.plan_care(slot);
-            self.care_last = Some((slot, now, planned));
-        }
         if let Some(b) = bell {
             if self.effective_n.last().is_none_or(|x| x.0 != b) {
                 let (w, d) = (
@@ -1052,32 +1325,57 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             .engine
             .poll(&self.port, self.journal.as_ref(), slot)
             .await;
-        for (k, o) in &r.outcomes {
-            // A retry window ending without a definitive chain status is
-            // not a program refusal. Do not trigger duty failure handlers.
-            if matches!(o, Outcome::Unresolved { .. }) {
-                continue;
-            }
-            if let Outcome::Landed { .. } = o {
-                self.archive.on_landed(k, &mut self.beacon.anchors);
-                self.fold.on_landed(k);
-            }
-            if k.starts_with("ticket:") {
-                self.tickets.on_outcome(k, o);
-            }
-            let now_bell = bell.unwrap_or(0);
-            self.play
-                .conquest
-                .on_outcome(k, o, now_bell, self.journal.as_ref());
-            let tracks = self.play.on_outcome(k, o);
-            if !tracks.is_empty() {
-                let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                for (id, v) in tracks {
-                    s.tracks.insert(id, v);
+        // fix-keeper-care: care outcomes a side poll saw during the last
+        // tick's long reads.
+        let mut side = std::mem::take(&mut self.care_side.outcomes);
+        side.extend(std::mem::take(&mut r.outcomes));
+        r.outcomes = side;
+        self.take_outcomes(&r.outcomes, bell.unwrap_or(0));
+        phase(&mut rep, "poll", 0);
+        // fix-keeper-care: the payers' reserve (the rent-exempt minimum of a
+        // data-less account at the cluster's last read rent; fee only until
+        // the rent is read) below which no version is signed.
+        self.engine.payer_reserve = self.payer_reserve_now();
+        // Payer care after the poll (D-test-gaps-6-1: a care transfer the
+        // poll just proved never-landed no longer blocks this tick's care),
+        // and its transfers go out at once, before any duty spends from the
+        // payers or the feed is read (D-test-gaps-6-2).
+        let care_pending = self.care_legacy_unknown || self.engine.care_unresolved();
+        if care_due(&self.cfg, self.care_last, slot, now, low, care_pending) {
+            self.payers
+                .refresh_at_least(
+                    &self.port,
+                    slot,
+                    self.engine.care_settled_slot().unwrap_or(0),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let planned = self.plan_care(slot);
+            self.care_last = Some((slot, now, planned));
+            if planned > 0 {
+                self.engine
+                    .send_kinds(
+                        &self.port,
+                        &mut self.payers,
+                        self.journal.as_ref(),
+                        slot,
+                        &mut r,
+                        Some(&[PAYER_CARE_KIND]),
+                    )
+                    .await;
+                if r.sent > 0 {
+                    rep.chain_at_send = self.engine.last_send_chain_slot;
                 }
             }
+            // A care pass in the tick restarts the side cadence.
+            self.care_side.note_tick_care();
         }
-        phase(&mut rep, "poll", 0);
+        phase(&mut rep, "care", 0);
+        // (devnet-end-season) after the tombstone nothing is left to do: no duty plans, no write is sent.
+        if self.season_closed {
+            rep.idle = true;
+            return Ok(rep);
+        }
         // Duties.
         if let Some(season) = self.season.clone() {
             let sclock = SeasonClock::from_season(&season);
@@ -1096,6 +1394,17 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             cfg.roles
                 .retain(|r| !self.unsupported_roles.contains(r.as_str()));
             let addrs = self.addrs.clone();
+            // The cluster's rent (keeper-rent-floor): read before the rings
+            // duty decides anything with it; never fails the tick.
+            if cfg.has_role("rings") || cfg.has_role("beacon") {
+                self.follow_rent(slot).await;
+            }
+            self.rings.rent = Some(self.rent.current(slot));
+            // verify-pr290: the reserve follows the rent just read. A fresh
+            // process reads its first rent here, after the care block above:
+            // without this its whole first tick (11-27: ≈ 107 min) sent at a
+            // 0 reserve, i.e. from payers already at their rent floor.
+            self.engine.payer_reserve = self.payer_reserve_now();
             let t = Tick {
                 slot,
                 now,
@@ -1273,6 +1582,35 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                     )
                     .await
                     .map_err(|e| e.to_string())?;
+                #[cfg(feature = "playable-lane")]
+                self.wide_tickets
+                    .plan(
+                        &t,
+                        &self.port,
+                        &mut self.engine,
+                        &self.index,
+                        &mut self.seeds,
+                        &self.beacon.anchors,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                #[cfg(feature = "playable-lane")]
+                self.wide_resolve
+                    .plan(
+                        &t,
+                        &self.port,
+                        &mut self.engine,
+                        &self.index,
+                        &mut self.seeds,
+                        &self.beacon.anchors,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                #[cfg(feature = "playable-lane")]
+                self.territory
+                    .plan(&t, &self.port, &mut self.engine, &self.index)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let mut provinces = self.rings.opened.clone();
                 provinces.extend(
                     self.index
@@ -1374,6 +1712,27 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                 } else {
                     Ok(())
                 };
+                // P13: the rim → wide expeditions (after the play duty read the provinces; its next
+                // plan takes the departure bells handed over here)
+                #[cfg(feature = "playable-lane")]
+                let r4 = if r2.is_ok() {
+                    self.expeditions
+                        .plan(
+                            &t,
+                            &self.port,
+                            &self.drand,
+                            &mut self.rounds,
+                            &mut self.engine,
+                            &mut self.play,
+                            &mut self.seeds,
+                            &self.beacon.anchors,
+                        )
+                        .await
+                } else {
+                    Ok(())
+                };
+                #[cfg(not(feature = "playable-lane"))]
+                let r4: fclient::ports::PortResult<()> = Ok(());
                 self.play.guard_reveals(&t, &mut self.engine);
                 let blocking = self.play.blocking(&t, &self.engine);
                 {
@@ -1388,12 +1747,18 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                     s.nudges.extend(newer_nudges);
                     s.tracks.extend(std::mem::take(&mut shared.tracks));
                     s.blocking = blocking;
+                    // fix-gw-highs: the admission the play duty published
+                    // on this tick's copy (the API's zero-RPC checks).
+                    if let Some(a) = shared.admission.take() {
+                        s.admission = Some(a);
+                    }
                 }
                 for (sig, units, meter) in self.play.index.failed_meta.drain(..) {
                     self.engine.note_tx_meta(sig, units, meter);
                 }
                 r2.map_err(|e| e.to_string())?;
                 r3.map_err(|e| e.to_string())?;
+                r4.map_err(|e| e.to_string())?;
                 for (s0, d) in std::mem::take(&mut self.play.conquest.alerts) {
                     self.alert(s0, "horn-rate", d);
                 }
@@ -1414,6 +1779,15 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             rep.chain_at_send = self.engine.last_send_chain_slot;
         }
         phase(&mut rep, "send", 0);
+        // The contested follow-up (keep-capture-progress): a contested
+        // province's gather landed in this send → its resolve now, not a
+        // tick later (and so on, bounded).
+        if play_on {
+            let rounds = self.contested_followup(&mut r).await?;
+            if rounds > 0 {
+                phase(&mut rep, "contested", rounds);
+            }
+        }
         // Housekeeping after the send (W6T-2): closes (class N) and claims
         // plan once the latency-critical versions of this slot are out, and
         // go out in a second send.
@@ -1468,6 +1842,150 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
         rep.contested = r.contested;
         self.publish(slot, now, bell);
         Ok(rep)
+    }
+
+    /// The duties' reactions to the outcomes a poll reported.
+    fn take_outcomes(&mut self, outcomes: &[(String, Outcome)], now_bell: u32) {
+        for (k, o) in outcomes {
+            // A retry window ending without a definitive chain status is
+            // not a program refusal. Do not trigger duty failure handlers.
+            if matches!(o, Outcome::Unresolved { .. }) {
+                continue;
+            }
+            if let Outcome::Landed { .. } = o {
+                self.archive.on_landed(k, &mut self.beacon.anchors);
+                self.fold.on_landed(k);
+            }
+            if k.starts_with("ticket:") {
+                self.tickets.on_outcome(k, o);
+            }
+            #[cfg(feature = "playable-lane")]
+            if k.starts_with("wide-") {
+                self.wide_tickets.on_outcome(k, o);
+            }
+            #[cfg(feature = "playable-lane")]
+            if expeditions::is_key(k) {
+                self.expeditions.on_outcome(k, o);
+            }
+            #[cfg(feature = "playable-lane")]
+            if wideresolve::is_key(k) {
+                self.wide_resolve.on_outcome(k, o);
+            }
+            #[cfg(feature = "playable-lane")]
+            if territory::is_key(k) {
+                self.territory.on_outcome(k, o);
+            }
+            self.play
+                .conquest
+                .on_outcome(k, o, now_bell, self.journal.as_ref());
+            let tracks = self.play.on_outcome(k, o);
+            if !tracks.is_empty() {
+                let mut s = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                for (id, v) in tracks {
+                    s.tracks.insert(id, v);
+                }
+            }
+        }
+    }
+
+    /// The tick's **contested follow-up** (keep-capture-progress; MC §8.2
+    /// "Contested bells" and criterion 3's close → resolve latency). The
+    /// tick plans one write per province, and a contested bell needs two
+    /// in order (GatherClash, then ResolveFromInputs), so a contested
+    /// province moved one bell per two ticks: in devnet-page-war's P9 (≈ 80
+    /// provinces at the RPC pace, ≈ 42 s a tick, a ×40 clock) its keep
+    /// went 1 → 9 of 72 in 48 bells. After the tick's send, while a
+    /// contested province has a write in flight or a bell ready, this
+    /// polls, and plans and sends only the contested provinces' next
+    /// gather or resolve
+    /// ([`PlayDuty::contested_round`]), at most
+    /// [`CONTESTED_FOLLOWUP_ROUNDS`] rounds within
+    /// [`CONTESTED_FOLLOWUP_BUDGET`]. Nothing else is planned or sent here;
+    /// outcomes go to the duties as the tick's own poll's do. Returns the
+    /// rounds that planned or sent something.
+    async fn contested_followup(
+        &mut self,
+        r: &mut crate::engine::StepReport,
+    ) -> Result<u64, String> {
+        let Some(season) = self.season.clone() else {
+            return Ok(0);
+        };
+        let sclock = SeasonClock::from_season(&season);
+        let mut cfg_eff = self.cfg.clone();
+        cfg_eff
+            .roles
+            .retain(|x| !self.unsupported_roles.contains(x.as_str()));
+        let addrs = self.addrs.clone();
+        let start = std::time::Instant::now();
+        let mut progress_at = start;
+        let mut rounds = 0u64;
+        let mut tried = 0u32;
+        while tried < CONTESTED_FOLLOWUP_ROUNDS && start.elapsed() < CONTESTED_FOLLOWUP_BUDGET {
+            let clock = self.port.clock().await.map_err(|e| e.to_string())?;
+            let (slot, now) = (clock.slot, clock.unix_timestamp);
+            let t = Tick {
+                slot,
+                now,
+                season: &season,
+                clock: sclock,
+                addrs: &addrs,
+                cfg: &cfg_eff,
+            };
+            if !self.play.contested_in_flight(&self.engine)
+                && self.play.contested_ready(&t, &self.engine).is_empty()
+            {
+                break;
+            }
+            tried += 1;
+            let polled = self
+                .engine
+                .poll(&self.port, self.journal.as_ref(), slot)
+                .await;
+            let landed = polled.outcomes.len();
+            self.take_outcomes(&polled.outcomes, sclock.bell_at(now).unwrap_or(0));
+            merge_step(r, polled);
+            let planned = self
+                .play
+                .contested_round(
+                    &t,
+                    &self.port,
+                    &mut self.engine,
+                    &self.beacon.anchors,
+                    &mut self.seeds,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut s = crate::engine::StepReport::default();
+            self.engine
+                .send_kinds(
+                    &self.port,
+                    &mut self.payers,
+                    self.journal.as_ref(),
+                    slot,
+                    &mut s,
+                    Some(&CONTESTED_KINDS),
+                )
+                .await;
+            let sent = s.sent;
+            merge_step(r, s);
+            if planned > 0 || sent > 0 {
+                rounds += 1;
+            }
+            if planned > 0 || sent > 0 || landed > 0 {
+                progress_at = std::time::Instant::now();
+                continue;
+            }
+            // Nothing landed, nothing to plan: a write still in flight
+            // gets a short wait (the chain's next slot), then the next
+            // tick takes over.
+            if !self.play.contested_in_flight(&self.engine)
+                || progress_at.elapsed() >= CONTESTED_FOLLOWUP_IDLE
+            {
+                break;
+            }
+            tokio::time::sleep(CONTESTED_FOLLOWUP_WAIT).await;
+        }
+        Ok(rounds)
     }
 
     /// Alerts and duty reactions for what a step reported: dead and
@@ -1549,29 +2067,21 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
         }
     }
 
+    /// fix-keeper-care: the rent-exempt minimum of a data-less account at
+    /// the cluster's last read rent (0, fee only, until a rent is read; the
+    /// rent is read for the `rings` and `beacon` roles only), plus
+    /// keeper-send-spare's `send_spare_lamports` (default 0).
+    fn payer_reserve_now(&self) -> u64 {
+        self.rent
+            .last()
+            .and_then(|r| r.sysvar.minimum_balance(0))
+            .unwrap_or(0)
+            .saturating_add(self.cfg.send_spare_lamports)
+    }
+
     /// Top-ups and sweeps as class N transfers signed by their source.
     fn plan_care(&mut self, slot: u64) -> usize {
-        let plan = self.payers.care_plan();
-        let n = plan.len();
-        for tr in plan {
-            let ix = tr.instruction();
-            self.engine.ensure(
-                WriteSpec {
-                    key: format!("care:{}:{}:{slot}", tr.from, tr.to),
-                    kind: PAYER_CARE_KIND,
-                    tag: 0,
-                    class: Class::N,
-                    bell: None,
-                    region: None,
-                    build: Arc::new(move |_: &BuildCtx| vec![ix.clone()]),
-                    deadline_slot: None,
-                    not_before_slot: 0,
-                    fixed_payer: Some(tr.from),
-                },
-                slot,
-            );
-        }
-        n
+        care::plan_care(&self.payers, &mut self.engine, slot)
     }
 
     /// The status JSON (`GET /v1/status`).
@@ -1586,6 +2096,7 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                     json!({
                         "writes": s.writes, "versions": s.versions, "landed": s.landed, "failed": s.failed,
                         "dead": s.dead, "fees_charged": s.fees_charged,
+                        "refused": s.refused, "suppressed": s.suppressed,
                         "latency_slots_p50": quantile(&s.latency_slots, 0.5),
                         "latency_slots_p99": quantile(&s.latency_slots, 0.99),
                     }),
@@ -1606,11 +2117,29 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                 "contested_bells": self.beacon.contested_bells.iter().collect::<Vec<_>>(),
                 "anchor_latency_slots_p99": quantile(&self.beacon.anchor_latency, 0.99),
                 "seed_latency_slots_p99": quantile(&self.beacon.seed_latency, 0.99),
+                "rent": self.rent.status(slot),
                 "provinces_opened": self.rings.opened.len(),
                 "rings_complete": self.rings.complete.iter().collect::<Vec<_>>(),
                 "ring_waiting": self.rings.waiting.as_ref().map(|w| format!("{w:?}")),
                 "extend_waiting": self.rings.extend_waiting.as_ref().map(|w| format!("{w:?}")),
                 "rings_unsupported": self.rings.unsupported,
+                "rim_present": self.rings.rim_present,
+                "provinces_demand": json!({
+                    "settled": self.rings.demand.settled,
+                    "wanted": self.rings.demand.wanted,
+                    "planned": self.rings.demand.planned.len(),
+                    "opened": self.rings.demand.opened,
+                    "waiting": self.rings.demand.waiting,
+                    "last_scan_slot": self.rings.demand.last_scan,
+                }),
+                "wide_rings": self.rings.wide.rings.iter().map(|(r, x)| json!({"ring": r, "requested": x.0, "seeded": x.1, "plan_present": x.2, "plan": x.3})).collect::<Vec<_>>(),
+                "wide_rings_done": self.rings.wide.done,
+                "wide_rings_waiting": self.rings.wide.waiting,
+                "wide_rings_unsupported": self.rings.wide.unsupported,
+                "wide_tickets": self.wide_tickets_status(),
+                "expeditions": self.expeditions_status(),
+                "wide_resolve": self.wide_resolve_status(),
+                "territory": self.territory_status(),
                 "folded_bells": self.fold.folded.len(),
                 "tickets_open": self.index.tickets.len(),
                 "tickets_settled": self.tickets.settled.len(),
@@ -1631,6 +2160,26 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                 "land": self.index.feed.status(), "play": self.play.index.feed.status(),
             },
             "pending": self.engine.pending_len(),
+            "status_reads": {
+                "errors": self.engine.status_read_errors.0,
+                "errors_in_a_row": self.engine.status_read_errors.1,
+                "last_error": self.engine.status_read_errors.2,
+                // keeper-stall-investigate: versions settled as never landed
+                // (unknown status, chain past their blockhash validity).
+                "never_landed": self.engine.never_landed,
+            },
+            // fix-keeper-care: care beside long reads, and sends skipped
+            // for want of a payer that can pay.
+            "care": {
+                "unresolved": self.engine.unresolved_of_kind(PAYER_CARE_KIND),
+                "side_steps": self.care_side.steps,
+                "side_passes": self.care_side.passes,
+                "side_sent": self.care_side.sent,
+                "side_last_error": self.care_side.last_error,
+                "payer_reserve": self.engine.payer_reserve,
+                "unfunded_skips": self.engine.unfunded_skips,
+            },
+            "refusals": self.refusals_status(slot),
             "kinds": kinds,
             "pools": {
                 "reveal": {"n": self.payers.reveal.keys.len(), "effective_n": self.payers.effective_n(Class::W),
@@ -1655,6 +2204,55 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
             status["wide"] = wide;
         }
         status
+    }
+
+    /// fix-keeper-backoff: the writes held after a deterministic refusal
+    /// (`/v1/status.refusals`): how many, the longest-held keys first, and
+    /// the open group breakers.
+    pub fn refusals_status(&self, slot: u64) -> Value {
+        let e = &self.engine;
+        let mut held: Vec<(&String, &crate::engine::Refusal)> = e
+            .refusals()
+            .iter()
+            .filter(|(_, r)| e.refusal_held(r, slot))
+            .collect();
+        held.sort_by_key(|(k, r)| (std::cmp::Reverse(r.count), (*k).clone()));
+        let entry = |k: &String, r: &crate::engine::Refusal| {
+            json!({
+                "key": k, "kind": r.kind, "code": r.code,
+                "error": r.code.and_then(abi::error_name), "detail": r.err,
+                "count": r.count, "first_slot": r.first_slot, "last_slot": r.last_slot,
+                "held_until_slot": r.until_slot, "held_until_pass": r.until_pass,
+                "suppressed": r.suppressed,
+            })
+        };
+        let groups: Vec<Value> = e
+            .refusal_groups()
+            .iter()
+            .filter(|(_, g)| e.group_open(g))
+            .map(|((kind, code), g)| {
+                json!({
+                    "kind": kind, "code": code, "error": code.and_then(abi::error_name),
+                    "keys": g.keys.len(), "probes_failed": g.probes_failed,
+                    "next_probe_slot": g.next_probe_slot, "next_probe_pass": g.next_probe_pass,
+                    "probing": g.probing,
+                })
+            })
+            .collect();
+        json!({
+            "pass": e.pass(),
+            "held": held.len(),
+            "tracked": e.refusals().len(),
+            "refused_total": e.stats.values().map(|s| s.refused).sum::<u64>(),
+            "suppressed_total": e.stats.values().map(|s| s.suppressed).sum::<u64>(),
+            "resets_total": e.refusal_resets,
+            "groups_open": groups,
+            "keys": held.iter().take(crate::engine::REFUSAL_STATUS_KEYS).map(|(k, r)| entry(k, r)).collect::<Vec<_>>(),
+            "params": {
+                "max_slots": e.params.refusal_max_slots, "max_passes": e.params.refusal_max_passes,
+                "group_min": e.params.refusal_group_min,
+            },
+        })
     }
 
     /// The `wide` status entry: the observer's status, or the explicit
@@ -1723,6 +2321,14 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                 &format!("frontier_keeper_fees_lamports_total{{kind=\"{k}\"}}"),
                 s.fees_charged.to_string(),
             );
+            line(
+                &format!("frontier_keeper_refused_total{{kind=\"{k}\"}}"),
+                s.refused.to_string(),
+            );
+            line(
+                &format!("frontier_keeper_refusal_suppressed_total{{kind=\"{k}\"}}"),
+                s.suppressed.to_string(),
+            );
             if let Some(p) = quantile(&s.latency_slots, 0.99) {
                 line(
                     &format!("frontier_keeper_latency_slots{{kind=\"{k}\",q=\"0.99\"}}"),
@@ -1752,6 +2358,15 @@ impl<P: ChainPort, D: DrandPort> Keeper<P, D> {
                 p.to_string(),
             );
         }
+        line(
+            "frontier_keeper_refusals_held",
+            self.engine
+                .refusals()
+                .values()
+                .filter(|r| self.engine.refusal_held(r, slot))
+                .count()
+                .to_string(),
+        );
         line(
             "frontier_keeper_alerts_total",
             self.alerts.len().to_string(),
@@ -1844,6 +2459,7 @@ pub const W2F_TAGS: [u8; 9] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::WriteSpec;
 
     #[test]
     fn locally_cancelled_landing_creates_distinct_alert() {
@@ -1957,6 +2573,36 @@ mod tests {
         // Re-reading startup cannot charge the settled journal row again.
         assert_eq!(k.start().await.unwrap(), 0);
         assert_eq!(k.engine.stats["anchor"].fees_charged, attempt.fee);
+    }
+
+    /// fix-keeper-backoff: `/v1/status.refusals` and the metrics carry the
+    /// refusal hold's counters and the keeper.toml parameters; every tick
+    /// is one pass.
+    #[tokio::test]
+    async fn status_shows_refusal_backoff() {
+        let program = Address::new_from_array([0x5f; 32]);
+        let mut cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xbe; 32]));
+        cfg.roles.clear();
+        let port = crate::testkit::FakePort::default();
+        port.set_clock(200, 1_000);
+        let mut k =
+            Keeper::new(cfg, port, crate::testkit::FakeDrand::new(), &[1; 32], None).unwrap();
+        k.tick().await.unwrap();
+        k.port.set_clock(201, 1_001);
+        k.tick().await.unwrap();
+        let st = k.status_json(201, 1_001, None);
+        let r = &st["refusals"];
+        assert_eq!(r["pass"], 2);
+        assert_eq!(r["held"], 0);
+        assert_eq!(r["suppressed_total"], 0);
+        assert_eq!(r["groups_open"], json!([]));
+        assert_eq!(
+            r["params"],
+            json!({"max_slots": 9_000, "max_passes": 64, "group_min": 4})
+        );
+        assert!(k
+            .metrics_text(201, None)
+            .contains("frontier_keeper_refusals_held 0"));
     }
 
     #[tokio::test]
@@ -2506,6 +3152,1172 @@ mod tests {
         ] {
             assert_eq!(role_of_key(k), Some(role), "{k}");
             assert!(PLAY_ROLES.contains(&role));
+        }
+    }
+
+    #[test]
+    fn api_pause_keeps_the_last_pass_verdict_at_a_pass_start() {
+        // a keeper whose last pass allowed writes takes nudges/reveals while it reads the next one
+        assert!(!super::api_paused_at_pass_start(false, false));
+        // a known blocker pauses at once; a pause (first start, catch-up) stays until a pass ends allowed
+        assert!(super::api_paused_at_pass_start(false, true));
+        assert!(super::api_paused_at_pass_start(true, false));
+        assert!(super::api_paused_at_pass_start(true, true));
+    }
+
+    // ---- fix-keeper-care: payer care beside a long tick, care rows first in
+    // the history search, no version from a payer that cannot pay.
+    // keeper-test-seam: key-free (`Keeper::with_payer_keys` with
+    // `testkit::FakeSigner`, `testkit::PublicDrand`), so PR CI runs them
+    // (`-- fkc_ v290_`; tests/key_free_send_pass.rs pins the set). Time is
+    // tokio's paused test clock: a 107-minute tick runs in milliseconds.
+
+    use fclient::Signer as _;
+    use std::time::Duration;
+
+    mod fkc {
+        use super::*;
+        use fclient::ports::{Account, ClockSysvar, Cursor, SimResult, TxRecord};
+        use solana_hash::Hash;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+        use tokio::time::Instant;
+
+        /// keeper A's first tick on 11-27 (feed rebuild from cursor 0).
+        pub const FEED_FOR: Duration = Duration::from_secs(107 * 60);
+        /// The delay payers' rent-exempt reserve at 5,080 lamports/byte.
+        pub const RENT_FLOOR: u64 = 650_240;
+        pub const SLOT: u64 = 1_000;
+        /// Validity height of the journal rows a previous process left.
+        pub const OLD_VALID: u64 = 10_000;
+
+        /// FakePort plus: a feed whose first read takes `feed_for` (and
+        /// drains the delay payers `drain_at` into it), a capped and gated
+        /// history search like `RpcPort`'s (32 signatures per search, at
+        /// most one per 20 s, care first via `history_pick`; a signature
+        /// the fake does not know is a history `null`), a settable block
+        /// height, and the time and feed progress of every send and call.
+        pub struct CarePort {
+            pub inner: crate::testkit::FakePort,
+            pub t0: Instant,
+            pub feed_for: Duration,
+            pub drain_at: Option<Duration>,
+            pub drained: AtomicBool,
+            pub feed_done: AtomicBool,
+            pub height: AtomicU64,
+            pub delay: Vec<Address>,
+            pub history_last: Mutex<Option<Instant>>,
+            pub next_first: std::sync::atomic::AtomicUsize,
+            pub next_rest: std::sync::atomic::AtomicUsize,
+            /// (time since t0, feed finished?) per send.
+            pub sends: Mutex<Vec<(Duration, bool)>>,
+            /// (time since t0, method) per RPC call a real port would make.
+            pub calls: Mutex<Vec<(Duration, &'static str)>>,
+            /// Signatures each history search asked for.
+            pub searched: Mutex<Vec<Vec<Signature>>>,
+        }
+
+        impl CarePort {
+            pub fn new(feed_for: Duration, drain_at: Option<Duration>) -> CarePort {
+                CarePort {
+                    inner: crate::testkit::FakePort::default(),
+                    t0: Instant::now(),
+                    feed_for,
+                    drain_at,
+                    drained: AtomicBool::new(false),
+                    feed_done: AtomicBool::new(false),
+                    height: AtomicU64::new(150),
+                    delay: vec![],
+                    history_last: Mutex::new(None),
+                    next_first: Default::default(),
+                    next_rest: Default::default(),
+                    sends: Mutex::new(vec![]),
+                    calls: Mutex::new(vec![]),
+                    searched: Mutex::new(vec![]),
+                }
+            }
+            fn note(&self, m: &'static str) {
+                self.calls.lock().unwrap().push((self.t0.elapsed(), m));
+            }
+            pub fn sys(lamports: u64) -> Account {
+                Account {
+                    lamports,
+                    data: vec![],
+                    owner: fclient::addr::system_program(),
+                    executable: false,
+                }
+            }
+            pub fn drain_delay(&self) {
+                for d in &self.delay {
+                    self.inner.put(*d, Self::sys(RENT_FLOOR));
+                }
+            }
+        }
+
+        impl ChainPort for CarePort {
+            async fn clock(&self) -> fclient::ports::PortResult<ClockSysvar> {
+                self.note("clock");
+                self.inner.clock().await
+            }
+            async fn accounts(
+                &self,
+                keys: &[Address],
+                min_slot: u64,
+            ) -> fclient::ports::PortResult<Vec<Option<Account>>> {
+                // getMultipleAccounts takes 100 keys per call.
+                for _ in 0..keys.len().div_ceil(100) {
+                    self.note("getMultipleAccounts");
+                }
+                self.inner.accounts(keys, min_slot).await
+            }
+            async fn simulate(&self, w: &[u8]) -> fclient::ports::PortResult<SimResult> {
+                self.inner.simulate(w).await
+            }
+            async fn send(&self, w: &[u8]) -> fclient::ports::PortResult<Signature> {
+                self.note("sendTransaction");
+                self.sends
+                    .lock()
+                    .unwrap()
+                    .push((self.t0.elapsed(), self.feed_done.load(SeqCst)));
+                self.inner.send(w).await
+            }
+            async fn statuses(
+                &self,
+                sigs: &[Signature],
+            ) -> fclient::ports::PortResult<Vec<Option<Status>>> {
+                Ok(self.statuses_absent_first(sigs, &[]).await?.0)
+            }
+            async fn statuses_absent(
+                &self,
+                sigs: &[Signature],
+            ) -> fclient::ports::PortResult<(Vec<Option<Status>>, Vec<bool>)> {
+                self.statuses_absent_first(sigs, &[]).await
+            }
+            async fn statuses_absent_first(
+                &self,
+                sigs: &[Signature],
+                first: &[bool],
+            ) -> fclient::ports::PortResult<(Vec<Option<Status>>, Vec<bool>)> {
+                for _ in 0..sigs.len().div_ceil(fclient::rpc::STATUS_CHUNK) {
+                    self.note("getSignatureStatuses");
+                }
+                let mut out = self.inner.statuses(sigs).await?;
+                let mut absent = vec![false; sigs.len()];
+                let unseen: Vec<usize> = (0..sigs.len()).filter(|&i| out[i].is_none()).collect();
+                let due = {
+                    let mut last = self.history_last.lock().unwrap();
+                    let ok = last.is_none_or(|t| t.elapsed() >= fclient::rpc::HISTORY_EVERY);
+                    if ok && !unseen.is_empty() {
+                        *last = Some(Instant::now());
+                    }
+                    ok
+                };
+                if due && !unseen.is_empty() {
+                    self.note("getSignatureStatuses(history)");
+                    let pick = fclient::rpc::history_pick(
+                        &unseen,
+                        first,
+                        fclient::rpc::HISTORY_PER_CALL,
+                        &self.next_first,
+                        &self.next_rest,
+                    );
+                    self.searched
+                        .lock()
+                        .unwrap()
+                        .push(pick.iter().map(|&i| sigs[i]).collect());
+                    for i in pick {
+                        absent[i] = true;
+                        out[i] = None;
+                    }
+                }
+                Ok((out, absent))
+            }
+            async fn feed(&self, _: Cursor) -> fclient::ports::PortResult<Vec<TxRecord>> {
+                self.note("feed");
+                if !self.feed_done.load(SeqCst) {
+                    let start = self.t0.elapsed();
+                    if let Some(at) = self.drain_at.filter(|at| *at > start) {
+                        tokio::time::sleep(at - start).await;
+                        self.drain_delay();
+                        self.drained.store(true, SeqCst);
+                    }
+                    let end = self.feed_for.saturating_sub(self.t0.elapsed());
+                    tokio::time::sleep(end).await;
+                    self.feed_done.store(true, SeqCst);
+                }
+                Ok(vec![])
+            }
+            async fn blockhash(&self) -> fclient::ports::PortResult<(Hash, u64)> {
+                self.note("getLatestBlockhash");
+                Ok((Hash::new_from_array([3; 32]), self.height.load(SeqCst)))
+            }
+        }
+
+        /// keeper-test-seam: key-free (fake payer signers, public drand
+        /// info), so these care tests run in PR CI.
+        pub type FkcKeeper =
+            Keeper<CarePort, crate::testkit::PublicDrand, crate::testkit::FakeSigner>;
+
+        /// An S1 world (status SEEDED), as test-gaps-6 / `cq_keeper_follows_the_season_abi`.
+        fn world_bytes() -> Vec<u8> {
+            use fclient::abi::layout::{h, season as ls};
+            let mut d = vec![0u8; fclient::abi::size::SEASON];
+            crate::testkit::put(&mut d, 0, fclient::abi::magic::SEASON);
+            crate::testkit::put(
+                &mut d,
+                h::LAYOUT_VERSION,
+                &abi::LAYOUT_VERSION_V2.to_le_bytes(),
+            );
+            d[ls::STATUS] = status::SEEDED;
+            crate::testkit::put(
+                &mut d,
+                ls::PROGRAM_VERSION,
+                &abi::PROGRAM_VERSION_S1.to_le_bytes(),
+            );
+            crate::testkit::put(&mut d, ls::END_BELL, &1_008u32.to_le_bytes());
+            let cq = frontier_abi::v2::presets::MC_TEST.cq.to_bytes();
+            let o = frontier_abi::v2::presets::SEASON_CQ_OFFSET;
+            d[o..o + cq.len()].copy_from_slice(&cq);
+            d
+        }
+
+        /// A keeper with the `archive` role (every tick reads the feed),
+        /// funders with `funders` lamports each, reveal payers above their
+        /// floor, delay payers at `delay` lamports each.
+        pub fn keeper(port: CarePort, journal: Journal, funders: u64, delay: u64) -> FkcKeeper {
+            let program = Address::new_from_array([0x5f; 32]);
+            let mut cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xbe; 32]));
+            cfg.roles = vec!["archive".into()];
+            let mut k = Keeper::with_payer_keys(
+                cfg,
+                port,
+                crate::testkit::PublicDrand,
+                Some(journal),
+                crate::testkit::FakeSigner::payer,
+            )
+            .unwrap();
+            k.port.delay = k.payers.delay.keys.iter().map(|x| x.pubkey()).collect();
+            k.port
+                .inner
+                .put(k.addrs.season, crate::testkit::acct(program, world_bytes()));
+            for f in &k.payers.funders.keys {
+                k.port.inner.put(f.pubkey(), CarePort::sys(funders));
+            }
+            for r in &k.payers.reveal.keys {
+                k.port
+                    .inner
+                    .put(r.pubkey(), CarePort::sys(k.payers.reveal.floor * 3 / 2));
+            }
+            for d in &k.payers.delay.keys {
+                k.port.inner.put(d.pubkey(), CarePort::sys(delay));
+            }
+            k.port.inner.set_clock(SLOT, 1_000_000);
+            k
+        }
+
+        /// (index into `inner.sent`, delay payer) of every System transfer
+        /// that tops up a delay payer.
+        pub fn delay_top_ups(k: &FkcKeeper) -> Vec<(usize, Address)> {
+            let delay: BTreeSet<Address> = k.port.delay.iter().copied().collect();
+            let sys = fclient::addr::system_program();
+            k.port
+                .inner
+                .sent
+                .lock()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| {
+                    let keys = &t.message.account_keys;
+                    t.message.instructions.iter().find_map(|ix| {
+                        let to = keys[*ix.accounts.get(1)? as usize];
+                        (keys[ix.program_id_index as usize] == sys
+                            && ix.data.first() == Some(&2)
+                            && delay.contains(&to))
+                        .then_some((i, to))
+                    })
+                })
+                .collect()
+        }
+
+        /// A journal holding what a previous process left in flight: `care`
+        /// payer-care transfers after `other` anchors (signatures 1, 2, …
+        /// in that order), all signed with
+        /// hashes valid to `OLD_VALID` and never landed.
+        pub fn stuck_journal(care: usize, other: usize) -> Journal {
+            let journal = Journal::open(std::path::Path::new(":memory:")).unwrap();
+            let payer = Address::new_from_array([0x63; 32]).to_string();
+            for i in 0..care + other {
+                let mut sig = [0u8; 64];
+                sig[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+                let mut a = recovery_attempt(Signature::from(sig).to_string());
+                a.payer = payer.clone();
+                a.sent_slot = 900;
+                a.first_valid_slot = 900;
+                a.last_valid_block_height = Some(OLD_VALID);
+                // The anchors first: on 11-27 the care rows sat behind
+                // thousands of older program writes.
+                if i >= other {
+                    a.kind = PAYER_CARE_KIND.into();
+                    a.object_key = format!("care:funder:delay{}:900", i - other);
+                    a.class = "N".into();
+                } else {
+                    a.object_key = format!("anchor:{i}:0");
+                }
+                journal.record_attempt(&a).unwrap();
+            }
+            journal
+        }
+
+        /// The chain's block height past every old row's validity + margin.
+        pub fn past_old_validity() -> u64 {
+            OLD_VALID
+                + crate::engine::EXPIRED_MARGIN_BLOCKS
+                + 1
+                + crate::engine::BLOCKHASH_VALID_BLOCKS
+        }
+    }
+
+    /// fix-keeper-care (brief test 1): a 107-minute first tick (the 11-27
+    /// feed rebuild) during which the delay payers fall to their rent
+    /// reserve 30 minutes in: the side care tops all 32 up within 2 minutes,
+    /// while the tick's feed read is still running, exactly once; and at
+    /// rest (no care in flight, payers funded) care makes ≤ 1 RPC call per
+    /// 10 s.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_long_first_tick_tops_up_payers_within_two_minutes() {
+        let drain = Duration::from_secs(30 * 60);
+        let port = fkc::CarePort::new(fkc::FEED_FOR, Some(drain));
+        let mut k = fkc::keeper(
+            port,
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            1_000_000_000_000,
+            0,
+        );
+        // Delay payers start funded (1.5 × floor), so the tick's own care
+        // plans nothing for them.
+        for d in k.port.delay.clone() {
+            k.port
+                .inner
+                .put(d, fkc::CarePort::sys(k.payers.delay.floor * 3 / 2));
+        }
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        let took = k.port.t0.elapsed();
+        assert!(took >= fkc::FEED_FOR, "the tick ran {took:?}");
+        assert!(k.port.drained.load(std::sync::atomic::Ordering::SeqCst));
+        let ups = fkc::delay_top_ups(&k);
+        assert_eq!(ups.len(), 32, "every drained delay payer, once");
+        let to: BTreeSet<Address> = ups.iter().map(|u| u.1).collect();
+        assert_eq!(to.len(), 32, "no payer twice");
+        let sends = k.port.sends.lock().unwrap().clone();
+        for (i, _) in &ups {
+            let (at, feed_done) = sends[*i];
+            assert!(!feed_done, "top-up {i} waited for the feed read");
+            assert!(
+                at >= drain && at <= drain + Duration::from_secs(120),
+                "top-up {i} at {at:?}, drained at {drain:?}"
+            );
+        }
+        // RPC at rest: the 30 minutes before the drain.
+        let rest: Vec<_> = k
+            .port
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(t, m)| *t > Duration::from_secs(1) && *t < drain && *m != "feed")
+            .cloned()
+            .collect();
+        assert!(
+            rest.len() as u64 <= drain.as_secs() / 10,
+            "{} calls in {drain:?} at rest",
+            rest.len()
+        );
+        assert!(!rest.is_empty(), "the side care does read the balances");
+        let st = k.status_json(fkc::SLOT, 1_000_000, None);
+        assert_eq!(st["care"]["side_sent"], 32);
+        assert_eq!(st["care"]["unresolved"], 32);
+    }
+
+    /// fix-keeper-care (brief test 2, the 11-27 journal): a previous process
+    /// left 84 payer-care transfers and 4,000 anchors in flight, all
+    /// dropped. After a restart the care rows are proven never-landed first
+    /// (the history search takes them before the anchors) and the delay
+    /// payers at the rent reserve are topped up within 2 minutes of the
+    /// tick's start, during its 107-minute feed read.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_stuck_care_rows_from_a_previous_process_settle_after_restart() {
+        let port = fkc::CarePort::new(fkc::FEED_FOR, None);
+        port.height.store(
+            fkc::past_old_validity(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        let mut k = fkc::keeper(
+            port,
+            fkc::stuck_journal(84, 4_000),
+            1_000_000_000_000,
+            fkc::RENT_FLOOR,
+        );
+        assert_eq!(k.start().await.unwrap(), 4_084);
+        assert!(k.engine.care_unresolved());
+        assert_eq!(k.engine.unresolved_of_kind(PAYER_CARE_KIND), 84);
+        // The restart's recovery read spent the history turn (20 s gate).
+        tokio::time::advance(fclient::rpc::HISTORY_EVERY).await;
+        let t_tick = k.port.t0.elapsed();
+        let before = k.port.searched.lock().unwrap().len();
+        k.tick().await.unwrap();
+        let j = k.journal.as_ref().unwrap();
+        let care_left = (0..84)
+            .filter(|i| {
+                j.attempts_of(&format!("care:funder:delay{i}:900")).unwrap()[0].status == "sent"
+            })
+            .count();
+        assert_eq!(care_left, 0, "every old care row settled");
+        let ups = fkc::delay_top_ups(&k);
+        assert_eq!(ups.len(), 32);
+        let sends = k.port.sends.lock().unwrap().clone();
+        for (i, _) in &ups {
+            let (at, feed_done) = sends[*i];
+            assert!(!feed_done);
+            assert!(at - t_tick <= Duration::from_secs(120), "top-up at {at:?}");
+        }
+        // Care went first: the first searches were care only, and no
+        // anchor was settled meanwhile (they rotate in later polls).
+        let searched = k.port.searched.lock().unwrap().clone();
+        let care_sigs: BTreeSet<Signature> = (4_000..4_084u64)
+            .map(|i| {
+                let mut s = [0u8; 64];
+                s[..8].copy_from_slice(&(i + 1).to_le_bytes());
+                Signature::from(s)
+            })
+            .collect();
+        let first_care: usize = searched[before..]
+            .iter()
+            .take_while(|s| s.iter().all(|x| care_sigs.contains(x)))
+            .map(|s| s.len())
+            .sum();
+        assert!(first_care >= 84, "care first: {first_care}");
+        assert_eq!(k.engine.never_landed, 84);
+    }
+
+    /// The same journal without care priority (every signature unflagged,
+    /// the rotation main had): after 6 searches (2 min) most care rows are
+    /// still unresolved, which is why care stayed blocked on 11-27.
+    #[test]
+    fn fkc_plain_rotation_reaches_few_care_rows() {
+        use std::sync::atomic::AtomicUsize;
+        let unseen: Vec<usize> = (0..4_084).collect();
+        // The rotation is wherever earlier reads left it (here 200 in).
+        let (a, b) = (AtomicUsize::new(0), AtomicUsize::new(200));
+        let mut reached = BTreeSet::new();
+        for _ in 0..6 {
+            for i in fclient::rpc::history_pick(&unseen, &[], 32, &a, &b) {
+                if i < 84 {
+                    reached.insert(i);
+                }
+            }
+        }
+        assert_eq!(reached.len(), 0, "plain rotation reached {}", reached.len());
+        let mut first = vec![false; 4_084];
+        first[..84].iter_mut().for_each(|f| *f = true);
+        let (c, d) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let mut prio = BTreeSet::new();
+        for _ in 0..3 {
+            prio.extend(fclient::rpc::history_pick(&unseen, &first, 32, &c, &d));
+        }
+        assert!((0..84).all(|i| prio.contains(&i)));
+    }
+
+    /// fix-keeper-care (brief test 3): with every delay payer at its rent
+    /// reserve and the funders empty (care cannot help), a tick's worth of
+    /// delay writes produces 0 sends, 0 journal rows and no blockhash read;
+    /// once one payer is funded the writes go out, all from it.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_drained_payer_produces_no_sends() {
+        let port = fkc::CarePort::new(Duration::ZERO, None);
+        let mut k = fkc::keeper(
+            port,
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            0,
+            fkc::RENT_FLOOR,
+        );
+        k.start().await.unwrap();
+        k.engine.payer_reserve = fclient::rent::RentSysvar {
+            lamports_per_byte_year: 5_080,
+            exemption_threshold: 1.0,
+            burn_percent: 0,
+        }
+        .minimum_balance(0)
+        .unwrap();
+        assert_eq!(k.engine.payer_reserve, fkc::RENT_FLOOR);
+        let memo = Address::new_from_array([0x77; 32]);
+        for i in 0..10u8 {
+            k.engine.ensure(
+                WriteSpec {
+                    key: format!("anchor:{i}:0"),
+                    kind: "anchor",
+                    tag: tag::POST_BEACON,
+                    class: Class::D,
+                    bell: Some(i as u32),
+                    region: Some(0),
+                    build: Arc::new(move |_| {
+                        vec![solana_instruction::Instruction::new_with_bytes(
+                            memo,
+                            &[i],
+                            vec![],
+                        )]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                fkc::SLOT,
+            );
+        }
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (0, 10));
+        assert!(k.port.inner.sent.lock().unwrap().is_empty());
+        assert!(k.journal.as_ref().unwrap().in_flight().unwrap().is_empty());
+        assert!(!k
+            .port
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, m)| *m == "getLatestBlockhash"));
+        assert_eq!(
+            k.engine.pending_len(),
+            10,
+            "the writes wait, they are not dropped"
+        );
+        // One payer funded: every write goes out from it.
+        let rich = k.payers.delay.keys[5].pubkey();
+        k.payers.set_balance(rich, 10_000_000);
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT + 1,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (10, 0));
+        for t in k.port.inner.sent.lock().unwrap().iter() {
+            assert_eq!(t.message.account_keys[0], rich);
+        }
+        assert_eq!(
+            k.status_json(fkc::SLOT, 0, None)["care"]["unfunded_skips"],
+            10
+        );
+    }
+
+    /// D-test-gaps-6-1 and -2 (the expected behaviour of test-gaps-6's two
+    /// ignored tests): a care transfer the tick's poll proves never-landed
+    /// does not cost the tick, and the top-ups go out before the feed read.
+    #[tokio::test(start_paused = true)]
+    async fn fkc_proven_dropped_care_tops_up_in_the_same_tick_before_the_feed() {
+        let port = fkc::CarePort::new(fkc::FEED_FOR, None);
+        port.height.store(
+            fkc::past_old_validity(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        let mut k = fkc::keeper(
+            port,
+            fkc::stuck_journal(1, 0),
+            1_000_000_000_000,
+            fkc::RENT_FLOOR,
+        );
+        k.start().await.unwrap();
+        // The restart's recovery read spent the port's history turn; the
+        // first tick comes after the gate (20 s), as it does live.
+        tokio::time::advance(fclient::rpc::HISTORY_EVERY).await;
+        k.tick().await.unwrap();
+        assert_eq!(k.engine.never_landed, 1);
+        let ups = fkc::delay_top_ups(&k);
+        assert_eq!(ups.len(), 32);
+        let sends = k.port.sends.lock().unwrap().clone();
+        let feed_first = k
+            .port
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, m)| *m == "feed")
+            .map(|c| c.0)
+            .unwrap();
+        for (i, _) in ups {
+            assert!(
+                sends[i].0 <= feed_first,
+                "top-up {i} after the feed read began"
+            );
+        }
+    }
+
+    /// verify-pr290: a fresh process reads its first rent after the tick's
+    /// care block; the reserve must still hold for the rest of that first
+    /// tick (11-27: the 107-minute one), so drained payers sign nothing.
+    #[tokio::test(start_paused = true)]
+    async fn v290_first_tick_after_start_keeps_the_rent_reserve() {
+        let port = fkc::CarePort::new(Duration::ZERO, None);
+        let mut k = fkc::keeper(
+            port,
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            fkc::RENT_FLOOR,
+            fkc::RENT_FLOOR,
+        );
+        k.cfg.roles.push("beacon".into());
+        let mut rent = 5_080u64.to_le_bytes().to_vec();
+        rent.extend_from_slice(&1.0f64.to_le_bytes());
+        rent.push(0);
+        k.port.inner.put(
+            fclient::rent::rent_sysvar(),
+            fclient::ports::Account {
+                lamports: 1,
+                data: rent,
+                owner: fclient::rent::sysvar_owner(),
+                executable: false,
+            },
+        );
+        k.start().await.unwrap();
+        let memo = Address::new_from_array([0x77; 32]);
+        for i in 0..10u8 {
+            k.engine.ensure(
+                WriteSpec {
+                    key: format!("anchor:{i}:0"),
+                    kind: "anchor",
+                    tag: tag::POST_BEACON,
+                    class: Class::D,
+                    bell: Some(i as u32),
+                    region: Some(0),
+                    build: Arc::new(move |_| {
+                        vec![solana_instruction::Instruction::new_with_bytes(
+                            memo,
+                            &[i],
+                            vec![],
+                        )]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                fkc::SLOT,
+            );
+        }
+        k.tick().await.unwrap();
+        assert_eq!(k.engine.payer_reserve, fkc::RENT_FLOOR);
+        assert!(
+            k.port.inner.sent.lock().unwrap().is_empty(),
+            "no write from a payer at its rent floor in the first tick"
+        );
+        assert_eq!(k.engine.pending_len(), 10, "the writes wait");
+        // Once per send pass of the tick (duties, then the final pass).
+        assert!(k.engine.unfunded_skips >= 10);
+    }
+
+    /// keeper-send-spare: ten class-D memo writes for the spare tests.
+    fn ksp_writes(k: &mut fkc::FkcKeeper, from: u8, n: u8) {
+        let memo = Address::new_from_array([0x77; 32]);
+        for i in from..from + n {
+            k.engine.ensure(
+                WriteSpec {
+                    key: format!("anchor:{i}:0"),
+                    kind: "anchor",
+                    tag: tag::POST_BEACON,
+                    class: Class::D,
+                    bell: Some(i as u32),
+                    region: Some(0),
+                    build: Arc::new(move |_| {
+                        vec![solana_instruction::Instruction::new_with_bytes(
+                            memo,
+                            &[i],
+                            vec![],
+                        )]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                fkc::SLOT,
+            );
+        }
+    }
+
+    /// keeper-send-spare: a keeper with the `beacon` role, the devnet rent
+    /// (5,080 lamports/byte) served, delay payers at `delay` lamports and
+    /// funders that cannot top anyone up (care changes nothing).
+    fn ksp_keeper(spare: u64, delay: u64) -> fkc::FkcKeeper {
+        let port = fkc::CarePort::new(Duration::ZERO, None);
+        let mut k = fkc::keeper(
+            port,
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            fkc::RENT_FLOOR,
+            delay,
+        );
+        k.cfg.roles.push("beacon".into());
+        k.cfg.send_spare_lamports = spare;
+        let mut rent = 5_080u64.to_le_bytes().to_vec();
+        rent.extend_from_slice(&1.0f64.to_le_bytes());
+        rent.push(0);
+        k.port.inner.put(
+            fclient::rent::rent_sysvar(),
+            fclient::ports::Account {
+                lamports: 1,
+                data: rent,
+                owner: fclient::rent::sysvar_owner(),
+                executable: false,
+            },
+        );
+        k
+    }
+
+    /// keeper-send-spare (brief test 3a): spare 0 (the default) keeps the
+    /// reserve at the rent-exempt minimum, as on main; a spare X adds X,
+    /// and a payer that main would use (min + X/2 + fees) is then skipped
+    /// in a real tick.
+    #[tokio::test(start_paused = true)]
+    async fn ksp_tick_reserve_is_rent_minimum_plus_spare() {
+        const X: u64 = 2_000_000;
+        let delay = fkc::RENT_FLOOR + X / 2;
+        assert_eq!(
+            KeeperConfig::new(Address::default(), 1, Address::default()).send_spare_lamports,
+            0
+        );
+        let mut sent = vec![];
+        for spare in [0, X] {
+            let mut k = ksp_keeper(spare, delay);
+            k.start().await.unwrap();
+            ksp_writes(&mut k, 0, 10);
+            k.tick().await.unwrap();
+            assert_eq!(k.engine.payer_reserve, fkc::RENT_FLOOR + spare);
+            assert_eq!(
+                k.status_json(fkc::SLOT, 0, None)["care"]["payer_reserve"],
+                fkc::RENT_FLOOR + spare
+            );
+            let n = k.port.inner.sent.lock().unwrap().len();
+            sent.push((n, k.engine.pending_len(), k.engine.unfunded_skips > 0));
+        }
+        // spare 0: main's behaviour, every write goes out.
+        assert_eq!(sent[0], (10, 10, false), "spare 0 sends like main");
+        // spare X: nothing is signed, the writes wait.
+        assert_eq!(sent[1], (0, 10, true), "spare X skips payers below min + X");
+    }
+
+    /// keeper-send-spare (brief test 3b): with spare X a payer at
+    /// fee + min + X − 1 is skipped and one at fee + min + X signs.
+    #[tokio::test(start_paused = true)]
+    async fn ksp_spare_boundary_is_fee_plus_minimum_plus_spare() {
+        const X: u64 = 1_234_567;
+        let mut k = ksp_keeper(X, fkc::RENT_FLOOR);
+        k.start().await.unwrap();
+        // Before the first rent read the reserve is the spare alone (main:
+        // 0, fee only).
+        assert!(k.rent.last().is_none());
+        assert_eq!(k.payer_reserve_now(), X);
+        k.follow_rent(fkc::SLOT).await;
+        let reserve = k.payer_reserve_now();
+        assert_eq!(reserve, fkc::RENT_FLOOR + X);
+        k.engine.payer_reserve = reserve;
+        // The fee of one memo version: sent once from a rich payer.
+        let keys: Vec<Address> = k.payers.delay.keys.iter().map(|p| p.pubkey()).collect();
+        for d in &keys {
+            k.payers.set_balance(*d, fkc::RENT_FLOOR);
+        }
+        k.payers.set_balance(keys[0], 100_000_000);
+        ksp_writes(&mut k, 0, 1);
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (1, 0));
+        let fee = k.journal.as_ref().unwrap().in_flight().unwrap()[0].fee;
+        assert!(fee >= fclient::fees::LAMPORTS_PER_SIGNATURE);
+        // One lamport short: skipped, nothing signed.
+        k.payers.set_balance(keys[0], fkc::RENT_FLOOR);
+        k.payers.set_balance(keys[1], fee + fkc::RENT_FLOOR + X - 1);
+        ksp_writes(&mut k, 1, 1);
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (0, 1), "fee + min + X − 1 is skipped");
+        // Exactly fee + min + X: it signs.
+        k.payers.set_balance(keys[1], fee + fkc::RENT_FLOOR + X);
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (1, 0), "fee + min + X sends");
+        let sent = k.port.inner.sent.lock().unwrap();
+        assert_eq!(sent.last().unwrap().message.account_keys[0], keys[1]);
+    }
+
+    /// verify-pr290 (break V4): a care-only poll (`Engine::poll_kind`)
+    /// reads and settles only the care orphans; every other restart-adopted
+    /// orphan stays tracked for the next full poll.
+    #[tokio::test(start_paused = true)]
+    async fn v290_care_only_poll_keeps_the_other_orphans() {
+        let port = fkc::CarePort::new(Duration::ZERO, None);
+        let mut k = fkc::keeper(
+            port,
+            fkc::stuck_journal(3, 5),
+            1_000_000_000_000,
+            fkc::RENT_FLOOR,
+        );
+        k.start().await.unwrap();
+        assert_eq!(k.engine.unresolved_of_kind("anchor"), 5);
+        assert_eq!(k.engine.unresolved_of_kind(PAYER_CARE_KIND), 3);
+        k.engine
+            .poll_kind(&k.port, k.journal.as_ref(), fkc::SLOT, PAYER_CARE_KIND)
+            .await;
+        assert_eq!(k.engine.unresolved_of_kind("anchor"), 5);
+        // Past validity, after the history gate: the care rows settle as
+        // never landed, the anchors are still tracked.
+        k.port.height.store(
+            fkc::past_old_validity(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        tokio::time::advance(fclient::rpc::HISTORY_EVERY).await;
+        k.engine
+            .poll_kind(&k.port, k.journal.as_ref(), fkc::SLOT, PAYER_CARE_KIND)
+            .await;
+        assert_eq!(k.engine.unresolved_of_kind(PAYER_CARE_KIND), 0);
+        assert_eq!(k.engine.never_landed, 3);
+        assert_eq!(
+            k.engine.unresolved_of_kind("anchor"),
+            5,
+            "the other orphans wait for the next full poll"
+        );
+        // The next full poll still reads them.
+        tokio::time::advance(fclient::rpc::HISTORY_EVERY).await;
+        k.engine.poll(&k.port, k.journal.as_ref(), fkc::SLOT).await;
+        assert_eq!(k.engine.unresolved_of_kind("anchor"), 0);
+        assert_eq!(k.engine.never_landed, 8);
+    }
+
+    /// verify-pr290 (break V5): a payer that can pay one signature fee on
+    /// top of its reserve but not the version's real (priority) fee is not
+    /// asked to sign; the write waits.
+    #[tokio::test(start_paused = true)]
+    async fn v290_payer_short_of_the_real_fee_signs_nothing() {
+        let port = fkc::CarePort::new(Duration::ZERO, None);
+        let mut k = fkc::keeper(
+            port,
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+            0,
+            fkc::RENT_FLOOR,
+        );
+        k.start().await.unwrap();
+        k.engine.payer_reserve = fkc::RENT_FLOOR;
+        let marginal = fkc::RENT_FLOOR + fclient::fees::LAMPORTS_PER_SIGNATURE;
+        for d in k.port.delay.clone() {
+            k.payers.set_balance(d, marginal);
+        }
+        let memo = Address::new_from_array([0x77; 32]);
+        for i in 0..10u8 {
+            k.engine.ensure(
+                WriteSpec {
+                    key: format!("anchor:{i}:0"),
+                    kind: "anchor",
+                    tag: tag::POST_BEACON,
+                    class: Class::D,
+                    bell: Some(i as u32),
+                    region: Some(0),
+                    build: Arc::new(move |_| {
+                        vec![solana_instruction::Instruction::new_with_bytes(
+                            memo,
+                            &[i],
+                            vec![],
+                        )]
+                    }),
+                    deadline_slot: None,
+                    not_before_slot: 0,
+                    fixed_payer: None,
+                },
+                fkc::SLOT,
+            );
+        }
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (0, 10));
+        assert!(k.port.inner.sent.lock().unwrap().is_empty());
+        assert_eq!(k.engine.pending_len(), 10);
+        // One payer with the real fee: every write goes out from it, and
+        // each fee was above one signature (the first check alone passes).
+        let rich = k.payers.delay.keys[3].pubkey();
+        k.payers.set_balance(rich, fkc::RENT_FLOOR + 1_000_000);
+        let mut r = crate::engine::StepReport::default();
+        k.engine
+            .send(
+                &k.port,
+                &mut k.payers,
+                k.journal.as_ref(),
+                fkc::SLOT + 1,
+                &mut r,
+            )
+            .await;
+        assert_eq!((r.sent, r.unfunded), (10, 0));
+        for t in k.port.inner.sent.lock().unwrap().iter() {
+            assert_eq!(t.message.account_keys[0], rich);
+        }
+        for a in k.journal.as_ref().unwrap().in_flight().unwrap() {
+            assert!(
+                a.fee > fclient::fees::LAMPORTS_PER_SIGNATURE,
+                "fee {}",
+                a.fee
+            );
+        }
+    }
+
+    // ---- test-gaps-6 (#282): payer care around a restart and a long tick.
+    // keeper-test-seam: key-free (fake payer signers, public drand info), so
+    // PR CI runs them (`-- test_gaps_6_`).
+
+    /// keeper-test-seam: key-free (fake payer signers, public drand info).
+    type Tg6Keeper =
+        Keeper<crate::testkit::FakePort, crate::testkit::PublicDrand, crate::testkit::FakeSigner>;
+
+    /// An S1 world account (the ABI's world header, status SEEDED), built as in
+    /// `cq_keeper_follows_the_season_abi`.
+    fn tg6_world_bytes() -> Vec<u8> {
+        use fclient::abi::layout::{h, season as ls};
+        let mut d = vec![0u8; fclient::abi::size::SEASON];
+        crate::testkit::put(&mut d, 0, fclient::abi::magic::SEASON);
+        crate::testkit::put(
+            &mut d,
+            h::LAYOUT_VERSION,
+            &abi::LAYOUT_VERSION_V2.to_le_bytes(),
+        );
+        d[ls::STATUS] = status::SEEDED;
+        crate::testkit::put(
+            &mut d,
+            ls::PROGRAM_VERSION,
+            &abi::PROGRAM_VERSION_S1.to_le_bytes(),
+        );
+        crate::testkit::put(&mut d, ls::END_BELL, &1_008u32.to_le_bytes());
+        let cq = frontier_abi::v2::presets::MC_TEST.cq.to_bytes();
+        let o = frontier_abi::v2::presets::SEASON_CQ_OFFSET;
+        d[o..o + cq.len()].copy_from_slice(&cq);
+        d
+    }
+
+    const TG6_SLOT: u64 = 1_000;
+    /// The delay payers sit at the rent-exempt minimum (11-26 21:04).
+    const TG6_RENT_FLOOR: u64 = 650_240;
+
+    /// A keeper with the `archive` role (so every tick pulls the feed, as
+    /// keeper A's first tick re-read the program's history for ≈ 110 min on
+    /// 11-27), funders full, reveal payers full, every delay payer at the
+    /// rent floor.
+    fn tg6_keeper(journal: Journal) -> Tg6Keeper {
+        let program = Address::new_from_array([0x5f; 32]);
+        let mut cfg = KeeperConfig::new(program, 7, Address::new_from_array([0xbe; 32]));
+        cfg.roles = vec!["archive".into()];
+        let k = Keeper::with_payer_keys(
+            cfg,
+            crate::testkit::FakePort::default(),
+            crate::testkit::PublicDrand,
+            Some(journal),
+            crate::testkit::FakeSigner::payer,
+        )
+        .unwrap();
+        k.port.put(
+            k.addrs.season,
+            crate::testkit::acct(program, tg6_world_bytes()),
+        );
+        let sys = |lamports| fclient::ports::Account {
+            lamports,
+            data: vec![],
+            owner: fclient::addr::system_program(),
+            executable: false,
+        };
+        for f in &k.payers.funders.keys {
+            k.port.put(f.pubkey(), sys(1_000_000_000_000));
+        }
+        for r in &k.payers.reveal.keys {
+            k.port.put(r.pubkey(), sys(k.payers.reveal.floor * 3 / 2));
+        }
+        for d in &k.payers.delay.keys {
+            k.port.put(d.pubkey(), sys(TG6_RENT_FLOOR));
+        }
+        k.port.set_clock(TG6_SLOT, 1_000_000);
+        k
+    }
+
+    /// Indexes (into `port.sent`) of the System transfers that top up a
+    /// delay payer.
+    fn tg6_delay_top_ups(k: &Tg6Keeper) -> Vec<usize> {
+        let delay: BTreeSet<Address> = k.payers.delay.keys.iter().map(|x| x.pubkey()).collect();
+        let sys = fclient::addr::system_program();
+        k.port
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                let keys = &t.message.account_keys;
+                t.message.instructions.iter().any(|ix| {
+                    keys[ix.program_id_index as usize] == sys
+                        && ix.data.first() == Some(&2)
+                        && ix
+                            .accounts
+                            .get(1)
+                            .is_some_and(|a| delay.contains(&keys[*a as usize]))
+                })
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The journal of a keeper whose last care transfer never reached the
+    /// chain (signed with a hash now 301 blocks past its validity).
+    fn tg6_dropped_care_journal() -> Journal {
+        let journal = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let mut a = recovery_attempt(Signature::from([0x62; 64]).to_string());
+        a.kind = PAYER_CARE_KIND.into();
+        a.object_key = "care:funder:delay:900".into();
+        a.payer = Address::new_from_array([0x63; 32]).to_string();
+        a.sent_slot = 900;
+        a.first_valid_slot = 900;
+        a.last_valid_block_height = Some(10_000);
+        journal.record_attempt(&a).unwrap();
+        journal
+    }
+
+    fn tg6_dropped(k: &Tg6Keeper) {
+        use std::sync::atomic::Ordering::SeqCst;
+        k.port.absent_unknown.store(true, SeqCst);
+        k.port.valid_height.store(
+            10_000
+                + crate::engine::EXPIRED_MARGIN_BLOCKS
+                + 1
+                + crate::engine::BLOCKHASH_VALID_BLOCKS,
+            SeqCst,
+        );
+    }
+
+    /// #282 end to end at the Keeper: a restart adopts a care transfer that
+    /// never landed; the poll proves it (history `null`, chain past validity
+    /// + 300), journals it `superseded`, and the delay payers are topped up
+    /// again (by the next tick at the latest; since fix-keeper-care in that
+    /// same tick, so the new top-ups are what is unresolved after it).
+    #[tokio::test]
+    async fn test_gaps_6_restart_with_a_dropped_care_transfer_tops_up_again() {
+        let mut k = tg6_keeper(tg6_dropped_care_journal());
+        tg6_dropped(&k);
+        assert_eq!(k.start().await.unwrap(), 1);
+        assert!(k.engine.care_unresolved());
+        k.tick().await.unwrap();
+        assert_eq!(k.engine.never_landed, 1);
+        // verify-pr290: the tick's care runs after its poll and sends at
+        // once, so the top-ups are already out (and in flight).
+        assert_eq!(tg6_delay_top_ups(&k).len(), k.payers.delay.keys.len());
+        assert!(k.engine.care_unresolved());
+        let row = &k
+            .journal
+            .as_ref()
+            .unwrap()
+            .attempts_of("care:funder:delay:900")
+            .unwrap()[0];
+        assert_eq!(row.status, "superseded");
+        k.port.set_clock(TG6_SLOT + 1, 1_000_400);
+        k.tick().await.unwrap();
+        let ups = tg6_delay_top_ups(&k);
+        assert_eq!(
+            ups.len(),
+            k.payers.delay.keys.len(),
+            "every delay payer at the rent floor gets a top-up"
+        );
+        assert_eq!(k.engine.never_landed, 1);
+    }
+
+    /// The first tick's care pass (planned at the tick's start) is sent in
+    /// that same tick.
+    #[tokio::test]
+    async fn test_gaps_6_first_tick_care_is_sent_in_that_tick() {
+        let mut k = tg6_keeper(Journal::open(std::path::Path::new(":memory:")).unwrap());
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        let planned = k.care_last.expect("care ran on the first tick").2;
+        assert!(planned >= k.payers.delay.keys.len());
+        assert_eq!(tg6_delay_top_ups(&k).len(), k.payers.delay.keys.len());
+    }
+
+    /// test-gaps-6 finding D-test-gaps-6-1 (fixed by fix-keeper-care, #290):
+    /// `tick` evaluated the care gate BEFORE its poll, and the poll is where a
+    /// dropped care transfer is proven never-landed. So a keeper restarted
+    /// onto a provably dropped care transfer cannot top up in its first
+    /// tick; on 11-27 that tick ran ≈ 110 min (the feed rebuild). Failed
+    /// before #290.
+    #[tokio::test]
+    async fn test_gaps_6_proven_dropped_care_does_not_cost_a_whole_tick() {
+        let mut k = tg6_keeper(tg6_dropped_care_journal());
+        tg6_dropped(&k);
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        assert_eq!(k.engine.never_landed, 1, "proven in the first tick");
+        assert!(
+            !tg6_delay_top_ups(&k).is_empty(),
+            "the delay payers at the rent floor are topped up in the same tick"
+        );
+    }
+
+    /// test-gaps-6 finding D-test-gaps-6-2 (fixed by fix-keeper-care, #290):
+    /// care was planned at the tick's start, but `payer-care` is not in the early
+    /// send (`BEACON_KINDS`: anchor, anchor-multi, seed), so the top-ups go
+    /// out only in the tick's final send, after the feed pull. On 11-27 the
+    /// first tick planned care at 13:24 and the payers were refilled at
+    /// 15:20, while that tick's anchors (paid by the same low delay payers)
+    /// went out at once. This test states the expected behaviour (top-ups
+    /// sent before the feed is read); failed before #290.
+    #[tokio::test]
+    async fn test_gaps_6_care_top_ups_go_out_before_the_feed_pull() {
+        let mut k = tg6_keeper(Journal::open(std::path::Path::new(":memory:")).unwrap());
+        k.start().await.unwrap();
+        k.tick().await.unwrap();
+        assert!(k.port.feed_calls.load(std::sync::atomic::Ordering::SeqCst) > 0);
+        let at = k.port.send_feed_calls.lock().unwrap().clone();
+        let ups = tg6_delay_top_ups(&k);
+        assert!(!ups.is_empty());
+        for i in ups {
+            assert_eq!(at[i], 0, "top-up {i} was sent after {} feed reads", at[i]);
         }
     }
 }

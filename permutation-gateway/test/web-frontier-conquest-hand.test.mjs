@@ -19,6 +19,7 @@ import { popOf } from '../../permutation-server/web/frontier/hud/subject.mjs';
 import { render as marchCard } from '../../permutation-server/web/frontier/hud/marchcard.mjs';
 import { keepHistory, renderKeep, renderReach } from '../../permutation-server/web/frontier/screens/conquest.mjs';
 import { conquestGuide, conquestObjective, renderConquestGuide, CONQUEST_STEPS } from '../../permutation-server/web/frontier/screens/conquestguide.mjs';
+import { heldMarchAnswer } from '../../permutation-server/web/frontier/screens/villageorders.mjs';
 import { objectiveModel } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
 import { render as prizePanel } from '../../permutation-server/web/frontier/screens/prize.mjs';
 import { render as report } from '../../permutation-server/web/frontier/screens/report.mjs';
@@ -202,7 +203,7 @@ test('the season-end card stands only when the records say so: the pool final af
   assert.equal(P.seasonEndLine(end), 'Aster holds the most provinces (11)');
   assert.equal(P.seasonEndLine(tie), 'Tied for first: Aster / Borealis (10 each)');
   const card = plain(P.renderSeasonEnd(end));
-  assert.match(card, /This conquest \(an old-style season\) is over Aster holds the most provinces \(11\)/);
+  assert.match(card, /This test world has stopped taking new orders Aster holds the most provinces \(11\)/);
   assert.match(card, /confirmed on the local test chain/);
   assert.doesNotMatch(card, CJK);
 });
@@ -251,14 +252,26 @@ test('the battle report says what is recomputed here, prints the record\'s slot,
 });
 
 // ------------------------------------------------------------------ the guide
-test('the guide on a conquest season: seven steps to a province, each from the records', () => {
-  assert.deepEqual([...CONQUEST_STEPS], ['village', 'build', 'train', 'muster', 'march', 'hold', 'capture']);
+test('the guide on a conquest season: eight steps to a province, march first (pt-first-battle), each from the records', () => {
+  assert.deepEqual([...CONQUEST_STEPS], ['village', 'train', 'muster', 'camp', 'build', 'march', 'hold', 'capture']);
   const status = s => conquestGuide(s).steps.map(x => x.status[0]).join('');
   const fresh = fs({ entries: [] });
-  assert.equal(status(fresh), 'dcttttt');
+  assert.equal(status(fresh), 'dctttttt');
   assert.equal(conquestObjective(fresh).go.act, 'cg-go');
-  assert.equal(conquestObjective(fresh).go.data.pop, 'build');
-  const withHost = fs();
+  assert.equal(conquestObjective(fresh).go.data.pop, 'train', 'march first (owner 2026-11-26 Q-PT-2): train before building');
+  // (pt-first-battle) a standing host and no march yet: the camp step. No camp stands in these records, so it offers a
+  // march by the map, and the step can be skipped; a building does not pass it (a newcomer who built first still goes)
+  const camp = fs();
+  assert.equal(conquestGuide(camp).current, 'camp');
+  assert.deepEqual(conquestObjective(camp).go, { act: 'cg-go', data: { pop: 'march', host: String(entry().id) }, label: conquestObjective(camp).go.label });
+  const BUILT = HOME({ queue: [{ kind: 1, item: 0, doneAt: 5000n }] });
+  assert.equal(conquestGuide({ ...camp, holdings: [BUILT] }).current, 'camp', 'built first: the camp step stays');
+  assert.match(String(renderConquestGuide(camp)), /data-act="ob-skip" data-step="camp"/);
+  const skipped = { ...camp, ui: { dismissed: ['ob:skip:camp'] } };
+  assert.equal(conquestGuide(skipped).current, 'build');
+  // past the camp (skipped here; a first march out does the same) and built: the keep
+  const past = s => ({ ...s, ui: { dismissed: ['ob:skip:camp'] }, holdings: [BUILT] });
+  const withHost = past(fs());
   assert.equal(conquestGuide(withHost).current, 'march');
   assert.deepEqual(conquestObjective(withHost).go, { act: 'cg-go', data: { pop: 'keeps', host: String(entry().id) }, label: conquestObjective(withHost).go.label });
   // a host that is forming: the muster step stays current until it stands (the first-session review of 2026-11-13)
@@ -274,22 +287,38 @@ test('the guide on a conquest season: seven steps to a province, each from the r
   assert.equal(conquestGuide(holding).current, 'hold');
   // the nation contends the same keep, but no host of the viewer's is there and no march of its is bound for it (a
   // newcomer, or one whose march was turned back): the step is the march, not "hold" (the live check of 2026-10-26)
-  const others = fs({ bell: 52 });
+  const others = past(fs({ bell: 52 }));
   assert.equal(conquestGuide(others).current, 'march');
   assert.match(conquestObjective(holding).text, /41 \/ 72 ターン保っています/);
   assert.deepEqual(conquestObjective(holding).go.data, { p: 4, q: -1 });
+  // (verify-pr193) this page's sealed march order toward a keep counts as the march — unless the page was answered
+  // "no" for it (refused before sending, refused on chain, read `expired`): that march never went, the step stays
+  const k41 = withHost.conquest.keeps.get('4,-1');
+  const ordered = state => ({ ...withHost, orders: [{ id: 'o1', kind: 'march', name: 'Depart', dest: { p: 4, q: -1, tile: k41.tile }, ...(state ? { state } : {}) }] });
+  assert.notEqual(conquestGuide(ordered()).current, 'march', 'a sealed march order: past the march step');
+  assert.notEqual(conquestGuide(ordered('unconfirmed')).current, 'march', 'sent, outcome unknown: it may have gone');
+  assert.equal(conquestGuide(ordered('refused')).current, 'march', 'answered "no": no march went');
+  // (D-verify-pr193-2) a march held by its signature and answered LATER (re-check / press): its record takes the answer
+  // the way controller.mjs heldTold → orderAnswered writes it; failed or expired = refused = the step stays
+  const held = { ...ordered('unconfirmed').orders[0], code: 'LocalActUnconfirmed', sent: true, signature: 'SIGheld' };
+  const later = x => { const a = heldMarchAnswer([held], 'SIGheld', x); return { ...withHost, orders: [{ ...a.record, ...a.extra, state: a.ok ? 'accepted' : 'refused' }] }; };
+  assert.notEqual(conquestGuide({ ...withHost, orders: [held] }).current, 'march', 'still held: it may have gone');
+  assert.equal(conquestGuide(later('failed')).current, 'march', 'held, then refused on chain: no march went');
+  assert.equal(conquestGuide(later('expired')).current, 'march', 'held, then expired: no march went');
+  assert.notEqual(conquestGuide(later('landed')).current, 'march', 'held, then landed: marched');
   // the capture record: every step is done
   const taken = fs({ bell: 92 }); taken.conquest.events = [{ seq: '10696', kind: 'keep_taken', bell: 83, p: 4, q: -1, from: 5, to: 0, troops: 241 }];
   assert.equal(conquestGuide(taken).current, 'done');
   assert.equal(conquestObjective(taken), null);
   assert.match(plain(renderConquestGuide(taken)), /第83ターンに、あなたの国（アステル）が州 4,-1 を奪いました。/);
   // the page's one "next thing" follows it on a conquest season, and not on the basic game
-  assert.equal(objectiveModel({ ...withHost, ui: {} }).id, 'march');
-  assert.notEqual(objectiveModel({ ...withHost, ui: {}, season: { ...SEASON, programVersion: 2 } })?.id, 'march');
+  assert.equal(objectiveModel({ ...withHost }).id, 'march');
+  // (the basic game's own guide now starts with its march too — march first — but it is not the conquest guide's keep step)
+  assert.notEqual(objectiveModel({ ...withHost, season: { ...SEASON, programVersion: 2 } })?.title, objectiveModel({ ...withHost }).title);
   setLang('en');
   const en = plain(renderConquestGuide(holding));
-  assert.match(en, /Guide 5\/7: Hold the keep's tile for 72 turns/);
-  assert.match(en, /First village .* Build .* Train troops .* March on a keep .* Hold the keep's tile for 72 turns .* Take the province/);
+  assert.match(en, /Guide 6\/8: Hold the keep's tile for 72 turns/);
+  assert.match(en, /First village .* Train troops .* Raid a nearby barbarian camp .* Build .* March on a keep .* Hold the keep's tile for 72 turns .* Take the province/);
   assert.doesNotMatch(en, CJK);
 });
 
@@ -356,6 +385,11 @@ test('no fort march and no capture guide where no keep can be taken (only heartl
   // the guide: hidden only when EVERY keep is in a heartland (here the own keep 1,1 is not: the guide stays)
   assert.notEqual(conquestGuide(s), null);
   const pure = fs(); pure.conquest.keeps = new Map([...heartlandOnly].filter(([k]) => k !== '1,1'));
+  // (fix-loop7, LP7-2) only once the world's control snapshot has been read: before it, the heartland keeps around the
+  // home are just the ones the page read for itself, and the guide stays (build / train / muster)
+  assert.equal(K.heartlandOnlyKeeps(pure), false, 'no control snapshot yet: nothing is concluded');
+  assert.notEqual(conquestGuide(pure), null, 'the guide is shown before the control snapshot');
+  pure.conquest.control = { bell: 10, provinces: [] };
   assert.equal(K.heartlandOnlyKeeps(pure), true); assert.equal(conquestGuide(pure), null, 'no guide to a capture that cannot happen');
   // the keeps not read yet: nothing changes (the button and the guide as before)
   const unread = fs(); unread.selected = s.selected; unread.hand = s.hand; unread.conquest.keeps = undefined;
@@ -383,4 +417,54 @@ test('a foreign keep under its post-capture protection: no fort march while prot
   assert.equal(K.noContestableKeep(after), false, 'turn 25 ≥ 20: protection over (was hidden for good with a fixed turn 0)');
   assert.ok(handModel(after).buttons.some(b => b.id === 'keeps'));
   assert.notEqual(conquestGuide(after), null);
+});
+
+// (fix-loop6, LP6-4) loop-play6: with no seen keep in reach the guide kept saying 「届く砦を見る」, and the list it opened
+// said 「届く砦 0」 with no next step. Once the host's list is read and holds none, the guide offers the march instead
+// (onto a tile of the map, seen or not), and the empty list offers it too. Nothing of the unseen land is named.
+test('LP6-4: a host whose list of reachable keeps was read empty is sent to the march, not to the empty list again', () => {
+  setLang('ja');
+  // (pt-first-battle: past the camp step and a building — the keep step is the one under test)
+  const past = x => ({ ...x, ui: { dismissed: ['ob:skip:camp'] }, holdings: [HOME({ queue: [{ kind: 1, item: 0, doneAt: 5000n }] })] });
+  const s = past(fs());
+  s.conquest.hostReach = { key: 'k', host: String(entry().id), ok: true, unreachable: [], rows: [] };
+  const o = conquestObjective(s);
+  assert.equal(o.id, 'march');
+  assert.deepEqual(o.go, { act: 'cg-go', data: { pop: 'march', host: String(entry().id) }, label: '進軍で地図から選ぶ' });
+  assert.match(o.text, /この軍勢が届く他国の砦はありません（進軍が越えられるのは4州まで）。「進軍」で地図のマスを押して、砦に近づけます。/);
+  // not read yet: the list is still the step (it says what it finds)
+  const unread = past(fs()); unread.conquest.hostReach = null;
+  assert.equal(conquestObjective(unread).go.data.pop, 'keeps');
+  // the fog's words and the list's own next step, as written (map/fog.mjs is on only in a local world's page)
+  const src = readFileSync(new URL('../../permutation-server/web/frontier/hud/keephand.mjs', import.meta.url), 'utf8');
+  assert.match(src, /次の一手：「進軍」で地図のマスを押せば、まだ見ていない土地へも向かえます（着いたあたりが見えるようになります）。`\}<\/p>\s*<div class="pop-foot"><button type="button" class="btn small" data-act="hand-march" data-host="\$\{r\.id\}">\$\{L`進軍で地図から選ぶ`\}/);
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
+  assert.match(app, /if \(d\.pop === 'keeps' \|\| d\.pop === 'march'\) \{/);
+});
+
+// (fix-loop6, LP6-10) loop-play6: Ember began taking Dunmar's keep at (0,1) on turn 12; the notice said so, but 国と領土
+// listed it nowhere — its "defend" rows came only from a host's reach. Now a contest against the viewer's nation that has
+// not ended is listed under the same heading, out of reach or not (from the same keep events the notices use).
+test('LP6-10: the nation\'s keeps another nation is taking are listed even when no host reaches them; an ended contest is not', async () => {
+  const { besiegedOwnKeeps } = await import('../../permutation-server/web/frontier/screens/conquest.mjs');
+  setLang('ja');
+  const s = fs();
+  s.conquest.reach = { key: 'k', ok: true, home: false, rows: [], unreachable: [] };
+  s.conquest.events = [
+    { kind: 'keep_contest', seq: 1, p: 0, q: 1, from: 0, to: 4, bell: 12 },     // against the viewer's nation (0): open
+    { kind: 'keep_contest', seq: 2, p: 1, q: 1, from: 0, to: 2, bell: 13 },     // against it, then relieved
+    { kind: 'keep_broken', seq: 3, p: 1, q: 1, from: 2, to: 0, bell: 15 },
+    { kind: 'keep_contest', seq: 4, p: 3, q: 3, from: 1, to: 2, bell: 14 },     // two other nations: not the viewer's
+  ];
+  assert.deepEqual(besiegedOwnKeeps(s), [{ p: 0, q: 1, by: 4, since: 12 }]);
+  const t = plain(renderReach(s));
+  assert.match(t, /他国が占拠を進めている、あなたの国の砦/);
+  assert.match(t, /州 0,1 · エンバーが第12ターンから占拠を進めています いまのあなたの軍勢では届きません。 そこへ移動/);
+  assert.doesNotMatch(t, /州 1,1|州 3,3/);
+  // a defend row the host reaches is listed once, as before (not again as out of reach)
+  s.conquest.reach.rows = [{ p: 0, q: 1, tile: 30, holder: 0, troops: 100, defend: true, route: { hexes: 9, provinces: [1, 2], secs: 900 } }];
+  assert.equal((renderReach(s).toString().match(/data-keep-defend-far=/g) ?? []).length, 0);
+  setLang('en');
+  try { const e = plain(renderReach({ ...s, conquest: { ...s.conquest, reach: { key: 'k', ok: true, home: false, rows: [], unreachable: [] } } })); assert.match(e, /has been taking it since turn 12/); assert.doesNotMatch(e, CJK); }
+  finally { setLang('ja'); }
 });

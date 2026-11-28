@@ -104,6 +104,35 @@ pub async fn read_input(st: &Value) -> Result<Input, String> {
             vec![]
         }
     };
+    // rent-live-rest: the node's Rent sysvar for VX's / VG's re-execution
+    // (never a silent 5,080: unread, the report says `assumed`).
+    let rent = match input::fetch_rent(&rpc, final_slot).await {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprintln!("frontier-stack: the node's Rent sysvar: {e}");
+            None
+        }
+    };
+    // verifier-v0v1: the lookup tables v0 transactions name, at the
+    // final states' slot (VT; unread: UNVERIFIABLE, never PASS).
+    let table_keys = input::lookup_table_keys(&txs);
+    let lookup_tables = if table_keys.is_empty() {
+        None
+    } else {
+        match input::fetch_lookup_tables(&rpc, &table_keys, final_slot).await {
+            Ok(t) => Some(t),
+            Err(e) => {
+                eprintln!("frontier-stack: the lookup tables: {e}");
+                None
+            }
+        }
+    };
+    // verifier-alt-archive (F2): a table closed since is checked against its
+    // own create / extend transactions read from the node.
+    let lookup_snapshots = match &lookup_tables {
+        Some(t) => input::fetch_closed_table_histories(&rpc, t).await,
+        None => vec![],
+    };
     // ⑲: the history and the final states at one ledger point, or
     // `point_in_time_unverified` stays (never PASS).
     let mut history = history;
@@ -134,6 +163,14 @@ pub async fn read_input(st: &Value) -> Result<Input, String> {
         scenarios: vec![],
         history,
         resident_feed,
+        program_so: None,
+        declared: vec![],
+        chain: input::ChainWitness {
+            rent,
+            lookup_tables,
+            lookup_snapshots,
+            ..Default::default()
+        },
     })
 }
 

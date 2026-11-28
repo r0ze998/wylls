@@ -9,6 +9,8 @@
 //! | [`log`] | the PS2 log parser, encoder and head chains |
 //! | [`fees`], [`budgets`] | §10.1 formulas incl. `L(kind)`; per-kind CU and loaded-data limits |
 //! | [`tx`] | compute budget, legacy messages, signing, shapes, priority |
+//! | [`alt`] | lookup table accounts, the replay of a table's own transactions, findex's first-use snapshot (verifier-alt-archive) |
+//! | [`vtx`] | legacy / v0 / v1 wire decoding with lookup-table addresses (ingest side) |
 //! | [`http`], [`rpc`] | loopback HTTP client, JSON-RPC client and `ChainPort` over it |
 //! | [`ports`] | `ChainPort`, `DrandPort` and their types |
 //! | [`beacon`] | quicknet info, blstrs verify, SP-V2 hints, seeds, the test-beacon key, drand backends |
@@ -22,6 +24,8 @@
 //! | [`vectors`] | `permutation-gateway/test/frontier-vectors.json` |
 pub mod abi;
 pub mod addr;
+/// Address lookup tables as evidence: account bytes, own-history replay, findex's first-use snapshot.
+pub mod alt;
 pub mod beacon;
 /// Bounded public blockhash reads; no signing or transaction admission.
 pub mod blockhash_preflight;
@@ -45,6 +49,7 @@ pub mod play;
 pub mod ports;
 /// Opt-in bounded HTTPS transport restricted to public read-only RPC methods.
 pub mod readonly_https_rpc;
+pub mod rent;
 pub mod rpc;
 pub mod seal;
 #[cfg(feature = "snapshot")]
@@ -55,6 +60,8 @@ pub mod typed_log;
 /// Keyless legacy-message shape and external blockhash observation checks.
 pub mod unsigned_message_preflight;
 pub mod vectors;
+/// Legacy, v0 (lookup tables) and v1 wire decoding for the readers of history.
+pub mod vtx;
 /// Closed account/byte proposal of the one player-signed conquest step
 /// (wide DeclareSiege by an original host); never an executable instruction.
 #[cfg(feature = "wide-records-experimental")]

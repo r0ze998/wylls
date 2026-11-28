@@ -9,7 +9,7 @@
 // reveal, the clash resolved, the result collected) wait behind a fold.
 import { html } from '../../util.mjs';
 import { L, fmtNum } from '../../lang.mjs';
-import { STANCES as STANCE_TEXT, TRANSIT_OUTCOME_TEXT, failureText, unitCount } from '../fi18n.mjs';
+import { STANCES as STANCE_TEXT, TRANSIT_OUTCOME_TEXT, failureText, unitCount, factionName } from '../fi18n.mjs';
 import { STANCES, unpack } from '../seal.mjs';
 import { materialBytes } from '../marchbook.mjs';
 import { tracker } from '../fmarch.mjs';
@@ -108,7 +108,12 @@ export function renderMarch(m, FS = null) {
   const stepDone = id => t.steps.find(s => s.id === id)?.state === 'done';
   const resolved = stepDone('resolved');
   const now = t.steps.find(s => s.state === 'now') ?? null;
-  const hint = t.route === 'self' ? L`到着のターンが始まると、この端末が封を開けます（ウォレットの操作は要りません）。` : HINT_TEXT[t.hint]?.() ?? '';
+  // (loop-play4 B-11: a local world's runner reveals every march of its villages — no copy on this device is needed, and
+  //  once the seal is open nothing is said about a copy at all; "no copy on this device" alarmed after a browser restart)
+  const hint = t.route === 'self' ? L`到着のターンが始まると、この端末が封を開けます（ウォレットの操作は要りません）。`
+    : t.hint === 'keepersWillReveal' && stepDone('revealed') ? ''
+    : t.hint === 'keepersWillReveal' && FS?.localPlay ? L`このローカルの世界では、到着のターンが終わると世界の進行役が封を開けます（この端末に封の控えがなくても進みます）。`
+    : HINT_TEXT[t.hint]?.() ?? '';
   // the march by where it goes when this browser knows it (its own seal, or the record once the seal is open); else by the host
   const title = own ? L`${tileName(FS, own.destP, own.destQ, own.destTile)}へ` : m.dest ? L`${provinceName(FS, m.dest.p, m.dest.q)}へ` : who ? L`進軍：${who}` : L`進軍`;
   // what only this browser knows: the host and its stance, and who can see the destination now
@@ -149,6 +154,91 @@ export function renderMarch(m, FS = null) {
   </li>`;
 }
 
+/** The words of an expedition's stage (flocalplay-expedition.mjs expeditionStage). */
+const EXPEDITION_STAGE_TEXT = {
+  sent: () => L`出発を送りました。記録されるのを待っています。`,
+  marching: () => L`広い土地へ進軍中です`,
+  arrived: () => L`到着しました。封が開けられるのを待っています（ワールドの進行役が公開の鍵で開けます）。`,
+  revealed: () => L`封が開けられました。到着のターンの決着を待っています。`,
+  resolved: () => L`決着しました。結果の受け取りを待っています。`,
+  settled: () => L`結果を受け取りました`,
+  unknown: () => L`この遠征の記録が見つかりません。結果を読めていません。`,
+};
+const EXPEDITION_FATE_TEXT = {
+  stays: () => L`留まる：軍勢は広い土地の州に立っています`,
+  withdrew: () => L`撤退：軍勢は村へ戻ります`,
+  bounced: () => L`押し返された：軍勢は村へ戻ります`,
+  retreated: () => L`退却：軍勢は損害を受けて村へ戻ります`,
+  destroyed: () => L`全滅：軍勢は失われました`,
+};
+/** The expedition phases (depart, arrive, result), each done by its stage. */
+const EXPEDITION_ORDER = ['sent', 'marching', 'arrived', 'revealed', 'resolved', 'settled'];
+export function expeditionPhases(stage, arriveBell, nowBell) {
+  const at = EXPEDITION_ORDER.indexOf(stage);
+  const done = { depart: at >= 1 || stage === 'unknown', arrive: nowBell >= arriveBell && (at >= 2 || stage === 'unknown'), result: at >= 4 };
+  let seen = false;
+  return ['depart', 'arrive', 'result'].map(id => { if (done[id]) return { id, state: 'done' }; if (!seen) { seen = true; return { id, state: 'now' }; } return { id, state: 'next' }; });
+}
+/**
+ * (fix-loop9, LP9-2) What a kept expedition's hold of a wide keep is now (flocalplay-expedition.mjs followExpeditionHold):
+ * the count while it runs, then taken or lost. '' without a hold.
+ */
+export function expeditionHoldText(h) {
+  if (!h?.to) return '';
+  const where = `${h.to.p},${h.to.q}`;
+  if (h.outcome === 'taken') return L`結果：遠征の軍勢が州 ${where} の砦を奪いました。砦はあなたの国のものです（ターン ${fmtNum(Number(h.at ?? 0))} に確認）。軍勢は砦の守備兵として残っています。`;
+  if (h.outcome === 'lost' && h.why === 'held-by-other') return L`結果：州 ${where} の砦は奪えませんでした。占拠を進めているのはあなたの国ではなくなりました（砦は${factionName(h.holder)}が保持）。`;
+  if (h.outcome === 'lost') return L`結果：州 ${where} の砦は奪えませんでした。遠征の軍勢が砦のマスからいなくなり、占拠が止まりました（ターン ${fmtNum(Number(h.at ?? 0))} に確認）。`;
+  if (h.waiting) return L`遠征の軍勢は州 ${where} の砦のマスに立っています。占拠の数え始めを待っています。`;
+  return L`遠征の軍勢が州 ${where} の砦を占拠中です：${fmtNum(Number(h.progress ?? 0))} / ${fmtNum(Number(h.required ?? 0))} ターン。奪えたか、占拠が止まったかを、ここに出します。`;
+}
+/**
+ * (w2-wipeout, D-verify-pr137-3) What an ended expedition leaves for the next one: '' while its host is out or came
+ * back; else why a new army is needed — wiped out (fate 全滅: no survivor, none came home), the keep taken (the host stays
+ * as its garrison), or gone off the keep (the hold lost: beaten). The card offers the village's next army by a press
+ * that opens the village's card (app.mjs next-army); nothing is sent.
+ */
+export function expeditionNextText(x) {
+  if (!x) return '';
+  // (verify-pr176: a capture leaves half of the holding host as the keep's garrison and the rest — when 100 or more —
+  //  standing on the keep's tile (live: 488 → garrison 242 + a host of 242 on tile 18). Either way it stays at the keep;
+  //  the page has no order for it, so the next expedition needs a new host)
+  if (x.hold?.outcome === 'taken') return L`砦を奪った遠征の軍勢は、そのまま砦に残っています。次の遠征には、村で新しい軍勢を作ります。`;
+  if (x.stage === 'settled' && x.fate === 'destroyed') return L`遠征の軍勢は全滅しました：生き残った兵はなく、村に戻った兵はいません。次の遠征には、村で新しい軍勢を作ります。`;
+  if (x.hold?.outcome === 'lost' && x.hold.why === 'gone') return L`遠征の軍勢は砦のマスからいなくなりました（戦いに敗れました）。村に戻った軍勢がなければ、次の遠征には新しい軍勢を作ります。`;
+  return '';
+}
+/**
+ * (fix-loop10, LP10-5) The count beside an expedition's fate line. After a capture it is the KEEP's garrison as the
+ * chain's keep record has it (`hold.garrison`, read at turn `hold.garrisonAt` — followExpeditionHold), never the host's
+ * strength at its arrival (`troopsAfter`): loop-play10 showed （兵 1,289） over a chain garrison of 644. Not read yet:
+ * no number at all rather than the wrong one.
+ */
+export function expeditionTroopsNote(x, troops) {
+  if (x.hold?.outcome === 'taken') {
+    return Number.isInteger(x.hold.garrison) ? html` <span class="muted" data-garrison="${x.hold.garrison}">${L`（砦の守備兵 ${fmtNum(x.hold.garrison)}・ターン ${fmtNum(Number(x.hold.garrisonAt ?? x.hold.at ?? 0))} の記録）`}</span>` : '';
+  }
+  return troops !== null && x.fate !== 'destroyed' ? html` <span class="muted">${L`（兵 ${fmtNum(troops)}）`}</span>` : '';
+}
+/** One expedition card (TEST-ONLY wide local play, fix-wide-breaks BREAK-1): `m.expedition` of flocalplay-expedition.mjs expeditionRows. */
+export function renderExpedition(m, FS = null) {
+  const x = m.expedition, d = x.dest, nowBell = FS?.nowBell ?? m.facts?.nowBell ?? 0;
+  const troops = Number.isInteger(x.troopsAfter) ? Math.floor(x.troopsAfter / 1000) : null;
+  // (verify-pr176: the sending village's index comes with the row — flocalplay-expedition.mjs holdingIndexOf; the
+  //  page's holding objects carry no address, so matching `h.address` alone never found it live)
+  const next = expeditionNextText(x), home = Number.isInteger(x.holdingIndex) && x.holdingIndex >= 0 && (FS?.holdings ?? [])[x.holdingIndex] ? x.holdingIndex
+    : x.holding ? (FS?.holdings ?? []).findIndex(h => h?.address === x.holding) : -1;
+  return html`<li class="vcard march-card" data-march-host="${x.host.slice(-16)}" data-expedition="${x.stage}">
+    <div class="march-top">${icon('banner')}<strong class="march-to">${L`広い土地の州 ${d.p},${d.q} へ`}</strong>${chip(html`${icon('bell')}${L`ターン ${fmtNum(x.arriveBell)} に到着`}`, x.stage === 'settled' ? 'ok' : 'info')}</div>
+    <ol class="track track-phases" aria-label="${L`進軍の流れ`}">${expeditionPhases(x.stage, x.arriveBell, nowBell).map(s => html`<li class="${s.state}"><span class="track-dot" aria-hidden="true"></span><span class="track-name">${PHASE_TEXT[s.id]()}</span></li>`)}</ol>
+    <p class="march-now"><strong>${EXPEDITION_STAGE_TEXT[x.stage]?.() ?? ''}</strong></p>
+    ${x.fate ? html`<p class="march-out" data-fate="${x.fate}">${x.hold?.outcome === 'taken' ? L`砦を奪いました：軍勢は砦の守備兵になりました` : EXPEDITION_FATE_TEXT[x.fate]?.() ?? x.fate}${expeditionTroopsNote(x, troops)}</p>` : ''}
+    ${x.hold ? html`<p class="march-hold" role="status" data-hold="${x.hold.outcome ?? 'counting'}">${expeditionHoldText(x.hold)}</p>` : ''}
+    ${next ? html`<p class="march-next" role="status" data-next="${x.hold?.outcome === 'taken' ? 'garrison' : x.fate === 'destroyed' ? 'wiped' : 'gone'}">${next}</p>` : ''}
+    ${FS && (FS.mode ?? 'play') === 'play' ? html`<div class="actions">${next && home >= 0 ? html`<button type="button" class="btn primary small" data-act="next-army" data-holding="${home}">${icon('helmet')}${L`村で次の軍勢を作る`}</button>` : ''}<button type="button" class="btn small" data-act="goto" data-p="${d.p}" data-q="${d.q}">${L`地図で見る`}</button></div>` : ''}
+  </li>`;
+}
+
 export function render(FS) {
   const list = FS.marches ?? [];
   // (2026-11-17, ⑦: an empty list is "none" only once the marches were read for this viewer, village and world —
@@ -157,7 +247,7 @@ export function render(FS) {
   const unread = !list.length && (FS.mode ?? 'play') === 'play' && !!FS.wallet && !FS.marchesRead && (!!FS.citizen || FS.meStatus !== 'ready');
   if (!list.length) return html`<section class="vcard" aria-labelledby="tracker-title"><h3 id="tracker-title" class="visually-hidden">${L`進軍`}</h3><p class="muted"${unread ? html` role="status" data-read="unread"` : ''}>${unread ? L`進軍の記録をまだ読めていません。進軍がないという意味ではありません。次の読み込みで確かめます。` : L`進軍中の軍勢はいません`}</p>
     <div class="actions"><button type="button" class="btn" data-act="tab" data-tab="hosts">${L`軍勢を開く`}</button></div></section>`;
-  return html`<section class="bare" aria-labelledby="tracker-title"><h3 id="tracker-title" class="visually-hidden">${L`進軍`}</h3><ul class="marches">${list.map(m => renderMarch(m, FS))}</ul></section>`;
+  return html`<section class="bare" aria-labelledby="tracker-title"><h3 id="tracker-title" class="visually-hidden">${L`進軍`}</h3><ul class="marches">${list.map(m => (m.expedition ? renderExpedition(m, FS) : renderMarch(m, FS)))}</ul></section>`;
 }
 
 /** Whether the viewer's march list changed state (for the bell chip's dot and the polite announcement). */

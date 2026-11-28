@@ -15,6 +15,11 @@ path = "src/lib.rs"
 name = "frontier-stack"
 path = "src/main.rs"
 
+# Devnet blocker B3 (G4): the operator's season setup against a public RPC.
+[[bin]]
+name = "frontier-operator"
+path = "src/bin/frontier-operator.rs"
+
 [dependencies]
 fclient.workspace = true
 frontier-abi.workspace = true
@@ -26,3 +31,35 @@ tokio.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+# The operator tool's end-to-end test serves an in-process frontier-localnet
+# (in-workspace path crate, already in the lock).
+localnet.workspace = true
+# The playable-lane test reads the committed devnet .so fixture
+# (frontier-node/fixtures/verify/devnet-playable-67a33c92.so.gz; DECISIONS J2's
+# flate2, already a workspace dependency: no new crate).
+flate2.workspace = true
+# P4 (Q-W1) judges its wide claim segment with the verifier's playable-lane VWL check (tests only; the operator
+# binary's own build is unchanged).
+verify = { path = "../verify", features = ["playable-lane"] }
+# P10 (devnet-expedition-keeper): the test participant's ExpeditionDepart is the canonical prepared message
+# (`fclient::experimental_expedition_message::prepare_depart`, the wide seal); tests only.
+fclient = { workspace = true, features = ["expedition-dispatch-experimental"] }
+# PV0 (herald-v0v1-decode): the participant's v1 Join is compiled with solana-message's v1 builder and sent base64
+# (both already workspace dependencies; tests only).
+solana-message.workspace = true
+base64.workspace = true
+
+[features]
+# Devnet blocker B3, owner decision B7: frontier-operator's playable-lane
+# preset S1_DEVNET_WIDE_7D (program version 0x4804) and its WideSetRules step,
+# which need the wide-land ABI tables (frontier-abi's opt-in world_index).
+# Off by default, so no other build of this workspace changes.
+# (P5 also reads the keeper's wide-land plan and builders, `keeper_core::widelane`: `keeper/playable-lane`.)
+playable-lane = ["frontier-abi/world-index-experimental", "keeper/playable-lane"]
+
+[[test]]
+name = "operator_playable"
+required-features = ["playable-lane"]

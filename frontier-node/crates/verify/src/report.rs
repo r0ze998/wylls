@@ -47,6 +47,9 @@ pub fn json(r: &Report) -> Value {
         "history": r.history,
         "mutated_build": crate::mutated(),
     });
+    if let Some(rent) = &r.rent {
+        out["rent"] = rent.clone();
+    }
     if r.checks_run.iter().any(|c| c.starts_with("CQ")) && !r.checks_run.contains(&"V5") {
         out["liveness"] = Value::Null;
     }
@@ -71,6 +74,23 @@ pub fn markdown(r: &Report) -> String {
     if !r.provenance.is_empty() {
         s.push_str(&format!("- Input: {}\n", r.provenance));
     }
+    if let Some(rent) = &r.rent {
+        let src = rent["source"].as_str().unwrap_or("?");
+        s.push_str(&format!(
+            "- Rent for VX/VG re-execution: {} lamports per byte ({}{})\n",
+            rent["lamports_per_byte"]
+                .as_u64()
+                .map_or("a non-whole rate".to_string(), |n| n.to_string()),
+            if src == "assumed" {
+                "**ASSUMED**: no Rent sysvar was read or declared"
+            } else {
+                src
+            },
+            rent["slot"]
+                .as_u64()
+                .map_or(String::new(), |x| format!(", read at slot {x}"))
+        ));
+    }
     if let Some(h) = &r.history {
         s.push_str(&format!(
             "- History: source {}, basis {}{}{}\n",
@@ -85,6 +105,55 @@ pub fn markdown(r: &Report) -> String {
             } else {
                 " — dataset-only verdict, not a whole-chain claim"
             }
+        ));
+    }
+    if let Some(w) = r.history.as_ref().and_then(|h| h.get("witness")) {
+        s.push_str(&format!(
+            "- Witness (VS, ⑰ Q-P1 (b)): {} source(s) {}; {}: {} transactions, {} blocks, {} program accounts compared; (a) VG exact end state: {}\n",
+            w["sources"].as_array().map_or(0, |a| a.len()),
+            w["sources"],
+            if w["agrees"] == serde_json::json!(true) {
+                "every item agrees".to_string()
+            } else {
+                format!("{} disagreement(s) or unread item(s)", w["findings"])
+            },
+            w["transactions"],
+            w["blocks"],
+            w["programAccounts"],
+            w["vgExact"]
+        ));
+        if r.history.as_ref().and_then(|h| h["basis"].as_str()) == Some("witnessed") {
+            s.push_str(&format!(
+                "- Trust that remains: {}\n",
+                w["residual"].as_str().unwrap_or("")
+            ));
+        }
+    }
+    if let Some(b) = r
+        .history
+        .as_ref()
+        .and_then(|h| h["failBasis"].as_array())
+        .filter(|b| !b.is_empty())
+    {
+        let h = r.history.as_ref().unwrap();
+        let why: Vec<String> = b
+            .iter()
+            .filter_map(|x| x.as_str())
+            .map(|x| match x {
+                "self_contained" => format!(
+                    "{} FAIL finding(s) decided inside fetched transactions (self-contained, ⑪)",
+                    h["selfContainedFails"]
+                ),
+                "vg_witnessed" => format!(
+                    "VG's {} FAIL finding(s) (the pinned program re-executed from the Season's creation) over a history every witness served identically (VS; ⑰ Q-P2 — agreement lifts for FAIL only, never for PASS)",
+                    h["vgFails"]
+                ),
+                o => o.to_string(),
+            })
+            .collect();
+        s.push_str(&format!(
+            "- FAIL rests on (history not shown whole): {}\n",
+            why.join("; and ")
         ));
     }
     s.push_str(&format!("- Checks run: {}\n", r.checks_run.join(", ")));

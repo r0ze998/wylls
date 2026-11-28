@@ -197,7 +197,9 @@ const isZeroRef = r => !r || (r.p === 0 && r.q === 0 && r.site === 0 && r.gen ==
  *   stage 'none' (no Citizen) | 'joined' (no ticket, no holding) | 'ticket'
  *   (open ticket) | 'provisional' | 'final' | 'refugee'
  * `escrowNeeded`: lamports the next FileTicket moves into the Citizen
- * (rent of a Holding minus the escrow already held; refunded to its funder).
+ * (rent of a Holding minus the escrow already held; refunded to its funder),
+ * at the 5,080 MODEL rent; what the page SHOWS is `escrowNeededAt(land, holdingRentNow(FS.rent))` (frent.mjs: the
+ * cluster's rent when it answered, else the model, labelled — rent-live-rest).
  */
 export function landState(citizen) {
   const holdingRent = rent(ACCOUNTS.Holding.size);
@@ -214,6 +216,20 @@ export function landState(citizen) {
   else if (open) stage = 'ticket';
   else if (citizen.flags & CITIZEN.REFUGEE) stage = 'refugee';
   return { stage, ticket, holding, escrow, escrowNeeded };
+}
+
+/**
+ * What the next FileTicket moves into the Citizen at `holdingRent` (the cluster's rent of one Holding): the program's
+ * `escrow_need` (proc/citizen.rs: one Holding rent for the ticket plus one per capture reservation, Citizen `slots`
+ * bits 2 and 3) minus the escrow already held, never below 0. Every reservation bit is counted (as fdevnet-outpost.mjs
+ * `outpostCost`; the wide build counts only the legacy ones), so with a reservation it is an upper bound.
+ */
+export const ESCROW_SLOTS_RESERVED = 0x0c;
+export function escrowNeededAt(land, holdingRent, slots = 0) {
+  let bits = Number(slots ?? 0) & ESCROW_SLOTS_RESERVED, reserved = 0n;
+  for (; bits; bits &= bits - 1) reserved += 1n;
+  const need = BigInt(holdingRent) * (1n + reserved), held = BigInt(land?.escrow ?? 0n);
+  return held >= need ? 0n : need - held;
 }
 
 /**
@@ -325,6 +341,19 @@ export function accrualAt(a, t) {
   const v = BigInt(a.value) + gain;
   if (BigInt(a.rate) >= 0n) return BigInt(a.value) < BigInt(a.cap) ? (v < BigInt(a.cap) ? v : BigInt(a.cap)) : BigInt(a.value);
   return v < 0n ? 0n : v;
+}
+
+/**
+ * (fix-landhorizon, Q-TG5-1 (a)) One store exactly as the program holds it at chain time `t`: milli-units and the
+ * carried sub-unit remainder (`frac`, 0..3599), from the same settle (Holding::settle) as projectedHolding. storesAt
+ * rounds to whole units for display; anything that predicts a later settle (the land horizon) reads this instead.
+ */
+export function storeExactAt(holding, t, index) {
+  const a = projectedHolding(holding, t).stores[index];
+  if (!a) return null;
+  const s = { ...a, value: BigInt(a.value), frac: BigInt(a.frac ?? 0), rate: BigInt(a.rate), cap: BigInt(a.cap), t0: BigInt(a.t0) };
+  settleAccrual(s, BigInt(Math.floor(Number(t))));
+  return { value: Number(s.value), frac: Number(s.frac), rate: Number(s.rate), cap: Number(s.cap), t0: Number(s.t0) };
 }
 
 /** Stores in whole units at chain time `t`: `[{resource, value, perHour, cap}]` (stores hold milli-units). */

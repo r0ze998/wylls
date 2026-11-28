@@ -19,7 +19,9 @@
 //!    (any payer may reveal), at the index `admit_arrival` gives, with the
 //!    path provinces the program checks, once THE anchor of
 //!    `(arrive, destination region)` exists and before its reveal window
-//!    closes (a closed window unrevealed: stopped, reported — never forced);
+//!    closes. The keeper loop also sweeps every due reveal (`reveal_only`) at the start of each pass and before each
+//!    village's pass. A window that closed unrevealed is reported (`reveal-missed`) and settled as the program settles
+//!    an unrevealed march — steps 5–7 without it, SettleTransit routes the host home — never forced, never a stop;
 //! 5. **destination catch-up**: the destination's quiet bells before the
 //!    arrival by FastForward (≤ 16 per transaction), each bell's anchor of
 //!    the destination region posted first when absent (public round);
@@ -28,12 +30,27 @@
 //! 7. **SettleTransit** (0x54; v2 form) once `settle_after(arrive, A)` passed,
 //!    with the Depart's own commitment and seal.
 //!
-//! A refusal (simulated or landed) stops the driver; an outcome not seen is
-//! `Unknown` with its signature and is never resent. A seal that does not
-//! open validly, a destination that is not open, or a missed reveal window
-//! stops it with the reason named: their settlement is not driven here.
+//! A refusal (simulated or landed) stops the driver for a while
+//! ([`recover_after`]: 6 steps, doubling to 96), then it reads the chain again;
+//! an outcome not seen is `Unknown` with its signature, is never resent and
+//! ends the driver. A seal that does not open validly stops it with the reason
+//! named (its settlement is not driven here). A destination with NO Province (B14:
+//! rings 0-1 of a season with the centre, a province never opened) is never
+//! revealed: once THE anchor of its arrival bell and `settle_after` passed,
+//! SettleTransit settles it against the absent Province (Routed: the host
+//! comes home with the rout survivors), as the program allows (v1.7).
 //! No account is written directly and no rule is changed: every write is a
 //! program instruction the production keeper also sends.
+//!
+//! **runner-throughput (TEST-ONLY wide pace, `batch`):** the world phase and the
+//! stands are not one awaited transaction per step there: each step decides every
+//! province's next instruction on one fresh read (the same decision as one at a
+//! time: `plan_bell`, `world_plan`), sends them into the same block (one per
+//! province; a region's anchor or seed two provinces share, once), awaits each,
+//! and repeats on a fresh read while a round lands (at most [`BATCH_ROUNDS`]).
+//! Every instruction is still simulated first; a refusal is not sent and stops
+//! the driver as above; an unknown outcome is terminal; nothing is resent. A
+//! march's own steps (1–7) stay one transaction per step everywhere.
 use fclient::addr::Addresses;
 use fclient::decode::{ArrivalDay, ArrivalSlot, ClashInputs, Holding, Season, Transit};
 use fclient::ix::{
@@ -206,6 +223,19 @@ pub fn entry_of(t: &Transit, owner_citizen: &Address) -> SlotEntry {
     }
 }
 
+/// The first province a march's route crosses (besides its destination) that has no Province account on this chain,
+/// or `None` (fix-wide-breaks BREAK-4: such a march can never be revealed — the program refuses an absent path province).
+pub fn path_not_open(
+    c: &Chain,
+    a: &Addresses,
+    t: &Transit,
+    plain: &fclient::seal::Plain,
+) -> Option<(i32, i32)> {
+    let path = play::path_provinces((t.origin_p as i32, t.origin_q as i32, t.origin_tile), plain)?;
+    path.into_iter()
+        .find(|&(p, q)| c.account(&a.province(p, q)).is_none())
+}
+
 /// The Reveal of an opened march (pure): the target index from the slots as read, the path provinces, and whether
 /// the ArrivalDay must be written. `Err` names why it cannot be revealed (the program would refuse it for good).
 #[allow(clippy::too_many_arguments)]
@@ -328,6 +358,26 @@ pub fn settle_args(
     }
 }
 
+/// What the driver does next with a transit whose destination has no Province (B14): wait for THE anchor of its
+/// arrival bell in the destination's region, then for `settle_after(A)`, then settle it (routed home). Pure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AbsentDest {
+    WaitAnchor,
+    WaitSettle,
+    Settle,
+}
+pub fn absent_destination(
+    anchor: Option<i64>,
+    now: i64,
+    settle_after: impl Fn(i64) -> i64,
+) -> AbsentDest {
+    match anchor {
+        None => AbsentDest::WaitAnchor,
+        Some(a_ts) if now < settle_after(a_ts) => AbsentDest::WaitSettle,
+        Some(_) => AbsentDest::Settle,
+    }
+}
+
 /// How one transit's step folds into the driver's step (independent review): a transit that only WAITS (a round
 /// not published yet, a window open) never blocks another transit that is due — its reason is kept (the first) and
 /// the next transit is looked at; any other step (a landed transaction, an unknown outcome, a stop) is the answer.
@@ -433,6 +483,46 @@ pub fn stand_action(
 
 /// After this many steps in a row in which the village's own work kept the world phase waiting, it goes first once.
 pub const WORLD_STARVE_LIMIT: u32 = 8;
+
+/// reveal-under-load (verify-pr98 BREAK-2): how many steps a driver that STOPPED (a refusal or a fact it cannot drive;
+/// never an unknown outcome, never a stop by request) stays stopped before it reads the chain afresh and goes on: the
+/// first recovery after this many steps, each later one after twice as many as the one before, at most
+/// [`RECOVER_MAX_STEPS`]. Before this a stop ended the village's march driver for good — its host, every later march,
+/// and every province where its hosts stand (which the world phase skips as that village's) froze for the rest of the
+/// world. Nothing is resent blindly: every step simulates first, as always.
+pub const RECOVER_AFTER_STEPS: u32 = 6;
+pub const RECOVER_MAX_STEPS: u32 = 96;
+
+/// The steps a stopped driver waits before its `n`-th recovery (`n` from 0): [`RECOVER_AFTER_STEPS`] doubled per
+/// earlier recovery, at most [`RECOVER_MAX_STEPS`].
+pub fn recover_after(n: u32) -> u32 {
+    RECOVER_AFTER_STEPS
+        .saturating_mul(1u32 << n.min(16))
+        .min(RECOVER_MAX_STEPS)
+}
+
+/// Whether a stopped driver may recover at all: a stop by request (the world is closing) and an unknown outcome (a
+/// transaction that may have landed: never resent) stay terminal.
+pub fn recoverable(s: &Step) -> bool {
+    matches!(s, Step::Stopped(why) if why != "stopped by request")
+}
+
+/// What the reveal step does with an unrevealed march whose reveal is otherwise due (pure; reveal-under-load):
+/// `Reveal` while the window is open (or THE anchor is not posted yet: the program admits a reveal before it);
+/// `Missed` once `now ≥ A + W` — the program refuses a late reveal, so the march is settled as the program settles an
+/// unrevealed one (the destination's bells are resolved without it, then SettleTransit: Routed, the host comes home),
+/// never forced and never a stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevealDue {
+    Reveal,
+    Missed { close: i64 },
+}
+pub fn reveal_due(anchor_ts: Option<i64>, now: i64, close_of: impl Fn(i64) -> i64) -> RevealDue {
+    match anchor_ts.map(close_of) {
+        Some(close) if now >= close => RevealDue::Missed { close },
+        _ => RevealDue::Reveal,
+    }
+}
 /// The world phase's transactions per step (bounded; each awaited; after the village's own work). A natural turn (600 s)
 /// needs about 5 world transactions for ~31 provinces in 16 regions (3 PostAnchorMulti of 7 regions, ~2 FastForward of
 /// 16 turns); the keeper ticks every 10 s, so one per step sustains the natural clock but not a compressed one.
@@ -569,6 +659,53 @@ pub fn gather_form(
     (!parts.is_empty()).then_some(GatherForm::Parts(parts))
 }
 
+/// One province-bell's next instruction, as decided by `plan_bell` (runner-throughput).
+#[derive(Debug)]
+pub enum BellPlan {
+    Done(Step),
+    Anchor {
+        bell: u32,
+        region: u8,
+    },
+    /// (only while `defer_rounds`: a batch is planned) the seed round this bell needs is not cached yet: the batch fetches
+    /// every such round at once, in parallel, and plans the province again.
+    Round(u64),
+    Send {
+        ix: Instruction,
+        what: String,
+        simulated: bool,
+        seed: Option<(u32, u8)>,
+    },
+}
+
+/// runner-throughput: at most this many batches in one world or stand step (each awaited; a round that lands nothing ends
+/// it). A contested province needs GatherClash, PostSeed and ResolveFromInputs per turn — three rounds.
+pub const BATCH_ROUNDS: u32 = 4;
+/// runner-throughput-2: rounds of one player-homes batch (`homes_batch`): a not-quiet turn needs its anchor, then the
+/// gather, the seed and the resolve, each its own round on a fresh read; a quiet one its anchor and a FastForward.
+pub const HOME_BATCH_ROUNDS: u32 = 6;
+
+/// The answer of a batched step (pure): a stop first (fail-closed: the driver stops and later recovers), else what landed
+/// (one line: the count and the first), else the first wait.
+pub fn batch_answer(
+    landed: Vec<String>,
+    stop: Option<Step>,
+    wait: Option<String>,
+    idle: &str,
+) -> Step {
+    if let Some(s) = stop {
+        return s;
+    }
+    if let Some(first) = landed.first() {
+        let (what, sig) = first.rsplit_once(' ').unwrap_or((first.as_str(), ""));
+        return Step::Landed(
+            format!("batch of {}: {what} …", landed.len()),
+            sig.to_string(),
+        );
+    }
+    Step::Wait(wait.unwrap_or_else(|| idle.into()))
+}
+
 // ------------------------------------------------------------------ the driver
 
 /// What the driver remembers of one transit between steps (memory only).
@@ -587,6 +724,20 @@ pub struct LegacyMarchDriver {
     stop: tokio::sync::watch::Receiver<bool>,
     pub land_timeout: Duration,
     known: std::collections::BTreeMap<(u64, u32), Known>,
+    /// Marches already reported as never revealable by their route (fix-wide-breaks BREAK-4): said once each.
+    noted_closed: Vec<(u64, u32)>,
+    /// Marches whose reveal window closed before they were revealed (reveal-under-load): said once each, then settled
+    /// as the program settles an unrevealed march.
+    noted_missed: Vec<(u64, u32)>,
+    /// Measurement (reveal-under-load): reveals sent by the start-of-pass sweep / by the ordinary step, and windows missed.
+    pub reveals_swept: u32,
+    pub reveals_stepped: u32,
+    pub reveals_missed: u32,
+    /// While true, `transit_step` only reveals (the sweep): every other due step answers a wait.
+    reveal_mode: bool,
+    /// Steps taken while stopped, and how many times the driver recovered ([`recover_after`]).
+    stopped_steps: u32,
+    pub recoveries: u32,
     terminal: Option<Step>,
     pub log: Vec<String>,
     /// The provinces where a settled march's host STANDS (`(dest, host_id)`, never the home: that is the origin
@@ -599,6 +750,14 @@ pub struct LegacyMarchDriver {
     /// how many steps in a row this village's own work kept it waiting (`world_first`: bounded, never starved).
     world_cursor: usize,
     pub world_crank: bool,
+    /// runner-throughput (TEST-ONLY wide pace): the world phase and the stands go as same-block batches
+    /// (`world_batch`, `stand_batch`) instead of one awaited transaction at a time. Off everywhere else.
+    pub batch: bool,
+    /// While a batch is planned: `plan_bell` answers `Round` for a seed round not cached instead of fetching it.
+    defer_rounds: bool,
+    /// runner-throughput-2 (compressed clocks only): the keeper loop's player homes; the batched world sweep yields between
+    /// its batches when one of them has a new due step (`home_gate`), so the loop serves the homes first. `None`: never.
+    pub preempt: Option<crate::home_gate::SharedGate>,
     /// Provinces ANOTHER village of the same keeper loop resolves itself (its home and where its hosts stand): the
     /// world sweep never cranks them, so two drivers never race on one province (keeper_loop `Village`).
     pub world_skip: Vec<(i32, i32)>,
@@ -633,12 +792,23 @@ impl LegacyMarchDriver {
             stop,
             land_timeout: crate::keeper_loop::LAND_TIMEOUT,
             known: Default::default(),
+            noted_closed: vec![],
+            noted_missed: vec![],
+            reveals_swept: 0,
+            reveals_stepped: 0,
+            reveals_missed: 0,
+            reveal_mode: false,
+            stopped_steps: 0,
+            recoveries: 0,
             terminal: None,
             log: vec![],
             stands: vec![],
             stand_cursor: 0,
             world_cursor: 0,
             world_crank: true,
+            batch: false,
+            defer_rounds: false,
+            preempt: None,
             world_skip: vec![],
             world_skipped: 0,
             world_rounds: Default::default(),
@@ -682,24 +852,184 @@ impl LegacyMarchDriver {
         };
         match sim {
             Ok(sim) if sim.err.is_none() => self.send(state, ix, what).await,
-            Ok(sim) => Step::Stopped(format!(
-                "{what} simulation: {:?} (code {:?})",
-                sim.err, sim.code
-            )),
+            Ok(sim) => {
+                // DIAG (fix-wide-breaks BREAK-4): every account of the refused instruction, as the chain holds it
+                let c = lock(state);
+                let metas: Vec<String> = ix
+                    .accounts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| {
+                        let acc = c.account(&m.pubkey);
+                        format!(
+                            "{i}:{}:{}{}:{}",
+                            m.pubkey,
+                            if m.is_signer { "s" } else { "" },
+                            if m.is_writable { "w" } else { "r" },
+                            acc.map(|a| format!(
+                                "own={} len={} head={:02x?}",
+                                if a.owner == self.a.program {
+                                    "P".to_string()
+                                } else {
+                                    a.owner.to_string()
+                                },
+                                a.data.len(),
+                                &a.data[..a.data.len().min(12)]
+                            ))
+                            .unwrap_or_else(|| "absent".into())
+                        )
+                    })
+                    .collect();
+                // (and, for a Reveal, the same instruction with one thing changed at a time, simulated at once — the
+                //  window is ten wall seconds at ×60 — so the refusing check can be told by what moves its code or CU)
+                let mut variants = vec![];
+                if what.starts_with("Reveal(") && ix.accounts.len() >= 16 {
+                    let mut tries: Vec<(&str, Instruction)> = vec![];
+                    let mut v = ix.clone();
+                    v.accounts[8].is_writable = !v.accounts[8].is_writable;
+                    tries.push(("day-writable-flipped", v));
+                    for t in 1..4u8 {
+                        let mut v = ix.clone();
+                        v.data[2] = t;
+                        for i in 0..4usize {
+                            v.accounts[9 + i].is_writable = i == t as usize;
+                        }
+                        tries.push(("target", v));
+                    }
+                    let mut v = ix.clone();
+                    v.data[3..40].iter_mut().for_each(|b| *b = 0);
+                    tries.push(("zero-plain", v));
+                    for (name, v) in tries {
+                        let r = lk::simulate_ix(&c, &self.payer, &v);
+                        variants.push(match r {
+                            Ok(r) => serde_json::json!({"v": name, "target": v.data[2], "err": r.err, "code": r.code, "units": r.units}),
+                            Err(e) => serde_json::json!({"v": name, "error": e}),
+                        });
+                    }
+                }
+                eprintln!(
+                    "{}",
+                    serde_json::json!({"diag": "refused-simulation", "what": what, "err": sim.err, "code": sim.code, "units": sim.units, "logs": sim.logs, "accounts": metas, "data_len": ix.data.len(), "data": ix.data.iter().map(|b| format!("{b:02x}")).collect::<String>(), "variants": variants})
+                );
+                Step::Stopped(format!(
+                    "{what} simulation: {:?} (code {:?}, {} CU)",
+                    sim.err, sim.code, sim.units
+                ))
+            }
             Err(e) => Step::Stopped(e),
         }
     }
 
-    /// At most one transaction (module doc). After `Unknown` or `Stopped`, every later call returns it.
+    /// At most one transaction (module doc). After `Unknown` (or a stop by request) every later call returns it. After any
+    /// other `Stopped`, later calls return it for [`recover_after`] steps, then the driver forgets what it remembered
+    /// (memory only) and steps again from the chain as it is now (reveal-under-load: never stopped for good).
     pub async fn step(&mut self, state: &Shared) -> Step {
         if let Some(t) = &self.terminal {
-            return t.clone();
+            if !recoverable(t) || *self.stop.borrow() {
+                return t.clone();
+            }
+            self.stopped_steps += 1;
+            if self.stopped_steps < recover_after(self.recoveries) {
+                return t.clone();
+            }
+            eprintln!(
+                "{}",
+                serde_json::json!({"legacy_march": "recovered", "after_steps": self.stopped_steps, "recovery": self.recoveries + 1, "was": format!("{t:?}")})
+            );
+            self.terminal = None;
+            self.stopped_steps = 0;
+            self.recoveries += 1;
+            self.known.clear();
         }
         let s = self.step_inner(state).await;
         if matches!(s, Step::Unknown { .. } | Step::Stopped(_)) {
             self.terminal = Some(s.clone());
         }
         s
+    }
+
+    /// Whether the driver has ended for good (an unknown outcome, or a stop by request): only then is it skipped.
+    pub fn ended(&self) -> bool {
+        self.terminal
+            .as_ref()
+            .is_some_and(|t| !recoverable(t) || *self.stop.borrow())
+    }
+
+    /// Whether a march of this village has departed and its departure is not settled yet (its origin's departure bell
+    /// is still to be resolved): the keeper loop then steps the village's origin driver in the reveal sweep too.
+    pub fn departure_pending(&self, state: &Shared) -> bool {
+        let c = lock(state);
+        self.read(&c, &self.holding, Holding::decode)
+            .is_some_and(|h| live_transits(&h).iter().any(|(_, t)| t.state == T_DEPARTED))
+    }
+
+    /// reveal-under-load (verify-pr98 BREAK-2): ONLY the due reveals of this village's ordinary marches, every one of
+    /// them (one transaction each), and what a reveal needs first — a due SettleDeparture (then that march's reveal is
+    /// tried at once) — before anything else of the pass. The keeper loop calls it at the start of every pass and again
+    /// before every village's own pass, so no keeper of the loop posts THE anchor of a bell (which starts the reveal
+    /// window's clock: it closes at A + W, about ten wall seconds at ×60) while a reveal of that bell waits behind other
+    /// work (passes were measured at 19 s median, 25 s worst under load). The program admits a reveal before THE anchor
+    /// exists. Nothing else is sent here; a refusal or a fact it cannot drive is left to the ordinary step (it stops and
+    /// recovers there); an unknown outcome ends the driver as everywhere.
+    pub async fn reveal_only(&mut self, state: &Shared) -> Vec<Step> {
+        if self.terminal.is_some() || *self.stop.borrow() {
+            return vec![];
+        }
+        let read = {
+            let c = lock(state);
+            let h = self.read(&c, &self.holding, Holding::decode);
+            let season = self.read(&c, &self.a.season, Season::decode);
+            let clock = lk::season_clock(&c, &self.a).ok();
+            (h, season, clock)
+        };
+        let (Some(h), Some(season), Some(clock)) = read else {
+            return vec![];
+        };
+        let v2 = season.is_v2();
+        let mut out = vec![];
+        'slots: for (slot, t) in live_transits(&h) {
+            if t.state != T_SETTLED && t.state != T_DEPARTED {
+                continue;
+            }
+            // (a landed SettleDeparture is followed by the same march's reveal, on a fresh read of the Holding)
+            let mut cur = (h.clone(), t);
+            for _ in 0..2 {
+                let was_departed = cur.1.state == T_DEPARTED;
+                self.reveal_mode = true;
+                let s = self
+                    .transit_step(state, &cur.0, v2, &clock, slot, cur.1)
+                    .await;
+                self.reveal_mode = false;
+                match s {
+                    Step::Landed(..) => {
+                        if !was_departed {
+                            self.reveals_swept += 1;
+                        }
+                        out.push(s);
+                    }
+                    Step::Unknown { .. } => {
+                        self.terminal = Some(s.clone());
+                        out.push(s);
+                        break 'slots;
+                    }
+                    _ => break,
+                }
+                if !was_departed {
+                    break;
+                }
+                let fresh = {
+                    let c = lock(state);
+                    self.read(&c, &self.holding, Holding::decode)
+                };
+                let Some(h2) = fresh else { break };
+                let t2 = h2.transit[slot as usize];
+                if t2.state != T_SETTLED {
+                    break;
+                }
+                cur = (h2, t2);
+            }
+        }
+        out
     }
 
     fn read<T>(
@@ -732,7 +1062,7 @@ impl LegacyMarchDriver {
         // (bounded fairness: after WORLD_STARVE_LIMIT steps in which this village's own work kept the world phase
         //  waiting, the world phase goes first once — the village's work is then next)
         if self.world_crank && world_first(self.world_skipped) {
-            let s = self.world_step(state, &clock, &season, home).await;
+            let s = self.world_phase(state, &clock, &season, home).await;
             self.world_skipped = 0;
             if !matches!(s, Step::Wait(_)) {
                 return s;
@@ -748,20 +1078,732 @@ impl LegacyMarchDriver {
             }
         }
         // then the provinces where a settled host stands (a march's own steps always come first)
-        let s = self.stand_step(state, v2, &clock, &season).await;
+        let s = if self.batch {
+            self.stand_batch(state, v2, &clock, &season).await
+        } else {
+            self.stand_step(state, v2, &clock, &season).await
+        };
         if let Some(answer) = fold_step(&mut first_wait, s) {
             self.world_skipped = self.world_skipped.saturating_add(1);
             return answer;
         }
         // last, when nothing of this village's own is due: the world's other opened provinces
         if self.world_crank {
-            let s = self.world_step(state, &clock, &season, home).await;
+            let s = self.world_phase(state, &clock, &season, home).await;
             self.world_skipped = 0;
             if let Some(answer) = fold_step(&mut first_wait, s) {
                 return answer;
             }
         }
         Step::Wait(first_wait.unwrap_or_else(|| "no march of this village".into()))
+    }
+
+    /// runner-throughput: several INDEPENDENT instructions (distinct provinces; shared anchors and seeds deduplicated by
+    /// the caller) sent into the same block. Each not yet simulated is simulated first (one lock); a refused one is not
+    /// sent and answers `Stopped` (fail-closed, as `checked`), the others are submitted together and each awaited
+    /// (`keeper_loop::submit_many`). One step per item, in order; every one is logged.
+    async fn send_batch(
+        &mut self,
+        state: &Shared,
+        items: Vec<(Instruction, String, bool)>,
+    ) -> Vec<Step> {
+        if *self.stop.borrow() {
+            return vec![Step::Stopped("stopped by request".into())];
+        }
+        let mut out: Vec<Option<Step>> = vec![None; items.len()];
+        let mut go: Vec<(usize, Instruction, String)> = vec![];
+        {
+            let c = lock(state);
+            for (i, (ix, what, simulated)) in items.into_iter().enumerate() {
+                if simulated {
+                    go.push((i, ix, what));
+                    continue;
+                }
+                match lk::simulate_ix(&c, &self.payer, &ix) {
+                    Ok(sim) if sim.err.is_none() => go.push((i, ix, what)),
+                    Ok(sim) => {
+                        eprintln!(
+                            "{}",
+                            serde_json::json!({"diag": "refused-simulation", "what": what, "err": sim.err, "code": sim.code, "units": sim.units, "logs": sim.logs, "batch": true})
+                        );
+                        out[i] = Some(Step::Stopped(format!(
+                            "{what} simulation: {:?} (code {:?}, {} CU)",
+                            sim.err, sim.code, sim.units
+                        )));
+                    }
+                    Err(e) => out[i] = Some(Step::Stopped(e)),
+                }
+            }
+        }
+        let idx: Vec<usize> = go.iter().map(|g| g.0).collect();
+        let whats: Vec<String> = go.iter().map(|g| g.2.clone()).collect();
+        let sent = crate::keeper_loop::submit_many(
+            state,
+            &self.payer,
+            go.into_iter().map(|(_, ix, w)| (ix, w)).collect(),
+            self.land_timeout,
+            &mut self.stop,
+        )
+        .await;
+        for ((i, what), s) in idx.into_iter().zip(whats).zip(sent) {
+            out[i] = Some(match s {
+                Sent::Landed(sig) => Step::Landed(what, sig),
+                Sent::Failed(e) => Step::Stopped(e),
+                Sent::Unknown { signature, why } => Step::Unknown { signature, why },
+            });
+        }
+        let out: Vec<Step> = out.into_iter().map(|o| o.expect("decided")).collect();
+        for s in &out {
+            self.log.push(format!("{s:?}"));
+        }
+        out
+    }
+
+    /// runner-throughput: a missing anchor `(bell → regions)` list as PostAnchorMulti instructions (the verified round of
+    /// each bell fetched once — cached —, each region re-read: only the still-absent ones). A round not available yet is
+    /// a wait.
+    async fn anchor_items(
+        &mut self,
+        state: &Shared,
+        clock: &fclient::clock::SeasonClock,
+        anchors: std::collections::BTreeMap<u32, std::collections::BTreeSet<u8>>,
+        first_wait: &mut Option<String>,
+    ) -> Result<Vec<(Instruction, String, bool)>, Step> {
+        let me = self.payer.pubkey();
+        let mut items = vec![];
+        for (x, regions) in anchors {
+            let r = match self.world_rounds.get(&x).cloned() {
+                Some(r) => r,
+                None => {
+                    let rounds = tokio::select! {
+                        r = lk::fetch_rounds(clock, x..x + 1) => r,
+                        _ = crate::keeper_loop::stopped(&mut self.stop) => return Err(Step::Stopped("stopped by request".into())),
+                    };
+                    match rounds {
+                        Ok(r) if r.len() == 1 => {
+                            let r = r.into_iter().next().expect("one");
+                            self.world_rounds.insert(x, r.clone());
+                            while self.world_rounds.len() > WORLD_ROUND_CACHE {
+                                let k = *self.world_rounds.keys().next().expect("non-empty");
+                                self.world_rounds.remove(&k);
+                            }
+                            r
+                        }
+                        Ok(_) => {
+                            first_wait.get_or_insert(format!("anchor round of bell {x}"));
+                            continue;
+                        }
+                        Err(e) => {
+                            first_wait.get_or_insert(e);
+                            continue;
+                        }
+                    }
+                }
+            };
+            let absent: Vec<u8> = {
+                let c = lock(state);
+                let mut v = vec![];
+                for rg in regions {
+                    match lk::anchor_landed(&c, &self.a, x, rg) {
+                        Ok(None) => v.push(rg),
+                        Ok(Some(_)) => {}
+                        Err(e) => return Err(Step::Stopped(e)),
+                    }
+                }
+                v
+            };
+            for mask in lk::region_masks(absent.into_iter()) {
+                let ix = lk::post_anchor_multi_ix(&self.a, &me, mask, &r).map_err(Step::Stopped)?;
+                items.push((
+                    ix,
+                    format!("PostAnchorMulti(bell {x}, mask {mask:#06x})"),
+                    false,
+                ));
+            }
+        }
+        Ok(items)
+    }
+
+    /// runner-throughput (wide pace, `batch`): one province-bell plan into a batch: a send (a PostSeed of a seed another
+    /// item already creates is left for the next round), a missing anchor into `anchors`, a wait or stop noted.
+    #[allow(clippy::too_many_arguments)]
+    fn take_plan(
+        plan: BellPlan,
+        tag: &dyn Fn(String) -> String,
+        items: &mut Vec<(Instruction, String, bool)>,
+        anchors: &mut std::collections::BTreeMap<u32, std::collections::BTreeSet<u8>>,
+        seeds: &mut std::collections::BTreeSet<(u32, u8)>,
+        first_wait: &mut Option<String>,
+        first_stop: &mut Option<Step>,
+    ) {
+        match plan {
+            BellPlan::Done(Step::Wait(w)) => {
+                first_wait.get_or_insert(tag(w));
+            }
+            BellPlan::Done(s @ (Step::Stopped(_) | Step::Unknown { .. })) => {
+                first_stop.get_or_insert(match s {
+                    Step::Stopped(e) => Step::Stopped(tag(e)),
+                    other => other,
+                });
+            }
+            BellPlan::Done(_) | BellPlan::Round(_) => {}
+            BellPlan::Anchor { bell, region } => {
+                anchors.entry(bell).or_default().insert(region);
+            }
+            BellPlan::Send {
+                ix,
+                what,
+                simulated,
+                seed,
+            } => {
+                if let Some(k) = seed {
+                    if !seeds.insert(k) {
+                        first_wait
+                            .get_or_insert(tag(format!("{what}: the same seed is in this batch")));
+                        return;
+                    }
+                }
+                items.push((ix, tag(what), simulated));
+            }
+        }
+    }
+
+    /// `plan_bell` for a batch: a seed round not cached is not fetched on its own; the caller collects them (`rounds`)
+    /// and plans those provinces again after one parallel fetch (`prefetch_rounds`).
+    #[allow(clippy::too_many_arguments)]
+    async fn plan_for_batch(
+        &mut self,
+        state: &Shared,
+        clock: &fclient::clock::SeasonClock,
+        dest: (i32, i32),
+        dv: &lk::HomeView,
+        b: u32,
+        bound: u32,
+        rounds: &mut Vec<(u64, (i32, i32), lk::HomeView)>,
+    ) -> Option<BellPlan> {
+        self.defer_rounds = true;
+        let plan = self.plan_bell(state, clock, dest, dv, b, bound).await;
+        self.defer_rounds = false;
+        match plan {
+            BellPlan::Round(r) => {
+                rounds.push((r, dest, *dv));
+                None
+            }
+            p => Some(p),
+        }
+    }
+
+    /// Folds one batch's outcomes: the landed count, the first unknown (returned at once by the caller: terminal) and the
+    /// first stop.
+    fn fold_batch(
+        &mut self,
+        steps: Vec<Step>,
+        world: bool,
+        landed: &mut Vec<String>,
+        first_stop: &mut Option<Step>,
+    ) -> Option<Step> {
+        let mut unknown = None;
+        for s in steps {
+            match s {
+                Step::Landed(what, sig) => {
+                    if world {
+                        self.world_sent = self.world_sent.saturating_add(1);
+                    }
+                    landed.push(format!("{what} {sig}"));
+                }
+                u @ Step::Unknown { .. } => {
+                    unknown.get_or_insert(u);
+                }
+                s @ Step::Stopped(_) => {
+                    first_stop.get_or_insert(s);
+                }
+                _ => {}
+            }
+        }
+        unknown
+    }
+
+    /// runner-throughput (wide pace, `batch`): the world phase as rounds of BATCHES — every other opened province's next
+    /// instruction (the same decision as `world_step_once`: its region's missing anchor, FastForward when its simulation
+    /// accepts, else the real gather / seed / resolve of `plan_bell`) decided on one fresh read, the anchors of each bell
+    /// merged into PostAnchorMulti, all sent into one block and each awaited; then again on a fresh read while a round
+    /// lands, at most [`BATCH_ROUNDS`]. One transaction per province per round, so no two touch one province; a seed or an
+    /// anchor two provinces share is sent once. A refusal is never sent and stops the driver (fail-closed, after the rest of
+    /// its batch landed); an unknown outcome is terminal; nothing is resent.
+    async fn world_batch(
+        &mut self,
+        state: &Shared,
+        clock: &fclient::clock::SeasonClock,
+        season: &Season,
+        home: (i32, i32),
+    ) -> Step {
+        self.crank_batch(state, clock, season, Some(home), &[])
+            .await
+    }
+
+    /// runner-throughput-2 (BREAK-143-1, compressed clocks only): the keeper loop's PLAYER HOMES (the person's, the pair's
+    /// second, every operator and external resident's) as rounds of same-block batches — exactly `world_batch`'s decision
+    /// per province (its missing anchor, FastForward when simulated, else the real gather / seed / resolve), over these
+    /// provinces only, so every home's next step lands in the SAME block: no home is served before another. Each home's own
+    /// keeper and origin driver still run in their village's pass and find the work done (each re-reads; nothing is sent
+    /// twice: a batch sends one instruction per province, decided on one read). An unknown outcome is terminal and a
+    /// refusal stops this driver, as in the world sweep.
+    pub async fn homes_batch(&mut self, state: &Shared, homes: &[(i32, i32)]) -> Step {
+        if homes.is_empty() {
+            return Step::Wait("no player home".into());
+        }
+        let (season, clock) = {
+            let c = lock(state);
+            let Some(season) = self.read(&c, &self.a.season, Season::decode) else {
+                return Step::Stopped("the Season is not readable".into());
+            };
+            match lk::season_clock(&c, &self.a) {
+                Ok(k) => (season, k),
+                Err(e) => return Step::Stopped(e),
+            }
+        };
+        let s = self.crank_batch(state, &clock, &season, None, homes).await;
+        if let Step::Unknown { .. } = &s {
+            self.terminal = Some(s.clone());
+        }
+        s
+    }
+
+    /// The world sweep (`world: Some(home)`: every other opened province but this village's home, its stands and
+    /// `world_skip`) or the player homes (`world: None`: exactly `only`), as rounds of batches (see `world_batch`).
+    async fn crank_batch(
+        &mut self,
+        state: &Shared,
+        clock: &fclient::clock::SeasonClock,
+        season: &Season,
+        world: Option<(i32, i32)>,
+        only: &[(i32, i32)],
+    ) -> Step {
+        let me = self.payer.pubkey();
+        let mut landed: Vec<String> = vec![];
+        let mut first_wait: Option<String> = None;
+        let mut first_stop: Option<Step> = None;
+        let rounds = if world.is_some() {
+            BATCH_ROUNDS
+        } else {
+            HOME_BATCH_ROUNDS
+        };
+        let kind = if world.is_some() { "world" } else { "home" };
+        for round in 0..rounds {
+            // (runner-throughput-2: the world sweep yields to a player home with a new due step — the keeper loop serves
+            //  the homes, then the sweep goes on in its next step)
+            if world.is_some() && round > 0 {
+                if let Some(g) = &self.preempt {
+                    if crate::home_gate::gate_due(g, state, &self.a) {
+                        break;
+                    }
+                }
+            }
+            let provinces = {
+                let c = lock(state);
+                opened_provinces(&c, &self.a)
+            };
+            let cands: Vec<(i32, i32)> = match world {
+                Some(home) => {
+                    let skip: Vec<(i32, i32)> = std::iter::once(home)
+                        .chain(self.stands.iter().map(|s| s.0))
+                        .chain(self.world_skip.iter().copied())
+                        .collect();
+                    provinces
+                        .into_iter()
+                        .filter(|p| !skip.contains(p))
+                        .collect()
+                }
+                None => {
+                    let mut v: Vec<(i32, i32)> = vec![];
+                    for p in only {
+                        if provinces.contains(p) && !v.contains(p) {
+                            v.push(*p);
+                        }
+                    }
+                    v
+                }
+            };
+            let mut items: Vec<(Instruction, String, bool)> = vec![];
+            let mut anchors: std::collections::BTreeMap<u32, std::collections::BTreeSet<u8>> =
+                Default::default();
+            let mut seeds: std::collections::BTreeSet<(u32, u8)> = Default::default();
+            let mut later: Vec<(u64, (i32, i32), lk::HomeView)> = vec![];
+            let start = if world.is_some() {
+                let s = self.world_cursor;
+                self.world_cursor = self.world_cursor.wrapping_add(1);
+                s
+            } else {
+                0
+            };
+            for i in world_order(start, cands.len()) {
+                if items.len() >= crate::keeper_loop::BATCH_MAX {
+                    break;
+                }
+                let dest = cands[i];
+                let tag = |label: String| format!("{kind} {},{}: {label}", dest.0, dest.1);
+                let (dv, now) = {
+                    let c = lock(state);
+                    (
+                        lk::view(&c, &self.a, dest.0 as i16, dest.1 as i16),
+                        c.unix_timestamp(),
+                    )
+                };
+                let dv = match dv {
+                    Ok(v) => v,
+                    Err(e) => {
+                        first_stop.get_or_insert(Step::Stopped(tag(e)));
+                        continue;
+                    }
+                };
+                if !(dv.resolved_next < dv.bell_now
+                    && SeasonGate::of(
+                        season.status,
+                        season.genesis_ts,
+                        season.end_bell,
+                        now,
+                        dv.resolved_next,
+                    )
+                    .drive)
+                {
+                    continue;
+                }
+                let early = {
+                    let c = lock(state);
+                    anchor_to_post(dv.resolved_next, season.end_bell, dv.bell_now, |x| {
+                        !matches!(lk::anchor_landed(&c, &self.a, x, dv.region), Ok(None))
+                    })
+                };
+                if let Some(x) = early {
+                    *self.world_counts.entry("PostAnchorMulti").or_default() += 1;
+                    anchors.entry(x).or_default().insert(dv.region);
+                    continue;
+                }
+                let end = {
+                    let c = lock(state);
+                    lk::closed_through(
+                        &c,
+                        &self.a,
+                        dv.region,
+                        dv.resolved_next,
+                        season
+                            .end_bell
+                            .min(dv.bell_now)
+                            .min(dv.resolved_next + lk::MAX_FAST_FORWARD_BELLS),
+                    )
+                };
+                let end = match end {
+                    Ok(e) => e,
+                    Err(e) => {
+                        first_stop.get_or_insert(Step::Stopped(tag(e)));
+                        continue;
+                    }
+                };
+                if end <= dv.resolved_next {
+                    *self.world_counts.entry("Wait").or_default() += 1;
+                    first_wait.get_or_insert(tag(format!(
+                        "the reveal window of turn {} is open",
+                        dv.resolved_next
+                    )));
+                    continue;
+                }
+                let ix =
+                    match lk::fast_forward_ix(&self.a, &me, dest.0 as i16, dest.1 as i16, &dv, end)
+                    {
+                        Ok(ix) => ix,
+                        Err(e) => {
+                            first_stop.get_or_insert(Step::Stopped(tag(e)));
+                            continue;
+                        }
+                    };
+                let sim = {
+                    let c = lock(state);
+                    lk::simulate_ix(&c, &self.payer, &ix)
+                };
+                let (ok, code) = match &sim {
+                    Ok(x) => (x.err.is_none(), x.code),
+                    _ => (false, None),
+                };
+                match world_plan(None, dv.resolved_next, end, ok, code) {
+                    WorldPlan::FastForward(to) => {
+                        *self.world_counts.entry("FastForward").or_default() += 1;
+                        items.push((
+                            ix,
+                            tag(format!("FastForward(world {} → {to})", dv.resolved_next)),
+                            true,
+                        ));
+                    }
+                    WorldPlan::Resolve => {
+                        *self.world_counts.entry("Resolve").or_default() += 1;
+                        let Some(plan) = self
+                            .plan_for_batch(
+                                state,
+                                clock,
+                                dest,
+                                &dv,
+                                dv.resolved_next,
+                                season.end_bell,
+                                &mut later,
+                            )
+                            .await
+                        else {
+                            continue;
+                        };
+                        Self::take_plan(
+                            plan,
+                            &tag,
+                            &mut items,
+                            &mut anchors,
+                            &mut seeds,
+                            &mut first_wait,
+                            &mut first_stop,
+                        );
+                    }
+                    _ => {
+                        *self.world_counts.entry("Stop").or_default() += 1;
+                        first_stop.get_or_insert(Step::Stopped(tag(format!(
+                            "FastForward({} → {end}) simulation: {sim:?}",
+                            dv.resolved_next
+                        ))));
+                    }
+                }
+            }
+            // (the seed rounds the batch is missing: fetched at once, in parallel; those provinces planned again)
+            if !later.is_empty() {
+                let rs: Vec<u64> = later.iter().map(|l| l.0).collect();
+                lk::prefetch_rounds(&rs).await;
+                for (_, dest, dv) in std::mem::take(&mut later) {
+                    let tag = |label: String| format!("{kind} {},{}: {label}", dest.0, dest.1);
+                    let plan = self
+                        .plan_bell(state, clock, dest, &dv, dv.resolved_next, season.end_bell)
+                        .await;
+                    Self::take_plan(
+                        plan,
+                        &tag,
+                        &mut items,
+                        &mut anchors,
+                        &mut seeds,
+                        &mut first_wait,
+                        &mut first_stop,
+                    );
+                }
+            }
+            match self
+                .anchor_items(state, clock, anchors, &mut first_wait)
+                .await
+            {
+                Ok(a) => items.extend(a),
+                Err(s) => {
+                    first_stop.get_or_insert(s);
+                }
+            }
+            if items.is_empty() {
+                break;
+            }
+            let before = landed.len();
+            let steps = self.send_batch(state, items).await;
+            if let Some(u) = self.fold_batch(steps, true, &mut landed, &mut first_stop) {
+                return u;
+            }
+            if landed.len() == before || first_stop.is_some() {
+                break;
+            }
+        }
+        batch_answer(
+            landed,
+            first_stop,
+            first_wait,
+            if world.is_some() {
+                "the world's provinces are current"
+            } else {
+                "the player homes are current"
+            },
+        )
+    }
+
+    /// runner-throughput (wide pace, `batch`): every stand of this village at once, as rounds of batches (see
+    /// `world_batch`): a Leave turn resolved → its return settle; a turn to drive → `plan_bell`'s next instruction.
+    async fn stand_batch(
+        &mut self,
+        state: &Shared,
+        v2: bool,
+        clock: &fclient::clock::SeasonClock,
+        season: &Season,
+    ) -> Step {
+        let me = self.payer.pubkey();
+        let mut landed: Vec<String> = vec![];
+        let mut first_wait: Option<String> = None;
+        let mut first_stop: Option<Step> = None;
+        for _ in 0..BATCH_ROUNDS {
+            let mut items: Vec<(Instruction, String, bool)> = vec![];
+            let mut anchors: std::collections::BTreeMap<u32, std::collections::BTreeSet<u8>> =
+                Default::default();
+            let mut seeds: std::collections::BTreeSet<(u32, u8)> = Default::default();
+            let mut later: Vec<(u64, (i32, i32), lk::HomeView)> = vec![];
+            let mut gone: Vec<usize> = vec![];
+            let mut seen: Vec<(i32, i32)> = vec![];
+            let stands = self.stands.clone();
+            for (k, (dest, host)) in stands.into_iter().enumerate() {
+                let tag = |label: String| format!("stand {},{}: {label}", dest.0, dest.1);
+                let (dv, entry) = {
+                    let c = lock(state);
+                    let dv = lk::view(&c, &self.a, dest.0 as i16, dest.1 as i16);
+                    let pv = self.read(
+                        &c,
+                        &self.a.province(dest.0, dest.1),
+                        fclient::decode::Province::decode,
+                    );
+                    (
+                        dv,
+                        pv.and_then(|pv| pv.entries.into_iter().find(|e| e.id == host)),
+                    )
+                };
+                let dv = match dv {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return Step::Stopped(format!(
+                            "cannot read the stand province {dest:?}: {e}"
+                        ))
+                    }
+                };
+                let gate = SeasonGate::of(
+                    season.status,
+                    season.genesis_ts,
+                    season.end_bell,
+                    lock(state).unix_timestamp(),
+                    dv.resolved_next,
+                );
+                match stand_action(
+                    entry.as_ref().map(|e| (e.state, e.pend_op, e.pend_bell)),
+                    dv.resolved_next,
+                    dv.bell_now,
+                    gate,
+                ) {
+                    StandAction::Forget => gone.push(k),
+                    StandAction::Return => {
+                        let ix = if v2 {
+                            ix2::settle_departure(
+                                &self.a,
+                                me,
+                                (dest.0 as i16, dest.1 as i16),
+                                self.href,
+                                ix::RETURN_SLOT,
+                            )
+                        } else {
+                            ix::settle_return(
+                                &self.a,
+                                me,
+                                (dest.0 as i16, dest.1 as i16),
+                                self.href,
+                            )
+                        };
+                        if seen.contains(&dest) {
+                            continue;
+                        }
+                        seen.push(dest);
+                        items.push((ix, format!("SettleReturn({},{})", dest.0, dest.1), false));
+                    }
+                    StandAction::Drive => {
+                        // (two hosts of this village in one province: one instruction for it per round)
+                        if seen.contains(&dest) {
+                            continue;
+                        }
+                        seen.push(dest);
+                        let Some(plan) = self
+                            .plan_for_batch(
+                                state,
+                                clock,
+                                dest,
+                                &dv,
+                                dv.resolved_next,
+                                season.end_bell,
+                                &mut later,
+                            )
+                            .await
+                        else {
+                            continue;
+                        };
+                        Self::take_plan(
+                            plan,
+                            &tag,
+                            &mut items,
+                            &mut anchors,
+                            &mut seeds,
+                            &mut first_wait,
+                            &mut first_stop,
+                        );
+                    }
+                    StandAction::Wait => {
+                        first_wait.get_or_insert(format!(
+                            "the stand province {dest:?}: turn {} has not ended",
+                            dv.resolved_next
+                        ));
+                    }
+                }
+            }
+            for g in gone.into_iter().rev() {
+                self.stands.remove(g);
+            }
+            // (the seed rounds the batch is missing: fetched at once, in parallel; those provinces planned again)
+            if !later.is_empty() {
+                let rs: Vec<u64> = later.iter().map(|l| l.0).collect();
+                lk::prefetch_rounds(&rs).await;
+                for (_, dest, dv) in std::mem::take(&mut later) {
+                    let tag = |label: String| format!("stand {},{}: {label}", dest.0, dest.1);
+                    let plan = self
+                        .plan_bell(state, clock, dest, &dv, dv.resolved_next, season.end_bell)
+                        .await;
+                    Self::take_plan(
+                        plan,
+                        &tag,
+                        &mut items,
+                        &mut anchors,
+                        &mut seeds,
+                        &mut first_wait,
+                        &mut first_stop,
+                    );
+                }
+            }
+            match self
+                .anchor_items(state, clock, anchors, &mut first_wait)
+                .await
+            {
+                Ok(a) => items.extend(a),
+                Err(s) => {
+                    first_stop.get_or_insert(s);
+                }
+            }
+            if items.is_empty() {
+                break;
+            }
+            let before = landed.len();
+            let steps = self.send_batch(state, items).await;
+            if let Some(u) = self.fold_batch(steps, false, &mut landed, &mut first_stop) {
+                return u;
+            }
+            if landed.len() == before || first_stop.is_some() {
+                break;
+            }
+        }
+        if self.stands.is_empty() {
+            self.stand_cursor = 0;
+        }
+        batch_answer(landed, first_stop, first_wait, "no march of this village")
+    }
+
+    /// The world phase: batched at the wide pace (`batch`), else `world_step` as always.
+    async fn world_phase(
+        &mut self,
+        state: &Shared,
+        clock: &fclient::clock::SeasonClock,
+        season: &Season,
+        home: (i32, i32),
+    ) -> Step {
+        if self.batch {
+            self.world_batch(state, clock, season, home).await
+        } else {
+            self.world_step(state, clock, season, home).await
+        }
     }
 
     /// The world phase: what the OTHER opened provinces need so that every opened province is resolved OR provably
@@ -1171,6 +2213,8 @@ impl LegacyMarchDriver {
                     Ok(v) => v,
                     Err(e) => return Step::Stopped(format!("cannot read the origin: {e}")),
                 };
+                // (reveal-under-load: in the sweep too — a reveal needs its departure settled first, and a short
+                //  march's whole chain, origin resolve → SettleDeparture → Reveal, must fit before A + W)
                 if !departure_due(&t, origin.resolved_next) {
                     return Step::Wait(format!(
                         "slot {slot}: the origin driver resolves departure bell {} first",
@@ -1185,6 +2229,16 @@ impl LegacyMarchDriver {
                 return self
                     .checked(state, ix, &format!("SettleDeparture(slot {slot})"))
                     .await;
+            }
+            if t.state != T_SETTLED
+                && crate::destination_driver::SELF_REVEAL.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                // (TEST-ONLY wide world: an expedition into the wide land keeps this inline slot while its bridge record
+                //  is driven by the wide destination driver; never this driver's, and never a stop of the village)
+                return Step::Wait(format!(
+                    "transit slot {slot} (state {}): an expedition, the wide destination driver's",
+                    t.state
+                ));
             }
             if t.state != T_SETTLED {
                 return Step::Stopped(format!("transit slot {slot} is in state {} (destroyed at origin or unknown): not driven here", t.state));
@@ -1240,6 +2294,21 @@ impl LegacyMarchDriver {
             let opened = self.known[&key].opened.expect("opened");
             let plain = opened.plain().expect("valid");
             let dest = (plain.dest_p as i32, plain.dest_q as i32);
+            // (B14, loop-play3: a destination with NO Province — rings 0-1 of a season with the centre, a province never
+            //  opened — is never revealed (the program refuses: RevealDestinationNotOpen); it is settled home instead)
+            let absent = lock(state)
+                .account(&self.a.province(dest.0, dest.1))
+                .is_none();
+            if absent {
+                if self.reveal_mode {
+                    return Step::Wait(format!(
+                        "slot {slot}: no Province at the destination (never revealed)"
+                    ));
+                }
+                return self
+                    .settle_absent(state, h, v2, clock, slot, &t, &d, dest)
+                    .await;
+            }
             let dv = {
                 let c = lock(state);
                 lk::view(&c, &self.a, plain.dest_p, plain.dest_q)
@@ -1295,17 +2364,57 @@ impl LegacyMarchDriver {
             if mine {
                 self.known.get_mut(&key).expect("known").revealed = true;
             }
-            if !mine && inputs.is_none() && dv.resolved_next <= arrive {
-                let Some(a_ts) = anchor_a else {
-                    return Step::Wait(format!(
-                        "THE anchor of bell {arrive} in region {} is not posted yet",
-                        dv.region
-                    ));
-                };
-                let now = lock(state).unix_timestamp();
-                if now >= clock.reveal_close(arrive, a_ts) {
-                    return Step::Stopped(format!("the reveal window of bell {arrive} closed with transit slot {slot} unrevealed: not forced"));
+            // (fix-wide-breaks BREAK-4: a march whose route crosses a province with no Province on this chain — grown land
+            //  that was never opened — can never be revealed: the program reads every path province and refuses an
+            //  absent one (BadAccount, Custom(2)). It is not revealed and the driver goes on with the destination's
+            //  bells; its SettleTransit then settles it as the program settles an unrevealed march (routed home), so the
+            //  host is not held and the village's driver is not stopped.)
+            let closed_path = if !mine {
+                path_not_open(&lock(state), &self.a, &t, &plain)
+            } else {
+                None
+            };
+            if let Some(pc) = closed_path {
+                if self.known.get(&key).is_some_and(|k| !k.revealed)
+                    && !self.noted_closed.contains(&key)
+                {
+                    self.noted_closed.push(key);
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({"legacy_march": "unrevealable", "slot": slot, "arrive": arrive, "why": format!("its route crosses ({}, {}), which has no Province: settled unrevealed (routed home)", pc.0, pc.1)})
+                    );
                 }
+            }
+            let now = lock(state).unix_timestamp();
+            let due =
+                (!mine && closed_path.is_none() && inputs.is_none() && dv.resolved_next <= arrive)
+                    .then(|| reveal_due(anchor_a, now, |a_ts| clock.reveal_close(arrive, a_ts)));
+            if let Some(RevealDue::Missed { close }) = due {
+                // (reveal-under-load, verify-pr98 BREAK-2: the window closed before this march was revealed — under load
+                //  a pass can be longer than the window. The program refuses a late reveal, and settles an unrevealed
+                //  march: the destination's bells are resolved without it and SettleTransit routes the host home. So
+                //  the driver goes on with exactly that (steps 5-7 below), as for a route that cannot be revealed —
+                //  never forced, and never a stop: before this the village's driver stopped for good and the
+                //  destination, and every province where its hosts stand, froze for the rest of the world.)
+                if self.reveal_mode {
+                    return Step::Wait(format!(
+                        "slot {slot}: the reveal window of bell {arrive} closed"
+                    ));
+                }
+                if !self.noted_missed.contains(&key) {
+                    self.noted_missed.push(key);
+                    self.reveals_missed += 1;
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({"legacy_march": "reveal-missed", "slot": slot, "arrive": arrive, "dest": [dest.0, dest.1], "late_s": now - close, "why": "the reveal window closed before the reveal: settled unrevealed (routed home), as the program settles it"})
+                    );
+                }
+            }
+            if due == Some(RevealDue::Reveal) {
+                // (fix-wide-breaks BREAK-2, as the wide destination driver: the reveal is not held for THE anchor — the
+                //  program admits it before the anchor exists, and the window closes only at A + W; at ×60 that window
+                //  is ten wall seconds, shorter than a keeper pass over many villages)
+                let left = anchor_a.map(|a_ts| clock.reveal_close(arrive, a_ts) - now);
                 let entries: [Option<SlotEntry>; 4] = core::array::from_fn(|i| {
                     slots4[i].as_ref().map(|s| SlotEntry {
                         host_id: s.host_id,
@@ -1330,9 +2439,23 @@ impl LegacyMarchDriver {
                     Err(e) => return Step::Stopped(format!("transit slot {slot}: {e}")),
                 };
                 let ix = ix::reveal(&self.a, me, &args);
-                return self
+                let s = self
                     .checked(state, ix, &format!("Reveal(slot {slot}, bell {arrive})"))
                     .await;
+                if matches!(s, Step::Landed(..)) {
+                    if !self.reveal_mode {
+                        self.reveals_stepped += 1;
+                    }
+                    // (measurement: how much of the window was left — `null` = before THE anchor was posted)
+                    eprintln!(
+                        "{}",
+                        serde_json::json!({"legacy_march": "revealed", "slot": slot, "arrive": arrive, "dest": [dest.0, dest.1], "sweep": self.reveal_mode, "left_s": left})
+                    );
+                }
+                return s;
+            }
+            if self.reveal_mode {
+                return Step::Wait(format!("slot {slot}: no reveal due"));
             }
             // 5./6. the destination's bells up to and including the arrival, oldest first
             if dv.resolved_next <= arrive {
@@ -1385,6 +2508,82 @@ impl LegacyMarchDriver {
         }
     }
 
+    /// SettleTransit of a march whose destination has NO Province (B14, loop-play3): nothing can be revealed, gathered or
+    /// resolved there, so the driver waits for THE anchor of the arrival bell in the destination's region (the keeper
+    /// anchors every region of a pending arrival bell) and for `settle_after`, then settles the transit against the
+    /// absent Province, as the program allows for a valid seal (transit.rs v1.7): outcome Routed (unresolved), the host
+    /// comes home with the rout survivors. Before this the driver stopped for good ("the destination ... is not open")
+    /// and the host, and every later march of the village, was never driven again.
+    #[allow(clippy::too_many_arguments)]
+    async fn settle_absent(
+        &mut self,
+        state: &Shared,
+        h: &Holding,
+        v2: bool,
+        clock: &fclient::clock::SeasonClock,
+        slot: u8,
+        t: &Transit,
+        d: &DepartArgs,
+        dest: (i32, i32),
+    ) -> Step {
+        let me = self.payer.pubkey();
+        let arrive = t.arrive_bell;
+        let region = permutation_rules::frontier::geometry::region_of(
+            permutation_rules::frontier::geometry::ProvinceCoord::new(dest.0, dest.1),
+        );
+        let (anchor, now) = {
+            let c = lock(state);
+            (
+                lk::anchor_landed(&c, &self.a, arrive, region),
+                c.unix_timestamp(),
+            )
+        };
+        let anchor = match anchor {
+            Ok(a) => a,
+            Err(e) => return Step::Stopped(e),
+        };
+        match absent_destination(anchor, now, |a_ts| clock.settle_after(arrive, a_ts)) {
+            AbsentDest::WaitAnchor => Step::Wait(format!(
+                "the destination ({}, {}) has no Province: THE anchor of bell {arrive} in region {region} is not posted yet (then the host is settled home, routed)",
+                dest.0, dest.1
+            )),
+            AbsentDest::WaitSettle => Step::Wait(format!(
+                "the destination ({}, {}) has no Province: SettleTransit of slot {slot} (routed home) is not due yet",
+                dest.0, dest.1
+            )),
+            AbsentDest::Settle => {
+                let args = settle_args(
+                    self.href,
+                    slot,
+                    d,
+                    t,
+                    h.faction,
+                    dest,
+                    h.owner_citizen,
+                    h.rent_payer,
+                    None,
+                    None,
+                    true,
+                    me,
+                );
+                let ix = if v2 {
+                    ix2::settle_transit(&self.a, me, &args, None)
+                } else {
+                    ix::settle_transit(&self.a, me, &args)
+                };
+                self.checked(
+                    state,
+                    ix,
+                    &format!(
+                        "SettleTransit(slot {slot}, bell {arrive}, no Province at ({}, {}): routed home)",
+                        dest.0, dest.1
+                    ),
+                )
+                .await
+            }
+        }
+    }
+
     /// The destination's bell `b` (≤ `arrive`): its anchor posted when absent; once its window closed, a bell before
     /// the arrival is fast-forwarded only when FastForward's simulation accepts it (a not-quiet range is narrowed to
     /// one bell, a not-quiet bell is gathered, seeded and resolved for real: [`catch_up`]); the arrival bell is always
@@ -1398,6 +2597,53 @@ impl LegacyMarchDriver {
         b: u32,
         arrive: u32,
     ) -> Step {
+        match self.plan_bell(state, clock, dest, dv, b, arrive).await {
+            BellPlan::Done(s) => s,
+            BellPlan::Round(r) => Step::Wait(format!("seed round {r} is being fetched")),
+            BellPlan::Anchor { bell, region } => {
+                let rounds = tokio::select! {
+                    r = lk::fetch_rounds(clock, bell..bell + 1) => r,
+                    _ = crate::keeper_loop::stopped(&mut self.stop) => return Step::Stopped("stopped by request".into()),
+                };
+                let r = match rounds {
+                    Ok(r) if r.len() == 1 => r.into_iter().next().expect("one"),
+                    Ok(_) => return Step::Wait(format!("anchor round of bell {bell}")),
+                    Err(e) => return Step::Wait(e),
+                };
+                let ix = match lk::post_anchor_ix(&self.a, &self.payer.pubkey(), region, &r) {
+                    Ok(ix) => ix,
+                    Err(e) => return Step::Stopped(e),
+                };
+                self.checked(
+                    state,
+                    ix,
+                    &format!("PostAnchor(bell {bell}, region {region})"),
+                )
+                .await
+            }
+            BellPlan::Send {
+                ix,
+                what,
+                simulated: true,
+                ..
+            } => self.send(state, ix, &what).await,
+            BellPlan::Send { ix, what, .. } => self.checked(state, ix, &what).await,
+        }
+    }
+
+    /// The decision of [`Self::destination_bell`] without sending it (runner-throughput: the same decision feeds the
+    /// batched world phase and stands, `crank_batch`): a wait or stop (`Done`), a missing anchor of a region and bell
+    /// (`Anchor`: the caller fetches its verified round and posts it), or one instruction (`Send`; `simulated` when its
+    /// simulation already accepted it — FastForward —; `seed` names the shared seed account a PostSeed creates).
+    async fn plan_bell(
+        &mut self,
+        state: &Shared,
+        clock: &fclient::clock::SeasonClock,
+        dest: (i32, i32),
+        dv: &lk::HomeView,
+        b: u32,
+        arrive: u32,
+    ) -> BellPlan {
         let me = self.payer.pubkey();
         let (dp, dq) = (dest.0 as i16, dest.1 as i16);
         // the lagging bells' anchors first, back to back and bounded (`anchor_to_post`); an unreadable one is not posted
@@ -1408,26 +2654,10 @@ impl LegacyMarchDriver {
             })
         };
         if let Some(x) = early {
-            let rounds = tokio::select! {
-                r = lk::fetch_rounds(clock, x..x + 1) => r,
-                _ = crate::keeper_loop::stopped(&mut self.stop) => return Step::Stopped("stopped by request".into()),
+            return BellPlan::Anchor {
+                bell: x,
+                region: dv.region,
             };
-            let r = match rounds {
-                Ok(r) if r.len() == 1 => r.into_iter().next().expect("one"),
-                Ok(_) => return Step::Wait(format!("anchor round of bell {x}")),
-                Err(e) => return Step::Wait(e),
-            };
-            let ix = match lk::post_anchor_ix(&self.a, &me, dv.region, &r) {
-                Ok(ix) => ix,
-                Err(e) => return Step::Stopped(e),
-            };
-            return self
-                .checked(
-                    state,
-                    ix,
-                    &format!("PostAnchor(bell {x}, region {})", dv.region),
-                )
-                .await;
         }
         let anchor = {
             let c = lock(state);
@@ -1437,40 +2667,28 @@ impl LegacyMarchDriver {
             Ok(Some(t)) => t,
             Ok(None) => {
                 if b >= dv.bell_now {
-                    return Step::Wait(format!("destination bell {b} has not ended"));
+                    return BellPlan::Done(Step::Wait(format!(
+                        "destination bell {b} has not ended"
+                    )));
                 }
                 if b == arrive {
-                    return Step::Wait(format!(
+                    return BellPlan::Done(Step::Wait(format!(
                         "THE anchor of bell {arrive} in region {} is not posted yet",
                         dv.region
-                    ));
+                    )));
                 }
-                let rounds = tokio::select! {
-                    r = lk::fetch_rounds(clock, b..b + 1) => r,
-                    _ = crate::keeper_loop::stopped(&mut self.stop) => return Step::Stopped("stopped by request".into()),
+                return BellPlan::Anchor {
+                    bell: b,
+                    region: dv.region,
                 };
-                let r = match rounds {
-                    Ok(r) if r.len() == 1 => r.into_iter().next().expect("one"),
-                    Ok(_) => return Step::Wait(format!("anchor round of bell {b}")),
-                    Err(e) => return Step::Wait(e),
-                };
-                let ix = match lk::post_anchor_ix(&self.a, &me, dv.region, &r) {
-                    Ok(ix) => ix,
-                    Err(e) => return Step::Stopped(e),
-                };
-                return self
-                    .checked(
-                        state,
-                        ix,
-                        &format!("PostAnchor(bell {b}, region {})", dv.region),
-                    )
-                    .await;
             }
-            Err(e) => return Step::Stopped(e),
+            Err(e) => return BellPlan::Done(Step::Stopped(e)),
         };
         let now = lock(state).unix_timestamp();
         if now < clock.reveal_close(b, a_ts) {
-            return Step::Wait(format!("the reveal window of destination bell {b} is open"));
+            return BellPlan::Done(Step::Wait(format!(
+                "the reveal window of destination bell {b} is open"
+            )));
         }
         if b < arrive {
             let end = {
@@ -1485,12 +2703,12 @@ impl LegacyMarchDriver {
             };
             let mut end = match end {
                 Ok(x) => x.max(b + 1).min(arrive),
-                Err(e) => return Step::Stopped(e),
+                Err(e) => return BellPlan::Done(Step::Stopped(e)),
             };
             loop {
                 let ix = match lk::fast_forward_ix(&self.a, &me, dp, dq, dv, end) {
                     Ok(ix) => ix,
-                    Err(e) => return Step::Stopped(e),
+                    Err(e) => return BellPlan::Done(Step::Stopped(e)),
                 };
                 let sim = {
                     let c = lock(state);
@@ -1502,9 +2720,12 @@ impl LegacyMarchDriver {
                 };
                 match catch_up(ok, code, end - b) {
                     CatchUp::FastForward => {
-                        return self
-                            .send(state, ix, &format!("FastForward(destination {b} → {end})"))
-                            .await
+                        return BellPlan::Send {
+                            ix,
+                            what: format!("FastForward(destination {b} → {end})"),
+                            simulated: true,
+                            seed: None,
+                        }
                     }
                     CatchUp::Narrow => {
                         end = b + 1;
@@ -1512,9 +2733,9 @@ impl LegacyMarchDriver {
                     }
                     CatchUp::Gather => break,
                     CatchUp::Stop => {
-                        return Step::Stopped(format!(
+                        return BellPlan::Done(Step::Stopped(format!(
                             "FastForward(destination {b} → {end}) simulation: {sim:?}"
-                        ))
+                        )))
                     }
                 }
             }
@@ -1560,13 +2781,12 @@ impl LegacyMarchDriver {
                     0,
                     &me,
                 );
-                return self
-                    .checked(
-                        state,
-                        ix,
-                        &format!("GatherClash(destination bell {b}, no arrivals)"),
-                    )
-                    .await;
+                return BellPlan::Send {
+                    ix,
+                    what: format!("GatherClash(destination bell {b}, no arrivals)"),
+                    simulated: false,
+                    seed: None,
+                };
             }
             Some(GatherForm::Parts(parts)) => {
                 let part = parts.into_iter().next().expect("non-empty");
@@ -1582,13 +2802,12 @@ impl LegacyMarchDriver {
                     part.bitmap,
                     &me,
                 );
-                return self
-                    .checked(
-                        state,
-                        ix,
-                        &format!("GatherClash(destination bell {b}, from {})", part.start),
-                    )
-                    .await;
+                return BellPlan::Send {
+                    ix,
+                    what: format!("GatherClash(destination bell {b}, from {})", part.start),
+                    simulated: false,
+                    seed: None,
+                };
             }
             None => {}
         }
@@ -1598,17 +2817,20 @@ impl LegacyMarchDriver {
         if !seeded {
             let round = clock.seed_round(b, a_ts);
             if clock.drand.round_time(round) > now {
-                return Step::Wait(format!(
+                return BellPlan::Done(Step::Wait(format!(
                     "the seed round {round} of destination bell {b} is not due yet"
-                ));
+                )));
+            }
+            if self.defer_rounds && !lk::round_is_cached(round) {
+                return BellPlan::Round(round);
             }
             let fetched = tokio::select! {
                 r = lk::fetch_round_at(round) => r,
-                _ = crate::keeper_loop::stopped(&mut self.stop) => return Step::Stopped("stopped by request".into()),
+                _ = crate::keeper_loop::stopped(&mut self.stop) => return BellPlan::Done(Step::Stopped("stopped by request".into())),
             };
             let sig48 = match fetched {
                 Ok(s) => s,
-                Err(e) => return Step::Wait(format!("seed round {round}: {e}")),
+                Err(e) => return BellPlan::Done(Step::Wait(format!("seed round {round}: {e}"))),
             };
             let arg = BeaconArg {
                 round,
@@ -1616,27 +2838,150 @@ impl LegacyMarchDriver {
                 hints: fclient::beacon::hints_bytes(round),
             };
             let ix = ix::post_seed(&self.a, me, dv.region, b, 0, &arg, &me);
-            return self
-                .checked(
-                    state,
-                    ix,
-                    &format!("PostSeed(destination bell {b}, round {round})"),
-                )
-                .await;
+            return BellPlan::Send {
+                ix,
+                what: format!("PostSeed(destination bell {b}, round {round})"),
+                simulated: false,
+                seed: Some((b, dv.region)),
+            };
         }
         let ix = ix::resolve_from_inputs(&self.a, me, dest, b, SeedSource::Cache { nonce: 0 }, &me);
-        self.checked(
-            state,
+        BellPlan::Send {
             ix,
-            &format!("ResolveFromInputs(destination bell {b})"),
-        )
-        .await
+            what: format!("ResolveFromInputs(destination bell {b})"),
+            simulated: false,
+            seed: None,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // runner-throughput: a batch's answer, and its shared accounts (a seed, a region's anchor) sent once per batch
+    #[test]
+    fn a_batch_answers_a_stop_first_then_what_landed_then_its_wait() {
+        let l = vec![
+            "FastForward(a) sig1".to_string(),
+            "GatherClash(b) sig2".to_string(),
+        ];
+        assert_eq!(
+            batch_answer(l.clone(), None, Some("w".into()), "idle"),
+            Step::Landed("batch of 2: FastForward(a) …".into(), "sig1".into())
+        );
+        assert_eq!(
+            batch_answer(l, Some(Step::Stopped("refused".into())), None, "idle"),
+            Step::Stopped("refused".into()),
+            "fail-closed: a refusal in the batch stops the driver (it recovers later)"
+        );
+        assert_eq!(
+            batch_answer(vec![], None, Some("w".into()), "idle"),
+            Step::Wait("w".into())
+        );
+        assert_eq!(
+            batch_answer(vec![], None, None, "idle"),
+            Step::Wait("idle".into())
+        );
+    }
+    #[test]
+    fn a_shared_seed_or_anchor_is_planned_once_per_batch() {
+        let ix = |n: u8| Instruction {
+            program_id: Address::new_from_array([n; 32]),
+            accounts: vec![],
+            data: vec![n],
+        };
+        let tag = |s: String| format!("world 1,1: {s}");
+        let (mut items, mut anchors, mut seeds) = (vec![], Default::default(), Default::default());
+        let (mut wait, mut stop) = (None, None);
+        for plan in [
+            BellPlan::Send {
+                ix: ix(1),
+                what: "PostSeed(b 5)".into(),
+                simulated: false,
+                seed: Some((5, 3)),
+            },
+            BellPlan::Send {
+                ix: ix(2),
+                what: "PostSeed(b 5)".into(),
+                simulated: false,
+                seed: Some((5, 3)),
+            },
+            BellPlan::Send {
+                ix: ix(3),
+                what: "PostSeed(b 5, r 4)".into(),
+                simulated: false,
+                seed: Some((5, 4)),
+            },
+            BellPlan::Send {
+                ix: ix(4),
+                what: "FastForward".into(),
+                simulated: true,
+                seed: None,
+            },
+            BellPlan::Anchor { bell: 7, region: 2 },
+            BellPlan::Anchor { bell: 7, region: 2 },
+            BellPlan::Anchor { bell: 7, region: 9 },
+            BellPlan::Done(Step::Wait("window open".into())),
+        ] {
+            LegacyMarchDriver::take_plan(
+                plan,
+                &tag,
+                &mut items,
+                &mut anchors,
+                &mut seeds,
+                &mut wait,
+                &mut stop,
+            );
+        }
+        assert_eq!(
+            items.iter().map(|i| i.0.data[0]).collect::<Vec<_>>(),
+            vec![1, 3, 4]
+        );
+        assert!(items[2].2, "FastForward keeps its simulation");
+        assert_eq!(
+            anchors
+                .get(&7)
+                .map(|r| r.iter().copied().collect::<Vec<_>>()),
+            Some(vec![2, 9])
+        );
+        assert!(stop.is_none());
+        assert!(wait.unwrap().contains("the same seed is in this batch"));
+        LegacyMarchDriver::take_plan(
+            BellPlan::Done(Step::Stopped("no".into())),
+            &tag,
+            &mut items,
+            &mut anchors,
+            &mut seeds,
+            &mut None,
+            &mut stop,
+        );
+        assert_eq!(stop, Some(Step::Stopped("world 1,1: no".into())));
+    }
+    #[test]
+    fn batching_is_the_compressed_paces_only() {
+        let src = include_str!("legacy_march.rs");
+        assert_eq!(
+            src.matches("            batch: false,\n").count(),
+            1,
+            "off by default"
+        );
+        // (runner-throughput-2: every compressed clock — the demo's too — batches; natural play never)
+        let kl = include_str!("keeper_loop.rs");
+        assert!(
+            kl.contains("    p.batch = homes_first(pace);\n")
+                && kl.contains("        l.batch = p.batch;\n")
+                && kl.contains("            l.batch = self.batch;\n")
+        );
+        // (the homes batch: the world sweep's own decision over the player homes only, and the sweep yields to it)
+        assert!(src.contains(
+            "self.crank_batch(state, clock, season, Some(home), &[])\n            .await"
+        ));
+        assert!(
+            src.contains("let s = self.crank_batch(state, &clock, &season, None, homes).await;")
+        );
+        assert!(src.contains("if crate::home_gate::gate_due(g, state, &self.a) {"));
+    }
 
     fn transit(state: u8) -> Transit {
         let mut t = Transit::decode(&[0u8; 512]);
@@ -1647,6 +2992,64 @@ mod tests {
         t.origin_p = 2;
         t.dep_mass = 100;
         t
+    }
+
+    /// fix-wide-breaks BREAK-4, the exact route refused in run2 (verify-pr92's "Reveal … Custom(2)"): from tile 58 of
+    /// (-68, -60) twelve steps to tile 11 of (-67, -61), entering (-67, -60) first. On a chain where (-67, -60) has no
+    /// Province the march can never be revealed (the program's Reveal reads every path province: BadAccount), and
+    /// `path_not_open` names that province; with it present the route is revealable.
+    #[test]
+    fn a_route_through_a_province_with_no_account_is_found_before_any_reveal() {
+        let mut c = Chain::new(localnet::Config::default());
+        c.produce_block();
+        let a = Addresses::new(Address::new_from_array([0x45; 32]), 11);
+        let mut t = transit(T_SETTLED);
+        (t.origin_p, t.origin_q, t.origin_tile) = (-68, -60, 58);
+        let (path_len, path) =
+            permutation_rules::frontier::seal::encode_path(&[1, 2, 1, 2, 3, 2, 2, 2, 2, 3, 3, 2])
+                .unwrap();
+        let plain = fclient::seal::Plain {
+            version: 1,
+            host_id: 77,
+            arrive_bell: 9,
+            dest_p: -67,
+            dest_q: -61,
+            dest_tile: 11,
+            path_len,
+            path,
+            ..Default::default()
+        };
+        assert_eq!(
+            play::path_provinces((-68, -60, 58), &plain),
+            Some(vec![(-67, -60)])
+        );
+        let put = |c: &mut Chain, p: i32, q: i32| {
+            c.set_account(
+                a.province(p, q),
+                fclient::ports::Account {
+                    lamports: 1,
+                    data: vec![0; 8],
+                    owner: a.program,
+                    executable: false,
+                },
+            )
+            .unwrap()
+        };
+        put(&mut c, -68, -60);
+        put(&mut c, -67, -61);
+        assert_eq!(
+            path_not_open(&c, &a, &t, &plain),
+            Some((-67, -60)),
+            "the unopened province is named"
+        );
+        put(&mut c, -67, -60);
+        assert_eq!(
+            path_not_open(&c, &a, &t, &plain),
+            None,
+            "every path province is there: revealable"
+        );
+        let src = include_str!("legacy_march.rs");
+        assert!(src.contains("if !mine && closed_path.is_none() && inputs.is_none() && dv.resolved_next <= arrive {"), "such a march is never revealed; its destination's bells and SettleTransit follow");
     }
 
     #[test]
@@ -1824,6 +3227,125 @@ mod tests {
             legacy_seal_root(&commit, &seal),
             permutation_rules::hash::sha256(&[&commit, &ct])
         );
+    }
+
+    /// B14 (loop-play3): a march into a tile with no Province waits for THE anchor, then for settle_after, then is
+    /// settled home; it is never a stop (a stop ended the driver of the whole village for good).
+    #[test]
+    fn a_destination_without_a_province_is_settled_home_after_its_window() {
+        let after = |a: i64| a + 1_000;
+        assert_eq!(
+            absent_destination(None, 5_000, after),
+            AbsentDest::WaitAnchor
+        );
+        assert_eq!(
+            absent_destination(Some(100), 1_099, after),
+            AbsentDest::WaitSettle
+        );
+        assert_eq!(
+            absent_destination(Some(100), 1_100, after),
+            AbsentDest::Settle
+        );
+        assert_eq!(
+            absent_destination(Some(100), 9_999, after),
+            AbsentDest::Settle
+        );
+    }
+
+    #[test]
+    fn a_reveal_is_due_until_the_window_closes_and_a_missed_one_is_never_a_stop() {
+        // (reveal-under-load, verify-pr98 BREAK-2: before THE anchor the program admits the reveal; from A + W it
+        //  refuses it, and the march is then settled unrevealed — the old driver stopped there for good)
+        let close = |a: i64| a + 250;
+        assert_eq!(
+            reveal_due(None, 1_000, close),
+            RevealDue::Reveal,
+            "before THE anchor"
+        );
+        assert_eq!(
+            reveal_due(Some(900), 1_149, close),
+            RevealDue::Reveal,
+            "inside the window"
+        );
+        assert_eq!(
+            reveal_due(Some(900), 1_150, close),
+            RevealDue::Missed { close: 1_150 },
+            "at A + W: closed"
+        );
+        let src = include_str!("legacy_march.rs");
+        let body = &src[src.find("async fn transit_step(").unwrap()
+            ..src.find("async fn settle_absent(").unwrap()];
+        assert!(
+            !body.contains("not forced\"));"),
+            "a closed window is never a Stopped any more"
+        );
+        assert!(
+            body.contains("RevealDue::Missed { close }"),
+            "a missed window goes on to the unrevealed settlement"
+        );
+    }
+
+    #[test]
+    fn a_stop_recovers_with_a_growing_wait_but_an_unknown_or_a_requested_stop_never_does() {
+        assert_eq!(recover_after(0), RECOVER_AFTER_STEPS);
+        assert_eq!(recover_after(1), 2 * RECOVER_AFTER_STEPS);
+        assert_eq!(recover_after(2), 4 * RECOVER_AFTER_STEPS);
+        assert_eq!(recover_after(30), RECOVER_MAX_STEPS, "bounded");
+        assert!(recoverable(&Step::Stopped(
+            "Reveal(slot 0, bell 9) simulation: refused".into()
+        )));
+        assert!(!recoverable(&Step::Stopped("stopped by request".into())));
+        assert!(!recoverable(&Step::Unknown {
+            signature: "s".into(),
+            why: "not seen".into()
+        }));
+        assert!(!recoverable(&Step::Wait("w".into())));
+    }
+
+    #[tokio::test]
+    async fn a_stopped_driver_waits_then_reads_the_chain_again_and_is_never_skipped() {
+        // a chain with no Holding: every real step stops ("not readable"); the driver must come back to it again and
+        // again (each time after a longer wait), never ending for good
+        let state: Shared = std::sync::Arc::new(std::sync::Mutex::new(localnet::Chain::new(
+            localnet::Config::default(),
+        )));
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let mut d = LegacyMarchDriver::new(
+            HoldingRef {
+                p: 3,
+                q: -1,
+                site: 0,
+            },
+            Keypair::new(),
+            rx,
+        );
+        let first = d.step(&state).await;
+        assert!(
+            matches!(&first, Step::Stopped(w) if w.contains("not readable")),
+            "{first:?}"
+        );
+        assert!(d.terminal().is_some() && !d.ended(), "stopped, not ended");
+        for _ in 1..RECOVER_AFTER_STEPS {
+            assert_eq!(
+                d.step(&state).await,
+                first,
+                "the stop is answered while it waits"
+            );
+        }
+        assert_eq!(d.recoveries, 0);
+        let again = d.step(&state).await;
+        assert!(matches!(again, Step::Stopped(_)));
+        assert_eq!(
+            d.recoveries, 1,
+            "it read the chain again after {RECOVER_AFTER_STEPS} steps"
+        );
+        for _ in 0..recover_after(1) {
+            d.step(&state).await;
+        }
+        assert_eq!(d.recoveries, 2, "the next recovery after a doubled wait");
+        assert!(!d.ended());
+        tx.send(true).unwrap();
+        assert!(d.ended(), "a stop by request ends it");
     }
 
     #[test]
@@ -2610,6 +4132,123 @@ mod real_legacy {
         None
     }
 
+    /// **REAL artifact — B14 (loop-play3): an ordinary march sealed for a tile of ring 1, where the local world has NO
+    /// Province** (`#[ignore]`; the same approval variables). The page no longer offers such a march (fix-b14-b16), but
+    /// one that reaches the chain anyway must not lose the host: the driver never reveals it (the program cannot), waits
+    /// for THE anchor and `settle_after`, and settles it against the absent Province. The host comes home routed (the
+    /// program's rout survivors), the transit slot is free again, and the driver is never stopped.
+    #[test]
+    #[ignore]
+    fn a_real_march_into_ring_one_without_a_province_comes_home_routed() {
+        let need = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+        assert_eq!(
+            need("WYLLS_LEGACY_MARCH_APPROVED"),
+            "1",
+            "approval is required before this test runs"
+        );
+        assert_eq!(need("WYLLS_PUBLIC_DRAND"), "1");
+        let path = std::path::PathBuf::from(need("WYLLS_EXPEDITION_SBF"));
+        let art = crate::expedition_play::inspect(
+            path.clone(),
+            std::fs::read(&path).unwrap(),
+            &need("WYLLS_EXPEDITION_SBF_SHA256"),
+        )
+        .unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (rpc, ws) = crate::destination_real::ports(41_946);
+            let player = Keypair::new();
+            let w = player.pubkey();
+            let world = crate::natural_play::prepare(&art, w, rpc, ws).await.expect("the natural world");
+            let (state, a) = (world.state.clone(), world.a.clone());
+            lock(&state).set_paused(false);
+            // a home province in ring 2 and a ring-1 province next to it that has NO Province on chain
+            let &(hp_, hq_, nation) = world.homes.iter().find(|h| ProvinceCoord::new(h.0 as i32, h.1 as i32).ring() == 2).expect("a ring-2 home province");
+            let dest = {
+                let c = ProvinceCoord::new(hp_ as i32, hq_ as i32).centre();
+                let mut found = None;
+                for (dq, dr) in DIRECTIONS {
+                    let (pc, _) = locate(Hex::new(c.q + dq * 9, c.r + dr * 9));
+                    if ProvinceCoord::new(pc.p, pc.q).ring() == 1 { found = Some((pc.p, pc.q)); break; }
+                }
+                found.expect("a ring-1 neighbour")
+            };
+            assert!(lock(&state).account(&a.province(dest.0, dest.1)).is_none(), "ring 1 has no Province in a local world");
+            let me = fclient::ix::Player { actor: w, payer: w, wallet: w };
+            let now = lock(&state).unix_timestamp();
+            player_send(&state, &player, ix::join(&a, w, w, nation, &w, now + 3_600, None), "Join").await;
+            let (faction, shard) = crate::natural_play::joined(&bytes(&state, &a.citizen(&w)), &w).expect("joined");
+            let free = {
+                use frontier_abi::v2::layout::province::{province as PV, site as SM};
+                let pd = bytes(&state, &a.province(hp_ as i32, hq_ as i32));
+                (0..pd[PV::SITE_COUNT] as usize).find(|i| matches!(pd[PV::site(*i) + SM::STATE], SM::STATE_FREE | SM::STATE_RELEASED_FREE)).map(|i| i as u8).expect("a free site")
+            };
+            player_send(&state, &player, ix::place_home(&a, &me, ix::Site { p: hp_, q: hq_, site: free }, faction, shard), "PlaceHome").await;
+            let href = HoldingRef { p: hp_, q: hq_, site: free };
+            let holding = href.address(&a);
+            player_send(&state, &player, ix2::train(&a, &me, href, 0, 400), "Train 400").await;
+            let h0 = Holding::decode(&bytes(&state, &holding)).unwrap();
+            let host = fclient::addr::host_id(hp_ as i32, hq_ as i32, free, h0.gen, h0.host_seq).unwrap();
+            let start = h0.tile;
+            let mut pilot = Pilot::new_at(&state, public_quicknet(), Some(holding), (hp_, hq_), rx()).await.expect("the pilot");
+            for _ in 0..400 {
+                let v = lk::view(&lock(&state), &a, hp_, hq_).unwrap();
+                if frontier_abi::prologue::resident_ok(v.resolved_next, v.bell_now) { break; }
+                assert!(pilot.tick(&state).await, "the keeper stopped: {:?}", pilot.keeper.status);
+                let t = lock(&state).unix_timestamp();
+                crate::destination_real::advance(&state, t + 60);
+            }
+            player_send(&state, &player, ix::muster(&a, &me, href, 0, 400, start), "Muster 400").await;
+            let clock = { let c = lock(&state); lk::season_clock(&c, &a).unwrap() };
+            let muster_bell = clock.bell_at(lock(&state).unix_timestamp()).unwrap();
+            for _ in 0..80 {
+                assert!(pilot.tick(&state).await, "the keeper stopped: {:?}", pilot.keeper.status);
+                if lk::view(&lock(&state), &a, hp_, hq_).unwrap().resolved_next > muster_bell + 1 { break; }
+                let t = lock(&state).unix_timestamp();
+                crate::destination_real::advance(&state, t + 120);
+            }
+            let troops_before = fclient::decode::Province::decode(&bytes(&state, &a.province(hp_ as i32, hq_ as i32))).unwrap().entries.into_iter().find(|e| e.id == host).expect("the host stands at home").troops;
+            // ONE ordinary Depart sealed for the ring-1 tile (its road is never checked: nothing can reveal it)
+            let season = Season::decode(&bytes(&state, &a.season)).unwrap();
+            let bell = clock.bell_at(lock(&state).unix_timestamp()).unwrap();
+            let arrive = bell + 4;
+            let (path_len, path_bits) = permutation_rules::frontier::seal::encode_path(&[0, 0, 0]).unwrap();
+            let plain = permutation_rules::frontier::seal::pack(&permutation_rules::frontier::seal::Plain { version: permutation_rules::frontier::seal::PLAIN_VERSION, host_id: host,
+                arrive_bell: arrive, dest_p: dest.0 as _, dest_q: dest.1 as _, dest_tile: 30, stance: 0, retreat_bps: 0, path_len, path: path_bits, reserved: Default::default() });
+            let sealed = fclient::seal::seal(&plain, &fclient::beacon::quicknet_info().public_key, clock.tlock_round(arrive)).unwrap();
+            let tip = fclient::fees::min_tip_lamports(season.min_reveal_priority_milli, season.reveal_cu_limit, season.reveal_loaded_limit);
+            let args = DepartArgs { host_id: host, commit: sealed.commit, seal: sealed.seal, arrive_bell: arrive, tip, transit_slot: 0 };
+            player_send(&state, &player, ix2::depart(&a, &me, href, (hp_, hq_), &args), "Depart into ring 1").await;
+            let mut seen: Vec<String> = vec![];
+            let mut settled = false;
+            for i in 0..3000 {
+                assert!(pilot.tick(&state).await, "the keeper stopped: {:?}", pilot.keeper.status);
+                for s in [pilot.keeper.status.destination_step.clone(), pilot.keeper.status.origin_step.clone()].into_iter().flatten() {
+                    if s.starts_with("Landed") && !seen.contains(&s) { seen.push(s); }
+                }
+                assert!(pilot.keeper.status.unknown_signature.is_none(), "an unknown outcome: {:?}", pilot.keeper.status);
+                if let Some(t) = pilot.legacy.as_ref().and_then(|d| d.terminal()) { panic!("the legacy driver stopped: {t:?}; seen {seen:?}"); }
+                if seen.iter().any(|s| s.contains(&format!("SettleTransit(slot 0, bell {arrive}, no Province at ({}, {}): routed home)", dest.0, dest.1))) { settled = true; break; }
+                if i % 50 == 0 { eprintln!("tick {i}: {:?}", pilot.keeper.status.destination_step); }
+                let t = lock(&state).unix_timestamp();
+                crate::destination_real::advance(&state, t + 60);
+            }
+            eprintln!("landed: {seen:?}");
+            assert!(settled, "the march into ring 1 was settled home");
+            assert!(seen.iter().any(|s| s.contains("SettleDeparture(slot 0)")), "it departed");
+            assert!(!seen.iter().any(|s| s.contains(&format!("Reveal(slot 0, bell {arrive})"))), "never revealed");
+            let h1 = Holding::decode(&bytes(&state, &holding)).unwrap();
+            assert_eq!(h1.transit[0].state, T_FREE, "the transit slot is free again");
+            let home = fclient::decode::Province::decode(&bytes(&state, &a.province(hp_ as i32, hq_ as i32))).unwrap();
+            let back = home.entries.iter().find(|e| e.id == host).map(|e| e.troops).or_else(|| (h1.reserve[0] > h0.reserve[0]).then_some(h1.reserve[0] * 1_000));
+            eprintln!("troops before {troops_before} milli; back: {back:?}; reserve {} → {}", h0.reserve[0], h1.reserve[0]);
+            assert!(back.is_some_and(|t| t > 0 && t < troops_before), "the host came home routed (fewer troops, not lost)");
+        });
+    }
+
     /// **REAL artifact — the keep (fort) of a province ONE RING PAST THE HEARTLAND, taken by an ordinary march**
     /// (`#[ignore]`; the same approval variables). The world is `natural_play::prepare`'s, then ONE more ring and the
     /// chosen neighbour province opened by the program's own OpenRing / OpenProvince (a funded test payer from the
@@ -2810,12 +4449,17 @@ mod real_legacy {
             let mut pre_capture_milli: Option<u32> = None;
             let mut donor_after: Option<Option<fclient::decode::Entry>> = None;
             let mut return_diff: Option<(u32, u32)> = None;
+            let mut legacy_seen = 0usize;
             for i in 0..4000 {
                 let reserve_before_tick = reserve_of(&state);
                 let had_return = seen.iter().any(|s| s.contains("\"SettleReturn("));
                 if taken.is_none() { if let Some(e) = donor_of(&state) { pre_capture_milli = Some(e.troops); } }
                 assert!(pilot.tick(&state).await, "the keeper stopped: {:?}; seen {:?}", pilot.keeper.status, seen.len());
-                for s in [pilot.keeper.status.destination_step.clone(), pilot.keeper.status.origin_step.clone()].into_iter().flatten() {
+                // (the legacy driver's own log: a Reveal lands in the pass's opening sweep since reveal-under-load)
+                let legacy_log = pilot.legacy.as_ref().unwrap().log.clone();
+                let legacy_new = legacy_log[legacy_seen.min(legacy_log.len())..].to_vec();
+                legacy_seen = legacy_log.len();
+                for s in legacy_new.into_iter().chain(pilot.keeper.status.origin_step.clone()) {
                     if s.starts_with("Landed") && !seen.contains(&s) { seen.push(s); }
                 }
                 assert!(pilot.keeper.status.unknown_signature.is_none(), "an unknown outcome: {:?}", pilot.keeper.status);
@@ -2935,7 +4579,7 @@ mod real_legacy {
     #[test]
     #[ignore]
     fn a_real_ordinary_march_departs_arrives_at_home_and_settles() {
-        run(false);
+        run(false, false);
     }
 
     /// The same, with the ONE Depart going one step into a neighbouring province that exists on this chain (the
@@ -2943,10 +4587,22 @@ mod real_legacy {
     #[test]
     #[ignore]
     fn a_real_ordinary_march_departs_arrives_in_another_province_and_settles() {
-        run(true);
+        run(true, false);
     }
 
-    fn run(other: bool) {
+    /// reveal-under-load (verify-pr98 BREAK-2), a simulated LATE PASS: the same march into the neighbouring province,
+    /// but the arrival bell's anchor is posted (by the keeper alone, as another village's keeper or the world phase
+    /// would) and then the chain's clock passes the reveal window before the march driver gets its turn — what a long
+    /// pass under load did. The driver must not stop: no Reveal is sent (the program refuses a late one), the
+    /// destination's bells are resolved without it, SettleTransit routes the host home and the slot is free.
+    #[test]
+    #[ignore]
+    fn a_real_ordinary_march_whose_reveal_window_closed_is_settled_home_and_its_destination_resolves(
+    ) {
+        run(true, true);
+    }
+
+    fn run(other: bool, late: bool) {
         let need = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
         assert_eq!(
             need("WYLLS_LEGACY_MARCH_APPROVED"),
@@ -2966,7 +4622,12 @@ mod real_legacy {
             .build()
             .unwrap();
         rt.block_on(async {
-            let (rpc, ws) = crate::destination_real::ports(41_940);
+            // (WYLLS_REAL_PORT_BASE: another free range than the launcher tests' 41920–41989 when those are busy)
+            let base = std::env::var("WYLLS_REAL_PORT_BASE")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(41_940);
+            let (rpc, ws) = crate::destination_real::ports(base);
             let player = Keypair::new();
             let w = player.pubkey();
             let world = crate::natural_play::prepare(&art, w, rpc, ws)
@@ -3161,19 +4822,54 @@ mod real_legacy {
             // the keeper: origin resolve, SettleDeparture, Decrypt, Reveal, gather/seed/resolve at home, SettleTransit
             let mut seen: Vec<String> = vec![];
             let mut reveal_ts: Option<i64> = None;
+            let mut made_late = false;
+            let mut legacy_seen = 0usize;
+            let dest_region = lk::view(&lock(&state), &a, dest.0 as i16, dest.1 as i16)
+                .unwrap()
+                .region;
             for _ in 0..240 {
+                // (the late pass: once the arrival bell has ended and the departure is settled, THE anchor is posted by
+                //  the keeper's own tick alone, then the clock passes A + W before any march driver step)
+                let now = lock(&state).unix_timestamp();
+                if late
+                    && !made_late
+                    && clock.bell_at(now).unwrap() > arrive
+                    && Holding::decode(&bytes(&state, &holding)).unwrap().transit[0].state
+                        == T_SETTLED
+                {
+                    let mut a_ts = None;
+                    for _ in 0..20 {
+                        assert!(pilot.keeper.tick(&state).await, "the keeper stopped");
+                        a_ts = lk::anchor_landed(&lock(&state), &a, arrive, dest_region).unwrap();
+                        if a_ts.is_some() {
+                            break;
+                        }
+                        let t = lock(&state).unix_timestamp();
+                        crate::destination_real::advance(&state, t + 5);
+                    }
+                    let a_ts = a_ts.expect("THE anchor of the arrival bell");
+                    let close = clock.reveal_close(arrive, a_ts);
+                    crate::destination_real::advance(&state, close + 1);
+                    eprintln!(
+                        "late pass: anchor at {a_ts}, window closed at {close}, now {}",
+                        close + 1
+                    );
+                    made_late = true;
+                }
                 assert!(
                     pilot.tick(&state).await,
                     "the keeper stopped: {:?}; seen {seen:?}",
                     pilot.keeper.status
                 );
-                // (in the order the Pilot ran them this tick: the legacy driver before the origin driver)
-                for s in [
-                    pilot.keeper.status.destination_step.clone(),
-                    pilot.keeper.status.origin_step.clone(),
-                ]
-                .into_iter()
-                .flatten()
+                // (in the order the Pilot ran them this tick: the legacy driver before the origin driver. The legacy
+                //  driver's own log of what it sent, not its status line: since reveal-under-load a Reveal lands in the
+                //  pass's opening sweep and the same pass's later step overwrites `destination_step`)
+                let legacy_log = pilot.legacy.as_ref().unwrap().log.clone();
+                let legacy_new = legacy_log[legacy_seen.min(legacy_log.len())..].to_vec();
+                legacy_seen = legacy_log.len();
+                for s in legacy_new
+                    .into_iter()
+                    .chain(pilot.keeper.status.origin_step.clone())
                 {
                     if s.starts_with("Landed") && !seen.contains(&s) {
                         seen.push(s);
@@ -3202,6 +4898,23 @@ mod real_legacy {
                 "reveal→settle: {} chain-seconds",
                 lock(&state).unix_timestamp() - reveal_ts.unwrap_or(0)
             );
+            if late {
+                assert!(made_late, "the late pass happened");
+                assert!(
+                    !seen.iter().any(|s| s.contains("\"Reveal(")),
+                    "no late Reveal is sent: {seen:?}"
+                );
+                let l = pilot.legacy.as_ref().unwrap();
+                assert_eq!(l.reveals_missed, 1, "the missed window is counted once");
+                assert_eq!(l.recoveries, 0, "it never stopped: {:?}", l.log);
+                assert!(
+                    lk::view(&lock(&state), &a, dest.0 as i16, dest.1 as i16)
+                        .unwrap()
+                        .resolved_next
+                        > arrive,
+                    "the destination resolved past the arrival (not frozen)"
+                );
+            } else
             // the plan's order: departure resolve → SettleDeparture → Reveal → arrival gather → ARRIVAL resolve → SettleTransit
             if let Err(e) = landed_order::check(&seen, 0, depart_bell, arrive) {
                 panic!("{e}");

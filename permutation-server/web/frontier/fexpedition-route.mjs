@@ -1,6 +1,7 @@
 // Observed route arithmetic, pinned to proc/wide_expedition_route.rs.
 // No account transport, authority, sealing, signing or admission. Raw bytes
 // establish a land's shape and identity, never its owner/address or freshness.
+import { wideTrailerReservedOk } from './map/widecapture.mjs';
 import { LAYOUTS } from '../sdk/frontier/abi-v2-layouts.mjs';
 import { toHex } from '../sdk/bytes.mjs';
 import { decode, decodePrefix } from './fcodec.mjs';
@@ -61,8 +62,8 @@ export function routeLandFromBytes({ source, at, bytes }) {
     check(String.fromCharCode(...b.subarray(0, 8)) === 'PSFXWPV1', 'LandMagic');
     check(v.getUint16(16, true) === 3 && v.getUint16(TRAILER, true) === 1, 'LandVersion');
     check(b[TRAILER + 2] === 1 && b[TRAILER + 3] === 15, 'LandNotReady');
-    check(b.subarray(TRAILER + 53, TRAILER + 56).every(x => x === 0)
-      && b.subarray(TRAILER + 104).every(x => x === 0), 'LandReserved');
+    // (territory-impl: the territory byte and the keep captor record, as the Rust reader — map/widecapture.mjs)
+    check(wideTrailerReservedOk(b, TRAILER), 'LandReserved');
     check(toHex(b.subarray(TRAILER + 4, TRAILER + 36)) === source.world, 'WorldMismatch');
     check(toHex(b.subarray(TRAILER + 36, TRAILER + 53)) === key.slice(66), 'LandIdentity');
     check(b.subarray(TRAILER + 64, TRAILER + 96).some(x => x !== 0), 'LandSeedMissing');
@@ -112,21 +113,25 @@ function timestamp(value, fractional = false) {
  * to its observed clock). It is floored just as fmarch.earliestBell does.
  * A successful observation is still NOT an executable/admitted route.
  */
-export function evaluateOutboundRoute({ source, directions, lands, season, departTs, arriveBell }) {
+// (TEST-ONLY wide -> wide marches, Q-W2 owner t385u: `wideOrigin` true judges a WIDE host's march from a wide province
+//  — ring 129+ at both ends — with the same terrain, palisade and timing rules; the default is the original outbound)
+export function evaluateOutboundRoute({ source, directions, lands, season, departTs, arriveBell, wideOrigin = false }) {
   const out = { ok: false, code: null, stepIndex: null, rawSecs: null, travelSecs: null, watchedSecs: null,
     wearBps: null, earliest: null, min: null, max: null, arrivalValid: false, ...closed };
   try {
     const seasonId = sourcePin(source);
     uint(source.unit, 7, 'Unit'); uint(source.faction, 5, 'Faction'); uint(source.holdingFlags, 255, 'HoldingFlagsMissing');
     check(String(season?.seasonId) === seasonId, 'SeasonPinMismatch');
-    check(season.status === 3, 'SeasonNotRunning');
+    // (Running is never stored: Seeded at or after genesis_ts is Running — fcodec.effectiveStatus, the program's
+    //  effective_status. A natural local world's Season stays stored Seeded; wide-march-local 2026-11-19)
+    check(season.status === 3 || (season.status === 2 && season.genesisTs !== undefined && BigInt(Math.floor(Number(departTs))) >= BigInt(season.genesisTs)), 'SeasonNotRunning');
     uint(season.minLead, 255, 'LeadWindow'); uint(season.maxLead, 255, 'LeadWindow');
     check(season.minLead <= season.maxLead, 'LeadWindow'); uint(season.endBell, U32, 'EndBell');
     check((Array.isArray(season.stances) || season.stances instanceof Uint8Array) && season.stances.length === 36
       && Array.from(season.stances).every(x => Number.isInteger(x) && x >= 0 && x <= 255), 'SeasonStancesMissing');
     const route = traceWideDirections({ world: source.world, origin: source.origin, directions });
     check(route.pathComplete, 'EmptyPath');
-    check(BigInt(route.origin.ring) <= 128n, 'OriginalOriginRequired');
+    check(wideOrigin ? BigInt(route.origin.ring) > 128n : BigInt(route.origin.ring) <= 128n, wideOrigin ? 'WideOriginRequired' : 'OriginalOriginRequired');
     check(BigInt(route.endpoint.ring) > 128n, 'WideDestinationRequired');
     check(lands instanceof Map, 'RouteLandMissing');
     out.route = route;

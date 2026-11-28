@@ -42,7 +42,7 @@ import { visibleProvinces } from './viewport.mjs';
 export { visibleProvinces } from './viewport.mjs';
 import { INERT_CTX, SpriteArt, artSize, farRes, terrainLookup } from './sprites.mjs';
 import { paintSheet, paintTable, sheetOf, tableShows } from './table.mjs';
-import { CloudSea, DRIFT_SPEED, SEA_BAKES, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
+import { CloudSea, DRIFT_SPEED, SEA_BAKES, SEA_DRAWN, seaExtent, seaField, seaResFar } from './cloudsea.mjs';
 import { project, RADIUS, FLATTEN } from '../../map.mjs';
 import { Camera, EASE, FAR_CAP, MOVE_MS, ZOOM_GIVE, centreReach, chartZoomMin, clampCentre, fitView, freeBox, reducedMotion } from './camera.mjs';
 import { OPEN_FROM, OPEN_WAIT_MS, heroZoom, lookPoint, openingPlan, placePoint } from './opening.mjs';
@@ -69,17 +69,21 @@ import { characterBody } from '../people/onboard.mjs';
 import { leaderWords, paintCandidateLabels, paintHomeTag, paintSiteMarks, paintSurveyLines, paintWaitStandard, standardBox, waitLine, waitSpotAt, wedgeSites } from './waitview.mjs';
 import { TILT, armUpright, disarmUpright, groundBox, groundView, perspFromQuery, standing, tiltAt, tiltFromQuery, tiltGeo, tiltNear, upright } from './tilt.mjs';
 import { marchShare, watchOf } from './board.mjs';
-import { paintHostRing, MARKER_PX, awayText, awaitKeyText, exploreFlagText, formingText, marchTagText, paintBellTag, paintMarkerDisc, paintSealedMarch, paintSurveyFlag, paintWatch, paintWatchTop, watchTop, LAND_WORDS } from './hostmarks.mjs';
-import { PICK_KINDS, pickModel, pickPalette, pickStep } from './picktile.mjs';
+import { paintHostRing, MARKER_PX, awayText, markerTagText, exploreFlagText, formingText, marchTagText, paintBellTag, paintMarkerDisc, paintSealedMarch, paintSurveyFlag, paintWatch, paintWatchTop, watchTop, LAND_WORDS } from './hostmarks.mjs';
+import { PICK_KINDS, pickModel, pickPalette, pickStep, pickLabelText } from './picktile.mjs';
 import { createSurveyor, packMemory } from './survey.mjs';
 import { promotionAt } from './villagework.mjs';
 import { surveyInput } from './viewer.mjs';
 import { paintPlayerFace } from '../people/faces.mjs';
-import { marcherSpots, marcherTop, paintMarcher } from './marcher.mjs';
+import { marcherSpots, marcherTop, paintMarcher, columnLane, marcherBox } from './marcher.mjs';
 // the banner rule's prototype (a design; the sample world alone serves its records): map/protoboard.mjs
 import { ProtoBoard, POLE_AT } from './protoboard.mjs';
 import { protoLandAt } from '../proto/board-model.mjs';
 import { protoTag } from './protowords.mjs';
+// the wide land (rings 129+, the herald's recorded wide world) on this map and its chart: map/wideland.mjs
+import { paintWideLand, paintWideTags, wideLevel, cellsIn, holdersInView } from './wideland.mjs';
+import { paintTerritoryTiles, paintFarKeeps } from './territorytiles.mjs';
+import { paintWideMarks, paintWideNames } from './widemarks.mjs';
 import { PROTO_LOOK, bannerUnit } from './protoland.mjs';
 import { landMarks, landMarksKey, paintLandMarks } from './landmarks.mjs';
 import { syncProtoChip } from './protochip.mjs';
@@ -97,6 +101,8 @@ export const WATCH_ON_MS = 600;
 export const WATCH_WORDS_MS = 9000;
 /** After a person's own move of the map the camera is not taken for this long (ms). */
 export const BUSY_MS = 3500;
+/** The shortest time between two frames drawn for ambient animation alone (FrontierMap.ambient): the people's own step (people/crowds.mjs PEOPLE_FRAME_MS). */
+export const AMBIENT_FRAME_MS = 70;
 /** Where the board says, by the village, that the viewer's lead host is away on a sealed march (world px from the tile's centre): where the character stands. */
 export const AWAY_AT = Object.freeze({ x: RADIUS * 1.78, y: RADIUS * 0.12 });
 /** Under a figure that stands elsewhere than the first place, those words begin this far below its toes (hex radii; they are laid 0.6 below their place). */
@@ -256,7 +262,8 @@ export const GROUND_FINER = 1.4;
 export const KEPT_SELECTORS = '#sample-tag, [data-proto-chip], .proto-chip-map';
 /** Air round a kept place (px): a label's own rim and shadow stay clear of the chip's dashed line. */
 export const KEPT_AIR = 3;
-export const NOGO_SELECTORS = '#bell-pill, #bell-pill .dial-top, #topbar .strip-side, #hud-tl > *, #rail > *, #minimap, .map-tools, #tabs, #panel, #ob-map, .feed > *, #mile-banner';
+// (territory-video-2: and a local test world's standing notice, #local-play-session — the wide land's plates stood under it)
+export const NOGO_SELECTORS = '#bell-pill, #bell-pill .dial-top, #topbar .strip-side, #hud-tl > *, #rail > *, #minimap, .map-tools, #tabs, #panel, #ob-map, .feed > *, #mile-banner, #local-play-session, #wide-legend';
 export const NOGO_EVERY_MS = 300;
 /** The air the map's labels keep round the dial beyond its own box (px). */
 export const DIAL_AIR = 8;
@@ -655,7 +662,7 @@ export class FrontierMap {
    * {terrain, sites, names} | null, open: opening.mjs openHint};
    * `onSelect(hit)`; `onView(view, lod)` (the logical view).
    */
-  constructor(canvas, { source, onSelect = () => {}, onView = () => {}, onHover = () => {}, onDraw = null, insets = null, art = false, tilt = undefined }) {
+  constructor(canvas, { source, onSelect = () => {}, onView = () => {}, onHover = () => {}, onDraw = null, onPainted = null, insets = null, art = false, tilt = undefined }) {
     this.canvas = canvas;
     // The tilted stage (map/tilt.mjs, UX brief §11.1): the ground is painted on `#map-ground` inside `#map-stage`,
     // which carries the tilt; this canvas lies flat above it, takes every input and carries what must stay
@@ -683,6 +690,8 @@ export class FrontierMap {
     this.insetsOf = insets;
     /** Called after every picture with the view on screen and the canvas size (things of the page that follow the map: the objective's place). */
     this.onDraw = onDraw;
+    // (territory-video-3: after each painted scene — the page's wide-land key reads `wideDrawn`)
+    this.onPainted = onPainted;
     // (the demo switch may lay sample records over the page's own: `setSample`; every other caller sees the page's)
     this.source = () => this.sampled(source());
     /** A tile is being picked on the board for an order (`pickTile`), else null. */
@@ -705,7 +714,7 @@ export class FrontierMap {
     // canvas text (name tags, tiers, construction labels, pills) is drawn in the page's language: redraw on a switch
     this.unredraw = onLangChange(() => this.invalidate());
     // Opt-in sprite art at tile LOD (map/sprites.mjs); the vector tiles stay the default.
-    this.art = art ? new SpriteArt({ onLoad: () => this.invalidate(), onTick: () => this.tick() }) : null;
+    this.art = art ? new SpriteArt({ onLoad: () => this.invalidate(), onTick: (urgent = false) => (urgent ? this.tick() : this.ambient()) }) : null;
     // the cloud sea beyond the opened rings (map/cloudsea.mjs): one body of cloud over the sheet; its puffs are the art's cloud sprites
     this.sea = new CloudSea({ image: this.art ? (set, size, name) => this.art.image(set, size, name) : null });
     this.mark();
@@ -738,7 +747,8 @@ export class FrontierMap {
       if (this.proto.on || this.shakeSet) { this.protoShake(); if (this.shakeSet) this.dirty = true; }
       if (this.reachFly) { const f = this.reachFly; this.reachFly = null; if (f.moves === (this.moves ?? 0)) this.setView(f.to, { auto: true, ms: MOVE_MS.reach, kind: 'fly', ease: EASE.inOutCubic }); }
       if (this.cam.step(now)) this.dirty = true;
-      if (this.dirty) this.draw(now);
+      if (this.ticked && !this.dirty && !(now - (this.drawnAt ?? -Infinity) < AMBIENT_FRAME_MS)) this.dirty = true;
+      if (this.dirty) { this.ticked = false; this.drawnAt = now; this.draw(now); }
       this.raf = globalThis.requestAnimationFrame?.(this.frame);
     };
     this.raf = globalThis.requestAnimationFrame?.(this.frame);
@@ -878,7 +888,7 @@ export class FrontierMap {
    */
   sheetClip(v, size, T, G) {
     if (T.flat) return 'none';
-    const sh = sheetOf(this.rings ?? 1), m = HAZE_INSET;
+    const sh = sheetOf(this.sheetRings()), m = HAZE_INSET;
     const sx = x => (x - v.x) * v.zoom + size.width / 2, sy = y => (y - v.y) * v.zoom + size.height / 2;
     const x0 = sx(-sh.x + m), x1 = sx(sh.x - m), y0 = sy(-sh.y + m), y1 = sy(sh.y - m);
     if (T.quad().every(p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1)) return 'none';
@@ -976,8 +986,16 @@ export class FrontierMap {
   invalidate() { this.stamp++; this.dirty = true; }
   /** An animation frame is due: the animated layers repaint (the still ones are kept while the view rests). */
   tick() { this.dirty = true; }
+  /**
+   * Another frame for an ambient animation (the people's steps, the standards, the drift of the cloud sea, the effects'
+   * ground): drawn with the next frame that is drawn anyway, else at most AMBIENT_FRAME_MS after the last one.
+   * (local-perf, 2026-11-21: each of them asked its own frame on its own timer — the people every 70 ms, the standard
+   * every 90, the drift every 110 or more, the effects 30 a second — so an idle map was drawn whole ~26 times a second,
+   * none of the frames shared. A camera move, a change of what is shown and a battle still draw at once)
+   */
+  ambient() { this.ticked = true; }
   /** Another frame in a moment (an animated overlay: the threat halo). */
-  invalidateSoon(ms = 80) { if (this.soon) return; this.soon = setTimeout(() => { this.soon = null; this.tick(); }, ms); }
+  invalidateSoon(ms = 80) { if (this.soon) return; this.soon = setTimeout(() => { this.soon = null; this.ambient(); }, ms); }
 
   /**
    * Place the camera: the logical view changes now; with `ms` the picture
@@ -1017,7 +1035,9 @@ export class FrontierMap {
   }
 
   /** The open rings, as the last frame knew them. */
-  ringsNow() { return Math.max(1, this.rings ?? this.source?.()?.ringsOpen ?? 1); }
+  ringsNow() { return Math.max(1, this.rings ?? this.source?.()?.ringsOpen ?? 1, this.wideReach ?? 0); }
+  /** The rings the sheet is cut for: the opened ones, and the recorded wide land past them (map/wideland.mjs). */
+  sheetRings() { return Math.max(1, this.rings ?? 1, this.wideReach ?? 0); }
   /** The furthest the map zooms out: a little past the far view. */
   zoomMin(size = this.size()) {
     if (!(size.width > 0) || !(size.height > 0)) return ZOOM_MIN;
@@ -1168,7 +1188,8 @@ export class FrontierMap {
 
   /** The far view of this canvas: the opened world above the sheet, at world LOD. */
   farView(src = this.source?.(), size = this.size()) {
-    return fitView(Math.max(1, src?.ringsOpen ?? 1), size, { inset: this.inset(), cap: FAR_ZOOM_CAP });
+    // (the recorded wide land, when there is one, is part of the world the far view shows: map/wideland.mjs)
+    return fitView(Math.max(1, src?.ringsOpen ?? 1, src?.wideLand?.reach ?? 0), size, { inset: this.inset(), cap: FAR_ZOOM_CAP });
   }
 
   /** Jump to the far view, unless a person already moved the camera. */
@@ -1545,7 +1566,7 @@ export class FrontierMap {
       // Escape lets go wherever the focus is (the action bar, the canvas), and lets go of the pick alone: the selection under it stays
       this.pickEsc = ev => { if (ev.key === 'Escape' && this.pick) { ev.preventDefault?.(); ev.stopImmediatePropagation?.(); this.pickCancel(); } };
       this.canvas.ownerDocument?.addEventListener?.('keydown', this.pickEsc, true);
-      fxEmit('pick:open', { kind: model.kind, n: model.tiles.length, max: model.max, label: model.label, again: !!again });
+      fxEmit('pick:open', { kind: model.kind, n: model.tiles.length, max: model.max, label: pickLabelText(model.label), again: !!again });
       // the lit set is framed like a reach: the camera eases out until its edge is in the picture
       if (!again) this.reachFit = null;
       this.invalidate();
@@ -1896,7 +1917,7 @@ export class FrontierMap {
     const OW = Math.round(width * dpr), OH = Math.round(height * dpr);
     if (staged && (this.canvas.width !== OW || this.canvas.height !== OH)) { this.canvas.width = OW; this.canvas.height = OH; }
     // the table the world's sheet lies on (map/table.mjs): stained boards and a pool of lamp light, laid on the world
-    const table = (g, view = groundView(this.cam.drawn, G)) => paintTable(g, { view, size: gsize, ratio: gr, sheet: sheetOf(this.rings ?? 1), bare: true });
+    const table = (g, view = groundView(this.cam.drawn, G)) => paintTable(g, { view, size: gsize, ratio: gr, sheet: sheetOf(this.sheetRings()), bare: true });
     const inset = this.inset();
     // the depth dressing: on the page, over the stage (custom properties of #map-dress); on a map without a stage, in the canvas
     const dressing = (zoom, deg = 0, shown = 1, haze = 1, sheet = 'none', dusk = 0) => {
@@ -1909,6 +1930,8 @@ export class FrontierMap {
     // (the terrain this frame makes anew is bounded: map/terrain.mjs. The source's own reads above are not in it)
     (src.terrainOf ?? this.terrainOf)?.frame?.();
     this.rings = src.ringsOpen ?? 1;
+    // (the camera, the sheet and the chart reach the recorded wide land too: rings past the opened ones, map/wideland.mjs)
+    this.wideReach = src.wideLand?.reach ?? 0;
     if (!this.open(src, size, { dpr, now })) {
       // who is looking is not known yet: the table and the bare sheet, seen from the seat. Never the world first, and
       // nothing that says who the viewer is or is not (UX brief §12.3). Painted once: it does not change
@@ -2100,6 +2123,7 @@ export class FrontierMap {
     PROBE.end(out.kind, ctx);
     PROBE.paint(octx, size);
     try { this.onDraw?.(v, size, lod); } catch { /* the page's own follower */ }
+    try { this.onPainted?.(this.wideDrawn ?? null, lod); } catch { /* the page's own follower */ }
   }
 
   /**
@@ -2108,7 +2132,7 @@ export class FrontierMap {
    * full angle (the picture is the seat's, not the far view's flat chart).
    */
   waitView(size = this.size(), inset = this.inset()) {
-    const sh = sheetOf(this.rings ?? 1), f = freeBox(size, inset), g = tiltGeo(size, this.tiltMax, this.persp);
+    const sh = sheetOf(this.sheetRings()), f = freeBox(size, inset), g = tiltGeo(size, this.tiltMax, this.persp);
     const lean = g.flat ? 1 : Math.cos((g.deg * Math.PI) / 180);
     const zoom = Math.max(Math.min(ZOOM_MIN, this.zoomMin(size)), Math.min((WAIT_VIEW.wide * f.width) / (2 * sh.x), (WAIT_VIEW.high * f.height) / (2 * sh.y * lean)));
     const s = g.toStage(size.width / 2 + f.x, size.height / 2 + f.y + WAIT_VIEW.drop * f.height);
@@ -2125,7 +2149,7 @@ export class FrontierMap {
    * waiting picture and the dive's first frame are the same pixels.
    */
   paintBare(g, gv, gsize, ratio) {
-    const sheet = sheetOf(this.rings ?? 1), z = gv.zoom, hw = gsize.width / 2 / z, hh = gsize.height / 2 / z;
+    const sheet = sheetOf(this.sheetRings()), z = gv.zoom, hw = gsize.width / 2 / z, hh = gsize.height / 2 / z;
     const box = { x0: gv.x - hw, y0: gv.y - hh, x1: gv.x + hw, y1: gv.y + hh };
     const corners = [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }];
     if (!this.quickSheet(g, { view: gv, size: gsize, ratio, sheet, corners, ringsOpen: this.rings ?? 1 })) {
@@ -2360,7 +2384,7 @@ export class FrontierMap {
     // the sheet the world is drawn on (map/table.mjs), and the table where the picture reaches past it. The paper's
     // grain is made for the same resolution as the provinces' own sheets (the tile view's sprite set, the far
     // bitmaps' step), so the paper is one
-    const sheet = sheetOf(ringsOpen);
+    const sheet = sheetOf(Math.max(ringsOpen, src.wideLand?.reach ?? 0));
     const paperRes = lod === 'tile' ? artSize(RADIUS * Math.max(z, artZoom) * dpr).r / RADIUS : farRes((this.cam.moving ? Math.min(z, this.cam.view.zoom) : z) * dpr);
     const seen = { x0: view.x - width / 2 / z, y0: view.y - height / 2 / z, x1: view.x + width / 2 / z, y1: view.y + height / 2 / z };
     const corners = [{ x: seen.x0, y: seen.y0 }, { x: seen.x1, y: seen.y0 }, { x: seen.x1, y: seen.y1 }, { x: seen.x0, y: seen.y1 }];
@@ -2506,7 +2530,8 @@ export class FrontierMap {
     const diving = !!this.dive && !this.dive.calm && (!!prep || this.cam.moving);
     const seaZoom = diving ? this.cam.view.zoom * DIVE.sea0 : this.cam.moving ? Math.min(this.cam.tween?.from?.zoom ?? z, this.cam.view.zoom) : z;
     const sea = (g, part) => {
-      if (coarse) return { pending: 0, rough: 0, seen: false };
+      // (SEA_DRAWN off: no cloud is laid at all, the sheet's bare paper lies past the opened land; map/cloudsea.mjs)
+      if (coarse || !SEA_DRAWN) return { pending: 0, rough: 0, seen: false };
       // (cloud is soft: it is made for the screen's own pixels, not for the finer ground canvas of a screen of one device px per px)
       const r = this.sea.paint(g, { box: seen, res: seaResFar(seaZoom * Math.min(dpr, this.dpr())), ringsOpen: seaRings, sheet, now: fxNow(), still: reducedMotion(), part, bakes: rush ? SEA_BAKES * 3 : SEA_BAKES, budget: prep === 'ask' ? -1 : prep ? DIVE.sea : null });
       if (r.pending) { pending += r.pending; this.dirty = true; }
@@ -2545,7 +2570,7 @@ export class FrontierMap {
       // (while the zoom travels the sea's drifting light is left out of the kept picture, which lasts a second: the
       // light is half the sea's cost)
       const zooming = this.cam.moving && Math.abs(Math.log(this.cam.drawn.zoom / this.cam.view.zoom)) > 1e-4;
-      const r = this.sea.paint(g, { box: a.box, res: seaResFar(seaZoom * Math.min(dpr, this.dpr())), ringsOpen: seaRings, sheet, now: fxNow(), still: reducedMotion(), part: zooming ? 'still' : null });
+      const r = SEA_DRAWN ? this.sea.paint(g, { box: a.box, res: seaResFar(seaZoom * Math.min(dpr, this.dpr())), ringsOpen: seaRings, sheet, now: fxNow(), still: reducedMotion(), part: zooming ? 'still' : null }) : { pending: 0, rough: 0 };
       rough += r.rough ?? 0;
       return { whole: this.art.misses === had && !r.pending && cells.length === 0 };
     } }) : null;
@@ -2564,6 +2589,24 @@ export class FrontierMap {
     }
     // away from the tile view: the sea over the far picture (at the tile view it lies between the props and the people)
     if (lod !== 'tile' || !tileOpts) { ctx.setTransform(...world); sea(ctx, null); }
+    // the recorded wide land (rings 129+, map/wideland.mjs): over the cloud sea that lies past the opened rings, at this
+    // frame's level of detail; a place the record does not list stays cloud (unknown, not land)
+    const wideLand = src.wideLand?.count ? src.wideLand : null;
+    // (territory-map, owner 2026-11-25 items 5/6: over the land, under the villages' marks, the tiles players own coloured
+    //  tile by tile with their nation's border round them — map/territorytiles.mjs)
+    const overLand = c => paintTerritoryTiles(c, wideLand, { seen, zoom: z, level: wideLevel(lod, coarse), view: quad ?? corners });
+    if (wideLand) { ctx.setTransform(...world); globalThis.__frontierTrace?.('scene: wide land'); this.wideDrawn = paintWideLand(ctx, wideLand, { seen, zoom: z, level: wideLevel(lod, coarse), overLand }); }
+    // (verify-pr205: and the holders of the drawn land that stands in the picture — the canvas paints a margin past the
+    //  screen, the tilted board more; the page's key names only colours the player can see: `shown`)
+    if (this.wideDrawn) this.wideDrawn.shown = holdersInView(cellsIn(wideLand, seen), quad ?? corners);
+    else this.wideDrawn = null;
+    // (territory-map: who holds a province is its keep's icon — from far painted here, nearer map/widemarks.mjs. The
+    //  page's key then names the nations whose TILES are in the picture, `nations`, and `keeps` those whose keep is)
+    if (this.wideDrawn && wideLand) {
+      this.wideDrawn.farKeeps = paintFarKeeps(ctx, wideLand, { seen, zoom: z, level: wideLevel(lod, coarse), viewer: src.viewerFaction ?? survey?.faction ?? null });
+      this.wideDrawn.nations = this.wideDrawn.territory?.nations ?? [];
+      this.wideDrawn.keeps = [...new Set(cellsIn(wideLand, seen).filter(c => c.holderKnown !== false && Number.isInteger(c.keep?.holder) && c.keep.holder < 6).map(c => c.keep.holder))].sort((a, b) => a - b);
+    }
     // the marks of the viewer's stage, on the land: the home wedge while there is no village yet; the rim of the village's own land
     const waiting = limited && Number.isInteger(survey.faction) && ['joined', 'ticket', 'refugee'].includes(survey.stage);
     // the season's first-home placement (home.mjs seasonPlace, in the source as `place`): the home region the map
@@ -2664,6 +2707,8 @@ export class FrontierMap {
       // where this frame's words may stand (map/labelpass.mjs): clear of the HUD, of each other, and not on a tile whose pile is put away
       const pass = F.pass = this.labelPass(z, !!w);
       realm?.(o);
+      // (the wide land's name, one tag a direction, from afar: nearer, the land itself says where it is)
+      if (wideLand && lod !== 'tile') paintWideTags(o, wideLand, { seen, zoom: z });
       labels?.(o, pass);
       if (src.threats?.length) { paintThreats(o, src.threats, z, src.threatLabel ?? null, 'label'); this.invalidateSoon(); }
       // the wait's words, the candidates' first: they keep clear of the standard's cloth, and the standard's own tag
@@ -3117,6 +3162,7 @@ export class FrontierMap {
     const { z, fx, still, survey } = F;
     B.markers = [];
     const now = survey.chainNow?.() ?? 0;
+    B.heads = [];
     // (one place at a time: while the character still walks out with its column, its face is not on the ribbon yet)
     const leaving = (this.art?.tokens ?? []).some(t => t.character?.own && t.character.leave);
     for (const m of B.marches) {
@@ -3130,6 +3176,11 @@ export class FrontierMap {
       const unit = B.byId?.get(m.host)?.unit ?? 0, walking = !m.arrived;
       // (a conquest season's board: any other season keeps the marker it had)
       const spots = F.KB ? marcherSpots(at.path, at.k, { zoom: z, lead }).sort((a, b) => a.y - b.y) : [];
+      // (territory-video-2: two columns at the same place — two expeditions out of one village, or arrived at one keep —
+      //  stood in one heap with their tags. Each later column steps aside across its road by a figure's width, as
+      //  Unciv gives each unit of a tile its own slot: map/marcher.mjs columnLane)
+      const lane = columnLane(B.heads ??= [], at, { zoom: z, path: at.path, k: at.k });
+      if (lane.dx || lane.dy) { for (const sp of spots) { sp.x += lane.dx; sp.y += lane.dy; } at.x += lane.dx; at.y += lane.dy; }
       let drawn = 0;
       for (const sp of spots) standing(ctx, F.up?.(sp.x, sp.y) ?? null, sp.x, sp.y, () => { if (paintMarcher(ctx, sp, { zoom: z, faction: F.faction, unit, now: fx, still, walking })) drawn += sp.kind === 'lead' || !lead ? 1 : 0; });
       // (its art is not here yet: the marker it had, the character's hexagon face on a short pin)
@@ -3141,7 +3192,7 @@ export class FrontierMap {
         ctx.restore();
         if (!(lead && paintPlayerFace(ctx, F.faction, at.x - d / 2, at.y - d * 1.3, d, { own: true }))) paintMarkerDisc(ctx, at.x, at.y - d * 0.82, d * 0.92, { faction: F.faction });
       });
-      B.markers.push({ m, at, lead, top: drawn ? marcherTop(z, lead) : d * 1.32 });
+      B.markers.push({ m, at, lead, top: drawn ? marcherTop(z, lead) : d * 1.32, spots: drawn ? spots : [] });
       F.live = true;
 
     }
@@ -3182,9 +3233,12 @@ export class FrontierMap {
       const c = project(hex.q, hex.r);
       paintBellTag(ctx, c.x, c.y + RADIUS * FLATTEN * (h.home ? 1.5 : 0.92), formingText(), { zoom: z, place: 'below', gap: 3, accent: col, anchor: c, pass });
     }
+    // (territory-video-2: the marching figures are things the words keep clear of — the march's tag stood over its own
+    //  column's heads, and another's: each figure's box blocks the label pass before any tag is placed)
+    if (pass?.block) for (const k of B.markers ?? []) for (const sp of k.spots ?? []) { const b = marcherBox(sp, z); pass.block(sp.x, sp.y, b); }
     for (const k of B.markers ?? []) {
       // (the marker stands `top` world px over the ribbon on a flat board; the tag hangs under it, clear of the face)
-      paintBellTag(ctx, k.at.x, k.at.y - k.top * (F.up ? 1.1 : 1), k.m.arrived ? awaitKeyText() : marchTagText(k.m.arriveBell), { zoom: z, place: 'above', gap: 5, accent: col, anchor: k.at, pass, size: 12, hud: true });
+      paintBellTag(ctx, k.at.x, k.at.y - k.top * (F.up ? 1.1 : 1), markerTagText(k.m), { zoom: z, place: 'above', gap: 5, accent: col, anchor: k.at, pass, size: 12, hud: true });
     }
     // (under the leader's feet and clear of the village's bottom row: centred on the leader, its left half lay over the houses;
     // not while the village itself is selected: its card says it, and the lens's own words stand there)
@@ -3195,7 +3249,7 @@ export class FrontierMap {
     // the next village's plate, and the label pass moved them up over the figure's feet)
     const awayFig = B.away?.fig ?? null, awayBody = awayFig ? characterBody(awayFig.character.share ?? 1) : null;
     if (awayFig && pass?.block) pass.block(awayFig.x, awayFig.y, { x: awayFig.x - awayBody.half * RADIUS, y: awayFig.y - awayBody.up * RADIUS, w: 2 * awayBody.half * RADIUS, h: (awayBody.up + awayBody.down) * RADIUS });
-    if (B.away && !(F.selHex && F.A) && !villageSel && !this.piece && !(B.away.hex && hid(B.away.hex))) paintBellTag(ctx, awayFig ? awayFig.x - awayBody.half * RADIUS : B.away.at.x, B.away.at.y + RADIUS * 0.6, awayText(B.away.arriveBell, Number.isInteger(F.src?.bell) ? F.src.bell : null), { zoom: z, place: 'below', gap: 4, accent: col, anchor: B.away.at, pass, size: 12, start: !!awayFig });
+    if (B.away && !(F.selHex && F.A) && !villageSel && !this.piece && !(B.away.hex && hid(B.away.hex))) paintBellTag(ctx, awayFig ? awayFig.x - awayBody.half * RADIUS : B.away.at.x, B.away.at.y + RADIUS * 0.6, awayText(B.away.arriveBell, Number.isInteger(F.src?.seenBell) ? F.src.seenBell : null), { zoom: z, place: 'below', gap: 4, accent: col, anchor: B.away.at, pass, size: 12, start: !!awayFig });
     if (B.explores.length) {
       const e = B.explores[0], hex = tileHex(e.p, e.q, e.tile);
       // (over the flag's top: the flag itself stays in sight)
@@ -3285,6 +3339,11 @@ export class FrontierMap {
       const c = provincePixel(m.p, m.q);
       paintTag(ctx, c.x, c.y, m.text, { zoom: z, place: 'above', size: 11.5, anchor: c, spare: m.state !== 'failed' });
     }
+    // (territory-video-2) the wide land's keeps and the hosts standing on it (map/widemarks.mjs): what its colours belong to
+    if (src.wideLand?.count && F.seen) {
+      this.wideMarks = paintWideMarks(ctx, src.wideLand, { seen: F.seen, zoom: z, level: wideLevel(F.lod, false), viewer: F.faction ?? src.viewerFaction ?? null, dpr: F.dpr ?? 1, now: fx, still,
+        stand: (x, y, fn) => standing(ctx, F.up?.(x, y) ?? null, x, y, fn) });
+    } else this.wideMarks = null;
     if (F.lod === 'tile') {
       // a reach is lit by contrast: everything outside it is a little darker (the land, what stands on it, who walks there)
       if (F.A && F.seen) paintReachDim(ctx, F.A, { box: F.seen, now: fx, still, dim: F.A.dest ? 0.5 : 1 });
@@ -3376,6 +3435,12 @@ export class FrontierMap {
   /** Over the depth dressing: the words of the ground marks (the provisional tag, the acting host, the arrival, a refusal). */
   overPass(ctx, F) {
     const { z, src } = F, pass = F.pass ?? null;
+    // (territory-video-2) whose each province of the wide land is, and the troops of the hosts standing there: after the
+    // board's own words (they give way to them), map/widemarks.mjs
+    // (verify-pr197: with the picture's own px — `seen` is the tilted board's larger flat box — when the pass is the screen's)
+    const plateScreen = pass?.bounds ? { screen: (x, y) => this.project(x, y, { box: true }), bounds: pass.bounds } : {};
+    const wideNames = src.wideLand?.count && F.seen ? () => paintWideNames(ctx, src.wideLand, { seen: F.seen, zoom: z, level: wideLevel(F.lod, false), viewer: F.faction ?? src.viewerFaction ?? null, pass, ...plateScreen }) : () => 0;
+    if (F.lod !== 'tile') wideNames();
     // (at the tile view a provisional village's plate carries 仮: map/plates.mjs)
     if (F.lod === 'province') for (const land of F.lands()) paintProvisionalTag(ctx, land, { zoom: z });
     if (F.lod !== 'tile') return;
@@ -3386,6 +3451,7 @@ export class FrontierMap {
     const A = F.A;
     const hid = hex => { const at = hex ? locate(hex.q, hex.r) : null; return !!at && !!pass?.hiddenAt(`${at.p},${at.q},${at.idx}`); };
     this.boardOver(ctx, F, hid);
+    wideNames();
     // S1: when each caravan on the road arrives
     for (const t of F.s1Tags ?? []) {
       const [q, r] = inverseHex(t.x, t.y).split(',').map(Number);
@@ -3398,11 +3464,13 @@ export class FrontierMap {
     // the keeps' words and dials (a conquest season)
     if (F.KB) F.KB.over(ctx, F, hid);
     // a pick's own words: what the tap will do, on a bell-metal tag over the lit set
-    if (A?.mode === 'pick' && A.label) {
+    // (fix-loop10, LP10-3: the words are read at every paint — a label function follows a language change)
+    const pickWord = A?.mode === 'pick' ? pickLabelText(A.label) : '';
+    if (A?.mode === 'pick' && pickWord) {
       // (a small set: over its top edge; a set as wide as a province: under the tile it spreads from, where the player is looking)
       const o = A.origin ? tileHex(A.origin.p, A.origin.q, A.origin.tile) : null, wide = A.tiles.length > 19 && !!o;
       const top = wide ? (c => ({ x: c.x, y: c.y + RADIUS * FLATTEN * 1.5 }))(project(o.q, o.r)) : reachTop(A);
-      if (top) paintBellTag(ctx, top.x, top.y, A.label, { zoom: z, place: wide ? 'below' : 'above', gap: wide ? 4 : 9, accent: `rgb(${F.palette.move.rim.join(',')})`, anchor: top, pass, size: 14 });
+      if (top) paintBellTag(ctx, top.x, top.y, pickWord, { zoom: z, place: wide ? 'below' : 'above', gap: wide ? 4 : 9, accent: `rgb(${F.palette.move.rim.join(',')})`, anchor: top, pass, size: 14 });
     }
     // the host that acts, under the selected tile (tap the tile again for the next one)
     if (A && A.mode === 'select' && A.hex && !hid(A.hex) && !(this.proto.on && this.proto.hush(F.fx, A.hex))) {

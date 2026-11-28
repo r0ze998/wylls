@@ -278,10 +278,16 @@ fn create_params_ok(x: &frontier_abi::v2::presets::SeasonParamsV2) -> bool {
 /// (`0x2000 | 4`), which `validate` does not list either; without it the
 /// rights build could not create a Season at all (its Grants ran only on
 /// hand-written Seasons in the host harness).
+///
+/// ⑳ NFT resident ID (`nft-experimental`; owner decision 2026-11-18 18:26
+/// JST, local and devnet only): the same view for EXACTLY that build's own
+/// version (`0x8000 | 4`), so the devnet candidate can create its Seasons
+/// with the real CreateSeason (before, only hand-written Seasons ran it).
 #[cfg(any(
     feature = "localnet-expedition-sbf",
     feature = "devnet-playable-sbf",
-    feature = "rights-experimental"
+    feature = "rights-experimental",
+    feature = "nft-experimental"
 ))]
 fn range_view(
     x: &frontier_abi::v2::presets::SeasonParamsV2,
@@ -295,7 +301,8 @@ fn range_view(
 #[cfg(not(any(
     feature = "localnet-expedition-sbf",
     feature = "devnet-playable-sbf",
-    feature = "rights-experimental"
+    feature = "rights-experimental",
+    feature = "nft-experimental"
 )))]
 fn range_view(
     x: &frontier_abi::v2::presets::SeasonParamsV2,
@@ -1211,8 +1218,8 @@ mod tests {
             "bad conquest block (continuous)"
         );
         assert!(
-            refused(|p| p.cq.placement = 2),
-            "bad conquest block (placement)"
+            refused(|p| p.cq.placement = 3),
+            "bad conquest block (placement; 2 is PLACEMENT_MIXED)"
         );
         assert!(
             refused(|p| p.cq.dormant_after_secs += 1),
@@ -1227,15 +1234,23 @@ mod tests {
     /// The isolated localnet expedition SBF lane: its own version 0x4804 (not in `validate`'s 3/4/5) is accepted by
     /// CreateSeason, the generic `validate` is NOT relaxed (it still refuses the raw parameters), and the range
     /// view maps only that exact version.
-    #[cfg(any(feature = "localnet-expedition-sbf", feature = "devnet-playable-sbf"))]
+    #[cfg(all(
+        any(feature = "localnet-expedition-sbf", feature = "devnet-playable-sbf"),
+        not(feature = "coexist-experimental")
+    ))]
     #[test]
     fn the_lane_accepts_exactly_its_own_version() {
         use frontier_abi::v2::presets::PROGRAM_VERSION_S1;
-        assert_eq!(crate::PROGRAM_VERSION, 0x4804, "the lane's version");
+        assert!(
+            frontier_abi::world_index::expedition_dispatch_ix::is_dispatch_version(
+                crate::PROGRAM_VERSION
+            ),
+            "the lane's version (0x4804, or 0xC804 with ⑳'s NFT residents)"
+        );
         let good = own_params();
         assert!(
             good.validate().is_err(),
-            "the generic validator is unchanged: it refuses 0x4804"
+            "the generic validator is unchanged: it refuses the lane's version"
         );
         assert!(
             create_params_ok(&good),
@@ -1258,7 +1273,8 @@ mod tests {
     /// `validate` still refuses it, the S1 version and the lane's are refused, and the view maps only that version.
     #[cfg(all(
         feature = "rights-experimental",
-        not(feature = "localnet-expedition-sbf")
+        not(feature = "localnet-expedition-sbf"),
+        not(feature = "coexist-experimental")
     ))]
     #[test]
     fn the_rights_build_accepts_exactly_its_own_version() {
@@ -1279,12 +1295,38 @@ mod tests {
         }
     }
 
+    /// ⑳ The NFT build (`nft-experimental`, devnet candidate): CreateSeason accepts exactly its own version
+    /// (`0x8004`), the generic `validate` still refuses it, S1's, the lanes' and the rights build's are refused.
+    /// Not the expedition revision with NFT residents (0xC804, host or the NFT lane): that build's own version
+    /// is not `0x8004`.
+    #[cfg(all(
+        feature = "nft-experimental",
+        not(feature = "expedition-dispatch-experimental"),
+        not(feature = "rights-experimental")
+    ))]
+    #[test]
+    fn the_nft_build_accepts_exactly_its_own_version() {
+        use frontier_abi::v2::presets::PROGRAM_VERSION_S1;
+        assert_eq!(crate::PROGRAM_VERSION, 0x8000 | PROGRAM_VERSION_S1);
+        let good = own_params();
+        assert!(good.validate().is_err(), "validate is unchanged");
+        assert!(create_params_ok(&good), "CreateSeason accepts it");
+        assert_eq!(range_view(&good).base.program_version, PROGRAM_VERSION_S1);
+        for v in [PROGRAM_VERSION_S1, 0x4804, 0xC804, 0x2004, 0x8005] {
+            let mut p = good;
+            p.base.program_version = v;
+            assert_eq!(range_view(&p), p, "{v:#06x} is viewed as given");
+            assert!(!create_params_ok(&p), "{v:#06x} is refused");
+        }
+    }
+
     /// Every other build: the check is the original one (the view is the identity), so 0x4804 is refused and this
     /// binary's own listed version is accepted.
     #[cfg(not(any(
         feature = "localnet-expedition-sbf",
         feature = "devnet-playable-sbf",
-        feature = "rights-experimental"
+        feature = "rights-experimental",
+        feature = "nft-experimental"
     )))]
     #[test]
     fn other_builds_check_unchanged() {
@@ -1339,5 +1381,38 @@ mod tests {
         } else {
             assert_eq!(p.quicknet_pk_hash, crate::QUICKNET_PK_HASH);
         }
+    }
+
+    /// ②+⑨+⑩ in one build (`coexist-experimental`, allocation rev 8): CreateSeason accepts exactly the combined
+    /// version (0x3005 on S1, 0x7805 on the playable lane), the generic `validate` still refuses it, and every
+    /// single-feature version (S1, custody 5, rights 0x2004, capacity 0x1004/0x1005, the lane's 0x4804, the NFT
+    /// lane's 0xC804, the other combined version) is refused.
+    #[cfg(feature = "coexist-experimental")]
+    #[test]
+    fn the_combined_build_accepts_exactly_its_own_version() {
+        use frontier_abi::feature_registry as fr;
+        use frontier_abi::v2::presets::PROGRAM_VERSION_S1;
+        let want = if cfg!(feature = "expedition-dispatch-experimental") {
+            fr::COEXIST_LANE_VERSION
+        } else {
+            fr::COEXIST_S1_VERSION
+        };
+        assert_eq!(crate::PROGRAM_VERSION, want);
+        let good = own_params();
+        assert!(good.validate().is_err(), "validate is unchanged");
+        assert!(create_params_ok(&good), "CreateSeason accepts it");
+        assert_eq!(range_view(&good).base.program_version, PROGRAM_VERSION_S1);
+        for v in [4, 5, 0x2004, 0x1004, 0x1005, 0x4804, 0xC804, 0x3004, 0x7804] {
+            let mut p = good;
+            p.base.program_version = v;
+            assert!(!create_params_ok(&p), "{v:#06x} is refused");
+        }
+        let mut other = good;
+        other.base.program_version = if want == fr::COEXIST_LANE_VERSION {
+            fr::COEXIST_S1_VERSION
+        } else {
+            fr::COEXIST_LANE_VERSION
+        };
+        assert!(!create_params_ok(&other), "the other combined version");
     }
 }

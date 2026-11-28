@@ -40,7 +40,11 @@ test('English: no Japanese, no banned word', () => {
 
 test('the scale reaches the page only from a capture-demo start, and both card waits use it', () => {
   const gate = readFileSync(new URL('flocalplay.mjs', WEB), 'utf8');
-  assert.match(gate, /const playedAs = launcher && claimedDemo !== null \? Object\.freeze\(\{ \.\.\.played, clockScale: claimedDemo, \.\.\.\(endAt !== null \? \{ worldEndsAt: endAt \} : \{\}\) \}\) : played;/);
+  assert.match(gate, /const playedDemo = launcher && claimedDemo !== null \? Object\.freeze\(\{ \.\.\.playedEnd, clockScale: claimedDemo \}\) : playedEnd;/);
+  // (wide-local-playable: a local wide world adds its own statement, never a clock scale)
+  // (fix-loop6, LP6-12: then the contest pair's role, never a clock scale either)
+  assert.match(gate, /const playedWide = launcher && claimedWide !== null \? Object\.freeze\(\{ \.\.\.playedDemo, wideLand: claimedWide \}\) : playedDemo;/);
+  assert.match(gate, /const playedAs = launcher && state\.pairRole \? Object\.freeze\(\{ \.\.\.playedAi, pair: state\.pairRole \}\) : playedAi;/);
   assert.match(gate, /localPlay: playedAs \}/);
   assert.match(gate, /claimedDemo = launcherCaptureDemo\(body\?\.captureDemo\);/, 'the scale is the checked start answer (10..60)');
   const card = readFileSync(new URL('hud/marchcard.mjs', WEB), 'utf8');

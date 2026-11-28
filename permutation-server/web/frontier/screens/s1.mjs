@@ -26,13 +26,18 @@ import { hostParts } from '../faddr.mjs';
 import { hexDistance, ringOf, wedgeOf } from '../fgeo.mjs';
 import { ownTag } from '../people/ui.mjs';
 import { MAX_VAULTS, VAULT_COST } from '../fcaravan.mjs';
-import { S1_WORDS, caravanArriveBell, caravanId } from '../map/s1marks.mjs';
+import { S1_WORDS, caravanArriveBell, arriveBellOfTs, caravanId } from '../map/s1marks.mjs';
+import { bellAt } from '../clock.mjs';
 import { cardHead, chip, fold, label } from './parts.mjs';
 import { renderVillageOrders, S1_ORDER_KINDS } from './villageorders.mjs';
 import { swatch } from './shell.mjs';
-import { renderCoopSlot } from '../hud/coopentry.mjs';
+import { renderCoopSlot, coopDestinations } from '../hud/coopentry.mjs';
 import { arrivalView, cancelView, costView, manualView, spendable, renderStatus, cargoText as spendText } from '../hud/statusview.mjs';
 import { arrivalOnRoad, createCaravanWatch, statusFrom } from '../hud/statussources.mjs';
+import { renderRights } from './rights.mjs';
+import { renderCustody } from './custody.mjs';
+import { viewTile, fogActive } from '../map/fog.mjs';
+import { COEXIST_LANE, localLane } from '../flocalplay-lane.mjs';
 
 // ------------------------------------------------------------------ the rules the page offers by (structure.rs, caravan.rs, nation.rs)
 /** structure::KIND_*. */
@@ -162,6 +167,7 @@ export function s1TileModel(FS, sel) {
     seize: seizeOffer(FS, prov, idx, v, 'vault') ?? seizeOffer(FS, prov, idx, st, 'structure'),
     build: { vault: { cost: VAULT_COST, blocks: vaultBlocks }, structures },
     raids: raidOffers(FS).filter(r => r.p === p && r.q === q && r.tile === idx),
+    stops: domesticRaidOffers(FS).filter(r => r.p === p && r.q === q && r.tile === idx),
   };
 }
 
@@ -293,6 +299,49 @@ export function raidOffers(FS) {
 }
 
 /**
+ * (fix-9-10-followups, the local coexist lane only — `FS.custody.on`, which only refreshCustody sets there) Stopping a
+ * caravan of the viewer's own nation (caravan.rs RaidDomestic, 0xBE): a clash never raids a caravan of the raider's own
+ * faction, so a `--two` pair — always one nation — could never lose a caravan on the road. The program opens the raid
+ * when one of the viewer's hosts stood, in the roster, on the tile where the caravan stood at the start of a resolved
+ * turn (`bell < resolved_next`), from that turn or earlier, at most RAID_DECIDE_BELLS turns ago, the raid not opened
+ * there before, and none of the caravan owner's hosts on that tile (the program checks that one: NotOnTile). Then the
+ * usual decision (raidOffers) takes it home or burns its load.
+ * `[{p, q, tile, slot, bell, entry, hostHolding: {p, q, site, gen}, caravan}]` — `caravan` the feed's entry.
+ */
+export function domesticRaidOffers(FS) {
+  if (!FS.custody?.on) return [];
+  const out = [];
+  const moving = FS.s1?.caravans?.moving ?? [];
+  const bell = Number(FS.nowBell ?? 0), me = viewerTag(FS), faction = Number(FS.citizen?.faction);
+  for (const env of FS.provinces?.values?.() ?? []) {
+    const prov = env.province;
+    if (!prov) continue;
+    const rn = Number(prov.resolvedNext ?? 0);
+    const entries = Array.from(prov.entries ?? []);
+    (prov.caravans ?? []).forEach((s, slot) => {
+      const id = BigInt(s.id ?? 0);
+      if (id === 0n || Number(s.raidOff) !== RAID_NONE || Number(s.faction) !== faction) return;
+      const caravan = moving.find(c => caravanId(c.ownerTag, c.seq) === id);
+      if (!caravan || isMine(caravan.holderTag ?? caravan.ownerTag, me)) return;
+      const first = Number(s.firstBell), n = Math.min(Number(s.n ?? 0), 8);
+      for (let k = n - 1; k >= 0; k--) {
+        const b = first + k;
+        if (b >= rn || bell > b + RAID_DECIDE_BELLS) continue;
+        const tile = Number(s.tiles?.[k] ?? s.tiles?.[String(k)]);
+        let entry = -1, hostHolding = null;
+        entries.forEach((e, i) => {
+          if (entry >= 0 || Number(e.state) !== 1 || Number(e.tile) !== tile || Number(e.fromBell) > b) return;
+          const h = (FS.holdings ?? []).find(x => hostOfHolding(e.id, x));
+          if (h) { entry = i; hostHolding = { p: h.p, q: h.q, site: h.site, gen: h.gen ?? 0 }; }
+        });
+        if (entry >= 0) { out.push({ p: prov.p, q: prov.q, tile, slot, bell: b, entry, hostHolding, caravan }); break; }
+      }
+    });
+  }
+  return out;
+}
+
+/**
  * The village's S1 view: the viewer's storehouses, caravans and structures,
  * where a caravan may go from the village in hand, its forts in the
  * village's province, and the nation (stances, proposals, the viewer's
@@ -307,12 +356,26 @@ const planScope = FS => { const pin = FS.pin ?? null; return { world: pin?.progr
  * another's village the province's record shows on that tile. Null when the page holds no such thing there — a tile
  * whose lists or province are not read gives null, never a guessed place.
  */
+/**
+ * (food-net-caravan, owner 2026-11-25 21:22 Q-LP17-4) Whether ANOTHER player's place — a village or a storehouse at
+ * tile `tile` of (p, q), of nation `faction` — may be offered as a caravan's destination: one of the viewer's own
+ * nation's, or one whose tile is IN SIGHT NOW (map/fog.mjs viewTile, L3). Under the fog the list named every village
+ * of the provinces the page had read — six nations' villages with province and tile, none of them on the map
+ * (loop-play17 LP17-4). A place seen before and now out of sight is not offered. Without fog (viewTile: always):
+ * every place, as before. The viewer's own places and the ① requests the viewer accepted (a place its owner
+ * published on the board, fix-loop8 LP8-3) do not pass through here.
+ */
+export const otherPlaceOffered = (FS, { p, q, tile, faction }) =>
+  (Number.isInteger(FS?.citizen?.faction) && Number(faction) === FS.citizen.faction) || viewTile(p, q, tile);
+
 export function s1PlaceAt(FS, sel) {
   if (!sel || !Number.isInteger(sel.p) || !Number.isInteger(sel.q) || !Number.isInteger(sel.idx)) return null;
   const { p, q, idx } = sel, mine = viewerTag(FS);
   const v = (FS.s1?.caravans?.vaults ?? []).find(x => x.p === p && x.q === q && x.tile === idx);
   if (v) {
     if (mine === null || mine === undefined) return null;
+    // (food-net-caravan, Q-LP17-4: another's storehouse out of sight is not a place the map hands over)
+    if (!isMine(v.ownerTag, mine) && !otherPlaceOffered(FS, { p, q, tile: idx, faction: v.faction })) return null;
     return isMine(v.ownerTag, mine) ? { kind: 'vault', p, q, tile: idx, gen: v.gen } : { kind: 'vault', p, q, tile: idx, gen: v.gen, other: true, faction: v.faction };
   }
   const own = (FS.holdings ?? []).find(o => o.p === p && o.q === q && o.tile === idx);
@@ -323,6 +386,7 @@ export function s1PlaceAt(FS, sel) {
     const mirror = prov.siteMirror?.[j];
     if (!mirror || Number(mirror.state) !== SITE_HOLDING || Number(prov.sites?.[j]) !== idx) continue;
     if ((FS.holdings ?? []).some(o => o.p === p && o.q === q && o.site === j)) continue;
+    if (!otherPlaceOffered(FS, { p, q, tile: idx, faction: Number(mirror.faction) })) return null;
     return { kind: 'holding', p, q, site: j, gen: null, tile: idx, other: true, faction: Number(mirror.faction) };
   }
   return null;
@@ -360,7 +424,7 @@ export function s1PlanOffers(FS, sel) {
 export function s1VillageModel(FS) {
   const s1 = FS.s1 ?? {}, mine = viewerTag(FS), h = activeHolding(FS);
   const vaults = (s1.caravans?.vaults ?? []).filter(v => isMine(v.ownerTag, mine));
-  const caravans = (s1.caravans?.moving ?? []).filter(c => isMine(holderOf(c), mine)).map(c => ({ ...c, arriveBell: caravanArriveBell(c) }));
+  const caravans = (s1.caravans?.moving ?? []).filter(c => isMine(holderOf(c), mine)).map(c => ({ ...c, arriveBell: arriveBellOfTs(c, ts => (Number.isFinite(Number(FS.season?.genesisTs)) ? bellAt(Number(FS.season.genesisTs), ts) : null)) ?? caravanArriveBell(c) }));
   const structures = (s1.structures?.structures ?? []).filter(s => isMine(s.ownerTag, mine)).map(s => ({ ...s, name: KIND_NAME[s.kind] }));
   // where a caravan may leave from: the village in hand (its stores now) or one of the viewer's storehouses (the stores
   // the herald read from its account; a storehouse whose stores are not known yet offers nothing to send)
@@ -376,6 +440,18 @@ export function s1VillageModel(FS) {
     ...vaults.map(v => ({ kind: 'vault', p: v.p, q: v.q, tile: v.tile, gen: v.gen })),
     ...othersPlaces(FS, mine, h),
   ];
+  // (fix-loop8, LP8-3: the destinations of the ① requests this viewer accepted on the board — hud/coopboard.mjs
+  //  acceptedDestinations: the request's own published place, even when its province is out of sight and not loaded.
+  //  One already listed is marked, not listed twice. Its tile comes from the province when it is loaded; otherwise the
+  //  send reads it first — controller s1Caravan)
+  for (const c of coopDestinations(FS)) {
+    if (own(FS, c)) continue;
+    const at = destinations.find(x => x.kind === 'holding' && x.p === c.p && x.q === c.q && x.site === c.site);
+    if (at) { at.coop = c.coop; at.coopGen = c.gen; continue; }
+    const prov = FS.provinces?.get?.(`${c.p},${c.q}`)?.province;
+    const t = Number(prov?.sites?.[c.site]);
+    destinations.push({ ...c, tile: Number.isInteger(t) ? t : null, faction: Number.isInteger(c.faction) ? c.faction : null, coopGen: c.gen });
+  }
   const prov = h ? FS.provinces?.get?.(`${h.p},${h.q}`)?.province ?? null : null;
   const forts = h ? structures.filter(s => s.kind === KIND.fort && s.p === h.p && s.q === h.q).map(s => {
     const r = (prov?.forts ?? []).find(f => Number(f.tile) === s.tile && Number(f.state) !== 0);
@@ -441,11 +517,16 @@ export const OTHER_PLACES = 24;
  * caravans feed and their villages in the provinces the page has read (a
  * village's generation is read from its Holding at sending: `gen: null`),
  * the nearest to the village in hand first, OTHER_PLACES of them.
+ * (food-net-caravan, owner Q-LP17-4: only the viewer's own nation's places and those in sight now — otherPlaceOffered.)
  */
+/** Whether `c` (p, q, site) is one of the viewer's own villages. */
+const own = (FS, c) => (FS.holdings ?? []).some(o => o.p === c.p && o.q === c.q && o.site === c.site);
+
 export function othersPlaces(FS, mine, h) {
   const own = FS.holdings ?? [];
   // (the viewer's tag not read yet: whose storehouse is whose is unknown, so none is offered)
   const out = mine === null || mine === undefined ? [] : (FS.s1?.caravans?.vaults ?? []).filter(v => !isMine(v.ownerTag, mine))
+    .filter(v => otherPlaceOffered(FS, v))
     .map(v => ({ kind: 'vault', p: v.p, q: v.q, tile: v.tile, gen: v.gen, other: true, faction: v.faction }));
   for (const [key, e] of FS.provinces ?? []) {
     const prov = e?.province;
@@ -456,6 +537,7 @@ export function othersPlaces(FS, mine, h) {
       const mirror = prov.siteMirror?.[j];
       if (!mirror || Number(mirror.state) !== SITE_HOLDING) continue;
       if (own.some(o => o.p === p && o.q === q && o.site === j)) continue;
+      if (!otherPlaceOffered(FS, { p, q, tile: Number(prov.sites?.[j]), faction: Number(mirror.faction) })) continue;
       out.push({ kind: 'holding', p, q, site: j, gen: null, tile: Number(prov.sites?.[j]), other: true, faction: Number(mirror.faction) });
     }
   }
@@ -463,6 +545,13 @@ export function othersPlaces(FS, mine, h) {
   return out.map((x, i) => ({ x, i, d: far(x) })).sort((a, b) => a.d - b.d || a.i - b.i).slice(0, OTHER_PLACES).map(o => o.x);
 }
 
+/**
+ * (food-net-caravan) A destination's name for the form: the list is made again at every render AND at the send, and
+ * under the fog it changes as places come into and leave sight — the option's index alone could then name another
+ * place at the send. The form carries every option's key (the hidden `places`, by index); the send checks the place at
+ * the chosen index still has its key.
+ */
+export const placeKey = d => (d ? `${d.kind}:${d.p}:${d.q}:${d.kind === 'vault' ? `t${d.tile}` : `s${d.site}`}` : '');
 /** Two places are the same (a caravan cannot go where it starts). */
 export const samePlace = (a, b) => !!a && !!b && a.kind === b.kind && a.p === b.p && a.q === b.q && (a.kind === 'vault' ? a.tile === b.tile : a.site === b.site);
 
@@ -530,6 +619,10 @@ export function renderS1Tile(FS, sel) {
     <p>${L`あなたの軍勢がこの隊商に勝ちました。荷を奪って自分の村へ運ぶか、焼き払うかを決めてください。`}</p>
     <p class="muted">${r.open ? '' : L`決める期限を過ぎました。`}${L`決めずに期限を過ぎると、村まで隊商の道があれば荷は村へ運ばれ、道がなければターン ${fmtNum(r.decideBy + RAID_BURN_AFTER_BELLS)} 以降に焼かれます。`}</p>
     <div class="actions">${btn('s1-raid', { p: r.p, q: r.q, slot: r.slot, choice: 'take' }, L`奪って運ぶ`, { primary: true, disabled: !r.open })}${btn('s1-raid', { p: r.p, q: r.q, slot: r.slot, choice: 'burn' }, L`焼き払う`, { disabled: !r.open })}</div></div>`);
+  // (fix-9-10-followups: a caravan of the viewer's nation that stood here while the viewer's host did — local coexist only)
+  const stops = (m.stops ?? []).map(r => html`<div class="s1-stop">${label(L`隊商を止める（ターン ${fmtNum(r.bell + RAID_DECIDE_BELLS)} まで）`)}
+    <p>${L`ターン ${fmtNum(r.bell)} に、同じ国の${factionName(r.caravan.faction)}の隊商がこのマスにいて、あなたの軍勢も立っていました。止めると、荷を奪うか焼き払うかを決められます。持ち主の軍勢がこのマスにいると止められません。`}</p>
+    <div class="actions">${btn('s1-raid-open', { p: r.p, q: r.q, slot: r.slot }, L`隊商を止める`, { primary: true })}</div></div>`);
   const offer = (act, data, text, o) => html`<li class="s1-offer">${btn(act, data, text, { disabled: o.blocks.length > 0 })}<span class="muted">${costLine(o.cost)}</span>${o.blocks.length ? html`<span class="blocked">${o.blocks.map(b => (b === 'Insufficient' ? shortText(o.cost, m.have) : blockText(b))).join(' / ')}</span>` : ''}</li>`;
   const target = m.vault && !m.vault.mine ? { word: S1_WORDS.vault(), kind: 'vault' } : m.structure && !m.structure.mine ? { word: kindWord(m.structure.kind), kind: 'structure' } : null;
   const seize = m.seize && target ? html`<div class="s1-seize">${label(L`${target.word}を奪う`)}
@@ -554,13 +647,13 @@ export function renderS1Tile(FS, sel) {
     <p>${so.freeCity ? L`包囲が続けば自由都市を取り、あなたの村になります。` : L`包囲が続けば、最初の村なら占領、ほかの村なら奪取になります。`} ${L`宣言には軍勢の村から金 ${fmtNum(SIEGE_STAKE_GOLD)}（包囲の結果で返るか失われます）と兵器 ${fmtNum(SIEGE_ARMS)} を使います。宣言は公開され、守り手に知らされます。`}</p>
     <div class="actions">${btn('s1-siege', { p: sel.p, q: sel.q, tile: sel.idx }, L`包囲を宣言する`, { primary: true, disabled: so.blocks.length > 0 })}</div>
     ${so.blocks.length ? html`<p class="blocked">${so.blocks.map(b => (b === 'Insufficient' ? shortText(so.cost, so.have) : blockText(b))).join(' / ')}</p>` : ''}
-    <p class="muted">${L`宣言したあとにプログラムが判定すること：占領後の免除、先頭の軍勢、遅れて置かれた村の保護、奪う枠の空き、シーズン終了までに終わるか。`}</p></div>` : '';
+    <p class="muted">${L`宣言したあとにプログラムが判定すること：占領後の免除、先頭の軍勢、遅れて置かれた村の保護、奪う枠の空き、この世界の受付の終わりまでに終わるか。`}</p></div>` : '';
   // a tile already taken offers nothing to build: what stands there (and what can be done to it) is said above
   const build = m.site === 'Unknown' || m.vault || m.structure ? '' : html`${fold('s1-build', html`${icon('hammer')}${L`ここに建てる`}`, html`<ul class="list s1-offers">
     ${offer('s1-vault', { p: m.p, q: m.q, tile: m.idx }, L`${S1_WORDS.vault()}を建てる`, m.build.vault)}
     ${m.build.structures.map(o => offer('s1-structure', { p: m.p, q: m.q, tile: m.idx, kind: o.kind }, L`${kindWord(o.kind)}を建てる`, o))}</ul>
     <p class="muted">${L`費用は選んでいる村の蔵から払います。物見櫓はまわりの動きを知らせ、柵と要塞は通る敵を止めます。`}</p>`)}`;
-  return html`<div class="s1-tile">${here.length ? html`<ul class="list s1-here">${here}</ul>` : ''}${plan}${raids}${seize}${siege}${expel}${build}</div>`;
+  return html`<div class="s1-tile">${here.length ? html`<ul class="list s1-here">${here}</ul>` : ''}${plan}${stops}${raids}${seize}${siege}${expel}${build}</div>`;
 }
 
 /** The village's S1 card (screens/holding.mjs). */
@@ -602,6 +695,11 @@ export function renderS1Read(FS) {
 }
 
 export const caravanWatchOf = FS => { let w = watches.get(FS); if (!w) { w = createCaravanWatch(); watches.set(FS, w); } return w; };
+/**
+ * (owner-answers-ui, Q-LP18-1 (a)) Whether caravans cannot be sent from this page at all: local play whose lane does not
+ * carry SendCaravan (only the --coexist lane does: flocalplay-act.mjs COEXIST_LOCAL_LANE, controller.mjs localOrderRoute).
+ */
+export const caravansOff = FS => !!FS?.localPlay && localLane() !== COEXIST_LANE;
 export function renderS1Village(FS) {
   const m = s1VillageModel(FS);
   if (!m.holding) return '';
@@ -614,7 +712,10 @@ export function renderS1Village(FS) {
   const orderNote = renderVillageOrders(FS, m.holding, FS.chain?.now?.() ?? 0, { kinds: S1_ORDER_KINDS, rereadShown: !!readNote && rd.reread !== 'loading' && (rd.any || rd.reread === 'failed'),
     reread: { act: 's1-reread', label: L`一覧を読み直す`, offered: rd.can && rd.reread !== 'loading' } });
   // (another's village may share a province with the viewer's: its tile tells them apart)
-  const placeWord = d => (d.kind === 'vault' ? L`${S1_WORDS.vault()}（${d.p}, ${d.q} · マス ${d.tile}）`
+  // (fix-loop8, LP8-3: a ① request's destination names its site — its tile may not be loaded, the province out of sight)
+  const placeWord = d => (d.coop && !Number.isInteger(d.tile) ? L`① 依頼の届け先：村（${d.p}, ${d.q} · 村 ${d.site}）`
+    : d.coop ? L`① 依頼の届け先：村（${d.p}, ${d.q} · マス ${d.tile}）`
+    : d.kind === 'vault' ? L`${S1_WORDS.vault()}（${d.p}, ${d.q} · マス ${d.tile}）`
     : d.other || m.destinations.some(x => x.other && x.kind === 'holding' && x.p === d.p && x.q === d.q) ? L`${L`村`}（${d.p}, ${d.q} · マス ${d.tile}）` : L`村（${d.p}, ${d.q}）`);
   // (workstream 07: under each caravan, its arrival once its turn has come — past the turn is not "arrived": the line
   // says it is not settled yet; 04's own arrival replaces it when 04 registers one — and 04's cancel when registered:
@@ -639,8 +740,23 @@ export function renderS1Village(FS) {
   // (2026-11-17, ⑦: the place chosen on the map is the form's first choice — only where the view starts from its own
   //  markup; a choice the person already made in the form, and every amount, is theirs and is not written over)
   const pl = m.plan;
-  const firstDst = pl?.dst ?? m.destinations.findIndex(x => !x.other && !samePlace(m.sources[0], x));
+  // (fix-loop6, LP6-13: a source chosen on the map — 「ここから隊商を送る」 on a storehouse — is what the first destination is
+  //  told apart from; it was the village's, and the storehouse came out as both source and destination)
+  const plannedSrc = pl?.src !== null && pl?.src !== undefined ? m.sources[pl.src] : null;
+  const firstDst = pl?.dst ?? m.destinations.findIndex(x => !x.other && !samePlace(plannedSrc ?? m.sources[0], x));
   const firstSrc = pl?.src ?? (pl?.dst !== null && pl?.dst !== undefined && samePlace(m.sources[0], m.destinations[pl.dst]) ? m.sources.findIndex(x => !samePlace(x, m.destinations[pl.dst])) : -1);
+  // (fix-loop18, LP18-2: with one village and no storehouse the only start is that village, and the field's first —
+  //  and so default — destination was the same village: "The caravan would leave from where it goes". A place that is
+  //  the form's ONLY start is not listed as a destination; and where nothing of the viewer's own is left to choose first
+  //  (another player's place is never chosen by default), the field starts on "choose a destination", which sends nothing)
+  const soleSrc = m.sources.length === 1 ? m.sources[0] : null;
+  const dstListed = d => !(soleSrc && !d.other && samePlace(soleSrc, d));
+  const dstUnchosen = !(firstDst >= 0 && m.destinations[firstDst] && dstListed(m.destinations[firstDst]));
+  const dstAsk = dstUnchosen ? html`<option value="-1" selected disabled>${L`（行き先を選んでください）`}</option>` : '';
+  // (fix-loop6, LP6-13: the amounts' upper bound is the SELECTED source's stock — it was the most any source held, the
+  //  village's food 629 for a storehouse of wood 19 —, and follows a change of source: app.mjs, select[name=src])
+  const srcNow = m.sources[firstSrc >= 0 ? firstSrc : 0];
+  const haveOf6 = s => (s?.have ?? []).slice(0, 6).map(v => Math.max(0, Math.floor(Number(v) || 0)));
   const planned = pl?.dst !== null && pl?.dst !== undefined ? m.destinations[pl.dst] : pl?.src !== null && pl?.src !== undefined ? m.sources[pl.src] : null;
   // (corrected 2026-11-17: the note says what was chosen on the map and that it is the field's FIRST choice — not that
   //  it "is" the destination: a choice the person makes in the field afterwards is what is sent, and the note must not
@@ -653,19 +769,29 @@ export function renderS1Village(FS) {
     : pl.fort !== null ? html`<p class="notice" role="status" data-plan="fort" data-plan-id="${pl.id ?? ''}">${L`地図で選んだ要塞：マス ${pl.fort}。要塞の欄の最初の選択にしました。欄で選び直すと、兵を入れるのは選び直した要塞です。入れる人数は、あなたが決めてください。`} ${unpick}</p>` : '';
   const haveText = s => (s.kind === 'vault' && !s.known ? L`在庫はまだ読み込んでいません`
     : s.have.slice(0, 6).map((v, i) => (v > 0 ? `${RESOURCES[RESOURCE_ORDER[i]]} ${fmtNum(Math.floor(v))}` : '')).filter(Boolean).join(' · ') || L`空`);
-  const dstOption = (d, i) => html`<option value="${i}" ${raw(i === firstDst ? 'selected' : '')}>${placeWord(d)}${d.other ? ` · ${factionName(d.faction)}` : ''}</option>`;
+  const dstOption = (d, i) => html`<option value="${i}" data-key="${placeKey(d)}" ${raw(i === firstDst ? 'selected' : '')}>${placeWord(d)}${d.other && Number.isInteger(d.faction) ? ` · ${factionName(d.faction)}` : ''}</option>`;
   const ownDst = m.destinations.map((d, i) => [d, i]).filter(([d]) => !d.other), otherDst = m.destinations.map((d, i) => [d, i]).filter(([d]) => d.other);
-  const send = ownDst.length >= 2 || (m.sources.length && otherDst.length) ? html`<form class="vform" data-form="s1-caravan">
-    <label class="field">${L`出発地`}<select name="src" data-plan="${pl?.src ?? ''}">${m.sources.map((s, i) => html`<option value="${i}" ${raw(i === firstSrc ? 'selected' : '')}>${placeWord(s)} — ${s.locked ? errorText('CapturePending') : haveText(s)}</option>`)}</select></label>
-    <label class="field">${L`行き先`}<select name="dst" data-plan="${pl?.dst ?? ''}">${otherDst.length
-      ? html`<optgroup label="${L`あなたの場所`}">${ownDst.map(([d, i]) => dstOption(d, i))}</optgroup><optgroup label="${L`ほかの人の場所`}">${otherDst.map(([d, i]) => dstOption(d, i))}</optgroup>`
-      : ownDst.map(([d, i]) => dstOption(d, i))}</select></label>
-    ${sendable.map(x => html`<div class="count-row"><label class="count-label" for="s1-c${x.i}">${RESOURCES[x.r]}</label><input id="s1-c${x.i}" name="c${x.i}" type="number" min="0" max="${x.have}" step="1" value="0" inputmode="numeric"></div>`)}
+  const ownListed = ownDst.filter(([d]) => dstListed(d));
+  // (owner-answers-ui, owner 2026-11-26 Q-LP18-1 (a): in a local world whose lane does not carry SendCaravan — every
+  //  local world but --coexist, flocalplay-act.mjs COEXIST_LOCAL_LANE — every caravan was refused only after the press.
+  //  The form says so first and its button is off, the line named for screen readers. Display only: nothing else changes)
+  const off = caravansOff(FS);
+  const offLine = off ? html`<p class="blocked" id="s1-caravan-off" role="status">${L`この世界では隊商を送れません。行き先の一覧は見るだけです。`}</p>` : '';
+  const send = ownDst.length >= 2 || (m.sources.length && otherDst.length) ? html`${offLine}<form class="vform" data-form="s1-caravan">
+    <label class="field">${L`出発地`}<select name="src" data-plan="${pl?.src ?? ''}">${m.sources.map((s, i) => html`<option value="${i}" data-have="${haveOf6(s).join(',')}" ${raw(i === firstSrc ? 'selected' : '')}>${placeWord(s)} — ${s.locked ? errorText('CapturePending') : haveText(s)}</option>`)}</select></label>
+    <label class="field">${L`行き先`}<select name="dst" data-plan="${pl?.dst ?? ''}">${dstAsk}${otherDst.length
+      ? html`${ownListed.length ? html`<optgroup label="${L`あなたの場所`}">${ownListed.map(([d, i]) => dstOption(d, i))}</optgroup>` : ''}<optgroup label="${L`ほかの人の場所`}">${otherDst.map(([d, i]) => dstOption(d, i))}</optgroup>`
+      : ownListed.map(([d, i]) => dstOption(d, i))}</select></label>
+    <input type="hidden" name="places" value="${m.destinations.map(placeKey).join('|')}">
+    <input type="text" name="picked" value="" hidden tabindex="-1" aria-hidden="true" autocomplete="off">
+    ${sendable.map(x => html`<div class="count-row"><label class="count-label" for="s1-c${x.i}">${RESOURCES[x.r]}</label><input id="s1-c${x.i}" name="c${x.i}" type="number" min="0" max="${haveOf6(srcNow)[x.i] ?? 0}" step="1" value="0" inputmode="numeric"></div>`)}
     <p class="muted">${L`運べる量は出発地の蔵にある分までです（出発地ごとの在庫は上の一覧のとおり）。`}</p>
-    <div class="actions"><button type="submit" class="btn primary">${L`隊商を送る`}</button></div>
+    <div class="actions"><button type="submit" class="btn primary"${raw(off ? ' disabled aria-describedby="s1-caravan-off"' : '')}>${L`隊商を送る`}</button></div>
     ${otherDst.length ? html`<p class="muted">${L`ほかの人の村や貯蔵庫へ送ると、着いた荷はその人のものになります。ほかの人あての隊商は、ゲーム内の鍵ではなくウォレットで署名して送ります。`}</p>` : ''}
+    ${fogActive(FS) ? html`<p class="muted s1-dst-sight">${L`行き先に並ぶのは、あなたの場所、あなたの国の村と貯蔵庫、いま見えている村と貯蔵庫だけです。`}</p>` : ''}
+    ${otherDst.some(([d]) => d.coop) ? html`<p class="muted s1-coop-dst">${L`「① 依頼の届け先」は、国をまたぐ依頼の板であなたが「応じる」と答えた依頼の行き先です（依頼した人が板に公開した場所だけ。まわりの土地は見えないままです）。送ったあと、板で隊商を依頼に結び付けると、到着が数えられます。`}</p>` : ''}
     <p class="muted">${L`隊商は軍勢より遅く、道の上で略奪されることがあります。物見櫓の見張る土地や味方の柵の近くを通ると安全です。`}</p></form>`
-    : listsRead ? html`<p class="muted">${L`隊商を送れる行き先（ほかの村か貯蔵庫）がまだありません。`}</p>` : html`<p class="muted">${L`貯蔵庫の一覧をまだ読めていないので、送れる行き先がそろっていません。`}</p>`;
+    : off ? offLine : listsRead ? html`<p class="muted">${L`隊商を送れる行き先（ほかの村か貯蔵庫）がまだありません。`}</p>` : html`<p class="muted">${L`貯蔵庫の一覧をまだ読めていないので、送れる行き先がそろっていません。`}</p>`;
   const fort = m.forts.length ? html`<form class="vform" data-form="s1-fort">
     <label class="field">${L`要塞`}<select name="tile" data-plan="${pl?.fort ?? ''}">${m.forts.map(f => html`<option value="${f.tile}" ${raw(pl?.fort === f.tile ? 'selected' : '')}>${L`マス ${f.tile}（兵 ${fmtNum(f.troops)} / ${fmtNum(FORT_MAX_TROOPS)}）`}</option>`)}</select></label>
     <div class="count-row"><label class="count-label" for="s1-ft">${L`入れる槍兵（控えから）`}<span class="muted"> / ${fmtNum(m.spearmen)}</span></label><input id="s1-ft" name="troops" type="number" min="1" max="${Math.min(m.spearmen, FORT_MAX_TROOPS)}" step="1" value="${Math.min(100, m.spearmen) || 1}" inputmode="numeric"></div>
@@ -696,7 +822,7 @@ export function renderS1Village(FS) {
     ${fold('s1-send', html`${icon('flag')}${L`隊商を送る`}`, send, { open: !!pl && !pl.lost && pl.fort === null })}
     ${fort ? fold('s1-fort', html`${icon('shield')}${L`要塞に兵を入れる`}`, fort, { open: !!pl && pl.fort !== null }) : ''}
     ${nation ? fold('s1-nation', html`${icon('banner')}${L`国の議会`}`, nation) : ''}
-    ${renderCoopSlot(FS)}</section>`;
+    ${renderCoopSlot(FS)}</section>${renderRights(FS)}${renderCustody(FS)}`;
 }
 
 /** A proposal in words. */

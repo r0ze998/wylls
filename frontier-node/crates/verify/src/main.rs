@@ -5,14 +5,45 @@
 //! frontier-verify [tamper] --fixture FILE [options]
 //! frontier-verify [tamper] --program ID --season N --archive DIR (--finals FILE | --rpc URL) [options]
 //! frontier-verify [tamper] --program ID --season N --rpc URL [--localnet] [options]
+//! frontier-verify pull --program ID --season N --rpc URL --data DIR [--rpc-min-gap-ms N (default 1000)]
+//!                      [--settle-tries N] [--skip-no-program-ix] [--ruleset HEX]
+//!                      (read-only: archive the new transactions, write DIR/finals.json; src/pull.rs)
+//! frontier-verify features   (one JSON line: this build's lane features and mutate-* if any; exit 0)
 //!
 //! options: --test-key | --quicknet-pk HEX   the pinned drand key (default: quicknet)
 //!          --ruleset HEX                    expected ruleset hash (default: this build's)
 //!          --program-hash HEX               expected .so sha256 (V2)
+//!          --program-so FILE                the pinned .so (or .so.gz), for VX and VG (playable lane)
+//!          --lamports-per-byte N            the cluster's rent rate, when no Rent sysvar was read: VX and
+//!                                           VG re-execute under it (`declared` in the report). With --rpc
+//!                                           the sysvar is read with the final states (`chain`); a finals
+//!                                           file or fixture may carry it (`rent`). A declared rate that
+//!                                           disagrees with the chain's is refused. Neither: 5,080 is
+//!                                           ASSUMED and the report says so
+//!                                           v0 transactions' lookup tables are read with the final
+//!                                           states (--rpc) or taken from a finals file's / fixture's
+//!                                           `lookup_tables`; VT checks every archived
+//!                                           `loadedAddresses` against them (verifier-v0v1); a table
+//!                                           closed since is checked against the archive's snapshot of
+//!                                           it (findex, first use) or, with --rpc, its own create /
+//!                                           extend transactions (verifier-alt-archive)
+//!          --balances                       with --rpc: also read each transaction's pre/post
+//!                                           balances and the upgrade authority (VG: an archive
+//!                                           without post-states re-executed from genesis)
 //!          --out DIR                        report directory (default: verify-report)
 //!          --json                           print the JSON report instead of the Markdown
 //!          --save FILE                      also write the input read as a fixture (.gz: gzip)
-//!          --origin SIG | --witness URL     public RPC: findex's history checks (G1, G3);
+//!          --origin SIG                     public RPC: findex's origin anchor (G1)
+//!          --witness URL                    public RPC, repeatable: a second, independent RPC; its
+//!                                           signature list feeds findex's G3, and VS compares every
+//!                                           transaction, block, account and final with it. Only VG's
+//!                                           exact end state AND every witness agreeing lift ⑲'s
+//!                                           `unproven` (⑰ Q-P1 = (a)+(b), witness.rs);
+//!                                           every witness agreeing with VG FAILing is
+//!                                           FAIL, never PASS (⑰ Q-P2, history.rs)
+//!          --rpc-min-gap-ms N               least time between two calls to one RPC endpoint
+//!                                           (default: 250 for https://, none for loopback); given,
+//!                                           it also paces a loopback proxy and retries its 429s
 //!          --resident-program ID            the NFT resident program, for V28: its feed from
 //!                                           --resident-archive DIR (its findex archive) or
 //!                                           from --rpc URL --localnet (same node, one ledger order);
@@ -36,6 +67,10 @@ use std::path::PathBuf;
 
 use verify_core::input::{self, hex_arr, Config, Input};
 
+// world3-verifier-watch: `frontier-verify pull`, the read-only archive step of
+// a scheduled watch (scripts/devnet/verify-watch.mjs).
+mod pull;
+
 fn usage(msg: &str) -> ! {
     eprintln!("frontier-verify: {msg}\n");
     eprintln!(
@@ -43,7 +78,7 @@ fn usage(msg: &str) -> ! {
         include_str!("main.rs")
             .lines()
             .skip(4)
-            .take(16)
+            .take_while(|l| !l.starts_with("//! ```"))
             .map(|l| {
                 l.strip_prefix("//! ")
                     .or_else(|| l.strip_prefix("//!"))
@@ -55,7 +90,32 @@ fn usage(msg: &str) -> ! {
     std::process::exit(verify_core::EXIT_UNVERIFIABLE);
 }
 
+/// `frontier-verify features`: what this build can judge, for a caller that must not use a misbuilt judge
+/// (verify-bin-rebuild: the watch refuses a binary without `playable-lane`, which 0x4804 needs). Answered before the
+/// mutated-build refusal, so a `mutate-*` build reports itself instead of exiting.
+fn features_json() -> String {
+    macro_rules! on {
+        ($($f:literal),*) => {{ let mut v: Vec<&str> = vec![]; $( if cfg!(feature = $f) { v.push($f); } )* v }};
+    }
+    let features = on!(
+        "playable-lane",
+        "wide-world-experimental",
+        "wide-economy-experimental"
+    );
+    serde_json::json!({
+        "bin": "frontier-verify",
+        "version": env!("CARGO_PKG_VERSION"),
+        "features": features,
+        "mutated": verify_core::mutated(),
+    })
+    .to_string()
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("features") {
+        println!("{}", features_json());
+        return;
+    }
     // A `mutate-*` build has a check disabled (the checks of the checks):
     // it never passes for the verifier (wave-5 review of W5-D).
     if let Some(m) = verify_core::mutated() {
@@ -69,6 +129,10 @@ fn main() {
         }
     }
     let mut a = std::env::args().skip(1).peekable();
+    if a.peek().is_some_and(|x| x == "pull") {
+        a.next();
+        pull::main(a);
+    }
     let tamper = a.peek().is_some_and(|x| x == "tamper");
     if tamper {
         a.next();
@@ -84,7 +148,7 @@ fn main() {
     let mut rpc: Option<String> = None;
     let mut localnet = false;
     let mut origin: Option<fclient::ports::Signature> = None;
-    let mut witness: Option<String> = None;
+    let mut witnesses: Vec<String> = vec![];
     let mut resident_program: Option<String> = None;
     let mut resident_archive: Option<PathBuf> = None;
     let mut program: Option<String> = None;
@@ -92,10 +156,13 @@ fn main() {
     let mut pk: Option<[u8; 96]> = None;
     let mut ruleset: Option<[u8; 32]> = None;
     let mut program_hash: Option<[u8; 32]> = None;
+    let mut program_so: Option<PathBuf> = None;
+    let mut lamports_per_byte: Option<u64> = None;
     let mut out = PathBuf::from("verify-report");
     let mut json = false;
     let mut fallback: Option<PathBuf> = None;
     let mut strict = false;
+    let mut balances = false;
     while let Some(x) = a.next() {
         let mut val = || {
             a.next()
@@ -108,7 +175,12 @@ fn main() {
             "--rpc" => rpc = Some(val()),
             "--localnet" => localnet = true,
             "--origin" => origin = Some(val().parse().unwrap_or_else(|_| usage("bad --origin"))),
-            "--witness" => witness = Some(val()),
+            "--witness" => witnesses.push(val()),
+            "--rpc-min-gap-ms" => verify_core::input::set_rpc_min_gap_ms(
+                val()
+                    .parse()
+                    .unwrap_or_else(|_| usage("bad --rpc-min-gap-ms")),
+            ),
             "--resident-program" => resident_program = Some(val()),
             "--resident-archive" => resident_archive = Some(val().into()),
             "--program" => program = Some(val()),
@@ -117,6 +189,17 @@ fn main() {
             "--quicknet-pk" => pk = Some(hex_arr(&val()).unwrap_or_else(|e| usage(&e))),
             "--ruleset" => ruleset = Some(hex_arr(&val()).unwrap_or_else(|e| usage(&e))),
             "--program-hash" => program_hash = Some(hex_arr(&val()).unwrap_or_else(|e| usage(&e))),
+            "--program-so" => program_so = Some(val().into()),
+            "--lamports-per-byte" => {
+                lamports_per_byte = Some(
+                    val()
+                        .parse()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .unwrap_or_else(|| usage("bad --lamports-per-byte")),
+                )
+            }
+            "--balances" => balances = true,
             "--out" => out = val().into(),
             "--json" => json = true,
             "--save" => save = Some(val().into()),
@@ -161,16 +244,34 @@ fn main() {
                     &program,
                     localnet,
                     origin,
-                    witness.as_deref(),
+                    witnesses.first().map(String::as_str),
                 ))
                 .unwrap_or_else(|e| usage(&e)),
             (None, None) => usage("--archive or --rpc is required"),
         };
+        // (rent-live-rest: the Rent sysvar a finals file recorded beside its states)
+        let mut finals_rent: Option<input::RentRead> = None;
+        // (verifier-v0v1: the lookup tables a finals file recorded beside its states)
+        let mut finals_tables: Option<input::LookupTables> = None;
+        // (verifier-alt-archive: a finals file's lookup table snapshots)
+        let mut finals_snaps: Vec<fclient::alt::Snapshot> = vec![];
         let (finals, final_slot) = match (&finals, &rpc) {
             (Some(f), _) => {
                 let s = std::fs::read_to_string(f).unwrap_or_else(|e| usage(&e.to_string()));
                 let v: serde_json::Value =
                     serde_json::from_str(&s).unwrap_or_else(|e| usage(&e.to_string()));
+                finals_rent = match v.get("rent") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(r) => Some(input::RentRead::from_json(r).unwrap_or_else(|e| usage(&e))),
+                };
+                finals_snaps = input::snapshots_from_json(v.get("lookup_snapshots"))
+                    .unwrap_or_else(|e| usage(&e));
+                finals_tables = match v.get("lookup_tables") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(t) => {
+                        Some(input::LookupTables::from_json(t).unwrap_or_else(|e| usage(&e)))
+                    }
+                };
                 (
                     input::finals_from_json(v.get("finals").unwrap_or(&v))
                         .unwrap_or_else(|e| usage(&e)),
@@ -263,6 +364,99 @@ fn main() {
                 rt.block_on(input::seal_point_in_time(u, &mut f.history));
             }
         }
+        // VG's witness: each transaction's pre/post balances and the
+        // upgrade authority, read from the same RPC (`--balances`).
+        let chain = match (&rpc, balances) {
+            (Some(u), true) => rt
+                .block_on(input::fetch_chain(u, &program, &txs))
+                .unwrap_or_else(|e| usage(&e)),
+            (None, true) => usage("--balances needs --rpc"),
+            _ => Default::default(),
+        };
+        // rent-live-rest: the cluster's Rent sysvar for VX's / VG's
+        // re-execution — the finals file's, else read over RPC at the final
+        // states' slot. Unread: said here and in the report (5,080 assumed).
+        let mut chain = chain;
+        chain.rent = match (finals_rent, &rpc) {
+            (Some(r), _) => Some(r),
+            (None, Some(u)) => match rt.block_on(input::fetch_rent(u, final_slot)) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    eprintln!("frontier-verify: the cluster's Rent sysvar: {e}");
+                    None
+                }
+            },
+            (None, None) => None,
+        };
+        // verifier-v0v1: VT's lookup tables (every table a v0 transaction
+        // names), read with the final states at their slot; a finals file's
+        // own. Unread: VT says UNVERIFIABLE for their lookups (never PASS).
+        let table_keys = input::lookup_table_keys(&txs);
+        chain.lookup_tables = match (finals_tables, &rpc) {
+            (Some(t), _) => Some(t),
+            _ if table_keys.is_empty() => None,
+            (None, Some(u)) => {
+                match rt.block_on(input::fetch_lookup_tables(u, &table_keys, final_slot)) {
+                    Ok(t) => Some(t),
+                    Err(e) => {
+                        eprintln!("frontier-verify: the lookup tables: {e}");
+                        None
+                    }
+                }
+            }
+            (None, None) => None,
+        };
+        // verifier-alt-archive (F2): the archive's snapshots of each lookup
+        // table (taken at its first use), a finals file's, and — for a table
+        // closed at the pinned read — its own create / extend transactions
+        // read from the RPC. VT consults them only where the pinned read
+        // settles nothing.
+        let mut snaps = finals_snaps;
+        if let Some(d) = &archive {
+            snaps.extend(input::archive_lookup_snapshots(d).unwrap_or_else(|e| usage(&e)));
+        }
+        if let (Some(u), Some(t)) = (&rpc, &chain.lookup_tables) {
+            snaps.extend(rt.block_on(input::fetch_closed_table_histories(u, t)));
+        }
+        chain.lookup_snapshots = snaps;
+        // ⑰ Q-P1 (b): the second source(s), read after everything else
+        // (VS, witness.rs). Not for a local node's ledger feed (its history
+        // has its own rule).
+        match (&rpc, witnesses.is_empty(), localnet) {
+            (_, true, _) => {}
+            (Some(u), false, false) => {
+                let keys: Vec<solana_address::Address> = finals
+                    .keys()
+                    .map(|k| solana_address::Address::new_from_array(*k))
+                    .collect();
+                let c = rt.block_on(verify_core::witness::cross_check(
+                    u,
+                    &witnesses,
+                    &program,
+                    season_id,
+                    &txs,
+                    &keys,
+                    final_slot,
+                    &verify_core::witness::TableAsk::of(&txs, &chain.lookup_snapshots),
+                ));
+                for w in &c.witnesses {
+                    eprintln!(
+                        "frontier-verify: witness {}: {} signatures listed, {} transactions served, {} blocks, {} final states, {} read errors",
+                        w.url,
+                        w.signatures.as_ref().map_or(0, |s| s.len()),
+                        w.txs.values().filter(|t| t.is_some()).count(),
+                        w.blocks.values().filter(|b| b.is_some()).count(),
+                        w.finals.len(),
+                        w.errors.len()
+                    );
+                }
+                chain.cross = Some(c);
+            }
+            (None, false, _) => usage("--witness needs --rpc (the primary)"),
+            (Some(_), false, true) => {
+                usage("--witness is for a public-RPC history, not --localnet's ledger feed")
+            }
+        }
         Input {
             cfg: Config {
                 program,
@@ -281,6 +475,9 @@ fn main() {
             scenarios: vec![],
             history,
             resident_feed,
+            program_so: None,
+            declared: vec![],
+            chain,
         }
     };
     // A fixture carries its own trust roots; say so when the operator did
@@ -299,6 +496,46 @@ fn main() {
     }
     if program_hash.is_some() {
         inp.cfg.program_hash = program_hash;
+    }
+    // rent-live-rest: a declared rate fills in an unread one; one that
+    // disagrees with the chain's is refused (never two rates for one season).
+    if let Some(n) = lamports_per_byte {
+        match inp.chain.rent.as_ref().filter(|r| !r.declared) {
+            Some(r) if r.lamports_per_byte() != Some(n) => usage(&format!(
+                "--lamports-per-byte {n} disagrees with the cluster's Rent sysvar ({:?} lamports per byte)",
+                r.lamports_per_byte()
+            )),
+            Some(_) => {}
+            None => inp.chain.rent = Some(input::RentRead::declared(n)),
+        }
+    }
+    if let Some(p) = &program_so {
+        let (r, basis) = verify_core::rent::rent_of(&inp);
+        eprintln!(
+            "frontier-verify: VX/VG re-execute at {} lamports per byte ({})",
+            verify_core::rent::rent_per_byte(&r)
+                .map_or("a non-whole rate".to_string(), |n| n.to_string()),
+            match basis {
+                verify_core::rent::RentBasis::Assumed =>
+                    "ASSUMED: no Rent sysvar was read; pass --rpc or --lamports-per-byte",
+                b => b.name(),
+            }
+        );
+        let raw = std::fs::read(p).unwrap_or_else(|e| usage(&format!("{}: {e}", p.display())));
+        let so = if raw.starts_with(&[0x1f, 0x8b]) {
+            use std::io::Read;
+            let mut out = vec![];
+            flate2::read::GzDecoder::new(&raw[..])
+                .read_to_end(&mut out)
+                .unwrap_or_else(|e| usage(&format!("{}: {e}", p.display())));
+            out
+        } else {
+            raw
+        };
+        inp.program_so = Some(std::sync::Arc::new(so));
+    }
+    for (u, n, busy) in verify_core::input::rpc_calls() {
+        eprintln!("frontier-verify: {u}: {n} RPC requests ({busy} answered 429/503)");
     }
     if let Some(p) = &save {
         if let Err(e) = inp.save(p) {

@@ -15,6 +15,7 @@
 import { L, onLangChange } from '../lang.mjs';
 import { expiryStable } from './flocalplay-expiry.mjs';
 import { CIV_NAMES } from '../i18n.mjs';
+import { worldEndedText, worldEndedLine, launcherLostText } from './flocalplay-ended.mjs';
 
 export const SESSION_NOTICE_ID = 'local-play-session';
 /** An end time on this machine's clock, `YYYY-MM-DD HH:MM` (the same in either language). */
@@ -27,9 +28,12 @@ export function endTimeText(ms) {
  * The keeper's answer in one sentence (`onCheck`'s view): null for no view (nothing changes). Turns "processed
  * through" are the keeper's resolved_next − 1.
  */
-export function keeperText(view) {
+export function keeperText(view, { kept = false } = {}) {
   if (!view || typeof view !== 'object') return null;
   if (view.state === 'unavailable') return L`世界の進行を確認できませんでした。開始サービスを確認して、もう一度押してください。`;
+  // (the launcher no longer runs this world: said as the world's end, not as a check that failed — B5)
+  // (a kept world is paused, not ended: owner decision 2026-11-24, LP14-1)
+  if (view.state === 'ended') return worldEndedText({ kept });
   if (view.state !== 'reported') return null;
   const k = view.keeper;
   if (!k || typeof k !== 'object') return L`世界の進行役の報告はまだありません。少し待ってから、もう一度確認してください。`;
@@ -67,10 +71,15 @@ export function pairGuideView(body, role, scope, nowMs) {
   if (!sameWorld) return { state: 'unavailable' };
   if (t.state === 'pending') return { state: 'pending' };
   const int = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi, pq = v => int(v, -1000, 1000);
-  const ok = ['predicted', 'ready', 'not_ready'].includes(t.state) && int(t.nation, 0, 5) && int(t.opponentNation, 0, 5) && t.nation !== t.opponentNation
+  // (fix-lp29-fog-fort, owner 2026-11-28 Q-FL28-1 / Q-LP29-1 (b): an ATTACK pair — both players contest a fort of a third
+  //  nation (`holder`), the second player's nation already chosen, the same as the first's or another. A defend pair
+  //  carries no role: the second player is offered the fort's nation, never the first's)
+  const attack = t.role === 'attack';
+  const sides = attack ? int(t.holder, 0, 5) && t.holder !== t.nation && t.holder !== t.opponentNation : t.role === undefined && t.holder === undefined && t.nation !== t.opponentNation;
+  const ok = ['predicted', 'ready', 'not_ready'].includes(t.state) && int(t.nation, 0, 5) && int(t.opponentNation, 0, 5) && sides
     && t.fort && pq(t.fort.p) && pq(t.fort.q) && int(t.fort.tile, 0, 60) && t.home && pq(t.home.p) && pq(t.home.q) && int(t.home.site, 0, 255) && int(t.home.tile, 0, 60);
   if (!ok) return { state: 'unavailable' };
-  return { state: t.state, nation: t.nation, opponentNation: t.opponentNation, fort: { p: t.fort.p, q: t.fort.q, tile: t.fort.tile }, home: { p: t.home.p, q: t.home.q, site: t.home.site, tile: t.home.tile } };
+  return { state: t.state, nation: t.nation, opponentNation: t.opponentNation, fort: { p: t.fort.p, q: t.fort.q, tile: t.fort.tile }, home: { p: t.home.p, q: t.home.q, site: t.home.site, tile: t.home.tile }, ...(attack ? { role: 'attack', holder: t.holder } : {}) };
 }
 /** The pair's guide in sentences for the SECOND player (who may defend): null for no view. The choice of nation stays free. */
 export function pairGuideText(view) {
@@ -78,6 +87,14 @@ export function pairGuideText(view) {
   if (view.state === 'unavailable') return L`二人用の対戦の情報を確認できませんでした（何も送信していません）。少ししてから、もう一度押してください。`;
   if (view.state === 'pending') return L`二人用の対戦はまだ決まっていません。相手が村を置くと、争う砦と国が決まります。少ししてから、もう一度確認してください。`;
   const nation = nationName(view.nation), opp = nationName(view.opponentNation);
+  // (fix-lp29-fog-fort, Q-FL28-1 (b): an attack pair — the two of you contest the same fort; nothing to choose)
+  if (view.role === 'attack') {
+    const holder = nationName(view.holder);
+    const both = L`二人用の試験：あなたと相手（${opp}）は、どちらも 州 ${view.fort.p},${view.fort.q} の砦（${holder} が保持）に届きます。あなたは ${nation} として、州 ${view.home.p},${view.home.q} の村から向かえます。`;
+    if (view.state === 'ready') return `${both} ${L`二人の道を、世界の記録で確かめました。`}`;
+    if (view.state === 'not_ready') return `${both} ${L`ただし、この世界では二人の争奪を用意できませんでした。終了して、新しい世界から始めてください。`}`;
+    return both;
+  }
   if (view.state === 'ready') return L`二人用の試験：相手（${opp}）の軍勢は 州 ${view.fort.p},${view.fort.q} の砦（${nation} が保持）に向かいます。あなたは ${nation} として、州 ${view.home.p},${view.home.q} の村からこの砦を守れます。二人の道を、世界の記録で確かめました。`;
   const base = L`二人用の試験：相手（${opp}）の軍勢は 州 ${view.fort.p},${view.fort.q} の砦（${nation} が保持）に向かいます。国を選ぶとき ${nation} を選ぶと、あなたはこの砦を守る側になります（標準の村候補は 州 ${view.home.p},${view.home.q} です）。ほかの国も選べますが、そのときは二人の争奪は用意されません。`;
   if (view.state === 'not_ready') return `${base} ${L`ただし、この世界では二人の争奪を用意できませんでした。終了して、新しい世界から始めてください。`}`;
@@ -86,12 +103,14 @@ export function pairGuideText(view) {
 
 /** One notice per document: a second mount returns the first. */
 const mounted = new WeakMap();
+/** B21: the notice mounted on `doc`, or null (the page tells it when its world ended or its launcher went silent). */
+export const sessionNoticeOf = (doc = globalThis.document) => (doc ? mounted.get(doc) ?? null : null);
 
 /**
  * `doc` / `win`: the page's (tests pass stand-ins); `onCheck`: the gate's keeper ask (optional). →
  * `{destroyed(), unmount(), isDestroyed(), …}`, or null without a document.
  */
-export function mountSessionNotice({ doc = globalThis.document, win = globalThis.window, onCheck = null, demo = null, onPair = null } = {}) {
+export function mountSessionNotice({ doc = globalThis.document, win = globalThis.window, onCheck = null, demo = null, onPair = null, persisted = false } = {}) {
   if (!doc?.createElement) return null;
   const prior = mounted.get(doc);
   if (prior) return prior;
@@ -118,19 +137,30 @@ export function mountSessionNotice({ doc = globalThis.document, win = globalThis
   const pairCheck = pairs ? el('button', 'local-play-session-check local-play-session-pair') : null, pairSaid = pairs ? el('p', 'local-play-session-keeper local-play-session-pair-said') : null;
   if (pairs) { pairCheck.type = 'button'; pairSaid.hidden = true; box.append(pairCheck, pairSaid); }
   box.append(fold);
-  let destroyed = false, live = true, end = null, moved = false, asking = false, answer = null, folded = false, pairAsking = false, pairAnswer = null;
+  // B21: what the page knows of the world itself — 'live', 'ended' (confirmed; never taken back) or 'lost' (the launcher
+  // cannot be reached). The box then says that, not an earlier keeper answer ("services running") or a coming end time
+  let world = 'live';
+  let destroyed = false, live = true, end = null, moved = false, asking = false, answer = null, folded = false, pairAsking = false, pairAnswer = null, autoFolded = false;
   const label = () => {
     title.textContent = L`この試験世界について`;
-    items[0].textContent = L`鍵はこのページのメモリにだけあります。再読み込み・タブを閉じると失われ、この世界は続けられません。`;
-    items[1].textContent = end !== null ? L`この世界は ${endTimeText(end.expiresAt)} ごろに自動的に終わります（開始サービスが決めた時刻。この端末の時計で表示）。`
-      : L`自動終了の予定時刻は、このページでは確認できません。開始サービスで決めた時間で終わります（既定は開始から2時間）。`;
-    items[2].textContent = L`世界が終わると、その世界の進行は保存されません。`;
+    // (TEST-ONLY, a launcher that keeps its worlds: the key is kept in this browser and the world's progress is kept;
+    //  the launcher's time stops the world's processes, and a start in the same browser resumes it)
+    items[0].textContent = persisted ? L`試験用（本番用ではありません）：鍵は取り出せない形でこのブラウザに保存されています。再読み込みしても、この世界の同じ村に戻れます。`
+      : L`鍵はこのページのメモリにだけあります。再読み込み・タブを閉じると失われ、この世界は続けられません。`;
+    items[1].textContent = persisted && end !== null ? L`この世界は ${endTimeText(end.expiresAt)} ごろにいったん止まります（開始サービスが決めた時刻。この端末の時計で表示）。`
+      : end !== null ? L`この世界は ${endTimeText(end.expiresAt)} ごろに自動的に終わります（開始サービスが決めた時刻。この端末の時計で表示）。`
+      : L`自動終了の予定時刻は、このページでは確認できません。開始サービスで決めた時間で終わります。`;
+    if (world === 'ended') items[1].textContent = worldEndedLine({ kept: persisted });
+    else if (world === 'lost') items[1].textContent = L`この世界はいま止まっているようです（開始サービスに届きません）。`;
+    items[2].textContent = persisted ? L`止まっても進行は保存されています。同じブラウザで開始を押すと、続きから再開します。`
+      : L`世界が終わると、その世界の進行は保存されません。`;
     if (isDemo) items[3].textContent = L`この世界は試験用の攻略デモです。時計は ${demo} 倍の合成時計で、ほかの村は試験参加者です（自然な世界の時間ではありません）。`;
     gone.textContent = L`このページの試験用の鍵は破棄されました。このページからこの世界は続けられません。新しい鍵や新しい世界は自動では作りません。`;
-    short.textContent = L`鍵はこのページのメモリにだけあります。再読み込みすると、この世界は続けられません。`;
+    short.textContent = persisted ? L`試験用：鍵はこのブラウザに保存されています（本番用ではありません）。`
+      : L`鍵はこのページのメモリにだけあります。再読み込みすると、この世界は続けられません。`;
     fold.textContent = folded ? L`詳しく見る` : L`たたむ`;
     fold.setAttribute?.('aria-expanded', folded ? 'false' : 'true');
-    if (asks) { check.textContent = asking ? L`確認しています…` : L`世界の進行を確認`; const t = keeperText(answer); said.textContent = t ?? ''; said.hidden = t === null; }
+    if (asks) { check.textContent = asking ? L`確認しています…` : L`世界の進行を確認`; const t = world === 'ended' ? worldEndedText({ kept: persisted }) : world === 'lost' ? launcherLostText({ kept: persisted }) : keeperText(answer, { kept: persisted }); said.textContent = t ?? ''; said.hidden = t === null; }
     if (pairs) { pairCheck.textContent = pairAsking ? L`確認しています…` : L`二人の対戦の国と砦を確認`; const t = pairGuideText(pairAnswer); pairSaid.textContent = t ?? ''; pairSaid.hidden = t === null; }
   };
   const paint = () => {
@@ -179,6 +209,18 @@ export function mountSessionNotice({ doc = globalThis.document, win = globalThis
       else if (!expiryStable(end, view)) { end = null; moved = true; }
       label(); paint();
     },
+    /** B21: the world as the page knows it now: 'ended' stays; 'lost' and 'live' follow the launcher. A stale keeper answer is dropped. */
+    worldState(state) {
+      if (!live || world === 'ended' || !['live', 'ended', 'lost'].includes(state) || state === world) return;
+      world = state; answer = null; label(); paint();
+    },
+    worldStateNow: () => world,
+    /**
+     * (territory-video-2) The player's first village stands: the notice folds to its one key-loss line, ONCE (the
+     * player's press opens it again and it stays open). Open all session it stood over the provinces strip and the
+     * page's notices at the top of the map: 「被ってる」, the owner on the territory recording of 2026-11-24.
+     */
+    settled() { if (!live || destroyed || autoFolded) return; autoFolded = true; if (!folded) { folded = true; label(); paint(); } },
     endState: () => (end !== null ? 'known' : 'unknown'),
     isDestroyed: () => destroyed,
     unmount() {
@@ -192,3 +234,6 @@ export function mountSessionNotice({ doc = globalThis.document, win = globalThis
   mounted.set(doc, handle);
   return handle;
 }
+
+/** (territory-video-2) The page's first village stands: the mounted notice of `doc` folds once (see `settled`). */
+export function sessionSettled(doc = globalThis.document) { mounted.get(doc)?.settled?.(); }

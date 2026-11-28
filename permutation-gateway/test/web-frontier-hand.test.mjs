@@ -178,6 +178,9 @@ test('the village\'s bar while the owner\'s agent holds the key: the note says s
   setLang('ja');
   const { FS } = world();
   FS.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
+  // (this device holds a game key: "the key matches" below is about it. Q16-3: with no stored key, a held-elsewhere
+  //  key is told on the bar too — test/web-frontier-rekey-delegation.test.mjs)
+  FS.session = { publicKey: 'ThisDevice111111111111111111111111111111111' };
   assert.equal(hand.handModel(FS).noteTone ?? null, null, 'not delegated: no note');
   Object.assign(FS, { sessionProblem: 'SessionMismatch', delegation: { agentId: 'a1', mode: 'auto' } });
   const m = hand.handModel(FS);
@@ -185,7 +188,7 @@ test('the village\'s bar while the owner\'s agent holds the key: the note says s
   const bar = String(hand.renderHand(m));
   assert.match(bar, /hand-note-agent/);
   assert.match(bar, /代理人に任せています（自動）/);
-  assert.match(bar, /data-act="session"/);
+  assert.match(bar, /data-act="session-replace"/);
   assert.match(bar, /href="agent\.html" data-agent-link/);
   FS.delegation = { agentId: 'a1', mode: 'manual' };
   assert.match(String(hand.renderHand(hand.handModel(FS))), /代理人は停止中/);
@@ -318,10 +321,10 @@ test('the cards above the bar: the fan with real numbers, training with what eac
   // a new host: the whole reserve of the kind by default, on the village's tile until another is picked
   FS.hand = { pop: 'muster' };
   const mm = hand.handModel(FS);
-  assert.deepEqual(hand.musterDraft(FS, mm), { unit: 0, troops: 400, max: 400, tile: null });
+  assert.deepEqual(hand.musterDraft(FS, mm), { unit: 0, troops: 400, max: 400, all: true, tile: null });   // (fix-loop9 LP9-5: `all` — 「全部」, the whole reserve when it goes)
   assert.match(flat(hand.renderPop(FS, mm)), /data-act="muster" data-unit="0" data-troops="400" data-tile="30"/);
   FS.hand = { pop: 'muster', unit: 6, tile: 31 };
-  assert.deepEqual(hand.musterDraft(FS, hand.handModel(FS)), { unit: 6, troops: 100, max: 100, tile: 31 });
+  assert.deepEqual(hand.musterDraft(FS, hand.handModel(FS)), { unit: 6, troops: 100, max: 100, all: true, tile: 31 });
   assert.equal(hand.musterTiles(FS, FS.holdings[0]).length, 61, 'every passable tile of the village\'s own province');
   FS.hand = { pop: 'promote' };
   const promo = flat(hand.renderPop(FS, hand.handModel(FS)));

@@ -32,8 +32,15 @@ const signedFor = (intent, p = pins(), signers = [W]) => wireOf(localActMessage(
 const refused = (f, code) => assert.throws(f, e => e instanceof LocalActError && e.code === code, code);
 
 test('the closed list: exactly the six commands, each one the page already sends; nothing else is taken', () => {
-  assert.deepEqual(LOCAL_ACT_COMMANDS, ['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster']); assert.ok(Object.isFrozen(LOCAL_ACT_COMMANDS));
-  for (const n of LOCAL_ACT_COMMANDS) assert.ok(Object.hasOwn(SIGNED_BY, n), n);
+  // (wide-local-playable: and the local wide world's one-site rim request and wide claim — the claim is not an SDK
+  //  shape, flocalplay-wide.mjs builds it on both sides; frontier-local-play-wide-play.test.mjs)
+  // (wide -> wide marches, #94, owner Q-W2 t385u: plus the wide village's own WideTrain / WideMuster / WideDepart, built by
+  //  flocalplay-wide-host.mjs on both sides; the list is still closed — frontier-local-play-wide-host.test.mjs)
+  // (territory-impl, owner 2026-11-24 12:09: plus the single-tile claim, flocalplay-territory.mjs on both sides)
+  assert.deepEqual(LOCAL_ACT_COMMANDS, ['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'FileTicket', 'WideClaim', 'TerritoryClaim', 'WideTrain', 'WideMuster', 'WideDepart']); assert.ok(Object.isFrozen(LOCAL_ACT_COMMANDS));
+  const NOT_SDK = ['WideClaim', 'TerritoryClaim', 'WideTrain', 'WideMuster', 'WideDepart'];
+  for (const n of LOCAL_ACT_COMMANDS.filter(n => !NOT_SDK.includes(n))) assert.ok(Object.hasOwn(SIGNED_BY, n), n);
+  for (const n of NOT_SDK) assert.ok(!Object.hasOwn(SIGNED_BY, n), `${n} is not an SDK shape`);
   for (const name of ['SetSession', 'JoinResident', 'DeclareSiege', 'Depart', 'Dissolve', 'Garrison', 'Explore', 'SendCaravan', 'RaidCaravan', 'BuildVault', 'Vote', 'SeizeVault', 'SettleTransit', 'toString', '__proto__', '']) {
     refused(() => localActIntent({ name, subject: { holding: HOME }, fields: {} }, { wallet: W.address }), name === '' ? 'LocalActNotAllowed' : 'LocalActNotAllowed');
   }
@@ -115,8 +122,8 @@ test('the request around it is closed too; and nothing is wired: no server, page
   }
   // the page's general `act` is still refused in local play, before anything is built — for everything but the six in their plain form
   const controller = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
-  assert.equal(controller.split("const route = localAct.localOrderRoute({ localPlay, name, v, signer, requester });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1, 'asked first, in the order path');
-  assert.equal(controller.split("const local = lo !== null && localAct.localOrderRoute({ localPlay, name, v, signer, requester }) === 'local-act';").length - 1, 1, 'and asked again where the transaction is made');
+  assert.equal(controller.split("const route = localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1, 'asked first, in the order path');
+  assert.equal(controller.split("const local = lo !== null && localAct.localOrderRoute({ localPlay: lo.identity, name, v, signer, requester, names: lo.lane.names }) === 'local-act';").length - 1, 1, 'and asked again where the transaction is made');
   assert.equal(controller.split('localAct.submitLocalAct(').length - 1, 1, 'one place sends them');
 });
 
@@ -332,4 +339,59 @@ test('the server: the routes exist only when the command line asks in words; wit
   const need = ['--root', '/abs/root', '--data', '/abs/data', '--runner', '/abs/r', '--herald', '/abs/h', '--depart', '/abs/d', '--preview', '/abs/p', '--resident', '/abs/s', '--artifact', '/abs/a.so', '--artifact-sha', 'ab'.repeat(32)];
   for (const v of ['true', 'yes', 'page-signed', 'all', 'PAGE-SIGNED-V1']) await assert.rejects(L.parseConfig([...need, '--economy', v]), e => e.code === 'InvalidEconomy' || /InvalidEconomy/.test(String(e?.message ?? e)), v);
   await assert.rejects(L.parseConfig([...need, '--economy', 'page-signed-v1', '--economy', 'page-signed-v1']), e => /InvalidArguments/.test(String(e?.code ?? e?.message ?? e)));
+});
+
+// (fix-loop5, L5-1) loop-play5: a page that had sent 256 acts in one world was refused for the rest of that world
+// (LocalActBusy, shown as "today's quota is used up"; it never came back). The cap now bounds the commands that are still
+// UNSETTLED: a full barrier asks the runner whether its records' blockhashes are still valid, and the records whose
+// blockhash the runner says is no longer valid retire (the chain itself refuses those bytes for good).
+test('L5-1: the barrier bounds UNSETTLED commands only — once their blockhashes expire on the runner the world can send again; it fails closed', async () => {
+  const hashOf = i => { const b = new Uint8Array(32); b[0] = 9; new DataView(b.buffer).setUint32(1, i + 1, true); return encode(b); };
+  const signedAt = (i, intent = INTENTS.Harvest) => body(intent, wireOf(localActMessage(localActIntent(intent, { wallet: W.address }), pins(), hashOf(i)).message));
+  /** A relay whose runner says `valid(hash)` for isBlockhashValid (a boolean, or a whole answer when an object). */
+  const relay = valid => {
+    const calls = [];
+    const act = createLocalPlayAct({ cfg, runnerInstance: INSTANCE, rpc: async (method, params) => {
+      calls.push({ method, params });
+      if (method === 'getMultipleAccounts') return { result: { context: { slot: 91 }, value: params[0].map(a => (a === CITIZEN_AT ? row(citizenBytes()) : row(holdingBytes()))) } };
+      if (method === 'getSignatureStatuses' && params[1]?.searchTransactionHistory && params[0].length === 1 && !calls.some(c => c.method === 'sendTransaction' && Buffer.from(c.params[0], 'base64').subarray(1, 65).equals(Buffer.from(b58d(params[0][0]))))) return { result: { context: { slot: 92, instance: INSTANCE }, value: [null] } };
+      if (method === 'getSignatureStatuses') return { result: { context: { slot: 95, instance: INSTANCE }, value: [{ slot: 93, confirmationStatus: 'finalized', err: null }] } };
+      if (method === 'sendTransaction') return { result: encode(Buffer.from(params[0], 'base64').subarray(1, 65)) };
+      if (method === 'isBlockhashValid') { const v = valid(params[0]); return typeof v === 'boolean' ? { result: { context: { slot: 500, instance: INSTANCE }, value: v } } : v; }
+      return { error: { code: -1 } };
+    } });
+    return { act, calls, sends: () => calls.filter(c => c.method === 'sendTransaction').length, asks: () => calls.filter(c => c.method === 'isBlockhashValid').length };
+  };
+  // 256 sends fill the barrier; nothing is asked about blockhashes until it is full
+  let expired = new Set();
+  const g = relay(h => !expired.has(h));
+  const first = [];
+  for (let i = 0; i < LOCAL_ACT_MAX_HISTORY; i++) first.push((await g.act.submit(signedAt(i))).signature);
+  assert.equal(g.sends(), LOCAL_ACT_MAX_HISTORY); assert.equal(g.asks(), 0); assert.deepEqual(g.act.stats(), { history: LOCAL_ACT_MAX_HISTORY });
+  // all still valid on the runner: the 257th is refused Busy (nothing sent, not consumed) — the text says "wait", not "today's quota"
+  await rejects(g.act.submit(signedAt(300)), 'LocalActBusy'); assert.equal(g.sends(), LOCAL_ACT_MAX_HISTORY); assert.ok(g.asks() > 0);
+  // (verify-pr117) a refused submit costs the runner ONE ask while the oldest record is still valid: refusals cannot be
+  // turned into a flood of isBlockhashValid calls (64 per refusal before)
+  { const a0 = g.asks(); for (let i = 0; i < 20; i++) await rejects(g.act.submit(signedAt(300)), 'LocalActBusy'); assert.equal(g.asks() - a0, 20); }
+  // the runner moves on: the first 10 blockhashes are no longer valid → those records retire and the world sends again
+  for (let i = 0; i < 10; i++) expired.add(hashOf(i));
+  assert.equal((await g.act.submit(signedAt(300))).status, 'submitted'); assert.equal(g.sends(), LOCAL_ACT_MAX_HISTORY + 1);
+  assert.equal(g.act.stats().history, LOCAL_ACT_MAX_HISTORY - 10 + 1);
+  // a retired signature is still answered by status; a never-sent one still is not
+  assert.equal((await g.act.status({ schema: LOCAL_ACT_STATUS_SCHEMA, signature: first[0] })).status, 'finalized');
+  await rejects(g.act.status({ schema: LOCAL_ACT_STATUS_SCHEMA, signature: 'never-sent' }), 'LocalActUnknownSignature');
+  // retired bytes again: not in the barrier, but the pinned runner knows the signature → MessageUsed, never sent twice
+  await rejects(g.act.submit(signedAt(0)), 'LocalActMessageUsed'); assert.equal(g.sends(), LOCAL_ACT_MAX_HISTORY + 1);
+  // a live record's bytes again: MessageUsed at once
+  await rejects(g.act.submit(signedAt(200)), 'LocalActMessageUsed');
+  // 1,000 commands over a world's life (each batch expiring before the next) — no permanent cap
+  const h = relay(hash => !expired.has(hash)); expired = new Set();
+  for (let i = 0; i < 1000; i++) { if (i >= LOCAL_ACT_MAX_HISTORY) expired.add(hashOf(i - LOCAL_ACT_MAX_HISTORY)); assert.equal((await h.act.submit(signedAt(i))).status, 'submitted', `#${i}`); }
+  assert.equal(h.sends(), 1000);
+  // FAILS CLOSED: no usable answer from the runner (an error, another instance, no context, no boolean) → nothing retires, Busy
+  for (const bad of [{ error: { code: -1 } }, { result: { context: { slot: 5, instance: 'cd'.repeat(32) }, value: false } }, { result: { value: false } }, { result: { context: { slot: 5, instance: INSTANCE }, value: 'no' } }]) {
+    const f = relay(() => bad);
+    for (let i = 0; i < LOCAL_ACT_MAX_HISTORY; i++) await f.act.submit(signedAt(i));
+    await rejects(f.act.submit(signedAt(300)), 'LocalActBusy'); assert.equal(f.sends(), LOCAL_ACT_MAX_HISTORY); assert.equal(f.act.stats().history, LOCAL_ACT_MAX_HISTORY);
+  }
 });

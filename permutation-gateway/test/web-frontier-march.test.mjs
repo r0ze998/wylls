@@ -169,6 +169,11 @@ test('checkMarch names every refusal before anything is sealed', () => {
   assert.deepEqual(march.checkMarch(good(w)), []);
   const has = (m, code) => assert.ok(march.checkMarch(m).includes(code), `${code}: ${march.checkMarch(m)}`);
   has(good(world({ state: 1 })), 'NotFinal');
+  // (B14, fix-b14-b16: a destination the page knows is not open land — the centre without a Province — is refused;
+  //  one it cannot tell about is not)
+  has(good(w, { dest: { p: 1, q: -1, tile: 30 }, destOpen: false }), 'DestinationNotOpen');
+  assert.deepEqual(march.checkMarch(good(w, { destOpen: true })), []);
+  assert.deepEqual(march.checkMarch(good(w, { destOpen: undefined })), []);
   has(good(w, { resolvedNext: 38 }), 'NotResident');
   has(good(world({ pendOp: 5 })), 'HostBusy');
   has(good(world({ entryState: 3 })), 'HostBusy');
@@ -461,6 +466,19 @@ test('sendMarch: a refusal marks the entry failed (it may be re-sealed); a lost 
   assert.deepEqual([r.ok, r.step, r.code, called], [false, 'check', 'TipTooLow', false]);
   r = await march.sendMarch({ ...good(w), holdingAddress: 'h' }, { ...base, storage: memoryStorage(), seal: async () => ({ ok: false, code: 'SealAuditFailed' }), submit: async () => { called = true; return { ok: true }; } });
   assert.deepEqual([r.ok, r.step, r.code, called], [false, 'sealing', 'SealAuditFailed', false]);
+});
+
+test('(fix-march-held) sendMarch: a refusal carrying the program code (the local runner\'s rejection) keeps it on the answer; the entry is failed, not held', async () => {
+  const w = world();
+  const base = { seal: req => seal.sealMarch(req, { inline: true }), clock: CLOCK, publicKey: TEST_BEACON.publicKey, bookKey: 'k', session: {}, accounts: {}, track: async () => ({ ok: true }) };
+  const storage = memoryStorage();
+  const r = await march.sendMarch({ ...good(w), holdingAddress: 'h' }, { ...base, storage, submit: async () => ({ ok: false, code: 'LocalMarchRejected', error: 'LocalMarchRejected', programCode: 26 }) });
+  assert.deepEqual([r.ok, r.step, r.code, r.programCode], [false, 'sent', 'LocalMarchRejected', 26]);
+  const e = book.loadBook(storage, 'k')[0];
+  assert.deepEqual([e.state, e.failure, e.signature ?? null], ['failed', 'LocalMarchRejected', null], 'not `sent`: nothing holds the host');
+  // without a program code, none is invented
+  const r2 = await march.sendMarch({ ...good(w), holdingAddress: 'h' }, { ...base, storage: memoryStorage(), submit: async () => ({ ok: false, code: 'TipNotPreset' }) });
+  assert.equal(Object.hasOwn(r2, 'programCode'), false);
 });
 
 test('sendMarch: an earliest bell gone stale by send time refuses ArrivalBell before sealing (wave-3 review)', async () => {
@@ -808,12 +826,15 @@ test('ps-fui: season-scoped preferences, defaults for anything damaged, the last
   assert.equal(key, 'ps-fui:localnet:P:1');
   assert.deepEqual(fui.loadUi(s, key), { ...fui.DEFAULTS, dismissed: [] });
   fui.saveUi(s, key, { fog: false, tab: 'marches', lastTicket: [{ p: 3, q: 0, site: 2 }] });
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full' });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: false, lod: 'world', tab: 'marches', dismissed: [], lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
   // the effects level (fx/motion.mjs): a chosen level is kept, anything else reads as 'full'
   assert.equal(fui.saveUi(s, key, { effects: 'reduced' }).effects, 'reduced');
   assert.equal(fui.saveUi(s, key, { effects: 'off' }).effects, 'off');
   s.set(key, JSON.stringify({ v: 1, fog: 'no', tab: 'evil', lod: 'x', lastTicket: [{ p: 1, q: 0, site: 99 }], dismissed: [1, 'a'], ticketSeen: 'x', lastTicketBell: -3, effects: 'loud' }));
-  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full' });
+  assert.deepEqual(fui.loadUi(s, key), { v: 1, fog: true, lod: 'world', tab: 'map', dismissed: ['a'], lastTicket: null, ticketSeen: true, lastTicketBell: null, autoPan: false, battleFx: 'normal', guide: 'all', effects: 'full', waitPanel: 'open' });
+  // (pt-first-battle, Q-PT-13) the "While you wait" panel's fold: 'open' | 'closed', anything else reads as 'open'
+  assert.equal(fui.saveUi(s, key, { waitPanel: 'closed' }).waitPanel, 'closed');
+  assert.equal(fui.saveUi(s, key, { waitPanel: 'gone' }).waitPanel, 'open');
   // W6-D: a ticket filed but not yet shown by the herald is not "ended"; the
   // filing bell is kept with it (integ-W6 review).
   fui.saveUi(s, key, { lastTicket: [{ p: 3, q: 0, site: 2 }], ticketSeen: false, lastTicketBell: 40 });

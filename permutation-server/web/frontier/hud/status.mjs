@@ -42,6 +42,9 @@ const UNSENT = {
   build: () => L`建設はまだ始まっていません。`,
   train: () => L`訓練はまだされていません。`,
   muster: () => L`編成はまだ命じられていません。`,
+  // (fix-loop29: the first village's scout — a Train and a Muster of their own buttons)
+  'home-scout-train': () => L`訓練はまだされていません。`,
+  'home-scout-muster': () => L`編成はまだ命じられていません。`,
   garrison: () => L`守備隊はまだ増えていません。`,
   dissolve: () => L`解散はされていません。`,
   join: () => L`参加はまだできていません。`,
@@ -50,6 +53,12 @@ const UNSENT = {
   'explore-send': () => L`探索はまだ始まっていません。`,
   'settle-explore': () => L`探索の結果はまだ受け取れていません。`,
   'settle-transit': () => L`進軍の結果はまだ受け取れていません。`,
+  // (fix-loop11, LP11-1: a boundary departure the chain refused after it was sent — controller departRefusedNotice; the
+  //  live toast first read 「編成はまだ命じられていません。」, the last control pressed being the muster)
+  'expedition-depart': () => L`遠征は出発していません。`,
+  // (verify-pr184: a W2 step (「次の一手（広い土地）」, by a press or by the card's own wait) refused — controller wideHostStep;
+  //  FS.lastAct is another control then, often a form at the rim village)
+  'wide-host-step': () => L`広い土地の村の一手はまだ通っていません。`,
 };
 /**
  * (2026-11-17) A notice of an order that was SENT and whose outcome is not known: local play's (`LocalActUnconfirmed`,
@@ -61,6 +70,32 @@ export const unconfirmedNotice = n => !!n && !n.ok && !n.busy && !n.waiting
 
 /** The line for a refused action: what was not done (null for an action this table does not know). */
 export const unsentText = FS => UNSENT[FS?.lastAct?.name]?.(FS) ?? null;
+
+/**
+ * (fix-loop29) `unsent` of a refusal that no remembered send owns: the toast names nothing (no entry above), and no retry.
+ * A press that is not one of the page's sends (app.mjs SENDS) leaves `FS.lastAct` as the EARLIER send; a refusal it left
+ * was told as that send and its "Try again" re-ran it (loop-play29 BREAK-1: a refused muster said "Nothing has been
+ * trained yet." and its retry trained 100 Spearmen).
+ */
+export const UNSENT_UNNAMED = 'unnamed';
+const refusal = n => !!n && n.ok === false && !n.busy && !n.waiting && !n.loss;
+/**
+ * After a press that is not one of the page's sends: the refusal it left, made to name nothing and offer no retry —
+ * unless the press set its own `FS.lastAct` (a send it made by itself: the muster's and the march's wait presses) or the
+ * notice already says what it concerns (`unsent`). Null when there is nothing to change.
+ */
+export function unownedRefusal({ noticeBefore, notice, lastActBefore, lastAct, sendLeft = null }) {
+  // (verify-pr303: `sendLeft` — the notice an earlier send left when it settled while this press was still running: that
+  //  refusal is the send's own, named and retried as it was)
+  if (notice === noticeBefore || !refusal(notice) || lastAct !== lastActBefore || notice.unsent || notice === sendLeft) return null;
+  return { ...notice, unsent: UNSENT_UNNAMED, retry: false };
+}
+/** "Try again": the remembered send (`FS.lastAct`) run once more as it was — its action with its data, or its form with its values. */
+export function retryAction(a, { actions, forms }) {
+  if (!a) return undefined;
+  if (a.kind === 'form') return forms[a.name]?.({ elements: Object.fromEntries(Object.entries(a.values ?? {}).map(([k, v]) => [k, { value: v }])), dataset: { form: a.name } });
+  return actions[a.name]?.(a.data ?? {});
+}
 
 /**
  * The status to show: null, or `{state: 'busy'|'done'|'refused', text,
@@ -82,6 +117,8 @@ export function statusOf(FS, { age = 0, canRetry = false } = {}) {
   //  the last control pressed (the wait's own button is not one of the page's sends); `retry: false`: "Try again" would
   //  re-run that last control — another order —, so it is not offered)
   if (n.waiting) return { state: 'busy', text: textOf(n) ?? L`送信待ち`, share: null, step: null, steps: null, retry: false };
+  // (⑨/⑩ preview, screens/custody.mjs: a LOSS the viewer suffered — told as what happened, never as a refused action, no retry)
+  if (n.loss) return { state: 'loss', text: textOf(n), share: null, step: null, steps: null, retry: false };
   if (n.ok) return age > DONE_MS ? null : { state: 'done', text: textOf(n) ?? L`完了しました`, share: 1, step: null, steps: null, retry: false };
   // (2026-11-17) SENT, OUTCOME NOT KNOWN: not a refusal and not "not sent" — its own state, with its own words (the
   // code's text, or the page's line with the signature), never "できませんでした" nor what a refused action left undone.
@@ -110,6 +147,13 @@ export function renderStatus(st) {
       <span class="toast-text"><span class="tx-why">${st.text}</span></span>
       <button type="button" class="toast-x" data-act="notice-close" aria-label="${L`閉じる`}">${icon('close')}</button>
       ${st.retry ? html`<span class="toast-acts"><button type="button" class="btn small primary" data-act="notice-retry">${icon('return')}${L`もう一度`}</button></span>` : ''}
+    </div>`;
+  }
+  if (st.state === 'loss') {
+    return html`<div class="toast tx tx-unconfirmed tx-loss" role="alert">
+      <span class="toast-icon">${icon('alert')}</span>
+      <span class="toast-text"><span class="tx-why">${st.text}</span></span>
+      <button type="button" class="toast-x" data-act="notice-close" aria-label="${L`閉じる`}">${icon('close')}</button>
     </div>`;
   }
   const done = st.state === 'done';

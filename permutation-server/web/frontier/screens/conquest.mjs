@@ -8,14 +8,39 @@
 // FS.conquest.reach: the keeps of other nations the viewer's marches can reach (fkeepreach.mjs `cachedReach`;
 // the controller's `wantKeepReach` fills it when this tab or a keep panel is shown).
 import { html, raw } from '../../util.mjs';
+import { fogNow, viewKeeps } from '../map/fog.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { factionName, UNITS, RESOURCES, RESOURCE_ORDER, routeLine, clientText } from '../fi18n.mjs';
+import { keepEventSide } from '../fconquest.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { actionBlocks, UNIT_ORDER, SCOUT, SETTLER } from '../fland.mjs';
 import { DEPART_STAMINA } from '../fmarch.mjs';
 import { hostRows } from './host.mjs';
 import { marchListNow } from './tracker.mjs';
+import { routeArrival, waitWords } from './march.mjs';
 import { countdown, worldContinues } from '../clock.mjs';
+import { turnsLine, termsRate, spanWords } from '../seasonterms.mjs';
+
+/**
+ * (fix-loop14, LP14-12) The way to a keep in one line. At the natural clock: fi18n.mjs routeLine (「12 マス · 3 州 · 約 24
+ * 分」, the chain's minutes ARE real ones). On a faster TEST clock those minutes are the chain's, not the player's — at
+ * ×60 the row said "about 24 min" for 24 real seconds, beside a World goals card that says real time (hud/worldgoals.mjs
+ * turnsText) —, so the row says the real time in the card's words; while the pace is not known yet, "in game time".
+ */
+export function keepRouteLine(route, FS = null) {
+  const r = termsRate();
+  // (fix-loop15, LP15-9b: with the page's clock at hand the row says what the order card will say for this march —
+  //  the arrival turn and the wait until it begins, in the card's own words (screens/march.mjs routeArrival,
+  //  waitWords). It said the walk's minutes, 「約 40 分」, beside an order card saying 「ターン 7 · 約 48 分後」: a march
+  //  arrives when its arrival turn begins, so the card's time is the one the player waits)
+  const a = FS && !FS.proto ? routeArrival(FS, route) : null;
+  if (!a && r === 1) return routeLine(route);
+  const n = route.hexes, p = route.provinces.length;
+  const t = a ? L`到着はターン ${fmtNum(a.bell)}（${waitWords(FS, a.inSecs)}）` : r === null ? L`ゲーム内で約 ${spanWords(route.secs)}` : L`この世界の実時間で約 ${spanWords(route.secs / r)}`;
+  if (n === 1 && p === 1) return L`1 マス · 1 州 · ${t}`;
+  if (p === 1) return L`${n} マス · 1 州 · ${t}`;
+  return L`${n} マス · ${p} 州 · ${t}`;
+}
 import { icon } from '../hud/icons.mjs';
 import { crest, sigChip, hostWaits, renderWaits, hostsOnTile, holdingHereText } from '../hud/keephand.mjs';
 
@@ -43,7 +68,8 @@ export function scoreRows(record) {
 }
 
 export function keepFor(FS, p, q) {
-  const keeps = FS.conquest?.keeps;
+  // (the local test world's fog of war, map/fog.mjs: a keep never seen is not told, one seen before is its last-known)
+  const keeps = viewKeeps(FS.conquest?.keeps);
   return keeps instanceof Map ? keeps.get(`${p},${q}`) ?? null : keeps?.[`${p},${q}`] ?? null;
 }
 
@@ -177,11 +203,14 @@ function renderKeepMarches(FS, m) {
 export function renderKeep(FS, keep) {
   if (!conquestEnabled(FS)) return '';
   if (keep?.tile === 255) return html`<p class="muted">${L`この州には砦がありません。`}</p>`;
+  // (the local test world's fog of war, map/fog.mjs: a keep never seen is not told — not "loading" either)
+  if (!keep && fogNow().on) return html`<section class="conquest-keep hpanel"><h4>${L`この州の砦`}</h4><p class="muted">${L`この州の砦は、まだ見ていません。`}</p></section>`;
   const m = keepModel(FS, keep);
   if (!m) return html`<section class="conquest-keep hpanel"><h4>${L`この州の砦`}</h4><p class="muted">${L`砦の情報を確認しています。`}</p></section>`;
   const owner = m.holder < 6 ? factionName(m.holder) : L`中立`;
   const ended = (!worldContinues(FS.season) && (FS.nowBell ?? 0) >= Number(FS.season?.endBell ?? Infinity));
-  const hist = keepHistory(FS.conquest?.history?.get?.(`${m.p},${m.q}`));
+  // (a keep out of sight is its last-known look: no live history of contests and captures — map/fog.mjs)
+  const hist = keep?.fog === 'memory' ? null : keepHistory(FS.conquest?.history?.get?.(`${m.p},${m.q}`));
   // (no host can depart this moment: the ones on their way to being ready say so, with the turn; hud/keephand.mjs)
   // (and beside the ones that can: a host mustered a moment ago is named with the turn from which it can depart)
   // (a host of the viewer's that stands on the keep's own tile is not offered as one to send there, and is not said to
@@ -207,8 +236,9 @@ export function renderKeep(FS, keep) {
     <dl class="facts kp-facts"><div class="row"><dt>${L`支配国`}</dt><dd>${owner}${m.mine ? html` · ${L`あなたの国`}` : ''}</dd></div>
       ${hist?.last ? html`<div class="row"><dt>${L`前の支配国`}</dt><dd>${factionName(hist.last.from)} · ${L`第${fmtNum(hist.last.bell)}ターンに交代`}</dd></div>` : ''}
       ${Number.isInteger(m.asOfBell) ? html`<div class="row"><dt>${L`最終確認`}</dt><dd>${L`第${fmtNum(m.asOfBell)}ターン`}</dd></div>` : ''}</dl>
+    ${keep?.fog === 'memory' ? html`<p class="muted kp-fog">${L`最後に見たときのようすです（いまは見えていません）。`}</p>` : ''}
     ${m.heartland ? html`<p class="kp-state kp-state-safe">${icon('shield')}<span>${L`本国の中核地です。この砦は奪取されません。`}</span></p>` : m.protectedFor > 0 ? html`<p class="kp-state kp-state-safe">${icon('shield')}<span>${L`占領後の保護中です。あと${span(m.protectedFor * bellSeconds(FS))}（ゲーム内）で再び争奪できます。`}</span></p>`
-      : html`<p class="kp-state">${hold !== null && !m.mine ? html`<strong>${L`敵の軍勢が砦のマスを ${fmtNum(hold)} ターン続けて保つと、州はその国のものになります。`}</strong> ` : ''}${worldContinues(FS.season) ? L`砦を保持する国がこの州を支配します。この世界は続きます。戦期の勝敗と集計は未決定です。` : L`砦を保持する国がこの州を支配します。シーズンの終わりに支配する州が最も多い国が勝ちます。`}</p>`}
+      : html`<p class="kp-state">${hold !== null && !m.mine ? html`<strong>${L`敵の軍勢が砦のマスを ${fmtNum(hold)} ターン続けて保つと、州はその国のものになります。`}</strong> ` : ''}${worldContinues(FS.season) ? L`砦を保持する国がこの州を支配します。この世界は続きます。戦期の勝敗と集計は未決定です。` : L`砦を保持する国がこの州を支配します。`}</p>`}
     ${!m.heartland && !m.mine && !m.protectionKnown ? html`<p class="muted">${L`この砦の保護状態を確認しています。`}</p>` : ''}
     ${m.contender !== null ? html`<div class="conquest-progress kp-contest kh-n${m.contender}"><p class="kp-contest-head">${crest(m.contender, 28)}<strong>${L`${factionName(m.contender)}が争奪中`}</strong><span class="kp-count num">${Number.isFinite(m.required) ? L`${fmtNum(m.progress)} / ${fmtNum(m.required)}ターン` : L`進捗を確認中`}</span></p>
       ${Number.isFinite(m.required) && m.required > 0 ? html`<progress max="${m.required}" value="${Math.min(m.progress, m.required)}" aria-label="${L`砦の争奪状況`}"></progress>` : ''}
@@ -232,36 +262,142 @@ export function renderOutpost(FS, site) {
   </section>`;
 }
 
+/**
+ * Whether the reach list is still being worked out (B9): keeps of the control snapshot that the page cannot place yet
+ * (controller.mjs keepsPending — a ring's village list not read). An empty list then says so, and never that no keep is
+ * within reach.
+ */
+export const reachLoading = FS => Number(FS?.conquest?.keepsPending ?? 0) > 0 && !fogNow().on;   // (under the fog of war nothing unseen is "pending": map/fog.mjs)
+
+/**
+ * (fix-loop6, LP6-10) The viewer's nation's keeps another nation is taking now, from the keep events the page already
+ * shows as news (hud/feed.mjs: a contest of the viewer's own nation is news under the fog too — no other keep is told):
+ * for each keep, the latest of its events; a contest against the viewer's nation not ended since. → `[{p, q, by, since,
+ * progress?, hold?}]`, latest first. loop-play6: 国と領土 said nothing of such a keep out of every host's reach.
+ */
+export function besiegedOwnKeeps(FS) {
+  const f = FS.citizen?.faction, events = FS.conquest?.events;
+  if (!Number.isInteger(f) || !Array.isArray(events)) return [];
+  const last = new Map();
+  for (const e of events) {
+    if (!Number.isInteger(e?.p) || !Number.isInteger(e?.q)) continue;
+    const k = `${e.p},${e.q}`, was = last.get(k);
+    if (!was || Number(e.bell) > Number(was.bell) || (Number(e.bell) === Number(was.bell) && Number(e.seq) > Number(was.seq))) last.set(k, e);
+  }
+  const seen = FS.conquest?.keeps instanceof Map ? viewKeeps(FS.conquest.keeps) : null;
+  return [...last.values()].filter(e => e.kind === 'keep_contest' && keepEventSide(e, f) === 'defend')
+    .map(e => { const k = seen?.get?.(`${e.p},${e.q}`); const on = k && k.contender === e.to;
+      return { p: e.p, q: e.q, by: e.to, since: Number(e.bell), ...(on && Number.isFinite(Number(k.progress)) ? { progress: Number(k.progress) } : {}) }; })
+    .sort((a, b) => b.since - a.since);
+}
+
+/**
+ * (fix-loop8, LP7-6 rest — loop-play8: after the clash the list still offered 「州 1,0 · ボレアリス · 守備兵 15」, the keep the
+ * viewer's own host stood on) Whether a host of the viewer is ON keep `x` (p, q, tile): one standing on its tile
+ * (hostsOnTile), or a march of the viewer to that keep past its arrival turn whose host has not come back — its transit
+ * record is still open until the program settles it, so the host is in no province's list yet (screens/host.mjs
+ * awayHosts) or is shown in transit. Such a keep is not "a keep your army can reach": it is said apart, as held.
+ */
+export function ownHostOnKeep(FS, x) {
+  if (!x || !Number.isInteger(x.p) || !Number.isInteger(x.q)) return false;
+  if (Number.isInteger(x.tile) && hostsOnTile(FS, x.p, x.q, x.tile).length) return true;
+  const bell = FS.nowBell ?? 0;
+  let rows = [];
+  try { rows = hostRows(FS); } catch { rows = []; }
+  return (FS.marches ?? []).some(m => {
+    // (fix-loop9, LP9-2: a kept expedition standing on the keep's tile — 進軍 follows its hold)
+    const xp = m?.expedition;
+    if (xp) return xp.stage === 'settled' && xp.fate === 'stays' && xp.dest?.p === x.p && xp.dest?.q === x.q && (!Number.isInteger(x.tile) || xp.dest.tile === x.tile) && !(xp.hold?.outcome === 'lost' && xp.hold.why === 'gone');
+    const d = m?.dest, arrive = m?.entry?.arriveBell ?? m?.transit?.arriveBell, id = String(m?.entry?.host ?? m?.transit?.hostId ?? '');
+    if (!d || d.p !== x.p || d.q !== x.q || (Number.isInteger(d.tile) && Number.isInteger(x.tile) && d.tile !== x.tile)) return false;
+    if (!Number.isInteger(arrive) || bell < arrive || !id) return false;
+    const r = rows.find(y => String(y.id) === id);
+    return !r || r.inTransit || r.state === 3;
+  });
+}
+
+/**
+ * (fix-loop9, LP9-2) The wide keeps the viewer's kept expeditions stand on and still hold (not taken, not lost):
+ * `[{p, q, tile, progress, required}]`, from the march rows (flocalplay-expedition.mjs, followed holds).
+ */
+export function expeditionKeeps(FS) {
+  const out = [];
+  for (const m of FS?.marches ?? []) {
+    const x = m?.expedition, h = x?.hold;
+    if (!x || x.stage !== 'settled' || x.fate !== 'stays' || !h || h.outcome || !x.dest) continue;
+    if (out.some(y => y.p === x.dest.p && y.q === x.dest.q)) continue;
+    out.push({ p: x.dest.p, q: x.dest.q, tile: x.dest.tile, progress: h.progress ?? null, required: h.required ?? null });
+  }
+  return out;
+}
+
 /** The keeps of other nations a march of the viewer can reach now, nearest first. */
 export function renderReach(FS) {
   if (!conquestEnabled(FS) || FS.mode !== 'play' || !activeHolding(FS) || !Number.isInteger(FS.citizen?.faction)) return '';
   if ((!worldContinues(FS.season) && (FS.nowBell ?? 0) >= Number(FS.season?.endBell ?? Infinity))) return '';
   const r = FS.conquest?.reach;
-  const row = x => html`<li class="kr-row kh-n${x.holder}">${crest(x.holder, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${factionName(x.holder)}${Number.isFinite(x.troops) ? html` · ${L`守備兵 ${fmtNum(x.troops)}`}` : ''} · ${routeLine(x.route)}${x.origin?.host ? html` <span class="muted">${UNITS[UNIT_ORDER[x.origin.unit]]} ${fmtNum(x.origin.troops)}</span>` : ''}</span>
+  const row = x => html`<li class="kr-row kh-n${x.holder}">${crest(x.holder, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${factionName(x.holder)}${Number.isFinite(x.troops) ? html` · ${L`守備兵 ${fmtNum(x.troops)}`}` : ''} · ${keepRouteLine(x.route, FS)}${x.origin?.host ? html` <span class="muted">${UNITS[UNIT_ORDER[x.origin.unit]]} ${fmtNum(x.origin.troops)}</span>` : ''}</span>
+    <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`そこへ移動`}: ${L`州 ${x.p},${x.q}`}">${L`そこへ移動`}</button></li>`;
+  // (the loop-play report B7: a keep of the viewer's OWN nation that another nation is counting on is in this list so
+  //  that a host can go and defend it (fkeepreach.mjs defendableKeeps, `defend: true`; the host's forts card says
+  //  「守りに向かう」). Here it stood under "keeps of other nations", named by its own nation, with nothing saying
+  //  it is to be defended. It has its own list and its own words now; the list of other nations' keeps is theirs alone)
+  const defendRow = x => html`<li class="kr-row kr-row-defend kh-n${x.holder}" data-keep-defend="${x.p},${x.q}">${crest(x.holder, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${L`あなたの国が保持`}${Number.isFinite(x.troops) ? html` · ${L`守備兵 ${fmtNum(x.troops)}`}` : ''} · ${keepRouteLine(x.route, FS)}${x.origin?.host ? html` <span class="muted">${UNITS[UNIT_ORDER[x.origin.unit]]} ${fmtNum(x.origin.troops)}</span>` : ''}
+      <span class="kr-defend">${icon('shield')}<strong>${L`守りに向かう`}</strong> · ${L`マスに残れば占拠を止めます`}</span></span>
+    <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`そこへ移動`}: ${L`州 ${x.p},${x.q}`}">${L`そこへ移動`}</button></li>`;
+  const defends = r?.ok ? r.rows.filter(x => x.defend === true) : [], rest = r?.ok ? r.rows.filter(x => x.defend !== true) : [];
+  // (fix-loop8, LP7-6: a keep the viewer's own host is on is said apart — held, not to be reached)
+  const held = rest.filter(x => ownHostOnKeep(FS, x)), others = rest.filter(x => !held.includes(x));
+  // (fix-loop9, LP9-2: a wide keep is in no reach list — the reach covers the rings up to 128 — so a keep the viewer's
+  //  expedition holds in the wide land is added here from the expedition itself: verify run, 「見えている他国の砦で、
+  //  いま届くものはありません。」 while 1 host counted the hold)
+  const wideHeld = expeditionKeeps(FS).filter(x => !held.some(y => y.p === x.p && y.q === x.q));
+  const wideRow = x => html`<li class="kr-row kr-row-held" data-keep-held="${x.p},${x.q}" data-keep-wide="1"><span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${L`広い土地`}${Number.isFinite(x.progress) && Number.isFinite(x.required) ? html` · ${L`占拠 ${fmtNum(x.progress)} / ${fmtNum(x.required)} ターン`}` : ''}
+      <span class="muted">${L`あなたの軍勢がこの砦に着いています。占拠の進み具合と結果は「進軍」で確かめられます。`}</span></span>
     <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}">${L`そこへ移動`}</button></li>`;
+  const heldRow = x => html`<li class="kr-row kr-row-held kh-n${x.holder}" data-keep-held="${x.p},${x.q}">${crest(x.holder, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${factionName(x.holder)}
+      <span class="muted">${L`あなたの軍勢がこの砦に着いています。占拠の進み具合と結果は「進軍」で確かめられます。`}</span></span>
+    <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`そこへ移動`}: ${L`州 ${x.p},${x.q}`}">${L`そこへ移動`}</button></li>`;
+  // (fix-loop6, LP6-10: the nation's keeps under attack that no host of the viewer reaches are said too, with where to look)
+  const reached = new Set(defends.map(x => `${x.p},${x.q}`));
+  const far = besiegedOwnKeeps(FS).filter(x => !reached.has(`${x.p},${x.q}`));
+  const farRow = x => html`<li class="kr-row kr-row-defend kh-n${FS.citizen.faction}" data-keep-defend-far="${x.p},${x.q}">${crest(FS.citizen.faction, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${L`${factionName(x.by)}が第${fmtNum(x.since)}ターンから占拠を進めています`}${Number.isFinite(x.progress) ? html` · ${L`占拠 ${fmtNum(x.progress)} ターン`}` : ''}
+      <span class="muted">${L`いまのあなたの軍勢では届きません。`}</span></span>
+    <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`そこへ移動`}: ${L`州 ${x.p},${x.q}`}">${L`そこへ移動`}</button></li>`;
   // (measured from the village because no host can depart this moment: a host that is on its way to being ready says so,
   // with the turn from which it can depart; only a player without any combat host is told to train one)
   const waits = r?.ok && r.home ? hostWaits(FS) : [];
-  return html`<section class="conquest-reach hpanel" aria-labelledby="conquest-reach-title"><h4 id="conquest-reach-title">${L`あなたの軍が届く他国の砦`}</h4>
+  // (the keeps to defend come first, under their own heading; then the other nations' keeps under theirs)
+  return html`<section class="conquest-reach hpanel" aria-labelledby="conquest-reach-title">
+    ${defends.length || far.length ? html`<h4 class="kr-defend-title" id="conquest-defend-title">${L`他国が占拠を進めている、あなたの国の砦`}</h4><ul class="list kr-rows kr-rows-defend" aria-labelledby="conquest-defend-title">${defends.map(defendRow)}${far.map(farRow)}</ul>` : ''}
+    ${held.length || wideHeld.length ? html`<h4 class="kr-held-title" id="conquest-held-title">${L`あなたの軍勢が着いている砦（自分の国のもの以外）`}</h4><ul class="list kr-rows kr-rows-held" aria-labelledby="conquest-held-title">${held.map(heldRow)}${wideHeld.map(wideRow)}</ul>` : ''}
+    <h4 id="conquest-reach-title">${L`あなたの軍が届く他国の砦`}</h4>
     ${!r ? html`<p class="muted">${L`届く砦を調べています…`}</p>` : !r.ok ? html`<p class="muted">${clientText(r.code)}</p>` : html`
       ${r.home ? (waits.length ? html`${renderWaits(FS, waits)}<p class="muted">${L`そのあいだは、村からの道のりで調べています。`}</p>` : html`<p class="muted">${L`出発できる戦闘部隊がいないため、村からの道のりで調べています。`}</p>`) : ''}
-      ${r.rows.length ? html`<ul class="list kr-rows">${r.rows.map(row)}</ul>` : html`<p>${L`いま届く他国の砦はありません。進軍が越えられるのは4州までです。`}</p>`}`}
+      ${others.length ? html`<ul class="list kr-rows" aria-labelledby="conquest-reach-title">${others.map(row)}</ul>` : held.length ? html`<p class="muted">${L`ほかに、いま届く他国の砦はありません。`}</p>` : reachLoading(FS) ? html`<p class="muted kr-loading">${L`届く砦を調べています…`}</p>` : fogNow().on ? html`<p>${L`見えている他国の砦で、いま届くものはありません。まだ見ていない土地の砦は表示しません。`}</p>` : html`<p>${L`いま届く他国の砦はありません。進軍が越えられるのは4州までです。`}</p>`}`}
   </section>`;
 }
 
 export function renderStandings(FS) {
   if (!conquestEnabled(FS)) return '';
-  const cq = FS.conquest, continuous = worldContinues(FS.season), ended = (!continuous && (FS.nowBell ?? 0) >= Number(FS.season?.endBell ?? Infinity));
+  // (fix-loop13, LP13-1: the owners abolished seasons — 2026-11-23 22:42 — so no world says "the nation with the most
+  // provinces wins at the season's end". A world whose program still has an end turn — the --demo / --wide TEST worlds —
+  // says that turn as what it is: a test world's limit after which the program takes no new order, never a rule for
+  // winning; its last record is shown as a record, without a winner)
+  const cq = FS.conquest, continuous = worldContinues(FS.season), endBell = Number(FS.season?.endBell ?? Infinity), ended = (!continuous && (FS.nowBell ?? 0) >= endBell);
   const record = ended && cq?.final ? cq.final : cq?.standings;
   const rows = scoreRows(record);
   const isFinal = ended && record === cq?.final && !!rows;
   const seconds = bellSeconds(FS);
-  const winners = isFinal ? rows.filter(r => r.rank === 1).map(r => factionName(r.faction)) : [];
-  return html`<section class="conquest-standings hpanel" aria-labelledby="conquest-standings-title"><h3 id="conquest-standings-title">${isFinal ? L`シーズンの結果` : continuous ? L`国の領土と支配記録` : L`国の領土と得点`}</h3>
-    <p>${worldContinues(FS.season) ? L`この世界は続きます。戦期の区切り・勝敗・集計は未決定です。州・時間は、州を保った時間の記録です（1州を1時間で1州・時間）。` : L`シーズンの終わりに、支配する州が最も多い国が勝ちます。州・時間は、州を保った時間の記録です（1州を1時間で1州・時間）。`}</p>
-    ${ended ? html`<p class="${isFinal ? 'conquest-result' : 'muted'}">${isFinal ? winners.length === 1 ? L`${winners[0]}の勝利` : L`同点首位：${winners.join(' / ')}` : L`シーズンは終了しました。最後の戦いと得点の確定を待っています。`}</p>` : worldContinues(FS.season) ? html`<p class="conquest-season-clock">${L`この世界は続きます（終わりの時刻はありません）。戦期は未決定です。`}</p>` : html`<p class="conquest-season-clock">${L`シーズン終了まで ${span(Math.max(0, Number(FS.season?.endBell ?? 0) - (FS.nowBell ?? 0)) * seconds)}（ゲーム内）`}</p>`}
-    ${rows ? html`<table class="stores conquest-scores"><thead><tr><th>${continuous ? L`記録順` : L`順位`}</th><th>${L`国`}</th><th>${L`支配する州`}</th><th>${L`州・時間`}</th></tr></thead><tbody>${rows.map(r => html`<tr class="${r.faction === FS.citizen?.faction ? 'is-mine' : ''}"><td>${fmtNum(r.rank)}</td><th scope="row"><span class="cs-nation kh-n${r.faction}">${crest(r.faction, 22)}<span>${factionName(r.faction)}</span></span>${r.faction === FS.citizen?.faction ? html` <span class="tag">${L`あなたの国`}</span>` : ''}</th><td>${fmtNum(r.provinces)}</td><td>${fmtNum(Math.round(Number(r.score) * seconds / 360) / 10)}</td></tr>`)}</tbody></table>
-      <p class="muted">${continuous ? L`第${fmtNum(record.bell)}ターンまでの州・時間の参考記録。賞金の成果基準は未決定です。` : L`第${fmtNum(record.bell)}ターンまでの確定した得点`}</p>` : html`<p class="muted">${cq?.status === 'error' ? continuous ? L`記録を読み込めませんでした。再取得してください。` : L`得点を読み込めませんでした。再取得してください。` : continuous ? L`州・時間の記録を読み込んでいます。` : L`確定した得点を読み込んでいます。`}</p>`}
+  const intro = L`州・時間は、州を保った時間の記録です（1州を1時間で1州・時間）。`;
+  return html`<section class="conquest-standings hpanel" aria-labelledby="conquest-standings-title"><h3 id="conquest-standings-title">${isFinal ? L`この試しの世界の最後の記録` : L`国の領土と支配記録`}</h3>
+    <p>${continuous ? L`この世界は続きます。戦期の区切り・勝敗・集計は未決定です。州・時間は、州を保った時間の記録です（1州を1時間で1州・時間）。` : intro}</p>
+    ${continuous ? html`<p class="conquest-season-clock">${L`この世界は続きます（終わりの時刻はありません）。戦期は未決定です。`}</p>`
+      : ended ? html`<p class="conquest-season-clock muted">${L`この試しの世界は第${fmtNum(endBell)}ターンで新しい命令の受付を終えました。試しの世界の上限で、勝ち負けの決まりではありません。`}${isFinal ? '' : html` ${L`最後の戦いの記録を待っています。`}`}</p>`
+      : FS.sample?.demo ? ''   /* (walletless demo: no test-world end turn while it is ahead; seasonterms deadlineLine) */
+      : html`<p class="conquest-season-clock">${L`この試しの世界が新しい命令を受け付けるのは第${fmtNum(endBell)}ターンまでです（残り：${turnsLine(Math.max(0, endBell - (FS.nowBell ?? 0)))}）。試しの世界の上限で、勝ち負けの決まりではありません。`}</p>`}
+    ${rows ? html`<table class="stores conquest-scores"><thead><tr><th>${L`記録順`}</th><th>${L`国`}</th><th>${L`支配する州`}</th><th>${L`州・時間`}</th></tr></thead><tbody>${rows.map(r => html`<tr class="${r.faction === FS.citizen?.faction ? 'is-mine' : ''}"><td>${fmtNum(r.rank)}</td><th scope="row"><span class="cs-nation kh-n${r.faction}">${crest(r.faction, 22)}<span>${factionName(r.faction)}</span></span>${r.faction === FS.citizen?.faction ? html` <span class="tag">${L`あなたの国`}</span>` : ''}</th><td>${fmtNum(r.provinces)}</td><td>${fmtNum(Math.round(Number(r.score) * seconds / 360) / 10)}</td></tr>`)}</tbody></table>
+      <p class="muted">${L`第${fmtNum(record.bell)}ターンまでの州・時間の参考記録です。記録だけで、これで勝ち負けや賞金は決まりません。`}</p>` : html`<p class="muted">${cq?.status === 'error' ? L`記録を読み込めませんでした。再取得してください。` : L`州・時間の記録を読み込んでいます。`}</p>`}
     ${!isFinal ? html`<button type="button" class="btn small" data-act="cq-refresh" ${raw(busy(FS) || cq?.status === 'loading' ? 'disabled' : '')}>${L`世界の状況を更新する`}</button>` : ''}
   </section>`;
 }

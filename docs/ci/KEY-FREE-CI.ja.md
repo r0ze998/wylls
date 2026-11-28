@@ -1,11 +1,13 @@
-# 鍵を使わない CI（④、2026-11-06、提案・未適用）
+# 鍵を使わない CI（④、2026-11-06 の提案。適用済み）
 
 **規則**（利用者）：鍵の生成・導出・署名を伴う試験は、共通セットアップも含めて行わない。push で自動的に起動する CI でも同じ。
 
 ## 1. 現状（`.github/workflows/ci.yml`、main と全担当の branch で同じ内容）
 
-- **起動条件**：`on: push`（branch の指定なし）と `pull_request`。
-  - そのため、**どの branch に push しても**、全 9 job が動きます。
+- **起動条件**（2026-11-18、利用者の決定 Q-D6 で変更）：`pull_request` と、`main` への `push` だけ。手動（`workflow_dispatch`）はそのまま。
+  - branch に push しただけでは動きません。pull request があれば、push ごとに 1 回だけ全 job が動きます（以前は push と pull_request で 2 回）。
+  - 同じ pull request に新しい push が来ると、古い実行は取り消されます（`concurrency`）。`main` への push と手動の実行は取り消されません。
+  - それ以前は `on: push`（branch の指定なし）と `pull_request` で、**どの branch に push しても**全 job が動いていました。
   - `doctrine-balance.yml` は手動（`workflow_dispatch`）だけで、鍵も使いません。
 - **鍵を使う段**（`scripts/ci/check-ci-keyfree.py` で機械的に数えた結果は 14 件）：
 
@@ -42,6 +44,19 @@
 - **機械的な検査**：`scripts/ci/check-ci-keyfree.py` を足し、browser-smoke の段として毎回動かします。
   - `key-tests` 以外の job に、LiteSVM、SBF build、Agave の install、`npm test`、`cargo test --workspace`、鍵の CLI が入ると失敗します。
   - `key-tests` の `if` が上の形でなければ、失敗します。
+  - 2026-11-21 追加（fmt と clippy の関門）：`run` が `cargo fmt … -- --check` と `cargo clippy --locked … --all-targets -- -D warnings` の行**だけ**でできた段は、名前や作業ディレクトリに `svm-tests` を含んでもかまいません。clippy は全 target を compile しますが、試験は 1 件も実行しないので、鍵の生成・導出・署名は起きません（frontier-node の clippy と同じ理由です）。`cargo test`、script、`&&`、`;` などが 1 行でも混じれば、これまでどおり失敗します。同時に、検査の対象へ段の `working-directory` も足しました（以前は `run`・`uses`・`name` だけでした）。
+  - この例外を使う段：Frontier の LiteSVM harness（`permutation-frontier/svm-tests`）、v9 の harness（`permutation-chain/svm-tests`）、Prize の harness（`permutation-prize/svm-tests`）の fmt と clippy。
+  - 2026-11-28 追加（**owner が承認した、鍵の規則の例外**。この段だけに限ります。上の fmt/clippy の扱いは、鍵を使わない段を pattern から外すもので、鍵の利用を認めるものではありません）：
+    - 段：`walletless-demo` job の「Walletless demo at the real Pages host, pre-join」。体験版（`permutation-gateway/demo/smoke.mjs --pre-join`）を、Pages と同じ build で、本物の Pages のホスト名のまま headless Chromium で開きます。
+    - 理由：#307 の P0（GitHub Pages では「ウォレットをつなぎます」が出たのに、127.0.0.1 の試験はすべて通った）を、PR ごとに捕まえるためです。
+    - 例外 1（公開鍵の導出。Q-FDW-1 = B、r0ze 2026-11-28 08:30、`wylls-grok-state/inbox/2026-11-28-0830-r0ze-fdw1-answer.md`。範囲は Q-FDW-3 = A、r0ze 2026-11-28 13:14、`wylls-grok-state/inbox/2026-11-28-1314-r0ze-watch-answer.md`。問いは `wylls-grok-state/inbox/2026-11-28-1300-finish-pr309-questions.md`）：体験版の**固定の見本の seed 2 つ**です。
+      - Dev Wallet の鍵 `DEV_SEED`（`permutation-gateway/screens/world.mjs`、0x11 が 32 byte）
+      - ゲーム内の見本の鍵 `SESSION_SEED`（同じファイル、0x22 が 32 byte）
+      - ページ（同じファイルの `viewer()`）は、この 2 つの seed から**公開鍵を導出するだけ**です（`session.mjs` の `keyFromSeed`）。開始前にどちらの鍵でも署名はしません。チェーンにも資金にもつながりません。
+    - 例外 2（読み込み時の自己テストの署名。Q-FDW-2 = A、r0ze 2026-11-28 11:50、`wylls-grok-state/inbox/2026-11-28-1150-r0ze-fdw2-answer.md`）：`permutation-gateway/demo/src/boot.mjs` の `cryptoCheck()` が、**使い捨ての固定の seed（0x07 が 32 byte）**から鍵を作り、**固定の文 `Wylls demo preflight`** に **1 回だけ**署名して検証します（ブラウザが Ed25519 で署名できるかの確認。#308 から）。ページの読み込み 1 回につき多くて 1 回です。外へは何も送らず、チェーン・ウォレット・資金のどれにもつながりません。
+    - それ以外の署名はしません：国を選び、開始ボタンが出たところで止めます（押しません）。参加（session 鍵）・命令・戦いの通し試験は、これまでどおり `key-tests` だけです。
+    - smoke.mjs の数え方（`--pre-join`）：`crypto.subtle.sign` の呼び出しのうち、**文がちょうど `Wylls demo preflight` で、かつ鍵が 0x07 の seed から import されたもの**だけを自己テストとして別に数え、0 か 1 でなければ失敗します。それ以外の署名は 1 回でもあれば失敗します。秘密鍵の import は seed が 0x07・0x11・0x22 のものだけを認め、ほかの seed・秘密鍵の JWK・`generateKey` が 1 回でもあれば失敗します。
+    - 機械的な検査：`check-ci-keyfree.py` は、`key-tests` 以外の job で `smoke.mjs`（または `npm run smoke`、`smoke-save.mjs` などほかの体験版の smoke）を動かす行に `--pre-join` がない、または `--act`・`--loop` があると失敗します。Node の試験の走査（`scan-node-key-tests.mjs --check`）と実行時の guard（`no-keys-guard.mjs`）は、この例外とは関係なく、どの seed の鍵も止めます。
   - 現状の ci.yml では 14 件、提案では 0 件です。
 - **Node の試験**：`scripts/ci/node-keyfree.sh` で動かします。仕組みは三段です。
   1. 一覧 `scripts/ci/node-key-tests.txt`（98 件。`scripts/ci/scan-node-key-tests.mjs` が、ファイルと、それが import する test helper を辿って作った 87 件と、guard が実行中に止めた 11 件）にあるファイルは動かしません。
@@ -52,6 +67,9 @@
      - 限界：この guard は、知っている API を拒否するだけです。試験が自前で持ち込んだ別の実装は拒否できません。
 - **新しい job `exec-native`**：④ の `e2e-native`（本物の prize と game の program を host で動かす。鍵なし）。
 - **frontier-node**：fmt と clippy（全 target を compile するが、実行はしない）、それに `findex` と `herald` の lib の試験だけを動かします。
+  - 2026-11-19 追加（Q16-1、賞金の関門）：検証器の `playable-lane` feature の clippy と、記録済み fixture だけを読む試験 5 ファイル（`playable_lane`、`playable_wide_land`、`playable_wide_claims`、`playable_wide_next`、`wallet_finals`）。同日、`playable_wide_march`（集結・鐘の解決・広域の砦奪取）を追加して 6 ファイル。鍵の生成・導出・署名はありません（記録を作る試験はすべて `#[ignore]` で、CI では動きません）。
+  - 2026-11-19 追加（Q16-1、封印行軍）：`playable_march`（playable lane の通常の封印行軍 Depart → Reveal → Gather → Resolve → Settle の記録済み fixture だけを読む試験）。記録を作る試験は `#[ignore]` で、CI では動きません。
+  - 2026-11-19 追加（Q16-1、遠征ラッパーと自由都市の征服）：`playable_expedition`（記録済み fixture と、固定した playable lane の `.so`（`fixtures/verify/devnet-playable-da3dc1aa.so.gz`）を読み、LiteSVM で取引を再実行する試験）。署名の検証はしますが、鍵の生成・導出・署名はありません。記録を作る試験は `#[ignore]` で、CI では動きません。
   - `keeper` の lib の試験は、`Payers::new(&[9; 32])` で導出するので、外しました。
 
 ### 実行する検査と、実行しなくなる検査
@@ -65,7 +83,7 @@
 | gateway と web の鍵なしの試験ファイル 168 件（guard 付き） | gateway と web の 94 件 |
 | check-v9-frozen、fmt、Rules の clippy、ABI の clippy・試験・vector、Frontier の host の試験（既定と no-default） | Frontier の LiteSVM の G1–G13（CU の上限を含む） |
 | frontier-node の fmt・clippy、findex と herald の lib の試験 | frontier-node の workspace の試験（debug、release） |
-| frontier-wasm の 2 つの build と hash | Prize の LiteSVM（fmt、clippy、試験） |
+| frontier-wasm の 3 つの build と hash（Linux の runner。2026-11-19 から征服の `--cq` も）と、基準ホスト（Apple silicon の runner）での 3 つの byte 一致（`--check --reference`） | Prize の LiteSVM（fmt、clippy、試験） |
 | prize の fmt・clippy・host の試験、exec-native | — |
 
 **失う安全性**：SBF の build が本番と同じ形か（e_flags、overflow の検査、2 回の build の hash の一致）、CU の上限、LiteSVM での実際の取引。これらは、承認のうえで手動で動かすまで確かめられません。

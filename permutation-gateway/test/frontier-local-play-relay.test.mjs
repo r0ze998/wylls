@@ -112,6 +112,16 @@ test('an expired message and a runner refusal are reported, never retried', asyn
   const body = { schema: SUBMIT_SCHEMA, message_digest: DIGEST, transaction_b64: wire(MESSAGE) };
   await assert.rejects(refused.relay.submit(body), e => e.code === 'LocalPlaySendRefused' && e.detail.code === -32002);
   await code(refused.relay.submit(body), 'LocalPlayMessageUsed');
+  // (fix-loop11, live: the runner's preflight ran the departure and the PROGRAM refused it — NotResident as the turn rolled
+  //  under the send: a definite "not taken", with the program's number; still never retried, the bytes stay used)
+  const rejected = harness({ send: () => ({ error: { code: -32002, message: 'Transaction simulation failed: InstructionError(4, Custom(26))', data: { err: { InstructionError: [4, { Custom: 26 }] }, logs: [] } } }) });
+  await rejected.relay.prepare(request());
+  await assert.rejects(rejected.relay.submit(body), e => e.code === 'LocalPlayRejected' && e.status === 422 && e.detail.program_code === 26 && e.detail.code === -32002 && typeof e.detail.signature === 'string');
+  await code(rejected.relay.submit(body), 'LocalPlayMessageUsed');
+  // (AlreadyProcessed is no rejection: the signature is known — the outcome stays unknown)
+  const known = harness({ send: () => ({ error: { code: -32002, message: 'Transaction simulation failed: This transaction has already been processed', data: { err: 'AlreadyProcessed' } } }) });
+  await known.relay.prepare(request());
+  await assert.rejects(known.relay.submit(body), e => e.code === 'LocalPlaySendRefused');
 });
 
 test('the loopback listener: info, routes, body limits; the CLI wiring and its arguments', async () => {
@@ -131,6 +141,19 @@ test('the loopback listener: info, routes, body limits; the CLI wiring and its a
     assert.equal((await r.json()).code, 'LocalPlayScopeMismatch');
     const ok = await (await post('/f/local-play/depart/prepare', JSON.stringify(request()))).json();
     assert.equal(ok.submit.message_digest, DIGEST);
+    // security-audit (DNS rebinding): another name in Host, or any browser Origin, is refused before a route runs;
+    // the listener's own address (as the herald's /gw and the launcher's proxy send it) and localhost pass.
+    const raw = headers => new Promise((resolve, reject) => {
+      const q = http.request({ hostname: '127.0.0.1', port: s.port, path: '/f/local-play/info', headers }, r => { let b = ''; r.on('data', c => { b += c; }); r.on('end', () => resolve({ status: r.statusCode, body: b })); });
+      q.on('error', reject); q.end();
+    });
+    for (const h of [{ host: `rebind.example:${s.port}` }, { host: `127.0.0.1:${s.port + 1}` }, { host: '127.0.0.1' }, { host: `127.0.0.1:${s.port}`, origin: 'http://rebind.example' },
+      { host: `127.0.0.1:${s.port}`, origin: `http://127.0.0.1:${s.port}` }]) {
+      const r = await raw(h);
+      assert.equal(r.status, 403, JSON.stringify(h));
+      assert.equal(JSON.parse(r.body).code, 'LocalPlayHostNotAllowed');
+    }
+    for (const host of [`127.0.0.1:${s.port}`, `localhost:${s.port}`]) assert.equal((await raw({ host })).status, 200, host);
   } finally {
     await s.close();
   }

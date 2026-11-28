@@ -89,6 +89,8 @@ export const PIPELINE_TEXT = lazyTable({
 export const SEASON_STATUS_TEXT = lazyTable({
   Announced: () => L`予告済み`, Created: () => L`作成済み`, Seeded: () => L`開始待ち`, Running: () => L`進行中`,
   Ended: () => L`終了`, Closed: () => L`閉鎖`, Aborted: () => L`中止`, Unknown: () => L`不明`,
+  // (devnet-end-season) past the end bell while nobody has sent EndSeason yet: no new orders all the same
+  Over: () => L`受付終了（終了の確定待ち）`,
 });
 
 // ------------------------------------------------------------------ program errors (§5.4)
@@ -97,7 +99,7 @@ const ERROR_TEXT = {
   BadAccount: () => L`記録の宛先が正しくありません`,
   BadAddress: () => L`記録の宛先が正しい形ではありません`,
   Auth: () => L`必要な署名がありません`,
-  WrongStatus: () => L`シーズンがこの操作をできる状態ではありません`,
+  WrongStatus: () => L`この世界は、この操作をできる状態ではありません`,
   RulesetMismatch: () => L`ルールのハッシュが一致しません`,
   WrongRound: () => L`封を開ける鍵の回が違います`,
   NoAnchor: () => L`このターンの封を開ける鍵がまだ出ていません`,
@@ -142,13 +144,13 @@ const ERROR_TEXT = {
   Explored: () => L`そこはすでに探索されています`,
   SessionExpired: () => L`ゲーム内の鍵の期限が切れました`,
   WrongRegion: () => L`地域が違います`,
-  Aborted: () => L`シーズンは中止されました`,
+  Aborted: () => L`この世界は中止されました`,
   TipTooLow: () => L`チップが最低額に足りません`,
   AlreadyDone: () => L`すでに済んでいます`,
   LatchClosed: () => L`このターンの到着はもう締め切られました`,
   SeedNotReady: () => L`このターンの戦いを決めるくじがまだ出ていません`,
   BadPlaintext: () => L`封の中身が正しい命令ではありません`,
-  Announce: () => L`シーズンの予告が正しくありません`,
+  Announce: () => L`世界の予告が正しくありません`,
   ReservedSite: () => L`その場所は予約されています（第0・第1輪）`,
   HostInTransit: () => L`この軍勢は、進軍の結果を受け取るまで動かせません`,
   JoinGate: () => L`参加には招待が必要です`,
@@ -223,19 +225,21 @@ const CLIENT_TEXT = {
   // the wide village on the village screen is a captured record shown read-only (fwide.mjs): no order reaches it
   WideReadOnly: () => L`遠方の村は捕捉記録の読み取り専用表示です。この村には命令を送れません。`,
   NotFound: () => L`まだ記録がありません`,
-  WideWorldUnavailable: () => L`この配信元は記録された世界を出していません（WideWorldUnavailable）。`,
+  // (pt-world-goals-devnet: the relay's world-goals route before its off-chain judge wrote an answer — routes/world-goals.mjs)
+  WorldGoalsNotYet: () => L`世界の目標は、まだ判定していません`,
+  WideWorldUnavailable: () => L`この世界には「記録された世界」の表示（実験中）はありません。遊ぶうえで困ることはありません。この画面は閉じてかまいません。`,
   WideIndexUnavailable: () => L`この配信元は世界の履歴の索引を出していません（WideIndexUnavailable）。`,
   BadConfig: () => L`協力の板の設定を読めませんでした（BadConfig）。`,
   // (hud/coopboard.mjs readView: the board answered, but not a list of requests of the shape the board writes)
   BadView: () => L`協力の板の内容を読めませんでした（BadView）。`,
-  WrongSeason: () => L`別のシーズンの記録です`,
+  WrongSeason: () => L`別の世界の記録です`,
   WrongKey: () => L`頼んだものと違う記録が届きました`,
-  NotQuicknet: () => L`このシーズンの公開乱数は quicknet ではありません`,
+  NotQuicknet: () => L`この世界の公開乱数は quicknet ではありません`,
   TestBeaconOffLocalnet: () => L`テスト用の乱数はローカルネットでしか使えません`,
-  PkHashMismatch: () => L`公開乱数の鍵がシーズンの記録と一致しません`,
+  PkHashMismatch: () => L`公開乱数の鍵が世界の記録と一致しません`,
   SealAuditFailed: () => L`封の自己点検に失敗しました。何も送っていません。`,
   WasmHashMismatch: () => L`ルールのプログラムが公開されたものと一致しません`,
-  PinMismatch: () => L`シーズンの記録の宛先が、プログラムから導いたものと一致しません`,
+  PinMismatch: () => L`世界の記録の宛先が、プログラムから導いたものと一致しません`,
   RelayMessageChanged: () => L`中継サーバーが署名前の取引を書き換えました`,
   // ---- the relay's refusals (permutation-gateway src/frontier, §8.3; W3-F)
   RelayRejected: () => L`中継サーバーがこの取引の形を受け付けませんでした`,
@@ -244,7 +248,7 @@ const CLIENT_TEXT = {
   SendOutcomeUnknown: () => L`取引が送られた可能性があります。署名の結果を確認するまで再送しないでください。`,
   UseRevealRoute: () => L`開封は取引ではなく開封の材料として送ります`,
   QuotaExceeded: () => L`今日送れる操作の回数を使い切りました。ゲーム内の日付が変わると、また送れます。`,
-  InviteRequired: () => L`このシーズンに参加するには招待が必要です`,
+  InviteRequired: () => L`この世界に参加するには招待が必要です`,
   OperatorLowFunds: () => L`手数料を立て替える資金が足りません。しばらくしてから試してください。`,
   BadSignature: () => L`署名を確認できませんでした`,
   Duplicate: () => L`同じ取引はすでに送られています`,
@@ -259,9 +263,10 @@ const CLIENT_TEXT = {
   KeeperUnavailable: () => L`封を開ける係につながっていません。封は、到着のターンが終わったあとに開けられます。`,
   GateUnavailable: () => L`中継サーバーが招待の鍵を持っていません`,
   InvitesUnavailable: () => L`招待を扱えません`,
-  WorldUnavailable: () => L`シーズンの記録を読めません`,
+  WorldUnavailable: () => L`世界の記録を読めません`,
+  NoSeasonYet: () => L`世界はまだ開いていません`,   // (the herald's 503 before the world is created: world-not-open.mjs)
   // the prize pool (テストUSDC; relay routes/prize.mjs)
-  NoPrizePool: () => L`この季節に賞金プールはありません`,
+  NoPrizePool: () => L`この世界に賞金プールはありません`,
   PrizeUnavailable: () => L`賞金プールをまだ読めません`,
   SettlementFailed: () => L`支払いの取引がチェーンで失敗しました`,
   SettlementPending: () => L`取引は送られましたが、結果がまだ確認できません`,
@@ -271,15 +276,23 @@ const CLIENT_TEXT = {
   FaucetOutcomeUnknown: () => L`テストUSDCの配布結果がまだ確認できません。署名の結果を確認するまで再請求しないでください。`,
   ClaimInFlight: () => L`賞金の受け取りを送信中です。結果を確認するまで再請求しないでください。`,
   ClaimOutcomeUnknown: () => L`賞金の受け取り結果がまだ確認できません。署名の結果を確認するまで再請求しないでください。`,
-  EntriesClosed: () => L`この季節の参加費の受付は終わりました。`,
-  InvalidPayment: () => L`支払いの取引がこの季節の参加費の形と一致しません`,
+  EntriesClosed: () => L`この世界の参加費の受付は終わりました。`,
+  // ⑰ settlement windows (permutation-prize feature `epochs`, test USDC)
+  EpochClosed: () => L`この賞金の区切りの参加費の受付は終わりました。次の区切りが開くまで、有料の参加はできません。`,
+  WindowOpen: () => L`この賞金の区切りはまだ終わっていないため、集計できません。`,
+  ClaimWindowOpen: () => L`受け取りの期間がまだ終わっていないため、残りを次の区切りへ移せません。`,
+  MarkFailed: () => L`運営の住人の印を書けなかったため、招待による参加を止めました。`,
+  OperatorMember: () => L`運営が動かす住人（AIやボット）は、賞金の区切りに参加費を払えず、賞金も受け取れません。`,
+  FiniteSeason: () => L`終わりのある世界には、賞金の区切りのプールは開けません。`,
+  CeilingPastTally: () => L`この世界の地図は、賞金プールが数えられる広さ（輪17）を超えて広がることがあります。`,
+  InvalidPayment: () => L`支払いの取引がこの世界の参加費の形と一致しません`,
   PaymentRequired: () => L`参加には参加費（テストUSDC）の支払いが必要です`,
   InsufficientFunds: () => L`テストUSDCが足りません。「テストUSDCを受け取る」を押してからもう一度お試しください。`,
   AlreadyPaid: () => L`支払い記録があります。参加状況と元の取引を確認してください。参加費を再び支払わないでください。`,
   AlreadyJoined: () => L`参加費と参加登録を確認しました。参加状況を更新してください。参加費を再び支払わないでください。`,
   AlreadyClaimed: () => L`この賞金は受け取り済みです`,
   X402TooExpensive: () => L`参加費が表示と違うため、支払いを止めました。`,
-  X402Mismatch: () => L`支払い先がこの季節のものと一致しないため、支払いを止めました。`,
+  X402Mismatch: () => L`支払い先がこの世界のものと一致しないため、支払いを止めました。`,
   InsufficientFunds: () => L`残高が足りません`,
   BodyTooLarge: () => L`送る内容が大きすぎます`,
   InvalidJson: () => L`送る内容が読めませんでした`,
@@ -290,7 +303,7 @@ const CLIENT_TEXT = {
   Unavailable: () => L`サーバーが応じませんでした。少し待ってから、もう一度試してください。`,
   // ---- this page's own steps (W3-F)
   NoRelay: () => L`中継サーバーの場所がわかりません`,
-  NoPin: () => L`シーズンがまだ決まっていません`,
+  NoPin: () => L`世界がまだ決まっていません`,
   BadRelayAnswer: () => L`中継サーバーの答えを読めませんでした`,
   MessageRefused: () => L`署名する前の点検で取引を止めました`,
   BuildFailed: () => L`取引を組み立てられませんでした`,
@@ -301,6 +314,16 @@ const CLIENT_TEXT = {
   WalletError: () => L`ウォレットのエラーです`,
   NoWallet: () => L`ウォレットが接続されていません`,
   NoSession: () => L`ゲーム内の鍵がありません。鍵を作ってください。`,
+  // nation chat (hud/nationchat.mjs; its own codeText says these too)
+  ChatOff: () => L`この世界では、国の話し合いは開いていません。`,
+  WalletRefused: () => L`ウォレットで署名されませんでした`,
+  NoNation: () => L`国に加わると話せます`,
+  NoClockYet: () => L`世界の時計がまだ読めません。少し待ってください`,
+  // Q16-3: the registered key is another holder's (③'s courier, an agent, another device): nothing was replaced
+  // (round 2, the agent page's hand-over check: fagent.mjs handOverCheck)
+  DelegationUnread: () => L`チェーン上の委任を読めませんでした。何も送っていません。`,
+  NotDelegatedNow: () => L`村の鍵は、いま代理人のものではありません。鍵は変更していません。`,
+  SessionHeldElsewhere: () => L`登録されている鍵は、この端末の鍵ではありません（別のアプリや端末、配送の委任など）。鍵は変更していません。委任を続けるか、鍵を変更するかを選んでください。`,
   // ⑳ (provisional): NFT residents
   NftNoSession: () => L`NFTの住民には、ゲーム内の鍵はまだ使えません。操作はウォレットが署名します。`,
   NftNotHeld: () => L`この住民NFTは、いまこのウォレットにありません。`,
@@ -321,6 +344,10 @@ const CLIENT_TEXT = {
   ScopeChanged: () => L`準備の間に、世界・ウォレット・住民のどれかが変わりました。この操作は送っていません。`,
   ContextChanged: () => L`鍵を用意している間に、世界・ウォレット・住民のどれかが変わりました。鍵は保存しておらず、何も送っていません。`,
   ExploreNone: () => L`この村には、受け取る探索の結果がありません。`,
+  // (TEST-ONLY local wide play: the wide claim found no free site in the province the herald last captured; nothing sent)
+  NoFreeHome: () => L`この州には空いている村の場所がありません。`,
+  NoTerritory: () => L`この州ではマスを取れません（自分の土地のない世界か、州が読めませんでした）。`,
+  NoFreeTile: () => L`この州に取れるマスは残っていません。`,
   ExploreChanged: () => L`準備の間に、世界・ウォレット・選んでいる村のどれかが変わりました。探索の結果は受け取っていません。もう一度確かめてから受け取ってください。`,
   S1PrepChanged: () => L`準備の間に、世界・ウォレット・選んでいる村のどれかが変わりました。隊商は送っていません。もう一度確かめてから送ってください。`,
   // The code of a failure that named none (`e?.code ?? 'Error'`: a province read, a march reread, a thrown order).
@@ -335,6 +362,9 @@ const CLIENT_TEXT = {
   PlannerRefused: () => L`道を探せませんでした`,
   NoPath: () => L`そこまでの道が見つかりません`,
   NoDestination: () => L`行き先を選んでください`,
+  // (B14, loop-play3: a destination whose Province is not on chain — the centre of a season with the centre, land not open)
+  DestinationNotOpen: () => L`そこには州がないので、進軍の行き先にできません`,
+  RouteNotOpen: () => L`道のりに、まだ州が開かれていない土地があります。そこを通る進軍は封を開けられないので、別の行き先を選んでください`,
   // the S1 fort form's own reasons (screens/s1.mjs fortGarrisonProblem; FortFull says the room there)
   NoFort: () => L`要塞を選んでください`,
   BadTroops: () => L`入れる人数が範囲の外です`,
@@ -348,14 +378,14 @@ const CLIENT_TEXT = {
   Stance: () => L`構えを選んでください`,
   Retreat: () => L`撤退の倍率が正しくありません（0.0001〜6 倍）`,
   NotScout: () => L`探索できるのは斥候だけです`,
-  NoClock: () => L`シーズンの時計がまだありません`,
+  NoClock: () => L`世界の時計がまだありません`,
   WrongRound: () => L`封の回が到着のターンと合いません`,
   WorkerFailed: () => L`封の処理が止まりました。もう一度試してください。`,
   SealFailed: () => L`封を作れませんでした`,
   BadPoint: () => L`封の点が正しくありません`,
   FoCheck: () => L`封の検査に失敗しました`,
-  BeaconClockMismatch: () => L`公開乱数の時計がシーズンの記録と一致しません`,
-  ChainHashMismatch: () => L`公開乱数の系列がシーズンの記録と一致しません`,
+  BeaconClockMismatch: () => L`公開乱数の時計が世界の記録と一致しません`,
+  ChainHashMismatch: () => L`公開乱数の系列が世界の記録と一致しません`,
   NoExport: () => L`ルールのファイルにその機能がありません`,
   MissingExport: () => L`ルールのファイルが古いか壊れています`,
   WasmAbiMismatch: () => L`ルールのファイルの版が違います`,
@@ -383,10 +413,50 @@ const CLIENT_TEXT = {
   LocalActUnconfirmed: () => L`命令は送りましたが、結果をまだ確認できません。あとで状態を確かめます。`,
   LocalActScopeChanged: () => L`命令の対象が、確かめたあとで変わりました。いまの状態を確かめてください。`,
   LocalActShape: () => L`命令の内容の形が正しくありません。送っていません。`,
+  // (TEST-ONLY, a coexist local world: ② rights — the relay's refusals before any send)
+  // (TEST-ONLY coexist lane, flocalplay-lane.mjs: a page asked to play another lane than the one it already plays)
+  LocalLaneFixed: () => L`このページはもう別の種類の試験世界を遊んでいます。新しいタブで開き直してください。`,
+  LocalLaneUnknown: () => L`知らない種類の試験世界です。`,
+  LocalActWalletOnly: () => L`権利を出すことと取り消すことは、あなたのウォレットだけができます。代理の住民からは送れません。送っていません。`,
+  LocalActGrant: () => L`この権利は、いまこの命令に使えません（ないか、相手や場所が違います）。送っていません。`,
+  // (devnet-page-outpost: the gateway read no Province at the outpost's target: the keeper has not opened it yet)
+  LocalActProvinceAbsent: () => L`この州はまだ開かれていません。開かれるまで村は出せません。送っていません。`,
+  // (devnet-p17: a wide village's own acts on the devnet page — the page's refusals before anything is signed)
+  WideVillageStale: () => L`確認の内容が古くなりました。もう一度「費用を確認」を押してください。`,
+  // (devnet-territory-dev: the tile claim on the devnet page — the page's refusals before anything is signed)
+  TileUnpaid: () => L`土地の維持費（本拠地の食料）が払えていないので、新しいマスは取れません。食料が貯まると、また取れます。`,
+  TileOre: () => L`本拠地の鉱石が足りないので、このマスは取れません。`,
+  TileProvinceAbsent: () => L`この州はまだ開かれていません。開かれるまでマスは取れません。送っていません。`,
+  WideVillageUnread: () => L`遠方の村の記録をまだ読めていません。少し待ってからもう一度押してください。`,
+  WideVillageNotLive: () => L`この遠方の村は、いま命令を受けられる状態ではありません。`,
+  WideVillageTroops: () => L`軍勢は 100〜30,000 の兵で編成します。`,
+  WideProvinceUnread: () => L`この村の州の記録（通れるマス）をまだ読めていません。少し待ってからもう一度押してください。`,
+  WideVillageTile: () => L`そのマスには軍勢を置けません（通れないマスです）。別のマスを選んでください。`,
+  WideVillageShape: () => L`入力の値を確かめてください。`,
+  LocalActNotYourVillage: () => L`この村はあなたの村ではありません。送っていません。`,
   LocalMarchShape: () => L`命令の内容の形が正しくありません。送っていません。`,
   LocalActNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
   LocalMarchNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
+  // (devnet gap P15, fdevnet-depart.mjs: the devnet boundary departure's own refusals; each before any send)
+  DevnetDepartNotWide: () => L`境界の外への出発は、広い土地が開いた devnet の世界でだけ送れます。送っていません。`,
+  DevnetDepartNoAnswer: () => CLIENT_TEXT.Unavailable(),   // (the page's own notice for a server that did not answer: HTTP 503)
+  DevnetDepartSignedMalformed: () => L`ウォレットが返した署名済みの取引を読めませんでした。送っていません。`,
+  DepartMessageContract: () => L`出発の取引を正しく組み立てられませんでした。送っていません。`,
   LocalMarchClosed: () => L`この軍勢の進軍は、いまローカルプレイでは送れません。`,
+  // (2026-11-19, fix-march-held) the runner's definite rejection (not sent), and a sent march whose blockhash expired
+  LocalActRejected: () => L`チェーンのノードがこの命令を実行前に受け付けませんでした。送られていません。`,
+  LocalMarchRejected: () => L`チェーンのノードがこの進軍を実行前に受け付けませんでした。送られていません。`,
+  LocalMarchExpired: () => L`進軍は期限までに記録されませんでした。これから記録されることはありません。`,
+  // (fix-loop5, L5-1) the local relay's "too many sent commands not settled yet" (429): NOT the daily quota — it clears
+  //  by itself within about a minute, once those commands' blockhashes expire (local-play-act.mjs createReplayBarrier)
+  LocalActBusy: () => L`送ったばかりの命令がまだ多く決着していません。送っていません。1 分ほど待ってから、もう一度押してください。`,
+  LocalMarchBusy: () => L`送ったばかりの進軍がまだ多く決着していません。送っていません。1 分ほど待ってから、もう一度押してください。`,
+  // (fix-loop5, L5-1: the wide village card's own answers — nothing was sent)
+  WideHostWait: () => L`いまは送れる一手がありません。送っていません。`,
+  WideHostWaiting: () => L`このページが待っています。送れるようになったら自動で一手を送ります。`,
+  WideHostBusy: () => L`前の一手を確かめています。結果を待ってください。`,
+  // (fix-loop8, LP8-5: after a capture the card only looks; when a step exists again it says so, and nothing was sent)
+  WideHostReady: () => L`次の一手を送れるようになりました。送っていません。押すと送ります。`,
   HostStepUnknown: () => L`この軍勢には、その手順がありません。`,
   HostStepInFlight: () => L`この軍勢の別の手順が進んでいます。その結果を待ってください。`,
   RevealAlreadyIn: () => L`この封はすでに開けられています。`,
@@ -415,7 +485,20 @@ const CLIENT_TEXT = {
   CostRefused: () => L`その道の移動を計算できませんでした。`,
   LocalPlayCluster: () => L`記録の配信元が、ローカルネットの世界を出していません。`,
   LocalPlayVersion: () => L`ローカルプレイの世界の版が、このページと合いません。`,
-  LocalPlaySeason: () => L`ローカルプレイのシーズンを確かめられませんでした。`,
+  LocalPlaySeason: () => L`ローカルプレイの世界を確かめられませんでした。`,
+  // (main-red-web-tests 2026-11-21, regression: these nine page codes had no text and were said as 「不明なエラー（…）」 —
+  //  the devnet page's gate and lanes, the kept key / march book of a persistent local world, and the titles card's read;
+  //  test/web-frontier-errors.test.mjs "every code the page's own modules return has a text")
+  DevnetPlayOff: () => L`このページでは devnet の試合を使えません。送っていません。`,
+  DevnetPlayResident: () => L`devnet の試合では、住民NFTの名義では命令を送れません。ウォレットの名義で遊んでください。送っていません。`,
+  DevnetPlayIdentity: () => L`devnet の試合の設定か、ウォレットのアドレスを確かめられませんでした。送っていません。`,
+  DevnetPlaySeason: () => L`devnet の世界の番号が正しくありません。送っていません。`,
+  NoIndexedDB: () => L`このブラウザには進軍の記録や試験用の鍵を保存できません（プライベートモードでは保存できないことがあります）。送っていません。`,
+  StoredKeyInvalid: () => L`このブラウザに保存されていた試験用の鍵は、このページが作ったものではないか、壊れています。使いません。`,
+  StoredBookInvalid: () => L`このブラウザに保存されていた進軍の記録を読めませんでした。使いません。`,
+  BadLocalMarchStorage: () => L`進軍の記録の保存先が正しくありません。`,
+  BadOutcomes: () => L`称号と記録の内容を読めませんでした（BadOutcomes）。`,
+  BadGoals: () => L`世界の目標の内容を読めませんでした（BadGoals）。`,
   WalletNotBound: () => L`このウォレットは、この世界の住民と村にまだ結び付いていません。`,
   WalletBindingMismatch: () => L`このウォレットは、この世界の記録にある結び付きと合いません。`,
   BadHerald: () => L`記録の配信元のアドレスが正しくありません。`,
@@ -424,9 +507,11 @@ const CLIENT_TEXT = {
   LauncherFailed: () => L`世界を起動できませんでした。`,
   ResponseTooLarge: () => L`答えが大きすぎるため、読みませんでした。`,
   RoutePlaces: () => L`道の州の指定が正しくありません（1〜4 州）。`,
+  // (player-territory-records: herald.mjs wideTerritoryPlayer refuses a Citizen address that is not one, before any read)
+  BadCitizen: () => L`住民のアドレスが正しくありません。`,
   WalletGone: () => L`このウォレットはもう使えません。`,
   // (round 42: the expedition lane's codes — fexpedition*.mjs, seal-wide.mjs —: their sentences, display only)
-  ClockBeaconMismatch: () => L`公開乱数の時計がシーズンの記録と一致しません`,
+  ClockBeaconMismatch: () => L`公開乱数の時計が世界の記録と一致しません`,
   SourceChanged: () => L`出発点の選択が変わりました。もう一度選んでください。`,
   EndpointSelected: () => L`そのマスはすでに選ばれています。`,
   RouteReadTimeout: () => L`道の地形を時間内に読めませんでした。`,
@@ -444,8 +529,8 @@ const CLIENT_TEXT = {
   BadInspectionReport: () => L`観測の答えを読めませんでした。`,
   BadInspectionFacts: () => L`観測の記録の値が正しくありません。`,
   Commit: () => L`封の中身が、封の約束と一致しません。`,
-  SeasonNetworkRequired: () => L`シーズンのネットワークの記録がないため、封を作れません。`,
-  Clock: () => L`シーズンの時計の値が正しくないため、封を作れません。`,
+  SeasonNetworkRequired: () => L`世界のネットワークの記録がないため、封を作れません。`,
+  Clock: () => L`世界の時計の値が正しくないため、封を作れません。`,
   ArriveBell: () => L`到着のターンが正しくありません。`,
   Random: () => L`封に使う乱数が正しくありません。`,
   WorkerPost: () => L`封の処理を始められませんでした。もう一度試してください。`,
@@ -472,6 +557,19 @@ export function failureText(r) {
   if (status === 429) return CLIENT_TEXT.QuotaExceeded();
   if (status >= 500) return CLIENT_TEXT.Unavailable();
   return L`不明なエラー（${code ?? status ?? '?'}）`;
+}
+
+/**
+ * (fix-loop11, LP11-1b) Why the chain refused a departure, in the page's words: the program's error by its number (the run's
+ * `programCode`, flocalplay-depart.mjs chainErrorCode), with its name; the chain's raw error only when no number is in it.
+ * loop-play11: 「出発は失敗しました（理由 {"InstructionError":[4,{"Custom":26}]}）」.
+ */
+export function departRefusedReason(d) {
+  const pc = d?.programCode;
+  if (pc === 26) return L`送るあいだにターンが変わり、出発する州の前のターンの決着がまだでした（NotResident）`;
+  if (pc === 31) return L`送るあいだにターンが変わり、この到着ターンには着けなくなりました（ArrivalBell）`;
+  if (Number.isInteger(pc)) return L`${errorText(pc)}（エラー ${pc}）`;
+  return L`理由 ${d?.code ?? '?'}`;
 }
 
 /** The route line with singular and plural forms (wave-5 review: "1 provinces"): the composer's and the reach list's. */

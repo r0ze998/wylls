@@ -34,7 +34,8 @@ import { createHerald } from '../herald.mjs';
 import { config } from '../config.mjs';
 import { bus as pageBus } from '../fx/bus.mjs';
 import { battleScene, BATTLE_SPEEDS, PHASE } from '../people/battle.mjs';
-import { provinceName } from '../hud/place.mjs';
+import { noticeProvince } from '../hud/place.mjs';
+import { said } from '../hud/words.mjs';
 
 const int = Number.isInteger;
 /** The notifications kept (hud/feed.mjs FEED_MAX). */
@@ -88,7 +89,8 @@ export function ownClashText(fs, { p, q, bell }, part) {
   const stays = part.me.some(s => s.fate === 'Stays' && s.after !== 0);
   if (part.keep && part.keep.after === 0 && stays) return L`州 ${p},${q} の砦の守備兵を、あなたの軍勢が破りました。軍勢は砦のマスを押さえています（ターン ${fmtNum(bell)}）`;
   if (part.keep && Number.isFinite(part.keep.after)) return L`州 ${p},${q} の砦の守備兵と、あなたの軍勢が戦いました。守備兵は残り ${fmtNum(part.keep.after)}（ターン ${fmtNum(bell)}）`;
-  const where = provinceName(fs, p, q);
+  // (verify-pr270: a notice — the feed's `cl:` line — says a province one way, 「州 x,y」 / "Province x,y": hud/place.mjs noticeProvince)
+  const where = noticeProvince(p, q);
   return lost !== null ? L`${where}で、あなたの軍勢が戦いました（ターン ${fmtNum(bell)}・${fmtNum(lost)} 兵を失いました）` : L`${where}で、あなたの軍勢が戦いました（ターン ${fmtNum(bell)}）`;
 }
 
@@ -102,7 +104,7 @@ export function ownClashItem(fs, { p, q, bell, inputs, before, after }) {
   const scene = battleScene({ p, q, bell, inputs, before, after });
   const part = scene ? ownPart(fs, scene) : null;
   if (!part) return null;
-  return { id: `cl:${p},${q},${bell}`, kind: 'battle', bell: fs?.nowBell ?? bell, p, q, tile: part.tile, battle: { p, q, bell }, text: ownClashText(fs, { p, q, bell }, part), residents: !!scene.residents };
+  return { id: `cl:${p},${q},${bell}`, kind: 'battle', bell: fs?.nowBell ?? bell, p, q, tile: part.tile, battle: { p, q, bell }, ...said(() => ownClashText(fs, { p, q, bell }, part)), residents: !!scene.residents };
 }
 
 /** The CLASH records of the log the page has read that had an engagement: `[{p, q, bell}]`. */

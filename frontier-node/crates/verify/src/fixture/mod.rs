@@ -310,6 +310,7 @@ impl Gen {
             units: 0,
             fee: tx::fee_lamports(msg),
             post,
+            loaded: Default::default(),
         });
         self.txs.len() - 1
     }
@@ -382,6 +383,9 @@ impl Gen {
             scenarios: scenarios.iter().map(|s| s.to_string()).collect(),
             history: Default::default(),
             resident_feed: None,
+            program_so: None,
+            declared: vec![],
+            chain: Default::default(),
         }
     }
 

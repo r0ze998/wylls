@@ -40,13 +40,23 @@ pub mod conquest;
 pub mod cqrec;
 pub mod facts;
 pub mod fixture;
+/// An archive without post-states, re-executed from the Season's creation
+/// by the pinned program (VG).
+#[cfg(feature = "playable-lane")]
+pub mod genesis;
 pub mod history;
 pub mod holding;
 pub mod input;
+pub mod lookup;
+/// Re-execution of an archived transaction by the pinned program (VX).
+#[cfg(feature = "playable-lane")]
+pub mod reexec;
+pub mod rent;
 pub mod report;
 pub mod resident_feed;
 pub mod skip;
 pub mod tamper;
+pub mod vmsg;
 /// Detached invocation-scoped conditional siege settlement proof only.
 #[cfg(feature = "wide-economy-experimental")]
 pub mod wide_conquest_settle;
@@ -65,6 +75,7 @@ pub mod wide_expedition_resident;
 /// One-transition kind-17 replay only; never a whole-season verdict.
 #[cfg(feature = "wide-economy-experimental")]
 pub mod wide_garrison;
+pub mod witness;
 pub mod world;
 
 use serde_json::Value;
@@ -92,7 +103,10 @@ pub fn mutated() -> Option<&'static str> {
         "mutate-v9",
         "mutate-v11",
         "mutate-v12",
-        "mutate-v13"
+        "mutate-v13",
+        "mutate-vx",
+        "mutate-vg",
+        "mutate-vs"
     )
 }
 
@@ -212,6 +226,10 @@ pub struct Report {
     /// Where the transactions came from and whether that shows them to be
     /// the whole history ([`history::History::report`]); set by [`verify`].
     pub history: Option<Value>,
+    /// The rent VX / VG re-executed under and its source (`chain`,
+    /// `declared`, `assumed`), when the pinned binary was given; set by
+    /// [`verify`] (rent-live-rest).
+    pub rent: Option<Value>,
 }
 
 impl Report {
@@ -243,14 +261,129 @@ pub fn exit_code(v: Verdict) -> i32 {
 /// V2–V13 with the v2 rules where they differ, and the conquest audit
 /// (CQ1 walks every chain in V1's place).
 pub fn verify(input: &Input) -> Report {
+    // ⑰ Q-P1 (a): VG re-executed the whole archive from the Season's
+    // creation with no finding (every program-owned final state exact).
+    #[allow(unused_mut)]
+    let mut vg_exact = false;
+    // ⑰ Q-P2: VG's FAIL findings (known-bad), counted only when VG ran.
+    #[allow(unused_mut)]
+    let mut vg_fails = 0usize;
+    #[cfg(feature = "playable-lane")]
+    let r = if !cfg!(feature = "mutate-vg") && genesis::applies(input) {
+        let d = genesis::derive(input);
+        // (a WARN is no finding against the season: genesis::ClockRule's
+        // ClockFromEffects note)
+        vg_exact = d.ran && d.findings.iter().all(|f| f.severity == Severity::Warn);
+        if d.ran {
+            vg_fails = d.findings.iter().filter(|f| f.fail()).count();
+        }
+        let mut r = verify_one(d.input.as_ref().unwrap_or(input));
+        if d.ran {
+            r.checks_run.insert(0, "VG:genesis-replay");
+        }
+        r.findings.extend(d.findings);
+        settle(&mut r);
+        r
+    } else {
+        verify_one(input)
+    };
+    #[cfg(not(feature = "playable-lane"))]
+    let r = verify_one(input);
+    let mut r = r;
+    // verifier-v0v1: VT, every v0 transaction's looked-up addresses against
+    // its lookup tables as read at the pinned slot (runs only when one has
+    // lookups: a legacy / v1 archive's report is unchanged).
+    let (vt, vt_ran) = lookup::judge(input);
+    if vt_ran {
+        r.checks_run.push("VT:lookup-tables");
+        r.findings.extend(vt);
+        settle(&mut r);
+    }
+    // ⑰ Q-P1 (b): the second source (VS).
+    let (wf, outcome) = witness::judge(input);
+    if outcome.is_some() {
+        r.checks_run.push("VS:witness");
+    }
+    if outcome.is_some() {
+        r.findings.extend(wf);
+        settle(&mut r);
+    }
+    let mut r = history::apply_with(
+        &input.history,
+        r,
+        &history::Lift {
+            vg_exact,
+            vg_fails,
+            witness: outcome,
+        },
+    );
+    rent_note(input, &mut r);
+    r
+}
+
+/// rent-live-rest: the report states the rent VX / VG re-executed under,
+/// and a re-execution mismatch at an ASSUMED rate carries a WARN saying so
+/// (the verdict is unchanged: never a silent constant, never a lifted FAIL).
+fn rent_note(input: &Input, r: &mut Report) {
+    if input.program_so.is_none() {
+        return;
+    }
+    let (rent, basis) = rent::rent_of(input);
+    let read = input.chain.rent.as_ref();
+    r.rent = Some(serde_json::json!({
+        "source": basis.name(),
+        "lamports_per_byte": rent::rent_per_byte(&rent),
+        "lamports_per_byte_year": rent.lamports_per_byte_year,
+        "exemption_threshold": rent.exemption_threshold,
+        "burn_percent": rent.burn_percent,
+        "slot": read.and_then(|x| x.slot),
+    }));
+    let reexec_mismatch = r
+        .findings
+        .iter()
+        .any(|f| matches!(f.check, "VX" | "VG") && f.severity != Severity::Warn);
+    if basis == rent::RentBasis::Assumed && reexec_mismatch {
+        r.findings.push(Finding {
+            code: codes::RENT_ASSUMED.into(),
+            severity: Severity::Warn,
+            check: "VX",
+            entity: "rent".into(),
+            bell: 0,
+            signature: String::new(),
+            detail: format!(
+                "VX/VG re-executed at the ASSUMED {} lamports per byte: no Rent sysvar was read and none was declared, so a mismatch above may come from another rate (re-run with --rpc, a finals file carrying `rent`, or --lamports-per-byte)",
+                rent::LAMPORTS_PER_BYTE
+            ),
+        });
+        r.findings.sort_by_key(|x| std::cmp::Reverse(x.severity));
+    }
+}
+
+/// The verdict from the findings: FAIL on any FAIL, else never better
+/// than UNVERIFIABLE when one is UNVERIFIABLE.
+fn settle(r: &mut Report) {
+    r.findings.sort_by_key(|x| std::cmp::Reverse(x.severity));
+    if r.findings.iter().any(|f| f.fail()) {
+        r.verdict = Verdict::Fail;
+    } else if r.verdict == Verdict::Pass
+        && r.findings
+            .iter()
+            .any(|f| f.severity == Severity::Unverifiable)
+    {
+        r.verdict = Verdict::Unverifiable;
+    }
+}
+
+fn verify_one(input: &Input) -> Report {
     let base = checks::run(input);
     let r = if conquest::applies(input) {
         merge(base, conquest::verify(input))
     } else {
         base
     };
-    // An unproven history is never PASS; only self-contained failures remain FAIL.
-    history::apply(&input.history, r)
+    // An unproven history is never PASS; only self-contained failures remain
+    // FAIL (`verify` applies it).
+    r
 }
 
 /// One report of two suites over the same input: the worse verdict, every

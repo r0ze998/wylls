@@ -841,7 +841,12 @@ pub(crate) fn file_outpost_as(
     for (i, s) in x.sites.iter().take(n).enumerate() {
         let c = ProvinceCoord::checked(s.p as i32, s.q as i32, r_max)
             .map_err(|_| FrontierError::BadData)?;
-        if c.ring() < 2 {
+        // (⑭ R2: rings 0-1 are ordinary land in a centre-free season)
+        if c.ring() < 2 && cq.centre != frontier_abi::v2::presets::CENTRE_FREE {
+            return Err(FrontierError::ReservedSite.into());
+        }
+        // ((0,0,0) is the "no site" sentinel; (0,0)'s site 0 stays reserved)
+        if (s.p, s.q, s.site) == (0, 0, 0) {
             return Err(FrontierError::ReservedSite.into());
         }
         if c.ring() >= rings_opened as u32 || s.site as usize >= PV::SITES_N {
@@ -1037,7 +1042,7 @@ pub(crate) fn file_ticket_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &sup
             r.u32(FR::WEDGE_OCCUPIED + 4 * faction as usize)?,
         )
     };
-    let (r_max, placement, heartland_max_ring, genesis_seed) = {
+    let (r_max, placement, heartland_max_ring, genesis_seed, centre_free) = {
         let sd = season_ai.try_borrow_data()?;
         let cq = season_cq(&sd)?;
         (
@@ -1045,6 +1050,7 @@ pub(crate) fn file_ticket_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &sup
             cq.placement,
             cq.heartland_max_ring,
             Ro(&sd).arr::<32>(S::GENESIS_SEED)?,
+            cq.centre == frontier_abi::v2::presets::CENTRE_FREE,
         )
     };
     let n = x.n as usize;
@@ -1053,20 +1059,33 @@ pub(crate) fn file_ticket_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &sup
         let (pi, qi) = (s.p as i32, s.q as i32);
         let c = ProvinceCoord::checked(pi, qi, r_max).map_err(|_| FrontierError::BadData)?;
         let ring = c.ring();
-        if ring < 2 {
+        // (⑭ R2: rings 0-1 are ordinary land in a centre-free season; (0,0)
+        //  counts in wedge 0 as its fund does)
+        if ring < 2 && !centre_free {
+            return Err(FrontierError::ReservedSite.into());
+        }
+        // (⑭ R2: (0,0)'s site 0 stays reserved in a centre-free season: the
+        //  entry (0,0,0) is the ticket's "no site" sentinel, so naming it would
+        //  store a ticket that reads back short or empty)
+        if (s.p, s.q, s.site) == (0, 0, 0) {
             return Err(FrontierError::ReservedSite.into());
         }
         if ring >= rings_opened as u32 || s.site as usize >= PV::SITES_N {
             return Err(FrontierError::BadData.into());
         }
-        let w = c.wedge().ok_or(FrontierError::BadData)?;
-        if !ticket_nation_allowed(
+        let w = if centre_free {
+            holding_wedge(c)
+        } else {
+            c.wedge().ok_or(FrontierError::BadData)?
+        };
+        if !ticket_nation_allowed_in(
             c,
             faction,
             placement,
             heartland_max_ring,
             &genesis_seed,
             wedge_allowed(faction, w, ring, own_open, own_occ, rings_opened),
+            centre_free,
         ) {
             return Err(FrontierError::BadData.into());
         }
@@ -1161,6 +1180,32 @@ pub(crate) fn file_ticket_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &sup
 
 // ------------------------------------------------------------ PlaceHome
 
+/// ⑭ R3: PlaceHome's optional witness, `(distance to the target, its
+/// N_SITES_USED)`. The account must be this season's Province at the PDA of
+/// its own stored (P, Q) (`BadAccount` otherwise); it is only read.
+fn spawn_witness(
+    witness: &[AccountInfo],
+    ctx: &addr::AddrCtx,
+    p: &Pubkey,
+    season_id: u64,
+    target: ProvinceCoord,
+) -> R<Option<(u32, u8)>> {
+    let [w] = witness else {
+        return Ok(None);
+    };
+    let (wp, wq) = {
+        let wd = w.try_borrow_data()?;
+        let r = Ro(&wd);
+        (r.i16(PV::P)?, r.i16(PV::Q)?)
+    };
+    present_province(w, &ctx.province(wp as i32, wq as i32), p, season_id)?;
+    let used = Ro(&w.try_borrow_data()?).u8(PV::N_SITES_USED)?;
+    Ok(Some((
+        target.distance(ProvinceCoord::new(wp as i32, wq as i32)),
+        used,
+    )))
+}
+
 /// Validate the first-home entitlement before spending the sponsor's rent.
 /// HOME_GRANTED is deliberately never cleared by release/displacement.
 pub fn home_entitlement(citizen: &[u8]) -> R<()> {
@@ -1213,7 +1258,10 @@ pub fn home_site(province: &[u8], site: u8, now_bell: u32) -> R<(u8, u8)> {
 }
 
 /// 0x38 PlaceHome(P, Q, site): P + [frontier r, province w, holding w,
-/// joinshard w, system]. Program-version 3 seasons only. A sponsor funds
+/// joinshard w, system] + optional [witness Province r] (⑭ R3). The ring:
+/// `2..=heartland_max_ring`, or under the season's `spawn_reach` also a
+/// settled province or one within reach of the settled witness
+/// (`presets::spawn_allows`; `ReservedSite` otherwise). Program-version 3 seasons only. A sponsor funds
 /// the real Holding account; an unexpired session can place for its citizen.
 /// Legacy FileTicket/SettleTicket remains available and unchanged. The
 /// JoinShard counts the home under the province's wedge ([`holding_wedge`],
@@ -1229,7 +1277,9 @@ pub(crate) fn place_home_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &supe
     let x = aix::PlaceHome::decode(d)?;
     let now = prologue::now()?;
     let pc = player_as(p, a, now.ts, true, auth)?;
-    let [_, payer, season_ai, citizen, frontier, province, holding, shard, _system] = a else {
+    let [_, payer, season_ai, citizen, frontier, province, holding, shard, _system, witness @ ..] =
+        a
+    else {
         return Err(FrontierError::TooManyAccounts.into());
     };
     let hdr = pc.season;
@@ -1244,7 +1294,7 @@ pub(crate) fn place_home_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &supe
             r.u64(C::CITIZEN_TAG)?,
         )
     };
-    let (r_max, home_max_ring, placement, genesis_seed) = {
+    let (r_max, home_max_ring, placement, genesis_seed, spawn_reach) = {
         let sd = season_ai.try_borrow_data()?;
         let r = Ro(&sd);
         if r.u16(S::PROGRAM_VERSION)? != crate::PROGRAM_VERSION {
@@ -1256,11 +1306,30 @@ pub(crate) fn place_home_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &supe
             cq.heartland_max_ring,
             cq.placement,
             r.arr::<32>(S::GENESIS_SEED)?,
+            cq.spawn_reach,
         )
     };
     let coord = ProvinceCoord::checked(x.p as i32, x.q as i32, r_max)
         .map_err(|_| FrontierError::BadData)?;
-    if coord.ring() < 2 || coord.ring() > home_max_ring as u32 {
+    // ⑭ R3: the heartland rings, or (a season with `spawn_reach`) a settled
+    // province or one within reach of a settled witness Province
+    // ([`spawn_witness`], `presets::spawn_allows`).
+    let target_used = if spawn_reach == frontier_abi::v2::presets::SPAWN_RING
+        || coord.ring() <= home_max_ring as u32
+    {
+        0
+    } else {
+        present_province(province, &ctx.province(x.p as i32, x.q as i32), p, hdr.id)?;
+        Ro(&province.try_borrow_data()?).u8(PV::N_SITES_USED)?
+    };
+    let seen = spawn_witness(witness, &ctx, p, hdr.id, coord)?;
+    if !frontier_abi::v2::presets::spawn_allows(
+        spawn_reach,
+        home_max_ring,
+        coord.ring(),
+        target_used,
+        seen,
+    ) {
         return Err(FrontierError::ReservedSite.into());
     }
     present_at(frontier, &ctx.frontier(), p, AccountKind::Frontier, hdr.id)?;
@@ -2319,8 +2388,14 @@ pub fn release_dormant(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     )?;
     let release_after = {
         let sd = season_ai.try_borrow_data()?;
-        Ro(&sd).u32(S::RELEASE_AFTER_SECS)? as i64
+        Ro(&sd).u32(S::RELEASE_AFTER_SECS)?
     };
+    // U3 (owner 2026-11-24 12:07): a world whose Season stores
+    // `RELEASE_DORMANT_NEVER` has no first-village release at all.
+    if release_after == frontier_abi::v2::presets::RELEASE_DORMANT_NEVER {
+        return Err(FrontierError::NotDormant.into());
+    }
+    let release_after = release_after as i64;
     let ctx = addr::ctx(&key(season_ai), &p.to_bytes());
     let (hp, hq, site) = holding_key(p, &ctx, hdr.id, holding)?;
     let (pi, qi) = (hp as i32, hq as i32);
@@ -2656,7 +2731,19 @@ pub(crate) fn holding_wedge(coord: ProvinceCoord) -> u8 {
 }
 
 /// Inside dispersed heartland, tickets use the same nation assignment as PlaceHome.
-/// Outside heartland the existing ticket/overflow rule remains unchanged.
+/// Outside heartland the existing ticket/overflow rule remains unchanged
+/// under [`geometry::PLACEMENT_DISPERSED`].
+///
+/// [`geometry::PLACEMENT_MIXED`] (⑧ (b), owner decision t346u, 2026-11-18:
+/// "no rule switch at ring 128/129"): on EVERY ring ≥ 2 a first village
+/// follows the mixed nation (`home_nation`), as the province's keep does.
+/// Past the heartland the legacy rule's overflow branch stays as the escape
+/// hatch: a site in another nation's province is allowed only where
+/// `wedge_allowed` allows it outside the citizen's own wedge (the own wedge
+/// full on the folded Frontier, an adjacent wedge's outermost open ring),
+/// so a crowded nation is never left with no site before θ opens a ring.
+/// (`legacy_allowed` is `wedge_allowed(…)`, `site_wedge` the province's.)
+#[cfg_attr(not(test), allow(dead_code))]
 fn ticket_nation_allowed(
     coord: ProvinceCoord,
     faction: u8,
@@ -2665,11 +2752,44 @@ fn ticket_nation_allowed(
     seed: &[u8; 32],
     legacy_allowed: bool,
 ) -> bool {
-    if placement == geometry::PLACEMENT_DISPERSED
-        && coord.ring() >= 2
-        && coord.ring() <= u32::from(heartland_max_ring)
+    ticket_nation_allowed_in(
+        coord,
+        faction,
+        placement,
+        heartland_max_ring,
+        seed,
+        legacy_allowed,
+        false,
+    )
+}
+
+/// [`ticket_nation_allowed`] in a season with or without the centre. ⑭ R2:
+/// in a centre-free season (placement 2 only) rings 0 and 1 follow the
+/// mixed nation as every outer ring does (`home_nation_in`), with the same
+/// overflow (the province's counter wedge, wedge 0 for (0,0)).
+fn ticket_nation_allowed_in(
+    coord: ProvinceCoord,
+    faction: u8,
+    placement: u8,
+    heartland_max_ring: u8,
+    seed: &[u8; 32],
+    legacy_allowed: bool,
+    centre_free: bool,
+) -> bool {
+    let ring = coord.ring();
+    if centre_free && placement == geometry::PLACEMENT_MIXED && ring < 2 {
+        return geometry::home_nation_in(coord, placement, heartland_max_ring, seed, true)
+            == Some(faction)
+            || (legacy_allowed && holding_wedge(coord) != faction);
+    }
+    if (placement == geometry::PLACEMENT_DISPERSED || placement == geometry::PLACEMENT_MIXED)
+        && ring >= 2
+        && ring <= u32::from(heartland_max_ring)
     {
         geometry::home_nation(coord, placement, heartland_max_ring, seed) == Some(faction)
+    } else if placement == geometry::PLACEMENT_MIXED && ring >= 2 {
+        geometry::home_nation(coord, placement, heartland_max_ring, seed) == Some(faction)
+            || (legacy_allowed && coord.wedge() != Some(faction))
     } else {
         legacy_allowed
     }
@@ -2695,6 +2815,23 @@ mod tests {
                 }
             }
         }
+        // placement 2 (⑧ wide land (i)): the heartland exactly as dispersed
+        for p in -3..=3 {
+            for q in -3..=3 {
+                let c = ProvinceCoord::new(p, q);
+                if c.ring() < 2 || c.ring() > 3 {
+                    continue;
+                }
+                for f in 0..6 {
+                    for allowed in [false, true] {
+                        assert_eq!(
+                            ticket_nation_allowed(c, f, 2, 3, &seed, allowed),
+                            ticket_nation_allowed(c, f, 1, 3, &seed, allowed)
+                        );
+                    }
+                }
+            }
+        }
         let outside = ProvinceCoord::new(4, 0);
         for allowed in [false, true] {
             assert_eq!(
@@ -2705,6 +2842,46 @@ mod tests {
                 ticket_nation_allowed(ProvinceCoord::new(2, 0), 2, 0, 3, &seed, allowed),
                 allowed
             );
+        }
+    }
+
+    /// ⑧ (b): under placement 2 an outer-ring first village follows the mixed
+    /// nation (as the keep does), with the legacy overflow branch (another
+    /// wedge, only when `wedge_allowed` allowed it) as the escape hatch;
+    /// placement 1 keeps the legacy outer rule unchanged.
+    #[test]
+    fn mixed_outer_tickets_follow_the_mixed_nation_with_the_overflow_kept() {
+        let seed = [7u8; 32];
+        for ring in [4u32, 5, 9] {
+            for c in geometry::ring_provinces(ring) {
+                let n = geometry::home_nation(c, 2, 3, &seed).unwrap();
+                let w = c.wedge().unwrap();
+                for f in 0..6u8 {
+                    // no overflow: exactly the mixed nation
+                    let legacy_own = f == w;
+                    assert_eq!(
+                        ticket_nation_allowed(c, f, 2, 3, &seed, legacy_own),
+                        n == f,
+                        "{c:?} f{f}"
+                    );
+                    // the overflow (another wedge, allowed by wedge_allowed)
+                    if f != w {
+                        assert!(ticket_nation_allowed(c, f, 2, 3, &seed, true));
+                    }
+                    // placement 1: the legacy rule past the heartland
+                    for allowed in [false, true] {
+                        assert_eq!(ticket_nation_allowed(c, f, 1, 3, &seed, allowed), allowed);
+                    }
+                }
+            }
+        }
+        // each nation gets exactly r provinces of ring r: none is left out
+        for ring in [4u32, 7] {
+            let mut per = [0u32; 6];
+            for c in geometry::ring_provinces(ring) {
+                per[geometry::home_nation(c, 2, 3, &seed).unwrap() as usize] += 1;
+            }
+            assert_eq!(per, [ring; 6]);
         }
     }
 

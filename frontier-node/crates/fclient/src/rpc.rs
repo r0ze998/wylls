@@ -23,6 +23,16 @@ use crate::ports::{
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
+/// `maxSupportedTransactionVersion` of every transaction read (B5,
+/// measured 2026-11-21: devnet carries **version 1** transactions, 15 of
+/// the 33 in slot 523,600,000; with 0 the node refuses each one with
+/// -32015, so a single v1 transaction that names the program stalled every
+/// `getSignaturesForAddress` + `getTransaction` poller on it). The bytes of
+/// a v0/v1 transaction are kept as served; `crate::tx::from_wire` decodes
+/// legacy ones only, so to the decoders a v1 record is as undecodable as a
+/// v0 one already was (it no longer stops the read).
+pub const MAX_TX_VERSION: u8 = 1;
+
 pub struct RpcClient {
     pub url: String,
     id: AtomicU64,
@@ -32,68 +42,309 @@ pub struct RpcClient {
     /// Spacing shared with other clients of the same endpoint (a public
     /// RPC's per-IP limit), `None`: unpaced (loopback).
     pub pacer: Option<Arc<Pacer>>,
+    /// How often one call is tried again after an HTTP 429/503 (each try
+    /// waits the pacer's penalty, at least the server's `Retry-After`).
+    /// 0 (default): the 429 is the caller's error. [`RpcClient::with_pacer`]
+    /// sets [`PUBLIC_RETRIES`] for an `https://` URL.
+    pub retries: u32,
 }
+
+/// Retries of a paced `https://` client (B5, measured 2026-11-21: the
+/// public devnet RPC allows about 10 calls of one method per 10 s per IP
+/// and answers the 11th with 429 and `Retry-After: 10`; without a retry a
+/// one-shot reader such as the verifier stopped at the 11th transaction).
+pub const PUBLIC_RETRIES: u32 = 6;
 
 /// Request spacing for one public RPC endpoint, shared by every client that
 /// reads it from this process (devnet-readiness B2: the public devnet RPC
 /// is rate-limited per IP). Each call waits for its turn (`min_gap` after
-/// the previous one); an HTTP 429 or 503 pushes every client back by a
-/// penalty that doubles up to `max_penalty` and clears on the next success.
+/// the previous one, whatever its method: the process's total request rate
+/// never exceeds `1 / min_gap`).
+///
+/// Back-off (rpc-pacer-per-method): the public devnet RPC limits **per
+/// method** (B5, measured 2026-11-21: about 10 calls of one method per 10 s
+/// per IP, `Retry-After: 10`), so an HTTP 429 on method M pushes back only
+/// the next calls of M, by a penalty = max(2 × M's previous, 500 ms,
+/// `Retry-After`) capped at `max_penalty`, plus up to a quarter of jitter;
+/// it clears on M's next 200. Other methods keep their turns at `min_gap`
+/// (a getTransaction storm no longer freezes getAccountInfo /
+/// getMultipleAccounts / the Clock read of the same process). A 503 (the
+/// whole node is unavailable) and [`Pacer::throttled_for`] still push back
+/// every method, as before. [`PacerScope::Process`] (or
+/// `FCLIENT_PACER_SCOPE=process` in the environment when the pacer is
+/// built) restores the old behaviour: every 429 pushes back every method.
 #[derive(Debug)]
 pub struct Pacer {
     pub min_gap: Duration,
     pub max_penalty: Duration,
-    state: tokio::sync::Mutex<PacerState>,
+    pub scope: PacerScope,
+    /// The process-wide turn (FIFO: held across the gap wait).
+    gap: tokio::sync::Mutex<Option<tokio::time::Instant>>,
+    /// Penalties by method ([`ALL_METHODS`]: every method); never held
+    /// across an `.await`.
+    penalties: std::sync::Mutex<std::collections::BTreeMap<String, MethodState>>,
+    /// HTTP requests made through this pacer (each retry counts).
+    pub calls: AtomicU64,
+    /// Of those, answered 429/503.
+    pub throttles: AtomicU64,
 }
 
-#[derive(Debug)]
-struct PacerState {
-    next: Option<tokio::time::Instant>,
+/// What a 429 on one method pushes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PacerScope {
+    /// Only that method (default).
+    Method,
+    /// Every method of the process (the pacer before rpc-pacer-per-method).
+    Process,
+}
+
+impl PacerScope {
+    /// `FCLIENT_PACER_SCOPE`: `process` → [`PacerScope::Process`], anything
+    /// else (or unset) → [`PacerScope::Method`].
+    pub fn from_env() -> PacerScope {
+        match std::env::var("FCLIENT_PACER_SCOPE").as_deref() {
+            Ok("process") => PacerScope::Process,
+            _ => PacerScope::Method,
+        }
+    }
+}
+
+/// The penalty key that applies to every method (503, [`Pacer::throttled_for`],
+/// any 429 under [`PacerScope::Process`]).
+pub const ALL_METHODS: &str = "*";
+
+/// At most one throttle log line per method per this long.
+pub const THROTTLE_LOG_EVERY: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Default, Clone)]
+struct MethodState {
     penalty: Duration,
+    until: Option<tokio::time::Instant>,
+    calls: u64,
+    throttles: u64,
+    /// Throttles not yet logged, and when the last line was written.
+    unlogged: u64,
+    logged_at: Option<tokio::time::Instant>,
+}
+
+/// One method's counters ([`Pacer::methods`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodStats {
+    pub method: String,
+    pub calls: u64,
+    pub throttles: u64,
+    pub penalty: Duration,
 }
 
 impl Pacer {
+    /// A pacer of `min_gap` whose scope is [`PacerScope::from_env`].
     pub fn new(min_gap: Duration, max_penalty: Duration) -> Arc<Pacer> {
+        Pacer::with_scope(min_gap, max_penalty, PacerScope::from_env())
+    }
+
+    pub fn with_scope(min_gap: Duration, max_penalty: Duration, scope: PacerScope) -> Arc<Pacer> {
         Arc::new(Pacer {
             min_gap,
             max_penalty: max_penalty.max(Duration::from_millis(1)),
-            state: tokio::sync::Mutex::new(PacerState {
-                next: None,
-                penalty: Duration::ZERO,
-            }),
+            scope,
+            gap: tokio::sync::Mutex::new(None),
+            penalties: std::sync::Mutex::new(Default::default()),
+            calls: AtomicU64::new(0),
+            throttles: AtomicU64::new(0),
         })
     }
 
-    /// Waits for this caller's turn (FIFO: the lock is held across the
-    /// wait, so callers go one `min_gap` apart in arrival order).
-    pub async fn turn(&self) {
-        let mut st = self.state.lock().await;
-        let now = tokio::time::Instant::now();
-        if let Some(n) = st.next.filter(|n| *n > now) {
-            tokio::time::sleep_until(n).await;
-        }
-        st.next = Some(tokio::time::Instant::now() + self.min_gap);
+    fn map(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, MethodState>> {
+        self.penalties.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The endpoint said "too many requests": everyone waits a penalty.
+    /// When `method` may go next because of penalties (its own or the
+    /// every-method one), if that is later than `now`.
+    fn held_until(&self, method: &str, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
+        let m = self.map();
+        [method, ALL_METHODS]
+            .iter()
+            .filter_map(|k| m.get(*k).and_then(|s| s.until))
+            .filter(|u| *u > now)
+            .max()
+    }
+
+    /// Waits for a turn of any method (as [`Pacer::turn_for`] of a method
+    /// that is never throttled on its own).
+    pub async fn turn(&self) {
+        self.turn_for(ALL_METHODS).await
+    }
+
+    /// Waits until `method`'s penalty (and the every-method one) is over,
+    /// then for the process-wide turn: one `min_gap` after the previous
+    /// call of any method, in arrival order. A penalized method waits
+    /// outside the turn queue, so it does not hold up the others.
+    pub async fn turn_for(&self, method: &str) {
+        loop {
+            if let Some(u) = self.held_until(method, tokio::time::Instant::now()) {
+                tokio::time::sleep_until(u).await;
+                continue;
+            }
+            let mut next = self.gap.lock().await;
+            let now = tokio::time::Instant::now();
+            if self.held_until(method, now).is_some() {
+                // Throttled while queued: wait outside the queue again.
+                continue;
+            }
+            if let Some(n) = next.filter(|n| *n > now) {
+                tokio::time::sleep_until(n).await;
+                if self
+                    .held_until(method, tokio::time::Instant::now())
+                    .is_some()
+                {
+                    // Throttled during the gap: the turn is not used.
+                    continue;
+                }
+            }
+            *next = Some(tokio::time::Instant::now() + self.min_gap);
+            let mut m = self.map();
+            m.entry(method.to_string()).or_default().calls += 1;
+            return;
+        }
+    }
+
+    /// The endpoint said "too many requests": every method waits a penalty.
     pub async fn throttled(&self) {
-        let mut st = self.state.lock().await;
+        self.throttled_for(None).await
+    }
+
+    /// [`Pacer::throttled`], waiting at least `retry_after` (the server's
+    /// `Retry-After`, capped by `max_penalty`). Every method.
+    pub async fn throttled_for(&self, retry_after: Option<Duration>) {
+        self.penalize(ALL_METHODS, retry_after);
+    }
+
+    /// `method` was answered 429: under [`PacerScope::Method`] only its
+    /// next calls wait the penalty; under [`PacerScope::Process`] every
+    /// method's do.
+    pub async fn throttled_method(&self, method: &str, retry_after: Option<Duration>) {
+        let key = match self.scope {
+            PacerScope::Method => method,
+            PacerScope::Process => ALL_METHODS,
+        };
+        self.penalize(key, retry_after);
+        self.note_throttle(method);
+    }
+
+    fn penalize(&self, key: &str, retry_after: Option<Duration>) -> Duration {
+        let mut m = self.map();
+        let st = m.entry(key.to_string()).or_default();
         st.penalty = (st.penalty * 2)
             .max(Duration::from_millis(500))
+            .max(retry_after.unwrap_or_default())
             .min(self.max_penalty);
-        let until = tokio::time::Instant::now() + st.penalty;
-        st.next = Some(st.next.map_or(until, |n| n.max(until)));
+        // Jittered (verify-pr123): up to a quarter more, so clients of one
+        // endpoint in other processes do not retry in lockstep.
+        let until = tokio::time::Instant::now() + st.penalty + jitter(st.penalty / 4);
+        st.until = Some(st.until.map_or(until, |n| n.max(until)));
+        st.penalty
     }
 
-    /// A call succeeded: the penalty starts over.
+    /// Counts a 429 of `method` and logs it, at most once per
+    /// [`THROTTLE_LOG_EVERY`] per method (with how many were not logged).
+    fn note_throttle(&self, method: &str) {
+        let line = {
+            let mut m = self.map();
+            let shown = match self.scope {
+                PacerScope::Method => m.get(method),
+                PacerScope::Process => m.get(ALL_METHODS),
+            }
+            .map(|s| s.penalty)
+            .unwrap_or_default();
+            let st = m.entry(method.to_string()).or_default();
+            st.throttles += 1;
+            st.unlogged += 1;
+            let now = tokio::time::Instant::now();
+            let due = st
+                .logged_at
+                .is_none_or(|t| now.duration_since(t) >= THROTTLE_LOG_EVERY);
+            due.then(|| {
+                let n = std::mem::take(&mut st.unlogged);
+                st.logged_at = Some(now);
+                let who = match self.scope {
+                    PacerScope::Method => "it alone waits",
+                    PacerScope::Process => "every method waits",
+                };
+                format!(
+                    "fclient rpc: {method} throttled (429) x{n} since the last line; {who} {} ms",
+                    shown.as_millis()
+                )
+            })
+        };
+        if let Some(l) = line {
+            eprintln!("{l}");
+        }
+    }
+
+    /// A call succeeded: the every-method penalty starts over.
     pub async fn ok(&self) {
-        self.state.lock().await.penalty = Duration::ZERO;
+        self.ok_for(ALL_METHODS).await
     }
 
-    /// The current penalty (tests, status).
-    pub async fn penalty(&self) -> Duration {
-        self.state.lock().await.penalty
+    /// `method` was answered 200: its penalty starts over (and the
+    /// every-method one, which a 200 proves over too).
+    pub async fn ok_for(&self, method: &str) {
+        let mut m = self.map();
+        for k in [method, ALL_METHODS] {
+            if let Some(s) = m.get_mut(k) {
+                s.penalty = Duration::ZERO;
+            }
+        }
     }
+
+    /// The largest current penalty of any method (tests, status).
+    pub async fn penalty(&self) -> Duration {
+        self.map()
+            .values()
+            .map(|s| s.penalty)
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// `method`'s current penalty (the every-method one included).
+    pub fn penalty_of(&self, method: &str) -> Duration {
+        let m = self.map();
+        [method, ALL_METHODS]
+            .iter()
+            .filter_map(|k| m.get(*k).map(|s| s.penalty))
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// Per-method turns, 429s and current penalty (status pages).
+    pub fn methods(&self) -> Vec<MethodStats> {
+        self.map()
+            .iter()
+            .map(|(k, s)| MethodStats {
+                method: k.clone(),
+                calls: s.calls,
+                throttles: s.throttles,
+                penalty: s.penalty,
+            })
+            .collect()
+    }
+}
+
+/// A random duration in `[0, max]` (no RNG dependency: the std hasher's
+/// per-process random keys over the clock).
+fn jitter(max: Duration) -> Duration {
+    use std::hash::{BuildHasher, Hasher};
+    if max.is_zero() {
+        return Duration::ZERO;
+    }
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    let ns = max.as_nanos().min(u64::MAX as u128) as u64;
+    Duration::from_nanos(h.finish() % (ns + 1))
 }
 
 impl RpcClient {
@@ -104,12 +355,24 @@ impl RpcClient {
             max_response_bytes: None,
             https: crate::https::PostOpts::default(),
             pacer: None,
+            retries: 0,
         }
     }
 
-    /// Spaces this client's calls through `pacer` (shared per endpoint).
+    /// Spaces this client's calls through `pacer` (shared per endpoint);
+    /// an `https://` client also retries a 429/503 [`PUBLIC_RETRIES`]
+    /// times (loopback clients keep 0: their tests see the 429).
     pub fn with_pacer(mut self, pacer: Arc<Pacer>) -> RpcClient {
         self.pacer = Some(pacer);
+        if self.url.starts_with("https://") {
+            self.retries = PUBLIC_RETRIES;
+        }
+        self
+    }
+
+    /// Sets [`RpcClient::retries`].
+    pub fn with_retries(mut self, n: u32) -> RpcClient {
+        self.retries = n;
         self
     }
 
@@ -133,19 +396,44 @@ impl RpcClient {
     pub async fn call(&self, method: &str, params: Value) -> PortResult<Value> {
         let id = self.id.fetch_add(1, Ordering::Relaxed);
         let req = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        if let Some(p) = &self.pacer {
-            p.turn().await;
-        }
-        let resp =
-            crate::http::post_json_with(&self.url, &req, self.max_response_bytes, &self.https)
-                .await?;
-        if let Some(p) = &self.pacer {
-            if matches!(resp.status, 429 | 503) {
-                p.throttled().await;
-            } else if resp.status == 200 {
-                p.ok().await;
+        let mut tries = 0u32;
+        let resp = loop {
+            if let Some(p) = &self.pacer {
+                p.turn_for(method).await;
             }
-        }
+            let resp =
+                crate::http::post_json_with(&self.url, &req, self.max_response_bytes, &self.https)
+                    .await?;
+            let busy = matches!(resp.status, 429 | 503);
+            let hint = resp
+                .header("retry-after")
+                .and_then(crate::https::retry_after_secs)
+                .map(Duration::from_secs);
+            if let Some(p) = &self.pacer {
+                p.calls.fetch_add(1, Ordering::Relaxed);
+                if busy {
+                    p.throttles.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            match &self.pacer {
+                // A 429 is the method's limit (devnet: per method per IP);
+                // a 503 is the whole node's: every method backs off.
+                Some(p) if resp.status == 429 => p.throttled_method(method, hint).await,
+                Some(p) if busy => p.throttled_for(hint).await,
+                Some(p) if resp.status == 200 => p.ok_for(method).await,
+                _ => {}
+            }
+            if !busy || tries >= self.retries {
+                break resp;
+            }
+            tries += 1;
+            if self.pacer.is_none() {
+                // Unpaced: wait here (the server's hint, else doubling).
+                let back = Duration::from_millis(500 << tries.min(6));
+                let wait = hint.unwrap_or(back).min(Duration::from_secs(30));
+                tokio::time::sleep(wait + jitter(wait / 4)).await;
+            }
+        };
         if resp.status != 200 {
             return Err(PortError::Http(resp.status));
         }
@@ -228,6 +516,16 @@ impl RpcClient {
                 .get("value")
                 .and_then(|x| x.as_array())
                 .ok_or_else(|| PortError::Decode("value".into()))?;
+            // One entry per key asked, in order: callers index the answer by
+            // the key's position, so a short (or long) answer from a hostile
+            // or broken RPC is refused here instead of panicking them.
+            if arr.len() != chunk.len() {
+                return Err(PortError::Decode(format!(
+                    "getMultipleAccounts: {} values for {} keys",
+                    arr.len(),
+                    chunk.len()
+                )));
+            }
             for a in arr {
                 out.push(parse_account(a)?);
             }
@@ -364,7 +662,7 @@ impl RpcClient {
         let v = self
             .call(
                 "getTransaction",
-                json!([sig.to_string(), {"encoding": "base64", "commitment": commitment, "maxSupportedTransactionVersion": 0}]),
+                json!([sig.to_string(), {"encoding": "base64", "commitment": commitment, "maxSupportedTransactionVersion": MAX_TX_VERSION}]),
             )
             .await?;
         if v.is_null() {
@@ -373,6 +671,67 @@ impl RpcClient {
         parse_transaction(sig, &v).map(Some)
     }
 }
+
+/// The balances a `getTransaction` result shows (`meta.preBalances`,
+/// `meta.postBalances`: lamports per message key, in message key order),
+/// which a public RPC serves although it serves no post-state. `None` when
+/// either is absent or not a list of integers of the same length.
+pub fn parse_balances(v: &Value) -> Option<(Vec<u64>, Vec<u64>)> {
+    let meta = v.get("meta")?;
+    let list = |k: &str| -> Option<Vec<u64>> {
+        meta.get(k)?
+            .as_array()?
+            .iter()
+            .map(|x| x.as_u64())
+            .collect()
+    };
+    let (pre, post) = (list("preBalances")?, list("postBalances")?);
+    (pre.len() == post.len()).then_some((pre, post))
+}
+
+impl RpcClient {
+    /// `getTransaction(sig)` at `commitment` as its balances only
+    /// ([`parse_balances`]); `Ok(None)`: not served, or served without them.
+    pub async fn get_transaction_balances(
+        &self,
+        sig: &Signature,
+        commitment: &str,
+    ) -> PortResult<Option<(Vec<u64>, Vec<u64>)>> {
+        let v = self
+            .call(
+                "getTransaction",
+                json!([sig.to_string(), {"encoding": "base64", "commitment": commitment, "maxSupportedTransactionVersion": MAX_TX_VERSION}]),
+            )
+            .await?;
+        Ok(parse_balances(&v))
+    }
+
+    /// verify-local-source: ONE finalized `getTransaction(sig)` read as both
+    /// the record ([`parse_transaction`]) and its balances
+    /// ([`parse_balances`]; `None` when served without them) — what
+    /// [`RpcClient::get_finalized_transaction`] followed by
+    /// [`RpcClient::get_transaction_balances`] read with two calls of the
+    /// same request. `Ok(None)`: not served (not retrievable yet).
+    pub async fn get_finalized_transaction_with_balances(
+        &self,
+        sig: &Signature,
+    ) -> PortResult<Option<TxWithBalances>> {
+        let v = self
+            .call(
+                "getTransaction",
+                json!([sig.to_string(), {"encoding": "base64", "commitment": "finalized", "maxSupportedTransactionVersion": MAX_TX_VERSION}]),
+            )
+            .await?;
+        if v.is_null() {
+            return Ok(None);
+        }
+        Ok(Some((parse_transaction(sig, &v)?, parse_balances(&v))))
+    }
+}
+
+/// A record and its balances read from one `getTransaction`
+/// ([`RpcClient::get_finalized_transaction_with_balances`]).
+pub type TxWithBalances = (TxRecord, Option<(Vec<u64>, Vec<u64>)>);
 
 /// Parses a `getTransaction` result (base64 encoding).
 pub fn parse_transaction(sig: &Signature, v: &Value) -> PortResult<TxRecord> {
@@ -412,6 +771,7 @@ pub fn parse_transaction(sig: &Signature, v: &Value) -> PortResult<TxRecord> {
             .unwrap_or(0),
         fee: meta.get("fee").and_then(|x| x.as_u64()).unwrap_or(0),
         post: vec![],
+        loaded: crate::vtx::loaded_from_meta(meta).map_err(PortError::Decode)?,
     })
 }
 
@@ -515,12 +875,70 @@ fn parse_latest_blockhash_result(v: &Value) -> PortResult<(Hash, u64)> {
     Ok((hash, last_valid_block_height))
 }
 
+/// Signatures per `getSignatureStatuses` call that reads only the node's
+/// status cache (the RPC's own cap is 256; api.devnet answers 256 in
+/// ≈ 0.3 s).
+pub const STATUS_CHUNK: usize = 256;
+/// Signatures per `getSignatureStatuses` call with
+/// `searchTransactionHistory` (keeper-landing-investigate, measured on
+/// api.devnet 2026-11-26: ≈ 0.18 s per signature — 16 in 4.4 s, 64 in
+/// 13.6 s, 256 in 45 s. One 256-signature history call is past the 20 s
+/// POST deadline, so every poll failed and keeper A never saw a landing).
+pub const HISTORY_CHUNK: usize = 32;
+/// At most this many signatures go to the history search in one
+/// [`ChainPort::statuses`] call (≈ 6 s on api.devnet); the rest wait for
+/// a later call ([`RpcPort::statuses`] rotates through them).
+pub const HISTORY_PER_CALL: usize = 32;
+/// A history search runs at most once per this long on a remote RPC
+/// ([`RpcPort::history_every`]): re-sends that never landed stay unknown
+/// until the keeper proves them absent (verify-pr282: only this search's
+/// `null` is proof, [`ChainPort::statuses_absent`]), and the keeper polls
+/// every tick (one read for writes and orphans since verify-pr259).
+/// 1,000 unknown signatures are all re-read in ≈ 10 min.
+pub const HISTORY_EVERY: Duration = Duration::from_secs(20);
+
+/// The signatures (indexes into the call's list) one capped history search
+/// asks for: the `unseen` ones flagged in `first` before the others, each
+/// group rotating on its own counter so every signature of a long list is
+/// reached in turn (fix-keeper-care).
+pub fn history_pick(
+    unseen: &[usize],
+    first: &[bool],
+    cap: usize,
+    next_first: &std::sync::atomic::AtomicUsize,
+    next_rest: &std::sync::atomic::AtomicUsize,
+) -> Vec<usize> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (prio, rest): (Vec<usize>, Vec<usize>) = unseen
+        .iter()
+        .partition(|&&i| first.get(i).copied().unwrap_or(false));
+    let mut pick = Vec::with_capacity(cap.min(unseen.len()));
+    for (group, next) in [(&prio, next_first), (&rest, next_rest)] {
+        let n = group.len();
+        let take = n.min(cap - pick.len());
+        if take == 0 {
+            continue;
+        }
+        let start = next.fetch_add(take, Relaxed) % n;
+        pick.extend((0..take).map(|k| group[(start + k) % n]));
+    }
+    pick
+}
+
 /// `ChainPort` over JSON-RPC.
 pub struct RpcPort {
     pub rpc: RpcClient,
     pub program: Address,
     /// The server is `frontier-localnet` (has `frontier_feed`).
     pub localnet: bool,
+    /// Rotation of the capped history search ([`HISTORY_PER_CALL`]).
+    history_next: std::sync::atomic::AtomicUsize,
+    /// Rotation among the priority signatures ([`ChainPort::statuses_absent_first`]).
+    history_next_first: std::sync::atomic::AtomicUsize,
+    /// Least time between two history searches ([`HISTORY_EVERY`] for a
+    /// remote URL, zero on loopback: a local node answers at once).
+    pub history_every: Duration,
+    history_last: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl RpcPort {
@@ -529,7 +947,12 @@ impl RpcPort {
             rpc: RpcClient::new(url),
             program,
             localnet: false,
+            history_next: Default::default(),
+            history_next_first: Default::default(),
+            history_every: Duration::ZERO,
+            history_last: Default::default(),
         }
+        .remote_history_gate()
     }
 
     /// An RPC port with a per-response HTTP wire-byte cap and no localnet feed.
@@ -543,7 +966,61 @@ impl RpcPort {
             rpc: RpcClient::new_with_response_limit(url, max_bytes),
             program,
             localnet: false,
+            history_next: Default::default(),
+            history_next_first: Default::default(),
+            history_every: Duration::ZERO,
+            history_last: Default::default(),
         }
+        .remote_history_gate()
+    }
+
+    /// [`HISTORY_EVERY`] unless the URL is loopback.
+    fn remote_history_gate(mut self) -> RpcPort {
+        if !crate::http::is_loopback(&self.rpc.url) {
+            self.history_every = HISTORY_EVERY;
+        }
+        self
+    }
+
+    /// Sets [`RpcPort::history_every`].
+    pub fn with_history_every(mut self, every: Duration) -> RpcPort {
+        self.history_every = every;
+        self
+    }
+
+    /// Whether a history search may run now (and, if so, marks it run).
+    fn history_due(&self) -> bool {
+        let mut last = self.history_last.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        if last.is_some_and(|t| now.duration_since(t) < self.history_every) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+
+    /// One `getSignatureStatuses` call: the raw value per signature asked.
+    async fn statuses_call(&self, chunk: &[Signature], history: bool) -> PortResult<Vec<Value>> {
+        let ss: Vec<String> = chunk.iter().map(|s| s.to_string()).collect();
+        let params = if history {
+            json!([ss, {"searchTransactionHistory": true}])
+        } else {
+            json!([ss])
+        };
+        let v = self.rpc.call("getSignatureStatuses", params).await?;
+        let arr = v
+            .get("value")
+            .and_then(|x| x.as_array())
+            .ok_or_else(|| PortError::Decode("value".into()))?;
+        // One status per signature asked (see get_multiple_accounts_at).
+        if arr.len() != chunk.len() {
+            return Err(PortError::Decode(format!(
+                "getSignatureStatuses: {} values for {} signatures",
+                arr.len(),
+                chunk.len()
+            )));
+        }
+        Ok(arr.clone())
     }
 
     pub fn localnet(url: impl Into<String>, program: Address) -> RpcPort {
@@ -551,7 +1028,12 @@ impl RpcPort {
             rpc: RpcClient::new(url),
             program,
             localnet: true,
+            history_next: Default::default(),
+            history_next_first: Default::default(),
+            history_every: Duration::ZERO,
+            history_last: Default::default(),
         }
+        .remote_history_gate()
     }
 }
 
@@ -608,6 +1090,12 @@ pub fn parse_feed_record(r: &Value) -> PortResult<TxRecord> {
                     .collect()
             })
             .unwrap_or_default(),
+        // herald-v0v1-decode: the node's `loaded` (a v0 transaction's
+        // lookup addresses); absent = none.
+        loaded: crate::vtx::loaded_from_meta(
+            &json!({"loadedAddresses": r.get("loaded").cloned().unwrap_or(Value::Null)}),
+        )
+        .map_err(PortError::Decode)?,
     })
 }
 
@@ -691,26 +1179,90 @@ impl ChainPort for RpcPort {
         parse_sig(&v)
     }
 
+    /// Two passes (keeper-landing-investigate). First the status cache for
+    /// every signature, [`STATUS_CHUNK`] per call: a version that landed
+    /// since the last poll is there. Then `searchTransactionHistory` only
+    /// for signatures the cache did not know, at most [`HISTORY_PER_CALL`]
+    /// per call in [`HISTORY_CHUNK`]s, rotating, at most once per
+    /// [`RpcPort::history_every`], so a long unknown list
+    /// (re-sends whose blockhash expired unlanded) cannot push one call past
+    /// the POST deadline. A chunk that fails leaves its signatures `None`
+    /// (unknown: the caller keeps them pending) instead of discarding the
+    /// answers of every other chunk; only when no status-cache chunk was
+    /// answered at all is the call an error.
     async fn statuses(&self, sigs: &[Signature]) -> PortResult<Vec<Option<Status>>> {
-        let mut out = vec![];
-        for chunk in sigs.chunks(256) {
-            let ss: Vec<String> = chunk.iter().map(|s| s.to_string()).collect();
-            let v = self
-                .rpc
-                .call(
-                    "getSignatureStatuses",
-                    json!([ss, {"searchTransactionHistory": true}]),
-                )
-                .await?;
-            for s in v
-                .get("value")
-                .and_then(|x| x.as_array())
-                .ok_or_else(|| PortError::Decode("value".into()))?
-            {
-                out.push(parse_finalized_status(s));
+        Ok(self.statuses_absent(sigs).await?.0)
+    }
+
+    /// [`ChainPort::statuses`] (above) with the history search's `null`
+    /// answers marked: only a signature the history search itself answered
+    /// `null` for is `absent` (verify-pr282). A status-cache `null` is not:
+    /// the cache forgets a landed signature ≈ 300 blocks after its blockhash.
+    async fn statuses_absent(
+        &self,
+        sigs: &[Signature],
+    ) -> PortResult<(Vec<Option<Status>>, Vec<bool>)> {
+        self.statuses_absent_first(sigs, &[]).await
+    }
+
+    /// [`ChainPort::statuses_absent`] whose capped history search takes the
+    /// `first`-flagged signatures the status cache did not know before any
+    /// other (fix-keeper-care: the keeper's payer-care transfers, which gate
+    /// every top-up, waited behind thousands of unresolved program writes).
+    async fn statuses_absent_first(
+        &self,
+        sigs: &[Signature],
+        first: &[bool],
+    ) -> PortResult<(Vec<Option<Status>>, Vec<bool>)> {
+        let mut out: Vec<Option<Status>> = vec![None; sigs.len()];
+        let mut absent = vec![false; sigs.len()];
+        // Signatures the status cache answered `null` for (unknown to it).
+        let mut unseen: Vec<usize> = vec![];
+        let mut first_err = None;
+        let mut answered = false;
+        for (c, chunk) in sigs.chunks(STATUS_CHUNK).enumerate() {
+            match self.statuses_call(chunk, false).await {
+                Ok(arr) => {
+                    answered = true;
+                    for (i, s) in arr.iter().enumerate() {
+                        let at = c * STATUS_CHUNK + i;
+                        if s.is_null() {
+                            unseen.push(at);
+                        } else {
+                            out[at] = parse_finalized_status(s);
+                        }
+                    }
+                }
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
             }
         }
-        Ok(out)
+        if !answered {
+            if let Some(e) = first_err {
+                return Err(e);
+            }
+        }
+        if !unseen.is_empty() && self.history_due() {
+            let pick = history_pick(
+                &unseen,
+                first,
+                HISTORY_PER_CALL,
+                &self.history_next_first,
+                &self.history_next,
+            );
+            for chunk in pick.chunks(HISTORY_CHUNK) {
+                let ss: Vec<Signature> = chunk.iter().map(|&i| sigs[i]).collect();
+                // A failed history chunk stays unknown; the next call tries others.
+                if let Ok(arr) = self.statuses_call(&ss, true).await {
+                    for (&i, s) in chunk.iter().zip(arr.iter()) {
+                        absent[i] = s.is_null();
+                        out[i] = parse_finalized_status(s);
+                    }
+                }
+            }
+        }
+        Ok((out, absent))
     }
 
     async fn feed(&self, after: Cursor) -> PortResult<Vec<TxRecord>> {
@@ -926,7 +1478,130 @@ mod bounded_response_tests {
 
 #[cfg(test)]
 mod tests {
+    /// verify-pr123: the backoff jitter stays in `[0, max]` and varies.
+    #[test]
+    fn backoff_jitter_is_bounded_and_varies() {
+        use std::time::Duration;
+        assert_eq!(super::jitter(Duration::ZERO), Duration::ZERO);
+        let max = Duration::from_millis(250);
+        let got: std::collections::BTreeSet<Duration> =
+            (0..64).map(|_| super::jitter(max)).collect();
+        assert!(got.iter().all(|d| *d <= max));
+        assert!(got.len() > 1, "{got:?}");
+    }
+
+    #[test]
+    fn get_transaction_balances_parse() {
+        let v = json!({"slot": 3, "meta": {"err": null, "preBalances": [10, 0, 1], "postBalances": [5, 4, 1]}});
+        assert_eq!(
+            super::parse_balances(&v),
+            Some((vec![10, 0, 1], vec![5, 4, 1]))
+        );
+        // absent, mismatched or not integers: none
+        assert_eq!(super::parse_balances(&json!({"meta": {}})), None);
+        assert_eq!(
+            super::parse_balances(&json!({"meta": {"preBalances": [1], "postBalances": []}})),
+            None
+        );
+        assert_eq!(
+            super::parse_balances(&json!({"meta": {"preBalances": [-1], "postBalances": [1]}})),
+            None
+        );
+    }
+
     use super::*;
+
+    /// fix-keeper-care: the history search takes the flagged signatures the
+    /// status cache did not know first (here 3 care transfers among 100
+    /// program writes), then rotates through the rest; a long list of
+    /// flagged ones rotates on its own.
+    #[test]
+    fn history_pick_takes_flagged_signatures_first() {
+        use std::sync::atomic::AtomicUsize;
+        let unseen: Vec<usize> = (0..103).collect();
+        let mut first = vec![false; 103];
+        for i in [7, 50, 101] {
+            first[i] = true;
+        }
+        let (a, b) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let p = history_pick(&unseen, &first, 32, &a, &b);
+        assert_eq!(p.len(), 32);
+        assert_eq!(&p[..3], &[7, 50, 101]);
+        assert!(p[3..].iter().all(|i| !first[*i]));
+        // The rest rotates: the next call starts after the 29 taken.
+        let q = history_pick(&unseen, &first, 32, &a, &b);
+        assert_eq!(&q[..3], &[7, 50, 101]);
+        assert_eq!(q[3], p[31] + 1);
+        // No flags: the plain rotation of every unseen signature.
+        let (c, d) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        assert_eq!(
+            history_pick(&unseen, &[], 32, &c, &d),
+            (0..32).collect::<Vec<_>>()
+        );
+        // 80 flagged: only flagged ones, 32 per call, rotating among them.
+        let all = vec![true; 80];
+        let u: Vec<usize> = (0..80).collect();
+        let (e, f) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..3 {
+            seen.extend(history_pick(&u, &all, 32, &e, &f));
+        }
+        assert_eq!(seen.len(), 80, "every flagged signature within 3 calls");
+    }
+
+    /// security-audit: one loopback JSON-RPC answer per connection (a thread); → the URL.
+    /// The server reads the whole request and outlives the client's read
+    /// (see `crate::http::serve_one_http`; fix-rpc-flake).
+    fn rpc_answer_once(result: Value) -> String {
+        let body = json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string();
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        format!("http://{}", crate::http::serve_one_http(reply.into_bytes()))
+    }
+
+    fn run<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    /// security-audit: a hostile or broken RPC that answers fewer (or more)
+    /// accounts or statuses than asked is refused as a decode error; callers
+    /// index the answer by position and used to panic (the keeper's tick is
+    /// not isolated, so the whole keeper stopped).
+    #[test]
+    fn short_or_long_answers_are_refused() {
+        let keys = [
+            Address::new_from_array([1; 32]),
+            Address::new_from_array([2; 32]),
+        ];
+        for value in [json!([]), json!([null]), json!([null, null, null])] {
+            let url = rpc_answer_once(json!({"context": {"slot": 5}, "value": value}));
+            let got = run(RpcClient::new(url).get_multiple_accounts(&keys, 0));
+            assert!(
+                matches!(&got, Err(PortError::Decode(m)) if m.contains("for 2 keys")),
+                "{value}: {got:?}"
+            );
+        }
+        let sigs = [Signature::from([7u8; 64]), Signature::from([8u8; 64])];
+        let url = rpc_answer_once(json!({"context": {"slot": 5}, "value": [null]}));
+        let port = RpcPort::new(url, Address::new_from_array([3; 32]));
+        let got = run(port.statuses(&sigs));
+        assert!(
+            matches!(&got, Err(PortError::Decode(m)) if m.contains("for 2 signatures")),
+            "{got:?}"
+        );
+        // The exact count still parses (absent accounts are None).
+        let url = rpc_answer_once(json!({"context": {"slot": 5}, "value": [null, null]}));
+        assert_eq!(
+            run(RpcClient::new(url).get_multiple_accounts(&keys, 0)).unwrap(),
+            vec![None, None]
+        );
+    }
 
     #[test]
     fn parses_errors_and_accounts() {
@@ -1016,6 +1691,351 @@ mod tests {
                 parse_latest_blockhash_result(&invalid),
                 Err(PortError::Decode("lastValidBlockHeight".into()))
             );
+        }
+    }
+
+    // ------------------------------------------- rpc-pacer-per-method
+
+    /// A fake transport over the pacer alone: each call takes its turn,
+    /// is stamped, and is answered by `answer(method, since start)`
+    /// (429 / 503 / 200), which the pacer is told as `RpcClient::call`
+    /// tells it.
+    /// (method, when its turn came, the status it was answered).
+    type Stamp = (String, tokio::time::Instant, u16);
+    /// The fake server: (method, time since start) → HTTP status.
+    type Answer = Box<dyn Fn(&str, Duration) -> u16 + Send + Sync>;
+
+    struct Fake {
+        pacer: Arc<Pacer>,
+        t0: tokio::time::Instant,
+        stamps: std::sync::Mutex<Vec<Stamp>>,
+        answer: Answer,
+    }
+
+    impl Fake {
+        fn new(
+            gap_ms: u64,
+            max_ms: u64,
+            scope: PacerScope,
+            answer: impl Fn(&str, Duration) -> u16 + Send + Sync + 'static,
+        ) -> Arc<Fake> {
+            Arc::new(Fake {
+                pacer: Pacer::with_scope(
+                    Duration::from_millis(gap_ms),
+                    Duration::from_millis(max_ms),
+                    scope,
+                ),
+                t0: tokio::time::Instant::now(),
+                stamps: Default::default(),
+                answer: Box::new(answer),
+            })
+        }
+
+        async fn call(&self, method: &str) -> u16 {
+            self.pacer.turn_for(method).await;
+            let now = tokio::time::Instant::now();
+            let status = (self.answer)(method, now - self.t0);
+            self.stamps
+                .lock()
+                .unwrap()
+                .push((method.to_string(), now, status));
+            match status {
+                429 => self.pacer.throttled_method(method, None).await,
+                503 => self.pacer.throttled_for(None).await,
+                _ => self.pacer.ok_for(method).await,
+            }
+            status
+        }
+
+        fn stamps(&self) -> Vec<Stamp> {
+            let mut v = self.stamps.lock().unwrap().clone();
+            v.sort_by_key(|s| s.1);
+            v
+        }
+
+        /// Every two consecutive calls (any methods) at least `gap` apart.
+        fn assert_gap(&self) {
+            let gap = self.pacer.min_gap;
+            let v = self.stamps();
+            for w in v.windows(2) {
+                assert!(
+                    w[1].1 - w[0].1 >= gap,
+                    "{} then {} only {:?} apart (< {gap:?})",
+                    w[0].0,
+                    w[1].0,
+                    w[1].1 - w[0].1
+                );
+            }
+        }
+    }
+
+    fn run_mt<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    /// (3a) getTransaction is answered 429 for the first 1.5 s; meanwhile
+    /// getAccountInfo keeps flowing one min gap apart and is never held up
+    /// by getTransaction's penalty (before: every 429 froze it too).
+    #[test]
+    fn pm1_a_get_transaction_storm_does_not_freeze_get_account_info() {
+        run_mt(async {
+            let f = Fake::new(20, 30_000, PacerScope::Method, |m, t| {
+                if m == "getTransaction" && t < Duration::from_millis(1500) {
+                    429
+                } else {
+                    200
+                }
+            });
+            let fa = f.clone();
+            let storm = tokio::spawn(async move {
+                // Retries until answered (as PUBLIC_RETRIES, unbounded here).
+                for _ in 0..3 {
+                    while fa.call("getTransaction").await == 429 {}
+                }
+            });
+            let t = tokio::time::Instant::now();
+            for _ in 0..40 {
+                assert_eq!(f.call("getAccountInfo").await, 200);
+            }
+            let reads = t.elapsed();
+            // 40 calls at 20 ms, sharing the turns with getTransaction's
+            // few: well under the 1.5 s storm plus its ≥ 500 ms penalties.
+            assert!(reads < Duration::from_millis(1400), "{reads:?}");
+            assert!(f.pacer.penalty_of("getAccountInfo").is_zero());
+            assert!(f.pacer.penalty_of("getTransaction") >= Duration::from_millis(500));
+            storm.await.unwrap();
+            f.assert_gap();
+            let v = f.stamps();
+            let tx: Vec<_> = v.iter().filter(|s| s.0 == "getTransaction").collect();
+            // 429s at ~0, 0.5, 1.5 s (penalties 500 ms, 1 s, jitter ≤ 25 %),
+            // then 3 answered: few calls, not one per gap.
+            assert!(tx.len() <= 7, "{}", tx.len());
+            for w in tx.windows(2).filter(|w| w[0].2 == 429) {
+                assert!(
+                    w[1].1 - w[0].1 >= Duration::from_millis(500),
+                    "{:?}",
+                    w[1].1 - w[0].1
+                );
+            }
+            assert!(
+                f.pacer.penalty_of("getTransaction").is_zero(),
+                "reset by its 200"
+            );
+            let st = f.pacer.methods();
+            let gai = st.iter().find(|s| s.method == "getAccountInfo").unwrap();
+            assert_eq!((gai.calls, gai.throttles), (40, 0));
+        });
+    }
+
+    /// (4) The old behaviour stays one switch away: under
+    /// `PacerScope::Process` the same storm holds getAccountInfo back too.
+    #[test]
+    fn pm2_process_scope_is_the_old_pacer() {
+        run_mt(async {
+            let f = Fake::new(20, 30_000, PacerScope::Process, |m, _| {
+                if m == "getTransaction" {
+                    429
+                } else {
+                    200
+                }
+            });
+            assert_eq!(f.call("getTransaction").await, 429);
+            let t = tokio::time::Instant::now();
+            assert_eq!(f.call("getAccountInfo").await, 200);
+            assert!(
+                t.elapsed() >= Duration::from_millis(500),
+                "{:?}",
+                t.elapsed()
+            );
+            assert!(
+                f.pacer.penalty_of("getTransaction").is_zero(),
+                "any 200 resets it"
+            );
+            // ...and the method scope does not wait.
+            let g = Fake::new(20, 30_000, PacerScope::Method, |m, _| {
+                if m == "getTransaction" {
+                    429
+                } else {
+                    200
+                }
+            });
+            assert_eq!(g.call("getTransaction").await, 429);
+            let t = tokio::time::Instant::now();
+            assert_eq!(g.call("getAccountInfo").await, 200);
+            assert!(
+                t.elapsed() < Duration::from_millis(300),
+                "{:?}",
+                t.elapsed()
+            );
+        });
+    }
+
+    /// (3b) Per method: doubling from 500 ms, Retry-After as a floor, the
+    /// cap, jitter ≤ 25 %, and a reset by that method's 200 only.
+    #[test]
+    fn pm3_penalty_cap_jitter_and_reset_are_per_method() {
+        run(async {
+            let p = Pacer::with_scope(
+                Duration::from_millis(1),
+                Duration::from_secs(3),
+                PacerScope::Method,
+            );
+            let ms = Duration::from_millis;
+            let mut seen = vec![];
+            for _ in 0..4 {
+                let t = tokio::time::Instant::now();
+                p.throttled_method("getTransaction", None).await;
+                let pen = p.penalty_of("getTransaction");
+                let held = p.held_until("getTransaction", t).unwrap() - t;
+                assert!(
+                    held >= pen && held <= pen + pen / 4 + ms(5),
+                    "{held:?} vs {pen:?}"
+                );
+                seen.push(pen);
+            }
+            assert_eq!(
+                seen,
+                vec![ms(500), ms(1000), ms(2000), ms(3000)],
+                "capped at 3 s"
+            );
+            p.throttled_method("getMultipleAccounts", Some(Duration::from_secs(10)))
+                .await;
+            assert_eq!(
+                p.penalty_of("getMultipleAccounts"),
+                ms(3000),
+                "Retry-After capped"
+            );
+            p.throttled_method("getSlot", Some(Duration::from_secs(2)))
+                .await;
+            assert_eq!(
+                p.penalty_of("getSlot"),
+                ms(2000),
+                "Retry-After as the floor"
+            );
+            assert!(p.penalty_of("getAccountInfo").is_zero());
+            assert!(p
+                .held_until("getAccountInfo", tokio::time::Instant::now())
+                .is_none());
+            p.ok_for("getTransaction").await;
+            assert!(p.penalty_of("getTransaction").is_zero());
+            assert_eq!(
+                p.penalty_of("getMultipleAccounts"),
+                ms(3000),
+                "not reset by another's 200"
+            );
+            assert_eq!(p.penalty().await, ms(3000), "the largest");
+            // After the reset, the next 429 starts over at 500 ms.
+            p.throttled_method("getTransaction", None).await;
+            assert_eq!(p.penalty_of("getTransaction"), ms(500));
+        });
+    }
+
+    /// (3c) Five methods hammering at once, one of them throttled now and
+    /// then, one 503: the process never goes faster than one call per gap.
+    #[test]
+    fn pm4_total_rate_never_exceeds_one_per_min_gap() {
+        run_mt(async {
+            let n = std::sync::Arc::new(AtomicU64::new(0));
+            let n2 = n.clone();
+            let f = Fake::new(15, 400, PacerScope::Method, move |m, _| {
+                let k = n2.fetch_add(1, Ordering::Relaxed);
+                if k == 30 {
+                    503
+                } else if m == "getTransaction" && k.is_multiple_of(3) {
+                    429
+                } else {
+                    200
+                }
+            });
+            let methods = [
+                "getTransaction",
+                "getAccountInfo",
+                "getMultipleAccounts",
+                "getSignaturesForAddress",
+                "getSlot",
+            ];
+            let t = tokio::time::Instant::now();
+            let tasks: Vec<_> = methods
+                .iter()
+                .map(|m| {
+                    let f = f.clone();
+                    let m = m.to_string();
+                    tokio::spawn(async move {
+                        for _ in 0..12 {
+                            f.call(&m).await;
+                        }
+                    })
+                })
+                .collect();
+            for t in tasks {
+                t.await.unwrap();
+            }
+            let el = t.elapsed();
+            f.assert_gap();
+            let v = f.stamps();
+            assert_eq!(v.len(), 60);
+            // 60 calls ⇒ ≥ 59 gaps.
+            assert!(el >= Duration::from_millis(15 * 59), "{el:?}");
+            assert_eq!(f.pacer.methods().iter().map(|s| s.calls).sum::<u64>(), 60);
+            // The 503 pushed back every method: no call within 500 ms of it.
+            let at = v.iter().find(|s| s.2 == 503).unwrap().1;
+            let next = v.iter().find(|s| s.1 > at).unwrap().1;
+            assert!(next - at >= Duration::from_millis(400), "{:?}", next - at);
+        });
+    }
+
+    /// (2) The throttle line is written at most once per method per minute
+    /// (with the count of the ones not written), per method.
+    #[test]
+    fn pm5_throttle_log_once_per_minute_per_method() {
+        run(async {
+            let p = Pacer::with_scope(
+                Duration::from_millis(1),
+                Duration::from_secs(1),
+                PacerScope::Method,
+            );
+            let unlogged = |m: &str| p.map().get(m).map(|s| (s.unlogged, s.throttles));
+            p.throttled_method("getTransaction", None).await;
+            assert_eq!(
+                unlogged("getTransaction"),
+                Some((0, 1)),
+                "the first is logged"
+            );
+            for _ in 0..5 {
+                p.throttled_method("getTransaction", None).await;
+            }
+            assert_eq!(
+                unlogged("getTransaction"),
+                Some((5, 6)),
+                "within a minute: held"
+            );
+            p.throttled_method("getSlot", None).await;
+            assert_eq!(
+                unlogged("getSlot"),
+                Some((0, 1)),
+                "another method has its own minute"
+            );
+            // A minute later the next one is written with the 5 held back.
+            p.map().get_mut("getTransaction").unwrap().logged_at =
+                Some(tokio::time::Instant::now() - THROTTLE_LOG_EVERY);
+            p.throttled_method("getTransaction", None).await;
+            assert_eq!(unlogged("getTransaction"), Some((0, 7)));
+        });
+    }
+
+    #[test]
+    fn pm6_scope_from_env_defaults_to_method() {
+        // Read only (no set_var in a threaded test binary): whatever the
+        // runner's environment, the parse is total.
+        let s = PacerScope::from_env();
+        match std::env::var("FCLIENT_PACER_SCOPE").as_deref() {
+            Ok("process") => assert_eq!(s, PacerScope::Process),
+            _ => assert_eq!(s, PacerScope::Method),
         }
     }
 }

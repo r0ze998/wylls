@@ -747,6 +747,18 @@ impl World {
 
     /// PlaceHome(P, Q, site) by the member's wallet, the payer funding it.
     fn place_home(&mut self, m: &Member, c: ProvinceCoord, site: u8) -> Result<(), u32> {
+        self.place_home_with(m, c, site, None)
+    }
+
+    /// [`World::place_home`] with ⑭ R3's optional 10th account, the witness
+    /// Province (read-only).
+    fn place_home_with(
+        &mut self,
+        m: &Member,
+        c: ProvinceCoord,
+        site: u8,
+        witness: Option<AccountInfo<'static>>,
+    ) -> Result<(), u32> {
         let province = self.province(c);
         let holding = self.holding(c, site);
         let shard = self.shard(m.faction, m.shard_i);
@@ -761,6 +773,8 @@ impl World {
             shard,
             self.system.clone(),
         ];
+        let mut a = a.to_vec();
+        a.extend(witness.map(|w| with_writable(&w, false)));
         let d = aix::PlaceHome {
             p: c.p as i16,
             q: c.q as i16,
@@ -1983,4 +1997,188 @@ fn map_growth_open_and_free_sites_per_wedge_through_ring_8() {
         .map(|x| rd_u32(&w.fund_data(x), PF::OPEN_SITES))
         .collect();
     assert_eq!(funds, vec![open_through; 6], "the funds counted the same");
+}
+
+/// ⑭ R2 on the real OpenProvince: in a centre-free season (placement 2,
+/// conquest byte 81 = 1) (0,0) and ring 1 are ordinary land — sites free
+/// (only (0,0)'s site 0 reserved, the "no site" ticket sentinel), a keep
+/// held by the mixed nation, counted open in their funds; the same rings
+/// of a season with the centre keep every site reserved and no keep.
+#[test]
+fn centre_free_season_opens_rings_0_and_1_as_ordinary_land() {
+    use frontier_abi::v2::presets::{cq_layout as L, CENTRE_FREE, PLACEMENT_MIXED};
+    use permutation_rules::frontier::geometry::{home_nation_in, ring_provinces};
+    let _g = begin();
+    at_bell(1);
+    for centre_free in [false, true] {
+        let mut w = World::new();
+        {
+            let mut sd = w.season.try_borrow_mut_data().unwrap();
+            sd[SEASON_CQ_OFFSET + L::PLACEMENT] = PLACEMENT_MIXED;
+            sd[SEASON_CQ_OFFSET + L::CENTRE] = if centre_free { CENTRE_FREE } else { 0 };
+        }
+        for x in 0..6u8 {
+            let f = w.fund(x);
+            let mut d = f.try_borrow_mut_data().unwrap();
+            put(&mut d, PF::OPEN_SITES, &0u32.to_le_bytes());
+        }
+        let mut want_open = [0u32; 6];
+        for d in 0..=1u16 {
+            let seed = crate::proc::map::genesis_ring_seed(&GENESIS_SEED, d);
+            let key = w.ctx.ring_seed(d);
+            w.ring_seeds.insert(
+                d,
+                info(
+                    leak(key, PROGRAM, seeded_ring_seed_bytes(d, &seed), 0, BIG),
+                    false,
+                    true,
+                ),
+            );
+            for c in ring_provinces(d as u32) {
+                assert_eq!(w.open_province(c), Ok(()), "OpenProvince {c:?}");
+                let pd = w.province_data(c);
+                let n = pd[PV::SITE_COUNT] as usize;
+                let states: Vec<u8> = (0..n).map(|i| pd[PV::site(i) + SM::STATE]).collect();
+                let keep = frontier_abi::conquest_model::read_keep(&pd).unwrap();
+                if !centre_free {
+                    assert!(states.iter().all(|s| *s == SM::STATE_RESERVED), "{c:?}");
+                    assert!(keep.is_none(), "{c:?}: no keep with the centre");
+                    if c.is_concord() {
+                        assert_eq!(n, 0, "the Concord has no sites");
+                    }
+                    continue;
+                }
+                assert!(n > 0, "{c:?}: ordinary land has sites");
+                for (i, s) in states.iter().enumerate() {
+                    let reserved = c.is_concord() && i == 0;
+                    assert_eq!(
+                        *s,
+                        if reserved {
+                            SM::STATE_RESERVED
+                        } else {
+                            SM::STATE_FREE
+                        },
+                        "{c:?} site {i}"
+                    );
+                }
+                let k = keep.expect("a keep on rings 0-1");
+                assert_eq!(
+                    Some(k.holder),
+                    home_nation_in(c, PLACEMENT_MIXED, HMR, &GENESIS_SEED, true)
+                );
+                assert!(!k.heartland_safe);
+                want_open[crate::proc::map::fund_wedge(c) as usize] +=
+                    n as u32 - c.is_concord() as u32;
+            }
+        }
+        let funds: Vec<u32> = (0..6u8)
+            .map(|x| rd_u32(&w.fund_data(x), PF::OPEN_SITES))
+            .collect();
+        assert_eq!(funds, want_open.to_vec(), "centre_free {centre_free}");
+        if centre_free {
+            // each nation holds exactly one keep of ring 1
+            let mut per = [0u32; 6];
+            for c in ring_provinces(1) {
+                per[home_nation_in(c, PLACEMENT_MIXED, HMR, &GENESIS_SEED, true).unwrap()
+                    as usize] += 1;
+            }
+            assert_eq!(per, [1; 6]);
+        }
+    }
+}
+
+/// ⑭ R3 on the real PlaceHome: in a season of placement 2 with
+/// `spawn_reach` 2 a first home may go outside the heartland only next to
+/// the settled land: into a settled province, or one within 2 provinces of
+/// a settled witness Province named as the 10th account. An empty or too
+/// distant witness, a forged one, and no witness are refused; the ring rule
+/// (`spawn_reach` 0) refuses any witness and keeps the heartland.
+#[test]
+fn hull_spawn_places_first_homes_next_to_the_settled_land() {
+    use frontier_abi::v2::presets::{cq_layout as L, PLACEMENT_MIXED};
+    use permutation_rules::frontier::geometry::ring_provinces;
+    let _g = begin();
+    at_bell(1);
+    let mut w = World::new();
+    {
+        let mut sd = w.season.try_borrow_mut_data().unwrap();
+        sd[SEASON_CQ_OFFSET + L::PLACEMENT] = PLACEMENT_MIXED;
+        sd[SEASON_CQ_OFFSET + L::SPAWN_REACH] = 2;
+    }
+    {
+        let mut fd = w.frontier.try_borrow_mut_data().unwrap();
+        put(&mut fd, FR::RINGS_OPENED, &(R_MAX + 1).to_le_bytes());
+    }
+    let mixed = |c: ProvinceCoord| home_nation(c, PLACEMENT_MIXED, HMR, &GENESIS_SEED).unwrap();
+    let target = ring_provinces(6)[0];
+    let nation = mixed(target);
+    let at = |d: u32| {
+        (4..=R_MAX as u32)
+            .flat_map(ring_provinces)
+            .find(|x| x.distance(target) == d)
+            .unwrap()
+    };
+    let (near, far) = (at(2), at(3));
+    let a = w.member(WALLET_A, nation);
+    let b = w.member(WALLET_B, nation);
+    let settle = |w: &mut World, c: ProvinceCoord, n: u8| {
+        let p = w.province(c);
+        p.try_borrow_mut_data().unwrap()[PV::N_SITES_USED] = n;
+        p
+    };
+
+    // Outside the heartland with no witness, an empty one, a distant one.
+    let rs = Err(E::ReservedSite as u32);
+    assert_eq!(w.place_home(&a, target, 0), rs);
+    let empty = settle(&mut w, near, 0);
+    assert_eq!(w.place_home_with(&a, target, 0, Some(empty)), rs);
+    let distant = settle(&mut w, far, 1);
+    assert_eq!(w.place_home_with(&a, target, 0, Some(distant)), rs);
+    // A forged witness: settled bytes at an address that is not its PDA.
+    let mut forged = province_bytes(near);
+    forged[PV::N_SITES_USED] = 1;
+    let forged = info(leak([0x77; 32], PROGRAM, forged, 0, BIG), false, false);
+    assert!(w.place_home_with(&a, target, 0, Some(forged)).is_err());
+    assert_eq!(w.holding_data(target, 0).len(), 0, "nothing was placed");
+
+    // A settled witness 2 provinces away: the home lands.
+    let witness = settle(&mut w, near, 1);
+    assert_eq!(w.place_home_with(&a, target, 0, Some(witness)), Ok(()));
+    let pd = w.province_data(target);
+    assert_eq!(pd[PV::N_SITES_USED], 1);
+    assert_eq!(w.holding_data(target, 0)[H::STATE], H::STATE_FINAL);
+    // The target is settled now: the next home there needs no witness.
+    assert_eq!(w.place_home(&b, target, 1), Ok(()));
+
+    // The heartland still seeds the hull under the rule.
+    let home = heartland().into_iter().find(|c| mixed(*c) == 0).unwrap();
+    let c0 = w.member(WALLET_S, 0);
+    assert_eq!(w.place_home(&c0, home, 0), Ok(()));
+
+    // The ring rule: a witness is refused even next to the settled land.
+    let mut w = World::new();
+    {
+        let mut sd = w.season.try_borrow_mut_data().unwrap();
+        sd[SEASON_CQ_OFFSET + L::PLACEMENT] = PLACEMENT_MIXED;
+    }
+    {
+        let mut fd = w.frontier.try_borrow_mut_data().unwrap();
+        put(&mut fd, FR::RINGS_OPENED, &(R_MAX + 1).to_le_bytes());
+    }
+    let a = w.member(WALLET_A, nation);
+    let witness = settle(&mut w, near, 1);
+    assert_eq!(w.place_home_with(&a, target, 0, Some(witness.clone())), rs);
+    let settled_target = settle(&mut w, target, 1);
+    drop(settled_target);
+    assert_eq!(
+        w.place_home(&a, target, 0),
+        rs,
+        "no settled-province rule either"
+    );
+    let home = heartland()
+        .into_iter()
+        .find(|c| mixed(*c) == nation)
+        .unwrap();
+    assert_eq!(w.place_home_with(&a, home, 0, Some(witness)), rs);
+    assert_eq!(w.place_home(&a, home, 0), Ok(()));
 }

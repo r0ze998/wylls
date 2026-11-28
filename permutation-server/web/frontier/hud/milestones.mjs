@@ -14,7 +14,7 @@ import { holdingName } from '../people/ui.mjs';
 import { provinceName } from './place.mjs';
 import { UNIT_ORDER } from '../fland.mjs';
 import { hostRows } from '../screens/host.mjs';
-import { keepTarget } from '../screens/conquestguide.mjs';
+import { keepTarget, conquestGuide } from '../screens/conquestguide.mjs';
 import { stoodHosts, firstHostNext, firstHostNextLine, marchOpenFor } from './firststeps.mjs';
 
 export const MILESTONE_KEY = 'ps-fmile:';
@@ -53,7 +53,10 @@ export function reachedMilestones(FS) {
       const r = stood[0], troops = Math.floor(Number(r.troops)) || 0;
       let need = null;
       try { need = keepTarget(FS)?.need ?? null; } catch { need = null; }
-      out.push({ id: 'first-host', kind: 'first-host', unit: r.unit, troops, need, next: firstHostNext({ troops, need, marchOpen: marchOpenFor(FS) }) });
+      // (fix-loop25, loop-play25 BREAK-2: while the guide's step is the camp, the banner's next goal is the camp too)
+      let campFirst = false;
+      try { campFirst = conquestGuide(FS)?.current === 'camp'; } catch { campFirst = false; }
+      out.push({ id: 'first-host', kind: 'first-host', unit: r.unit, troops, need, next: firstHostNext({ troops, need, marchOpen: marchOpenFor(FS), campFirst }) });
     }
   }
   if (marched) out.push({ id: 'first-march', kind: 'first-march' });
@@ -62,6 +65,18 @@ export function reachedMilestones(FS) {
   const rings = FS.record?.rings?.length ?? 0;
   for (let r = 2; r < rings; r++) out.push({ id: `ring:${r}`, kind: 'ring', ring: r });
   return out;
+}
+
+/**
+ * The milestones worth a banner, of `fresh` (newMilestones): a ring opening is the world's news, not the viewer's, so
+ * the rings already open when this viewer's record is first made (`firstRecord`: e.g. a player who joins a grown map,
+ * the TEST-ONLY wide land or a devnet season past ring 100) are recorded without a banner, and of several rings that
+ * open together only the newest is told. Everything else is kept, in order.
+ */
+export function bannerMilestones(fresh, { firstRecord = false } = {}) {
+  const rings = fresh.filter(m => m.kind === 'ring');
+  const newest = rings.reduce((a, m) => (a === null || Number(m.ring) > Number(a.ring) ? m : a), null);
+  return fresh.filter(m => m.kind !== 'ring' || (!firstRecord && m === newest));
 }
 
 /** Load the seen record `{v:1, seen: {id: {bell, kind, ...}}}` (a damaged one reads as none). */
@@ -101,7 +116,7 @@ export function renderBanner(m, faction) {
 export function renderTimeline(record) {
   const list = Object.entries(record?.seen ?? {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.bell - b.bell);
   if (!list.length) return '';
-  return html`<section aria-labelledby="timeline-title"><h3 id="timeline-title">${L`シーズンの年表`}</h3>
+  return html`<section aria-labelledby="timeline-title"><h3 id="timeline-title">${L`世界の年表`}</h3>
     <ol class="timeline">${list.map(x => html`<li class="tl-${x.kind}"><span class="tl-bell">${L`ターン ${fmtNum(x.bell)}`}</span> <span>${TEXT[x.kind]?.title(x) ?? x.id}</span>
       ${Number.isInteger(x.p) ? html` <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}">${L`地図で見る`}</button>` : ''}</li>`)}</ol></section>`;
 }

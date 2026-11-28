@@ -48,21 +48,24 @@
 use fclient::addr::Addresses;
 use fclient::ix::{post_seed, BeaconArg};
 use fclient::{AccountMeta, Address, Instruction, Keypair, Signer};
-use frontier_abi::addr::{day_of, AddrCtx};
+use frontier_abi::addr::day_of;
 use frontier_abi::world_index::{
     arrival::{
-        self as wa, arrival_day_address, arrival_slot_address, clash_inputs_address, WideArrival,
-        WideClashInputsHdr,
+        self as wa, arrival_day_address, arrival_slot_address, WideArrival, WideClashInputsHdr,
     },
     expedition::AccountResolver,
-    expedition_dispatch_ix::{self as dx, Kind},
-    expedition_settlement_ix::{self, DraftCommand},
+    expedition_settlement_ix,
     expedition_transport::{ExpeditionArrivalSlot, OwnedBridgeTransit},
     land::{province_address, WideProvince},
     march::{transit_address, MarchState, WideTransit},
-    roster::roster_address,
-    seal::{self as wseal, WIDE_PLAIN_LEN, WIDE_SEAL_LEN},
-    wide_ix as wix, ProvinceKey, WideHostRef,
+    ProvinceKey,
+};
+// (the tests' own names; the instructions are `keeper_core::expedition_steps`)
+#[cfg(test)]
+use frontier_abi::world_index::{
+    arrival::clash_inputs_address,
+    expedition_dispatch_ix::{self as dx, Kind},
+    seal as wseal, wide_ix as wix, WideHostRef,
 };
 use localnet::server::{lock, Shared};
 use localnet::Chain;
@@ -70,147 +73,20 @@ use localnet::Chain;
 use crate::keeper_loop::{submit_and_wait, Sent};
 use crate::local_keeper as lk;
 
-/// `transit::SETTLE_AFTER_CLOSE_SECS` (the program's member settlement delay).
-pub const SETTLE_AFTER_CLOSE_SECS: i64 = 600;
 /// The most destination bells the catch-up resolves before an arrival.
 pub const MAX_CATCH_UP_BELLS: u32 = 144;
-/// The positions of a wide ClashInputs (6 factions × 4 slots).
-pub const POSITIONS: u8 = wix::GATHER_POSITIONS;
-
-/// One revealed arrival of the watched holding, verified (module doc).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Arrival {
-    pub transit_slot: u8,
-    pub external: Address,
-    pub host: WideHostRef,
-    pub faction: u8,
-    pub arrive: u32,
-    pub dest: ProvinceKey,
-    pub dest_key: Address,
-    pub region: u8,
-    /// The admitted position: `faction * 4 + i`.
-    pub position: u8,
-    pub slot: Address,
-    pub commit: [u8; 32],
-    pub seal: [u8; WIDE_SEAL_LEN],
-}
-
-/// The Depart and Reveal evidence of one transit, decoded from landed wire.
-#[derive(Clone, Debug, Default)]
-pub struct Evidence {
-    pub depart: Option<wix::ExpeditionDepart>,
-    pub reveal: Option<wix::ExpeditionReveal>,
-}
-
-/// An owned copy of a landed Depart or Reveal (nothing borrowed from the
-/// decoded transaction).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Landed {
-    Depart(wix::ExpeditionDepart),
-    Reveal(wix::ExpeditionReveal),
-}
-
-/// The expedition Departs and Reveals of the program in one landed
-/// transaction's wire (version-2 dispatch only; anything else is ignored),
-/// each with the instruction's own account keys in order. A dispatch kind
-/// whose inner bytes decode to another command is an error.
-pub fn commands_in(wire: &[u8], program: &Address) -> Result<Vec<(Landed, Vec<Address>)>, String> {
-    let t = fclient::tx::from_wire(wire)?;
-    let keys = &t.message.account_keys;
-    let mut out = vec![];
-    for ix in &t.message.instructions {
-        if keys.get(ix.program_id_index as usize) != Some(program) {
-            continue;
-        }
-        let Ok(cmd) = dx::Command::decode(&ix.data) else {
-            continue;
-        };
-        if matches!(cmd.kind(), Kind::Depart | Kind::Reveal) {
-            let accounts = ix
-                .accounts
-                .iter()
-                .map(|&i| keys.get(i as usize).copied().ok_or("account index"))
-                .collect::<Result<Vec<_>, _>>()?;
-            let landed = match (
-                cmd.kind(),
-                wix::WideCommand::decode(cmd.inner())
-                    .map_err(|e| format!("dispatch inner: {e:?}"))?,
-            ) {
-                (Kind::Depart, wix::WideCommand::ExpeditionDepart(d)) => Landed::Depart(d),
-                (Kind::Reveal, wix::WideCommand::ExpeditionReveal(r)) => Landed::Reveal(r),
-                _ => return Err("the dispatch kind and its inner command differ".into()),
-            };
-            out.push((landed, accounts));
-        }
-    }
-    Ok(out)
-}
-
-/// The account at role `name` of a command's role table, for an instruction
-/// of `accounts.len()` accounts (the abi's own tables and position rule).
-fn role<'k>(
-    groups: &[frontier_abi::prologue::Group],
-    accounts: &'k [Address],
-    name: &str,
-) -> Option<&'k Address> {
-    accounts.get(frontier_abi::prologue::position_in(
-        groups,
-        accounts.len(),
-        name,
-        0,
-    )?)
-}
-
-/// Whether a landed Depart is THIS transit's: its slot, host and arrival
-/// bell, its commit and seal reopening the transit's seal root, and the
-/// EXPEDITION_DEPART roles season, holding and transit (by index, from the
-/// abi's table) being exactly this Season, holding and transit record.
-#[allow(clippy::too_many_arguments)]
-pub fn depart_matches(
-    d: &wix::ExpeditionDepart,
-    accounts: &[Address],
-    t: &WideTransit,
-    slot: u8,
-    season: &Address,
-    holding: &Address,
-    external: &Address,
-) -> bool {
-    let g = wix::EXPEDITION_DEPART;
-    d.transit_slot == slot
-        && d.host == t.host.to_bytes()
-        && d.arrive_bell == t.arrive_bell
-        && wseal::seal_root(&d.commit, &wseal::ct_hash(&d.seal)) == t.seal_root
-        && role(g, accounts, "season") == Some(season)
-        && role(g, accounts, "holding") == Some(holding)
-        && role(g, accounts, "transit") == Some(external)
-}
-
-/// Whether a landed Reveal is THIS transit's: its slot, its plaintext and
-/// salt reopening the seal root, and the REVEAL roles season, holding and
-/// transit (by index) being this Season, holding and transit record.
-#[allow(clippy::too_many_arguments)]
-pub fn reveal_matches(
-    r: &wix::ExpeditionReveal,
-    accounts: &[Address],
-    t: &WideTransit,
-    slot: u8,
-    season: &Address,
-    holding: &Address,
-    external: &Address,
-) -> bool {
-    let g = wix::REVEAL;
-    r.transit_slot == slot
-        && wseal::seal_root(&wseal::commit(&r.plain, &r.salt), &r.ct_hash) == t.seal_root
-        && role(g, accounts, "season") == Some(season)
-        && role(g, accounts, "holding") == Some(holding)
-        && role(g, accounts, "transit") == Some(external)
-}
+// The pure steps live in the keeper (`keeper_core::expedition_steps`, P13: keeper A's `expeditions` role sends the
+// same instructions on devnet); this runner reads its in-process chain through them.
+pub use keeper_core::expedition_steps::{
+    check_end_bell, commands_in, ctx_of, depart_matches, next_position, open_departed, open_sealed,
+    plan, resolve_ix, reveal_matches, self_reveal_ix, settle_decision, settle_member_ix,
+    verify_evidence, Arrival, BellView, Evidence, Landed, Opened, Plan, Settle, POSITIONS,
+    SETTLE_AFTER_CLOSE_SECS,
+};
 
 /// The landed (no error) Depart and Reveal of THIS transit among the
-/// transactions naming its record: only candidates matching the current
-/// transit (seal root, host, arrival, roles) count, so an earlier march of a
-/// reused slot is not this one; two DIFFERENT matching candidates of a kind
-/// are an error (never guessed between).
+/// transactions naming its record (`expedition_steps::evidence_of` over the
+/// chain's signatures for the transit record).
 pub fn evidence(
     c: &Chain,
     program: &Address,
@@ -220,71 +96,21 @@ pub fn evidence(
     t: &WideTransit,
     slot: u8,
 ) -> Result<Evidence, String> {
-    let mut e = Evidence::default();
-    for l in c.signatures_for(external, 256, None, None) {
-        if l.err.is_some() {
-            continue;
-        }
-        for (cmd, accounts) in commands_in(&l.wire, program)? {
-            match cmd {
-                Landed::Depart(d)
-                    if depart_matches(&d, &accounts, t, slot, season, holding, external) =>
-                {
-                    if e.depart.is_some_and(|x| x != d) {
-                        return Err("two different landed Departs match this transit".into());
-                    }
-                    e.depart = Some(d);
-                }
-                Landed::Reveal(r)
-                    if reveal_matches(&r, &accounts, t, slot, season, holding, external) =>
-                {
-                    if e.reveal.is_some_and(|x| x != r) {
-                        return Err("two different landed Reveals match this transit".into());
-                    }
-                    e.reveal = Some(r);
-                }
-                _ => {}
-            }
-        }
-    }
-    Ok(e)
-}
-
-/// The arrival a bridge transit and its evidence prove (pure; module doc):
-/// the Depart's commit and seal and the Reveal's plaintext and salt must both
-/// reopen the bridge's seal root; the plaintext's host and arrival bell are
-/// the transit's. Returns `(dest, target position i, commit, seal)`.
-pub fn verify_evidence(
-    t: &WideTransit,
-    e: &Evidence,
-) -> Result<(ProvinceKey, u8, [u8; 32], [u8; WIDE_SEAL_LEN]), String> {
-    let d = e.depart.ok_or("no landed Depart of this transit")?;
-    let r = e.reveal.ok_or("no landed Reveal of this transit")?;
-    if wseal::seal_root(&d.commit, &wseal::ct_hash(&d.seal)) != t.seal_root {
-        return Err("the Depart's commit and seal do not reopen the transit's seal root".into());
-    }
-    if wseal::seal_root(&wseal::commit(&r.plain, &r.salt), &r.ct_hash) != t.seal_root
-        || r.ct_hash != wseal::ct_hash(&d.seal)
-    {
-        return Err("the Reveal does not reopen the transit's seal root".into());
-    }
-    if d.arrive_bell != t.arrive_bell || d.host != t.host.to_bytes() {
-        return Err("the Depart is not this transit's".into());
-    }
-    let plain: [u8; WIDE_PLAIN_LEN] = r.plain;
-    let pt = wseal::unpack(&plain).map_err(|e| format!("plaintext: {e:?}"))?;
-    wseal::validate(&pt, &t.host, t.arrive_bell).map_err(|e| format!("plaintext: {e:?}"))?;
-    if r.target_i > 3 {
-        return Err("target slot".into());
-    }
-    Ok((pt.dest, r.target_i, d.commit, d.seal))
-}
-
-fn ctx_of(a: &Addresses) -> AddrCtx {
-    AddrCtx {
-        program: a.program.to_bytes(),
-        season: a.season.to_bytes(),
-    }
+    let landed: Vec<(Vec<u8>, fclient::vtx::LoadedAddresses)> = c
+        .signatures_for(external, 256, None, None)
+        .into_iter()
+        .filter(|l| l.err.is_none())
+        .map(|l| (l.wire.clone(), l.loaded.clone()))
+        .collect();
+    keeper_core::expedition_steps::evidence_of(
+        landed.iter().map(|(w, l)| (w.as_slice(), l)),
+        program,
+        season,
+        holding,
+        external,
+        t,
+        slot,
+    )
 }
 
 /// The revealed arrival of `holding`'s transit `slot`, verified; `None` when
@@ -296,86 +122,20 @@ pub fn find_arrival(
     holding: &Address,
     slot: u8,
 ) -> Result<Option<Arrival>, String> {
-    let ctx = ctx_of(a);
-    let external = Address::new_from_array(transit_address(&ctx, &holding.to_bytes(), slot));
-    let Some(acc) = c.account(&external) else {
+    let read = |k: &Address| c.account(k);
+    let Some((external, t)) =
+        keeper_core::expedition_steps::bridge_transit(&read, a, holding, slot)?
+    else {
         return Ok(None);
     };
-    if acc.owner != a.program {
-        return Ok(None);
-    }
-    let b = OwnedBridgeTransit::from_bytes(&ctx, &acc.data)
-        .map_err(|e| format!("transit slot {slot}: {e:?}"))?;
-    let t = b.transit();
     if !matches!(t.state, MarchState::Settled | MarchState::Gathered) {
         return Ok(None);
     }
     let e = evidence(c, &a.program, &a.season, holding, &external, &t, slot)?;
-    if e.reveal.is_none() {
-        return Ok(None);
-    }
-    let (dest, target, commit, seal) = verify_evidence(&t, &e)?;
-    let dest_key = Address::new_from_array(province_address(&ctx, dest.coord()));
-    let pacc = c
-        .account(&dest_key)
-        .ok_or("the revealed destination Province does not exist")?;
-    if pacc.owner != a.program {
-        return Err("the destination Province is not the program's".into());
-    }
-    let prov =
-        WideProvince::read(&pacc.data).map_err(|e| format!("destination Province: {e:?}"))?;
-    if prov.world != dest.world() || prov.coord != dest.coord() || prov.season_id != a.season_id {
-        return Err("the destination Province is not the revealed one".into());
-    }
-    let slot_key = Address::new_from_array(arrival_slot_address(
-        &ctx,
-        dest,
-        t.arrive_bell,
-        t.faction,
-        target,
-    ));
-    let sacc = c
-        .account(&slot_key)
-        .ok_or("the admitted ArrivalSlot does not exist")?;
-    if sacc.owner != a.program {
-        return Err("the ArrivalSlot is not the program's".into());
-    }
-    let s =
-        ExpeditionArrivalSlot::read(&ctx, &sacc.data).map_err(|e| format!("ArrivalSlot: {e:?}"))?;
-    let sc = s.common();
-    if sc.dest != dest
-        || sc.bell != t.arrive_bell
-        || sc.host != t.host
-        || sc.transit_slot != slot
-        || sc.faction != t.faction
-        || sc.i != target
-    {
-        return Err("the ArrivalSlot is not this transit's admission".into());
-    }
-    Ok(Some(Arrival {
-        transit_slot: slot,
-        external,
-        host: t.host,
-        faction: t.faction,
-        arrive: t.arrive_bell,
-        dest,
-        dest_key,
-        region: prov.region,
-        position: t.faction * 4 + target,
-        slot: slot_key,
-        commit,
-        seal,
-    }))
+    keeper_core::expedition_steps::arrival_of(&read, a, holding, slot, &e)
 }
 
-/// The next ungathered position of a ClashInputs mask (`None`: all scanned).
-pub fn next_position(mask: u32) -> Option<u8> {
-    (0..POSITIONS).find(|k| mask & (1 << k) == 0)
-}
-
-/// The accounts of one Gather position `k` (TABLE: slot r, original
-/// holding r, owned bridge w for a present slot; for an empty one the slot
-/// and two read-only fillers).
+/// The accounts of one Gather position `k` (`expedition_steps::position_accounts` over this chain).
 pub fn position_accounts(
     c: &Chain,
     a: &Addresses,
@@ -384,40 +144,18 @@ pub fn position_accounts(
     k: u8,
     filler: &Address,
 ) -> Result<[AccountMeta; 3], String> {
-    let ctx = ctx_of(a);
-    let slot = Address::new_from_array(arrival_slot_address(&ctx, dest, bell, k / 4, k % 4));
-    let Some(acc) = c.account(&slot) else {
-        return Ok([
-            AccountMeta::new_readonly(slot, false),
-            AccountMeta::new_readonly(*filler, false),
-            AccountMeta::new_readonly(*filler, false),
-        ]);
-    };
-    if acc.owner != a.program {
-        return Err(format!(
-            "position {k}: the slot account is not the program's"
-        ));
-    }
-    let s =
-        ExpeditionArrivalSlot::read(&ctx, &acc.data).map_err(|e| format!("position {k}: {e:?}"))?;
-    let sc = s.common();
-    if sc.dest != dest || sc.bell != bell || sc.faction != k / 4 || sc.i != k % 4 {
-        return Err(format!("position {k}: the slot is not this position's"));
-    }
-    let r = AccountResolver::for_season(&ctx).map_err(|e| format!("{e:?}"))?;
-    let holding = r
-        .holding_address(&sc.host)
-        .map_err(|e| format!("position {k}: {e:?}"))?;
-    let external = transit_address(&ctx, &holding, sc.transit_slot);
-    Ok([
-        AccountMeta::new_readonly(slot, false),
-        AccountMeta::new_readonly(Address::new_from_array(holding), false),
-        AccountMeta::new(Address::new_from_array(external), false),
-    ])
+    keeper_core::expedition_steps::position_accounts(
+        &|x: &Address| c.account(x),
+        a,
+        dest,
+        bell,
+        k,
+        filler,
+    )
 }
 
 /// The ExpeditionGather of `bell`'s positions `start..start + n` at the
-/// arrival's destination.
+/// arrival's destination (`expedition_steps::gather_ix` over this chain).
 pub fn gather_ix(
     c: &Chain,
     a: &Addresses,
@@ -427,40 +165,45 @@ pub fn gather_ix(
     start: u8,
     n: u8,
 ) -> Result<Instruction, String> {
-    let ctx = ctx_of(a);
-    if n == 0 || start as u16 + n as u16 > POSITIONS as u16 {
-        return Err("gather cursor".into());
-    }
-    let mut m = vec![
-        AccountMeta::new(*payer, true),
-        AccountMeta::new_readonly(a.season, false),
-        AccountMeta::new_readonly(arr.dest_key, false),
-        AccountMeta::new_readonly(a.anchor(bell, arr.region), false),
-        AccountMeta::new(
-            Address::new_from_array(clash_inputs_address(&ctx, arr.dest, bell)),
-            false,
-        ),
-        AccountMeta::new_readonly(
-            Address::new_from_array(arrival_day_address(&ctx, arr.dest, day_of(bell))),
-            false,
-        ),
-        AccountMeta::new_readonly(fclient::addr::instructions_sysvar(), false),
-        AccountMeta::new_readonly(fclient::addr::system_program(), false),
-    ];
-    let filler = fclient::addr::system_program();
-    for k in start..start + n {
-        m.extend(position_accounts(c, a, arr.dest, bell, k, &filler)?);
-    }
-    let data = dx::encode(
-        Kind::Gather,
-        &wix::ExpeditionGather { bell, start, n }.to_bytes(),
+    keeper_core::expedition_steps::gather_ix(
+        &|x: &Address| c.account(x),
+        a,
+        payer,
+        arr,
+        bell,
+        start,
+        n,
     )
-    .map_err(|e| format!("{e:?}"))?;
-    Ok(Instruction {
-        program_id: a.program,
-        accounts: m,
-        data,
-    })
+}
+
+fn inputs_of(
+    c: &Chain,
+    a: &Addresses,
+    arr: &Arrival,
+    bell: u32,
+) -> Result<Option<Vec<u8>>, String> {
+    keeper_core::expedition_steps::inputs_at(&|x: &Address| c.account(x), a, arr, bell)
+}
+
+/// TEST-ONLY wide local world (`localnet-natural-play --wide-land`, wide-march-local): the catch-up bound in force.
+/// [`MAX_CATCH_UP_BELLS`] everywhere else; the wide world sets [`WIDE_CATCH_UP_BELLS`] once at its start, because its
+/// wide provinces are opened in the setup and nothing resolves them before the first march into one arrives.
+pub static CATCH_UP_BELLS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(MAX_CATCH_UP_BELLS);
+/// The wide world's bound: a whole 7-day Season of 10-minute turns.
+pub const WIDE_CATCH_UP_BELLS: u32 = 1008;
+/// TEST-ONLY wide local world: whether this runner reveals its villages' expeditions itself (off everywhere else,
+/// where the player's page reveals). Any fee payer may send an ExpeditionReveal (`wide_ix::REVEAL`: only the fee
+/// payer signs); the plaintext and salt come from the seal opened with the PUBLIC round `T(arrive)` (the salt is
+/// `sha256("PS-SALT" ‖ k)` of the key the round opens), exactly what the program's settlement opens later.
+pub static SELF_REVEAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Turns the wide world's two switches on ([`CATCH_UP_BELLS`], [`SELF_REVEAL`]).
+pub fn enable_wide_expeditions() {
+    CATCH_UP_BELLS.store(WIDE_CATCH_UP_BELLS, std::sync::atomic::Ordering::SeqCst);
+    SELF_REVEAL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+fn catch_up_bells() -> u32 {
+    CATCH_UP_BELLS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// The widest Gather batch from `start` that fits the packet (at least one).
@@ -481,41 +224,6 @@ pub fn gather_batch(
         best = Some(ix);
     }
     best.ok_or_else(|| format!("no Gather batch from position {start} fits the packet"))
-}
-
-/// The wide Resolve of the destination at `bell` (its `resolved_next`).
-pub fn resolve_ix(a: &Addresses, payer: &Address, arr: &Arrival, bell: u32) -> Instruction {
-    let ctx = ctx_of(a);
-    let data = wix::Resolve {
-        bell,
-        beneficiary: payer.to_bytes(),
-    }
-    .to_bytes()
-    .to_vec();
-    Instruction {
-        program_id: a.program,
-        data,
-        accounts: vec![
-            AccountMeta::new(*payer, true),
-            AccountMeta::new_readonly(a.season, false),
-            AccountMeta::new(arr.dest_key, false),
-            AccountMeta::new(
-                Address::new_from_array(roster_address(&ctx, arr.dest)),
-                false,
-            ),
-            AccountMeta::new_readonly(a.seed_cache(bell, arr.region, 0), false),
-            AccountMeta::new_readonly(a.anchor(bell, arr.region), false),
-            AccountMeta::new(
-                Address::new_from_array(clash_inputs_address(&ctx, arr.dest, bell)),
-                false,
-            ),
-            AccountMeta::new_readonly(
-                Address::new_from_array(arrival_day_address(&ctx, arr.dest, day_of(bell))),
-                false,
-            ),
-            AccountMeta::new_readonly(fclient::addr::system_program(), false),
-        ],
-    }
 }
 
 /// Which resolve a destination bell takes, from the destination's conquest
@@ -580,24 +288,6 @@ pub fn resolve_for(
     }
 }
 
-/// The destination's resolve cursor, read with identity checks (pure).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BellView {
-    /// The destination's `resolved_next`.
-    pub resolved_next: u32,
-    /// The bell to work on: `resolved_next` (never past the arrival).
-    pub bell: u32,
-    /// THE anchor's landing time of (bell, region), if present.
-    pub anchor: Option<i64>,
-    /// The ClashInputs of the bell (program-owned, this destination's and bell's), if present.
-    pub inputs: Option<Vec<u8>>,
-    /// The bell's ArrivalDay bit (arrivals were revealed into it).
-    pub arrivals: bool,
-    pub seed: bool,
-    /// The lowest bell of `resolved_next..min(arrival + 1, now_bell)` whose anchor is absent.
-    pub missing_anchor: Option<u32>,
-}
-
 /// What the destination needs next for `arr` (pure over the chain).
 ///
 /// Identity: `arr` must come from [`find_arrival`] read under the SAME chain
@@ -658,8 +348,9 @@ pub fn bell_view(
             missing_anchor: None,
         });
     }
-    if arr.arrive - rn > MAX_CATCH_UP_BELLS {
-        return Err(format!("the destination is {} bells behind the arrival (resolved_next {rn}); a catch-up beyond {MAX_CATCH_UP_BELLS} bells is not driven", arr.arrive - rn));
+    let max = catch_up_bells();
+    if arr.arrive - rn > max {
+        return Err(format!("the destination is {} bells behind the arrival (resolved_next {rn}); a catch-up beyond {max} bells is not driven", arr.arrive - rn));
     }
     let mut missing_anchor = None;
     for b in rn..=arr.arrive.min(now_bell.saturating_sub(1)) {
@@ -692,135 +383,6 @@ pub fn bell_view(
     })
 }
 
-/// Every bell the driver would touch (the cursor up to the arrival) must be
-/// below the Season's `end_bell`: the arrival bell is the highest of them.
-pub fn check_end_bell(arrive: u32, end_bell: u32) -> Result<(), String> {
-    if arrive >= end_bell {
-        return Err(format!("the arrival bell {arrive} is at or past the Season's end bell {end_bell}: not driven (no round fetched, nothing posted)"));
-    }
-    Ok(())
-}
-
-/// The next action for the destination (pure; module doc order).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Plan {
-    /// PostAnchor of this ended bell in the destination region.
-    Anchor(u32),
-    /// The bell has not ended (no anchor yet).
-    WaitEnded(u32),
-    /// The bell's reveal window is still open.
-    WaitWindow(u32),
-    /// Gather these positions of the bell.
-    Gather { bell: u32, start: u8 },
-    /// PostSeed of the bell.
-    Seed(u32),
-    /// Resolve the bell; `quiet` = no ClashInputs and no ArrivalDay bit.
-    Resolve { bell: u32, quiet: bool },
-    /// The arrival bell is resolved: the settlement step.
-    Settle,
-}
-
-pub fn plan(arr: &Arrival, v: &BellView, window_closed: bool) -> Result<Plan, String> {
-    if let Some(b) = v.missing_anchor {
-        return Ok(Plan::Anchor(b));
-    }
-    if v.resolved_next > arr.arrive {
-        return Ok(Plan::Settle);
-    }
-    let b = v.bell;
-    if v.anchor.is_none() {
-        return Ok(Plan::WaitEnded(b));
-    }
-    if !window_closed {
-        return Ok(Plan::WaitWindow(b));
-    }
-    let header = match &v.inputs {
-        Some(d) => Some(WideClashInputsHdr::read(d).map_err(|e| format!("ClashInputs: {e:?}"))?),
-        None => None,
-    };
-    let has_arrivals = b == arr.arrive || v.arrivals || header.is_some();
-    if has_arrivals {
-        if let Some(start) = next_position(header.as_ref().map_or(0, |h| h.arrivals_mask)) {
-            return Ok(Plan::Gather { bell: b, start });
-        }
-    }
-    if !v.seed {
-        return Ok(Plan::Seed(b));
-    }
-    Ok(Plan::Resolve {
-        bell: b,
-        quiet: !has_arrivals,
-    })
-}
-
-fn inputs_of(
-    c: &Chain,
-    a: &Addresses,
-    arr: &Arrival,
-    bell: u32,
-) -> Result<Option<Vec<u8>>, String> {
-    let ctx = ctx_of(a);
-    let Some(x) = c.account(&Address::new_from_array(clash_inputs_address(
-        &ctx, arr.dest, bell,
-    ))) else {
-        return Ok(None);
-    };
-    if x.owner != a.program {
-        return Err("the ClashInputs is not the program's".into());
-    }
-    let h = WideClashInputsHdr::read(&x.data).map_err(|e| format!("ClashInputs: {e:?}"))?;
-    if h.dest != arr.dest || h.bell != bell || h.season_id != a.season_id {
-        return Err("the ClashInputs is not this destination's and bell's".into());
-    }
-    Ok(Some(x.data))
-}
-
-/// The member settlement of the arrival (`SETTLE_MEMBER`, the current
-/// 14-account layout): `home` is the holding's own province; the rent and
-/// beneficiary recipients are read from the records (transit `rent_to`,
-/// slot `beneficiary`, inputs `resolver`, holding `RENT_PAYER`).
-#[allow(clippy::too_many_arguments)]
-pub fn settle_member_ix(
-    a: &Addresses,
-    payer: &Address,
-    arr: &Arrival,
-    holding: &Address,
-    home: &Address,
-    rent_to: &Address,
-    slot_beneficiary: &Address,
-    resolver: &Address,
-    holding_rent_payer: &Address,
-) -> Result<Instruction, String> {
-    let ctx = ctx_of(a);
-    let inner = DraftCommand::new(arr.transit_slot, arr.commit, arr.seal)
-        .map_err(|e| format!("{e:?}"))?
-        .to_bytes();
-    let data = dx::encode(Kind::SettleMember, &inner).map_err(|e| format!("{e:?}"))?;
-    Ok(Instruction {
-        program_id: a.program,
-        data,
-        accounts: vec![
-            AccountMeta::new_readonly(a.season, false),
-            AccountMeta::new(*holding, false),
-            AccountMeta::new(arr.external, false),
-            AccountMeta::new(*home, false),
-            AccountMeta::new(arr.dest_key, false),
-            AccountMeta::new(
-                Address::new_from_array(clash_inputs_address(&ctx, arr.dest, arr.arrive)),
-                false,
-            ),
-            AccountMeta::new(arr.slot, false),
-            AccountMeta::new(*rent_to, false),
-            AccountMeta::new_readonly(a.anchor(arr.arrive, arr.region), false),
-            AccountMeta::new(*payer, true),
-            AccountMeta::new(*slot_beneficiary, false),
-            AccountMeta::new(*resolver, false),
-            AccountMeta::new(*holding_rent_payer, false),
-            AccountMeta::new(*payer, false),
-        ],
-    })
-}
-
 /// The member settlement refuses ANY executable account among its roles
 /// (`wide_expedition_settlement::snapshots`: `BadAccount`), e.g. a zero
 /// `RENT_PAYER` naming the System Program: named here before anything is
@@ -831,57 +393,6 @@ pub fn executable_role(c: &Chain, ix: &Instruction) -> Option<(usize, Address)> 
         .enumerate()
         .find(|(_, m)| c.account(&m.pubkey).is_some_and(|x| x.executable))
         .map(|(i, m)| (i, m.pubkey))
-}
-
-/// What the resolved inputs allow for this arrival's position (pure).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Settle {
-    /// Already settled: nothing to do.
-    Done,
-    /// Not resolved yet / settlement time not reached.
-    Wait(String),
-    /// The member settlement may be sent.
-    Member,
-    /// A fate whose terminal settlement this driver does not drive.
-    Unsupported(u8),
-}
-
-pub fn settle_decision(
-    h: &WideClashInputsHdr,
-    row: Option<&WideArrival>,
-    position: u8,
-    now: i64,
-    settle_at: i64,
-) -> Settle {
-    if h.settled_mask & (1 << position) != 0 {
-        return Settle::Done;
-    }
-    if h.flags & wa::wide_clash_inputs::FLAG_RESOLVED == 0 {
-        return Settle::Wait("not resolved".into());
-    }
-    let Some(row) = row else {
-        return Settle::Unsupported(wa::wide_arrival::FATE_NONE);
-    };
-    if !row.present {
-        return Settle::Unsupported(row.fate);
-    }
-    // the camp's winner (the lowest position of `camp_mask`, staying) is
-    // settled by SettleCamp, which the member settlement refuses
-    let camp_winner = row.fate == wa::wide_arrival::FATE_STAYS
-        && h.camp_mask != 0
-        && h.camp_mask.trailing_zeros() == position as u32;
-    if camp_winner {
-        return Settle::Unsupported(row.fate);
-    }
-    match row.fate {
-        wa::wide_arrival::FATE_STAYS..=wa::wide_arrival::FATE_DESTROYED if now >= settle_at => {
-            Settle::Member
-        }
-        wa::wide_arrival::FATE_STAYS..=wa::wide_arrival::FATE_DESTROYED => {
-            Settle::Wait(format!("settlement opens at {settle_at}"))
-        }
-        f => Settle::Unsupported(f),
-    }
 }
 
 /// One step's outcome.
@@ -922,6 +433,14 @@ pub struct DestinationDriver {
     terminal: Option<Step>,
     last: Option<Step>,
     pub log: Vec<String>,
+    /// [`SELF_REVEAL`]: transits (slot, seal root) found not revealable (never tried again).
+    unrevealable: Vec<(u8, [u8; 32])>,
+    /// [`SELF_REVEAL`]: why the last of `unrevealable` was given up (kept in every later Wait, fix-wide-breaks BREAK-2).
+    pub never_revealed: Option<String>,
+    /// [`SELF_REVEAL`]: verified public signatures by round.
+    rounds: std::collections::BTreeMap<u64, [u8; 48]>,
+    /// A rim village's driver beside its legacy march driver (TEST-ONLY wide world): it reports in its own status field.
+    pub beside_legacy: bool,
 }
 
 impl DestinationDriver {
@@ -942,6 +461,10 @@ impl DestinationDriver {
             terminal: None,
             last: None,
             log: vec![],
+            unrevealable: vec![],
+            never_revealed: None,
+            rounds: Default::default(),
+            beside_legacy: false,
         }
     }
 
@@ -1002,7 +525,30 @@ impl DestinationDriver {
         step
     }
 
+    /// TEST-ONLY wide world ([`SELF_REVEAL`], verify-pr96 BREAK-1): ONLY the due self-reveal of the watched holding's
+    /// expedition, or `None` (nothing due, the switch off, or the driver already ended). The keeper loop calls it for
+    /// every village at the START of each pass, before any keeper posts THE anchor of the bell that just ended: a pass
+    /// of a many-village wide world is longer than a reveal window (A + W, 600 chain seconds — about 25 slots), so a
+    /// reveal left to the village's own turn in the pass could still find the window closed. Ends the driver as `step`
+    /// does on an Unknown or a Stop.
+    pub async fn reveal_only(&mut self, state: &Shared) -> Option<Step> {
+        if self.terminal.is_some() || !SELF_REVEAL.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        let s = self.self_reveal(state).await?;
+        if matches!(s, Step::Unknown { .. } | Step::Stopped(_)) {
+            self.terminal = Some(s.clone());
+        }
+        self.last = Some(s.clone());
+        Some(s)
+    }
+
     async fn step_inner(&mut self, state: &Shared) -> Step {
+        if SELF_REVEAL.load(std::sync::atomic::Ordering::SeqCst) {
+            if let Some(s) = self.self_reveal(state).await {
+                return s;
+            }
+        }
         let me = self.payer.pubkey();
         let read = {
             let c = lock(state);
@@ -1026,7 +572,16 @@ impl DestinationDriver {
         };
         let (arr, clock, now, v) = match read {
             Ok(Some(x)) => x,
-            Ok(None) => return Step::Wait("no revealed arrival of the watched holding".into()),
+            Ok(None) => {
+                return Step::Wait(match &self.never_revealed {
+                    // (an expedition given up unrevealed: the program has no settlement for a never-revealed bridge
+                    //  transit, so its host stays held; the line says why, every pass)
+                    Some(why) => {
+                        format!("no revealed arrival of the watched holding; never revealed: {why}")
+                    }
+                    None => "no revealed arrival of the watched holding".into(),
+                });
+            }
             Err(e) => return Step::Stopped(e),
         };
         let window_closed = v
@@ -1194,6 +749,186 @@ impl DestinationDriver {
     }
 }
 
+impl DestinationDriver {
+    /// TEST-ONLY wide world ([`SELF_REVEAL`]): the reveal of a departed, origin-settled expedition of the watched
+    /// holding that has no landed Reveal yet, as soon as its arrival turn ended and `T(arrive)` is public — BEFORE THE
+    /// anchor of `(arrive, destination region)` exists too (the program admits that; fix-wide-breaks BREAK-2), and
+    /// while that anchor's window is open once it exists. `None` = nothing of ours to reveal (the ordinary steps
+    /// follow). A window that closed unrevealed is reported, never forced; the program has no settlement of a
+    /// never-revealed bridge transit, so its host stays held (`never_revealed` says why in every later step).
+    async fn self_reveal(&mut self, state: &Shared) -> Option<Step> {
+        let ctx = ctx_of(&self.a);
+        let due = {
+            let c = lock(state);
+            let clock = match lk::season_clock(&c, &self.a) {
+                Ok(x) => x,
+                Err(e) => return Some(Step::Stopped(e)),
+            };
+            let now = c.unix_timestamp();
+            let now_bell = clock.bell_at(now)?;
+            let mut found = None;
+            for slot in 0..4u8 {
+                let external =
+                    Address::new_from_array(transit_address(&ctx, &self.holding.to_bytes(), slot));
+                let Some(acc) = c.account(&external).filter(|x| x.owner == self.a.program) else {
+                    continue;
+                };
+                let Ok(b) = OwnedBridgeTransit::from_bytes(&ctx, &acc.data) else {
+                    continue;
+                };
+                let t = b.transit();
+                if t.state != MarchState::Settled
+                    || t.arrive_bell >= now_bell
+                    || self.unrevealable.contains(&(slot, t.seal_root))
+                {
+                    continue;
+                }
+                let e = match evidence(
+                    &c,
+                    &self.a.program,
+                    &self.a.season,
+                    &self.holding,
+                    &external,
+                    &t,
+                    slot,
+                ) {
+                    Ok(e) => e,
+                    Err(e) => return Some(Step::Stopped(e)),
+                };
+                if let (Some(d), None) = (e.depart, e.reveal) {
+                    found = Some((slot, t, d, clock));
+                    break;
+                }
+            }
+            found
+        };
+        let (slot, t, d, clock) = due?;
+        let round = clock.tlock_round(t.arrive_bell);
+        let sig48 = match self.rounds.get(&round) {
+            Some(s) => *s,
+            None => {
+                let fetched = tokio::select! {
+                    r = lk::fetch_round_at(round) => r,
+                    _ = crate::keeper_loop::stopped(&mut self.stop) => return Some(Step::Stopped("stopped by request".into())),
+                };
+                match fetched {
+                    Ok(s) => {
+                        self.rounds.insert(round, s);
+                        s
+                    }
+                    Err(e) => {
+                        return Some(Step::Wait(format!(
+                            "round {round} of the arrival bell: {e}"
+                        )))
+                    }
+                }
+            }
+        };
+        let o = match open_departed(&t, &d, slot, &sig48) {
+            Ok(o) => o,
+            Err(e) => {
+                // (a seal that does not open validly is the settlement's to judge: not revealed, never retried)
+                self.unrevealable.push((slot, t.seal_root));
+                self.log
+                    .push(format!("transit {slot}: not revealable: {e}"));
+                let why: String = format!("transit {slot}: not revealable: {e}");
+                self.never_revealed = Some(why.clone());
+                return Some(Step::Wait(why));
+            }
+        };
+        let (ix, what) = {
+            let c = lock(state);
+            let dest_key = Address::new_from_array(province_address(&ctx, o.dest.coord()));
+            let Some(pacc) = c.account(&dest_key).filter(|x| x.owner == self.a.program) else {
+                self.unrevealable.push((slot, t.seal_root));
+                let why: String = format!("transit {slot}: its destination province is not open");
+                self.never_revealed = Some(why.clone());
+                return Some(Step::Wait(why));
+            };
+            let prov = match WideProvince::read(&pacc.data) {
+                Ok(p) => p,
+                Err(e) => return Some(Step::Stopped(format!("destination Province: {e:?}"))),
+            };
+            let anchor = match lk::anchor_landed(&c, &self.a, o.arrive, prov.region) {
+                Ok(x) => x,
+                Err(e) => return Some(Step::Stopped(e)),
+            };
+            // (fix-wide-breaks BREAK-2: the reveal is NOT held for THE anchor. The program admits a reveal before the
+            //  anchor exists (wide_expedition_reveal: an absent anchor and archive are no refusal) and its window closes
+            //  only at A + W. Waiting for the anchor first left a ×60 world's 600-chain-second window — ten wall
+            //  seconds — to the pace of a whole keeper pass over every village: a pass that ran past it marked the
+            //  expedition unrevealable, and its host was held for good (the program has no settlement of a
+            //  never-revealed bridge transit). Revealing as soon as T(arrive) is public removes that race.)
+            if let Some(a_ts) =
+                anchor.filter(|a_ts| c.unix_timestamp() >= clock.reveal_close(o.arrive, *a_ts))
+            {
+                self.unrevealable.push((slot, t.seal_root));
+                let why: String = format!(
+                    "transit {slot}: the reveal window of bell {} closed unrevealed (anchor at {a_ts}, closed at {}, first seen at {})",
+                    o.arrive,
+                    clock.reveal_close(o.arrive, a_ts),
+                    c.unix_timestamp()
+                );
+                self.log.push(why.clone());
+                self.never_revealed = Some(why.clone());
+                return Some(Step::Wait(why));
+            }
+            let target = (0..4u8).find(|i| {
+                c.account(&Address::new_from_array(arrival_slot_address(
+                    &ctx, o.dest, o.arrive, o.faction, *i,
+                )))
+                .is_none()
+            });
+            let Some(target) = target else {
+                self.unrevealable.push((slot, t.seal_root));
+                let why: String = format!(
+                    "transit {slot}: the nation's four arrival slots of bell {} are taken",
+                    o.arrive
+                );
+                self.never_revealed = Some(why.clone());
+                return Some(Step::Wait(why));
+            };
+            match self_reveal_ix(
+                &ctx,
+                &self.payer.pubkey(),
+                &self.holding,
+                &o,
+                prov.region,
+                target,
+            ) {
+                Ok(ix) => (
+                    ix,
+                    format!(
+                        "ExpeditionReveal(transit {slot} → ({}, {}) bell {} slot {target})",
+                        o.dest.coord().p(),
+                        o.dest.coord().q(),
+                        o.arrive
+                    ),
+                ),
+                Err(e) => return Some(Step::Stopped(e)),
+            }
+        };
+        // (a refusal of the reveal — a path the program does not accept, an arrival too early for the route — is the
+        //  settlement's to judge: simulated first, never sent, never tried again, and the driver goes on)
+        let sim = lk::simulate_ix(&lock(state), &self.payer, &ix);
+        match sim {
+            Ok(x) if x.err.is_none() => {}
+            Ok(x) => {
+                self.unrevealable.push((slot, t.seal_root));
+                let why = format!(
+                    "{what} refused in simulation: {:?} (code {:?}); left to the settlement",
+                    x.err, x.code
+                );
+                self.log.push(why.clone());
+                self.never_revealed = Some(why.clone());
+                return Some(Step::Wait(why));
+            }
+            Err(e) => return Some(Step::Wait(format!("{what} simulation: {e}"))),
+        }
+        Some(self.send(state, ix, what).await)
+    }
+}
+
 /// TEST ONLY helper: the 24-position mask with positions `..k` scanned.
 #[cfg(test)]
 pub(crate) fn mask_through(k: u8) -> u32 {
@@ -1207,6 +942,105 @@ pub(crate) fn mask_through(k: u8) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PURE (a past, PUBLISHED Quicknet round and its real signature, `fclient/fixtures/tlock/q4-vector.json`: cryptographic
+    /// consistency only): a sealed wide march from a rim tile into ring 129 opens from the public signature alone to
+    /// exactly the plaintext and salt the sealer kept, its commitment is the Depart's, and the walk lists the provinces
+    /// entered other than the destination; a wrong signature, a tampered seal or another host is refused.
+    #[test]
+    fn a_sealed_wide_march_opens_from_the_public_round_alone() {
+        use frontier_abi::world_index::{seal::WidePlain, TileAddress, WideCoord, WorldId};
+        let v: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(fclient::seal::fixture_dir().join("q4-vector.json")).unwrap(),
+        )
+        .unwrap();
+        let round = v["round"].as_u64().unwrap();
+        let sig: [u8; 48] = hex::decode(v["sig"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let world = WorldId::new([0x77; 32]).unwrap();
+        let home = ProvinceKey::new(world, WideCoord::checked(128, 0).unwrap());
+        let host = WideHostRef::new(home, 3, 0, 7).unwrap();
+        // (from tile 0 of (128, 0) the walk eastward leaves the rim; find the first step count that enters ring 129)
+        let origin = TileAddress::new(home, 0).unwrap();
+        let mut dirs = vec![];
+        let mut at = frontier_abi::world_index::tiles::WideTile::of(origin);
+        while at.province().coord().ring() < 129 {
+            dirs.push(0u8);
+            at = at.neighbors()[0].unwrap();
+        }
+        let (path_len, path) = permutation_rules::frontier::seal::encode_path(&dirs).unwrap();
+        let arrive = 40;
+        let plain = WidePlain {
+            version: frontier_abi::world_index::seal::WIDE_PLAIN_VERSION,
+            host,
+            arrive_bell: arrive,
+            dest: at.province(),
+            dest_tile: at.local(),
+            stance: 0,
+            retreat_bps: 0,
+            path_len,
+            path,
+            reserved: [0; frontier_abi::world_index::seal::WIDE_RESERVED_BYTES],
+        };
+        let sealed = fclient::wide_seal::seal_wide(
+            &plain,
+            &host,
+            arrive,
+            &fclient::beacon::quicknet_info().public_key,
+            round,
+        )
+        .unwrap();
+        let d = wix::ExpeditionDepart {
+            host: host.to_bytes(),
+            transit_slot: 1,
+            arrive_bell: arrive,
+            tip: 0,
+            commit: sealed.commit,
+            seal: sealed.seal,
+        };
+        let o = open_sealed(origin, &host, 2, arrive, &d, 1, &sig).unwrap();
+        assert_eq!(&o.plain, sealed.reveal.plain());
+        assert_eq!(&o.salt, sealed.reveal.salt());
+        assert_eq!(wseal::commit(&o.plain, &o.salt), d.commit);
+        assert_eq!(o.ct_hash, sealed.ct_hash);
+        assert_eq!(
+            (o.dest, o.faction, o.arrive, o.slot),
+            (at.province(), 2, arrive, 1)
+        );
+        assert!(
+            o.path.iter().all(|k| *k != o.dest),
+            "the destination is not a path province"
+        );
+        assert!(
+            o.path.len() <= 1,
+            "only the origin province can be entered before the destination: {:?}",
+            o.path
+        );
+        // refusals
+        let mut bad = sig;
+        bad[5] ^= 1;
+        assert!(
+            open_sealed(origin, &host, 2, arrive, &d, 1, &bad).is_err(),
+            "another signature"
+        );
+        let mut t = d;
+        t.seal[200] ^= 1;
+        assert!(
+            open_sealed(origin, &host, 2, arrive, &t, 1, &sig).is_err(),
+            "a tampered body"
+        );
+        let other = WideHostRef::new(home, 4, 0, 7).unwrap();
+        assert!(
+            open_sealed(origin, &other, 2, arrive, &d, 1, &sig).is_err(),
+            "another host"
+        );
+        assert!(
+            open_sealed(origin, &host, 2, arrive + 1, &d, 1, &sig).is_err(),
+            "another arrival bell"
+        );
+    }
 
     /// PURE: the destination driver's resolve (catch-up bells and the arrival
     /// bell, after its Gather) follows the destination's conquest state exactly
@@ -1395,6 +1229,8 @@ mod tests {
         let (_, d, r) = sealed_transit();
         let program = Address::new_from_array(PROGRAM);
         let payer = Keypair::new();
+        // (legacy wires: no lookup table, so nothing loaded — herald-v0v1-decode's `commands_in` argument)
+        let none = fclient::vtx::LoadedAddresses::default();
         let wire = |data: Vec<u8>, pid: Address| {
             let ix = Instruction {
                 program_id: pid,
@@ -1413,30 +1249,34 @@ mod tests {
         let dep = dx::encode(Kind::Depart, &d.to_bytes()).unwrap();
         let rev = dx::encode(Kind::Reveal, &r.to_bytes()).unwrap();
         assert_eq!(
-            commands_in(&wire(dep.clone(), program), &program).unwrap(),
+            commands_in(&wire(dep.clone(), program), &none, &program).unwrap(),
             vec![(Landed::Depart(d), vec![payer.pubkey()])]
         );
         assert_eq!(
-            commands_in(&wire(rev, program), &program).unwrap(),
+            commands_in(&wire(rev, program), &none, &program).unwrap(),
             vec![(Landed::Reveal(r), vec![payer.pubkey()])]
         );
         // a Reveal kind wrapping a Depart's bytes is never taken as either
         // (refused by the wrapper or by the kind check)
         if let Ok(bytes) = dx::encode(Kind::Reveal, &d.to_bytes()) {
-            let got = commands_in(&wire(bytes, program), &program);
+            let got = commands_in(&wire(bytes, program), &none, &program);
             assert!(
                 !matches!(got, Ok(ref v) if !v.is_empty()),
                 "kind and inner command differ: {got:?}"
             );
         }
         assert!(
-            commands_in(&wire(dep, Address::new_from_array([9; 32])), &program)
-                .unwrap()
-                .is_empty(),
+            commands_in(
+                &wire(dep, Address::new_from_array([9; 32])),
+                &none,
+                &program
+            )
+            .unwrap()
+            .is_empty(),
             "another program"
         );
         assert!(
-            commands_in(&wire(d.to_bytes().to_vec(), program), &program)
+            commands_in(&wire(d.to_bytes().to_vec(), program), &none, &program)
                 .unwrap()
                 .is_empty(),
             "not the version-2 dispatch"

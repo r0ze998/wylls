@@ -73,7 +73,7 @@ const latin = b => String.fromCharCode(...b);
 
 /** The held seal this page could reveal: the newest one whose departure was signed for sending and that the chain has not confirmed revealed. Null when there is none. */
 export function localRevealCandidate(fs) {
-  const list = localDepartReveals(fs).filter(r => r.signature && !r.revealed);
+  const list = localDepartReveals(fs).filter(r => r.signature && !r.revealed && !r.refused);   // (fix-loop11 LP11-1: not one the chain refused)
   return list.length ? list.at(-1) : null;
 }
 /** Why a held seal cannot be revealed at all (before anything is read), or null. */
@@ -370,6 +370,11 @@ export async function checkLocalReveal(fs, { allowed, signer, post = postLocalRe
     catch (e) {
       // (an exact arrival of this departure is only believed under the same identity and seal as it was read)
       if (e?.code === 'RevealAlreadyIn') { held(origin); check(localRevealCandidate(fs) === record, 'RevealSealChanged'); record.revealed = record.revealed ?? { signature: null, by: 'chain' }; return end('revealed', { code: 'RevealAlreadyIn' }); }
+      // (fix-wide-breaks BREAK-3: the world's runner reveals an expedition itself; once the arrival turn is over a transit
+      //  already gathered, or gone — settled — is a seal the chain has opened: let it go, as above, and say why)
+      if ((e?.code === 'RevealAlreadyGathered' || e?.code === 'RevealTransitMissing') && Number.isInteger(fs.nowBell) && fs.nowBell > record.arriveBell) {
+        held(origin); check(localRevealCandidate(fs) === record, 'RevealSealChanged'); record.revealed = record.revealed ?? { signature: null, by: 'chain' }; return end('blocked', { code: e.code });
+      }
       throw e;
     }
     // (the check was awaited: the page, its identity and the seal are asked again before anything is said to be ready)

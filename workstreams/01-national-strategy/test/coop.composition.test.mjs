@@ -29,8 +29,8 @@ test('what cannot be compared is unknown, never the same', () => {
 });
 
 test('the words: same names the world; different says nothing is sent; unknown never says the same', () => {
-  assert.match(compositionText(compositionOf(season(), cfg), cfg), /同じ世界（シーズン 90・localnet）/);
-  assert.match(compositionText(compositionOf(season({ season: '91' }), cfg), cfg), /別の世界（シーズンが違う：ヘラルドはシーズン 91）。この板から隊商は送らない/);
+  assert.match(compositionText(compositionOf(season(), cfg), cfg), /同じ世界（世界の番号 90・localnet）/);
+  assert.match(compositionText(compositionOf(season({ season: '91' }), cfg), cfg), /別の世界（世界の番号が違う：ヘラルドは世界の番号 91）。この板から隊商は送らない/);
   const u = compositionText(compositionOf(null, cfg), cfg);
   assert.match(u, /確かめられない/);
   assert.doesNotMatch(u, /同じ世界（/);
@@ -64,7 +64,9 @@ test('a different world stops planning and sending from this page, re-read befor
 });
 
 test('the board is the one origin (board.mjs, unchanged here): /coop/*, its page under /ws01/, everything else to its herald, on loopback', () => {
-  assert.match(board, /if \(url\.pathname === '\/coop\/config'\) return send\(res, 200, board\.config\(\)\);/);
+  // (2026-11-18, B13) the /coop/* answers moved into answerCoop, which createServer asks first (the launcher mounts the same)
+  assert.match(board, /if \(url\.pathname === '\/coop\/config'\) return \{ status: 200, body: board\.config\(\) \};/);
+  assert.match(board, /const coop = await answerCoop\(board, req, url\);\n\s+if \(coop\) return send\(res, coop\.status, coop\.body\);/);
   assert.match(board, /if \(url\.pathname\.startsWith\('\/ws01\/repo\/'\)\) return serveStatic\(res, url\.pathname\.slice\('\/ws01\/repo\/'\.length\)\);/);
   assert.match(board, /\/\/ ヘラルドへ転送（ゲームの画面と h\/\*\.json）/);
   assert.match(board, /\.listen\(port, '127\.0\.0\.1'/);

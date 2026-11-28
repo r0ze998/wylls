@@ -10,6 +10,8 @@
 //! | `/h/world/wide` | the manifest: world namespace, snapshot identity, counts | `max-age=5` |
 //! | `/h/world/wide/page?limit=&after=` | one page of recorded Provinces in ring order | `max-age=5` |
 //! | `/h/world/wide/route?at=P,Q;P,Q` | at most four exact Province captures in request order | `no-store` |
+//! | `/h/world/wide/territory` | the captured territory province records' owned tiles (`crate::wide_territory`) | `max-age=5`, ETag, gzip |
+//! | `/h/world/wide/territory/player/{citizen}` | one Citizen's captured territory summary (`crate::wide_territory::player_json`) | `max-age=5`, ETag, gzip |
 //!
 //! **What it is.** The same captured Province accounts `/h/world/ring/{d}`
 //! lists, plus captured experimental wide Province accounts, keyed by
@@ -78,6 +80,13 @@ pub struct WideIndex {
     // Derived from authenticated capture bytes only, not ownership authority.
     inventory: BTreeMap<([u8; 32], u8), BTreeSet<[u8; 32]>>,
     inventory_of: BTreeMap<[u8; 32], ([u8; 32], u8)>,
+    /// Each captured wide Province's keep holder by bell: the public
+    /// per-nation counts of the control fold (`crate::wide_keeps`).
+    keeps: crate::wide_keeps::KeepHolders<WideCoord>,
+    /// The captured territory province records by coordinate
+    /// (`crate::wide_territory`), and a count of their changes.
+    territory: BTreeMap<WideCoord, [u8; 32]>,
+    territory_rev: u64,
     #[cfg(test)]
     inventory_reads: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
@@ -98,6 +107,9 @@ impl WideIndex {
             holdings: BTreeMap::new(),
             inventory: BTreeMap::new(),
             inventory_of: BTreeMap::new(),
+            keeps: Default::default(),
+            territory: BTreeMap::new(),
+            territory_rev: 0,
             #[cfg(test)]
             inventory_reads: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -130,6 +142,16 @@ impl WideIndex {
         self.adapter.world()
     }
 
+    /// The captured territory province records (`crate::wide_territory`).
+    pub fn territory_records(&self) -> impl Iterator<Item = (&WideCoord, &[u8; 32])> {
+        self.territory.iter()
+    }
+
+    /// Moves on every territory record captured, changed or closed.
+    pub fn territory_revision(&self) -> u64 {
+        self.territory_rev
+    }
+
     pub fn epoch(&self) -> u64 {
         self.index.epoch()
     }
@@ -148,6 +170,21 @@ impl WideIndex {
 
     pub fn refused(&self) -> u64 {
         self.refused
+    }
+
+    /// The wide Provinces held per nation at bell `b` (counts only).
+    pub fn keep_counts_at(&self, b: u32) -> [u32; 6] {
+        self.keeps.counts_at(b)
+    }
+
+    /// Forgets keep holders no control bell at or after `next` asks for.
+    pub fn prune_keeps(&mut self, next: u32) {
+        self.keeps.prune(next);
+    }
+
+    /// Keep-holder entries held (bounded-memory checks).
+    pub fn keep_entries(&self) -> usize {
+        self.keeps.entries()
     }
 
     pub fn key(&self, p: i16, q: i16) -> ProvinceKey {
@@ -320,7 +357,7 @@ fn parse_cursor(s: &str) -> Result<Cursor, WideFault> {
     Cursor::from_bytes(&bytes).map_err(|_| WideFault::BadCursor)
 }
 
-fn wide_of(f: &Fold) -> Result<&WideIndex, WideFault> {
+pub(crate) fn wide_of(f: &Fold) -> Result<&WideIndex, WideFault> {
     f.season.as_ref().ok_or(WideFault::NoSeasonYet)?;
     f.wide.as_ref().ok_or(WideFault::NoSeasonYet)
 }
@@ -558,15 +595,29 @@ pub fn route_json(f: &Fold, coords: &[WideCoord]) -> Result<Value, WideFault> {
 fn is_wide(d: &[u8]) -> bool {
     d.get(..8)
         .is_some_and(|m| m == land::province::MAGIC || m == holding::wide_holding::MAGIC)
+        || crate::wide_territory::is_territory(d)
+        || crate::wide_territory::is_territory_player(d)
 }
 
 #[derive(Clone, Copy)]
 enum CapturedWide {
     Province(land::WideProvince),
     Holding(holding::WideHolding),
+    /// A territory province record (`crate::wide_territory`), by its coordinate.
+    Territory(WideCoord),
+    /// A territory player summary (`crate::wide_territory`), by its Citizen:
+    /// stored and served by address, indexed by nothing (no revision moves).
+    TerritoryPlayer,
 }
 fn authenticate(f: &Fold, key: &[u8; 32], d: &[u8]) -> Option<CapturedWide> {
     let world = f.wide.as_ref()?.world();
+    if crate::wide_territory::is_territory(d) {
+        return crate::wide_territory::authenticate(f, key, d).map(CapturedWide::Territory);
+    }
+    if crate::wide_territory::is_territory_player(d) {
+        return crate::wide_territory::authenticate_player(f, key, d)
+            .map(|_| CapturedWide::TerritoryPlayer);
+    }
     if let Ok(p) = land::WideProvince::read(d) {
         return (p.season_id == f.cfg.season_id
             && p.world == world
@@ -593,6 +644,17 @@ pub(crate) fn index_capture(f: &mut Fold, key: &[u8; 32], d: &[u8]) -> bool {
     match captured {
         Some(CapturedWide::Province(p)) => {
             w.provinces.insert(p.coord, *key);
+            // (the keep's holder, read from the Province v2 prefix the wide record carries byte for byte)
+            let rn = frontier_abi::bytes::rd_u32(
+                d,
+                frontier_abi::v2::layout::province::province::RESOLVED_NEXT,
+            )
+            .unwrap_or(0);
+            let holder = frontier_abi::conquest_model::read_keep(d)
+                .ok()
+                .flatten()
+                .map(|k| k.holder);
+            w.keeps.observe(&p.coord, rn, holder);
             w.report_key(
                 ProvinceKey::new(p.world, p.coord),
                 ReportedState::Open,
@@ -612,6 +674,12 @@ pub(crate) fn index_capture(f: &mut Fold, key: &[u8; 32], d: &[u8]) -> bool {
                 );
             }
         }
+        Some(CapturedWide::Territory(coord)) => {
+            // (a territory record moves its own revision only: the province entries, their cursors and the stamp stay)
+            w.territory.insert(coord, *key);
+            w.territory_rev += 1;
+        }
+        Some(CapturedWide::TerritoryPlayer) => {}
         None => w.refused += 1,
     }
     true
@@ -655,6 +723,7 @@ pub(crate) fn capture_post(
             match captured {
                 Some(CapturedWide::Province(p)) => {
                     w.provinces.remove(&p.coord);
+                    w.keeps.remove(&p.coord);
                     w.report_key(
                         ProvinceKey::new(p.world, p.coord),
                         ReportedState::Closed,
@@ -662,6 +731,13 @@ pub(crate) fn capture_post(
                         true,
                     );
                 }
+                Some(CapturedWide::Territory(coord)) => {
+                    if w.territory.get(&coord) == Some(key) {
+                        w.territory.remove(&coord);
+                    }
+                    w.territory_rev += 1;
+                }
+                Some(CapturedWide::TerritoryPlayer) => {}
                 Some(CapturedWide::Holding(h)) => {
                     w.holdings.remove(&(h.coord, h.site));
                     w.remove_inventory(key);

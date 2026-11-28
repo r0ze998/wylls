@@ -22,7 +22,7 @@
 // (controller.mjs). Every number comes from hud/rulebook.mjs.
 import { html, raw } from '../../util.mjs';
 import { L, t, fmtNum } from '../../lang.mjs';
-import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount } from '../fi18n.mjs';
+import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, unitCount, departRefusedReason } from '../fi18n.mjs';
 import { UNIT_ORDER, SCOUT, SETTLER, buildItemOf } from '../fland.mjs';
 import { RULES, DEPART_STAMINA } from '../fmarch.mjs';
 import { MAX_PATH_STEPS } from '../seal.mjs';
@@ -31,7 +31,7 @@ import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { holdingName } from '../people/ui.mjs';
 import { holdingModel, provisionalNote } from '../screens/holding.mjs';
 import { hostState, hostRows } from '../screens/host.mjs';
-import { musterIdleCode, allFormedText, allFormedShort, musterRuleText, formingHosts, stoodHosts } from './firststeps.mjs';
+import { musterIdleCode, allFormedText, allFormedShort, musterRuleText, formingHosts, stoodHosts, marchClosedReasonText } from './firststeps.mjs';
 import { directionOf } from '../screens/explore.mjs';
 import { ring } from '../screens/parts.mjs';
 import { icon, RESOURCE_ICON } from './icons.mjs';
@@ -39,17 +39,19 @@ import { tileName, provinceName } from './place.mjs';
 import { grownSince, trainCost, maxTrain, shortOf, HOST_TROOPS, WORKED_RADIUS, UNIT_STATS } from './rulebook.mjs';
 import { costChips, costWords, shortWords, took, unitGood, unitStrength, whyText, exploreResultTurn, exploreResultLine } from './orderparts.mjs';
 import * as proto from './proto.mjs';
-import { handNote } from '../fdelegation.mjs';
+import { delegationOf, handNote } from '../fdelegation.mjs';
 import { previewOf } from '../proto/hand-model.mjs';
 import { conquestOn, noContestableKeep, renderKeepsPop, waitOf, holdTurns } from './keephand.mjs';
 import { EXPEDITION_POP, inspectionVersion } from '../fexpedition.mjs';
 import { originalReturnModel } from '../fexpedition-return.mjs';
-import { OUTBOUND_POP, outboundSketch, outboundArrivalCandidate } from '../fexpedition-compose.mjs';
+import { OUTBOUND_POP, outboundReadyOnce, outboundSketch, outboundArrivalCandidate, outboundRouteRefusal, outboundEndpointOpen } from '../fexpedition-compose.mjs';
 import { localDepartOf, localDepartSpent } from '../flocalplay-depart.mjs';
+import { devnetDepartOf } from '../fdevnet-depart.mjs';
 import { localRevealOf, localRevealCandidate } from '../flocalplay-reveal.mjs';
 import { localReturnOf, localReturnSpent } from '../flocalplay-return.mjs';
 import { localConquestShown, localConquestSpent, localConquestReadFor, localConquestOrderFor, localConquestCityFor } from '../flocalplay-conquest.mjs';
 import { hostStepInFlight } from '../flocalplay-hoststep.mjs';
+import { provinceLag, PENDING_LAG_TURNS } from '../flocalplay-pending.mjs';
 import { SETTLE_CODES } from '../flocalplay-pending.mjs';
 import { localOrderRoute } from '../flocalplay-act.mjs';
 
@@ -82,8 +84,21 @@ import { returnCard } from './returncard.mjs';
 //  after it is pressed. Nothing local play can send changes; an ordinary session is as before.)
 const localRefuses = (FS, name) => !!FS?.localPlay && localOrderRoute({ localPlay: FS.localPlay, name, v: {}, signer: undefined, requester: null }) === 'refuse';
 const localReadOnlyText = () => L`ローカルプレイでは、まだ命令を送れません（読み取りのみ）。`;
+/** The bar's line for the orders local play refuses, named by their buttons' words (B6): 「進軍」・「解散」 / March, Dissolve. */
+export const localReadOnlyNamed = words => L`ローカルプレイでは、${words.map(w => L`「${w}」`).join(L`・`)}はまだ送れません（読み取りのみ）。`;
 // (round 26: a march — the bar's March, its return home, a march on a keep — is sent in local play only while the march's
 //  own answer is open (controller.mjs sendTheMarch: FS.localMarch.open), and refused with the same sentence otherwise)
+/**
+ * (fix-loop5, L5-8) Why the march buttons of this host are closed, by the march lane's own reason (LocalMarchGate: the
+ * page's test key or connection could not be confirmed this moment; LocalMarchHeld: a march of it awaits its result…).
+ * loop-play5 read 「「進軍」・「砦へ進軍」・「解散」はまだ送れません（読み取りのみ）」 in a --wide world whose march lane is
+ * open — a passing closed answer worded as if local play never marched. Null when open.
+ */
+const localMarchWhy = (FS, r = null) => {
+  if (!localMarchClosed(FS, r)) return null;
+  const a = r && typeof FS.localMarchFor === 'function' ? FS.localMarchFor(r.holding ?? null, r.id ?? null) : FS.localMarch;
+  return marchClosedReasonText(a?.reason);
+};
 const localMarchClosed = (FS, r = null) => {
   if (!FS?.localPlay) return false;
   // (round 27: for the host shown — its own village and its own held march — as its send would find it once composed)
@@ -182,7 +197,7 @@ function hostModel(FS, sub) {
   const st = hostState(r, bellOf(FS));
   const where = r.home ? L`${holdingName(h)}にいます` : L`${tileName(FS, r.p, r.q, r.tile)}（${provinceName(FS, r.p, r.q)}）にいます`;
   const buttons = [
-    { id: 'march', icon: 'march', word: MARCH_WORD(), act: 'hand-march', data: { host: r.id }, figure: L`体力 ${fmtNum(r.stamina)}/${fmtNum(RULES.STAMINA_CAP)}`, pressed: armed, why: mLocal ? localReadOnlyText() : mc.ok ? null : mc.text,
+    { id: 'march', icon: 'march', word: MARCH_WORD(), act: 'hand-march', data: { host: r.id }, figure: L`体力 ${fmtNum(r.stamina)}/${fmtNum(RULES.STAMINA_CAP)}`, pressed: armed, why: mLocal ? localMarchWhy(FS, r) : mc.ok ? null : mc.text,
       hint: L`行き先のマスを押します。体力を ${fmtNum(DEPART_STAMINA)} 使い、着くのは 2 ターン先からです` },
     // a conquest season: the keeps this host can reach, as a list (hud/keephand.mjs). A host that cannot depart yet may still
     // open it: the list then says from which turn it can go (never a dead end)
@@ -190,10 +205,10 @@ function hostModel(FS, sub) {
     ...(conquestOn(FS) && !noContestableKeep(FS) && r.unit !== SCOUT && r.unit !== SETTLER ? [{ id: 'keeps', icon: 'flag', word: L`砦へ進軍`, act: 'hand-pop', data: { pop: 'keeps' }, figure: L`${fmtNum(holdTurns(FS))} ターンで奪取`, pressed: pop === 'keeps',
       // (round 28: a march on a keep is composed from the host's own village too — controller.mjs cq-march —, so this
       //  button asks the same per-host answer as March and Return)
-      why: r.inTransit ? mc.text : mLocal ? localReadOnlyText() : null, tone: waitOf(FS, r) ? 'warn' : '', hint: L`この軍勢が届く他国の砦を一覧にします。行を選ぶと、その砦への命令の紙が開きます` }] : []),
+      why: r.inTransit ? mc.text : mLocal ? localMarchWhy(FS, r) : null, tone: waitOf(FS, r) ? 'warn' : '', hint: L`この軍勢が届く他国の砦を一覧にします。行を選ぶと、その砦への命令の紙が開きます` }] : []),
     ...(ex ? [{ id: 'explore', icon: 'scout', word: L`探索`, act: 'hand-pop', data: { pop: 'explore' }, figure: ex.ok ? L`${fmtNum(ex.targets.length)} マス` : '', pressed: pop === 'explore', why: eLocal ? localReadOnlyText() : ex.ok ? null : ex.text,
       hint: L`となりのマスを 2 つまで調べます` }] : []),
-    { id: 'return', icon: 'home', word: L`村へ戻す`, act: 'hand-return', data: { host: r.id }, figure: r.home ? '' : L`${fmtNum(away ?? 0)} マス先`, why: r.home ? whyText('AtHome') : mLocal ? localReadOnlyText() : mc.ok ? null : mc.text,
+    { id: 'return', icon: 'home', word: L`村へ戻す`, act: 'hand-return', data: { host: r.id }, figure: r.home ? '' : L`${fmtNum(away ?? 0)} マス先`, why: r.home ? whyText('AtHome') : mLocal ? localMarchWhy(FS, r) : mc.ok ? null : mc.text,
       hint: L`村への進軍です（体力 ${fmtNum(DEPART_STAMINA)}）。封をする前に確かめます` },
     { id: 'dissolve', icon: 'disband', word: L`解散`, act: 'hand-pop', data: { pop: 'dissolve' }, figure: L`控えへ ${fmtNum(r.troops)}`, pressed: pop === 'dissolve', why: dLocal ? localReadOnlyText() : dc.ok ? null : dc.text, quiet: true,
       hint: L`このターンの決着のあと、兵は村の控えに戻ります` },
@@ -206,7 +221,7 @@ function hostModel(FS, sub) {
   if (!FS.sample && !FS.proto && inspectionVersion(FS.season?.programVersion)) buttons.push({
     id: EXPEDITION_POP, icon: 'search', word: L`遠征を確認`, act: 'hand-pop', data: { pop: EXPEDITION_POP },
     figure: L`読み取り専用`, pressed: pop === EXPEDITION_POP, quiet: true,
-    hint: L`この軍勢を P,Q で確認します。移動や命令は行いません。`,
+    hint: L`入力した州（P, Q）でこの軍勢を確認します。移動や命令は行いません。`,
   });
   if (!FS.sample && !FS.proto && inspectionVersion(FS.season?.programVersion)) buttons.push({
     id: OUTBOUND_POP, icon: 'march', word: L`境界への道を準備`, act: 'hand-pop', data: { pop: OUTBOUND_POP },
@@ -232,9 +247,13 @@ function hostModel(FS, sub) {
   const note0 = shared && !toCard && !(mc.code === 'Forming' && shared === mc.text) ? shared : null;
   // (round 27: local play's refusal is said in full on the bar's own line, which wraps — inside a button it was clipped to
   //  two short lines, "In local play, this order cannot be sent yet (rea…" in a live world; the refused buttons stay refused)
-  const lro = localReadOnlyText(), localSaid = buttons.some(b => b.why === lro);
-  if (localSaid) for (const b of buttons) if (b.why === lro) b.said = true;
-  const note = localSaid && note0 !== lro ? (note0 ? `${note0} ${lro}` : lro) : note0;
+  // (the loop-play report B6: the bar's line said "this order cannot be sent yet" with nothing saying WHICH — it stood
+  //  under a host whose March and March on a keep were sent normally, raised by Dissolve alone. The line names the
+  //  refused orders by their buttons' own words; each refused button keeps the plain sentence as its title)
+  const lro = localReadOnlyText(), localOff = buttons.filter(b => b.why === lro), localSaid = localOff.length > 0;
+  for (const b of localOff) b.said = true;
+  const lroNamed = localSaid ? localReadOnlyNamed(localOff.map(b => b.word)) : null;
+  const note = localSaid ? (note0 && note0 !== lro ? `${note0} ${lroNamed}` : lroNamed) : note0;
   return { kind: 'host', key: `h:${r.id}`, name, label: L`${name}の行動`, unit: r.unit, faction, sub: st.text, tone: st.tone, where, note, noteTone: note ? 'why' : null,
     chips: sub.hosts.length > 1 ? sub.hosts.filter(x => x.id !== r.id).map(x => hostChip(FS, x)) : [], villageHere: r.home ? holdingName(h) : null,
     buttons, host: r, march: mc, explore: ex, dissolve: dLocal ? { ok: false, text: localReadOnlyText() } : dc, armed, away, stamina: r.stamina };
@@ -253,7 +272,8 @@ export function handModel(FS) {
   model.subject = sub;
   model.pop = popOf(FS, sub);
   // the owner's agent holds the key (fdelegation.mjs): nothing on this bar can be sent from this device; say so first
-  if (FS.delegation && FS.sessionProblem === 'SessionMismatch') { model.note = handNote(FS.delegation); model.noteTone = 'agent'; }
+  // (Q16-3: or another key — ③'s courier, another app or device —, known on a device with no stored key too)
+  { const held = (!FS.session || FS.sessionProblem === 'SessionMismatch') ? delegationOf(FS) : null; if (held) { model.note = handNote(held, { review: FS.keyReview === held.agentKey, kept: !!held.foreign && FS.keyKept === held.agentKey }); model.noteTone = 'agent'; } }
   // (the prototype rule "banners": what to press while the guide's march is armed on the board with no card open)
   if (FS.proto && !model.note) { const n = proto.armedNote(FS, model); if (n) { model.note = n; model.noteTone = 'proto'; } }
   for (const b of model.buttons) if (b.act === 'hand-pop' && b.data.pop === model.pop) b.pressed = true;
@@ -345,7 +365,7 @@ const countRow = (act, n, { min = 100, max = 0, presets = [], label }) => html`<
   <button type="button" class="step-btn" data-act="${act}" data-n="${Math.max(min, n - 100)}" aria-label="${L`100 減らす`}" ${raw(n <= min ? 'disabled' : '')}>${icon('minus')}</button>
   <output class="pop-n num">${fmtNum(n)}</output>
   <button type="button" class="step-btn" data-act="${act}" data-n="${Math.min(max, n + 100)}" aria-label="${L`100 増やす`}" ${raw(n >= max ? 'disabled' : '')}>${icon('plus')}</button>
-  <span class="pop-presets">${presets.filter(p => p.n >= min && p.n <= max).map(p => html`<button type="button" class="btn small" data-act="${act}" data-n="${p.n}" aria-pressed="${p.n === n ? 'true' : 'false'}">${p.text}</button>`)}</span></div>`;
+  <span class="pop-presets">${presets.filter(p => p.n >= min && p.n <= max).map(p => html`<button type="button" class="btn small" data-act="${act}" data-n="${p.n}"${p.all ? html` data-all="1"` : ''} aria-pressed="${(p.all ? p.pressed : p.n === n) ? 'true' : 'false'}">${p.text}</button>`)}</span></div>`;
 
 /** The draft of a training order: `{unit, n, max, cost, short}` (the kind chosen, the count within what the stores pay for). */
 export function trainDraft(FS, model) {
@@ -383,8 +403,11 @@ export function musterDraft(FS, model) {
   const res = model.reserve;
   const pick = res.find(r => r.unit === FS.hand?.unit) ?? res[0] ?? null;
   const max = pick ? Math.min(HOST_TROOPS.max, pick.troops) : 0;
-  const troops = Math.max(HOST_TROOPS.min, Math.min(max, int(FS.hand?.troops) ? FS.hand.troops : max));
-  return { unit: pick?.unit ?? null, troops, max, tile: int(FS.hand?.tile) ? FS.hand.tile : null };
+  // (fix-loop9, LP9-5: 「全部」 is ALL of the reserve when the order goes, not the number it was when the card was drawn —
+  //  at ×60 a training batch lands after the card is drawn: the bar said 「最大 500人」 and the muster sent 400)
+  const all = FS.hand?.troopsAll === true || !int(FS.hand?.troops);
+  const troops = Math.max(HOST_TROOPS.min, Math.min(max, all ? max : FS.hand.troops));
+  return { unit: pick?.unit ?? null, troops, max, all, tile: int(FS.hand?.tile) ? FS.hand.tile : null };
 }
 
 /** Where the new host of the open card would stand, as the prototype's preview is asked (proto/orders.mjs): `{p, q, tile, troops}`, or null for none or for Scouts. */
@@ -411,14 +434,18 @@ function musterPop(FS, model) {
   const go = waiting
     ? html`<button type="button" class="btn primary pop-go" aria-disabled="true">${icon('ranks')}${L`送信待ち`}</button><button type="button" class="btn pop-quiet" data-act="muster-wait-cancel">${L`送信待ちを取り消す`}</button>`
     : html`<button type="button" class="btn primary pop-go" data-act="${local ? 'muster-send-wait' : 'muster'}" data-unit="${d.unit ?? 0}" data-troops="${d.troops}" data-tile="${d.tile ?? h.tile}" ${raw(why && !waitable ? 'aria-disabled="true"' : '')}>${icon('ranks')}${who ? L`${who} をここに集める` : L`ここに集める`}</button>`;
-  const line = waiting ? L`送信待ち：州のターンの決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(FS.musterWait.untilBell)} まで）。兵種・兵数・場所が変わったら、送らずに取り消します。`
-    : waitable ? L`${why} 押すと、整い次第この編成を1回だけ送ります（兵種・兵数・場所が変わったら送らずに取り消します）。` : null;
+  // (loop-play4 B-2, local play only: the province turns behind is the world's keeper under the machine's load — said, so
+  //  that a refusal for minutes is not a mystery; the waiting send keeps waiting by itself until it catches up)
+  const lag = local ? provinceLag(FS.provinces?.get(`${h.p},${h.q}`)?.province, FS.nowBell) : null;
+  const loadNote = Number.isInteger(lag) && lag >= PENDING_LAG_TURNS && blocks.includes('NotResident') ? L`この州の決着が ${fmtNum(lag)} ターン遅れています。このマシンの負荷が高く、世界の進行が追いついていないためです。` : '';
+  const line = waiting ? L`送信待ち：州のターンの決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(FS.musterWait.untilBell)} まで）。兵種・兵数・場所が変わったら、送らずに取り消します。` + (loadNote ? ' ' + loadNote + ' ' + L`決着が追いつくまで、送信待ちは自動で延ばします。` : '')
+    : waitable ? (loadNote ? loadNote + ' ' : '') + L`${why} 押すと、整い次第この編成を1回だけ送ります（兵種・兵数・場所が変わったら送らずに取り消します）。` : null;
   // (a low card: the board above it is where the tile is chosen)
   return html`${popHead(L`編成`, html`${icon('pin')}${L`集める場所：`}<strong>${at}</strong>`)}
     <div class="pop-foot pop-muster">
       <div class="unit-toks unit-toks-row" role="group" aria-label="${L`兵種`}">${model.reserve.map(r => html`<button type="button" class="unit-tok unit-tok-small${r.troops < HOST_TROOPS.min ? ' short' : ''}" data-act="hand-unit" data-unit="${r.unit}" aria-pressed="${r.unit === d.unit ? 'true' : 'false'}">
         ${unitPic(f, r.unit, 30)}<strong class="unit-tok-name">${UNITS[UNIT_ORDER[r.unit]]}</strong><span class="unit-tok-str num">${fmtNum(r.troops)}</span></button>`)}</div>
-      ${d.unit === null ? '' : countRow('hand-troops', d.troops, { min: HOST_TROOPS.min, max: d.max, presets: [{ n: d.max, text: L`全部` }], label: L`兵数` })}
+      ${d.unit === null ? '' : countRow('hand-troops', d.troops, { min: HOST_TROOPS.min, max: d.max, presets: [{ n: d.max, text: L`全部`, all: true, pressed: d.all }], label: L`兵数` })}
       ${go}
     </div>
     <p class="pop-line${why || line ? ' pop-why' : ' pop-rule'}">${line ?? why ?? musterRuleText()}</p>
@@ -513,23 +540,69 @@ export function renderPop(FS, model) {
  */
 function outboundLocalDepart(FS, ready) {
   if (!FS.localPlay) return '';
-  const d = localDepartOf(FS), sig = d.signature ? `${d.signature.slice(0, 8)}…${d.signature.slice(-6)}` : '';
+  const d0 = localDepartOf(FS);
+  // (fix-loop16, LP16-6: a departure that was CONFIRMED belongs to the host that left. On the card of another host — the
+  //  next expedition — its line 「出発が確定しました（ターン N に到着予定…）」 stood for hundreds of turns, as if it were this
+  //  draft's. A run in flight or not settled is still shown whatever the host: its signature is the way to ask about it)
+  const src = FS.expeditionCompose?.source?.host ?? null;
+  const d = d0.status === 'confirmed' && typeof d0.host === 'string' && typeof src === 'string' && d0.host !== src ? { ...d0, status: 'idle' } : d0;
+  const sig = d.signature ? `${d.signature.slice(0, 8)}…${d.signature.slice(-6)}` : '';
   const step = { sealing: L`封をしています…`, preparing: L`出発の取引を用意しています…`, signing: L`このページのテスト用ウォレットで署名しています…`, submitting: L`送信して結果を待っています…` }[d.status];
   const line = step ? html`<p class="pop-line local-depart-step" role="status">${step}</p>`
     : d.status === 'confirmed' ? html`<p class="pop-line local-depart-done" role="status">${L`出発が確定しました（ターン ${d.arriveBell} に到着予定・移動枠 ${d.transitSlot}）。署名 ${sig}`}</p>`
     : d.status === 'submitted' ? html`<p class="pop-line local-depart-sent" role="status">${L`送信しました。確定はまだ確認できていません。署名 ${sig}`}${d.error ? html` <span>${L`（照合できませんでした：${d.error}）`}</span>` : ''}</p>`
-    : d.status === 'failed' ? html`<p class="pop-line local-depart-failed" role="alert">${L`出発は失敗しました（理由 ${d.code ?? '?'}）。軍勢は出発していません。署名 ${sig}`}</p>`
+    : d.status === 'failed' ? html`<p class="pop-line local-depart-failed" role="alert">${d.chain === 'rejected' ? L`出発は送る前の確かめで断られました（チェーンには届いていません）：${departRefusedReason(d)}。軍勢は出発していません（村にいます）。進軍の一覧にも出しません。署名 ${sig}` : L`出発はチェーンで断られました：${departRefusedReason(d)}。軍勢は出発していません（村にいます）。進軍の一覧にも出しません。署名 ${sig}`}</p>`
+    : d.status === 'expired' ? html`<p class="pop-line local-depart-expired" role="alert">${L`出発の取引は期限が切れました（記録されないままで、これから記録されることはありません）。軍勢は出発していません（村にいます）。進軍の一覧にも出しません。署名 ${sig}`}</p>`
     : d.status === 'unknown' ? html`<p class="pop-line local-depart-unknown" role="alert">${L`結果を確認できませんでした。出発したかどうかは不明です。もう一度送らずに、結果を照合してください。署名 ${sig}`}${d.error ? html` <span>${L`（照合できませんでした：${d.error}）`}</span>` : ''}</p>`
     : d.status === 'error' ? html`<p class="pop-line local-depart-error" role="alert">${L`出発できませんでした（${d.error ?? '?'}）。${d.sent ? '' : L`何も送っていません。`}`}</p>` : '';
+  // (fix-loop8, LP8-1: the page's own retry after a run ended unsent because the clock moved — controller sendLocalPlayDeparture)
+  const retry = FS.departRetry ? html`<p class="pop-line local-depart-retry" role="status">${L`出発の途中で世界の時計が進みました（何も送っていません）。条件を読み直して、もう一度送ります（${FS.departRetry.n} / ${FS.departRetry.of} 回目）…`}</p>` : '';
   const settle = d.status === 'unknown' || d.status === 'submitted';
   // (a departure was already sent on this observation of the conditions: it is used up until they are read again)
   const spent = localDepartSpent(FS);
   if (spent) ready = false;
   return html`<div class="outbound-local-depart"><p class="pop-line">${L`ローカルプレイ：この軍勢を、このページのテスト用ウォレットの署名で出発させます（このマシンの試験用の世界だけ）。封の中身はこのページのメモリにだけ残り、再読み込みすると失われます。`}</p>
-    ${line}
+    ${retry || line}
     <div class="pop-foot">${settle ? html`<button type="button" class="btn small" data-act="outbound-local-reconcile" ${raw(d.busy ? 'aria-disabled="true"' : '')}>${L`結果を照合する`}</button>`
-      : html`<button type="button" class="btn primary" data-act="outbound-local-depart" ${raw(d.busy || !ready ? 'aria-disabled="true"' : '')}>${d.busy ? L`出発を送っています…` : L`出発する（ローカルプレイ）`}</button>`}
-      ${!ready && !d.busy && !settle ? html`<span>${spent ? L`この確認結果ではすでに出発を送りました。もう一度出発するには「出発条件を確認」で最新の状態を読み直してください。` : L`先に「出発条件を確認」で条件を満たしてください。`}</span>` : ''}</div></div>`;
+      : html`<button type="button" class="btn primary" data-act="outbound-local-depart" ${raw(d.busy || FS.departRetry || !ready ? 'aria-disabled="true"' : '')}>${d.busy || FS.departRetry ? L`出発を送っています…` : L`出発する（ローカルプレイ）`}</button>`}
+      ${!ready && !d.busy && !FS.departRetry && !settle ? html`<span>${spent ? L`この確認結果ではすでに出発を送りました。もう一度出発するには「出発条件を確認」で最新の状態を読み直してください。` : L`先に「出発条件を確認」で条件を満たしてください。`}</span>` : ''}</div></div>`;
+}
+
+/**
+ * Devnet play only (FS.devnetPlay on a wide devnet season, never local play; fdevnet-depart.mjs): the boundary card's
+ * departure signed by the player's connected wallet. Two presses: 「送る内容を確認」 seals and shows the transaction
+ * (who pays, the fee, the tip and bond escrowed, the total, the arrival turn, the destination); 「ウォレットで署名して送る」
+ * has the wallet sign exactly that and sends it once. An unknown outcome is said as unknown, with the status look-up.
+ */
+function outboundDevnetDepart(FS, ready) {
+  if (FS.localPlay || !FS.devnetPlay || !FS.devnetWide) return '';
+  const d = devnetDepartOf(FS), sig = d.signature ? `${d.signature.slice(0, 8)}…${d.signature.slice(-6)}` : '', p = d.preview;
+  const step = { sealing: L`封をしています…`, preparing: L`送る取引を組み立てています…`, signing: L`ウォレットで署名しています…`, submitting: L`送信して結果を待っています…` }[d.status];
+  const line = step ? html`<p class="pop-line devnet-depart-step" role="status">${step}</p>`
+    : d.status === 'confirmed' ? html`<p class="pop-line devnet-depart-done" role="status">${L`出発が確定しました（ターン ${d.arriveBell} に到着予定・移動枠 ${d.transitSlot}）。署名 ${sig}`}</p>
+        <p class="pop-line devnet-depart-keeper">${L`このあとの手順（公開ラウンドでの封の開封・到着先の解決・集結・結果の受け取り）は keeper A が行います。封の中身はこのブラウザに暗号化して保管しています。`}</p>`
+    : d.status === 'submitted' ? html`<p class="pop-line devnet-depart-sent" role="status">${L`送信しました。確定はまだ確認できていません。署名 ${sig}`}${d.error ? html` <span>${L`（照合できませんでした：${d.error}）`}</span>` : ''}</p>`
+    : d.status === 'failed' ? html`<p class="pop-line devnet-depart-failed" role="alert">${L`出発は失敗しました（理由 ${d.code ?? '?'}）。軍勢は出発していません。署名 ${sig}`}</p>`
+    : d.status === 'unknown' ? html`<p class="pop-line devnet-depart-unknown" role="alert">${L`結果を確認できませんでした。出発したかどうかは不明です。もう一度送らずに、結果を照合してください。署名 ${sig}`}${d.error ? html` <span>${L`（照合できませんでした：${d.error}）`}</span>` : ''}</p>`
+    : d.status === 'error' ? html`<p class="pop-line devnet-depart-error" role="alert">${L`出発できませんでした（${d.error ?? '?'}）。${d.sent ? '' : L`何も送っていません。`}`}</p>` : '';
+  const preview = p && ['preview', 'signing', 'submitting', 'submitted', 'unknown', 'confirmed', 'failed'].includes(d.status) ? html`<div class="devnet-depart-preview" role="status">
+    <p class="pop-line">${L`送る取引：境界への出発（ExpeditionDepart）・署名者はこのウォレットだけ`}</p>
+    <p class="pop-line">${L`支払うウォレット`}: <span style="overflow-wrap:anywhere">${p.payer}</span></p>
+    <p class="pop-line">${L`手数料 ${p.fee} lamports・チップ ${p.tip}・行軍料 ${p.marchFee}・封の保証金 ${p.sealBond}（チップ以下は村に預けられます）`}</p>
+    <p class="pop-line">${L`行軍記録の賃料 ${p.transitRent} lamports（このウォレットから、行軍記録が預かります）`}</p>
+    <p class="pop-line">${L`最大の支払い ${p.total} lamports`}</p>
+    <p class="pop-line">${L`到着ターン ${p.arriveBell}・行き先 ${p.destination ? `${p.destination.p},${p.destination.q}` : '?'}・アカウント ${p.accounts}`}</p>
+    <p class="pop-line" style="overflow-wrap:anywhere">${L`取引の要約`}: ${p.digest}</p></div>` : '';
+  const settle = d.status === 'unknown' || d.status === 'submitted', off = d.busy ? 'aria-disabled="true"' : '';
+  const foot = settle ? html`<button type="button" class="btn small" data-act="outbound-devnet-reconcile" ${raw(off)}>${L`状況を確かめる`}</button>`
+    : d.status === 'preview' ? html`<button type="button" class="btn primary" data-act="outbound-devnet-send" ${raw(off)}>${L`ウォレットで署名して送る`}</button>
+        <button type="button" class="btn small" data-act="outbound-devnet-clear" ${raw(off)}>${L`やめる`}</button>`
+    : ['confirmed', 'failed', 'error'].includes(d.status) ? html`<button type="button" class="btn small" data-act="outbound-devnet-clear" ${raw(off)}>${L`閉じる`}</button>`
+    : html`<button type="button" class="btn primary" data-act="outbound-devnet-preview" ${raw(d.busy || !ready ? 'aria-disabled="true"' : '')}>${d.busy ? L`用意しています…` : L`送る内容を確認`}</button>
+        ${!ready && !d.busy ? html`<span>${L`先に「地形・時間を確認」で道と到着ターンを確かめてください。`}</span>` : ''}`;
+  return html`<div class="outbound-devnet-depart"><p class="pop-line">${L`devnet：この軍勢を、接続中のウォレットの署名で境界の外へ出発させます。手数料・チップ・保証金はこのウォレットが払います。`}</p>
+    ${preview}${line}
+    <div class="pop-foot">${foot}</div></div>`;
 }
 
 /**
@@ -543,12 +616,14 @@ function outboundLocalDepart(FS, ready) {
 export function localRevealStrip(FS) {
   if (!FS.localPlay) return '';
   const r = localRevealOf(FS), seal = localRevealCandidate(FS);
-  if (r.status === 'idle' && !seal) return '';
+  // (fix-wide-breaks BREAK-3: with no seal left to open — the chain showed it opened, flocalplay-expedition.mjs — a
+  //  finished check's line goes too; an outcome not yet known, or a run in flight, still stands)
+  if (!seal && !r.busy && !['unknown', 'submitted', 'revealed', 'failed'].includes(r.status)) return '';
   const sig = r.signature ? `${r.signature.slice(0, 8)}…${r.signature.slice(-6)}` : '';
   const turn = r.arriveBell ?? seal?.arriveBell ?? '?';
   const why = {
     RevealWindowClosed: L`封を開ける期間が終わっています。`, RevealArchived: L`この到着ターンの記録はすでに片付けられています。`, RevealLatchClosed: L`到着先はこのターンの受付をすでに締め切っています。`,
-    RevealSeasonNotRunning: L`シーズンが進行中ではありません。`, RevealSeasonEnded: L`シーズンが終わっており、この到着は受け付けられません。`,
+    RevealSeasonNotRunning: L`この世界は進行中ではありません。`, RevealSeasonEnded: L`この世界の受付が終わっており、この到着は受け付けられません。`,
     RevealAdmissionContested: L`到着先の枠がほかの軍勢と競合しています。このページでは順位を判定しないため、送りません。`,
     RevealAdmissionMismatch: L`到着先にこの軍勢の名前の記録がありますが、この封のものとは一致しません。`,
     RevealDestinationNotOpen: L`到着先の州がまだ開かれていません。`, RevealDestinationNotReady: L`到着先の州の準備がまだ終わっていません。`,
@@ -584,12 +659,40 @@ export function localRevealStrip(FS) {
  */
 function outboundArrivalPick(pick, entered) {
   if (!pick) return '';
-  if (entered === pick.arriveBell) return html`<p class="pop-line outbound-arrival-set">${L`到着ターンの候補はターン ${pick.arriveBell}（観測した範囲で最も早い候補）です。詳細で変更できます。`}</p>`;
-  return html`<div class="pop-foot outbound-arrival-pick"><button type="button" class="btn small" data-act="outbound-arrival-earliest">${L`最も早い候補（ターン ${pick.arriveBell}）を使う`}</button>
-    <span>${entered ? L`いまの候補：ターン ${entered}` : L`到着ターンの候補は未入力です`}</span></div>`;
+  // (fix-loop6, LP6-1: on a fast clock the offer is the earliest turn plus the turns the send itself takes —
+  //  fexpedition-compose arrivalHeadroom — and an entered turn still inside the observed range is kept, not re-offered)
+  const n = /^(0|[1-9][0-9]{0,9})$/.test(entered) ? Number(entered) : null;
+  // (an entered turn with any room past the earliest stays — the offer moves with the clock and the measured rate, the field need not)
+  const inside = n !== null && n > pick.min && n <= pick.max;
+  if (entered === pick.arriveBell || (inside && (pick.headroom ?? 0) > 0)) return html`<p class="pop-line outbound-arrival-set">${pick.headroom
+    ? L`到着ターンの候補はターン ${entered} です（最も早いターン ${pick.min} に、送るまでに時計が進む分の余裕を足しています）。詳細で変更できます。`
+    : L`到着ターンの候補はターン ${pick.arriveBell}（観測した範囲で最も早い候補）です。詳細で変更できます。`}</p>`;
+  return html`<div class="pop-foot outbound-arrival-pick"><button type="button" class="btn small" data-act="outbound-arrival-earliest">${pick.headroom
+      ? L`間に合う候補（ターン ${pick.arriveBell}）を使う` : L`最も早い候補（ターン ${pick.arriveBell}）を使う`}</button>
+    <span>${entered ? L`いまの候補：ターン ${entered}` : L`到着ターンの候補は未入力です`}</span></div>
+    ${pick.headroom ? html`<p class="pop-line outbound-arrival-why">${L`最も早いターン ${pick.min} は、確認して送るあいだに世界の時計が進むと断られます。${pick.headroom} ターンの余裕を足した候補です。`}</p>` : ''}`;
 }
 
-function outboundRouteReport(check, pick = null, entered = '') {
+/**
+ * (fix-loop7, LP7-3) Why the road cannot be marched, and at which step: 「山や水のマスには進めません」 with 「5 歩め（北西）
+ * のマスです」. Said from the read, and kept (fexpedition-compose outboundRouteRefusal) until the road changes — a clock poll
+ * no longer takes it away. `still`: shown from that memory, after the read itself was dropped by the clock.
+ */
+const ROUTE_WHY = { RouteImpassable: () => L`山や水のマスには進めません`, RoutePalisade: () => L`道の途中の柵を通れません。`, RouteLandMissing: () => L`道の途中に、まだ読み取れていない州があります。` };
+function outboundRefusalLine(m, { still = false, steps = null } = {}) {
+  if (!m || !ROUTE_WHY[m.code]) return '';
+  const at = Number.isInteger(m.stepIndex) ? (Number.isInteger(m.direction) && DIR_TEXT[m.direction]
+    ? L`${m.stepIndex + 1} 歩め（${DIR_TEXT[m.direction]()}）のマスで止まります。` : L`${m.stepIndex + 1} 歩めのマスで止まります。`) : '';
+  // (verify-pr137: 「一歩戻す」 takes away the LAST step; a road stopped at an earlier step needs as many presses as the steps
+  //  from the stopping one to the end — 「その一歩を「一歩戻す」で消して」 read as one press for a road stopped at step 1 of 4)
+  const undos = Number.isInteger(m.stepIndex) && Number.isInteger(steps) && steps > m.stepIndex ? steps - m.stepIndex : 1;
+  const fix = m.code === 'RouteLandMissing' ? L`「地形・時間を確認」をもう一度押すと読み直します。`
+    : undos > 1 ? L`「一歩戻す」を ${undos} 回押して ${m.stepIndex + 1} 歩めまで消し、別の方向に変えると、もう一度確認できます。`
+      : L`その一歩を「一歩戻す」で消して別の方向に変えると、もう一度確認できます。`;
+  return html`<div class="outbound-route-refusal" role="status"><p class="pop-line pop-why">${ROUTE_WHY[m.code]()}</p>${at ? html`<p class="pop-line pop-why outbound-refusal-step">${at}</p>` : ''}<p class="pop-line">${fix}</p>${still ? html`<p class="pop-line outbound-refusal-kept">${L`この道を読み取った結果です。道を変えるまで出ています。`}</p>` : ''}</div>`;
+}
+
+function outboundRouteReport(check, pick = null, entered = '', directions = []) {
   if (!check) return '';
   if (check.status === 'loading') return html`<p class="pop-line" role="status">${L`道の州の記録を読み込んでいます…`}</p>`;
   if (check.status === 'error') return html`<p class="pop-line pop-why" role="status">${L`道の記録を読めませんでした。もう一度確認してください。`} (${check.code})</p>`;
@@ -599,17 +702,24 @@ function outboundRouteReport(check, pick = null, entered = '') {
     : r.code === 'RoutePalisade' ? L`道の途中の柵を通れません。`
     : r.code === 'ArrivalRequired' ? L`詳細で到着ターンの候補を入力し、もう一度確認してください。`
     : ['ArrivalTooEarly', 'ArrivalTooLate', 'ArrivalAfterSeason', 'ArrivalWindowEmpty'].includes(r.code) ? L`到着ターンの候補が、記録から計算した範囲に入りません。`
+    // (fix-loop8, LP8-8: said as the card's own line for that draft error says it, not as 「経路を計算できません」)
+    : r.code === 'WideDestinationRequired' ? L`終点はまだリング 128 の内側です。境界の外まで道を続けてください。`
     : r.code ? L`この記録では経路を計算できません。` : null;
   return html`<div class="outbound-route-report" role="status">
-    ${r.travelSecs !== null ? html`<p class="pop-line">${L`記録上の移動時間 ${r.travelSecs} 秒・塔の消耗 ${r.wearBps} bps`}</p>` : ''}
+    ${r.travelSecs !== null ? html`<p class="pop-line">${r.wearBps > 0
+      // (fix-loop8, LP8-8: the wear is the S1 WATCHTOWERS' (物見櫓, structure.rs wear_bps) — 「塔」 read as the central tower
+      //  that ⑭ abolished; said in percent, and only when there is some)
+      ? L`記録上の移動時間 ${r.travelSecs} 秒・物見櫓に見張られる道で兵の ${fmtNum(r.wearBps / 100)}% を失います`
+      : L`記録上の移動時間 ${r.travelSecs} 秒（物見櫓に見張られる区間はありません）`}</p>` : ''}
     ${r.min !== null && r.max !== null && r.min <= r.max ? html`<p class="pop-line">${L`到着候補：ターン ${r.min}〜${r.max}`}</p>` : ''}
-    ${why ? html`<p class="pop-line pop-why">${why}${r.stepIndex !== null ? ` (${r.stepIndex + 1})` : ''}</p>` : ''}
+    ${ROUTE_WHY[r.code] ? outboundRefusalLine({ code: r.code, stepIndex: r.stepIndex, direction: Number.isInteger(r.stepIndex) ? directions[r.stepIndex] ?? null : null }, { steps: directions.length })
+      : why ? html`<p class="pop-line pop-why">${why}${r.stepIndex !== null ? ` (${r.stepIndex + 1})` : ''}</p>` : ''}
     ${outboundArrivalPick(pick, entered)}
     <p class="pop-line">${L`取得した記録と推定出発時刻での計算です。現在の通行・到着や出発の成功は未確認です。`}</p>
   </div>`;
 }
 
-function outboundContextReport(check, pick = null, entered = '') {
+function outboundContextReport(check, pick = null, entered = '', directions = []) {
   if (!check) return '';
   if (check.status === 'loading') return html`<p class="pop-line" role="status">${L`軍勢・村・地形・時刻をまとめて読み込んでいます…`}</p>`;
   if (check.status === 'error') return html`<p class="pop-line pop-why" role="status">${check.code === 'ExpeditionPreviewDisabled'
@@ -619,9 +729,18 @@ function outboundContextReport(check, pick = null, entered = '') {
     <p class="pop-line${check.ready.ok ? '' : ' pop-why'}">${check.ready.ok
       ? L`この読取時点では、軍勢と村の出発条件を満たしています。`
       : L`この読取時点では、軍勢と村の出発条件を満たしていません。`}${check.ready.ok ? '' : ` (${check.ready.code})`}</p>
-    ${outboundRouteReport(check, pick, entered)}
+    ${outboundRouteReport(check, pick, entered, directions)}
     <p class="pop-line pop-why">${L`出発の送信はまだ利用できません。`}</p>
   </div>`;
+}
+
+/** (fix-loop5, L5-4) The road's endpoint is not an opened wide province: said at once, with the nearest opened one. */
+function outboundEndpointLine(endpoint, targets) {
+  const o = outboundEndpointOpen(endpoint, targets);
+  if (!o || o.open) return '';
+  return html`<p class="pop-line pop-why outbound-endpoint-closed" role="status">${o.nearest
+    ? L`終点の州 ${endpoint.p},${endpoint.q} は、この世界ではまだ開いていません（開いている広い土地は、地図に描かれた第129〜131輪の州だけです）。いちばん近い開いた州は ${o.nearest.p},${o.nearest.q}（${o.nearest.away} 州先）です。`
+    : L`終点の州 ${endpoint.p},${endpoint.q} は、この世界ではまだ開いていません（開いている広い土地は、地図に描かれた第129〜131輪の州だけです）。`}</p>`;
 }
 
 function outboundPop(FS, model) {
@@ -633,6 +752,16 @@ function outboundPop(FS, model) {
   let pick = null;
   try { pick = outboundArrivalCandidate(FS); } catch { /* none to offer: the report's own words say why */ }
   const entered = typeof s.arriveBell === 'string' ? s.arriveBell : '';
+  // (verify-pr149: an entered turn the clock has already passed — earlier than the earliest turn the remembered offer
+  //  gives now — holds nothing: after a refused departure (ArrivalBell, ArrivalTooEarly…) the card stood on it with no
+  //  offer once the next poll dropped the read, the LP8-1 dead end by another way. The offer is put beside it then; a
+  //  turn still inside the range is kept as before)
+  const passed = !!pick?.remembered && /^(0|[1-9][0-9]{0,9})$/.test(entered) && Number(entered) < pick.min;
+  // (fix-loop7, LP7-3: the road's refusal, kept until the road changes)
+  let refusal = null;
+  try { refusal = outboundRouteRefusal(FS); } catch { refusal = null; }
+  // (devnet play on a wide season: the keyless departure-conditions read is local play's; the devnet card has its own)
+  const devnetCard = !FS.localPlay && !!FS.devnetPlay && !!FS.devnetWide;
   const points = outboundSketch(directions).map(p => ({ x: p.q + p.r / 2, y: p.r * Math.sqrt(3) / 2 }));
   const xs = points.map(p => p.x), ys = points.map(p => p.y);
   const left = Math.min(...xs) - 1, top = Math.min(...ys) - 1, width = Math.max(...xs) - left + 1, height = Math.max(...ys) - top + 1;
@@ -640,20 +769,31 @@ function outboundPop(FS, model) {
     : s.error === 'WideDestinationRequired' ? L`終点はまだリング 128 の内側です。境界の外まで道を続けてください。`
     : s.error === 'ArrivalRequired' ? L`到着ターンの候補を入力し、地形・時間を確認してください。`
     : s.error === 'SourceChanged' ? L`軍勢・所有者・接続情報が変わりました。カードを開き直してください。`
+    : s.error === 'PathTooLong' || s.error === 'PathProvinces' ? null
     : s.error ? L`この準備は利用できません` : null;
   return html`${popHead(L`境界への道を準備`)}
     <p class="pop-line outbound-help">${L`地図の破線のマスを押すと一歩追加します。「地形・時間を確認」で道の記録を読み取れます。`}</p>
     ${s.error === 'SourceChanged' ? html`<p class="pop-line pop-why" role="status">${reason}</p>` : ''}
     <div class="pop-foot outbound-directions" role="group" aria-label="${L`一歩進む方向`}">${DIR_TEXT.map((name, direction) => html`<button type="button" class="btn small" data-act="outbound-step" data-direction="${direction}" ${raw(!source || directions.length >= 32 ? 'aria-disabled="true"' : '')}>${name()}</button>`)}</div>
+    ${s.stepRefused ? html`<p class="pop-line pop-why outbound-step-refused" role="status">${L`道の形は 32 マス・4 州までです。`} ${L`この一歩は足せません。「一歩戻す」で道を変えるか、もっと近い砦を選んでください。`}</p>` : ''}
     <div class="pop-foot"><span>${directions.length}/32 · ${s.trace?.accountKeys.length ?? 0}/4 ${L`入る州`}</span>
       <button type="button" class="btn small" data-act="outbound-undo" ${raw(!directions.length ? 'aria-disabled="true"' : '')}>${L`一歩戻す`}</button>
       <button type="button" class="btn small" data-act="outbound-reset">${L`道を消す`}</button></div>
     ${endpoint ? html`<p class="pop-line">${L`道から決まる終点`}: ${endpoint.p},${endpoint.q} · ${L`マス`} ${endpoint.tile}</p>` : ''}
+    ${outboundEndpointLine(endpoint, FS.localPlay?.wideLand?.targets)}
     <div class="pop-foot"><button type="button" class="btn small" data-act="outbound-route-read" ${raw(!source || !directions.length || s.routeCheck?.status === 'loading' ? 'aria-disabled="true"' : '')}>${L`地形・時間を確認`}</button>
-      <button type="button" class="btn small" data-act="outbound-context-read" ${raw(!source || !directions.length || s.contextCheck?.status === 'loading' ? 'aria-disabled="true"' : '')}>${L`出発条件を確認`}</button></div>
-    ${outboundRouteReport(s.routeCheck, pick?.from === 'route' ? pick : null, entered)}
-    ${outboundContextReport(s.contextCheck, pick?.from === 'context' ? pick : null, entered)}
-    ${outboundLocalDepart(FS, !!review && s.contextCheck?.status === 'read' && s.contextCheck.ready?.ok === true && s.contextCheck.report?.ok === true)}
+      ${devnetCard ? '' : html`<button type="button" class="btn small" data-act="outbound-context-read" ${raw(!source || !directions.length || s.contextCheck?.status === 'loading' ? 'aria-disabled="true"' : '')}>${L`出発条件を確認`}</button>`}</div>
+    ${FS.outboundReread && (s.routeCheck?.status === 'loading' || s.contextCheck?.status === 'loading') ? html`<p class="pop-line outbound-read-again" role="status">${L`読み取りの途中で世界の時計が進んだため、読み直しています（${FS.outboundReread.n} / ${FS.outboundReread.of} 回目）…`}</p>` : ''}
+    ${pick?.remembered && (!entered || passed) && !s.routeCheck && !s.contextCheck && !FS.outboundReread ? html`<div class="outbound-route-report outbound-arrival-remembered" role="status">${outboundArrivalPick(pick, entered)}<p class="pop-line">${L`さきほどの「地形・時間を確認」の読み取りからの候補を、時計に合わせて進めています。押すと読み直します。`}</p></div>` : ''}
+    ${!s.routeCheck && !s.contextCheck && !FS.outboundReread && refusal ? outboundRefusalLine(refusal, { still: true, steps: directions.length }) : ''}
+    ${s.error === 'ArrivalRequired' && !refusal && !(pick?.remembered && !entered) && !s.routeCheck && !s.contextCheck && !s.dropped && !FS.outboundReread ? html`<p class="pop-line outbound-arrival-empty" role="status">${L`到着ターンはまだ入っていません。「地形・時間を確認」を押すと、到着候補とそれを入れるボタンが出ます（自分で入れる欄は「詳細」の中です）。`}</p>` : ''}
+    ${s.dropped && !s.routeCheck && !s.contextCheck && !FS.outboundReread ? html`<p class="pop-line pop-why outbound-read-dropped" role="status">${L`読み取りの途中で世界の時計が進んだため、その結果は使えませんでした（×60 ではよく起こります）。このページが 2 回まで自動で読み直しましたが、間に合いませんでした。もう一度押してください。`}</p>` : ''}
+    ${outboundRouteReport(s.routeCheck, pick?.from === 'route' ? pick : null, entered, directions)}
+    ${outboundContextReport(s.contextCheck, pick?.from === 'context' ? pick : null, entered, directions)}
+    ${outboundLocalDepart(FS, !!review && ((s.contextCheck?.status === 'read' && s.contextCheck.ready?.ok === true && s.contextCheck.report?.ok === true)
+      // (fix-loop6, LP6-1: read as holding for this very draft, the observation since dropped by a clock poll — the press reads again first)
+      || (!s.contextCheck && outboundReadyOnce(FS))))}
+    ${outboundDevnetDepart(FS, !!review && s.routeCheck?.status === 'read' && s.routeCheck.report?.ok === true)}
     ${localRevealStrip(FS)}
     <details data-fold="outbound-details"><summary>${L`詳細`}</summary>
     <p class="pop-line">${L`記録上の地形と推定時刻から道を準備します。現在の通行条件と出発の成功は未確認です。`}</p>
@@ -685,7 +825,7 @@ function expeditionPop(FS, model) {
     try { returning = originalReturnModel(report, state.request); } catch { returnError = true; }
   }
   const unavailable = FS.resident ? L`NFT の軍勢はこの確認に対応していません。` : !FS.wallet?.address ? L`接続したウォレットが必要です。` : FS.meStatus !== 'ready' ? L`自分の記録を読み込んでから確認してください。` : null;
-  return html`${popHead(L`この軍勢を P,Q で確認`)}
+  return html`${popHead(L`入力した州（P, Q）でこの軍勢を確認`)}
     <p class="pop-line">${L`読み取り専用です。P,Q は確認する場所であり、行き先でも現在地の証明でもありません。`}</p>
     ${model.kind === 'village' ? html`<p class="pop-line">${L`この村が発行した軍勢の番号を入力してください。番号 0 も有効です。これは現在地や生存の証明ではありません。`}</p>
       <label class="pop-line">${L`軍勢の発行番号`} <input type="text" inputmode="numeric" autocomplete="off" maxlength="10" data-bind="expedition-sequence" value="${state.sequence ?? ''}"></label>` : html`<p class="pop-line">${L`選択した軍勢`}: ${model.host.id}</p>`}
@@ -798,7 +938,7 @@ export function siegeOrderView(order) {
   if (order.ok !== true) return html`<p class="pop-line pop-why local-conquest-order" data-siege-order="unreadable" role="status">${L`包囲の予約の状態を読み取れませんでした。成立したとも、しなかったとも表示しません。`} (${order.code ?? '?'})</p>`;
   const o = order;
   const reason = { HostGone: L`軍勢がもういません`, HostNotOnTile: L`軍勢が自由都市のマスにいません`, HostNotLeading: L`軍勢がそのマスの先頭ではありません`, CityNotFree: L`都市はもう自由都市ではありません`,
-    AnotherOrderApplied: L`先に条件を満たした別の予約が包囲になりました`, NoHoldingSlot: L`拠点の使用枠が空いていません`, TooLate: L`シーズンの終わりまでに包囲が終わりません` }[o.reason] ?? o.reason;
+    AnotherOrderApplied: L`先に条件を満たした別の予約が包囲になりました`, NoHoldingSlot: L`拠点の使用枠が空いていません`, TooLate: L`この世界の受付の終わりまでに包囲が終わりません` }[o.reason] ?? o.reason;
   const failed = o.phase === 'not_applied';
   // (a reservation that did not start: the slot with its rent, and the deposited resources, come back separately. A
   //  deposit still held is OWED back, kept as a debt; with the slot already released that is said in so many words,
@@ -814,7 +954,7 @@ export function siegeOrderView(order) {
     // (no cause is stored for this: a general sentence, never a specific cause stated as fact. How it ended is said only
     //  on a basis: `lapsed` false = its own turn was processed; true = the season ended or was interrupted; null = not known)
     : failed && o.lapsed === false ? L`包囲は始まりませんでした（ターン ${o.decidedBell}・場所 ${o.site}）。予約したターンの処理のときに条件を満たさなかったか、先の予約が包囲になりました。今日の宣言回数は1回使われたままです。`
-    : failed && o.lapsed === true ? L`包囲は始まりませんでした（場所 ${o.site}）。シーズンの終了または中断により、予約は成立しませんでした。今日の宣言回数は1回使われたままです。`
+    : failed && o.lapsed === true ? L`包囲は始まりませんでした（場所 ${o.site}）。世界の受付の終了または中断により、予約は成立しませんでした。今日の宣言回数は1回使われたままです。`
     : failed ? L`包囲は始まりませんでした（場所 ${o.site}）。予約は成立しませんでした。今日の宣言回数は1回使われたままです。`
     : o.phase === 'captured' ? L`自由都市を占領しました（場所 ${o.site}・ターン ${o.decidedBell}）。占領の記録、新しい拠点、使用枠を確認しました。`
     : o.phase === 'lost' ? L`包囲は失敗しました（場所 ${o.site}・ターン ${o.decidedBell}）。都市は占領していません。`

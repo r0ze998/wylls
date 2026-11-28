@@ -14,6 +14,7 @@ import { loadOutboundRouteCaptures } from './fexpedition-route-read.mjs';
 import { evaluateOutboundRoute } from './fexpedition-route.mjs';
 import { readOutboundSnapshot } from './fexpedition-context.mjs';
 import { evaluateOriginalOutboundReady } from './fexpedition-ready.mjs';
+import { BELL_SECS } from './clock.mjs';
 
 export const OUTBOUND_POP = 'expedition-compose';
 export const OUTBOUND_CLOSED = Object.freeze({ dispatch_available: false, executable: false, admitted: false,
@@ -163,8 +164,12 @@ export function reconcileOutbound(fs, ctx) {
   clearOutbound(fs); fs.expeditionCompose.error = 'SourceChanged'; return false;
 }
 function rebuild(fs, ctx) {
-  cancelRouteRead(fs); bump(fs);
   const s = fs.expeditionCompose;
+  // (fix-loop5, L5-3: a read still under way when the clock moves is dropped — it was read under the earlier clock. It
+  //  went back to nothing, silently (loop-play5, ×60). It is said now — `dropped` — and the page reads again by itself)
+  const dropped = s.routeCheck?.status === 'loading' ? 'route' : s.contextCheck?.status === 'loading' ? 'context' : null;
+  if (dropped) s.dropped = dropped;
+  cancelRouteRead(fs); bump(fs);
   s.routeCheck = null;
   s.contextCheck = null;
   s.review = null; s.trace = null; s.map = null; s.error = null; s.status = 'preparing';
@@ -191,20 +196,32 @@ function rebuild(fs, ctx) {
   } catch (e) { s.error = e.code ?? 'OutboundUnavailable'; }
 }
 export function openOutbound(fs, ctx) { clearOutbound(fs); rebuild(fs, ctx); }
+/** (fix-loop6, LP6-1) What a "conditions held" is of: this host, these steps and this arrival turn. */
+const readyKey = s => stable([s.source?.hostId ?? null, s.directions, s.arriveBell]);
+/**
+ * (fix-loop6, LP6-1) Whether the departure conditions were last read as holding for the draft exactly as it stands (same
+ * host, steps and arrival turn), even after a clock poll dropped that observation. Not a present observation: the
+ * departure press reads them again first (controller sendLocalPlayDeparture). Any edit or a departure sent forgets it.
+ */
+export const outboundReadyOnce = fs => { const s = fs.expeditionCompose; return !!s?.readyOnce && !!s.review && s.readyOnce === readyKey(s); };
+export const forgetOutboundReady = fs => { if (fs.expeditionCompose) fs.expeditionCompose.readyOnce = null; };
 export function editOutbound(fs, ctx, action, value) {
   if (fs.hand?.pop !== OUTBOUND_POP || !reconcileOutbound(fs, ctx)) return false;
   const s = fs.expeditionCompose;
+  s.readyOnce = null;
   if (!s?.source) return false;
   if (action === 'step') {
     if (!/^[0-5]$/.test(String(value))) return false;
-    if (s.directions.length >= 32) { s.error = 'PathTooLong'; return false; }
+    // (fix-loop16, LP16-6: `stepRefused` — the step the road's limit refused; `error` is worked out again at every draw
+    //  (rebuild), so the refusal was never on the card: more presses did nothing and no line said why)
+    if (s.directions.length >= 32) { s.error = 'PathTooLong'; s.stepRefused = 'PathTooLong'; return false; }
     const directions = [...s.directions, Number(value)];
     // Refuse a fifth entered province without replacing the last sound geometric route.
     try { traceWideDirections({ world: s.source.world, origin: s.source.origin, directions }); }
-    catch (e) { s.review = null; s.error = e.code ?? 'RouteGeometry'; return false; }
-    s.directions = directions;
-  } else if (action === 'undo') s.directions = s.directions.slice(0, -1);
-  else if (action === 'reset') s.directions = [];
+    catch (e) { s.review = null; s.error = e.code ?? 'RouteGeometry'; if (s.error === 'PathTooLong' || s.error === 'PathProvinces') s.stepRefused = s.error; return false; }
+    s.directions = directions; s.stepRefused = null;
+  } else if (action === 'undo') { s.directions = s.directions.slice(0, -1); s.stepRefused = null; }
+  else if (action === 'reset') { s.directions = []; s.stepRefused = null; }
   else if (action === 'arriveBell') s.arriveBell = String(value);
   else if (action === 'stance' && /^[0-3]$/.test(String(value))) s.stance = Number(value);
   else if (action === 'retreat' && RETREAT_CHOICES.some(x => x.id === value)) s.retreat = value;
@@ -244,7 +261,7 @@ export async function inspectOutboundRoute(fs, { context, changed = () => {}, lo
   const s = fs.expeditionCompose;
   if (!s?.source || !s.directions.length) return;
   cancelRouteRead(fs);
-  s.contextCheck = null;
+  s.contextCheck = null; s.dropped = null;
   const controller = new AbortController(); routeReads.set(fs, controller);
   const source = s.source, directions = [...s.directions], seenAtStart = outboundClockSeen(fs);
   const season = fs.season;
@@ -271,6 +288,7 @@ export async function inspectOutboundRoute(fs, { context, changed = () => {}, lo
     s.routeCheck = { status: 'read', report, captures: data.captures, unavailable: data.unavailable,
       departTs, snapshot: data.snapshot, observationOnly: true, coherentSnapshotVerified: false, provenanceVerified: false, ...OUTBOUND_CLOSED };
     observed.set(s.routeCheck, bindingOf(source, directions, seenAtStart));
+    rememberPick(fs, s); rememberRefusal(fs, s);
   } catch (e) {
     if (!current()) return;
     s.routeCheck = { status: 'error', code: e.code ?? 'RouteReadUnavailable' };
@@ -287,7 +305,7 @@ export async function inspectOutboundContext(fs, { context, read, changed = () =
   if (fs.hand?.pop !== OUTBOUND_POP || !reconcileOutbound(fs, ctx)) return;
   const s = fs.expeditionCompose;
   if (!s?.source || !s.directions.length) return;
-  cancelRouteRead(fs); s.routeCheck = null;
+  cancelRouteRead(fs); s.routeCheck = null; s.dropped = null;
   const controller = new AbortController(); contextReads.set(fs, controller);
   const source = s.source, directions = [...s.directions], seenAtStart = outboundClockSeen(fs);
   s.contextCheck = { status: 'loading' }; changed();
@@ -309,10 +327,19 @@ export async function inspectOutboundContext(fs, { context, read, changed = () =
     const tip = tipOptions(data.season).find(x => x.id === s.tip)?.lamports;
     const ready = judge({ ...data, holding: data.holdingBytes, arriveBell, tip });
     const report = evaluate({ source: data.source, directions, lands: data.lands, season: data.season, departTs, arriveBell });
-    s.contextCheck = { status: 'read', ready, report, contextSlot: data.contextSlot, digest: data.digest,
+    // (fix-loop6, LP6-1: how many turns the standing province's own processing is behind the read's clock. The program
+    //  refuses the departure until that province has caught up — prologue resident_ok — so the departure lands at
+    //  least this much later than the read)
+    const resolved = Number(data.province?.resolvedNext), readBell = ready?.nowBell;
+    const lagBells = Number.isInteger(resolved) && Number.isInteger(readBell) ? Math.max(0, readBell - (resolved + 1)) : 0;
+    s.contextCheck = { status: 'read', ready, report, lagBells, contextSlot: data.contextSlot, digest: data.digest,
       departTs: departTs.toString(), coherent: data.coherent, contentConsistent: data.contentConsistent,
       observationOnly: true, authorityVerified: false, freshness: 'unknown', ...OUTBOUND_CLOSED };
     observed.set(s.contextCheck, bindingOf(source, directions, seenAtStart));
+    rememberPick(fs, s); rememberRefusal(fs, s);
+    // (fix-loop6, LP6-1: remembered beyond this observation — the next clock poll drops it, at ×60 within a second or
+    //  two — so the departure button stays a press that reads the conditions again and departs if they still hold)
+    s.readyOnce = ready?.ok === true && report?.ok === true ? readyKey(s) : null;
   } catch (e) {
     if (!current()) return;
     s.contextCheck = { status: 'error', code: e.code ?? 'OutboundSnapshotUnavailable' };
@@ -330,7 +357,74 @@ export async function inspectOutboundContext(fs, { context, read, changed = () =
  * A candidate is a number for the draft's own arrival field. It is not an admitted, sealed or sent departure, and
  * the observation it comes from says nothing of the present.
  */
+/**
+ * (fix-loop6, LP6-1) The turns added to the earliest observed arrival before it is offered. The observed range is worked
+ * out from ONE clock reading plus departMargin, and the program checks the turn against the clock of the block the
+ * departure LANDS in (wide_expedition_exec: arrive ≥ bell + 2 at landing, and the window's minimum lead). Between the
+ * two there are the next read, the seal, the relay's prepare, the signature and the landing — and, when the standing
+ * province is behind the clock, the wait until it has caught up (the program refuses NotResident before then). At ×60
+ * a turn lasts 10 s: the bare earliest turn had always gone by when the departure-conditions read came back
+ * (loop-play6: 24 presses, ArrivalTooEarly each time; the page's estimated clock is also behind the chain's own,
+ * which the second read uses). So: ARRIVAL_HEADROOM_WALL_SECS of the player's own time at the clock's rate, in whole
+ * turns, plus the province's observed lag. On the chain's own clock (rate ≤ 1) departMargin already covers it: 0.
+ */
+export const ARRIVAL_HEADROOM_WALL_SECS = 30;
+export function arrivalHeadroom(rate, lagBells = 0) {
+  const r = Number(rate), lag = Number.isInteger(lagBells) && lagBells > 0 ? Math.min(lagBells, 24) : 0;
+  // (rounded, not ceiled: the measured rate wobbles around the clock's own — 64.4 for ×60 — and 3 must stay 3)
+  const clock = Number.isFinite(r) && r > 1 ? Math.max(1, Math.round(ARRIVAL_HEADROOM_WALL_SECS * r / BELL_SECS)) : 0;
+  return clock + lag;
+}
+/**
+ * (verify-pr130, LP6-1/LP6-8) The offer outlives the observation it came from. Every forward clock poll drops the card's
+ * observations (rebuild), at ×60 within 1–3 s of a read: the 「間に合う候補」 button went with them, and a person who
+ * read the card before pressing found it gone (verify-pr130: a real press 1 s after it showed filled the field 2 times
+ * in 4, 2 s after 1 in 4). The last offer is remembered for this host and these steps only, and offered again moved on
+ * by the turns since, while it stays inside the observed range. A press only fills the arrival field and reads the route
+ * again (useEarliestOutboundArrival): nothing is sealed or sent on a remembered offer.
+ */
+const pickKey = s => stable([s.source?.hostId ?? null, s.directions]);
+/** (fix-loop7, LP7-3) Report codes that say the ROAD itself cannot be marched, whatever the arrival turn. */
+export const ROUTE_REFUSALS = Object.freeze(['RouteImpassable', 'RoutePalisade', 'RouteLandMissing']);
+/**
+ * (fix-loop7, LP7-3) The last read's verdict on the road, kept for this host and these steps until the road changes.
+ * A clock poll drops the observation itself (rebuild), and at ×60 that came 0.4–2.4 s after the answer: 「山や水のマスには
+ * 進めません (5)」 vanished and the card read as if nothing had been asked. A refusal of the road does not depend on the
+ * clock — the terrain stays — so it is kept: `s.lastRefusal = {key, code, stepIndex, direction}`; a later read of the
+ * same road that does not refuse it forgets it, and so does any change of the steps (the key no longer matches).
+ */
+function rememberRefusal(fs, s) {
+  const seen = s.contextCheck?.status === 'read' ? s.contextCheck : s.routeCheck?.status === 'read' ? s.routeCheck : null;
+  const r = seen?.report;
+  if (!r) return;
+  if (!ROUTE_REFUSALS.includes(r.code)) { if (s.lastRefusal?.key === pickKey(s)) s.lastRefusal = null; return; }
+  const step = Number.isInteger(r.stepIndex) && r.stepIndex >= 0 && r.stepIndex < s.directions.length ? r.stepIndex : null;
+  s.lastRefusal = Object.freeze({ key: pickKey(s), code: r.code, stepIndex: step, direction: step === null ? null : s.directions[step] });
+}
+/** (fix-loop7, LP7-3) The road refusal still standing for the draft as it is (same host, same steps), or null. */
+export function outboundRouteRefusal(fs) {
+  const s = fs.expeditionCompose, m = s?.lastRefusal;
+  if (!m || fs.hand?.pop !== OUTBOUND_POP || !s.source || m.key !== pickKey(s)) return null;
+  return m;
+}
+function rememberPick(fs, s) {
+  try {
+    const p = liveArrivalCandidate(fs);
+    s.lastPick = Object.freeze({ key: pickKey(s), bell: fs.nowBell, pick: Number(p.arriveBell), min: p.min, max: p.max, headroom: p.headroom });
+  } catch { /* nothing to remember: the observation offers no turn */ }
+}
 export function outboundArrivalCandidate(fs) {
+  try { return liveArrivalCandidate(fs); } catch (e) {
+    const s = fs.expeditionCompose, m = s?.lastPick, now = fs.nowBell;
+    // (only while no observation is on the card — one that is shown, or under way, speaks for itself)
+    if (!m || s.routeCheck || s.contextCheck || fs.hand?.pop !== OUTBOUND_POP || !s.source || m.key !== pickKey(s)
+      || !Number.isInteger(now) || !Number.isInteger(m.bell) || now < m.bell) throw e;
+    const moved = now - m.bell, pick = m.pick + moved;
+    if (pick > m.max) throw e;
+    return Object.freeze({ arriveBell: String(pick), min: Math.min(m.min + moved, pick), max: m.max, from: 'route', headroom: pick - Math.min(m.min + moved, pick), remembered: true });
+  }
+}
+function liveArrivalCandidate(fs) {
   const s = fs.expeditionCompose;
   check(fs.hand?.pop === OUTBOUND_POP && !!s?.source, 'ArrivalCandidateUnavailable');
   const from = s.contextCheck?.status === 'read' ? 'context' : s.routeCheck?.status === 'read' ? 'route' : null;
@@ -342,7 +436,10 @@ export function outboundArrivalCandidate(fs) {
   check(r.min !== null && r.min !== undefined && r.max !== null && r.max !== undefined, 'ArrivalCandidateUnavailable');
   check(u32(r.min) && u32(r.max), 'ArrivalCandidateInvalid');
   check(r.min <= r.max, 'ArrivalWindowEmpty');
-  return Object.freeze({ arriveBell: String(r.min), min: r.min, max: r.max, from });
+  const headroom = arrivalHeadroom(fs.chain?.rate, from === 'context' ? seen.lagBells : 0);
+  // (never past the observed range's end: a short window gives its last turn, and says so by a smaller headroom)
+  const pick = Math.min(r.max, r.min + headroom);
+  return Object.freeze({ arriveBell: String(pick), min: r.min, max: r.max, from, headroom: pick - r.min });
 }
 
 /**
@@ -384,4 +481,26 @@ export function outboundSketch(directions) {
   const points = [{ q: 0, r: 0 }];
   for (const d of directions) { const prev = points.at(-1), [q, r] = DIRECTIONS[d]; points.push({ q: prev.q + q, r: prev.r + r }); }
   return points;
+}
+
+/**
+ * (fix-loop5, L5-4) Whether a road's endpoint is an OPENED wide province of this local wide world (`targets`: the
+ * launcher's `wideLand.targets`, `[{p, q}]` decimal strings — only the drawn provinces of rings 129–131 are open), and
+ * the opened province nearest to it. → `{open, nearest: {p, q, away} | null}`, or null when nothing can be said (no
+ * endpoint inside the wide land, or no list). A road ending on an unopened province reads 「道の途中に、まだ読み取れて
+ * いない州があります。」 only after a read; this is said as soon as the road is drawn.
+ */
+export function outboundEndpointOpen(endpoint, targets) {
+  if (!endpoint || !Array.isArray(targets) || !targets.length) return null;
+  let p, q;
+  try { p = BigInt(endpoint.p); q = BigInt(endpoint.q); if (ringPosition(p, q).ring <= 128n) return null; } catch { return null; }
+  const abs = x => (x < 0n ? -x : x);
+  let nearest = null;
+  for (const t of targets) {
+    let tp, tq; try { tp = BigInt(t.p); tq = BigInt(t.q); } catch { continue; }
+    if (tp === p && tq === q) return { open: true, nearest: null };
+    const dp = tp - p, dq = tq - q, away = (abs(dp) + abs(dq) + abs(dp + dq)) / 2n;
+    if (!nearest || away < nearest.away) nearest = { p: String(tp), q: String(tq), away };
+  }
+  return { open: false, nearest: nearest ? { p: nearest.p, q: nearest.q, away: Number(nearest.away) } : null };
 }

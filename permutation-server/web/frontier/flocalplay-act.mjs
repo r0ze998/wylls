@@ -16,6 +16,10 @@
 // It establishes nothing about a world: whether the relay serves these routes is the relay's and the launcher's.
 import { accountsFor, buildShape } from './fplay.mjs';
 import { localDepartSigned } from './flocalplay-depart.mjs';
+import { WIDE_CLAIM, wideClaimIntent, wideClaimMessage } from './flocalplay-wide.mjs';
+import { TERRITORY_CLAIM, territoryClaimIntent, territoryClaimMessage } from './flocalplay-territory.mjs';
+import { WIDE_HOST_ACTS, WIDE_BUILT_ACTS, WIDE_VILLAGE_ACTS, wideHostIntent, wideHostMessage } from './flocalplay-wide-host.mjs';
+import { worldIdOf } from './map/wide.mjs';
 import { seasonAddresses } from './faddr.mjs';
 import { ringPosition } from './map/wide.mjs';
 import { profileForHash } from '../sdk/frontier/profile.mjs';
@@ -24,8 +28,15 @@ import { budgetPrefix } from '../sdk/frontier/budgets.mjs';
 import { decode, encode } from '../sdk/base58.mjs';
 import { toBase64, toHex } from '../sdk/bytes.mjs';
 import { sha256 } from '../sdk/sha256.mjs';
+import { COEXIST_ACTS, rightsIntentOf, rightsMessage } from './flocalplay-rights.mjs';
+import { COEXIST_LANE, laneOfRuleset, localLane } from './flocalplay-lane.mjs';
+import { OUTPOST_ACT, outpostIntentOf, outpostMessage } from './fdevnet-outpost.mjs';
 
-export const LOCAL_ACT_NAMES = Object.freeze(['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster']);
+// (TEST-ONLY wide play, local wide-land worlds: FileTicket — a one-site first village on the rim, which PlaceHome cannot
+//  name — and the wide claim, flocalplay-wide.mjs. The relay takes both only as these exact shapes.)
+// (TEST-ONLY wide -> wide marches, Q-W2 owner t385u: a wide village's Train, Muster and Depart, flocalplay-wide-host.mjs)
+// (territory-impl, owner 2026-11-24 12:09: the single-tile claim, flocalplay-territory.mjs)
+export const LOCAL_ACT_NAMES = Object.freeze(['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'FileTicket', WIDE_CLAIM, TERRITORY_CLAIM, ...WIDE_HOST_ACTS]);
 export const LOCAL_ACT_CONTEXT_PATH = '/gw/f/local-play/act/context';
 export const LOCAL_ACT_SUBMIT_PATH = '/gw/f/local-play/act/submit';
 export const LOCAL_ACT_STATUS_PATH = '/gw/f/local-play/act/status';
@@ -33,6 +44,49 @@ export const LOCAL_ACT_CONTEXT_SCHEMA = 'frontier-local-play-act-context-v1';
 export const LOCAL_ACT_SUBMIT_SCHEMA = 'frontier-local-play-act-submit-v1';
 export const LOCAL_ACT_STATUS_SCHEMA = 'frontier-local-play-act-status-v1';
 export const LOCAL_ACT_SEASON_ID = '11';
+// DEVNET PLAY (devnet gap P1): the same transport against the gateway's wallet-paid devnet routes
+// (permutation-gateway devnet-play-act.mjs): the connected wallet is fee payer and actor and pays its own fees; the
+// gateway rebuilds the stated intent for the transaction's one signer and the Season's real id. No wide -> wide host act.
+export const DEVNET_ACT_CONTEXT_PATH = '/gw/f/devnet-play/act/context';
+export const DEVNET_ACT_SUBMIT_PATH = '/gw/f/devnet-play/act/submit';
+export const DEVNET_ACT_STATUS_PATH = '/gw/f/devnet-play/act/status';
+export const DEVNET_ACT_INFO_SCHEMA = 'frontier-devnet-play-act-info-v1';
+export const DEVNET_ACT_NAMES = Object.freeze(['Join', 'PlaceHome', 'Harvest', 'Build', 'Train', 'Muster', 'FileTicket', WIDE_CLAIM]);
+/**
+ * (devnet-page-outpost) The devnet commands a gateway MAY carry beyond DEVNET_ACT_NAMES: the second and third village
+ * (FileOutpost, fdevnet-outpost.mjs). Taken only when the gateway's info lists it (fdevnetplay.mjs `devnetPlayOf`): a
+ * gateway without it keeps devnet play on with the commands it has, and the page offers no outpost there.
+ */
+// (devnet-p17, devnet gap P17: and a wide village's own Harvest, Build, Train and Muster — flocalplay-wide-host.mjs
+//  WIDE_VILLAGE_ACTS — taken only all four together, when the gateway lists every one of them)
+// (devnet-territory-dev: and the single-tile claim of a territory world)
+export const DEVNET_ACT_OPTIONAL = Object.freeze([OUTPOST_ACT, ...WIDE_VILLAGE_ACTS, TERRITORY_CLAIM]);
+/**
+ * WHICH TRANSPORT: local play's (the launcher's loopback relay, season 11, the memory-only wallet) — the default
+ * everywhere — or a devnet season's (`devnetLane`). Paths, schemas, the cluster the identity must name, the Season id
+ * the message is built for, and the commands it carries.
+ */
+export const LOCAL_LANE = Object.freeze({ kind: 'local', cluster: 'localnet', seasonId: LOCAL_ACT_SEASON_ID, names: LOCAL_ACT_NAMES,
+  paths: Object.freeze({ context: LOCAL_ACT_CONTEXT_PATH, submit: LOCAL_ACT_SUBMIT_PATH, status: LOCAL_ACT_STATUS_PATH }),
+  schemas: Object.freeze({ context: LOCAL_ACT_CONTEXT_SCHEMA, submit: LOCAL_ACT_SUBMIT_SCHEMA, status: LOCAL_ACT_STATUS_SCHEMA }) });
+/**
+ * (TEST-ONLY, rights-play) A COEXIST local world's transport (flocalplay-lane.mjs COEXIST_LANE, the ②+⑨+⑩ build): local
+ * play's own routes, schemas and Season, and its commands PLUS ② rights' six and the S1 Vault and caravan the swap
+ * needs (flocalplay-rights.mjs COEXIST_ACTS). Chosen only by the Season's ruleset hash (`localLaneFor`): a plain world's
+ * page keeps LOCAL_LANE exactly as it was.
+ */
+export const COEXIST_LOCAL_LANE = Object.freeze({ ...LOCAL_LANE, names: Object.freeze([...LOCAL_ACT_NAMES, ...COEXIST_ACTS]), coexist: true });
+/** The local transport of a world of ruleset `hash`: the coexist one for the coexist hash, LOCAL_LANE for every other. */
+export const localLaneFor = hash => (laneOfRuleset(hash) === COEXIST_LANE ? COEXIST_LOCAL_LANE : LOCAL_LANE);
+export function devnetLane(seasonId, { extra = [] } = {}) {
+  if (typeof seasonId !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(seasonId)) throw Object.assign(new Error('DevnetPlaySeason'), { code: 'DevnetPlaySeason' });
+  const listed = n => Array.isArray(extra) && extra.includes(n);
+  const more = DEVNET_ACT_OPTIONAL.filter(n => listed(n) && (!WIDE_VILLAGE_ACTS.includes(n) || WIDE_VILLAGE_ACTS.every(listed)));
+  return Object.freeze({ kind: 'devnet', cluster: 'devnet', seasonId, names: more.length ? Object.freeze([...DEVNET_ACT_NAMES, ...more]) : DEVNET_ACT_NAMES,
+    paths: Object.freeze({ context: DEVNET_ACT_CONTEXT_PATH, submit: DEVNET_ACT_SUBMIT_PATH, status: DEVNET_ACT_STATUS_PATH }),
+    schemas: Object.freeze({ context: 'frontier-devnet-play-act-context-v1', submit: 'frontier-devnet-play-act-submit-v1', status: 'frontier-devnet-play-act-status-v1' }) });
+}
+const ACT_PATHS = [LOCAL_ACT_CONTEXT_PATH, LOCAL_ACT_SUBMIT_PATH, LOCAL_ACT_STATUS_PATH, DEVNET_ACT_CONTEXT_PATH, DEVNET_ACT_SUBMIT_PATH, DEVNET_ACT_STATUS_PATH];
 /**
  * The relay's refusals that are made BEFORE it sends anything (its validation of the stated intent and of the signed
  * bytes, its capacity check, its read of the real accounts, its last question to the runner). A closed list: a code
@@ -40,7 +94,14 @@ export const LOCAL_ACT_SEASON_ID = '11';
  * `LocalActSendRefused` (the send was attempted) and `LocalActMessageUsed` (the bytes or the signature are already known).
  */
 export const LOCAL_ACT_PRESEND_REFUSALS = Object.freeze(['LocalActInvalid', 'LocalActNotAllowed', 'LocalActWideHolding', 'LocalActMessageMismatch', 'LocalActSigner',
-  'LocalActBusy', 'LocalActAlreadyJoined', 'LocalActCitizen', 'LocalActHolding', 'LocalActNotYourVillage', 'LocalActRpcUnavailable', 'LocalActClosed']);
+  'LocalActBusy', 'LocalActAlreadyJoined', 'LocalActCitizen', 'LocalActHolding', 'LocalActNotYourVillage', 'LocalActRpcUnavailable', 'LocalActClosed',
+  'ResidentAlreadyActed', 'ResidentTurnUnavailable', 'LocalActWalletOnly', 'LocalActGrant', 'LocalActProvinceAbsent', 'LocalActWideOrderRefused']);
+/**
+ * (2026-11-19, fix-march-held) The relay's answer that the RUNNER did not take the transaction (gateway
+ * local-play-act.mjs `runnerRejection`: its preflight failed, its blockhash was unknown, its signature did not verify):
+ * never queued, never run — "not sent", with the program's code when there is one. Not a "sent, outcome unknown".
+ */
+export const LOCAL_ACT_REJECTED = Object.freeze(['LocalActRejected']);
 export const LOCAL_ACT_MAX_BYTES = 16 * 1024;
 export const LOCAL_ACT_TIMEOUT_MS = 30_000;
 
@@ -54,9 +115,18 @@ export const LOCAL_ACT_TIMEOUT_MS = 30_000;
  *                fee payer. Nothing is built, signed or sent for it.
  * `localPlay`: the identity the gate verified, or null.
  */
-export function localOrderRoute({ localPlay, name, v, signer, requester }) {
+// (devnet play: `names` = the devnet lane's, and an order it does not carry keeps the ordinary path — `otherwise`
+//  'general' — exactly as before; local play refuses it)
+// (fix-loop8, LP8-3: a caravan to ANOTHER player's village or storehouse is a wallet-only shape — caravan.rs WalletRequired:
+//  the actor must be the wallet, not a session key. Every local act already IS the wallet's: the relay rebuilds it with the
+//  wallet as actor and fee payer and accepts only the wallet's one signature (local-play-act.mjs). So in a lane that
+//  carries SendCaravan (the coexist lane) that shape goes the local way too, with every check of the relay and the
+//  program; in a lane without it, and for every other wallet-only shape, nothing changes: refused.)
+export const LOCAL_WALLET_SIGNED = Object.freeze(['SendCaravan']);
+export function localOrderRoute({ localPlay, name, v, signer, requester, names = LOCAL_ACT_NAMES, otherwise = 'refuse' }) {
   if (!localPlay) return 'general';
-  return LOCAL_ACT_NAMES.includes(name) && v !== null && typeof v === 'object' && !Array.isArray(v) && signer === undefined && (requester === null || requester === undefined) ? 'local-act' : 'refuse';
+  const signerOk = signer === undefined || (signer === 'wallet' && LOCAL_WALLET_SIGNED.includes(name));
+  return names.includes(name) && v !== null && typeof v === 'object' && !Array.isArray(v) && signerOk && (requester === null || requester === undefined) ? 'local-act' : otherwise;
 }
 
 /**
@@ -68,7 +138,8 @@ export function localActKey(name, v, fields) {
   // every press (and its session key is always the wallet), so neither may tell two presses apart — a Join whose
   // outcome is unknown must hold the next press of Join a second later exactly as it holds one in the same instant.
   if (name === 'Join') return JSON.stringify(['Join', v?.faction ?? null]);
-  const h = v?.holding, where = h && typeof h === 'object' ? [h.p, h.q, h.site] : null;
+  // (a wide village's own act names its village as `wide` — devnet-p17: two wide villages' same act are two orders)
+  const h = v?.holding ?? v?.wide, where = h && typeof h === 'object' ? [h.p, h.q, h.site] : null;
   return JSON.stringify([name, where, v?.faction ?? null, fields ?? {}], (_, x) => (typeof x === 'bigint' ? `${x}n` : x instanceof Uint8Array ? Array.from(x) : x));
 }
 /**
@@ -138,12 +209,12 @@ export async function withLocalActSlot(ledger, scope, key, work) {
 //                  caller must not clear the note; it waits for the page to be that scope again.
 // The ledger is NOT required to still hold the order: an order that landed and was let go, whose result the page has
 // not shown yet, is asked about again by its signature all the same (its note is cleared by what the page then sees).
-export async function recheckLocalPending(ledger, scope, note, { origin, still, post = postLocalAct } = {}) {
+export async function recheckLocalPending(ledger, scope, note, { origin, still, post = postLocalAct, lane = LOCAL_LANE } = {}) {
   const signature = note?.signature;
   if (typeof scope !== 'string' || scope.length === 0 || typeof signature !== 'string' || signature.length === 0) return { state: 'left' };
   if (typeof note.scope !== 'string' || note.scope !== scope) return { state: 'other-scope' };
   if (!still()) return { state: 'left' };
-  const f = await followLocalAct(signature, { origin, still, post, tries: 1, every: 0, wait: async () => {} });
+  const f = await followLocalAct(signature, { origin, still, post, lane, tries: 1, every: 0, wait: async () => {} });
   if (f.state === 'landed' || f.state === 'failed') for (const e of ledger.list(scope)) if (e.signature === signature) ledger.release(scope, e.key);
   return f;
 }
@@ -173,14 +244,14 @@ export function settleLocalSend(ledger, { scope, key }, name, sent, { still, onS
  * {state: 'left'}`. `left` = the page became another wallet, world or relay while this was awaited: the following
  * stops at once; what it had read, if anything, is NOT a result for the page as it is now. Nothing is sent.
  */
-export async function followLocalAct(signature, { origin, still, post = postLocalAct, tries = 40, every = 1500, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  const read = localActRead({ allowed: () => ({ ok: true, relay: origin }), post });
+export async function followLocalAct(signature, { origin, still, post = postLocalAct, lane = LOCAL_LANE, tries = 40, every = 1500, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  const read = localActRead({ allowed: () => ({ ok: true, relay: origin }), post, lane });
   for (let i = 0; i < tries; i++) {
     if (!still()) return { state: 'left' };
     const s = await read(signature);
     if (!still()) return { state: 'left' };   // (asked again after the await: an answer that arrives for another page is not shown to it)
     if (s?.ok && s.state === 'landed') return { state: 'landed', slot: s.slot ?? null };
-    if (s?.ok && s.state === 'failed') return { state: 'failed', code: s.code ?? 'TransactionFailed' };
+    if (s?.ok && s.state === 'failed') return { state: 'failed', code: s.code ?? 'TransactionFailed', ...(Number.isInteger(s.programCode) ? { programCode: s.programCode } : {}) };
     if (i + 1 < tries) await wait(every);
   }
   return { state: 'unconfirmed' };
@@ -199,7 +270,7 @@ export async function settleLocalAct(ledger, scope, key, read, { still = () => t
   let s; try { s = await read(e.signature); } catch { s = { ok: false }; }
   if (!still()) return { state: 'left', signature: e.signature };
   if (s?.ok && s.state === 'landed') { ledger.release(scope, key); return { state: 'landed', signature: e.signature, slot: s.slot ?? null }; }
-  if (s?.ok && s.state === 'failed') { ledger.release(scope, key); return { state: 'failed', signature: e.signature, code: s.code ?? 'TransactionFailed' }; }
+  if (s?.ok && s.state === 'failed') { ledger.release(scope, key); return { state: 'failed', signature: e.signature, code: s.code ?? 'TransactionFailed', ...(Number.isInteger(s.programCode) ? { programCode: s.programCode } : {}) }; }
   return { state: 'unconfirmed', signature: e.signature };
 }
 
@@ -227,13 +298,31 @@ function village(h) {
  * page's own value.
  */
 export function localActIntentOf(name, v, fields, wallet) {
-  check(LOCAL_ACT_NAMES.includes(name), 'LocalActNotAllowed'); check(object(v) && object(fields ?? {}), 'LocalActShape');
+  check(LOCAL_ACT_NAMES.includes(name) || COEXIST_ACTS.includes(name) || DEVNET_ACT_OPTIONAL.includes(name), 'LocalActNotAllowed'); check(object(v) && object(fields ?? {}), 'LocalActShape');
   const f = fields ?? {};
+  // (devnet-page-outpost: the second/third village, fdevnet-outpost.mjs; `submitLocalAct` has already refused it on any
+  //  lane that does not carry it — local play's lanes never do)
+  if (name === OUTPOST_ACT) return outpostIntentOf(v, f);
+  // (TEST-ONLY, the coexist lane: ② rights and the S1 Vault and caravan, flocalplay-rights.mjs; `submitLocalAct` has
+  //  already refused them on any lane that does not carry them)
+  if (COEXIST_ACTS.includes(name)) return rightsIntentOf(name, v, f);
   if (name === 'Join') {
     check(int(v.faction, 0, 5) && f.faction === v.faction && !v.joinGate && !v.invite, 'LocalActShape');
     const expiry = typeof f.session_expiry === 'bigint' ? f.session_expiry.toString() : f.session_expiry;
     check(typeof expiry === 'string' && /^[1-9][0-9]{0,18}$/.test(expiry) && address(wallet), 'LocalActShape');
     return { name, subject: { faction: v.faction }, fields: { faction: v.faction, session: wallet, session_expiry: expiry } };
+  }
+  // (TEST-ONLY wide play: the wide claim, flocalplay-wide.mjs — its anchor the legacy first home, its target a wide province)
+  //  (expansion-gameplay-1: and the reach witness when the card names one — a province of the nation's land)
+  if (name === WIDE_CLAIM) return wideClaimIntent({ holding: v.holding, target: v.target, ...(v.reach ? { reach: v.reach } : {}), ...(v.previous ? { previous: v.previous } : {}), ...(v.territory ? { territory: true } : {}) }, f);
+  // (territory-impl: one tile, paid in ore by the first home; the witness when the card names one)
+  if (name === TERRITORY_CLAIM) return territoryClaimIntent({ holding: v.holding, target: v.target, ...(v.witness ? { witness: v.witness } : {}), ...(v.village ? { village: v.village } : {}) }, f);
+  if (WIDE_BUILT_ACTS.includes(name)) return wideHostIntent(name, v.standing ? { wide: v.wide, standing: v.standing } : { wide: v.wide }, f);
+  if (name === 'FileTicket') {
+    check(Array.isArray(v.sites) && v.sites.length === 1 && exact(f, ['sites']) && Array.isArray(f.sites) && f.sites.length === 1, 'LocalActShape');
+    const s0 = village(v.sites[0]), f0 = village(f.sites[0]);
+    check(s0.p === f0.p && s0.q === f0.q && s0.site === f0.site, 'LocalActShape');
+    return { name, subject: { sites: [s0] }, fields: { sites: [s0] } };
   }
   const h = village(v.holding);
   if (name === 'PlaceHome') {
@@ -241,7 +330,8 @@ export function localActIntentOf(name, v, fields, wallet) {
     return { name, subject: { holding: h, faction: v.faction }, fields: { p: h.p, q: h.q, site: h.site } };
   }
   if (name === 'Harvest') { check(exact(f, []), 'LocalActShape'); return { name, subject: { holding: h }, fields: {} }; }
-  if (name === 'Build') { check(exact(f, ['item']) && int(f.item, 0, 7), 'LocalActShape'); return { name, subject: { holding: h }, fields: { item: f.item } }; }
+  // (TEST-ONLY coexist lane: also the S1 workshop, item 8 — the relay takes it only on its coexist pins; elsewhere 0-7 as before)
+  if (name === 'Build') { check(exact(f, ['item']) && int(f.item, 0, localLane() === COEXIST_LANE ? 8 : 7), 'LocalActShape'); return { name, subject: { holding: h }, fields: { item: f.item } }; }
   // (the ABI's own widths: unit 1 byte; n and troops 4 bytes; tile 1 byte, 0-60 on the province's map)
   if (name === 'Train') { check(exact(f, ['unit', 'n']) && int(f.unit, 0, 255) && int(f.n, 1, 0xffffffff), 'LocalActShape'); return { name, subject: { holding: h }, fields: { unit: f.unit, n: f.n } }; }
   check(exact(f, ['unit', 'troops', 'tile']) && int(f.unit, 0, 255) && int(f.troops, 1, 0xffffffff) && int(f.tile, 0, 60), 'LocalActShape');
@@ -258,10 +348,22 @@ export function localActIntentOf(name, v, fields, wallet) {
 export const LOCAL_ACT_LOADED_LIMIT = 67108864;
 
 /** The message of `intent` for `identity` on `blockhash`: the game's own builder, the wallet as fee payer and actor. */
-export function localActMessage(intent, identity, rulesetHash, blockhash) {
-  const A = seasonAddresses(identity.programId, LOCAL_ACT_SEASON_ID);
+export function localActMessage(intent, identity, rulesetHash, blockhash, lane = LOCAL_LANE) {
+  const seasonId = lane.seasonId;
+  const A = seasonAddresses(identity.programId, seasonId);
   check(A.season === identity.seasonAddress, 'LocalActIdentity');
+  if (intent.name === WIDE_CLAIM) return wideClaimMessage(intent, { programId: identity.programId, seasonId, wallet: identity.address, blockhash, loadedLimit: LOCAL_ACT_LOADED_LIMIT });
+  if (intent.name === TERRITORY_CLAIM) return territoryClaimMessage(intent, { programId: identity.programId, seasonId, wallet: identity.address, blockhash, loadedLimit: LOCAL_ACT_LOADED_LIMIT });
+  check(lane.names.includes(intent.name), 'LocalActNotAllowed');
+  if (WIDE_BUILT_ACTS.includes(intent.name)) return wideHostMessage(intent, { programId: identity.programId, seasonId, wallet: identity.address, world: worldIdOf(A.season, identity.programId), blockhash, loadedLimit: LOCAL_ACT_LOADED_LIMIT });
+  // (TEST-ONLY, the coexist lane: the one builder the relay rebuilds with too)
+  if (COEXIST_ACTS.includes(intent.name)) {
+    const profile = profileForHash(rulesetHash) ?? (laneOfRuleset(rulesetHash) === COEXIST_LANE ? 3 : null);
+    check(profile === 3, 'LocalActIdentity');
+    return rightsMessage(intent, { programId: identity.programId, seasonId, wallet: identity.address, blockhash, loadedLimit: LOCAL_ACT_LOADED_LIMIT, profile });
+  }
   const profile = profileForHash(rulesetHash), wallet = identity.address;
+  if (intent.name === OUTPOST_ACT) return outpostMessage(intent, { programId: identity.programId, seasonId, wallet, blockhash, loadedLimit: LOCAL_ACT_LOADED_LIMIT, profile });
   const v = { addresses: A, wallet, actor: wallet, profile, ...intent.subject };
   const fields = intent.name === 'Join' ? { faction: intent.fields.faction, session: Uint8Array.from(decode(wallet)), session_expiry: BigInt(intent.fields.session_expiry) } : { ...intent.fields };
   const built = buildShape({ programId: identity.programId, name: intent.name, accounts: accountsFor(intent.name, v), fields, feePayer: wallet, blockhash, profile });
@@ -273,7 +375,7 @@ export function localActMessage(intent, identity, rulesetHash, blockhash) {
 
 /** One bounded POST of JSON to one of the three loopback routes; never a retry, never credentials. → the parsed answer; a refusal throws its code with `refused: true`. */
 export async function postLocalAct(origin, path, body, { fetch: fetcher = (...a) => globalThis.fetch(...a), timeoutMs = LOCAL_ACT_TIMEOUT_MS } = {}) {
-  check([LOCAL_ACT_CONTEXT_PATH, LOCAL_ACT_SUBMIT_PATH, LOCAL_ACT_STATUS_PATH].includes(path), 'BadLocalActPath');
+  check(ACT_PATHS.includes(path), 'BadLocalActPath');
   const text = JSON.stringify(body); check(text.length <= LOCAL_ACT_MAX_BYTES, 'LocalActTooLarge');
   const abort = new AbortController(), timer = setTimeout(() => abort.abort(), timeoutMs);
   let res, raw;
@@ -283,7 +385,7 @@ export async function postLocalAct(origin, path, body, { fetch: fetcher = (...a)
   } catch { fail('LocalActNoAnswer'); } finally { clearTimeout(timer); }
   check(typeof raw === 'string' && raw.length <= LOCAL_ACT_MAX_BYTES, 'LocalActTooLarge');
   let value; try { value = JSON.parse(raw); } catch { fail('LocalActNoAnswer'); }
-  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status });
+  if (!res.ok) throw Object.assign(new Error('refused'), { code: codeOf(value, 'LocalActRefused'), refused: true, status: res.status, detail: value?.detail });
   return value;
 }
 
@@ -294,7 +396,9 @@ export async function postLocalAct(origin, path, body, { fetch: fetcher = (...a)
  * `deps`: `allowed()` → the page's local-play gate (`{ok, relay}`), `identity()` → `fs.localPlay`, `rulesetHash()` →
  * the Season's ruleset hash (64 hex), `signer()` → the live memory-only wallet, `post` (tests).
  */
-export async function submitLocalAct({ name, v, fields }, { allowed, identity, rulesetHash, signer, post = postLocalAct } = {}) {
+// (devnet play: `lane` = devnetLane(…), and `sign(wire)` → the connected wallet's signed transaction bytes — the page's
+//  ordinary Wallet Standard signTransaction; the signed bytes are checked exactly as the memory-only wallet's are)
+export async function submitLocalAct({ name, v, fields }, { allowed, identity, rulesetHash, signer, post = postLocalAct, lane = LOCAL_LANE, sign = null } = {}) {
   // (`httpStatus`: when the relay answered with a status, or did not answer at all (503) — the page's existing notice
   //  texts say "unavailable" for 5xx and "busy" for 429 from it (fi18n.mjs `failureText`); no new sentence is made)
   const no = (code, httpStatus = undefined) => ({ ok: false, code, error: code, ...(Number.isInteger(httpStatus) ? { httpStatus } : {}) });
@@ -304,26 +408,32 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
     const gate = () => { const a = allowed(); if (!a?.ok) fail(a?.code ?? 'LocalActNotAllowed'); return a.relay; };
     const origin = gate();
     const i = identity(), w = signer();
-    check(object(i) && address(i.address) && address(i.programId) && address(i.seasonAddress) && i.cluster === 'localnet', 'LocalActIdentity');
+    check(object(i) && address(i.address) && address(i.programId) && address(i.seasonAddress) && i.cluster === lane.cluster, 'LocalActIdentity');
+    check(lane.names.includes(name), 'LocalActNotAllowed');
     check(!!w && w.destroyed === false && w.address === i.address, 'LocalActSigner');
     wallet = i.address;
     const hash = rulesetHash(); check(typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash), 'LocalActIdentity');
     const intent = localActIntentOf(name, v, fields, wallet);
-    const ctx = await post(origin, LOCAL_ACT_CONTEXT_PATH, { schema: LOCAL_ACT_CONTEXT_SCHEMA });
+    const ctx = await post(origin, lane.paths.context, lane.kind === 'local' ? { schema: LOCAL_ACT_CONTEXT_SCHEMA } : { schema: lane.schemas.context, wallet });
     check(exact(ctx, ['wallet', 'blockhash']) && ctx.wallet === wallet && exact(ctx.blockhash, ['hash', 'last_valid_block_height', 'context_slot'])
       && address(ctx.blockhash.hash) && uintText(ctx.blockhash.last_valid_block_height) && uintText(ctx.blockhash.context_slot), 'BadLocalActContext');
-    message = localActMessage(intent, i, hash, ctx.blockhash.hash); height = Number(ctx.blockhash.last_valid_block_height);
+    message = localActMessage(intent, i, hash, ctx.blockhash.hash, lane); height = Number(ctx.blockhash.last_valid_block_height);
     // (the context was awaited: the page, the identity and the wallet are asked again before anything is signed)
     check(gate() === origin && signer() === w && w.destroyed === false && identity() === i, 'LocalActChanged');
-    const account = (await w.wallet.features['standard:connect'].connect()).accounts.find(a => a.address === wallet);
-    check(!!account, 'LocalActSigner');
-    const [out] = await w.wallet.features['solana:signTransaction'].signTransaction({ account, transaction: wireTransaction(message, []) });
-    const signed = await localDepartSigned(out?.signedTransaction ?? [], { message, digest: toHex(sha256(message)) }, wallet);
+    let signedBytes;
+    if (sign) signedBytes = await sign(wireTransaction(message, []));
+    else {
+      const account = (await w.wallet.features['standard:connect'].connect()).accounts.find(a => a.address === wallet);
+      check(!!account, 'LocalActSigner');
+      const [out] = await w.wallet.features['solana:signTransaction'].signTransaction({ account, transaction: wireTransaction(message, []) });
+      signedBytes = out?.signedTransaction;
+    }
+    const signed = await localDepartSigned(signedBytes ?? [], { message, digest: toHex(sha256(message)) }, wallet);
     check(gate() === origin && signer() === w && w.destroyed === false && identity() === i, 'LocalActChanged');
     sig = signed.signature; bytes = signed.wire.length;
     // from here the transaction may reach the chain: ONE POST, and its signature is this order's for good
     attempted = true;
-    const answer = await post(origin, LOCAL_ACT_SUBMIT_PATH, { schema: LOCAL_ACT_SUBMIT_SCHEMA, name: intent.name, subject: intent.subject, fields: intent.fields, transaction_b64: toBase64(signed.wire) });
+    const answer = await post(origin, lane.paths.submit, { schema: lane.schemas.submit, name: intent.name, subject: intent.subject, fields: intent.fields, transaction_b64: toBase64(signed.wire) });
     check(object(answer) && ['submitted', 'unknown'].includes(answer.status) && answer.signature === sig && answer.name === intent.name, 'BadLocalActSubmitted');
     return { ok: true, signature: sig, message, feePayer: wallet, lastValidBlockHeight: height, bytes };
   } catch (e) {
@@ -340,6 +450,11 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
     // In both the transaction may be, or already is, on the chain. Losing the signature there would let the same
     // order be built again on a new blockhash and done twice. It is followed by its signature and never sent again.
     if (e?.refused === true && LOCAL_ACT_PRESEND_REFUSALS.includes(code)) return no(code, statusOf(e));
+    // (2026-11-19) the runner's definite "not taken": not sent, with the program's code
+    if (e?.refused === true && LOCAL_ACT_REJECTED.includes(code)) {
+      const pc = e.detail?.program_code;
+      return { ...no(code, statusOf(e)), ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) };
+    }
     return { ok: true, signature: sig, message, feePayer: wallet, lastValidBlockHeight: height, bytes, outcome: 'unknown', relayCode: code };
   }
 }
@@ -350,14 +465,16 @@ export async function submitLocalAct({ name, v, fields }, { allowed, identity, r
  * `pending` is not a failure and not an expiry: this path has no "did not take effect" settlement, so a command that
  * never lands stays "not confirmed" — never "failed", never "done".
  */
-export function localActRead({ allowed, post = postLocalAct } = {}) {
+export function localActRead({ allowed, post = postLocalAct, lane = LOCAL_LANE } = {}) {
   return async signature => {
     try {
       const a = allowed(); if (!a?.ok) return { ok: false, code: a?.code ?? 'LocalActNotAllowed' };
-      const v = await post(a.relay, LOCAL_ACT_STATUS_PATH, { schema: LOCAL_ACT_STATUS_SCHEMA, signature });
+      const v = await post(a.relay, lane.paths.status, { schema: lane.schemas.status, signature });
       check(object(v) && v.signature === signature && ['pending', 'processed', 'confirmed', 'finalized', 'failed'].includes(v.status), 'BadLocalActStatus');
       if (v.status === 'confirmed' || v.status === 'finalized') return { ok: true, state: 'landed', slot: Number.isSafeInteger(v.slot) ? v.slot : null };
-      if (v.status === 'failed') { check(v.err !== null && v.err !== undefined, 'BadLocalActStatus'); return { ok: true, state: 'failed', code: 'TransactionFailed' }; }
+      // (fix-loop11, LP11-1 audit: with the program's error number when the chain's error carries one — the page then says
+      //  the program's reason, and the W2 card waits a turn after NotResident as it does for one refused before sending)
+      if (v.status === 'failed') { check(v.err !== null && v.err !== undefined, 'BadLocalActStatus'); const pc = Array.isArray(v.err?.InstructionError) ? v.err.InstructionError[1]?.Custom : undefined; return { ok: true, state: 'failed', code: 'TransactionFailed', ...(Number.isInteger(pc) && pc >= 0 && pc <= 0xffffffff ? { programCode: pc } : {}) }; }
       return { ok: true, state: 'pending' };
     } catch (e) { return { ok: false, code: codeOf(e, 'LocalActNoAnswer') }; }
   };

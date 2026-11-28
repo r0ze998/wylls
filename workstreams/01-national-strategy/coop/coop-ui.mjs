@@ -8,6 +8,7 @@ import { STATE_JA } from './arrival.mjs';
 import { OUTCOME_JA, requestHistory } from './history.mjs';
 import { jointOfRequest, requestsOfJoint, personalLinks, sameCtx } from './crosslinks.mjs';
 import * as W from '../../../permutation-server/web/wallet.mjs';
+import { mountOf, under } from './mount.mjs';
 import { equal } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { parseTransaction } from '../../../permutation-server/web/sdk/solana-tx.mjs';
 import { encode as toBase58 } from '../../../permutation-server/web/sdk/base58.mjs';
@@ -16,11 +17,24 @@ import { rpcReader, sendOutcome } from './chain.mjs';
 import { sourceCandidates, sourceToUse, placeKey, planBasisOf } from './sources.mjs';
 import { GAME_PAGE, compositionOf, compositionText } from './composition.mjs';
 import { arrivedCandidates, excludedCaravans, createArrivedPicks, renderArrived, arrivedClick } from './arrived.mjs';
+import { shown } from './lang.mjs';   // 表示の言語（日本語か英語）。この画面の文は日本語のまま書き、表示だけを lang.mjs が英語にする
+
+// (fix-loop14, LP14-14) A wallet's name is its own (the wallet standard's `name`: whatever the wallet calls itself). The
+// local test world's page key calls itself in English (permutation-server/web/frontier/hud/coopboard-local.mjs
+// COOP_WALLET_NAME), so the Japanese board read 「署名する人：GMqY…XsTU（Local Play Wallet (memory only) — co-op records
+// only）」. That one name is said in the board's own words (the English table gives the English back); any other wallet's
+// name is shown as it is.
+// (verify-pr217: the wallet chooser's row above the line said the same English name; it uses the same words.)
+const LOCAL_TEST_WALLET = 'Local Play Wallet (memory only) — co-op records only';
+const walletWords = name => (name === LOCAL_TEST_WALLET ? 'このページのテスト用の鍵（メモリのみ・協力の記録だけに署名）' : name);
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const short = a => (a ? `${String(a).slice(0, 4)}…${String(a).slice(-4)}` : '?');
-const nationName = n => `国${Number(n) + 1}`;
+// (fix-loop9, LP9-8: the nations by their names — the game page's (permutation-server/web/i18n.mjs CIV_NAMES), in the
+//  program's order — not 「国1…国6」, which read as a different nation: Borealis was listed as 「…（国1）」)
+export const NATION_JA = Object.freeze(['アステル', 'ボレアリス', 'シンダー', 'ダンマール', 'エンバー', 'フィヨルダル']);
+const nationName = n => NATION_JA[Number(n)] ?? `国${Number(n) + 1}`;
 const needText = o => Object.entries(o ?? {}).map(([r, v]) => `${RESOURCE_JA[r] ?? r} ${v}`).join('・') || '—';
 const VERIFICATION_JA = { RuleDerived: '規則から', Recorded: '記録から', Unverifiable: '確認できない', KnownZero: '0 と分かっている' };
 const REQ_JA = { open: '受付中', cancelled: '取り消し', expired: '期限切れ' };
@@ -33,8 +47,12 @@ const goalId = 'crossing-storehouse-v1';
 
 function say(text, kind = '') { $('msg').innerHTML = text ? `<span class="${kind}">${esc(text)}</span>` : ''; }
 
+// （2026-11-18、B13）板が入口の下の道に置かれたとき（ローカルプレイの世界ごとの板）、/coop/*・/h/* はその下で読む
+const MOUNT = mountOf(globalThis.location?.pathname);
+const at = p => under(MOUNT, p);
+
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const r = await fetch(at(path), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
   return r.json();
 }
 /**
@@ -43,7 +61,7 @@ async function api(path, body) {
  */
 async function apiRead(path) {
   let r;
-  try { r = await fetch(path); } catch (e) { throw new Error(`届かない（${e.message ?? e}）`); }
+  try { r = await fetch(at(path)); } catch (e) { throw new Error(`届かない（${e.message ?? e}）`); }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   try { return await r.json(); } catch { throw new Error('答えが JSON でない'); }
 }
@@ -65,11 +83,13 @@ const DEV = 'dev';
  * ウォレットを選ぶ：ゲームと同じ wallet.mjs で、ブラウザにある Wallet Standard のウォレットを並べる（Phantom などの拡張）。
  * Dev Wallet（localnet だけ）は、選んで押したときに初めて有効にする（有効にすると、この画面の localStorage に鍵の種を作るため）。
  */
+let walletPicked = false;
 function renderWallets() {
   const list = W.list(chainOf()).filter(e => !e.dev);
-  const opts = [...list.map((e, i) => `<option value="${i}"${e.why ? ' disabled' : ''}>${esc(e.name)}${e.why ? `（${esc(e.why)}）` : ''}</option>`),
+  const opts = [...list.map((e, i) => `<option value="${i}"${e.why ? ' disabled' : ''}>${esc(walletWords(e.name))}${e.why ? `（${esc(e.why)}）` : ''}</option>`),
     ...(chainOf() === 'solana:localnet' ? [`<option value="${DEV}">Dev Wallet（ローカル）</option>`] : [])];
-  const keep = $('wallet').value;
+  // （2026-11-18、B13）人が選ぶ前は、あとから見つかったウォレット（ゲームの画面が渡すローカルプレイの鍵など）を Dev Wallet より先に選ぶ
+  const keep = walletPicked ? $('wallet').value : null;
   $('wallet').innerHTML = opts.join('') || '<option disabled>使えるウォレットが見つからない</option>';
   if ([...$('wallet').options].some(o => o.value === keep && !o.disabled)) $('wallet').value = keep;
   else { const first = [...$('wallet').options].find(o => !o.disabled); if (first) $('wallet').value = first.value; }
@@ -94,7 +114,7 @@ async function connectWallet() {
         return r.signature;
       },
     };
-    $('who').textContent = `署名する人：${short(c.address)}（${c.name}）`;
+    $('who').textContent = `署名する人：${short(c.address)}（${walletWords(c.name)}）`;
     say('');
     await refresh();
   } catch (e) { say(`接続できない：${e.message ?? e}`, 'bad'); }
@@ -112,7 +132,7 @@ async function post(rec, done) {
   // はっきり分かるもの以外（ほかの状態・空・形の違う答え・届かない）は「届いたか分からない」：未送信とも断りとも言わない。
   let status, body = null;
   try {
-    const res = await fetch('/coop/records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(signed) });
+    const res = await fetch(at('/coop/records'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(signed) });
     status = res.status;
     try { body = await res.json(); } catch { body = null; }
   } catch (e) { await refresh(); return say(`板に届いたか分からない（${e.message ?? e}）。読み直した表示で確かめてください`, 'warn'); }
@@ -127,7 +147,7 @@ const myNation = () => Number($('nation').value);
 function renderJoint() {
   const rows = view.joint;
   $('joint').querySelector('.body').innerHTML = `
-    <div class="note">${esc(cfg.goals[goalId].what)}。費用（S1）：${esc(needText(cfg.goals[goalId].cost))}。ほかの人から：${esc(needText(cfg.goals[goalId].fromOthers))}［仮］。報酬はない。</div>
+    <div class="note">${esc(cfg.goals[goalId].what)}。費用：${esc(needText(cfg.goals[goalId].cost))}。ほかの人から：${esc(needText(cfg.goals[goalId].fromOthers))}［仮］。報酬はない。</div>
     ${rows.length ? rows.map(j => `
       <div class="req" data-host="${esc(j.host)}" data-goal="${esc(j.goalId)}">
         <div><b>${esc(short(j.host))}</b>（${j.hostNation === null ? `<span class="warn">国籍未検証</span>` : esc(nationName(j.hostNation))}）の貯蔵庫：
@@ -181,8 +201,12 @@ function onNav(e) {
 }
 for (const id of ['joint', 'personal', 'requests']) $(id).addEventListener('click', onNav);
 
+// (fix-loop9, LP9-8: the self-declared nation follows the chain's Citizen once it is known — unless the person chose
+//  one: it is still only a declaration, never used to judge — so a request no longer says 「国1」 by default)
+let nationChosen = false;
 function renderNation() {
   const n = view.nation;
+  if (n && Number.isInteger(n.nation) && !nationChosen && $('nation').value !== String(n.nation)) $('nation').value = String(n.nation);
   $('nationPanel').querySelector('.body').innerHTML = !n ? '<div class="note">署名する人を接続すると出る</div>'
     : n.nation === null ? `<div class="warn" data-testid="my-nation">国籍未検証：${esc(n.why)}</div><div class="note">${esc(n.note)}</div>`
     : `<div data-testid="my-nation">${esc(nationName(n.nation))}（チェーンの Citizen で確かめた）：依頼 ${n.requests} 件、この国の人が届けた証明できる到着 ${n.deliveredFromNation} 本</div>
@@ -285,7 +309,7 @@ document.addEventListener('toggle', e => {
  * 鍵は 送る人｜プログラム｜シーズン｜依頼。読み直した表示で結び付いた・送信の記録がある隊商は、出すときにもう一度除く。
  */
 // 状態の持ち方は arrived.mjs createArrivedPicks（答えは始めた鍵にだけ当てる。同じ鍵の新しい読みが古い答えを捨てる）
-const arrivedPicks = createArrivedPicks({ scan: a => arrivedCandidates(rpcReader('/coop/rpc'), a.season, a.wallet, a.request, a.opts), changed: () => { if (view) renderRequests(); } });
+const arrivedPicks = createArrivedPicks({ scan: a => arrivedCandidates(rpcReader(at('/coop/rpc')), a.season, a.wallet, a.request, a.opts), changed: () => { if (view) renderRequests(); } });
 const arrivedPickKey = q => (signer && cfg ? [signer.address, cfg.season.programId, cfg.season.seasonId, q.id].join('|') : null);
 // 行の描き方は arrived.mjs renderArrived（試験と同じ関数）。着いたと言うのは delivered だけ・量は言わない
 const arrivedHtml = q => renderArrived({ ready: !!(signer && cfg?.chain && cfg?.rpcProxy), pick: arrivedPicks.get(arrivedPickKey(q)), request: q, ctx: q.ctx ?? cfg.season, view, ctxKey, names: RESOURCE_JA });
@@ -333,7 +357,7 @@ async function refresh() {
   let v2, f2;
   try {
     // （2026-11-17）ヘラルドの隊商の一覧は、読めたかどうかを持つ：{state: 'ok', data} | {state: 'unread', why}（view と同じ snapshot で当てる）
-    const feedRead = fetch('/h/caravans.json').then(async r => {
+    const feedRead = fetch(at('/h/caravans.json')).then(async r => {
       if (!r.ok) return { state: 'unread', why: `HTTP ${r.status}` };
       let j;
       try { j = await r.json(); } catch { return { state: 'unread', why: 'JSON でない' }; }
@@ -521,7 +545,7 @@ async function loadSources(q) {
   const pick = { seq: ++srcSeq, status: 'loading', why: null, cands: null, chosen: prev ? prev.chosen : null, preview: null };
   srcPicks.set(key, pick);
   renderRequests();
-  const r = await sourceCandidates(rpcReader('/coop/rpc'), cfg.season, signer.address);
+  const r = await sourceCandidates(rpcReader(at('/coop/rpc')), cfg.season, signer.address);
   if (srcPicks.get(key) !== pick) return;
   Object.assign(pick, r.status === 'ok' ? { status: 'ok', why: null, cands: r.cands } : { status: 'unread', why: r.why, cands: null });
   renderRequests();
@@ -552,7 +576,7 @@ async function previewSource(q) {
   pick.preview = { chosen: chosenAt, basis, status: 'loading', text: '見込みをチェーンから読んでいる…' };
   renderRequests();
   let plan;
-  try { plan = await planSend({ reader: rpcReader('/coop/rpc'), season: cfg.season, wallet: c.address, request: q, cargo: resp.offer, source: use.source }); }
+  try { plan = await planSend({ reader: rpcReader(at('/coop/rpc')), season: cfg.season, wallet: c.address, request: q, cargo: resp.offer, source: use.source }); }
   catch (e) { plan = { ok: false, why: `チェーンを読めない：${e.message ?? e}` }; }
   if (srcPicks.get(key) !== pick || pick.previewSeq !== seq || pick.chosen !== chosenAt || srcKey(q) !== key || W.connected()?.address !== c.address) return;
   // 読んでいる間に、依頼の中身（状態・届け先・量・世界・自分の答え）が変わったら、古い依頼で立てた見込みは出さない
@@ -577,7 +601,7 @@ async function sendOnce(q) {
   if (!use.ok) return say(`送れない：${use.why}`, 'warn');
   // （2026-11-17、同じ入口）送る前に、この入口のヘラルドの世界を読み直す。別の世界なら送らない（分からないときは、これまでどおり）
   if ((await readComposition()).state === 'different') return say(`送れない：${compositionText(composed, cfg)}`, 'bad');
-  const reader = rpcReader('/coop/rpc');
+  const reader = rpcReader(at('/coop/rpc'));
   say('送り元・道・番号をチェーンから読んでいます…');
   const plan = await planSend({ reader, season: cfg.season, wallet: c.address, request: q, cargo: resp.offer, source: use.source });
   // 計画を読んでいる間に、送る人・依頼・送り元の選択が変わったら、この計画は使わない（新しい選択に古い計画を当てない）
@@ -595,7 +619,7 @@ async function sendOnce(q) {
   // 送る前の見込み（判定ではない）
   const short = Object.entries(plan.estimate.shortfall);
   const est = estText(plan);
-  if (!confirm(`村 (${plan.src.p},${plan.src.q}) 村${plan.src.site} から ${plan.plan.dirs.length} マス、隊商 #${plan.fields.seq} で ${needText(resp.offer)} を送ります。\n${est}\nウォレットで署名しますか？`)) return say(`送らなかった。${est}`, short.length ? 'warn' : '');
+  if (!confirm(shown(`村 (${plan.src.p},${plan.src.q}) 村${plan.src.site} から ${plan.plan.dirs.length} マス、隊商 #${plan.fields.seq} で ${needText(resp.offer)} を送ります。\n${est}\nウォレットで署名しますか？`))) return say(`送らなかった。${est}`, short.length ? 'warn' : '');
   say(`${est}。ウォレットで署名してください`);
   // ウォレットが署名した直後、中継へ出す前に、板へ sending の記録を残す（再読込・板の再起動の後も結果を追え、二重に送らない）。
   // 板が断ったら（結果の分からない送信が残っている等）、中継へは出さない。
@@ -627,7 +651,7 @@ async function sendOnce(q) {
  * 成功したときだけ結び付ける。失敗・不一致・番号を取られた・期限切れなら、送り直せる。分からないままなら、板の記録が残るので次は送らない。
  */
 async function followSend(q, z, signature = null) {
-  const reader = rpcReader('/coop/rpc');
+  const reader = rpcReader(at('/coop/rpc'));
   const plan = { wallet: z.responder, caravan: z.caravan, src: z.src, dst: q.to, cargo: RESOURCES.map(r => z.cargo[r] ?? 0) };
   for (let i = 0; i < FOLLOW_TRIES; i++) {
     const o = await sendOutcome(reader, cfg.season, plan, { signature, walletSig: z.walletSig, blockhash: z.blockhash });
@@ -653,7 +677,8 @@ $('send').addEventListener('click', () => {
 });
 $('leave').addEventListener('click', () => post({ kind: 'leave', goalId }, 'この目的から抜けた。自分の依頼は取り消し、応じた答えは取り下げた。送った隊商はそのまま届く'));
 $('connect').addEventListener('click', connectWallet);
-$('nation').addEventListener('change', refresh);
+$('wallet').addEventListener('change', () => { walletPicked = true; });
+$('nation').addEventListener('change', () => { nationChosen = true; refresh(); });
 $('judge').addEventListener('change', refresh);
 
 (async () => {
@@ -661,7 +686,7 @@ $('judge').addEventListener('change', refresh);
   W.discover();
   W.onChange(renderWallets);
   renderWallets();
-  $('season').textContent = `シーズン ${cfg.season.seasonId}（プログラム ${short(cfg.season.programId)}）`;
+  $('season').textContent = `世界の番号 ${cfg.season.seasonId}（プログラム ${short(cfg.season.programId)}）`;
   await readComposition();   // （2026-11-17、同じ入口）投げない：読めなければ「分からない」と言う
   $('goalTitle').textContent = cfg.goals[goalId].title;
   $('judge').innerHTML = cfg.judges.map(j => `<option value="${esc(j.id)}"${j.id === cfg.judge ? ' selected' : ''}>${esc(j.label)}</option>`).join('');
@@ -678,8 +703,8 @@ $('judge').addEventListener('change', refresh);
   if (to && /^-?\d+,-?\d+,\d+,\d+$/.test(to) && sameWorld) [$('toP').value, $('toQ').value, $('toSite').value, $('toGen').value] = to.split(',');
   else if (to && /^-?\d+,-?\d+,\d+,\d+$/.test(to)) {
     $('entryWarn').textContent = qs.get('program') === null || qs.get('season') === null
-      ? '入口の村が、どの世界（シーズン・プログラム）の村か分からないため、届け先に入れていない。この板の世界の届け先の村を入れてください'
-      : `入口の村は別の世界（シーズン ${qs.get('season').slice(0, 20)}）の村のため、届け先に入れていない。この板の世界（シーズン ${cfg.season.seasonId}）の届け先の村を入れてください`;
+      ? '入口の村が、どの世界（世界の番号・プログラム）の村か分からないため、届け先に入れていない。この板の世界の届け先の村を入れてください'
+      : `入口の村は別の世界（世界の番号 ${qs.get('season').slice(0, 20)}）の村のため、届け先に入れていない。この板の世界（世界の番号 ${cfg.season.seasonId}）の届け先の村を入れてください`;
     $('entryWarn').hidden = false;
   } else if (to !== null) { $('entryWarn').textContent = `入口から渡された届け先（?to=${to.slice(0, 40)}）が読めない。届け先の村を入れてください`; $('entryWarn').hidden = false; }   // 接続などの知らせで消えない欄
   // （2026-11-17、一つの依頼）名指しされた依頼は、届け先と同じく、入口の村の世界がこの板の世界のときだけ持つ。

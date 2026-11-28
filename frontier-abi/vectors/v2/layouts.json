@@ -4312,9 +4312,21 @@
           "ty": "u8"
         },
         {
-          "name": "RSV",
+          "name": "CENTRE",
           "off": 81,
-          "len": 47,
+          "len": 1,
+          "ty": "u8"
+        },
+        {
+          "name": "SPAWN_REACH",
+          "off": 82,
+          "len": 1,
+          "ty": "u8"
+        },
+        {
+          "name": "RSV",
+          "off": 83,
+          "len": 45,
           "ty": "rsv"
         }
       ]

@@ -11,8 +11,8 @@ test('the entry fills the destination only for this board\'s present world', () 
   assert.match(ui, /const sameWorld = sameCtx\(\{ programId: qs\.get\('program'\), seasonId: qs\.get\('season'\) \}, cfg\.season\);/);
   assert.match(ui, /if \(to && \/\^-\?\\d\+,-\?\\d\+,\\d\+,\\d\+\$\/\.test\(to\) && sameWorld\) \[\$\('toP'\)\.value/);
   // another world, or a world not named: not filled, and why (the broken-format case keeps its own words)
-  assert.match(ui, /入口の村が、どの世界（シーズン・プログラム）の村か分からないため、届け先に入れていない/);
-  assert.match(ui, /入口の村は別の世界（シーズン \$\{qs\.get\('season'\)\.slice\(0, 20\)\}）の村のため、届け先に入れていない/);
+  assert.match(ui, /入口の村が、どの世界（世界の番号・プログラム）の村か分からないため、届け先に入れていない/);
+  assert.match(ui, /入口の村は別の世界（世界の番号 \$\{qs\.get\('season'\)\.slice\(0, 20\)\}）の村のため、届け先に入れていない/);
   assert.match(ui, /入口から渡された届け先（\?to=\$\{to\.slice\(0, 40\)\}）が読めない。届け先の村を入れてください/);
 });
 
@@ -31,8 +31,10 @@ test('reads: GET fails on anything but a 2xx JSON; the config too', () => {
   assert.match(ui, /cfg = await apiRead\('\/coop\/config'\);/);
   assert.match(ui, /apiRead\(`\/coop\/view\?\$\{v\}`\)/);
   // the POST of a record reads the status itself (post()); api() stays for the other callers (sendOnce/followSend)
-  assert.match(ui, /const res = await fetch\('\/coop\/records', \{ method: 'POST',/);
-  assert.match(ui, /async function api\(path, body\) \{\n\s+const r = await fetch\(path, body \? \{ method: 'POST'/);
+  // (2026-11-18, B13) every path of the board's origin is read under the page's mount (mount.mjs; '' at the root)
+  assert.match(ui, /const res = await fetch\(at\('\/coop\/records'\), \{ method: 'POST',/);
+  assert.match(ui, /async function api\(path, body\) \{\n\s+const r = await fetch\(at\(path\), body \? \{ method: 'POST'/);
+  assert.match(a, /try \{ r = await fetch\(at\(path\)\); \}/);
 });
 
 test('a view is applied whole: shape checked, five renders or none, the old view and DOM restored on a failure, said as old', () => {

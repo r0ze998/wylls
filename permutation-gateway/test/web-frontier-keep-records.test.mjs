@@ -68,7 +68,11 @@ test('a capture is a notification with “go there”, marked as the viewer’s 
   assert.doesNotMatch(String(FEED.renderCentre(feed, 'holding')), /砦/);
   assert.match(FEED.bellSummary(feed, 229).text, /砦 1/);
   setLang('en');
-  assert.equal(FEED.diffFeed(at(0, 229, [contest]), at(0, 229, [contest, taken]))[0].text, 'Cinder took the keep of province -3,4 from Borealis (turn 228)');
+  assert.equal(FEED.diffFeed(at(0, 229, [contest]), at(0, 229, [contest, taken]))[0].text, 'Cinder took the keep of Province -3,4 from Borealis (turn 228)');
+  // (loop-play13: the English table defined 「砦 {0}」 twice and the later '{0} keep' won — "Turn 91 in brief: 2 keep")
+  assert.match(FEED.bellSummary(feed, 229).text, /: 1 keep$/);
+  const two = FEED.pushFeed([], [...lost, { ...lost[0], id: `${lost[0].id}:2` }], 1000);
+  assert.match(FEED.bellSummary(two, 229).text, /: 2 keeps$/);
 });
 
 test('the chronicle lists a contest’s start and the capture by bell, the viewer’s nation’s marked', () => {
@@ -121,7 +125,7 @@ test('a clash on the keep tile says what it was for; the verification section is
   assert.match(done, new RegExp(`この戦いは州 -3,4 の砦をめぐるものです：いまの保持者 ${N2} · 第228ターンに ${N2} が ${N1} から奪った`));
   assert.match(done, /data-act="goto" data-p="-3" data-q="4">砦を見る/);
   const running = String(renderReport(fs({ ...KEEP, holder: 1 }, new Map([['-3,4', live]]))));
-  assert.match(running, new RegExp(`いまの保持者 ${N1}、奪取まで 44/72 ターン`));
+  assert.match(running, new RegExp(`いまの保持者 ${N1}。${N2}が包囲中：44/72 ターン（すべて満たすと奪取）`));   // (fix-loop14, LP14-5: the besieger is named)
   const plain = String(renderReport(fs(undefined)));
   assert.doesNotMatch(plain, /砦/);
   const strip = s => s.replace(/<p class="report-keep">[\s\S]*?<\/p>\s*/, '');

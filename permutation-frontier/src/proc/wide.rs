@@ -147,6 +147,7 @@ use frontier_abi::world_index::land::{
 use frontier_abi::world_index::march::{
     self as wm, wide_host_alias, MarchError, MarchEvent, MarchState, WideTransit,
 };
+use frontier_abi::world_index::reach as wreach;
 use frontier_abi::world_index::resolve::{self as wres, ResolveError};
 use frontier_abi::world_index::roster::{self as wro, WideRoster};
 use frontier_abi::world_index::rules::{self as wr, OpeningInput, RulesError, WideRulesConfig};
@@ -242,6 +243,10 @@ pub fn dispatch(p: &Pubkey, a: &[AccountInfo], data: &[u8]) -> R<()> {
         C::Dissolve(x) => dissolve_as(p, a, &x, &Auth::Wallet),
         C::Economy(x) => economy_exec::economy_as(p, a, &x, &Auth::Wallet),
         C::Garrison(x) => garrison_exec::garrison_as(p, a, &x, &Auth::Wallet),
+        C::ClaimTile(x) => territory::claim_tile_as(p, a, &x, &Auth::Wallet),
+        C::TerritorySettle(_) => territory::settle(p, a),
+        C::TerritoryDecay(x) => territory::decay(p, a, &x),
+        C::TerritoryConquer(_) => territory::conquer(p, a),
         command @ (C::DeclareSiege(_) | C::SettleCapture(_) | C::ResolveWithConquest(_)) => {
             require_conquest_lifecycle()?;
             conquest_draft::execute_command(p, a, command)
@@ -679,6 +684,21 @@ pub fn set_rules(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     if x.config_version != wr::WIDE_RULES_CONFIG_VERSION {
         return Err(FrontierError::BadData.into());
     }
+    // ⑧ wide land (i): a Season whose disk keeps are mixed on every ring
+    // (`placement` 2) takes the same function past ring 128, or (Q-1, owner
+    // 2026-11-24, expansion-gameplay-1) the Neutral rule — every wide keep
+    // opens unowned (`BadData` otherwise).
+    let placement = season_cq(&season_ai.try_borrow_data()?)?.placement;
+    let holder = wr::KeepHolderRule::from_byte(x.keep_holder).map_err(rules_err)?;
+    if !wr::keep_holder_allowed(placement, holder) {
+        return Err(FrontierError::BadData.into());
+    }
+    // ⑧ (d): under placement 2 a wide Free City is the deployed kernel's
+    // (`DeployedLe32V1`); the different wide formula is refused (`BadData`).
+    let free_city = wr::FreeCityRule::from_byte(x.free_city).map_err(rules_err)?;
+    if !wr::free_city_allowed(placement, free_city) {
+        return Err(FrontierError::BadData.into());
+    }
     let rec = WideRulesConfig::new(
         hdr.id,
         world,
@@ -817,7 +837,11 @@ pub fn open_province(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
         .map_err(rules_err)?;
     let mut opening =
         WideProvince::open(world, hdr.id, coord, &seed, &rules, now_bell, 0).map_err(land_err)?;
-    let keep = wr::wide_keep_open(opening.keep_holder, keep_tile, &cq.keep_params(), now_bell)
+    // E-Q1 (territory-impl, owner 2026-11-24 12:09): the new-world bundle's
+    // neutral keeps open weaker (`KeepHolderRule::keep_guard`).
+    let mut keep_prm = cq.keep_params();
+    keep_prm.home_guard = cfg.keep_holder.keep_guard(keep_prm.home_guard);
+    let keep = wr::wide_keep_open(opening.keep_holder, keep_tile, &keep_prm, now_bell)
         .map_err(|_| kernel(SUB_KEEP_CAP))?;
     let garrison_milli = cq
         .free_city_garrison
@@ -901,6 +925,11 @@ pub fn open_province(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
             .province
             .write_identity(&mut pd)
             .map_err(|_| BAD_ACCOUNT)?;
+        // T-1 … T-8 (territory-impl): the province plays the configuration's
+        // territory rule (trailer byte; 0 = none).
+        if !wl::set_territory_rule(&mut pd, cfg.keep_holder.territory()) {
+            return Err(BAD_ACCOUNT);
+        }
     }
     // The wedge fund's live counters (I-48) and the wide seed's count.
     {
@@ -1227,6 +1256,40 @@ fn previous_final(
 /// `TICKET_ESCROW` and funder are untouched); the Citizen's marker
 /// (`ticket::mark`: `TICKET_BELL = now_bell`, zero sites, the ticket
 /// bits). No record of the wide ticket itself (module doc).
+/// The reach witness of a wide claim (expansion-gameplay-1,
+/// `world_index::reach`): `w` read-only, owned by the program, a wide
+/// province of this Season and world at its canonical address
+/// (`BadAccount`), and `faction`'s land at `now_bell` — a village of the
+/// nation there or a keep the nation won (`OutpostRule` otherwise). → its
+/// province distance to the target.
+#[allow(clippy::too_many_arguments)]
+fn reach_witness_distance(
+    p: &Pubkey,
+    ctx: &AddrCtx,
+    season_id: u64,
+    world: WorldId,
+    w: &AccountInfo,
+    faction: u8,
+    now_bell: u32,
+    target: WideCoord,
+) -> R<u128> {
+    if w.is_writable {
+        return Err(BAD_ACCOUNT);
+    }
+    let rec = province_at(w, p, season_id)?.ok_or(BAD_ACCOUNT)?;
+    if rec.world != world {
+        return Err(BAD_ACCOUNT);
+    }
+    expect_key(w, &wl::province_address(ctx, rec.coord))?;
+    let wd = w.try_borrow_data()?;
+    let (mine, _) = cz::province_weights(&wd, faction, now_bell)?;
+    let keep = frontier_abi::conquest_model::read_keep(&wd)?;
+    if !wreach::is_nation_land(faction, mine, keep.as_ref()) {
+        return Err(crate::CqError::OutpostRule.into());
+    }
+    Ok(rec.coord.distance(target))
+}
+
 pub fn claim_site(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
     claim_site_as(p, a, d, &Auth::Wallet)
 }
@@ -1236,8 +1299,15 @@ pub fn claim_site(p: &Pubkey, a: &[AccountInfo], d: &[u8]) -> R<()> {
 pub(crate) fn claim_site_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) -> R<()> {
     check_accounts(WideIx::ClaimSite, a, None)?;
     let x = wix::ClaimSite::decode(d)?;
+    // Twelve positions, or thirteen with the reach witness (expansion-
+    // gameplay-1; `world_index::reach`).
+    let (fixed, reach_ai) = match a.len() {
+        12 => (a, None),
+        13 => (&a[..12], a.get(12)),
+        _ => return Err(FrontierError::TooManyAccounts.into()),
+    };
     let [_actor, payer, season_ai, citizen, frontier, province, record, anchor_ai, anchor_province, prev_ai, prev_province, _system] =
-        a
+        fixed
     else {
         return Err(FrontierError::TooManyAccounts.into());
     };
@@ -1379,8 +1449,42 @@ pub(crate) fn claim_site_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth
     // A wide ring and a wide distance are compared against `u8` bounds;
     // saturating the narrowing can only turn a pass into a refusal.
     let target_ring = u32::try_from(coord.ring()).unwrap_or(u32::MAX);
-    let range = u32::try_from(anchor_coord.distance(coord)).unwrap_or(u32::MAX);
-    let (mine, total) = {
+    // T-6 (territory-impl, owner 2026-11-24 12:09): in a territory world a
+    // village is a building inside the claimer's own territory. The 13th
+    // account is then the target's territory record (never a reach
+    // witness), the site's tile must be the claimer's, and ownership is the
+    // reach: neither the range nor #206's share rule applies.
+    let territory = {
+        let pd = province.try_borrow_data()?;
+        wl::territory_rule_of(&pd).ok_or(BAD_ACCOUNT)?
+    };
+    let (range, witness_distance) = if territory.is_some() {
+        let rec_ai = reach_ai.ok_or(FrontierError::TooManyAccounts)?;
+        territory::require_own_site(
+            p, &ctx, hdr.id, world, coord, rec_ai, province, x.site, citizen,
+        )?;
+        (0, None)
+    } else {
+        // The reach witness, when named: a wide province of this world, read
+        // only, that is the claimer's nation's land (`OutpostRule` otherwise);
+        // the range is then the nearer of the anchor and the witness.
+        let witness_distance = match reach_ai {
+            None => None,
+            Some(w) => Some(reach_witness_distance(
+                p, &ctx, hdr.id, world, w, faction, now_bell, coord,
+            )?),
+        };
+        let range = u32::try_from(wreach::claim_range(
+            anchor_coord.distance(coord),
+            witness_distance,
+        ))
+        .unwrap_or(u32::MAX);
+        (range, witness_distance)
+    };
+    let _ = witness_distance;
+    let (mine, total) = if territory.is_some() {
+        (0, 0)
+    } else {
         let pd = province.try_borrow_data()?;
         cz::province_weights(&pd, faction, now_bell)?
     };
@@ -2766,6 +2870,7 @@ pub fn resident_act(p: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> R<()> {
         C::Dissolve(d) => dissolve_as(p, a, &d, &auth),
         C::Economy(e) => economy_exec::economy_as(p, a, &e, &auth),
         C::Garrison(x) => garrison_exec::garrison_as(p, a, &x, &auth),
+        C::ClaimTile(x) => territory::claim_tile_as(p, a, &x, &auth),
         C::DeclareSiege(_) => conquest_exec::declare_siege_resident(p, accounts, d),
         _ => Err(FrontierError::BadData.into()),
     }
@@ -2785,6 +2890,12 @@ mod economy_exec;
 /// Citizen, holding, province and both receipt chains commit atomically.
 #[path = "wide_garrison_exec.rs"]
 mod garrison_exec;
+
+/// Player territory on wide land (territory-impl, owner 2026-11-24 12:09):
+/// WideClaimTile (0xDA op 7), WideTerritorySettle / Decay / Conquer
+/// (0xDC ops 12–14).
+#[path = "wide_territory.rs"]
+mod territory;
 
 #[cfg(feature = "expedition-dispatch-experimental")]
 #[path = "wide_expedition_dispatch.rs"]
@@ -4112,11 +4223,11 @@ pub fn close_roster(p: &Pubkey, a: &[AccountInfo]) -> R<()> {
 /// `NotImplemented` refusal. No policy gate of the departure (the player
 /// prologue, the identity gate, the boundary, the funds) is bypassed by
 /// this: only the final refusal-before-effects is lifted, in that build.
-pub const DEPART_DEBIT_ENABLED: bool = cfg!(all(
-    test,
-    feature = "native-crypto-tests",
-    not(target_os = "solana")
-));
+pub const DEPART_DEBIT_ENABLED: bool = NATIVE_CRYPTO_TEST || LOCAL_WIDE_DEPART;
+const NATIVE_HOST_TEST: bool = cfg!(all(test, not(target_os = "solana")));
+const NATIVE_CRYPTO_TEST: bool = NATIVE_HOST_TEST && cfg!(feature = "native-crypto-tests");
+/// TEST-only localnet lane (Cargo.toml `localnet-wide-depart`; never devnet).
+const LOCAL_WIDE_DEPART: bool = cfg!(feature = "localnet-wide-depart");
 
 /// 0xDA WideDepart(host ref, transit_slot, arrive_bell, tip, commit,
 /// seal): the deployed player prologue + `[holding w] [province w]

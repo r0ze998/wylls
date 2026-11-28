@@ -31,6 +31,7 @@ import { icon, RESOURCE_ICON } from './icons.mjs';
 import { plateLines as protoPlateLines } from './proto.mjs';
 import { tileWhat, provinceName } from './place.mjs';
 import { viewerState } from './drawer.mjs';
+import { notOpenText } from '../world-not-open.mjs';
 import { conquestEnabled, renderStandings as renderConquestStandings } from '../screens/conquest.mjs';
 import { raidOffers } from '../screens/s1.mjs';
 import { renderWidePips, renderWideInventoryStatus } from '../screens/wideholding.mjs';
@@ -43,6 +44,7 @@ export const NEAR_FULL_SECS = 3600;
 export { activeHolding } from '../fstate.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { heartlandFull } from '../home.mjs';
+import { withLand, signedNet, landPart, landSplit } from '../landfood.mjs';
 
 // ------------------------------------------------------------------ the bell pill
 /** `{bell, secondsLeft, frac, urgency, beforeGenesis, ended}` at chain time `now`. */
@@ -61,15 +63,22 @@ export function bellModel(clock, now) {
  * perHour, fullIn, state}]`, only resources the holding produces or holds;
  * `fullIn` is seconds to the cap (0 when full, null without production),
  * `state` 'full' | 'near' | 'ok'.
+ * (food-net-caravan, owner Q-LP17-2: `land` — the land upkeep charged to this village, milli-food per hour,
+ *  landfood.mjs landUpkeepMilli — makes the food's `perHour` the NET rate, with `villagePerHour` and `landPerHour`
+ *  beside it; `fullIn` follows the net rate. 0: as before.)
  */
-export function resourceModel(holding, now) {
+export function resourceModel(holding, now, { land = 0 } = {}) {
   if (!holding) return [];
   return storesAt(holding, now, RESOURCE_ORDER)
     .filter(s => s.value > 0 || s.perHour !== 0)
+    .map(s => withLand(s, land))
     .map(s => {
       const fullIn = s.cap > 0 && s.value >= s.cap ? 0 : s.perHour > 0 && s.cap > 0 ? Math.ceil(((s.cap - s.value) / s.perHour) * 3600) : null;
       const state = fullIn === 0 ? 'full' : fullIn !== null && fullIn <= NEAR_FULL_SECS ? 'near' : 'ok';
-      return { resource: s.resource, name: RESOURCES[s.resource], value: s.value, cap: s.cap, perHour: s.perHour, fullIn, state };
+      // (fix-loop18, LP18-7: a store that falls — the first village's food under the land upkeep — says when it is
+      //  empty at this rate, as a rising one says when it is full: `emptyIn` seconds, only on a falling store that holds something)
+      const emptyIn = s.perHour < 0 && s.value > 0 ? Math.ceil((s.value / -s.perHour) * 3600) : null;
+      return { resource: s.resource, name: RESOURCES[s.resource], value: s.value, cap: s.cap, perHour: s.perHour, fullIn, state, ...(s.landPerHour > 0 ? { villagePerHour: s.villagePerHour, landPerHour: s.landPerHour } : {}), ...(emptyIn !== null ? { emptyIn } : {}) };
     });
 }
 
@@ -85,7 +94,10 @@ export function span(secs) {
 export const signedResourceRate = n => `${n >= 0 ? '+' : '−'}${fmtNum(Math.abs(n))}`;
 
 export function resourceTitle(r) {
-  const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? '' : L`満杯まで ${span(r.fullIn)}`;
+  // (fix-loop18, LP18-7: 「空になるまで …」 on a falling store, where a rising one says 「満杯まで …」)
+  const full = r.fullIn === 0 ? L`満杯です（これ以上は貯まりません）` : r.fullIn === null ? (r.emptyIn > 0 ? L`空になるまで ${span(r.emptyIn)}` : '') : L`満杯まで ${span(r.fullIn)}`;
+  // (food-net-caravan: the first village's food — the net rate, then what the village makes and what the land takes)
+  if (r.landPerHour > 0) return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, `${L`毎時 ${signedNet(r.perHour)}`}${landSplit(r)}`, full].filter(Boolean).join(' · ');
   return [`${r.name} ${fmtNum(r.value)} / ${fmtNum(r.cap)}`, L`毎時 ${signedResourceRate(r.perHour)}`, full].filter(Boolean).join(' · ');
 }
 
@@ -171,7 +183,7 @@ export function renderStrip(tokens, open = null, max = tokens.length) {
   return shown.map((r, i) => html`<button type="button" class="res res-${r.state}" data-act="res-open" data-r="${all ? '*' : r.resource}" data-res="${r.resource}" aria-expanded="${open === (all ? '*' : r.resource) ? 'true' : 'false'}" aria-haspopup="dialog" title="${resourceTitle(r)}" aria-label="${all ? L`${resourceTitle(r)} · ほか ${fmtNum(tokens.length - max)} 種` : resourceTitle(r)}">
     ${icon(RESOURCE_ICON[r.resource] ?? 'crate', `res-ic res-c-${r.resource}`)}
     <span class="res-val">${fmtNum(r.value)}</span><span class="res-short" aria-hidden="true">${shortNum(r.value)}</span>
-    ${r.perHour !== 0 ? html`<span class="res-rate">${L`${signedResourceRate(r.perHour)}/時`}</span>` : ''}
+    ${r.landPerHour > 0 ? html`<span class="res-rate res-rate-land">${L`${signedNet(r.perHour)}/時`}${landPart(r)}</span>` : r.perHour !== 0 ? html`<span class="res-rate">${L`${signedResourceRate(r.perHour)}/時`}</span>` : ''}
     ${r.state === 'full' ? html`<span class="res-flag">${L`満杯`}</span>` : r.state === 'near' ? html`<span class="res-flag">${span(r.fullIn)}</span>` : ''}
     ${more > 0 && i === shown.length - 1 ? html`<span class="res-more-n" aria-hidden="true"><span class="res-more-w">${L`ほか ${fmtNum(more)}`}</span><span class="res-more-s">${icon('list', 'res-more-ic')}${fmtNum(more)}</span></span>` : ''}
   </button>`);
@@ -189,21 +201,27 @@ export function shortNum(n) {
  * One resource across the viewer's holdings (UI plan E1, Civ's yield
  * breakdown on press): `{resource, name, total, perHour, rows: [{holding,
  * value, cap, perHour, fullIn, state}]}`.
+ * (food-net-caravan: `landOf(holding)` → the land upkeep charged to it, milli-food per hour — its food row and the
+ *  sum are then net, with `villagePerHour` / `landPerHour`.)
  */
-export function resourceBreakdown(holdings, resource, now) {
+export function resourceBreakdown(holdings, resource, now, landOf = null) {
   const rows = [];
   for (const h of holdings ?? []) {
-    const r = resourceModel(h, now).find(x => x.resource === resource);
-    if (r) rows.push({ holding: h, value: r.value, cap: r.cap, perHour: r.perHour, fullIn: r.fullIn, state: r.state });
+    const r = resourceModel(h, now, { land: landOf ? landOf(h) : 0 }).find(x => x.resource === resource);
+    if (r) rows.push({ holding: h, value: r.value, cap: r.cap, perHour: r.perHour, fullIn: r.fullIn, state: r.state, ...(r.landPerHour > 0 ? { villagePerHour: r.villagePerHour, landPerHour: r.landPerHour } : {}), ...(r.emptyIn > 0 ? { emptyIn: r.emptyIn } : {}) });
   }
-  return { resource, name: RESOURCES[resource], total: rows.reduce((a, r) => a + r.value, 0), perHour: rows.reduce((a, r) => a + r.perHour, 0), rows };
+  // (food-net-caravan: the sum is the net one too; the land's part — one village pays it — is carried for the words)
+  const land = rows.find(r => r.landPerHour > 0);
+  const sum = (k) => Math.round(rows.reduce((a, r) => a + (r[k] ?? r.perHour), 0) * 1000) / 1000;
+  return { resource, name: RESOURCES[resource], total: rows.reduce((a, r) => a + r.value, 0), perHour: land ? sum('perHour') : rows.reduce((a, r) => a + r.perHour, 0), rows,
+    ...(land ? { villagePerHour: sum('villagePerHour'), landPerHour: land.landPerHour } : {}) };
 }
 
 /** Every resource of the viewer's holdings in one list (the phone's strip shows one): `[breakdown]`. */
-export function allBreakdowns(holdings, now) {
+export function allBreakdowns(holdings, now, landOf = null) {
   const seen = new Set();
   for (const h of holdings ?? []) for (const r of resourceModel(h, now)) seen.add(r.resource);
-  return RESOURCE_ORDER.filter(r => seen.has(r)).map(r => resourceBreakdown(holdings, r, now));
+  return RESOURCE_ORDER.filter(r => seen.has(r)).map(r => resourceBreakdown(holdings, r, now, landOf));
 }
 
 /** The popover for every resource: one row each, a press opens that one's breakdown. */
@@ -212,18 +230,20 @@ export function renderAllBreakdowns(list) {
     <button type="button" class="btn small pop-x" data-act="res-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
     <ul class="list res-rows">${list.map(b => html`<li class="${b.rows.some(r => r.state === 'full') ? 'res-full' : ''}"><button type="button" class="res-row" data-act="res-open" data-r="${b.resource}">
       <span class="res-row-name">${icon(RESOURCE_ICON[b.resource] ?? 'crate', `res-ic res-c-${b.resource}`)} ${b.name}</span><span>${fmtNum(b.total)}</span>
-      <span class="muted">${L`毎時 ${signedResourceRate(b.perHour)}`}</span><span class="muted">${b.rows.some(r => r.state === 'full') ? L`満杯` : ''}</span></button></li>`)}</ul>`;
+      <span class="muted">${b.landPerHour > 0 ? html`${L`毎時 ${signedNet(b.perHour)}`}${landPart(b)}` : L`毎時 ${signedResourceRate(b.perHour)}`}</span><span class="muted">${b.rows.some(r => r.state === 'full') ? L`満杯` : ''}</span></button></li>`)}</ul>`;
 }
 
 /** The breakdown popover's markup. */
 export function renderBreakdown(b) {
   if (!b) return '';
-  return html`<div class="res-pop-head"><strong>${b.name}</strong> <span>${L`合計 ${fmtNum(b.total)} · 毎時 ${signedResourceRate(b.perHour)}`}</span>
+  return html`<div class="res-pop-head"><strong>${b.name}</strong> <span>${b.landPerHour > 0 ? html`${L`合計 ${fmtNum(b.total)} · 毎時 ${signedNet(b.perHour)}`}${landPart(b)}` : L`合計 ${fmtNum(b.total)} · 毎時 ${signedResourceRate(b.perHour)}`}</span>
     <button type="button" class="btn small pop-x" data-act="res-close" aria-label="${L`閉じる`}">${icon('close')}</button></div>
     <ul class="list res-rows">${b.rows.map(r => html`<li class="res-${r.state}"><button type="button" class="res-row" data-act="goto" data-p="${r.holding.p}" data-q="${r.holding.q}">
       <span class="res-row-name">${holdingName(r.holding)}</span>
-      <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${L`毎時 ${signedResourceRate(r.perHour)}`}</span>
-      <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? L`満杯まで ${span(r.fullIn)}` : ''}</span></button></li>`)}</ul>
+      <span>${fmtNum(r.value)} / ${fmtNum(r.cap)}</span><span class="muted">${r.landPerHour > 0 ? html`${L`毎時 ${signedNet(r.perHour)}`}${landPart(r)}` : L`毎時 ${signedResourceRate(r.perHour)}`}</span>
+      <span class="muted">${r.fullIn === 0 ? L`満杯` : r.fullIn !== null ? L`満杯まで ${span(r.fullIn)}` : r.emptyIn > 0 ? L`空になるまで ${span(r.emptyIn)}` : ''}</span></button></li>`)}</ul>
+    ${b.landPerHour > 0 ? html`<p class="muted res-land-note">${L`「土地」は、あなたの土地の維持費です。最初の村の食料から、ターンごとに払われます。`}</p>` : ''}
+    ${b.horizonLine ? html`<p class="muted res-land-horizon">${b.horizonLine}</p>` : ''}
     <p class="muted">${L`増える量は、建物と村のまわりの土地で決まります。満杯になると増えません。村の画面で収穫や建設ができます。`}</p>`;
 }
 
@@ -313,8 +333,15 @@ export function nextThing(FS, { guide = null, items = null } = {}) {
     // (a step with its own press says the press: 「探索する土地を選ぶ」 is what the player does; the step's theme, 「建設を待つ
     // 間に、周りを知ろう」, is the tooltip and the steps list. The pill carried both and was cut off on a phone: the design
     // review of 2026-10-24. `short`: the line the prompt shows)
-    const short = guide.go ? go.label : guide.title;
-    return { kind: 'guide', icon: 'compass', kicker, title: guide.title, label: go.label, short, text: L`${kicker}：${guide.title}（${go.label}）`, hint: guide.go && guide.text ? `${guide.title} — ${guide.text}` : guide.go ? guide.title : guide.text, act: go.act, data: go.data ?? {}, more: list.length };
+    // (fix-loop5, L5-7: while the step waits — a host forming — the pill says the wait, and a press for meanwhile is said
+    //  as 「待つ間に：…」, never as if it were the step)
+    const short = guide.wait ?? (guide.go ? go.label : guide.title);
+    const label = go.aside ? L`待つ間に：${go.label}` : go.label;
+    // (verify-pr268: while the step waits, its name for a screen reader and its tooltip say the wait the pill shows —
+    //  「村の確定を待つ」 — not the step's theme: the button read 「ガイド 2/8：軍勢を編成する（待つ間に：建設をひらく）」 aloud
+    //  while the village could form no host, and its name did not hold its visible words, WCAG 2.5.3)
+    const head = guide.wait ?? guide.title;
+    return { kind: 'guide', icon: 'compass', kicker, title: guide.title, label, short, text: L`${kicker}：${head}（${label}）`, hint: guide.go && guide.text ? `${head} — ${guide.text}` : guide.go ? head : guide.text, act: go.act, data: go.data ?? {}, more: list.length };
   }
   if (!list.length) return null;
   const x = list[0];
@@ -376,6 +403,12 @@ export function renderPlate(FS) {
   const joined = Number.isInteger(faction);
   // until the viewer's record has answered, the plate says only that it is being read (UX design 12.3): no state
   // of the game, no button that depends on the answer
+  // (page-not-open-yet) the world is not created yet: nothing is being read and nothing failed — the plate says so, with
+  // when it opens; no reload key (the page opens it by itself)
+  if (FS.notOpen && !FS.season) {
+    const t = notOpenText(FS.notOpen);
+    return html`<div class="plate plate-open plate-miss plate-notopen" role="status"><span class="plate-text"><strong class="plate-name">${t.title}</strong><span class="plate-sub">${t.sub}</span></span></div>`;
+  }
   const known = viewerState(FS);
   if (known === 'pending') return html`<div class="plate plate-load" role="status"><span class="plate-spin" aria-hidden="true"></span><span class="plate-sub">${L`記録を読み込んでいます…`}</span></div>`;
   if (known === 'unreachable') {
@@ -383,8 +416,13 @@ export function renderPlate(FS) {
       <span class="plate-acts"><button type="button" class="btn plate-go" data-act="reload">${icon('return')}${L`読み込み直す`}</button></span></div>`;
   }
   if (!joined) {
+    // (the loop-play report B8: while the title stands, the game behind it is hidden and inert (frontier.css
+    //  `body[data-title="up"]`, app.mjs markTitle), and the title's own key says 「国を選ぶ」 too. This plate's key of the
+    //  same name then stood in the document unseen: a script — or anything that finds a key by its name or its
+    //  `data-act` — found the hidden one first ("element is not visible"). While the title stands the plate has no key:
+    //  the one 「国を選ぶ」 in the document is the one on screen. The plate is drawn again when the title lifts.)
     return html`<div class="plate plate-open"><span class="plate-text"><strong class="plate-name">${L`まだ国に加わっていません`}</strong><span class="plate-sub">${L`選ぶのは国だけです。村の場所は自動で決まります。`}</span></span>
-      <span class="plate-acts"><button type="button" class="btn primary plate-go" data-act="join-open">${L`国を選ぶ`}</button></span></div>`;
+      ${FS.titleUp ? '' : html`<span class="plate-acts"><button type="button" class="btn primary plate-go" data-act="join-open">${L`国を選ぶ`}</button></span>`}</div>`;
   }
   const me = ownTag(FS) !== null ? ownIdentity(FS) : null;
   // the viewer's face: their nation's character, in the gold ring that says "yours" (people/faces.mjs)
@@ -411,7 +449,7 @@ export function renderPlate(FS) {
       <span class="plate-text"><strong class="plate-name">${name}${h.state === 2 ? '' : html` <span class="plate-tag">${L`仮`}</span>`}</strong>
         <span class="plate-sub">${who}</span>
         ${warned ? html`<span class="plate-warn">${icon('alert')}${L`来襲の恐れ`}</span>` : clocks.length ? html`<span class="plate-clock">${clocks[0]}</span>` : ''}
-        ${surveyed > 0 ? html`<span class="plate-survey" title="${L`このシーズンに測量したマスの数です。村や軍勢から見えた土地、探索したマス、進軍で通ったマスが入ります。`}">${icon('chart')}${L`測量 ${fmtNum(surveyed)} マス`}</span>` : ''}</span>
+        ${surveyed > 0 ? html`<span class="plate-survey" title="${L`この世界で測量したマスの数です。村や軍勢から見えた土地、探索したマス、進軍で通ったマスが入ります。`}">${icon('chart')}${L`測量 ${fmtNum(surveyed)} マス`}</span>` : ''}</span>
       <span class="plate-home">${icon('home')}</span>
     </button>
     ${protoPlateLines(FS)}
@@ -423,20 +461,23 @@ export function renderPlate(FS) {
  * The bottom-left corner (`aside#rail`): the to-do tab (its list when `todoOpen`), then the plate.
  * The spectator sees the standings there instead.
  */
-export function renderRail(FS, { todoOpen = false } = {}) {
+export function renderRail(FS, { todoOpen = false, wait = '' } = {}) {
   if (FS.mode === 'spectate') {
     // (no false state at load, UX design 12.3: until the season's record or an overview has answered, the six nations
     // stood at 「村 0 · 0 州」 as if the world were empty — and for good when the season could not be read. The plate
     // says that the record is being read, or that it could not be; the standings come with the first answer.)
     const unread = !FS.season && !(FS.overviews?.size > 0);
-    const body = unread
-      ? html`<p class="read-state" role="status" data-read="${FS.error ? 'unread' : 'waiting'}">${icon(FS.error ? 'alert' : 'hourglass')}<span>${FS.error ? html`${L`シーズンの記録を読めません`}<span class="read-more">${L`通信の状態を確かめてください。読み込み直すと、もう一度試します。`}</span>` : L`記録を読み込んでいます…`}</span></p>`
+    // (page-not-open-yet) a world not created yet is neither being read nor unreadable
+    const notOpen = unread && FS.notOpen ? notOpenText(FS.notOpen) : null;
+    const body = notOpen ? html`<p class="read-state" role="status" data-read="notopen">${icon('hourglass')}<span>${notOpen.title}<span class="read-more">${notOpen.sub}</span></span></p>` : unread
+      ? html`<p class="read-state" role="status" data-read="${FS.error ? 'unread' : 'waiting'}">${icon(FS.error ? 'alert' : 'hourglass')}<span>${FS.error ? html`${L`世界の記録を読めません`}<span class="read-more">${L`通信の状態を確かめてください。読み込み直すと、もう一度試します。`}</span>` : L`記録を読み込んでいます…`}</span></p>`
       : html`${renderStandingsList(FS)}<p class="plate-note">${L`村の数は、ターンごとにまとめられる記録から数えています。`}</p>`;
     return html`<div class="plate plate-watch"><h2 class="todo-h todo-h-plain">${icon('eye')}<span>${L`国の順位`}</span></h2>${body}</div>`;
   }
   if (FS.mode !== 'play') return '';
   // (the wide pips: the viewer's wide inventory slots, read-only, beside the plate and never among its legacy pips)
-  return html`${renderTodo(FS, { open: todoOpen })}${renderPlate(FS)}${renderWideInventoryStatus(FS)}${renderWidePips(FS)}`;
+  // (pt-first-battle, Q-PT-13: `wait` — the "While you wait" panel the page composes, hud/waitpanel.mjs — stands first)
+  return html`${wait}${renderTodo(FS, { open: todoOpen })}${renderPlate(FS)}${renderWideInventoryStatus(FS)}${renderWidePips(FS)}`;
 }
 
 /**
@@ -444,10 +485,11 @@ export function renderRail(FS, { todoOpen = false } = {}) {
  * read-only wide pips the desktop rail carries (never among the plate's legacy pips), the one "next thing" row the
  * caller passes, the to-do lines. One composition for both widths, so a phone has the wide selector too.
  */
-export function renderRest(FS, { next = '', todoMax = 8 } = {}) {
+export function renderRest(FS, { next = '', todoMax = 8, wait = '' } = {}) {
   // (workstream 07: the wide inventory's status line stands AFTER the "next thing", not between it and the plate: on a
   // herald without the wide index every player has that line, and above the next thing it pushed the next thing out of
   // the phone's peek — the sheet at rest shows the plate and the next thing whole, interaction.screen.mjs. The line and
   // the pips are unchanged; only the order is.)
-  return [renderPlate(FS), html`${renderWidePips(FS)}`, next, html`${renderWideInventoryStatus(FS)}`, renderTodo(FS, { max: todoMax, open: true })];
+  // (pt-first-battle, Q-PT-13: the "While you wait" panel last, under the to-do lines: the peek keeps the plate and the next thing)
+  return [renderPlate(FS), html`${renderWidePips(FS)}`, next, html`${renderWideInventoryStatus(FS)}`, renderTodo(FS, { max: todoMax, open: true }), ...(wait ? [wait] : [])];
 }

@@ -273,6 +273,24 @@ pub struct World {
     /// V1–V13 suite reads only [`World::recs`]; the conquest audit and the
     /// conquest rule checks read these.
     pub cq_recs: Vec<CqRec>,
+    /// Per `(transaction, account)`, the lamports top-level System Program
+    /// transfers (`Transfer`, `TransferWithSeed`) move into the account:
+    /// anyone may credit any account, a program-owned one included
+    /// (verify-pr81: V13's Holding balance counts them).
+    pub sys_credits: std::collections::HashMap<(usize, Key), u64>,
+    /// Per transaction, the accounts a top-level instruction names that is
+    /// neither this program's, a System Program transfer, nor a
+    /// compute-budget one (another program could credit them by CPI).
+    pub foreign_keys: std::collections::HashMap<usize, std::collections::BTreeSet<Key>>,
+    /// The recorder's declared patches (`Input::declared`) per account, in
+    /// the input's order: `(at, state)`, in force from before `txs[at]`
+    /// ([`World::declare`]; empty for an archive that declares nothing).
+    pub declared: std::collections::HashMap<Key, Vec<(usize, Option<Account>)>>,
+    /// Every `(transaction, account)` whose state before the transaction
+    /// [`World::state_before`] / [`World::lamports_before`] took from a
+    /// declared patch (verifier-v7-patches): a judgement that read one is
+    /// never a PASS (`checks::run` turns it into `MissingData`).
+    pub declared_reads: std::cell::RefCell<std::collections::BTreeSet<(usize, Key)>>,
 }
 
 /// A conquest record (ABI v2 kinds 80–88), owned.
@@ -359,23 +377,61 @@ impl World {
             if !t.post.is_empty() {
                 w.has_post = true;
             }
-            match fclient::tx::from_wire(&t.tx) {
+            // verifier-v0v1: legacy, v0 (its lookups resolved by the
+            // record's `loaded`, which VT checks against the tables) and v1.
+            match crate::vmsg::Msg::of(t) {
                 Ok(parsed) => {
-                    let msg = &parsed.message;
+                    let msg = &parsed.view;
                     tx.keys = msg
                         .account_keys
                         .iter()
                         .enumerate()
-                        .map(|(k, a)| (a.to_bytes(), fclient::tx::is_writable_index(msg, k)))
+                        .map(|(k, a)| (a.to_bytes(), parsed.is_writable_index(k)))
                         .collect();
                     tx.fee_payer = tx.keys.first().map(|k| k.0);
-                    let b = fclient::tx::parse_budget(msg);
+                    let b = parsed.budget();
                     tx.cu_price = b.cu_price.unwrap_or(0);
                     tx.cu_limit = b.cu_limit.unwrap_or(0);
                     tx.loaded_limit = b.loaded_limit.unwrap_or(0);
+                    let system = fclient::addr::system_program();
+                    let budget = fclient::addr::compute_budget_program();
                     for (n, ci) in msg.instructions.iter().enumerate() {
                         let pid = msg.account_keys.get(ci.program_id_index as usize);
                         if pid.map(|p| p.to_bytes()) != Some(w.program) {
+                            let key_at = |j: usize| {
+                                ci.accounts
+                                    .get(j)
+                                    .and_then(|&a| msg.account_keys.get(a as usize))
+                                    .map(|k| k.to_bytes())
+                            };
+                            // System `Transfer` (2: [from, to]) and
+                            // `TransferWithSeed` (11: [from, base, to]).
+                            let tag = ci
+                                .data
+                                .get(..4)
+                                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+                            let amount = ci
+                                .data
+                                .get(4..12)
+                                .map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])));
+                            let to = match tag {
+                                Some(2) => key_at(1),
+                                Some(11) => key_at(2),
+                                _ => None,
+                            };
+                            match (pid == Some(&system), to, amount) {
+                                (true, Some(to), Some(amount)) => {
+                                    let c = w.sys_credits.entry((i, to)).or_default();
+                                    *c = c.saturating_add(amount);
+                                }
+                                _ if pid == Some(&budget) => {}
+                                _ => w.foreign_keys.entry(i).or_default().extend(
+                                    ci.accounts
+                                        .iter()
+                                        .filter_map(|&a| msg.account_keys.get(a as usize))
+                                        .map(|k| k.to_bytes()),
+                                ),
+                            }
                             continue;
                         }
                         let ix = Ix {
@@ -407,7 +463,7 @@ impl World {
                 tx.post.clear();
             }
             if tx.ok {
-                match fclient::log::bodies_from_logs(&t.logs, program) {
+                match ps2_bodies(&t.logs, program) {
                     Ok(bodies) => {
                         for (pos, b) in bodies.iter().enumerate() {
                             // The ABI v2 decoder reads M1's kinds exactly as
@@ -489,23 +545,106 @@ impl World {
         &self.txs[r.tx]
     }
 
-    /// The post-state of `k` written by the last successful transaction
-    /// before `tx` (exclusive) that wrote it.
-    pub fn state_before(&self, k: &Key, tx: usize) -> Option<&[u8]> {
-        let v = self.posts.get(k)?;
-        let i = v.partition_point(|&t| t < tx);
-        let t = *v.get(i.checked_sub(1)?)?;
-        self.txs[t]
-            .post
-            .get(k)
-            .and_then(|a| a.as_ref())
-            .map(|a| a.data.as_slice())
+    /// Takes the recorder's declared patches (`Input::declared`): from
+    /// then on [`World::state_before`] and its kin read the later of the
+    /// last archived post-state and the declared patch in force.
+    pub fn declare(&mut self, declared: &[crate::input::Declared]) {
+        self.declared.clear();
+        for d in declared {
+            self.declared
+                .entry(d.key)
+                .or_default()
+                .push((d.at, d.account.clone()));
+        }
     }
 
-    /// The post-state of `k` after transaction `tx` (inclusive: its own
-    /// post if it wrote `k`, else the last earlier one).
+    /// The last successful transaction before `tx` (exclusive) that carries
+    /// a post-state of `k`.
+    fn last_writer(&self, k: &Key, tx: usize) -> Option<usize> {
+        let v = self.posts.get(k)?;
+        let i = v.partition_point(|&t| t < tx);
+        v.get(i.checked_sub(1)?).copied()
+    }
+
+    /// The declared patch of `k` in force before transaction `tx` that is
+    /// later than its last archived write before `tx` (the rule of
+    /// `vx_reexec::before`, VWL's `acct_before` and `checks::Before`): `Some(state)`
+    /// (`None` inside: declared absent), `None` when the archive's post-state
+    /// (or nothing) stands.
+    pub fn declared_before(&self, k: &Key, tx: usize) -> Option<Option<&Account>> {
+        let (at, a) = self
+            .declared
+            .get(k)?
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= tx)?;
+        // (a patch made after the last write, before this transaction)
+        match self.last_writer(k, tx) {
+            Some(t) if *at <= t => None,
+            _ => Some(a.as_ref()),
+        }
+    }
+
+    /// The post-state of `k` written by the last successful transaction
+    /// before `tx` (exclusive) that wrote it, archived states only.
+    pub fn archived_before(&self, k: &Key, tx: usize) -> Option<&Account> {
+        let t = self.last_writer(k, tx)?;
+        self.txs[t].post.get(k).and_then(|a| a.as_ref())
+    }
+
+    /// The state of `k` before transaction `tx`: the post-state written by
+    /// the last successful transaction before `tx` that wrote it, or the
+    /// recorder's declared patch in force if that is later
+    /// ([`World::declared_before`]; verifier-v7-patches, D-dress-7: the
+    /// checks read only archived post-states and FAILed an honest season
+    /// whose recorder had patched a Holding after its last archived write).
+    /// A declared read is logged in [`World::declared_reads`].
+    pub fn state_before(&self, k: &Key, tx: usize) -> Option<&[u8]> {
+        self.account_before(k, tx).map(|a| a.data.as_slice())
+    }
+
+    /// The lamports of `k` before transaction `tx` ([`World::state_before`]'s
+    /// rule).
+    pub fn lamports_before(&self, k: &Key, tx: usize) -> Option<u64> {
+        self.account_before(k, tx).map(|a| a.lamports)
+    }
+
+    fn account_before(&self, k: &Key, tx: usize) -> Option<&Account> {
+        if let Some(d) = self.declared_before(k, tx) {
+            self.declared_reads.borrow_mut().insert((tx, *k));
+            return d;
+        }
+        self.archived_before(k, tx)
+    }
+
+    /// The lamports of `k` after transaction `tx`: its own post-state if it
+    /// wrote `k`, else the state before it.
+    pub fn lamports_after(&self, k: &Key, tx: usize) -> Option<u64> {
+        if self
+            .txs
+            .get(tx)
+            .is_some_and(|t| t.ok && t.post.contains_key(k))
+        {
+            return self.txs[tx].post.get(k)?.as_ref().map(|a| a.lamports);
+        }
+        self.lamports_before(k, tx)
+    }
+
+    /// The state of `k` after transaction `tx` (inclusive: its own post if
+    /// it wrote `k`, else the state before it, [`World::state_before`]).
     pub fn state_after(&self, k: &Key, tx: usize) -> Option<&[u8]> {
-        self.state_before(k, tx + 1)
+        if self
+            .txs
+            .get(tx)
+            .is_some_and(|t| t.ok && t.post.contains_key(k))
+        {
+            return self.txs[tx]
+                .post
+                .get(k)?
+                .as_ref()
+                .map(|a| a.data.as_slice());
+        }
+        self.state_before(k, tx)
     }
 
     /// The last post-state of `k` in the whole archive.
@@ -530,4 +669,36 @@ impl World {
 /// Base58 of a key (report entities).
 pub fn b58(k: &Key) -> String {
     Address::new_from_array(*k).to_string()
+}
+
+/// The PS2 bodies the program printed (`fclient::log::bodies_from_logs`,
+/// frame-checked).
+///
+/// The shared reader refuses a transaction that also printed a wide
+/// record (`PSW1`: the keeper and the herald must never read a wide season
+/// as an empty history). In a `playable-lane` build the wide records are
+/// another check's (VW1 walks their chains, VWL re-runs the instructions
+/// that print them), so here they are left out of the PS2 reading instead
+/// of failing every transaction that carries one (a wide economy action,
+/// a garrison, a province close). The default build is unchanged.
+pub fn ps2_bodies(
+    logs: &[String],
+    program: &Address,
+) -> Result<Vec<Vec<u8>>, fclient::log::LogError> {
+    if !cfg!(feature = "playable-lane") {
+        return fclient::log::bodies_from_logs(logs, program);
+    }
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let wide = |l: &String| {
+        l.strip_prefix("Program data: ")
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|tag| b64.decode(tag).ok())
+            .is_some_and(|tag| tag == b"PSW1")
+    };
+    if !logs.iter().any(wide) {
+        return fclient::log::bodies_from_logs(logs, program);
+    }
+    let kept: Vec<String> = logs.iter().filter(|l| !wide(l)).cloned().collect();
+    fclient::log::bodies_from_logs(&kept, program)
 }

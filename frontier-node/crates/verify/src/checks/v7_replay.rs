@@ -62,6 +62,60 @@ use crate::world::le;
 const V: &str = "V7";
 
 /// ClashInputs fate code of a kernel fate (1–5, the transit outcomes).
+/// Whether `k` is the Holding of a ClaimLandYield VL judges (the
+/// playable lane's land preview, 0xCE, as its transaction's only program
+/// instruction; `playable-lane` build only).
+fn land_claim_writes(cx: &Ctx, tx: &crate::world::Tx, k: &crate::world::Key) -> bool {
+    #[cfg(feature = "playable-lane")]
+    {
+        let pv = cx.f.params.as_ref().map(|p| p.program_version);
+        super::v0_coverage::playable(pv)
+            && ((tx.ixs.len() == 1
+                && tx.ixs[0].tag() == Some(frontier_abi::land_preview::TAG_CLAIM_LAND_YIELD)
+                && tx.ixs[0].key(4) == Some(*k))
+                || (vwl_owns(cx, tx) && tx.ixs.iter().any(|ix| ix.writes(k))))
+    }
+    #[cfg(not(feature = "playable-lane"))]
+    {
+        let _ = (cx, tx, k);
+        false
+    }
+}
+
+/// Q16-1 continued: a transaction that is one wide instruction VWL
+/// re-judges (the wide claims write a legacy anchor Holding: WideClaimSite
+/// touches it, pays the settler cost and logs its HARVEST). VWL re-runs the
+/// whole transaction and compares every program account it lists, so the
+/// Holding and its record are VWL's, not this check's. Player territory
+/// (verifier-territory): WideClaimTile and the keeper's upkeep settles touch
+/// the first home, charge it and log its HARVEST the same way, and VWL
+/// re-runs the keeper's multi-instruction territory transactions whole
+/// (`v0_coverage::vwl_tx`).
+fn vwl_owns(cx: &Ctx, tx: &crate::world::Tx) -> bool {
+    let pv = cx.f.params.as_ref().map(|p| p.program_version);
+    super::v0_coverage::playable(pv) && super::v0_coverage::vwl_tx(tx)
+}
+
+/// The instruction of `tx` outside ABI v2 that may write `k` and that V0
+/// judges UNVERIFIABLE (`judge_outside_v2`), if any.
+fn unmodelled_writer(cx: &Ctx, tx: &crate::world::Tx, k: &crate::world::Key) -> Option<String> {
+    let pv = cx.f.params.as_ref().map(|p| p.program_version);
+    tx.ixs.iter().find_map(|ix| {
+        let tag = ix.tag()?;
+        if frontier_abi::v2::Ix::from_tag(tag).is_some()
+            || !ix.accounts.iter().any(|(a, w)| a == k && *w)
+        {
+            return None;
+        }
+        match super::v0_coverage::judge_outside_v2(tag, &ix.data, pv, cx.s1) {
+            Some((crate::Severity::Unverifiable, _, _)) => {
+                Some(format!("instruction {} (tag {tag:#04x})", ix.index))
+            }
+            _ => None,
+        }
+    })
+}
+
 pub fn fate_code(f: &Fate) -> u8 {
     match f {
         Fate::Stays { .. } => transit_outcome::STAYS,
@@ -259,6 +313,9 @@ fn clashes_and_skips(cx: &mut Ctx) {
     let w = cx.w;
     let f = cx.f;
     let builder = ContractBuilder;
+    // verifier-v7-patches: the Province and ClashInputs before a CLASH or
+    // SKIP are the later of the archived post-state and a declared patch.
+    let pre = cx.before();
     let mut next: HashMap<(i32, i32), u32> = HashMap::new();
     // Every REVEAL of the run, first record per ArrivalSlot (integ-W6t: a
     // pre-pass, not only the reveals before the SKIP). The program refuses
@@ -283,6 +340,8 @@ fn clashes_and_skips(cx: &mut Ctx) {
                 let (p, q) = r.pq();
                 let b = r.ku32("bell");
                 let what = format!("clash ({p}, {q}) bell {b}");
+                pre.reset();
+                let mark = cx.findings.len();
                 let want = next.get(&(p, q)).copied();
                 if want != Some(b) {
                     cx.fail(
@@ -297,8 +356,8 @@ fn clashes_and_skips(cx: &mut Ctx) {
                 next.insert((p, q), b + 1);
                 let pk = f.ctx.province(p, q);
                 let (Some(pv), Some(ci)) = (
-                    w.state_before(&pk, r.tx),
-                    w.state_before(&f.ctx.clash_inputs(p, q, b), r.tx),
+                    pre.data(&pk, r.tx),
+                    pre.data(&f.ctx.clash_inputs(p, q, b), r.tx),
                 ) else {
                     cx.missing(V, what, b, Some(r.tx), "no post-states of the Province or the ClashInputs (an archive with post-states is needed)");
                     continue;
@@ -310,7 +369,8 @@ fn clashes_and_skips(cx: &mut Ctx) {
                 // A conquest season's Province is the v2 layout (R-22): the
                 // program's v2 resolve path (`crate::clash_v2`).
                 if let Some(prm) = cx.f.step_params().filter(|_| cx.v3) {
-                    clash_v2(cx, r, what, (p, q), b, pv, ci, &seed, &prm);
+                    clash_v2(cx, r, what.clone(), (p, q), b, pv, ci, &seed, &prm);
+                    cx.declared_pass(V, &pre, mark, what, b, Some(r.tx));
                     continue;
                 }
                 // v1.6 §22: the CLASH input digest (integ-W4 review: pinned,
@@ -394,18 +454,21 @@ fn clashes_and_skips(cx: &mut Ctx) {
                         cx.fail(
                             V,
                             CLASH_REPLAY_MISMATCH,
-                            what,
+                            what.clone(),
                             b,
                             Some(r.tx),
                             "the Province is not resolved through the bell after its CLASH",
                         );
                     }
                 }
+                cx.declared_pass(V, &pre, mark, what, b, Some(r.tx));
             }
             Kind::SKIP => {
                 let (p, q) = r.pq();
                 let (b0, k) = (r.pu32("b0"), r.pu8("n") as u32);
                 let what = format!("skip ({p}, {q}) bells {b0}..{}", b0 + k);
+                pre.reset();
+                let mark = cx.findings.len();
                 let want = next.get(&(p, q)).copied();
                 if want != Some(b0) || k == 0 {
                     cx.fail(
@@ -434,7 +497,7 @@ fn clashes_and_skips(cx: &mut Ctx) {
                         );
                     }
                 }
-                let Some(pv) = w.state_before(&f.ctx.province(p, q), r.tx) else {
+                let Some(pv) = pre.data(&f.ctx.province(p, q), r.tx) else {
                     cx.missing(
                         V,
                         what,
@@ -525,7 +588,7 @@ fn clashes_and_skips(cx: &mut Ctx) {
                                 cx.fail(
                                     V,
                                     CLASH_REPLAY_MISMATCH,
-                                    what,
+                                    what.clone(),
                                     b0,
                                     Some(r.tx),
                                     format!("skip write-back: the Province written differs from the bell-by-bell replay (first at byte {at})"),
@@ -536,12 +599,13 @@ fn clashes_and_skips(cx: &mut Ctx) {
                     Err((b, why)) => cx.fail(
                         V,
                         SKIP_NOT_QUIET,
-                        what,
+                        what.clone(),
                         b,
                         Some(r.tx),
                         format!("bell {b} of the run is not quiet: {why}"),
                     ),
                 }
+                cx.declared_pass(V, &pre, mark, what, b0, Some(r.tx));
             }
             _ => {}
         }
@@ -691,6 +755,9 @@ fn settle_dest(cx: &Ctx, tx: usize) -> Option<SettleDest> {
 fn transits(cx: &mut Ctx) {
     let w = cx.w;
     let f = cx.f;
+    // verifier-v7-patches: the destination's ClashInputs before the
+    // SettleTransit (archived or declared, the later).
+    let pre = cx.before();
     for (n, r) in w
         .recs
         .iter()
@@ -709,6 +776,8 @@ fn transits(cx: &mut Ctx) {
         }
         let host = r.ku64("host_id");
         let what = format!("transit of host {host}");
+        pre.reset();
+        let mark = cx.findings.len();
         let (outcome, code) = (r.pu8("outcome"), r.pu8("seal_code"));
         let Some(d) = f.depart_of(w, host, n, None) else {
             cx.fail(
@@ -735,8 +804,8 @@ fn transits(cx: &mut Ctx) {
                 );
                 continue;
             };
-            let inputs = w
-                .state_before(&ck, r.tx)
+            let inputs = pre
+                .data(&ck, r.tx)
                 .and_then(|x| fclient::decode::ClashInputs::decode(x).ok())
                 .filter(|c| c.flags & CI::FLAG_RESOLVED != 0 && c.bell == arrive);
             match inputs {
@@ -810,7 +879,7 @@ fn transits(cx: &mut Ctx) {
             cx.fail(
                 V,
                 TRANSIT_OUTCOME_MISMATCH,
-                what,
+                what.clone(),
                 arrive,
                 Some(r.tx),
                 format!(
@@ -819,6 +888,7 @@ fn transits(cx: &mut Ctx) {
                 ),
             );
         }
+        cx.declared_pass(V, &pre, mark, what, arrive, Some(r.tx));
     }
 }
 
@@ -915,8 +985,19 @@ fn continuity(cx: &mut Ctx) {
         frontier_abi::v2::tags::Ix::FortGarrison.tag(),
     ];
     let mut bad: Vec<ContinuityFinding> = vec![];
+    let pv = f.params.as_ref().map(|p| p.program_version);
+    // verifier-v7-patches: the Holding (and the founding's Province, a
+    // settlement's Caravan) before the write: archived or declared, the
+    // later; a write judged from a declared state is never a PASS.
+    let pre = cx.before();
     for (t, tx) in w.txs.iter().enumerate() {
         if !tx.ok {
+            continue;
+        }
+        // Q16-1 = A: a transaction VX re-executes (the expedition wrapper,
+        // the Free City conquest) has its Holding writes judged there, byte
+        // for byte, by the pinned program.
+        if super::v0_coverage::vx_tx(tx, pv) {
             continue;
         }
         for (k, a) in &tx.post {
@@ -933,6 +1014,8 @@ fn continuity(cx: &mut Ctx) {
             if writes(&owner) {
                 continue;
             }
+            pre.reset();
+            let judged_from = bad.len();
             let pqs = (
                 le(&post[H::P..H::P + 2]) as u16 as i16 as i32,
                 le(&post[H::Q..H::Q + 2]) as u16 as i16 as i32,
@@ -986,7 +1069,7 @@ fn continuity(cx: &mut Ctx) {
                 // the transaction leaves it; the terrain never changes).
                 let ore = if cx.s1 {
                     let pk = f.ctx.province(pqs.0, pqs.1);
-                    match tx.post_data(&pk).or_else(|| w.state_before(&pk, t)) {
+                    match tx.post_data(&pk).or_else(|| pre.data(&pk, t)) {
                         Some(pd) => hr::site_terrain_ore(pd, post[H::TILE]).ok(),
                         None => None,
                     }
@@ -1019,7 +1102,7 @@ fn continuity(cx: &mut Ctx) {
                 }
                 ("the founding SETTLE", want)
             } else {
-                let Some(before) = w.state_before(k, t) else {
+                let Some(before) = pre.data(k, t) else {
                     // Workstream 11 (patch 0003): a Holding written with no
                     // earlier post-state of it (an archive with a gap) is
                     // not judged: UNVERIFIABLE, not a silent pass.
@@ -1044,7 +1127,7 @@ fn continuity(cx: &mut Ctx) {
                         "a DeclareSiege's source (the touch and the stake)",
                         hr::touched_paid(before, tx.time, &stake),
                     )
-                } else if let Some((what, want)) = caravan_holding_write(w, tx, t, k, before) {
+                } else if let Some((what, want)) = caravan_holding_write(&pre, tx, t, k, before) {
                     // S1 1b/1d: BuildVault, BuildStructure and a caravan's holding source pay
                     // after an owner touch; a delivery settles and credits.
                     (what, want)
@@ -1065,6 +1148,25 @@ fn continuity(cx: &mut Ctx) {
                     // 02-rights (candidate): a Grant instruction settles
                     // without a touch and moves exactly its records' amounts.
                     (what, want)
+                } else if land_claim_writes(cx, tx, k) {
+                    // Q16-1: the playable lane's ClaimLandYield settles and
+                    // credits the land yield: VL re-runs it and compares the
+                    // whole Holding it wrote (not this check's).
+                    continue;
+                } else if let Some(why) = unmodelled_writer(cx, tx, k) {
+                    // An instruction V0 already calls UNVERIFIABLE (outside
+                    // ABI v2 under a version this verifier does not judge,
+                    // or a wide command) wrote it: its rules are not
+                    // modelled, so its write is not a forgery claim.
+                    cx.unverifiable(
+                        V,
+                        UNVERIFIED_INSTRUCTION,
+                        format!("holding ({}, {}, {})", pqs.0, pqs.1, pqs.2),
+                        bell,
+                        Some(t),
+                        format!("the Holding was written by {why}, which no check of this verifier models"),
+                    );
+                    continue;
                 } else if conquest_settlement_writes(tx, k) {
                     // SettleSiege (the stake returned), SettleCapture (the
                     // captured Holding and the stake) and RetireHost write
@@ -1090,6 +1192,15 @@ fn continuity(cx: &mut Ctx) {
                 }
                 Err(e) => bad.push((t, pqs, bell, format!("{what}: the kernel refuses: {e}"))),
             }
+            if pre.read_declared() && bad.len() == judged_from {
+                cx.missing(
+                    V,
+                    format!("holding ({}, {}, {})", pqs.0, pqs.1, pqs.2),
+                    bell,
+                    Some(t),
+                    super::FROM_DECLARED,
+                );
+            }
         }
     }
     for (t, (p, q, s), bell, detail) in bad {
@@ -1109,7 +1220,7 @@ fn continuity(cx: &mut Ctx) {
 /// Citizen's state before the transaction; `None` when no FileOutpost of
 /// the transaction anchors on `k`.
 fn outpost_anchor_holdings(
-    w: &crate::world::World,
+    pre: &super::Before,
     tx: &crate::world::Tx,
     t: usize,
     k: &[u8; 32],
@@ -1121,7 +1232,7 @@ fn outpost_anchor_holdings(
         .filter(|i| i.tag() == Some(tag))
         .find(|i| i.account("anchor_holding").as_ref() == Some(k))
         .and_then(|i| i.account("citizen"))
-        .and_then(|c| w.state_before(&c, t).map(|d| d.to_vec()))
+        .and_then(|c| pre.data(&c, t).map(|d| d.to_vec()))
         .filter(|d| d.len() == C::SIZE)
         .map(|d| d[C::HOLDINGS_N])
 }
@@ -1156,7 +1267,7 @@ fn siege_source_stake(f: &Facts, tx: &crate::world::Tx, k: &[u8; 32]) -> Option<
 /// payment), a SettleCaravan's delivery to it (a settle and the credit; a
 /// lost delivery writes nothing). `None` when none of them writes `k`.
 fn caravan_holding_write(
-    w: &crate::world::World,
+    pre: &super::Before,
     tx: &crate::world::Tx,
     t: usize,
     k: &[u8; 32],
@@ -1203,7 +1314,7 @@ fn caravan_holding_write(
             ));
         }
         if tag == Some(V2::SettleCaravan.tag()) && ix.account("dst").as_ref() == Some(k) {
-            let Some(cd) = ix.account("caravan").and_then(|c| w.state_before(&c, t)) else {
+            let Some(cd) = ix.account("caravan").and_then(|c| pre.data(&c, t)) else {
                 return Some((
                     "a SettleCaravan's destination",
                     Err("no state of the Caravan before the settlement".into()),
@@ -1270,7 +1381,7 @@ fn owner_actions(cx: &mut Ctx) {
     let outpost = frontier_abi::v2::tags::Ix::FileOutpost.tag();
     let tags = [Ix::Harvest.tag(), Ix::Build.tag(), Ix::Train.tag(), outpost];
     for (t, tx) in w.txs.iter().enumerate() {
-        if !tx.ok {
+        if !tx.ok || vwl_owns(cx, tx) {
             continue;
         }
         let recs: Vec<usize> = tx
@@ -1317,6 +1428,11 @@ fn owner_actions(cx: &mut Ctx) {
             );
             continue;
         }
+        // verifier-v7-patches (D-dress-7): the Holding (its Province, a
+        // FileOutpost's Citizen) before the owner action is the later of
+        // the archived post-state and a declared patch; a replay that read
+        // a declared state and agrees is never a PASS.
+        let pre = cx.before();
         let mut hstate: BTreeMap<[u8; 32], Vec<u8>> = BTreeMap::new();
         let mut pstate: BTreeMap<[u8; 32], (Vec<u8>, usize)> = BTreeMap::new();
         let mut skip: std::collections::BTreeSet<[u8; 32]> = Default::default();
@@ -1362,7 +1478,7 @@ fn owner_actions(cx: &mut Ctx) {
                         n: b.n,
                     })
                 }
-                Some(x) if x == outpost => outpost_anchor_holdings(w, tx, t, &hk)
+                Some(x) if x == outpost => outpost_anchor_holdings(&pre, tx, t, &hk)
                     .map(|holdings_n| Action::OutpostAnchor { holdings_n }),
                 _ => None,
             };
@@ -1379,9 +1495,9 @@ fn owner_actions(cx: &mut Ctx) {
                 bad.push((n, format!("{} logged for a {:?}", r.kind.name(), action)));
                 continue;
             }
-            let before = match hstate.get(&hk) {
+            let mut before = match hstate.get(&hk) {
                 Some(d) => d.clone(),
-                None => match w.state_before(&hk, t) {
+                None => match pre.data(&hk, t) {
                     Some(d) => d.to_vec(),
                     None => {
                         cx.missing(
@@ -1396,6 +1512,41 @@ fn owner_actions(cx: &mut Ctx) {
                     }
                 },
             };
+            // (verify-pr118) The program's step 5 before the action
+            // (`proc/holding.rs` `finality`, I-29, I-47): the lazy
+            // provisional -> final flip, which the program logs as
+            // HOLDING_FINAL. The replay takes it only when this transaction
+            // logs it for this Holding AND the rules make it due: still
+            // provisional, `final_ts` passed, the ticket cohort closed in
+            // its own Province (the state before this transaction). A flip
+            // without its record, or a record the rules do not allow, is
+            // the mismatch below (the Citizen's flags are V11's).
+            let logged_final = tx.recs.iter().any(|&m| {
+                let x = &w.recs[m];
+                x.kind == Kind::HOLDING_FINAL && {
+                    let (a, b, c) = x.pqs();
+                    f.ctx.holding(a, b, c) == hk
+                }
+            });
+            if logged_final
+                && before.get(H::STATE) == Some(&H::STATE_PROVISIONAL)
+                && before.len() >= H::FINAL_TS + 8
+            {
+                let final_ts = le(&before[H::FINAL_TS..H::FINAL_TS + 8]) as i64;
+                let ticket_bell = le(&before[H::TICKET_BELL..H::TICKET_BELL + 4]) as u32;
+                let pk = f.ctx.province(p, q);
+                let prov = match pstate.get(&pk) {
+                    Some((d, _)) => Some(d.clone()),
+                    None => pre.data(&pk, t).map(|d| d.to_vec()),
+                };
+                if tx.time >= final_ts
+                    && prov.is_some_and(|d| {
+                        frontier_abi::prologue::cohort_closed(&d, ticket_bell, r.bell)
+                    })
+                {
+                    before[H::STATE] = H::STATE_FINAL;
+                }
+            }
             match hr::replay(&before, &action, tx.time, f.genesis_ts, rules) {
                 Ok(x) => {
                     if x.payload[..] != r.payload[..] {
@@ -1413,7 +1564,7 @@ fn owner_actions(cx: &mut Ctx) {
                         let pk = f.ctx.province(p, q);
                         let cur = match pstate.get(&pk) {
                             Some((d, _)) => Some(d.clone()),
-                            None => w.state_before(&pk, t).map(|d| d.to_vec()),
+                            None => pre.data(&pk, t).map(|d| d.to_vec()),
                         };
                         match cur.and_then(|d| hr::wall_item(&d, site as usize, item)) {
                             Some(d) => {
@@ -1485,6 +1636,9 @@ fn owner_actions(cx: &mut Ctx) {
                 Some(t),
                 "another instruction of the transaction also writes the Holding: the owner action is not replayed",
             );
+        }
+        if bad.is_empty() && pre.read_declared() {
+            cx.missing(V, what0, first.bell, Some(t), super::FROM_DECLARED);
         }
         for (n, detail) in bad {
             let r = &w.recs[n];

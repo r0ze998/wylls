@@ -47,10 +47,25 @@ export const marchTagText = bell => (Number.isInteger(bell) ? L`ターン ${fmtN
 // (round 48, seen in the land2 world: the tag still said "arrives on turn 10" at turn 12, while the province the page
 // held was older than the host's arrival. Once the turn has passed the arrival turn it no longer promises a past
 // arrival: it says the host arrived and that where it stands is being read)
+// (the loop-play report B5: `nowBell` here is the turn of the herald's own latest sample — app.mjs `seenBell` — never the
+// local clock's extrapolation: in a world that had stopped on turn 8 the tag said "arrived on turn 10")
+// (reveal-under-load, verify-pr98 BREAK-2: a march whose result the chain has not settled yet stayed 'away' for 200+
+// turns and the tag said "loading its position" all along — nothing was loading. Past AWAY_SETTLE_GRACE turns after
+// the arrival turn it says what is true: the arrival turn was N turns ago and its result is not settled yet)
+export const AWAY_SETTLE_GRACE = 2;
 export const awayText = (bell, nowBell = null) => (Number.isInteger(bell)
-  ? (Number.isInteger(nowBell) && nowBell > bell ? L`軍勢はターン ${fmtNum(bell)} に到着 · 位置を読み込んでいます` : L`軍勢は進軍中 · ターン ${fmtNum(bell)} に到着`)
+  ? (Number.isInteger(nowBell) && nowBell > bell
+    ? (nowBell - bell > AWAY_SETTLE_GRACE
+      ? L`軍勢の到着ターン ${fmtNum(bell)} から ${nowBell - bell} ターン · 結果の確定を待っています`
+      : L`軍勢はターン ${fmtNum(bell)} に到着 · 位置を読み込んでいます`)
+    : L`軍勢は進軍中 · ターン ${fmtNum(bell)} に到着`)
   : L`軍勢は進軍中`);
 export const awaitKeyText = () => L`到着 · 開封を待っています（あなたにだけ見えます）`;
+// (fix-loop5, L5-5: an expedition into the wide land whose seal the runner has opened kept the tag above for ~27 min
+//  while the destination province caught up: it says what it waits for now — the result, not the seal)
+export const revealedWaitText = () => L`到着 · 封は開きました · 結果の確定を待っています（あなたにだけ見えます）`;
+/** The tag over a march marker of the viewer's own: marching (its arrival turn), arrived and sealed, or opened and awaiting its result. */
+export const markerTagText = m => (!m?.arrived ? marchTagText(m?.arriveBell) : m.revealed ? revealedWaitText() : awaitKeyText());
 export const gainText = n => L`+${fmtNum(n)} マス測量`;
 export const watchTipText = () => L`見張っている土地：軍勢が立っているあいだ見えている範囲です。軍勢が去れば消えます。`;
 
@@ -268,7 +283,7 @@ const SERIF = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP",
  * from under the HUD). `start`: `x` is where the tag begins, not its middle (it runs to the right from there).
  * Returns its box in world px.
  */
-export function paintBellTag(g, x0, y, text, { zoom = 1, place = 'above', gap = 8, accent = BRASS, alpha = 1, anchor = null, pass = null, size = 13, hud = false, start = false } = {}) {
+export function paintBellTag(g, x0, y, text, { zoom = 1, place = 'above', gap = 8, accent = BRASS, alpha = 1, anchor = null, pass = null, size = 13, hud = false, start = false, spare = false } = {}) {
   if (!g?.save || !text || alpha <= 0.01) return null;
   const k = 1 / zoom;
   g.save();
@@ -280,7 +295,10 @@ export function paintBellTag(g, x0, y, text, { zoom = 1, place = 'above', gap = 
   // (`hud`: a tag that is never left out and that the player reads — when a sealed march arrives —: with no place free of
   // everything it stands clear of the HUD first, over another label, and may go a little farther for it. It stood under the
   // notices beside the order card, 「Arrives on turn 51 · only y…」: the English recording of 2026-10-11)
-  const move = pass?.place(ax, ay, { x: x - tw / 2, y: top0, w: tw, h: th }, hud ? { keep: true, hud: true, reach: 220 } : { keep: true }) ?? { dx: 0, dy: 0 };
+  // (`spare`: a tag that gives way — with no free place it is left out this frame, territory-video-2's wide-land plates)
+  const moved = pass?.place(ax, ay, { x: x - tw / 2, y: top0, w: tw, h: th }, hud ? { keep: true, hud: true, reach: 220 } : { keep: !spare });
+  if (spare && pass && !moved) { g.restore(); return null; }
+  const move = moved ?? { dx: 0, dy: 0 };
   const cx = x + move.dx, top = top0 + move.dy;
   upright(g, ax, ay, () => {
     g.globalAlpha = alpha;

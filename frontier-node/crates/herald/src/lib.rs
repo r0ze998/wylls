@@ -22,6 +22,8 @@
 //! recomputed it.
 
 pub mod caravan;
+/// Nation chat (`/h/chat/*`, `--chat-dir`): signed, nation-only, moderated (owner Q-PT-11 (a), Q-PT-12).
+pub mod chat;
 pub mod checkpoint;
 pub mod clash;
 // MC hook: conquest milestone modules (CONQUEST-CONTRACT §4.5, §8.4)
@@ -35,6 +37,9 @@ pub mod standings;
 pub mod files;
 pub mod fixture;
 pub mod fold;
+/// Opt-in (`--features rights-records`): ② Grants from their records (`/h/grants`).
+#[cfg(feature = "rights-records")]
+pub mod grants;
 #[cfg(feature = "local-play-bootstrap")]
 pub mod local_play;
 pub mod nation;
@@ -53,6 +58,11 @@ pub mod views;
 /// `503 WideWorldUnavailable`.
 #[cfg(feature = "wide-world-experimental")]
 pub mod wide;
+pub mod wide_keeps;
+/// (territory-map-2, owner Q-TM-4 (c)) The captured territory province
+/// records, served as `/h/world/wide/territory`; with `wide`.
+#[cfg(feature = "wide-world-experimental")]
+pub mod wide_territory;
 pub mod world;
 pub mod ws;
 

@@ -213,6 +213,33 @@ test('an unknown outcome is not a success: it is asked about by its first signat
   }
 });
 
+// fix-loop11 (live, --wide ×60): the runner's preflight refused a departure (NotResident as the turn rolled under the
+// send) — the relay now says LocalPlayRejected with the program's number; and a departure that never landed is answered
+// `expired_unlanded` by the status route. Both are definite "did not leave": the seal is no march.
+test('fix-loop11: a runner rejection and a never-landed departure end the run, and their seal makes no march', async () => {
+  let p = await page();
+  let d = deps(p, { submit: () => { throw Object.assign(refusal('LocalPlayRejected'), { detail: { code: -32002, program_code: 26, err: { InstructionError: [4, { Custom: 26 }] } } }); } });
+  let s = await LD.runLocalDepart(p.fs, d.options);
+  assert.deepEqual([s.status, s.chain, s.programCode, s.code, s.sent], ['failed', 'rejected', 26, '{"InstructionError":[4,{"Custom":26}]}', true]);
+  assert.equal(d.count(T), 0, 'nothing to ask: the runner said it did not take it');
+  assert.equal(LD.localDepartReveals(p.fs)[0].refused.programCode, 26); assert.deepEqual(LD.localDepartSent(p.fs), []);
+  assert.equal(LD.clearLocalDepart(p.fs), true, 'a settled run');
+  // (a refusal that is NOT a definite rejection stays unknown, as before)
+  p = await page(); d = deps(p, { submit: () => { throw refusal('LocalPlaySendRefused'); }, status: () => ({ status: 'pending' }) });
+  assert.equal((await LD.runLocalDepart(p.fs, d.options)).status, 'unknown');
+  // expired_unlanded: believed only for this run's own last valid height and a context slot past it
+  for (const [label, shape, want] of [['ours', lv => ({ last_valid_block_height: lv, context_slot: Number(lv) + 5 }), 'expired'],
+    ['another height', lv => ({ last_valid_block_height: String(Number(lv) + 1), context_slot: Number(lv) + 9 }), 'submitted'],
+    ['a slot not past it', lv => ({ last_valid_block_height: lv, context_slot: Number(lv) }), 'submitted']]) {
+    p = await page(); let lv = null;
+    d = deps(p, { prepare: request => { const a = honest(request); lv = a.report.blockhash.last_valid_block_height; return a; }, status: () => ({ status: 'expired_unlanded', ...shape(lv) }) });
+    s = await LD.runLocalDepart(p.fs, d.options);
+    assert.equal(s.status, want, label);
+    assert.equal(!!LD.localDepartReveals(p.fs)[0].refused, want === 'expired', label);
+    if (want === 'expired') assert.equal(s.chain, 'expired_unlanded'); else assert.equal(s.error, 'BadLocalDepartStatus');
+  }
+});
+
 test('failed is the chain\'s own error and nothing else; a status that cannot be believed changes nothing', async () => {
   let p = await page(), d = deps(p, { status: () => ({ status: 'failed', err: { InstructionError: [4, { Custom: 58 }] }, slot: 12 }) });
   let s = await LD.runLocalDepart(p.fs, d.options);
@@ -359,7 +386,12 @@ test('the boundary card: the local-play block only in local play, a button that 
     assert.match(c, DEPART); assert.doesNotMatch(c, CHECK); assert.match(c, /再読み込みすると失われます/); assert.doesNotMatch(c, /data-act="outbound-local-depart" aria-disabled/);
     // conditions not observed: the button is disabled and says what to do first
     const check = p.fs.expeditionCompose.contextCheck; p.fs.expeditionCompose.contextCheck = null;
+    // (fix-loop6, LP6-1: read as holding for this very draft, then dropped by a clock poll — the press reads again first)
+    assert.ok(typeof p.fs.expeditionCompose.readyOnce === 'string', 'the held read is remembered for this draft');
+    c = card(); assert.doesNotMatch(c, /data-act="outbound-local-depart" aria-disabled/);
+    const once = p.fs.expeditionCompose.readyOnce; p.fs.expeditionCompose.readyOnce = null;
     c = card(); assert.match(c, /data-act="outbound-local-depart" aria-disabled="true"/); assert.match(c, /先に「出発条件を確認」/);
+    p.fs.expeditionCompose.readyOnce = once;
     p.fs.expeditionCompose.contextCheck = check;
     // submitted, not confirmed: no departure button, the look-up instead, and no word of success
     let d = deps(p, { status: () => ({ status: 'pending' }) });
@@ -381,7 +413,13 @@ test('the boundary card: the local-play block only in local play, a button that 
     // failed (the chain's error)
     d.options.post = async (o, path, body) => ({ signature: body.signature, status: 'failed', err: { InstructionError: [4, { Custom: 58 }] }, slot: 4 });
     s = await LD.reconcileLocalDepart(p.fs, d.options); assert.equal(s.status, 'failed');
-    c = card(); assert.match(c, /出発は失敗しました/); assert.match(c, /Custom/); assert.doesNotMatch(c, /確定しました/);
+    // (fix-loop11, LP11-1b: the reason in the program's words with its number, not the chain's raw JSON; the host is home)
+    c = card(); assert.match(c, /出発はチェーンで断られました：/); assert.match(c, /（エラー 58）/); assert.doesNotMatch(c, /Custom/); assert.match(c, /村にいます/); assert.doesNotMatch(c, /確定しました/);
+    assert.equal(s.programCode, 58);
+    // (fix-loop11, LP11-1: its seal is marked refused — no march row, no reveal — and is still kept)
+    const seal = LD.localDepartReveals(p.fs).find(x => x.signature === s.signature);
+    assert.equal(seal.refused.programCode, 58); assert.equal(seal.refused.slot, 4);
+    assert.ok(!LD.localDepartSent(p.fs).some(x => x.signature === s.signature), 'not among the sent seals');
     c = card(); assert.match(c, /data-act="outbound-local-depart" aria-disabled="true"/, 'a failed departure used its observation up too');
     // an error before anything was sent says so
     assert.equal(LD.clearLocalDepart(p.fs), true); await observe(p);
@@ -400,10 +438,13 @@ test('the wiring: the page\'s two actions go to the controller\'s local-play ent
   const app = read('app.mjs'), ctl = read('controller.mjs');
   assert.match(app, /\n  'outbound-local-depart': \(\) => sendLocalPlayDeparture\(\),\n  'outbound-local-reconcile': \(\) => reconcileLocalPlayDeparture\(\),\n/);
   assert.match(app, /import \{[^}]*\bsendLocalPlayDeparture, reconcileLocalPlayDeparture\b[^}]*\} from '\.\/controller\.mjs';/);
-  assert.match(app, /'outbound-arrival-earliest', 'outbound-local-depart', 'outbound-local-reconcile'\]\.includes\(el\.dataset\.act\)\) clearOutbound\(FS\);/, 'pressing them keeps the draft');
+  assert.match(app, /'outbound-arrival-earliest', 'outbound-local-depart', 'outbound-local-reconcile'\]\.includes\(el\.dataset\.act\) && !OUTBOUND_LOOKS\.includes\(el\.dataset\.act\)\) clearOutbound\(FS\);/, 'pressing them keeps the draft');
   // the controller: the gate is asked with the page's own facts, and the run gets nothing but it, the composer's context, the seal and the live wallet
   assert.match(ctl, /const localDepartGate = \(\) => localDepart\.localDepartAllowed\(\{ localPlay, cluster: io\.pinned\(\)\?\.cluster, relay: io\.relay\(\), wallet: FS\.wallet\?\.address \?\? null, signer: currentEphemeralWallet\(\) \}\);/);
-  assert.match(ctl, /export const sendLocalPlayDeparture = \(\) => localDepart\.runLocalDepart\(FS, \{ allowed: localDepartGate, context: expeditionContext,/);
+  // (fix-loop6, LP6-1: a press on a draft read as holding, its observation since dropped, reads the conditions again first)
+  // (fix-loop8, LP8-1: then the run, through departWithRetries — a run ended unsent by the clock is tried again, below)
+  assert.match(ctl, /export const sendLocalPlayDeparture = async \(\) => \{\n  if \(!isReadyNow\(\) && outbound\.outboundReadyOnce\(FS\)\) \{\n    await inspectOriginalOutboundContext\(\);\n    if \(!isReadyNow\(\)\) return localDepart\.localDepartOf\(FS\);\n  \}\n  const draft = FS\.expeditionCompose \?\? null;\n  return localDepart\.departWithRetries\(\{ draftNow: \(\) => departDraftNow\(draft\), readyNow: isReadyNow, reread: inspectOriginalOutboundContext,/);
+  assert.match(ctl, /run: async \(\) => \{\n      const out = await localDepart\.runLocalDepart\(FS, \{ allowed: localDepartGate, context: expeditionContext,/);
   assert.match(ctl, /export const reconcileLocalPlayDeparture = \(\) => localDepart\.reconcileLocalDepart\(FS, \{ allowed: localDepartGate, changed: localDepartChanged \}\);/);
   const from = ctl.indexOf('const localDepartGate'), block = ctl.slice(from, ctl.indexOf('export const clearLocalPlayDeparture', from));
   for (const banned of ['fsession', 'FS.session', 'submit(', 'sendMarch', 'act(', 'faucet', 'storage']) assert.ok(!block.includes(banned), banned);
@@ -413,11 +454,11 @@ test('the wiring: the page\'s two actions go to the controller\'s local-play ent
   //  — flocalplay-act.mjs `localOrderRoute` — and refuses everything but the six economy commands in their plain form.
   //  What that decision does for every command, Depart included, is tested as behaviour in web-frontier-local-play-act.test.mjs.)
   assert.equal([...ctl.matchAll(/if \(localPlay\) return (failed|early)\(localPlayReadOnly\(\)\)/g)].length, 1, 'the one unconditional refusal of local play is as it was'); assert.equal(ctl.split('if (localPlay && FS.localMarch?.open !== true) return failed(localPlayReadOnly());').length - 1, 1, '(2026-11-13, march lane) the march\'s refusal: unless its own answer is open');
-  assert.equal(ctl.split("const route = localAct.localOrderRoute({ localPlay, name, v, signer, requester });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1);
+  assert.equal(ctl.split("const route = localAct.localOrderRoute({ localPlay: pl?.identity ?? null, name, v, signer, requester, names: pl?.lane.names, otherwise: pl?.otherwise });\n  if (route === 'refuse') return early(localPlayReadOnly());").length - 1, 1);
   assert.match(ctl, /if \(localPlay\) \{ orderAnswered\(order, false, \{ code: 'LocalPlayReadOnly', sent: false \}\); return failed\(localPlayReadOnly\(\)\); \}/);
   // (2026-11-12, the economy path: `join` and `home-confirm` left the list — in local play they are the page-signed Join
   //  and PlaceHome and make no key; what they may do is pinned in web-frontier-local-play.test.mjs and web-frontier-local-play-act.test.mjs)
-  assert.match(ctl, /export const LOCAL_PLAY_REFUSED = Object\.freeze\(\['session', 'nft-login', 'nft-logout', 'prize-faucet', 'nudge', 'forget'\]\);/);
+  assert.match(ctl, /export const LOCAL_PLAY_REFUSED = Object\.freeze\(\['session', 'session-replace', 'nft-login', 'nft-logout', 'prize-faucet', 'nudge', 'forget'\]\);/);
   assert.match(ctl, /const restored = sc && !localPlay \? await fsession\.restore\(sc, address\) : null;/);
 });
 
@@ -461,4 +502,52 @@ test('the clock moving on, first noticed at any step of the run, ends it unsent:
   const p = await page(); p.fs.nowBell++; const d = deps(p);
   const s = await LD.runLocalDepart(p.fs, d.options);
   assert.equal(s.status, 'error'); assert.equal(s.error, 'DepartObservationUnavailable'); assert.equal(d.log.seals.length, 1, 'the seal is made'); assert.equal(d.log.posts.length, 0, 'nothing is prepared or sent');
+});
+
+// (fix-loop8, LP8-1: loop-play8 — 「出発できませんでした（DepartDraftChanged）。何も送っていません。」 and the card stood on it)
+test('LP8-1: a run ended unsent by the clock is tried again — reread, the in-time turn when the entered one is too early — never after a send', async () => {
+  const unsent = { status: 'error', error: 'DepartDraftChanged', sent: false };
+  const fake = (outs, { ready = [true, true, true], early = [], draft = () => true, otherwise = true } = {}) => {
+    const log = []; let r = 0, rd = 0, ea = 0;
+    return { log, deps: {
+      run: async () => { log.push('run'); return outs[r++]; }, reread: async () => { log.push('reread'); },
+      readyNow: () => ready[rd++] ?? otherwise, arrivalEarly: () => early[ea++] ?? false, takeInTime: async () => { log.push('in-time'); },
+      draftNow: draft, onRetry: (n, of) => log.push(n === null ? 'end' : `retry ${n}/${of}`) } };
+  };
+  // the clock moved once: read again, run again, departed
+  let f = fake([unsent, { status: 'confirmed', sent: true }]);
+  let out = await LD.departWithRetries(f.deps);
+  assert.equal(out.status, 'confirmed'); assert.deepEqual(f.log, ['run', 'retry 1/3', 'reread', 'run', 'end']);
+  // the entered turn is now too early: the in-time candidate, then the run
+  f = fake([unsent, { status: 'confirmed', sent: true }], { ready: [false, true], early: [true] });
+  out = await LD.departWithRetries(f.deps);
+  assert.equal(out.status, 'confirmed'); assert.deepEqual(f.log, ['run', 'retry 1/3', 'reread', 'in-time', 'run', 'end']);
+  // at most LOCAL_DEPART_RETRIES more runs; the last unsent state is what the card shows
+  assert.equal(LD.LOCAL_DEPART_RETRIES, 3);
+  f = fake([unsent, unsent, unsent, unsent, { status: 'confirmed' }]);
+  out = await LD.departWithRetries(f.deps);
+  assert.equal(out, unsent); assert.equal(f.log.filter(x => x === 'run').length, 4);
+  // anything sent, or any other ending, is never tried again
+  for (const end of [{ status: 'unknown', sent: true }, { status: 'submitted', sent: true }, { status: 'failed', sent: true }, { status: 'error', error: 'DepartDraftChanged', sent: true },
+    { status: 'error', error: 'LocalDepartSigner', sent: false }, { status: 'error', error: 'DepartDraftUnavailable', sent: false }]) {
+    f = fake([end, { status: 'confirmed' }]);
+    assert.equal(await LD.departWithRetries(f.deps), end); assert.deepEqual(f.log, ['run', 'end'], JSON.stringify(end));
+  }
+  // the card closed or another draft: no retry
+  f = fake([unsent, { status: 'confirmed' }], { draft: () => false });
+  assert.equal(await LD.departWithRetries(f.deps), unsent); assert.deepEqual(f.log, ['run', 'end']);
+  // the conditions do not hold after the read: no run on that read
+  f = fake([unsent, { status: 'confirmed' }], { ready: [], otherwise: false });
+  assert.equal(await LD.departWithRetries(f.deps), unsent); assert.deepEqual(f.log.filter(x => x === 'run'), ['run']);
+});
+
+test('LP8-1: the card says the retry while it runs, disables the button, and a new read forgets a refused run\'s line', () => {
+  const read = file => readFileSync(new URL(`../../permutation-server/web/frontier/${file}`, import.meta.url), 'utf8');
+  const hand = read('hud/hand.mjs'), ctl = read('controller.mjs');
+  assert.ok(hand.includes('出発の途中で世界の時計が進みました（何も送っていません）。条件を読み直して、もう一度送ります（${FS.departRetry.n} / ${FS.departRetry.of} 回目）…'));
+  assert.ok(hand.includes("${retry || line}"));
+  assert.ok(hand.includes("raw(d.busy || FS.departRetry || !ready ? 'aria-disabled=\"true\"' : '')"));
+  assert.ok(ctl.includes("const forgetDepartError = () => { if (localDepart.localDepartOf(FS).status === 'error') localDepart.clearLocalDepart(FS); };"));
+  assert.ok(ctl.includes('export const inspectOriginalOutboundRoute = () => { forgetDepartError(); return outboundReadAgain('));
+  assert.ok(ctl.includes('export const inspectOriginalOutboundContext = () => { forgetDepartError(); return outboundReadAgain('));
 });

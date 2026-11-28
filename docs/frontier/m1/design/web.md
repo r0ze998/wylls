@@ -214,7 +214,7 @@ Every transaction carries `SetComputeUnitLimit` from a budgets table generated f
 
 ### 5.3 The Frontier session key
 
-- `fsession.mjs` builds its own printable-ASCII text, e.g. `Wylls wants you to create an in-game key.\nSite: …\nCluster: …\nProgram: …\nSeason: …\nAnyone holding this key can act as you in this season (build, train, march, explore). It cannot move tokens from your wallet.\nSign only on <host>.`, and seed domain `PS/frontier-session/v1`, stored under `ps-fsession:<cluster>:<program>:<season>:<wallet>`.
+- `fsession.mjs` builds its own printable-ASCII text, e.g. `Wylls wants you to create an in-game key.\nSite: …\nCluster: …\nProgram: …\nWorld: …\nAnyone holding this key can act as you in this world (build, train, march, explore). It cannot move tokens from your wallet.\nSign only on <host>.`, and seed domain `PS/frontier-session/v1`, stored under `ps-fsession:<cluster>:<program>:<season>:<wallet>`.
 - The text is part of what a wallet signs, so it is **never translated** (glossary "Never translate" list gets a line for it) and is pinned by a test like `web-session.test.mjs` pins v9's.
 - Backup and import reuse `parseBackup`; the key is checked against the Citizen's registered session key from the herald.
 
@@ -500,12 +500,15 @@ The steps never gate play: every step can be skipped, and experienced players ca
 
 ## 12. Security and privacy
 
-- **CSP** on the Frontier pages: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'`. No third-party scripts or fonts, no drand or RPC calls by default (sealing needs none); the optional "check with the chain" uses an RPC URL the player types, added to `connect-src` only through a same-origin proxy or skipped.
+- **CSP** on the Frontier pages: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (the last three directives added by the 2026-11-22 security audit). No third-party scripts or fonts, no drand or RPC calls by default (sealing needs none); the optional "check with the chain" uses an RPC URL the player types, added to `connect-src` only through a same-origin proxy or skipped.
 - **What never leaves the browser before its time:** the salt and plaintext of a march (until the arrival bell starts), `k` and `sigma` (never stored). Nothing is sent to the operator that it could use against a sealed order (design E3).
 - **What the client signs:** only messages it compiled, with every account recomputed; the wallet signs only Join; the session key never signs a transaction with an unexpected program or account.
 - **Pins:** program id, cluster, season id, drand chain hash and public key, ruleset hash; a mismatch stops the client with a clear message.
 - **Storage:** session key (as v9, with a backup offer), marchbook, language, UI preferences; all under season-scoped keys; a "forget this season on this device" button.
 - **Supply chain:** vendored noble files are pinned by hash; no CDN.
+- **As built, where it differs from the lines above (security audit 2026-11-22; the code comments are left as they are because the web source files are pinned by reviewed digests):**
+  - *The x402 paid Join signs for what the relay names* (D-security-audit-8, audit M-6, open). `joinViaX402` (`web/sdk/frontier/prize.mjs`; source `permutation-gateway/client/src/frontier/prize.mjs`) derives the season, pool and vault from the 402 answer's own `programId`, `prizeProgram`, `mint` and `seasonId` and compares them with the addresses in that same answer; the herald-pinned program id is not compared, and the fee limit also comes from the relay. Its comment "Never sign for another pool, vault or season than the ones derived here" therefore guards against an inconsistent answer, not against a dishonest relay. A devnet season does not reach it: devnet play takes its own wallet-signed Join before the x402 branch (`controller.mjs` `join`: `if (localPlay || devnetPlay)`). Pinning the prize program and mint needs a herald field (⑰, blocked on r0ze).
+  - *The stall diagnostic's worker cannot start on a herald-served page* (D-security-audit-10). `?trace=title` (`web/frontier/ftrace.mjs`, loopback pages only) starts its worker from a `blob:` address, which `worker-src 'self'` above does not allow; every played page is served by a herald, so the worker's `[stall]` console line never appears there. The tab title, written by the page itself, does not need the worker [from the code; not re-run]. Serving the worker as a same-origin file would lift this without widening the policy.
 
 ---
 

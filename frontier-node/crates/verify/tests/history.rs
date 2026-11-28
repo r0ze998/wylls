@@ -175,6 +175,7 @@ fn report(verdict: Verdict, findings: Vec<Finding>) -> Report {
         checks_run: vec!["V1"],
         provenance: String::new(),
         history: None,
+        rent: None,
     }
 }
 
@@ -319,6 +320,9 @@ fn a_saved_fixture_cannot_launder_an_rpc_history() {
         scenarios: vec![],
         history: History::rpc(cov.clone(), "rpc x"),
         resident_feed: None,
+        program_so: None,
+        declared: vec![],
+        chain: Default::default(),
     };
     let back = Input::from_json(&inp.to_json()).unwrap();
     assert_eq!(back.history.source, Source::Rpc);
@@ -446,6 +450,7 @@ fn rec(i: u8) -> TxRecord {
         units: 0,
         fee: 0,
         post: vec![],
+        loaded: Default::default(),
     }
 }
 

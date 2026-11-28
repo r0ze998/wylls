@@ -9,7 +9,8 @@
 //! getTransaction (json and base64), getSignaturesForAddress (before,
 //! until, limit), getSlot, getBlockHeight, getBlockTime, getBalance,
 //! getMinimumBalanceForRentExemption, getProgramAccounts (memcmp, dataSize,
-//! dataSlice, withContext), requestAirdrop, getEpochInfo, getVersion,
+//! dataSlice, withContext), getBlock (transactionDetails `signatures` or
+//! `none`, slots a transaction landed in), requestAirdrop, getEpochInfo, getVersion,
 //! getHealth, getGenesisHash`. Account encodings `base64` (what web3.js
 //! asks for) and `base58`; `dataSlice` on every account read.
 //!
@@ -18,6 +19,11 @@
 //! boundary), frontier_hold, frontier_release, frontier_holds,
 //! frontier_snapshot, frontier_restore, frontier_stateHash,
 //! frontier_setAccount (--allow-tamper only)`.
+//! A runner started with a time-control token ([`Policy::with_control_from_env`],
+//! `FRONTIER_CONTROL_TOKEN`, as the local-play launcher starts its worlds)
+//! refuses `frontier_pause`, `frontier_resume`, `frontier_setScale`,
+//! `frontier_hold` and `frontier_release` without that token in the
+//! `x-frontier-control` header.
 //!
 //! Conformance: `tests/conformance.rs` drives every method through
 //! web3.js 1.99 and `permutation-gateway/src/send.mjs` themselves.
@@ -225,29 +231,41 @@ fn status_json(l: &Landed) -> Value {
     }
 }
 
-/// A legacy transaction in the RPC's `json` encoding.
+/// A transaction in the RPC's `json` encoding (legacy, v0 with its
+/// `addressTableLookups`, v1).
 fn tx_json(wire: &[u8]) -> Value {
-    let Ok(t) = fclient::tx::from_wire(wire) else {
+    let Ok(t) = fclient::vtx::decode(wire) else {
         return Value::Null;
     };
-    let m = &t.message;
+    let mut m = json!({
+        "header": {
+            "numRequiredSignatures": t.header.num_required_signatures,
+            "numReadonlySignedAccounts": t.header.num_readonly_signed_accounts,
+            "numReadonlyUnsignedAccounts": t.header.num_readonly_unsigned_accounts,
+        },
+        "accountKeys": t.static_keys.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+        "recentBlockhash": t.blockhash.to_string(),
+        "instructions": t.instructions.iter().map(|ci| json!({
+            "programIdIndex": ci.program_id_index,
+            "accounts": ci.accounts,
+            "data": bs58_encode(&ci.data),
+            "stackHeight": null,
+        })).collect::<Vec<_>>(),
+    });
+    if t.version == fclient::vtx::Version::V0 {
+        m["addressTableLookups"] = json!(t
+            .lookups
+            .iter()
+            .map(|l| json!({
+                "accountKey": l.account_key.to_string(),
+                "writableIndexes": l.writable_indexes,
+                "readonlyIndexes": l.readonly_indexes,
+            }))
+            .collect::<Vec<_>>());
+    }
     json!({
         "signatures": t.signatures.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
-        "message": {
-            "header": {
-                "numRequiredSignatures": m.header.num_required_signatures,
-                "numReadonlySignedAccounts": m.header.num_readonly_signed_accounts,
-                "numReadonlyUnsignedAccounts": m.header.num_readonly_unsigned_accounts,
-            },
-            "accountKeys": m.account_keys.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
-            "recentBlockhash": m.recent_blockhash.to_string(),
-            "instructions": m.instructions.iter().map(|ci| json!({
-                "programIdIndex": ci.program_id_index,
-                "accounts": ci.accounts,
-                "data": bs58_encode(&ci.data),
-                "stackHeight": null,
-            })).collect::<Vec<_>>(),
-        },
+        "message": m,
     })
 }
 
@@ -283,6 +301,32 @@ fn handle(state: &Shared, method: &str, p: &Value) -> Result<Value, RpcErr> {
                 .block_time(s)
                 .map(|t| json!(t))
                 .ok_or_else(|| err(-32004, format!("Block not available for slot {s}")))
+        }
+        "getBlock" => {
+            let s = p
+                .get(0)
+                .and_then(|x| x.as_u64())
+                .ok_or_else(|| invalid("slot"))?;
+            let details = p
+                .get(1)
+                .and_then(|c| c.get("transactionDetails"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("full");
+            if !matches!(details, "signatures" | "none") {
+                return Err(invalid(
+                    "transactionDetails: only `signatures` and `none` are served",
+                ));
+            }
+            let c = lock(state);
+            let (h, ps, ph, sigs) = c
+                .block(s)
+                .ok_or_else(|| err(-32004, format!("Block not available for slot {s}")))?;
+            let mut b = json!({"blockhash": h.to_string(), "previousBlockhash": ph.to_string(),
+                "parentSlot": ps, "blockHeight": s, "blockTime": c.block_time(s)});
+            if details == "signatures" {
+                b["signatures"] = json!(sigs.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+            }
+            Ok(b)
         }
         "getEpochInfo" => {
             let c = lock(state);
@@ -527,23 +571,45 @@ fn handle(state: &Shared, method: &str, p: &Value) -> Result<Value, RpcErr> {
                 .and_then(|c| c.get("encoding"))
                 .and_then(|e| e.as_str())
                 .unwrap_or("json");
+            // herald-v0v1-decode: as agave, a versioned transaction is served
+            // only to a client that says it reads that version (-32015
+            // otherwise; B5 measured it on devnet for v1).
+            let max = p
+                .get(1)
+                .and_then(|c| c.get("maxSupportedTransactionVersion"))
+                .and_then(|x| x.as_u64());
             let c = lock(state);
             Ok(match c.transaction(&s) {
                 None => Value::Null,
                 Some(l) => {
+                    let version = fclient::vtx::decode(&l.wire)
+                        .map_or(fclient::vtx::Version::Legacy, |t| t.version);
+                    let n = match version {
+                        fclient::vtx::Version::Legacy => None,
+                        fclient::vtx::Version::V0 => Some(0),
+                        fclient::vtx::Version::V1 => Some(1),
+                    };
+                    if let Some(n) = n {
+                        if max.is_none_or(|m| m < n) {
+                            return Err(err(
+                                -32015,
+                                format!("Transaction version ({n}) is not supported by the requesting client. Please try the request again with the following configuration parameter: \"maxSupportedTransactionVersion\": {n}"),
+                            ));
+                        }
+                    }
                     let transaction = match enc {
                         "base64" => json!([B64.encode(&l.wire), "base64"]),
                         "base58" => json!([bs58_encode(&l.wire), "base58"]),
                         _ => tx_json(&l.wire),
                     };
                     json!({
-                        "slot": l.slot, "blockTime": l.block_time, "version": "legacy",
+                        "slot": l.slot, "blockTime": l.block_time, "version": version.json(),
                         "transaction": transaction,
                         "meta": {"err": l.err_json, "fee": l.fee, "logMessages": l.logs, "computeUnitsConsumed": l.units,
                             "status": status_json(l),
                             "preBalances": l.pre_balances, "postBalances": l.post_balances,
                             "innerInstructions": [], "preTokenBalances": [], "postTokenBalances": [], "rewards": [],
-                            "loadedAddresses": {"writable": [], "readonly": []},
+                            "loadedAddresses": fclient::vtx::loaded_json(&l.loaded),
                             "returnData": if l.return_data.is_empty() { Value::Null } else {
                                 let pid = l.keys.get(tx_program_index(&l.wire)).map(|k| k.to_string()).unwrap_or_default();
                                 json!({"programId": pid, "data": [B64.encode(&l.return_data), "base64"]}) }},
@@ -611,11 +677,19 @@ fn handle(state: &Shared, method: &str, p: &Value) -> Result<Value, RpcErr> {
             let (records, extent) = c.feed_scan(after, limit, prog.as_ref());
             let v: Vec<Value> = records
                 .into_iter()
-                .map(|l| json!({
-                    "seq": l.seq, "slot": l.slot, "signature": l.signature.to_string(), "blockTime": l.block_time,
-                    "tx": B64.encode(&l.wire), "logs": l.logs, "err": l.err_json, "units": l.units, "fee": l.fee,
-                    "post": l.post.iter().map(|(k, a)| json!({"key": k.to_string(), "account": a.as_ref().map(account_json)})).collect::<Vec<_>>(),
-                }))
+                .map(|l| {
+                    let mut v = json!({
+                        "seq": l.seq, "slot": l.slot, "signature": l.signature.to_string(), "blockTime": l.block_time,
+                        "tx": B64.encode(&l.wire), "logs": l.logs, "err": l.err_json, "units": l.units, "fee": l.fee,
+                        "post": l.post.iter().map(|(k, a)| json!({"key": k.to_string(), "account": a.as_ref().map(account_json)})).collect::<Vec<_>>(),
+                    });
+                    // herald-v0v1-decode: a v0 transaction's lookup addresses
+                    // (absent for every other record, as before)
+                    if !l.loaded.writable.is_empty() || !l.loaded.readonly.is_empty() {
+                        v["loaded"] = fclient::vtx::loaded_json(&l.loaded);
+                    }
+                    v
+                })
                 .collect();
             if scan {
                 Ok(json!({
@@ -748,14 +822,13 @@ fn handle(state: &Shared, method: &str, p: &Value) -> Result<Value, RpcErr> {
 /// Index of the first non-ComputeBudget instruction's program in the keys.
 fn tx_program_index(wire: &[u8]) -> usize {
     let cbp = fclient::addr::compute_budget_program();
-    fclient::tx::from_wire(wire)
+    fclient::vtx::decode(wire)
         .ok()
         .and_then(|t| {
-            t.message
-                .instructions
+            t.instructions
                 .iter()
                 .map(|ci| ci.program_id_index as usize)
-                .find(|&i| t.message.account_keys.get(i) != Some(&cbp))
+                .find(|&i| t.static_keys.get(i) != Some(&cbp))
         })
         .unwrap_or(usize::MAX)
 }
@@ -794,12 +867,79 @@ pub struct Policy {
     /// `frontier_setAccount` before their parameters are read: no file is
     /// read or written and the chain is not touched.
     pub memory_only: bool,
+    /// (fix-loop7, D-verify-pr136-2) When set: the SHA-256 of the world's
+    /// time-control token. `frontier_pause`, `frontier_resume`,
+    /// `frontier_setScale`, `frontier_hold` and `frontier_release` are then
+    /// refused unless the request carries the token in the
+    /// [`CONTROL_HEADER`] header — another loopback program that only knows
+    /// the port can no longer freeze or speed up the world's clock. Every
+    /// other method (reads, `sendTransaction`, `frontier_status`) is served
+    /// as before.
+    pub control: Option<[u8; 32]>,
+}
+
+/// The HTTP header that carries a world's time-control token.
+pub const CONTROL_HEADER: &str = "x-frontier-control";
+/// The environment variable a runner reads its time-control token from (set
+/// by the local-play launcher for the runner process only; never on argv).
+pub const CONTROL_ENV: &str = "FRONTIER_CONTROL_TOKEN";
+/// The methods a time-control token guards.
+pub const CONTROL_METHODS: [&str; 5] = [
+    "frontier_pause",
+    "frontier_resume",
+    "frontier_setScale",
+    "frontier_hold",
+    "frontier_release",
+];
+
+fn token_digest(token: &str) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(token.as_bytes()).into()
 }
 
 impl Policy {
     /// A node whose state lives and dies in memory: no snapshot to a path,
     /// no restore from one, no direct account write.
-    pub const MEMORY_ONLY: Policy = Policy { memory_only: true };
+    pub const MEMORY_ONLY: Policy = Policy {
+        memory_only: true,
+        control: None,
+    };
+
+    /// This policy, with time control guarded by `token` (see
+    /// [`Policy::control`]). An empty token guards nothing.
+    pub fn with_control_token(mut self, token: &str) -> Policy {
+        self.control = (!token.is_empty()).then(|| token_digest(token));
+        self
+    }
+
+    /// This policy, guarded by the token in [`CONTROL_ENV`] when it is set
+    /// and not empty (the launcher's worlds); unchanged otherwise.
+    pub fn with_control_from_env(self) -> Policy {
+        match std::env::var(CONTROL_ENV) {
+            Ok(t) if !t.is_empty() => self.with_control_token(&t),
+            _ => self,
+        }
+    }
+
+    fn refuse_control(&self, method: &str, presented: Option<&str>) -> Option<RpcErr> {
+        let want = self.control?;
+        if !CONTROL_METHODS.contains(&method) {
+            return None;
+        }
+        let ok = presented.map(token_digest).is_some_and(|got| {
+            // (compare every byte: no early exit on the first difference)
+            got.iter()
+                .zip(want.iter())
+                .fold(0u8, |a, (x, y)| a | (x ^ y))
+                == 0
+        });
+        (!ok).then(|| {
+            err(
+                -32003,
+                format!("{method} needs this world's time-control token ({CONTROL_HEADER})"),
+            )
+        })
+    }
 
     fn refuse(&self, method: &str) -> Option<RpcErr> {
         let denied = self.memory_only
@@ -818,12 +958,22 @@ impl Policy {
 
 /// One JSON-RPC request or batch under `policy` (refusals before any
 /// parameter is read or any handler runs).
+#[cfg(test)]
 fn respond(state: &Shared, policy: Policy, req: &Value) -> Value {
+    respond_as(state, policy, req, None)
+}
+
+/// One JSON-RPC request or batch under `policy`, for a request that presented `control` (the
+/// [`CONTROL_HEADER`] header's value, if any).
+fn respond_as(state: &Shared, policy: Policy, req: &Value, control: Option<&str>) -> Value {
     let one = |r: &Value| -> Value {
         let id = r.get("id").cloned().unwrap_or(Value::Null);
         let method = r.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = r.get("params").cloned().unwrap_or(json!([]));
-        let result = match policy.refuse(method) {
+        let result = match policy
+            .refuse(method)
+            .or_else(|| policy.refuse_control(method, control))
+        {
             Some(e) => Err(e),
             None => handle(state, method, &params),
         };
@@ -846,9 +996,11 @@ fn respond(state: &Shared, policy: Policy, req: &Value) -> Value {
 
 async fn rpc(
     State((state, policy)): State<(Shared, Policy)>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<Value>,
 ) -> Json<Value> {
-    Json(respond(&state, policy, &req))
+    let control = headers.get(CONTROL_HEADER).and_then(|v| v.to_str().ok());
+    Json(respond_as(&state, policy, &req, control))
 }
 
 /// The HTTP router (every extension served, as always).
@@ -1079,7 +1231,13 @@ mod tests {
     /// restore from it work, setAccount still answers by `allow_tamper`.
     #[test]
     fn the_default_policy_keeps_every_extension() {
-        assert_eq!(Policy::default(), Policy { memory_only: false });
+        assert_eq!(
+            Policy::default(),
+            Policy {
+                memory_only: false,
+                control: None
+            }
+        );
         let dir = scratch("default");
         let s = node();
         let path = dir.join("a.snap");
@@ -1138,6 +1296,83 @@ mod tests {
             let v = acct_json(&a, &o);
             assert_eq!(v["data"][0], B64.encode(&want), "offset {off} length {len}");
         }
+    }
+
+    /// fix-loop7 (D-verify-pr136-2): with a time-control token, pause,
+    /// resume, setScale, hold and release are refused without the token or
+    /// with a wrong one (and change nothing); with it they work. Reads and
+    /// `frontier_status` never need it; without a token nothing changes.
+    #[test]
+    fn time_control_needs_the_worlds_token_when_one_is_set() {
+        let s = node();
+        let guarded = Policy::MEMORY_ONLY.with_control_token("secret-1");
+        assert!(guarded.memory_only && guarded.control.is_some());
+        let ask = |m: &str, p: Value, t: Option<&str>| {
+            respond_as(
+                &s,
+                guarded,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": m, "params": p}),
+                t,
+            )
+        };
+        for (m, p) in [
+            ("frontier_pause", json!([])),
+            ("frontier_resume", json!([])),
+            ("frontier_setScale", json!([60.0])),
+            ("frontier_hold", json!([[], 1, 1])),
+            ("frontier_release", json!([1])),
+        ] {
+            for t in [None, Some("secret-2"), Some("")] {
+                let r = ask(m, p.clone(), t);
+                assert_eq!(r["error"]["code"], -32003, "{m} {t:?}: {r}");
+                assert!(r["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(CONTROL_HEADER));
+            }
+        }
+        let st = ask("frontier_status", json!([]), None);
+        assert_eq!(st["result"]["paused"], false, "nothing was paused: {st}");
+        assert_eq!(st["result"]["scale"], 1.0, "nothing was scaled: {st}");
+        assert_eq!(ask("frontier_holds", json!([]), None)["result"], json!([]));
+        assert!(ask("getSlot", json!([]), None)["result"].is_u64());
+        // with the token
+        assert_eq!(
+            ask("frontier_pause", json!([]), Some("secret-1"))["result"],
+            true
+        );
+        assert_eq!(
+            ask("frontier_status", json!([]), None)["result"]["paused"],
+            true
+        );
+        assert_eq!(
+            ask("frontier_resume", json!([]), Some("secret-1"))["result"],
+            true
+        );
+        assert!(
+            ask("frontier_setScale", json!([2.0]), Some("secret-1"))["result"]["atSlot"].is_u64()
+        );
+        // a batch is checked call by call
+        let b = respond_as(
+            &s,
+            guarded,
+            &json!([
+            {"jsonrpc": "2.0", "id": 1, "method": "frontier_pause"},
+            {"jsonrpc": "2.0", "id": 2, "method": "getSlot"}]),
+            None,
+        );
+        assert_eq!(b[0]["error"]["code"], -32003);
+        assert!(b[1]["result"].is_u64());
+        // no token, or an empty one: as before
+        assert_eq!(Policy::default().with_control_token("").control, None);
+        assert_eq!(
+            call(&s, Policy::default(), "frontier_pause", json!([]))["result"],
+            true
+        );
+        assert_eq!(
+            call(&s, Policy::default(), "frontier_resume", json!([]))["result"],
+            true
+        );
     }
 
     #[test]

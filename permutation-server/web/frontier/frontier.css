@@ -179,6 +179,8 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .dial-word { margin-top: 3px; font: 600 8.5px/1 var(--ui); letter-spacing: 0; color: var(--brass-hi); }
 .dial-text:has(.dial-word) .dial-left { font-size: 12.5px; letter-spacing: -.01em; }
 .dial[data-urgency="warn"] .dial-word { color: var(--amber); } .dial[data-urgency="crit"] .dial-word { color: #ffb4a4; }
+/* (owner-answers-ui, Q-EUA2-4) a faster clock's real length, its own short line under the time: 「実時間≈10秒」 / "≈10 s real" */
+.dial-real { flex-basis: 100%; text-align: center; margin-top: 2px; font-size: 8px; opacity: .9; }
 .dial-label { font: 600 var(--t1)/1 var(--ui); letter-spacing: .1em; color: var(--brass-hi); }
 .dial-num { margin-top: 3px; font: 700 var(--t4)/1 var(--display); font-variant-numeric: tabular-nums lining-nums; color: #fffaf0; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .dial-left { margin-top: 3px; font: 600 var(--t2)/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--hud-ink); }
@@ -211,8 +213,16 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .next-kicker { flex: none; padding-right: 8px; border-right: 1px solid rgba(240,212,138,.4); font: 650 var(--t1)/1 var(--ui); letter-spacing: .06em; color: var(--brass-hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .attn-long { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attn-long strong { font-weight: 700; }
+/* fix-loop13 LP13-12: the step's name gives way, not the count after it — 「Train troops for the next host 1 m…」 */
+.attn-long:has(> .next-more) { display: flex; align-items: baseline; }
+.attn-long:has(> .next-more) > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.attn-long > .next-more { flex: none; }
 /* narrower screens: the step's name alone (a press still does its one action; the words are the button's name and title) */
 @media (max-width: 1279px) { .next-do { display: none; } .next-btn { max-width: 300px; } }
+/* fix-loop14 LP14-9: at 1280 the plaque ends at the dial, and the longest English step with its count ("Train troops
+   for the next host · 1 more") was 4 px too wide: "…next h… 1 more". The pill's parts stand a little closer there
+   (13 px of room to spare for that label, measured live). */
+@media (min-width: 1100px) and (max-width: 1399px) { .strip-r .next-btn { gap: 5px; padding: 0 5px 0 3px; } .strip-r .next-kicker { padding-right: 5px; letter-spacing: .02em; } }
 .attn-short { display: none; font-variant-numeric: tabular-nums; }
 /* the relay's count stands in the strip only when it runs low (its place is More → details) */
 .quota { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--amber); background: rgba(243,197,103,.14); font: 650 var(--t1)/1 var(--ui); color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -239,6 +249,13 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .sample-tag { align-self: center; margin: 0; min-height: 28px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; border: 1px solid var(--brass-lo); background: var(--metal); color: var(--ivory); font-size: var(--t1); font-weight: 600; letter-spacing: .02em; line-height: 1.25; box-shadow: var(--shadow); white-space: nowrap; }
 .sample-tag .ic { width: 14px; height: 14px; color: var(--brass-hi); flex: none; }
 .sample-tag .sample-pace { color: var(--brass-hi); font-variant-numeric: tabular-nums; }
+.sample-tag .sample-live { color: var(--brass-hi); text-decoration: underline; text-underline-offset: 2px; margin-left: 4px; }   /* walletless demo: the link to the live world */
+.sample-tag .sample-reset { margin-left: 4px; padding: 1px 8px; min-height: 22px; border-radius: 6px; border: 1px solid var(--brass-lo); background: transparent; color: var(--brass-hi); font: inherit; font-weight: 600; cursor: pointer; }   /* walletless demo: Start over (demo-polish-2) */
+.sample-tag .sample-reset:hover, .sample-tag .sample-reset:focus-visible { background: var(--brass-lo); color: var(--ivory); }
+@media (max-width: 480px) { .sample-tag:has(.sample-reset) .sample-pace { display: none; } .sample-tag .sample-reset { margin-left: 2px; padding: 1px 6px; } }   /* (a phone: the tag keeps clear of the turn dial; the rate is in its title) */
+.nc-crypto strong { display: block; margin-bottom: 4px; }
+.nc-crypto p { margin: 0; font-weight: 500; }
+@media (max-width: 480px) { .sample-tag:has(.sample-live) { white-space: normal; max-width: 9em; flex-wrap: wrap; row-gap: 0; } .sample-tag:has(.sample-live) .sample-pace { display: none; } }   /* (a phone: the tag stays left of the turn dial) */
 .map-search:not([hidden]) ~ .sample-tag { display: none; }
 .map-search input { width: 100%; min-height: 36px; height: 36px; border-radius: 9px; border: 1px solid rgba(201,162,74,.6); background: var(--metal-glass); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ivory); padding: 0 12px; font-size: var(--t2); }
 .map-search input::placeholder { color: var(--hud-ink-2); }
@@ -288,6 +305,32 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .todo-medal { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #2f554b, #11231f); color: var(--brass-hi); box-shadow: 0 0 0 1px #0a1815, 0 0 0 2px var(--brass-lo); }
 .todo-ic { width: 16px; height: 16px; }
 .todo-go { width: 15px; height: 15px; opacity: .6; }
+/* (pt-first-battle, Q-PT-13) "While you wait": the player's own timers and next actions, always there, folded by its tab */
+.rail .waitp-tab, .rail .waitp-body { pointer-events: auto; }
+.waitp { display: grid; justify-items: start; margin: 0 0 8px; }
+.waitp-h { margin: 0; font: inherit; }
+.waitp-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin: 0 0 -1px 14px; padding: 0 8px 0 9px; border: 1px solid var(--brass-lo); border-bottom: 0; border-radius: 9px 9px 0 0;
+  background: linear-gradient(180deg, #24443c, #1b352e); color: var(--brass-hi); font: 650 var(--t1)/1 var(--ui); letter-spacing: .06em; cursor: pointer; box-shadow: inset 0 1px 0 rgba(240,212,138,.3), 0 -3px 8px rgba(0,0,0,.3); }
+.waitp-closed .waitp-tab { border-bottom: 1px solid var(--brass-lo); border-radius: 9px; margin-bottom: 0; }
+.waitp-tab:hover { color: var(--ivory); }
+.waitp-tab:focus-visible, .waitp-go:focus-visible { outline: 2px solid var(--ivory); outline-offset: 2px; }
+.waitp-tab .ic { width: 14px; height: 14px; }
+.waitp-mark { transform: rotate(90deg); transition: transform var(--out); opacity: .8; }
+.waitp-closed .waitp-mark { transform: rotate(-90deg); }
+.waitp-soon { color: var(--hud-ink); font-weight: 500; letter-spacing: 0; }
+.waitp-body { width: 100%; max-height: 38vh; overflow: auto; padding: 8px 10px; border: 1px solid var(--brass-lo); border-radius: 12px; background: var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); color: var(--hud-ink); font: var(--t2)/1.4 var(--ui); }
+.waitp-timers, .waitp-sugg { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.waitp-t { padding: 2px 0; }
+.waitp-t strong { color: var(--ivory); font-weight: 650; }
+.waitp-sub { margin: 8px 0 4px; font: 650 var(--t1)/1.2 var(--ui); letter-spacing: .06em; color: var(--brass-hi); }
+.waitp-go { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: var(--hud-ink); font: var(--t2)/1.3 var(--ui); text-align: left; cursor: pointer; }
+.waitp-go:hover { background: rgba(240,212,138,.1); color: var(--ivory); }
+.waitp-ic { width: 16px; height: 16px; color: var(--brass-hi); }
+.waitp-go-t { display: grid; gap: 1px; }
+.waitp-note { font-size: var(--t1); opacity: .85; }
+.waitp-foot { margin: 6px 0 0; font-size: var(--t1); }
+.pr-recheck { margin-top: 12px; padding-top: 8px; border-top: 1px solid rgba(201,162,74,.25); }
+.pr-first { display: block; margin-top: 4px; font-weight: 600; }
 .todo-incoming .todo-medal { background: radial-gradient(circle at 50% 30%, #b8452f, #6b1d14); color: #fff3e6; box-shadow: 0 0 0 1px #3a0c05, 0 0 0 2px #ff8a70; }
 .todo-settle .todo-medal, .todo-idle .todo-medal { color: #a9e8c6; }
 .todo-dormant .todo-medal { color: var(--hud-ink-2); }
@@ -370,6 +413,9 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 /* the recorded wide world (map/widemode.mjs): a sheet over the map, opaque bell metal, nothing of the map reads through */
 .wide-world { position: absolute; inset: calc(var(--strip, 48px) + 8px) var(--edge) var(--edge) var(--edge); z-index: 42; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--brass-lo); background: var(--metal); color: var(--ivory); box-shadow: var(--shadow); }
 .wide-world[hidden] { display: none; }
+/* B17: a source with no recorded world shows the plain note alone, not an empty map */
+.wide-body[hidden] { display: none; }
+.wide-world.wide-unserved { bottom: auto; }
 .wide-head { display: flex; flex: none; align-items: center; gap: 10px; }
 .wide-head h2 { margin: 0; font-size: var(--t3); }
 .wide-flag { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--brass-lo); color: var(--brass-hi); font-size: var(--t1); font-weight: 600; }
@@ -663,6 +709,12 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   #panel-body > .todo .todo-mark { display: none; }
   #panel-body > .todo .todo-list { order: 2; margin: 4px 0 0; animation: none; box-shadow: var(--plate-edge); }
   #panel-body > .todo .todo-btn { min-height: var(--target); }
+  #panel-body > .waitp { margin: 10px 0 0; justify-items: stretch; }
+  .panel[data-sheet="peek"] #panel-body > .waitp { display: none; }
+  #panel-body > .waitp .waitp-tab { margin-left: 0; min-height: var(--target); }
+  #panel-body > .waitp .waitp-go { min-height: var(--target); }
+  #panel-body > .waitp .waitp-body { max-height: none; }
+  #panel-body > .waitp .waitp-sub { margin: 8px 0 4px; font: 650 var(--t1)/1.2 var(--ui); letter-spacing: .06em; color: var(--brass-hi); }
   .plate .btn, .toast .btn { min-height: var(--target); }
   .toast-x { width: var(--target); height: var(--target); margin: -6px -6px 0 0; }
   .plate-pip { min-width: var(--target); height: var(--target); border-radius: 9px; }
@@ -747,6 +799,8 @@ p .btn, li > .btn { margin-top: 2px; margin-bottom: 2px; }
 .blocked, .problems { padding: 6px 10px; border-radius: 2px; }
 .problems { margin: 8px 0; padding-left: 28px; }
 .warn, .locked-note, .callout { padding: 7px 10px; border: 1px dashed rgba(122,82,6,.55); border-radius: 2px; background: rgba(246,226,170,.38); font-size: var(--t2); }
+/* fix-loop13 LP13-8: the world goals card's siege badge ("Aster besieging 10 / 72") broke across two lines in English */
+.goal-flag .warn { display: inline-block; white-space: nowrap; padding: 1px 8px; margin-top: 2px; }
 .callout { margin: 8px 0; }
 .callout h3 { margin-top: 0; }
 .callout > summary { min-height: var(--target); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
@@ -1080,8 +1134,10 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .choice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px var(--s2); margin: var(--s2) 0; }
 .choice-k { font-size: var(--t2); }
 .link-row { font-size: var(--t2); }
-.cost-list { display: grid; gap: var(--s1); font-size: var(--t1); line-height: 1.5; }
-.cost-list li { display: grid; grid-template-columns: 3.4em 1fr; gap: var(--s2); }
+/* the name column is as wide as the longest name (English names are longer than 3.4em and must not break mid-word);
+   the rows share it (subgrid) so the figures start on one line. Without subgrid each row sizes its own name column */
+.cost-list { display: grid; grid-template-columns: minmax(3.4em, max-content) 1fr; gap: var(--s1) var(--s2); font-size: var(--t1); line-height: 1.5; }
+.cost-list li { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(3.4em, max-content) 1fr; grid-template-columns: subgrid; gap: var(--s2); }
 .cost-list span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* a fold that holds a whole document of another module: its own heading is the fold's line */
 .fold-doc > .fold-body > section > h3:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1216,6 +1272,7 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .nations-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 14px; width: max-content; max-width: 100%; margin: 0 auto 8px; padding: 5px 22px 6px; border: 1px solid var(--brass-lo); border-radius: 4px 4px 12px 12px; background: var(--plate-bg); box-shadow: var(--shadow), var(--plate-edge); text-align: center; }
 .nations-head h3 { margin: 0; font: 700 var(--t3)/1.4 var(--display); letter-spacing: .14em; color: var(--brass-hi); white-space: nowrap; }
 .nations-head p { margin: 0; font-size: var(--t1); line-height: 1.5; color: var(--hud-ink); }
+.nations-head .nh-demo { align-self: center; padding: 1px 9px; border: 1px solid var(--brass-lo); border-radius: 999px; background: var(--metal); color: var(--brass-hi); font-size: var(--t1); font-weight: 600; line-height: 1.5; letter-spacing: .02em; white-space: nowrap; }   /* walletless demo: what this is, on the pre-join screen */
 .banners { list-style: none; margin: 0; padding: 14px 0 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s3); position: relative; }
 /* the rail the banners hang from */
 .banners::before { content: ""; position: absolute; left: -8px; right: -8px; top: 5px; height: 7px; border-radius: 4px; background: linear-gradient(180deg, var(--brass-hi), var(--brass) 45%, var(--brass-lo)); box-shadow: 0 2px 5px rgba(0,0,0,.5), inset 0 -1px 0 rgba(0,0,0,.3); }
@@ -1246,6 +1303,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .bn-field { justify-self: stretch; display: grid; gap: 1px; padding: 6px 6px calc(var(--tail) + 9px); box-shadow: inset 0 1px 0 rgba(250,232,176,.5); background: linear-gradient(180deg, rgba(0,0,0,.3), rgba(0,0,0,0) 6px), linear-gradient(90deg, rgba(0,0,0,.26) 0, rgba(0,0,0,0) 8%, rgba(255,255,255,.07) 21%, rgba(0,0,0,.15) 35%, rgba(0,0,0,0) 47%, rgba(255,255,255,.06) 61%, rgba(0,0,0,.17) 77%, rgba(0,0,0,0) 90%, rgba(0,0,0,.28) 100%), var(--tex-cloth, none) 0 0 / 48px 48px, var(--bn-d, #333); }
 .bn-name { font: 700 var(--t3)/1.3 var(--display); letter-spacing: .1em; color: #fff8e6; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
 .bn-creed { font-size: var(--t1); line-height: 1.35; font-weight: 650; color: #f7dea0; }
+/* (fix-loop16, owner Q-LP16-4 (a)) a nation with an AI resident in a local world: a small plate under the creed; the chosen nation's line says what it means */
+.bn-ai { justify-self: center; margin-top: 2px; padding: 0 6px; border-radius: 8px; font-size: var(--t1); line-height: 1.5; font-weight: 700; letter-spacing: .02em; color: #1d1608; background: #f1d98c; box-shadow: 0 0 0 1px rgba(0,0,0,.45); white-space: nowrap; }
+.nc-ai { display: block; }
 /* the chosen banner's mark: a small brass seal by its crest (the lift, the shadow and the rim say it too) */
 .bn-mark { position: absolute; top: -13px; left: calc(50% + 9px); display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #fff0bf, #d9b44a 70%, #8d7028); color: #2a1e06; box-shadow: 0 0 0 1.5px #1d1608, 0 2px 4px rgba(0,0,0,.5); }
 .bn-mark .ic { width: 12px; height: 12px; }
@@ -1320,6 +1380,7 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
   .nations-head { display: grid; justify-content: stretch; gap: 0; width: auto; margin: 0 0 6px; padding: 0 44px 0 0; border: 0; background: none; box-shadow: none; text-align: left; }
   .nations-head h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .nations-head p { font-size: var(--t1); color: var(--hud-ink-2); }
+  .nations-head .nh-demo { justify-self: start; margin-bottom: 4px; }
   .banners { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 8px; padding-top: 12px; }
   .banners::before { display: none; }
   .banner-pick { --tail: 10px; min-height: var(--target); }
@@ -1541,6 +1602,10 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .host-acts { grid-column: 1 / -1; margin: 0; align-items: center; }
 .host-acts .quiet { margin-left: auto; }
 .host-card > .locked-note, .host-card > .blocked { grid-column: 1 / -1; margin: 0; font-size: var(--t1); }
+/* (fix-loop15, LP15-9a: every line under the host's head spans the card. The formation-wait line, the ways on
+   (「地図で見る」) and the plan line had no column of their own and fell into the 60 px picture column: "Estimated
+   formation wait: 1:31 (game time)" on five lines, "Show on the map" on four) */
+.host-card > p, .host-card > .host-ways { grid-column: 1 / -1; margin: 0; }
 .host-card.locked .unit-card { filter: saturate(.6); }
 /* the six tiles around a scout, as they lie on the map */
 .rose { position: relative; width: 204px; height: 186px; margin: var(--s2) auto; }
@@ -1573,6 +1638,10 @@ button.rose-d3:active { transform: translate(-66px, 0) scale(.94); } button.rose
 .timeline li::before { content: ""; position: absolute; left: -6px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: #d9b44a; }
 .tl-bell { font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { .mile-banner:not([hidden]) { animation: mile-in .5s ease-out; } @keyframes mile-in { from { opacity: 0; transform: translate(-50%, -12px); } } }
+/* fix-loop14 LP14-13: a milestone's banner stood on the head of a card of the bar that was open under it — the first
+   host's "Next goal: choose a keep in reach and march" lay on the very keep row it points to, until its ✕. While a card
+   of the bar is open the banner steps back (it returns when the card closes, for what is left of its time). */
+@media (min-width: 760px) { body:has(#hand-pop[data-mode="card"]:not([hidden])) .mile-banner { visibility: hidden; } }
 
 /* ---- the spectator (screens/spectate.mjs): the nation filter, the turn stepper, standings folded on small screens, highlights that go to their place */
 .choice-col { display: grid; gap: var(--s1); margin: 0 0 var(--s2); }
@@ -1652,7 +1721,8 @@ body[data-title="up"] :is(#attn-pill, #next-steps, #quota-chip) { display: none 
 .survey-sight { background: linear-gradient(160deg, #9cba6a, #6f9150 60%, #55793f); }
 .survey-surveyed { background: linear-gradient(160deg, #8b927c, #6d7564 60%, #5a6255); }
 .survey-chart { background: #e6d9b8; border-color: #7a6a46; box-shadow: inset 0 0 0 3px #e6d9b8, inset 0 0 0 4px rgba(122,106,70,.5); }
-.survey-cloud { background: linear-gradient(160deg, #ffffff, #dfe6ea); }
+/* (the ring not open yet: the sheet's bare paper, no lattice; it was a white cloud while the cloud sea was laid: map/cloudsea.mjs SEA_DRAWN) */
+.survey-cloud { background: #e6d9b8; border-color: rgba(122,106,70,.55); }
 .survey-line { margin: 8px 0; }
 /* the two things that cannot be seen yet (the sealed march in the seal's one sentence, an exploration's result) */
 .survey-unseen { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: var(--t2); }
@@ -2085,9 +2155,21 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 .hand-note { margin: 0; padding: 0 6px; font-size: var(--t1); color: var(--amber); }
 .hand-note-agent .hand-agent { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hand-note-agent .hand-agent > .ic { width: 14px; height: 14px; }
+/* Q16-3: the drawer's key card (parchment): "end the delegation" in red ink (base.css's .btn.danger is not loaded here) */
+.btn.danger { color: #8a2418; border-color: #a5402f; }
+/* Q16-3 (verify-pr61 F2): the bar's whole warning before the key is replaced */
+.hand-note-agent .hand-agent-review > span { flex: 1 1 100%; }
+.hand-note-agent .hand-agent-review > .ic + span { flex: 1 1 calc(100% - 26px); } /* (the lock stays beside the first line) */
+.hand-note-agent .hand-agent-warn { padding: 5px 8px; border: 1px dashed rgba(243,197,103,.7); border-radius: 2px; background: rgba(0,0,0,.28); color: #fbe7b8; }
 .hand-note-agent .btn.small { min-height: 28px; padding: 3px 10px; }
 .hand-note-agent a.btn { color: var(--ivory); background: transparent; border: 1px solid rgba(240,212,138,.45); text-decoration: none; }
 .hand-note-agent a.btn:hover { background: rgba(240,212,138,.12); }
+/* Q16-3 round 3 (verify-pr61 F4): the bar is dark; the parchment `.btn` (dark ink on a near-clear fill, line 1706) is
+   unreadable on it. Every non-primary button on the key note gets light ink; "end the delegation" is a filled red. */
+.hand-note-agent .btn:not(.primary) { color: var(--ivory); background: rgba(240,212,138,.1); border-color: rgba(240,212,138,.6); }
+.hand-note-agent .btn:not(.primary):hover { background: rgba(240,212,138,.2); }
+.hand-note-agent .btn.danger { color: #fff3ec; background: #7a2a1f; border-color: #e08a72; }
+.hand-note-agent .btn.danger:hover { background: #8f3326; }
 .hand-acts { display: flex; gap: 6px; }
 /* round 20: on a wide screen a bar with more buttons than its width (the expedition's two read-only buttons) wraps to a
    second row instead of running past the screen's edge (the last one was cut off at 1280 px); a phone scrolls it (below) */
@@ -2249,6 +2331,8 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
      same name a second time at the same height (07-HUD-TEXT-FX, 一つの事実は一か所). It steps aside as on a phone, and
      comes back when the hand is put down; what waits this turn stays one press away on the prompt at the top */
   body[data-hand="village"] .rail { visibility: hidden; }
+  /* (pt-first-battle, Q-PT-13 "always shown": the "While you wait" panel repeats nothing of the bar, so it stays) */
+  body[data-hand="village"] .rail .waitp { visibility: visible; }
 }
 @media (min-width: 760px) and (max-width: 1399px) {
   /* the corners stand above the bar's rows (it is taller than the dock) */
@@ -2524,6 +2608,8 @@ body[data-mode="spectate"] #panel-body > * + p:is(.muted, .as-of):not(.how-line)
    on dark metal, where the wash turned grey and the words could not be read. On metal it is an ember plate with pale
    words and a cut corner (the shape of "refused, nothing changed": the states of a decision, above). */
 .nation-confirm .notice.error { padding-left: 13px; border: 1px solid #ff8a70; border-radius: 3px; background: linear-gradient(180deg, #5a1d16, #47150f); color: #ffe9e4; font-weight: 600; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); box-shadow: inset 3px 0 0 #ff8a70; }
+/* (walletless demo, demo-polish-2: "your saved world could not be continued" — a plain status on the same metal, readable) */
+.nation-confirm .notice[data-demo-restore] { border: 1px solid var(--brass-lo); border-radius: 3px; background: rgba(0,0,0,.3); color: var(--hud-ink); }
 
 /* ---- the recorded world (map/widemode.mjs): the sheet of another reading of the world, in the HUD's own hand. Its
    foot lay under the dock; its title was the page's sans, its three small keys were the browser's own grey buttons, and
@@ -2615,7 +2701,10 @@ body:has(#wide-world:not([hidden])) :is(.hud-tl, .map-tools, .minimap, .rail, .p
 /* Boundary editing needs the original canvas and its next-step tiles in view. */
 body .hand-pop[data-pop="expedition-compose"][data-mode="card"] {
   width: min(600px, calc(100vw - 2 * var(--edge)));
-  max-height: min(300px, calc(var(--vvh) * .35));
+  /* (fix-loop5, L5-3: 300px hid the result, 「最も早い候補」 and 「出発する」 below the fold at 1280×800; the newest result
+     is also scrolled into view by app.mjs scrollOutboundResult) */
+  max-height: min(480px, calc(var(--vvh) * .55));
+  overflow-y: auto;
 }
 .hand-pop[data-pop="expedition-compose"] .outbound-help { font-size: var(--t1); }
 .hand-pop[data-pop="expedition-compose"] .pop-foot { flex-wrap: wrap; }
@@ -2637,11 +2726,126 @@ body .hand-pop[data-pop="expedition-compose"][data-mode="card"] {
 }
 
 /* the land preview (TEST-ONLY worlds with that option): the territory line beside the resource strip */
-#land-chip-box { flex: 0 0 auto; display: flex; align-items: center; padding: 0 8px; border-left: 1px solid rgba(201,162,74,.38); }
+/* fix-loop13 LP13-2: the long chip took the plaque's room and the resource numbers were cut ("736" → "73", wood/stone gone).
+   The bar shows the chip's short form (.land-chip-short) and keeps it whole; the long form stays for screen readers and in
+   the title. The strip, which never cuts a token, shows fewer tokens and its "N more" (app.mjs strip fit).
+   (verify-pr208, measured live at 1280 / 1440 / 1600 / 1920 px: the 180 px cap alone cut BOTH parts once the nation had
+   land in other provinces too — "Land 12 ti… | Other provi…", every number gone — so the two parts stand in two lines,
+   each whole; and from 1440 px up the long form was cut by the cap, or without it crushed the strip as before, so the
+   short form is the bar's form at every width.) */
+#land-chip-box { flex: 0 0 auto; max-width: 210px; overflow: hidden; display: flex; align-items: center; padding: 0 8px; border-left: 1px solid rgba(201,162,74,.38); }
 #land-chip-box[hidden] { display: none; }
-.land-chip { font-size: 12px; font-weight: 600; color: #f1d27a; white-space: nowrap; letter-spacing: .01em; }
+.land-chip { font-size: 12px; font-weight: 600; color: #f1d27a; white-space: nowrap; letter-spacing: .01em; flex: 0 0 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.land-chip-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#land-chip-box:has(> .land-chip + .land-chip-far) { flex-direction: column; align-items: flex-start; justify-content: center; line-height: 1.25; }
+#land-chip-box > .land-chip + .land-chip-far { margin-left: 0; padding-left: 0; border-left: 0; }
 .land-chip + .land-chip-far { margin-left: 10px; padding-left: 10px; border-left: 1px solid rgba(201,162,74,.28); }
 .land-chip-far { font-weight: 500; color: #e3c77a; }
+
+/* (territory-video-3) the wide land's key: who holds the land drawn (map/widelegend.mjs). Above the map tools, right of
+   the picture, under every control layer; it takes no pointer events. The land colours are palette.mjs NATION_LAND, the
+   edges NATION_DARK (web-frontier-territory-video-3.test.mjs holds them together). */
+#wide-legend { position: fixed; right: calc(var(--edge) + 4px); bottom: calc(var(--dock-h) + 2 * var(--edge) + 150px); z-index: 16; max-width: 220px; padding: 6px 10px 7px; border: 1px solid #5a4a26; border-radius: 6px; background: rgba(20, 17, 12, 0.84); color: #efe6cc; font-size: 12px; line-height: 1.35; pointer-events: none; }
+#wide-legend[hidden] { display: none; }
+#wide-legend .wide-legend-title { margin: 0 0 3px; font-weight: 600; color: #c9a24a; }
+#wide-legend .wide-legend-rows { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+#wide-legend .wide-legend-row { display: flex; align-items: center; gap: 7px; }
+.wide-legend-swatch { flex: none; width: 16px; height: 11px; border: 2px solid #5d5848; border-radius: 2px; background: #b9b29a; }
+.wide-legend-swatch[data-key="n0"] { background: #cc303b; border-color: #81242c; } .wide-legend-swatch[data-key="n1"] { background: #31bedb; border-color: #237489; } .wide-legend-swatch[data-key="n2"] { background: #eac21b; border-color: #8c721c; } .wide-legend-swatch[data-key="n3"] { background: #a34cd8; border-color: #69338c; } .wide-legend-swatch[data-key="n4"] { background: #58727e; border-color: #5f6a68; } .wide-legend-swatch[data-key="n5"] { background: #f19232; border-color: #9c581f; }
+.wide-legend-swatch[data-key="unknown"] { background: #9a9a92; border-color: #4a4a44; }
+/* (territory-map-2, Q-TM-1 (b)) a remembered tile: a land colour at the faded wash (map/territorytiles.mjs FADED) */
+.wide-legend-swatch[data-key="faded"] { background: rgba(154, 154, 146, 0.4); border-color: rgba(74, 74, 68, 0.4); }
+/* (territory-map) the keep's line: a small tower in the keep icon's ink, not a land colour (map/keeps.mjs paintKeepMark) */
+.wide-legend-swatch[data-key="keep"] { width: 12px; height: 13px; border: 0; border-radius: 0; background: #c9a24a; clip-path: polygon(0 0, 30% 0, 30% 25%, 42% 25%, 42% 0, 58% 0, 58% 25%, 70% 25%, 70% 0, 100% 0, 100% 40%, 86% 40%, 92% 100%, 8% 100%, 14% 40%, 0 40%); }
+@media (max-width: 720px) { #wide-legend { display: none; } }
+
+/* ---- en-ui-audit (English at 1280×800 and 1024×700): layout only, no rule or flow change */
+/* "Who holds the land" stood under the lens row and the minimap wherever those are raised: on tablets (they stand above
+   the dock's row) and whenever the village / host hand bar is open (they stand above the bar). It follows them now. */
+@media (min-width: 760px) and (max-width: 1099px) {
+  #wide-legend { bottom: calc(var(--dock-h) + 2 * var(--edge) + 224px); }
+}
+@media (min-width: 760px) and (max-width: 1399px) {
+  /* (verify-pr229: 238, not 224 — the lens row's top stands 232 px above the bar; at 224 the legend's last 8 px lay on the
+     lens buttons) */
+  body:is([data-hand="village"], [data-hand="host"]) #wide-legend { bottom: calc(var(--hand-h, 118px) + var(--edge) + 238px); }
+}
+/* the guide chip in the top strip: at 1024 px the English step read 「See the …」 / 「Open the build l…」 (75 px of text).
+   There it takes two short lines instead of an ellipsis; the "N more" count gives way (the list button beside it opens
+   all the steps). (verify-pr229: a text that needs three lines there (about 40 letters and more) would lose its third
+   line without a mark; the two lines are a line clamp, so what does not fit ends in 「…」.) */
+@media (min-width: 760px) and (max-width: 1099px) {
+  html[lang="en"] .strip-r .attn-long, html[lang="en"] .strip-r .attn-long:has(> .next-more) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; font-size: 11.5px; line-height: 1.15; max-height: 27px; text-align: left; text-wrap: balance; }
+  html[lang="en"] .strip-r .attn-long > strong { white-space: normal; overflow: visible; }
+  html[lang="en"] .strip-r .attn-long > .next-more { display: none; }
+}
+/* the troop cards with their costs: four columns of 79 px broke the English lines into 5–9 lines each
+   (「Heavy / mounted. / Strong / against / ranged / (×1.5). …」) and 「Crossbowman」 ran out of its card. In English
+   they stand two to a row, the picture beside the text. */
+html[lang="en"] .unit-picks-costs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html[lang="en"] .unit-picks-costs .unit-pick { grid-template-columns: 44px minmax(0, 1fr); justify-items: start; column-gap: 6px; padding: 5px 6px; text-align: left; }
+html[lang="en"] .unit-picks-costs .unit-pick .unit-card { grid-row: 1 / span 3; }
+html[lang="en"] .unit-picks-costs .unit-pick > :not(.unit-card):not(input) { grid-column: 2; }
+/* phones (390 px): 「Nation & territory」 is 113 px in a 65 px tab and ran over 「More」; the English labels may take two
+   short lines. The guide row of the bottom sheet cut 「Check your host's readi…」: a size down, it fits. */
+@media (max-width: 759px) {
+  html[lang="en"] .tab-label { max-width: 100%; white-space: normal; font-size: 10.5px; line-height: 1.05; text-align: center; overflow-wrap: normal; }
+  html[lang="en"] .tab { gap: 2px; }
+  html[lang="en"] .next-row-t strong { font-size: 15px; letter-spacing: 0; }
+}
+
+/* ------------------------------------------------------------------ nation chat (hud/nationchat.mjs; owner Q-PT-11 (a)) */
+.strip-r .nchat-toggle { position: relative; width: auto; min-width: 36px; padding: 0 6px; gap: 4px; display: inline-flex; align-items: center; color: var(--hud-ink); font: 650 var(--t1)/1 var(--ui); }
+.nchat-toggle-label { white-space: nowrap; }
+.nchat-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ember); color: #fff; font: 700 11px/16px var(--ui); text-align: center; }
+.nchat-panel { position: fixed; z-index: 40; top: calc(var(--strip) + 8px); right: var(--edge); width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100vh - var(--strip) - 24px); display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--brass-lo); border-radius: 10px; background: var(--card); color: var(--ink); font: 400 var(--t2)/1.45 var(--ui); box-shadow: var(--shadow); }
+.nchat-panel[hidden] { display: none; }
+.nchat-head { display: flex; align-items: center; gap: 8px; }
+.nchat-title { flex: 1; margin: 0; font: 700 var(--t3)/1.2 var(--ui); }
+.nchat-title:focus { outline: none; }
+.nchat-close { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--ink-rule); border-radius: 8px; background: none; color: var(--ink); cursor: pointer; }
+.nchat-rules { font-size: var(--t1); color: var(--ink-2); }
+.nchat-rules summary, .nchat-muted summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+.nchat-rules ul, .nchat-muted ul { margin: 4px 0 0; padding-left: 18px; }
+.nchat-gate p { margin: 4px 0; }
+.nchat-gate[hidden], .nchat-log[hidden], .nchat-form[hidden], .nchat-empty[hidden], .nchat-muted[hidden] { display: none; }
+.nchat-open, .nchat-send, .nchat-report-go { min-height: 36px; padding: 0 12px; border: 1px solid var(--brass-lo); border-radius: 8px; background: linear-gradient(180deg, #fbe9b4, var(--you) 42%, #dcb862); color: #1b2a18; font: 700 var(--t2)/1 var(--ui); cursor: pointer; }
+.nchat-log { flex: 1 1 auto; min-height: 80px; overflow: auto; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink-soft); border-bottom: 1px solid var(--ink-soft); }
+.nchat-list { margin: 0; padding: 0; list-style: none; }
+.nchat-msg { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 2px; border-bottom: 1px solid var(--ink-soft); }
+.nchat-msg[data-own] .nchat-who { color: #6a4f12; }
+.nchat-who { font-weight: 650; font-size: var(--t1); }
+.nchat-turn { font-size: var(--t1); color: var(--ink-2); text-align: right; }
+.nchat-text { grid-column: 1 / -1; margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nchat-acts { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
+.nchat-acts button, .nchat-report-no, .nchat-unmute { min-height: 28px; padding: 0 8px; border: 1px solid var(--ink-rule); border-radius: 6px; background: none; color: var(--ink-2); font: 600 var(--t1)/1 var(--ui); cursor: pointer; }
+.nchat-reportbox { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; padding: 6px; border-radius: 6px; background: var(--paper); }
+.nchat-empty { margin: 8px 0; color: var(--ink-2); }
+.nchat-form { display: grid; gap: 4px; }
+.nchat-label { font-weight: 650; font-size: var(--t1); }
+.nchat-form textarea { width: 100%; box-sizing: border-box; min-height: 52px; resize: vertical; padding: 6px 8px; border: 1px solid var(--ink-rule); border-radius: 6px; background: #fff; color: var(--ink); font: 400 var(--t2)/1.4 var(--ui); }
+.nchat-row { display: flex; align-items: center; gap: 8px; }
+.nchat-hint { flex: 1; font-size: var(--t1); color: var(--ink-2); }
+.nchat-count { font-size: var(--t1); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.nchat-count.over { color: #a3261a; font-weight: 700; }
+.nchat-status { min-height: 1.2em; margin: 0; font-size: var(--t1); color: var(--ink); }
+.nchat-panel button:focus-visible, .nchat-panel textarea:focus-visible, .nchat-panel select:focus-visible, .nchat-panel summary:focus-visible, .nchat-log:focus-visible { outline: 2px solid #1d5fa8; outline-offset: 2px; }
+@media (max-width: 759px) { .nchat-toggle-label { display: none; } .nchat-panel { top: calc(var(--dial) + 10px); left: var(--edge); width: auto; max-height: calc(100vh - var(--dial) - 20px); } }
+/* (fix-loop24, loop-play24 BREAK-1) The chat follows the screen (hud/nationchat.mjs chatPlacement): never with the title
+   (it opened under the title card, unseen, and took the keyboard), and beside a wide document — a report, a practice
+   battle — only with room for both: the document moves left by the panel's width, so the panel covers none of it (it
+   stood over the practice sheet's result column). Narrower, the open panel is set aside while the document is open. */
+body[data-title="up"] .nchat-toggle, body[data-title="up"] .nchat-panel { display: none; }
+/* (fix-loop25, owner Q-LP25-1 (a), loop-play25 BREAK-1) One right-side panel at a time (hud/nationchat.mjs sideDrawerKey):
+   opening the chat closes the side drawer, and a side drawer that opens closes the chat. The one drawer the chat's opening
+   does not close is a march order being written (an order in progress, not a panel: hud/drawer.mjs closeDrawer keeps
+   it): it is set aside under the open chat — not drawn, not pressable, out of the keyboard's way — and stands again when
+   the chat closes. (It stood under the chat, and a press on its seal went into the chat's composer.) */
+body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hidden; pointer-events: none; }
+#panel-title:focus:not(:focus-visible) { outline: none; }
+@media (min-width: 1100px) {
+  body[data-nchat="open"] .panel[data-doc="wide"] { left: calc((100% - min(380px, calc(100vw - 2 * var(--edge))) - var(--edge)) / 2); width: min(900px, calc(100% - min(380px, calc(100vw - 2 * var(--edge))) - 3 * var(--edge))); }
+}
 
 /* ================================================================== the film's frame: a laptop's width (1280 × 720)
    The demo is filmed with the page laid out at 1280 × 720 CSS px (device scale 1.5: a 1920 × 1080 picture). What stood
@@ -2661,6 +2865,10 @@ body .hand-pop[data-pop="expedition-compose"][data-mode="card"] {
   /* the drawer open and nothing in hand: the dock stands between the plate and the map's keys (its last tab lay on 「全体図」) */
   body[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .tabs { left: calc((100% - var(--drawer-w) - var(--edge) - 84px + var(--plate-w)) / 2); }
   body[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .tab { min-width: 56px; padding: 4px 6px; }
+  /* (fix-loop14, LP14-8: in English the dock is 440 px wide there and its last tab still lay on the world chart's key —
+     the key's icon was under 「More」. With the drawer open and nothing in hand the map's keys stand above the dock's
+     row, as they do on a tablet; nothing is hidden and the dock keeps its place) */
+  body[data-drawer="open"][data-doc=""]:not([data-hand="village"], [data-hand="host"]) .map-tools { bottom: calc(var(--dock-h) + 2 * var(--edge)); }
   /* a card of the bar is as wide as the room between the plate and the minimap's lens keys: while one is open the
      plate and the lens keys step back (the card lay on the plate's home key and cut 「国」 in half) */
   body:has(#hand-pop[data-mode="card"]:not([hidden])) :is(.rail, #lenses) { visibility: hidden; }

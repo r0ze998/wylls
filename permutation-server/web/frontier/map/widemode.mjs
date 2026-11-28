@@ -44,7 +44,8 @@ const TEXT = {
   close: () => L`記録された世界を閉じる`,
   loading: () => L`記録を読み込んでいます…`,
   sample: () => L`見本の世界には記録された世界はありません。`,
-  unavailable: () => L`この配信元は記録された世界を出していません（WideWorldUnavailable）。`,
+  // B17 (loop-play3): plain words, no raw code — a local world's source serves no recorded world at all
+  unavailable: () => L`この世界には「記録された世界」の表示（実験中）はありません。遊ぶうえで困ることはありません。この画面は閉じてかまいません。`,
   facts: () => L`捕捉された州だけを示します。載っていない場所は「不明」で、開いている証拠でも閉じている証拠でもありません。送信も署名もしません。`,
   truncated: () => L`ページ数の上限で打ち切りました。これより先の記録は読んでいません。`,
   recentre: () => L`ここを原点にする`,
@@ -65,8 +66,8 @@ const CODE_TEXT = {
   SampleWorld: TEXT.sample,
   WorldChanged: () => L`読み込み中に世界が変わりました。読み直します。`,
   StaleSnapshot: () => L`読み込み中に記録が更新されました。読み直します。`,
-  WrongSeason: () => L`別のシーズンの記録でした。表示しません。`,
-  WorldMismatch: () => L`世界の名前がシーズンと合いません。表示しません。`,
+  WrongSeason: () => L`別の世界の記録でした。表示しません。`,
+  WorldMismatch: () => L`世界の名前がこの世界の記録と合いません。表示しません。`,
   Aborted: () => L`読み込みを中止しました。`,
   network: () => L`記録の配信元に届きません。`,
 };
@@ -109,7 +110,7 @@ export function mountWideMode({ herald, canvas, doc = canvas?.ownerDocument ?? g
     <div class="wide-head"><h2 id="wide-title"></h2><span class="wide-flag" id="wide-flag"></span><button type="button" class="hud-btn wide-close" id="wide-close"><svg class="ic" aria-hidden="true" focusable="false"><use href="art/ui/icons.svg#close"/></svg></button></div>
     <p class="wide-status" id="wide-status" role="status"></p>
     <p class="wide-facts" id="wide-facts"></p>
-    <div class="wide-body">
+    <div class="wide-body" id="wide-body">
       <div class="wide-stage"><canvas id="wide-canvas" tabindex="0"></canvas>
         <div class="wide-tools">
           <button type="button" class="map-btn" id="wide-in">+</button>
@@ -152,6 +153,8 @@ export function mountWideMode({ herald, canvas, doc = canvas?.ownerDocument ?? g
     $('wide-prev').setAttribute('aria-label', L`前の記録`); $('wide-next').setAttribute('aria-label', L`次の記録`);
     wc.setAttribute('aria-label', L`記録された世界の地図：ドラッグで移動、ホイールと＋－で拡大縮小、矢印キーで移動、クリックで州を選択`);
     renderText();
+    // B17: the canvas caption is painted text; repaint it when the language changes
+    invalidate();
   };
 
   // ---- text of the state
@@ -162,7 +165,7 @@ export function mountWideMode({ herald, canvas, doc = canvas?.ownerDocument ?? g
     const d = describeWalk(S.walk);
     if (!S.walk?.manifest) return '';
     const m = S.walk.manifest;
-    const parts = [L`接続先 ${S.source?.cluster ?? 'unknown'}（配信元の申告）`, L`世界 ${m.world.slice(0, 8)}… シーズン ${m.season}`, L`スナップショット ${String(d.snapshot?.epoch ?? '')}／${d.snapshot?.stamp?.slice(0, 8) ?? ''}…`,
+    const parts = [L`接続先 ${S.source?.cluster ?? 'unknown'}（配信元の申告）`, L`世界 ${m.world.slice(0, 8)}… 番号 ${m.season}`, L`スナップショット ${String(d.snapshot?.epoch ?? '')}／${d.snapshot?.stamp?.slice(0, 8) ?? ''}…`,
       L`記録 ${fmtNum(d.recorded)} 州（表示 ${fmtNum(d.shown)}：開 ${fmtNum(d.open)}・閉 ${fmtNum(d.closed)}）`];
     if (m.refused > 0) parts.push(L`索引が拒んだ報告 ${fmtNum(m.refused)}`);
     if (d.truncated) parts.push(TEXT.truncated());
@@ -171,6 +174,10 @@ export function mountWideMode({ herald, canvas, doc = canvas?.ownerDocument ?? g
   }
   function renderText() {
     $('wide-status').textContent = statusText();
+    const bare = S.phase === 'error' && S.code === 'WideWorldUnavailable';
+    sheet.classList?.toggle?.('wide-unserved', bare);
+    $('wide-facts').hidden = bare; $('wide-body').hidden = bare;
+    button.hidden = !!S.unserved && !S.open;
     $('wide-origin').textContent = formatCoord(S.origin.p, S.origin.q);
     $('wide-pointer').textContent = S.pointer ? `${formatCoord(S.pointer.p, S.pointer.q)}${S.pointer.entry ? '' : ` ${TEXT.unknown()}`}` : TEXT.none();
     $('wide-selected').textContent = S.selected ? `${formatCoord(S.selected.p, S.selected.q)} ${entryLine(S.selected)}` : S.focus ? `${formatCoord(S.focus.p, S.focus.q)} ${S.phase === 'ready' ? TEXT.unknown() : L`州の記録は未確認`} / ${L`未検証・読み取り専用`}` : TEXT.none();
@@ -386,7 +393,11 @@ export function mountWideMode({ herald, canvas, doc = canvas?.ownerDocument ?? g
   // ---- state changes
   function setPhase(phase, code = null) {
     if (phase === 'error' || phase === 'sample') { controller?.abort(); controller = null; S.walk = null; S.selected = null; S.pointer = null; S.focus = null; S.origin = ORIGIN_ZERO; S.pan = { x: 0, y: 0 }; S.history = {phase:'error',code:code ?? 'WideIndexUnavailable'}; }
-    S.phase = phase; S.code = code; renderText(); invalidate();
+    S.phase = phase; S.code = code;
+    // B17: a source that serves no recorded world is remembered; the sheet then shows the plain note alone
+    // (no empty map), and the button is taken away once the sheet closes
+    if (phase === 'error' && code === 'WideWorldUnavailable') S.unserved = true; else if (phase === 'ready') S.unserved = false;
+    renderText(); invalidate();
   }
   async function load() {
     const selectedKey = S.selected?.key;

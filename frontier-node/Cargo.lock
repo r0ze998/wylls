@@ -1403,6 +1403,7 @@ dependencies = [
  "solana-transaction",
  "tlock",
  "tokio",
+ "wincode",
 ]
 
 [[package]]
@@ -1450,6 +1451,7 @@ dependencies = [
  "sha2 0.10.9",
  "solana-address 2.6.1",
  "solana-keypair",
+ "solana-message",
  "solana-signer",
  "tokio",
 ]
@@ -1703,7 +1705,10 @@ dependencies = [
  "sha2 0.10.9",
  "solana-address 2.6.1",
  "solana-instruction",
+ "solana-keypair",
+ "solana-message",
  "solana-program-runtime",
+ "solana-signer",
  "tokio",
 ]
 
@@ -2041,6 +2046,7 @@ dependencies = [
  "base64 0.22.1",
  "fclient",
  "findex",
+ "flate2",
  "frontier-abi",
  "hex",
  "localnet",
@@ -2235,9 +2241,11 @@ dependencies = [
  "solana-address 2.6.1",
  "solana-clock",
  "solana-hash",
+ "solana-instruction",
  "solana-message",
  "solana-rent",
  "solana-signature",
+ "solana-slot-hashes",
  "solana-transaction",
  "tokio",
 ]
@@ -4486,14 +4494,18 @@ dependencies = [
 name = "stack"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "fclient",
+ "flate2",
  "frontier-abi",
  "hex",
  "keeper",
+ "localnet",
  "permutation-rules",
  "rusqlite",
  "serde_json",
  "sha2 0.10.9",
+ "solana-message",
  "tokio",
  "verify",
 ]
@@ -4827,6 +4839,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 name = "verify"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.22.1",
  "fclient",
  "findex",
@@ -4834,10 +4847,15 @@ dependencies = [
  "frontier-abi",
  "hex",
  "keeper",
+ "litesvm",
  "localnet",
  "permutation-rules",
  "serde_json",
+ "solana-account",
  "solana-address 2.6.1",
+ "solana-clock",
+ "solana-message",
+ "solana-rent",
  "tokio",
 ]
 

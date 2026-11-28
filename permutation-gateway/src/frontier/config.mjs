@@ -12,6 +12,7 @@ import { decode as fromBase58 } from '../../client/src/base58.mjs';
 import { expeditionPreviewConfigProblems } from './expedition-preview.mjs';
 import { expeditionPrepareConfigProblems } from './expedition-prepare.mjs';
 import { expeditionDepartPrepareConfigProblems } from './expedition-depart-prepare.mjs';
+import { devnetPlayConfigProblems } from './devnet-play-act.mjs';
 
 export const FRONTIER_DIR = path.join(LOCAL_DIR, 'frontier');
 
@@ -31,6 +32,9 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   publicHost: '127.0.0.1',
   /** The herald's loopback address: only its requests may carry a trusted X-Forwarded-For. */
   heraldPeer: '127.0.0.1',
+  /** What faces the browsers in front of the herald (fix-gw-highs, audit M-2): 'xff' (a TLS reverse proxy that sets
+   *  X-Forwarded-For to the client's address) or 'none' (the herald itself); null = not said (localnet / --dev only). */
+  publicProxy: null,
   heraldUrl: 'http://127.0.0.1:41040',
   keeperUrl: 'http://127.0.0.1:41050',
   keeperTokenFile: null,
@@ -61,6 +65,7 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   /** The test-asset prize pool (permutation-prize): its program id and test mint; null when the season has none. */
   prizeProgram: null,
   prizeMint: null,
+  prizeEpoch: null,
   /** The test mint's authority (the local faucet); only with a prize pool, only on localnet. */
   faucetKeyFile: null,
   /** Test tokens one POST /f/faucet gives a wallet (base units), once per wallet. TEST VALUE. */
@@ -84,6 +89,16 @@ export const FRONTIER_DEFAULTS = Object.freeze({
   agentKeysDir: path.join(FRONTIER_DIR, 'agent-keys'),
   /** The ledger's own state file; null: `agent-wallet.json` next to --state-file. */
   agentStateFile: null,
+  /** One action per resident per bell (resident-turns.mjs): its lease directory; null: `resident-turns/` next to --state-file. */
+  residentTurnsDir: null,
+  /** Devnet gap P1: the page's own wallet-paid first-village and wide-land commands (devnet-play-act.mjs). Off by default. */
+  devnetPlay: false,
+  devnetPlayRulesetHash: null,
+  /** TEST ONLY: the devnet play routes over the in-process localnet on loopback (the offline proof of the devnet .so). */
+  devnetPlayOfflineRpc: false,
+  /** (pt-world-goals-devnet) The off-chain world-goals judge's answer file (devnet-world-goals.mjs `--dir`/answer.json): served read only as
+   *  GET /f/goals/state. null: the route answers 404 (the page shows the goals as planned, not judged). */
+  worldGoalsFile: null,
   /** Fixed test price of one model call (base units of the 6-decimal test mint: 10,000 = 0.01). TEST VALUE. */
   agentInferencePrice: 10_000,
   /** A JSON file `{actionName: baseUnits}` of USDC prices for game actions; none: every action stays free or resource-paid. */
@@ -119,7 +134,7 @@ export function portProblem(port, what = 'port') {
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /** Flags that take no value. */
-const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState' });
+const BOOLEAN_FLAGS = Object.freeze({ dev: 'dev', 'agent-wallet': 'agentWallet', 'agent-runner': 'agentRunner', 'agent-llm-strict-schema': 'agentLlmStrictSchema', 'require-existing-state': 'requireExistingState', 'devnet-play': 'devnetPlay', 'devnet-play-offline-rpc': 'devnetPlayOfflineRpc' });
 
 /**
  * The relay's configuration from flags (`--rpc URL --program ID --season N
@@ -156,6 +171,7 @@ export function loadFrontierConfig(argv = [], env = {}) {
     publicPort: int(pick('public-port', 'FRONTIER_RELAY_PUBLIC_PORT', d.publicPort), '--public-port'),
     publicHost: pick('public-host', 'FRONTIER_RELAY_PUBLIC_HOST', d.publicHost),
     heraldPeer: pick('herald-peer', 'FRONTIER_HERALD_PEER', d.heraldPeer),
+    publicProxy: pick('public-proxy', 'FRONTIER_PUBLIC_PROXY', d.publicProxy),
     heraldUrl: pick('herald', 'FRONTIER_HERALD_URL', d.heraldUrl),
     keeperUrl: pick('keeper', 'FRONTIER_KEEPER_URL', d.keeperUrl),
     keeperTokenFile: pick('keeper-token-file', 'FRONTIER_KEEPER_TOKEN_FILE', d.keeperTokenFile),
@@ -180,6 +196,8 @@ export function loadFrontierConfig(argv = [], env = {}) {
     gateKeyFile: pick('gate-key-file', 'FRONTIER_GATE_KEY_FILE', d.gateKeyFile),
     prizeProgram: pick('prize-program', 'FRONTIER_PRIZE_PROGRAM', d.prizeProgram),
     prizeMint: pick('prize-mint', 'FRONTIER_PRIZE_MINT', d.prizeMint),
+    // ⑰ settlement windows (test assets): the epoch pool the relay takes fees into; null = the legacy per-season pool.
+    prizeEpoch: pick('prize-epoch', 'FRONTIER_PRIZE_EPOCH', d.prizeEpoch),
     faucetKeyFile: pick('faucet-key-file', 'FRONTIER_FAUCET_KEY_FILE', d.faucetKeyFile),
     faucetAmount: int(pick('faucet-amount', 'FRONTIER_FAUCET_AMOUNT', d.faucetAmount), '--faucet-amount'),
     prizeLedgerFile: pick('prize-ledger-file', 'FRONTIER_PRIZE_LEDGER_FILE', d.prizeLedgerFile),
@@ -193,6 +211,11 @@ export function loadFrontierConfig(argv = [], env = {}) {
     agentCustodyKeyFile: pick('agent-custody-key-file', 'FRONTIER_AGENT_CUSTODY_KEY_FILE', d.agentCustodyKeyFile),
     agentKeysDir: pick('agent-keys-dir', 'FRONTIER_AGENT_KEYS_DIR', d.agentKeysDir),
     agentStateFile: pick('agent-state-file', 'FRONTIER_AGENT_STATE_FILE', d.agentStateFile),
+    residentTurnsDir: pick('resident-turns-dir', 'FRONTIER_RESIDENT_TURNS_DIR', d.residentTurnsDir),
+    devnetPlay: flags.devnetPlay === true || d.devnetPlay,
+    devnetPlayRulesetHash: pick('devnet-play-ruleset-hash', 'FRONTIER_DEVNET_PLAY_RULESET_HASH', d.devnetPlayRulesetHash),
+    devnetPlayOfflineRpc: flags.devnetPlayOfflineRpc === true || d.devnetPlayOfflineRpc,
+    worldGoalsFile: pick('world-goals-file', 'FRONTIER_WORLD_GOALS_FILE', d.worldGoalsFile),
     agentInferencePrice: int(pick('agent-inference-price', 'FRONTIER_AGENT_INFERENCE_PRICE', d.agentInferencePrice), '--agent-inference-price'),
     agentGamePricesFile: pick('agent-game-prices-file', 'FRONTIER_AGENT_GAME_PRICES_FILE', d.agentGamePricesFile),
     agentReconcileMs: int(pick('agent-reconcile-ms', 'FRONTIER_AGENT_RECONCILE_MS', d.agentReconcileMs), '--agent-reconcile-ms'),
@@ -214,7 +237,8 @@ export function loadFrontierConfig(argv = [], env = {}) {
 
 /** Problems with a configuration (empty when it may run). */
 export function checkFrontierConfig(cfg) {
-  const out = [...expeditionPreviewConfigProblems(cfg), ...expeditionPrepareConfigProblems(cfg), ...expeditionDepartPrepareConfigProblems(cfg)];
+  const out = [...expeditionPreviewConfigProblems(cfg), ...expeditionPrepareConfigProblems(cfg), ...expeditionDepartPrepareConfigProblems(cfg), ...devnetPlayConfigProblems(cfg)];
+  if (cfg.devnetPlayOfflineRpc && !cfg.devnetPlay) out.push('--devnet-play-offline-rpc needs --devnet-play');
   for (const [p, what] of [[cfg.port, '--port'], [cfg.publicPort, '--public-port']]) {
     const e = portProblem(p, what);
     if (e) out.push(e);
@@ -223,11 +247,22 @@ export function checkFrontierConfig(cfg) {
   // I-51: the public listener is reached through the herald's /gw proxy only.
   if (!LOOPBACK.has(cfg.publicHost)) out.push(`--public-host ${cfg.publicHost}: the public listener binds loopback only (the herald proxies it)`);
   if (!LOOPBACK.has(cfg.heraldPeer) && !/^127\./.test(cfg.heraldPeer)) out.push(`--herald-peer ${cfg.heraldPeer} must be a loopback address`);
+  // fix-gw-highs (audit M-2): per-address limits must never switch off silently behind a proxy that adds no
+  // X-Forwarded-For; on a live cluster the operator says what is in front of the herald.
+  if (cfg.publicProxy !== null && cfg.publicProxy !== undefined && !['xff', 'none'].includes(cfg.publicProxy)) out.push(`--public-proxy ${cfg.publicProxy}: 'xff' (a TLS proxy that sets X-Forwarded-For to the client's address) or 'none' (the herald faces the browsers)`);
+  if ((cfg.publicProxy === null || cfg.publicProxy === undefined) && cfg.cluster !== 'localnet' && !cfg.dev) out.push(`--public-proxy is required on cluster ${cfg.cluster}: 'xff' when a TLS proxy in front of the herald sets X-Forwarded-For $remote_addr (DEVNET-DEPLOY-RUNBOOK §8 step 6), 'none' when the herald faces the browsers itself`);
   if (!cfg.dev && cfg.poolSize < 150) out.push(`--pool-size ${cfg.poolSize}: the relay pool has at least 150 keys (--dev for less)`);
   if (cfg.poolSize < 1) out.push('--pool-size must be at least 1');
   if (!cfg.programId) out.push('--program is required');
   if (cfg.seasonId === null || cfg.seasonId === undefined || !/^\d{1,20}$/.test(String(cfg.seasonId))) out.push('--season (the season id) is required');
   if (!!cfg.prizeProgram !== !!cfg.prizeMint) out.push('--prize-program and --prize-mint go together');
+  if (cfg.prizeEpoch !== null && cfg.prizeEpoch !== undefined) {
+    if (!cfg.prizeProgram) out.push('--prize-epoch needs --prize-program');
+    if (!/^\d{1,10}$/.test(String(cfg.prizeEpoch)) || Number(cfg.prizeEpoch) > 0xffff_ffff) out.push('--prize-epoch must be a u32');
+    // Test USDC only: settlement windows are refused on mainnet whatever the other flags say.
+    if (!['localnet', 'devnet'].includes(cfg.cluster)) out.push(`--prize-epoch: test assets only, localnet or devnet (cluster ${cfg.cluster}); a real-money prize needs a legal review first`);
+    if (cfg.prizeMint === MAINNET_USDC_MINT) out.push('--prize-epoch: --prize-mint is mainnet USDC; settlement windows take a test mint only');
+  }
   if (cfg.faucetKeyFile && cfg.cluster !== 'localnet') out.push('--faucet-key-file: the test-token faucet exists on localnet only');
   if (!(cfg.minPoolSol >= 0)) out.push('--min-pool-sol must be ≥ 0');
   if (cfg.agentWallet) {
@@ -357,9 +392,12 @@ export function validateAgentDepositSends(wallet) {
     }
   }
 }
+/** Circle's mainnet USDC mint: never a prize mint of this relay's settlement windows (⑰ test assets only). */
+export const MAINNET_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 export const runIdentity = cfg => ({
   programId: String(cfg.programId), seasonId: String(cfg.seasonId),
   prizeProgram: cfg.prizeProgram ?? null, prizeMint: cfg.prizeMint ?? null,
+  ...(cfg.prizeEpoch === null || cfg.prizeEpoch === undefined ? {} : { prizeEpoch: String(cfg.prizeEpoch) }),
 });
 export const sameRun = (saved, cfg) => isObject(saved)
   && Object.entries(runIdentity(cfg)).every(([key, value]) => saved[key] === value);

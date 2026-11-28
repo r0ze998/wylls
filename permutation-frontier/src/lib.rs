@@ -90,17 +90,25 @@ compile_error!(
 );
 #[cfg(all(feature = "devnet-playable-sbf", feature = "localnet-expedition-sbf"))]
 compile_error!("devnet-playable-sbf and the localnet lanes are separate artefacts");
+// ⑳ (owner decisions t351u/t353u: NFT residents are a devnet DRY RUN only):
+// the deployable devnet playable build never carries the NFT resident
+// instructions; ⑳'s devnet candidate is `build-frontier.sh --features
+// nft-experimental` (deployable no, `dry-run.mjs --nft-resident`).
+#[cfg(all(feature = "devnet-playable-sbf", feature = "nft-experimental"))]
+compile_error!(
+    "devnet-playable-sbf does not carry the NFT resident instructions (nft-experimental)"
+);
 
-// The conquest kinds 12–17 never reach an SBF artefact except through the
-// dedicated conquest lane, so an expedition-lane (or any other) SBF build can
-// never accept them without carrying PSF_LOCALNET_CONQUEST_SBF_BUILD.
+// The conquest kinds 12–18 never reach an SBF artefact except through the
+// dedicated localnet conquest lane, so an expedition-lane, devnet (P14 b, the
+// guard at the end of this file) or any other SBF build can never accept them
+// without carrying PSF_LOCALNET_CONQUEST_SBF_BUILD.
 #[cfg(all(
     target_os = "solana",
     feature = "conquest-dispatch-experimental",
-    not(feature = "localnet-conquest-sbf"),
-    not(feature = "devnet-playable-sbf")
+    not(feature = "localnet-conquest-sbf")
 ))]
-compile_error!("conquest-dispatch-experimental on SBF requires localnet-conquest-sbf or devnet-playable-sbf (a marker and build script)");
+compile_error!("conquest-dispatch-experimental on SBF requires localnet-conquest-sbf (a marker and build script)");
 #[cfg(all(
     feature = "localnet-conquest-sbf",
     not(feature = "localnet-expedition-sbf")
@@ -109,14 +117,24 @@ compile_error!("localnet-conquest-sbf extends the localnet-expedition-sbf lane o
 
 #[cfg(all(
     feature = "expedition-dispatch-experimental",
+    not(feature = "coexist-experimental"),
     any(
-        feature = "nft-experimental",
         feature = "rights-experimental",
         feature = "capacity-preview",
         feature = "custody-preview"
     )
 ))]
 compile_error!("expedition-dispatch-experimental has an isolated host-only program version");
+// ⑳ (owner decision 2026-11-18 18:26 JST): NFT residents join the
+// expedition revision under their own version 0xC804 (host, and on SBF only
+// through the dedicated NFT lane with its marker and build script).
+#[cfg(all(
+    target_os = "solana",
+    feature = "nft-experimental",
+    feature = "localnet-expedition-sbf",
+    not(feature = "localnet-nft-sbf")
+))]
+compile_error!("nft-experimental on the localnet SBF lane requires localnet-nft-sbf (its marker and build script)");
 
 // Public-fixture proof arithmetic is confined to host unit tests. It must
 // never enable the separate native gameplay experiment or another beacon.
@@ -238,8 +256,19 @@ pub const PROGRAM_VERSION: u16 = frontier_abi::v2::presets::PROGRAM_VERSION_S1
         0
     }
     | capacity_bit();
-#[cfg(feature = "expedition-dispatch-experimental")]
+#[cfg(all(
+    feature = "expedition-dispatch-experimental",
+    not(feature = "nft-experimental"),
+    not(feature = "coexist-experimental")
+))]
 pub const PROGRAM_VERSION: u16 = frontier_abi::world_index::expedition_dispatch_ix::PROGRAM_VERSION;
+/// ⑳: the expedition revision with NFT residents (0xC804, provisional).
+#[cfg(all(
+    feature = "expedition-dispatch-experimental",
+    feature = "nft-experimental"
+))]
+pub const PROGRAM_VERSION: u16 =
+    frontier_abi::world_index::expedition_dispatch_ix::RESIDENT_PROGRAM_VERSION;
 
 /// The only program id the `localnet-expedition-sbf` lane runs under. Not a
 /// keypair's public key; production ids come from deploy keypairs and are
@@ -277,7 +306,7 @@ mod localnet_identity_tests {
 }
 /// Custody remains a separate preview. No version is allocated for its
 /// combination with NFT residents or the host-only wide writer.
-#[cfg(feature = "custody-preview")]
+#[cfg(all(feature = "custody-preview", not(feature = "coexist-experimental")))]
 pub const PROGRAM_VERSION: u16 =
     frontier_abi::v2::presets::PROGRAM_VERSION_CUSTODY | capacity_bit();
 
@@ -285,7 +314,10 @@ pub const PROGRAM_VERSION: u16 =
 /// (a proposal, `frontier_abi::capacity::CAPACITY_PREVIEW_VERSION_BIT`), so
 /// a capacity build's Seasons are its own; with custody it is the custody
 /// build's version with the bit (lots feed jobs there).
-#[cfg(not(feature = "expedition-dispatch-experimental"))]
+#[cfg(not(any(
+    feature = "expedition-dispatch-experimental",
+    feature = "coexist-experimental"
+)))]
 const fn capacity_bit() -> u16 {
     #[cfg(feature = "capacity-preview")]
     {
@@ -296,17 +328,33 @@ const fn capacity_bit() -> u16 {
         0
     }
 }
-#[cfg(all(feature = "capacity-preview", feature = "rights-experimental"))]
+#[cfg(all(
+    feature = "capacity-preview",
+    feature = "rights-experimental",
+    not(feature = "coexist-experimental")
+))]
 compile_error!("capacity-preview and rights-experimental together: the program version is undecided (workstream 4)");
 #[cfg(all(feature = "capacity-preview", feature = "nft-experimental"))]
 compile_error!("capacity-preview and nft-experimental together: the program version is undecided (workstream 4)");
-#[cfg(all(feature = "capacity-preview", feature = "wide-world-experimental"))]
+#[cfg(all(
+    feature = "capacity-preview",
+    feature = "wide-world-experimental",
+    not(feature = "coexist-experimental")
+))]
 compile_error!("capacity-preview and wide-world-experimental together: the program version is undecided (workstream 4)");
 #[cfg(all(feature = "custody-preview", feature = "nft-experimental"))]
 compile_error!("custody-preview and nft-experimental together: the program version is undecided (workstream 4)");
-#[cfg(all(feature = "custody-preview", feature = "rights-experimental"))]
+#[cfg(all(
+    feature = "custody-preview",
+    feature = "rights-experimental",
+    not(feature = "coexist-experimental")
+))]
 compile_error!("custody-preview and rights-experimental together: the ruleset and program version are undecided (workstream 4)");
-#[cfg(all(feature = "custody-preview", feature = "wide-world-experimental"))]
+#[cfg(all(
+    feature = "custody-preview",
+    feature = "wide-world-experimental",
+    not(feature = "coexist-experimental")
+))]
 compile_error!("custody-preview and wide-world-experimental together: the ruleset and program version are undecided");
 
 /// Routes one instruction by its ABI v2 tag (M1 §5.5; MC contract §5.4:
@@ -563,3 +611,66 @@ mod entrypoint {
         crate::dispatch(program_id, accounts, data).map_err(Into::into)
     }
 }
+
+// TEST-only localnet wide->wide march (Cargo.toml `localnet-wide-depart`):
+// only inside the isolated localnet lane (its program-id check), never in
+// the devnet build. Appended at the end so no earlier line moves.
+#[cfg(all(
+    feature = "localnet-wide-depart",
+    not(feature = "localnet-expedition-sbf")
+))]
+compile_error!("localnet-wide-depart is the localnet lane's only (localnet-land-sbf)");
+#[cfg(all(feature = "localnet-wide-depart", feature = "devnet-playable-sbf"))]
+compile_error!("localnet-wide-depart never enters the devnet-playable build");
+
+// ②+⑨+⑩ in one LOCAL build (2026-11-20, workstream 4's allocation rev 8,
+// `frontier_abi::feature_registry`; provisional): `coexist-experimental`
+// carries rights, capacity and custody together under one exact version,
+// 0x3005 on S1 (host) or 0x7805 on the playable lane (the localnet land lane
+// plus the three, `localnet-coexist-sbf`). Custody's kernel is in the ruleset
+// hash, so the build embeds `RULESET_HASH_V4` (the custody arm above). Never
+// with NFT residents, never in the devnet build, and on SBF only through the
+// dedicated localnet lane (program id [0x45; 32], its marker and build script).
+#[cfg(all(
+    feature = "coexist-experimental",
+    not(feature = "expedition-dispatch-experimental")
+))]
+pub const PROGRAM_VERSION: u16 = frontier_abi::feature_registry::COEXIST_S1_VERSION;
+#[cfg(all(
+    feature = "coexist-experimental",
+    feature = "expedition-dispatch-experimental"
+))]
+pub const PROGRAM_VERSION: u16 = frontier_abi::feature_registry::COEXIST_LANE_VERSION;
+#[cfg(all(feature = "coexist-experimental", feature = "nft-experimental"))]
+compile_error!(
+    "coexist-experimental does not carry the NFT resident instructions (no version is allocated)"
+);
+#[cfg(all(feature = "coexist-experimental", feature = "devnet-playable-sbf"))]
+compile_error!("coexist-experimental never enters the devnet-playable build");
+#[cfg(all(
+    target_os = "solana",
+    feature = "coexist-experimental",
+    not(feature = "localnet-coexist-sbf")
+))]
+compile_error!(
+    "coexist-experimental on SBF requires localnet-coexist-sbf (its marker and build script)"
+);
+#[cfg(all(feature = "localnet-coexist-sbf", not(feature = "localnet-land-sbf")))]
+compile_error!("localnet-coexist-sbf extends the localnet land lane only");
+
+// Key-free host checks of the combined build (②+⑨+⑩): version, ruleset and
+// the three bands routed by the one dispatch.
+#[cfg(all(test, feature = "coexist-experimental"))]
+mod coexist_runtime_tests;
+
+// P14 (b) (owner decision 2026-11-22 01:12 JST): the devnet playable build
+// does not carry the Free City conquest kinds 12–18 (on any target), so the
+// version-2 wrapper refuses them as BadData before reading an account and
+// no conquest record (PSW1 18–24, PS2 145, PSWR, PSWC) can latch keeper A's
+// feed guard. (At the end of the file: no code line above moves, so every
+// other artefact's panic locations, and bytes, stay as they were.)
+#[cfg(all(
+    feature = "devnet-playable-sbf",
+    feature = "conquest-dispatch-experimental"
+))]
+compile_error!("devnet-playable-sbf does not carry the Free City conquest kinds (conquest-dispatch-experimental; P14 b)");

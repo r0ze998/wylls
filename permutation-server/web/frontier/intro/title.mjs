@@ -22,7 +22,8 @@ import { factionName } from '../fi18n.mjs';
 import { FACTION_FILL, FACTION_DARK, FACTION_MARK, sigilPath } from '../people/avatar.mjs';
 import { leaderFigure, CHARACTERS } from '../people/leaders.mjs';
 import { icon } from '../hud/icons.mjs';
-import { turnSpan } from '../seasonterms.mjs';
+// (loop-play4 B-12: a faster TEST clock says its real length too — 「ゲーム内の 10 分（この世界では実時間で約 10 秒）」)
+import { turnLine } from '../seasonterms.mjs';
 
 export const INTRO_KEY = 'ps-fintro:v1';
 /** The leaders appear one by one (ms apart) after the title. */
@@ -56,11 +57,17 @@ export function emblemSvg({ size = 96, title = null } = {}) {
   </svg>`;
 }
 
-/** The live line: season, turn, villages and nations (from what the page already has). */
-export function liveLine({ seasonId = null, bell = null, holdings = 0, factions = 6 } = {}) {
+/**
+ * The live line: season, turn, villages and nations (from what the page already has). `over` (verify-pr180): the
+ * season's status words once its orders are over (past the end bell, Ended, Closed) — said in place of the turn, which
+ * keeps counting on the clock after the end.
+ */
+export function liveLine({ seasonId = null, bell = null, holdings = 0, factions = 6, over = null } = {}) {
   const parts = [];
-  if (seasonId !== null && seasonId !== undefined) parts.push(L`第${fmtNum(Number(seasonId))}季`);
-  if (Number.isInteger(bell)) parts.push(L`ターン ${fmtNum(bell)}`);
+  // (fix-loop13, LP13-1: seasons are abolished — the record's number is said as the world's, not 「第11季」 / "Season 11")
+  if (seasonId !== null && seasonId !== undefined) parts.push(L`世界の番号 ${fmtNum(Number(seasonId))}`);
+  if (over) parts.push(String(over));
+  else if (Number.isInteger(bell)) parts.push(L`ターン ${fmtNum(bell)}`);
   if (holdings > 0) parts.push(L`${fmtNum(holdings)} の村`);
   parts.push(L`${fmtNum(factions)} つの国`);
   return parts.join(' · ');
@@ -103,7 +110,7 @@ export function render({ mode = 'play', live = '', stage = null } = {}) {
     <div class="intro-card">
       <h2 class="intro-title" id="intro-title" data-name>Wylls</h2>
       <p class="intro-tagline" lang="en"><span class="intro-orn" aria-hidden="true"></span><span class="intro-tag"><span class="nowrap">${TAGLINE}</span></span><span class="intro-orn intro-orn-r" aria-hidden="true"></span></p>
-      <p class="intro-lore">${L`${turnSpan()}ごとにターンが変わり、封をして送り出した進軍がいっせいに着いて、同じ州の軍勢とぶつかる。`}</p>
+      <p class="intro-lore">${L`${turnLine()}ごとにターンが変わり、封をして送り出した進軍がいっせいに着いて、同じ州の軍勢とぶつかる。`}</p>
       <ol class="intro-leaders">${leaders}</ol>
       ${live ? html`<p class="intro-live"><span class="intro-dot" aria-hidden="true"></span>${live}</p>` : ''}
       <button type="button" class="btn primary intro-go" data-act="intro-close">${ctaText(mode, stage)}${icon('next')}</button>

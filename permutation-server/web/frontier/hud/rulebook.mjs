@@ -118,6 +118,27 @@ export function settled(holding, now) {
 }
 
 // ------------------------------------------------------------------ building
+/**
+ * B19 (loop-play3): whether the village has been used at all — something built or queued (a building, the walls, a
+ * promotion), troops trained (a reserve), a host ever formed (`hostSeq`) or a march under way. The first-village
+ * welcome card is for a village nothing has been done with: in local play its "seen" note lives in the page's memory
+ * only, so a reload or `--resume` forgot it and welcomed the player to a village that already had a farm and a host.
+ */
+export function villageInUse(h) {
+  if (!h) return false;
+  if (Number(h.hostSeq ?? 0) > 0 || Number(h.walls ?? 0) > 0 || Number(h.tier ?? 0) > 0) return true;
+  if ((h.reserve ?? []).some(n => Number(n) > 0)) return true;
+  if ((h.queue ?? []).some(q => q && Number(q.doneAt ?? 0) > 0)) return true;
+  if ((h.transit ?? []).some(t => t && Number(t.state ?? 0) !== 0)) return true;
+  // (loop-play7: on S1 a mine is told from the ore above the village's TERRAIN ore. While the terrain is not read yet
+  //  (seasonBase null), copyNumber falls back to the tier's base and counted a fresh village with terrain ore (+30/h)
+  //  as holding several mines: the first-village welcome card never stood. A resource whose base is unknown is skipped.)
+  try {
+    const tier = Number(h.tier ?? 0), base = seasonBase(baseProduction(tier), h, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 });
+    return BUILD_ITEMS.some(b => b.cost && base[RESOURCE_ORDER.indexOf(b.resource)] !== null && copyNumber(h, b.item) > 1);
+  } catch { return false; }
+}
+
 /** The number of the copy the next Build of `item` (0–5) makes: built (production above the tier's base) + queued + 1. */
 export function copyNumber(h, item) {
   const b = buildItemOf(item);
@@ -163,7 +184,7 @@ export const doneAfterQueue = (h, now, secs) => Math.max(now, ...(h?.queue ?? []
  * holding; `have` its stores in whole units by resource index. Codes: QueueFull (the tier's slots are taken; one
  * promotion at a time), Insufficient, AboveCap (walls at their most), TopTier.
  */
-export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, s1 = false, mirror = null, resolvedNext = null } = {}) {
+export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, s1 = false, mirror = null, resolvedNext = null, workshop = true } = {}) {
   const slots = queueSlots(h.tier);
   const under = (h.queue ?? []).filter(q => isQueuedAt(q, now));
   const full = under.length >= slots;
@@ -171,11 +192,17 @@ export function buildOffers(h, { now = 0, have = [], faction = 0, walls = null, 
     const short = shortOf(o.cost, have);
     return { ...o, short, doneIn: doneAfterQueue(h, now, o.secs) - now, blocks: [...(full ? ['QueueFull'] : []), ...extra, ...(short.length ? ['Insufficient'] : [])] };
   };
-  // S1: the workshop (item 8) after the six buildings.
-  const items = s1 ? [...BUILD_ITEMS, WORKSHOP] : BUILD_ITEMS;
+  // S1: the workshop (item 8) after the six buildings — where the place the order goes takes it (`workshop`; fix-loop9,
+  // LP9-3: a plain local world's relay takes Build items 0-7 only, so the page offered a workshop it could never send)
+  const items = s1 && workshop ? [...BUILD_ITEMS, WORKSHOP] : BUILD_ITEMS;
   const out = items.filter(b => b.cost).map(b => {
     const n = copyNumber(h, b.item);
-    return offer({ item: b.item, kind: 'building', resource: b.resource, perHour: b.perHour, n, cost: b.cost.map(c => duplicateCost(c, n)), intro: !!(Number(h.flags ?? 0) & 2), secs: Number(h.flags ?? 0) & 2 ? 60 : buildSecs(n) }, n > MAX_COPIES ? ['AboveCap'] : []);
+    // (fix-loop14, LP14-6: the program gives the 60-second first build only to the six production buildings — items
+    //  below the walls, proc/holding.rs `intro = x.item < catalog::ITEM_WALLS && FLAG_INTRO_BUILD_AVAILABLE` —, and a
+    //  workshop (item 8) neither gets it nor uses it up. The page stamped the workshop row "1:00 First building" too:
+    //  built first it took its full time, about 90 minutes of the chain's clock)
+    const intro = b.item < ITEM_WALLS && !!(Number(h.flags ?? 0) & 2);
+    return offer({ item: b.item, kind: 'building', resource: b.resource, perHour: b.perHour, n, cost: b.cost.map(c => duplicateCost(c, n)), intro, secs: intro ? 60 : buildSecs(n) }, n > MAX_COPIES ? ['AboveCap'] : []);
   });
   const stone = [0, 0, wallStone(faction), 0, 0, 0, 0, 0];
   const wallsNow = Number(walls ?? h.walls ?? 0) + under.filter(q => q.kind === QUEUE_KIND.WALLS).reduce((n, q) => n + Number(q.delta ?? WALLS.step), 0);
@@ -236,7 +263,8 @@ const CLASH_F = Object.freeze([
   2297,
 ]);
 /** combat.rs / params.rs: k, and the modifiers the arrival on a keep meets (bps). */
-export const CLASH_BPS = Object.freeze({ k: 5_500, walls: 6_667, cityRetaliation: 5_000, terrain: 8_000, rollLow: 9_000, rollHigh: 11_000 });
+// (fix-loop22: `exhausted` — combat.rs ATTACKER_EXHAUSTED, an arrival under ENGAGE_STAMINA 20 strikes at 85 %)
+export const CLASH_BPS = Object.freeze({ k: 5_500, walls: 6_667, cityRetaliation: 5_000, terrain: 8_000, exhausted: 8_500, rollLow: 9_000, rollHigh: 11_000 });
 const CITY_STRENGTH = 10;
 
 /** combat.rs `damage` in milli-troops (`nA`, `nB` milli-troops; `mods` bps, applied in order). */
@@ -250,10 +278,14 @@ function clashDamage(nA, strA, nB, strB, mods, roll) {
 }
 
 /** One arrival turn of `troops` (whole) of `unit` on a keep of `keepTroops` (whole): what is left of each side and whether the host holds the tile, at the given rolls. */
-function arrivalTurn(unit, troops, keepTroops, rough, rollHost, rollKeep) {
+function arrivalTurn(unit, troops, keepTroops, rough, rollHost, rollKeep, walls = true, tired = false) {
   const str = UNIT_STATS[unit]?.strength ?? 0;
   const a = troops * 1000, g = keepTroops * 1000;
-  const toKeep = clashDamage(a, str, g, CITY_STRENGTH, rough ? [CLASH_BPS.terrain, CLASH_BPS.walls] : [CLASH_BPS.walls], rollHost);
+  // (pt-first-battle: a barbarian camp is the same kind of garrison — clash.rs `Combatant::City`, strength 10, retaliation
+  //  ×0.5 — standing without walls: clash_model's camp garrison has `walls: false`)
+  // (fix-loop22: combat.rs pushes the attack's modifiers in this order — terrain, exhausted, then walls)
+  const mods = [...(rough ? [CLASH_BPS.terrain] : []), ...(tired ? [CLASH_BPS.exhausted] : []), ...(walls ? [CLASH_BPS.walls] : [])];
+  const toKeep = clashDamage(a, str, g, CITY_STRENGTH, mods, rollHost);
   const toHost = clashDamage(g, CITY_STRENGTH, a, str, [CLASH_BPS.cityRetaliation], rollKeep);
   const hostLeft = Math.max(0, a - toHost), keepLeft = Math.max(0, g - toKeep);
   return { hostLeft: Math.floor(hostLeft / 1000), keepLeft: Math.floor(keepLeft / 1000), holds: hostLeft >= 500 && hostLeft * str > keepLeft * CITY_STRENGTH };
@@ -266,14 +298,32 @@ function arrivalTurn(unit, troops, keepTroops, rough, rollHost, rollKeep) {
  * the best); `need` the fewest troops of the unit, in hundreds, that hold the tile at the worst luck (null for a
  * unit that does not fight, or above a host's 30,000). `rough`: the keep's tile is forest or hills.
  */
-export function keepArrival({ unit, troops, keepTroops, rough = true }) {
+export function keepArrival({ unit, troops, keepTroops, rough = true, tired = false }) {
   const str = UNIT_STATS[unit]?.strength ?? 0;
   if (!(str > 0) || !(troops > 0) || !(keepTroops >= 0)) return { odds: 'poor', worst: null, best: null, need: null };
-  const worst = arrivalTurn(unit, troops, keepTroops, rough, CLASH_BPS.rollLow, CLASH_BPS.rollHigh);
-  const best = arrivalTurn(unit, troops, keepTroops, rough, CLASH_BPS.rollHigh, CLASH_BPS.rollLow);
+  // (fix-loop22, LP22-4: `tired` — the host arrives under ENGAGE_STAMINA and strikes exhausted, as the chain resolves it)
+  const worst = arrivalTurn(unit, troops, keepTroops, rough, CLASH_BPS.rollLow, CLASH_BPS.rollHigh, true, tired);
+  const best = arrivalTurn(unit, troops, keepTroops, rough, CLASH_BPS.rollHigh, CLASH_BPS.rollLow, true, tired);
   let need = null;
   for (let n = HOST_TROOPS.min; n <= HOST_TROOPS.max; n += 100) {
-    if (arrivalTurn(unit, n, keepTroops, rough, CLASH_BPS.rollLow, CLASH_BPS.rollHigh).holds) { need = n; break; }
+    if (arrivalTurn(unit, n, keepTroops, rough, CLASH_BPS.rollLow, CLASH_BPS.rollHigh, true, tired).holds) { need = n; break; }
+  }
+  return { odds: worst.holds ? 'good' : best.holds ? 'even' : 'poor', worst, best, need };
+}
+
+/**
+ * (pt-first-battle, owner 2026-11-26 15:48 Q-PT-2) The arrival of a march on a barbarian camp, as the rules resolve
+ * its first turn: the keep's estimate without walls (the camp is a city-kind garrison with no walls). Same answer shape
+ * as `keepArrival`. A guide only: the march card's forecast is the rules' own run (hud/forecast.mjs).
+ */
+export function campArrival({ unit, troops, campTroops, rough = false }) {
+  const str = UNIT_STATS[unit]?.strength ?? 0;
+  if (!(str > 0) || !(troops > 0) || !(campTroops >= 0)) return { odds: 'poor', worst: null, best: null, need: null };
+  const worst = arrivalTurn(unit, troops, campTroops, rough, CLASH_BPS.rollLow, CLASH_BPS.rollHigh, false);
+  const best = arrivalTurn(unit, troops, campTroops, rough, CLASH_BPS.rollHigh, CLASH_BPS.rollLow, false);
+  let need = null;
+  for (let n = HOST_TROOPS.min; n <= HOST_TROOPS.max; n += 100) {
+    if (arrivalTurn(unit, n, campTroops, rough, CLASH_BPS.rollLow, CLASH_BPS.rollHigh, false).holds) { need = n; break; }
   }
   return { odds: worst.holds ? 'good' : best.holds ? 'even' : 'poor', worst, best, need };
 }

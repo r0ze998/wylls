@@ -16,12 +16,15 @@
 import { activeHolding } from './fstate.mjs';
 import { SCOUT, CITIZEN, freeByWedge, homeWedge, ticketTimes, baseProduction, hostOfHolding, TIER_BONUS_PCT } from './fland.mjs';
 import { seasonBase } from './fs1.mjs';
-import { territoryEnabled } from './territory.mjs';
+import { territoryEnabled, landClaimOn } from './territory.mjs';
 import { ringOf, wedgeOf, provinceIndex } from './fgeo.mjs';
 
 /** The steps, in order (design §7.11 table: 1–8). */
 export const STEPS = Object.freeze(['welcome', 'join', 'build', 'scout', 'practice', 'march', 'report', 'done']);
 /** Instant-home seasons teach the real game; a practice battle is never a prerequisite. */
+// (pt-first-battle, owner 2026-11-26 15:48 Q-PT-2 "march first" is the conquest guide's order — screens/conquestguide.mjs
+//  CONQUEST_STEPS, the guide of every playable-lane world: devnet and play-local. These two orders belong to worlds no
+//  newcomer plays now — program version 2, and the sample world's territory preview — and are left as they were)
 export const HOME_STEPS = Object.freeze(['join', 'build', 'scout', 'march', 'report', 'done']);
 export const ARRIVAL_STEPS = Object.freeze(['join', 'build', 'train', 'muster', 'march', 'claim', 'done']);
 /** Local flags (in ps-fui `dismissed`). */
@@ -31,6 +34,9 @@ export const FLAG = Object.freeze({
   practice: 'ob:practice',
   report: 'ob:report',
   exploreResult: 'ob:explore-result',
+  // (pt-first-battle) this browser checked a real clash and saw 「一致」; it ran the practice battle's recompute to a match
+  verified: 'ob:verified',
+  practiceMatch: 'ob:practice-match',
   skip: id => `ob:skip:${id}`,
 });
 /** Minutes the waits take (O-M1-13, web design §6.3): [earliest, latest]. */
@@ -54,7 +60,8 @@ export function factsOf(FS) {
   const scoutHost = !!home && !!holding && (home.entries ?? []).some(e => e.state >= 1 && e.state <= 3 && e.unit === SCOUT && hostOfHolding(e.id, holding));
   const ownCombatHost = !!holding && [...(FS.provinces?.values?.() ?? [])].some(env => (env.province?.entries ?? []).some(e => e.state >= 1 && e.state <= 3 && e.unit < SCOUT && hostOfHolding(e.id, holding)));
   const trainedCombat = ownCombatHost || !!holding && (holding.reserve ?? []).slice(0, SCOUT).some(n => Number(n) >= 100);
-  const claimed = territoryEnabled(FS) && (FS.holdings ?? []).some(h => [...(FS.provinces?.values?.() ?? [])].some(env =>
+  // (demo-claim-1: in a `landClaim` world the step is done by a claimed tile — the viewer's territory summary)
+  const claimed = landClaimOn(FS) ? Number(FS.ownLand?.player?.tiles ?? 0) > 0 : territoryEnabled(FS) && (FS.holdings ?? []).some(h => [...(FS.provinces?.values?.() ?? [])].some(env =>
     [...(env.sampleTerritory?.history ?? []), ...(env.sampleTerritory?.changes ?? [])].some(change => capturedBy(change, h, FS.citizen?.faction))));
   return { arrivalControl: territoryEnabled(FS), trainedCombat, ownCombatHost, claimed, citizen: FS.citizen ?? null, stage: FS.land?.stage ?? (FS.citizen ? 'joined' : 'none'), holding, scoutHost, marches: FS.marches ?? [], programVersion: Number(FS.season?.programVersion ?? 1), now: FS.chain?.now?.() ?? 0 };
 }

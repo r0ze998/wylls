@@ -56,8 +56,8 @@ const KEYS = {
     // round 33 (427c4963): the march card's ready-again estimate
     '見込み（今出発し、軍勢が残り、ほかの戦いがない場合）：次はターン {0} から。到着で戦った場合は遅くともターン {1} から',
     // round 40 (701a7608): "by itself" and the keeper off the play screen
-    '世界は同時に2つまでです。どの世界も、開始サービスで決めた時間（既定は開始から2時間）がたつと自動的に終わり、その進行は保存されません。上限のときは、終了する世界を自分で選びます（勝手には止めません）。',
-    '自動終了の予定時刻は、このページでは確認できません。開始サービスで決めた時間で終わります（既定は開始から2時間）。',
+    '世界は同時に2つまでです。どの世界も、開始サービスで決めた時間（開始後に終了時刻を表示します）がたつと自動的に終わり、その進行は保存されません。上限のときは、終了する世界を自分で選びます（勝手には止めません）。',
+    '自動終了の予定時刻は、このページでは確認できません。開始サービスで決めた時間で終わります。',
     'この世界は {0} ごろに自動的に終わります（開始サービスが決めた時刻。この端末の時計で表示）。',
     '世界の進行役は動いています（ターン {0} まで処理済み）。',
     '世界の進行役は動いています。',
@@ -69,13 +69,13 @@ const KEYS = {
     '世界の進行役は動いていますが、到着地または滞在先の処理の一つは拒否されて止まりました。その処理はもう進みません。',
     '世界の進行役の報告はまだありません。少し待ってから、もう一度確認してください。',
     // the land preview (7a514f20 and before): the strip's chip and the selected tile, frontier/land.mjs
-    '領土の試験（テスト用の世界）：この村の州で軍勢が立って広げたマスと、その分の生産の上乗せです。',
-    'この州で獲得 {0} マス · 生産 +{1}%',
-    'どの国の土地でもない空き地（領土の試験）',
-    'あなたの国の村の土地（領土の試験）',
-    '{0}の村の土地（領土の試験）',
-    'あなたの国が持つ土地（領土の試験）',
-    '{0}が持つ土地（領土の試験）',
+    '村の耕地（テスト用の世界）：この村の州で軍勢が立って広げたマスと、その分の生産の上乗せです。自分の領土（広い土地で取るマス）とは別のものです。',
+    'この州の耕地 {0} マス · 生産 +{1}%',
+    'どの国の土地でもない空き地（耕地の試験）',
+    'あなたの国の村の土地（耕地の試験）',
+    '{0}の村の土地（耕地の試験）',
+    'あなたの国が持つ土地（耕地の試験）',
+    '{0}が持つ土地（耕地の試験）',
     'あなたの国が奪取中：{0} / {1} ターン',
     '{0}が奪取中：{1} / {2} ターン',
     '国の土地から切り離され減っています：{0} / {1} ターン',
@@ -127,7 +127,7 @@ const KEYS = {
     'その道の移動を計算できませんでした。',
     '記録の配信元が、ローカルネットの世界を出していません。',
     'ローカルプレイの世界の版が、このページと合いません。',
-    'ローカルプレイのシーズンを確かめられませんでした。',
+    'ローカルプレイの世界を確かめられませんでした。',
     '記録の配信元のアドレスが正しくありません。',
     '起動した世界の種類が、選んだものと違います。',
     '世界の起動が時間内に終わりませんでした。',
@@ -153,8 +153,8 @@ const KEYS = {
     '観測の答えを読めませんでした。',
     '観測の記録の値が正しくありません。',
     '封の中身が、封の約束と一致しません。',
-    'シーズンのネットワークの記録がないため、封を作れません。',
-    'シーズンの時計の値が正しくないため、封を作れません。',
+    '世界のネットワークの記録がないため、封を作れません。',
+    '世界の時計の値が正しくないため、封を作れません。',
     '到着のターンが正しくありません。',
     '封に使う乱数が正しくありません。',
     '封の処理を始められませんでした。もう一度試してください。',
@@ -163,6 +163,12 @@ const KEYS = {
     '進軍を開く',
     // round 48 (de18bf02): the map's tag once the arrival turn has passed, map/hostmarks.mjs
     '軍勢はターン {0} に到着 · 位置を読み込んでいます',
+    // loop-play2 B10 (2026-11-18): the hosts the Hosts list does not show because they are on the march, screens/host.mjs
+    'ほかに {0} の軍勢が進軍に出ています。到着が読めるまで、この一覧には出ません。到着と結果は「進軍」で確かめられます。',
+    '{0}への進軍',
+    '進軍中の軍勢',
+    '到着しました（ターン {0}）。結果は「進軍」で確かめられます',
+    'ターン {0} に到着の予定',
   ],
 };
 const ALL = Object.entries(KEYS).flatMap(([group, keys]) => keys.map(key => ({ group, key })));
@@ -198,7 +204,7 @@ const TERMS = [
   ['記録の配信元', /\brecords server\b/i],
   ['端末', /\bdevice\b/i],
   ['署名', /sign/i],
-  ['領土の試験', /\bterritory trial\b/i],
+  ['耕地の試験', /\bfields trial\b/i],
   ['土地', /\bland\b/i],
   ['要塞', /\bforts?\b/i],
   ['守備隊', /\bgarrison\b/i],
@@ -214,7 +220,9 @@ const KNOWN = {
 };
 const known = (key, rule) => KNOWN[key]?.rule === rule;
 /** 「X」 that is a tab's name, written without quotes (GLOSSARY.md Style: "or no quotes for a name"). */
-const NAMES = { 'あなたの軍勢は進軍に出ています。到着と結果は「進軍」で確かめられます。': /\bMarches\b/ };
+const NAMES = { 'あなたの軍勢は進軍に出ています。到着と結果は「進軍」で確かめられます。': /\bMarches\b/,
+  'ほかに {0} の軍勢が進軍に出ています。到着が読めるまで、この一覧には出ません。到着と結果は「進軍」で確かめられます。': /\bMarches\b/,
+  '到着しました（ターン {0}）。結果は「進軍」で確かめられます': /\bMarches\b/ };
 
 test('the audited keys: each in its dictionary, the same English in every dictionary that has it', () => {
   assert.equal(ALL.length, new Set(ALL.map(e => e.key)).size, 'a key is listed twice');
@@ -292,11 +300,11 @@ proposed('D-2', 'テスト用ウォレットは、この端末で開いたペー
 proposed('D-3', '戻るのは包囲の結果を受け取ったときで、それまでは「返却待ち」と表示します。',
   'They come back when the siege\'s result is collected; until then they are shown as “waiting to be returned”.',
   '「返却待ち」 is the label "waiting to be returned", quoted');
-proposed('D-4', '世界は同時に2つまでです。どの世界も、開始サービスで決めた時間（既定は開始から2時間）がたつと自動的に終わり、その進行は保存されません。上限のときは、終了する世界を自分で選びます（勝手には止めません）。',
-  'At most two worlds at once. Each ends on its own once the time set by the start service has passed (two hours from its start by default), and its progress is not saved. At the limit you choose which world to end (none is ended for you).',
-  '既定 is "by default"; the Japanese names no operator');
-proposed('D-5', '領土の試験（テスト用の世界）：この村の州で軍勢が立って広げたマスと、その分の生産の上乗せです。',
-  'Territory trial (test world): the tiles hosts claimed by standing in this village\'s province, and the production they add.',
+proposed('D-4', '世界は同時に2つまでです。どの世界も、開始サービスで決めた時間（開始後に終了時刻を表示します）がたつと自動的に終わり、その進行は保存されません。上限のときは、終了する世界を自分で選びます（勝手には止めません）。',
+  'At most two worlds at once. Each ends on its own once the time set by the start service has passed (its end time is shown once it starts), and its progress is not saved. At the limit you choose which world to end (none is ended for you).',
+  'the end time is shown, never a default the launcher may not use (loop-play4 B-12); the Japanese names no operator');
+proposed('D-5', '村の耕地（テスト用の世界）：この村の州で軍勢が立って広げたマスと、その分の生産の上乗せです。自分の領土（広い土地で取るマス）とは別のものです。',
+  'The village\'s fields (test world): the tiles hosts claimed by standing in this village\'s province, and the production they add. Not your own territory (the tiles you claim on the wide land).',
   'the Japanese does not say whose hosts (or the Japanese adds あなたの国の: the owner\'s call)');
 proposed('D-6', 'テスト用ウォレットは、ローカルプレイを選んだときだけ使えます。',
   'The test wallet can be used only when local play is chosen.', '使えます is "can be used", not "is used"');
@@ -309,9 +317,9 @@ proposed('D-9', 'あなたの包囲は必要なターンを満たし、占領の
   'Your siege has met its required turns and is waiting for the capture\'s result to be collected (from turn {0}; declared on turn {1}; site {2}). The city is not yours yet.',
   'in a sentence "on turn N" (GLOSSARY.md ターン); 以降 is "from", not "due from"');
 proposed('D-10', '今回の記録のスロット', 'Record slot of this check', '記録のスロット is "Record slot" (round 36); "reading" is no other entry\'s word for 記録');
-proposed('D-11', 'この州で獲得 {0} マス · 生産 +{1}%',
+proposed('D-11', 'この州の耕地 {0} マス · 生産 +{1}%',
   // (the dictionary's plural keeps {0} for the page to fill, as every plural entry does: compare in that form)
-  (n, p) => `Claimed in this province: ${n === 1 ? '{0} tile' : '{0} tiles'} · production +${p}%`,
+  (n, p) => `Fields in this province: ${n === 1 ? '{0} tile' : '{0} tiles'} · production +${p}%`,
   'この州 is "this province": "here" on the village strip does not say which place');
 
 // ------------------------------------------------------------------ round 2 (candidate aa12ce74), the audit doc's R2 entries

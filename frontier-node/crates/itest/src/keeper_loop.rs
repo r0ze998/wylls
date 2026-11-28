@@ -50,13 +50,55 @@ pub const TICK: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
     Natural,
-    Demo { short: Duration, burst: u32 },
+    Demo {
+        short: Duration,
+        burst: u32,
+    },
+    /// TEST-ONLY wide world above 1x (`--wide-scale`; runner-throughput): `short` after a pass that landed, `idle` after
+    /// one that landed nothing (never the 10-s TICK: that is a whole ×60 turn), no burst limit; and each village's pass
+    /// repeats its steps while they land ([`village_rounds`]), and the player's home goes first before every other village
+    /// ([`home_first`]).
+    Wide {
+        short: Duration,
+        idle: Duration,
+    },
 }
 /// The capture demo's pace: 1 s while work lands, at most 8 in a row (then the full tick).
 pub const DEMO_PACE: Pace = Pace::Demo {
     short: Duration::from_secs(1),
     burst: 8,
 };
+
+/// The TEST-ONLY wide world's pace (runner-throughput): see [`Pace::Wide`].
+pub const WIDE_PACE: Pace = Pace::Wide {
+    short: Duration::from_millis(250),
+    idle: Duration::from_secs(1),
+};
+/// TEST-ONLY wide pace: how many times one village's pass repeats its steps while they land, and the wall time after
+/// which it does not start another round (runner-throughput: a home that is not quiet — an AI resident acts every turn —
+/// needs GatherClash → PostSeed → ResolveFromInputs per turn from its origin driver and the keeper's FastForward in
+/// between, so one round per pass resolved one turn per pass, ~3 turns a minute against the chain's 6).
+pub const WIDE_ROUNDS: u32 = 8;
+pub const WIDE_ROUND_BUDGET: Duration = Duration::from_secs(2);
+/// `(rounds, budget)` of one village's pass for `pace` (pure): 1 round everywhere but the wide pace.
+pub fn village_rounds(pace: Pace) -> (u32, Duration) {
+    match pace {
+        Pace::Wide { .. } => (WIDE_ROUNDS, WIDE_ROUND_BUDGET),
+        _ => (1, Duration::MAX),
+    }
+}
+/// Whether the first village (the person's own) steps its keeper and origin driver again before every further
+/// village's pass (pure): only at the wide pace. The person's sends wait on their home being at most one turn behind
+/// (page `settleNow`), and a pass over five villages took 20 s — two ×60 turns.
+pub fn home_first(pace: Pace) -> bool {
+    matches!(pace, Pace::Wide { .. })
+}
+/// Whether the loop resolves every player home first, together, and wakes at their deadlines (pure; runner-throughput-2,
+/// BREAK-143-1): on every compressed clock (the TEST-ONLY demo and wide paces), never in natural play (a 10-s tick is
+/// 1.7 % of a natural 600-s turn).
+pub fn homes_first(pace: Pace) -> bool {
+    !matches!(pace, Pace::Natural)
+}
 
 /// TEST-ONLY capture demo: how many steps in a row one driver may take in one pass while each of them LANDS (each its
 /// own fresh read, its own simulation and its own awaited receipt — exactly the step the next pass would take, minus the
@@ -67,7 +109,7 @@ pub const DEMO_STEPS_PER_PASS: u32 = 4;
 /// Steps per driver per pass for `pace` (pure): the demo's bounded run, natural play's single step.
 pub fn steps_per_pass(pace: Pace) -> u32 {
     match pace {
-        Pace::Demo { .. } => DEMO_STEPS_PER_PASS,
+        Pace::Demo { .. } | Pace::Wide { .. } => DEMO_STEPS_PER_PASS,
         Pace::Natural => 1,
     }
 }
@@ -80,6 +122,14 @@ pub fn next_wait(pace: Pace, landed: bool, run: &mut u32) -> Duration {
             *run += 1;
             short
         }
+        Pace::Wide { short, idle } => {
+            *run = 0;
+            if landed {
+                short
+            } else {
+                idle
+            }
+        }
         _ => {
             *run = 0;
             TICK
@@ -87,6 +137,9 @@ pub fn next_wait(pace: Pace, landed: bool, run: &mut u32) -> Duration {
     }
 }
 
+/// How often a submitted transaction's landing is looked for (runner-throughput: was 200 ms; a block comes every 400 ms,
+/// so the coarse poll added ~100 ms on average to every awaited transaction, and a pass awaits dozens). Read only.
+pub const LAND_POLL: Duration = Duration::from_millis(25);
 /// How long a submitted transaction may take to land on the node's ticker.
 pub const LAND_TIMEOUT: Duration = Duration::from_secs(30);
 const PAYER_LAMPORTS: u64 = 50_000_000_000;
@@ -137,6 +190,10 @@ pub struct Status {
     /// of the destination a settled resident of the watched Holding stands in;
     /// a Stopped/Unknown here ends that driver only (never resent).
     pub resident_step: Option<String>,
+    /// TEST-ONLY wide world (fix-wide-breaks, BREAK-2): the wide destination driver's last step for a rim village that
+    /// also has a legacy march driver (both used to write `destination_step`, the legacy one last, so this one never
+    /// showed). Only in the line when set: every other world's line is unchanged.
+    pub expedition_step: Option<String>,
     /// A second village of the same loop (TEST-ONLY contest pair): its number; `None` for the first (its line is unchanged).
     pub village: Option<u8>,
 }
@@ -145,7 +202,9 @@ impl Status {
         json!({"schema": SCHEMA, "running": self.running, "resolved_next": self.resolved_next, "bell": self.bell, "resident": self.resident,
             "anchors_posted": self.anchors_posted, "dest_anchors_posted": self.dest_anchors_posted, "fast_forwards": self.fast_forwards, "rounds_cached": self.rounds_cached,
             "last_action": self.last_action, "last_error": self.last_error, "stopped": self.stopped, "unknown_signature": self.unknown_signature, "blocked": self.blocked, "origin_step": self.origin_step, "destination_step": self.destination_step, "resident_step": self.resident_step})
-        .as_object().cloned().map(|mut m| { if let Some(n) = self.village { m.insert("village".into(), json!(n)); } Value::Object(m) }).unwrap_or(Value::Null)
+        .as_object().cloned().map(|mut m| { if let Some(n) = self.village { m.insert("village".into(), json!(n)); }
+            if let Some(e) = &self.expedition_step { m.insert("expedition_step".into(), json!(e)); }
+            Value::Object(m) }).unwrap_or(Value::Null)
     }
 }
 
@@ -206,12 +265,40 @@ pub enum Sent {
     Unknown { signature: String, why: String },
 }
 
+/// (fix-loop8, LP8-3) Whether a FastForward's outcome is the program's NotQuiet refusal — landed with that error, or
+/// refused by the node's preflight with it (`submit_and_wait` words both). Only a refusal: nothing landed, nothing to
+/// resend; a bell that is not quiet is the origin driver's or a later pass's, as when the simulation says so.
+pub fn fast_forward_not_quiet(sent: &Sent) -> bool {
+    match sent {
+        Sent::Failed(e) => {
+            let hex = format!("custom program error: {:#x}", lk::NOT_QUIET);
+            e.contains(&format!("(code Some({}))", lk::NOT_QUIET))
+                || e.match_indices(&hex)
+                    .any(|(i, _)| !e[i + hex.len()..].starts_with(|c: char| c.is_ascii_hexdigit()))
+        }
+        _ => false,
+    }
+}
+
 /// One transaction: built and submitted under a short lock, then awaited
 /// (lock released, cancellation-aware) until the node's ticker lands it.
 pub(crate) async fn submit_and_wait(
     state: &Shared,
     payer: &Keypair,
     ix: Instruction,
+    what: &str,
+    timeout: Duration,
+    stop: &mut tokio::sync::watch::Receiver<bool>,
+) -> Sent {
+    submit_ixs_and_wait(state, payer, vec![ix], what, timeout, stop).await
+}
+
+/// [`submit_and_wait`] for several instructions in ONE transaction (territory-impl: a settle and the decay or
+/// conquest that needs it in the same second).
+pub(crate) async fn submit_ixs_and_wait(
+    state: &Shared,
+    payer: &Keypair,
+    ixs: Vec<Instruction>,
     what: &str,
     timeout: Duration,
     stop: &mut tokio::sync::watch::Receiver<bool>,
@@ -223,7 +310,7 @@ pub(crate) async fn submit_and_wait(
             return Sent::Failed(format!("{what}: stopped by request before sending"));
         }
         let (blockhash, _) = c.latest_blockhash();
-        let t = match fclient::tx::build(&[ix], &lk::budget(), &[payer], &blockhash) {
+        let t = match fclient::tx::build(&ixs, &lk::budget(), &[payer], &blockhash) {
             Ok(t) => t,
             Err(e) => return Sent::Failed(format!("{what}: {e}")),
         };
@@ -232,41 +319,149 @@ pub(crate) async fn submit_and_wait(
             Err(e) => return Sent::Failed(format!("{what} refused before landing: {e}")),
         }
     };
-    let deadline = Instant::now() + timeout;
-    loop {
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(200)) => {}
-            _ = stopped(stop) => {}
-        }
-        {
-            let c = lock(state);
-            if let Some(l) = c.transaction(&sig) {
-                if let Some(err) = &l.err {
-                    let tail: Vec<_> = l.logs.iter().rev().take(6).rev().cloned().collect();
-                    return Sent::Failed(format!(
-                        "{what} failed: {err} (code {:?}) {tail:?}",
-                        l.code
-                    ));
+    let began = Instant::now();
+    let r = async {
+        let deadline = Instant::now() + timeout;
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(LAND_POLL) => {}
+                _ = stopped(stop) => {}
+            }
+            {
+                let c = lock(state);
+                if let Some(l) = c.transaction(&sig) {
+                    if let Some(err) = &l.err {
+                        let tail: Vec<_> = l.logs.iter().rev().take(6).rev().cloned().collect();
+                        return Sent::Failed(format!(
+                            "{what} failed: {err} (code {:?}) {tail:?}",
+                            l.code
+                        ));
+                    }
+                    return Sent::Landed(sig.to_string());
                 }
-                return Sent::Landed(sig.to_string());
+                if c.is_dropped(&sig) {
+                    return Sent::Failed(format!("{what} was dropped (signature {sig})"));
+                }
             }
-            if c.is_dropped(&sig) {
-                return Sent::Failed(format!("{what} was dropped (signature {sig})"));
+            if *stop.borrow() {
+                return Sent::Unknown {
+                    signature: sig.to_string(),
+                    why: format!("{what}: stopped while waiting; outcome unknown"),
+                };
             }
-        }
-        if *stop.borrow() {
-            return Sent::Unknown {
-                signature: sig.to_string(),
-                why: format!("{what}: stopped while waiting; outcome unknown"),
-            };
-        }
-        if Instant::now() >= deadline {
-            return Sent::Unknown {
-                signature: sig.to_string(),
-                why: format!("{what} did not land within {timeout:?}; outcome unknown, not resent"),
-            };
+            if Instant::now() >= deadline {
+                return Sent::Unknown {
+                    signature: sig.to_string(),
+                    why: format!(
+                        "{what} did not land within {timeout:?}; outcome unknown, not resent"
+                    ),
+                };
+            }
         }
     }
+    .await;
+    crate::prof::LAND.add(began);
+    r
+}
+
+/// runner-throughput: the most transactions one batch submits into the same block. The node lets one writable account
+/// (the batch's fee payer is writable in every one) take 40 M CU per block, and each transaction asks 1.4 M.
+pub const BATCH_MAX: usize = 24;
+
+/// Several INDEPENDENT transactions (the caller guarantees no two write the same program account), each already accepted
+/// by its own simulation: all built and submitted under one short lock, so they land in the same block, then each awaited
+/// as [`submit_and_wait`] awaits one (landed, failed with the program's error, dropped, or `Unknown` after `timeout` /
+/// a stop — never resent). One outcome per item, in order. A stop before sending sends nothing.
+pub(crate) async fn submit_many(
+    state: &Shared,
+    payer: &Keypair,
+    items: Vec<(Instruction, String)>,
+    timeout: Duration,
+    stop: &mut tokio::sync::watch::Receiver<bool>,
+) -> Vec<Sent> {
+    let mut out: Vec<Option<Sent>> = vec![];
+    let mut sigs = vec![];
+    {
+        let mut c = lock(state);
+        let (blockhash, _) = c.latest_blockhash();
+        for (ix, what) in &items {
+            if *stop.borrow() {
+                out.push(Some(Sent::Failed(format!(
+                    "{what}: stopped by request before sending"
+                ))));
+                sigs.push(None);
+                continue;
+            }
+            let sent = fclient::tx::build(
+                std::slice::from_ref(ix),
+                &lk::budget(),
+                &[payer],
+                &blockhash,
+            )
+            .map_err(|e| format!("{what}: {e}"))
+            .and_then(|t| {
+                c.submit(&fclient::tx::wire(&t))
+                    .map_err(|e| format!("{what} refused before landing: {e}"))
+            });
+            match sent {
+                Ok(sig) => {
+                    out.push(None);
+                    sigs.push(Some(sig));
+                }
+                Err(e) => {
+                    out.push(Some(Sent::Failed(e)));
+                    sigs.push(None);
+                }
+            }
+        }
+    }
+    let began = Instant::now();
+    let deadline = began + timeout;
+    loop {
+        if out.iter().all(|o| o.is_some()) {
+            break;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(LAND_POLL) => {}
+            _ = stopped(stop) => {}
+        }
+        let c = lock(state);
+        for (i, sig) in sigs.iter().enumerate() {
+            let (Some(sig), None) = (sig, &out[i]) else {
+                continue;
+            };
+            let what = &items[i].1;
+            if let Some(l) = c.transaction(sig) {
+                out[i] = Some(match &l.err {
+                    Some(err) => {
+                        let tail: Vec<_> = l.logs.iter().rev().take(6).rev().cloned().collect();
+                        Sent::Failed(format!("{what} failed: {err} (code {:?}) {tail:?}", l.code))
+                    }
+                    None => Sent::Landed(sig.to_string()),
+                });
+                crate::prof::LAND_BATCHED.add(began);
+            } else if c.is_dropped(sig) {
+                out[i] = Some(Sent::Failed(format!(
+                    "{what} was dropped (signature {sig})"
+                )));
+            } else if *stop.borrow() {
+                out[i] = Some(Sent::Unknown {
+                    signature: sig.to_string(),
+                    why: format!("{what}: stopped while waiting; outcome unknown"),
+                });
+            } else if Instant::now() >= deadline {
+                out[i] = Some(Sent::Unknown {
+                    signature: sig.to_string(),
+                    why: format!(
+                        "{what} did not land within {timeout:?}; outcome unknown, not resent"
+                    ),
+                });
+            }
+        }
+    }
+    out.into_iter()
+        .map(|o| o.expect("every item decided"))
+        .collect()
 }
 
 /// A fresh in-memory fee payer funded by the node's disposable faucet. The
@@ -694,6 +889,16 @@ impl Keeper {
                     &mut self.stop,
                 )
                 .await;
+                // (fix-loop8, LP8-3: a player's order that lands BETWEEN the simulation above and this send — a caravan
+                //  through this province, a muster — can make the bell not quiet. The program then refuses the
+                //  FastForward with NotQuiet: the same case as the simulated one — reported and waited on, nothing is
+                //  sent again for it now. It stopped the keeper, and in a contest pair every village with it
+                //  (loop-play8 / fix-loop8: a caravan to the other player's village froze the whole world at turn 13))
+                if fast_forward_not_quiet(&sent) {
+                    self.status.blocked = Some(format!("bell {} became not quiet before FastForward landed (a pending origin clash, arrival or caravan): FastForward waits", v.resolved_next));
+                    self.observe(state);
+                    return true;
+                }
                 // (NotQuiet: an arrival or combat is pending; reported, nothing hidden)
                 let Some(sig) = self.record(sent) else {
                     return false;
@@ -742,6 +947,118 @@ pub struct Pilot {
     /// Steps per driver per pass ([`steps_per_pass`]): 1 (natural play, every caller of `Pilot::new*`); the TEST-ONLY
     /// demo pace sets [`DEMO_STEPS_PER_PASS`] in [`run_paced_with`], for every village of the loop.
     pub per_step: u32,
+    /// Rounds of one village's pass and their budget ([`village_rounds`]): `(1, MAX)` but at the wide pace.
+    pub rounds: (u32, Duration),
+    /// Whether the first village's keeper and origin go again before every further village ([`home_first`]).
+    pub home_first: bool,
+    /// runner-throughput-2: every village's legacy world sweep and stands go as same-block batches (the compressed
+    /// clocks: the wide pace, and now the demo pace too). Off in natural play.
+    pub batch: bool,
+    /// runner-throughput-2: the loop's player homes (the first village's, then every other village's that has not ended),
+    /// kept current every pass ([`Pilot::tick`]); read by the census and, on the compressed clocks, by `homes`.
+    pub gate: crate::home_gate::SharedGate,
+    /// runner-throughput-2 (compressed clocks only): the player homes' same-block batch ([`HomesCrank`]). `None` in
+    /// natural play and for a village that is not a legacy one.
+    pub homes: Option<HomesCrank>,
+}
+
+/// runner-throughput-2 (BREAK-143-1; compressed clocks only): the player homes of one keeper loop resolved together — a
+/// legacy march driver of its own (own funded fee payer, world sweep off) whose `homes_batch` sends every home's next
+/// step into the same block, as the [`Interlude`] of the loop's passes (`home_gate`). One rule for every home: the
+/// person's, a pair's second, an operator resident's and an external resident's are in one batch, none before another.
+pub struct HomesCrank {
+    pub crank: crate::legacy_march::LegacyMarchDriver,
+    pub gate: crate::home_gate::SharedGate,
+    a: Addresses,
+    /// Measurement (census line): batches run, batches that landed something, refusals (each kept to the census).
+    pub batches: u64,
+    pub landed: u64,
+    pub stops: u64,
+    last_stop: Option<String>,
+}
+
+impl HomesCrank {
+    /// A homes crank for the loop whose first village is the legacy Holding `holding` (`None` for any other village).
+    pub async fn new(
+        state: &Shared,
+        holding: Address,
+        gate: crate::home_gate::SharedGate,
+        stop: &mut tokio::sync::watch::Receiver<bool>,
+    ) -> Result<Option<HomesCrank>, String> {
+        let a = Addresses::new(Address::new_from_array(PROGRAM), SEASON_ID);
+        let Some(href) = crate::legacy_march::legacy_village(&lock(state), &a, &holding) else {
+            return Ok(None);
+        };
+        let payer = fund_fresh(state, stop).await?;
+        let mut crank = crate::legacy_march::LegacyMarchDriver::new(href, payer, stop.clone());
+        crank.world_crank = false;
+        crank.batch = true;
+        Ok(Some(HomesCrank {
+            crank,
+            gate,
+            a,
+            batches: 0,
+            landed: 0,
+            stops: 0,
+            last_stop: None,
+        }))
+    }
+
+    /// The census fields (measurement).
+    pub fn json(&self) -> Value {
+        json!({"batches": self.batches, "landed": self.landed, "stops": self.stops, "last_stop": self.last_stop, "terminal": self.crank.terminal().map(|t| format!("{t:?}"))})
+    }
+}
+
+impl Interlude for HomesCrank {
+    fn run<'a>(
+        &'a mut self,
+        state: &'a Shared,
+        force: bool,
+    ) -> Pin<Box<dyn Future<Output = Option<Report>> + Send + 'a>> {
+        Box::pin(async move {
+            // (an unknown outcome is terminal: never resent, and the homes go back to their villages' own drivers)
+            if self.crank.terminal().is_some() {
+                return None;
+            }
+            let homes: Vec<(i32, i32)> = {
+                let g = self.gate.lock().ok()?;
+                if g.homes.is_empty() || (!force && !g.due(state, &self.a)) {
+                    return None;
+                }
+                g.homes.iter().map(|h| (h.0 as i32, h.1 as i32)).collect()
+            };
+            let st = self.crank.homes_batch(state, &homes).await;
+            if let Ok(mut g) = self.gate.lock() {
+                g.served(state, &self.a);
+            }
+            self.batches += 1;
+            let text = format!("{st:?}");
+            match &st {
+                crate::origin_driver::Step::Landed(..) => self.landed += 1,
+                crate::origin_driver::Step::Stopped(e) => {
+                    // (a refusal is never sent: the batch's other homes landed, this one is left to its village's own
+                    //  drivers; reported once per distinct reason, on stderr)
+                    self.stops += 1;
+                    if self.last_stop.as_deref() != Some(e.as_str()) {
+                        eprintln!("{}", json!({"homes_batch_refused": e}));
+                        self.last_stop = Some(e.clone());
+                    }
+                }
+                _ => {}
+            }
+            let out = match origin_out(st) {
+                // (a refusal here ends nothing: the village's own drivers still serve its home)
+                Out::Stopped(_) => Out::Quiet,
+                o => o,
+            };
+            Some(Report {
+                field: Field::Homes,
+                out,
+                text,
+            })
+        })
+    }
 }
 
 /// Which status field a step's line goes to.
@@ -751,6 +1068,11 @@ pub enum Field {
     Destination,
     Resident,
     Origin,
+    /// The wide destination driver beside a legacy march driver (TEST-ONLY wide world): its own status field.
+    Expedition,
+    /// runner-throughput-2: the player homes' batch ([`Interlude`]). No status text (its counts go to the census line on
+    /// stderr); only an unknown outcome is kept, as `unknown_signature` (the pair rule then halts every village).
+    Homes,
 }
 /// One step's outcome, as the sequencer needs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -768,7 +1090,9 @@ pub struct Report {
     pub text: String,
 }
 
-/// One step of a keeper loop pass (the keeper's own tick, or one driver's step): at most one transaction per call.
+/// One step of a keeper loop pass (the keeper's own tick, or one driver's step): at most one transaction per call — but
+/// at the TEST-ONLY wide pace the legacy march driver's world phase and stands send one same-block batch per round
+/// (runner-throughput; `legacy_march` module doc).
 pub trait TickStep: Send {
     fn run<'a>(
         &'a mut self,
@@ -806,12 +1130,59 @@ pub async fn run_steps_bounded(
     pair: bool,
     per_step: u32,
 ) -> RunOut {
+    run_steps_with(state, steps, pair, per_step, None).await
+}
+
+/// runner-throughput-2 (compressed clocks): what a pass calls between its steps — the player homes' batch when one of
+/// them has a new due step (`home_gate`). `None` = nothing due (nothing was sent); `Some(report)` = what the batch did
+/// (field [`Field::Homes`]).
+pub trait Interlude: Send {
+    fn run<'a>(
+        &'a mut self,
+        state: &'a Shared,
+        force: bool,
+    ) -> Pin<Box<dyn Future<Output = Option<Report>> + Send + 'a>>;
+}
+
+/// Folds an interlude's report into a pass: whether the pass must end (a pair's unknown outcome, as for any step).
+fn take_interlude(out: &mut RunOut, rep: Report, pair: bool) -> bool {
+    out.landed |= rep.out == Out::Landed;
+    out.reports.push(rep.clone());
+    if pair && matches!(rep.out, Out::Unknown { .. }) {
+        out.stopped = Some(rep);
+        return true;
+    }
+    false
+}
+
+/// [`run_steps_bounded`], and (runner-throughput-2, compressed clocks) before every step after the pass's first, the
+/// `interlude` (the player homes' batch, only when one has a new due step). `None` is exactly `run_steps_bounded`.
+pub async fn run_steps_with(
+    state: &Shared,
+    steps: &mut [&mut dyn TickStep],
+    pair: bool,
+    per_step: u32,
+    mut interlude: Option<&mut (dyn Interlude + 'static)>,
+) -> RunOut {
     let mut out = RunOut::default();
+    let mut ran = false;
     for s in steps.iter_mut() {
         if s.done() {
             continue;
         }
+        if ran {
+            if let Some(i) = interlude.as_mut() {
+                if let Some(rep) = i.run(state, false).await {
+                    if take_interlude(&mut out, rep, pair) {
+                        return out;
+                    }
+                }
+            }
+        }
+        ran = true;
+        let t0 = Instant::now();
         let mut r = s.run(state).await;
+        crate::prof::phase(phase_label(&r), t0);
         out.landed |= r.out == Out::Landed;
         out.reports.push(r.clone());
         let mut taken = 1u32;
@@ -820,7 +1191,16 @@ pub async fn run_steps_bounded(
             && taken < per_step.max(1)
             && !s.done()
         {
+            if let Some(i) = interlude.as_mut() {
+                if let Some(rep) = i.run(state, false).await {
+                    if take_interlude(&mut out, rep, pair) {
+                        return out;
+                    }
+                }
+            }
+            let t0 = Instant::now();
             r = s.run(state).await;
+            crate::prof::phase(phase_label(&r), t0);
             taken += 1;
             out.landed |= r.out == Out::Landed;
             out.reports.push(r.clone());
@@ -833,6 +1213,54 @@ pub async fn run_steps_bounded(
         };
         if end {
             out.stopped = Some(r);
+            break;
+        }
+    }
+    out
+}
+
+/// A step's label in the pass profile (measurement): its field and the start of its line.
+fn phase_label(r: &Report) -> String {
+    let t: String = r.text.chars().take(72).collect();
+    format!("{:?}:{t}", r.field)
+}
+
+/// [`run_steps_bounded`] repeated while a round lands, at most `rounds` rounds and no new round after `budget`
+/// (runner-throughput, wide pace only; `rounds` 1 is exactly one `run_steps_bounded`). A round that ends early (a keeper or
+/// origin stop, or a pair's unknown outcome) ends the run with the same `stopped`, so the caller's rules are unchanged.
+pub async fn run_rounds(
+    state: &Shared,
+    steps: &mut [&mut dyn TickStep],
+    pair: bool,
+    per_step: u32,
+    rounds: u32,
+    budget: Duration,
+) -> RunOut {
+    run_rounds_with(state, steps, pair, per_step, rounds, budget, None).await
+}
+
+/// [`run_rounds`] with [`run_steps_with`]'s interlude between steps.
+pub async fn run_rounds_with(
+    state: &Shared,
+    steps: &mut [&mut dyn TickStep],
+    pair: bool,
+    per_step: u32,
+    rounds: u32,
+    budget: Duration,
+    mut interlude: Option<&mut (dyn Interlude + 'static)>,
+) -> RunOut {
+    let began = Instant::now();
+    let mut out = RunOut::default();
+    for _ in 0..rounds.max(1) {
+        let r = run_steps_with(state, steps, pair, per_step, interlude.as_deref_mut()).await;
+        out.landed |= r.landed;
+        out.reports.extend(r.reports);
+        if r.stopped.is_some() {
+            out.stopped = r.stopped;
+            break;
+        }
+
+        if !r.landed || began.elapsed() >= budget {
             break;
         }
     }
@@ -871,24 +1299,60 @@ fn origin_out(st: crate::origin_driver::Step) -> Out {
         _ => Out::Quiet,
     }
 }
-driver_step!(
-    crate::legacy_march::LegacyMarchDriver,
-    Field::Destination,
-    origin_out
-);
-driver_step!(
-    crate::destination_driver::DestinationDriver,
-    Field::Destination,
-    |st: crate::destination_driver::Step| {
-        use crate::destination_driver::Step as S;
-        match st {
-            S::Landed(..) => Out::Landed,
-            S::Unknown { signature, why } => Out::Unknown { signature, why },
-            S::Stopped(e) => Out::Stopped(e),
-            _ => Out::Quiet,
-        }
+impl TickStep for crate::legacy_march::LegacyMarchDriver {
+    fn run<'a>(
+        &'a mut self,
+        state: &'a Shared,
+    ) -> Pin<Box<dyn Future<Output = Report> + Send + 'a>> {
+        Box::pin(async move {
+            let st = self.step(state).await;
+            let text = format!("{st:?}");
+            Report {
+                field: Field::Destination,
+                out: origin_out(st),
+                text,
+            }
+        })
     }
-);
+    /// (reveal-under-load: a stopped legacy driver is still stepped — it answers its stop for a while, then recovers;
+    ///  only an unknown outcome or a stop by request ends it)
+    fn done(&self) -> bool {
+        self.ended()
+    }
+}
+fn destination_out(st: crate::destination_driver::Step) -> Out {
+    use crate::destination_driver::Step as S;
+    match st {
+        S::Landed(..) => Out::Landed,
+        S::Unknown { signature, why } => Out::Unknown { signature, why },
+        S::Stopped(e) => Out::Stopped(e),
+        _ => Out::Quiet,
+    }
+}
+impl TickStep for crate::destination_driver::DestinationDriver {
+    fn run<'a>(
+        &'a mut self,
+        state: &'a Shared,
+    ) -> Pin<Box<dyn Future<Output = Report> + Send + 'a>> {
+        Box::pin(async move {
+            let st = self.step(state).await;
+            let text = format!("{st:?}");
+            Report {
+                // (beside a legacy march driver its line is its own: fix-wide-breaks BREAK-2)
+                field: if self.beside_legacy {
+                    Field::Expedition
+                } else {
+                    Field::Destination
+                },
+                out: destination_out(st),
+                text,
+            }
+        })
+    }
+    fn done(&self) -> bool {
+        self.terminal().is_some()
+    }
+}
 driver_step!(
     crate::resident_bells::ResidentBells,
     Field::Resident,
@@ -956,6 +1420,8 @@ fn apply(keeper: &mut Keeper, r: &RunOut) {
             Field::Destination => keeper.status.destination_step = Some(rep.text.clone()),
             Field::Resident => keeper.status.resident_step = Some(rep.text.clone()),
             Field::Origin => keeper.status.origin_step = Some(rep.text.clone()),
+            Field::Expedition => keeper.status.expedition_step = Some(rep.text.clone()),
+            Field::Homes => {}
         }
         if rep.field != Field::Keeper {
             if let Out::Unknown { signature, .. } = &rep.out {
@@ -983,12 +1449,162 @@ pub trait PassVillage: Send {
         state: &'a Shared,
         pair: bool,
     ) -> Pin<Box<dyn Future<Output = RunOut> + Send + 'a>>;
+    /// [`PassVillage::pass`] with the player homes' interlude between its steps (runner-throughput-2; only the first
+    /// village overrides it: its pass holds the world sweep). The default ignores the interlude.
+    fn pass_with<'a>(
+        &'a mut self,
+        state: &'a Shared,
+        pair: bool,
+        _interlude: Option<&'a mut (dyn Interlude + 'static)>,
+    ) -> Pin<Box<dyn Future<Output = RunOut> + Send + 'a>> {
+        self.pass(state, pair)
+    }
     /// Writes a pass into its status (the signature of an unknown outcome; the origin's end halts it).
     fn record(&mut self, r: &RunOut);
     fn status(&self) -> &Status;
     fn halt(&mut self, why: String);
     fn ended(&self) -> bool;
     fn end(&mut self);
+    /// Only its due reveals, before any keeper of the loop posts an anchor ([`orchestrate`]): its ordinary marches'
+    /// reveals (reveal-under-load, verify-pr98 BREAK-2) and, in the TEST-ONLY wide world, its expedition's self-reveal
+    /// (verify-pr96 BREAK-1). Empty = nothing due (and every mock: the default).
+    fn reveal_first<'a>(
+        &'a mut self,
+        _state: &'a Shared,
+    ) -> Pin<Box<dyn Future<Output = Vec<Report>> + Send + 'a>> {
+        Box::pin(async { vec![] })
+    }
+    /// The rounds of this village's pass and their budget, looped by [`orchestrate`] (runner-throughput: a further
+    /// village's pass is one round per call, so the person's home and the reveal sweep go between its rounds).
+    /// `(1, MAX)`: one round (every mock: the default).
+    fn round_plan(&self) -> (u32, Duration) {
+        (1, Duration::MAX)
+    }
+    /// runner-throughput (wide pace): the first village's keeper and origin driver again, before a further village's
+    /// pass ([`home_first`]). `None` = not this village / not this pace (every mock: the default).
+    fn home<'a>(
+        &'a mut self,
+        _state: &'a Shared,
+        _pair: bool,
+    ) -> Pin<Box<dyn Future<Output = Option<RunOut>> + Send + 'a>> {
+        Box::pin(async { None })
+    }
+}
+
+/// [`PassVillage::reveal_first`] of a village: while one of its ordinary marches has departed and its departure is not
+/// settled, ONE step of its origin driver first (it resolves the departure bell: a short march's origin resolve →
+/// SettleDeparture → Reveal must all fit before the arrival's window closes — seen live: a 3-turn AI march missed it
+/// while its origin waited for its turn in a 20-second pass); then its legacy march driver's due SettleDepartures and
+/// reveals (every one), then its wide destination driver's, as their reports.
+async fn reveal_report(
+    origin: &mut Option<crate::origin_driver::OriginDriver>,
+    legacy: &mut Option<crate::legacy_march::LegacyMarchDriver>,
+    d: &mut Option<crate::destination_driver::DestinationDriver>,
+    state: &Shared,
+) -> Vec<Report> {
+    let mut out = vec![];
+    if let (Some(o), Some(l)) = (origin.as_mut(), legacy.as_ref()) {
+        if !l.ended() && l.departure_pending(state) {
+            let st = o.step(state).await;
+            // (only what it sent is reported here: a wait says nothing, and a stop is left to the pass's own origin
+            //  step, which ends the village by the loop's old rule)
+            if matches!(
+                st,
+                crate::origin_driver::Step::Landed(..) | crate::origin_driver::Step::Unknown { .. }
+            ) {
+                let unknown = matches!(st, crate::origin_driver::Step::Unknown { .. });
+                out.push(Report {
+                    field: Field::Origin,
+                    text: format!("{st:?}"),
+                    out: origin_out(st),
+                });
+                if unknown {
+                    return out;
+                }
+            }
+        }
+    }
+    if let Some(l) = legacy.as_mut() {
+        for st in l.reveal_only(state).await {
+            let unknown = matches!(st, crate::origin_driver::Step::Unknown { .. });
+            out.push(Report {
+                field: Field::Destination,
+                text: format!("{st:?}"),
+                out: origin_out(st),
+            });
+            if unknown {
+                return out;
+            }
+        }
+    }
+    let Some(d) = d.as_mut() else { return out };
+    if let Some(st) = d.reveal_only(state).await {
+        out.push(Report {
+            field: if d.beside_legacy {
+                Field::Expedition
+            } else {
+                Field::Destination
+            },
+            text: format!("{st:?}"),
+            out: destination_out(st),
+        });
+    }
+    out
+}
+
+/// An unknown outcome of a village's origin step in the sweep ends that village as it would in its pass ([`apply`]).
+fn origin_unknown(reps: &[Report]) -> Option<Report> {
+    reps.iter()
+        .find(|r| r.field == Field::Origin && matches!(r.out, Out::Unknown { .. }))
+        .cloned()
+}
+
+/// One reveal sweep over every village of the loop (reveal-under-load): each village's due reveals, in order. Returns
+/// whether one landed. A pair stops the sweep at an unknown outcome (the caller's pair check then halts every village).
+async fn sweep_reveals(
+    state: &Shared,
+    first: &mut dyn PassVillage,
+    others: &mut [&mut dyn PassVillage],
+    pair: bool,
+) -> bool {
+    fn must(first: &dyn PassVillage, others: &[&mut dyn PassVillage]) -> bool {
+        let st: Vec<&Status> = others.iter().map(|v| v.status()).collect();
+        pair_must_halt(first.status(), &st)
+    }
+    let mut landed = false;
+    let reps = first.reveal_first(state).await;
+    if !reps.is_empty() {
+        landed |= reps.iter().any(|r| r.out == Out::Landed);
+        let stopped = origin_unknown(&reps);
+        first.record(&RunOut {
+            reports: reps,
+            landed: false,
+            stopped,
+        });
+    }
+    for i in 0..others.len() {
+        // (a pair: an unknown outcome of a reveal ends the sweep at once, and the caller's check halts every village)
+        if pair && must(first, others) {
+            break;
+        }
+        if others[i].ended() {
+            continue;
+        }
+        let reps = others[i].reveal_first(state).await;
+        if !reps.is_empty() {
+            landed |= reps.iter().any(|r| r.out == Out::Landed);
+            let stopped = origin_unknown(&reps);
+            if stopped.is_some() {
+                others[i].end();
+            }
+            others[i].record(&RunOut {
+                reports: reps,
+                landed: false,
+                stopped,
+            });
+        }
+    }
+    landed
 }
 
 /// The keeper loop's outer order, shared by the real [`Pilot`] and the tests: `(alive, landed)`. One village: its pass and
@@ -999,6 +1615,19 @@ pub async fn orchestrate(
     state: &Shared,
     first: &mut dyn PassVillage,
     others: &mut [&mut dyn PassVillage],
+) -> (bool, bool) {
+    orchestrate_with(state, first, others, None).await
+}
+
+/// [`orchestrate`], and (runner-throughput-2, compressed clocks) the player homes' batch ([`Interlude`]): after the
+/// reveal sweep (reveals first, before any anchor) always, then between the first village's steps and before every
+/// further village's round whenever a home has a new due step. Its unknown outcome is recorded on the first village (the
+/// pair rule then halts every village, as for any step). `None` is exactly `orchestrate`.
+pub async fn orchestrate_with(
+    state: &Shared,
+    first: &mut dyn PassVillage,
+    others: &mut [&mut dyn PassVillage],
+    mut interlude: Option<&mut (dyn Interlude + 'static)>,
 ) -> (bool, bool) {
     let pair = !others.is_empty();
     fn must(first: &dyn PassVillage, others: &[&mut dyn PassVillage]) -> bool {
@@ -1019,13 +1648,42 @@ pub async fn orchestrate(
             v.end();
         }
     }
+    // (TEST-ONLY wide world, verify-pr96 BREAK-1: every village's due expedition reveal FIRST, before any keeper of this
+    //  pass posts THE anchor of the bell that just ended. The program admits a reveal before the anchor, and its window
+    //  closes at A + W — about 25 slots at ×60 — while one pass of a many-village wide world (the first keeper's anchors
+    //  and seeds, other keepers, catch-ups) is longer than that: left to its village's turn, a reveal still found the
+    //  window closed and the host was held for good. Nothing is due in any other world: every village returns None.)
     if pair && must(first, others) {
         halt_all(first, others);
         return (false, false);
     }
-    let r = first.pass(state, pair).await;
+    let t0 = Instant::now();
+    let mut landed = sweep_reveals(state, first, others, pair).await;
+    crate::prof::phase("sweep", t0);
+    if pair && must(first, others) {
+        halt_all(first, others);
+        return (false, landed);
+    }
+    // (runner-throughput-2: the player homes, every one in one batch, before any village's pass)
+    if let Some(i) = interlude.as_mut() {
+        let t0 = Instant::now();
+        if let Some(rep) = i.run(state, true).await {
+            crate::prof::phase("homes", t0);
+            let mut r = RunOut::default();
+            let ends = take_interlude(&mut r, rep, pair);
+            landed |= r.landed;
+            first.record(&r);
+            if ends || (pair && must(first, others)) {
+                halt_all(first, others);
+                return (false, landed);
+            }
+        }
+    }
+    let t0 = Instant::now();
+    let r = first.pass_with(state, pair, interlude.as_deref_mut()).await;
+    crate::prof::phase("village 1", t0);
     first.record(&r);
-    let mut landed = r.landed;
+    landed |= r.landed;
     if let Some(stop) = &r.stopped {
         if pair {
             halt_all(first, others);
@@ -1042,11 +1700,71 @@ pub async fn orchestrate(
         if others[i].ended() {
             continue;
         }
-        let r = others[i].pass(state, true).await;
-        others[i].record(&r);
-        landed |= r.landed;
-        if r.stopped.is_some() {
-            others[i].end();
+        // (runner-throughput: a village's pass is looped here round by round — at most its `round_plan` rounds while
+        //  they land and its budget lasts; one round everywhere but the wide pace — so the sweep and the person's home go
+        //  before EVERY round, not once per village)
+        let (rounds, budget) = others[i].round_plan();
+        let began = Instant::now();
+        for _ in 0..rounds.max(1) {
+            // (reveal-under-load: the sweep again before every further village's pass — its keeper posts anchors, and the
+            //  passes before it may have taken longer than a reveal window; with nothing due it only reads)
+            let t0 = Instant::now();
+            landed |= sweep_reveals(state, first, others, pair).await;
+            crate::prof::phase("sweep", t0);
+            if must(first, others) {
+                halt_all(first, others);
+                return (false, landed);
+            }
+            // (runner-throughput-2: after the sweep, the player homes' batch when one has a new due step)
+            if let Some(i) = interlude.as_mut() {
+                let t0 = Instant::now();
+                if let Some(rep) = i.run(state, false).await {
+                    crate::prof::phase("homes", t0);
+                    let mut r = RunOut::default();
+                    let ends = take_interlude(&mut r, rep, pair);
+                    landed |= r.landed;
+                    first.record(&r);
+                    if ends || must(first, others) {
+                        halt_all(first, others);
+                        return (false, landed);
+                    }
+                }
+            }
+            // (runner-throughput, wide pace: after the sweep — reveals first, before any keeper posts an anchor — the
+            //  person's home again: its keeper and origin driver, by the same rules as the first village's pass: a keeper
+            //  or origin stop ends the loop, a pair halts every village)
+            let t0 = Instant::now();
+            if let Some(r) = first.home(state, pair).await {
+                crate::prof::phase("home", t0);
+                first.record(&r);
+                landed |= r.landed;
+                if r.stopped.is_some() {
+                    if pair {
+                        halt_all(first, others);
+                    }
+                    return (false, landed);
+                }
+                if must(first, others) {
+                    halt_all(first, others);
+                    return (false, landed);
+                }
+            }
+            let t0 = Instant::now();
+            let r = others[i].pass(state, true).await;
+            crate::prof::phase(format!("village {}", i + 2), t0);
+            others[i].record(&r);
+            landed |= r.landed;
+            if r.stopped.is_some() {
+                others[i].end();
+                break;
+            }
+            if !r.landed || began.elapsed() >= budget {
+                break;
+            }
+            if must(first, others) {
+                halt_all(first, others);
+                return (false, landed);
+            }
         }
     }
     if pair && must(first, others) {
@@ -1064,6 +1782,8 @@ struct FirstVillage<'p> {
     resident: &'p mut Option<crate::resident_bells::ResidentBells>,
     origin: &'p mut Option<crate::origin_driver::OriginDriver>,
     per_step: u32,
+    rounds: (u32, Duration),
+    home_first: bool,
 }
 fn village_steps<'s>(
     keeper: &'s mut Keeper,
@@ -1093,8 +1813,17 @@ impl PassVillage for FirstVillage<'_> {
         state: &'a Shared,
         pair: bool,
     ) -> Pin<Box<dyn Future<Output = RunOut> + Send + 'a>> {
+        self.pass_with(state, pair, None)
+    }
+    fn pass_with<'a>(
+        &'a mut self,
+        state: &'a Shared,
+        pair: bool,
+        interlude: Option<&'a mut (dyn Interlude + 'static)>,
+    ) -> Pin<Box<dyn Future<Output = RunOut> + Send + 'a>> {
         Box::pin(async move {
             let per = self.per_step;
+            let (rounds, budget) = self.rounds;
             let mut steps = village_steps(
                 self.keeper,
                 self.destination,
@@ -1102,7 +1831,25 @@ impl PassVillage for FirstVillage<'_> {
                 self.resident,
                 self.origin,
             );
-            run_steps_bounded(state, &mut steps, pair, per).await
+            run_rounds_with(state, &mut steps, pair, per, rounds, budget, interlude).await
+        })
+    }
+    fn home<'a>(
+        &'a mut self,
+        state: &'a Shared,
+        pair: bool,
+    ) -> Pin<Box<dyn Future<Output = Option<RunOut>> + Send + 'a>> {
+        Box::pin(async move {
+            if !self.home_first {
+                return None;
+            }
+            let per = self.per_step;
+            let mut steps: Vec<&mut dyn TickStep> = vec![&mut *self.keeper as &mut dyn TickStep];
+            if let Some(o) = self.origin.as_mut() {
+                steps.push(o);
+            }
+            let (rounds, budget) = self.rounds;
+            Some(run_rounds(state, &mut steps, pair, per, rounds, budget).await)
         })
     }
     fn record(&mut self, r: &RunOut) {
@@ -1118,8 +1865,22 @@ impl PassVillage for FirstVillage<'_> {
         false
     }
     fn end(&mut self) {}
+    fn reveal_first<'a>(
+        &'a mut self,
+        state: &'a Shared,
+    ) -> Pin<Box<dyn Future<Output = Vec<Report>> + Send + 'a>> {
+        Box::pin(reveal_report(
+            self.origin,
+            self.legacy,
+            self.destination,
+            state,
+        ))
+    }
 }
 impl PassVillage for Village {
+    fn round_plan(&self) -> (u32, Duration) {
+        self.rounds
+    }
     fn pass<'a>(
         &'a mut self,
         state: &'a Shared,
@@ -1155,6 +1916,17 @@ impl PassVillage for Village {
     fn end(&mut self) {
         self.ended = true;
     }
+    fn reveal_first<'a>(
+        &'a mut self,
+        state: &'a Shared,
+    ) -> Pin<Box<dyn Future<Output = Vec<Report>> + Send + 'a>> {
+        Box::pin(reveal_report(
+            &mut self.origin,
+            &mut self.legacy,
+            &mut self.destination,
+            state,
+        ))
+    }
 }
 
 /// The contest pair's stop rule (pure): with more than one village in a loop, ANY unknown outcome — the first village's
@@ -1179,6 +1951,8 @@ pub struct Village {
     pub ended: bool,
     /// Steps per driver per pass ([`steps_per_pass`]; the Pilot's).
     pub per_step: u32,
+    /// Rounds of one pass and their time budget ([`village_rounds`]; the Pilot's).
+    pub rounds: (u32, Duration),
 }
 
 type Drivers = (
@@ -1206,9 +1980,29 @@ async fn village_drivers(
     let legacy_ref = crate::legacy_march::legacy_village(&lock(state), &keeper.a, &h);
     let (destination, legacy) = match legacy_ref {
         Some(href) => {
+            // (TEST-ONLY wide world, wide-march-local: a rim village — ring 128, beside the wide land — also marches
+            //  INTO the wide land by the version-2 expedition wrapper; its transit is a bridge record, not an inline
+            //  one, so the wide destination driver serves it beside the legacy march driver. Off everywhere else.)
+            let wide = crate::destination_driver::SELF_REVEAL
+                .load(std::sync::atomic::Ordering::SeqCst)
+                && permutation_rules::frontier::geometry::ProvinceCoord::new(
+                    href.p as i32,
+                    href.q as i32,
+                )
+                .ring()
+                    == 128;
+            let expedition = if wide {
+                let payer = fund_fresh(state, stop).await?;
+                let mut d =
+                    crate::destination_driver::DestinationDriver::new(h, payer, stop.clone());
+                d.beside_legacy = true;
+                Some(d)
+            } else {
+                None
+            };
             let mut d = crate::legacy_march::LegacyMarchDriver::new(href, dest_payer, stop.clone());
             d.world_crank = world_crank;
-            (None, Some(d))
+            (expedition, Some(d))
         }
         None => (
             Some(crate::destination_driver::DestinationDriver::new(
@@ -1238,11 +2032,14 @@ async fn village_drivers(
 
 impl Village {
     /// The provinces this village resolves itself: its home and where its hosts stand.
+    /// (reveal-under-load: the stands only while its legacy driver drives them — a stopped one's stands go back to the
+    ///  first village's world phase, so no province is left with nobody to resolve it)
     fn provinces(&self) -> Vec<(i32, i32)> {
         std::iter::once(self.home)
             .chain(
                 self.legacy
                     .iter()
+                    .filter(|l| l.terminal().is_none())
                     .flat_map(|l| l.stands.iter().map(|s| s.0)),
             )
             .collect()
@@ -1286,6 +2083,11 @@ impl Pilot {
             landed: false,
             others: vec![],
             per_step: 1,
+            rounds: (1, Duration::MAX),
+            home_first: false,
+            batch: false,
+            gate: std::sync::Arc::new(std::sync::Mutex::new(crate::home_gate::HomeGate::new())),
+            homes: None,
         })
     }
 
@@ -1302,8 +2104,12 @@ impl Pilot {
         let mut keeper = Keeper::new_at(state, source, home, stop.clone()).await?;
         keeper.watch_holding(holding);
         keeper.status.village = Some(self.others.len() as u8 + 2);
-        let (origin, destination, resident, legacy) =
+        let (origin, destination, resident, mut legacy) =
             village_drivers(state, &keeper, holding, home, false, &mut stop).await?;
+        // (runner-throughput: the wide pace's stands go as same-block batches)
+        if let Some(l) = legacy.as_mut() {
+            l.batch = self.batch;
+        }
         self.others.push(Village {
             home: (home.0 as i32, home.1 as i32),
             keeper,
@@ -1313,6 +2119,7 @@ impl Pilot {
             legacy,
             ended: false,
             per_step: self.per_step,
+            rounds: self.rounds,
         });
         Ok(())
     }
@@ -1330,6 +2137,20 @@ impl Pilot {
                 .flat_map(|v| v.provinces())
                 .collect();
         }
+        // (runner-throughput-2: the loop's player homes, the first village's first, then every other one still served)
+        {
+            let homes: Vec<(i16, i16)> = std::iter::once(self.keeper.home)
+                .chain(
+                    self.others
+                        .iter()
+                        .filter(|v| !v.ended)
+                        .map(|v| (v.home.0 as i16, v.home.1 as i16)),
+                )
+                .collect();
+            if let Ok(mut g) = self.gate.lock() {
+                g.set_homes(homes);
+            }
+        }
         let Pilot {
             keeper,
             destination,
@@ -1338,6 +2159,9 @@ impl Pilot {
             origin,
             others,
             per_step,
+            rounds,
+            home_first,
+            homes,
             ..
         } = self;
         let mut first = FirstVillage {
@@ -1347,12 +2171,15 @@ impl Pilot {
             resident,
             origin,
             per_step: *per_step,
+            rounds: *rounds,
+            home_first: *home_first,
         };
         let mut rest: Vec<&mut dyn PassVillage> = others
             .iter_mut()
             .map(|v| v as &mut dyn PassVillage)
             .collect();
-        let (alive, landed) = orchestrate(state, &mut first, &mut rest).await;
+        let interlude = homes.as_mut().map(|h| h as &mut (dyn Interlude + 'static));
+        let (alive, landed) = orchestrate_with(state, &mut first, &mut rest, interlude).await;
         self.landed = landed;
         alive
     }
@@ -1396,6 +2223,34 @@ pub async fn run_paced(
     run_paced_with(state, source, holding, home, pace, stop, report, None).await
 }
 
+/// A keeper pass at least this long (wall ms) is reported on stderr (measurement, reveal-under-load).
+pub const SLOW_PASS_MS: u128 = 2000;
+
+/// How often the loop writes its world census line (measurement, runner-throughput).
+pub const CENSUS_EVERY: Duration = Duration::from_secs(60);
+
+/// The world census (measurement, read only): the current bell, and every opened legacy province's `resolved_next`
+/// (`"p,q": rn`), with the least of them and how many are more than one turn behind.
+pub fn world_census(state: &Shared) -> serde_json::Value {
+    let a = Addresses::new(Address::new_from_array(PROGRAM), SEASON_ID);
+    let c = lock(state);
+    let mut rn = serde_json::Map::new();
+    let mut bell = 0u32;
+    let mut least: Option<u32> = None;
+    let mut behind = 0u32;
+    for (p, q) in crate::legacy_march::opened_provinces(&c, &a) {
+        if let Ok(v) = lk::view(&c, &a, p as i16, q as i16) {
+            bell = bell.max(v.bell_now);
+            least = Some(least.map_or(v.resolved_next, |l| l.min(v.resolved_next)));
+            if v.bell_now > v.resolved_next + 1 {
+                behind += 1;
+            }
+            rn.insert(format!("{p},{q}"), json!(v.resolved_next));
+        }
+    }
+    json!({"world_census": {"bell": bell, "least": least, "behind_gt1": behind, "provinces": rn.len(), "rn": rn}})
+}
+
 /// A village to add to a running loop (TEST-ONLY contest pair): its round source, Holding and home province.
 pub type MoreVillage = (RoundSource, Address, (i16, i16));
 
@@ -1424,6 +2279,82 @@ pub async fn run_paced_with(
         }
     };
     p.per_step = steps_per_pass(pace);
+    p.rounds = village_rounds(pace);
+    p.home_first = home_first(pace);
+    // (runner-throughput: at the wide pace the first village's world phase and stands go as same-block batches;
+    //  runner-throughput-2: on every compressed clock — the demo's too)
+    p.batch = homes_first(pace);
+    if let Some(l) = p.legacy.as_mut() {
+        l.batch = p.batch;
+    }
+    // (runner-throughput-2, BREAK-143-1: on a compressed clock every player home is resolved by one batch before and
+    //  between the passes' other work, and the world sweep yields to it; the loop wakes at the homes' next deadline)
+    if homes_first(pace) {
+        if let Some(h) = holding {
+            match HomesCrank::new(&state, h, p.gate.clone(), &mut stop).await {
+                Ok(c) => {
+                    if c.is_some() {
+                        if let Some(l) = p.legacy.as_mut() {
+                            l.preempt = Some(p.gate.clone());
+                        }
+                    }
+                    p.homes = c;
+                }
+                Err(e) => eprintln!("{}", json!({"homes_batch": "off", "why": e})),
+            }
+        }
+    }
+    let mut last_census = Instant::now();
+    // (runner-throughput measurement: the person's home lag `bell_now − resolved_next`, sampled every 2 s by its own
+    //  read-only task — uniform in time, not at pass ends — and written with the census line as a histogram)
+    let home_lag: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<u32, u32>>> =
+        Default::default();
+    // (runner-throughput-2 measurement: every player home's readiness — program `resident_ok`, `resolved_next + 1 ≥
+    //  bell` — sampled by the same task: `"p,q": [ready samples, samples]`, written with the census line)
+    let home_ready: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, [u32; 2]>>> =
+        Default::default();
+    {
+        let (st, hl, hr, gate, mut stop2) = (
+            state.clone(),
+            home_lag.clone(),
+            home_ready.clone(),
+            p.gate.clone(),
+            stop.clone(),
+        );
+        let a = Addresses::new(Address::new_from_array(PROGRAM), SEASON_ID);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = stopped(&mut stop2) => return,
+                }
+                let v = lk::view(&lock(&st), &a, home.0, home.1);
+                if let (Ok(v), Ok(mut h)) = (v, hl.lock()) {
+                    *h.entry(v.bell_now.saturating_sub(v.resolved_next))
+                        .or_default() += 1;
+                }
+                let homes = gate.lock().map(|g| g.homes.clone()).unwrap_or_default();
+                let homes = if homes.is_empty() { vec![home] } else { homes };
+                let views: Vec<_> = {
+                    let c = lock(&st);
+                    homes
+                        .iter()
+                        .map(|h| (*h, lk::view(&c, &a, h.0, h.1)))
+                        .collect()
+                };
+                if let Ok(mut r) = hr.lock() {
+                    for (h, v) in views {
+                        if let Ok(v) = v {
+                            let e = r.entry(format!("{},{}", h.0, h.1)).or_default();
+                            e[0] += frontier_abi::prologue::resident_ok(v.resolved_next, v.bell_now)
+                                as u32;
+                            e[1] += 1;
+                        }
+                    }
+                }
+            }
+        });
+    }
     let mut last = Status::default();
     let mut last_others: Vec<Status> = vec![];
     loop {
@@ -1439,7 +2370,42 @@ pub async fn run_paced_with(
                 }
             }
         }
+        let began = Instant::now();
+        let prof0 = crate::prof::snapshot();
         let alive = p.tick(&state).await;
+        // (reveal-under-load measurement: a pass longer than a ×60 reveal window's share is reported, on stderr;
+        //  runner-throughput: with where its time went — awaited landings, simulations, drand fetches — and, with
+        //  WYLLS_PASS_PROFILE=1, every phase and step of the pass in order)
+        let ms = began.elapsed().as_millis();
+        let phases = crate::prof::take_phases();
+        if ms >= SLOW_PASS_MS {
+            let prof = crate::prof::delta_json(&prof0, &crate::prof::snapshot());
+            let mut line = json!({"keeper_pass_ms": ms as u64, "villages": 1 + p.others.len(), "landed": p.landed, "prof": prof});
+            if std::env::var("WYLLS_PASS_PROFILE").is_ok_and(|v| v == "1") {
+                line["phases"] = json!(phases);
+            }
+            eprintln!("{line}");
+        }
+        // (runner-throughput measurement: once a minute, every opened legacy province's resolved turn, on stderr)
+        if last_census.elapsed() >= CENSUS_EVERY {
+            last_census = Instant::now();
+            let mut line = world_census(&state);
+            line["world_census"]["t"] = json!(std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0));
+            line["world_census"]["home"] = json!([home.0, home.1]);
+            if let Ok(mut h) = home_lag.lock() {
+                line["world_census"]["home_lag"] = json!(std::mem::take(&mut *h));
+            }
+            if let Ok(mut r) = home_ready.lock() {
+                line["world_census"]["home_ready"] = json!(std::mem::take(&mut *r));
+            }
+            if let Some(h) = &p.homes {
+                line["world_census"]["homes_batch"] = h.json();
+            }
+            eprintln!("{line}");
+        }
         if p.keeper.status != last {
             report(&p.keeper.status);
             last = p.keeper.status.clone();
@@ -1457,7 +2423,17 @@ pub async fn run_paced_with(
         if !alive {
             return;
         }
-        let wait = next_wait(pace, p.landed, &mut run);
+        let mut wait = next_wait(pace, p.landed, &mut run);
+        // (runner-throughput-2: on a compressed clock, no longer than until the player homes' next deadline)
+        if p.homes.is_some() {
+            let a = Addresses::new(Address::new_from_array(PROGRAM), SEASON_ID);
+            let d = p
+                .gate
+                .lock()
+                .ok()
+                .and_then(|g| g.wall_to_deadline(&state, &a));
+            wait = crate::home_gate::wait_until_next(wait, d);
+        }
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
             _ = stopped(&mut stop) => {
@@ -1472,6 +2448,31 @@ pub async fn run_paced_with(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fix_loop8_fast_forward_not_quiet_is_waited_on_not_a_stop() {
+        use super::{fast_forward_not_quiet, Sent};
+        // (loop-play8 / fix-loop8 live: the very words of the runner's stop)
+        let live = "FastForward(to 12) failed: InstructionError(4, Custom(41)) (code Some(41)) [\"Program 5fQP… failed: custom program error: 0x29\"]";
+        assert!(fast_forward_not_quiet(&Sent::Failed(live.into())));
+        assert!(fast_forward_not_quiet(&Sent::Failed("FastForward(to 12) refused before landing: Transaction simulation failed: custom program error: 0x29".into())));
+        // any other refusal still stops the keeper, and nothing that landed or may have landed is a refusal
+        assert!(!fast_forward_not_quiet(&Sent::Failed(
+            "FastForward(to 12) failed: InstructionError(4, Custom(26)) (code Some(26)) []".into()
+        )));
+        assert!(!fast_forward_not_quiet(&Sent::Failed(
+            "FastForward(to 12) failed: InstructionError(4, Custom(410)) (code Some(410)) []"
+                .into()
+        )));
+        assert!(!fast_forward_not_quiet(&Sent::Failed(
+            "x refused before landing: custom program error: 0x290".into()
+        )));
+        assert!(!fast_forward_not_quiet(&Sent::Landed("sig".into())));
+        assert!(!fast_forward_not_quiet(&Sent::Unknown {
+            signature: "sig".into(),
+            why: "(code Some(41))".into()
+        }));
+    }
+
     use super::*;
 
     // The pace (pure): natural ticks every TICK whatever landed; the TEST-ONLY demo goes short only while work lands,
@@ -1517,8 +2518,11 @@ mod tests {
             "    run_paced(state, source, holding, home, Pace::Natural, stop, report).await\n"
         ));
         let bin = include_str!("bin/localnet_natural_play.rs");
-        assert!(bin.contains("let pace = if demo.is_some() { itest::keeper_loop::DEMO_PACE } else { itest::keeper_loop::Pace::Natural };"));
+        // (wide-local-playable: and the TEST-ONLY wide world's own clock above 1x, `--wide-scale`, which the launcher checked)
+        // (runner-throughput: the wide world's own pace, WIDE_PACE; the capture demo keeps DEMO_PACE)
+        assert!(bin.contains("let pace = if demo.is_some() { itest::keeper_loop::DEMO_PACE } else if wide_scale.is_some_and(|s| s > 1) { itest::keeper_loop::WIDE_PACE } else { itest::keeper_loop::Pace::Natural };"));
         assert_eq!(bin.matches("DEMO_PACE").count(), 1);
+        assert_eq!(bin.matches("WIDE_PACE").count(), 1);
         let exp = include_str!("bin/localnet_expedition_play.rs");
         assert!(
             !exp.contains("DEMO_PACE") && !exp.contains("run_paced"),
@@ -2616,6 +3620,370 @@ mod pair_tests {
             .filter(|n| n.starts_with(who))
             .count()
     }
+    // ---- verify-pr96 BREAK-1: the reveal sweep at the start of a pass
+    struct SweepVillage {
+        tag: &'static str,
+        reveal: Option<Out>,
+        /// runner-throughput: what its home step answers (None: not a first village at the wide pace)
+        home: Option<Out>,
+        /// runner-throughput: its rounds per pass, and whether each of its passes lands
+        plan: (u32, Duration),
+        pass_lands: bool,
+        status: Status,
+        ended: bool,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+    impl PassVillage for SweepVillage {
+        fn pass<'a>(
+            &'a mut self,
+            _state: &'a Shared,
+            _pair: bool,
+        ) -> Pin<Box<dyn Future<Output = RunOut> + Send + 'a>> {
+            self.log.lock().unwrap().push(format!("{} pass", self.tag));
+            let landed = self.pass_lands;
+            Box::pin(async move {
+                RunOut {
+                    landed,
+                    ..RunOut::default()
+                }
+            })
+        }
+        fn round_plan(&self) -> (u32, Duration) {
+            self.plan
+        }
+        fn record(&mut self, r: &RunOut) {
+            for rep in &r.reports {
+                if let Out::Unknown { signature, .. } = &rep.out {
+                    self.status.unknown_signature = Some(signature.clone());
+                }
+            }
+        }
+        fn status(&self) -> &Status {
+            &self.status
+        }
+        fn halt(&mut self, why: String) {
+            self.status.stopped = Some(why);
+        }
+        fn ended(&self) -> bool {
+            self.ended
+        }
+        fn end(&mut self) {
+            self.ended = true;
+        }
+        fn reveal_first<'a>(
+            &'a mut self,
+            _state: &'a Shared,
+        ) -> Pin<Box<dyn Future<Output = Vec<Report>> + Send + 'a>> {
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("{} reveal", self.tag));
+            let out = self.reveal.clone();
+            Box::pin(async move {
+                out.into_iter()
+                    .map(|out| Report {
+                        field: Field::Expedition,
+                        out,
+                        text: "Landed(\"ExpeditionReveal\")".into(),
+                    })
+                    .collect()
+            })
+        }
+        fn home<'a>(
+            &'a mut self,
+            _state: &'a Shared,
+            _pair: bool,
+        ) -> Pin<Box<dyn Future<Output = Option<RunOut>> + Send + 'a>> {
+            let Some(out) = self.home.clone() else {
+                return Box::pin(async { None });
+            };
+            self.log.lock().unwrap().push(format!("{} home", self.tag));
+            Box::pin(async move {
+                let rep = Report {
+                    field: Field::Keeper,
+                    out: out.clone(),
+                    text: String::new(),
+                };
+                let stopped =
+                    matches!(out, Out::Stopped(_) | Out::Unknown { .. }).then(|| rep.clone());
+                Some(RunOut {
+                    landed: out == Out::Landed,
+                    reports: vec![rep],
+                    stopped,
+                })
+            })
+        }
+    }
+    fn sv(tag: &'static str, reveal: Option<Out>, log: &Arc<Mutex<Vec<String>>>) -> SweepVillage {
+        SweepVillage {
+            tag,
+            reveal,
+            home: None,
+            plan: (1, Duration::MAX),
+            pass_lands: false,
+            status: Status::default(),
+            ended: false,
+            log: log.clone(),
+        }
+    }
+    #[tokio::test]
+    async fn every_villages_due_reveal_runs_before_any_villages_pass() {
+        // (verify-pr96 BREAK-1: a reveal left to its village's turn in a long pass found its window — about 25 slots at
+        //  ×60 — closed; the sweep runs every village's due reveal before the first keeper posts the bell's anchors)
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        let mut b = sv("B", Some(Out::Landed), &log);
+        let mut c = sv("C", None, &log);
+        c.ended = true;
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b, &mut c];
+        let (alive, landed) = orchestrate(&st, &mut a, &mut rest).await;
+        assert!(alive);
+        assert!(landed, "a landed reveal counts as the pass's landing");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["A reveal", "B reveal", "A pass", "A reveal", "B reveal", "B pass"],
+            "every live village's reveal first, then the passes in their order, the sweep again before every further \
+             village's pass (reveal-under-load); an ended village is never called"
+        );
+    }
+    // runner-throughput: at the wide pace the person's home (first village: keeper + origin) goes again before every further
+    // village's pass, AFTER that pass's reveal sweep (reveals before any keeper posts an anchor); elsewhere never.
+    #[tokio::test]
+    async fn the_persons_home_goes_again_after_each_sweep_before_every_further_village() {
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        a.home = Some(Out::Landed);
+        let mut b = sv("B", None, &log);
+        let mut c = sv("C", None, &log);
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b, &mut c];
+        let (alive, landed) = orchestrate(&st, &mut a, &mut rest).await;
+        assert!(alive && landed);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                "A reveal", "B reveal", "C reveal", "A pass", "A reveal", "B reveal", "C reveal",
+                "A home", "B pass", "A reveal", "B reveal", "C reveal", "A home", "C pass"
+            ]
+        );
+        // (a home that stops ends the loop as the first village's keeper or origin stop does: nothing after it)
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        a.home = Some(Out::Stopped("keeper".into()));
+        let mut b = sv("B", None, &log);
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b];
+        let (alive, _) = orchestrate(&st, &mut a, &mut rest).await;
+        assert!(!alive);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["A reveal", "B reveal", "A pass", "A reveal", "B reveal", "A home"]
+        );
+        assert!(
+            b.ended && b.status.stopped.is_some(),
+            "a pair halts every village"
+        );
+    }
+    // runner-throughput: a further village's rounds are looped by the loop itself, the sweep and the person's home before
+    // each one; at most its rounds, while they land
+    #[tokio::test]
+    async fn the_persons_home_goes_between_every_round_of_a_further_village() {
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        a.home = Some(Out::Quiet);
+        let mut b = sv("B", None, &log);
+        b.plan = (3, Duration::MAX);
+        b.pass_lands = true;
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b];
+        let (alive, _) = orchestrate(&st, &mut a, &mut rest).await;
+        assert!(alive);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                "A reveal", "B reveal", "A pass", "A reveal", "B reveal", "A home", "B pass",
+                "A reveal", "B reveal", "A home", "B pass", "A reveal", "B reveal", "A home",
+                "B pass"
+            ]
+        );
+        // (a round that lands nothing ends the village's pass)
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        let mut b = sv("B", None, &log);
+        b.plan = (3, Duration::MAX);
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b];
+        orchestrate(&st, &mut a, &mut rest).await;
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["A reveal", "B reveal", "A pass", "A reveal", "B reveal", "B pass"]
+        );
+    }
+    // runner-throughput: the wide pace (pure) and the rounds of one village's pass (the real sequencer, counting steps)
+    #[test]
+    fn the_wide_pace_is_short_after_work_and_never_the_full_tick() {
+        let mut run = 0;
+        assert_eq!(
+            next_wait(WIDE_PACE, true, &mut run),
+            Duration::from_millis(250)
+        );
+        assert_eq!(
+            next_wait(WIDE_PACE, false, &mut run),
+            Duration::from_secs(1)
+        );
+        for _ in 0..50 {
+            assert_eq!(
+                next_wait(WIDE_PACE, true, &mut run),
+                Duration::from_millis(250),
+                "no burst limit"
+            );
+        }
+        assert_eq!(steps_per_pass(WIDE_PACE), DEMO_STEPS_PER_PASS);
+        assert_eq!(village_rounds(WIDE_PACE), (WIDE_ROUNDS, WIDE_ROUND_BUDGET));
+        assert!(home_first(WIDE_PACE));
+        for p in [Pace::Natural, DEMO_PACE] {
+            assert_eq!(
+                village_rounds(p),
+                (1, Duration::MAX),
+                "one round: unchanged"
+            );
+            assert!(!home_first(p));
+        }
+        assert_eq!(LAND_POLL, Duration::from_millis(25));
+        assert!(
+            BATCH_MAX <= 28,
+            "the batch's payer may take 40 M CU per block at 1.4 M each"
+        );
+    }
+    struct Count {
+        field: Field,
+        outs: Vec<Out>,
+        n: usize,
+    }
+    impl TickStep for Count {
+        fn run<'a>(
+            &'a mut self,
+            _state: &'a Shared,
+        ) -> Pin<Box<dyn Future<Output = Report> + Send + 'a>> {
+            let out = self.outs.get(self.n).cloned().unwrap_or(Out::Quiet);
+            self.n += 1;
+            let field = self.field;
+            Box::pin(async move {
+                Report {
+                    field,
+                    out,
+                    text: String::new(),
+                }
+            })
+        }
+    }
+    #[tokio::test]
+    async fn a_pass_repeats_its_steps_while_they_land_and_stops_as_one_round_would() {
+        let st = state();
+        // keeper lands twice (rounds 1-2), the origin once (round 1): rounds 1, 2 land, round 3 lands nothing → 3 rounds
+        let mut k = Count {
+            field: Field::Keeper,
+            outs: vec![Out::Landed, Out::Landed],
+            n: 0,
+        };
+        let mut o = Count {
+            field: Field::Origin,
+            outs: vec![Out::Landed],
+            n: 0,
+        };
+        let r = {
+            let mut steps: Vec<&mut dyn TickStep> = vec![&mut k, &mut o];
+            run_rounds(&st, &mut steps, false, 1, 8, Duration::MAX).await
+        };
+        assert!(r.landed && r.stopped.is_none());
+        assert_eq!((k.n, o.n), (3, 3));
+        // at most `rounds`
+        let mut k = Count {
+            field: Field::Keeper,
+            outs: vec![Out::Landed; 20],
+            n: 0,
+        };
+        {
+            let mut steps: Vec<&mut dyn TickStep> = vec![&mut k];
+            run_rounds(&st, &mut steps, false, 1, 8, Duration::MAX).await;
+        }
+        assert_eq!(k.n, 8);
+        // no new round after the budget
+        let mut k = Count {
+            field: Field::Keeper,
+            outs: vec![Out::Landed; 20],
+            n: 0,
+        };
+        {
+            let mut steps: Vec<&mut dyn TickStep> = vec![&mut k];
+            run_rounds(&st, &mut steps, false, 1, 8, Duration::ZERO).await;
+        }
+        assert_eq!(k.n, 1);
+        // an origin stop ends the run at once, with the same `stopped` as one round
+        let mut k = Count {
+            field: Field::Keeper,
+            outs: vec![Out::Landed; 5],
+            n: 0,
+        };
+        let mut o = Count {
+            field: Field::Origin,
+            outs: vec![Out::Landed, Out::Stopped("x".into())],
+            n: 0,
+        };
+        let r = {
+            let mut steps: Vec<&mut dyn TickStep> = vec![&mut k, &mut o];
+            run_rounds(&st, &mut steps, false, 1, 8, Duration::MAX).await
+        };
+        assert_eq!(r.stopped.map(|s| s.field), Some(Field::Origin));
+        assert_eq!((k.n, o.n), (2, 2));
+        // one round is exactly run_steps_bounded
+        let mut k = Count {
+            field: Field::Keeper,
+            outs: vec![Out::Landed; 5],
+            n: 0,
+        };
+        {
+            let mut steps: Vec<&mut dyn TickStep> = vec![&mut k];
+            run_rounds(&st, &mut steps, false, 1, 1, Duration::MAX).await;
+        }
+        assert_eq!(k.n, 1);
+    }
+    #[tokio::test]
+    async fn a_pairs_unknown_reveal_stops_the_sweep_and_every_pass() {
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", Some(unk()), &log);
+        let mut b = sv("B", Some(Out::Landed), &log);
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b];
+        let (alive, _) = orchestrate(&st, &mut a, &mut rest).await;
+        assert!(!alive, "the pair loop stops");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["A reveal"],
+            "nothing runs after the unknown outcome"
+        );
+        assert!(b.ended && b.status.stopped.is_some());
+    }
+    #[test]
+    fn the_reveal_sweep_is_wired_for_both_kinds_of_village() {
+        let src = include_str!("keeper_loop.rs");
+        assert!(
+            src.contains(
+                "Box::pin(reveal_report(\n            self.origin,\n            self.legacy,"
+            ),
+            "the first village"
+        );
+        assert!(
+            src.contains("Box::pin(reveal_report(\n            &mut self.origin,\n            &mut self.legacy,"),
+            "every other village"
+        );
+        // (reveal-under-load: swept again before every further village's pass; a stopped legacy driver's stands go
+        //  back to the first village's world phase; a stopped legacy driver is still stepped, so it recovers; the
+        //  sweep also steps the origin driver while a departure is pending, and an unknown there ends the village)
+        assert!(src.contains("landed |= sweep_reveals(state, first, others, pair).await;"));
+        assert!(src.contains(".filter(|l| l.terminal().is_none())"));
+        assert!(src.contains("    fn done(&self) -> bool {\n        self.ended()\n    }"));
+        assert!(src.contains("if !l.ended() && l.departure_pending(state) {"));
+        assert!(src.contains("let stopped = origin_unknown(&reps);"));
+        let dd = include_str!("destination_driver.rs");
+        assert!(dd.contains("if self.terminal.is_some() || !SELF_REVEAL.load(std::sync::atomic::Ordering::SeqCst) {\n            return None;"),
+            "off in every world without the wide switch, and after the driver ended");
+    }
     #[tokio::test]
     async fn full_loop_a_unknown_means_b_is_never_called() {
         let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
@@ -2771,7 +4139,74 @@ mod pair_tests {
         }
         assert_eq!(st.unknown_signature.as_deref(), Some("sig"));
         let src = include_str!("keeper_loop.rs");
-        assert!(src.contains("if rep.field != Field::Keeper {\n            if let Out::Unknown { signature, .. } = &rep.out { keeper.status.unknown_signature = Some(signature.clone()); }"));
+        // (the pin follows the rustfmt'd source: it pinned the pre-format one-liner and failed on main too)
+        assert!(src.contains("if rep.field != Field::Keeper {\n            if let Out::Unknown { signature, .. } = &rep.out {\n                keeper.status.unknown_signature = Some(signature.clone());\n            }"));
+    }
+    #[test]
+    fn the_wide_destination_driver_beside_a_legacy_one_has_its_own_status_field() {
+        // (fix-wide-breaks BREAK-2: both drivers wrote `destination_step`, the legacy one last, so the expedition
+        //  driver's step never showed; beside a legacy driver it reports as Field::Expedition)
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let d = crate::destination_driver::DestinationDriver::new(
+            Address::new_unique(),
+            Keypair::new(),
+            rx,
+        );
+        assert!(
+            !d.beside_legacy,
+            "a wide holding's own driver keeps its field"
+        );
+        let mut st = Status::default();
+        assert!(
+            st.json().get("expedition_step").is_none(),
+            "no new key in any other world's line"
+        );
+        let r = RunOut {
+            reports: vec![
+                Report {
+                    field: Field::Expedition,
+                    out: Out::Quiet,
+                    text: "Wait(\"e\")".into(),
+                },
+                Report {
+                    field: Field::Destination,
+                    out: Out::Quiet,
+                    text: "Wait(\"legacy\")".into(),
+                },
+            ],
+            landed: false,
+            stopped: None,
+        };
+        for rep in &r.reports {
+            match rep.field {
+                Field::Destination => st.destination_step = Some(rep.text.clone()),
+                Field::Expedition => st.expedition_step = Some(rep.text.clone()),
+                _ => {}
+            }
+        }
+        assert_eq!(st.json()["expedition_step"], "Wait(\"e\")");
+        assert_eq!(st.json()["destination_step"], "Wait(\"legacy\")");
+        let src = include_str!("keeper_loop.rs");
+        assert!(src.contains(
+            "Field::Expedition => keeper.status.expedition_step = Some(rep.text.clone()),"
+        ));
+        assert!(src.contains("d.beside_legacy = true;"));
+    }
+    #[test]
+    fn a_reveal_is_not_held_for_the_anchor() {
+        // (fix-wide-breaks BREAK-2: the program admits a reveal before THE anchor exists; both drivers reveal as soon as
+        //  T(arrive) is public and stop only once an anchor's window has closed)
+        let dd = include_str!("destination_driver.rs");
+        assert!(dd.contains(
+            "anchor.filter(|a_ts| c.unix_timestamp() >= clock.reveal_close(o.arrive, *a_ts))"
+        ));
+        assert!(!dd.contains("\"the anchor of bell {} in region {} (the keeper's)\""));
+        let lm = include_str!("legacy_march.rs");
+        // (reveal-under-load: the legacy driver's decision is `reveal_due`, and a closed window is settled, not stopped)
+        assert!(lm.contains(
+            ".then(|| reveal_due(anchor_a, now, |a_ts| clock.reveal_close(arrive, a_ts)));"
+        ));
+        assert!(lm.contains("Some(close) if now >= close => RevealDue::Missed { close },"));
     }
     #[test]
     fn a_second_villages_status_line_says_which_village_and_the_first_is_unchanged() {
@@ -3069,5 +4504,185 @@ mod pair_tests {
         assert_eq!(count(&log, "B legacy"), 4);
         let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b as &mut dyn PassVillage];
         assert_eq!(orchestrate(&st, &mut a, &mut rest).await, (true, true));
+    }
+
+    // ---- runner-throughput-2 (BREAK-143-1): the player homes' batch as the passes' interlude
+    struct MockHomes {
+        /// whether a home has a new due step (a forced call runs whatever this says)
+        due: bool,
+        out: Out,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+    impl Interlude for MockHomes {
+        fn run<'a>(
+            &'a mut self,
+            _state: &'a Shared,
+            force: bool,
+        ) -> Pin<Box<dyn Future<Output = Option<Report>> + Send + 'a>> {
+            let run = force || self.due;
+            if run {
+                self.log
+                    .lock()
+                    .unwrap()
+                    .push(if force { "H forced" } else { "H due" }.to_string());
+                if !force {
+                    self.due = false;
+                }
+            }
+            let out = self.out.clone();
+            Box::pin(async move {
+                run.then(|| Report {
+                    field: Field::Homes,
+                    out,
+                    text: "homes".into(),
+                })
+            })
+        }
+    }
+    #[tokio::test]
+    async fn the_homes_go_after_the_sweep_before_any_pass_and_again_only_when_due() {
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        let mut b = sv("B", None, &log);
+        let mut c = sv("C", None, &log);
+        let mut h = MockHomes {
+            due: false,
+            out: Out::Landed,
+            log: log.clone(),
+        };
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b, &mut c];
+        let (alive, landed) = orchestrate_with(&st, &mut a, &mut rest, Some(&mut h)).await;
+        assert!(alive && landed, "the homes' landing is the pass's landing");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                "A reveal", "B reveal", "C reveal", "H forced", "A pass", "A reveal", "B reveal", "C reveal",
+                "B pass", "A reveal", "B reveal", "C reveal", "C pass"
+            ],
+            "reveals first (before any anchor), then every home in one batch, then the passes; nothing due: not again"
+        );
+        // a home with a new due step: served after the sweep, before the next village's round, once
+        log.lock().unwrap().clear();
+        h.due = true;
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b, &mut c];
+        orchestrate_with(&st, &mut a, &mut rest, Some(&mut h)).await;
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                "A reveal", "B reveal", "C reveal", "H forced", "A pass", "A reveal", "B reveal",
+                "C reveal", "H due", "B pass", "A reveal", "B reveal", "C reveal", "C pass"
+            ]
+        );
+        // without the interlude: exactly `orchestrate`
+        let (st2, log2) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a2 = sv("A", None, &log2);
+        let mut b2 = sv("B", None, &log2);
+        let mut rest2: Vec<&mut dyn PassVillage> = vec![&mut b2];
+        orchestrate_with(&st2, &mut a2, &mut rest2, None).await;
+        assert_eq!(
+            *log2.lock().unwrap(),
+            vec!["A reveal", "B reveal", "A pass", "A reveal", "B reveal", "B pass"]
+        );
+    }
+    #[tokio::test]
+    async fn an_unknown_homes_batch_halts_every_village_of_a_pair_and_a_refusal_ends_nothing() {
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        let mut b = sv("B", None, &log);
+        let mut h = MockHomes {
+            due: false,
+            out: unk(),
+            log: log.clone(),
+        };
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b];
+        let (alive, _) = orchestrate_with(&st, &mut a, &mut rest, Some(&mut h)).await;
+        assert!(!alive);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["A reveal", "B reveal", "H forced"],
+            "no pass after it"
+        );
+        assert_eq!(a.status.unknown_signature.as_deref(), Some("sig"));
+        assert!(b.status.stopped.is_some(), "every village halted");
+        // (HomesCrank maps a refusal to Quiet: the batch never sent it, and the villages' own drivers go on)
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let mut a = sv("A", None, &log);
+        let mut b = sv("B", None, &log);
+        let mut h = MockHomes {
+            due: false,
+            out: Out::Quiet,
+            log: log.clone(),
+        };
+        let mut rest: Vec<&mut dyn PassVillage> = vec![&mut b];
+        assert!(
+            orchestrate_with(&st, &mut a, &mut rest, Some(&mut h))
+                .await
+                .0
+        );
+        assert_eq!(calls_s(&log, "pass"), 2);
+    }
+    fn calls_s(log: &Arc<Mutex<Vec<String>>>, what: &str) -> usize {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|n| n.ends_with(what))
+            .count()
+    }
+    #[tokio::test]
+    async fn inside_a_pass_the_homes_go_between_steps_never_before_the_first_and_only_when_due() {
+        let (st, log) = (state(), Arc::new(Mutex::new(vec![])));
+        let slog: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+        let mut ms = village(&A, [Out::Landed, Out::Landed, Out::Quiet, Out::Quiet], &log);
+        let mut h = MockHomes {
+            due: true,
+            out: Out::Landed,
+            log: slog.clone(),
+        };
+        let mut steps: Vec<&mut dyn TickStep> =
+            ms.iter_mut().map(|m| m as &mut dyn TickStep).collect();
+        let r = run_steps_with(&st, &mut steps, false, 1, Some(&mut h)).await;
+        assert!(r.landed);
+        assert_eq!(log.lock().unwrap().len(), 4, "every step still runs");
+        assert_eq!(
+            *slog.lock().unwrap(),
+            vec!["H due"],
+            "once, after the first step (then nothing was due)"
+        );
+        assert_eq!(
+            r.reports[1].field,
+            Field::Homes,
+            "between the keeper and the next step"
+        );
+        // a pair: an unknown homes batch ends the pass before the next step is called
+        let (log2, slog2) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let mut ms = village(
+            &A,
+            [Out::Landed, Out::Landed, Out::Quiet, Out::Quiet],
+            &log2,
+        );
+        let mut h = MockHomes {
+            due: true,
+            out: unk(),
+            log: slog2.clone(),
+        };
+        let mut steps: Vec<&mut dyn TickStep> =
+            ms.iter_mut().map(|m| m as &mut dyn TickStep).collect();
+        let r = run_steps_with(&st, &mut steps, true, 1, Some(&mut h)).await;
+        assert_eq!(log2.lock().unwrap().len(), 1, "only the keeper ran");
+        assert_eq!(r.stopped.unwrap().field, Field::Homes);
+    }
+    #[test]
+    fn the_homes_go_first_on_every_compressed_clock_never_in_natural_play() {
+        assert!(!homes_first(Pace::Natural));
+        assert!(homes_first(DEMO_PACE));
+        assert!(homes_first(WIDE_PACE));
+        // (the wiring: the homes crank only behind `homes_first`, the world sweep batched with it, and the wait shortened
+        //  to the homes' next deadline only when the crank exists)
+        let src = include_str!("keeper_loop.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(body.contains("    p.batch = homes_first(pace);\n"));
+        assert!(body.contains("    if homes_first(pace) {\n        if let Some(h) = holding {\n            match HomesCrank::new("));
+        assert!(body.contains("        if p.homes.is_some() {\n"));
+        assert!(body.contains("            wait = crate::home_gate::wait_until_next(wait, d);"));
     }
 }

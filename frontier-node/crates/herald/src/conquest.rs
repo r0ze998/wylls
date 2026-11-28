@@ -131,6 +131,15 @@ pub struct SeasonInfo {
     pub end_bell: u32,
     pub genesis_seed: [u8; 32],
     pub ended: bool,
+    /// ⑭ R2: the season has no centre (conquest byte 81).
+    pub centre_free: bool,
+}
+
+/// ⑭ R2: the captured Season's conquest block says it has no centre.
+pub fn centre_free_of(f: &Fold) -> bool {
+    f.account(&f.ctx.season)
+        .and_then(|s| frontier_abi::v2::presets::ConquestParams::of_season(&s.data))
+        .is_some_and(|q| q.centre == frontier_abi::v2::presets::CENTRE_FREE)
 }
 
 /// The conquest state (checkpointed with the fold).
@@ -147,6 +156,9 @@ pub struct Cq {
     /// S1 stage 1e: the nations' stances, proposals and the expelled
     /// (`h/nations.json`, [`crate::nation`]).
     pub nations: crate::nation::Nations,
+    /// ② rights (feature `rights-records`): the Grants (`/h/grants`, [`crate::grants`]).
+    #[cfg(feature = "rights-records")]
+    pub grants: crate::grants::Grants,
     /// The S1 feeds were written once for an S1 season, records or not
     /// (not checkpointed: a restart writes the same files again).
     pub s1_seeded: bool,
@@ -228,6 +240,8 @@ pub fn season_info(f: &Fold) -> Option<SeasonInfo> {
             .try_into()
             .ok()?,
         ended: status == SE::STATUS_ENDED || status == SE::STATUS_CLOSED,
+        centre_free: frontier_abi::v2::presets::ConquestParams::of_season(d)
+            .is_some_and(|q| q.centre == frontier_abi::v2::presets::CENTRE_FREE),
     })
 }
 
@@ -471,8 +485,17 @@ pub fn on_record(f: &mut Fold, tx: &TxRecord, body: &[u8]) -> bool {
             .and_then(|e| e.province())
             .map_or(Scope::None, |(p, q)| Scope::Province(p, q)),
         CqKind::MARCH_FOLD => Scope::None,
+        // ⑩: these three are keyed by a caravan (owner tag, seq), not by a
+        // Province: read as one, the key's bytes named no real Province.
+        CqKind::LOT_INBOUND | CqKind::LOT_SHIPPED | CqKind::LOT_SETTLED => Scope::None,
         // ⑳: a Citizen's start has no Province (its key is a resident ID).
         CqKind::RESIDENT_JOINED => Scope::None,
+        // ② (feature `rights-records`): a Grant's key is its issuer and nonce; its Province is in the payload.
+        #[cfg(feature = "rights-records")]
+        k if frontier_abi::v2::rights::record::is_rights(k) => {
+            crate::grants::province_of(k, r.payload)
+                .map_or(Scope::None, |(p, q)| Scope::Province(p, q))
+        }
         CqKind::RETIRE => rd_u64(r.key, 0)
             .and_then(frontier_abi::addr::split_host_id)
             .map_or(Scope::None, |h| Scope::Province(h.province.p, h.province.q)),
@@ -490,6 +513,18 @@ pub fn on_record(f: &mut Fold, tx: &TxRecord, body: &[u8]) -> bool {
     });
     if let Some(e) = &s1 {
         cq.structures.sight(r.bell, e);
+    }
+    #[cfg(feature = "rights-records")]
+    if frontier_abi::v2::rights::record::is_rights(kind) {
+        let ctx = &f.ctx;
+        cq.grants
+            .fold(&r, kind, tx.slot, tx.block_time, &sig, |tag, nonce| {
+                let at = frontier_abi::v2::rights::grant(ctx, tag, nonce);
+                tx.post
+                    .iter()
+                    .find(|(a, _)| a.to_bytes() == at)
+                    .map(|(_, acc)| acc.as_ref().map(|x| x.data.clone()))
+            });
     }
     match &s1 {
         Some(e) if cq.caravans.fold(e) || cq.structures.fold(e) || cq.nations.fold(r.bell, e) => {}
@@ -1396,16 +1431,25 @@ pub fn after_records(
             }
             let clash = f.st.clashes.contains(&(pq.0, pq.1, b));
             let fr: &Fold = f;
+            let cf = centre_free_of(fr);
             let owner = |s: usize| holding_owner_tag(fr, pq.0 as i32, pq.1 as i32, s as u8);
-            let mut view =
-                match ctl::view_of(&pd_b, prev.as_deref(), b, genesis, clash, &events, &owner) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        cq.alarms.replay_errors += 1;
-                        prev = Some(pd_b);
-                        continue;
-                    }
-                };
+            let mut view = match ctl::view_of(
+                &pd_b,
+                prev.as_deref(),
+                b,
+                genesis,
+                clash,
+                &events,
+                &owner,
+                cf,
+            ) {
+                Ok(v) => v,
+                Err(_) => {
+                    cq.alarms.replay_errors += 1;
+                    prev = Some(pd_b);
+                    continue;
+                }
+            };
             if let Some(scores) = territory.as_mut() {
                 if score_holder < 6 {
                     scores[score_holder as usize] += 1;
@@ -1725,6 +1769,7 @@ pub fn rest_views(f: &mut Fold, bells: &[crate::rest::Bell]) {
             false,
             &[],
             &owner,
+            centre_free_of(fr),
         ) else {
             cq.alarms.replay_errors += 1;
             continue;
@@ -1758,6 +1803,10 @@ pub fn complete(f: &mut Fold, tx: &TxRecord) {
             n += 1;
         }
         cq.ct_next = Some(b);
+        #[cfg(feature = "wide-world-experimental")]
+        if let Some(w) = f.wide.as_mut() {
+            w.prune_keeps(b);
+        }
     }
     overview2(&mut cq, f, slot);
     // views no file still needs
@@ -1781,11 +1830,19 @@ pub fn complete(f: &mut Fold, tx: &TxRecord) {
 
 /// Bell `b`'s control file, sieges file and their WS deltas.
 fn control_bell(cq: &mut Cq, f: &mut Fold, b: u32, si: Option<&SeasonInfo>, slot: u64) -> bool {
-    // the opened provinces and their records at b
+    // the opened provinces and their records at b. `views` are the provinces of the dense `PSFCT1` file (rings
+    // 0..=CONTROL_MAX_RING, CF-2); a grown map's rim (ring 128, R_MAX_HARD) is opened past what that file can hold, so
+    // its provinces go to `grown`: counted in the hour's public figures (standings, 「支配する州」) and listed in the
+    // sieges file (its entries name a province by (p, q), with no ring limit: CONQUEST-CONTRACT §8.4 "active holding
+    // sieges and keep contests"), but kept out of the positional control file, the Call and the control events. The
+    // fog (#93) is the page's view only — the herald stays public (#93 report §5 item 1, owner: cosmetic fog accepted) — so it is no reason
+    // to drop them (fix-code-questions, D-keep-capture-progress-2: a --wide world's sieges file stood empty while rim
+    // keeps were contested). Before fix wide-herald-lag a rim province stopped every control bell after its opening
+    // (`rings > CONTROL_MAX_RING`).
     let mut rings = 0u32;
-    let mut any = false;
     let mut recs: BTreeMap<u32, fmt::ControlProvince> = BTreeMap::new();
     let mut views: Vec<(ProvinceCoord, View)> = vec![];
+    let mut grown: Vec<(ProvinceCoord, View)> = vec![];
     let metas: Vec<((i16, i16), crate::fold::ProvMeta)> =
         f.provinces.iter().map(|(k, m)| (*k, *m)).collect();
     for (pq, m) in metas {
@@ -1801,12 +1858,15 @@ fn control_bell(cq: &mut Cq, f: &mut Fold, b: u32, si: Option<&SeasonInfo>, slot
             cq.alarms.replay_errors += 1;
             return false;
         };
-        any = true;
+        if c.ring() > fmt::CONTROL_MAX_RING {
+            grown.push((c, v));
+            continue;
+        }
         rings = rings.max(c.ring());
         recs.insert(i, v.ct);
         views.push((c, v));
     }
-    if !any || rings > fmt::CONTROL_MAX_RING {
+    if views.is_empty() {
         return false;
     }
     let day = b / fmt::BELLS_PER_DAY;
@@ -1835,7 +1895,8 @@ fn control_bell(cq: &mut Cq, f: &mut Fold, b: u32, si: Option<&SeasonInfo>, slot
         call: &call_set,
     };
     let season = f.cfg.season_id;
-    let file = ctl::control_file(season, b, rings, &recs, cq.prev_ct.as_ref(), &mi);
+    let cf = si.is_some_and(|s| s.centre_free);
+    let file = ctl::control_file(season, b, rings, &recs, cq.prev_ct.as_ref(), &mi, cf);
     let bytes = match file.encode() {
         Ok(x) => x,
         Err(e) => {
@@ -1950,11 +2011,18 @@ fn control_bell(cq: &mut Cq, f: &mut Fold, b: u32, si: Option<&SeasonInfo>, slot
         }
     }
     // the sieges file
-    let mut sieges: Vec<fmt::SiegeEntry> =
-        views.iter().flat_map(|(_, v)| v.sieges.clone()).collect();
+    // (every opened province's, the rim's (`grown`) too: the file names provinces by (p, q), not by PSFCT1 position)
+    let mut sieges: Vec<fmt::SiegeEntry> = views
+        .iter()
+        .chain(&grown)
+        .flat_map(|(_, v)| v.sieges.clone())
+        .collect();
     sieges.sort_by_key(|s| (s.p, s.q, s.site));
-    let mut keeps: Vec<fmt::KeepContest> =
-        views.iter().filter_map(|(_, v)| v.keep.clone()).collect();
+    let mut keeps: Vec<fmt::KeepContest> = views
+        .iter()
+        .chain(&grown)
+        .filter_map(|(_, v)| v.keep.clone())
+        .collect();
     keeps.sort_by_key(|k| (k.p, k.q));
     let sf = SiegesFile {
         bell: b,
@@ -1988,8 +2056,9 @@ fn control_bell(cq: &mut Cq, f: &mut Fold, b: u32, si: Option<&SeasonInfo>, slot
             bell: b,
             ..Default::default()
         };
-        for (c, v) in &views {
-            if c.ring() >= 2 && v.ct.control < 6 {
+        for (c, v) in views.iter().chain(&grown) {
+            // (⑭ R2: a centre-free season's rings 0-1 are held land too)
+            if (c.ring() >= 2 || si.is_some_and(|s| s.centre_free)) && v.ct.control < 6 {
                 hs.provinces[v.ct.control as usize] += 1;
             }
             for x in 0..6 {
@@ -2001,6 +2070,13 @@ fn control_bell(cq: &mut Cq, f: &mut Fold, b: u32, si: Option<&SeasonInfo>, slot
         for r in &file.marches {
             if r.banner < 6 {
                 hs.banners[r.banner as usize] += 1;
+            }
+        }
+        // the wide land's keeps (ring 129+, not opened Provinces of the legacy map): counts only (`crate::wide_keeps`)
+        #[cfg(feature = "wide-world-experimental")]
+        if let Some(w) = f.wide.as_ref() {
+            for (x, n) in w.keep_counts_at(b).iter().enumerate() {
+                hs.provinces[x] = hs.provinces[x].saturating_add((*n).min(u16::MAX as u32) as u16);
             }
         }
         cq.latest_territory = Some(hs);
@@ -2025,7 +2101,11 @@ fn herald_call(
         .iter()
         .map(|(c, v)| MapProvince {
             coord: *c,
-            control: ctl::control_of_code(v.ct.control, c.ring()),
+            control: ctl::control_of_code(
+                v.ct.control,
+                c.ring(),
+                si.is_some_and(|s| s.centre_free),
+            ),
             contestable: v.contestable,
         })
         .collect();
@@ -2042,9 +2122,13 @@ fn herald_call(
         }
     }
     let now = |m: &(i32, i32)| {
-        ctl::banner_of(MarchCoord { m: m.0, n: m.1 }, &codes)
-            .0
-            .code()
+        ctl::banner_of(
+            MarchCoord { m: m.0, n: m.1 },
+            &codes,
+            si.is_some_and(|s| s.centre_free),
+        )
+        .0
+        .code()
     };
     for (m, h) in &cq.banner_hist {
         let cur = now(m);
@@ -2137,9 +2221,18 @@ fn ov2_of(cq: &Cq, f: &Fold, v1: &[u8], ring: u16, b: u32) -> Option<Overview2Fi
                 .account(&f.ctx.province(p as i32, q as i32))
                 .and_then(|a| {
                     let owner = |_s: usize| None;
-                    ctl::view_of(&a.data, None, b, genesis, false, &[], &owner)
-                        .ok()
-                        .map(|v| v.ext)
+                    ctl::view_of(
+                        &a.data,
+                        None,
+                        b,
+                        genesis,
+                        false,
+                        &[],
+                        &owner,
+                        centre_free_of(f),
+                    )
+                    .ok()
+                    .map(|v| v.ext)
                 }),
         };
         let mut r = ext.unwrap_or_else(|| Overview2Record::from_v1([0; OVERVIEW_RECORD]));
@@ -2682,6 +2775,10 @@ impl Cq {
             "structures": self.structures.to_json(),
             "nations": self.nations.to_json(),
         });
+        #[cfg(feature = "rights-records")]
+        {
+            out["grants"] = self.grants.to_json();
+        }
         if self.on {
             out["scoreVersion"] = json!(3);
         }
@@ -2711,6 +2808,11 @@ impl Cq {
         // S1: absent in a checkpoint written before stage 1e.
         if let Some(nv) = v.get("nations").filter(|x| !x.is_null()) {
             c.nations = crate::nation::Nations::from_json(nv)?;
+        }
+        // ② (feature `rights-records`): absent in a checkpoint written without it (empty then).
+        #[cfg(feature = "rights-records")]
+        if let Some(gv) = v.get("grants").filter(|x| !x.is_null()) {
+            c.grants = crate::grants::Grants::from_json(gv)?;
         }
         let a: Vec<u64> = v["alarms"]
             .as_array()?

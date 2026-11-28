@@ -28,6 +28,20 @@ pub const GEOMETRY_VERSION: u16 = 1;
 /// `ruleset_hash_input_v2` only; [`GEOMETRY_VERSION`] keeps the M1 value
 /// (staged ABI, MC §5.1).
 pub const GEOMETRY_VERSION_V2: u16 = 2;
+/// The S1 rules' version of this kernel (⑧ (a), owner decision t346u,
+/// 2026-11-18): [`home_nation`] takes [`PLACEMENT_MIXED`] (the mixing on
+/// every ring). Strictly by `super::ruleset_hash_input`'s rule ("an
+/// algorithm change that keeps every constant must bump its module's
+/// version"), not the placement-1 precedent. Bound into
+/// `ruleset_hash_input_v3` (and so v4) only; an MC season (program version
+/// 3) refuses placement 2 (`SeasonParamsV2::validate`), so
+/// [`GEOMETRY_VERSION_V2`] and `RULESET_HASH_V2` stay.
+pub const GEOMETRY_VERSION_V3: u16 = 3;
+/// ⑭ R2 (owner decision t346u, 2026-11-18): a centre-free season
+/// ([`home_nation_in`], [`ProvinceCoord::is_seat_in`]) has no Seat and its
+/// rings 0 and 1 take the mixed nation too. Bound into
+/// `ruleset_hash_input_v3` (and v4) in place of [`GEOMETRY_VERSION_V3`].
+pub const GEOMETRY_VERSION_CENTRE_FREE: u16 = 4;
 /// Default outermost heartland ring (`heartland_max_ring`, MC §3.12): the
 /// M1 heartland, rings 2–3.
 pub const HEARTLAND_MAX_RING_DEFAULT: u8 = 3;
@@ -202,6 +216,18 @@ impl ProvinceCoord {
     /// A Seat (ring 1): a faction capital, never capturable.
     pub fn is_seat(self) -> bool {
         self.ring() == 1
+    }
+
+    /// [`Self::is_seat`] in a season with (`centre_free == false`) or
+    /// without (⑭ R2) the centre: a centre-free season has no Seat.
+    pub fn is_seat_in(self, centre_free: bool) -> bool {
+        !centre_free && self.is_seat()
+    }
+
+    /// [`Self::is_concord`] as a rule: the Concord exists only in a season
+    /// with the centre (⑭ R2: in a centre-free one (0,0) is ordinary land).
+    pub fn is_concord_in(self, centre_free: bool) -> bool {
+        !centre_free && self.is_concord()
     }
 
     /// Centre tile.
@@ -437,7 +463,16 @@ pub const PLACEMENT_WEDGE: u8 = 0;
 /// First-home placement 1: each nation's heartland is a set of single
 /// provinces spread round every heartland ring ([`home_nation`]).
 pub const PLACEMENT_DISPERSED: u8 = 1;
-/// Domain of the per-ring offset of [`PLACEMENT_DISPERSED`].
+/// First-home placement 2 (⑧ wide land, owner decision (i), 2026-11-18): the
+/// dispersed rule of [`PLACEMENT_DISPERSED`] on EVERY ring `r >= 2`, not only
+/// the heartland, so the nation a province's keep starts with is mixed out to
+/// the disk's edge and on into the wide land with the same formula
+/// (`frontier_abi::world_index::placement::mixed_home_nation`): no rule
+/// switch past the heartland, none at ring 128/129. Homes, heartland safety
+/// and heartland tickets are exactly those of [`PLACEMENT_DISPERSED`];
+/// placements 0 and 1 keep their meaning.
+pub const PLACEMENT_MIXED: u8 = 2;
+/// Domain of the per-ring offset of [`PLACEMENT_DISPERSED`] (and [`PLACEMENT_MIXED`]).
 pub const PLACEMENT_DOMAIN: &[u8] = b"PSF-PLACEMENT-v1";
 
 /// The nation whose first homes (and heartland keep) a province takes.
@@ -452,6 +487,9 @@ pub const PLACEMENT_DOMAIN: &[u8] = b"PSF-PLACEMENT-v1";
 ///   provinces of ring `r`, six positions apart, and the same seed gives
 ///   the same map.
 ///
+/// * [`PLACEMENT_MIXED`] in every ring `r >= 2` (heartland or not): the same
+///   position-plus-offset rule as the dispersed heartland.
+///
 /// `None` for the Concord only.
 pub fn home_nation(
     p: ProvinceCoord,
@@ -459,11 +497,35 @@ pub fn home_nation(
     heartland_max_ring: u8,
     genesis_seed: &[u8; 32],
 ) -> Option<u8> {
+    home_nation_in(p, placement, heartland_max_ring, genesis_seed, false)
+}
+
+/// [`home_nation`] in a season with or without the centre. ⑭ R2: in a
+/// centre-free season ([`PLACEMENT_MIXED`] only) the mixed rule covers
+/// rings 0 and 1 too — ring 0's one province is position 0 plus `o_0`, and
+/// each nation takes one of ring 1's six — so every province has a nation
+/// (`None` never). `centre_free == false` is [`home_nation`] exactly.
+pub fn home_nation_in(
+    p: ProvinceCoord,
+    placement: u8,
+    heartland_max_ring: u8,
+    genesis_seed: &[u8; 32],
+    centre_free: bool,
+) -> Option<u8> {
     let r = p.ring();
-    if placement != PLACEMENT_DISPERSED || r < 2 || r > heartland_max_ring as u32 {
+    let mixed_here = match placement {
+        PLACEMENT_DISPERSED => r >= 2 && r <= heartland_max_ring as u32,
+        PLACEMENT_MIXED => r >= 2 || centre_free,
+        _ => false,
+    };
+    if !mixed_here {
         return p.wedge();
     }
-    let i = p.index() - provinces_within(r - 1);
+    let i = if r == 0 {
+        0
+    } else {
+        p.index() - provinces_within(r - 1)
+    };
     let h = sha256(&[PLACEMENT_DOMAIN, genesis_seed, &(r as u16).to_le_bytes()]);
     let mut b = [0u8; 8];
     b.copy_from_slice(&h[..8]);
@@ -674,5 +736,68 @@ mod tests {
             assert_eq!(ring.len() as u32, ring_size(d));
             assert!(ring.iter().all(|p| p.ring() == d));
         }
+    }
+
+    /// ⑧ wide land (i): placement 2 is the dispersed rule in the heartland
+    /// and the same position-plus-offset rule on every ring past it (no
+    /// wedge fallback), with the same heartland safety; placements 0 and 1
+    /// are unchanged by it.
+    #[test]
+    fn home_nation_mixed_extends_the_dispersed_rule_to_every_ring() {
+        for s in 0..6u8 {
+            let seed = [s; 32];
+            for hmr in 2..=4u8 {
+                for d in 0..=12u32 {
+                    let ring = ring_provinces(d);
+                    let got: Vec<Option<u8>> = ring
+                        .iter()
+                        .map(|p| home_nation(*p, PLACEMENT_MIXED, hmr, &seed))
+                        .collect();
+                    for (i, p) in ring.iter().enumerate() {
+                        if d < 2 {
+                            assert_eq!(got[i], p.wedge(), "rings 0-1 are as before");
+                        } else if d <= hmr as u32 {
+                            assert_eq!(got[i], home_nation(*p, PLACEMENT_DISPERSED, hmr, &seed));
+                        } else {
+                            // the dispersed rule as if the heartland reached ring d
+                            assert_eq!(
+                                got[i],
+                                home_nation(*p, PLACEMENT_DISPERSED, d as u8, &seed)
+                            );
+                        }
+                        for f in 0..6 {
+                            assert_eq!(
+                                is_home_heartland(*p, f, PLACEMENT_MIXED, hmr, &seed),
+                                is_home_heartland(*p, f, PLACEMENT_DISPERSED, hmr, &seed),
+                                "heartland safety is the dispersed one"
+                            );
+                        }
+                    }
+                    if d >= 2 {
+                        for f in 0..6u8 {
+                            assert_eq!(got.iter().filter(|n| **n == Some(f)).count() as u32, d);
+                        }
+                        for i in 0..ring.len() {
+                            assert_ne!(
+                                got[i],
+                                got[(i + 1) % ring.len()],
+                                "ring {d}: neighbours differ"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // placements 0 and 1 outside the heartland: still the wedge
+        let seed = [3u8; 32];
+        for p in ring_provinces(7) {
+            assert_eq!(home_nation(p, PLACEMENT_DISPERSED, 3, &seed), p.wedge());
+            assert_eq!(home_nation(p, PLACEMENT_WEDGE, 3, &seed), p.wedge());
+        }
+        // an unknown placement byte is the wedge (validate refuses it before)
+        assert_eq!(
+            home_nation(ProvinceCoord::new(5, 0), 3, 3, &seed),
+            ProvinceCoord::new(5, 0).wedge()
+        );
     }
 }

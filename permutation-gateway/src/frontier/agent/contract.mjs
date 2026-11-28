@@ -44,7 +44,9 @@ export const AGENT_ACTIONS = Object.freeze(Object.values(ACTION_GROUPS).flat());
  * conquest declarations. Ownership, payout and policy changes are not game
  * actions at all: they are owner commands (owner-auth.mjs).
  */
-export const NEVER_DELEGATED = Object.freeze(['Join', 'SetSession', 'PlaceHome', 'FileTicket', 'FileOutpost', 'DeclareSiege', 'RetireHost']);
+// (② rights, owner decision ② A: issuing and revoking a Grant are the wallet's own — workstreams/02-rights/03-CONTRACT
+//  §MCP. An agent never issues or revokes; it may at most use a Grant it was given, once such an action exists.)
+export const NEVER_DELEGATED = Object.freeze(['Join', 'SetSession', 'PlaceHome', 'FileTicket', 'FileOutpost', 'DeclareSiege', 'RetireHost', 'IssueGrant', 'RevokeGrant', 'GrantCapacity', 'RevokeCapacity', 'OpenLot']);
 
 /** Machine-readable refusals (stable: callers, MCP tools and tests match on them). */
 export const ERR = Object.freeze({
@@ -76,6 +78,10 @@ export const ERR = Object.freeze({
   WITHDRAW_FAILED: 'WithdrawFailed',
   INFERENCE_FAILED: 'InferenceFailed',
   AGENT_KEY_DIRECT: 'AgentKeyDirect',
+  // One action per resident per bell (Q16-2; routes/relay.mjs residentTurnOf, resident-turns.mjs): passed through
+  // from the relay with `{bell, nextBell, citizen, by}`. Nothing was sent.
+  RESIDENT_ALREADY_ACTED: 'ResidentAlreadyActed',
+  RESIDENT_TURN_UNAVAILABLE: 'ResidentTurnUnavailable',
   TOO_MANY_AGENTS: 'TooManyAgents',
   DISABLED: 'AgentWalletDisabled',
 });
