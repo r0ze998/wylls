@@ -249,4 +249,5 @@ test('fix-loop33 (loop-play33 BREAK-1): the Travelers button stands only on free
   assert.match(s, /find\(e => e !== list && !panel\.contains\(e\)\)/);
   assert.match(s, /const mh = fits \? '' : /);
   assert.doesNotMatch(s, /: floor - ph\)/);
+  assert.match(s, /panel\.innerHTML = next; html = next; placedAt = 0;/);
 });

@@ -225,7 +225,8 @@ export function startTravelHud(doc = globalThis.document) {
         <div class="dt-acts"><button type="button" data-dt="talk">${esc(t.talk)}</button></div>
         ${trade}${msg?.text ? `<p class="dt-msg${msg.ok ? '' : ' no'}" data-dt-result="${msg.ok ? 'ok' : esc(msg.code)}">${esc(msg.text)}</p>` : ''}${stores}</div>`;
     }
-    if (next !== html || force) { panel.innerHTML = next; html = next; }
+    // (new content = a new height: placed again on the next frame, not up to 200 ms later — a tap in between missed, verify-pr332)
+    if (next !== html || force) { panel.innerHTML = next; html = next; placedAt = 0; }
     panel.hidden = false;
   }
 
