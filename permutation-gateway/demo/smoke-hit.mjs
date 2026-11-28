@@ -40,7 +40,7 @@ const route = async r => {
 
 /** In the page: every visible control whose points a demo overlay answers, and what the named ones answer. */
 const probe = named => {
-  const OVER = '#demo-trav-list,#demo-trav-panel,#demo-castles,#demo-camps,#demo-travelers';
+  const OVER = '#demo-trav-list,#demo-trav-panel,#demo-goal,#demo-castles,#demo-camps,#demo-travelers';
   const name = e => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${e.dataset?.act ? `[${e.dataset.act}]` : ''} "${(e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 28)}"`;
   const shown = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 && e.getClientRects().length > 0; };
   // (the part of the control its scrolling ancestors and the window show)
@@ -157,6 +157,15 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await dump();
     for (const t of ['holding', 'hosts', 'marches', 'nation', 'more']) { if (await page.locator(`#tabs [data-tab="${t}"]`).count()) { await tab(t); await screen(`drawer ${t}`); await closeDrawer(); } }
     await screen('map again', [], { pill: true });
+    // a report over the dimmed page (the practice battle's: the same wide document): neither the button nor the goal card on it
+    if (await page.locator('[data-act="practice-first"]').first().isVisible().catch(() => false)) {
+      await press('[data-act="practice-first"]'); await sleep(1500);
+      const r = await page.evaluate(() => { const vis = id => { const e = document.getElementById(id); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; }; return { doc: document.body.dataset.doc, pill: vis('demo-trav-list'), goal: vis('demo-goal') }; });
+      await screen('report page');
+      check(r.doc !== 'wide' || (!r.pill && !r.goal), `a wide report: no Travelers button, no goal card on its dimmed page (${JSON.stringify(r)})`);
+      await closeDrawer(); if (await page.locator('[data-act="drawer-close"]').first().isVisible().catch(() => false)) await closeDrawer();
+      await sleep(600);
+    }
     // the list opens from the button, and a press on a control outside it closes it and works
     await press('#demo-trav-list');
     await sleep(400);

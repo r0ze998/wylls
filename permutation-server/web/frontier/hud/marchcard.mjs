@@ -285,7 +285,10 @@ export function render(FS) {
   // of land the viewer does not see; the hosts that may stand there are not, and the card says so)
   const destKeep = c.dest && !territoryEnabled(FS) ? (k => (k && k.tile === c.dest.tile ? k : null))(keepFor(FS, c.dest.p, c.dest.q)) : null;
   const keepOnly = !!destKeep && sight < 3 && destKeep.holder !== FS.citizen?.faction;
-  const def = c.dest && sight >= 3 ? defendersAt(FS, c.dest) : keepOnly ? { residents: [], garrison: 0, camp: 0, keep: Number(destKeep.troops ?? 0), total: Number(destKeep.troops ?? 0) } : null;
+  // (fix-loop33, loop-play33 BREAK-6: the walletless demo shows every camp's troops on its tent, through the fog (Q-NPC-7).
+  //  The card said "Unknown, out of sight" beside a tent that read 300: it says the tent's own number — demo/src/camphud.mjs `FS.campTents`; no other page has it — and that hosts are not known)
+  const campSeen = c.dest && sight < 3 && FS.campTents?.get ? (t => (t && t.tile === c.dest.tile && t.troops > 0 ? t.troops : 0))(FS.campTents.get(`${c.dest.p},${c.dest.q}`)) : 0;
+  const def = c.dest && sight >= 3 ? defendersAt(FS, c.dest) : keepOnly ? { residents: [], garrison: 0, camp: 0, keep: Number(destKeep.troops ?? 0), total: Number(destKeep.troops ?? 0) } : campSeen > 0 ? { residents: [], garrison: 0, camp: campSeen, keep: 0, total: campSeen } : null;
   // (fix-loop22, LP22-4: once the rules' forecast is there, the word is the forecast's — how often the host stays — and
   //  not the troop ratio's: "290 defending · Even" stood beside "holds the field 8 of 8" for a march that retreated)
   const odds = c.dest && def ? (def.total ? forecastOdds(forecastNow(c)) : null) ?? oddsWord(c.host.troops, def.total) : null;
@@ -406,6 +409,7 @@ export function render(FS) {
         ${def.residents.length || def.garrison || def.camp || def.keep ? html`<ul class="list mc-def">${def.residents.map(r => html`<li>${swatch(r.faction)}${factionName(r.faction)} ${fmtNum(r.troops)}</li>`)}${def.garrison ? html`<li>${L`守備隊 ${fmtNum(def.garrison)}`}</li>` : ''}${def.camp ? html`<li>${L`蛮族 ${fmtNum(def.camp)}`}</li>` : ''}${def.keep ? html`<li>${L`砦の守備兵`} ${fmtNum(def.keep)}</li>` : ''}</ul>` : html`<p class="muted">${L`いまは守り手がいません。`}</p>`}
         <p class="muted">${L`あなた ${fmtNum(c.host.troops)}（${STANCE_TEXT[stance]}）対 守り ${fmtNum(def.total)}。実際の結果は、到着のターンが始まるときにそこにいる守り手と、戦いの運で決まります。`}</p>
         ${renderForecast(fcNow)}`)}
+      ${campSeen > 0 ? html`<p class="muted mc-unseen">${L`野営地の兵は地図のテントのとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
       ${keepOnly ? html`<p class="muted mc-unseen">${L`砦の守備兵は記録のとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
     </div>` : html`<p class="muted mc-unseen">${sight < 2 ? L`未測量の土地です。守り手は、ここからはわかりません。` : sight < 3 ? L`いまは見えていない土地です。守り手は、ここからはわかりません。` : L`行き先のようすを読み込むと、守り手が出ます。`}</p>`}
     ${fold('o-more', L`詳しい設定`, html`
