@@ -1565,6 +1565,9 @@ test('snapshots made by hand (no `kept`: not taken by `snapshot`) are told of a 
   const own = { p: 2, q: 0, tile: 9 }, news = { clashes: new Set(['2,0,47']), fights: new Map([['2,0,47', 2]]) };
   assert.deepEqual(FEED.diffFeed(snap(48, [['4248', m('awaitingSeed', { dest: own })]]), snap(49, [], news)).map(x => [x.id, x.kind]), [['rs:4248@47', 'battle']]);
   assert.deepEqual(FEED.diffFeed(snap(48, []), snap(49, [], news)).map(x => [x.id, x.kind]), [['cl:2,0,47', 'battle']], 'with no march of the viewer\'s into it, it is the province\'s own');
+  // (that check is of the same turn of the same province alone: a record of another turn of it, or of another province of the viewer's, new at that look, is told)
+  const more = { clashes: new Set(['2,0,47', '2,0,46', '5,5,47']), fights: new Map([['2,0,47', 2], ['2,0,46', 1], ['5,5,47', 1]]) };
+  assert.deepEqual(FEED.diffFeed(snap(48, [['4248', m('awaitingSeed', { dest: own })]]), snap(49, [], more)).map(x => x.id), ['rs:4248@47', 'cl:2,0,46', 'cl:5,5,47']);
   // (it is the snapshot that is told OF — the later one — that decides: one made by hand after one taken by `snapshot` is told by the two lists, with that check)
   assert.deepEqual(FEED.diffFeed(FEED.snapshot(state()), snap(49, [], news)).filter(x => /^(r[sq]|cl):/.test(x.id)).map(x => [x.id, x.kind, x.mine]), [['rs:4248@47', 'battle', true]]);
   // not: a march still in the list; one told resolved already; one with no destination or no arrival turn; while its arrival turn has not ended; a look that knows no turn
@@ -1613,6 +1616,26 @@ test('a march that left the list after its arrival turn, on the page — what th
   const still = ticker(page(A, { chronicleRead: R[0], marches: [away('awaitingSeed')] }));
   for (const i of [1, 2, 3]) assert.deepEqual(still(page(A, { chronicleRead: R[i], marches: [], chronicle: [stood] })), [], 'nobody arrived there that turn: no line');
   assert.deepEqual(keptAs(still), ['awaitingSeed', 0], 'kept as it was (what that record counts is known: no engagement)');
+  // …the same three on the page as it really is (the re-check of 2026-11-28 found each of them pinned in one shape only):
+  // a first reading that has brought other records already; the page's list read, under a reading that did not come;
+  // the other world's chronicle held since the look before
+  const older = clash(46, 1, 5, 1);
+  const first2 = ticker(page(A, { chronicleRead: undefined, marches: [away('awaitingSeed')], chronicle: [older] }));
+  assert.deepEqual(first2(page(A, { chronicleRead: undefined, marches: [], chronicle: [older] })), [], 'inside a first reading that holds records');
+  assert.deepEqual(keptAs(first2), ['awaitingSeed', undefined]);
+  const failed2 = ticker(page(A, { chronicleRead: R[0], marches: [away('awaitingSeed')] }));
+  assert.deepEqual(failed2(page(A, { chronicleRead: reading(false), marches: [] })), [], 'the page, its list read, under a reading that did not come');
+  assert.deepEqual(keptAs(failed2), ['awaitingSeed', undefined]);
+  const stale = ticker(page(B, { chronicleRead: R[0], marches: [away('awaitingSeed')] }));
+  assert.deepEqual(stale(page(B, { chronicleRead: R[0], marches: [], chronicle: rec })), [], 'the other world\'s chronicle, held since the look before');
+  assert.deepEqual(keptAs(stale), ['awaitingSeed', undefined]);
+  // …and the record that says nobody arrived: in a province of the viewer's own as well, under any reading, however many turns pass
+  const stoodHome = { record: { name: 'CLASH', p: 2, q: 0, bell: 47, engagements: 0, fates: { held: 0, repelled: 0, broken: 0 } } };
+  const stillHome = ticker(page(A, { chronicleRead: R[0] }));
+  assert.deepEqual(stillHome(page(A, { chronicleRead: R[1], marches: [], chronicle: [stoodHome] })), [], 'the viewer\'s own province');
+  assert.deepEqual(stillHome(page(A, { chronicleRead: reading(false), nowBell: 50, marches: [], chronicle: [stoodHome] })), [], 'a reading that did not come, a turn later');
+  assert.deepEqual(stillHome(page(A, { chronicleRead: undefined, nowBell: 51, marches: [], chronicle: [stoodHome] })), [], 'inside a reading, another turn later');
+  assert.deepEqual(keptAs(stillHome), ['awaitingSeed', 0]);
   // (an arrival nobody fought — the record carries its fate — is told, as ever)
   const arrived = { record: { name: 'CLASH', p: 5, q: 1, bell: 47, engagements: 0, fates: { held: 1, repelled: 0, broken: 0 } } };
   const quiet = ticker(page(A, { chronicleRead: R[0], marches: [away('awaitingSeed')] }));

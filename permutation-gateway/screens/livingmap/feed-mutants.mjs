@@ -28,9 +28,11 @@
 //                                                                                else it does. --rev says something only of revisions after the merge)
 //   (from the worktree's root)
 //
-// A run that has not ended after a minute is stopped and run once more, alone, with three minutes; stopped again, it
-// is said to be STOPPED — no verdict: a rewrite that does not end, or a machine too crowded to say. (Until 2026-11-28
-// a stopped run was counted as caught.)
+// A run that has not ended after a minute — or that ended with no count of its tests — is run once more, alone, with
+// three minutes; without a count again, it is said to be STOPPED — no verdict: a rewrite that does not end, or a
+// machine too crowded to say. (Until 2026-11-28 such a run was counted as caught.) What this does not mend: a test
+// that fails for the machine's sake, not the rewrite's — three of the seven files use timers —, is still counted as
+// caught. Run it on a quiet machine, or with `--pool N` small.
 //
 // Keys: the tests are run under the guard that refuses key operations (screens/codex/no-key-node.mjs), as always.
 import { spawn } from 'node:child_process';
@@ -178,6 +180,14 @@ const MUTANTS = [
   ['a kept expedition settled on chain is not resolved for the page: first seen so, it gets no line (the main line\'s fix-loop24; the merge\'s reader)', "['resolved', 'settled'].includes(m.expedition?.stage)", "['resolved'].includes(m.expedition?.stage)"],
   ['a snapshot made by hand tells the record of the viewer\'s province beside the battle line of a march whose row is gone: two battles of one turn (the main line\'s check, which the merge had dropped; the merge\'s reader)', 'if (!next.kept && out.some(x => x.battle && x.battle.p === p && x.battle.q === q && x.battle.bell === b)) continue;', ''],
   ['a snapshot made by hand tells a march whose row is gone only from the second turn after its arrival turn (the merge\'s reader)', 'bell <= was.bell) continue;', 'bell <= was.bell + 1) continue;'],
+  // (the neighbours of those that the same reader found still passing at the re-check, the same night: pinned since)
+  ['on a page that has read its list, a march gone from the list is told at once as a clash under a reading that did not come (the re-check)', PLAIN, 'const plain = (!read && who === null) || (read?.ok === false && who !== null),'],
+  ['inside a chronicle\'s first reading a march gone from the list is told at once as a clash whenever the page holds any record (the re-check)', PLAIN, 'const plain = (!read && who === null) || (FS.chronicleRead === undefined && who !== null && fights.size > 0),'],
+  ['another world\'s record tells a march gone from the list when that chronicle was held at the look before as well (the re-check)', KEPT_ENG, 'const eng = gone && was.dest && !theirs && worldOf(FS.chronicleWorld) === worldOf(prev.chron) ? fights.get(turnKey(was.dest, was.bell)) : known(null, was.dest, was.bell);'],
+  ['in a province of the viewer\'s own a record that says nobody arrived tells a gone march "arrived" (the re-check)', WORD, '(plain || !still.has(turnKey(was.dest, was.bell)) || own.has(`${was.dest.p},${was.dest.q}`))'],
+  ['under no reading, or one that did not come, a record that says nobody arrived tells a gone march "arrived" (the re-check)', WORD, '(plain || !still.has(turnKey(was.dest, was.bell)) || !read || read.ok === false)'],
+  ['once a gone march has been kept across a change of turn, a record that says nobody arrived tells it "arrived" (the re-check)', WORD, '(plain || !still.has(turnKey(was.dest, was.bell)) || (!!was.host && FS.nowBell > (prev.bell ?? FS.nowBell)))'],
+  ['a snapshot made by hand: the battle line of a march whose row is gone hides the records of every turn of that province (the re-check)', 'x.battle.q === q && x.battle.bell === b)) continue;', 'x.battle.q === q)) continue;'],
   ['a waiting march that leaves the list after its arrival turn is told by the record at once (it goes on by the record alone and is counted out, as the rounds left it)', "was.pipeline !== 'resolved' && !was.wait && Number.isInteger(was.bell)", "was.pipeline !== 'resolved' && Number.isInteger(was.bell)"],
   ['a march whose destination no look has named is forgotten when it leaves the list after its arrival turn: back in the list resolved, it is not news, and never told (found with feed-explore --gone)', "was.pipeline !== 'resolved' && !was.wait && Number.isInteger(was.bell)", "was.pipeline !== 'resolved' && !was.wait && !!was.dest && Number.isInteger(was.bell)"],
   ['a march whose destination no look has named, gone from the list, is said to be resolved in a plain state: never told when its destination is named at last', "plain && was.dest ? { pipeline: 'resolved', told: 'unread' }", "plain ? { pipeline: 'resolved', told: 'unread' }"],
@@ -360,9 +370,13 @@ function run(env, cap = 60000) {
       clearTimeout(timer);
       stopGroup();
       RUNNING.delete(stopGroup);
-      // (`unread`: the rewritten file is no program — it does not parse —, so no test ran against it)
-      resolve({ pass: Number(/^# pass (\d+)/m.exec(out)?.[1] ?? -1), fail: Number(/^# fail (\d+)/m.exec(out)?.[1] ?? -1), cut,
-        failed: [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map(m => m[1]), broken: /feed-mutants: [^\n]*/.exec(out)?.[0] ?? null, unread: /SyntaxError/.test(out) });
+      // (`unread`: the rewritten file is no program — it does not parse —, so no test ran against it. `cut` also when
+      // the run ended by itself with no count of its tests — the runner could not be started, or was ended by a
+      // signal, or crashed —: that says nothing of the rewrite either. Found at the re-check of 2026-11-28: such a
+      // run, `pass` -1, was counted as caught)
+      const pass = Number(/^# pass (\d+)/m.exec(out)?.[1] ?? -1), broken = /feed-mutants: [^\n]*/.exec(out)?.[0] ?? null, unread = /SyntaxError/.test(out);
+      resolve({ pass, fail: Number(/^# fail (\d+)/m.exec(out)?.[1] ?? -1), cut: cut || (pass < 0 && !broken && !unread),
+        failed: [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map(m => m[1]), broken, unread });
     });
   });
 }

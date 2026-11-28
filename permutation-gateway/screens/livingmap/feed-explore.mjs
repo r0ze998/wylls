@@ -77,7 +77,8 @@
 //   again (back) no line of a march or of a province after the page has left its world, until the end — but for
 //         the record read after the return: everything else was on the page, and told, before it left
 //   fresh (back) the record of the viewer's province read after the return is told once, as the province's own
-//   gone  (--gone; not asked in a sequence with a change of world) a march that left the list for good while the
+//   gone  (--gone; in a sequence with a change of world NONE of the rules asked at its end — this one, "one", "kind",
+//         "played" — is asked of such a march: what is owed of it across the change is not modelled) a march that left the list for good while the
 //         snapshot had it neither resolved nor waiting is told by its turn's record alone: exactly one `rs:` line,
 //         at the first look at which the chronicle the page holds has that record — its destination having been
 //         named at some look —, and no line at all when no such look comes (the turn was passed over; the record was
@@ -340,7 +341,7 @@ for (let run = 0; run < RUNS; run++) {
     if (sw && m.world === 0) { if (rs.length > 1 || rq.length > 1) note('one: more than one line of a kind of one march', trace.slice()); continue; }
     if (!m.first || m.first.resolved) { if (m.said.length) note('news: a march that was resolved when the page first saw it is told', trace.slice()); continue; }
     // (--gone, rule "gone": it left the list for good while the snapshot had it neither resolved nor waiting — told
-    // by its turn's record alone. Not asked in a sequence with a change of world)
+    // by its turn's record alone. In a sequence with a change of world no rule of the sequence's end is asked of it)
     if (m.left?.unseen) {
       if (sw) continue;
       const want = m.left.readAt !== null ? 1 : 0;
