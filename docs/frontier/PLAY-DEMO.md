@@ -142,8 +142,10 @@ Three travelers walk the map:
 They walk 3 tiles a turn and rest 2 turns at each stop. A traveler cannot be attacked and never blocks or meets a
 march: "Travelers cannot be attacked and never block a march."
 
-- **The list.** The "Travelers" button at the bottom left lists them all. It says "Travelers · 1 visiting" while one
-  is near you. Press a traveler to open its panel, which has "Talk" and "Trade".
+- **The list.** The "Travelers" button lists them all. It stands on open map only (on a phone just above the card at the
+  bottom, on a wide screen beside the "Playable demo" tag or under the goal card) and is hidden while a card or drawer
+  covers that place (with the goal card open on a small phone, fold the card). It says "Travelers · 1 visiting" while one
+  is near you; the walking marker on the map opens a traveler too. Press a traveler to open its panel, which has "Talk" and "Trade".
 - **Visiting.** A traveler within 1 province of your village is visiting: "Visiting your village — you can trade now."
   One unbroken run of such turns is one visit.
 - **Trade.** Food for ore, in lots of 10 ore, with at most 3 lots a visit (bought and sold together; "Trades left this

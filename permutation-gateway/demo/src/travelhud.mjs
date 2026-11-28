@@ -6,7 +6,9 @@
 //
 //   the markers  a small pack-and-name marker on each traveler's tile, over the map (a ring when it is visiting you);
 //                tap one to open its panel.
-//   the list     a "Travelers" button (bottom left) lists all of them, also those off screen.
+//   the list     a "Travelers" button lists all of them, also those off screen. It stands only on free map (fix-loop33,
+//                `pickSlot`): beside the demo's tag, under the goal card or above the card at the bottom left; with no free place it is hidden.
+//                It lives under the page's HUD, so it can never be on top of a control.
 //   the panel    who it is, where it walks, Talk (the next of its 3 lines; which line is next is saved in the demo's
 //                save, section `travelers`, v 1) and, while it is visiting your village, Trade: buy or sell 10 ore at
 //                this visit's rates, a few lots a visit.
@@ -81,6 +83,21 @@ export function panelModel(rec, id, talk = {}, l = 'en') {
     line: LINES[id][said % LINES[id].length][l], nextLine: (said + 1) % LINES[id].length };
 }
 
+/** Where the Travelers button stands: the first of `slots` ({left, top}) whose w × h box is inside `view` ({w, h}), clear of
+ *  every `taken` box ({l, t, r, b}) by `gap`, and free by `hit` (the browser's own answer there); null = nowhere (hidden).
+ *  Pure (tests read it). fix-loop33, loop-play33 BREAK-1: at a fixed place over the page it lay on the phone's March button. */
+export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 4) {
+  for (const s of slots) {
+    if (!s || !Number.isFinite(s.left) || !Number.isFinite(s.top)) continue;
+    const l = Math.round(s.left), t = Math.round(s.top), r = l + w, b = t + h;
+    if (l < 0 || t < 0 || r > view.w || b > view.h) continue;
+    if (taken.some(x => l < x.r + gap && r > x.l - gap && t < x.b + gap && b > x.t - gap)) continue;
+    if (!hit({ l, t, r, b })) continue;
+    return { left: l, top: t };
+  }
+  return null;
+}
+
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif;background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
@@ -88,9 +105,10 @@ const CSS = `
 .demo-trav.visiting span{background:#c9a24a;color:#1a1408}
 .demo-trav.visiting svg{animation:demo-trav-bob 1.4s ease-in-out infinite}
 @keyframes demo-trav-bob{50%{transform:translateY(-3px)}}
-#demo-trav-list{position:fixed;left:12px;bottom:84px;z-index:40;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#demo-trav-list{position:fixed;left:12px;top:112px;z-index:4;visibility:hidden;white-space:nowrap;touch-action:manipulation;background:rgba(40,28,12,.94);color:#f6e7bf;border:1px solid #c9a24a;border-radius:18px;padding:6px 12px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#demo-trav-list.placed{visibility:visible}
 #demo-trav-list.visiting{background:#c9a24a;color:#1a1408}
-#demo-trav-panel{position:fixed;left:12px;bottom:128px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
+#demo-trav-panel{position:fixed;left:12px;top:150px;z-index:41;width:300px;max-width:calc(100vw - 24px);max-height:60vh;overflow:auto;background:#f6efdc;color:#2a2214;border:2px solid #c9a24a;border-radius:12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.45)}
 #demo-trav-panel header{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(201,162,74,.5);font-weight:700}
 #demo-trav-panel header button{margin-left:auto}
 #demo-trav-panel .dt-body{padding:8px 10px 10px}
@@ -105,7 +123,6 @@ const CSS = `
 #demo-trav-panel .dt-msg.no{color:#81242c}
 #demo-trav-panel ul{list-style:none;margin:0;padding:0}
 #demo-trav-panel li button{width:100%;text-align:left;margin:2px 0;font-weight:600}
-@media (max-width:700px){#demo-trav-list{bottom:96px;left:8px}#demo-trav-panel{left:8px;bottom:136px}}
 `;
 
 function packSvg(visiting) {
@@ -126,7 +143,8 @@ export function startTravelHud(doc = globalThis.document) {
   (doc.getElementById('frontier') ?? doc.body).appendChild(marks);
   const list = doc.createElement('button');
   list.type = 'button'; list.id = 'demo-trav-list'; list.hidden = true; list.dataset.dt = 'list';
-  doc.body.appendChild(list);
+  // (fix-loop33: in the page's <main>, under its HUD — the drawer, the cards, the notices and the tabs are drawn over it)
+  (doc.getElementById('frontier') ?? doc.body).appendChild(list);
   const panel = doc.createElement('section');
   panel.id = 'demo-trav-panel'; panel.hidden = true; panel.setAttribute('aria-label', 'traveler');
   doc.body.appendChild(panel);
@@ -145,6 +163,52 @@ export function startTravelHud(doc = globalThis.document) {
     list.classList.toggle('visiting', n > 0);
     list.dataset.visiting = String(n);
     list.hidden = false;
+  }
+
+  // the button's place: only where the map is free (fix-loop33, loop-play33 BREAK-1)
+  const HUD = '#hud-tl > *,#hud-tl .search-row > *,#feed > *,#rail > *,#panel,.sheet-handle,.hand,.hand-pop,#tabs,.topbar,.dial,.map-tools > *,#minimap > *,#demo-goal,.nchat-toggle,.home-pointer,.banner,.mile-banner,.toasts > *,.toast';
+  const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
+  const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
+  let placedAt = 0;
+  function placeList() {
+    if (list.hidden || Date.now() - placedAt < 200) return;
+    placedAt = Date.now();
+    const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
+    const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
+    const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
+    const under = seen(card) ? { left: edge, top: box(card).b + 8 } : { left: edge, top: 150 };
+    const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
+    // (just above whatever stands at the bottom left: the phone's card or sheet, the desktop's plate, else the tabs)
+    const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
+    const above = { left: edge, top: low - h - 8 };
+    // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
+    const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
+    const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
+    const at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    list.classList.toggle('placed', !!at);
+    if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
+    if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
+      const top = at ? at.top + h + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
+      const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;
+      // (the page's top bar and its dial are drawn over the panel: it never reaches up under them — verify-pr332, its Close was
+      //  covered there. Fits neither under nor above the button — a phone held sideways, or a long talk: on the side with more
+      //  room, shorter, and it scrolls)
+      const ceil = Math.max(8, ...[...doc.querySelectorAll('.topbar,.dial')].filter(seen).map(box).filter(r => r.b < innerHeight / 2 && r.l < xr && r.r > x).map(r => Math.ceil(r.b) + 4));
+      let y, mh = '';
+      if (top + ph <= floor) y = top;
+      else if (at && at.top - ph - 6 >= ceil) y = at.top - ph - 6;
+      else {
+        const below = innerHeight - 8 - top, above = at ? at.top - 6 - ceil : -1;
+        const room = Math.max(120, Math.floor(Math.max(below, above)));
+        mh = `${room}px`; y = above > below ? at.top - 6 - Math.min(ph, room) : top;
+      }
+      y = Math.round(Math.max(ceil, y));
+      if (panel.style.maxHeight !== mh) panel.style.maxHeight = mh;
+      if (panel.style.top !== `${y}px`) panel.style.top = `${y}px`;
+      if (panel.style.left !== `${x}px`) panel.style.left = `${x}px`;
+    }
   }
 
   function renderPanel(force = false) {
@@ -169,7 +233,8 @@ export function startTravelHud(doc = globalThis.document) {
         <div class="dt-acts"><button type="button" data-dt="talk">${esc(t.talk)}</button></div>
         ${trade}${msg?.text ? `<p class="dt-msg${msg.ok ? '' : ' no'}" data-dt-result="${msg.ok ? 'ok' : esc(msg.code)}">${esc(msg.text)}</p>` : ''}${stores}</div>`;
     }
-    if (next !== html || force) { panel.innerHTML = next; html = next; }
+    // (new content = a new height: placed again on the next frame, not up to 200 ms later — a tap in between missed, verify-pr332)
+    if (next !== html || force) { panel.innerHTML = next; html = next; placedAt = 0; }
     panel.hidden = false;
   }
 
@@ -177,16 +242,29 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
     const into = Math.min(0.999, Math.max(0, (last.into ?? 0) + (Date.now() - polledAt) / 1000 / (last.turnSecs || 12)));
-    const out = [];
+    const want = new Map();
     for (const x of last.travelers) {
       const k = x.walking ? into * last.rules.speed : 0, i = Math.min(x.trail.length - 1, Math.floor(k)), j = Math.min(x.trail.length - 1, i + 1), f = k - Math.floor(k);
       const a = tileHex(x.trail[i].p, x.trail[i].q, x.trail[i].tile), b = tileHex(x.trail[j].p, x.trail[j].q, x.trail[j].tile);
       const wa = project(a.q, a.r), wb = project(b.q, b.r), s = map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
-      out.push(`<button type="button" class="demo-trav${x.visiting ? ' visiting' : ''}" data-dt="open" data-id="${esc(x.id)}" data-traveler="${esc(x.id)}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px" aria-label="${esc(x.name[LANG()])}">${packSvg(x.visiting)}<span>${esc(x.name[LANG()].split(/[,、]/)[0].replace(/^.*の/, ''))}</span></button>`);
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(s.y), visiting: !!x.visiting, name: x.name[LANG()] });
     }
-    const next = out.join('');
-    if (marks.innerHTML !== next) marks.innerHTML = next;
+    // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
+    //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)
+    for (const el of [...marks.children]) if (!want.has(el.dataset.id)) el.remove();
+    for (const [id, m] of want) {
+      let el = [...marks.children].find(e => e.dataset.id === id);
+      if (!el) { el = doc.createElement('button'); el.type = 'button'; el.dataset.dt = 'open'; el.dataset.id = id; el.dataset.traveler = id; marks.appendChild(el); }
+      const look = `${m.visiting}|${m.name}`;
+      if (el.dataset.look !== look) {
+        el.dataset.look = look; el.className = `demo-trav${m.visiting ? ' visiting' : ''}`; el.setAttribute('aria-label', m.name);
+        el.innerHTML = `${packSvg(m.visiting)}<span>${esc(m.name.split(/[,、]/)[0].replace(/^.*の/, ''))}</span>`;
+      }
+      const l = `${m.x}px`, t = `${m.y}px`;
+      if (el.style.left !== l) el.style.left = l;
+      if (el.style.top !== t) el.style.top = t;
+    }
   }
 
   async function doTrade(side) {
@@ -212,7 +290,8 @@ export function startTravelHud(doc = globalThis.document) {
 
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dt]');
-    if (!b) return;
+    // (a press anywhere else closes the open panel and still does what it was meant to: the panel never holds a control)
+    if (!b) { if (open && !e.target.closest?.('#demo-trav-panel')) { open = null; msg = null; renderPanel(); } return; }
     e.preventDefault(); e.stopPropagation();
     const what = b.dataset.dt;
     if (what === 'list') { open = open === '*' ? null : '*'; msg = null; }
@@ -220,7 +299,7 @@ export function startTravelHud(doc = globalThis.document) {
     else if (what === 'close') { open = null; msg = null; }
     else if (what === 'talk') return sayNext();
     else if (what === 'trade') return doTrade(b.dataset.side);
-    renderPanel();
+    renderPanel(); placedAt = 0;
   }, true);
 
   async function poll() {
@@ -233,6 +312,6 @@ export function startTravelHud(doc = globalThis.document) {
   }
   setInterval(poll, 700);
   poll();
-  const frame = () => { try { placeMarks(); } catch { /* the map is being rebuilt */ } globalThis.requestAnimationFrame(frame); };
+  const frame = () => { try { placeMarks(); placeList(); } catch { /* the map is being rebuilt */ } globalThis.requestAnimationFrame(frame); };
   globalThis.requestAnimationFrame(frame);
 }

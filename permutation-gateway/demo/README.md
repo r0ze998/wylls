@@ -161,12 +161,13 @@ Three travelers walk the map (`screens/travelers.mjs`, the world option `travele
 - **Talk**: three short lines a traveler (EN + JA) about the demo's own rules. Which line comes next is kept in the
   save's own section `sections.travelers = {v: 1, talk}` (`src/save.mjs`: optional, versioned sections a reader
   ignores when it does not know them; nothing in them is replayed).
-- The page: a marker on each traveler (a ring when it is visiting), a "Travelers" button (bottom left) listing all of
-  them, and a panel (Talk / Trade). GET `/h/demo/travelers` answers the record the panel reads.
+- The page: a marker on each traveler (a ring when it is visiting), a "Travelers" button (on free map only: beside the
+  demo tag, under the goal card or above the bottom-left card; hidden when there is no free place) listing all of them, and a panel (Talk / Trade). GET `/h/demo/travelers` answers the record the panel reads.
 - `node travelers-playtest.mjs [--grid]`: the headless playtest the numbers came from (every ring-2 home, 100 turns ≈ a
   20-minute game). `node smoke-travelers.mjs [--lang ja] [--mobile] [--pre-join]`: the Playwright check at the real
   Pages host name (pre-join: talk only, nothing signed but the load-time preflight; otherwise join, trade to the limit,
-  reload).
+  reload). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
+  lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
 
 ## Build options
 

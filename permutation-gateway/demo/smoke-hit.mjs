@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+// The demo's hit-test (fix-loop33, loop-play33 BREAK-1): no control of the page may lie under one of the demo's own
+// overlays (the Travelers button, the goal card, the markers). Headless Chromium on the REAL Pages host name (dist/ routed
+// in the browser, as smoke-travelers.mjs: no socket, every other request refused and counted).
+//
+//   node smoke-hit.mjs [--lang en,ja] [--view 360x640,390x844,768x1024,1280x800] [--pre-join] [--shots DIR]
+//
+// On each screen — the nation picker (start button), the village card (Build / Train …, its name), the guide pill, the
+// host card (March), the order sheet (cancel), the drawers, a report — the browser's own elementFromPoint at the centre of
+// every visible control, and at points across it, must not answer a demo overlay; the screen's named primary controls
+// must be there and answer themselves; and the Travelers button itself must be pressable on the map screens or hidden.
+import { chromium } from 'playwright-core';
+import { mkdirSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { TYPES } from './serve.mjs';
+
+const { values: opt } = parseArgs({ options: {
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
+  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '360x640,390x844,768x1024,1280x800' }, 'pre-join': { type: 'boolean', default: false }, shots: { type: 'string' }, nation: { type: 'string', default: '2' },
+} });
+const say = (...a) => console.log(...a), sleep = ms => new Promise(r => setTimeout(r, ms));
+const fails = [];
+let TAG = '';
+const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} [${TAG}] ${what}`); if (!ok) fails.push(`[${TAG}] ${what}`); };
+if (opt.shots) mkdirSync(opt.shots, { recursive: true });
+const o = new URL(opt.origin).origin, root = resolve(opt.dir) + sep, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
+const offsite = [];
+const file = async rel => { const full = normalize(join(root, rel)); return full.startsWith(root) && (await stat(full).catch(() => null))?.isFile() ? full : null; };
+const route = async r => {
+  const u = new URL(r.request().url());
+  if (u.origin !== o) { if (!/^(?:data|blob):/.test(u.protocol)) offsite.push(u.href); return r.abort('blockedbyclient'); }
+  let rel = u.pathname.startsWith(pre) ? decodeURIComponent(u.pathname.slice(pre.length)) : null;
+  if (rel !== null && (rel === '' || rel.endsWith('/'))) rel += 'index.html';
+  const full = rel === null ? null : await file(rel);
+  if (full) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
+  return r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
+};
+
+/** In the page: every visible control whose points a demo overlay answers, and what the named ones answer. */
+const probe = named => {
+  const OVER = '#demo-trav-list,#demo-trav-panel,#demo-castles,#demo-camps,#demo-travelers';
+  const name = e => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ''}${e.dataset?.act ? `[${e.dataset.act}]` : ''} "${(e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 28)}"`;
+  const shown = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 && e.getClientRects().length > 0; };
+  // (the part of the control its scrolling ancestors and the window show)
+  const clip = e => { let r = e.getBoundingClientRect(), b = { l: Math.max(0, r.left), t: Math.max(0, r.top), r: Math.min(innerWidth, r.right), b: Math.min(innerHeight, r.bottom) };
+    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (/(auto|scroll|hidden|clip)/.test(s.overflowX + s.overflowY)) { const q = p.getBoundingClientRect(); b = { l: Math.max(b.l, q.left), t: Math.max(b.t, q.top), r: Math.min(b.r, q.right), b: Math.min(b.b, q.bottom) }; } }
+    return b; };
+  const covered = [];
+  let n = 0;
+  for (const e of document.querySelectorAll('button,a[href],input,select,textarea,summary,[role="button"],[data-act],h2,h3')) {
+    if (e.closest(OVER) || !shown(e)) continue;
+    const b = clip(e), w = b.r - b.l, h = b.b - b.t;
+    if (w < 4 || h < 4) continue;
+    n++;
+    for (const [fx, fy, at] of [[.5, .5, 'centre'], [.1, .5, 'left'], [.9, .5, 'right'], [.5, .15, 'top'], [.5, .85, 'bottom'], [.25, .5, 'mid-left'], [.75, .5, 'mid-right']]) {
+      const top = document.elementFromPoint(b.l + w * fx, b.t + h * fy), over = top?.closest?.(OVER);
+      if (over) { covered.push(`${name(e)} ${at} ← #${over.id || over.parentElement?.id}`); break; }
+    }
+  }
+  const primary = named.map(sel => {
+    const e = [...document.querySelectorAll(sel)].find(shown);
+    if (!e) return { sel, ok: false, why: 'not shown' };
+    const b = clip(e), top = document.elementFromPoint((b.l + b.r) / 2, (b.t + b.b) / 2);
+    return { sel, ok: !!top && (top === e || e.contains(top)), why: top ? name(top) : 'nothing' };
+  });
+  const pill = document.getElementById('demo-trav-list');
+  let self = 'hidden';
+  if (pill && shown(pill)) { const r = pill.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); self = top === pill ? 'pressable' : `under ${top ? name(top) : 'nothing'}`; self += ` @${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`; }
+  return { n, covered, primary, self };
+};
+
+const VILLAGE = ['.hand-build', '.hand-train', '.hand-muster', '.hand .hand-acts button:last-child', '.hand [data-act="hand-close"]'], HOST = ['.hand-march', '.hand .hand-acts button:nth-child(2)', '.hand [data-act="hand-close"]'];
+const browser = await chromium.launch({ headless: true });
+for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
+  const [width, height] = view.split('x').map(Number), touch = width < 1000;
+  TAG = `${view} ${lang}`;
+  const context = await browser.newContext({ viewport: { width, height }, ...(touch ? { isMobile: true, hasTouch: true } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  await context.route('**/*', route);
+  // signatures: the load-time Ed25519 test (fixed text) counted apart from every other (smoke.mjs; --pre-join allows only it)
+  await context.addInitScript(() => {
+    const S = globalThis.SubtleCrypto?.prototype; if (!S?.sign) return;
+    const sign = S.sign; globalThis.__smokeSigns = 0; globalThis.__smokePreflight = 0;
+    S.sign = function (...a) { let t = null; try { const d = a[2]; t = new TextDecoder('utf-8', { fatal: true }).decode(d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength)); } catch {} if (t === 'Wylls demo preflight') globalThis.__smokePreflight++; else globalThis.__smokeSigns++; return sign.apply(this, a); };
+  });
+  const page = await context.newPage(), problems = [];
+  page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+  let pillSeen = 0;
+  const screen = async (label, named = [], { pill = null } = {}) => {
+    await sleep(900);   // (the demo's overlays are placed on the next frame / poll; sheets slide in)
+    const r = await page.evaluate(probe, named);
+    if (opt.shots) await page.screenshot({ path: `${opt.shots}/hit-${view}-${lang}-${label.replace(/\W+/g, '-')}.png` });
+    check(r.covered.length === 0, `${label}: no control of ${r.n} under a demo overlay${r.covered.length ? `: ${r.covered.slice(0, 6).join(' | ')}` : ''} (Travelers ${r.self})`);
+    for (const p of r.primary) check(p.ok, `${label}: ${p.sel} answers a tap at its centre${p.ok ? '' : ` (${p.why})`}`);
+    check(!r.self.startsWith('under'), `${label}: the Travelers button is pressable or hidden (${r.self})`);
+    if (r.self.startsWith('pressable')) pillSeen++;
+    if (pill) check(r.self.startsWith('pressable'), `${label}: the Travelers button is there (${r.self})`);
+  };
+  const press = async (sel, ms = 8000) => { const l = page.locator(sel).first(); try { await l.waitFor({ state: 'visible', timeout: ms }); if (touch) await l.tap({ timeout: 3000 }); else await l.click({ timeout: 3000 }); return true; } catch { return false; } };
+  const world = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).summary());
+  const skip = async n => { for (let i = 0; i < n; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(11_000)); await sleep(1300); } };
+  const tab = async t => { const is = await page.evaluate(n => globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.tab === n && document.getElementById('panel')?.dataset.drawer === 'open', t); if (!is) await press(`#tabs [data-tab="${t}"]`); await sleep(400); };
+  const closeDrawer = () => press('[data-act="drawer-close"]', 1000);
+
+  await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
+  await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+  await page.locator('#demo-goal').waitFor({ state: 'attached', timeout: 10_000 });
+  await screen('picker');
+  await press(`[data-act="pick-faction"] >> nth=${opt.nation}`);
+  await screen('picker chosen', ['[data-stable="join-go"]']);
+  if (!opt['pre-join']) {
+    const dump = async () => { if (process.env.HIT_DUMP) say('    acts:', await page.evaluate(() => [...document.querySelectorAll('button,[data-act]')].filter(e => e.getClientRects().length).map(e => `${e.dataset.act ?? ''}|${e.dataset.hand ?? e.dataset.pop ?? ''}|${e.className.split(' ').slice(0, 2).join('.')}`).join('  '))); };
+    await press('[data-stable="join-go"]:not([disabled])');
+    for (let i = 0; i < 160 && !(await world()).me; i++) await sleep(250);
+    check(!!(await world()).me, 'joined');
+    await sleep(2500);
+    await screen('welcome');
+    await closeDrawer();
+    // a traveler at the village makes the button its widest ("Travelers · 2 visiting"): the widest text it can have is put in
+    await page.evaluate(() => { globalThis.__hitWide = setInterval(() => { const b = document.getElementById('demo-trav-list'); const t = document.documentElement.lang === 'en' ? 'Travelers · 3 visiting' : '旅人・3人が来訪中'; if (b && b.textContent !== t) b.textContent = t; }, 50); });
+    await screen('village', VILLAGE, { pill: true });
+    await dump();
+    // the village card's own cards: Build, Train (trains), Form a host (forms), then the host's card
+    await press('.hand-build'); await screen('build card', ['.hand-pop [data-act="build"]']);
+    await press('.hand-train'); await screen('train card', ['.hand-pop [data-act="train"]']);
+    await dump();
+    await press('.hand-pop .pop-presets button:last-child', 2000);
+    await press('.hand-pop [data-act="train"]:not([disabled])');
+    for (let i = 0; i < 30 && !((await world()).me.reserve[0] >= 100); i++) await sleep(300);
+    await sleep(1200);
+    if (!(await page.locator('.hand-pop [data-act="muster"]').count())) await press('.hand-muster');
+    await screen('form card', ['.hand-pop [data-act="muster"]']);
+    await press('.hand-pop .pop-presets button:last-child', 2000);
+    for (let i = 0; i < 4 && !(await world()).me.hosts.length; i++) { await press('.hand-pop [data-act="muster"]:not([disabled])', 4000); await sleep(2500); }
+    const host = (await world()).me.hosts[0];
+    check(!!host, `a host is formed (${host?.troops})`);
+    for (let i = 0; i < 8; i++) { const w = await world(), h = w.me.hosts[0]; if (h && h.state === 1 && h.readyBell < w.turn) break; await skip(1); }
+    if (await page.locator('.hand-pop .pop-x').count()) await press('.hand-pop .pop-x', 1500);
+    if (await page.locator(`.hand [data-act="hand-host"][data-host="${host?.id}"]`).count()) await press(`.hand [data-act="hand-host"][data-host="${host?.id}"]`, 4000);
+    await screen('host card', HOST, { pill: true });
+    await dump();
+    for (let i = 0; i < 4 && !(await page.locator('.hand-pop .pop-x').count()); i++) { await press('.hand-march', 3000); await sleep(1200); }
+    await screen('march card', ['.hand-pop [data-act="hand-pop"]']);
+    if (await page.locator('.hand-pop .pop-x').count()) await press('.hand-pop .pop-x', 1500);
+    // the order sheet, as the guide and the Hosts drawer open it
+    for (let i = 0; i < 4 && !(await page.locator('#mc-title').count()); i++) { await tab('hosts'); await press(`[data-act="compose"][data-host="${host?.id}"]:not([disabled])`, 4000); await page.locator('#mc-title').waitFor({ timeout: 4000 }).catch(() => {}); }
+    await screen('order sheet', ['[data-act="compose-close"]']);
+    await dump();
+    await press('#panel [data-act="dest-quick"]', 4000);
+    await screen('order with a destination', ['[data-act="compose-close"]']);
+    await press('[data-act="compose-close"]');
+    await closeDrawer();
+    if (await page.locator('.hand [data-act="hand-close"]').count()) await press('.hand [data-act="hand-close"]', 2000);
+    await screen('plate and guide', width < 760 ? ['[data-act="ob-go"]'] : [], { pill: true });
+    await dump();
+    for (const t of ['holding', 'hosts', 'marches', 'nation', 'more']) { if (await page.locator(`#tabs [data-tab="${t}"]`).count()) { await tab(t); await screen(`drawer ${t}`); await closeDrawer(); } }
+    await screen('map again', [], { pill: true });
+    // the list opens from the button, and a press on a control outside it closes it and works
+    await press('#demo-trav-list');
+    await sleep(400);
+    check(await page.locator('#demo-trav-panel').isVisible(), 'the Travelers button opens the list');
+    const inView = await page.evaluate(() => { const r = document.getElementById('demo-trav-panel').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
+    check(inView, 'the list is inside the window');
+    if (opt.shots) await page.screenshot({ path: `${opt.shots}/hit-${view}-${lang}-list.png` });
+    await press('#tabs [data-tab="hosts"]'); await sleep(500);
+    check(await page.locator('#demo-trav-panel').isHidden() && await page.evaluate(() => document.getElementById('panel').dataset.drawer === 'open'), 'a press on a tab closes the list and opens the tab');
+    await closeDrawer();
+  }
+  if (opt['pre-join']) { const g = await page.evaluate(() => [globalThis.__smokeSigns, globalThis.__smokePreflight]); check(g[0] === 0 && g[1] <= 1, `nothing signed but the load-time preflight (other ${g[0]}, preflight ${g[1]})`); }
+  check(problems.length === 0, `no console / page errors ${[...new Set(problems)].slice(0, 4).join(' | ')}`);
+  await context.close();
+}
+check(offsite.length === 0, `no request left the host (${offsite.length})`);
+await browser.close();
+say(fails.length ? `\n${fails.length} check(s) failed` : '\nall hit-test checks passed');
+process.exit(fails.length ? 1 : 0);

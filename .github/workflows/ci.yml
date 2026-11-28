@@ -1103,3 +1103,5 @@ jobs:
           # the travelers played through (demo-npc-merchants): join, trade with a visiting traveler to its limit, reload
           node smoke-travelers.mjs --lang en
           node smoke-travelers.mjs --lang ja --mobile
+          # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
+          node smoke-hit.mjs
