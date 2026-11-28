@@ -660,10 +660,13 @@ jobs:
       # playable_territory, verifier-territory: #209's player territory on world 3's
       # .so, VWL re-runs every claim / upkeep settle / decay / conquest, tampers FAIL;
       # verifier_clock_fix, Q-W3VWS-1 (a): VG takes the Clock from the transactions'
-      # effects when the RPC's blockTime is one second above it, never a tolerance;
+      # effects when the RPC's blockTime is up to CLOCK_LAG_MAX = 2 seconds above it (#326,
+      # world 3 tx#13720), never a tolerance;
       # test_gaps_12_clock_narrowing, verify-pr326 M1: on world 3's own record (cut after
-      # tx#1285) an undecided slot's Clocks bind its later transactions; SKIPPED until #326
-      # (fix-verify-clock) is merged). These tests
+      # tx#1285) an undecided slot's Clocks bind its later transactions (#326 merged: no skip);
+      # test_gaps_14_clock_window, verify-pr326 §2: tx#1285 two seconds behind accepted, three
+      # refused; two Clocks with a lag of 2 in one slot, a two-tx slot, one lag-3 slot among
+      # lag 1/2 slots). These tests
       # read recorded archives only: no key is generated, derived or signed
       # (every recorder in these files is #[ignore] and is not run here).
       - name: Verifier playable lane (lints, recorded-fixture tests; key-free)
@@ -675,7 +678,7 @@ jobs:
           cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory::
           # verifier-clock-fix: genesis::ClockRule's slot decision, re-take and final-state survival (pure)
           cargo test --locked -p verify --features playable-lane --lib -- genesis::clock_rule::
-          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing
+          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing --test test_gaps_14_clock_window
 
       # Devnet blocker B3 (owner decision B7): frontier-operator's playable-lane
       # preset S1_DEVNET_WIDE_7D (program version 0x4804) is behind the stack
@@ -1000,6 +1003,21 @@ jobs:
           # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted as smoke.mjs does)
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+      # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
+      # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
+      # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
+      # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
+      # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
+      # The post-join hit-test stays in key-tests (Q-FL33-1, r0ze's).
+      - name: Walletless demo, pre-join hit-test and travelers placement at 8 screen sizes (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: |
+          node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,844x390,1280x800,1920x1080 --pre-join
+          node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
 
   key-tests:
     name: Key-using tests (manual, owner-approved only)
