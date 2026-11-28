@@ -28,6 +28,10 @@
 //                                                                                else it does. --rev says something only of revisions after the merge)
 //   (from the worktree's root)
 //
+// A run that has not ended after a minute is stopped and run once more, alone, with three minutes; stopped again, it
+// is said to be STOPPED — no verdict: a rewrite that does not end, or a machine too crowded to say. (Until 2026-11-28
+// a stopped run was counted as caught.)
+//
 // Keys: the tests are run under the guard that refuses key operations (screens/codex/no-key-node.mjs), as always.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -46,7 +50,8 @@ const SUMMARY = 'if (s && s.engagements != null && Number(s.bell) === arrive) re
 // every language; a march whose row left the list after its arrival turn is kept — `gone` —; a march's line is named
 // by its host and its arrival turn, marchLineId)
 const KEPT_NAME = 'const keptName = ended && !!was?.destName;', IN_LIST = 'if (marches.get(host)?.bell === was.bell) return;', KEEP_IF = "!(was.pipeline === 'resolved' || was.wait || gone)";
-const KEEP_AS = "const stage = !gone ? stageOf(was, null, was.dest, eng) : eng !== undefined ? { pipeline: 'resolved', told: says(eng) } : read || who !== null || !was.dest ? { pipeline: was.pipeline } : { pipeline: 'resolved', told: 'unread' };", RS_ID = "const id = marchLineId('rs', k, m.bell);", RQ_LINE = "id: marchLineId('rq', k, m.bell), kind: 'march', ...at, text:";
+const KEEP_AS = "const stage = !gone ? stageOf(was, null, was.dest, eng) : word ? { pipeline: 'resolved', told: says(eng) } : plain && was.dest ? { pipeline: 'resolved', told: 'unread' } : { pipeline: was.pipeline };", PLAIN = 'const plain = !read && who === null,';
+const WORD = '(plain || !still.has(turnKey(was.dest, was.bell)))', KEPT_ENG = 'const eng = known(null, was.dest, was.bell);', RS_ID = "const id = marchLineId('rs', k, m.bell);", RQ_LINE = "id: marchLineId('rq', k, m.bell), kind: 'march', ...at, text:";
 const NAME_OF = 'const name = d ? named(was.destNames, was.destName) ?? destOf(m) : null;', BY_HAND = 'if (!next.kept) for (const [k, was] of prev.marches) {';
 const NAMES_NOW = 'const nameNow = dest && Number.isInteger(dest.tile) ? destPlace(FS, dest) : null;\n    // (B11 round 2: the same name in every language, kept beside it — a notice made later names the place in each)\n    const namesNow = dest && Number.isInteger(dest.tile) ? inEachLang(() => destPlace(FS, dest)) : null;';
 const MUTANTS = [
@@ -158,14 +163,24 @@ const MUTANTS = [
   ['a march that left the list after its arrival turn is taken as seen resolved, as a march in the list is: counted out after the readings, and told "a clash" with no record (the merge\'s first cut)', KEEP_AS,
     "const stage = stageOf(was, gone ? 'resolved' : null, was.dest, eng);"],
   ['a march that left the list after its arrival turn is told at once on the page too, record or no record (the main line as it stands: "a clash" said of an arrival nobody met, or of a march that never came)', KEEP_AS,
-    "const stage = !gone ? stageOf(was, null, was.dest, eng) : eng !== undefined ? { pipeline: 'resolved', told: says(eng) } : { pipeline: 'resolved', told: 'unread' };"],
+    "const stage = !gone ? stageOf(was, null, was.dest, eng) : word ? { pipeline: 'resolved', told: says(eng) } : was.dest ? { pipeline: 'resolved', told: 'unread' } : { pipeline: was.pipeline };"],
   ['a march that left the list after its arrival turn is never told without its record, in a plain state either (the main line\'s test of its own pages — test-gaps-4, R1 — has it told)', KEEP_AS,
-    "const stage = !gone ? stageOf(was, null, was.dest, eng) : eng !== undefined ? { pipeline: 'resolved', told: says(eng) } : { pipeline: was.pipeline };"],
-  ['a march that left the list after its arrival turn is told as a fight whatever its record says', "eng !== undefined ? { pipeline: 'resolved', told: says(eng) } : read || who", "eng !== undefined ? { pipeline: 'resolved', told: 'fought' } : read || who"],
-  ['a march that left the list after its arrival turn, its record not read, is kept as resolved (never told: nothing is owed of it)', "read || who !== null || !was.dest ? { pipeline: was.pipeline } : { pipeline: 'resolved', told: 'unread' };", "read || who !== null || !was.dest ? { pipeline: 'resolved' } : { pipeline: 'resolved', told: 'unread' };"],
+    "const stage = !gone ? stageOf(was, null, was.dest, eng) : word ? { pipeline: 'resolved', told: says(eng) } : { pipeline: was.pipeline };"],
+  ['a march that left the list after its arrival turn is told as a fight whatever its record says', "word ? { pipeline: 'resolved', told: says(eng) } : plain", "word ? { pipeline: 'resolved', told: 'fought' } : plain"],
+  ['a march that left the list after its arrival turn, its record not read, is kept as resolved (never told: nothing is owed of it)', "told: 'unread' } : { pipeline: was.pipeline };", "told: 'unread' } : { pipeline: 'resolved' };"],
+  // (what the merge's independent reader found passing every test, 2026-11-28: pinned since)
+  ['inside a chronicle\'s first reading, or under another world\'s chronicle, a march gone from the list is told at once as a clash: the mark of the list is not what the page waits by (the merge\'s reader)', PLAIN, 'const plain = !read,'],
+  ['a march gone from the list is told at once as a clash under a reading that did not come (the merge\'s reader)', PLAIN, 'const plain = !(read ? read.ok !== false : who !== null),'],
+  ['a march gone from the list is told by another world\'s record of that province and turn (the merge\'s reader)', KEPT_ENG, 'const eng = gone && was.dest ? fights.get(turnKey(was.dest, was.bell)) : known(null, was.dest, was.bell);'],
+  ['a record that says nobody arrived — a host only stood there — is the word of a gone march\'s arrival on the page: it is told "arrived, nobody fought" (the merge\'s reader)', WORD, 'true'],
+  ['a plain state is not told by the count of a record that says nobody arrived (the main line tells it by the count)', WORD, '!still.has(turnKey(was.dest, was.bell))'],
+  ['a march kept off the list loses the names of its place in every language from its second look off it (the merge\'s reader)', 'destNames: was.destNames ?? null, bell: was.bell', 'destNames: was.host ? null : was.destNames ?? null, bell: was.bell'],
+  ['a kept expedition settled on chain is not resolved for the page: first seen so, it gets no line (the main line\'s fix-loop24; the merge\'s reader)', "['resolved', 'settled'].includes(m.expedition?.stage)", "['resolved'].includes(m.expedition?.stage)"],
+  ['a snapshot made by hand tells the record of the viewer\'s province beside the battle line of a march whose row is gone: two battles of one turn (the main line\'s check, which the merge had dropped; the merge\'s reader)', 'if (!next.kept && out.some(x => x.battle && x.battle.p === p && x.battle.q === q && x.battle.bell === b)) continue;', ''],
+  ['a snapshot made by hand tells a march whose row is gone only from the second turn after its arrival turn (the merge\'s reader)', 'bell <= was.bell) continue;', 'bell <= was.bell + 1) continue;'],
   ['a waiting march that leaves the list after its arrival turn is told by the record at once (it goes on by the record alone and is counted out, as the rounds left it)', "was.pipeline !== 'resolved' && !was.wait && Number.isInteger(was.bell)", "was.pipeline !== 'resolved' && Number.isInteger(was.bell)"],
   ['a march whose destination no look has named is forgotten when it leaves the list after its arrival turn: back in the list resolved, it is not news, and never told (found with feed-explore --gone)', "was.pipeline !== 'resolved' && !was.wait && Number.isInteger(was.bell)", "was.pipeline !== 'resolved' && !was.wait && !!was.dest && Number.isInteger(was.bell)"],
-  ['a march whose destination no look has named, gone from the list, is said to be resolved in a plain state: never told when its destination is named at last', "read || who !== null || !was.dest ? { pipeline: was.pipeline }", "read || who !== null ? { pipeline: was.pipeline }"],
+  ['a march whose destination no look has named, gone from the list, is said to be resolved in a plain state: never told when its destination is named at last', "plain && was.dest ? { pipeline: 'resolved', told: 'unread' }", "plain ? { pipeline: 'resolved', told: 'unread' }"],
   ['a snapshot made by hand (no `kept`) tells nothing of a march whose row is gone (the main line\'s LP22-4 test makes its snapshots so)', BY_HAND, 'if (false) for (const [k, was] of prev.marches) {'],
   ['the page\'s own snapshots are told by the two lists as well: a march whose row is gone is told at once, and again by its own line', BY_HAND, 'for (const [k, was] of prev.marches) {'],
   ['a snapshot taken by `snapshot` from one made by hand is told by the two lists (the march is kept as well)', BY_HAND, 'if (!prev.kept) for (const [k, was] of prev.marches) {'],
@@ -318,7 +333,7 @@ const RUNNING = new Set();
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGALRM', 'SIGQUIT']) process.on(signal, () => { for (const stop of RUNNING) stop(); process.exit(130); });
 process.on('exit', () => { for (const stop of RUNNING) stop(); });
 
-function run(env) {
+function run(env, cap = 60000) {
   return new Promise(resolve => {
     // (the runner starts another process for each test file, and stopping the runner alone left those running. Until
     // 2026-11-23 it was stopped alone: each rewrite that never returned left its two test processes spinning with no
@@ -327,33 +342,45 @@ function run(env) {
     // whole group is stopped — by this tool after a minute and when the run has ended, and by run-group.mjs itself
     // when this tool, whose process id it is given, is gone: what can still be left then is said in that file's head)
     const GUARD = './permutation-gateway/screens/codex/no-key-node.mjs';
-    const child = spawn(process.execPath, ['--import', GUARD, path.join(here, 'run-group.mjs'), '65', String(process.pid), process.execPath, '--import', GUARD, '--import', path.join(here, 'feed-mutants-hook.mjs'), '--test', ...TESTS], { cwd: root, env, detached: true });
+    const child = spawn(process.execPath, ['--import', GUARD, path.join(here, 'run-group.mjs'), String(cap / 1000 + 5), String(process.pid), process.execPath, '--import', GUARD, '--import', path.join(here, 'feed-mutants-hook.mjs'), '--test', ...TESTS], { cwd: root, env, detached: true });
     const stopGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the group has ended */ } };
     RUNNING.add(stopGroup);
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
-    // (a rewrite that never returns — a loop that does not end — is stopped after a minute and counted as CAUGHT
-    // here: its tests do not pass. The newer tool of this folder, unseal-mutants.mjs, calls the same case NO VERDICT:
-    // a run that was stopped says nothing of what the tests hold)
-    const timer = setTimeout(stopGroup, 60000);
+    // (a run that has not ended at the cap — a minute — is stopped: `cut`. Until 2026-11-28 such a run was counted as
+    // CAUGHT — "its tests do not pass" —, which a crowded machine turns into a false word: that night another session's
+    // browser tests took the machine's load to several times its cores, and a run that takes four seconds could not be
+    // told from a rewrite that never returns. A stopped run is no verdict (as unseal-mutants.mjs has it): runAll runs
+    // it once more, alone, with three times the time, and only one stopped twice is said to be STOPPED — a loop that
+    // does not end —, apart from the caught and the missed)
+    let cut = false;
+    const timer = setTimeout(() => { cut = true; stopGroup(); }, cap);
     child.on('close', () => {
       clearTimeout(timer);
       stopGroup();
       RUNNING.delete(stopGroup);
       // (`unread`: the rewritten file is no program — it does not parse —, so no test ran against it)
-      resolve({ pass: Number(/^# pass (\d+)/m.exec(out)?.[1] ?? -1), fail: Number(/^# fail (\d+)/m.exec(out)?.[1] ?? -1),
+      resolve({ pass: Number(/^# pass (\d+)/m.exec(out)?.[1] ?? -1), fail: Number(/^# fail (\d+)/m.exec(out)?.[1] ?? -1), cut,
         failed: [...out.matchAll(/^not ok \d+ - (.*)$/gm)].map(m => m[1]), broken: /feed-mutants: [^\n]*/.exec(out)?.[0] ?? null, unread: /SyntaxError/.test(out) });
     });
   });
 }
 const clean = () => { const env = { ...process.env }; for (const k of ['FEED_MUTANT_FIND', 'FEED_MUTANT_PUT', 'FEED_MUTANT_REV', 'FEED_MUTANT_AT', 'FEED_MUTANT_FILE']) delete env[k]; return env; };
-/** Run `jobs` (functions returning promises) a few at a time, in order. */
-async function pool(jobs, size = Math.max(2, Math.min(8, os.cpus().length - 1))) {
+/** Run `jobs` (functions returning promises) a few at a time, in order (`--pool N`: N at a time — fewer on a crowded machine; each run starts a process a test file). */
+const POOL = args.includes('--pool') ? Math.max(1, Number(args[args.indexOf('--pool') + 1]) || 1) : Math.max(2, Math.min(8, os.cpus().length - 1));
+async function pool(jobs, size = POOL) {
   const out = new Array(jobs.length);
   let next = 0;
   await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) { const i = next++; out[i] = await jobs[i](); } }));
   return out;
+}
+
+/** The runs of `envs`, a few at a time; one that was stopped at the cap is run once more, alone, with three times the time (see `run`). */
+async function runAll(envs) {
+  const got = await pool(envs.map(env => () => run(env)));
+  for (let i = 0; i < got.length; i++) if (got[i].cut) got[i] = await run(envs[i], 180000);
+  return got;
 }
 
 /**
@@ -411,32 +438,36 @@ console.log(`the file as it stands: pass ${base.pass}, fail ${base.fail}`);
 if (!(base.fail === 0 && base.pass > 0)) process.exit(1);
 if (auto) {
   const list = generated();
-  const got = await pool(list.map(x => () => run({ ...clean(), FEED_MUTANT_AT: String(x.at), FEED_MUTANT_PUT: JSON.stringify(x.put) })));
+  const got = await runAll(list.map(x => ({ ...clean(), FEED_MUTANT_AT: String(x.at), FEED_MUTANT_PUT: JSON.stringify(x.put) })));
   let caught = 0, unread = 0;
-  const missed = [], same = [];
+  const missed = [], same = [], stopped = [];
   list.forEach((x, i) => {
     const r = got[i];
     // (a rewrite that is no program — it does not parse — is run against no test: counted apart, neither caught nor missed)
     if (r.unread) unread++;
+    // (stopped at the cap twice, the second time alone with three minutes: a rewrite that does not end. No verdict)
+    else if (r.cut) stopped.push(x);
     else if (r.fail > 0 || r.pass <= 0) caught++;
     else {
       const why = EQUIVALENT.find(([text]) => `${x.put}\n`.includes(text) && !`${x.was}\n`.includes(text));
       if (why) same.push({ ...x, why: why[1] }); else missed.push(x);
     }
   });
-  console.log(`${list.length} small rewrites of ${new Set(list.map(x => x.at)).size} lines: ${unread} are no program (not counted); of the other ${list.length - unread}: ${caught} caught, ${same.length} not caught and judged to change nothing (EQUIVALENT, each with why), ${missed.length} missed`);
+  console.log(`${list.length} small rewrites of ${new Set(list.map(x => x.at)).size} lines: ${unread} are no program (not counted); of the other ${list.length - unread}: ${caught} caught, ${same.length} not caught and judged to change nothing (EQUIVALENT, each with why), ${missed.length} missed${stopped.length ? `, ${stopped.length} stopped twice at the cap (they do not end: no verdict)` : ''}`);
   for (const x of missed) console.log(`\nMISSED  line ${x.at}: ${x.what}\n   was: ${x.was.trim()}\n   put: ${x.put.trim()}`);
+  for (const x of stopped) console.log(`\nSTOPPED line ${x.at}: ${x.what} — stopped at the cap twice (a minute among the others, then three minutes alone)\n   was: ${x.was.trim()}\n   put: ${x.put.trim()}`);
   // (each rewrite that is counted as changing nothing, with the reason it is judged by: to be read against the line. Since 2026-11-28)
   for (const x of same) console.log(`\nSAME    line ${x.at}: ${x.what} — ${x.why}\n   was: ${x.was.trim()}\n   put: ${x.put.trim()}`);
   process.exit(missed.length ? 1 : 0);
 }
-const got = await pool(MUTANTS.map(([, find, put, file]) => () => run({ ...clean(), FEED_MUTANT_FIND: JSON.stringify(find), FEED_MUTANT_PUT: JSON.stringify(put), ...(file ? { FEED_MUTANT_FILE: file } : {}) })));
+const got = await runAll(MUTANTS.map(([, find, put, file]) => ({ ...clean(), FEED_MUTANT_FIND: JSON.stringify(find), FEED_MUTANT_PUT: JSON.stringify(put), ...(file ? { FEED_MUTANT_FILE: file } : {}) })));
 let missed = 0;
 MUTANTS.forEach(([name, , , file], i) => {
-  // (a named rewrite must be a program: one that does not parse is BROKEN, not caught)
-  const r = got[i], verdict = r.broken || r.unread ? 'BROKEN' : r.fail > 0 || r.pass <= 0 ? 'CAUGHT' : 'MISSED';
+  // (a named rewrite must be a program: one that does not parse is BROKEN, not caught; one stopped twice at the cap is
+  // STOPPED — no verdict, and not caught: none of the named rewrites is meant not to end)
+  const r = got[i], verdict = r.broken || r.unread ? 'BROKEN' : r.cut ? 'STOPPED' : r.fail > 0 || r.pass <= 0 ? 'CAUGHT' : 'MISSED';
   if (verdict !== 'CAUGHT') missed++;
-  console.log(`${verdict}  ${i + 1}. ${file ? `[${file}] ` : ''}${name}: pass ${r.pass}, fail ${r.fail}${r.broken ? `  (${r.broken})` : r.unread ? '  (the rewrite does not parse)' : ''}`);
+  console.log(`${verdict}  ${i + 1}. ${file ? `[${file}] ` : ''}${name}: pass ${r.pass}, fail ${r.fail}${r.broken ? `  (${r.broken})` : r.unread ? '  (the rewrite does not parse)' : r.cut ? '  (stopped at the cap twice: no verdict)' : ''}`);
 });
 console.log(missed ? `\n${missed} not caught` : `\nall ${MUTANTS.length} rewrites are caught`);
 process.exit(missed ? 1 : 0);

@@ -78,10 +78,11 @@ const marchPipeline = m => m.facts?.pipeline ?? (['resolved', 'settled'].include
 /**
  * How long one word of a march's arrival waits for the other (see `snapshot`), in readings of the chronicle that
  * came (`FS.chronicleRead`: a new object after every reading, `ok` false when it did not come). A page that reads no
- * chronicle counts nothing, and what waits goes on waiting: a hidden page (controller.mjs, the poll: it runs
- * revealTick alone, which reads the marches again while this device's book holds a march that is neither settled
- * nor failed, and reads nothing otherwise — in local play, where no march is written into the book), and a page
- * whose herald does not answer.
+ * chronicle counts nothing, and what waits goes on waiting: a hidden page whose player has not turned notices on
+ * (controller.mjs, the poll: it runs revealTick alone, which reads the marches again while this device's book holds
+ * a march that is neither settled nor failed, and reads nothing otherwise — in local play, where no march is
+ * written into the book; with notices on — `FS.notifyBackground`, the main line's pt-notify — a hidden page keeps
+ * the full refresh, at the hidden pace), and a page whose herald does not answer.
  */
 export const AWAIT_RECORD_READS = 2;
 /** How many marches that have left the list are remembered, and how many turns of provinces that a line has told of: the oldest are forgotten first. */
@@ -123,10 +124,10 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  * A march (`marches`, by its host): what it has once been seen to be stays so (its seal open, its turn resolved:
  * the herald's per-turn files come and go and a line was told twice), its destination is the one last named for it
  * (a look whose list names none keeps it; one that names the province alone keeps the tile it was named with in
- * that province — a march this device's book has no entry of is listed with no destination before its arrival
- * turn; from then on by the destination of the page's own order, with its tile, when that turn's region record
- * was read and this page holds the order; and by the transit's own, which names no tile, once the transit is
- * gathered: controller.mjs readMarches), and the destination keeps the name it had while its arrival turn had not
+ * that province — a march this device's book has no entry of is listed, from its departure on, by the destination
+ * this page sent it to, with its tile, while this page holds the order (the main line's fix-loop24, BREAK-2:
+ * controller.mjs sentMarchDest); else with no destination until its transit is gathered, and then by the
+ * transit's own, which names no tile: controller.mjs readMarches), and the destination keeps the name it had while its arrival turn had not
  * ended. What is kept is kept from this very march at the look before: a march the snapshot does not remember —
  * the page was loaded anew, or the march left the list neither resolved nor waiting while its arrival turn had not
  * ended — starts with what the list names.
@@ -142,7 +143,7 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  *    there, what happened;
  *  - the chronicle's CLASH record of that province and turn (`fights`), read seconds, or turns, apart: after the
  *    marches in a refresh and, in a season with keeps, with a painting and a comparison in between (controller.mjs
- *    refresh, refreshConquest); not at all by a hidden page; and no longer among the 400 records the page keeps
+ *    refresh, refreshConquest); not at all by a hidden page without notices on; and no longer among the 400 records the page keeps
  *    when it reads on after a long absence on a busy world. Told as each came, an arrival nobody met was a clash
  *    decided and staged as a battle, and a battle was told and replayed twice (the S1 sample world, 2026-11-21).
  * So a march the page has seen before has two words of its arrival: SEEN — its own facts say resolved, at this look
@@ -310,14 +311,23 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   //  once, "a clash", whatever had happened or not). A state with nothing to wait by — neither a reading of its
   //  chronicle nor a mark of its list: a test's plain state — is told at once, as a clash when it knows no record.
   //  One whose destination no look has named is kept as well, as it was: nothing can be told of it yet, and back in
-  //  the list it is a march the page has seen before, told when its turn is resolved — not one seen for the first time)
+  //  the list it is a march the page has seen before, told when its turn is resolved — not one seen for the first time.
+  //  On the page a record that says nobody arrived and nobody fought — `still`, the main line's fix-loop14: a host only
+  //  stood there — is no word of this march's arrival: it is not told "arrived" by it (found by the merge's independent
+  //  reader). This is of the march kept as `gone` only: one in the list, and one kept resolved or waiting, takes such
+  //  a record's count as before — "arrived, nobody fought" —, as the main line does: not mended here.
+  //  What all this does NOT cover: a march the page has once seen resolved — its own facts say so as soon as its
+  //  province's turn is resolved, whether or not the march arrived (clock.mjs pipeline) — waits as every march does,
+  //  in the list or off it, and is counted out after AWAIT_RECORD_READS readings: told "a clash" with no record)
   const kept = new Map();
   const keep = (host, was) => {
     if (marches.get(host)?.bell === was.bell) return;
     const gone = was.pipeline !== 'resolved' && !was.wait && Number.isInteger(was.bell) && Number.isInteger(FS.nowBell) && FS.nowBell > was.bell;
     if (!(was.pipeline === 'resolved' || was.wait || gone)) return;
     const eng = known(null, was.dest, was.bell);
-    const stage = !gone ? stageOf(was, null, was.dest, eng) : eng !== undefined ? { pipeline: 'resolved', told: says(eng) } : read || who !== null || !was.dest ? { pipeline: was.pipeline } : { pipeline: 'resolved', told: 'unread' };
+    // (`plain`: nothing to wait by; `word`: of a `gone` march, the record's count is taken as the word of its arrival)
+    const plain = !read && who === null, word = eng !== undefined && (plain || !still.has(turnKey(was.dest, was.bell)));
+    const stage = !gone ? stageOf(was, null, was.dest, eng) : word ? { pipeline: 'resolved', told: says(eng) } : plain && was.dest ? { pipeline: 'resolved', told: 'unread' } : { pipeline: was.pipeline };
     kept.set(`${host}:${was.bell}`, entry(stage, eng, { host, revealed: was.revealed, settle: was.settle, dest: was.dest, destName: was.destName, destNames: was.destNames ?? null, bell: was.bell, outcome: was.outcome }));
   };
   if (mine) {
@@ -561,6 +571,10 @@ function diffFeedNow(prev, next) {
   for (const [c, held] of clashNews(prev, next, resolutions(prev, next))) {
     if (held) continue;
     const [p, q, b] = c.split(',').map(Number);
+    // (the main line's check, kept for the snapshots made by hand: the battle line of a march whose row is gone — the
+    //  block above — tells of that turn of that province at this look, and its record is not a second line. Of the
+    //  page's own snapshots clashNews has left such a record out already — `made` —, and the check is not asked)
+    if (!next.kept && out.some(x => x.battle && x.battle.p === p && x.battle.q === q && x.battle.bell === b)) continue;
     // (an arrival nobody fought: said as what it was, with no battle to watch; the viewer's own arrival there has its own line)
     // (`quiet`: kept in the list and counted in the turn's summary, not raised as a card over the map: in a province
     // with neighbours it would be raised every turn)

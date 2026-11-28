@@ -38,12 +38,18 @@
 // And, since the merge with the main line (2026-11-28: its fix-loop22, LP22-4, keeps a march whose row left the list
 // after its arrival turn had ended, and the merged module tells it by its turn's record) — only with --gone:
 //   gone    a march may be off the list at any look once its arrival turn has ended by the page's own turn, whatever
-//           the snapshot has of it (neither resolved nor waiting as well), and be back at a later look
+//           the snapshot has of it (neither resolved nor waiting as well), and be back at a later look; and one
+//           march in four, once it is off the list so, stays off it FOR GOOD — the calm looks do not list it either
+//           (the merge's independent reader showed that without this no march the snapshot had neither resolved nor
+//           waiting ever stayed off the list, so the rule the merge is about was never asked: rule "gone" below)
 // Still not drawn: a village that changes within one world; a march that leaves the list neither resolved nor
 // waiting BEFORE its arrival turn has ended (it is forgotten, as ever); records of a province of the viewer's that
 // are no march's, in a world that is not left (but for `back`'s one); a world left and come back to after the other
 // world's chronicle WAS read (its records are then told again, as before the rounds); a march still owed when the
-// page leaves its world.
+// page leaves its world; a march that does NOT arrive (never revealed, broken on its way: what happened is drawn a
+// province and turn, and every march here arrives in it); a record that says nobody arrived (a host only stood
+// there); the rows of kept expeditions; a state with neither a reading nor a mark of its list, and snapshots made
+// by hand (the main line's own tests make those); the list emptied and read again for the same viewer and world.
 //
 // Rules (per march; a march resolved when the page first saw it is not news and must have no line. Of a march of a
 // world that was left — what was owed of it is dropped with the world — "one" asks only that there be no second
@@ -71,6 +77,11 @@
 //   again (back) no line of a march or of a province after the page has left its world, until the end — but for
 //         the record read after the return: everything else was on the page, and told, before it left
 //   fresh (back) the record of the viewer's province read after the return is told once, as the province's own
+//   gone  (--gone; not asked in a sequence with a change of world) a march that left the list for good while the
+//         snapshot had it neither resolved nor waiting is told by its turn's record alone: exactly one `rs:` line,
+//         at the first look at which the chronicle the page holds has that record — its destination having been
+//         named at some look —, and no line at all when no such look comes (the turn was passed over; the record was
+//         no longer kept; the list never named where it went). Never a line that sets right
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs [--runs 40000] [--seed 1] [--off] [--gone] [--no-late] [--no-resend] [--no-lose] [--no-world] [--no-back] [--rev <git revision>]
 //
@@ -112,7 +123,11 @@ const turnOf = m => `${m.dest.p},${m.dest.q},${m.turn}`;
  * and from which looks the herald serves it, is one truth a world, province and turn (drawn after look `base`).
  */
 function march(sc, host, turn, dest, from, world, base) {
-  const m = { host, turn, dest, from, world, forced: true, mayLeave: false, gone: false, first: null, tileSeen: false, both: null, said: [] };
+  // (`forGood`, `left`: --gone — once off the list after its arrival turn it stays off it; `left` is then `{i, unseen,
+  // readAt}`: the look it left at, whether the snapshot had it neither resolved nor waiting then, and the first look
+  // from then on at which the page's chronicle held its turn's record. No number is drawn for it without --gone)
+  const m = { host, turn, dest, from, world, forced: true, mayLeave: false, gone: false, first: null, tileSeen: false, both: null, said: [], forGood: false, left: null };
+  m.forGood = GONE && rnd() < 0.25;
   const key = `${world}|${turnOf(m)}`;
   if (!sc.truth.has(key)) {
     const record = base + 1 + Math.floor(rnd() * 5);
@@ -127,14 +142,21 @@ function march(sc, host, turn, dest, from, world, base) {
 
 /** One look at one march: what the page's list says of it (null: the list does not hold it). */
 function looked(m, i, calm) {
+  if (m.left) return null;
   // (the look a march is first in the list — the page saw it before its turn —: whole and unresolved)
   if (m.forced && i === m.from) return { entry: { host: m.host, arriveBell: m.turn }, dest: m.dest, facts: { pipeline: 'awaitingSeed', slotPresent: true, settleReady: false } };
   const t = m.truth, served = i >= t.file;
   // (--gone: off the list also at a look after its arrival turn has ended by the page's own turn, whatever the
   // snapshot has of it. Without --off and --gone no number is drawn here: the sequences are the ones drawn before)
   const mayGo = (OFF && m.mayLeave) || (GONE && TURN(i) > m.turn);
-  const listed = calm || !mayGo || rnd() < 0.8;
-  if (!listed) { if (GONE && !m.mayLeave) drawn.gone++; return null; }
+  // (a march that stays off the list for good leaves it sooner, and is not listed at the calm looks once it has left)
+  const stays = m.forGood && GONE && TURN(i) > m.turn;
+  const listed = (calm && !stays) || !mayGo || rnd() < (stays ? 0.5 : 0.8);
+  if (!listed) {
+    if (GONE && !m.mayLeave) drawn.gone++;
+    if (stays) { m.left = { i, unseen: !m.mayLeave, readAt: null }; drawn.left++; if (!m.mayLeave) drawn.unseen++; }
+    return null;
+  }
   const facts = calm || rnd() < 0.85, envRead = calm || (!m.blindEnv && rnd() < 0.85);
   const pipeline = served && facts ? 'resolved' : facts ? pick(['awaitingSeed', 'resolving', 'revealing'], [2, 2, 1]) : pick([null, 'resolving'], [1, 1]);
   // (the envelope of the arrival turn: with that turn's summary once the file is served and the turn was resolved
@@ -148,7 +170,7 @@ function looked(m, i, calm) {
 const broken = new Map();
 const note = (rule, trace) => { const had = broken.get(rule); if (!had) broken.set(rule, { n: 1, trace }); else { had.n++; if (trace.length < had.trace.length) had.trace = trace; } };
 let lines = 0, blind = 0, set = 0;
-const drawn = { late: 0, resend: 0, lose: 0, world: 0, back: 0, gone: 0 };
+const drawn = { late: 0, resend: 0, lose: 0, world: 0, back: 0, gone: 0, left: 0, unseen: 0 };
 /** The lines of marches and provinces at one look, as a trace shows them. */
 const shown = out => out.filter(x => /^(rs|rq|cl):/.test(x.id)).map(x => `${x.id}[${x.kind}${x.battle ? (x.again ? ',again' : ',played') : ''}${x.quiet ? ',quiet' : ''}]`).join(' ') || '-';
 
@@ -221,6 +243,9 @@ for (let run = 0; run < RUNS; run++) {
       if (Number.isInteger(x.dest?.tile)) m.tileSeen = true;
       if (m.both === null && x.facts.pipeline === 'resolved' && Number(x.env?.province?.resolveSummary?.bell) === m.turn && !!x.dest) m.both = i;
     }
+    // (--gone, rule "gone": of a march that has left the list for good, the first look from then on at which the
+    // chronicle the page holds — its own world's — has its turn's record, its destination having been named)
+    for (const m of sc.marches) if (m.left && m.left.readAt === null && !empty && m.world === world && cw === world && m.destSeen && chronicle.some(x => x.key === turnOf(m))) m.left.readAt = i;
     // (`hw`: the world the viewer's villages were read for at this look)
     const hw = sw && i >= sw.me ? 1 : 0;
     const FS = { nowBell: 49 + Math.floor(i / 3), chain: { now: () => 0 }, holdings: [hw ? sw.village : VILLAGE], holdingsWorld: WORLDS[hw], incoming: [], marchesRead: empty ? null : { key: KEY, world: WORLDS[world] },
@@ -287,7 +312,7 @@ for (let run = 0; run < RUNS; run++) {
       if (s.read === 'new') R = { ok: true };
       if (s.fresh && bk.fresh && !chronicle.some(x => x.key === bk.fresh.key)) { const [p, q, bell] = bk.fresh.key.split(',').map(Number); chronicle.push({ key: bk.fresh.key, record: { name: 'CLASH', p, q, bell, engagements: bk.fresh.eng } }); }
       // (the first world's marches are in its list again as they ended: resolved)
-      const list = s.list === BACK ? sc.marches.filter(m => m.world === 0 && !m.gone).map(m => looked(m, i, true)) : [];
+      const list = s.list === BACK ? sc.marches.filter(m => m.world === 0 && !m.gone && !m.left).map(m => looked(m, i, true)).filter(Boolean) : [];
       const FS = { nowBell: 49 + Math.floor(i / 3), chain: { now: () => 0 }, holdings: [s.h[0]], holdingsWorld: s.h[1], incoming: [], marchesRead: s.list ? { key: KEY, world: s.list } : null,
         chronicleWorld: s.c, chronicle: [...chronicle], chronicleRead: s.read === 'page' ? undefined : R, marches: list };
       let out;
@@ -314,12 +339,23 @@ for (let run = 0; run < RUNS; run++) {
     // (a march of a world that was left: what was owed of it is dropped with the world)
     if (sw && m.world === 0) { if (rs.length > 1 || rq.length > 1) note('one: more than one line of a kind of one march', trace.slice()); continue; }
     if (!m.first || m.first.resolved) { if (m.said.length) note('news: a march that was resolved when the page first saw it is told', trace.slice()); continue; }
+    // (--gone, rule "gone": it left the list for good while the snapshot had it neither resolved nor waiting — told
+    // by its turn's record alone. Not asked in a sequence with a change of world)
+    if (m.left?.unseen) {
+      if (sw) continue;
+      const want = m.left.readAt !== null ? 1 : 0;
+      if (rs.length !== want) note(`gone: a march that left the list for good, never seen resolved, has ${rs.length} \`rs:\` line(s) — its turn's record was ${want ? 'in the page\'s chronicle' : 'never in the page\'s chronicle'} while it was off the list`, trace.slice());
+      else if (want && rs[0].look !== m.left.readAt) note('gone: the line of a march that left the list for good did not come at the first look that had its record', trace.slice());
+      if (rq.length) note('gone: a line that sets right, of a march told by its record alone', trace.slice());
+      if (rs.length !== 1) continue;
+    }
     if (rs.length !== 1) note(`one: ${rs.length} \`rs:\` lines of one march`, trace.slice());
     if (rq.length > 1) note('one: more than one `rq:` line of one march', trace.slice());
     const last = m.said.at(-1);
     if (!last) continue;
     if (rq.length) set++;
-    if (m.gone && m.truth.lost) continue;
+    // (…nor of one that left the list for good — --gone —, for the same reason)
+    if ((m.gone || m.left) && m.truth.lost) continue;
     if (m.truth.eng === SKIP) { blind++; if (last.kind !== 'battle' || rq.length) note('kind: a turn passed over is not said as a clash (it was, before the rounds)', trace.slice()); }
     else if (m.truth.eng === 0 && last.kind !== 'march') note('kind: nobody fought, and the last word is a clash', trace.slice());
     else if (m.truth.eng > 0 && (last.kind !== 'battle' || rq.length)) note('kind: there was a fight, and the last word is an arrival', trace.slice());
@@ -328,8 +364,11 @@ for (let run = 0; run < RUNS; run++) {
 }
 
 console.log(`hud/feed.mjs ${REV ? `of ${REV}` : 'as it stands'}: ${RUNS} sequences${OFF ? ' (--off: a march may be off the list once it was seen resolved or waits)' : ''}${GONE ? ' (--gone: a march may be off the list once its arrival turn has ended)' : ''}, ${lines} lines, ${set} set right by a second line, ${blind} marches into a turn passed over`);
-// (`gone`: the looks at which a march was off the list that the snapshot had neither resolved nor waiting — with --gone only)
-console.log(`drawn: ${Object.entries(drawn).map(([k, n]) => `${k} ${k === 'gone' ? (GONE ? `${n} looks` : 'off') : DRAW[k] ? n : 'off'}`).join(', ')}`);
+// (with --gone only — `gone`: the looks at which a march was off the list that the snapshot had neither resolved nor
+// waiting; `left`: the marches that left the list for good; `unseen`: those of them the snapshot had neither resolved
+// nor waiting when they left: the ones rule "gone" is asked of)
+const GONE_COUNTS = { gone: n => `${n} looks`, left: n => `${n} marches for good`, unseen: n => `${n} of them never seen resolved` };
+console.log(`drawn: ${Object.entries(drawn).map(([k, n]) => `${k} ${GONE_COUNTS[k] ? (GONE ? GONE_COUNTS[k](n) : 'off') : DRAW[k] ? n : 'off'}`).join(', ')}`);
 if (!broken.size) console.log('no rule broke');
 for (const [rule, b] of broken) { console.log(`\n* ${rule} — ${b.n} sequence(s); the shortest:`); for (const t of b.trace) console.log(`    ${t}`); }
 process.exit(broken.size ? 1 : 0);
