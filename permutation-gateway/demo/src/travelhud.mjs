@@ -191,13 +191,21 @@ export function startTravelHud(doc = globalThis.document) {
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
       const top = at ? at.top + h + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
-      // (fits neither under nor above — a phone held sideways: under the button all the same, shorter, and it scrolls; never
-      //  pushed up under the top bar, where its Close was covered — verify-pr332)
-      const fits = top + ph <= floor || (at && at.top - ph - 6 >= 8);
-      const y = Math.round(Math.max(8, top + ph <= floor || !fits ? top : at.top - ph - 6));
-      const mh = fits ? '' : `${Math.max(120, Math.floor(innerHeight - y - 8))}px`;
+      const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;
+      // (the page's top bar and its dial are drawn over the panel: it never reaches up under them — verify-pr332, its Close was
+      //  covered there. Fits neither under nor above the button — a phone held sideways, or a long talk: on the side with more
+      //  room, shorter, and it scrolls)
+      const ceil = Math.max(8, ...[...doc.querySelectorAll('.topbar,.dial')].filter(seen).map(box).filter(r => r.b < innerHeight / 2 && r.l < xr && r.r > x).map(r => Math.ceil(r.b) + 4));
+      let y, mh = '';
+      if (top + ph <= floor) y = top;
+      else if (at && at.top - ph - 6 >= ceil) y = at.top - ph - 6;
+      else {
+        const below = innerHeight - 8 - top, above = at ? at.top - 6 - ceil : -1;
+        const room = Math.max(120, Math.floor(Math.max(below, above)));
+        mh = `${room}px`; y = above > below ? at.top - 6 - Math.min(ph, room) : top;
+      }
+      y = Math.round(Math.max(ceil, y));
       if (panel.style.maxHeight !== mh) panel.style.maxHeight = mh;
-      const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8)));
       if (panel.style.top !== `${y}px`) panel.style.top = `${y}px`;
       if (panel.style.left !== `${x}px`) panel.style.left = `${x}px`;
     }
