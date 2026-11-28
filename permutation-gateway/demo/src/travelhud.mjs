@@ -242,16 +242,29 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
     const into = Math.min(0.999, Math.max(0, (last.into ?? 0) + (Date.now() - polledAt) / 1000 / (last.turnSecs || 12)));
-    const out = [];
+    const want = new Map();
     for (const x of last.travelers) {
       const k = x.walking ? into * last.rules.speed : 0, i = Math.min(x.trail.length - 1, Math.floor(k)), j = Math.min(x.trail.length - 1, i + 1), f = k - Math.floor(k);
       const a = tileHex(x.trail[i].p, x.trail[i].q, x.trail[i].tile), b = tileHex(x.trail[j].p, x.trail[j].q, x.trail[j].tile);
       const wa = project(a.q, a.r), wb = project(b.q, b.r), s = map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
-      out.push(`<button type="button" class="demo-trav${x.visiting ? ' visiting' : ''}" data-dt="open" data-id="${esc(x.id)}" data-traveler="${esc(x.id)}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px" aria-label="${esc(x.name[LANG()])}">${packSvg(x.visiting)}<span>${esc(x.name[LANG()].split(/[,、]/)[0].replace(/^.*の/, ''))}</span></button>`);
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(s.y), visiting: !!x.visiting, name: x.name[LANG()] });
     }
-    const next = out.join('');
-    if (marks.innerHTML !== next) marks.innerHTML = next;
+    // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
+    //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)
+    for (const el of [...marks.children]) if (!want.has(el.dataset.id)) el.remove();
+    for (const [id, m] of want) {
+      let el = [...marks.children].find(e => e.dataset.id === id);
+      if (!el) { el = doc.createElement('button'); el.type = 'button'; el.dataset.dt = 'open'; el.dataset.id = id; el.dataset.traveler = id; marks.appendChild(el); }
+      const look = `${m.visiting}|${m.name}`;
+      if (el.dataset.look !== look) {
+        el.dataset.look = look; el.className = `demo-trav${m.visiting ? ' visiting' : ''}`; el.setAttribute('aria-label', m.name);
+        el.innerHTML = `${packSvg(m.visiting)}<span>${esc(m.name.split(/[,、]/)[0].replace(/^.*の/, ''))}</span>`;
+      }
+      const l = `${m.x}px`, t = `${m.y}px`;
+      if (el.style.left !== l) el.style.left = l;
+      if (el.style.top !== t) el.style.top = t;
+    }
   }
 
   async function doTrade(side) {

@@ -251,4 +251,7 @@ test('fix-loop33 (loop-play33 BREAK-1): the Travelers button stands only on free
   assert.match(s, /y = Math\.round\(Math\.max\(ceil, y\)\);/);
   assert.doesNotMatch(s, /: floor - ph\)/);
   assert.match(s, /panel\.innerHTML = next; html = next; placedAt = 0;/);
+  // (a walking traveler's marker is one element moved in place, not made anew at every step: a press on it counts)
+  assert.match(s, /if \(el\.style\.left !== l\) el\.style\.left = l;/);
+  assert.doesNotMatch(s, /marks\.innerHTML !== next/);
 });
