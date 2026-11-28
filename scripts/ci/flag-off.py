@@ -103,9 +103,10 @@ def toml_rules(rel, data):
 # Files that may say the Rust feature's name, besides Cargo.toml (parsed above), ci.yml (per job, below) and docs.
 RUST_NAMERS = {
     'permutation-rules/src/frontier/effects.rs', 'permutation-rules/src/frontier/mod.rs',
-    'permutation-rules/tests/frontier_shared.rs', 'workstreams/11-extensions/ext-kernel/tests/kernel_slice.rs',
+    'permutation-rules/tests/frontier_shared.rs',
     'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py',
 }
+RUST_NAMER_DIR = 'workstreams/11-extensions/ext-kernel/tests/'         # the host tests of the feature itself (verify-pr331)
 JS_NAMERS = {'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py', 'scripts/ci/node-key-reviewed.txt'}
 JS_IMPORTERS = {'workstreams/06-creation/proto/app.mjs', 'workstreams/06-creation/proto/e2e-chainlink.mjs'}
 SKIP_TEXT = re.compile(r'\.(md|png|jpe?g|webp|gif|wasm|gz|so|bin|ico|woff2?|mp3|ogg|wav|pdf|lock)$', re.I)
@@ -130,7 +131,7 @@ def static_findings(root=None, files=None, workflows=None):
         if SKIP_TEXT.search(rel) or rel.startswith('docs/') or rel.startswith('.github/workflows/'):
             continue
         src = text(rel, root)
-        if (RUST_FEATURE in src or RUST_FEATURE.replace('-', '_') in src) and rel not in RUST_NAMERS:
+        if (RUST_FEATURE in src or RUST_FEATURE.replace('-', '_') in src) and rel not in RUST_NAMERS and not rel.startswith(RUST_NAMER_DIR):
             bad.append(f'{rel}: names the flag-off feature {RUST_FEATURE}')
         if re.search(r'(^|\s)--all-features(\s|$)', src, re.M) and re.search(r'\.(sh|mjs|js|py|json|ya?ml)$', rel) and rel not in RUST_NAMERS:
             bad.append(f'{rel}: --all-features turns every flag-off feature on')

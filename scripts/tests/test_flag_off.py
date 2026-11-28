@@ -171,7 +171,8 @@ class Poison(Tree):
         code, out = self.run_script('poison', 'rust', 'js', env={'CI': 'true'})
         self.assertEqual(code, 0, out)
         names = sorted(os.listdir(os.path.join(self.d, CHAIN)))
-        self.assertEqual(names, ['catalog.mjs', 'flag.mjs', 'linked.mjs', 'localchain.mjs', 'record.mjs'])
+        # (verify-pr331: at least these; a source a later ⑥ slice adds is poisoned too, without an edit here)
+        self.assertLessEqual({'catalog.mjs', 'flag.mjs', 'linked.mjs', 'localchain.mjs', 'record.mjs'}, set(names))
         for n in names:
             self.assertIn('throw new Error("WYLLS-FLAG-OFF-POISON', self.read(CHAIN + n))
 

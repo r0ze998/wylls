@@ -8,7 +8,7 @@
 //   G  the guide's sixth step is the flag castle: there before the capture, gone while one is held, back when it is lost
 //   C  a camp cleared by holding its tile (the kernel leaves troops in it) reads Victory before AND after the check
 // KEY-FREE, NO SIGNATURE: the keyless viewer; the player's inputs are the world's test instructions (testPlay, order).
-// #327 is merged (d59b761da); the tests would say SKIP only on a tree without it (no ownClashOn in map/keepmount.mjs).
+// #327 is merged (d59b761da); a tree without it (no ownClashOn in map/keepmount.mjs) fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../screens/world.mjs';
@@ -26,7 +26,8 @@ import { factsOf, onboardingState } from '../../permutation-server/web/frontier/
 import { objectiveModel } from '../../permutation-server/web/frontier/screens/onboarding.mjs';
 import * as report from '../../permutation-server/web/frontier/screens/report.mjs';
 
-const skip = typeof keepmount.ownClashOn === 'function' ? false : 'this tree has no #327 (fix-loop32): map/keepmount.mjs exports no ownClashOn';
+// (verify-pr331: #327 is on main, so a tree without it is a failure, not a SKIP that reads green)
+assert.equal(typeof keepmount.ownClashOn, 'function', 'map/keepmount.mjs exports ownClashOn (#327)');
 const TURN = 12, MS = TURN * 1000;
 const PAGE = { stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true, travelers: true, camps: true, goal: true, turn: TURN, delay: 3, landMs: 400 };
 const tick = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r)); };
@@ -156,7 +157,7 @@ async function game({ nation, turns, guardK = 1.25, sight = 'all', every = 5, un
 const games = new Map();
 const played = (key, o) => { if (!games.has(key)) games.set(key, game(o)); return games.get(key); };
 
-test('D every clash of a host attacked where it stands is told once, with the troops the world took, and listed; nothing else is (two real games)', { skip }, async () => {
+test('D every clash of a host attacked where it stands is told once, with the troops the world took, and listed; nothing else is (two real games)', async () => {
   let castles = 0, withdrew = 0, total = 0;
   for (const nation of [3, 4]) {
     const g = await played(`d${nation}`, { nation, turns: 135 }), want = await attacked(g), tag = `nation ${nation}`;
@@ -178,7 +179,7 @@ test('D every clash of a host attacked where it stands is told once, with the tr
   assert.ok(castles >= 20 && withdrew >= 2, `${total} clashes, ${castles} on a flag castle, ${withdrew} where the host did not stay`);
 });
 
-test('D the report each notice opens is the real clash: the check in this browser matches and the player\'s loss is the notice\'s', { skip }, async () => {
+test('D the report each notice opens is the real clash: the check in this browser matches and the player\'s loss is the notice\'s', async () => {
   const g = await played('d3', { nation: 3, turns: 135 }), want = await attacked(g);
   let checked = 0;
   for (const x of g.fs.feed.slice(0, 6)) {
@@ -192,7 +193,7 @@ test('D the report each notice opens is the real clash: the check in this browse
   assert.ok(checked >= 3);
 });
 
-test('G the guide\'s sixth step is the flag castle: there before the capture, gone while one is held, back when it is lost — also where the page no longer reads the province', { skip }, async () => {
+test('G the guide\'s sixth step is the flag castle: there before the capture, gone while one is held, back when it is lost — also where the page no longer reads the province', async () => {
   // the player takes a castle, then does nothing: an AI wave takes it back; the page reads only where it has a host or a village
   const g = await played('g', { nation: 0, turns: 200, sight: 'own', until: log => log.some(x => x.held) && !log.at(-1).held && log.filter(x => !x.held && x.turn > log.find(y => y.held).turn).length >= 12 });
   const first = g.guide.findIndex(x => x.held), lost = g.guide.findIndex((x, i) => i > first && !x.held);
@@ -223,7 +224,7 @@ async function campReport(g, p, q, bell) {
   return { before, after: String(report.render(FS, mine)), v, rows: report.outcomeRows(v.args, v.outcome, mine) };
 }
 
-test('C a camp cleared by holding its tile reads Victory before and after the check, with the camp at 0; a camp that beat the march off never does', { skip }, async () => {
+test('C a camp cleared by holding its tile reads Victory before and after the check, with the camp at 0; a camp that beat the march off never does', async () => {
   const seen = { held: 0, beaten: 0 };
   for (const [nation, troops] of [[2, 500], [1, 500], [4, 500], [2, 200]]) {
     const g = await start(nation), { live } = g, me = () => live.summary().me, [p, q] = me().village;
