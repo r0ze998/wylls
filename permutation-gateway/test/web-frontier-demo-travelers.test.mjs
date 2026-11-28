@@ -227,3 +227,21 @@ test('the page: the panel model, the talk section read back, words EN/JA without
   assert.match(src('../demo/src/travelhud.mjs'), /fetch\('\/gw\/f\/sample\/trade', \{ method: 'POST'/);
   assert.doesNotMatch(src('../demo/src/travelhud.mjs'), /\.relay\(/);
 });
+
+test('fix-loop33 (loop-play33 BREAK-1): the Travelers button stands only on free map, under the page HUD, or is hidden', async () => {
+  const { pickSlot } = await import('../demo/src/travelhud.mjs');
+  const view = { w: 390, h: 844 }, hand = { l: 0, t: 586, r: 390, b: 786 }, tabs = { l: 0, t: 786, r: 390, b: 844 };
+  // the place it had on a phone (left 8, bottom 96) is on the host card's March button: never taken again
+  assert.equal(pickSlot([{ left: 8, top: 718 }], 136, 30, view, [hand, tabs]), null);
+  assert.deepEqual(pickSlot([{ left: 8, top: 718 }, { left: 8, top: 548 }], 136, 30, view, [hand, tabs]), { left: 8, top: 548 });
+  // the gap, the window's edges, a slot that does not exist, and the browser's own answer
+  assert.equal(pickSlot([{ left: 8, top: 553 }], 136, 30, view, [hand]), null, '3 px above the card is too near');
+  assert.deepEqual(pickSlot([{ left: 8, top: 552 }], 136, 30, view, [hand]), { left: 8, top: 552 });
+  for (const s of [{ left: -1, top: 300 }, { left: 300, top: 300 }, { left: 8, top: 820 }, { left: 8, top: -2 }, { left: 8, top: NaN }, null]) assert.equal(pickSlot([s], 136, 30, view, []), null, JSON.stringify(s));
+  assert.deepEqual(pickSlot([{ left: 8, top: 200 }, { left: 8, top: 300 }], 136, 30, view, [], b => b.t !== 200), { left: 8, top: 300 });
+  const s = src('../demo/src/travelhud.mjs');
+  assert.match(s, /\(doc\.getElementById\('frontier'\) \?\? doc\.body\)\.appendChild\(list\);/, 'in <main>, the HUD\'s own stacking context');
+  const z = Number(/#demo-trav-list\{[^}]*z-index:(\d+)/.exec(s)[1]);
+  assert.ok(z < 19, `under the lowest HUD layer of frontier.css (z-index ${z})`);
+  assert.match(s, /#demo-trav-list\{[^}]*visibility:hidden/, 'not shown before it has a place');
+});
