@@ -37,6 +37,7 @@ import { battleScene, BATTLE_SPEEDS, PHASE } from '../people/battle.mjs';
 import { troopsOf } from '../fmarch.mjs';
 import { noticeProvince } from '../hud/place.mjs';
 import { said } from '../hud/words.mjs';
+import { decodeClashOut, fromInputsRequest, outcomeDigest } from '../screens/report.mjs';
 
 const int = Number.isInteger;
 /** The notifications kept (hud/feed.mjs FEED_MAX). */
@@ -109,6 +110,33 @@ export function ownRowAfter(s, { bell, after = null, fighters = null } = {}) {
   if (f && Number.isFinite(Number(f.troops))) return { ...s, after: Math.min(troopsOf(Number(f.troops)), s.before), fate: f.fate ?? s.fate };
   const late = !!after && int(after.resolvedNext) && int(bell) && after.resolvedNext > bell + 1;
   return late && s.after === 0 && s.kind !== 'arrival' ? { ...s, after: null, fate: null } : s;
+}
+
+/**
+ * (fix-loop33, loop-play33 BREAK-3) The fighters' fates of a clash from the record's own bytes, resolved by this page's
+ * kernel (`resolve_from_inputs`, the call of "Verify in this browser"), in the shape of the herald's `decoded.fighters`
+ * — only when the outcome hashes to the record's own outcome digest; null otherwise (no kernel, no bytes, another digest).
+ * The sample world's report names no fighters: a host pushed out of a castle's province, which the page then stops
+ * reading, had a notice without a number, and only after every retry had passed.
+ */
+export function recomputedFighters(kernel, report, bell) {
+  try {
+    const want = report?.outcomeDigest, seedHex = report?.seed;
+    if (!kernel || typeof want !== 'string' || typeof seedHex !== 'string' || !/^[0-9a-f]{64}$/i.test(seedHex) || !report.province_before_b64 || !report.inputs_b64) return null;
+    const seed = Uint8Array.from(seedHex.match(/../g), x => parseInt(x, 16));
+    const r = kernel.call('resolve_from_inputs', fromInputsRequest({ provinceBytes: fromBase64(report.province_before_b64), inputsBytes: fromBase64(report.inputs_b64), bell, seed }));
+    if (!r.ok || r.status !== undefined) return null;
+    const out = decodeClashOut(r.value);
+    if (out.digest !== want.toLowerCase() || outcomeDigest(out.outcome) !== out.digest) return null;
+    return out.outcome.fighters.map(f => ({ id: String(f.id), arrival: !!f.arrival, troops: f.troops, fate: f.fate.kind, engaged: !!f.engaged }));
+  } catch { return null; }
+}
+
+/** Whether the notice of this clash can be written whole without the province after the turn: every own row has its fate in `fighters`, and no keep's defenders (told from that province) are among the foes. */
+export function toldByFates(fs, { p, q, bell, inputs, before, fighters }) {
+  if (!fighters?.length) return false;
+  const scene = battleScene({ p, q, bell, inputs, before, after: null }), part = scene ? ownPart(fs, scene) : null;
+  return !!part && !part.keep && part.me.every(s => fighters.some(f => String(f?.id) === String(s.id) && !!f.arrival === (s.kind === 'arrival') && Number.isFinite(Number(f.troops))));
 }
 
 /**
@@ -204,9 +232,11 @@ export function mountOwnClash({ state = () => FS, enabled = () => true, bus = pa
         const now = state().provinces?.get?.(`${c.p},${c.q}`)?.province ?? null, after = now && now.resolvedNext > c.bell ? now : null;
         // (what was lost is told from the province after the turn: asked again until the page has read it. A clash with
         // arrivals can be told without it in the end: who came is in the record's own inputs)
-        ready = !!after || (tries >= RETRIES && (r.inputs.arrivals ?? []).some(a => a.present === 1 || a.present === true));
-        // (fix-loop31: the herald's fates of the fighters, where its recompute matched the chain's outcome digest)
-        const fighters = r.report?.heraldCheck === 'match' && Array.isArray(r.report?.decoded?.fighters) ? r.report.decoded.fighters : null;
+        // (fix-loop31: the herald's fates of the fighters, where its recompute matched the chain's outcome digest;
+        //  fix-loop33: where the report names none, this page's own recompute of the same record, held to the same digest)
+        const named = r.report?.heraldCheck === 'match' && Array.isArray(r.report?.decoded?.fighters) ? r.report.decoded.fighters : null;
+        const fighters = named?.length ? named : recomputedFighters(state().kernel, r.report, c.bell) ?? named;
+        ready = !!after || toldByFates(state(), { ...c, inputs: r.inputs, before, fighters }) || (tries >= RETRIES && (r.inputs.arrivals ?? []).some(a => a.present === 1 || a.present === true));
         if (ready) item = ownClashItem(state(), { ...c, inputs: r.inputs, before, after, fighters });
       }
     } catch (e) { globalThis.console?.warn?.('frontier own clash:', e); }

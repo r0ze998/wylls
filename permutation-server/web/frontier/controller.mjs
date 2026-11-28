@@ -95,6 +95,7 @@ import { raidOffers, domesticRaidOffers, s1VillageModel, s1PlanOffers, s1TileMod
 import { placeData, raidProvinces, cargoBytes, RAID_CHOICE } from './fplay.mjs';
 import { cachedReach, reachKey, reachableKeeps, provinceInReach } from './fkeepreach.mjs';
 import { campInBounds } from './hud/firstbattle.mjs';
+import { nearestFirst } from './hud/firstbattle.mjs';
 // the local test world's fog of war (map/fog.mjs): the keep lists and the incoming warnings show only what was seen
 import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
 // (fix-lp29-fog-fort, Q-LP29-1 (b): the TEST-ONLY capture demo's prepared fort, once its launcher named it: the lists ask again)
@@ -5146,6 +5147,9 @@ export const ACTIONS = {
     const tips = tipOptions(FS.season);
     FS.compose = { holding:{p:h.p,q:h.q,site:h.site,gen:h.gen}, host: { ...r.entry, id: r.id, troops: r.troops, tile: r.tile, unit: r.unit }, origin: { p: r.p, q: r.q }, stance: 0, retreat: 'never', ratio: null,
       tip: String(tips[0].lamports), quick: quickDestinations({ p: r.p, q: r.q, tile: r.tile }), dest: null, route: null, arriveBell: arrivalWindow(FS.season, nowBell()).min };
+    // (fix-loop33, loop-play33 BREAK-6: nearest first by the road, the unreachable last; it was the provinces' own order)
+    { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
+      c.quick = nearestFirst(from, c.quick, FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked }) : null); }
     // from the map (the inspector) the march is composed on the map; from the Hosts tab, on the Marches tab
     if (d.stay !== 'map') FS.tab = 'marches';
     invalidate('panel', 'tabs', 'map');

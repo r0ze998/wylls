@@ -429,7 +429,9 @@ export function myReports(FS) {
   // (fix-loop22, LP22-4: and the ones whose march rows have left the list — hud/feed.mjs ownClashesFrom)
   for (const c of FS.ownClashes ?? []) add({ p: c.p, q: c.q, bell: c.bell });
   const own = FS.holdings ?? [];
-  for (const c of reportScreen.clashesFrom(FS.chronicle ?? [], 24)) if (own.some(o => o.p === c.p && o.q === c.q)) add(c);
+  // (fix-loop33, loop-play33 BREAK-4: not a clash of the village's province the viewer had no part in, where that is known
+  //  — the walletless demo reads it from the record, demo/src/clashkeep.mjs: other nations' fights were listed as "(you)")
+  for (const c of reportScreen.clashesFrom(FS.chronicle ?? [], 24)) if (own.some(o => o.p === c.p && o.q === c.q) && !FS.clashNotOwn?.has?.(`${c.p},${c.q},${c.bell}`)) add(c);
   return out.slice(0, 12);
 }
 
