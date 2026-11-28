@@ -1448,6 +1448,7 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         .map_err(|e| e.to_string())?;
                 }
             }
+            self.archive.to_close.append(&mut self.beacon.float_caches);
             self.archive
                 .plan(&t, &self.beacon.anchors, &mut self.engine);
             phase(&mut rep, "beacon", 0);

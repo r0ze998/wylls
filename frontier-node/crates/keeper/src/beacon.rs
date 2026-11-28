@@ -133,9 +133,13 @@ pub struct BeaconDuty {
     /// The float scan's bells still to read, `[next, to)`; `None` until the
     /// first anchor scan fixed `to` (the first bell that scan covers).
     pub float_scan: Option<(u32, u32)>,
-    /// Anchor addresses the float scan read, and anchors it found.
+    /// Addresses the float scan read, and anchors it found.
     pub float_read: u64,
     pub float_found: u64,
+    /// Seed caches the float scan found alive behind an archived anchor,
+    /// `(bell, region, nonce, rent_to)`: the archive duty takes and closes
+    /// them.
+    pub float_caches: Vec<(u32, u8, u8, Address)>,
 }
 
 impl BeaconDuty {
@@ -156,6 +160,7 @@ impl BeaconDuty {
             float_scan: None,
             float_read: 0,
             float_found: 0,
+            float_caches: vec![],
         }
     }
 
@@ -195,7 +200,10 @@ impl BeaconDuty {
         // again next tick, and this tick's anchors and seeds still go out.
         let keep = keep_bells(t.clock.archive_after, t.cfg.rescan_bells);
         if t.cfg.has_role("archive") {
-            if let Err(e) = self.float_plan(t, b_now.saturating_sub(keep), port).await {
+            if let Err(e) = self
+                .float_plan(t, b_now.saturating_sub(keep), port, journal)
+                .await
+            {
                 if let Some(j) = journal {
                     let _ = j.alert(t.slot, "float-scan", &format!("read failed, retried: {e}"));
                 }
@@ -358,12 +366,13 @@ impl BeaconDuty {
 
     /// The float scan: the anchors of `[floor, first bell the anchor scan
     /// covered)` that are still on chain, once per process, oldest (due
-    /// first) first. Plans no write.
+    /// first) first, and the caches of those already archived. Plans no write.
     async fn float_plan<P: ChainPort>(
         &mut self,
         t: &Tick<'_>,
         floor: u32,
         port: &P,
+        journal: Option<&Journal>,
     ) -> PortResult<()> {
         let Some((next, to)) = self.float_scan else {
             return Ok(());
@@ -380,11 +389,62 @@ impl BeaconDuty {
             .collect();
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
         let got = port.accounts(&keys, 0).await?;
-        self.float_read += keys.len() as u64;
-        for (&(b, r), acct) in want.iter().zip(got) {
-            if let Some(info) = anchor_info(t, b, r, acct) {
+        let found: Vec<((u32, u8), Option<AnchorInfo>)> = want
+            .iter()
+            .zip(got)
+            .map(|(&(b, r), acct)| ((b, r), anchor_info(t, b, r, acct)))
+            .collect();
+        // No anchor, yet this keeper posted a cache there: the anchor was
+        // archived (a cache needs one, and only the archive closes it). A
+        // batch that landed while no process watched leaves such caches.
+        let gone: BTreeSet<(u32, u8)> = found
+            .iter()
+            .filter(|(_, i)| i.is_none())
+            .map(|(k, _)| *k)
+            .collect();
+        let mut caches: Vec<(u32, u8, u8)> = vec![];
+        for b in gone.iter().map(|k| k.0).collect::<BTreeSet<u32>>() {
+            for k in journal
+                .and_then(|j| j.object_keys_with_prefix(&format!("seed:{b}:")).ok())
+                .unwrap_or_default()
+            {
+                let p: Vec<u32> = k
+                    .split(':')
+                    .skip(2)
+                    .filter_map(|x| x.parse().ok())
+                    .collect();
+                if let [r @ 0..=15, n @ 0..=255] = p[..] {
+                    if gone.contains(&(b, r as u8)) {
+                        caches.push((b, r as u8, n as u8));
+                    }
+                }
+            }
+        }
+        let cache_keys: Vec<Address> = caches
+            .iter()
+            .map(|&(b, r, n)| t.addrs.seed_cache(b, r, n))
+            .collect();
+        let got = if cache_keys.is_empty() {
+            vec![]
+        } else {
+            port.accounts(&cache_keys, 0).await?
+        };
+        for (&(b, r, n), acct) in caches.iter().zip(got) {
+            let Some(c) = acct
+                .filter(|a| a.owner == t.addrs.program)
+                .and_then(|a| SeedCache::decode(&a.data).ok())
+            else {
+                continue;
+            };
+            if c.bell == b && c.region == r && c.nonce == n {
+                self.float_caches.push((b, r, n, c.rent_to));
+            }
+        }
+        self.float_read += (keys.len() + cache_keys.len()) as u64;
+        for (k, info) in found {
+            if let Some(info) = info {
                 self.float_found += 1;
-                self.anchors.entry((b, r)).or_insert(info);
+                self.anchors.entry(k).or_insert(info);
             }
         }
         self.float_scan = Some((end, to));

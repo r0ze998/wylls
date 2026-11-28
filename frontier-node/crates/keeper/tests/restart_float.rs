@@ -232,10 +232,9 @@ async fn late_burst_without_a_restart_is_the_control() {
     );
 }
 
-/// D-fix-keeper-float-scan-3, open: the anchors of a batch that lands while
-/// the keeper is down are gone, so no scan of anchors finds their caches.
+/// The anchors of a batch that lands while the keeper is down are gone, so
+/// no scan of anchors finds their caches: the journal names them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "known gap: caches of a batch that landed unseen are not closed"]
 async fn restart_with_an_archive_in_flight() {
     all_back(
         &scenario(
