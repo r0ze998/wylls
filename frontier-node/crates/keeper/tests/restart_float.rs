@@ -28,6 +28,8 @@ use localnet::InProcess;
 use common::*;
 
 type K = Keeper<InProcess, Gated>;
+/// A set of `(bell, region)`.
+type Bells = BTreeSet<(u32, u8)>;
 
 const MASTER: [u8; 32] = [0x46u8; 32];
 
@@ -63,7 +65,7 @@ async fn run(w: &World, k: &mut K, genesis: i64, to: u32) {
 
 /// `(bell, region)` of the anchors on chain among bells `0..to`, and the
 /// live seed caches among them (any nonce).
-fn live(w: &World, to: u32) -> (BTreeSet<(u32, u8)>, BTreeSet<(u32, u8)>) {
+fn live(w: &World, to: u32) -> (Bells, Bells) {
     let c = w.ip.lock();
     let has = |a: &Address| c.account(a).is_some_and(|x| x.lamports > 0);
     let (mut anchors, mut caches) = (BTreeSet::new(), BTreeSet::new());
