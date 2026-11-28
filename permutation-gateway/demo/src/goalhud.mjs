@@ -259,7 +259,7 @@ export function startGoalHud(doc = globalThis.document) {
     card.classList.toggle('composing', composing && narrow());
     // (fix-loop33: on a small phone the card of the hand — Build, Train, Form — reaches up to the goal card, which lay on its
     //  first buttons: while the two would meet, the goal card is away)
-    const pop = narrow() ? doc.querySelector('.hand-pop') : null, pr = pop?.getClientRects().length ? pop.getBoundingClientRect() : null;
+    const pop = narrow() ? doc.querySelector?.('.hand-pop') ?? null : null, pr = pop?.getClientRects?.().length ? pop.getBoundingClientRect() : null;
     const met = !!pr && pr.height > 0 && pr.top < (parseFloat(getComputedStyle(card).top) || 150) + 56;   // (its own place: it has no box while it is away)
     if (!open) { if (card.style.maxHeight) card.style.maxHeight = ''; card.classList.toggle('dg-off', met); return; }
     const room = Math.floor(panel.getBoundingClientRect().top - card.getBoundingClientRect().top - 6);
