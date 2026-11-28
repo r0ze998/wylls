@@ -100,6 +100,10 @@ enum Restart {
     Never,
     AtBell,
     ArchiveInFlight,
+    /// verify-pr333: the process dies right after the tick that sent
+    /// ArchiveAnchors (still in the mempool): it lands after the new
+    /// process read the anchors and planned batches of its own.
+    ArchiveInMempool,
 }
 
 struct Run {
@@ -108,6 +112,8 @@ struct Run {
     anchors_left: BTreeSet<(u32, u8)>,
     caches_left: BTreeSet<(u32, u8)>,
     failed_after_restart: Vec<String>,
+    /// Archive and close writes pending when the first process died.
+    pending_at_death: usize,
 }
 
 /// `down`: bells the first keeper is not running (posted in one burst
@@ -144,6 +150,25 @@ async fn scenario(
     let (anchors, caches) = live(&w, due_to);
     let due: BTreeSet<_> = anchors.union(&caches).copied().collect();
     let (seq, _) = failed_since(&w, 0).await;
+    if how == Restart::ArchiveInMempool {
+        loop {
+            k.tick().await.unwrap();
+            if k.engine
+                .pending_keys()
+                .iter()
+                .any(|x| x.starts_with("archive:"))
+            {
+                break;
+            }
+            w.step();
+        }
+    }
+    let pending_at_death = k
+        .engine
+        .pending_keys()
+        .iter()
+        .filter(|x| x.starts_with("archive:") || x.starts_with("close-seed:"))
+        .count();
     if how == Restart::ArchiveInFlight {
         // The process dies with ArchiveAnchors sent and not yet seen landing.
         while !k
@@ -182,6 +207,7 @@ async fn scenario(
         anchors_left,
         caches_left,
         failed_after_restart,
+        pending_at_death,
     }
 }
 
@@ -201,6 +227,37 @@ fn all_back(r: &Run) {
         r.failed_after_restart.is_empty(),
         "reading back must not plan a write the program refuses: {:?}",
         r.failed_after_restart
+    );
+}
+
+/// [`Restart::ArchiveInMempool`]: all float back; the new process's
+/// batches that overlap the old one are refused `NoAnchor` once each (at
+/// most two new batches per old one), then the duty re-reads their anchors.
+fn all_back_after_overlap(r: &Run) {
+    assert!(r.due.len() >= 16 * 16, "the scenario holds float");
+    assert!(
+        r.pending_at_death > 0,
+        "the first process died with archives pending"
+    );
+    assert!(
+        r.anchors_left.is_empty(),
+        "{} anchors left",
+        r.anchors_left.len()
+    );
+    assert!(
+        r.caches_left.is_empty(),
+        "{} caches left",
+        r.caches_left.len()
+    );
+    assert!(
+        r.failed_after_restart
+            .iter()
+            .all(|e| e.contains("Custom(8)"))
+            && r.failed_after_restart.len() <= 2 * r.pending_at_death,
+        "{} refused after the restart ({} pending at death): {:?}",
+        r.failed_after_restart.len(),
+        r.pending_at_death,
+        &r.failed_after_restart[..r.failed_after_restart.len().min(3)]
     );
 }
 
@@ -246,6 +303,25 @@ async fn restart_with_an_archive_in_flight() {
             Restart::ArchiveInFlight,
             450,
             150,
+        )
+        .await,
+    );
+}
+
+/// verify-pr333: the batch the dead process sent lands after the new one
+/// planned its own, grouped from other first bells (no adoption). Before
+/// the NoAnchor re-read: 162 anchors + 1,488 caches left and 1,728 refused
+/// ArchiveAnchors (the same bells resent with back-off).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restart_with_an_archive_still_in_the_mempool() {
+    all_back_after_overlap(
+        &scenario(
+            "in-mempool",
+            Some((3, 140)),
+            428,
+            Restart::ArchiveInMempool,
+            470,
+            141,
         )
         .await,
     );
