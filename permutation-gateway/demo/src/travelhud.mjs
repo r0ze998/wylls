@@ -171,7 +171,7 @@ export function startTravelHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list); if (!isMap(top)) return false; } return true; };
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
   let placedAt = 0;
   function placeList() {
     if (list.hidden || Date.now() - placedAt < 200) return;
@@ -191,9 +191,22 @@ export function startTravelHud(doc = globalThis.document) {
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it
-      const top = at ? at.top + h + 6 : 150, ph = panel.offsetHeight, floor = Math.max(120, low - 8);
-      const y = Math.round(Math.max(8, top + ph <= floor ? top : at && at.top - ph - 6 >= 8 ? at.top - ph - 6 : floor - ph));
-      const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8)));
+      const top = at ? at.top + h + 6 : 150, ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.6), floor = Math.max(120, low - 8);
+      const x = Math.round(Math.max(8, Math.min(at ? at.left : edge, innerWidth - panel.offsetWidth - 8))), xr = x + panel.offsetWidth;
+      // (the page's top bar and its dial are drawn over the panel: it never reaches up under them — verify-pr332, its Close was
+      //  covered there. Fits neither under nor above the button — a phone held sideways, or a long talk: on the side with more
+      //  room, shorter, and it scrolls)
+      const ceil = Math.max(8, ...[...doc.querySelectorAll('.topbar,.dial')].filter(seen).map(box).filter(r => r.b < innerHeight / 2 && r.l < xr && r.r > x).map(r => Math.ceil(r.b) + 4));
+      let y, mh = '';
+      if (top + ph <= floor) y = top;
+      else if (at && at.top - ph - 6 >= ceil) y = at.top - ph - 6;
+      else {
+        const below = innerHeight - 8 - top, above = at ? at.top - 6 - ceil : -1;
+        const room = Math.max(120, Math.floor(Math.max(below, above)));
+        mh = `${room}px`; y = above > below ? at.top - 6 - Math.min(ph, room) : top;
+      }
+      y = Math.round(Math.max(ceil, y));
+      if (panel.style.maxHeight !== mh) panel.style.maxHeight = mh;
       if (panel.style.top !== `${y}px`) panel.style.top = `${y}px`;
       if (panel.style.left !== `${x}px`) panel.style.left = `${x}px`;
     }
@@ -221,7 +234,8 @@ export function startTravelHud(doc = globalThis.document) {
         <div class="dt-acts"><button type="button" data-dt="talk">${esc(t.talk)}</button></div>
         ${trade}${msg?.text ? `<p class="dt-msg${msg.ok ? '' : ' no'}" data-dt-result="${msg.ok ? 'ok' : esc(msg.code)}">${esc(msg.text)}</p>` : ''}${stores}</div>`;
     }
-    if (next !== html || force) { panel.innerHTML = next; html = next; }
+    // (new content = a new height: placed again on the next frame, not up to 200 ms later — a tap in between missed, verify-pr332)
+    if (next !== html || force) { panel.innerHTML = next; html = next; placedAt = 0; }
     panel.hidden = false;
   }
 
@@ -229,16 +243,29 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
     const into = Math.min(0.999, Math.max(0, (last.into ?? 0) + (Date.now() - polledAt) / 1000 / (last.turnSecs || 12)));
-    const out = [];
+    const want = new Map();
     for (const x of last.travelers) {
       const k = x.walking ? into * last.rules.speed : 0, i = Math.min(x.trail.length - 1, Math.floor(k)), j = Math.min(x.trail.length - 1, i + 1), f = k - Math.floor(k);
       const a = tileHex(x.trail[i].p, x.trail[i].q, x.trail[i].tile), b = tileHex(x.trail[j].p, x.trail[j].q, x.trail[j].tile);
       const wa = project(a.q, a.r), wb = project(b.q, b.r), s = map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
-      out.push(`<button type="button" class="demo-trav${x.visiting ? ' visiting' : ''}" data-dt="open" data-id="${esc(x.id)}" data-traveler="${esc(x.id)}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px" aria-label="${esc(x.name[LANG()])}">${packSvg(x.visiting)}<span>${esc(x.name[LANG()].split(/[,、]/)[0].replace(/^.*の/, ''))}</span></button>`);
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(s.y), visiting: !!x.visiting, name: x.name[LANG()] });
     }
-    const next = out.join('');
-    if (marks.innerHTML !== next) marks.innerHTML = next;
+    // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
+    //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)
+    for (const el of [...marks.children]) if (!want.has(el.dataset.id)) el.remove();
+    for (const [id, m] of want) {
+      let el = [...marks.children].find(e => e.dataset.id === id);
+      if (!el) { el = doc.createElement('button'); el.type = 'button'; el.dataset.dt = 'open'; el.dataset.id = id; el.dataset.traveler = id; marks.appendChild(el); }
+      const look = `${m.visiting}|${m.name}`;
+      if (el.dataset.look !== look) {
+        el.dataset.look = look; el.className = `demo-trav${m.visiting ? ' visiting' : ''}`; el.setAttribute('aria-label', m.name);
+        el.innerHTML = `${packSvg(m.visiting)}<span>${esc(m.name.split(/[,、]/)[0].replace(/^.*の/, ''))}</span>`;
+      }
+      const l = `${m.x}px`, t = `${m.y}px`;
+      if (el.style.left !== l) el.style.left = l;
+      if (el.style.top !== t) el.style.top = t;
+    }
   }
 
   async function doTrade(side) {
