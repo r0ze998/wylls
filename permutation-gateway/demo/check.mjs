@@ -7,11 +7,13 @@
 // - every game page loads the esbuild page bundle (app.bundle.mjs), not the ~340 module files of app.mjs
 // - the size stays small enough for a cold load from a static host: the page bundle's eager part (the entry and the
 //   chunks it imports statically) plus the world bundle stay under a budget
+// - (demo-ogp) with --site-url (the Pages build): every page a link can land on carries the Open Graph + X card tags in
+//   its static HTML, with absolute https URLs under that site, and og:image names the 1200×630 PNG in the bundle
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' } } });
+const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' } } });
 const D = opt.dir;
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
@@ -80,6 +82,38 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
     } catch (e) { ok = false; why = `the bundled config() did not run: ${e.message}`; }
   }
   check(ok, `the page bundle offers the Dev Wallet on any host (#307): ${why}`);
+}
+// (demo-ogp) link previews: crawlers run no script, so the tags must be in each page's static HTML, with absolute URLs.
+{
+  const SITE = opt['site-url'];
+  const png = await readFile(join(D, 'og-image.png')).catch(() => null);
+  const dims = png && png.length > 24 && png.subarray(1, 4).toString() === 'PNG' && png.subarray(12, 16).toString() === 'IHDR' ? [png.readUInt32BE(16), png.readUInt32BE(20)] : null;
+  check(!!dims && dims[0] === 1200 && dims[1] === 630 && png.length < 512_000, `og-image.png is a 1200×630 PNG under 500 KB (${dims ? dims.join('×') : 'no PNG'}, ${png ? (png.length / 1024).toFixed(0) : 0} KiB)`);
+  const meta = (s, key) => [...s.matchAll(/<meta (?:property|name)="([\w:]+)" content="([^"]*)">/g)].filter(m => m[1] === key).map(m => m[2].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&'));
+  if (!SITE) check(!index.includes('og:image'), 'no link-preview tags without --site-url (they need the absolute site URL)');
+  else {
+    let u = null; try { u = new URL(SITE); } catch {}
+    check(!!u && u.protocol === 'https:' && SITE.endsWith('/'), `--site-url ${SITE} is an https:// URL ending with "/"`);
+    // the base path is used the same way everywhere: the 404 page sends missing paths to the site's own path
+    if (notFound !== null) check(notFound.includes(`url=${u?.pathname}"`), `404.html and the link previews use the same base path ${u?.pathname}`);
+    const REQUIRED = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type', 'og:image:width', 'og:image:height', 'twitter:card', 'twitter:site', 'twitter:image', 'description'];
+    // every top-level page (index.html, 404.html, spectate.html copied from web/, …) and each page under frontier/ (verify-pr338)
+    const html = [...(await readdir(D)).filter(f => f.endsWith('.html')), ...pages.map(f => `frontier/${f}`)];
+    for (const f of html) {
+      const s = await readFile(join(D, f), 'utf8');
+      const head = s.slice(0, s.indexOf('</head>'));
+      const one = k => { const v = meta(head, k); return v.length === 1 ? v[0] : null; };
+      const missing = REQUIRED.filter(k => one(k) === null);
+      const img = one('og:image'), tw = one('twitter:image');
+      const imgPath = img?.startsWith(SITE) ? img.slice(SITE.length).replace(/[?#].*$/, '') : null;
+      const ok = missing.length === 0 && one('og:url') === SITE && one('og:type') === 'website' && one('twitter:card') === 'summary_large_image' && one('twitter:site') === '@wyllsOS'
+        && one('og:image:width') === '1200' && one('og:image:height') === '630' && img === tw && imgPath === 'og-image.png'
+        && one('og:title').length <= 60 && one('og:description').length <= 160
+        && !REQUIRED.some(k => /season/i.test(one(k) ?? ''));
+      check(ok, `${f} has the link-preview tags in its static <head> (og:url ${one('og:url')}, og:image ${img}${missing.length ? `; missing or doubled: ${missing.join(' ')}` : ''})`);
+      if (imgPath) check(await stat(join(D, imgPath)).then(x => x.isFile(), () => false), `${f}: og:image resolves to ${imgPath} in the bundle`);
+    }
+  }
 }
 const world = await readFile(join(D, 'frontier', 'demo-world.js'), 'utf8');
 const worldBytes = (await stat(join(D, 'frontier', 'demo-world.js'))).size;

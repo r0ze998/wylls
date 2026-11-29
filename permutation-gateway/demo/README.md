@@ -116,6 +116,19 @@ on every push to `main` that touches the demo's sources (and by hand: Actions �
 Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository variable
 `DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link.
 
+**Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
+path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
+`frontier/*.html` — carries the
+Open Graph and X card tags (`og:title`, `og:description`, `og:url` = the site, `og:image`, `og:type` website,
+`twitter:card` summary_large_image, `twitter:site` @wyllsOS) in its static `<head>`: crawlers run no script. The
+picture is `og-image.png` (1200×630, a real screenshot of this demo; `dist/og-image.png`, its URL carries `?v=` + a
+hash of the file so a new picture is fetched again). To make a new one: build as Pages does, then
+`node og-capture.mjs --dir dist-pages --out <dir>` (headless Chromium at 1200×630, English: the picker, the village,
+the map with and without the panels, and farther out) and copy the chosen PNG over `og-image.png` (keep it < 500 KB:
+a 256-colour palette PNG is ≈ 300 KB). The copy is `OG` in `build.mjs`. `node check.mjs --site-url …` checks every
+tag, the absolute URLs, the base path and the image; without `--site-url` the build has no such tags (and check.mjs
+requires that).
+
 Try the Pages layout locally: `node build.mjs --base /wylls/ && node serve.mjs --port 41850 --prefix /wylls/` →
 http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404.html`, as Pages does).
 
