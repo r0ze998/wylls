@@ -63,9 +63,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest).
   - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle that you do not
-    hold (your own nation's castle too, while a rival holds it); one press opens the march order with that castle as its destination. Pressing a tile on the
-    map still works.
-- **The end.** A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
+    hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
+    host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
+    and the order then says the arrival turn. Pressing a tile on the map still works.
+- **The end.** Once your nation holds all the castles the goal asks for long enough, the goal card says "All 3 held
+  long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the turn is
+  resolved, about 3 turns later). A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
   the map.
 
