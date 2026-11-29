@@ -90,6 +90,11 @@ pub enum EffectError {
     EscrowInsufficient,
     TimeReversed,
     Overflow,
+    /// The caller's Holding breaks the kernel's own invariants
+    /// (`Holding::check_consistent`): no holding the program writes does.
+    /// Refused before anything settles it (verify-pr363 F4: such a holding
+    /// could make `Holding::settle` loop).
+    BadHolding,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -556,6 +561,9 @@ pub fn run(
     if inst.fields.len() != body.fields.len() {
         return Err(EffectError::StateShape);
     }
+    holding
+        .check_consistent()
+        .map_err(|_| EffectError::BadHolding)?;
     let before = holding.stock_at(now_ts);
     let mut st = inst.clone();
     let mut h = holding.clone();
@@ -854,6 +862,44 @@ mod tests {
 
     fn wood(h: &Holding, t: i64) -> Milli {
         h.stock_at(t)[W as usize]
+    }
+
+    /// verify-pr363 F4: a Holding outside the kernel's invariants (here one
+    /// milli of dormant arms production and ore upkeep, the shape that made
+    /// `Holding::settle` loop) is refused before anything settles it, and
+    /// the replay of a history that starts from one fails.
+    #[test]
+    fn an_inconsistent_holding_is_refused() {
+        use crate::frontier::arms::ARMS;
+        use crate::frontier::holding::DORMANT_AFTER;
+        let body = timed_lock();
+        let i0 = Instance::fresh(&body);
+        let mut h = holding_with_wood(30_000);
+        h.credit(T0, Resource::Ore, 10_000).unwrap();
+        h.production[ARMS as usize] = 1;
+        h.upkeep[Resource::Ore as usize] = 5_000;
+        let t = T0 + DORMANT_AFTER + 3_600;
+        assert_eq!(
+            run(&body, 0, &[10_000, 6], t, &i0, &h),
+            Err(EffectError::BadHolding)
+        );
+        let mut neg = holding_with_wood(30_000);
+        neg.production[Resource::Gold as usize] = -1;
+        assert_eq!(
+            run(&body, 0, &[10_000, 6], T0 + 60, &i0, &neg),
+            Err(EffectError::BadHolding)
+        );
+        // the same call on a consistent holding runs; its step replayed
+        // from the broken holding fails
+        let good = holding_with_wood(30_000);
+        let o = run(&body, 0, &[10_000, 6], T0 + 60, &i0, &good).unwrap();
+        let bytes = body.encode();
+        let id = id_of(&bytes);
+        let step = Step::of(i0.head, 0, &[10_000, 6], T0 + 60, i0.seq, &o, &id);
+        assert!(matches!(
+            replay(Some(&bytes), &id, (&i0, &neg), &[step], None),
+            Verdict::Fail(0, FailCode::RulesRefuse)
+        ));
     }
 
     /// End to end: bytes → decode → lock → early release refused → release
