@@ -159,6 +159,10 @@ pub struct Cq {
     /// ② rights (feature `rights-records`): the Grants (`/h/grants`, [`crate::grants`]).
     #[cfg(feature = "rights-records")]
     pub grants: crate::grants::Grants,
+    /// ⑥ creation (feature `creation-records`): the publication index and the manifest store
+    /// (`/h/creation*`, [`crate::creation`]; memory only, not checkpointed).
+    #[cfg(feature = "creation-records")]
+    pub creation: crate::creation::Creation,
     /// The S1 feeds were written once for an S1 season, records or not
     /// (not checkpointed: a restart writes the same files again).
     pub s1_seeded: bool,
@@ -427,6 +431,12 @@ impl Cq {
 /// The record-loop hook: `true` when `body` is an MC record (kinds 80–89)
 /// and was folded here; `false` sends it down M1's path unchanged.
 pub fn on_record(f: &mut Fold, tx: &TxRecord, body: &[u8]) -> bool {
+    // ⑥ (feature `creation-records`): kinds 120/121 are indexed, never M1's or MC's.
+    #[cfg(feature = "creation-records")]
+    if crate::creation::is_creation(body) {
+        f.cq.creation.fold(tx.slot, &tx.signature.to_string(), body);
+        return true;
+    }
     let Ok(r) = v2log::decode(body) else {
         // An undecodable body of an MC kind is counted here, not as M1's.
         if body.len() >= 2
