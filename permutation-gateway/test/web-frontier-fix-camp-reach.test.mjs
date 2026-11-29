@@ -166,7 +166,9 @@ test('every caller of campChoice passes the march card\'s route question; the fo
   assert.match(cg, /campChoice\(FS, fr, \{ seen: \(p, q, tl\) => viewTile\(p, q, tl, 2\), own: ownProvinceOf\(FS\), rough: \(p, q, tl\) => roughAt\(FS, p, q, tl\), reach: camp => campReach\(FS, fr, camp\) \}\)/);
   assert.match(gd, /campChoice\(FS, host, \{ seen: \(p, q, t\) => viewTile\(p, q, t, 2\), own: ownProvinceOf\(FS\), rough: \(p, q, t\) => roughAt\(FS, p, q, t\), reach: camp => campReach\(FS, host, camp\) \}\)/);
   const lines = [...cg.split('\n'), ...gd.split('\n')].filter(l => /campChoice\(FS/.test(l));
-  assert.equal(lines.length, 3);
+  // (demo-design-batch, Q-LP33-3: hud/guide.mjs guideTroops sizes the guide's train / form defaults on the same camp)
+  assert.match(gd, /campChoice\(FS, host, \{ seen: \(p, q, t\) => viewTile\(p, q, t, 2\), own: ownProvinceOf\(FS\), rough: \(p, q, t\) => roughAt\(FS, p, q, t\), reach: camp => campReach\(FS, host, camp\) \}\); \} catch \{ c = null; \}/);
+  assert.equal(lines.length, 4);
   for (const l of lines) assert.match(l, /reach: camp => campReach\(FS, /, 'every call carries reach');
   // the march card's planner, the same call as controller.mjs's draft route
   assert.match(cg, /export function campReach\(FS, r, camp\)[\s\S]{0,1200}planRoute\(FS\.kernel, \{ from: \{ p: r\.p, q: r\.q, tile: r\.tile \}/);

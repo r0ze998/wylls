@@ -251,7 +251,12 @@ compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `D
   terrain), above the camps from the guide's castle step on (`onboarding.mjs castleDestinations` / `castlesFirst`, Q-LP33-2). The castle, camp and traveler markers live in the page's
   `<main>`, under the drawers. EN and JA; never "season".
 - **Save**: nothing new is saved — the castles, holders and timers come back with the replayed world (#308).
-- `node goal-playtest.mjs [--strategy active,human,idle,turtle] [--set holdBells=15,...]`: headless games in Node
+- `node goal-tune.mjs [--strategies normal,slow,careful,thin,idle,active] [--seeds 1,2,3,4] [--set guardTroops=150,...]
+  [--world page|bare] [--camp guide|skip]`: the tuning table (demo-design-batch): 6 nations × the seeds a style, wins /
+  losses / no result within --turns, median minutes. `--world page` (its default) plays the page's own world, camps and
+  travelers on, the human-paced players marching first on the nearest camp as the guide points them (`--camp skip`:
+  straight to the castles).
+- `node goal-playtest.mjs [--strategy active,human,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
 - `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:

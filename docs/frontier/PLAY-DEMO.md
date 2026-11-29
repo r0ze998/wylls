@@ -101,6 +101,11 @@ The guide is in the side drawer as "Guide n/6: …" (n counts the steps already 
 2. **"First build"**: "On the Village tab, build a Farm and a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
+
+   The guide's button opens the train and form cards set to enough troops to beat the nearest bandit camp even at the
+   worst roll, rounded up to a hundred and never under 200 (owner r0ze 2026-11-29, Q-LP33-3): 300 for every nation on
+   today's map, where each village's own province has a 300-defender camp. The cards still cap it at what your stores
+   pay for and what your reserve holds. (Before: 200, which lost to that camp.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
    flag castle ("March here" on the goal card, top left). Once you take a castle, its hold toward victory starts
    counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
@@ -138,8 +143,9 @@ the fog.
   defenders). It comes back only once nobody stands on the tile and no march is heading there, so a host left on the
   tile keeps it away. The report says "From turn N, once nobody stands on its tile, the camp comes back stronger."
 - **Is a camp worth it?** A camp is not on the way to the goal. Its loot is small next to a castle race: the castles'
-  guards are 110 troops, and a camp costs the same 74 stamina as any march. loop-play32 found this, and owner question
-  Q-LP32-1 is open. These are today's numbers; they may change.
+  guards are 110 troops, and a camp costs the same 74 stamina as any march. loop-play32 found this. r0ze chose (a),
+  stronger castle guards, "tuned by playtest" (Q-LP32-1); the playtests found no guard that keeps the game's length and
+  win rates (reports/demo-design-batch.md), and r0ze chose to keep them at 110 (Q-DDB-1 = a1, 2026-11-29 16:33).
 
 ## 5. Your land
 
@@ -230,7 +236,7 @@ Nothing is saved or replayed then.
   - Q-V325-1 (a) and Q-V325-2: the late escalation stays as it is;
   - Q-LP33-3 (the guide's train and form numbers beat the nearest camp) is #347. Q-LP32-1 (a) (stronger castle guards,
     so that a camp comes first) was tuned by playtest there and no guard kept the game's length and win rates: the
-    guards stay 110 until r0ze answers Q-DDB-1.
+    guards stay 110 (r0ze, Q-DDB-1 = a1, 2026-11-29 16:33).
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.

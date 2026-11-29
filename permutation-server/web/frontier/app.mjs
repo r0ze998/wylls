@@ -2732,7 +2732,9 @@ async function guideGo() {
   if (g.kind === 'build') { selectVillage(hi, 'build'); return; }
   if (g.kind === 'train' || g.kind === 'muster') {
     selectVillage(hi, g.kind);
-    FS.hand = { ...(FS.hand ?? {}), unit: 0, n: 200, troops: 200 };
+    // (Q-LP33-3: in the demo, enough to beat the nearest camp — hud/guide.mjs guideTroops; 200 elsewhere)
+    const n = guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
+    FS.hand = { ...(FS.hand ?? {}), unit: 0, n, troops: n };
     invalidate('panel'); return;
   }
   if (g.kind === 'scout') {
