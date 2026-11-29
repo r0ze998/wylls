@@ -1,16 +1,16 @@
-# 続く世界の 2 つの穴を世界 3 に合わせて書き直す：B9 休眠した土地・B10 積み上がる家賃（事実の更新、下書き）
+# 続く世界の 2 つの穴を世界 3 に合わせて書き直す：B9 休眠した土地・B10 積み上がる家賃（事実の更新と r0ze の決定）
 
-状態：**事実の更新だけ（下書き）**。コードは変えていない。何も決めていない。
+状態：**事実の更新と、r0ze の決定の記録**。Q-CGW3-1〜5 は r0ze が 2026-11-29 21:08 JST に推奨どおりと決めた（§4）。コードは変えていない。決まったことはまだ何も作っていない。
 元：PR #211（`01-gaps.ja.md`、2026-11-24、main `a67ce7245`、シーズン 2 向け。シーズン 2 は作られずに終わったので #211 は閉じた）。この文書は #211 の **B9 と B10 だけ**を、今の devnet の**世界 3**（2026-11-26 作成、preset `S1_DEVNET_TERRITORY`、プログラム 245ce1ab）に合わせて直す。B7（検証の区切り）はここでは扱わない。
 調べたコード：origin/main `704d96f90`（2026-11-29）。文書とコードが違うときはコードを正とした（§3）。
 
 ## English summary
 
-A facts-only refresh of #211's B9 (dormant land) and B10 (rent that piles up) for devnet world 3. Nothing is decided here.
+A facts-only refresh of #211's B9 (dormant land) and B10 (rent that piles up) for devnet world 3, plus r0ze's decisions on Q-CGW3-1…5 (2026-11-29 21:08 JST: all as recommended, §4). No code changes here; nothing decided is built yet.
 
 - **B9 changed the most.** #211 said the 7-day first-village release (`ReleaseDormant`) was live. World 3's preset `S1_DEVNET_TERRITORY` stores `release_after_secs = RELEASE_DORMANT_NEVER` (owner decision U3, 2026-11-24 12:07), and the program refuses `ReleaseDormant` with `NotDormant`. So in world 3 **no village of an absent player is ever released**. Still live: 3 days idle → can be besieged while shielded; 5 days idle → half production, Shield lapses. New since #211: player territory (#209). Absent players' tiles decay only when upkeep goes unpaid, and a dormant first village still makes half its food. At 0.99 food/h per tile, that pays for roughly 20 near tiles indefinitely.
 - **B10 is mostly unchanged.** AnchorArchives still close only in CloseSeason part 9, which a continuous world never runs (#211's largest leak, ≈1.0–1.4 SOL/day by model). Wide records (`WideClose` 0–6) still close only after a season's end. New since #211: the territory records `wn` (672 B per province) and `wu` (320 B per player) have **no close instruction at all**.
-- #211's Q-B9-1 (season 2's 7-day release) is void. Its other questions still apply in substance, renumbered here as Q-CGW3-1…5; all are open for r0ze, and none blocks world 3 today.
+- #211's Q-B9-1 (season 2's 7-day release) is void. Its other questions still apply in substance, renumbered here as Q-CGW3-1…5. r0ze decided all five as recommended on 2026-11-29 21:08 JST (§4): restore a village-release stage (all villages, 14 days), treat dormant territory as unpaid upkeep, one dormancy clock per player, close archives and finished wide applications by age (7 days; troops count as home), and add a leave-the-world instruction. World 3 is unchanged until those are built. #211's Q-B9-5/8 and Q-B10-3…7 stay open.
 
 ---
 
@@ -73,16 +73,18 @@ A facts-only refresh of #211's B9 (dormant land) and B10 (rent that piles up) fo
 | D-pr-housekeeping-6 | `permutation-rules/src/frontier/holding.rs:160-161`：「休眠した最初の村の敷地は 10 日後に解放」（`RELEASE_AFTER`） | プログラムは世界の設定値を使い、世界 3 では解放しない（#211 の D-continuous-gaps-design-4 と同じ系統で、今も直っていない） | コード（注記と定数が古い） |
 | D-pr-housekeeping-7 | `docs/frontier/PLAY-DEVNET*.md`：休眠の説明がない | 3 日（包囲できる）・5 日（生産半分、保護なし）が世界 3 で動いている | 文書に足りない（#211 の D-continuous-gaps-design-6 と同じ。今も同じ） |
 
-## 4. r0ze に決めてほしいこと（#211 から持ち越し。急ぎではない）
+## 4. r0ze の決定（#211 から持ち越した問い）
 
-#211 の 20 問のうち、Q-B9-1 はシーズン 2 がなくなったので要らなくなった。B7 の 6 問はこの文書の範囲の外。残りを世界 3 の事実に合わせてまとめ直した。推奨は #211 のもの。**この文書では何も決めていない**し、何も作らない。
+#211 の 20 問のうち、Q-B9-1 はシーズン 2 がなくなったので要らなくなった。B7 の 6 問はこの文書の範囲の外。残りを世界 3 の事実に合わせてまとめ直した。推奨は #211 のもの。
 
-| # | 問い | #211 の番号 | #211 の推奨 |
-|---|---|---|---|
-| Q-CGW3-1 | U3（世界 3 では村を解放しない）のままにするか。いつか「村を手放す」段を戻すか。戻すなら、すべての村か・何日か | Q-B9-2〜4 | 段階の規則、すべての村、D₂ = 14 日 |
-| Q-CGW3-2 | 休眠した人の領土のマスを「維持費を払っていない」と同じに扱うか（今は、約 20 マスまで不在でも残る） | Q-B9-6 | 扱う |
-| Q-CGW3-3 | 休眠の時計を村ごと（今）から人ごとにするか | Q-B9-7 | 人ごと（Q-CGW3-1 で村の段を戻すとき） |
-| Q-CGW3-4 | 片付けの範囲：保管庫と済んだ申し込みの記録を「年齢で閉じる」にするか。保管の日数と、それを過ぎた進軍の扱い | Q-B10-1・2 | 保管庫と申し込みの記録だけ、7 日、兵は家に戻った扱い |
-| Q-CGW3-5 | 自分から世界を去る命令（村を手放し、市民と `wu` の口座を閉じて家賃を戻す）を足すか | Q-B9-9 | 足す |
+**決定：** r0ze が 2026-11-29 21:08 JST に「全部おすすめでOK」と答え、Q-CGW3-1〜5 はすべて下の表の推奨どおりに決まった（元：`wylls-grok-state/inbox/2026-11-29-2108-r0ze-2100-answers.md`「Q-CGW3-1..5 = as recommended in #211 (draft #351 sec4)」）。この文書はコードを変えない。決まったことはまだ作っていないので、作るまで世界 3 は §1・§2 のとおりに動く。
 
-#211 の Q-B9-5・8、Q-B10-3〜7 は、世界 3 でも事実が変わっていないので、#211 の文のまま（PR #211 は閉じたが、中身は GitHub の PR から読める）。
+| # | 問い | #211 の番号 | #211 の推奨 | 決定（日付・元） |
+|---|---|---|---|---|
+| Q-CGW3-1 | U3（世界 3 では村を解放しない）のままにするか。いつか「村を手放す」段を戻すか。戻すなら、すべての村か・何日か | Q-B9-2〜4 | 段階の規則、すべての村、D₂ = 14 日 | 推奨どおり：村を手放す段を戻す（U3 をやめる）。すべての村、14 日（2026-11-29、r0ze 21:08） |
+| Q-CGW3-2 | 休眠した人の領土のマスを「維持費を払っていない」と同じに扱うか（今は、約 20 マスまで不在でも残る） | Q-B9-6 | 扱う | 推奨どおり：扱う（2026-11-29、r0ze 21:08） |
+| Q-CGW3-3 | 休眠の時計を村ごと（今）から人ごとにするか | Q-B9-7 | 人ごと（Q-CGW3-1 で村の段を戻すとき） | 推奨どおり：人ごと。Q-CGW3-1 で村の段を戻すので、この条件も満たす（2026-11-29、r0ze 21:08） |
+| Q-CGW3-4 | 片付けの範囲：保管庫と済んだ申し込みの記録を「年齢で閉じる」にするか。保管の日数と、それを過ぎた進軍の扱い | Q-B10-1・2 | 保管庫と申し込みの記録だけ、7 日、兵は家に戻った扱い | 推奨どおり：保管庫と済んだ申し込みの記録だけ、7 日、兵は家に戻った扱い（2026-11-29、r0ze 21:08） |
+| Q-CGW3-5 | 自分から世界を去る命令（村を手放し、市民と `wu` の口座を閉じて家賃を戻す）を足すか | Q-B9-9 | 足す | 推奨どおり：足す（2026-11-29、r0ze 21:08） |
+
+#211 の Q-B9-5・8、Q-B10-3〜7 は、世界 3 でも事実が変わっていないので、#211 の文のまま（PR #211 は閉じたが、中身は GitHub の PR から読める）。これらは 21:08 の答えの範囲に入っていないので、まだ決まっていない。
