@@ -188,6 +188,21 @@ class WereGaps(unittest.TestCase):
         self.assertTrue(ck.check(path))
         self.assertTrue(findings({'uses': './.github/actions/smoke'}))
 
+    def test_verify_pr349_install_test_aliases_inline_scripts_case_and_custom_shells(self):
+        # npm's install-and-test aliases run the whole suite too
+        self.all_refused(['npm it', 'npm cit', 'npm install-test', 'npm clean-install-test', 'npm install-ci-test', 'pnpm it'])
+        # a key-using command inside an inline script of another language
+        self.all_refused(['python3 -c "import os; os.system(\'npm test\')"', 'python3 -c "import subprocess; subprocess.run([\'npm\',\'test\'])"',
+                          'node -e "require(\'child_process\').execSync(\'npm test\')"', 'perl -e \'system("cargo","test","--workspace")\'',
+                          'python3 -c "import os; os.system(\'solana-keygen new\')"'])
+        # action names are case-insensitive; a shell that starts with bash but runs another interpreter is not sh
+        self.all_refused([{'uses': 'actions/GitHub-Script@v7', 'with': {'script': 'x'}}, {'uses': 'Docker://node:20'},
+                          {'shell': 'bash -c "python3 {0}"', 'run': 'print(1)'}, {'shell': 'bash -c {0}', 'run': 'true'},
+                          {'shell': 'sh python3 {0}', 'run': 'print(1)'}])
+        for st in ['npm ci', 'npm install --ignore-scripts', 'echo "a, (b) [c]"', {'shell': 'bash --noprofile --norc -eo pipefail {0}', 'run': 'true'}]:
+            with self.subTest(step=st):
+                self.assertEqual(findings(st), [])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2, warnings="ignore")

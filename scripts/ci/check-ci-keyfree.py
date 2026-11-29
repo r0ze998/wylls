@@ -150,6 +150,16 @@ def could_name(w, names):
     parts = [c.rsplit('/', 1)[-1] for c in braces(w)]
     return any(re.search(r'[A-Za-z0-9]', c) and fnmatch.fnmatchcase(n, c) for c in parts for n in names)
 
+# verify-pr349: npm's install-and-test commands run the same suite (`npm it`, `npm cit`, ...).
+TEST_WORDS = ('test', 't', 'tst', 'it', 'install-test', 'cit', 'sit', 'install-ci-test', 'clean-install-test')
+# verify-pr349: a command inside an inline script of another language (`python3 -c "os.system('npm test')"`,
+# `node -e "execSync('npm test')"`, `perl -e 'system("cargo","test","--workspace")'`) is no shell word. The rules
+# also read the run text with quotes, brackets and commas made blanks (`;`, `&`, `|` and newlines still split).
+LOOSE = re.compile(r'[\'"`()\[\]{},]')
+
+def loose(text):
+    return re.sub(r'[ \t]+', ' ', LOOSE.sub(' ', text))
+
 def command_words(text):
     """Each command of the run text as its words joined by one space (the command itself when unreadable)."""
     out = []
@@ -168,7 +178,7 @@ def word_rules(text):
         ws = [w.strip('(){}') if not WILD.search(w) else w for w in ws]
         base = [w.rsplit('/', 1)[-1] for w in ws]
         runner = next((i for i, b in enumerate(base) if b in RUNNERS), None)
-        if runner is not None and any(w in ('test', 't', 'tst') for w in ws[runner + 1:]):
+        if runner is not None and any(w in TEST_WORDS for w in ws[runner + 1:]):
             why.append('full Node suite (includes listed key tests)')     # npm's test aliases; pnpm / yarn / bun test
         if 'node' in base and any(w == '--run=test' or (w == '--run' and ws[i + 1:i + 2] == ['test']) for i, w in enumerate(ws)):
             why.append('full Node suite (includes listed key tests)')
@@ -233,15 +243,23 @@ def run_defaults(d):
 # a job that calls another workflow (`jobs.<id>.uses`).
 def unread_step(st, shell):
     uses = str(st.get('uses') or '')
-    if re.match(r'[\w.-]+/github-script(@|/|$)', uses):
+    if re.match(r'[\w.-]+/github-script(@|/|$)', uses, re.I):       # owner/repo names are case-insensitive
         return 'actions/github-script runs a script the checker does not read'
-    if uses.startswith('docker://'):
+    if uses.lower().startswith('docker://'):
         return 'a docker:// action runs args the checker does not read'
     if uses.startswith(('./', '.\\', '/')):
         return 'a local action runs steps the checker does not read'
     sh = st.get('shell', shell)
-    if sh is not None and os.path.basename((str(sh).split() or [''])[0]) not in ('bash', 'sh'):
-        return f'shell `{sh}` is not read as sh'
+    if sh is not None:
+        ws = raw_words(str(sh)) or ['']
+        # verify-pr349: only sh/bash with options and the script path (`bash -e {0}`); `bash -c "python3 {0}"` is not sh.
+        # (`-o name` / `-eo pipefail` take a shell option name.)
+        # Short options without `c`, and bash's --noprofile / --norc / --posix / --login (no --rcfile: it runs a file).
+        odd = [w for i, w in enumerate(ws[1:], 1) if w != '{0}' and w not in ('--noprofile', '--norc', '--posix', '--login')
+               and not re.fullmatch(r'[-+][abd-zA-Z]+', w)
+               and not (re.fullmatch(r'[-+][abd-zA-Z]*o', ws[i - 1]) and re.fullmatch(r'[a-z]+', w))]
+        if os.path.basename(ws[0]) not in ('bash', 'sh') or odd:
+            return f'shell `{sh}` is not read as sh'
     return None
 
 def check(path):
@@ -263,7 +281,7 @@ def check(path):
             label = st.get("name") or str(st.get("run", "") or st.get("uses", ""))[:40]
             text = '\n'.join(str(st.get(k, '')) for k in ('run', 'uses', 'name', 'working-directory'))
             text += '\n' + str(dflt.get('working-directory', '')) + '\n' + matrix
-            text += '\n' + '\n'.join(command_words(str(st.get('run', ''))))
+            text += '\n' + '\n'.join(command_words(str(st.get('run', '')))) + '\n' + loose(str(st.get('run', '')))
             for l in demo_smoke_bad(st, ' '.join((env_of(wf), env_of(job), env_of(st), matrix))):
                 bad.append(f'{path}: job {name}, step "{st.get("name") or l[:40]}": demo smoke without --pre-join (or with --act/--loop/--claim, or words the checker cannot read) signs: `{l[:120]}`')
             unread = unread_step(st, shell)
@@ -271,7 +289,7 @@ def check(path):
                 bad.append(f'{path}: job {name}, step "{label}": {unread}')
             waived = lint_only(st)
             whys = [why for pat, why in FORBIDDEN if not (waived and pat == r'svm-tests') and re.search(pat, text)]
-            for why in dict.fromkeys(whys + word_rules(str(st.get('run', '')))):
+            for why in dict.fromkeys(whys + word_rules(str(st.get('run', ''))) + word_rules(loose(str(st.get('run', ''))))):
                 bad.append(f'{path}: job {name}, step "{label}": {why}')
     return bad
 
