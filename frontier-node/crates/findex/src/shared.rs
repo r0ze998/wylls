@@ -23,7 +23,9 @@
 //! - it names the program (static keys or its record's lookup addresses);
 //!   a v0 record's lookup address counts fit its lookups;
 //! - slot, failed-or-not and block time equal what the node's OWN listing
-//!   says for that signature ([`fclient::rpc::SigInfo`]).
+//!   says for that signature ([`fclient::rpc::SigInfo`]); block time only
+//!   when the listing carries one (a `null` `blockTime` leaves the record's
+//!   block time trusted, i.e. sampled like the metadata below).
 //!
 //! **What is NOT checked per record and therefore trusted from the archive
 //! (the signature does not cover a transaction's metadata):** the log
@@ -36,7 +38,8 @@
 //! (`post` / `seq` aside: an RPC record has neither). `check_every = 1`
 //! samples every record (nothing saved, everything checked). Any failed check — per record or sampled — turns sharing off
 //! for the rest of the process ([`SharedTxs::disabled`]): every later fetch
-//! goes to the node, as without sharing. A record the archive does not hold
+//! goes to the node, as without sharing (records taken before that stay as
+//! taken: turning off does not re-fetch them). A record the archive does not hold
 //! (it is behind, its directory is missing, unreadable, rebuilt) is simply
 //! fetched from the node; that is not a failure.
 //!
@@ -222,7 +225,7 @@ impl ArchiveView {
                 continue;
             }
             let path = self.dir.join(&seg.name);
-            let mut f = File::open(&path).map_err(|e| format!("{}: {e}", seg.name))?;
+            let mut f = open_regular(&path).map_err(|e| format!("{}: {e}", seg.name))?;
             f.seek(SeekFrom::Start(seg.scanned))
                 .map_err(|e| format!("{}: {e}", seg.name))?;
             let mut r = BufReader::new(f.take(bytes - seg.scanned));
@@ -265,7 +268,7 @@ impl ArchiveView {
             return Ok(None);
         };
         let seg = &self.segs[loc.seg];
-        let mut f = File::open(self.dir.join(&seg.name)).map_err(|e| e.to_string())?;
+        let mut f = open_regular(&self.dir.join(&seg.name)).map_err(|e| e.to_string())?;
         f.seek(SeekFrom::Start(loc.off))
             .map_err(|e| e.to_string())?;
         let p = read_frame(&mut f)?;
@@ -282,6 +285,17 @@ impl ArchiveView {
         }
         Ok(Some(r))
     }
+}
+
+/// Opens a segment only if it is a regular file (after symlinks): a FIFO
+/// or a device under a `seg-*.log` name would block `open` or `read`
+/// forever, stalling the keeper's tick (verify-pr368 O9).
+fn open_regular(path: &Path) -> std::io::Result<File> {
+    let m = std::fs::metadata(path)?;
+    if !m.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    File::open(path)
 }
 
 fn read_frame(r: &mut impl Read) -> Result<Vec<u8>, String> {

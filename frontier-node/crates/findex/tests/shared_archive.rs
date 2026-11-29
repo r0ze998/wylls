@@ -685,3 +685,50 @@ async fn view_reads_beside_a_live_writer_only_what_the_manifest_names() {
     a.commit().unwrap();
     assert_eq!(v.refresh().unwrap(), r3.len());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d3_fifo_segment_is_a_read_error_not_a_hang() {
+    // verify-pr368 O9: a FIFO under a segment's name blocked `open` forever
+    let (n, url) = node(60).await;
+    let (refd, _) = reference(&url, "d3").await;
+    let h = tmp("d3-herald");
+    herald(&url, &h, None, None).await;
+    let seg = h.join("seg-000001.log");
+    std::fs::remove_file(&seg).unwrap();
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&seg)
+        .status()
+        .unwrap()
+        .success());
+    let before = gets(&n);
+    let k = tmp("d3-keeper");
+    // its own thread: a blocking `open` inside the read would also block a
+    // timeout awaited on this task
+    let (u, kk) = (url.clone(), k.clone());
+    let j = std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async move {
+            let p = keeper_read(&u, &kk, CHUNK, Some((h, 16)), nothing).await;
+            shared_of(&p).stats()
+        })
+    });
+    let t0 = std::time::Instant::now();
+    while !j.is_finished() {
+        // (on a hang the FIFO's reader stays blocked; the test binary is
+        // then ended by the panic below)
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(30),
+            "the read hangs on a FIFO segment"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let st = j.join().unwrap();
+    same_store(&refd, &k);
+    assert!(
+        st["readError"]
+            .as_str()
+            .is_some_and(|e| e.contains("not a regular file")),
+        "{st}"
+    );
+    assert_eq!(gets(&n) - before, 60, "{st}");
+}
