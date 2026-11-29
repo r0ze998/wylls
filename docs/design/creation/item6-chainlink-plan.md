@@ -1,16 +1,36 @@
 # ⑥ creation — chain link: implementation plan + first local slice (2026-11-29)
 
 > **要約（日本語）。** ⑥（住人が仕組みを作り、公開し、他の人が使い直す）の「チェーンにつなぐ」とは、**公開の記録（誰が・どの名前の・どの版を・どの内容ハッシュで公開し、今どの状態か）をチェーンの口座に置くこと**です。定義の JSON そのものはチェーンに置かず、ハッシュだけを置きます。実行（荷車など）は今ある命令を使うので新しい命令は要りませんが、④ の送信（Q4、r0ze さん待ち）が先に要ります。
-> 公開の記録には **program の変更**（命令 1 つ、口座 2 種、記録 2 種、版のビット 1 つ）が要るので、r0ze さんの OK と world 4 の範囲の判断が要ります（⑪(b) の Q-11B-1 と同じ扱い）。
-> 今回の PR は **ローカルだけ**：計画した口座と同じ byte の形の記録を、ブラウザ（と試験）の中の「チェーンの代わり」に書き、⑥ の試作ページがそれを読み戻して一覧と照らし合わせます。**旗（`?chainlink=1`）は既定で無効**。program・devnet・鍵・SOL は一切触っていません。未決定の点は `inbox/2026-11-29-0203-item6-questions.md`（Q-6CL-1〜7）。
+> 公開の記録には **program の変更**（命令 1 つ、口座 2 種、記録 2 種、版のビット 1 つ）が要ります。world 4 の upgrade に入れることは決まりました（Q-6CL-1 = A、⑪(b) と同じ upgrade）。build と deploy は、その時に r0ze さんの OK が要ります。
+> 今回の PR は **ローカルだけ**：計画した口座と同じ byte の形の記録を、ブラウザ（と試験）の中の「チェーンの代わり」に書き、⑥ の試作ページがそれを読み戻して一覧と照らし合わせます。**旗（`?chainlink=1`）は既定で無効**。program・devnet・鍵・SOL は一切触っていません。問い Q-6CL-1〜7（`inbox/2026-11-29-0203-item6-questions.md`）は 11-29 15:03 にすべて推奨どおりに決まりました（下の「Decisions」）。
 
 Code wins over this document. Base: `origin/main` `e3b7055d5`.
+
+## Decisions (r0ze)
+
+r0ze answered every Q-6CL question on 2026-11-29 15:03 JST: "as recommended" (`~/Projects/wylls-grok-state/inbox/2026-11-29-1503-r0ze-0900-answers.md`, item "6CL" of `2026-11-29-0645-open-items-for-r0ze.md`; the questions are in `inbox/2026-11-29-0203-item6-questions.md`). None of them is a deploy approval: a program build, a devnet deploy or any SOL still needs r0ze's OK at the time.
+
+| Q | chosen | date (JST) | source | what it means here |
+|---|---|---|---|---|
+| Q-6CL-1 | **A** | 2026-11-29 15:03 | `2026-11-29-1503-r0ze-0900-answers.md` | The publication record goes into the **world-4 upgrade**, together with ⑪(b). |
+| Q-6CL-2 | **A** | same | same | **Two separate registries.** ⑥ takes the last free tag `0xEF` (sub-op byte) and stores hashes only. ⑪ keeps its own byte-carrying registry on 0xE8–0xED. Seeds and status meanings stay aligned, so they could be merged later. The next feature after ⑥ needs a new tag-space decision. |
+| Q-6CL-3 | **A** | same | same | The manifest JSON is **stored and served by herald, by hash**. The page accepts it only when it matches the on-chain hash. |
+| Q-6CL-4 | **A** | same | same | **Wallet only** may publish or change status (no session keys). **The author pays rent** (about 0.0043 SOL for the first version, about 0.0022 SOL for each next one). Accounts are **not closed in v1**, so versions cannot be removed. |
+| Q-6CL-5 | **A** | same | same | Records are **per world** (with-seed addresses of the world's own account, named `Season` in the code, like every other account). In a new world, the author publishes again. |
+| Q-6CL-6 | **B** | same | same | In world 4 the game page shows a **read-only list of published mechanisms**. Making and publishing stay in ⑥'s own page. Using (running) waits for ④ (Q4). |
+| Q-6CL-7 | confirms Q6-2..Q6-5 as recommended | same | same | **Q6-2 = A**: bundles are not a core concept (evidence + atomic stock consumption, ② Vault and caravans). **Q6-3 = A**: the "day" of per-day limits and of `status_day` / `published_day` is the **chain bell-day** (counted from genesis). **Q6-4 = A + C**: the author unpublishes, a user stops their own use, a facility owner revokes; the operator only delists from the off-chain catalog. **No on-chain operator stop power** for ⑥. **Q6-5 = A**: old-format plans are read as rev 1. |
+
+**Still undecided (not in Q-6CL-1..7):** running ⑥ plans in the game waits for ④ sending (**Q4, blocked on r0ze**). Adoption / run requests on chain are not planned for world 4 (§1, §4); that is a recommendation of this plan, not an owner decision.
+
+**Needs a world-4 upgrade + r0ze's OK at deploy time:** the `CreationRecord` handler on `0xEF`, the two account kinds, the records 120/121, errors 180–185, version bit `0x0100`, and the read-only list on the game page (§4).
+
+> **所有者の決定（日本語、11-29 15:03「推奨どおり」）：** Q-6CL-1 = A（world 4 に入れる）、2 = A（⑥ と ⑪ の登録簿は別々。⑥ は 0xEF でハッシュだけ）、3 = A（JSON は herald がハッシュで保存して配る）、4 = A（公開はウォレットだけ、rent は作者、v1 では口座を閉じない）、5 = A（記録は世界ごと）、6 = B（world 4 のゲームのページは読むだけの一覧）、7 = Q6-2 A・Q6-3 A（チェーンの bell-day）・Q6-4 A+C（運営は一覧から外すだけ、チェーン上の停止権なし）・Q6-5 A。④ で実行する話（Q4）は r0ze さん待ちのままです。
 
 ## 0. Status before this PR (code, not docs)
 
 - ⑥ is a JS prototype in `workstreams/06-creation/` (manifest format, validator, local registry, adoption book, mock execution, journal-based dispatch to ③/④). Nothing outside `workstreams/` imports it; the game page (`permutation-server/web`), herald, keeper and verifier know nothing of it.
 - Last ⑥ code change: #111 (2026-11-20). CI: `creation06` job (Node 20/22, key-free subset: 15 files, 110 tests before this PR).
-- Owner decisions that bind ⑥: **Q6-1 = A** (chain link after the first playable devnet, together with ⑪(b)) — devnet world 3 is live, so this is unblocked. **⑪(b) Q-11B-1 = A** (world-4 upgrade, Lock/Release only) and **Q-11B-2 = A** (no Burn). ② = A (StockSwap → Vault, wallet-only issuance). Q6-2 (bundles), Q6-3 (day boundary), Q6-4 (who stops), Q6-5 (old plans as rev 1) were recommended in `reports/plan-6-9-10-12-16.md` but **never answered** (no owner line in STATE.md or inbox).
+- Owner decisions that bind ⑥: **Q6-1 = A** (chain link after the first playable devnet, together with ⑪(b)) — devnet world 3 is live, so this is unblocked. **⑪(b) Q-11B-1 = A** (world-4 upgrade, Lock/Release only) and **Q-11B-2 = A** (no Burn). ② = A (StockSwap → Vault, wallet-only issuance). Q6-2 (bundles), Q6-3 (day boundary), Q6-4 (who stops), Q6-5 (old plans as rev 1) were recommended in `reports/plan-6-9-10-12-16.md` and were unanswered when this plan was written; r0ze confirmed them as recommended on 2026-11-29 15:03 (Q-6CL-7, see Decisions).
 
 ## 1. What "chain link" means for ⑥
 
@@ -18,11 +38,11 @@ Code wins over this document. Base: `origin/main` `e3b7055d5`.
 
 | ⑥ record | today (code) | chain link | needs |
 |---|---|---|---|
-| **Publication**: author, name, version, content hash, `derivedFrom`, status (listed / suspended / withdrawn) + status sequence | `src/registry.mjs` (memory / localStorage), envelopes signed with demo Ed25519 seeds | **yes — this plan**: two accounts (entry per author+name, one immutable account per version), the manifest JSON off chain, its SHA-256 on chain | program change (§3) → r0ze OK + world-4 scope |
-| **Adoption** (a user pins a plan to version + hash; supersedes; end) | `src/adoption.mjs` (mock) | **later, maybe never on chain**: an adoption changes nothing the program owns; ④'s run service can keep it | Q6-3 / Q4; not in world-4 v1 (recommendation) |
-| **Run request** (signed, nonce, day; runs-per-day limit) | `src/execute.mjs`, `requestRun` (mock) | **not as a ⑥ instruction**: runs are existing instructions (caravans, ② swaps) sent by ④'s runexec; a per-definition per-day count is not enforceable by the program (ADDENDUM §1 layer 3) | ④ sending (Q4, blocked on r0ze), Q6-3 |
+| **Publication**: author, name, version, content hash, `derivedFrom`, status (listed / suspended / withdrawn) + status sequence | `src/registry.mjs` (memory / localStorage), envelopes signed with demo Ed25519 seeds | **yes — this plan**: two accounts (entry per author+name, one immutable account per version), the manifest JSON off chain, its SHA-256 on chain | program change (§3): world-4 upgrade (Q-6CL-1 = A) + r0ze's OK at deploy time |
+| **Adoption** (a user pins a plan to version + hash; supersedes; end) | `src/adoption.mjs` (mock) | **later, maybe never on chain**: an adoption changes nothing the program owns; ④'s run service can keep it | Q4 (blocked on r0ze); not in world-4 v1 (recommendation, no owner decision) |
+| **Run request** (signed, nonce, day; runs-per-day limit) | `src/execute.mjs`, `requestRun` (mock) | **not as a ⑥ instruction**: runs are existing instructions (caravans, ② swaps) sent by ④'s runexec; a per-definition per-day count is not enforceable by the program (ADDENDUM §1 layer 3) | ④ sending (Q4, blocked on r0ze); the day is the bell-day (Q6-3 = A) |
 | **Receipts / evidence** (C: "consume a confirmed result") | `src/ledger.mjs` (mock) | the evidence is the program's own log of the existing instruction (caravan arrival, swap) read by herald/④ — no new account | ④ read port of arrival settlements |
-| **Bundles** (one-shot right reserving delivered goods) | `world.batches` (mock) | **no** (Q6-2 recommendation A: no new core kind; use evidence + atomic stock consumption) | Q6-2 (unanswered) |
+| **Bundles** (one-shot right reserving delivered goods) | `world.batches` (mock) | **no** (Q6-2 = A: no new core kind; use evidence + atomic stock consumption) | nothing (decided) |
 | **New world effects** (⑥ class D) | refused by the validator | that is ⑪(b) (declarative effects), already decided for world 4 | ⑪(b) slices 2–5 |
 
 So the **first** on-chain piece is the publication record. It is independent of ④ and of ⑪(b): a published definition can be listed, pinned, verified and forked by reference without anything running. Execution comes second and is gated by ④ (Q4).
@@ -43,9 +63,9 @@ So the **first** on-chain piece is the publication record. It is independent of 
 | PDA per (authority, target) holding a commitment | OtterSec verified builds — https://github.com/otter-sec/otter-verify (`seeds = [PDA_SEED, authority, program]` → `BuildParams { commit, … }`) | a commit hash + metadata, updatable in place by the signer | ◎ for the entry (status, newest); in-place update is wrong for versions |
 | immutable name@version → content hash | EthPM — https://github.com/ethpm/ethpm-spec (registry: name + version → content-addressed manifest URI) | name, version, content hash; versions never rewritten | ◎ for versions |
 
-**Recommended (a proposal, not decided — the off-chain JSON is Q-6CL-3, the separate registry is Q-6CL-2):** EthPM's immutable `name@version → content hash` for version accounts + otter-verify's "PDA per author/target, signer = author" for the entry; the JSON stays off chain (Metaplex-style), but bound by hash (unlike Metaplex). This is also exactly what `registry.mjs` already does in memory, so no ⑥ semantics change.
+**Chosen (Q-6CL-2 = A separate registry, Q-6CL-3 = A JSON off chain at herald):** EthPM's immutable `name@version → content hash` for version accounts + otter-verify's "PDA per author/target, signer = author" for the entry; the JSON stays off chain (Metaplex-style), but bound by hash (unlike Metaplex). This is also exactly what `registry.mjs` already does in memory, so no ⑥ semantics change.
 
-## 3. The planned on-chain shape (proposal; needs r0ze OK + world-4 scope)
+## 3. The planned on-chain shape (world 4, Q-6CL-1 = A; the bytes are pinned in slice 2; needs a world-4 upgrade + r0ze's OK at deploy time)
 
 Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u64, layout version u16, little-endian; cf. the Grant layout in `frontier-abi/src/v2/rights.rs`), with-seed addresses of the world's Season PDA (`tag ‖ hex(15 raw bytes)` ≤ 32 chars).
 
@@ -64,7 +84,7 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 | 100 | newest major/minor/patch u32 ×3 | each ≤ 999999 (⑥'s version grammar); a larger part reads as a corrupt account (Q-TG13-3 = A) |
 | 112 | newest content hash [32] | |
 | 144 | created_slot u64, 152 status_slot u64 | |
-| 160 | status_day u32 | Q6-3 decides what a "day" is (bell-day recommended) |
+| 160 | status_day u32 | the chain bell-day (Q6-3 = A) |
 | 164 | reserved [12] | zero |
 
 **CreationVersion** `PSF6CVER`, seed `cv`‖hex(sha256("wylls.creation.version/1" ‖ entry hash (all 32 bytes) ‖ major ‖ minor ‖ patch as u32 LE)[0..15]), 192 B (rent-exempt 2,227,200 lamports), written once:
@@ -81,19 +101,19 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 | 64 | name [40] | zero padded |
 | 104 | **content hash** [32] | SHA-256 of ⑥'s canonical JSON (`src/canonical.mjs`) |
 | 136 | derived_from content hash [32] | zero unless flag bit 0 |
-| 168 | published_slot u64, 176 published_day u32 | |
+| 168 | published_slot u64, 176 published_day u32 | the chain bell-day (Q6-3 = A) |
 | 180 | reserved [12] | zero |
 
 (verify-pr329: the first draft's version seed was `cv`‖hex(entry hash[0..3] ‖ major ‖ minor ‖ patch). Only 24 bits named the entry, so anyone could grind a name of their own whose 3 bytes match a victim's (about 2^24 hashes, 100 s in Node) and take the victim's version accounts first. That attack was shown in the stand-in. All 32 bytes are now hashed and 120 bits kept.)
 
 **Instruction** (one tag, sub-op byte): `CreationRecord` — `0 Publish { name, version, content_hash, derived_from? }`, `1 SetStatus { name, status, seq }`. Program checks only what it owns: signer = author, version account absent, version > entry newest, seq = entry status_seq. Definition validation, dependencies and bump size stay off chain (the program cannot parse ⑥ JSON, and must not).
 
-**Number space** (`frontier-abi/src/feature_registry.rs`, rev 8): only **one** instruction tag is free (`0xEF`); ⑪'s Ext band 0xE8–0xED is fully planned. Proposal: tag `0xEF` with a sub-op byte (Q-6CL-2 B is the alternative: share ⑪'s registry instructions). Records: 120 `CREATION_PUBLISHED`, 121 `CREATION_STATUS` (free 120–129). AccountKind 33/34 (after Nft 31–32). Errors 180–185 (free 180–199). Version bit `0x0100` (⑪ proposed `0x0200`). None of this is allocated yet.
+**Number space** (`frontier-abi/src/feature_registry.rs`, rev 8): only **one** instruction tag is free (`0xEF`); ⑪'s Ext band 0xE8–0xED is fully planned. Chosen: tag `0xEF` with a sub-op byte (Q-6CL-2 = A; option B, sharing ⑪'s registry instructions, was not chosen). Records: 120 `CREATION_PUBLISHED`, 121 `CREATION_STATUS` (free 120–129). AccountKind 33/34 (after Nft 31–32). Errors 180–185 (free 180–199). Version bit `0x0100` (⑪ proposed `0x0200`). None of this is allocated in `feature_registry` yet; allocating it is part of the world-4 build.
 
 **Who sees it how:**
 
-- **page**: reads entries/versions (getProgramAccounts by magic, or the herald's list), fetches each manifest JSON from the catalog, accepts it only if `contentHash(manifest)` = on-chain hash (`matchEnvelope`), shows chain-vs-catalog disagreements instead of hiding them (`crossCheck`).
-- **herald**: indexes the two records from the program log (`CREATION_PUBLISHED`, `CREATION_STATUS`) into a catalog; stores and serves the JSON by hash (where the JSON lives = Q-6CL-3).
+- **page** (world 4: a read-only list, Q-6CL-6 = B): reads entries/versions (getProgramAccounts by magic, or the herald's list), fetches each manifest JSON from the catalog, accepts it only if `contentHash(manifest)` = on-chain hash (`matchEnvelope`), shows chain-vs-catalog disagreements instead of hiding them (`crossCheck`).
+- **herald**: indexes the two records from the program log (`CREATION_PUBLISHED`, `CREATION_STATUS`) into a catalog; stores and serves the JSON by hash (Q-6CL-3 = A).
 - **verifier (⑯)**: the records move no resources, so VX/VG replay is unaffected; a native rule set ("C1 signer = author; C2 versions written once and increasing; C3 status seq +1 per change") can be checked from the log alone. Not part of this slice.
 - **④ runexec / ③ MCP**: resolve a plan's `{author, name, version, hash}` against the chain instead of a local registry before sending existing instructions (after Q4).
 
@@ -105,9 +125,10 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 | Rust mirror of the layout in `frontier-abi` (behind a new `creation-experimental` feature, test-only) + parity test vs the JS bytes | no (ABI crate only, not routed by the program) | slice 2 (local, no OK needed) |
 | herald index + JSON-by-hash store, page reading herald (local `play-local` only) | no | slice 3 (local) |
 | verifier native rules C1–C3 from the log | no | slice 4 (local) |
-| `CreationRecord` handler on `0xEF`, accounts, errors, records, version bit, in a **localnet-only lane** | **yes** | slice 5 — **needs r0ze OK + world-4 scope (Q-6CL-1)** |
-| devnet world 4 | yes | upgrade + new world; r0ze's confirmation, SOL |
-| adoption / run requests on chain | yes (if ever) | not planned for world 4 (recommendation in §1; no owner decision, and not one of Q-6CL-1..7) |
+| `CreationRecord` handler on `0xEF`, accounts, errors, records, version bit, in a **localnet-only lane** (wallet signer only, author pays rent, no close: Q-6CL-4 = A) | **yes** | slice 5 — **needs a world-4 upgrade + r0ze's OK at deploy time** (scope: Q-6CL-1 = A) |
+| read-only "published mechanisms" list on the game page (`permutation-server/web`) | no (reads accounts / herald) | world 4 (Q-6CL-6 = B); shipping it with the world-4 devnet page needs r0ze's OK at deploy time |
+| devnet world 4 | yes | **needs a world-4 upgrade + r0ze's OK at deploy time** (new world, SOL) |
+| adoption / run requests on chain | yes (if ever) | not planned for world 4 (recommendation in §1; **no owner decision** — not one of Q-6CL-1..7) |
 | execution of ⑥ plans in the game | no new instruction; needs ④ sending (Q4) | blocked on r0ze (Q4) |
 
 ## 5. Slice 1 (this PR) — local, behind a flag, off by default
@@ -122,7 +143,7 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 
 ## 6. Risks
 
-- The layout is a proposal; slice 2 must pin the Rust side to the same bytes before any program work.
-- `status_day` depends on Q6-3 (undecided); the field is there, its meaning is not.
+- The byte layout is not yet mirrored in Rust; slice 2 must pin the Rust side to the same bytes before any program work.
+- `status_day` / `published_day` are the chain bell-day (Q6-3 = A). The local stand-in still takes the day from its caller (default 0) and computes no bell-day (D-plan-docs-11b-6cl-4).
 - The local "signer" is stated by the caller (nothing is signed): the stand-in shows the rules, not their security.
 - One free tag left (`0xEF`): if ⑥ takes it, the next feature needs a new tag-space decision (two-byte tags or sub-ops).
