@@ -13,8 +13,10 @@ import { hostRows } from '../screens/host.mjs';
 import { SCOUT, SETTLER } from '../fland.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { ringOf } from '../fgeo.mjs';
-import { conquestOn } from './keephand.mjs';
-import { conquestObjective } from '../screens/conquestguide.mjs';
+import { conquestOn, waitOf, roughAt, choosableWait } from './keephand.mjs';
+import { campChoice, campFights, ownProvinceOf } from './firstbattle.mjs';
+import { viewTile } from '../map/fog.mjs';
+import { conquestObjective, campReach } from '../screens/conquestguide.mjs';
 
 export const GUIDE_LEVELS = Object.freeze(['all', 'warn', 'off']);
 export const GUIDE_TEXT = { all: () => L`すべて`, warn: () => L`警告だけ`, off: () => L`オフ` };
@@ -47,14 +49,19 @@ export function guideTarget(FS) {
     try { o = conquestObjective(FS); } catch { return null; }
     // (the step's own press says where: while the first host forms, the muster step points at training or building)
     const pop = o?.go?.act === 'cg-go' ? o.go.data?.pop : null;
-    const kind = ['build', 'train', 'muster'].includes(o?.id) && ['build', 'train', 'muster'].includes(pop) ? pop : null;
+    // (pt-first-battle, Q-PT-2 "march first": the camp step points at the camp its ready host beats, as the M1 march did)
+    if (o?.id === 'camp' && o.go?.act === 'ob-go') {
+      const c = campTarget(FS);
+      if (c) return { step: 'camp', kind: 'march', p: c.p, q: c.q, tile: c.tile, host: c.host };
+    }
+    const kind = ['build', 'train', 'muster', 'camp'].includes(o?.id) && ['build', 'train', 'muster'].includes(pop) ? pop : null;
     return kind ? { step: kind, kind, p: h.p, q: h.q, tile: h.tile } : null;
   }
   if (territoryEnabled(FS)) {
     const building = (h.queue ?? []).some(q => q && q.kind === 1 && Number(q.doneAt) > (FS.chain?.now?.() ?? 0));
     const kind = step === 'build' && building ? 'train' : step;
     if (kind === 'train' || kind === 'muster') return { step, kind, p: h.p, q: h.q, tile: h.tile };
-    if (step === 'march' || step === 'claim') return null;
+    if (step === 'march' || step === 'claim' || step === 'castle') return null;
   }
   if (step === 'build') return { step, kind: 'build', p: h.p, q: h.q, tile: h.tile };
   if (step === 'scout') return { step, kind: 'scout', p: h.p, q: h.q, tile: h.tile };
@@ -62,7 +69,8 @@ export function guideTarget(FS) {
     let best = null;
     for (const env of FS.provinces?.values() ?? []) {
       const pr = env.province, c = pr?.camp;
-      if (c?.state !== 1) continue;
+      // (fix-firstcamp: a camp in a province of 12 villages sits every battle out — never the guide's target)
+      if (c?.state !== 1 || !campFights(pr)) continue;
       const d = dist(pr, h) * 100 + ringOf(pr.p, pr.q);
       if (!best || d < best.d) best = { d, p: pr.p, q: pr.q, tile: c.tile };
     }
@@ -70,6 +78,16 @@ export function guideTarget(FS) {
     return best ? { step, kind: 'march', p: best.p, q: best.q, tile: best.tile, host: host ? String(host.id) : null } : null;
   }
   return null;
+}
+
+/** (pt-first-battle) The camp the conquest guide's camp step names, with the ready host: `{p, q, tile, host}` or null. */
+export function campTarget(FS) {
+  const host = hostRows(FS).find(r => r.unit !== SCOUT && r.unit !== SETTLER && choosableWait(waitOf(FS, r), r)) ?? null;
+  if (!host) return null;
+  // (fix-camp-reach: the same reachable camp the guide step names — campReach, the march card's route question; fix-loop25:
+  //  with the same one fog exception, a camp in a province of the viewer's own village — hud/firstbattle.mjs ownProvinceOf)
+  const c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), own: ownProvinceOf(FS), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) });
+  return c?.winnable ? { p: c.camp.p, q: c.camp.q, tile: c.camp.tile, host: String(host.id) } : null;
 }
 
 /** The guide card's button for a target. */

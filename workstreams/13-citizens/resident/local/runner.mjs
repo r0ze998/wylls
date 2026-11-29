@@ -9,6 +9,8 @@
 //                                  (`order`: the journal's order name — an Expedition is read on the depart route)
 //   wide                           (optional, a local wide-land world: wide.mjs createWideEyes) `look(obs, st)` → the wide
 //                                  land as the resident sees it this turn (obs.wideLand), read after the reconcile
+//   territory                      (optional, a local wide-land world: territory.mjs createTerritoryEyes) `look(obs, st)` →
+//                                  the resident's own land and the tiles it could claim (obs.territory), read before `wide`
 //   bellNow()                      the chain's turn after the send (the later turn books the action, as the operator
 //                                  residents book theirs: local-play-operator-residents.mjs)
 //   halted()                       the operator's halt file (resident.mjs charter.haltFile): a pause, results still read
@@ -18,15 +20,24 @@
 //                                  signature are written to the plan store BEFORE the journal's and before the
 //                                  submit, and its outcome after. Without a plan (no village yet, the cap) the brain
 //                                  decides as before.
+//   goals                          (optional, civbench-impl `--goals`, off by default) `look(obs)` → the world's goals as
+//                                  the resident's page shows them (permutation-gateway local-play-goals-digest.mjs), put
+//                                  on obs.worldGoals every turn and logged as a `goals` line once per turn
+//   commits                        (optional, civbench-impl `--commit-log`, off by default) `{orders}`: an injected
+//                                  provider's commitments are taken, shown back (obs.commitments) and checked against the
+//                                  resident's landed orders (commit.mjs) — recorded in the log and the state only
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
+import { territorySeen } from './territory.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
+import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats } from './commit.mjs';
+import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
 
 /** Relay codes that prove nothing reached the chain for a passing reason: no hold, the turn stays open. */
 export const PASSING = Object.freeze(new Set(['LocalActNoAnswer', 'LocalActFailed', 'BadLocalActContext', 'LocalActChanged', 'LocalActBusy', 'LocalActRpcUnavailable', 'ResidentTurnUnavailable']));
 
 const fieldsFor = order => (order.name === 'Join' ? { ...order.fields, session_expiry: BigInt(order.fields.session_expiry) } : order.fields);
 
-export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null }) {
+export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null, goals = null, commits = null }) {
   const st = store.state;
   const obs = await observe();
   if (!obs || obs.unreadable) { log('observe', { outcome: 'unreadable', why: obs?.unreadable ?? 'no answer' }); return { did: 'unreadable' }; }
@@ -39,8 +50,9 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     try { r = await follow(l.signature, l.order); } catch { r = null; }
     if (r === 'landed' || r === 'failed') {
       line.state = r; line.settledBy = 'follow';
-      noteOutcome(st, { kind: l.kind, order: { name: l.order, fields: l.fields }, ...(l.site ? { site: l.site } : {}), ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: obs.bell, limits });
+      noteOutcome(st, { kind: l.kind, order: { name: l.order, fields: l.fields }, ...(l.site ? { site: l.site } : {}), ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: l.kind === 'tile' ? l.bell : obs.bell, limits });
       log('reconcile', { line: l.key, order: l.order, outcome: r, signature: l.signature });
+      if (commits && r === 'landed') { const k = landedCommit(st, { name: l.order, fields: l.fields }, obs.bell); if (k) log('commit', { what: 'kept', bell: obs.bell, id: k.id, order: k.order, lag: k.lag, by: 'reconcile' }); }
     } else if (nowMs() - (line.signedAtMs ?? 0) >= OPEN_LINE_MS) {
       line.state = 'expired-unknown'; log('reconcile', { line: l.key, order: l.order, outcome: 'expired-unknown', why: 'no landing seen within the blockhash life; never sent again', signature: l.signature });
     }
@@ -60,11 +72,24 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
         why: ore.by === 'record' ? 'S1: mines are counted above my Holding\'s own terrain ore' : ore.by === 'landed' ? 'S1: my Holding does not say its terrain ore; mines are counted from my own landed builds' : 'S1: my terrain ore is not known (no TERRAIN_ORE, no complete record of my builds): ore copies are counted above the tier\'s base and may read low; a refusal for resources holds the build' });
     }
   }
+  // (ws13-territory: the resident's own land and the tiles it could claim — reads only; before the wide land's look, whose
+  //  claim order needs it in a world with player territory)
+  if (territory && obs.holding) {
+    try { obs.territory = await territory.look(obs, st); } catch (e) { obs.territory = { on: null, why: `territory look failed: ${String(e?.message ?? e).slice(0, 160)}` }; }
+    const seenT = obs.territory ? JSON.stringify(territorySeen(obs.territory)) : null;
+    if (seenT && st.territorySeen !== seenT) { st.territorySeen = seenT; log('territory', { what: 'seen', bell: obs.bell, ...territorySeen(obs.territory) }); }
+  }
   // (external-wide-orders: the wide land, read once per turn and memory change — reads only, nothing is sent)
   if (wide && obs.holding) {
     try { obs.wideLand = await wide.look(obs, st); } catch (e) { obs.wideLand = null; log('wide', { what: 'look-failed', why: String(e?.message ?? e).slice(0, 200) }); }
     const seen = obs.wideLand ? JSON.stringify(seenOf(obs).wide).replace(/[0-9]+/g, '#') : null;   // (said when it changes, not each turn's numbers)
     if (seen && st.wideSeen !== seen) { st.wideSeen = seen; log('wide', { what: 'seen', bell: obs.bell, ...seenOf(obs).wide }); }
+  }
+  // (civbench-impl P1, `--goals`: the world's goals, pushed into every turn's observation — read even before a village:
+  //  then the public posting only, as the page — and said once per turn in the log, a `goals` line)
+  if (goals) {
+    try { obs.worldGoals = await goals.look(obs); } catch (e) { obs.worldGoals = { on: false, why: `goals look failed: ${String(e?.message ?? e).slice(0, 160)}` }; }
+    if (st.goalsBell !== obs.bell) { st.goalsBell = obs.bell; log('goals', { bell: obs.bell, ...digestLine(obs.worldGoals) }); }
   }
   store.save();
   if (halted()) { log('stop', { why: 'halted-by-operator', bell: obs.bell }); return { did: 'halted' }; }
@@ -79,7 +104,10 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   const c = localCandidates(obs, st, { limits });
   if (st.day.acts >= limits.actionsPerDay) c.candidates.forEach(x => { x.held = [...(x.held ?? []), `the day's ${limits.actionsPerDay} actions are used`]; });
   let planned = null;
-  if (plan) {
+  // (ws13-territory: the tile of my next village's site is the brain's own order, not a plan step — workstream 04's plan
+  //  store knows no TerritoryClaim —: when it can be asked this turn, the plan is not asked for a step and stays as it is)
+  const siteTile = c.candidates.find(x => x.kind === 'tile' && x.meta?.purpose === 'site' && !x.held) ?? null;
+  if (plan && !siteTile) {
     let p;
     try { p = await plan.next({ obs, mem: st }); } catch (e) { p = { wait: `plan store: ${e.code ?? ''} ${String(e.message ?? e).slice(0, 160)}` }; }
     st.planActive = !p.none;
@@ -87,7 +115,21 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     if (p.use && st.day.acts >= limits.actionsPerDay) { store.save(); return { did: 'plan-wait', bell: obs.bell, why: `the day's ${limits.actionsPerDay} actions are used` }; }
     if (p.use) planned = p.use;
   }
-  const d = planned ? { choice: planned.cand.id, by: 'ws04-plan', why: `${planned.plan} step ${planned.idx + 1}/${planned.of}: ${planned.cand.why}` } : decideLocal({ candidates: c.candidates, obs }, provider);
+  // (civbench-impl P3, `--commit-log`: past-due commitments close as missed; the open ones are shown to the provider)
+  let answer = null;
+  if (commits) {
+    for (const m of expireCommits(st, obs.bell)) log('commit', { what: 'missed', bell: obs.bell, id: m.id, order: m.order, dueTurn: m.dueTurn });
+    obs.commitments = openCommits(st, obs.bell);
+  }
+  const asked = commits && provider ? { name: provider.name, charges: provider.charges, decide: x => (answer = provider.decide(x)) } : provider;
+  const d = planned ? { choice: planned.cand.id, by: 'ws04-plan', why: `${planned.plan} step ${planned.idx + 1}/${planned.of}: ${planned.cand.why}` }
+    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why } : decideLocal({ candidates: c.candidates, obs }, asked);
+  if (commits && answer && d.by !== 'refused') {
+    const t = takeCommits(st, answer, { bell: obs.bell, orders: commits.orders });
+    for (const m of t.made) log('commit', { what: 'made', bell: obs.bell, id: m.id, order: m.order, ...(m.target ? { target: m.target } : {}), dueTurn: m.dueTurn });
+    for (const m of t.dropped) log('commit', { what: 'dropped', bell: obs.bell, id: m.id, order: m.order, why: m.why });
+    for (const m of t.refused) log('commit', { what: 'refused', bell: obs.bell, ...m });
+  }
   st.decisions += 1;
   const summary = c.candidates.map(x => ({ id: x.id, score: Math.round(x.score * 100) / 100, ...(x.held ? { held: x.held } : {}) }));
   if (d.choice === 'wait') {
@@ -137,12 +179,13 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   //  route — holds that order as a refusal does; another order may still go in this turn)
   const holdNotSent = line.state === 'not-sent' && r.holdNotSent === true;
   if (r.signature && line.signature && r.signature !== line.signature) log('warning', { why: 'the relay named another signature than the one saved', saved: line.signature, relay: r.signature });
-  if (outcome !== 'refused-turn-used') noteOutcome(st, cand, holdNotSent ? 'refused' : line.state === 'unknown' ? 'unknown' : outcome, { bell: obs.bell, code: r.code ?? null, limits, resources: refusedForResources(r), obs });
+  if (outcome !== 'refused-turn-used') noteOutcome(st, cand, holdNotSent ? 'refused' : line.state === 'unknown' ? 'unknown' : outcome, { bell: obs.bell, code: r.code ?? null, limits, resources: refusedForResources(r), obs, programCode: Number.isInteger(r.programCode) ? r.programCode : null });
   if (planned) {
     const outcome4 = line.state === 'refused' && r.code === 'ResidentAlreadyActed' ? 'not-sent' : line.state;
     try { await plan.settle(planned, { outcome: outcome4, signature: line.signature ?? null, code: r.code ?? null, bookedBell: line.signature ? st.lastActBell : null }); }
     catch (e) { log('plan', { what: 'settle-failed', plan: planned.plan, planStep: planned.idx, outcome: outcome4, code: e.code ?? null, why: String(e.message ?? e).slice(0, 200), note: 'the step stays open in the store and is read again by its signature' }); }
   }
+  if (commits && line.state === 'landed') { const k = landedCommit(st, cand.order, obs.bell); if (k) log('commit', { what: 'kept', bell: obs.bell, id: k.id, order: k.order, lag: k.lag, stats: commitStats(st) }); }
   prune(st);
   store.save();   // (3)
   log('act', { bell: obs.bell, ...(planned ? { plan: planned.plan, planStep: planned.idx } : {}), order: cand.order.name, fields: cand.order.fields, outcome: line.state, ...(r.code ? { code: r.code } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(line.signature ? { signature: line.signature } : {}), bookedTurn: st.lastActBell, seen: { village: seenOf(obs)?.village ?? null } });

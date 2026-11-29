@@ -41,7 +41,7 @@ import { decode, encode } from '../../../permutation-server/web/sdk/base58.mjs';
 import { onLocalLane, selectLocalLane, localLane, COEXIST_LANE, COEXIST_MODE, COEXIST_LANE_WORD } from '../../../permutation-server/web/frontier/flocalplay-lane.mjs';
 import { COOP_BOARD_MODE, openWorldBoard, answerWorldBoard, coopRouteOf, coopTarget } from './local-play-coop-board.mjs';
 import { WORLD_GOALS_MODE, WORLD_GOALS_MODES, openWorldGoals, answerWorldGoals, goalsRouteOf, goalRulesOf, goalsMount } from './local-play-world-goals.mjs';
-import { OPERATOR_RESIDENTS_MODE, OPERATOR_RESIDENTS_SCHEMA, OPERATOR_RESIDENTS_MAX, OPERATOR_NATIONS_MAX, parseOperatorResidents, parseOperatorNations, operatorRelayPorts, operatorSlotPorts, homesOf } from './local-play-operator-policy.mjs';
+import { OPERATOR_RESIDENTS_MODE, OPERATOR_RESIDENTS_SCHEMA, OPERATOR_RESIDENTS_MAX, OPERATOR_NATIONS_MAX, OPERATOR_FACTIONS, OPERATOR_NEAR_MODE, parseOperatorResidents, parseOperatorNations, operatorRelayPorts, operatorSlotPorts, homesOf } from './local-play-operator-policy.mjs';
 import { OPERATOR_WAR_MODE, OPERATOR_WAR_MAX } from './local-play-operator-war.mjs';
 import { EXTERNAL_RESIDENTS_MODE, EXTERNAL_RESIDENTS_SCHEMA, EXTERNAL_RESIDENTS_MAX, parseExternalResidents, externalPorts, externalSpan } from './local-play-external-residents.mjs';
 const PROGRAM = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn';
@@ -206,23 +206,47 @@ export function pairTargetSummary(lines) {
   const pq = v => int(v, -1000, 1000);
   const pair = ready.pair, fort = Array.isArray(ready.new_ring_reachable) && ready.new_ring_reachable.length === 1 ? ready.new_ring_reachable[0] : null;
   const home = pair?.second_player_home;
+  // (fix-lp29-fog-fort, owner 2026-11-28 Q-FL28-1 → Q-LP29-1 (b): the runner's `second_player_role` (#299) — 'defend' (the
+  //  second player plays the fort's nation; a line without the field is read so, as before) or 'attack': both players
+  //  contest a fort of a THIRD nation, the second player's nation already chosen — the same as the first's, or another)
+  const role = pair?.second_player_role === undefined || pair?.second_player_role === 'defend' ? 'defend' : pair?.second_player_role === 'attack' ? 'attack' : null;
+  const sides = role === 'defend' ? ready.player_nation !== pair?.second_player_nation && fort?.keep_holder === pair?.second_player_nation
+    : role === 'attack' && int(fort?.keep_holder, 0, 5) && fort.keep_holder !== pair?.second_player_nation && fort.keep_holder !== ready.player_nation;
   const ok = pair && typeof pair === 'object' && fort && typeof fort === 'object' && home && typeof home === 'object'
-    && int(pair.second_player_nation, 0, 5) && int(ready.player_nation, 0, 5) && ready.player_nation !== pair.second_player_nation
+    && int(pair.second_player_nation, 0, 5) && int(ready.player_nation, 0, 5) && sides
     && pq(home.p) && pq(home.q) && int(home.site, 0, 255) && int(home.tile, 0, 60)
-    && pq(fort.p) && pq(fort.q) && int(fort.keep_tile, 0, 60) && fort.keep_holder === pair.second_player_nation
+    && pq(fort.p) && pq(fort.q) && int(fort.keep_tile, 0, 60)
     && int(pair.second_player_route_steps, 1, 32);
   if (!ok) return { state: 'invalid' };
   const check = all.filter(v => v.schema === PAIR_LINE && (v.pair_step === 'pair_ready' || v.pair_step === 'pair_not_ready')).at(-1);
-  const base = { nation: pair.second_player_nation, opponentNation: ready.player_nation, fort: { p: fort.p, q: fort.q, tile: fort.keep_tile } };
+  const base = { nation: pair.second_player_nation, opponentNation: ready.player_nation, fort: { p: fort.p, q: fort.q, tile: fort.keep_tile }, ...(role === 'attack' ? { role, holder: fort.keep_holder } : {}) };
   if (!check) return { state: 'predicted', ...base, home: { p: home.p, q: home.q, site: home.site, tile: home.tile } };
   if (check.pair_step === 'pair_not_ready') return { state: 'not_ready', ...base, home: { p: home.p, q: home.q, site: home.site, tile: home.tile } };
   // (ready: the runner's own re-check, every field, and it must be about the same fort and nation)
   const t = check.target, h = check.second_home;
-  const checked = t && typeof t === 'object' && h && typeof h === 'object' && t.p === fort.p && t.q === fort.q && t.keep_tile === fort.keep_tile && t.holder === pair.second_player_nation
+  const checked = t && typeof t === 'object' && h && typeof h === 'object' && t.p === fort.p && t.q === fort.q && t.keep_tile === fort.keep_tile && t.holder === fort.keep_holder
+    && (check.second_role === undefined || check.second_role === role)
     && pq(h.p) && pq(h.q) && int(h.site, 0, 255) && int(h.tile, 0, 60) && int(check.second_steps, 1, 32) && int(check.first_steps, 1, 32) && typeof check.as_predicted === 'boolean';
   if (!checked) return { state: 'invalid' };
   return { state: 'ready', ...base, home: { p: h.p, q: h.q, site: h.site, tile: h.tile } };
 }
+/**
+ * (fix-lp29-fog-fort, owner r0ze 2026-11-28 09:05, Q-LP29-1 (b)) TEST-ONLY capture demo: the fort the demo PREPARED — its
+ * province and keep tile and the nation that held it when chosen — from the demo's ready line (`new_ring_reachable`, exactly
+ * one), so the page's guide and keep list may name it under the fog (screens/demofort.mjs). Numbers only, every field
+ * checked; no defender count (the page shows that only once the tile is in sight). `{state: 'pending'}` before the ready
+ * line, `{state: 'ready', fort: {p, q, tile}, holder}`, anything else `{state: 'invalid'}` (fail closed).
+ */
+export function demoFortSummary(lines) {
+  const ready = (Array.isArray(lines) ? lines : []).filter(v => v && typeof v === 'object' && v.test_only === true && v.schema === DEMO_LINE && v.demo_step === 'ready').at(-1);
+  if (!ready) return { state: 'pending' };
+  const int = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
+  const fort = Array.isArray(ready.new_ring_reachable) && ready.new_ring_reachable.length === 1 ? ready.new_ring_reachable[0] : null;
+  if (!fort || typeof fort !== 'object' || !int(fort.p, -1000, 1000) || !int(fort.q, -1000, 1000) || !int(fort.keep_tile, 0, 60) || !int(fort.keep_holder, 0, 5)
+    || !int(ready.player_nation, 0, 5) || fort.keep_holder === ready.player_nation) return { state: 'invalid' };
+  return { state: 'ready', fort: { p: fort.p, q: fort.q, tile: fort.keep_tile }, holder: fort.keep_holder };
+}
+export const DEMO_FORT_MODE = 'capture-demo-fort-v1';
 /** One call of this world's own runner's JSON-RPC (loopback, the port this launcher gave it): its result. */
 // (fix-loop7, D-verify-pr136-2: a world's runner guards its time control — frontier_pause / resume / setScale / hold /
 //  release — with a per-world token that only this launcher holds: given to the runner process alone, in its environment
@@ -789,10 +813,11 @@ export class WorldManager {
       record.goals = world.goals ?? null;
       record.pairHerald = opts.second ? (world.pair?.second === opts.second && typeof world.pair.herald === 'string' ? world.pair.herald : null) : null;
       record.pairView = opts.second && typeof world.pairView === 'function' ? world.pairView : null;
+      record.demoFort = typeof world.demoFort === 'function' ? world.demoFort : null;
       if (opts.second && record.pairHerald === null) { await world.stop(); throw fault('PairNotReady', 503); }
       record.externalHerald = new Map(Object.entries(world.external ?? {}));
       if ((opts.external ?? []).some(a => typeof record.externalHerald.get(a) !== 'string')) { await world.stop(); throw fault('ExternalResidentsNotReady', 503); }
-      return { herald: world.herald, ...(opts.second ? { pair: { role: 'first', mode: CONTEST_PAIR_MODE } } : {}), ...(world.natural === true ? { natural: true } : {}), ...(world.marchTrial === true ? { marchTrial: true } : {}), ...(world.captureDemo ? { captureDemo: world.captureDemo } : {}), ...(world.landPreview === true ? { landPreview: true } : {}), ...(world.continuous === true ? { continuous: true } : {}), ...(world.persisted && typeof world.persisted.resumed === 'boolean' ? { persisted: { resumed: world.persisted.resumed } } : {}), ...(world.prepared ? { prepared: world.prepared } : {}), ...(world.conquestWorld ? { conquestWorld: world.conquestWorld } : {}), ...(world.wideLand ? { wideLand: world.wideLand } : {}), ...(world.lane ? { lane: world.lane } : {}), ...(record.expiry ? { expiry: record.expiry } : {}) };
+      return { herald: world.herald, ...(opts.second ? { pair: { role: 'first', mode: CONTEST_PAIR_MODE } } : {}), ...(world.natural === true ? { natural: true } : {}), ...(world.marchTrial === true ? { marchTrial: true } : {}), ...(world.captureDemo ? { captureDemo: world.captureDemo } : {}), ...(world.landPreview === true ? { landPreview: true } : {}), ...(world.continuous === true ? { continuous: true } : {}), ...(world.persisted && typeof world.persisted.resumed === 'boolean' ? { persisted: { resumed: world.persisted.resumed } } : {}), ...(world.prepared ? { prepared: world.prepared } : {}), ...(world.conquestWorld ? { conquestWorld: world.conquestWorld } : {}), ...(world.wideLand ? { wideLand: world.wideLand } : {}), ...(Array.isArray(world.aiNations) ? { aiNations: world.aiNations, ...(world.aiNear === true ? { aiNear: true } : {}) } : {}), ...(world.lane ? { lane: world.lane } : {}), ...(record.expiry ? { expiry: record.expiry } : {}) };
     }).catch(e => { forget(); throw e; });
     return record.promise;
   }
@@ -842,6 +867,25 @@ export class WorldManager {
     return { pair: { mode: CONTEST_PAIR_MODE, role, target, world: { herald, expiry: record.expiry } } };
   }
   /**
+   * (fix-lp29-fog-fort, Q-LP29-1 (b)) TEST-ONLY capture demo: the fort the demo prepared (`demoFortSummary`), for the
+   * world's own address (or the second address of its pair) while it runs; `{demoFort: {mode, target, world}}`. A world
+   * that is not a capture demo, any other address, a world still starting or ending: refused. Nothing is changed by asking.
+   */
+  async demoFort(wallet) {
+    if (!validWallet(wallet)) throw fault('InvalidWallet');
+    if (!this.config.captureDemo) throw fault('NotADemo', 404);
+    const second = this.pairOf.has(wallet), first = second ? this.pairOf.get(wallet) : wallet;
+    const record = this.worlds.get(first);
+    if (!record || record.stopping || !record.herald) throw fault('WorldNotFound', 404);
+    if (!record.demoFort) throw fault('NotADemo', 404);
+    const target = await record.demoFort();
+    if (this.worlds.get(first) !== record || record.stopping) throw fault('WorldNotFound', 404);
+    if (!target || typeof target !== 'object') throw fault('DemoFortUnavailable', 503);
+    const herald = second ? record.pairHerald : record.herald;
+    if (typeof herald !== 'string' || !record.expiry) throw fault('WorldNotFound', 404);
+    return { demoFort: { mode: DEMO_FORT_MODE, target, world: { herald, expiry: record.expiry } } };
+  }
+  /**
    * End one world, named by its public address. Only a world of this manager, and only this one: the others go on.
    * A world still starting is stopped where it is. Resolves once its processes are gone and its ports are free.
    */
@@ -888,6 +932,15 @@ export const WORLD_POST_ROUTES = Object.freeze([
 /** The reads beside the herald's public `/h/*`: the relay's public pins. */
 export const WORLD_GET_ROUTES = Object.freeze(['/gw/f/local-play/info']);
 export const WORLD_WS_ROUTE = '/h/ws';
+/**
+ * The herald's nation chat (frontier-node/crates/herald/src/chat.rs; owner Q-PT-11 (a)): the page's three JSON POSTs —
+ * every one signed by the player's wallet or carrying a wallet-signed read token, checked by the herald — and its live
+ * socket. Its operator paths (`/h/chat/admin/*`) are not here: they are the operator's, on the herald's own loopback port.
+ */
+export const WORLD_CHAT_POST_ROUTES = Object.freeze(['/h/chat/post', '/h/chat/read', '/h/chat/report']);
+export const WORLD_CHAT_WS_ROUTE = '/h/chat/ws';
+/** The chat's one public read (whether it is on, the world it signs for, its limits): no message in it. */
+export const WORLD_CHAT_INFO_ROUTE = '/h/chat/info';
 /** The request target as `{path, query}` when it is a plain origin-form path (no dot or empty segment, no escape), else null. */
 export function worldTarget(url) {
   if (typeof url !== 'string' || url.length > 2048) return null;
@@ -909,7 +962,9 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
     if (!here(req) || (origin !== undefined && !known)) return answer(res, 403, { error: 'WorldOriginDenied' });
     if (known) res.setHeader('access-control-allow-origin', origin);
     const target = worldTarget(req.url); if (!target) return answer(res, 400, { error: 'BadWorldPath' });
-    const read = target.path.startsWith('/h/') || WORLD_GET_ROUTES.includes(target.path), write = WORLD_POST_ROUTES.includes(target.path);
+    const write = WORLD_POST_ROUTES.includes(target.path) || WORLD_CHAT_POST_ROUTES.includes(target.path);
+    // (a chat POST is a write, never a read: `/h/chat/*` is not passed on as a GET — its socket is the upgrade below)
+    const read = !write && (!target.path.startsWith('/h/chat/') || target.path === WORLD_CHAT_INFO_ROUTE) && (target.path.startsWith('/h/') || WORLD_GET_ROUTES.includes(target.path));
     if (!read && !write) return answer(res, 404, { error: 'WorldRouteDenied' });
     if (req.method === 'OPTIONS') {
       // (a preflight exists only for a write: the page's reads are simple requests)
@@ -945,10 +1000,12 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
     const refuse = (status, text) => socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     socket.on('error', () => {});
     if (!here(req) || !origins.has(req.headers.origin)) return refuse(403, 'Forbidden');
-    if (req.method !== 'GET' || req.url !== WORLD_WS_ROUTE || String(req.headers.upgrade).toLowerCase() !== 'websocket') return refuse(404, 'Not Found');
+    // (the herald's diff socket, or its nation chat socket — whose first message must be a wallet-signed read token)
+    const route = [WORLD_WS_ROUTE, WORLD_CHAT_WS_ROUTE].find(r => r === req.url);
+    if (req.method !== 'GET' || !route || String(req.headers.upgrade).toLowerCase() !== 'websocket') return refuse(404, 'Not Found');
     const upstream = net.connect(targetPort, '127.0.0.1', () => {
       const keep = ['upgrade', 'connection', 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-protocol'].filter(k => typeof req.headers[k] === 'string');
-      upstream.write(`GET ${WORLD_WS_ROUTE} HTTP/1.1\r\nHost: 127.0.0.1:${targetPort}\r\n` + keep.map(k => `${k}: ${req.headers[k]}\r\n`).join('') + '\r\n');
+      upstream.write(`GET ${route} HTTP/1.1\r\nHost: 127.0.0.1:${targetPort}\r\n` + keep.map(k => `${k}: ${req.headers[k]}\r\n`).join('') + '\r\n');
       if (head.length) upstream.write(head); socket.pipe(upstream).pipe(socket);
     });
     for (const s of [socket, upstream]) { sockets.add(s); s.on('close', () => sockets.delete(s)); }
@@ -958,6 +1015,8 @@ export function createWorldProxy({ port, targetPort, launcherPort, relayPort = n
   server.closeNow = () => new Promise(r => { for (const s of sockets) s.destroy(); server.close(() => r()); server.closeAllConnections(); });
   return server;
 }
+/** (fix-loop16, Q-LP16-4) The nation of each operator resident of a launcher config, by resident index: the named nations (`--operator-nations`), else the fixed OPERATOR_FACTIONS. */
+export const operatorNationsOf = c => (c?.operatorNations ? [...c.operatorNations] : OPERATOR_FACTIONS.slice(0, c?.operatorResidents ?? 0));
 /** The lamports each operator resident's wallet is given: the runner's own amount for a player (fees and rent only). */
 export const OPERATOR_LAMPORTS = 10_000_000_000;
 export const OPERATOR_HOMES_MS = 30000, OPERATOR_WALLETS_MS = 10000;
@@ -970,7 +1029,7 @@ export const OPERATOR_HOMES_MS = 30000, OPERATOR_WALLETS_MS = 10000;
  * arguments, on the residents' ports. → `{count, wallets, ports}` (also written to `operators.json`: the operator's
  * own roster of who is an AI, kept beside the world, never sent to a page). Any refusal ends the world's start.
  */
-export async function startOperatorResidents({ n, nations = null, dir, ports, rpc, herald, players, launch, launchSide, relayArgsFor, root, stopping, limit = {}, pace = {}, war = false, keysDir = null, wideTargets = null, goals = null }) {
+export async function startOperatorResidents({ n, nations = null, dir, ports, rpc, herald, players, launch, launchSide, relayArgsFor, root, stopping, limit = {}, pace = {}, war = false, keysDir = null, wideTargets = null, goals = null, near = null }) {
   // (`nations`: the TEST-ONLY `--operator-nations` list, one nation per resident, up to six; otherwise the fixed four)
   if (!Number.isInteger(n) || n < 1 || n > (war ? OPERATOR_WAR_MAX : nations ? OPERATOR_NATIONS_MAX : OPERATOR_RESIDENTS_MAX) || ports.length !== n || (nations && (nations.length !== n || parseOperatorNations(nations.join(',')) === null))) throw fault('InvalidOperatorResidents', 503);
   for (const p of ports) await freePort(p);
@@ -989,7 +1048,10 @@ export async function startOperatorResidents({ n, nations = null, dir, ports, rp
     // (⑧ P2, TEST-ONLY: a persisted world keeps its residents' keys in its own private dir, so a resume has the same residents)
     ...(keysDir ? ['--keys-dir', keysDir] : []),
     // (TEST-ONLY wide play: the opened wide provinces, so the residents claim wide land within reach of a rim village)
-    ...(Array.isArray(wideTargets) && wideTargets.length ? ['--wide', JSON.stringify(wideTargets)] : [])]);
+    ...(Array.isArray(wideTargets) && wideTargets.length ? ['--wide', JSON.stringify(wideTargets)] : []),
+    // (fix-loop16, owner Q-LP16-2 (b), TEST-ONLY `--operator-near`: resident 0 waits for this PUBLIC address's first village
+    //  and settles beside it — local-play-operator-policy.mjs nearChoice. A public address only, never a key)
+    ...(near ? ['--near', near] : [])]);
   let first = null;
   for (const until = Date.now() + (limit.operatorWalletsMs ?? OPERATOR_WALLETS_MS); !first && Date.now() < until && !stopping();) {
     try { first = JSON.parse((await fs.readFile(path.join(dir, 'operators.out'), 'utf8')).split('\n')[0]); } catch { /* not a whole line yet */ }
@@ -1289,7 +1351,10 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     if (second !== null) launch('relay-b', process.execPath, [path.join(c.root, 'permutation-gateway/src/frontier/local-play-relay-server.mjs'), ...relayArgsFor(second, pairPorts.relay)]);
     // (no --web: the page is the launcher's own; a world serves records and the relay, never a second copy of the page)
     // (a natural world has no synthetic account to seed: its herald folds the real transactions only)
-    launch('herald', c.herald, ['--data', path.join(home ?? dir, 'herald'), '--program', meta.program, '--season', String(meta.season_id), '--rpc', meta.rpc_url, '--listen', `127.0.0.1:${internalHerald}`, '--source', 'localnet', '--cluster', 'localnet', ...(natural ? [] : ['--local-play-metadata', path.join(dir, 'metadata.json')]), '--relay', `127.0.0.1:${relay}`, ...(HERALD_OUTPUT_MODES.includes(c.heraldOutput) ? ['--output', c.heraldOutput] : [])]);
+    // (nation chat, TEST-ONLY local worlds: the herald keeps the world's messages beside its own data; no operator token — a
+    //  local world's operator reads `chat/reports.json` there. A herald built before the chat ignores the flag.)
+    const chatArgs = ['--chat-dir', path.join(home ?? dir, 'chat')];
+    launch('herald', c.herald, ['--data', path.join(home ?? dir, 'herald'), '--program', meta.program, '--season', String(meta.season_id), '--rpc', meta.rpc_url, '--listen', `127.0.0.1:${internalHerald}`, '--source', 'localnet', '--cluster', 'localnet', ...chatArgs, ...(natural ? [] : ['--local-play-metadata', path.join(dir, 'metadata.json')]), '--relay', `127.0.0.1:${relay}`, ...(HERALD_OUTPUT_MODES.includes(c.heraldOutput) ? ['--output', c.heraldOutput] : [])]);
     proxy = createWorldProxy({ port: herald, targetPort: internalHerald, launcherPort: c.port });
     await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(herald, '127.0.0.1', resolve); });
     if (second !== null) {
@@ -1320,7 +1385,7 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     const operatorKeys = persist && natural && c.operatorResidents ? path.join(home, 'operator-keys') : null;
     if (operatorKeys) await ensurePrivateDir(operatorKeys);
     const operators = natural && c.operatorResidents ? await startOperatorResidents({ keysDir: operatorKeys, n: c.operatorResidents, dir, ports: operatorRelayPorts(c.worldPort, slot, c.operatorResidents, WORLD_LIMIT, c.operatorNations ? OPERATOR_NATIONS_MAX : OPERATOR_RESIDENTS_MAX), nations: c.operatorNations ?? null, rpc, herald,
-      players: [wallet, ...(second !== null ? [second] : [])], launch, launchSide, relayArgsFor, root: c.root, stopping: () => stopping !== null, limit, pace: c.operatorPace ?? {}, war: !!c.operatorWar, wideTargets: wide ? wideTargetsOf(meta) : null, goals: goals ? `http://127.0.0.1:${c.port}${goalsMount(herald)}/goals/state` : null }) : null;
+      players: [wallet, ...(second !== null ? [second] : [])], launch, launchSide, relayArgsFor, root: c.root, stopping: () => stopping !== null, limit, pace: c.operatorPace ?? {}, war: !!c.operatorWar, wideTargets: wide ? wideTargetsOf(meta) : null, goals: goals ? `http://127.0.0.1:${c.port}${goalsMount(herald)}/goals/state` : null, near: c.operatorNear ? wallet : null }) : null;
     if (operators) await fs.writeFile(path.join(dir, 'processes.json'), JSON.stringify({ started, wallet, ...(second !== null ? { second } : {}), pids: children.map(p => p.pid), ports: [rpc, ws, herald, relay, internalHerald, ...(pairPorts ? [pairPorts.herald, pairPorts.relay] : []), ...operators.ports] }));
     // (TEST-ONLY external residents, ⑤ option B: only on a natural world whose launcher admitted their public addresses;
     //  each gets the newcomer's set-up and nothing else — the player's funding, a relay pinned to its own wallet, a
@@ -1365,8 +1430,16 @@ export async function startWorld(c, wallet, slot, onStop, signal, opts = {}) {
     const keeper = async () => { try { return keeperSummary([...(await keeperLines()).values()]); } catch { return null; } };
     // (TEST-ONLY contest pair: the fort and nations the two players meet over, read only when a player asks)
     const pairView = second !== null ? async () => { try { return pairTargetSummary(await runnerLines(dir)); } catch { return null; } } : null;
-    return { herald: `http://localhost:${herald}`, stop, expiry, keeper, ...(coop ? { coop } : {}), ...(goals ? { goals } : {}), ...(external ? { external: external.heralds } : {}), ...(second !== null ? { pair: { second, herald: `http://localhost:${pairPorts.herald}` }, pairView } : {}), ...(natural ? { natural: true } : {}), ...(c.coexist === true ? { lane: COEXIST_LANE_WORD } : {}), ...(marchTrial ? { marchTrial: true } : {}), ...(demo !== null ? { captureDemo: { scale: demo.scale } } : {}), ...(land ? { landPreview: true } : {}), ...(prepared ? { prepared } : {}), ...(conquestWorld ? { conquestWorld } : {}),
+    // (fix-lp29-fog-fort: the capture demo's prepared fort, read only when a page asks; once ready it never changes, so it
+    //  is kept and runner.out is not read again)
+    let fortSeen = null;
+    const demoFort = demo !== null ? async () => { if (fortSeen) return fortSeen; try { const v = demoFortSummary(await runnerLines(dir)); if (v.state === 'ready') fortSeen = v; return v; } catch { return null; } } : null;
+    return { herald: `http://localhost:${herald}`, stop, expiry, keeper, ...(coop ? { coop } : {}), ...(goals ? { goals } : {}), ...(external ? { external: external.heralds } : {}), ...(second !== null ? { pair: { second, herald: `http://localhost:${pairPorts.herald}` }, pairView } : {}), ...(natural ? { natural: true } : {}), ...(c.coexist === true ? { lane: COEXIST_LANE_WORD } : {}), ...(marchTrial ? { marchTrial: true } : {}), ...(demo !== null ? { captureDemo: { scale: demo.scale } } : {}), ...(demoFort ? { demoFort } : {}), ...(land ? { landPreview: true } : {}), ...(prepared ? { prepared } : {}), ...(conquestWorld ? { conquestWorld } : {}),
       ...(wide ? { wideLand: { scale: c.wideScale ?? 1, targets: wideTargetsOf(meta) } } : {}),
+      // (fix-loop16, owner 2026-11-25 12:04 Q-LP16-4 (a): the NATIONS that have an operator AI resident, for the nation
+      //  picker's mark — nation numbers only: no wallet, no village, nothing that says which resident is an AI. With
+      //  `--operator-near` resident 0 has no nation until the player has a village, so it is not in the list; `aiNear` says so)
+      ...(operators ? { aiNations: operatorNationsOf(c).slice(c.operatorNear ? 1 : 0), ...(c.operatorNear ? { aiNear: true } : {}) } : {}),
       ...(continuous ? { continuous: true } : {}), ...(persist ? { persisted: { resumed: meta.persist.resumed } } : {}) };
   } catch (e) { await stop(`startup-failed${e?.status && e.code ? `:${e.code}` : ''}`); throw e; }
 }
@@ -1389,7 +1462,7 @@ export function createLauncherServer(c, manager = new WorldManager(c)) {
     try {
       if (!allowedHosts.has(req.headers.host) || !['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress)) throw fault('HostDenied', 403);
       const url = new URL(req.url, `http://${req.headers.host}`);
-      if (url.pathname === '/local-play/start' || url.pathname === '/local-play/stop' || url.pathname === '/local-play/worlds' || url.pathname === '/local-play/keeper' || url.pathname === '/local-play/pair') {
+      if (url.pathname === '/local-play/start' || url.pathname === '/local-play/stop' || url.pathname === '/local-play/worlds' || url.pathname === '/local-play/keeper' || url.pathname === '/local-play/pair' || url.pathname === '/local-play/demo-fort') {
         if (req.method !== 'POST') throw fault('MethodNotAllowed', 405);
         if (req.headers.origin !== `http://${req.headers.host}` || req.headers['content-type']?.split(';')[0].trim() !== 'application/json') throw fault('OriginDenied', 403);
         const body = (await readBody(req, 256)).toString('utf8');
@@ -1407,6 +1480,7 @@ export function createLauncherServer(c, manager = new WorldManager(c)) {
         const wallet = parseStart(parsed);
         if (url.pathname === '/local-play/keeper') return answer(res, 200, await manager.keeper(wallet));
         if (url.pathname === '/local-play/pair') return answer(res, 200, await manager.pair(wallet));
+        if (url.pathname === '/local-play/demo-fort') return answer(res, 200, await manager.demoFort(wallet));
         return answer(res, 200, await manager.start(wallet));
       }
       // (TEST-ONLY `--world-goals`: the goals judge of one live world, read only — local-play-world-goals.mjs)
@@ -1530,6 +1604,11 @@ export const USAGE = `local-play launcher (this machine only)
        --operator-residents: the same residents, one per named nation, in that order (up to six; the six-nation
        recording, scripts/demo/sixnation). Their relays take 6 more ports per world after the worlds' ten.
        Not with --persist]
+    [--operator-near operator-near-v1: TEST-ONLY, only with --wide-land and --operator-residents (scripts/play-local.sh
+       --ai-near; owner decision Q-LP16-2 (b)): operator resident 0 joins no nation at first; once the player has a
+       first village it joins the other nation whose rim village site is nearest to that village, asks for that site
+       and claims wide land toward the player. So tiles of another nation stand within an expedition's reach (4
+       provinces). No rule, parameter or reach changes: an ordinary resident, placed by choice of site]
     [--operator-max-acts <1-9999>: TEST-ONLY, only with --operator-residents or --operator-nations: each resident's
        send cap for the whole world (without it: none; still one action per bell, Q16-2); the cadence and the refusal limit stay the residents' own]
     [--operator-war operator-war-v1: TEST-ONLY, only with --operator-residents and --march-trial (any natural world: kept,
@@ -1560,13 +1639,13 @@ export const USAGE = `local-play launcher (this machine only)
   Ports: the page on --port; a world on five from --world-port (RPC, WS, public proxy, relay, herald), the second
   world on the next five. All within 41000-41999, none of 41904-41907, 127.0.0.1 only.`;
 export async function parseConfig(args) {
-  const out = {}; const keys = new Set(['root', 'data', 'runner', 'herald', 'depart', 'preview', 'resident', 'artifact', 'artifact-sha', 'conquest', 'world-preset', 'prepare-scale', 'port', 'world-port', 'economy', 'world-ttl-minutes', 'natural-runner', 'march-trial', 'capture-demo', 'demo-scale', 'contest-pair', 'herald-output', 'world-option', 'operator-residents', 'operator-nations', 'operator-max-acts', 'external-residents', 'continuous', 'persist', 'fresh-map', 'prize-epochs', 'coop-board', 'operator-war', 'wide-land', 'wide-scale', 'coexist', 'world-goals', 'flag-keeps-hold', 'flag-keeps-need', 'flag-keeps-member']);
+  const out = {}; const keys = new Set(['root', 'data', 'runner', 'herald', 'depart', 'preview', 'resident', 'artifact', 'artifact-sha', 'conquest', 'world-preset', 'prepare-scale', 'port', 'world-port', 'economy', 'world-ttl-minutes', 'natural-runner', 'march-trial', 'capture-demo', 'demo-scale', 'contest-pair', 'herald-output', 'world-option', 'operator-residents', 'operator-nations', 'operator-near', 'operator-max-acts', 'external-residents', 'continuous', 'persist', 'fresh-map', 'prize-epochs', 'coop-board', 'operator-war', 'wide-land', 'wide-scale', 'coexist', 'world-goals', 'flag-keeps-hold', 'flag-keeps-need', 'flag-keeps-member']);
   // (⑰ owner decision 2026-11-18 21:44 (t353u): no AI residents in paid periods. This launcher has no prize lane —
   //  paid windows run only under `frontier-stack up --continuous --prize-epochs` — so `--prize-epochs` is always
   //  refused here, and by name when operator AI residents (⑤A) or external AI residents (⑤B) are asked for with it)
   //  (checked before the strict flag loop, so a ⑤B `--external-residents` is named even where this launcher lacks it)
   if (args.includes('--prize-epochs')) {
-    if (args.includes('--operator-residents') || args.includes('--operator-nations') || args.includes('--external-residents')) throw fault('AiResidentsInPaidWindow');
+    if (args.includes('--operator-residents') || args.includes('--operator-nations') || args.includes('--operator-near') || args.includes('--external-residents')) throw fault('AiResidentsInPaidWindow');
     throw fault('PrizeNotInLauncher');
   }
   for (let i = 0; i < args.length; i += 2) { const k = args[i]?.slice(2); if (!args[i]?.startsWith('--') || !keys.has(k) || out[k] || !args[i + 1]) throw fault('InvalidArguments'); out[k] = args[i + 1]; }
@@ -1642,6 +1721,10 @@ export async function parseConfig(args) {
   // (`--operator-nations` is not for a persisted world: `--persist` keeps the residents' keys by resident index, and a
   //  resumed world given another nation order would name a nation its kept Citizen is not of)
   if (operatorNations !== undefined && out.persist !== undefined) throw fault('InvalidOperatorResidents');
+  // (fix-loop16, owner Q-LP16-2 (b): `--operator-near operator-near-v1`, TEST-ONLY, only with `--wide-land` and
+  //  `--operator-residents` — never `--operator-nations`, whose order names resident 0's nation: resident 0 joins no
+  //  nation until the player has a first village, then settles the nearest rim site of another nation)
+  if (out['operator-near'] !== undefined && (out['operator-near'] !== OPERATOR_NEAR_MODE || out['wide-land'] === undefined || out['operator-residents'] === undefined)) throw fault('InvalidOperatorNear');
   // (`--operator-max-acts <1-9999>`, TEST-ONLY, only with residents: each resident's send budget for a long recording;
   //  without it the residents' own default, OPERATOR_DEFAULTS.maxActs = none; one action per bell either way (Q16-2). The cadence, gap and refusal limit are unchanged)
   if (out['operator-max-acts'] !== undefined && (operatorResidents === undefined || !/^[1-9][0-9]{0,3}$/.test(out['operator-max-acts']))) throw fault('InvalidOperatorResidents');
@@ -1657,7 +1740,7 @@ export async function parseConfig(args) {
   const worldGoals = out['world-goals'] === undefined ? undefined : goalRulesOf({ hold: out['flag-keeps-hold'], need: out['flag-keeps-need'], member: out['flag-keeps-member'] });
   // (a world's life: the default two hours, or the operator's whole minutes; refused, never rounded, when malformed)
   const worldTtlMs = parseWorldTtl(out['world-ttl-minutes']);
-  const c = { ...out, port, worldPort, worldTtlMs, artifactSha: out['artifact-sha'], ...(prepareScale !== undefined ? { prepareScale } : {}), ...(worldPreset !== undefined ? { worldPreset } : {}), ...(out['natural-runner'] !== undefined ? { naturalRunner: out['natural-runner'] } : {}), ...(out['march-trial'] !== undefined ? { marchTrial: true } : {}), ...(out.continuous !== undefined ? { continuous: true } : {}), ...(out.persist !== undefined ? { persist: true } : {}), ...(out['fresh-map'] !== undefined ? { freshMap: true } : {}), ...(out['coop-board'] !== undefined ? { coopBoard: true } : {}), ...(worldGoals ? { worldGoals } : {}), ...(out['operator-war'] !== undefined ? { operatorWar: true } : {}), ...(out['wide-land'] !== undefined ? { wideLand: true } : {}), ...(out.coexist !== undefined ? { coexist: true } : {}), ...(out['wide-scale'] !== undefined ? { wideScale: parseWideScale(out['wide-scale']) } : {}), ...(out['capture-demo'] !== undefined ? { captureDemo: { scale: parseDemoScale(out['demo-scale']) } } : {}), ...(out['contest-pair'] !== undefined ? { contestPair: true } : {}), ...(out['herald-output'] !== undefined ? { heraldOutput: out['herald-output'] } : {}), ...(out['world-option'] !== undefined ? { landPreview: true } : {}), ...(operatorResidents !== undefined ? { operatorResidents } : {}), ...(operatorNations ? { operatorNations } : {}), ...(operatorPace ? { operatorPace } : {}), ...(externalResidents !== undefined ? { externalResidents } : {}), web: await fs.realpath(path.join(out.root, 'permutation-server/web')) };
+  const c = { ...out, port, worldPort, worldTtlMs, artifactSha: out['artifact-sha'], ...(prepareScale !== undefined ? { prepareScale } : {}), ...(worldPreset !== undefined ? { worldPreset } : {}), ...(out['natural-runner'] !== undefined ? { naturalRunner: out['natural-runner'] } : {}), ...(out['march-trial'] !== undefined ? { marchTrial: true } : {}), ...(out.continuous !== undefined ? { continuous: true } : {}), ...(out.persist !== undefined ? { persist: true } : {}), ...(out['fresh-map'] !== undefined ? { freshMap: true } : {}), ...(out['coop-board'] !== undefined ? { coopBoard: true } : {}), ...(worldGoals ? { worldGoals } : {}), ...(out['operator-war'] !== undefined ? { operatorWar: true } : {}), ...(out['wide-land'] !== undefined ? { wideLand: true } : {}), ...(out.coexist !== undefined ? { coexist: true } : {}), ...(out['wide-scale'] !== undefined ? { wideScale: parseWideScale(out['wide-scale']) } : {}), ...(out['capture-demo'] !== undefined ? { captureDemo: { scale: parseDemoScale(out['demo-scale']) } } : {}), ...(out['contest-pair'] !== undefined ? { contestPair: true } : {}), ...(out['herald-output'] !== undefined ? { heraldOutput: out['herald-output'] } : {}), ...(out['world-option'] !== undefined ? { landPreview: true } : {}), ...(operatorResidents !== undefined ? { operatorResidents } : {}), ...(operatorNations ? { operatorNations } : {}), ...(out['operator-near'] !== undefined ? { operatorNear: true } : {}), ...(operatorPace ? { operatorPace } : {}), ...(externalResidents !== undefined ? { externalResidents } : {}), web: await fs.realpath(path.join(out.root, 'permutation-server/web')) };
   for (const file of [c.runner, c.herald, c.depart, c.preview, c.resident, c.artifact, ...(c.conquest ? [c.conquest] : []), ...(c.naturalRunner ? [c.naturalRunner] : []), path.join(c.root, 'permutation-gateway/src/frontier/local-play-relay-server.mjs')]) if (!(await fs.stat(file).catch(() => null))?.isFile()) throw fault('MissingFile');
   await fs.mkdir(c.data, { recursive: true });
   // (persisted worlds: their parent is private, made so here, and a looser one refuses the launcher's start)

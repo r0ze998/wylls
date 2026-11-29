@@ -39,6 +39,24 @@ export function spanWords(secs) {
   if (s < 48 * 3600) return L`${fmtNum(Math.round(s / 3600))} 時間`;
   return L`${fmtNum(Math.round(s / 86400))} 日`;
 }
+/**
+ * (fix-loop17, LP17-7) Seconds in words for a time LEFT, finer between an hour and a half and two days: hours and
+ * minutes to the nearest ten ("1 時間 40 分", "2 時間 20 分"; a whole hour stays "2 時間"). The join card says two
+ * deadlines side by side; with `spanWords` 101 and 143 minutes both read 「約 2 時間」. Other lengths are `spanWords`'.
+ * `key` names the deadline: its last-said tens are held until the time left is LEFT_HOLD_MIN minutes away from them, so
+ * a fast clock's measured pace (a few per cent of jitter, clock.mjs) does not flip 「1 時間 30 分」 ⇄ 「1 時間 40 分」.
+ */
+export const LEFT_HOLD_MIN = 8;
+const saidLeft = new Map();
+const fineWords = m => { const h = Math.floor(m / 60), r = m % 60; return r ? L`${fmtNum(h)} 時間 ${fmtNum(r)} 分` : L`${fmtNum(h)} 時間`; };
+export function spanFine(secs, key = null) {
+  const s = Math.max(0, Math.round(secs)), was = key === null ? undefined : saidLeft.get(key);
+  if (was !== undefined && Math.abs(s / 60 - was) < LEFT_HOLD_MIN) return fineWords(was);
+  if (s < 90 * 60 || s >= 48 * 3600) { if (key !== null) saidLeft.delete(key); return spanWords(s); }
+  const m = Math.round(s / 600) * 10;
+  if (key !== null) saidLeft.set(key, m);
+  return fineWords(m);
+}
 /** A turn's length of game time ("10 分"). */
 export const turnSpan = () => spanWords(BELL_SECS);
 /** A turn's length as the player lives it: game time, and on a faster clock the real time too. */
@@ -47,6 +65,29 @@ export const turnLine = () => { const r = rate(); return r === null ? L`ゲー�
 /** How long `n` turns last as the player lives them ("約 12 時間"; on a faster clock the real time) — newcomer-ux: the
  *  guide said "hold 72 turns" and never how long that is (12 hours at the natural clock). */
 export const turnsLine = n => { const r = rate(), g = Math.max(0, Number(n) || 0) * BELL_SECS; return r === null ? L`ゲーム内で約 ${spanWords(g)}` : r > 1 ? L`この世界の実時間で約 ${spanWords(g / r)}` : L`約 ${spanWords(g)}`; };
+
+/**
+ * (owner-answers-ui, owner 2026-11-26 10:52 Q-EUA2-4 = Q-EUA-1 A) A game-time length said with its real length on a
+ * faster clock: 「（実時間で約 10 秒）」 after "8:53" at ×60. Nothing at the natural clock or while the pace is not known
+ * (fix-loop8, LP8-10: never a guess). `secs` are chain (game) seconds.
+ */
+export const realTail = secs => {
+  const r = rate(), s = Number(secs);
+  if (r === null || !(r > 1) || !Number.isFinite(s) || !(s > 0)) return '';
+  // (live at ×60: "0:19 left" said "about 0 seconds" — under half a second is said as that)
+  return s / r < 0.5 ? L`（実時間で 1 秒未満）` : L`（実時間で約 ${spanWords(s / r)}）`;
+};
+
+/** (owner-answers-ui, Q-EUA2-4) The same real length in a few characters, for the turn dial (「実時間≈10秒」 / "≈10 s real"). */
+export const realShort = secs => {
+  const r = rate(), s = Number(secs);
+  if (r === null || !(r > 1) || !Number.isFinite(s) || !(s > 0)) return '';
+  const real = Math.round(s / r);
+  if (s / r < 0.5) return L`実時間 1秒未満`;
+  if (real < 90) return L`実時間≈${fmtNum(real)}秒`;
+  if (real < 90 * 60) return L`実時間≈${fmtNum(Math.round(real / 60))}分`;
+  return L`実時間≈${fmtNum(Math.round(real / 3600))}時間`;
+};
 
 /** The season's deadlines: `{join: {bell, closed, realLeft}, end: {bell, ended, realLeft}}`, or null without a season or clock
  *  (`realLeft` null while a fast clock's pace is not known yet). */
@@ -63,9 +104,10 @@ export function deadlineLine(FS) {
   if (!d) return '';
   // (a join close at the no-end turn is no deadline: nothing is said of it)
   // (a time left not known yet — a fast clock's pace still being measured — is not said: fix-loop8, LP8-10)
-  const join = d.join.bell >= NO_END_BELL ? '' : d.join.closed ? L`参加の受付は第${fmtNum(d.join.bell)}ターンで締め切られました。` : d.join.realLeft === null ? '' : L`参加の受付は第${fmtNum(d.join.bell)}ターンまで（あと約 ${spanWords(d.join.realLeft)}）。`;
-  const end = worldContinues(FS) ? '' : d.end.ended ? L`この試しの世界は第${fmtNum(d.end.bell)}ターンで新しい命令の受付を終えました（試しの世界の上限です）。`
-    : d.end.realLeft === null ? '' : L`この試しの世界が新しい命令を受け付けるのは第${fmtNum(d.end.bell)}ターンまでです（あと約 ${spanWords(d.end.realLeft)}。試しの世界の上限です）。`;
+  const join = d.join.bell >= NO_END_BELL ? '' : d.join.closed ? L`参加の受付は第${fmtNum(d.join.bell)}ターンで締め切られました。` : d.join.realLeft === null ? '' : L`参加の受付は第${fmtNum(d.join.bell)}ターンまで（あと約 ${spanFine(d.join.realLeft, `join:${d.join.bell}`)}）。`;
+  // (walletless demo: a world made fresh at every page load says nothing of the test-world end turn while it is ahead)
+  const end = worldContinues(FS) || (FS?.sample?.demo && !d.end.ended) ? '' : d.end.ended ? L`この試しの世界は第${fmtNum(d.end.bell)}ターンで新しい命令の受付を終えました（試しの世界の上限です）。`
+    : d.end.realLeft === null ? '' : L`この試しの世界が新しい命令を受け付けるのは第${fmtNum(d.end.bell)}ターンまでです（あと約 ${spanFine(d.end.realLeft, `end:${d.end.bell}`)}。試しの世界の上限です）。`;
   return `${join}${end}`;
 }
 /** WrongStatus said with its cause when the cause is the season's clock; null otherwise (the page's own words stand). */

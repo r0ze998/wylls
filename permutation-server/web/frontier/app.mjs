@@ -35,7 +35,7 @@ import { EXPEDITION_POP, clearInspection } from './fexpedition.mjs';
 import { OUTBOUND_POP, clearOutbound } from './fexpedition-compose.mjs';
 import { inspectOriginalExpedition, prepareOriginalExpedition, reconcileExpedition, openOriginalOutbound, editOriginalOutbound, tapOriginalOutbound, originalOutboundMap, inspectOriginalOutboundRoute, inspectOriginalOutboundContext, useEarliestOriginalOutboundArrival, sendLocalPlayDeparture, reconcileLocalPlayDeparture, prepareDevnetPlayDeparture, sendDevnetPlayDeparture, reconcileDevnetPlayDeparture, clearDevnetPlayDeparture, checkLocalPlayReveal, sendLocalPlayReveal, reconcileLocalPlayReveal, clearLocalPlayReveal, prepareLocalPlayReturn, sendLocalPlayReturn, reconcileLocalPlayReturn, prepareLocalPlayConquest, sendLocalPlayConquest, reconcileLocalPlayConquest, readLocalPlayConquestOrders } from './controller.mjs';
 import { createHerald, nextPoll, staleness } from './herald.mjs';
-import { setTermsPace } from './seasonterms.mjs';
+import { setTermsPace, realTail, realShort } from './seasonterms.mjs';
 import { setPin, setRelay } from './fchainio.mjs';
 import { checkBeacon } from './seal.mjs';
 import { ChainClock, bellChip, bellAt, countdown, seasonClock, bellStart, pollCap, worldContinues } from './clock.mjs';
@@ -46,6 +46,8 @@ import { createSurveyor } from './map/survey.mjs';
 // the local test world's fog of war (map/fog.mjs: LOCAL_FOG is its one switch)
 import { mountWideLegend } from './map/widelegend.mjs';
 import { FOG_RULES, LOCAL_FOG, createFogger, fogActive, fogModeOf, fogMemoryKey, nationAnchors, nationSources, viewClash, viewTile, wideLandUnitless } from './map/fog.mjs';
+import { mountTerritoryTiles, territoryLand, tagNations, territoryCandidates, ownTileAnchors, createTerritoryMemory, territoryMemoryKey, rememberTerritory, rememberedOf } from './map/territorytiles.mjs';
+import { territoryMapReads } from './controller.mjs';
 import { surveyInput } from './map/viewer.mjs';
 import { fxNow, setBlankChart } from './map/chart.mjs';   // (milliseconds on the effects clock; the fog of war's plain paper)
 import { reducedMotion } from './map/camera.mjs';
@@ -66,10 +68,13 @@ const rosterRingsNow = () => { const counts = worldNow().ringProvinces; return s
 import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/overviews.mjs';
 import * as hand from './hud/hand.mjs';
 import * as turnlist from './hud/turnlist.mjs';
+import * as waitPanel from './hud/waitpanel.mjs';
+import { battleOffer } from './hud/firstbattle.mjs';
 import { createCamKeep } from './hud/camkeep.mjs';
 import { openCoop as coopEntryOpen } from './hud/coopentry.mjs';
 import { installCoopBoard } from './hud/coopboard.mjs';
 import { localCoopBoardOptions } from './hud/coopboard-local.mjs';
+import { installNationChat, sideDrawerKey, objectTokens, drawerOpened } from './hud/nationchat.mjs';
 import * as coopTitles from './hud/coopoutcomes.mjs';
 import * as worldGoals from './hud/worldgoals.mjs';
 import { settled } from './hud/rulebook.mjs';
@@ -96,11 +101,11 @@ import { mountKeepBoard, keepReachOf } from './map/keepmount.mjs';
 import { mountWideMode } from './map/widemode.mjs';
 // the same recorded wide world drawn on the ordinary map and its chart 「全体図」 (map/wideland.mjs: rendering only)
 import { mountWideLand, landOfCells } from './map/wideland.mjs';
-import { provinceName as placeProvinceName } from './hud/place.mjs';
+import { noticeProvince } from './hud/place.mjs';
 // the prototype rule "banners" (a design tried in the sample world: hud/proto.mjs, proto/hand-model.mjs)
 import * as protoHud from './hud/proto.mjs';
 import * as pm from './proto/hand-model.mjs';
-import { renderTabs, factionChip, quotaChip, mountSheet, PHONE_MAX, row, lamports, setClockPace } from './screens/shell.mjs';
+import { renderTabs, factionChip, quotaChip, mountSheet, PHONE_MAX, row, lamports, setClockPace, setChainNow } from './screens/shell.mjs';
 import { cardHead, fold, label } from './screens/parts.mjs';
 import { drawerOf, closeDrawer, drawerTitle, holdsLand, viewerState, LIFTS, DRAWER_ICON, WIDE, STAGE, settleRows, releaseRows } from './hud/drawer.mjs';
 import { icon, iconizeMapTools, watchArtIcons } from './hud/icons.mjs';
@@ -184,8 +189,14 @@ import { RETREAT_CHOICES, retreatBps, DEPART_STAMINA, departMargin, planRoute, e
 import { MAX_PATH_STEPS } from './seal.mjs';
 import { uiKey, uiStorage, loadUi, saveUi, UI_PREFIX } from './fui.mjs';
 import * as hud from './hud/hud.mjs';
+import { landUpkeepMilli } from './landfood.mjs';
+import { horizonHudLine } from './landhorizon.mjs';
 import * as inspect from './hud/inspect.mjs';
 import * as feed from './hud/feed.mjs';
+import * as notify from './hud/notify.mjs';
+import * as calendar from './hud/calendar.mjs';
+import { ownLandView } from './flocalplay-territory.mjs';
+import { hostsIn } from './fland.mjs';
 import { said, worded, reworded } from './hud/words.mjs';
 import * as status from './hud/status.mjs';
 import * as title from './intro/title.mjs';
@@ -236,14 +247,15 @@ const saveUiOver = (sc, patch) => ({ ...(FS.ui ?? {}), ...saveUi(uiStorage, uiKe
  */
 export function chipText(chip) {
   if (!chip || (chip.bell === null && !chip.beforeGenesis)) return L`ターン —`;
-  if (chip.beforeGenesis) return L`開始まで ${countdown(chip.secondsLeft)}`;
+  // (owner-answers-ui, Q-EUA2-4: on a faster clock the dial's game time also says its real length — seasonterms realTail)
+  if (chip.beforeGenesis) return `${L`開始まで ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
   // (past the program's end turn: this program takes no new order — said as that, not as the world being over)
   // (a local-play world its launcher has ended: the last turn it reached, and that it is over — B5)
   // (a KEPT world its launcher stopped is paused, its progress saved — owner decision 2026-11-24, LP14-1)
   if (chip.stopped && chip.paused) return L`ターン ${fmtNum(chip.bell)} · 一時停止`;
   if (chip.stopped) return L`ターン ${fmtNum(chip.bell)} · 終了済み`;
   if (chip.ended) return L`ターン ${fmtNum(chip.bell)} · 受付終了`;
-  return L`ターン ${fmtNum(chip.bell)} · 残り ${countdown(chip.secondsLeft)}`;
+  return `${L`ターン ${fmtNum(chip.bell)} · 残り ${countdown(chip.secondsLeft)}`}${realTail(chip.secondsLeft)}`;
 }
 
 /** The dial's three places: the small label, the large figure, the line under it. */
@@ -262,6 +274,10 @@ export function dialMarkup(chip) {
   const parts = dialParts(chip);
   let rest = chipText(chip);
   const out = [];
+  // (owner-answers-ui, Q-EUA2-4: on a faster clock the line's real-time tail is too long for the round dial — it is
+  //  kept whole for a screen reader, and the dial shows the few characters of realShort beside "left" instead)
+  const tail = chip && !chip.stopped && !chip.ended ? realTail(chip.secondsLeft) : '';
+  if (tail && rest.endsWith(tail)) rest = rest.slice(0, -tail.length);
   // (the word that says the time is what is LEFT, 「残り」 / "left", stands beside the time, small: 「9:26」 alone read as
   // time gone as well as time left: the design review of 2026-10-24. The rest of the glue stays for a screen reader)
   const glue = (seg, nextToLeft) => {
@@ -280,6 +296,7 @@ export function dialMarkup(chip) {
     rest = rest.slice(i + text.length);
   }
   if (rest) glue(rest, !!parts.left && out.length > 0 && String(out[out.length - 1]).includes('dial-left'));
+  if (tail) out.push(html`<span class="visually-hidden">${tail}</span>`, html`<span class="dial-word dial-real" aria-hidden="true">${realShort(chip.secondsLeft)}</span>`);
   return out;
 }
 
@@ -297,7 +314,8 @@ function renderChip() {
     // (B5: a world confirmed ended is not "behind" — the banner says that it ended)
     const v = FS.worldEnded ? endedBannerView({ kept: FS.worldEnded.paused === true }) : staleBannerView({ stale: FS.stale, localPlay: !!FS.localPlay });
     // B21: the launcher cannot be reached (stopped): said in a plain line; an ended world's own banner stays first
-    if (!FS.worldEnded && FS.launcherLost) Object.assign(v, launcherLostBannerView());
+    // (fix-loop16, LP16-7: a wide world and a capture demo are memory-only — a stopped start service ended them for good)
+    if (!FS.worldEnded && FS.launcherLost) Object.assign(v, launcherLostBannerView({ kept: FS.localPlay?.wideLand || FS.localPlay?.clockScale ? false : undefined }));
     // (page-not-open-yet) the world is not created yet: said here, calmly, with when it opens — never on the red line
     if (FS.notOpen && !FS.season && !FS.worldEnded && !FS.launcherLost) Object.assign(v, notOpenBannerView(FS.notOpen));
     if (banner.dataset && (banner.dataset.notOpen === '1') !== !!v.notOpen) { if (v.notOpen) banner.dataset.notOpen = '1'; else delete banner.dataset.notOpen; }
@@ -334,6 +352,22 @@ function renderSampleTag() {
   const rate = Number(sm.rate) || 0, times = rate >= 10 ? Math.round(rate) : Math.round(rate * 10) / 10;
   const pace = sm.paused || !(rate > 0) ? L`時計は止めてあります` : rate === 1 ? L`時計はそのまま` : L`時計 ${fmtNum(times)} 倍速`;
   const arrival = territoryEnabled(FS);
+  // (walletless demo: the static bundle's world says `sample.demo = {live}` — the tag says "playable demo" and links the live world)
+  const demo = sm.demo && typeof sm.demo === 'object' ? sm.demo : null;
+  const live = demo && /^https:\/\//.test(String(demo.live ?? '')) ? String(demo.live) : null;
+  if (demo) {
+    // (demo-polish-2, Q-WD-6: the world is saved in this browser; "Start over" — handled by the demo's world script,
+    //  which asks first — clears it. Without storage the tag says a reload starts over, as before)
+    const saved = !!demo.save?.on;
+    const long = saved ? L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。進み具合はこのブラウザに保存され、ページを開き直すと続きから遊べます。時間表示はゲーム内の時間です（${pace}）。` : L`ブラウザの中だけで動く体験版です。ウォレットも登録もいりません。ページを開き直すと最初からになります。時間表示はゲーム内の時間です（${pace}）。`;
+    const reset = saved ? html`<button type="button" class="sample-reset" data-demo-reset="1" data-confirm="${L`体験版を最初からやり直しますか？ 村も土地も消え、元には戻せません。`}">${L`最初から`}</button>` : '';
+    setHtmlIfChanged(el, html`${icon('info')}<span>${L`体験版`}</span><span class="sample-pace">${pace}</span>${live ? html`<a class="sample-live" href="${live}" target="_blank" rel="noopener">${L`本物の世界へ`}</a>` : ''}${reset}`);
+    if (el.title !== long) { el.title = long; el.setAttribute('aria-label', long); }
+    // (the map's "Records" button opens the recorded wide world, which a demo world never has: verify-pr301 F2)
+    const records = document.querySelector('.wide-btn[data-map="wide"]');
+    if (records && !records.hidden) records.hidden = true;
+    return;
+  }
   const long = arrival ? L`領土ルールの開発版です。チェーンにはつないでいません。進行はこのサーバー内に保存され、再起動すると最初からになります。時間表示はゲーム内の時間です（${pace}）。` : L`見本の世界です。基本ゲームのルールで動きますが、チェーンにはつないでいません。画面の時間はこの世界の中の時間です（${pace}）。`;
   setHtmlIfChanged(el, html`${icon('info')}<span>${arrival ? L`領土ルールの開発版` : L`見本の世界`}</span><span class="sample-pace">${pace}</span>`);
   if (el.title !== long) { el.title = long; el.setAttribute('aria-label', long); }
@@ -392,9 +426,23 @@ export function myReports(FS) {
     const bell = m.entry?.arriveBell ?? m.transit?.arriveBell;
     if (m.facts?.pipeline === 'resolved' && m.dest && Number.isInteger(bell)) add({ p: m.dest.p, q: m.dest.q, bell });
   }
+  // (fix-loop22, LP22-4: and the ones whose march rows have left the list — hud/feed.mjs ownClashesFrom)
+  for (const c of FS.ownClashes ?? []) add({ p: c.p, q: c.q, bell: c.bell });
   const own = FS.holdings ?? [];
-  for (const c of reportScreen.clashesFrom(FS.chronicle ?? [], 24)) if (own.some(o => o.p === c.p && o.q === c.q)) add(c);
+  // (fix-loop33, loop-play33 BREAK-4: not a clash of the village's province the viewer had no part in, where that is known
+  //  — the walletless demo reads it from the record, demo/src/clashkeep.mjs: other nations' fights were listed as "(you)")
+  for (const c of reportScreen.clashesFrom(FS.chronicle ?? [], 24)) if (own.some(o => o.p === c.p && o.q === c.q) && !FS.clashNotOwn?.has?.(`${c.p},${c.q},${c.bell}`)) add(c);
   return out.slice(0, 12);
+}
+
+/**
+ * "Other → Recent clashes": the viewer's own clashes (myReports — kept after their march rows go, fix-loop22 LP22-4: the
+ * keep march that retreated was in neither list) with the chronicle's clashes the fog lets through, newest first.
+ */
+export function recentClashes(FS) {
+  const out = [];
+  for (const x of [...myReports(FS), ...reportScreen.clashesFrom(shownChronicle() ?? [])]) if (!out.some(y => y.p === x.p && y.q === x.q && y.bell === x.bell)) out.push(x);
+  return out.sort((a, b) => b.bell - a.bell).slice(0, 12);
 }
 
 /** The "more" drawer's settings card. */
@@ -462,7 +510,30 @@ function moreFolds(FS) {
 export function restMarkup(FS) {
   // (without a village the plate carries its own one button: no second prompt beside it; the wide pips stand with the
   // plate here as they do in the desktop rail — hud/hud.mjs renderRest is the one composition for both widths)
-  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(nextNow()) : '', todoMax: 8 });
+  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(nextNow()) : '', todoMax: 8, wait: waitMarkup(FS) });
+}
+
+/**
+ * (pt-first-battle, owner 2026-11-26 15:48 Q-PT-13) The "While you wait" panel (hud/waitpanel.mjs) of store `F`: the
+ * viewer's own timers and suggestions, and the battle it may check now (hud/firstbattle.mjs battleOffer) — its own
+ * resolved clashes, else the newest clash the fog lets it read (`clashHere`, the rule every report link obeys), else a
+ * practice battle. '' without a village.
+ */
+/** (fix-loop24) The wait panel's last model with timers (hud/waitpanel.mjs steadyWaitModel), of the page's own store. */
+let waitSteady = null;
+function waitMarkup(F = FS) {
+  if (F?.mode !== 'play' || !hud.activeHolding(F)) return '';
+  let offer = null;
+  try {
+    const visible = F === FS ? reportScreen.clashesFrom(shownChronicle() ?? [], 12).filter(c => clashHere(c.p, c.q, c.bell)) : [];
+    offer = battleOffer({ own: myReports(F), visible });
+  } catch { offer = null; }
+  try {
+    // (fix-loop24, BREAK-5: what the panel last said stands until new data is in — hud/waitpanel.mjs steadyWaitModel)
+    const st = waitPanel.steadyWaitModel(F, F === FS ? waitSteady : null, waitPanel.waitModel(F, { offer }));
+    if (F === FS) waitSteady = st.keep;
+    return waitPanel.renderWaitPanel(F, st.shown);
+  } catch (e) { console.error('frontier wait panel:', e); return ''; }
 }
 
 /**
@@ -516,8 +587,8 @@ export function panelMarkup(FS, d = drawerOf(FS)) {
     const warned = (FS.incoming ?? []).length > 0;
     parts.push(warned ? incomingScreen.render(FS) : '', marchScreen.render(FS), trackerScreen.render(FS), reportScreen.renderLinks(myReports(FS), L`あなたの衝突の報告`, { FS }), warned ? '' : incomingScreen.render(FS));
   }
-  else parts.push(feed.renderCentre(FS.feed ?? [], FS.feedFilter ?? 'all'), chronicleScreen.render(FS), coopTitles.render(FS, coopTitles.current()), reportScreen.renderLinks(reportScreen.clashesFrom(shownChronicle() ?? []), L`最近の衝突`, { FS }),
-    settingsMarkup(FS), ...surveyHelpWithProto(), moreFolds(FS), detailsMarkup(FS));
+  else parts.push(feed.renderCentre(FS.feed ?? [], FS.feedFilter ?? 'all'), chronicleScreen.render(FS), coopTitles.render(FS, coopTitles.current()), reportScreen.renderLinks(recentClashes(FS), L`最近の衝突`, { FS }),
+    settingsMarkup(FS), notifyMarkup(FS), ...surveyHelpWithProto(), moreFolds(FS), detailsMarkup(FS));
   return parts;
 }
 
@@ -639,11 +710,15 @@ export function keepState(el, render, scroller = el) {
   // a button, a summary or a link is found again by what it does: its action and data, then its place among its like
   const actOf = x => `${x.tagName}|${x.dataset?.act ?? ''}|${JSON.stringify({ ...x.dataset })}|${x.closest('[data-fold]')?.dataset.fold ?? ''}`;
   const nthOf = x => [...el.querySelectorAll(x.tagName)].filter(y => actOf(y) === actOf(x)).indexOf(x);
-  const typed = new Map(), picked = new Map(), folds = new Map();
+  const typed = new Map(), picked = new Map(), folds = new Map(), placed = new Map();
   for (const x of el.querySelectorAll('input, select, textarea')) {
     // a control bound to the store (data-bind, data-act) is the store's to restore
     if (x.type === 'checkbox') continue;
     if (x.type === 'radio') { if (x.checked && !x.defaultChecked && !x.dataset.bind && !x.dataset.act) picked.set(keyOf(x), x.value); continue; }
+    // (verify-pr244: a select whose options name their place — `data-key`, the caravan's destinations, whose list follows
+    //  the fog — keeps the PLACE chosen, not the option's index: a village that came into or left sight moved every index
+    //  after it, and the redraw put the choice on another place)
+    if (x.tagName === 'SELECT' && !x.dataset.bind && x.selectedOptions?.[0]?.dataset?.key) { const def = [...x.options].find(o => o.defaultSelected) ?? x.options[0]; if (x.selectedOptions[0].dataset.key !== def?.dataset?.key) placed.set(keyOf(x), x.selectedOptions[0].dataset.key); continue; }
     if (x.tagName === 'SELECT') { if (!x.dataset.bind && x.value !== ([...x.options].find(o => o.defaultSelected) ?? x.options[0])?.value) picked.set(keyOf(x), x.value); continue; }
     if (x.value !== (x.defaultValue ?? x.value)) typed.set(keyOf(x), x.value);
   }
@@ -671,9 +746,10 @@ export function keepState(el, render, scroller = el) {
   // the folds first: a field inside a fold the new markup closed cannot take the focus (focus() on it does nothing), so
   // typing in the Muster form opened from its fold lost the focus at the first key's redraw
   for (const d of folds.size ? el.querySelectorAll('details[data-fold]') : []) { const was = folds.get(d.dataset.fold); if (was !== undefined && d.open !== was) d.open = was; }
-  if (typed.size || picked.size || focusKey) for (const x of el.querySelectorAll('input, select, textarea')) {
+  if (typed.size || picked.size || placed.size || focusKey) for (const x of el.querySelectorAll('input, select, textarea')) {
     const k = keyOf(x);
     if (x.type === 'radio') { if (picked.get(k) === x.value) x.checked = true; }
+    else if (x.tagName === 'SELECT' && placed.has(k)) { const o = [...x.options].find(y => y.dataset?.key === placed.get(k)); if (o) x.value = o.value; }
     else if (x.tagName === 'SELECT') { if (picked.has(k) && [...x.options].some(o => o.value === picked.get(k))) x.value = picked.get(k); }
     else if (typed.has(k) && x.type !== 'checkbox') x.value = typed.get(k);
     if (k === focusKey && (x.type !== 'radio' || x.checked)) {
@@ -730,6 +806,10 @@ function applyDrawer(d) {
     if ((el.dataset.kind ?? '') !== kind) el.dataset.kind = kind;
     if (el.dataset.doc !== doc) el.dataset.doc = doc;
   }
+  // (fix-loop25: a side drawer that opened closes the chat — before the chat follows the screen, so a chat set aside for a
+  //  report does not come back over the drawer that the report's closing left)
+  nationChatSide(d);
+  nationChatPlace();
   if (kind === drawerKind) return false;
   // the camera comes back when the drawer closes (hud/camkeep.mjs): where it was when the drawer opened, unless the
   // player moved it in between. (An order card is not a drawer in this sense: its route frames the picture on purpose.)
@@ -839,6 +919,7 @@ function renderDrawer(markupOf) {
 }
 
 function renderPlay() {
+  nationChatTick();
   wideModeRef?.validateFocus();
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
@@ -854,6 +935,45 @@ function renderPlay() {
   renderMinimap();
   // the header follows new data at once, not only on the next one-second tick
   renderHudTick(FS.chain?.now() ?? null);
+}
+
+/** The nation chat (hud/nationchat.mjs): what it needs of the page, and a nudge when the viewer's wallet or nation changes. */
+let nationChatRef = null, nationChatKey = '';
+const nationChatState = () => ({ wallet: FS.wallet, nation: Number.isInteger(FS.citizen?.faction) ? FS.citizen.faction : null, world: FS.season?.seasonId ?? null, program: FS.pin?.programId ?? null });
+function nationChatTick() {
+  const k = `${FS.wallet?.address ?? ''}|${FS.citizen?.faction ?? ''}`;
+  if (nationChatRef && k !== nationChatKey) { nationChatKey = k; nationChatRef.changed(); }
+}
+/** (fix-loop24, BREAK-1) The screen changed under the chat (the title up or down, a wide document opened or closed): it follows (hud/nationchat.mjs chatPlacement). */
+function nationChatPlace() { try { nationChatRef?.place?.(); } catch (e) { console.error('frontier nation chat:', e); } }
+/**
+ * (fix-loop25, owner Q-LP25-1 (a), loop-play25 BREAK-1) One right-side panel at a time (hud/nationchat.mjs
+ * sideDrawerKey): the side drawer last seen, by its key. A drawer that OPENS (its key changes to a side drawer) closes
+ * the chat; the chat opened by the player closes the side drawer (`nationChatOpening`).
+ */
+const sideTokens = objectTokens();
+let sideKeyNow = null;
+const sideKeyOf = d => sideDrawerKey(d, { selected: FS.selected, compose: FS.compose, wide: WIDE, stage: STAGE, token: sideTokens });
+function nationChatSide(d) {
+  const x = drawerOpened(sideKeyNow, sideKeyOf(d));
+  sideKeyNow = x.key;
+  if (x.opened) { try { nationChatRef?.yieldToDrawer?.(); } catch (e) { console.error('frontier nation chat:', e); } }
+}
+/** The player opens the chat: the side drawer closes as its own close button closes it (an order being written stays, set aside under the chat). */
+function nationChatOpening() {
+  const d = drawerOf(FS);
+  if (sideKeyOf(d) !== null && d.kind !== 'march') shutDrawer({ focus: false });
+  // (what stands now is what the chat opened over: not a drawer that opened)
+  sideKeyNow = sideKeyOf(drawerOf(FS));
+}
+/** The keyboard, left inside the chat that a drawer's opening closed, goes to the drawer's heading (after the drawer is written). */
+function focusDrawerHead() {
+  setTimeout(() => {
+    const t = $('panel-title');
+    if (!t || $('panel')?.dataset.drawer !== 'open') return;
+    if (!t.hasAttribute('tabindex')) t.setAttribute('tabindex', '-1');
+    t.focus?.({ preventScroll: true });
+  }, 0);
 }
 
 function renderMode() {
@@ -884,10 +1004,14 @@ function surveyNow() {
   //  and the wide land, so a new one of either is a new survey)
   const fog = fogActive(FS);
   if (fog) deps.push(wideLandRaw?.land?.() ?? null, FS.conquest?.control ?? null, ...FS.overviews.values());
+  // (territory-map, owner 2026-11-25 item 3: a new read of the viewer's own tiles — they see themselves — is a new survey)
+  if (fog) deps.push(territoryRef?.now?.().ownRev ?? 0);
   if (FS.survey && deps.length === surveyDeps.length && deps.every((x, i) => x === surveyDeps[i])) return FS.survey;
   surveyDeps = deps;
   FS.survey = surveyor({ ...surveyInput(FS, { terrainOf: terrainRef, ready: viewerKnown || !!FS.land, scope: scope() || null }), ...(fog ? fogSurveyExtras() : {}) });
   fogUpdate();
+  // (territory-map-2: the territory reader keeps only what is in sight — a new sight is read again soon)
+  if (fog) territorySightChanged();
   // land that comes out of the chart now is told once on the effects bus (a shimmer: fx/stage.mjs)
   let newest = -Infinity;
   for (const t0 of FS.survey.reveals?.values?.() ?? []) if (t0 > newest) newest = t0;
@@ -905,7 +1029,9 @@ function fogSurveyExtras() {
   const wide = wideLandRaw?.land?.() ?? null;
   const own = new Set((FS.holdings ?? []).filter(h => Number.isInteger(h?.tile)).map(h => `${h.p},${h.q},${h.tile}`));
   const src = nationSources({ overviews: FS.overviews, wide, faction: FS.citizen?.faction ?? null, terrainOf: terrainRef, own, control: FS.conquest?.control?.provinces ?? null });
-  return { extraAnchors: nationAnchors(src), extraOpen: (wide?.cells ?? []).map(c => c.key).sort() };
+  // (territory-map, owner 2026-11-25 item 3: the viewer's own tiles are always in view — each own tile sees itself)
+  const t = territoryRef?.now?.() ?? null;
+  return { extraAnchors: [...nationAnchors(src), ...ownTileAnchors(t?.owners, t?.ownTag)], extraOpen: (wide?.cells ?? []).map(c => c.key).sort() };
 }
 function fogUpdate() {
   const sc = scope() || null, w = FS.wallet?.address ?? null;
@@ -938,6 +1064,94 @@ const shownOverviews = () => (FS.fog?.on ? FS.fog.overviews : FS.overviews);
 /** The wide land the map shows (fogged under the fog of war). */
 // (verify-pr197: a fogged page before its first village — no vision yet — shows no host and no keep being taken on it)
 const shownWide = land => (FS.fog?.on ? FS.fog.wide : fogActive(FS) ? wideLandUnitless(land) : land);
+
+// ------------------------------------------------------------------ player territory on the map (territory-map)
+/**
+ * (territory-map, owner 2026-11-25 09:33 items 3/5/6) The tiles players own, read in the background from the territory
+ * province records (map/territorytiles.mjs mountTerritoryTiles; a local wide world only: controller.mjs
+ * territoryMapReads), laid on the wide land the map shows: the viewer's own tiles always, another player's only where
+ * the tile is in sight now (the fog on: a page with no village yet — no vision — shows none of them).
+ */
+let territoryRef = null;
+let tagCache = { key: '', map: new Map() };
+/** Tag → nation from the captured wide villages, the heartland roster with the overviews' site owners, and the viewer. */
+function tagNationsNow() {
+  const raw = wideLandRaw?.land?.() ?? null, t = territoryRef?.now?.() ?? null;
+  const key = `${raw?.key ?? ''}|${rosterRef?.size?.() ?? 0}|${FS.overviews?.size ?? 0}|${[...(FS.overviews?.values?.() ?? [])].length}|${t?.ownTag ?? ''}|${FS.citizen?.faction ?? ''}|${t?.rev ?? 0}`;
+  if (key === tagCache.key) return tagCache.map;
+  const owners = new Map();
+  for (const o of FS.overviews?.values?.() ?? []) for (const r of o?.provinces ?? []) owners.set(`${r.p},${r.q}`, r.owners);
+  let roster = [];
+  try { roster = rosterRef?.entries?.() ?? []; } catch { roster = []; }
+  const map = tagNations({ cells: raw?.cells ?? [], roster, siteNation: (p, q, site) => owners.get(`${p},${q}`)?.[site] ?? null,
+    own: t?.ownTag && Number.isInteger(FS.citizen?.faction) ? { tag: t.ownTag, nation: FS.citizen.faction } : null });
+  tagCache = { key, map };
+  return map;
+}
+const territoryShown = new WeakMap();
+/**
+ * (territory-map-2, owner 2026-11-25 12:04 Q-TM-1 (b)) The owners of other players' tiles as the viewer last saw them,
+ * kept per world and player on this device beside the fog's last-known records (map/fog.mjs; the key is the fog's own
+ * under 'ps-fterr:'). Written only from tiles in sight (territorytiles.mjs rememberTerritory), when the territory read or
+ * the survey changes; read out of sight, drawn faded.
+ */
+const territoryMemory = createTerritoryMemory();
+let territoryMemoryAt = '';
+function territoryMemoryNow(t, fogged) {
+  const sc = scope() || null, w = FS.wallet?.address ?? null;
+  territoryMemory.use(fogged && sc && w ? territoryMemoryKey(fogMemoryKey(sc, w, fogModeOf(FS) === 'devnet' ? FS.pin?.addresses?.season ?? null : null)) : null);
+  if (!fogged || !t) return territoryMemory;
+  const survey = FS.survey, at = `${territoryMemory.rev()}|${t.rev}|${survey?.rev ?? 0}`;
+  if (at === territoryMemoryAt || !survey) return territoryMemory;
+  if (rememberTerritory(territoryMemory, { owners: t.owners, read: t.read ?? [], known: t.known ?? null, ownTag: t.ownTag, seen: (p, q, tile) => survey.levelOf(p, q, tile) === 3 })) territoryMemory.save();
+  territoryMemoryAt = `${territoryMemory.rev()}|${t.rev}|${survey.rev}`;
+  return territoryMemory;
+}
+/** The shown wide land with the tiles' owners on it (kept per land and territory/survey/memory revision). */
+function withTerritory(land) {
+  const t = territoryRef?.now?.() ?? null;
+  const fogged = !!FS.fog?.on, hidden = !fogged && fogActive(FS);
+  const mem = territoryMemoryNow(t, fogged);
+  if (!land?.cells || (!t?.owners?.size && !(fogged && mem.size()))) return land;
+  const key = `${t?.rev ?? 0}|${fogged ? FS.survey?.rev ?? 0 : 'open'}|${hidden}|${FS.citizen?.faction ?? ''}|${fogged ? mem.rev() : ''}`;
+  const hit = territoryShown.get(land);
+  if (hit && hit.key === key) return hit.out;
+  const survey = FS.survey;
+  const out = territoryLand(land, { owners: t?.owners ?? new Map(), tagNation: tagNationsNow(), ownTag: t?.ownTag ?? null, viewer: FS.citizen?.faction ?? null, fogged, hidden,
+    seen: (p, q, tile) => !!survey && survey.levelOf(p, q, tile) === 3, remembered: k => rememberedOf(mem, k), known: t?.known ?? null });
+  territoryShown.set(land, { key, out });
+  return out;
+}
+/**
+ * (territory-map-2: no leak through the data path) Whether the page may keep who owns tile `tile` of (p, q) now — the
+ * reader's `keep` (the viewer's own tiles are kept by the reader itself): without the fog, every tile; under the fog,
+ * a tile in sight now (L3); a fogged page with no vision yet, none.
+ */
+function territoryKeep(p, q, tile) {
+  if (FS.fog?.on) return FS.survey?.levelOf?.(p, q, tile) === 3;
+  return !fogActive(FS);
+}
+/** The survey changed: what is in sight may have — read again soon (at most every 2 s), so a tile coming into sight is known. */
+let territorySightAt = 0, territorySightTimer = null, territorySightRev = null;
+function territorySightChanged() {
+  const rev = FS.survey?.rev ?? null;
+  if (!territoryRef || rev === territorySightRev) return;
+  territorySightRev = rev;
+  if (territorySightTimer) return;
+  const wait = Math.max(0, territorySightAt + 2000 - Date.now());
+  territorySightTimer = setTimeout(() => { territorySightTimer = null; territorySightAt = Date.now(); territoryRef?.reload?.(); }, wait);
+}
+/** The provinces whose territory record is read: the viewer's tiles' reach first, then the land in sight (none pre-join). */
+function territoryCandidatesNow({ ownAt = [] } = {}) {
+  const raw = wideLandRaw?.land?.() ?? null, t = territoryRef?.now?.() ?? null;
+  if (!raw?.cells?.length) return [];
+  const anchors = [];
+  for (const c of raw.cells) if (t?.ownTag && (c.owners ?? []).some(o => o.tag === t.ownTag)) anchors.push({ p: c.p, q: c.q });
+  for (const h of FS.holdings ?? []) { const p = Number(h?.p), q = Number(h?.q); if (Number.isInteger(p) && Number.isInteger(q)) anchors.push({ p, q }); }
+  const fogged = !!FS.fog?.on, survey = FS.survey;
+  return territoryCandidates({ cells: raw.cells, ownAt, anchors,
+    sight: fogged ? c => survey?.province?.(c.p, c.q)?.max === 3 : fogActive(FS) ? null : () => true });
+}
 /** The chronicle the page shows (under the fog of war: the records in sight or the viewer's own; kept per log and survey). */
 let shownLogCache = { log: null, fog: null, out: null };
 function shownChronicle() {
@@ -1078,8 +1292,10 @@ function renderResPop(now) {
   }
   if (!el) return;
   el.hidden = false;
-  if (FS.resOpen === '*') { el.setAttribute('aria-label', L`資源`); setHtmlIfChanged(el, hud.renderAllBreakdowns(hud.allBreakdowns(FS.holdings ?? [], now))); return; }
-  const b = hud.resourceBreakdown(FS.holdings ?? [], FS.resOpen, now);
+  if (FS.resOpen === '*') { el.setAttribute('aria-label', L`資源`); setHtmlIfChanged(el, hud.renderAllBreakdowns(hud.allBreakdowns(FS.holdings ?? [], now, h => landUpkeepMilli(FS, h)))); return; }
+  const b = hud.resourceBreakdown(FS.holdings ?? [], FS.resOpen, now, h => landUpkeepMilli(FS, h));
+  const hz = b && b.landPerHour > 0 ? holdingScreen.horizonFromFS(FS) : null;
+  if (b && hz) b.horizonLine = horizonHudLine(hz, hz.rate);
   el.setAttribute('aria-label', b.name);
   setHtmlIfChanged(el, hud.renderBreakdown(b));
 }
@@ -2557,8 +2773,12 @@ function closeResPop() { if (FS.resOpen) { FS.resOpen = null; renderHudTick(FS.c
 //  (OutOfSight: no forecast is made there, and none is asked again). An unread forecast stays "not known", is made
 //  again by itself once the missing record is held, and at the person's request — HUD_ACTIONS['forecast-retry'].)
 let fcRun = null;
+/** (fix-loop22) A province envelope's revision as the forecast remembers it (controller.mjs latestEnvelope orders by these), or null. */
+export const envRev = env => (env ? `${env.seq ?? ''}|${env.slot ?? ''}|${env.bell ?? ''}` : null);
 function updateForecast({ again = false } = {}) {
   const c = FS.compose;
+  // (fix-loop22, LP22-4: the turn the march would be sent in — the arrival stamina is the chain's, read from it: hud/forecast.mjs arrivalStamina)
+  if (c && Number.isInteger(FS.nowBell)) c.departBell = FS.nowBell;
   const key = forecastKey(c);
   if (!key || !c.route || c.sending) return;
   if (fcRun && fcRun.c === c && fcRun.key === key && fcRun.dest === c.dest) return;
@@ -2566,7 +2786,13 @@ function updateForecast({ again = false } = {}) {
   // (made already for the order as it stands — unless it is only "being made" by a request that is not under way any
   //  more (its answer was not this order's to take: the place was asked again, a draft of the same key), or it was not
   //  read and is asked again, or the record it lacked is held now)
-  if (c.forecast?.key === key && !c.forecast.pending && !(c.forecast.unread && (again || (c.forecast.why === 'NoRecord' && FS.provinces.has(destKey))))) return;
+  // (fix-loop22, LP22-4: and the destination's record it was made from is still the one held — `rev`, the envelope's
+  //  seq/slot/bell. A ×60 check: the forecast made when the camp's province had fewer villages said "274–278 left" beside
+  //  "Unopposed" read from the record that had since filled to 12 — the camp no longer fights. The old figures stay on
+  //  the card while the new ones are made: no "calculating…" at every re-read)
+  const rev = envRev(FS.provinces.get(destKey));
+  const stale = !!c.forecast?.ok && c.forecast.key === key && !c.forecast.pending && c.forecast.rev !== undefined && rev !== null && c.forecast.rev !== rev;
+  if (!stale && c.forecast?.key === key && !c.forecast.pending && !(c.forecast.unread && (again || (c.forecast.why === 'NoRecord' && FS.provinces.has(destKey))))) return;
   // (a destination out of sight: no forecast. It would be worked out from the province's whole record, the hosts the
   // viewer cannot see among them, and its numbers would tell of them: a fort's tile out of sight said only "守り N"
   // while the forecast counted N and every host on it. The independent audit of 2026-10-24, older than the uplift,
@@ -2583,11 +2809,10 @@ function updateForecast({ again = false } = {}) {
   }
   const run = fcRun = { c, key, dest: c.dest, world: momentWorld() };
   const mine = () => fcRun === run && FS.compose === c && c.dest === run.dest && forecastKey(c) === key && momentWorld() === run.world;
-  c.forecast = { key, pending: true };
-  invalidate('panel');
+  if (!stale) { c.forecast = { key, pending: true }; invalidate('panel'); }
   seasonKernel().then(k => {
     if (!mine()) return;
-    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, prov = env?.province ?? null, faction = FS.citizen?.faction ?? 0;
+    const env = FS.provinces.get(`${c.dest.p},${c.dest.q}`) ?? null, prov = env?.province ?? null, faction = FS.citizen?.faction ?? 0, made = envRev(env);
     // (the record went while the rules were read — another world's, or let go: not read, not a forecast of nothing)
     if (!prov) { c.forecast = { key, ok: false, why: 'NoRecord', unread: true }; c.compare = null; return; }
     // S1: the program's own clash model over the destination's bytes (the keep, the forts and the caravans are in it), the
@@ -2598,11 +2823,12 @@ function updateForecast({ again = false } = {}) {
     let fc;
     // (a throw while it is worked out: not read — never taken for the rules' own refusal)
     try { fc = worn?.blocked ? { ok: false, why: 'PalisadeOnRoad' } : one(c); } catch (e) { fc = { ok: false, why: e?.code ?? 'Error', unread: true }; }
-    c.forecast = { key, ...fc, ...(model ? { model: true } : {}) };
+    c.forecast = { key, ...fc, ...(model ? { model: true } : {}), ...(made !== null ? { rev: made } : {}) };
     // the stances side by side (the card's comparison): once per destination, turn and retreat, not per stance chosen
+    // (fix-loop22: and again when the destination's record changed under it, as the forecast is)
     const ck = compareKey(c);
-    if (fc.ok && c.compare?.key !== ck) {
-      c.compare = { key: ck, rows: model ? [0, 1, 2, 3].map(s => { try { return { stance: s, ...modelForecast(k, { ...c, stance: s }, env.provinceBytes, faction, { wornBps: worn.bps, runs: COMPARE_RUNS }) }; } catch (e) { return { stance: s, ok: false, why: e?.code ?? 'Error' }; } })
+    if (fc.ok && (c.compare?.key !== ck || c.compare?.rev !== made)) {
+      c.compare = { key: ck, rev: made, rows: model ? [0, 1, 2, 3].map(s => { try { return { stance: s, ...modelForecast(k, { ...c, stance: s }, env.provinceBytes, faction, { wornBps: worn.bps, runs: COMPARE_RUNS }) }; } catch (e) { return { stance: s, ok: false, why: e?.code ?? 'Error' }; } })
         : compareStances(k, c, prov, faction) };
     }
   }).catch(e => { if (mine()) c.forecast = { key, ok: false, why: e?.code ?? 'NoWasm', unread: true }; })
@@ -2718,9 +2944,13 @@ function seenBell() {
   const t = FS.chain?.seen?.() ?? null;
   return FS.clock && t !== null ? bellAt(FS.clock.genesisTs, t) : null;
 }
+// (pt-first-battle) the "While you wait" panel's times are drawn again every few seconds of the viewer's time, not per frame
+const WAIT_REDRAW_MS = 10_000;
+let waitDrawnAt = 0;
 function renderHudTick(now) {
   const m = hud.bellModel(FS.clock, now);
   tickTurn();
+  if (FS.mode === 'play' && Date.now() - waitDrawnAt > WAIT_REDRAW_MS) { waitDrawnAt = Date.now(); invalidate('rail'); }
   if (FS.mode === 'play') { const lr = landRevision(); if (lr !== landSeen) { const had = landSeen !== null; landSeen = lr; if (had) mapRef?.invalidate(); } }
   if (FS.dialOpen) renderDialPop(now);
   if (instantHomeEnabled(FS.season)) {
@@ -2752,7 +2982,7 @@ function renderHudTick(now) {
   if (body && body.dataset.urgency !== edge) body.dataset.urgency = edge;
   const strip = $('res-strip');
   if (strip) {
-    const tokens = FS.mode === 'play' ? hud.resourceModel(settledHolding(hud.activeHolding(FS), now ?? 0), now ?? 0) : [];
+    const tokens = FS.mode === 'play' ? hud.resourceModel(settledHolding(hud.activeHolding(FS), now ?? 0), now ?? 0, { land: landUpkeepMilli(FS, hud.activeHolding(FS)) }) : [];
     strip.hidden = !tokens.length;
     // the room left of the dial: more tokens as the strip widens
     const w = globalThis.innerWidth ?? 1440;
@@ -2792,6 +3022,7 @@ function renderHudTick(now) {
   if (FS.pins === undefined) { const sc = scope(); if (sc) { FS.pins = pins.loadPins(uiStorage, sc.seasonId); if (FS.pins.length) { invalidate('map'); renderMinimap(); } } }
   tickFeed();
   renderFeed();
+  notifyTick();
   renderHand();
   renderProto();
   const attn = $('attn-pill');
@@ -2802,7 +3033,9 @@ function renderHudTick(now) {
     const steps = $('next-steps');
     if (steps) { steps.hidden = nx?.kind !== 'guide'; const t = L`ガイドの手順を見る`; if (steps.getAttribute('aria-label') !== t) { steps.setAttribute('aria-label', t); steps.title = t; } }
     // (the count of other things is part of what the prompt says: it stood at 「ほか 2」 beside a to-do tab of 3)
-    const key = nx ? `${nx.kind}|${nx.act}|${JSON.stringify(nx.data)}|${nx.text}|${nx.more}` : '';
+    // (verify-pr268: the tooltip is part of the key — the provisional village's confirm time rides it and stayed at the
+    //  first render's 「遅くとも約 3 時間 32 分」 after the Province copy came in and the time was 2 minutes)
+    const key = nx ? `${nx.kind}|${nx.act}|${JSON.stringify(nx.data)}|${nx.text}|${nx.hint ?? ''}|${nx.more}` : '';
     if (nx && attn.dataset.key !== key) {
       for (const k of Object.keys(attn.dataset)) delete attn.dataset[k];
       Object.assign(attn.dataset, Object.fromEntries(Object.entries(nx.data).map(([k, v]) => [k, String(v)])), { key, act: nx.act, next: nx.kind });
@@ -3025,6 +3258,8 @@ function tickFeed() {
   if (FS.mode !== 'play' || !FS.citizen || !FS.chronicle) return;
   const snap = feed.snapshot(FS, undefined, feedPrev);
   let fresh = [...feed.diffFeed(feedPrev, snap), ...(!s1On() ? [] : awayTake())];
+  // (fix-loop22, LP22-4: the viewer's own clashes outlive their march rows — the report list, "Other → Battles", the guide)
+  if (feedPrev) FS.ownClashes = feed.ownClashesFrom(FS.ownClashes, feedPrev, snap);
   feedPrev = snap;
   // (a battle in the viewer's province that is no march's of this browser: who fought there and on which tile is in
   // the clash's own report, which is read first — clashTold — and the line is told then, by what the report says)
@@ -3070,6 +3305,9 @@ async function clashTold(x) {
       const me = sides(tile).find(s0 => mine(s0.id)), foe = sides(tile).find(s0 => !mine(s0.id) && Number.isInteger(s0.faction) && s0.faction !== (FS.citizen?.faction ?? -1)) ?? null;
       const lost = Number.isFinite(me.before) && Number.isFinite(me.after) ? Math.max(0, me.before - me.after) : null;
       // (B11: the words in every language now — hud/words.mjs said — so that a switch of language shows the same line)
+      // (`attacked`: a host of the viewer's stood and was attacked — it is among the tile's defenders; a host of the viewer's
+      //  that arrived there is the attacker, its own march's clash, told as its report — hud/notify.mjs; live, pt-notify)
+      if ((tile.defenders ?? []).some(s0 => mine(s0.id)) && !(tile.attackers ?? []).some(s0 => mine(s0.id))) item = { ...item, attacked: true };
       item = { ...item, tile: tile.idx, ...said(() => {
         const where = tileNameOf({ p, q, tile: tile.idx }), who = foe && foe.faction >= 0 && foe.faction < 6 ? factionName(foe.faction) : null;
         return who
@@ -3078,7 +3316,7 @@ async function clashTold(x) {
       }) };
     } else if (scene) {
       // (nobody of the viewer's fought: a public fact of the province, in the list with its report)
-      item = { ...item, quiet: true, tile: scene.tiles[0]?.idx ?? null, ...said(() => L`${placeProvinceName(FS, p, q)}で、ほかの国どうしの戦いがありました（ターン ${fmtNum(bell)}）`) };
+      item = { ...item, quiet: true, tile: scene.tiles[0]?.idx ?? null, ...said(() => L`${noticeProvince(p, q)}で、ほかの国どうしの戦いがありました（ターン ${fmtNum(bell)}）`) };
     }
   } catch (e) { console.error('frontier feed:', e); }
   const speed = BATTLE_SPEEDS[FS.ui?.battleFx ?? 'normal'] || 0;
@@ -3253,10 +3491,28 @@ function syncStack(el, items) {
  * it has one place, the "next thing" button of the top strip (renderHudTick; UX design 11.11), and on the
  * map only the ivory ring on the ground marks its tile (the canvas's label makes way: `guideChip`).
  */
+let waitRefocus = false;
+/**
+ * (pt-first-battle) The "While you wait" control that has the keyboard focus, as a selector that finds it again in new
+ * markup ('.waitp-tab' or a suggestion by its `data-wait-suggest`), or null. The panel's times change as the turns pass,
+ * so its markup is replaced while a keyboard user is on it; the focus must not fall to the page.
+ */
+const waitFocusSel = () => {
+  const a = globalThis.document?.activeElement;
+  if (!a?.closest?.('.waitp')) return null;
+  return a.classList?.contains('waitp-tab') ? '.waitp-tab' : a.dataset?.waitSuggest ? `[data-wait-suggest="${String(a.dataset.waitSuggest).replace(/[^\w-]/g, '')}"]` : '.waitp-tab';
+};
+const waitRefocusTo = sel => { if (!sel) return; const d = globalThis.document; if (d?.activeElement?.closest?.('.waitp')) return; d?.querySelector?.(`.waitp ${sel}`)?.focus?.({ preventScroll: true }); };
 function renderRail() {
   const small = phone();
   const el = $('rail');
-  if (el) { setHtmlIfChanged(el, small ? '' : hud.renderRail(FS, { todoOpen: !!FS.todoOpen })); el.hidden = small || !el.firstElementChild; }
+  const focusSel = waitFocusSel() ?? (waitRefocus ? '.waitp-tab' : null);
+  waitRefocus = false;
+  if (el) { setHtmlIfChanged(el, small ? '' : hud.renderRail(FS, { todoOpen: !!FS.todoOpen, wait: waitMarkup(FS) })); el.hidden = small || !el.firstElementChild; }
+  // (pt-first-battle: the key the person was on — the fold's, or a suggestion — has the focus again in the new markup; on a
+  //  phone the sheet is drawn by the panel's own pass, so the same is asked again on the next frame)
+  waitRefocusTo(focusSel);
+  if (focusSel) globalThis.requestAnimationFrame?.(() => waitRefocusTo(focusSel));
   const ob = $('objective');
   if (ob && !ob.hidden) ob.hidden = true;
   renderProvinces();
@@ -3606,6 +3862,7 @@ function markTitle(up) {
   if (!body?.dataset) return;
   if (up) body.dataset.title = 'up'; else delete body.dataset.title;
   for (const el of [$('frontier'), $('tabs')]) if (el) el.inert = up;
+  nationChatPlace();
 }
 export function openIntro() {
   const el = $('intro');
@@ -3733,6 +3990,101 @@ export function focusHome(state = FS, map = mapRef) {
   return true;
 }
 
+// ------------------------------------------------------------------ notices outside the page (pt-notify, Q-PT-8 a, Q-PT-10)
+let notifyPrefs = notify.loadNotify(uiStorage);
+const notifier = notify.createNotifier({ env: notify.browserEnv(), prefs: () => notifyPrefs });
+const notifyWatch = notify.createWatch();
+let notifyAt = 0;
+/**
+ * Whether a hidden tab keeps reading (controller poll: a full read at the hidden pace instead of the reveal-only one):
+ * only for a player who turned notices on — with browser notifications, or, where the browser refuses them, with the
+ * count in the tab's title (live, pt-notify: a refused permission left a hidden tab reading nothing, so the count never came).
+ */
+function notifyBackgroundSync() {
+  FS.notifyBackground = notifyPrefs.enabled && notify.NOTIFY_KINDS.some(k => notifyPrefs.on[k]);
+}
+/** The page's names for a place, for the herald's alerts. */
+const notifyNames = {
+  village: (p, q, site) => { const h = (FS.holdings ?? []).find(o => o.p === p && o.q === q && o.site === site); return h ? holdingName(h) : holdingName({ p, q, site }, 0); },
+  // (fix-loop24, BREAK-4: one form for a province in every notice — hud/place.mjs noticeProvince)
+  province: (p, q) => noticeProvince(p, q),
+};
+/** Every host of the viewer's villages the page holds: whether it can march now (the to-do rail's "idle" rule), or rests / is on the road. */
+function notifyHostRows() {
+  const bell = FS.nowBell ?? 0, out = [];
+  for (const h of FS.holdings ?? []) for (const env of FS.provinces?.values?.() ?? []) for (const r of hostsIn(env.province, h, bell)) {
+    const standing = r.state === 1 && !r.inTransit && !r.pending, rested = r.stamina >= DEPART_STAMINA && !(r.readyBell > bell);
+    out.push({ id: r.id, p: env.province.p, q: env.province.q, tile: r.tile, village: holdingName(h), ready: standing && rested, busy: !!r.inTransit || (standing && !rested) });
+  }
+  return out;
+}
+/**
+ * Once a second at most: the lines the feed has no source for (the herald's alerts, a host ready again, land upkeep
+ * unpaid — added only when their kind is on, so a player who has not chosen them sees the feed as before), then every
+ * new line of the feed told once by its kind's choice (hud/notify.mjs).
+ */
+function notifyTick() {
+  if (FS.mode !== 'play' || !FS.citizen) return;
+  const now = Date.now();
+  if (now - notifyAt < 1000) return;
+  notifyAt = now;
+  const bell = FS.nowBell ?? null, on = notifyPrefs.on;
+  const add = [];
+  for (const x of notifyWatch.alerts(FS.meAlerts ?? null, notifyNames)) {
+    // (the same event already told by another line — the keep events, the away summary — is not added twice)
+    if (on.attacked && !notifier.toldRecently(x.notice.key, bell) && !(FS.feed ?? []).some(y => notify.noticeOf(y)?.key === x.notice.key)) add.push(x);
+  }
+  const hosts = notifyWatch.hosts(notifyHostRows(), bell);
+  if (on.hostReady) add.push(...hosts);
+  const land = FS.ownLand?.player ? ownLandView(FS.ownLand.player, bell ?? 0) : null;
+  const first = (FS.holdings ?? [])[0] ?? null;
+  const upkeep = notifyWatch.upkeep(land, bell, first);
+  if (on.upkeep) add.push(...upkeep);
+  if (add.length) { FS.feed = feed.pushFeed(FS.feed ?? [], add); invalidate('panel'); }
+  notifier.observe(FS.feed ?? [], { bell, onOpen: x => goToItem(x) });
+}
+/** The settings card's test: one notice by the channel a real one would take now (a system one needs the tab behind). */
+function notifyTest() {
+  const st = globalThis.Notification?.permission ?? 'unsupported';
+  if (st === 'granted' && notifyPrefs.enabled) {
+    try { notify.browserEnv().show(`${L`お知らせのテスト`} — Wylls`, { body: L`ブラウザ通知は届いています。`, tag: 'wylls:test', lang: lang() }, null); } catch (e) { console.error('notify test:', e); }
+  }
+  FS.notice = { ok: true, text: st === 'granted' && notifyPrefs.enabled ? L`テストの通知を送りました。` : L`ブラウザ通知はオンになっていません。タブが後ろにあるあいだは、タブの題名に件数を出します。` };
+  renderFeed();
+}
+/** The "More" drawer's card: the browser's notices per event, and the calendar file of the player's own timers. */
+function notifyMarkup(FS) {
+  // (the browser's permission as it is now, not as it was at the press: a permission changed later in the site settings —
+  //  denied → allowed — showed the old "refused" text while notices already went out; verify-pr262)
+  const st = typeof globalThis.Notification === 'function' ? globalThis.Notification.permission : (FS.notifyPermission ?? 'unsupported');
+  const on = notifyPrefs.enabled, refused = st === 'unsupported' || st === 'denied';
+  const evs = calendar.calendarEvents(FS), blocked = calendar.calendarBlocked(FS);
+  const when = e => { try { return new Date(e.startMs).toLocaleString(lang() === 'en' ? 'en' : 'ja', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+  return html`<section class="vcard notify-card" aria-labelledby="notify-title">${cardHead({ id: 'notify-title', ic: 'bell', title: L`お知らせ（ページの外）` })}
+    <p class="hint" data-notify-state="${st}">${notify.permissionText(st, notifyPrefs.enabled)}</p>
+    <div class="actions">${on
+      ? html`<button type="button" class="btn" data-act="notify-disable">${refused ? L`タブの題名で知らせるのをやめる` : L`ブラウザ通知をオフにする`}</button>`
+      : html`<button type="button" class="btn primary" data-act="notify-enable">${icon('bell')}${refused ? L`タブの題名で知らせる` : L`ブラウザ通知をオンにする`}</button>`}
+      <button type="button" class="btn small" data-act="notify-test">${L`テスト`}</button></div>
+    <fieldset class="notify-kinds"><legend>${L`知らせる出来事`}</legend>
+      ${notify.NOTIFY_KINDS.map(k => html`<label class="choice"><input type="checkbox" data-act="notify-kind" data-k="${k}" ${notifyPrefs.on[k] ? 'checked' : ''}>${notify.KIND_LABEL[k]()}</label>`)}
+    </fieldset>
+    <p class="hint">${L`知らせるのは、このページが読んでいるあなたの出来事だけです。何もこのブラウザの外へは送りません。`}</p>
+    <h4>${L`カレンダー（.ics）`}</h4>
+    <p class="hint">${blocked === 'stopped' ? L`この世界の時計が止まっているため、予定の時刻を出せません。` : blocked === 'paceUnknown' ? L`この世界の時計の速さを測っています。速さが分かるまで、予定の時刻は出しません。` : blocked ? L`世界の時刻を読み込み中です。` : evs.length ? L`これからの予定 ${fmtNum(evs.length)} 件（軍勢の出陣・進軍の到着・報告・砦）。ファイルをカレンダーのアプリに読み込んでください。時刻は目安です。予定が変わったら、もう一度書き出して読み込むと同じ予定が動きます。` : L`いまカレンダーに入れる予定はありません（出陣を待つ軍勢・進軍・砦の攻防があると出ます）。`}</p>
+    ${evs.length ? html`<ul class="notify-ics">${evs.slice(0, 5).map(e => html`<li>${when(e)} · ${e.title[lang()] ?? e.title.ja}</li>`)}</ul>` : ''}
+    <div class="actions"><button type="button" class="btn" data-act="ics-download" ${evs.length ? '' : 'disabled'}>${L`カレンダーのファイルを保存`}</button>${FS.icsLast ? html`<span class="hint">${L`保存しました（${fmtNum(FS.icsLast.n)} 件）`}</span>` : ''}</div>
+  </section>`;
+}
+{
+  // the tab in front again: the count in its title goes; a switch of language rewrites the title (data-i18n): the count comes back
+  const front = () => { if (notify.browserEnv().focused()) notifier.clearBadge(); };
+  globalThis.document?.addEventListener?.('visibilitychange', front);
+  globalThis.addEventListener?.('focus', front);
+  onLangChange(() => { try { notifier.reapplyBadge(); } catch { /* before the page is built */ } });
+  notifyBackgroundSync();
+}
+
 function goToItem(x) {
   if (!x) return;
   camKeep.touch();   // (a place the player asked for: a kept view is not gone back to)
@@ -3792,6 +4144,12 @@ const LOCAL_RETURN_ACTS = Object.freeze(['local-return-prepare', 'local-return-s
 const LOCAL_CONQUEST_ACTS = Object.freeze(['local-conquest-prepare', 'local-conquest-send', 'local-conquest-reconcile', 'local-conquest-orders']);
 const LOCAL_REVEAL_ACTS = Object.freeze(['local-reveal-check', 'local-reveal-send', 'local-reveal-reconcile', 'local-reveal-clear']);
 export const HUD_ACTIONS = {
+  // (pt-notify) notices outside the page: the permission is asked only here, from the player's press
+  'notify-enable': async () => { const st = await notify.askPermission(); notifyPrefs = notify.saveNotify(uiStorage, { enabled: true }); FS.notifyPermission = st; notifyBackgroundSync(); invalidate('panel'); },
+  'notify-disable': () => { notifyPrefs = notify.saveNotify(uiStorage, { enabled: false }); notifyBackgroundSync(); invalidate('panel'); },
+  'notify-kind': d => { if (!notify.NOTIFY_KINDS.includes(d.k)) return; notifyPrefs = notify.saveNotify(uiStorage, { on: { [d.k]: !notifyPrefs.on[d.k] } }); notifyBackgroundSync(); invalidate('panel'); },
+  'notify-test': () => { notifyTest(); },
+  'ics-download': () => { const now = Date.now(), evs = calendar.calendarEvents(FS, { nowMs: now }); FS.icsLast = { at: now, n: evs.length }; calendar.downloadIcs(calendar.icsText(evs, { nowMs: now }), calendar.icsFileName(now)); invalidate('panel'); },
   // A read only. No handOrder, ACTIONS, SENT classification or accepted-order effects.
   'expedition-inspect': () => inspectOriginalExpedition(),
   'expedition-prepare': () => prepareOriginalExpedition(),
@@ -4432,6 +4790,8 @@ async function verifyReport() {
     kernelRuleset: FS.season?.rulesetHash ? kernelRulesetFor(FS.season.rulesetHash) : null });
   rep.verifying = false;
   if (FS.report === rep) { rep.verify = v; invalidate('panel'); }
+  // (pt-first-battle: the first 「一致」 this browser saw is kept, so the "While you wait" panel stops offering a battle to check)
+  if (v?.result === 'match' && FS.mode === 'play' && !(FS.ui?.dismissed ?? []).includes(FLAG.verified)) { setFlag(FLAG.verified); invalidate('rail'); }
 }
 
 const retreatChoiceOf = bps => (RETREAT_CHOICES.find(c => c.bps === (bps ?? 0))?.id ?? 'never');
@@ -4466,6 +4826,17 @@ async function runPractice({ reroll = false } = {}) {
   if (phone()) globalThis.requestAnimationFrame?.(() => $('panel-body')?.querySelector?.('.pr-result')?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }));
 }
 
+/** (pt-first-battle) Recompute the practice result in this browser (screens/practice.mjs recheckPractice): practice only. */
+async function recheckPractice() {
+  const st = FS.practice;
+  if (!st?.result?.ok) return;
+  let k;
+  try { k = await seasonKernel(); FS.practiceError = null; } catch (e) { FS.practiceError = e?.code ?? 'NoWasm'; invalidate('panel'); return; }
+  if (FS.practice !== st) return;
+  st.recheck = practiceScreen.recheckPractice(k, st.result);
+  if (st.recheck.result === 'match' && FS.pin && FS.mode === 'play') { setFlag(FLAG.practiceMatch); invalidate('rail'); } else invalidate('panel');
+}
+
 /** The wave-4 actions (data-act). */
 export const W4_ACTIONS = {
   'report-open': d => openReport(num(d.p), num(d.q), num(d.bell)),
@@ -4481,6 +4852,11 @@ export const W4_ACTIONS = {
     invalidate('panel');
   },
   'practice-reroll': () => runPractice({ reroll: true }),
+  // (pt-first-battle, Q-PT-3: no real battle may be opened yet) the practice battle, labelled so, and its recompute
+  'practice-first': () => { const st = practiceScreen.practiceState({ faction: FS.citizen?.faction, scenario: 'camp' }); st.firstBattle = true; FS.report = null; FS.practice = st; invalidate('panel'); },
+  'practice-recheck': () => recheckPractice(),
+  // (the fold redraws the rail — or the phone's sheet —: the key keeps the focus, refocused once the new markup stands)
+  'wait-toggle': () => { const sc = scope(); const v = waitPanel.waitOpen(FS) ? 'closed' : 'open'; FS.ui = sc ? saveUiOver(sc, { waitPanel: v }) : { ...(FS.ui ?? {}), waitPanel: v }; waitRefocus = true; invalidate('rail', 'panel'); },
   'ob-seen': d => { if (FLAG[d.flag]) setFlag(FLAG[d.flag]); },
   'ob-skip': d => setFlag(FLAG.skip(String(d.step))),
   'ob-dismiss': () => setFlag(FLAG.dismissed),
@@ -4505,6 +4881,13 @@ export function w4Bind(name, value) {
 export const SENDS = Object.freeze(new Set(['wide-claim', 'territory-tile', 'harvest', 'build', 'train', 'muster', 'garrison', 'dissolve', 'join', 'session', 'session-replace', 'auto-ticket', 'nudge', 'explore-send', 'settle-explore', 'settle-transit', 'march-send',
   // S1 (screens/s1.mjs)
   's1-vault', 's1-structure', 's1-raid', 's1-raid-open', 's1-vote', 's1-seize', 's1-siege', 's1-expel', 's1-readmit',
+  // (fix-loop29 audit, loop-play29 BREAK-1's gap: direct sends that were not here, so a refusal of one was told as the
+  //  earlier send and "Try again" re-ran THAT. Each one re-runs as it was from its own button's data: the first village's
+  //  scout (Train / Muster), ② rights and ⑨⑩ custody (screens/rights.mjs, screens/custody.mjs), the map's outpost, the test
+  //  faucet. The devnet two-press sends — outpost-send, wide-act-send — are left out: a refusal clears their preview, the
+  //  toast says to look again, and the dispatcher's net below gives them no retry)
+  'home-scout-train', 'home-scout-muster', 'rights-execute', 'rights-release', 'rights-revoke', 'rights-close', 'rights-deliver',
+  'cap-reclaim', 'cap-revoke', 'cap-settle', 'cap-cancel', 'cap-claim', 'cap-loss', 'lot-deliver', 'lot-reconcile', 'lot-close', 'cq-outpost', 'prize-faucet',
   // (orders of the prototype rule "banners": to the sample world only)
   'proto-raise', 'proto-dress', 'proto-tend', 'proto-take', 'proto-pull', 'proto-strike']));
 /** Send the refused action once more, as it was (`FS.lastAct`: its name and data, or a form's name and values). */
@@ -4512,9 +4895,10 @@ function retryLast() {
   const a = FS.lastAct;
   if (!a || FS.mode !== 'play') return undefined;
   FS.notice = null;
-  if (a.kind === 'form') return FORMS[a.name]?.({ elements: Object.fromEntries(Object.entries(a.values ?? {}).map(([k, v]) => [k, { value: v }])), dataset: { form: a.name } });
-  return ACTIONS[a.name]?.(a.data ?? {});
+  return status.retryAction(a, { actions: ACTIONS, forms: FORMS });
 }
+/** Presses that are not sends and never leave a refusal of their own to re-attribute (the toast's own buttons). */
+const NOT_OWNERS = Object.freeze(['notice-retry', 'notice-close']);
 /** A refused control shakes its head once (visual only; the toast at the map says why). */
 function shake(control) {
   const body = $('panel-body');
@@ -4575,7 +4959,7 @@ function mountNationLook() {
 }
 
 /** Route the screens' clicks, forms and bound inputs: the wave-4 screens here, the play screens to the controller (game page only). */
-function delegate(doc) {
+export function delegate(doc) {   // (exported for tests: fix-loop29 drives the page's own press → send → refusal → "Try again" path)
   // a press elsewhere puts small things away: the phone's list of lenses; on a phone the leader's line (its first touch)
   doc.addEventListener('pointerdown', e => {
     if ($('lenses')?.dataset.open === 'true' && !e.target?.closest?.('#lenses')) setLensMenu(false);
@@ -4611,8 +4995,22 @@ function delegate(doc) {
   });
   const play = FS.mode === 'play';
   // `then`: a refusal (the notice the action left) shakes the control that was pressed, once
-  const run = (p, control = null) => Promise.resolve(p).catch(e => { FS.notice = { ok: false, code: e?.code ?? 'Error', text: String(e?.message ?? e) }; invalidate('panel'); })
-    .then(() => { if (control && FS.notice && FS.notice.ok === false && !FS.notice.busy) shake(control); });
+  // (fix-loop29, loop-play29 BREAK-1: `own` — the state before a press that is NOT one of the page's sends: a refusal it
+  //  leaves, unless the press set FS.lastAct itself, names nothing and offers no retry (hud/status.mjs unownedRefusal) —
+  //  FS.lastAct is the EARLIER send then, and "Try again" re-ran that: a refused muster said "Nothing has been trained
+  //  yet." and its retry trained 100 Spearmen)
+  // (verify-pr303: `sendLeft` — the notice a send of the dispatcher left when it settled. A slow press that is not a send
+  //  and settles AFTER an earlier send's refusal must not take that refusal as its own: the send's toast keeps its line
+  //  and its "Try again")
+  let sendLeft = null;
+  const run = (p, control = null, own = null) => Promise.resolve(p).catch(e => { FS.notice = { ok: false, code: e?.code ?? 'Error', text: String(e?.message ?? e) }; invalidate('panel'); })
+    .then(() => {
+      if (control && !own) sendLeft = FS.notice;
+      const fixed = own ? status.unownedRefusal({ ...own, notice: FS.notice, lastAct: FS.lastAct, sendLeft }) : null;
+      if (fixed) { FS.notice = fixed; invalidate('panel'); }
+      if (control && FS.notice && FS.notice.ok === false && !FS.notice.busy) shake(control);
+    });
+  const before = () => ({ noticeBefore: FS.notice, lastActBefore: FS.lastAct });
   const action = name => HUD_ACTIONS[name] ?? W4_ACTIONS[name] ?? (play ? ACTIONS[name] : undefined);
   // (fix-loop12, LP12-5) presses that only look — a tab of the drawer, closing it — and keep the boundary card's draft
   const OUTBOUND_LOOKS = Object.freeze(['tab', 'drawer-close']);
@@ -4633,7 +5031,8 @@ function delegate(doc) {
     if (FS.hand?.pop === OUTBOUND_POP && !LOCAL_REVEAL_ACTS.includes(el.dataset.act) && !['outbound-step', 'outbound-undo', 'outbound-reset', 'outbound-route-read', 'outbound-context-read', 'outbound-devnet-preview', 'outbound-devnet-send', 'outbound-devnet-reconcile', 'outbound-devnet-clear', 'outbound-arrival-earliest', 'outbound-local-depart', 'outbound-local-reconcile'].includes(el.dataset.act) && !OUTBOUND_LOOKS.includes(el.dataset.act)) clearOutbound(FS);
     const sends = play && SENDS.has(el.dataset.act) && ACTIONS[el.dataset.act];
     if (sends) FS.lastAct = { kind: 'act', name: el.dataset.act, data: { ...el.dataset } };
-    run(fn(el.dataset, el), sends ? { act: el.dataset.act, data: { ...el.dataset } } : null);
+    const own = play && !sends && !NOT_OWNERS.includes(el.dataset.act) ? before() : null;
+    run(fn(el.dataset, el), sends ? { act: el.dataset.act, data: { ...el.dataset } } : null, own);
   });
   doc.addEventListener('submit', e => {
     const f = e.target.closest?.('form[data-form]');
@@ -4642,7 +5041,8 @@ function delegate(doc) {
     e.preventDefault();
     const sends = play && !!FORMS[f.dataset.form] && f.dataset.form !== 'dest';
     if (sends) FS.lastAct = { kind: 'form', name: f.dataset.form, values: Object.fromEntries([...f.elements].filter(x => x.name && (x.type !== 'radio' || x.checked)).map(x => [x.name, x.value])) };
-    run(fn(f), sends ? { form: f.dataset.form } : null);
+    const own = play && !sends ? before() : null;   // (taken BEFORE the press runs: fn may set its refusal synchronously)
+    run(fn(f), sends ? { form: f.dataset.form } : null, own);
   });
   doc.addEventListener('input', e => {
     const inspection = e.target.closest?.('[data-bind^="expedition-"]');
@@ -4664,6 +5064,9 @@ function delegate(doc) {
     // (fix-loop6, LP6-13: the caravan's amounts are bounded by the stock of the source now selected)
     const src = e.target.closest?.('form[data-form="s1-caravan"] select[name="src"]');
     if (src) { capCaravanAmounts(src); return; }
+    // (verify-pr244: the destination the person chose, by its place — the send refuses if the list no longer holds it there)
+    const dst = e.target.closest?.('form[data-form="s1-caravan"] select[name="dst"]');
+    if (dst) { if (dst.form?.elements?.picked) dst.form.elements.picked.value = dst.selectedOptions?.[0]?.dataset?.key ?? ''; return; }
     const el = e.target.closest?.('[data-bind]');
     if (!el) return;
     if (w4Bind(el.dataset.bind, el.value)) invalidate('panel');
@@ -4811,7 +5214,14 @@ async function loadSeason(herald) {
   if (FS.overviewsBooted) loadOverviews(herald).catch(() => {});
   setS1(season);
   // (fix-loop8, LP8-10: null while a fast clock's pace is not known yet: the page then says no real time rather than a wrong one)
-  setTermsPace(() => (FS.chain?.accelerated ? (FS.chain.rateKnown === false ? null : FS.chain.rate) : 1));
+  // (fix-loop16, LP16-10: a capture demo's clock is measured at about ×1 until the player has joined — the join card
+  //  said "about 5 days left" in a ×60 world that lasts minutes. The launcher states the world's clock (`clockScale`; a
+  //  wide world's `wideLand.scale`): while the measured pace is unknown or under half of it, the stated one is used)
+  setTermsPace(() => {
+    const stated = Number(FS.localPlay?.clockScale ?? FS.localPlay?.wideLand?.scale ?? 0);
+    const r = FS.chain?.accelerated ? (FS.chain.rateKnown === false ? null : FS.chain.rate) : 1;
+    return stated > 1 && (r === null || Number(r) < stated / 2) ? stated : r;
+  });
   FS.clock = seasonClock(season);
   // Only a localnet Clock runs accelerated (§8.7); every other cluster's rate is 1.
   // (2026-11-17, ⑦: another pinned world's samples are not this world's: its chain time, slot and offset would hold
@@ -4831,6 +5241,8 @@ async function loadSeason(herald) {
   // is open. Only a localnet record is believed (`declare` refuses on any other cluster).
   FS.chain.declare(record.sample?.rate);
   setClockPace(() => (FS.chain?.accelerated ? FS.chain.rate : 1));
+  // (fix-loop22, LP22-3: a due time is said on the viewer's wall clock — screens/shell.mjs wallOf — from the chain's "now")
+  setChainNow(() => FS.chain?.now?.());
   FS.sample = record.cluster === 'localnet' && record.sample?.world === 'sample' ? record.sample : null;
   // (the prototype rule "banners" is on exactly while that record carries it: the chip stands from this moment)
   syncProto();
@@ -5153,11 +5565,19 @@ export async function boot() {
     try { wideLandRef = mountWideLand({ herald, isSample: () => !!FS.sample, recordOf: () => FS.record ?? null, onChange: () => mapRef?.invalidate() }); } catch (e) { console.error('frontier wide land:', e); }
     // (the map reads the wide land through this: under the fog of war of a local test world, the fogged copy — map/fog.mjs)
     if (wideLandRef) { wideLandRaw = wideLandRef; const raw = wideLandRaw; wideLandRef = { ...raw, land: () => shownWide(raw.land()) }; }
+    // (territory-map: and the tiles players own laid on what the map shows — the viewer's own always, others' in sight)
+    if (wideLandRef) { const shown = wideLandRef.land; wideLandRef = { ...wideLandRef, land: () => withTerritory(shown()) }; }
+    // (territory-map: the tiles players own — a local wide world's page only; read-only, nothing is sent)
+    // (territory-map-2, Q-TM-4 (c): read from the herald, so a devnet territory world's page draws them too — controller.mjs territoryMapReads)
+    if (!territoryRef) try { territoryRef = mountTerritoryTiles({ reads: territoryMapReads, candidates: territoryCandidatesNow, keep: territoryKeep, onChange: () => mapRef?.invalidate() }); } catch (e) { console.error('frontier territory:', e); }
     // (devnet play, devnet gap P1: the opened wide provinces a wide claim may name — the herald's record, unfogged. Under
     //  the devnet fog (fog-devnet) nothing of it is SHOWN: fdevnetplay.mjs wideTargetsOf keeps each opened province's
     //  coordinates and ring only — the ring's opening is public geometry, as the open rings on the chart — never a holder,
     //  a village or a terrain)
     FS.wideLandNow = () => wideLandRaw?.land?.() ?? null;
+    // (fix-loop18, LP18-4: the tile owners the map's territory read KEEPS — the viewer's own always, others' only in
+    //  sight, territoryKeep above — for the village card's "no tile left in this province": screens/holding.mjs)
+    FS.territoryTilesNow = () => territoryRef?.now?.() ?? null;
     // >>> proto-board: the banner rule's PROTOTYPE (a design, not in the program; the sample world serves its records only when
     // it was started with claims=1). The page's one reading of its records (FS.proto) reaches the map here and nowhere
     // else: proto/board-mount.mjs builds the board's model from it each time the page has drawn itself (renderProto)
@@ -5267,6 +5687,8 @@ export async function boot() {
         // (workstream 07: 01's cooperation board, when this server has one — hud/coopboard.mjs; nothing shown when not)
         // (on its own: a board that cannot be installed does not hold play back; it is tried again at the next good read)
         if (!started.coop) { try { installCoopBoard({ changed: () => invalidate('panel'), ...(coopOptions ?? {}) }); started.coop = true; } catch (e) { console.error('frontier coop board:', e); } }
+        // (nation chat, owner Q-PT-11 (a): the herald's /h/chat/* when it has one — hud/nationchat.mjs; nothing drawn when not)
+        if (!nationChatRef) { try { nationChatRef = installNationChat({ base: cfg.herald ?? '', anchor: $('lang-box'), host: document.body, state: nationChatState, onOpen: nationChatOpening, focusDrawer: focusDrawerHead }); } catch (e) { console.error('frontier nation chat:', e); } }
         // (workstream 15, ruleset B: the titles and chronicle of cooperation 01's board judges — read only, a record that
         //  changes no standing; nothing drawn on a server without them. Installs once — hud/coopoutcomes.mjs)
         //  (B13: in a launcher world they are read under that world's board mount, beside its board — hud/coopboard-local.mjs)
@@ -5277,6 +5699,10 @@ export async function boot() {
         // (fix-loop13, LP13-9: an achievement is also a feed line — a notice when it happens while the page is open)
         let goalsFirst = true;
         const goalNews = b => { const items = worldGoals.achievementNews(FS, b, { first: goalsFirst }); if (!items) return; goalsFirst = false; if (items.length) { FS.feed = feed.pushFeed(FS.feed ?? [], items); renderFeed(); } };
+        // (pt-world-goals-devnet: a devnet page reads its relay's off-chain judge, /gw/f/goals/state, once a minute; the card
+        //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
+        const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);
+        if (goalsDevnet && !goalsBase) { try { worldGoals.installWorldGoals({ base: worldGoals.DEVNET_GOALS_BASE, every: worldGoals.DEVNET_GOALS_EVERY_MS, changed: b => { invalidate('panel'); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
         if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
         if (!started.play) {
           started.play = true;

@@ -12,7 +12,7 @@ its gate is open, and only r0ze opens it.
 | `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its own program-id placeholder, build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
 | `test/dry-run.test.mjs` | 40 tests (33 + 7 of ⑰ `--with-prize` / `prize.enabled`) with a fake file system and a fake Solana CLI (CI job `devnet-dry-run`, key-free) |
 | `test/playable-profile.test.mjs` | 10 tests of the playable profile (marker drift guard both ways, cap, build wiring, gate) |
-| `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 29 tests with fakes (CI job `devnet-dry-run`) |
+| `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 34 tests with fakes (CI job `devnet-dry-run`) |
 | `readonly-guard.mjs`, `test/readonly-guard.test.mjs` | The loopback guard of the read-only devnet runs (B5, #123): a read-method allow-list, batches refused, devnet-only upstream with a genesis check, spacing, a hard request budget, a JSONL log; and its tests |
 
 ```sh
@@ -146,15 +146,34 @@ season driver, gateway starter/gateway, herald, keeper A, Cloudflare quick tunne
 
 Checks: the processes the logs say should be up (see "Process checks" below), devnet genesis, Season PDA status (Announced/Created/Seeded/Running/Ended) vs the scheduled
 CreateSeason time (late CreateSeason / genesis seed → WARN/FAIL), balances of the deployer, authority and keeper A
-funders vs thresholds, herald `/h/season` + `/h/status` (ingest, alarms) and lag (herald live slot vs RPC slot),
+funders vs thresholds, herald `/h/season` + `/h/status` (ingest, alarms) and lag (herald live slot vs RPC slot; with a
+herald that reports `ingest.backlog` > 0: WARN "behind, progressing" when `ingest.lastArchivedSlot` advanced since the
+previous `--state` run, FAIL when it did not, WARN once when it fell below the previous run's (a rebuilt archive); and
+with a backlog the level is the WORSE of that and the live-slot lag's own level (Q-TG7-1 = b, r0ze 11-29: a frozen Clock
+during a catch-up FAILs; without an RPC slot the live lag is not judged, as before); "≈ N s" at `--slot-s` [0.4], devnet measured 0.240 s/slot on 11-27),
 the gateway's public `/f/season`, keeper A's API (`/v1/status` without a token must answer 401: the token is not
-read, so duties/rent/lag come from its log), tunnel name vs the herald's `public-host`, the public page and
+read, so duties/rent/lag come from its log), `keeper.landed` (keeper A's journal read with `sqlite3 -readonly`: the newest
+`landed` write vs the RPC slot already read for `herald.lag` (no extra call; the herald-based age is shown too, and
+without RPC it falls back to the herald live slot and says "(herald slot; rpc unavailable)"), WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min or no landed write; a
+healthy keeper lands anchor/seed/beacon-log every bell even in a quiet world), tunnel name vs the herald's `public-host`, the public page and
 `/h/season` through the tunnel, the join check's result, disk free, and error/restart/STOP lines in the last
-500 lines of each `devnet-*.log`.
+500 lines of each `devnet-*.log` (including `devnet-world-goals.log`).
+
+World-goals judge (PTWG-6; `permutation-gateway/src/frontier/devnet-world-goals.mjs` under `<run-dir>/run-world-goals.sh`):
+checked only once `<run-dir>/run-world-goals.sh` exists (before: `goals.judge` OK "not installed"; runbook rollback 1
+moves the script aside). Then `proc.world-goals-supervisor` and `proc.world-goals` are wanted (FAIL when not running);
+`goals.judge` = how old the judge's newest successful read is, from `<dir>/archive.jsonl`'s mtime (one line is
+appended per read that worked; `answer.json` is rewritten on every start too, so it is no proof): WARN > 3 reads
+(15 min at the judge's 5-min `--every-ms`), FAIL > 6 reads (30 min), the interval taken from the running judge's
+`--every-ms`. `<dir>` = the running judge's absolute `--dir`, else `--goals-dir DIR`, else the highest
+`<run-dir>/world-goals-<n>`. `goals.gateway` (once the gateway is started): the gateway's public `/f/goals/state`
+(loopback; no RPC behind it) must answer 200 with the same `judge.observations` as `answer.json` — WARN for an older
+answer, 404 (no `--world-goals-file`, the page shows "planned") or 409. Why: when the judge stops, the gateway keeps
+serving its last answer and the page cannot tell (reports/ptwg6-prep.md F-2).
 
 Process checks: a process is found by its command line only — no PID is written in `health.mjs`. Each pattern
 starts at the program being run (`zsh ./run-herald.sh`, `…/frontier-herald … --listen 127.0.0.1:41140`), so a
-line that only names it (`pgrep -f …`, `tail -f …`, an editor) is not taken for it. Wanted and not running = FAIL. "restarted" is a WARN only for a while, so a planned restart (a herald swap) clears by itself:
+line that only names it (`pgrep -f …`, `tail -f …`, an editor) is not taken for it. A script must keep its own name: a copy named `season-driver-2.sh` or `run-herald-2.sh` is not matched (a FAIL), so keep a copy under the same name in its own run directory. Wanted and not running = FAIL. "restarted" is a WARN only for a while, so a planned restart (a herald swap) clears by itself:
 
 - with `--state FILE` (the loop uses it): the run that finds a different PID than the previous run did is a WARN
   (`pid 7001 up 02:10 — was 94463 at the previous run (restarted)`), and it stays a WARN until the new process is
@@ -185,7 +204,7 @@ driver is started again). In this mode:
 | `world.creation` | (no line) | `OK postponed, no world yet (marker …: reason)` |
 | `proc.season-driver` | not running = FAIL | not running = OK; **running = FAIL** (it would send CreateSeason) |
 | `proc.gateway-starter`, `proc.join-check` | not running = FAIL until their work is done | running or not = OK (they only wait) |
-| gateway / keeper A processes, `gateway.health`, `keeper.api`, `join.check` | OK "not yet" until the driver log shows them started | the same, worded "not expected: world creation postponed" |
+| gateway / keeper A processes, `gateway.health`, `keeper.api`, `keeper.landed`, `join.check` | OK "not yet" until the driver log shows them started | the same, worded "not expected: world creation postponed" |
 | `season.phase` Announced | FAIL 15 min after the scheduled time | OK `Announced, creation postponed`, with both deadlines (below); WARN once the 7-day create window has closed |
 | `season.phase` Aborted | FAIL | OK (announcement cancelled, no world yet) |
 | `balance.authority` | WARN below CreateSeason's need (≈56.13) | plain thresholds; the need is only quoted |

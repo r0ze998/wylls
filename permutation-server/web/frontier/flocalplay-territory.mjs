@@ -36,13 +36,14 @@ const SYSTEM = '11111111111111111111111111111111';
 
 /**
  * The numbers of territory rule V1 (frontier-abi TERRITORY_V1; DECIDED by the owner 2026-11-24 13:15, inbox
- * 2026-11-24-1315-territory-numbers-decided.md TQ-1..TQ-5): upkeep per tile 33 milli-food/h + 16 milli-food/h per province of distance beyond 3 from
+ * 2026-11-24-1315-territory-numbers-decided.md TQ-1..TQ-5; upkeep ×30 by Q-CUF-1 (b), owner 2026-11-25 12:04, replacing the ×10 of Q-LP15-1 (b)): upkeep per tile 990
+ * milli-food/h + 480 milli-food/h per province of distance beyond 3 from
  * the nearest own village (home included), fixed at the claim; a claim costs 10 ore + 2 % per tile owned; reach 3 provinces from the home, a nation
  * land province or a province where the claimer owns a tile; 1 claim per turn; unpaid upkeep blocks claims, then after
  * 24 turns the farthest tile returns, one per turn.
  */
 export const TERRITORY_V1 = Object.freeze({
-  upkeep: Object.freeze({ flat: 33, perRank: 0, perDistance: 16, freeDistance: 3 }),
+  upkeep: Object.freeze({ flat: 990, perRank: 0, perDistance: 480, freeDistance: 3 }),
   cost: Object.freeze({ base: 10, perOwnedBps: 200 }),
   range: 3,
   claimsPerTurn: 1,
@@ -68,7 +69,6 @@ export function claimCostV1(tiles) {
   return Number(b + (b * BigInt(tiles) * BigInt(TERRITORY_V1.cost.perOwnedBps)) / 10_000n);
 }
 
-/** The upkeep (milli-food per hour) one more tile at `dist` provinces adds. */
 /** The own wide village (of `villages`, `{p, q, site}`) nearer to `target` than the first home `home`, or null (TQ-2). */
 export function nearerOwnVillage(home, target, villages) {
   let best = null, bd = distance(home, target);
@@ -78,6 +78,7 @@ export function nearerOwnVillage(home, target, villages) {
   return best;
 }
 
+/** The upkeep (milli-food per hour) one more tile at `dist` provinces adds. */
 export function tileUpkeepV1(dist) {
   const u = TERRITORY_V1.upkeep;
   return u.flat + u.perDistance * Math.max(0, dist - u.freeDistance);
@@ -171,6 +172,61 @@ export function decodeTerritoryProvince(bytes) {
   return { rule: bytes[18], owned: bytes[19], keepTile: bytes[69], owners, dist };
 }
 
+const DEC_TAG = /^[1-9]\d{0,19}$/;
+/**
+ * (territory-map-2, owner 2026-11-25 12:04 Q-TM-4 (c)) The herald's territory answer (`GET /h/world/wide/territory`,
+ * herald wide_territory.rs: the captured territory province records with an owned tile, each owned tile as
+ * `[tile, tag index, dist]`) → Map "p,q" → `{owners, dist, keepTile, owned}` as decodeTerritoryProvince gives them
+ * (owners: 61 Citizen tags as decimal strings, null = nobody), or null when it is not one: another version, a `pins`
+ * field (`season`, `world`, `seasonAddress`, `program` — as far as the reader knows them) that differs, a tag or tile
+ * out of range. Coordinates outside a double's exact range are skipped. A province not in it has no owned tile known.
+ */
+export function heraldTerritoryRecords(json, pins = {}) {
+  if (!json || json.v !== 1 || !Array.isArray(json.tags) || !Array.isArray(json.provinces)) return null;
+  for (const k of ['season', 'world', 'seasonAddress', 'program']) if (pins[k] !== undefined && pins[k] !== null && String(json[k]) !== String(pins[k])) return null;
+  if (!json.tags.every(t => typeof t === 'string' && DEC_TAG.test(t) && BigInt(t) < 1n << 64n)) return null;
+  const out = new Map();
+  for (const r of json.provinces) {
+    const p = Number(r?.p), q = Number(r?.q);
+    if (!Number.isSafeInteger(p) || !Number.isSafeInteger(q) || String(p) !== String(r.p) || String(q) !== String(r.q)) continue;
+    if (!Array.isArray(r.tiles)) return null;
+    const owners = new Array(61).fill(null), dist = new Array(61).fill(0);
+    for (const x of r.tiles) {
+      if (!Array.isArray(x) || !Number.isInteger(x[0]) || x[0] < 0 || x[0] >= 61 || !Number.isInteger(x[1]) || x[1] < 0 || x[1] >= json.tags.length) return null;
+      owners[x[0]] = json.tags[x[1]];
+      dist[x[0]] = Number.isInteger(x[2]) && x[2] >= 0 && x[2] <= 255 ? x[2] : 0;
+    }
+    const owned = owners.filter(t => t !== null).length;
+    if (owned) out.set(`${p},${q}`, { owners, dist, owned, keepTile: Number.isInteger(r.keepTile) ? r.keepTile : 0xff });
+  }
+  return out;
+}
+
+/**
+ * (player-territory-records, owner 2026-11-25 18:50 Q-TM2-1) The herald's answer for ONE Citizen's territory summary
+ * (`GET /h/world/wide/territory/player/<citizen>`, herald wide_territory.rs player_json) → `{player}` — the record as
+ * decodeTerritoryPlayer reads its captured bytes, or null when the herald has captured none (no tile ever claimed) —,
+ * or null when it is not that answer: another version, another Citizen or record address than `citizen`/`address`, a
+ * `pins` field (`season`, `world`, `seasonAddress`, `program`) that differs, bytes that are not a summary of that
+ * Citizen's tag `tag`, or numbers the herald states that the bytes do not say. FOG RULE: the caller asks for its own
+ * Citizen only; an answer naming anyone else is dropped here.
+ */
+export function heraldTerritoryPlayer(json, { citizen, address, tag, pins = {} } = {}) {
+  if (!json || json.v !== 1 || typeof citizen !== 'string' || json.citizen !== citizen || (address && json.address !== address)) return null;
+  for (const k of ['season', 'world', 'seasonAddress', 'program']) if (pins[k] !== undefined && pins[k] !== null && String(json[k]) !== String(pins[k])) return null;
+  if (!Object.hasOwn(json, 'player')) return null;
+  if (json.player === null) return { player: null };
+  const r = json.player, b64 = r?.bytes_b64;
+  if (typeof b64 !== 'string') return null;
+  let bytes;
+  try { bytes = typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(b64, 'base64')) : Uint8Array.from(atob(b64), c => c.charCodeAt(0)); } catch { return null; }
+  const player = decodeTerritoryPlayer(bytes);
+  if (!player || (tag && player.citizenTag !== String(tag))) return null;
+  // (the stated fields are the herald's reading of the same bytes: a disagreement is an answer not understood)
+  if (r.tiles !== player.tiles || r.unpaid !== player.unpaid || (r.unpaidSince ?? null) !== player.unpaidSince || String(r.citizenTag) !== player.citizenTag) return null;
+  return { player };
+}
+
 /** A territory player summary (320 B, 'PSFXWTU1') → its fields (tag as a decimal string), or null. */
 export function decodeTerritoryPlayer(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length !== 320 || !magic(bytes, 'PSFXWTU1')) return null;
@@ -180,12 +236,50 @@ export function decodeTerritoryPlayer(bytes) {
   for (let i = 0; i < 64; i++) hist.push(u16(bytes, 176 + 2 * i));
   return {
     rule: bytes[18], unpaid: bytes[19] === 1, citizenTag: u64(bytes, 84).toString(), faction: bytes[129], tiles,
-    excessSum: Number(excess), paidTo: Number(i64(bytes, 104)), unpaidSince: bytes[19] === 1 ? u32(bytes, 120) : null,
+    excessSum: Number(excess), paidTo: Number(i64(bytes, 104)), remainder: Number(u64(bytes, 112)), unpaidSince: bytes[19] === 1 ? u32(bytes, 120) : null,
     lastClaimBell: u32(bytes, 124), claimsInBell: bytes[128], lastDecayBell: u32(bytes, 132), released: u32(bytes, 136),
     claimed: u32(bytes, 140), hist,
     // (upkeep per hour in milli-food: tiles × flat + per_distance × Σ excess; V1 has no per-rank term)
     upkeepMilliPerHour: tiles * u.flat + u.perDistance * Number(excess),
   };
+}
+
+/**
+ * (territory-card, owner 2026-11-25 08:56 Q-PDT-1 (a): display only) What the village card says of the viewer's OWN land,
+ * from the viewer's own territory summary `player` (decodeTerritoryPlayer; null = no record yet: no tile ever claimed)
+ * at bell `nowBell`, with the program's numbers:
+ *   tiles                the tiles owned (TILES)
+ *   nextOre              the ore of the next claim (claimCostV1: whole ore, the kernel's rounding down)
+ *   upkeepMilliPerHour   milli-food per hour (TerritoryPlayer::upkeep_per_hour: tiles × TERRITORY_V1.upkeep.flat + perDistance × Σ excess)
+ *   unpaid               the record's unpaid flag (set and cleared by a settle — a claim or the world's keeper/runner)
+ *   turnsLeft            while unpaid: the turns until the first tile is let go — decay_after_bells (24) minus the bells
+ *                        since `unpaidSince` (kernel unpaid_effect: released once `late >= grace`), never below 0
+ *   letting              unpaid, the grace over and a tile left: one tile a turn returns, the farthest first
+ */
+export function ownLandView(player, nowBell) {
+  const tiles = Number(player?.tiles ?? 0), unpaid = !!player?.unpaid && Number.isInteger(player?.unpaidSince);
+  const grace = TERRITORY_V1.decayAfterBells;
+  const late = unpaid ? Math.max(0, Math.trunc(Number(nowBell) || 0) - player.unpaidSince) : 0;
+  return Object.freeze({ tiles, nextOre: claimCostV1(tiles), upkeepMilliPerHour: Number(player?.upkeepMilliPerHour ?? 0), unpaid,
+    turnsLeft: unpaid ? Math.max(0, grace - late) : null, letting: unpaid && late >= grace && tiles > 0 });
+}
+
+/**
+ * (fix-loop18, LP18-4 live: after 9 tiles were let go for unpaid upkeep the card still said "No tile is left" and a
+ * press found no tile — the page's memory of the tiles it claimed in this visit, `FS.ui.ownTiles` "p,q,tile", outlived
+ * the release) Whether that memory still stands for tile `i` of (p, q) against `now`, the map's territory read
+ * (app.mjs FS.territoryTilesNow: `{read: [keys], owners, ownTag, at}`): the read wins once it covers the province and
+ * was taken more than OWN_TILE_GRACE_MS after the claim (the value is the claim's time, Date.now(); an older `true` is
+ * time 0) and does not show the tile as the viewer's. No read of the province: the memory, as before.
+ */
+export const OWN_TILE_GRACE_MS = 15_000;
+export function tileStillMine(ownTiles, p, q, i, now = null) {
+  const v = ownTiles?.[`${p},${q},${i}`];
+  if (!v) return false;
+  const k = `${p},${q}`;
+  if (!now || !Array.isArray(now.read) || !now.read.includes(k) || !Number.isFinite(now.at) || !now.ownTag) return true;
+  if ((now.owners?.get?.(k)?.[i] ?? null) === now.ownTag) return true;
+  return (typeof v === 'number' ? v : 0) + OWN_TILE_GRACE_MS > now.at;
 }
 
 /** The Citizen tag the records name an owner by: the first 8 bytes of the Citizen address, little-endian. */

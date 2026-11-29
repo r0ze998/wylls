@@ -42,6 +42,10 @@
 .kh-row-where { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .kh-row-names { display: grid; min-width: 0; }
 .kh-row-name { font: 700 15px/1.25 var(--display); letter-spacing: .02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (fix-lp29-fog-fort) the capture demo's prepared fort: a small tag BEFORE the province name (verify-pr311: after it, the
+   name's ellipsis cut the tag away at 1280 px, EN and JA alike); its fogged defenders label may wrap, as the odds' does */
+.kh-row-demo { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: 8px; background: var(--hud-ink-2, #555); color: #fff; font-size: var(--t1); font-weight: 600; vertical-align: 1px; }
+.kh-fig-fog .kh-fig-k { white-space: normal; }
 .kh-row-holder { color: var(--hud-ink-2); font-size: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kh-coords { opacity: .8; }
 .kh-fig { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; align-items: center; min-width: 0; }
@@ -289,6 +293,18 @@
   .ps-k { letter-spacing: .04em; } .ps-k .ic, .ps-go { display: none; }
   .ps-rows { gap: 3px; }
   .ps-n { gap: 3px; padding: 2px 6px 2px 3px; }
+}
+@media (min-width: 760px) and (max-width: 1099px) {
+  /* (en-ui-audit, 1024 px wide) the same strip one step narrower: it still ran under the turn dial here, the third
+     nation's figure behind the dial and the fourth cut by it. All six figures stay; the heading loses its flag and its
+     letter-spacing, the chevron goes, and the viewer's nation keeps its name and gold ring without the "You" tag. */
+  .prov-strip { left: 44px; }
+  .ps { gap: 4px; padding: 3px 5px 3px 8px; }
+  .ps-k { font-size: 10px; letter-spacing: 0; } .ps-k .ic, .ps-go { display: none; }
+  .ps-rows { gap: 2px; }
+  .ps-n { gap: 2px; padding: 2px 4px 2px 2px; }
+  .ps-v { font-size: 14px; min-width: 1.1em; }
+  .ps-you { display: none; }
 }
 /* the first-village card: the paid entry fee is one framed line, not two loose ones (the fee, before and after) */
 .home-grant > p.prize-receipt { margin: 0 0 14px; padding: 7px 10px; border-radius: 8px; background: rgba(46,107,76,.1); box-shadow: inset 0 0 0 1px rgba(46,107,76,.45); line-height: 1.5; font-weight: 600; text-wrap: balance; }

@@ -1,22 +1,60 @@
 # Play it locally and check it yourself (TEST only, one command)
 
-How to check the playable version (expeditions, wide land, keep capture) on your own Mac before it goes to devnet.
+How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
+(its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-25 (through #220). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
 The world is continuous: there are no seasons, and the world has no end. Only the test worlds here have limits of their own
 (`--minutes`; and a `--demo` or `--wide` world's program takes orders up to a fixed turn, §4 and §6).
 
-New since the last refresh (#210): in a `--wide` world the wide land starts **neutral**, a village claim also reaches 3
-provinces from your nation's land, and new land opens where the nations go (#206 → §4, §4.1); **your own land**: single
-tiles claimed for ore, upkeep in food, villages only on your own tiles (#209 → §4.1, to follow press by press); a kept
-world whose time is up says "paused", not "ended", and continues (#218 → §6); the page's remaining old wording was
-replaced by "world" (#218; #219 did the same for the old lobby pages and the text a wallet signs for an in-game key, which a
-`play-local.sh` world never asks for); the fixes for what loop-play14 found (#216, #217 → §3 step 7, §10, §14); only flag keeps **captured** from other nations
-count toward the flag keeps goal (#220 → §14). What is left: §8.
-The devnet playable version: [PLAY-DEVNET.md](PLAY-DEVNET.md) (it has no player land yet: §7).
+New since the last refresh (#222), in `--wide` worlds unless said otherwise: the village card shows **your own land**
+(tiles owned, the next tile's price, land upkeep, and a warning while upkeep is unpaid: #231; read from the world's herald
+since #242 → §4.1 step 1); the **map draws players' land tile by tile**: your own tiles always, other players' tiles while
+they are in sight and faded afterwards. It no longer colours whole provinces: who holds a province is said by its keep
+(#234, #240 → §4.1, §5); land upkeep is thirty times the first numbers (#233, #235 → §4.1 step 5), and the first village's
+food rate is shown after it, with the land's part beside it (#244); tiles now also move with a keep when the same player
+captures a second keep (#233 → §4.1 step 7); in every world "Send a caravan" lists only your own places, your nation's,
+and what is in sight now (#244 → §5); the AI residents keep ore for their troops, build a mine first and save for their
+first wide village (#236, #241 → §4.1), and `--ai-near` puts one beside you (#237 → §4.0); an external resident reads and
+plays its own land (#227 → §11); what loop-play15 and loop-play16 found is fixed (#223, #225, #237 → §3 step 6, §4, §4.1,
+§12); the first, whole-world view of the map is fast again (#239). What is left: §8.
+When the food cannot pay a turn's land upkeep, the food the first village holds is now taken and the land stays unpaid
+(#243, owner decision Q-LP17-1 (b) → §4.1 step 6; how it goes turn by turn and the refusal table: #245). Also #245: the
+Train form says a part hundred costs a whole hundred, a tile claim refused for the turn limit or unpaid upkeep has no
+"Try again", and the join card says its two deadlines to ten minutes ("about 1 h 40 min left").
+Then #247 (loop-play18): a full province's "Claim a tile" is off with the reason, tiles let go for unpaid upkeep are
+free again on the card, a falling food store says "Empty in …", and the caravan form never picks its own start as the
+destination (§4.1, §5).
+Since #262: the guide's first camp is one that fights and that your host can reach, with a practice clash when there is
+none (#265, #273 → §3 step 5a); a provisional village says when it can be confirmed (#268 → §4.1); wait times are said on
+your own clock, and the keep list, the march card and the forecast agree, a tired arrival included (#267 → §3 steps 6
+and 7); and the **nation chat** (#263; its message numbers are counted per nation since #274 → §16).
+Since #274: notices and the calendar file name each own march's report and the province one way (#270, #271 → §15); the
+chat and the side drawer close each other, the guide may name the camp of your own village's province under the fog, and
+the first host's banner says "camp first" (#278 → §3 step 5a, §16); the guide's first camp may be 4 provinces away
+(#277 → §3 step 5a); the village card's **logistics horizon**, how many tiles the first village's food supports and for
+how many turns, counted exactly as the program pays and saying when an unpaid land is paid again (#272, #285 → §4.1
+step 1). #276, #283 and #289 are tests only; #280–#282, #287, #288 and #290 change the devnet keeper, herald and health
+check, not the page. #293: the reason under an off "Claim a tile" names the next tile's price whenever it is above 10
+(§4.1 step 2), the horizon says "1 more tile" in the singular, and the chat's status line follows the page's language;
+its capture-demo setup fix is test-only.
+Since #294: a land a coming payment pays while food production now covers the upkeep says so on the card and in the
+"While you wait" panel (#298 → §4.1 step 1); `--demo --two` reaches its start when both players had already placed their
+villages (#299), and the demo predicts an unplaced second player's village where the page will place it, for the two players' roles (#310); the
+capture demo names its prepared keep under the fog (#311 → §3, the second fog exception); the guide's capture step
+counts only your own capture, and a same-nation `--demo --two` join picks another place by itself (#320 → §3); a defender's notice counts the troops a
+retreat really lost (no number when the page cannot know them), and that clash is listed under "Your clash reports" (#320). A muster
+or march the program refuses at once now names itself, and its "Try again" sends that same muster or march again, never a
+Train: for example "The host has not been ordered to form up yet." (#303; before, the toast repeated the last send's
+words, such as "Nothing has been trained yet."). A camp beaten by holding its tile now stays a win in the
+report after "Verify in this browser" (#327). #295, #296, #300, #313 change the keeper, health check and verifier;
+#297, #304, #312, #315, #322 and #323 are tests; #317 is an off-by-default plan. The **walletless demo** (#301, #302,
+#305–#309, #314, #316, #318, #319, #321, #324, #325, #327) is a separate page in your browser, not a `play-local.sh` world:
+how to play it is [PLAY-DEMO.md](PLAY-DEMO.md).
+The devnet playable version: [PLAY-DEVNET.md](PLAY-DEVNET.md) (player land there: §7).
 
 ## 1. Install once
 
@@ -30,7 +68,7 @@ The script installs nothing. If something is missing it prints the name and how 
 | git, python3 | macOS standard | `xcode-select --install` if absent |
 | Free disk | 20 GiB or more for the first build | |
 
-The first build fetches crates over the network. While you play, the keeper reads public drand randomness over HTTPS.
+The first build fetches crates over the network. When the world starts (its first seed) and while you play, it reads public drand randomness over HTTPS.
 
 ## 2. One command
 
@@ -41,7 +79,7 @@ opens `http://localhost:41920/` in the browser. The first build takes about 3 mi
 scripts/play-local.sh                 # a kept world (a turn is 10 min; stop it and continue with --resume)
 scripts/play-local.sh --demo          # the 15-minute capture demo (×60, a turn is 10 s; not kept)
 scripts/play-local.sh --wide          # the wide version (the rim and the wide land; ×60; not kept) → §4
-scripts/play-local.sh --coexist --demo --two   # ② rights (stock swap), the whole loop for two (×60; not kept) → §10 (⑨/⑩: §12, ① requests: §13)
+scripts/play-local.sh --coexist --demo --two   # ② rights (Vault), the whole loop for two (×60; not kept) → §10 (⑨/⑩: §12, ① requests: §13)
 scripts/play-local.sh --demo --external <address>   # admit an external AI resident (×60; not kept) → §11
 ```
 
@@ -71,6 +109,7 @@ Options:
 | `--random-map` | give the new world its own map. Without it **every local world has the same map** | `--resume` |
 | `--ai N` | AI residents, 0–4 (default 2). **At war by default**: they march on other nations' reachable keeps and siege them (one action per resident per turn) | |
 | `--ai-peaceful` | the AI residents do not march on keeps (build, harvest, train, muster; in `--wide` they still take rim and wide villages and send expeditions) | |
+| `--ai-near` | with `--wide` and `--ai 1–4` (off by default): one AI resident waits for your first village, then joins the nearest **other** nation and puts its village on the rim beside yours (3 provinces away on the standard map) and claims wide land toward you (§4.0) | anything but `--wide` |
 | `--two` | two people in one world (§3.1) | `--wide` `--external` |
 | `--coexist` | a world with ②+⑨+⑩ (§10, §12; ① request caravans only here, §13): a kept world or `--demo`; works with `--ai` `--two` `--random-map` `--resume` `--external` | `--wide` |
 | `--external ADDR[,ADDR]` | admit up to two external AI residents by their **public addresses** (§11; never a key). Also starts the read-only MCP server on 127.0.0.1. A kept world, `--demo` or `--wide`; works with `--ai` `--random-map` `--coexist` `--resume` | `--two` |
@@ -78,7 +117,7 @@ Options:
 | `--no-coop-board` | leave out the ① co-op board and ⑮'s "Titles and records" card (attached by default, §13) | |
 | `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14) | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
-| `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than the other nations' flag keeps; §14) | `--no-world-goals` |
+| `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than all the flag keeps less the most one nation held when they were posted, so it can be 0; §14) | `--no-world-goals` |
 | `--speed N` | the clock of `--demo` / `--wide`, 10–60 (default 60) | a kept world |
 | `--minutes N` | minutes until the world's processes stop, 15–240 (default 90). A `--wide` world stops then too. To play `--wide` to the end use `--minutes 240` (§4) | |
 | `--port BASE` | the page's port (default 41920). It uses 22 ports from BASE (14 with `--ai 0`); `--external` takes 8 more and the MCP server 1 (with the defaults the MCP server is on 41950, with `--ai 0` on 41942; none with `--no-mcp`). All within 41000–41999 and clear of 41904–41907 and 41970 | |
@@ -89,6 +128,10 @@ Options:
 
 - The AI residents' nations are fixed: the first joins Borealis, the second Ember, the third Cinder, the fourth Fjordal.
   Pick **a nation without an AI** (with `--ai 4`: Aster or Dunmar) and you never compete with one for a village site.
+  The "Choose a nation" screen marks the nations that have an AI resident with a small plate, **"AI present"**, under
+  the banner's doctrine; the chosen nation's lines add "This nation has an AI resident. If you choose it, that AI is your
+  nation-mate." Joining such a nation works: the AI shares your nation's reach and keeps. (With `--ai-near` the first
+  AI resident has no nation yet when you choose, so the marks are Ember, Cinder and Fjordal; a line under the banners says so.)
 - `--random-map` starts the world at a randomly picked earlier time, and the program derives another genesis seed by its
   unchanged rules.
 - The page opens at two addresses only: `http://localhost:<port>/` and `http://127.0.0.1:<port>/` (no other name, no other machine; §9).
@@ -99,27 +142,97 @@ Options:
 `--demo` takes you through 1–8. In a kept world do 1–5, then stop and continue as in §6 (at 1× a mustered host can
 move only once its turn is settled: about 17 minutes later).
 
+**March first** (owner decision 2026-11-26, Q-PT-2; pt-first-battle): the guide at the top right now leads
+"Train troops" → "Form a host" → "Raid a nearby barbarian camp" (step 5a below) → "Build" → "March on a keep" →
+hold → capture, eight steps ("Guide 1/8" …). Building and scouting come while the first march walks. The steps below
+keep their old numbers; follow the guide's order. A newcomer can also check a battle in this browser within minutes:
+the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
+
 1. **Join**: "Start the world (a kept world resumes)" (with `--demo`: "Start a new world") → "Choose a nation" → pick a flag, then
    press "Join (nation)". The first village is placed for you. No key card and no wallet prompt appears.
-2. **Village**: "This is your village." means it worked. Look at "Ore +2" above the map. A village with
-   "No ore from the land" can only grow to about 600 troops.
-3. **Build**: "Choose your first building" → the farm's "Build". It finishes in about one (in-game) minute.
+2. **Village**: "This is your village." means it worked. The bar above the map shows a number per good, as many as fit
+   (in a 1280-px-wide window: food, wood, stone and ore with "2 more" at first, only food and wood with "4 more" once the
+   "Fields" chip joins the bar); "N more" (or any number in the bar) opens "Resources", every good with its rate
+   (e.g. "Ore" "+4 per hour"; loop-play21, verify-pr255). A village with
+   "No ore from the land" can only grow to about 600 troops (on the standard map every auto-placed first village in loop-play21 was one: 4 of 4).
+3. **Build**: "Choose your first building" → the farm's "Build". It finishes in about one (in-game) minute. The guide
+   asks for it after the first march has left ("Guide 4/8 Open the build list", with "Your first march is on its way; its
+   report is expected in about N min …"); you may build earlier, it does not skip the camp step.
 4. **Train**: "Train" in the bottom bar → "Max 500" → "Train 500 Spearmen". It finishes at once.
 5. **Muster**: "Form a host" in the bottom bar (or the guide at the top right when it says "Form a host") → "All" (the whole reserve when the order goes, including a training batch that lands after the card opened; fix-loop9 LP9-5) →
    "Form N Spearmen here". When it says "This province is still resolving the last turn." you **may press anyway**: the
    muster waits and is sent once, as soon as the province is ready (no need to press again; it is withdrawn if the
    unit or the number changes). Even in `--demo` at ×60 this wait is now rare (#146: your province is ready for a muster
    about 80 % of the time, before about 30 %; in verify-pr146 the line was absent and the order went at once; §8.2).
+   A press the page judged ready can still be refused by the runner at that moment (the page's clock trails the world's by
+   a moment under load; loop-play34: "That did not work / The host has not been ordered to form up yet."): since fix-loop34
+   that refusal is not shown as an error, the same muster waits instead ("The turn changed while sending and the province
+   had not finished its last turn (the order to form a host was not sent). It is sent once as soon as …") and goes once.
    The village screen's "Troops" → "Form" cannot be pressed while the province settles
    (only the bottom bar's "Form a host" waits and sends). While the host forms, the guide at the top right says
-   "Guide 3/7 Wait for the host to form" (with something to do meanwhile added as "Meanwhile: Open the build list" or the like). When it
-   says "Check your host's readiness" or "See the keeps in reach", the host is mustered.
+   "Guide 2/8 Wait for the host to form" (with something to do meanwhile added as "Meanwhile: Open the build list" or the like). When it
+   says "Prepare a march on this camp" (or "See the keeps in reach" later), the host is mustered.
+5a. **First battle: a nearby barbarian camp** (pt-first-battle): "Guide 3/8 Raid a nearby barbarian camp". The guide picks the
+   nearest camp in sight that your host beats even with bad luck ("Make your first battle the barbarian camp of (place) (N defenders).
+   Your host (500 Spearmen) should win even with bad luck. Seal and depart, and the first battle report comes in about 38 min
+   (about 38 seconds in real time) at the earliest."). Its button "Prepare a march on this camp" opens the march card with the camp
+   filled in: press "Send this order". Before the host is formed, "Train troops" already says what the camp takes ("Your first battle
+   is a nearby barbarian camp (156 defenders). Gather 200 Spearmen or more into one host …"). With too few troops it says the odds and
+   "Train more troops before you go"; with no camp in sight it offers "March: choose on the map"; "Skip this step" moves on to building.
+   The guide only picks a camp that will **fight** (fix-firstcamp): a camp joins a battle only while fewer than 12 villages stand in
+   its province, so a camp in a province of 12 villages is passed by and named ("The camp of (place) is nearer, but 12 villages stand
+   in its province, so it does not join battles …"). In a `--demo` world (fixed map) the home province and soon a neighbour fill with
+   12 villages, so the first camp is further away. The step also says the way there ("The way there: 6 tiles · 2 provinces · arrives
+   turn 9 (…)") and when the report is expected after that arrival. If every camp in sight sits battles out, it offers "Fight a
+   practice clash" (a practice battle, not a chain record) and says to look further with "March". The march card's outlook does not
+   count a camp that sits out ("The barbarian camp here (196) does not join the battle …", outlook "Unopposed").
+   The guide also names only a camp your host can **reach** (fix-camp-reach): one march crosses at most 4 provinces and 32
+   tiles (the provinces a route enters are counted, not the one it starts in: since #277 a camp whose route enters
+   exactly 4 provinces is named, and the march card's "Nearby destinations" keeps the same bound; before, both stopped
+   at 3), and the guide asks the same route question as the march card, so it never names a camp whose card would say "No path
+   there was found". A `--wide` rim village whose camps in sight are all out of reach gets "No camp in reach yet: no barbarian
+   camp in sight is within this host's reach (one march goes at most 4 provinces and 32 tiles). Meanwhile, try a practice
+   battle …" and "Fight a practice clash".
+   **The first fog exception** (fix-loop25, owner decision 2026-11-27, Q-PM2-1 (a); code: hud/firstbattle.mjs ownProvinceOf): the guide may name the barbarian camp of a
+   province where **you have a village of your own** even when its tile is under the fog (a rim village sees only 4–6 tiles
+   around itself, and its only camp in reach often stands further out in the same province). Only that province: a camp in a
+   neighbouring province, or in a province where only a nation-mate has a village, stays unnamed while it is under the fog.
+   The guide reveals only what it needs: where the camp is and that it fights. It does not give the defender count ("Make
+   your first battle the barbarian camp of (place). This camp stands in your village's province, so the guide shows where
+   it is even under the fog (its defenders show once it is in sight). Your host (200 Spearmen) should win even with bad
+   luck. …"; before the host is formed: "Your first battle is the barbarian camp in your village's province (under the fog,
+   so its defenders are not in sight). Gather 200 Spearmen or more …"). The map stays as it was: the camp's tile and the
+   rest of the province are still fogged, and the march card's "Nearby destinations" still lists only camps you have seen.
+   The guide's button still opens the march card on that camp, and the reach and fight checks above still apply. The card
+   gives no defender count for a tile out of sight.
+   When the first host stands, its banner says the same next step as the guide: "Next goal: march on a nearby barbarian
+   camp first (the guide shows the way)" (fix-loop25; it said "choose a keep in reach and march" while the guide said
+   "camp first": loop-play25 BREAK-2). After the camp step (or once it is skipped) the banner speaks of keeps as before.
+   In the live checks (×60) a 500- or 200-Spearmen first host beat camps of 156–389 defenders.
 6. **March on a keep**: press the guide at the top right when it says "See the keeps in reach" (if it stays on
    "Check your host's readiness", open "Nation & territory" in the bottom bar once). Pick a keep's row and press "Send this order".
-   Each row says when a march sent now would arrive, in the order card's words: "13 tiles · 3 provinces · arrives turn 36 (in about 28 s on the test clock)"
+   The card the guide opens, "March on a keep · N keeps in reach", gives each row's arrival as "Turn 22 · arrival (13 tiles)"; the
+   order card then says the wait, "Turn 23 · in about 32 s on the test clock" (loop-play21). The keep rows under "Nation & territory"
+   say both in one line: "13 tiles · 3 provinces · arrives turn 36 (in about 28 s on the test clock)"
    (at the natural clock "… arrives turn 6 (in about 48 min)"). A march arrives when its arrival turn begins, so this is longer than the walk itself
    (before fix-loop15 the row said the walk's time, "about 40 min", beside an order card saying "in about 48 min": loop-play15 LP15-9).
+   The arrival turn can move on by one or two while the card is open or the send waits for the province (loop-play21: row turn 22,
+   card turn 23, "It arrives on turn 24" after the wait).
    While the province is settling, the same order is sent once, as soon as it can be. "The first march" means it left.
+   A route never crosses land with no province yet (a place in a ring that is still being opened): the keep row, the guide
+   and the order card plan the same way around it (fix-loop34; in loop-play34 a host on a camp got "The route crosses land
+   whose province is not open yet …" for a keep its list called reachable). A keep that can only be reached through such
+   land is not listed as reachable.
+   The keep row, the march card and the rules' forecast now say the same thing (fix-loop22, #267). Once the forecast is
+   made, the card's outlook word comes from it: "Favoured" when every try stays on the tile, "Even" when some do,
+   "Outmatched" when none do ("A guide from the rules: it stayed on the tile in M of N tries"); until then the troop-ratio
+   word stands in. A host that would arrive with under 20 stamina attacks exhausted: the card says "It should arrive with
+   N stamina. Under 20 it attacks exhausted and its blows are weaker (the forecast counts this). …", and the keep row says
+   "arrives tired (stamina N); …". Another nation's host in sight on the keep's tile makes the row say "Hosts there"
+   ("… on the tile; see the order's forecast for the odds") instead of a garrison-only "Good". If the march is pushed
+   off the keep's tile, the guide no longer waits on the hold step: it says "Your last march could not stay on the tile of
+   the keep at (place) and was pushed back to the village." (both live keep marches of fix-loop22 won, so this line is
+   checked by unit tests only).
    - In a kept world that has just started (a turn is 10 min), a press at the start of turn 2 shows "Finding the keeps you can reach…"
      and "In a world that has just started, the list of keeps in reach appears once the first turn's results are all in (a few minutes)." until the world's first
      turn results are all in (1–2 minutes into turn 2); the list follows about 30 s later (#195; loop-play13: 3 s).
@@ -142,11 +255,29 @@ move only once its turn is settled: about 17 minutes later).
      march. If it was not, the notice says "That did not work" with "The march was not recorded in time, and now it never will be."
      (asked later: "The march that was sent was not recorded in time, and now it never will be. The host is still at the village and can be ordered again.";
      refused by the chain: "The march that was sent was refused on chain. The host is still at the village and can be ordered again.").
-     The host is at the village, the guide goes back to "Guide 4/7", and "Try again" reopens the march card: press
+     The host is at the village, the guide goes back to "Guide 5/8", and "Try again" reopens the march card: press
      "Send this order" again (#193, #200; verify-pr193 and verify-pr200 played both in English and Japanese). What is
      left: once the 2 minutes are over, no button asks again (§8.1).
-7. **Check the clash**: on the arrival turn "Clash … A clash was resolved" appears. "Report" → "Verify in this browser";
+7. **Check the clash**: a turn or two after the arrival turn the notice "The clash on the (place) is resolved (arrivals of turn N)"
+   appears, with "View" and "Report". "Report" → "Verify in this browser";
    "Match: the outcome recomputed in this browser is the chain's record" means it was recomputed and agrees.
+   Your own clash stays listed after its march's row is gone (#267): it is told once in the notification list, and
+   "Recent clashes" lists your own clashes first, marked " (you)".
+   **"While you wait"** (pt-first-battle; owner decisions Q-PT-1, Q-PT-3, Q-PT-13): a panel at the bottom left, always there, folded
+   or opened by its title button (the choice is kept per world). It is built from your own records only: "Your battle report (arrival on
+   turn N): in about … ", "Seal and depart this turn and the battle report comes at the earliest …", "(troops) are regaining stamina and
+   can march again from turn N …", the land upkeep (wide land) and a keep you are holding. Under "Things you can do": **"Verify a real
+   battle in this browser"** opens your own resolved clash, or else the newest clash in a place you can see now (the fog's own rule; no
+   other battle is offered), and "Verify in this browser" then shows "Match". With no such battle yet it offers **"Try "Recompute" on a
+   practice battle"**: the practice battle (not a chain record) → "Run the clash" → "Recompute in this browser" → "Match (practice)".
+   Its times are on your own clock (#267), never the chain's: "in about 20 min (around 21:57)"; on a ×60 clock
+   "in about 7 h 12 min (about 7 minutes in real time, around 22:45)" (the clock time only once the real wait is a minute or
+   more); a time already past reads "Any moment now". A forming host's line counts to the end of its muster turn,
+   "The host of (name) stands and can march from turn N: …" (in the kept 1× check it stood within a minute of the time
+   shown). The join screen's ticket line, the turn sheet and the provisional village's note use the same clock.
+   After your first "Match" (or the practice one) the offer goes away. In the live checks the practice match came about a minute after the
+   village, the real "Match" on your own camp raid about 4–5 real minutes after it (×60; at 1× the own report is about an hour after the
+   village: the march takes at least two turns and the seals' window and the seed another ~12 minutes).
    The same in a `--coexist` world (it answered "Could not check (a record is missing)" there until fix-loop14, LP14-4).
    A report whose record does not say what was left of a side — an older turn of a host standing on a keep's tile:
    "316 → —" — runs this check by itself when it opens and shows the numbers with "Match".
@@ -170,9 +301,19 @@ Good to know:
   with a keep held by some nation (on the usual map: one per nation). Heartland keeps (rings 2–3) are protected and
   cannot be taken, but **ring-1 keeps can be contested**. In a kept world too the AI residents march there (in the #98
   check: departures on turn 8, clashes on turns 12–13); when your own nation's keep is attacked, a notice says
-  "(nation) began contesting the keep of province P,Q / Your nation is defending". "Nation & territory" lists it under "Keeps of your nation that another nation is taking … Defend", also when no host of yours can reach that keep (it then adds "None of your hosts can reach it now."; #130). Only the middle province (0,0) is "Ring 0 (centre, no province)": never
+  "(nation) began contesting the keep of province P,Q / Your nation is defending". "Nation & territory" lists it under "Keeps of your nation that another nation is taking … Defend" ("Defend" is a button since fix-loop34: it opens the order card to reinforce the keep with the host the row names, or the keep's own card "Choose a host to reinforce the keep · Send to reinforce" when no host can depart yet; "Go there" only moves the map), also when no host of yours can reach that keep (it then adds "None of your hosts can reach it now."; #130). Only the middle province (0,0) is "Ring 0 (centre, no province)": never
   a destination or a road. A first village can only stand in ring 2 or further out.
 - **Because of the fog, the keep list shows only the other nations' keeps you can see** (§5). "No other nation's keep you have seen is within this host's reach now." is not a defect.
+- **The second fog exception: the capture demo's prepared keep** (`--demo`, `--demo --two` only; fix-lp29-fog-fort, owner
+  decision 2026-11-28, Q-LP29-1 (b); code: fdemofort.mjs, map/fog.mjs guideKeeps). Some minutes after your first village the
+  demo opens a ring and prepares one keep of another nation your march can reach. The page asks the launcher for it
+  (`/local-play/demo-fort`, every 15 s, at most 30 minutes, until the demo has chosen it). From then on the keep list
+  ("March on a keep") has that keep as a row tagged **"Demo target"**, with its name and distance, and the guide's march
+  step says "This demo's target is the keep of (place) (held by (nation), N tiles away). It is in the fog, so its defenders
+  are not shown." Its button "March on the demo keep" opens the march order on that keep: no blank tile to guess. Under
+  the fog the row's defenders read "—" ("defenders (in the fog)") and it gives no odds; once the keep is in sight its
+  defenders and odds show as for any keep. The map, the minimap and the keep panel stay fogged. Kept, plain and wide worlds,
+  devnet and the walletless Pages demo have no prepared keep and no such exception.
 - In a 1× kept world you can see sieges but hardly a capture (72 turns = 12 hours). Check captures with `--demo` or
   `--wide`.
 
@@ -192,6 +333,22 @@ scripts/play-local.sh --demo --two     # the 15-minute capture demo for two
 3. With both there, one world starts; each picks a nation and places a village.
 - `--resume` brings the same two back (`--two` is not needed). Open it in the same browser at the same address as before.
 - A kept world started for one person cannot become a two-person world later (start a new one with `--fresh --two`).
+- In `--demo --two` the demo's roles (#299): if the second player has not picked a nation yet, the demo suggests the
+  nation that holds the prepared keep, and "Check the nation and keep for the two-player contest" says the first player's
+  army heads for it and that you can defend it (role "defend"). If both had already picked (for example both Fjordal), both
+  attack the same keep (role "attack"), and the same button says "Two-player test: you and the other player (Fjordal) can
+  both reach the keep of Province p,q (held by Ember). You play Fjordal and can set out from your village in Province …"
+  (fix-lp29-fog-fort, owner 2026-11-28 Q-FL28-1 (b); before, it said "could not be checked … Press again"). Both pages
+  name the prepared keep in the guide and the keep list as above.
+  "Already picked" counts the nation the second player has JOINED (pressed "Join …"), even if its village has not
+  landed yet (fix-loop31, LP31 BREAK-2: two players who both pressed Join for Fjordal within a few seconds got the
+  "defend" prediction and then `pair_not_ready`). When the second player has joined and its village has not landed yet,
+  the demo waits for that village (up to 90 s) before it fills the first player's land with test villages
+  (`pair_home_wait` / `pair_home_waited` in the runner log). If the second player's village still cannot reach any keep
+  the first player can, the first player's demo goes on with that keep and `pair_not_ready` says why (before, the demo
+  stopped with "not ready" for both). Should a place still be taken a moment before the village is sent, the page says "Another village took that place a moment ago. Looking for another free place…"
+  and places the village on the next free place by itself (at most 3 places; if all are taken it says so and asks you to
+  refresh the candidates and press again). Before, it showed "The village request is not in the right state."
 - When either presses "End this world…" (a kept world: "Stop this world…") it stops for both. A third person cannot join. `--wide` is for one person.
 
 ## 4. Check the wide land (`--wide`, about 60–90 minutes)
@@ -204,8 +361,9 @@ The wide version is started with `--wide` alone (no `--fresh`, `--resume`, `--de
 
 During the world's setup (about 20 seconds) the program's own instructions grow the map to ring 128 (the rim) and open
 the wide land beyond it (rings 129–131, 108 provinces). The game starts around turn 140, at ×60 (a turn is 10 s).
-The wide land starts **neutral**: every wide keep is unowned, and a nation's colour there is only what it took. Land is
-also owned **tile by tile** by players. Both are in §4.1, after the four steps below.
+The wide land starts **neutral**: every wide keep is unowned. Land is owned **tile by tile** by players, and the map
+colours only those tiles (in the colour of the owner's nation); who holds a province is said by its keep. Both are in
+§4.1, after the four steps below.
 The default 90 minutes may not even reach step 2 below, so add `--minutes 240` (the maximum): saving a wide village's
 cost took 36–75 minutes and a keep is held for 72 turns, 12 minutes or more (measured in fix-loop10, verify-pr173 and
 verify-pr175 at load 60–160).
@@ -230,8 +388,8 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
    the cost — the program's price, for a second village "Cost (from the village's stores): Food 800 · Wood 800 · Stone 400 · Gold 200" — and the
    candidate provinces. Once the stores hold that amount, "Found a village here" can be pressed (until then the card says
    "Short: …" and the button is off). **It takes two presses** (#209: a village stands only on your own tile). The first
-   press claims the site's tile, at once, for ore (10 at first; §4.1): "That tile of the wide land (P, Q) is now your land. Press again to put a village on it.".
-   The second press files the village: "A village was requested on the wide land (P, Q). It is decided at the end of the turn.".
+   press claims the site's tile, at once, for ore (10 at first; §4.1): "That tile of wide-land province P,Q is now your land. Press again to put a village on it.".
+   The second press files the village: "A village was requested in wide-land province P,Q. It is decided at the end of the turn.".
    A tile claim is one a turn: if you pressed "Claim a tile" in this turn already, the first press is refused (§4.1,
    "When a press is refused"); press again next turn. The claim is decided at the end of the turn and the village is drawn on the map
    with your nation's sigil. Right after the claim the same card already quotes the next (third) village's cost,
@@ -253,6 +411,10 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
    1. Draw the road one step at a time with the direction buttons ("East", "North-east", "North-west", "West", "South-west", "South-east") or the dashed tiles
       on the map, until "Endpoint derived from the route" is a wide-land province (ring 129 or more). Only the provinces the map draws
       are open (at first the strip of rings 129–131; more opens later around villages and won keeps). When the road ends on an unopened one, the card says at once "The end province P,Q is not open in this world … The nearest open province is … (N provinces away).".
+      A road is at most 32 steps and may enter at most 4 provinces; the card counts both ("27/32 · 4/4 entered provinces").
+      At the limit a press adds nothing and the card says why (fix-loop16, LP16-6): "The geometric route is limited to 32
+      steps and 4 entered provinces. This step cannot be added. Change the road with "Undo step", or pick a nearer keep."
+      (the line goes after an undo). A keep farther than that is out of an expedition's reach.
    2. "Check terrain and time". "A host cannot march onto mountains or water (N)" means step N is impassable: "Undo step" or "Clear route"
       and draw another road (the card draws roads without looking at terrain). A passable road shows
       "Proposed arrival range: turns A–B" and the button that fills in the arrival turn (step 3). The card scrolls its newest result
@@ -297,7 +459,7 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
      fix-loop10's check: arrived with 189, garrison 177). The result is also said once as the notice at the top of the
      screen (checked for LP10-6: it is the page's single notice slot, shown until the next notice replaces it; there is no
      list to read it again, so if you miss it, look at the march card). After a capture, a wiped-out expedition ("Destroyed: the host was lost") or a host gone from the keep's tile, the card adds that the next expedition needs a new host and a "Raise the next host at the village" button (it only opens that village's "Form a host" or "Train" card; nothing is sent; w2-wipeout). When the host that takes the keep has 200 troops or more, the half that does not become the garrison stays on the keep's tile as a host, but the page has no order for it (there is no order for a rim village's host standing in the wide land; verify-pr176: arrived with 488, garrison 242, 242 on the tile; whether it should be usable is undecided). The host sees from its tile, so the province is drawn on the map
-     (since #197 each wide province also shows its keep with its holder's standard, the hosts standing on it as one figure per tile with their troops, and a plate "Lands of Aster" / "Your nation's land" / "Dunmar is taking the keep · n/72 turns"; under the fog only hosts on tiles in sight; a province whose holder was never in sight has no plate and no keep, and before the first village no host or keep contest is drawn: verify-pr197), and "Nation & territory" lists it under "Other nations' keeps your hosts have reached". Since #197 an
+     (since #197 each wide province also shows its keep with its holder's standard, the hosts standing on it as one figure per tile with their troops, and a plate that names the keep's holder, "Keep: Aster" / "Keep: your nation" / "Keep: no nation", with "Dunmar is taking the keep · n/72 turns" at a keep that is being taken (until #234 the plate named the land, "Lands of Aster"; the land's colour is now the players' own tiles, §4.1); under the fog only hosts on tiles in sight; a province whose holder was never in sight has no plate and no keep, and before the first village no host or keep contest is drawn: verify-pr197), and "Nation & territory" lists it under "Keeps your hosts have reached (not your nation's)". Since #197 an
      expedition's column also walks its road on the map from the departure turn on, instead of standing at the village until
      the arrival (verify-pr197: turns 189 → 193, half-way at 191).
    - As a backup, on the arrival turn this page can open the seal too ("Check whether the seal can be opened" inside the boundary card →
@@ -321,6 +483,14 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
 4. **A march inside the wide land (wide → wide)**: open the village of step 2; it has the card
    "Wide-land host (test)". Pressing "Next step (wide land)" goes one step at a time: train spearmen → muster a
    host → march on the next province's keep. **Press once per step, then wait** (three presses in all).
+   - **A new wide village starts with empty stores.** Until it has saved the first step's cost (100 Spearmen: Food 60 ·
+     Ore 20 · Gold 10; a village makes at least 4 ore an hour, more beside hills, mountains or iron, so at most about
+     30 turns after it stands) the press is refused, and the toast and the card say what is short and when to press
+     again (fix-loop16, LP16-2): "The wide-land village's stores do not cover training 100 Spearmen yet (Food 60 · Ore 20 ·
+     Gold 10). A new village starts with empty stores, which fill by the hour (4 ore an hour without a Mine). Wait about
+     30 turns, then press "Next step (wide land)" again." The 30 turns are a fixed estimate from an empty store (this
+     village's screen shows the stores only as recorded when it was read); loop-play16 saw the refusal at turn 288 and
+     the training at turn 296 for a village requested at turn 257.
    - Pressing the bottom bar's tabs ("Village", "Hosts", "Marches", "Nation & territory", "More", "Map") or the settings under "More" no longer makes the
      card forget its march (#173). A page reload still forgets it (§6).
    - The card's wait goes on when you close this wide village's screen and open the rim village or another tab (#184,
@@ -377,6 +547,30 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
   too (a few turns behind), but a war goes by fast there. A wide village's cost then takes about 2 hours to save.
 - The faster the clock, the further this machine's load makes the world trail (§8). Stop other heavy work while you test.
 
+### 4.0 An AI neighbour (`--ai-near`, TEST only; owner decision Q-LP16-2)
+
+Without it, the nations that have no AI (Aster and Dunmar with `--ai 4`) start beside each other on the rim, so no other
+nation's tile is ever within an expedition's road (32 steps, 4 provinces) and you never see tiles change hands.
+`scripts/play-local.sh --wide --ai 4 --ai-near` (off by default; `--ai 1`–`4`) changes only where ONE AI resident
+settles; no rule, price or reach changes:
+
+1. The first AI resident joins no nation at the start. The "Choose a nation" screen says so under the banners
+   ("Launch option --ai-near: once your first village stands, one AI resident joins the nearest other nation and puts its
+   village near yours (that one is not in the "AI present" marks above).").
+2. Once your first village stands, that resident joins the **other** nation whose rim village site is nearest to it
+   and asks for that site: on the standard map, with you in Aster at (-68, -60), it joined Dunmar at (-65, -63), 3
+   provinces away, 2 minutes after the join (×60). The AI residents' log (`operators.out` in the world's directory)
+   says `"step":"near","outcome":"chosen"` with the distance.
+3. It then claims wide land **toward you**: seen live, 24 tiles in (-68, -61), the province next to the player's
+   village, within 100 turns (one tile a turn). Since the AI ore reserve (#236) it is slower: about one tile every 8
+   turns (3 tiles in the first 40 turns, verify-pr237).
+4. Send an expedition onto that province's keep (§4 step 3) and hold it 72 turns. When the keep becomes your nation's,
+   the tiles the AI owned there become yours (§4.1 item 7): seen live at turn 264, all 24 tiles (read from the chain's territory
+   record then). Since #234 the map shows it: the tiles are redrawn in your nation's colour (verify-pr234: 8 tiles of an
+   Aster player, 5 of them out of sight until then, redrawn as the captor's in the turn of the capture).
+
+The neighbour is at war like the other AI residents (`--ai-peaceful` turns that off): it marches on keeps near you too.
+
 ### 4.1 Neutral wide land and your own land (player territory; `--wide` only, #206 and #209)
 
 Every `--wide` world plays these rules; a kept world and `--demo` have no wide land and no player land. The numbers are
@@ -385,8 +579,10 @@ this section describes what the program does today, and none of it is a promise 
 
 **The wide land starts neutral (#206).**
 
-- At the start every wide keep (rings 129–131, 108 provinces) is unowned. The map draws such a province neutral, with the
-  plate "Land of no nation" (only where you have seen it: fog, §5). A nation's colour in the wide land is only what it took.
+- At the start every wide keep (rings 129–131, 108 provinces) is unowned. The map leaves such a province's land uncoloured, and the
+  plate at its keep reads "Keep: no nation" (only where you have seen it: fog, §5). A keep a nation took is drawn in that
+  nation's colour, with "Keep: Aster" (your own: "Keep: your nation"). The land itself is coloured only tile by tile, where
+  a player owns the tile (below).
 - A neutral keep is guarded by 50 troops. Take it like any keep: put a host on the keep's tile and hold it for 72 turns
   (about 12 minutes at ×60, 48 minutes at `--speed 15`; 12 hours at 1×), by an expedition from the rim village (§4 step 3)
   or by the wide village's host (§4 step 4).
@@ -401,15 +597,61 @@ this section describes what the program does today, and none of it is a promise 
   Design: docs/design/expansion/01-reach-from-land.md
 
 **Your own land: follow these presses (#209).** You need a confirmed rim village (§4 step 1) with 10 ore in its stores.
+A new village is "Provisional" at first: "Claim a tile" can still be pressed, and the press is then refused: the notice says
+"That did not work" with "The village is not confirmed yet." (nothing is sent; on devnet the press first shows the cost and
+"Sign and claim", and the refusal comes after you sign, PLAY-DEVNET.md). The program confirms the village on your own next
+act there once its turn's villages are placed (in world3-local-replica one "Harvest" did it at once). Since #268 the village card, the guide and "While you
+wait" say when it can be confirmed and offer "Harvest to confirm your village" once it can.
 (In verify-pr206-209's world the rim village made 26 ore an hour; an hour is one minute at ×60. A village with
 "No ore from the land" makes much less.)
 
 1. Open your **rim village** ("Village" in the bottom bar) and scroll to the card "Found a village on the wide land (test)".
-   The card is on the first village's screen only. Each row is one province: "Province (P, Q)", "Village site N", then two
-   buttons, "Claim a tile" and "Found a village here".
-2. Press **"Claim a tile"** on a row. It can be pressed when the village holds 10 ore or more, whatever the village cost
-   line above says (with less, every "Claim a tile" is off and the card says "You have less than 10 ore, so "Claim a tile" cannot be pressed for now."). One tile of that province becomes yours **at once** (no wait for the end of the turn), and the notice
-   says "Tile N of the wide land (P, Q) is now your land.". The ore leaves the village's stores ("Ore" on the same screen).
+   The card is on the first village's screen only. Each row is one province: "Province P,Q", "Village site N", then two
+   buttons, "Claim a tile" and "Found a village here". Above the rows the card says what you own (territory-card):
+   "**Your land**: tiles owned: N · next tile: N ore · land upkeep: N food per hour" — your own land only, read about
+   every 10 s in a local world (every 60 s on devnet) and right after a claim. The page reads it from the world's herald (`/h/world/wide/territory/player/<your
+   Citizen>`, the chain's record as the herald recorded it), and asks the play relay only when that herald has no such
+   route.
+   Under that line the card also says how many tiles this food can support, and for how many turns: if the first
+   village's food production covers the land, that the land is sustainable and how many more tiles at the current
+   distance would still be; if not, both when unpaid upkeep starts and when tiles start being let go (24 turns after
+   unpaid starts), in turns and in game time, with real time in parentheses on a faster clock. The food is counted to
+   the thousandth, with the part the program carries between payments, exactly as the program pays from it (#285; before,
+   the card counted whole food and could say "unpaid" a few turns early, tens of turns when production is close to the
+   upkeep). While the land is already unpaid and production stays below the upkeep, the card says which payment pays it
+   and when upkeep goes unpaid again (#285, owner decision Q-TG5-2 (a)): when the payment now due pays it, "This payment
+   pays the land upkeep, and the land is no longer unpaid. If nothing changes, upkeep goes unpaid again in (M). Tiles
+   start being let go 24 turns after that (in M + 24)."; when a later payment does, "Upkeep is already unpaid. If nothing
+   changes, the payment in (P) pays it. Upkeep goes unpaid again in (M). …"; when the 24 unpaid turns end before any
+   payment can pay, only when tiles start being let go ("Upkeep is already unpaid. If nothing changes, tiles start being
+   let go in …"; nothing after a release is forecast). The resource HUD says it shorter ("This payment pays the land.
+   Unpaid again in …"). The wording of the last two cases is fix-landhorizon's default (Q-FLH-1, not answered yet; the
+   numbers do not depend on it). When the land is still unpaid but food production now covers the upkeep (a Farm
+   finished, say), the card says the same "paid again" sentence and then that the production supports the land
+   (fix-lp28-paid-again, owner decision Q-LP28-1 (b)): "Upkeep is already unpaid. If nothing changes, the payment in (P)
+   pays it, and after that this food production supports your current land indefinitely." (or "This payment pays the
+   land upkeep, and the land is no longer unpaid. After that, …" when the payment now due pays it), then the room at the
+   current distance. The "While you wait" panel follows the same projection: "Land upkeep is unpaid. The payment in N
+   turns pays it, and after that this food production supports the land indefinitely. Paid: (time)" — no countdown to
+   the let-go then ("Land upkeep is unpaid. This payment pays it, …" with no time when the payment now due pays it). A
+   land a payment pays while production stays below upkeep gets the resource HUD's shorter "paid again" line in the
+   panel instead of the countdown. The countdown ("Tiles start to go: …") stays when the 24 unpaid turns end first, no
+   payment pays it, or the page has no projection yet. Before, the card said only "supported indefinitely" while the chain still said unpaid and claims were blocked,
+   and the panel counted down to a let-go that did not come (loop-play28). Food in a second village
+   is not counted unless it is sent to the first (and on a `--wide` local world you cannot send a caravan). The numbers
+   are the same settle the program uses. This game has no population, so the measure is tiles and turns — after
+   Buckminster Fuller's World Game ("how many people, for how many forward days, we are now technically organized to
+   cope with"). The same note sits in the food row of the resource HUD, and on the first village's food ledger when
+   the village has no wide-land card. "?" opens the glossary term "Logistics horizon".
+   The card lists at most 4 provinces near your first village and 6 reached through your nation's land, nearest first, so
+   a province in reach can be missing and rows change as land opens. A province where you own a tile ("you own tiles
+   here") or whose keep your host is taking ("your host is taking this keep") or has taken ("your host took this keep")
+   always keeps its row (the tiles are those claimed in this visit of the page).
+2. Press **"Claim a tile"** on a row. It can be pressed when the village holds the ore of the next tile (the "next tile"
+   number of the land line; 10 for your first tiles), whatever the village cost line above says. With less, every
+   "Claim a tile" is off and the card says why: "You have less than 10 ore, so "Claim a tile" cannot be pressed for now."
+   or, once the next tile costs more than 10 (from 5 tiles owned, step 3), "You have less ore than the next tile costs (N), so "Claim a tile" cannot be pressed for now." (one of the two, the price that applies; since #293 also under 10 ore). One tile of that province becomes yours **at once** (no wait for the end of the turn), and the notice
+   says "One tile of wide-land province P,Q is now your land.". The ore leaves the village's stores ("Ore" on the same screen).
    - You do not choose the tile: the page takes the lowest-numbered tile of the province that is not a village site, not
      the keep's tile and not already yours (a province has 61 tiles, numbered 0–60).
    - **One tile a turn**, for all provinces together. Wait for the next turn (10 s at ×60) and press again.
@@ -426,60 +668,118 @@ this section describes what the program does today, and none of it is a promise 
    - Two villages of one province need at least one free village site between them (the program counts a village on a
      site within 3 tiles as too near), and you hold 3 villages at most (the rim village and two more; then the card says
      "You already have 3 villages." and its rows keep "Claim a tile" only).
-   - A province where a wide village of yours stands stays on the card as its own row, "Province (P, Q) your village stands here",
+   - A province where a wide village of yours stands stays on the card as its own row, "Province P,Q your village stands here",
      with "Claim a tile" only (no second village there): the land around your own village can be claimed from the page
-     (loop-play15, #223; before, that row and its button were gone).
+     (loop-play15, #223; before, that row and its button were gone). Local worlds only: the devnet page leaves this row
+     out today, so there the province of your wide village has no row at all (PLAY-DEVNET.md §5).
 5. **Upkeep.** Your land costs food, taken from your **first village's** stores by the world's keeper, about once a turn:
-   - 0.033 food an hour for each tile;
-   - plus 0.016 food an hour for each province a tile lies beyond 3 from your nearest own village (the first village or
+   - 0.99 food an hour for each tile;
+   - plus 0.48 food an hour for each province a tile lies beyond 3 from your nearest own village (the first village or
      a wide village of yours). It is measured once, when you claim the tile, and does not change later.
-   - Examples: 10 tiles near home cost 0.33 food an hour; 100 tiles 3.3; one tile 5 provinces from your nearest village
-     costs 0.033 + 2 × 0.016 = 0.065. A starting village makes about 40 food an hour, so land upkeep is small until you
-     hold very many tiles (the owner's open question VQ-1).
-   - The village screen's "Per hour" column does not include land upkeep.
-6. **When the food cannot pay.** Nothing is taken, and your land counts as unpaid from that turn:
+   - Examples: 10 tiles near home cost 9.9 food an hour; 100 tiles 99; one tile 5 provinces from your nearest village
+     costs 0.99 + 2 × 0.48 = 1.95. A starting village makes about 40 food an hour, so 41 tiles near home cost more than
+     it makes (claiming them takes 558 ore in all), and sooner if you spend your food on troops and buildings (owner
+     decision Q-CUF-1 (b), 11-25 12:04: thirty times the first numbers; with those the land went unpaid only past about
+     1,200 tiles, and with the ×10 of Q-LP15-1 (b) past about 120).
+   - The first village's food rate is shown after land upkeep, with the land's part beside it: with 73 tiles near home
+     and a village that makes 40, the top bar and the village screen's "Per hour" column read "−32.27/h (land −72.27)"
+     (the top bar shows rates on a window at least 1,600 px wide; its hover text and the resource list always do:
+     "Food 11 / 2,000 · −32.27 per hour (village +40 · land −72.27) · Empty in 20:28" — a falling store says when it is
+     empty at that rate, as a rising one says "Full in …"). The amount in store is the record's, as before. Once the
+     rate is 0 or below, the card adds under the land line: "Your food no longer grows (−5.54/h): the food your first
+     village makes each turn cannot pay for another tile." "Claim a tile" stays open (the rule still takes the claim
+     while the store pays).
+6. **When the food cannot pay.** The food in your first village is taken (all of it, never more than the upkeep owed),
+   and your land counts as unpaid from that turn (owner decision Q-LP17-1 (b), 11-25 21:22;
+   before it nothing was taken, so the next turn's food paid a whole turn and the land never stayed unpaid):
    - at once: you cannot claim tiles (the refusal is in the table below);
    - after 24 unpaid turns (**4 minutes at ×60**, 16 minutes at `--speed 15`; **4 hours at 1×**): your **farthest** tile
      goes back to unowned, **one tile each turn** (one every 10 s at ×60; one every 10 minutes at 1×), for as long as it
      stays unpaid. A tile under one of your villages can be let go too (open question VQ-4);
-   - it ends when the first village's stores again hold at least one turn's land upkeep at the keeper's next visit. The
-     food missed meanwhile is not charged later (open question VQ-5).
-   - **The page shows no warning for this**: no count of your tiles, no upkeep line, no "unpaid" sign. The only sign is a
-     refused "Claim a tile". In play today it does not happen: the program charges no food for troops (the
-     rule that large hosts eat food is in the simulator only; loop-play15, owner question Q-LP15-1), so a village's food
-     does not fall and land upkeep stays far below what a village makes. In verify-pr206-209's hour of play at ×60 and in
-     loop-play15 nobody went unpaid; this part is checked by the program's tests, not seen in a live world.
+   - it ends when the first village's stores again hold at least one turn's land upkeep at the keeper's next visit.
+     Each short turn takes the stores, so in practice it ends when the village makes at least as much food a turn as the
+     land costs a turn (fewer tiles, or more food). The food missed meanwhile is not charged later (open question VQ-5).
+   - **The card warns you** (territory-card), under the land line, for as long as the chain's record says unpaid:
+     "Your land upkeep (food from your first village) is unpaid. No new tile can be claimed. If it stays unpaid for N more turns, your farthest tiles are let go, one per turn."
+     (N counts down from 24), and after that "Your land upkeep (food from your first village) is unpaid. Your farthest tiles are being let go, one per turn. It stops once your first village makes enough food for your land each turn.".
+     While it shows, every "Claim a tile" is off (owner decision 11-26 10:52) with the line "Land upkeep is unpaid, so "Claim a tile" cannot be pressed for now."
+     (The devnet page has this since its page update of 2026-11-27; before, the button could be pressed there and the page stopped before signing, PLAY-DEVNET.md §5.)
+     The card follows the chain's record (read every 10 s in a local world, once a minute on devnet), so the button can stay off for that long after
+     the food is back (a claim settles upkeep first, so the rule would already take it then: owner question Q-TC-1, now decided this way).
+     The program charges no food for troops (the rule that large hosts eat food is in the simulator only; loop-play15,
+     owner question Q-LP15-1), so a village's food falls only by what you spend: with no other spending it takes about
+     41 tiles near home (one claim a turn: 41 turns or more) before land upkeep passes a starting village's 40 food an
+     hour.
+   - **How it goes** (the program's own test of loop-play17's case: 73 tiles near home, a village that makes 40 food
+     an hour, 510 food in its stores). The land costs 72.27 food an hour, so the stores fall and are empty after 94
+     turns. From turn 95 the land is unpaid, every turn: each turn's new food is taken and is not enough. From turn 119
+     (24 turns later) one tile goes back each turn, 33 in all. At 40 tiles (39.6 food an hour) the village pays a whole
+     turn again, and it stops. Before Q-LP17-1 (b) the same land flipped between unpaid and paid every other turn and
+     lost no tile.
+   - Seen live: the warning and the refusal on a real page in loop-play17 (EN and JA, under the rule before (b));
+     the whole course under (b) — unpaid at every turn, the release after 24 turns, the card and the map with the
+     tiles gone — in #243's P18 run on a local chain. Since then seen in live worlds too (verify-pr243, loop-play18: the release one tile a turn on a real page).
 7. **Losing and winning land by a keep.** When a nation takes a wide province's keep, the tiles that players of **other**
    nations own in that province go to the owner of the army that took it. Tiles of that army owner's nation-mates stay,
-   and so does a tile with a village on it. The keeper moves them within about a turn; the page says nothing about it.
+   and so does a tile with a village on it. The keeper moves them (verify-pr234: in the turn of the capture). Since #233 this also works when the same player's
+   army takes a second keep (before, the program refused that move every time). No notice tells you; the map redraws the
+   tiles in their new owner's colour.
    While the nation still holds the keep, tiles claimed there later by other nations' players move the same way (open
    question VQ-3).
 
 **When a press is refused.** A refused tile claim is answered in the claim's own words for the first three rows (#223;
-read on a live page, JA and EN, in verify-pr223, but for the unpaid one, which cannot be reached in play); the other rows
+read on a live page, JA and EN: the first and third in verify-pr223, the unpaid one in loop-play17). The first two
+carry no "Try again" button (fix-loop17): in the same turn that press could only be refused again, so use the card's
+"Claim a tile" in the next turn, or once the land is paid. The other rows
 are the program's general sentence for that error, which does not always fit (from the code):
 
 | What happened | The notice says | What to do |
 |---|---|---|
 | A second tile claim in the same turn | "You already claimed a tile this turn. It is one tile a turn: press again next turn." | wait for the next turn |
-| Land upkeep unpaid | "Your land upkeep (food from your first village) is unpaid, so you cannot claim a new tile. Once your first village has food again you can. After 24 unpaid turns your farthest tiles are let go, one a turn." | get food into the first village, wait a turn |
-| Not enough ore (the button opens at 10 ore, the price can be higher: the table above) | "Not enough ore. A tile costs 10 ore, plus 2 % for each tile you own (paid from your first village's stores)." | wait for ore |
+| Land upkeep unpaid | "Your land upkeep (food from your first village) is unpaid, so you cannot claim a new tile. Once your first village has food again you can. After 24 unpaid turns your farthest tiles are let go, one a turn." | get the first village to hold a whole turn's land upkeep when the keeper next looks (more food an hour, or fewer tiles: step 6), then claim again |
+| Not enough ore (rare now: the button is off below the next tile's price) | "Not enough ore. A tile costs 10 ore, plus 2 % for each tile you own (paid from your first village's stores)." | wait for ore |
 | Another player owns that tile | "That site is taken." | press again: the page tries the next tile |
 | The tile is yours already (the page had lost track of it) | "Already done." | press again: the page remembers it and goes on |
 | The province is out of reach | "Outpost requirements are not met. Check your town and province control." | pick a nearer row |
-| No free tile left in the province | "No tile is left to claim in this province." | another province |
+| No free tile left in the province | the row's "Claim a tile" is off with "No tile is left to claim in this province." beside it once the page knows (your own tiles always; other players' tiles only in sight). Pressed before the page knew: the same words as a notice, with no "Try again" | another province |
 | The province could not be read | "No tile can be claimed in this province (a world without player land, or the province could not be read)." | press again |
 | A village too near another village of the province (second press of "Found a village here") | "That site is reserved (rings 0 and 1)." | press again: the page names the next site; its tile has to be claimed first |
 
-**What you do not see yet.** The map draws no tiles and no player borders (owner question T-9), and no card lists the
-tiles you own or the next price: count your claims yourself, or read the ore that left the stores. The card's own
+**Where your tiles are.** The map draws player land tile by tile, in the colour of the owner's nation (#234): your own
+tiles always, other players' tiles while they are in your sight, and out of sight as you last saw them, faded (#240).
+Village sites and the keep's tile stay open. The card's land line
+gives the count, the next price and the upkeep. The card's own
 paragraph ("Your land: "Claim a tile" makes one tile of that province yours at once (10 ore, +2 % per tile you own, one tile a turn). …")
 states the rules in short. The card's last line, "A request is decided at the end of the turn (by lot if someone else chose the same place).",
 is about villages; a tile claim is instant.
 
 **The AI residents** claim tiles too (the same rules and prices): the tile under each village they found, and one more
-from time to time while they save for the next village (verify-pr206-209, ×60, `--ai 4`: 52 tiles after about 180
-turns, none refused). Under the fog you see none of it.
+from time to time while they save for the next village. They **keep ore back for their troops** first (ai-ore-reserve,
+owner 2026-11-25): a tile is claimed only when the ore pays it and still leaves one training batch (100 Spearmen: 20
+ore), plus the troops their next host still lacks; while a keep of their own nation near them is under attack they
+claim no tile at all; and once they have a host's worth of troops (300), tiles and training take turns. They also no
+longer ask for a training their stores cannot pay. Measured at ×60, `--ai 4`, about 39 minutes after the player's
+village stood, against the same world without the change (verify-pr236, land upkeep ×30): training refused 0 (before
+274), 54 trainings landed (24), 17 marches on keeps (1), 6 rim keeps taken (0), 30 tiles claimed (79), 4 wide villages
+(4); after an hour 1 wide-land keep was taken too (0), and no AI resident's upkeep was unpaid in either world. So with that change alone the AI nations owned less land and fought more (the saving below gives them more land again). Under the fog you see their tiles only where you have sight (§5). Each AI resident also **builds one mine first** (ai-early-mine, owner 2026-11-25 17:58): its village's first command is the
+same Build a player has (food 40, wood 80, stone 20; +6 ore an hour), once; not while a keep of its nation near it is
+under attack. And **until its first wide-land village is built it saves for it** (owner 2026-11-25 20:03 and 22:28): it
+keeps no more than one host (300 troops — at home, in its hosts and on the march; it trains again only to replace troops it
+lost), and it claims no new tile but the one that village will stand on, so its food and gold go to the village. Once the
+village is claimed it trains and grows its land freely. Measured (verify-pr241; ×60, `--ai 4`, same map, with and without
+these changes; in brackets the world without them): the four AI wide villages stood at turns 309, 309, 309, 312 (313, 313,
+337, 395), about 26 minutes after the player's village; 38.5 minutes after it, ore an hour of the four AI villages 46 in all
+(22), 52 trainings landed (50), 72 tiles claimed (19); at 66 minutes 85 trainings (73), 95 tiles (28), 12 keeps changed
+hands (10), 4 wide-land keeps taken (1). No AI resident's upkeep was unpaid in either world. With the mine alone and no
+saving the AI residents founded no wide village in that time. An external resident run with workstream ⑬'s
+client (§11) claims tiles too: its next village's site first, then growth at its own slower pace.
+Neither kind of AI takes **land it cannot feed** (owner 2026-11-26 10:52, Q-LP19-1 (a); no rule change): a village site
+reached through its nation's land (a nation-mate's village far away) is skipped when that site's tile would cost more upkeep
+an hour than its village's food surplus — the distance part counts from its nearest own village, so a site on the far side
+of the world is skipped. Before (loop-play19, verify of this change on the same map): the Borealis AI took a tile 259
+provinces from its village, its land cost 122.94 food an hour against 40 made, it was unpaid for 24 turns and lost the tile;
+with the change it skipped that site and had 15 tiles, paid, at the same turn. A tile let go for unpaid upkeep also leaves
+the AI's own count of its tiles (its 24-tile limit and its next site choice).
 
 **An idle first village is not taken away** in a `--wide` world: the rule that frees a long-idle village needs 7 game
 days without an order, longer than the test world takes orders (§4).
@@ -495,6 +795,7 @@ view (fog-devnet; runbook §7 P5).
 | In sight now | around your villages and hosts, around your nation's villages and the provinces your nation holds. Allies do not share sight |
 | Seen before | stays as last seen, dimmed (villages, keeps and their holders). Kept in this browser |
 | Never seen | blank on the map and on "World": no terrain, village, keep or nation colour |
+| Players' land (`--wide`, #234, #240) | your own tiles: always drawn. Another player's tile: drawn while that tile is in sight now; once out of sight it stays as you last saw it, faded; a tile you never saw is not drawn. While such land is in the picture a small key, "Who holds the land", names the colours ("Your nation (Aster)", the other nations by name, "A player's land (nation not known)"), with "Faded: the owner when last seen (out of sight now)" while a faded tile is in the picture, and "Keep colour: the nation holding the province" while a nation's keep is (that line also shows alone, with no tile in the picture) |
 | Other nations' hosts, marches, clashes, contests | only where you see now; no afterimage |
 | An enemy marching on your village | announced ("Attack") when it leaves from a place in sight, or from 3 turns before arrival |
 
@@ -507,6 +808,19 @@ view (fog-devnet; runbook §7 P5).
   follow the same rule (keep news your own nation is in is always shown). Other nations' map moments ("New village of …",
   a host setting out, an arrival, a camp gone) play only where their tile is in sight now, and the march card's
   "Nearby destinations" lists camps only on tiles you have surveyed.
+- **"Send a caravan" destinations** (owner decision Q-LP17-4, 11-25 21:22): the list holds your own places, your
+  nation's villages and storehouses, and other villages and storehouses that are in sight now — nothing seen before or
+  never seen (it used to name every village of every province the page had read, with province and tile). The form says
+  so. A place that goes out of sight leaves the list; if that happens between drawing the form and pressing "Send a
+  caravan", nothing is sent ("The destination list has changed … Choose the destination again."; the notice has no
+  "Try again": choose in the field and press "Send a caravan"). The village the caravan leaves from is not listed when
+  it is the form's only start; with nothing of your own to send to, the field starts on "(choose a destination)" —
+  another player's place is never chosen for you. "① Request
+  destination" (§13) stays listed whatever is in sight: the requester published that place on the board.
+  - **Caravans are sent only in a `--coexist` world** (owner decision Q-LP18-1 (a), 11-26 10:52): every other local world,
+    `--wide` included, refuses every caravan. There the form says so above its fields, "Caravans cannot be sent in this
+    world. The lists below are for reading only.", and "Send a caravan" is off (the line is the button's description for
+    screen readers). The lists stay readable.
 - In a fog world the map's "Records" view (every recorded province) and the links to the spectator page (the legend's and
   the settings' "Spectator page") are **not shown**, from the first picture on (fog-devnet).
 - One switch per mode in `permutation-server/web/frontier/map/fog.mjs`: `LOCAL_FOG` (local test worlds) and
@@ -527,7 +841,7 @@ view (fog-devnet; runbook §7 P5).
 
    The same address opens; press "Start the world (a kept world resumes)" and you are back in your village.
    If you stopped with a march out, the page no longer knows its sealed destination (it is revealed on the arrival turn):
-   the guide at the top right says "Guide 4/7 See the marches" and "Your host is out on a march. Its destination stays sealed until its arrival turn, N. …" (fix-loop12).
+   the guide at the top right says "Guide 5/8 See the marches" (before the march-first order: "Guide 4/7"; with nothing built yet it says "Guide 4/8 Open the build list" first) and "Your host is out on a march. Its destination stays sealed until its arrival turn, N. …" (fix-loop12), or, when the page sees no host of yours in any province, "There is no host at the village now. …" with "See the march's result".
 - `--demo` and `--wide` worlds are not kept. Close the browser tab after a stop. **Do not reload the page** while
   playing them (the test key lives in memory only; you could not get back into that world).
 - After a `git pull` that changes the program, the old world cannot continue. The script says so; start again with `--fresh`.
@@ -561,20 +875,22 @@ view (fog-devnet; runbook §7 P5).
 |---|---|---|
 | Program | a local-only `.so` (program id `[0x45; 32]`, never deployable) | the devnet `.so` (another build; the local features are not in it) |
 | Centre | **none** (the world's own rule byte `centre` = 1) | the presets keep the centre (the `CENTRE_PLAYABLE` switch is r0ze's) |
-| Village that may claim wide land | from a Hamlet (`--wide` only: `outpost_tier_min` = 0) | the wide preset `S1_DEVNET_WIDE_7D` also from a Hamlet (0 since #104); `S1_LOCAL_7D` from a Town (1) |
+| Village that may claim wide land | from a Hamlet (`--wide` only: `outpost_tier_min` = 0) | also from a Hamlet: the devnet world's preset `S1_DEVNET_TERRITORY` is built on the wide preset `S1_DEVNET_WIDE_7D` (0 since #104); `S1_LOCAL_7D` from a Town (1) |
 | First village on the rim, wide villages | test participants settle first in the setup; the keeper settles the claim | done in #104 (the keeper's rings role opens the rim provinces, its tickets role settles the request); keeper A's `wide-tickets` role settles wide claims (#107). After the Join, the devnet page waits up to 180 s for your own record to appear before it files the rim village (#172; past that, "Check again"; checked offline) |
 | Expedition rim → wide land | works (the 0x4804 expedition, #92) | the same instructions are in it; the departure is sent from the same card of the devnet page, paid by the connected wallet ("Review what will be sent" → "Sign with the wallet and send"; #129, runbook §7 P15). Keeper A's `expeditions` role sends every step after the departure (#121) and its `wide-resolve` role keeps the wide provinces resolved turn by turn (#129). All checked offline |
-| Neutral wide land, reach from the nation's land, land opening where nations go (#206) | every `--wide` world (§4.1) | not on devnet yet (the program on devnet is older; a new devnet world is the owner's decision) |
-| Your own land: tile claims, upkeep, decay, tiles moving with a keep (#209) | every `--wide` world (§4.1); the launcher's keeper loop settles upkeep, decay and the moves | not playable (the devnet page and keeper have no tile claim yet; open PR #221) |
+| Neutral wide land, reach from the nation's land, land opening where nations go (#206) | every `--wide` world (§4.1) | in the devnet world created on 2026-11-26: every wide keep starts unowned (preset `S1_DEVNET_TERRITORY`, keep holder `NeutralTerritoryV1`, `scripts/devnet/devnet-new-world-profile.json`), and the program on devnet has #206 (updated 2026-11-25 and 2026-11-26). Played end to end on a local chain with that world's own build (world3-local-replica, 2026-11-26) |
+| Your own land: tile claims, upkeep, decay, tiles moving with a keep (#209) | every `--wide` world (§4.1); the launcher's keeper loop settles upkeep, decay and the moves | in the devnet world created on 2026-11-26, with the unpaid-upkeep rule of #243 (§4.1 step 6): the devnet page has the tile claim (with a cost preview in ore and SOL before you sign) and keeper A settles upkeep, decay and the moves (#221). The row "your village stands here" (§4.1 step 4) is not on the devnet page. Played on a local chain with that world's own build (world3-local-replica, 2026-11-26) |
 | March wide → wide, capture of a wide keep | works (the local-only feature `localnet-wide-depart`, #94) | **closed** (WideDepart) |
 | Clock | can run ×10–×60 (a TEST clock) | the natural speed only |
 | Opening a march's seal, clash, settlement, keep capture | the keeper loop inside the launcher (TEST machinery; the keeper program is not run) | keeper A's roles (#118, #122). A held keep is resolved every turn and taken after exactly 72 (#120; #160 ran a capture by a 72-turn hold and a march there and back offline on the devnet `.so`; 12 hours of real time) |
 | AI residents | yes (at war by default) | none (local only; runbook §7 P4) |
-| ② rights (stock swap) | `--coexist` worlds only (§10) | not in it |
+| ② rights (Vault) | `--coexist` worlds only (§10) | not in it |
 | ⑨ workshop lending, ⑩ ore custody, storehouse seizure, stopping a caravan to take or burn it | `--coexist` worlds only (preview card, §12) | not in it |
 | External AI residents (⑬ / ⑤B), the read-only MCP server, `--plan` (④) | `--external` worlds only (§11) | none (admission of external residents and the MCP server are undecided) |
 | ① co-op board, ⑮ title "Answered a request" | board and card in every world (`--no-coop-board` leaves them out); a caravan can deliver only in `--coexist` worlds (§13). No effect on winning, score or prize | none |
-| World goals (flag keeps) | judged off chain by the launcher in every world; card and pennants; the prize is an estimate, nothing is paid (§14) | none. The prize program has a goals pool since #202 (feature `goals`, test USDC only); neither `play-local.sh` nor the devnet page uses it |
+| Guide and helpers of the page: "march first" guide (8 steps, §3 step 5a; a camp that fights and is in reach, #265, #273, #277), one right-side panel and the fog exception for your own province's camp (#278), "While you wait" panel (§3 step 7; times on your own clock, #267), the provisional village's confirm time (§4.1, #268), "Claim a tile" off while upkeep is unpaid (§4.1 step 6), notifications outside the page and the calendar file (§15) (#261, #257, #262, #270, #271), the logistics horizon (§4.1 step 1, #272, #285) | every world | **on the devnet page since its page update of 2026-11-27** (page files = main 7758fb98, through #283; the 8-step guide "Guide 1/8"), except what main changed after that: #285 (the horizon counts whole food there and still says "This payment will leave the land unpaid." when a payment, the one now due or a later one, pays an unpaid land; PLAY-DEVNET.md §5 step 4) |
+| World goals (flag keeps) | judged off chain by the launcher in every world; card and pennants; the prize is an estimate, nothing is paid (§14) | **the card is on the devnet page since 2026-11-27** and says "Planned — not judged yet" (Free Cities cannot be taken yet there): no judge runs. Main has an off-chain judge (#260); starting it for devnet is not decided (PLAY-DEVNET.md §5). The prize program has a goals pool since #202 (feature `goals`, test USDC only); neither `play-local.sh` nor the devnet page uses it |
+| Nation chat (§16, #263) | every world (the launcher gives each world's herald a chat store) | **none**: the devnet page has the chat's code since 2026-11-27, but the devnet herald has no chat, so the page shows no chat button and no chat panel. Starting it there needs a services update and r0ze's OK; its open questions (Q-NC-1..8) are not answered |
 | Fog | yes (display only) | yes, the same player view on the devnet page (fog-devnet, `DEVNET_FOG`) |
 
 Heartland protection of keeps, the 72-turn capture, the clash computation and the costs of villages, building and
@@ -585,9 +901,18 @@ not in this guide. #179 (the verifier reads declared patches), #180 (the operato
 and #181 (the read-only deploy-day preflight `scripts/devnet/preflight.mjs`) are devnet and verifier changes too: nothing
 changes in a `play-local.sh` world (the script uses none of these tools; a local test world stops at its time limit or on Ctrl-C).
 
-## 8. Known problems (2026-11-25, main through #220)
+**Local worlds are not for `frontier-verify`** (owner decision Q-LP34-1 = a, 2026-11-29). The verifier is built for the devnet
+playable lane only (`--features verify/playable-lane`). A `play-local.sh` world runs the local-only `.so`, its local-only
+instructions and the launcher's TEST keeper loop, so the verifier does not PASS it, by design. In loop-play34 (main 23e245c74,
+the world's own `--ruleset`, the local `.so` as `--program-so`) a `--demo` world (10,161 transactions) came out UNVERIFIABLE
+(6,226 V0 `UnverifiedInstruction`, 34 V7 `ClashReplayMismatch` `resolved out of order`), and a kept 1× world (303 transactions)
+came out FAIL (2 V7 `ClashReplayMismatch` in the player's home province). Builds from before and after #326 gave the same reports.
+Check a local world by playing it (§3, §4). The battle report's "Verify in this browser" (§3 step 7) is a different check: it
+recomputes one clash in your browser, works in local worlds too, and is not `frontier-verify`.
 
-### 8.1 Still on main (after #220)
+## 8. Known problems (2026-11-26, main through #244 and #243)
+
+### 8.1 Still on main (after #244)
 
 Everything loop-play6 … 12 found (LP6 … LP12) is fixed on main, with these exceptions, all in the table and notes below:
 the cause of one Ctrl-C that did not stop a world (LP6-3), the lag under load (LP8-4), the late "W2" button seen once
@@ -596,13 +921,12 @@ page end to end (kept world, ②⑨⑩, ① → ⑮, `--wide` with both captures
 LP13-5 and LP13-6 (English wording) are fixed by #207 and the others by #208 (verify-pr208 played them in English and
 Japanese), except what is listed below: the march card's cut line (part of LP13-12) and siege lines other than your own
 nation's (part of LP13-3). None is a rules question. loop-play14's LP14-1 … 15 are fixed by #216, #217 and #218
-(verify-pr217 and verify-pr218 played them). New with player land (#209): the first two rows of the table (two more were fixed by #223: the refusal sentences, and the tile rows that went missing with a village of your own in the province or with 3 villages).
+(verify-pr217 and verify-pr218 played them). New with player land (#209): one row of the table (the unconfirmed village; fixed since: by #234 and #240 the map, which drew no player tiles; by #223 the refusal sentences and the tile rows that went missing with a village of your own in the province or with 3 villages; by territory-card the missing tile count, next price, upkeep and "unpaid" warning, and the "Claim a tile" button that opened at 10 ore whatever the price).
 
 | Where | What happens on main | Workaround now |
 |---|---|---|
-| Your own land (`--wide`) | the page shows no tile count, no next price, no upkeep and no "unpaid" warning; the map draws no tiles or player borders (owner question T-9) | count your claims (§4.1) |
-| Your own land (`--wide`) | "Claim a tile" opens at 10 ore although the next tile costs more once you own 5 tiles (11, 12, …): pressed with too little ore it is refused "Not enough ore. A tile costs 10 ore, plus 2 % for each tile you own (paid from your first village's stores)." | wait for the ore of the table in §4.1 |
-| March order card | a march held as "not confirmed yet" can no longer be asked about once the page's own 2-minute re-check is over: "Try again" does not ask, and the guide stays on 5/7 (verify-pr200; rare) | none while playing (a reload loses a `--demo` / `--wide` world) |
+| Your own land (`--wide`) | a tile claim on a village that was only just placed is refused "The village is not confirmed yet." until the village has done one thing (the chain confirms it lazily; territory-card saw it live) | press "Harvest" once, then claim |
+| March order card | a march held as "not confirmed yet" can no longer be asked about once the page's own 2-minute re-check is over: "Try again" does not ask, and the guide stays on its hold step ("5/7" before the march-first order, now "6/8"; verify-pr200; rare) | none while playing (a reload loses a `--demo` / `--wide` world) |
 | Boundary card | closing the drawer, pressing the open tab again or "Map" clears the road you drew (verify-pr195; opening "Marches" keeps it) | draw the road again |
 | Boundary card (×60) | "Check departure conditions" is refused NotResident once or twice (the province is still settling) | wait 1–2 s and press again (it only reads) |
 | ⑩ stopping a caravan (×60) | from the moment "Stop the caravan" is offered you have in practice about 2 turns (about 20 s) to stop and decide (the limit is 6 turns from the turn the caravan stood; the province settles 2–4 turns late; verify-pr145) | try it with `--speed 15` (§12) |
@@ -631,7 +955,7 @@ Small ones (nothing blocks play):
 - The card writes "Keep taken: the host became the keep's garrison", but of a host of 200 or more only half becomes the garrison (§4 step 3).
 - In a `--wide` world the guide at the top right does not count wide-land keep captures (it looks at keeps up to ring 128).
   After a W2 village or an expedition takes a keep the guide stays on its earlier step (w2-wipeout: still "Guide 1/7 Open the build list"
-  after the capture).
+  after the capture; with the march-first order the earlier step is "Train troops" or the camp step: not re-checked live).
 - The short address in the ⑨ and ⑩ choices ("4dkm…7rAz" and the like) is the owner's resident record (Citizen), not the
   owner's wallet. The page shows neither of your own addresses anywhere, so tell the options apart by village name and tile
   (loop-play11 LP11-5; §12).
@@ -687,8 +1011,8 @@ Small ones (nothing blocks play):
   minute against the chain's 6). The keeper loop resolves the other provinces' and the sieges' turns in
   same-block batches. The standings' "Province-hour reference record through turn N." is the slowest province's turn: a few turns behind
   the turn bar (before: up to hundreds, e.g. turn 251 at turn 495).
-- **A rim village that stays "Provisional village"** is confirmed by one action of your own (e.g. "Harvest"), not at the
-  "… at the latest" time the screen states.
+- **A rim village that stays "Provisional village"** is confirmed by one action of your own (e.g. "Harvest") after the time
+  the screen states, not at that time by itself (the screen says so since #268).
 - **The AI residents spend many turns on refused sends** (e.g. training the stores cannot pay). They look slow; it is
   by the rules. An AI no longer stops after 256 sends (#117; loop-play6: about 3,000 sends, none refused by the relay).
 - **Pressing too often can no longer lock a world out (#117).** The launcher's relay remembers at most 256 commands per
@@ -739,10 +1063,10 @@ Small ones (nothing blocks play):
 - "ports in use": choose another `--port` (e.g. `--port 41450`), or stop the earlier world.
 - Report through a GitHub Issue (r0ze998/wylls), with a screenshot and the folder above.
 
-## 10. Play ② rights (stock swap) (`--coexist`, TEST-only)
+## 10. Play ② rights (Vault) (`--coexist`, TEST-only)
 
-This is owner decision ② A: the owner of a workshop village grants a "stock swap" right to another player's storehouse
-in the same province. The grantee swaps its own ore and wood for arms the workshop has made, and takes those arms out
+This is owner decision ② A (the stock swap became the facility Vault; the page's card is "Rights (Vault)"): the owner of a
+workshop village grants a right to another player's storehouse in the same province. The grantee swaps its own ore and wood for arms the workshop has made, and takes those arms out
 **only by caravan**. Only a wallet can issue a right.
 
 ```bash
@@ -781,9 +1105,9 @@ Steps (the quoted texts are the English page's buttons and texts):
    screen's "Trade and defences" → "Send a caravan"). Check that "From" is your village and "Destination" the storehouse, type the
    wood and ore, "Send a caravan". One arm takes 2 ore and 1 wood (e.g. 20 wood + 40 ore for up to 20 arms).
 5. **B: deliver the arrived caravan**: a local test world has nobody delivering caravans. The village screen's
-   "Rights (stock swap)" card shows "Caravans that have arrived (you deliver them)". At first it says "Waiting for the province it crossed (P, Q) to settle past its arrival turn N. Then it can be delivered (a few turns)." and has no button (#130). A turn or two later
+   "Rights (Vault)" card shows "Caravans that have arrived (you deliver them)". At first it says "Waiting for the province it crossed, P,Q, to settle past its arrival turn N. Then it can be delivered (a few turns)." and has no button (#130). A turn or two later
    "Deliver the caravan" appears: press it ("The caravan was delivered"; the fee comes back. In verify-pr133 both deliveries took one press).
-6. **A: issue the right**: the village screen's "Rights (stock swap)" → open "Issue a right", choose B's storehouse under
+6. **A: issue the right**: the village screen's "Rights (Vault)" → open "Issue a right", choose B's storehouse under
    "Workshop village and the other player's storehouse", set "Number of swaps" (default 3), "Most arms" (30) and "Days valid" (1), and press
    "Issue a right" (25 gold from the workshop village). A's card shows "A right you issued Active … swaps 0 / 3 · arms 0 / 30".
    - "No other player's storehouse is visible in your workshop village's province. …": B's storehouse is not there yet, or is in another
@@ -835,6 +1159,14 @@ The world's operator gives it no privilege and never sees its key. The page show
    read tools, and a link is the resident's own (its wallet signs the link statement). `--no-mcp` leaves it off. It runs as long as
    the script (across worlds: when a world's time runs out it waits for the next one) and stops with everything on Ctrl-C.
 
+   In a `--wide` world the server has one more read tool, **`get_territory_status`** (ws13-territory): the connected
+   resident's own land (§4.1) as that player sees it — its tiles, the next claim's price in ore, its upkeep in food per
+   hour, whether upkeep is unpaid, the claims used this turn, and for each province a claim can reach its tiles as
+   own / free / taken / unseen. Fog of war (§5): free and taken are said only for tiles in the resident's sight; a tile
+   out of sight is `unseen` (it may be free or another player's). The server still sends nothing: this tool reads the
+   world herald's public territory routes (`/h/world/wide/territory` and `/h/world/wide/territory/player/<its own
+   Citizen>`), and the page's own read-only account read on the world's relay only when that herald has no such route.
+
 3. Press start in your page as usual, then start the resident (it waits for your world if it is early):
 
    ```sh
@@ -856,6 +1188,17 @@ The world's operator gives it no privilege and never sees its key. The page show
      --key /path/to/resident.json --dir /abs/path/resident-state [--goal village-first|surplus-use] [--nation 0-5] \
      [--mcp http://127.0.0.1:<port>/mcp]
    ```
+
+   In a `--wide` world this resident also plays **its own land** (§4.1, the same rules and prices as you): before it
+   claims a wide village it claims the tile under that village's site (`"order":"TerritoryClaim"` in its log; one claim
+   a turn, and its one action a turn), then the village on its own tile, and afterwards one more tile next to its land
+   from time to time. It buys such a growth tile only from ore it does not need — the ore beyond its build plan, its
+   reserve and one training hundred — at most one every 6 turns, up to 24 tiles, and only while its land's upkeep
+   stays within a tenth of its first village's food per hour. The tile under its next village's site is bought once the
+   first village's ore pays it and still leaves one training hundred (30 ore for the first tile). (These are the
+   resident's own pace, not rules of the world. The operator AI residents keep ore back for their troops too since
+   ai-ore-reserve, §4.1; in loop-play15, before that, they bought a tile whenever the ore covered it and then failed
+   to train.)
 
    Its decisions go to `<dir>/decisions.jsonl` (one JSON line per step) and its memory to `<dir>/state.json`. A restarted
    resident follows its last order by its signature and never acts twice in a turn. `touch <dir>/HALT` pauses it.
@@ -991,7 +1334,10 @@ At ×60 there are only about 20 s between stopping and deciding, so `scripts/pla
   seconds at ×15) left in the turn. Steps: B forms a host on that tile first (village screen "Form a host", choose the tile on the
   board). When the turn the caravan stood there has resolved, B taps the tile, opens the host card's ⓘ (the tile panel) and
   presses "Stop the caravan (until turn N)" → "You stopped the caravan. …", then "Take it home" or "Burn it" in the same panel (six turns
-  from the turn it stood there). A is told "The N ore on its way to storage was taken on the road." (or "… was burned on the road.") and presses
+  from the turn it stood there). It works at ×60 too (loop-play16: B's host on tile 20 from turn 27, A's "Store ore" on
+  turn 31, the offer on B's tile panel from turn 33, "until turn 37"): the host has to stand on that tile already in
+  the turn the caravan is sent, and the offer shows about 2 turns after the send, once the province has resolved past it.
+  A is told "The N ore on its way to storage was taken on the road." (or "… was burned on the road.") and presses
   "Check the ledger" (ReconcileLot) to free the room. A taken caravan goes to B's village; B delivers it with the ② card's
   "Caravan you took" → "Deliver the caravan" (the ore goes into B's village). While it is still on its way the ② card lists it under "Caravans you took (on their way to your village)" with "Arrives on turn N. …", and the map tag says its arrival turn (a short road home arrives at once and shows only under "Caravans that have arrived": in verify-pr162 it showed there the turn after the take, map tag "Raided caravan arrives turn 108"). A burned one goes on empty; A delivers it with "Deliver the ore".
 - **A storehouse seized**: the other player forms a host on the storehouse tile (none of the owner's hosts may stand there),
@@ -1032,7 +1378,7 @@ road is at most 32 tiles and 4 provinces).
    only the place the requester published on the board; the land around it stays out of sight (fog unchanged). Enter
    the amounts → "Send a caravan" → "A caravan to another player is signed with your wallet…" → "The caravan has set out".
 4. **B**: reload the board → "Link caravan #0 (Wood 20, Stone 20) to this request" → "linked. Only final arrivals are counted".
-5. When it arrives, B's "Rights (stock swap)" card shows "Deliver the caravan" under "Caravans that have arrived (you deliver them)" (after the
+5. When it arrives, B's "Rights (Vault)" card shows "Deliver the caravan" under "Caravans that have arrived (you deliver them)" (after the
    provinces on the way have settled past the arrival turn; tens of seconds at ×60). Press it → "The caravan was delivered".
 6. The board's "Caravans and arrivals" row says "Arrived (final) · Arrived: Wood 20 or more, Stone 20 or more (from the rules) · Fulfilled" and the request
    reads "Fulfilment of the request: Reached the amount asked (proven by the lower bound of the counted amount)". After a partial delivery it says "Did not reach the amount asked (everything finished; proven by the upper bound)", but the request stays "Open"; deliver and link the rest and it turns to "Reached the amount asked".
@@ -1043,12 +1389,25 @@ road is at most 32 tiles and 4 provinces).
 
 When the title is earned (⑮'s ruleset B version 4, `workstreams/15-coop-outcomes/src/rulesets.mjs`):
 - You **delivered with your own caravan** to a request of **someone of another nation**, and that request **reached its
-  requested amount** (the board's proof by the lower bound of what it counted).
+  requested amount** (the board's proof by the lower bound of what it counted). Every counted delivery counts toward the
+  amount, also those of the requester's own nation (owner decision 2026-11-26, Q-TG2-2): A asks for 20 wood, C of A's nation
+  delivers 15 and B of another nation 5 → the request reached its amount and B earns the title; C earns nothing.
 - Not earned by: answering "Accept" alone, a partial delivery to a request that did not reach its amount, a request of someone of
   your own nation, your own request (the board refuses that in the first place).
 - Titles and records only: nothing is added to the world goals, score or prize (owner decision ⑮ B; the
   decisions of 2026-11-24 also keep cooperation out of the “world goals”).
 - The other title earnable now is P-raider ("Raider of foreign caravans": took goods from another nation's caravans; raids at home do not count), which has nothing to do with requests.
+  - What you took from foreign caravans, added up per resource over all your raids, must reach the minimum in at least one
+    resource: 100 food, wood, stone or ore, 10 arms or 20 gold (`rulesets.mjs` `minQty`, `goals.mjs` raider).
+  - A foreign caravan is raided only in the clash, and a caravan joins a province's clash only while that province has fewer than
+    12 garrisons (villages and Free Cities on its sites, the bandit camp, manned forts; contract `S1-1B-CONTRACT.md` §3.5,
+    `clash_model::build_v2`). A caravan on a site's tile is sheltered. In a `--demo` world (fixed map) Aster's home province (-1, 2)
+    fills with 12 villages in the first turns, so no caravan is ever raided there (loop-play20 LP20-3 tried exactly
+    that); a `--wide` world does not put those villages there.
+  - A route that works in `--coexist --demo --two` with A = Aster, B = Borealis (caravan-raid-investigate, ×60): B makes a
+    request on the board, A accepts and sends Wood 120 to "① Request destination: village (-2, 2 · tile 6)"; B reads the
+    caravan's tiles in (-2, 2) and musters 100 Spearmen on one of them before the caravan stands there; B's tile panel offers
+    "Take it home", and "Turn N You earned the title “Raider of foreign caravans”" appears under "More" → "Titles and records".
 - The card's "Achievements not decided yet: N" is the total of every resident's undecided goals (not necessarily yours).
 
 ## 14. World goals: the flag keeps (TEST-only, first slice, no money)
@@ -1109,3 +1468,66 @@ by a nation that holds the need minus one or more captured flag keeps (still onl
 see only wins a near tie. A resident with one march already on a flag keep gets no more of that tie-break (two for a
 close rival's flags), so its other hosts fight the ordinary war. Once ring 4 is open its keeps are contestable too
 but carry no flag in round 1, and the AI residents keep fighting over them. Their log (`operators.out`) names the reason of a march: `defend-flag`, `stop-rival` or `flag`.
+
+## 15. Notifications outside the page and a calendar file (every world; owner decisions Q-PT-8 (a)+(b), Q-PT-10)
+
+More → **Notifications (outside the page)**. Nothing here leaves the browser: no account, no server, no third party.
+
+- **While the tab is open.** Press **Turn on browser notifications**: only then does the browser ask for permission.
+  While the tab is in front, the notices over the map are all you see. While it is behind (another tab or app), each
+  new event you chose comes as one browser notification; if the browser refuses notifications (or has none), the
+  button reads **Show a count in the tab title** and the tab title shows "(2) Wylls" instead. The count goes when you
+  come back. Each event is told once. Once you turned this on, a hidden tab keeps reading at its slow pace (every
+  60 s, faster in a ×60 world) so it can tell you; nothing else changes for players who did not.
+- **Which events.** On by default: **attacked** (a siege on your village, your nation's keep contested or taken, a
+  village or land of yours taken, a caravan or storehouse of yours raided or seized, a host of yours attacked where it
+  stood) and **battle report ready** (the result of every march of yours: a battle, or an arrival nobody fought; a march
+  to a keep or camp in a province without your village too, and each march of the same host). Off until you switch them on: an enemy host may reach your village, a host can
+  march again, land upkeep unpaid, a keep capture complete. Only your own events the page already reads count (the
+  fog is the same). A notice names a province one way, "Province -1,1" (a keep: "the keep of Province -1,1"), as the
+  march card and the report's text do (the report's title, the clash lists and the world timeline still name a province by its
+  side and ring, e.g. "Cinder side, ring 1").
+- **Calendar (.ics).** **Save calendar file** writes your coming timers — a host ready again, a march's arrival and
+  its report, a keep your nation is taking (or one it holds that may fall), unpaid upkeep letting land go — into a
+  file for the calendar app you choose (titles in English and Japanese). Times are estimates. Save and import it again
+  after plans change: the same events move. In a ×60 world the times are seconds or minutes away. A local world lists
+  your march from the turn you send it (the page reads where it goes from its own copy of the order). The report time
+  is the one the "While you wait" panel shows (the turn's end, the reveal window, the seed margin and about a minute).
+  In a fast world whose pace the page does not know yet (the launcher states it, so its worlds give times at once),
+  the page gives no times (the Calendar section says "Measuring how fast this world's clock runs").
+- Not yet: notifications when the browser is closed (Web Push, the next step; it needs a fixed public address).
+
+## 16. Nation chat (every world; owner decisions Q-PT-11 (a), Q-PT-12)
+
+A **"Chat"** button in the strip at the top right, beside the language button, opens **"Nation chat — (your nation)"**. Only
+the residents of one nation talk there: "Only residents of your nation can read it. Other nations cannot see it."
+Before you join a nation it says "Join a nation to talk with its residents." The button appears only when the world's herald
+has the chat (every `play-local.sh` world; a herald built before #263 has none, and then nothing is drawn).
+While the title screen stands, neither the button nor the panel is shown (#270). On a screen narrower than
+1100 px, the button and an open panel are also set aside while a battle report or a practice battle is open, and the
+panel comes back when it closes; on a wider screen the report moves left and the panel covers none of it.
+**One right-side panel at a time** (fix-loop25, owner decision 2026-11-27, Q-LP25-1 (a)): the chat and the side drawer
+(Hosts, Village, Territory, Marches, More, Selection, the guide, the waiting and welcome cards) stand in the same place,
+so only one is open. Opening the chat closes the drawer. Opening a drawer closes the chat: press a tab, choose a place on
+the map, or let a card open by itself, such as the first village's welcome. The button keeps counting new messages while
+the chat is closed ("Nation chat (N new)"), and what you were typing stays in the box. One drawer is not closed:
+a **march order you are writing** is set aside under the open chat (not shown, not pressable) and comes back as it was
+when you close the chat. If the keyboard was in the chat when a drawer opened, it moves to the drawer's heading;
+otherwise it stays where you pressed. (Before, the chat stood over the Hosts sheet, and a press on "March" went into the
+chat's message box: loop-play25 BREAK-1.)
+
+- **Reading.** Press "Open the nation chat (sign once with your wallet)". "To read, sign once with your wallet (valid for 6
+  hours). The signature is only used for reading and cannot move tokens." In a local world the page's TEST key signs, so no
+  wallet window appears. New messages arrive while the panel is open; while it is closed the button counts them ("Nation
+  chat (N new)"). Membership is checked again on every read: a player who leaves the nation stops receiving.
+- **Writing.** Type and press "Send" ("Enter sends · Shift+Enter for a new line"). Each message is signed by your wallet,
+  and "Your wallet address is shown with your messages. Do not write your name or contact details."
+  Limits: up to 280 characters and 6 lines, "Links (addresses) are not allowed" (also written-out addresses and "dot"
+  spellings; the page refuses before anything is signed), and "You can speak up to 3 times per turn and 40 times per
+  day." (a day here is 144 turns; a refused message does not use up the count). "Messages are deleted after 7 days."
+- **Mute and Report.** "Mute" on a message hides that player's messages in this browser only ("They are not told"); the
+  list of muted players lets you undo it. "Report" (with a reason) sends the message to the operators, who may delete
+  it. A local world has no operator tool for this: the reports stay in the world's `chat/reports.json`.
+- Not on devnet (§7). How operators would review reports, one signature per message on devnet, refugees and expelled
+  players, AI residents posting, and game day vs real day for the 40-a-day limit are open owner questions (Q-NC-1..8);
+  this section describes today's local behaviour only.

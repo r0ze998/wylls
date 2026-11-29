@@ -28,6 +28,7 @@ import { composerMarch, composerArrival, composerChoices, routeLine, marchTiming
 import { swatch } from '../screens/shell.mjs';
 import { keepFor, reachLink } from '../screens/conquest.mjs';
 import { territoryEnabled } from '../territory.mjs';
+import { campFights, CAMP_GARRISON_CAP } from './firstbattle.mjs';
 import { fold, label, stepper, bar } from '../screens/parts.mjs';
 import { DIRECTIONS, tileHex } from '../fgeo.mjs';
 import { termButton, sealLine } from './glossary.mjs';
@@ -80,10 +81,13 @@ export function defendersAt(FS, dest) {
   const j = Array.from(prov.sites ?? []).indexOf(dest.tile);
   const m = j >= 0 ? prov.siteMirror?.[j] : null;
   const garrison = m && m.state === 1 && m.faction !== FS.citizen?.faction ? troopsOf(m.garrison) : 0;
-  const camp = prov.camp?.state === 1 && prov.camp.tile === dest.tile ? Number(prov.camp.troops) : 0;
+  // (fix-firstcamp, LP22-1: a camp in a province of 12 holdings sits the battle out — clash_model.rs joins it only while
+  //  fewer than 12 garrisons stand —; it was counted, and the card said "Slight edge" beside a forecast of no fight)
+  const campHere = prov.camp?.state === 1 && prov.camp.tile === dest.tile ? Number(prov.camp.troops) : 0;
+  const camp = campHere && campFights(prov) ? campHere : 0, campOut = campHere && !camp ? campHere : 0;
   const k = territoryEnabled(FS) ? null : keepFor(FS, dest.p, dest.q);
   const keep = k?.tile === dest.tile && k.holder !== FS.citizen?.faction ? Number(k.troops ?? 0) : 0;
-  return { residents, garrison, camp, keep, total: residents.reduce((a, r) => a + r.troops, 0) + garrison + camp + keep };
+  return { residents, garrison, camp, campOut, keep, total: residents.reduce((a, r) => a + r.troops, 0) + garrison + camp + keep };
 }
 
 /** A guide word from the troop ratio (attacker ÷ defenders): no defenders → "unopposed". */
@@ -95,6 +99,21 @@ export function oddsWord(mine, theirs) {
   if (k >= 0.8) return { id: 'even', text: L`互角` };
   if (k >= 0.5) return { id: 'weak', text: L`やや不利` };
   return { id: 'bad', text: L`不利` };
+}
+
+/**
+ * (fix-loop22, LP22-4) The outlook word from the rules' forecast (hud/forecast.mjs: the clash resolved by the rules'
+ * own module, the arrival stamina as the chain counts it): the share of tries in which the host stays on the tile —
+ * every one 「優勢」, some 「互角」, none 「不利」 — with `forecast: true`; null without a
+ * forecast (then `oddsWord`'s troop ratio is the guide, and says so).
+ */
+export function forecastOdds(fc) {
+  if (!fc?.ok || !(fc.runs > 0)) return null;
+  const stays = Number(fc.fates?.Stays ?? 0), k = stays / fc.runs;
+  // (the keep list's three words — good / even / poor, hud/keephand.mjs oddsText — on the same scale: every try → 「優勢」,
+  //  some → 「互角」, none → 「不利」; a ×60 check had the list say "Even" and the card "Slight edge" of one march)
+  const w = k >= 1 ? { id: 'strong', text: L`優勢` } : k > 0 ? { id: 'even', text: L`互角` } : { id: 'bad', text: L`不利` };
+  return { ...w, forecast: true, stays, runs: fc.runs };
 }
 
 /** The arrival options the stepper walks: the window from the earliest bell. */
@@ -180,7 +199,10 @@ export function outlook({ w, awayLine, stam, nowB, def, odds, fc, sight }) {
   //  said as not known, with the draft kept and one button that asks again; shown whether or not the defenders are known)
   const fcRetry = fc?.unread ? html`<p class="mc-fc-unread" role="status">${fc.why === 'NoRecord' ? L`見込みはまだわかりません（行き先の州の記録を読めていません）。下書きはそのままです。` : L`見込みはまだわかりません（規則を読めていません）。下書きはそのままです。`}
     <button type="button" class="btn small" data-act="forecast-retry">${icon('return')}${L`見込みをもう一度計算する`}</button></p>` : '';
-  return html`<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
+  // (fix-loop22, LP22-4: a host that arrives under ENGAGE_STAMINA strikes exhausted — clash.rs attacker_exhausted, its
+  //  blows at 85 % (combat.rs ATTACKER_EXHAUSTED) —; the forecast counts it, and the card says why before the seal)
+  const tired = rt && def?.total && rt.arrive < ENGAGE_STAMINA ? html`<p class="mc-tired" role="note">${icon('hourglass')}<span>${L`到着したときの体力は ${fmtNum(rt.arrive)} の見込みです。${fmtNum(ENGAGE_STAMINA)} 未満なので疲れた状態で攻め、与える打撃が下がります（予測はこれを含みます）。体力を回復してから出ると強く戦えます。`}</span></p>` : '';
+  return html`${tired}<div class="mc-outlook" role="group" aria-label="${L`この命令の見通し`}">
     ${w ? cell(L`到着`, L`ターン ${fmtNum(w.value)}`, awayLine) : ''}
     ${cell(L`費用`, L`体力 −${fmtNum(DEPART_STAMINA)}`, next)}
     ${cell(L`相手`, foe, foeNote)}
@@ -263,8 +285,13 @@ export function render(FS) {
   // of land the viewer does not see; the hosts that may stand there are not, and the card says so)
   const destKeep = c.dest && !territoryEnabled(FS) ? (k => (k && k.tile === c.dest.tile ? k : null))(keepFor(FS, c.dest.p, c.dest.q)) : null;
   const keepOnly = !!destKeep && sight < 3 && destKeep.holder !== FS.citizen?.faction;
-  const def = c.dest && sight >= 3 ? defendersAt(FS, c.dest) : keepOnly ? { residents: [], garrison: 0, camp: 0, keep: Number(destKeep.troops ?? 0), total: Number(destKeep.troops ?? 0) } : null;
-  const odds = c.dest && def ? oddsWord(c.host.troops, def.total) : null;
+  // (fix-loop33, loop-play33 BREAK-6: the walletless demo shows every camp's troops on its tent, through the fog (Q-NPC-7).
+  //  The card said "Unknown, out of sight" beside a tent that read 300: it says the tent's own number — demo/src/camphud.mjs `FS.campTents`; no other page has it — and that hosts are not known)
+  const campSeen = c.dest && sight < 3 && FS.campTents?.get ? (t => (t && t.tile === c.dest.tile && t.troops > 0 ? t.troops : 0))(FS.campTents.get(`${c.dest.p},${c.dest.q}`)) : 0;
+  const def = c.dest && sight >= 3 ? defendersAt(FS, c.dest) : keepOnly ? { residents: [], garrison: 0, camp: 0, keep: Number(destKeep.troops ?? 0), total: Number(destKeep.troops ?? 0) } : campSeen > 0 ? { residents: [], garrison: 0, camp: campSeen, keep: 0, total: campSeen } : null;
+  // (fix-loop22, LP22-4: once the rules' forecast is there, the word is the forecast's — how often the host stays — and
+  //  not the troop ratio's: "290 defending · Even" stood beside "holds the field 8 of 8" for a march that retreated)
+  const odds = c.dest && def ? (def.total ? forecastOdds(forecastNow(c)) : null) ?? oddsWord(c.host.troops, def.total) : null;
   const problems = c.dest ? checkMarch(m).filter(p => p !== 'NoDestination') : [];
   const busy = !!c.sending;
   const timing = marchTiming(FS, m.arriveBell);
@@ -374,13 +401,15 @@ export function render(FS) {
     <p class="pick-line">${custom ? L`倍率を指定しています：${m.retreat.ratio ?? '—'}` : retreatLine(m.retreat.choice)}</p>
     ${label(L`見込み`)}
     ${def ? html`<div class="mc-odds mc-odds-${odds.id}">
-      <p class="mc-odds-head"><strong>${odds.text}</strong><span class="muted">${L`兵数を比べた目安です`}</span></p>
+      <p class="mc-odds-head"><strong>${odds.text}</strong><span class="muted">${odds.forecast ? L`ルールで ${fmtNum(odds.runs)} 回試し、${fmtNum(odds.stays)} 回マスに残った目安です` : L`兵数を比べた目安です`}</span></p>
       <dl class="versus"><div><dt>${L`あなた`}</dt><dd>${bar(c.host.troops, sides, 'bar-own')}<span>${fmtNum(c.host.troops)}</span></dd></div>
         <div><dt>${L`守り`}</dt><dd>${bar(def.total, sides, 'bar-foe')}<span>${fmtNum(def.total)}</span></dd></div></dl>
+        ${def.campOut ? html`<p class="muted mc-camp-out">${L`ここの蛮族の野営地（${fmtNum(def.campOut)}）は戦いに加わりません。この州には村が ${fmtNum(CAMP_GARRISON_CAP)} 立っていて、野営地が戦うのは州の村が ${fmtNum(CAMP_GARRISON_CAP)} 未満のときだけです。`}</p>` : ''}
       ${fold('o-odds', L`守り手と結果の幅`, html`
         ${def.residents.length || def.garrison || def.camp || def.keep ? html`<ul class="list mc-def">${def.residents.map(r => html`<li>${swatch(r.faction)}${factionName(r.faction)} ${fmtNum(r.troops)}</li>`)}${def.garrison ? html`<li>${L`守備隊 ${fmtNum(def.garrison)}`}</li>` : ''}${def.camp ? html`<li>${L`蛮族 ${fmtNum(def.camp)}`}</li>` : ''}${def.keep ? html`<li>${L`砦の守備兵`} ${fmtNum(def.keep)}</li>` : ''}</ul>` : html`<p class="muted">${L`いまは守り手がいません。`}</p>`}
         <p class="muted">${L`あなた ${fmtNum(c.host.troops)}（${STANCE_TEXT[stance]}）対 守り ${fmtNum(def.total)}。実際の結果は、到着のターンが始まるときにそこにいる守り手と、戦いの運で決まります。`}</p>
         ${renderForecast(fcNow)}`)}
+      ${campSeen > 0 ? html`<p class="muted mc-unseen">${L`野営地の兵は地図のテントのとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
       ${keepOnly ? html`<p class="muted mc-unseen">${L`砦の守備兵は記録のとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。`}</p>` : ''}
     </div>` : html`<p class="muted mc-unseen">${sight < 2 ? L`未測量の土地です。守り手は、ここからはわかりません。` : sight < 3 ? L`いまは見えていない土地です。守り手は、ここからはわかりません。` : L`行き先のようすを読み込むと、守り手が出ます。`}</p>`}
     ${fold('o-more', L`詳しい設定`, html`

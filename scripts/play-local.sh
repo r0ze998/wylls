@@ -46,9 +46,16 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
   --ai N          operator AI residents in the world, 0-4 (default 2; --resume keeps the kept world's number).
                   They are AT WAR by default (TEST-only launcher option --operator-war): besides building and
                   training they muster hosts and march on other nations' reachable keeps (siege, capture), one
-                  action per resident per turn, in every world (kept, --random-map, --wide, --demo)
+                  action per resident per turn, in every world (kept, --random-map, --wide, --demo; in --wide these
+                  marches go to ordinary-land keeps, and wide-land keeps get their expeditions and wide-village marches)
   --ai-peaceful   the AI residents do not march on keeps: they build, harvest, train and muster (in a --wide world
                   they still take rim and wide-land villages and send expeditions)
+  --ai-near       with --wide and --ai 1-4 (TEST-ONLY launcher option --operator-near; off by default): ONE of the AI
+                  residents joins no nation at first. Once you have your first village it joins the other nation
+                  whose rim village site is nearest to it (3 provinces away on the standard map), puts its village
+                  there and claims wide land toward you. So another nation's tiles stand within your expedition's
+                  reach (4 provinces) and you can see them change hands when you take that province's keep.
+                  No rule changes; the nation picker's "AI present" mark does not show this one resident
   --two           TWO people in ONE world (TEST-ONLY launcher option --contest-pair): the second person opens the
                   same page in another browser (or this browser at http://127.0.0.1:<port>/ instead of localhost)
                   and presses the same start button; the first start waits for the second (about 4 minutes, then
@@ -58,7 +65,8 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                   (a stop ends it for good; not resumable; not with --resume or --wide)
   --speed N       with --demo or --wide: the compressed TEST clock, 10-60 (default 60: a turn is 10 s; the faster
                   the clock, the further a loaded machine's provinces trail the chain: try 15 to watch a war)
-  --minutes N     the world's life in minutes, 15-240 (default 90; use 240 to play --wide to the end)
+  --minutes N     the world's life in minutes, 15-240 (default 90; use 240 to play --wide to the end); a world
+                  can stop sooner when its logs reach the launcher's size limit (stopped.json: output-limit)
   --port BASE     the page's port; the world takes BASE+4 onwards (default 41920; all within 41000-41999):
                   22 ports from BASE (14 with --ai 0), 8 more with --external and 1 for its MCP server.
                   The browser keeps a kept world's key per address, so --resume uses the kept world's port.
@@ -68,10 +76,10 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                   browser's language; its top-right button switches 日本語 ⇄ English.
   --fresh         start a brand-new kept world (the default without --resume)
   --resume        reopen the last kept world: the same chain, village and AI residents (same browser, same port)
-  --wide          the WIDE version (TEST-ONLY launcher option --wide-land): the world's Season is the devnet wide
+  --wide          the WIDE version (TEST-ONLY launcher option --wide-land): the world's settings are the devnet wide
                   preset S1_DEVNET_WIDE_7D, and during its setup the program's own instructions grow the map one ring
-                  per bell (a synthetic setup clock) to the rim, ring 128, and open the wide land, rings 129-131, with
-                  one test participant per nation. Its Season frees the centre (rings 0-1 ordinary land) and every
+                  per bell (a synthetic setup clock) to the rim, ring 128, and open the wide land, rings 129-131 (108 provinces at first), with
+                  one test participant per nation. These settings free the centre (rings 0-1 ordinary land) and every
                   nation gets real homes on the rim: the page files your first village on the rim, and from it the village
                   screen's "Found a village on the wide land" (「広い土地に村を出す」) claims wide land (AI residents do the same). Then a TEST clock of
                   ×--speed (default 60, 10-60): a rim village saves the cost the claim card shows (the program's price:
@@ -111,13 +119,15 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                   TEST key (never given to this script) and joins the next world like a newcomer: the player's own
                   funding amount, a relay pinned to its wallet, a public world proxy of its own; same rules, same
                   refusals, no AI mark on the page. With it the ③ MCP server for the world starts READ-ONLY on
-                  loopback (127.0.0.1, after the world's ports; only read tools, a link is the resident's own wallet).
+                  loopback (127.0.0.1, after the world's ports; only read tools, a link is the resident's own wallet;
+                  in a --wide world also get_territory_status: its own land, tiles and upkeep, under its fog).
                   Reference resident: workstreams/03-composability/mcp/examples/external-resident/ (README "plug in
                   your own AI"). Workstream ⑬'s resident is another client of the same path, and its own option
                   --plan lets ④'s plan store run multi-turn plans (workstreams/13-citizens/resident/local/client.mjs;
                   PLAY-LOCAL §11). Kept worlds, --demo, --wide (a rim first village by request, FileTicket, as the
                   page's; workstream ⑬'s resident also sends the wide land's orders there: wide claim, wide village
-                  train / muster / march, expedition), --ai, --random-map, --coexist, --resume; not --two
+                  train / muster / march, expedition, and the single-tile claim of its own land — the tile of its
+                  next village's site first), --ai, --random-map, --coexist, --resume; not --two
   --no-mcp        with --external: do not start the read-only MCP server
   --no-coop-board do not attach workstream 01's co-op board (requests across nations; launcher option
                   --coop-board ws01-board-v1, on by default) and its ⑮ titles card. With the board, Village → Trade and defences (村 → 交易と防備) →
@@ -144,7 +154,7 @@ EOF
 }
 
 # ------------------------------------------------------------------ arguments
-AI=2 PEACEFUL=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED=''
+AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED=''
 case "${LANG:-}${LC_ALL:-}" in ja*|*ja_JP*) LANG_UI=ja ;; *) LANG_UI=en ;; esac
 
 need_val() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || { err "$1 には値が必要です" "$1 needs a value"; exit 2; }; }
@@ -162,6 +172,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ai) need_val "$@"; AI="$2"; AI_SET=1; shift 2 ;;
     --ai-peaceful) PEACEFUL=1; shift ;;
+    --ai-near) AI_NEAR=1; shift ;;
     --speed) need_val "$@"; SPEED="$2"; SPEED_SET=1; shift 2 ;;
     --demo) DEMO=1; shift ;;
     --wide) WIDE=1; shift ;;
@@ -288,6 +299,11 @@ if [ "$MCP" = 1 ] && [ ! -f "$MCP_BIN" ]; then
 fi
 if [ "$REBUILD" = 1 ] && [ "$NOBUILD" = 1 ]; then err "--rebuild と --no-build は同時に使えません" "--rebuild and --no-build cannot be combined"; exit 2; fi
 is_int "$AI" && [ "$AI" -le 4 ] || { err "--ai は 0〜4 です" "--ai must be 0-4"; exit 2; }
+# (fix-loop16, owner Q-LP16-2 (b): --ai-near is the wide world's — elsewhere every nation's keeps are already in reach)
+if [ "$AI_NEAR" = 1 ]; then
+  if [ "$WIDE" = 0 ] || [ "$AI" -lt 1 ]; then err "--ai-near は --wide と --ai 1〜4 と一緒に使います (例: scripts/play-local.sh --wide --ai 4 --ai-near)" "--ai-near works with --wide and --ai 1-4 (e.g. scripts/play-local.sh --wide --ai 4 --ai-near)"; exit 2; fi
+  if ! grep -q "'operator-near'" "$LAUNCHER" 2>/dev/null; then err "--ai-near: このチェックアウトのランチャーにはまだありません。" "--ai-near: the launcher on this checkout does not have it yet."; exit 5; fi
+fi
 is_int "$SPEED" && [ "$SPEED" -ge 10 ] && [ "$SPEED" -le 60 ] || { err "--speed は 10〜60 です" "--speed must be 10-60"; exit 2; }
 is_int "$MINUTES" && [ "$MINUTES" -ge 15 ] && [ "$MINUTES" -le 240 ] || { err "--minutes は 15〜240 です" "--minutes must be 15-240"; exit 2; }
 if [ -n "$FK_HOLD" ]; then is_int "$FK_HOLD" && [ "$FK_HOLD" -ge 1 ] && [ "$FK_HOLD" -le 100000 ] || { err "--flag-keeps-hold は 1〜100000 です" "--flag-keeps-hold must be 1-100000"; exit 2; }; fi
@@ -420,6 +436,7 @@ launcher_args() {  # the launcher command line (artifact hash filled in at start
     --artifact "$SO" --artifact-sha "$sha" --world-ttl-minutes "$MINUTES" --port "$PORT" --world-port "$WORLD_PORT"
   if [ "$AI" -gt 0 ]; then printf '%s\n' --operator-residents "$AI"; fi
   if [ "$AI" -gt 0 ] && [ "$WAR" = 1 ]; then printf '%s\n' --operator-war operator-war-v1; fi
+  if [ "$AI_NEAR" = 1 ]; then printf '%s\n' --operator-near operator-near-v1; fi
   if [ "$RANDOM_MAP" = 1 ]; then printf '%s\n' --fresh-map "$FRESH_MAP_WORD"; fi
   if [ "$TWO" = 1 ]; then printf '%s\n' --contest-pair "$PAIR_WORD"; fi
   if [ "$COEXIST" = 1 ]; then printf '%s\n' --coexist local-coexist-v1; fi
@@ -438,7 +455,8 @@ launcher_args() {  # the launcher command line (artifact hash filled in at start
 # (the read-only MCP server reads the first world slot's first external resident's public proxy: its own /h/* and /gw)
 MCP_HERALD="http://localhost:$EXT_BASE"
 mcp_env() {
-  printf '%s\n' WYLLS_MCP_TEST_AS=1 "WYLLS_MCP_PORT=$MCP_PORT" WYLLS_MCP_HOST=127.0.0.1 "WYLLS_MCP_HERALD=$MCP_HERALD" "WYLLS_MCP_RELAY=$MCP_HERALD/gw"
+  # (ws13-territory: the page origin lets get_territory_status make the page's own read-only account read on that relay)
+  printf '%s\n' WYLLS_MCP_TEST_AS=1 "WYLLS_MCP_PORT=$MCP_PORT" WYLLS_MCP_HOST=127.0.0.1 "WYLLS_MCP_HERALD=$MCP_HERALD" "WYLLS_MCP_RELAY=$MCP_HERALD/gw" "WYLLS_MCP_PAGE_ORIGIN=http://localhost:$PORT"
 }
 
 CO_SO_DIR="$ROOT/permutation-frontier/target/deploy-localnet-coexist-sbf"
@@ -758,8 +776,9 @@ for _ in $(seq 1 120); do
 done
 [ -n "$URL" ] || { err "ランチャーが 60 秒以内に応答しませんでした。ログ: $LOG" "the launcher did not answer within 60 s. Log: $LOG"; finish 8; }
 if [ "$MCP" = 1 ]; then
-  # (TEST-ONLY ③: the read-only local-play MCP server, loopback only, for the external residents; it only GETs the
-  #  world's public proxy, so it may start before a world exists and answers once the world is up)
+  # (TEST-ONLY ③: the read-only local-play MCP server, loopback only, for the external residents; it only reads the
+  #  world's public proxy — GETs, and for get_territory_status the page's read-only account read —, so it may start
+  #  before a world exists and answers once the world is up)
   MLOG="$DATA/mcp-$RUN_ID.log"
   MENV=(); while IFS= read -r a; do MENV+=("$a"); done < <(mcp_env)
   env "${MENV[@]}" node "$MCP_BIN" >"$MLOG" 2>&1 &
@@ -791,6 +810,8 @@ else
   if [ "$RESUME" = 1 ]; then say "   前回の世界を続けます (同じ村)。止めているあいだ、世界の時計は止まっていました。" "   Resuming the last world (the same village). Its clock stood still while it was stopped."; fi
 fi
 [ "$AI" -gt 0 ] && say "   AI 住民 $AI 人 (運営側のテスト住民) が同じ世界で動きます。" "   $AI operator AI resident(s) play in the same world."
+[ "$AI_NEAR" = 1 ] && say "   --ai-near: AI 住民のうち 1 人は、あなたの最初の村が建ってから、いちばん近いほかの国に入り、近くの辺境に村を出します (あなたのほうへ土地を広げます)。" \
+    "   --ai-near: one AI resident waits for your first village, then joins the nearest other nation and puts its village on the rim beside you (it claims land toward you)."
 [ "$AI" -gt 0 ] && [ "$WAR" = 1 ] && say "   AI の国は戦争中です: 届く他国の砦へ進軍し、包囲して奪います (1 ターンに 1 回の行動)。止めるには --ai-peaceful。" \
     "   The AI nations are at war: they march on reachable keeps of other nations, siege and capture them (one action per turn). --ai-peaceful turns it off."
 if [ "$EXTERNAL_SET" = 1 ]; then

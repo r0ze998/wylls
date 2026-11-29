@@ -9,9 +9,14 @@
 //!     [--rpc-min-gap-ms 150]  (rpc source: least time between two calls to --rpc; 0 = unpaced)
 //!     [--web DIR] [--relay 127.0.0.1:41033] [--test-key | --drand-info FILE]
 //!     [--checkpoint-slots 150] [--poll-ms 200] [--quotas JSON]
+//!     [--clock-ms N]  (how often the Clock (live slot) is read, beside the pulls; default = --poll-ms)
+//!     [--pull-max 50]  (rpc source: the most transactions one pull fetches; the rest follow in
+//!      the next pulls, each chunk archived, folded and published on its own)
 //!     [--wide-index PATH]  (feature wide-index-read-experimental, read-only)
 //!     [--public-host NAME[,NAME…]]  (B13: the names the TLS proxy serves;
 //!      every request's Host, and a WS Origin, must name loopback or one of them)
+//!     [--chat-dir DIR [--chat-admin-token-file FILE]]  (nation chat `/h/chat/*`, src/chat.rs; off
+//!      without it. DIR holds the messages and reports and is never served; FILE the operator's token)
 //! --source read-only requires a matching herald.ckpt and --wide-index; no RPC/ingest/write.
 //! frontier-herald --fixture conquest --data DIR --listen 127.0.0.1:PORT [--web DIR]
 //! ```
@@ -44,6 +49,28 @@ fn hosts(a: &HashMap<String, String>) -> Result<herald_fold::server::HostPolicy,
         .map(|v| v.split(',').collect())
         .unwrap_or_default();
     herald_fold::server::HostPolicy::with_public(&names)
+}
+
+/// `--chat-dir DIR [--chat-admin-token-file FILE]` → the nation chat, or none (src/chat.rs).
+fn chat_of(a: &HashMap<String, String>) -> Result<Option<Arc<herald_fold::chat::Chat>>, String> {
+    let Some(dir) = a.get("chat-dir") else {
+        if a.contains_key("chat-admin-token-file") {
+            return Err("--chat-admin-token-file needs --chat-dir".into());
+        }
+        return Ok(None);
+    };
+    let token = match a.get("chat-admin-token-file") {
+        Some(p) => Some(
+            std::fs::read_to_string(p)
+                .map_err(|e| format!("--chat-admin-token-file {p}: {e}"))?
+                .trim()
+                .to_string(),
+        ),
+        None => None,
+    };
+    let c = herald_fold::chat::Chat::open(PathBuf::from(dir), token)?;
+    eprintln!("frontier-herald: nation chat on (/h/chat/*), store {dir}");
+    Ok(Some(Arc::new(c)))
 }
 
 fn args() -> Result<HashMap<String, String>, String> {
@@ -238,6 +265,16 @@ async fn main_inner() -> Result<(), String> {
             .map(|v| v.parse().unwrap_or(200))
             .unwrap_or(200),
     );
+    // herald-pull-chunk: the Clock on its own timer (default: as often as an idle poll, as before).
+    let clock_every = match a.get("clock-ms") {
+        Some(v) => Duration::from_millis(
+            v.parse::<u64>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or("--clock-ms: a number > 0")?,
+        ),
+        None => poll,
+    };
     // Opt-in local-play bootstrap: checked before the data directory is
     // created or any archive opened (a new/empty directory, the localnet
     // source, a loopback RPC, the runner's own program/season/RPC).
@@ -315,6 +352,17 @@ async fn main_inner() -> Result<(), String> {
         host_policy.names().join(", ")
     );
     app.hosts = host_policy;
+    app.chat = chat_of(&a)?;
+    if let Some(c) = app.chat.clone() {
+        // (messages and reports are dropped 7 days after they were posted, also while nobody asks)
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(600));
+            loop {
+                t.tick().await;
+                c.prune_and_save();
+            }
+        });
+    }
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| format!("{listen}: {e}"))?;
@@ -358,13 +406,13 @@ async fn main_inner() -> Result<(), String> {
                 }
             }
             let clock = RpcPort::localnet(rpc.clone(), program);
-            runner::run(ing, feed, Some(clock), poll, stop).await
+            runner::run_with(ing, feed, Some(clock), poll, clock_every, stop).await
         }
         "rpc" => {
             // G1/G3 checks (findex `RpcPoll::coverage`): without them the
             // archived range is reported unverifiable, not complete.
             // One pacer for every call to `--rpc` (the public devnet RPC is
-            // rate-limited per IP; HTTP 429/503 backs all off): 150 ms
+            // rate-limited per IP; a 429 backs off its method, a 503 all): 150 ms
             // unless `--rpc-min-gap-ms` says otherwise (0: unpaced).
             let gap: u64 = match a.get("rpc-min-gap-ms") {
                 Some(v) => v.parse().map_err(|_| "--rpc-min-gap-ms: a number")?,
@@ -380,7 +428,16 @@ async fn main_inner() -> Result<(), String> {
                     None => c,
                 }
             };
-            let mut rpc_poll = RpcPoll::new(rpc.clone(), program);
+            // herald-pull-chunk: one pull fetches at most this many transactions (default 50).
+            let pull_max: usize = match a.get("pull-max") {
+                Some(v) => v
+                    .parse()
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .ok_or("--pull-max: a number > 0")?,
+                None => DEFAULT_PULL_MAX,
+            };
+            let mut rpc_poll = RpcPoll::new(rpc.clone(), program).with_max_batch(pull_max);
             rpc_poll.rpc = paced(&rpc);
             if let Some(o) = a.get("origin") {
                 rpc_poll = rpc_poll.with_origin(
@@ -405,13 +462,17 @@ async fn main_inner() -> Result<(), String> {
             src.rpc = paced(&rpc);
             let mut port = RpcPort::new(rpc.clone(), program);
             port.rpc = paced(&rpc);
-            runner::run(ing, src, Some(port), poll, stop).await
+            runner::run_with(ing, src, Some(port), poll, clock_every, stop).await
         }
         s => Err(format!("--source {s}: localnet or rpc")),
     };
     srv.abort();
     res
 }
+
+/// `--pull-max` default (herald-pull-chunk): ≈ 1–3 min of devnet's shared
+/// getTransaction budget per chunk.
+const DEFAULT_PULL_MAX: usize = 50;
 
 #[tokio::main]
 async fn main() {

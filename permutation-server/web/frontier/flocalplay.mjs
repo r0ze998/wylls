@@ -29,6 +29,7 @@ import { confirmWorldEnd, worldEndOf } from './flocalplay-instance.mjs';
 import { openKeyStore, walletScope, openSealedBook, forgetLocalPlayKeys, PERSIST_PAGE_WORD } from './flocalplay-keystore.mjs';
 import { useLocalMarchStorage } from './flocalplay-march.mjs';
 import { onLocalLane, selectLocalLane, lanePair, laneOfVersion, COEXIST_LANE, COEXIST_LANE_WORD } from './flocalplay-lane.mjs';
+import { demoFortView, setDemoFort, startDemoFortAsks } from './fdemofort.mjs';
 
 /** The dedicated localnet program of the `localnet-expedition-sbf` build ([0x45; 32]). */
 export const LOCAL_PLAY_PROGRAM = '5fQPsn8hoaVddFG26cWQ5QFdqxWtUPNaZ9zH2E6LYzFn';
@@ -93,6 +94,15 @@ export function launcherWideLand(w) {
   const num = v => typeof v === 'string' && /^-?(0|[1-9][0-9]{0,17})$/.test(v);
   if (!w.targets.every(t => t && typeof t === 'object' && num(t.p) && num(t.q))) return null;
   return Object.freeze({ scale: w.scale, targets: Object.freeze(w.targets.map(t => Object.freeze({ p: t.p, q: t.q }))) });
+}
+/**
+ * (fix-loop16, owner 2026-11-25 12:04 Q-LP16-4 (a)) The start answer's `aiNations` → the nations (0-5, each once) that
+ * have an operator AI resident, for the nation picker's "AI present" mark; null when absent or malformed (then no mark:
+ * display only, never a refusal). Nation numbers only — which resident is an AI is not said to the page.
+ */
+export function launcherAiNations(v) {
+  if (!Array.isArray(v) || v.length > 6 || !v.every(n => Number.isInteger(n) && n >= 0 && n <= 5) || new Set(v).size !== v.length) return null;
+  return Object.freeze([...v]);
 }
 /** The start answer's `captureDemo` → its synthetic clock scale (a whole number 10..60), or null. */
 export function launcherCaptureDemo(v) {
@@ -342,7 +352,7 @@ export function openLocalPlayGate({ cfg, loc = globalThis.location, doc = global
   let keyStore = null;
   // (a launcher that prepares its worlds fast needs longer for a start: the wait is 150 s there, 70 s otherwise)
   const marchTrial = localMarchTrialPage(cfg, loc), demoPage = localCaptureDemoPage(cfg, loc);
-  let claimedDemo = null, claimedWide = null;
+  let claimedDemo = null, claimedWide = null, claimedAi = null, claimedAiNear = false;
   const coexistPage = localCoexistLane(cfg, loc);
   const accelerated = localPreparationAccelerated(cfg, loc), natural = localNaturalWorld(cfg, loc), longest = natural ? NATURAL_START_MS : accelerated ? 150000 : 70000;
   let pendingLaunch = null;
@@ -401,6 +411,8 @@ export function openLocalPlayGate({ cfg, loc = globalThis.location, doc = global
             // (TEST-ONLY wide play: the wide world's own statement, carried to the identity as `wideLand`)
             claimedWide = launcherWideLand(body?.wideLand);
             if (body?.wideLand !== undefined && claimedWide === null) return { ok: false, code: 'LauncherWorldMismatch' };
+            // (fix-loop16, Q-LP16-4: the nations with an AI resident, for the picker's mark; `aiNear`: play-local --ai-near)
+            claimedAi = launcherAiNations(body?.aiNations); claimedAiNear = claimedAi !== null && body?.aiNear === true;
             // (TEST-ONLY persisted worlds: the page's `persist=local` and the answer's `persisted` agree)
             const kept = launcherPersisted(body?.persisted);
             if ((kept !== null) !== persisted || (body?.persisted !== undefined && kept === null)) return { ok: false, code: 'LauncherWorldMismatch' };
@@ -443,7 +455,8 @@ export function openLocalPlayGate({ cfg, loc = globalThis.location, doc = global
     const playedWide = launcher && claimedWide !== null ? Object.freeze({ ...playedDemo, wideLand: claimedWide }) : playedDemo;
     // (fix-loop6, LP6-12: the TEST-ONLY contest pair's role rides on the identity: the controller gives the pair one order
     //  of first-village places, so two people of one nation start in the same province — controller homeSeed)
-    const playedAs = launcher && state.pairRole ? Object.freeze({ ...playedWide, pair: state.pairRole }) : playedWide;
+    const playedAi = launcher && claimedAi !== null ? Object.freeze({ ...playedWide, aiNations: claimedAi, ...(claimedAiNear ? { aiNear: true } : {}) }) : playedWide;
+    const playedAs = launcher && state.pairRole ? Object.freeze({ ...playedAi, pair: state.pairRole }) : playedAi;
     // (TEST-ONLY persisted world: the march book (the sealed marches' reveal halves) is kept encrypted for this wallet,
     //  loaded before the game boots, and the game's march sender uses it instead of a memory-only one)
     if (persisted && keyStore) {
@@ -459,6 +472,10 @@ export function openLocalPlayGate({ cfg, loc = globalThis.location, doc = global
       const asked = handle.address, at = base;
       confirmWorldEnd({ expiry: claimedEnd, origin: at, wallet: asked, request, notice: session, now, still: () => !handle.destroyed && handle.address === asked && state.herald === at }).catch(() => {});
     }
+    // (fix-lp29-fog-fort, owner r0ze 2026-11-28 09:05, Q-LP29-1 (b): a TEST-ONLY capture demo world only — the fort the demo
+    //  prepared, so the guide and the keep list may name it under the fog (fdemofort.mjs). Asked a bounded number of
+    //  times, spaced, until the demo has chosen it (some minutes after the first village); never on any other page)
+    if (launcher && claimedDemo !== null) { const asked = handle.address; startDemoFortAsks({ ask: () => checkDemoFort(asked, { herald: base, expiry: claimedEnd }), set: setDemoFort }); }
     const cfgOut = { ...cfg, herald: base, relay: `${base}/gw`, devWallet: false, localPlay: playedAs };
     // (B5: a launcher world's page may ask whether its world still runs — `localPlayWorldCheck(cfg)`, by this very object)
     if (launcher) worldChecks.set(cfgOut, checkWorld);
@@ -535,6 +552,16 @@ export function openLocalPlayGate({ cfg, loc = globalThis.location, doc = global
     const result = await askLauncher('/local-play/pair', { wallet }, 'LauncherPairFailed');
     if (!handle || handle.destroyed || handle.address !== wallet || state.herald !== scope.herald) return null;
     return result.ok ? pairGuideView(result.body, state.pairRole, scope, now()) : { state: 'unavailable' };
+  };
+  // TEST-ONLY capture demo: the fort the demo prepared (fix-lp29-fog-fort), checked again on this page (`demoFortView`: mode,
+  // the world this page verified at its start, every number); `{state: 'stop'}` once the page is another wallet, lost its
+  // key, or the launcher says this world is gone or no demo. Nothing is signed or sent.
+  const checkDemoFort = async (wallet, scope) => {
+    if (!launcher || !handle || handle.destroyed || handle.address !== wallet || state.herald !== scope?.herald) return { state: 'stop' };
+    const result = await askLauncher('/local-play/demo-fort', { wallet }, 'LauncherDemoFortFailed');
+    if (!handle || handle.destroyed || handle.address !== wallet || state.herald !== scope.herald) return { state: 'stop' };
+    if (!result.ok && (result.launcher === 'WorldNotFound' || result.launcher === 'NotADemo')) return { state: 'stop' };
+    return result.ok ? demoFortView(result.body, scope, now()) : { state: 'unavailable' };
   };
   // The worlds the launcher runs now, on the player's own press of the panel's key (never before a press): so a world
   // left by an earlier page can be ended, and a new one started, without first meeting the limit.
@@ -653,13 +680,14 @@ function mountPanel(doc, { onConnect, onEnd = () => {}, onList = () => {}, onFor
   });
   // Every fixed text of the panel, in the language shown now.
   const label = () => {
-    title.textContent = launcher ? L`新しい世界で遊ぶ` : L`ローカルプレイの準備`;
+    // (fix-loop16, LP16-8: a kept world's start page said "Play in a new world … prepares a new world" over a button that resumes)
+    title.textContent = launcher && persisted ? L`この端末の世界で遊ぶ` : launcher ? L`新しい世界で遊ぶ` : L`ローカルプレイの準備`;
     if (!launcher) note.textContent = L`この端末だけの試験用ウォレットです。鍵はこのページのメモリにだけあり、保存されません。ページを閉じる・読み込み直すと失われます。`;
-    const said = [L`この端末だけの試験用の世界です。開始ボタンで新しい世界を用意します。`,
+    const said = [persisted ? L`この端末だけの試験用の世界です。開始ボタンは、保存された世界があれば続きから、なければ新しい世界を用意します。` : L`この端末だけの試験用の世界です。開始ボタンで新しい世界を用意します。`,
       persisted ? L`試験用（本番用ではありません）：この世界の鍵は、取り出せない形でこのブラウザに保存されます。再読み込みしても、同じ世界の同じ村に戻れます。`
         : L`鍵は保存されないため、再読み込み・ページを閉じると今の世界は続けられません。開き直したら、新しい世界から始めてください。`,
       // (loop-play4 B-12: a capture demo's page says its faster clock; any world's own length is on its clock once started)
-      demoPage ? L`この試験世界は時計を早めて動きます（通常の1ターン10分が、実時間では数十秒です）。開始後は、画面の時計が実際の長さを示します。進軍やその結果の受け取りは、ターンの進行を待ちます。`
+      demoPage ? L`この試験世界は時計を早めて動きます（通常の1ターン10分が、実時間では数秒〜数十秒です。×60 なら約 10 秒）。開始後は、画面の時計が実際の長さを示します。進軍やその結果の受け取りは、ターンの進行を待ちます。`
         : L`通常速度では1ターン10分です（時計を早めた試験世界では、開始後の画面の時計が実際の長さを示します）。世界の開始後も、進軍やその結果の受け取りにはターンの進行を待ちます。`,
       persisted ? L`世界は同時に2つまでです。開始サービスで決めた時間がたつと世界は止まりますが、進行は保存され、同じブラウザで開始を押すと続きから再開します。`
         : L`世界は同時に2つまでです。どの世界も、開始サービスで決めた時間（開始後に終了時刻を表示します）がたつと自動的に終わり、その進行は保存されません。上限のときは、終了する世界を自分で選びます（勝手には止めません）。`,

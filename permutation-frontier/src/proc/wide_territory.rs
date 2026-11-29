@@ -5,7 +5,7 @@
 //! | op | handler | who | what |
 //! |---|---|---|---|
 //! | 0xDA op 7 WideClaimTile | [`claim_tile_as`] | the player (wallet or NFT resident) | settles the claimer's upkeep from the first home (refused while unpaid), judges the claim (one unowned non-keep tile of an opened wide province of a territory world, within reach of the home, a nation-land province or the claimer's own land, one per turn), burns the ore from the first home, records the tile and its distance to the claimer's nearest village |
-//! | 0xDC op 12 WideTerritorySettle | [`settle`] | anyone | settles upkeep from the first home: paid (the food taken) or unpaid since this bell (nothing taken) |
+//! | 0xDC op 12 WideTerritorySettle | [`settle`] | anyone | settles upkeep from the first home: paid (the food taken) or unpaid since this bell (what the home holds taken, at most the owed amount: Q-LP17-1 (b), r0ze 2026-11-25 21:22) |
 //! | 0xDC op 13 WideTerritoryDecay | [`decay`] | anyone | after 24 unpaid turns, one tile of the farthest distance returns to unowned, one per turn; the summary settled this second |
 //! | 0xDC op 14 WideTerritoryConquer | [`conquer`] | anyone | after a keep capture (the province's recorded captor, at the keep's current generation, the keep held by the captor's nation), every tile of one non-teammate owner moves to the captor; both summaries settled this second |
 //!
@@ -13,8 +13,8 @@
 //! runs before the first byte write. The first home's stores change by the
 //! deployed holding kernel (`pay`) and are logged with the deployed
 //! `HARVEST` record and stores digest, as WideClaimSite's settler cost is.
-//! No PS2/PSW1 record of a territory change is allocated yet (gap: the
-//! verifier does not replay these ops; report territory-impl).
+//! No PS2/PSW1 record of a territory change is allocated yet (the
+//! verifier re-runs these ops: VWL part 6, vwl_wide_territory.rs).
 
 use super::{player_start_as, province_at, reach_witness_distance, settle_season, world_of, Shape};
 use crate::addr;
@@ -687,3 +687,8 @@ pub(super) fn require_own_site(
     }
     Ok(())
 }
+
+/// (test-gaps-territory) `settle_into` over the shared Q-LP17-1 (b) upkeep vectors.
+#[cfg(test)]
+#[path = "wide_territory_upkeep_b_tests.rs"]
+mod upkeep_b_tests;

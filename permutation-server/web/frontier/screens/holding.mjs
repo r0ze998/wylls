@@ -13,13 +13,13 @@
 // lags (NotResident).
 import { s1On } from '../fs1.mjs';
 import { localLane, COEXIST_LANE } from '../flocalplay-lane.mjs';
-import { renderS1Village } from './s1.mjs';
+import { renderS1Village, caravansOff } from './s1.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { html, raw } from '../../util.mjs';
 import { icon, RESOURCE_ICON } from '../hud/icons.mjs';
 import { L, Lh, fmtNum } from '../../lang.mjs';
 import { RESOURCES, RESOURCE_ORDER, UNITS, TIERS, BUILDINGS, HOLDING_STATES, errorText, factionName } from '../fi18n.mjs';
-import { storesAt, holdingFacts, BUILD_ITEMS, buildItemOf, UNIT_ORDER, SETTLER, actionBlocks, ticketTimes, queueBuildingItem, trainingQuote, baseProduction, garrisonRoom } from '../fland.mjs';
+import { storesAt, storeExactAt, holdingFacts, BUILD_ITEMS, buildItemOf, UNIT_ORDER, SETTLER, actionBlocks, ticketTimes, queueBuildingItem, trainingQuote, baseProduction, garrisonRoom } from '../fland.mjs';
 import { settled, buildOffers, promotionOffer, queueNow, queueSlots, trainCost, shortOf, ITEM_TIER_UP } from '../hud/rulebook.mjs';
 import { costChips, costWords, shortWords, took, unitGood, whyText } from '../hud/orderparts.mjs';
 import { holdingName } from '../people/ui.mjs';
@@ -27,18 +27,24 @@ import { miniCardUrl, MINI_KINDS } from '../people/minis.mjs';
 import { span, NEAR_FULL_SECS } from '../hud/hud.mjs';
 import { termButton } from '../hud/glossary.mjs';
 import { row, dueHtml } from './shell.mjs';
+import { villageConfirm } from '../hud/provisional.mjs';
 import { countdown } from '../clock.mjs';
+import { realTail, termsRate } from '../seasonterms.mjs';
 import { cardHead, label, fold, chip, stamp } from './parts.mjs';
 import { renderVillageOrders } from './villageorders.mjs';
 import { hostsIn } from '../fland.mjs';
-import { TERRITORY_V1 } from '../flocalplay-territory.mjs';
+import { TERRITORY_V1, ownLandView, tileStillMine } from '../flocalplay-territory.mjs';
 import { solText } from '../fdevnet-outpost.mjs';
 import { unreadHostPlaces } from './host.mjs';
 import { villageDrawn, provinceCoords } from '../hud/place.mjs';
 import * as wideHolding from './wideholding.mjs';
 import { claimTargets, settlerCost, mergeOpened, nationLandsOfCells } from '../flocalplay-wide.mjs';
+import { expeditionHoldsOf } from '../flocalplay-expedition.mjs';
 import { wideSlots } from '../fwide.mjs';
 import { outpostCard } from './outpostcard.mjs';
+import { sampleClaimModel, sampleClaimCard } from './sampleclaim.mjs';
+import { landUpkeepMilli, withLand, signedNet, landPart, landPayer } from '../landfood.mjs';
+import { projectHorizon, otherVillageNote, horizonLead, horizonStatusLines, alignLandClock, holdHorizon } from '../landhorizon.mjs';
 
 /**
  * (TEST-ONLY wide play, LOCAL play only: owner t379u 「広い版がんばれ」) The village screen's wide-land card in a local
@@ -47,6 +53,35 @@ import { outpostCard } from './outpostcard.mjs';
  * that files the WIDE CLAIM (0xD9 WideClaimSite, flocalplay-wide.mjs) on its next untried site. The world's runner
  * settles the claim. Nothing for any other world, a village that is not the first home, or one out of reach.
  */
+/**
+ * (fix-loop16, Q-LP16-1 (b)) The provinces whose rows the wide claim card never drops: Map "p,q" → 'tiles' (this player
+ * owns a tile there: the page's own memory of the tile claims that landed in this visit, `FS.ui.ownTiles`, keys
+ * "p,q,tile", while the territory read has not shown it let go since: tileStillMine), 'siege' (a host of this player is taking that province's keep: a kept expedition's followed hold that
+ * is not lost — flocalplay-expedition.mjs expeditionHoldsOf — or the wide village's host marching on or holding it —
+ * `FS.ui.wideHostSay`) or 'keep' (that hold ended with the keep taken). 'siege' / 'keep' win over 'tiles'. Display only: nothing is read from the chain here.
+ */
+export function claimPins(FS) {
+  const pins = new Map();
+  // (verify-pr247: a remembered tile the territory read shows let go since pins nothing — live, a province whose only
+  //  tile was released for unpaid upkeep still said 「あなたのマスがある州」; the same rule as the card and the presses,
+  //  flocalplay-territory.mjs tileStillMine)
+  const tnow = typeof FS?.territoryTilesNow === 'function' ? FS.territoryTilesNow() : null;
+  for (const k of Object.keys(FS?.ui?.ownTiles ?? {})) { const m = /^(-?\d+),(-?\d+),(\d+)$/.exec(k); if (m && tileStillMine(FS.ui.ownTiles, m[1], m[2], m[3], tnow)) pins.set(`${m[1]},${m[2]}`, 'tiles'); }
+  // ('keep': the hold ended with the keep taken — the row says 「奪った」, not 「奪っている」)
+  const siege = (to, taken = false) => { if (to && to.p !== undefined && to.q !== undefined) pins.set(`${String(to.p)},${String(to.q)}`, taken ? 'keep' : 'siege'); };
+  for (const h of expeditionHoldsOf(FS ?? {}).values()) if (h?.to && h.outcome !== 'lost' && !Number.isInteger(h.keepLostAt)) siege(h.to, h.outcome === 'taken');
+  const say = FS?.ui?.wideHostSay ?? null;
+  if (say?.hold?.to && say.hold.outcome !== 'lost') siege(say.hold.to, say.hold.outcome === 'taken');
+  if (say?.march?.to && say.march.phase !== 'gone') siege(say.march.to);
+  if (say?.kind === 'decision' && say.name === 'WideDepart' && say.to) siege(say.to);
+  return pins;
+}
+/** `list` (in its order) cut to `cap` rows, the pinned ones never cut: each kept row carries `pin` ('tiles' | 'siege' | null). */
+export function pinnedRows(list, cap, pins) {
+  const pinOf = t => pins?.get?.(`${String(t.p)},${String(t.q)}`) ?? null;
+  let room = Math.max(0, cap - list.filter(pinOf).length);
+  return list.filter(t => pinOf(t) || room-- > 0).map(t => ({ ...t, pin: pinOf(t) }));
+}
 export function wideClaimModel(FS, m) {
   // (DEVNET PLAY, devnet gap P1: a wide devnet season's opened wide provinces, controller FS.devnetWideLand)
   const wide = FS?.localPlay?.wideLand ?? FS?.devnetWideLand ?? null;
@@ -57,7 +92,7 @@ export function wideClaimModel(FS, m) {
   //  counts toward the three villages, and its province is never offered again)
   const mine = wideSlots(FS);
   const held = new Set(mine.filter(e => e.holding).map(e => `${String(e.holding.p)},${String(e.holding.q)}`));
-  // (expansion-gameplay-1, reach from the nation's land — local wide worlds only, the devnet program takes no witness:
+  // (expansion-gameplay-1, reach from the nation's land — local wide worlds and devnet territory worlds (below); the devnet wide program 67a33c92 takes no witness:
   //  the opened wide land as the herald records it now (it grows where nations go), and the nation's land in it —
   //  a village of the nation, or a keep it won —, from which a claim may also reach OUTPOST_RANGE provinces)
   const local = !!FS?.localPlay?.wideLand;
@@ -68,7 +103,12 @@ export function wideClaimModel(FS, m) {
   const opened = rich ? mergeOpened(wide.targets, cells) : wide.targets;
   const lands = rich ? nationLandsOfCells(cells, FS.citizen?.faction) : [];
   const all = claimTargets({ p: h.p, q: h.q }, opened, lands).filter(t => !held.has(`${String(t.p)},${String(t.q)}`));
-  const targets = [...all.filter(t => !t.reach).slice(0, 4), ...all.filter(t => t.reach).slice(0, 6)];
+  // (fix-loop16, owner 2026-11-25 12:04 Q-LP16-1 (b): the card keeps its short list — 4 provinces near the first home, 6
+  //  through the nation's land — but a province where this player owns a tile, or whose keep a host of this player is
+  //  taking, ALWAYS keeps its row: as the land opened, nearer provinces pushed those rows off the card (loop-play16
+  //  LP16-1) while the rule still took their claims. A pinned row counts toward the 4 / 6; more pinned than that all stay)
+  const pins = claimPins(FS);
+  const targets = [...pinnedRows(all.filter(t => !t.reach), 4, pins), ...pinnedRows(all.filter(t => t.reach), 6, pins)];
   const owned = (Array.isArray(FS.holdings) ? FS.holdings.length : 1) + mine.length;
   // (loop-play11 / D-verify-pr177-1: the program charges `settler_cost(holdings_n)` with holdings_n = the villages
   //  held BEFORE the claim — frontier proc wide.rs reads C::HOLDINGS_N — so a second village costs 800/800/400/200,
@@ -91,9 +131,46 @@ export function wideClaimModel(FS, m) {
   //  LOCAL wide worlds only: the devnet page's wallet-paid tile claim (#221) has not been played with these rows)
   const own = territory && local ? claimTargets({ p: h.p, q: h.q }, opened, lands).filter(t => held.has(`${String(t.p)},${String(t.q)}`) && terrOf(t)).map(t => ({ ...t, site: 0, territory: true, own: true })) : [];
   if (!targets.length && !own.length) return null;
-  return { targets: targets.map(t => ({ ...t, site: tried[`${t.p},${t.q}`] ?? 0, territory: !!terrOf(t) })), own, need, short, full: owned >= 3, slot: Math.min(3, owned + 1), previous,
-    territory, tileShort: ore < TERRITORY_V1.cost.base, devnet: !local && !!FS?.devnetTerritory, preview: !local && FS?.devnetTerritory && FS.tilePreview?.step === 'preview' ? FS.tilePreview : null };
+  // (territory-card, owner 2026-11-25 Q-PDT-1 (a), display only: the viewer's OWN land as its territory summary says —
+  //  controller refreshOwnLand, `FS.ownLand` of this world and Citizen —: tiles, the next tile's ore, upkeep per hour,
+  //  and while upkeep is unpaid the turns left before tiles are let go. Unread yet: no line, the old card)
+  const land = territory && FS.ownLand && Object.hasOwn(FS.ownLand, 'player') ? ownLandView(FS.ownLand.player, FS.nowBell ?? 0) : null;
+  // (fix-loop18, LP18-4: a province with no tile left to claim kept an open "Claim a tile"; the press was answered
+  //  「この州に取れるマスは残っていません。」. The row's button is shut, with those words, once the PAGE knows the province is
+  //  full: every tile that is not a village site or the keep's has an owner in what the map's territory read keeps —
+  //  the viewer's own tiles always, another player's only in sight (app.mjs FS.territoryTilesNow; nothing the fog hides
+  //  is used: a tile whose owner the page may not know counts as free) — or is one this page claimed in this visit
+  //  and the read has not shown let go since (flocalplay-territory.mjs tileStillMine).
+  //  A race (the last tile taken since the read) is still answered by the press: controller.mjs 'territory-tile')
+  const tnow = territory && typeof FS.territoryTilesNow === 'function' ? FS.territoryTilesNow() : null;
+  const noFree = t => provinceFull(terrOf(t), tnow?.owners?.get?.(`${t.p},${t.q}`) ?? null, i => tileStillMine(FS.ui?.ownTiles, t.p, t.q, i, tnow));
+  // (fix-loop18, LP18-8: the first village's food no longer grows — the net rate the stores show is 0 or below — while
+  //  upkeep is still paid from the store: one line says another tile cannot be paid from what the village makes. The
+  //  button stays — the rule takes the claim —; unpaid upkeep has its own lines above)
+  const foodRow = land && !land.unpaid && land.tiles > 0 && Array.isArray(h.stores) ? withLand(storesAt(h, FS.chain?.now?.() ?? 0, RESOURCE_ORDER).find(x => x.resource === 'Food') ?? null, landUpkeepMilli(FS, h)) : null;
+  const foodStalled = foodRow && foodRow.landPerHour > 0 && foodRow.perHour <= 0 ? { perHour: foodRow.perHour } : null;
+  // (the button is off below the NEXT tile's price too — it opened at 10 ore whatever the price, and the claim was then refused)
+  // (owner-answers-ui, owner 2026-11-26 10:52 item 10: "Claim a tile" is off while land upkeep is unpaid, with its reason
+  //  line — the warning above already says no new tile can be claimed; display only, the rule is unchanged)
+  const tilePrice = land ? land.nextOre : TERRITORY_V1.cost.base;
+  // (fix-loop27, LP27 N-3: one reason line, the price that applies — below 10 ore with a dearer next tile it named 10
+  //  under "next tile: 18 ore"; now the next tile's price whenever it is above the base 10)
+  return { targets: targets.map(t => ({ ...t, site: tried[`${t.p},${t.q}`] ?? 0, territory: !!terrOf(t), noFree: noFree(t) })), own: own.map(t => ({ ...t, noFree: noFree(t) })), need, short, full: owned >= 3, slot: Math.min(3, owned + 1), previous, foodStalled,
+    territory, tileShort: ore < TERRITORY_V1.cost.base && tilePrice <= TERRITORY_V1.cost.base, land, tilePrice, tilePriceShort: ore < tilePrice && tilePrice > TERRITORY_V1.cost.base, tileOff: ore < tilePrice || !!land?.unpaid, devnet: !local && !!FS?.devnetTerritory, preview: !local && FS?.devnetTerritory && FS.tilePreview?.step === 'preview' ? FS.tilePreview : null };
 }
+/**
+ * (fix-loop18, LP18-4) Whether a territory province is known to have no tile left for "Claim a tile": `terr` its
+ * `{siteTiles, keepTile}` (wideland.mjs territoryOfCapture), `owners` the 61 owners the page keeps of it (a tag, or null
+ * for a free tile AND for one whose owner the page may not know), `mine(i)` a tile this page claimed. Unknown: false.
+ */
+export function provinceFull(terr, owners, mine = () => false) {
+  if (!terr || !Array.isArray(terr.siteTiles) || !Array.isArray(owners) || owners.length !== 61) return false;
+  const skip = new Set([...terr.siteTiles, terr.keepTile]);
+  for (let i = 0; i < 61; i++) if (!skip.has(i) && owners[i] === null && !mine(i)) return false;
+  return true;
+}
+/** (fix-loop18, LP18-4) The row's words beside a shut "Claim a tile" of a full province. */
+export const noFreeNote = t => (t.noFree ? html` <span class="blocked" data-nofree="1">${L`この州に取れるマスは残っていません。`}</span>` : '');
 /** (devnet-territory-dev) The tile claim's cost preview on a devnet territory world (fdevnet-territory.mjs): ore from the
  * first home's store, SOL from the wallet (the records the claim creates + the fee); the next press signs and sends. */
 function tilePreviewBlock(pv, busy) {
@@ -102,31 +179,132 @@ function tilePreviewBlock(pv, busy) {
   const data = Object.entries(pv.press?.data ?? {}).map(([k, v]) => ` data-${k}="${String(v).replace(/[^0-9a-z-]/gi, '')}"`).join('');
   const act = pv.press?.act === 'wide-claim' ? 'wide-claim' : 'territory-tile';
   return html`<div class="preview" id="hp-tile-preview" role="group" aria-labelledby="hp-tile-preview-h">
-    <p id="hp-tile-preview-h"><strong>${L`州（${pv.target.p}, ${pv.target.q}）のマス ${pv.tile} を取る費用`}</strong></p>
+    <p id="hp-tile-preview-h"><strong>${L`州 ${pv.target.p},${pv.target.q} のマス ${pv.tile} を取る費用`}</strong></p>
     <p>${L`鉱石 ${fmtNum(c.ore)}（本拠地の蔵から）`} · ${L`${solText(c.total)} SOL（ウォレットから）`}</p>
     <p class="muted">${parts.join(' · ')}</p>
     <p class="muted">${L`取ったあとの維持費は本拠地の食料から自動で払われます。払えないと新しいマスは取れず、24ターン後から遠いマスが1ターンに1つずつ手放されます。`}</p>
     <button type="button" class="btn small" data-act="${act}"${raw(data)} ${raw(busy ? 'disabled' : '')}>${L`署名して取る`}</button>
     <button type="button" class="btn small ghost" data-act="territory-tile-cancel">${L`やめる`}</button></div>`;
 }
+/** (territory-card) Upkeep in food per hour from milli-food per hour: up to three decimals (TERRITORY_V1.upkeep is in milli-food). */
+export const upkeepText = milli => fmtNum(milli / 1000, { maximumFractionDigits: 3 });
+/**
+ * (territory-card, owner Q-PDT-1 (a)) The card's lines about the viewer's own land: tiles owned, the next tile's price
+ * (whole ore), upkeep per hour (food from the first village), and while upkeep is unpaid a warning with the turns left
+ * until tiles are let go.
+ */
+export function ownLandBlock(land) {
+  if (!land) return '';
+  return html`<p id="hp-own-land"><strong>${L`あなたの土地`}</strong>: ${L`持っているマス ${fmtNum(land.tiles)}`} · ${L`次の1マス: 鉱石 ${fmtNum(land.nextOre)}`} · ${L`土地の維持費: 食料 ${upkeepText(land.upkeepMilliPerHour)}/時`}</p>
+    ${land.unpaid ? html`<p id="hp-own-land-unpaid" role="status"><span class="blocked">${land.letting
+      ? L`土地の維持費（本拠地の食料）が払えていません。遠いマスから1ターンに1つずつ手放されています。本拠地の毎ターンの食料が土地の維持費に足りるようになると止まります。`
+      : land.tiles > 0 ? L`土地の維持費（本拠地の食料）が払えていません。新しいマスは取れません。あと ${fmtNum(land.turnsLeft)} ターン払えないままだと、遠いマスから1ターンに1つずつ手放されます。`
+        : L`土地の維持費（本拠地の食料）が払えていません。新しいマスは取れません。本拠地に食料が戻ると、また取れます。`}</span></p>` : ''}`;
+}
+/** (en-ui-audit-2, a11y) A "Claim a tile" button names the card's lines that say why it is off or refused (ore short of
+ * 10 / of the next tile's price, land upkeep unpaid), so a screen reader hears the reason with the button. */
+
+/**
+ * (land-logistics-horizon, display only) How far the first village's food
+ * supports the land, from settle_upkeep (b). Rendered after ownLandBlock so
+ * the existing land lines stay byte-for-byte.
+ */
+export function villageCensus(FS, payer, now) {
+  const seen = new Map();
+  const add = h => {
+    if (!h) return;
+    const k = `${h.p},${h.q},${h.site ?? 0}`;
+    if (!seen.has(k)) seen.set(k, h);
+  };
+  for (const h of FS?.holdings ?? []) add(h);
+  try { for (const e of wideSlots(FS) ?? []) if (e?.holding) add(e.holding); } catch { /* inventory unread */ }
+  const payerKey = payer ? `${payer.p},${payer.q},${payer.site ?? 0}` : '';
+  let otherFoodMilli = 0, otherProdMilliPerHour = 0;
+  for (const v of seen.values()) {
+    if (`${v.p},${v.q},${v.site ?? 0}` === payerKey) continue;
+    try {
+      const food = storesAt(settled(v, now), now, RESOURCE_ORDER).find(s => s.resource === 'Food');
+      if (!food) continue;
+      otherFoodMilli += Math.round(Number(food.value) * 1000);
+      otherProdMilliPerHour += Math.round(Number(food.perHour) * 1000);
+    } catch { /* a captured wide village may not settle like the first home */ }
+  }
+  return { villageCount: seen.size, otherFoodMilli, otherProdMilliPerHour };
+}
+
+/** The first village's food vs land upkeep, or null when there is no land to support. */
+export function horizonFromFS(FS) {
+  const payer = landPayer(FS);
+  const player = FS?.ownLand?.player;
+  if (!payer || !player || !(Number(player.tiles) > 0) || !(Number(player.upkeepMilliPerHour) > 0)) return null;
+  const now = Number(FS.chain?.now?.() ?? 0);
+  // (fix-landhorizon, Q-TG5-1 (a)) the exact milli-food store and its carried remainder, as the program pays from —
+  // not storesAt's whole food (which dropped up to 999 milli-food and the remainder: "unpaid" up to tens of turns early)
+  const food = storeExactAt(settled(payer, now), now, RESOURCE_ORDER.indexOf('Food'));
+  if (!food) return null;
+  const census = villageCensus(FS, payer, now);
+  // (verify-pr272: the food's checkpoint against the land's clock — the two reads can be a keeper pass apart)
+  const clock = alignLandClock(player.paidTo, payer.stores?.[RESOURCE_ORDER.indexOf('Food')]?.t0);
+  const proj = projectHorizon({
+    stockMilli: food.value,
+    stockFrac: food.frac,
+    productionMilliPerHour: food.rate,
+    capMilli: food.cap,
+    upkeepMilliPerHour: Number(player.upkeepMilliPerHour ?? 0),
+    paidTo: clock.paidTo,
+    remainder: Number(player.remainder ?? 0),
+    unpaidSince: player.unpaidSince ?? null,
+    nowTs: now,
+    nowBell: FS.nowBell ?? 0,
+    tiles: Number(player.tiles),
+    hist: player.hist,
+  });
+  const key = `${FS.ownLand?.citizen ?? ''}|${player.tiles}|${player.upkeepMilliPerHour}|${player.unpaidSince ?? '-'}|${proj.productionMilliPerHour}`;
+  return { ...holdHorizon(proj, { consistent: clock.consistent, key, bell: FS.nowBell ?? 0 }), ...census, rate: termsRate(), caravansOff: caravansOff(FS) };
+}
+
+export function ownLandHorizonBlock(h, opts = {}) {
+  if (!h || !(h.tiles > 0) || !(h.upkeepMilliPerHour > 0)) return '';
+  const rate = opts.rate;
+  const cue = otherVillageNote(opts);
+  const status = horizonStatusLines(h, rate);
+  if (!status.length) return '';
+  // (verify-pr272: the wide card and the food ledger can both show it on one village screen: one id each)
+  return html`<div class="hp-own-land-horizon" id="${opts.id ?? 'hp-own-land-horizon'}">
+    <p>${horizonLead()}${termButton('horizon')}</p>
+    ${status.map(s => html`<p>${s}</p>`)}
+    ${cue ? html`<p class="muted">${cue}</p>` : ''}</div>`;
+}
+
+export const tileWhy = w => {
+  const ids = [w.tilePriceShort && 'hp-tile-why-price', w.territory && w.tileShort && 'hp-tile-why-ore', w.land?.unpaid && 'hp-tile-why-unpaid', w.land?.unpaid && 'hp-own-land-unpaid'].filter(Boolean);
+  return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+};
 function wideClaimCard(FS, m, busy) {
   const w = wideClaimModel(FS, m);
   if (!w) return '';
+  const hz = w.horizon ?? horizonFromFS(FS);
+  // (territory-card: with three villages there is no next village — no village cost line, only the land and its tile rows)
   const cost = w.need.map((n, i) => (n > 0 ? `${RESOURCES[RESOURCE_ORDER[i]]} ${fmtNum(n)}` : null)).filter(Boolean).join(' · ');
   return html`<section class="vcard" id="hp-wide" aria-labelledby="hp-wide-h">
     ${cardHead({ id: 'hp-wide-h', ic: 'flag', title: L`広い土地に村を出す（テスト）` })}
     <p>${L`この村は広い土地（第129輪より外）のそばにあります。近くの州に2つめ・3つめの村を出せます。`}</p>
-    <p class="muted">${L`費用（村の蔵から）`}: ${cost}${w.short.length ? html` — <span class="blocked">${L`足りません`}: ${w.short.map(x => `${RESOURCES[x.resource]} ${fmtNum(x.need - x.have)}`).join(' · ')}</span>` : ''}</p>
-    ${w.territory && w.tileShort ? html`<p class="muted"><span class="blocked">${L`鉱石が 10 に足りないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
-    ${w.own.length ? html`<ul class="build-list">${w.own.map(t => html`<li><span>${L`州（${t.p}, ${t.q}）`} <span class="muted">${L`あなたの村がある州`}</span></span>
-      <button type="button" class="btn small" data-act="territory-tile" data-p="${t.p}" data-q="${t.q}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')} aria-label="${L`1マス取る`}: ${L`州（${t.p}, ${t.q}）`}" ${raw(busy || w.tileShort ? 'disabled' : '')}>${L`1マス取る`}</button></li>`)}</ul>` : ''}
-    ${w.full ? html`<p class="muted">${L`村はもう3つあります。`}</p>${w.targets.some(t => t.territory) ? html`<ul class="build-list">${w.targets.filter(t => t.territory).map(t => html`<li><span>${L`州（${t.p}, ${t.q}）`}${t.reach ? html` <span class="muted">${L`国の土地（${t.reach.p}, ${t.reach.q}）から`}</span>` : ''}</span>
-      <button type="button" class="btn small" data-act="territory-tile" data-p="${t.p}" data-q="${t.q}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')} aria-label="${L`1マス取る`}: ${L`州（${t.p}, ${t.q}）`}" ${raw(busy || w.tileShort ? 'disabled' : '')}>${L`1マス取る`}</button></li>`)}</ul>` : ''}` : html`<ul class="build-list">${w.targets.map(t => html`<li><span>${L`州（${t.p}, ${t.q}）`} <span class="muted">${L`村の場所 ${fmtNum(t.site + 1)}`}</span>${t.reach ? html` <span class="muted">${L`国の土地（${t.reach.p}, ${t.reach.q}）から`}</span>` : ''}</span>
-      ${t.territory ? html`<button type="button" class="btn small" data-act="territory-tile" data-p="${t.p}" data-q="${t.q}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')} aria-label="${L`1マス取る`}: ${L`州（${t.p}, ${t.q}）`}" ${raw(busy || w.tileShort ? 'disabled' : '')}>${L`1マス取る`}</button>` : ''}
-      <button type="button" class="btn small" data-act="wide-claim" data-p="${t.p}" data-q="${t.q}" data-site="${t.site}" data-slot="${w.slot}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')}${raw(w.slot === 3 && w.previous ? ` data-pp="${w.previous.p}" data-pq="${w.previous.q}" data-ps="${w.previous.site}"` : '')} aria-label="${L`ここに村を出す`}: ${L`州（${t.p}, ${t.q}）`} ${L`村の場所 ${fmtNum(t.site + 1)}`}" ${raw(busy || w.short.length ? 'disabled' : '')}>${L`ここに村を出す`}</button></li>`)}</ul>
+    ${w.full ? '' : html`<p class="muted">${L`費用（村の蔵から）`}: ${cost}${w.short.length ? html` — <span class="blocked" id="hp-wide-short">${L`足りません`}: ${w.short.map(x => `${RESOURCES[x.resource]} ${fmtNum(x.need - x.have)}`).join(' · ')}</span>` : ''}</p>`}
+    ${ownLandBlock(w.land)}
+    ${ownLandHorizonBlock(hz, { rate: termsRate(), villageCount: hz?.villageCount, otherFoodMilli: hz?.otherFoodMilli, otherProdMilliPerHour: hz?.otherProdMilliPerHour, caravansOff: caravansOff(FS) })}
+    ${w.foodStalled ? html`<p class="muted" id="hp-own-land-stalled"><span class="blocked">${L`食料の増え方はもう 0 以下です（${signedNet(w.foodStalled.perHour)}/時）。次の1マスの維持費は、本拠地が毎ターン作る食料では払えません。`}</span></p>` : ''}
+    ${w.tilePriceShort ? html`<p class="muted"><span class="blocked" id="hp-tile-why-price">${L`鉱石が次の1マスの値段（${fmtNum(w.tilePrice)}）に足りないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
+    ${w.land?.unpaid ? html`<p class="muted"><span class="blocked" id="hp-tile-why-unpaid">${L`土地の維持費が払えていないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
+    ${w.territory && w.tileShort ? html`<p class="muted"><span class="blocked" id="hp-tile-why-ore">${L`鉱石が 10 に足りないので、いまは「1マス取る」を押せません。`}</span></p>` : ''}
+    ${w.own.length ? html`<ul class="build-list">${w.own.map(t => html`<li><span>${L`州 ${t.p},${t.q}`} <span class="muted">${L`あなたの村がある州`}</span>${noFreeNote(t)}</span>
+      <button type="button" class="btn small" data-act="territory-tile" data-p="${t.p}" data-q="${t.q}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')}${raw(tileWhy(w))} aria-label="${L`1マス取る`}: ${L`州 ${t.p},${t.q}`}" ${raw(busy || w.tileOff || t.noFree ? 'disabled' : '')}>${L`1マス取る`}</button></li>`)}</ul>` : ''}
+    ${w.full ? html`<p class="muted">${L`村はもう3つあります。`}</p>${w.targets.some(t => t.territory) ? html`<ul class="build-list">${w.targets.filter(t => t.territory).map(t => html`<li><span>${L`州 ${t.p},${t.q}`}${t.reach ? html` <span class="muted">${L`国の土地（州 ${t.reach.p},${t.reach.q}）から`}</span>` : ''}${t.pin === 'siege' ? html` <span class="muted" data-pin="siege">${L`あなたの軍勢が砦を奪っている州`}</span>` : t.pin === 'keep' ? html` <span class="muted" data-pin="keep">${L`あなたの軍勢が砦を奪った州`}</span>` : t.pin === 'tiles' ? html` <span class="muted" data-pin="tiles">${L`あなたのマスがある州`}</span>` : ''}${noFreeNote(t)}</span>
+      <button type="button" class="btn small" data-act="territory-tile" data-p="${t.p}" data-q="${t.q}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')}${raw(tileWhy(w))} aria-label="${L`1マス取る`}: ${L`州 ${t.p},${t.q}`}" ${raw(busy || w.tileOff || t.noFree ? 'disabled' : '')}>${L`1マス取る`}</button></li>`)}</ul>` : ''}` : html`<ul class="build-list">${w.targets.map(t => html`<li><span>${L`州 ${t.p},${t.q}`} <span class="muted">${L`村の場所 ${fmtNum(t.site + 1)}`}</span>${t.reach ? html` <span class="muted">${L`国の土地（州 ${t.reach.p},${t.reach.q}）から`}</span>` : ''}${t.pin === 'siege' ? html` <span class="muted" data-pin="siege">${L`あなたの軍勢が砦を奪っている州`}</span>` : t.pin === 'keep' ? html` <span class="muted" data-pin="keep">${L`あなたの軍勢が砦を奪った州`}</span>` : t.pin === 'tiles' ? html` <span class="muted" data-pin="tiles">${L`あなたのマスがある州`}</span>` : ''}${noFreeNote(t)}</span>
+      ${t.territory ? html`<button type="button" class="btn small" data-act="territory-tile" data-p="${t.p}" data-q="${t.q}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')}${raw(tileWhy(w))} aria-label="${L`1マス取る`}: ${L`州 ${t.p},${t.q}`}" ${raw(busy || w.tileOff || t.noFree ? 'disabled' : '')}>${L`1マス取る`}</button>` : ''}
+      <button type="button" class="btn small" data-act="wide-claim" data-p="${t.p}" data-q="${t.q}" data-site="${t.site}" data-slot="${w.slot}"${raw(t.reach ? ` data-rp="${t.reach.p}" data-rq="${t.reach.q}"` : '')}${raw(w.slot === 3 && w.previous ? ` data-pp="${w.previous.p}" data-pq="${w.previous.q}" data-ps="${w.previous.site}"` : '')}${raw(w.short.length ? ' aria-describedby="hp-wide-short"' : '')} aria-label="${L`ここに村を出す`}: ${L`州 ${t.p},${t.q}`} ${L`村の場所 ${fmtNum(t.site + 1)}`}" ${raw(busy || w.short.length ? 'disabled' : '')}>${L`ここに村を出す`}</button></li>`)}</ul>
       ${w.targets.some(t => t.reach) ? html`<p class="muted">${L`自分の国の村がある州や、国が奪った砦の州から 3 州以内にも村を出せます。国の土地が広がるほど、遠くへ出られます。`}</p>` : ''}`}
     ${tilePreviewBlock(w.preview, busy)}
-    ${w.territory ? html`<p class="muted">${L`自分の土地：「1マス取る」はその州のマスを1つ、すぐ自分の土地にします（鉱石 10、持っているマス1つごとに +2%、1ターンに1マス）。村は自分のマスの上にだけ建ち、「ここに村を出す」は1回目でその場所のマスを取り、2回目で村を出します。土地の維持費は本拠地の食料から払います（1マス 0.033/時、自分の村から3州より遠いと1州ごとに +0.016/時）。払えないと新しく取れず、24ターン後から遠いマスが1ターンに1つずつ手放されます。`}</p>` : ''}
+    ${w.territory ? html`<p class="muted">${L`自分の土地：「1マス取る」はその州のマスを1つ、すぐ自分の土地にします（鉱石 10、持っているマス1つごとに +2%、1ターンに1マス）。村は自分のマスの上にだけ建ち、「ここに村を出す」は1回目でその場所のマスを取り、2回目で村を出します。土地の維持費は本拠地の食料から払います（1マス 0.99/時、自分の村から3州より遠いと1州ごとに +0.48/時）。払えないと新しく取れず、24ターン後から遠いマスが1ターンに1つずつ手放されます。`}</p>` : ''}
     <p class="muted">${L`申し込みはターンの終わりに決まります（同じ場所を選んだ人がいれば抽選）。`}</p></section>`;
 }
 
@@ -160,7 +338,16 @@ export function provisionalNote(FS, h) {
   let by = null;
   try { by = FS?.clock && Number.isInteger(h?.ticketBell) ? ticketTimes(FS.clock, h.ticketBell).cohortEndsBy : null; } catch { by = null; }
   // (the time says what it is: how long from now, then the clock; `dueHtml`)
-  return by ? Lh`同じターンの申し込みがすべて決まると確定します。遅くとも${dueHtml(by, FS.chain?.now?.() ?? null)}です。` : L`同じターンの申し込みがすべて決まると確定します（遅くとも申し込みから約 4 時間）。`;
+  // (fix-loop22: only with the chain's "now" — the time is said on the viewer's wall clock from it, never as the chain's clock)
+  const now = FS?.chain?.now?.() ?? null;
+  // (fix-provisional-guide: once the page sees the cohort closed, the time is the village's own final_ts — the card said
+  //  "in about 3 h 43 min at the latest" while the rule allowed it in 16 min — and past it, that an action confirms it
+  //  (loop-play23 BREAK-2: the village stays provisional after the time until the player acts))
+  let c = null;
+  try { c = h?.state === 1 ? villageConfirm(FS, h) : null; } catch { c = null; }
+  if (c?.state === 'waiting' && !c.latest) return Lh`同じターンの申し込みはすべて決まりました。${dueHtml(c.at, now)}から確定できます。その時刻を過ぎたら、収穫などの行動をひとつすると確定します。`;
+  if (c?.state === 'due' || c?.state === 'past') return L`いま確定できます。収穫などの行動をひとつすると確定します。`;
+  return by && Number.isFinite(now) && by > now ? Lh`同じターンの申し込みがすべて決まると確定します。遅くとも${dueHtml(by, now)}です。` : L`同じターンの申し込みがすべて決まると確定します（遅くとも申し込みから約 4 時間）。`;
 }
 
 // (`nudge: false` — local play: the reasons stand as they are, without the "catch up" button. The keeper is not asked
@@ -248,7 +435,10 @@ export function holdingModel(FS) {
   const h = settled(raw0, now);
   const env = FS.provinces?.get(`${h.p},${h.q}`);
   const ctx = { holding: raw0, citizen: FS.citizen, province: env?.province ?? null, nowBell: FS.nowBell ?? 0, now };
-  const stores = storesAt(h, now, RESOURCE_ORDER);
+  // (food-net-caravan, owner Q-LP17-2: the ledger's food rate of the first village is net of the land upkeep —
+  //  landfood.mjs; amounts, caps and every other row are the record's, as before)
+  const land = landUpkeepMilli(FS, raw0);
+  const stores = storesAt(h, now, RESOURCE_ORDER).map(s => withLand(s, land));
   const have = stores.map(s => s.value);
   const faction = Number.isInteger(FS.citizen?.faction) ? FS.citizen.faction : 0;
   const promo = promotionOffer(h, { now, have });
@@ -260,6 +450,7 @@ export function holdingModel(FS) {
     offers: buildCards(h, stores, { now, faction, province: env?.province ?? null, workshop: workshopOffered(FS) }),
     promotion: promo ? { ...promo, short: promo.short.map(x => ({ resource: RESOURCE_ORDER[x.r], need: x.need })) } : null,
     queue: queueNow(h, now), slots: queueSlots(h.tier),
+    horizon: horizonFromFS(FS),
   };
 }
 
@@ -272,12 +463,14 @@ export const resCoin = resource => html`<span class="res-coin">${icon(RESOURCE_I
  */
 function storeRow(s) {
   const full = s.cap > 0 && s.value >= s.cap;
+  // (food-net-caravan, owner Q-LP17-2: the first village's food — `s.perHour` is already the NET rate, the land's part beside it)
+  const rate = s.landPerHour > 0 ? html`<span class="ledger-net${s.perHour < 0 ? ' ledger-net-neg' : ''}">${L`${signedNet(s.perHour)}/時`}<span class="ledger-land">${landPart(s)}</span></span>` : null;
   const near = !full && s.cap > 0 && s.perHour > 0 && ((s.cap - s.value) / s.perHour) * 3600 <= NEAR_FULL_SECS;
   return html`<tr class="ledger-row${full ? ' ledger-full' : near ? ' ledger-near' : ''}">
     <th scope="row">${icon(RESOURCE_ICON[s.resource] ?? 'crate', 'ledger-ic')}<span class="ledger-name">${RESOURCES[s.resource]}</span></th>
     <td class="ledger-val">${fmtNum(s.value)}</td>
     <td class="ledger-cap"><span aria-hidden="true">/ </span>${fmtNum(s.cap)}</td>
-    <td class="ledger-rate">${full ? stamp(L`満杯`, 'bad') : s.perHour !== 0 ? L`${signedRate(s.perHour)}/時` : html`<span aria-hidden="true">—</span>`}${near ? html`<span class="ledger-fullin">${L`満杯まで ${span(((s.cap - s.value) / s.perHour) * 3600)}`}</span>` : ''}</td></tr>`;
+    <td class="ledger-rate">${full ? html`${stamp(L`満杯`, 'bad')}${rate ? html` ${rate}` : ''}` : rate ? rate : s.perHour !== 0 ? L`${signedRate(s.perHour)}/時` : html`<span aria-hidden="true">—</span>`}${near ? html`<span class="ledger-fullin">${L`満杯まで ${span(((s.cap - s.value) / s.perHour) * 3600)}`}</span>` : ''}</td></tr>`;
 }
 /** The stores as a ruled ledger: a line per resource. */
 export function renderLedger(stores) {
@@ -486,17 +679,21 @@ export function render(FS) {
   const head = html`<section class="vcard village-head" aria-labelledby="holding-title">
     ${cardHead({ id: 'holding-title', ic: 'home', pic: villageDrawn(faction, h.tier), title: holdingName(h), sub: [TIERS[h.tier] ?? '', factionName(faction)].filter(Boolean).join(' · '), side: stamp(HOLDING_STATES[f.state], f.state === 'final' ? 'ok' : 'warn') })}
     ${f.shieldLeft > 0 || f.dormantIn <= 0 || f.state === 'provisional' ? html`<ul class="fact-chips">
-      ${f.shieldLeft > 0 ? html`<li>${chip(L`保護 あと ${countdown(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
+      ${f.shieldLeft > 0 ? html`<li>${chip(`${L`保護 あと ${countdown(f.shieldLeft)}`}${realTail(f.shieldLeft)}`, 'info', 'shield')}${termButton('shield')}</li>` : ''}
       ${f.dormantIn <= 0 ? html`<li>${chip(L`休眠中`, 'bad', 'moon')}${termButton('dormant')}</li>` : ''}
       ${f.state === 'provisional' ? html`<li class="fact-note">${provisionalNote(FS, h)}</li>` : ''}</ul>` : ''}
   </section>`;
 
+  // (verify-pr272: on a village with the wide-land card the horizon stands there, under the land line — not twice on
+  //  one screen; the food ledger carries it only when that card is not shown)
   const stores = html`<section class="vcard" id="hp-harvest" aria-labelledby="hp-harvest-h">
     ${cardHead({ id: 'hp-harvest-h', ic: 'crate', title: L`資源`, side: full.length ? html`<span class="c-count c-count-bad">${L`満杯 ${fmtNum(full.length)}`}</span>` : '' })}
     ${renderLedger(m.stores)}
     ${upkeep.length ? html`<p>${L`現在の維持費（毎時）`}: ${upkeep.map(x => `${RESOURCES[x.resource]} ${fmtNum(x.perHour)}`).join(' · ')}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="harvest" ${raw(actionBusy || m.blocks.Harvest.length ? 'disabled' : '')}>${icon('grain')}${L`収穫する`}</button>
       <span class="muted">${full.length ? L`${full.map(s => RESOURCES[s.resource]).join(' / ')}が満杯：これ以上は増えません。使いましょう` : L`資源は画面を閉じても毎時増減します（生産から維持費を引いた量）。収穫は、いまの量を蔵の記録に納めるだけです。`}</span></div>
+    ${m.stores.some(s => s.landPerHour > 0) ? html`<p class="muted" id="hp-land-food">${L`食料の毎時は、あなたの土地の維持費を引いたあとの量です（「土地」がその分。ターンごとにこの村の食料から払われます）。`}</p>` : ''}
+    ${m.stores.some(s => s.landPerHour > 0) && !wideClaimModel(FS, m) && !sampleClaimModel(FS, m) ? ownLandHorizonBlock(m.horizon, { id: 'hp-land-food-horizon', rate: termsRate(), villageCount: m.horizon?.villageCount, otherFoodMilli: m.horizon?.otherFoodMilli, otherProdMilliPerHour: m.horizon?.otherProdMilliPerHour, caravansOff: caravansOff(FS) }) : ''}
     ${blockedLine(m.blocks.Harvest)}</section>`;
 
   const queueName = q => queueItemLabel(q.q);
@@ -516,6 +713,7 @@ export function render(FS) {
     ${unitPicks(faction, UNIT_ORDER.map((u, unit) => ({ unit })).filter(x => x.unit !== SETTLER), L`兵種`, { costs: true, have: m.have, selected: trainUnit, programVersion: m.programVersion })}
     <div class="count-row"><label class="count-label" for="f-n">${L`人数`}</label><input id="f-n" name="n" type="number" min="1" step="1" value="${trainN}" max="30000" inputmode="numeric">${steps('n', { presets: [100, 200, 500], max: training.max })}</div>
     <p class="training-cost" aria-live="polite">${training.cost ? html`${L`訓練の費用`}: ${costChips(training.cost, m.have)}` : L`1〜30,000人で人数を決めてください。`}</p>
+    <p class="muted training-hundred">${L`費用は100人ごとです。100人に満たない分も100人分かかります（10人でも100人分）。`}</p>
     <p class="muted">${L`いま訓練できる人数 ${fmtNum(training.max)}（一隊の上限まで）`}</p>
     <div class="actions"><button type="submit" class="btn primary" ${raw(actionBusy || m.blocks.Train.length || !training.affordable || trainN > 30000 || trainShort.length ? 'disabled' : '')}>${L`訓練する`}</button><span class="muted">${L`訓練はすぐに終わり、兵は控えに入ります。`}</span></div>
     ${trainShort.length ? html`<p class="blocked">${shortWords(trainShort)}</p>` : ''}
@@ -576,7 +774,7 @@ export function render(FS) {
   const orderNote = renderVillageOrders(FS, m.settled, m.now, { rereadShown: holdingRead(FS).reread.can });
   // (devnet-page-outpost: the second/third village on a devnet season whose gateway carries FileOutpost —
   //  screens/outpostcard.mjs — rides in the wide card's place, after it; the list below is as it was)
-  const claimCard = wideClaimCard(FS, m, actionBusy), outpost = outpostCard(FS, m, actionBusy);
+  const claimCard = wideClaimCard(FS, m, actionBusy) || sampleClaimCard(FS, m, actionBusy), outpost = outpostCard(FS, m, actionBusy);
   const wideCard = claimCard && outpost ? html`${claimCard}${outpost}` : claimCard || outpost;
   return [...(wideStatus ? [wideStatus] : []), readNote || orderNote ? html`${head}${readNote}${orderNote}` : head, stores, ...(wideCard ? [wideCard] : []), build, troops, ...(s1On() ? [renderS1Village(FS)] : []), others];
 }

@@ -8,14 +8,17 @@
 //! only when someone sends the permissionless cranks:
 //!
 //! 1. **upkeep** — 0xDC op 12 WideTerritorySettle charges the food owed since the last settle from the first home
-//!    (all or nothing); a home that cannot pay makes the territory *unpaid since this bell* (claims refused). Land
+//!    (when the home cannot pay it all, what it holds is taken: Q-LP17-1 (b), upkeep-decay-prep, r0ze 2026-11-25 21:22);
+//!    a home that cannot pay makes the territory *unpaid since this bell* (claims refused) until one settle pays a
+//!    whole turn. Land
 //!    nobody settles is never charged and never becomes unpaid, so it could never decay;
 //! 2. **decay** — after 24 unpaid bells, 0xDC op 13 WideTerritoryDecay lets go one tile of the farthest distance per
 //!    bell (it needs the settle in the same second: one transaction, settle then decay; a separate settle first, so
 //!    that a home that can pay again is charged even when the decay is then refused — verify-pr206-209);
 //! 3. **conquest** — after a keep capture (the captor the wide Resolve stamped into the province trailer, at the
 //!    keep's current generation, its nation still holding the keep), 0xDC op 14 WideTerritoryConquer moves every tile
-//!    of one non-teammate owner of that province to the captor (both summaries settled in the same transaction).
+//!    of one non-teammate owner of that province to the captor (both summaries settled in the same transaction; a
+//!    captor's second and later conquests land since conquest-upkeep-fix, owner Q-VT-1 (b)).
 //!
 //! The local runner's duty (`itest::wide_territory`, TEST only) does the same in play-local worlds; this role is its
 //! devnet counterpart. Both plan with the ONE pure planner [`crate::widelane::territory::plan`].

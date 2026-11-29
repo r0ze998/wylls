@@ -225,6 +225,8 @@ const CLIENT_TEXT = {
   // the wide village on the village screen is a captured record shown read-only (fwide.mjs): no order reaches it
   WideReadOnly: () => L`遠方の村は捕捉記録の読み取り専用表示です。この村には命令を送れません。`,
   NotFound: () => L`まだ記録がありません`,
+  // (pt-world-goals-devnet: the relay's world-goals route before its off-chain judge wrote an answer — routes/world-goals.mjs)
+  WorldGoalsNotYet: () => L`世界の目標は、まだ判定していません`,
   WideWorldUnavailable: () => L`この世界には「記録された世界」の表示（実験中）はありません。遊ぶうえで困ることはありません。この画面は閉じてかまいません。`,
   WideIndexUnavailable: () => L`この配信元は世界の履歴の索引を出していません（WideIndexUnavailable）。`,
   BadConfig: () => L`協力の板の設定を読めませんでした（BadConfig）。`,
@@ -312,6 +314,11 @@ const CLIENT_TEXT = {
   WalletError: () => L`ウォレットのエラーです`,
   NoWallet: () => L`ウォレットが接続されていません`,
   NoSession: () => L`ゲーム内の鍵がありません。鍵を作ってください。`,
+  // nation chat (hud/nationchat.mjs; its own codeText says these too)
+  ChatOff: () => L`この世界では、国の話し合いは開いていません。`,
+  WalletRefused: () => L`ウォレットで署名されませんでした`,
+  NoNation: () => L`国に加わると話せます`,
+  NoClockYet: () => L`世界の時計がまだ読めません。少し待ってください`,
   // Q16-3: the registered key is another holder's (③'s courier, an agent, another device): nothing was replaced
   // (round 2, the agent page's hand-over check: fagent.mjs handOverCheck)
   DelegationUnread: () => L`チェーン上の委任を読めませんでした。何も送っていません。`,
@@ -500,6 +507,8 @@ const CLIENT_TEXT = {
   LauncherFailed: () => L`世界を起動できませんでした。`,
   ResponseTooLarge: () => L`答えが大きすぎるため、読みませんでした。`,
   RoutePlaces: () => L`道の州の指定が正しくありません（1〜4 州）。`,
+  // (player-territory-records: herald.mjs wideTerritoryPlayer refuses a Citizen address that is not one, before any read)
+  BadCitizen: () => L`住民のアドレスが正しくありません。`,
   WalletGone: () => L`このウォレットはもう使えません。`,
   // (round 42: the expedition lane's codes — fexpedition*.mjs, seal-wide.mjs —: their sentences, display only)
   ClockBeaconMismatch: () => L`公開乱数の時計が世界の記録と一致しません`,

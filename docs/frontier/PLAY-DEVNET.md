@@ -1,15 +1,16 @@
 # Play on devnet (for players, a test)
 
 The playable version of Wylls (villages, marches, keep capture, the wide land) went out on Solana **devnet** on
-2026-11-23. **The world is not created yet, so nobody can join today**; the date will be announced.
+2026-11-23. **Its world was created on 2026-11-26 and you can join it now** (the title page says “World no. 3”).
 Devnet is a test network: the SOL used here has no value and no real money is involved.
 Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, see [PLAY-LOCAL.md](PLAY-LOCAL.md).
+The walletless demo in your browser (no wallet, no devnet, one player against the AI) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page.
 
 | | |
 |---|---|
 | Network | Solana devnet (not mainnet) |
 | Program id | `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr` |
-| Can be joined from | **not yet: the world is not created.** The date will be announced (the creation planned for 2026-11-25 was postponed on 2026-11-24; the world is created after a rules update) |
+| Can be joined from | **now.** The world was created on 2026-11-26 (12:14 JST), after the rules update of the same day |
 | World length | **it does not end** (a continuous world); you can join at any time. One turn is 10 minutes; there is no fast clock |
 | Devnet SOL to hold | **about 0.05 SOL**, or **0.1 SOL** if you go to the wide land |
 
@@ -50,29 +51,78 @@ value; no in-game key is made).”
 | Act | Devnet SOL | What it is |
 |---|---|---|
 | Join | 0.0026 | the fee and the rent of your resident record |
-| First village (a heartland village, or the request for a rim village) | 0.0072 | the fee and the rent of the village's record |
+| First village (a heartland village, or the request for a rim village) | 0.0072 | the fee and the rent of the village's record. The join press sends it right after the Join (§5 step 2), so joining takes 0.0098 in all |
 | Harvest, build, train, muster | 0.000005 each | the fee only |
 | One march (the march back home counts as one more) | 0.00005 | the fee and the seal's deposit |
 | A second or third village | 0.0072 | the fee and the rent of the village's record |
 | The request for a village on the wide land | 0.0091 | the fee and the rent of the request's record |
 | One expedition from the rim to the wide land | 0.0024 | the fee and the rent of the expedition's record |
 | The first muster in a wide-land province | 0.0172 | the rent of that province's roster; every later muster there, by anyone, is the fee only |
+| One tile of your own land ([PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1; the tile itself is paid in ore) | 0.000005 | the fee only. More the first time: **0.004064** when nobody has claimed a tile in that province yet (the rent of the province's land record), and **0.00227584** for your first tile ever (the rent of your own land record). Your first tile, in a province nobody has claimed in, is 0.00634484 (0.004064 + 0.00227584 + the fee 0.000005) |
 
 - Each figure was measured on a local chain at devnet's rent rate (5,080 lamports per byte), not on devnet itself.
-  If devnet's rent rate changes, the rent parts change with it.
+  If devnet's rent rate changes, the rent parts change with it. On 2026-11-26 a local chain running the devnet
+  world's own build charged a new wallet exactly these amounts (join 0.0026, first village 0.0072, first tile
+  0.00634484, later tiles 0.000005, a wide-land village 0.0091); the first tile's charge was the page's cost preview
+  to the lamport.
 - In the dress rehearsal the busiest page spent 0.0173 SOL without the wide land, and 0.0366 SOL with one village on
   the wide land.
 - Your wallet's confirmation shows what you pay before you send. Cards such as the expedition's take two presses,
-  “Review what will be sent” and then “Sign with the wallet and send”, and show the amount first.
+  “Review what will be sent” and then “Sign with the wallet and send”, and show the amount first. A tile claim shows
+  its cost in ore and in SOL the same way (“… SOL (from your wallet)”, with “this province's land record … SOL” and
+  “your land record … SOL” when they apply), then “Sign and claim”.
 
 ## 5. How a game goes
 
-1. Open the page, press “Enter the Frontier”, then “Connect a wallet”. Choose a nation and join (one signature).
-2. Your first village comes next. It can take tens of seconds for your join to show on the page
-   (“Waiting for the record…”; no need to press again. If it has not shown after 180 seconds, press “Check again”;
-   nothing is sent twice).
-3. Harvest, build and train in the village, muster a host and march on a keep. The screens work as in the local
-   version, so [PLAY-LOCAL.md](PLAY-LOCAL.md) §3 is your guide.
+1. Open the page. The title page shows the six nations, the world's number (“World no. 3”) and one button: press
+   “Choose a nation” (a wallet that has already joined sees “Back to your village” or “Back to the Frontier”). The nation screen says “To begin, connect a wallet first.” with one button per wallet, named by the wallet (for example
+   “Phantom”): press yours. Then press a nation's card and “Join <nation>” (for example “Join Dunmar”).
+2. That one press asks your wallet for **two signatures**: first the Join (your resident record, 0.0026 SOL), then
+   your first village (a heartland village, or the request for a rim village; its record, 0.0072 SOL). They are two separate commands of the program, and on
+   devnet your wallet signs each command itself, so it asks twice. The second comes once the page sees your join,
+   which can take tens of seconds (“Waiting for the record…”; no need to press again. If it has not shown after
+   180 seconds, press “Check again”; nothing is sent twice).
+3. Harvest, build and train in the village, muster a host and march. The guide at the top right leads you through
+   eight steps (“Guide 1/8” …), march first: after the first village, train troops, form a host, raid a nearby barbarian camp as your first
+   battle, build while that march walks, then march on a keep, hold its tile for 72 turns and take the province (owner
+   decision 2026-11-26, Q-PT-2; on the devnet page since 2026-11-27, step 4). The screens work as in the local version,
+   so [PLAY-LOCAL.md](PLAY-LOCAL.md) §3 is your guide (step 5a for the camp). In real time the host stands one turn after the
+   muster turn is settled (10–20 minutes) and the report of a march comes at the earliest about 30–40 minutes after it
+   leaves (two turns' walk at least, then the seals' window and the seed, about 12 minutes), so your own first report is
+   about an hour after you join. A march's report has “Verify in this browser”, which recomputes the clash in your
+   browser ([PLAY-LOCAL.md](PLAY-LOCAL.md) §3 step 7).
+4. **The page update of 2026-11-27.** Since 2026-11-27 16:23 JST the devnet page's files are main of that day
+   (7758fb98, through #283). So the devnet page now has: the march-first guide of eight steps (step 3); the
+   “While you wait” panel (verify a real battle or a practice battle in this browser within minutes; Q-PT-1, Q-PT-3);
+   the guide's first camp chosen among camps that fight and that your host can reach (one march enters at most 4
+   provinces, the starting one not counted; #265, #273, #277), named even under the fog when it stands in the province
+   of your own village (only that province, without its defender count; fix-loop25), and a first-host banner that says
+   “camp first” like the guide; wait times on your own clock and a keep forecast that counts a tired arrival (#267);
+   notifications outside the page and a calendar file (#262, #270, #271); a provisional village that says when it can be
+   confirmed (#268); “Claim a tile” turned off while land upkeep is unpaid; the land's logistics horizon on the village
+   card (#272); and the “World goals” card (below). They are described in [PLAY-LOCAL.md](PLAY-LOCAL.md) §3 (step 5a,
+   steps 6 and 7), §4.1 and §15; on devnet the times are real time (one turn is 10 minutes).
+   **Still not on the devnet page:**
+   - the **nation chat** (#263, [PLAY-LOCAL.md](PLAY-LOCAL.md) §16): the page has its code, but the devnet herald has no
+     chat, so the page shows no chat button and no chat panel. It needs a herald update, which is not decided;
+   - the judging of the world goals: the card says “Planned — not judged yet” (below);
+   - what main changed after that day. For a player: the logistics horizon's numbers and sentences of #285
+     (2026-11-27, [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1 step 1). The devnet card counts the first village's food in whole
+     units, so its “unpaid in …” can come early (by a few turns, and by tens of turns when production is close to the
+     upkeep). And while the land is already unpaid, a payment that pays it (the one now due or a later one) is still told as “This payment will
+     leave the land unpaid.” on the devnet card. Also after that day, #293: when the village has under 10 ore and the
+     next tile costs more, the devnet card still says “You have less than 10 ore, so "Claim a tile" cannot be pressed
+     for now.” (main names the next tile's price, [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1 step 2). #298: when the land
+     is unpaid and food production now covers the upkeep, main's card and “While you wait” panel say which payment pays
+     it and that the production then supports the land; the devnet page does not ([PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1
+     step 1). #303: when the program refuses a muster or march at once, main's toast names that muster or march and its
+     “Try again” sends it again; on the devnet page the toast can still repeat the words of your previous send.
+     #320: on main, a defender's notice counts only the troops a retreat really lost (no number when the page cannot
+     know them) and lists that clash under “Your clash reports”; and when a heartland village is refused before
+     anything is sent because its place was just taken, main tries the next free place by itself (at most 3 places).
+     The devnet page's code has neither. #327: on main, a camp beaten by holding its tile stays a win in the report after
+     “Verify in this browser”; the devnet page's code can turn it into “Held”.
+   The devnet page gets those only with a later page or herald update, and none is decided yet.
 
 Good to know:
 
@@ -84,25 +134,53 @@ Good to know:
   after that.
 - A second village or a wide-land village takes a day or more of harvests (a second village, on the wide land:
   food 800, wood 800, stone 400, gold 200).
+- **Your own land** (tile claims from the village screen, paid in ore, with land upkeep in food) follows
+  [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1. In real time: when the first village's food cannot pay a turn's land upkeep, the
+  food it holds is taken and the land is unpaid; no tile can be claimed; after 24 unpaid turns (4 hours) the farthest
+  tile goes back, one every turn (10 minutes), until the village pays a whole turn again (owner decision Q-LP17-1 (b),
+  2026-11-25; the devnet world has had this rule from its start: the program was updated on 2026-11-26 before the
+  world was created). While the land is unpaid, the village card says so under “Your land” (“Your land upkeep (food from
+  your first village) is unpaid. No new tile can be claimed. …”), and since the page update of 2026-11-27 every “Claim
+  a tile” is off, with the reason “Land upkeep is unpaid, so "Claim a tile" cannot be pressed for now.” (before, the
+  button could be pressed and the page stopped before your wallet was asked). Under the “Your land” line the card also
+  says how many tiles the first village's food can support and for how many turns (the logistics horizon, #272;
+  [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1 step 1; on devnet the turns are 10 minutes each, so they are given in real time).
+- **A new village is “Provisional” at first** (shown beside its name). While it is, “Claim a tile” still shows its cost
+  and “Sign and claim”, but the claim is then refused with “The village is not confirmed yet.” (nothing is sent and
+  nothing is paid). The program confirms the village on your own next act there once its turn's villages are placed:
+  in the local run of 2026-11-26 one “Harvest” did it at once (“The hamlet of … is now confirmed”). Since the page update of
+  2026-11-27 the village card, the guide and “While you wait” say when the village can be confirmed, and once it can
+  the guide offers “Harvest to confirm your village” (#268). Harvest once before you claim your first tile.
+- Your land line (“Your land: tiles owned: …”) is read every 60 seconds on devnet, and once right after a claim. That
+  read can come before the world's record has the claim, so the count can stay at the old number for up to a minute.
+- **One row of [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1 is not on the devnet page:** once you have a village on the wide
+  land, the local page keeps that province on the card as “your village stands here” with “Claim a tile”. The devnet
+  page leaves that row out today: once your wide village stands, its province has no row at all, so no more tiles of
+  that province can be claimed from the page (other provinces' rows work as usual).
 - Marching from a wide-land village to other wide land (taking a wide-land keep) is closed on devnet, and there are
   no AI residents. The differences from the local version are in the table of [PLAY-LOCAL.md](PLAY-LOCAL.md) §7.
-- Until the world is created the page cannot show it: it says that the record cannot be read. That is expected
-  today. Open the page again after the announced start.
-- The 7-day world announced on 2026-11-23 was cancelled (2026-11-24) and is never created. The world does not end
-  (decision of 2026-11-23): the devnet world will be one continuous world. Its creation, planned for 2026-11-25,
-  was postponed (decision of 2026-11-24) until the rules update is ready; the new date will be announced.
-- **There is no winning or losing yet.** After a keep is taken the guide says 「この世界は続きます。戦期の勝敗と集計は未決定です。」
-  (this world goes on; its result and tally are undecided). The direction decided after that text was written (2026-11-24)
+- The 7-day world announced on 2026-11-23 was cancelled (2026-11-24) and never created. The world does not end
+  (decision of 2026-11-23): the devnet world is one continuous world. Its creation, first planned for 2026-11-25, waited
+  for the rules update (decision of 2026-11-24); it was created on 2026-11-26.
+- **There is no winning or losing yet.** After a keep is taken the guide says “This world goes on; war-period winners and counts
+  are not decided yet.” The direction decided after that text was written (2026-11-24)
   is that “world goals” are always posted in the world (holding flag keeps for 24 hours, and others) and a nation that
-  achieves one receives a prize. That is a plan and is not built: the devnet world has no goals and no prize today.
+  achieves one receives a prize. That is a plan and is not built: the devnet world has no prize.
   The design record is [design 01](../design/win-conditions/01-proposal.ja.md) (Japanese).
+- **World goals (decision of 2026-11-26): a card, not judged.** Since the page update of 2026-11-27 the devnet page has
+  the “World goals” card (tab “Nation & territory”), but no judge of the goals runs for the devnet world (the judge is
+  merged on main, #260; starting it is not decided). So the card says “Planned — not judged yet” and the goal in words (capture a neutral keep in the wide land and hold it for 144
+  turns, 24 hours); Free Cities on a line of their own, “Free Cities: not yet possible in this world (they count as flag
+  keeps once they can be taken)” (the devnet program has no Free City conquest; wording of #267). The card's code also has the view for a judged world, “Being judged”, with your nation's flag keeps, the flag keeps in sight, and how many
+  each nation took or holds. The judging would run off chain (no money, nothing written to the chain), from what the
+  chain already records about each keep. No money is paid for a goal.
 
 ## 6. When something goes wrong
 
 | What happens | What to do |
 |---|---|
 | The page does not open | The address may have changed. Look for the operator's new announcement (§1) |
-| “The world is not open yet. …” | The world has not been created yet. Nothing is wrong and there is nothing to do: the line says when it opens (“It opens on or after …”, in your own time zone) or “It opens soon”, and the page shows the world automatically once it opens. You do not need to reload |
+| “The world is not open yet. …” | The page cannot find a world record. The devnet world exists since 2026-11-26, so this shows only if the world is being started over (see the last line of this guide). There is nothing to do: the line says when it opens (“It opens on or after …”, in your own time zone) or “It opens soon”, and the page shows the world automatically once it opens. You do not need to reload |
 | “No wallet found. …” | Install a wallet, then reload the page |
 | The wallet shows a balance of 0, or its confirmation shows mainnet amounts | The wallet is not on devnet (§2) |
 | The wallet or the page refuses for lack of balance | Add devnet SOL (§3) |

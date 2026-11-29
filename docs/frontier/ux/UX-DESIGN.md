@@ -42,7 +42,7 @@ Nothing here is a rule of the game and nothing is secret: every account is publi
 
 | Level | Meaning | Drawn as |
 |---|---|---|
-| L0 cloud sea | ring not opened (the land does not exist yet) | existing cloud and bank sprites |
+| L0 cloud sea | ring not opened (the land does not exist yet) | ~~existing cloud and bank sprites~~ **bare paper of the sheet since 2026-11-25** (owner: no clouds round the map's edge; `map/cloudsea.mjs` `SEA_DRAWN = false`, the legend row reads 未開 / "Not open yet"). Wherever this document or §11.3 speaks of the cloud sea as drawn, read bare paper. |
 | L1 chart | opened ring, never in the viewer's sight | parchment with a sepia hex lattice and small drawn terrain glyphs (mountain, forest, water, plain) from the public ring seeds; **no** villages, hosts, names, nation wash, borders, battle marks |
 | L2 surveyed | seen before, not in sight now | the painted tile, muted (saturation about 0.35, brightness about 0.7); villages with nation and tier; no hosts of other players, no live activity |
 | L3 in sight | within sight of the viewer's villages and hosts now | everything, alive |
@@ -60,7 +60,7 @@ Nothing here is a rule of the game and nothing is secret: every account is publi
 
 `survey.count()` is the tiles surveyed this season (the plate's 測量 N マス); `survey.gain` says what the last change added and round which piece (the chip 「+N マス測量」).
 * Memory: surveyed = every tile ever at L3 this season. Rebuilt on load from villages, hosts, the viewer's own explore events and the march book; a compact per-season, per-wallet set in `localStorage` is merged in as a convenience of this device.
-* The Engine at the Concord is always drawn as a landmark (everyone hears the bell); nothing around it is.
+* *[Abolished 2026-11-18 (owner decision ⑭): there is no Engine and no centre; the page draws none.]* ~~The Engine at the Concord is always drawn as a landmark (everyone hears the bell); nothing around it is.~~
 * Stages. Before joining: the chart only, behind the nation choice (section 9). Joined, waiting for the village: camera on the home wedge, the wedge outlined in the nation colour, the up to three candidate sites lit as small L3 discs with a dashed marker. Provisional village: L3 disc, own land with a dashed gold rim and the provisional tag. Final village: solid gold rim; hosts and explored tiles extend sight.
 * Hosts: the viewer's own hosts are always drawn; every other host only at L3.
 * The "show everything" checkbox leaves the play screen. Its honest replacement: a legend entry and one help line (JA 「地図には、あなたが見て測量した範囲を描いています。隠しているのではありません。チェーンの記録はすべて公開で、観戦ページでは全体を見られます。本当に見えないのは、封印した進軍の行き先と構え（到着のターンが終わるまで）と、探索の結果（そのターンの乱数が出るまで）だけです。」), and a link to the spectator page. Words to avoid: 隠す, 秘密, 敵から見えない, "fog of war hides". (This amends recorded default I-35 / O-M1-14 on the owner's point 9 of 2026-10-09; note it in `docs/frontier/DECISIONS.md` when the work is merged.)

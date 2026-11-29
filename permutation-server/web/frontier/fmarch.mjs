@@ -17,9 +17,10 @@
 // and may be re-sealed); a lost answer keeps the entry and the tracker
 // reconciles it with the Holding's transit records.
 import { encodePath, pack, unpack, validate, STANCES, RETREAT_MAX_BPS, MAX_PATH_STEPS, PROVINCE_TILES } from './seal.mjs';
+import { MAX_PATH_PROVINCES } from './fcaravan.mjs';
 import { minTipLamports, tipPresets, tipPriorityMilli, departEscrow } from '../sdk/frontier/fees.mjs';
 import * as book from './marchbook.mjs';
-import { tileHex } from './fgeo.mjs';
+import { tileHex, hexDistance } from './fgeo.mjs';
 import { planBounded } from './froute-bounded.mjs';
 import { isFinal } from './fland.mjs';
 
@@ -38,6 +39,25 @@ export const DEPART_STAMINA = RULES.MARCH_STAMINA_BASE + RULES.MARCH_STAMINA_PER
 export const troopsOf = milli => Math.floor(Number(milli) / RULES.MILLI);
 /** Stamina of an entry at bell b (+1 per bell, capped): host.rs `Stamina::at`. */
 export const staminaAt = (entry, b) => (b <= entry.staminaBell ? entry.staminaValue : Math.min(RULES.STAMINA_CAP, entry.staminaValue + (b - entry.staminaBell)));
+/**
+ * (fix-loop22, LP22-4) The stamina a march arrives with, as the chain counts it: Depart charges DEPART_STAMINA (the
+ * longest path's, I-32 — the route is sealed, so never the planned route's cost) when it settles on the departure's
+ * effective turn (host.rs `effective_bell` = the departure turn + 1, `settle` Spend: min(120, s + 1) − 74 stored there),
+ * then the road refills it +1 a turn up to the arrival turn (frontier-abi clash_model.rs `arrival_stamina`; the same
+ * arithmetic as hud/marchcard.mjs readyAgain). The forecast subtracted the planned route's cost from the stamina at the
+ * arrival turn — 33 for a host of 75 marching 18 tiles, where the chain read 5 —, so it never saw the host arrive
+ * exhausted (under ENGAGE_STAMINA, clash.rs `attacker_exhausted`) and said "holds the field 8/8" for a march that
+ * retreated (loop-play22 keep march, 300 → 227). `departBell`: the turn the march is sent in (null: two turns before the
+ * arrival, the least lead).
+ */
+export function arrivalStamina(h, departBell, arriveBell) {
+  const b = Number.isInteger(departBell) ? departBell : arriveBell - 2;
+  const spent = Math.max(0, staminaAt(h, b + 1) - DEPART_STAMINA);
+  return Math.min(RULES.STAMINA_CAP, spent + Math.max(0, arriveBell - (b + 1)));
+}
+
+/** Stamina under which an arriving host fights exhausted (host.rs ENGAGE_STAMINA; clash.rs `attacker_exhausted`). */
+export const ENGAGE_STAMINA = 20;
 
 // ------------------------------------------------------------------ choices
 /** The retreat list (§7.6, I-27): never = 0; otherwise withdraw if the frozen defenders exceed ratio × mine. */
@@ -101,16 +121,20 @@ export const hostInTransit = (holding, hostId) => holding.transit.some(t => t.st
  * lands: the page computes it for a departure DEPART_MARGIN_SECS later and
  * recomputes it at send time (sendMarch `earliestAtSend`).
  */
-export function planRoute(kernel, { from, to, unit, seeds, blocked = [] }) {
+export function planRoute(kernel, { from, to, unit, seeds, blocked = [], closed = null }) {
   if (!kernel) return { ok: false, code: 'NoKernel' };
   const start = tileHex(from.p, from.q, from.tile), dest = tileHex(to.p, to.q, to.tile);
   if (!start || !dest) return { ok: false, code: 'BadTile' };
+  // (fix-loop34, loop-play34 BREAK-1: the route goes AROUND land without a Province — the program reads every province
+  //  of the path at Reveal and refuses an absent one — instead of through it, then being taken back with RouteNotOpen
+  //  while the keep list called the keep reachable. Every page planner passes the same `closed` (map/world.mjs closedPlaceOf))
+  if (typeof closed === 'function') blocked = [...blocked, ...closedRouteHexes(from, to, closed)];
   const r = kernel.call('plan_path', { start, dest, unit, blocked, seeds });
   if (!r.ok) return { ok: false, code: 'PlannerRefused', reason: r.reason ?? null };
   // (the kernel's planner checks the province limit only after choosing the fastest route: when that route crosses a
   //  fifth province or runs past 32 steps it answers none, though a slower legal one may exist — the bounded search
   //  keeps the limits in its state and its answer is checked by the kernel's own path_cost: froute-bounded.mjs)
-  if (!r.value || r.value.provinces.length > 4 || r.value.dirs.length > MAX_PATH_STEPS) {
+  if (!r.value || r.value.provinces.length > MAX_PATH_PROVINCES || r.value.dirs.length > MAX_PATH_STEPS) {
     const b = planBounded(kernel, { from, to, unit, seeds, blocked });
     if (b.ok) return b;
     // (the search's budget spent: not known either way — never said as "no route")
@@ -118,6 +142,25 @@ export function planRoute(kernel, { from, to, unit, seeds, blocked = [] }) {
     return { ok: false, code: r.value ? 'Path' : 'NoPath' };
   }
   return { ok: true, route: r.value };
+}
+
+/**
+ * (fix-loop34) The tiles of every province a route from `from` to `to` could cross (within MAX_PATH_PROVINCES of both:
+ * a route enters at most that many provinces) that `closed(p, q)` says has no Province, as planner hexes `{q, r}`.
+ * The origin's and the destination's own provinces are never added (the card refuses a closed destination itself).
+ */
+export function closedRouteHexes(from, to, closed) {
+  const out = [], R = MAX_PATH_PROVINCES;
+  for (let dp = -R; dp <= R; dp++) for (let dq = -R; dq <= R; dq++) {
+    const p = from.p + dp, q = from.q + dq;
+    if (hexDistance(from.p, from.q, p, q) > R || hexDistance(to.p, to.q, p, q) > R) continue;
+    if ((p === from.p && q === from.q) || (p === to.p && q === to.q)) continue;
+    let shut = false;
+    try { shut = !!closed(p, q); } catch { shut = false; }
+    if (!shut) continue;
+    for (let t = 0; t < PROVINCE_TILES; t++) { const h = tileHex(p, q, t); if (h) out.push({ q: h.q, r: h.r }); }
+  }
+  return out;
 }
 
 /**
@@ -171,7 +214,7 @@ export function checkMarch(m) {
   //  accepted and never revealed. `destOpen` false: the page knows the place is not open land; unknown is not refused)
   else if (m.destOpen === false) add('DestinationNotOpen');
   if (!m.route) add('NoPath');
-  else if (m.route.dirs.length < 1 || m.route.dirs.length > MAX_PATH_STEPS || m.route.provinces.length > 4) add('Path');
+  else if (m.route.dirs.length < 1 || m.route.dirs.length > MAX_PATH_STEPS || m.route.provinces.length > MAX_PATH_PROVINCES) add('Path');
   const w = arrivalWindow(m.season, m.nowBell, m.earliest);
   if (!Number.isInteger(m.arriveBell) || m.arriveBell < w.min || m.arriveBell > w.max) add('ArrivalBell');
   if (!(m.stance >= 0 && m.stance < STANCES.length)) add('Stance');

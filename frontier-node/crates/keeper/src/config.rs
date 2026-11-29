@@ -20,6 +20,8 @@
 //! journal = "keeper.journal.sqlite"
 //! beneficiary_key_file = "beneficiary.key"   # W4-C: ClaimDefence signer (= beneficiary)
 //! backup_delay_slots = 0                      # W6T-2: a backup keeper's settle delay
+//! # feed = "rpc" only: where the polled feed persists (default "<journal>.feed"; "off": in memory only)
+//! feed_store = "keeper.journal.sqlite.feed"
 //! ```
 //!
 //! The parser reads the flat subset of TOML the file uses (`key = value`
@@ -29,7 +31,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use solana_address::Address;
 
@@ -239,6 +241,11 @@ pub struct KeeperConfig {
     pub reveal_floor: Option<u64>,
     /// Delay-pool floor (lamports); default 0.5 SOL (§8.2).
     pub delay_floor: u64,
+    /// keeper-send-spare (Q-FKC-1 b): lamports a payer must hold on top of
+    /// the fee and its own rent-exempt minimum before it signs a version, to
+    /// cover the rent of an account the write creates. 0 (default): fee +
+    /// rent-exempt minimum only, as before.
+    pub send_spare_lamports: u64,
     pub daily_budget_lamports: u64,
     /// Most lamports the versions of one write may cost (§8.2 duplicates bound).
     pub per_write_cap_lamports: u64,
@@ -414,8 +421,15 @@ pub struct KeeperConfig {
     /// `feed = "rpc"`: a second RPC endpoint the poller cross-checks
     /// (findex G3); optional.
     pub feed_witness: Option<String>,
+    /// `feed = "rpc"`: where the polled feed log persists so a restarted
+    /// keeper reads only the new tail (keeper-feed-persist,
+    /// `crate::clusterfeed` module note). Default: the directory
+    /// `<journal>.feed` beside the journal; `"off"`: in memory only (every
+    /// restart re-reads the whole history, as before).
+    pub feed_store: FeedStoreConf,
     /// Least time between two JSON-RPC calls of this keeper to its `rpc`
-    /// (every client shares one pacer; an HTTP 429/503 backs all off).
+    /// (every client shares one pacer; an HTTP 429 backs off its method,
+    /// a 503 every method: rpc-pacer-per-method).
     /// Default 0 (unpaced) with `feed = "localnet"`, 150 ms with `"rpc"`
     /// (≈ 66 calls per 10 s, under the public devnet RPC's per-IP limit).
     pub rpc_min_gap_ms: Option<u64>,
@@ -432,6 +446,17 @@ pub struct KeeperConfig {
 pub enum FeedSource {
     Localnet,
     Rpc,
+}
+
+/// `keeper.toml` `feed_store` ([`KeeperConfig::feed_store`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FeedStoreConf {
+    /// `<journal>.feed` (the default).
+    BesideJournal,
+    /// `"off"`.
+    Off,
+    /// A directory of its own.
+    Dir(PathBuf),
 }
 
 impl KeeperConfig {
@@ -454,6 +479,7 @@ impl KeeperConfig {
             peace_start: None,
             reveal_floor: None,
             delay_floor: fclient::payers::DELAY_FLOOR_DEFAULT,
+            send_spare_lamports: 0,
             daily_budget_lamports: 50_000_000_000,
             per_write_cap_lamports: 20_000_000,
             beneficiary,
@@ -500,8 +526,26 @@ impl KeeperConfig {
             feed_max_backoff_ms: 60_000,
             feed_origin: None,
             feed_witness: None,
+            feed_store: FeedStoreConf::BesideJournal,
             rpc_min_gap_ms: None,
             api_rpc_gap_ms: None,
+        }
+    }
+
+    /// The feed store directory for a keeper whose journal is `journal`
+    /// (`None`: `feed = "localnet"` or `feed_store = "off"`).
+    pub fn feed_store_dir(&self, journal: &Path) -> Option<PathBuf> {
+        if self.feed != FeedSource::Rpc {
+            return None;
+        }
+        match &self.feed_store {
+            FeedStoreConf::Off => None,
+            FeedStoreConf::Dir(d) => Some(d.clone()),
+            FeedStoreConf::BesideJournal => {
+                let mut p = journal.as_os_str().to_owned();
+                p.push(".feed");
+                Some(PathBuf::from(p))
+            }
         }
     }
 
@@ -547,6 +591,9 @@ impl KeeperConfig {
                 }
                 if self.feed_origin.is_some() || self.feed_witness.is_some() {
                     return Err("`feed_origin` / `feed_witness` need feed = \"rpc\"".into());
+                }
+                if self.feed_store != FeedStoreConf::BesideJournal {
+                    return Err("`feed_store` needs feed = \"rpc\"".into());
                 }
             }
             FeedSource::Rpc => {
@@ -682,6 +729,7 @@ impl KeeperConfig {
         num!("p_delay_milli", p_delay_milli, u64);
         num!("p_low_milli", p_low_milli, u64);
         num!("delay_floor", delay_floor, u64);
+        num!("send_spare_lamports", send_spare_lamports, u64);
         num!("daily_budget_lamports", daily_budget_lamports, u64);
         num!("per_write_cap_lamports", per_write_cap_lamports, u64);
         num!("fallback_lag_slots", fallback_lag_slots, u64);
@@ -831,6 +879,14 @@ impl KeeperConfig {
         }
         if let Some(v) = take("feed_witness") {
             c.feed_witness = Some(s(v, "feed_witness")?);
+        }
+        if let Some(v) = take("feed_store") {
+            let d = s(v, "feed_store")?;
+            c.feed_store = match d.as_str() {
+                "off" => FeedStoreConf::Off,
+                "" => return Err("`feed_store`: a directory or \"off\"".into()),
+                _ => FeedStoreConf::Dir(PathBuf::from(d)),
+            };
         }
         c.check_feed()?;
         c.check_wide()?;
@@ -1036,6 +1092,22 @@ mod tests {
                 assert!(e.contains(missing), "{missing}: {e}");
             }
         }
+    }
+
+    #[test]
+    fn send_spare_lamports_defaults_to_0_and_parses() {
+        let p = Address::new_from_array([5; 32]);
+        let b = Address::new_from_array([6; 32]);
+        let base = format!("program = \"{p}\"\nseason = 1\nbeneficiary = \"{b}\"\n");
+        assert_eq!(
+            KeeperConfig::from_toml(&base).unwrap().send_spare_lamports,
+            0
+        );
+        for n in [0u64, 1, 2_394_240] {
+            let c = KeeperConfig::from_toml(&format!("{base}send_spare_lamports = {n}\n")).unwrap();
+            assert_eq!(c.send_spare_lamports, n);
+        }
+        assert!(KeeperConfig::from_toml(&format!("{base}send_spare_lamports = -1\n")).is_err());
     }
 
     #[test]

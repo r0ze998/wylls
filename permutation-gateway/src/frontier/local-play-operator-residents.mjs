@@ -46,13 +46,16 @@ import { decodePrefix } from '../../../permutation-server/web/frontier/fcodec.mj
 import { submitLocalAct, postLocalAct, followLocalAct } from '../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { postLocalMarch } from '../../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { RESIDENT_ALREADY_ACTED } from './resident-turns.mjs';
-import { OPERATOR_RESIDENTS_MODE, OPERATOR_RESIDENTS_SCHEMA, OPERATOR_RESIDENTS_MAX, OPERATOR_NATIONS_MAX, OPERATOR_DEFAULTS, parseOperatorNations, createResidentMemory, createOperatorBudget, decideNext, noteOutcome, residentView, bellOf, wideMarchDue } from './local-play-operator-policy.mjs';
+import { OPERATOR_RESIDENTS_MODE, OPERATOR_RESIDENTS_SCHEMA, OPERATOR_RESIDENTS_MAX, OPERATOR_NATIONS_MAX, OPERATOR_DEFAULTS, parseOperatorNations, createResidentMemory, createOperatorBudget, decideNext, noteOutcome, residentView, bellOf, wideMarchDue, nearChoice, pruneOwnTiles } from './local-play-operator-policy.mjs';
 import { createWideMarch } from './local-play-operator-wide-march.mjs';
 import { createWideHost } from './local-play-operator-wide-host.mjs';
 import { profileForHash } from '../../../permutation-server/web/sdk/frontier/profile.mjs';
 import { claimTargets, settlerCost, freeWideSites } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 import { createWideLandReader, expansionTargets, headingOf, withTerritory } from './local-play-operator-expansion.mjs';
 import { storesAt } from '../../../permutation-server/web/frontier/fland.mjs';
+import { citizenTagOf } from '../../../permutation-server/web/frontier/flocalplay-territory.mjs';
+import { ownLandOf, cachedFor } from './local-play-operator-land.mjs';
+export { ownLandOf, cachedFor } from './local-play-operator-land.mjs';
 import { RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resources.mjs';
 
 /**
@@ -63,6 +66,14 @@ import { RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resourc
 /** The village's ore (whole units) at `secs`, or null when unreadable (verify-pr206-209: tile claims are paid in ore). */
 export function oreAt(holding, secs) {
   try { return Number.isSafeInteger(secs) ? Number(storesAt(holding, secs, RESOURCE_ORDER)[RESOURCE_ORDER.indexOf('Ore')]?.value ?? null) : null; } catch { return null; }
+}
+/** The village's stores (whole units by resource index) at `secs`, or null when unreadable (ai-ore-reserve: what a Train needs). */
+export function storesNow(holding, secs) {
+  try { return Number.isSafeInteger(secs) ? storesAt(holding, secs, RESOURCE_ORDER).map(x => Number(x.value)) : null; } catch { return null; }
+}
+/** The village's food per hour in milli-food at `secs`, or null when unreadable (Q-LP19-1 (a): its food surplus). */
+export function foodMilliPerHourAt(holding, secs) {
+  try { const x = Number.isSafeInteger(secs) ? storesAt(holding, secs, RESOURCE_ORDER)[RESOURCE_ORDER.indexOf('Food')]?.perHour : null; return Number.isFinite(x) ? Math.round(x * 1000) : null; } catch { return null; }
 }
 export function coversSettlerCost(holding, secs, holdingsN) {
   try {
@@ -164,7 +175,7 @@ export function parseArgs(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
-    if (!k || !['count', 'relay-ports', 'herald', 'homes', 'cadence-ms', 'max-acts', 'max-refusals', 'min-gap-ms', 'nations', 'keys-dir', 'war', 'wide', 'lane', 'goals'].includes(k) || o[k] !== undefined || argv[i + 1] === undefined) throw new Error(`bad argument ${argv[i]}`);
+    if (!k || !['count', 'relay-ports', 'herald', 'homes', 'cadence-ms', 'max-acts', 'max-refusals', 'min-gap-ms', 'nations', 'keys-dir', 'war', 'wide', 'lane', 'goals', 'near'].includes(k) || o[k] !== undefined || argv[i + 1] === undefined) throw new Error(`bad argument ${argv[i]}`);
     o[k] = argv[i + 1];
   }
   if (o.war !== undefined && o.war !== OPERATOR_WAR_MODE) throw new Error(`--war must be exactly ${OPERATOR_WAR_MODE}`);
@@ -194,7 +205,9 @@ export function parseArgs(argv) {
     if (!Array.isArray(wide) || !wide.length || wide.length > 4096 || !wide.every(t => t && /^-?[0-9]{1,19}$/.test(String(t.p)) && /^-?[0-9]{1,19}$/.test(String(t.q)))) throw new Error('--wide');
     wide = Object.freeze(wide.map(t => Object.freeze({ p: String(t.p), q: String(t.q) })));
   }
-  return { count, ports, herald: o.herald, homes, war, ...(o.goals !== undefined ? { goals: o.goals } : {}), ...(o.lane !== undefined ? { lane: o.lane } : {}), ...(wide ? { wide } : {}), ...(nations ? { nations } : {}), ...(o['keys-dir'] !== undefined ? { keysDir: o['keys-dir'] } : {}), cadenceMs: num('cadence-ms', D.cadenceMs), maxActs: num('max-acts', D.maxActs), maxRefusals: num('max-refusals', D.maxRefusals), minGapMs: num('min-gap-ms', D.minGapMs) };
+  // (fix-loop16, `--near <the player's PUBLIC address>`, TEST-ONLY, only with `--wide` and without `--nations`: nearChoice)
+  if (o.near !== undefined && (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(o.near) || !wide || nations)) throw new Error('--near');
+  return { count, ports, herald: o.herald, homes, war, ...(o.near !== undefined ? { near: o.near } : {}), ...(o.goals !== undefined ? { goals: o.goals } : {}), ...(o.lane !== undefined ? { lane: o.lane } : {}), ...(wide ? { wide } : {}), ...(nations ? { nations } : {}), ...(o['keys-dir'] !== undefined ? { keysDir: o['keys-dir'] } : {}), cadenceMs: num('cadence-ms', D.cadenceMs), maxActs: num('max-acts', D.maxActs), maxRefusals: num('max-refusals', D.maxRefusals), minGapMs: num('min-gap-ms', D.minGapMs) };
 }
 
 /** PR #62's relay answer: this resident already acted in this bell (re-exported from resident-turns.mjs). */
@@ -227,6 +240,8 @@ export function spentBell(nowBell, deps) {
  * send and follow. → the line to print. `bell`: the bell of this round (`bellOf`), or null (then nothing is sent).
  * `deps` (tests): `read(wallet)`, `submit(order, ctx)`, `follow(signature)`, `now()` (ms), `nowSecs()`.
  */
+/** Whether the resident plays a territory world (a target carries territory facts, or it owns a tile already). */
+const territoryWorld = (targets, memory) => (memory.ownTiles ?? []).length > 0 || (Array.isArray(targets) && targets.some(t => t?.territory));
 export async function residentTurn(r, { homes, deps, bell = null, wideTargets = null }) {
   const t = deps.now();
   // (a war resident's bell is the one its eyes read this round — the same chain clock —; its budget is asked after the
@@ -237,6 +252,19 @@ export async function residentTurn(r, { homes, deps, bell = null, wideTargets = 
   if (!war) {
     const allow = r.budget.allow(t, turnBell);
     if (!allow.ok) return { resident: r.index, wallet: r.key.address, step: 'budget', outcome: allow.stopped ? 'stopped' : 'later', why: allow.why };
+  }
+  // (fix-loop16, `--near`: this resident has no nation until the player's first village is seen; then nearChoice names
+  //  its nation and its province, and its claims head toward the player's village)
+  if (r.memory.near && !r.memory.near.home) {
+    let theirs = null;
+    try { const pm = await deps.read(r.memory.near.wallet); theirs = deps.view ? deps.view(pm) : residentView(pm, (kind, bytes) => decodePrefix(kind, bytes, { profile: 2 })); } catch { theirs = null; }
+    const c = theirs?.holding ? nearChoice(homes, theirs.holding, theirs.faction) : null;
+    if (!c) return { resident: r.index, wallet: r.key.address, step: 'near', outcome: 'wait', why: 'waiting for the player\'s first village (joins the nearest other nation then)', test_only: true };
+    r.memory.near.home = { nation: c.nation, p: c.p, q: c.q };
+    r.memory.faction = c.nation;
+    r.memory.heading = { toward: { p: String(theirs.holding.p), q: String(theirs.holding.q) } };
+    return { resident: r.index, wallet: r.key.address, step: 'near', outcome: 'chosen', nation: c.nation, home: `${c.p},${c.q}`, player_village: `${theirs.holding.p},${theirs.holding.q}`, distance: c.distance,
+      why: `the nearest village site of another nation is ${c.distance} province(s) from the player's village: join that nation and ask for that site`, test_only: true };
   }
   let me;
   try { me = await deps.read(r.key.address); } catch (e) { return { resident: r.index, wallet: r.key.address, step: 'read', outcome: 'no-answer', why: String(e?.message ?? e).slice(0, 80) }; }
@@ -262,7 +290,14 @@ export async function residentTurn(r, { homes, deps, bell = null, wideTargets = 
     //  after a wide village settles and the third village was priced as a second — 800 for a 1,200 cost, refused
     //  Insufficient (Custom 21) live; the resident's own record of its wide villages counts too)
     const wideHeld = Math.max(Number.isInteger(view?.wide) ? view.wide : 0, (r.memory.wideVillages ?? []).length);
-    wide = { targets, canClaim: !!v && Number.isSafeInteger(secs) && coversSettlerCost(v.decoded, secs, 1 + wideHeld), ore: oreAt(v?.decoded, secs) };
+    wide = { targets, canClaim: !!v && Number.isSafeInteger(secs) && coversSettlerCost(v.decoded, secs, 1 + wideHeld), ore: oreAt(v?.decoded, secs), stores: storesNow(v?.decoded, secs) };
+    // (owner-answers-logic, Q-LP19-1 (a): its own land — the food surplus a far target is weighed against — and the tiles
+    //  the world let go leave its memory; pruneOwnTiles / landTooDear in the policy)
+    if (v && territoryWorld(targets, r.memory)) {
+      const own = await ownLandOf({ citizen: me?.citizen?.address, foodMilliPerHour: foodMilliPerHourAt(v.decoded, secs), rememberedTiles: (r.memory.ownTiles ?? []).length, deps });
+      if (own.land) wide.land = own.land;
+      if (own.records) { const dropped = pruneOwnTiles(r.memory, own.records, citizenTagOf(me.citizen.address)); if (dropped.length) r.tilesDropped = dropped; }
+    }
     // (only when a claim is due: the herald's capture of the nearest targets names their free sites — one read, at most 4)
     if (wide.canClaim && wide.targets.length && deps.route) {
       try {
@@ -318,9 +353,12 @@ export async function residentTurn(r, { homes, deps, bell = null, wideTargets = 
     }
   }
   const d = decideNext(r.memory, view, { homes, wide, nowSecs: view?.joined === false ? await deps.nowSecs().catch(() => null) : null,
-    war: snap ? { nowBell, reserve: snap.reserve, hostCount: snap.hostCount, march: snap.march, settling: snap.settling } : null });
+    war: snap ? { nowBell, reserve: snap.reserve, hostCount: snap.hostCount, march: snap.march, settling: snap.settling, army: snap.army, threatened: snap.threatened } : null });
   const seen = { joined: view?.joined ?? null, faction: view?.faction ?? null, village: view?.holding ? `${view.holding.p},${view.holding.q},${view.holding.site}` : null,
-    ...(snap ? { bell: nowBell, reserve: snap.reserve, hosts: snap.hostCount, ready: snap.ready, ...(snap.goals ? { goals: snap.goals } : {}) } : {}) };
+    ...(wide?.land ? { land: { food_per_hour: wide.land.foodMilliPerHour / 1000, upkeep_per_hour: wide.land.upkeepMilliPerHour / 1000, tiles: wide.land.tiles, remembered: (r.memory.ownTiles ?? []).length } } : {}),
+    ...(r.tilesDropped ? { tiles_dropped: r.tilesDropped } : {}), ...(d.dear ? { dear: d.dear } : {}),
+    ...(snap ? { bell: nowBell, reserve: snap.reserve, hosts: snap.hostCount, ready: snap.ready, ...(snap.threatened ? { threatened: true } : {}), ...(Number.isFinite(wide?.ore) ? { ore: wide.ore } : {}), ...(snap.goals ? { goals: snap.goals } : {}) } : {}) };
+  r.tilesDropped = null;
   if (d.wait) { noteOutcome(r.memory, d, 'wait'); return { resident: r.index, wallet: r.key.address, step: 'decide', outcome: 'wait', why: d.why, seen }; }
   if (war) {
     // (one action per resident per turn, owner Q16-2: a war resident that acted this turn waits for the next)
@@ -427,7 +465,7 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => { summary(s); stop.abort(s); });
   let keys;
   try { keys = Array.from({ length: o.count }, (_, index) => (o.keysDir ? keptTestKey(o.keysDir, index) : memoryTestKey())); } catch (e) { process.stderr.write(`operator residents: ${e.message}\n`); return 64; }
-  residents = Array.from({ length: o.count }, (_, index) => ({ index, key: keys[index], port: o.ports[index], memory: createResidentMemory(index, o.nations?.[index], { war: o.war }),
+  residents = Array.from({ length: o.count }, (_, index) => ({ index, key: keys[index], port: o.ports[index], memory: { ...createResidentMemory(index, o.nations?.[index], { war: o.war }), ...(o.near && index === 0 ? { near: { wallet: o.near, home: null } } : {}) },
     budget: createOperatorBudget({ maxActs: o.maxActs, maxRefusals: o.maxRefusals, minGapMs: o.minGapMs }), identity: null, rulesetHash: null }));
   residents.forEach(r => { r.signer = pageShapedSigner(r.key); r.origin = `http://127.0.0.1:${r.port}`; });
   print(JSON.stringify({ schema: OPERATOR_RESIDENTS_SCHEMA, mode: OPERATOR_RESIDENTS_MODE, test_only: true, keys: o.keysDir ? 'TEST keys kept in the persisted world\'s private keys dir (0600 files, 0700 dir); never printed' : 'memory-only TEST keys, made by this process, never written', wallets: residents.map(r => r.key.address), ...(o.war ? { war: OPERATOR_WAR_MODE } : {}) }));
@@ -446,7 +484,7 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     }
   }
   if (stop.signal.aborted) return 0;
-  print(JSON.stringify({ step: 'ready', residents: residents.map(r => ({ resident: r.index, wallet: r.key.address, relay: r.origin, faction: r.memory.faction })) }));
+  print(JSON.stringify({ step: 'ready', residents: residents.map(r => ({ resident: r.index, wallet: r.key.address, relay: r.origin, faction: r.memory.near && !r.memory.near.home ? null : r.memory.faction, ...(r.memory.near ? { near: true } : {}) })) }));
   const posts = new Map(residents.map(r => [r.origin, relayPost(globalThis.fetch, a => { r.lastRefusal = a; })]));
   const postFor = r => posts.get(r.origin);
   const deps = {
@@ -455,6 +493,9 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     season: () => getJson(`${o.herald}/h/season`),
     read: wallet => getJson(`${o.herald}/h/me/${wallet}`),
     route: places => getJson(`${o.herald}/h/world/wide/route?at=${encodeURIComponent(places.map(t => `${t.p},${t.q}`).join(';'))}`),
+    // (Q-LP19-1 (a): its own territory summary; the territory tiles only when a tile was let go — shared, kept 20 s)
+    territoryPlayer: citizen => getJson(`${o.herald}/h/world/wide/territory/player/${citizen}`),
+    territoryTiles: cachedFor(20_000, () => getJson(`${o.herald}/h/world/wide/territory`, 6000)),
     submit: (order, r) => submitLocalAct(order, { allowed: () => ({ ok: true, relay: r.origin }), identity: () => r.identity, rulesetHash: () => r.rulesetHash, signer: () => r.signer, post: postFor(r) }),
     follow: (signature, r) => followLocalAct(signature, { origin: r.origin, still: () => !stop.signal.aborted, post: postFor(r), tries: 20, every: 1000 }),
   };

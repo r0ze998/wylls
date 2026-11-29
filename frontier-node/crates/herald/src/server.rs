@@ -18,7 +18,9 @@
 //! `X-Content-Type-Options: nosniff`, and a CSP — the web design §12 policy
 //! for `/frontier/*`, `default-src 'none'; frame-ancestors 'none'`
 //! elsewhere. `/h/*` answers carry `Access-Control-Allow-Origin: *` (public
-//! data; the page's loopback `?herald=` override reads them cross-origin).
+//! data; the page's loopback `?herald=` override reads them cross-origin) —
+//! except the nation chat's `/h/chat/*` (`crate::chat`: a nation's private
+//! messages, POST reads with a wallet-signed token), which carries none.
 //!
 //! **`/gw/*`** is the relay's public listener (§8.3) on this origin, as
 //! `permutation-server/src/play/proxy.rs`: GET/POST/OPTIONS only, a safe
@@ -113,6 +115,8 @@ pub struct App {
     pub local_play: Option<Value>,
     /// The hosts `Host` (and a WS `Origin`) may name (B13).
     pub hosts: HostPolicy,
+    /// Nation chat (`crate::chat`; `--chat-dir`), or `None`: every `/h/chat/*` path answers 404 ChatOff.
+    pub chat: Option<Arc<crate::chat::Chat>>,
     cache: Mutex<LiveCache>,
     /// Open sockets per client address ([`WS_PER_CLIENT`]).
     ws_clients: Mutex<std::collections::HashMap<IpAddr, usize>>,
@@ -258,12 +262,19 @@ impl HostPolicy {
 type SeasonKey = (u64, Option<(u64, i64)>);
 /// A season answer: body and ETag.
 type SeasonAnswer = Arc<(Vec<u8>, String)>;
+/// A territory answer (`/h/world/wide/territory`): gzip, JSON and ETag.
+#[cfg(feature = "wide-world-experimental")]
+type TerritoryAnswer = Arc<(Vec<u8>, Vec<u8>, String)>;
 
 #[derive(Default)]
 struct LiveCache {
     season: Option<(SeasonKey, SeasonAnswer)>,
     overview: std::collections::BTreeMap<u16, (u64, Arc<Vec<u8>>)>,
     roster: std::collections::BTreeMap<u16, (u64, Arc<Vec<u8>>)>,
+    /// `/h/world/wide/territory` (`wide_territory.rs`): one answer per
+    /// territory revision — `(gzip, json, etag)` — shared by every viewer.
+    #[cfg(feature = "wide-world-experimental")]
+    territory: Option<(u64, TerritoryAnswer)>,
 }
 
 impl App {
@@ -287,6 +298,7 @@ impl App {
             ws_stats: Arc::new(WsStats::default()),
             local_play: None,
             hosts: HostPolicy::default(),
+            chat: None,
             cache: Mutex::new(LiveCache::default()),
             ws_clients: Mutex::new(std::collections::HashMap::new()),
         }
@@ -307,6 +319,11 @@ pub fn router(app: Shared) -> Router {
         .route("/h/world/wide", get(world_wide))
         .route("/h/world/wide/page", get(world_wide_page))
         .route("/h/world/wide/route", get(world_wide_route))
+        .route("/h/world/wide/territory", get(world_wide_territory))
+        .route(
+            "/h/world/wide/territory/player/{citizen}",
+            get(world_wide_territory_player),
+        )
         .route("/h/overview/{ring}/{file}", get(overview))
         .route("/h/roster/{ring}/latest.bin", get(roster))
         .route("/h/province/{pq}/{bell}", get(province))
@@ -322,6 +339,8 @@ pub fn router(app: Shared) -> Router {
         // MC hook: the conquest read paths (CONQUEST-CONTRACT §4.5, §8.4)
         .merge(crate::cqroutes::mount())
         // MC hook end
+        // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff)
+        .merge(crate::chat::mount())
         .route("/", get(|| async { redirect("/frontier/") }))
         .route("/frontier", get(|| async { redirect("/frontier/") }))
         .route("/frontier/", get(web))
@@ -382,7 +401,8 @@ async fn security_headers(req: Request, next: Next) -> Response {
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(csp),
     );
-    if path.starts_with("/h/") {
+    // (nation chat answers are a nation's private messages: never readable cross-origin)
+    if path.starts_with("/h/") && !path.starts_with("/h/chat/") {
         h.insert(
             header::ACCESS_CONTROL_ALLOW_ORIGIN,
             HeaderValue::from_static("*"),
@@ -607,6 +627,105 @@ async fn world_wide_route(
     }
 }
 
+/// `/h/world/wide/territory` (`wide_territory.rs`, territory-map-2): the
+/// captured territory province records' owned tiles, built once per
+/// territory revision (gzip and ETag with it); `If-None-Match` → 304.
+#[cfg(feature = "wide-world-experimental")]
+async fn world_wide_territory(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if app.season.cluster.trim().eq_ignore_ascii_case("fixture") {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "FixtureWorldUnavailable");
+    }
+    let entry = {
+        let f = read_fold(&app);
+        let Some(rev) = f.wide.as_ref().map(|w| w.territory_revision()) else {
+            return err(StatusCode::SERVICE_UNAVAILABLE, "NoSeasonYet");
+        };
+        let mut c = app.cache.lock().unwrap_or_else(|e| e.into_inner());
+        match &c.territory {
+            Some((r, e)) if *r == rev => e.clone(),
+            _ => {
+                let v = match crate::wide_territory::territory_json(&f) {
+                    Ok(v) => v,
+                    Err(e) => return err(wide_status(e), e.code()),
+                };
+                let body = serde_json::to_vec(&v).unwrap_or_default();
+                let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
+                let e = Arc::new((crate::files::gzip(&body), body, etag));
+                c.territory = Some((rev, e.clone()));
+                e
+            }
+        }
+    };
+    etag_answer(&h, &entry.0, &entry.1, &entry.2)
+}
+
+/// `/h/world/wide/territory/player/{citizen}` (`wide_territory.rs`,
+/// player-territory-records, owner 2026-11-25 18:50 Q-TM2-1): ONE Citizen's
+/// captured territory summary (tiles, upkeep clock, unpaid, next claim
+/// price), with the territory route's cache rules (`max-age=5`, ETag, gzip,
+/// `If-None-Match` → 304). Built per request: one account lookup.
+#[cfg(feature = "wide-world-experimental")]
+async fn world_wide_territory_player(
+    State(app): State<Shared>,
+    Path(citizen): Path<String>,
+    h: HeaderMap,
+) -> Response {
+    if app.season.cluster.trim().eq_ignore_ascii_case("fixture") {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "FixtureWorldUnavailable");
+    }
+    let Ok(citizen) = citizen.parse::<solana_address::Address>() else {
+        return err(StatusCode::BAD_REQUEST, "BadCitizen");
+    };
+    let body = {
+        let f = read_fold(&app);
+        match crate::wide_territory::player_json(&f, &citizen.to_bytes()) {
+            Ok(v) => serde_json::to_vec(&v).unwrap_or_default(),
+            Err(e) => return err(wide_status(e), e.code()),
+        }
+    };
+    let etag = format!("\"{}\"", &hex::encode(Sha256::digest(&body))[..32]);
+    let gz = if accepts_gzip(&h) {
+        crate::files::gzip(&body)
+    } else {
+        vec![]
+    };
+    etag_answer(&h, &gz, &body, &etag)
+}
+
+/// A shared public JSON answer with its ETag (`max-age=5`): 304 when
+/// `If-None-Match` names it, else the gzip body when the client takes gzip.
+#[cfg(feature = "wide-world-experimental")]
+fn etag_answer(h: &HeaderMap, gz: &[u8], body: &[u8], etag: &str) -> Response {
+    let cache = "public, max-age=5";
+    if h.get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
+    {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::ETAG, etag.to_string()),
+                (header::CACHE_CONTROL, cache.into()),
+            ],
+        )
+            .into_response();
+    }
+    let mut r = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::ETAG, etag)
+        .header(header::VARY, "Accept-Encoding");
+    let out = if accepts_gzip(h) {
+        r = r.header(header::CONTENT_ENCODING, "gzip");
+        gz.to_vec()
+    } else {
+        body.to_vec()
+    };
+    r.body(Body::from(out))
+        .unwrap_or_else(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Internal"))
+}
+
 /// `/h/grants?citizen=<base58>` (`grants.rs`): the season's ② Grants from
 /// their records; with `citizen`, only the Grants that Citizen is a party
 /// to (issuer or grantee) — the page asks with its own Citizen and draws
@@ -645,6 +764,16 @@ async fn world_wide_page(State(_app): State<Shared>) -> Response {
 
 #[cfg(not(feature = "wide-world-experimental"))]
 async fn world_wide_route(State(_app): State<Shared>) -> Response {
+    err(StatusCode::SERVICE_UNAVAILABLE, "WideWorldUnavailable")
+}
+
+#[cfg(not(feature = "wide-world-experimental"))]
+async fn world_wide_territory(State(_app): State<Shared>) -> Response {
+    err(StatusCode::SERVICE_UNAVAILABLE, "WideWorldUnavailable")
+}
+
+#[cfg(not(feature = "wide-world-experimental"))]
+async fn world_wide_territory_player(State(_app): State<Shared>) -> Response {
     err(StatusCode::SERVICE_UNAVAILABLE, "WideWorldUnavailable")
 }
 

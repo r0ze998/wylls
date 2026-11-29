@@ -10,8 +10,14 @@
 //   1. no Citizen yet                 → Join its nation (fixed per resident index: OPERATOR_FACTIONS)
 //   2. a Citizen, no village          → PlaceHome on the next untried heartland site of its nation (the runner's own
 //                                       `ready-for-join` list; the program rechecks the site and refuses a taken one)
-//   3. a village                      → the next command of a fixed rotation (OPERATOR_ROTATION); a command the program
-//                                       refused waits OPERATOR_COOLDOWN decisions before it is asked for again
+//   3. a village                      → first ONE mine (Build item 3; owner 2026-11-25 17:58 Q-AOR-1,
+//                                       local-play-operator-mine.mjs), then the next command of a fixed rotation
+//                                       (OPERATOR_ROTATION); a command the program
+//                                       refused waits OPERATOR_COOLDOWN decisions before it is asked for again;
+//                                       in a wide world, until its next wide-land village is built, no Train at or
+//                                       above one host (300 troops): the food and gold are saved for the village
+//                                       (owner 2026-11-25 20:03 Q-AEM-1 (b), local-play-operator-reserve.mjs)
+//                                       and no new tile but the one that village stands on (owner 22:28 Q-VPR241-1 (b))
 // and the budget (`createOperatorBudget`): ONE action per resident per bell (owner decision Q16-2, 2026-11-18 21:44:
 // "one action per resident per turn; operator AI must not double-act"). The bell is the program's own:
 // floor((chain unix seconds − Season.GENESIS_TS) / 600), the chain time from the herald's `/h/status` and GENESIS_TS from
@@ -37,8 +43,13 @@
 // Still one action per bell; the world's runner settles the claims (itest wide_play).
 // EXCEPT in a TEST-ONLY war world (`--operator-war operator-war-v1`, owner t359u): a resident whose memory says `war`
 // also marches (the page's own Depart), aimed and sized by local-play-operator-war.mjs, one action per turn (Q16-2).
-import { OPERATOR_WAR_MAX, WAR_COOLDOWN_BELLS, warStep, warHomeOrder } from './local-play-operator-war.mjs';
-import { nearerOwnVillage, claimCostV1 } from '../../../permutation-server/web/frontier/flocalplay-territory.mjs';
+import { OPERATOR_WAR_MAX, WAR_COOLDOWN_BELLS, MUSTER_MIN, warStep, warHomeOrder } from './local-play-operator-war.mjs';
+import { oreReserve, tilePays, coversTrain, oreTurn, savingCapsTrain } from './local-play-operator-reserve.mjs';
+export { OPERATOR_ORE_RESERVE, OPERATOR_VILLAGE_SAVING } from './local-play-operator-reserve.mjs';
+import { OPERATOR_EARLY_MINE, minesOf, earlyMineDue, noteEarlyMine } from './local-play-operator-mine.mjs';
+export { OPERATOR_EARLY_MINE } from './local-play-operator-mine.mjs';
+import { nearerOwnVillage, tileUpkeepV1 } from '../../../permutation-server/web/frontier/flocalplay-territory.mjs';
+import { distance } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
 
 export const OPERATOR_RESIDENTS_MODE = 'operator-residents-v1';
 export const OPERATOR_RESIDENTS_SCHEMA = 'frontier-local-play-operator-residents-v1';
@@ -128,6 +139,28 @@ export function homesOf(lines) {
 }
 
 const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
+
+/**
+ * (fix-loop16, owner 2026-11-25 12:04 Q-LP16-2 (b)) `--near` (launcher `--operator-near operator-near-v1`, play-local
+ * `--ai-near`), TEST-ONLY, wide worlds: resident 0 joins no nation until the PLAYER has a first village, then takes the
+ * village site of ANOTHER nation that is nearest to it — so tiles of another nation come to stand within an
+ * expedition's reach of the player's start (loop-play16: the AI-free nations' rim sites neighbour only each other, and
+ * no other nation's tile was ever within the road's 4 provinces). No rule changes: the choice of a nation and a site.
+ */
+export const OPERATOR_NEAR_MODE = 'operator-near-v1';
+const hexDistance = (a, b) => { const dp = a.p - b.p, dq = a.q - b.q; return Math.max(Math.abs(dp), Math.abs(dq), Math.abs(dp + dq)); };
+/**
+ * The near resident's choice (pure): among `homes` (`[{p, q, nation}]`, homesOf) of every nation but the player's
+ * (`playerFaction`), the province nearest to the player's village `village` `{p, q}` — ties: the lower nation, then p, q.
+ * → `{nation, p, q, distance}`, or null (no village yet, or no home of another nation).
+ */
+export function nearChoice(homes, village, playerFaction) {
+  const v = village && Number.isSafeInteger(Number(village.p)) && Number.isSafeInteger(Number(village.q)) ? { p: Number(village.p), q: Number(village.q) } : null;
+  if (!v || !Number.isInteger(playerFaction)) return null;
+  const best = (homes ?? []).filter(h => h.nation !== playerFaction).map(h => ({ nation: h.nation, p: h.p, q: h.q, distance: hexDistance(h, v) }))
+    .sort((a, b) => a.distance - b.distance || a.nation - b.nation || a.p - b.p || a.q - b.q)[0];
+  return best ? Object.freeze(best) : null;
+}
 /** Every heartland site of `faction`, nearest ring first (`outward`: farthest first, the wide world's rim), then by place: `[{p, q, site}]` (sites 0-11; the program decides which exist). */
 export function homeCandidates(homes, faction, { outward = false } = {}) {
   return (homes ?? []).filter(h => h.nation === faction)
@@ -164,10 +197,61 @@ export function residentView(me, decode) {
   return Object.freeze({ joined: true, faction, holding, wide });
 }
 
+/**
+ * (owner-answers-logic, owner 2026-11-26 10:52 Q-LP19-1 (a); no rule change) Whether a NATION-REACH village target `t`
+ * is too dear for this resident's land: the tile of its site would add more upkeep per hour than the village's food
+ * surplus. loop-play19: a target reached through a nation-mate's land 252 provinces from the resident's own villages —
+ * the tile's upkeep distance counts from the claimer's NEAREST own village (TQ-2), so that one tile made the land cost
+ * 137.79 food/h against 40 made; unpaid 24 turns, then the tile was let go.
+ *   t        a claim target (`{p, q, reach?, territory?}`); only one with a `reach` witness (the nation's land) and the
+ *            territory facts (a territory world) is ever too dear — a target within reach of home is near by the reach
+ *            rule itself, and outside a territory world there is no upkeep
+ *   home     the first home `{p, q}`; `villages` the resident's own wide villages (memory.wideVillages)
+ *   ownTiles the resident's own tiles: a province where it owns a tile already is not judged (its upkeep is paid)
+ *   land     `{foodMilliPerHour, upkeepMilliPerHour}` — the first home's food per hour and the land's upkeep now (the
+ *            resident's territory summary), both milli-food; not known → nothing is judged too dear
+ * → null (not too dear) or `{dist, addMilli, surplusMilli}`.
+ */
+export function landTooDear(t, { home, villages = [], ownTiles = [], land = null } = {}) {
+  if (!t || !t.reach || !t.territory || !land || !Number.isFinite(land.foodMilliPerHour) || !Number.isFinite(land.upkeepMilliPerHour)) return null;
+  if ((ownTiles ?? []).some(o => String(o.p) === String(t.p) && String(o.q) === String(t.q))) return null;
+  let dist;
+  try { const v = nearerOwnVillage(home, t, villages); dist = distance(v ?? home, t); } catch { return null; }
+  if (!Number.isFinite(dist)) return null;
+  const addMilli = tileUpkeepV1(dist), surplusMilli = land.foodMilliPerHour - land.upkeepMilliPerHour;
+  return addMilli > surplusMilli ? { dist, addMilli, surplusMilli } : null;
+}
+
+/** How many decisions a tile the resident claimed is kept in its memory before the herald's territory read may drop it
+ *  (the herald captures a landed claim a few seconds later; a round is OPERATOR_DEFAULTS.cadenceMs). */
+export const OWN_TILE_READ_GRACE = 10;
+/**
+ * (owner-answers-logic, loop-play19 side fact of Q-LP19-1) The resident's memory of its own tiles after the herald's
+ * territory read: a tile the read shows as not its own — let go for unpaid upkeep, farthest first — leaves
+ * `memory.ownTiles`, so its OPERATOR_TILES_MAX count, its claim price guess and its next site choice are right again.
+ * `records`: heraldTerritoryRecords (Map "p,q" → {owners}; a province absent has no owned tile at all), `ownTag` its
+ * Citizen tag. A tile noted in the last OWN_TILE_READ_GRACE decisions stays (the read may predate the claim). No usable
+ * read (null) → nothing changes. → the tiles dropped ("p,q,tile").
+ */
+export function pruneOwnTiles(memory, records, ownTag) {
+  if (!(records instanceof Map) || typeof ownTag !== 'string' || !ownTag || !Array.isArray(memory.ownTiles)) return [];
+  const dropped = [], keep = [];
+  for (const o of memory.ownTiles) {
+    const fresh = Number.isInteger(o.at) && memory.decisions - o.at < OWN_TILE_READ_GRACE;
+    const owner = records.get(`${o.p},${o.q}`)?.owners?.[o.tile] ?? null;
+    if (!fresh && owner !== ownTag) dropped.push(`${o.p},${o.q},${o.tile}`);
+    else keep.push(o);
+  }
+  if (dropped.length) memory.ownTiles = keep;
+  return dropped;
+}
+
 /** At most this many wide claims per resident (slots 2 and 3). */
 export const OPERATOR_WIDE_CLAIMS = 2;
 /** territory-impl: the most tiles an operator resident claims (its land then grows only through villages and keeps). */
 export const OPERATOR_TILES_MAX = 24;
+/** The troops a resident with no host trains up to before its first march into the wide land (a host is at least 100). */
+export const WIDE_HOST_TROOPS = 110;
 /** (TEST-ONLY wide march) Marches into the wide land per resident, and the turns between two of them. */
 export const OPERATOR_WIDE_MARCHES = 2;
 export const WIDE_MARCH_GAP_BELLS = 40;
@@ -207,7 +291,17 @@ const key = a => (a.name === 'Build' ? `Build:${a.item ?? a.fields?.item}` : a.n
  * `submitLocalAct`), or `{wait: true, why}`. `view` from `residentView`; `homes` from `homesOf`; `nowSecs` the clock
  * the Join's expiry is counted from. Pure: the memory is changed only by `noteOutcome`.
  */
-export function decideNext(memory, view, { homes, nowSecs, war = null, wide = null }) {
+export function decideNext(memory, view, opts) {
+  const d = decideCore(memory, view, opts);
+  // (Q-LP19-1 (a): said in the decision's reason, so the log shows which far targets were left and why)
+  const wide = opts?.wide, h = view?.holding;
+  if (!h || !Array.isArray(wide?.targets) || !wide.land || typeof d?.why !== 'string') return d;
+  const dear = wide.targets.map(t => ({ t, x: landTooDear(t, { home: h, villages: memory.wideVillages, ownTiles: memory.ownTiles, land: wide.land }) })).filter(e => e.x);
+  if (!dear.length) return d;
+  const f = dear[0];
+  return { ...d, dear: dear.map(e => `${e.t.p},${e.t.q}`), why: `${d.why} (skipped ${dear.length} nation-reach target(s) whose site tile costs more upkeep than the food surplus: ${f.t.p},${f.t.q} is ${f.x.dist} provinces from my nearest village, +${(f.x.addMilli / 1000).toFixed(2)} food/h > ${(f.x.surplusMilli / 1000).toFixed(2)} food/h spare)` };
+}
+function decideCore(memory, view, { homes, nowSecs, war = null, wide = null }) {
   if (view === null || view === undefined) return { wait: true, why: 'the herald did not give a readable answer' };
   if (!view.joined) {
     if (!Number.isSafeInteger(nowSecs) || nowSecs <= 0) return { wait: true, why: 'no clock for the Join expiry' };
@@ -218,7 +312,9 @@ export function decideNext(memory, view, { homes, nowSecs, war = null, wide = nu
     const tried = new Set(memory.triedHomes);
     // (wide play: a filed rim request is settled by the world's runner at its turn's end: wait for it)
     if ((memory.ticketUntil ?? 0) > memory.decisions) return { wait: true, why: 'a rim village request is waiting for its turn to settle' };
-    const next = (memory.war ? warHomeCandidates(homes, view.faction, memory.index) : homeCandidates(homes, view.faction, { outward: !!wide })).find(h => !tried.has(`${h.p},${h.q},${h.site}`));
+    // (fix-loop16, `--near`: the chosen province beside the player's village first, site by site; then the usual order)
+    const nearFirst = memory.near?.home && view.faction === memory.near.home.nation ? Array.from({ length: 12 }, (_, site) => ({ p: memory.near.home.p, q: memory.near.home.q, site })) : [];
+    const next = [...nearFirst, ...(memory.war ? warHomeCandidates(homes, view.faction, memory.index) : homeCandidates(homes, view.faction, { outward: !!wide }))].find(h => !tried.has(`${h.p},${h.q},${h.site}`));
     if (!next) return { wait: true, why: 'no untried heartland site of this nation' };
     // (wide play: past the heartland — a settled rim province — a first village is a one-site request, FileTicket: the
     //  program's PlaceHome names no province past the Season's base r_max)
@@ -231,14 +327,44 @@ export function decideNext(memory, view, { homes, nowSecs, war = null, wide = nu
   const nearer = t => { const v = nearerOwnVillage(h, t, memory.wideVillages); return v ? { village: v } : {}; };
   // (verify-pr206-209: live, 2 of 3 growth claims were refused Insufficient — a tile claim is sent only when the ore
   //  read covers the next tile's price; an unknown ore read does not block)
-  const oreCovers = () => !Number.isFinite(wide?.ore) || wide.ore >= claimCostV1((memory.ownTiles ?? []).length);
+  // (ai-ore-reserve, owner 2026-11-25 09:33 Q-LP15-4 (b): and only when the ORE RESERVE stays behind — one training
+  //  batch, the troops still missing for its next host, its next village's ore; no tile while an own keep near it is
+  //  under contest. local-play-operator-reserve.mjs)
+  // (Q-LP19-1 (a): a nation-reach target whose site tile would cost more upkeep than the village's food surplus is
+  //  skipped — for the village claim, the site tile, and the saving for it; landTooDear above)
+  const dearOf = t => landTooDear(t, { home: h, villages: memory.wideVillages, ownTiles: memory.ownTiles, land: wide?.land ?? null });
+  const targets = Array.isArray(wide?.targets) ? wide.targets.filter(t => !dearOf(t)) : [];
+  const skipped = Array.isArray(wide?.targets) ? wide.targets.length - targets.length : 0;
+  const atWar = !!(memory.war && war);
+  const stores = Array.isArray(wide?.stores) ? wide.stores : null;
+  const ore = Number.isFinite(wide?.ore) ? wide.ore : null;
+  const army = atWar ? (Number.isFinite(war.army) ? war.army : Number(war.reserve ?? 0)) : wide?.needHost ? Number(wide.needHost.reserve ?? 0) : null;
+  const threatened = atWar && (war.threatened === true || war.march?.kind === 'defend');
+  const villageDue = !!wide && targets.length > 0 && (memory.claims ?? 0) < OPERATOR_WIDE_CLAIMS;
+  const oreKept = oreReserve({ army, hostGoal: atWar ? MUSTER_MIN : wide?.needHost ? WIDE_HOST_TROOPS : 0, threatened,
+    villagesHeld: villageDue ? 1 + Math.max(Number.isInteger(view.wide) ? view.wide : 0, (memory.wideVillages ?? []).length) : null });
+  const oreCovers = () => tilePays(ore, (memory.ownTiles ?? []).length, oreKept);
+  // (ai-early-mine: SAVING FOR ITS FIRST WIDE VILLAGE — a wide village can still be claimed (wide land in reach, a site
+  //  not yet refused, a claim left) and the resident has none yet (its record's count, its own landed claims)
+  const villageSite = () => { const tried = new Set(memory.triedClaims ?? []); return targets.some(t => (Array.isArray(t.free) ? t.free : Array.from({ length: 12 }, (_, site) => site)).some(site => !tried.has(`${t.p},${t.q},${site}`))); };
+  const savingFirstVillage = villageDue && Math.max(Number.isInteger(view.wide) ? view.wide : 0, (memory.wideVillages ?? []).length, memory.claims ?? 0) === 0 && villageSite();
+  // (ai-early-mine, owner 2026-11-25 20:03 Q-AEM-1 (b): until its next wide-land village is built the resident's troops
+  //  are capped at one host — no Train at or above 300 — so the food and gold are saved for the village; with the
+  //  village claimed, or none claimable (no wide land in reach, every site tried, no claim left), it trains freely)
+  // (a host on the march is not among the hosts the war eyes read where they stand: its troops at departure are in
+  //  the village's own transit record — `depMass`, thousandths — and count toward the cap too)
+  const marching = (Array.isArray(view.holding.decoded?.transit) ? view.holding.decoded.transit : []).reduce((n, t) => n + (t && Number(t.state) !== 0 ? Math.floor((Number(t.depMass) || 0) / 1000) : 0), 0);
+  const trainCapped = savingCapsTrain({ villagePlanned: savingFirstVillage, army: Number.isFinite(army) ? army + marching : army, wideVillages: 0 });
   // (territory-impl: grow the land — one more tile next to the resident's own, a turn apart, up to OPERATOR_TILES_MAX;
   //  the reach is its own tile's province (witness 'own'); a refused tile is not asked again. verify-pr206-209: also
   //  while it saves for its next village — a tile costs ore, not the settler's goods — so AI land grows by tiles, not
   //  only by village sites: before, the save-for-a-village Harvest came first and no growth claim was ever sent)
-  const grow = () => {
+  const growCandidate = () => {
     const own = memory.ownTiles ?? [];
-    if (!(wide && own.length && own.length < OPERATOR_TILES_MAX && (memory.cooldown.TerritoryClaim ?? 0) <= memory.decisions && memory.decisions % 2 === 0 && oreCovers())) return null;
+    if (!(wide && own.length && own.length < OPERATOR_TILES_MAX)) return null;
+    // (ai-early-mine, owner 2026-11-25 22:28 Q-VPR241-1 (b): while it saves for its FIRST wide village the resident buys
+    //  only the tile its next village stands on (the site tile, below) — no other new tile; their upkeep is food)
+    if (savingFirstVillage) return null;
     const tried = new Set(memory.triedTiles ?? []);
     for (const o of own) {
       const t = (wide.targets ?? []).find(x => x.p === o.p && x.q === o.q && x.territory);
@@ -252,6 +378,23 @@ export function decideNext(memory, view, { homes, nowSecs, war = null, wide = nu
     }
     return null;
   };
+  const grow = () => ((memory.cooldown.TerritoryClaim ?? 0) <= memory.decisions && memory.decisions % 2 === 0 && oreCovers() ? growCandidate() : null);
+  // (ai-ore-reserve: the tile of the next village's site, when the resident still has to claim it — the same choice
+  //  the village step below makes)
+  const siteTileDue = () => {
+    if (!villageDue || !targets.some(t => t.territory)) return false;
+    const tried = new Set(memory.triedClaims ?? []);
+    const next = targets.flatMap(t => (Array.isArray(t.free) ? t.free : Array.from({ length: 12 }, (_, site) => site)).map(site => ({ t, site }))).find(c => !tried.has(`${c.t.p},${c.t.q},${c.site}`));
+    const tile = next?.t.territory ? next.t.territory.siteTiles[next.site] : null;
+    return Number.isInteger(tile) && !(memory.ownTiles ?? []).some(o => o.p === next.t.p && o.q === next.t.q && o.tile === tile);
+  };
+  // (ai-ore-reserve: a Train is not asked for when the stores are known not to cover it; and with the army at its floor
+  //  and no threat, land and troops take turns — the land's turn only while a tile can really be claimed)
+  const landsTurn = () => oreTurn({ army, threatened, ore, troopsTurn: memory.troopsTurn === true, landWanted: siteTileDue() || !!growCandidate() }) === 'land';
+  // (ai-early-mine, owner 2026-11-25 17:58 Q-AOR-1 (b): ONE mine, early — the village's first command, the page's own
+  //  Build item 3 at its own price; not while threatened; local-play-operator-mine.mjs)
+  if (earlyMineDue(memory, { mines: minesOf(view.holding.decoded), stores, threatened, cooling: (memory.cooldown[`Build:${OPERATOR_EARLY_MINE.item}`] ?? 0) > memory.decisions }))
+    return { name: 'Build', v: { holding: h, item: OPERATOR_EARLY_MINE.item }, fields: { item: OPERATOR_EARLY_MINE.item }, earlyMine: true, why: 'one early mine: ore pays both troops and land' };
   // (a war resident of a wide world: its FIRST expedition into the wide land before the war step takes every ready host —
   //  loop-play4 B-6, war on by default: the AI nations both fight and go out into the wide land)
   if (memory.war && war && wide?.march && (memory.wideMarches ?? 0) === 0) return { name: 'WideMarch', plan: wide.march, why: `a ready host (${wide.march.host.troops} troops) marches into the wide land at ${wide.march.dest.p},${wide.march.dest.q} (arrival turn ${wide.march.arriveBell}), before the war takes it` };
@@ -264,7 +407,7 @@ export function decideNext(memory, view, { homes, nowSecs, war = null, wide = nu
     if (s?.wait) return { wait: true, why: s.why };
     if (s?.name === 'Depart') return { name: 'Depart', kind: s.kind, row: s.row, war: true, bell, ...(s.goal ? { goal: s.goal } : {}), why: `${s.goal ? `${s.goal} — ` : ''}${s.kind}: the keep at ${s.row.p},${s.row.q} (garrison ${s.row.troops ?? '?'}, host ${s.row.origin?.troops ?? '?'})` };
     if (s?.name === 'Muster' && view.holding.tile !== undefined) return { name: 'Muster', v: { holding: h }, fields: { unit: 0, troops: s.troops, tile: view.holding.tile }, war: true, bell, why: `a host of the reserve's ${s.troops} troops` };
-    if (s?.name === 'Train') return { name: 'Train', v: { holding: h }, fields: { unit: 0, n: s.n }, war: true, bell, why: `troops for the next host (reserve ${war.reserve ?? 0})` };
+    if (s?.name === 'Train' && !trainCapped && coversTrain(stores, s.n) && !landsTurn()) return { name: 'Train', v: { holding: h }, fields: { unit: 0, n: s.n }, war: true, bell, why: `troops for the next host (reserve ${war.reserve ?? 0})` };
   }
   // (TEST-ONLY wide march, wide-march-local: a ready host of a rim village marches INTO the bordering wide land — the
   //  page's own judged route, local-play-operator-wide-march.mjs; at most OPERATOR_WIDE_MARCHES, one at a time)
@@ -272,21 +415,21 @@ export function decideNext(memory, view, { homes, nowSecs, war = null, wide = nu
   if (wide?.needHost && view.holding.tile !== undefined) {
     const reserve = Number(wide.needHost.reserve ?? 0);
     if (reserve >= 100 && (memory.cooldown.WideMuster ?? 0) <= memory.decisions) return { name: 'Muster', v: { holding: h }, fields: { unit: 0, troops: Math.min(reserve, 300), tile: view.holding.tile }, wideHost: true, why: `a host of the reserve's ${Math.min(reserve, 300)} troops, to march into the wide land` };
-    if (reserve < 100 && (memory.cooldown.WideTrain ?? 0) <= memory.decisions) return { name: 'Train', v: { holding: h }, fields: { unit: 0, n: 110 - reserve }, wideHost: true, why: 'troops for a host that marches into the wide land' };
+    if (reserve < 100 && (memory.cooldown.WideTrain ?? 0) <= memory.decisions && coversTrain(stores, WIDE_HOST_TROOPS - reserve)) return { name: 'Train', v: { holding: h }, fields: { unit: 0, n: WIDE_HOST_TROOPS - reserve }, wideHost: true, why: 'troops for a host that marches into the wide land' };
   }
   if (wide?.march) return { name: 'WideMarch', plan: wide.march, why: `a ready host (${wide.march.host.troops} troops) marches into the wide land at ${wide.march.dest.p},${wide.march.dest.q} (arrival turn ${wide.march.arriveBell})` };
   // (TEST-ONLY wide play: save, then claim the nearest wide land within reach — header)
-  if (wide && Array.isArray(wide.targets) && wide.targets.length && (memory.claims ?? 0) < OPERATOR_WIDE_CLAIMS) {
+  if (wide && targets.length && (memory.claims ?? 0) < OPERATOR_WIDE_CLAIMS) {
     const tried = new Set(memory.triedClaims ?? []);
     // (a target's FREE sites when the herald's capture names them — flocalplay-wide.mjs freeWideSites; else every site)
     const sitesOf = t => (Array.isArray(t.free) ? t.free : Array.from({ length: 12 }, (_, site) => site));
     // (expansion-gameplay-1: a target reached through the nation's land carries its reach witness)
-    const next = wide.targets.flatMap(t => sitesOf(t).map(site => ({ t: { p: t.p, q: t.q }, site, reach: t.reach ? { p: t.reach.p, q: t.reach.q } : null }))).find(c => !tried.has(`${c.t.p},${c.t.q},${c.site}`));
+    const next = targets.flatMap(t => sitesOf(t).map(site => ({ t: { p: t.p, q: t.q }, site, reach: t.reach ? { p: t.reach.p, q: t.reach.q } : null }))).find(c => !tried.has(`${c.t.p},${c.t.q},${c.site}`));
     if (next) {
       const waiting = (memory.claimWaitUntil ?? 0) > memory.decisions || (memory.cooldown.WideClaim ?? 0) > memory.decisions;
       // (territory-impl, owner 2026-11-24 12:09 T-6: in a territory world the village stands on the resident's own tile —
       //  the site's tile is claimed first, one tile a turn, paid in ore; the same reach witness as the village claim)
-      const terr = wide.targets.find(t => t.p === next.t.p && t.q === next.t.q)?.territory ?? null;
+      const terr = targets.find(t => t.p === next.t.p && t.q === next.t.q)?.territory ?? null;
       const tile = terr ? terr.siteTiles[next.site] : null;
       const owned = terr && (memory.ownTiles ?? []).some(o => o.p === next.t.p && o.q === next.t.q && o.tile === tile);
       if (terr && !owned) {
@@ -315,6 +458,7 @@ export function decideNext(memory, view, { homes, nowSecs, war = null, wide = nu
     const a = OPERATOR_ROTATION[(memory.step + k) % OPERATOR_ROTATION.length];
     // (a war resident's troops and hosts are the war step's: its rotation is the economy only — Harvest and Build)
     if (memory.war && (a.name === 'Train' || a.name === 'Muster')) continue;
+    if (a.name === 'Train' && trainCapped) continue;   // (Q-AEM-1 (b): saving for the next wide village)
     if ((memory.cooldown[key(a)] ?? 0) > memory.decisions) continue;
     if (a.name === 'Muster' && view.holding.tile === undefined) continue;   // (no tile known: never guessed)
     const fields = a.name === 'Harvest' ? {} : a.name === 'Build' ? { item: a.item } : a.name === 'Train' ? { unit: a.unit, n: a.n } : { unit: a.unit, troops: a.troops, tile: view.holding.tile };
@@ -351,7 +495,9 @@ export function noteOutcome(memory, decision, outcome, why = {}) {
     const k = `${decision.v.target.p},${decision.v.target.q},${decision.fields.tile}`;
     // (already the resident's — AlreadyDone 52, e.g. an earlier answer was not known — counts as landed)
     const mine = outcome === 'landed' || (bad && (why.programCode === 52 || why.code === 'AlreadyDone'));
-    if (mine && !(memory.ownTiles ?? []).some(o => `${o.p},${o.q},${o.tile}` === k)) (memory.ownTiles ??= []).push({ p: String(decision.v.target.p), q: String(decision.v.target.q), tile: decision.fields.tile, ...(Array.isArray(decision.blocked) ? { blocked: decision.blocked } : {}) });
+    // (ai-ore-reserve: a tile landed — the next ore is the troops')
+    if (outcome === 'landed') memory.troopsTurn = true;
+    if (mine && !(memory.ownTiles ?? []).some(o => `${o.p},${o.q},${o.tile}` === k)) (memory.ownTiles ??= []).push({ p: String(decision.v.target.p), q: String(decision.v.target.q), tile: decision.fields.tile, at: memory.decisions, ...(Array.isArray(decision.blocked) ? { blocked: decision.blocked } : {}) });
     // (verify-pr206-209: a refusal that passes with time — ore short, upkeep unpaid, the turn's claim — only cools the
     //  claim; the tile and its village site stay candidates. Not known: the tile is not asked again, the site stays)
     const temporary = bad && (TILE_CLAIM_TEMPORARY.has(why.programCode) || TILE_CLAIM_TEMPORARY.has(why.code));
@@ -364,6 +510,10 @@ export function noteOutcome(memory, decision, outcome, why = {}) {
       memory.cooldown.TerritoryClaim = memory.decisions + OPERATOR_COOLDOWN;
     }
   }
+  // (ai-ore-reserve: a batch landed — the land may take the next ore)
+  if (decision.name === 'Train' && outcome === 'landed') memory.troopsTurn = false;
+  // (ai-early-mine: counted; a refused or failed one cools like any Build, an unknown one too — never sent blindly twice)
+  if (decision.earlyMine) { noteEarlyMine(memory, outcome); if (bad || outcome === 'unknown') memory.cooldown[key(decision)] = memory.decisions + OPERATOR_COOLDOWN; }
   if (decision.wideHost && bad) memory.cooldown[decision.name === 'Muster' ? 'WideMuster' : 'WideTrain'] = memory.decisions + OPERATOR_COOLDOWN;
   if (decision.name === 'WideMarch') {
     // (landed or not known: counted and spaced — never sent twice for one plan; refused: cooled down)

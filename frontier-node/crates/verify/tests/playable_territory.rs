@@ -2,10 +2,14 @@
 //! `territory` role) on the devnet `.so` that world 3 runs
 //! (verifier-territory, 2026-11-25).
 //!
-//! One recording of the devnet-playable `.so` built from `origin/main`
-//! `ee081238` (sha256 31acbb59…19e7, 3,517,472 B: the binary the devnet
-//! upgrade of 2026-11-25 deployed; #221 changed no program byte since
-//! `ca317418`) in the in-process LiteSVM chain (`localnet::Chain`), made by
+//! One recording of the devnet-playable `.so` of upkeep-decay-prep (sha256
+//! 245ce1ab…0d34, 3,517,568 B: Q-LP17-1 (b), r0ze 2026-11-25 21:22, over
+//! upkeep-x30's db85913c…9a5f, 3,517,472 B; that one over world 3's first `.so` 31acbb59 — the binary
+//! the devnet upgrade of 2026-11-25 05:26 deployed — plus owner Q-VT-1 (b),
+//! a captor's second conquest lands (conquest-upkeep-fix, 3d143093), and
+//! Q-CUF-1 (b), land upkeep ×30 of the decided numbers (replacing the ×10
+//! of Q-LP15-1 (b)); re-recorded, the shapes below unchanged) in
+//! the in-process LiteSVM chain (`localnet::Chain`), made by
 //! `record_playable_territory` (ignored; needs the artefact). The feed is
 //! unfiltered (every writable account's post-state, wallets included) and
 //! every `set_account` patch is DECLARED (`Input::declared`), so the whole
@@ -31,6 +35,9 @@
 //!    a bell, a refused second claim in the same bell, a distance-2 claim,
 //!    an own-land witness claim), WideClaimSite filed on A's own tile (the
 //!    village rule T-6), keeper settles (paid; a second in the same second).
+//!    Then (step 5a) **declared**: A's home makes 0.6 food/h net, store
+//!    empty. REAL: the short settle that makes A unpaid, and the next turn's
+//!    settle that takes the turn's food and leaves A unpaid (Q-LP17-1 (b)).
 //! 5. **Declared** starvation of A's home (food 0, the kernel's maximum food
 //!    upkeep: what P18 declares, VQ-1). REAL: the settle that makes A unpaid,
 //!    a refused claim, 24 bells later settle + decay, the FARTHEST first,
@@ -38,8 +45,10 @@
 //! 6. **Declared** capture: the keep of B's province held by C's nation,
 //!    captor C's rim home at a new keep generation (P18's declaration; the
 //!    wide Resolve writes it on a real capture, `vwl_wide_march.rs`). REAL:
-//!    settle B + conquer (C's summary created from the keeper's payer), then
-//!    settle A + settle C + conquer.
+//!    settle B + conquer (C's summary created from the keeper's payer); a
+//!    refused settle A + conquer two seconds later (the captor not settled
+//!    in this second); then the keeper's shape settle A + settle C +
+//!    conquer, which lands (Q-VT-1 (b); refused BadAccount on 31acbb59).
 //!
 //! Run the recorder:
 //! `PSF_PLAYABLE_SO=/abs/permutation_frontier.so PLAYABLE_WIDE_DUMP=/abs/dir \
@@ -78,9 +87,13 @@ use verify_core::{Finding, Severity, Verdict};
 
 const SEASON_ID: u64 = 9;
 const PROGRAM_VERSION: u16 = 0x4804;
-/// The devnet-playable `.so` of world 3 (main `ca317418` … `ee081238`).
-const TERRITORY_SHA256: &str = "31acbb59757f0c9fe52ca3a6fbda73f76ac957d5be2aef0a8a113843916819e7";
-const SO_GZ: &str = "devnet-playable-31acbb59.so.gz";
+/// The devnet-playable `.so` world 3 is to be created on: world 3's first
+/// `.so` 31acbb59 (main `ca317418` … `ee081238`) + conquest-upkeep-fix
+/// (Q-VT-1 (b) conquest flags) + upkeep-x30 (Q-CUF-1 (b) land upkeep ×30)
+/// = db85913c, + upkeep-decay-prep (Q-LP17-1 (b), r0ze 2026-11-25 21:22:
+/// a short settle takes what the home holds and stays unpaid) = 245ce1ab.
+const TERRITORY_SHA256: &str = "245ce1abcdb48d59aaec9e74eb571f5316e89302b02ae877bd3976b9245d0d34";
+const SO_GZ: &str = "devnet-playable-245ce1ab.so.gz";
 const WHOLE: &str = "playable-territory-whole.json.gz";
 const RULES: wr::RuleBytes = wr::RuleBytes {
     keep_holder: KeepHolderRule::NeutralTerritoryV1 as u8,
@@ -541,7 +554,7 @@ fn tiles_of(pd: &[u8]) -> (Vec<u8>, Vec<(u8, u8)>) {
 }
 
 #[test]
-#[ignore = "needs the devnet-playable .so of world 3: set PSF_PLAYABLE_SO (sha256 31acbb59…), run with --ignored"]
+#[ignore = "needs the devnet-playable .so of world 3: set PSF_PLAYABLE_SO (sha256 245ce1ab…), run with --ignored"]
 fn record_playable_territory() {
     let so_path = std::env::var("PSF_PLAYABLE_SO").expect("PSF_PLAYABLE_SO");
     let so = std::fs::read(&so_path).expect("the artefact");
@@ -987,6 +1000,63 @@ fn record_playable_territory() {
         "keeper: WideTerritorySettle A again in the same second",
     );
 
+    // ---- 5a. Q-LP17-1 (b) (r0ze 2026-11-25 21:22): A's home declared to make
+    // 0.6 food/h net (its troop food upkeep raised to production − 600
+    // milli/h), the store empty, so every turn's production is below the
+    // turn's land upkeep. REAL: the settle that makes A unpaid, and the next
+    // turn's settle (which reads no declared account) that TAKES the turn's
+    // production (100 milli) and leaves A unpaid — before (b) it took
+    // nothing.
+    next_bell(&mut r);
+    {
+        let hk = home_of(ma);
+        let mut acc = r.c.account(&hk).expect("A's home");
+        let now = r.c.unix_timestamp();
+        let rd = |d: &[u8], o: usize| i64::from_le_bytes(d[o..o + 8].try_into().unwrap());
+        let prod = rd(&acc.data, H::PRODUCTION);
+        assert!(prod > 600, "A's home makes food: {prod}");
+        let so = H::store(0);
+        acc.data[so + AC::VALUE..so + AC::VALUE + 8].copy_from_slice(&0i64.to_le_bytes());
+        acc.data[so + AC::RATE..so + AC::RATE + 8].copy_from_slice(&600i64.to_le_bytes());
+        acc.data[so + AC::T0..so + AC::T0 + 8].copy_from_slice(&now.to_le_bytes());
+        acc.data[so + AC::FRAC..so + AC::FRAC + 8].copy_from_slice(&0i64.to_le_bytes());
+        let u = H::UPKEEP;
+        acc.data[u..u + 8].copy_from_slice(&(prod - 600).to_le_bytes());
+        r.put(
+            hk.to_bytes(),
+            acc,
+            "A's first home makes 0.6 food/h net, store empty (Q-LP17-1 (b))",
+        );
+    }
+    let tp = |r: &Rec, m: &Member| {
+        TerritoryPlayer::read(&r.data(&adr(wtr::player_address(&ctx, &m.citizen))).unwrap())
+            .unwrap()
+    };
+    let food = |r: &Rec| {
+        let d = r.data(&home_of(ma)).unwrap();
+        let o = H::store(0) + AC::VALUE;
+        i64::from_le_bytes(d[o..o + 8].try_into().unwrap())
+    };
+    r.send(
+        &[&keeper],
+        &[t_settle(&a, keeper.pubkey(), &ma.citizen, home_of(ma))],
+        "keeper: WideTerritorySettle A (short: unpaid)",
+    );
+    let short_since = tp(&r, ma).unpaid_since.expect("A unpaid on the short turn");
+    assert!(tp(&r, ma).upkeep_per_hour().unwrap() > 600);
+    next_bell(&mut r);
+    r.send(
+        &[&keeper],
+        &[t_settle(&a, keeper.pubkey(), &ma.citizen, home_of(ma))],
+        "keeper: WideTerritorySettle A (short again: the turn's food taken, still unpaid)",
+    );
+    assert_eq!(
+        tp(&r, ma).unpaid_since,
+        Some(short_since),
+        "still unpaid since the first short turn"
+    );
+    assert_eq!(food(&r), 0, "the short turn took the turn's production");
+
     // ---- 5. Declared starvation of A's home; REAL unpaid, then decay.
     next_bell(&mut r);
     {
@@ -1008,11 +1078,7 @@ fn record_playable_territory() {
         &[t_settle(&a, keeper.pubkey(), &ma.citizen, home_of(ma))],
         "keeper: WideTerritorySettle A (unpaid)",
     );
-    let tp = |r: &Rec, m: &Member| {
-        TerritoryPlayer::read(&r.data(&adr(wtr::player_address(&ctx, &m.citizen))).unwrap())
-            .unwrap()
-    };
-    assert!(tp(&r, ma).unpaid_since.is_some(), "A unpaid");
+    assert_eq!(tp(&r, ma).unpaid_since, Some(short_since), "A unpaid");
     next_bell(&mut r);
     assert!(!r.try_send(
         &[&ma.wallet],
@@ -1085,43 +1151,35 @@ fn record_playable_territory() {
         ],
         "keeper: settle B + WideTerritoryConquer p1 (C's summary created)",
     );
+    // A conquest whose captor was not settled in this second (C's summary
+    // was settled by the conquest above, seconds ago) is refused
+    // OutOfOrder: both summaries must be settled in the same second.
+    let t_now = r.c.unix_timestamp();
+    r.advance_to(t_now + 2);
+    assert!(!r.try_send(
+        &[&keeper],
+        &[
+            t_settle(&a, keeper.pubkey(), &ma.citizen, home_of(ma)),
+            t_conquer(&a, keeper.pubkey(), p1, &ma.citizen, ch, &mc.citizen),
+        ],
+        "settle A + WideTerritoryConquer p1 without the captor's settle (refused OutOfOrder)",
+    ));
     // The keeper's shape for a captor that already has a summary
     // (`keeper/src/territory.rs`: settle loser + settle captor + conquer in
-    // ONE transaction) is refused BadAccount: the captor's settle lists the
-    // captor Citizen writable, and the conquest's spec takes it read-only
-    // (`TERRITORY_CONQUER` `captor_citizen` Wr::R on a Kind account,
-    // `check_flags`). D-verifier-territory-1. Archived as refused.
-    assert!(!r.try_send(
+    // ONE transaction): the captor's settle lists the captor Citizen
+    // writable, so the conquest sees it writable. Lands since
+    // conquest-upkeep-fix (owner Q-VT-1 (b), `TERRITORY_CONQUER`
+    // `captor_citizen` Wr::Either); on world 3's first `.so` 31acbb59 it
+    // was refused BadAccount every time (D-verifier-territory-1).
+    r.send(
         &[&keeper],
         &[
             t_settle(&a, keeper.pubkey(), &ma.citizen, home_of(ma)),
             t_settle(&a, keeper.pubkey(), &mc.citizen, home_of(mc)),
             t_conquer(&a, keeper.pubkey(), p1, &ma.citizen, ch, &mc.citizen),
         ],
-        "keeper's shape: settle A + settle C + WideTerritoryConquer p1 (refused BadAccount)",
-    ));
-    // What lands: the captor's settle alone, then settle A + conquer in the
-    // same second (the captor's `paid_to == now`).
-    let mut landed = false;
-    for _ in 0..12 {
-        r.send(
-            &[&keeper],
-            &[t_settle(&a, keeper.pubkey(), &mc.citizen, home_of(mc))],
-            "keeper: WideTerritorySettle C (the captor, alone)",
-        );
-        if r.try_send(
-            &[&keeper],
-            &[
-                t_settle(&a, keeper.pubkey(), &ma.citizen, home_of(ma)),
-                t_conquer(&a, keeper.pubkey(), p1, &ma.citizen, ch, &mc.citizen),
-            ],
-            "settle A + WideTerritoryConquer p1 (the captor settled this second)",
-        ) {
-            landed = true;
-            break;
-        }
-    }
-    assert!(landed, "{:#?}", r.log);
+        "keeper's shape: settle A + settle C + WideTerritoryConquer p1 (the captor's second conquest)",
+    );
     let tprov1 =
         TerritoryProvince::read(&r.data(&adr(wtr::province_address(&ctx, p1))).unwrap()).unwrap();
     let ctag = tp(&r, mc).citizen_tag;
@@ -1473,10 +1531,10 @@ fn the_honest_territory_world_has_no_fail_and_every_territory_tx_is_judged() {
             passed += 1;
         }
     }
-    assert!(
-        passed >= 10,
-        "{passed} territory transactions PASS outright"
-    );
+    // 9 since conquest-upkeep-fix: the keeper's second-conquest shape lands
+    // in one transaction, so the recording no longer holds the lone captor
+    // settles of the old same-second retry (31acbb59)
+    assert!(passed >= 9, "{passed} territory transactions PASS outright");
     // every Unverifiable finding of the world is a declared patch showing
     let other: Vec<_> = rep
         .findings
@@ -1775,30 +1833,50 @@ fn a_village_off_the_claimers_land_fails() {
     );
 }
 
-/// The keeper's refused shape (settle loser + settle captor + conquer in one
-/// transaction, D-verifier-territory-1) forged as landed: the conquest's
-/// captor Citizen is writable in that message, which the program's account
-/// table refuses: FAIL.
+/// The conquest refused because the captor was not settled in this second
+/// (settle loser + conquer only, two seconds after the captor's summary was
+/// last settled) forged as landed: FAIL.
 #[test]
-fn the_keepers_refused_conquest_shape_forged_as_landed_fails() {
+fn a_conquest_without_the_captors_settle_forged_as_landed_fails() {
     let mut inp = whole();
     let t = (0..inp.txs.len())
         .find(|&t| {
             inp.txs[t].err.is_some() && {
                 let ixs = ixs_of(&inp, t);
-                ixs.len() == 3
-                    && matches!(cmd(&ixs[2].0), Some(wix::WideCommand::TerritoryConquer(_)))
+                ixs.len() == 2
+                    && matches!(cmd(&ixs[1].0), Some(wix::WideCommand::TerritoryConquer(_)))
             }
         })
-        .expect("the refused keeper-shape conquest");
+        .expect("the refused conquest without the captor's settle");
     inp.txs[t].err = None;
     inp.txs[t].code = None;
     let f = vwl(&inp);
     assert!(
-        fails_at(&f, &inp, t, "WideAccounts", "account flags"),
+        fails_at(&f, &inp, t, "WideRule", "not settled in this second"),
         "{:#?}",
         show(&f)
     );
+}
+
+/// Q-VT-1 (b), conquest-upkeep-fix: the keeper's shape for a captor that
+/// already has a summary (settle loser + settle captor + conquer in ONE
+/// transaction, the captor Citizen writable in that message) LANDED on the
+/// fixed `.so`, and VWL judges it (no FAIL at it; the captor's tiles moved).
+#[test]
+fn the_keepers_second_conquest_shape_landed_and_passes() {
+    let inp = whole();
+    let t = (0..inp.txs.len())
+        .find(|&t| {
+            inp.txs[t].err.is_none() && {
+                let ixs = ixs_of(&inp, t);
+                ixs.len() == 3
+                    && matches!(cmd(&ixs[2].0), Some(wix::WideCommand::TerritoryConquer(_)))
+            }
+        })
+        .expect("the landed keeper-shape conquest");
+    let f = vwl(&inp);
+    assert!(!f.iter().any(|x| x.fail()), "{:#?}", show(&f));
+    assert!(inp.txs[t].err.is_none());
 }
 
 /// The world as a public RPC would serve world 3's archive (no post-states,
@@ -1819,8 +1897,13 @@ fn vg_replays_the_territory_world_from_genesis_without_a_fail() {
     let rep = verify_core::verify(&inp);
     let fails: Vec<_> = rep.findings.iter().filter(|f| f.fail()).collect();
     assert!(fails.is_empty(), "{:#?}", show(&rep.findings));
+    // (verify-pr266: VG's only finding may be the WARN counting the stamps
+    // nothing the chain recorded decides; no slot moves)
     assert!(
-        !rep.findings.iter().any(|f| f.check == "VG"),
+        !rep.findings.iter().any(|f| f.check == "VG"
+            && !(f.severity == Severity::Warn
+                && f.code == "ClockFromEffects"
+                && f.detail.contains(" 0 transaction(s) in 0 slot(s)"))),
         "{:#?}",
         show(&rep.findings)
     );
@@ -1998,6 +2081,55 @@ fn verify_pr228_upkeep_off_by_one_either_way_fails() {
             show(&f)
         );
     }
+}
+
+/// Q-LP17-1 (b) (r0ze 2026-11-25 21:22): the short settle that read no
+/// declared account took the turn's food and left A unpaid. Forged so that
+/// the home KEPT its food (the old all-or-nothing outcome), or so that the
+/// summary went paid: both FAIL.
+#[test]
+fn qlp17_a_short_settle_that_kept_the_food_or_went_paid_fails() {
+    let base = whole();
+    let t = settles_alone(&base)
+        .into_iter()
+        .find(|&t| {
+            let ks = &ixs_of(&base, t)[0].1;
+            !reads_declared(&base, t)
+                && base.txs[t].post.iter().any(|(k, _)| k.to_bytes() == ks[4])
+                && base.txs[t].post.iter().any(|(k, a)| {
+                    k.to_bytes() == ks[2]
+                        && a.as_ref().is_some_and(|a| {
+                            TerritoryPlayer::read(&a.data).is_ok_and(|p| p.unpaid_since.is_some())
+                        })
+                })
+        })
+        .expect("a short settle that charged the home and stayed unpaid");
+    let ks = ixs_of(&base, t)[0].1.clone();
+    let (home, player) = (ks[4], ks[2]);
+    let mut kept = base.clone();
+    edit_post(&mut kept, t, &home, |a| {
+        let o = H::store(0) + AC::VALUE;
+        let v = i64::from_le_bytes(a.data[o..o + 8].try_into().unwrap()) + 100;
+        a.data[o..o + 8].copy_from_slice(&v.to_le_bytes());
+    });
+    let f = vwl(&kept);
+    assert!(
+        fails_at(&f, &kept, t, "WideReplayMismatch", "re-run"),
+        "kept: {:#?}",
+        show(&f)
+    );
+    let mut paid = base.clone();
+    edit_post(&mut paid, t, &player, |a| {
+        let mut pl = TerritoryPlayer::read(&a.data).unwrap();
+        pl.unpaid_since = None;
+        pl.write(&mut a.data).unwrap();
+    });
+    let f = vwl(&paid);
+    assert!(
+        fails_at(&f, &paid, t, "WideReplayMismatch", "re-run"),
+        "paid: {:#?}",
+        show(&f)
+    );
 }
 
 /// verify-pr228: the verdict is deterministic: the same archive judged twice
