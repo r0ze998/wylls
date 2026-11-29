@@ -506,6 +506,7 @@ export default {
   // ---- keeps in the records (screens/chronicle.mjs, screens/conquest.mjs, screens/report.mjs)
   'そこへ移動': 'Go there',
   'あなたの国の砦': 'Your nation\'s keep', '{0}の砦': '{0}\'s keep',
+  '野営地の兵は地図のテントのとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。': 'The camp\'s troops are as its tent on the map shows. Whether other hosts stand there cannot be told from here.',
   '砦の守備兵は記録のとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。': 'The keep\'s defenders are as recorded. Whether other hosts stand there cannot be told from here.',
   '州 {0},{1} の砦の争奪が始まった（{2} → {3}）': 'A contest began for the keep of province {0},{1} ({2} → {3})',
   '州 {0},{1} の砦が奪われた（{2} → {3}）': 'The keep of province {0},{1} was taken ({2} → {3})',

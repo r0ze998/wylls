@@ -8,6 +8,7 @@
 // where each camp is and how many defend it — the map's tile card (in sight) adds its loot — so a first-time player can
 // pick one (Q-NPC-7: the camps are shown through the fog).
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
+import { FS } from '../../../permutation-server/web/frontier/fstate.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 
@@ -54,7 +55,9 @@ export function startCampHud(doc = globalThis.document) {
     if (layer.innerHTML !== next) layer.innerHTML = next;
   }
   async function poll() {
-    try { const live = await globalThis.__wyllsDemo?.world?.(); last = markersOf(live?.camps ? live.camps() : null); } catch { /* the world is not made yet (or is reloading): the next poll */ }
+    try { const live = await globalThis.__wyllsDemo?.world?.(); last = markersOf(live?.camps ? live.camps() : null);
+      // (fix-loop33: the tents' own numbers, for the march card — hud/marchcard.mjs: it said "Unknown" beside a tent's 300)
+      FS.campTents = new Map(last.map(c => [`${c.p},${c.q}`, { tile: c.tile, troops: Number(c.troops) }])); } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
   setInterval(poll, 1000);
   poll();

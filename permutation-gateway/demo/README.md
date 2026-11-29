@@ -169,6 +169,13 @@ Three travelers walk the map (`screens/travelers.mjs`, the world option `travele
   reload). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
   lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
 
+## After a reload, and the list of clash reports (fix-loop33)
+
+"Your clash reports" is read again from the replayed world's own CLASH records (`src/clashkeep.mjs`: nothing more is
+saved, the save format and the world id are unchanged). The same reading tells the clashes of the village's province the
+player had no part in, which are not listed as "(you)". A fresh world forgets the page's note of the welcomed first
+village (`src/freshstart.mjs`), so Play again with the same nation welcomes again.
+
 ## Build options
 
 `node build.mjs [--out dist] [--live-url https://…] [--base /wylls/] [--turn 12] [--delay 3] [--land-ms 400]`

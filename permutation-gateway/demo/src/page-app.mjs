@@ -8,6 +8,7 @@ import * as fgeo from '../../../permutation-server/web/frontier/fgeo.mjs';
 import * as map from '../../../permutation-server/web/map.mjs';
 // the demo's bandit camps: a tent and its defenders over every standing camp (camphud.mjs, demo-npc-camps; before the
 // app's import line, apart from the goal card's lines after it, so the two PRs merge without a conflict here)
+import './freshstart.mjs';
 import { startCampHud } from './camphud.mjs';
 if (globalThis.document) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startCampHud(), { once: true });
@@ -16,13 +17,14 @@ if (globalThis.document) {
 import '../../../permutation-server/web/frontier/app.mjs';
 import { startGoalHud } from './goalhud.mjs';
 import { startTravelHud } from './travelhud.mjs';
+import { startClashKeep } from './clashkeep.mjs';
 
 if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.modules, { 'fstate.mjs': fstate, 'map/fmap.mjs': fmap, 'fgeo.mjs': fgeo, '../map.mjs': map });
 
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs)
 if (globalThis.document) {
-  const start = () => { startGoalHud(); startTravelHud(); };
+  const start = () => { startGoalHud(); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }
