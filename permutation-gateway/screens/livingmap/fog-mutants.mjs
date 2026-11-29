@@ -1,53 +1,79 @@
-// Living map (workstream 07): do the tests of the living map under the fog of war catch a rewrite of what they hold?
+// Living map (workstream 07): do the tests of the living map under the fog of war, of the mended points of the merge
+// and of the page without the living map catch a rewrite of what they hold?
 //
 // The fog's rules in living/facts.mjs and the stop in living/index.mjs (checkpoint 2, stage 0, step 3) were written
-// with web-frontier-living-fog.test.mjs. This is the list of rewrites the implementer put to that file: each one
-// loosens ONE rule — a thing out of sight is told, the stop does not hold — or breaks one seam. Each rewrite is made
-// IN MEMORY (mutant-runner.mjs; no file is changed). What the verdicts mean, and what the tool does not see, is in
-// the head of mutant-runner.mjs.
+// with web-frontier-living-fog.test.mjs. This is the list of rewrites put to it and to the two other files of that
+// stage: each one loosens ONE rule — a thing out of sight is told, the stop does not hold — or breaks one seam. Each
+// rewrite is made IN MEMORY (mutant-runner.mjs; no file is changed), and put to ALL THREE files at once: it is
+// caught when one of them says so. What the verdicts mean, and what the tool does not see, is in the head of
+// mutant-runner.mjs.
 //
-// With them, the rewrites put to the two other files of that stage:
-//   M  the points of the merge with the main line that were mended (an expedition's seal, a caravan's arrival turn,
-//      the middle tile of a first-ring Province): web-frontier-living-mainline.test.mjs
-//   D  the defaults of the seams in the board's own painters — each off until the living map sets it —:
-//      web-frontier-living-off.test.mjs (which puts each painter beside the main line's own)
-// A rewrite is put to the file or files of its letter (F, I: the fog's; M: the merge's; D: the seams').
+// The numbers say whose a rewrite is, and of what:
+//   F, I  the implementer's: the fog's rules (living/facts.mjs, living/traces.mjs) and the stop (living/index.mjs)
+//   M     the implementer's: the points of the merge with the main line that were mended (an expedition's seal, a
+//         caravan's arrival turn, the middle tile of a first-ring Province)
+//   D     the implementer's: the defaults of the seams in the board's own painters — each off until the living map
+//         sets it
+//   S     the implementer's: what was mended after the independent check of 2026-11-29 (a page is held until it
+//         knows its world; a seal seen opened stays read; what the living map put on the effects engine and its
+//         timers are taken back; the viewer's own trace under another's untold fight)
+//   R…    the INDEPENDENT CHECK's own rewrites of 2026-11-29, under the numbers it gave them (RA: living/facts.mjs;
+//         RB: living/index.mjs; RG: living/detail/ground.mjs; RD: the default paths of the board's own modules, the
+//         living map never put on; RE: more of the first two). Where the code under one has changed since, its text
+//         was written anew for the same rule; two are not here: RA17 (the same rewrite as F27) and RB28 (a text that
+//         does the same as the code: the check's own control of what the tests see). Of the other 77, 67 are in
+//         the list below, 2 in NOT_HELD and 8 in WIDER.
+//         Many of them PASSED every test when the check brought them: the tests were added to since.
 //
-// The list is the implementer's own: what it says is that THESE rewrites are caught, not that every rewrite is —
-// every independent check of the living map's tests so far brought rewrites that passed. And it finds no defect the
-// page has as it stands: the fog's rules were never looked at on a page (which is why the stop is on).
+// What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
+// living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
+// fog's rules were never looked at on a page (which is why the stop is on).
 //
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/fog-mutants.mjs [words]
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/fog-mutants.mjs --not-held
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/fog-mutants.mjs --stale
+//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/fog-mutants.mjs --wider
 //   (from the worktree's root; `words`: only the rewrites whose number, file or description has every one of them —
 //   a word with commas in it stands for any one of its parts; `--not-held`: the rewrites of NOT_HELD — ones the
 //   tests do not catch, each with why it is left so — to see that each still passes every test; `--stale`: no test is
-//   run — only which rewrites name a text that is not in the code exactly once any more)
+//   run — only which rewrites name a text that is not in the code exactly once any more; `--wider`: the rewrites of
+//   WIDER — of the board's modules these three files do not run — put to every test file of permutation-gateway/test
+//   that names the module and passes as it stands under the guard: what the repository's OTHER tests say of them)
 // Prints one line a rewrite with its verdict and the first test that failed. Exit 0 when every chosen rewrite is
-// CAUGHT (`--not-held`: when each is MISSED, as recorded; `--stale`: when none is stale); 1 when one is MISSED, STALE
-// or NO VERDICT; 2 when the file does not pass as it stands, or a number is in the lists twice; 3 when the words
-// choose no rewrite.
-import { readFileSync } from 'node:fs';
+// CAUGHT (`--not-held`: when each is MISSED, as recorded; `--stale`: when none is stale; `--wider`: when each ends as
+// recorded); 1 when one is MISSED, STALE or NO VERDICT (`--wider`: when one ends otherwise than recorded); 2 when a
+// file does not pass as it stands, or a number is in the lists twice; 3 when the words choose no rewrite.
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { FRONTIER, ROOT, runner } from './mutant-runner.mjs';
 
-const TESTS = [['fog', 'permutation-gateway/test/web-frontier-living-fog.test.mjs']];
-const MERGE_TESTS = [['mainline', 'permutation-gateway/test/web-frontier-living-mainline.test.mjs']], OFF_TESTS = [['off', 'permutation-gateway/test/web-frontier-living-off.test.mjs']];
-const FA = 'living/facts.mjs', IX = 'living/index.mjs', GR = 'living/detail/ground.mjs';
+const TESTS = [['fog', 'permutation-gateway/test/web-frontier-living-fog.test.mjs'], ['mainline', 'permutation-gateway/test/web-frontier-living-mainline.test.mjs'], ['off', 'permutation-gateway/test/web-frontier-living-off.test.mjs']];
+const FA = 'living/facts.mjs', IX = 'living/index.mjs', GR = 'living/detail/ground.mjs', TR = 'living/traces.mjs';
 
 // (texts more than one rewrite replaces)
 const SIGHT_GUARD = 'if (!view || !survey?.levelOf || !int(p) || !int(q) || !int(tile) || tile < 0 || tile >= PROVINCE_TILES) return 0;';
 const SIGHT_BOTH = 'return Math.min(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);';
-const OFFERED = 'return !!view && sight(t.p, t.q, t.tile) >= 3 && view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(fs.overviews, t.p, t.q) }) === true;';
+const OFFERED = 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });';
 const CART_MARK = 'if (fog && !(mark?.own === true) && !(view && mark)) continue;';
 const CART_ROAD = 'if (fog && !(mark?.own === true)) { let seen = false; try { seen = roadSeen(hexes); } catch { seen = false; } if (!seen) continue; }';
 const ROAD_SEEN = 'const roadSeen = hexes => hexes.every(h => { const at = locate(h.q, h.r); return sight(at.p, at.q, at.idx) >= 3; });';
-const TOLD = 'try { return fog.view.seen(r, mine) === true; } catch { return false; }';
-const BARRED = "const barred = () => { if (fogTrial === true) return false; try { return fogBars(fs); } catch { return true; } };";
-const TICK = '    try { if (barred()) { api.stop(); holdOff({ map, engine, fs }); return; } } catch (e) { warn(e); }\n';
+const TOLD = 'try { now = fog.view.seen(r, mine) === true; } catch { now = false; }';
+const KEPT_LOG = 'if (hit && hit.view === fog.view && hit.told === told) return hit.out;';
+const MINE = 'const mine = r => { try { return !!fs.isMine?.(r); } catch { return false; } };';
+const BLIND_KEEP = "if (fog && !view) { if (typeof fought?.keep === 'function') fought.keep({ marches: marchRecords(fs) }); }";
+const ARRIVE = 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);';
+const OPEN = 'open: !!m.open || (m.expedition === true && m.revealed === true),';
+const START = '  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why }); }\n';
+const BARRED = 'const barred = () => fogTrial !== true && heldWhy(fs) !== null;';
+const TICK = '    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why }); return; } } catch (e) { warn(e); }\n';
+const HELD_WHY = "try { return fogBars(fs) || (!LIVING_UNDER_FOG && asksLocalPlay()) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }";
+const ASK_ON = '    if (now === null) {\n      held.stop();\n';
+const PUT_ON = "      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
 const TRAIN_CUT = 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;';
 const LAID = 'const blind = fogOf(fs)?.on === false, laid = x => !blind || x?.own === true;';
+const SHUT = 'cast = []; castBell = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();';
+const SEAT = 'try { return centreFree() !== true; } catch { return true; } };';
+const TRACE_CHOSEN = "          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n          // (`age`: the clock has come to the turn of the decision — above —, so it is never below nothing)\n          if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: bell - c.from, own: mine });\n        }\n      }\n      return [...out.values()].sort(";
 
 const LIST = [
   // ---- living/facts.mjs: which pages, and the stop's switch
@@ -59,13 +85,14 @@ const LIST = [
   // ---- the log
   ['F06', FA, 'a REVEAL record is read whether the fog tells it or not', "if (r.name === 'DEPART') return true;", "if (r.name === 'DEPART' || r.name === 'REVEAL') return true;"],
   ['F07', FA, 'a TRAIN record is read whether the fog tells it or not', "if (r.name === 'DEPART') return true;", "if (r.name === 'DEPART' || r.name === 'TRAIN') return true;"],
-  ['F08', FA, 'any answer of the fog that is not nothing tells a record', TOLD, 'try { return !!fog.view.seen(r, mine); } catch { return false; }'],
-  ['F09', FA, 'a fog that cannot say tells every record', TOLD, 'try { return fog.view.seen(r, mine) === true; } catch { return true; }'],
-  ['F10', FA, 'the log is kept across views: a new view does not read it anew', 'if (hit && hit.view === fog.view) return hit.out;', 'if (hit) return hit.out;'],
-  ['F11', FA, 'the log is never kept: every look asks the fog of every record again', 'if (hit && hit.view === fog.view) return hit.out;', 'if (hit && hit.view === fog.view && false) return hit.out;'],
+  ['F08', FA, 'any answer of the fog that is not nothing tells a record', TOLD, 'try { now = !!fog.view.seen(r, mine); } catch { now = false; }'],
+  ['F09', FA, 'a fog that cannot say tells every record', TOLD, 'try { now = fog.view.seen(r, mine) === true; } catch { now = true; }'],
+  ['F10', FA, 'the log is kept across views: a new view does not read it anew', KEPT_LOG, 'if (hit && hit.told === told) return hit.out;'],
+  ['F11', FA, 'the log is never kept: every look asks the fog of every record again', KEPT_LOG, 'if (false) return hit.out;'],
   ['F12', FA, 'the facts read the page\'s raw log under the fog', 'const log = fog ? fogLog(fs, fog) : fs.chronicle ?? [];', 'const log = fs.chronicle ?? [];'],
   ['F13', FA, 'the seals whose turn has come are read from the raw log', 'const due = dueSeals(log, bell, { factionOf }).map(d => {', 'const due = dueSeals(fs.chronicle, bell, { factionOf }).map(d => {'],
   ['F14', FA, 'the trainings are read from the raw log', "for (const x of log) {\n    const r = x?.record ?? x;\n    if (r?.name !== 'TRAIN') continue;", "for (const x of fs.chronicle ?? []) {\n    const r = x?.record ?? x;\n    if (r?.name !== 'TRAIN') continue;"],
+  ['F44', FA, 'under the fog no record is the viewer\'s own to the log (the REVEAL of the viewer\'s own march sealed elsewhere is not read)', MINE, 'const mine = () => false;'],
   // ---- sight
   ['F15', FA, 'a tile is in sight where EITHER survey says so', SIGHT_BOTH, 'return Math.max(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);'],
   ['F16', FA, 'the fog\'s own survey alone is asked', SIGHT_BOTH, 'return Number(view.survey.levelOf(p, q, tile)) || 0;'],
@@ -78,16 +105,17 @@ const LIST = [
   ['F22', FA, 'a seal\'s nation is read from the raw rings', 'return h ? ownerFaction(rings, h.p, h.q, h.site) : null;', 'return h ? ownerFaction(fs.overviews, h.p, h.q, h.site) : null;'],
   ['F23', FA, 'a garrison is read from the raw rings', 'for (const o of rings?.values?.() ?? []) {', 'for (const o of fs.overviews?.values?.() ?? []) {'],
   ['F24', FA, 'a border is read from the raw rings', 'const lands = [...(rings?.values?.() ?? [])].flatMap(', 'const lands = [...(fs.overviews?.values?.() ?? [])].flatMap('],
-  // ---- traces
-  ['F25', FA, 'under the fog every trace the memory has is told', 'if (far) traces = fog ? all.filter(t => t.own === true || offered(t)) : all;', 'if (far) traces = all;'],
-  ['F26', FA, 'under the fog no trace is the viewer\'s own to keep', 'if (far) traces = fog ? all.filter(t => t.own === true || offered(t)) : all;', 'if (far) traces = fog ? all.filter(t => offered(t)) : all;'],
-  ['F27', FA, 'a trace is told while the fog offers its clash, its tile in sight or not', OFFERED, 'return !!view && view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(fs.overviews, t.p, t.q) }) === true;'],
-  ['F28', FA, 'a trace is told while its tile is in sight, the clash offered or not', OFFERED, 'return !!view && sight(t.p, t.q, t.tile) >= 3;'],
-  ['F29', FA, 'any answer of the fog that is not nothing offers a clash', OFFERED, 'return !!view && sight(t.p, t.q, t.tile) >= 3 && !!view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(fs.overviews, t.p, t.q) });'],
-  ['F30', FA, 'the fog is asked without the Province\'s keep tile', OFFERED, 'return !!view && sight(t.p, t.q, t.tile) >= 3 && view.clashSeen({ p: t.p, q: t.q, keepTile: null }) === true;'],
-  ['F31', FA, 'the keep tile is read from the fog\'s rings, not the page\'s', OFFERED, 'return !!view && sight(t.p, t.q, t.tile) >= 3 && view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(rings, t.p, t.q) }) === true;'],
-  ['F32', FA, 'a trace is told from a tile that was seen before (level 2)', OFFERED, 'return !!view && sight(t.p, t.q, t.tile) >= 2 && view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(fs.overviews, t.p, t.q) }) === true;'],
-  ['F33', FA, 'a fog that cannot say offers every clash', 'catch { return false; } };\n      if (far) traces', 'catch { return true; } };\n      if (far) traces'],
+  // ---- traces (what the facts hand the memory to ask, and how the memory asks it: living/traces.mjs)
+  ['F25', FA, 'under the fog every trace the memory has is told', OFFERED, 'offered: null });'],
+  ['F26', TR, 'under the fog no trace is the viewer\'s own to keep: its own is asked of the fog as another\'s is', '          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n', '          if (!toldNow(c.p, c.q, t.tile)) continue;\n'],
+  ['F27', FA, 'a trace is told while the fog offers its clash, its tile in sight now or not', OFFERED, 'offered: fog ? (p, q, tile) => !!view && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });'],
+  ['F28', FA, 'a trace is told while its tile is in sight, the clash offered or not', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 : null });'],
+  ['F29', FA, 'any answer of the fog that is not nothing offers a clash', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && !!view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) : null });'],
+  ['F30', FA, 'the fog is asked without the Province\'s keep tile', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: null }) === true : null });'],
+  ['F31', FA, 'the keep tile is read from the fog\'s rings, not the page\'s', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(rings, p, q) }) === true : null });'],
+  ['F32', FA, 'a trace is told from a tile that was seen before (level 2)', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 2 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });'],
+  ['F33', TR, 'a fog that cannot say offers every clash', 'try { return offered(p, q, tile) === true; } catch { return false; } };', 'try { return offered(p, q, tile) === true; } catch { return true; } };'],
+  ['F45', FA, 'before the fog has a view the memory of fights is asked to LOOK: a fight is judged by a sight that sees nothing, "not seen" for good', `${BLIND_KEEP}\n    else if (typeof fought?.look === 'function') {`, "if (typeof fought?.look === 'function') {"],
   // ---- caravans
   ['F34', FA, 'another\'s caravan is walked with or without the map\'s mark of it', CART_MARK, ''],
   ['F36', FA, 'any mark that says "own" in some way makes a caravan the viewer\'s own, whatever its road', CART_ROAD, 'if (fog && !mark?.own) { let seen = false; try { seen = roadSeen(hexes); } catch { seen = false; } if (!seen) continue; }'],
@@ -100,36 +128,38 @@ const LIST = [
   ['F42', FA, 'the facts do not say that the page is under the fog', "fog: fog ? (view ? 'view' : 'blind') : null,", 'fog: null,'],
   ['F43', FA, 'the facts say "view" of a fog without one', "fog: fog ? (view ? 'view' : 'blind') : null,", "fog: fog ? 'view' : null,"],
   // ---- living/index.mjs: the stop
-  ['I01', IX, 'the living map is put on a page under the fog', '  if (barred()) return holdOff({ map, engine, fs });\n', ''],
-  ['I02', IX, 'a trial is anything that is not nothing', BARRED, "const barred = () => { if (fogTrial) return false; try { return fogBars(fs); } catch { return true; } };"],
-  ['I03', IX, 'the page is asked once whether it is under the fog, when the living map is put on', BARRED, "const barredAtFirst = fogTrial !== true && fogBars(fs), barred = () => barredAtFirst;"],
+  ['I01', IX, 'the living map is put on a page it may not be on (under the fog; one that does not know its world)', START, ''],
+  ['I02', IX, 'a trial is anything that is not nothing: asked as the living map is put on', '  if (fogTrial !== true) { const why = heldWhy(fs);', '  if (!fogTrial) { const why = heldWhy(fs);'],
+  ['I24', IX, 'a trial is anything that is not nothing: asked with every picture', BARRED, 'const barred = () => !fogTrial && heldWhy(fs) !== null;'],
+  ['I25', IX, 'a trial is anything that is not nothing: asked by the look of a second', TICK, TICK.replace('fogTrial === true ? null', 'fogTrial ? null')],
+  ['I03', IX, 'the page is asked once whether the living map may be on it, when it is put on (not with every picture)', BARRED, 'const barredAtFirst = fogTrial !== true && heldWhy(fs) !== null, barred = () => barredAtFirst;'],
   ['I04', IX, 'the cast is made as ever on a page that has turned out to be under the fog', '  const refresh = () => {\n    if (shut()) return;\n', '  const refresh = () => {\n'],
   ['I05', IX, 'what the page\'s readers say is not emptied before the next picture', '    if (shut()) return cast;\n', ''],
   ['I06', IX, 'the far picture lays the map\'s S1 marks on a page that has turned out to be under the fog', '    if (shut()) { traceBell = null; return; }\n', ''],
   ['I07', IX, 'the lines of the tile view are written on such a page', "    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;\n    if (shut()) return;\n", "    if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;\n"],
   ['I08', IX, 'the flags and words of a far picture are written on such a page', "    if (lod === 'tile' || !farWordsNow()) return;\n    if (shut()) return;\n", "    if (lod === 'tile' || !farWordsNow()) return;\n"],
   ['I09', IX, 'the look of a second does not take the living map off', TICK, ''],
-  ['I10', IX, 'taken off by the look of a second, the living map is not held off (and nothing asks the page again)', TICK, '    try { if (barred()) { api.stop(); return; } } catch (e) { warn(e); }\n'],
-  ['I11', IX, 'held off, the living map is never put on again', '    if (bar) return;\n    held.stop();', '    return;\n    held.stop();'],
+  ['I10', IX, 'taken off by the look of a second, the living map is not held off (and nothing asks the page again)', TICK, TICK.replace(' holdOff({ map, engine: pageEngine, fs, why });', '')],
+  ['I11', IX, 'held off, the living map is never put on again', ASK_ON, '    if (false) {\n      held.stop();\n'],
   ['I13', IX, 'a second call holds a second time', '  if (map.livingHeld) return null;\n', ''],
-  ['I14', IX, 'the hold is not said on the map\'s canvas', "  map.livingHeld = held;\n  mark('fog');", '  map.livingHeld = held;'],
-  ['I15', IX, 'taken off, the living map leaves the hold running', '      map.livingHeld?.stop?.();\n      offs.forEach(f => f());', '      offs.forEach(f => f());'],
+  ['I14', IX, 'the hold is not said on the map\'s canvas', '  map.livingHeld = held;\n  mark(said(why));', '  map.livingHeld = held;'],
+  ['I15', IX, 'taken off, the living map leaves the hold running', '      map.livingHeld?.stop?.();\n      letGo();', '      letGo();'],
   ['I16', IX, 'a hold that is stopped still says so on the canvas and the map', 'if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },', '},'],
   ['I17', IX, 'emptied, the canvas does not say why', "      try { if (map.canvas?.dataset) map.canvas.dataset.living = 'fog'; } catch { /* no element */ }\n    }\n    return true;", '    }\n    return true;'],
   // ---- living/index.mjs: the rules
   ['I18', IX, 'a training is played by the map\'s tile alone under the fog', TRAIN_CUT, ''],
-  ['I19', IX, 'a training is played at a village whose tile was seen before', TRAIN_CUT, 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 1)) continue;'],
+  ['I19', IX, 'a training is played wherever the facts say any level at all of its tile (seen before, or only known)', TRAIN_CUT, 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 1)) continue;'],
   ['I20', IX, 'before the fog has a view, every S1 mark of the map\'s model is laid from afar', LAID, 'const blind = false, laid = x => !blind || x?.own === true;'],
   ['I21', IX, 'before the fog has a view, no S1 mark is laid from afar: the viewer\'s own neither', LAID, 'const blind = fogOf(fs)?.on === false, laid = x => !blind;'],
   ['I22', IX, 'a mark that says "own" in some way is laid', LAID, 'const blind = fogOf(fs)?.on === false, laid = x => !blind || !!x;'],
   // ---- the points of the merge with the main line (web-frontier-living-mainline.test.mjs)
-  ['M01', FA, 'an expedition whose seal the runner has opened is told as a seal that waits to be opened', 'open: !!m.open || (m.expedition === true && m.revealed === true),', 'open: !!m.open,'],
-  ['M02', FA, 'any march the board says is revealed is taken as open, an expedition or not', 'open: !!m.open || (m.expedition === true && m.revealed === true),', 'open: !!m.open || m.revealed === true,'],
-  ['M03', FA, 'a caravan arrives in the turn after its last run', 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);', 'const arriveBell = caravanArriveBell(c);'],
-  ['M04', FA, 'a caravan\'s arrival time is read as a turn of a season that began at the chain\'s zero', 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);', 'const arriveBell = arriveBellOfTs(c, ts => bellAt(600, ts)) ?? caravanArriveBell(c);'],
-  ['M05', GR, 'the detail keeps off the middle tile of a first-ring Province whatever the season says', 'try { return centreFree() !== true; } catch { return true; } };', 'try { centreFree(); return true; } catch { return true; } };'],
-  ['M06', GR, 'any word of the season that is not nothing frees that tile', 'try { return centreFree() !== true; } catch { return true; } };', 'try { return !centreFree(); } catch { return true; } };'],
-  ['M07', GR, 'a word that cannot be asked frees that tile', 'try { return centreFree() !== true; } catch { return true; } };', 'try { return centreFree() !== true; } catch { return false; } };'],
+  ['M01', FA, 'an expedition whose seal the runner has opened is told as a seal that waits to be opened', OPEN, 'open: !!m.open,'],
+  ['M02', FA, 'any march the board says is revealed is taken as open, an expedition or not', OPEN, 'open: !!m.open || m.revealed === true,'],
+  ['M03', FA, 'a caravan arrives in the turn after its last run', ARRIVE, 'const arriveBell = caravanArriveBell(c);'],
+  ['M04', FA, 'a caravan\'s arrival time is read as a turn of a season that began 600 seconds after the chain\'s zero (not at the season\'s own beginning)', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(600, ts)) ?? caravanArriveBell(c);'],
+  ['M05', GR, 'the detail keeps off the middle tile of a first-ring Province whatever the season says', SEAT, 'try { centreFree(); return true; } catch { return true; } };'],
+  ['M06', GR, 'any word of the season that is not nothing frees that tile', SEAT, 'try { return !centreFree(); } catch { return true; } };'],
+  ['M07', GR, 'a word that cannot be asked frees that tile', SEAT, 'try { return centreFree() !== true; } catch { return false; } };'],
   ['M08', GR, 'a camp stands on the middle tile of every Province', 'if (!(t.centre && t.ring === 1)) return false;', 'if (!t.centre) return false;'],
   ['M09', IX, 'the living map does not hand the detail the season\'s word', 'setCentreFree(detailOn ? centreLand : null);', 'setCentreFree(null);'],
   ['M10', IX, 'the season\'s word is handed over with the detail left out too', 'setCentreFree(detailOn ? centreLand : null);', 'setCentreFree(centreLand);'],
@@ -143,8 +173,109 @@ const LIST = [
   ['D05', 'people/units.mjs', 'the scaffold stands by its stages by default', 'let scaffoldStaged = false;', 'let scaffoldStaged = true;'],
   ['D06', 'people/onboard.mjs', 'a character stands a fifth larger by default', 'let boardShare = 1;', 'let boardShare = 1.2;'],
   ['D07', 'map/structures.mjs', 'a tower is drawn without its lamp', "g.fillStyle = '#ffe2a0'; g.beginPath(); g.arc(lx, ly, 0.022 * u, 0, Math.PI * 2); g.fill();", "g.fillStyle = '#ffe2a0';"],
-  ['D09', 'living/index.mjs', 'taken off, the living map leaves the scaffold standing by its stages', '      setScaffoldStages(false);\n      setSmokeRule(null);', '      setSmokeRule(null);'],
-  ['D10', 'living/index.mjs', 'taken off, the living map leaves the villages\' detail on', 'setVillageDetail(null); setReliefDetail(null);', 'setReliefDetail(null);'],
+  ['D09', IX, 'taken off, the living map leaves the scaffold standing by its stages', '      setScaffoldStages(false);\n      setSmokeRule(null);', '      setSmokeRule(null);'],
+  ['D10', IX, 'taken off, the living map leaves the villages\' detail on', 'setVillageDetail(null); setReliefDetail(null);', 'setReliefDetail(null);'],
+  // ---- what was mended after the independent check of 2026-11-29
+  ['S01', FA, 'a page that has only its season\'s clock does not know its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record));'],
+  ['S02', FA, 'a page with no pinned season, no record and no clock knows its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!fs;'],
+  ['S03', FA, 'no address asks for local play', "return new URLSearchParams(search).get('localPlay') === '1';", 'return false;'],
+  ['S04', FA, 'any word of the address for local play asks for it (localPlay=0 too)', "return new URLSearchParams(search).get('localPlay') === '1';", "return new URLSearchParams(search).get('localPlay') !== null;"],
+  ['S05', FA, 'the seals seen opened are kept across a change of the viewer', 'if (!m || m.world !== world || m.viewer !== viewer) {', 'if (!m || m.world !== world) {'],
+  ['S06', FA, 'the seals seen opened are kept across a change of the world', 'if (!m || m.world !== world || m.viewer !== viewer) {', 'if (!m || m.viewer !== viewer) {'],
+  ['S07', FA, 'a seal seen opened is sealed again when the tile its host arrived on goes out of sight', 'return now || told.has(key);', 'return now;'],
+  ['S08', FA, 'every REVEAL of the log counts as seen opened, told by the fog or not', 'if (now && !told.has(key)) {', 'if (!told.has(key)) {'],
+  ['S09', FA, 'a seal seen opened is remembered by its host alone: that host\'s next march is taken as opened too', 'const key = `${r.host_id}|${Number(r.arrive)}`;', 'const key = `${r.host_id}`;'],
+  ['S10', FA, 'before the fog has a view the records of the viewer\'s own marches are not put away for the memory of fights', BLIND_KEEP, 'if (fog && !view) { /* nothing is put away */ }'],
+  ['S11', IX, 'a page that does not know its world is not held', HELD_WHY, HELD_WHY.replace("worldKnown(fs) ? null : 'world'", 'null')],
+  ['S12', IX, 'a page whose address asks for local play is not held until it says so of itself', HELD_WHY, HELD_WHY.replace(' || (!LIVING_UNDER_FOG && asksLocalPlay())', '')],
+  ['S13', IX, 'a page held for its world is asked as slowly as one under the fog', "held.why === 'world' ? HELD_WORLD_MS : HELD_EVERY_MS", 'HELD_EVERY_MS'],
+  ['S14', IX, 'a page held for its world is asked once a minute', 'export const HELD_WORLD_MS = 100;', 'export const HELD_WORLD_MS = 60000;'],
+  ['S15', IX, 'a hold that learns its page is under the fog goes on saying "wait", ten times a second', '    held.why = now; mark(said(now)); arm();\n', ''],
+  ['S16', IX, 'a page held for its world says "fog" on its canvas', "const said = w => (w === 'world' ? 'wait' : 'fog');", "const said = () => 'fog';"],
+  ['S17', IX, 'taken off, the living map leaves on the effects engine what it put there, and its timers set', '      map.livingHeld?.stop?.();\n      letGo();\n', '      map.livingHeld?.stop?.();\n'],
+  ['S18', IX, 'emptied, what it put on the effects engine goes on playing and its timers still tell', '      drawn = []; moments.length = 0;\n      letGo();\n', '      drawn = []; moments.length = 0;\n'],
+  ['S19', IX, 'what is put on the effects engine through the living map is not kept to be taken back', '{ pieces.add(x); if (pieces.size > 256)', '{ if (pieces.size > 256)'],
+  ['S20', IX, 'a timer the living map sets is not kept to be taken back', ' if (id !== null) waits.add(id); return id; };', ' return id; };'],
+  ['S21', IX, 'emptied, what the last picture drew and the moments stay for the page\'s readers', '      drawn = []; moments.length = 0;\n      letGo();', '      letGo();'],
+  ['S22', IX, 'the reader drawn() does not ask whether the living map may be on the page', 'drawn: () => { shut(); return drawn.map(d => ({ ...d })); },', 'drawn: () => drawn.map(d => ({ ...d })),'],
+  ['S23', IX, 'the reader moments() does not ask whether the living map may be on the page', 'moments: () => { shut(); return moments.map(m => ({ ...m })); },', 'moments: () => moments.map(m => ({ ...m })),'],
+  ['S24', IX, 'emptied, the frame a moving figure of the tile view asked for is asked on', '      if (timer) { globalThis.clearTimeout?.(timer); timer = null; }\n', ''],
+  ['S30', IX, 'emptied, the frame a moving mark of a far view asked for is asked on', '      if (farTimer) { globalThis.clearTimeout?.(farTimer); farTimer = null; }\n', ''],
+  ['S27', 'living/light.mjs', 'the light leaves its style sheet linked when it is taken away', 'dawn.remove?.(); linked?.remove?.(); linked = null; },', 'dawn.remove?.(); },'],
+  ['S28', TR, 'a newer fight of others that is not told now hides the viewer\'s own on that tile (the trace is chosen first and cut afterwards)', TRACE_CHOSEN,
+    TRACE_CHOSEN.replace('          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n', '').replace('return [...out.values()].sort(', 'return [...out.values()].filter(t => t.own || toldNow(t.p, t.q, t.tile)).sort(')],
+  // ---- the independent check's own rewrites (2026-11-29): living/facts.mjs
+  ['RA01', FA, 'a page under the fog before its first village is read as a page WITHOUT the fog (facts unfogged, and not barred)', 'if (!active) return null;', 'if (!active || !(fs?.holdings?.length > 0)) return null;'],
+  ['RA02', FA, 'a tile for which a survey gives no level (0: no land there; not a number) is in sight', SIGHT_BOTH, 'return Math.min(Number(survey.levelOf(p, q, tile)) || 3, Number(view.survey.levelOf(p, q, tile)) || 3);'],
+  ['RA03', FA, 'a survey that cannot be asked shows everything (the catch of `sight` answers 3)', '      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3;\n    } catch { return 0; }', '      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3;\n    } catch { return 3; }'],
+  ['RA04', FA, 'a page that cannot say whose a record is tells the fog it is the viewer\'s own', MINE, 'const mine = r => { try { return !!fs.isMine?.(r); } catch { return true; } };'],
+  ['RA05', FA, 'a page with no word for "mine" tells the fog every record is the viewer\'s own', MINE, 'const mine = r => { try { return fs.isMine ? !!fs.isMine(r) : true; } catch { return false; } };'],
+  ['RA06', FA, 'where the fog\'s view carries no rings, the page\'s raw rings are read (whose village, whose Province)', 'const rings = fog ? view?.overviews ?? null : fs.overviews;', 'const rings = fog ? view?.overviews ?? fs.overviews : fs.overviews;'],
+  ['RA07', FA, 'a Province the fog shows no holder of is ringed by the holder the page\'s raw rings say', 'return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control }; });', 'return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control ?? [...(fs.overviews?.values?.() ?? [])].flatMap(o => o?.provinces ?? []).find(x => x.p === r?.p && x.q === r?.q)?.control }; });'],
+  ['RA08', FA, 'the memory of fights asks the map\'s reader of EVERY Province the page holds (a read of a clash out of sight is started)', 'for (const m of fs.marches ?? []) land(m?.dest);', 'for (const m of fs.marches ?? []) land(m?.dest);\n      for (const env of fs.provinces?.values?.() ?? []) land(env?.province);'],
+  ['RA09', FA, 'a Province that was only seen before is the viewer\'s to read: its clash is asked for', 'survey.province(p, q)?.max >= 3 : !fog)', 'survey.province(p, q)?.max >= 2 : !fog)'],
+  ['RA10', FA, 'an expedition that has arrived is taken as open, opened by the runner or not', OPEN, 'open: !!m.open || m.expedition === true,'],
+  ['RA11', FA, 'a caravan whose arrival time cannot be read as a turn has no arrival turn (the fallback is gone)', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts));'],
+  ['RA12', FA, 'a caravan that arrives at the very second a turn begins is told the turn before', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts - 1)) ?? caravanArriveBell(c);'],
+  ['RA13', FA, 'a page that does not say its mode is not barred', 'export const fogBars = fs => !LIVING_UNDER_FOG && fogOf(fs) !== null;', 'export const fogBars = fs => !LIVING_UNDER_FOG && fogOf(fs) !== null && fs?.mode !== undefined;'],
+  ['RA14', FA, 'another\'s caravan is walked when every tile of its road but the one it LEFT is in sight', ROAD_SEEN, 'const roadSeen = hexes => hexes.slice(1).every(h => { const at = locate(h.q, h.r); return sight(at.p, at.q, at.idx) >= 3; });'],
+  ['RA15', FA, 'another\'s caravan is walked when every tile of its road but the LAST is in sight', ROAD_SEEN, 'const roadSeen = hexes => hexes.slice(0, -1).every(h => { const at = locate(h.q, h.r); return sight(at.p, at.q, at.idx) >= 3; });'],
+  ['RA16', FA, 'the road of another\'s caravan is asked of the Province: a tile counts where any tile of its Province is in sight', ROAD_SEEN, 'const roadSeen = hexes => hexes.every(h => { const at = locate(h.q, h.r); return sight(at.p, at.q, at.idx) >= 3 || survey?.province?.(at.p, at.q)?.max >= 3; });'],
+  ['RA19', FA, 'the facts say "view" where the page\'s fog says on, survey or none', "fog: fog ? (view ? 'view' : 'blind') : null,", "fog: fog ? (fs?.fog?.on === true ? 'view' : 'blind') : null,"],
+  ['RA20', FA, 'a REVEAL is read where the fog tells it OR the tile it names was seen before (level 2, by the fog\'s own survey)', TOLD, "try { now = fog.view.seen(r, mine) === true || (r.name === 'REVEAL' && fog.view.survey.levelOf(Number(r.p), Number(r.q), Number(r.tile)) >= 2); } catch { now = false; }"],
+  ['RA21', FA, 'a tile is in sight by the map\'s survey alone where the fog\'s own says at least "seen before"', SIGHT_BOTH, 'const a = Number(survey.levelOf(p, q, tile)) || 0, b = Number(view.survey.levelOf(p, q, tile)) || 0; return b >= 2 ? a : Math.min(a, b);'],
+  ['RA22', FA, 'the log is kept across views whose surveys have the same revision number', KEPT_LOG, 'if (hit && (hit.view === fog.view || hit.view?.survey?.rev === fog.view?.survey?.rev) && hit.told === told) return hit.out;'],
+  // ---- the independent check's: living/index.mjs
+  ['RB01', IX, 'under the fog a training is played at a village whose tile was SEEN BEFORE (level 2)', TRAIN_CUT, 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 2)) continue;'],
+  ['RB02', IX, 'before the fog has a view, every STRUCTURE of the map\'s model is laid from afar (another\'s too)', 'structures: (s1.structures ?? []).filter(laid)', 'structures: (s1.structures ?? [])'],
+  ['RB03', IX, 'before the fog has a view, every CARAVAN mark of the map\'s model is laid from afar', 'caravans: (s1.caravans ?? []).filter(c => laid(c) && !walked.has(', 'caravans: (s1.caravans ?? []).filter(c => !walked.has('],
+  ['RB04', IX, 'before the fog has a view, every VAULT of the map\'s model is laid from afar', 'vaults: (s1.vaults ?? []).filter(laid)', 'vaults: (s1.vaults ?? [])'],
+  ['RB05', IX, 'taken off, the living map leaves its two painters hooked on the effects engine', '      offs.forEach(f => f());\n      if (timer) globalThis.clearTimeout?.(timer);', '      if (timer) globalThis.clearTimeout?.(timer);'],
+  ['RB06', IX, 'taken off, the living map leaves its own label pass on the map', '      if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;\n', ''],
+  ['RB07', IX, 'taken off, the living map leaves the mountains\' and the trees\' detail and the kinds of flora on', 'setVillageDetail(null); setReliefDetail(null); setReliefKinds(null);', 'setVillageDetail(null);'],
+  ['RB09', IX, 'taken off, the living map leaves its word for where the character stands (beside the forge)', '      setCharacterBeside(null);\n      if (map.art)', '      if (map.art)'],
+  ['RB10', IX, 'taken off, the living map leaves its rule for the smoke (no village smokes)', '      setSmokeRule(null);\n', ''],
+  ['RB11', IX, 'taken off, the living map leaves the look of a second running', '      if (foundTick) globalThis.clearInterval?.(foundTick);\n', ''],
+  ['RB12', IX, 'held off, the page is asked again every ten minutes (not once a second)', 'export const HELD_EVERY_MS = 1000;', 'export const HELD_EVERY_MS = 600000;'],
+  ['RB13', IX, 'the look that takes the living map off a page comes every five seconds', "castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }\n  }, 1000) ?? null;", "castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }\n  }, 5000) ?? null;"],
+  ['RB14', IX, 'a hidden page that turns out to be under the fog keeps the living map on', TICK, TICK.replace('if (why !== null) {', 'if (why !== null && !hidden()) {')],
+  ['RB15', IX, 'emptied, the map is still not given the marks of the caravans the cast had walked (they are drawn by nobody)', SHUT, 'cast = []; castBell = null; held.clear(); landing.clear(); sealWas.clear();'],
+  ['RB16', IX, 'the reader evidence() reads the cast as it was made: it does not ask whether the living map may be on the page', 'evidence: () => evidenceOf(showing()),', 'evidence: () => evidenceOf(cast),'],
+  ['RB17', IX, 'with ?items=0, the kept pictures of the ground are not made anew when the season\'s word for the middle tile changes', 'return `${LAND_DETAIL_SIG}${hazeSig}${centreSig()}|${keepSig}`; } });', 'return `${LAND_DETAIL_SIG}${hazeSig}|${keepSig}`; } });'],
+  ['RB18', IX, 'a page that cannot be asked is NOT held (the stop fails open)', HELD_WHY, HELD_WHY.replace("catch { return 'fog'; }", 'catch { return null; }')],
+  ['RB19', IX, 'a hold that ends puts the living map on AS A TRIAL: it never takes itself off again, whatever the page turns out to be', PUT_ON, PUT_ON.replace('startLiving({ map, engine, fs })', 'startLiving({ map, engine, fs, fogTrial: true })')],
+  ['RB20', IX, 'without the fog, only the viewer\'s own S1 marks are laid from afar (the rule of "no view" taken for every page that has no view)', LAID, 'const blind = fogOf(fs)?.on !== true, laid = x => !blind || x?.own === true;'],
+  ['RB21', IX, 'the reader cast() does not ask whether the living map may be on the page', 'cast: () => showing().map(a => ({ ...a })),', 'cast: () => cast.map(a => ({ ...a })),'],
+  ['RB22', IX, 'taken off by the look of a second, the living map is held off BEFORE it is stopped (the stop then ends the hold)', TICK, TICK.replace('api.stop(); holdOff({ map, engine: pageEngine, fs, why });', 'holdOff({ map, engine: pageEngine, fs, why }); api.stop();')],
+  ['RB23', IX, 'on a page that has turned out to be under the fog the ground painter still lays the cast it has', "      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };\n      refresh();\n      drawn = [];\n      traceBell = null;", "      seen = { view: { ...st.view }, size: { ...st.size }, lod: 'tile' };\n      if (!barred()) refresh();\n      drawn = [];\n      traceBell = null;"],
+  ['RB24', IX, 'a second call on a held map does not end the hold before the living map is put on', '  if (map.livingHeld) map.livingHeld.stop();\n', ''],
+  ['RB25', IX, 'the season\'s word for the middle tile is handed over as it is when the living map is put on, and not asked again', 'setCentreFree(detailOn ? centreLand : null);', 'const centreAtStart = centreLand(); setCentreFree(detailOn ? () => centreAtStart : null);'],
+  ['RB26', IX, 'nothing but the viewer\'s own S1 marks is laid from afar under the fog, view or none', LAID, 'const blind = fogOf(fs) !== null, laid = x => !blind || x?.own === true;'],
+  ['RB27', IX, 'a hold says nothing readable of its reason on the map (`map.livingHeld.why`)', '    why, timer: null,', '    why: null, timer: null,'],
+  // ---- the independent check's: living/detail/ground.mjs
+  ['RG01', GR, 'the detail keeps off the middle tile of Province (0, 0) too (ring 0: the main line draws ordinary land there)', 'if (!(t.centre && t.ring === 1)) return false;', 'if (!(t.centre && t.ring <= 1)) return false;'],
+  ['RG02', GR, 'with no word handed over, the middle tile is free (not: a camp, as before)', "export function setCentreFree(fn) { centreFree = typeof fn === 'function' ? fn : () => false; }", "export function setCentreFree(fn) { centreFree = typeof fn === 'function' ? fn : () => true; }"],
+  ['RG03', GR, 'as the module loads, the middle tile is free', 'let centreFree = () => false;', 'let centreFree = () => true;'],
+  ['RG04', GR, 'the detail is laid on a Seat\'s camp', '|| t.waystone || seatAt(t)) return false;', '|| t.waystone) return false;'],
+  ['RG05', GR, 'the season\'s word is asked once and kept (a page that says it later is not heard)', SEAT, 'try { return (seatAt.word ??= centreFree()) !== true; } catch { return true; } };'],
+  // ---- the independent check's: the default paths of the board's own modules (the living map never put on)
+  ['RD06', 'people/crowds.mjs', 'by default a building that waits its turn is drawn at full strength (not fainter)', 'ctx.globalAlpha *= staged ? 1 : alpha;', 'ctx.globalAlpha *= 1;'],
+  ['RD07', 'people/crowds.mjs', 'by default a building that waits its turn is drawn at 0.86 of the size at the least (not smaller)', 'size * 0.9 * (staged ? Math.max(scale, 0.86) : scale)', 'size * 0.9 * Math.max(scale, 0.86)'],
+  ['RD08', 'map/relief.mjs', 'by default a peak\'s own thin lines are left out', "(typeof detail?.grain === 'function' ? detail.grain(u) : detail?.grain) !== false", "(typeof detail?.grain === 'function' ? detail.grain(u) : detail?.grain) === true"],
+  ['RD09', 'map/relief.mjs', 'by default a piece of relief has two variants (the third is never drawn)', 'const n = X ? Math.max(1, X.variants | 0) : 3;', 'const n = X ? Math.max(1, X.variants | 0) : 2;'],
+  ['RD10', 'map/village.mjs', 'by default a village\'s kept picture is taken from the finer steps (up to 420 px a unit)', 'const steps = detail ? SIZES_FINE : SIZES;', 'const steps = SIZES_FINE;'],
+  ['RD12', 'people/onboard.mjs', 'by default the character\'s first place is asked "beyond" a thing that stands at the village\'s middle (the seam `beside` read without being set)', 'beyond: hero && beside ? beside(centre, { tier: c.tier, unit }) ?? null : null', 'beyond: hero ? { x: centre.x, half: 0 } : null'],
+  ['RD13', 'people/units.mjs', 'a scaffold given a share is drawn by its stages whether the living map has turned the stages on or not', 'if (scaffoldStaged && share !== null && share !== undefined) return', 'if (share !== null && share !== undefined) return'],
+  ['RD14', 'map/marcher.mjs', 'by default the marching character\'s least size on the screen is a fifth larger', '(MARCHER.minPx * share) / (zoom * tall(1))', '(MARCHER.minPx * share * 1.2) / (zoom * tall(1))'],
+  // ---- the independent check's: more
+  ['RE01', FA, 'a caravan\'s arrival time is read as a turn of a season that began at the chain\'s zero (the season\'s beginning is not read)', ARRIVE, 'const arriveBell = arriveBellOfTs(c, ts => bellAt(0, ts)) ?? caravanArriveBell(c);'],
+  ['RE02', FA, 'before the fog has a view no caravan is walked — the viewer\'s own neither', CART_MARK, 'if (fog && (!view || (!(mark?.own === true) && !mark))) continue;'],
+  ['RE03', FA, 'under the fog a host of another nation is listed as standing where its tile was seen before', 'if (sight(pv.p, pv.q, h.tile) < 3) return;', 'if (sight(pv.p, pv.q, h.tile) < 2) return;'],
+  ['RE04', FA, 'an expedition the runner has opened is taken as open only while its row says a stage of the transit', OPEN, 'open: !!m.open || (m.expedition === true && m.revealed === true && stageOf(m.host) !== null),'],
+  ['RE05', IX, 'held off, the page is asked again only while it is shown (a hidden page is never asked)', '    const now = heldWhy(fs);\n    if (now === null) {', '    const now = globalThis.document?.hidden ? held.why : heldWhy(fs);\n    if (now === null) {'],
+  ['RE06', IX, 'a hold that is stopped leaves its mark on the canvas (data-living stays until the first cast)', 'if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },', 'if (map.livingHeld === held) { delete map.livingHeld; } },'],
+  ['RE07', IX, 'under the fog a training is played wherever the fog has a view at all (the tile is not asked)', TRAIN_CUT, "if (facts.fog === 'blind') continue;"],
+  ['RE08', IX, 'the far picture of a page that has turned out to be under the fog still lays the borders and far marks of the cast it has, when no reader was asked first', "    refresh();\n    drawn = [];\n    // (the page turned out to be under the fog of war: nothing is laid here — `shut`)\n    if (shut()) { traceBell = null; return; }", "    if (!barred()) refresh();\n    drawn = [];\n    // (the page turned out to be under the fog of war: nothing is laid here — `shut`)\n    if (cast.length === 0 && shut()) { traceBell = null; return; }"],
 ];
 /**
  * Rewrites the tests do NOT catch, each with why it is left so (`--not-held` runs them: each must still pass every
@@ -153,53 +284,102 @@ const LIST = [
 const NOT_HELD_LIST = [
   ['N01', FA, 'before the fog has a view the log\'s DEPART records are handed on', 'if (!Array.isArray(log) || !fog.on) return NO_LOG;', 'if (!Array.isArray(log)) return NO_LOG;',
     'nothing differs: without a view the fog\'s rings are none, so no host has a nation and no seal is made of a DEPART record; and no tile is in sight, so no host stands to be taken off its tile by one'],
-  ['N02', FA, 'under the fog no record is the viewer\'s own to the log', 'const mine = r => { try { return !!fs.isMine?.(r); } catch { return false; } };', 'const mine = () => false;',
-    'nothing the living map reads differs: of the log it reads TRAIN records — the viewer\'s own village is always in sight, so the fog tells its trainings anyway — and REVEAL records, and the viewer\'s own marches are the board\'s to tell, not the log\'s'],
   ['N03', FA, 'before the fog has a view a border is asked for', '&& (!fog || view)) {', ') {',
     'nothing differs: without a view the fog\'s rings are none, and no land is listed'],
-  ['N04', FA, 'without a view the Provinces are the viewer\'s to read by the map\'s survey', 'reads: (p, q) => (fog && !view ? false :', 'reads: (p, q) => (false ? false :',
-    'nothing differs here: without a view no tile is in sight by the facts, so a clash that is read is judged "not seen" and told of nobody; what differs on a page is that the map\'s reader of a clash is ASKED — it refuses by itself there (app.mjs artClashOf asks the fog), which this file does not run'],
-  ['N05', IX, 'emptied, what was held of the cast is kept', 'cast = []; castBell = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();', 'cast = []; castBell = null; walked = new Set();',
+  ['N05', IX, 'emptied, what was held of the cast is kept', SHUT, 'cast = []; castBell = null; walked = new Set();',
     'nothing is shown of it: every showing of the cast asks `shut` first and gives the emptied cast; what is kept is let go when the living map is taken off, a second later'],
-  ['N06', IX, 'held off, the hold is not stopped before the living map is put on', '    if (bar) return;\n    held.stop();', '    if (bar) return;',
+  ['N06', IX, 'held off, the hold is not stopped before the living map is put on', ASK_ON, '    if (now === null) {\n',
     'nothing differs: `startLiving` stops a hold it finds on the map before it puts the living map on'],
-  ['N07', IX, 'held off, the living map is asked to be put on at every asking, whatever the page says', '    if (bar) return;\n    held.stop();', '    held.stop();',
-    'nothing differs but that the hold is made anew every second: `startLiving` asks the page itself, and holds off again'],
   ['N08', FA, 'another\'s caravan passes the first of its two checks before the fog has a view', CART_MARK, 'if (fog && !(mark?.own === true) && !mark) continue;',
     'nothing differs: the second check refuses it — without a view no tile of any road is in sight'],
   ['N09', FA, 'a mark that says "own" in some way passes the first of the two checks', CART_MARK, 'if (fog && !mark?.own && !(view && mark)) continue;',
     'nothing differs: a mark that says so is a mark, and passes that check under a view anyway; without a view the second check refuses what is not plainly the viewer\'s own'],
   ['N10', 'map/keeps.mjs', 'a keep\'s fortress is asked for in its second look by default', 'faction = null, mine = false, zoom = 1, dpr = 1, alpha = 1, look = 0 } = {}) {', 'faction = null, mine = false, zoom = 1, dpr = 1, alpha = 1, look = 1 } = {}) {',
-    'nothing is drawn otherwise: a look is a word for the villages\' detail (map/village.mjs), and with no detail set — the living map off — every look is the one fortress of old. (Put to the fog\'s file, which does not run this painter; web-frontier-living-off.test.mjs runs it beside the main line\'s, and the two draw the same)'],
+    'nothing is drawn otherwise: a look is a word for the villages\' detail (map/village.mjs), and with no detail set — the living map off — every look is the one fortress of old (web-frontier-living-off.test.mjs runs this painter beside the main line\'s, and the two draw the same)'],
+  ['N07', IX, 'held off, the living map is asked to be put on at every asking, whatever the page says', ASK_ON, '    if (true) {\n      held.stop();\n',
+    'nothing differs but that the hold is made anew at every asking: `startLiving` asks the page itself, and holds off again for the same reason'],
+  ['S29', FA, 'the memory of the seals seen opened never lets go of its oldest', ' told.add(key); if (told.size > TOLD_OPEN_MAX) told.delete(told.values().next().value); }', ' told.add(key); }',
+    'the cap is not tried: it takes more than TOLD_OPEN_MAX (2,048) seals seen opened by one viewer in one world; what the rewrite costs is memory, and nothing is shown otherwise'],
+  ['RB08', IX, 'taken off, the living map leaves the character\'s plinth and the figures\' dark edge on', 'setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);', '',
+    'held by READING only, which a rewrite made in memory does not reach: web-frontier-living-off.test.mjs reads the text of `stop()` in the file and finds each setter given its neutral word. The two seams cannot be seen at work without the characters\' pictures, which do not load under node'],
+  ['S25', IX, 'the turn\'s ledger is not kept from looking at a page the living map may not be on', '    if (hidden() || shut()) return;\n    try {\n      const t = turnNow(fs), mine = activeHolding(fs);', '    if (hidden()) return;\n    try {\n      const t = turnNow(fs), mine = activeHolding(fs);',
+    'nothing differs as the timers stand: the look of a second is set before the ledger\'s and comes as often, so the living map is off — and the ledger\'s look stopped — before the ledger next looks at a page that has said so. The asking is a second lock'],
+  ['S26', IX, 'what is heard is made of the last picture on a page the living map may not be on', 'const scene = hidden() || shut() || !seen', 'const scene = hidden() || !seen',
+    'not seen here: what is heard has no stand-in under node (no sound is made), and the scene handed to it is read by no reader. What the rewrite changes: the last picture\'s hammer, fire and wheels may sound for up to a second more — until the look of a second takes the living map off — where no picture and no reader empties that picture first'],
+  ['RA18', FA, 'before the fog has a view, the page\'s own list of departures is not read at all', 'const departures = (people?.departures ?? []).map(d =>', 'const departures = (fog && !view ? [] : people?.departures ?? []).map(d =>',
+    'nothing differs: without a view the fog\'s rings are none, so no departure has a nation and none becomes a seal — and the viewer\'s own marches are the board\'s to tell, not this list\'s'],
 ];
-const shape = ([id, file, name, find, put, why]) => ({ id, file, name, find, put, why });
-const MUTANTS = LIST.map(shape), NOT_HELD = NOT_HELD_LIST.map(shape);
+/**
+ * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these three files do not run
+ * (map/sprites.mjs and map/fmap.mjs need the map's pictures and a document; the keeps' book is a class of the map's;
+ * a standing character's painter returns before it draws, its pictures not loaded), the independent check's of
+ * 2026-11-29. None is caught by the three files. `--wider` puts each to every test file of permutation-gateway/test
+ * that names the module and passes as it stands under the guard — the main line's own tests of it, mostly. A row
+ * ends with what that run said when this was written — 'caught', 'passes' or 'no verdict' — and with what that means.
+ */
+const WIDER_LIST = [
+  ['RD01', 'map/sprites.mjs', 'by default the land\'s own low props (tufts, stones) are NOT drawn (the seam `landOwnsLow` read the wrong way)', 'if (lowProp(t) && !this.landOwnsLow) {', 'if (lowProp(t) && this.landOwnsLow) {', 'caught',
+    'by one test, which the key-free CI job leaves out'],
+  ['RD02', 'map/sprites.mjs', 'by default every village is asked for in its second look', 'look: this.villageLook?.(t) ?? 0 });', 'look: this.villageLook?.(t) ?? 1 });', 'passes',
+    'nothing is drawn otherwise: a look says nothing while no detail is set — web-frontier-living-off.test.mjs asks the village\'s painters for looks 1, 2 and 5 beside the main line\'s, and they draw the same'],
+  ['RD03', 'map/fmap.mjs', 'by default the "away" line begins at its place instead of being centred on it', 'size: 12, start: !!awayFig });', 'size: 12, start: true });', 'passes',
+    'NOT HELD by any test of the repository: where the 「留守」 line stands on a page without the living map. The line as it is was read, and its text is pinned (web-frontier-living-off.test.mjs, THE SAME TEXT); a page\'s picture beside the main line\'s would show it — stage 0, step 5: a browser\'s work'],
+  ['RD04', 'map/fmap.mjs', 'by default the map keeps an apron of any size (the cap is gone)', '(this.apronMax ?? APRON.pixels)', '(this.apronMax ?? Infinity)', 'caught',
+    'by one test, which the key-free CI job leaves out'],
+  ['RD05', 'people/onboard.mjs', 'by default a standing character has neither its shadow nor its ring', 'if (!groundUnder || groundUnder(ctx, x, y, u, { own, alpha }) !== true) {', 'if (groundUnder && groundUnder(ctx, x, y, u, { own, alpha }) !== true) {', 'caught',
+    'by two tests, which the key-free CI job leaves out (the three files of this tool do not run a standing character\'s painter: it returns before this line while its pictures are not loaded)'],
+  ['RD11', 'map/keeps.mjs', 'by default a keep\'s number for its picture is 2', "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 0;", "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 2;", 'passes',
+    'nothing is drawn otherwise: a look says nothing while no detail is set — web-frontier-living-off.test.mjs asks the keep\'s painter for looks 1, 2 and 5 beside the main line\'s, and they draw the same'],
+  ['RD15', 'map/sprites.mjs', 'by default a wood\'s trees are worked out again with every asking (the kept list is never used)', 'if (!t.wood || t.woodSig !== standSig) {', 'if (true) {', 'passes',
+    'NOT HELD by any test of the repository: the trees are the same, worked out anew with every asking — what differs is the work, which no test measures. Read, and its text pinned (THE SAME TEXT)'],
+  ['RD16', 'map/fmap.mjs', 'by default the far marks\' hook is called when it is not set', "if (lod !== 'tile' && this.afar) {", "if (lod !== 'tile' && this.afar !== null) {", 'no verdict',
+    'the rewrite throws wherever the map is drawn from afar: tests that draw it fail — by the throw, not by an assertion, which is why the tool gives no verdict'],
+];
+const shape = ([id, file, name, find, put, why, note]) => ({ id, file, name, find, put, why, note });
+const MUTANTS = LIST.map(shape), NOT_HELD = NOT_HELD_LIST.map(shape), WIDER = WIDER_LIST.map(shape);
 
-// (a rewrite is put to the file of its letter: F and I to the fog's, M to the merge's, D to the seams')
-const RUNNERS = { fog: runner(TESTS), mainline: runner(MERGE_TESTS), off: runner(OFF_TESTS) };
-const groupOf = m => (m.id[0] === 'M' ? 'mainline' : m.id[0] === 'D' ? 'off' : 'fog');
-const stands = async () => { for (const r of Object.values(RUNNERS)) { const fails = await r.stands(); if (fails) return fails; } return null; };
-const verdictOf = m => RUNNERS[groupOf(m)].verdictOf(m);
-const whole = { get: label => RUNNERS[label].whole.get(label) };
-const line = (m, v) => `${m.id.padEnd(4)} ${`${v.verdict}${v.by.length ? ` by ${v.by.join(' + ')}` : ''}`.padEnd(22)} ${m.file.replace(/^living\//, '').padEnd(18)} ${m.name}${v.why ? `  — ${v.why}` : ''}${v.first ? `  — ${v.first.slice(0, 64)}…` : ''}`;
-const args = process.argv.slice(2), notHeld = args.includes('--not-held'), stale = args.includes('--stale');
-const words = args.filter(a => a !== '--not-held' && a !== '--stale').map(w => w.toLowerCase());
-const twice = [...MUTANTS, ...NOT_HELD].map(m => m.id).filter((id, i, all) => all.indexOf(id) !== i);
+const RUN = runner(TESTS);
+const line = (m, v) => `${m.id.padEnd(4)} ${`${v.verdict}${v.by.length ? ` by ${v.by.join(' + ')}` : ''}`.padEnd(28)} ${m.file.replace(/^living\//, '').padEnd(18)} ${m.name}${v.why ? `  — ${v.why}` : ''}${v.first ? `  — ${v.first.slice(0, 64)}…` : ''}`;
+const args = process.argv.slice(2), notHeld = args.includes('--not-held'), stale = args.includes('--stale'), wider = args.includes('--wider');
+const words = args.filter(a => a !== '--not-held' && a !== '--stale' && a !== '--wider').map(w => w.toLowerCase());
+const twice = [...MUTANTS, ...NOT_HELD, ...WIDER].map(m => m.id).filter((id, i, all) => all.indexOf(id) !== i);
 if (twice.length) { console.log(`a number is in the list twice: ${twice.join(' ')}`); process.exit(2); }
+if (wider) {
+  // (every test file that names the module, each run by itself; a file that does not pass as it stands under the
+  // guard — it needs a key, or is one of those known to fail — says nothing, and is left out)
+  const dir = 'permutation-gateway/test', all = readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.test.mjs')).sort().map(f => `${dir}/${f}`);
+  const leftOut = new Set(readFileSync(path.join(ROOT, 'scripts/ci/node-key-tests.txt'), 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')));
+  const standing = new Map();
+  const pool = async (items, n, fn) => { const out = []; let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } })); return out; };
+  let changed = 0;
+  for (const m of WIDER) {
+    const named = all.filter(f => readFileSync(path.join(ROOT, f), 'utf8').includes(`frontier/${m.file}`));
+    await pool(named.filter(f => !standing.has(f)), 6, async f => { const r = runner([[path.basename(f), f]]); standing.set(f, (await r.stands()) === null ? r : null); });
+    const files = named.filter(f => standing.get(f)), got = await pool(files, 6, async f => ({ f, v: await standing.get(f).verdictOf(m) }));
+    const caught = got.filter(g => g.v.verdict === 'CAUGHT'), odd = got.filter(g => g.v.verdict !== 'CAUGHT' && g.v.verdict !== 'MISSED');
+    const said = caught.length ? 'caught' : odd.length ? 'no verdict' : 'passes';
+    if (said !== m.why) changed++;
+    const names = list => list.map(g => `${path.basename(g.f).replace(/\.test\.mjs$/, '')}${leftOut.has(g.f) ? '' : '*'}`).join(', ');
+    console.log(`${m.id.padEnd(4)} ${said === 'passes' ? 'PASSES THEM ALL' : said === 'caught' ? `CAUGHT in ${caught.length}` : `NO VERDICT in ${odd.length}`}  ${m.file.padEnd(18)} ${m.name}\n      ${files.length} of the ${named.length} files that name it pass as they stand (${files.filter(f => !leftOut.has(f)).length} of them run by the key-free CI job, marked *)${caught.length ? `; caught in: ${names(caught.slice(0, 6))}${caught.length > 6 ? '…' : ''}` : ''}${odd.length ? `; no verdict in: ${names(odd.slice(0, 3))} (${odd[0].v.why ?? odd[0].v.verdict})` : ''}${said === m.why ? '' : `   <-- recorded: ${m.why}`}\n      ${m.note}`);
+  }
+  const count = word => WIDER.filter(m => m.why === word).length;
+  console.log(changed ? `${changed} of ${WIDER.length} end otherwise than recorded` : `as recorded: of ${WIDER.length}, ${count('caught')} are caught by another test of the repository, ${count('no verdict')} make a test fail by a throw, ${count('passes')} pass every test that names the module`);
+  process.exit(changed ? 1 : 0);
+}
 if (stale) {
-  const all = [...MUTANTS, ...NOT_HELD];
-  const off = all.map(m => [m, readFileSync(path.join(ROOT, FRONTIER, m.file), 'utf8').split(m.find).length - 1]).filter(([, n]) => n !== 1);
-  for (const [m, n] of off) console.log(`${m.id.padEnd(4)} ${m.file.replace(/^living\//, '').padEnd(18)} its text is in the file ${n} times  — ${m.name}`);
-  console.log(off.length ? `${off.length} of ${all.length} rewrites name a text that is not in its file exactly once` : `each of the ${all.length} rewrites names a text that is in its file exactly once`);
+  const all = [...MUTANTS, ...NOT_HELD, ...WIDER];
+  const off = all.map(m => [m, readFileSync(path.join(ROOT, FRONTIER, m.file), 'utf8').split(m.find).length - 1, m.find === m.put]).filter(([, n, same]) => n !== 1 || same);
+  for (const [m, n, same] of off) console.log(`${m.id.padEnd(4)} ${m.file.replace(/^living\//, '').padEnd(18)} ${same ? 'its rewrite is the text itself (nothing is rewritten)' : `its text is in the file ${n} times`}  — ${m.name}`);
+  console.log(off.length ? `${off.length} of ${all.length} rewrites name a text that is not in its file exactly once, or rewrite nothing` : `each of the ${all.length} rewrites names a text that is in its file exactly once, and puts another in its place`);
   process.exit(off.length ? 1 : 0);
 }
-const fails = await stands();
+const fails = await RUN.stands();
 if (fails) { console.log(fails); process.exit(2); }
-const stand = `the three files pass as they stand (fog ${whole.get('fog')}, mainline ${whole.get('mainline')}, off ${whole.get('off')} tests)`;
+const stand = `the three files pass as they stand (${TESTS.map(([label]) => `${label} ${RUN.whole.get(label)}`).join(', ')} tests)`;
 if (notHeld) {
   console.log(`${stand}; ${NOT_HELD.length} rewrite(s) the tests do not catch`);
   let changed = 0;
-  for (const m of NOT_HELD) { const v = await verdictOf(m); if (v.verdict !== 'MISSED') changed++; console.log(`${line(m, v)}${v.verdict === 'MISSED' ? '' : '   <-- no longer so: see the list'}\n      why it is left so: ${m.why}`); }
+  for (const m of NOT_HELD) { const v = await RUN.verdictOf(m); if (v.verdict !== 'MISSED') changed++; console.log(`${line(m, v)}${v.verdict === 'MISSED' ? '' : '   <-- no longer so: see the list'}\n      why it is left so: ${m.why}`); }
   console.log(changed ? `${changed} of ${NOT_HELD.length} no longer passes every test` : `as recorded: ${NOT_HELD.length} of ${NOT_HELD.length} still pass every test`);
   process.exit(changed ? 1 : 0);
 }
@@ -209,7 +389,7 @@ console.log(`${stand}; ${chosen.length} rewrite(s) of ${MUTANTS.length}`);
 let bad = 0;
 const not = [];
 for (const m of chosen) {
-  const v = await verdictOf(m);
+  const v = await RUN.verdictOf(m);
   if (v.verdict !== 'CAUGHT') { bad++; not.push(`${m.id} ${v.verdict}`); }
   console.log(line(m, v));
 }

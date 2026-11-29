@@ -160,6 +160,12 @@ export function foughtTiles(inputs) {
  *   ownHosts    the ids of the viewer's own hosts, now
  *   ownTiles    the tiles of the viewer's own villages, `"p,q,tile"`
  *   ownLands    the Provinces a village, a host or a march's end of the viewer's own is in, `"p,q"`
+ *   offered     (p, q, tile) → whether a fight of OTHERS on that tile may be told at this look, besides its having
+ *               been seen when it was judged — or nothing: every such fight may. (The fog of war: no ghost is kept
+ *               of what the viewer does not see now — living/facts.mjs. It is asked here, as the trace of a tile is
+ *               chosen, and not of the list this gives back: of two fights on one tile the newer is told, and a
+ *               newer fight of others that may not be told now must not hide an older one that is the viewer's own.
+ *               Only a plain yes offers; the viewer's own is never asked.)
  * The viewer's own hosts and Provinces are remembered from look to look; its villages are not (a tile is the
  * viewer's own village for the clashes that are judged while the page lists it, and for no other).
  *
@@ -205,7 +211,7 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
   };
   return {
     keep({ marches = null } = {}) { keep(marches); },
-    look({ provinces = [], marches = null, bell = null, viewer = null, decideBell = null, turnOf = null, clashOf = null, sight = () => 0, reads = () => false, ownHosts = [], ownTiles = [], ownLands = [] } = {}) {
+    look({ provinces = [], marches = null, bell = null, viewer = null, decideBell = null, turnOf = null, clashOf = null, sight = () => 0, reads = () => false, ownHosts = [], ownTiles = [], ownLands = [], offered = null } = {}) {
       const envs = [...(provinces ?? [])].filter(e => e && typeof e === 'object' && e.province);
       ahead = 0;
       // (the world the records are of: the page holds the Provinces of one world — controller.mjs adoptPinnedWorld
@@ -300,6 +306,8 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
       for (const c of judged.values()) for (const t of c.tiles) if (!t.village && mineAt.has(`${c.p},${c.q},${t.tile}`)) t.village = true;
       /** Whether a tile of a judged clash is the viewer's own: its village, or one a host of its own fought on. */
       const ownAt = t => t.village || t.fought.some(id => ownEver.has(id));
+      /** Whether a fight of others on a tile may be told at this look (`offered`; without one: it may). */
+      const toldNow = (p, q, tile) => { if (typeof offered !== 'function') return true; try { return offered(p, q, tile) === true; } catch { return false; } };
       const out = new Map();
       for (const [key, c] of judged) {
         if (bell > c.from + turns - 1 || bell < c.bell) { if (bell > lastAsk(c.bell)) judged.delete(key); continue; }
@@ -311,6 +319,7 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
           const at = `${c.p},${c.q},${t.tile}`, was = out.get(at);
           const mine = ownAt(t);
           if (!mine && !t.seen) continue;
+          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;
           // (`age`: the clock has come to the turn of the decision — above —, so it is never below nothing)
           if (!was || was.bell < c.bell) out.set(at, { p: c.p, q: c.q, tile: t.tile, bell: c.bell, age: bell - c.from, own: mine });
         }

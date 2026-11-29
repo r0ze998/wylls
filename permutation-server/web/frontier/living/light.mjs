@@ -26,10 +26,13 @@ export const duskAt = turnShare => smooth(clamp01((clamp01(turnShare) - DUSK.fro
  */
 export function mountLight(doc, host, { still = () => false, raf = globalThis.requestAnimationFrame?.bind(globalThis), now = () => globalThis.performance?.now?.() ?? Date.now() } = {}) {
   if (!doc?.createElement || !host?.append) return null;
+  // (`linked`: the link this mount made — taken away with it: a page the living map is taken off is what it was)
+  let linked = null;
   if (!doc.getElementById('living-css') && doc.head) {
     const link = doc.createElement('link');
     link.id = 'living-css'; link.rel = 'stylesheet'; link.href = new URL('./living.css', import.meta.url).href;
     doc.head.append(link);
+    linked = link;
   }
   const dusk = doc.createElement('div'), dawn = doc.createElement('div');
   dusk.className = 'living-dusk'; dawn.className = 'living-dawn';
@@ -58,6 +61,6 @@ export function mountLight(doc, host, { still = () => false, raf = globalThis.re
       raf(step);
       return true;
     },
-    remove() { t0 = null; dusk.remove?.(); dawn.remove?.(); },
+    remove() { t0 = null; dusk.remove?.(); dawn.remove?.(); linked?.remove?.(); linked = null; },
   };
 }

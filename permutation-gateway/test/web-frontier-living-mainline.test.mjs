@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BELL_SECS, bellAt } from '../../permutation-server/web/frontier/clock.mjs';
 import { fastestPath, pack, stepSecsOf } from '../../permutation-server/web/frontier/fcaravan.mjs';
-import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { locate, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { TIER_BONUS_PCT } from '../../permutation-server/web/frontier/fland.mjs';
 import { ORE_BASE_PER_HOUR, s1OreBase, setOreExtraProvider, setS1 } from '../../permutation-server/web/frontier/fs1.mjs';
 import { buildingsOf, ownMarches } from '../../permutation-server/web/frontier/map/board.mjs';
@@ -31,16 +31,17 @@ import { markerTagText, revealedWaitText } from '../../permutation-server/web/fr
 import { caravanArriveBell, s1Marks } from '../../permutation-server/web/frontier/map/s1marks.mjs';
 import { setCentreLand } from '../../permutation-server/web/frontier/map/sprites.mjs';
 import { castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
-import { turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
+import { routeHexes, turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
 import { setCentreFree, takesScatter } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
 import { readFacts, tierBaseOf } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 
-const TURN = 40, NOW = TURN * BELL_SECS + 100, ALL = ((1n << 61n) - 1n).toString();
+/** The chain second the season's turn 0 began (not the chain's zero: a turn counted from the wrong second shows), the turn now, and the chain second now. */
+const GENESIS = 1_700_000_123, TURN = 40, NOW = GENESIS + TURN * BELL_SECS + 100, ALL = ((1n << 61n) - 1n).toString();
 /** A page's records for the facts (living/facts.mjs readFacts), with nothing in them: the chain's clock at `now`, a survey that sees everything. */
 function page({ now = NOW } = {}) {
   const clock = { now };
-  const fs = { chain: { now: () => clock.now, rate: 1 }, clock: { genesisTs: 0, window: () => BELL_SECS, margin: 60 }, nowBell: Math.floor(now / BELL_SECS), chronicle: [], overviews: new Map(), provinces: new Map(), holdings: [], marches: [], life: new Map(), s1: { caravans: { moving: [] } } };
+  const fs = { chain: { now: () => clock.now, rate: 1 }, clock: { genesisTs: GENESIS, window: () => BELL_SECS, margin: 60 }, nowBell: Math.floor((now - GENESIS) / BELL_SECS), chronicle: [], overviews: new Map(), provinces: new Map(), holdings: [], marches: [], life: new Map(), s1: { caravans: { moving: [] } } };
   const board = { hosts: [], marches: [], arrivals: [], lead: null, work: null, nowBell: fs.nowBell };
   const model = { survey: { levelOf: () => 3, board }, viewerFaction: 0, s1: { vaults: [], structures: [], caravans: [] }, people: () => ({ departures: [] }) };
   return { fs, board, model, clock, cast: () => castOf(readFacts(fs, model)), facts: () => readFacts(fs, model) };
@@ -73,9 +74,13 @@ test('1 — an expedition into the wide land: told as a march while it is on the
   assert.equal(markerTagText(opened.board.marches[0]), revealedWaitText(), 'the map\'s own line: opened, the result is waited for');
   assert.deepEqual(opened.cast().map(a => a.id), [], 'the page has not read the stage of its turn: nothing is said of it here — the map\'s own line says it');
   assert.deepEqual(opened.facts().marches.map(m => [m.host, m.open]), [[HOST, true]]);
-  // …and where the page's list says the stage of its arrival turn, it waits for that turn to be decided
+  // …and where the page's list says the stage of its arrival turn, it waits for that turn to be decided. (The rule,
+  // for the day the list says it: today the page's list gives an expedition's row no stage — flocalplay-expedition.mjs
+  // makes it with `pipeline: null` —, so on a page an opened expedition is told by the map's own line alone.)
   const waits = withExpedition('revealed', { arrive: TURN, pipeline: 'awaitingSeed' });
   assert.deepEqual(waits.cast().map(a => [a.id, a.place, a.stage]), [[`pending:${HOST}`, DEST, 'awaitingSeed']]);
+  // an expedition that has arrived and was NOT opened is not taken as open (with or without a stage): it lies sealed
+  assert.deepEqual(withExpedition('sealed', { arrive: TURN, pipeline: 'awaitingSeed' }).cast().map(a => a.id), [`await:${HOST}`]);
   // a march that is no expedition is as it was: `revealed` alone opens nothing
   const plain = page();
   plain.board.marches = [{ host: '701', known: true, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], departBell: TURN - 2, arriveBell: TURN, arrived: true, open: false, revealed: true, dest: FROM }];
@@ -84,32 +89,36 @@ test('1 — an expedition into the wide land: told as a march while it is on the
   assert.deepEqual(withExpedition('settled', { arrive: TURN - 3 }).board.marches, []);
 });
 
-test('2 — a caravan arrives in the turn its arrival time falls in, as the map\'s own mark of it says — not in the turn after its last run', () => {
-  const x = page(), from = { p: 1, q: 0, tile: 20 }, to = { p: 1, q: 0, tile: 40 }, lands = [{ p: 1, q: 0, passable: ALL, rough: '0', road: '0' }];
-  x.fs.provinces.set('1,0', { bell: TURN, province: { p: 1, q: 0, entries: [], passableMask: ALL, roughMask: '0', roadMask: '0' } });
-  const road = fastestPath(from, to, lands), secs = stepSecsOf(from, road.dirs, lands), total = secs[secs.length - 1];
+test('2 — a caravan arrives in the turn its arrival time falls in, as the map\'s own mark of it says — not in the turn after its last run; the turn after its last run only where that time gives no turn', () => {
+  const from = { p: 1, q: 0, tile: 20 }, lands = [{ p: 1, q: 0, passable: ALL, rough: '0', road: '0' }];
+  /**
+   * A caravan of tag 77 that leaves `from` at chain second `leave` along `dirs` (the road, step by step), as the
+   * public feed lists one; on a page looked at `at` seconds after it left. Returns what the map's own mark of it says
+   * — made as the page makes it (app.mjs s1MarksNow: the season's clock for its arrival time) —, what the living
+   * map's facts and cast say, and the two ways of counting.
+   */
+  const told = (leave, dirs, at = 100) => {
+    const x = page({ now: leave + at });
+    x.fs.provinces.set('1,0', { bell: TURN, province: { p: 1, q: 0, entries: [], passableMask: ALL, roughMask: '0', roadMask: '0' } });
+    const secs = stepSecsOf(from, dirs, lands), total = secs[secs.length - 1], arriveTs = leave + total, end = routeHexes(from, dirs).at(-1), to = locate(end.q, end.r);
+    const feed = { ownerTag: '77', seq: 3, faction: 2, cargo: [0, 5, 0, 0, 0, 0, 0, 0], path: [...pack(dirs)], steps: dirs.length, provinces: [{ p: 1, q: 0 }], src: { ...from }, dst: { p: to.p, q: to.q, tile: to.idx, kind: 2, at: 0 },
+      runs: [{ firstBell: Math.floor((leave - GENESIS) / BELL_SECS) + 1, n: turnsOnRoad(leave, total, GENESIS) }], arriveTs, raided: false };
+    x.fs.s1.caravans.moving.push(feed);
+    const marks = s1Marks(x.fs.s1, { own: 77n, bell: x.fs.nowBell, provinces: x.fs.provinces, bellOfTs: ts => bellAt(GENESIS, ts) });
+    x.model.s1 = marks;
+    const cart = x.facts().carts[0], actor = x.cast().find(a => a.kind === 'cart');
+    return { total, byTime: bellAt(GENESIS, arriveTs), byRuns: caravanArriveBell(feed), mark: marks.caravans[0].arriveBell, facts: cart?.arriveBell, cast: actor?.arriveBell, key: cart?.key };
+  };
+  const road = fastestPath(from, { p: 1, q: 0, tile: 40 }, lands).dirs;
   // it leaves 400 s into turn 40 and walks 720 s: it arrives 520 s into turn 41, having seen one turn begin on the road
-  const leave = TURN * BELL_SECS + 400 - (NOW - NOW), arriveTs = leave + total;
-  assert.equal(total, 720); assert.equal(bellAt(0, arriveTs), TURN + 1);
-  const feed = { ownerTag: '77', seq: 3, faction: 2, cargo: [0, 5, 0, 0, 0, 0, 0, 0], path: [...pack(road.dirs)], steps: road.dirs.length, provinces: road.provinces, src: { ...from }, dst: { ...to, kind: 2, at: 0 },
-    runs: [{ firstBell: Math.floor(leave / BELL_SECS) + 1, n: turnsOnRoad(leave, total, 0) }], arriveTs, raided: false };
-  x.fs.s1.caravans.moving.push(feed);
-  x.clock.now = leave + 100;
-  // the map's own mark of this caravan, made as the page makes it (app.mjs s1MarksNow: the season's clock for its arrival time)
-  const marks = s1Marks(x.fs.s1, { own: 77n, bell: TURN, provinces: x.fs.provinces, bellOfTs: ts => bellAt(0, ts) });
-  x.model.s1 = marks;
-  assert.equal(marks.caravans[0].arriveBell, TURN + 1);
-  assert.equal(caravanArriveBell(feed), TURN + 2, 'the turn after its last run: one later');
-  const cart = x.facts().carts[0];
-  assert.equal(cart.key, '77:3');
-  assert.equal(cart.arriveBell, marks.caravans[0].arriveBell, 'the living map and the map\'s mark say one turn');
-  assert.equal(x.cast().find(a => a.kind === 'cart').arriveBell, TURN + 1);
-  // a caravan whose arrival time cannot be read as a turn: the turn after its last run, as the map's mark falls back
-  const y = page({ now: leave + 100 });
-  y.fs.provinces = x.fs.provinces; y.fs.clock.genesisTs = 0;
-  y.fs.s1.caravans.moving.push({ ...feed, seq: 4 });
-  const noClock = s1Marks(y.fs.s1, { own: 77n, bell: TURN, provinces: y.fs.provinces, bellOfTs: null });
-  assert.equal(noClock.caravans[0].arriveBell, TURN + 2);
+  assert.deepEqual(told(GENESIS + TURN * BELL_SECS + 400, road), { total: 720, byTime: TURN + 1, byRuns: TURN + 2, mark: TURN + 1, facts: TURN + 1, cast: TURN + 1, key: '77:3' });
+  // it arrives at the very second turn 41 begins: turn 41 (that turn has begun as it arrives; no turn begins on the road after turn 40's)
+  assert.deepEqual(told(GENESIS + (TURN + 1) * BELL_SECS - 720, road), { total: 720, byTime: TURN + 1, byRuns: TURN + 1, mark: TURN + 1, facts: TURN + 1, cast: TURN + 1, key: '77:3' });
+  // …and one second before it: turn 40
+  assert.deepEqual(told(GENESIS + (TURN + 1) * BELL_SECS - 721, road), { total: 720, byTime: TURN, byRuns: TURN + 1, mark: TURN, facts: TURN, cast: TURN, key: '77:3' });
+  // a caravan that arrives in the season's turn 0: its time gives no turn the map's mark will say (it says a turn from 1 on), and both fall back to the turn after its last run
+  const short = road.slice(0, 2);
+  assert.deepEqual(told(GENESIS + 50, short), { total: 360, byTime: 0, byRuns: 1, mark: 1, facts: 1, cast: 1, key: '77:3' });
 });
 
 test('6 — the ore of a village\'s terrain: the living map reads it through the main line\'s reader, with its fallback to the Holding\'s own record', () => {
@@ -139,6 +148,8 @@ test('7 — the middle tile of a first-ring Province takes the land\'s detail wh
     assert.equal(takesScatter(tile({ centre: true })), false);
     assert.equal(takesScatter(tile({ centre: false })), true);
     assert.equal(takesScatter(tile({ centre: true, ring: 2 })), true);
+    // (Province (0, 0) — ring 0 — is land like any other since the map has no centre: the map's painter draws no camp there, and the detail is laid)
+    assert.equal(takesScatter(tile({ centre: true, ring: 0 })), true);
     // the season says its rings 0–1 are ordinary land
     setCentreFree(() => true);
     assert.equal(takesScatter(tile({ centre: true })), true);
@@ -152,7 +163,10 @@ test('7 — the middle tile of a first-ring Province takes the land\'s detail wh
     put('performance', { now: () => 1000 }); put('setTimeout', () => 0); put('clearTimeout', () => {}); put('setInterval', () => null); put('clearInterval', () => {}); put('location', { search: '' }); put('document', { hidden: false });
     try {
       const map = { source: () => ({}), art: { tiles: [], tokens: [] }, canvas: { dataset: {} }, tick() {}, invalidate() {} };
-      const living = startLiving({ map, engine: { onPaint: () => () => {}, motionLevel: () => 'full' }, fs: { holdings: [], overviews: new Map(), provinces: new Map() } });
+      // (a page that knows its world — it has its season's clock — and is not under the fog: the living map is put on at once)
+      const on = () => startLiving({ map, engine: { onPaint: () => () => {}, motionLevel: () => 'full' }, fs: { clock: { genesisTs: GENESIS }, holdings: [], overviews: new Map(), provinces: new Map() } });
+      const living = on();
+      assert.equal(typeof living?.stop, 'function', 'put on');
       setCentreLand(false);
       assert.equal(takesScatter(tile({ centre: true })), false);
       const camp = [map.art.landDetailSig, map.art.standSig];
@@ -161,10 +175,18 @@ test('7 — the middle tile of a first-ring Province takes the land\'s detail wh
       assert.notEqual(map.art.landDetailSig, camp[0], 'the kept pictures of the land are made anew'); assert.notEqual(map.art.standSig, camp[1]);
       living.stop();
       assert.equal(takesScatter(tile({ centre: true })), false, 'taken off: the detail has no word of the season any more');
+      // with the land's items left out (?items=0) the detail is on all the same, and its kept pictures are keyed by the season's word too
+      put('location', { search: '?items=0' });
+      setCentreLand(false);
+      const plain = on(), was = map.art.landDetailSig;
+      setCentreLand(true);
+      assert.equal(takesScatter(tile({ centre: true })), true);
+      assert.notEqual(map.art.landDetailSig, was, '?items=0: the kept pictures of the ground are made anew as well');
+      plain.stop();
       // with the detail left out (?detail=0) the word is not handed over at all
       setCentreLand(true);
       put('location', { search: '?detail=0' });
-      const bare = startLiving({ map, engine: { onPaint: () => () => {}, motionLevel: () => 'full' }, fs: { holdings: [], overviews: new Map(), provinces: new Map() } });
+      const bare = on();
       assert.equal(takesScatter(tile({ centre: true })), false);
       bare.stop();
     } finally { for (const [k, d] of kept) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } }

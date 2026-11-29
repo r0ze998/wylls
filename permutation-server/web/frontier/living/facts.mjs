@@ -16,16 +16,24 @@
 //                the fog has no view yet (a page before its first village: no vision at all), and a place that is no
 //                tile of a Province is not asked of the Province as a whole;
 //   the log      a public record is read only where the fog tells it (its `seen`: the viewer's own, or its place in
-//                sight NOW) — but a DEPART record, which only carries what the cast then cuts by sight: a seal by the
-//                tile it left, an opened seal by the tile its REVEAL names. A REVEAL out of sight is not read: nothing
-//                says that a seal was opened somewhere;
-//   whose        who holds a village (a seal's wax, a garrison) and who holds a Province (a border) from the fog's
-//                copies of the rings: what is in sight live, what was seen before as it was last seen, nothing else;
+//                sight NOW — a record that names no tile, a TRAIN, is told when ANY tile of its Province is: such a
+//                training is in the facts, and is cut where it is played, by its village's own tile: living/
+//                index.mjs) — but a DEPART record, which is always read: the cast cuts what it carries by sight — a
+//                seal by the tile it left; the troops and the nation of a host that has arrived, by the tile its
+//                REVEAL names (a host that left a place out of sight and arrived in sight is told there, with them).
+//                A REVEAL out of sight is not read: nothing says that a seal was opened somewhere. One the fog has
+//                told ONCE stays read (`toldOpen`): a seal the viewer saw opened is not sealed again when the tile it
+//                arrived on goes out of sight — the host on that tile is cut by the sight of now, as ever;
+//   whose        who holds a Province (a border) and who holds the village a host is of (a seal's wax) from the fog's
+//                copies of the rings: what is in sight live, what was seen before as it was last seen, nothing else.
+//                (Whose village a host STANDS in — a garrison — is asked of a tile in sight: of the Province's own
+//                record first, as without the fog, then of the fog's copies);
 //   carts        the viewer's own; another's only where the map itself is shown that caravan (the fog's rule: both
 //                ends of its road in sight) AND every tile of its road is in sight now — else it is left to the map;
 //   traces       the viewer's own; another's only while its tile is in sight NOW and the fog offers that clash now
-//                (no ghosts are kept of what the viewer no longer sees);
-//   no vision    before the fog has a view: nothing of anyone else's at all.
+//                (no ghosts are kept of what the viewer no longer sees) — asked by the memory itself as it chooses
+//                what to tell of a tile, so that a fight of others that is not told does not hide the viewer's own;
+//   no vision    before the fog has a view: nothing of anyone else's at all, and no clash is judged.
 // Whether the living map is put on such a page AT ALL is another matter: `LIVING_UNDER_FOG`, below.
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
@@ -106,26 +114,63 @@ export function fogOf(fs) {
 /** Whether the living map may not be on this page now: it is under the fog of war, and `LIVING_UNDER_FOG` is off. */
 export const fogBars = fs => !LIVING_UNDER_FOG && fogOf(fs) !== null;
 /**
+ * Whether the page knows its world: it has pinned a season, holds a season's record, or has that season's clock. A
+ * page that has none of the three has not read its season yet, and cannot say whether it is under the fog of war.
+ */
+export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));
+/**
+ * Whether the page's address asks for local play (`localPlay=1`: flocalplay.mjs localPlayRequested reads the same
+ * word). Such a page becomes a local test world's, which is under the fog — and says so of itself (`fs.localPlay`)
+ * only when play starts, after its season is read: asked of the address, it is known from the start.
+ */
+export const asksLocalPlay = (search = globalThis.location?.search ?? '') => { try { return new URLSearchParams(search).get('localPlay') === '1'; } catch { return false; } };
+/** The world the page's records are of, as one word (its pinned season's cluster, program and number, and how many worlds the page has pinned before it — fchainio.mjs setPin), or null where the page has pinned none. */
+const worldMark = fs => { const p = fs?.pin; return p ? `${p.gen ?? ''}|${p.cluster ?? ''}|${p.programId ?? ''}|${p.seasonId ?? ''}` : null; };
+/**
+ * The seals this page's viewer has seen opened under the fog: `"host|arrival turn"` of every REVEAL record the fog
+ * has told at some look — the tile it names was in sight then. What was seen is not unseen: without this a seal
+ * that was watched as it broke lay sealed again, its turn come, over the place it had left as soon as the tile its
+ * host arrived on went out of sight, and its opened seal came back when that tile was in sight again (the
+ * independent check of 2026-11-29). Kept for the page (`fs`), of one world and one viewer — another of either
+ * empties it —, at most TOLD_OPEN_MAX (the oldest are let go).
+ */
+export const TOLD_OPEN_MAX = 2048;
+const toldBy = new WeakMap();
+function toldOpen(fs) {
+  const world = worldMark(fs), viewer = viewerOf(fs);
+  let m = toldBy.get(fs);
+  if (!m || m.world !== world || m.viewer !== viewer) { m = { world, viewer, keys: new Set() }; toldBy.set(fs, m); }
+  return m.keys;
+}
+/**
  * The page's public log as the facts read it under the fog (`fog`: `fogOf`'s answer, not null): nothing before the
- * fog has a view; else the records the fog tells (`view.seen`: the viewer's own, or a place in sight now) and every
- * DEPART record (the head of this file says why). Kept per log and view: the page puts a new array in place of its
- * log with every read, and a new view with every new survey.
+ * fog has a view; else the records the fog tells (`view.seen`: the viewer's own, or a place in sight now), every
+ * REVEAL record it has told before (`toldOpen`), and every DEPART record (the head of this file says why). Kept per
+ * log and view: the page puts a new array in place of its log with every read, and a new view with every new survey.
  */
 const fogLogs = new WeakMap();
 const NO_LOG = Object.freeze([]);
 function fogLog(fs, fog) {
   const log = fs?.chronicle;
   if (!Array.isArray(log) || !fog.on) return NO_LOG;
-  const hit = fogLogs.get(log);
-  if (hit && hit.view === fog.view) return hit.out;
+  const told = toldOpen(fs), hit = fogLogs.get(log);
+  if (hit && hit.view === fog.view && hit.told === told) return hit.out;
+  // (what is the viewer's own is the page's to say — controller.mjs `FS.isMine`: a record of a host or a village of
+  // the viewer's. The fog tells such a record wherever it is: the REVEAL of the viewer's own march that another
+  // browser sealed is read, and its seal does not lie on the viewer's own village as one that waits to be opened)
   const mine = r => { try { return !!fs.isMine?.(r); } catch { return false; } };
   const out = log.filter(x => {
     const r = x?.record ?? x;
     if (!r) return false;
     if (r.name === 'DEPART') return true;
-    try { return fog.view.seen(r, mine) === true; } catch { return false; }
+    let now = false;
+    try { now = fog.view.seen(r, mine) === true; } catch { now = false; }
+    if (r.name !== 'REVEAL') return now;
+    const key = `${r.host_id}|${Number(r.arrive)}`;
+    if (now && !told.has(key)) { told.add(key); if (told.size > TOLD_OPEN_MAX) told.delete(told.values().next().value); }
+    return now || told.has(key);
   });
-  fogLogs.set(log, { view: fog.view, out });
+  fogLogs.set(log, { view: fog.view, told, out });
   return out;
 }
 /**
@@ -483,9 +528,15 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // here reads. (The independent check of 2026-11-24 found the memory asking on after a Province had been resolved
   // through another turn: the reader then read that other turn's clash, engagement or none.))
   // (A slip here leaves the facts without traces and nothing else.)
+  // (Under the fog of war, before it has a view, the memory is not asked to LOOK at all: a clash judged then would
+  // be judged by a sight that sees nothing — "not seen", for good —, and its trace would be missing once the view
+  // is there. The map's own reader does not refuse by itself then: map/fog.mjs viewClash says yes while the fog
+  // has no view — the independent check of 2026-11-29 showed both. The records of the viewer's own marches are put
+  // away meanwhile, as on a hidden page, and judged by the first look that has a view.)
   let traces = [];
   try {
-    if (typeof fought?.look === 'function') {
+    if (fog && !view) { if (typeof fought?.keep === 'function') fought.keep({ marches: marchRecords(fs) }); }
+    else if (typeof fought?.look === 'function') {
       const ownLands = new Set(), ownTiles = new Set();
       const land = at => { if (int(at?.p) && int(at?.q)) ownLands.add(`${at.p},${at.q}`); };
       for (const h of fs.holdings ?? []) { land(h); if (int(h?.p) && int(h?.q) && int(h?.tile)) ownTiles.add(`${h.p},${h.q},${h.tile}`); }
@@ -501,16 +552,16 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         // (a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn)
         turnOf: s => bellAt(genesisTs, genesisTs + s),
         clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,
-        // (under the fog, without a view: no Province is the viewer's to read — its own land is asked by `ownLands`)
-        reads: (p, q) => (fog && !view ? false : typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands });
-      // (Under the fog of war no ghost is kept of what the viewer no longer sees — map/fog.mjs, "units": the trace
-      // of another's fight is told only while its tile is in sight NOW and the fog offers that clash now — its
-      // `clashSeen`: the keep's tile in sight where the Province has a keep, else the whole Province. The memory's
-      // own judgement, made once by the sight of the look it was made at, stands under that: a trace never comes
-      // to a tile that was not in sight then. The viewer's own — its village, a tile a host of its own fought on —
-      // is told as without the fog: the fog always offers the viewer its own clashes.)
-      const offered = t => { try { return !!view && sight(t.p, t.q, t.tile) >= 3 && view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(fs.overviews, t.p, t.q) }) === true; } catch { return false; } };
-      if (far) traces = fog ? all.filter(t => t.own === true || offered(t)) : all;
+        reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands,
+        // (Under the fog of war no ghost is kept of what the viewer no longer sees — map/fog.mjs, "units": the
+        // trace of another's fight is told only while its tile is in sight NOW and the fog offers that clash now —
+        // its `clashSeen`: the keep's tile in sight where the Province has a keep, else the whole Province. The
+        // memory's own judgement, made once by the sight of the look it was made at, stands under that: a trace
+        // never comes to a tile that was not in sight then. The viewer's own — its village, a tile a host of its
+        // own fought on — is told as without the fog: the fog always offers the viewer its own clashes. The memory
+        // asks this as it chooses the trace of a tile — living/traces.mjs `offered` says why there and not here.)
+        offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });
+      if (far) traces = all;
     }
   } catch (e) { traces = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
 

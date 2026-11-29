@@ -1,10 +1,16 @@
 // The living map (workstream 07, living/): the map shows who is doing what, and everything that moves on it stands
-// for a record. Loaded on demand with `?living=1` (app.mjs); without it nothing of this folder is fetched and the map
-// is exactly what it was.
+// for a record. Loaded on demand with `?living=1` (app.mjs); without it nothing of this folder is fetched, and the
+// map's own painters draw what the main line's draw: the seams the branch left in them (a setter, an option, a hook)
+// do nothing until this folder sets them. (web-frontier-living-off.test.mjs holds what of that can be run without a
+// browser, and says what cannot; what else the branch changed outside this folder is listed there too.)
 // On a page under the fog of war (map/fog.mjs: a local test world, a devnet play page) the living map is NOT put on
-// the map, whatever the address says: `holdOff`, below; living/facts.mjs LIVING_UNDER_FOG says why and until when.
+// the map, whatever the address says: `holdOff`, `heldWhy`, below; living/facts.mjs LIVING_UNDER_FOG says why and
+// until when. A page learns what it is only with its first read of the season — after it has asked for the living
+// map —, so the living map is held off EVERY page until that page knows its world, and off a page whose address
+// asks for local play from the start.
 //
-// How it joins the map, without a line of the map's own painters changed:
+// How it joins the map (through the page's own joints — the map's source, the effects engine's passes, the map's
+// words after a picture — and through the seams named above, which `startLiving` sets and `stop()` gives back):
 //   the model    the map asks its source for the page's records once a draw. `startLiving` stands between the two
 //                and keeps what the map was given (`map.source`), so the cast is made from the very records the map
 //                drew this frame from (living/facts.mjs → living/actors.mjs).
@@ -58,7 +64,7 @@ import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
 import { farMarkBoxes, paintAfar, paintBorders, paintFarFlags, paintFarWords, warningBoxes } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
-import { fogBars, fogOf, marchRecords, markFound, readFacts, tierBaseOf, turnNow } from './facts.mjs';
+import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, marchRecords, markFound, readFacts, tierBaseOf, turnNow, worldKnown } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
@@ -101,52 +107,92 @@ export const BUILT_WAIT_MS = 3500;
 export const OWN_DEPART_MS = 180000;
 /** A page the living map is held off — it is under the fog of war — is asked again this often, ms, whether it still is. */
 export const HELD_EVERY_MS = 1000;
+/** …and a page that does not know its world yet, this often, ms: it learns it with its first read of the season, and the living map is put on then. */
+export const HELD_WORLD_MS = 100;
 
 /**
- * The living map is not put on `map`: its page is under the fog of war (living/facts.mjs `fogBars`). Nothing of the
- * map is touched — its source, its painters, its pictures, its words are the map's own —; the page is asked again
- * every HELD_EVERY_MS, and the living map is put on when it turns out not to be such a page after all. What is
- * held can be read: `map.livingHeld` (`{why: 'fog', stop()}`), and the map's canvas says `data-living="fog"`.
+ * Why the living map may not be on this page now, or null where it may:
+ *   'world'  the page does not know its world yet (living/facts.mjs `worldKnown`: no pinned season, no record of
+ *            one, no clock): it cannot say whether it is under the fog of war — and a page learns that only with
+ *            its first read of the season, after app.mjs has asked for the living map;
+ *   'fog'    it is under the fog of war (living/facts.mjs `fogBars`), or its address asks for local play
+ *            (`asksLocalPlay`): such a page becomes a local test world's, and says so of itself — `FS.localPlay` —
+ *            only when play starts, after its season is read (app.mjs boot, controller.mjs startPlay).
+ * A page that cannot be asked is taken as one under the fog.
  */
-function holdOff({ map, engine, fs }) {
+export function heldWhy(fs) {
+  try { return fogBars(fs) || (!LIVING_UNDER_FOG && asksLocalPlay()) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }
+}
+
+/**
+ * The living map is not put on `map`, for the reason `why` (`heldWhy`). Nothing of the map is touched — its source,
+ * its painters, its pictures, its words are the map's own —; the page is asked again every HELD_EVERY_MS (every
+ * HELD_WORLD_MS while it does not know its world), on a hidden page too, and the living map is put on when it may
+ * be. What is held can be read: `map.livingHeld` (`{why, stop()}`), and the map's canvas says `data-living="fog"`
+ * (`"wait"` while the page does not know its world).
+ */
+function holdOff({ map, engine, fs, why = 'fog' }) {
   if (map.livingHeld) return null;
   const mark = v => { try { if (map.canvas?.dataset) { if (v) map.canvas.dataset.living = v; else delete map.canvas.dataset.living; } } catch { /* no element */ } };
+  const said = w => (w === 'world' ? 'wait' : 'fog');
   const held = {
-    why: 'fog', timer: null,
+    why, timer: null,
     stop() { if (held.timer) globalThis.clearInterval?.(held.timer); held.timer = null; if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },
   };
-  held.timer = globalThis.setInterval?.(() => {
-    let bar = true;
-    try { bar = fogBars(fs); } catch { bar = true; }
-    if (bar) return;
-    held.stop();
-    try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }
-  }, HELD_EVERY_MS) ?? null;
+  const ask = () => {
+    const now = heldWhy(fs);
+    if (now === null) {
+      held.stop();
+      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }
+      return;
+    }
+    if (now === held.why) return;
+    // (the page has learned its world, and it is one under the fog: asked more slowly from here)
+    held.why = now; mark(said(now)); arm();
+  };
+  function arm() {
+    if (held.timer) globalThis.clearInterval?.(held.timer);
+    held.timer = globalThis.setInterval?.(ask, held.why === 'world' ? HELD_WORLD_MS : HELD_EVERY_MS) ?? null;
+  }
   map.livingHeld = held;
-  mark('fog');
+  mark(said(why));
+  arm();
   return null;
 }
 
 /**
  * Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null
- * without a map — and null on a page under the fog of war, where it is held off (`holdOff`, above; living/facts.mjs
- * LIVING_UNDER_FOG). A page may learn only after it has opened that it is such a page — a devnet play page learns it
- * from its pinned season —: a living map that is on takes itself off again then (the look of a second, below), and
- * from the very picture in which the page says so it draws, says and plays nothing.
- * `fogTrial`: put it on a page under the fog all the same — for the tests of what it shows there
+ * without a map — and null where it is held off (`holdOff`, `heldWhy`, above): on a page under the fog of war
+ * (living/facts.mjs LIVING_UNDER_FOG), and on a page that does not know its world yet. The page asks for the living
+ * map before it has read its season (app.mjs), so EVERY page is held at first, and learns what it is with that
+ * read: a page under the fog is then never put on; any other is, within HELD_WORLD_MS. Should a page that has the
+ * living map on turn out to be under the fog all the same — its world changed under it —, the living map takes
+ * itself off again (the look of a second, below), and from the very picture in which the page says so it draws,
+ * says and plays nothing (`shut`).
+ * `fogTrial`: put it on whatever the page says — for the tests of what it shows under the fog
  * (web-frontier-living-fog.test.mjs). The page's own call (app.mjs) does not say it, and no address does.
  */
-export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}) {
+export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = false } = {}) {
   if (!map || typeof map.source !== 'function') return null;
   if (map.living) return map.living;
-  const barred = () => { if (fogTrial === true) return false; try { return fogBars(fs); } catch { return true; } };
-  if (barred()) return holdOff({ map, engine, fs });
+  const barred = () => fogTrial !== true && heldWhy(fs) !== null;
+  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why }); }
   if (map.livingHeld) map.livingHeld.stop();
   const wall = () => globalThis.performance?.now?.() ?? Date.now();
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
   let warned = false;
   const warn = e => { if (!warned) { warned = true; globalThis.console?.warn?.('living map:', e); } };
   let model = null, cast = [], castAt = -Infinity, castNear = null, drawn = [], timer = null, last = 0;
+  // ---- what the living map has put on the effects engine, and the moments it has set a timer for: taken back when
+  // it is taken off the map, and when its page turns out to be under the fog (`shut`). A piece that plays — a seal
+  // breaking, a recruit walking in, a line of words — is the engine's once it is added, and went on playing after
+  // the living map was gone; a timer told a building done on the page's bus four seconds after it (the independent
+  // check of 2026-11-29 saw both). `engine`: the page's engine, with what is added or played through it kept.
+  const pieces = new Set(), waits = new Set();
+  const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === 'function') { pieces.add(x); if (pieces.size > 256) pieces.delete(pieces.values().next().value); } return h; };
+  const engine = new Proxy(pageEngine, { get(t, k) { const v = t[k]; if (k === 'add' || k === 'play') return typeof v === 'function' ? (...a) => kept(v.apply(t, a)) : v; return typeof v === 'function' ? v.bind(t) : v; } });
+  const later = (fn, ms) => { let id = null; id = globalThis.setTimeout?.(() => { waits.delete(id); fn(); }, ms) ?? null; if (id !== null) waits.add(id); return id; };
+  const letGo = () => { for (const h of pieces) { try { h.cancel(); } catch { /* the engine's own */ } } pieces.clear(); for (const id of waits) { try { globalThis.clearTimeout?.(id); } catch { /* no timers */ } } waits.clear(); };
 
   // ---- the model: what the map itself was given for this draw
   // (a caravan whose walk the cast worked out from its records — living/carts.mjs — is drawn where that walk has it:
@@ -206,7 +252,7 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
       const raised = raise(a);
       const key = `${a.place.p},${a.place.q},${a.place.site}`, more = cast.some(b => b.kind === 'build' && b.own && b.place.p === a.place.p && b.place.q === a.place.q && b.place.site === a.place.site);
       if (more) tellBuilt(a, raised);
-      else globalThis.setTimeout?.(() => { if (wall() - (builtAt.get(key) ?? -Infinity) > BUILT_WAIT_MS + 500) tellBuilt(a, raised); else note({ kind: 'built', id: a.id, item: a.item, by: 'page', raised }); }, BUILT_WAIT_MS);
+      else later(() => { if (wall() - (builtAt.get(key) ?? -Infinity) > BUILT_WAIT_MS + 500) tellBuilt(a, raised); else note({ kind: 'built', id: a.id, item: a.item, by: 'page', raised }); }, BUILT_WAIT_MS);
     }
     rising = now;
   }
@@ -318,7 +364,7 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
       const did = late || hidden() ? false : playOpening(engine, o, { delay, trace: traceOn, spot, where, yours }), played = !!did;
       // (the land is painted again when a hold ends: the seal that lay is not left under the one that breaks, and
       // what lies on the tile the host arrived on is there the moment it may be shown)
-      const paintIn = secs => globalThis.setTimeout?.(() => { try { map.tick?.(); } catch (e) { warn(e); } }, secs * 1000 + 8);
+      const paintIn = secs => later(() => { try { map.tick?.(); } catch (e) { warn(e); } }, secs * 1000 + 8);
       // (both holds are counted from ONE reading of the clock, in the seconds the opening gave: where the two are
       // one number — effects off — they end at one moment, and one call of `showing`, which asks the clock once
       // for both, gives the seal that lay until that moment and the opened one from it: never the two together,
@@ -366,15 +412,26 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
   /** The holder the map's own far colours show for Province (p, q) where the map keeps one of its own (the keeps' book: map/keeps.mjs farHolder), else null — as map/fmap.mjs asks it. */
   const shownHolder = (p, q) => { const ks = map.keeps, k = `${p},${q}`; return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };
   /**
-   * The page has turned out to be under the fog of war while the living map is on it (`barred`): from the very
-   * picture in which it says so, nothing of the cast is drawn, said or played — the cast is emptied, and what was
-   * held of it (a seal that lay, an opening on its way) is let go. Asked before every making of the cast and every
-   * showing of it; the look of a second then takes the living map off the map (below).
+   * The page has turned out to be one the living map may not be on, while it is on it (`barred`): from the very
+   * picture in which the page says so, nothing of the cast is drawn, said or played. The cast is emptied; what was
+   * held of it (a seal that lay, an opening on its way) is let go; what the last picture drew and the record of
+   * moments are emptied — the page's readers say nothing of them —; the pieces the living map put on the effects
+   * engine are taken off it, and the moments it had set a timer for are not told (`letGo`). Asked before every
+   * making of the cast, every showing of it, every reading of it and every look at what is heard; the look of a
+   * second then takes the living map off the map (below). (What the PAGE's own stage plays of a moment the living
+   * map told on the page's bus before — a march that set out, a building done: the viewer's own — is the page's.
+   * And what an opening let fly — sparks, shards, mist — is the engine's own, with no handle to take it back by: it
+   * falls out within some two seconds, where the seal lay.)
    */
   function shut() {
     if (!barred()) return false;
-    if (cast.length || walked.size || held.size || landing.size || sealWas.size) {
+    if (cast.length || walked.size || held.size || landing.size || sealWas.size || drawn.length || moments.length || pieces.size || waits.size || timer || farTimer) {
       cast = []; castBell = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();
+      drawn = []; moments.length = 0;
+      letGo();
+      // (the frames a moving figure asked for are asked no more)
+      if (timer) { globalThis.clearTimeout?.(timer); timer = null; }
+      if (farTimer) { globalThis.clearTimeout?.(farTimer); farTimer = null; }
       try { if (map.canvas?.dataset) map.canvas.dataset.living = 'fog'; } catch { /* no element */ }
     }
     return true;
@@ -692,12 +749,13 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
   // again. From afar nothing else need ask for one. (A first version learned the turn only at its own firing, and
   // asked once: a trace first drawn within the second before a turn's change kept its age on a still picture, and
   // the one picture asked for could be made of the cast of the turn before — the independent check of 2026-11-24.))
-  // (and with the same look the page is asked whether it has turned out to be under the fog of war — a devnet play
-  // page learns that from its pinned season, after it has opened —: the living map is then taken off the map, which
-  // is what it was, and held off: `holdOff`. From the picture in which the page first says so nothing of the cast
-  // is drawn any more — `shut` —; this takes off the rest: the land's detail, the light, what is heard)
+  // (and with the same look — on a hidden page too — the page is asked whether the living map may still be on it:
+  // `heldWhy`. A page is held until it knows its world, so this is for a page whose world changes under a living
+  // map that is on. It is then taken off the map, which is what it was, and held off: `holdOff`. From the picture
+  // in which the page first says so nothing of the cast is drawn any more — `shut` —; this takes off the rest: the
+  // land's detail, the light, what is heard)
   const foundTick = globalThis.setInterval?.(() => {
-    try { if (barred()) { api.stop(); holdOff({ map, engine, fs }); return; } } catch (e) { warn(e); }
+    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why }); return; } } catch (e) { warn(e); }
     try { markFound(fs); } catch (e) { warn(e); }
     try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }
     try { if (traceBell !== null && !hidden()) { const b = turnNow(fs)?.bell ?? null; if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }
@@ -723,7 +781,7 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
   const ledger = createLedger({ bellSecs: BELL_SECS });
   let ledgerBell = null;
   const ledgerTick = globalThis.setInterval?.(() => {
-    if (hidden()) return;
+    if (hidden() || shut()) return;
     try {
       const t = turnNow(fs), mine = activeHolding(fs);
       if (!t || !mine?.stores?.length) return;
@@ -759,7 +817,7 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
   try { soundOn = new URLSearchParams(globalThis.location?.search ?? '').get('sound') !== '0'; } catch { soundOn = true; }
   const ambience = soundOn ? createAmbience({ pageAudio: pageAudio() }) : null;
   const soundTick = ambience ? globalThis.setInterval?.(() => {
-    const scene = hidden() || !seen || map.openHold || map.piece ? null : sceneOf(drawn, seen.view, seen.size, { lod: seen.lod, phaseOf: d => hammerPhase(fxNow(), d) });
+    const scene = hidden() || shut() || !seen || map.openHold || map.piece ? null : sceneOf(drawn, seen.view, seen.size, { lod: seen.lod, phaseOf: d => hammerPhase(fxNow(), d) });
     ambience.update(scene, { now: wall() / 1000 });
   }, SOUND_EVERY_MS) ?? null : null;
 
@@ -915,7 +973,7 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
      * it) | 'far:border' (a nation's border by its stances) | 'far:trace' (the tile a fight was decided on: `age` in
      * turns, `own`). A 'seal' and a 'landed' say whose wax they are (`wax`: the nation).
      */
-    drawn: () => drawn.map(d => ({ ...d })),
+    drawn: () => { shut(); return drawn.map(d => ({ ...d })); },
     /** The caps this machine was given for the map's kept pictures (pixels; nulls: the map's own). */
     budget: () => ({ ...budget }),
     /** What is heard (living/sound.mjs): `{on, context, muted, played: {clink, knock, creak}}`; `{on: false}` with `?sound=0`. */
@@ -926,10 +984,17 @@ export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}
      * 'opening' (another nation's seal was opened: `{host, faction, troops, from, to, bell}`), 'opened' (the board
      * found the viewer's own seal open: the page's stage plays it).
      */
-    moments: () => moments.map(m => ({ ...m })),
-    /** Take the living map off again: the map is what it was. (A living map that was held off this map — the fog of war — is not asked for again either.) */
+    moments: () => { shut(); return moments.map(m => ({ ...m })); },
+    /**
+     * Take the living map off again: the map is what it was. What it had put on the effects engine is taken off it,
+     * and what it had set a timer for is not told (`letGo`). (A living map that was held off this map is not asked
+     * for again either. The light takes its style sheet's link away with its two elements, where it made one:
+     * living/light.mjs. What an opening let fly on the engine — sparks, shards, mist — has no handle and falls out
+     * by itself within some two seconds: `shut`, above.)
+     */
     stop() {
       map.livingHeld?.stop?.();
+      letGo();
       offs.forEach(f => f());
       if (timer) globalThis.clearTimeout?.(timer);
       if (farTimer) globalThis.clearTimeout?.(farTimer);
