@@ -7,10 +7,11 @@
 //   - one flag for the hosts of one nation on one tile, the viewer's own apart, those that do not stand yet apart;
 //   - the flags of one tile sit in the roster's order, as the map's own flags of the tile view do;
 //   - where a tile's row hangs when it would lie on another's, with numbers written out here (not taken from the part);
-//   - the far flag's sizes are the ones the map's own flag painter has, read from the map's source as text.
+//   - the far flag's sizes — and the two colours it is written with — are the ones the map's own flag painter has,
+//     read from the map's source as text; and the far painter's own source names the same two colours.
 // What they do not hold: how a flag is PAINTED (web-frontier-living-afar.test.mjs, which loads the painter and is
 // outside the key-free CI job), and how it looks to a person.
-// This file loads living/farflags.mjs and living/actors.mjs alone — neither loads the page —, and reads two of the
+// This file loads living/farflags.mjs and living/actors.mjs alone — neither loads the page —, and reads three of the
 // page's sources as text: it is one of the tests the key-free CI job runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,12 +37,27 @@ test('the far flag has the sizes of the map\'s own flag of the tile view — rea
     [`const k = 1 / zoom, w = ${FLAG.w} * k, h = ${FLAG.h} * k;`, 'its width and height'],
     [`const x = g.cx - w / 2 + i * (w + ${FLAG.gap} * k), y = figures ? g.cy - RADIUS * 0.95 - h : g.cy + ${FLAG.drop} * k;`, 'the gap between two flags of a hex, and its top under the hex\'s middle'],
     [`ctx.roundRect?.(x - ${FLAG.back} * k, y - ${FLAG.back} * k, w + ${2 * FLAG.back} * k, h + ${FLAG.foot} * k, 6 * k); ctx.fillStyle = '#1a1d22'; ctx.fill();`, 'its dark back'],
-    [`ctx.fillStyle = '#fffaf0'; ctx.font = \`700 \${${FLAG.font} * k}px system-ui, sans-serif\`;`, 'its face'],
+    ["const fill = FACTION_COLORS[g.f] ?? '#8a8f86';", 'its colour: the nation\'s'],
+    // (until the second merge of the main line this file held the face by a text that the map's painter has twice — for
+    // the figures and for the number in the dot —, and so did not see the main line change the figures' colour)
+    ["const on = NATION_ON[g.f] ?? '#fffaf0';", 'the colour of what is written on it: the nation\'s "on" colour, ivory where no nation is said'],
+    [`ctx.fillStyle = on; ctx.font = \`700 \${${FLAG.font} * k}px system-ui, sans-serif\`;`, 'its face, in that colour'],
+    ['if (g.arriving) { ctx.setLineDash([3 * k, 2 * k]); ctx.strokeStyle = on; ctx.lineWidth = 1.2 * k; ctx.stroke(); ctx.setLineDash([]); }', 'the dashed rim of one that has arrived and is not decided, in that colour'],
+    [`ctx.fillStyle = '#fffaf0'; ctx.font = \`700 \${${FLAG.font} * k}px system-ui, sans-serif\`; ctx.fillText(String(g.n), x + w - 1 * k, y + 1.5 * k);`, 'the number of its hosts, ivory in its dark dot'],
     ['ctx.fillText(`\\u2694${t}`, x + w / 2 - (g.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);', 'its figures and where they are written'],
     [`ctx.fillRect(x, y + h + 1.5 * k, w, ${FLAG.bar} * k);`, 'the stamina\'s bar'],
     ["ctx.fillStyle = g.stamina < 40 ? '#e0533d' : g.stamina < 74 ? '#e0a83d' : '#5fbf6a';", 'the bar\'s colours'],
     ["const t = g.troops <= 0 ? '?' : g.troops >= 1000 ? `${(g.troops / 1000).toFixed(g.troops >= 10000 ? 0 : 1)}k` : String(g.troops);", 'how the troops are said'],
   ]) assert.ok(flags.includes(line), `the map's flag has ${what} as the far flag takes it: ${line}`);
+  // (and the far flag's own painter — living/afar.mjs, which this file does not load — takes the same two colours: held
+  // here as text, because the test that runs that painter is outside the key-free CI job)
+  const afar = readFileSync(new URL('../../permutation-server/web/frontier/living/afar.mjs', import.meta.url), 'utf8');
+  for (const [line, what] of [
+    ["const colour = FACTION_COLORS[f.faction] ?? '#8a8f86', gold = '#f3d58a';", 'its colour'],
+    ["const on = NATION_ON[f.faction] ?? '#fffaf0';", 'the colour of what is written on it'],
+    ['g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', 'its face'],
+    ['g.strokeStyle = f.own ? gold : on;', 'the dashed rim of one that is not the viewer\'s own'],
+  ]) assert.ok(afar.includes(line), `the far flag's painter has ${what} as the map's own flag has it: ${line}`);
   assert.deepEqual({ ...FLAG }, { w: 44, h: 15, gap: 3, drop: 4, home: 12, back: 1.5, foot: 7, bar: 3, font: 12, rim: 1.6, pennon: 12 });
   assert.ok(Object.isFrozen(FLAG) && Object.isFrozen(FLAG_ROWS));
   assert.deepEqual([...FLAG_ROWS], [0, 1, -1, 2, -2, 3, -3], 'its own row first, then one lower, one higher, …, never more than three away');

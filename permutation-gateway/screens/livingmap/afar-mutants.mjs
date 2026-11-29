@@ -100,7 +100,7 @@ const FROM_OF = 'return int(d) && d > T ? d : T + DECIDED_AFTER;', LANDS = 'for 
 const TRACE_AT = 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px, x = p.x - (mid ? 0 : TRACE.leftWorld * px), y = p.y - (mid ? TRACE.up : TRACE.upWorld) * px;';
 const FADE = 'ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];', GOLD = 'if (a.own) { blades(); ctx.strokeStyle = YOURS.gold;', GUARD = 'if (mid) { const gx = hx + (tx - hx) * 0.3,';
 const TURNED = 'if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); }', TRACES_OF = "traceBell = drawn.some(d => d.part === 'far:trace') || fought.ahead() > 0 ? castBell : null;";
-const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : true)";
+const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog)";
 const TRACE_ACTOR = "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,";
 // (the mending of what the fourth check found: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more
 // than one rewrite replaces)
@@ -254,7 +254,7 @@ const LIST = [
   ['M35', AF, 'the flags of one tile are stacked, not side by side', 'x = f.x - w / 2 + f.i * (w + FLAG.gap * k), y = f.y + (hung?.y ?? FLAG.drop * k);', 'x = f.x - w / 2, y = f.y + (hung?.y ?? FLAG.drop * k) + f.i * 24 * k;'],
   ['M36', AF, 'the viewer\'s own pennon has no gold at its foot', 'if (f.own) { g.fillStyle = gold; g.beginPath(); g.ellipse?.(x, y, 3 * k, 1.7 * k, 0, 0, TAU); g.fill(); }', ''],
   ['M44', AF, 'every flag has a rim', RIM, 'if (true) { if (dashed) g.setLineDash?.([3 * k, 2 * k]);'],
-  ['M45', AF, 'the gold rim is another nation\'s too', "g.strokeStyle = f.own ? gold : '#fffaf0'; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k;", 'g.strokeStyle = gold; g.lineWidth = FLAG.rim * k;'],
+  ['M45', AF, 'the gold rim is another nation\'s too', 'g.strokeStyle = f.own ? gold : on; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k;', 'g.strokeStyle = gold; g.lineWidth = FLAG.rim * k;'],
   ['M46', AF, 'the pip is on every flag of the viewer\'s own', 'if (f.own && f.ready && f.state === null) paintActPip(', 'if (f.own) paintActPip('],
   ['M47', AF, 'the world chart writes the flags with their figures too', "const k = 1 / zoom, mid = lod === 'province';\n  let n = 0;\n  const flags = farFlags(cast)", 'const k = 1 / zoom, mid = true;\n  let n = 0;\n  const flags = farFlags(cast)'],
   ['M48', AF, 'the march\'s line is said on the world chart too', "if (!g?.save || !(zoom > 0) || lod !== 'province') return 0;", 'if (!g?.save || !(zoom > 0)) return 0;'],
@@ -320,10 +320,14 @@ const LIST = [
   ['C03', AC, 'the actor holds the facts\' own list of Provinces', 'theirs: b.theirs, ours: b.ours, land: b.land.map(String),', 'theirs: b.theirs, ours: b.ours, land: b.land,'],
   ['C04', AC, 'a stance that is none is taken for one', "![0, 1, 2].includes(b.theirs) || ![0, 1, 2].includes(b.ours) || ", "![0, 1, 2].includes(b.ours) || "],
   ['C05', AC, 'a border\'s actor carries more than its fields', "evidence: { record: 'control+nations.json', provinces: b.land.length } });", "evidence: { record: 'control+nations.json', provinces: b.land.length }, viewer: facts.viewerFaction ?? null });"],
-  ['D01', FA, 'borders are made on a sample world that tells its land tile by tile too', 'if (far && viewerFaction !== null && stances && !territoryEnabled(fs)) {', 'if (far && viewerFaction !== null && stances) {'],
-  ['D08', FA, 'the facts made for a tile picture have the borders too', 'if (far && viewerFaction !== null && stances && !territoryEnabled(fs)) {', 'if (viewerFaction !== null && stances && !territoryEnabled(fs)) {'],
+  // (D01, D08, D03, and K55, K56, Q15 below, are worded anew for the lines as stage 0's fog rules left them — 2026-11-29:
+  // the borders' gate has the fog's condition, the lands are read from the rings the fog lets through, and a page
+  // without a survey reads every Province only where there is no fog. From that day until the second merge of the main
+  // line these six named texts that were no longer in the file, and the list was not run: `--stale` says so now)
+  ['D01', FA, 'borders are made on a sample world that tells its land tile by tile too', 'if (far && viewerFaction !== null && stances && !territoryEnabled(fs) && (!fog || view)) {', 'if (far && viewerFaction !== null && stances && (!fog || view)) {'],
+  ['D08', FA, 'the facts made for a tile picture have the borders too', 'if (far && viewerFaction !== null && stances && !territoryEnabled(fs) && (!fog || view)) {', 'if (viewerFaction !== null && stances && !territoryEnabled(fs) && (!fog || view)) {'],
   ['D02', FA, 'with no table read every nation is taken to be at war (a saw round every land)', 'const stances = fs.s1?.nations?.stances ?? null;\n    if (far && viewerFaction !== null', 'const stances = fs.s1?.nations?.stances ?? Array(36).fill(0);\n    if (far && viewerFaction !== null'],
-  ['D03', FA, 'the lands are read from the first ring\'s overview alone', 'const lands = [...(fs.overviews?.values?.() ?? [])].flatMap(', 'const lands = [...(fs.overviews?.values?.() ?? [])].slice(0, 1).flatMap('],
+  ['D03', FA, 'the lands are read from the first ring\'s overview alone', 'const lands = [...(rings?.values?.() ?? [])].flatMap(', 'const lands = [...(rings?.values?.() ?? [])].slice(0, 1).flatMap('],
   ['D05', FA, 'the holder the map itself shows for a Province is not asked: a border rings the overview\'s land while the map colours another', 'control: int(shown) ? shown : r?.control }; });', 'control: r?.control }; });'],
   ['D06', FA, 'where the map shows no holder of its own, the Province is taken to be nobody\'s (its border is gone)', 'control: int(shown) ? shown : r?.control }; });', 'control: shown }; });'],
   ['D07', FA, 'the map is asked for the holder of one Province for all of them', 'const shown = int(r?.p) && int(r?.q) ? holderOf?.(r.p, r.q) : null;', 'const shown = int(r?.p) && int(r?.q) ? holderOf?.(0, 0) : null;'],
@@ -520,7 +524,7 @@ const LIST = [
   ['K53', FA, 'the memory is not handed the viewer\'s survey: every tile counts as in sight', HANDED, "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight: () => 3,"],
   ['K54', FA, 'the map\'s reader is handed over bare: called without the model it is of', HANDED, "clashOf: typeof model?.clashOf === 'function' ? model.clashOf : null, sight,"],
   ['K55', FA, 'every Province counts as read by the viewer', READS, 'reads: () => true'],
-  ['K56', FA, 'a Province the viewer has only surveyed counts as read', READS, "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 2 : true)"],
+  ['K56', FA, 'a Province the viewer has only surveyed counts as read', READS, "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 2 : !fog)"],
   ['K57', FA, 'the tiles of the viewer\'s villages are not handed over', 'if (int(h?.p) && int(h?.q) && int(h?.tile)) ownTiles.add(`${h.p},${h.q},${h.tile}`);', ''],
   ['K58', FA, 'the Province a host of the viewer\'s stands in is not the viewer\'s land', '      for (const h of board?.hosts ?? []) land(h);\n', ''],
   ['K59', FA, 'the Province a host of the viewer\'s has arrived in is not the viewer\'s land', '      for (const a of board?.arrivals ?? []) land(a);\n', ''],
@@ -590,7 +594,7 @@ const LIST = [
   ['Q12', FA, 'the Province of a village of the viewer\'s own is not its land', 'land(h); if (int(h?.p)', 'if (int(h?.p)'],
   ['Q13', FA, 'the board\'s rows of the viewer\'s own hosts are not handed to the memory', '[...(board?.hosts ?? []).map(h => h?.id), ...(survey?.ownHosts ?? []),', '[...(survey?.ownHosts ?? []),'],
   ['Q14', FA, 'the hosts of the board\'s marches are not handed to the memory', '...(board?.marches ?? []).map(m => m?.host),', ''],
-  ['Q15', FA, 'a survey with no word for a Province (the spectator\'s page) reads no Province', 'survey.province(p, q)?.max >= 3 : true), ownHosts, ownTiles, ownLands });', 'survey.province(p, q)?.max >= 3 : false), ownHosts, ownTiles, ownLands });'],
+  ['Q15', FA, 'a survey with no word for a Province (the spectator\'s page) reads no Province', 'survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands,', 'survey.province(p, q)?.max >= 3 : false), ownHosts, ownTiles, ownLands,'],
   ['Q16', FA, 'a march this browser holds no order of is not among the records shown', 'rows: (fs?.marches ?? []).map(m =>', 'rows: (fs?.marches ?? []).filter(m => m?.entry).map(m =>'],
   ['Q17', FA, 'the earliest decision is asked of the turn after the clash\'s', 'decideBell: T => { const at = decideFrom(T);', 'decideBell: T => { const at = decideFrom(T + 1);'],
   ['Q18', FA, 'a reading that does not say which it is for is a tile picture\'s', 'far = true, fought = null } = {}) {', 'far = false, fought = null } = {}) {'],
@@ -868,6 +872,17 @@ const LIST = [
   // mending: only a clash of which the viewer will be told waits — is what the code does now (L87 is its opposite).
   ['O51', TR, 'only a trace on a tile that was IN SIGHT is said to wait for its turn: the viewer\'s own village\'s, or its host\'s, out of sight, is not — no picture is asked for when its turn comes (its N4)', NOT_YET, 'if (bell < c.from) { if (c.tiles.some(t => t.seen)) ahead++; continue; }'],
   ['O52', IX, 'the page asks for a picture at the turn\'s change only when TWO or more traces wait (its N5)', TRACES_OF, TRACES_OF.replace('fought.ahead() > 0', 'fought.ahead() > 1')],
+  // ---------------------------------------------------------------- the colour a far flag is written in (2026-11-29, the second
+  // merge of the main line: the map's own flag writes its figures in the nation's "on" colour since then, and the far
+  // flag, which was written in ivory on every nation's body, follows it). The implementer's (A04 on).
+  ['A04', AF, 'the figures of every far flag are ivory, as they were (they cannot be read on a pale body)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = '#fffaf0'; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;"],
+  ['A05', AF, 'the dashed rim of another nation\'s host that does not stand yet is ivory, as it was', 'g.strokeStyle = f.own ? gold : on;', "g.strokeStyle = f.own ? gold : '#fffaf0';"],
+  ['A06', AF, 'every far flag is written in the first nation\'s "on" colour', "const on = NATION_ON[f.faction] ?? '#fffaf0';", "const on = NATION_ON[0] ?? '#fffaf0';"],
+  ['A07', AF, 'the number of a flag\'s hosts is written in the "on" colour too — dark on its dark dot for four nations', "g.fill(); g.fillStyle = '#fffaf0'; g.fillText?.(String(f.n), x + w - 1 * k, y + 1.5 * k); }", 'g.fill(); g.fillStyle = on; g.fillText?.(String(f.n), x + w - 1 * k, y + 1.5 * k); }'],
+  ['A08', AF, 'a host of no nation is written in a dark ink on its grey flag', "const on = NATION_ON[f.faction] ?? '#fffaf0';", "const on = NATION_ON[f.faction] ?? '#1a1d22';"],
+  ['A09', AF, 'the viewer\'s own host that does not stand yet has its dashed rim in the "on" colour, not in gold', 'g.strokeStyle = f.own ? gold : on;', 'g.strokeStyle = dashed ? on : gold;'],
+  ['A10', AF, 'a far flag is written in the colour of its BODY (nothing can be read)', "const on = NATION_ON[f.faction] ?? '#fffaf0';", 'const on = colour;'],
+  ['A11', AF, 'the far flag takes the nations\' DARK colours for what is written on it (another table of the palette)', "import { NATION_ON } from '../palette.mjs';", "import { NATION_DARK as NATION_ON } from '../palette.mjs';"],
   ['O53', IX, 'while a trace waits, the picture\'s turn is the clock\'s as it is painted, not its cast\'s: a picture made of a young cast of the turn before, painted just after the turn\'s change, asks for no other — the trace that waits is not shown then (its N7)', TRACES_OF, "traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : fought.ahead() > 0 ? turnNow(fs)?.bell ?? null : null;"],
 ];
 /**

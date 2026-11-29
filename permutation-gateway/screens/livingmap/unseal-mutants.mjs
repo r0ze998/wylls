@@ -325,7 +325,7 @@ const MUTANTS = [
   ['moved', PA, 'the canvas\'s transform is set to none before the wait ring is painted (setTransform) [N74]', CAPS, `${CAPS} ctx.setTransform(1, 0, 0, 1, 0, 0);`],
   ['moved', MO, 'the landing ring is painted a hex radius to the right (ctx.transform) [N75]', RING_SAVE, 'ctx.save(); ctx.transform(1, 0, 0, 1, RADIUS, 0);\n    ctx.globalAlpha = o * 0.16;'],
   // ---- the survey's levels
-  ['sight', FA, 'a survey that cannot say (it throws) counts as IN SIGHT, not as the cloud sea [N08]', 'try { return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3; } catch { return 0; }', 'try { return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3; } catch { return 3; }'],
+  ['sight', FA, 'a survey that cannot say (it throws) counts as IN SIGHT, not as the cloud sea [N08]', '} catch { return 0; }', '} catch { return 3; }'],
   ['sight', AC, 'LEAK: an opening names the tile from survey level 1 (a chart the viewer never had in sight) [N73]', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= 1;'],
   // ---- yours / where
   ['board', IX, 'ANY village a host arrives at is said to be the viewer\'s own (another nation\'s too) [N10]', "yours = what?.kind === 'holding' && (fs.holdings ?? []).some(h => h.p === o.to.p && h.q === o.to.q && h.site === what.site);", "yours = what?.kind === 'holding';"],
@@ -381,7 +381,7 @@ const MUTANTS = [
   ['board', IX, 'the figures of the cast do not keep the lines off them (no box is taken for a figure) [T32]', 'for (const b of figureBoxes(shown, { tiles, zoom: v.zoom, g, tokens })) pass?.block?.(b.ax, b.ay, { x: b.x, y: b.y, w: b.w, h: b.h });', ''],
   // ---- the first reading of the log; the survey that throws; the frames
   ['board', IX, 'a log that has been read and is EMPTY does not count as read: the first opening the page ever reads is "open at the first look" [T21]', 'if (!openingsPrimed && !fs.chronicle) return;', 'if (!openingsPrimed && !fs.chronicle?.length) return;'],
-  ['sight', FA, 'a survey that throws gives no level at all (NaN), not the cloud sea [T11]', 'try { return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3; } catch { return 0; }', 'try { return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3; } catch { return NaN; }'],
+  ['sight', FA, 'a survey that throws gives no level at all (NaN), not the cloud sea [T11]', '} catch { return 0; }', '} catch { return NaN; }'],
   ['beat', IX, 'the frame comes fifty ms after the FIRST picture, whatever was painted since [T58]', 'if (quiet >= LIVING_FRAME_MS - 6) st.invalidate();', 'if (quiet >= LIVING_FRAME_MS - 60) st.invalidate();'],
   // ---- the viewer's own village; what stands on the tile; farther out
   ['line', MO, 'the tile is a village of the viewer\'s own (`yours`): the line is said in white, not in the nation\'s colour [T23]', "icon: 'seal', color: colour, delay: delay + OPENING.break + 0.04", "icon: 'seal', color: yours ? '#ffffff' : colour, delay: delay + OPENING.break + 0.04"],

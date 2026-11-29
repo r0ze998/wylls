@@ -31,6 +31,7 @@ import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { marchTagText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { ownHostRows } from '../../permutation-server/web/frontier/map/board.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
+import { NATION_ON } from '../../permutation-server/web/frontier/palette.mjs';
 import { FACTION_DARK } from '../../permutation-server/web/frontier/people/avatar.mjs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
@@ -121,13 +122,17 @@ test('at the middle distance a flag is written where the map\'s own flag stands:
       { text: '2', x: fix(c9.x - w / 2 + (w + FLAG.gap * k) + w - k), y: fix(c9.y + FLAG.drop * k + 1.5 * k) },
     ], `zoom ${zoom}`);
     for (const c of g.calls.filter(x => x.op === 'fillText')) assert.equal(c.font, `700 ${FLAG.font * k}px system-ui, sans-serif`);
+    // what is written: each flag's figures in its nation's "on" colour — the viewer's nation's and Cinder's are two
+    // colours —, the number of a flag's hosts ivory in its dark dot
+    assert.deepEqual(g.calls.filter(x => x.op === 'fillText').map(c => c.fill), [NATION_ON[2], NATION_ON[0], NATION_ON[0], NATION_ON[2], '#fffaf0'], `zoom ${zoom}`);
+    assert.notEqual(NATION_ON[2], NATION_ON[0]);
     // the bodies: each in its nation's colour, on a dark back
     const bodies = g.calls.filter(c => c.op === 'roundRect');
     assert.equal(bodies.length, 8, 'a back and a body for each of four flags');
     const fills = g.calls.filter(c => c.op === 'fill').map(c => c.fill);
     assert.deepEqual(fills.filter(f => f === FACTION_COLORS[0]).length, 2); assert.deepEqual(fills.filter(f => f === FACTION_COLORS[2]).length, 2);
-    // rims: the viewer's own two in gold, whole; the forming one pale and dashed; the standing host of another nation none
-    assert.deepEqual(strokes(g, zoom), [{ colour: '#fffaf0', width: 1.2, dashed: true }, { colour: GOLD, width: FLAG.rim, dashed: false }, { colour: GOLD, width: FLAG.rim, dashed: false }]);
+    // rims: the viewer's own two in gold, whole; the forming one dashed, in its nation's "on" colour; the standing host of another nation none
+    assert.deepEqual(strokes(g, zoom), [{ colour: NATION_ON[2], width: 1.2, dashed: true }, { colour: GOLD, width: FLAG.rim, dashed: false }, { colour: GOLD, width: FLAG.rim, dashed: false }]);
     // the pip: one, by the flag of the host that can be ordered (the one at home is spent)
     assert.equal(fills.filter(f => f === BRASS).length, 1);
     // the stamina's bar: of each flag whose record says it — a track and what is left, in the colour of how much
@@ -161,6 +166,43 @@ test('at the middle distance a flag is written where the map\'s own flag stands:
     assert.deepEqual(dw.map(d => [d.at.tile, d.state, d.text, d.own, d.ready]), [[30, 'sealed', '⚔300', true, false], [31, 'waiting', '⚔300', true, false], [9, 'forming', '⚔300', true, false]]);
     // (a body that stands is written whole)
     assert.deepEqual(g.calls.filter(c => c.op === 'fill' && c.fill === FACTION_COLORS[0]).map(c => fix(c.alpha)), [1, 1]);
+  }
+});
+
+test('what is written on a far flag can be read on it: for each of the six nations the figures — and the dashed rim of a host that does not stand yet — are in that nation\'s "on" colour, the one the map\'s own flag writes with; the number of hosts stays ivory in its dark dot; a host of no nation is written in ivory on grey', () => {
+  // (the contrast of two colours as WCAG counts it: 1 for the same colour, 21 for black on white)
+  const lum = hex => { const [r, gr, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * gr + 0.0722 * b; };
+  const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  assert.deepEqual([contrast('#000000', '#ffffff'), contrast('#777777', '#777777')].map(fix), [21, 1]);
+  const zoom = 0.42, IVORY = '#fffaf0';
+  assert.equal(NATION_ON.length, 6);
+  for (let nation = 0; nation < 6; nation++) {
+    const cast = castOf({ ...base, standing: [stands('41', 9, { faction: nation, troops: 500 }), stands('42', 9, { faction: nation, troops: 700 }), stands('43', 30, { faction: nation, forming: true, troops: 900, stamina: null })] });
+    const g = recorder();
+    assert.equal(paintFarFlags(g, cast, { zoom, lod: 'province' }), 2, `nation ${nation}: a flag of two hosts, and one that is forming`);
+    assert.deepEqual(g.calls.filter(c => c.op === 'fillText').map(c => [c.a[0], c.fill]), [['⚔900', NATION_ON[nation]], ['⚔1.2k', NATION_ON[nation]], ['2', IVORY]], `nation ${nation}: what is written, and in what`);
+    assert.deepEqual(strokes(g, zoom), [{ colour: NATION_ON[nation], width: 1.2, dashed: true }], `nation ${nation}: the forming host's rim`);
+    // the body the figures are written on, and how far they stand out from it (ivory, which every far flag was written
+    // in until the second merge of the main line, has 1.1 to 1 on the palest of these bodies)
+    assert.deepEqual(g.calls.filter(c => c.op === 'fill').map(c => c.fill).filter(f => f !== '#1a1d22'), [FACTION_COLORS[nation], FACTION_COLORS[nation]], `nation ${nation}: two bodies in its colour`);
+    const ratio = contrast(FACTION_COLORS[nation], NATION_ON[nation]);
+    assert.ok(ratio >= 3, `nation ${nation}: ${NATION_ON[nation]} on ${FACTION_COLORS[nation]} has a contrast of ${ratio.toFixed(2)} to 1`);
+  }
+  // a host whose nation no record says — or says with a number that is no nation —: a grey flag, written in ivory
+  for (const faction of [null, undefined, 6, -1]) {
+    const g = recorder();
+    assert.equal(paintFarFlags(g, castOf({ ...base, standing: [stands('44', 9, { faction }), stands('45', 30, { faction, forming: true, stamina: null })] }), { zoom, lod: 'province' }), 2);
+    assert.deepEqual(g.calls.filter(c => c.op === 'fillText').map(c => c.fill), [IVORY, IVORY], `faction ${faction}`);
+    assert.deepEqual(strokes(g, zoom), [{ colour: IVORY, width: 1.2, dashed: true }], `faction ${faction}`);
+    assert.deepEqual(g.calls.filter(c => c.op === 'fill').map(c => c.fill).filter(f => f !== '#1a1d22'), ['#8a8f86', '#8a8f86'], `faction ${faction}`);
+  }
+  // the viewer's own that does not stand yet (here: one that forms) keeps its gold rim, dashed, whatever its nation's
+  // "on" colour is; its figures are in that colour all the same
+  for (const nation of [0, 4]) {
+    const g = recorder();
+    assert.equal(paintFarFlags(g, castOf({ ...base, hosts: [{ id: '54', p: 2, q: 0, tile: 9, unit: 0, troops: 300, faction: nation, forming: true, fromBell: BELL + 1 }] }), { zoom, lod: 'province' }), 1);
+    assert.deepEqual(strokes(g, zoom), [{ colour: GOLD, width: FLAG.rim, dashed: true }], `nation ${nation}`);
+    assert.deepEqual(g.calls.filter(c => c.op === 'fillText').map(c => [c.a[0], c.fill]), [['⚔300', NATION_ON[nation]]], `nation ${nation}`);
   }
 });
 

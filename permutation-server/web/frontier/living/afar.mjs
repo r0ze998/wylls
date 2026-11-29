@@ -39,8 +39,9 @@
 //                         goes, an arrowhead in its nation's colour where the map's own marker walks near, the
 //                         road's end ringed. This viewer's road alone: the cast holds no other
 //   the middle distance   a host that stands is a flag in the form of the map's own flag of the tile view
-//                         (map/sprites.mjs `flags`: the nation's colour, the troops, the stamina as a bar), on the
-//                         same tile. It is not that flag in everything: the viewer's own hosts have a flag apart
+//                         (map/sprites.mjs `flags`: the nation's colour, the troops written in that nation's "on"
+//                         colour — palette.mjs NATION_ON, so that they can be read on a pale flag —, the stamina as
+//                         a bar), on the same tile. It is not that flag in everything: the viewer's own hosts have a flag apart
 //                         from the other hosts of their nation, with a gold rim, and the brass pip when one can be
 //                         given an order this turn; one that is forming, or has arrived and waits, has a dashed
 //                         rim; no bar is drawn where no record says the stamina; and a tile's row of flags that
@@ -93,6 +94,7 @@ import { placePoint } from '../map/opening.mjs';
 import { paintS1Marks } from '../map/s1marks.mjs';
 import { loadOf, paintCartArt } from '../map/structures.mjs';
 import { standing, upright } from '../map/tilt.mjs';
+import { NATION_ON } from '../palette.mjs';
 import { paintBadge } from '../people/activity.mjs';
 import { FACTION_FILL, FACTION_DARK } from '../people/avatar.mjs';
 import { BORDER, depthOf, dotGapAt, insetLoop, landLoops, linesOf, onBoard, teethAt, teethOf, twoFit } from './borders.mjs';
@@ -496,6 +498,9 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
     // the middle distance: the map's own flag (map/sprites.mjs `flags`), on the same tile and at the same size
     const w = FLAG.w * k, h = FLAG.h * k, hung = drops.get(f.tile), x = f.x - w / 2 + f.i * (w + FLAG.gap * k), y = f.y + (hung?.y ?? FLAG.drop * k);
     const text = `⚔${flagTroops(f.troops)}`, dashed = f.state !== null;
+    // (its figures — and the dashed rim of one that is not the viewer's own — in the nation's own "on" colour, as the
+    //  map's own flag writes them: ivory could not be read on a pale flag, least of all a near-white one. palette.mjs)
+    const on = NATION_ON[f.faction] ?? '#fffaf0';
     upright(g, f.x, f.y, () => {
       g.save();
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);
@@ -505,8 +510,8 @@ export function paintFarFlags(g, cast, { zoom = 1, lod = 'province', drawn = nul
       g.beginPath(); g.roundRect?.(x, y, w, h, 5 * k); g.fillStyle = colour; g.fill();
       if (dashed) g.globalAlpha /= 0.78;
       // the viewer's own: a gold rim (gold is the viewer's own: UX brief §5.3); not standing yet: the rim dashed
-      if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]); g.strokeStyle = f.own ? gold : '#fffaf0'; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k; g.stroke(); g.setLineDash?.([]); }
-      g.fillStyle = '#fffaf0'; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;
+      if (f.own || dashed) { if (dashed) g.setLineDash?.([3 * k, 2 * k]); g.strokeStyle = f.own ? gold : on; g.lineWidth = (f.own ? FLAG.rim : 1.2) * k; g.stroke(); g.setLineDash?.([]); }
+      g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;
       g.fillText?.(text, x + w / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);
       // more than one host: their number in a small dot at the flag's corner
       if (f.n > 1) { g.fillStyle = '#1a1d22'; g.beginPath(); g.arc(x + w - 1 * k, y + 1 * k, 8 * k, 0, TAU); g.fill(); g.fillStyle = '#fffaf0'; g.fillText?.(String(f.n), x + w - 1 * k, y + 1.5 * k); }
