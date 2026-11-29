@@ -217,8 +217,9 @@ Nothing is saved or replayed then.
   - Q-LP33-1 and Q-LP33-2: "March here" on every castle, the own castle a rival holds said to count for it, and the
     castles in the order sheet's list (above the camps from the castle step on);
   - Q-V325-1 (a) and Q-V325-2: the late escalation stays as it is;
-  - Q-LP32-1 (a) (stronger castle guards, so that a camp comes first) and Q-LP33-3 (the guide's train and form numbers
-    beat the nearest camp) change the game's numbers, in their own PR.
+  - Q-LP33-3 (the guide's train and form numbers beat the nearest camp) is #347. Q-LP32-1 (a) (stronger castle guards,
+    so that a camp comes first) was tuned by playtest there and no guard kept the game's length and win rates: the
+    guards stay 110 until r0ze answers Q-DDB-1.
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.
