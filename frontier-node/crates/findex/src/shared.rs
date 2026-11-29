@@ -414,7 +414,7 @@ impl SharedTxs {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         h.write_u64(self.seed);
         h.write(sig.as_ref());
-        h.finish() % self.check_every == 0
+        h.finish().is_multiple_of(self.check_every)
     }
 
     /// Why sharing is off for the rest of the process (`None`: on).

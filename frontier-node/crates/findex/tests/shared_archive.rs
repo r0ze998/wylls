@@ -301,7 +301,7 @@ async fn s1_caught_up_herald_saves_gets_and_is_identical() {
     assert_eq!(used as u64, st["sampled"].as_u64().unwrap(), "{st}");
     // ≈ N/16 sampled (+ the first)
     assert!(
-        used >= 2 && used <= N / 6,
+        (2..=N / 6).contains(&used),
         "gets with sharing: {used} ({st})"
     );
     eprintln!("S1 getTransaction: RPC-only {N}, shared {used}; {st}");
