@@ -69,8 +69,11 @@ export function placeOf(r) {
 }
 
 /** Chronicle rows, newest first: `[{seq, bell, text, mine, at, clash}]`; `mine(record)` marks the viewer's own; `FS` as in `lineOf`.
- * `keeps` (conquest events, oldest first; `faction`: the viewer's nation) are set among the records by turn and stay listed beyond `limit` (a season has few). */
-export function chronicleRows(records, mine = () => false, limit = 60, FS = null, keeps = FS?.conquest?.events ?? [], faction = FS?.citizen?.faction ?? null) {
+ * `keeps` (conquest events, oldest first; `faction`: the viewer's nation) are set among the records by turn and stay listed beyond `limit` (a season has few).
+ * `castles` (the walletless demo's flag castles changing hands, oldest first, their words in both languages: demo goalhud.mjs
+ * castleEvents → FS.demoCastles; fix-loop38, loop-play38 nit-4) are set among them the same way. The card shows every
+ * castle's holder, so they are not under the fog. */
+export function chronicleRows(records, mine = () => false, limit = 60, FS = null, keeps = FS?.conquest?.events ?? [], faction = FS?.citizen?.faction ?? null, castles = FS?.demoCastles ?? []) {
   const out = [];
   for (let i = records.length - 1; i >= 0 && out.length < limit; i--) {
     const { seq, record } = records[i];
@@ -87,6 +90,12 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     // before the first older row: the newest of a bell's lines, as the capture ends that bell
     const at = out.findIndex(r => Number(r.bell) <= e.bell);
     out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: e.bell, text, mine: !!keepEventSide(e, faction), keep: e.kind, at: Number.isInteger(e.p) && Number.isInteger(e.q) ? { p: e.p, q: e.q } : null, clash: false });
+  }
+  for (const e of castles) {
+    const text = e?.words?.[lang() === 'en' ? 'en' : 'ja'] ?? e?.words?.ja;
+    if (!text || !Number.isFinite(Number(e.bell))) continue;
+    const at = out.findIndex(r => Number(r.bell) <= Number(e.bell));
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: Number.isInteger(e.p) && Number.isInteger(e.q) ? { p: e.p, q: e.q } : null, clash: false });
   }
   return out;
 }

@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-11-29 (through #346, plus fix-loop35). Every number below is read from the code:
+Matches main as of 2026-11-30 (through #365, plus fix-loop38). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs`;
 - `DEMO_CAMPS` in `permutation-server/web/frontier/democamps.mjs`;
@@ -39,12 +39,17 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - "Goal: the flag castles";
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
     been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
-    "Held long k/3";
+    "Held long k/3" (also while a win is being confirmed: "Held long 3/3 ✓ Confirming…");
   - each castle: who holds it and its "n/20 turns" timer, or "held long ✓";
   - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
     (counts for (nation))" with that rival's timer: it counts toward the rival's win;
-  - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough;
-  - "Next AI attack wave in N turns (about N troops a host)".
+  - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
+    (after the last of them is held long it says "wins in 0 turns" until the result screen, about 3 turns later);
+  - "Next AI attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
+
+  More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
+  Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
+  sees while it is open: after a reload the chronicle has only the castles held by another nation at that moment.
 
   While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
   castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
@@ -82,7 +87,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the turn is
   resolved, about 3 turns later). A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
-  the map.
+  the map. After that, nothing on the page says the game is over: the card keeps its last lines (the rival's "wins in
+  0 turns"), the guide and "Things you can do" still suggest marches, and a march you seal is still sent. Only "Start
+  over" (or a reload, which shows the result screen again) begins a new game. (Whether this should change is an open
+  question for the owner, Q-LP38-1.)
 
 ### The AI nations
 
@@ -109,7 +117,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
 ## 3. The guide
 
-The guide is in the side drawer as "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). Its six steps:
+The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the
+pill in the top bar; on a phone it is the row of the bottom plate. On a phone that row is hidden while the village's
+hand bar (Build, Train, Form) is open, and the guide's own "Train" button leaves the hand bar open: close the hand bar
+(its ×) to see the next step (open question for the owner, Q-LP38-2). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does."
