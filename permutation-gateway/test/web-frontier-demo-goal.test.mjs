@@ -205,7 +205,9 @@ test('phones: the goal card keeps out of the open drawer and is not rebuilt unde
   assert.match(s, /card\.classList\.toggle\('dg-auto-fold', open && !composing\)/, 'header only over an open drawer when nothing is composed');
   assert.match(s, /panel\.getBoundingClientRect\(\)\.top - card\.getBoundingClientRect\(\)\.top/, 'no taller than the room above the drawer');
   assert.match(s, /#demo-goal\.dg-auto-fold \.dg-body,#demo-goal\.dg-off\{display:none\}/);
-  assert.match(s, /const frame = \(\) => \{ try \{ fit\(\); placeFlags\(\);/, 'fitted every frame (the drawer opens between two polls)');
+  // (demo-overlay-perf: no longer every frame — whenever the page changes: the drawer opening between two polls is a change
+  //  of its attribute, which wakes the one redraw loop, demo/src/redraw.mjs; web-frontier-demo-redraw.test.mjs)
+  assert.match(s, /loop\.add\(\(\) => \{ fit\(\); placeFlags\(\); \}\)/, 'fitted whenever the page changes (the drawer opens between two polls)');
   assert.match(s, /if \(!force && pressing && Date\.now\(\) - pressing < 3000\) return;/, 'no rebuild while a pointer is down on the card');
 });
 

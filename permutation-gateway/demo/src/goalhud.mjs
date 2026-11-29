@@ -15,6 +15,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { redrawLoop } from './redraw.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -168,7 +169,7 @@ export function startGoalHud(doc = globalThis.document) {
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
-  let map = null, last = null, dismissed = null, html = '', pressing = 0;
+  let map = null, last = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', recKey = '';
   // (a tap on the card's buttons must not be lost to the poll's re-render: a button replaced between pointerdown and
   //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
   //  on the card, the card is not rebuilt; the next poll catches up.)
@@ -234,7 +235,7 @@ export function startGoalHud(doc = globalThis.document) {
 
   function placeFlags() {
     const g = last;
-    if (!g || !map || typeof map.project !== 'function') { flags.innerHTML = ''; return; }
+    if (!g || !map || typeof map.project !== 'function') { if (flagsHtml) { flags.innerHTML = ''; flagsHtml = ''; } return; }
     const m = cardModel(g), out = [];
     for (const c of m.castles) {
       const h = tileHex(c.p, c.q, c.tile), w = project(h.q, h.r), s = map.project(w.x, w.y);
@@ -243,8 +244,10 @@ export function startGoalHud(doc = globalThis.document) {
       const label = c.counting && !c.long ? `${c.held}/${m.hold}` : c.long ? '✓' : '';
       out.push(`<div class="demo-castle" data-castle="${c.nation}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px">${flagSvg(c.holder)}${label ? `<span>${esc(label)}</span>` : ''}</div>`);
     }
+    // (compared with what was written: the browser writes the flag's <rect/> back as <rect></rect>, so innerHTML never
+    //  matched and the flags were made anew every frame — demo-overlay-perf)
     const next = out.join('');
-    if (flags.innerHTML !== next) flags.innerHTML = next;
+    if (flagsHtml !== next) { flags.innerHTML = next; flagsHtml = next; }
   }
 
   async function poll() {
@@ -252,8 +255,11 @@ export function startGoalHud(doc = globalThis.document) {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
       render();
+      // (a new record: the flags' timers and holders; the card's own render wakes the loop by itself)
+      const k = JSON.stringify(last); if (k !== recKey) { recKey = k; loop.wake(); }
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
+  const loop = redrawLoop(doc);
   setInterval(poll, 700);
   poll();
   // On a phone the card must never lie over the open drawer (demo-goal-polish-1: an unfolded card covered the Hosts
@@ -303,6 +309,7 @@ export function startGoalHud(doc = globalThis.document) {
     const mh = `${Math.max(34, room)}px`;
     if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
   }
-  const frame = () => { try { fit(); placeFlags(); } catch { /* the map is being rebuilt */ } globalThis.requestAnimationFrame(frame); };
-  globalThis.requestAnimationFrame(frame);
+  // fitted and the flags placed again only when something moved: the map's picture, the page (the card's own render, the
+  // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)
+  loop.add(() => { fit(); placeFlags(); });
 }
