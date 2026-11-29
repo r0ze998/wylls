@@ -2,8 +2,8 @@
 """Flag-off guard (test-gaps-13): the features merged OFF stay out of everything that ships.
 
 Guarded: ⑪(b) `declarative-effects` (#317), the ⑥ chain link JS (#329) and its test-only Rust mirror, frontier-abi
-`creation-experimental` (item6-slice2), and the herald's test-only `creation-records` (item6-slice3), the one feature
-allowed to turn `creation-experimental` on.
+`creation-experimental` (item6-slice2), the herald's test-only `creation-records` (item6-slice3) and the verifier's
+test-only `creation-rules` (item6-slice4), the two features allowed to turn `creation-experimental` on.
 
   python3 scripts/ci/flag-off.py check              static rules (who may name or enable a flag; CI wiring)
   python3 scripts/ci/flag-off.py poison [rust|js]   replace every flag-off source by one that cannot be built or loaded
@@ -32,7 +32,8 @@ RUST_SOURCES = ['permutation-rules/src/frontier/effects.rs']
 # ⑥ chain link slice 2: the Rust mirror of the JS layouts, frontier-abi `creation`, test-only (host tests only)
 CREATION_FEATURE = 'creation-experimental'
 CREATION_TOML = 'frontier-abi/Cargo.toml'
-CREATION_SOURCES = ['frontier-abi/src/creation.rs', 'frontier-node/crates/herald/src/creation.rs']
+CREATION_SOURCES = ['frontier-abi/src/creation.rs', 'frontier-node/crates/herald/src/creation.rs',
+                    'frontier-node/crates/verify/src/creation_rules.rs']
 CREATION_GATE_FILE = 'frontier-abi/src/lib.rs'
 # the files that may say the feature's name or the ⑥ chain link's (the mirror, its gate, its parity test and vectors)
 CREATION_NAMERS = {
@@ -55,6 +56,18 @@ HERALD_NAMERS = {
 }
 # the job that runs the herald's feature tests (key-free, loopback only) and proves the poison stops a flag-on herald
 HERALD_JOB = 'frontier-node-creation'
+# ⑥ chain link slice 4: the verifier's native rules C1–C3 from the record log, `creation-rules` (TEST-ONLY): the second
+# bridge to creation-experimental, with exactly this list; nothing may turn it on, only these files (plus ⑥'s
+# workstream, docs and the FEATURE_JOBS) may name it, and the same job (HERALD_JOB) runs its tests and poison-bites.
+VERIFY_FEATURE = 'creation-rules'
+VERIFY_TOML = 'frontier-node/crates/verify/Cargo.toml'
+VERIFY_BRIDGE = ['frontier-abi/creation-experimental']
+VERIFY_GATE_FILE = 'frontier-node/crates/verify/src/lib.rs'
+VERIFY_TEST = 'frontier-node/crates/verify/tests/creation_rules.rs'
+VERIFY_NAMERS = {
+    'frontier-node/crates/verify/src/creation_rules.rs', VERIFY_GATE_FILE, VERIFY_TEST,
+    'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py',
+}
 JS_DIR = 'workstreams/06-creation/src/chainlink'                      # ⑥ chain link, #329: off unless exactly "1"
 JS_SWITCHES = ('WYLLS_CREATION_CHAINLINK', 'wylls.creation.chainlink', 'chainlink=')
 # what only ⑥'s chain link says (permutation-server's own `chainlink` module, the legacy game's, is something else)
@@ -110,7 +123,13 @@ def toml_rules(rel, data):
             if items != HERALD_BRIDGE:
                 bad.append(f'{rel}: [features] {HERALD_FEATURE} must be exactly {HERALD_BRIDGE}')
             continue
+        if name == VERIFY_FEATURE and rel == VERIFY_TOML:
+            if items != VERIFY_BRIDGE:
+                bad.append(f'{rel}: [features] {VERIFY_FEATURE} must be exactly {VERIFY_BRIDGE}')
+            continue
         for it in items:
+            if it.split('/')[-1] == VERIFY_FEATURE or it.split('?/')[-1] == VERIFY_FEATURE:
+                bad.append(f'{rel}: feature `{name}` turns {VERIFY_FEATURE} on')
             if it.split('/')[-1] == CREATION_FEATURE:
                 bad.append(f'{rel}: feature `{name}` turns {CREATION_FEATURE} on')
             if it.split('/')[-1] == HERALD_FEATURE or it.split('?/')[-1] == HERALD_FEATURE:
@@ -129,6 +148,8 @@ def toml_rules(rel, data):
                 bad.append(f'{rel}: [{where}] {dep} turns {CREATION_FEATURE} on')
             if isinstance(spec, dict) and HERALD_FEATURE in (spec.get('features') or []):
                 bad.append(f'{rel}: [{where}] {dep} turns {HERALD_FEATURE} on')
+            if isinstance(spec, dict) and VERIFY_FEATURE in (spec.get('features') or []):
+                bad.append(f'{rel}: [{where}] {dep} turns {VERIFY_FEATURE} on')
             if isinstance(spec, dict) and RUST_FEATURE in (spec.get('features') or []):
                 # ⑪(b) slice 2: ext-kernel's interpreter IS the kernel's (exec::run_entry wraps effects::run), so the
                 # host prototype turns the feature on for its library too; nothing else may.
@@ -155,6 +176,8 @@ def toml_rules(rel, data):
             bad.append(f'{rel}: [{section}.metadata] names {CREATION_FEATURE}')
         if HERALD_FEATURE in repr(meta):
             bad.append(f'{rel}: [{section}.metadata] names {HERALD_FEATURE}')
+        if VERIFY_FEATURE in repr(meta):
+            bad.append(f'{rel}: [{section}.metadata] names {VERIFY_FEATURE}')
     return bad
 
 
@@ -189,7 +212,7 @@ def static_findings(root=None, files=None, workflows=None):
                     bad += toml_rules(rel, tomllib.loads(src))
                 except tomllib.TOMLDecodeError as e:
                     bad.append(f'{rel}: unreadable ({e})')
-            elif RUST_FEATURE in src or CREATION_FEATURE in src or HERALD_FEATURE in src:
+            elif RUST_FEATURE in src or CREATION_FEATURE in src or HERALD_FEATURE in src or VERIFY_FEATURE in src:
                 bad.append(f'{rel}: names a flag-off feature')
             continue
         if SKIP_TEXT.search(rel) or rel.startswith('docs/') or rel.startswith('.github/workflows/'):
@@ -202,6 +225,8 @@ def static_findings(root=None, files=None, workflows=None):
             bad.append(f'{rel}: names the flag-off feature {CREATION_FEATURE}')
         if HERALD_FEATURE in src and rel not in HERALD_NAMERS and not rel.startswith('workstreams/06-creation/'):
             bad.append(f'{rel}: names the test-only herald feature {HERALD_FEATURE}')
+        if VERIFY_FEATURE in src and rel not in VERIFY_NAMERS and not rel.startswith('workstreams/06-creation/'):
+            bad.append(f'{rel}: names the test-only verifier feature {VERIFY_FEATURE}')
         if re.search(r'(^|\s)--all-features(\s|$)', src, re.M) and re.search(r'\.(sh|mjs|js|py|json|ya?ml)$', rel) and rel not in RUST_NAMERS:
             bad.append(f'{rel}: --all-features turns every flag-off feature on')
         in06 = rel.startswith('workstreams/06-creation/')
@@ -233,6 +258,13 @@ def static_findings(root=None, files=None, workflows=None):
     if hsrv and (hsrv.count('crate::creation::') != 1
                  or f'#[cfg(feature = "{HERALD_FEATURE}")]\n    let r = r.merge(crate::creation::mount());' not in hsrv):
         bad.append('frontier-node/crates/herald/src/server.rs: the creation routes must be merged once, directly under their cfg')
+    vlib = text(VERIFY_GATE_FILE, root)
+    vgate = f'#[cfg(feature = "{VERIFY_FEATURE}")]\npub mod creation_rules;\n'
+    if vlib and (vlib.count(vgate) != 1 or vlib.count(VERIFY_FEATURE) != 1 or len(re.findall(r'\bmod creation_rules\b', vlib)) != 1):
+        bad.append(f'{VERIFY_GATE_FILE}: `pub mod creation_rules;` must stand once, directly under its cfg, and nothing else may read the feature')
+    vtest = text(VERIFY_TEST, root)
+    if vtest and not vtest.lstrip().split('\n#![cfg', 1)[-1].startswith(f'(feature = "{VERIFY_FEATURE}")]'):
+        bad.append(f'{VERIFY_TEST}: the whole test crate must stand under #![cfg(feature = "{VERIFY_FEATURE}")]')
     flag = text(JS_DIR + '/flag.mjs', root)
     if flag.count('=== "1"') != 3 or len(re.findall(r'return true;', flag)) != 3 or not flag.rstrip().endswith('return false;\n}'):
         bad.append(f'{JS_DIR}/flag.mjs: three exact `=== "1"` switches and `return false` at the end')
@@ -268,7 +300,7 @@ def workflow_findings(root, files):
         wf = yaml.safe_load(src) or {}
         for name, job in (wf.get('jobs') or {}).items():
             whole = yaml.safe_dump(job, allow_unicode=True)
-            for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE):
+            for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE, VERIFY_FEATURE):
                 if feat in whole and not (rel.endswith('/ci.yml') and name in FEATURE_JOBS):
                     bad.append(f'{rel}: job {name} names {feat} (only {sorted(FEATURE_JOBS)} build it, as host tests)')
             if '--all-features' in whole:
@@ -323,6 +355,10 @@ def workflow_findings(root, files):
             bad.append(f'{rel}: job {HERALD_JOB} no longer runs the herald {HERALD_FEATURE} tests')
         if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*-p herald [^\n]*--features {HERALD_FEATURE}', hrun):
             bad.append(f'{rel}: job {HERALD_JOB} no longer proves that the poison stops a {HERALD_FEATURE} herald')
+        if f'--features {VERIFY_FEATURE} --test creation_rules' not in hrun:
+            bad.append(f'{rel}: job {HERALD_JOB} no longer runs the verifier {VERIFY_FEATURE} tests')
+        if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*-p verify [^\n]*--features {VERIFY_FEATURE}', hrun):
+            bad.append(f'{rel}: job {HERALD_JOB} no longer proves that the poison stops a {VERIFY_FEATURE} verifier')
         node = '\n'.join(str(s.get('run', '')) for s in (jobs.get('frontier-node') or {}).get('steps') or [])
         if 'cargo test --locked -p herald --test creation' not in node:
             bad.append(f'{rel}: job frontier-node no longer runs the herald creation test without the feature (poisoned tree)')

@@ -4,7 +4,8 @@
   python3 scripts/tests/test_flag_off.py      (needs PyYAML and Python 3.11+ tomllib, as `flag-off.py check` does)
 
 Every way a later change could turn ⑪(b) `declarative-effects` (#317), the ⑥ chain link (#329) or its test-only Rust
-mirror `creation-experimental` (frontier-abi, item6-slice2) on, or take the guard
+mirror `creation-experimental` (frontier-abi, item6-slice2), the herald's `creation-records` (item6-slice3) or the
+verifier's `creation-rules` (item6-slice4) on, or take the guard
 out of ci.yml, is made on a small copy of the tree in a temp dir, and the real script must name it. No build, no key,
 no network; nothing in the checkout is written.
 """
@@ -21,6 +22,8 @@ PARITY = 'frontier-abi/tests/creation_parity.rs'
 LOG_PARITY = 'frontier-abi/tests/creation_log_parity.rs'
 HERALD_TOML, HERALD_LIB = 'frontier-node/crates/herald/Cargo.toml', 'frontier-node/crates/herald/src/lib.rs'
 HERALD_SRV, HERALD_CREATION = 'frontier-node/crates/herald/src/server.rs', 'frontier-node/crates/herald/src/creation.rs'
+VERIFY_TOML, VERIFY_LIB = 'frontier-node/crates/verify/Cargo.toml', 'frontier-node/crates/verify/src/lib.rs'
+VERIFY_RULES, VERIFY_TEST = 'frontier-node/crates/verify/src/creation_rules.rs', 'frontier-node/crates/verify/tests/creation_rules.rs'
 
 
 def tracked():
@@ -32,6 +35,7 @@ def wanted(f):
     return (f.endswith('Cargo.toml') or f.startswith('.github/workflows/') or f.startswith(CHAIN)
             or f.startswith('scripts/build-') or f.startswith('workstreams/06-creation/proto/')
             or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, LOG_PARITY, HERALD_LIB, HERALD_SRV, HERALD_CREATION,
+                     VERIFY_LIB, VERIFY_RULES, VERIFY_TEST,
                      'scripts/play-local.sh', 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
                      'permutation-server/web/frontier/app.mjs', 'permutation-gateway/demo/package.json'))
 
@@ -195,6 +199,23 @@ class Static(Tree):
         self.sub_job('frontier-node-creation', 'poison-bites cargo', 'cargo'); self.named('no longer proves that the poison stops a creation-records herald')
         self.sub_job('frontier-previews', '--features creation-experimental --test creation_log_parity', '--test creation_log_parity'); self.named('no longer runs the creation-experimental record-body parity test')
 
+    def test_the_verifier_creation_rules_stay_test_only(self):
+        # item6-slice4: verify `creation-rules` is the second bridge to creation-experimental, with exactly that list
+        bridge = 'creation-rules = ["frontier-abi/creation-experimental"]'
+        self.sub(VERIFY_TOML, bridge, bridge.replace(']', ', "wide-world-experimental"]')); self.named('creation-rules must be exactly')
+        self.sub(VERIFY_TOML, 'playable-lane = [\n', 'playable-lane = [\n    "creation-rules",\n'); self.named('verify/Cargo.toml: feature `playable-lane` turns creation-rules on')
+        self.sub(VERIFY_TOML, 'mutate-v1 = []', 'mutate-v1 = ["frontier-abi/creation-experimental"]'); self.named('feature `mutate-v1` turns creation-experimental on')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nverify = { path = "../v", features = ["creation-rules"] }\n'); self.named('x/Cargo.toml: [dependencies] verify turns creation-rules on')
+        self.sub('scripts/play-local.sh', 'expedition-records-experimental --bin frontier-herald"', 'expedition-records-experimental --bin frontier-herald" # creation-rules')
+        self.named('scripts/play-local.sh: names the test-only verifier feature creation-rules')
+        self.sub(VERIFY_LIB, '#[cfg(feature = "creation-rules")]\npub mod creation_rules;', 'pub mod creation_rules;'); self.named('verify/src/lib.rs: `pub mod creation_rules;` must stand once')
+        self.sub(VERIFY_LIB, 'pub mod creation_rules;', 'pub mod creation_rules;\n#[cfg(feature = "creation-rules")]\npub use creation_rules::judge;'); self.named('verify/src/lib.rs: `pub mod creation_rules;` must stand once')
+        self.sub(VERIFY_TEST, '#![cfg(feature = "creation-rules")]', ''); self.named('tests/creation_rules.rs: the whole test crate must stand under')
+        self.sub_job('frontier-node', 'cargo fmt', 'cargo test -p verify --features creation-rules\n          cargo fmt'); self.named('job frontier-node names creation-rules')
+        self.sub_job('frontier-node-creation', '--features creation-rules --test creation_rules', '--test creation_rules'); self.named('no longer runs the verifier creation-rules tests')
+        self.sub_job('frontier-node-creation', 'poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify', 'cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify')
+        self.named('no longer proves that the poison stops a creation-rules verifier')
+
     def test_ci_keeps_the_poison_first_in_every_shipping_job(self):
         for name in ('program', 'frontier-program', 'frontier-node', 'frontier-wasm', 'frontier-wasm-reference', 'prize-program', 'exec-native'):
             self.sub_job(name, POISON, '        run: "true"\n'); self.named(f'job {name} does not poison')
@@ -226,6 +247,8 @@ class Poison(Tree):
         self.assertTrue(self.read(EFFECTS).startswith('compile_error!("WYLLS-FLAG-OFF-POISON'))
         self.assertTrue(self.read(CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertTrue(self.read(HERALD_CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
+        self.assertTrue(self.read(VERIFY_RULES).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
+        self.assertIn('#![cfg(feature = "creation-rules")]', self.read(VERIFY_TEST))  # (cfg'd out, not poisoned)
         self.assertIn('#![cfg(feature = "creation-experimental")]', self.read(PARITY))  # (the test crate stays: it is cfg'd out)
         self.assertNotIn('POISON', self.read(CHAIN + 'flag.mjs'))
         code, out = self.run_script('poison', 'rust', 'js', env={'CI': 'true'})

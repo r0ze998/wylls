@@ -759,8 +759,9 @@ jobs:
           cargo test --locked -p stack --features playable-lane --test operator_playable -- p1_ p2_ pkf_
 
   # ⑥ chain link slice 3 (item6-slice3): the herald's TEST-ONLY `creation-records` (index of the records 120/121 and
-  # the manifest store by hash, /h/creation*). The only job that builds it (scripts/ci/flag-off.py FEATURE_JOBS); no
-  # shipped or play-local herald does. Loopback listeners on 127.0.0.1:0, literal bytes: no key, no network.
+  # the manifest store by hash, /h/creation*), and slice 4: the verifier's TEST-ONLY `creation-rules`. The only job
+  # that builds either (scripts/ci/flag-off.py FEATURE_JOBS); no
+  # shipped or play-local herald or verifier does. Loopback listeners on 127.0.0.1:0, literal bytes: no key, no network.
   frontier-node-creation:
     name: Frontier herald creation-records (⑥ slice 3, test-only, key-free)
     runs-on: ubuntu-24.04
@@ -783,12 +784,23 @@ jobs:
           cargo clippy --locked -p herald --features creation-records --all-targets -- -D warnings
           cargo test --locked -p herald --features creation-records --test creation
           cargo test --locked -p herald --features creation-records --lib
-      # the positive control (last step: it poisons the tree): the flag-on herald stops on the poison, the default builds
+      # ⑥ chain link slice 4 (item6-slice4): the verifier's TEST-ONLY `creation-rules` (C1 signer = author, C2 versions
+      # written once and increasing, C3 status sequence +1, from the record log 120/121). Built tx with fixed test
+      # keypairs (public bytes only), the JS stand-in's log fixture: no network, no real key.
+      - name: Verifier creation-rules lints and tests
+        working-directory: frontier-node
+        run: |
+          cargo clippy --locked -p verify --features creation-rules --all-targets -- -D warnings
+          cargo test --locked -p verify --features creation-rules --test creation_rules
+      # the positive control (last step: it poisons the tree): the flag-on herald and verifier stop on the poison, the
+      # default builds
       - name: "Flag-off guard bites: a creation-records herald stops on the poison"
         run: |
           python3 scripts/ci/flag-off.py poison rust
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p herald --features creation-records
           cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p herald
+          python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features creation-rules
+          cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify
 
   frontier-wasm:
     name: Frontier M1 web kernels (WASM build and hash)
