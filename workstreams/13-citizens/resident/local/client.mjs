@@ -4,12 +4,14 @@
 //   node workstreams/13-citizens/resident/local/client.mjs --launcher http://localhost:41550 --key <file> --dir <abs dir> \
 //     [--new-key] [--goal village-first|surplus-use] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp] [--cadence-ms 3000] [--rounds 0]
 //     [--plan --runexec <runexec binary> [--plan-db <abs sqlite>] [--plan-steps 12]]
-//     [--goals] [--goal flag-aware (with --goals)]
+//     [--goals] [--goal flag-aware (with --goals)] [--commit-log [--provider rule-commit]]
 //
 // (civbench-impl, all off by default) --goals: the world's goals as this resident's page shows them (the launcher's
 // judge under its fog: permutation-gateway local-play-goals-digest.mjs) are put on every turn's observation and logged as
 // a `goals` line once per turn. --goal flag-aware (needs --goals, owner Q-CB-3 b): village-first plus defend/prepare
-// weights from the digest's warnings (winaware.mjs).
+// weights from the digest's warnings (winaware.mjs). --commit-log (owner Q-CB-4): an injected provider's commitments are
+// recorded and checked against landed orders (commit.mjs), in the log and the state only; --provider rule-commit is a
+// TEST stand-in for a model (the local rule's choice + one commitment to its plan's next build; no network, no charge).
 //
 // --plan: multi-turn plans run by workstream 04's plan store (executor.mjs; `runexec plan …`, its SQLite in
 // <dir>/plans.sqlite unless --plan-db): once the village exists, the resident makes a plan of its own orders and
@@ -39,11 +41,12 @@ import { encode } from '../../../../permutation-server/web/sdk/base58.mjs';
 import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-operator-policy.mjs';
 import { GOALS } from '../goals.mjs';
 import { LOCAL_GOAL_NAMES, goalOf } from './winaware.mjs';
+import { ruleCommitProvider } from './commit.mjs';
 import { createGoalsEyes, goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
 import { createObserver } from './observe.mjs';
 import { openState, settleIntendedOnOpen } from './journal.mjs';
 import { localStep } from './runner.mjs';
-import { BRAIN_KIND } from './brain.mjs';
+import { BRAIN_KIND, ORDER_KINDS, WIDE_HOME_ORDER, localRule } from './brain.mjs';
 import { createPlanExecutor } from './executor.mjs';
 import { PLAN_LIMITS } from './plan.mjs';
 import { createPlansClient } from '../../../04-execution/clients/plans.mjs';
@@ -52,7 +55,7 @@ import { randomBytes } from 'node:crypto';
 const loopback = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname); } catch { return false; } };
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key', 'plan', 'goals']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps'];
+  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -65,6 +68,8 @@ export function parseArgs(argv) {
   if (!o.dir || !path.isAbsolute(o.dir)) throw new Error('--dir <absolute directory> (state, decision log, HALT)');
   const goal = o.goal ?? 'village-first';
   if (!Object.hasOwn(GOALS, goal) && !(o.goals && LOCAL_GOAL_NAMES.includes(goal))) throw new Error(o.goals || !LOCAL_GOAL_NAMES.includes(goal) ? `--goal: one of ${(o.goals ? LOCAL_GOAL_NAMES : Object.keys(GOALS)).join(', ')}` : `--goal ${goal} needs --goals (it weighs the world's goals)`);
+  if (o.provider !== undefined && o.provider !== 'rule-commit') throw new Error('--provider: rule-commit (a TEST stand-in; a real model is injected in code)');
+  if (o.provider !== undefined && !o['commit-log']) throw new Error('--provider rule-commit goes with --commit-log');
   const num = (k, d, lo, hi) => { if (o[k] === undefined) return d; const n = Number(o[k]); if (!/^[0-9]+$/.test(o[k]) || n < lo || n > hi) throw new Error(`--${k}`); return n; };
   if (o.plan && (!o.runexec || !path.isAbsolute(o.runexec))) throw new Error('--plan needs --runexec <absolute path of the runexec binary>');
   if (!o.plan && (o.runexec || o['plan-db'] || o['plan-steps'])) throw new Error('--runexec / --plan-db / --plan-steps go with --plan');
@@ -72,7 +77,7 @@ export function parseArgs(argv) {
   return { plan: o.plan === true, runexec: o.runexec ?? null, planDb: o['plan-db'] ?? (o.plan ? path.join(o.dir, 'plans.sqlite') : null), planSteps: num('plan-steps', PLAN_LIMITS.steps, 4, 64),
     launcher: new URL(o.launcher).origin, key: o.key, newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5), mcp: o.mcp ?? null,
     cadenceMs: num('cadence-ms', 3000, 200, 600000), rounds: num('rounds', 0, 0, 1e9), admitWaitMs: num('admit-wait-ms', 600000, 0, 864e5),
-    ...(o.goals ? { goals: true } : {}) };
+    ...(o.goals ? { goals: true } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}) };
 }
 
 const delay = (ms, signal) => new Promise(r => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
@@ -90,7 +95,7 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   let store;
   try { store = openState({ dir: o.dir, wallet: key.address, goal: o.goal, nation: o.nation }); } catch (e) { out('state', { outcome: 'refused', why: e.message }); return 2; }
   const settledOnOpen = settleIntendedOnOpen(store.state); store.save();
-  out('start', { brain: BRAIN_KIND, wallet: key.address, goal: o.goal, goalWords: goalOf(o.goal).words, nation: o.nation, ...(o.goals ? { goals: 'on' } : {}), decisions: store.state.decisions, acted: store.state.acted, restartSettled: settledOnOpen, openLines: Object.values(store.state.journal).filter(l => ['signed', 'sent', 'unknown'].includes(l.state)).length });
+  out('start', { brain: BRAIN_KIND, wallet: key.address, goal: o.goal, goalWords: goalOf(o.goal).words, nation: o.nation, ...(o.goals ? { goals: 'on' } : {}), ...(o.commitLog ? { commitLog: 'on', provider: o.provider ?? null } : {}), decisions: store.state.decisions, acted: store.state.acted, restartSettled: settledOnOpen, openLines: Object.values(store.state.journal).filter(l => ['signed', 'sent', 'unknown'].includes(l.state)).length });
   const found = await discoverWorld({ launcher: o.launcher, wallet: key.address, admitWaitMs: o.admitWaitMs, signal: stop.signal, out });
   if (!found) return 3;
   const { herald, info, identity } = found;
@@ -158,10 +163,12 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   const goalsEyes = o.goals ? createGoalsEyes({ herald, goalsUrl: goalsUrlFor(o.launcher, herald) }) : null;
   const goals = goalsEyes ? { look: obs => goalsEyes.look({ wallet: key.address, faction: obs.joined ? obs.faction : null, villages: obs.holding && Number.isInteger(obs.holding.tile) ? [{ p: obs.holding.p, q: obs.holding.q, tile: obs.holding.tile, tier: 0 }] : [], bell: obs.bell }) } : null;
   if (goals) out('world', { what: 'goals-eyes', url: goalsUrlFor(o.launcher, herald), fog: 'the page card\'s: public posting before a village; flag keeps in sight live' });
+  const commits = o.commitLog ? { orders: [...new Set([...Object.values(ORDER_KINDS), WIDE_HOME_ORDER, 'WideTrain', 'WideMuster', 'WideDepart'])] } : null;
+  const provider = o.provider === 'rule-commit' ? ruleCommitProvider({ localRule }) : null;
   let misses = 0, quietSince = null, round = 0;
   for (; !stop.signal.aborted && (o.rounds === 0 || round < o.rounds); round++) {
     let r;
-    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}) }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}) }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
     // (quiet steps — asleep or blocked — are logged once per turn, not every round)
     if (r.did === 'blocked' || r.did === 'asleep') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }
