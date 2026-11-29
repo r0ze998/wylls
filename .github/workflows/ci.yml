@@ -515,6 +515,20 @@ jobs:
           # runs in creation06), randomized round-trips and mutations, and the proposed numbers still free in rev 8
           cargo test --locked -p frontier-abi --features creation-experimental --test creation_parity
           cargo test --locked -p frontier-abi --features creation-experimental --lib creation::
+      # ⑪(b) slice 4: the page preview, frontier-wasm `ext-preview` (ext_describe + ext_dry_run over the ONE interpreter,
+      # permutation-rules' effects::run). Host tests through the frame protocol (describe of every op, NotInSlice and
+      # UnknownOp, random-manifest parity with effects::run, hostile author names), then the wasm32 preview module (a
+      # scratch build, never committed) must answer the host's vectors byte for byte. The three committed modules are
+      # built without it (frontier-wasm jobs, on the poisoned tree).
+      - name: "⑪(b) page preview: host tests, wasm32 scratch module, byte parity"
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt,clippy
+          rustup target add wasm32-unknown-unknown --toolchain 1.95.0
+          (cd frontier-wasm && cargo +1.95.0 clippy --locked --features ext-preview --all-targets -- -D warnings)
+          (cd frontier-wasm && cargo +1.95.0 test --locked --features ext-preview --test ext_preview)
+          (cd frontier-wasm && PREVIEW_VECTORS_OUT="$RUNNER_TEMP/ext-preview-vectors.jsonl" cargo +1.95.0 test --locked --features ext-preview --test ext_preview preview_vectors)
+          scripts/build-wasm-preview.sh --out "$RUNNER_TEMP/ext-preview"
+          node frontier-wasm/tests/ext-preview-wasm.mjs "$RUNNER_TEMP/ext-preview/frontier-preview.wasm" "$RUNNER_TEMP/ext-preview-vectors.jsonl"
       # test-gaps-13: the positive control of the flag-off guard (last step: it poisons the tree). With the flag on, the
       # poison must stop the build; with it off, the same crate builds.
       - name: "Flag-off guard bites: a flag-on build stops on the poison"
@@ -522,6 +536,8 @@ jobs:
           python3 scripts/ci/flag-off.py poison rust
           python3 scripts/ci/flag-off.py poison-bites cargo check --locked -p permutation-rules --features declarative-effects
           python3 scripts/ci/flag-off.py poison-bites cargo check --locked -p frontier-abi --features creation-experimental
+          python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-wasm/Cargo.toml --lib --features ext-preview
+          cargo +1.95.0 check --locked --manifest-path frontier-wasm/Cargo.toml --lib
           cargo check --locked -p frontier-abi
           cargo check --locked -p permutation-rules
 
