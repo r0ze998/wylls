@@ -22,6 +22,8 @@
 //            null the page's own March card, unchanged
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
+import { FS as PAGE_FS } from '../../../permutation-server/web/frontier/fstate.mjs';
+import { tileHex, hexDistance } from '../../../permutation-server/web/frontier/fgeo.mjs';
 
 export const PHONE_LAYOUT = Object.freeze({ notices: 'c', march: 'b' });
 
@@ -35,6 +37,7 @@ export const TEXT = {
     chart: 'World chart', back: 'Back',
     castles: 'Or march on a flag castle:',
     castle: n => `${n}'s castle`, march: 'March here',
+    away: n => (n === 1 ? '1 tile away' : `${n} tiles away`),
   },
   ja: {
     upTitle: 'スマートフォンを縦にしてください',
@@ -44,6 +47,7 @@ export const TEXT = {
     chart: '全体図', back: '戻る',
     castles: '旗の城へ進軍する：',
     castle: n => `${n}の城`, march: 'ここへ進軍',
+    away: n => `${n} マス先`,
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -191,7 +195,7 @@ export function phoneMarch(doc = globalThis.document) {
   // (b) the flag castles the player does not hold (the own one too while a rival holds it), each with "March here", inside the March card
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
-    const html = castlesHtml(st.castles, host);
+    const html = castlesHtml(st.castles, host, hostPlace(PAGE_FS, host));
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
       box?.remove();
@@ -219,8 +223,28 @@ async function loadCastles(st) {
     st.castles = g.castles.filter(c => c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
   } catch { /* the world is reloading: the next look */ }
 }
-function castlesHtml(castles, host) {
+/** Where host `id` stands (the page's read of its province): `{p, q, tile}`, or null. */
+export function hostPlace(FS, id) {
+  if (!id) return null;
+  for (const env of FS?.provinces?.values?.() ?? []) {
+    const pv = env?.province, e = pv?.entries?.find?.(x => x && x.state >= 1 && x.state <= 3 && String(x.id) === String(id));
+    if (e && Number.isInteger(pv.p) && Number.isInteger(pv.q) && Number.isInteger(e.tile)) return { p: pv.p, q: pv.q, tile: e.tile };
+  }
+  return null;
+}
+/**
+ * (fix-loop36, loop-play36 nit-3) The castles with their straight distance in tiles from the host (`from`: hostPlace),
+ * nearest first — the list was in nation order with no distance, and a newcomer took the first name (Aster's, 9 turns
+ * away). The distance is the straight one: the order sheet then says the route's own arrival turn. Without `from` the
+ * list stays in nation order, with no distance. Pure.
+ */
+export function castlesByDistance(castles, from) {
+  const a = from ? tileHex(from.p, from.q, from.tile) : null;
+  const rows = castles.map((c, i) => { const b = a ? tileHex(c.p, c.q, c.tile) : null; return { ...c, away: a && b ? hexDistance(a.q, a.r, b.q, b.r) : null, i }; });
+  return a ? rows.sort((x, y) => (x.away ?? 1e9) - (y.away ?? 1e9) || x.i - y.i) : rows;
+}
+export function castlesHtml(castles, host, from = null) {
   if (!castles.length) return '';
   const t = T(), name = n => CIV_NAMES[KEYS[n]] ?? '—';
-  return `<p>${esc(t.castles)}</p><ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${castles.map(c => `<li data-castle="${c.nation}"><span>${esc(t.castle(name(c.nation)))}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
+  return `<p>${esc(t.castles)}</p><ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${castlesByDistance(castles, from).map(c => `<li data-castle="${c.nation}"${Number.isInteger(c.away) ? ` data-away="${c.away}"` : ''}><span>${esc(t.castle(name(c.nation)))}${Number.isInteger(c.away) ? `<small class="dpl-away"> · ${esc(t.away(c.away))}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
 }

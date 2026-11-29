@@ -98,7 +98,7 @@ The guide is in the side drawer as "Guide n/6: …" (n counts the steps already 
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does."
-2. **"First build"**: "On the Village tab, build a Farm and a Lumber camp."
+2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
 

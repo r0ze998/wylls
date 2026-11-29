@@ -48,6 +48,8 @@ export const TEXT = {
     others: 'Other nations',
     wave: (t, troops) => `Next AI attack wave in ${t} turns (about ${troops} troops a host)`,
     late: every => `The AI waves now come every ${every} turns and grow faster each time.`,
+    confirming: need => `All ${need} held long ✓ Victory is being confirmed: the result comes in a few turns.`,
+    pillConfirming: need => `Castles ${need}/${need} ✓ Confirming…`,
     fold: 'Fold', unfold: 'Show',
     won: 'Victory', lost: 'Defeat',
     wonText: (need, hold) => `Your nation held ${need} rival flag castles for ${hold} turns each.`,
@@ -84,6 +86,8 @@ export const TEXT = {
     others: 'ほかの国',
     wave: (t, troops) => `次の AI の攻撃の波まで ${t} ターン（1軍勢 約${troops}兵）`,
     late: every => `AI の波は ${every} ターンごとになり、毎回より大きくなります。`,
+    confirming: need => `${need}つとも守り切りました ✓ 勝利を確かめています。数ターンで結果が出ます。`,
+    pillConfirming: need => `城 ${need}/${need} ✓ 確認中…`,
     fold: 'たたむ', unfold: 'ひらく',
     won: '勝利', lost: '敗北',
     wonText: (need, hold) => `あなたの国が、ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り切りました。`,
@@ -120,6 +124,9 @@ export function cardModel(g) {
     .map(x => ({ nation: x.nation, captured: x.captured, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, leader: x.nation === g.leader }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
   return { posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - g.turn) : null,
+    // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
+    //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
+    confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
     castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted };
 }
 
@@ -330,11 +337,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     else {
       const items = castleRows(m, t, composing, alertAt);
       const rivals = m.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
-      body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p><p class="dg-me" data-dg-me="${m.captured}">${esc(t.yours(m.captured, m.need))}</p><ul>${items}</ul>${rivals}
+      body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p><p class="dg-me" data-dg-me="${m.captured}">${esc(t.yours(m.captured, m.need))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${rivals}
         ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
     }
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span><span class="dg-pill">${m.posted ? esc(t.pill(m.captured, m.need)) : ''}</span><button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+    const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span><span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.captured, m.need)) : ''}</span><button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
     const next = `${head}<div class="dg-body">${body}</div>`;
     if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
