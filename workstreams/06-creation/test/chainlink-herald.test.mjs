@@ -204,3 +204,16 @@ test("serve.mjs --herald takes only a loopback http origin (local play only)", a
     assert.throws(() => loopbackHerald(bad), /herald/, bad);
   }
 });
+
+test("serve.mjs passes a write to the herald only from its own page or a non-page client (verify-pr364)", async () => {
+  const { proxyAllowed } = await import("../proto/serve.mjs");
+  for (const m of ["GET", "HEAD"]) assert.equal(proxyAllowed(m, "https://evil.example", 41550), true, m);
+  for (const m of ["POST", "PUT"]) {
+    assert.equal(proxyAllowed(m, undefined, 41550), true, m);
+    assert.equal(proxyAllowed(m, "http://127.0.0.1:41550", 41550), true, m);
+    assert.equal(proxyAllowed(m, "http://localhost:41550", 41550), true, m);
+    for (const bad of ["https://evil.example", "null", "http://127.0.0.1:41551", "http://127.0.0.1.evil.example:41550", "https://127.0.0.1:41550"]) {
+      assert.equal(proxyAllowed(m, bad, 41550), false, `${m} ${bad}`);
+    }
+  }
+});

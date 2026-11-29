@@ -348,6 +348,16 @@ mod with_feature {
             feed(&base, 6, &st(2, Status::Suspended).encode()).await.0,
             200
         );
+        // the same status record again is a no-op; the same sequence with another status
+        // is a conflict, never a duplicate (verify-pr364)
+        assert_eq!(
+            feed(&base, 6, &st(2, Status::Suspended).encode()).await.1,
+            json!({"folded": "duplicate"})
+        );
+        assert_eq!(
+            feed(&base, 6, &st(2, Status::Withdrawn).encode()).await.1["reason"],
+            "SeqConflict"
+        );
         assert_eq!(
             feed(&base, 7, &st(4, Status::Listed).encode()).await.1["reason"],
             "SeqGap"
@@ -378,9 +388,103 @@ mod with_feature {
             (json!("river-supply"), json!("listed"), json!(3))
         );
         assert_eq!(e["versions"].as_array().unwrap().len(), 2);
-        assert_eq!(ix["refused"], 6);
+        assert_eq!(ix["refused"], 7);
         assert_eq!(ix["bad"], 1);
         assert_eq!(ix["schema"], "frontier-herald-creation-v1");
+    }
+
+    /// One raw HTTP/1.1 request with extra headers (fclient's client sends no `Origin`).
+    async fn raw_status(
+        base: &str,
+        method: &str,
+        path: &str,
+        origin: &str,
+        ctype: &str,
+        body: &[u8],
+    ) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let addr = base.trim_start_matches("http://");
+        let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: {origin}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        c.write_all(head.as_bytes()).await.unwrap();
+        c.write_all(body).await.unwrap();
+        let mut out = Vec::new();
+        c.read_to_end(&mut out).await.unwrap();
+        let line = String::from_utf8_lossy(&out);
+        line.split(' ')
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// A page on another origin cannot write (a `text/plain` POST needs no CORS preflight
+    /// and `/h/*` answers carry `Access-Control-Allow-Origin: *`); reads stay open (verify-pr364).
+    #[tokio::test]
+    async fn writes_from_a_foreign_page_are_refused() {
+        let (base, _) = start("localnet").await;
+        let p = published("tidy-cart", (1, 0, 0), [1; 32], 1);
+        let rec = serde_json::to_vec(&json!({"slot": 1, "body": hx(&p.encode())})).unwrap();
+        for origin in [
+            "https://evil.example",
+            "null",
+            "http://127.0.0.1.evil.example",
+        ] {
+            assert_eq!(
+                raw_status(
+                    &base,
+                    "POST",
+                    "/h/creation/local-record",
+                    origin,
+                    "text/plain",
+                    &rec
+                )
+                .await,
+                403,
+                "{origin}"
+            );
+        }
+        assert_eq!(index(&base).await["entries"], json!([]));
+        // a loopback page (allowed host) and a client without Origin may write
+        let port = base.rsplit(':').next().unwrap();
+        assert_eq!(
+            raw_status(
+                &base,
+                "POST",
+                "/h/creation/local-record",
+                &format!("http://127.0.0.1:{port}"),
+                "application/json",
+                &rec
+            )
+            .await,
+            200
+        );
+        let m = br#"{"a":1}"#;
+        let h = hx(&sha(m));
+        let p2 = published("tidy-cart", (1, 0, 1), sha(m), 2);
+        assert_eq!(feed(&base, 2, &p2.encode()).await.0, 200);
+        assert_eq!(
+            raw_status(
+                &base,
+                "PUT",
+                &format!("/h/creation/manifest/{h}"),
+                "https://evil.example",
+                "text/plain",
+                m
+            )
+            .await,
+            403
+        );
+        assert_eq!(index(&base).await["manifests"]["count"], 0);
+        let (s, _) = req(
+            "PUT",
+            &format!("{base}/h/creation/manifest/{h}"),
+            Some(m.to_vec()),
+        )
+        .await;
+        assert_eq!(s, 201);
     }
 
     #[tokio::test]
