@@ -258,7 +258,8 @@ jobs:
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/demo/sixnation/map test/lib.test.mjs
       # The AI-player metrics (scripts/ai-metrics, civbench-mcp-plan): pure counting over hand-made decision logs —
-      # monitoring per domain and plan follow-through (RAG@N). No world, no network, no key; nothing runs the tool itself.
+      # monitoring per domain and plan follow-through (RAG@N). No world, no network, no key. test-gaps-15: the definitions at
+      # their edges + verify-pr339's edge cases; its only child process is the tool itself on a temp dir (exit codes).
       - name: AI-player metrics tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
@@ -606,6 +607,7 @@ jobs:
           # A JSON-RPC stand-in on 127.0.0.1:0, opaque transactions, nothing signed.
           cargo test --locked -p verify --test pull_incremental --test test_gaps_7_incremental
           cargo test --locked -p keeper --test cluster_feed_v1
+          cargo test --locked -p keeper --test cluster_feed_store
           # keeper-test-seam: the key-free send-pass / care tests (see the playable-lane step) without features.
           cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_
           cargo test --locked -p keeper --test key_free_send_pass
@@ -968,6 +970,8 @@ jobs:
           npm ci --ignore-scripts
           node build.mjs
           node check.mjs
+          # test-gaps-15 (#338): a build without --site-url puts no og:/twitter: tag in any of its pages (any depth)
+          node test-gaps-15-ogp.mjs --dir dist
       # test-gaps-13: the same bundle again with the flag-off sources (⑪(b) #317, ⑥ chain link #329) poisoned: byte for
       # byte the one above, and no poison in it. The Pages-host bundle below is then built from the poisoned tree too.
       - name: Flag-off sources poisoned; the demo bundle is byte-identical
@@ -1005,6 +1009,10 @@ jobs:
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
           node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
           node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
+          # test-gaps-15 (#338, verify-pr338's missed spectate.html): EVERY HTML file in the bundle, at any depth (its own walk,
+          # not check.mjs's list), has the tags with absolute URLs, the 1200x630 PNG, no "season"; and check.mjs fails when any
+          # one page lacks them (--checker: on a temp copy). Reads files only.
+          node test-gaps-15-ogp.mjs --dir dist-pages --site-url "$ORIGIN$BASE" --checker
           for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
             node smoke.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" $view --pre-join
           done; done; done
@@ -1012,6 +1020,10 @@ jobs:
           # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted as smoke.mjs does)
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+          # test-gaps-15 (#336, verify-pr336): the Village drawer's long shield chip wraps and its "?" stays on screen and tappable,
+          # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
+          # script runs at all (nothing signs, not even the preflight).
+          node test-gaps-15-chip.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
