@@ -45,6 +45,14 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
   While you are choosing where a host marches (Hosts → march a host), each castle of another nation that you do not
   hold has **"March here"**.
+- **On a phone.**
+  - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
+    "Continue sideways anyway" closes it until you reload.
+  - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
+    above the bottom plate (scroll inside the card for the rest).
+  - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle of another nation
+    that you do not hold; one press opens the march order with that castle as its destination. Pressing a tile on the
+    map still works.
 - **The end.** A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
   the map.
