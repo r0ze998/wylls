@@ -28,7 +28,7 @@ import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
 import { PROVINCE_TILES } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { FACTION_COLORS } from '../../permutation-server/web/frontier/fi18n.mjs';
 import { YOURS } from '../../permutation-server/web/frontier/map/chart.mjs';
-import { marchTagText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
+import { marchTagText, paintActPip } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
 import { ownHostRows } from '../../permutation-server/web/frontier/map/board.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
 import { NATION_ON } from '../../permutation-server/web/frontier/palette.mjs';
@@ -50,18 +50,49 @@ const GOLD = '#f3d58a', BRASS = '#c9a24a';
  * and dashes, the opacity, the face), as a canvas would hold them through `save` and `restore`; `depth()`: how many
  * `save`s have not been given back.
  */
-function recorder() {
+function recorder({ strict = false } = {}) {
   const calls = [], stack = [];
-  let look = { fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '', dash: [], lineCap: 'butt', lineJoin: 'miter' };
+  // (`other`: with `strict`, every property set on the context that is none of the look's — how it is composed, a
+  // shadow, … —, kept through `save` and `restore` as the look is and written into each call; without `strict` such a
+  // property is dropped, as it always was here)
+  let look = { fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '', dash: [], lineCap: 'butt', lineJoin: 'miter', textAlign: 'start', textBaseline: 'alphabetic', other: {} };
   const own = { calls, measureText: text => ({ width: String(text).length * 7 }), createRadialGradient: () => ({ addColorStop() {} }),
     save() { stack.push({ ...look, dash: [...look.dash] }); }, restore() { if (stack.length) look = stack.pop(); }, depth: () => stack.length,
     setLineDash(d) { look.dash = [...d]; }, getLineDash: () => [...look.dash] };
   return new Proxy({}, {
-    get: (_, k) => (Object.hasOwn(own, k) ? own[k] : Object.hasOwn(look, k) ? look[k] : typeof k === 'string' ? (...a) => { calls.push({ op: k, a, fill: look.fillStyle, stroke: look.strokeStyle, width: look.lineWidth, alpha: look.globalAlpha, font: look.font, dash: [...look.dash], cap: look.lineCap }); } : undefined),
-    set: (_, k, v) => { if (Object.hasOwn(look, k)) look[k] = v; return true; },
+    get: (_, k) => (Object.hasOwn(own, k) ? own[k] : Object.hasOwn(look, k) ? look[k] : strict && Object.hasOwn(look.other, k) ? look.other[k] : typeof k === 'string' ? (...a) => { calls.push({ op: k, a, fill: look.fillStyle, stroke: look.strokeStyle, width: look.lineWidth, alpha: look.globalAlpha, font: look.font, dash: [...look.dash], cap: look.lineCap, align: look.textAlign, baseline: look.textBaseline, other: look.other }); } : undefined),
+    set: (_, k, v) => { if (Object.hasOwn(look, k)) look[k] = v; else if (strict && typeof k === 'string') look.other = { ...look.other, [k]: v }; return true; },
   });
 }
 const texts = g => g.calls.filter(c => c.op === 'fillText').map(c => ({ text: c.a[0], x: fix(c.a[1]), y: fix(c.a[2]) }));
+/**
+ * Everything a picture inked, in the order it was inked: each fill and each stroke with the path it was made of (the
+ * path-making calls since the last `beginPath`, with their numbers), its colour and its opacity — a stroke with its
+ * width and its dashes too —, each text with where it is written, its colour, opacity, face and how it is aligned, each
+ * filled rectangle with its place, size, colour and opacity. And what is no ink but changes one: any other call the
+ * context was given (a transform, a clip, a rectangle cleared, a text stroked, …) is in the list as itself, with what
+ * it was handed; a fill or a stroke that was handed anything, and how many things a text was handed (a fourth is the
+ * width it is squeezed into), are said; and, of a context made `strict`, every other property that was set when a
+ * call was made (`other`). Two pictures with the same list are the same picture as far as this stand-in can tell —
+ * which is not as far as a canvas goes: it does not apply a transform or a clip, it lists them.
+ */
+const PATH_CALLS = new Set(['moveTo', 'lineTo', 'arc', 'ellipse', 'rect', 'roundRect', 'closePath', 'quadraticCurveTo', 'bezierCurveTo']);
+const num = v => (typeof v === 'number' ? fix(v) : v);
+function inks(g) {
+  const out = [];
+  let path = [];
+  for (const c of g.calls) {
+    const more = { ...(c.other && Object.keys(c.other).length ? { other: { ...c.other } } : {}) }, handed = c.a.length ? { with: c.a.map(num) } : {};
+    if (c.op === 'beginPath') path = [];
+    else if (PATH_CALLS.has(c.op)) path.push([c.op, ...c.a.map(num)]);
+    else if (c.op === 'fill') out.push({ op: 'fill', colour: c.fill, alpha: fix(c.alpha), path: [...path], ...handed, ...more });
+    else if (c.op === 'stroke') out.push({ op: 'stroke', colour: c.stroke, alpha: fix(c.alpha), width: fix(c.width), dash: c.dash.map(num), path: [...path], ...handed, ...more });
+    else if (c.op === 'fillText') out.push({ op: 'text', text: c.a[0], x: fix(c.a[1]), y: fix(c.a[2]), handed: c.a.length, colour: c.fill, alpha: fix(c.alpha), font: c.font, align: c.align, baseline: c.baseline, ...more });
+    else if (c.op === 'fillRect') out.push({ op: 'rect', x: fix(c.a[0]), y: fix(c.a[1]), w: fix(c.a[2]), h: fix(c.a[3]), colour: c.fill, alpha: fix(c.alpha), ...more });
+    else out.push({ op: 'call', name: c.op, ...handed, ...more });
+  }
+  return out;
+}
 /** Every stroke made, with the colour, the width in screen px at `zoom`, and whether the line was dashed. */
 const strokes = (g, zoom) => g.calls.filter(c => c.op === 'stroke').map(c => ({ colour: c.stroke, width: fix(c.width * zoom), dashed: c.dash.length > 0 }));
 /** The points of the path that call number `i` (a stroke or a fill) inked: every `moveTo` and `lineTo` since the last `beginPath` before it. */
@@ -204,6 +235,62 @@ test('what is written on a far flag can be read on it: for each of the six natio
     assert.deepEqual(strokes(g, zoom), [{ colour: GOLD, width: FLAG.rim, dashed: true }], `nation ${nation}`);
     assert.deepEqual(g.calls.filter(c => c.op === 'fillText').map(c => [c.a[0], c.fill]), [['⚔300', NATION_ON[nation]]], `nation ${nation}`);
   }
+  // Every kind of flag the rules make (living/farflags.mjs), for each nation and for no nation: what is written on it is
+  // in the "on" colour whoever it is of and however it stands — the viewer's own or another's, one host or more,
+  // standing or not yet, able to be ordered or not, at home or not, its troops said or not — and is written WHOLE, as
+  // its back, its rim and its bar are: only the body of one that does not stand yet is paler. (Until the independent
+  // check of this change the scenes above painted, of a nation whose "on" colour is not ivory, only a flag of two hosts
+  // and one that forms: seven rewrites that wrote the commonest flags in ivory again, or left the paleness on, passed
+  // every test. Its re-check found nine more that passed a table which read each kind of call by itself: the figures
+  // written before the back, no dark disc or no dark back, dashes of another length, the pip elsewhere, the figures not
+  // centred, a flag of three hosts or of a host at home in ivory. The table now holds the whole picture.)
+  const forms = (more = {}) => ({ id: '54', p: 2, q: 0, tile: 9, unit: 0, troops: 300, forming: true, fromBell: BELL + 1, ...more });
+  const arrived = (more = {}) => ({ host: '52', unit: 0, troops: 300, hexes: ROAD, departBell: BELL - 2, arriveBell: BELL, arrived: true, open: false, dest: AT(9), ...more });
+  const kinds = nation => [
+    ['another\'s host that stands', { standing: [stands('41', 9, { faction: nation, troops: 500 })] }, { text: '⚔500', body: 1, rim: null, bar: true }],
+    ['two hosts of another that stand', { standing: [stands('41', 9, { faction: nation, troops: 500 }), stands('42', 9, { faction: nation, troops: 700 })] }, { text: '⚔1.2k', dot: '2', body: 1, rim: null, bar: true }],
+    ['three hosts of another that stand', { standing: [stands('41', 9, { faction: nation, troops: 500 }), stands('42', 9, { faction: nation, troops: 700 }), stands('46', 9, { faction: nation, troops: 900 })] }, { text: '⚔2.1k', dot: '3', body: 1, rim: null, bar: true }],
+    ['another\'s host that forms', { standing: [stands('43', 9, { faction: nation, forming: true, troops: 900, stamina: null })] }, { text: '⚔900', body: 0.78, rim: [NATION_ON[nation] ?? IVORY, 1.2, true], bar: false }],
+    ['the viewer\'s own that stands and can be ordered', { standing: [mine('21', 9, { faction: nation, ready: true })] }, { text: '⚔600', body: 1, rim: [GOLD, FLAG.rim, false], pip: 1, bar: true }],
+    ['the viewer\'s own that stands and cannot be ordered', { standing: [mine('21', 9, { faction: nation })] }, { text: '⚔600', body: 1, rim: [GOLD, FLAG.rim, false], bar: true }],
+    ['the viewer\'s own at home, in its own village, spent', { standing: [mine('21', 9, { faction: nation, home: true, garrison: true, troops: 300, stamina: 20 })] }, { text: '⚔300', body: 1, rim: [GOLD, FLAG.rim, false], bar: true, st: 20, home: true }],
+    ['the viewer\'s own that forms', { hosts: [forms({ faction: nation })] }, { text: '⚔300', body: 0.78, rim: [GOLD, FLAG.rim, true], bar: false }],
+    ['the viewer\'s own that has arrived, its seal shut', { marches: [arrived({ faction: nation })] }, { text: '⚔300', body: 0.78, rim: [GOLD, FLAG.rim, true], bar: false }],
+    ['the viewer\'s own that has arrived, its troops not said', { marches: [arrived({ faction: nation, troops: 0 })] }, { text: '⚔?', body: 0.78, rim: [GOLD, FLAG.rim, true], bar: false }],
+  ];
+  let painted = 0;
+  for (const nation of [0, 1, 2, 3, 4, 5, null]) {
+    const on = NATION_ON[nation] ?? IVORY, body = FACTION_COLORS[nation] ?? '#8a8f86';
+    for (const [what, facts, want] of kinds(nation)) {
+      const g = recorder({ strict: true }), said = `nation ${nation}, ${what}`;
+      assert.equal(paintFarFlags(g, castOf({ ...base, ...facts }), { zoom, lod: 'province' }), 1, said);
+      // The whole picture of the one flag, ink by ink and in its order, worked out here from the flag's sizes (FLAG: held
+      // to the map's own flag in web-frontier-living-farflags.test.mjs) and from what this kind is: its dark back; its
+      // body; its rim where it has one; its figures, centred; where it is of more hosts than one, their number in a dark
+      // dot; the stamina's bar where a record says it; the pip of the tile view (map/hostmarks.mjs) at its near corner
+      // where it can be ordered. Nothing else, and nothing in another order.
+      const own = want.rim?.[0] === GOLD, n = want.dot ? Number(want.dot) : 1, stamina = want.bar ? want.st ?? (own ? 120 : 90) : null;
+      const k = 1 / zoom, c = placePoint(AT(9)), w = FLAG.w * k, h = FLAG.h * k, x = c.x - w / 2, y = c.y + (want.home ? FLAG.home : FLAG.drop) * k;
+      const face = { font: `700 ${FLAG.font * k}px system-ui, sans-serif`, align: 'center', baseline: 'middle', alpha: 1, handed: 3 };
+      const plate = [['roundRect', fix(x), fix(y), fix(w), fix(h), fix(5 * k)]];
+      const picture = [
+        { op: 'fill', colour: '#1a1d22', alpha: 1, path: [['roundRect', fix(x - FLAG.back * k), fix(y - FLAG.back * k), fix(w + 2 * FLAG.back * k), fix(h + FLAG.foot * k), fix(6 * k)]] },
+        { op: 'fill', colour: body, alpha: want.body, path: plate },
+        ...(want.rim ? [{ op: 'stroke', colour: want.rim[0], alpha: 1, width: fix(want.rim[1] * k), dash: want.rim[2] ? [fix(3 * k), fix(2 * k)] : [], path: plate }] : []),
+        { op: 'text', text: want.text, x: fix(x + w / 2 - (n > 1 ? 5 * k : 0)), y: fix(y + h / 2 + 0.5 * k), colour: on, ...face },
+        ...(n > 1 ? [{ op: 'fill', colour: '#1a1d22', alpha: 1, path: [['arc', fix(x + w - k), fix(y + k), fix(8 * k), 0, fix(Math.PI * 2)]] }, { op: 'text', text: want.dot, x: fix(x + w - k), y: fix(y + 1.5 * k), colour: IVORY, ...face }] : []),
+        ...(stamina !== null ? [{ op: 'rect', x: fix(x), y: fix(y + h + 1.5 * k), w: fix(w), h: fix(FLAG.bar * k), colour: 'rgba(255,255,255,.18)', alpha: 1 }, { op: 'rect', x: fix(x), y: fix(y + h + 1.5 * k), w: fix(w * stamina / 120), h: fix(FLAG.bar * k), colour: stamina < 40 ? '#e0533d' : stamina < 74 ? '#e0a83d' : '#5fbf6a', alpha: 1 }] : []),
+        ...(want.pip ? (() => { const p = recorder({ strict: true }); paintActPip(p, x - k, y - k, k); return inks(p); })() : []),
+      ];
+      // (the context is one that keeps every property set on it, and the list has every call it was given: a flag that
+      // is wiped off, moved, cut away, composed another way, shadowed, or whose figures are squeezed or stroked over is
+      // another list. Until the last look of the independent check those seven passed: the stand-in kept none of it)
+      assert.deepEqual(inks(g), picture, `${said}: the picture, ink by ink`);
+      assert.equal(g.depth(), 0, `${said}: every save is given back`);
+      painted++;
+    }
+  }
+  assert.equal(painted, 70, 'ten kinds of flag for six nations and for none');
 });
 
 test('two tiles that lie side by side are closer than a flag is wide: a flag that would lie on another hangs a row lower or higher, under its own tile\'s middle across — no flag lies on a flag, and the viewer\'s own keep their places first', () => {

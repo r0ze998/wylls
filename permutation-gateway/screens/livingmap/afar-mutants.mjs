@@ -125,6 +125,19 @@ const SEAL_BOX = "if (d.part === 'far:seal') disc(d, d.part, d.x, d.y - RADIUS *
 // mark of a block is gone its text is one no file has, and the rewrite is STALE)
 const between = (file, from, to) => { const src = readFileSync(path.join(ROOT, FRONTIER, file), 'utf8'), a = src.indexOf(from), b = a < 0 ? -1 : src.indexOf(to, a); return b < 0 ? `(a mark of this block is gone: ${from.trim().slice(0, 40)})` : src.slice(a, b); };
 const CARTS_AT = "  // ---- a caravan of the viewer's own:", LANDS_AT = "  // ---- the nations' borders:";
+// (the far flag's painter at the middle distance, line by line: its dark back, the paleness of a body that does not
+// stand yet, its face, its figures, the dark dot of a flag of more hosts than one — and the block from the back to the
+// figures, whole)
+const FLAG_BACK = "      g.beginPath(); g.roundRect?.(x - FLAG.back * k, y - FLAG.back * k, w + 2 * FLAG.back * k, h + FLAG.foot * k, 6 * k); g.fillStyle = '#1a1d22'; g.fill();\n";
+const FLAG_PALE = '      if (dashed) g.globalAlpha *= 0.78;\n';
+const FLAG_FACE = '      g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;\n';
+const FLAG_WRITE = '      g.fillText?.(text, x + w / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);\n';
+const FLAG_DOT = "if (f.n > 1) { g.fillStyle = '#1a1d22'; g.beginPath(); g.arc(x + w - 1 * k, y + 1 * k, 8 * k, 0, TAU); g.fill(); g.fillStyle = '#fffaf0';";
+const FLAG_BLOCK = between(AF, FLAG_BACK, '      // more than one host: their number in a small dot');
+// (…and how a flag's picture opens and ends: its `save` with how its figures are aligned, and its `restore` after the pip)
+const FLAG_OPEN = "      g.save();\n      g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK;
+const FLAG_END = '      if (f.own && f.ready && f.state === null) paintActPip(g, x - 1 * k, y - 1 * k, k);\n      g.restore();\n';
+const flagOpens = more => FLAG_OPEN.replace('      g.save();\n', `      g.save();\n      ${more}\n`);
 const SEAL_LINES = between(AF, '  const seals = [];\n', CARTS_AT), CART_LINES = between(AF, CARTS_AT, LANDS_AT), LAND_LINES = between(AF, LANDS_AT, '  return n;\n}\n');
 const LAID = between(IX, `      ${LAY}\n`, '    } finally {\n      g.restore();\n      disarmUpright(g);');
 // (the painter's lines from the one that takes the marks in the pass to the end of the march's own line)
@@ -883,6 +896,40 @@ const LIST = [
   ['A09', AF, 'the viewer\'s own host that does not stand yet has its dashed rim in the "on" colour, not in gold', 'g.strokeStyle = f.own ? gold : on;', 'g.strokeStyle = dashed ? on : gold;'],
   ['A10', AF, 'a far flag is written in the colour of its BODY (nothing can be read)', "const on = NATION_ON[f.faction] ?? '#fffaf0';", 'const on = colour;'],
   ['A11', AF, 'the far flag takes the nations\' DARK colours for what is written on it (another table of the palette)', "import { NATION_ON } from '../palette.mjs';", "import { NATION_DARK as NATION_ON } from '../palette.mjs';"],
+  // (the independent check of that change, the same evening: seven of its fourteen rewrites passed every test — the
+  // scenes painted, of a nation whose "on" colour is not ivory, only a flag of two hosts and one that forms. They are
+  // here, by its own numbers; the test now paints eight kinds of flag for each nation and for none)
+  ['A12', AF, 'the viewer\'s own flag that stands is written in ivory, as it was (its FL03)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = f.own && !dashed ? '#fffaf0' : on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;"],
+  ['A13', AF, 'the flag of another nation\'s single host that stands is written in ivory, as it was (its FL08)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = !f.own && !dashed && f.n === 1 ? '#fffaf0' : on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;"],
+  ['A14', AF, 'a flag whose troops are not said (the question mark) is written in ivory (its FL09)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = !(f.troops > 0) ? '#fffaf0' : on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;"],
+  ['A15', AF, 'the viewer\'s own flag that can be ordered is written in ivory (its FL11)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = f.own && f.ready ? '#fffaf0' : on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;"],
+  ['A16', AF, 'the paleness of a body that does not stand yet stays on: its rim and its figures are pale too (its FL05)', '      if (dashed) g.globalAlpha /= 0.78;\n', ''],
+  ['A17', AF, 'after the face is set, another nation\'s single standing host is written in ivory all the same (its FL13: the lines the key-free test holds as text stay as they are)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`; if (!f.own && !dashed && f.n === 1) g.fillStyle = '#fffaf0';"],
+  ['A18', AF, 'after the face is set, the viewer\'s own standing host is written in ivory all the same (its FL14)', 'g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`;', "g.fillStyle = on; g.font = `700 ${FLAG.font * k}px system-ui, sans-serif`; if (f.own && !dashed) g.fillStyle = '#fffaf0';"],
+  // (the re-check of that mending: of eighteen fresh rewrites of the flag's painter nine passed a table that read each
+  // kind of call by itself — these, by its own numbers. They are of what this painter did before the colour was
+  // changed: the order of painting, the dark back and disc, the dashes, the pip's place, how the figures are aligned.
+  // The test now holds the whole picture of a flag, ink by ink. Its W06 is among the rewrites that are not held, below)
+  ['A19', AF, 'the figures are written FIRST, and the back and the body are painted over them: nothing can be read on any flag (its W01)', FLAG_BLOCK, FLAG_FACE + FLAG_WRITE + FLAG_BLOCK.slice(0, Math.max(0, FLAG_BLOCK.length - (FLAG_FACE + FLAG_WRITE).length))],
+  ['A20', AF, 'no dark disc under the number of a flag\'s hosts: the ivory number lies on the body (its W02)', FLAG_DOT, FLAG_DOT.replace('TAU); g.fill();', 'TAU);')],
+  ['A21', AF, 'the paleness begins before the back: the dark back of a flag that does not stand yet is pale too (its W03)', FLAG_BACK + '      // (one that is not standing yet — forming, or arrived and not decided — is paler under its dashed rim)\n' + FLAG_PALE, FLAG_PALE + FLAG_BACK],
+  ['A22', AF, 'the rim\'s dashes are so far apart that there is all but no rim (its W04)', 'if (dashed) g.setLineDash?.([3 * k, 2 * k]);', 'if (dashed) g.setLineDash?.([0.01 * k, 400 * k]);'],
+  ['A23', AF, 'the pip lies in the middle of the flag, on its figures (its W05)', 'paintActPip(g, x - 1 * k, y - 1 * k, k);', 'paintActPip(g, x + w / 2, y + h / 2, k);'],
+  ['A24', AF, 'the figures are written from the flag\'s middle to the right, not centred: they run out over its edge (its W07)', "      g.save();\n      g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK, "      g.save();\n      g.textAlign = 'left'; g.textBaseline = 'middle'; g.setLineDash?.([]);\n" + FLAG_BACK],
+  ['A25', AF, 'another nation\'s flag has no dark back: the back is painted for the viewer\'s own alone (its W11)', FLAG_BACK, FLAG_BACK.replace("g.fillStyle = '#1a1d22'; g.fill();", "g.fillStyle = '#1a1d22'; if (f.own) g.fill();")],
+  ['A26', AF, 'the figures of a flag of three hosts and more are ivory (its W17)', FLAG_FACE, FLAG_FACE.replace('g.fillStyle = on;', "g.fillStyle = f.n > 2 ? '#fffaf0' : on;")],
+  ['A27', AF, 'the figures of a flag at the viewer\'s own village — a host at home — are ivory (its W18)', FLAG_FACE, FLAG_FACE.replace('g.fillStyle = on;', "g.fillStyle = f.home ? '#fffaf0' : on;")],
+  // (its last look, at the whole-picture table: of thirteen fresh rewrites seven passed — each does something a canvas
+  // does that the test's stand-in of one did not keep. The stand-in now keeps every property set on it and lists every
+  // call it is given; these seven, by the look's own numbers. This was the third mending of the flag's tests, the
+  // rule's last: the check has not seen it)
+  ['A29', AF, 'the flag is wiped off again after it is painted: clearRect over its whole box (its X01)', FLAG_END, FLAG_END.replace('      g.restore();\n', '      g.clearRect?.(x - 2 * k, y - 2 * k, w + 4 * k, h + 9 * k);\n      g.restore();\n')],
+  ['A30', AF, 'the figures are squeezed into three px: a greatest width handed to fillText (its X02)', FLAG_WRITE, FLAG_WRITE.replace('y + h / 2 + 0.5 * k);', 'y + h / 2 + 0.5 * k, 3 * k);')],
+  ['A31', AF, 'the whole flag is painted thirty px lower than its place: a translate inside its save (its X03)', FLAG_OPEN, flagOpens('g.translate?.(0, 30 * k);')],
+  ['A32', AF, 'the flag rubs out what lies under it instead of being painted: destination-out (its X04)', FLAG_OPEN, flagOpens("g.globalCompositeOperation = 'destination-out';")],
+  ['A33', AF, 'the flag is cut away whole: a clip to nothing inside its save (its X05)', FLAG_OPEN, flagOpens('g.beginPath(); g.rect?.(0, 0, 0, 0); g.clip?.();')],
+  ['A34', AF, 'the figures are written over with a thick dark outline, strokeText: they cannot be read (its X06)', FLAG_FACE + FLAG_WRITE, FLAG_FACE + FLAG_WRITE + "      g.strokeStyle = '#1a1d22'; g.lineWidth = 3 * k; g.strokeText?.(text, x + w / 2 - (f.n > 1 ? 5 * k : 0), y + h / 2 + 0.5 * k);\n"],
+  ['A35', AF, 'everything of the flag casts a wide dark shadow (its X07)', FLAG_OPEN, flagOpens("g.shadowColor = '#000'; g.shadowBlur = 14 * k;")],
   ['O53', IX, 'while a trace waits, the picture\'s turn is the clock\'s as it is painted, not its cast\'s: a picture made of a young cast of the turn before, painted just after the turn\'s change, asks for no other — the trace that waits is not shown then (its N7)', TRACES_OF, "traceBell = drawn.some(d => d.part === 'far:trace') ? castBell : fought.ahead() > 0 ? turnNow(fs)?.bell ?? null : null;"],
 ];
 /**
@@ -902,6 +949,8 @@ const NOT_HELD_LIST = [
     'nothing differs: tile 30 is the middle tile of a Province, and its middle is the Province\'s — the two points are the same to the last digit (measured over 81 Provinces: 0 px apart)'],
   ['O33', AF, 'a plate that the pass says may stand is laid though the picture cannot place the point it belongs to (the re-check\'s X33)', '    if (!a) return null;\n', '    if (!a) return move;\n',
     'nothing differs: every caller has asked the picture for that very point before it asks for room — a departure\'s badge and a cart must be in the picture, a land\'s Province is one the picture has placed —, so a point the picture cannot place never comes this far; the line guards a caller that would not ask first'],
+  ['A28', AF, 'the pip is given to a flag of the viewer\'s own that does not stand yet, too (the re-check\'s W06, of the far flag\'s colour)', 'if (f.own && f.ready && f.state === null) paintActPip(', 'if (f.own && f.ready) paintActPip(',
+    'nothing differs for any cast the page makes: only a host that stands is said to be able to be ordered — living/actors.mjs gives `ready` to an actor of the kind "host" alone, and makes the viewer\'s own host of that kind never "forming"; one that forms, or has arrived and waits, is an actor of another kind, which carries no `ready` —, so a flag that does not stand yet is never ready; the condition guards a cast written by hand'],
 ];
 /** Rewrites that are no verdict on the tests (`--self`): each must be called NO VERDICT. */
 const NO_VERDICT_LIST = [
