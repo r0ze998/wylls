@@ -248,8 +248,9 @@ mod with_feature {
             put(&base, &hx(&ha), &array).await,
             (422, json!({"error": "NotJson"}))
         );
-        // oversize (checked before anything else)
-        let big = vec![b' '; MANIFEST_MAX + 1];
+        // oversize (checked before anything else); the limit is the page's too (herald.mjs MANIFEST_MAX)
+        assert_eq!(MANIFEST_MAX, 16 * 1024);
+        let big = vec![b' '; 16 * 1024 + 1];
         assert_eq!(
             put(&base, &hx(&sha(&big)), &big).await,
             (413, json!({"error": "ManifestTooLarge"}))
@@ -310,6 +311,17 @@ mod with_feature {
             feed(&base, 3, &p1.encode()).await.1,
             json!({"folded": "duplicate"})
         );
+        // an existing entry: a publish that skips a sequence
+        assert_eq!(
+            feed(
+                &base,
+                4,
+                &published("river-supply", (3, 0, 0), [5; 32], 3).encode()
+            )
+            .await
+            .1["reason"],
+            "SeqGap"
+        );
         // same sequence, other bytes
         assert_eq!(
             feed(
@@ -366,7 +378,7 @@ mod with_feature {
             (json!("river-supply"), json!("listed"), json!(3))
         );
         assert_eq!(e["versions"].as_array().unwrap().len(), 2);
-        assert_eq!(ix["refused"], 5);
+        assert_eq!(ix["refused"], 6);
         assert_eq!(ix["bad"], 1);
         assert_eq!(ix["schema"], "frontier-herald-creation-v1");
     }
