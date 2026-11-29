@@ -43,6 +43,7 @@ import { planRoute, arrivalWindow } from '../fmarch.mjs';
 import { MAX_PATH_STEPS } from '../seal.mjs';
 import { MAX_ROUTE_PROVINCES } from '../fkeepreach.mjs';
 import { palisadeHexesOf } from '../s1walk.mjs';
+import { closedPlaceOf, closedRevOf } from '../map/world.mjs';
 import { routeArrival } from './march.mjs';
 import { viewTile } from '../map/fog.mjs';
 import { dueText } from './shell.mjs';
@@ -403,12 +404,12 @@ export function campReach(FS, r, camp) {
   const rings = FS.record?.rings ?? [];
   let blocked = [];
   try { blocked = palisadeHexesOf(FS); } catch { blocked = []; }
-  const key = `${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${blocked.map(h => `${h.q},${h.r}`).join(';')}`;
+  const key = `${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${blocked.map(h => `${h.q},${h.r}`).join(';')}|${closedRevOf(FS)}`;
   let x = reachMemo.map.get(key);
   if (x === undefined) {
     try {
       x = planRoute(FS.kernel, { from: { p: r.p, q: r.q, tile: r.tile }, to: { p: camp.p, q: camp.q, tile: camp.tile }, unit: r.unit,
-        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked });
+        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked, closed: closedPlaceOf(FS) });
     } catch { x = { ok: false, code: 'Error' }; }
     reachMemo.map.set(key, x);
     if (reachMemo.map.size > REACH_MEMO_LIMIT) reachMemo.map.delete(reachMemo.map.keys().next().value);
@@ -433,14 +434,14 @@ let campRouteMemo = null;
 export function campWay(FS, r, camp) {
   if (!FS?.kernel || !r || !camp || !Number.isInteger(r.tile)) return null;
   const rings = FS.record?.rings ?? [];
-  const key = `${r.id}|${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${FS.nowBell ?? ''}`;
+  const key = `${r.id}|${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${FS.nowBell ?? ''}|${closedRevOf(FS)}`;
   if (campRouteMemo?.key !== key) {
     let route = null;
     try {
       let blocked = [];
       try { blocked = palisadeHexesOf(FS); } catch { blocked = []; }
       const x = planRoute(FS.kernel, { from: { p: r.p, q: r.q, tile: r.tile }, to: { p: camp.p, q: camp.q, tile: camp.tile }, unit: r.unit,
-        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked });
+        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked, closed: closedPlaceOf(FS) });
       route = x?.ok ? x.route : null;
     } catch { route = null; }
     campRouteMemo = { key, route };

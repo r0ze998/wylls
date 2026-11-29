@@ -342,8 +342,15 @@ export function renderReach(FS) {
   //  that a host can go and defend it (fkeepreach.mjs defendableKeeps, `defend: true`; the host's forts card says
   //  「守りに向かう」). Here it stood under "keeps of other nations", named by its own nation, with nothing saying
   //  it is to be defended. It has its own list and its own words now; the list of other nations' keeps is theirs alone)
+  // (fix-loop34, loop-play34 BREAK-3: 「守りに向かう」 looked like a button and was plain text. It is the button now: with the
+  //  host the row was measured from, the same order the host's forts card opens (cq-march: the reinforce order to the keep's
+  //  tile, stance hold); measured from the village (no host can depart yet), the keep itself, whose card offers
+  //  「守りに送る軍勢を選ぶ」)
+  const defendBtn = x => (x.origin?.host
+    ? html`<button type="button" class="btn small primary kr-defend-go" data-act="cq-march" data-host="${x.origin.host}" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile}" aria-label="${L`守りに向かう`}: ${L`州 ${x.p},${x.q}`}">${icon('shield')}${L`守りに向かう`}</button>`
+    : html`<button type="button" class="btn small primary kr-defend-go" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`守りに向かう`}: ${L`州 ${x.p},${x.q}`}">${icon('shield')}${L`守りに向かう`}</button>`);
   const defendRow = x => html`<li class="kr-row kr-row-defend kh-n${x.holder}" data-keep-defend="${x.p},${x.q}">${crest(x.holder, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${L`あなたの国が保持`}${Number.isFinite(x.troops) ? html` · ${L`守備兵 ${fmtNum(x.troops)}`}` : ''} · ${keepRouteLine(x.route, FS)}${x.origin?.host ? html` <span class="muted">${UNITS[UNIT_ORDER[x.origin.unit]]} ${fmtNum(x.origin.troops)}</span>` : ''}
-      <span class="kr-defend">${icon('shield')}<strong>${L`守りに向かう`}</strong> · ${L`マスに残れば占拠を止めます`}</span></span>
+      <span class="kr-defend">${defendBtn(x)} ${L`マスに残れば占拠を止めます`}</span></span>
     <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`そこへ移動`}: ${L`州 ${x.p},${x.q}`}">${L`そこへ移動`}</button></li>`;
   const defends = r?.ok ? r.rows.filter(x => x.defend === true) : [], rest = r?.ok ? r.rows.filter(x => x.defend !== true) : [];
   // (fix-loop8, LP7-6: a keep the viewer's own host is on is said apart — held, not to be reached)
