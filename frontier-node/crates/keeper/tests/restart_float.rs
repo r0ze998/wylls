@@ -37,9 +37,9 @@ fn keeper(w: &World, j: &std::path::Path) -> K {
     let mut cfg = keeper_config(w);
     cfg.roles = vec!["beacon".into(), "archive".into()];
     // A burst of 2,400 seeds takes more than the default 2 slots to land;
-    // the keeper then switches nonces, both caches land, and it closes only
-    // the one it read first, restart or not (D-fix-keeper-float-scan-2, not
-    // this test's subject). One cache per anchor here.
+    // the keeper then switches nonces and both caches land
+    // (D-fix-keeper-float-scan-2: `dup_seed_caches.rs`, fixed by fix-fkfs2).
+    // One cache per anchor here.
     cfg.nonce_switch_slots = 1_000;
     Keeper::new(
         cfg,
