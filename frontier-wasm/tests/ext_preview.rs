@@ -321,9 +321,9 @@ fn invalid_bodies_are_shown_as_invalid_with_their_reason() {
 #[test]
 fn every_error_has_a_distinct_code_and_both_texts() {
     let mut codes: Vec<u8> = ERRORS.iter().map(|e| error_code(*e)).collect();
-    assert_eq!(codes, (1..=20).collect::<Vec<u8>>());
+    assert_eq!(codes, (1..=21).collect::<Vec<u8>>());
     codes.dedup();
-    assert_eq!(codes.len(), 20);
+    assert_eq!(codes.len(), 21);
     for e in ERRORS {
         let (en, ja) = error_text(e);
         assert!(
@@ -695,7 +695,13 @@ fn check_parity(a: &DryRunArgs, got: &DryRun) {
             assert_eq!(got.holding_delta, [0; RESOURCES]);
             assert_eq!(got.escrow_delta, [0; RESOURCES]);
             assert_eq!(got.locked, [0; RESOURCES]);
-            assert_eq!(got.stock_after, a.holding.stock_at(a.now_ts));
+            // A broken holding is never settled (verify-pr363 F4).
+            let before = if a.holding.check_consistent().is_ok() {
+                a.holding.stock_at(a.now_ts)
+            } else {
+                core::array::from_fn(|r| a.holding.stores[r].value)
+            };
+            assert_eq!(got.stock_after, before);
             assert!(got.en[0].starts_with("This action would be refused: "));
         }
     }
@@ -709,7 +715,7 @@ struct Tally {
     valid: usize,
     calls: usize,
     ok: usize,
-    refused: [usize; 21],
+    refused: [usize; ERRORS.len() + 1],
 }
 
 /// Random bodies, then up to 8 calls each from the state the previous call
@@ -721,7 +727,7 @@ fn parity_run(seed: u64, n: usize, mut vectors: Option<&mut Vec<(String, Vec<u8>
         valid: 0,
         calls: 0,
         ok: 0,
-        refused: [0; 21],
+        refused: [0; ERRORS.len() + 1],
     };
     for _ in 0..n {
         let body = random_body(&mut r);
@@ -1051,4 +1057,152 @@ fn a_lock_of_the_escrow_amount_is_not_called_all_of_it() {
     assert!(r.ok);
     assert_eq!(r.escrow[w as usize], 6_000);
     assert_eq!(r.holding_delta[w as usize], -3_000);
+}
+
+// ------------------------------------------------ broken holdings (F4)
+
+/// verify-pr363 F4's repro (evidence/verify-pr363/hang-dryrun-args.bin):
+/// its holding rebuilt by value (i64::MAX arms production and upkeep,
+/// negative stores), and its time.
+fn f4_holding() -> (Holding, i64) {
+    let t0 = 1_900_012_194;
+    let mut h = Holding::found(t0, 0, 1);
+    h.last_owner_action = 2_520;
+    h.production = [-2760, 0, 1782, 1, 1, -1700, i64::MAX, 907];
+    h.upkeep = [-930, -2, 89479, 73337, -1, -2, -1092, i64::MAX];
+    let st = [
+        (-137, 0, 0),
+        (-2406, 0, 0),
+        (0, -88588, 528),
+        (6832, -73337, 372),
+        (90899, 0, 0),
+        (-1879, 0, 0),
+        (560522, 500000, 2400),
+        (0, -99999999547, 1932),
+    ];
+    for (s, (v, r, f)) in h.stores.iter_mut().zip(st) {
+        s.value = v;
+        s.rate = r;
+        s.frac = f;
+    }
+    (h, 1_900_013_897)
+}
+
+/// The dry run, on another thread: `None` when it has not answered in 5 s
+/// (the old settle loop never did).
+fn dry_call_within_5s(a: DryRunArgs) -> Option<DryRun> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(dry_call(&a));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).ok()
+}
+
+fn lock_wood_body() -> Body {
+    let w = Resource::Wood as u8;
+    Body {
+        fields: vec![],
+        max_instances: 4,
+        pay_cap: cap(Resource::Wood, 50_000),
+        entries: vec![Entry {
+            id: 0,
+            args: vec![],
+            ops: vec![Op::Lock(w, Operand::Const(1_000))],
+        }],
+    }
+}
+
+#[test]
+fn a_broken_holding_is_refused_promptly_and_never_settled() {
+    let (h, now) = f4_holding();
+    assert!(h.check_consistent().is_err());
+    let raw: [i64; RESOURCES] = core::array::from_fn(|r| h.stores[r].value);
+    let a = dry(
+        &lock_wood_body().encode(),
+        0,
+        vec![],
+        now,
+        3,
+        vec![],
+        [0; RESOURCES],
+        h,
+    );
+    let r = dry_call_within_5s(a.clone()).expect("the dry run answers");
+    assert!(!r.ok);
+    assert_eq!(r.error, error_code(EffectError::BadHolding));
+    assert_eq!(r.error, 21);
+    assert_eq!((r.seq, &r.fields, r.escrow), (3, &vec![], [0; RESOURCES]));
+    assert_eq!(r.holding_delta, [0; RESOURCES]);
+    assert_eq!(r.locked, [0; RESOURCES]);
+    assert_eq!(r.stock_after, raw, "shown as given, not settled");
+    assert_eq!(
+        r.en,
+        vec!["This action would be refused: The holding is broken: the game could not have made it. Nothing would change.".to_string()]
+    );
+    assert_eq!(
+        r.ja,
+        vec!["この動作は拒否されます：拠点の状態が壊れています：ゲームではありえない状態です。何も変わりません。".to_string()]
+    );
+    check_parity(&a, &r);
+}
+
+/// The smallest shape the old loop spun on: one milli of arms production,
+/// dormant, Ore upkeep. Refused as `BadHolding`, stores shown as given.
+#[test]
+fn one_milli_of_dormant_arms_is_refused_promptly() {
+    let mut h = Holding::found(T0, 0, 1);
+    h.credit(T0, Resource::Ore, 10_000).unwrap();
+    h.production[Resource::Horses as usize] = 1;
+    h.upkeep[Resource::Ore as usize] = 5_000;
+    let now = T0 + 400 * 86_400;
+    let raw: [i64; RESOURCES] = core::array::from_fn(|r| h.stores[r].value);
+    let a = dry(
+        &lock_wood_body().encode(),
+        0,
+        vec![],
+        now,
+        0,
+        vec![],
+        [0; RESOURCES],
+        h,
+    );
+    let r = dry_call_within_5s(a.clone()).expect("the dry run answers");
+    assert_eq!(r.error, error_code(EffectError::BadHolding));
+    assert_eq!(r.stock_after, raw);
+    check_parity(&a, &r);
+}
+
+/// The kernel's order of checks decides: a body that does not decode is
+/// refused for that, broken holding or not; and still nothing is settled.
+#[test]
+fn a_broken_holding_keeps_the_kernel_order_of_refusals() {
+    let (h, now) = f4_holding();
+    let a = dry(
+        &[0xFF; 3],
+        0,
+        vec![],
+        now,
+        0,
+        vec![],
+        [0; RESOURCES],
+        h.clone(),
+    );
+    let r = dry_call_within_5s(a.clone()).expect("the dry run answers");
+    assert_ne!(r.error, error_code(EffectError::BadHolding));
+    assert_ne!(r.error, 0);
+    check_parity(&a, &r);
+    // and an unknown entry is refused before the holding is looked at
+    let a = dry(
+        &lock_wood_body().encode(),
+        9,
+        vec![],
+        now,
+        0,
+        vec![],
+        [0; RESOURCES],
+        h,
+    );
+    let r = dry_call_within_5s(a.clone()).expect("the dry run answers");
+    assert_ne!(r.error, error_code(EffectError::BadHolding));
+    check_parity(&a, &r);
 }
