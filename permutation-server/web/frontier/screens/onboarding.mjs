@@ -55,7 +55,9 @@ const DO = {
     if (st === 'failed') return L`村の申し込みができませんでした。次のターンに自動でやり直します（「様子を見る」からすぐやり直せます）。`;
     return L`空いた場所に、村の申し込みを自動で出しています。`;
   },
-  build: () => L`「村」で農場と伐採場を建てます。`,
+  // (fix-loop36, loop-play36 nit-1: the step is done by the first building — onboarding.mjs hasBuilt —; it said 「農場と伐採場」
+  //  and was ticked after a Farm alone)
+  build: () => L`「村」で最初の建物（農場か伐採場）を建てます。`,
   train: () => L`食料・鉱石・金の配分を見ながら、最初の兵を訓練しましょう。`,
   muster: () => L`控えの兵を一つの軍勢にまとめます。編成が反映されると、地図上で動かせます。`,
   // (walletless demo, demo-claim-1: a `landClaim` world takes no land on arrival — tiles are claimed with ore)

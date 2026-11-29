@@ -37,10 +37,22 @@ export function loopbackHerald(text) {
   }
   return u;
 }
+/**
+ * Whether a proxied request may pass: reads always; a write (PUT/POST) only without an
+ * Origin (not a page) or from this server's own page origin. A foreign page's text/plain
+ * POST needs no CORS preflight, so without this any site the player opens could feed the
+ * local herald through this proxy (verify-pr364; the herald checks Origin too).
+ */
+export function proxyAllowed(method, origin, port) {
+  if (method === "GET" || method === "HEAD") return true;
+  if (origin == null) return true;
+  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
+}
 const herald = loopbackHerald(heraldArg);
 const BODY_MAX = 64 * 1024;
 
 function proxy(req, res) {
+  if (!proxyAllowed(req.method, req.headers.origin, port)) { res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "OriginNotAllowed" })); return; }
   const chunks = [];
   let size = 0;
   req.on("data", (c) => { size += c.length; if (size <= BODY_MAX) chunks.push(c); });

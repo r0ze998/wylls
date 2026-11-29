@@ -528,14 +528,17 @@ export function musterScope(FS, h) {
 }
 
 /**
- * What the Muster form shows: this scope's draft as the player left it, else the first kind in reserve and 100.
- * Never changed to fit the reserve: `missing` (the kind is not in reserve) and `short` (only that many are) say so.
+ * What the Muster form shows: this scope's draft as the player left it, else the first kind in reserve and all of it
+ * (100–30,000). A draft is never changed to fit the reserve: `missing` (the kind is not in reserve) and `short` (only that many are) say so.
  */
 export function musterShown(FS, h, reserve) {
   const key = musterScope(FS, h), d = key !== null && FS?.musterDraft?.key === key ? FS.musterDraft : null;
   const unit = d && Number.isInteger(d.unit) ? d.unit : d ? null : (reserve[0]?.unit ?? 0);
-  const troops = d && Number.isFinite(d.troops) ? d.troops : 100;
   const have = unit === null ? null : reserve.find(r => r.unit === unit) ?? null;
+  // (fix-loop36, loop-play36 nit-2: with no draft, the whole reserve of the kind — up to a host's 30,000, never under 100 —,
+  //  as the hand bar's Form card (hud/hand.mjs musterDraft) and the guide's: it was 100, and "Form" right after "Train
+  //  500" made a host of 100 — twice in one game)
+  const troops = d && Number.isFinite(d.troops) ? d.troops : have ? Math.max(100, Math.min(30_000, Number(have.troops) || 0)) : 100;
   return { key, unit, troops, kept: d !== null, missing: reserve.length > 0 && have === null, short: have && troops > have.troops ? have.troops : null };
 }
 

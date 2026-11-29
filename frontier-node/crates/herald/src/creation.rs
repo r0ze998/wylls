@@ -32,6 +32,11 @@
 //! `localnet` or `fixture` (else `403 LocalFeedOff`): the stand-in chain of
 //! ⑥'s page has no program to log its records (Q-6S3-2).
 //!
+//! **Writes from a browser** (both `PUT` and `POST`) must carry no `Origin`
+//! or an allowed one (`403 OriginNotAllowed`), as the nation chat's POSTs:
+//! `/h/*` answers allow any origin to read, and a `text/plain` POST needs no
+//! CORS preflight.
+//!
 //! **Answer** `GET /h/creation` (`frontier-herald-creation-v1`; hashes and
 //! keys lowercase hex, slots decimal strings):
 //!
@@ -49,7 +54,7 @@ use std::collections::BTreeMap;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -384,6 +389,18 @@ fn parse_hash(s: &str) -> Option<[u8; 32]> {
     hex::decode(s).ok()?.try_into().ok()
 }
 
+/// A write (`PUT` manifest, `POST` local-record) from a browser must come from an allowed
+/// origin, as the nation chat's POSTs (`chat.rs`): `/h/*` answers carry
+/// `Access-Control-Allow-Origin: *` and a `text/plain` POST needs no preflight, so without
+/// this any page the player opens could feed the local herald. A client without `Origin`
+/// (proto/serve.mjs's proxy, curl, tests) is not a page. (verify-pr364)
+fn origin_ok(app: &Shared, h: &HeaderMap) -> bool {
+    match h.get(header::ORIGIN) {
+        None => true,
+        Some(o) => o.to_str().is_ok_and(|o| app.hosts.allows_origin(o)),
+    }
+}
+
 fn with<R>(app: &Shared, f: impl FnOnce(&mut Creation) -> R) -> R {
     let mut g = app.fold.write().unwrap_or_else(|e| e.into_inner());
     f(&mut g.cq.creation)
@@ -424,8 +441,12 @@ async fn get_manifest(State(app): State<Shared>, Path(hash): Path<String>) -> Re
 async fn put_manifest(
     State(app): State<Shared>,
     Path(hash): Path<String>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    if !origin_ok(&app, &headers) {
+        return answer(StatusCode::FORBIDDEN, "OriginNotAllowed");
+    }
     let Some(h) = parse_hash(&hash) else {
         return answer(StatusCode::BAD_REQUEST, "BadHash");
     };
@@ -450,9 +471,12 @@ fn local_cluster(app: &Shared) -> bool {
     c.eq_ignore_ascii_case("localnet") || c.eq_ignore_ascii_case("fixture")
 }
 
-async fn local_record(State(app): State<Shared>, body: Bytes) -> Response {
+async fn local_record(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
     if !local_cluster(&app) {
         return answer(StatusCode::FORBIDDEN, "LocalFeedOff");
+    }
+    if !origin_ok(&app, &headers) {
+        return answer(StatusCode::FORBIDDEN, "OriginNotAllowed");
     }
     let Ok(v) = serde_json::from_slice::<Value>(&body) else {
         return answer(StatusCode::BAD_REQUEST, "NotJson");

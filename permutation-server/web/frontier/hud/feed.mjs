@@ -127,6 +127,23 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
     if (Number(r.engagements ?? 1) === 0 && r.fates && typeof r.fates === 'object' && Object.values(r.fates).every(v => Number(v) === 0)) still.add(k);
     if (own.has(`${Number(r.p)},${Number(r.q)}`)) clashes.add(k);
   }
+  // (fix-loop36, loop-play36 nit-4) Whose hosts arrived where nobody fought, and which hosts stand in the viewer's
+  // provinces now. "A host arrived in Province 2,-2. Nobody fought" came turn after turn and never said whose: the
+  // province's own entries say it — an arrival stands from the turn after its clash (`fromBell` = bell + 1) — and a host
+  // that already stood in the province at the last look is not news when it moves to another of its tiles
+  const arrivers = new Map(), present = new Set();
+  for (const key of own) {
+    const entries = FS.provinces?.get?.(key)?.province?.entries;
+    if (!Array.isArray(entries)) continue;
+    for (const e of entries) if (e && Number(e.state) > 0 && e.id !== undefined && e.id !== null) present.add(`${key},${String(e.id)}`);
+  }
+  for (const k of clashes) {
+    if (fights.get(k) !== 0) continue;
+    const [p, q, b] = k.split(',').map(Number), entries = FS.provinces?.get?.(`${p},${q}`)?.province?.entries;
+    if (!Array.isArray(entries)) continue;
+    arrivers.set(k, entries.filter(e => e && Number(e.state) > 0 && Number(e.fromBell) === b + 1 && Number.isInteger(Number(e.faction)))
+      .map(e => ({ id: String(e.id), faction: Number(e.faction) })));
+  }
   // (the results of the viewer's own explorations, from the log's EXPLORE_RESULT records: "host:turn" → Works earned)
   const explored = new Map();
   for (const x of FS.chronicle ?? []) {
@@ -156,7 +173,7 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   // null until the season's days are read, as `keeps`
   const mine = new Map((FS.holdings ?? []).map(h => [`${h.p},${h.q},${h.site}`, h]));
   const returns = Array.isArray(FS.conquest?.events) ? new Map((FS.conquest.returns ?? []).filter(e => mine.has(`${e.p},${e.q},${e.site}`)).map(e => [String(e.seq), e])) : null;
-  return { bell: FS.nowBell ?? null, now, keeps, returns, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, still, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
+  return { bell: FS.nowBell ?? null, now, keeps, returns, territory, territoryKnown, territorySeen, marches, builds, pendingBuilds, holdings, clashes, fights, still, arrivers, present, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
 }
 
 /** How many of the viewer's own resolved marches the page keeps (`ownClashes`). */
@@ -251,7 +268,15 @@ function diffFeedNow(prev, next) {
     // with neighbours it would be raised every turn)
     if (next.still?.has(c)) continue;   // (LP14-7: nobody arrived and nobody fought — a host only stood there: not news)
     if (next.fights?.get(c) === 0) {
-      if (!out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) out.push({ id: `cl:${c}`, kind: 'march', bell, p, q, quiet: true, text: L`${noticeProvince(p, q)}に軍勢が着きました。戦いはありませんでした（ターン ${fmtNum(b)}）` });
+      if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;
+      // (fix-loop36, loop-play36 nit-4: said with whose hosts they were, and only for a host that was not standing in the
+      //  province at the last look; with no entries read — or no arrival found in them — as before)
+      const who = next.arrivers?.get(c) ?? [], fresh = who.filter(a => !prev.present?.has(`${p},${q},${a.id}`));
+      if (who.length && !fresh.length) continue;
+      const nations = [...new Set(fresh.map(a => a.faction))].map(f => factionName(f));
+      out.push({ id: `cl:${c}`, kind: 'march', bell, p, q, quiet: true, text: nations.length
+        ? L`${noticeProvince(p, q)}に${nations.join(L`・`)}の軍勢が着きました。戦いはありませんでした（ターン ${fmtNum(b)}）`
+        : L`${noticeProvince(p, q)}に軍勢が着きました。戦いはありませんでした（ターン ${fmtNum(b)}）` });
       continue;
     }
     out.push({ id: `cl:${c}`, kind: 'battle', bell, p, q, battle: { p, q, bell: b }, text: L`${noticeProvince(p, q)}で戦いがありました（ターン ${fmtNum(b)}）` });
