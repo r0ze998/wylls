@@ -27,11 +27,10 @@
 //! both, and VG must FAIL at tx#1285. Under M1 VG accepted it (only VX
 //! caught it later).
 //!
-//! #326 is not merged when this file lands (owner question Q-WF2-1). Before
-//! it, VG has two candidates and no per-slot sets; the M1 test then says
-//! SKIPPED and returns. It runs as soon as `CLOCK_LAG_MAX` is in
-//! `src/genesis.rs` (the marker survives M1, so M1 still FAILs it). The
-//! fixture-shape test runs always.
+//! #326 is merged (9f0d0f749). test-gaps-14: the M1 test no longer has a
+//! SKIPPED path (it printed SKIPPED and passed, so a tree that lost
+//! `CLOCK_LAG_MAX` would have passed silently): it asserts the marker is
+//! there (the marker survives M1, so M1 still FAILs it).
 //!
 //! Key-free: recorded transactions, the committed `.so`, no RPC, nothing
 //! signed.
@@ -86,7 +85,7 @@ fn vg_fails(d: &verify_core::genesis::Derived) -> Vec<String> {
 
 #[test]
 fn the_cut_is_world_3s_record_around_the_bell_boundary() {
-    // (runs with or without #326: the input this file's other test reads)
+    // (the input this file's other test reads)
     let inp = common::fixture(CUT);
     assert_eq!(inp.txs.len(), B + 1);
     assert!(
@@ -111,13 +110,10 @@ fn the_cut_is_world_3s_record_around_the_bell_boundary() {
 
 #[test]
 fn a_slots_narrowed_clocks_bind_its_later_transactions() {
-    if !narrowing_present() {
-        eprintln!(
-            "SKIPPED: fix-verify-clock (#326, held on Q-WF2-1) is not in src/genesis.rs \
-             (no CLOCK_LAG_MAX): VG has no per-slot Clock sets to test yet"
-        );
-        return;
-    }
+    assert!(
+        narrowing_present(),
+        "fix-verify-clock (#326, merged 9f0d0f749) is not in src/genesis.rs (no CLOCK_LAG_MAX)"
+    );
     let honest = cut();
     // The honest record: tx#1284 alone in its slot reproduces at
     // blockTime − 1 and − 2 only, and is dated at the nearest (− 1); tx#1285
