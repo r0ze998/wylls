@@ -662,3 +662,323 @@ mod tests {
         assert!(Semver::new(1, 10, 0) > Semver::new(1, 9, 99));
     }
 }
+
+// ------------------------------------------------------------ PS2 records (slice 3)
+
+/// **Slice 3 (TEST-ONLY, same feature): the PS2 log bodies of records 120
+/// `CREATION_PUBLISHED` and 121 `CREATION_STATUS`** (Q-6S2-2 → pinned here
+/// and in `workstreams/06-creation/src/chainlink/logrec.mjs` together;
+/// choices Q-6S3-1..3 of `reports/item6-slice3.md`).
+///
+/// The body is the v2 PS2 body (`crate::v2::log`): `version u8 (= 1) ‖
+/// kind u8 ‖ bell u32 ‖ key ‖ payload ‖ n_links u8`. Both kinds chain no
+/// entity (`n_links = 0`, like `RESIDENT_JOINED` and `GRANT_CLOSED`): they
+/// move no resource. The kinds stay out of `CqKind` (not allocated), so a
+/// default reader refuses them as an unknown kind.
+///
+/// - **120 `CREATION_PUBLISHED`** (144 B with the tail; a listed soft-size
+///   exception like CONQUEST, Q-6S3-1): key `entry` (15) = `entry_key[0..15]`
+///   (the seed's raw bytes); payload `author` 32, `name_len` 1, `name` 40,
+///   `major`/`minor`/`patch` u32 ×3, `flags` 1 (bit 0 = derived_from set),
+///   `content_hash` 32, `status_seq` u32 (the entry's sequence **after**
+///   this record). The derived-from hash is not repeated: the version
+///   account and the content-hashed manifest both carry it.
+/// - **121 `CREATION_STATUS`** (27 B): key `entry` (15); payload `status`
+///   1, `status_seq` u32 (after the change).
+///
+/// A reader checks that a PUBLISHED key is the author's and name's
+/// (`Key`), so a record cannot name one entry and file under another.
+pub mod log {
+    use super::{entry_key, Name, Semver, Status, NAME_MAX, NAME_MIN, VERSION_PART_MAX};
+    use crate::bytes::{rd_arr, rd_u32, wr_arr, wr_u32};
+
+    /// The PS2 body version byte (`crate::log::VERSION`).
+    pub const BODY_VERSION: u8 = crate::log::VERSION;
+    pub const KIND_PUBLISHED: u8 = super::proposed::RECORD_CREATION_PUBLISHED;
+    pub const KIND_STATUS: u8 = super::proposed::RECORD_CREATION_STATUS;
+    /// `version ‖ kind ‖ bell`.
+    pub const HEAD: usize = 6;
+    pub const KEY_LEN: usize = 15;
+
+    /// Offsets of CREATION_PUBLISHED (whole body).
+    pub mod published {
+        pub const BELL: usize = 2;
+        pub const KEY: usize = 6;
+        pub const AUTHOR: usize = 21;
+        pub const NAME_LEN: usize = 53;
+        pub const NAME: usize = 54;
+        pub const MAJOR: usize = 94;
+        pub const MINOR: usize = 98;
+        pub const PATCH: usize = 102;
+        pub const FLAGS: usize = 106;
+        pub const CONTENT_HASH: usize = 107;
+        pub const STATUS_SEQ: usize = 139;
+        pub const N_LINKS: usize = 143;
+        /// With the (empty) tail.
+        pub const SIZE: usize = 144;
+        /// `(offset, width, name)` of the whole body, in order.
+        pub const FIELDS: &[(usize, usize, &str)] = &[
+            (0, 1, "version"),
+            (1, 1, "kind"),
+            (BELL, 4, "bell"),
+            (KEY, 15, "entry"),
+            (AUTHOR, 32, "author"),
+            (NAME_LEN, 1, "name_len"),
+            (NAME, 40, "name"),
+            (MAJOR, 4, "major"),
+            (MINOR, 4, "minor"),
+            (PATCH, 4, "patch"),
+            (FLAGS, 1, "flags"),
+            (CONTENT_HASH, 32, "content_hash"),
+            (STATUS_SEQ, 4, "status_seq"),
+            (N_LINKS, 1, "n_links"),
+        ];
+    }
+
+    /// Offsets of CREATION_STATUS (whole body).
+    pub mod status {
+        pub const BELL: usize = 2;
+        pub const KEY: usize = 6;
+        pub const STATUS: usize = 21;
+        pub const STATUS_SEQ: usize = 22;
+        pub const N_LINKS: usize = 26;
+        pub const SIZE: usize = 27;
+        pub const FIELDS: &[(usize, usize, &str)] = &[
+            (0, 1, "version"),
+            (1, 1, "kind"),
+            (BELL, 4, "bell"),
+            (KEY, 15, "entry"),
+            (STATUS, 1, "status"),
+            (STATUS_SEQ, 4, "status_seq"),
+            (N_LINKS, 1, "n_links"),
+        ];
+    }
+
+    /// Why bytes are not a creation record (the JS `LOG_CORRUPT` details).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum LogError {
+        /// Not exactly the kind's size (or shorter than a head).
+        Size,
+        /// Body version ≠ 1.
+        Version,
+        /// Neither 120 nor 121.
+        Kind,
+        /// A non-empty tail.
+        Links,
+        /// A PUBLISHED key that is not `entry_key(author, name)[0..15]`.
+        Key,
+        NameLength,
+        NamePadding,
+        NameGrammar,
+        VersionPart,
+        Flags,
+        StatusByte,
+        /// `status_seq` 0 (every record leaves the entry at ≥ 1).
+        StatusSeq,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Published {
+        pub bell: u32,
+        pub author: [u8; 32],
+        pub name: Name,
+        pub version: Semver,
+        pub derived: bool,
+        pub content_hash: [u8; 32],
+        pub status_seq: u32,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct StatusChanged {
+        pub bell: u32,
+        pub entry: [u8; KEY_LEN],
+        pub status: Status,
+        pub status_seq: u32,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum LogRecord {
+        Published(Published),
+        Status(StatusChanged),
+    }
+
+    /// The record key of an entry: `entry_key(author, name)[0..15]`.
+    pub fn entry_of(author: &[u8; 32], name: &Name) -> [u8; KEY_LEN] {
+        let mut k = [0u8; KEY_LEN];
+        k.copy_from_slice(&entry_key(author, name)[..KEY_LEN]);
+        k
+    }
+
+    impl Published {
+        pub fn entry(&self) -> [u8; KEY_LEN] {
+            entry_of(&self.author, &self.name)
+        }
+        pub fn encode(&self) -> [u8; published::SIZE] {
+            use published as o;
+            let mut d = [0u8; o::SIZE];
+            d[0] = BODY_VERSION;
+            d[1] = KIND_PUBLISHED;
+            wr_u32(&mut d, o::BELL, self.bell);
+            wr_arr(&mut d, o::KEY, &self.entry());
+            wr_arr(&mut d, o::AUTHOR, &self.author);
+            d[o::NAME_LEN] = self.name.len() as u8;
+            wr_arr(&mut d, o::NAME, self.name.as_bytes());
+            wr_u32(&mut d, o::MAJOR, self.version.major);
+            wr_u32(&mut d, o::MINOR, self.version.minor);
+            wr_u32(&mut d, o::PATCH, self.version.patch);
+            d[o::FLAGS] = self.derived as u8;
+            wr_arr(&mut d, o::CONTENT_HASH, &self.content_hash);
+            wr_u32(&mut d, o::STATUS_SEQ, self.status_seq);
+            d[o::N_LINKS] = 0;
+            d
+        }
+    }
+
+    impl StatusChanged {
+        pub fn encode(&self) -> [u8; status::SIZE] {
+            use status as o;
+            let mut d = [0u8; o::SIZE];
+            d[0] = BODY_VERSION;
+            d[1] = KIND_STATUS;
+            wr_u32(&mut d, o::BELL, self.bell);
+            wr_arr(&mut d, o::KEY, &self.entry);
+            d[o::STATUS] = self.status as u8;
+            wr_u32(&mut d, o::STATUS_SEQ, self.status_seq);
+            d[o::N_LINKS] = 0;
+            d
+        }
+    }
+
+    fn part(d: &[u8], off: usize) -> Result<u32, LogError> {
+        let n = rd_u32(d, off).ok_or(LogError::Size)?;
+        if n > VERSION_PART_MAX {
+            return Err(LogError::VersionPart);
+        }
+        Ok(n)
+    }
+
+    fn seq(d: &[u8], off: usize) -> Result<u32, LogError> {
+        match rd_u32(d, off).ok_or(LogError::Size)? {
+            0 => Err(LogError::StatusSeq),
+            n => Ok(n),
+        }
+    }
+
+    /// Decodes a whole PS2 body (with its tail) of kind 120 or 121. The
+    /// checks run in a fixed order (head, size, tail, then the fields in
+    /// offset order) so JS and Rust name the same reason.
+    pub fn decode(d: &[u8]) -> Result<LogRecord, LogError> {
+        if d.len() < HEAD {
+            return Err(LogError::Size);
+        }
+        if d[0] != BODY_VERSION {
+            return Err(LogError::Version);
+        }
+        let bell = rd_u32(d, 2).ok_or(LogError::Size)?;
+        match d[1] {
+            KIND_PUBLISHED => {
+                use published as o;
+                if d.len() != o::SIZE {
+                    return Err(LogError::Size);
+                }
+                if d[o::N_LINKS] != 0 {
+                    return Err(LogError::Links);
+                }
+                let author: [u8; 32] = rd_arr(d, o::AUTHOR).ok_or(LogError::Size)?;
+                let n = d[o::NAME_LEN] as usize;
+                if !(NAME_MIN..=NAME_MAX).contains(&n) {
+                    return Err(LogError::NameLength);
+                }
+                if d[o::NAME + n..o::NAME + NAME_MAX].iter().any(|&b| b != 0) {
+                    return Err(LogError::NamePadding);
+                }
+                let name = Name::new(&d[o::NAME..o::NAME + n]).ok_or(LogError::NameGrammar)?;
+                let version = Semver {
+                    major: part(d, o::MAJOR)?,
+                    minor: part(d, o::MINOR)?,
+                    patch: part(d, o::PATCH)?,
+                };
+                let flags = d[o::FLAGS];
+                if flags & !1 != 0 {
+                    return Err(LogError::Flags);
+                }
+                let content_hash = rd_arr(d, o::CONTENT_HASH).ok_or(LogError::Size)?;
+                let status_seq = seq(d, o::STATUS_SEQ)?;
+                let p = Published {
+                    bell,
+                    author,
+                    name,
+                    version,
+                    derived: flags & 1 == 1,
+                    content_hash,
+                    status_seq,
+                };
+                if d[o::KEY..o::KEY + KEY_LEN] != p.entry() {
+                    return Err(LogError::Key);
+                }
+                Ok(LogRecord::Published(p))
+            }
+            KIND_STATUS => {
+                use status as o;
+                if d.len() != o::SIZE {
+                    return Err(LogError::Size);
+                }
+                if d[o::N_LINKS] != 0 {
+                    return Err(LogError::Links);
+                }
+                let status = Status::from_u8(d[o::STATUS]).ok_or(LogError::StatusByte)?;
+                Ok(LogRecord::Status(StatusChanged {
+                    bell,
+                    entry: rd_arr(d, o::KEY).ok_or(LogError::Size)?,
+                    status,
+                    status_seq: seq(d, o::STATUS_SEQ)?,
+                }))
+            }
+            _ => Err(LogError::Kind),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn fields_tile_both_records() {
+            for (size, fields) in [
+                (published::SIZE, published::FIELDS),
+                (status::SIZE, status::FIELDS),
+            ] {
+                let mut at = 0;
+                for &(off, w, name) in fields {
+                    assert_eq!(off, at, "{name}");
+                    at += w;
+                }
+                assert_eq!(at, size);
+            }
+        }
+
+        #[test]
+        fn kinds_are_still_unknown_to_the_v2_decoder() {
+            let p = Published {
+                bell: 7,
+                author: [3; 32],
+                name: Name::new(b"tidy-cart").unwrap(),
+                version: Semver::new(1, 2, 3).unwrap(),
+                derived: true,
+                content_hash: [9; 32],
+                status_seq: 2,
+            };
+            let b = p.encode();
+            assert_eq!(decode(&b), Ok(LogRecord::Published(p)));
+            assert!(crate::v2::log::decode(&b).is_err());
+            let s = StatusChanged {
+                bell: 8,
+                entry: p.entry(),
+                status: Status::Withdrawn,
+                status_seq: 3,
+            };
+            assert_eq!(decode(&s.encode()), Ok(LogRecord::Status(s)));
+            assert!(crate::v2::log::decode(&s.encode()).is_err());
+        }
+    }
+}
