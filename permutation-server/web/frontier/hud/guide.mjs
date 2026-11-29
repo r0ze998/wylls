@@ -16,6 +16,7 @@ import { ringOf } from '../fgeo.mjs';
 import { conquestOn, waitOf, roughAt, choosableWait } from './keephand.mjs';
 import { campChoice, campFights, ownProvinceOf } from './firstbattle.mjs';
 import { viewTile } from '../map/fog.mjs';
+import { campsOn } from '../democamps.mjs';
 import { conquestObjective, campReach } from '../screens/conquestguide.mjs';
 
 export const GUIDE_LEVELS = Object.freeze(['all', 'warn', 'off']);
@@ -88,6 +89,25 @@ export function campTarget(FS) {
   //  with the same one fog exception, a camp in a province of the viewer's own village — hud/firstbattle.mjs ownProvinceOf)
   const c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), own: ownProvinceOf(FS), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) });
   return c?.winnable ? { p: c.camp.p, q: c.camp.q, tile: c.camp.tile, host: String(host.id) } : null;
+}
+
+/** The troops the guide's train and form cards start at (outside a world with bandit camps). */
+export const GUIDE_TROOPS = 200;
+/**
+ * (demo-design-batch, owner r0ze 2026-11-29 15:03 Q-LP33-3 "defaults win") The troops the guide's train and form cards
+ * start at: in a world with bandit camps (democamps.mjs campsOn: the walletless demo) the troops that beat the nearest
+ * camp the guide would point the village's first host at even at the worst roll — campChoice's own `need`, with the
+ * guide's fog and its care for rough terrain —, rounded up to a hundred and never under GUIDE_TROOPS; else GUIDE_TROOPS.
+ * loop-play33 game 1: the defaults 200 / 200 met a 300 camp and retreated. The cards still cap it at what the stores
+ * pay for and what the reserve holds.
+ */
+export function guideTroops(FS, h = activeHolding(FS)) {
+  if (!h || !campsOn(FS) || !Number.isInteger(h.p) || !Number.isInteger(h.q)) return GUIDE_TROOPS;
+  // (as every call: the march card's route question too — a camp no march from the village reaches is not the one)
+  let c = null;
+  const host = { unit: 0, troops: 100, p: h.p, q: h.q, tile: h.tile };
+  try { c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), own: ownProvinceOf(FS), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) }); } catch { c = null; }
+  return Number.isInteger(c?.need) && c.need > 0 ? Math.max(GUIDE_TROOPS, Math.ceil(c.need / 100) * 100) : GUIDE_TROOPS;
 }
 
 /** The guide card's button for a target. */

@@ -81,6 +81,11 @@ The guide is in the side drawer as "Guide n/6: …" (n counts the steps already 
 2. **"First build"**: "On the Village tab, build a Farm and a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
+
+   The guide's button opens the train and form cards set to enough troops to beat the nearest bandit camp even at the
+   worst roll, rounded up to a hundred and never under 200 (owner r0ze 2026-11-29, Q-LP33-3): 300 for every nation on
+   today's map, where each village's own province has a 300-defender camp. The cards still cap it at what your stores
+   pay for and what your reserve holds. (Before: 200, which lost to that camp.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
    flag castle ("March here" on the goal card, top left). Once you take a castle, its hold toward victory starts
    counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
@@ -118,8 +123,9 @@ the fog.
   defenders). It comes back only once nobody stands on the tile and no march is heading there, so a host left on the
   tile keeps it away. The report says "From turn N, once nobody stands on its tile, the camp comes back stronger."
 - **Is a camp worth it?** A camp is not on the way to the goal. Its loot is small next to a castle race: the castles'
-  guards are 110 troops, and a camp costs the same 74 stamina as any march. loop-play32 found this, and owner question
-  Q-LP32-1 is open. These are today's numbers; they may change.
+  guards are 110 troops, and a camp costs the same 74 stamina as any march. loop-play32 found this. r0ze chose (a),
+  stronger castle guards, "tuned by playtest" (Q-LP32-1); the playtests found no guard that keeps the game's length and
+  win rates (reports/demo-design-batch.md), so the guards stay 110 until r0ze answers Q-DDB-1.
 
 ## 5. Your land
 
