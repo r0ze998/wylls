@@ -1066,6 +1066,10 @@ With `feed = "rpc"` the keeper keeps its polled feed in `keeper-a/keeper.journal
 beside the journal; keeper-feed-persist): the FIRST start of a keeper built with it reads the whole program history
 (one `getTransaction` per program transaction), every later restart only the new tail. Keep the directory with the
 journal; a store moved aside (`*.discarded-<ms>`, after a detected history gap) can be deleted once the keeper caught up.
+The full read goes in chunks of `feed_pull_max` (default 500), each stored before the next (keeper-firstread-chunk): a
+restart during it resumes from the last stored chunk instead of from 0, and the beacon, payer care and outcome polls run
+between chunks (game writes wait for the end). `rpc_feed_gap_ms` (default 1,050 on an `https://` rpc) keeps
+`getTransaction` / `getSignaturesForAddress` within devnet's ≈ 10 calls per method per 10 s (≈ 0.95 tx/s, no 429).
 
 `wide-tickets`, `expeditions`, `wide-resolve` and `wide_rings` need the keeper built with `--features playable-lane`
 (`config.rs` `check_wide`); `expeditions` needs `beacon`, `gather` and `resolve`; `wide-resolve` needs `beacon`;
