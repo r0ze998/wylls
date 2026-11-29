@@ -5,11 +5,11 @@ start without the manual approval. Read-only; no network.
 
   python3 scripts/ci/check-ci-keyfree.py [.github/workflows/ci.yml ...]
 """
-import re, shlex, sys, yaml
+import fnmatch, glob, os, re, shlex, sys, yaml
 
 FORBIDDEN = [
     (r'svm-tests', 'LiteSVM suite'),
-    (r'build-(frontier|prize|program)\.sh', 'SBF build (cargo-build-sbf may write a program keypair)'),
+    (r'build-(frontier|prize|program)[\w-]*\.sh', 'SBF build (cargo-build-sbf may write a program keypair)'),
     (r'cargo-build-sbf|cargo build-sbf', 'SBF build'),
     (r'release\.anza\.xyz', 'Agave install (only the SBF builds need it)'),
     (r'(^|\s)npm test(\s|$)|npm run test', 'full Node suite (includes listed key tests)'),
@@ -54,7 +54,7 @@ LINT_LINE = re.compile(
 # removed and --act is seen), flags written to $GITHUB_ENV by
 # another step from computed text, and flags in a file the smoke reads (it reads none today). Review covers those.
 # `npm run smoke` passes flags to smoke.mjs only after `--` (`npm run smoke --pre-join` runs a signing smoke).
-SMOKE_RUN = re.compile(r'(^|[\s/"\'=])smoke(-[\w-]+)?\.mjs(["\']?)(\s|$)|(^|\s)npm (run|run-script) ["\']?smoke["\']?(\s|$)')
+SMOKE_RUN = re.compile(r'(^|[\s/"\'=])smoke(-[\w-]+)?\.mjs(?![\w.-])|(^|\s)npm (run|run-script) ["\']?smoke["\']?(\s|$)')
 SIGNING_FLAGS = ('--act', '--loop', '--claim')       # each needs a joined player (smoke.mjs); --claim since #306
 SIGNING_FLAG = re.compile(r'(^|[\s=\'"(])--(act|loop|claim)(?=$|[\s\'")=;&|])')
 OPAQUE = re.compile(r'\$\(|`|<\(|\$\{\{|(^|\s)(eval|xargs)(\s|$)')
@@ -111,9 +111,86 @@ def words(cmd):
         return None                                    # unbalanced quotes: unreadable, refused
     return [w.strip('(){}') for w in ws]
 
+# Q-TG13-5 = A (r0ze 2026-11-29 15:03, inbox 2026-11-29-0352-test-gaps-13-questions.md; fix-tg13): every rule reads
+# the words the shell would run, not only the line. Quotes and backslashes are removed (`sm"o"ke.mjs`, `npm "test"`,
+# `cargo-build-"sbf"`), runs of blanks and continuations collapse (`npm  test`, `cargo test \` + `--workspace`), and a
+# word with a glob or brace (`smok*.mjs`, `{smoke,x}.mjs`, `build-front*.sh`) that could expand to a smoke or build
+# script counts as naming it (a smoke named that way is refused even with --pre-join: no word is a plain smoke*.mjs).
+# A smoke inside an inline script (`node -e "import('./smoke.mjs')"`) is a smoke run that is not `node smoke.mjs`:
+# refused. The FORBIDDEN patterns also see each command's words joined by one space, and NPM/CARGO/SOLANA below
+# read the words for spellings no line pattern holds (`npm t`, `npm --prefix x test`, `pnpm test`, `node --run test`,
+# `cargo +1.95.0 test --workspace`, `cargo t --all`, `solana transfer …`).
+_HERE = os.path.dirname(os.path.abspath(__file__))
+SMOKE_NAMES = sorted({'smoke.mjs', 'smoke-a.mjs', *(os.path.basename(p) for p in glob.glob(os.path.join(_HERE, '..', '..', 'permutation-gateway', 'demo', 'smoke*.mjs')))})
+BUILD_NAMES = sorted({'build-frontier.sh', 'build-prize.sh', 'build-program.sh', 'build-frontier-a.sh',
+                      *(os.path.basename(p) for p in glob.glob(os.path.join(_HERE, '..', 'build-*.sh')) if re.match(r'build-(frontier|prize|program)', os.path.basename(p)))})
+WILD = re.compile(r'[*?\[{]')
+
+def raw_words(cmd):
+    try:
+        return shlex.split(cmd, posix=True)
+    except ValueError:
+        return None
+
+def braces(w, budget=64):
+    """`{a,b}` expanded as bash does (first group first); a word without a comma group is itself."""
+    m = re.search(r'\{([^{}]*,[^{}]*)\}', w)
+    if not m or budget <= 0:
+        return [w]
+    out = []
+    for alt in m.group(1).split(','):
+        out += braces(w[:m.start()] + alt + w[m.end():], budget - 1)
+    return out[:64]
+
+def could_name(w, names):
+    """A glob / brace word that may expand to one of `names` (by its last path part). A part with no letter or digit
+    (`*` in `$(( a * b ))`) is no file name."""
+    if not WILD.search(w):
+        return False
+    parts = [c.rsplit('/', 1)[-1] for c in braces(w)]
+    return any(re.search(r'[A-Za-z0-9]', c) and fnmatch.fnmatchcase(n, c) for c in parts for n in names)
+
+def command_words(text):
+    """Each command of the run text as its words joined by one space (the command itself when unreadable)."""
+    out = []
+    for c in shell_commands(text):
+        ws = raw_words(c)
+        out.append(' '.join(ws) if ws else c)
+    return out
+
+def word_rules(text):
+    """Reasons for spellings of the FORBIDDEN checks that only the words show."""
+    why = []
+    for c in shell_commands(text):
+        ws = raw_words(c)
+        if not ws:
+            continue
+        ws = [w.strip('(){}') if not WILD.search(w) else w for w in ws]
+        base = [w.rsplit('/', 1)[-1] for w in ws]
+        runner = next((i for i, b in enumerate(base) if b in RUNNERS), None)
+        if runner is not None and any(w in ('test', 't', 'tst') for w in ws[runner + 1:]):
+            why.append('full Node suite (includes listed key tests)')     # npm's test aliases; pnpm / yarn / bun test
+        if 'node' in base and any(w == '--run=test' or (w == '--run' and ws[i + 1:i + 2] == ['test']) for i, w in enumerate(ws)):
+            why.append('full Node suite (includes listed key tests)')
+        for i, b in enumerate(base):
+            if b != 'cargo':
+                continue
+            rest = ws[i + 1:]
+            rest = rest[:rest.index('--')] if '--' in rest else rest
+            sub = next((w for w in rest if not w.startswith(('-', '+'))), None)
+            if sub in ('test', 't') and any(w in ('--workspace', '--all') for w in rest):
+                why.append('frontier-node workspace tests (test payers, test-beacon key)')
+        for i, b in enumerate(base):
+            if b == 'solana' and any(not w.startswith('-') for w in ws[i + 1:]) and ws[i + 1:i + 2] != ['help']:
+                why.append('solana CLI (transfers, airdrops and deploys sign with a key)')
+        if any(could_name(w, BUILD_NAMES) for w in ws):
+            why.append('SBF build (cargo-build-sbf may write a program keypair)')
+    return why
+
 def demo_smoke_bad(step, env_text=''):
     cmds = shell_commands(str(step.get('run', '')))
-    runs = [c for c in cmds if SMOKE_RUN.search(c) or runner_smoke(c)]
+    named = lambda c: any(SMOKE_RUN.search(' ' + w) or could_name(w, SMOKE_NAMES) for w in raw_words(c) or [])
+    runs = [c for c in cmds if SMOKE_RUN.search(c) or runner_smoke(c) or named(c)]
     bad = []
     for c in runs:
         ws = words(c)
@@ -139,6 +216,34 @@ def lint_only(step):
     lines = [l for l in lines if l and not l.startswith('#')]
     return bool(lines) and all(LINT_LINE.match(l) for l in lines)
 
+def scalars(x):
+    """Every scalar under a YAML value (a job's matrix: its values, include and exclude rows)."""
+    if isinstance(x, dict):
+        return [s for v in x.values() for s in scalars(v)]
+    if isinstance(x, list):
+        return [s for v in x for s in scalars(v)]
+    return [] if x is None else [str(x)]
+
+def run_defaults(d):
+    r = ((d or {}).get('defaults') or {}).get('run') or {}
+    return r if isinstance(r, dict) else {}
+
+# Q-TG13-5 part 3 = A: commands the checker does not read are not used in a push/PR job at all — a step's
+# `actions/github-script` script, a `docker://` action's args, a shell other than sh/bash, a local action (`./…`), and
+# a job that calls another workflow (`jobs.<id>.uses`).
+def unread_step(st, shell):
+    uses = str(st.get('uses') or '')
+    if re.match(r'[\w.-]+/github-script(@|/|$)', uses):
+        return 'actions/github-script runs a script the checker does not read'
+    if uses.startswith('docker://'):
+        return 'a docker:// action runs args the checker does not read'
+    if uses.startswith(('./', '.\\', '/')):
+        return 'a local action runs steps the checker does not read'
+    sh = st.get('shell', shell)
+    if sh is not None and os.path.basename((str(sh).split() or [''])[0]) not in ('bash', 'sh'):
+        return f'shell `{sh}` is not read as sh'
+    return None
+
 def check(path):
     wf = yaml.safe_load(open(path))
     bad = []
@@ -149,16 +254,25 @@ def check(path):
             if not manual:
                 bad.append(f'{path}: job key-tests must have exactly `if: {APPROVED_IF}`')
             continue
+        if job.get('uses'):
+            bad.append(f'{path}: job {name}: calls another workflow (`uses: {job["uses"]}`), which the checker does not read')
+        matrix = ' '.join(scalars((job.get('strategy') or {}).get('matrix')))
+        dflt = run_defaults(job) or run_defaults(wf)
+        shell = run_defaults(job).get('shell', run_defaults(wf).get('shell'))
         for st in job.get('steps') or []:
+            label = st.get("name") or str(st.get("run", "") or st.get("uses", ""))[:40]
             text = '\n'.join(str(st.get(k, '')) for k in ('run', 'uses', 'name', 'working-directory'))
-            for l in demo_smoke_bad(st, ' '.join((env_of(wf), env_of(job), env_of(st)))):
+            text += '\n' + str(dflt.get('working-directory', '')) + '\n' + matrix
+            text += '\n' + '\n'.join(command_words(str(st.get('run', ''))))
+            for l in demo_smoke_bad(st, ' '.join((env_of(wf), env_of(job), env_of(st), matrix))):
                 bad.append(f'{path}: job {name}, step "{st.get("name") or l[:40]}": demo smoke without --pre-join (or with --act/--loop/--claim, or words the checker cannot read) signs: `{l[:120]}`')
+            unread = unread_step(st, shell)
+            if unread:
+                bad.append(f'{path}: job {name}, step "{label}": {unread}')
             waived = lint_only(st)
-            for pat, why in FORBIDDEN:
-                if waived and pat == r'svm-tests':
-                    continue
-                if re.search(pat, text) and not (st.get('name') or '').startswith('#'):
-                    bad.append(f'{path}: job {name}, step "{st.get("name") or st.get("run", "")[:40]}": {why}')
+            whys = [why for pat, why in FORBIDDEN if not (waived and pat == r'svm-tests') and re.search(pat, text)]
+            for why in dict.fromkeys(whys + word_rules(str(st.get('run', '')))):
+                bad.append(f'{path}: job {name}, step "{label}": {why}')
     return bad
 
 if __name__ == '__main__':

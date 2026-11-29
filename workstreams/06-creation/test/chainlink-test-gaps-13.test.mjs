@@ -9,8 +9,8 @@
  *
  * Key-free: envelopes and status signatures are the PRE-SIGNED ones of fixtures/chainlink/signed.json (public demo
  * seeds); the registry only verifies. The key functions are stubbed to throw, as in chainlink-registry.test.mjs.
- * The `todo` tests at the end are real bugs found here, with the flag ON only; behaviour is not changed (Q-TG13-1..3,
- * reports/test-gaps-13.md). A todo that starts to pass should become a plain test.
+ * The tests at the end pin three bugs found here, with the flag ON only (Q-TG13-1..3 = A, fixed in fix-tg13;
+ * they were todo in reports/test-gaps-13.md).
  */
 
 import test from "node:test";
@@ -262,9 +262,9 @@ test("flag off: the prototype page makes a chain only under chainLinkEnabled, an
   assert.match(html, /<[^>]*id="chainlink-box"[^>]*\shidden[\s>]/);
 });
 
-// ------------------------------------------------------------ real bugs (flag ON only), not fixed here
+// ------------------------------------------------------------ bugs found here (flag ON only), fixed in fix-tg13
 
-test("two publishes started together both stay in the registry (they do with the flag off)", { todo: "Q-TG13-1: the second commit replaces registry.data with a copy made before the first; the chain record keeps both" }, async () => {
+test("two publishes started together both stay in the registry (they do with the flag off)", async () => {
   const off = fresh(false);
   assert.deepEqual((await Promise.all([off.linked.publish(E.a1, rules), off.linked.publish(E.m1, rules)])).map((r) => r.ok), [true, true]);
   assert.equal(Object.keys(off.registry.data.entries).length, 2);
@@ -274,7 +274,7 @@ test("two publishes started together both stay in the registry (they do with the
   assert.deepEqual(crossCheck(registry.toJSON(), chain), []);
 });
 
-test("a day that does not fit the account is refused like any other field, not thrown", { todo: "Q-TG13-2: checkPublish / checkSetStatus never look at `day`, so the call they accepted throws RecordError" }, async () => {
+test("a day that does not fit the account is refused like any other field, not thrown", async () => {
   for (const day of [-1, 1.5, 2 ** 32]) {
     const chain = new LocalChain();
     const args = { signer: pubs.A, author: pubs.A, name: "front-supply", version: "1.0.0", hash: E.a1.hash, day };
@@ -293,7 +293,7 @@ test("a thrown day leaves nothing half written (holds today)", async () => {
   assert.deepEqual([registry.toJSON(), chain.toJSON()], [{ entries: {} }, { seasonId: 3, slot: 0, accounts: {}, log: [] }]);
 });
 
-test("a decoded record can always be encoded again: a version part over 999999 is refused as corrupt", { todo: "Q-TG13-3: decodeEntry / decodeVersion accept any u32 version part, the encoder and ⑥'s version grammar stop at 999999" }, () => {
+test("a decoded record can always be encoded again: a version part over 999999 is refused as corrupt", () => {
   const v = encodeVersion({ seasonId: 3, author: pubs.A, name: "abc", version: "1.0.0", hash: E.a1.hash, publishedSlot: 1 });
   new DataView(v.buffer).setUint32(VERSION.MAJOR, 1000000, true);
   assert.throws(() => decodeVersion(v), RecordError);

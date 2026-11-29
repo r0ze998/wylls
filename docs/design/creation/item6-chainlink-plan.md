@@ -61,7 +61,7 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 | 60 | status_seq u32 | = registry `statusLog.length` (publishes + status changes) |
 | 64 | author [32] | the wallet that must sign |
 | 96 | version_count u32 | |
-| 100 | newest major/minor/patch u32 ×3 | |
+| 100 | newest major/minor/patch u32 ×3 | each ≤ 999999 (⑥'s version grammar); a larger part reads as a corrupt account (Q-TG13-3 = A) |
 | 112 | newest content hash [32] | |
 | 144 | created_slot u64, 152 status_slot u64 | |
 | 160 | status_day u32 | Q6-3 decides what a "day" is (bell-day recommended) |
@@ -76,7 +76,7 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 | 16 | layout version u16 = 1 | |
 | 18 | name_len u8 | |
 | 19 | flags u8 | bit 0 = derived_from set; other bits zero |
-| 20 | major / minor / patch u32 ×3 | |
+| 20 | major / minor / patch u32 ×3 | each ≤ 999999 (⑥'s version grammar); a larger part reads as a corrupt account (Q-TG13-3 = A) |
 | 32 | author [32] | |
 | 64 | name [40] | zero padded |
 | 104 | **content hash** [32] | SHA-256 of ⑥'s canonical JSON (`src/canonical.mjs`) |

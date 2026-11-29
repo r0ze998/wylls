@@ -187,7 +187,15 @@ fn random_manifests_agree_conserve_and_replay() {
                     assert_eq!(p.instance.fields, q.instance.fields, "seed {seed}");
                     assert_eq!(p.instance.escrow, q.instance.escrow, "seed {seed}");
                     assert_eq!(p.instance.seq, q.instance.seq, "seed {seed}");
-                    steps.push(k::Step::of(entry, &args, t, ki.seq, &q, &id));
+                    steps.push(k::Step::of(
+                        k::head(&steps),
+                        entry,
+                        &args,
+                        t,
+                        ki.seq,
+                        &q,
+                        &id,
+                    ));
                     (pi, ph, ki, kh) = (p.instance, p.holding, q.instance, q.holding);
                     ok += 1;
                 }
