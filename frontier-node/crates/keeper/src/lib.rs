@@ -1464,6 +1464,20 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                     Err(_) => self.archive.recheck = ks,
                 }
             }
+            // fix-fkfs2: second seed caches of the bells just archived (a
+            // nonce switch whose both versions landed). No request in the
+            // one-cache case; a failed read is tried again next pass.
+            if let Err(e) = self
+                .archive
+                .look_for_second_caches(&self.beacon, &self.port, t.addrs, self.journal.as_ref())
+                .await
+            {
+                self.alert(
+                    t.slot,
+                    "second-caches",
+                    format!("read failed, retried: {e}"),
+                );
+            }
             self.archive
                 .plan(&t, &self.beacon.anchors, &mut self.engine);
             phase(&mut rep, "beacon", 0);

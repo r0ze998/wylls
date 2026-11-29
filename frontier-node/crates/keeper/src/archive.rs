@@ -18,8 +18,13 @@ use fclient::abi::{tag, Class};
 use fclient::addr::archive_part;
 use fclient::ix::{self, ArchiveItem};
 
-use crate::beacon::AnchorInfo;
+use fclient::addr::Addresses;
+use fclient::decode::SeedCache;
+use fclient::ports::{ChainPort, PortResult};
+
+use crate::beacon::{AnchorInfo, BeaconDuty};
 use crate::engine::{BuildCtx, Engine, WriteSpec};
+use crate::journal::Journal;
 use crate::Tick;
 
 /// Bells per ArchiveAnchors transaction (§5.8).
@@ -94,6 +99,14 @@ pub struct ArchiveDuty {
     /// a batch this process does not track (one a previous process sent
     /// that landed after the restart's first read, or another keeper's).
     pub recheck: Vec<(u32, u8)>,
+    /// fix-fkfs2: `(bell, region, nonce of the archived cache)` archived
+    /// this process, whose other caches (a nonce switch that landed twice)
+    /// are to be looked for once ([`crate::beacon::BeaconDuty::dup_suspects`]).
+    pub dup_check: Vec<(u32, u8, u8)>,
+    /// Second caches found and queued to close (metrics, tests).
+    pub dup_caches: u64,
+    /// `getMultipleAccounts` requests (≤ 100 keys) spent looking for them.
+    pub dup_requests: u64,
 }
 
 impl ArchiveDuty {
@@ -182,6 +195,7 @@ impl ArchiveDuty {
                     self.archived_bells += 1;
                     if let Some(c) = a.cache {
                         self.to_close.push((b, region, c.nonce, c.rent_to));
+                        self.dup_check.push((b, region, c.nonce));
                     }
                 }
             }
@@ -223,8 +237,76 @@ impl ArchiveDuty {
                 {
                     self.to_close.push((b, region, c.nonce, c.rent_to));
                 }
+                self.dup_check.push((b, region, c.nonce));
             }
         }
+    }
+
+    /// A second live cache of an archived bell (fix-fkfs2): closed like the
+    /// first, once (a cache already queued is not queued again).
+    pub fn close_dup(&mut self, b: u32, region: u8, nonce: u8, rent_to: Address) {
+        if !self
+            .to_close
+            .iter()
+            .any(|x| x.0 == b && x.1 == region && x.2 == nonce)
+        {
+            self.to_close.push((b, region, nonce, rent_to));
+            self.dup_caches += 1;
+        }
+    }
+
+    /// fix-fkfs2: for the bells archived since the last call
+    /// ([`Self::dup_check`]), reads the nonces that may hold a second cache
+    /// ([`BeaconDuty::dup_suspects`]: none in the one-cache case, so no
+    /// request) once, and queues the live ones to close. On a failed read
+    /// the same bells are looked at again next pass.
+    pub async fn look_for_second_caches<P: ChainPort>(
+        &mut self,
+        beacon: &BeaconDuty,
+        port: &P,
+        addrs: &Addresses,
+        journal: Option<&Journal>,
+    ) -> PortResult<()> {
+        if self.dup_check.is_empty() {
+            return Ok(());
+        }
+        let checks = std::mem::take(&mut self.dup_check);
+        let ns: Vec<(u32, u8, u8)> = checks
+            .iter()
+            .flat_map(|&(b, r, p)| {
+                beacon
+                    .dup_suspects(b, r, p, journal)
+                    .into_iter()
+                    .map(move |n| (b, r, n))
+            })
+            .collect();
+        if ns.is_empty() {
+            return Ok(());
+        }
+        let keys: Vec<Address> = ns
+            .iter()
+            .map(|&(b, r, n)| addrs.seed_cache(b, r, n))
+            .collect();
+        self.dup_requests += keys.len().div_ceil(100) as u64;
+        let got = match port.accounts(&keys, 0).await {
+            Ok(got) => got,
+            Err(e) => {
+                self.dup_check = checks;
+                return Err(e);
+            }
+        };
+        for (&(b, r, n), acct) in ns.iter().zip(got) {
+            let Some(c) = acct
+                .filter(|a| a.owner == addrs.program && a.lamports > 0)
+                .and_then(|a| SeedCache::decode(&a.data).ok())
+            else {
+                continue;
+            };
+            if c.bell == b && c.region == r && c.nonce == n {
+                self.close_dup(b, r, n, c.rent_to);
+            }
+        }
+        Ok(())
     }
 
     pub fn on_dead(&mut self, key: &str, code: Option<u32>) -> bool {
@@ -295,6 +377,15 @@ mod tests {
         d.on_landed(&batch_key(&plan[1]), &mut m);
         assert_eq!(d.archived_bells, 8);
         assert_eq!(d.to_close.len(), 8);
+        // fix-fkfs2: the landed batch's bells, with the nonce it archived.
+        assert_eq!(
+            d.dup_check,
+            plan[1]
+                .items
+                .iter()
+                .map(|i| (i.bell, 3u8, i.cache_nonce))
+                .collect::<Vec<_>>()
+        );
         assert!(
             plan_archive(&m, now, 172_800).iter().all(|b| b.part == 1),
             "archived bells are not planned again"
@@ -336,6 +427,11 @@ mod tests {
         d.on_gone(500, 9, &mut m);
         assert_eq!(d.archived_bells, 4);
         assert_eq!(d.to_close.len(), 4, "one close per cache");
+        assert_eq!(
+            d.dup_check,
+            (100..104).map(|b| (b, 9u8, b as u8)).collect::<Vec<_>>(),
+            "fix-fkfs2: each archived bell is looked at for a second cache once"
+        );
         let next = plan_archive(&m, now, 172_800);
         assert_eq!(
             next.iter()
