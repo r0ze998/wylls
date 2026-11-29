@@ -1,0 +1,29 @@
+# AI-player metrics (CivBench-style)
+
+`civbench-metrics.mjs` counts two things in an AI resident's own decision log (`decisions.jsonl`, written by
+workstream ⑬'s local resident, `workstreams/13-citizens/resident/local/runner.mjs`):
+
+- **Monitoring**: for each domain, how often the resident looked (looks per 100 turns), the longest gap between two
+  looks, and the share of turns with no look in the `--window` turns before them ("blind %"). Domains (`lib.mjs`
+  `DOMAINS`): `win` (world goals: flag keeps, hold timers, rivals' progress), `own` (its own village), `land` (its
+  territory and wide land).
+- **Plan follow-through (RAG@N)**: with `--plan`, each step of a plan is a commitment made at the plan's turn. RAG@N is
+  the share of steps with index < N (one action a turn allows no more) that landed within N turns. Steps whose N turns
+  run past the end of the log are left out ("censored"). Also reported: the first steps that landed within N turns,
+  steps refused, and steps abandoned when their plan was stopped or replaced.
+
+- **Commitment log** (civbench-impl): with ⑬ `--commit-log`, a model resident's structured commitments (`commit`
+  lines: made, kept with its lag, missed, dropped). Executed within N = kept with lag ≤ N, of the closed ones (open
+  ones at the log's end are not counted). Shown only for a log that has commit lines.
+
+The idea comes from [lmwilki/civ6-mcp](https://github.com/lmwilki/civ6-mcp) (`scripts/analyze.py` `cmd_sensorium`,
+`cmd_reflection_gap`). There is one deliberate difference: a look covers only the turns **after** it, not ±5 turns
+around it.
+
+```sh
+node scripts/ai-metrics/civbench-metrics.mjs [--window 10] [--n 10] [--json] <decisions.jsonl | directory> …
+```
+
+It only reads the files you pass it. It starts nothing, makes no network request, and needs no key. Nothing in the game
+or in CI runs it. CI runs only its tests (`test/lib.test.mjs`).
+The plan behind it is in `~/Projects/wylls-grok-state/reports/civbench-mcp-plan.md` (not in the repository).

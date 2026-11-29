@@ -7,7 +7,8 @@
 //! 2. creates **test participants** (each its own in-memory key, funded by the test chain's faucet) who Join and
 //!    PlaceHome on the player's wedge until its folded occupancy passes θ (6,500 bps, the stricter value) — the
 //!    program's own area-expansion rule (`map.rs` `ring_occupancy_met`);
-//! 3. at least a turn after the last opening: FoldOccupancy 0/1/2, OpenRing, then the ring seed exactly as the keeper
+//! 3. at least a turn after the last opening: FoldOccupancy 0/1/2 (a part refused FoldStale — the bell turned between
+//!    parts — restarts the whole fold at the next bell, at most `FOLD_TRIES` folds), OpenRing, then the ring seed exactly as the keeper
 //!    consumes it (its recorded round, public Quicknet, BLS-verified), then OpenProvince of the next-ring provinces
 //!    next to the player's home province.
 //!
@@ -305,8 +306,12 @@ pub fn check_candidate(
 pub struct PairTarget {
     pub target: (i32, i32),
     pub keep_tile: u8,
-    /// The nation that holds the fort: the second player plays it (to defend), the first contests it.
+    /// The nation that holds the fort: the first player contests it.
     pub nation: u8,
+    /// The second player's nation: the fort's (it defends: not placed yet, the page suggests it; or already placed so), or
+    /// (fix-loop28, LP28 BREAK-2) the nation the second player had already placed its home for when the fort was chosen —
+    /// the page's nation choice is free (`pairGuideText`), and a pair that picked one nation (or a third) also contests it.
+    pub b_nation: u8,
     pub a_start: ((i32, i32), u8),
     pub a_steps: usize,
     /// The second player's home as the page will place it (or as it already is): province, site, its tile.
@@ -315,9 +320,35 @@ pub struct PairTarget {
 }
 pub type PairSlot = std::sync::Arc<std::sync::Mutex<Option<PairTarget>>>;
 
-/// The page's own first-home choice (`home.mjs` `planHomes` with `controller.mjs`'s seed `"{wallet}|0"`): among the
-/// provinces with free home sites for that nation, innermost ring first, then `hash32("{seed}|{p},{q}")`; in the first
-/// such province, the free site with the lowest `hash32("{seed}|{p},{q},{site}")`. `provinces`: `((p, q), free sites)`.
+impl PairTarget {
+    /// `"defend"` when the second player plays the fort's nation, else `"attack"` (both players contest the fort).
+    pub fn b_role(&self) -> &'static str {
+        pair_role(self.b_nation, self.nation)
+    }
+}
+
+/// The second player's role over a fort held by `holder`, playing `b_nation`.
+pub fn pair_role(b_nation: u8, holder: u8) -> &'static str {
+    if b_nation == holder {
+        "defend"
+    } else {
+        "attack"
+    }
+}
+
+/// (fix-loop28, LP28 BREAK-2) The second player's nation over a fort held by `holder` (never the first player's nation,
+/// [`foreign_keep_candidates`]): the nation of its home when it is already placed (whatever it is: the page leaves the choice
+/// free, so it defends only when that is the fort's), else the fort's own (the page suggests that one, and its home is
+/// predicted for it). Before this, an already-placed second player of any other nation refused every fort ("already plays
+/// nation …"), so a pair that both picked one nation — LP28's two Fjordal players — never got one: not ready.
+pub fn pair_b_nation(placed: Option<u8>, holder: u8) -> u8 {
+    placed.unwrap_or(holder)
+}
+
+/// The page's own first-home choice for ONE player (`home.mjs` `planHomes` without `pair`, `controller.mjs` `homeSeed` =
+/// the wallet: seed `"{wallet}|0"`): among the provinces with free home sites for that nation, innermost ring first, then
+/// `hash32("{seed}|{p},{q}")`; in the first such province, the free site with the lowest `hash32("{seed}|{p},{q},{site}")`.
+/// `provinces`: `((p, q), free sites)`. A `--two` pair's page places otherwise: [`predict_pair_home`].
 pub fn predict_home(provinces: &[((i32, i32), Vec<u8>)], seed: &str) -> Option<((i32, i32), u8)> {
     use frontier_bots::home::hash32;
     let mut cands: Vec<&((i32, i32), Vec<u8>)> = provinces
@@ -336,6 +367,51 @@ pub fn predict_home(provinces: &[((i32, i32), Vec<u8>)], seed: &str) -> Option<(
         .min_by_key(|s| (hash32(&format!("{seed}|{p},{q},{s}")), **s))?;
     Some(((*p, *q), site))
 }
+
+/// A role of the TEST-ONLY `--two` contest pair (the launcher's `pair.role`, `controller.mjs` `homePairRole`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairRole {
+    First,
+    Second,
+}
+
+/// (fix-tg8-pair-home, Q-TG8-1 (a)) The page's first-home choice for a `--two` contest pair's role (verify-pr130, LP6-12):
+/// `controller.mjs` `homeSeed` = `"pair:{seasonAddress}"` for BOTH roles (seed `"pair:{season}|0"`), and `home.mjs`
+/// `planHomes` with `pair` reads the provinces with a free site in [`predict_home`]'s order — at most
+/// [`PAGE_HOME_READS`] of them — and takes the first one that has TWO free sites; its sites in the same hash order, the
+/// first role the first site and the second role the next one. `None`: no such province among those read (the page's
+/// `NoFreeHome`). Pinned to the page by the shared vector table `tests/fixtures/pair-home-vectors.json` (both sides run it).
+pub fn predict_pair_home(
+    provinces: &[((i32, i32), Vec<u8>)],
+    seed: &str,
+    role: PairRole,
+) -> Option<((i32, i32), u8)> {
+    use frontier_bots::home::hash32;
+    let mut cands: Vec<&((i32, i32), Vec<u8>)> = provinces
+        .iter()
+        .filter(|(_, sites)| !sites.is_empty())
+        .collect();
+    cands.sort_by_key(|((p, q), _)| {
+        (
+            ProvinceCoord::new(*p, *q).ring(),
+            hash32(&format!("{seed}|{p},{q}")),
+        )
+    });
+    let ((p, q), sites) = cands
+        .into_iter()
+        .take(PAGE_HOME_READS)
+        .find(|(_, sites)| sites.len() >= 2)?;
+    let mut sites = sites.clone();
+    sites.sort_by_key(|s| (hash32(&format!("{seed}|{p},{q},{s}")), *s));
+    let i = match role {
+        PairRole::First => 0,
+        PairRole::Second => 1,
+    };
+    Some(((*p, *q), sites[i]))
+}
+
+/// `home.mjs` `planHomes`: at most 24 Province reads per plan (one nation: one province per round).
+pub const PAGE_HOME_READS: usize = 24;
 
 /// The shortest province path from `from` to `target` (through provinces below `ring_next`; at most
 /// [`MAX_PATH_PROVINCES`] together with the target), `from` first and the target excluded; `None` when there is none.
@@ -391,6 +467,70 @@ pub fn route_on(
 pub fn settlers_needed(occupied: u32, open: u32, theta_bps: u64) -> u32 {
     let want = (theta_bps * open as u64).div_ceil(10_000) as u32;
     want.saturating_sub(occupied)
+}
+
+/// (fix-loop27) How many times the demo's fold may start from part 0 when a part comes back `FoldStale`.
+pub const FOLD_TRIES: u32 = 4;
+/// (fix-loop31) How long the demo waits for a joined second player's village before it fills land (real seconds).
+pub const PAIR_HOME_WAIT: Duration = Duration::from_secs(90);
+
+/// (fix-loop31) Whether a PlaceHome was refused TicketState (45) — its site taken a moment before — and nothing landed.
+pub fn is_site_taken(sent: &Sent) -> bool {
+    matches!(sent, Sent::Failed(e) if e.contains(&format!("(code Some({}))", fclient::abi::err::TICKET_STATE)))
+}
+/// (fix-loop31) How many sites one test participant's PlaceHome tries when the one it read is taken under it.
+pub const PLACE_TRIES: u32 = 4;
+
+/// (fix-loop27) Whether a FoldOccupancy outcome is the program's FoldStale refusal (44): a part landed with that error.
+/// Only a landed refusal counts — an `Unknown` outcome is never retried.
+pub fn is_fold_stale(sent: &Sent) -> bool {
+    matches!(sent, Sent::Failed(e) if e.contains(&format!("(code Some({}))", fclient::abi::err::FOLD_STALE)))
+}
+
+/// (fix-loop27, LP27 BREAK-1) FoldOccupancy 0, 1, 2 through `part`; on a FoldStale part, `next_bell` waits for the next
+/// bell to begin and the whole fold starts again from part 0 (the program's same-bell check is unchanged: a fold only
+/// counts when its three parts land in one bell). At most `tries` attempts; each retry is reported through `log`. Any
+/// other refusal or an unknown outcome stops at once, worded as before (nothing else is resent). Returns the retries.
+pub async fn fold_retrying<P, PF, N, NF>(
+    mut part: P,
+    mut next_bell: N,
+    tries: u32,
+    log: impl Fn(Value),
+) -> Result<u32, String>
+where
+    P: FnMut(u8) -> PF,
+    PF: std::future::Future<Output = Sent>,
+    N: FnMut() -> NF,
+    NF: std::future::Future<Output = Result<u32, String>>,
+{
+    let mut attempt = 1u32;
+    'fold: loop {
+        for p in 0..3u8 {
+            let what = format!("FoldOccupancy {p}");
+            match part(p).await {
+                Sent::Landed(_) => {}
+                sent @ Sent::Failed(_) if is_fold_stale(&sent) => {
+                    if attempt >= tries {
+                        return Err(format!(
+                            "{what}: {sent:?} (FoldStale on {tries} folds in a row; not resent again)"
+                        ));
+                    }
+                    let Sent::Failed(why) = &sent else {
+                        unreachable!()
+                    };
+                    let why = why.chars().take(160).collect::<String>();
+                    let bell = next_bell().await?;
+                    log(
+                        json!({"attempt": attempt, "stale_part": p, "restart_bell": bell, "of": tries, "why": why}),
+                    );
+                    attempt += 1;
+                    continue 'fold;
+                }
+                other => return Err(format!("{what}: {other:?} (not resent)")),
+            }
+        }
+        return Ok(attempt - 1);
+    }
 }
 
 pub(crate) async fn send(
@@ -451,9 +591,14 @@ fn free_site(state: &Shared, a: &Addresses, p: i16, q: i16) -> Option<u8> {
         .map(|i| i as u8)
 }
 
-/// The second player's home for the fort's nation `nation`: its own, if its Citizen already has one (and it is of that
-/// nation), else where the page will place it ([`predict_home`] over the chain's free sites, seed `"{wallet}|0"`).
-/// `((p, q), site, tile)`.
+/// A second player's home: `((p, q), site, tile)`.
+type BHome = ((i32, i32), u8, u8);
+
+/// The second player's home over a fort held by `nation`: its own, if its Citizen already has one (of whatever nation,
+/// [`pair_b_nation`]), else (fix-loop31: for the nation its Join chose, when it has joined; the fort's otherwise) where the pair's page will place it for the fort's nation ([`predict_pair_home`] for the
+/// second role over the chain's free sites, seed `"pair:{season}|0"`: Q-TG8-1 (a); before, the one-player
+/// `"{wallet}|0"` choice, which missed the page's site on 24 of 36 test maps). `((p, q), site, tile)` and the second
+/// player's nation.
 fn b_home_for(
     state: &Shared,
     a: &Addresses,
@@ -462,7 +607,7 @@ fn b_home_for(
     cq: &ConquestParams,
     seed: &[u8; 32],
     rings: u16,
-) -> Result<((i32, i32), u8, u8), String> {
+) -> Result<(BHome, u8), String> {
     let c = lock(state);
     if let Some(acc) = c.account(&a.citizen(b)) {
         let cit = acc.data;
@@ -480,19 +625,34 @@ fn b_home_for(
                 at(HR::Q).ok_or("B's home slot")?,
                 *cit.get(slot + HR::SITE).ok_or("B's home slot")?,
             );
-            if cit.get(C::FACTION) != Some(&nation) {
-                return Err(format!(
-                    "the second player already plays nation {:?}, not {nation}",
-                    cit.get(C::FACTION)
-                ));
-            }
             let h = fclient::decode::Holding::decode(
                 &c.account(&a.holding(p, q, site)).ok_or("B's Holding")?.data,
             )
             .map_err(|e| format!("B's Holding: {e:?}"))?;
-            return Ok(((p, q), site, h.tile));
+            // (the march's host takes its nation from the Holding; the Citizen must say the same)
+            if cit.get(C::FACTION) != Some(&h.faction) || h.faction > 5 {
+                return Err(format!(
+                    "the second player's Citizen names nation {:?}, its Holding {}",
+                    cit.get(C::FACTION),
+                    h.faction
+                ));
+            }
+            return Ok((
+                ((p, q), site, h.tile),
+                pair_b_nation(Some(h.faction), nation),
+            ));
         }
     }
+    // (fix-loop31, LP31 BREAK-2) joined and not placed yet: the nation the second player's own Join chose (the page
+    // places its village for that nation, never for another). Before, an unplaced second player was always predicted
+    // for the fort's nation ("defend"): two players who both picked Fjordal at once got `pair_not_ready "the second
+    // player plays nation 5, the pair's is 4"` once B's village landed.
+    let joined = c
+        .account(&a.citizen(b))
+        .and_then(|acc| crate::natural_play::joined(&acc.data, b))
+        .map(|(f, _)| f)
+        .filter(|f| *f <= 5);
+    let pn = joined.unwrap_or(nation);
     let clock = lk::season_clock(&c, a)?;
     let bell = clock.bell_at(c.unix_timestamp()).unwrap_or(0);
     let mut provs: Vec<((i32, i32), Vec<u8>)> = vec![];
@@ -502,7 +662,7 @@ fn b_home_for(
             for q in -ring..=ring {
                 let pc = ProvinceCoord::new(p, q);
                 if pc.ring() as i32 != ring
-                    || home_nation(pc, cq.placement, cq.heartland_max_ring, seed) != Some(nation)
+                    || home_nation(pc, cq.placement, cq.heartland_max_ring, seed) != Some(pn)
                 {
                     continue;
                 }
@@ -514,7 +674,7 @@ fn b_home_for(
                 };
                 let sites = frontier_bots::home::home_sites(
                     &pv,
-                    nation,
+                    pn,
                     bell,
                     rings,
                     Some(cq.heartland_max_ring as u16),
@@ -525,19 +685,25 @@ fn b_home_for(
             }
         }
     }
-    let ((p, q), site) = predict_home(&provs, &format!("{b}|0"))
-        .ok_or_else(|| format!("no free home site for nation {nation}"))?;
+    let ((p, q), site) =
+        predict_pair_home(&provs, &format!("pair:{}|0", a.season), PairRole::Second)
+            .ok_or_else(|| format!("no province with two free home sites for nation {pn}"))?;
     let tile = tiles
         .iter()
         .find(|(x, _)| *x == (p, q))
         .map(|(_, t)| t[site as usize])
         .ok_or("the predicted site's tile")?;
-    Ok(((p, q), site, tile))
+    let b_nation = match joined {
+        Some(f) => pair_b_nation(Some(f), nation),
+        None => pair_b_nation(None, nation),
+    };
+    Ok((((p, q), site, tile), b_nation))
 }
 
 /// TEST-ONLY contest pair: once the second player's own PlaceHome has landed and the demo has chosen the fort, both routes
 /// are checked again on the chain's records (A's village tile and B's actual village tile to the keep tile, B playing the
-/// fort's nation). The `pair_ready` line, or why not (`pair_not_ready`). Reads only.
+/// pair's nation `t.b_nation`: the fort's when defending, its own placed one when attacking, #299). The `pair_ready` line,
+/// or why not (`pair_not_ready`). Reads only.
 pub fn verify_pair(
     state: &Shared,
     a: &Addresses,
@@ -563,10 +729,10 @@ pub fn verify_pair(
         &c.account(&a.holding(p, q, site)).ok_or("B's Holding")?.data,
     )
     .map_err(|e| format!("B's Holding: {e:?}"))?;
-    if h.faction != t.nation {
+    if h.faction != t.b_nation {
         return Err(format!(
-            "the second player plays nation {}, the fort's is {}",
-            h.faction, t.nation
+            "the second player plays nation {}, the pair's is {} (the fort's {})",
+            h.faction, t.b_nation, t.nation
         ));
     }
     let view = |pc: (i32, i32)| -> Option<ProvinceView> {
@@ -600,12 +766,13 @@ pub fn verify_pair(
     let br = route_on(&bp, t.target, t.keep_tile, ((p, q), h.tile), view)
         .map_err(|e| format!("second player: {e}"))?;
     Ok(
-        json!({"target": {"p": t.target.0, "q": t.target.1, "keep_tile": t.keep_tile, "holder": keep.0}, "first_steps": ar.len(), "second_home": {"p": p, "q": q, "site": site, "tile": h.tile}, "second_steps": br.len(), "as_predicted": ((p, q), site) == (t.b_home.0, t.b_home.1)}),
+        json!({"target": {"p": t.target.0, "q": t.target.1, "keep_tile": t.keep_tile, "holder": keep.0}, "first_steps": ar.len(), "second_home": {"p": p, "q": q, "site": site, "tile": h.tile}, "second_nation": h.faction, "second_role": t.b_role(), "second_steps": br.len(), "as_predicted": ((p, q), site) == (t.b_home.0, t.b_home.1)}),
     )
 }
 
 /// Runs the demo setup on `state` (the natural world's chain, after the player's PlaceHome on `home`). Prints one line
-/// per step through `out`. Stops at the first refusal or unknown outcome (nothing is resent) or on `stop`.
+/// per step through `out`. Stops at the first refusal or unknown outcome (nothing is resent) or on `stop` — except a
+/// FoldStale fold part, which restarts that fold at the next bell ([`fold_retrying`], at most [`FOLD_TRIES`] folds).
 pub async fn run(
     state: Shared,
     a: Addresses,
@@ -618,6 +785,44 @@ pub async fn run(
     out: impl Fn(Value),
 ) -> Result<(), String> {
     let mut settlers = 0u32;
+    // (fix-loop31, LP31 BREAK-2) a `--two` pair whose second player has JOINED and whose village has not landed yet: its
+    // PlaceHome is waited for (at most PAIR_HOME_WAIT, the natural clock) before the demo fills the first player's wedge
+    // with test villages — two players who picked one nation within seconds had the second's chosen site taken by the
+    // fill (refused 45, TicketState) and its village then placed far away. A second player that has not joined is not
+    // waited for (the page suggests the fort's nation once the fort is chosen).
+    if let Some((b, _)) = &pair {
+        let pending = |st: &Shared| {
+            let c = lock(st);
+            c.account(&a.citizen(b)).is_some_and(|acc| {
+                crate::natural_play::joined(&acc.data, b).is_some()
+                    && acc
+                        .data
+                        .get(C::FLAGS)
+                        .is_some_and(|f| f & C::FLAG_HOME_GRANTED == 0)
+            })
+        };
+        if pending(&state) {
+            out(line(
+                "pair_home_wait",
+                scale,
+                0,
+                json!({"wait_s": PAIR_HOME_WAIT.as_secs()}),
+            ));
+            let until = std::time::Instant::now() + PAIR_HOME_WAIT;
+            while pending(&state) && std::time::Instant::now() < until {
+                if *stop.borrow() {
+                    return Err("stopped".into());
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            out(line(
+                "pair_home_waited",
+                scale,
+                0,
+                json!({"placed": !pending(&state)}),
+            ));
+        }
+    }
     out(line(
         "started",
         scale,
@@ -633,19 +838,57 @@ pub async fn run(
         json!({"chain_unix": lock(&state).unix_timestamp()}),
     ));
     let opener = funded(&state, 500_000_000_000, &stop).await?;
-    let fold = |st: Shared, k: Keypair, mut s: tokio::sync::watch::Receiver<bool>, a: Addresses| async move {
-        for part in 0..3u8 {
-            send(
-                &st,
-                &k,
-                ix::fold_occupancy(&a, k.pubkey(), part),
-                &format!("FoldOccupancy {part}"),
-                &mut s,
-            )
-            .await?;
-        }
-        Ok::<(), String>(())
+    // the Season's clock (read once; FoldOccupancy's bells and the wait for the opening's next bell)
+    let clock = {
+        let c = lock(&state);
+        lk::season_clock(&c, &a)?
     };
+    // (fix-loop27, LP27 BREAK-1) the three parts must land in one bell (`map.rs` FoldStale); at ×60 a bell is 10 s and a
+    // loaded machine can straddle it. A FoldStale part restarts the WHOLE fold from part 0 at the start of the next
+    // bell (part 0 restamps `fold_bell`), at most FOLD_TRIES times, each retry printed; any other outcome still stops.
+    let fold =
+        |st: Shared, k: Keypair, s: tokio::sync::watch::Receiver<bool>, a: Addresses, n: u32| {
+            let out = &out;
+            async move {
+                let bell_now = || clock.bell_at(lock(&st).unix_timestamp()).unwrap_or(0);
+                fold_retrying(
+                    |part| {
+                        let (st, k, a, mut s) =
+                            (st.clone(), k.insecure_clone(), a.clone(), s.clone());
+                        async move {
+                            let ix = ix::fold_occupancy(&a, k.pubkey(), part);
+                            submit_and_wait(
+                                &st,
+                                &k,
+                                ix,
+                                &format!("FoldOccupancy {part}"),
+                                Duration::from_secs(60),
+                                &mut s,
+                            )
+                            .await
+                        }
+                    },
+                    || {
+                        let from = bell_now();
+                        let s = s.clone();
+                        let bell_now = &bell_now;
+                        async move {
+                            while bell_now() <= from {
+                                if *s.borrow() {
+                                    return Err("stopped".to_string());
+                                }
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                            }
+                            Ok(bell_now())
+                        }
+                    },
+                    FOLD_TRIES,
+                    |v| out(line("fold_retry", scale, n, v)),
+                )
+                .await
+                .map(|_| ())
+            }
+        };
     // 2. test participants on the player's wedge, up to θ
     let wedge_of = |p: i32, q: i32| ProvinceCoord::new(p, q).wedge();
     let wh = wedge_of(home.0 as i32, home.1 as i32).ok_or("the home has no wedge")? as usize;
@@ -660,6 +903,7 @@ pub async fn run(
             opener.insecure_clone(),
             stop.clone(),
             a.clone(),
+            settlers,
         )
         .await?;
         let fd = bytes(&state, &a.frontier())?;
@@ -678,7 +922,7 @@ pub async fn run(
             break;
         }
         for _ in 0..need {
-            let Some(&(fp, fq, nation)) = fill
+            let Some(&(_, _, nation)) = fill
                 .iter()
                 .find(|h| free_site(&state, &a, h.0, h.1).is_some())
             else {
@@ -697,34 +941,58 @@ pub async fn run(
             .await?;
             let (f, sh) = crate::natural_play::joined(&bytes(&state, &a.citizen(&w))?, &w)
                 .ok_or("the test participant did not join")?;
-            let site = free_site(&state, &a, fp, fq).ok_or("the site was taken")?;
-            send(
-                &state,
-                &k,
-                ix::place_home(
-                    &a,
-                    &fclient::ix::Player {
-                        actor: w,
-                        payer: w,
-                        wallet: w,
-                    },
-                    ix::Site { p: fp, q: fq, site },
-                    f,
-                    sh,
-                ),
-                "test participant PlaceHome",
-                &mut stop,
-            )
-            .await?;
+            // (fix-loop31, LP31 BREAK-2) a person's village may land on the very site between its read and this send (a
+            // `--two` second player of the first player's nation): refused TicketState (45) before landing, nothing
+            // landed — the next free site of the wedge is taken, at most PLACE_TRIES times. Anything else stops as before.
+            let mut tries = 0u32;
+            loop {
+                tries += 1;
+                let (fp, fq, site) = fill
+                    .iter()
+                    .filter(|h| h.2 == nation)
+                    .find_map(|h| free_site(&state, &a, h.0, h.1).map(|s| (h.0, h.1, s)))
+                    .ok_or_else(|| format!("no free site left in wedge {wh}"))?;
+                let sent = submit_and_wait(
+                    &state,
+                    &k,
+                    ix::place_home(
+                        &a,
+                        &fclient::ix::Player {
+                            actor: w,
+                            payer: w,
+                            wallet: w,
+                        },
+                        ix::Site { p: fp, q: fq, site },
+                        f,
+                        sh,
+                    ),
+                    "test participant PlaceHome",
+                    Duration::from_secs(60),
+                    &mut stop,
+                )
+                .await;
+                match sent {
+                    Sent::Landed(_) => break,
+                    s if is_site_taken(&s) && tries < PLACE_TRIES => {
+                        out(line(
+                            "place_retry",
+                            scale,
+                            settlers,
+                            json!({"p": fp, "q": fq, "site": site, "try": tries}),
+                        ));
+                    }
+                    other => {
+                        return Err(format!(
+                            "test participant PlaceHome: {other:?} (not resent)"
+                        ))
+                    }
+                }
+            }
             settlers += 1;
         }
     }
     out(line("settled", scale, settlers, json!({"wedge": wh})));
     // 3. a turn after the last opening: fold, OpenRing, the ring seed, the neighbours
-    let clock = {
-        let c = lock(&state);
-        lk::season_clock(&c, &a)?
-    };
     let last = u32::from_le_bytes(
         bytes(&state, &a.frontier())?[FR::LAST_RING_OPEN_BELL..][..4]
             .try_into()
@@ -741,6 +1009,7 @@ pub async fn run(
         opener.insecure_clone(),
         stop.clone(),
         a.clone(),
+        settlers,
     )
     .await?;
     let d = u16::from_le_bytes(
@@ -859,6 +1128,8 @@ pub async fn run(
     let mut opened = vec![];
     let mut refused = vec![];
     let mut chosen = None;
+    // (fix-loop31, LP31 BREAK-2) a fort the first player reaches whose only refusal is the second player's predicted route
+    let mut pair_fallback: Option<(PairTarget, usize)> = None;
     for (path, target) in cands.iter().take(12) {
         let mut refused_open = None;
         for p in path.iter().skip(1).chain(std::iter::once(target)) {
@@ -906,10 +1177,11 @@ pub async fn run(
                 //  will place it — must reach the same fort over the chain's records, or the next candidate is tried)
                 if let Some((b, slot)) = &pair {
                     let Some((holder, keep_tile, _)) = view(*target).and_then(|v| v.keep) else {
+                        refused.push(json!({"p": target.0, "q": target.1, "why": "second player: the fort has no keep"}));
                         continue;
                     };
                     match b_home_for(&state, &a, b, holder, &cq, &seed, d) {
-                        Ok(bh) => {
+                        Ok((bh, b_nation)) => {
                             let bpath = province_path(bh.0, *target, d as u32);
                             match bpath
                                 .ok_or_else(|| {
@@ -923,6 +1195,7 @@ pub async fn run(
                                         target: *target,
                                         keep_tile,
                                         nation: holder,
+                                        b_nation,
                                         a_start: start,
                                         a_steps: route.len(),
                                         b_home: bh,
@@ -931,6 +1204,21 @@ pub async fn run(
                                 }
                                 Err(why) => {
                                     refused.push(json!({"p": target.0, "q": target.1, "why": format!("second player: {why}")}));
+                                    // (fix-loop31: kept as the fort of last resort — the first player's demo goes on, and
+                                    //  the pair's own check says why the second player cannot reach it)
+                                    pair_fallback.get_or_insert((
+                                        PairTarget {
+                                            target: *target,
+                                            keep_tile,
+                                            nation: holder,
+                                            b_nation,
+                                            a_start: start,
+                                            a_steps: route.len(),
+                                            b_home: bh,
+                                            b_steps: 0,
+                                        },
+                                        route.len(),
+                                    ));
                                     continue;
                                 }
                             }
@@ -947,10 +1235,21 @@ pub async fn run(
             Err(why) => refused.push(json!({"p": target.0, "q": target.1, "why": why})),
         }
     }
+    // (fix-loop31, LP31 BREAK-2: a second player's predicted village that reaches no fort — joined for the first player's
+    //  nation after the demo filled that nation's nearby land — no longer stops the FIRST player's demo: the first fort
+    //  it reaches is taken, and `pair_not_ready` names the second player's own reason once its village is read)
+    if chosen.is_none() {
+        if let (Some((t, steps)), Some((_, slot))) = (pair_fallback.take(), &pair) {
+            let keep = view(t.target).and_then(|v| v.keep);
+            chosen = Some((t.target, steps, keep));
+            *slot.lock().unwrap() = Some(t);
+        }
+    }
     let Some((target, steps, Some((holder, tile, _)))) = chosen else {
-        return Err(format!("no keep of another nation than {nation} in ring {d} is reachable by a march from the village tile {} of {home:?} ({} candidates refused): not ready", start.1, refused.len()));
+        // (fix-loop28: each refusal's reason is printed, LP28 BREAK-2 had only their count)
+        return Err(format!("no keep of another nation than {nation} in ring {d} is reachable by a march from the village tile {} of {home:?} ({} candidates refused: {}): not ready", start.1, refused.len(), Value::Array(refused)));
     };
-    let pair_line = pair.as_ref().and_then(|(_, slot)| slot.lock().unwrap().clone()).map(|t| json!({"second_player_nation": t.nation, "second_player_home": {"p": t.b_home.0.0, "q": t.b_home.0.1, "site": t.b_home.1, "tile": t.b_home.2}, "second_player_route_steps": t.b_steps}));
+    let pair_line = pair.as_ref().and_then(|(_, slot)| slot.lock().unwrap().clone()).map(|t| json!({"second_player_nation": t.b_nation, "second_player_role": t.b_role(), "second_player_home": {"p": t.b_home.0.0, "q": t.b_home.0.1, "site": t.b_home.1, "tile": t.b_home.2}, "second_player_route_steps": t.b_steps}));
     if pair.is_some() && pair_line.is_none() {
         return Err(format!(
             "no fort in ring {d} is reachable by both players: not ready"
@@ -969,6 +1268,239 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// (fix-loop27) The program's FoldOccupancy rule (`map.rs`): part 0 stamps the bell; parts 1 and 2 need the same
+    /// bell and the previous part, else FoldStale (44). Each send costs `cost` seconds of a `bell_s`-second bell.
+    struct FoldModel {
+        now: f64,
+        bell_s: f64,
+        cost: f64,
+        fold_bell: u32,
+        fold_part: u8,
+        folded: Vec<u32>,
+        sent: Vec<u8>,
+    }
+    impl FoldModel {
+        fn bell(&self) -> u32 {
+            (self.now / self.bell_s) as u32
+        }
+        fn send(&mut self, part: u8) -> Sent {
+            self.sent.push(part);
+            self.now += self.cost;
+            let b = self.bell();
+            let stale = || {
+                Sent::Failed(format!("FoldOccupancy {part} failed: InstructionError(4, Custom(44)) (code Some(44)) []"))
+            };
+            match part {
+                0 => {
+                    self.fold_bell = b;
+                    self.fold_part = 1;
+                }
+                1 | 2 if self.fold_part != part || self.fold_bell != b => return stale(),
+                1 => self.fold_part = 2,
+                _ => {
+                    self.fold_part = 0;
+                    self.folded.push(b);
+                }
+            }
+            Sent::Landed(format!("sig{}", self.sent.len()))
+        }
+    }
+    fn run_model(m: FoldModel, tries: u32) -> (Result<u32, String>, FoldModel, Vec<Value>) {
+        let m = std::cell::RefCell::new(m);
+        let logs = std::cell::RefCell::new(vec![]);
+        let r = futures_lite_block(fold_retrying(
+            |p| {
+                let r = m.borrow_mut().send(p);
+                async move { r }
+            },
+            || {
+                let mut g = m.borrow_mut();
+                let from = g.bell();
+                // the wait: the clock runs to the start of the next bell
+                g.now = (from + 1) as f64 * g.bell_s;
+                let b = g.bell();
+                async move { Ok(b) }
+            },
+            tries,
+            |v| logs.borrow_mut().push(v),
+        ));
+        (r, m.into_inner(), logs.into_inner())
+    }
+    fn futures_lite_block<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+    fn model(now: f64, cost: f64) -> FoldModel {
+        FoldModel {
+            now,
+            bell_s: 10.0,
+            cost,
+            fold_bell: 0,
+            fold_part: 0,
+            folded: vec![],
+            sent: vec![],
+        }
+    }
+
+    #[test]
+    fn a_fold_straddling_a_bell_restarts_from_part_0_at_the_next_bell_and_lands() {
+        // ×60: a 10-s bell; a loaded machine takes 3 s a part, starting 5 s into bell 7 → part 1 lands in bell 8
+        let (r, m, logs) = run_model(model(75.0, 3.0), FOLD_TRIES);
+        assert_eq!(r, Ok(1), "one retry");
+        assert_eq!(
+            m.sent,
+            vec![0, 1, 0, 1, 2],
+            "the whole fold again from part 0"
+        );
+        assert_eq!(
+            m.folded,
+            vec![9],
+            "folded in ONE bell (the program's check unchanged)"
+        );
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0]["stale_part"], 1);
+        assert_eq!(logs[0]["restart_bell"], 9);
+        assert_eq!(logs[0]["attempt"], 1);
+        assert_eq!(logs[0]["of"], FOLD_TRIES);
+        assert!(logs[0]["why"].as_str().unwrap().contains("Custom(44)"));
+        // part 2 straddling too
+        let (r, m, logs) = run_model(model(73.0, 3.0), FOLD_TRIES);
+        assert_eq!(
+            (r, m.sent, logs[0]["stale_part"].clone()),
+            (Ok(1), vec![0, 1, 2, 0, 1, 2], json!(2))
+        );
+        // no straddle: no retry, nothing logged
+        let (r, m, logs) = run_model(model(70.0, 3.0), FOLD_TRIES);
+        assert_eq!((r, m.sent, logs.len()), (Ok(0), vec![0, 1, 2], 0));
+    }
+
+    #[test]
+    fn a_fold_that_never_fits_a_bell_stops_after_fold_tries_worded() {
+        // 6 s a part: three parts never fit one 10-s bell
+        let (r, m, logs) = run_model(model(0.0, 6.0), FOLD_TRIES);
+        let e = r.unwrap_err();
+        assert!(e.starts_with("FoldOccupancy 1: Failed("), "{e}");
+        assert!(
+            e.contains("Custom(44)")
+                && e.contains(&format!("FoldStale on {FOLD_TRIES} folds in a row")),
+            "{e}"
+        );
+        assert_eq!(
+            m.sent.len(),
+            2 * FOLD_TRIES as usize,
+            "bounded: {:?}",
+            m.sent
+        );
+        assert_eq!(logs.len(), FOLD_TRIES as usize - 1);
+        assert!(m.folded.is_empty());
+    }
+
+    #[test]
+    fn only_a_landed_fold_stale_is_retried() {
+        let s = |e: &str| Sent::Failed(e.into());
+        assert!(is_fold_stale(&s(
+            "FoldOccupancy 2 failed: InstructionError(4, Custom(44)) (code Some(44)) [..]"
+        )));
+        assert!(!is_fold_stale(&s(
+            "FoldOccupancy 2 failed: InstructionError(4, Custom(45)) (code Some(45)) [..]"
+        )));
+        assert!(!is_fold_stale(&s(
+            "FoldOccupancy 2 failed: x (code Some(440)) [..]"
+        )));
+        assert!(!is_fold_stale(&Sent::Unknown {
+            signature: "s".into(),
+            why: "Custom(44) (code Some(44))".into()
+        }));
+        assert!(!is_fold_stale(&Sent::Landed("s".into())));
+        for (out, word) in [
+            (
+                s("FoldOccupancy 1 failed: InstructionError(4, Custom(45)) (code Some(45)) []"),
+                "Failed(",
+            ),
+            (
+                Sent::Unknown {
+                    signature: "s".into(),
+                    why: "did not land".into(),
+                },
+                "Unknown {",
+            ),
+        ] {
+            let calls = std::cell::Cell::new(0);
+            let waits = std::cell::Cell::new(0);
+            let r = futures_lite_block(fold_retrying(
+                |p| {
+                    calls.set(calls.get() + 1);
+                    let o = if p == 0 {
+                        Sent::Landed("s".into())
+                    } else {
+                        out.clone()
+                    };
+                    async move { o }
+                },
+                || {
+                    waits.set(waits.get() + 1);
+                    async { Ok(0) }
+                },
+                FOLD_TRIES,
+                |_| panic!("no retry line"),
+            ));
+            let e = r.unwrap_err();
+            assert!(
+                e.starts_with("FoldOccupancy 1: ")
+                    && e.contains(word)
+                    && e.ends_with("(not resent)"),
+                "{e}"
+            );
+            assert_eq!(
+                (calls.get(), waits.get()),
+                (2, 0),
+                "stops at once, as before"
+            );
+        }
+        // a stop while waiting for the next bell ends the fold
+        let r = futures_lite_block(fold_retrying(
+            |p| {
+                let o = if p == 0 {
+                    Sent::Landed("s".into())
+                } else {
+                    Sent::Failed("(code Some(44))".into())
+                };
+                async move { o }
+            },
+            || async { Err("stopped".to_string()) },
+            FOLD_TRIES,
+            |_| {},
+        ));
+        assert_eq!(r, Err("stopped".into()));
+    }
+
+    #[test]
+    fn both_demo_folds_go_through_the_retrying_fold() {
+        let src = include_str!("capture_demo.rs");
+        let run = &src[src.find("pub async fn run(").unwrap()..src.find("#[cfg(test)]").unwrap()];
+        assert_eq!(run.matches("fold_retrying(").count(), 1, "one fold closure");
+        assert!(
+            run.matches(" fold(\n").count() >= 2,
+            "both folds (participants, the ring)"
+        );
+        assert!(
+            run.contains("FOLD_TRIES,") && run.contains("\"fold_retry\""),
+            "bounded and printed"
+        );
+        assert!(
+            !run.contains("send(\n                &st,"),
+            "no fold part through the stop-at-once send"
+        );
+        let fold_at = run.find("let fold =").unwrap();
+        let wait_at = run.find("while bell_now() <= from {").unwrap();
+        assert!(
+            fold_at < wait_at && wait_at < run.find("// 2. test participants").unwrap(),
+            "waits for the next bell"
+        );
+    }
     #[test]
     fn the_demo_options_are_explicit_exact_and_together() {
         let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -1332,7 +1864,10 @@ mod tests {
         );
         assert!(
             run.contains("passable: pv.passable_mask")
-                && run.contains("c.keep).map(|k| (k.holder, k.tile, k.heartland_safe))"),
+                && run
+                    .split_whitespace()
+                    .collect::<String>()
+                    .contains("c.keep).map(|k|(k.holder,k.tile,k.heartland_safe))"),
             "the chain's own records"
         );
         assert!(
@@ -1362,13 +1897,114 @@ mod tests {
             "Holding and Citizen nations agree, or not ready"
         );
         // (review: a refused OpenProvince is simulated first and moves on to the next candidate; nothing is sent for it)
-        let open_at = run.find("let ix = ix::open_province(").unwrap();
-        let sim_at = run[open_at..]
-            .find("lk::simulate_ix(&c, &opener, &ix)")
+        // (fix-loop27: rustfmt 41612da8e split these lines; the pins compare without whitespace)
+        let flat: String = run.split_whitespace().collect();
+        let nows = |x: &str| x.split_whitespace().collect::<String>();
+        let open_at = flat.find(&nows("let ix = ix::open_province(")).unwrap();
+        let sim_at = flat[open_at..]
+            .find(&nows("lk::simulate_ix(&c, &opener, &ix)"))
             .unwrap();
-        let send_at = run[open_at..].find("send(&state, &opener, ix, ").unwrap();
+        let send_at = flat[open_at..]
+            .find(&nows("send(&state, &opener, ix, "))
+            .unwrap();
         assert!(sim_at < send_at, "simulated before it is sent");
-        assert!(run.contains("if let Some(why) = refused_open { refused.push(json!({\"p\": target.0, \"q\": target.1, \"why\": why})); continue; }"));
+        assert!(flat.contains(&nows("if let Some(why) = refused_open { refused.push(json!({\"p\": target.0, \"q\": target.1, \"why\": why})); continue; }")));
+    }
+    #[test]
+    fn a_placed_second_player_of_any_nation_keeps_its_nation_and_the_fort_stays_a_candidate() {
+        // (fix-loop28, LP28 BREAK-2: both players Fjordal (5), B's home placed before the fort was chosen; every fort was
+        //  refused "the second player already plays nation 5, not N")
+        for holder in 0..6u8 {
+            assert_eq!(
+                pair_b_nation(None, holder),
+                holder,
+                "not placed: the fort's nation is suggested"
+            );
+            assert_eq!(pair_role(pair_b_nation(None, holder), holder), "defend");
+            for placed in 0..6u8 {
+                let b = pair_b_nation(Some(placed), holder);
+                assert_eq!(b, placed, "placed: its own nation, never refused");
+                assert_eq!(
+                    pair_role(b, holder),
+                    if placed == holder { "defend" } else { "attack" }
+                );
+            }
+        }
+        let src = include_str!("capture_demo.rs");
+        let b_home =
+            &src[src.find("fn b_home_for(").unwrap()..src.find("pub fn verify_pair(").unwrap()];
+        assert!(
+            !b_home.contains("already plays nation"),
+            "a placed second player is never refused for its nation"
+        );
+        assert!(
+            b_home.contains("pair_b_nation(Some(h.faction), nation)")
+                && b_home.contains("pair_b_nation(None, nation)")
+        );
+        // (fix-tg8-pair-home, Q-TG8-1 (a)) an unplaced second player is predicted as the pair's page places it: the pair
+        // seed (controller.mjs homeSeed "pair:{seasonAddress}", rotation 0) and the second role (home.mjs planHomes pair)
+        assert!(
+            b_home.contains(
+                r#"predict_pair_home(&provs, &format!("pair:{}|0", a.season), PairRole::Second)"#
+            ),
+            "b_home_for predicts with the pair's rule"
+        );
+        assert!(
+            !b_home.contains("predict_home(&provs"),
+            "not the one-player rule"
+        );
+        // (fix-loop31, LP31 BREAK-2) joined, not placed: the nation of its own Join (both Fjordal → attack), predicted
+        // for that nation's provinces; never the fort's nation over the Join's
+        assert!(
+            b_home.contains("crate::natural_play::joined(&acc.data, b)")
+                && b_home.contains("Some(f) => pair_b_nation(Some(f), nation)")
+                && b_home.contains("let pn = joined.unwrap_or(nation);")
+                && b_home.contains("!= Some(pn)")
+                && !b_home.contains("!= Some(nation)"),
+            "an unplaced second player keeps the nation it joined"
+        );
+        // (fix-loop31) a joined, unplaced second player's village is waited for before the fill, bounded; and its
+        // predicted route never stops the first player's demo (the fort of last resort, then the pair's own check)
+        let run_src =
+            &src[src.find("pub async fn run(").unwrap()..src.find("#[cfg(test)]").unwrap()];
+        let wait_at = run_src.find("\"pair_home_wait\"").expect("the wait line");
+        assert!(
+            wait_at < run_src.find("\"started\"").unwrap(),
+            "waited for before the demo starts filling"
+        );
+        assert!(run_src.contains("std::time::Instant::now() + PAIR_HOME_WAIT"));
+        assert!(PAIR_HOME_WAIT.as_secs() > 0 && PAIR_HOME_WAIT.as_secs() <= 120);
+        assert!(run_src.contains(
+            "if let (Some((t, steps)), Some((_, slot))) = (pair_fallback.take(), &pair) {"
+        ));
+        // (fix-loop31, live: the second player's village landed on the fill's site → the fill re-picks in its nation)
+        assert!(run_src.contains("s if is_site_taken(&s) && tries < PLACE_TRIES => {"));
+        assert!(run_src.contains(".filter(|h| h.2 == nation)"));
+        assert!(is_site_taken(&Sent::Failed(
+            "x failed: InstructionError(4, Custom(45)) (code Some(45)) [..]".into()
+        )));
+        assert!(!is_site_taken(&Sent::Failed("(code Some(44))".into())));
+        assert!(!is_site_taken(&Sent::Unknown {
+            signature: "s".into(),
+            why: "w".into()
+        }));
+        for holder in 0..5u8 {
+            assert_eq!(
+                pair_role(pair_b_nation(Some(5), holder), holder),
+                "attack",
+                "both Fjordal: the pair attacks"
+            );
+        }
+        let verify =
+            &src[src.find("pub fn verify_pair(").unwrap()..src.find("pub async fn run(").unwrap()];
+        assert!(
+            verify.contains("h.faction != t.b_nation"),
+            "the re-check holds the pair's own nation"
+        );
+        let run = &src[src.find("pub async fn run(").unwrap()..src.find("#[cfg(test)]").unwrap()];
+        assert!(run
+            .contains("\"second_player_nation\": t.b_nation, \"second_player_role\": t.b_role()"));
+        assert!(run.contains("candidates refused: {}): not ready\", start.1, refused.len(), Value::Array(refused))"), "the refusals are printed");
     }
     #[test]
     fn the_32_step_boundary_is_exact() {

@@ -1,4 +1,4 @@
-// The guide on a conquest season (program version 3): seven steps from the
+// The guide on a conquest season (program version 3): eight steps from the
 // first village to a province taken, each ticked from the records the page
 // holds and from nothing else —
 //   1 the first village      the viewer's Holding
@@ -9,14 +9,15 @@
 //                            anywhere —, or the step was skipped. Its report is the first battle the viewer checks.
 //   5 build                  the Holding's queue or its production above the base (done while the first march walks;
 //                            a building does not pass the steps before it: reach ignores it)
-//   6 march on a keep        a march of the viewer to a province whose keep another nation holds, or
+//   6 march on a keep        a march of the viewer to the tile of a keep another nation holds (verify-pr320: a march
+//                            row with no tile, by its province; a camp elsewhere in that province is not it), or
 //                            a host of the viewer standing on such a keep's tile; a march whose turn is
 //                            resolved with no host left on the tile and no contest is turned back, and
 //                            the step is current again (it says so, and what the keeps take)
 //   7 hold it for 72 turns   that keep's record names the viewer's nation as the contender, the keep being one the
 //                            viewer's own host stands on or own march is bound for: its count
-//   8 the capture            a capture record (keep_taken) to the viewer's nation, or the keep's holder
-//                            is now the viewer's nation after its contest
+//   8 the capture            a capture record (keep_taken) to the viewer's nation of a keep the viewer took part in
+//                            (its host on the keep's tile, its march or its clash there) — not a nation-mate's capture
 // One "next thing" at a time (UX design 7.4, 11.11): the current step's sentence and its one press, which
 // opens the thing the step needs (the village's card, the host's list of keeps, the keep).
 import { html, raw } from '../../util.mjs';
@@ -31,7 +32,7 @@ import { keepArrival } from '../hud/rulebook.mjs';
 import { provinceName } from '../hud/place.mjs';
 import { hostRows } from './host.mjs';
 import { cardHead } from './parts.mjs';
-import { viewKeeps, fogNow } from '../map/fog.mjs';
+import { guideKeeps, fogNow } from '../map/fog.mjs';
 import { holdingModel } from './holding.mjs';
 import { worldContinues } from '../clock.mjs';
 import { turnsLine } from '../seasonterms.mjs';
@@ -42,6 +43,7 @@ import { planRoute, arrivalWindow } from '../fmarch.mjs';
 import { MAX_PATH_STEPS } from '../seal.mjs';
 import { MAX_ROUTE_PROVINCES } from '../fkeepreach.mjs';
 import { palisadeHexesOf } from '../s1walk.mjs';
+import { closedPlaceOf, closedRevOf } from '../map/world.mjs';
 import { routeArrival } from './march.mjs';
 import { viewTile } from '../map/fog.mjs';
 import { dueText } from './shell.mjs';
@@ -53,7 +55,9 @@ export const CONQUEST_STEPS = Object.freeze(['village', 'train', 'muster', 'camp
 const SIDE_STEPS = new Set(['build']);
 const int = Number.isInteger;
 
-const keepsOf = FS => (FS.conquest?.keeps instanceof Map ? [...viewKeeps(FS.conquest.keeps).values()] : []);
+// (fix-lp29-fog-fort, owner 2026-11-28 Q-LP29-1 (b): the guide's keeps — map/fog.mjs guideKeeps: the fog's, plus the capture
+//  demo's prepared fort under the fog, named without its defenders; every other world reads exactly the fog's)
+const keepsOf = FS => (FS.conquest?.keeps instanceof Map ? [...guideKeeps(FS.conquest.keeps).values()] : []);
 
 /**
  * What the records say of the viewer on the way to a province: `{village, built, trained, host, marched, holding:
@@ -73,7 +77,10 @@ export function conquestFacts(FS) {
   // contest there was turned back (the first turn decides it): it no longer counts as "marched" — the guide goes back
   // to the march and says so (seen in the UI check of 2026-10-26: a first march of 100 spearmen on a keep of 100 was
   // pushed home, and the guide kept saying "hold the keep's tile for 72 turns" until the march was settled)
-  const keepOf = m => (m?.dest ? keeps.find(k => k.p === m.dest.p && k.q === m.dest.q && foreign(k)) ?? null : null);
+  // (verify-pr320: on the keep's own tile where the march names one — a march on a barbarian camp in a province that
+  //  also has a keep ticked 「砦へ進軍」 and skipped the capture demo's "March on the demo keep" step, live in a
+  //  `--demo --ai 2` world: camp at 0,1 tile 36, keep at tile 18)
+  const keepOf = m => (m?.dest ? keeps.find(k => k.p === m.dest.p && k.q === m.dest.q && foreign(k) && (!int(m.dest.tile) || !int(k.tile) || k.tile === m.dest.tile)) ?? null : null);
   const turnedBack = m => {
     const k = keepOf(m);
     return !!k && m.facts?.pipeline === 'resolved' && !(standing && standing.p === k.p && standing.q === k.q) && !(int(f) && k.contender === f);
@@ -101,7 +108,18 @@ export function conquestFacts(FS) {
   // whose own march was turned back — read "hold the keep's tile for 72 turns" (the live check of 2026-10-26)
   const mine = k => int(f) && k.contender === f;
   const contest = [standing, revealed, sealed].find(k => k && mine(k)) ?? null;
-  const gain = (FS.conquest?.events ?? []).filter(e => e.kind === 'keep_taken' && e.to === f).at(-1) ?? null;
+  // (fix-loop31, LP31 BREAK-1: a capture counts for the viewer's guide only where the viewer took part — its own host
+  //  stands on that keep's tile (the garrison a capture leaves), or a march of its (on the list, or sealed by this page
+  //  and not answered "no"), or its own clash, was at that province. Before, any capture by the nation did: in a
+  //  `--demo --ai N` world an AI nation-mate took a keep and every step read done before the player had marched, so the
+  //  capture demo's "March on the demo keep" step never showed)
+  // (verify-pr320: on the keep's own TILE where both are known — a march to a camp or a clash at a village elsewhere in
+  //  the province of a keep a nation-mate took is not a part in that capture)
+  const keepTile = e => keeps.find(k => k.p === e.p && k.q === e.q)?.tile;
+  const at = (x, e) => !!x && x.p === e.p && x.q === e.q && (!int(x.tile) || !int(keepTile(e)) || x.tile === keepTile(e));
+  const tookPart = e => at(standing, e) || (FS.marches ?? []).some(m => at(m?.dest, e))
+    || (FS.orders ?? []).some(o => o?.kind === 'march' && o.state !== 'refused' && at(o.dest, e)) || (FS.ownClashes ?? []).some(c => at(c, e));
+  const gain = (FS.conquest?.events ?? []).filter(e => e.kind === 'keep_taken' && e.to === f && tookPart(e)).at(-1) ?? null;
   const target = contest ?? standing ?? revealed ?? sealed ?? null;
   // (round 46, seen in live33: a host out on a march is in no province record the page holds until its arrival is read;
   // the guide then counted no host and fell back to "build" (1/7) mid-march. The viewer's own march list says a host
@@ -160,6 +178,40 @@ function bestOdds(FS, r) {
   if (!t) return null;
   const o = arrivalOdds(FS, r, t);
   return o && o.odds in rank ? { odds: o.odds, need: o.need, troops: t.troops } : null;
+}
+
+/**
+ * (fix-lp29-fog-fort, Q-LP29-1 (b)) The row of the capture demo's prepared fort in host `r`'s own list of keeps it can
+ * reach (keepsModel: map/fog.mjs guideKeeps lets that one keep through the fog, marked `demoFort`), or null — always
+ * null in a world that is not a capture demo, and while the list is not read or the fort is not within this host's reach.
+ */
+export function demoFortRow(FS, r) {
+  let km = null;
+  try { km = keepsModel(FS, r); } catch { return null; }
+  if (km.state === 'ready') return km.rows.find(x => x.demoFort && !x.defend) ?? null;
+  // (the host's list is computed while a host has the hand — app.mjs syncKeepLights —: before that the fort is named from
+  //  the guide's keeps alone, without a distance; its press opens the march order, which plans the route itself)
+  if (km.state !== 'loading') return null;
+  const k = keepsOf(FS).find(x => x.demoFort && int(x.holder) && x.holder !== FS.citizen?.faction && !x.heartland);
+  return k ? { p: k.p, q: k.q, tile: k.tile, holder: k.holder, name: provinceName(FS, k.p, k.q, { own: false }), hexes: null, troops: k.fog === 'demo' || !Number.isFinite(Number(k.troops)) ? null : Number(k.troops), odds: null, demoFort: true, ...(k.fog === 'demo' ? { fogged: true } : {}) } : null;
+}
+
+/**
+ * The march step's sentence and press for the demo's prepared fort `x` (a `demoFortRow`): its name, holder and distance;
+ * under the fog no defender count (and no odds: they would tell it); in sight its count and odds as the list says them —
+ * too few troops for it, the troops to add. The press opens that keep's march order for host `r` (one tap, as its row).
+ */
+export function demoFortStep(FS, r, x, back = '') {
+  const where = Number.isFinite(x.hexes) ? L`${x.name}の砦（${factionName(x.holder)}が保持、${fmtNum(x.hexes)} マス先）` : L`${x.name}の砦（${factionName(x.holder)}が保持）`;
+  const march = { act: 'cq-march', data: { host: String(r.id), p: x.p, q: x.q, tile: x.tile }, label: L`デモの砦へ進軍` };
+  if (x.fogged) return { text: L`${back}このデモの目標は${where}です。霧の中なので守備兵の数は見えません。下のボタンで、この砦への進軍の命令が開きます（封をするまで何も送られません）。`, go: march };
+  const odds = x.odds?.odds;
+  if (odds && odds !== 'good' && odds in { even: 1, poor: 1 }) {
+    const chance = odds === 'even' ? L`いまの軍勢では、この砦の勝ち目は五分です。` : L`いまの軍勢では、この砦の勝ち目は低いです。`;
+    const need = x.odds.need ? L`${unitCount(UNIT_ORDER[r.unit], x.odds.need)} ほどにしてから進軍すると、運が悪くても砦のマスに残れます。` : '';
+    return { text: L`${back}このデモの目標は${where}で、守備兵は ${fmtNum(x.troops ?? 0)} です。${chance}${need}`, go: { act: 'cg-go', data: { pop: 'train' }, label: L`兵を足す` } };
+  }
+  return { text: L`${back}このデモの目標は${where}で、守備兵は ${fmtNum(x.troops ?? 0)} です。命令に封をして出発すると、到着のターンに戦いが決まります。`, go: march };
 }
 
 /** (fix-loop6, LP6-4) The host's own list of reachable keeps has been read and holds none (keepsModel 'ready', 0 rows). */
@@ -379,12 +431,12 @@ export function campReach(FS, r, camp) {
   const rings = FS.record?.rings ?? [];
   let blocked = [];
   try { blocked = palisadeHexesOf(FS); } catch { blocked = []; }
-  const key = `${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${blocked.map(h => `${h.q},${h.r}`).join(';')}`;
+  const key = `${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${blocked.map(h => `${h.q},${h.r}`).join(';')}|${closedRevOf(FS)}`;
   let x = reachMemo.map.get(key);
   if (x === undefined) {
     try {
       x = planRoute(FS.kernel, { from: { p: r.p, q: r.q, tile: r.tile }, to: { p: camp.p, q: camp.q, tile: camp.tile }, unit: r.unit,
-        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked });
+        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked, closed: closedPlaceOf(FS) });
     } catch { x = { ok: false, code: 'Error' }; }
     reachMemo.map.set(key, x);
     if (reachMemo.map.size > REACH_MEMO_LIMIT) reachMemo.map.delete(reachMemo.map.keys().next().value);
@@ -409,14 +461,14 @@ let campRouteMemo = null;
 export function campWay(FS, r, camp) {
   if (!FS?.kernel || !r || !camp || !Number.isInteger(r.tile)) return null;
   const rings = FS.record?.rings ?? [];
-  const key = `${r.id}|${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${FS.nowBell ?? ''}`;
+  const key = `${r.id}|${r.p},${r.q},${r.tile},${r.unit}|${camp.p},${camp.q},${camp.tile}|${rings.length}|${FS.nowBell ?? ''}|${closedRevOf(FS)}`;
   if (campRouteMemo?.key !== key) {
     let route = null;
     try {
       let blocked = [];
       try { blocked = palisadeHexesOf(FS); } catch { blocked = []; }
       const x = planRoute(FS.kernel, { from: { p: r.p, q: r.q, tile: r.tile }, to: { p: camp.p, q: camp.q, tile: camp.tile }, unit: r.unit,
-        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked });
+        seeds: rings.map(g => ({ ring: g.d, seed: g.seed })), blocked, closed: closedPlaceOf(FS) });
       route = x?.ok ? x.route : null;
     } catch { route = null; }
     campRouteMemo = { key, route };
@@ -498,7 +550,11 @@ export function conquestObjective(FS) {
     const ready = rows.find(r => !waitOf(FS, r)) ?? null, wait = ready ? null : hostWaits(FS)[0] ?? null;
     const back = x.repelled ? L`前の進軍は${provinceName(FS, x.repelled.p, x.repelled.q, { own: false })}の砦のマスに残れず、村へ押し戻されました。` : '';
     const best = ready ? bestOdds(FS, ready) : null;
-    if (ready && !marchOpenFor(FS)) {
+    // (fix-lp29-fog-fort, owner r0ze 2026-11-28 Q-LP29-1 (b): in a capture demo the keep the demo prepared, as this host's
+    //  own list has it — named even under the fog, without its defenders there; its row's march is the guide's one press)
+    const demo = ready && marchOpenFor(FS) ? demoFortRow(FS, ready) : null;
+    if (demo) ({ text, go } = demoFortStep(FS, ready, demo, back));
+    else if (ready && !marchOpenFor(FS)) {
       // this page cannot send a march in this world (hud/firststeps.mjs marchOpenFor): never point at a press that
       // cannot work. Say so plainly, without promising when, and set a goal the page can take: troops toward the keep
       const t = keepTarget(FS), troops = Math.floor(Number(ready.troops)) || 0;

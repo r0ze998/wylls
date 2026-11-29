@@ -118,7 +118,11 @@ test('Q-PDT-1: "Claim a tile" is off below the NEXT tile\'s price, and the card 
   const at = (tiles, ore) => wideClaimModel(world([], { ownLand: ownLand({ tiles }) }), { holding: home, have: have.map((v, i) => (i === ORE ? ore : v)) });
   assert.deepEqual([at(50, 19).tileOff, at(50, 19).tilePriceShort, at(50, 19).tilePrice, at(50, 19).tileShort], [true, true, 20, false]);
   assert.deepEqual([at(50, 20).tileOff, at(50, 20).tilePriceShort], [false, false]);
-  assert.deepEqual([at(50, 9).tileOff, at(50, 9).tilePriceShort, at(50, 9).tileShort], [true, false, true], 'below 10: the old sentence');
+  // (fix-loop27, LP27 N-3) below 10 ore with a dearer next tile: the next tile's price, not "less than 10"
+  assert.deepEqual([at(50, 9).tileOff, at(50, 9).tilePriceShort, at(50, 9).tilePrice, at(50, 9).tileShort], [true, true, 20, false], 'below 10, next tile 20: the price sentence only');
+  assert.deepEqual([at(0, 9).tileOff, at(0, 9).tilePriceShort, at(0, 9).tilePrice, at(0, 9).tileShort], [true, false, 10, true], 'below 10, next tile 10: the 10 sentence');
+  assert.deepEqual([at(0, 10).tileOff, at(0, 10).tilePriceShort, at(0, 10).tileShort], [false, false, false]);
+  for (const [t, o] of [[50, 9], [50, 19], [0, 9], [41, 0], [41, 17]]) assert.ok(!(at(t, o).tileShort && at(t, o).tilePriceShort), `one reason line at ${t} tiles, ${o} ore`);
   const unread = wideClaimModel(world(), { holding: home, have: have.map((v, i) => (i === ORE ? 10 : v)) });
   assert.deepEqual([unread.tileOff, unread.tilePrice], [false, 10], 'unread: the base price, as before');
   const src = web('frontier/screens/holding.mjs');
@@ -172,7 +176,7 @@ test('FOG: the page reads only the record of the viewer\'s own Citizen, and drop
   assert.match(src, /if \(j\.accounts\[0\] && \(!player \|\| player\.citizenTag !== citizenTagOf\(citizen\)\)\) return null;/);
   assert.match(src, /const citizen = viewerCitizen\(\), world = providerWorld\(\);\n\s+if \(FS\.ownLand && \(FS\.ownLand\.citizen !== citizen \|\| FS\.ownLand\.world !== world\)\) FS\.ownLand = undefined;/, 'another world or Citizen: the old answer is gone');
   assert.match(src, /schema: devnetTerritory\.LAND_SUMMARY_SCHEMA, wallet: FS\.wallet\.address \}/);
-  assert.equal((src.match(/refreshOwnLand\(\{ force: true \}\)/g) ?? []).length, 2, 'after the tile button and after "Found a village here"');
+  assert.equal((src.match(/refreshOwnLand\(\{ force: true \}\)/g) ?? []).length, 3, 'after the tile button, after "Found a village here" and after the walletless demo\'s claim (demo-claim-1)');
   // a read that failed (an older devnet gateway: LocalActInvalid) is not asked again at every poll
   assert.match(src, /const OWN_LAND_RETRY_MS = 10_000, OWN_LAND_RETRY_DEVNET_MS = 300_000;/);
   assert.match(src, /if \(!force && Date\.now\(\) < ownLandRetryAt\) return;/);

@@ -146,13 +146,30 @@ season driver, gateway starter/gateway, herald, keeper A, Cloudflare quick tunne
 
 Checks: the processes the logs say should be up (see "Process checks" below), devnet genesis, Season PDA status (Announced/Created/Seeded/Running/Ended) vs the scheduled
 CreateSeason time (late CreateSeason / genesis seed → WARN/FAIL), balances of the deployer, authority and keeper A
-funders vs thresholds, herald `/h/season` + `/h/status` (ingest, alarms) and lag (herald live slot vs RPC slot),
+funders vs thresholds, herald `/h/season` + `/h/status` (ingest, alarms) and lag (herald live slot vs RPC slot; with a
+herald that reports `ingest.backlog` > 0: WARN "behind, progressing" when `ingest.lastArchivedSlot` advanced since the
+previous `--state` run, FAIL when it did not, WARN once when it fell below the previous run's (a rebuilt archive); and
+with a backlog the level is the WORSE of that and the live-slot lag's own level (Q-TG7-1 = b, r0ze 11-29: a frozen Clock
+during a catch-up FAILs; without an RPC slot the live lag is not judged, as before); "≈ N s" at `--slot-s` [0.4], devnet measured 0.240 s/slot on 11-27),
 the gateway's public `/f/season`, keeper A's API (`/v1/status` without a token must answer 401: the token is not
 read, so duties/rent/lag come from its log), `keeper.landed` (keeper A's journal read with `sqlite3 -readonly`: the newest
-`landed` write vs the herald live slot, WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min or no landed write; a
+`landed` write vs the RPC slot already read for `herald.lag` (no extra call; the herald-based age is shown too, and
+without RPC it falls back to the herald live slot and says "(herald slot; rpc unavailable)"), WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min or no landed write; a
 healthy keeper lands anchor/seed/beacon-log every bell even in a quiet world), tunnel name vs the herald's `public-host`, the public page and
 `/h/season` through the tunnel, the join check's result, disk free, and error/restart/STOP lines in the last
-500 lines of each `devnet-*.log`.
+500 lines of each `devnet-*.log` (including `devnet-world-goals.log`).
+
+World-goals judge (PTWG-6; `permutation-gateway/src/frontier/devnet-world-goals.mjs` under `<run-dir>/run-world-goals.sh`):
+checked only once `<run-dir>/run-world-goals.sh` exists (before: `goals.judge` OK "not installed"; runbook rollback 1
+moves the script aside). Then `proc.world-goals-supervisor` and `proc.world-goals` are wanted (FAIL when not running);
+`goals.judge` = how old the judge's newest successful read is, from `<dir>/archive.jsonl`'s mtime (one line is
+appended per read that worked; `answer.json` is rewritten on every start too, so it is no proof): WARN > 3 reads
+(15 min at the judge's 5-min `--every-ms`), FAIL > 6 reads (30 min), the interval taken from the running judge's
+`--every-ms`. `<dir>` = the running judge's absolute `--dir`, else `--goals-dir DIR`, else the highest
+`<run-dir>/world-goals-<n>`. `goals.gateway` (once the gateway is started): the gateway's public `/f/goals/state`
+(loopback; no RPC behind it) must answer 200 with the same `judge.observations` as `answer.json` — WARN for an older
+answer, 404 (no `--world-goals-file`, the page shows "planned") or 409. Why: when the judge stops, the gateway keeps
+serving its last answer and the page cannot tell (reports/ptwg6-prep.md F-2).
 
 Process checks: a process is found by its command line only — no PID is written in `health.mjs`. Each pattern
 starts at the program being run (`zsh ./run-herald.sh`, `…/frontier-herald … --listen 127.0.0.1:41140`), so a
