@@ -32,7 +32,9 @@ export const TEXT = {
     title: 'Goal: the flag castles',
     rule: (need, hold) => `Hold ${need} flag castles of other nations, each for ${hold} turns. Your own nation's castle does not count.`,
     pick: (need, hold) => `Pick a nation to start. To win, hold ${need} flag castles of other nations for ${hold} turns each, before a rival nation does.`,
-    yours: (k, need) => `Your captured castles: ${k} / ${need}`,
+    // (fix-loop37, loop-play37 nit-2: the win rule counts castles HELD LONG, not captured — "Castles 4/3" read as done
+    //  while 1 was held long and the game was lost; the captured count stays in the line, after what counts)
+    yours: (long, need, k) => `Castles held long: ${long} / ${need} (captured now: ${k})`,
     castle: n => `${n}'s castle`,
     held: h => `held by ${h}`,
     nobody: 'held by nobody',
@@ -57,7 +59,7 @@ export const TEXT = {
     time: (real, turns, clock) => `Time: ${real} (${turns} turns, ${clock} on the demo clock)`,
     again: 'Play again', look: 'Keep looking',
     mins: (m, s) => `${m} min ${String(s).padStart(2, '0')} s`, hours: (h, m) => (h ? `${h} h ${m} min` : `${m} min`),
-    pill: (k, need) => `Castles ${k}/${need}`,
+    pill: (long, need) => `Held long ${long}/${need}`,
     result: s => (s === 'won' ? 'You won — Play again' : 'You lost — Play again'),
     // the warnings (owner r0ze 2026-11-29 Q-LP32-3 "both": a notice and the card's flash)
     warnNear: (n, k, need) => `Warning: ${n} now holds ${k} of the ${need} flag castles it needs. Take one back or it will soon race to win.`,
@@ -73,7 +75,7 @@ export const TEXT = {
     title: '目標：旗の城',
     rule: (need, hold) => `ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り続けると勝ちです。自分の国の城は数えません。`,
     pick: (need, hold) => `国を選ぶと始まります。ほかの国より先に、ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り続けると勝ちです。`,
-    yours: (k, need) => `取った城：${k} / ${need}`,
+    yours: (long, need, k) => `守り切った城：${long} / ${need}（いま取っている城：${k}）`,
     castle: n => `${n}の城`,
     held: h => `${h}が保持`,
     nobody: '保持する国なし',
@@ -98,7 +100,7 @@ export const TEXT = {
     time: (real, turns, clock) => `かかった時間：${real}（${turns}ターン、体験版の時計で${clock}）`,
     again: 'もう一度遊ぶ', look: 'このまま見る',
     mins: (m, s) => `${m}分${String(s).padStart(2, '0')}秒`, hours: (h, m) => (h ? `${h}時間${m}分` : `${m}分`),
-    pill: (k, need) => `城 ${k}/${need}`,
+    pill: (long, need) => `守り切った ${long}/${need}`,
     result: s => (s === 'won' ? '勝利 — もう一度遊ぶ' : '敗北 — もう一度遊ぶ'),
     warnNear: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。取り返さないと、まもなく勝利へ向かいます。`,
     warnFull: (n, need, left) => `警告：${n}が旗の城を${need}つすべて持っています。取り返さないと${left}ターン後に${n}の勝ちです。`,
@@ -182,8 +184,13 @@ export function goalAlerts(prev, g, attacked = []) {
       const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
       out.push({ key: `took:${c.nation}:${bell}`, kind: c.nation === g.player ? 'retaken' : 'captured', castle: c, bell, hold: g.rules?.holdBells ?? null });
     }
-    if (was && was.holder === g.player && c.holder !== g.player && c.holder !== null && c.holder !== undefined)
-      out.push({ key: `lost:${c.nation}:${g.turn}`, kind: c.nation === g.player ? 'lostOwn' : 'lost', castle: c, holder: c.holder, bell: g.turn });
+    // (fix-loop37, loop-play37 nit-1: a loss is told with the turn the castle changed hands — the new holder's `since`, as a
+    //  capture is — not the turn the page looked: the clash is resolved ~2 turns after its arrivals, so "turn 96" was said
+    //  for a castle lost at 94)
+    if (was && was.holder === g.player && c.holder !== g.player && c.holder !== null && c.holder !== undefined) {
+      const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
+      out.push({ key: `lost:${c.nation}:${bell}`, kind: c.nation === g.player ? 'lostOwn' : 'lost', castle: c, holder: c.holder, bell });
+    }
   }
   const need = g.need;
   if (need >= 2) for (const x of g.progress) {
@@ -359,11 +366,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     else {
       const items = castleRows(m, t, composing, alertAt);
       const rivals = m.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
-      body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p><p class="dg-me" data-dg-me="${m.captured}">${esc(t.yours(m.captured, m.need))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${rivals}
+      body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p><p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}">${esc(t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${rivals}
         ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
     }
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span><span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.captured, m.need)) : ''}</span><button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+    const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span><span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) : ''}</span><button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
     const next = `${head}<div class="dg-body">${body}</div>`;
     if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
