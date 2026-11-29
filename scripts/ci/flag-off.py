@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Flag-off guard (test-gaps-13): the features merged OFF stay out of everything that ships.
 
+Guarded: ⑪(b) `declarative-effects` (#317), the ⑥ chain link JS (#329) and its test-only Rust mirror, frontier-abi
+`creation-experimental` (item6-slice2).
+
   python3 scripts/ci/flag-off.py check              static rules (who may name or enable a flag; CI wiring)
   python3 scripts/ci/flag-off.py poison [rust|js]   replace every flag-off source by one that cannot be built or loaded
   python3 scripts/ci/flag-off.py poison-bites ...   run the command; succeed only if it FAILS on the poison message
