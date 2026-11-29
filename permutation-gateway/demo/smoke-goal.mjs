@@ -137,6 +137,9 @@ const marchCastle = (host, c) => order(`march host ${host} on ${c.nation}'s cast
   await page.locator('#mc-title').waitFor({ timeout: 8_000 }).catch(() => {});
   // (demo-design-batch: the order sheet's nearby destinations name the flag castles — Q-LP33-2 — and the goal card offers
   //  "March here" on every castle while a march is composed, the held ones too — Q-LP33-1)
+  // (the card is drawn again at its next look, ≤ 0.7 s after the order sheet opens)
+  await page.locator('#demo-goal li [data-act="dest-quick"]').first().waitFor({ timeout: 4_000 }).catch(() => {});
+  await sleep(800);
   sheets.push(await page.evaluate(() => ({ quick: [...document.querySelectorAll('.quick-dest button')].map(b => b.textContent.trim()), go: document.querySelectorAll('#demo-goal li [data-act="dest-quick"]').length, reinforce: document.querySelectorAll('#demo-goal li [data-dg-reinforce]').length })));
   if (c.holder === mineNation) reinforces++;
   if (!(await press(`#demo-goal li[data-castle="${c.nation}"] [data-act="dest-quick"]`, { timeout: 6_000 }))) { say('      (no "March here" on the goal card)'); return false; }
