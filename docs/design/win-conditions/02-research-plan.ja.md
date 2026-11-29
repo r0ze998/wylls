@@ -1,6 +1,8 @@
 # 世界の目標 ②「世界初の技術」：研究の実装計画（設計 02・計画だけ、コードは変えていない）
 
-**状態：決定（2026-11-25 08:56 JST、r0ze「おすすめで進めて」：Q-RS-1〜10 はすべて推奨どおり。§13 の「決定」）。実装：PR #232（ローカルの最初の一切れ、draft。devnet は変えていない）。** 以下は 2026-11-25 05:32 に main ee081238 のコードを読んで書いた計画のまま。設計の記録 `01-proposal.ja.md`（§4.2・§5・§7・§10）で決まった「研究の最小形」を、今のコードの上にどう作るかの計画。
+**状態：決定（2026-11-25 08:56 JST、r0ze「おすすめで進めて」：Q-RS-1〜10 はすべて推奨どおり。§13 の「決定」）。実装：PR #232（ローカルの最初の一切れ、draft。devnet は変えていない）。** 以下は 2026-11-25 05:32 に main ee081238 のコードを読んで書いた計画のまま。
+
+**2026-11-29 のコードとの照合（main 704d96f90、pr-housekeeping）：** 計画の本文は書いたときのまま残し、今のコードと違う所は（2026-11-29 訂正）と書いて直した。全部の一覧は §15 の D-research-slice-plan-11〜15。PR #232 は draft のまま保留している（Q-MGR-RES-1 (a)、2026-11-26）。研究のコードは main にまだない。設計の記録 `01-proposal.ja.md`（§4.2・§5・§7・§10）で決まった「研究の最小形」を、今のコードの上にどう作るかの計画。
 
 r0ze に決めてほしい点は 10 個あった（§13）。**2026-11-25 08:56 にすべて推奨どおりに決まった**（inbox `2026-11-25-0856-r0ze-all-recommended.md`）。
 
@@ -74,13 +76,14 @@ GitHub にあるものは源を読んで確かめた。それ以外（この run
 - **今の `Nation` 口座は使わない。** 予備が 56 バイトしかなく、12 技術の進み（96 バイト）が入らない。最初の提案まで口座がないことも理由。
 - **住民ごとの誓約の記録は作らない。** 誰がどの技術にいくら誓約したかは、誓約の命令が出す記録（レシート）に残る。貢献の台帳はそこから作る（§7.2）。住民 × 技術の数だけ口座を作ると、家賃がかかるため。
 - 使用中の 2 文字タグ：`ld wa wc wd wh wi wm wn wo wp wr wt wu`。`we` と `wk` は空いている。
+  - **（2026-11-29 訂正）** `we` は 2026-11-09（d102a21c3）から奪取の預かり金（`world_index/conquest.rs` の `capture_escrow_seed`）が使っていて、`wq`（征服の記録）も使用中。空いているのは `wk` だけ。PR #232 は世界の研究に `we` を使っている。住所はタグの後の 15 バイトの hash も含めて決まるので同じ住所にはならないが、タグで口座の種類を見分ける読み手があれば取り違える。#232 の検証では、別のタグにするか、タグで見分ける読み手がないことを確かめる（D-research-slice-plan-11）。
 
 ### 3.2 今ある口座の予備の使い方（形は変えない）
 
 | 口座 | 使う予備 | 何を入れる | 0 のときの意味 |
 |---|---|---|---|
 | `Holding`（村） | `RSV_1258` の 2 バイト | **村に届いている技術の印**（16 ビット。§4） | 技術なし（今と同じ動き） |
-| `Citizen`（住民） | `RSV_348` のうち 8 バイト | 誓約の総量（称号・カード・AI 用）。Q-RS-3 の答えが (c)（1 ターンの上限）なら、さらに 8 バイト | 誓約なし |
+| `Citizen`（住民） | `RSV_348` のうち 8 バイト（**2026-11-29 訂正：** 36 バイトのうち 33 バイトは NFT 住民（⑳、2026-11-06）が使っている（`frontier-abi/src/resident_citizen.rs`：資産 348〜379、印 380）。空きは 381〜383 の 3 バイトだけで、8 バイトは入らない。PR #232 はここを使っていない。誓約の総量はレシートから作る（D-research-slice-plan-12）） | 誓約の総量（称号・カード・AI 用）。Q-RS-3 の答えが (c)（1 ターンの上限）なら、さらに 8 バイト | 誓約なし |
 
 **注意（領土で実際に起きた不具合）：** 予備が 0 でないと口座を拒む読み手がある（領土のとき、ページの読み手が新しいバイトを拒んで `BadWideCapture` になった）。村の 2 バイトに初めて値が入る前に、**読み手（ページ・herald・検証器・キーパー・AI）を先に直して配る**（§10 の順番）。
 
@@ -208,8 +211,8 @@ GitHub にあるものは源を読んで確かめた。それ以外（この run
 
 ### 5.6 領土の経済との関係
 
-- 領土が使うのは**鉱石**（マスの取得：10 ＋ 持っているマス 1 つにつき 2%）と**食料**（維持費：1 マス毎時 0.033、遠いほど高い）。科学は使わない。だから**研究と領土は資源を取り合わない。** 取り合うのは建物を建てる木・石・金だけ（科学の建物か、ほかの建物か）。
-- 農耕（食料 +10%）は領土に直接効く。最初の村（食料 毎時 40 ＋ 畑 1 つで +12）の +10% は毎時 +4〜5 で、約 120〜150 マス（2 州強）の維持費に当たる。領土を広げる国ほど農耕の価値が高い。
+- 領土が使うのは**鉱石**（マスの取得：10 ＋ 持っているマス 1 つにつき 2%）と**食料**（維持費：1 マス毎時 0.033、遠いほど高い。**2026-11-29 訂正：** 今は ×30（Q-CUF-1 (b)、#235）で 1 マス毎時 0.99、1 マスにつき、3 州より遠い 1 州ごとに 0.48 増える。`frontier-abi/src/world_index/territory.rs` の T-4）。科学は使わない。だから**研究と領土は資源を取り合わない。** 取り合うのは建物を建てる木・石・金だけ（科学の建物か、ほかの建物か）。
+- 農耕（食料 +10%）は領土に直接効く。最初の村（食料 毎時 40 ＋ 畑 1 つで +12）の +10% は毎時 +4〜5 で、約 120〜150 マス（2 州強）の維持費に当たる（**2026-11-29 訂正：** 維持費が ×30 になったので、今は約 4〜5 マス分。農耕の領土への効き目は書いたときの約 1/30（D-research-slice-plan-13））。領土を広げる国ほど農耕の価値が高い。
 - **科学には今、誓約のほかに使い道がない。** だから「誓約するか、しないか」に迷う理由がなく、選ぶのは「どの技術に」「科学の建物を建てるか」だけになる。最小形はこれで出し、遊んでから「科学の別の使い道」（例：Civ VI のひらめき、探検の費用）を考える。
 
 ---
@@ -308,7 +311,7 @@ AI は人と同じに数える（設計 01 §8）：国の達成・点・称号�
 
 ## 10. devnet の世界 3 への入れ方（更新の計画）
 
-**前提：** 世界 3 は領土版の .so で作られる（別の run が進行中）。研究は**その後の、同じプログラムの上書き更新**で入れる。この計画の run は devnet に何も送っていない。配備は r0ze の確認の後だけ。01:30–03:30 JST は避ける。
+**前提：** 世界 3 は領土版の .so で作られる（別の run が進行中）。**（2026-11-29 訂正）** 世界 3 は 2026-11-26 12:14 JST に作られた。プログラムはその前に 2 回更新された（db85913c：#233・#235、245ce1ab：#243）。この節と §1・§11 の .so の大きさと CU は 31acbb59 のときの値で、配備の前に今の .so で測り直す（D-research-slice-plan-14）。研究は**その後の、同じプログラムの上書き更新**で入れる。この計画の run は devnet に何も送っていない。配備は r0ze の確認の後だけ。01:30–03:30 JST は避ける。
 
 | 順 | 作業 | 中身 |
 |---|---|---|
@@ -428,11 +431,16 @@ AI は人と同じに数える（設計 01 §8）：国の達成・点・称号�
 | D-research-slice-plan-3 | 設計 01 §5.2「効果は今ある数値のつまみだけ」 | 12 のうち 4 つはつまみが 1 つに決まらない（城壁術・築城・航海）か、チェーンにない（地図作り：霧はページだけ）。産出の倍率（農耕・筆記・通貨）は値はあるが倍率の場所がない | コード |
 | D-research-slice-plan-4 | 設計 01 §5.2：農耕・筆記・通貨の産出 +10% | `doctrine.rs:14-24`（決定 O5）：産出・科学に倍率を掛ける項目はわざと持たない | r0ze に確認（Q-RS-2） |
 | D-research-slice-plan-5 | 設計 01 §4.2「今の時代の技術すべて」を掲示 | `goals.rs:857`：1 種類につき掲示中の目標は 1 つ | コード（Q-RS-8） |
-| D-research-slice-plan-6 | `frontier-abi/src/world_index/territory.rs:65` の注記「領土の規則は設定の 22 バイト目」 | 設定の 22〜23 バイト目は予備で、0 でなければ拒む（`rules.rs:100, 619`）。領土の規則は砦の持ち主の規則（18 バイト目）の値 4 から決まる（`rules.rs:185-189`） | コード（注記が古い） |
+| D-research-slice-plan-6 | `frontier-abi/src/world_index/territory.rs:65` の注記「領土の規則は設定の 22 バイト目」 | 設定の 22〜23 バイト目は予備で、0 でなければ拒む（`rules.rs:100, 619`）。領土の規則は砦の持ち主の規則（18 バイト目）の値 4 から決まる（`rules.rs:185-189`） | コード（注記が古い）。**2026-11-29：** 注記は直っている（今は「砦の持ち主の規則の 18 バイト目 ＝ 4」） |
 | D-research-slice-plan-7 | `holding.rs:91`「科学と影響力は誓約だけ」 | 誓約する命令はない（設計 01 §14 の 5 と同じ。今も同じ） | コード |
 | D-research-slice-plan-8 | 設計 01 §5.2：青銅「兵の訓練費（鉱石）−10%」 | 強い兵（槍兵の上位など）は鉱石のほかに武具（arms。鉱石と木から作る）も払う（`arms.rs:142-153`）。鉱石の項だけ下げても、武具の分は下がらない | コード（効果は鉱石の項だけ、と読む） |
 | D-research-slice-plan-9 | `goals.rs` の注記：種類は 4 つ | 名前の付いた定数は `KIND_HEGEMONY = 0` だけ。学術の番号はコードで決まっていない（`world-goals.mjs` の並びでは 2 番目） | コード（実装で番号を固定する） |
-| D-research-slice-plan-10 | `02-player-territory.md` §10 の 7：検証器は領土の 4 つの op を再計算しない | 今もそのまま。研究の op も同じ穴に入る | コード（今ある穴） |
+| D-research-slice-plan-10 | `02-player-territory.md` §10 の 7：検証器は領土の 4 つの op を再計算しない | 今もそのまま。研究の op も同じ穴に入る | コード（今ある穴）。**2026-11-29：** 領土の分は埋まった。検証器が領土の 4 つの命令を再計算している（`verify/src/checks/vwl_wide_territory.rs`、2026-11-25）。研究の op は #232 が足す |
+| D-research-slice-plan-11 | §3.1「`we` と `wk` は空いている」 | `we` は奪取の預かり金のタグ（`conquest.rs` の `capture_escrow_seed`、2026-11-09）。`wq` も使用中 | コード |
+| D-research-slice-plan-12 | §3.2「住民の `RSV_348` のうち 8 バイト」 | 36 バイトのうち 33 バイトは NFT 住民の資産と印（`resident_citizen.rs`、2026-11-06）。空きは 3 バイト | コード |
+| D-research-slice-plan-13 | §5.6「維持費 1 マス毎時 0.033」「農耕 +10% ≒ 120〜150 マス分」 | 維持費は ×30 で 1 マス毎時 0.99（#235）。農耕 +10% ≒ 4〜5 マス分 | コード |
+| D-research-slice-plan-14 | §1・§10・§11「devnet と同じ .so 3,517,472 B、空き 791,520 B、CU の実測」 | devnet のプログラムは 31acbb59 → db85913c → 245ce1ab と更新され、世界 3 は 245ce1ab で動く。値は古い（測り直しが要る） | コード（測り直す） |
+| D-research-slice-plan-15 | 冒頭「実装：PR #232（draft）」 | #232 は今も draft で保留（Q-MGR-RES-1 (a)）。研究のコード（`ResearchWorld`、`WidePledge` など）は main にない。0xDA op 8、0xDC op 15・16 は main でまだ空いている | コード（計画どおり、未実装） |
 
 ---
 
@@ -450,5 +458,7 @@ AI は人と同じに数える（設計 01 §8）：国の達成・点・称号�
 **Plan.** Two new records (`ResearchWorld` 256 B, one per world; `NationResearch` 384 B, one per nation; created and paid by the authority, ≈0.024 SOL), five instructions under existing wide tags (start research, pledge, settle, apply, pause). Unlock and era advance happen inside the pledge, so chain order decides "first"; the same bell is a tie. Cost = base × headcount factor × (1 − 0.2 × min(3, other nations that know it)), evaluated live (as Freeciv's tech leakage). The judge extends `world-goals.mjs` (reads 7 accounts), the ledger gives 1 point per 10 science pledged (from pledge receipts), money goes through the existing AttestAchieve path. Estimates: pledge 30–45k CU (territory's tile claim measured 31,418), `.so` +50–90 KB (791 KB spare, no extend). Devnet: in-place upgrade of world 3 after a local slice and r0ze's play check; readers must be deployed before the program; research starts at an announced bell.
 
 **Compared games.** Freeciv (tech leakage; verified in source), Unciv/Civ V (cost ÷ (1 + 0.3 × share of civs that know it); verified), Civ VI eurekas, Old World's tech deck, Humankind's per-empire eras (from memory, not fetched: this run may only read GitHub).
+
+**2026-11-29 code check (main 704d96f90).** The plan text is kept as written; stale points are marked (2026-11-29 訂正) inline and listed as D-research-slice-plan-11…15: tag `we` is already used by the capture escrow since 11-09 (only `wk` is free; #232 uses `we`), Citizen `RSV_348` has 3 free bytes (33 used by the NFT resident), territory upkeep is ×30 (0.99 food/h per tile, so farming +10% covers ~4–5 tiles, not 120–150), the .so/CU figures are from 31acbb59 (world 3 runs 245ce1ab), and research is still not on main (#232 held). D-6 and the territory half of D-10 are fixed in code.
 
 **Open owner questions:** Q-RS-1 … Q-RS-10 in §13 (also in the inbox file). Nothing that depends on them is to be built before r0ze answers.
