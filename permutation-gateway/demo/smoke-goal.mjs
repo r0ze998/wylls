@@ -66,10 +66,23 @@ const page = await context.newPage();
 // (demo-design-batch, Q-LP32-3: what the page showed of the warnings — the goal card's flash and a warning notice over the
 //  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
 await page.addInitScript(() => {
-  const seen = globalThis.__dgSeen = { flash: 0, toasts: [] };
+  // (fix-loop35: kept in sessionStorage across --reload, so what was told before the reload still counts)
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem('__dgSeen') ?? 'null'); } catch { kept = null; }
+  const seen = globalThis.__dgSeen = kept ?? { flash: 0, toasts: [], dg: [], onsets: [] };
+  // (fix-loop35, loop-play35 BREAK-1: every goal notice as it comes, and what came with each start of the card's flash —
+  //  a capture's notice must never start it)
+  const ids = new Set(seen.dg.map(x => x.id)), recent = [];
+  let was = false;
   const look = () => {
-    if (document.getElementById('demo-goal')?.classList.contains('dg-flash')) seen.flash++;
-    for (const e of document.querySelectorAll('#feed > *')) { const t = e.textContent.replace(/\s+/g, ' ').trim(); if (/Warning:|警告：|under attack|攻められています|You lost .*castle|奪われました|取られました/.test(t) && !seen.toasts.includes(t)) seen.toasts.push(t.slice(0, 200)); }
+    const on = !!document.getElementById('demo-goal')?.classList.contains('dg-flash');
+    if (on) seen.flash++;
+    for (const e of document.querySelectorAll('#feed > *')) { const t = e.textContent.replace(/\s+/g, ' ').trim(); if (/Warning:|警告：|under attack|攻められています|You lost .*castle|奪われました|取られました|You took|を奪いました|取り返しました/.test(t) && !seen.toasts.includes(t)) seen.toasts.push(t.slice(0, 200)); }
+    const FS = globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS;
+    for (const x of FS?.feed ?? []) if (String(x.id).startsWith('dg:') && !ids.has(x.id)) { ids.add(x.id); seen.dg.push({ id: x.id, kind: x.demoGoal, lead: x.lead }); recent.push({ id: x.id, at: Date.now() }); }
+    if (on && !was) seen.onsets.push(recent.filter(r => Date.now() - r.at < 2_000).map(r => r.id));
+    was = on;
+    try { sessionStorage.setItem('__dgSeen', JSON.stringify(seen)); } catch { /* no storage: this page only */ }
   };
   setInterval(look, 300);
 });
@@ -79,7 +92,15 @@ page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.
 page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 page.on('dialog', d => { problems.push(`dialog: ${d.message()}`); d.dismiss().catch(() => {}); });
 
-const W = () => page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(); return { s: live.summary(), g: live.goal() }; });
+const W = () => page.evaluate(async () => { const live = await globalThis.__wyllsDemo.world(); return { s: live.summary(), g: live.goal() }; }).then(r => { noteCaptures(r.g); return r; });
+// (fix-loop35) the player's captures seen in the goal record: `nation:since` (since = the clash's bell, the notice's key)
+const captured = new Set();
+let lastGoal = null;
+function noteCaptures(g) {
+  if (!g) return;
+  if (lastGoal && lastGoal.posted === g.posted) for (const c of g.castles) { const w = lastGoal.castles.find(x => x.nation === c.nation); if (w && w.holder !== g.player && c.holder === g.player) captured.add(`${c.nation}:${c.since}`); }
+  lastGoal = g;
+}
 const WALLET_PROMPT = /connect a wallet|No wallet found|Install a Solana wallet|ウォレットをつな|ウォレットが見つかりません|ウォレットを入れて/;
 async function noWalletPrompt(step) {
   const text = await page.locator('body').innerText().catch(() => '');
@@ -264,6 +285,16 @@ while (Date.now() < deadline) {
     check(seen.flash > 0, 'Q-LP32-3: the goal card flashed');
   }
   check(!seen.feed.some(x => /season|シーズン/i.test(`${x.words?.en ?? ''} ${x.words?.ja ?? ''}`)), 'the warnings never say "season"');
+  // (fix-loop35, loop-play35 BREAK-1) the player's captures: each one told as a capture, never as an attack on it, and
+  // no start of the card's flash brought only capture notices
+  {
+    const took = seen.dg.filter(x => /^dg:took:/.test(x.id)), att = new Set(seen.dg.filter(x => /^dg:att:/.test(x.id)).map(x => x.id.slice(7)));
+    say(`  captures told: ${took.map(x => x.id).join(', ') || 'none'}; attacks told: ${[...att].join(', ') || 'none'}; flash starts ${JSON.stringify(seen.onsets.slice(0, 8))}`);
+    if (WIN) check(took.length > 0 && took.length >= captured.size, `BREAK-1: every capture is told as a capture (${took.length} notices, ${captured.size} captures: ${[...captured].join(',')})`);
+    check(![...captured].some(k => att.has(k)), `BREAK-1: no capture is told as "under attack" (${[...captured].filter(k => att.has(k)).join(',') || 'none'})`);
+    check(took.every(x => x.lead === false), 'BREAK-1: a capture notice does not lead');
+    check(seen.onsets.every(o => !o.length || o.some(id => !/^dg:took:/.test(id))), `BREAK-1: no flash started for a capture alone (${JSON.stringify(seen.onsets.filter(o => o.length && o.every(id => /^dg:took:/.test(id))))})`);
+  }
   if (WIN && sheets.length) {
     check(sheets.every(x => x.go === 6), `Q-LP33-1: "March here" on all six castles while a march is composed (${sheets.map(x => x.go).join(',')})`);
     check(sheets.some(x => x.quick.some(q => (JA ? /の城/ : /'s castle/).test(q))), `Q-LP33-2: the order sheet lists the flag castles by name (${JSON.stringify(sheets[0].quick.slice(0, 6))})`);

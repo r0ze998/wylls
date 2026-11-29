@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-11-29 (through #325, #324 and #327). Every number below is read from the code:
+Matches main as of 2026-11-29 (through #346, plus fix-loop35). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs`;
 - `DEMO_CAMPS` in `permutation-server/web/frontier/democamps.mjs`;
@@ -47,13 +47,18 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
   castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
   sheet's "Nearby destinations" lists the flag castles by name ("Dunmar's castle"): above the barbarian camps from the
-  guide's "Take a flag castle" step on, below them before it.
+  guide's "Take a flag castle" step on, below them before it. The barbarian camps your host beats even at the worst
+  roll come first among the camps; every stronger camp says **"too strong"** (with the guide's troops, the camp in your
+  village's own province comes first).
 - **Warnings.** A notice over the map and a flash of the goal card tell you when a rival nation holds 2 of the 3
   castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
-  turns unless you take one back"), when a castle you hold is attacked ("Your flag castle is under attack: …") and
-  when you lose one ("You lost Dunmar's castle to Cinder …"; your own nation's castle: "… It now counts for Cinder").
-  Warnings of the same moment come as one notice, the most urgent first; on a phone (one notice at a time) a warning
-  comes before the turn's own card.
+  turns unless you take one back"), when a castle you already held is attacked ("Your flag castle is under attack: …";
+  two at once: "Your flag castles are under attack: …, …") and when you lose one ("You lost Dunmar's castle to Cinder
+  …"; your own nation's castle: "… It now counts for Cinder"). Warnings of the same moment come as one notice, the most
+  urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
+  Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
+  (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
+  card does not flash.
   A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
   pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
   province keeps the plain line (it did not go home).

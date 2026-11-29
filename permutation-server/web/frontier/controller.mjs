@@ -96,7 +96,8 @@ import { raidOffers, domesticRaidOffers, s1VillageModel, s1PlanOffers, s1TileMod
 import { placeData, raidProvinces, cargoBytes, RAID_CHOICE } from './fplay.mjs';
 import { cachedReach, reachKey, reachableKeeps, provinceInReach } from './fkeepreach.mjs';
 import { campInBounds } from './hud/firstbattle.mjs';
-import { nearestFirst } from './hud/firstbattle.mjs';
+import { nearestFirst, beatenCampsFirst, demoCampOf } from './hud/firstbattle.mjs';
+import { roughAt } from './hud/keephand.mjs';
 import { castleDestinations, castlesFirst } from './onboarding.mjs';
 // the local test world's fog of war (map/fog.mjs): the keep lists and the incoming warnings show only what was seen
 import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
@@ -5200,6 +5201,8 @@ export const ACTIONS = {
     { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
       const routeOf = FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null;
       c.quick = nearestFirst(from, c.quick, routeOf);
+      // (fix-loop35, Q-V347-1 (b): in the walletless demo, the camps this host beats first; the stronger ones "too strong"; fix-loop35b: by the tents' troops)
+      if (FS.sample?.demo) c.quick = beatenCampsFirst(c.quick, c.host, { campOf: d => demoCampOf(FS, d), rough: d => roughAt(FS, d.p, d.q, d.tile) });
       // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
       //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
       //  1,100 camp while the step said "take a flag castle")

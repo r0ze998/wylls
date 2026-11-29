@@ -489,6 +489,8 @@ jobs:
           cargo clippy --locked -p permutation-frontier --features capacity-preview,custody-preview --all-targets -- -D warnings
           cargo clippy --locked -p frontier-abi --features capacity-preview,feature-coexist --all-targets -- -D warnings
           cargo clippy --locked -p permutation-frontier --features coexist-experimental --all-targets -- -D warnings
+          # ⑥ chain link slice 2: the test-only Rust mirror of the JS layouts (nothing routes it)
+          cargo clippy --locked -p frontier-abi --features creation-experimental --all-targets -- -D warnings
       - name: Host tests with the preview features
         run: |
           cargo test --locked -p permutation-rules --features capacity-preview
@@ -509,12 +511,18 @@ jobs:
           # ②+⑨+⑩ coexist (workstream 4 rev 8): the one registry, and the combined build on S1 (0x3005)
           cargo test --locked -p frontier-abi --lib --features capacity-preview,land-preview,conquest-dispatch-experimental,feature-coexist feature_registry
           cargo test --locked -p permutation-frontier --lib --features coexist-experimental -- --test-threads=1
+          # ⑥ chain link slice 2: byte parity with workstreams/06-creation (both vector files, both ways; the JS half
+          # runs in creation06), randomized round-trips and mutations, and the proposed numbers still free in rev 8
+          cargo test --locked -p frontier-abi --features creation-experimental --test creation_parity
+          cargo test --locked -p frontier-abi --features creation-experimental --lib creation::
       # test-gaps-13: the positive control of the flag-off guard (last step: it poisons the tree). With the flag on, the
       # poison must stop the build; with it off, the same crate builds.
       - name: "Flag-off guard bites: a flag-on build stops on the poison"
         run: |
           python3 scripts/ci/flag-off.py poison rust
           python3 scripts/ci/flag-off.py poison-bites cargo check --locked -p permutation-rules --features declarative-effects
+          python3 scripts/ci/flag-off.py poison-bites cargo check --locked -p frontier-abi --features creation-experimental
+          cargo check --locked -p frontier-abi
           cargo check --locked -p permutation-rules
 
   frontier-node:
