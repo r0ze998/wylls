@@ -17,6 +17,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { LINES } from '../../screens/travelers.mjs';
+import { redrawLoop } from './redraw.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -150,7 +151,8 @@ export function startTravelHud(doc = globalThis.document) {
   panel.id = 'demo-trav-panel'; panel.hidden = true; panel.setAttribute('aria-label', 'traveler');
   doc.body.appendChild(panel);
 
-  let map = null, last = null, polledAt = 0, open = null, msg = null, busy = false, html = '';
+  let map = null, last = null, polledAt = 0, open = null, msg = null, busy = false, html = '', recKey = '';
+  const loop = redrawLoop(doc);
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
   const section = globalThis.__wyllsDemo?.section;
@@ -174,7 +176,9 @@ export function startTravelHud(doc = globalThis.document) {
   const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
   let placedAt = 0;
   function placeList() {
-    if (list.hidden || Date.now() - placedAt < 200) return;
+    if (list.hidden) return;
+    // (at most every 200 ms: a change inside that time is placed when it is up)
+    if (Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
     placedAt = Date.now();
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
@@ -243,11 +247,22 @@ export function startTravelHud(doc = globalThis.document) {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
     const into = Math.min(0.999, Math.max(0, (last.into ?? 0) + (Date.now() - polledAt) / 1000 / (last.turnSecs || 12)));
-    const want = new Map();
-    for (const x of last.travelers) {
+    const at = (x, into) => {
       const k = x.walking ? into * last.rules.speed : 0, i = Math.min(x.trail.length - 1, Math.floor(k)), j = Math.min(x.trail.length - 1, i + 1), f = k - Math.floor(k);
       const a = tileHex(x.trail[i].p, x.trail[i].q, x.trail[i].tile), b = tileHex(x.trail[j].p, x.trail[j].q, x.trail[j].tile);
-      const wa = project(a.q, a.r), wb = project(b.q, b.r), s = map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
+      const wa = project(a.q, a.r), wb = project(b.q, b.r);
+      return map.project(wa.x + (wb.x - wa.x) * f, wa.y + (wb.y - wa.y) * f);
+    };
+    const want = new Map();
+    let soon = Infinity;
+    for (const x of last.travelers) {
+      const s = at(x, into);
+      // (a walking traveler is looked at again when it has gone a pixel — its place is a whole pixel: its speed on screen
+      //  over the next second; demo-overlay-perf: no longer every frame)
+      if (x.walking && into < 0.999 && s && Number.isFinite(s.x)) {
+        const s1 = at(x, Math.min(0.999, into + 1 / (last.turnSecs || 12))), v = Math.hypot(s1.x - s.x, s1.y - s.y);
+        if (v > 0) soon = Math.min(soon, 1000 / v);
+      }
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
       want.set(x.id, { x: Math.round(s.x), y: Math.round(s.y), visiting: !!x.visiting, name: x.name[LANG()] });
     }
@@ -266,6 +281,7 @@ export function startTravelHud(doc = globalThis.document) {
       if (el.style.left !== l) el.style.left = l;
       if (el.style.top !== t) el.style.top = t;
     }
+    if (soon < Infinity) loop.wakeIn(Math.max(16, soon));
   }
 
   async function doTrade(side) {
@@ -300,7 +316,7 @@ export function startTravelHud(doc = globalThis.document) {
     else if (what === 'close') { open = null; msg = null; }
     else if (what === 'talk') return sayNext();
     else if (what === 'trade') return doTrade(b.dataset.side);
-    renderPanel(); placedAt = 0;
+    renderPanel(); placedAt = 0; loop.wake();
   }, true);
 
   async function poll() {
@@ -309,10 +325,13 @@ export function startTravelHud(doc = globalThis.document) {
       last = live?.travelers ? live.travelers() : null;
       polledAt = Date.now();
       renderList(); renderPanel();
+      // (a new record: the markers from it — the walk goes on between two reads by `wakeIn`, placeMarks)
+      const k = JSON.stringify(last); if (k !== recKey) { recKey = k; loop.wake(); }
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
+  // the markers and the button placed again only when something moved: the map's picture, the page, a record, a walking
+  // traveler's next half pixel (redraw.mjs; demo-overlay-perf — it was every frame)
+  loop.add(() => { placeMarks(); placeList(); });
   setInterval(poll, 700);
   poll();
-  const frame = () => { try { placeMarks(); placeList(); } catch { /* the map is being rebuilt */ } globalThis.requestAnimationFrame(frame); };
-  globalThis.requestAnimationFrame(frame);
 }

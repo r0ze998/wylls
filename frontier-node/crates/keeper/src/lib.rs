@@ -1448,6 +1448,22 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                         .map_err(|e| e.to_string())?;
                 }
             }
+            self.archive.to_close.append(&mut self.beacon.float_caches);
+            // verify-pr333: batches refused with NoAnchor: which anchors are gone?
+            if !self.archive.recheck.is_empty() {
+                let ks = std::mem::take(&mut self.archive.recheck);
+                let keys: Vec<Address> = ks.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
+                match self.port.accounts(&keys, 0).await {
+                    Ok(got) => {
+                        for (&(b, r), acct) in ks.iter().zip(got) {
+                            if acct.is_none_or(|a| a.owner != t.addrs.program || a.lamports == 0) {
+                                self.archive.on_gone(b, r, &mut self.beacon.anchors);
+                            }
+                        }
+                    }
+                    Err(_) => self.archive.recheck = ks,
+                }
+            }
             self.archive
                 .plan(&t, &self.beacon.anchors, &mut self.engine);
             phase(&mut rep, "beacon", 0);
@@ -1851,6 +1867,9 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
             // not a program refusal. Do not trigger duty failure handlers.
             if matches!(o, Outcome::Unresolved { .. }) {
                 continue;
+            }
+            if let Outcome::Failed { code, .. } = o {
+                self.archive.on_failed(k, *code);
             }
             if let Outcome::Landed { .. } = o {
                 self.archive.on_landed(k, &mut self.beacon.anchors);

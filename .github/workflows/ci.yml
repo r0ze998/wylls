@@ -610,6 +610,9 @@ jobs:
           # keeper-test-seam: the key-free send-pass / care tests (see the playable-lane step) without features.
           cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_
           cargo test --locked -p keeper --test key_free_send_pass
+          # fix-keeper-float-scan: what a restarted beacon duty reads (archive delay + scan window, once, bounded, read
+          # only) counted on a fake chain port. Literal accounts, a drand port serving no round: no key.
+          cargo test --locked -p keeper --test float_scan_keyfree
           cargo test --locked -p verify --test devnet_b5_witness --test devnet_b5_program_accounts
       # verify-pr157: `scripts/play-local.sh` builds itest, herald and keeper with feature sets that no other
       # step compiles (the workspace lint above builds itest without features, so its feature-gated modules,
@@ -1020,6 +1023,17 @@ jobs:
           # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
           # script runs at all (nothing signs, not even the preflight).
           node test-gaps-15-chip.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
+      # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
+      # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
+      # never pressed, only the load-time Ed25519 test signs (counted).
+      - name: Walletless demo, overlays redraw only on change (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 4
+        run: node smoke-idle.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844,1280x800 --lang en,ja --pre-join
       # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
       # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
