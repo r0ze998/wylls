@@ -412,3 +412,9 @@ fn merge(mut a: Report, b: Report) -> Report {
     );
     a
 }
+
+/// ⑥ chain link slice 4, TEST-ONLY (its own feature, off by default): the
+/// native rules C1–C3 of the planned creation records 120/121 from the
+/// record log alone. Not a check of [`verify`]; no season verdict.
+#[cfg(feature = "creation-rules")]
+pub mod creation_rules;
