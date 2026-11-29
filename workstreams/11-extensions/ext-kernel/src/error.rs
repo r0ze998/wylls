@@ -87,4 +87,7 @@ errors! {
     EscrowInsufficient = 11_309, Exec;
     TimeReversed = 11_310, Exec;
     NegativeAmount = 11_311, Exec;
+    // ⑪(b) slice 2: the one interpreter (the rules kernel) has no Burn
+    // (owner Q-11B-2 = A); a call to an entry that names it runs nothing.
+    NotInSlice = 11_312, Exec;
 }

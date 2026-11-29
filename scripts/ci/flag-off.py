@@ -83,8 +83,15 @@ def toml_rules(rel, data):
     def deps(table, where, dev):
         for dep, spec in (table or {}).items():
             if isinstance(spec, dict) and RUST_FEATURE in (spec.get('features') or []):
-                if not (dev and rel == 'workstreams/11-extensions/ext-kernel/Cargo.toml' and where == 'dev-dependencies'):
+                # ⑪(b) slice 2: ext-kernel's interpreter IS the kernel's (exec::run_entry wraps effects::run), so the
+                # host prototype turns the feature on for its library too; nothing else may.
+                if not (rel == EXT_KERNEL_TOML and where in ('dependencies', 'dev-dependencies')):
                     bad.append(f'{rel}: [{where}] {dep} turns {RUST_FEATURE} on')
+            # ... and so whatever depends on ext-kernel gets the feature: only its own workstream's crates may.
+            path = spec.get('path', '') if isinstance(spec, dict) else ''
+            pkg = spec.get('package', dep) if isinstance(spec, dict) else dep
+            if (pkg == EXT_KERNEL_PKG or path.rstrip('/').endswith('ext-kernel')) and not rel.startswith(EXT_KERNEL_USERS):
+                bad.append(f'{rel}: [{where}] {dep} is {EXT_KERNEL_PKG}, which turns {RUST_FEATURE} on')
     def tables(d, prefix):
         deps(d.get('dependencies'), prefix + 'dependencies', False)
         deps(d.get('build-dependencies'), prefix + 'build-dependencies', False)
@@ -99,6 +106,12 @@ def toml_rules(rel, data):
             bad.append(f'{rel}: [{section}.metadata] names {RUST_FEATURE}')
     return bad
 
+
+# ⑪(b) slice 2: the one crate besides permutation-rules that turns the feature on in [dependencies], and where the
+# crates that may depend on it live (host prototypes, built only by the workstream-crates job).
+EXT_KERNEL_TOML = 'workstreams/11-extensions/ext-kernel/Cargo.toml'
+EXT_KERNEL_PKG = 'wylls-ext-kernel'
+EXT_KERNEL_USERS = 'workstreams/11-extensions/'
 
 # Files that may say the Rust feature's name, besides Cargo.toml (parsed above), ci.yml (per job, below) and docs.
 RUST_NAMERS = {

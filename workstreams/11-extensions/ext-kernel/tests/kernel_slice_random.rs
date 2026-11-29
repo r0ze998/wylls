@@ -6,7 +6,17 @@
 //! escrow must be conserved per resource; every recorded history must
 //! replay to PASS; and a history with any single field of any step changed
 //! must never PASS. Deterministic (fixed seeds, xorshift), no dependency.
+//!
+//! Slice 2 (Q-FTG13-1 = A): the kernel instance's step-chain head is the
+//! last step's hash after every call; a history whose times were edited and
+//! every later step re-chained never PASSes against the recorded final
+//! state, nor does a final state with another head or a step with another
+//! `prev`. `run_entry` (now a wrapper of the kernel) is also compared with
+//! the prototype's old interpreter (`oracle::run_entry_v1`), field for field.
 
+mod oracle;
+
+use oracle::run_entry_v1;
 use permutation_rules::frontier::effects as k;
 use permutation_rules::frontier::holding::{Holding, Resource, RESOURCES};
 use permutation_rules::frontier::travel::BELL_SECS;
@@ -151,6 +161,7 @@ fn call(r: &mut Rng, m: &Manifest) -> (u8, Vec<i64>) {
 #[test]
 fn random_manifests_agree_conserve_and_replay() {
     let (mut valid, mut invalid, mut ok, mut err, mut forged) = (0, 0, 0, 0, 0);
+    let (mut rechained, mut head_only) = (0, 0);
     for seed in 1..=3_000u64 {
         let mut r = Rng(0x9e37_79b9_7f4a_7c15 ^ (seed * 0x1000_0001));
         let m = manifest(&mut r);
@@ -172,11 +183,17 @@ fn random_manifests_agree_conserve_and_replay() {
         let (mut pi, mut ph) = (Instance::fresh(&m), h0.clone());
         let (mut ki, mut kh) = (i0.clone(), h0.clone());
         let mut steps = Vec::new();
+        let mut calls: Vec<(u8, Vec<i64>, i64)> = Vec::new();
         let mut t = T0;
         for _ in 0..12 {
             t += r.range(0, 3) * BELL_SECS + r.range(0, BELL_SECS - 1);
             let (entry, args) = call(&mut r, &m);
             let p = run_entry(&m, entry, &args, t, &pi, &ph);
+            assert_eq!(
+                p,
+                run_entry_v1(&m, entry, &args, t, &pi, &ph),
+                "seed {seed}: wrapper vs old interpreter"
+            );
             let q = k::run(&body, entry, &args, t, &ki, &kh);
             match (p, q) {
                 (Ok(p), Ok(q)) => {
@@ -196,6 +213,8 @@ fn random_manifests_agree_conserve_and_replay() {
                         &q,
                         &id,
                     ));
+                    assert_eq!(q.instance.head, k::head(&steps), "seed {seed}: head");
+                    calls.push((entry, args.clone(), t));
                     (pi, ph, ki, kh) = (p.instance, p.holding, q.instance, q.holding);
                     ok += 1;
                 }
@@ -218,12 +237,77 @@ fn random_manifests_agree_conserve_and_replay() {
             k::Verdict::Pass,
             "seed {seed}"
         );
+        // The final state names the chain: another head is FAIL.
+        let n = steps.len();
+        let mut fi = ki.clone();
+        fi.head[r.below(32) as usize] ^= 1;
+        assert_eq!(
+            k::replay(Some(&bytes), &id, (&i0, &h0), &steps, Some((&fi, &kh))),
+            k::Verdict::Fail(n, k::FailCode::FinalStateMismatch),
+            "seed {seed}"
+        );
+        // A time edited by one second and every step re-run and re-chained
+        // from there (an honest-looking record of another history): never
+        // PASS against the recorded final state. When the edit leaves the
+        // fields, escrow, seq and Holding as they were, only the head is left
+        // to catch it.
+        if n > 0 {
+            let at = r.below(n as u64) as usize;
+            let mut edited = calls.clone();
+            edited[at].2 += 1;
+            let (mut ei, mut eh) = (i0.clone(), h0.clone());
+            let mut esteps = Vec::new();
+            let mut all_ran = true;
+            for (entry, args, t) in &edited {
+                match k::run(&body, *entry, args, *t, &ei, &eh) {
+                    Ok(o) => {
+                        esteps.push(k::Step::of(ei.head, *entry, args, *t, ei.seq, &o, &id));
+                        (ei, eh) = (o.instance, o.holding);
+                    }
+                    Err(_) => {
+                        all_ran = false;
+                        break;
+                    }
+                }
+            }
+            if all_ran {
+                assert_ne!(esteps, steps, "seed {seed}");
+                let v = k::replay(Some(&bytes), &id, (&i0, &h0), &esteps, finals);
+                assert!(
+                    matches!(v, k::Verdict::Fail(..)),
+                    "seed {seed}: re-chained {v:?}"
+                );
+                let same_content =
+                    (&ei.fields, ei.escrow, ei.seq, &eh) == (&ki.fields, ki.escrow, ki.seq, &kh);
+                if same_content {
+                    assert_ne!(ei.head, ki.head, "seed {seed}");
+                    assert_eq!(v, k::Verdict::Fail(n, k::FailCode::FinalStateMismatch));
+                    // ... and without the head it would have passed (slice 1).
+                    let mut no_head = ki.clone();
+                    no_head.head = ei.head;
+                    assert_eq!(
+                        k::replay(
+                            Some(&bytes),
+                            &id,
+                            (&i0, &h0),
+                            &esteps,
+                            Some((&no_head, &kh))
+                        ),
+                        k::Verdict::Pass,
+                        "seed {seed}"
+                    );
+                    head_only += 1;
+                }
+                rechained += 1;
+            }
+        }
         // One changed field in one step: never PASS.
         if !steps.is_empty() {
             let i = r.below(steps.len() as u64) as usize;
             let mut bad = steps.clone();
             let s = &mut bad[i];
-            match r.below(6) {
+            match r.below(7) {
+                6 => s.prev[r.below(32) as usize] ^= 1,
                 0 => s.holding_delta[RES[r.below(3) as usize] as usize] += 1,
                 1 => s.escrow_delta[RES[r.below(3) as usize] as usize] -= 1,
                 2 => s.seq += 1,
@@ -241,5 +325,12 @@ fn random_manifests_agree_conserve_and_replay() {
         ok > 2_000 && err > 5_000 && forged > 500,
         "{ok} {err} {forged}"
     );
-    eprintln!("valid {valid} invalid {invalid} ok {ok} err {err} forged {forged}");
+    assert!(
+        rechained > 500 && head_only > 300,
+        "{rechained} {head_only}"
+    );
+    eprintln!(
+        "valid {valid} invalid {invalid} ok {ok} err {err} forged {forged} \
+         rechained {rechained} head-only {head_only}"
+    );
 }

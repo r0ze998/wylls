@@ -111,8 +111,20 @@ class Static(Tree):
         for table in ('build-dependencies', 'dev-dependencies', "target.'cfg(target_os = \"solana\")'.dependencies", 'workspace.dependencies'):
             self.write('x/Cargo.toml', f'[package]\nname = "x"\n[{table}]\npermutation-rules = {{ path = "../permutation-rules", features = ["declarative-effects"] }}\n')
             self.named('x/Cargo.toml: [')
-        self.sub('workstreams/11-extensions/ext-kernel/Cargo.toml', '[dependencies]', '[dependencies]\nrules2 = { package = "permutation-rules", path = "../../../permutation-rules", features = ["declarative-effects"] }')
-        self.named('[dependencies] rules2 turns')
+        # ⑪(b) slice 2: ext-kernel (the real tree, checked by the first test) may; its neighbour may not.
+        self.sub('workstreams/11-extensions/creation-bridge/Cargo.toml', '[dependencies]', '[dependencies]\nrules2 = { package = "permutation-rules", path = "../../../permutation-rules", features = ["declarative-effects"] }')
+        self.named('creation-bridge/Cargo.toml: [dependencies] rules2 turns')
+        self.sub('workstreams/11-extensions/ext-kernel/Cargo.toml', '[lints.rust]', '[build-dependencies]\nrules2 = { package = "permutation-rules", path = "../../../permutation-rules", features = ["declarative-effects"] }\n\n[lints.rust]')
+        self.named('ext-kernel/Cargo.toml: [build-dependencies] rules2 turns')
+
+    def test_only_its_workstream_may_depend_on_ext_kernel(self):
+        dep = 'permutation-rules = { path = "../permutation-rules" }'
+        self.sub('permutation-frontier/Cargo.toml', dep, dep + '\nwylls-ext-kernel = { path = "../workstreams/11-extensions/ext-kernel" }')
+        self.named('permutation-frontier/Cargo.toml: [dependencies] wylls-ext-kernel is wylls-ext-kernel')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dev-dependencies]\nek = { package = "wylls-ext-kernel", path = "../y" }\n')
+        self.named('x/Cargo.toml: [dev-dependencies] ek is wylls-ext-kernel')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nk = { path = "../workstreams/11-extensions/ext-kernel/" }\n')
+        self.named('x/Cargo.toml: [dependencies] k is wylls-ext-kernel')
 
     def test_the_cfg_stays_on_the_module(self):
         self.sub(MOD, '#[cfg(feature = "declarative-effects")]\n', ''); self.named('must stand once, directly under its cfg')
