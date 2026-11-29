@@ -669,8 +669,19 @@ async fn view_reads_beside_a_live_writer_only_what_the_manifest_names() {
     );
     assert!(v.get(&r2[0].signature).unwrap().is_none());
     a.commit().unwrap();
-    assert_eq!(v.refresh().unwrap(), 50);
+    // batch 3 written behind the committed manifest: only batch 2 is new
+    let r3 = p.pull().await.unwrap();
+    assert!(!r3.is_empty());
+    a.append(&r3, p.cursor()).unwrap();
+    assert_eq!(
+        v.refresh().unwrap(),
+        50,
+        "exactly the frames the manifest names"
+    );
+    assert!(v.get(&r3[0].signature).unwrap().is_none());
     let got = v.get(&r2[0].signature).unwrap().unwrap();
     assert_eq!(got.signature, r2[0].signature);
     assert_eq!(got.tx, r2[0].tx);
+    a.commit().unwrap();
+    assert_eq!(v.refresh().unwrap(), r3.len());
 }
