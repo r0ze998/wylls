@@ -23,7 +23,9 @@
 //          [--state FILE] [--report FILE] [--log-lines N] [--run-dir DIR] [--logs DIR]
 //          [--restart-warn-min N]
 //          [--rpc-gap-ms N (>= 1000, default 1100)] [--timeline] [--no-world-yet]
-//          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)]
+//          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)] [--goals-dir DIR]
+//   --goals-dir DIR  the world-goals judge's state dir when the judge is not running (default: the running judge's
+//                  --dir, else the highest <run-dir>/world-goals-<n>)
 //   --state FILE   remember the first time each milestone was seen (CreateSeason,
 //                  Seeded, Running, keeper start, WideSetRules, join check) across runs
 //                  and each process's PID, so a restart is seen as "the PID of the
@@ -56,6 +58,11 @@
 // stale: `world.creation` is a WARN and every check runs as by default.
 // Herald, tunnel, caffeinate, the public page, balances, disk and logs are checked as
 // always. Without the flag and the marker nothing changes.
+//
+// World-goals judge (PTWG-6), only once <run-dir>/run-world-goals.sh exists (before that: OK "not installed"):
+// proc.world-goals-supervisor / proc.world-goals wanted; goals.judge = the newest read in <dir>/archive.jsonl
+// (its mtime) WARN > 15 min, FAIL > 30 min (3 / 6 reads at the judge's 5-min --every-ms); goals.gateway = the
+// gateway's /f/goals/state serves answer.json's read (WARN otherwise; 404 = no --world-goals-file); log.world-goals.
 //
 // Processes are matched by command pattern only; no PID is written in this file.
 // A wanted process that is not running is a FAIL. "restarted" is a WARN only:
@@ -202,20 +209,95 @@ export const SLOT_S_DEFAULT = 0.4;
  * Clock on its own timer, so `live` stays current while it catches up: a backlog > 0 is "behind, progressing" (WARN)
  * when `ingest.lastArchivedSlot` advanced since the previous run (--state), "behind, not progressing" (FAIL) when it
  * did not, and WARN when there is no previous run to compare or lastArchivedSlot went below the previous run's (a new
- * or rebuilt archive). No backlog (0, "unknown", or an older herald without
+ * or rebuilt archive). With a backlog the level is the WORSE of that progress rule and lagLevel(live-slot lag)
+ * (Q-TG7-1 = b, r0ze 2026-11-29 15:03): the Clock is read on its own timer, so a live slot far behind during a
+ * catch-up is a frozen Clock, not the catch-up, and it FAILs as it did before #288. A lag that is not a finite number
+ * (no RPC slot: --no-rpc or the RPC read failed; or no live slot) leaves the progress rule alone, as before — runChecks
+ * does not judge the live lag without an RPC slot either. No backlog (0, "unknown", or an older herald without
  * the field): the live-slot lag in slots decides, as before. → {level, note}
  * A slot that is not a finite number (missing, null, a string) prints "?" (fix-health-nan, D-test-gaps-7-1).
  */
+const LEVEL_RANK = Object.freeze({ OK: 0, WARN: 1, FAIL: 2 });
+function backlogProgress({ backlog, lastArchived, prevArchived }) {
+  if (!Number.isFinite(prevArchived)) return { level: 'WARN', note: `behind: backlog ${backlog} txs, archived through slot ${slotText(lastArchived)} (no previous run to compare)` };
+  // verify-pr288: a lastArchivedSlot below the last run's is a new or rebuilt archive catching up (a fresh --data
+  // dir), not a stuck one: WARN once; the next run compares against this value, so a stuck rebuild still FAILs.
+  if (Number.isFinite(lastArchived) && lastArchived < prevArchived) return { level: 'WARN', note: `behind: backlog ${backlog} txs, archived through slot ${lastArchived}, below the last run's ${prevArchived} (a new or rebuilt archive?)` };
+  if (Number.isFinite(lastArchived) && lastArchived > prevArchived) return { level: 'WARN', note: `behind, progressing: backlog ${backlog} txs, archived through slot ${lastArchived} (+${lastArchived - prevArchived} slots since the last run)` };
+  return { level: 'FAIL', note: `behind, NOT progressing: backlog ${backlog} txs, archived through slot ${slotText(lastArchived)} (same as the last run)` };
+}
 export function heraldLag({ lag, backlog, lastArchived, prevArchived }) {
   if (Number.isFinite(backlog) && backlog > 0) {
-    if (!Number.isFinite(prevArchived)) return { level: 'WARN', note: `behind: backlog ${backlog} txs, archived through slot ${slotText(lastArchived)} (no previous run to compare)` };
-    // verify-pr288: a lastArchivedSlot below the last run's is a new or rebuilt archive catching up (a fresh --data
-    // dir), not a stuck one: WARN once; the next run compares against this value, so a stuck rebuild still FAILs.
-    if (Number.isFinite(lastArchived) && lastArchived < prevArchived) return { level: 'WARN', note: `behind: backlog ${backlog} txs, archived through slot ${lastArchived}, below the last run's ${prevArchived} (a new or rebuilt archive?)` };
-    if (Number.isFinite(lastArchived) && lastArchived > prevArchived) return { level: 'WARN', note: `behind, progressing: backlog ${backlog} txs, archived through slot ${lastArchived} (+${lastArchived - prevArchived} slots since the last run)` };
-    return { level: 'FAIL', note: `behind, NOT progressing: backlog ${backlog} txs, archived through slot ${slotText(lastArchived)} (same as the last run)` };
+    const p = backlogProgress({ backlog, lastArchived, prevArchived });
+    if (!Number.isFinite(lag)) return p;
+    const live = lagLevel(lag);
+    if (LEVEL_RANK[live] <= LEVEL_RANK[p.level]) return p;
+    return { level: live, note: `${p.note}; but the live slot is ${lag} slots behind (${live} > ${lag > 1500 ? 1500 : 150}: the herald's Clock is not keeping up)` };
   }
   return { level: lagLevel(lag), note: null };
+}
+
+/**
+ * PTWG-6: the world-goals judge (permutation-gateway/src/frontier/devnet-world-goals.mjs, supervised by
+ * <run-dir>/run-world-goals.sh; reports/ptwg6-prep.md F-2). It reads the herald on loopback every `--every-ms`
+ * (5 min in run-world-goals.sh and the judge's DEFAULT_EVERY_MS) and appends one line to `<dir>/archive.jsonl` per
+ * read that WORKED (a failed read appends nothing; the supervisor restarts an exited judge after 30 s). `answer.json`
+ * is rewritten on every start as well, so its mtime is no proof of a read: the archive's mtime is. When the judge
+ * stops, the gateway keeps serving the last answer (HTTP 200) and the page cannot tell — hence this check.
+ * WARN when the newest read is older than 3 intervals (15 min at 5 min), FAIL older than 6 (30 min): one missed read
+ * (a herald restart, rehearsed: "fetch failed" then the next read works) leaves at most 2 intervals (10 min), and
+ * the 10-minute health loop then sees it at most once WARN-free. The interval is the running judge's own
+ * `--every-ms` when ps shows it, else 5 min.
+ */
+export const JUDGE_SCRIPT = 'run-world-goals.sh';
+export const JUDGE_EVERY_MS_DEFAULT = 300_000;
+export const JUDGE_STALE_READS = Object.freeze({ warn: 3, fail: 6 });
+const JUDGE_RE = /^(?:\S*\/)?node(?:\s+-\S+)*\s+(?:\S*\/)?permutation-gateway\/src\/frontier\/devnet-world-goals\.mjs(?:\s|$)/;
+
+/** The judge's `--dir` / `--every-ms` from its command line (null fields when absent). */
+export function judgeArgs(cmd) {
+  const dir = /\s--dir\s+(\S+)/.exec(cmd ?? '')?.[1] ?? null;
+  const ev = Number(/\s--every-ms\s+(\d+)/.exec(cmd ?? '')?.[1]);
+  return { dir: dir && path.isAbsolute(dir) ? dir : null, everyMs: Number.isSafeInteger(ev) && ev >= 10_000 ? ev : null };
+}
+
+/**
+ * goals.judge → {level, detail}. `installed`: <run-dir>/run-world-goals.sh exists (runbook step 1; rollback 1 moves
+ * it aside). `dir`: the judge's state dir or null; `archiveMtime`: archive.jsonl's mtime in unix seconds or null;
+ * `answer`: answer.json parsed (or null); `everyMs`: the judge's interval.
+ */
+export function judgeCheck({ installed, dir, archiveMtime, answer, now, everyMs = JUDGE_EVERY_MS_DEFAULT }) {
+  if (!installed) return { level: 'OK', detail: `not installed (no <run-dir>/${JUDGE_SCRIPT})` };
+  if (!dir) return { level: 'FAIL', detail: `${JUDGE_SCRIPT} is installed but no world-goals-<n> state dir was found (judge --dir, --goals-dir, <run-dir>/world-goals-*)` };
+  const iv = everyMs / 60_000;
+  const lim = `WARN > ${JUDGE_STALE_READS.warn * iv} min, FAIL > ${JUDGE_STALE_READS.fail * iv} min at one read every ${iv} min`;
+  if (!Number.isFinite(archiveMtime)) return { level: 'FAIL', detail: `${dir}: no archive.jsonl (the judge has never read the herald) (${lim})` };
+  const ageS = now - archiveMtime;
+  const ageMin = Math.max(0, Math.round(ageS / 60));
+  const a = answer && typeof answer === 'object' ? answer : null;
+  const ans = a ? `answer bell ${a.bell ?? '?'}, ${a.judge?.observations ?? '?'} reads, ${Array.isArray(a.wideFlags?.flags) ? a.wideFlags.flags.length : '?'} flags, ${Array.isArray(a.achievements) ? a.achievements.length : '?'} achievements` : 'answer.json not readable';
+  let level = 'OK';
+  if (ageS > JUDGE_STALE_READS.fail * everyMs / 1000) level = 'FAIL';
+  else if (ageS > JUDGE_STALE_READS.warn * everyMs / 1000) level = 'WARN';
+  if (level === 'OK' && !a) level = 'WARN';
+  const stale = ageS > JUDGE_STALE_READS.warn * everyMs / 1000 ? ' — the gateway keeps serving this old answer and the page cannot tell' : '';
+  return { level, detail: `newest read ${ageMin} min ago (${path.basename(dir)}/archive.jsonl); ${ans} (${lim})${stale}` };
+}
+
+/**
+ * goals.gateway → {level, detail}: what the gateway's public /f/goals/state serves (loopback, no RPC: the route only
+ * reads the answer file) vs the judge's answer.json. 200 with the same `judge.observations` = OK; an older one = WARN
+ * (the gateway re-reads the file only when its size or mtime changed); 404 = the gateway runs without
+ * --world-goals-file (the page shows "planned"; rollback 3a) = WARN; 409 / anything else = WARN.
+ */
+export function goalsGatewayCheck(g, answer) {
+  if (!g) return { level: 'WARN', detail: 'no answer from the gateway' };
+  const fileObs = answer?.judge?.observations;
+  if (g.status === 404) return { level: 'WARN', detail: 'GET /f/goals/state HTTP 404: the gateway runs without --world-goals-file (the page shows the goals as planned)' };
+  if (g.status !== 200 || !g.body || g.body.kind !== 'world-goals') return { level: 'WARN', detail: `GET /f/goals/state HTTP ${g.status} ${g.body?.code ?? String(g.text ?? '').slice(0, 80)}` };
+  const gwObs = g.body.judge?.observations;
+  if (Number.isFinite(fileObs) && gwObs !== fileObs) return { level: 'WARN', detail: `GET /f/goals/state serves read ${gwObs ?? '?'}, answer.json is read ${fileObs}: the gateway serves an older answer` };
+  return { level: 'OK', detail: `GET /f/goals/state HTTP 200, read ${gwObs ?? '?'}, bell ${g.body.bell ?? '?'}${Number.isFinite(fileObs) ? ' (= answer.json)' : ''} (${g.ms} ms)` };
 }
 
 export const LOG_PATTERNS = Object.freeze({
@@ -325,7 +407,7 @@ const shRe = (name) => new RegExp(`^(?:\\S*\\/)?(?:ba|z|da|k)?sh(?:\\s+-\\S+)*\\
  * Processes the stack should have now, given what the logs say happened. Matched by command pattern only:
  * no PID is written here (a planned restart changes the PID; see procCheck for what counts as "restarted").
  */
-export function expectedProcs(ms, joinDone, postponed = null) {
+export function expectedProcs(ms, joinDone, postponed = null, goals = false) {
   const setup = Boolean(ms.setupComplete);
   const stop = Boolean(ms.driverStop);
   // creation postponed: nothing that makes or waits for the world is wanted; the driver must not run at all
@@ -345,6 +427,9 @@ export function expectedProcs(ms, joinDone, postponed = null) {
     { key: 'proc.join-check', re: shRe('join-check'), want: !joinDone && !stop && !pp, gone: joinDone || !pp ? 'finished' : `not running — not needed: ${off}` },
     { key: 'proc.tunnel', re: /^(?:\S*\/)?cloudflared\s+tunnel\s.*127\.0\.0\.1:41140(?!\d)/, want: true },
     { key: 'proc.caffeinate', re: /^(?:\S*\/)?caffeinate\s+-is(?:\s|$)/, want: true },
+    // PTWG-6: wanted once <run-dir>/run-world-goals.sh is installed (`goals`)
+    { key: 'proc.world-goals-supervisor', re: shRe('run-world-goals'), want: Boolean(goals), notYet: `not installed (no <run-dir>/${JUDGE_SCRIPT})` },
+    { key: 'proc.world-goals', re: JUDGE_RE, want: Boolean(goals), notYet: `not installed (no <run-dir>/${JUDGE_SCRIPT})` },
   ];
 }
 
@@ -525,6 +610,7 @@ function parseArgs(argv) {
     else if (k === '--run-dir') o.runDir = v();
     else if (k === '--restart-warn-min') { o.restartWarnMin = Number(v()); if (!(o.restartWarnMin >= 0)) throw new Error('--restart-warn-min needs a number >= 0'); }
     else if (k === '--logs') o.logs = v();
+    else if (k === '--goals-dir') o.goalsDir = path.resolve(v());
     else if (k === '--rpc-gap-ms') o.rpcGapMs = Math.max(1000, Number(v()));
     else if (k === '--slot-s') { o.slotS = Number(v()); if (!(o.slotS > 0 && o.slotS < 10)) throw new Error('--slot-s needs seconds a slot (0 < S < 10)'); }
     else if (k === '-h' || k === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0]); process.exit(0); }
@@ -615,7 +701,8 @@ export async function runChecks(o) {
   if (ov.problems.length) add('WARN', 'proc.overrides', ov.problems.join('; '));
   const warnMin = o.restartWarnMin ?? ov.restartWarnMin ?? RESTART_WARN_MIN;
   const procState = {};
-  for (const spec of expectedProcs(ms, joinDone, postponed)) {
+  const goalsInstalled = readText(path.join(o.runDir, JUDGE_SCRIPT)) != null;
+  for (const spec of expectedProcs(ms, joinDone, postponed, goalsInstalled)) {
     const r = procCheck(spec, procs, { expect: ov.expect[spec.key], tracked: prevState != null, prev: prevState?.procs?.[spec.key], warnMin });
     add(r.level, spec.key, r.detail);
     if (r.rec) procState[spec.key] = r.rec;
@@ -697,6 +784,33 @@ export async function runChecks(o) {
     } catch (e) { add('FAIL', 'gateway.health', `no answer on :${P.gatewayPublic}: ${e.message}`); }
   } else add('OK', 'gateway.health', postponed ? 'not started: world creation postponed' : 'not started yet (starts after CreateSeason)');
 
+  // world-goals judge (PTWG-6): archive freshness, and what the gateway serves. Loopback and file stats only; no RPC.
+  {
+    const jp = procs.find((p) => JUDGE_RE.test(p.cmd));
+    const ja = judgeArgs(jp?.cmd);
+    const newest = () => {
+      try {
+        const n = fs.readdirSync(o.runDir).map((f) => /^world-goals-(\d+)$/.exec(f)).filter(Boolean).sort((a, b) => Number(b[1]) - Number(a[1]))[0];
+        return n ? path.join(o.runDir, n[0]) : null;
+      } catch { return null; }
+    };
+    const dir = goalsInstalled ? (ja.dir ?? o.goalsDir ?? newest()) : null;
+    let archiveMtime = null;
+    let answer = null;
+    if (dir) {
+      try { archiveMtime = fs.statSync(path.join(dir, 'archive.jsonl')).mtimeMs / 1000; } catch { /* none */ }
+      try { answer = JSON.parse(readText(path.join(dir, 'answer.json')) ?? 'null'); } catch { answer = null; }
+    }
+    const jc = judgeCheck({ installed: goalsInstalled, dir, archiveMtime, answer, now, everyMs: ja.everyMs ?? JUDGE_EVERY_MS_DEFAULT });
+    add(jc.level, 'goals.judge', jc.detail);
+    if (goalsInstalled && ms.gatewayStarted) {
+      let g = null;
+      try { g = await getJson(`http://127.0.0.1:${P.gatewayPublic}/f/goals/state`); } catch { /* g null */ }
+      const gc = goalsGatewayCheck(g, answer);
+      add(gc.level, 'goals.gateway', gc.detail);
+    }
+  }
+
   // keeper A: the token is not ours to read → 401 without it means the API is up
   if (ms.keeperStarted) {
     try {
@@ -747,7 +861,7 @@ export async function runChecks(o) {
   } catch (e) { add('WARN', 'disk.free', `df failed: ${e.message}`); }
 
   // log error rates (last N lines)
-  for (const f of ['devnet-season-driver.log', 'devnet-herald.log', 'devnet-gateway.log', 'devnet-keeper-a.log', 'devnet-join-check.log', 'devnet-tunnel.log']) {
+  for (const f of ['devnet-season-driver.log', 'devnet-herald.log', 'devnet-gateway.log', 'devnet-keeper-a.log', 'devnet-join-check.log', 'devnet-tunnel.log', 'devnet-world-goals.log']) {
     const t = tailText(path.join(o.logs, f));
     if (t == null) { add('OK', `log.${f.replace(/^devnet-|\.log$/g, '')}`, 'no log yet'); continue; }
     const c = scanLog(t, o.logLines);
