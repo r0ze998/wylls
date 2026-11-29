@@ -36,7 +36,7 @@ export class LocalPlayGame extends Game {
   // (permutation-gateway local-play-goals-digest.mjs). Off: no goals read is ever made and nothing else changes.
   constructor(o) { super(o); this.readOnly = true; this.pageOrigin = o.pageOrigin ?? null; this.territoryReader = null;
     this.worldGoalsOn = o.worldGoals === true && this.pageOrigin !== null; this.goalsEyes = null; this.narrate = o.narrate === true;
-    this.goalsUrl = o.goalsUrl ?? null; }   // (tests: a world proxy that is not on loopback; readGoals still takes loopback URLs only)
+    this.goalsUrl = o.goalsUrl ?? null; }   // (WYLLS_MCP_GOALS_URL: the judge under the world's own proxy port; readGoals takes loopback URLs only)
 
   get territoryRead() { return this.pageOrigin !== null; }
 

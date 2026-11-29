@@ -4,11 +4,13 @@
 //   node workstreams/13-citizens/resident/local/client.mjs --launcher http://localhost:41550 --key <file> --dir <abs dir> \
 //     [--new-key] [--goal village-first|surplus-use] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp] [--cadence-ms 3000] [--rounds 0]
 //     [--plan --runexec <runexec binary> [--plan-db <abs sqlite>] [--plan-steps 12]]
-//     [--goals] [--goal flag-aware (with --goals)] [--commit-log [--provider rule-commit]]
+//     [--goals [--goals-url <launcher>/goals-world/<world proxy port>/goals/state]] [--goal flag-aware (with --goals)]
+//     [--commit-log [--provider rule-commit]]
 //
 // (civbench-impl, all off by default) --goals: the world's goals as this resident's page shows them (the launcher's
 // judge under its fog: permutation-gateway local-play-goals-digest.mjs) are put on every turn's observation and logged as
-// a `goals` line once per turn. --goal flag-aware (needs --goals, owner Q-CB-3 b): village-first plus defend/prepare
+// a `goals` line once per turn (--goals-url: the judge under the WORLD's proxy port — the launcher does not serve it under
+// an external resident's own proxy; without it, under the resident's proxy port). --goal flag-aware (needs --goals, owner Q-CB-3 b): village-first plus defend/prepare
 // weights from the digest's warnings (winaware.mjs). --commit-log (owner Q-CB-4): an injected provider's commitments are
 // recorded and checked against landed orders (commit.mjs), in the log and the state only; --provider rule-commit is a
 // TEST stand-in for a model (the local rule's choice + one commitment to its plan's next build; no network, no charge).
@@ -55,7 +57,7 @@ import { randomBytes } from 'node:crypto';
 const loopback = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname); } catch { return false; } };
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider'];
+  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -68,6 +70,8 @@ export function parseArgs(argv) {
   if (!o.dir || !path.isAbsolute(o.dir)) throw new Error('--dir <absolute directory> (state, decision log, HALT)');
   const goal = o.goal ?? 'village-first';
   if (!Object.hasOwn(GOALS, goal) && !(o.goals && LOCAL_GOAL_NAMES.includes(goal))) throw new Error(o.goals || !LOCAL_GOAL_NAMES.includes(goal) ? `--goal: one of ${(o.goals ? LOCAL_GOAL_NAMES : Object.keys(GOALS)).join(', ')}` : `--goal ${goal} needs --goals (it weighs the world's goals)`);
+  if (o['goals-url'] !== undefined && !o.goals) throw new Error('--goals-url goes with --goals');
+  if (o['goals-url'] !== undefined) { let u = null; try { u = new URL(o['goals-url']); } catch { u = null; } if (!u || u.origin !== new URL(o.launcher).origin || !/^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname) || u.search || u.hash) throw new Error('--goals-url: <launcher>/goals-world/<world proxy port>/goals/state'); }
   if (o.provider !== undefined && o.provider !== 'rule-commit') throw new Error('--provider: rule-commit (a TEST stand-in; a real model is injected in code)');
   if (o.provider !== undefined && !o['commit-log']) throw new Error('--provider rule-commit goes with --commit-log');
   const num = (k, d, lo, hi) => { if (o[k] === undefined) return d; const n = Number(o[k]); if (!/^[0-9]+$/.test(o[k]) || n < lo || n > hi) throw new Error(`--${k}`); return n; };
@@ -77,7 +81,7 @@ export function parseArgs(argv) {
   return { plan: o.plan === true, runexec: o.runexec ?? null, planDb: o['plan-db'] ?? (o.plan ? path.join(o.dir, 'plans.sqlite') : null), planSteps: num('plan-steps', PLAN_LIMITS.steps, 4, 64),
     launcher: new URL(o.launcher).origin, key: o.key, newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5), mcp: o.mcp ?? null,
     cadenceMs: num('cadence-ms', 3000, 200, 600000), rounds: num('rounds', 0, 0, 1e9), admitWaitMs: num('admit-wait-ms', 600000, 0, 864e5),
-    ...(o.goals ? { goals: true } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}) };
+    ...(o.goals ? { goals: true } : {}), ...(o['goals-url'] ? { goalsUrl: new URL(o['goals-url']).href } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}) };
 }
 
 const delay = (ms, signal) => new Promise(r => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
@@ -160,9 +164,10 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   if (plan) out('plan', { what: 'executor', store: o.planDb, holder: plan.holder, steps: o.planSteps, by: 'workstream 04 runexec plan' });
   // (civbench-impl --goals: the launcher's judge of THIS world — its loopback URL from the launcher's origin and the
   //  world proxy's port, as the page's localGoalsBase — and the page's public keep reads; reads only)
-  const goalsEyes = o.goals ? createGoalsEyes({ herald, goalsUrl: goalsUrlFor(o.launcher, herald) }) : null;
+  const goalsUrl = o.goalsUrl ?? goalsUrlFor(o.launcher, herald);
+  const goalsEyes = o.goals ? createGoalsEyes({ herald, goalsUrl }) : null;
   const goals = goalsEyes ? { look: obs => goalsEyes.look({ wallet: key.address, faction: obs.joined ? obs.faction : null, villages: obs.holding && Number.isInteger(obs.holding.tile) ? [{ p: obs.holding.p, q: obs.holding.q, tile: obs.holding.tile, tier: 0 }] : [], bell: obs.bell }) } : null;
-  if (goals) out('world', { what: 'goals-eyes', url: goalsUrlFor(o.launcher, herald), fog: 'the page card\'s: public posting before a village; flag keeps in sight live' });
+  if (goals) out('world', { what: 'goals-eyes', url: goalsUrl, fog: 'the page card\'s: public posting before a village; flag keeps in sight live' });
   const commits = o.commitLog ? { orders: [...new Set([...Object.values(ORDER_KINDS), WIDE_HOME_ORDER, 'WideTrain', 'WideMuster', 'WideDepart'])] } : null;
   const provider = o.provider === 'rule-commit' ? ruleCommitProvider({ localRule }) : null;
   let misses = 0, quietSince = null, round = 0;

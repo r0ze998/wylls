@@ -138,4 +138,8 @@ test('WG5 settings: both switches are 1 or unset; world goals needs the page ori
   assert.match(localPlaySettings({ ...base, WYLLS_MCP_WORLD_GOALS: 'yes' }).error, /WYLLS_MCP_WORLD_GOALS/);
   assert.match(localPlaySettings({ ...base, WYLLS_MCP_NARRATE: 'true' }).error, /WYLLS_MCP_NARRATE/);
   assert.equal(localPlaySettings({ ...base, WYLLS_MCP_NARRATE: '1' }).narrate, true);
+  const on = { ...base, WYLLS_MCP_PAGE_ORIGIN: PAGE, WYLLS_MCP_WORLD_GOALS: '1' };
+  assert.equal(localPlaySettings({ ...on, WYLLS_MCP_GOALS_URL: `${PAGE}/goals-world/41704/goals/state` }).goalsUrl, `${PAGE}/goals-world/41704/goals/state`);
+  for (const bad of ['http://localhost:41999/goals-world/41704/goals/state', `${PAGE}/goals-world/41704/goals/state?x=1`, `${PAGE}/goals-world/417/goals/state`, `${PAGE}/other`]) assert.match(localPlaySettings({ ...on, WYLLS_MCP_GOALS_URL: bad }).error ?? '', /WYLLS_MCP_GOALS_URL/, bad);
+  assert.match(localPlaySettings({ ...base, WYLLS_MCP_PAGE_ORIGIN: PAGE, WYLLS_MCP_GOALS_URL: `${PAGE}/goals-world/41704/goals/state` }).error, /goes with WYLLS_MCP_WORLD_GOALS=1/);
 });
