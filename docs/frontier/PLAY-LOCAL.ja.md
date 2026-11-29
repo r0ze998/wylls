@@ -798,6 +798,15 @@ Civ のようなプレイヤー視点です。表示だけの霧で、ローカ�
 読み取りだけの事前確認 `scripts/devnet/preflight.mjs`）も devnet と検証器のための変更で、`play-local.sh` の世界では何も変わりません
 （`play-local.sh` はこれらの道具を使いません。ローカルの試験の世界は時間切れか Ctrl-C で止まります）。
 
+**ローカルの世界は `frontier-verify` の対象外です**（r0ze の決定 Q-LP34-1 = a、2026-11-29）。検証器は devnet の遊べる版のためだけに
+作られています（`--features verify/playable-lane`）。`play-local.sh` の世界はローカル専用の `.so`、ローカル専用の命令、ランチャーの中の
+テスト用の進行役で動くので、検証器は PASS を出しません。そういう作りです。loop-play34（main 23e245c74、世界自身の `--ruleset`、
+`--program-so` にローカルの `.so`）では、`--demo` の世界（10,161 件の取引）が UNVERIFIABLE（V0 `UnverifiedInstruction` 6,226 件、
+V7 `ClashReplayMismatch` `resolved out of order` 34 件）、保存した 1× の世界（303 件の取引）が FAIL（プレイヤーの本拠の州で
+V7 `ClashReplayMismatch` 2 件）でした。#326 の前と後のビルドで同じ報告でした。ローカルの世界は遊んで確かめます（§3・§4）。
+戦いの報告の「このブラウザで確かめる」（§3 の 7）は別の確認です。ひとつの衝突をブラウザで計算し直すもので、ローカルの世界でも使え、
+`frontier-verify` ではありません。
+
 ## 8. 知られている問題（2026-11-26、main の #244 と #243 まで）
 
 ### 8.1 main に残っているもの（#244 のあと）

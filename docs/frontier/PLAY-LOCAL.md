@@ -893,6 +893,15 @@ not in this guide. #179 (the verifier reads declared patches), #180 (the operato
 and #181 (the read-only deploy-day preflight `scripts/devnet/preflight.mjs`) are devnet and verifier changes too: nothing
 changes in a `play-local.sh` world (the script uses none of these tools; a local test world stops at its time limit or on Ctrl-C).
 
+**Local worlds are not for `frontier-verify`** (owner decision Q-LP34-1 = a, 2026-11-29). The verifier is built for the devnet
+playable lane only (`--features verify/playable-lane`). A `play-local.sh` world runs the local-only `.so`, its local-only
+instructions and the launcher's TEST keeper loop, so the verifier does not PASS it, by design. In loop-play34 (main 23e245c74,
+the world's own `--ruleset`, the local `.so` as `--program-so`) a `--demo` world (10,161 transactions) came out UNVERIFIABLE
+(6,226 V0 `UnverifiedInstruction`, 34 V7 `ClashReplayMismatch` `resolved out of order`), and a kept 1× world (303 transactions)
+came out FAIL (2 V7 `ClashReplayMismatch` in the player's home province). Builds from before and after #326 gave the same reports.
+Check a local world by playing it (§3, §4). The battle report's "Verify in this browser" (§3 step 7) is a different check: it
+recomputes one clash in your browser, works in local worlds too, and is not `frontier-verify`.
+
 ## 8. Known problems (2026-11-26, main through #244 and #243)
 
 ### 8.1 Still on main (after #244)
