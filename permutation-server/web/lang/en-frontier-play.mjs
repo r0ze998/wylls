@@ -1758,6 +1758,8 @@ export default {
   '送信待ちを取り消しました。編成の内容（兵種・兵数・場所）が変わったためです。命令は送られていません。確かめてから、もう一度押してください。': 'The waiting send is cancelled because the host to form changed (unit, troops or place). The order was not sent. Check it, then press again.',
   '送信待ちを取り消しました。この世界ではいま編成を送れません。命令は送られていません。': 'The waiting send is cancelled: a host cannot be formed in this world now. The order was not sent.',
   '編成の送信待ちです。州のターンの決着がつき次第、この編成を1回だけ送ります（ターン {0} まで。取り消せます）。': 'Waiting to send: as soon as the province has finished its turn, this order to form a host is sent once (until turn {0}; you can cancel).',
+  // (fix-loop34: a press the runner refused before it ran, NotResident 26 — the same muster now waits and is sent once)
+  '送るあいだにターンが変わり、州の前のターンの決着がまだでした（編成は送られていません）。決着がつき次第、この編成を1回だけ送ります（ターン {0} まで。取り消せます）。': 'The turn changed while sending and the province had not finished its last turn (the order to form a host was not sent). It is sent once as soon as the province has finished its turn (until turn {0}; you can cancel).',
   '送信待ち：州のターンの決着がつき次第、この編成を1回だけ送ります（ターン {0} まで）。兵種・兵数・場所が変わったら、送らずに取り消します。': 'Waiting to send: as soon as the province has finished its turn, this order to form a host is sent once (until turn {0}). If the unit, troops or place change, it is cancelled instead of sent.',
   '{0} 押すと、整い次第この編成を1回だけ送ります（兵種・兵数・場所が変わったら送らずに取り消します）。': '{0} A press sends this order to form a host once, as soon as it can be sent (if the unit, troops or place change, it is cancelled instead of sent).',
   // round 22: local play's own messages in the controller had no English (an English player saw Japanese — at the moment
