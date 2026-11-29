@@ -23,7 +23,7 @@
 
 ## ローカルのみの作業
 
-- `playtest/fun-ab` の A/B 試作と画面確認は、作業機の `2026-10-29/task-3/wylls-fun-ab-preserve` で `archive/claude-fun-ab-20261029` @ `e016b4d4ef8eed84b29ddd653bcce205b8146f4e` として commit 済み。**remote には未push**。元の `fun-ab` worktree も残る。画像を含む送信について自動承認審査が拒否したため、公開先の承認が解決するまでローカル保全とする。
+- `playtest/fun-ab` の A/B 試作と画面確認は、`archive/claude-fun-ab-20261029` @ `e016b4d4ef8eed84b29ddd653bcce205b8146f4e` として GitHub に保全済み（2026-11-29 に `git ls-remote` で確認）。元の `fun-ab` worktree には未追跡のコピーが残るが、GitHub の保全ブランチを基準とし、元の worktree は無断で掃除しない。
 - 9月26日の `wf_*` worktree 群には、未統合のセキュリティ再現テストと部分的な変更がある。公開 repo で未修正の再現手順を広める可能性があるため、今回は push・統合していない。現行 `main` 上で個別に非公開でトリアージする。
 - 主 checkout の大量の未追跡ファイルは、主に `.claude/data`、動画素材、生成物。対象を選ばず `git add .` しない。
 
