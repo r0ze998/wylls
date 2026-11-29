@@ -112,7 +112,9 @@ export const HELD_EVERY_MS = 1000;
 export const HELD_WORLD_MS = 100;
 /** The handles of what the living map has put on the effects engine that are kept to be taken back, at most (the oldest are let go first). */
 export const PIECES_MAX = 256;
-/** A sound asked for later is handed to the engine by a timer: one that fires more than this late, in effect seconds, plays nothing. */
+/** Particles and a sound asked for later are handed to the engine by a timer of the living map's own, this long before their moment, in effect seconds: a timer that fires up to this late changes nothing; what is to begin within this of a stop still begins. */
+export const LEAD_S = 0.25;
+/** …and a sound whose timer fires so late that its moment is more than this past, in effect seconds, is not played at all. */
 export const LATE_S = 0.25;
 
 /**
@@ -178,7 +180,8 @@ function holdOff({ map, engine, fs, why = 'fog' }) {
  * within HELD_WORLD_MS of that read (a page that never reads one, never). Should a page that has the living map on
  * turn out to be under the fog all the same — its world changed under it —, the living map takes itself off again
  * (the look of a second, below), and from the very picture in which the page says so it draws, says and plays
- * nothing more (`shut`; what is in the air already at that moment falls out by itself: said there).
+ * nothing more (`shut`; what is in the air already at that moment, or was to begin within LEAD_S of it, falls out
+ * by itself: said there).
  * `fogTrial`: put it on whatever the page says — for the tests of what it shows under the fog
  * (web-frontier-living-fog.test.mjs). The page's own call (app.mjs) does not say it, and no address does.
  */
@@ -203,13 +206,29 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   //                     hush of an opening still to come put a tile's labels away seconds after the living map was
   //                     off the map — the re-check of that mending.)
   //   emit, sound       give none: particles and a sound, once handed to the engine, cannot be taken back. What is
-  //                     asked for LATER — after a `delay`, in effect seconds: the shards of a seal whose breaking
-  //                     waits for the turn's band to clear, its shimmer — is therefore asked of the engine only
-  //                     when its moment comes, by a timer of the living map's own, which lets go with the rest.
-  //                     The moment is the same one: particles are handed over with the effect time they were
-  //                     asked for, so that they fly as they did however late the timer fires; a sound is played
-  //                     when the timer fires, and not at all where that is more than LATE_S late (below). Left
-  //                     is only what flies already (a particle lives under two seconds).
+  //                     asked for LATER — after a `delay` of more than LEAD_S, in effect seconds: the shards of a
+  //                     seal whose breaking waits for the turn's band to clear, its shimmer — is therefore handed
+  //                     to the engine only LEAD_S before its moment, by a timer of the living map's own, which
+  //                     lets go with the rest. The moment itself is the engine's to keep, as it was: particles
+  //                     are handed over with the effect time they were asked for, a sound with what is left of
+  //                     its delay — so a timer that fires up to LEAD_S late changes nothing. (Later than that,
+  //                     the particles are missing from the pictures until it fires, and are then as old as they
+  //                     are; a sound begins late, and is not played at all once it is more than LATE_S past its
+  //                     moment — a tab in the background, whose timers are held back for a minute and more: a
+  //                     shimmer a while after its seal broke would be a ghost.) What this costs the stop: what
+  //                     is to begin within LEAD_S of it has been handed over, and still begins. Left besides is
+  //                     only what flies already (a particle lives under two seconds).
+  //                     (Three things are not as they were when everything was handed over at the ask — the
+  //                     third check of the same day measured them. The page's audio lets a sound of one name
+  //                     begin only so often — fx/audio.mjs MIN_GAP: a shimmer every quarter of a second, by the
+  //                     moment it is to begin — and takes them in the order they are asked for: asked two
+  //                     seconds ahead, the living map's shimmer silenced every shimmer the page itself asked
+  //                     for meanwhile; asked LEAD_S ahead it is one among the others — of two within that gap
+  //                     the one asked for first is heard, which may be the page's own. Two bursts reach the
+  //                     engine in the order of their moments, not of their asking: where they overlap, which is
+  //                     painted over which may differ. And the timers follow the wall clock by the effects
+  //                     clock's pace as it is when they are set: the effects' demo, which steps and rewinds
+  //                     that clock — `?fx=` —, is not followed.)
   // (At most PIECES_MAX handles are kept, the oldest let go first: a handle is not told when its piece ends.)
   const pieces = new Set(), waits = new Set();
   const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === 'function') { pieces.add(x); if (pieces.size > PIECES_MAX) pieces.delete(pieces.values().next().value); } return h; };
@@ -219,22 +238,21 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
     if (k === 'add' || k === 'play' || k === 'hush') return (...a) => kept(v.apply(t, a));
     if (k === 'emit' || k === 'sound') return (name, o = {}) => {
       const delay = Number(o?.delay) || 0, c = t.clock;
-      if (!(delay > 0) || typeof c?.now !== 'function') return v.call(t, name, o);
+      // (asked for now, or within LEAD_S: the engine's at once, as ever)
+      if (!(delay > LEAD_S) || typeof c?.now !== 'function') return v.call(t, name, o);
       // (a clock that stands still plays no sound, now or later: fx/engine.mjs `sound`)
       if (k === 'sound' && c.frozen) return false;
       // (asked with a moment of its own — `t` — it is the engine's to time: none of the living map's pieces does)
       if (Number.isFinite(o.t)) return v.call(t, name, o);
       const at = c.now() + delay;
-      // (its timer may fire late — a busy frame; a tab in the background, whose timers are held back for a minute
-      // and more. Particles are handed over with the very effect time they were asked for (`t`): the engine draws
-      // them as old as they are by then, and not at all once their time is over — as if they had been handed over
-      // at once. A sound cannot be begun in the past: one that is more than LATE_S late is not played at all — a
-      // seal's shimmer a while after the seal broke would be a ghost)
       later(() => {
+        // (particles: with the very effect time they were asked for — the engine draws them from that moment, as
+        // old as they are, and not at all once their time is over)
         if (k === 'emit') { v.call(t, name, { ...o, delay: 0, t: at }); return; }
+        // (a sound: with what is left of its delay — the page's audio times it —; it cannot be begun in the past)
         const left = at - c.now();
         if (left >= -LATE_S) v.call(t, name, { ...o, delay: Math.max(0, left) });
-      }, (delay / Math.max(0.05, c.rate || 1)) * 1000);
+      }, ((delay - LEAD_S) / Math.max(0.05, c.rate || 1)) * 1000);
       return k === 'emit' ? 0 : true;
     };
     return v.bind(t);
@@ -469,8 +487,8 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
    * second then takes the living map off the map (below). (What the PAGE's own stage plays of a moment the living
    * map told on the page's bus before — a march that set out, a building done: the viewer's own — is the page's.
    * And what is in the air already — the sparks, shards and mist of a seal that has begun to break, a sound that has
-   * begun — is the engine's own, with no handle to take it back by: a particle falls out in under two seconds, where
-   * the seal lay. What had not begun yet does not begin: `engine`, above.)
+   * begun — or was to begin within LEAD_S is the engine's own, with no handle to take it back by: a particle falls
+   * out in under two seconds, where the seal lay. What was to begin later than that does not begin: `engine`, above.)
    */
   function shut() {
     if (!barred()) return false;
@@ -1038,8 +1056,9 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
      * Take the living map off again: the map is what it was. What it had put on the effects engine is taken off it,
      * and what it had set a timer for is not told (`letGo`). (A living map that was held off this map is not asked
      * for again either. The light takes its style sheet's link away with its two elements, where it made one:
-     * living/light.mjs. The particles and the sound that have begun already are the engine's, and end by
-     * themselves — a particle in under two seconds —; what had not begun does not begin: `engine` and `shut`, above.)
+     * living/light.mjs. The particles and the sound that have begun already, or were to begin within LEAD_S, are the
+     * engine's, and end by themselves — a particle in under two seconds —; what was to begin later does not begin:
+     * `engine` and `shut`, above.)
      */
     stop() {
       map.livingHeld?.stop?.();

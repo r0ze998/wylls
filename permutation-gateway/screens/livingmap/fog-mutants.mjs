@@ -23,10 +23,11 @@
 //         was written anew for the same rule; two are not here: RA17 (it let a trace be told in the turn it was
 //         decided in whatever the sight of now — a rule that can no longer be written: the question the facts hand
 //         the memory does not see a trace's age; it was caught when the check brought it) and RB28 (a text that
-//         does the same as the code: the check's own control of what the tests see). Of the other 77, 68 are in
-//         the list below, 1 in NOT_HELD and 8 in WIDER. 51 of the 78 PASSED all three files when the check brought
+//         does the same as the code: the check's own control of what the tests see). Of the other 77, 69 are in
+//         the list below, 1 in NOT_HELD and 7 in WIDER. 51 of the 78 PASSED all three files when the check brought
 //         them: the tests were added to since.
 //   RN…   the same check's rewrites of the mended code, at its re-check (24; 16 were caught then).
+//   RT…   …and of the second mending, at its third look (16; 11 were caught then).
 //
 // What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
 // living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
@@ -218,6 +219,21 @@ const LIST = [
   ['S46', IX, 'a sound is played up to a minute late', 'export const LATE_S = 0.25;', 'export const LATE_S = 60;'],
   ['S47', IX, 'a sound whose timer fires at all late is not played: a busy frame costs a seal its shimmer', 'if (left >= -LATE_S) v.call(t, name,', 'if (left >= 0) v.call(t, name,'],
   ['S48', IX, 'particles are launched when their timer fires, not at the moment they were asked for: late, they fly up from where a seal broke a while ago', '{ ...o, delay: 0, t: at }', '{ ...o, delay: 0 }'],
+  ['S49', IX, 'what is asked for later is handed to the engine at its very moment, not ahead of it: a timer a little late makes it late', 'export const LEAD_S = 0.25;', 'export const LEAD_S = 0;'],
+  ['S50', IX, 'what is asked for later is handed to the engine two seconds ahead: a stop within those two seconds takes none of it back', 'export const LEAD_S = 0.25;', 'export const LEAD_S = 2;'],
+  // ---- the third check's own rewrites of that mending (2026-11-29, the evening; its numbers. Not here: RT03, RT07,
+  // RT08, RT11 and RT15, which are S45, S43, S42, S40 and S41 above)
+  ['RT01', IX, 'particles are handed over with the moment the TIMER fires, not the moment they were asked for (a late timer makes a late burst)', "if (k === 'emit') { v.call(t, name, { ...o, delay: 0, t: at }); return; }", "if (k === 'emit') { v.call(t, name, { ...o, delay: 0, t: c.now() }); return; }"],
+  ['RT02', IX, 'particles are handed over with their delay once more (they fly twice as late)', "if (k === 'emit') { v.call(t, name, { ...o, delay: 0, t: at }); return; }", "if (k === 'emit') { v.call(t, name, { ...o, t: at }); return; }"],
+  ['RT04', IX, 'a sound is handed over with its whole delay once more (it sounds twice as late)', 'if (left >= -LATE_S) v.call(t, name, { ...o, delay: Math.max(0, left) });', 'if (left >= -LATE_S) v.call(t, name, o);'],
+  ['RT05', IX, 'the timer does not follow the clock\'s pace (a fast clock: handed over late)', '}, ((delay - LEAD_S) / Math.max(0.05, c.rate || 1)) * 1000);', '}, (delay - LEAD_S) * 1000);'],
+  ['RT06', IX, 'the timer is none of the living map\'s own: it is not cleared when the living map lets go', '      later(() => {\n        // (particles: with the very effect time', '      globalThis.setTimeout(() => {\n        // (particles: with the very effect time'],
+  ['RT10', IX, 'a sound more than a tenth of a second past its moment is not played (LATE_S a tenth)', 'export const LATE_S = 0.25;', 'export const LATE_S = 0.1;'],
+  ['RT12', TR, 'a look that judges nothing goes through the Provinces all the same (it marks what it would wait for)', 'for (const env of judges ? envs : []) {', 'for (const env of envs) {'],
+  ['RT13', FA, 'a page that has not said its mode was not opened for local play', "(fs?.mode ?? 'play') !== 'play'", "fs?.mode !== 'play'"],
+  ['RT14', IX, 'the fog\'s plain paper is asked only until the page knows its world', '(chartIsBlank() || asksLocalPlay(fs))', '((!worldKnown(fs) && chartIsBlank()) || asksLocalPlay(fs))'],
+  ['RT16', FA, 'the memory judges while the fog has no view whenever the page lists a village', 'judging: !(fog && !view),', 'judging: !(fog && !view) || (fs.holdings ?? []).length > 0,'],
+  ['RD05', 'people/onboard.mjs', 'by default a standing character has neither its shadow nor its ring (the first check\'s; held since the page without the living map draws a character)', 'if (!groundUnder || groundUnder(ctx, x, y, u, { own, alpha }) !== true) {', 'if (groundUnder && groundUnder(ctx, x, y, u, { own, alpha }) !== true) {'],
   ['S20', IX, 'a timer the living map sets is not kept to be taken back', ' if (id !== null) waits.add(id); return id; };', ' return id; };'],
   ['S21', IX, 'emptied, what the last picture drew and the moments stay for the page\'s readers', '      drawn = []; moments.length = 0;\n      letGo();', '      letGo();'],
   ['S22', IX, 'the reader drawn() does not ask whether the living map may be on the page', 'drawn: () => { shut(); return drawn.map(d => ({ ...d })); },', 'drawn: () => drawn.map(d => ({ ...d })),'],
@@ -339,6 +355,10 @@ const NOT_HELD_LIST = [
     'nothing is drawn otherwise: a look is a word for the villages\' detail (map/village.mjs), and with no detail set — the living map off — every look is the one fortress of old (web-frontier-living-off.test.mjs runs this painter beside the main line\'s, and the two draw the same)'],
   ['N07', IX, 'held off, the living map is asked to be put on at every asking, whatever the page says', ASK_ON, '    if (true) {\n      held.stop();\n',
     'nothing differs but that the hold is made anew at every asking: `startLiving` asks the page itself, and holds off again for the same reason'],
+  ['RT09', IX, 'a sound asked for while the effects clock stands still is kept for the timer', "      if (k === 'sound' && c.frozen) return false;\n", '',
+    'nothing differs while the clock stands: the engine itself plays no sound then (fx/engine.mjs `sound`), at the ask or at the timer. Were the clock to run again before the timer fires, the sound would be played where the engine alone would have refused it — the effects\' demo only (`?fx=`): no page of the game stops that clock'],
+  ['S52', IX, 'what is asked for within LEAD_S goes through a timer too (one that fires at once)', "if (!(delay > LEAD_S) || typeof c?.now !== 'function') return v.call(t, name, o);", "if (!(delay > 0) || typeof c?.now !== 'function') return v.call(t, name, o);",
+    'nothing is seen to differ: such a timer is due at once, and hands over what the engine would have been handed in the same moment — an arrival\'s tick, a twentieth of a second ahead. (What does differ: a stop in the very task of the ask takes it back.)'],
   ['S29', FA, 'the memory of the seals seen opened never lets go of its oldest', ' told.add(key); if (told.size > TOLD_OPEN_MAX) told.delete(told.values().next().value); }', ' told.add(key); }',
     'the cap is not tried: it takes more than TOLD_OPEN_MAX (2,048) seals seen opened by one viewer in one world; what the rewrite costs is memory, and nothing is shown otherwise'],
   ['S25', IX, 'the turn\'s ledger is not kept from looking at a page the living map may not be on', '    if (hidden() || shut()) return;\n    try {\n      const t = turnNow(fs), mine = activeHolding(fs);', '    if (hidden()) return;\n    try {\n      const t = turnNow(fs), mine = activeHolding(fs);',
@@ -358,9 +378,8 @@ const NOT_HELD_LIST = [
 ];
 /**
  * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these three files do not run
- * (map/sprites.mjs and map/fmap.mjs need the map's pictures and a document; the keeps' book is a class of the map's;
- * a standing character's painter returns before it draws, its pictures not loaded), the independent check's of
- * 2026-11-29. None is caught by the three files. `--wider` puts each to every test file of permutation-gateway/test
+ * (map/sprites.mjs and map/fmap.mjs need the map's pictures and a document; the keeps' book is a class of the map's),
+ * the independent check's of 2026-11-29. None is caught by the three files. `--wider` puts each to every test file of permutation-gateway/test
  * that names the module and passes as it stands under the guard — the main line's own tests of it, mostly. A row
  * ends with what that run said when this was written — 'caught', 'passes' or 'no verdict' — and with what that means.
  */
@@ -373,8 +392,6 @@ const WIDER_LIST = [
     'NOT HELD by any test of the repository: where the 「留守」 line stands on a page without the living map. The line as it is was read, and its text is pinned (web-frontier-living-off.test.mjs, THE SAME TEXT); a page\'s picture beside the main line\'s would show it — stage 0, step 5: a browser\'s work'],
   ['RD04', 'map/fmap.mjs', 'by default the map keeps an apron of any size (the cap is gone)', '(this.apronMax ?? APRON.pixels)', '(this.apronMax ?? Infinity)', 'caught',
     'by one test, which the key-free CI job leaves out'],
-  ['RD05', 'people/onboard.mjs', 'by default a standing character has neither its shadow nor its ring', 'if (!groundUnder || groundUnder(ctx, x, y, u, { own, alpha }) !== true) {', 'if (groundUnder && groundUnder(ctx, x, y, u, { own, alpha }) !== true) {', 'caught',
-    'by two tests, which the key-free CI job leaves out (the three files of this tool do not run a standing character\'s painter: it returns before this line while its pictures are not loaded)'],
   ['RD11', 'map/keeps.mjs', 'by default a keep\'s number for its picture is 2', "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 0;", "const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 2;", 'passes',
     'nothing is drawn otherwise: a look says nothing while no detail is set — web-frontier-living-off.test.mjs asks the keep\'s painter for looks 1, 2 and 5 beside the main line\'s, and they draw the same'],
   ['RD15', 'map/sprites.mjs', 'by default a wood\'s trees are worked out again with every asking (the kept list is never used)', 'if (!t.wood || t.woodSig !== standSig) {', 'if (true) {', 'passes',

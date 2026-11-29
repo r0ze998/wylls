@@ -66,7 +66,7 @@ import { departuresAt } from '../../permutation-server/web/frontier/people/scene
 import { castOf, newOpenings } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
 import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, loopbackHost, readFacts, worldKnown } from '../../permutation-server/web/frontier/living/facts.mjs';
-import { HELD_EVERY_MS, HELD_WORLD_MS, LATE_S, PIECES_MAX, heldWhy, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+import { HELD_EVERY_MS, HELD_WORLD_MS, LATE_S, LEAD_S, PIECES_MAX, heldWhy, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 import { OPENING } from '../../permutation-server/web/frontier/living/moments.mjs';
 import { createTraces } from '../../permutation-server/web/frontier/living/traces.mjs';
 
@@ -287,6 +287,8 @@ test('the ground these tests stand on: which tiles are in sight, and which pages
   assert.equal(fogBars(unreadable), false); assert.equal(heldWhy(unreadable), 'fog');
   // the two periods of the asking: once a second on a page under the fog; ten times a second while a page does not know its world
   assert.equal(HELD_EVERY_MS, 1000); assert.equal(HELD_WORLD_MS, 100);
+  // how far ahead of its moment a thing asked for later is handed to the effects engine, and how far past its moment a sound is still played (effect seconds: the tests of THE STOP count with them)
+  assert.equal(LEAD_S, 0.25); assert.equal(LATE_S, 0.25);
 });
 
 test('under the fog, with a view: the cast is the viewer\'s own and what is in sight — and the things out of sight change nothing of it; without the fog the same records give more', () => {
@@ -501,6 +503,7 @@ test('under the fog, before the fog has a view, no clash is judged and the map\'
   early.fs.fog = undefined;
   assert.equal(early.facts({ fought: memory }).fog, 'blind');
   assert.deepEqual(traces(early, memory), []);
+  assert.equal(memory.waiting(), 0, 'and nothing is marked as waited for: a look that judges nothing does not go through the Provinces');
   assert.equal(asked, 0, 'the map\'s reader of a clash is not asked: it would read, and the clash would be judged by a sight that sees nothing');
   early.fs.fog = view;
   assert.deepEqual(traces(early, memory), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:2,-1,22', false]], 'judged by the first look that has a view');
@@ -791,7 +794,7 @@ const plain = v => (typeof v === 'number' ? +v.toFixed(3) : typeof v === 'string
  * page: the tiles whose own labels it puts away and brings back (`hushes`: `[wall ms, "p,q,tile", away]`) and the
  * sounds it hands the page's audio (`sounds`: `[wall ms, name]`).
  */
-function stage(x, { fogTrial = false, trial = undefined, intervals = false, motion = 'full', search = '', host = 'p3.localhost' } = {}) {
+function stage(x, { fogTrial = false, trial = undefined, intervals = false, motion = 'full', search = '', host = 'p3.localhost', rate = 1 } = {}) {
   const kept = new Map();
   const put = (k, v) => { kept.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
   const back = () => { for (const [k, d] of kept) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } kept.clear(); };
@@ -807,7 +810,8 @@ function stage(x, { fogTrial = false, trial = undefined, intervals = false, moti
     put('clearInterval', id => { if (id && timers[id - 1]) timers[id - 1].dead = true; });
     put('location', { search, hostname: host });
     put('document', { get hidden() { return hidden; } });
-    const engine = createEngine({ clock: { now: () => fxNow, wall: () => wall, frozen: false, rate: 1 }, motion: () => motion, audio: () => ({ play: name => { sounds.push([wall, name]); return true; } }) });
+    // (the effects clock runs `rate` times as fast as the wall — 1 on a page; the effects' demo slows and speeds it. A sound is handed to the page's audio with a delay in WALL seconds: kept with it)
+    const engine = createEngine({ clock: { now: () => fxNow, wall: () => wall, frozen: false, rate }, motion: () => motion, audio: () => ({ play: (name, o = {}) => { sounds.push([wall, name, Number(o.delay) || 0]); return true; } }) });
     installEffects(engine);
     const heard = new Proxy(engine, { get(t, k) {
       const v = t[k];
@@ -832,7 +836,7 @@ function stage(x, { fogTrial = false, trial = undefined, intervals = false, moti
       /** The engine's particles: how many are alive at this moment of the effects clock, and how many it holds at all (alive or still to be launched). */
       particles: () => ({ alive: engine.particles.liveAt(fxNow), held: engine.particles.count }),
       /** `ms` go by and NO timer fires meanwhile — a tab in the background, whose timers the browser holds back: those that fell due fire late, at the next `pass`. */
-      skip(ms) { wall += ms; fxNow += ms / 1000; },
+      skip(ms) { wall += ms; fxNow += rate * ms / 1000; },
       /** Let `ms` go by in steps of a tenth of a second, a frame of the engine after each (it puts labels away and brings them back at a frame); the most particles alive at any of them. */
       frames(ms) { let most = 0; for (let i = 0; i < Math.round(ms / 100); i++) { this.pass(100); engine.frame(); most = Math.max(most, engine.particles.liveAt(fxNow)); } return most; },
       get hooks() { return hooks; },
@@ -853,11 +857,11 @@ function stage(x, { fogTrial = false, trial = undefined, intervals = false, moti
           const due = timers.filter(t => !t.dead && t.at <= to).sort((a, b) => a.at - b.at)[0];
           if (!due) break;
           const t = Math.max(wall, due.at);
-          fxNow += (t - wall) / 1000; wall = t;
+          fxNow += rate * (t - wall) / 1000; wall = t;
           if (due.every > 0) due.at += due.every; else due.dead = true;
           due.fn();
         }
-        fxNow += (to - wall) / 1000; wall = to;
+        fxNow += rate * (to - wall) / 1000; wall = to;
       },
       /**
        * One picture of the tile view, as the map makes it: its source, the engine's two passes inside the tile painter,
@@ -1034,7 +1038,7 @@ test('THE STOP: the living map is held off a page that does not know its world y
  * openings are read just after a turn has begun — the band of the turn's change is up, and they wait for it to clear
  * (fx/stage.mjs TOLL_CLEAR, some two seconds) —, and the page says so at once: their seals have not begun to break.
  */
-function inFlight(run, { learns = true, trial = undefined, fresh = false, soon = false } = {}) {
+function inFlight(run, { learns = true, trial = undefined, fresh = false, soon = false, rate = 1 } = {}) {
   const x = page({ fog: null }); fill(x);
   const later = x.fs.chronicle.filter(r => r.record.name === 'REVEAL');
   x.fs.chronicle = x.fs.chronicle.filter(r => r.record.name !== 'REVEAL');
@@ -1042,7 +1046,7 @@ function inFlight(run, { learns = true, trial = undefined, fresh = false, soon =
   // (a building of the viewer's own village that is done thirty chain seconds from now)
   x.board.work = { p: MINE.p, q: MINE.q, site: MINE.site, tile: MINE.tile, tier: 1, production: Array(8).fill(0), queue: [{ kind: 1, item: 0, doneAt: NOW + 30 }] };
   x.look({ scout: true });
-  return staged(x, { intervals: true, trial }, st => {
+  return staged(x, { intervals: true, trial, rate }, st => {
     some(st.map.living, 'the living map is on this page: it knows its world, and is not under the fog');
     st.near();
     st.pass(400);
@@ -1129,17 +1133,30 @@ test('THE STOP: a living map that is on when its page turns out to be under the 
 test('THE STOP: what the living map has asked of the effects engine for LATER does not come once its page says it is under the fog — no tile\'s labels are put away, no particle is launched, no sound is played, no timer is left', () => {
   /** What the engine did to the page after the moment `t0`: the tiles whose labels it put away or brought back, the sounds it played. */
   const since = (st, t0) => ({ hushes: st.hushes.filter(h => h[0] > t0).map(h => h.slice(1)), sounds: st.sounds.filter(s => s[0] > t0).map(s => s[1]) });
+  /** The shimmers handed to the page's audio after `t0`: when each is to BEGIN (ms after `t0`: when it was handed over, and the delay it was handed over with) and how far ahead of that it was handed over (s). */
+  const shimmers = (st, t0) => st.sounds.filter(s => s[0] > t0 && s[1] === 'shimmer').map(s => ({ begins: Math.round(s[0] + s[2] * 1000 - t0), ahead: +s[2].toFixed(3) }));
+  // (the moments of the scene, in effect seconds from when the openings are read: the first seal's mist as the
+  // turn's band clears; its shards, sparks and shimmer with its break; the second seal's a gap later)
+  const MIST = TOLL_CLEAR, BREAK = TOLL_CLEAR + OPENING.break;
+  assert.ok(MIST > LEAD_S * 4 && OPENING.break > LEAD_S && OPENING.gap < LEAD_S, 'the scene\'s moments lie where the cases below take them to lie');
   // the scene (`soon`): openings read while the turn's band is up — their seals break some two seconds on. What
-  // comes of it on a page that stays what it was: labels put away where a seal breaks, shards and sparks, a shimmer
+  // comes of it on a page that stays what it was: labels put away where a seal breaks, shards and sparks, a shimmer —
+  // each at the moment it was asked for: the shimmer is handed to the page's audio LEAD_S ahead, to begin then
   inFlight((st, x, before) => {
     assert.ok(before.playing.length > 6, `more than a handful of pieces are waiting to play: ${before.playing}`);
     assert.ok(PIECES_MAX >= before.playing.length * 8, 'and the handles kept have room for many times that');
-    assert.deepEqual(before.particles, { alive: 0, held: 0 }, 'nothing is in the air yet, and nothing is handed to the engine\'s particles before its moment');
+    assert.deepEqual(before.particles, { alive: 0, held: 0 }, 'nothing is in the air yet, and nothing is handed to the engine\'s particles long before its moment');
     assert.ok(before.waiting >= 5, `the moments wait on timers of the living map's own (${before.waiting})`);
+    st.pass((MIST - LEAD_S) * 1000 - 20);
+    assert.deepEqual(st.particles(), { alive: 0, held: 0 }, 'not yet handed over');
+    st.pass(40);
+    assert.deepEqual([st.particles().alive, st.particles().held > 0], [0, true], 'handed over LEAD_S before its moment: held, not yet in the air');
+    st.pass(LEAD_S * 1000);
+    assert.ok(st.particles().alive > 0, 'in the air at its moment');
     const most = st.frames(6000), came = since(st, before.at);
     assert.ok(most >= 20, `particles fly (${most} at once)`);
     assert.ok(came.hushes.some(h => h[1] === true) && came.hushes.some(h => h[1] === false), `labels are put away and brought back: ${JSON.stringify(came.hushes)}`);
-    assert.ok(came.sounds.includes('shimmer'), `a seal's shimmer is heard: ${came.sounds}`);
+    assert.deepEqual(shimmers(st, before.at), [{ begins: Math.round(BREAK * 1000), ahead: LEAD_S }, { begins: Math.round((BREAK + OPENING.gap) * 1000), ahead: LEAD_S }], 'each seal\'s shimmer, to begin at its break');
   }, { soon: true, learns: false });
   // the page says so before any of it has begun — and the first thing after is a picture, a reader, or the look of a second
   const firsts = { 'a far picture': st => st.far('province', 0.42, { unasked: true }), 'a picture of the tile view': st => st.near({ unasked: true }), 'a reader': st => st.map.living.moments(), 'the look of a second': st => st.pass(1005) };
@@ -1155,9 +1172,39 @@ test('THE STOP: what the living map has asked of the effects engine for LATER do
   }
   // taken off by hand: the same
   inFlight((st, x, before) => { st.map.living.stop(); assert.equal(st.waiting, 0); const most = st.frames(6000); assert.equal(most, 0); assert.deepEqual(since(st, before.at), { hushes: [], sounds: [] }); }, { soon: true, learns: false });
-  // ---- a timer that fires LATE (a tab that was in the background: the browser holds its timers back): the moment
-  // it was to hand to the engine is past — no shards fly up, no shimmer sounds, where a seal broke a while ago
-  // (particles are handed over with the moment they were asked for, and are as old as they are; a sound is dropped).
+  // ---- the price of handing over LEAD_S ahead: the page says so when the first seal's mist has just been handed
+  // over — that mist still comes (the engine has it, and gives no handle), and nothing else does
+  inFlight((st, x, before) => {
+    st.pass((MIST - LEAD_S) * 1000 + 40);
+    x.fs.pin = { cluster: 'devnet' };
+    st.map.living.cast();
+    assert.equal(st.waiting, 0, 'no timer is left');
+    const most = st.frames(6000), came = since(st, before.at);
+    assert.ok(most > 0 && most <= 9, `the nine puffs of mist that had been handed over, and no more (${most})`);
+    assert.deepEqual(came, { hushes: [], sounds: [] });
+    none(st.map.living);
+  }, { soon: true, learns: false });
+  // ---- a timer that fires LATE. A busy frame: up to LEAD_S late changes nothing — the moment is the engine's to
+  // keep (the shimmers begin when they were to, handed over as far ahead as is left)
+  inFlight((st, x, before) => {
+    st.skip((BREAK - LEAD_S) * 1000 + 150);
+    st.frames(3000);
+    assert.deepEqual(shimmers(st, before.at).map(s => s.begins), [Math.round(BREAK * 1000), Math.round((BREAK + OPENING.gap) * 1000)]);
+    assert.deepEqual(shimmers(st, before.at).map(s => s.ahead <= LEAD_S && s.ahead > 0), [true, true]);
+  }, { soon: true, learns: false });
+  // …later than its moment: particles are handed over with the moment they were asked for — in the air as old as
+  // they are —; a sound begins when the timer fires, and is not played once its moment is more than LATE_S past
+  inFlight(st => {
+    st.skip(MIST * 1000 + 100);
+    st.pass(1);
+    assert.ok(st.particles().alive > 0, 'the first seal\'s mist, a tenth of a second old');
+  }, { soon: true, learns: false });
+  const heardWhen = late => inFlight((st, x, before) => { st.skip(BREAK * 1000 + late); st.pass(1); return shimmers(st, before.at).map(s => s.begins - Math.round(BREAK * 1000)); }, { soon: true, learns: false });
+  assert.deepEqual(heardWhen(200), [200, 200], 'both seals\' shimmers, at once: the first a fifth of a second late, the second (due a gap later) less');
+  assert.deepEqual(heardWhen(300), [300], 'the first is more than LATE_S past its moment: only the second');
+  assert.deepEqual(heardWhen(450), [], 'both are');
+  // …and long past (a tab that was in the background: the browser holds its timers back): no shards fly up and no
+  // shimmer sounds where a seal broke a while ago
   inFlight((st, x, before) => {
     st.skip(5000);
     const most = st.frames(3000), came = since(st, before.at);
@@ -1165,16 +1212,14 @@ test('THE STOP: what the living map has asked of the effects engine for LATER do
     assert.equal(came.sounds.includes('shimmer'), false, 'and no shimmer sounds');
     some(st.map.living, 'on a page that stays what it was the living map is on');
   }, { soon: true, learns: false });
-  // A little late — a busy frame — it is handed over all the same: the first seal's mist was due when the turn's
-  // band cleared, its shards, sparks and shimmer with its break, a third of a second on. The timers fire half of
-  // LATE_S after that: what was to fly is in the air, and the shimmer sounds
+  // ---- the timers follow the effects clock's pace: at twice the wall's pace (the effects' demo can set one) the
+  // moments come in half the wall time, and are met
   inFlight((st, x, before) => {
-    assert.deepEqual(st.particles(), { alive: 0, held: 0 });
-    st.skip((TOLL_CLEAR + OPENING.break) * 1000 + LATE_S * 500);
-    st.pass(1);
-    assert.ok(st.particles().alive > 20, `mist, shards and sparks of the first seal: ${JSON.stringify(st.particles())}`);
-    assert.deepEqual(since(st, before.at).sounds.filter(s => s === 'shimmer'), ['shimmer'], 'its shimmer, half of LATE_S late');
-  }, { soon: true, learns: false });
+    st.pass(MIST * 1000 / 2 + 30);
+    assert.ok(st.particles().alive > 0, 'the first seal\'s mist is in the air at its moment');
+    st.frames(3000);
+    assert.deepEqual(shimmers(st, before.at), [{ begins: Math.round(BREAK * 1000 / 2), ahead: LEAD_S / 2 }, { begins: Math.round((BREAK + OPENING.gap) * 1000 / 2), ahead: LEAD_S / 2 }]);
+  }, { soon: true, learns: false, rate: 2 });
   // ---- a living map with nothing to show and one thing waiting: a lone village whose building is just done (its
   // telling waits for the page's own). The page says so; the first reader lets that timer go at once
   const lone = page({ fog: null });
