@@ -2,8 +2,9 @@
 """Flag-off guard (test-gaps-13): the features merged OFF stay out of everything that ships.
 
 Guarded: ⑪(b) `declarative-effects` (#317), the ⑥ chain link JS (#329) and its test-only Rust mirror, frontier-abi
-`creation-experimental` (item6-slice2), and the herald's test-only `creation-records` (item6-slice3), the one feature
-allowed to turn `creation-experimental` on.
+`creation-experimental` (item6-slice2), the herald's test-only `creation-records` (item6-slice3), the one feature
+allowed to turn `creation-experimental` on, and ⑪(b)'s page preview, frontier-wasm `ext-preview` (item11b-slice4: it
+turns `declarative-effects` on, and only scripts/build-wasm-preview.sh builds it, into a scratch module).
 
   python3 scripts/ci/flag-off.py check              static rules (who may name or enable a flag; CI wiring)
   python3 scripts/ci/flag-off.py poison [rust|js]   replace every flag-off source by one that cannot be built or loaded
@@ -40,6 +41,20 @@ CREATION_NAMERS = {
     'frontier-abi/vectors/creation-rust.txt', 'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py',
     'frontier-abi/tests/creation_log_parity.rs', 'frontier-abi/vectors/creation-log-rust.txt',
 }
+# ⑪(b) slice 4: the page preview (ext_describe, ext_dry_run), frontier-wasm `ext-preview` = exactly
+# permutation-rules/declarative-effects. Off in the three committed modules; scripts/build-wasm-preview.sh builds it into
+# a scratch module for the frontier-previews job only.
+PREVIEW_FEATURE = 'ext-preview'
+PREVIEW_TOML = 'frontier-wasm/Cargo.toml'
+PREVIEW_ITEMS = ['permutation-rules/' + RUST_FEATURE]
+PREVIEW_SOURCES = ['frontier-wasm/src/preview.rs']
+PREVIEW_GATE_FILE = 'frontier-wasm/src/lib.rs'
+PREVIEW_NAMERS = {
+    'frontier-wasm/src/lib.rs', 'frontier-wasm/src/preview.rs', 'frontier-wasm/tests/ext_preview.rs',
+    'frontier-wasm/tests/ext-preview-wasm.mjs', 'scripts/build-wasm-preview.sh',
+    'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py',
+}
+PREVIEW_NAMES = ('ext-preview', 'ext_preview', 'ext_describe', 'ext_dry_run', 'frontier-preview.wasm', 'build-wasm-preview')
 # ⑥ chain link slice 3: the herald's index + manifest store, `creation-records` (TEST-ONLY). It is the ONE feature that
 # may turn creation-experimental on, with exactly this list; nothing may turn it on in turn, and only these files (plus
 # ⑥'s workstream, docs and the FEATURE_JOBS of ci.yml) may name it, so no script that builds a herald (play-local,
@@ -102,6 +117,13 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
     """Findings for one parsed Cargo.toml."""
     bad, own = [], rel == 'permutation-rules/Cargo.toml'
     for name, items in (data.get('features') or {}).items():
+        if name == PREVIEW_FEATURE:
+            if rel != PREVIEW_TOML or items != PREVIEW_ITEMS:
+                bad.append(f'{rel}: [features] {PREVIEW_FEATURE} may only be frontier-wasm\'s `{PREVIEW_FEATURE} = {PREVIEW_ITEMS}`')
+            continue
+        for it in items:
+            if it.split('/')[-1] == PREVIEW_FEATURE:
+                bad.append(f'{rel}: feature `{name}` turns {PREVIEW_FEATURE} on')
         if name == CREATION_FEATURE:
             if rel != CREATION_TOML or items:
                 bad.append(f'{rel}: [features] {CREATION_FEATURE} may only be the empty definition in frontier-abi')
@@ -125,6 +147,8 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
 
     def deps(table, where, dev):
         for dep, spec in (table or {}).items():
+            if isinstance(spec, dict) and PREVIEW_FEATURE in (spec.get('features') or []):
+                bad.append(f'{rel}: [{where}] {dep} turns {PREVIEW_FEATURE} on')
             if isinstance(spec, dict) and CREATION_FEATURE in (spec.get('features') or []):
                 bad.append(f'{rel}: [{where}] {dep} turns {CREATION_FEATURE} on')
             if isinstance(spec, dict) and HERALD_FEATURE in (spec.get('features') or []):
@@ -157,6 +181,8 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
         meta = ((data.get(section) or {}).get('metadata') or {})
         if RUST_FEATURE in repr(meta):
             bad.append(f'{rel}: [{section}.metadata] names {RUST_FEATURE}')
+        if PREVIEW_FEATURE in repr(meta):
+            bad.append(f'{rel}: [{section}.metadata] names {PREVIEW_FEATURE}')
         if CREATION_FEATURE in repr(meta):
             bad.append(f'{rel}: [{section}.metadata] names {CREATION_FEATURE}')
         if HERALD_FEATURE in repr(meta):
@@ -205,7 +231,7 @@ def static_findings(root=None, files=None, workflows=None):
                     bad += toml_rules(rel, tomllib.loads(src), frozenset(ext_pkgs))
                 except tomllib.TOMLDecodeError as e:
                     bad.append(f'{rel}: unreadable ({e})')
-            elif RUST_FEATURE in src or CREATION_FEATURE in src or HERALD_FEATURE in src:
+            elif RUST_FEATURE in src or CREATION_FEATURE in src or HERALD_FEATURE in src or PREVIEW_FEATURE in src:
                 bad.append(f'{rel}: names a flag-off feature')
             continue
         if SKIP_TEXT.search(rel) or rel.startswith('docs/') or rel.startswith('.github/workflows/'):
@@ -216,6 +242,8 @@ def static_findings(root=None, files=None, workflows=None):
         if (CREATION_FEATURE in src or CREATION_FEATURE.replace('-', '_') in src) and rel not in CREATION_NAMERS \
                 and not rel.startswith('workstreams/06-creation/'):
             bad.append(f'{rel}: names the flag-off feature {CREATION_FEATURE}')
+        if rel not in PREVIEW_NAMERS and any(n in src for n in PREVIEW_NAMES):
+            bad.append(f'{rel}: names the ⑪(b) page preview ({PREVIEW_FEATURE}); only {sorted(PREVIEW_NAMERS)} may')
         if HERALD_FEATURE in src and rel not in HERALD_NAMERS and not rel.startswith('workstreams/06-creation/'):
             bad.append(f'{rel}: names the test-only herald feature {HERALD_FEATURE}')
         if re.search(r'(^|\s)--all-features(\s|$)', src, re.M) and re.search(r'\.(sh|mjs|js|py|json|ya?ml)$', rel) and rel not in RUST_NAMERS:
@@ -233,6 +261,11 @@ def static_findings(root=None, files=None, workflows=None):
     gate = f'#[cfg(feature = "{RUST_FEATURE}")]\npub mod effects;\n'
     if mod.count(gate) != 1 or mod.count(RUST_FEATURE) != 1 or len(re.findall(r'\bmod effects\b', mod)) != 1:
         bad.append('permutation-rules/src/frontier/mod.rs: `pub mod effects;` must stand once, directly under its cfg, and nothing else may read the feature')
+    wlib = text(PREVIEW_GATE_FILE, root)
+    pgate = f'#[cfg(feature = "{PREVIEW_FEATURE}")]\npub mod preview;\n'
+    if wlib.count(pgate) != 1 or wlib.count(PREVIEW_FEATURE) != 1 or len(re.findall(r'\bmod preview\b', wlib)) != 1 \
+            or not wlib.endswith(pgate) or 'preview' in wlib[wlib.find('exports!('):wlib.find(');', wlib.find('exports!('))]:
+        bad.append(f'{PREVIEW_GATE_FILE}: `pub mod preview;` must stand once, last, directly under its cfg (no line of the shipped kernels moves), and no shipped export may be a preview one')
     lib = text(CREATION_GATE_FILE, root)
     cgate = f'#[cfg(feature = "{CREATION_FEATURE}")]\npub mod creation;\n'
     if lib.count(cgate) != 1 or lib.count(CREATION_FEATURE) != 1 or len(re.findall(r'\bmod creation\b', lib)) != 1:
@@ -284,7 +317,7 @@ def workflow_findings(root, files):
         wf = yaml.safe_load(src) or {}
         for name, job in (wf.get('jobs') or {}).items():
             whole = yaml.safe_dump(job, allow_unicode=True)
-            for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE):
+            for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE, *PREVIEW_NAMES):
                 if feat in whole and not (rel.endswith('/ci.yml') and name in FEATURE_JOBS):
                     bad.append(f'{rel}: job {name} names {feat} (only {sorted(FEATURE_JOBS)} build it, as host tests)')
             if '--all-features' in whole:
@@ -329,6 +362,11 @@ def workflow_findings(root, files):
             bad.append(f'{rel}: frontier-previews no longer proves that the poison stops a flag-on build')
         if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*--features {CREATION_FEATURE}', prev):
             bad.append(f'{rel}: frontier-previews no longer proves that the poison stops a {CREATION_FEATURE} build')
+        if not re.search(rf'flag-off\.py poison-bites cargo \+1\.95\.0 check [^\n]*--manifest-path frontier-wasm/Cargo\.toml [^\n]*--features {PREVIEW_FEATURE}', prev):
+            bad.append(f'{rel}: frontier-previews no longer proves that the poison stops a {PREVIEW_FEATURE} build')
+        for want in (f'--features {PREVIEW_FEATURE} --test ext_preview)', 'scripts/build-wasm-preview.sh --out', 'tests/ext-preview-wasm.mjs'):
+            if want not in prev:
+                bad.append(f'{rel}: frontier-previews no longer runs the {PREVIEW_FEATURE} parity step `{want}`')
         if f'--features {CREATION_FEATURE} --test creation_parity' not in prev:
             bad.append(f'{rel}: frontier-previews no longer runs the {CREATION_FEATURE} parity test')
         if f'--features {CREATION_FEATURE} --test creation_log_parity' not in prev:
@@ -354,6 +392,7 @@ def poison(kinds, force):
     if 'rust' in kinds:
         todo += [(f, f'compile_error!("{MARK}: {RUST_FEATURE} is merged OFF");\n') for f in RUST_SOURCES]
         todo += [(f, f'compile_error!("{MARK}: {CREATION_FEATURE} is test-only");\n') for f in CREATION_SOURCES]
+        todo += [(f, f'compile_error!("{MARK}: {PREVIEW_FEATURE} is merged OFF");\n') for f in PREVIEW_SOURCES]
     if 'js' in kinds:
         todo += [(f, f'// {MARK}\nthrow new Error("{MARK}: the ⑥ chain link is merged OFF, but this code loads it");\n') for f in js_sources()]
     for rel, body in todo:
