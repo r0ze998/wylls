@@ -4,9 +4,9 @@
   python3 scripts/tests/test_ci_keyfree_shell_forms.py      (needs PyYAML, as the checker does)
 
 test_ci_keyfree_demo_smoke.py holds the forms #323 fixed. Here: the verifier's other forms (verify-pr323 forms.py, run by
-hand until now), the shell reader's own functions, every workflow file in the repo, and — as `expectedFailure` — forms
-that DO run a key-using check and still pass the checker (Q-TG13-5, reports/test-gaps-13.md; not fixed here). When the
-checker learns one, unittest reports "unexpected success": move it to the refused list. No key, network or browser.
+hand until now), the shell reader's own functions, every workflow file in the repo, and the forms that ran a key-using
+check and passed the checker until fix-tg13 (Q-TG13-5 = A; they were `expectedFailure` in test-gaps-13), with what stays
+allowed beside them. No key, network or browser.
 """
 import glob, importlib.util, os, subprocess, sys, tempfile, unittest
 import yaml
@@ -131,60 +131,77 @@ class Forms(unittest.TestCase):
                 self.assertIn('.github/workflows/' + os.path.basename(path), line, 'a workflow that starts by itself is not checked in CI')
 
 
-class StillPasses(unittest.TestCase):
-    """Q-TG13-5: each of these runs a key-using check in a push/PR job and passes the checker today."""
+class WereGaps(unittest.TestCase):
+    """Q-TG13-5 = A: each of these runs a key-using check in a push/PR job and passed the checker before fix-tg13."""
 
     def all_refused(self, runs, **kw):
         passed = [r for r in runs if not findings(r, **kw)]
         self.assertEqual(passed, [])
 
-    @unittest.expectedFailure
-    def test_gap_the_smoke_name_written_with_quotes_or_a_backslash(self):
+    def test_what_the_word_reading_still_allows(self):
+        for st in ['npm ci --ignore-scripts', 'npm audit --audit-level=moderate', 'npm run build', 'npm --prefix x run lint',
+                   'cargo test --locked -p verify', 'cargo  test -p x -- --all', 'cargo run --locked --release -- criterion --gate',
+                   'echo $(( 1 + ${{ github.run_number }} * 2 ))', 'bash scripts/build-wasm.sh --check', 'ls *.log',
+                   'node --test test/*.test.mjs', 'solana --version', 'node "smoke.mjs" --pre-join',
+                   {'uses': 'actions/checkout@v4'}, {'uses': 'actions/setup-node@v4', 'with': {'node-version': 20}},
+                   {'shell': 'bash', 'run': 'true'}, {'shell': 'bash -e {0}', 'run': 'true'}, {'shell': 'sh', 'run': 'true'}]:
+            with self.subTest(step=st):
+                self.assertEqual(findings(st), [])
+        self.assertEqual(findings('true', job={'strategy': {'matrix': {'node': [20, 22]}}, 'defaults': {'run': {'working-directory': 'frontier-sim', 'shell': 'bash'}}}), [])
+        self.assertTrue(findings('true', job={'defaults': {'run': {'shell': 'pwsh'}}}), 'a job default shell counts too')
+
+    def test_was_gap_the_smoke_name_written_with_quotes_or_a_backslash(self):
         self.all_refused(['node sm"o"ke.mjs --act', "node smoke.m'j's --act", 'node sm\\oke.mjs --act'])
 
-    @unittest.expectedFailure
-    def test_gap_the_smoke_name_through_a_glob_or_braces(self):
-        self.all_refused(['node smok*.mjs --act', 'node smoke.mj? --act', 'node {smoke,x}.mjs --act'])
+    def test_was_gap_the_smoke_name_through_a_glob_or_braces(self):
+        self.all_refused(['node smok*.mjs --act', 'node smoke.mj? --act', 'node {smoke,x}.mjs --act', 'node smok*.mjs --pre-join', 'node {smoke,x}.mjs --pre-join'])
 
-    @unittest.expectedFailure
-    def test_gap_the_smoke_imported_from_an_inline_script(self):
+    def test_was_gap_the_smoke_imported_from_an_inline_script(self):
         self.all_refused(['node -e "import(\'./smoke.mjs\')"', 'node --input-type=module -e "import \'./smoke.mjs\'"'])
 
-    @unittest.expectedFailure
-    def test_gap_the_node_suite_in_another_spelling(self):
+    def test_was_gap_the_node_suite_in_another_spelling(self):
         self.all_refused(['npm  test', 'npm t', 'npm "test"', 'npm --prefix permutation-gateway test', 'npm run-script test', 'node --run test', 'pnpm test', 'yarn test'])
 
-    @unittest.expectedFailure
-    def test_gap_the_workspace_tests_in_another_spelling(self):
+    def test_was_gap_the_workspace_tests_in_another_spelling(self):
         self.all_refused(['cargo test --locked \\\n  --workspace', 'cargo test --all', 'cargo  test --workspace', 'cargo +1.95.0 test --workspace', 'cargo t --workspace'])
 
-    @unittest.expectedFailure
-    def test_gap_the_sbf_build_and_solana_in_another_spelling(self):
+    def test_was_gap_the_sbf_build_and_solana_in_another_spelling(self):
         self.all_refused(['cargo-build-"sbf"', 'cargo  build-sbf', 'bash scripts/build-front*.sh', 'solana  program deploy x.so', 'solana airdrop 1', 'solana transfer x 1'])
 
-    @unittest.expectedFailure
-    def test_gap_steps_whose_command_is_not_in_run(self):
+    def test_was_gap_steps_whose_command_is_not_in_run(self):
         self.all_refused([{'uses': 'actions/github-script@v7', 'with': {'script': 'await exec.exec("node smoke.mjs --act")'}},
                           {'uses': 'docker://node:20', 'with': {'args': 'node smoke.mjs --act'}},
                           {'shell': 'python', 'run': 'import subprocess; subprocess.run(["node", "smoke.mjs", "--act"])'}])
 
-    @unittest.expectedFailure
-    def test_gap_a_step_name_that_starts_with_a_hash_waives_every_rule_but_the_smoke(self):
+    def test_was_gap_a_step_name_that_starts_with_a_hash_waives_every_rule_but_the_smoke(self):
         self.all_refused([{'name': '# tests', 'run': 'npm test'}, {'name': '#', 'run': 'solana-keygen new'}])
 
-    @unittest.expectedFailure
-    def test_gap_the_jobs_default_directory_and_matrix_are_not_read(self):
+    def test_was_gap_the_jobs_default_directory_and_matrix_are_not_read(self):
         self.assertTrue(findings('cargo test', job={'defaults': {'run': {'working-directory': 'permutation-frontier/svm-tests'}}}))
         self.assertTrue(findings('node smoke.mjs --pre-join $X', job={'strategy': {'matrix': {'f': ['--act']}}, 'env': {'X': '${{ matrix.f }}'}}))
 
-    @unittest.expectedFailure
-    def test_gap_a_job_that_calls_another_workflow_or_a_local_action(self):
+    def test_was_gap_a_job_that_calls_another_workflow_or_a_local_action(self):
         wf = {'on': ['push'], 'jobs': {'a': {'uses': './.github/workflows/unchecked.yml'}}}
         path = os.path.join(TMP, 'reuse.yml')
         with open(path, 'w', encoding='utf-8') as f:
             yaml.safe_dump(wf, f)
         self.assertTrue(ck.check(path))
         self.assertTrue(findings({'uses': './.github/actions/smoke'}))
+
+    def test_verify_pr349_install_test_aliases_inline_scripts_case_and_custom_shells(self):
+        # npm's install-and-test aliases run the whole suite too
+        self.all_refused(['npm it', 'npm cit', 'npm install-test', 'npm clean-install-test', 'npm install-ci-test', 'pnpm it'])
+        # a key-using command inside an inline script of another language
+        self.all_refused(['python3 -c "import os; os.system(\'npm test\')"', 'python3 -c "import subprocess; subprocess.run([\'npm\',\'test\'])"',
+                          'node -e "require(\'child_process\').execSync(\'npm test\')"', 'perl -e \'system("cargo","test","--workspace")\'',
+                          'python3 -c "import os; os.system(\'solana-keygen new\')"'])
+        # action names are case-insensitive; a shell that starts with bash but runs another interpreter is not sh
+        self.all_refused([{'uses': 'actions/GitHub-Script@v7', 'with': {'script': 'x'}}, {'uses': 'Docker://node:20'},
+                          {'shell': 'bash -c "python3 {0}"', 'run': 'print(1)'}, {'shell': 'bash -c {0}', 'run': 'true'},
+                          {'shell': 'sh python3 {0}', 'run': 'print(1)'}])
+        for st in ['npm ci', 'npm install --ignore-scripts', 'echo "a, (b) [c]"', {'shell': 'bash --noprofile --norc -eo pipefail {0}', 'run': 'true'}]:
+            with self.subTest(step=st):
+                self.assertEqual(findings(st), [])
 
 
 if __name__ == '__main__':

@@ -80,11 +80,30 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   TAG = `${view} ${lang}`;
   const context = await browser.newContext({ viewport: { width, height }, ...(touch ? { isMobile: true, hasTouch: true } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await context.route('**/*', route);
-  // signatures: the load-time Ed25519 test (fixed text) counted apart from every other (smoke.mjs; --pre-join allows only it)
+  // signatures (as smoke-trav-place.mjs / smoke-travelers.mjs): the load-time Ed25519 test — the fixed text signed with a key
+  // imported from the throwaway seed 32 x 0x07 — counted apart from every other signature; a private key from any seed but
+  // the fixed sample seeds (0x07 preflight, 0x11 dev, 0x22 session), a private JWK, or a generateKey is listed (Q-FL33-1:
+  // --pre-join allows only the preflight and no other key)
   await context.addInitScript(() => {
-    const S = globalThis.SubtleCrypto?.prototype; if (!S?.sign) return;
-    const sign = S.sign; globalThis.__smokeSigns = 0; globalThis.__smokePreflight = 0;
-    S.sign = function (...a) { let t = null; try { const d = a[2]; t = new TextDecoder('utf-8', { fatal: true }).decode(d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength)); } catch {} if (t === 'Wylls demo preflight') globalThis.__smokePreflight++; else globalThis.__smokeSigns++; return sign.apply(this, a); };
+    const S = globalThis.SubtleCrypto?.prototype; if (!S?.sign || !S?.importKey) return;
+    const PRE = 'Wylls demo preflight', preKeys = new WeakSet();
+    const bytes = d => { try { return d instanceof ArrayBuffer ? new Uint8Array(d) : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : null; } catch { return null; } };
+    const SEEDS = { 7: 'preflight', 17: 'dev', 34: 'session' };
+    const seedOf = d => { const b = bytes(d); if (!b || b.length !== 48) return null; const x = b.subarray(16); return x.every(y => y === x[0]) ? SEEDS[x[0]] ?? null : null; };
+    const importKey = S.importKey, generateKey = S.generateKey, sign = S.sign;
+    globalThis.__smokeSigns = 0; globalThis.__smokePreflight = 0; globalThis.__smokeOtherKeys = [];
+    S.importKey = async function (...a) {
+      const k = await importKey.apply(this, a);
+      const priv = a[0] === 'pkcs8' || (a[0] === 'jwk' && a[1]?.d != null);
+      if (priv) { const seed = a[0] === 'pkcs8' ? seedOf(a[1]) : null; if (seed === 'preflight') preKeys.add(k); else if (!seed) globalThis.__smokeOtherKeys.push(`importKey ${a[0]}`); }
+      return k;
+    };
+    if (generateKey) S.generateKey = function (...a) { globalThis.__smokeOtherKeys.push(`generateKey ${a[0]?.name ?? a[0]}`); return generateKey.apply(this, a); };
+    S.sign = function (...a) {
+      let txt = null; try { txt = new TextDecoder('utf-8', { fatal: true }).decode(bytes(a[2])); } catch {}
+      if (txt === PRE && preKeys.has(a[1])) globalThis.__smokePreflight++; else globalThis.__smokeSigns++;
+      return sign.apply(this, a);
+    };
   });
   const page = await context.newPage(), problems = [];
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
@@ -195,7 +214,11 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     check(await page.locator('#demo-trav-panel').isHidden() && await page.evaluate(() => document.getElementById('panel').dataset.drawer === 'open'), 'a press on a tab closes the list and opens the tab');
     await closeDrawer();
   }
-  if (opt['pre-join']) { const g = await page.evaluate(() => [globalThis.__smokeSigns, globalThis.__smokePreflight]); check(g[0] === 0 && g[1] <= 1, `nothing signed but the load-time preflight (other ${g[0]}, preflight ${g[1]})`); }
+  if (opt['pre-join']) {
+    const g = await page.evaluate(() => [globalThis.__smokeSigns, globalThis.__smokePreflight, globalThis.__smokeOtherKeys]);
+    check(g[0] === 0 && g[1] <= 1, `nothing signed but the load-time preflight (other ${g[0]}, preflight ${g[1]})`);
+    check(Array.isArray(g[2]) && g[2].length === 0, `no private key but the fixed sample seeds (${g[2]?.join(', ') || 'none'})`);
+  }
   check(problems.length === 0, `no console / page errors ${[...new Set(problems)].slice(0, 4).join(' | ')}`);
   await context.close();
 }

@@ -37,6 +37,11 @@ export const CHAIN_ERRORS = Object.freeze({
   RECORD_FIELD: "a field does not fit the account layout",
 });
 
+/** `day` lands in a u32 account field (status_day / published_day). */
+function u32Day(day) {
+  if (!Number.isSafeInteger(day) || day < 0 || day > 0xffffffff) throw new RecordError("RECORD_FIELD", { detail: "day is a u32" });
+}
+
 function err(code, detail = {}) {
   return { ok: false, code, message: CHAIN_ERRORS[code] ?? code, ...detail };
 }
@@ -73,12 +78,13 @@ export class LocalChain {
   }
 
   /** What CreationPublish would answer, without writing (null = accepted). */
-  checkPublish({ signer, author, name, version, hash, derivedFromHash = null }) {
+  checkPublish({ signer, author, name, version, hash, derivedFromHash = null, day = 0 }) {
     if (signer !== author) return err("CHAIN_NOT_AUTHOR", { signer, author });
     let e;
     try {
-      // Encoding both accounts once validates every field against the layout.
-      encodeVersion({ seasonId: this.data.seasonId, author, name, version, hash, derivedFromHash, publishedSlot: 0, publishedDay: 0 });
+      // Encoding the version account once validates every field the call
+      // brings against the layout (the entry repeats only `day`).
+      encodeVersion({ seasonId: this.data.seasonId, author, name, version, hash, derivedFromHash, publishedSlot: 0, publishedDay: day });
       if (this.account(versionAddress(author, name, version))) return err("CHAIN_VERSION_EXISTS", { version });
       e = this.entry(author, name);
     } catch (x) {
@@ -111,11 +117,14 @@ export class LocalChain {
     return { ok: true, slot, entry: eAddr, version: vAddr };
   }
 
-  checkSetStatus({ signer, author, name, status, seq }) {
+  checkSetStatus({ signer, author, name, status, seq, day = 0 }) {
     if (!Object.hasOwn(STATUS_CODES, status)) return err("CHAIN_BAD_STATUS", { status });
     if (signer !== author) return err("CHAIN_NOT_AUTHOR", { signer, author });
     let e;
-    try { e = this.entry(author, name); } catch (x) {
+    try {
+      u32Day(day);
+      e = this.entry(author, name);
+    } catch (x) {
       if (x instanceof RecordError) return err(x.code, { detail: x.message });
       throw x;
     }
