@@ -68,9 +68,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest).
   - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle that you do not
-    hold (your own nation's castle too, while a rival holds it); one press opens the march order with that castle as its destination. Pressing a tile on the
-    map still works.
-- **The end.** A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
+    hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
+    host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
+    and the order then says the arrival turn. Pressing a tile on the map still works.
+- **The end.** Once your nation holds all the castles the goal asks for long enough, the goal card says "All 3 held
+  long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the turn is
+  resolved, about 3 turns later). A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
   the map.
 
@@ -103,7 +106,7 @@ The guide is in the side drawer as "Guide n/6: …" (n counts the steps already 
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does."
-2. **"First build"**: "On the Village tab, build a Farm and a Lumber camp."
+2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
 
