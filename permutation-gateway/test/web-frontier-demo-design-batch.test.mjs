@@ -205,3 +205,8 @@ test('Q-LP32-2 "flavour": the trade panel says the trades are small and promise 
   assert.match(src('../demo/src/travelhud.mjs'), /<p class="dt-muted" data-dt-scale="1">\$\{esc\(t\.scale\)\}<\/p>/);
   assert.doesNotMatch(TT.en.scale + TT.ja.scale, SEASON);
 });
+
+test('Q-LP33-1 on a phone too (#345 Q-LPP-2 b): the March card\'s castle list has every castle the player does not hold', () => {
+  assert.match(src('../demo/src/phonelayout.mjs'), /st\.castles = g\.castles\.filter\(c => c\.holder !== g\.player\)/);
+  assert.match(src('../demo/src/page-app.mjs'), /startPhoneLayout\(\); startGoalHud\(document, \{ FS: fstate\.FS, invalidate: fstate\.invalidate \}\);/);
+});

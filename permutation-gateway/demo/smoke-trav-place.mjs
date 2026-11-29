@@ -26,7 +26,7 @@ import { TYPES } from './serve.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
-  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '320x568,360x640,390x844,430x932,768x1024,844x390,1280x800,1920x1080' }, 'pre-join': { type: 'boolean', default: false },
+  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '320x568,360x640,390x844,430x932,768x1024,844x390,932x430,1280x800,1920x1080' }, 'pre-join': { type: 'boolean', default: false },
   parallel: { type: 'string', default: '4' },
 } });
 if (!opt['pre-join']) { console.error('smoke-trav-place.mjs runs only before joining: pass --pre-join'); process.exit(2); }
@@ -92,6 +92,16 @@ async function run(view, lang, browser) {
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   await page.locator('#demo-trav-list').waitFor({ state: 'attached', timeout: 10_000 });
   await sleep(1500);
+  // (demo-phone-layout, verify-pr345) a phone held sideways shows "turn your phone upright" over the whole page: the
+  // player who presses "Continue sideways anyway" gets the page below it, and that page is what is checked here
+  const upright = await page.evaluate(() => { const u = document.getElementById('demo-upright'); return !!u && getComputedStyle(u).display !== 'none'; });
+  if (upright) {
+    const go = page.locator('#demo-upright [data-du="go"]');
+    if (touch) await go.tap({ timeout: 5000 }); else await go.click({ timeout: 5000 });
+    const gone = await page.evaluate(() => getComputedStyle(document.getElementById('demo-upright')).display === 'none');
+    check(gone, 'held sideways: "Continue sideways anyway" puts the upright notice away (the checks below are on the page under it)');
+    await sleep(300);
+  }
   const stats = { moved: 0, watched: 0, talkMoved: false };
 
   // ---- F4: the markers, watched for up to 12 s (a turn is 12 s: a traveler walks in some of them)

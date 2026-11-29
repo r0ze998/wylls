@@ -15,6 +15,7 @@ import { storesAt } from '../../../../permutation-server/web/frontier/fland.mjs'
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { parseWideInventory } from '../../../../permutation-server/web/frontier/fwide.mjs';
 import { bellAt } from '../../../../permutation-server/web/frontier/clock.mjs';
+import { createGoalsEyes, goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const readOnly = () => ({ status: 403, json: { code: 'ReadOnly', error: 'this MCP server observes a local-play world read-only: it sends nothing' } });
@@ -29,9 +30,34 @@ export class LocalPlayGame extends Game {
   // (`POST /gw/f/local-play/act/context` with the schema frontier-local-play-act-wide-read-v1 — one getMultipleAccounts,
   // program-owned accounts only, nothing signed, nothing sent), which the world proxy takes only from the page's origin.
   // Without it (null) the territory tool is not listed and no POST is ever made.
-  constructor(o) { super(o); this.readOnly = true; this.pageOrigin = o.pageOrigin ?? null; this.territoryReader = null; }
+  // (civbench-impl P1, owner Q-CB-1 a / Q-CB-2 b+a) `worldGoals: true` (WYLLS_MCP_WORLD_GOALS=1, off by default; needs the
+  // page origin, where the launcher serves the world's goals judge): get_village_status carries the win-state digest and
+  // its warnings, and get_world_goals answers it alone. The digest is the page card's, under the owner's fog
+  // (permutation-gateway local-play-goals-digest.mjs). Off: no goals read is ever made and nothing else changes.
+  constructor(o) { super(o); this.readOnly = true; this.pageOrigin = o.pageOrigin ?? null; this.territoryReader = null;
+    this.worldGoalsOn = o.worldGoals === true && this.pageOrigin !== null; this.goalsEyes = null; this.narrate = o.narrate === true;
+    this.goalsUrl = o.goalsUrl ?? null; }   // (WYLLS_MCP_GOALS_URL: the judge under the world's own proxy port; readGoals takes loopback URLs only)
 
   get territoryRead() { return this.pageOrigin !== null; }
+
+  /**
+   * (civbench-impl P1) The world's goals as the connected owner's own page shows them (the card's fog: the public posting
+   * only before a first village; flag keeps in its sight live, seen before last-known, never seen by place). Reads only:
+   * the launcher's judge (GET, loopback) and the herald's public control/overview reads, as the page.
+   */
+  async worldGoals(principal) {
+    if (!this.worldGoalsOn) throw new GameError('WorldGoalsOff', 'this server was started without WYLLS_MCP_WORLD_GOALS=1 (and the page origin): the world\'s goals are not read');
+    if (principal.agentId !== principal.owner) throw new GameError('NotOwner', 'a local-play link is the resident\'s own (agentId = owner)');
+    await this.context();
+    const { season, now } = await this.season();
+    const me = await this.herald.me(principal.owner);
+    if (!me.ok) throw new GameError('HeraldUnavailable', `the owner's record: ${me.code ?? me.error}`, { retryable: true });
+    const ring = h => Math.max(Math.abs(Number(h.p)), Math.abs(Number(h.q)), Math.abs(Number(h.p) + Number(h.q)));
+    const villages = (me.holdings ?? []).filter(h => ring(h) <= 128).map(h => ({ p: Number(h.p), q: Number(h.q), tile: Number(h.tile), tier: Number(h.tier ?? 0) }));
+    if (!this.goalsEyes) this.goalsEyes = createGoalsEyes({ herald: this.heraldBase, goalsUrl: this.goalsUrl ?? goalsUrlFor(this.pageOrigin, this.heraldBase), fetch: (...a) => this.fetch(...a) });
+    const faction = me.citizen ? Number(me.citizen.faction) : null;
+    return this.goalsEyes.look({ wallet: principal.owner, faction, villages: me.citizen ? villages : [], bell: bellAt(Number(season.genesisTs), now) });
+  }
 
   /** The relay's read-only account read → `[Uint8Array | null]` (an account of another program is answered as absent). */
   async wideRead(addresses) {

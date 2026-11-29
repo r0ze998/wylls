@@ -4,6 +4,7 @@
 //
 //   node smoke-goal.mjs --path win|lose [--nation 1] [--lang en|ja] [--fast 4] [--shots DIR] [--reload]
 //                       [--origin https://r0ze998.github.io --prefix /wylls/] [--url https://r0ze998.github.io/wylls/]
+//                       [--mobile [--view 375x667]]  (--view: the phone's size with --mobile, default 390x844)
 //
 // win   the page's own controls only: train (village drawer), form hosts, open a march (Hosts → March), press the goal
 //       card's "March here" on a rival castle, seal and send — until the result screen says Victory.
@@ -27,7 +28,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'win' }, nation: { type: 'string', default: '1' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false },
+  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' },
 } });
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1), WIN = opt.path === 'win';
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -35,7 +36,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
-const TAG = `${opt.path}-${opt.lang}${opt.mobile ? '-mobile' : ''}`;
+const TAG = `${opt.path}-${opt.lang}${opt.mobile ? `-mobile${opt.view === '390x844' ? '' : `-${opt.view}`}` : ''}`;
 const shot = async (page, name) => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-${name}.png` }).catch(() => {}); };
 
 // ------------------------------------------------------------------ the host: dist/ at the Pages origin, or a live URL
@@ -57,7 +58,8 @@ async function route(r) {
 }
 
 const browser = await chromium.launch({ headless: !opt.headed });
-const view = opt.mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
+const [vw, vh] = opt.view.split('x').map(Number);
+const view = opt.mobile ? { viewport: { width: vw, height: vh }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
 await context.route('**/*', route);
 const page = await context.newPage();
@@ -129,12 +131,16 @@ async function fillAndSubmit(formId, fold, unit, field, n, timeout = 20_000) {
 const train = n => order(`train ${n} Spearmen`, 'Train', () => fillAndSubmit('hp-train', 'v-train', 0, 'n', n));
 const muster = n => order(`form a host of ${n} Spearmen`, 'Muster', () => fillAndSubmit('hp-muster', 'v-muster', 0, 'troops', n));
 /** A march from the page: Hosts → the host's March → the goal card's "March here" on the castle → seal and send. */
+// (a phone starts with the goal card folded, #321: a player presses "Show" first — demo-phone-layout; before, --mobile read a
+//  folded card and found no "March here")
+const showGoal = async () => { if (await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'))) { await press('#demo-goal [data-dg="fold"]', { timeout: 4_000 }); await sleep(400); } };
 const sheets = [];
 let reinforces = 0, mineNation = null;
 const marchCastle = (host, c) => order(`march host ${host} on ${c.nation}'s castle (${c.p},${c.q}/${c.tile}) from the goal card`, 'Depart', async () => {
   await tab('hosts');
   if (!(await press(`[data-act="compose"][data-host="${host}"]:not([disabled])`))) return false;
   await page.locator('#mc-title').waitFor({ timeout: 8_000 }).catch(() => {});
+  await showGoal();
   // (demo-design-batch: the order sheet's nearby destinations name the flag castles — Q-LP33-2 — and the goal card offers
   //  "March here" on every castle while a march is composed, the held ones too — Q-LP33-1)
   // (the card is drawn again at its next look, ≤ 0.7 s after the order sheet opens)
@@ -175,7 +181,9 @@ for (let i = 0; i < 120 && !(start?.g.posted); i++) { await sleep(250); start = 
 check(start?.g.posted !== null && start?.g.player === Number(opt.nation), `joined: the goal is posted at turn ${start?.g.posted} for nation ${start?.g.player}`);
 await sleep(2500);
 await noWalletPrompt('the village');
-const card = (await page.locator('#demo-goal').innerText()).replace(/\s+/g, ' ');
+await showGoal();
+const card = (await page.locator('#demo-goal').textContent())   // (all of it: on a phone the welcome drawer folds the card's body away, dg-auto-fold)
+  .replace(/\s+/g, ' ');
 const H = start.g.rules.holdBells;
 check(/3/.test(card) && card.includes(JA ? `${H}ターン` : `${H} turns`), `the goal card states the goal (3 castles, ${H} turns): "${card.slice(0, 160)}"`);
 check((await page.locator('#demo-goal li[data-castle]').count()) === 6, 'the goal card lists the six flag castles');

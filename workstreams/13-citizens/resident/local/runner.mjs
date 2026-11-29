@@ -20,16 +20,24 @@
 //                                  signature are written to the plan store BEFORE the journal's and before the
 //                                  submit, and its outcome after. Without a plan (no village yet, the cap) the brain
 //                                  decides as before.
+//   goals                          (optional, civbench-impl `--goals`, off by default) `look(obs)` → the world's goals as
+//                                  the resident's page shows them (permutation-gateway local-play-goals-digest.mjs), put
+//                                  on obs.worldGoals every turn and logged as a `goals` line once per turn
+//   commits                        (optional, civbench-impl `--commit-log`, off by default) `{orders}`: an injected
+//                                  provider's commitments are taken, shown back (obs.commitments) and checked against the
+//                                  resident's landed orders (commit.mjs) — recorded in the log and the state only
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
 import { territorySeen } from './territory.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
+import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats } from './commit.mjs';
+import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
 
 /** Relay codes that prove nothing reached the chain for a passing reason: no hold, the turn stays open. */
 export const PASSING = Object.freeze(new Set(['LocalActNoAnswer', 'LocalActFailed', 'BadLocalActContext', 'LocalActChanged', 'LocalActBusy', 'LocalActRpcUnavailable', 'ResidentTurnUnavailable']));
 
 const fieldsFor = order => (order.name === 'Join' ? { ...order.fields, session_expiry: BigInt(order.fields.session_expiry) } : order.fields);
 
-export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null }) {
+export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null, goals = null, commits = null }) {
   const st = store.state;
   const obs = await observe();
   if (!obs || obs.unreadable) { log('observe', { outcome: 'unreadable', why: obs?.unreadable ?? 'no answer' }); return { did: 'unreadable' }; }
@@ -44,6 +52,7 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
       line.state = r; line.settledBy = 'follow';
       noteOutcome(st, { kind: l.kind, order: { name: l.order, fields: l.fields }, ...(l.site ? { site: l.site } : {}), ...(l.meta ? { meta: l.meta } : {}) }, r, { bell: l.kind === 'tile' ? l.bell : obs.bell, limits });
       log('reconcile', { line: l.key, order: l.order, outcome: r, signature: l.signature });
+      if (commits && r === 'landed') { const k = landedCommit(st, { name: l.order, fields: l.fields }, obs.bell); if (k) log('commit', { what: 'kept', bell: obs.bell, id: k.id, order: k.order, lag: k.lag, by: 'reconcile' }); }
     } else if (nowMs() - (line.signedAtMs ?? 0) >= OPEN_LINE_MS) {
       line.state = 'expired-unknown'; log('reconcile', { line: l.key, order: l.order, outcome: 'expired-unknown', why: 'no landing seen within the blockhash life; never sent again', signature: l.signature });
     }
@@ -76,6 +85,12 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     const seen = obs.wideLand ? JSON.stringify(seenOf(obs).wide).replace(/[0-9]+/g, '#') : null;   // (said when it changes, not each turn's numbers)
     if (seen && st.wideSeen !== seen) { st.wideSeen = seen; log('wide', { what: 'seen', bell: obs.bell, ...seenOf(obs).wide }); }
   }
+  // (civbench-impl P1, `--goals`: the world's goals, pushed into every turn's observation — read even before a village:
+  //  then the public posting only, as the page — and said once per turn in the log, a `goals` line)
+  if (goals) {
+    try { obs.worldGoals = await goals.look(obs); } catch (e) { obs.worldGoals = { on: false, why: `goals look failed: ${String(e?.message ?? e).slice(0, 160)}` }; }
+    if (st.goalsBell !== obs.bell) { st.goalsBell = obs.bell; log('goals', { bell: obs.bell, ...digestLine(obs.worldGoals) }); }
+  }
   store.save();
   if (halted()) { log('stop', { why: 'halted-by-operator', bell: obs.bell }); return { did: 'halted' }; }
   if (st.decisions >= limits.maxTurns) { log('stop', { why: 'max-turns', decisions: st.decisions }); return { did: 'max-turns' }; }
@@ -100,8 +115,21 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     if (p.use && st.day.acts >= limits.actionsPerDay) { store.save(); return { did: 'plan-wait', bell: obs.bell, why: `the day's ${limits.actionsPerDay} actions are used` }; }
     if (p.use) planned = p.use;
   }
+  // (civbench-impl P3, `--commit-log`: past-due commitments close as missed; the open ones are shown to the provider)
+  let answer = null;
+  if (commits) {
+    for (const m of expireCommits(st, obs.bell)) log('commit', { what: 'missed', bell: obs.bell, id: m.id, order: m.order, dueTurn: m.dueTurn });
+    obs.commitments = openCommits(st, obs.bell);
+  }
+  const asked = commits && provider ? { name: provider.name, charges: provider.charges, decide: x => (answer = provider.decide(x)) } : provider;
   const d = planned ? { choice: planned.cand.id, by: 'ws04-plan', why: `${planned.plan} step ${planned.idx + 1}/${planned.of}: ${planned.cand.why}` }
-    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why } : decideLocal({ candidates: c.candidates, obs }, provider);
+    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why } : decideLocal({ candidates: c.candidates, obs }, asked);
+  if (commits && answer && d.by !== 'refused') {
+    const t = takeCommits(st, answer, { bell: obs.bell, orders: commits.orders });
+    for (const m of t.made) log('commit', { what: 'made', bell: obs.bell, id: m.id, order: m.order, ...(m.target ? { target: m.target } : {}), dueTurn: m.dueTurn });
+    for (const m of t.dropped) log('commit', { what: 'dropped', bell: obs.bell, id: m.id, order: m.order, why: m.why });
+    for (const m of t.refused) log('commit', { what: 'refused', bell: obs.bell, ...m });
+  }
   st.decisions += 1;
   const summary = c.candidates.map(x => ({ id: x.id, score: Math.round(x.score * 100) / 100, ...(x.held ? { held: x.held } : {}) }));
   if (d.choice === 'wait') {
@@ -157,6 +185,7 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     try { await plan.settle(planned, { outcome: outcome4, signature: line.signature ?? null, code: r.code ?? null, bookedBell: line.signature ? st.lastActBell : null }); }
     catch (e) { log('plan', { what: 'settle-failed', plan: planned.plan, planStep: planned.idx, outcome: outcome4, code: e.code ?? null, why: String(e.message ?? e).slice(0, 200), note: 'the step stays open in the store and is read again by its signature' }); }
   }
+  if (commits && line.state === 'landed') { const k = landedCommit(st, cand.order, obs.bell); if (k) log('commit', { what: 'kept', bell: obs.bell, id: k.id, order: k.order, lag: k.lag, stats: commitStats(st) }); }
   prune(st);
   store.save();   // (3)
   log('act', { bell: obs.bell, ...(planned ? { plan: planned.plan, planStep: planned.idx } : {}), order: cand.order.name, fields: cand.order.fields, outcome: line.state, ...(r.code ? { code: r.code } : {}), ...(r.detail ? { detail: r.detail } : {}), ...(line.signature ? { signature: line.signature } : {}), bookedTurn: st.lastActBell, seen: { village: seenOf(obs)?.village ?? null } });

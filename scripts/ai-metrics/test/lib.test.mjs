@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseLines, withTurns, monitoring, followThrough, analyse, total, domainOf } from '../lib.mjs';
+import { parseLines, withTurns, monitoring, followThrough, analyse, total, domainOf, commitLog } from '../lib.mjs';
 import { main, findLogs } from '../civbench-metrics.mjs';
 
 const jl = rows => rows.map(r => JSON.stringify(r)).join('\n') + '\n';
@@ -139,4 +139,15 @@ test('the command: files and directories, symbolic links not followed, bad optio
   assert.match(txt.join('\n'), /TOTAL 1 logs, 2 turns/);
   assert.throws(() => main(['--n', '0', d], () => {}), /--n/);
   assert.throws(() => main([], () => {}), /decisions\.jsonl/);
+});
+
+test('commit log (civbench-impl): kept within N of the closed commitments; open ones censored; absent without commit lines', () => {
+  const log = [{ step: 'decide', bell: 10 }, { step: 'commit', what: 'made', bell: 10, id: 'c1' }, { step: 'commit', what: 'made', bell: 10, id: 'c2' }, { step: 'commit', what: 'made', bell: 11, id: 'c3' },
+    { step: 'commit', what: 'made', bell: 12, id: 'c4' }, { step: 'commit', what: 'refused', bell: 12 }, { step: 'commit', what: 'kept', bell: 12, id: 'c1', lag: 2 }, { step: 'commit', what: 'kept', bell: 23, id: 'c3', lag: 12 },
+    { step: 'commit', what: 'missed', bell: 21, id: 'c2' }];
+  const c = commitLog(withTurns(log), { n: 10 });
+  assert.deepEqual(c, { n: 10, made: 4, kept: 2, keptWithinN: 1, missed: 1, dropped: 0, refused: 1, open: 1, rate: 0.333, lag: { p50: 2, max: 12 } });
+  assert.equal(commitLog(withTurns([{ step: 'decide', bell: 1 }])), null);
+  assert.ok(!('commitLog' in analyse(jl([{ step: 'decide', bell: 1 }]))), 'a log without commit lines: the analysis as before');
+  assert.equal(analyse(jl(log)).commitLog.made, 4);
 });
