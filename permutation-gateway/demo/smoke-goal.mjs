@@ -66,10 +66,13 @@ const page = await context.newPage();
 // (demo-design-batch, Q-LP32-3: what the page showed of the warnings — the goal card's flash and a warning notice over the
 //  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
 await page.addInitScript(() => {
-  const seen = globalThis.__dgSeen = { flash: 0, toasts: [], dg: [], onsets: [] };
+  // (fix-loop35: kept in sessionStorage across --reload, so what was told before the reload still counts)
+  let kept = null;
+  try { kept = JSON.parse(sessionStorage.getItem('__dgSeen') ?? 'null'); } catch { kept = null; }
+  const seen = globalThis.__dgSeen = kept ?? { flash: 0, toasts: [], dg: [], onsets: [] };
   // (fix-loop35, loop-play35 BREAK-1: every goal notice as it comes, and what came with each start of the card's flash —
   //  a capture's notice must never start it)
-  const ids = new Set(), recent = [];
+  const ids = new Set(seen.dg.map(x => x.id)), recent = [];
   let was = false;
   const look = () => {
     const on = !!document.getElementById('demo-goal')?.classList.contains('dg-flash');
@@ -79,6 +82,7 @@ await page.addInitScript(() => {
     for (const x of FS?.feed ?? []) if (String(x.id).startsWith('dg:') && !ids.has(x.id)) { ids.add(x.id); seen.dg.push({ id: x.id, kind: x.demoGoal, lead: x.lead }); recent.push({ id: x.id, at: Date.now() }); }
     if (on && !was) seen.onsets.push(recent.filter(r => Date.now() - r.at < 2_000).map(r => r.id));
     was = on;
+    try { sessionStorage.setItem('__dgSeen', JSON.stringify(seen)); } catch { /* no storage: this page only */ }
   };
   setInterval(look, 300);
 });
