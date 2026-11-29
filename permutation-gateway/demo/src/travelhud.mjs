@@ -41,6 +41,8 @@ export const TEXT = {
       Away: 'This traveler has moved on.', NotFinal: 'Your village is not ready yet.', NoVillage: 'Found your village first.', BadData: 'That trade is not possible.' },
     stores: (food, ore) => `Your village: ${food} food · ${ore} ore`,
     notice: 'Travelers cannot be attacked and never block a march.',
+    // (owner r0ze 2026-11-29 Q-LP32-2 "flavour": the trades stay small in v1, and the panel says so — it promises no more)
+    scale: 'Small trades: a little ore or food when you are short. They will not grow an army.',
   },
   ja: {
     list: n => (n ? `旅人・${n}人が来訪中` : '旅人'),
@@ -60,6 +62,7 @@ export const TEXT = {
       Away: 'この旅人はもう先へ進みました。', NotFinal: '村の準備がまだです。', NoVillage: '先に村を作ってください。', BadData: 'その取り引きはできません。' },
     stores: (food, ore) => `あなたの村：食料${food}・鉱石${ore}`,
     notice: '旅人は攻撃できず、進軍の邪魔にもなりません。',
+    scale: '少しの鉱石や食料が足りないときの、小さな取り引きです。軍勢を大きくするほどの量はありません。',
   },
 };
 const LANG = () => (lang() === 'en' ? 'en' : 'ja');
@@ -230,7 +233,7 @@ export function startTravelHud(doc = globalThis.document) {
       const trade = m.visiting && m.rates ? `<div class="dt-acts" data-dt-trade="${m.left}">
           <button type="button" class="primary" data-dt="trade" data-side="buy" ${m.left && !busy ? '' : 'disabled'}>${esc(t.buy(m.lot, m.rates.buy))}</button>
           <button type="button" data-dt="trade" data-side="sell" ${m.left && !busy ? '' : 'disabled'}>${esc(t.sell(m.lot, m.rates.sell))}</button></div>
-        <p class="dt-muted">${esc(t.left(m.left, m.max))}</p>` : '';
+        <p class="dt-muted">${esc(t.left(m.left, m.max))}</p><p class="dt-muted" data-dt-scale="1">${esc(t.scale)}</p>` : '';
       const stores = msg?.stores ? `<p class="dt-muted">${esc(t.stores(msg.stores.food, msg.stores.ore))}</p>` : '';
       next = `<header>${packSvg(m.visiting).replace('width="24" height="26"', 'width="18" height="20"')}<span data-dt-name="${esc(m.id)}">${esc(m.name)}</span><button type="button" data-dt="close">${esc(t.close)}</button></header>
         <div class="dt-body"><p class="dt-muted">${esc(m.route)} (${esc(rec.walking ? t.walking : t.resting)})</p><p data-dt-status="${m.visiting ? 'visiting' : last.home ? 'away' : 'nojoin'}">${esc(m.status)}</p>

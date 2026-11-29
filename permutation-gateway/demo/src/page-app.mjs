@@ -25,7 +25,7 @@ if (globalThis.__wyllsDemo?.modules) Object.assign(globalThis.__wyllsDemo.module
 // the demo's single-player goal (its card, the castle flags on the map and the result screen: goalhud.mjs) and its
 // travelers (their markers on the map, the list and the talk / trade panel: travelhud.mjs)
 if (globalThis.document) {
-  const start = () => { startPhoneLayout(); startGoalHud(); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); };
+  const start = () => { startPhoneLayout(); startGoalHud(document, { FS: fstate.FS, invalidate: fstate.invalidate }); startTravelHud(); startClashKeep({ FS: fstate.FS, invalidate: fstate.invalidate }); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }

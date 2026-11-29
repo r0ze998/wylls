@@ -26,4 +26,26 @@ node scripts/ai-metrics/civbench-metrics.mjs [--window 10] [--n 10] [--json] <de
 
 It only reads the files you pass it. It starts nothing, makes no network request, and needs no key. Nothing in the game
 or in CI runs it. CI runs only its tests (`test/lib.test.mjs`).
-The plan behind it is in `~/Projects/wylls-grok-state/reports/civbench-mcp-plan.md` (not in the repository).
+The plan behind it is in `~/Projects/wylls-grok-state/reports/civbench-mcp-plan.md` (not in the repository). Its
+questions are in `~/Projects/wylls-grok-state/inbox/2026-11-29-1145-civbench-mcp-questions.md`.
+
+## Decisions (r0ze)
+
+r0ze answered every CivBench question on 2026-11-29 12:16 JST: "as recommended"
+(`~/Projects/wylls-grok-state/inbox/2026-11-29-1216-r0ze-1200-answers.md`). P1 = win-state digest, P3 = commitments,
+P5 = short narration (plan numbering).
+
+| Q | chosen | date (JST) | source | what it means |
+|---|---|---|---|---|
+| Q-CB-1 | **a** | 2026-11-29 12:16 | `2026-11-29-1216-r0ze-1200-answers.md` | The win-state digest an AI resident gets each turn uses **the same fog as the page's world-goals card** (`flagSight`, as the operator AI does). Before joining: public notices only. |
+| Q-CB-2 | **b + a** | same | same | The digest rides **inside every `get_village_status` answer** (`worldGoals`, `warnings`), plus a detail tool `get_world_goals`. No MCP notifications. The public devnet MCP would show only public notices and nation counts. **Changing it needs a world-4 upgrade + r0ze's OK at deploy time.** |
+| Q-CB-3 | **b** | same | same | ⑬ gets a third, **opt-in** goal `flag-aware` (off by default). The economic goals `village-first` / `surplus-use` stay the default. |
+| Q-CB-4 | **(1) yes, (2) log only** | same | same | Model residents may make structured commitments: **at most 3 open, due within 10 turns**. Missed commitments are **recorded only**, not shown on the page or in the chronicle. |
+| Q-CB-5 | **a** | same | same | The metrics are **reported only** in loop-play reports for two loop plays; targets come after that. **No CI gate.** |
+| Q-CB-6 | **a** | same | same | The Gemma AI citizen (the old S1 world's brain) is **frozen**. The checks go on the ⑬ / external-resident path. |
+| Q-CB-7 | **no program change** | same | same | Flag-keep judging stays off chain. world 4 needs no on-chain win-state account for AIs. |
+| Q-CB-8 | **a** | same | same | The short narration (≤ 12 lines) is **English only**, model-facing, next to the JSON. It is not shown on human pages. |
+
+Nothing in Q-CB-1..8 is still undecided. The only item that needs **a world-4 upgrade + r0ze's OK at deploy time** is
+the public devnet MCP change in Q-CB-2. The civbench-impl code (#341) is local-only and off by default
+(`WYLLS_MCP_WORLD_GOALS=1`, ⑬ `--goals`, `--goal flag-aware`, `--commit-log`).
