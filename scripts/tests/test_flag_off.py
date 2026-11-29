@@ -3,9 +3,10 @@
 
   python3 scripts/tests/test_flag_off.py      (needs PyYAML and Python 3.11+ tomllib, as `flag-off.py check` does)
 
-Every way a later change could turn ⑪(b) `declarative-effects` (#317), the ⑥ chain link (#329) or its test-only Rust
-mirror `creation-experimental` (frontier-abi, item6-slice2), the herald's `creation-records` (item6-slice3) or the
-verifier's `creation-rules` (item6-slice4) on, or take the guard
+Every way a later change could turn ⑪(b) `declarative-effects` (#317), the ⑥ chain link (#329), its test-only Rust
+mirror `creation-experimental` (frontier-abi, item6-slice2), the herald's `creation-records` (item6-slice3), the
+verifier's `creation-rules` (item6-slice4) or ⑪(b)'s page preview `ext-preview` (frontier-wasm, item11b-slice4) on,
+or take the guard
 out of ci.yml, is made on a small copy of the tree in a temp dir, and the real script must name it. No build, no key,
 no network; nothing in the checkout is written.
 """
@@ -19,6 +20,7 @@ CHAIN = 'workstreams/06-creation/src/chainlink/'
 POISON = '        run: python3 scripts/ci/flag-off.py poison rust\n'
 ABI, ABI_LIB, CREATION = 'frontier-abi/Cargo.toml', 'frontier-abi/src/lib.rs', 'frontier-abi/src/creation.rs'
 PARITY = 'frontier-abi/tests/creation_parity.rs'
+WASM_TOML, WASM_LIB, PREVIEW = 'frontier-wasm/Cargo.toml', 'frontier-wasm/src/lib.rs', 'frontier-wasm/src/preview.rs'
 LOG_PARITY = 'frontier-abi/tests/creation_log_parity.rs'
 HERALD_TOML, HERALD_LIB = 'frontier-node/crates/herald/Cargo.toml', 'frontier-node/crates/herald/src/lib.rs'
 HERALD_SRV, HERALD_CREATION = 'frontier-node/crates/herald/src/server.rs', 'frontier-node/crates/herald/src/creation.rs'
@@ -36,7 +38,7 @@ def wanted(f):
             or f.startswith('scripts/build-') or f.startswith('workstreams/06-creation/proto/')
             or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, LOG_PARITY, HERALD_LIB, HERALD_SRV, HERALD_CREATION,
                      VERIFY_LIB, VERIFY_RULES, VERIFY_TEST,
-                     'scripts/play-local.sh', 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
+                     WASM_LIB, PREVIEW, 'scripts/play-local.sh', 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
                      'permutation-server/web/frontier/app.mjs', 'permutation-gateway/demo/package.json'))
 
 
@@ -193,6 +195,31 @@ class Static(Tree):
         self.sub_job('frontier-previews', 'poison-bites cargo check --locked -p frontier-abi --features creation-experimental', 'true'); self.named('no longer proves that the poison stops a creation-experimental build')
         self.sub_job('frontier-previews', '--features creation-experimental --test creation_parity', '--test creation_parity'); self.named('no longer runs the creation-experimental parity test')
 
+    def test_the_page_preview_stays_out_of_the_shipped_modules(self):
+        # item11b-slice4: frontier-wasm's one feature = exactly permutation-rules/declarative-effects, never by default
+        self.sub(WASM_TOML, 'default = []', 'default = ["ext-preview"]'); self.named('frontier-wasm/Cargo.toml: feature `default` turns ext-preview on')
+        self.sub(WASM_TOML, 's1 = ["cq"]', 's1 = ["cq", "ext-preview"]'); self.named('feature `s1` turns ext-preview on')
+        self.sub(WASM_TOML, 's1 = ["cq"]', 's1 = ["cq", "permutation-rules/declarative-effects"]'); self.named('feature `s1` turns declarative-effects on')
+        self.sub(WASM_TOML, 'ext-preview = ["permutation-rules/declarative-effects"]', 'ext-preview = ["permutation-rules/declarative-effects", "cq"]')
+        self.named('ext-preview may only be frontier-wasm')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[features]\next-preview = ["permutation-rules/declarative-effects"]\n'); self.named('x/Cargo.toml: [features] ext-preview may only be')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nfrontier-wasm = { path = "../frontier-wasm", features = ["ext-preview"] }\n'); self.named('x/Cargo.toml: [dependencies] frontier-wasm turns ext-preview on')
+        # the gate: once, last, directly on the module, and no preview name in the shipped export list
+        self.sub(WASM_LIB, '#[cfg(feature = "ext-preview")]\n', ''); self.named('`pub mod preview;` must stand once, last')
+        self.sub(WASM_LIB, '#[cfg(feature = "ext-preview")]', '#[cfg(any(feature = "ext-preview", feature = "s1"))]'); self.named('`pub mod preview;` must stand once, last')
+        self.write(WASM_LIB, self.read(WASM_LIB) + '\npub const X: u8 = 1;\n'); self.named('`pub mod preview;` must stand once, last')
+        self.sub(WASM_LIB, '    accrual_at,\n', '    accrual_at,\n    preview_x,\n'); self.named('no shipped export may be a preview one')
+        # no script, page or workflow job outside frontier-previews names it
+        self.sub('scripts/build-wasm.sh', 'FEATURE_ARGS=(--lib)', 'FEATURE_ARGS=(--lib --features ext-preview)'); self.named('scripts/build-wasm.sh: names the ⑪(b) page preview')
+        self.sub('permutation-server/web/frontier/app.mjs', '\n', "\nconst d = wasm.ext_describe;\n"); self.named('app.mjs: names the ⑪(b) page preview')
+        self.write('permutation-gateway/demo/x.mjs', "copy('frontier-preview.wasm')\n"); self.named('demo/x.mjs: names the ⑪(b) page preview')
+        self.sub_job('frontier-wasm', 'cargo fmt -- --check', 'cargo fmt -- --check\n          cargo clippy --features ext-preview'); self.named('job frontier-wasm names ext-preview')
+        self.sub_job('frontier-wasm-reference', 'scripts/build-wasm.sh --check --reference', 'scripts/build-wasm-preview.sh --out x'); self.named('job frontier-wasm-reference names build-wasm-preview')
+        # and frontier-previews keeps its parity step and its positive control
+        self.sub_job('frontier-previews', 'poison-bites cargo +1.95.0 check', 'true cargo +1.95.0 check'); self.named('no longer proves that the poison stops a ext-preview build')
+        self.sub_job('frontier-previews', 'node frontier-wasm/tests/ext-preview-wasm.mjs', 'true'); self.named('parity step `tests/ext-preview-wasm.mjs`')
+        self.sub_job('frontier-previews', '--features ext-preview --test ext_preview)', '--test ext_preview)'); self.named('parity step `--features ext-preview --test ext_preview)`')
+
     def test_the_herald_creation_feature_stays_test_only(self):
         # item6-slice3: herald `creation-records` is the one bridge to creation-experimental, with exactly that list
         bridge = 'creation-records = ["frontier-abi/creation-experimental"]'
@@ -258,6 +285,7 @@ class Poison(Tree):
         self.assertEqual(code, 0, out)
         self.assertTrue(self.read(EFFECTS).startswith('compile_error!("WYLLS-FLAG-OFF-POISON'))
         self.assertTrue(self.read(CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
+        self.assertEqual(self.read(PREVIEW), 'compile_error!("WYLLS-FLAG-OFF-POISON: ext-preview is merged OFF");\n')
         self.assertTrue(self.read(HERALD_CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertTrue(self.read(VERIFY_RULES).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertIn('#![cfg(feature = "creation-rules")]', self.read(VERIFY_TEST))  # (cfg'd out, not poisoned)
