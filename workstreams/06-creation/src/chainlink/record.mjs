@@ -117,6 +117,13 @@ export function versionTriple(text) {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
+/** A version part read back from an account: the encoder's bound (≤ 999999), else corrupt. */
+function readPart(view, off) {
+  const n = view.getUint32(off, true);
+  if (n > 999999) throw new RecordError("RECORD_CORRUPT", { detail: "version part over 999999" });
+  return n;
+}
+
 function magic(view, text) {
   for (let i = 0; i < 8; i++) view.setUint8(i, text.charCodeAt(i));
 }
@@ -193,7 +200,7 @@ export function decodeEntry(bytes) {
     statusSeq: v.getUint32(ENTRY.STATUS_SEQ, true),
     author: toHex(bytes.subarray(ENTRY.AUTHOR, ENTRY.AUTHOR + 32)),
     versionCount: v.getUint32(ENTRY.VERSION_COUNT, true),
-    newest: `${v.getUint32(ENTRY.NEWEST_MAJOR, true)}.${v.getUint32(ENTRY.NEWEST_MINOR, true)}.${v.getUint32(ENTRY.NEWEST_PATCH, true)}`,
+    newest: `${readPart(v, ENTRY.NEWEST_MAJOR)}.${readPart(v, ENTRY.NEWEST_MINOR)}.${readPart(v, ENTRY.NEWEST_PATCH)}`,
     newestHash: toHex(bytes.subarray(ENTRY.NEWEST_HASH, ENTRY.NEWEST_HASH + 32)),
     createdSlot: safe(v.getBigUint64(ENTRY.CREATED_SLOT, true), "createdSlot"),
     statusSlot: safe(v.getBigUint64(ENTRY.STATUS_SLOT, true), "statusSlot"),
@@ -237,7 +244,7 @@ export function decodeVersion(bytes) {
     kind: "version",
     seasonId: safe(v.getBigUint64(VERSION.SEASON_ID, true), "seasonId"),
     name: readName(bytes, VERSION.NAME_LEN, VERSION.NAME),
-    version: `${v.getUint32(VERSION.MAJOR, true)}.${v.getUint32(VERSION.MINOR, true)}.${v.getUint32(VERSION.PATCH, true)}`,
+    version: `${readPart(v, VERSION.MAJOR)}.${readPart(v, VERSION.MINOR)}.${readPart(v, VERSION.PATCH)}`,
     author: toHex(bytes.subarray(VERSION.AUTHOR, VERSION.AUTHOR + 32)),
     hash: toHex(bytes.subarray(VERSION.CONTENT_HASH, VERSION.CONTENT_HASH + 32)),
     derivedFromHash: flags & 1 ? toHex(derived) : null,

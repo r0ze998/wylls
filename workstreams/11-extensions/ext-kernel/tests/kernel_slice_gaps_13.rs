@@ -603,7 +603,15 @@ fn same_history() -> (Evidence, Archive) {
             (receipt.holding_delta, receipt.escrow_delta),
             (o.holding_delta, o.escrow_delta)
         );
-        steps.push(k::Step::of(entry, args, at, seq as u64, &o, &kid));
+        steps.push(k::Step::of(
+            k::head(&steps),
+            entry,
+            args,
+            at,
+            seq as u64,
+            &o,
+            &kid,
+        ));
         (st, h) = (o.instance, o.holding);
     }
     assert_eq!(
@@ -841,6 +849,7 @@ fn every_field_of_every_step_is_bound() {
         }
         for b in 0..32 {
             try_one(&|s| s.post_state[b] ^= 0x80);
+            try_one(&|s| s.prev[b] ^= 0x80);
         }
         try_one(&|s| s.seq += 1);
         try_one(&|s| s.seq = s.seq.wrapping_sub(1));
@@ -895,16 +904,19 @@ fn a_shifted_time_fails_the_prototypes_verifier_and_the_kernels_last_step() {
     );
 }
 
-/// REAL GAP, not fixed here (Q-TG13-4, reports/test-gaps-13.md): the
-/// kernel's `Step` has no link to the step before and `state_hash` leaves
-/// the time out, so `replay` gives PASS where the prototype FAILs.
-/// Run with `--ignored`; make it a plain test once it passes.
+/// Q-TG13-4 = A (was ignored in test-gaps-13): `state_hash` leaves the time
+/// out, so the step after names the changed one through `prev`, as the
+/// prototype's next receipt does.
 #[test]
-#[ignore = "Q-TG13-4: replay PASSes a step whose recorded time was changed"]
 fn a_shifted_time_fails_the_kernels_replay_in_every_step() {
-    for i in 0..3 {
-        assert_eq!(kclass(&shifted(i).1), "FAIL", "step {i}");
+    for i in 0..2 {
+        assert_eq!(
+            shifted(i).1,
+            k::Verdict::Fail(i + 1, k::FailCode::StepMismatch),
+            "step {i}"
+        );
     }
+    assert_eq!(kclass(&shifted(2).1), "FAIL");
 }
 
 /// A step's `post_state` is the state's own hash, and the hash tells apart
@@ -930,7 +942,7 @@ fn the_post_state_binds_every_part_of_the_state() {
     let mut seen = std::collections::BTreeSet::new();
     for st in &states {
         let o = k::run(&body, 0, &[5], T0, st, &stocked(10)).unwrap();
-        let step = k::Step::of(0, &[5], T0, st.seq, &o, &id);
+        let step = k::Step::of(k::NO_STEP, 0, &[5], T0, st.seq, &o, &id);
         assert_eq!(step.post_state, o.instance.state_hash(&id));
         assert!(seen.insert(step.post_state), "two states, one hash");
         assert!(

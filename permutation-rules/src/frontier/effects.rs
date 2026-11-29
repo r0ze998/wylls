@@ -46,6 +46,9 @@ pub const MAX_ARGS: usize = 4;
 pub const MAX_OPS: usize = 32;
 const BODY_DOMAIN: &[u8] = b"WYLLS-EFFECTS-BODY\0";
 const STATE_DOMAIN: &[u8] = b"WYLLS-EFFECTS-STATE\0";
+const STEP_DOMAIN: &[u8] = b"WYLLS-EFFECTS-STEP\0";
+/// The `prev` of an instance's first step.
+pub const NO_STEP: Digest32 = [0; 32];
 
 pub const OP_REQUIRE: u8 = 0x01;
 pub const OP_SET: u8 = 0x02;
@@ -585,9 +588,13 @@ pub fn run(
     })
 }
 
-/// One archived call and what the core said it did.
+/// One archived call and what the core said it did. `prev` is the hash of
+/// the step before (`NO_STEP` first), as ext-kernel's receipts carry
+/// `prev_receipt`: a step's time is in no state, so without the link a
+/// changed time of any step but the last would replay to PASS (Q-TG13-4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
+    pub prev: Digest32,
     pub entry: u8,
     pub args: Vec<i64>,
     pub now_ts: i64,
@@ -598,8 +605,17 @@ pub struct Step {
 }
 
 impl Step {
-    pub fn of(entry: u8, args: &[i64], now_ts: i64, seq: u64, o: &Outcome, id: &BodyId) -> Step {
+    pub fn of(
+        prev: Digest32,
+        entry: u8,
+        args: &[i64],
+        now_ts: i64,
+        seq: u64,
+        o: &Outcome,
+        id: &BodyId,
+    ) -> Step {
         Step {
+            prev,
             entry,
             args: args.to_vec(),
             now_ts,
@@ -609,6 +625,29 @@ impl Step {
             post_state: o.instance.state_hash(id),
         }
     }
+
+    /// What the next step's `prev` names: every field of this one.
+    pub fn hash(&self) -> Digest32 {
+        let mut b = Vec::with_capacity(32 + 1 + 1 + 8 * (self.args.len() + 2 + 2 * RESOURCES) + 32);
+        b.extend_from_slice(&self.prev);
+        b.push(self.entry);
+        b.push(self.args.len() as u8);
+        for a in &self.args {
+            b.extend_from_slice(&a.to_le_bytes());
+        }
+        b.extend_from_slice(&self.now_ts.to_le_bytes());
+        b.extend_from_slice(&self.seq.to_le_bytes());
+        for d in self.holding_delta.iter().chain(&self.escrow_delta) {
+            b.extend_from_slice(&d.to_le_bytes());
+        }
+        b.extend_from_slice(&self.post_state);
+        sha256(&[STEP_DOMAIN, &b])
+    }
+}
+
+/// The `prev` of the step after `steps`.
+pub fn head(steps: &[Step]) -> Digest32 {
+    steps.last().map_or(NO_STEP, Step::hash)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -663,6 +702,7 @@ pub fn replay(
         Err(_) => return Verdict::Fail(0, FailCode::RulesRefuse),
     };
     let (mut inst, mut holding) = (start.0.clone(), start.1.clone());
+    let mut prev = NO_STEP;
     for (i, s) in steps.iter().enumerate() {
         if s.seq != inst.seq {
             return Verdict::Fail(i, FailCode::SeqReplay);
@@ -671,9 +711,10 @@ pub fn replay(
             Ok(o) => o,
             Err(_) => return Verdict::Fail(i, FailCode::RulesRefuse),
         };
-        if Step::of(s.entry, &s.args, s.now_ts, s.seq, &o, expected_id) != *s {
+        if Step::of(prev, s.entry, &s.args, s.now_ts, s.seq, &o, expected_id) != *s {
             return Verdict::Fail(i, FailCode::StepMismatch);
         }
+        prev = s.hash();
         inst = o.instance;
         holding = o.holding;
     }
@@ -798,10 +839,8 @@ mod tests {
         assert_eq!(o2.instance.escrow, [0; RESOURCES]);
         assert_eq!(wood(&o2.holding, t2), start_wood);
 
-        let steps = vec![
-            Step::of(0, &a1, t1, 0, &o1, &id),
-            Step::of(1, &[], t2, 1, &o2, &id),
-        ];
+        let s1 = Step::of(NO_STEP, 0, &a1, t1, 0, &o1, &id);
+        let steps = vec![s1.clone(), Step::of(s1.hash(), 1, &[], t2, 1, &o2, &id)];
         let finals = Some((&o2.instance, &o2.holding));
         assert_eq!(
             replay(Some(&bytes), &id, (&i0, &h0), &steps, finals),
@@ -981,7 +1020,7 @@ mod tests {
                 let (entry, args) = menu[((n >> (2 * k)) & 3) as usize];
                 let t = T0 + (k as i64 + 1) * 2 * BELL_SECS;
                 if let Ok(o) = run(&body, entry, args, t, &inst, &h) {
-                    steps.push(Step::of(entry, args, t, inst.seq, &o, &id));
+                    steps.push(Step::of(head(&steps), entry, args, t, inst.seq, &o, &id));
                     inst = o.instance;
                     h = o.holding;
                 }
