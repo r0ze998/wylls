@@ -7,7 +7,7 @@
 //   node smoke-trav-place.mjs --pre-join [--dir dist] [--view 320x568,…] [--lang en,ja] [--origin URL --prefix /wylls/]
 //
 // Per context (default: verify-pr332's 8 sizes × EN/JA; touch below 1000 px wide):
-//   F1  (4d5b7ee2c) with the list open, the Travelers button keeps its place: its `placed` class never flips for 3 s
+//   F1  (4d5b7ee2c) with the list open, the Travelers button keeps its place: its `placed` class never flips for 3 s, and placed when pressed it is still placed
 //       (the open panel was "taken map" for the button's own hit test: it blinked every 200 ms on a phone held sideways).
 //   F1/F3 (4d5b7ee2c, 0e10a3fd4) the open panel lies inside the window, never under the top bar or its dial, and its
 //       Close answers a tap at its centre (before: pushed up 8 px under the bar, Close covered — CI smoke-travelers).
@@ -133,7 +133,9 @@ async function run(view, lang, browser) {
     obs.disconnect();
     return { n, placed: was };
   });
-  check(flips.n === 0, `F1 the list open, the Travelers button keeps its place for 3 s (${flips.n} flips; ${flips.placed ? 'placed' : 'hidden'}; reached by ${pillPlaced ? 'a press on it' : 'its click: no free place'})`);
+  // (verify-pr335: and a button that was placed when pressed is still placed — with the open panel taken for map, 4d5b7ee2c
+  //  reverted, it was hidden at once and stayed hidden: no flip after the settle, so the flip count alone passed)
+  check(flips.n === 0 && (!pillPlaced || flips.placed), `F1 the list open, the Travelers button keeps its place for 3 s (${flips.n} flips; ${flips.placed ? 'placed' : 'hidden'}; reached by ${pillPlaced ? 'a press on it' : 'its click: no free place'})`);
   let ps = await page.evaluate(panelState);
   check(!ps.hidden && ps.inView, `F1 the open list lies inside the window (${ps.rect})`);
   check(ps.under.length === 0, `F3 the open list is not under the top bar / dial (top ${ps.rect[1]}${ps.under.length ? `, bar bottom ${ps.under}` : ''})`);
