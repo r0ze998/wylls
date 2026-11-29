@@ -89,6 +89,14 @@ test('CB3 commitments: ≤ 3 open, due within 10 turns, known orders only; kept 
   assert.equal(COMMIT_LIMITS.maxOpen, 3);
 });
 
+test('CB3b (verify-pr341) the due window\'s edges (owner Q-CB-4: within 10 turns): now+10 is taken, now+11 and now are refused', () => {
+  assert.equal(COMMIT_LIMITS.dueTurns, 10);
+  const st = mem();
+  const t = take(st, { commit: [{ order: 'Build', dueTurn: 60 }, { order: 'Train', dueTurn: 61 }, { order: 'Muster', dueTurn: 50 }] }, { bell: 50, orders: LOCAL_ORDERS });
+  assert.deepEqual(t.made.map(m => [m.order, m.dueTurn]), [['Build', 60]]);
+  assert.deepEqual(t.refused.map(r => r.commit), ['Train', 'Muster']);
+});
+
 test('CB4 the runner, all OFF: no goals line, no commit line, no new state fields (the step as before)', async () => {
   const st = mem(); const store = memStore(st); const lines = [];
   const send = async (order, { onSigned }) => { onSigned(fakeSig(1)); return { outcome: 'landed', signature: fakeSig(1) }; };

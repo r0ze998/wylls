@@ -85,3 +85,12 @@ test('GD6 goalsUrlFor: loopback launcher + loopback world proxy only; the eyes r
   const bad = createGoalsEyes({ herald: 'http://localhost:41704', goalsUrl: 'http://example.com/goals-world/41704/goals/state', fetch: async () => assert.fail('never fetched') });
   assert.equal((await bad.look({ wallet: 'W', faction: 3, villages: [], bell: 1 })).on, false);
 });
+
+test('GD7 (verify-pr341) a CAPTURED flag keep seen before (memory) tells its last-known holder only: no hold timer, no hold-ends-soon, no siege — even when the judge\'s timer is about to end', () => {
+  // (1,0) was captured by 2 (drawn for 0) and its hold ends at 108; the resident (nation 3) only remembers it
+  const seen = new Map([['1,0', { ...keep(1, 0, 2, { contender: 4, progress: 3 }), fog: 'memory' }]]);
+  const d = goalsDigest({ answer: answer(), faction: 3, hasVillage: true, seenKeeps: seen, bell: 100 });
+  const f = d.flags.find(x => x.p === 1 && x.q === 0);
+  assert.deepEqual([f.seen, f.holder, f.start, f.contender, f.siege, f.holdTurnsLeft], ['memory', 2, false, null, null, null]);
+  assert.ok(!d.warnings.some(w => w.kind === 'hold-ends-soon' && w.p === 1 && w.q === 0), JSON.stringify(d.warnings));
+});
