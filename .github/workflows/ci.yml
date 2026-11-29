@@ -991,8 +991,9 @@ jobs:
         timeout-minutes: 5
         run: |
           npx playwright-core install --with-deps chromium
-          node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL"
-          node check.mjs --dir dist-pages
+          # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
+          node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
+          node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
           for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
             node smoke.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" $view --pre-join
           done; done; done

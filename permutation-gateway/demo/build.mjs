@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Build the walletless static demo: `node build.mjs [--out dist] [--live-url URL] [--base /wylls/] [--turn 12] [--delay 3]`.
+// Build the walletless static demo: `node build.mjs [--out dist] [--live-url URL] [--base /wylls/] [--site-url https://r0ze998.github.io/wylls/] [--turn 12] [--delay 3]`.
 //
 //   dist/                 a copy of permutation-server/web/ (the real page: HTML, JS modules, CSS, art, i18n, wasm)
 //   dist/index.html       the one URL to share: opens frontier/ (the game page) at once
 //   dist/frontier/demo-world.js   the sample world (screens/liveworld.mjs) + the fetch shim, bundled by esbuild
 //   dist/frontier/app.bundle.mjs  the page itself (app.mjs and its ~350 modules), bundled + split by esbuild (first-load size)
 //   every game page loads demo-world.js, then app.bundle.mjs in place of app.mjs
+//   dist/og-image.png     the link-preview picture (a real screenshot of the demo, og-capture.mjs); with --site-url every
+//                         page carries the Open Graph + X card tags that point at it (link unfurls on X/Discord/Slack)
 //
 // No server, no chain, no wallet, no RPC: the bundle is plain static files and works under any path prefix.
 import { build, transform } from 'esbuild';
@@ -26,10 +28,20 @@ const { values: opt } = parseArgs({ options: {
   // the path the host serves dist/ under (GitHub Pages: /<repo>/). Only 404.html uses it: a host serves 404.html at
   // whatever missing URL was asked for, so its links must be absolute. Every other file stays relative (any prefix).
   base: { type: 'string', default: '' },
+  // the absolute https:// URL dist/ is served at (GitHub Pages: https://<owner>.github.io/<repo>/). Link previews need
+  // absolute URLs (crawlers run no script and resolve nothing): with it every page gets the og:/twitter: tags; without
+  // it there are none. Its path must be --base when both are given.
+  'site-url': { type: 'string', default: '' },
   turn: { type: 'string', default: '12' }, delay: { type: 'string', default: '3' }, 'land-ms': { type: 'string', default: '400' },
 } });
 const OUT = opt.out;
 if (opt.base && !/^\/(?:[\w.-]+\/)*$/.test(opt.base)) throw new Error(`--base must start and end with "/" (got ${opt.base})`);
+const SITE = opt['site-url'];
+if (SITE) {
+  let u = null; try { u = new URL(SITE); } catch {}
+  if (!u || u.protocol !== 'https:' || u.href !== SITE || !SITE.endsWith('/') || u.search || u.hash) throw new Error(`--site-url must be an https:// URL ending with "/" (got ${SITE})`);
+  if (opt.base && u.pathname !== opt.base) throw new Error(`--site-url path ${u.pathname} is not --base ${opt.base}`);
+}
 // (worldId: the save's world version, src/save.mjs — filled in below with a hash of the built world bundle, so a save
 //  is replayed only by the world build that wrote it)
 const WORLD_ID_SLOT = 'demo-world-id-to-be-filled';
@@ -172,6 +184,41 @@ if (opt.base) await writeFile(join(OUT, '404.html'), `<!doctype html>
 </body>
 </html>
 `);
+// ------------------------------------------------------------------ the link preview (Open Graph + X card)
+// og-image.png: a real 1200×630 screenshot of this demo (og-capture.mjs). Its URL carries a hash of the picture
+// (?v=…), so a new picture is fetched again by sites that keep a link's preview by image URL.
+const OG_IMAGE = 'og-image.png';
+const ogPng = await readFile(join(HERE, OG_IMAGE));
+await writeFile(join(OUT, OG_IMAGE), ogPng);
+const OG = Object.freeze({
+  title: 'Wylls — a world of six nations, playable in your browser',
+  description: 'Pick one of six nations, grow your villages and take rival flag castles. A free demo that plays in your browser: no wallet, no sign-up.',
+  imageAlt: 'The Wylls map: hex land with villages, a nation\'s flag and its hero',
+  site: '@wyllsOS',
+});
+let ogPages = 0;
+if (SITE) {
+  const esc = t => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const image = `${SITE}${OG_IMAGE}?v=${createHash('sha256').update(ogPng).digest('hex').slice(0, 8)}`;
+  const tags = [
+    ['name', 'description', OG.description],
+    ['property', 'og:type', 'website'], ['property', 'og:site_name', 'Wylls'], ['property', 'og:locale', 'en_US'],
+    ['property', 'og:url', SITE], ['property', 'og:title', OG.title], ['property', 'og:description', OG.description],
+    ['property', 'og:image', image], ['property', 'og:image:type', 'image/png'],
+    ['property', 'og:image:width', '1200'], ['property', 'og:image:height', '630'], ['property', 'og:image:alt', OG.imageAlt],
+    ['name', 'twitter:card', 'summary_large_image'], ['name', 'twitter:site', OG.site],
+    ['name', 'twitter:title', OG.title], ['name', 'twitter:description', OG.description],
+    ['name', 'twitter:image', image], ['name', 'twitter:image:alt', OG.imageAlt],
+  ].map(([k, n, v]) => `<meta ${k}="${n}" content="${esc(v)}">`).join('\n') + '\n';
+  // every HTML file a link can land on: the shared URL, the 404 page and each page under frontier/
+  const html = ['index.html', ...(opt.base ? ['404.html'] : []), ...(await readdir(join(OUT, 'frontier'))).filter(f => f.endsWith('.html')).map(f => `frontier/${f}`)];
+  for (const f of html) {
+    const p = join(OUT, f);
+    let s = (await readFile(p, 'utf8')).replace(/<meta name="description" content="[^"]*">\n?/, '');
+    if (s.split('</head>').length !== 2) throw new Error(`walletless demo: ${f} has no single </head> for the link-preview tags`);
+    await writeFile(p, s.replace('</head>', `${tags}</head>`)); ogPages++;
+  }
+}
 // (static hosts that run Jekyll would drop files and folders whose names start with "_")
 await writeFile(join(OUT, '.nojekyll'), '');
 // (DEMO_META=<file>: write both esbuild metafiles there, for size analysis)
@@ -185,5 +232,6 @@ const pageOut = Object.values(pageRes.metafile.outputs).reduce((n, o) => n + o.b
 console.log(`walletless demo → ${relative(process.cwd(), OUT) || '.'}: ${files} files, ${(bytes / 1048576).toFixed(1)} MiB (world bundle ${(world / 1024).toFixed(0)} KiB), ${Date.now() - t0} ms`);
 console.log(`  page bundle: ${pageIn} modules → ${Object.keys(pageRes.metafile.outputs).length} files, ${(pageOut / 1024).toFixed(0)} KiB; css ${(cssIn / 1024).toFixed(0)} → ${(cssOut / 1024).toFixed(0)} KiB`);
 console.log(`  base ${opt.base ? `${opt.base} (404.html sends missing paths there)` : '(none: no 404.html; pass --base /wylls/ for GitHub Pages)'}`);
+console.log(`  link preview ${SITE ? `${SITE} (og:/twitter: tags in ${ogPages} pages, ${OG_IMAGE} ${(ogPng.length / 1024).toFixed(0)} KiB)` : '(none: pass --site-url https://… for og:/twitter: tags)'}`);
 console.log(`  world id ${WORLD_ID} (a save from another world build starts fresh)`);
 console.log(`  turn ${DEMO.turnSecs} s, first toll after ${DEMO.delaySecs} s, live world link ${DEMO.liveUrl || '(none: pass --live-url https://… to show one)'}`);
