@@ -39,19 +39,31 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - "Goal: the flag castles";
   - "Your captured castles: k / 3";
   - each castle: who holds it and its "n/20 turns" timer, or "held long ✓";
-  - your own castle: "your nation’s (does not count)";
+  - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
+    (counts for (nation))" with that rival's timer: it counts toward the rival's win;
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough;
   - "Next AI attack wave in N turns (about N troops a host)".
 
-  While you are choosing where a host marches (Hosts → march a host), each castle of another nation that you do not
-  hold has **"March here"**.
+  While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
+  castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
+  sheet's "Nearby destinations" lists the flag castles by name ("Dunmar's castle"): above the barbarian camps from the
+  guide's "Take a flag castle" step on, below them before it.
+- **Warnings.** A notice over the map and a flash of the goal card tell you when a rival nation holds 2 of the 3
+  castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
+  turns unless you take one back"), when a castle you hold is attacked ("Your flag castle is under attack: …") and
+  when you lose one ("You lost Dunmar's castle to Cinder …"; your own nation's castle: "… It now counts for Cinder").
+  Warnings of the same moment come as one notice, the most urgent first; on a phone (one notice at a time) a warning
+  comes before the turn's own card.
+  A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
+  pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
+  province keeps the plain line (it did not go home).
 - **On a phone.**
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest).
-  - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle of another nation
-    that you do not hold; one press opens the march order with that castle as its destination. Pressing a tile on the
+  - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle that you do not
+    hold (your own nation's castle too, while a rival holds it); one press opens the march order with that castle as its destination. Pressing a tile on the
     map still works.
 - **The end.** A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
@@ -78,7 +90,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
   The card then says "The AI waves now come every 5 turns and grow faster each time." The goal itself does not change.
   Because of this every game ends, and a game that is still open at about turn 128 now usually ends with the AI winning
-  (reports/verify-pr325.md; owner question Q-V325-1 is open, so this may change).
+  (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 
 ## 3. The guide
 
@@ -164,7 +176,8 @@ march: "Travelers cannot be attacked and never block a march."
   - Buying always costs more food than selling brings.
   - The buttons read "Buy 10 ore for N food" and "Sell 10 ore for N food".
 
-  The amounts are small next to a host's cost: Q-LP32-2 asks whether they should matter more, and is open.
+  The amounts are small next to a host's cost, and stay so in this version (owner r0ze 2026-11-29, Q-LP32-2:
+  flavour). The panel says it: "Small trades: a little ore or food when you are short. They will not grow an army."
 - **Talk.** Each traveler has three short lines about the demo's rules, in turn.
 
 ## 7. Saving, Start over, Play again (#308)
@@ -209,14 +222,15 @@ Nothing is saved or replayed then.
 - **No "Records" view.** The map's "Records" button is hidden. The sample world does have a last turn for orders, as
   every test world does, but the page does not show it while it is ahead (turn 1,008; the demo opens at turn 42, so about 965 turns, 3 h 13 min of play, are left: a game normally ends with
   the result screen long before).
-- **Not decided yet** (open owner questions, so these may change):
-  - Q-LP32-1: whether camps should matter more for the goal;
-  - Q-LP32-2: the traders' trade size;
-  - Q-LP32-3: what you are told when a rival nears 3 castles, or when your castle is attacked or lost. Today (#327) a
-    clash of a host of yours where it stands, such as on a castle you hold, gives a toast and a notice and is listed
-    under "Your clash reports". The notice tells the clash and, when the page knows them, your losses; it does not
-    say that the castle was lost. Nothing tells you that a rival nears 3 castles: only the goal card's rival line changes;
-  - Q-V325-1/2: whether a comeback should still be possible after turn 128, and the win rate of careful players.
+- **Decided by r0ze** (2026-11-29 15:03, "all as recommended"):
+  - Q-LP32-2: the traders' trades stay small (flavour) in this version;
+  - Q-LP32-3 and Q-FL33-2: the warnings above (a notice and the goal card's flash), and "the rest went home";
+  - Q-LP33-1 and Q-LP33-2: "March here" on every castle, the own castle a rival holds said to count for it, and the
+    castles in the order sheet's list (above the camps from the castle step on);
+  - Q-V325-1 (a) and Q-V325-2: the late escalation stays as it is;
+  - Q-LP33-3 (the guide's train and form numbers beat the nearest camp) is #347. Q-LP32-1 (a) (stronger castle guards,
+    so that a camp comes first) was tuned by playtest there and no guard kept the game's length and win rates: the
+    guards stay 110 until r0ze answers Q-DDB-1.
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.

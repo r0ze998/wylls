@@ -188,7 +188,7 @@ export function phoneMarch(doc = globalThis.document) {
     strip.innerHTML = `<p>${esc(t.pick)}</p><button type="button" data-dpl="chart">${esc(t.chart)}</button><button type="button" class="primary" data-dpl="back">${esc(t.back)}</button>`;
     st.frontier().appendChild(strip);
   } else if (!pick && strip) strip.remove();
-  // (b) the rival flag castles, each with "March here", inside the March card
+  // (b) the flag castles the player does not hold (the own one too while a rival holds it), each with "March here", inside the March card
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
     const html = castlesHtml(st.castles, host);
@@ -215,7 +215,8 @@ async function loadCastles(st) {
   try {
     const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.();
     if (!g || g.player === null || g.player === undefined) { st.castles = []; return; }
-    st.castles = g.castles.filter(c => c.nation !== g.player && c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
+    // (demo-design-batch, Q-LP33-1: the own nation's castle too while a rival holds it — it counts for that rival)
+    st.castles = g.castles.filter(c => c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
   } catch { /* the world is reloading: the next look */ }
 }
 function castlesHtml(castles, host) {

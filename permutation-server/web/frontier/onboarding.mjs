@@ -54,6 +54,27 @@ export function holdsRivalCastle(FS, castles = demoCastles(FS)) {
   const holderOf = c => ('holder' in c ? c.holder : FS.provinces?.get?.(`${c.p},${c.q}`)?.sampleTerritory?.owners?.[c.tile]);
   return castles.some(c => c.nation !== me && holderOf(c) === me);
 }
+/**
+ * (demo-design-batch, owner r0ze 2026-11-29 15:03 Q-LP33-2 "castles first") The flag castles the march card offers under
+ * 「近くの行き先」: every castle the viewer's nation does not hold (a rival's, nobody's, and the viewer's own nation's
+ * while a rival holds it — it counts for that rival, Q-LP33-1), as `{kind: 'castle', p, q, tile, nation, holder}` in the
+ * record's order. [] outside the demo's goal world or before a nation is chosen. Pure.
+ */
+export function castleDestinations(FS, castles = demoCastles(FS)) {
+  const me = FS?.citizen?.faction;
+  if (!castles || !Number.isInteger(me)) return [];
+  return castles.filter(c => c.holder !== me).map(c => ({ kind: 'castle', p: c.p, q: c.q, tile: c.tile, nation: c.nation, holder: c.holder ?? null }));
+}
+/**
+ * Whether the castles stand ABOVE the camps in that list: from the guide's castle step on (the step itself, the guide done
+ * or put away). Before it — the first march, the camp — they come after the camps (Q-LP32-1 (a): a camp first).
+ */
+export function castlesFirst(FS) {
+  if (!demoCastles(FS)) return false;
+  let st;
+  try { st = onboardingState(factsOf(FS), FS.ui?.dismissed ?? [], FS.clock ?? null); } catch { return true; }
+  return !!st.dismissed || st.current === 'castle' || st.current === 'done';
+}
 /** Local flags (in ps-fui `dismissed`). */
 export const FLAG = Object.freeze({
   dismissed: 'onboarding',

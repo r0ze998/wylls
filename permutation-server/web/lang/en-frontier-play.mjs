@@ -1290,6 +1290,9 @@ export default {
   '州 {0},{1} の砦の守備兵を、あなたの軍勢が破りました。軍勢は砦のマスを押さえています（ターン {2}）': 'Your host beat the last defenders of the keep of Province {0},{1} and now holds the keep\'s tile (turn {2})',
   '州 {0},{1} の砦の守備兵と、あなたの軍勢が戦いました。守備兵は残り {2}（ターン {3}）': 'Your host fought the defenders of the keep of Province {0},{1}: {2} of them are left (turn {3})',
   '{0}で、あなたの軍勢が戦いました（ターン {1}・{2} 兵を失いました）': 'At {0} your host fought (turn {1}; {2} troops lost)',
+  // (demo-design-batch: Q-FL33-2, a host pushed out of its tile; Q-LP33-2, the demo's flag castle by name)
+  '{0}で、あなたの軍勢が戦いました（ターン {1}・{2} 兵を失いました）。軍勢はマスから押し出され、残りの {3} 兵は村へ戻りました': 'At {0} your host fought (turn {1}; {2} troops lost). It was pushed off the tile, and the other {3} went home',
+  '{0}の城': "{0}'s castle",
   '砦の守備兵を破りました。{0}の軍勢が砦のマスを押さえています': 'The keep\'s defenders are beaten. {0}\'s host now holds the keep\'s tile',
   // ---- the prize pool (test USDC on the local test chain; screens/prize.mjs, fprize.mjs)
   '参加費と賞金プール（テストUSDC）': 'Entry fee and prize pool (test USDC)',

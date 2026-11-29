@@ -97,6 +97,7 @@ import { placeData, raidProvinces, cargoBytes, RAID_CHOICE } from './fplay.mjs';
 import { cachedReach, reachKey, reachableKeeps, provinceInReach } from './fkeepreach.mjs';
 import { campInBounds } from './hud/firstbattle.mjs';
 import { nearestFirst } from './hud/firstbattle.mjs';
+import { castleDestinations, castlesFirst } from './onboarding.mjs';
 // the local test world's fog of war (map/fog.mjs): the keep lists and the incoming warnings show only what was seen
 import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
 // (fix-lp29-fog-fort, Q-LP29-1 (b): the TEST-ONLY capture demo's prepared fort, once its launcher named it: the lists ask again)
@@ -5197,7 +5198,13 @@ export const ACTIONS = {
       tip: String(tips[0].lamports), quick: quickDestinations({ p: r.p, q: r.q, tile: r.tile }), dest: null, route: null, arriveBell: arrivalWindow(FS.season, nowBell()).min };
     // (fix-loop33, loop-play33 BREAK-6: nearest first by the road, the unreachable last; it was the provinces' own order)
     { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
-      c.quick = nearestFirst(from, c.quick, FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null); }
+      const routeOf = FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null;
+      c.quick = nearestFirst(from, c.quick, routeOf);
+      // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
+      //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
+      //  1,100 camp while the step said "take a flag castle")
+      const castles = castleDestinations(FS).filter(d => campInBounds(from, d));
+      if (castles.length) { const cs = nearestFirst(from, castles, routeOf); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; } }
     // from the map (the inspector) the march is composed on the map; from the Hosts tab, on the Marches tab
     if (d.stay !== 'map') FS.tab = 'marches';
     invalidate('panel', 'tabs', 'map');
