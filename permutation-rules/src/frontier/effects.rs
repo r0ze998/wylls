@@ -28,9 +28,15 @@
 //! archived run list, PASS / FAIL / UNVERIFIABLE, never PASS on anything it
 //! does not know.
 //!
+//! Slice 2 (plan §6.2): this is the ONE interpreter. The ext-kernel
+//! prototype's `exec::run_entry` wraps [`run`]; and an [`Instance`] carries
+//! the step chain's `head` (owner Q-FTG13-1 = A), which [`run`] writes and
+//! [`replay`] checks in the final state.
+//!
 //! No program, account layout, instruction tag, record kind, version or
-//! hash input of any default build changes: nothing outside this file reads
-//! it, and the module exists only with the feature.
+//! hash input of any default build changes: nothing in a default build
+//! reads it (only the host prototype under workstreams/11-extensions turns
+//! the feature on), and the module exists only with the feature.
 
 use alloc::vec::Vec;
 

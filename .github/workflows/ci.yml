@@ -494,8 +494,8 @@ jobs:
           cargo test --locked -p permutation-rules --features capacity-preview
           # territory preview (owner Q-2): the kernel and its committed vectors (the page/AI copy checks the same file)
           cargo test --locked -p permutation-rules --features territory-preview territory
-          # ⑪(b) declarative effects, first local slice (Lock/Release + replay); its parity with the ext-kernel
-          # prototype runs in workstreams/11-extensions/ext-kernel (tests/kernel_slice.rs)
+          # ⑪(b) declarative effects, slices 1-2 (Lock/Release + replay + the step-chain head); ext-kernel's interpreter
+          # wraps it, and all of ext-kernel's tests run in workstreams/11-extensions/ext-kernel (workstream-crates job)
           cargo test --locked -p permutation-rules --features declarative-effects effects
           # (test-gaps-13: the ruleset hash goldens are the same with the flag on)
           cargo test --locked -p permutation-rules --features declarative-effects --test frontier_shared ruleset_hash
@@ -926,8 +926,10 @@ jobs:
             echo "== $d"
             (cd "$d" && cargo fmt -- --check && cargo clippy --locked --all-targets -- -D warnings)
           done
-          echo "== workstreams/11-extensions/ext-kernel: ⑪(b) kernel slice parity (permutation-rules declarative-effects)"
-          (cd workstreams/11-extensions/ext-kernel && cargo test --locked --test kernel_slice --test kernel_slice_random --test kernel_slice_gaps_13)
+          # ⑪(b) slice 2: exec::run_entry wraps permutation-rules' frontier::effects::run (feature declarative-effects), so
+          # every ext-kernel test runs the kernel's interpreter; the parity tests compare it with the old one (tests/oracle).
+          echo "== workstreams/11-extensions/ext-kernel: every test (one interpreter = permutation-rules declarative-effects)"
+          (cd workstreams/11-extensions/ext-kernel && cargo test --locked)
           echo "== workstreams/10-custody/adapter-09/with-bridge10 (format only)"
           (cd workstreams/10-custody/adapter-09/with-bridge10 && cargo fmt -- --check)
 
