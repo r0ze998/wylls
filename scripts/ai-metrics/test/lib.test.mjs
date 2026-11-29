@@ -107,6 +107,21 @@ test('totals recompute the rates from the sums', () => {
   assert.equal(t.domains.win.blindPct, 95, '19 of 20 turns: window 0 covers only the look\'s own turn');
 });
 
+// Q-TG15-1 (fix-ai-metrics-total): total() sums each log's exact blind-turn count. It used to rebuild it from the
+// per-log percent already rounded to 0.1, which drifts for logs over ~1,000 turns: 16 + 12 blind turns in two
+// 10,000-turn logs = 28/20,000 = 0.14 % (shown 0.1 %), not 0.2 %.
+test('TOTAL blind % sums exact blind turns, not rounded per-log percents', () => {
+  const log = (span, blind) => ({ monitoring: monitoring(tag(Array.from({ length: span }, (_, t) => ({ step: t < blind ? 'quiet' : 'decide', bell: t }))), { window: 0 }),
+    followThrough: followThrough([], {}) });
+  const a = log(10000, 16), b = log(10000, 12);
+  assert.deepEqual([a.monitoring.domains.own.blindTurns, b.monitoring.domains.own.blindTurns], [16, 12]);
+  assert.deepEqual([a.monitoring.domains.own.blindPct, b.monitoring.domains.own.blindPct], [0.2, 0.1]);
+  const t = total([a, b]);
+  assert.equal(t.domains.own.blindPct, 0.1, '28 of 20,000 turns = 0.14 %');
+  assert.equal(t.domains.own.blindTurns, undefined, 'the total keeps its old shape');
+  assert.equal(t.domains.own.maxGap, 16, 'the longest gap of either log');
+});
+
 test('the command: files and directories, symbolic links not followed, bad options refused', () => {
   const d = mkdtempSync(path.join(tmpdir(), 'ai-metrics-'));
   mkdirSync(path.join(d, 'r1'));
