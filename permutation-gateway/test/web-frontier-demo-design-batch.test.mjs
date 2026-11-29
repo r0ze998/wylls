@@ -19,7 +19,7 @@ import { battleScene } from '../../permutation-server/web/frontier/people/battle
 import { ownClashText } from '../../permutation-server/web/frontier/map/ownclash.mjs';
 import { tileWhat, tileName } from '../../permutation-server/web/frontier/hud/place.mjs';
 import { castleDestinations, castlesFirst, demoCastles } from '../../permutation-server/web/frontier/onboarding.mjs';
-import { cardModel, castleRows, goalAlerts, alertNotice, castleClashTiles, TEXT } from '../demo/src/goalhud.mjs';
+import { cardModel, castleRows, goalAlerts, alertNotice, alertsNotice, castleClashTiles, TEXT } from '../demo/src/goalhud.mjs';
 import EN from '../../permutation-server/web/lang/en-frontier-play.mjs';
 
 afterEach(() => setLang('ja'));
@@ -92,6 +92,15 @@ test('Q-LP32-3 warnings: a rival at 2/3 and 3/3, a castle lost, the own castle t
   assert.match(alertNotice(full).words.en, /Cinder holds 3 of 3 flag castles and wins in \d+ turns/);
   assert.match(alertNotice(w.find(x => x.kind === 'lostOwn')).words.en, /your nation's castle .*counts for Cinder/);
   assert.match(alertNotice(goalAlerts(a, b)[0]).words.ja, /警告：シンダーが.*3つのうち2つ/);
+  // (verify-pr346) a phone shows one notice: a warning leads (before the turn's card), and the warnings of one look are
+  // one notice, the most urgent first — the own nation's castle taken was hidden under a rival's 2/3 of the same turn
+  assert.equal(alertNotice(full).lead, true);
+  const two = [goalAlerts(a, b)[0], w.find(x => x.kind === 'lostOwn')];
+  const one = alertsNotice(two);
+  assert.equal(one.lead, true); assert.equal(one.kind, 'goal'); assert.ok(one.id.startsWith('dg:lost:'), one.id); assert.equal(one.demoGoal.split('+')[0], 'lostOwn');
+  assert.match(one.words.en, /your nation's castle .*counts for Cinder.* Warning: Cinder now holds 2/);
+  assert.match(one.words.ja, /自分の国の城.*警告：シンダーが/);
+  assert.deepEqual(alertsNotice([two[0]]), alertNotice(two[0]));
 });
 
 // the demo's world, an idle player of Cinder (2): the leader takes castles; every turn's record goes through goalAlerts
@@ -191,7 +200,7 @@ test('Q-LP33-2 castles in the march card: the castles not held, the own one a ri
 
 test('Q-LP32-3 the card flashes and the warnings go to the page\'s feed (source pins: goalhud.mjs, page-app.mjs)', () => {
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /FS\.feed = pushFeed\(FS\.feed \?\? \[\], fresh\.map\(alertNotice\)\)/);
+  assert.match(s, /FS\.feed = pushFeed\(FS\.feed \?\? \[\], \[alertsNotice\(fresh\)\]\)/);
   assert.match(s, /card\.classList\.toggle\('dg-flash', Date\.now\(\) < flashUntil\)/);
   assert.match(s, /#demo-goal\.dg-flash\{animation:dg-flash/);
   assert.match(s, /prefers-reduced-motion:reduce/);

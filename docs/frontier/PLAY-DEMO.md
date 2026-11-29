@@ -52,6 +52,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
   turns unless you take one back"), when a castle you hold is attacked ("Your flag castle is under attack: …") and
   when you lose one ("You lost Dunmar's castle to Cinder …"; your own nation's castle: "… It now counts for Cinder").
+  Warnings of the same moment come as one notice, the most urgent first; on a phone (one notice at a time) a warning
+  comes before the turn's own card.
   A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
   pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
   province keeps the plain line (it did not go home).

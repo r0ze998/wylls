@@ -188,7 +188,24 @@ export function alertNotice(a) {
     return t.warnLost(cn, nationName(a.holder), a.bell);
   });
   const at = a.castle ? { p: a.castle.p, q: a.castle.q, tile: a.castle.tile } : {};
-  return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind };
+  // (`lead`, verify-pr346: on a phone, which shows ONE notice (frontier.css `.feed .toast:nth-child(n + 2)`), a warning comes
+  //  before the turn's own card and before newer plain notices, as a threat's outcome does (app.mjs `lead`); without it, at
+  //  human pace 3 of 7 warnings of an iPhone game were on screen for 0–0.4 s)
+  return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind, lead: true };
+}
+
+/** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
+const URGENT = Object.freeze({ lostOwn: 0, lost: 1, full: 2, near: 3, attacked: 4 });
+/**
+ * The warnings of one look as ONE notice (verify-pr346): a phone shows one notice, so two warnings of the same moment —
+ * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
+ */
+export function alertsNotice(list) {
+  const as = [...list].sort((a, b) => (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
+  if (as.length === 1) return alertNotice(as[0]);
+  const ns = as.map(alertNotice), words = {};
+  for (const l of Object.keys(ns[0].words)) words[l] = ns.map(n => n.words[l]).join(l === 'ja' ? '' : ' ');
+  return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
 }
 
 /** The castles a clash scene's tiles touch where two nations met (`scene`: people/battle.mjs battleScene). Pure. */
@@ -388,7 +405,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!fresh.length) return;
     for (const a of fresh) { told.add(a.key); if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS); }
     flashUntil = Date.now() + FLASH_MS;
-    if (FS) { FS.feed = pushFeed(FS.feed ?? [], fresh.map(alertNotice)); invalidate?.('panel'); }
+    if (FS) { FS.feed = pushFeed(FS.feed ?? [], [alertsNotice(fresh)]); invalidate?.('panel'); }
   }
   async function poll() {
     try {
