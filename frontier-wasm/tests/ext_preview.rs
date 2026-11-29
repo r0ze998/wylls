@@ -388,6 +388,23 @@ fn hostile_author_names_are_refused() {
         ("a\u{FDD0}".as_bytes(), Private),
         ("a\u{E0041}".as_bytes(), Private), // TAG LATIN CAPITAL LETTER A
         ("a\u{10FFFD}".as_bytes(), Private),
+        // verify-pr363: the other format (Cf) characters, a blank that is not
+        // a space, and runs of marks outside the Latin combining blocks.
+        ("\u{0600}12".as_bytes(), Invisible), // ARABIC NUMBER SIGN
+        ("a\u{06DD}b".as_bytes(), Invisible),
+        ("a\u{070F}b".as_bytes(), Invisible),
+        ("a\u{0890}b".as_bytes(), Invisible),
+        ("a\u{08E2}b".as_bytes(), Invisible),
+        ("a\u{110CD}b".as_bytes(), Invisible),
+        ("a\u{13430}b".as_bytes(), Invisible),
+        ("\u{2800}\u{2800}".as_bytes(), Invisible), // BRAILLE PATTERN BLANK
+        (
+            "\u{0E01}\u{0E49}\u{0E49}\u{0E49}\u{0E49}".as_bytes(),
+            Combining,
+        ), // Thai tone marks
+        ("\u{05D0}\u{0591}\u{0592}\u{0593}".as_bytes(), Combining), // Hebrew accents
+        ("\u{0628}\u{064B}\u{064C}\u{064D}".as_bytes(), Combining), // Arabic harakat
+        ("a\u{20DD}\u{20DE}\u{20DF}".as_bytes(), Combining), // enclosing marks
     ];
     let mut refused = 0;
     for (raw, want) in cases {
@@ -418,6 +435,9 @@ fn ordinary_names_are_shown_and_rtl_ones_flagged() {
         ("e\u{0301}\u{0302}", false), // two marks: allowed
         ("0123456789abcdef0123456789abcdef", false), // exactly 32 B
         ("a-b_c.d (e) #1!", false),
+        ("ญี่ปุ่น", false),            // Thai: vowel + tone mark, two in a row
+        ("Nguyê\u{0323}n", false), // one mark
+        ("क्षत्रिय", false),         // Devanagari virama
     ];
     for (n, rtl) in ok {
         assert_eq!(
@@ -998,4 +1018,37 @@ fn preview_vectors_for_the_wasm_module() {
     }
     std::fs::write(&out, s).unwrap();
     eprintln!("wrote {} vectors to {out}", cases.len());
+}
+
+/// verify-pr363: `Lock(r, Escrow(r))` locks as much again as the escrow
+/// holds (the run doubles it); the line must not say "all your escrow".
+#[test]
+fn a_lock_of_the_escrow_amount_is_not_called_all_of_it() {
+    let w = Resource::Wood as u8;
+    let b = Body {
+        fields: vec![],
+        max_instances: 4,
+        pay_cap: cap(Resource::Wood, 50_000),
+        entries: vec![Entry {
+            id: 0,
+            args: vec![],
+            ops: vec![Op::Lock(w, Operand::Escrow(w))],
+        }],
+    };
+    let d = describe_call(&b.encode(), b"");
+    assert!(d.en.contains(
+        &"  - locks as much Wood as your escrow here already holds: moves it from your holding into your escrow here (it stays yours)".to_string()
+    ));
+    assert!(d.ja.contains(
+        &"  - ここでの木材の預かりと同じ量の木材 を預ける：拠点からここでのあなたの預かりへ移します（あなたのものです）".to_string()
+    ));
+    assert!(d.en.iter().all(|l| !l.contains("all your")));
+    let mut h = Holding::found(T0, 0, 1);
+    h.credit(T0, Resource::Wood, 40_000).unwrap();
+    let mut escrow = [0; RESOURCES];
+    escrow[w as usize] = 3_000;
+    let r = dry_call(&dry(&b.encode(), 0, vec![], T0, 0, vec![], escrow, h));
+    assert!(r.ok);
+    assert_eq!(r.escrow[w as usize], 6_000);
+    assert_eq!(r.holding_delta[w as usize], -3_000);
 }
