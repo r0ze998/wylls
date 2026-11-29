@@ -61,6 +61,16 @@ const view = opt.mobile ? { viewport: { width: 390, height: 844 }, isMobile: tru
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
 await context.route('**/*', route);
 const page = await context.newPage();
+// (demo-design-batch, Q-LP32-3: what the page showed of the warnings — the goal card's flash and a warning notice over the
+//  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
+await page.addInitScript(() => {
+  const seen = globalThis.__dgSeen = { flash: 0, toasts: [] };
+  const look = () => {
+    if (document.getElementById('demo-goal')?.classList.contains('dg-flash')) seen.flash++;
+    for (const e of document.querySelectorAll('#feed > *')) { const t = e.textContent.replace(/\s+/g, ' ').trim(); if (/Warning:|警告：|under attack|攻められています|You lost .*castle|奪われました|取られました/.test(t) && !seen.toasts.includes(t)) seen.toasts.push(t.slice(0, 200)); }
+  };
+  setInterval(look, 300);
+});
 const problems = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
 page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
@@ -119,10 +129,16 @@ async function fillAndSubmit(formId, fold, unit, field, n, timeout = 20_000) {
 const train = n => order(`train ${n} Spearmen`, 'Train', () => fillAndSubmit('hp-train', 'v-train', 0, 'n', n));
 const muster = n => order(`form a host of ${n} Spearmen`, 'Muster', () => fillAndSubmit('hp-muster', 'v-muster', 0, 'troops', n));
 /** A march from the page: Hosts → the host's March → the goal card's "March here" on the castle → seal and send. */
+const sheets = [];
+let reinforces = 0, mineNation = null;
 const marchCastle = (host, c) => order(`march host ${host} on ${c.nation}'s castle (${c.p},${c.q}/${c.tile}) from the goal card`, 'Depart', async () => {
   await tab('hosts');
   if (!(await press(`[data-act="compose"][data-host="${host}"]:not([disabled])`))) return false;
   await page.locator('#mc-title').waitFor({ timeout: 8_000 }).catch(() => {});
+  // (demo-design-batch: the order sheet's nearby destinations name the flag castles — Q-LP33-2 — and the goal card offers
+  //  "March here" on every castle while a march is composed, the held ones too — Q-LP33-1)
+  sheets.push(await page.evaluate(() => ({ quick: [...document.querySelectorAll('.quick-dest button')].map(b => b.textContent.trim()), go: document.querySelectorAll('#demo-goal li [data-act="dest-quick"]').length, reinforce: document.querySelectorAll('#demo-goal li [data-dg-reinforce]').length })));
+  if (c.holder === mineNation) reinforces++;
   if (!(await press(`#demo-goal li[data-castle="${c.nation}"] [data-act="dest-quick"]`, { timeout: 6_000 }))) { say('      (no "March here" on the goal card)'); return false; }
   await sleep(500);
   return press('[data-act="march-send"]:not([disabled])', { timeout: 20_000 });
@@ -170,6 +186,7 @@ while (Date.now() < deadline) {
   const { s, g } = await W();
   if (g.result) { result = g.result; break; }
   const mine = g.player, me = s.me, b = s.turn;
+  mineNation = mine;
   // --reload: mid-hold (a hold is counting), the page is loaded again and must show the same castles and timers
   const counting = g.progress.find(x => (WIN ? x.nation === mine : x.nation !== mine) && x.castles.some(c => c.longAt > b && b - c.from >= 2));
   if (!reloaded && counting) {
@@ -221,6 +238,26 @@ while (Date.now() < deadline) {
   say(`  turn ${s4.turn - g4.posted}: castles ${castlesText(g4)}; mine ${g4.progress.find(x => x.nation === mine)?.captured ?? 0}; rivals ${g4.progress.filter(x => x.nation !== mine && x.captured).map(x => `${x.nation}:${x.captured}/${x.reachAt === null ? '-' : x.reachAt - s4.turn}`).join(' ')}`);
   if ((s4.turn - g4.posted) % 10 === 0) await shot(page, `04-turn-${String(s4.turn - g4.posted).padStart(3, '0')}`);
   await wait(1);
+}
+
+// ------------------------------------------------------------------ the warnings and the castle rows (demo-design-batch)
+{
+  const seen = await page.evaluate(() => ({ ...globalThis.__dgSeen, feed: (globalThis.__wyllsDemo?.modules?.['fstate.mjs']?.FS?.feed ?? []).filter(x => String(x.id).startsWith('dg:')).map(x => ({ id: x.id, text: x.text, words: x.words })) }));
+  say(`  warnings in the feed: ${seen.feed.length} (${seen.feed.map(x => x.id).join(', ')}); toasts seen ${seen.toasts.length}; flash looks ${seen.flash}`);
+  for (const t of seen.toasts.slice(0, 6)) say(`    toast: ${t}`);
+  // (a reload empties the page's memory of them: the feed is memory only; the toasts and the flash were noted as they came)
+  const kinds = new Set([...seen.feed.map(x => String(x.id).split(':')[1]), ...seen.toasts.map(t => (/3 of 3|3つすべて/.test(t) ? 'full' : /Warning:|警告：/.test(t) ? 'near' : 'castle'))]);
+  if (!WIN) {
+    check(kinds.has('near') || kinds.has('full'), `Q-LP32-3: the player was warned of a rival at 2/3 or 3/3 (${[...kinds].join(',')})`);
+    check(seen.toasts.length > 0, `Q-LP32-3: a warning stood as a notice over the map (${seen.toasts.length})`);
+    check(seen.flash > 0, 'Q-LP32-3: the goal card flashed');
+  }
+  check(!seen.feed.some(x => /season|シーズン/i.test(`${x.words?.en ?? ''} ${x.words?.ja ?? ''}`)), 'the warnings never say "season"');
+  if (WIN && sheets.length) {
+    check(sheets.every(x => x.go === 6), `Q-LP33-1: "March here" on all six castles while a march is composed (${sheets.map(x => x.go).join(',')})`);
+    check(sheets.some(x => x.quick.some(q => (JA ? /の城/ : /'s castle/).test(q))), `Q-LP33-2: the order sheet lists the flag castles by name (${JSON.stringify(sheets[0].quick.slice(0, 6))})`);
+    say(`  reinforcing marches from the card: ${reinforces}; sheets ${JSON.stringify(sheets.slice(0, 3))}`);
+  }
 }
 
 // ------------------------------------------------------------------ the result screen

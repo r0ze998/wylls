@@ -93,6 +93,10 @@ export function ownClashText(fs, { p, q, bell }, part) {
   if (part.keep && Number.isFinite(part.keep.after)) return L`州 ${p},${q} の砦の守備兵と、あなたの軍勢が戦いました。守備兵は残り ${fmtNum(part.keep.after)}（ターン ${fmtNum(bell)}）`;
   // (verify-pr270: a notice — the feed's `cl:` line — says a province one way, 「州 x,y」 / "Province x,y": hud/place.mjs noticeProvince)
   const where = noticeProvince(p, q);
+  // (demo-design-batch, owner r0ze 2026-11-29 Q-FL33-2 "yes": a host pushed out of the tile — retreated or withdrawn, troops
+  //  left — is told with the rest that went home; "30 troops lost" alone read as the whole host)
+  const home = lost !== null ? part.me.filter(s => (s.fate === 'Retreated' || s.fate === 'Withdrew') && s.after > 0).reduce((n, s) => n + s.after, 0) : 0;
+  if (home > 0 && !stays) return L`${where}で、あなたの軍勢が戦いました（ターン ${fmtNum(bell)}・${fmtNum(lost)} 兵を失いました）。軍勢はマスから押し出され、残りの ${fmtNum(home)} 兵は村へ戻りました`;
   return lost !== null ? L`${where}で、あなたの軍勢が戦いました（ターン ${fmtNum(bell)}・${fmtNum(lost)} 兵を失いました）` : L`${where}で、あなたの軍勢が戦いました（ターン ${fmtNum(bell)}）`;
 }
 

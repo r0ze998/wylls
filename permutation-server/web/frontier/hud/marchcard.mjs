@@ -336,7 +336,7 @@ export function render(FS) {
   // a nearby destination by its name; only two of the same name are told apart by their provinces
   const quickNames = quick.map(q => tileName(FS, q.p, q.q, q.tile));
   const quickText = (q, i) => (quickNames.filter(n => n === quickNames[i]).length > 1 ? L`${quickNames[i]}（${provinceCoords(q.p, q.q)}）` : quickNames[i]);
-  const quickList = quick.length ? html`${label(L`近くの行き先`)}<ul class="quick-dest">${quick.map((q, i) => html`<li><button type="button" class="btn small" data-act="dest-quick" data-p="${q.p}" data-q="${q.q}" data-tile="${q.tile}">${icon(q.kind === 'camp' ? 'tent' : 'home')}${quickText(q, i)}</button></li>`)}</ul>` : '';
+  const quickList = quick.length ? html`${label(L`近くの行き先`)}<ul class="quick-dest">${quick.map((q, i) => html`<li><button type="button" class="btn small" data-act="dest-quick" data-p="${q.p}" data-q="${q.q}" data-tile="${q.tile}">${icon(q.kind === 'camp' ? 'tent' : q.kind === 'castle' ? 'flag' : 'home')}${quickText(q, i)}</button></li>`)}</ul>` : '';
   // the order's last lines stay in sight whatever the drawer's height (UX design 11.12): one line that sums the order
   // up — where to, the arrival turn, the stance — then the seal; a press on the line shows the whole order
   const foot = (sum, acts) => html`<footer class="order-foot">${sum}<div class="actions order-acts">${acts}</div></footer>`;
