@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   CREATE_WINDOW_SECS, DEVNET_RPC, SLOT_S_DEFAULT, alertedReport, bondRefundDeadline, decodeSeason, etimeSeconds, expectedProcs, heraldLag, jst, lagLevel, logLevel, lowerBound, makeRpc, mergeState,
   milestonesFrom, overallOf, parsePs, phaseCheck, postponedFrom, postponedStale, procCheck, procOverrides, scanLog, timelineText, tunnelHost,
+  JUDGE_EVERY_MS_DEFAULT, JUDGE_STALE_READS, goalsGatewayCheck, judgeArgs, judgeCheck,
 } from '../health.mjs';
 
 const T = 1795516707; // CreateSeason opens, 2026-11-24 19:38:27 JST
@@ -357,7 +358,7 @@ function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = DE
   return { fn, calls };
 }
 
-async function world({ herald, gateway, keeper, pub, driver = DRIVER_DONE, keeperLog = '', tunnelLog, join = '{"ok":true}', ps = PS_ALL, df = 100, rpc = fakeRpc(), now = T + 3600, publicHost, publicOn = true, overrides, marker, keeperJournal = { maxLanded: 990, maxSent: 994, sent: 3 }, extra = {} } = {}) {
+async function world({ herald, gateway, keeper, pub, driver = DRIVER_DONE, keeperLog = '', tunnelLog, join = '{"ok":true}', ps = PS_ALL, df = 100, rpc = fakeRpc(), now = T + 3600, publicHost, publicOn = true, overrides, marker, keeperJournal = { maxLanded: 990, maxSent: 994, sent: 3 }, runFiles = {}, extra = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'health-test-'));
   const logs = path.join(dir, 'logs');
   const run = path.join(dir, 'run');
@@ -378,6 +379,13 @@ async function world({ herald, gateway, keeper, pub, driver = DRIVER_DONE, keepe
   // marker: {run: text} → <run-dir>/world-postponed, {logs: text} → <logs>/devnet-create-postponed
   if (marker?.run != null) fs.writeFileSync(path.join(run, 'world-postponed'), marker.run);
   if (marker?.logs != null) fs.writeFileSync(path.join(logs, 'devnet-create-postponed'), marker.logs);
+  // runFiles: {relative path under the run dir (or "logs/…"): text | {text, mtime (unix s)}}
+  for (const [rel, v] of Object.entries(runFiles)) {
+    const f = rel.startsWith('logs/') ? path.join(logs, rel.slice(5)) : path.join(run, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, typeof v === 'string' ? v : v.text);
+    if (typeof v === 'object' && v.mtime != null) fs.utimesSync(f, v.mtime, v.mtime);
+  }
   fs.writeFileSync(path.join(logs, 'devnet-season-driver.log'), driver + '\n');
   fs.writeFileSync(path.join(logs, 'devnet-keeper-a.log'), keeperLog || '2026-11-24 19:41:10 JST supervisor start pid 502\n');
   fs.writeFileSync(path.join(logs, 'devnet-tunnel.log'), tunnelLog ?? '| https://quick-name.trycloudflare.com |\n');
@@ -972,16 +980,26 @@ test('heraldLag decision table: no backlog → the live lag; backlog > 0 → pro
     // backlog > 0, archived further than last run → WARN "progressing"; not further → FAIL; lower (rebuilt) → WARN
     [[3, 300, 950, 900], 'WARN'], [[3, 300, 901, 900], 'WARN'], [[3, 300, 900, 900], 'FAIL'], [[3, 300, NaN, 900], 'FAIL'],
     [[3, 300, 899, 900], 'WARN'],
+    // Q-TG7-1 = b (r0ze 2026-11-29 15:03): with a backlog, the WORSE of the progress rule and lagLevel(lag)
+    [[200, 300, 950, 900], 'WARN'], [[1501, 300, 950, 900], 'FAIL'], [[5000, 300, 950, NaN], 'FAIL'], [[5000, 300, 899, 900], 'FAIL'],
+    [[200, 300, 900, 900], 'FAIL'], [[1500, 300, 950, 900], 'WARN'], [[-20, 300, 950, 900], 'WARN'],
   ];
   for (const [[lag, backlog, lastArchived, prevArchived], want] of rows) {
     const r = heraldLag({ lag, backlog, lastArchived, prevArchived });
     assert.equal(r.level, want, JSON.stringify({ lag, backlog, lastArchived, prevArchived, r }));
     assert.equal(r.note == null, !(backlog > 0), 'a note exactly when the backlog decides');
   }
-  // Pinned as built (test-gaps-7 Q-TG7-1): with a backlog the live lag is not consulted, so a herald whose Clock is
-  // frozen (live 5,000 slots behind) but whose archive advances is WARN, not FAIL.
-  assert.equal(heraldLag({ lag: 5000, backlog: 300, lastArchived: 950, prevArchived: 900 }).level, 'WARN');
+  // Q-TG7-1 = b (flipped from the test-gaps-7 pin): a herald whose Clock is frozen (live 5,000 slots behind) while its
+  // archive advances FAILs, as before #288, and the note says why. A lag that is not a number (no RPC slot) leaves
+  // the progress rule alone (runChecks does not judge the live lag without an RPC slot).
+  const frozen = heraldLag({ lag: 5000, backlog: 300, lastArchived: 950, prevArchived: 900 });
+  assert.equal(frozen.level, 'FAIL');
+  assert.match(frozen.note, /^behind, progressing: backlog 300 txs, archived through slot 950 \(\+50 slots since the last run\); but the live slot is 5000 slots behind \(FAIL > 1500: the herald's Clock is not keeping up\)$/);
+  assert.match(heraldLag({ lag: 200, backlog: 300, lastArchived: 950, prevArchived: 950 - 0 + 0 }).note, /NOT progressing.*\)$/, 'already FAIL: the note is the progress rule\'s alone');
+  assert.match(heraldLag({ lag: 200, backlog: 300, lastArchived: 950 }).note, /no previous run to compare\)$/, 'WARN = WARN: no extra note');
   assert.equal(heraldLag({ lag: NaN, backlog: 300, lastArchived: 950, prevArchived: 900 }).level, 'WARN');
+  assert.equal(heraldLag({ lag: NaN, backlog: 300, lastArchived: 950 }).level, 'WARN');
+  assert.equal(heraldLag({ lag: NaN, backlog: 300, lastArchived: 900, prevArchived: 900 }).level, 'FAIL');
 });
 
 test('runChecks: an older herald without ingest.backlog / lastArchivedSlot is judged by the live lag, and --state keeps the last value', async () => {
@@ -1087,4 +1105,146 @@ test('runChecks: herald.lag never prints NaN for a missing / odd lastArchivedSlo
   const nolive = await world({ herald: status({ backlog: 0 }, undefined), tunnelLog: 'x' });
   assert.equal(nolive.by['herald.lag'].level, 'FAIL', 'no live slot: lagLevel(NaN) is FAIL, as before');
   assert.match(nolive.by['herald.lag'].detail, /^herald live slot \?, rpc 1000, lag \? slots \(≈\? s at 0\.4 s\/slot\)$/);
+});
+
+// ---------- Q-TG7-1 end to end, and the world-goals judge (PTWG-6) ----------
+
+test('runChecks: a frozen Clock during a catch-up FAILs (Q-TG7-1 = b); without an RPC slot the progress rule alone, as before', async () => {
+  const status = (live) => ({
+    '/h/season': { status: 200, body: { statusName: 'Running', rings: [1, 2], ringsOpened: 2, rMax: 16, rulesetHash: 'ab'.repeat(32) } },
+    '/h/status': { status: 200, body: { ingest: { state: 'ok', failures: 0, error: null, backlog: 412, lastArchivedSlot: 950 }, alarms: { badRecords: 0 }, events: '9', provinces: 2, ws: { open: 1 }, live: [live, 0] } },
+  });
+  const prev = { prevState: { herald: { lastArchivedSlot: 900 } } };
+  // rpc slot 1000: live 995 (lag 5) WARN progressing; live 700 (300) WARN; live -4000 (5000) FAIL
+  for (const [live, want] of [[995, 'WARN'], [700, 'WARN'], [-4000, 'FAIL']]) {
+    const r = await world({ herald: status(live), tunnelLog: 'x', extra: prev });
+    assert.equal(r.by['herald.lag'].level, want, r.by['herald.lag'].detail);
+    assert.match(r.by['herald.lag'].detail, /behind, progressing: backlog 412 txs/);
+  }
+  const f = await world({ herald: status(-4000), tunnelLog: 'x', extra: prev });
+  assert.match(f.by['herald.lag'].detail, /lag 5000 slots .*; but the live slot is 5000 slots behind \(FAIL > 1500: the herald's Clock is not keeping up\)$/);
+  // --no-rpc: no RPC slot, so the live lag is not judged (unchanged): WARN progressing
+  const n = await world({ herald: status(-4000), tunnelLog: 'x', extra: { ...prev, rpc: false } });
+  assert.equal(n.by['herald.lag'].level, 'WARN');
+  assert.match(n.by['herald.lag'].detail, /\(no RPC slot to compare\); behind, progressing/);
+});
+
+const JUDGE_SUP = ' 61000 02:00:00 /bin/zsh ./run-world-goals.sh';
+const JUDGE_NODE = (dir = '/r/world-goals-3', every = 300000) => ` 61001 02:00:00 /opt/homebrew/opt/node@20/bin/node permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:41140 --dir ${dir} --every-ms ${every}`;
+const ANSWER = (obs = 12) => ({ ok: true, v: 1, kind: 'world-goals', ruleset: 'wide-flags-v1', effects: { money: 'none', chain: 'none' }, season: { seasonId: '3' }, bell: 160, goals: [], wideFlags: { holdBells: 144, firstOnly: true, flags: [], standings: {} }, achievements: [], judge: { observations: obs, inputsHash: 'ab' } });
+
+test('judgeArgs / judgeCheck / goalsGatewayCheck: thresholds from the judge interval (3 / 6 reads)', () => {
+  assert.deepEqual(judgeArgs(JUDGE_NODE().trim().split(/\s+/).slice(2).join(' ')), { dir: '/r/world-goals-3', everyMs: 300000 });
+  assert.deepEqual(judgeArgs('node x.mjs --dir rel/dir --every-ms 5'), { dir: null, everyMs: null }, 'relative dir / too short interval ignored');
+  assert.deepEqual(judgeArgs(undefined), { dir: null, everyMs: null });
+  assert.equal(JUDGE_EVERY_MS_DEFAULT, 300_000);
+  assert.deepEqual({ ...JUDGE_STALE_READS }, { warn: 3, fail: 6 });
+  const N = 1_800_000_000;
+  const c = (ageS, o = {}) => judgeCheck({ installed: true, dir: '/r/world-goals-3', archiveMtime: N - ageS, answer: ANSWER(), now: N, ...o });
+  assert.equal(judgeCheck({ installed: false, now: N }).level, 'OK');
+  assert.match(judgeCheck({ installed: false, now: N }).detail, /not installed/);
+  // 5 min interval: 15 min WARN boundary, 30 min FAIL boundary (strictly greater)
+  for (const [age, want] of [[0, 'OK'], [600, 'OK'], [900, 'OK'], [901, 'WARN'], [1800, 'WARN'], [1801, 'FAIL'], [86400, 'FAIL']]) assert.equal(c(age).level, want, String(age));
+  assert.match(c(60).detail, /^newest read 1 min ago \(world-goals-3\/archive\.jsonl\); answer bell 160, 12 reads, 0 flags, 0 achievements \(WARN > 15 min, FAIL > 30 min at one read every 5 min\)$/);
+  assert.match(c(1801).detail, /the gateway keeps serving this old answer and the page cannot tell$/);
+  // a 1-min judge: 3 / 6 min
+  for (const [age, want] of [[180, 'OK'], [181, 'WARN'], [361, 'FAIL']]) assert.equal(c(age, { everyMs: 60_000 }).level, want);
+  assert.equal(c(0, { archiveMtime: null }).level, 'FAIL', 'no archive: never read');
+  assert.equal(c(0, { dir: null }).level, 'FAIL', 'installed, no state dir');
+  assert.equal(c(0, { answer: null }).level, 'WARN', 'fresh archive, unreadable answer');
+  assert.equal(c(1801, { answer: null }).level, 'FAIL');
+  // the gateway's answer vs answer.json
+  const g = (status, body) => ({ status, body, text: '', ms: 3 });
+  assert.equal(goalsGatewayCheck(g(200, ANSWER(12)), ANSWER(12)).level, 'OK');
+  assert.match(goalsGatewayCheck(g(200, ANSWER(12)), ANSWER(12)).detail, /read 12, bell 160 \(= answer\.json\)/);
+  assert.equal(goalsGatewayCheck(g(200, ANSWER(11)), ANSWER(12)).level, 'WARN');
+  assert.match(goalsGatewayCheck(g(200, ANSWER(11)), ANSWER(12)).detail, /serves an older answer/);
+  assert.equal(goalsGatewayCheck(g(200, ANSWER(11)), null).level, 'OK', 'no answer.json to compare');
+  assert.match(goalsGatewayCheck(g(404, { code: 'NotFound' }), ANSWER()).detail, /without --world-goals-file/);
+  for (const x of [g(404, {}), g(409, { code: 'WorldGoalsNotYet' }), g(200, { kind: 'other' }), g(502, null), null]) assert.equal(goalsGatewayCheck(x, ANSWER()).level, 'WARN', JSON.stringify(x));
+});
+
+test('expectedProcs: the judge and its supervisor are wanted only once run-world-goals.sh is installed; patterns anchored', () => {
+  const ps = parsePs([JUDGE_SUP, JUDGE_NODE(),
+    ' 7 00:01 grep -E run-world-goals.sh|devnet-world-goals.mjs', ' 8 00:01 tail -f /l/devnet-world-goals.log',
+    ' 9 00:01 vi run-world-goals.sh', ' 10 00:01 node permutation-gateway/src/frontier/devnet-world-goals.mjs.bak --dir /x'].join('\n'));
+  const by = (goals, procs) => Object.fromEntries(expectedProcs({ setupComplete: {}, gatewayStarted: {}, keeperStarted: {} }, true, null, goals)
+    .filter((s) => s.key.startsWith('proc.world-goals')).map((s) => [s.key, procCheck(s, procs)]));
+  const on = by(true, ps);
+  assert.equal(on['proc.world-goals-supervisor'].level, 'OK');
+  assert.match(on['proc.world-goals-supervisor'].detail, /^pid 61000 up 02:00:00$/);
+  assert.match(on['proc.world-goals'].detail, /^pid 61001 up 02:00:00$/);
+  const down = by(true, parsePs(ps.slice(2).map((p) => ` ${p.pid} ${p.etime} ${p.cmd}`).join('\n')));
+  assert.equal(down['proc.world-goals-supervisor'].level, 'FAIL', 'grep / tail / vi lines are not the supervisor');
+  assert.equal(down['proc.world-goals'].level, 'FAIL', 'a .bak name is not the judge');
+  const off = by(false, []);
+  assert.deepEqual(Object.values(off).map((r) => [r.level, r.detail]), [['OK', 'not installed (no <run-dir>/run-world-goals.sh)'], ['OK', 'not installed (no <run-dir>/run-world-goals.sh)']]);
+  assert.equal(by(false, ps)['proc.world-goals'].level, 'OK', 'running but not installed: not a FAIL');
+});
+
+test('runChecks: world-goals judge not installed → OK lines only, no extra request; installed → freshness + the gateway answer', async () => {
+  const N = T + 3600;
+  // not installed (today's tree): OK, and the healthy stack stays all OK
+  let r = await world({ tunnelLog: 'x' });
+  assert.equal(r.by['goals.judge'].level, 'OK');
+  assert.equal(r.by['goals.gateway'], undefined, 'no gateway request without the judge');
+  assert.equal(r.by['log.world-goals'].detail, 'no log yet');
+  assert.equal(r.rpcCalls.length, 9, 'no extra RPC call');
+  const installed = (ageS, extraFiles = {}) => ({
+    'run-world-goals.sh': '#!/bin/zsh\n',
+    'world-goals-3/archive.jsonl': { text: '{"n":1}\n', mtime: N - ageS },
+    'world-goals-3/answer.json': JSON.stringify(ANSWER(12)),
+    ...extraFiles,
+  });
+  const gw = (body, status = 200) => ({ '/f/season': { status: 200, body: { ok: true } }, '/f/goals/state': { status, body } });
+  // healthy. The temp run dir is not known here, so the judge's --dir is relative (judgeArgs ignores it) and the dir is
+  // the highest <run-dir>/world-goals-<n>; an absolute --dir wins (below).
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}\n${JUDGE_NODE('world-goals-3')}`, gateway: gw(ANSWER(12)), runFiles: installed(120) });
+  assert.deepEqual(r.out.filter((c) => c.level !== 'OK'), [], 'a healthy judge adds no WARN');
+  assert.match(r.by['goals.judge'].detail, /^newest read 2 min ago \(world-goals-3\/archive\.jsonl\); answer bell 160, 12 reads/);
+  assert.match(r.by['goals.gateway'].detail, /HTTP 200, read 12, bell 160 \(= answer\.json\)/);
+  assert.equal(r.rpcCalls.length, 9, 'still 9 RPC calls');
+  // the interval is the running judge's own --every-ms: a 1-min judge 5 min behind is WARN (> 3 min)
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}\n${JUDGE_NODE('world-goals-3', 60000)}`, gateway: gw(ANSWER(12)), runFiles: installed(300) });
+  assert.equal(r.by['goals.judge'].level, 'WARN');
+  assert.match(r.by['goals.judge'].detail, /WARN > 3 min, FAIL > 6 min at one read every 1 min/);
+  // the highest world-goals-<n> wins over an older one
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}`, gateway: gw(ANSWER(12)), runFiles: installed(120, { 'world-goals-2/archive.jsonl': { text: 'x\n', mtime: N - 99999 } }) });
+  assert.equal(r.by['goals.judge'].level, 'OK');
+  assert.equal(r.by['proc.world-goals'].level, 'FAIL', 'judge node not running');
+  // the running judge's absolute --dir wins over --goals-dir and the run dir's world-goals-<n>
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}\n${JUDGE_NODE('/nonexistent/world-goals-3')}`, gateway: gw(ANSWER(12)), runFiles: installed(20 * 60), extra: { goalsDir: '/ignored' } });
+  assert.equal(r.by['goals.judge'].level, 'FAIL', 'the running judge\'s --dir wins: /nonexistent has no archive');
+  assert.match(r.by['goals.judge'].detail, /^\/nonexistent\/world-goals-3: no archive\.jsonl/);
+  // stale: 20 min WARN, 40 min FAIL (the gateway still answers 200 with the old answer)
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}`, gateway: gw(ANSWER(12)), runFiles: installed(20 * 60) });
+  assert.equal(r.by['goals.judge'].level, 'WARN');
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}`, gateway: gw(ANSWER(12)), runFiles: installed(40 * 60) });
+  assert.equal(r.by['goals.judge'].level, 'FAIL');
+  assert.match(r.by['goals.judge'].detail, /newest read 40 min ago .*the page cannot tell$/);
+  assert.equal(overallOf(r.out).level, 'FAIL');
+  // the gateway: older answer, 404 (no flag), 409
+  for (const [g, re] of [[gw(ANSWER(11)), /serves read 11, answer\.json is read 12/], [gw({ code: 'NotFound' }, 404), /without --world-goals-file/], [gw({ code: 'WorldGoalsNotYet' }, 409), /HTTP 409 WorldGoalsNotYet/]]) {
+    r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}`, gateway: g, runFiles: installed(60) });
+    assert.equal(r.by['goals.gateway'].level, 'WARN');
+    assert.match(r.by['goals.gateway'].detail, re);
+  }
+  // installed, judge not running, no world-goals-<n> under the run dir and no --goals-dir
+  r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}`, gateway: gw(ANSWER(12)), runFiles: { 'run-world-goals.sh': 'x' } });
+  assert.match(r.by['goals.judge'].detail, /no world-goals-<n> state dir/);
+  assert.equal(r.by['goals.judge'].level, 'FAIL');
+  // --goals-dir: used when the judge is not running and the run dir has no world-goals-<n>
+  const gd = fs.mkdtempSync(path.join(os.tmpdir(), 'health-goals-'));
+  try {
+    fs.writeFileSync(path.join(gd, 'archive.jsonl'), '{"n":1}\n');
+    fs.utimesSync(path.join(gd, 'archive.jsonl'), N - 300, N - 300);
+    fs.writeFileSync(path.join(gd, 'answer.json'), JSON.stringify(ANSWER(12)));
+    r = await world({ tunnelLog: 'x', ps: `${PS_ALL}\n${JUDGE_SUP}`, gateway: gw(ANSWER(12)), runFiles: { 'run-world-goals.sh': 'x' }, extra: { goalsDir: gd } });
+    assert.equal(r.by['goals.judge'].level, 'OK');
+    assert.match(r.by['goals.judge'].detail, /^newest read 5 min ago/);
+  } finally { fs.rmSync(gd, { recursive: true, force: true }); }
+  // the judge log is scanned like the others
+  r = await world({ tunnelLog: 'x', runFiles: { 'logs/devnet-world-goals.log': '2026-11-29 17:00:00 JST world-goals judge start\nworld goals: read 1, bell null, 0 flags, 0 achievements\n2026-11-29 17:10:00 JST world-goals judge exited rc=1\n' } });
+  assert.equal(r.by['log.world-goals'].level, 'WARN');
+  assert.match(r.by['log.world-goals'].detail, /1 restart/);
 });
