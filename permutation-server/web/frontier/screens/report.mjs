@@ -398,9 +398,14 @@ export function outcomeRows(args, outcome, mine = () => false) {
   }
   const gres = new Map(outcome.garrisons.map(g => [String(g.id), g]));
   for (const g of args.garrisons) {
-    const r = gres.get(String(g.id));
-    rows.push({ id: String(g.id), kind: g.faction === NEUTRAL ? 'camp' : 'garrison', faction: g.faction, before: troopsOf(g.troops), after: r ? troopsOf(r.troops) : null,
-      posture: g.posture, walls: g.walls, tile: g.tile, fate: r && r.troops === 0 && g.troops > 0 ? 'Destroyed' : null, mine: !!mine(g.id) });
+    const r = gres.get(String(g.id)), camp = g.faction === NEUTRAL;
+    // (fix-loop32, LP32 BREAK-4: a camp is cleared when no troops are left OR the attackers hold its tile — the
+    //  program's write-back, frontier-abi clash_model.rs `whole == 0 || gr.attackers_hold`, and the sample world's
+    //  screens/rules.mjs. The record's rows say 500 → 0 and 勝利 for such a camp; the recomputed rows said the camp
+    //  stayed with what its garrison had left, and the verified report flipped to 持ちこたえた)
+    const cleared = !!r && g.troops > 0 && (r.troops === 0 || (camp && !!r.attackersHold));
+    rows.push({ id: String(g.id), kind: camp ? 'camp' : 'garrison', faction: g.faction, before: troopsOf(g.troops), after: r ? (camp && cleared ? 0 : troopsOf(r.troops)) : null,
+      posture: g.posture, walls: g.walls, tile: g.tile, fate: cleared ? 'Destroyed' : null, mine: !!mine(g.id) });
   }
   return rows.sort((a, b) => a.faction - b.faction || ['garrison', 'camp', 'resident', 'arrival'].indexOf(a.kind) - ['garrison', 'camp', 'resident', 'arrival'].indexOf(b.kind));
 }
@@ -432,7 +437,8 @@ export function rowsWithOutcome(rows, outcome, before = null) {
     const id = r.keep ? String(KEEP_GARRISON_ID_BASE - big(before?.keep?.gen)) : r.kind === 'camp' ? String(CAMP_ID_BASE - big(before?.camp?.gen)) : String(r.id);
     const g = garrisons.get(id);
     if (!g) return r;
-    const left = Math.min(troopsOf(g.troops), r.before);
+    // (fix-loop32: a camp whose tile the attackers hold is cleared, as in outcomeRows)
+    const left = r.kind === 'camp' && g.attackersHold ? 0 : Math.min(troopsOf(g.troops), r.before);
     return { ...r, after: left, fate: left === 0 && r.before > 0 ? 'Destroyed' : r.fate };
   });
 }
@@ -862,7 +868,7 @@ export function render(FS, mine = () => false, { whatIf = true, ownerOf = null, 
     ${renderPrediction(rows, r.bell, forecastOf)}
     ${renderStake(r, keepStake(r, rows, FS.conquest?.keeps?.get?.(`${r.p},${r.q}`) ?? null))}
     <div class="doc-cols">
-      <div class="doc-col">${renderHeadline(summaryOf(rows), r)}${renderWhy(fieldWhy(rows, summaryOf(rows)), FS, r)}</div>
+      <div class="doc-col">${renderHeadline(summaryOf(rows), r)}${renderSpoils(rep.demoCamp)}${renderWhy(fieldWhy(rows, summaryOf(rows)), FS, r)}</div>
       <div class="doc-col">
         ${FS.sample ? html`<p class="muted report-sample">${L`見本の世界の報告です。数はこの見本の世界が計算したもので、チェーンの記録ではありません。`}</p>` : ''}
         ${v?.outcome ? '' : r.before ? html`<p class="muted">${L`確かめる前は、記録にある数を表示しています（到着の結果と、ターンの前後の州の記録）。`}</p>` : FS.sample ? '' : html`<p class="muted">${L`確かめる前は、チェーンに記録された到着の結果だけを表示しています。`}</p>`}
@@ -942,6 +948,19 @@ function renderHeadline(sum, r) {
   return html`<div class="report-head report-${sum.result}">${stamp(vd.key, vd.tone)}<p class="report-result"><strong>${vd.text}</strong></p>
     <p>${L`あなたの損害 ${sum.lostKnown === false ? '—' : fmtNum(sum.lost)} / ${fmtNum(sum.before)}`}${sum.reached === null || vd.key === 'arrived' ? '' : sum.reached ? html` · ${L`行き先に着いた`}` : html` · ${L`行き先に残れなかった`}`}</p>
     ${fates.length && !saidFates ? html`<p class="muted">${fates.map(f => FATE_TEXT[f] ?? f).join(' · ')}</p>` : ''}${leaderLine(sum.faction, LINE_OF[vd.key] ?? 'none')}${buttons}</div>`;
+}
+
+/**
+ * (walletless demo, demo-npc-camps) The loot of a bandit camp the viewer's host cleared in this clash: the sample world's
+ * report record carries it (`demoCamp`, web/frontier/democamps.mjs); a real report never does. What went into the village's
+ * stores (a full store takes less), and when the camp comes back.
+ */
+export function renderSpoils(c) {
+  if (!c || c.v !== 1 || !c.winner?.viewer || !c.loot) return '';
+  const got = c.loot, full = c.full ?? got;
+  const short = ['food', 'ore', 'gold'].some(k => Number(got[k]) < Number(full[k]));
+  return html`<div class="report-spoils notice ok" data-demo-spoils="1"><p><strong>${L`戦利品：食料 +${fmtNum(got.food)}・鉱石 +${fmtNum(got.ore)}・金 +${fmtNum(got.gold)}`}</strong></p>
+    <p class="muted">${short ? L`村の蔵がいっぱいの分は受け取れませんでした。` : L`村の蔵に入りました。`}${Number.isInteger(c.backAt) ? L`野営地はターン ${fmtNum(c.backAt)} 以降、そのマスが空いていれば、もっと強くなって戻ってきます。` : ''}</p></div>`;
 }
 
 /**

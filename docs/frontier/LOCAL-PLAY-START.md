@@ -150,7 +150,9 @@ Add one more word to the capture demo command above (it is refused without the d
 - **Defending:** the fort's own nation sees its fort as 「守りに向かう」 while another nation is counting on it: in the
   host's fort list (「砦へ進軍」 on the host's bar), and in 「国と領土」 under its own heading
   「他国が占拠を進めている、あなたの国の砦」, apart from the other nations' forts. A host of the holding nation that stays
-  on the fort's tile breaks the count (the program's own rule).
+  on the fort's tile breaks the count (the program's own rule). In 「国と領土」 「守りに向かう」 / "Defend" is a button
+  (fix-loop34): it opens the order to reinforce the fort with the host the row names (or the fort's own card when no host
+  can depart yet); 「そこへ移動」 / "Go there" only moves the map.
 - **Ending:** one Ctrl-C (or the end of the world's time) ends the world for **both**. Each person then closes their own
   tab, which discards that tab's key. A page whose world the launcher has ended says so once its next read of the
   world fails and the launcher (still running) answers that it no longer runs that world: the turn dial stands at the

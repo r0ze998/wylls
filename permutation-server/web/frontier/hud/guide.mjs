@@ -14,7 +14,7 @@ import { SCOUT, SETTLER } from '../fland.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { ringOf } from '../fgeo.mjs';
 import { conquestOn, waitOf, roughAt, choosableWait } from './keephand.mjs';
-import { campChoice, campFights } from './firstbattle.mjs';
+import { campChoice, campFights, ownProvinceOf } from './firstbattle.mjs';
 import { viewTile } from '../map/fog.mjs';
 import { conquestObjective, campReach } from '../screens/conquestguide.mjs';
 
@@ -61,7 +61,7 @@ export function guideTarget(FS) {
     const building = (h.queue ?? []).some(q => q && q.kind === 1 && Number(q.doneAt) > (FS.chain?.now?.() ?? 0));
     const kind = step === 'build' && building ? 'train' : step;
     if (kind === 'train' || kind === 'muster') return { step, kind, p: h.p, q: h.q, tile: h.tile };
-    if (step === 'march' || step === 'claim') return null;
+    if (step === 'march' || step === 'claim' || step === 'castle') return null;
   }
   if (step === 'build') return { step, kind: 'build', p: h.p, q: h.q, tile: h.tile };
   if (step === 'scout') return { step, kind: 'scout', p: h.p, q: h.q, tile: h.tile };
@@ -84,8 +84,9 @@ export function guideTarget(FS) {
 export function campTarget(FS) {
   const host = hostRows(FS).find(r => r.unit !== SCOUT && r.unit !== SETTLER && choosableWait(waitOf(FS, r), r)) ?? null;
   if (!host) return null;
-  // (fix-camp-reach: the same reachable camp the guide step names — campReach, the march card's route question)
-  const c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) });
+  // (fix-camp-reach: the same reachable camp the guide step names — campReach, the march card's route question; fix-loop25:
+  //  with the same one fog exception, a camp in a province of the viewer's own village — hud/firstbattle.mjs ownProvinceOf)
+  const c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), own: ownProvinceOf(FS), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) });
   return c?.winnable ? { p: c.camp.p, q: c.camp.q, tile: c.camp.tile, host: String(host.id) } : null;
 }
 

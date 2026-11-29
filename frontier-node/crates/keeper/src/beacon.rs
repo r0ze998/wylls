@@ -19,6 +19,14 @@
 //! - **BeaconLog**: once per bell, `PostBeacon` for every region whose log
 //!   is behind the latest round. Class N.
 //!
+//! - **Float scan** (fix-keeper-float-scan): an anchor and its seed cache
+//!   hold rent until the archive duty closes them at `A + archive_after`,
+//!   and that duty knows only the anchors read here. A fresh process
+//!   therefore also reads, once, the bells behind the [`SCAN_BELLS`] it
+//!   posts, as far back as [`keep_bells`] keeps them. Read only: a bell
+//!   back there with no anchor is archived or was never posted, and is
+//!   not posted now.
+//!
 //! Every rule time comes from the chain's Clock (the `now` of the tick).
 //! No anchor is planned for a bell at or after the season's `end_bell`
 //! (the program refuses it; W6T-2).
@@ -43,6 +51,19 @@ use crate::Tick;
 pub const MULTI_MAX_REGIONS: usize = frontier_abi::budgets::MULTI_MAX_REGIONS;
 /// Bells one tick scans for anchors (catch-up after an outage).
 const SCAN_BELLS: u32 = 256;
+/// Anchor addresses the float scan reads per tick: 82 `getMultipleAccounts`
+/// of 100. The derived reach of a 48-h season, 16 regions, is 5,120 (52).
+const FLOAT_KEYS_PER_TICK: usize = 8_192;
+/// Bells behind the current one whose anchors are kept for the archive
+/// duty: the archive delay, plus the bells an anchor may land after its own
+/// (a catch-up posts [`SCAN_BELLS`] back, and the delay counts from the
+/// landing), plus a margin for the archive itself. Never less than
+/// `rescan_bells` (an operator looking for older float raises that).
+pub fn keep_bells(archive_after: u32, rescan_bells: u32) -> u32 {
+    (archive_after.div_ceil(fclient::abi::BELL_SECS as u32) + SCAN_BELLS + ARCHIVE_MARGIN_BELLS)
+        .max(rescan_bells)
+}
+const ARCHIVE_MARGIN_BELLS: u32 = 32;
 /// Nonces a seed write may rotate through.
 const NONCES: usize = 8;
 /// Cache addresses probed per tick for anchors whose cache this process
@@ -109,6 +130,16 @@ pub struct BeaconDuty {
     /// still missing (`[from, to)`), alerted once each (integ-W2 review of
     /// W2-F: one missing `(b, r)` must not freeze the scan of every region).
     pub skipped: Vec<(u32, u32)>,
+    /// The float scan's bells still to read, `[next, to)`; `None` until the
+    /// first anchor scan fixed `to` (the first bell that scan covers).
+    pub float_scan: Option<(u32, u32)>,
+    /// Addresses the float scan read, and anchors it found.
+    pub float_read: u64,
+    pub float_found: u64,
+    /// Seed caches the float scan found alive behind an archived anchor,
+    /// `(bell, region, nonce, rent_to)`: the archive duty takes and closes
+    /// them.
+    pub float_caches: Vec<(u32, u8, u8, Address)>,
 }
 
 impl BeaconDuty {
@@ -126,6 +157,10 @@ impl BeaconDuty {
             anchor_latency: vec![],
             seed_latency: vec![],
             skipped: vec![],
+            float_scan: None,
+            float_read: 0,
+            float_found: 0,
+            float_caches: vec![],
         }
     }
 
@@ -161,12 +196,24 @@ impl BeaconDuty {
                 );
             }
         }
+        // Nothing of the game waits for the float: a failed read is tried
+        // again next tick, and this tick's anchors and seeds still go out.
+        let keep = keep_bells(t.clock.archive_after, t.cfg.rescan_bells);
+        if t.cfg.has_role("archive") {
+            if let Err(e) = self
+                .float_plan(t, b_now.saturating_sub(keep), port, journal)
+                .await
+            {
+                if let Some(j) = journal {
+                    let _ = j.alert(t.slot, "float-scan", &format!("read failed, retried: {e}"));
+                }
+            }
+        }
         self.seeds_plan(t, port, drand, rounds, engine, journal)
             .await?;
         self.beacon_log_plan(t, b_now, port, drand, rounds, engine)
             .await?;
-        // Keep what the archive duty needs (48 h + margin), drop the rest.
-        let keep = t.clock.archive_after / 600 + 2 * 144;
+        // Keep what the archive duty needs, drop the rest.
         let floor = b_now.saturating_sub(keep);
         self.anchors.retain(|(b, _), _| *b >= floor);
         self.first_seen.retain(|b, _| *b >= floor);
@@ -191,9 +238,12 @@ impl BeaconDuty {
         // The last bell with an anchor: the program refuses one at or after
         // `end_bell` (`BadData`; 4,218 refused in the w6-s7 drain, W6T-2).
         let last = (b_now - 1).min(t.season.end_bell - 1);
+        // (A first scan starts inside the window: the bells behind it were
+        // not "left with an anchor missing", nobody looked yet.)
         let mut start = *self
             .next_bell
-            .get_or_insert(b_now.saturating_sub(t.cfg.rescan_bells));
+            .get_or_insert(b_now.saturating_sub(t.cfg.rescan_bells.min(SCAN_BELLS)));
+        self.float_scan.get_or_insert((0, start));
         // The window always reaches the newest bell: a bell older than the
         // window whose anchor is still missing is left behind (and alerted)
         // rather than holding every newer bell back.
@@ -215,32 +265,15 @@ impl BeaconDuty {
         let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
         let got = port.accounts(&keys, 0).await?;
         for (&(b, r), acct) in want.iter().zip(got) {
-            let Some(acct) = acct else { continue };
-            if acct.owner != t.addrs.program {
-                continue;
-            }
-            let Ok(an) = BellAnchor::decode(&acct.data) else {
+            let Some(info) = anchor_info(t, b, r, acct) else {
                 continue;
             };
-            if an.bell != b || an.region != r || an.season_id != t.addrs.season_id {
-                continue;
-            }
             if let Some(f) = self.first_seen.get(&b) {
-                self.anchor_latency.push(an.slot.saturating_sub(*f));
+                self.anchor_latency.push(info.slot.saturating_sub(*f));
             }
             // Present: its fallback (if any) has nothing left to do.
             engine.cancel(&anchor_key(b, r), CancelReason::ChainStateObserved);
-            self.anchors.insert(
-                (b, r),
-                AnchorInfo {
-                    a: an.a,
-                    slot: an.slot,
-                    round: an.round,
-                    rent_to: an.rent_to,
-                    cache: None,
-                    archived: false,
-                },
-            );
+            self.anchors.insert((b, r), info);
         }
         // Plan the missing ones, bell by bell.
         let chunks = self.chunks();
@@ -331,6 +364,93 @@ impl BeaconDuty {
         Ok(())
     }
 
+    /// The float scan: the anchors of `[floor, first bell the anchor scan
+    /// covered)` that are still on chain, once per process, oldest (due
+    /// first) first, and the caches of those already archived. Plans no write.
+    async fn float_plan<P: ChainPort>(
+        &mut self,
+        t: &Tick<'_>,
+        floor: u32,
+        port: &P,
+        journal: Option<&Journal>,
+    ) -> PortResult<()> {
+        let Some((next, to)) = self.float_scan else {
+            return Ok(());
+        };
+        let from = next.max(floor);
+        if from >= to || self.regions.is_empty() {
+            self.float_scan = Some((to, to));
+            return Ok(());
+        }
+        let bells = (FLOAT_KEYS_PER_TICK / self.regions.len()) as u32;
+        let end = to.min(from.saturating_add(bells));
+        let want: Vec<(u32, u8)> = (from..end)
+            .flat_map(|b| self.regions.iter().map(move |&r| (b, r)))
+            .collect();
+        let keys: Vec<Address> = want.iter().map(|&(b, r)| t.addrs.anchor(b, r)).collect();
+        let got = port.accounts(&keys, 0).await?;
+        let found: Vec<((u32, u8), Option<AnchorInfo>)> = want
+            .iter()
+            .zip(got)
+            .map(|(&(b, r), acct)| ((b, r), anchor_info(t, b, r, acct)))
+            .collect();
+        // No anchor, yet this keeper posted a cache there: the anchor was
+        // archived (a cache needs one, and only the archive closes it). A
+        // batch that landed while no process watched leaves such caches.
+        let gone: BTreeSet<(u32, u8)> = found
+            .iter()
+            .filter(|(_, i)| i.is_none())
+            .map(|(k, _)| *k)
+            .collect();
+        let mut caches: Vec<(u32, u8, u8)> = vec![];
+        for b in gone.iter().map(|k| k.0).collect::<BTreeSet<u32>>() {
+            for k in journal
+                .and_then(|j| j.object_keys_with_prefix(&format!("seed:{b}:")).ok())
+                .unwrap_or_default()
+            {
+                let p: Vec<u32> = k
+                    .split(':')
+                    .skip(2)
+                    .filter_map(|x| x.parse().ok())
+                    .collect();
+                if let [r @ 0..=15, n @ 0..=255] = p[..] {
+                    if gone.contains(&(b, r as u8)) {
+                        caches.push((b, r as u8, n as u8));
+                    }
+                }
+            }
+        }
+        let cache_keys: Vec<Address> = caches
+            .iter()
+            .map(|&(b, r, n)| t.addrs.seed_cache(b, r, n))
+            .collect();
+        let got = if cache_keys.is_empty() {
+            vec![]
+        } else {
+            port.accounts(&cache_keys, 0).await?
+        };
+        for (&(b, r, n), acct) in caches.iter().zip(got) {
+            let Some(c) = acct
+                .filter(|a| a.owner == t.addrs.program)
+                .and_then(|a| SeedCache::decode(&a.data).ok())
+            else {
+                continue;
+            };
+            if c.bell == b && c.region == r && c.nonce == n {
+                self.float_caches.push((b, r, n, c.rent_to));
+            }
+        }
+        self.float_read += (keys.len() + cache_keys.len()) as u64;
+        for (k, info) in found {
+            if let Some(info) = info {
+                self.float_found += 1;
+                self.anchors.entry(k).or_insert(info);
+            }
+        }
+        self.float_scan = Some((end, to));
+        Ok(())
+    }
+
     async fn seeds_plan<P: ChainPort, D: DrandPort>(
         &mut self,
         t: &Tick<'_>,
@@ -352,12 +472,16 @@ impl BeaconDuty {
             }
         }
         let mut probe_budget = PROBE_PER_TICK;
-        let unknown: Vec<(u32, u8)> = self
+        let mut unknown: Vec<(u32, u8)> = self
             .anchors
             .iter()
             .filter(|(k, a)| a.cache.is_none() && !a.archived && !self.seeds.contains_key(k))
             .map(|(k, _)| *k)
             .collect();
+        // The float scan's anchors take the probe budget last: the newer
+        // bells' seeds are what marches and tickets wait for.
+        let float_to = self.float_scan.map_or(0, |(_, to)| to);
+        unknown.sort_by_key(|&(b, r)| (b < float_to, b, r));
         for (b, r) in unknown {
             if self.journal_checked.insert((b, r)) {
                 // First the nonces this keeper's journal names.
@@ -549,6 +673,25 @@ impl BeaconDuty {
             self.contested_bells.insert(b);
         }
     }
+}
+
+/// THE anchor of `(b, r)` in `acct`, if it is one.
+fn anchor_info(
+    t: &Tick<'_>,
+    b: u32,
+    r: u8,
+    acct: Option<fclient::ports::Account>,
+) -> Option<AnchorInfo> {
+    let acct = acct.filter(|a| a.owner == t.addrs.program)?;
+    let an = BellAnchor::decode(&acct.data).ok()?;
+    (an.bell == b && an.region == r && an.season_id == t.addrs.season_id).then_some(AnchorInfo {
+        a: an.a,
+        slot: an.slot,
+        round: an.round,
+        rent_to: an.rent_to,
+        cache: None,
+        archived: false,
+    })
 }
 
 /// Whether a region's BeaconLog takes a post this bell: behind `latest`

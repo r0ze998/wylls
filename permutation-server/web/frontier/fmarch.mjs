@@ -20,7 +20,7 @@ import { encodePath, pack, unpack, validate, STANCES, RETREAT_MAX_BPS, MAX_PATH_
 import { MAX_PATH_PROVINCES } from './fcaravan.mjs';
 import { minTipLamports, tipPresets, tipPriorityMilli, departEscrow } from '../sdk/frontier/fees.mjs';
 import * as book from './marchbook.mjs';
-import { tileHex } from './fgeo.mjs';
+import { tileHex, hexDistance } from './fgeo.mjs';
 import { planBounded } from './froute-bounded.mjs';
 import { isFinal } from './fland.mjs';
 import { earliestArrivalBell } from './fpacing.mjs';
@@ -122,10 +122,14 @@ export const hostInTransit = (holding, hostId) => holding.transit.some(t => t.st
  * lands: the page computes it for a departure DEPART_MARGIN_SECS later and
  * recomputes it at send time (sendMarch `earliestAtSend`).
  */
-export function planRoute(kernel, { from, to, unit, seeds, blocked = [] }) {
+export function planRoute(kernel, { from, to, unit, seeds, blocked = [], closed = null }) {
   if (!kernel) return { ok: false, code: 'NoKernel' };
   const start = tileHex(from.p, from.q, from.tile), dest = tileHex(to.p, to.q, to.tile);
   if (!start || !dest) return { ok: false, code: 'BadTile' };
+  // (fix-loop34, loop-play34 BREAK-1: the route goes AROUND land without a Province — the program reads every province
+  //  of the path at Reveal and refuses an absent one — instead of through it, then being taken back with RouteNotOpen
+  //  while the keep list called the keep reachable. Every page planner passes the same `closed` (map/world.mjs closedPlaceOf))
+  if (typeof closed === 'function') blocked = [...blocked, ...closedRouteHexes(from, to, closed)];
   const r = kernel.call('plan_path', { start, dest, unit, blocked, seeds });
   if (!r.ok) return { ok: false, code: 'PlannerRefused', reason: r.reason ?? null };
   // (the kernel's planner checks the province limit only after choosing the fastest route: when that route crosses a
@@ -139,6 +143,25 @@ export function planRoute(kernel, { from, to, unit, seeds, blocked = [] }) {
     return { ok: false, code: r.value ? 'Path' : 'NoPath' };
   }
   return { ok: true, route: r.value };
+}
+
+/**
+ * (fix-loop34) The tiles of every province a route from `from` to `to` could cross (within MAX_PATH_PROVINCES of both:
+ * a route enters at most that many provinces) that `closed(p, q)` says has no Province, as planner hexes `{q, r}`.
+ * The origin's and the destination's own provinces are never added (the card refuses a closed destination itself).
+ */
+export function closedRouteHexes(from, to, closed) {
+  const out = [], R = MAX_PATH_PROVINCES;
+  for (let dp = -R; dp <= R; dp++) for (let dq = -R; dq <= R; dq++) {
+    const p = from.p + dp, q = from.q + dq;
+    if (hexDistance(from.p, from.q, p, q) > R || hexDistance(to.p, to.q, p, q) > R) continue;
+    if ((p === from.p && q === from.q) || (p === to.p && q === to.q)) continue;
+    let shut = false;
+    try { shut = !!closed(p, q); } catch { shut = false; }
+    if (!shut) continue;
+    for (let t = 0; t < PROVINCE_TILES; t++) { const h = tileHex(p, q, t); if (h) out.push({ q: h.q, r: h.r }); }
+  }
+  return out;
 }
 
 /**

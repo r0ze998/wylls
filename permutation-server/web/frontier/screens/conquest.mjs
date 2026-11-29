@@ -342,8 +342,15 @@ export function renderReach(FS) {
   //  that a host can go and defend it (fkeepreach.mjs defendableKeeps, `defend: true`; the host's forts card says
   //  「守りに向かう」). Here it stood under "keeps of other nations", named by its own nation, with nothing saying
   //  it is to be defended. It has its own list and its own words now; the list of other nations' keeps is theirs alone)
+  // (fix-loop34, loop-play34 BREAK-3: 「守りに向かう」 looked like a button and was plain text. It is the button now: with the
+  //  host the row was measured from, the same order the host's forts card opens (cq-march: the reinforce order to the keep's
+  //  tile, stance hold); measured from the village (no host can depart yet), the keep itself, whose card offers
+  //  「守りに送る軍勢を選ぶ」)
+  const defendBtn = x => (x.origin?.host
+    ? html`<button type="button" class="btn small primary kr-defend-go" data-act="cq-march" data-host="${x.origin.host}" data-p="${x.p}" data-q="${x.q}" data-tile="${x.tile}" aria-label="${L`守りに向かう`}: ${L`州 ${x.p},${x.q}`}">${icon('shield')}${L`守りに向かう`}</button>`
+    : html`<button type="button" class="btn small primary kr-defend-go" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`守りに向かう`}: ${L`州 ${x.p},${x.q}`}">${icon('shield')}${L`守りに向かう`}</button>`);
   const defendRow = x => html`<li class="kr-row kr-row-defend kh-n${x.holder}" data-keep-defend="${x.p},${x.q}">${crest(x.holder, 24)}<span class="kr-main"><strong>${L`州 ${x.p},${x.q}`}</strong> · ${L`あなたの国が保持`}${Number.isFinite(x.troops) ? html` · ${L`守備兵 ${fmtNum(x.troops)}`}` : ''} · ${keepRouteLine(x.route, FS)}${x.origin?.host ? html` <span class="muted">${UNITS[UNIT_ORDER[x.origin.unit]]} ${fmtNum(x.origin.troops)}</span>` : ''}
-      <span class="kr-defend">${icon('shield')}<strong>${L`守りに向かう`}</strong> · ${L`マスに残れば占拠を止めます`}</span></span>
+      <span class="kr-defend">${defendBtn(x)} ${L`マスに残れば占拠を止めます`}</span></span>
     <button type="button" class="btn small" data-act="goto" data-p="${x.p}" data-q="${x.q}" aria-label="${L`そこへ移動`}: ${L`州 ${x.p},${x.q}`}">${L`そこへ移動`}</button></li>`;
   const defends = r?.ok ? r.rows.filter(x => x.defend === true) : [], rest = r?.ok ? r.rows.filter(x => x.defend !== true) : [];
   // (fix-loop8, LP7-6: a keep the viewer's own host is on is said apart — held, not to be reached)
@@ -394,6 +401,7 @@ export function renderStandings(FS) {
     <p>${continuous ? L`この世界は続きます。戦期の区切り・勝敗・集計は未決定です。州・時間は、州を保った時間の記録です（1州を1時間で1州・時間）。` : intro}</p>
     ${continuous ? html`<p class="conquest-season-clock">${L`この世界は続きます（終わりの時刻はありません）。戦期は未決定です。`}</p>`
       : ended ? html`<p class="conquest-season-clock muted">${L`この試しの世界は第${fmtNum(endBell)}ターンで新しい命令の受付を終えました。試しの世界の上限で、勝ち負けの決まりではありません。`}${isFinal ? '' : html` ${L`最後の戦いの記録を待っています。`}`}</p>`
+      : FS.sample?.demo ? ''   /* (walletless demo: no test-world end turn while it is ahead; seasonterms deadlineLine) */
       : html`<p class="conquest-season-clock">${L`この試しの世界が新しい命令を受け付けるのは第${fmtNum(endBell)}ターンまでです（残り：${turnsLine(Math.max(0, endBell - (FS.nowBell ?? 0)))}）。試しの世界の上限で、勝ち負けの決まりではありません。`}</p>`}
     ${rows ? html`<table class="stores conquest-scores"><thead><tr><th>${L`記録順`}</th><th>${L`国`}</th><th>${L`支配する州`}</th><th>${L`州・時間`}</th></tr></thead><tbody>${rows.map(r => html`<tr class="${r.faction === FS.citizen?.faction ? 'is-mine' : ''}"><td>${fmtNum(r.rank)}</td><th scope="row"><span class="cs-nation kh-n${r.faction}">${crest(r.faction, 22)}<span>${factionName(r.faction)}</span></span>${r.faction === FS.citizen?.faction ? html` <span class="tag">${L`あなたの国`}</span>` : ''}</th><td>${fmtNum(r.provinces)}</td><td>${fmtNum(Math.round(Number(r.score) * seconds / 360) / 10)}</td></tr>`)}</tbody></table>
       <p class="muted">${L`第${fmtNum(record.bell)}ターンまでの州・時間の参考記録です。記録だけで、これで勝ち負けや賞金は決まりません。`}</p>` : html`<p class="muted">${cq?.status === 'error' ? L`記録を読み込めませんでした。再取得してください。` : L`州・時間の記録を読み込んでいます。`}</p>`}

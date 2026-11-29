@@ -5,7 +5,7 @@
 //   node scripts/devnet/verify-watch.mjs --rpc URL --program ID --season N --data DIR
 //        --verify-bin PATH [--pull-bin PATH] --program-so SO [--pinned-sha256 HEX] [--ruleset HEX]
 //        [--once | --every MIN] [--max-rps 1] [--settle-tries 3] [--until UNIX] [--devnet]
-//        [--keep-on-fail] [--skip-no-program-ix]
+//        [--keep-on-fail] [--skip-no-program-ix] [--incremental [--chunk N]]
 //   node scripts/devnet/verify-watch.mjs --judge-only --data DIR … (re-judge DIR/input.json.gz, no RPC)
 //
 // Each cycle: `PULL_BIN pull` (archive the new signatures since the stored cursor in DIR/findex — the verifier's
@@ -19,21 +19,26 @@
 // UNVERIFIABLE even with FAIL findings: the watch reads the findings); 2 bad arguments, another watch holds DIR's
 // lock, or a refused RPC.
 // --pull-bin defaults to --verify-bin (the pull subcommand needs a frontier-verify built from this branch or later;
-// the judge may be an older build, e.g. the devnet run dir's).
+// the judge must answer `features` with playable-lane, so it is a build with the probe or later — see the start check).
 // RPC: loopback always; https://api.devnet.solana.com only with --devnet; nothing else (checkRpc).
 // Owner questions Q-W3VW-1..4 are flags (defaults = the safe choice): --max-rps (default 1), --every MIN,
 // --keep-on-fail (default: the first FAIL stops the loop, exit 1; with it the loop goes on and exits 1 at --until),
 // --skip-no-program-ix (default off; pull leaves out transactions with no top-level instruction to the program).
+// --incremental [--chunk N] (default off; verify-local-source): the pull archives every N (default 100) new
+// transactions as it goes and takes each one's balances from the same getTransaction (≈ 1 getTransaction per new
+// transaction instead of 2; same devnet source, same judge input). Off = the pull exactly as before.
+// Start check (verify-bin-rebuild): `VERIFY_BIN features` must report `playable-lane` (and no mutate-*), else the watch
+// refuses to start (exit 2, nothing pulled): a judge without the lane FAILs every playable-lane season (74f60922).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, openSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { DEFAULTS, QUICKNET_PK, checkRpc, classify, gapMsFor, logLine, nextDelayMin, summarizeReport } from './verify-watch-lib.mjs';
+import { DEFAULTS, QUICKNET_PK, checkRpc, checkVerifierFeatures, classify, gapMsFor, logLine, nextDelayMin, summarizeReport } from './verify-watch-lib.mjs';
 
 const KEEP_REPORTS = 48;
 
 function parseArgs(argv) {
-  const o = { once: false, judgeOnly: false, devnet: false, keepOnFail: false, skipNoProgramIx: false, maxRps: DEFAULTS.maxRps, settleTries: DEFAULTS.settleTries, every: null, until: null };
+  const o = { once: false, judgeOnly: false, devnet: false, keepOnFail: false, skipNoProgramIx: false, incremental: false, chunk: null, maxRps: DEFAULTS.maxRps, settleTries: DEFAULTS.settleTries, every: null, until: null };
   const need = (i, k) => { if (i + 1 >= argv.length) usage(`${k} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -56,6 +61,8 @@ function parseArgs(argv) {
       case '--devnet': o.devnet = true; break;
       case '--keep-on-fail': o.keepOnFail = true; break;
       case '--skip-no-program-ix': o.skipNoProgramIx = true; break;
+      case '--incremental': o.incremental = true; break;
+      case '--chunk': o.chunk = Number(need(i, k)); i++; break;
       case '-h': case '--help': usage(null); break;
       default: usage(`unknown argument ${k}`);
     }
@@ -69,6 +76,7 @@ function parseArgs(argv) {
     if (!r.ok) usage(`--rpc: ${r.why}`);
   }
   if (!o.once && !(o.every > 0)) usage('give --once or --every MIN');
+  if (o.chunk !== null && !(o.incremental && Number.isInteger(o.chunk) && o.chunk >= 1 && o.chunk <= 1000)) usage('--chunk N (1..1000) needs --incremental');
   o.pullBin ??= o.verifyBin;
   o.gapMs = gapMsFor(o.maxRps);
   return o;
@@ -132,7 +140,8 @@ async function cycle(o) {
   } else {
     const r = await run(o.pullBin, ['pull', '--program', o.program, '--season', String(o.season), '--rpc', o.rpc,
       '--data', o.data, '--rpc-min-gap-ms', String(o.gapMs), '--settle-tries', String(o.settleTries),
-      ...(o.ruleset ? ['--ruleset', o.ruleset] : []), ...(o.skipNoProgramIx ? ['--skip-no-program-ix'] : [])]);
+      ...(o.ruleset ? ['--ruleset', o.ruleset] : []), ...(o.skipNoProgramIx ? ['--skip-no-program-ix'] : []),
+      ...(o.incremental ? ['--incremental', ...(o.chunk !== null ? ['--chunk', String(o.chunk)] : [])] : [])]);
     const last = r.stdout.trim().split('\n').pop();
     try { pull = JSON.parse(last); } catch { pull = { ok: false, error: `exit ${r.code}: ${(r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200)}` }; }
     if (pull.ok !== false) writeFileSync(path.join(o.data, 'last-pull.json'), JSON.stringify(pull, null, 1));
@@ -167,6 +176,8 @@ async function cycle(o) {
 
 async function main() {
   const o = parseArgs(process.argv.slice(2));
+  const feat = checkVerifierFeatures(await run(o.verifyBin, ['features']));
+  if (!feat.ok) { console.error(`verify-watch: refusing to start: --verify-bin ${o.verifyBin}: ${feat.why}`); process.exit(2); }
   mkdirSync(o.data, { recursive: true });
   lock(o.data);
   if (o.pinned) {
