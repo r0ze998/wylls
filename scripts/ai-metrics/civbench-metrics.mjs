@@ -36,6 +36,8 @@ export function main(argv = process.argv.slice(2), print = console.log) {
     const m = r.monitoring, f = r.followThrough, d = m.domains;
     const dom = Object.entries(d).map(([k, v]) => `${k} ${v.per100}/100t gap ${v.maxGap} blind ${v.blindPct}%`).join(' · ');
     print(`${r.file}\n  turns ${m.first}–${m.last} (${m.turns}) · ${dom}\n  plans ${f.plans} (stopped ${f.stopped}) · commitments ${f.commitments} (+${f.censored} censored) · RAG@${n} ${f.ragAtN ?? '—'} (${f.executedAtN}) · first step ≤${n} ${f.firstStepAtN}/${f.firstSteps} · ever ${f.ever} · refused ${f.refused} · abandoned ${f.abandoned} · lag p50 ${f.lag.p50 ?? '—'} max ${f.lag.max ?? '—'}${r.badLines ? ` · ${r.badLines} unreadable lines` : ''}`);
+    // (civbench-impl: a model resident's commitment log, only when the log has one)
+    if (r.commitLog) { const c = r.commitLog; print(`  commit log: made ${c.made} · kept ${c.kept} (≤${n}: ${c.keptWithinN}) · missed ${c.missed} · dropped ${c.dropped} · refused ${c.refused} · open ${c.open} · rate ${c.rate ?? '—'} · lag p50 ${c.lag.p50 ?? '—'} max ${c.lag.max ?? '—'}`); }
   }
   const dom = Object.entries(sum.domains).map(([k, v]) => `${k} ${v.per100}/100t max gap ${v.maxGap} blind ${v.blindPct}%`).join(' · ');
   print(`TOTAL ${sum.logs} logs, ${sum.turns} turns · ${dom}\n  plans ${sum.plans} (stopped ${sum.stopped}) · commitments ${sum.commitments} (+${sum.censored} censored) · RAG@${n} ${sum.ragAtN ?? '—'} (${sum.executedAtN}) · first step ≤${n} ${sum.firstStepAtN}/${sum.firstSteps} = ${sum.firstStepRate ?? '—'} · ever ${sum.ever} · refused ${sum.refused} · abandoned ${sum.abandoned}`);

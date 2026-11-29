@@ -12,6 +12,10 @@ workstream ⑬'s local resident, `workstreams/13-citizens/resident/local/runner.
   run past the end of the log are left out ("censored"). Also reported: the first steps that landed within N turns,
   steps refused, and steps abandoned when their plan was stopped or replaced.
 
+- **Commitment log** (civbench-impl): with ⑬ `--commit-log`, a model resident's structured commitments (`commit`
+  lines: made, kept with its lag, missed, dropped). Executed within N = kept with lag ≤ N, of the closed ones (open
+  ones at the log's end are not counted). Shown only for a log that has commit lines.
+
 The idea comes from [lmwilki/civ6-mcp](https://github.com/lmwilki/civ6-mcp) (`scripts/analyze.py` `cmd_sensorium`,
 `cmd_reflection_gap`). There is one deliberate difference: a look covers only the turns **after** it, not ±5 turns
 around it.
