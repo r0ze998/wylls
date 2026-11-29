@@ -59,10 +59,12 @@ jobs:
         env:
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
+          # the absolute address of the site: the link-preview (Open Graph / X card) tags need it (demo-ogp)
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
           npm ci --ignore-scripts
-          node build.mjs --base "$BASE" --live-url "$LIVE_URL"
-          node check.mjs
+          node build.mjs --base "$BASE" --live-url "$LIVE_URL" --site-url "$SITE_URL"
+          node check.mjs --site-url "$SITE_URL"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: permutation-gateway/demo/dist
