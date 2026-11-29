@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -164,6 +164,10 @@ the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
    muster waits and is sent once, as soon as the province is ready (no need to press again; it is withdrawn if the
    unit or the number changes). Even in `--demo` at ×60 this wait is now rare (#146: your province is ready for a muster
    about 80 % of the time, before about 30 %; in verify-pr146 the line was absent and the order went at once; §8.2).
+   A press the page judged ready can still be refused by the runner at that moment (the page's clock trails the world's by
+   a moment under load; loop-play34: "That did not work / The host has not been ordered to form up yet."): since fix-loop34
+   that refusal is not shown as an error, the same muster waits instead ("The turn changed while sending and the province
+   had not finished its last turn (the order to form a host was not sent). It is sent once as soon as …") and goes once.
    The village screen's "Troops" → "Form" cannot be pressed while the province settles
    (only the bottom bar's "Form a host" waits and sends). While the host forms, the guide at the top right says
    "Guide 2/8 Wait for the host to form" (with something to do meanwhile added as "Meanwhile: Open the build list" or the like). When it
@@ -215,6 +219,10 @@ the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
    The arrival turn can move on by one or two while the card is open or the send waits for the province (loop-play21: row turn 22,
    card turn 23, "It arrives on turn 24" after the wait).
    While the province is settling, the same order is sent once, as soon as it can be. "The first march" means it left.
+   A route never crosses land with no province yet (a place in a ring that is still being opened): the keep row, the guide
+   and the order card plan the same way around it (fix-loop34; in loop-play34 a host on a camp got "The route crosses land
+   whose province is not open yet …" for a keep its list called reachable). A keep that can only be reached through such
+   land is not listed as reachable.
    The keep row, the march card and the rules' forecast now say the same thing (fix-loop22, #267). Once the forecast is
    made, the card's outlook word comes from it: "Favoured" when every try stays on the tile, "Even" when some do,
    "Outmatched" when none do ("A guide from the rules: it stayed on the tile in M of N tries"); until then the troop-ratio
@@ -293,7 +301,7 @@ Good to know:
   with a keep held by some nation (on the usual map: one per nation). Heartland keeps (rings 2–3) are protected and
   cannot be taken, but **ring-1 keeps can be contested**. In a kept world too the AI residents march there (in the #98
   check: departures on turn 8, clashes on turns 12–13); when your own nation's keep is attacked, a notice says
-  "(nation) began contesting the keep of province P,Q / Your nation is defending". "Nation & territory" lists it under "Keeps of your nation that another nation is taking … Defend", also when no host of yours can reach that keep (it then adds "None of your hosts can reach it now."; #130). Only the middle province (0,0) is "Ring 0 (centre, no province)": never
+  "(nation) began contesting the keep of province P,Q / Your nation is defending". "Nation & territory" lists it under "Keeps of your nation that another nation is taking … Defend" ("Defend" is a button since fix-loop34: it opens the order card to reinforce the keep with the host the row names, or the keep's own card "Choose a host to reinforce the keep · Send to reinforce" when no host can depart yet; "Go there" only moves the map), also when no host of yours can reach that keep (it then adds "None of your hosts can reach it now."; #130). Only the middle province (0,0) is "Ring 0 (centre, no province)": never
   a destination or a road. A first village can only stand in ring 2 or further out.
 - **Because of the fog, the keep list shows only the other nations' keeps you can see** (§5). "No other nation's keep you have seen is within this host's reach now." is not a defect.
 - **The second fog exception: the capture demo's prepared keep** (`--demo`, `--demo --two` only; fix-lp29-fog-fort, owner
