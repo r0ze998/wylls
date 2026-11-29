@@ -31,6 +31,7 @@ import { reachWhy } from './keeps.mjs';
 import { mountOwnClash } from './ownclash.mjs';
 import { autoPanDefault } from './autopan.mjs';
 import { fogNow, viewKeeps } from './fog.mjs';
+import { closedPlaceOf, closedRevOf } from './world.mjs';
 
 const int = Number.isInteger;
 
@@ -86,7 +87,7 @@ export function keepReachOf(fs, h) {
   if (!h || !cq?.keeps?.size || !fs.kernel || !int(me)) return null;
   const nowBell = fs.nowBell ?? 0;
   const keeps = viewKeeps(cq.keeps);   // (the fog of war of a local test world: map/fog.mjs)
-  const r = reachableKeeps({ kernel: fs.kernel, keeps, origins: [{ p: h.p, q: h.q, tile: h.tile, unit: h.unit }], seeds: (fs.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), faction: me, nowBell, blocked: palisadeHexesOf(fs) });
+  const r = reachableKeeps({ kernel: fs.kernel, keeps, origins: [{ p: h.p, q: h.q, tile: h.tile, unit: h.unit }], seeds: (fs.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), faction: me, nowBell, blocked: palisadeHexesOf(fs), closed: closedPlaceOf(fs) });
   if (!r.ok) return null;
   const secsPerTurn = Number(fs.season?.bellSecs ?? 600) || 600, departTs = (fs.chain?.now?.() ?? 0) + departMargin(fs.chain?.rate);
   const turnOf = secs => {
@@ -121,7 +122,7 @@ export function mountKeepBoard({ map, state = () => FS, clash = null } = {}) {
     // the default reach: only until the page lights its own (`map.setKeepReach`)
     if (!map.keeps?.reachOwn) {
       const h = feed.enabled ? handHostOf(fs) : null;
-      const k = h ? `${h.id}|${h.p},${h.q},${h.tile}|${fs.nowBell}|${fs.conquest?.control?.bell ?? ''}|${fs.kernel ? 1 : 0}|${fs.conquest?.keeps?.size ?? 0}` : '';
+      const k = h ? `${h.id}|${h.p},${h.q},${h.tile}|${fs.nowBell}|${fs.conquest?.control?.bell ?? ''}|${fs.kernel ? 1 : 0}|${fs.conquest?.keeps?.size ?? 0}|${closedRevOf(fs)}` : '';
       if (k !== key) {
         key = k;
         let list = null;

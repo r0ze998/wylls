@@ -55,14 +55,14 @@ export function defendableKeeps(keeps, { faction }) {
  *   undetermined `['p,q', …]`: candidate keeps whose route search hit its budget for some origin and found none
  *                (not known either way: never counted as unreachable)
  */
-export function reachableKeeps({ kernel, keeps, origins = [], seeds = [], faction, nowBell = 0, blocked = [] }) {
+export function reachableKeeps({ kernel, keeps, origins = [], seeds = [], faction, nowBell = 0, blocked = [], closed = null }) {
   if (!kernel) return { ok: false, code: 'NoKernel' };
   const rows = [], unreachable = [], undetermined = [];
   const candidates = [...contestableKeeps(keeps, { faction, nowBell }).map(k => [k, false]), ...defendableKeeps(keeps, { faction }).map(k => [k, true])];
   for (const [k, defend] of candidates) {
     let best = null, budget = false;
     for (const o of origins) {
-      const r = planRoute(kernel, { from: { p: o.p, q: o.q, tile: o.tile }, to: { p: k.p, q: k.q, tile: k.tile }, unit: o.unit, seeds, blocked });
+      const r = planRoute(kernel, { from: { p: o.p, q: o.q, tile: o.tile }, to: { p: k.p, q: k.q, tile: k.tile }, unit: o.unit, seeds, blocked, closed });
       if (r.ok && (!best || r.route.secs < best.route.secs)) best = { route: r.route, origin: o };
       else if (!r.ok && r.code === 'PlannerBudget') budget = true;
     }
@@ -76,12 +76,12 @@ export function reachableKeeps({ kernel, keeps, origins = [], seeds = [], factio
 }
 
 /** The cache key: every origin's tile and unit, the turn, and the control snapshot the keeps came from. */
-export function reachKey({ origins = [], nowBell = 0, controlBell = null, faction = null, blocked = [], keeps = null }) {
+export function reachKey({ origins = [], nowBell = 0, controlBell = null, faction = null, blocked = [], keeps = null, closedRev = '' }) {
   // (the loop-play report B9: the keeps the page holds grow WITHIN a turn — a ring's village list arrives after the
   //  control snapshot — and the answer computed before that stood until the turn changed: "no keep within reach" for one
   //  turn beside a keep 23 steps away. How many keeps the question was asked over is part of the question)
   const n = keeps instanceof Map ? keeps.size : Array.isArray(keeps) ? keeps.length : keeps && typeof keeps === 'object' ? Object.keys(keeps).length : null;
-  return `${faction}|${nowBell}|${controlBell}|${origins.map(o => `${o.p},${o.q},${o.tile},${o.unit}`).join(';')}${blocked.length ? `|x${blocked.map(h => `${h.q},${h.r}`).join(';')}` : ''}${n === null ? '' : `|k${n}`}`;
+  return `${faction}|${nowBell}|${controlBell}|${origins.map(o => `${o.p},${o.q},${o.tile},${o.unit}`).join(';')}${blocked.length ? `|x${blocked.map(h => `${h.q},${h.r}`).join(';')}` : ''}${n === null ? '' : `|k${n}`}${closedRev ? `|${closedRev}` : ''}`;
 }
 
 /**
@@ -90,7 +90,7 @@ export function reachKey({ origins = [], nowBell = 0, controlBell = null, factio
  * kernel again. A missing kernel is not cached (it may load later).
  */
 export function cachedReach(cache, args) {
-  const key = reachKey({ origins: args.origins, nowBell: args.nowBell, controlBell: args.controlBell, faction: args.faction, blocked: args.blocked, keeps: args.keeps });
+  const key = reachKey({ origins: args.origins, nowBell: args.nowBell, controlBell: args.controlBell, faction: args.faction, blocked: args.blocked, keeps: args.keeps, closedRev: args.closedRev });
   if (cache?.key === key && cache.ok) return cache;
   return { key, home: !!args.home, ...reachableKeeps(args) };
 }
