@@ -675,7 +675,9 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   .sheet-handle:focus-visible { outline-offset: -3px; }
   .sheet-handle::before { content: ""; position: absolute; left: 50%; top: 7px; translate: -50% 0; width: 44px; height: 5px; border-radius: 3px; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); box-shadow: 0 1px 0 rgba(0,0,0,.5); }
   /* an open sheet: the title and the close button share the handle's row (the handle keeps the middle) */
-  .panel[data-drawer="open"] .sheet-handle { margin-bottom: -14px; background: linear-gradient(180deg, #19352f 60%, rgba(25,53,47,0) 95%); }
+  /* (fix-loop36, loop-play36 nit-8: the band under the title is solid — the scrolled card's own title showed through its
+     fade, "Village" over "…building") */
+  .panel[data-drawer="open"] .sheet-handle { margin-bottom: -14px; background: linear-gradient(180deg, #19352f 86%, rgba(25,53,47,0)); }
   .panel-head { position: sticky; top: 0; z-index: 4; height: var(--target); min-height: var(--target); margin: calc(-1 * var(--target) + 14px) 0 0; padding: 0 0 0 14px; border: 0; box-shadow: none; background: none; pointer-events: none; }
   .panel-head::before, .panel-head::after { display: none; }
   .panel-close { margin-left: auto; }
