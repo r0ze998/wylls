@@ -155,14 +155,14 @@ test('the command: an empty directory is TOTAL 0; a missing path and bad options
   assert.deepEqual(readdirSync(path.join(d, 'none')), ['decisions.jsonl'], 'stdout only: no file written');
 });
 
-// A REAL BUG (test-gaps-15, not fixed: tests-only run; inbox 2026-11-29-*-test-gaps-15-questions.md, Q-TG15-1).
-// total() rebuilds each log's blind turns from its percent ROUNDED to 0.1 (Math.round(blindPct × turns / 100)), so for
-// logs longer than ~1,000 turns the TOTAL blind % drifts: two 10,000-turn logs with 16 and 12 blind turns (true 28 of
-// 20,000 = 0.14 % → 0.1) print TOTAL 0.2 %. The 55 logs today are ~160 turns each (no visible effect).
-test('TOTAL blind % is computed from exact blind turns, not from rounded percents', { todo: 'Q-TG15-1: total() rounds per-log blind % before summing' }, () => {
+// test-gaps-15 found this bug (Q-TG15-1): total() rebuilt each log's blind turns from its percent ROUNDED to 0.1, so for
+// logs longer than ~1,000 turns the TOTAL blind % drifted. Two 10,000-turn logs with 16 and 12 blind turns (true 28 of
+// 20,000 = 0.14 % → 0.1) printed TOTAL 0.2 %. Fixed by #344 (total() sums monitoring()'s exact blindTurns); this pins it.
+test('TOTAL blind % is computed from exact blind turns, not from rounded percents', () => {
   const log = (span, blind) => ({ monitoring: monitoring(tag(Array.from({ length: span }, (_, t) => ({ step: t < blind ? 'quiet' : 'decide', bell: t }))), { window: 0 }),
     followThrough: followThrough([], {}) });
   const a = log(10000, 16), b = log(10000, 12);
+  assert.deepEqual([a.monitoring.domains.own.blindTurns, b.monitoring.domains.own.blindTurns], [16, 12]);
   assert.deepEqual([a.monitoring.domains.own.blindPct, b.monitoring.domains.own.blindPct], [0.2, 0.1]);
   assert.equal(total([a, b]).domains.own.blindPct, Math.round(1000 * 28 / 20000) / 10);
 });

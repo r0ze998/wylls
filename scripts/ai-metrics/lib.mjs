@@ -84,7 +84,7 @@ export function domainOf(line, domains = DOMAINS) {
 
 /**
  * Monitoring per domain over the turns the log spans. `window`: a turn is covered by a look at most `window` turns
- * before it (0 = the same turn). → {first, last, turns, domains: {name: {looks, lookTurns, per100, firstLook, maxGap, blindPct}}}
+ * before it (0 = the same turn). → {first, last, turns, domains: {name: {looks, lookTurns, per100, firstLook, maxGap, blindTurns, blindPct}}}
  */
 export function monitoring(tagged, { domains = DOMAINS, window = 10 } = {}) {
   const turns = tagged.map(t => t.turn).filter(isTurn);
@@ -103,7 +103,7 @@ export function monitoring(tagged, { domains = DOMAINS, window = 10 } = {}) {
       while (j + 1 < at.length && at[j + 1] <= t) j++;
       if (j < 0 || t - at[j] > window) blind++;
     }
-    res[name] = { looks, lookTurns: at.length, per100: round1(100 * at.length / span), firstLook: at[0] ?? null, maxGap, blindPct: round1(100 * blind / span) };
+    res[name] = { looks, lookTurns: at.length, per100: round1(100 * at.length / span), firstLook: at[0] ?? null, maxGap, blindTurns: blind, blindPct: round1(100 * blind / span) };
   }
   return { first, last, turns: span, window, domains: res };
 }
@@ -179,7 +179,8 @@ export function total(results) {
   const dom = {};
   for (const r of results) for (const [name, d] of Object.entries(r.monitoring.domains)) {
     const t = (dom[name] ??= { lookTurns: 0, blindTurns: 0, maxGap: 0 });
-    t.lookTurns += d.lookTurns; t.blindTurns += Math.round(d.blindPct * r.monitoring.turns / 100); t.maxGap = Math.max(t.maxGap, d.maxGap);
+    // blind turns: the exact per-log count, not rebuilt from the per-log percent rounded to 0.1 (Q-TG15-1)
+    t.lookTurns += d.lookTurns; t.blindTurns += d.blindTurns; t.maxGap = Math.max(t.maxGap, d.maxGap);
   }
   for (const d of Object.values(dom)) { d.per100 = turns ? round1(100 * d.lookTurns / turns) : null; d.blindPct = turns ? round1(100 * d.blindTurns / turns) : null; delete d.blindTurns; }
   const firstSteps = sum('firstSteps'), firstStepAtN = sum('firstStepAtN');
