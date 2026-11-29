@@ -47,13 +47,16 @@
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-fog.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { BELL_SECS } from '../../permutation-server/web/frontier/clock.mjs';
 import { hostId, hostParts } from '../../permutation-server/web/frontier/faddr.mjs';
 import { fastestPath, pack, stepSecsOf } from '../../permutation-server/web/frontier/fcaravan.mjs';
 import { locate, ringOf, tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
-import { on as busOn } from '../../permutation-server/web/frontier/fx/bus.mjs';
+import { emit as busEmit, on as busOn } from '../../permutation-server/web/frontier/fx/bus.mjs';
 import { installEffects } from '../../permutation-server/web/frontier/fx/effects.mjs';
 import { createEngine } from '../../permutation-server/web/frontier/fx/engine.mjs';
+import { TOLL_CLEAR } from '../../permutation-server/web/frontier/fx/stage.mjs';
+import { chartIsBlank, setBlankChart } from '../../permutation-server/web/frontier/map/chart.mjs';
 import { DEVNET_FOG, LOCAL_FOG, createFogger, fogActive } from '../../permutation-server/web/frontier/map/fog.mjs';
 import { createLabelPass } from '../../permutation-server/web/frontier/map/labelpass.mjs';
 import { placePoint } from '../../permutation-server/web/frontier/map/opening.mjs';
@@ -62,8 +65,9 @@ import { TILT, tiltGeo } from '../../permutation-server/web/frontier/map/tilt.mj
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
 import { castOf, newOpenings } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
-import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, readFacts, worldKnown } from '../../permutation-server/web/frontier/living/facts.mjs';
-import { HELD_EVERY_MS, HELD_WORLD_MS, heldWhy, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, loopbackHost, readFacts, worldKnown } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { HELD_EVERY_MS, HELD_WORLD_MS, LATE_S, PIECES_MAX, heldWhy, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+import { OPENING } from '../../permutation-server/web/frontier/living/moments.mjs';
 import { createTraces } from '../../permutation-server/web/frontier/living/traces.mjs';
 
 const TURN = 40, NOW = TURN * BELL_SECS + 100;
@@ -254,13 +258,27 @@ test('the ground these tests stand on: which tiles are in sight, and which pages
   for (const f of [page({ fog: null }).look().fs, {}, null, { mode: 'practice', localPlay: {} }]) assert.equal(fogBars(f), false);
   // (a page whose world cannot be asked is taken as one under the fog)
   assert.equal(fogBars({ get mode() { throw new Error('no state'); } }), true);
-  // a page that does not know its world yet (no pinned season, no record, no clock) cannot say what it is; an address that asks for local play says it from the start
+  // a page that does not know its world yet (no pinned season, no record, no clock) cannot say what it is
   for (const f of [{}, null, undefined, { holdings: [], overviews: new Map() }]) assert.equal(worldKnown(f), false);
   for (const f of [{ pin: { cluster: 'localnet' } }, { record: {} }, { clock: { genesisTs: 0 } }]) assert.equal(worldKnown(f), true);
-  for (const s of ['?localPlay=1', '?living=1&localPlay=1', 'localPlay=1']) assert.equal(asksLocalPlay(s), true, s);
-  for (const s of ['', '?living=1', '?localPlay=0', '?localPlay=true', '?localplay=1', undefined]) assert.equal(asksLocalPlay(s), false, String(s));
+  // a page that was opened for local play says so from the start — as the page's own test does (flocalplay.mjs
+  // localPlayRequested), in all but what cannot be seen from here: the play page, on this machine, `localPlay=1`
+  const here = (search, hostname = 'p3.localhost') => ({ search, hostname });
+  for (const s of ['?localPlay=1', '?living=1&localPlay=1', 'localPlay=1']) for (const f of [{}, null, undefined, { mode: 'play' }]) assert.equal(asksLocalPlay(f, here(s)), true, s);
+  for (const s of ['', '?living=1', '?localPlay=0', '?localPlay=true', '?localplay=1', undefined, null]) assert.equal(asksLocalPlay({}, here(s)), false, String(s));
+  for (const mode of ['spectate', 'practice', '']) assert.equal(asksLocalPlay({ mode }, here('?localPlay=1')), false, `no play page: ${mode}`);
+  for (const host of ['localhost', 'LOCALHOST', 'p7.localhost', '127.0.0.1', '127.9.8.255', '::1', '[::1]']) { assert.equal(loopbackHost(host), true, host); assert.equal(asksLocalPlay({}, here('?localPlay=1', host)), true, host); }
+  for (const host of ['wylls.example', 'localhost.example', 'notlocalhost', 'evil-localhost', '127.0.0.256', '128.0.0.1', '127.0.0', '', undefined, null, 127]) { assert.equal(loopbackHost(host), false, String(host)); assert.equal(asksLocalPlay({}, { search: '?localPlay=1', hostname: host }), false, String(host)); }
+  assert.equal(asksLocalPlay({}, null), false); assert.equal(asksLocalPlay({}, { get hostname() { throw new Error('no location'); } }), false);
+  // (this folder's test of "this machine" is the wallet module's own, text for text: that module is not loaded from the living map)
+  const body = (file, name) => { const src = readFileSync(new URL(`../../permutation-server/web/frontier/${file}`, import.meta.url), 'utf8'), from = src.indexOf(`export function ${name}(hostname) {`); assert.ok(from >= 0, `${file}: ${name}`); return src.slice(from, src.indexOf('\n}\n', from)).replace(name, 'f'); };
+  assert.equal(body('living/facts.mjs', 'loopbackHost'), body('fephemeral-wallet.mjs', 'isLoopbackHost'));
   // why the living map is held off a page (living/index.mjs heldWhy): its world is not known; or it is under the fog — which goes first where both are so
   assert.equal(heldWhy({}), 'world'); assert.equal(heldWhy(null), 'world');
+  // …or the page has laid the fog's plain paper (app.mjs does at boot for a local test world, before its map is made — and before it says `localPlay` of itself)
+  assert.equal(chartIsBlank(), false);
+  try { setBlankChart(true); assert.equal(heldWhy({ clock: { genesisTs: 0 } }), 'fog'); assert.equal(heldWhy({}), 'fog'); } finally { setBlankChart(false); }
+  assert.equal(heldWhy({ clock: { genesisTs: 0 } }), null);
   assert.equal(heldWhy({ clock: { genesisTs: 0 } }), null); assert.equal(heldWhy(page({ fog: null }).look().fs), null);
   assert.equal(heldWhy({ localPlay: {} }), 'fog'); assert.equal(heldWhy({ pin: { cluster: 'devnet' } }), 'fog'); assert.equal(heldWhy(local.fs), 'fog');
   assert.equal(heldWhy({ get mode() { throw new Error('no state'); } }), 'fog');
@@ -487,11 +505,44 @@ test('under the fog, before the fog has a view, no clash is judged and the map\'
   early.fs.fog = view;
   assert.deepEqual(traces(early, memory), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:2,-1,22', false]], 'judged by the first look that has a view');
   assert.ok(asked >= 3);
-  // (meanwhile the records of the viewer's own marches are put away, not judged: the memory is asked to keep, not to look)
-  const calls = [], spy = { keep: o => calls.push(['keep', Object.keys(o)]), look: () => { calls.push(['look']); return []; } };
+  // (the memory is asked to look at both, and told at the first that this look judges nothing)
+  const calls = [], spy = { keep: () => calls.push(['keep']), look: o => { calls.push(['look', o.judging, typeof o.offered]); return []; } };
   early.fs.fog = undefined; early.facts({ fought: spy });
   early.fs.fog = view; early.facts({ fought: spy });
-  assert.deepEqual(calls, [['keep', ['marches']], ['look']]);
+  assert.deepEqual(calls, [['look', false, 'function'], ['look', true, 'function']]);
+  // ---- a viewer whose last village has fallen has no view either: the trace of its own fight, judged while it had
+  // one, is still told — nothing of others —, and all of them again once it has a view
+  const fallen = fill(page()).look({ scout: true }), mf = createTraces(), village = fallen.fs.holdings, askedOf = fallen.model.clashOf;
+  // (N was resolved through a turn with an engagement, and the record of that clash has not come: it is waited for)
+  fallen.province(N, { fight: TURN - 1 });
+  let since = 0;
+  fallen.model.clashOf = (p, q) => { since++; return askedOf(p, q); };
+  assert.deepEqual(traces(fallen, mf), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:2,-1,22', false]]);
+  assert.equal(mf.waiting(), 1, 'N\'s clash is waited for'); assert.ok(since >= 4);
+  since = 0;
+  fallen.fs.holdings = []; fallen.look();
+  assert.equal(fallen.fs.fog.on, false); assert.equal(fallen.facts({ fought: mf }).fog, 'blind');
+  assert.deepEqual(traces(fallen, mf), [['trace:2,-1,23', true]], 'its own, as it was judged; no other');
+  assert.equal(since, 0, 'and the map\'s reader is not asked meanwhile — not for the clash that is waited for either');
+  assert.equal(mf.waiting(), 1);
+  fallen.fs.holdings = village; fallen.look();
+  assert.deepEqual(traces(fallen, mf), [['trace:2,-1,23', true], ['trace:1,0,12', false], ['trace:2,-1,22', false]]);
+  assert.ok(since >= 1, 'asked again with the view');
+  // ---- a record of the viewer's own march that comes and goes while the fog has no view is put away, and judged
+  // by the first look that has one: a host of the viewer's fought in N on tile 30 (out of sight), two turns ago
+  const gone = page(); fill(gone, { hidden: false }); gone.look({ scout: true });
+  const mg = createTraces(), viewWas = gone.fs.fog;
+  const fought = { p: N.p, q: N.q, bell: TURN - 2, resolvedTs: TURN * BELL_SECS + 30, arrivals: [{ hostId: '920', tile: 30, troops: 500000, troopsAfter: 200000, fate: 1, present: 1 }] };
+  gone.fs.marchesRead = { world: 'w', viewer: null };
+  gone.fs.fog = undefined;
+  gone.fs.marches = [...gone.fs.marches, { entry: { host: '920' }, env: { inputs: fought } }];
+  assert.deepEqual(traces(gone, mg), [], 'no view: nothing is judged');
+  gone.fs.marches = gone.fs.marches.filter(m => m.entry.host !== '920');
+  gone.fs.fog = viewWas;
+  assert.deepEqual(traces(gone, mg).filter(([id]) => id === 'trace:2,0,30'), [['trace:2,0,30', true]], 'the record was put away, and is judged now: the viewer\'s own fight, on a tile it does not see');
+  // (the same march, never listed while the fog had no view: no trace of it)
+  const never = page(); fill(never, { hidden: false }); never.look({ scout: true });
+  assert.deepEqual(traces(never, createTraces()).filter(([id]) => id === 'trace:2,0,30'), []);
   // ---- two fights on one tile: the scout's own (turn 37), then one of others (turn 38), seen as it was decided; then the scout leaves
   const story = fog => {
     const x = page({ fog }), m = createTraces();
@@ -686,11 +737,14 @@ test('under the fog what was seen is not unseen: a seal the viewer saw opened is
   w.log(depart(H, at(S, 7), TURN + 2, TURN + 4), reveal(H, at(E, 22), TURN + 4)); w.look();
   assert.deepEqual(w.facts().due.filter(d => d.host === H).map(d => [d.arriveBell, !!d.opened]), [[TURN + 4, false]], 'its second march: sealed, its turn come');
   assert.deepEqual(mark(w), [['seal', true, at(S, 7)]]);
-  // the memory is one viewer's: another viewer of this page (its wallet changed) has not seen that seal opened
+  // the memory is one viewer's: another viewer of this page (its wallet changed) has not seen that seal opened —
+  // from the very look after the change, the page's log and the fog's view being what they were
   x.look({ scout: false });
   assert.deepEqual(mark(x), []);
-  x.fs.wallet = { address: 'another wallet' }; x.look();
+  x.fs.wallet = { address: 'another wallet' };
   assert.deepEqual(mark(x), [['seal', true, at(S, 7)]], 'sealed, to the one who did not see it opened');
+  x.look();
+  assert.deepEqual(mark(x), [['seal', true, at(S, 7)]]);
   x.fs.wallet = undefined; x.look();
   assert.deepEqual(mark(x), [['seal', true, at(S, 7)]], 'and the first viewer\'s memory is not kept across another\'s');
   // …and one world's: the page pins another world (the same host's number, the same turn — another march)
@@ -732,13 +786,17 @@ const plain = v => (typeof v === 'number' ? +v.toFixed(3) : typeof v === 'string
  * and document are the test's; `end()` gives them back. `fogTrial`: put on under the fog (the tests of THE RULES).
  * `trial`: the very word handed over as `fogTrial`, where a test asks what counts as one.
  * `intervals`: the page's repeating timers run (the look of a second among them).
+ * `search`, `host`: the page's address (its query, and the name of the machine it is served from).
+ * Besides what the living map asks of the engine (`said`, `added`), the stage keeps what the ENGINE then does to the
+ * page: the tiles whose own labels it puts away and brings back (`hushes`: `[wall ms, "p,q,tile", away]`) and the
+ * sounds it hands the page's audio (`sounds`: `[wall ms, name]`).
  */
-function stage(x, { fogTrial = false, trial = undefined, intervals = false, motion = 'full', search = '' } = {}) {
+function stage(x, { fogTrial = false, trial = undefined, intervals = false, motion = 'full', search = '', host = 'p3.localhost' } = {}) {
   const kept = new Map();
   const put = (k, v) => { kept.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
   const back = () => { for (const [k, d] of kept) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } kept.clear(); };
   let wall = 1_000_000, fxNow = 100, hooks = 0, hidden = false;
-  const timers = [], ticks = [], said = [], added = [], bus = [];
+  const timers = [], ticks = [], said = [], added = [], bus = [], hushes = [], sounds = [];
   // (what is told on the page's own bus while the stage stands: a building done, a march that set out — the page's stage plays these)
   const offBus = ['moment', 'march:sealed'].map(type => busOn(type, e => bus.push([type, e?.kind ?? e?.name ?? null, String(e?.id ?? '')])));
   try {
@@ -747,9 +805,9 @@ function stage(x, { fogTrial = false, trial = undefined, intervals = false, moti
     put('clearTimeout', id => { if (timers[id - 1]) timers[id - 1].dead = true; });
     put('setInterval', (fn, ms = 0) => (intervals ? timers.push({ fn, at: wall + ms, every: ms, dead: false }) : null));
     put('clearInterval', id => { if (id && timers[id - 1]) timers[id - 1].dead = true; });
-    put('location', { search });
+    put('location', { search, hostname: host });
     put('document', { get hidden() { return hidden; } });
-    const engine = createEngine({ clock: { now: () => fxNow, wall: () => wall, frozen: false, rate: 1 }, motion: () => motion, audio: () => ({ play: () => true }) });
+    const engine = createEngine({ clock: { now: () => fxNow, wall: () => wall, frozen: false, rate: 1 }, motion: () => motion, audio: () => ({ play: name => { sounds.push([wall, name]); return true; } }) });
     installEffects(engine);
     const heard = new Proxy(engine, { get(t, k) {
       const v = t[k];
@@ -759,7 +817,8 @@ function stage(x, { fogTrial = false, trial = undefined, intervals = false, moti
       return typeof v === 'function' ? v.bind(t) : v;
     } });
     const view = { ...placePoint(at(S, 30)), zoom: 1.15 }, size = { width: 1440, height: 900 };
-    engine.mount({ map: null, camera: () => view, size: () => size, groundInPainter: () => true, invalidate: () => {} });
+    // (the engine's own map: it is told which tiles' labels to put away while a piece plays there — fx/engine.mjs syncPieces, at a frame)
+    engine.mount({ map: { hideLabelsAt: (key, away) => hushes.push([wall, key, !!away]), setPiece() {} }, camera: () => view, size: () => size, groundInPainter: () => true, invalidate: () => {} });
     const label = recorder(), geo = () => tiltGeo(size, TILT.deg, TILT.perspective);
     const map = { source: () => x.model, art: { tiles: x.tiles, tokens: x.tokens }, stage: {}, openHold: null, piece: false, canvas: { getContext: () => label, dataset: {} }, dpr: () => 1, geo, hiddenLabels: new Map(), pileRise: () => null,
       standAt: () => null, tick() { ticks.push(wall); }, invalidate() { ticks.push(wall); },
@@ -768,7 +827,14 @@ function stage(x, { fogTrial = false, trial = undefined, intervals = false, moti
     const living = startLiving({ map, engine: heard, fs: x.fs, ...(trial !== undefined ? { fogTrial: trial } : fogTrial ? { fogTrial: true } : {}) });
     const told = () => { const l = map.living; return l ? { cast: l.cast(), evidence: l.evidence(), drawn: l.drawn(), moments: l.moments() } : { cast: null, evidence: null, drawn: null, moments: null }; };
     return {
-      map, living, was, said, added, ticks, timers, bus, engine: heard,
+      map, living, was, said, added, ticks, timers, bus, hushes, sounds, engine: heard,
+      get wall() { return wall; },
+      /** The engine's particles: how many are alive at this moment of the effects clock, and how many it holds at all (alive or still to be launched). */
+      particles: () => ({ alive: engine.particles.liveAt(fxNow), held: engine.particles.count }),
+      /** `ms` go by and NO timer fires meanwhile — a tab in the background, whose timers the browser holds back: those that fell due fire late, at the next `pass`. */
+      skip(ms) { wall += ms; fxNow += ms / 1000; },
+      /** Let `ms` go by in steps of a tenth of a second, a frame of the engine after each (it puts labels away and brings them back at a frame); the most particles alive at any of them. */
+      frames(ms) { let most = 0; for (let i = 0; i < Math.round(ms / 100); i++) { this.pass(100); engine.frame(); most = Math.max(most, engine.particles.liveAt(fxNow)); } return most; },
       get hooks() { return hooks; },
       get repeating() { return timers.filter(t => !t.dead && t.every > 0).length; },
       /** The periods of the repeating timers that run, ms. */
@@ -929,6 +995,33 @@ test('THE STOP: the living map is held off a page that does not know its world y
   const u = fill(page({ fog: null })).look();
   u.fs.clock = undefined;
   staged(u, { intervals: true, search: '?localPlay=1' }, st => { assert.equal(st.map.livingHeld?.why, 'fog'); assert.deepEqual(st.periods, [HELD_EVERY_MS]); });
+  // a page that carries that word and was NOT opened for local play — the page's own test asks more than the word —
+  // is no page under the fog: it is put on once it knows its world. One served from another machine; and one that is
+  // no play page, from the moment it says so (until then it is taken for one: the page says its mode as it boots)
+  const away = fill(page({ fog: null })).look({ scout: true });
+  staged(away, { intervals: true, search: '?living=1&localPlay=1', host: 'wylls.example' }, st => { some(st.map.living, 'put on: not this machine'); none(st.map.livingHeld); });
+  const watch = fill(page({ fog: null })).look({ scout: true });
+  staged(watch, { intervals: true, search: '?living=1&localPlay=1' }, st => {
+    assert.equal(st.map.livingHeld?.why, 'fog');
+    watch.fs.mode = 'spectate';
+    st.pass(HELD_EVERY_MS + 5);
+    some(st.map.living, 'put on: no play page'); none(st.map.livingHeld);
+  });
+  // the page has laid the fog's plain paper — a local test world's page does at boot, before it says `localPlay` of
+  // itself, whatever its address — : held as a page under the fog, from the start
+  const paper = fill(page({ fog: null })).look({ scout: true });
+  try {
+    setBlankChart(true);
+    staged(paper, { intervals: true }, st => {
+      none(st.living); assert.equal(st.map.livingHeld?.why, 'fog'); assert.equal(st.hooks, 0);
+      st.pass(HELD_EVERY_MS * 2 + 5);
+      none(st.map.living);
+    });
+  } finally { setBlankChart(false); }
+  // a page that never reads its season (its herald does not answer) is never put on
+  const mute = fill(page({ fog: null })).look();
+  mute.fs.clock = undefined;
+  staged(mute, { intervals: true }, st => { st.pass(60_000); none(st.map.living); assert.equal(st.map.livingHeld?.why, 'world'); assert.equal(st.hooks, 0); });
 });
 
 /**
@@ -937,9 +1030,11 @@ test('THE STOP: the living map is held off a page that does not know its world y
  * `learns`: the page then learns that it is a devnet play page — its world changed under the living map. Returns
  * the stage as it is at that moment, with what was so just before (`before`). `trial`: the word the living map was
  * put on with (`stage`). `fresh` 'near' | 'far': a picture of the tile view, or one from afar that does not stand
- * still, is made just before that moment — the frame its moving figures ask for is still to come.
+ * still, is made just before that moment — the frame its moving figures ask for is still to come. `soon`: the
+ * openings are read just after a turn has begun — the band of the turn's change is up, and they wait for it to clear
+ * (fx/stage.mjs TOLL_CLEAR, some two seconds) —, and the page says so at once: their seals have not begun to break.
  */
-function inFlight(run, { learns = true, trial = undefined, fresh = false } = {}) {
+function inFlight(run, { learns = true, trial = undefined, fresh = false, soon = false } = {}) {
   const x = page({ fog: null }); fill(x);
   const later = x.fs.chronicle.filter(r => r.record.name === 'REVEAL');
   x.fs.chronicle = x.fs.chronicle.filter(r => r.record.name !== 'REVEAL');
@@ -951,14 +1046,16 @@ function inFlight(run, { learns = true, trial = undefined, fresh = false } = {})
     some(st.map.living, 'the living map is on this page: it knows its world, and is not under the fog');
     st.near();
     st.pass(400);
+    if (soon) busEmit('bell', {});
     x.clock.now = NOW + 60; x.log(...later); x.look();
     const shot = st.near(), far = st.far();
     // (two and a half seconds on: what the openings let fly — sparks, shards, mist: the engine's own, which nothing
     // can take back — has fallen out; their rings and lines still play, and the building's telling still waits)
-    st.pass(2500);
+    if (!soon) st.pass(2500);
     if (fresh === 'near') st.near({ unasked: true });
     if (fresh === 'far') st.far('province', 0.42, { unasked: true, still: false });
-    const before = { cast: shot.cast.length, drawn: far.drawn.length, moments: shot.moments.map(m => m.kind), playing: st.playing(), waiting: st.waiting, bus: st.bus.length, marks: st.map.source().s1.caravans.length };
+    const before = { cast: shot.cast.length, drawn: far.drawn.length, moments: shot.moments.map(m => m.kind), playing: st.playing(), waiting: st.waiting, bus: st.bus.length, marks: st.map.source().s1.caravans.length,
+      at: st.wall, particles: st.particles() };
     if (learns) x.fs.pin = { cluster: 'devnet' };
     return run(st, x, before);
   });
@@ -1027,6 +1124,79 @@ test('THE STOP: a living map that is on when its page turns out to be under the 
   }
   // (…and a plain `true` is one: it stays on such a page, and goes on drawing — the tests of THE RULES stand on that)
   inFlight(st => { const far = st.far('province', 0.42, { unasked: true }); assert.ok(far.ground.length > 0); st.pass(1005); some(st.map.living, 'a trial is not taken off'); }, { trial: true });
+});
+
+test('THE STOP: what the living map has asked of the effects engine for LATER does not come once its page says it is under the fog — no tile\'s labels are put away, no particle is launched, no sound is played, no timer is left', () => {
+  /** What the engine did to the page after the moment `t0`: the tiles whose labels it put away or brought back, the sounds it played. */
+  const since = (st, t0) => ({ hushes: st.hushes.filter(h => h[0] > t0).map(h => h.slice(1)), sounds: st.sounds.filter(s => s[0] > t0).map(s => s[1]) });
+  // the scene (`soon`): openings read while the turn's band is up — their seals break some two seconds on. What
+  // comes of it on a page that stays what it was: labels put away where a seal breaks, shards and sparks, a shimmer
+  inFlight((st, x, before) => {
+    assert.ok(before.playing.length > 6, `more than a handful of pieces are waiting to play: ${before.playing}`);
+    assert.ok(PIECES_MAX >= before.playing.length * 8, 'and the handles kept have room for many times that');
+    assert.deepEqual(before.particles, { alive: 0, held: 0 }, 'nothing is in the air yet, and nothing is handed to the engine\'s particles before its moment');
+    assert.ok(before.waiting >= 5, `the moments wait on timers of the living map's own (${before.waiting})`);
+    const most = st.frames(6000), came = since(st, before.at);
+    assert.ok(most >= 20, `particles fly (${most} at once)`);
+    assert.ok(came.hushes.some(h => h[1] === true) && came.hushes.some(h => h[1] === false), `labels are put away and brought back: ${JSON.stringify(came.hushes)}`);
+    assert.ok(came.sounds.includes('shimmer'), `a seal's shimmer is heard: ${came.sounds}`);
+  }, { soon: true, learns: false });
+  // the page says so before any of it has begun — and the first thing after is a picture, a reader, or the look of a second
+  const firsts = { 'a far picture': st => st.far('province', 0.42, { unasked: true }), 'a picture of the tile view': st => st.near({ unasked: true }), 'a reader': st => st.map.living.moments(), 'the look of a second': st => st.pass(1005) };
+  for (const [what, first] of Object.entries(firsts)) {
+    inFlight((st, x, before) => {
+      first(st);
+      assert.deepEqual(st.playing(), [], what); assert.equal(st.waiting, 0, `${what}: no timer is left`);
+      const most = st.frames(6000), came = since(st, before.at);
+      assert.equal(most, 0, `${what}: no particle is launched`); assert.deepEqual(st.particles(), { alive: 0, held: 0 });
+      assert.deepEqual(came, { hushes: [], sounds: [] }, what);
+      none(st.map.living); assert.equal(st.bus.length, before.bus);
+    }, { soon: true });
+  }
+  // taken off by hand: the same
+  inFlight((st, x, before) => { st.map.living.stop(); assert.equal(st.waiting, 0); const most = st.frames(6000); assert.equal(most, 0); assert.deepEqual(since(st, before.at), { hushes: [], sounds: [] }); }, { soon: true, learns: false });
+  // ---- a timer that fires LATE (a tab that was in the background: the browser holds its timers back): the moment
+  // it was to hand to the engine is past — no shards fly up, no shimmer sounds, where a seal broke a while ago
+  // (particles are handed over with the moment they were asked for, and are as old as they are; a sound is dropped).
+  inFlight((st, x, before) => {
+    st.skip(5000);
+    const most = st.frames(3000), came = since(st, before.at);
+    assert.equal(most, 0, `five seconds with no timer fired: no particle flies (${most})`);
+    assert.equal(came.sounds.includes('shimmer'), false, 'and no shimmer sounds');
+    some(st.map.living, 'on a page that stays what it was the living map is on');
+  }, { soon: true, learns: false });
+  // A little late — a busy frame — it is handed over all the same: the first seal's mist was due when the turn's
+  // band cleared, its shards, sparks and shimmer with its break, a third of a second on. The timers fire half of
+  // LATE_S after that: what was to fly is in the air, and the shimmer sounds
+  inFlight((st, x, before) => {
+    assert.deepEqual(st.particles(), { alive: 0, held: 0 });
+    st.skip((TOLL_CLEAR + OPENING.break) * 1000 + LATE_S * 500);
+    st.pass(1);
+    assert.ok(st.particles().alive > 20, `mist, shards and sparks of the first seal: ${JSON.stringify(st.particles())}`);
+    assert.deepEqual(since(st, before.at).sounds.filter(s => s === 'shimmer'), ['shimmer'], 'its shimmer, half of LATE_S late');
+  }, { soon: true, learns: false });
+  // ---- a living map with nothing to show and one thing waiting: a lone village whose building is just done (its
+  // telling waits for the page's own). The page says so; the first reader lets that timer go at once
+  const lone = page({ fog: null });
+  lone.overview(S, { control: 0, keepTile: 44, villages: { 2: 0 } }); lone.province(S, {});
+  lone.fs.holdings[0].reserve = [0, 0, 0, 0, 0, 0, 0, 0];
+  lone.board.work = { p: MINE.p, q: MINE.q, site: MINE.site, tile: MINE.tile, tier: 1, production: Array(8).fill(0), queue: [{ kind: 1, item: 0, doneAt: NOW + 30 }] };
+  lone.tiles.push({ ...villageArt(MINE, 30, 0, 3), hero: true });
+  lone.look();
+  staged(lone, { intervals: true }, st => {
+    const living = livingOf(st);
+    assert.deepEqual(st.near().cast.map(a => a.kind), ['build'], 'one building, and nothing else');
+    st.pass(400);
+    lone.clock.now = NOW + 60; lone.look();
+    st.near({ unasked: true });
+    assert.deepEqual(st.told(), { cast: [], evidence: [], drawn: [], moments: [] }, 'the building is done: nothing is shown, nothing was told yet');
+    assert.equal(st.waiting, 1, 'its telling waits');
+    lone.fs.pin = { cluster: 'devnet' };
+    living.cast();
+    assert.equal(st.waiting, 0, 'let go by the first reader, with nothing of a cast to empty');
+    st.pass(10_000);
+    assert.deepEqual(st.bus, []); none(st.map.living);
+  });
 });
 
 test('THE RULES in the pictures: under the fog the things out of sight change no call on any canvas, nothing the page\'s readers say, nothing the engine is asked — near, from the middle distance, on the world chart, before and after the turn\'s seals are opened', () => {

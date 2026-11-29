@@ -6,10 +6,10 @@
 //                  that line takes the folder only when the page's address says `living=1`: read from the page's
 //                  own text — every module, page and style sheet under permutation-server/web.
 //   THE DEFAULTS   each seam is off as its module loads, and off again when a living map that was put on is taken
-//                  off: asked of the seams that can be asked (a getter), of the others by what they draw — and, for
-//                  the taking off, also by reading `stop()` itself: every setter the living map calls is called
-//                  there with its neutral word (two of them — the character's plinth and its dark edge — cannot be
-//                  seen at work here: they are reached only with the characters' pictures, and none loads).
+//                  off: asked of the seams that can be asked (a getter), of the others by what they draw — the
+//                  viewer's character among it, standing and at the head of a column, drawn with its sheets stood
+//                  in for as the main line's own test of the characters does — and, for the taking off, also by
+//                  reading `stop()` itself: every setter the living map calls is called there with its neutral word.
 //   THE SAME DRAWN with the seams off, the board's own painters that the branch touched make — call for call on a
 //                  canvas that keeps them — what the SAME module of the main line makes: the module as it is at the
 //                  main-line commit this branch last merged (`git merge-base HEAD origin/main`), served in memory
@@ -33,15 +33,18 @@
 //   - what map/sprites.mjs and map/fmap.mjs DRAW (the tile painter and the map itself): they need the map's pictures
 //     and a document; their seams are hooks that are absent until the living map sets them (`this.landDetail?.(…)`,
 //     `map.afar`, `map.stillMax`). Read, not run (THE SAME TEXT, above): the independent check of 2026-11-29 found
-//     every hunk of the two inert with the living map off, four of them not literally the main line's (a kept
+//     every hunk of the two inert with the living map off, six of them not literally the main line's (a kept
 //     picture's key gains a `|`; a wood's tiles carry one more field; the 「留守」 line's place carries `fig: null`; a
-//     tag is asked with `start: false` said) — and showed rewrites of their default paths that NO test of the
+//     tag is asked with `start: false` said; a village's kept picture is asked for with `look: 0` said; the tile
+//     painter is handed `kept: true`) — and showed rewrites of their default paths that NO test of the
 //     repository catches (screens/livingmap/fog-mutants.mjs --wider runs them: where the 「留守」 line begins; a
 //     wood's kept list). The main line's own tests of the two pass on this tree as on the main line
 //     (INTEGRATION.ja.md 5); a page's picture beside the main line's is a browser's work (stage 0, step 5: not done).
-//   - people/leader-motion.mjs and what is drawn THROUGH it (a character on the board; a marching column's leader and
-//     its soldiers): the pictures do not load here, and the painters return before they draw. Where a character
-//     STANDS is compared; how it is drawn is not (its shadow and ring among it: read, THE SAME TEXT).
+//   - the PIXELS of a character and the soldiers of a column: a character's sheets are stood in for (an object that
+//     says it has come, with a sheet's size), so what is compared of a standing character and of a column's leader is
+//     every call up to and with the one `drawImage` of its figure — the shadow, the ring, where, how large, which
+//     frame —, not the picture; the soldiers' miniatures are not stood in for, and their painter draws nothing here.
+//     Of people/leader-motion.mjs, through which a figure is drawn, the text is pinned besides (THE SAME TEXT).
 //   - a kind of tree nobody knows: the main line's `reliefSprite` throws for it, this tree's gives nothing (no caller
 //     of either asks for one).
 //   - what the branch changed that does NOT wait for the living map, by design: the notices (hud/feed.mjs, fx/
@@ -59,6 +62,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { smoothPath } from '../../permutation-server/web/frontier/fx/draw.mjs';
 import { paintSmoke } from '../../permutation-server/web/frontier/fx/idle.mjs';
+import { LEADER_MOTIONS } from '../../permutation-server/web/frontier/leader-motion-data.mjs';
 import { MARCHER, marcherUnit } from '../../permutation-server/web/frontier/map/marcher.mjs';
 import { villageDetailStamp } from '../../permutation-server/web/frontier/map/village.mjs';
 import { characterShare, villageShare } from '../../permutation-server/web/frontier/people/onboard.mjs';
@@ -126,8 +130,19 @@ class SpareCanvas {
 }
 /** What a painter draws: every call it makes on a fresh canvas, and what it gives back (a plain value; a kept picture is told by its size and the calls made on it). */
 const drawn = fn => { const g = recorder(); let back; try { back = fn(g); } catch (e) { back = `threw: ${e?.message}`; } return { calls: g.calls, back: JSON.parse(JSON.stringify(back ?? null, (_, v) => (typeof v === 'number' ? +v.toFixed(4) : typeof v === 'function' ? 'fn' : v))) }; };
+/**
+ * A page's `Image`, stood in for as the main line's own test of the characters does (web-frontier-players.test.mjs):
+ * every picture asked for is kept, and `loadSheets()` says of each sheet of a character that it has come, with the
+ * size that sheet has (leader-motion-data.mjs). With it the painters of a standing character and of a column's
+ * leader DRAW here — the figure itself is one `drawImage` of an object that stands for its sheet.
+ */
+const sheets = [];
+class SheetImage { constructor() { sheets.push(this); } load(w, h) { this.width = w; this.height = h; this.onload?.(); } }
+const loadSheets = () => { for (const img of sheets) { const m = LEADER_MOTIONS.find(x => img.src?.endsWith(`_${x.key}.webp`)), fine = /sprite@2x\//.test(img.src ?? ''); if (m && !img.width) img.load((fine ? 512 : 256) * (fine && m.key === 'idle' ? 8 : m.frames), fine ? 512 : 256); } };
 /** Run `fn` with the page's global `name` standing as `value`, and give it back whatever happens. */
 const withGlobal = async (name, value, fn) => { const was = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); try { return await fn(); } finally { if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; } };
+/** Run `fn` with the two stand-ins a painter needs to keep a picture and to draw a character: the spare canvas and the page's `Image`. */
+const standIns = fn => withGlobal('OffscreenCanvas', SpareCanvas, () => withGlobal('Image', SheetImage, fn));
 
 /** A village's tile, as the tile painter's model has one (fx/idle.mjs paintSmoke, people/crowds.mjs paintPeople). */
 const villageTile = (q, r, more = {}) => ({ q, r, x: 100 + q * 60, y: 80 + r * 40, p: 1, pq: 0, idx: 3 + q, site: 2 + q, state: 1, owner: 2, tier: 1, lv: 3, fog: 'sight', hero: false, ...more });
@@ -186,7 +201,7 @@ const each = (...lists) => lists.reduce((acc, list) => acc.flatMap(a => list.map
 /** A kept picture as a plain value: where it is laid, how large, and the canvas it was made on. */
 const kept = s => (s ? { ox: s.ox, oy: s.oy, w: s.w, h: s.h, ...s.cv.toJSON() } : null);
 
-test('THE SAME DRAWN: with the living map off, the board\'s own painters draw what the main line\'s draw — call for call, module by module, against the main-line commit this branch last merged', { skip: SKIP }, () => withGlobal('OffscreenCanvas', SpareCanvas, async () => {
+test('THE SAME DRAWN: with the living map off, the board\'s own painters draw what the main line\'s draw — call for call, module by module, against the main-line commit this branch last merged', { skip: SKIP }, () => standIns(async () => {
   let asked = 0;
   // ---- the villages and the fortress (map/village.mjs: +135 lines for the living map's detail, its forge, its looks), and the pictures kept of them
   asked += await sameAsMain('map/village.mjs', { added: ['setVillageDetail', 'setWorkshopPlace', 'villageDetailStamp', 'workshopSpots'] }, m => [
@@ -227,10 +242,15 @@ test('THE SAME DRAWN: with the living map off, the board\'s own painters draw wh
   // ---- the marching column (map/marcher.mjs: one size with the standing character, an edge about it)
   asked += await sameAsMain('map/marcher.mjs', { added: ['setMarcherEdge', 'setMarcherShare'] }, m => {
     const road = smoothPath([{ x: 0, y: 0 }, { x: 120, y: 30 }, { x: 240, y: 10 }]);
+    // (the column's leader is a character: its sheets are asked for, said to have come — `loadSheets` —, and it is drawn: its shadow, then the figure)
+    const lead = (g, o = {}) => m.paintMarcher(g, { x: 100, y: 80, face: 1, kind: 'lead', i: 0, ...o.spot }, { zoom: 1.15, faction: 2, now: 4321, ...o.at });
+    for (const faction of [0, 2]) lead(recorder(), { at: { faction } });
+    loadSheets();
     return [
       ...[0.3, 1, 1.15, 2.2].flatMap(zoom => [[`marcherUnit ${zoom}`, m.marcherUnit(zoom)], [`marcherTop ${zoom}`, [m.marcherTop(zoom, true), m.marcherTop(zoom, false)]], [`marcherSpots ${zoom}`, [m.marcherSpots(road, 0.6, { zoom, lead: true }), m.marcherSpots(road, 0.6, { zoom, lead: false })]]]),
       // (the soldiers' miniatures are pictures, and none loads here: the painter says so — false — and draws (nothing); what is asked of both is that they say the same)
       ...each([0, 2, 6], [true, false]).map(([unit, walking]) => [`paintMarcher a soldier of kind ${unit} walking ${walking} (nothing)`, g => m.paintMarcher(g, { x: 100, y: 80, face: 1, kind: 'mini', i: 1 }, { zoom: 1.15, faction: 2, unit, now: 4321, walking })]),
+      ...each([0, 2], [true, false], [1, -1], [0.6, 1.15]).map(([faction, walking, face, zoom]) => [`paintMarcher the column's leader of nation ${faction} walking ${walking} facing ${face} zoom ${zoom}`, g => lead(g, { spot: { face }, at: { faction, walking, zoom } })]),
     ];
   });
   // ---- the scaffold (people/units.mjs: by stages when the living map says so; the frame of old without)
@@ -243,11 +263,21 @@ test('THE SAME DRAWN: with the living map off, the board\'s own painters draw wh
   asked += await sameAsMain('people/onboard.mjs', { added: ['characterShare', 'setCharacterBeside', 'setCharacterEdge', 'setCharacterGround', 'setCharacterShare'] }, m => {
     m.setBoardCharacters([{ p: 1, q: 0, tile: 30, faction: 0, own: true, tier: 2 }, { p: 1, q: 0, tile: 3, faction: 2, own: false, tier: 1 }]);
     const tokens = m.characterTokens({ p: 1, q: 0, tokens: [{ x: 0, y: 0, hosts: ['7'] }], villages: new Set([3]), heroTiles: new Set([30]), now: 1000, level: 'reduced' });
+    // (the two characters are drawn: their sheets asked for, said to have come, and — a figure comes in over a moment
+    // from the first picture its sheet is here for — painted once more at that same moment, so that both modules count from it)
+    const stand = (g, tok, o = {}) => m.paintCharacter(g, tok, { s: 30, t: 0.6, now: 10, level: 'full', ...o });
+    for (const tok of tokens) stand(recorder(), tok);
+    loadSheets();
+    for (const tok of tokens) stand(recorder(), tok);
+    const later = 10 + m.FADE_IN + 0.1;
     return [
       ['villageShare', [m.villageShare(true), m.villageShare(false)]],
       ...each([true, false], [0, 1, 2, 3]).map(([own, tier]) => [`characterSpots own ${own} tier ${tier}`, m.characterSpots(own, tier)]),
       ...each([true, false], [0, 2], [[], [{ x: 100, y: 80 }]]).map(([own, tier, taken]) => [`characterSpot own ${own} tier ${tier} with ${taken.length} taken`, m.characterSpot({ x: 100, y: 80 }, own, taken, tier)]),
       ['characterTokens: how many stand on the board', tokens.length], ['characterTokens: the two characters, each where it stands', tokens],
+      // (a standing character: the soft shadow and the ring on the ground, then the figure — as it comes in, when it is there, with motion reduced, upright on a tilted board)
+      ...each([0, 1], [['coming in', { now: 10 + m.FADE_IN / 2 }], ['there', { now: later }], ['with motion reduced', { now: later, level: 'reduced' }], ['on a tilted board', { now: later, up: () => ({ sh: 0.1, vs: 1.2 }) }]])
+        .map(([i, [what, o]]) => [`paintCharacter ${i === 0 ? 'the viewer\'s own' : 'another\'s'} ${what}`, g => stand(g, tokens[i], o)]),
     ];
   });
   // ---- the people's painter with a building going up (people/crowds.mjs: the scaffold's stages) — where the map says the scaffold stands, and how small and faint an item that waits
@@ -258,7 +288,7 @@ test('THE SAME DRAWN: with the living map off, the board\'s own painters draw wh
   ]);
   // ---- the smoke (fx/idle.mjs: a rule, when one is given)
   asked += await sameAsMain('fx/idle.mjs', { added: ['setSmokeRule'] }, m => [['paintSmoke', g => m.paintSmoke(g, frame([villageTile(0, 0), villageTile(1, 0, { hero: true, tier: 3 }), villageTile(2, 0, { state: 0 })]))]]);
-  assert.ok(asked >= 290, `${asked} things asked of both`);
+  assert.equal(asked, 315, 'how many things were asked of both (a number that changes with the lists above: written here so that a list that silently empties is seen)');
 }));
 
 /** A sum over a text (FNV-1a, 32 bits): to tell whether a text is the one that was read — nothing is kept safe by it. */
@@ -268,8 +298,9 @@ const changed = rel => git('diff', '--no-color', '--no-ext-diff', '--no-textconv
 /**
  * The modules whose default paths this file cannot run — the map itself, its tile painter, the keeps' book, the
  * painter of a standing character and of its figure —, each with the branch's changes to it AS THEY WERE READ:
- * hunk by hunk by the independent check of 2026-11-29 (each found inert with the living map never put on;
- * people/leader-motion.mjs by the implementer alone: one option, an edge about the figure, nothing by default).
+ * hunk by hunk by the independent check of 2026-11-29 (each found inert with the living map never put on — the
+ * first four at its first reading, people/leader-motion.mjs at its re-check: one option, an edge about the figure,
+ * skipped where no caller hands one).
  * `[lines added, lines taken away, the sum over them]`.
  */
 const READ = Object.freeze({ 'map/fmap.mjs': [25, 8, '3a3840ca'], 'map/sprites.mjs': [62, 8, '7b69bfd7'], 'map/keeps.mjs': [14, 7, '81106740'], 'people/onboard.mjs': [60, 9, '9bd3b039'], 'people/leader-motion.mjs': [8, 1, '23b9890d'] });
@@ -295,15 +326,24 @@ test('THE SAME DRAWN, the one difference by design: a village\'s work is told in
   assert.deepEqual(order(main, freed), [0, 1], 'the main line tells them by slot');
 });
 
-test('THE DEFAULTS, after a living map was put on and taken off again: the seams are off, and the board\'s painters draw — and keep, and place — what they did before it; and `stop()` itself gives every seam back', () => withGlobal('OffscreenCanvas', SpareCanvas, async () => {
+test('THE DEFAULTS, after a living map was put on and taken off again: the seams are off, and the board\'s painters draw — and keep, and place — what they did before it; and `stop()` itself gives every seam back', () => standIns(async () => {
   const globals = new Map();
   const put = (k, v) => { globals.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
   const back = () => { for (const [k, d] of globals) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } globals.clear(); };
   const [village, units, structures, idle, onboard, marcher, relief, crowds] = await Promise.all(['map/village.mjs', 'people/units.mjs', 'map/structures.mjs', 'fx/idle.mjs', 'people/onboard.mjs', 'map/marcher.mjs', 'map/relief.mjs', 'people/crowds.mjs'].map(here));
   const tiles = [villageTile(0, 0), villageTile(1, 0, { hero: true, tier: 3 })];
   onboard.setBoardCharacters([{ p: 1, q: 0, tile: 30, faction: 0, own: true, tier: 2 }]);
+  // (the viewer's character, standing and at the head of a column, is DRAWN here: its sheets are asked for, said to
+  // have come, and it is painted once more at that moment — a figure comes in from the first picture its sheet is here for)
+  const standing = (g, now) => onboard.paintCharacter(g, onboard.characterTokens({ p: 1, q: 0, tokens: [], villages: new Set(), heroTiles: new Set([30]), now: 1000, level: 'reduced' })[0], { s: 30, t: 0.6, now, level: 'full' });
+  const leading = g => marcher.paintMarcher(g, { x: 100, y: 80, face: 1, kind: 'lead', i: 0 }, { zoom: 1.15, faction: 0, now: 4321 });
+  standing(recorder(), 10); leading(recorder());
+  loadSheets();
+  standing(recorder(), 10); leading(recorder());
   /** What the board's painters draw, keep and place at this moment — the seams the living map sets are all in it. */
   const pictures = () => ({
+    // (the character on the ground — its soft shadow and its ring, which the living map takes for a plinth of its own — and the figure, about which it draws a dark edge, standing and marching)
+    standing: drawn(g => standing(g, 10 + onboard.FADE_IN + 0.1)), leading: drawn(leading),
     village: drawn(g => village.paintVillage(g, 100, 80, 40, { tier: 2, faction: 3, annex: [1, 1, 1, 1, 1, 1, 2] })), fortress: drawn(g => village.paintFortress(g, 100, 80, 40, { faction: 2 })),
     keptVillage: drawn(() => kept(village.villageSprite(100, { tier: 2, faction: 3 }))), keptFortress: drawn(() => kept(village.fortressSprite(61, { faction: 2 }))),
     scaffold: drawn(g => units.scaffold(g, 100, 80, 30, 0.4)), building: drawn(g => crowds.paintPeople(g, { tiles: [villageTile(0, 0)], zoom: 1.2, t: 12.5, constructions: [{ p: 1, q: 0, site: 2, share: 0.3, queued: false, label: '農場' }] })),
@@ -320,13 +360,14 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
    * (found by giving one setter its neutral word at a time: INTEGRATION.ja.md 12). Were one of them the same while it
    * is on, its being given back would not be seen here.
    */
-  const CHANGED = ['village', 'keptVillage', 'keptFortress', 'building', 'smoke', 'keptTree', 'keptStand', 'character', 'shares', 'marching', 'stages', 'forge'];
+  const CHANGED = ['village', 'keptVillage', 'keptFortress', 'building', 'smoke', 'keptTree', 'keptStand', 'character', 'shares', 'marching', 'stages', 'forge', 'standing', 'leading'];
   /** …and those no seam reaches here (a fortress, a scaffold, a tower, a mountain and a tree drawn straight): they are the same while it is on, and stand as that. */
   const UNTOUCHED = ['fortress', 'scaffold', 'tower', 'mountain', 'tree'];
   const before = pictures(), stamp = village.villageDetailStamp();
   assert.deepEqual(Object.keys(before).sort(), [...CHANGED, ...UNTOUCHED].sort());
   assert.equal(before.character.length, 1, 'the character stands on the board');
   assert.deepEqual(before.keptStand, { calls: [], back: null }, 'no picture of a kind nobody set');
+  for (const k of ['standing', 'leading']) { assert.equal(before[k].back, true, `${k}: the figure is drawn`); assert.equal(before[k].calls.filter(c => c[0] === 'drawImage').length, 1, `${k}: one figure`); }
   // (a document the light can be mounted in: a head for the link of its style sheet, the map's clip for its two elements)
   const holder = () => { const h = { kids: [], append(...es) { for (const e of es) { e.parent = h; h.kids.push(e); } } }; return h; };
   const head = holder(), clip = holder();
@@ -364,12 +405,21 @@ test('THE DEFAULTS, after a living map was put on and taken off again: the seams
   for (const k of Object.keys(before)) assert.deepEqual(after[k], before[k], `after it is taken off: ${k}`);
   assert.ok(village.villageDetailStamp() >= stamp, 'the stamp of the village\'s detail only ever goes on (kept pictures made with it are not shown without it)');
   // ---- and by reading `stop()` itself: every setter of a seam that the living map's module takes from the page is
-  // called in `stop()` with its neutral word. (A rewrite made in memory does not reach this reading — it reads the
-  // file —; it is here for the two seams that cannot be seen at work above: the character's plinth and its edge.)
+  // called in `stop()` with its neutral word. (A second lock: every seam but the two of the land's own detail —
+  // which are the living map's own, and gone with it — is seen at work above. A rewrite made in memory does not
+  // reach this reading: it reads the file.)
   const src = readFileSync(path.join(FRONTIER, 'living/index.mjs'), 'utf8'), stop = src.slice(src.indexOf('    stop() {'), src.indexOf('  map.living = api;'));
   assert.ok(stop.length > 500 && stop.includes('delete map.living;'), 'the text of stop() is read');
   const setters = [...new Set([...src.matchAll(/^import \{([^}]*)\} from '[^']+';$/gm)].flatMap(m => m[1].split(',').map(s => s.trim())).filter(n => /^set[A-Z]/.test(n)))].sort();
   assert.deepEqual(setters, ['setCentreFree', 'setCharacterBeside', 'setCharacterEdge', 'setCharacterGround', 'setCharacterShare', 'setMarcherEdge', 'setMarcherShare', 'setPatchHaze', 'setReliefDetail', 'setReliefKinds', 'setScaffoldStages', 'setSmokeRule', 'setVillageDetail', 'setWorkshopPlace']);
   const NEUTRAL = { setCharacterShare: '1', setMarcherShare: '1', setPatchHaze: 'false', setScaffoldStages: 'false' };
   for (const name of setters) assert.ok(stop.includes(`${name}(${NEUTRAL[name] ?? 'null'})`), `stop() gives back: ${name}(${NEUTRAL[name] ?? 'null'})`);
+  // ---- the light takes away the link of its style sheet where IT made one — not a link it found in the document
+  const { mountLight } = await here('living/light.mjs');
+  const head2 = holder(), clip2 = holder(), found = element('link');
+  found.id = 'living-css'; head2.append(found);
+  const lit = mountLight({ head: head2, createElement: element, getElementById: id => head2.kids.find(k => k.id === id) ?? null }, clip2);
+  assert.equal(clip2.kids.length, 2); assert.equal(head2.kids.length, 1, 'no second link is made');
+  lit.remove();
+  assert.equal(clip2.kids.length, 0); assert.equal(head2.kids.length, 1, 'the link it found is left where it was');
 }));

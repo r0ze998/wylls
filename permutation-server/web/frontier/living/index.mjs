@@ -6,8 +6,8 @@
 // On a page under the fog of war (map/fog.mjs: a local test world, a devnet play page) the living map is NOT put on
 // the map, whatever the address says: `holdOff`, `heldWhy`, below; living/facts.mjs LIVING_UNDER_FOG says why and
 // until when. A page learns what it is only with its first read of the season — after it has asked for the living
-// map —, so the living map is held off EVERY page until that page knows its world, and off a page whose address
-// asks for local play from the start.
+// map —, so the living map is held off EVERY page until that page knows its world, and from the start off a page
+// that is about to be a local test world's (`heldWhy` says by what it tells).
 //
 // How it joins the map (through the page's own joints — the map's source, the effects engine's passes, the map's
 // words after a picture — and through the seams named above, which `startLiving` sets and `stop()` gives back):
@@ -75,6 +75,7 @@ import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { createTraces } from './traces.mjs';
 import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setCentreFree, setPatchHaze } from './detail/ground.mjs';
 import { centreLand } from '../map/sprites.mjs';
+import { chartIsBlank } from '../map/chart.mjs';
 import { TOWN_DETAIL, TOWN_DETAIL_PLAIN } from './detail/town.mjs';
 import { RELIEF_DETAIL } from './detail/relief.mjs';
 import { setReliefDetail, setReliefKinds } from '../map/relief.mjs';
@@ -109,19 +110,27 @@ export const OWN_DEPART_MS = 180000;
 export const HELD_EVERY_MS = 1000;
 /** …and a page that does not know its world yet, this often, ms: it learns it with its first read of the season, and the living map is put on then. */
 export const HELD_WORLD_MS = 100;
+/** The handles of what the living map has put on the effects engine that are kept to be taken back, at most (the oldest are let go first). */
+export const PIECES_MAX = 256;
+/** A sound asked for later is handed to the engine by a timer: one that fires more than this late, in effect seconds, plays nothing. */
+export const LATE_S = 0.25;
 
 /**
  * Why the living map may not be on this page now, or null where it may:
  *   'world'  the page does not know its world yet (living/facts.mjs `worldKnown`: no pinned season, no record of
  *            one, no clock): it cannot say whether it is under the fog of war — and a page learns that only with
- *            its first read of the season, after app.mjs has asked for the living map;
- *   'fog'    it is under the fog of war (living/facts.mjs `fogBars`), or its address asks for local play
- *            (`asksLocalPlay`): such a page becomes a local test world's, and says so of itself — `FS.localPlay` —
- *            only when play starts, after its season is read (app.mjs boot, controller.mjs startPlay).
+ *            its first read of the season, after app.mjs has asked for the living map. (A page that never reads a
+ *            season — its herald does not answer — stays so: the living map is never put on it);
+ *   'fog'    it is under the fog of war (living/facts.mjs `fogBars`), or it is about to be a local test world's
+ *            page, which says so of itself — `FS.localPlay` — only when play starts, after its season is read
+ *            (app.mjs boot, controller.mjs startPlay). Two things say that earlier: the page has laid the fog's
+ *            plain paper (map/chart.mjs `chartIsBlank`: app.mjs sets it at boot for a local test world, before the
+ *            map is made, and for a devnet season as it is pinned), or it was opened for local play as far as this
+ *            folder can tell (living/facts.mjs `asksLocalPlay`: the play page, on this machine, `localPlay=1`).
  * A page that cannot be asked is taken as one under the fog.
  */
 export function heldWhy(fs) {
-  try { return fogBars(fs) || (!LIVING_UNDER_FOG && asksLocalPlay()) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }
+  try { return fogBars(fs) || (!LIVING_UNDER_FOG && (chartIsBlank() || asksLocalPlay(fs))) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }
 }
 
 /**
@@ -165,10 +174,11 @@ function holdOff({ map, engine, fs, why = 'fog' }) {
  * without a map — and null where it is held off (`holdOff`, `heldWhy`, above): on a page under the fog of war
  * (living/facts.mjs LIVING_UNDER_FOG), and on a page that does not know its world yet. The page asks for the living
  * map before it has read its season (app.mjs), so EVERY page is held at first, and learns what it is with that
- * read: a page under the fog is then never put on; any other is, within HELD_WORLD_MS. Should a page that has the
- * living map on turn out to be under the fog all the same — its world changed under it —, the living map takes
- * itself off again (the look of a second, below), and from the very picture in which the page says so it draws,
- * says and plays nothing (`shut`).
+ * read: a page under the fog is then never put on; a page that has read its season and is not under the fog is,
+ * within HELD_WORLD_MS of that read (a page that never reads one, never). Should a page that has the living map on
+ * turn out to be under the fog all the same — its world changed under it —, the living map takes itself off again
+ * (the look of a second, below), and from the very picture in which the page says so it draws, says and plays
+ * nothing more (`shut`; what is in the air already at that moment falls out by itself: said there).
  * `fogTrial`: put it on whatever the page says — for the tests of what it shows under the fog
  * (web-frontier-living-fog.test.mjs). The page's own call (app.mjs) does not say it, and no address does.
  */
@@ -187,10 +197,48 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
   // it is taken off the map, and when its page turns out to be under the fog (`shut`). A piece that plays — a seal
   // breaking, a recruit walking in, a line of words — is the engine's once it is added, and went on playing after
   // the living map was gone; a timer told a building done on the page's bus four seconds after it (the independent
-  // check of 2026-11-29 saw both). `engine`: the page's engine, with what is added or played through it kept.
+  // check of 2026-11-29 saw both). `engine`: the page's engine, with what is asked of it through the living map kept:
+  //   add, play, hush   give a handle (`hush`: a tile's own labels put away while a piece plays there): kept, and
+  //                     cancelled when the living map lets go. (The first mending kept `add` and `play` only: the
+  //                     hush of an opening still to come put a tile's labels away seconds after the living map was
+  //                     off the map — the re-check of that mending.)
+  //   emit, sound       give none: particles and a sound, once handed to the engine, cannot be taken back. What is
+  //                     asked for LATER — after a `delay`, in effect seconds: the shards of a seal whose breaking
+  //                     waits for the turn's band to clear, its shimmer — is therefore asked of the engine only
+  //                     when its moment comes, by a timer of the living map's own, which lets go with the rest.
+  //                     The moment is the same one: particles are handed over with the effect time they were
+  //                     asked for, so that they fly as they did however late the timer fires; a sound is played
+  //                     when the timer fires, and not at all where that is more than LATE_S late (below). Left
+  //                     is only what flies already (a particle lives under two seconds).
+  // (At most PIECES_MAX handles are kept, the oldest let go first: a handle is not told when its piece ends.)
   const pieces = new Set(), waits = new Set();
-  const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === 'function') { pieces.add(x); if (pieces.size > 256) pieces.delete(pieces.values().next().value); } return h; };
-  const engine = new Proxy(pageEngine, { get(t, k) { const v = t[k]; if (k === 'add' || k === 'play') return typeof v === 'function' ? (...a) => kept(v.apply(t, a)) : v; return typeof v === 'function' ? v.bind(t) : v; } });
+  const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === 'function') { pieces.add(x); if (pieces.size > PIECES_MAX) pieces.delete(pieces.values().next().value); } return h; };
+  const engine = new Proxy(pageEngine, { get(t, k) {
+    const v = t[k];
+    if (typeof v !== 'function') return v;
+    if (k === 'add' || k === 'play' || k === 'hush') return (...a) => kept(v.apply(t, a));
+    if (k === 'emit' || k === 'sound') return (name, o = {}) => {
+      const delay = Number(o?.delay) || 0, c = t.clock;
+      if (!(delay > 0) || typeof c?.now !== 'function') return v.call(t, name, o);
+      // (a clock that stands still plays no sound, now or later: fx/engine.mjs `sound`)
+      if (k === 'sound' && c.frozen) return false;
+      // (asked with a moment of its own — `t` — it is the engine's to time: none of the living map's pieces does)
+      if (Number.isFinite(o.t)) return v.call(t, name, o);
+      const at = c.now() + delay;
+      // (its timer may fire late — a busy frame; a tab in the background, whose timers are held back for a minute
+      // and more. Particles are handed over with the very effect time they were asked for (`t`): the engine draws
+      // them as old as they are by then, and not at all once their time is over — as if they had been handed over
+      // at once. A sound cannot be begun in the past: one that is more than LATE_S late is not played at all — a
+      // seal's shimmer a while after the seal broke would be a ghost)
+      later(() => {
+        if (k === 'emit') { v.call(t, name, { ...o, delay: 0, t: at }); return; }
+        const left = at - c.now();
+        if (left >= -LATE_S) v.call(t, name, { ...o, delay: Math.max(0, left) });
+      }, (delay / Math.max(0.05, c.rate || 1)) * 1000);
+      return k === 'emit' ? 0 : true;
+    };
+    return v.bind(t);
+  } });
   const later = (fn, ms) => { let id = null; id = globalThis.setTimeout?.(() => { waits.delete(id); fn(); }, ms) ?? null; if (id !== null) waits.add(id); return id; };
   const letGo = () => { for (const h of pieces) { try { h.cancel(); } catch { /* the engine's own */ } } pieces.clear(); for (const id of waits) { try { globalThis.clearTimeout?.(id); } catch { /* no timers */ } } waits.clear(); };
 
@@ -420,8 +468,9 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
    * making of the cast, every showing of it, every reading of it and every look at what is heard; the look of a
    * second then takes the living map off the map (below). (What the PAGE's own stage plays of a moment the living
    * map told on the page's bus before — a march that set out, a building done: the viewer's own — is the page's.
-   * And what an opening let fly — sparks, shards, mist — is the engine's own, with no handle to take it back by: it
-   * falls out within some two seconds, where the seal lay.)
+   * And what is in the air already — the sparks, shards and mist of a seal that has begun to break, a sound that has
+   * begun — is the engine's own, with no handle to take it back by: a particle falls out in under two seconds, where
+   * the seal lay. What had not begun yet does not begin: `engine`, above.)
    */
   function shut() {
     if (!barred()) return false;
@@ -989,8 +1038,8 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
      * Take the living map off again: the map is what it was. What it had put on the effects engine is taken off it,
      * and what it had set a timer for is not told (`letGo`). (A living map that was held off this map is not asked
      * for again either. The light takes its style sheet's link away with its two elements, where it made one:
-     * living/light.mjs. What an opening let fly on the engine — sparks, shards, mist — has no handle and falls out
-     * by itself within some two seconds: `shut`, above.)
+     * living/light.mjs. The particles and the sound that have begun already are the engine's, and end by
+     * themselves — a particle in under two seconds —; what had not begun does not begin: `engine` and `shut`, above.)
      */
     stop() {
       map.livingHeld?.stop?.();

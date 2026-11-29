@@ -20,10 +20,13 @@
 //   R…    the INDEPENDENT CHECK's own rewrites of 2026-11-29, under the numbers it gave them (RA: living/facts.mjs;
 //         RB: living/index.mjs; RG: living/detail/ground.mjs; RD: the default paths of the board's own modules, the
 //         living map never put on; RE: more of the first two). Where the code under one has changed since, its text
-//         was written anew for the same rule; two are not here: RA17 (the same rewrite as F27) and RB28 (a text that
-//         does the same as the code: the check's own control of what the tests see). Of the other 77, 67 are in
-//         the list below, 2 in NOT_HELD and 8 in WIDER.
-//         Many of them PASSED every test when the check brought them: the tests were added to since.
+//         was written anew for the same rule; two are not here: RA17 (it let a trace be told in the turn it was
+//         decided in whatever the sight of now — a rule that can no longer be written: the question the facts hand
+//         the memory does not see a trace's age; it was caught when the check brought it) and RB28 (a text that
+//         does the same as the code: the check's own control of what the tests see). Of the other 77, 68 are in
+//         the list below, 1 in NOT_HELD and 8 in WIDER. 51 of the 78 PASSED all three files when the check brought
+//         them: the tests were added to since.
+//   RN…   the same check's rewrites of the mended code, at its re-check (24; 16 were caught then).
 //
 // What the list says is that THESE rewrites are caught, not that every rewrite is — every independent check of the
 // living map's tests so far brought rewrites that passed. And it finds no defect the page has as it stands: the
@@ -60,13 +63,17 @@ const ROAD_SEEN = 'const roadSeen = hexes => hexes.every(h => { const at = locat
 const TOLD = 'try { now = fog.view.seen(r, mine) === true; } catch { now = false; }';
 const KEPT_LOG = 'if (hit && hit.view === fog.view && hit.told === told) return hit.out;';
 const MINE = 'const mine = r => { try { return !!fs.isMine?.(r); } catch { return false; } };';
-const BLIND_KEEP = "if (fog && !view) { if (typeof fought?.keep === 'function') fought.keep({ marches: marchRecords(fs) }); }";
-const ARRIVE = 'const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);';
+const ASKS = "return new URLSearchParams(loc?.search ?? '').get('localPlay') === '1';";
+const ASKS_IF = "if (!LOCAL_FOG || (fs?.mode ?? 'play') !== 'play' || !loopbackHost(loc?.hostname)) return false;";
+const PROXY_KEPT = "if (k === 'add' || k === 'play' || k === 'hush') return (...a) => kept(v.apply(t, a));";
+const PROXY_LATER = "if (k === 'emit' || k === 'sound') return (name, o = {}) => {";
+const KEPT = 'const kept = h => { for (const x of Array.isArray(h) ? h : [h]) if (x && typeof x.cancel === \'function\') { pieces.add(x); if (pieces.size > PIECES_MAX) pieces.delete(pieces.values().next().value); } return h; };';
+const ARRIVE ='const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);';
 const OPEN = 'open: !!m.open || (m.expedition === true && m.revealed === true),';
 const START = '  if (fogTrial !== true) { const why = heldWhy(fs); if (why !== null) return holdOff({ map, engine: pageEngine, fs, why }); }\n';
 const BARRED = 'const barred = () => fogTrial !== true && heldWhy(fs) !== null;';
 const TICK = '    try { const why = fogTrial === true ? null : heldWhy(fs); if (why !== null) { api.stop(); holdOff({ map, engine: pageEngine, fs, why }); return; } } catch (e) { warn(e); }\n';
-const HELD_WHY = "try { return fogBars(fs) || (!LIVING_UNDER_FOG && asksLocalPlay()) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }";
+const HELD_WHY = "try { return fogBars(fs) || (!LIVING_UNDER_FOG && (chartIsBlank() || asksLocalPlay(fs))) ? 'fog' : worldKnown(fs) ? null : 'world'; } catch { return 'fog'; }";
 const ASK_ON = '    if (now === null) {\n      held.stop();\n';
 const PUT_ON = "      try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }";
 const TRAIN_CUT = 'if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;';
@@ -115,7 +122,7 @@ const LIST = [
   ['F31', FA, 'the keep tile is read from the fog\'s rings, not the page\'s', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 3 && view.clashSeen({ p, q, keepTile: keepTileIn(rings, p, q) }) === true : null });'],
   ['F32', FA, 'a trace is told from a tile that was seen before (level 2)', OFFERED, 'offered: fog ? (p, q, tile) => !!view && sight(p, q, tile) >= 2 && view.clashSeen({ p, q, keepTile: keepTileIn(fs.overviews, p, q) }) === true : null });'],
   ['F33', TR, 'a fog that cannot say offers every clash', 'try { return offered(p, q, tile) === true; } catch { return false; } };', 'try { return offered(p, q, tile) === true; } catch { return true; } };'],
-  ['F45', FA, 'before the fog has a view the memory of fights is asked to LOOK: a fight is judged by a sight that sees nothing, "not seen" for good', `${BLIND_KEEP}\n    else if (typeof fought?.look === 'function') {`, "if (typeof fought?.look === 'function') {"],
+  ['F45', FA, 'while the fog has no view the memory of fights JUDGES as ever: a fight is judged by a sight that sees nothing, "not seen" for good', 'judging: !(fog && !view),', 'judging: true,'],
   // ---- caravans
   ['F34', FA, 'another\'s caravan is walked with or without the map\'s mark of it', CART_MARK, ''],
   ['F36', FA, 'any mark that says "own" in some way makes a caravan the viewer\'s own, whatever its road', CART_ROAD, 'if (fog && !mark?.own) { let seen = false; try { seen = roadSeen(hexes); } catch { seen = false; } if (!seen) continue; }'],
@@ -178,23 +185,39 @@ const LIST = [
   // ---- what was mended after the independent check of 2026-11-29
   ['S01', FA, 'a page that has only its season\'s clock does not know its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record));'],
   ['S02', FA, 'a page with no pinned season, no record and no clock knows its world', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!fs;'],
-  ['S03', FA, 'no address asks for local play', "return new URLSearchParams(search).get('localPlay') === '1';", 'return false;'],
-  ['S04', FA, 'any word of the address for local play asks for it (localPlay=0 too)', "return new URLSearchParams(search).get('localPlay') === '1';", "return new URLSearchParams(search).get('localPlay') !== null;"],
+  ['S03', FA, 'no address asks for local play', ASKS, 'return false;'],
+  ['S04', FA, 'any word of the address for local play asks for it (localPlay=0 too)', ASKS, "return new URLSearchParams(loc?.search ?? '').get('localPlay') !== null;"],
+  ['S33', FA, 'a page that is no play page is taken to have been opened for local play by that word', ASKS_IF, 'if (!LOCAL_FOG || !loopbackHost(loc?.hostname)) return false;'],
+  ['S34', FA, 'a page served from another machine is taken to have been opened for local play by that word', ASKS_IF, "if (!LOCAL_FOG || (fs?.mode ?? 'play') !== 'play') return false;"],
+  ['S36', FA, 'a name that only ends in "localhost" is this machine (localhost.example is not; evil-localhost is)', "h.endsWith('.localhost')", "h.endsWith('localhost')"],
   ['S05', FA, 'the seals seen opened are kept across a change of the viewer', 'if (!m || m.world !== world || m.viewer !== viewer) {', 'if (!m || m.world !== world) {'],
   ['S06', FA, 'the seals seen opened are kept across a change of the world', 'if (!m || m.world !== world || m.viewer !== viewer) {', 'if (!m || m.viewer !== viewer) {'],
   ['S07', FA, 'a seal seen opened is sealed again when the tile its host arrived on goes out of sight', 'return now || told.has(key);', 'return now;'],
   ['S08', FA, 'every REVEAL of the log counts as seen opened, told by the fog or not', 'if (now && !told.has(key)) {', 'if (!told.has(key)) {'],
   ['S09', FA, 'a seal seen opened is remembered by its host alone: that host\'s next march is taken as opened too', 'const key = `${r.host_id}|${Number(r.arrive)}`;', 'const key = `${r.host_id}`;'],
-  ['S10', FA, 'before the fog has a view the records of the viewer\'s own marches are not put away for the memory of fights', BLIND_KEEP, 'if (fog && !view) { /* nothing is put away */ }'],
+  ['S10', TR, 'a look that judges nothing does not put the records of the viewer\'s own marches away for one that does', '      keep(marches);\n      for (const id of ownHosts ?? []) own(id);', '      if (judging !== false) keep(marches);\n      for (const id of ownHosts ?? []) own(id);'],
+  ['S37', TR, 'a look that judges nothing tells nothing: the viewer\'s own trace is gone while the fog has no view', 'const judges = judging !== false;', 'const judges = judging !== false; if (!judges) return [];'],
+  ['S38', TR, 'a look that judges nothing still asks the map\'s reader for the clashes that are waited for', 'for (const [key, w] of judges ? asked : []) {', 'for (const [key, w] of asked) {'],
+  ['S40', TR, 'a look that judges nothing still judges the records of the viewer\'s own marches that were put away', 'for (const [key, h] of judges ? held : []) {', 'for (const [key, h] of held) {'],
   ['S11', IX, 'a page that does not know its world is not held', HELD_WHY, HELD_WHY.replace("worldKnown(fs) ? null : 'world'", 'null')],
-  ['S12', IX, 'a page whose address asks for local play is not held until it says so of itself', HELD_WHY, HELD_WHY.replace(' || (!LIVING_UNDER_FOG && asksLocalPlay())', '')],
+  ['S12', IX, 'a page that is about to be a local test world\'s is not held until it says so of itself (neither the fog\'s paper nor the address is asked)', HELD_WHY, HELD_WHY.replace(' || (!LIVING_UNDER_FOG && (chartIsBlank() || asksLocalPlay(fs)))', '')],
+  ['S31', IX, 'the fog\'s plain paper, which the page lays at boot for a local test world, is not asked', HELD_WHY, HELD_WHY.replace('chartIsBlank() || ', '')],
+  ['S32', IX, 'the address is not asked: a page opened for local play is held only once it has laid the fog\'s paper', HELD_WHY, HELD_WHY.replace(' || asksLocalPlay(fs)', '')],
   ['S13', IX, 'a page held for its world is asked as slowly as one under the fog', "held.why === 'world' ? HELD_WORLD_MS : HELD_EVERY_MS", 'HELD_EVERY_MS'],
   ['S14', IX, 'a page held for its world is asked once a minute', 'export const HELD_WORLD_MS = 100;', 'export const HELD_WORLD_MS = 60000;'],
   ['S15', IX, 'a hold that learns its page is under the fog goes on saying "wait", ten times a second', '    held.why = now; mark(said(now)); arm();\n', ''],
   ['S16', IX, 'a page held for its world says "fog" on its canvas', "const said = w => (w === 'world' ? 'wait' : 'fog');", "const said = () => 'fog';"],
   ['S17', IX, 'taken off, the living map leaves on the effects engine what it put there, and its timers set', '      map.livingHeld?.stop?.();\n      letGo();\n', '      map.livingHeld?.stop?.();\n'],
   ['S18', IX, 'emptied, what it put on the effects engine goes on playing and its timers still tell', '      drawn = []; moments.length = 0;\n      letGo();\n', '      drawn = []; moments.length = 0;\n'],
-  ['S19', IX, 'what is put on the effects engine through the living map is not kept to be taken back', '{ pieces.add(x); if (pieces.size > 256)', '{ if (pieces.size > 256)'],
+  ['S19', IX, 'what is put on the effects engine through the living map is not kept to be taken back', '{ pieces.add(x); if (pieces.size > PIECES_MAX)', '{ if (pieces.size > PIECES_MAX)'],
+  ['S41', IX, 'the hush of a tile\'s own labels, asked for with a piece, is not kept to be taken back', PROXY_KEPT, PROXY_KEPT.replace(" || k === 'hush'", '')],
+  ['S42', IX, 'particles asked for later are handed to the engine at once: they fly whatever comes', PROXY_LATER, PROXY_LATER.replace("k === 'emit' || ", '')],
+  ['S43', IX, 'a sound asked for later is handed to the engine at once: it is heard whatever comes', PROXY_LATER, PROXY_LATER.replace(" || k === 'sound'", '')],
+  ['S44', IX, 'only the six newest handles are kept: an older piece that still plays is not taken back', 'export const PIECES_MAX = 256;', 'export const PIECES_MAX = 6;'],
+  ['S45', IX, 'a sound whose timer fires late is played all the same: a seal\'s shimmer a while after the seal broke', 'if (left >= -LATE_S) v.call(t, name,', 'v.call(t, name,'],
+  ['S46', IX, 'a sound is played up to a minute late', 'export const LATE_S = 0.25;', 'export const LATE_S = 60;'],
+  ['S47', IX, 'a sound whose timer fires at all late is not played: a busy frame costs a seal its shimmer', 'if (left >= -LATE_S) v.call(t, name,', 'if (left >= 0) v.call(t, name,'],
+  ['S48', IX, 'particles are launched when their timer fires, not at the moment they were asked for: late, they fly up from where a seal broke a while ago', '{ ...o, delay: 0, t: at }', '{ ...o, delay: 0 }'],
   ['S20', IX, 'a timer the living map sets is not kept to be taken back', ' if (id !== null) waits.add(id); return id; };', ' return id; };'],
   ['S21', IX, 'emptied, what the last picture drew and the moments stay for the page\'s readers', '      drawn = []; moments.length = 0;\n      letGo();', '      letGo();'],
   ['S22', IX, 'the reader drawn() does not ask whether the living map may be on the page', 'drawn: () => { shut(); return drawn.map(d => ({ ...d })); },', 'drawn: () => drawn.map(d => ({ ...d })),'],
@@ -204,6 +227,23 @@ const LIST = [
   ['S27', 'living/light.mjs', 'the light leaves its style sheet linked when it is taken away', 'dawn.remove?.(); linked?.remove?.(); linked = null; },', 'dawn.remove?.(); },'],
   ['S28', TR, 'a newer fight of others that is not told now hides the viewer\'s own on that tile (the trace is chosen first and cut afterwards)', TRACE_CHOSEN,
     TRACE_CHOSEN.replace('          if (!mine && !toldNow(c.p, c.q, t.tile)) continue;\n', '').replace('return [...out.values()].sort(', 'return [...out.values()].filter(t => t.own || toldNow(t.p, t.q, t.tile)).sort(')],
+  // ---- the re-check's own rewrites of the mended code (2026-11-29, the evening; its numbers. Not here: RN10, the
+  // reverse of what the code then did — the hush IS kept now: S41 —; RN11, RN12, RN16, RN19 and RN20, which are
+  // I-, F- and RB-rewrites above under another number; RN03 is S44)
+  ['RN01', IX, 'a piece ADDED to the engine (one handle) is not kept to be taken back; what is PLAYED (a list of handles) is', KEPT, KEPT.replace('Array.isArray(h) ? h : [h]', 'Array.isArray(h) ? h : []')],
+  ['RN02', IX, 'what is PLAYED through the engine (a line of words, a ripple) is not kept to be taken back; what is added is', PROXY_KEPT, PROXY_KEPT.replace(" || k === 'play'", '')],
+  ['RN04', IX, 'let go, the timers are forgotten but not cleared: they still fire', 'pieces.clear(); for (const id of waits) { try { globalThis.clearTimeout?.(id); } catch { /* no timers */ } } waits.clear(); };', 'pieces.clear(); waits.clear(); };'],
+  ['RN07', IX, 'a page that cannot be asked is held as one that waits for its world (asked ten times a second, said "wait")', HELD_WHY, HELD_WHY.replace("catch { return 'fog'; }", "catch { return 'world'; }")],
+  ['RN08', IX, 'a page that does not know its world is said to wait even where it is about to be a local test world\'s', HELD_WHY, "try { return !worldKnown(fs) ? 'world' : fogBars(fs) || (!LIVING_UNDER_FOG && (chartIsBlank() || asksLocalPlay(fs))) ? 'fog' : null; } catch { return 'fog'; }"],
+  ['RN09', IX, 'the address is asked for local play once, the first time the page is asked, and that word is kept', HELD_WHY, HELD_WHY.replace('asksLocalPlay(fs)', '(heldWhy.asked ??= asksLocalPlay(fs))')],
+  ['RN13', FA, 'the page knows its world as soon as it has a chain clock (which app.mjs makes at boot, before the season is read)', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));', 'export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock || fs.chain));'],
+  ['RN14', FA, 'the seals seen opened are one memory for every page of the process (not kept by page)', '  let m = toldBy.get(fs);\n  if (!m || m.world !== world || m.viewer !== viewer) { m = { world, viewer, keys: new Set() }; toldBy.set(fs, m); }', '  let m = toldBy.get(NO_LOG);\n  if (!m || m.world !== world || m.viewer !== viewer) { m = { world, viewer, keys: new Set() }; toldBy.set(NO_LOG, m); }'],
+  ['RN15', FA, 'the kept log is handed out again after the memory of seals seen opened was emptied (another viewer, the same log and view)', KEPT_LOG, 'if (hit && hit.view === fog.view) return hit.out;'],
+  ['RN17', FA, 'what the fog told once stays read whatever kind of record it is — a training too', "if (r.name !== 'REVEAL') return now;", "if (r.name !== 'REVEAL' && r.name !== 'TRAIN') return now;"],
+  ['RN18', FA, 'a seal seen opened is remembered by its host alone, in effect: the turn it arrived in is not in the memory\'s word', 'const key = `${r.host_id}|${Number(r.arrive)}`;', 'const key = `${r.host_id}|${Number(r.arrive) > 0 ? 1 : 0}`;'],
+  ['RN22', 'living/light.mjs', 'the light takes away a style sheet\'s link whether it made it or found it there', 'linked?.remove?.(); linked = null; },', "(linked ?? doc.getElementById('living-css'))?.remove?.(); linked = null; },"],
+  ['RN23', IX, 'emptied only where something of the cast was there: a page with a timer waiting and nothing to show keeps that timer', 'drawn.length || moments.length || pieces.size || waits.size || timer || farTimer) {', 'drawn.length || moments.length) {'],
+  ['RN24', FA, 'a page whose address has localPlay in ANY letter case was opened for local play (the page itself does not read it so)', ASKS, "return new URLSearchParams(String(loc?.search ?? '').replace(/localplay/i, 'localPlay')).get('localPlay') === '1';"],
   // ---- the independent check's own rewrites (2026-11-29): living/facts.mjs
   ['RA01', FA, 'a page under the fog before its first village is read as a page WITHOUT the fog (facts unfogged, and not barred)', 'if (!active) return null;', 'if (!active || !(fs?.holdings?.length > 0)) return null;'],
   ['RA02', FA, 'a tile for which a survey gives no level (0: no land there; not a number) is in sight', SIGHT_BOTH, 'return Math.min(Number(survey.levelOf(p, q, tile)) || 3, Number(view.survey.levelOf(p, q, tile)) || 3);'],
@@ -233,6 +273,7 @@ const LIST = [
   ['RB05', IX, 'taken off, the living map leaves its two painters hooked on the effects engine', '      offs.forEach(f => f());\n      if (timer) globalThis.clearTimeout?.(timer);', '      if (timer) globalThis.clearTimeout?.(timer);'],
   ['RB06', IX, 'taken off, the living map leaves its own label pass on the map', '      if (labelPassWas) map.labelPass = labelPassWas; else delete map.labelPass;\n', ''],
   ['RB07', IX, 'taken off, the living map leaves the mountains\' and the trees\' detail and the kinds of flora on', 'setVillageDetail(null); setReliefDetail(null); setReliefKinds(null);', 'setVillageDetail(null);'],
+  ['RB08', IX, 'taken off, the living map leaves the character\'s plinth and the figures\' dark edge on', 'setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);', ''],
   ['RB09', IX, 'taken off, the living map leaves its word for where the character stands (beside the forge)', '      setCharacterBeside(null);\n      if (map.art)', '      if (map.art)'],
   ['RB10', IX, 'taken off, the living map leaves its rule for the smoke (no village smokes)', '      setSmokeRule(null);\n', ''],
   ['RB11', IX, 'taken off, the living map leaves the look of a second running', '      if (foundTick) globalThis.clearInterval?.(foundTick);\n', ''],
@@ -300,14 +341,20 @@ const NOT_HELD_LIST = [
     'nothing differs but that the hold is made anew at every asking: `startLiving` asks the page itself, and holds off again for the same reason'],
   ['S29', FA, 'the memory of the seals seen opened never lets go of its oldest', ' told.add(key); if (told.size > TOLD_OPEN_MAX) told.delete(told.values().next().value); }', ' told.add(key); }',
     'the cap is not tried: it takes more than TOLD_OPEN_MAX (2,048) seals seen opened by one viewer in one world; what the rewrite costs is memory, and nothing is shown otherwise'],
-  ['RB08', IX, 'taken off, the living map leaves the character\'s plinth and the figures\' dark edge on', 'setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);', '',
-    'held by READING only, which a rewrite made in memory does not reach: web-frontier-living-off.test.mjs reads the text of `stop()` in the file and finds each setter given its neutral word. The two seams cannot be seen at work without the characters\' pictures, which do not load under node'],
   ['S25', IX, 'the turn\'s ledger is not kept from looking at a page the living map may not be on', '    if (hidden() || shut()) return;\n    try {\n      const t = turnNow(fs), mine = activeHolding(fs);', '    if (hidden()) return;\n    try {\n      const t = turnNow(fs), mine = activeHolding(fs);',
     'nothing differs as the timers stand: the look of a second is set before the ledger\'s and comes as often, so the living map is off — and the ledger\'s look stopped — before the ledger next looks at a page that has said so. The asking is a second lock'],
   ['S26', IX, 'what is heard is made of the last picture on a page the living map may not be on', 'const scene = hidden() || shut() || !seen', 'const scene = hidden() || !seen',
     'not seen here: what is heard has no stand-in under node (no sound is made), and the scene handed to it is read by no reader. What the rewrite changes: the last picture\'s hammer, fire and wheels may sound for up to a second more — until the look of a second takes the living map off — where no picture and no reader empties that picture first'],
   ['RA18', FA, 'before the fog has a view, the page\'s own list of departures is not read at all', 'const departures = (people?.departures ?? []).map(d =>', 'const departures = (fog && !view ? [] : people?.departures ?? []).map(d =>',
-    'nothing differs: without a view the fog\'s rings are none, so no departure has a nation and none becomes a seal — and the viewer\'s own marches are the board\'s to tell, not this list\'s'],
+    'nothing differs: without a view no tile is in sight, and the cast cuts a seal by the sight of the tile it left (living/actors.mjs). The page\'s list does carry departures then, each with its nation — the page hands the raw rings while the fog has no view (app.mjs peopleSource) —: it is the sight that cuts them, not the list. The viewer\'s own marches are the board\'s to tell'],
+  ['RN05', IX, 'a living map that is on is emptied only for the fog: not when its page stops knowing its world', BARRED, "const barred = () => fogTrial !== true && heldWhy(fs) === 'fog';",
+    'not reachable: nothing on a page unsets its pinned season, its record and its clock together (the re-check read fstate.mjs and app.mjs loadSeason for it) — a page that knows its world goes on knowing one'],
+  ['RN06', IX, 'taken off by the look of a second, the hold is always said to be for the fog (the reason is not handed on)', TICK, TICK.replace('holdOff({ map, engine: pageEngine, fs, why })', 'holdOff({ map, engine: pageEngine, fs })'),
+    'not reachable, for the same reason: a living map that is on is taken off for the fog alone — the other reason, a world not known, does not come back'],
+  ['RN21', TR, 'any answer that is not nothing lets a fight of others be told now', 'try { return offered(p, q, tile) === true; } catch { return false; } };', 'try { return !!offered(p, q, tile); } catch { return false; } };',
+    'nothing differs as it is wired: the one caller that hands the memory this question (living/facts.mjs) answers a plain yes or no'],
+  ['S35', FA, 'with the main line\'s switch for the local worlds\' fog off, a page opened for local play is still held by its address', ASKS_IF, ASKS_IF.replace('!LOCAL_FOG || ', ''),
+    'cannot be tried: the switch is a constant of map/fog.mjs, and it is on'],
 ];
 /**
  * Rewrites of the DEFAULT paths — the living map never put on — of the board's modules these three files do not run

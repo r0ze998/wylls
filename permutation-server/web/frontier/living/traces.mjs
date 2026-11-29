@@ -166,6 +166,11 @@ export function foughtTiles(inputs) {
  *               chosen, and not of the list this gives back: of two fights on one tile the newer is told, and a
  *               newer fight of others that may not be told now must not hide an older one that is the viewer's own.
  *               Only a plain yes offers; the viewer's own is never asked.)
+ *   judging     false: this look judges nothing — no record put away is judged, no clash is asked for (the map's
+ *               reader is not called), nothing is marked as waited for — and tells what was judged before; the
+ *               records of the viewer's own marches are put away for a look that judges (as `keep`). For a look
+ *               at which the viewer's sight cannot be asked: under the fog of war while it has no view, a judgement
+ *               would be made by a sight that sees nothing, and stand for good. Anything else: it judges.
  * The viewer's own hosts and Provinces are remembered from look to look; its villages are not (a tile is the
  * viewer's own village for the clashes that are judged while the page lists it, and for no other).
  *
@@ -211,7 +216,7 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
   };
   return {
     keep({ marches = null } = {}) { keep(marches); },
-    look({ provinces = [], marches = null, bell = null, viewer = null, decideBell = null, turnOf = null, clashOf = null, sight = () => 0, reads = () => false, ownHosts = [], ownTiles = [], ownLands = [], offered = null } = {}) {
+    look({ provinces = [], marches = null, bell = null, viewer = null, decideBell = null, turnOf = null, clashOf = null, sight = () => 0, reads = () => false, ownHosts = [], ownTiles = [], ownLands = [], offered = null, judging = true } = {}) {
       const envs = [...(provinces ?? [])].filter(e => e && typeof e === 'object' && e.province);
       ahead = 0;
       // (the world the records are of: the page holds the Provinces of one world — controller.mjs adoptPinnedWorld
@@ -256,8 +261,10 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
         asked.delete(key);
         judged.set(key, { ...w, from: decidedIn(w.bell, inputs), tiles });
       };
+      // (a look that judges nothing: what is put away stays put away, nothing is asked for — `judging`, above)
+      const judges = judging !== false;
       // the viewer's own marches: the record of the arrival turn at the destination, once it is decided
-      for (const [key, h] of held) {
+      for (const [key, h] of judges ? held : []) {
         held.delete(key);
         const T = h.inputs.bell;
         if (h.world !== world || h.viewer !== who || gone(T)) continue;
@@ -271,7 +278,7 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
       }
       // the Provinces the page holds: a turn resolved with an engagement, not judged yet
       const latest = new Map();
-      for (const env of envs) {
+      for (const env of judges ? envs : []) {
         const pv = env.province, sum = pv.resolveSummary;
         if (env.world !== world || !int(pv.p) || !int(pv.q) || !int(sum?.bell) || sum.bell <= 0) continue;
         latest.set(`${pv.p},${pv.q}`, sum.bell);
@@ -286,7 +293,7 @@ export function createTraces({ turns = TRACE_TURNS } = {}) {
         // next look, and asked for when the viewer comes to read the Province)
         if (wanted) asked.set(key, w);
       }
-      for (const [key, w] of asked) {
+      for (const [key, w] of judges ? asked : []) {
         // (so long after: let go. And the Province's record names another turn by now, or is not held any more: the
         // map's reader would read THAT turn's clash — of which nothing was asked —, and this one's can come no more
         // from it: judged without its record)

@@ -1038,11 +1038,14 @@ test('a host that arrived on a tile that is not in the viewer\'s sight — in th
       assert.deepEqual([...seen], [NEITHER], say);
       assert.equal(Math.max(...grounds), 0, `${say}: nothing is painted on the ground`);
       // what the engine is asked to let fly as it breaks is to fly from where the seal lay (with effects off the
-      // engine lets nothing fly: it is asked all the same) — and is told how many, how hard, how far up and how long,
+      // engine lets nothing fly: it is asked all the same) — and is told how many, how hard, how far up, how long and
+      // WHEN (`t`: the effect time it was asked for — since 2026-11-29 the living map hands particles to the engine
+      // when their moment comes, with that moment, so that what had not begun can be taken back: living/index.mjs),
       // and NOT which way: no bearing, no spread, nothing but these —; the labels put away for the line are those
       // of the place the host left, and no other tile's
       assert.deepEqual(w.emitted.map(e => [e.kind, fix(e.x), fix(e.y)]), ['mist', 'shard', 'spark'].map(kind => [kind, fix(mid.x), fix(mid.y)]), say);
-      assert.deepEqual(w.emitted.map(e => Object.keys(e).sort().join(' ')), ['delay kind life n power radius seed x y', 'colors delay kind n power seed size up x y z', 'colors delay kind n power seed x y z'], `${say}: all the engine is told of what flies`);
+      assert.deepEqual(w.emitted.map(e => Object.keys(e).sort().join(' ')), ['delay kind life n power radius seed t x y', 'colors delay kind n power seed size t up x y z', 'colors delay kind n power seed t x y z'], `${say}: all the engine is told of what flies`);
+      assert.ok(w.emitted.every(e => e.delay === 0 && Number.isFinite(e.t)), `${say}: each with its moment, and no delay left`);
       assert.deepEqual(w.hushed.map(h => h.at), [FROM], say);
       // and NOWHERE is that tile named — by its province and its number, by its hex, or by a point on it —: not in
       // what any of these pictures drew, held in its cast or said of its evidence, not in the record of moments, not

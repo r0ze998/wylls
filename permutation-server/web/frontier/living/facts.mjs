@@ -33,13 +33,15 @@
 //   traces       the viewer's own; another's only while its tile is in sight NOW and the fog offers that clash now
 //                (no ghosts are kept of what the viewer no longer sees) — asked by the memory itself as it chooses
 //                what to tell of a tile, so that a fight of others that is not told does not hide the viewer's own;
-//   no vision    before the fog has a view: nothing of anyone else's at all, and no clash is judged.
+//   no vision    while the fog has no view (before the viewer's first village; after its last has fallen): nothing
+//                of anyone else's at all, and no clash is judged — the viewer's own trace that was judged before
+//                is still told, one that would be judged now waits for the view.
 // Whether the living map is put on such a page AT ALL is another matter: `LIVING_UNDER_FOG`, below.
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
 import { PROVINCE_TILES, locate, tileHex } from '../fgeo.mjs';
-import { fogActive, keepTileIn } from '../map/fog.mjs';
+import { LOCAL_FOG, fogActive, keepTileIn } from '../map/fog.mjs';
 import { arriveBellOfTs, caravanArriveBell } from '../map/s1marks.mjs';
 import { TIER_BONUS_PCT, baseProduction, hostsIn } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
@@ -119,11 +121,33 @@ export const fogBars = fs => !LIVING_UNDER_FOG && fogOf(fs) !== null;
  */
 export const worldKnown = fs => !!(fs && (fs.pin || fs.record || fs.clock));
 /**
- * Whether the page's address asks for local play (`localPlay=1`: flocalplay.mjs localPlayRequested reads the same
- * word). Such a page becomes a local test world's, which is under the fog — and says so of itself (`fs.localPlay`)
- * only when play starts, after its season is read: asked of the address, it is known from the start.
+ * Whether this page was opened for local play, as far as this folder can tell: the fog's switch for local test
+ * worlds is on (map/fog.mjs LOCAL_FOG), the page is a play page (`fs.mode`: 'play' until app.mjs says otherwise),
+ * it is served from this machine (`loopbackHost`) and its address says exactly `localPlay=1`. Such a page becomes a
+ * local test world's, which is under the fog — and says so of itself (`fs.localPlay`) only when play starts, after
+ * its season is read. This follows the page's own test (flocalplay.mjs localPlayRequested) in all but one thing
+ * that cannot be seen from here: that test also asks the page's configuration for `dev`. A play page on this
+ * machine that is no dev page and carries `localPlay=1` is therefore held though it has no fog: the living map is
+ * not put on it, and nothing else follows. `loc`: the page's location (`{hostname, search}`).
  */
-export const asksLocalPlay = (search = globalThis.location?.search ?? '') => { try { return new URLSearchParams(search).get('localPlay') === '1'; } catch { return false; } };
+export function asksLocalPlay(fs, loc = globalThis.location) {
+  try {
+    if (!LOCAL_FOG || (fs?.mode ?? 'play') !== 'play' || !loopbackHost(loc?.hostname)) return false;
+    return new URLSearchParams(loc?.search ?? '').get('localPlay') === '1';
+  } catch { return false; }
+}
+/**
+ * Whether `hostname` is this machine: localhost, a `.localhost` name, 127.0.0.0/8 or ::1 — line for line the test of
+ * fephemeral-wallet.mjs isLoopbackHost (web-frontier-living-fog.test.mjs holds the two texts together; that module
+ * is not read from here).
+ */
+export function loopbackHost(hostname) {
+  if (typeof hostname !== 'string') return false;
+  const h = hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h === '[::1]') return true;
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  return !!m && m.slice(1).every(x => Number(x) <= 255);
+}
 /** The world the page's records are of, as one word (its pinned season's cluster, program and number, and how many worlds the page has pinned before it — fchainio.mjs setPin), or null where the page has pinned none. */
 const worldMark = fs => { const p = fs?.pin; return p ? `${p.gen ?? ''}|${p.cluster ?? ''}|${p.programId ?? ''}|${p.seasonId ?? ''}` : null; };
 /**
@@ -528,15 +552,17 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // here reads. (The independent check of 2026-11-24 found the memory asking on after a Province had been resolved
   // through another turn: the reader then read that other turn's clash, engagement or none.))
   // (A slip here leaves the facts without traces and nothing else.)
-  // (Under the fog of war, before it has a view, the memory is not asked to LOOK at all: a clash judged then would
-  // be judged by a sight that sees nothing — "not seen", for good —, and its trace would be missing once the view
-  // is there. The map's own reader does not refuse by itself then: map/fog.mjs viewClash says yes while the fog
-  // has no view — the independent check of 2026-11-29 showed both. The records of the viewer's own marches are put
-  // away meanwhile, as on a hidden page, and judged by the first look that has a view.)
+  // (Under the fog of war, while it has no view, the memory JUDGES nothing: a clash judged then would be judged by
+  // a sight that sees nothing — "not seen", for good —, and its trace would be missing once the view is there.
+  // The map's own reader does not refuse by itself then: map/fog.mjs viewClash says yes while the fog has no view —
+  // the independent check of 2026-11-29 showed both. The records of the viewer's own marches are put away
+  // meanwhile, as on a hidden page, and judged by the first look that has a view; the map's reader is not asked.
+  // What the memory has judged BEFORE is still told, the viewer's own alone — a viewer whose last village has
+  // fallen has no view, and the trace of its own fight stays where it was (for some hours of that day the memory
+  // was not asked at all then, and that trace was gone until the next village: the re-check of the same day).)
   let traces = [];
   try {
-    if (fog && !view) { if (typeof fought?.keep === 'function') fought.keep({ marches: marchRecords(fs) }); }
-    else if (typeof fought?.look === 'function') {
+    if (typeof fought?.look === 'function') {
       const ownLands = new Set(), ownTiles = new Set();
       const land = at => { if (int(at?.p) && int(at?.q)) ownLands.add(`${at.p},${at.q}`); };
       for (const h of fs.holdings ?? []) { land(h); if (int(h?.p) && int(h?.q) && int(h?.tile)) ownTiles.add(`${h.p},${h.q},${h.tile}`); }
@@ -548,6 +574,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
       const ownHosts = [...(board?.hosts ?? []).map(h => h?.id), ...(survey?.ownHosts ?? []), ...(board?.arrivals ?? []).map(a => a?.id), ...(board?.marches ?? []).map(m => m?.host), ...listed.rows.map(r => r.host)]
         .filter(id => id !== null && id !== undefined);
       const all = fought.look({ provinces: [...(fs.provinces?.values?.() ?? [])], marches: listed, bell, viewer: viewerOf(fs),
+        judging: !(fog && !view),
         decideBell: T => { const at = decideFrom(T); return at === null ? null : bellAt(genesisTs, at); },
         // (a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn)
         turnOf: s => bellAt(genesisTs, genesisTs + s),
