@@ -271,6 +271,20 @@ test('BREAK-2: a camp whose tile the attackers hold is cleared — outcomeRows r
   assert.deepEqual({ after: k.after, cleared: k.cleared, left: k.left }, { after: 0, cleared: true, left: 197 });
 });
 
+test('verify-pr286-b merge: the clear rule of fix-loop32 (troops 0, or a camp whose tile the attackers hold) with fix-loop26\'s left count', () => {
+  // a camp destroyed to 0 without the hold: Destroyed, after 0, and no "cleared with troops left" line (left 0)
+  const zero = REP.outcomeRows(clashOf(false, 0).args, clashOf(false, 0).outcome, mineHost).find(r => r.kind === 'camp');
+  assert.deepEqual({ after: zero.after, fate: zero.fate, left: zero.left ?? 0 }, { after: 0, fate: 'Destroyed', left: 0 });
+  // a village garrison (not neutral) the attackers hold with troops left is NOT cleared: only a camp is
+  const vil = clashOf(true); vil.args.garrisons[0] = { ...vil.args.garrisons[0], faction: 2 };
+  const g = REP.outcomeRows(vil.args, vil.outcome, mineHost).find(r => r.kind === 'garrison');
+  assert.deepEqual({ after: g.after, fate: g.fate, cleared: g.cleared }, { after: 194, fate: null, cleared: undefined });
+  // the same garrison beaten to 0: Destroyed (fix-loop32's `r.troops === 0` branch)
+  const v0 = clashOf(false, 0); v0.args.garrisons[0] = { ...v0.args.garrisons[0], faction: 2 };
+  const g0 = REP.outcomeRows(v0.args, v0.outcome, mineHost).find(r => r.kind === 'garrison');
+  assert.deepEqual({ after: g0.after, fate: g0.fate, cleared: g0.cleared }, { after: 0, fate: 'Destroyed', cleared: undefined });
+});
+
 test('BREAK-2: the verified report says Victory and why the camp is gone with troops left (JA + EN); the guide keeps its promise', () => {
   const { args, outcome } = clashOf(true);
   const FS = { season: SEASON, report: { p: -3, q: 2, bell: 8, before: null, after: null, clash: { inputs: { arrivals: [] }, report: { decoded: { engagements: 1 } } },
