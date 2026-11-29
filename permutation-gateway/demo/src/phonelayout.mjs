@@ -161,7 +161,10 @@ export function placeNotices(card, doc = globalThis.document) {
   const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had, h = notices ? feed.getBoundingClientRect().height : 0;
   const cr = up && notices ? card.getBoundingClientRect() : null;
   let mt = choice !== 'b' && cr && top < cr.bottom + 6 && top > cr.top - 60 ? Math.ceil(cr.bottom + 6 - top) : 0;
-  if (notices && top + mt + h > foot) mt = Math.max(0, Math.floor(foot - h - top));
+  // (fix-loop35, loop-play35 BREAK-2: lifted UP when it must be — over the goal card, never above the screen's top 8 px;
+  //  it was clamped at 0 and could only move down, so on a 375x667 phone with the village sheet at half a notice standing
+  //  at 212..314 kept its last 34 px and "View" under the sheet's top at 280)
+  if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
   const v = mt ? `${mt}px` : '';
   if (feed.style.marginTop !== v) feed.style.marginTop = v;
   // over the goal card wherever the two meet (b always; a and c when lifted to fit)

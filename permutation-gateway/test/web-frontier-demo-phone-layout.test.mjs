@@ -41,7 +41,7 @@ test('the goal card hands its phone placement to phonelayout.mjs, and the page s
   // (demo-design-batch: the goal card gets the page's state for its warnings — Q-LP32-3)
   assert.match(app, /startPhoneLayout\(\); startGoalHud\(document, \{ FS: fstate\.FS, invalidate: fstate\.invalidate \}\);/);
   // a notice is never left behind the foot of the screen (Q-LPP-1: not a design choice)
-  assert.match(src('../demo/src/phonelayout.mjs'), /if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(0, Math\.floor\(foot - h - top\)\);/);
+  assert.match(src('../demo/src/phonelayout.mjs'), /if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(8 - top, Math\.floor\(foot - h - top\)\);/);
 });
 
 test('CI gates the sideways sizes on the upright notice (no expected failure left)', () => {
