@@ -132,6 +132,33 @@ export function nearestFirst(from, list, routeOf, { budget = 120, now = () => gl
 }
 
 /**
+ * (fix-loop35, owner r0ze 2026-11-29 21:08, Q-V347-1 (b)) The march card's "nearby destinations" with the barbarian camps
+ * the host beats even at the worst roll first (campArrival 'good': the guide's own sizing, as campChoice picks), and every
+ * other fighting camp marked `strong` ("too strong"). Everything else keeps its place and order: the camps beaten first,
+ * then the rest as they were. `campOf(d)` → the camp's province record (`{camp: {state, tile, troops}}`, its garrisons)
+ * or null; `rough(d)` whether its tile is forest or hills. A camp whose defenders are not known, or one that sits battles
+ * out (`campFights` false), is neither first nor marked. Pure; a new list, the entries copied.
+ * (verify-pr347 D-2/D-3: the list put a 500 camp one tile away above the village's own 300 camp for Aster, Dunmar and
+ *  Fjordal, and a newcomer who pressed the first row lost)
+ */
+export function beatenCampsFirst(list, host, { campOf = () => null, rough = () => true } = {}) {
+  const unit = host?.unit, troops = Math.floor(Number(host?.troops));
+  const fighting = !(unit === SCOUT || unit === SETTLER) && troops > 0;
+  const rows = (list ?? []).map(d => {
+    if (d?.kind !== 'camp' || !fighting) return { d: { ...d }, good: false };
+    let pr = null;
+    try { pr = campOf(d); } catch { pr = null; }
+    const n = Number(pr?.camp?.troops);
+    if (!pr || !campFights(pr) || !(n >= 0)) return { d: { ...d }, good: false };
+    let r = true;
+    try { r = !!rough(d); } catch { r = true; }
+    const good = campArrival({ unit, troops, campTroops: n, rough: r }).odds === 'good';
+    return { d: good ? { ...d } : { ...d, strong: true }, good };
+  });
+  return [...rows.filter(x => x.good), ...rows.filter(x => !x.good)].map(x => x.d);
+}
+
+/**
  * The barbarian camp for a first march of host row `r` (screens/host.mjs hostRows): among the camps standing in the
  * provinces the page holds whose tile the viewer may see (`seen(p, q, tile)`, the fog's own test) and that would FIGHT
  * (`campFights`: a camp in a province of 12 holdings sits the battle out — a march there is a non-battle, "Held", no

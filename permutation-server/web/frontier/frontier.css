@@ -1042,6 +1042,8 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .mc-hint { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0 var(--s1); font-weight: 700; }
 .mc-hint .ic { color: var(--seal); }
 .quick-dest { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+/* fix-loop35 (Q-V347-1 b): a camp the host would not beat at the worst roll, in the walletless demo's nearby destinations */
+.quick-dest .quick-strong { background: var(--err-bg); color: var(--err-ink); }
 .tip-picks { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
 .mc-fc { margin-top: 6px; }
 .mc-fates { list-style: none; padding: 0; margin: 4px 0; display: grid; gap: 3px; font-size: var(--t2); }
