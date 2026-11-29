@@ -606,6 +606,7 @@ jobs:
           # A JSON-RPC stand-in on 127.0.0.1:0, opaque transactions, nothing signed.
           cargo test --locked -p verify --test pull_incremental --test test_gaps_7_incremental
           cargo test --locked -p keeper --test cluster_feed_v1
+          cargo test --locked -p keeper --test cluster_feed_store
           # keeper-test-seam: the key-free send-pass / care tests (see the playable-lane step) without features.
           cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_
           cargo test --locked -p keeper --test key_free_send_pass
