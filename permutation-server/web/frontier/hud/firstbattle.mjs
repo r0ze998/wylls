@@ -159,6 +159,23 @@ export function beatenCampsFirst(list, host, { campOf = () => null, rough = () =
 }
 
 /**
+ * (fix-loop35b, verify-pr357 F-1) The walletless demo's camp record for destination `d`, for beatenCampsFirst's `campOf`:
+ * the page's province record (`FS.provinces`, its camp state and garrisons) with the camp's defenders taken from the
+ * world's own camp record, the tent (`FS.campTents`, demo/src/camphud.mjs — the number the march card says through the
+ * fog), when the tent stands on `d`'s tile. The page's province copy keeps the camp troops it had before the world
+ * re-sized the camps at join (700 where the world has 500 / 900 / 1,100; its gen does not change, so it is never read
+ * again): an 800 host saw a 1,100 camp without "too strong" and lost. No tent on that tile: the province record as it is.
+ */
+export function demoCampOf(FS, d) {
+  const pr = FS?.provinces?.get?.(`${d?.p},${d?.q}`)?.province ?? null;
+  if (!pr?.camp) return pr;
+  const t = FS?.campTents?.get?.(`${d.p},${d.q}`);
+  const n = Number(t?.troops);
+  if (!t || t.tile !== d.tile || !(n >= 0)) return pr;
+  return { ...pr, camp: { ...pr.camp, troops: n } };
+}
+
+/**
  * The barbarian camp for a first march of host row `r` (screens/host.mjs hostRows): among the camps standing in the
  * provinces the page holds whose tile the viewer may see (`seen(p, q, tile)`, the fog's own test) and that would FIGHT
  * (`campFights`: a camp in a province of 12 holdings sits the battle out — a march there is a non-battle, "Held", no

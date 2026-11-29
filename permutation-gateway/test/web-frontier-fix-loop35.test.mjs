@@ -16,7 +16,7 @@ import { setLang, L } from '../../permutation-server/web/lang.mjs';
 import { decode } from '../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../permutation-server/web/frontier/people/battle.mjs';
-import { beatenCampsFirst, campInBounds, nearestFirst } from '../../permutation-server/web/frontier/hud/firstbattle.mjs';
+import { beatenCampsFirst, campInBounds, demoCampOf, nearestFirst } from '../../permutation-server/web/frontier/hud/firstbattle.mjs';
 import { campArrival } from '../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { goalAlerts, alertNotice, alertsNotice, castleClashTiles, WARNING, TEXT } from '../demo/src/goalhud.mjs';
 import EN from '../../permutation-server/web/lang/en-frontier-play.mjs';
@@ -157,7 +157,9 @@ async function campsAround(nation) {
   }
   quick.push({ kind: 'holding', p: me.village[0], q: me.village[1], tile: me.tile });
   const from = { p: me.village[0], q: me.village[1], tile: me.tile };
-  return { me, from, provinces, quick: nearestFirst(from, quick.filter(d => d.kind !== 'camp' || campInBounds(from, d)), null) };
+  // the world's camp record, as demo/src/camphud.mjs keeps it for the page (FS.campTents)
+  const tents = new Map(live.camps().camps.filter(c => c.up).map(c => [`${c.p},${c.q}`, { tile: c.tile, troops: Number(c.troops) }]));
+  return { me, from, provinces, tents, quick: nearestFirst(from, quick.filter(d => d.kind !== 'camp' || campInBounds(from, d)), null) };
 }
 
 test('Q-V347-1 (b) every nation at the page\'s default village: the camp the guide\'s 300 beats is listed first, stronger ones "too strong"', async () => {
@@ -192,9 +194,62 @@ test('Q-V347-1 (b) every nation at the page\'s default village: the camp the gui
   assert.ok(strongerFirstBefore >= 2, `without the change a stronger camp came first for ${strongerFirstBefore} of 6 nations (verify-pr347: 3)`);
 });
 
+// verify-pr357 F-1: the page's province copy keeps the camp troops from before the world re-sized the camps (700 where the
+// world has 500 / 900 / 1,100; never re-read, its gen unchanged). The order and the mark go by the tent (FS.campTents).
+const stalePage = (provinces, tents, troops = 700) => ({
+  provinces: new Map([...provinces].map(([k, pr]) => [k, { province: { ...pr, camp: { ...pr.camp, troops } } }])), campTents: tents });
+
+test('F-1 a stale page record (700) under a 1,100 tent: an 800 host sees "too strong" (pure)', () => {
+  const pr = { camp: { state: 1, tile: 9, troops: 700 }, garrisons: [] };
+  const FS = { provinces: new Map([['-1,-1', { province: pr }]]), campTents: new Map([['-1,-1', { tile: 9, troops: 1100 }]]) };
+  const d = { kind: 'camp', p: -1, q: -1, tile: 9 };
+  const host = { unit: 0, troops: 800 };
+  assert.equal(campArrival({ unit: 0, troops: 800, campTroops: 700, rough: false }).odds, 'good', 'the stale 700 would look beaten');
+  assert.notEqual(campArrival({ unit: 0, troops: 800, campTroops: 1100, rough: false }).odds, 'good');
+  assert.equal(demoCampOf(FS, d).camp.troops, 1100);
+  assert.equal(pr.camp.troops, 700, 'the page record is not written');
+  const [row] = beatenCampsFirst([d], host, { campOf: x => demoCampOf(FS, x), rough: () => false });
+  assert.equal(row.strong, true, 'an 800 host against the 1,100 tent: "too strong"');
+  // the other way: a 500 tent under a stale 700 is beaten by 600 (it said "too strong")
+  FS.campTents.set('-1,-1', { tile: 9, troops: 500 });
+  assert.equal(campArrival({ unit: 0, troops: 600, campTroops: 500, rough: false }).odds, 'good');
+  assert.ok(!beatenCampsFirst([d], { unit: 0, troops: 600 }, { campOf: x => demoCampOf(FS, x), rough: () => false })[0].strong);
+  // no tent, or a tent on another tile: the province record as it is
+  FS.campTents.set('-1,-1', { tile: 4, troops: 1100 });
+  assert.equal(demoCampOf(FS, d), pr);
+  FS.campTents = undefined;
+  assert.equal(demoCampOf(FS, d), pr);
+  assert.equal(demoCampOf({ provinces: new Map() }, d), null);
+});
+
+test('F-1 in the demo\'s world, every nation: with the page\'s stale 700 records the marks follow the tents (300 and 800 hosts)', async () => {
+  let unsafeBefore = 0;
+  for (const nation of [0, 1, 2, 3, 4, 5]) {
+    const { me, provinces, tents, quick } = await campsAround(nation);
+    const FS = stalePage(provinces, tents);
+    const campOf = d => demoCampOf(FS, d);
+    const stale = d => FS.provinces.get(`${d.p},${d.q}`)?.province ?? null;   // the page's campOf before the fix
+    for (const troops of [300, 800]) {
+      const host = { unit: 0, troops };
+      const list = beatenCampsFirst(quick, host, { campOf, rough: () => false });
+      for (const d of list.filter(d => d.kind === 'camp')) {
+        const n = tents.get(`${d.p},${d.q}`).troops, good = campArrival({ unit: 0, troops, campTroops: n, rough: false }).odds === 'good';
+        assert.equal(!!d.strong, !good, `${NAMES[nation]} ${troops} vs tent ${d.p},${d.q} (${n}): "too strong" exactly when it does not win at the worst roll`);
+      }
+      const before = beatenCampsFirst(quick, host, { campOf: stale, rough: () => false });
+      unsafeBefore += before.filter(d => d.kind === 'camp' && !d.strong && campArrival({ unit: 0, troops, campTroops: tents.get(`${d.p},${d.q}`).troops, rough: false }).odds !== 'good').length;
+    }
+    // the guide's 300 (#347): the village's own province camp is still first, under the stale records too
+    const first = beatenCampsFirst(quick, { unit: 0, troops: 300 }, { campOf, rough: () => true }).find(d => d.kind === 'camp');
+    assert.ok(first && !first.strong);
+    assert.deepEqual([first.p, first.q], [me.village[0], me.village[1]], `${NAMES[nation]}: own province camp first`);
+  }
+  assert.ok(unsafeBefore >= 6, `with the page's record a camp the host loses to went unmarked ${unsafeBefore} times (verify-pr357 F-1)`);
+});
+
 test('Q-V347-1 (b) wiring: demo only, after the road order, before the castles; the label EN + JA', () => {
   const c = src('../../permutation-server/web/frontier/controller.mjs');
-  assert.match(c, /c\.quick = nearestFirst\(from, c\.quick, routeOf\);\s+\/\/ \(fix-loop35[^\n]*\n\s+if \(FS\.sample\?\.demo\) c\.quick = beatenCampsFirst\(c\.quick, c\.host, \{ campOf: d => FS\.provinces\.get\(`\$\{d\.p\},\$\{d\.q\}`\)\?\.province \?\? null, rough: d => roughAt\(FS, d\.p, d\.q, d\.tile\) \}\);\s+\/\/ \(demo-design-batch/);
+  assert.match(c, /c\.quick = nearestFirst\(from, c\.quick, routeOf\);\s+\/\/ \(fix-loop35[^\n]*\n\s+if \(FS\.sample\?\.demo\) c\.quick = beatenCampsFirst\(c\.quick, c\.host, \{ campOf: d => demoCampOf\(FS, d\), rough: d => roughAt\(FS, d\.p, d\.q, d\.tile\) \}\);\s+\/\/ \(demo-design-batch/);
   const mc = src('../../permutation-server/web/frontier/hud/marchcard.mjs');
   assert.match(mc, /\$\{q\.strong \? html` <span class="tag warn quick-strong">\$\{L`強すぎる`\}<\/span>` : ''\}/);
   assert.equal(EN['強すぎる'], 'too strong');
