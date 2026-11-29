@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Flag-off guard (test-gaps-13): the features merged OFF stay out of everything that ships.
 
+Guarded: ⑪(b) `declarative-effects` (#317), the ⑥ chain link JS (#329) and its test-only Rust mirror, frontier-abi
+`creation-experimental` (item6-slice2).
+
   python3 scripts/ci/flag-off.py check              static rules (who may name or enable a flag; CI wiring)
   python3 scripts/ci/flag-off.py poison [rust|js]   replace every flag-off source by one that cannot be built or loaded
   python3 scripts/ci/flag-off.py poison-bites ...   run the command; succeed only if it FAILS on the poison message
@@ -25,6 +28,16 @@ MARK = 'WYLLS-FLAG-OFF-POISON'
 
 RUST_FEATURE = 'declarative-effects'                                  # ⑪(b), #317: permutation-rules, off by default
 RUST_SOURCES = ['permutation-rules/src/frontier/effects.rs']
+# ⑥ chain link slice 2: the Rust mirror of the JS layouts, frontier-abi `creation`, test-only (host tests only)
+CREATION_FEATURE = 'creation-experimental'
+CREATION_TOML = 'frontier-abi/Cargo.toml'
+CREATION_SOURCES = ['frontier-abi/src/creation.rs']
+CREATION_GATE_FILE = 'frontier-abi/src/lib.rs'
+# the files that may say the feature's name or the ⑥ chain link's (the mirror, its gate, its parity test and vectors)
+CREATION_NAMERS = {
+    'frontier-abi/src/creation.rs', 'frontier-abi/src/lib.rs', 'frontier-abi/tests/creation_parity.rs',
+    'frontier-abi/vectors/creation-rust.txt', 'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py',
+}
 JS_DIR = 'workstreams/06-creation/src/chainlink'                      # ⑥ chain link, #329: off unless exactly "1"
 JS_SWITCHES = ('WYLLS_CREATION_CHAINLINK', 'wylls.creation.chainlink', 'chainlink=')
 # what only ⑥'s chain link says (permutation-server's own `chainlink` module, the legacy game's, is something else)
@@ -72,6 +85,13 @@ def toml_rules(rel, data):
     """Findings for one parsed Cargo.toml."""
     bad, own = [], rel == 'permutation-rules/Cargo.toml'
     for name, items in (data.get('features') or {}).items():
+        if name == CREATION_FEATURE:
+            if rel != CREATION_TOML or items:
+                bad.append(f'{rel}: [features] {CREATION_FEATURE} may only be the empty definition in frontier-abi')
+            continue
+        for it in items:
+            if it.split('/')[-1] == CREATION_FEATURE:
+                bad.append(f'{rel}: feature `{name}` turns {CREATION_FEATURE} on')
         if name == RUST_FEATURE:
             if not own or items:
                 bad.append(f'{rel}: [features] {RUST_FEATURE} may only be the empty definition in permutation-rules')
@@ -82,6 +102,8 @@ def toml_rules(rel, data):
 
     def deps(table, where, dev):
         for dep, spec in (table or {}).items():
+            if isinstance(spec, dict) and CREATION_FEATURE in (spec.get('features') or []):
+                bad.append(f'{rel}: [{where}] {dep} turns {CREATION_FEATURE} on')
             if isinstance(spec, dict) and RUST_FEATURE in (spec.get('features') or []):
                 # ⑪(b) slice 2: ext-kernel's interpreter IS the kernel's (exec::run_entry wraps effects::run), so the
                 # host prototype turns the feature on for its library too; nothing else may.
@@ -104,6 +126,8 @@ def toml_rules(rel, data):
         meta = ((data.get(section) or {}).get('metadata') or {})
         if RUST_FEATURE in repr(meta):
             bad.append(f'{rel}: [{section}.metadata] names {RUST_FEATURE}')
+        if CREATION_FEATURE in repr(meta):
+            bad.append(f'{rel}: [{section}.metadata] names {CREATION_FEATURE}')
     return bad
 
 
@@ -138,18 +162,21 @@ def static_findings(root=None, files=None, workflows=None):
                     bad += toml_rules(rel, tomllib.loads(src))
                 except tomllib.TOMLDecodeError as e:
                     bad.append(f'{rel}: unreadable ({e})')
-            elif RUST_FEATURE in src:
-                bad.append(f'{rel}: names {RUST_FEATURE}')
+            elif RUST_FEATURE in src or CREATION_FEATURE in src:
+                bad.append(f'{rel}: names a flag-off feature')
             continue
         if SKIP_TEXT.search(rel) or rel.startswith('docs/') or rel.startswith('.github/workflows/'):
             continue
         src = text(rel, root)
         if (RUST_FEATURE in src or RUST_FEATURE.replace('-', '_') in src) and rel not in RUST_NAMERS and not rel.startswith(RUST_NAMER_DIR):
             bad.append(f'{rel}: names the flag-off feature {RUST_FEATURE}')
+        if (CREATION_FEATURE in src or CREATION_FEATURE.replace('-', '_') in src) and rel not in CREATION_NAMERS \
+                and not rel.startswith('workstreams/06-creation/'):
+            bad.append(f'{rel}: names the flag-off feature {CREATION_FEATURE}')
         if re.search(r'(^|\s)--all-features(\s|$)', src, re.M) and re.search(r'\.(sh|mjs|js|py|json|ya?ml)$', rel) and rel not in RUST_NAMERS:
             bad.append(f'{rel}: --all-features turns every flag-off feature on')
         in06 = rel.startswith('workstreams/06-creation/')
-        if not in06 and rel not in JS_NAMERS and any(n in src for n in JS_NAMES):
+        if not in06 and rel not in JS_NAMERS and rel not in CREATION_NAMERS and any(n in src for n in JS_NAMES):
             bad.append(f'{rel}: names the ⑥ chain link outside workstreams/06-creation')
         if in06 and not rel.startswith(JS_DIR + '/') and not rel.startswith('workstreams/06-creation/test/chainlink-') \
                 and rel not in JS_IMPORTERS and re.search(r'''(from|import)\s*\(?\s*["'][^"']*chainlink/''', src):
@@ -161,6 +188,13 @@ def static_findings(root=None, files=None, workflows=None):
     gate = f'#[cfg(feature = "{RUST_FEATURE}")]\npub mod effects;\n'
     if mod.count(gate) != 1 or mod.count(RUST_FEATURE) != 1 or len(re.findall(r'\bmod effects\b', mod)) != 1:
         bad.append('permutation-rules/src/frontier/mod.rs: `pub mod effects;` must stand once, directly under its cfg, and nothing else may read the feature')
+    lib = text(CREATION_GATE_FILE, root)
+    cgate = f'#[cfg(feature = "{CREATION_FEATURE}")]\npub mod creation;\n'
+    if lib.count(cgate) != 1 or lib.count(CREATION_FEATURE) != 1 or len(re.findall(r'\bmod creation\b', lib)) != 1:
+        bad.append(f'{CREATION_GATE_FILE}: `pub mod creation;` must stand once, directly under its cfg, and nothing else may read the feature')
+    parity = text('frontier-abi/tests/creation_parity.rs', root)
+    if parity and not parity.lstrip().split('\n#![cfg', 1)[-1].startswith(f'(feature = "{CREATION_FEATURE}")]'):
+        bad.append(f'frontier-abi/tests/creation_parity.rs: the whole test crate must stand under #![cfg(feature = "{CREATION_FEATURE}")]')
     flag = text(JS_DIR + '/flag.mjs', root)
     if flag.count('=== "1"') != 3 or len(re.findall(r'return true;', flag)) != 3 or not flag.rstrip().endswith('return false;\n}'):
         bad.append(f'{JS_DIR}/flag.mjs: three exact `=== "1"` switches and `return false` at the end')
@@ -196,8 +230,9 @@ def workflow_findings(root, files):
         wf = yaml.safe_load(src) or {}
         for name, job in (wf.get('jobs') or {}).items():
             whole = yaml.safe_dump(job, allow_unicode=True)
-            if RUST_FEATURE in whole and not (rel.endswith('/ci.yml') and name in FEATURE_JOBS):
-                bad.append(f'{rel}: job {name} names {RUST_FEATURE} (only {sorted(FEATURE_JOBS)} build it, as host tests)')
+            for feat in (RUST_FEATURE, CREATION_FEATURE):
+                if feat in whole and not (rel.endswith('/ci.yml') and name in FEATURE_JOBS):
+                    bad.append(f'{rel}: job {name} names {feat} (only {sorted(FEATURE_JOBS)} build it, as host tests)')
             if '--all-features' in whole:
                 bad.append(f'{rel}: job {name}: --all-features')
             if any(s in whole for s in JS_SWITCHES):
@@ -236,8 +271,12 @@ def workflow_findings(root, files):
             if not re.search(rf'(^|\s){re.escape(want)}(\s|$)', run, re.M):
                 bad.append(f'{rel}: frontier-program: shipped feature set `{want}` is not checked on the poisoned tree')
         prev = '\n'.join(str(s.get('run', '')) for s in (jobs.get('frontier-previews') or {}).get('steps') or [])
-        if 'flag-off.py poison-bites ' not in prev:
+        if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*--features {RUST_FEATURE}', prev):
             bad.append(f'{rel}: frontier-previews no longer proves that the poison stops a flag-on build')
+        if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*--features {CREATION_FEATURE}', prev):
+            bad.append(f'{rel}: frontier-previews no longer proves that the poison stops a {CREATION_FEATURE} build')
+        if f'--features {CREATION_FEATURE} --test creation_parity' not in prev:
+            bad.append(f'{rel}: frontier-previews no longer runs the {CREATION_FEATURE} parity test')
     return bad
 
 
@@ -249,6 +288,7 @@ def poison(kinds, force):
     todo = []
     if 'rust' in kinds:
         todo += [(f, f'compile_error!("{MARK}: {RUST_FEATURE} is merged OFF");\n') for f in RUST_SOURCES]
+        todo += [(f, f'compile_error!("{MARK}: {CREATION_FEATURE} is test-only");\n') for f in CREATION_SOURCES]
     if 'js' in kinds:
         todo += [(f, f'// {MARK}\nthrow new Error("{MARK}: the ⑥ chain link is merged OFF, but this code loads it");\n') for f in js_sources()]
     for rel, body in todo:

@@ -4,7 +4,9 @@
 > 公開の記録には **program の変更**（命令 1 つ、口座 2 種、記録 2 種、版のビット 1 つ）が要ります。world 4 の upgrade に入れることは決まりました（Q-6CL-1 = A、⑪(b) と同じ upgrade）。build と deploy は、その時に r0ze さんの OK が要ります。
 > 今回の PR は **ローカルだけ**：計画した口座と同じ byte の形の記録を、ブラウザ（と試験）の中の「チェーンの代わり」に書き、⑥ の試作ページがそれを読み戻して一覧と照らし合わせます。**旗（`?chainlink=1`）は既定で無効**。program・devnet・鍵・SOL は一切触っていません。問い Q-6CL-1〜7（`inbox/2026-11-29-0203-item6-questions.md`）は 11-29 15:03 にすべて推奨どおりに決まりました（下の「Decisions」）。
 
-Code wins over this document. Base: `origin/main` `e3b7055d5`.
+Code wins over this document. Base: `origin/main` `e3b7055d5` (slice 1); slice 2 on `373c49a15` (§5.2).
+
+> **Slice 2 (2026-11-30, 日本語)：** 同じ 2 つの口座の形を Rust（`frontier-abi` の `creation`、新しい feature `creation-experimental`、試験だけ・program は使わない）に写し、JS と Rust が**同じ byte・同じ seed・同じ address** を書くことを、共有の vector ファイル 2 本（JS が書いて Rust が読む、Rust が書いて JS が読む）で両向きに確かめました。既定の build（program・keeper・verifier）は変わりません（§5.2）。
 
 ## Decisions (r0ze)
 
@@ -122,7 +124,7 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 | piece | program change? | status |
 |---|---|---|
 | account layouts, seeds, encode/decode, local stand-in, read-back, page panel, flag | no | **this PR (slice 1)** |
-| Rust mirror of the layout in `frontier-abi` (behind a new `creation-experimental` feature, test-only) + parity test vs the JS bytes | no (ABI crate only, not routed by the program) | slice 2 (local, no OK needed) |
+| Rust mirror of the layout in `frontier-abi` (behind a new `creation-experimental` feature, test-only) + parity test vs the JS bytes | no (ABI crate only, not routed by the program) | **done: slice 2** (§5.2; local, no OK needed) |
 | herald index + JSON-by-hash store, page reading herald (local `play-local` only) | no | slice 3 (local) |
 | verifier native rules C1–C3 from the log | no | slice 4 (local) |
 | `CreationRecord` handler on `0xEF`, accounts, errors, records, version bit, in a **localnet-only lane** (wallet signer only, author pays rent, no close: Q-6CL-4 = A) | **yes** | slice 5 — **needs a world-4 upgrade + r0ze's OK at deploy time** (scope: Q-6CL-1 = A) |
@@ -141,9 +143,21 @@ Accounts follow the v2 conventions of `frontier-abi` (8-byte magic, season id u6
 - `proto/app.mjs`, `proto/index.html` — with the flag, publish and status changes go through `LinkedRegistry` (signer = current person's public key), the 「世界と台帳」 tab shows 「チェーンの記録（ローカルの模擬・world 4 の案）」 and the cross-check; the chain state is kept under its own localStorage key. Flag off: same calls, same stored JSON, the box stays hidden.
 - Tests: `test/chainlink-record.test.mjs` (11, key-free), `test/chainlink-registry.test.mjs` (6, real Registry with envelopes **pre-signed** by `cli/chainlink-fixture.mjs` into `fixtures/chainlink/signed.json`; verification only; key-free CI via a reviewed closure entry). `proto/e2e-chainlink.mjs <port>` (Playwright, local only): 14 checks, flag off and on.
 
+### 5.2 Slice 2 (2026-11-30) — the Rust mirror, test-only
+
+- `frontier-abi/src/creation.rs`, compiled only with `--features creation-experimental` (`frontier-abi/Cargo.toml`: an empty feature, no dependency; `lib.rs`: one `#[cfg]` line on `pub mod creation;`, added at the end of the file). It holds `entry::*` / `version::*` (magic, seed tag, every offset, size, field table), `Entry` / `VersionRecord` / `decode_record` (encode is infallible: `Name` and `Semver` can only hold valid values), `CreationError` (one variant per JS `RECORD_CORRUPT` detail), `entry_key` / `entry_seed` / `version_seed`, `entry_address` / `version_address` (`create_with_seed(Season PDA, seed, program)` through `AddrCtx`), `rent_exempt`, and `proposed::*` (tag `0xEF` + sub-ops 0/1, records 120/121, AccountKind 33/34, errors 180–185, bit `0x0100`) — **constants only, not allocated** in `v2::tags`, `AccountKind`, the error/log tables or `feature_registry`; a test checks they are still free in rev 8. No instruction data and no PS2 record bytes (Q-6S2-2, Q-6S2-3).
+- Parity, both ways, through two shared files in one line format:
+  - `workstreams/06-creation/fixtures/chainlink/parity-js.txt`, written by `test/chainlink-parity-vectors.mjs --write` from `record.mjs` (4 + 48 random entries, 3 + 48 versions, 3 + 48 seeds with addresses, 16 version texts, 37 deliberate breaks, each checked against the JS decoder when written); `frontier-abi/tests/creation_parity.rs` replays every row (encode = the JS bytes, decode = the JS fields, same seeds/addresses, same refusal class).
+  - `frontier-abi/vectors/creation-rust.txt`, written by the Rust test (`CREATION_PARITY_WRITE=1`; stale = fail) from its own generator (48 entries, versions, seeds); `test/chainlink-parity.test.mjs` replays it with the JS encoder/decoder (key-free, runs in `creation06`).
+  - Randomized, on both sides: 4000 round-trips each; 3000 single-byte flips each (a flipped account is refused, or re-encodes to exactly its bytes); truncation/extension refused. The verify-pr329 seed known from Python hashlib (`cv12f157…`) is pinned in Rust too.
+- Deliberate breaks of the code (evidence `mutations.log`): 6 Rust and 3 JS mutations (an offset, the seed domain, the padding check, the pre-verify-pr329 3-byte version seed on either side, the version-part bound, byte order, the flag bit, the reserved check): all 9 caught.
+- Flag-off guard (`scripts/ci/flag-off.py`): `creation-experimental` may only be the empty definition in `frontier-abi`, nothing may turn it on (features, dependencies of any kind, `.cargo/config`, workflows outside `frontier-previews`/`workstream-crates`), the `lib.rs` gate must stand once, the parity test must be under `#![cfg(feature = …)]`, and `poison rust` now also poisons `creation.rs` in every job that builds what ships. `frontier-previews` runs its clippy/tests and proves the poison stops a flag-on build while `cargo check -p frontier-abi` still passes. Guard self-tests: `test_the_creation_mirror_stays_test_only` (+ poison assertions).
+- Default builds unchanged (evidence `item6-slice2/`): host release `libpermutation_frontier.dylib` and the `abi-vectors` binary are **byte-identical** before/after (sha256 `00ff7d85…`, `805d3992…`); in both rlibs every object file is identical and only `lib.rmeta` differs (the crate metadata hashes `lib.rs`); frontier-abi's dep-info for the default build lists no `creation.rs` (the feature-on units do); `cargo tree -e features -i frontier-abi` shows no `creation-experimental` under `permutation-frontier` (default, `--no-default-features`, and all 12 feature sets the build scripts ship) nor under any `frontier-node` package (keeper, verify, herald, … even with `--all-features`). The SBF `.so` was not built (no current SBF toolchain locally; CI builds it only in key-tests) and the frontier-node binaries were not built (disk floor); the poison step in their jobs covers both.
+
 ## 6. Risks
 
-- The byte layout is not yet mirrored in Rust; slice 2 must pin the Rust side to the same bytes before any program work.
+- The byte layout is now mirrored in Rust (slice 2). The JS reader still refuses a u64 above 2^53 (season id, slots), which the Rust reader and the layout accept (D-item6-slice2-1, Q-6S2-1); a herald/page reading real accounts must use BigInt before a world can have such values.
+- The PS2 records 120/121 and the `0xEF` instruction data have no byte layout yet (Q-6S2-2/3): slice 3 (herald) or slice 5 (handler) must pin them in `creation.rs` and the JS together.
 - `status_day` / `published_day` are the chain bell-day (Q6-3 = A). The local stand-in still takes the day from its caller (default 0) and computes no bell-day (D-plan-docs-11b-6cl-4).
 - The local "signer" is stated by the caller (nothing is signed): the stand-in shows the rules, not their security.
 - One free tag left (`0xEF`): if ⑥ takes it, the next feature needs a new tag-space decision (two-byte tags or sub-ops).
