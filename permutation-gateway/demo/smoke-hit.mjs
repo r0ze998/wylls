@@ -9,6 +9,8 @@
 // host card (March), the order sheet (cancel), the drawers, a report — the browser's own elementFromPoint at the centre of
 // every visible control, and at points across it, must not answer a demo overlay; the screen's named primary controls
 // must be there and answer themselves; and the Travelers button itself must be pressable on the map screens or hidden.
+// A phone held sideways (touch, landscape, 500 px high or less: 844x390, 932x430) must show the "turn your phone upright"
+// notice over the page (demo-phone-layout, Q-V332-1) and nothing else is checked there; every other size must not show it.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -107,10 +109,26 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
   await page.locator('#demo-goal').waitFor({ state: 'attached', timeout: 10_000 });
+  // (demo-phone-layout, Q-V332-1: a phone held sideways — touch, landscape, 500 px high or less — gets "turn your phone
+  //  upright" over the page instead of its cramped layout; every other size never sees it)
+  const sideways = touch && width > height && height <= 500;
+  const up = await page.evaluate(() => { const e = document.getElementById('demo-upright'); if (!e) return { shown: false };
+    const s = getComputedStyle(e), b = document.querySelector('[data-act="pick-faction"]')?.getBoundingClientRect(), go = e.querySelector('[data-du="go"]');
+    const top = b ? document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) : null, gr = go?.getBoundingClientRect();
+    return { shown: s.display !== 'none' && s.visibility !== 'hidden', covers: !!top?.closest?.('#demo-upright'), title: e.querySelector('h2')?.textContent ?? '', lang: e.lang,
+      go: !!gr && gr.height >= 44 && document.elementFromPoint(gr.left + gr.width / 2, gr.top + gr.height / 2)?.closest?.('[data-du="go"]') === go }; });
+  if (sideways) {
+    check(up.shown && up.covers, `held sideways: the "turn your phone upright" notice is over the page (${JSON.stringify(up)})`);
+    check(up.lang === lang && (lang === 'en' ? /turn your phone upright/i.test(up.title) : /縦に/.test(up.title)), `held sideways: the notice speaks ${lang} ("${up.title}")`);
+    check(up.go, 'held sideways: its "continue sideways" answers a tap at its centre (44 px high or more)');
+    if (opt.shots) await page.screenshot({ path: `${opt.shots}/hit-${view}-${lang}-upright.png` });
+  } else check(!up.shown, `not held sideways: no "turn your phone upright" notice (${JSON.stringify(up)})`);
+  if (!sideways) {
   await screen('picker');
   await press(`[data-act="pick-faction"] >> nth=${opt.nation}`);
   await screen('picker chosen', ['[data-stable="join-go"]']);
-  if (!opt['pre-join']) {
+  }
+  if (!opt['pre-join'] && !sideways) {
     const dump = async () => { if (process.env.HIT_DUMP) say('    acts:', await page.evaluate(() => [...document.querySelectorAll('button,[data-act]')].filter(e => e.getClientRects().length).map(e => `${e.dataset.act ?? ''}|${e.dataset.hand ?? e.dataset.pop ?? ''}|${e.className.split(' ').slice(0, 2).join('.')}`).join('  '))); };
     await press('[data-stable="join-go"]:not([disabled])');
     for (let i = 0; i < 160 && !(await world()).me; i++) await sleep(250);
