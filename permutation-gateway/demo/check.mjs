@@ -97,7 +97,8 @@ check(rebased.size >= 10 && rebased.has('map/sprites.mjs') && missing.length ===
     // the base path is used the same way everywhere: the 404 page sends missing paths to the site's own path
     if (notFound !== null) check(notFound.includes(`url=${u?.pathname}"`), `404.html and the link previews use the same base path ${u?.pathname}`);
     const REQUIRED = ['og:title', 'og:description', 'og:image', 'og:url', 'og:type', 'og:image:width', 'og:image:height', 'twitter:card', 'twitter:site', 'twitter:image', 'description'];
-    const html = ['index.html', ...(notFound !== null ? ['404.html'] : []), ...pages.map(f => `frontier/${f}`)];
+    // every top-level page (index.html, 404.html, spectate.html copied from web/, …) and each page under frontier/ (verify-pr338)
+    const html = [...(await readdir(D)).filter(f => f.endsWith('.html')), ...pages.map(f => `frontier/${f}`)];
     for (const f of html) {
       const s = await readFile(join(D, f), 'utf8');
       const head = s.slice(0, s.indexOf('</head>'));

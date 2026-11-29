@@ -117,7 +117,8 @@ Run workflow). It needs no secret. One-time: Settings → Pages → Source = "Gi
 `DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link.
 
 **Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
-path must be `--base`) every page a link can land on — `index.html`, `404.html`, each `frontier/*.html` — carries the
+path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
+`frontier/*.html` — carries the
 Open Graph and X card tags (`og:title`, `og:description`, `og:url` = the site, `og:image`, `og:type` website,
 `twitter:card` summary_large_image, `twitter:site` @wyllsOS) in its static `<head>`: crawlers run no script. The
 picture is `og-image.png` (1200×630, a real screenshot of this demo; `dist/og-image.png`, its URL carries `?v=` + a

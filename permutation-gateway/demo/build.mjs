@@ -210,8 +210,9 @@ if (SITE) {
     ['name', 'twitter:title', OG.title], ['name', 'twitter:description', OG.description],
     ['name', 'twitter:image', image], ['name', 'twitter:image:alt', OG.imageAlt],
   ].map(([k, n, v]) => `<meta ${k}="${n}" content="${esc(v)}">`).join('\n') + '\n';
-  // every HTML file a link can land on: the shared URL, the 404 page and each page under frontier/
-  const html = ['index.html', ...(opt.base ? ['404.html'] : []), ...(await readdir(join(OUT, 'frontier'))).filter(f => f.endsWith('.html')).map(f => `frontier/${f}`)];
+  // every HTML file a link can land on: each top-level page (the shared URL, the 404 page, and pages copied from web/
+  // such as spectate.html — reachable by URL even if no demo page links it, verify-pr338) and each page under frontier/
+  const html = [...(await readdir(OUT)).filter(f => f.endsWith('.html')), ...(await readdir(join(OUT, 'frontier'))).filter(f => f.endsWith('.html')).map(f => `frontier/${f}`)];
   for (const f of html) {
     const p = join(OUT, f);
     let s = (await readFile(p, 'utf8')).replace(/<meta name="description" content="[^"]*">\n?/, '');
