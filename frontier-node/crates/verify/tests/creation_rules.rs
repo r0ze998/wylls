@@ -1003,3 +1003,49 @@ fn the_archive_adapter_reads_records_signers_and_frames() {
         );
     }
 }
+
+/// verify-pr366: a log the runtime cut (`Log truncated`) may hide records
+/// printed after the cut. It is UNVERIFIABLE, never PASS, and a forward gap
+/// after it is UNVERIFIABLE, not FAIL (V8 treats a cut log as missing too).
+#[test]
+fn a_truncated_log_is_unverifiable_never_pass() {
+    let mut inp = common::land();
+    let prog = inp.cfg.program.to_string();
+    let author = Keypair::new_from_array([0x11; 32]);
+    let a = author.pubkey().to_bytes();
+    let cut = vec![
+        format!("Program {prog} invoke [1]"),
+        program_line(&publish(a, "tidy-cart", ver(1, 0, 0), 1)),
+        "Log truncated".to_string(),
+    ];
+    inp.txs = vec![tx(&inp, 1, &[&author], cut.clone(), None)];
+    let j = judge_input(&inp);
+    assert_eq!(j.verdict, Verdict::Unverifiable);
+    assert_eq!(j.records, 1);
+    assert!(j.has(Rule::Read, Why::LogsTruncated, Verdict::Unverifiable));
+    // The lost record was sequence 2: the next one (3) is a gap it explains.
+    let next = vec![
+        format!("Program {prog} invoke [1]"),
+        program_line(&status(a, "tidy-cart", Status::Listed, 3)),
+        format!("Program {prog} success"),
+    ];
+    inp.txs = vec![
+        tx(&inp, 1, &[&author], cut.clone(), None),
+        tx(&inp, 2, &[&author], next, None),
+    ];
+    let j = judge_input(&inp);
+    assert_eq!(j.verdict, Verdict::Unverifiable, "{:?}", j.findings);
+    assert!(j.has(Rule::C3, Why::SeqGap, Verdict::Unverifiable));
+    // A cut log hides nothing that could explain a C1 break.
+    let payer = Keypair::new_from_array([0x22; 32]);
+    let unsigned = vec![
+        format!("Program {prog} invoke [1]"),
+        program_line(&status(a, "tidy-cart", Status::Listed, 2)),
+        format!("Program {prog} success"),
+    ];
+    inp.txs = vec![
+        tx(&inp, 1, &[&author], cut, None),
+        tx(&inp, 2, &[&payer], unsigned, None),
+    ];
+    assert_eq!(judge_input(&inp).verdict, Verdict::Fail);
+}

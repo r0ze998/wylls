@@ -112,6 +112,9 @@ pub enum Why {
     TxUnreadable,
     /// The transaction's logs could not be read by the shared PS2 reader.
     LogsUnreadable,
+    /// The runtime cut the transaction's logs (`Log truncated`): records
+    /// printed after the cut are not in the archive.
+    LogsTruncated,
     /// The record was printed by an inner frame; its signer set is unknown.
     InnerFrame,
     /// C1: the author is not among the transaction's signers.
@@ -452,9 +455,9 @@ pub fn bodies_with_depth(logs: &[String], program: &Address) -> Option<Vec<(usiz
 
 /// The creation records of an archive in feed order, with their signers,
 /// and the findings of reading it (each UNVERIFIABLE). A failed transaction
-/// is skipped. A transaction whose logs the frame walk cannot read is
-/// UNVERIFIABLE and counts as an unreadable record (it may hold creation
-/// records). The records of a transaction whose message cannot be decoded
+/// is skipped. A transaction whose logs the frame walk cannot read, or
+/// whose logs the runtime cut (`Log truncated`), is UNVERIFIABLE and counts
+/// as an unreadable record (it may hold creation records). The records of a transaction whose message cannot be decoded
 /// are judged with [`Signers::TxUnreadable`] (C1 UNVERIFIABLE, C2/C3 judged).
 pub fn items_from_input(inp: &Input) -> (Vec<LogItem>, Vec<Finding>) {
     let program = inp.cfg.program;
@@ -481,6 +484,15 @@ pub fn items_from_input(inp: &Input) -> (Vec<LogItem>, Vec<Finding>) {
             ));
             continue;
         };
+        // A cut log may hide creation records (as V8 treats a cut log as
+        // missing, `genesis.rs`): UNVERIFIABLE, never a silent PASS; the
+        // records before the cut are still judged.
+        if rec.logs.iter().any(|l| l.contains("Log truncated")) {
+            findings.push(tx_finding(
+                Why::LogsTruncated,
+                "the runtime cut the logs: records after the cut are not in the archive",
+            ));
+        }
         let bodies: Vec<_> = bodies.into_iter().filter(|(_, b)| is_creation(b)).collect();
         if bodies.is_empty() {
             continue;
