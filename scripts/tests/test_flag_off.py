@@ -3,7 +3,8 @@
 
   python3 scripts/tests/test_flag_off.py      (needs PyYAML and Python 3.11+ tomllib, as `flag-off.py check` does)
 
-Every way a later change could turn ⑪(b) `declarative-effects` (#317) or the ⑥ chain link (#329) on, or take the guard
+Every way a later change could turn ⑪(b) `declarative-effects` (#317), the ⑥ chain link (#329) or its test-only Rust
+mirror `creation-experimental` (frontier-abi, item6-slice2) on, or take the guard
 out of ci.yml, is made on a small copy of the tree in a temp dir, and the real script must name it. No build, no key,
 no network; nothing in the checkout is written.
 """
@@ -15,6 +16,8 @@ RULES, MOD = 'permutation-rules/Cargo.toml', 'permutation-rules/src/frontier/mod
 EFFECTS = 'permutation-rules/src/frontier/effects.rs'
 CHAIN = 'workstreams/06-creation/src/chainlink/'
 POISON = '        run: python3 scripts/ci/flag-off.py poison rust\n'
+ABI, ABI_LIB, CREATION = 'frontier-abi/Cargo.toml', 'frontier-abi/src/lib.rs', 'frontier-abi/src/creation.rs'
+PARITY = 'frontier-abi/tests/creation_parity.rs'
 
 
 def tracked():
@@ -25,7 +28,7 @@ def tracked():
 def wanted(f):
     return (f.endswith('Cargo.toml') or f.startswith('.github/workflows/') or f.startswith(CHAIN)
             or f.startswith('scripts/build-') or f.startswith('workstreams/06-creation/proto/')
-            or f in (MOD, EFFECTS, 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
+            or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
                      'permutation-server/web/frontier/app.mjs', 'permutation-gateway/demo/package.json'))
 
 
@@ -162,6 +165,26 @@ class Static(Tree):
         self.sub(CHAIN + 'flag.mjs', '  return false;\n}', '  return true;\n}'); self.named('three exact')
         self.sub_job('creation06', 'runs-on: ubuntu-24.04', 'runs-on: ubuntu-24.04\n    env:\n      WYLLS_CREATION_CHAINLINK: "1"'); self.named('job creation06 turns the ⑥ chain link on')
 
+    def test_the_creation_mirror_stays_test_only(self):
+        self.sub(ABI, 'creation-experimental = []', 'creation-experimental = ["land-preview"]'); self.named('creation-experimental may only be the empty definition in frontier-abi')
+        self.sub(ABI, 'default = []', 'default = ["creation-experimental"]'); self.named('frontier-abi/Cargo.toml: feature `default` turns creation-experimental on')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[features]\ncreation-experimental = []\n'); self.named('x/Cargo.toml: [features] creation-experimental may only be')
+        dep = 'frontier-abi = { path = "../frontier-abi" }'
+        self.sub('permutation-frontier/Cargo.toml', dep, dep.replace(' }', ', features = ["creation-experimental"] }')); self.named('[dependencies] frontier-abi turns creation-experimental on')
+        self.sub('frontier-node/crates/verify/Cargo.toml', '"frontier-abi/land-preview",', '"frontier-abi/land-preview", "frontier-abi/creation-experimental",')
+        self.named('verify/Cargo.toml: feature `')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dev-dependencies]\nfrontier-abi = { path = "../frontier-abi", features = ["creation-experimental"] }\n'); self.named('x/Cargo.toml: [dev-dependencies] frontier-abi turns creation-experimental on')
+        self.sub(ABI_LIB, '#[cfg(feature = "creation-experimental")]\n', ''); self.named('`pub mod creation;` must stand once')
+        self.sub(ABI_LIB, '#[cfg(feature = "creation-experimental")]', '#[cfg(any(test, feature = "creation-experimental"))]'); self.named('`pub mod creation;` must stand once')
+        self.write(ABI_LIB, self.read(ABI_LIB) + '\n#[cfg(feature = "creation-experimental")]\npub const X: u8 = 1;\n'); self.named('`pub mod creation;` must stand once')
+        self.sub(PARITY, '#![cfg(feature = "creation-experimental")]', ''); self.named('the whole test crate must stand under')
+        self.write('permutation-frontier/src/x.rs', '#[cfg(feature = "creation-experimental")] fn f() {}\n'); self.named('permutation-frontier/src/x.rs: names the flag-off feature creation-experimental')
+        self.write('frontier-node/crates/herald/src/x.rs', 'const M: &[u8; 8] = b"PSF6CENT";\n'); self.named('herald/src/x.rs: names the ⑥ chain link outside')
+        self.write('.cargo/config.toml', '[alias]\nb = "build --features frontier-abi/creation-experimental"\n'); self.named('.cargo/config.toml: names a flag-off feature')
+        self.sub_job('frontier-node', 'cargo fmt', 'cargo test --features frontier-abi/creation-experimental\n          cargo fmt'); self.named('job frontier-node names creation-experimental')
+        self.sub_job('frontier-previews', 'poison-bites cargo check --locked -p frontier-abi --features creation-experimental', 'true'); self.named('no longer proves that the poison stops a creation-experimental build')
+        self.sub_job('frontier-previews', '--features creation-experimental --test creation_parity', '--test creation_parity'); self.named('no longer runs the creation-experimental parity test')
+
     def test_ci_keeps_the_poison_first_in_every_shipping_job(self):
         for name in ('program', 'frontier-program', 'frontier-node', 'frontier-wasm', 'frontier-wasm-reference', 'prize-program', 'exec-native'):
             self.sub_job(name, POISON, '        run: "true"\n'); self.named(f'job {name} does not poison')
@@ -191,6 +214,8 @@ class Poison(Tree):
         code, out = self.run_script('poison', 'rust', env={'CI': 'true'})
         self.assertEqual(code, 0, out)
         self.assertTrue(self.read(EFFECTS).startswith('compile_error!("WYLLS-FLAG-OFF-POISON'))
+        self.assertTrue(self.read(CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
+        self.assertIn('#![cfg(feature = "creation-experimental")]', self.read(PARITY))  # (the test crate stays: it is cfg'd out)
         self.assertNotIn('POISON', self.read(CHAIN + 'flag.mjs'))
         code, out = self.run_script('poison', 'rust', 'js', env={'CI': 'true'})
         self.assertEqual(code, 0, out)

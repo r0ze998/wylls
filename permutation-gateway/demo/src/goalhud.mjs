@@ -61,6 +61,9 @@ export const TEXT = {
     warnNear: (n, k, need) => `Warning: ${n} now holds ${k} of the ${need} flag castles it needs. Take one back or it will soon race to win.`,
     warnFull: (n, need, left) => `Warning: ${n} holds ${need} of ${need} flag castles and wins in ${left} turns unless you take one back.`,
     warnAttacked: (c, turn) => `Your flag castle is under attack: ${c} (turn ${turn}).`,
+    warnAttackedAll: list => `Your flag castles are under attack: ${[].concat(list).map(([c, turn]) => `${c} (turn ${turn})`).join(', ')}.`,
+    tookCastle: (c, turn, hold) => `You took ${c} (turn ${turn}). Hold it for ${hold} turns and it counts toward your win.`,
+    tookOwn: (c, turn) => `You took back ${c}, your nation's castle (turn ${turn}).`,
     warnLost: (c, who, turn) => `You lost ${c} to ${who} (turn ${turn}). Its hold time starts again if you take it back.`,
     warnLostOwn: (c, who, turn) => `${who} took ${c}, your nation's castle (turn ${turn}). It now counts for ${who}.`,
   },
@@ -96,6 +99,9 @@ export const TEXT = {
     warnNear: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。取り返さないと、まもなく勝利へ向かいます。`,
     warnFull: (n, need, left) => `警告：${n}が旗の城を${need}つすべて持っています。取り返さないと${left}ターン後に${n}の勝ちです。`,
     warnAttacked: (c, turn) => `あなたの旗の城が攻められています：${c}（ターン ${turn}）。`,
+    warnAttackedAll: list => `あなたの旗の城が攻められています：${[].concat(list).map(([c, turn]) => `${c}（ターン ${turn}）`).join('、')}。`,
+    tookCastle: (c, turn, hold) => `${c}を奪いました（ターン ${turn}）。${hold}ターン守り続けると、あなたの勝ちに数えます。`,
+    tookOwn: (c, turn) => `自分の国の城、${c}を取り返しました（ターン ${turn}）。`,
     warnLost: (c, who, turn) => `${c}を${who}に奪われました（ターン ${turn}）。取り返すと、保持の時間は最初から数えます。`,
     warnLostOwn: (c, who, turn) => `自分の国の城、${c}を${who}に取られました（ターン ${turn}）。いまは${who}の勝ちに数えます。`,
   },
@@ -145,8 +151,13 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
  *   'full'      … to the need (3/3): it wins when the last of them is held long, unless one is taken back;
  *   'lost'      a castle the player's nation held is held by another nation now ('lostOwn' when it is the player's own
  *               nation's castle: it counts for the taker — loop-play33 BREAK-2);
- *   'attacked'  a clash on the tile of a castle the player's nation holds and still holds after it (`attacked`: the
- *               page's own reading of the world's clash records, `[{p, q, tile, bell}]`).
+ *   'attacked'  a clash on the tile of a castle the player's nation held BEFORE the clash and still holds after it
+ *               (`attacked`: the page's own reading of the world's clash records, `[{p, q, tile, bell}]`). The castle's
+ *               `since` is the bell its holder took it: a capture's own clash has `since === bell`, so the player's
+ *               capture is never told as an attack (loop-play35 BREAK-1: every capture said "your flag castle is under
+ *               attack" and flashed the card);
+ *   'captured'  the player's nation took a castle another nation (or nobody) held ('retaken' when it is the player's own
+ *               nation's castle): a success notice, not a warning — the card does not flash for it.
  * `prev` null (the first record of this page — a reload) gives none: what happened before is not news. Pure.
  * → `[{key, kind, nation?, castle, holder?, k?, need?, left?, bell}]`
  */
@@ -156,10 +167,14 @@ export function goalAlerts(prev, g, attacked = []) {
   if (!prev || prev.posted === null || prev.posted === undefined || prev.player !== g.player || prev.posted !== g.posted) return out;
   for (const a of attacked) {
     const c = g.castles.find(k => k.p === a.p && k.q === a.q && k.tile === a.tile);
-    if (c && c.holder === g.player) out.push({ key: `att:${c.nation}:${a.bell}`, kind: 'attacked', castle: c, bell: a.bell });
+    if (c && c.holder === g.player && Number(c.since) < a.bell) out.push({ key: `att:${c.nation}:${a.bell}`, kind: 'attacked', castle: c, bell: a.bell });
   }
   for (const c of g.castles) {
     const was = prev.castles.find(k => k.p === c.p && k.q === c.q && k.tile === c.tile);
+    if (was && was.holder !== g.player && c.holder === g.player) {
+      const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
+      out.push({ key: `took:${c.nation}:${bell}`, kind: c.nation === g.player ? 'retaken' : 'captured', castle: c, bell, hold: g.rules?.holdBells ?? null });
+    }
     if (was && was.holder === g.player && c.holder !== g.player && c.holder !== null && c.holder !== undefined)
       out.push({ key: `lost:${c.nation}:${g.turn}`, kind: c.nation === g.player ? 'lostOwn' : 'lost', castle: c, holder: c.holder, bell: g.turn });
   }
@@ -185,14 +200,18 @@ export function alertNotice(a) {
     if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
     if (a.kind === 'attacked') return t.warnAttacked(cn, a.bell);
     if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
+    if (a.kind === 'captured') return t.tookCastle(cn, a.bell, a.hold ?? 20);
+    if (a.kind === 'retaken') return t.tookOwn(cn, a.bell);
     return t.warnLost(cn, nationName(a.holder), a.bell);
   });
   const at = a.castle ? { p: a.castle.p, q: a.castle.q, tile: a.castle.tile } : {};
   // (`lead`, verify-pr346: on a phone, which shows ONE notice (frontier.css `.feed .toast:nth-child(n + 2)`), a warning comes
   //  before the turn's own card and before newer plain notices, as a threat's outcome does (app.mjs `lead`); without it, at
   //  human pace 3 of 7 warnings of an iPhone game were on screen for 0–0.4 s)
-  return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind, lead: true };
+  return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind, lead: WARNING(a) };
 }
+/** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
+export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken';
 
 /** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
 const URGENT = Object.freeze({ lostOwn: 0, lost: 1, full: 2, near: 3, attacked: 4 });
@@ -203,7 +222,10 @@ const URGENT = Object.freeze({ lostOwn: 0, lost: 1, full: 2, near: 3, attacked: 
 export function alertsNotice(list) {
   const as = [...list].sort((a, b) => (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
   if (as.length === 1) return alertNotice(as[0]);
-  const ns = as.map(alertNotice), words = {};
+  // (loop-play35 nit-1: two attacks of one look are one sentence, not the lead twice)
+  const att = as.filter(a => a.kind === 'attacked'), many = att.length > 1;
+  const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell])); });
+  const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a))), words = {};
   for (const l of Object.keys(ns[0].words)) words[l] = ns.map(n => n.words[l]).join(l === 'ja' ? '' : ' ');
   return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
 }
@@ -403,9 +425,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const fresh = goalAlerts(prevRec, g, attacked).filter(a => !told.has(a.key));
     prevRec = g;
     if (!fresh.length) return;
-    for (const a of fresh) { told.add(a.key); if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS); }
-    flashUntil = Date.now() + FLASH_MS;
-    if (FS) { FS.feed = pushFeed(FS.feed ?? [], [alertsNotice(fresh)]); invalidate?.('panel'); }
+    for (const a of fresh) told.add(a.key);
+    // (loop-play35 BREAK-1: only a warning flashes the card and marks its row; a capture is a success notice of its own)
+    const warns = fresh.filter(WARNING), took = fresh.filter(a => !WARNING(a));
+    for (const a of warns) if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS);
+    if (warns.length) flashUntil = Date.now() + FLASH_MS;
+    const notes = [...took.map(alertNotice), ...(warns.length ? [alertsNotice(warns)] : [])];
+    if (FS) { FS.feed = pushFeed(FS.feed ?? [], notes); invalidate?.('panel'); }
   }
   async function poll() {
     try {

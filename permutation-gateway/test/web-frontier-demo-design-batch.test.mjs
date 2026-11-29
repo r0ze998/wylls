@@ -200,7 +200,10 @@ test('Q-LP33-2 castles in the march card: the castles not held, the own one a ri
 
 test('Q-LP32-3 the card flashes and the warnings go to the page\'s feed (source pins: goalhud.mjs, page-app.mjs)', () => {
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /FS\.feed = pushFeed\(FS\.feed \?\? \[\], \[alertsNotice\(fresh\)\]\)/);
+  // (fix-loop35, loop-play35 BREAK-1: warnings are one notice and flash; a capture is its own notice and does not)
+  assert.match(s, /const notes = \[\.\.\.took\.map\(alertNotice\), \.\.\.\(warns\.length \? \[alertsNotice\(warns\)\] : \[\]\)\];/);
+  assert.match(s, /FS\.feed = pushFeed\(FS\.feed \?\? \[\], notes\)/);
+  assert.match(s, /if \(warns\.length\) flashUntil = Date\.now\(\) \+ FLASH_MS;/);
   assert.match(s, /card\.classList\.toggle\('dg-flash', Date\.now\(\) < flashUntil\)/);
   assert.match(s, /#demo-goal\.dg-flash\{animation:dg-flash/);
   assert.match(s, /prefers-reduced-motion:reduce/);
