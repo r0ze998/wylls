@@ -126,6 +126,18 @@ class Static(Tree):
         self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nk = { path = "../workstreams/11-extensions/ext-kernel/" }\n')
         self.named('x/Cargo.toml: [dependencies] k is wylls-ext-kernel')
 
+    def test_no_shipped_crate_reaches_ext_kernel_through_its_workstream(self):
+        # test-gaps-17 (verify-pr358 F1): creation-bridge depends on ext-kernel, so it carries the feature too
+        dep = 'permutation-rules = { path = "../permutation-rules" }'
+        self.sub('permutation-frontier/Cargo.toml', dep, dep + '\nwylls-creation-bridge = { path = "../workstreams/11-extensions/creation-bridge" }')
+        self.named('permutation-frontier/Cargo.toml: [dependencies] wylls-creation-bridge is a workstreams/11-extensions/ crate')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\ncb = { package = "wylls-creation-bridge", version = "0.1" }\n')
+        self.named('x/Cargo.toml: [dependencies] cb is a workstreams/11-extensions/ crate')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nwylls-creation-bridge = "0.1"\n')
+        self.named('x/Cargo.toml: [dependencies] wylls-creation-bridge is a workstreams/11-extensions/ crate')
+        self.write('x/y/Cargo.toml', '[package]\nname = "y"\n[target.\'cfg(unix)\'.dev-dependencies]\nz = { path = "../../workstreams/11-extensions/./creation-bridge/" }\n')
+        self.named("x/y/Cargo.toml: [target.cfg(unix).dev-dependencies] z is a workstreams/11-extensions/ crate")
+
     def test_the_cfg_stays_on_the_module(self):
         self.sub(MOD, '#[cfg(feature = "declarative-effects")]\n', ''); self.named('must stand once, directly under its cfg')
         self.sub(MOD, '#[cfg(feature = "declarative-effects")]', '#[cfg(any(feature = "declarative-effects", feature = "land-preview"))]'); self.named('must stand once')

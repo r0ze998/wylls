@@ -975,6 +975,11 @@ jobs:
           node check.mjs
           # test-gaps-15 (#338): a build without --site-url puts no og:/twitter: tag in any of its pages (any depth)
           node test-gaps-15-ogp.mjs --dir dist
+          # test-gaps-17 (#279: its deploy changed the world id, so every saved demo world started over): the save's world id
+          # follows the world bundle only — the same sources build the same id (another --out, another path, a "strict"
+          # tsconfig.json above the checkout: D-verify-pr345-1), a page-only edit keeps it, an edit of the sample world, the
+          # Season codec, the rules hash, the embedded presets or --turn gives a new one. Builds in a temp copy; no browser.
+          node test-gaps-17-worldid.mjs
       # test-gaps-13: the same bundle again with the flag-off sources (⑪(b) #317, ⑥ chain link #329) poisoned: byte for
       # byte the one above, and no poison in it. The Pages-host bundle below is then built from the poisoned tree too.
       - name: Flag-off sources poisoned; the demo bundle is byte-identical
@@ -1033,6 +1038,12 @@ jobs:
           # page load), the open goal card capped so one notice fits above the plate, the March card's castle rows and
           # "March here" setting that castle's tile as the destination. Nothing signs, nothing is stored.
           node test-gaps-16-phone.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+          # test-gaps-17 (#279's world id change): the page opened over a browser's OLD demo storage (a save of the former world
+          # id 4d6221511ed465cc, an old format, a damaged one; the old in-game key, guest wallet and notes), put in place before
+          # the first script: the picker says so in one line on screen (EN/JA, phone/desktop), a fresh world, nothing old left
+          # but the language, a nation can be picked (start never pressed), a reload says nothing again. Only the load-time
+          # Ed25519 test signs (counted as smoke.mjs counts it); smoke-save.mjs's joined version stays in key-tests.
+          node test-gaps-17-save.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
