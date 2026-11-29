@@ -63,6 +63,8 @@ test('CB2 flag-aware: defend musters first, prepare trains; village-first and su
   const poor = localCandidates({ ...obsOf(village({ stores: [10, 10, 10, 10, 0, 10, 0, 0] })), worldGoals: sieged.worldGoals }, mem({ goal: 'flag-aware' }));
   assert.ok(poor.candidates.find(c => c.id === 'train:0').held);
   assert.deepEqual(applyWinWeights([], LOCAL_GOALS['flag-aware'], null), []);
+  const cands = localCandidates(rich, mem()).candidates;
+  assert.deepEqual(applyWinWeights(cands, GOALS['village-first'], sieged.worldGoals), [], 'a goal without flags gets no weight');
   assert.ok(WIN_WEIGHTS.defendMuster > WIN_WEIGHTS.defendTrain);
 });
 
