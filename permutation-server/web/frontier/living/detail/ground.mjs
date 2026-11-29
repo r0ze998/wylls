@@ -458,6 +458,15 @@ export function inside(pts, px, py) {
 /** A site nobody holds: a tile that carries a site which is no village, no camp and no free city (the map draws its ring of stones). */
 const vacantSite = t => t.site !== undefined && t.state !== 1 && t.state !== 2 && t.state !== 5;
 /**
+ * Whether the middle tile of a first-ring Province is land like any other in this season. The map's painter draws a
+ * Seat's camp there unless the season says its rings 0–1 are ordinary land (map/sprites.mjs centreLand, which the
+ * page sets from the season's own record: map/world.mjs centreIsLand — the main line's, since this detail was
+ * written). Whoever puts the detail on the map hands that word over (living/index.mjs); without it: a camp, as before.
+ */
+let centreFree = () => false;
+export function setCentreFree(fn) { centreFree = typeof fn === 'function' ? fn : () => false; }
+const seatAt = t => { if (!(t.centre && t.ring === 1)) return false; try { return centreFree() !== true; } catch { return true; } };
+/**
  * Whether a tile's ground takes the scatter: land or open water the viewer has painted, with nothing of its own on it
  * (a site nobody holds takes it round its ring: `scatterOf` keeps the ring clear).
  * `used`: the tiles that carry a picture of the land's use (fields, a yard, a quarry, a mine).
@@ -466,7 +475,7 @@ export function takesScatter(t, used = null) {
   // (not the survey's fringe: its ground is painted, and fades into the chart's paper across the tile — what was
   // scattered there stood on the paper)
   if (!t || t.cloud || !(t.lv >= L2) || !SCATTER[t.name]) return false;
-  if ((t.site !== undefined && !vacantSite(t)) || t.river || t.road || t.camp || t.relic || t.waystone || (t.centre && t.ring === 1)) return false;
+  if ((t.site !== undefined && !vacantSite(t)) || t.river || t.road || t.camp || t.relic || t.waystone || seatAt(t)) return false;
   return !used?.has(t);
 }
 

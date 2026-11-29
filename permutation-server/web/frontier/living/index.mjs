@@ -1,6 +1,8 @@
 // The living map (workstream 07, living/): the map shows who is doing what, and everything that moves on it stands
 // for a record. Loaded on demand with `?living=1` (app.mjs); without it nothing of this folder is fetched and the map
 // is exactly what it was.
+// On a page under the fog of war (map/fog.mjs: a local test world, a devnet play page) the living map is NOT put on
+// the map, whatever the address says: `holdOff`, below; living/facts.mjs LIVING_UNDER_FOG says why and until when.
 //
 // How it joins the map, without a line of the map's own painters changed:
 //   the model    the map asks its source for the page's records once a draw. `startLiving` stands between the two
@@ -20,9 +22,14 @@
 //   from afar    at the middle distance and on the world chart the tile painter does not run: the map calls `afar`
 //                after its own far marks (map/fmap.mjs), and the cast is drawn there as small marks at the same
 //                places (living/afar.mjs).
-//   the frames   while a figure moves, the map is asked for an animation frame (`tick`: the still layers are kept)
-//                about twenty times a second, and only when nothing else has painted meanwhile. With motion reduced
-//                the figures stand still and nothing is asked but one frame a second for the countdowns.
+//   the frames   while a figure moves, the map is asked for an animation frame (the still layers are kept) about
+//                twenty times a second, and only when nothing else has painted meanwhile. Asked is not drawn: on the
+//                page the asking goes through the effects engine to the map's `ambient` (fx/index.mjs), and the map
+//                draws such frames at most every 70 ms, shared with its own animations (map/fmap.mjs
+//                AMBIENT_FRAME_MS, the main line's since 2026-11-21) — some fourteen a second, not twenty. What is
+//                asked of the map directly (`tick`: a hold that ends, a far mark that moves, the countdowns, a
+//                turn's change) is drawn at once, and is asked twice a second at the most. With motion reduced the
+//                figures stand still and nothing is asked but one frame a second for the countdowns.
 //
 // What is on the board and why can be read back: `globalThis.__wyllsLiving` gives the cast, the record each actor
 // stands for, and what the last picture drew of it.
@@ -51,7 +58,7 @@ import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
 import { farMarkBoxes, paintAfar, paintBorders, paintFarFlags, paintFarWords, warningBoxes } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
-import { marchRecords, markFound, readFacts, tierBaseOf, turnNow } from './facts.mjs';
+import { fogBars, fogOf, marchRecords, markFound, readFacts, tierBaseOf, turnNow } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
@@ -60,7 +67,8 @@ import { LEDGER, OPENING, ledgerBase, ledgerWords, makerSpot, playArrival, playL
 import { buildName, cartRoute, figureBoxes, paintGroundMarks, paintStanding, plotOf, tagsOf, villageTile } from './paint.mjs';
 import { HUSH_REACH, blockRoom, seatOf, tagsClearOf } from './room.mjs';
 import { createTraces } from './traces.mjs';
-import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setPatchHaze } from './detail/ground.mjs';
+import { LAND_DETAIL_SIG, LAND_OWNS_LOW, landCalm, landDetail, landOver, setCentreFree, setPatchHaze } from './detail/ground.mjs';
+import { centreLand } from '../map/sprites.mjs';
 import { TOWN_DETAIL, TOWN_DETAIL_PLAIN } from './detail/town.mjs';
 import { RELIEF_DETAIL } from './detail/relief.mjs';
 import { setReliefDetail, setReliefKinds } from '../map/relief.mjs';
@@ -91,11 +99,49 @@ export const OWN_TRAIN_MS = 15000;
 export const BUILT_WAIT_MS = 3500;
 /** A march that appears within this of an order of this browser's own to march (wall ms) is the page's to tell: its controller says when the seal came down. */
 export const OWN_DEPART_MS = 180000;
+/** A page the living map is held off — it is under the fog of war — is asked again this often, ms, whether it still is. */
+export const HELD_EVERY_MS = 1000;
 
-/** Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null without a map. */
-export function startLiving({ map, engine = fx, fs = FS } = {}) {
+/**
+ * The living map is not put on `map`: its page is under the fog of war (living/facts.mjs `fogBars`). Nothing of the
+ * map is touched — its source, its painters, its pictures, its words are the map's own —; the page is asked again
+ * every HELD_EVERY_MS, and the living map is put on when it turns out not to be such a page after all. What is
+ * held can be read: `map.livingHeld` (`{why: 'fog', stop()}`), and the map's canvas says `data-living="fog"`.
+ */
+function holdOff({ map, engine, fs }) {
+  if (map.livingHeld) return null;
+  const mark = v => { try { if (map.canvas?.dataset) { if (v) map.canvas.dataset.living = v; else delete map.canvas.dataset.living; } } catch { /* no element */ } };
+  const held = {
+    why: 'fog', timer: null,
+    stop() { if (held.timer) globalThis.clearInterval?.(held.timer); held.timer = null; if (map.livingHeld === held) { delete map.livingHeld; mark(null); } },
+  };
+  held.timer = globalThis.setInterval?.(() => {
+    let bar = true;
+    try { bar = fogBars(fs); } catch { bar = true; }
+    if (bar) return;
+    held.stop();
+    try { startLiving({ map, engine, fs }); } catch (e) { globalThis.console?.warn?.('living map:', e); }
+  }, HELD_EVERY_MS) ?? null;
+  map.livingHeld = held;
+  mark('fog');
+  return null;
+}
+
+/**
+ * Put the living map on `map` (the page's FrontierMap). Returns `{cast(), evidence(), drawn(), stop()}`, or null
+ * without a map — and null on a page under the fog of war, where it is held off (`holdOff`, above; living/facts.mjs
+ * LIVING_UNDER_FOG). A page may learn only after it has opened that it is such a page — a devnet play page learns it
+ * from its pinned season —: a living map that is on takes itself off again then (the look of a second, below), and
+ * from the very picture in which the page says so it draws, says and plays nothing.
+ * `fogTrial`: put it on a page under the fog all the same — for the tests of what it shows there
+ * (web-frontier-living-fog.test.mjs). The page's own call (app.mjs) does not say it, and no address does.
+ */
+export function startLiving({ map, engine = fx, fs = FS, fogTrial = false } = {}) {
   if (!map || typeof map.source !== 'function') return null;
   if (map.living) return map.living;
+  const barred = () => { if (fogTrial === true) return false; try { return fogBars(fs); } catch { return true; } };
+  if (barred()) return holdOff({ map, engine, fs });
+  if (map.livingHeld) map.livingHeld.stop();
   const wall = () => globalThis.performance?.now?.() ?? Date.now();
   const hidden = () => { try { return !!globalThis.document?.hidden; } catch { return false; } };
   let warned = false;
@@ -298,6 +344,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
    * was made: the holds are not kept there, living/afar.mjs.)
    */
   const showing = () => {
+    if (shut()) return cast;
     if (!held.size && !landing.size) return cast;
     const w = wall();
     for (const [id, h] of held) if (w >= h.until || cast.some(a => a.id === id)) held.delete(id);
@@ -318,7 +365,22 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   let castBell = null, traceBell = null;
   /** The holder the map's own far colours show for Province (p, q) where the map keeps one of its own (the keeps' book: map/keeps.mjs farHolder), else null — as map/fmap.mjs asks it. */
   const shownHolder = (p, q) => { const ks = map.keeps, k = `${p},${q}`; return ks?.on && ks.rows?.has?.(k) ? ks.farHolder?.(k) ?? null : null; };
+  /**
+   * The page has turned out to be under the fog of war while the living map is on it (`barred`): from the very
+   * picture in which it says so, nothing of the cast is drawn, said or played — the cast is emptied, and what was
+   * held of it (a seal that lay, an opening on its way) is let go. Asked before every making of the cast and every
+   * showing of it; the look of a second then takes the living map off the map (below).
+   */
+  function shut() {
+    if (!barred()) return false;
+    if (cast.length || walked.size || held.size || landing.size || sealWas.size) {
+      cast = []; castBell = null; walked = new Set(); held.clear(); landing.clear(); sealWas.clear();
+      try { if (map.canvas?.dataset) map.canvas.dataset.living = 'fog'; } catch { /* no element */ }
+    }
+    return true;
+  }
   const refresh = () => {
+    if (shut()) return;
     // (the cast is made again at once when the picture steps between the tile view and a far one: the facts of a
     // cast made for the other side say of a host whose seal is open whether the MAP shows it — its tokens, which
     // only the tile view has —, and a cast kept across the step drew that host's opened seal beside its token for a
@@ -348,6 +410,8 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     for (const t of newTrainings(facts.trains, { now: facts.now, seen: seenTrainings, fresh: 45 * rate })) {
       const tile = villageTile(tiles, t);
       if (!tile || !(tile.owner >= 0 && tile.owner < 6) || (tile.lv !== undefined && tile.lv < 3)) continue;
+      // (under the fog of war: only at a village whose own tile the facts say is in sight now — living/facts.mjs)
+      if (facts.fog && !(facts.sight(tile.p, tile.pq, tile.idx) >= 3)) continue;
       // (an order of this browser's own that just landed: the page's stage walks its recruits in — fx/stage.mjs
       // playRecruits —, and the record of the same training is not played a second time here)
       if (tile.hero && wall() - trainLanded < OWN_TRAIN_MS) { note({ kind: 'train', seq: t.seq, p: t.p, q: t.q, site: t.site, unit: t.unit, n: t.n, played: false, by: 'stage' }); continue; }
@@ -430,7 +494,13 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     seen = { view: null, size: null, lod: st.lod };
     refresh();
     drawn = [];
-    const s1 = model?.s1 ?? null, marks = s1 ? { vaults: s1.vaults ?? [], structures: s1.structures ?? [], caravans: (s1.caravans ?? []).filter(c => !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
+    // (the page turned out to be under the fog of war: nothing is laid here — `shut`)
+    if (shut()) { traceBell = null; return; }
+    // (the map's own S1 marks, which the map draws near and not from afar. Under the fog of war the map's model has
+    // them cut to what the viewer may see — app.mjs s1MarksNow — once the fog has a view; before it has one — no
+    // vision yet — they are not cut there, and only the viewer's own are laid here)
+    const blind = fogOf(fs)?.on === false, laid = x => !blind || x?.own === true;
+    const s1 = model?.s1 ?? null, marks = s1 ? { vaults: (s1.vaults ?? []).filter(laid), structures: (s1.structures ?? []).filter(laid), caravans: (s1.caravans ?? []).filter(c => laid(c) && !walked.has(`${c.ownerTag}:${c.seq}`)) } : null;
     let n = 0;
     ctx.save?.();
     // (the nations' borders by their stances lie on the ground under every other far mark: living/borders.mjs. A
@@ -484,6 +554,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   }
   function paintTags(v, size, lod) {
     if (lod !== 'tile' || !map.stage || map.openHold || map.piece) return;
+    if (shut()) return;
     const g = map.canvas?.getContext?.('2d');
     if (!g?.setTransform) return;
     refresh();
@@ -571,6 +642,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // (a second step round the one above, which is left as it was: the tags of the tile view are not this step's)
   function paintFarOver(v, size, lod) {
     if (lod === 'tile' || !farWordsNow()) return;
+    if (shut()) return;
     const g = map.canvas?.getContext?.('2d');
     if (!g?.setTransform) return;
     const dpr = map.dpr(), z = v.zoom, T = map.geo(z, size), W = size.width, H = size.height;
@@ -620,7 +692,12 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // again. From afar nothing else need ask for one. (A first version learned the turn only at its own firing, and
   // asked once: a trace first drawn within the second before a turn's change kept its age on a still picture, and
   // the one picture asked for could be made of the cast of the turn before — the independent check of 2026-11-24.))
+  // (and with the same look the page is asked whether it has turned out to be under the fog of war — a devnet play
+  // page learns that from its pinned season, after it has opened —: the living map is then taken off the map, which
+  // is what it was, and held off: `holdOff`. From the picture in which the page first says so nothing of the cast
+  // is drawn any more — `shut` —; this takes off the rest: the land's detail, the light, what is heard)
   const foundTick = globalThis.setInterval?.(() => {
+    try { if (barred()) { api.stop(); holdOff({ map, engine, fs }); return; } } catch (e) { warn(e); }
     try { markFound(fs); } catch (e) { warn(e); }
     try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }
     try { if (traceBell !== null && !hidden()) { const b = turnNow(fs)?.bell ?? null; if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); } } } catch (e) { warn(e); }
@@ -736,6 +813,14 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   let hazeSig = '';
   try { if (new URLSearchParams(globalThis.location?.search ?? '').get('haze') === '1') hazeSig = '~h1'; } catch { /* no address */ }
   setPatchHaze(!!hazeSig);
+  // (the middle tile of a first-ring Province: a Seat's camp, or — where the season says its rings 0–1 are ordinary
+  // land — land like any other. The map's painter asks the page's word for it, map/sprites.mjs centreLand; the
+  // detail is handed the same word, and keeps off that tile only where the camp stands. In the keys of the kept
+  // pictures, so that one made the one way is not shown the other. Until the merge with the main line the detail
+  // kept off that tile always: where the main line draws plain land there it lay bare, the map's own tufts left
+  // out for the detail's and the detail's not laid)
+  const centreSig = () => { try { return centreLand() === true ? '~c1' : ''; } catch { return ''; } };
+  setCentreFree(detailOn ? centreLand : null);
   // (a province's keep stands on a tile that is no site: the board draws its fortress there — map/keeps.mjs. The
   // land's scatter keeps off that tile — what lay round a keep's foot lay in a row along its tile's edge, a hedge —,
   // and what stands on open land keeps off it and off the corners next to it, as it does round a village: the keeps
@@ -760,7 +845,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
   // detail's are the land's only ones)
   if (detailOn && map.art) {
     map.art.landDetail = (g, tiles, o) => landDetail(g, tiles, { ...o, bare });
-    Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}${hazeSig}|${keepSig}`; } });
+    Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}${hazeSig}${centreSig()}|${keepSig}`; } });
     map.art.landOwnsLow = LAND_OWNS_LOW; map.art.landCalm = landCalm;
     if (detailOver) map.art.landOver = (ctx, tiles, o) => landOver(ctx, tiles, { ...o, bare });
   }
@@ -778,7 +863,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     setReliefKinds(FLORA_KINDS);
     const standing =(t, o = {}) => (!t || keepAt(t.q, t.r) ? null : landStanding(t, { ...o, tileAt: (q, r) => (keepAt(q, r) ? KEEP_SITE : o.tileAt?.(q, r) ?? null) }));
     map.art.woodKinds = woodKinds; map.art.landStanding = standing;
-    Object.defineProperty(map.art, 'standSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${FLORA_SIG}|${keepSig}`; } });
+    Object.defineProperty(map.art, 'standSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${FLORA_SIG}${centreSig()}|${keepSig}`; } });
     // (a village's own number, one of three: its houses are its own — living/detail/styles.mjs)
     map.art.villageLook = t => 1 + (hash32(t?.q ?? 0, t?.r ?? 0, 311) % 3);
     // (a keep's own number, by its province: one of three builds — 0 the kit's fortress. Never by its holder: a keep
@@ -786,7 +871,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
     if (map.keeps) map.keeps.fortLook = row => hash32(row?.p ?? 0, row?.q ?? 0, 351) % 3;
     // (a wood's floor by its stand, then the shadows of what stands on open land, then the land's own detail)
     map.art.landDetail = (g, tiles, o) => { woodFloor(g, tiles, { muted: o?.muted }); floraGround(g, tiles, { ...o, standing }); return landDetail(g, tiles, { ...o, bare }); };
-    Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}${hazeSig}+${FLORA_SIG}|${keepSig}`; } });
+    Object.defineProperty(map.art, 'landDetailSig', { configurable: true, enumerable: true, get: () => { keepsNow(); return `${LAND_DETAIL_SIG}${hazeSig}${centreSig()}+${FLORA_SIG}|${keepSig}`; } });
   }
   //   the player      the character stands on a plinth of the town's stone, at a size between the soldiers' and the
   //                   tower's (living/detail/figure.mjs); standing and marching it is one size. `?figure=1` shows the
@@ -842,8 +927,9 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
      * found the viewer's own seal open: the page's stage plays it).
      */
     moments: () => moments.map(m => ({ ...m })),
-    /** Take the living map off again: the map is what it was. */
+    /** Take the living map off again: the map is what it was. (A living map that was held off this map — the fog of war — is not asked for again either.) */
     stop() {
+      map.livingHeld?.stop?.();
       offs.forEach(f => f());
       if (timer) globalThis.clearTimeout?.(timer);
       if (farTimer) globalThis.clearTimeout?.(farTimer);
@@ -864,7 +950,7 @@ export function startLiving({ map, engine = fx, fs = FS } = {}) {
       setCharacterBeside(null);
       if (map.art) { delete map.art.landDetail; delete map.art.landDetailSig; delete map.art.landOwnsLow; delete map.art.landCalm; delete map.art.landOver; delete map.art.woodKinds; delete map.art.landStanding; delete map.art.standSig; delete map.art.villageLook; }
       if (map.keeps) map.keeps.fortLook = null;
-      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(false);
+      setVillageDetail(null); setReliefDetail(null); setReliefKinds(null); setPatchHaze(false); setCentreFree(null);
       setCharacterShare(1); setMarcherShare(1); setCharacterGround(null); setCharacterEdge(null); setMarcherEdge(null);
       delete map.stillMax; delete map.apronMax;
       map.source = source; map.onDraw = onDraw;

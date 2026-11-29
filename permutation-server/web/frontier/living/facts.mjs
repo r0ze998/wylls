@@ -9,10 +9,30 @@
 // clash, and asking it may start that reader's read of the clash's public record — which Provinces, and when, is
 // said where it is handed over, below. And one thing is not cut by the cast: whose a battle's trace is to see is
 // judged by that memory, once, with the same `sight` — living/traces.mjs.)
+//
+// UNDER THE FOG OF WAR (map/fog.mjs: a local test world, a devnet play page — `fogOf`, below) the page keeps its raw
+// records and every surface that shows the map reads the fog's copies. So do these facts, each by the fog's own rule:
+//   sight        a TILE, at the level BOTH the map's survey and the fog's own say (the lower of the two); nothing where
+//                the fog has no view yet (a page before its first village: no vision at all), and a place that is no
+//                tile of a Province is not asked of the Province as a whole;
+//   the log      a public record is read only where the fog tells it (its `seen`: the viewer's own, or its place in
+//                sight NOW) — but a DEPART record, which only carries what the cast then cuts by sight: a seal by the
+//                tile it left, an opened seal by the tile its REVEAL names. A REVEAL out of sight is not read: nothing
+//                says that a seal was opened somewhere;
+//   whose        who holds a village (a seal's wax, a garrison) and who holds a Province (a border) from the fog's
+//                copies of the rings: what is in sight live, what was seen before as it was last seen, nothing else;
+//   carts        the viewer's own; another's only where the map itself is shown that caravan (the fog's rule: both
+//                ends of its road in sight) AND every tile of its road is in sight now — else it is left to the map;
+//   traces       the viewer's own; another's only while its tile is in sight NOW and the fog offers that clash now
+//                (no ghosts are kept of what the viewer no longer sees);
+//   no vision    before the fog has a view: nothing of anyone else's at all.
+// Whether the living map is put on such a page AT ALL is another matter: `LIVING_UNDER_FOG`, below.
 import { FLATTEN, RADIUS, project } from '../../map.mjs';
 import { BELL_SECS, bellAt, bellEnd, bellStart } from '../clock.mjs';
 import { landOfProvince, stepSecsOf } from '../fcaravan.mjs';
-import { PROVINCE_TILES, tileHex } from '../fgeo.mjs';
+import { PROVINCE_TILES, locate, tileHex } from '../fgeo.mjs';
+import { fogActive, keepTileIn } from '../map/fog.mjs';
+import { arriveBellOfTs, caravanArriveBell } from '../map/s1marks.mjs';
 import { TIER_BONUS_PCT, baseProduction, hostsIn } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
 import { activeHolding } from '../fstate.mjs';
@@ -59,6 +79,55 @@ export const LANDED_GRACE = 120;
 export const SEEN_MAX_AGE = 1;
 /** A march of the public log is still read for where its host set out from while its arrival turn is not more than this many turns past (as `dueSeals`, living/actors.mjs). */
 const LEFT_BACK = 2;
+
+/**
+ * THE switch of the living map under the fog of war. false: on a page that has the fog (`fogOf`) the living map is
+ * not put on the map at all — living/index.mjs `startLiving` holds off, and takes itself off a page that turns out
+ * to have it —, and that page is what it is without `?living=1`. The facts below follow the fog's rules whatever
+ * this says (they are tried by web-frontier-living-fog.test.mjs); the switch stays off until the living map has
+ * been LOOKED AT on a page under the fog, which it has not (checkpoint 2, stage 0: a stop, not a verdict).
+ */
+export const LIVING_UNDER_FOG = false;
+/**
+ * The fog of war this page is under, as the living map reads it: null on a page without it (map/fog.mjs `fogActive`:
+ * the play page of a local test world or of a devnet season, its switch on); else `{on, view}` — `view`: the page's
+ * own fog view (`fs.fog`, which app.mjs makes with every new survey: the survey, the fogged rings, `seen`,
+ * `clashSeen`), `on` whether there is one. A page of such a world has none before its first village stands (no
+ * vision yet), and none before its survey was first made: nothing of anyone else's is told then.
+ * (A page whose world cannot be asked — `fogActive` throws — is taken as one under the fog with no view.)
+ */
+export function fogOf(fs) {
+  let active = true;
+  try { active = !!fogActive(fs); } catch { active = true; }
+  if (!active) return null;
+  const view = fs?.fog?.on === true && typeof fs.fog.survey?.levelOf === 'function' ? fs.fog : null;
+  return { on: !!view, view };
+}
+/** Whether the living map may not be on this page now: it is under the fog of war, and `LIVING_UNDER_FOG` is off. */
+export const fogBars = fs => !LIVING_UNDER_FOG && fogOf(fs) !== null;
+/**
+ * The page's public log as the facts read it under the fog (`fog`: `fogOf`'s answer, not null): nothing before the
+ * fog has a view; else the records the fog tells (`view.seen`: the viewer's own, or a place in sight now) and every
+ * DEPART record (the head of this file says why). Kept per log and view: the page puts a new array in place of its
+ * log with every read, and a new view with every new survey.
+ */
+const fogLogs = new WeakMap();
+const NO_LOG = Object.freeze([]);
+function fogLog(fs, fog) {
+  const log = fs?.chronicle;
+  if (!Array.isArray(log) || !fog.on) return NO_LOG;
+  const hit = fogLogs.get(log);
+  if (hit && hit.view === fog.view) return hit.out;
+  const mine = r => { try { return !!fs.isMine?.(r); } catch { return false; } };
+  const out = log.filter(x => {
+    const r = x?.record ?? x;
+    if (!r) return false;
+    if (r.name === 'DEPART') return true;
+    try { return fog.view.seen(r, mine) === true; } catch { return false; }
+  });
+  fogLogs.set(log, { view: fog.view, out });
+  return out;
+}
 /**
  * When this page first held each Province record, chain seconds, by the record itself. The page keeps a record as the
  * object its read returned, and every later read that is not older puts a new object in its place (controller.mjs
@@ -117,7 +186,21 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   const bell = bellAt(genesisTs, now), turnShare = clamp01((now - bellStart(genesisTs, bell)) / BELL_SECS);
   const survey = model?.survey ?? null, board = survey?.board ?? null;
   const viewerFaction = int(model?.viewerFaction) ? model.viewerFaction : null;
-  const sight = (p, q, tile) => { try { return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3; } catch { return 0; } };
+  // ---- the fog of war, where this page is under it (the head of this file; `fogOf`): `view` the fog's own view, or
+  // none yet; `log` the public log as the fog tells it; `rings` the fog's copies of the rings' overviews
+  const fog = fogOf(fs), view = fog?.on ? fog.view : null;
+  const log = fog ? fogLog(fs, fog) : fs.chronicle ?? [];
+  const rings = fog ? view?.overviews ?? null : fs.overviews;
+  const sight = (p, q, tile) => {
+    try {
+      if (fog) {
+        // (a tile, by the lower of the two surveys; without a view, or of a place that is no tile: not in sight)
+        if (!view || !survey?.levelOf || !int(p) || !int(q) || !int(tile) || tile < 0 || tile >= PROVINCE_TILES) return 0;
+        return Math.min(Number(survey.levelOf(p, q, tile)) || 0, Number(view.survey.levelOf(p, q, tile)) || 0);
+      }
+      return survey?.levelOf ? survey.levelOf(p, q, int(tile) ? tile : undefined) : 3;
+    } catch { return 0; }
+  };
 
   // ---- buildings going up: the viewer's own queue (every item), other villages from the chronicle's BUILD records
   const builds = [], work = board?.work ?? null;
@@ -149,7 +232,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     if (w) workshop = { p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, faction: viewerFaction, ...w, dryBell: w.dryAt === null ? null : bellAt(genesisTs, w.dryAt) };
   }
   const trains = [];
-  for (const x of fs.chronicle ?? []) {
+  for (const x of log) {
     const r = x?.record ?? x;
     if (r?.name !== 'TRAIN') continue;
     const at = Number(r.done_at);
@@ -179,8 +262,13 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // turn's end, never sooner. Null where the page does not hold the season's figures)
   const decideFrom = b => { const w = Number(fs?.clock?.window?.(b)), d = Number(fs?.clock?.margin); return int(b) && Number.isFinite(w) && Number.isFinite(d) && w >= 0 && d >= 0 ? bellEnd(genesisTs, b) + w + d : null; };
   const waitOf = b => { const at = decideFrom(b), from = bellStart(genesisTs, b); return at === null ? {} : { decideBell: bellAt(genesisTs, at), waitShare: clamp01((now - from) / Math.max(1, at - from)) }; };
+  // (An expedition into the wide land is in the board's list of marches too, since the main line has them — map/
+  // board.mjs ownMarches: its road is the two tiles it left and goes to, and the board never says its seal is `open`;
+  // it says `revealed` once the runner has opened it — the map's own line then reads 「到着 · 封は開きました · 結果の
+  // 確定を待っています」, map/hostmarks.mjs. Such a one is taken as open here: left as it was, it lay on its
+  // destination as a seal that waits to be opened — the ring of a wait that is over — until its row went.)
   const marches = (board?.marches ?? []).filter(m => m.known).map(m => ({ host: String(m.host), unit: unitOf(m.host), troops: troopsOf(m.host), lead: led !== null && led === String(m.host), hexes: m.hexes ?? [], departBell: m.departBell, arriveBell: m.arriveBell, arrived: !!m.arrived, share: marchShare(m, { genesisTs, now }), faction: viewerFaction,
-    ...(m.arrived ? { dest: m.dest ?? null, open: !!m.open, stage: stageOf(m.host), ...waitOf(Number(m.arriveBell)) } : {}) }));
+    ...(m.arrived ? { dest: m.dest ?? null, open: !!m.open || (m.expedition === true && m.revealed === true), stage: stageOf(m.host), ...waitOf(Number(m.arriveBell)) } : {}) }));
 
   // ---- other nations' departures: the public DEPART records as the page folds them (origin, size, arrival turn)
   // (the map's source hands the people layer's inputs over as a function — app.mjs peopleSource, kept for a second —,
@@ -196,8 +284,9 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // so the DEPART records whose arrival turn is this one or the one before are read too, each with the REVEAL
   // record (public: the host, and the province and tile it arrived at) that opened it, if one has been read
   // (living/actors.mjs dueSeals; whose host it is, as the page's own list of departures asks it: the nation that
-  // holds the village the host is of — people/scene.mjs)
-  const factionOf = host => { try { const h = hostParts(host); return h ? ownerFaction(fs.overviews, h.p, h.q, h.site) : null; } catch { return null; } };
+  // holds the village the host is of — people/scene.mjs. Under the fog: by the fog's copies of the rings, as the
+  // page's own list asks it there — app.mjs peopleSource —: a village the viewer has never seen has no holder)
+  const factionOf = host => { try { const h = hostParts(host); return h ? ownerFaction(rings, h.p, h.q, h.site) : null; } catch { return null; } };
 
   // ---- the hosts that stand on the board and that the viewer may see, each on its own tile: what the far views tell
   // of the armies (living/afar.mjs — near, the map's own tokens and flags are their figures). The viewer's own from
@@ -298,7 +387,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     // (`whence`: a host and the tile it set out from, as one word — the host's number as text, whichever way a record writes it)
     const whence = (host, p, q, tile) => `${host}|${p},${q},${tile}`;
     const gone = new Set(departures.map(d => whence(d.host, d.p, d.q, d.tile)));
-    for (const x of fs.chronicle ?? []) {
+    for (const x of log) {
       const r = x?.record ?? x;
       if (r?.name !== 'DEPART') continue;
       const arrive = Number(r.arrive_bell);
@@ -316,7 +405,8 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
       if (site < 0) return null;
       const mirror = pv.siteMirror?.[site] ?? null;
       if (mirror) return mirror.state === 1 ? nation(mirror.faction) : null;
-      for (const o of fs.overviews?.values?.() ?? []) {
+      // (under the fog: the fog's copies — of a site whose tile is in sight they say what the page's own say)
+      for (const o of rings?.values?.() ?? []) {
         const rec = o?.provinces?.find?.(x => x.p === pv.p && x.q === pv.q);
         if (rec) return rec.siteKinds?.[site] !== 2 && rec.sites?.[site] === 1 ? nation(rec.owners?.[site]) : null;
       }
@@ -361,11 +451,15 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // overview's `control`, as the map itself falls back — map/fmap.mjs. Both are the same public record.)
   // (`far`: the facts are for a far picture. A border is a line of the far views alone, and is in no cast made for
   // the tile view: that cast, and what the tile view's painters are handed, is as it was before there were borders.)
+  // (Under the fog of war the land is the fog's copy of the rings — `rings` —, which is what the map colours there:
+  // a Province in sight by its holder now, one seen before by the holder it had when it was last seen, one never
+  // seen by none — and so no border rings land the viewer has not seen. `holderOf` is the map's own book of keeps,
+  // which is made of the fog's keeps there: map/keepmount.mjs. Before the fog has a view there is no border.)
   let borders = [];
   try {
     const stances = fs.s1?.nations?.stances ?? null;
-    if (far && viewerFaction !== null && stances && !territoryEnabled(fs)) {
-      const lands = [...(fs.overviews?.values?.() ?? [])].flatMap(o => o?.provinces ?? []).map(r => { const shown = int(r?.p) && int(r?.q) ? holderOf?.(r.p, r.q) : null; return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control }; });
+    if (far && viewerFaction !== null && stances && !territoryEnabled(fs) && (!fog || view)) {
+      const lands = [...(rings?.values?.() ?? [])].flatMap(o => o?.provinces ?? []).map(r => { const shown = int(r?.p) && int(r?.q) ? holderOf?.(r.p, r.q) : null; return { p: r?.p, q: r?.q, control: int(shown) ? shown : r?.control }; });
       borders = bordersOf(lands, stances, viewerFaction);
     }
   } catch (e) { borders = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
@@ -407,8 +501,16 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
         // (a clash record's own moment — seconds from the season's beginning, as the resolve writes them — as a turn)
         turnOf: s => bellAt(genesisTs, genesisTs + s),
         clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,
-        reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : true), ownHosts, ownTiles, ownLands });
-      if (far) traces = all;
+        // (under the fog, without a view: no Province is the viewer's to read — its own land is asked by `ownLands`)
+        reads: (p, q) => (fog && !view ? false : typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog), ownHosts, ownTiles, ownLands });
+      // (Under the fog of war no ghost is kept of what the viewer no longer sees — map/fog.mjs, "units": the trace
+      // of another's fight is told only while its tile is in sight NOW and the fog offers that clash now — its
+      // `clashSeen`: the keep's tile in sight where the Province has a keep, else the whole Province. The memory's
+      // own judgement, made once by the sight of the look it was made at, stands under that: a trace never comes
+      // to a tile that was not in sight then. The viewer's own — its village, a tile a host of its own fought on —
+      // is told as without the fog: the fog always offers the viewer its own clashes.)
+      const offered = t => { try { return !!view && sight(t.p, t.q, t.tile) >= 3 && view.clashSeen({ p: t.p, q: t.q, keepTile: keepTileIn(fs.overviews, t.p, t.q) }) === true; } catch { return false; } };
+      if (far) traces = fog ? all.filter(t => t.own === true || offered(t)) : all;
     }
   } catch (e) { traces = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }
 
@@ -421,7 +523,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // listed above were counted as shown here instead: where the far views then drew no flags — the opening holding
   // the board, a set piece on the stage — such a host had neither its flag nor its opened seal.))
   const shown = new Set((tokens ?? []).flatMap(t => (t?.hosts ?? []).map(String)));
-  const due = dueSeals(fs.chronicle, bell, { factionOf }).map(d => {
+  const due = dueSeals(log, bell, { factionOf }).map(d => {
     if (!d.opened) return d;
     const at = decideFrom(Number(d.arriveBell));
     return { ...d, ...waitOf(Number(d.arriveBell)), standing: shown.has(String(d.host)), over: at === null ? bell > Number(d.arriveBell) + 2 : now >= at + LANDED_GRACE };
@@ -430,10 +532,18 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // ---- caravans on the road (S1; public): the walk of each, worked out from its own records (living/carts.mjs). One
   // whose road crosses a Province this page has not read, or whose walk does not give the turns the feed's own
   // schedule gives, is left to the map's estimate (and so is one a raid holds: the map says that)
+  // (Under the fog of war: the viewer's own always. Another's only where the map itself is shown that caravan — its
+  // mark is in the map's model: app.mjs s1MarksNow leaves in a caravan both ends of whose road are in sight now;
+  // before the fog has a view those marks are not cut, and no other's cart is walked at all — AND every tile of its
+  // road is in sight now: a cart is drawn where it IS, and one on a tile out of sight would be a thing shown where
+  // the viewer does not see. A cart that is not walked is left to the map's own mark, as one whose walk cannot be
+  // worked out is. Whose a caravan is, is the mark's to say: with no mark it is not known to be the viewer's.)
   const carts = [], marks = model?.s1?.caravans ?? [];
+  const roadSeen = hexes => hexes.every(h => { const at = locate(h.q, h.r); return sight(at.p, at.q, at.idx) >= 3; });
   for (const c of fs.s1?.caravans?.moving ?? []) {
     const mark = marks.find(m => String(m.ownerTag) === String(c.ownerTag) && m.seq === c.seq) ?? null;
     if (c.raided || mark?.held || mark?.raided) continue;
+    if (fog && !(mark?.own === true) && !(view && mark)) continue;
     const dirs = unpackPath(c.path, c.steps), provs = c.provinces ?? [];
     if (!dirs?.length || !provs.length || !(c.runs?.length > 0)) continue;
     const lands = provs.map(pr => fs.provinces?.get?.(`${pr.p},${pr.q}`)?.province ?? null);
@@ -443,13 +553,19 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
     try { secs = stepSecsOf(origin, dirs, lands.map(landOfProvince)); } catch { secs = null; }
     const hexes = routeHexes(origin, dirs);
     if (!secs?.length || !hexes) continue;
+    if (fog && !(mark?.own === true)) { let seen = false; try { seen = roadSeen(hexes); } catch { seen = false; } if (!seen) continue; }
     const total = secs[secs.length - 1], depart = c.arriveTs - total;
     if (turnsOnRoad(depart, total, genesisTs) !== c.runs.reduce((a, r) => a + r.n, 0)) continue;
-    const last = c.runs[c.runs.length - 1];
+    // (the turn it arrives in, as the map's own mark and the S1 card say it — map/s1marks.mjs s1Marks: the turn its
+    // arrival time falls in, by the season's clock; the turn after its last run only where that time cannot be read.
+    // Until the merge with the main line this was the turn after its last run, always — the first turn that BEGINS
+    // after it has arrived: one turn later than the map's mark of the same caravan said, since the main line's
+    // fix-loop13 LP13-10)
+    const arriveBell = arriveBellOfTs(c, ts => bellAt(genesisTs, ts)) ?? caravanArriveBell(c);
     // (where it goes, as the feed names it: a village — its site, by which the page names every village — or a storehouse)
     const d = c.dst ?? null;
     const to = d ? { p: d.p, q: d.q, tile: d.tile, kind: d.kind === 1 ? 'village' : d.kind === 2 ? 'vault' : null, site: d.kind === 1 && int(d.at) ? d.at : null } : null;
-    carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell: last.firstBell + last.n, to });
+    carts.push({ key: `${c.ownerTag}:${c.seq}`, ownerTag: String(c.ownerTag), seq: c.seq, own: !!mark?.own, faction: c.faction, cargo: Array.from(c.cargo ?? []), hexes, secs, depart, arriveTs: c.arriveTs, arriveBell, to });
   }
 
   // ---- a threat at the gates: hosts of a nation at war with the viewer's that stand on the viewer's own village's
@@ -472,5 +588,6 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // What the far views say of the armies has to be made from the very hosts the near view shows, each at its tile:
   // `standing`, above.)
 
-  return { now, genesisTs, bell, turnShare, viewerFaction, sight, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, borders, traces };
+  // (`fog`: null on a page without the fog of war; else whether the fog has a view — `'view'` — or none yet — `'blind'`)
+  return { now, genesisTs, bell, turnShare, viewerFaction, sight, fog: fog ? (view ? 'view' : 'blind') : null, builds, reserve, workshop, trains, hosts, marches, departures, due, carts, threats, standing, borders, traces };
 }

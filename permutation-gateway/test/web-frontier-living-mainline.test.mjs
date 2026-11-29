@@ -1,0 +1,179 @@
+// The living map on the main line's records (workstream 07): what the merge with the main line changed UNDER the
+// living map without a line of it changing — the seven points of CHECKPOINT-2.ja.md, appendix B, as they were found
+// to stand when each was looked at in the merged code (INTEGRATION.ja.md, chapter 10). Held here are the four that
+// can be held by a test:
+//   1  an expedition into the wide land is in the board's list of the viewer's marches (map/board.mjs ownMarches: a
+//      road of two tiles, never `open`, `revealed` once the runner has opened its seal). The living map tells it as
+//      a march; arrived and revealed it is no longer a seal that waits to be opened.
+//   2  a caravan's arrival turn is the turn its arrival time falls in — what the map's own mark of that caravan says
+//      (map/s1marks.mjs s1Marks, the main line's fix-loop13) —, not the turn after its last run.
+//   6  the ore of a village's terrain is read through the main line's own reader, with the fallback the main line
+//      gave it (the Holding's own record where the map has no reading): nothing of the living map reads another.
+//   7  the middle tile of a first-ring Province takes the land's detail where the season says its rings 0–1 are
+//      ordinary land (map/sprites.mjs centreLand), and not where a Seat's camp stands there.
+// Not held by a test, and said in the record instead: 3 (the map moves a second column of the viewer's aside; the
+// living map's line stays where the road has it — some 40 screen px beside its column), 4 (only the map's own
+// 「留守」 line reads the turn the chain was last SEEN in; the living map takes "arrived" from the board), 5 (the
+// frames the living map asks for are drawn at most every 70 ms on the page — held only as the two numbers).
+// (This file runs the page's own modules. Run it under the guard:
+//   node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-living-mainline.test.mjs)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { BELL_SECS, bellAt } from '../../permutation-server/web/frontier/clock.mjs';
+import { fastestPath, pack, stepSecsOf } from '../../permutation-server/web/frontier/fcaravan.mjs';
+import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { TIER_BONUS_PCT } from '../../permutation-server/web/frontier/fland.mjs';
+import { ORE_BASE_PER_HOUR, s1OreBase, setOreExtraProvider, setS1 } from '../../permutation-server/web/frontier/fs1.mjs';
+import { buildingsOf, ownMarches } from '../../permutation-server/web/frontier/map/board.mjs';
+import { AMBIENT_FRAME_MS } from '../../permutation-server/web/frontier/map/fmap.mjs';
+import { markerTagText, revealedWaitText } from '../../permutation-server/web/frontier/map/hostmarks.mjs';
+import { caravanArriveBell, s1Marks } from '../../permutation-server/web/frontier/map/s1marks.mjs';
+import { setCentreLand } from '../../permutation-server/web/frontier/map/sprites.mjs';
+import { castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
+import { setCentreFree, takesScatter } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { readFacts, tierBaseOf } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
+
+const TURN = 40, NOW = TURN * BELL_SECS + 100, ALL = ((1n << 61n) - 1n).toString();
+/** A page's records for the facts (living/facts.mjs readFacts), with nothing in them: the chain's clock at `now`, a survey that sees everything. */
+function page({ now = NOW } = {}) {
+  const clock = { now };
+  const fs = { chain: { now: () => clock.now, rate: 1 }, clock: { genesisTs: 0, window: () => BELL_SECS, margin: 60 }, nowBell: Math.floor(now / BELL_SECS), chronicle: [], overviews: new Map(), provinces: new Map(), holdings: [], marches: [], life: new Map(), s1: { caravans: { moving: [] } } };
+  const board = { hosts: [], marches: [], arrivals: [], lead: null, work: null, nowBell: fs.nowBell };
+  const model = { survey: { levelOf: () => 3, board }, viewerFaction: 0, s1: { vaults: [], structures: [], caravans: [] }, people: () => ({ departures: [] }) };
+  return { fs, board, model, clock, cast: () => castOf(readFacts(fs, model)), facts: () => readFacts(fs, model) };
+}
+
+test('1 — an expedition into the wide land: told as a march while it is on the road; arrived and sealed it waits to be opened; once the runner has opened it, it is no seal that waits any more', () => {
+  const HOST = '700', FROM = { p: 1, q: 0, tile: 30 }, DEST = { p: 130, q: -2, tile: 7 };
+  /** The page's list of marches with one expedition in it (controller.mjs readMarches), and the board's rows made of it by the map's own reader. */
+  const withExpedition = (stage, { arrive = TURN + 3, pipeline = null } = {}) => {
+    const x = page();
+    x.fs.marches = [{ expedition: { host: HOST, stage, origin: FROM, dest: DEST, arriveBell: arrive }, transit: { hostId: HOST, departBell: TURN - 1, arriveBell: arrive }, ...(pipeline ? { facts: { pipeline } } : {}) }];
+    x.board.marches = ownMarches(x.fs);
+    return x;
+  };
+  // on the road: the board's row is a road of two tiles, and the cast's march is that road
+  const road = withExpedition('sealed');
+  assert.deepEqual(road.board.marches.map(m => [m.host, m.known, m.arrived, m.open, m.expedition, m.hexes.length]), [[HOST, true, false, false, true, 2]]);
+  const march = road.cast().find(a => a.kind === 'march');
+  assert.equal(march.id, `march:${HOST}`);
+  assert.deepEqual(march.hexes, [tileHex(FROM.p, FROM.q, FROM.tile), tileHex(DEST.p, DEST.q, DEST.tile)].map(h => ({ q: h.q, r: h.r })));
+  assert.equal(march.arriveBell, TURN + 3);
+  // arrived, its seal not opened: it lies on its destination and waits to be opened — as the map's own line says
+  const sealed = withExpedition('sealed', { arrive: TURN });
+  assert.equal(sealed.board.marches[0].arrived, true); assert.equal(sealed.board.marches[0].revealed, false);
+  assert.deepEqual(sealed.cast().map(a => [a.id, a.place]), [[`await:${HOST}`, DEST]]);
+  assert.notEqual(markerTagText(sealed.board.marches[0]), revealedWaitText());
+  // arrived, opened by the runner (the board never says `open` of an expedition; it says `revealed`): no seal that waits
+  const opened = withExpedition('revealed', { arrive: TURN });
+  assert.deepEqual([opened.board.marches[0].open, opened.board.marches[0].revealed], [false, true]);
+  assert.equal(markerTagText(opened.board.marches[0]), revealedWaitText(), 'the map\'s own line: opened, the result is waited for');
+  assert.deepEqual(opened.cast().map(a => a.id), [], 'the page has not read the stage of its turn: nothing is said of it here — the map\'s own line says it');
+  assert.deepEqual(opened.facts().marches.map(m => [m.host, m.open]), [[HOST, true]]);
+  // …and where the page's list says the stage of its arrival turn, it waits for that turn to be decided
+  const waits = withExpedition('revealed', { arrive: TURN, pipeline: 'awaitingSeed' });
+  assert.deepEqual(waits.cast().map(a => [a.id, a.place, a.stage]), [[`pending:${HOST}`, DEST, 'awaitingSeed']]);
+  // a march that is no expedition is as it was: `revealed` alone opens nothing
+  const plain = page();
+  plain.board.marches = [{ host: '701', known: true, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], departBell: TURN - 2, arriveBell: TURN, arrived: true, open: false, revealed: true, dest: FROM }];
+  assert.deepEqual(plain.cast().map(a => a.id), ['await:701']);
+  // settled: the board lists it no more
+  assert.deepEqual(withExpedition('settled', { arrive: TURN - 3 }).board.marches, []);
+});
+
+test('2 — a caravan arrives in the turn its arrival time falls in, as the map\'s own mark of it says — not in the turn after its last run', () => {
+  const x = page(), from = { p: 1, q: 0, tile: 20 }, to = { p: 1, q: 0, tile: 40 }, lands = [{ p: 1, q: 0, passable: ALL, rough: '0', road: '0' }];
+  x.fs.provinces.set('1,0', { bell: TURN, province: { p: 1, q: 0, entries: [], passableMask: ALL, roughMask: '0', roadMask: '0' } });
+  const road = fastestPath(from, to, lands), secs = stepSecsOf(from, road.dirs, lands), total = secs[secs.length - 1];
+  // it leaves 400 s into turn 40 and walks 720 s: it arrives 520 s into turn 41, having seen one turn begin on the road
+  const leave = TURN * BELL_SECS + 400 - (NOW - NOW), arriveTs = leave + total;
+  assert.equal(total, 720); assert.equal(bellAt(0, arriveTs), TURN + 1);
+  const feed = { ownerTag: '77', seq: 3, faction: 2, cargo: [0, 5, 0, 0, 0, 0, 0, 0], path: [...pack(road.dirs)], steps: road.dirs.length, provinces: road.provinces, src: { ...from }, dst: { ...to, kind: 2, at: 0 },
+    runs: [{ firstBell: Math.floor(leave / BELL_SECS) + 1, n: turnsOnRoad(leave, total, 0) }], arriveTs, raided: false };
+  x.fs.s1.caravans.moving.push(feed);
+  x.clock.now = leave + 100;
+  // the map's own mark of this caravan, made as the page makes it (app.mjs s1MarksNow: the season's clock for its arrival time)
+  const marks = s1Marks(x.fs.s1, { own: 77n, bell: TURN, provinces: x.fs.provinces, bellOfTs: ts => bellAt(0, ts) });
+  x.model.s1 = marks;
+  assert.equal(marks.caravans[0].arriveBell, TURN + 1);
+  assert.equal(caravanArriveBell(feed), TURN + 2, 'the turn after its last run: one later');
+  const cart = x.facts().carts[0];
+  assert.equal(cart.key, '77:3');
+  assert.equal(cart.arriveBell, marks.caravans[0].arriveBell, 'the living map and the map\'s mark say one turn');
+  assert.equal(x.cast().find(a => a.kind === 'cart').arriveBell, TURN + 1);
+  // a caravan whose arrival time cannot be read as a turn: the turn after its last run, as the map's mark falls back
+  const y = page({ now: leave + 100 });
+  y.fs.provinces = x.fs.provinces; y.fs.clock.genesisTs = 0;
+  y.fs.s1.caravans.moving.push({ ...feed, seq: 4 });
+  const noClock = s1Marks(y.fs.s1, { own: 77n, bell: TURN, provinces: y.fs.provinces, bellOfTs: null });
+  assert.equal(noClock.caravans[0].arriveBell, TURN + 2);
+});
+
+test('6 — the ore of a village\'s terrain: the living map reads it through the main line\'s reader, with its fallback to the Holding\'s own record', () => {
+  setS1({ layoutVersion: 2, programVersion: 4 });
+  try {
+    const holding = { p: 1, q: 0, site: 2, tile: 30, tier: 1, terrainOre: String((ORE_BASE_PER_HOUR + 7) * 1000), production: [0n, 0n, 0n, s1OreBase(7, TIER_BONUS_PCT[1]) + 2n * 3000n, 0n, 0n, 0n, 0n] };
+    // the map has no reading (its terrain is not loaded): the Holding's own record — 7 above the base
+    setOreExtraProvider(() => null);
+    assert.equal(tierBaseOf(holding)(1)[3], s1OreBase(7, TIER_BONUS_PCT[1]));
+    assert.equal(tierBaseOf(holding)(0)[3], s1OreBase(7, TIER_BONUS_PCT[0]));
+    assert.deepEqual(buildingsOf(holding, { oreExtra: null }), buildingsOf(holding), 'no reading handed in: the reader falls back by itself');
+    // the map has a reading: that one, before the Holding's
+    setOreExtraProvider(() => 3);
+    assert.equal(tierBaseOf(holding)(1)[3], s1OreBase(3, TIER_BONUS_PCT[1]));
+    assert.deepEqual(buildingsOf(holding, { oreExtra: 3 }), buildingsOf(holding), 'the reading the living map hands in is the map\'s own: one number');
+    // neither: the ore's base is not known, and the living map takes the M1 base for the workshop's reckoning (living/facts.mjs tierBaseOf)
+    setOreExtraProvider(() => null);
+    const bare = { ...holding, terrainOre: undefined };
+    assert.equal(typeof tierBaseOf(bare)(1)[3], 'bigint');
+  } finally { setOreExtraProvider(null); setS1(null); }
+});
+
+test('7 — the middle tile of a first-ring Province takes the land\'s detail where the season says it is ordinary land, and not where a Seat\'s camp stands', () => {
+  const tile = more => ({ q: 9, r: -4, x: 0, y: 0, name: 'grassland', lv: 3, ring: 1, ...more });
+  try {
+    // as the module loads: a camp stands there (the season with the centre) — and only on the middle tile of a FIRST-ring Province
+    assert.equal(takesScatter(tile({ centre: true })), false);
+    assert.equal(takesScatter(tile({ centre: false })), true);
+    assert.equal(takesScatter(tile({ centre: true, ring: 2 })), true);
+    // the season says its rings 0–1 are ordinary land
+    setCentreFree(() => true);
+    assert.equal(takesScatter(tile({ centre: true })), true);
+    // only a plain yes; a word that cannot be asked is taken as a camp
+    setCentreFree(() => 1); assert.equal(takesScatter(tile({ centre: true })), false);
+    setCentreFree(() => { throw new Error('no season'); }); assert.equal(takesScatter(tile({ centre: true })), false);
+    setCentreFree(null); assert.equal(takesScatter(tile({ centre: true })), false);
+    // the living map hands the detail the map's own word (map/sprites.mjs centreLand) when it is put on, and takes it back when it is taken off
+    const kept = new Map();
+    const put = (k, v) => { kept.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
+    put('performance', { now: () => 1000 }); put('setTimeout', () => 0); put('clearTimeout', () => {}); put('setInterval', () => null); put('clearInterval', () => {}); put('location', { search: '' }); put('document', { hidden: false });
+    try {
+      const map = { source: () => ({}), art: { tiles: [], tokens: [] }, canvas: { dataset: {} }, tick() {}, invalidate() {} };
+      const living = startLiving({ map, engine: { onPaint: () => () => {}, motionLevel: () => 'full' }, fs: { holdings: [], overviews: new Map(), provinces: new Map() } });
+      setCentreLand(false);
+      assert.equal(takesScatter(tile({ centre: true })), false);
+      const camp = [map.art.landDetailSig, map.art.standSig];
+      setCentreLand(true);
+      assert.equal(takesScatter(tile({ centre: true })), true, 'asked anew at every tile: the page may say it after the living map is on');
+      assert.notEqual(map.art.landDetailSig, camp[0], 'the kept pictures of the land are made anew'); assert.notEqual(map.art.standSig, camp[1]);
+      living.stop();
+      assert.equal(takesScatter(tile({ centre: true })), false, 'taken off: the detail has no word of the season any more');
+      // with the detail left out (?detail=0) the word is not handed over at all
+      setCentreLand(true);
+      put('location', { search: '?detail=0' });
+      const bare = startLiving({ map, engine: { onPaint: () => () => {}, motionLevel: () => 'full' }, fs: { holdings: [], overviews: new Map(), provinces: new Map() } });
+      assert.equal(takesScatter(tile({ centre: true })), false);
+      bare.stop();
+    } finally { for (const [k, d] of kept) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } }
+  } finally { setCentreFree(null); setCentreLand(false); }
+});
+
+test('5 — the frames: the living map asks for one every 50 ms; on the page the asking goes to the map\'s ambient frames, which are drawn at most every 70 ms', () => {
+  assert.equal(LIVING_FRAME_MS, 50); assert.equal(AMBIENT_FRAME_MS, 70);
+  // (the page mounts the effects engine with the map's `ambient` for its asking, where the map has one: fx/index.mjs)
+  const mount = readFileSync(new URL('../../permutation-server/web/frontier/fx/index.mjs', import.meta.url), 'utf8');
+  assert.ok(mount.includes('invalidate: () => (map.ambient ? map.ambient() : map.tick ? map.tick() : map.invalidate?.())'));
+});
