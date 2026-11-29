@@ -530,3 +530,22 @@ async fn second_caches_are_read_once_and_queued_once() {
         .unwrap();
     assert_eq!(x.port.take().0, 0);
 }
+
+/// fix-fkfs2: no journal, an anchor this process did not see land: the
+/// 256-nonce probe finds two caches (another keeper's, or a previous
+/// process's): one is recorded, the other remembered for the archive.
+#[tokio::test]
+async fn a_probe_that_finds_two_caches_remembers_the_second() {
+    let mut x = Fx::new(2 * DAY, |_| {});
+    let b = B_NOW - 1;
+    x.anchors(b..B_NOW);
+    x.cache(b, 0, 3);
+    x.cache(b, 0, 200);
+    x.plan().await; // journal step (none)
+    x.plan().await; // the probe of all 256 nonces
+    let primary = x.duty.anchors[&(b, 0)].cache.unwrap().nonce;
+    assert!(primary == 3 || primary == 200);
+    let other = if primary == 3 { 200 } else { 3 };
+    assert_eq!(x.duty.extra_nonces[&(b, 0)], [other].into());
+    assert_eq!(x.duty.dup_suspects(b, 0, primary, None), vec![other]);
+}
