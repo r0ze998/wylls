@@ -53,7 +53,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   turns unless you take one back"), when a castle you hold is attacked ("Your flag castle is under attack: …") and
   when you lose one ("You lost Dunmar's castle to Cinder …"; your own nation's castle: "… It now counts for Cinder").
   A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
-  pushed off the tile, and the other 112 went home").
+  pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
+  province keeps the plain line (it did not go home).
 - **On a phone.**
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload.

@@ -154,7 +154,8 @@ test('Q-FL33-2 a host pushed off its tile: "the other N went home" (EN + JA); a 
     setLang(l);
     const t = ownClashText({}, { p: 0, q: 1, bell: 113 }, part('Retreated'));
     assert.match(t, l === 'en' ? /30 troops lost\)\. It was pushed off the tile, and the other 112 went home/ : /30 兵を失いました）。軍勢はマスから押し出され、残りの 112 兵は村へ戻りました/, t);
-    assert.match(ownClashText({}, { p: 0, q: 1, bell: 113 }, part('Withdrew')), l === 'en' ? /other 112 went home/ : /残りの 112 兵/);
+    // (verify-pr346: Withdrew = fell back to an adjacent friendly hex of the province, not home — rules clash.rs)
+    assert.doesNotMatch(ownClashText({}, { p: 0, q: 1, bell: 113 }, part('Withdrew')), /went home|村へ戻りました|残りの 112 兵/);
     const stays = ownClashText({}, { p: 0, q: 1, bell: 113 }, part('Stays'));
     assert.doesNotMatch(stays, /went home|村へ戻りました/);
     assert.match(stays, l === 'en' ? /30 troops lost\)$/ : /30 兵を失いました）$/);
