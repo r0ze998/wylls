@@ -202,3 +202,14 @@ test('Q-V347-1 (b) wiring: demo only, after the road order, before the castles; 
   setLang('ja'); assert.equal(L`強すぎる`, '強すぎる');
   assert.match(src('../../permutation-server/web/frontier/frontier.css'), /\.quick-dest \.quick-strong \{ background: var\(--err-bg\); color: var\(--err-ink\); \}/);
 });
+
+test('BREAK-2 a phone notice that would end under the sheet is lifted UP (over the goal card), never above the top 8 px (source pin)', () => {
+  const s = src('../demo/src/phonelayout.mjs');
+  assert.match(s, /if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(8 - top, Math\.floor\(foot - h - top\)\);/);
+  assert.doesNotMatch(s, /mt = Math\.max\(0, Math\.floor\(foot - h - top\)\)/, 'the old clamp could only move a notice down');
+  // the arithmetic of loop-play35's case: natural top 212, height 102, the sheet's top 280 → lifted 34 px, ends at 280
+  const lift = (top, h, foot, mt = 0) => (top + mt + h > foot ? Math.max(8 - top, Math.floor(foot - h - top)) : mt);
+  assert.equal(212 + lift(212, 102, 280) + 102, 280);
+  assert.equal(lift(212, 102, 364), 0, '390x844: it fits, not moved');
+  assert.equal(30 + lift(30, 400, 280), 8, 'never above the top 8 px');
+});
