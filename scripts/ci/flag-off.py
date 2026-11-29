@@ -21,7 +21,7 @@ push/PR job at all (KEY-FREE-CI: cargo-build-sbf only in key-tests). So the push
 `poison` edits the checkout: it runs only when CI=true, or with --force on files git shows as unmodified
 (undo: `git checkout -- <file>` for each file it names).
 """
-import hashlib, os, re, subprocess, sys
+import hashlib, os, posixpath, re, subprocess, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 MARK = 'WYLLS-FLAG-OFF-POISON'
@@ -81,7 +81,7 @@ def text(rel, root=None):
 
 # ------------------------------------------------------------------ static rules
 
-def toml_rules(rel, data):
+def toml_rules(rel, data, ext_pkgs=frozenset()):
     """Findings for one parsed Cargo.toml."""
     bad, own = [], rel == 'permutation-rules/Cargo.toml'
     for name, items in (data.get('features') or {}).items():
@@ -114,6 +114,12 @@ def toml_rules(rel, data):
             pkg = spec.get('package', dep) if isinstance(spec, dict) else dep
             if (pkg == EXT_KERNEL_PKG or path.rstrip('/').endswith('ext-kernel')) and not rel.startswith(EXT_KERNEL_USERS):
                 bad.append(f'{rel}: [{where}] {dep} is {EXT_KERNEL_PKG}, which turns {RUST_FEATURE} on')
+            # test-gaps-17 (verify-pr358 F1): ... and so does any crate of that workstream that depends on ext-kernel
+            # (creation-bridge): no crate outside it may depend on ANY crate in it, by path or by package name.
+            elif not rel.startswith(EXT_KERNEL_USERS):
+                into = path and posixpath.normpath(posixpath.join(posixpath.dirname(rel), path)) + '/'
+                if (into and into.startswith(EXT_KERNEL_USERS)) or pkg in ext_pkgs:
+                    bad.append(f'{rel}: [{where}] {dep} is a {EXT_KERNEL_USERS} crate, which gets {RUST_FEATURE} through {EXT_KERNEL_PKG}')
     def tables(d, prefix):
         deps(d.get('dependencies'), prefix + 'dependencies', False)
         deps(d.get('build-dependencies'), prefix + 'build-dependencies', False)
@@ -154,12 +160,22 @@ def static_findings(root=None, files=None, workflows=None):
     root = root or ROOT
     files = files if files is not None else git_files()
     bad = []
+    # the package names of the crates under workstreams/11-extensions/ (a dependency by name alone reaches them too)
+    ext_pkgs = set()
+    for rel in files:
+        if rel.startswith(EXT_KERNEL_USERS) and rel.endswith('Cargo.toml'):
+            try:
+                name = ((tomllib.loads(text(rel, root)).get('package') or {}).get('name'))
+            except tomllib.TOMLDecodeError:
+                name = None
+            if name:
+                ext_pkgs.add(name)
     for rel in files:
         if rel.endswith('Cargo.toml') or rel.endswith('.cargo/config.toml') or rel.endswith('.cargo/config'):
             src = text(rel, root)
             if rel.endswith('Cargo.toml'):
                 try:
-                    bad += toml_rules(rel, tomllib.loads(src))
+                    bad += toml_rules(rel, tomllib.loads(src), frozenset(ext_pkgs))
                 except tomllib.TOMLDecodeError as e:
                     bad.append(f'{rel}: unreadable ({e})')
             elif RUST_FEATURE in src or CREATION_FEATURE in src:
