@@ -9,7 +9,7 @@
 //   the flags   a pennant over each castle on the map, in its holder's colour, with the hold timer while it counts.
 //   the result  when a nation reaches the goal: won / lost, the time it took, "Play again" (the demo's Start over without
 //               the question) and "Keep looking".
-import { lang, inEachLang } from '../../../permutation-server/web/lang.mjs';
+import { lang, inEachLang, fmtNum } from '../../../permutation-server/web/lang.mjs';
 import { decode } from '../../../permutation-server/web/frontier/fcodec.mjs';
 import { fromBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { battleScene } from '../../../permutation-server/web/frontier/people/battle.mjs';
@@ -25,6 +25,9 @@ import { redrawLoop } from './redraw.mjs';
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const turnsEn = n => `${n} turn${Number(n) === 1 ? '' : 's'}`;
+const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
 
 /** The card's words, English and Japanese (never "season": the world is continuous). */
 export const TEXT = {
@@ -46,12 +49,15 @@ export const TEXT = {
     march: 'March here',
     reinforce: n => `March here: reinforce ${n}`,
     howto: 'To attack: Hosts → march a host, then press "March here" on a castle.',
-    rival: (n, k, need, left) => `Rival ${n}: ${k}/${need}${left !== null ? ` — wins in ${left} turns if nothing changes` : ''}`,
+    // (fix-loop38, loop-play38 nit-2: one turn is "1 turn", not "1 turns"; a wave due now is "this turn"; troops with the
+    //  page's thousands separator — "2,308", as every other number of the page)
+    rival: (n, k, need, left) => `Rival ${n}: ${k}/${need}${left !== null ? ` — wins in ${turnsEn(left)} if nothing changes` : ''}`,
     others: 'Other nations',
-    wave: (t, troops) => `Next AI attack wave in ${t} turns (about ${troops} troops a host)`,
+    wave: (t, troops) => `Next AI attack wave ${t === 0 ? 'this turn' : `in ${turnsEn(t)}`} (about ${num(troops)} troops a host)`,
     late: every => `The AI waves now come every ${every} turns and grow faster each time.`,
     confirming: need => `All ${need} held long ✓ Victory is being confirmed: the result comes in a few turns.`,
-    pillConfirming: need => `Castles ${need}/${need} ✓ Confirming…`,
+    // (fix-loop38, loop-play38 nit-1: the confirm window's pill says what the pill says before and after it — "Held long")
+    pillConfirming: need => `Held long ${need}/${need} ✓ Confirming…`,
     fold: 'Fold', unfold: 'Show',
     won: 'Victory', lost: 'Defeat',
     wonText: (need, hold) => `Your nation held ${need} rival flag castles for ${hold} turns each.`,
@@ -63,13 +69,16 @@ export const TEXT = {
     result: s => (s === 'won' ? 'You won — Play again' : 'You lost — Play again'),
     // the warnings (owner r0ze 2026-11-29 Q-LP32-3 "both": a notice and the card's flash)
     warnNear: (n, k, need) => `Warning: ${n} now holds ${k} of the ${need} flag castles it needs. Take one back or it will soon race to win.`,
-    warnFull: (n, need, left) => `Warning: ${n} holds ${need} of ${need} flag castles and wins in ${left} turns unless you take one back.`,
+    warnFull: (n, need, left) => `Warning: ${n} holds ${need} of ${need} flag castles and wins in ${turnsEn(left)} unless you take one back.`,
     warnAttacked: (c, turn) => `Your flag castle is under attack: ${c} (turn ${turn}).`,
     warnAttackedAll: list => `Your flag castles are under attack: ${[].concat(list).map(([c, turn]) => `${c} (turn ${turn})`).join(', ')}.`,
     tookCastle: (c, turn, hold) => `You took ${c} (turn ${turn}). Hold it for ${hold} turns and it counts toward your win.`,
     tookOwn: (c, turn) => `You took back ${c}, your nation's castle (turn ${turn}).`,
     warnLost: (c, who, turn) => `You lost ${c} to ${who} (turn ${turn}). Its hold time starts again if you take it back.`,
     warnLostOwn: (c, who, turn) => `${who} took ${c}, your nation's castle (turn ${turn}). It now counts for ${who}.`,
+    // the chronicle's flag-castle lines (fix-loop38, loop-play38 nit-4)
+    chronTook: (who, c) => `${who} took ${c}`,
+    chronBack: (who, c) => `${who} took back ${c}`,
   },
   ja: {
     title: '目標：旗の城',
@@ -89,10 +98,10 @@ export const TEXT = {
     howto: '攻めるには：軍勢 → 進軍を開き、城の「ここへ進軍」を押します。',
     rival: (n, k, need, left) => `ライバル ${n}：${k}/${need}${left !== null ? `（このままだと${left}ターン後に勝利）` : ''}`,
     others: 'ほかの国',
-    wave: (t, troops) => `次の AI の攻撃の波まで ${t} ターン（1軍勢 約${troops}兵）`,
+    wave: (t, troops) => (t === 0 ? `次の AI の攻撃の波：このターン（1軍勢 約${num(troops)}兵）` : `次の AI の攻撃の波まで ${t} ターン（1軍勢 約${num(troops)}兵）`),
     late: every => `AI の波は ${every} ターンごとになり、毎回より大きくなります。`,
     confirming: need => `${need}つとも守り切りました ✓ 勝利を確かめています。数ターンで結果が出ます。`,
-    pillConfirming: need => `城 ${need}/${need} ✓ 確認中…`,
+    pillConfirming: need => `守り切った ${need}/${need} ✓ 確認中…`,
     fold: 'たたむ', unfold: 'ひらく',
     won: '勝利', lost: '敗北',
     wonText: (need, hold) => `あなたの国が、ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り切りました。`,
@@ -110,6 +119,8 @@ export const TEXT = {
     tookOwn: (c, turn) => `自分の国の城、${c}を取り返しました（ターン ${turn}）。`,
     warnLost: (c, who, turn) => `${c}を${who}に奪われました（ターン ${turn}）。取り返すと、保持の時間は最初から数えます。`,
     warnLostOwn: (c, who, turn) => `自分の国の城、${c}を${who}に取られました（ターン ${turn}）。いまは${who}の勝ちに数えます。`,
+    chronTook: (who, c) => `${who}が${c}を奪った`,
+    chronBack: (who, c) => `${who}が${c}を取り返した`,
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -202,6 +213,31 @@ export function goalAlerts(prev, g, attacked = []) {
         left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, bell: g.turn,
         castle: g.castles.find(c => c.holder === x.nation && c.nation !== x.nation) ?? null });
     }
+  }
+  return out;
+}
+
+/**
+ * The flag castles' changes of hands between two goal records, as chronicle lines (fix-loop38, loop-play38 nit-4: the
+ * chronicle told "the clash … was resolved" and "A march ended" but never who took which castle — after a defeat it could
+ * not show how the castles went; only More → Notifications had the player's own captures and losses). Every nation's
+ * change, as the card shows every castle's holder. `prev` null (the page's first record of this world — a reload, the
+ * goal posted): the castles held now by another nation than their own, from their holder's `since` (what came before a
+ * reload is not in the goal record). Lines are keyed by castle, holder and since, so a record seen twice adds none.
+ * Pure. → `[{key, bell, nation, holder, from, mine, p, q, tile, words: {en, ja}}]`
+ */
+export function castleEvents(prev, g) {
+  const out = [];
+  if (!g || !Array.isArray(g.castles)) return out;
+  for (const c of g.castles) {
+    if (c.holder === null || c.holder === undefined) continue;
+    const was = prev?.castles?.find(k => k.p === c.p && k.q === c.q && k.tile === c.tile) ?? null;
+    const since = Number(c.since);
+    if (was ? was.holder === c.holder && Number(was.since) === since : c.holder === c.nation) continue;
+    const bell = Number.isFinite(since) && since > 0 ? since : g.turn;
+    const from = was ? was.holder ?? null : null, back = c.holder === c.nation;
+    const words = inEachLang(() => { const t = T(), cn = t.castle(nationName(c.nation)); return back ? t.chronBack(nationName(c.holder), cn) : t.chronTook(nationName(c.holder), cn); });
+    out.push({ key: `castle:${c.nation}:${c.holder}:${bell}`, bell, nation: c.nation, holder: c.holder, from, mine: g.player !== null && g.player !== undefined && (c.holder === g.player || from === g.player), p: c.p, q: c.q, tile: c.tile, words });
   }
   return out;
 }
@@ -331,7 +367,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
   let prevRec = null, clashAfter = null, flashUntil = 0;
-  const told = new Set(), alertAt = new Map();
+  const told = new Set(), alertAt = new Map(), chron = new Set();
   // (a tap on the card's buttons must not be lost to the poll's re-render: a button replaced between pointerdown and
   //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
   //  on the card, the card is not rebuilt; the next poll catches up.)
@@ -433,7 +469,16 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   let liveRef = null;
   async function warn(live, g) {
     // (Play again / Start over makes a new world: nothing of the old one is compared or told)
-    if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; told.clear(); alertAt.clear(); } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = null; }
+    if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; told.clear(); alertAt.clear(); chron.clear(); if (FS) FS.demoCastles = []; } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = null; }
+    // (fix-loop38, loop-play38 nit-4: the castles' changes of hands, also after a result, for the chronicle — screens/chronicle.mjs
+    //  chronicleRows `castles`; oldest first, as the conquest keeps' events. No redraw is asked for them: a castle changes
+    //  hands in a clash, whose own CLASH record the page's chronicle poll reads and draws — and the panel is asked to redraw
+    //  once per notice only, test-gaps-16)
+    const moved = castleEvents(prevRec, g).filter(e => !chron.has(e.key));
+    if (moved.length && FS) {
+      for (const e of moved) chron.add(e.key);
+      FS.demoCastles = [...(FS.demoCastles ?? []), ...moved.map(e => ({ ...e, seq: `dg-${e.key}` }))].sort((x, y) => x.bell - y.bell);
+    }
     let attacked = [];
     try { attacked = await attackedNow(live, g); } catch { attacked = []; }
     const fresh = goalAlerts(prevRec, g, attacked).filter(a => !told.has(a.key));
