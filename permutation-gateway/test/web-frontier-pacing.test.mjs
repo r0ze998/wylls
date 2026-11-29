@@ -30,7 +30,7 @@ test('world 3 reads the legacy pacing, world 4 its decided bytes', () => {
   assert.deepEqual(pacingOf({ minLead: 1, conquestParams: { pacing: 0, departStamina: 37 } }), LEGACY, 'pacing 0 ignores the other bytes');
 });
 
-test('the page still charges the legacy 74 everywhere it hard-codes it: world 4 keeps 74 (Q-PKM-3 open)', () => {
+test('the page still charges the legacy 74 everywhere it hard-codes it: world 4 keeps 74 (Q-PKM-3: stays 74, r0ze 2026-11-29)', () => {
   // (guard: a change of world 4's depart_stamina must also move fmarch.mjs DEPART_STAMINA and its importers —
   //  calendar, dialcard, hand, hud, keephand, marchcard, subject — which read the constant, not the Season)
   assert.equal(DEPART_STAMINA, DEPART_STAMINA_LEGACY);

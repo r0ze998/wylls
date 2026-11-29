@@ -949,10 +949,10 @@ pub const KEEP_BELLS_FAST: u16 = 36;
 /// The reveal window of a [`pacing_fast`] world (Q-PT-4 b: 600 → 300 s).
 pub const REVEAL_WINDOW_FAST: u32 = REVEAL_WINDOW_FAST_MIN;
 /// The Depart stamina of a [`pacing_fast`] world: today's 74, as a parameter
-/// (Q-PT-4 d; the number is r0ze's open Q-PKM-3).
+/// (Q-PT-4 d; r0ze 2026-11-29 15:03, Q-PKM-3: stays 74).
 pub const DEPART_STAMINA_FAST: u8 = crate::v2::pacing::DEPART_STAMINA_LEGACY as u8;
-/// The starter host of a [`pacing_fast`] world, whole troops (Q-PT-4 a; the
-/// size is open, Q-W4P-1: 500 = what the march-first guide trains and forms).
+/// The starter host of a [`pacing_fast`] world, whole troops (Q-PT-4 a; r0ze
+/// 11-27, Q-W4P-1 a: 500 free = what the march-first guide trains and forms).
 pub const STARTER_HOST_FAST: u16 = 500;
 
 /// `p` as a NEXT-world (world 4) season with the decided pacing (owner
@@ -1649,5 +1649,66 @@ mod tests {
         let mut q = w3;
         q.base.reveal_window = 599;
         assert_eq!(q.validate(), Err("reveal_window"));
+    }
+
+    /// verify-pr279-b: the next world's preset is exactly r0ze's answers (2026-11-29 15:03, inbox
+    /// `2026-11-29-1503-r0ze-0900-answers.md`): Q-W4P-4 a — the 36-turn hold is EVERY keep's (the ring map's
+    /// nation keeps through `keep::try_open_in`, the wide land's nation and neutral keeps through
+    /// `wide_keep_open`: one `keep_bells`, no per-holder value); Q-PKM-3 — Depart stamina stays 74; and
+    /// world 3's preset keeps its own values (72-turn hold, no pacing bytes).
+    #[test]
+    fn world_4_preset_is_the_owner_answers_and_world_3_is_untouched() {
+        let w4 = S1_DEVNET_TERRITORY_FAST;
+        let w3 = S1_DEVNET_TERRITORY;
+        assert_eq!(w4.validate(), Ok(()));
+        assert_eq!(
+            (
+                w4.cq.pacing,
+                w4.base.min_lead,
+                w4.base.reveal_window,
+                w4.cq.keep_bells,
+                w4.cq.depart_stamina,
+                w4.cq.starter_host
+            ),
+            (PACING_FAST_V1, 1, 300, 36, 74, 500)
+        );
+        assert_eq!(
+            (
+                w3.cq.pacing,
+                w3.base.min_lead,
+                w3.cq.keep_bells,
+                w3.cq.depart_stamina,
+                w3.cq.starter_host
+            ),
+            (PACING_LEGACY, 2, 72, 0, 0)
+        );
+        assert!(w3.base.reveal_window >= 600);
+        let prm = w4.keep_params();
+        assert_eq!(prm.bells, 36);
+        use permutation_rules::frontier::geometry::ProvinceCoord;
+        use permutation_rules::frontier::keep::try_open_in;
+        for wedge in 0..6u8 {
+            for centre_free in [false, true] {
+                let k = try_open_in(
+                    ProvinceCoord { p: 3, q: -1 },
+                    wedge,
+                    1,
+                    30,
+                    &prm,
+                    100,
+                    centre_free,
+                )
+                .unwrap()
+                .unwrap();
+                assert_eq!(k.required, 36, "ring-map keep of nation {wedge}");
+            }
+        }
+        #[cfg(feature = "world-index-experimental")]
+        for holder in [0u8, 1, 2, 3, 4, 5, crate::world_index::rules::KEEP_NEUTRAL] {
+            let k = crate::world_index::rules::wide_keep_open(holder, 30, &prm, 100)
+                .unwrap()
+                .unwrap();
+            assert_eq!(k.required, 36, "wide keep of holder {holder}");
+        }
     }
 }

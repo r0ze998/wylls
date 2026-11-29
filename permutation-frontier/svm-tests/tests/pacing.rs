@@ -262,6 +262,84 @@ fn place_home_gives_the_starter_host_only_in_a_paced_world() {
     assert_eq!(u32_at(&hd, H::HOST_SEQ), 0);
 }
 
+/// (verify-pr279-b, owner Q-W4P-5 a, 2026-11-29) When Muster would refuse at the founding (here: the Province is
+/// not resident, resolved only through `b - 3`), the paced PlaceHome still lands and the starter host's 500 troops
+/// go to the Holding's Spearman reserve: no entry, no MUSTER record, `host_seq` stays 0. Once the Province is
+/// resident again ONE Muster of those 500 troops forms the same host (muster-pending, 500 Spearman, host_seq 1)
+/// and empties the reserve.
+#[test]
+fn place_home_puts_the_starter_host_into_the_reserve_when_muster_would_refuse() {
+    let mut c = Chain::test_beacon();
+    let w = running_v2(&mut c, 55, pacing_fast(S1_TEST));
+    w.open_genesis_rings(&mut c);
+    let ps = w.open_provinces(&mut c, 2, Some(0));
+    let b = B0 + 2;
+    c.set_time(w.bell_start(b) + 30);
+    assert_eq!(w.bell_at(c.now), Some(b));
+    let pa = w.a.province(ps[0].0 as i32, ps[0].1 as i32);
+    w.set_resolved_next(&mut c, &pa, b - 3);
+    let who = w.citizen(&mut c, "stale-first-home", 0);
+    let s = fclient::ix::Site {
+        p: ps[0].0,
+        q: ps[0].1,
+        site: 0,
+    };
+    let d = w.citizen_data(&c, &who);
+    let tx = fclient::ix::place_home(&w.a, &who.player(), s, who.faction, d[C::JOIN_SHARD]);
+    let landed = expect_lands(
+        c.send_client(&[tx], &[&who.wallet]),
+        "PlaceHome (paced, province not resident)",
+    );
+    assert!(
+        permutation_frontier_svm_tests::records::of_kind(&landed.logs, Kind::MUSTER).is_empty(),
+        "no MUSTER when Muster would refuse"
+    );
+    let pd = c.data(&pa);
+    assert!((0..P::ENTRIES_N).all(|i| frontier_abi::entry::read_entry(&pd, i).unwrap().state == 0));
+    let ha = w.a.holding(s.p as i32, s.q as i32, s.site);
+    let hd = c.data(&ha);
+    assert_eq!(
+        u32_at(&hd, H::reserve(0)),
+        500,
+        "the 500 troops wait in the Spearman reserve"
+    );
+    assert_eq!(u32_at(&hd, H::HOST_SEQ), 0);
+    let tile = hd[H::TILE];
+    // Still not resident: Muster refuses (the reason the reserve path ran).
+    let h = fclient::ix::HoldingRef {
+        p: s.p,
+        q: s.q,
+        site: s.site,
+    };
+    let mix = fclient::ix::muster(&w.a, &who.player(), h, 0, 500, tile);
+    assert_code(
+        c.fork()
+            .send_client(std::slice::from_ref(&mix), &[&who.wallet]),
+        E::NotResident,
+    );
+    // Resident again: one Muster forms the same host.
+    w.set_resolved_next(&mut c, &pa, b - 1);
+    expect_lands(
+        c.send_client(&[mix], &[&who.wallet]),
+        "Muster of the reserved starter host",
+    );
+    let pd = c.data(&pa);
+    let entries: Vec<_> = (0..P::ENTRIES_N)
+        .map(|i| frontier_abi::entry::read_entry(&pd, i).unwrap())
+        .filter(|e| e.state != 0)
+        .collect();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].state,
+        frontier_abi::layout::province::entry::STATE_MUSTER_PENDING
+    );
+    assert_eq!(entries[0].troops, 500 * 1000);
+    assert_eq!(entries[0].unit, 0);
+    let hd = c.data(&ha);
+    assert_eq!(u32_at(&hd, H::reserve(0)), 0);
+    assert_eq!(u32_at(&hd, H::HOST_SEQ), 1);
+}
+
 #[test]
 fn a_300_s_window_schedule_only_in_a_paced_world() {
     for (p, id, ok) in [(paced(), 53, true), (legacy(), 54, false)] {

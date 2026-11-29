@@ -100,8 +100,8 @@ pub fn add_pacing_metadata(v: &mut Value) {
         json!({"byte": "season.min_lead", "preset": base.base.min_lead, "local": f.base.min_lead, "why": "Q-PM2-3: a march may arrive 1 turn after it leaves"}),
         json!({"byte": "season.reveal_window", "preset": base.base.reveal_window, "local": f.base.reveal_window, "why": "Q-PT-4 b: 300 s"}),
         json!({"byte": "conquest.keep_bells", "preset": base.cq.keep_bells, "local": f.cq.keep_bells, "why": "Q-PT-4 e: every keep held 36 turns"}),
-        json!({"byte": "conquest.depart_stamina (84)", "preset": base.cq.depart_stamina, "local": f.cq.depart_stamina, "why": "Q-PT-4 d: a parameter at today's 74 (Q-PKM-3 open)"}),
-        json!({"byte": "conquest.starter_host (85)", "preset": base.cq.starter_host, "local": f.cq.starter_host, "why": "Q-PT-4 a: a starter host at the founding (size Q-W4P-1)"}),
+        json!({"byte": "conquest.depart_stamina (84)", "preset": base.cq.depart_stamina, "local": f.cq.depart_stamina, "why": "Q-PT-4 d: a parameter at today's 74 (Q-PKM-3: stays 74, r0ze 11-29)"}),
+        json!({"byte": "conquest.starter_host (85)", "preset": base.cq.starter_host, "local": f.cq.starter_host, "why": "Q-PT-4 a: a starter host at the founding (Q-W4P-1 a: 500 free Spearman)"}),
     ];
     if let Some(c) = v["changed"].as_array_mut() {
         c.extend(rows);
