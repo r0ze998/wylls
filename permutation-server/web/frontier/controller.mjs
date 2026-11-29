@@ -47,7 +47,7 @@ import { freeWideSites } from './flocalplay-wide.mjs';
 import { hostParts, hostId } from './faddr.mjs';
 import { decodePage } from './flog.mjs';
 import { nextPoll, BELLS_PER_DAY } from './herald.mjs';
-import { applySeasonRecord, contiguousRings, worldOf, ringSeeded } from './map/world.mjs';
+import { applySeasonRecord, contiguousRings, worldOf, ringSeeded, closedPlaceOf, closedRevOf } from './map/world.mjs';
 import { readOverviews, overviewRefused } from './map/overviews.mjs';
 import { kernel as loadKernel, UNITS } from './wasm.mjs';
 import { kernelRulesetFor } from './flocalplay-lane.mjs';
@@ -1101,6 +1101,7 @@ export function adoptPinnedWorld() {
   FS.overviewTaken?.clear?.();
   FS.worldRings?.clear?.();
   FS.worldRingTaken?.clear?.();
+  FS.missingProvinces?.clear?.();   // (fix-loop34: the herald's NotFounds are this world's)
   FS.overviewsBell = undefined;
   overviewSource = null; overviewWorld = null;
   // (2026-11-17, ⑦ the wide map: the province records read for another world are not this world's land — emptied in
@@ -1472,7 +1473,14 @@ async function checkRouteOpen(c, dest, route) {
   for (const x of crossed) {
     const pr = await herald.province(x.p, x.q, 'latest').catch(() => null);
     if (FS.compose !== c || c.dest !== dest || c.route !== route) return;
-    if (pr && !pr.ok && pr.code === 'NotFound') { c.route = null; c.routeError = 'RouteNotOpen'; invalidate('panel'); return; }
+    // (fix-loop34, loop-play34 BREAK-1: the herald's NotFound is remembered, and the route is planned again AROUND it —
+    //  every planner of the page reads the same closedPlaceOf — so the card offers the way through open land, and the
+    //  keep list stops calling the keep reachable when no such way exists; RouteNotOpen is said only if the new plan fails)
+    if (pr && !pr.ok && pr.code === 'NotFound') {
+      const key = `${x.p},${x.q}`;
+      if (!(FS.missingProvinces ??= new Set()).has(key)) { FS.missingProvinces.add(key); invalidate('panel', 'map'); return setDestination(dest); }
+      c.route = null; c.routeError = 'RouteNotOpen'; invalidate('panel'); return;
+    }
   }
 }
 /** The provinces a planned route crosses, as `{p, q}` integers (the planner's ProvinceCoord list). */
@@ -2376,7 +2384,7 @@ export function wantKeepReach() {
   const { home, origins } = reachOrigins(FS);
   if (!origins.length) return false;
   const args = { keeps: guideKeeps(cq.keeps), origins, home, faction: FS.citizen.faction, nowBell: FS.nowBell ?? 0, controlBell: cq.control.bell,
-    seeds: (FS.record?.rings ?? []).map(r => ({ ring: r.d, seed: r.seed })), blocked: palisadeHexes(FS) };
+    seeds: (FS.record?.rings ?? []).map(r => ({ ring: r.d, seed: r.seed })), blocked: palisadeHexes(FS), closed: closedPlaceOf(FS), closedRev: closedRevOf(FS) };
   const key = reachKey(args);
   if (cq.reach?.key === key) return false;
   if (!FS.kernel) {
@@ -2404,7 +2412,7 @@ export function wantHostReach(hostId) {
   if (!r) return false;
   const origins = [{ p: r.p, q: r.q, tile: r.tile, unit: r.unit, host: String(r.id), troops: r.troops }];
   const args = { keeps: guideKeeps(cq.keeps), origins, home: false, faction: FS.citizen.faction, nowBell: FS.nowBell ?? 0, controlBell: cq.control.bell,
-    seeds: (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked: palisadeHexes(FS) };
+    seeds: (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked: palisadeHexes(FS), closed: closedPlaceOf(FS), closedRev: closedRevOf(FS) };
   const key = `h:${r.id}|${reachKey(args)}`;
   if (cq.hostReach?.key === key) return false;
   if (!FS.kernel) {
@@ -3267,7 +3275,7 @@ async function setDestination(dest) {
   if (!k) { c.routeError = FS.kernelError ?? 'NoKernel'; c.routeUnread = true; invalidate('panel'); return; }
   try {
     const seeds = (FS.record?.rings ?? []).map(r => ({ ring: r.d, seed: r.seed }));
-    const r = planRoute(k, { from: { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, to: dest, unit: c.host.unit, seeds, blocked: palisadeHexes(FS) });
+    const r = planRoute(k, { from: { p: c.origin.p, q: c.origin.q, tile: c.host.tile }, to: dest, unit: c.host.unit, seeds, blocked: palisadeHexes(FS), closed: closedPlaceOf(FS) });
     if (!r.ok) { c.routeError = r.code; invalidate('panel'); return; }
     // (the route, the earliest turn and the arrival turn are worked out first and set together: a throw between them
     //  no longer leaves a route beside an arrival turn that was not made from it)
@@ -3356,7 +3364,10 @@ let devnetWaitRead = -Infinity;
 function marchNow(c) {
   const h = c.holding ? holdingByRef(FS.holdings, c.holding) : activeHolding(FS);
   const m = composerMarch(FS, composerArrival(FS));
-  const problems = checkMarch(m).filter(p => p !== 'NoDestination');
+  // (fix-loop34, the march's side of loop-play34 BREAK-2 — seen in its verify world: the first march was sent at once and
+  //  refused Custom(26) as the turn changed: the press is judged by the origin province's settling against the chain's
+  //  turn NOW (settleNow), as each look of the waiting send already was, so that moment arms the one waiting send instead)
+  const problems = settleNow(checkMarch(m).filter(p => p !== 'NoDestination'), FS.provinces.get(`${c.origin?.p},${c.origin?.q}`)?.province ?? null, nowBell());
   // (devnet-page-war-2: a devnet page's "world" is its verified devnet Season — the relay and the Season id it read)
   const world = localPlay ? localPlay.march?.instance ?? null : devnetPlay ? `devnet:${devnetPlay.relay}:${devnetPlay.seasonId}` : null;
   const intent = pendingIntentOf({ world, wallet: FS.wallet?.address ?? null, holding: h, host: c.host, origin: c.origin, m });
@@ -3561,18 +3572,48 @@ function armMusterWait() {
   if (!localPlay || musterDriver.armed) return;
   const n = musterNow();
   if (!n.open || !n.intent || !n.identity) return;
-  const press = musterPress({ problems: n.problems, nearEnd: musterNearEnd(), settleCodes: SETTLE_CODES });
+  // (fix-loop34, loop-play34 BREAK-2: the press is judged as the waiting send judges each look — the village's province
+  //  settling against the chain's turn NOW (settleNow), not the page's model, whose turn may still be the previous one.
+  //  Right after joining the model saw no problem, the muster was sent at once and refused NotResident (Custom(26)); now
+  //  that moment arms the one waiting send PLAY-LOCAL §3 describes)
+  const province = n.holding ? FS.provinces.get(`${n.holding.p},${n.holding.q}`)?.province ?? null : null;
+  const press = musterPress({ problems: settleNow(n.problems, province, nowBell()), nearEnd: musterNearEnd(), settleCodes: SETTLE_CODES });
   // ready now, and not at the turn's very end: this press is an ordinary press (for the card's own village)
   // (fix-loop29, loop-play29 BREAK-1: this send names the muster too — its refusal says the muster, and "Try again" sends
   //  this muster, never the earlier act FS.lastAct still held: seen live, a refused immediate muster said 「訓練はまだされて
   //  いません」 and its retry trained 100 Spearmen)
-  if (press === 'send') { FS.lastAct = musterLastAct(n.draft); return musterOrder(n.draft.unit, n.draft.troops, n.draft.tile, n.holding); }
+  // (fix-loop34, loop-play34 BREAK-2 and its verify world: the page's clock can trail the runner's by a moment under
+  //  load, so a press the page judged ready was still refused by the runner's preflight with NotResident (26) — before
+  //  it ran: nothing was sent. That answer means only "the province is finishing its turn": the ONE waiting send of the
+  //  same muster is armed in its place, as for a press the page had judged waiting (PLAY-LOCAL §3 step 5). Any other
+  //  answer is shown as it was.)
+  if (press === 'send') return settleRefusalWaits(() => { FS.lastAct = musterLastAct(n.draft); return musterOrder(n.draft.unit, n.draft.troops, n.draft.tile, n.holding); });
   if (press !== 'wait' || musterHeld()) return;
+  armMusterPending(n);
+}
+/**
+ * (fix-loop34) A local order refused by the runner before it ran because the province had not settled the chain's previous
+ * turn: NotResident, the program's code 26, with nothing sent (flocalplay-act.mjs LOCAL_ACT_REJECTED). Only this answer
+ * turns into the waiting send; a sent order (outcome unknown) never does.
+ */
+export const settleRefused = a => !!a && a.ok === false && a.sent !== true && a.code === 'LocalActRejected' && Number(a.programCode) === 26;
+/** Run the muster press `send`; on the runner's settle refusal (settleRefused) arm the card's waiting send instead. */
+function settleRefusalWaits(send) {
+  const before = FS.notice;
+  return Promise.resolve(send()).then(r => {
+    const a = r === undefined ? (FS.notice !== before ? FS.notice : null) : r;
+    if (settleRefused(a)) armMusterPending(musterNow(), { refused: true });
+    return r;
+  });
+}
+/** Arm the muster card's ONE waiting send for `n` (musterNow()); `refused`: after the runner's settle refusal of a press. */
+function armMusterPending(n, { refused = false } = {}) {
+  if (!n?.open || !n.intent || !n.identity || musterDriver.armed || musterHeld()) return;
   const p = armPending({ intent: n.intent, nowBell: nowBell() });
   const card = Object.freeze({ intent: n.intent, identity: n.identity, holding: Object.freeze({ p: n.holding.p, q: n.holding.q, site: n.holding.site, gen: n.holding.gen ?? null, tile: n.holding.tile }), draft: Object.freeze({ ...n.draft }) });
   if (!p || !musterDriver.arm(card, p)) return;
   FS.musterWait = { untilBell: p.untilBell };
-  setNotice({ busy: false, waiting: true, text: L`編成の送信待ちです。州のターンの決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(p.untilBell)} まで。取り消せます）。` });
+  setNotice({ busy: false, waiting: true, text: refused ? L`送るあいだにターンが変わり、州の前のターンの決着がまだでした（編成は送られていません）。決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(p.untilBell)} まで。取り消せます）。` : L`編成の送信待ちです。州のターンの決着がつき次第、この編成を1回だけ送ります（ターン ${fmtNum(p.untilBell)} まで。取り消せます）。` });
 }
 /** (tests) The muster's waiting send: armed or not. */
 export const musterWaitArmed = () => !!musterDriver.armed;
@@ -5149,7 +5190,7 @@ export const ACTIONS = {
       tip: String(tips[0].lamports), quick: quickDestinations({ p: r.p, q: r.q, tile: r.tile }), dest: null, route: null, arriveBell: arrivalWindow(FS.season, nowBell()).min };
     // (fix-loop33, loop-play33 BREAK-6: nearest first by the road, the unreachable last; it was the provinces' own order)
     { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
-      c.quick = nearestFirst(from, c.quick, FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked }) : null); }
+      c.quick = nearestFirst(from, c.quick, FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null); }
     // from the map (the inspector) the march is composed on the map; from the Hosts tab, on the Marches tab
     if (d.stay !== 'map') FS.tab = 'marches';
     invalidate('panel', 'tabs', 'map');

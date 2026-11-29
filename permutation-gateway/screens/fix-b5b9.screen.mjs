@@ -162,7 +162,7 @@ for (const lang of ['en', 'ja']) test(`B7 (${lang}): the nation tab offers the v
     assert.equal(await defend.getAttribute('data-keep-defend'), '4,-2');
     const text = (await defend.innerText()).replace(/\s+/g, ' ');
     assert.match(text, lang === 'en' ? /Province 4,-2 · Held by your nation · 0 defenders/ : /州 4,-2 · あなたの国が保持 · 守備兵 0/);
-    assert.match(text, lang === 'en' ? /Defend · staying on the tile stops their hold/ : /守りに向かう · マスに残れば占拠を止めます/);
+    assert.match(text, lang === 'en' ? /Defend staying on the tile stops their hold/ : /守りに向かう マスに残れば占拠を止めます/);
     assert.equal(await page.locator('#conquest-defend-title').innerText(), lang === 'en' ? 'Keeps of your nation that another nation is taking' : '他国が占拠を進めている、あなたの国の砦');
     // the list is named for a screen reader, and the way there is a real, visible key
     assert.equal(await page.getByRole('list', { name: await page.locator('#conquest-defend-title').innerText() }).count(), 1);
