@@ -2,7 +2,11 @@
 //! `declarative-effects`) must agree with this prototype's interpreter on
 //! every op the slice shares (Require/Set/Add/Pay=Lock/Refund=Release), and
 //! decode the WXM1 body byte for byte. Plan:
-//! docs/design/extensions/item11b-plan.md.
+//! docs/design/extensions/item11b-plan.md. Slice 2: `run_entry` is now a
+//! wrapper of the kernel, so it is also compared with the prototype's old
+//! interpreter (`tests/oracle`), which is independent of the kernel.
+
+mod oracle;
 
 use permutation_rules::frontier::effects as k;
 use permutation_rules::frontier::holding::{Holding, Resource};
@@ -65,6 +69,9 @@ fn kernel_and_prototype_agree_on_every_short_history() {
             let (entry, args) = menu[((n >> (2 * step)) & 3) as usize];
             let t = T0 + (step as i64 + 1) * 2 * BELL_SECS;
             let p = run_entry(&m, entry, args, t, &pi, &ph);
+            // slice 2: run_entry wraps the kernel; the old interpreter is the
+            // independent side (tests/oracle).
+            assert_eq!(p, oracle::run_entry_v1(&m, entry, args, t, &pi, &ph));
             let q = k::run(&body, entry, args, t, &ki, &kh);
             match (p, q) {
                 (Ok(p), Ok(q)) => {

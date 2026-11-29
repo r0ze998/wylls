@@ -1,19 +1,22 @@
-//! The interpreter: one entry of one manifest over one user's instance and
-//! that user's own Holding. A pure function of its inputs (no clock but the
-//! `now_ts` given, no randomness, no other account), so a verifier that
-//! runs it again gets the same bytes.
+//! One entry of one manifest over one user's instance and that user's own
+//! Holding. A pure function of its inputs (no clock but the `now_ts` given,
+//! no randomness, no other account), so a verifier that runs it again gets
+//! the same bytes.
 //!
-//! Core resources move only through the rules kernel's `Holding::pay` and
-//! `Holding::credit`; the interpreter never writes a store.
+//! ⑪(b) slice 2: the interpreter is the rules kernel's
+//! `permutation_rules::frontier::effects::run`; [`run_entry`] only maps this
+//! prototype's manifest onto it (one interpreter, two consumers). Core
+//! resources move only through `Holding::pay` and `Holding::credit`, inside
+//! the kernel; nothing here writes a store but the core-defined exit.
 
 use alloc::vec::Vec;
 
+use permutation_rules::frontier::effects as k;
 use permutation_rules::frontier::holding::{Holding, HoldingError, Resource, RESOURCES};
-use permutation_rules::frontier::travel::BELL_SECS;
 use permutation_rules::hash::{sha256, Digest32};
 
 use crate::error::ExtError;
-use crate::manifest::{Manifest, ManifestId, Op, Operand};
+use crate::manifest::{Cmp, Entry, Manifest, ManifestId, Op, Operand};
 
 pub type Key = [u8; 32];
 const STATE_DOMAIN: &[u8] = b"WYLLS-EXT-STATE\0";
@@ -85,26 +88,116 @@ fn holding_err(e: HoldingError) -> ExtError {
     }
 }
 
-fn eval(o: &Operand, args: &[i64], inst: &Instance, now_ts: i64) -> i64 {
-    // Every reference was checked at publication (`Manifest::validate`) and
-    // the argument count at the call; the fallbacks are unreachable.
-    match *o {
-        Operand::Const(v) => v,
-        Operand::Arg(i) => args.get(i as usize).copied().unwrap_or(0),
-        Operand::Field(i) => inst.fields.get(i as usize).copied().unwrap_or(0),
-        Operand::NowBell => now_ts.div_euclid(BELL_SECS),
-        Operand::Escrow(r) => inst.escrow.get(r as usize).copied().unwrap_or(0),
+/// The kernel's run-time refusals in this prototype's words. The kernel's
+/// `StateShape` (a state whose field count is not the body's) is what this
+/// prototype always called `FieldBounds` (D-verify-pr317-6). The decode /
+/// publication errors cannot come out of `effects::run`.
+fn kernel_err(e: k::EffectError) -> ExtError {
+    use k::EffectError as E;
+    match e {
+        E::NoEntry => ExtError::NoEntry,
+        E::ArgCount => ExtError::ArgCount,
+        E::ArgBounds => ExtError::ArgBounds,
+        E::StateShape | E::FieldBounds => ExtError::FieldBounds,
+        E::RequireFailed => ExtError::RequireFailed,
+        E::NegativeAmount => ExtError::NegativeAmount,
+        E::PayCap => ExtError::PayCap,
+        E::Insufficient => ExtError::Insufficient,
+        E::EscrowInsufficient => ExtError::EscrowInsufficient,
+        E::TimeReversed => ExtError::TimeReversed,
+        E::Overflow => ExtError::Overflow,
+        E::NotInSlice => ExtError::NotInSlice,
+        E::UnknownOp => ExtError::UnknownOp,
+        E::TooLarge => ExtError::TooLarge,
+        E::BadReference => ExtError::BadReference,
+        E::BadBounds => ExtError::BadBounds,
+        E::TooManyOps => ExtError::TooManyOps,
+        E::DuplicateEntry => ExtError::DuplicateEntry,
+        E::Malformed => ExtError::Malformed,
     }
 }
 
-fn one(r: u8, amount: i64) -> [i64; RESOURCES] {
-    let mut c = [0i64; RESOURCES];
-    c[r as usize] = amount;
-    c
+fn k_operand(o: &Operand) -> k::Operand {
+    match *o {
+        Operand::Const(v) => k::Operand::Const(v),
+        Operand::Arg(i) => k::Operand::Arg(i),
+        Operand::Field(i) => k::Operand::Field(i),
+        Operand::NowBell => k::Operand::NowBell,
+        Operand::Escrow(r) => k::Operand::Escrow(r),
+    }
+}
+
+fn k_cmp(c: Cmp) -> k::Cmp {
+    match c {
+        Cmp::Eq => k::Cmp::Eq,
+        Cmp::Ne => k::Cmp::Ne,
+        Cmp::Lt => k::Cmp::Lt,
+        Cmp::Le => k::Cmp::Le,
+        Cmp::Gt => k::Cmp::Gt,
+        Cmp::Ge => k::Cmp::Ge,
+    }
+}
+
+/// One entry of `m` as the rules kernel's body (the same op codes: Pay =
+/// Lock 0x04, Refund = Release 0x05), with its `Emit` codes taken out in
+/// order. `Emit` writes nothing and refuses nothing, so a run of the entry
+/// without them is the run with them, and the codes are the call's events
+/// when it succeeds. `Burn` is not in the kernel (owner Q-11B-2 = A, no
+/// port): an entry that names it is refused before anything runs.
+fn kernel_entry(m: &Manifest, entry: &Entry) -> Result<(k::Body, Vec<u8>), ExtError> {
+    let mut ops = Vec::with_capacity(entry.ops.len());
+    let mut events = Vec::new();
+    for op in &entry.ops {
+        ops.push(match op {
+            Op::Require(c, a, b) => k::Op::Require(k_cmp(*c), k_operand(a), k_operand(b)),
+            Op::Set(f, x) => k::Op::Set(*f, k_operand(x)),
+            Op::Add(f, x) => k::Op::Add(*f, k_operand(x)),
+            Op::Pay(r, x) => k::Op::Lock(*r, k_operand(x)),
+            Op::Refund(r, x) => k::Op::Release(*r, k_operand(x)),
+            Op::Emit(c) => {
+                events.push(*c);
+                continue;
+            }
+            Op::Burn(..) => return Err(ExtError::NotInSlice),
+        });
+    }
+    let body = k::Body {
+        fields: m
+            .fields
+            .iter()
+            .map(|f| k::Field {
+                min: f.min,
+                max: f.max,
+                init: f.init,
+            })
+            .collect(),
+        max_instances: m.max_instances,
+        pay_cap: m.pay_cap,
+        entries: alloc::vec![k::Entry {
+            id: entry.id,
+            args: entry
+                .args
+                .iter()
+                .map(|a| k::ArgSpec {
+                    min: a.min,
+                    max: a.max,
+                })
+                .collect(),
+            ops,
+        }],
+    };
+    Ok((body, events))
 }
 
 /// Runs `entry` with `args`. All or nothing: on any refusal the caller's
-/// copies are left as they were (the run works on clones).
+/// copies are left as they were.
+///
+/// ⑪(b) slice 2: this is a wrapper. The ONE interpreter is the rules
+/// kernel's `frontier::effects::run` (plan §6.2); this function adds only
+/// what the prototype has around it: a closed instance is refused, `Emit`
+/// codes become the call's events, and `Burn` is refused (`NotInSlice`).
+/// The kernel's own step-chain head is not used here: the prototype chains
+/// its receipts instead (`last_receipt`, set by the host).
 pub fn run_entry(
     m: &Manifest,
     entry: u8,
@@ -117,92 +210,27 @@ pub fn run_entry(
         return Err(ExtError::InstanceClosed);
     }
     let e = m.entry(entry).ok_or(ExtError::NoEntry)?;
-    if args.len() != e.args.len() {
-        return Err(ExtError::ArgCount);
-    }
-    if args
-        .iter()
-        .zip(&e.args)
-        .any(|(v, s)| *v < s.min || *v > s.max)
-    {
-        return Err(ExtError::ArgBounds);
-    }
-    if inst.fields.len() != m.fields.len() {
-        return Err(ExtError::FieldBounds);
-    }
-    let before = holding.stock_at(now_ts);
+    let (body, events) = kernel_entry(m, e)?;
+    let kinst = k::Instance {
+        seq: inst.seq,
+        fields: inst.fields.clone(),
+        escrow: inst.escrow,
+        head: k::NO_STEP,
+    };
+    let o = k::run(&body, entry, args, now_ts, &kinst, holding).map_err(kernel_err)?;
     let mut st = inst.clone();
-    let mut h = holding.clone();
-    let mut burned = [0i64; RESOURCES];
-    let mut spent = [0i64; RESOURCES];
-    let mut events = Vec::new();
-    for op in &e.ops {
-        match op {
-            Op::Require(c, a, b) => {
-                if !c.holds(eval(a, args, &st, now_ts), eval(b, args, &st, now_ts)) {
-                    return Err(ExtError::RequireFailed);
-                }
-            }
-            Op::Set(f, x) | Op::Add(f, x) => {
-                let i = *f as usize;
-                let v = eval(x, args, &st, now_ts);
-                let nv = match op {
-                    Op::Set(..) => v,
-                    _ => st.fields[i].checked_add(v).ok_or(ExtError::Overflow)?,
-                };
-                let spec = m.fields[i];
-                if nv < spec.min || nv > spec.max {
-                    return Err(ExtError::FieldBounds);
-                }
-                st.fields[i] = nv;
-            }
-            Op::Pay(r, x) | Op::Burn(r, x) => {
-                let ri = *r as usize;
-                let amt = eval(x, args, &st, now_ts);
-                if amt < 0 {
-                    return Err(ExtError::NegativeAmount);
-                }
-                spent[ri] = spent[ri].checked_add(amt).ok_or(ExtError::Overflow)?;
-                if spent[ri] > m.pay_cap[ri] {
-                    return Err(ExtError::PayCap);
-                }
-                h.pay(now_ts, &one(*r, amt)).map_err(holding_err)?;
-                if matches!(op, Op::Pay(..)) {
-                    st.escrow[ri] = st.escrow[ri].checked_add(amt).ok_or(ExtError::Overflow)?;
-                } else {
-                    burned[ri] += amt;
-                }
-            }
-            Op::Refund(r, x) => {
-                let ri = *r as usize;
-                let amt = eval(x, args, &st, now_ts);
-                if amt < 0 {
-                    return Err(ExtError::NegativeAmount);
-                }
-                if st.escrow[ri] < amt {
-                    return Err(ExtError::EscrowInsufficient);
-                }
-                st.escrow[ri] -= amt;
-                h.credit(now_ts, Resource::ALL[ri], amt)
-                    .map_err(holding_err)?;
-            }
-            Op::Emit(c) => events.push(*c),
-        }
-    }
-    // A run with no core effect still settles the Holding to `now_ts`
-    // (the same view `stock_at` gives), so the delta below is the effect's.
-    h.settle(now_ts).map_err(holding_err)?;
-    let after = h.stock_at(now_ts);
-    let holding_delta = core::array::from_fn(|r| after[r] - before[r]);
-    let escrow_delta = core::array::from_fn(|r| st.escrow[r] - inst.escrow[r]);
-    st.seq = inst.seq.checked_add(1).ok_or(ExtError::Overflow)?;
+    st.seq = o.instance.seq;
+    st.fields = o.instance.fields;
+    st.escrow = o.instance.escrow;
     Ok(Outcome {
         instance: st,
-        holding: h,
-        holding_delta,
-        escrow_delta,
-        burned,
-        spent,
+        holding: o.holding,
+        holding_delta: o.holding_delta,
+        escrow_delta: o.escrow_delta,
+        burned: [0; RESOURCES],
+        // Lock (Pay) is the only op left that takes from the Holding by the
+        // call's own choice.
+        spent: o.locked,
         events,
     })
 }

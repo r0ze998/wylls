@@ -47,7 +47,9 @@ pub const MAX_OPS: usize = 32;
 const BODY_DOMAIN: &[u8] = b"WYLLS-EFFECTS-BODY\0";
 const STATE_DOMAIN: &[u8] = b"WYLLS-EFFECTS-STATE\0";
 const STEP_DOMAIN: &[u8] = b"WYLLS-EFFECTS-STEP\0";
-/// The `prev` of an instance's first step.
+const INSTANCE_DOMAIN: &[u8] = b"WYLLS-EFFECTS-INSTANCE\0";
+/// The `prev` of an instance's first step, and the `head` of a fresh
+/// instance.
 pub const NO_STEP: Digest32 = [0; 32];
 
 pub const OP_REQUIRE: u8 = 0x01;
@@ -439,11 +441,19 @@ impl Reader<'_> {
 }
 
 /// One user's state under one body.
+///
+/// `head` is the step chain's head (owner Q-FTG13-1 = A, slice 2): the
+/// [`Step::hash`] of the last step that wrote this instance, [`NO_STEP`]
+/// for a fresh one. [`run`] sets it, so the final state names the whole
+/// chain and a record whose step times were all re-chained after an edit
+/// no longer matches it ([`replay`]'s final-state check). On chain this is
+/// 32 more bytes in every instance account (plan §6.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instance {
     pub seq: u64,
     pub fields: Vec<i64>,
     pub escrow: [Milli; RESOURCES],
+    pub head: Digest32,
 }
 
 impl Instance {
@@ -452,10 +462,11 @@ impl Instance {
             seq: 0,
             fields: b.fields.iter().map(|f| f.init).collect(),
             escrow: [0; RESOURCES],
+            head: NO_STEP,
         }
     }
 
-    pub fn state_hash(&self, id: &BodyId) -> Digest32 {
+    fn content(&self) -> Vec<u8> {
         let mut b = Vec::with_capacity(9 + 8 * (self.fields.len() + RESOURCES));
         b.extend_from_slice(&self.seq.to_le_bytes());
         b.push(self.fields.len() as u8);
@@ -465,7 +476,20 @@ impl Instance {
         for e in &self.escrow {
             b.extend_from_slice(&e.to_le_bytes());
         }
-        sha256(&[STATE_DOMAIN, id, &b])
+        b
+    }
+
+    /// Every part but `head`: what a [`Step`] names as its `post_state`
+    /// (the step names its predecessor itself, in `prev`, and the head
+    /// after it is the step's own hash, so the step cannot also hold it).
+    /// Byte for byte slice 1's `state_hash`.
+    pub fn content_hash(&self, id: &BodyId) -> Digest32 {
+        sha256(&[STATE_DOMAIN, id, &self.content()])
+    }
+
+    /// The whole state, `head` included: the hash of the instance account.
+    pub fn state_hash(&self, id: &BodyId) -> Digest32 {
+        sha256(&[INSTANCE_DOMAIN, id, &self.content(), &self.head])
     }
 }
 
@@ -476,6 +500,9 @@ pub struct Outcome {
     /// Settled stock after minus settled stock before, at `now_ts`.
     pub holding_delta: [Milli; RESOURCES],
     pub escrow_delta: [Milli; RESOURCES],
+    /// What this call's `Lock`s took per resource (the amount `pay_cap`
+    /// caps; a `Release` in the same call does not reduce it).
+    pub locked: [Milli; RESOURCES],
 }
 
 fn holding_err(e: HoldingError) -> EffectError {
@@ -498,7 +525,9 @@ fn eval(o: &Operand, args: &[i64], st: &Instance, now_ts: i64) -> i64 {
 }
 
 /// Runs one entry. All or nothing: on a refusal nothing is returned to
-/// write (the run works on copies).
+/// write (the run works on copies). On success the new instance's `head`
+/// is the hash of this call's [`Step`] (`prev` = the old `head`, `seq` =
+/// the old `seq`, the id = `body.id()`).
 pub fn run(
     body: &Body,
     entry: u8,
@@ -580,12 +609,17 @@ pub fn run(
     h.settle(now_ts).map_err(holding_err)?;
     let after = h.stock_at(now_ts);
     st.seq = inst.seq.checked_add(1).ok_or(EffectError::Overflow)?;
-    Ok(Outcome {
+    let mut o = Outcome {
         holding_delta: core::array::from_fn(|r| after[r] - before[r]),
         escrow_delta: core::array::from_fn(|r| st.escrow[r] - inst.escrow[r]),
         instance: st,
         holding: h,
-    })
+        locked,
+    };
+    // `post_state` leaves `head` out, so the step can be hashed before the
+    // head it becomes is written.
+    o.instance.head = Step::of(inst.head, entry, args, now_ts, inst.seq, &o, &body.id()).hash();
+    Ok(o)
 }
 
 /// One archived call and what the core said it did. `prev` is the hash of
@@ -622,7 +656,7 @@ impl Step {
             seq,
             holding_delta: o.holding_delta,
             escrow_delta: o.escrow_delta,
-            post_state: o.instance.state_hash(id),
+            post_state: o.instance.content_hash(id),
         }
     }
 
@@ -645,7 +679,8 @@ impl Step {
     }
 }
 
-/// The `prev` of the step after `steps`.
+/// The `prev` of the step after `steps` (a history from a fresh instance):
+/// the `head` its instance has after them.
 pub fn head(steps: &[Step]) -> Digest32 {
     steps.last().map_or(NO_STEP, Step::hash)
 }
@@ -678,7 +713,11 @@ pub enum Missing {
 
 /// The verifier's side: run every archived step again from the archived
 /// start and compare. A body whose bytes are absent, or that names an op
-/// outside the slice, is UNVERIFIABLE; a different result is FAIL.
+/// outside the slice, is UNVERIFIABLE; a different result is FAIL. The
+/// first step's `prev` must be the start's `head`, and the final state's
+/// `head` must be the last step's hash (Q-FTG13-1 = A): a history edited
+/// and re-chained from the edit on replays step by step, but no longer
+/// ends in the recorded final state.
 pub fn replay(
     body_bytes: Option<&[u8]>,
     expected_id: &BodyId,
@@ -702,7 +741,6 @@ pub fn replay(
         Err(_) => return Verdict::Fail(0, FailCode::RulesRefuse),
     };
     let (mut inst, mut holding) = (start.0.clone(), start.1.clone());
-    let mut prev = NO_STEP;
     for (i, s) in steps.iter().enumerate() {
         if s.seq != inst.seq {
             return Verdict::Fail(i, FailCode::SeqReplay);
@@ -711,16 +749,29 @@ pub fn replay(
             Ok(o) => o,
             Err(_) => return Verdict::Fail(i, FailCode::RulesRefuse),
         };
-        if Step::of(prev, s.entry, &s.args, s.now_ts, s.seq, &o, expected_id) != *s {
+        if Step::of(
+            inst.head,
+            s.entry,
+            &s.args,
+            s.now_ts,
+            s.seq,
+            &o,
+            expected_id,
+        ) != *s
+        {
             return Verdict::Fail(i, FailCode::StepMismatch);
         }
-        prev = s.hash();
+        // `run` set the head to this very step's hash (the id is the body's:
+        // checked above, and `decode` takes canonical bytes only).
+        debug_assert_eq!(o.instance.head, s.hash());
         inst = o.instance;
         holding = o.holding;
     }
     let Some((fi, fh)) = finals else {
         return Verdict::Unverifiable(Missing::NoFinalState);
     };
+    // `inst` carries the replayed chain's head: the final-state check is
+    // also the step-chain check.
     if *fi != inst || *fh != holding {
         return Verdict::Fail(steps.len(), FailCode::FinalStateMismatch);
     }
@@ -891,6 +942,110 @@ mod tests {
         assert_eq!(
             replay(Some(&bytes), &id, (&i0, &h0), &steps, None),
             Verdict::Unverifiable(Missing::NoFinalState)
+        );
+    }
+
+    /// Q-FTG13-1 = A (slice 2): `run` writes the step chain's head into the
+    /// instance, `state_hash` covers it, and `replay` FAILs a history whose
+    /// times were edited and every step re-chained after the edit, which
+    /// replays step by step and ends in the same fields, escrow and Holding.
+    #[test]
+    fn the_step_chain_head_is_part_of_the_final_state() {
+        let body = timed_lock();
+        let bytes = body.encode();
+        let id = id_of(&bytes);
+        let h0 = holding_with_wood(30_000);
+        let i0 = Instance::fresh(&body);
+        assert_eq!(i0.head, NO_STEP);
+
+        // The honest history: lock, then release 6 bells later.
+        let history = |t1: i64, t2: i64| {
+            let a1 = [10_000, 6];
+            let o1 = run(&body, 0, &a1, t1, &i0, &h0).unwrap();
+            let s1 = Step::of(i0.head, 0, &a1, t1, 0, &o1, &id);
+            assert_eq!(o1.instance.head, s1.hash(), "run sets the head");
+            let o2 = run(&body, 1, &[], t2, &o1.instance, &o1.holding).unwrap();
+            let s2 = Step::of(o1.instance.head, 1, &[], t2, 1, &o2, &id);
+            assert_eq!(o2.instance.head, s2.hash());
+            let steps = vec![s1, s2];
+            assert_eq!(o2.instance.head, head(&steps));
+            (steps, o2)
+        };
+        let t1 = T0 + 60;
+        let t2 = t1 + 6 * BELL_SECS;
+        let (steps, o2) = history(t1, t2);
+        let finals = Some((&o2.instance, &o2.holding));
+        assert_eq!(
+            replay(Some(&bytes), &id, (&i0, &h0), &steps, finals),
+            Verdict::Pass
+        );
+
+        // `state_hash` covers the head; a step's `post_state` does not.
+        let mut other = o2.instance.clone();
+        other.head[0] ^= 1;
+        assert_ne!(other.state_hash(&id), o2.instance.state_hash(&id));
+        assert_eq!(other.content_hash(&id), o2.instance.content_hash(&id));
+        assert_eq!(steps[1].post_state, o2.instance.content_hash(&id));
+
+        // The first step's time moved by one second (same bell) and the
+        // chain rebuilt from there: every step replays, the fields, escrow
+        // and Holding at the end are the recorded ones, only the head is not.
+        let (edited, e2) = history(t1 + 1, t2);
+        assert_ne!(edited, steps);
+        assert_eq!(
+            (
+                &e2.instance.fields,
+                e2.instance.escrow,
+                e2.instance.seq,
+                &e2.holding
+            ),
+            (
+                &o2.instance.fields,
+                o2.instance.escrow,
+                o2.instance.seq,
+                &o2.holding
+            )
+        );
+        assert_ne!(e2.instance.head, o2.instance.head);
+        assert_eq!(
+            replay(Some(&bytes), &id, (&i0, &h0), &edited, finals),
+            Verdict::Fail(2, FailCode::FinalStateMismatch)
+        );
+        // (Against its own final state it is a consistent history.)
+        assert_eq!(
+            replay(
+                Some(&bytes),
+                &id,
+                (&i0, &h0),
+                &edited,
+                Some((&e2.instance, &e2.holding))
+            ),
+            Verdict::Pass
+        );
+        // A final state whose head is not the last step's: FAIL.
+        let mut fi = o2.instance.clone();
+        fi.head = steps[0].hash();
+        assert_eq!(
+            replay(
+                Some(&bytes),
+                &id,
+                (&i0, &h0),
+                &steps,
+                Some((&fi, &o2.holding))
+            ),
+            Verdict::Fail(2, FailCode::FinalStateMismatch)
+        );
+        // The first step must name the start's head.
+        let mut s0 = i0.clone();
+        s0.head = [1; 32];
+        assert_eq!(
+            replay(Some(&bytes), &id, (&s0, &h0), &steps, finals),
+            Verdict::Fail(0, FailCode::StepMismatch)
+        );
+        // No steps: the start is the final state, head and all.
+        assert_eq!(
+            replay(Some(&bytes), &id, (&i0, &h0), &[], Some((&s0, &h0))),
+            Verdict::Fail(0, FailCode::FinalStateMismatch)
         );
     }
 
