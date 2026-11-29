@@ -120,7 +120,8 @@ test('wiring: readMarches adds the rows, Hosts and the strip read them (source p
   const c = readFileSync(new URL('../../permutation-server/web/frontier/controller.mjs', import.meta.url), 'utf8');
   assert.match(c, /marches\.push\(\.\.\.localExpedition\.expeditionRows\(FS\)\)/);
   // (BREAK-4: a planned route through a province the herald has no record of — no Province on the chain — is refused unsealed)
-  assert.ok(c.includes("if (pr && !pr.ok && pr.code === 'NotFound') { c.route = null; c.routeError = 'RouteNotOpen'; invalidate('panel'); return; }"));
+  //  (fix-loop34: the NotFound is remembered and the route planned again around it; RouteNotOpen only when it was already known)
+  assert.ok(c.includes("if (!(FS.missingProvinces ??= new Set()).has(key)) { FS.missingProvinces.add(key); invalidate('panel', 'map'); return setDestination(dest); }\n      c.route = null; c.routeError = 'RouteNotOpen'; invalidate('panel'); return;"));
   assert.ok(c.includes('    c.route = r.route; c.earliest = earliest; c.arriveBell = arrive;\n    checkRouteOpen(c, dest, r.route);'));
   const t = readFileSync(new URL('../../permutation-server/web/frontier/fi18n.mjs', import.meta.url), 'utf8');
   assert.match(t, /RouteNotOpen: \(\) => L`/);

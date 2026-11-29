@@ -15,6 +15,8 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { placeNotices, phoneMarch } from './phonelayout.mjs';
+import { redrawLoop } from './redraw.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -39,6 +41,7 @@ export const TEXT = {
     rival: (n, k, need, left) => `Rival ${n}: ${k}/${need}${left !== null ? ` — wins in ${left} turns if nothing changes` : ''}`,
     others: 'Other nations',
     wave: (t, troops) => `Next AI attack wave in ${t} turns (about ${troops} troops a host)`,
+    late: every => `The AI waves now come every ${every} turns and grow faster each time.`,
     fold: 'Fold', unfold: 'Show',
     won: 'Victory', lost: 'Defeat',
     wonText: (need, hold) => `Your nation held ${need} rival flag castles for ${hold} turns each.`,
@@ -66,6 +69,7 @@ export const TEXT = {
     rival: (n, k, need, left) => `ライバル ${n}：${k}/${need}${left !== null ? `（このままだと${left}ターン後に勝利）` : ''}`,
     others: 'ほかの国',
     wave: (t, troops) => `次の AI の攻撃の波まで ${t} ターン（1軍勢 約${troops}兵）`,
+    late: every => `AI の波は ${every} ターンごとになり、毎回より大きくなります。`,
     fold: 'たたむ', unfold: 'ひらく',
     won: '勝利', lost: '敗北',
     wonText: (need, hold) => `あなたの国が、ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り切りました。`,
@@ -97,11 +101,11 @@ export function cardModel(g) {
     .map(x => ({ nation: x.nation, captured: x.captured, left: x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, leader: x.nation === g.leader }))
     .sort((a, b) => (a.left ?? 1e9) - (b.left ?? 1e9) || b.captured - a.captured) : [];
   return { posted, need: g.need, hold: g.rules.holdBells, captured: me?.captured ?? 0, capturedLong: me?.capturedLong ?? 0, left: me?.reachAt !== null && me?.reachAt !== undefined ? Math.max(0, me.reachAt - g.turn) : null,
-    castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted };
+    castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted };
 }
 
 const CSS = `
-#demo-goal{position:fixed;left:12px;top:112px;z-index:40;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#demo-goal{position:fixed;left:12px;top:112px;z-index:21;width:310px;max-height:calc(100vh - 260px);overflow:auto;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 #demo-goal header{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(201,162,74,.4);font-weight:700}
 #demo-goal header .dg-pill{margin-left:auto;font-weight:600;color:#ffd24d}
 #demo-goal header button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
@@ -121,6 +125,13 @@ const CSS = `
 #demo-goal li button{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 7px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;flex:none}
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
+#demo-goal.dg-auto-fold .dg-body,#demo-goal.dg-off{display:none}
+#demo-goal.composing .dg-me,#demo-goal.composing .dg-rule,#demo-goal.composing .dg-rival,#demo-goal.composing .dg-muted{display:none}
+#demo-goal li button{min-height:30px;touch-action:manipulation}
+#demo-goal.composing{z-index:37}
+#demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
+#demo-goal.dg-forced{z-index:37}
+#demo-goal.dg-tight .dg-me,#demo-goal.dg-tight .dg-rule,#demo-goal.dg-tight .dg-rival,#demo-goal.dg-tight .dg-muted{display:none}
 .demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-castle span{margin-top:1px;padding:1px 4px;border-radius:4px;background:rgba(18,38,34,.88);color:#ffd24d;white-space:nowrap}
@@ -132,6 +143,7 @@ const CSS = `
 #demo-result .dr-acts{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
+body[data-doc="wide"] #demo-goal{visibility:hidden}
 @media (max-width:700px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
 `;
 
@@ -150,11 +162,21 @@ export function startGoalHud(doc = globalThis.document) {
   card.id = 'demo-goal'; card.setAttribute('aria-label', 'goal');
   card.hidden = true;
   if (globalThis.matchMedia?.('(max-width: 700px)').matches) card.classList.add('folded');
-  doc.body.appendChild(card);
+  // (fix-loop33, loop-play32 BREAK-10: in the page's <main> and under its notices, the turn's banner and the hand's cards;
+  //  from <body> its z-index 40 lay over all of them)
+  (doc.getElementById('frontier') ?? doc.body).appendChild(card);
   const flags = doc.createElement('div');
   flags.id = 'demo-castles';
-  doc.body.appendChild(flags);
-  let map = null, last = null, dismissed = null, html = '';
+  // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
+  //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
+  (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
+  let map = null, last = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', recKey = '';
+  // (a tap on the card's buttons must not be lost to the poll's re-render: a button replaced between pointerdown and
+  //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
+  //  on the card, the card is not rebuilt; the next poll catches up.)
+  const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+  card.addEventListener('pointerdown', () => { pressing = Date.now(); });
+  for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => setTimeout(() => { pressing = 0; }, 400));
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
@@ -162,7 +184,9 @@ export function startGoalHud(doc = globalThis.document) {
   card.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dg]');
     if (!b) return;
-    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); render(true); }
+    // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
+    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); pressing = 0; render(true); }
   });
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
@@ -175,6 +199,7 @@ export function startGoalHud(doc = globalThis.document) {
     if (!g) { card.hidden = true; return; }
     const t = T(), m = cardModel(g);
     const composing = !!doc.getElementById('mc-title');
+    if (!force && pressing && Date.now() - pressing < 3000) return;
     let body;
     if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>`;
     else {
@@ -187,10 +212,10 @@ export function startGoalHud(doc = globalThis.document) {
         return `<li class="${c.counting && !mine ? 'dg-rivalbar' : ''}" data-castle="${c.nation}"><span class="dg-flag" style="background:${c.holder === null ? '#9a9a92' : NATION_FILL[c.holder]}"></span><span class="dg-name">${esc(t.castle(nationName(c.nation)))}<span class="dg-sub">${esc(holder)}${sub ? ` · ${esc(sub)}` : ''}</span>${bar}</span>${go}</li>`;
       }).join('');
       const rivals = m.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
-      body = `<p>${esc(t.rule(m.need, m.hold))}</p><p class="dg-me" data-dg-me="${m.captured}">${esc(t.yours(m.captured, m.need))}</p><ul>${items}</ul>${rivals}
-        ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${composing ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
+      body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p><p class="dg-me" data-dg-me="${m.captured}">${esc(t.yours(m.captured, m.need))}</p><ul>${items}</ul>${rivals}
+        ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
     }
-    const folded = card.classList.contains('folded');
+    const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span><span class="dg-pill">${m.posted ? esc(t.pill(m.captured, m.need)) : ''}</span><button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
     const next = `${head}<div class="dg-body">${body}</div>`;
     if (next !== html || force) { card.innerHTML = next; html = next; }
@@ -211,7 +236,7 @@ export function startGoalHud(doc = globalThis.document) {
 
   function placeFlags() {
     const g = last;
-    if (!g || !map || typeof map.project !== 'function') { flags.innerHTML = ''; return; }
+    if (!g || !map || typeof map.project !== 'function') { if (flagsHtml) { flags.innerHTML = ''; flagsHtml = ''; } return; }
     const m = cardModel(g), out = [];
     for (const c of m.castles) {
       const h = tileHex(c.p, c.q, c.tile), w = project(h.q, h.r), s = map.project(w.x, w.y);
@@ -220,8 +245,10 @@ export function startGoalHud(doc = globalThis.document) {
       const label = c.counting && !c.long ? `${c.held}/${m.hold}` : c.long ? '✓' : '';
       out.push(`<div class="demo-castle" data-castle="${c.nation}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px">${flagSvg(c.holder)}${label ? `<span>${esc(label)}</span>` : ''}</div>`);
     }
+    // (compared with what was written: the browser writes the flag's <rect/> back as <rect></rect>, so innerHTML never
+    //  matched and the flags were made anew every frame — demo-overlay-perf)
     const next = out.join('');
-    if (flags.innerHTML !== next) flags.innerHTML = next;
+    if (flagsHtml !== next) { flags.innerHTML = next; flagsHtml = next; }
   }
 
   async function poll() {
@@ -229,10 +256,56 @@ export function startGoalHud(doc = globalThis.document) {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
       render();
+      // (a new record: the flags' timers and holders; the card's own render wakes the loop by itself)
+      const k = JSON.stringify(last); if (k !== recKey) { recKey = k; loop.wake(); }
     } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
+  const loop = redrawLoop(doc);
   setInterval(poll, 700);
   poll();
-  const frame = () => { try { placeFlags(); } catch { /* the map is being rebuilt */ } globalThis.requestAnimationFrame(frame); };
-  globalThis.requestAnimationFrame(frame);
+  // On a phone the card must never lie over the open drawer (demo-goal-polish-1: an unfolded card covered the Hosts
+  // drawer's "March" button, so a march could not be started). With the drawer open the card keeps to the space above
+  // it: just its header while nothing is composed, the castles and their "March here" while a march is; none at all
+  // when the drawer leaves no room.
+  // (a phone's notices begin where the card stands: they move under it — loop-play32 BREAK-10, the card over a notice —
+  //  but never behind the plate: demo-phone-layout, phonelayout.mjs placeNotices, Q-LPP-1)
+  const clearFeed = () => placeNotices(card, doc);
+  function fit() {
+    phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
+    const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
+    const composing = !!doc.getElementById('mc-title');
+    card.classList.toggle('dg-auto-fold', open && !composing);
+    card.classList.toggle('composing', composing && narrow());
+    // (fix-loop33: on a small phone the card of the hand — Build, Train, Form — reaches up to the goal card, which lay on its
+    //  first buttons: while the two would meet, the goal card is away)
+    const pop = narrow() ? doc.querySelector?.('.hand-pop') ?? null : null, pr = pop?.getClientRects?.().length ? pop.getBoundingClientRect() : null;
+    const met = !!pr && pr.height > 0 && pr.top < (parseFloat(getComputedStyle(card).top) || 150) + 56;   // (its own place: it has no box while it is away)
+    if (!open) {
+      // (loop-play32 BREAK-10: on a wide page the card ends above the left column — "While you wait", the to-do tab, the
+      //  plate —, and scrolls inside; with too little room for a row it keeps its header)
+      let mh = '';
+      let short = false, tight = false;
+      if (!narrow()) {
+        const tops = [...doc.querySelectorAll('#rail > *, #rail .waitp-tab')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.height > 0 && r.width > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).map(e => e.getBoundingClientRect().top);
+        const room = tops.length ? Math.floor(Math.min(...tops) - (parseFloat(getComputedStyle(card).top) || 112) - 8) : Infinity;
+        if (room < innerHeight - 260) { short = room < 110; tight = composing && room < 420; mh = `${Math.max(40, room)}px`; }
+      }
+      if (!short) card.classList.remove('dg-forced');
+      if (card.classList.contains('dg-forced')) mh = '';
+      if (card.classList.contains('dg-short') !== short) { card.classList.toggle('dg-short', short); render(true); }
+      card.classList.toggle('dg-tight', tight);
+      clearFeed();
+      if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
+      card.classList.toggle('dg-off', met); return;
+    }
+    card.classList.remove('dg-short', 'dg-forced', 'dg-tight');
+    clearFeed();
+    const room = Math.floor(panel.getBoundingClientRect().top - card.getBoundingClientRect().top - 6);
+    card.classList.toggle('dg-off', room < 34);
+    const mh = `${Math.max(34, room)}px`;
+    if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
+  }
+  // fitted and the flags placed again only when something moved: the map's picture, the page (the card's own render, the
+  // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)
+  loop.add(() => { fit(); placeFlags(); });
 }

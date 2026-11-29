@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-27 (through #293; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -41,6 +41,19 @@ step 1). #276, #283 and #289 are tests only; #280–#282, #287, #288 and #290 ch
 check, not the page. #293: the reason under an off "Claim a tile" names the next tile's price whenever it is above 10
 (§4.1 step 2), the horizon says "1 more tile" in the singular, and the chat's status line follows the page's language;
 its capture-demo setup fix is test-only.
+Since #294: a land a coming payment pays while food production now covers the upkeep says so on the card and in the
+"While you wait" panel (#298 → §4.1 step 1); `--demo --two` reaches its start when both players had already placed their
+villages (#299), and the demo predicts an unplaced second player's village where the page will place it, for the two players' roles (#310); the
+capture demo names its prepared keep under the fog (#311 → §3, the second fog exception); the guide's capture step
+counts only your own capture, and a same-nation `--demo --two` join picks another place by itself (#320 → §3); a defender's notice counts the troops a
+retreat really lost (no number when the page cannot know them), and that clash is listed under "Your clash reports" (#320). A muster
+or march the program refuses at once now names itself, and its "Try again" sends that same muster or march again, never a
+Train: for example "The host has not been ordered to form up yet." (#303; before, the toast repeated the last send's
+words, such as "Nothing has been trained yet."). A camp beaten by holding its tile now stays a win in the
+report after "Verify in this browser" (#327). #295, #296, #300, #313 change the keeper, health check and verifier;
+#297, #304, #312, #315, #322 and #323 are tests; #317 is an off-by-default plan. The **walletless demo** (#301, #302,
+#305–#309, #314, #316, #318, #319, #321, #324, #325, #327) is a separate page in your browser, not a `play-local.sh` world:
+how to play it is [PLAY-DEMO.md](PLAY-DEMO.md).
 The devnet playable version: [PLAY-DEVNET.md](PLAY-DEVNET.md) (player land there: §7).
 
 ## 1. Install once
@@ -151,6 +164,10 @@ the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
    muster waits and is sent once, as soon as the province is ready (no need to press again; it is withdrawn if the
    unit or the number changes). Even in `--demo` at ×60 this wait is now rare (#146: your province is ready for a muster
    about 80 % of the time, before about 30 %; in verify-pr146 the line was absent and the order went at once; §8.2).
+   A press the page judged ready can still be refused by the runner at that moment (the page's clock trails the world's by
+   a moment under load; loop-play34: "That did not work / The host has not been ordered to form up yet."): since fix-loop34
+   that refusal is not shown as an error, the same muster waits instead ("The turn changed while sending and the province
+   had not finished its last turn (the order to form a host was not sent). It is sent once as soon as …") and goes once.
    The village screen's "Troops" → "Form" cannot be pressed while the province settles
    (only the bottom bar's "Form a host" waits and sends). While the host forms, the guide at the top right says
    "Guide 2/8 Wait for the host to form" (with something to do meanwhile added as "Meanwhile: Open the build list" or the like). When it
@@ -202,6 +219,10 @@ the **"While you wait"** panel (bottom left, above the to-do tab; step 7).
    The arrival turn can move on by one or two while the card is open or the send waits for the province (loop-play21: row turn 22,
    card turn 23, "It arrives on turn 24" after the wait).
    While the province is settling, the same order is sent once, as soon as it can be. "The first march" means it left.
+   A route never crosses land with no province yet (a place in a ring that is still being opened): the keep row, the guide
+   and the order card plan the same way around it (fix-loop34; in loop-play34 a host on a camp got "The route crosses land
+   whose province is not open yet …" for a keep its list called reachable). A keep that can only be reached through such
+   land is not listed as reachable.
    The keep row, the march card and the rules' forecast now say the same thing (fix-loop22, #267). Once the forecast is
    made, the card's outlook word comes from it: "Favoured" when every try stays on the tile, "Even" when some do,
    "Outmatched" when none do ("A guide from the rules: it stayed on the tile in M of N tries"); until then the troop-ratio
@@ -280,7 +301,7 @@ Good to know:
   with a keep held by some nation (on the usual map: one per nation). Heartland keeps (rings 2–3) are protected and
   cannot be taken, but **ring-1 keeps can be contested**. In a kept world too the AI residents march there (in the #98
   check: departures on turn 8, clashes on turns 12–13); when your own nation's keep is attacked, a notice says
-  "(nation) began contesting the keep of province P,Q / Your nation is defending". "Nation & territory" lists it under "Keeps of your nation that another nation is taking … Defend", also when no host of yours can reach that keep (it then adds "None of your hosts can reach it now."; #130). Only the middle province (0,0) is "Ring 0 (centre, no province)": never
+  "(nation) began contesting the keep of province P,Q / Your nation is defending". "Nation & territory" lists it under "Keeps of your nation that another nation is taking … Defend" ("Defend" is a button since fix-loop34: it opens the order card to reinforce the keep with the host the row names, or the keep's own card "Choose a host to reinforce the keep · Send to reinforce" when no host can depart yet; "Go there" only moves the map), also when no host of yours can reach that keep (it then adds "None of your hosts can reach it now."; #130). Only the middle province (0,0) is "Ring 0 (centre, no province)": never
   a destination or a road. A first village can only stand in ring 2 or further out.
 - **Because of the fog, the keep list shows only the other nations' keeps you can see** (§5). "No other nation's keep you have seen is within this host's reach now." is not a defect.
 - **The second fog exception: the capture demo's prepared keep** (`--demo`, `--demo --two` only; fix-lp29-fog-fort, owner
@@ -319,6 +340,15 @@ scripts/play-local.sh --demo --two     # the 15-minute capture demo for two
   both reach the keep of Province p,q (held by Ember). You play Fjordal and can set out from your village in Province …"
   (fix-lp29-fog-fort, owner 2026-11-28 Q-FL28-1 (b); before, it said "could not be checked … Press again"). Both pages
   name the prepared keep in the guide and the keep list as above.
+  "Already picked" counts the nation the second player has JOINED (pressed "Join …"), even if its village has not
+  landed yet (fix-loop31, LP31 BREAK-2: two players who both pressed Join for Fjordal within a few seconds got the
+  "defend" prediction and then `pair_not_ready`). When the second player has joined and its village has not landed yet,
+  the demo waits for that village (up to 90 s) before it fills the first player's land with test villages
+  (`pair_home_wait` / `pair_home_waited` in the runner log). If the second player's village still cannot reach any keep
+  the first player can, the first player's demo goes on with that keep and `pair_not_ready` says why (before, the demo
+  stopped with "not ready" for both). Should a place still be taken a moment before the village is sent, the page says "Another village took that place a moment ago. Looking for another free place…"
+  and places the village on the next free place by itself (at most 3 places; if all are taken it says so and asks you to
+  refresh the candidates and press again). Before, it showed "The village request is not in the right state."
 - When either presses "End this world…" (a kept world: "Stop this world…") it stops for both. A third person cannot join. `--wide` is for one person.
 
 ## 4. Check the wide land (`--wide`, about 60–90 minutes)
@@ -870,6 +900,15 @@ A local world costs no SOL and no rent (the test keys are funded with test balan
 not in this guide. #179 (the verifier reads declared patches), #180 (the operator's tool `frontier-operator end-season`)
 and #181 (the read-only deploy-day preflight `scripts/devnet/preflight.mjs`) are devnet and verifier changes too: nothing
 changes in a `play-local.sh` world (the script uses none of these tools; a local test world stops at its time limit or on Ctrl-C).
+
+**Local worlds are not for `frontier-verify`** (owner decision Q-LP34-1 = a, 2026-11-29). The verifier is built for the devnet
+playable lane only (`--features verify/playable-lane`). A `play-local.sh` world runs the local-only `.so`, its local-only
+instructions and the launcher's TEST keeper loop, so the verifier does not PASS it, by design. In loop-play34 (main 23e245c74,
+the world's own `--ruleset`, the local `.so` as `--program-so`) a `--demo` world (10,161 transactions) came out UNVERIFIABLE
+(6,226 V0 `UnverifiedInstruction`, 34 V7 `ClashReplayMismatch` `resolved out of order`), and a kept 1× world (303 transactions)
+came out FAIL (2 V7 `ClashReplayMismatch` in the player's home province). Builds from before and after #326 gave the same reports.
+Check a local world by playing it (§3, §4). The battle report's "Verify in this browser" (§3 step 7) is a different check: it
+recomputes one clash in your browser, works in local worlds too, and is not `frontier-verify`.
 
 ## 8. Known problems (2026-11-26, main through #244 and #243)
 

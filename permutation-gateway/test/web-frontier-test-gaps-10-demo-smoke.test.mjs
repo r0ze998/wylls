@@ -193,15 +193,28 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
   assert.doesNotMatch(job, /\n {4}if:/, 'the job has no condition: it runs on push and pull_request');
   assert.match(step, /ORIGIN: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io/, 'the real Pages host (not a loopback one)');
   assert.match(step, /BASE: \/\$\{\{ github\.event\.repository\.name \}\}\//);
-  assert.match(step, /node build\.mjs --out dist-pages --base "\$BASE" --live-url "\$LIVE_URL"\n/, 'built as pages-demo.yml builds it');
-  assert.match(step, /node check\.mjs --dir dist-pages\n/);
+  // (demo-ogp) with the link-preview tags for the site's absolute address, checked by check.mjs
+  assert.match(step, /node build\.mjs --out dist-pages --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$ORIGIN\$BASE"\n/, 'built as pages-demo.yml builds it');
+  assert.match(step, /node check\.mjs --dir dist-pages --site-url "\$ORIGIN\$BASE"\n/);
   assert.match(step, /for entry in '' frontier\/index\.html; do for lang in en ja; do for view in '' --mobile; do\n/);
   const runs = step.split('\n').filter(l => /smoke(-[\w-]+)?\.mjs/.test(l) && !l.trim().startsWith('#'));
-  assert.equal(runs.length, 1);
-  assert.equal(runs[0].trim(), 'node smoke.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" $view --pre-join');
+  // (#318 demo-npc-merchants adds the travelers' smoke: two more runs, both on the same bundle and host, both --pre-join)
+  assert.deepEqual(runs.map(l => l.trim()), [
+    'node smoke.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" $view --pre-join',
+    'node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
+    'node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join',
+  ]);
+  // the travelers' smoke under --pre-join never presses the start button: the join is only in its else branch
+  const TRAV = text('permutation-gateway/demo/smoke-travelers.mjs');
+  const travPre = TRAV.slice(TRAV.indexOf("if (opt['pre-join']) {"), TRAV.indexOf('} else {', TRAV.indexOf("if (opt['pre-join']) {")));
+  assert.ok(travPre.length > 0, 'smoke-travelers.mjs has a --pre-join branch');
+  assert.doesNotMatch(travPre, /join-go|pick-faction/, 'its --pre-join branch never joins');
+  assert.match(travPre, /s\[0\] === 0 && s\[1\] <= 1/, 'and counts the load-time preflight apart (0 other signatures)');
   const pages = text('.github/workflows/pages-demo.yml');
   assert.match(pages, /BASE: \/\$\{\{ github\.event\.repository\.name \}\}\//);
-  assert.match(pages, /node build\.mjs --base "\$BASE" --live-url "\$LIVE_URL"\n/, 'pages-demo.yml: the same build arguments');
+  assert.match(pages, /node build\.mjs --base "\$BASE" --live-url "\$LIVE_URL" --site-url "\$SITE_URL"\n/, 'pages-demo.yml: the same build arguments');
+  assert.match(pages, /SITE_URL: https:\/\/\$\{\{ github\.repository_owner \}\}\.github\.io\/\$\{\{ github\.event\.repository\.name \}\}\/\n/, 'pages-demo.yml: the site URL is ORIGIN + BASE, as in ci.yml');
+  assert.match(pages, /node check\.mjs --site-url "\$SITE_URL"\n/, 'pages-demo.yml: the deployed bundle\'s link-preview tags are checked');
   // the smoke under --pre-join stops before the start button is pressed
   const preJoin = SMOKE.slice(SMOKE.indexOf('if (opt[\'pre-join\']) {\n  check(true'), SMOKE.indexOf('} else {\nconst tReady'));
   assert.doesNotMatch(preJoin, /go\.click\(\)/, 'never presses the start button');

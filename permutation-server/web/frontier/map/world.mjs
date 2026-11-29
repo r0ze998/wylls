@@ -158,6 +158,28 @@ export function placeNow(FS, p, q) {
 }
 
 /**
+ * (fix-loop34, loop-play34 BREAK-1) Whether a route must go around province (p, q): the page knows it has no Province on
+ * chain — its ring's list says it is not there yet (PLACE.pending), it lies past the open land, or the herald answered
+ * NotFound for it (`FS.missingProvinces`, controller.mjs checkRouteOpen). A province the page holds a record of is open.
+ * Unknown (no world record read yet) → not closed: the herald's answer still decides. The one test every route planner of
+ * the page passes to fmarch.mjs planRoute (`closed`), so the keep list, the guide and the order card cannot disagree.
+ */
+export function closedPlaceOf(FS) {
+  return (p, q) => {
+    const key = `${p},${q}`;
+    if (FS?.provinces?.has?.(key)) return false;
+    if (FS?.missingProvinces?.has?.(key)) return true;
+    const w = placeNow(FS, p, q);
+    return w !== null && w !== PLACE.open;
+  };
+}
+/** What closedPlaceOf answers from, as a short key for the planners' caches (the ring lists held, the herald's NotFounds). */
+export function closedRevOf(FS) {
+  const rings = [...(FS?.worldRings?.entries?.() ?? [])].map(([d, s]) => `${d}:${s?.size ?? 0}`).join(',');
+  return `c${FS?.world?.ringsOpened ?? ''}/${FS?.world?.ringsOpen ?? ''}|${rings}|m${FS?.missingProvinces?.size ?? 0}`;
+}
+
+/**
  * B14: the hexes of the centre's places without a Province (PLACE.centre) — no march may end there or pass through
  * (the program's Reveal needs every Province of the road). Empty while the page has no season record, in a season whose
  * centre is land (⑭ R2), and once their Provinces are on chain.

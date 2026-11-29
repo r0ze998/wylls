@@ -3,6 +3,9 @@
 One URL, no wallet, no sign-up, no server, no chain: the real Wylls page plays a
 sample world that runs inside the browser.
 
+**How to play it** (the goal, the guide, camps, travelers, saving — for players): [docs/frontier/PLAY-DEMO.md](../../docs/frontier/PLAY-DEMO.md)
+(日本語: [PLAY-DEMO.ja.md](../../docs/frontier/PLAY-DEMO.ja.md)). This file is for building and hosting it.
+
 ```sh
 cd permutation-gateway/demo
 npm ci --ignore-scripts
@@ -113,6 +116,19 @@ on every push to `main` that touches the demo's sources (and by hand: Actions �
 Run workflow). It needs no secret. One-time: Settings → Pages → Source = "GitHub Actions". The repository variable
 `DEMO_LIVE_URL` (optional, an `https://` page) becomes the tag's live-world link; empty = no link.
 
+**Link previews (demo-ogp).** With `--site-url https://<owner>.github.io/<repo>/` (pages-demo.yml passes it; its
+path must be `--base`) every page a link can land on — each top-level page (`index.html`, `404.html`, `spectate.html`) and each
+`frontier/*.html` — carries the
+Open Graph and X card tags (`og:title`, `og:description`, `og:url` = the site, `og:image`, `og:type` website,
+`twitter:card` summary_large_image, `twitter:site` @wyllsOS) in its static `<head>`: crawlers run no script. The
+picture is `og-image.png` (1200×630, a real screenshot of this demo; `dist/og-image.png`, its URL carries `?v=` + a
+hash of the file so a new picture is fetched again). To make a new one: build as Pages does, then
+`node og-capture.mjs --dir dist-pages --out <dir>` (headless Chromium at 1200×630, English: the picker, the village,
+the map with and without the panels, and farther out) and copy the chosen PNG over `og-image.png` (keep it < 500 KB:
+a 256-colour palette PNG is ≈ 300 KB). The copy is `OG` in `build.mjs`. `node check.mjs --site-url …` checks every
+tag, the absolute URLs, the base path and the image; without `--site-url` the build has no such tags (and check.mjs
+requires that).
+
 Try the Pages layout locally: `node build.mjs --base /wylls/ && node serve.mjs --port 41850 --prefix /wylls/` →
 http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404.html`, as Pages does).
 
@@ -141,6 +157,56 @@ http://127.0.0.1:41850/wylls/ (`serve.mjs` answers a missing path with `dist/404
 - `node smoke-save.mjs [--lang en|ja] [--only save,long,bad,reset,crypto] [--port N]`: the Playwright check of all of
   this (manual key-tests job, like `smoke.mjs`).
 
+## Travelers (demo-npc-merchants; owner r0ze 2026-11-28 16:21, NPCs part 2)
+
+Three travelers walk the map (`screens/travelers.mjs`, the world option `travelers`; the page side is
+`src/travelhud.mjs`, bundled into the page): Tamsin (the outer ring), Odo (the inner ring), Lio (the AI villages).
+
+- **Walk**: a fixed loop of stops, by the shortest path over passable tiles of rings 0–2, 3 tiles a turn, 2 turns of
+  rest at each stop. Where a traveler stands is a function of the turn (no state, no randomness), so a reload puts it
+  back. A traveler is in no province's roster: it never blocks or meets a march, and it cannot be attacked (v1).
+- **Visit**: a traveler within 1 province of the player's village is visiting; one unbroken run of such turns is one
+  visit, with its own rates and limit.
+- **Trade**: food ↔ ore in lots of 10 ore, at most 3 lots a visit (bought + sold). A lot costs 30 food to buy and brings
+  18 to sell, moved together by ±4 a visit (seeded by the traveler and the visit's first turn; Odo leans cheaper and Lio dearer, by
+  one step). Buying is always dearer than selling. The page sends POST `/gw/f/sample/trade`
+  `{traveler, side, lots}` to the in-page world: a world input, saved and replayed like every order.
+- **Talk**: three short lines a traveler (EN + JA) about the demo's own rules. Which line comes next is kept in the
+  save's own section `sections.travelers = {v: 1, talk}` (`src/save.mjs`: optional, versioned sections a reader
+  ignores when it does not know them; nothing in them is replayed).
+- The page: a marker on each traveler (a ring when it is visiting), a "Travelers" button (on free map only: beside the
+  demo tag, under the goal card or above the bottom-left card; hidden when there is no free place) listing all of them, and a panel (Talk / Trade). GET `/h/demo/travelers` answers the record the panel reads.
+- `node travelers-playtest.mjs [--grid]`: the headless playtest the numbers came from (every ring-2 home, 100 turns ≈ a
+  20-minute game). `node smoke-travelers.mjs [--lang ja] [--mobile] [--pre-join]`: the Playwright check at the real
+  Pages host name (pre-join: talk only, nothing signed but the load-time preflight; otherwise join, trade to the limit,
+  reload). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
+  lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
+
+## On a phone (demo-phone-layout)
+
+`src/phonelayout.mjs`, bundled into the page next to the goal card. Layout only: nothing new is saved, nothing is sent,
+the world id is unchanged.
+
+- **Held sideways** (touch, landscape, 500 px high or less: 844×390, 932×430 …): "Please turn your phone upright" /
+  「スマートフォンを縦にしてください」 covers the page (a CSS media query alone decides it; a tablet or a desktop never
+  sees it). "Continue sideways anyway" closes it until the page is loaded again. Owner r0ze 2026-11-29 (Q-V332-1).
+- **`PHONE_LAYOUT`** — the one constant for the two layouts r0ze left to the playtest (Q-LPP-1/2; numbers in the PR and
+  in `reports/demo-phone-layout.md`). Every option stays built in; change a letter to switch back.
+  - `notices` — while the goal card is open, (a) the card folds itself when a notice would not fit under it, (b) the
+    notices lie over the card, or (c) they go under it and the open card is kept short enough for one notice above the
+    plate. Whatever the letter, a notice is never left behind the plate, the village/host card or an open drawer.
+  - `march` — the host card's March on a phone: (a) the cards step aside and a strip says "Press the destination
+    tile" (World chart · Back), (b) the March card lists the rival flag castles with "March here", (c) it opens the
+    Hosts → March order sheet; `null` = the page's own March card.
+- `node smoke-hit.mjs --view 844x390,932x430 --pre-join` checks the upright notice (and that no other size shows it).
+
+## After a reload, and the list of clash reports (fix-loop33)
+
+"Your clash reports" is read again from the replayed world's own CLASH records (`src/clashkeep.mjs`: nothing more is
+saved, the save format and the world id are unchanged). The same reading tells the clashes of the village's province the
+player had no part in, which are not listed as "(you)". A fresh world forgets the page's note of the welcomed first
+village (`src/freshstart.mjs`), so Play again with the same nation welcomes again.
+
 ## Build options
 
 `node build.mjs [--out dist] [--live-url https://…] [--base /wylls/] [--turn 12] [--delay 3] [--land-ms 400]`
@@ -156,20 +222,29 @@ The demo is a complete single-player game: the real flag-keeps win condition (`s
 compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `DEMO_GOAL` there.
 
 - **Flag castles**: one per nation (6), each on the tile nearest the centre of the nation's ring-1 province, guarded
-  from the start by 110 troops of the nation's AI village. A castle's holder is its tile's arrival-control owner (a lone
-  surviving host of one nation after a resolve takes it; leaving does not give it up).
-- **Win**: hold **3** castles of other nations, each for **15 turns** (3 min at 12 s a turn), as the real rule counts:
+  from the start by 110 troops of the nation's AI village. A castle's holder is its tile's owner. Castle tiles are the only
+  tiles that change hands by conquest (a lone surviving host of one nation after a resolve takes it; leaving does not
+  give it up); every other tile is claimed one at a time (#306).
+- **Win**: hold **3** castles of other nations, each for **20 turns** (4 min at 12 s a turn), as the real rule counts:
   only captured castles (never your own nation's), each from when it was taken, a capture resets that castle's timer.
   Need = half of the 6 castles (the real `needOf`) = half of the 5 rivals' rounded up.
 - **Lose**: an AI nation meets the same rule first (a same-turn tie is your win).
-- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave, capped at
-  2,000): the rival leader (two nations along from yours) every wave, +20 % troops, racing for castles (retake its own,
+- **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
+  (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
+  left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
+  leader (the card says "The AI waves now come every 5 turns…"). The rival leader (two nations along from yours)
+  marches every wave, +20 % troops, racing for castles (retake its own,
   stop a nation one castle short, hold what it has, capture the nearest); one more AI nation a wave (they take turns)
-  takes its own castle back or raids you (your castles, else your land). Your own nation's AI village only defends.
+  takes its own castle back or raids you (your castles, else your land: a raid on land only brings a host there to fight
+  yours, since land never changes hands by marching). Your own nation's AI village only defends.
 - **On the page** (`src/goalhud.mjs`, bundled into the page): the goal card at the top left (castles, holders, hold
   timers, rivals, the next wave; "March here" on a castle while a march is open), a pennant over each castle on the map,
   and the result screen (Victory / Defeat, the time, Play again = Start over without the question). The guide's march
-  step and its last card point at the goal. EN and JA; never "season".
+  step and its last card point at the goal, and its sixth step is "Take a flag castle" (the world lists the castles in
+  `sample.goal.castles`; claiming a tile stays on the village card — fix-loop32). A clash of a host of yours where it
+  stands (a castle you hold, attacked) is told as a notice and listed under "Your clash reports", as on a conquest
+  world (`web/frontier/map/keepmount.mjs ownClashOn`). The castle, camp and traveler markers live in the page's
+  `<main>`, under the drawers. EN and JA; never "season".
 - **Save**: nothing new is saved — the castles, holders and timers come back with the replayed world (#308).
 - `node goal-playtest.mjs [--strategy active,human,idle,turtle] [--set holdBells=15,...]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.

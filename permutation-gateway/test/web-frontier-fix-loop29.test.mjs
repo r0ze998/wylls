@@ -78,7 +78,7 @@ for (const lang of ['ja', 'en']) {
 test('BREAK-1: the real armMusterWait remembers the muster on BOTH of its sends, before the send (pins)', () => {
   const c = src('controller.mjs');
   const block = c.slice(c.indexOf('function armMusterWait() {'), c.indexOf('/** (tests) The muster\'s waiting send'));
-  assert.match(block, /if \(press === 'send'\) \{ FS\.lastAct = musterLastAct\(n\.draft\); return musterOrder\(n\.draft\.unit, n\.draft\.troops, n\.draft\.tile, n\.holding\); \}/);
+  assert.match(block, /if \(press === 'send'\) return settleRefusalWaits\(\(\) => \{ FS\.lastAct = musterLastAct\(n\.draft\); return musterOrder\(n\.draft\.unit, n\.draft\.troops, n\.draft\.tile, n\.holding\); \}\);/);
   assert.match(c, /FS\.lastAct = musterLastAct\(card\.draft\);\n    invalidate\('panel'\);\n    return musterOrder\(card\.draft\.unit, card\.draft\.troops, card\.draft\.tile, card\.holding\);/);
   // the remembered muster is exactly what was sent, as strings — the shape a button's dataset gives ACTIONS.muster
   assert.deepEqual(musterLastAct({ unit: 6, troops: 100, tile: 7 }), { kind: 'act', name: 'muster', data: { unit: '6', troops: '100', tile: '7' } });

@@ -17,7 +17,7 @@
 //
 // Joining: the ⑤B newcomer path (#57) — the operator admits the resident's public address, the resident presses the
 // page's own start route and signs its own Join (live/candidates.mjs UNSUPPORTED.join is about the S1 live world).
-import { GOALS } from '../goals.mjs';
+import { goalOf, applyWinWeights } from './winaware.mjs';
 import { DEFAULT_LIMITS } from '../resident.mjs';
 import { decideLive } from '../live/decide.mjs';
 import { buildOffers, trainCost, maxTrain, settled, HOST_TROOPS, TRANSIT_SLOTS, duplicateCost, copyNumber } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
@@ -351,7 +351,8 @@ export function wideCandidates(obs, mem, out, { bell, limits = LOCAL_LIMITS, a =
  * → `{candidates: [{id, kind, order: {name, v, fields}, held?, score, why}], assessment, why}`.
  */
 export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
-  const goal = GOALS[mem.goal];
+  // (civbench-impl: goals.mjs's goals, or the local-only `flag-aware` — winaware.mjs; the same object for the first two)
+  const goal = goalOf(mem.goal);
   if (!goal) return { candidates: [], assessment: null, why: [`unknown goal ${mem.goal}`] };
   const out = [], why = [];
   const bell = obs?.bell;
@@ -448,6 +449,9 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
     out.push({ id: 'harvest', kind: 'harvest', order: { name: 'Harvest', v, fields: {} }, ...(held.length ? { held } : {}),
       score: 0.08 + (a.affordable ? 0 : a.waitBells <= goal.patienceBells ? 0.05 : 0), why: 'settle my village (the owner\'s touch keeps it from dormancy)' });
   }
+  // (civbench-impl, Q-CB-3 b: only the local-only goal `flag-aware` weighs the world's goals — winaware.mjs; others: nothing)
+  const win = goal.flags ? applyWinWeights(out, goal, obs.worldGoals) : [];
+  if (win.length) why.push(`flag-aware weights: ${[...new Set(win)].join(', ')}`);
   return { candidates: out, assessment: { plan: a.plan.map(p => `${BUILD_ITEMS[p.item].resource}#${p.n}`), next: a.next.item, affordable: a.affordable, shortfall: a.shortfall, waitBells: Number.isFinite(a.waitBells) ? a.waitBells : null, idle: Object.fromEntries(a.idle.map((x, r) => [RESOURCE_ORDER[r], x]).filter(([, x]) => x > 0)) }, why };
 }
 

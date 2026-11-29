@@ -89,6 +89,11 @@ pub struct ArchiveDuty {
     pub caches_closed: u64,
     /// The bells of every batch sent, by write key.
     batches: std::collections::HashMap<String, (u8, Vec<u32>)>,
+    /// verify-pr333: `(bell, region)` of batches the program refused with
+    /// `NoAnchor`, to read again: an anchor of theirs is gone, archived by
+    /// a batch this process does not track (one a previous process sent
+    /// that landed after the restart's first read, or another keeper's).
+    pub recheck: Vec<(u32, u8)>,
 }
 
 impl ArchiveDuty {
@@ -190,6 +195,38 @@ impl ArchiveDuty {
         }
     }
 
+    /// A batch was refused. With `NoAnchor` one of its anchors is already
+    /// archived: re-read them all ([`Self::recheck`]) instead of sending the
+    /// same bells again and again (verify-pr333).
+    pub fn on_failed(&mut self, key: &str, code: Option<u32>) {
+        if key.starts_with("archive:") && code == Some(fclient::abi::err::NO_ANCHOR) {
+            if let Some((region, bells)) = self.batches.remove(key) {
+                self.recheck.extend(bells.into_iter().map(|b| (b, region)));
+            }
+        }
+    }
+
+    /// The anchor of `(b, region)` is gone from the chain: only an archive
+    /// closes one, so it is archived and its seed cache may close.
+    pub fn on_gone(&mut self, b: u32, region: u8, anchors: &mut BTreeMap<(u32, u8), AnchorInfo>) {
+        if let Some(a) = anchors.get_mut(&(b, region)) {
+            if a.archived {
+                return;
+            }
+            a.archived = true;
+            self.archived_bells += 1;
+            if let Some(c) = a.cache {
+                if !self
+                    .to_close
+                    .iter()
+                    .any(|x| x.0 == b && x.1 == region && x.2 == c.nonce)
+                {
+                    self.to_close.push((b, region, c.nonce, c.rent_to));
+                }
+            }
+        }
+    }
+
     pub fn on_dead(&mut self, key: &str, code: Option<u32>) -> bool {
         if (key.starts_with("archive:") || key.starts_with("close-seed:"))
             && code == Some(fclient::abi::err::NOT_IMPLEMENTED)
@@ -261,6 +298,51 @@ mod tests {
         assert!(
             plan_archive(&m, now, 172_800).iter().all(|b| b.part == 1),
             "archived bells are not planned again"
+        );
+    }
+
+    /// verify-pr333: a batch refused with NoAnchor is read again rather
+    /// than resent; an anchor found gone is archived once and its cache
+    /// queued once; other refusals and unknown batches change nothing.
+    #[test]
+    fn no_anchor_refusal_rechecks_the_batch_and_gone_anchors_close_once() {
+        let t0 = 1_000_000i64;
+        let mut m = BTreeMap::new();
+        for b in 96..104u32 {
+            m.insert((b, 9u8), info(t0 + 600 * b as i64, true, b as u8));
+        }
+        let now = t0 + 600 * 104 + 172_800;
+        let plan = plan_archive(&m, now, 172_800);
+        assert_eq!(plan.len(), 1);
+        let mut d = ArchiveDuty::default();
+        d.track(&plan[0]);
+        let key = batch_key(&plan[0]);
+        d.on_failed(&key, Some(fclient::abi::err::SEED_NOT_READY));
+        assert!(
+            d.recheck.is_empty(),
+            "only NoAnchor means an anchor is gone"
+        );
+        d.on_failed("close-seed:1:2:3", Some(fclient::abi::err::NO_ANCHOR));
+        assert!(d.recheck.is_empty());
+        d.on_failed(&key, Some(fclient::abi::err::NO_ANCHOR));
+        assert_eq!(d.recheck, (96..104).map(|b| (b, 9u8)).collect::<Vec<_>>());
+        d.on_failed(&key, Some(fclient::abi::err::NO_ANCHOR));
+        assert_eq!(d.recheck.len(), 8, "the batch is forgotten once refused");
+        // 100..104 were archived by a batch this process did not send.
+        for b in 100..104 {
+            d.on_gone(b, 9, &mut m);
+            d.on_gone(b, 9, &mut m);
+        }
+        d.on_gone(500, 9, &mut m);
+        assert_eq!(d.archived_bells, 4);
+        assert_eq!(d.to_close.len(), 4, "one close per cache");
+        let next = plan_archive(&m, now, 172_800);
+        assert_eq!(
+            next.iter()
+                .flat_map(|b| b.items.iter().map(|i| i.bell))
+                .collect::<Vec<_>>(),
+            vec![96, 97, 98, 99],
+            "the bells still on chain go out again, the gone ones not"
         );
     }
 }

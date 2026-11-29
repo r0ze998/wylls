@@ -86,6 +86,7 @@ import { settleUpkeep } from '../../permutation-server/web/frontier/landhorizon.
 import { TERRITORY_V1, territoryPlayerAddress, citizenTagOf, claimCostV1 } from '../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import * as G from './demogoal.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
+import * as TV from './travelers.mjs';
 import * as DC from '../../permutation-server/web/frontier/democamps.mjs';
 
 const { GENESIS_TS, BELL, LATEST_UNIX, LATEST_SLOT, HOME, CAMP_TILE, HOSTS, PROGRAM, SEASON_ID } = W;
@@ -190,7 +191,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -230,7 +231,13 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (!territories.has(id)) territories.set(id, createTerritory(pv));
     return territories.get(id);
   };
-  const territoryOf = pv => { const t = territoryFor(pv); settleHomeTerritory(t, pv); return territorySnapshot(t); };
+  // (fix-tg11-since, Q-TG11-1 (a): a read never writes the land. Every province's record is made once when the world is
+  //  made — below, before the agenda — and only the world's own steps change it: a resolve (which grants a new village
+  //  its tile at that bell) and the orders. Before, the record was made at its first read and a read granted a new home
+  //  at once, so a village's `since` depended on when the page read it, and a save's replay — no reads between its
+  //  inputs — made a different world: D-test-gaps-11-2. A read shows a home not yet resolved as the record would grant
+  //  it now, on a copy)
+  const territoryOf = pv => { const t = territoryFor(pv), c = { ...t, owners: [...t.owners], since: [...t.since] }; settleHomeTerritory(c, pv); return territorySnapshot(c); };
   // ------------------------------------------------------------------ the viewer's land and its upkeep (`landUpkeep`, the walletless demo)
   const LAND = { tiles: new Map(), paidTo: null, remainder: 0, unpaidSince: null, lastDecayBell: 0, released: 0, claimed: 0, lastClaimBell: 0, claimsInBell: 0 };
   const LAND_U = TERRITORY_V1.upkeep;
@@ -296,7 +303,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (LAND.paidTo !== null) settleLandUpkeep(b, t);
     const ore = ME.stores[R.RES.Ore];
     R.settleAccrual(ore, Math.floor(t));
-    const o = Number.isInteger(tile) && tile >= 0 && tile < 61 ? fs.owners[tile] : 255;
+    // (verify-pr324: the owner as a read shows it — a village placed since the last resolve holds its tile already, as
+    //  before fix-tg11-since, so its tile is 'Owned', not free; it depends on the province only, not on the reads)
+    const o = Number.isInteger(tile) && tile >= 0 && tile < 61 ? territoryOf(pv).owners[tile] : 255;
     const owner = LAND.tiles.has(k) ? 'claimer' : o === 255 ? 'nobody' : 'other';
     const r = judgeTileClaim({ tile, keepTile: keepTileOf(pv), owner, nearest, owned: LAND.tiles.size, claimsThisTurn: LAND.lastClaimBell === b ? LAND.claimsInBell : 0,
       upkeepUnpaid: LAND.unpaidSince !== null, balance: Math.max(0, Math.floor(ore.value / 1000)) });
@@ -562,6 +571,42 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     });
   }
 
+  // ------------------------------------------------------------------ the travelers (`travelers`, the walletless demo; travelers.mjs)
+  // (off by default: every other caller's world is what it was. A traveler is no host: it is in no roster, so it never
+  //  meets, blocks or is attacked by a march. Where it is is a function of the turn; the world keeps only the trades)
+  const TRAVEL = travelers ? createTravel() : null;
+  function createTravel() {
+    const list = TV.planTravelers({ passable: (p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); }, villages: [...holdings.values()].filter(H => H.npc).map(H => ({ p: H.p, q: H.q, tile: H.tile })) });
+    return { list, used: new Map(), log: [] };
+  }
+  const travelHome = () => (ME && ME.state === 2 ? { p: ME.p, q: ME.q } : null);
+  /** What the page's travelers read (GET /h/demo/travelers): every traveler where it is this turn, its visit, rates and lots left. */
+  function travelRecord() {
+    const t = now(), b = bellOf(t), home = travelHome();
+    return { v: 1, kind: 'demo-travelers', rules: { ...TV.TRAVELERS_V1 }, turn: b, into: Math.max(0, Math.min(1, (t - bs(b)) / 600)), turnSecs, home,
+      travelers: TRAVEL.list.map(x => { const v = home ? TV.visitAt(x.loop, x.offset, b, home) : null; return TV.travelerView(x, b, home, v === null ? 0 : TRAVEL.used.get(`${x.id}:${v}`) ?? 0, seed); }) };
+  }
+  /** A trade with a traveler (POST /gw/f/sample/trade `{traveler, side: 'buy'|'sell', lots}`): food ↔ ore at the visit's rates, within its limit. */
+  function travelTrade(body, t) {
+    const b = bellOf(t), x = TRAVEL.list.find(y => y.id === body?.traveler), home = travelHome();
+    const no = code => ({ ok: false, code, turn: b });
+    if (!home) return no(ME ? 'NotFinal' : 'NoVillage');
+    if (!x) return no('BadData');
+    const visit = TV.visitAt(x.loop, x.offset, b, home);
+    if (visit === null) return no('Away');
+    if (landUpkeep && LAND.paidTo !== null) settleLandUpkeep(b, t);
+    const food = ME.stores[R.RES.Food], ore = ME.stores[R.RES.Ore];
+    R.settleAccrual(food, Math.floor(t)); R.settleAccrual(ore, Math.floor(t));
+    const k = `${x.id}:${visit}`, used = TRAVEL.used.get(k) ?? 0, rates = TV.ratesOf(x, visit, seed);
+    const r = TV.judgeTrade({ side: body?.side, lots: body?.lots ?? 1, used, food: Math.floor(food.value / MILLI), ore: Math.floor(ore.value / MILLI), cap: Math.floor(Math.min(food.cap, ore.cap) / MILLI), rates });
+    if (!r.ok) return { ...r, turn: b, used, left: TV.TRAVELERS_V1.lotsPerVisit - used };
+    food.value += r.food * MILLI; ore.value += r.ore * MILLI;
+    TRAVEL.used.set(k, used + (body.lots ?? 1));
+    TRAVEL.log.push({ bell: b, traveler: x.id, visit, side: body.side, lots: body.lots ?? 1, food: r.food, ore: r.ore });
+    return { ok: true, traveler: x.id, side: body.side, food: r.food, ore: r.ore, rates, used: used + (body.lots ?? 1), left: TV.TRAVELERS_V1.lotsPerVisit - used - (body.lots ?? 1), turn: b,
+      stores: { food: Math.floor(food.value / MILLI), ore: Math.floor(ore.value / MILLI) } };
+  }
+
   // ------------------------------------------------------------------ the single-player goal (`goal`, the walletless demo; demogoal.mjs)
   // (off by default: every other caller's world is what it was. Needs `nations` and `territory`: one AI village per
   //  nation stands its castle's guard, and a castle's holder is its tile's arrival-control owner)
@@ -580,7 +625,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       castles.push({ nation: n, p: pv.p, q: pv.q, tile, guard: String(id) });
       castleTiles.set(key(pv.p, pv.q), [...(castleTiles.get(key(pv.p, pv.q)) ?? []), tile]);
     }
-    return { rules, castles, posted: null, player: null, result: null, wave: -1, log: [], hostSeq: new Map() };
+    return { rules, castles, posted: null, player: null, result: null, wave: -1, log: [], hostSeq: new Map(), waveIds: new Set() };
   }
   /** The castles as the judge reads them now: `[{nation, p, q, tile, holder, since}]`. */
   const castlesNow = () => GOAL.castles.map(c => { const fs = territoryFor(provinces.get(key(c.p, c.q))); return { ...c, holder: fs.owners[c.tile], since: fs.since[c.tile] ?? 0 }; });
@@ -605,23 +650,33 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const troops = H.faction === leader ? Math.min(GOAL.rules.waveCap, Math.round(base * (10_000 + GOAL.rules.leaderBonusBps) / 10_000)) : base;
       const home = tileHex(H.p, H.q, H.tile), dist = c => { const h = tileHex(c.p, c.q, c.tile); return hexDistance(h.q, h.r, home.q, home.r); };
       const strength = c => provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === H.faction).reduce((x, e) => x + e.troops, 0);
-      const target = G.waveTarget({ castles, progress, n: H.faction, player: GOAL.player, leader, dist, strength, wave: k });
+      const target = G.waveTarget({ castles, progress, n: H.faction, player: GOAL.player, leader, dist, strength, wave: k, rules: GOAL.rules });
       const dests = target.castles.map(c => ({ p: c.p, q: c.q, tile: c.tile }));
       if (target.kind === 'raid') { const x = raidTile(home); if (x) dests.push(x); }
       if (!dests.length) { GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, ok: false, code: 'NoTarget' }); continue; }
       const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
-      if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(e => e.state === ES.FREE) || !H.transit.some(x => !x)) {
-        GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, dest: dests[0], ok: false, code: 'Full' }); continue;
+      // a wave host left at home (no destination reached) is the next wave's: it is brought up to the wave's troops and
+      // marches again (the home's host slots never fill up with idle waves — Q-DGP-1)
+      const idle = pv.entries.findIndex(e => e.state === ES.ROSTER && GOAL.waveIds.has(String(e.id)) && e.tile === H.tile && !inTransit(H, e.id));
+      let i = idle, id = idle >= 0 ? pv.entries[idle].id : null;
+      if (idle >= 0) {
+        const e = pv.entries[idle];
+        if (e.troops < troops * MILLI) { e.troops = troops * MILLI; e.staminaValue = R.STAMINA_CAP; e.staminaBell = b; pv.rosterEpoch++; }
+      } else {
+        if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(e => e.state === ES.FREE) || !H.transit.some(x => !x)) {
+          GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, dest: dests[0], ok: false, code: 'Full' }); continue;
+        }
+        const seq = 40 + (GOAL.hostSeq.get(H.faction) ?? 0);
+        GOAL.hostSeq.set(H.faction, seq - 39);
+        id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq });
+        GOAL.waveIds.add(String(id));
+        i = put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
+        pv.rosterEpoch++;
       }
-      const seq = 40 + (GOAL.hostSeq.get(H.faction) ?? 0);
-      GOAL.hostSeq.set(H.faction, seq - 39);
-      const id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq });
-      const i = put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
-      pv.rosterEpoch++;
       // the first destination a march reaches (a castle beyond a march's 32 steps is passed over); none: it stays home
       let r = null, dest = null;
       for (const x of dests) { dest = x; r = scriptMarch(H, id, pv, pv.entries[i], x, b, t); if (r.ok || r.code !== 'Path') break; }
-      GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, troops, target: target.kind, dest, ok: r.ok, code: r.code ?? null, arrive: r.arrive ?? null });
+      GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, troops, target: target.kind, dest, ok: r.ok, code: r.code ?? null, arrive: r.arrive ?? null, ...(idle >= 0 ? { reused: true } : {}) });
     }
   }
   /** A raid with no castle of the player's to take: the player's land nearest the raider, else a free tile beside the player's village. */
@@ -641,9 +696,13 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const castles = castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder, since: c.since }));
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player,
       castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
-      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(Math.max(0, GOAL.wave + 1), GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result };
+      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result };
   }
-  const nextWaveBell = b => { for (let x = b + 1; x < b + 1 + GOAL.rules.graceBells + GOAL.rules.waveEvery + 1; x++) if (G.waveAt(x - GOAL.posted, GOAL.rules) !== null) return x; return null; };
+  // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
+  // bell the card named the wave after it, with this one's troops). The card's "next wave in N turns, about M troops a
+  // host" is that wave's bell and troops.
+  const nextWaveBell = b => { for (let x = b; x < b + 1 + GOAL.rules.graceBells + 2 * GOAL.rules.waveEvery + 1; x++) { const k = G.waveAt(x - GOAL.posted, GOAL.rules); if (k !== null && k > GOAL.wave) return x; } return null; };
+  const nextWaveNo = b => { const x = GOAL.posted === null ? null : nextWaveBell(b); return x === null ? Math.max(0, GOAL.wave + 1) : G.waveAt(x - GOAL.posted, GOAL.rules); };
 
   // ------------------------------------------------------------------ arrival slots, per-bell files
   function slotPut(s) {
@@ -1169,6 +1228,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   ];
   // what happened before the world starts has happened: each step begins at the first bell whose time is still to come
   for (const [name, at] of STEPS) { let b = LIVE.TURN - 6; while (at(b) <= START) b++; st.next[name] = b; }
+  // (fix-tg11-since: the land of every province is made with the world, not at its first read)
+  for (const pv of provinces.values()) territoryFor(pv);
   /** Bring the world up to the clock: every step that is due, in time order; the quota's day. */
   function settle() {
     const t = now();
@@ -1313,7 +1374,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       tombstoned: false, archived: false, resolved: [...st.reports.values()].filter(r => r.bell === b && regionOf(r.province[0], r.province[1]) === region).map(r => r.province) };
   }
   /** What the season record says of the sample world (the hook for the page: the clock's rate, 0 while it stands). */
-  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells } } : {}) });
+  // (verify-pr327: the goal's castles carry their holder now — the goal card's own castlesNow — so that the guide's castle
+  //  step follows a castle lost where the page no longer reads the province: it has no host left there)
+  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
 
   return {
     orders, reveals,
@@ -1373,6 +1436,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if ((m = /^\/h\/bell\/(\d+)\/region\/(\d+)$/.exec(path))) return answer(bellRegion(Number(m[1]), Number(m[2])));
       if ((m = /^\/h\/me\/(\w+)$/.exec(path)) && m[1] === viewer.wallet) return answer(proto && ME ? { ...me(), proto: { land: proto.me() } } : me());
       if (landUpkeep && (m = /^\/h\/world\/wide\/territory\/player\/(\w+)$/.exec(path))) return answer(landSummary(m[1]));
+      if (TRAVEL && path === '/h/demo/travelers') return answer(travelRecord());
       if (GOAL && path === '/h/demo/goal') return answer(goalRecord());
       if (proto && path === '/h/proto/standings') return answer(proto.standings());
       if (proto && path === '/h/proto/preview') return answer(proto.preview(url));
@@ -1391,6 +1455,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (method === 'GET' && path === '/gw/f/relay') return answer({ feePayer: await feePayerName(), blockhash: '11111111111111111111111111111111', lastValidBlockHeight: 1000, programId: PROGRAM, quota });
       if (method === 'GET' && path === '/gw/f/quota') return answer({ ...quota, lamportsLeft: '400000000' });
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
+      if (TRAVEL && method === 'POST' && path === '/gw/f/sample/trade') { const r = travelTrade(body, now()); orders.push({ name: 'TravelerTrade', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (landClaim && method === 'POST' && path === '/gw/f/sample/territory') { const r = claimTile(body, now()); orders.push({ name: 'TerritoryClaim', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (method === 'GET' && path.startsWith('/gw/f/tx/')) {
         const s = st.sent.get(decodeURIComponent(path.slice('/gw/f/tx/'.length)));
@@ -1408,6 +1473,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     settleExploreNow() { return settleExplore(ME, Math.floor(settle())); },
     settleTransitNow(slot) { return settleTransit(ME, slot, Math.floor(settle())); },
     /** For tests: a province's fields as the world holds them (a copy). */
+    /** The travelers (`travelers`): their record (GET /h/demo/travelers) and the trades taken; null when it is off. */
+    travelers: TRAVEL ? () => { settle(); return travelRecord(); } : null,
+    travelLog: TRAVEL ? () => TRAVEL.log : null,
     province: (p, q) => { settle(); const pv = provinces.get(key(p, q)); return pv ? structuredClone(pv) : null; },
     npcLog: st.npcLog,
     // (demo-npc-camps; kept apart from the goal's hooks below `proto`, so the two PRs merge without a conflict here)
@@ -1447,6 +1515,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * and revealed by the keeper, as the neighbours' are).
      */
     testPlay: {
+      /** (fix-tg11-since) Every province's land record as the world keeps it (not as a read shows it), `p,q` → a copy. */
+      land() { settle(); return Object.fromEntries([...territories].map(([k, t]) => [k, structuredClone({ ...t, withdrawn: [...t.withdrawn].sort() })])); },
       join(faction, at = null) {
         const t = Math.floor(settle()), acc = { wallet: viewer.wallet, citizen: viewer.citizen };
         const j = startOrder('Join', { faction, session: new Uint8Array(32).fill(0x22), session_expiry: t + 30 * R.DAY }, acc, t);

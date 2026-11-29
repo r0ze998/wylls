@@ -200,7 +200,8 @@ test('B7: the viewer\'s own contested keep has its own list and says "Defend" �
   assert.match(out, /<h4 class="kr-defend-title" id="conquest-defend-title">Keeps of your nation that another nation is taking<\/h4>/);
   const defend = /<ul class="list kr-rows kr-rows-defend"[^>]*>(.*?)<\/ul>/s.exec(out)[1], others = /<ul class="list kr-rows" aria-labelledby="conquest-reach-title">(.*?)<\/ul>/s.exec(out)[1];
   assert.match(defend, /data-keep-defend="4,-2"/);
-  assert.match(plain(defend), /Province 4,-2 · Held by your nation · 0 defenders · .* Defend · staying on the tile stops their hold/);
+  assert.match(plain(defend), /Province 4,-2 · Held by your nation · 0 defenders · .* Defend staying on the tile stops their hold/);
+  assert.match(defend, /<button type="button" class="btn small primary kr-defend-go" data-act="goto" data-p="4" data-q="-2"/, 'fix-loop34: Defend is a button (no host to measure from: the keep)');
   assert.match(defend, /data-act="goto" data-p="4" data-q="-2"/, 'the way there is kept');
   assert.doesNotMatch(plain(defend), /Fjordal/, 'not named as if it were another nation\'s');
   assert.doesNotMatch(others, /data-p="4" data-q="-2"|Defend/, 'the other nations\' list is theirs alone');
@@ -210,7 +211,7 @@ test('B7: the viewer\'s own contested keep has its own list and says "Defend" �
   setLang('ja');
   const ja = plain(renderReach(s));
   assert.match(ja, /他国が占拠を進めている、あなたの国の砦/);
-  assert.match(ja, /州 4,-2 · あなたの国が保持 · 守備兵 0 · .* 守りに向かう · マスに残れば占拠を止めます/);
+  assert.match(ja, /州 4,-2 · あなたの国が保持 · 守備兵 0 · .* 守りに向かう マスに残れば占拠を止めます/);
 });
 
 test('B7: only a defend row — no "no keep of another nation" claim is lost, and no defend list without one', () => {

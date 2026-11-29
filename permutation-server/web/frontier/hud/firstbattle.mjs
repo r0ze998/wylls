@@ -115,6 +115,23 @@ export function campInBounds(r, { p, q, tile }) {
 }
 
 /**
+ * (fix-loop33, loop-play33 BREAK-6) The march card's "nearby destinations", nearest first by the ROAD: `routeOf(d)` is the
+ * march card's own route question (fmarch.mjs planRoute: `{ok, route: {dirs, secs}}` or `{ok: false, code}`). One the
+ * planner answers "no route" for comes last; one it could not answer for (no rules module, its budget spent, or `budget`
+ * ms already used here) is placed by the straight distance. The list's own order breaks a tie.
+ */
+export function nearestFirst(from, list, routeOf, { budget = 120, now = () => globalThis.performance?.now?.() ?? Date.now() } = {}) {
+  const a = from && tileHex(from.p, from.q, from.tile), t0 = now();
+  const straight = d => { const b = a && tileHex(d.p, d.q, d.tile); return b ? hexDistance(a.q, a.r, b.q, b.r) : 1e6; };
+  return (list ?? []).map((d, i) => ({ d, i, far: straight(d) })).sort((x, y) => x.far - y.far || x.i - y.i).map(x => {
+    let r = null;
+    if (now() - t0 < budget) { try { r = routeOf?.(x.d) ?? null; } catch { r = null; } }
+    const none = r?.ok === false && ['NoPath', 'Path'].includes(r.code);
+    return { ...x, none, len: r?.ok ? r.route.dirs.length : x.far, secs: r?.ok ? Number(r.route.secs) : 0 };
+  }).sort((x, y) => Number(x.none) - Number(y.none) || x.len - y.len || x.secs - y.secs || x.i - y.i).map(x => x.d);
+}
+
+/**
  * The barbarian camp for a first march of host row `r` (screens/host.mjs hostRows): among the camps standing in the
  * provinces the page holds whose tile the viewer may see (`seen(p, q, tile)`, the fog's own test) and that would FIGHT
  * (`campFights`: a camp in a province of 12 holdings sits the battle out — a march there is a non-battle, "Held", no

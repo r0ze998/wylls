@@ -76,7 +76,9 @@ export default {
   "到着と領土の確保を待つ": "Waiting for arrival and the claim",
   "軍勢を選び、届く範囲の空き地か、ほかの国の旗の城（左上の目標カードの「ここへ進軍」）を選んで出発しましょう。城を取ると、勝利までの保持の時間が数え始めます。": "Select a host, then choose an empty tile within reach or another nation's flag castle (\"March here\" on the goal card, top left). Once you take a castle, its hold toward victory starts counting.",
   "次は目標：旗の城": "Next, the goal: the flag castles",
-  "ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたの城と土地を攻めてきます。左上の目標カードに、城と保持の時間が出ています。": "Take {0} flag castles of other nations and hold each for {1} turns to win. The other nations want the same castles and will attack your castles and land. The goal card at the top left shows the castles and their hold times.",
+  "旗の城を取る": "Take a flag castle",
+  "ほかの国の旗の城へ軍勢を進軍させて取りましょう（左上の目標カードの「ここへ進軍」）。城を取ると、勝利までの保持の時間が数え始めます。": "March a host on another nation's flag castle and take it (\"March here\" on the goal card, top left). Once you take a castle, its hold time toward the win starts.",
+  "ほかの国の旗の城を{0}つ取り、それぞれ{1}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。": "Take {0} flag castles of other nations and hold each for {1} turns to win. The other nations want the same castles and will attack the castles you capture. They also send hosts onto your land, but marching never takes land. The goal card at the top left shows the castles and their hold times.",
   "領土の変化を見る": "View territory changes",
   "最初の領土を確保しました": "Your first land is claimed",
   "建設と訓練に資源を配分し、次の土地へ軍勢を送りましょう。斥候の探索や村の昇格も続けられます。": "Allocate resources to buildings and troops, then send your host to the next tile. You can also explore with Scouts and upgrade your village.",
@@ -205,6 +207,8 @@ export default {
   '参加済みの国の土地を選んでください。': 'Choose land within the nation you have joined.',
   'この土地は現在選べません。候補を更新して別の土地を選んでください。': 'This land is no longer available. Refresh the candidates and choose another site.',
   'あなたの村を確定しています…': 'Confirming your village…',
+  'その土地は、いま別の村が先に取りました。空いている別の土地を探しています…': 'Another village took that place a moment ago. Looking for another free place…',
+  '空いている土地が、確定のあいだに別の村で埋まりました。候補を更新して、もう一度押してください。': 'The free places were taken by other villages while yours was being confirmed. Refresh the candidates and press again.',
   '土地の確定を確認できませんでした。再確認するか、候補を更新してください。': 'The land grant could not be confirmed. Check again or refresh the candidates.',
   '参加を完了できませんでした。接続を確認して再試行してください。': 'Joining could not be completed. Check your connection and try again.',
   'ここが、あなたの村です。': 'This is your village.',
@@ -502,6 +506,7 @@ export default {
   // ---- keeps in the records (screens/chronicle.mjs, screens/conquest.mjs, screens/report.mjs)
   'そこへ移動': 'Go there',
   'あなたの国の砦': 'Your nation\'s keep', '{0}の砦': '{0}\'s keep',
+  '野営地の兵は地図のテントのとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。': 'The camp\'s troops are as its tent on the map shows. Whether other hosts stand there cannot be told from here.',
   '砦の守備兵は記録のとおりです。ほかの軍勢がいるかどうかは、ここからはわかりません。': 'The keep\'s defenders are as recorded. Whether other hosts stand there cannot be told from here.',
   '州 {0},{1} の砦の争奪が始まった（{2} → {3}）': 'A contest began for the keep of province {0},{1} ({2} → {3})',
   '州 {0},{1} の砦が奪われた（{2} → {3}）': 'The keep of province {0},{1} was taken ({2} → {3})',
@@ -1778,6 +1783,8 @@ export default {
   '送信待ちを取り消しました。編成の内容（兵種・兵数・場所）が変わったためです。命令は送られていません。確かめてから、もう一度押してください。': 'The waiting send is cancelled because the host to form changed (unit, troops or place). The order was not sent. Check it, then press again.',
   '送信待ちを取り消しました。この世界ではいま編成を送れません。命令は送られていません。': 'The waiting send is cancelled: a host cannot be formed in this world now. The order was not sent.',
   '編成の送信待ちです。州のターンの決着がつき次第、この編成を1回だけ送ります（ターン {0} まで。取り消せます）。': 'Waiting to send: as soon as the province has finished its turn, this order to form a host is sent once (until turn {0}; you can cancel).',
+  // (fix-loop34: a press the runner refused before it ran, NotResident 26 — the same muster now waits and is sent once)
+  '送るあいだにターンが変わり、州の前のターンの決着がまだでした（編成は送られていません）。決着がつき次第、この編成を1回だけ送ります（ターン {0} まで。取り消せます）。': 'The turn changed while sending and the province had not finished its last turn (the order to form a host was not sent). It is sent once as soon as the province has finished its turn (until turn {0}; you can cancel).',
   '送信待ち：州のターンの決着がつき次第、この編成を1回だけ送ります（ターン {0} まで）。兵種・兵数・場所が変わったら、送らずに取り消します。': 'Waiting to send: as soon as the province has finished its turn, this order to form a host is sent once (until turn {0}). If the unit, troops or place change, it is cancelled instead of sent.',
   '{0} 押すと、整い次第この編成を1回だけ送ります（兵種・兵数・場所が変わったら送らずに取り消します）。': '{0} A press sends this order to form a host once, as soon as it can be sent (if the unit, troops or place change, it is cancelled instead of sent).',
   // round 22: local play's own messages in the controller had no English (an English player saw Japanese — at the moment

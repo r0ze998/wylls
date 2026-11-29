@@ -20,6 +20,23 @@ export function localPlaySettings(env = {}) {
     if (!u || !loop(env.WYLLS_MCP_PAGE_ORIGIN) || u.origin !== env.WYLLS_MCP_PAGE_ORIGIN) return { error: 'WYLLS_MCP_PAGE_ORIGIN: the launcher page\'s loopback origin, nothing after the port (e.g. http://localhost:41920)' };
     pageOrigin = u.origin;
   }
-  return { ...s, pageOrigin };
+  // (civbench-impl, off by default) WYLLS_MCP_WORLD_GOALS=1: the win-state digest in get_village_status + get_world_goals
+  // (the judge is served on the launcher's origin, so it needs WYLLS_MCP_PAGE_ORIGIN). WYLLS_MCP_NARRATE=1: a short
+  // English narration made from the same JSON (P5, owner Q-CB-8 a). Any other value is refused, never guessed.
+  const onOff = k => (env[k] === undefined || env[k] === '' ? false : env[k] === '1' ? true : null);
+  const worldGoals = onOff('WYLLS_MCP_WORLD_GOALS'), narrate = onOff('WYLLS_MCP_NARRATE');
+  if (worldGoals === null) return { error: 'WYLLS_MCP_WORLD_GOALS: 1 or unset' };
+  if (narrate === null) return { error: 'WYLLS_MCP_NARRATE: 1 or unset' };
+  if (worldGoals && pageOrigin === null) return { error: 'WYLLS_MCP_WORLD_GOALS=1 needs WYLLS_MCP_PAGE_ORIGIN (the world\'s goals judge is on the launcher page\'s origin)' };
+  // (WYLLS_MCP_GOALS_URL: the judge of the world, on the page origin, under the WORLD's own proxy port — the launcher serves
+  //  it only there, not under an external resident's proxy that WYLLS_MCP_HERALD names; without it: under WYLLS_MCP_HERALD's port)
+  let goalsUrl = null;
+  if (env.WYLLS_MCP_GOALS_URL !== undefined && env.WYLLS_MCP_GOALS_URL !== '') {
+    if (!worldGoals) return { error: 'WYLLS_MCP_GOALS_URL goes with WYLLS_MCP_WORLD_GOALS=1' };
+    let u = null; try { u = new URL(env.WYLLS_MCP_GOALS_URL); } catch { u = null; }
+    if (!u || u.origin !== pageOrigin || !/^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname) || u.search || u.hash) return { error: 'WYLLS_MCP_GOALS_URL: <WYLLS_MCP_PAGE_ORIGIN>/goals-world/<world proxy port>/goals/state' };
+    goalsUrl = u.href;
+  }
+  return { ...s, pageOrigin, ...(worldGoals ? { worldGoals } : {}), ...(goalsUrl ? { goalsUrl } : {}), ...(narrate ? { narrate } : {}) };
 }
 

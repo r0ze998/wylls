@@ -23,8 +23,8 @@
 // that clash is new (app.mjs autoBattles); for these scenes that start is
 // called off here (`battle:ask`), or the scene would play twice.
 //
-// It is mounted with the keeps (map/keepmount.mjs), so it runs only where a
-// map is and only on a conquest season. It sends no order.
+// It is mounted with the keeps (map/keepmount.mjs), so it runs only where a map is, on a conquest season and (fix-loop32)
+// in a sample world's arrival-control territory (the walletless demo: map/keepmount.mjs ownClashOn). It sends no order.
 import { FS, invalidate } from '../fstate.mjs';
 import { L, fmtNum } from '../../lang.mjs';
 import { hostParts } from '../faddr.mjs';
@@ -34,8 +34,10 @@ import { createHerald } from '../herald.mjs';
 import { config } from '../config.mjs';
 import { bus as pageBus } from '../fx/bus.mjs';
 import { battleScene, BATTLE_SPEEDS, PHASE } from '../people/battle.mjs';
+import { troopsOf } from '../fmarch.mjs';
 import { noticeProvince } from '../hud/place.mjs';
 import { said } from '../hud/words.mjs';
+import { decodeClashOut, fromInputsRequest, outcomeDigest } from '../screens/report.mjs';
 
 const int = Number.isInteger;
 /** The notifications kept (hud/feed.mjs FEED_MAX). */
@@ -95,16 +97,69 @@ export function ownClashText(fs, { p, q, bell }, part) {
 }
 
 /**
+ * (fix-loop31, LP31 BREAK-3) What was left of one of the viewer's own rows `s` of a scene: the herald's recomputed fate
+ * of that fighter where the report has one (`fighters`: the report's `decoded.fighters`, given only when its
+ * `heraldCheck` is "match" — the chain's own outcome), else the scene's. A host that RETREATED from the tile is not in
+ * the roster of a Province read a few turns later (it went home: OP_LEAVE, its troops back in the village's reserve),
+ * and the scene counts it as fallen: the defender's notice read 「452 兵を失いました」 for a retreat whose report says
+ * 68 / 452. Without the herald's fates, a row the scene says fell in a Province read later than the turn right after
+ * the clash is not known (no number is said).
+ */
+export function ownRowAfter(s, { bell, after = null, fighters = null } = {}) {
+  const f = (fighters ?? []).find(x => String(x?.id) === String(s.id) && !!x.arrival === (s.kind === 'arrival'));
+  if (f && Number.isFinite(Number(f.troops))) return { ...s, after: Math.min(troopsOf(Number(f.troops)), s.before), fate: f.fate ?? s.fate };
+  const late = !!after && int(after.resolvedNext) && int(bell) && after.resolvedNext > bell + 1;
+  return late && s.after === 0 && s.kind !== 'arrival' ? { ...s, after: null, fate: null } : s;
+}
+
+/**
+ * (fix-loop33, loop-play33 BREAK-3) The fighters' fates of a clash from the record's own bytes, resolved by this page's
+ * kernel (`resolve_from_inputs`, the call of "Verify in this browser"), in the shape of the herald's `decoded.fighters`
+ * — only when the outcome hashes to the record's own outcome digest; null otherwise (no kernel, no bytes, another digest).
+ * The sample world's report names no fighters: a host pushed out of a castle's province, which the page then stops
+ * reading, had a notice without a number, and only after every retry had passed.
+ */
+export function recomputedFighters(kernel, report, bell) {
+  try {
+    const want = report?.outcomeDigest, seedHex = report?.seed;
+    if (!kernel || typeof want !== 'string' || typeof seedHex !== 'string' || !/^[0-9a-f]{64}$/i.test(seedHex) || !report.province_before_b64 || !report.inputs_b64) return null;
+    const seed = Uint8Array.from(seedHex.match(/../g), x => parseInt(x, 16));
+    const r = kernel.call('resolve_from_inputs', fromInputsRequest({ provinceBytes: fromBase64(report.province_before_b64), inputsBytes: fromBase64(report.inputs_b64), bell, seed }));
+    if (!r.ok || r.status !== undefined) return null;
+    const out = decodeClashOut(r.value);
+    if (out.digest !== want.toLowerCase() || outcomeDigest(out.outcome) !== out.digest) return null;
+    return out.outcome.fighters.map(f => ({ id: String(f.id), arrival: !!f.arrival, troops: f.troops, fate: f.fate.kind, engaged: !!f.engaged }));
+  } catch { return null; }
+}
+
+/** Whether the notice of this clash can be written whole without the province after the turn: every own row has its fate in `fighters`, and no keep's defenders (told from that province) are among the foes. */
+export function toldByFates(fs, { p, q, bell, inputs, before, fighters }) {
+  if (!fighters?.length) return false;
+  const scene = battleScene({ p, q, bell, inputs, before, after: null }), part = scene ? ownPart(fs, scene) : null;
+  return !!part && !part.keep && part.me.every(s => fighters.some(f => String(f?.id) === String(s.id) && !!f.arrival === (s.kind === 'arrival') && Number.isFinite(Number(f.troops))));
+}
+
+/**
  * The notification of such a clash, or null when the record is not one of them: `{id: 'cl:P,Q,bell', kind: 'battle',
  * bell, p, q, tile, battle: {p, q, bell}, text, residents}` (the id and the shape of hud/feed.mjs's own `cl:` line, so
  * that the two are one line wherever both are made). `report`: the herald's clash report (`inputs_b64`,
  * `province_before_b64`); `after`: the Province after that turn, or null when the page does not have it yet.
  */
-export function ownClashItem(fs, { p, q, bell, inputs, before, after }) {
+export function ownClashItem(fs, { p, q, bell, inputs, before, after, fighters = null }) {
   const scene = battleScene({ p, q, bell, inputs, before, after });
-  const part = scene ? ownPart(fs, scene) : null;
-  if (!part) return null;
+  const found = scene ? ownPart(fs, scene) : null;
+  if (!found) return null;
+  const part = { ...found, me: found.me.map(s => ownRowAfter(s, { bell, after, fighters })) };
   return { id: `cl:${p},${q},${bell}`, kind: 'battle', bell: fs?.nowBell ?? bell, p, q, tile: part.tile, battle: { p, q, bell }, ...said(() => ownClashText(fs, { p, q, bell }, part)), residents: !!scene.residents };
+}
+
+/** How many of the viewer's own clashes the page keeps (hud/feed.mjs OWN_CLASHES_MAX). */
+const OWN_CLASHES_KEEP = 24;
+/** `list` (the page's `ownClashes`, newest first) with clash `c` `{p, q, tile, bell}` — once. */
+export function withOwnClash(list, c) {
+  const out = [...(list ?? [])];
+  if (!out.some(x => x.p === c.p && x.q === c.q && x.bell === c.bell)) out.push(c);
+  return out.sort((a, b) => b.bell - a.bell).slice(0, OWN_CLASHES_KEEP);
 }
 
 /** The CLASH records of the log the page has read that had an engagement: `[{p, q, bell}]`. */
@@ -177,8 +232,12 @@ export function mountOwnClash({ state = () => FS, enabled = () => true, bus = pa
         const now = state().provinces?.get?.(`${c.p},${c.q}`)?.province ?? null, after = now && now.resolvedNext > c.bell ? now : null;
         // (what was lost is told from the province after the turn: asked again until the page has read it. A clash with
         // arrivals can be told without it in the end: who came is in the record's own inputs)
-        ready = !!after || (tries >= RETRIES && (r.inputs.arrivals ?? []).some(a => a.present === 1 || a.present === true));
-        if (ready) item = ownClashItem(state(), { ...c, inputs: r.inputs, before, after });
+        // (fix-loop31: the herald's fates of the fighters, where its recompute matched the chain's outcome digest;
+        //  fix-loop33: where the report names none, this page's own recompute of the same record, held to the same digest)
+        const named = r.report?.heraldCheck === 'match' && Array.isArray(r.report?.decoded?.fighters) ? r.report.decoded.fighters : null;
+        const fighters = named?.length ? named : recomputedFighters(state().kernel, r.report, c.bell) ?? named;
+        ready = !!after || toldByFates(state(), { ...c, inputs: r.inputs, before, fighters }) || (tries >= RETRIES && (r.inputs.arrivals ?? []).some(a => a.present === 1 || a.present === true));
+        if (ready) item = ownClashItem(state(), { ...c, inputs: r.inputs, before, after, fighters });
       }
     } catch (e) { globalThis.console?.warn?.('frontier own clash:', e); }
     if (!ready && tries < RETRIES) { later(() => { consider(c, tries + 1); }, RETRY_MS); return false; }
@@ -188,6 +247,10 @@ export function mountOwnClash({ state = () => FS, enabled = () => true, bus = pa
     const f = state(), speed = BATTLE_SPEEDS[f.ui?.battleFx ?? 'normal'] || 0;
     // (the notifications' own list, as app.mjs keeps it: newest first, one line an id)
     if (!(f.feed ?? []).some(x => x.id === item.id)) f.feed = [{ ...item, at: Date.now() }, ...(f.feed ?? [])].slice(0, FEED_KEEP);
+    // (fix-loop31, LP31 BREAK-3: the clash is the viewer's own — it goes on its list of clash reports too, as a march's
+    //  resolved clash does: hud/feed.mjs ownClashesFrom. A host that stood on its own nation's keep and fought there as a
+    //  resident had its report only behind this notice's 報告)
+    f.ownClashes = withOwnClash(f.ownClashes, { p: c.p, q: c.q, tile: item.tile ?? null, bell: c.bell });
     camera.set(key, speed > 0 && !!f.ui?.autoPan);
     bus.emit('feed', { turn: f.nowBell ?? item.bell, fresh: [{ ...item, faction: f.citizen?.faction ?? null,
       ...(speed > 0 ? { scene: (item.residents ? PHASE.end - PHASE.deploy : PHASE.end) / speed, focus: !!f.ui?.autoPan } : {}) }] });

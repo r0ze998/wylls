@@ -1,0 +1,225 @@
+// The walletless demo on a phone (demo-phone-layout, owner r0ze 2026-11-29 12:16): where the notices go while the goal
+// card is open (Q-LPP-1), what the host card's "March" does when its cards leave no map to press (Q-LPP-2), and the
+// "turn your phone upright" notice on a phone held sideways (Q-V332-1). Bundled into the page (src/page-app.mjs) next to
+// the goal card (goalhud.mjs calls placeNotices / phoneMarch from its own placement). Layout only: nothing is saved,
+// nothing is sent, the world and its id are untouched.
+//
+// r0ze gave no choice for Q-LPP-1/2 ("pick by playtest merit, keep it reversible"): the playtest's choice is the ONE
+// constant below. Every option stays built in; set a letter back to switch (reports/demo-phone-layout.md has the numbers).
+//
+//   notices  'a'  the open goal card folds itself when a notice would not fit under it (and opens again when the
+//                 notices are gone, unless the player pressed Show/Fold meanwhile)
+//            'b'  notices lie over the goal card (they are not pushed under it)
+//            'c'  notices go under the card, and the open card is kept short enough that a notice fits above the
+//                 bottom plate (the card scrolls inside)
+//            whichever is chosen, a notice is never left behind the plate, the village/host card or an open drawer: if
+//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice)
+//   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
+//                 top ("Press the destination tile" · World chart · Back)
+//            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
+//                 castle as its destination); pressing a map tile still works
+//            'c'  the host card's March on a phone opens the order sheet (the Hosts → March sheet) at once
+//            null the page's own March card, unchanged
+import { lang } from '../../../permutation-server/web/lang.mjs';
+import { CIV_NAMES } from '../../../permutation-server/web/i18n.mjs';
+
+export const PHONE_LAYOUT = Object.freeze({ notices: 'c', march: 'b' });
+
+/** The strings, English and Japanese. */
+export const TEXT = {
+  en: {
+    upTitle: 'Please turn your phone upright',
+    upText: 'The demo is laid out for a phone held upright. Turn it, and the game goes on right where it is.',
+    upGo: 'Continue sideways anyway',
+    pick: 'Press the destination tile on the map. The flags are the castles.',
+    chart: 'World chart', back: 'Back',
+    castles: 'Or march on a flag castle:',
+    castle: n => `${n}'s castle`, march: 'March here',
+  },
+  ja: {
+    upTitle: 'スマートフォンを縦にしてください',
+    upText: 'この体験版は、縦に持った画面に合わせてあります。縦にすると、そのまま続きから遊べます。',
+    upGo: '横のまま続ける',
+    pick: '地図で行き先のマスを押してください。旗が城です。',
+    chart: '全体図', back: '戻る',
+    castles: '旗の城へ進軍する：',
+    castle: n => `${n}の城`, march: 'ここへ進軍',
+  },
+};
+const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
+const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// a phone held sideways: touch, landscape, short. A tablet (768+ px high) and a desktop (a fine pointer) never match.
+export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
+const CSS = `
+#demo-upright{display:none}
+@media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
+#demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:16px/1.45 system-ui,sans-serif;text-align:center}
+#demo-upright .du-card{max-width:520px}
+#demo-upright svg{display:block;margin:0 auto 10px}
+#demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
+#demo-upright p{margin:0 0 14px}
+#demo-upright button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid rgba(243,234,210,.5);background:none;color:inherit;font:inherit;cursor:pointer}
+body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:hidden!important}
+#dpl-pick{position:fixed;left:8px;right:8px;top:96px;z-index:40;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.3 system-ui,sans-serif}
+#dpl-pick p{margin:0;flex:1;min-width:0}
+#dpl-pick button{flex:none;min-height:44px;padding:4px 10px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
+#dpl-pick button.primary{background:#c9a24a;color:#1a1408;border-color:#c9a24a}
+.hand-pop .dpl-castles{margin:6px 10px 2px;padding:0;list-style:none;font:13px/1.3 system-ui,sans-serif}
+.hand-pop .dpl-castles p{margin:0 0 4px;font-weight:600}
+.hand-pop .dpl-castles li{display:flex;align-items:center;gap:8px;padding:2px 0}
+.hand-pop .dpl-castles li span{flex:1;min-width:0}
+.hand-pop .dpl-castles button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+#demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
+`;
+const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3" fill="none" stroke="#ffd24d" stroke-width="3"/><circle cx="32" cy="39" r="1.8" fill="#ffd24d"/><path d="M12 50a22 22 0 0 0 36 4" fill="none" stroke="#f3ead2" stroke-width="2.5"/><path d="M44 49l5 5-7 2" fill="none" stroke="#f3ead2" stroke-width="2.5"/></svg>';
+
+let started = null;
+/** Once per page: the style, the upright notice and the press handlers of the chosen options. */
+export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
+  if (!doc || started) return started;
+  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], castlesAt: 0, pending: null, frontier: () => doc.getElementById('frontier') ?? doc.body };
+  started = st;
+  const style = doc.createElement('style');
+  style.id = 'demo-phone-style'; style.textContent = CSS;
+  doc.head.appendChild(style);
+  // the upright notice: shown by the media query alone (no script decides it); "Continue sideways anyway" lasts until
+  // the page is loaded again (nothing is saved)
+  const up = doc.createElement('section');
+  up.id = 'demo-upright'; up.setAttribute('role', 'dialog'); up.setAttribute('aria-modal', 'true'); up.setAttribute('aria-labelledby', 'demo-upright-title');
+  const fillUp = () => { const t = T(); up.innerHTML = `<div class="du-card">${PHONE_SVG}<h2 id="demo-upright-title">${esc(t.upTitle)}</h2><p>${esc(t.upText)}</p><button type="button" data-du="go">${esc(t.upGo)}</button></div>`; up.lang = lang() === 'en' ? 'en' : 'ja'; };
+  fillUp();
+  doc.body.appendChild(up);
+  up.addEventListener('click', e => { if (e.target.closest?.('[data-du="go"]')) doc.body.classList.add('dpl-sideways-ok'); });
+  // (the page's language may be switched: the notice follows it)
+  new MutationObserver(() => { if (up.lang !== (lang() === 'en' ? 'en' : 'ja')) fillUp(); }).observe(doc.documentElement, { attributes: true, attributeFilter: ['lang'] });
+
+  // the goal card's own Show / Fold: the player's choice, an automatic fold is no longer undone
+  doc.addEventListener('click', e => { if (e.target.closest?.('#demo-goal [data-dg="fold"]')) st.auto = null; }, true);
+  // Q-LPP-2 (c): on a phone, the host card's March opens the order sheet of that host (the Hosts → March sheet)
+  doc.addEventListener('click', e => {
+    if (!narrow()) return;
+    const m = e.target.closest?.('[data-act="hand-march"]');
+    if (m && choice.march === 'c' && m.dataset.host && m.getAttribute('aria-disabled') !== 'true') { m.dataset.act = 'compose'; m.dataset.stay = 'map'; }
+    const c = e.target.closest?.('[data-dpl-castle]');
+    if (c) st.pending = { p: c.dataset.p, q: c.dataset.q, tile: c.dataset.tile, at: Date.now() };
+    const b = e.target.closest?.('[data-dpl]');
+    if (b?.dataset.dpl === 'back') pressAct(doc, '.hand [data-act="hand-march"]');
+    if (b?.dataset.dpl === 'chart') pressAct(doc, '.hand-pop [data-act="hand-far"][data-how="chart"]');
+  }, true);
+  return st;
+}
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+/** Press a control of the page (its own click handler runs, as for a tap). */
+function pressAct(doc, sel) { const e = doc.querySelector(sel); if (e) e.click(); return !!e; }
+
+/** The top of what stands at the foot of a phone's screen: the plate (the resting sheet) or an open drawer, the village/host card, the tabs. */
+function footTop(doc) {
+  let top = globalThis.innerHeight;
+  // (on a phone the plate is the page's resting sheet, #panel with its drawer closed: its top counts, open or not)
+  const els = doc.querySelectorAll('#panel, #rail > *, .hand, #tabs');
+  for (const e of els) { if (!shown(e)) continue; const r = e.getBoundingClientRect(); if (r.height > 0 && r.width > 0 && r.top > 120) top = Math.min(top, r.top); }
+  return top;
+}
+
+/**
+ * Q-LPP-1: where a phone's notices stand while the goal card is up (called from the goal card's placement).
+ * `card` is #demo-goal. Wide pages are left as they are.
+ */
+export function placeNotices(card, doc = globalThis.document) {
+  const st = started, feed = doc.getElementById('feed');
+  if (!feed || !st) return;
+  const choice = st.choice.notices;
+  if (!narrow()) { if (feed.style.marginTop) feed.style.marginTop = ''; if (feed.style.zIndex) feed.style.zIndex = ''; card.classList.remove('dpl-cap'); return; }
+  const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off');
+  const open = up && !card.classList.contains('folded') && !(card.classList.contains('dg-short') && !card.classList.contains('dg-forced')) && !card.classList.contains('dg-auto-fold');
+  const notices = feed.childElementCount > 0;
+  const foot = footTop(doc);
+  // (c) the open card ends where one notice still fits above the foot (it scrolls inside)
+  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
+  if (choice === 'c' && open && !drawer) {
+    const reserve = Math.max(84, notices ? feed.getBoundingClientRect().height : 0);
+    const cap = Math.max(90, Math.floor(foot - card.getBoundingClientRect().top - 6 - reserve - 6));
+    const v = `${cap}px`;
+    if (card.style.getPropertyValue('--dpl-cap') !== v) card.style.setProperty('--dpl-cap', v);
+    card.classList.add('dpl-cap');
+  } else card.classList.remove('dpl-cap');
+  // (a) a notice that would not fit under the open card folds it (once per notice); the card opens again when the
+  // notices are gone, unless the player pressed Show / Fold in between
+  if (choice === 'a') {
+    const first = feed.firstElementChild;
+    if (open && first && !st.seen.has(first)) {
+      st.seen.add(first);
+      const cr = card.getBoundingClientRect();
+      if (cr.bottom + 6 + feed.getBoundingClientRect().height > foot) { card.classList.add('folded'); st.auto = card; }
+    }
+    if (!notices && st.auto === card && card.classList.contains('folded')) { card.classList.remove('folded'); st.auto = null; }
+  }
+  // the notices move under the card (a, c; b: they lie over it) ... but never past the foot
+  const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had, h = notices ? feed.getBoundingClientRect().height : 0;
+  const cr = up && notices ? card.getBoundingClientRect() : null;
+  let mt = choice !== 'b' && cr && top < cr.bottom + 6 && top > cr.top - 60 ? Math.ceil(cr.bottom + 6 - top) : 0;
+  if (notices && top + mt + h > foot) mt = Math.max(0, Math.floor(foot - h - top));
+  const v = mt ? `${mt}px` : '';
+  if (feed.style.marginTop !== v) feed.style.marginTop = v;
+  // over the goal card wherever the two meet (b always; a and c when lifted to fit)
+  const over = !!cr && top + mt < cr.bottom && top + mt + h > cr.top;
+  const z = over ? String((parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1) : '';
+  if (feed.style.zIndex !== z) feed.style.zIndex = z;
+}
+
+/** Q-LPP-2 (a), (b): the March card on a phone (called from the goal card's placement; c is a press handler). */
+export function phoneMarch(doc = globalThis.document) {
+  const st = started;
+  if (!st) return;
+  // (by its box, not its visibility: (a) hides it)
+  const pop = doc.querySelector('.hand-pop'), far = narrow() && pop && pop.getClientRects().length > 0 ? pop.querySelector('[data-act="hand-far"]') : null;
+  const host = far ? doc.querySelector('.hand [data-act="hand-march"]')?.dataset.host ?? '' : '';
+  const choice = st.choice.march;
+  // (a) the cards step aside; a strip at the top says what to press and leads back
+  const pick = choice === 'a' && !!far;
+  if (doc.body.classList.contains('dpl-pick') !== pick) doc.body.classList.toggle('dpl-pick', pick);
+  let strip = doc.getElementById('dpl-pick');
+  if (pick && !strip) {
+    const t = T();
+    strip = doc.createElement('div'); strip.id = 'dpl-pick'; strip.setAttribute('role', 'status');
+    strip.innerHTML = `<p>${esc(t.pick)}</p><button type="button" data-dpl="chart">${esc(t.chart)}</button><button type="button" class="primary" data-dpl="back">${esc(t.back)}</button>`;
+    st.frontier().appendChild(strip);
+  } else if (!pick && strip) strip.remove();
+  // (b) the rival flag castles, each with "March here", inside the March card
+  if (choice === 'b' && far && host) {
+    if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
+    const html = castlesHtml(st.castles, host);
+    const box = pop.querySelector('.dpl-castles');
+    if (html && (!box || box.dataset.html !== html)) {
+      box?.remove();
+      const el = doc.createElement('div'); el.className = 'dpl-castles'; el.dataset.html = html; el.innerHTML = html;
+      const foot = pop.querySelector('.pop-far');
+      if (foot) foot.before(el); else pop.appendChild(el);
+    }
+  }
+  // the order sheet a castle's "March here" opened: its destination is that castle's tile
+  if (st.pending) {
+    if (Date.now() - st.pending.at > 6000) st.pending = null;
+    else if (doc.getElementById('mc-title')) {
+      const b = doc.createElement('button'), p = st.pending;
+      st.pending = null;
+      b.type = 'button'; b.hidden = true; Object.assign(b.dataset, { act: 'dest-quick', p: p.p, q: p.q, tile: p.tile });
+      st.frontier().appendChild(b); b.click(); b.remove();
+    }
+  }
+}
+async function loadCastles(st) {
+  try {
+    const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.();
+    if (!g || g.player === null || g.player === undefined) { st.castles = []; return; }
+    st.castles = g.castles.filter(c => c.nation !== g.player && c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
+  } catch { /* the world is reloading: the next look */ }
+}
+function castlesHtml(castles, host) {
+  if (!castles.length) return '';
+  const t = T(), name = n => CIV_NAMES[KEYS[n]] ?? '—';
+  return `<p>${esc(t.castles)}</p><ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${castles.map(c => `<li data-castle="${c.nation}"><span>${esc(t.castle(name(c.nation)))}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
+}

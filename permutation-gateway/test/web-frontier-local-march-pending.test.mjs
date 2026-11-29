@@ -99,7 +99,7 @@ test('the controller: armed only on local play\'s test march with a known world 
   assert.match(c, /export const DEVNET_WAIT_REFRESH_MS = 5_000;/);
   assert.match(c, /if \(!localPlay\) \{ const t = Date\.now\(\); if \(t - devnetWaitRead < DEVNET_WAIT_REFRESH_MS\) return Promise\.resolve\(\); devnetWaitRead = t; \}/);
   assert.match(c, /onPageHide: f => \{ globalThis\.addEventListener\?\.\('pagehide', f\);/);
-  assert.match(c, /const m = composerMarch\(FS, composerArrival\(FS\)\);\n  const problems = checkMarch\(m\)\.filter\(p => p !== 'NoDestination'\);/);
+  assert.match(c, /const m = composerMarch\(FS, composerArrival\(FS\)\);\n(?:  \/\/.*\n)*  const problems = settleNow\(checkMarch\(m\)\.filter\(p => p !== 'NoDestination'\), /);
   const block = c.slice(c.indexOf('const localMarchTrial = '), c.indexOf('async function sendTheMarch()'));
   assert.doesNotMatch(block, /localStorage|sessionStorage|saveUi|indexedDB|book\.|setInterval|sign[T]ransaction/, 'memory only; the driver owns the timer; nothing is signed while it waits');
   assert.match(c, /'march-wait-cancel': \(\) => pendingDriver\.cancel\('cancel'\),/);

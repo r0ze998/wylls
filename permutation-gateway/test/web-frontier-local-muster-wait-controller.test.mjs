@@ -127,6 +127,23 @@ test('an ordinary press when ready (mid-turn) sends at once; at the turn\'s very
   C.ACTIONS['muster-wait-cancel'](); t = T0;
 });
 
+test('fix-loop34 BREAK-2: the page\'s turn still the old one while the chain\'s has moved on — the press waits (sent once later), never sent at once into NotResident', async () => {
+  // (loop-play34 world A: the first Form 22 s after joining was sent at once and refused Custom(26). The page's model —
+  //  FS.nowBell — said turn 12, so the province (resolved through 12) looked settled; the chain was at turn 14, where the
+  //  program wants it resolved through 13. The press is judged by the chain's turn now, as each look of the waiting send is)
+  scene({ resolvedNext: 12 }); sends = []; t = 600 * 14 + 300;   // the chain: turn 14, mid-turn; FS.nowBell stays 12
+  C.ACTIONS['muster-send-wait']();
+  assert.equal(C.musterWaitArmed(), true, 'armed: the province has not settled the chain\'s previous turn');
+  await settle(300);
+  assert.equal(musters().length, 0, 'nothing sent at once');
+  // the province catches up: the ONE waiting send goes
+  FS.provinces.get('2,0').province = { ...FS.provinces.get('2,0').province, resolvedNext: 13 };
+  await settle(600);
+  assert.equal(C.musterWaitArmed(), false, 'the waiting send ended');
+  assert.equal(musters().length, 1, 'exactly one order, once the province is in step');
+  C.ACTIONS['muster-wait-cancel'](); t = T0;
+});
+
 test('outside local play\'s gate (no signer key for this wallet): nothing is armed or sent', async () => {
   scene(); sends = []; FS.wallet = { address: 'Other1111111111111111111111111111111111111' };
   C.ACTIONS['muster-send-wait']();
