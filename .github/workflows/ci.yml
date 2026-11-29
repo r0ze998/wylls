@@ -79,7 +79,19 @@ jobs:
       - name: CI stays key-free on push and pull request
         run: |
           python3 -c 'import yaml' 2>/dev/null || pip install --user pyyaml==6.0.2
-          python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml
+          python3 scripts/ci/check-ci-keyfree.py .github/workflows/ci.yml .github/workflows/pages-demo.yml
+      # (test-gaps-10: the checker's walletless-demo smoke rule on small workflow files; #309, finish-pr309 N6)
+      - name: Key-free checker, demo smoke rule (temp workflow files; no browser)
+        run: |
+          python3 scripts/tests/test_ci_keyfree_demo_smoke.py
+          # (test-gaps-13: more shell forms, every workflow file, and the forms that still pass, as expected failures)
+          python3 scripts/tests/test_ci_keyfree_shell_forms.py
+      # test-gaps-13: the features merged OFF (⑪(b) declarative-effects #317, ⑥ chain link #329) are named and enabled
+      # only where allowed, and every job that builds what ships poisons their sources first (scripts/ci/flag-off.py).
+      - name: Flag-off guard (static rules and its own tests)
+        run: |
+          python3 scripts/ci/flag-off.py check
+          python3 scripts/tests/test_flag_off.py
       - name: Local play kit (scripts/play-local.sh) arguments and refusals (no build, no world)
         run: python3 -I scripts/tests/test_play_local.py
 
@@ -119,6 +131,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchains
         # The root, crate and svm-tests rust-toolchain.toml files select them;
         # rustup may not auto-install, so both are installed explicitly.
@@ -242,6 +257,11 @@ jobs:
       - name: Six-nation map timelapse tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/demo/sixnation/map test/lib.test.mjs
+      # The AI-player metrics (scripts/ai-metrics, civbench-mcp-plan): pure counting over hand-made decision logs —
+      # monitoring per domain and plan follow-through (RAG@N). No world, no network, no key; nothing runs the tool itself.
+      - name: AI-player metrics tool tests (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
@@ -330,6 +350,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchains
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
       - uses: actions/cache@v4
@@ -383,6 +406,17 @@ jobs:
         run: |
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::territory_tests proc::wide::territory:: --test-threads=1
           cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land
+      # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
+      # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
+      - name: "Flag-off: every program feature set the build scripts ship compiles without the flag-off sources"
+        run: |
+          for f in \
+            trace oracle test-beacon custody-preview nft-experimental rights-experimental,test-beacon \
+            devnet-playable-sbf localnet-expedition-sbf localnet-conquest-sbf localnet-nft-sbf localnet-land-sbf localnet-coexist-sbf
+          do
+            echo "== $f"
+            cargo check --locked -p permutation-frontier --lib --features "$f"
+          done
       # Moved to key-tests: the SBF v2 builds (twice; Prize for cross-program
       # tests) and the LiteSVM suite G1-G13.
       # The LiteSVM harness itself (67k lines of tests) was formatted and linted
@@ -447,6 +481,7 @@ jobs:
         run: |
           cargo clippy --locked -p permutation-rules --features capacity-preview --all-targets -- -D warnings
           cargo clippy --locked -p permutation-rules --features std,territory-preview --all-targets -- -D warnings
+          cargo clippy --locked -p permutation-rules --features declarative-effects --all-targets -- -D warnings
           cargo clippy --locked -p frontier-abi --features capacity-preview --all-targets -- -D warnings
           cargo clippy --locked -p permutation-frontier --features capacity-preview --all-targets -- -D warnings
           cargo clippy --locked -p permutation-frontier --features custody-preview --all-targets -- -D warnings
@@ -458,6 +493,11 @@ jobs:
           cargo test --locked -p permutation-rules --features capacity-preview
           # territory preview (owner Q-2): the kernel and its committed vectors (the page/AI copy checks the same file)
           cargo test --locked -p permutation-rules --features territory-preview territory
+          # ⑪(b) declarative effects, first local slice (Lock/Release + replay); its parity with the ext-kernel
+          # prototype runs in workstreams/11-extensions/ext-kernel (tests/kernel_slice.rs)
+          cargo test --locked -p permutation-rules --features declarative-effects effects
+          # (test-gaps-13: the ruleset hash goldens are the same with the flag on)
+          cargo test --locked -p permutation-rules --features declarative-effects --test frontier_shared ruleset_hash
           # (test-gaps-2: includes capacity::custody_address_vectors_tests — the ⑨ pool/job, ⑩ lot and ② grant addresses
           #  with their generation, and the two lanes, written to frontier-abi/vectors/custody-addresses.txt and checked
           #  current; the page's builders replay the file in web-frontier-custody-test-gaps / -rights-test-gaps)
@@ -468,12 +508,22 @@ jobs:
           # ②+⑨+⑩ coexist (workstream 4 rev 8): the one registry, and the combined build on S1 (0x3005)
           cargo test --locked -p frontier-abi --lib --features capacity-preview,land-preview,conquest-dispatch-experimental,feature-coexist feature_registry
           cargo test --locked -p permutation-frontier --lib --features coexist-experimental -- --test-threads=1
+      # test-gaps-13: the positive control of the flag-off guard (last step: it poisons the tree). With the flag on, the
+      # poison must stop the build; with it off, the same crate builds.
+      - name: "Flag-off guard bites: a flag-on build stops on the poison"
+        run: |
+          python3 scripts/ci/flag-off.py poison rust
+          python3 scripts/ci/flag-off.py poison-bites cargo check --locked -p permutation-rules --features declarative-effects
+          cargo check --locked -p permutation-rules
 
   frontier-node:
     name: Frontier M1 off-chain workspace (keeper, herald, verifier, localnet)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
         run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt,clippy
       - uses: actions/cache@v4
@@ -518,6 +568,18 @@ jobs:
           # fix-herald-gw-502: the /gw relay proxy when the relay answers early
           # and resets (429 kept, one write, no re-send). Loopback fakes only.
           cargo test --locked -p herald --test gw_relay_reset
+          # herald-pull-chunk: a 1,587-tx backlog archived in chunks of 50 (an account-read failure re-fetches ≤ 50), the
+          # live slot moving on its own Clock timer during pulls, /h/status ingest.backlog / lastArchivedSlot. Loopback
+          # fake RPC (127.0.0.1:0), unsigned wires with placeholder signatures: no key.
+          cargo test --locked -p findex --test pull_chunk
+          cargo test --locked -p herald --test pull_chunk
+          # test-gaps-7: verify-pr288/292's hand checks at the herald's level (same loopback fake RPC, no key): a herald
+          # pulling 50 at a time with getMultipleAccounts failures archives and folds the same as an unchunked one and
+          # reopens (checkpoint + tail) at the newest archived slot; a getTransaction 429 storm on the shared per-method
+          # pacer, through RpcClient::call, never freezes the live slot and keeps every request ≥ the gap apart (the
+          # pre-#292 Process scope freezes it); the frontier-herald binary (--listen 127.0.0.1:0) logs hundreds of
+          # failed Clock reads in ONE line while its ingest archives everything.
+          cargo test --locked -p herald --test test_gaps_7
           # test-gaps-3: nation chat (#263) with no key. tests/chat.rs signs as players (key tests only), so CI ran no
           # chat test. This one replays literal posts and read tokens signed once by hand (tests/vectors/chat-signed.json;
           # the herald only verifies): 3 per turn under parallel posts and across the ±1 turn window, 40 per bell-day,
@@ -534,8 +596,23 @@ jobs:
           # the program is never PASS). No key, no network beyond loopback.
           cargo test --locked -p fclient --lib
           cargo test --locked -p fclient --test rpc_devnet_replay
+          # test-gaps-7: rpc-pacer-per-method (#292)'s verifier tests V1-V8 (verify-pr292) never ran in CI: a fake
+          # transport and the public Pacer API, no socket, no key (total rate ≤ 1/gap under mixed storms, a
+          # getTransaction 429 never delays getAccountInfo, 503 holds every method, cap/jitter/reset per method,
+          # the Process scope, the throttle log, FCLIENT_PACER_SCOPE).
+          cargo test --locked -p fclient --test pacer_verify
+          # test-gaps-7: verify-local-source (#291)'s `frontier-verify pull --incremental` tests never ran in CI
+          # either; plus killed twice mid-chunk, resumed and grown = one default pull's judge input and verdict.
+          # A JSON-RPC stand-in on 127.0.0.1:0, opaque transactions, nothing signed.
+          cargo test --locked -p verify --test pull_incremental --test test_gaps_7_incremental
           cargo test --locked -p keeper --test cluster_feed_v1
           cargo test --locked -p keeper --test cluster_feed_store
+          # keeper-test-seam: the key-free send-pass / care tests (see the playable-lane step) without features.
+          cargo test --locked -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_
+          cargo test --locked -p keeper --test key_free_send_pass
+          # fix-keeper-float-scan: what a restarted beacon duty reads (archive delay + scan window, once, bounded, read
+          # only) counted on a fake chain port. Literal accounts, a drand port serving no round: no key.
+          cargo test --locked -p keeper --test float_scan_keyfree
           cargo test --locked -p verify --test devnet_b5_witness --test devnet_b5_program_accounts
       # verify-pr157: `scripts/play-local.sh` builds itest, herald and keeper with feature sets that no other
       # step compiles (the workspace lint above builds itest without features, so its feature-gated modules,
@@ -557,6 +634,19 @@ jobs:
           cargo check --locked -p herald --features land-preview,wide-world-experimental,expedition-records-experimental,coexist-lane,rights-records --all-targets
           cargo check --locked -p keeper --features expedition-dispatch-experimental --all-targets
           cargo check --locked -p keeper --features expedition-dispatch-experimental,coexist-lane --all-targets
+      # test-gaps-7: the demo setup's FoldStale retry (#293 fix-loop27: a fold restarted from part 0 at the next bell,
+      # at most 4 folds, any other refusal or an unknown outcome stopped at once) is tested only under
+      # localnet-land-play, which the step above compiles but never runs. These are pure: a bell model and literal
+      # `Sent` outcomes, no chain, no socket, no key (the filter runs no other itest lib test).
+      # test-gaps-8: the two-player demo's fort choice (#299, LP28 BREAK-2: two players of one nation, B placed first) on
+      # maps the program's own generator makes for 6 genesis seeds: pure (no chain, no socket, no key).
+      - name: Local-play demo setup's fold retry and pair fort choice (pure tests; key-free)
+        if: hashFiles('frontier-node/Cargo.toml') != ''
+        working-directory: frontier-node
+        run: |
+          cargo test --locked -p itest --features localnet-land-play --lib capture_demo::tests::
+          cargo test --locked -p itest --features localnet-land-play --test test_gaps_7_fold
+          cargo test --locked -p itest --features localnet-land-play --test test_gaps_8_pair
       # Q16-1 = A (prize gate): the verifier's PLAYABLE lane (program version
       # 0x4804) is behind the `playable-lane` feature, which no other step
       # builds. Lint it, and run its checks over the committed recordings
@@ -579,7 +669,13 @@ jobs:
       # playable_territory, verifier-territory: #209's player territory on world 3's
       # .so, VWL re-runs every claim / upkeep settle / decay / conquest, tampers FAIL;
       # verifier_clock_fix, Q-W3VWS-1 (a): VG takes the Clock from the transactions'
-      # effects when the RPC's blockTime is one second above it, never a tolerance). These tests
+      # effects when the RPC's blockTime is up to CLOCK_LAG_MAX = 2 seconds above it (#326,
+      # world 3 tx#13720), never a tolerance;
+      # test_gaps_12_clock_narrowing, verify-pr326 M1: on world 3's own record (cut after
+      # tx#1285) an undecided slot's Clocks bind its later transactions (#326 merged: no skip);
+      # test_gaps_14_clock_window, verify-pr326 §2: tx#1285 two seconds behind accepted, three
+      # refused; two Clocks with a lag of 2 in one slot, a two-tx slot, one lag-3 slot among
+      # lag 1/2 slots). These tests
       # read recorded archives only: no key is generated, derived or signed
       # (every recorder in these files is #[ignore] and is not run here).
       - name: Verifier playable lane (lints, recorded-fixture tests; key-free)
@@ -591,7 +687,7 @@ jobs:
           cargo test --locked -p verify --features playable-lane --lib -- vwl_wide_land::territory::
           # verifier-clock-fix: genesis::ClockRule's slot decision, re-take and final-state survival (pure)
           cargo test --locked -p verify --features playable-lane --lib -- genesis::clock_rule::
-          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix
+          cargo test --locked -p verify --features playable-lane --test playable_lane --test playable_wide_land --test playable_wide_claims --test playable_wide_next --test playable_wide_march --test playable_march --test playable_legacy_war --test playable_expedition --test playable_genesis --test playable_witness --test playable_rent --test wallet_finals --test p14b_devnet_no_conquest --test versioned_season --test verify_pr155_vt_tampers --test verify_alt_archive --test verify_pr158_attacks --test playable_v11_declared --test playable_v7_declared --test verify_pr179_attacks --test playable_territory --test verifier_clock_fix --test features_probe --test test_gaps_12_clock_narrowing --test test_gaps_14_clock_window
 
       # Devnet blocker B3 (owner decision B7): frontier-operator's playable-lane
       # preset S1_DEVNET_WIDE_7D (program version 0x4804) is behind the stack
@@ -625,6 +721,15 @@ jobs:
           cargo test --locked -p keeper --features playable-lane --test expedition_feed_guard
           cargo test --locked -p keeper --features playable-lane --test verify_pr121_guard_mutations
           cargo test --locked -p keeper --features playable-lane --test verify_pr124_conquest_mutations
+          # test-gaps-6: #282's never-landed settle over a 134-row care backlog (literal journal rows, a port that refuses
+          # send; 32 proven per read, care blocked until the last, then a top-up admitted; cache-only nulls never settle)
+          # and #280's 32,000 CU Reveal request per lane in the keeper's unsigned message (+ the fee rise). No key.
+          cargo test --locked -p keeper --features playable-lane --test test_gaps_6
+          # keeper-test-seam (Q-TG6-2): the #282/#290 send-pass and care-cadence tests (16 sends per blockhash, the 15 s
+          # refresh on tokio's paused clock, the sent Reveal CU, the side care inside a 107-min tick) sign with
+          # testkit::FakeSigner (no key, no seed) and read public drand info; key_free_send_pass pins that set.
+          cargo test --locked -p keeper --features playable-lane --lib -- tg6_ fkc_ v290_ test_gaps_6_
+          cargo test --locked -p keeper --features playable-lane --test key_free_send_pass
       - name: Operator playable lane (lints, offline plan, send gate; key-free)
         if: hashFiles('frontier-node/Cargo.toml') != ''
         working-directory: frontier-node
@@ -647,6 +752,9 @@ jobs:
       BUILD_WASM_KEEP: ${{ github.workspace }}/wasm-built
     steps:
       - uses: actions/checkout@v7
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       # The wasm32 target is installed on the CI runner only; the local
       # machine waits for owner decision O-M1-12 (PENDING-OWNER there).
       - name: Rust toolchain and wasm32 target
@@ -697,6 +805,9 @@ jobs:
       BUILD_WASM_KEEP: ${{ github.workspace }}/wasm-built
     steps:
       - uses: actions/checkout@v7
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchain and wasm32 target
         run: |
           rustup toolchain install 1.95.0 --profile minimal
@@ -724,6 +835,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchains
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
       - uses: actions/cache@v4
@@ -764,6 +878,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchain
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
       - name: Format, lints and tests
@@ -807,6 +924,8 @@ jobs:
             echo "== $d"
             (cd "$d" && cargo fmt -- --check && cargo clippy --locked --all-targets -- -D warnings)
           done
+          echo "== workstreams/11-extensions/ext-kernel: ⑪(b) kernel slice parity (permutation-rules declarative-effects)"
+          (cd workstreams/11-extensions/ext-kernel && cargo test --locked --test kernel_slice --test kernel_slice_random --test kernel_slice_gaps_13)
           echo "== workstreams/10-custody/adapter-09/with-bridge10 (format only)"
           (cd workstreams/10-custody/adapter-09/with-bridge10 && cargo fmt -- --check)
 
@@ -833,6 +952,112 @@ jobs:
   # ------------------------------------------------------------ key tests
   # Every check that generates, derives or signs with a key, unchanged from
   # the jobs above. Never started by a push or a pull request.
+  walletless-demo:
+    # The walletless static demo (permutation-gateway/demo): the real page + the screens sample world in the browser.
+    # Key-free here: build the bundle and check it, then the pre-join browser check below (signs nothing). Its full
+    # Playwright play-through signs with the page's test Dev Wallet in the browser, so it runs only in key-tests.
+    name: Walletless demo bundle (build + key-free checks + pre-join browser check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Build the static bundle and check it
+        working-directory: permutation-gateway/demo
+        run: |
+          npm ci --ignore-scripts
+          node build.mjs
+          node check.mjs
+      # test-gaps-13: the same bundle again with the flag-off sources (⑪(b) #317, ⑥ chain link #329) poisoned: byte for
+      # byte the one above, and no poison in it. The Pages-host bundle below is then built from the poisoned tree too.
+      - name: Flag-off sources poisoned; the demo bundle is byte-identical
+        run: |
+          python3 scripts/ci/flag-off.py poison rust js
+          cd permutation-gateway/demo
+          node build.mjs --out dist-flag-off
+          python3 ../../scripts/ci/flag-off.py same-tree dist dist-flag-off
+          rm -rf dist-flag-off
+      - name: Keep the bundle (download it to try the demo from any static host)
+        uses: actions/upload-artifact@v4
+        with:
+          name: walletless-demo
+          path: permutation-gateway/demo/dist
+          retention-days: 7
+      # Q-FDW-1 = B (r0ze 2026-11-28 08:30; the P0 of #307: GitHub Pages asked for a wallet, every 127.0.0.1 run passed).
+      # The bundle pages-demo.yml deploys, built the same way, opened AT the real Pages host name (Playwright routes
+      # dist-pages/ there: no server, no socket, every other request refused and counted) in a clean headless Chromium:
+      # both entry URLs × EN/JA × desktop/phone, pick a nation → the start button shows → no wallet prompt anywhere, no
+      # request off the site. The start button is NOT pressed (--pre-join). The owner-approved exception to key-free CI
+      # (docs/ci/KEY-FREE-CI.ja.md): the page derives the PUBLIC keys of the sample world's fixed seeds (Q-FDW-1 = B), and
+      # its load-time Ed25519 test signs the fixed text "Wylls demo preflight" once with the throwaway seed 32 x 0x07
+      # (src/boot.mjs cryptoCheck; Q-FDW-2 = A, r0ze 2026-11-28 11:50). smoke.mjs counts that test apart (must be 0 or 1),
+      # fails on any other signature and on any private key from another seed; check-ci-keyfree.py refuses any other
+      # smoke.mjs run here. The full play-through (join, orders, battle) stays in key-tests.
+      - name: Walletless demo at the real Pages host, pre-join (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          BASE: /${{ github.event.repository.name }}/
+          LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+        timeout-minutes: 5
+        run: |
+          npx playwright-core install --with-deps chromium
+          # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
+          node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
+          node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
+          for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
+            node smoke.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" $view --pre-join
+          done; done; done
+          # the travelers (demo-npc-merchants): markers, the panel, Talk and its saved section, no trade before joining;
+          # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted as smoke.mjs does)
+          node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
+          node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+      # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
+      # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
+      # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
+      # never pressed, only the load-time Ed25519 test signs (counted).
+      - name: Walletless demo, overlays redraw only on change (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 4
+        run: node smoke-idle.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844,1280x800 --lang en,ja --pre-join
+      # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
+      # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
+      # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
+      # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
+      # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
+      # The post-join hit-test stays in key-tests (Q-FL33-1, r0ze's).
+      - name: Walletless demo, pre-join hit-test and travelers placement at 8 screen sizes (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: |
+          node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,1280x800,1920x1080 --pre-join
+          # EXPECTED FAIL, not gating: a phone held sideways (844x390) — the start button lies under the tab bar (verify-pr332 F1,
+          # owner question Q-V332-1: support landscape or say "turn your phone"). On this runner its centre answers nothing
+          # (EN), on a Mac it passes. Reported, not fixed (test-gaps-14). When it passes here, move 844x390 into the line above.
+          # verify-pr335: JA at 844x390 passes on this runner and gates; EN may fail ONLY by that one known check — any other
+          # FAIL line (a signature, a console error, another control), a crash or a different count fails the step.
+          node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 844x390 --lang ja --pre-join
+          if node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 844x390 --lang en --pre-join > hit-844x390-en.log 2>&1; then
+            cat hit-844x390-en.log
+            echo "::notice::smoke-hit 844x390 EN pre-join passes now: Q-V332-1 / F1 fixed? Put 844x390 in the gating line"
+          else
+            cat hit-844x390-en.log
+            known='FAIL [844x390 en] picker chosen: [data-stable="join-go"] answers a tap at its centre (nothing)'
+            if [ "$(grep -c '^FAIL' hit-844x390-en.log)" = 1 ] && grep -qxF "$known" hit-844x390-en.log && grep -qxF '1 check(s) failed' hit-844x390-en.log; then
+              echo "::warning::smoke-hit 844x390 EN pre-join: the known landscape start-button failure (verify-pr332 F1, Q-V332-1)"
+            else
+              echo "::error::smoke-hit 844x390 EN pre-join failed by more than the known start-button check"; exit 1
+            fi
+          fi
+          node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
+
   key-tests:
     name: Key-using tests (manual, owner-approved only)
     if: github.event_name == 'workflow_dispatch' && inputs.key_tests == 'approved'
@@ -841,6 +1066,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # test-gaps-13: what this job builds must not read a feature merged OFF (#317, #329): scripts/ci/flag-off.py
+      - name: Flag-off sources poisoned (everything below must build and hash without them)
+        run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchains
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
       - uses: actions/setup-node@v7
@@ -909,3 +1137,28 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm test
+      - name: Walletless demo play-through (Playwright; the page signs with its test Dev Wallet)
+        working-directory: permutation-gateway/demo
+        run: |
+          npm ci --ignore-scripts
+          npx playwright-core install --with-deps chromium
+          node build.mjs
+          node smoke.mjs --lang en --loop
+          node smoke.mjs --lang ja --prefix /wylls/
+          # the saved world (reload, damaged/old saves, Start over) and the no-Ed25519 notice (demo-polish-2)
+          node smoke-save.mjs --lang en
+          node smoke-save.mjs --lang ja --only save,crypto
+          # fix-demo-wallet-p0: the build GitHub Pages deploys (pages-demo.yml) played AT https://r0ze998.github.io/wylls/
+          # (routed in the browser, not a loopback host): a clean browser, both entry URLs, EN + JA, desktop + phone,
+          # one order, no wallet prompt, no request off the site. The runs above are on 127.0.0.1, where the page found
+          # its test wallet by the loopback host name even when the Pages host did not.
+          node build.mjs --base /wylls/ --live-url ''
+          node check.mjs
+          for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
+            node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --path "$entry" --lang "$lang" $view --act
+          done; done; done
+          # the travelers played through (demo-npc-merchants): join, trade with a visiting traveler to its limit, reload
+          node smoke-travelers.mjs --lang en
+          node smoke-travelers.mjs --lang ja --mobile
+          # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
+          node smoke-hit.mjs

@@ -89,7 +89,6 @@ use solana_address::Address;
 use solana_hash::Hash;
 use solana_instruction::Instruction;
 use solana_signature::Signature;
-use solana_signer::Signer;
 
 use fclient::abi::{self, err, Class};
 use fclient::budgets::Budgets;
@@ -97,7 +96,7 @@ use fclient::ports::{ChainPort, Status};
 use fclient::{fees, tx};
 
 use crate::journal::{Attempt, Journal};
-use crate::pools::Payers;
+use crate::pools::{PayerKey, Payers};
 
 /// What a builder learns about the version it builds.
 #[derive(Clone, Copy, Debug)]
@@ -335,6 +334,9 @@ pub struct StepReport {
     /// Retry-ladder rungs taken `(key, cu_limit, heap)`.
     pub ladder: Vec<(String, u32, Option<u32>)>,
     pub send_errors: Vec<(String, String)>,
+    /// fix-keeper-care: writes not sent because no payer of theirs could
+    /// pay the fee and keep its rent-exempt reserve ([`Engine::payer_reserve`]).
+    pub unfunded: usize,
 }
 
 /// Counters per duty kind.
@@ -390,6 +392,15 @@ pub struct Engine {
     orphan_valid_height: HashMap<Signature, u64>,
     /// Versions settled as never landed ([`EXPIRED_MARGIN_BLOCKS`]).
     pub never_landed: u64,
+    /// fix-keeper-care: lamports a payer keeps after a version's fee (the
+    /// rent-exempt minimum of a data-less System account at the cluster's
+    /// rent; the keeper sets it each tick). A payer whose last read balance
+    /// is below `payer_reserve + fee` is not asked to sign: the runtime
+    /// would refuse the transaction, which is a dropped send that only a
+    /// history search can settle. 0: fee only.
+    pub payer_reserve: u64,
+    /// fix-keeper-care: sends skipped for want of a funded payer (total).
+    pub unfunded_skips: u64,
     /// In-memory reason for an abandoned signature. The journal still owns
     /// its fee/status; durable notification recovery is a separate concern.
     cancelled_orphans: HashMap<Signature, (String, CancelReason)>,
@@ -614,6 +625,8 @@ impl Engine {
             orphans: vec![],
             orphan_valid_height: HashMap::new(),
             never_landed: 0,
+            payer_reserve: 0,
+            unfunded_skips: 0,
             cancelled_orphans: HashMap::new(),
             held_replans: HashMap::new(),
             adopted: HashMap::new(),
@@ -698,8 +711,9 @@ impl Engine {
         &mut self,
         port: &P,
         sigs: &[Signature],
+        first: &[bool],
     ) -> (Vec<Option<Status>>, Vec<bool>) {
-        match port.statuses_absent(sigs).await {
+        match port.statuses_absent_first(sigs, first).await {
             Ok((v, absent)) if absent.len() == v.len() => {
                 self.status_read_errors.1 = 0;
                 (v, absent)
@@ -1349,10 +1363,10 @@ impl Engine {
 
     /// One slot: poll every version sent, settle the writes that ended, and
     /// send the next version of every write still waiting.
-    pub async fn step<P: ChainPort>(
+    pub async fn step<P: ChainPort, K: PayerKey>(
         &mut self,
         port: &P,
-        payers: &mut Payers,
+        payers: &mut Payers<K>,
         journal: Option<&Journal>,
         slot: u64,
     ) -> StepReport {
@@ -1370,13 +1384,98 @@ impl Engine {
         journal: Option<&Journal>,
         slot: u64,
     ) -> StepReport {
-        let mut report = StepReport::default();
+        self.poll_inner(port, journal, slot, None).await
+    }
+
+    /// [`Self::poll`] for the versions and orphans of one write kind only
+    /// (fix-keeper-care: the payer-care transfers, polled on their own
+    /// cadence while a long tick reads the feed). One status read of just
+    /// those signatures, so the port's capped history search reaches them
+    /// whatever else is unresolved.
+    pub async fn poll_kind<P: ChainPort>(
+        &mut self,
+        port: &P,
+        journal: Option<&Journal>,
+        slot: u64,
+        kind: &str,
+    ) -> StepReport {
+        self.poll_inner(port, journal, slot, Some(kind)).await
+    }
+
+    /// Signatures of `kind` still unresolved (pending versions + orphans).
+    pub fn unresolved_of_kind(&self, kind: &str) -> usize {
+        let pending: usize = self
+            .pending
+            .values()
+            .filter(|p| p.spec.kind == kind)
+            .map(|p| {
+                p.versions
+                    .iter()
+                    .filter(|v| !p.settled.contains(&v.sig))
+                    .count()
+            })
+            .sum();
+        pending
+            + self
+                .orphans
+                .iter()
+                .filter(|o| {
+                    self.uncounted_fees
+                        .get(&o.0)
+                        .is_some_and(|(k, _)| k == kind)
+                })
+                .count()
+    }
+
+    async fn poll_inner<P: ChainPort>(
+        &mut self,
+        port: &P,
+        journal: Option<&Journal>,
+        slot: u64,
+        only: Option<&str>,
+    ) -> StepReport {
+        let report = StepReport::default();
         let mut sigs: Vec<(String, Version)> = vec![];
         for (k, p) in &self.pending {
+            if only.is_some_and(|kind| p.spec.kind != kind) {
+                continue;
+            }
             for v in p.versions.iter().filter(|v| !p.settled.contains(&v.sig)) {
                 sigs.push((k.clone(), v.clone()));
             }
         }
+        // A kind-only poll reads (and settles) only that kind's orphans; the
+        // others wait, in order, for the next full poll.
+        let other_orphans = match only {
+            Some(kind) => {
+                let all = std::mem::take(&mut self.orphans);
+                let (mine, other): (Vec<_>, Vec<_>) = all.into_iter().partition(|o| {
+                    self.uncounted_fees
+                        .get(&o.0)
+                        .is_some_and(|(k, _)| k == kind)
+                });
+                self.orphans = mine;
+                other
+            }
+            None => vec![],
+        };
+        let report = self.poll_read(port, journal, slot, sigs, report).await;
+        if !other_orphans.is_empty() {
+            let added = std::mem::take(&mut self.orphans);
+            self.orphans = other_orphans;
+            self.orphans.extend(added);
+        }
+        report
+    }
+
+    async fn poll_read<P: ChainPort>(
+        &mut self,
+        port: &P,
+        journal: Option<&Journal>,
+        slot: u64,
+        sigs: Vec<(String, Version)>,
+        mut report: StepReport,
+    ) -> StepReport {
         // verify-pr259: one status read per poll for the pending versions
         // AND the orphans. `RpcPort::statuses` runs its capped history
         // search at most once per `history_every` across all calls; with two
@@ -1407,10 +1506,28 @@ impl Engine {
         } else {
             None
         };
+        // fix-keeper-care: payer-care signatures first in the capped history
+        // search. Every top-up waits for them (`care_unresolved`), and
+        // rotating 32 per read through thousands of unresolved program
+        // writes reached them about once a tick (11-27: 84 care rows stayed
+        // `sent` for hours).
+        let first: Vec<bool> = sigs
+            .iter()
+            .map(|(k, _)| {
+                self.pending
+                    .get(k)
+                    .is_some_and(|p| p.spec.kind == PAYER_CARE_KIND)
+            })
+            .chain(self.orphans.iter().map(|o| {
+                self.uncounted_fees
+                    .get(&o.0)
+                    .is_some_and(|(kind, _)| kind == PAYER_CARE_KIND)
+            }))
+            .collect();
         let (mut sts, mut absent) = if flat.is_empty() {
             (vec![], vec![])
         } else {
-            self.read_statuses(port, &flat).await
+            self.read_statuses(port, &flat, &first).await
         };
         let read_ok = !flat.is_empty() && sts.len() == flat.len();
         // Orphan answers, in `self.orphans` order (orphans added below by
@@ -1692,10 +1809,10 @@ impl Engine {
     }
 
     /// Sends the next version of every write still waiting.
-    pub async fn send<P: ChainPort>(
+    pub async fn send<P: ChainPort, K: PayerKey>(
         &mut self,
         port: &P,
-        payers: &mut Payers,
+        payers: &mut Payers<K>,
         journal: Option<&Journal>,
         slot: u64,
         report: &mut StepReport,
@@ -1707,10 +1824,10 @@ impl Engine {
     /// [`Self::send`] for the writes of `kinds` only (`None`: every write).
     /// The keeper sends the beacon duty's anchors and seed caches as soon as
     /// they are planned (W6T-2).
-    pub async fn send_kinds<P: ChainPort>(
+    pub async fn send_kinds<P: ChainPort, K: PayerKey>(
         &mut self,
         port: &P,
-        payers: &mut Payers,
+        payers: &mut Payers<K>,
         journal: Option<&Journal>,
         slot: u64,
         report: &mut StepReport,
@@ -1736,7 +1853,7 @@ impl Engine {
         // keeper-stall-investigate: sends signed with this blockhash, and when
         // it was fetched. A long pass refreshes both the hash and the slot.
         let mut sends_on_hash: u32 = 0;
-        let mut hash_at = std::time::Instant::now();
+        let mut hash_at = crate::clock::now();
         for k in keys {
             if blockhash.is_some()
                 && (sends_on_hash >= BLOCKHASH_REFRESH_SENDS
@@ -1896,61 +2013,107 @@ impl Engine {
                 },
                 None => payers.draw(p.spec.class).insecure_clone(),
             };
-            let ctx = BuildCtx {
-                payer: payer.pubkey(),
-                version: p.versions.len() as u32,
-                slots_waiting,
-            };
-            let ixs = (p.spec.build)(&ctx);
-            let b = self.budgets.get(p.spec.tag);
-            let mut budget = tx::TxBudget {
-                cu_limit: p.cu_limit,
-                cu_price: 0,
-                loaded_limit: b.loaded_limit,
-                heap: p.heap,
-            };
-            if blockhash.is_none() {
-                // The chain's slot now (a late tick sends in a later slot
-                // than it read at its start).
-                if chain_slot.is_none() {
-                    chain_slot = port.clock().await.ok().map(|c| c.slot);
-                }
-                match port.blockhash().await {
-                    Ok((h, height)) if height > 0 => {
-                        blockhash = Some(h);
-                        last_valid_block_height = Some(height);
-                        hash_at = std::time::Instant::now();
-                    }
-                    Ok((_, _)) => {
-                        report
-                            .send_errors
-                            .push((k.clone(), "blockhash: no last valid block height".into()));
-                        return;
-                    }
-                    Err(e) => {
-                        report
-                            .send_errors
-                            .push((k.clone(), format!("blockhash: {e}")));
-                        return;
+            // fix-keeper-care: no version from a payer that cannot pay. A
+            // transaction whose fee payer would fall below its rent-exempt
+            // reserve is refused by the runtime: on 11-27 every delay payer
+            // sat at that reserve and keeper A sent thousands of such
+            // versions, none of which could land. The write stays pending
+            // and goes out once payer care has topped a payer up. Checked
+            // before the blockhash is fetched (no RPC when every payer is
+            // drained) at the least possible fee, and below at the real one.
+            let min_need = self
+                .payer_reserve
+                .saturating_add(fees::LAMPORTS_PER_SIGNATURE);
+            let mut payer = if payers.can_pay(&payer.pubkey(), min_need) {
+                payer
+            } else {
+                match (
+                    p.spec.fixed_payer,
+                    payers.draw_funded(p.spec.class, min_need),
+                ) {
+                    (None, Some(alt)) => alt.insecure_clone(),
+                    _ => {
+                        report.unfunded += 1;
+                        self.unfunded_skips += 1;
+                        continue;
                     }
                 }
-            }
-            // `Hash` is `Copy` only under solana-hash's `copy` feature, which
-            // this crate alone does not enable: rebuild it from its bytes.
-            let bh = blockhash
-                .as_ref()
-                .map(|h| Hash::new_from_array(h.to_bytes()))
-                .expect("blockhash");
-            let shape = tx::shape(&tx::message(&ixs, &budget, &ctx.payer, &bh));
-            let cost = fees::cost(
-                budget.cu_limit,
-                shape.sigs as u8,
-                shape.writes as u8,
-                budget.loaded_limit,
-            );
-            budget.cu_price = fees::cu_price_for(bid, cost, budget.cu_limit);
-            let fee = fees::LAMPORTS_PER_SIGNATURE * shape.sigs as u64
-                + fees::priority_fee(budget.cu_price, budget.cu_limit);
+            };
+            let mut redrawn = false;
+            let priced = loop {
+                let ctx = BuildCtx {
+                    payer: payer.pubkey(),
+                    version: p.versions.len() as u32,
+                    slots_waiting,
+                };
+                let ixs = (p.spec.build)(&ctx);
+                let b = self.budgets.get(p.spec.tag);
+                let mut budget = tx::TxBudget {
+                    cu_limit: p.cu_limit,
+                    cu_price: 0,
+                    loaded_limit: b.loaded_limit,
+                    heap: p.heap,
+                };
+                if blockhash.is_none() {
+                    // The chain's slot now (a late tick sends in a later slot
+                    // than it read at its start).
+                    if chain_slot.is_none() {
+                        chain_slot = port.clock().await.ok().map(|c| c.slot);
+                    }
+                    match port.blockhash().await {
+                        Ok((h, height)) if height > 0 => {
+                            blockhash = Some(h);
+                            last_valid_block_height = Some(height);
+                            hash_at = crate::clock::now();
+                        }
+                        Ok((_, _)) => {
+                            report
+                                .send_errors
+                                .push((k.clone(), "blockhash: no last valid block height".into()));
+                            return;
+                        }
+                        Err(e) => {
+                            report
+                                .send_errors
+                                .push((k.clone(), format!("blockhash: {e}")));
+                            return;
+                        }
+                    }
+                }
+                // `Hash` is `Copy` only under solana-hash's `copy` feature, which
+                // this crate alone does not enable: rebuild it from its bytes.
+                let bh = blockhash
+                    .as_ref()
+                    .map(|h| Hash::new_from_array(h.to_bytes()))
+                    .expect("blockhash");
+                let shape = tx::shape(&tx::message(&ixs, &budget, &ctx.payer, &bh));
+                let cost = fees::cost(
+                    budget.cu_limit,
+                    shape.sigs as u8,
+                    shape.writes as u8,
+                    budget.loaded_limit,
+                );
+                budget.cu_price = fees::cu_price_for(bid, cost, budget.cu_limit);
+                let fee = fees::LAMPORTS_PER_SIGNATURE * shape.sigs as u64
+                    + fees::priority_fee(budget.cu_price, budget.cu_limit);
+                let need = fee.saturating_add(self.payer_reserve);
+                if payers.can_pay(&ctx.payer, need) {
+                    break Some((ctx, ixs, budget, fee, bh));
+                }
+                if !redrawn && p.spec.fixed_payer.is_none() {
+                    if let Some(alt) = payers.draw_funded(p.spec.class, need) {
+                        payer = alt.insecure_clone();
+                        redrawn = true;
+                        continue;
+                    }
+                }
+                break None;
+            };
+            let Some((ctx, ixs, budget, fee, bh)) = priced else {
+                report.unfunded += 1;
+                self.unfunded_skips += 1;
+                continue;
+            };
             if !p.versions.is_empty() && fees_out + fee > self.params.per_write_cap {
                 continue; // wait on the versions already out (§8.2 duplicates bound)
             }
@@ -2103,6 +2266,7 @@ mod tests {
     use fclient::ports::{
         Account, ClockSysvar, Cursor, PortError, PortResult, SimResult, TxRecord,
     };
+    use solana_signer::Signer;
     use std::sync::Mutex;
 
     /// ⑱: the cap counts versions that can still land: status unknown and
@@ -2153,6 +2317,14 @@ mod tests {
         cache_only: std::sync::atomic::AtomicBool,
         /// verify-pr282: blocks the chain moves on during each status read.
         blocks_per_status_read: std::sync::atomic::AtomicU64,
+        /// test-gaps-6: blocks the chain moves on after each `blockhash`
+        /// answer (each fetch gets a later validity height).
+        height_step_per_fetch: std::sync::atomic::AtomicU64,
+        /// test-gaps-6: how many sends had happened at each `blockhash` call.
+        fetch_at_sends: Mutex<Vec<usize>>,
+        /// test-gaps-6: the next `send` takes this long (tokio time: virtual
+        /// under a paused test clock).
+        slow_next_send: Mutex<Option<std::time::Duration>>,
     }
 
     impl Default for Script {
@@ -2169,6 +2341,9 @@ mod tests {
                 blockhash_calls: std::sync::atomic::AtomicU64::new(0),
                 cache_only: std::sync::atomic::AtomicBool::new(false),
                 blocks_per_status_read: std::sync::atomic::AtomicU64::new(0),
+                height_step_per_fetch: std::sync::atomic::AtomicU64::new(0),
+                fetch_at_sends: Mutex::new(vec![]),
+                slow_next_send: Mutex::new(None),
             }
         }
     }
@@ -2197,6 +2372,10 @@ mod tests {
             Ok(SimResult::default())
         }
         async fn send(&self, w: &[u8]) -> PortResult<Signature> {
+            let slow = self.slow_next_send.lock().unwrap().take();
+            if let Some(d) = slow {
+                tokio::time::sleep(d).await;
+            }
             let t = tx::from_wire(w).unwrap();
             let sig = tx::signature(&t);
             if let Some(st) = (self.answer.lock().unwrap())(&t) {
@@ -2242,12 +2421,16 @@ mod tests {
             Ok(vec![])
         }
         async fn blockhash(&self) -> PortResult<(Hash, u64)> {
-            self.blockhash_calls
-                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            use std::sync::atomic::Ordering::SeqCst;
+            self.blockhash_calls.fetch_add(1, SeqCst);
+            self.fetch_at_sends
+                .lock()
+                .unwrap()
+                .push(self.sent.lock().unwrap().len());
+            let step = self.height_step_per_fetch.load(SeqCst);
             Ok((
                 Hash::new_from_array([3; 32]),
-                self.blockhash_height
-                    .load(std::sync::atomic::Ordering::SeqCst),
+                self.blockhash_height.fetch_add(step, SeqCst),
             ))
         }
     }
@@ -2261,6 +2444,19 @@ mod tests {
         c.delay_floor = 1;
         c.reveal_floor = Some(1);
         Payers::new(&[9u8; 32], &c).unwrap()
+    }
+
+    /// keeper-test-seam: [`payers`] with key-free signers (`testkit::FakeSigner`):
+    /// the same config, pools and floors, no seed derivation and no signing.
+    fn key_free_payers() -> Payers<crate::testkit::FakeSigner> {
+        let mut c = KeeperConfig::new(
+            Address::new_from_array([1; 32]),
+            1,
+            Address::new_from_array([2; 32]),
+        );
+        c.delay_floor = 1;
+        c.reveal_floor = Some(1);
+        crate::testkit::fake_payers(&c, &Budgets::canonical())
     }
 
     fn spec(key: &str, class: Class, tag: u8) -> WriteSpec {
@@ -2426,6 +2622,156 @@ mod tests {
             .unwrap()
             .iter()
             .all(|a| a.last_valid_block_height == Some(150)));
+    }
+
+    /// test-gaps-6: `n` distinct D writes (distinct transfers, so two writes
+    /// drawing the same payer never sign the same transaction).
+    fn tg6_writes(e: &mut Engine, n: usize) {
+        for i in 0..n {
+            let mut w = spec(&format!("w{i:03}"), Class::D, abi::tag::POST_ANCHOR);
+            w.build = Arc::new(move |ctx| {
+                let mut to = [0u8; 32];
+                to[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+                vec![tx::transfer(
+                    ctx.payer,
+                    Address::new_from_array(to),
+                    1 + i as u64,
+                )]
+            });
+            e.ensure(w, 1);
+        }
+    }
+
+    /// test-gaps-6 (#282): a 100-send pass fetches a new blockhash before
+    /// sends 0, 16, 32, 48, 64, 80 and 96 (exactly every
+    /// BLOCKHASH_REFRESH_SENDS), and every journal row records the validity
+    /// height of the hash it was signed with: 16 rows per height, 4 on the
+    /// last. (11-27 devnet: one hash per pass let 41 of 134 land.)
+    /// keeper-test-seam: key-free (fake signers) on a paused clock, so the
+    /// pass takes no time at all and only the count rule can act.
+    #[tokio::test(start_paused = true)]
+    async fn tg6_hundred_send_pass_refreshes_every_16_sends() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let port = Script::default();
+        port.height_step_per_fetch.store(7, SeqCst);
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        tg6_writes(&mut e, 100);
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let t0 = crate::clock::now();
+        let sent = e.step(&port, &mut payers, Some(&j), 1).await.sent;
+        assert_eq!(
+            t0.elapsed(),
+            std::time::Duration::ZERO,
+            "the count rule, not the timer"
+        );
+        assert_eq!(sent, 100);
+        assert_eq!(
+            *port.fetch_at_sends.lock().unwrap(),
+            vec![0, 16, 32, 48, 64, 80, 96]
+        );
+        for i in 0..100usize {
+            let rows = j.attempts_of(&format!("w{i:03}")).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(
+                rows[0].last_valid_block_height,
+                Some(150 + 7 * (i as u64 / 16)),
+                "send {i}"
+            );
+        }
+        // The engine's versions carry the same heights (they drive #282's
+        // never-landed settle): a poll past the first hash's validity + 300
+        // settles exactly the 16 sends of that hash.
+        port.blockhash_height.store(
+            150 + EXPIRED_MARGIN_BLOCKS + 1 + BLOCKHASH_VALID_BLOCKS,
+            SeqCst,
+        );
+        port.height_step_per_fetch.store(0, SeqCst);
+        e.poll(&port, Some(&j), 2).await;
+        assert_eq!(e.never_landed, 16);
+    }
+
+    /// test-gaps-6 (#282): the BLOCKHASH_REFRESH_SECS timer. The first send
+    /// takes 15.05 s, so the second send fetches a new hash after one send,
+    /// and the count rule then refreshes 16 sends later: fetches before
+    /// sends 0, 1 and 17 of 20.
+    /// keeper-test-seam: the engine's timer reads `crate::clock` (tokio's
+    /// clock), so this runs on a paused clock (the 15.05 s send auto-advances
+    /// virtual time; no real wait) and key-free (fake signers). A second
+    /// case shows a send 1 ms short of 15 s does not refresh.
+    #[tokio::test(start_paused = true)]
+    async fn tg6_send_pass_refreshes_after_15_seconds() {
+        use std::sync::atomic::Ordering::SeqCst;
+        assert_eq!(BLOCKHASH_REFRESH_SECS, 15);
+        let wall = std::time::Instant::now();
+        let port = Script::default();
+        port.height_step_per_fetch.store(7, SeqCst);
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        tg6_writes(&mut e, 20);
+        *port.slow_next_send.lock().unwrap() = Some(std::time::Duration::from_millis(15_050));
+        let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+        let sent = e.step(&port, &mut payers, Some(&j), 1).await.sent;
+        assert_eq!(sent, 20);
+        assert_eq!(*port.fetch_at_sends.lock().unwrap(), vec![0, 1, 17]);
+        let height =
+            |i: usize| j.attempts_of(&format!("w{i:03}")).unwrap()[0].last_valid_block_height;
+        assert_eq!(height(0), Some(150));
+        assert_eq!(height(1), Some(157));
+        assert_eq!(height(16), Some(157));
+        assert_eq!(height(17), Some(164));
+        assert!(
+            wall.elapsed() < std::time::Duration::from_secs(2),
+            "virtual time, not real time"
+        );
+
+        // 14.999 s: under the timer, so only the count rule refreshes.
+        let port = Script::default();
+        port.height_step_per_fetch.store(7, SeqCst);
+        let mut payers = key_free_payers();
+        payers.refresh(&port, 0).await.unwrap();
+        let mut e = Engine::new(Budgets::placeholder(), EngineParams::default());
+        tg6_writes(&mut e, 20);
+        *port.slow_next_send.lock().unwrap() = Some(std::time::Duration::from_millis(14_999));
+        assert_eq!(e.step(&port, &mut payers, None, 1).await.sent, 20);
+        assert_eq!(*port.fetch_at_sends.lock().unwrap(), vec![0, 16]);
+    }
+
+    /// test-gaps-6 (#280): the Reveal the engine signs for an S1 or a
+    /// playable-lane world carries SetComputeUnitLimit 32,000 (MC / M1:
+    /// their own rows), read back from the sent transaction.
+    /// keeper-test-seam: key-free (fake signers).
+    #[tokio::test]
+    async fn tg6_sent_reveal_requests_32000_cu_per_lane() {
+        for (v, want) in [
+            (abi::PROGRAM_VERSION_S1, 32_000u32),
+            (0x4804, 32_000),
+            (0xC804, 32_000),
+            (
+                abi::PROGRAM_VERSION_V2,
+                Budgets::canonical_v2().get(abi::tag::REVEAL).cu_limit,
+            ),
+            (
+                abi::PROGRAM_VERSION_V1,
+                Budgets::canonical().get(abi::tag::REVEAL).cu_limit,
+            ),
+        ] {
+            let port = Script::default();
+            let mut payers = key_free_payers();
+            payers.refresh(&port, 0).await.unwrap();
+            let mut e = Engine::new(Budgets::canonical_for(v), EngineParams::default());
+            e.ensure(spec("reveal:1:2", Class::W, abi::tag::REVEAL), 1);
+            assert_eq!(e.step(&port, &mut payers, None, 1).await.sent, 1, "{v:#x}");
+            let t = port.sent.lock().unwrap()[0].clone();
+            let b = tx::parse_budget(&t.message);
+            assert_eq!(b.effective_cu_limit(), want, "version {v:#x}");
+            assert_eq!(
+                b.effective_loaded_limit(),
+                Budgets::canonical_for(v).get(abi::tag::REVEAL).loaded_limit
+            );
+        }
     }
 
     /// keeper-stall-investigate: devnet 11-26 15:04, 93 care transfers signed

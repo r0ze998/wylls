@@ -12,8 +12,8 @@
 // the stack; read a key, keeper.seed or keeper.token; send a transaction. Keeper
 // A's /v1/status needs the bearer token, so keeper A is checked by "the port
 // answers 401 without a token" plus its log, and by `keeper.landed`: its journal
-// read with `sqlite3 -readonly` (newest landed write vs the herald live slot; WARN
-// > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min at devnet's ≈ 0.24 s/slot;
+// read with `sqlite3 -readonly` (newest landed write vs the RPC slot, or the herald
+// live slot without RPC; WARN > 7,500 slots ≈ 30 min, FAIL > 22,500 ≈ 90 min at devnet's ≈ 0.24 s/slot;
 // keeper-stall-investigate, 11-26 21:04 → 11-27 nothing landed). Devnet RPC (owner approval B5): only
 // getGenesisHash / getSlot / getBalance / getAccountInfo, only to
 // https://api.devnet.solana.com (never mainnet), one call per --rpc-gap-ms
@@ -23,6 +23,7 @@
 //          [--state FILE] [--report FILE] [--log-lines N] [--run-dir DIR] [--logs DIR]
 //          [--restart-warn-min N]
 //          [--rpc-gap-ms N (>= 1000, default 1100)] [--timeline] [--no-world-yet]
+//          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)]
 //   --state FILE   remember the first time each milestone was seen (CreateSeason,
 //                  Seeded, Running, keeper start, WideSetRules, join check) across runs
 //                  and each process's PID, so a restart is seen as "the PID of the
@@ -132,20 +133,30 @@ export function lowerBound(v, { warn, fail }) {
  * keeper.landed (keeper-stall-investigate): how long ago keeper A's newest write LANDED, from its journal (read-only).
  * `/v1/status` needs the token, and the keeper log has no per-tick lines, so neither showed that nothing had landed
  * for 14 h (11-26 21:04 → 11-27 11:04, FAIL 0 all the while). Slots, not minutes: devnet ran ≈ 0.24 s a slot then.
- * `j` = {maxLanded, maxSent, sent} (null fields when the journal has no such row); `live` = herald live slot.
+ * `j` = {maxLanded, maxSent, sent} (null fields when the journal has no such row).
+ * `slots` = {rpc, herald}: the age is measured against the RPC slot (fix-health-landed: 11-27 15:47–16:40 the herald's
+ * live slot froze, herald.lag FAILed, and keeper.landed still said "OK ≈30 min" because it aged against the frozen
+ * herald slot). The herald-based age is reported next to it. Without an RPC slot (--no-rpc, RPC failed) it falls back to
+ * the herald slot and says so. A bare number is taken as the herald slot (the #281 call shape).
  */
 export const KEEPER_LANDED_SLOTS = Object.freeze({ warn: 7_500, fail: 22_500 });
-export function keeperLandedCheck(j, live) {
+export function keeperLandedCheck(j, slots) {
+  const { rpc = null, herald = null } = typeof slots === 'number' ? { herald: slots } : (slots ?? {});
+  const rpcOk = Number.isFinite(rpc);
+  const heraldOk = Number.isFinite(herald);
   if (!j) return { level: 'WARN', detail: 'keeper journal not readable' };
-  if (!Number.isFinite(live)) return { level: 'WARN', detail: `no herald live slot to compare; newest landed slot ${j.maxLanded ?? 'none'}` };
-  const ago = (s) => (s == null ? null : live - s);
+  if (!rpcOk && !heraldOk) return { level: 'WARN', detail: `no rpc or herald live slot to compare; newest landed slot ${j.maxLanded ?? 'none'}` };
+  const ref = rpcOk ? rpc : herald;
+  const src = rpcOk ? 'rpc slot' : 'herald slot; rpc unavailable';
+  const ago = (s, at = ref) => (s == null ? null : at - s);
   const landedAgo = ago(j.maxLanded);
   const sentAgo = ago(j.maxSent);
   const min = (n) => `≈${Math.round((n * 0.24) / 60)} min`;
   let level = 'OK';
   if (landedAgo == null || landedAgo > KEEPER_LANDED_SLOTS.fail) level = 'FAIL';
   else if (landedAgo > KEEPER_LANDED_SLOTS.warn) level = 'WARN';
-  const landed = landedAgo == null ? 'no landed write' : `newest landed write ${landedAgo} slots ago (${min(landedAgo)})`;
+  let landed = landedAgo == null ? `no landed write (${src})` : `newest landed write ${landedAgo} slots ago (${min(landedAgo)}, ${src})`;
+  if (rpcOk && landedAgo != null) landed += heraldOk ? `, herald-based ${ago(j.maxLanded, herald)} slots` : ', no herald live slot';
   const sent = sentAgo == null ? 'no write sent' : `newest send ${sentAgo} slots ago (${min(sentAgo)})`;
   return { level, detail: `${landed}; ${sent}; ${j.sent ?? '?'} sends unresolved` };
 }
@@ -172,12 +183,39 @@ export function readKeeperJournal(file, run = (args) => execFileSync('sqlite3', 
   } catch { return null; }
 }
 
+/** A slot (or slot count) for a note: the number, or "?" when it is not a finite number (never "NaN"). */
+export const slotText = (x) => (Number.isFinite(x) ? String(x) : '?');
+
 /** Herald lag in slots → level (≈0.4 s a slot: 150 ≈ 1 min, 1500 ≈ 10 min). */
 export function lagLevel(lag) {
   if (!Number.isFinite(lag)) return 'FAIL';
   if (lag > 1500) return 'FAIL';
   if (lag > 150) return 'WARN';
   return 'OK';
+}
+
+/** Seconds a slot for herald.lag's "≈ N s" (devnet measured 0.240 on 11-27; `--slot-s` gives a measured value). */
+export const SLOT_S_DEFAULT = 0.4;
+
+/**
+ * herald-pull-chunk: herald.lag from /h/status. A herald that reports `ingest.backlog` (listed − archived) reads its
+ * Clock on its own timer, so `live` stays current while it catches up: a backlog > 0 is "behind, progressing" (WARN)
+ * when `ingest.lastArchivedSlot` advanced since the previous run (--state), "behind, not progressing" (FAIL) when it
+ * did not, and WARN when there is no previous run to compare or lastArchivedSlot went below the previous run's (a new
+ * or rebuilt archive). No backlog (0, "unknown", or an older herald without
+ * the field): the live-slot lag in slots decides, as before. → {level, note}
+ * A slot that is not a finite number (missing, null, a string) prints "?" (fix-health-nan, D-test-gaps-7-1).
+ */
+export function heraldLag({ lag, backlog, lastArchived, prevArchived }) {
+  if (Number.isFinite(backlog) && backlog > 0) {
+    if (!Number.isFinite(prevArchived)) return { level: 'WARN', note: `behind: backlog ${backlog} txs, archived through slot ${slotText(lastArchived)} (no previous run to compare)` };
+    // verify-pr288: a lastArchivedSlot below the last run's is a new or rebuilt archive catching up (a fresh --data
+    // dir), not a stuck one: WARN once; the next run compares against this value, so a stuck rebuild still FAILs.
+    if (Number.isFinite(lastArchived) && lastArchived < prevArchived) return { level: 'WARN', note: `behind: backlog ${backlog} txs, archived through slot ${lastArchived}, below the last run's ${prevArchived} (a new or rebuilt archive?)` };
+    if (Number.isFinite(lastArchived) && lastArchived > prevArchived) return { level: 'WARN', note: `behind, progressing: backlog ${backlog} txs, archived through slot ${lastArchived} (+${lastArchived - prevArchived} slots since the last run)` };
+    return { level: 'FAIL', note: `behind, NOT progressing: backlog ${backlog} txs, archived through slot ${slotText(lastArchived)} (same as the last run)` };
+  }
+  return { level: lagLevel(lag), note: null };
 }
 
 export const LOG_PATTERNS = Object.freeze({
@@ -488,6 +526,7 @@ function parseArgs(argv) {
     else if (k === '--restart-warn-min') { o.restartWarnMin = Number(v()); if (!(o.restartWarnMin >= 0)) throw new Error('--restart-warn-min needs a number >= 0'); }
     else if (k === '--logs') o.logs = v();
     else if (k === '--rpc-gap-ms') o.rpcGapMs = Math.max(1000, Number(v()));
+    else if (k === '--slot-s') { o.slotS = Number(v()); if (!(o.slotS > 0 && o.slotS < 10)) throw new Error('--slot-s needs seconds a slot (0 < S < 10)'); }
     else if (k === '-h' || k === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0]); process.exit(0); }
     else throw new Error(`unknown option ${k}`);
   }
@@ -625,6 +664,7 @@ export async function runChecks(o) {
     else add('FAIL', 'herald.season', `HTTP ${s.status} ${s.text.slice(0, 120)}`);
   } catch (e) { add('FAIL', 'herald.season', `no answer: ${e.message}`); }
   let heraldLive = NaN;
+  let heraldRec = null;
   try {
     const s = await getJson(`http://127.0.0.1:${P.herald}/h/status`);
     if (s.status !== 200 || !s.body) add('FAIL', 'herald.status', `HTTP ${s.status}`);
@@ -636,10 +676,16 @@ export async function runChecks(o) {
       add(lvl, 'herald.status', `ingest ${ingest.state}${ingest.failures ? ` failures ${ingest.failures}` : ''}${ingest.error ? ` error ${String(ingest.error).slice(0, 80)}` : ''}; events ${b.events}, provinces ${b.provinces}, ws open ${b.ws?.open ?? 0}; alarms ${alarms.length ? alarms.join(' ') : 'none'}`);
       const live = Array.isArray(b.live) ? Number(b.live[0]) : NaN;
       heraldLive = live;
+      const backlog = typeof ingest.backlog === 'number' ? ingest.backlog : NaN;
+      const lastArchived = typeof ingest.lastArchivedSlot === 'number' ? ingest.lastArchivedSlot : NaN;
+      if (Number.isFinite(lastArchived)) heraldRec = { lastArchivedSlot: lastArchived };
+      const slotS = o.slotS ?? SLOT_S_DEFAULT;
+      const hl = heraldLag({ lag: rpcSlot != null ? rpcSlot - live : NaN, backlog, lastArchived, prevArchived: prevState?.herald?.lastArchivedSlot });
+      const tail = hl.note ? `; ${hl.note}` : '';
       if (rpcSlot != null) {
         const lag = rpcSlot - live;
-        add(lagLevel(lag), 'herald.lag', `herald live slot ${live}, rpc ${rpcSlot}, lag ${lag} slots (≈${Math.round(lag * 0.4)} s)`);
-      } else add('OK', 'herald.lag', `herald live slot ${live} (no RPC slot to compare)`);
+        add(hl.level, 'herald.lag', `herald live slot ${slotText(live)}, rpc ${rpcSlot}, lag ${slotText(lag)} slots (≈${slotText(Math.round(lag * slotS))} s at ${slotS} s/slot)${tail}`);
+      } else add(hl.note ? hl.level : 'OK', 'herald.lag', `herald live slot ${slotText(live)} (no RPC slot to compare)${tail}`);
     }
   } catch (e) { add('FAIL', 'herald.status', `no answer: ${e.message}`); }
 
@@ -657,7 +703,7 @@ export async function runChecks(o) {
       const k = await getJson(`http://127.0.0.1:${P.keeper}/v1/status`, 5000);
       add(k.status === 401 ? 'OK' : 'WARN', 'keeper.api', `/v1/status without token → HTTP ${k.status}${k.status === 401 ? ' (API up; duties/rent/lag need the token, read from the log below)' : ''}`);
     } catch (e) { add('FAIL', 'keeper.api', `no answer on :${P.keeper}: ${e.message}`); }
-    const kl = keeperLandedCheck(o.keeperJournal !== undefined ? o.keeperJournal : readKeeperJournal(path.join(o.runDir, 'keeper-a', 'keeper.journal.sqlite')), heraldLive);
+    const kl = keeperLandedCheck(o.keeperJournal !== undefined ? o.keeperJournal : readKeeperJournal(path.join(o.runDir, 'keeper-a', 'keeper.journal.sqlite')), { rpc: rpcSlot, herald: heraldLive });
     add(kl.level, 'keeper.landed', kl.detail);
   } else {
     add('OK', 'keeper.api', postponed ? 'not started: world creation postponed' : 'not started yet (the driver starts it after CreateSeason)');
@@ -710,7 +756,7 @@ export async function runChecks(o) {
     add(lv, `log.${f.replace(/^devnet-|\.log$/g, '')}`, `last ${c.lines} lines: ${c.error} error, ${c.restart} restart, ${c.fatal} fatal${last ? ` | ${last.slice(0, 140)}` : ''}`);
   }
 
-  return { at: now, out, ms, season, procs: procState, postponed };
+  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec };
 }
 
 export function overallOf(out) {
@@ -720,9 +766,11 @@ export function overallOf(out) {
 }
 
 /** Merge first-seen milestone times into the state file. */
-export function mergeState(state, { at, ms, season, procs, postponed }) {
+export function mergeState(state, { at, ms, season, procs, postponed, herald }) {
   const s = { ...state, firstSeen: { ...(state.firstSeen ?? {}) }, fromLogs: { ...(state.fromLogs ?? {}) } };
   if (procs) s.procs = { ...(state.procs ?? {}), ...procs };
+  // herald-pull-chunk: the archive's newest slot, so the next run can tell "progressing" from "stuck"
+  if (herald) s.herald = { ...herald, at: jst(at) };
   const seen = (k) => { if (!s.firstSeen[k]) s.firstSeen[k] = jst(at); };
   if (season) {
     seen(`status:${season.statusName}`);

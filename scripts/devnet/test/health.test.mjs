@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CREATE_WINDOW_SECS, DEVNET_RPC, alertedReport, bondRefundDeadline, decodeSeason, etimeSeconds, expectedProcs, jst, lagLevel, logLevel, lowerBound, makeRpc, mergeState,
+  CREATE_WINDOW_SECS, DEVNET_RPC, SLOT_S_DEFAULT, alertedReport, bondRefundDeadline, decodeSeason, etimeSeconds, expectedProcs, heraldLag, jst, lagLevel, logLevel, lowerBound, makeRpc, mergeState,
   milestonesFrom, overallOf, parsePs, phaseCheck, postponedFrom, postponedStale, procCheck, procOverrides, scanLog, timelineText, tunnelHost,
 } from '../health.mjs';
 
@@ -831,10 +831,47 @@ test('keeperLandedCheck: landed age in slots → OK / WARN / FAIL; a busy keeper
   // devnet 11-27 11:04: newest landed slot 526,502,713 (21:04:37 the day before), herald ≈ 526,711,761, 51,139 sends open
   const real = keeperLandedCheck({ maxLanded: 526_502_713, maxSent: 526_704_145, sent: 51_139 }, 526_711_761);
   assert.equal(real.level, 'FAIL');
-  assert.match(real.detail, /newest landed write 209048 slots ago \(≈836 min\); newest send 7616 slots ago .*; 51139 sends unresolved/);
+  assert.match(real.detail, /newest landed write 209048 slots ago \(≈836 min, herald slot; rpc unavailable\); newest send 7616 slots ago .*; 51139 sends unresolved/);
   assert.equal(keeperLandedCheck({ maxLanded: null, maxSent: null, sent: 0 }, live).level, 'FAIL');
   assert.equal(keeperLandedCheck(null, live).level, 'WARN');
   assert.equal(keeperLandedCheck({ maxLanded: 1, maxSent: 1, sent: 0 }, NaN).level, 'WARN');
+});
+
+test('keeperLandedCheck: ages against the RPC slot, so a stalled herald cannot hide a stalled keeper (fix-health-landed)', () => {
+  // 11-27 16:18 log: herald live slot frozen at 526,783,504 (herald.lag FAIL 7,003), keeper.landed said OK 7,400 slots
+  const j = { maxLanded: 526_783_504 - 7_400, maxSent: 526_783_504 - 7_401, sent: 2_407 };
+  const herald = 526_783_504;
+  assert.equal(keeperLandedCheck(j, herald).level, 'OK', 'the #281 herald-only shape: what the log showed');
+  const warn = keeperLandedCheck(j, { rpc: 526_790_507, herald });
+  assert.equal(warn.level, 'WARN');
+  assert.match(warn.detail, /^newest landed write 14403 slots ago \(≈58 min, rpc slot\), herald-based 7400 slots; /);
+  // the herald stays frozen, the chain moves on: FAIL shows although the herald-based age is still 7,400
+  const fail = keeperLandedCheck(j, { rpc: herald + 20_000, herald });
+  assert.equal(fail.level, 'FAIL');
+  assert.match(fail.detail, /newest landed write 27400 slots ago \(≈110 min, rpc slot\), herald-based 7400 slots; newest send 27401 slots ago/);
+  // a herald that runs ahead cannot fake freshness either: the rpc slot decides
+  assert.equal(keeperLandedCheck({ maxLanded: 1_000, maxSent: 1_000, sent: 1 }, { rpc: 1_000 + KEEPER_LANDED_SLOTS.fail + 1, herald: 1_010 }).level, 'FAIL');
+  // rpc unavailable → herald slot, said so; no herald → rpc alone
+  const fb = keeperLandedCheck(j, { rpc: null, herald });
+  assert.equal(fb.level, 'OK');
+  assert.match(fb.detail, /\(≈30 min, herald slot; rpc unavailable\);/);
+  const noHerald = keeperLandedCheck(j, { rpc: herald + 20_000, herald: NaN });
+  assert.equal(noHerald.level, 'FAIL');
+  assert.match(noHerald.detail, /rpc slot\), no herald live slot;/);
+  assert.match(keeperLandedCheck({ maxLanded: null, maxSent: 5, sent: 1 }, { rpc: 10, herald: 10 }).detail, /^no landed write \(rpc slot\);/);
+  assert.equal(keeperLandedCheck(j, { rpc: null, herald: NaN }).level, 'WARN');
+});
+
+test('runChecks: keeper.landed uses the getSlot already read for herald.lag (no extra RPC call); herald stalled → FAIL', async () => {
+  const herald = { '/h/season': { status: 200, body: { statusName: 'Active', rings: [] } }, '/h/status': { status: 200, body: { ingest: { state: 'ok' }, alarms: {}, live: [100_000] } } };
+  const r = await world({ tunnelLog: 'x', herald, rpc: fakeRpc({ slot: 130_000 }), keeperJournal: { maxLanded: 100_000 - 7_400, maxSent: 100_000 - 7_401, sent: 9 } });
+  assert.equal(r.by['herald.lag'].level, 'FAIL');
+  assert.equal(r.by['keeper.landed'].level, 'FAIL');
+  assert.match(r.by['keeper.landed'].detail, /37400 slots ago \(≈150 min, rpc slot\), herald-based 7400 slots/);
+  assert.equal(r.rpcCalls.filter((m) => m === 'getSlot').length, 1);
+  const off = await world({ tunnelLog: 'x', herald, extra: { rpc: false }, keeperJournal: { maxLanded: 100_000 - 7_400, maxSent: 100_000 - 7_401, sent: 9 } });
+  assert.equal(off.by['keeper.landed'].level, 'OK');
+  assert.match(off.by['keeper.landed'].detail, /herald slot; rpc unavailable/);
 });
 
 test('runChecks: keeper.landed FAILs when the journal has no recent landing', async () => {
@@ -881,4 +918,173 @@ test('readKeeperJournal: a stopped keeper (no -wal/-shm) is read with immutable=
     assert.deepEqual(readKeeperJournal(f, (args) => { calls.push(args[3]); return ' 5 0\n'; }), { maxLanded: null, maxSent: 5, sent: 0 });
     assert.equal(calls.length, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// herald-pull-chunk: herald.lag from /h/status ingest.backlog + lastArchivedSlot (and the previous run's, via --state)
+test('heraldLag: a backlog is WARN while lastArchivedSlot advances, FAIL when it stands still', () => {
+  assert.equal(SLOT_S_DEFAULT, 0.4);
+  assert.deepEqual(heraldLag({ lag: 5, backlog: 0, lastArchived: 900 }), { level: 'OK', note: null });
+  assert.equal(heraldLag({ lag: 2000, backlog: NaN }).level, 'FAIL', 'no backlog field: the live-slot lag decides, as before');
+  const p = heraldLag({ lag: 3, backlog: 300, lastArchived: 950, prevArchived: 900 });
+  assert.equal(p.level, 'WARN');
+  assert.match(p.note, /behind, progressing: backlog 300 txs, archived through slot 950 \(\+50 slots/);
+  assert.equal(heraldLag({ lag: 3, backlog: 300, lastArchived: 900, prevArchived: 900 }).level, 'FAIL');
+  assert.match(heraldLag({ lag: 3, backlog: 300, lastArchived: 900, prevArchived: 900 }).note, /NOT progressing/);
+  assert.equal(heraldLag({ lag: 3, backlog: 300, lastArchived: 950 }).level, 'WARN', 'no previous run: WARN, not FAIL');
+  assert.equal(heraldLag({ lag: 3, backlog: 300, prevArchived: 900 }).level, 'FAIL', 'no lastArchivedSlot to show progress');
+  // verify-pr288: a rebuilt archive (fresh --data dir) catching up from older slots is WARN once, not FAIL
+  const rebuilt = heraldLag({ lag: 3, backlog: 1587, lastArchived: 400, prevArchived: 900 });
+  assert.equal(rebuilt.level, 'WARN');
+  assert.match(rebuilt.note, /below the last run's 900 \(a new or rebuilt archive\?\)/);
+});
+
+test('runChecks: herald.lag behind-progressing / not-progressing, the state keeps lastArchivedSlot, --slot-s', async () => {
+  const status = (ingest) => ({
+    '/h/season': { status: 200, body: { statusName: 'Running', rings: [1, 2], ringsOpened: 2, rMax: 16, rulesetHash: 'ab'.repeat(32) } },
+    '/h/status': { status: 200, body: { ingest: { state: 'ok', failures: 0, error: null, ...ingest }, alarms: { badRecords: 0 }, events: '9', provinces: 2, ws: { open: 1 }, live: [995, 0] } },
+  });
+  const behind = { backlog: 412, lastArchivedSlot: 900 };
+  let r = await world({ herald: status(behind), tunnelLog: 'x', extra: { prevState: { herald: { lastArchivedSlot: 850 } } } });
+  assert.equal(r.by['herald.lag'].level, 'WARN');
+  assert.match(r.by['herald.lag'].detail, /lag 5 slots \(≈2 s at 0\.4 s\/slot\); behind, progressing: backlog 412 txs/);
+  assert.deepEqual(mergeState({}, r).herald.lastArchivedSlot, 900);
+  r = await world({ herald: status(behind), tunnelLog: 'x', extra: { prevState: { herald: { lastArchivedSlot: 900 } } } });
+  assert.equal(r.by['herald.lag'].level, 'FAIL');
+  assert.match(r.by['herald.lag'].detail, /NOT progressing/);
+  // caught up (backlog 0) or unknown: the live lag decides; measured seconds a slot when given
+  r = await world({ herald: status({ backlog: 0, lastArchivedSlot: 990 }), tunnelLog: 'x', extra: { slotS: 0.24 } });
+  assert.equal(r.by['herald.lag'].level, 'OK');
+  assert.match(r.by['herald.lag'].detail, /lag 5 slots \(≈1 s at 0\.24 s\/slot\)$/);
+  r = await world({ herald: status({ backlog: 'unknown', lastArchivedSlot: 990 }), tunnelLog: 'x' });
+  assert.equal(r.by['herald.lag'].level, 'OK');
+});
+
+// test-gaps-7 (#288): herald.lag's whole decision table, an older herald without ingest.backlog / lastArchivedSlot, and
+// what --state carries between runs. Each row is [lag, backlog, lastArchived, prevArchived] → level.
+test('heraldLag decision table: no backlog → the live lag; backlog > 0 → progress since the last run decides', () => {
+  const rows = [
+    // no backlog (an older herald: NaN; caught up: 0; nonsense: negative) → lagLevel(lag) as before #288
+    [[5, NaN, NaN, NaN], 'OK'], [[200, NaN, NaN, 900], 'WARN'], [[2000, NaN, 950, 900], 'FAIL'], [[NaN, NaN, NaN, NaN], 'FAIL'],
+    [[5, 0, 950, 900], 'OK'], [[151, 0, 950, 950], 'WARN'], [[1501, 0, 950, 900], 'FAIL'], [[150, 0, NaN, NaN], 'OK'],
+    [[5, -3, 950, 900], 'OK'], [[2000, -3, 950, 950], 'FAIL'],
+    // backlog > 0, no previous run → WARN whatever the lag
+    [[5, 1, 950, NaN], 'WARN'], [[5, 300, NaN, NaN], 'WARN'],
+    // backlog > 0, archived further than last run → WARN "progressing"; not further → FAIL; lower (rebuilt) → WARN
+    [[3, 300, 950, 900], 'WARN'], [[3, 300, 901, 900], 'WARN'], [[3, 300, 900, 900], 'FAIL'], [[3, 300, NaN, 900], 'FAIL'],
+    [[3, 300, 899, 900], 'WARN'],
+  ];
+  for (const [[lag, backlog, lastArchived, prevArchived], want] of rows) {
+    const r = heraldLag({ lag, backlog, lastArchived, prevArchived });
+    assert.equal(r.level, want, JSON.stringify({ lag, backlog, lastArchived, prevArchived, r }));
+    assert.equal(r.note == null, !(backlog > 0), 'a note exactly when the backlog decides');
+  }
+  // Pinned as built (test-gaps-7 Q-TG7-1): with a backlog the live lag is not consulted, so a herald whose Clock is
+  // frozen (live 5,000 slots behind) but whose archive advances is WARN, not FAIL.
+  assert.equal(heraldLag({ lag: 5000, backlog: 300, lastArchived: 950, prevArchived: 900 }).level, 'WARN');
+  assert.equal(heraldLag({ lag: NaN, backlog: 300, lastArchived: 950, prevArchived: 900 }).level, 'WARN');
+});
+
+test('runChecks: an older herald without ingest.backlog / lastArchivedSlot is judged by the live lag, and --state keeps the last value', async () => {
+  const status = (ingest, live = 995) => ({
+    '/h/season': { status: 200, body: { statusName: 'Running', rings: [1, 2], ringsOpened: 2, rMax: 16, rulesetHash: 'ab'.repeat(32) } },
+    '/h/status': { status: 200, body: { ingest: { state: 'ok', failures: 0, error: null, ...ingest }, alarms: { badRecords: 0 }, events: '9', provinces: 2, ws: { open: 1 }, live: [live, 0] } },
+  });
+  const prev = { herald: { lastArchivedSlot: 900, at: 'x' } };
+  // rpc slot 1000 (fakeRpc): live 995 → lag 5 OK; live 700 → 300 WARN; live -1000 → 2000 FAIL. No note in any.
+  for (const [live, want] of [[995, 'OK'], [700, 'WARN'], [-1000, 'FAIL']]) {
+    const r = await world({ herald: status({}, live), tunnelLog: 'x', extra: { prevState: prev } });
+    assert.equal(r.by['herald.lag'].level, want, r.by['herald.lag'].detail);
+    assert.match(r.by['herald.lag'].detail, /slots \(≈-?\d+ s at 0\.4 s\/slot\)$/, 'no backlog note');
+    assert.equal(r.herald, null, 'nothing to record');
+    assert.deepEqual(mergeState(prev, r).herald, prev.herald, 'the previous lastArchivedSlot is kept, not erased');
+  }
+  // the null and "unknown" an upgraded herald sends before its first listing: the live lag too
+  for (const ingest of [{ backlog: 'unknown', lastArchivedSlot: null }, { backlog: null }]) {
+    const r = await world({ herald: status(ingest), tunnelLog: 'x', extra: { prevState: prev } });
+    assert.equal(r.by['herald.lag'].level, 'OK');
+  }
+  // A fresh herald (nothing archived yet: lastArchivedSlot null) behind a previous run's state FAILs, and the state
+  // keeps the old value until its first chunk lands (verify-pr288 §5 item 8 caveat, pinned).
+  const fresh = await world({ herald: status({ backlog: 1587, lastArchivedSlot: null }), tunnelLog: 'x', extra: { prevState: prev } });
+  assert.equal(fresh.by['herald.lag'].level, 'FAIL');
+  assert.match(fresh.by['herald.lag'].detail, /behind, NOT progressing: backlog 1587 txs, archived through slot \S+ \(same as the last run\)/);
+  assert.equal(mergeState(prev, fresh).herald.lastArchivedSlot, 900);
+  // Two runs during a catch-up: WARN while the archive moves, FAIL when it stops, WARN again once it moves.
+  let st = {};
+  const levels = [];
+  for (const las of [1000, 1100, 1100, 1250]) {
+    const r = await world({ herald: status({ backlog: 400, lastArchivedSlot: las }), tunnelLog: 'x', extra: { prevState: st } });
+    levels.push(r.by['herald.lag'].level);
+    st = mergeState(st, r);
+    assert.equal(st.herald.lastArchivedSlot, las);
+  }
+  assert.deepEqual(levels, ['WARN', 'WARN', 'FAIL', 'WARN']);
+});
+
+// test-gaps-7 finding D-test-gaps-7-1: runChecks passed NaN for a missing lastArchivedSlot and heraldLag's
+// `lastArchived ?? '?'` kept it, so the line read "archived through slot NaN". Fixed by #300 (fix-health-nan,
+// slotText); this was a `todo` until then (verify-pr297 merged it as a normal test).
+test('runChecks: a herald with no lastArchivedSlot yet reads "archived through slot ?" (D-test-gaps-7-1)', async () => {
+  assert.match(heraldLag({ lag: 5, backlog: 1587, prevArchived: 900 }).note, /archived through slot \? /);
+  const r = await world({
+    herald: {
+      '/h/season': { status: 200, body: { statusName: 'Running', rings: [1, 2], ringsOpened: 2, rMax: 16, rulesetHash: 'ab'.repeat(32) } },
+      '/h/status': { status: 200, body: { ingest: { state: 'ok', failures: 0, error: null, backlog: 1587, lastArchivedSlot: null }, alarms: { badRecords: 0 }, events: '9', provinces: 2, ws: { open: 1 }, live: [995, 0] } },
+    },
+    tunnelLog: 'x', extra: { prevState: { herald: { lastArchivedSlot: 900 } } },
+  });
+  assert.doesNotMatch(r.by['herald.lag'].detail, /NaN/);
+});
+
+// fix-health-nan (D-test-gaps-7-1): a missing / null / non-number lastArchivedSlot (or live slot) prints "?", never
+// "NaN"; the WARN/FAIL decision is unchanged (Q-TG7-1 is the owner's — the level is pinned against heraldLag/lagLevel).
+const ODD = [undefined, null, NaN, Infinity, -Infinity, '1234', '', true, {}, []];
+test('heraldLag: odd lastArchived / prevArchived never print NaN, undefined or Infinity (D-test-gaps-7-1)', () => {
+  assert.match(heraldLag({ lag: 5, backlog: 1587, prevArchived: 900 }).note, /archived through slot \? \(same as the last run\)/);
+  assert.match(heraldLag({ lag: 5, backlog: 1587, lastArchived: NaN, prevArchived: 900 }).note, /archived through slot \? \(same as the last run\)/);
+  assert.match(heraldLag({ lag: 5, backlog: 1587, lastArchived: NaN }).note, /archived through slot \? \(no previous run to compare\)/);
+  for (const lastArchived of [...ODD, 400, 900, 950]) {
+    for (const prevArchived of [...ODD, 900]) {
+      const h = heraldLag({ lag: 5, backlog: 300, lastArchived, prevArchived });
+      assert.doesNotMatch(h.note, /NaN|undefined|Infinity|\[object|null/, `${String(lastArchived)} / ${String(prevArchived)}: ${h.note}`);
+    }
+  }
+  // the decision table, unchanged: no previous run WARN; not a number now but a previous run → FAIL
+  assert.equal(heraldLag({ lag: 5, backlog: 300, lastArchived: NaN }).level, 'WARN');
+  assert.equal(heraldLag({ lag: 5, backlog: 300, lastArchived: NaN, prevArchived: 900 }).level, 'FAIL');
+  assert.equal(heraldLag({ lag: 5, backlog: 300, lastArchived: '950', prevArchived: 900 }).level, 'FAIL');
+});
+
+test('runChecks: herald.lag never prints NaN for a missing / odd lastArchivedSlot, live slot or previous state; levels unchanged (D-test-gaps-7-1)', async () => {
+  const status = (ingest, live) => ({
+    '/h/season': { status: 200, body: { statusName: 'Running', rings: [1, 2], ringsOpened: 2, rMax: 16, rulesetHash: 'ab'.repeat(32) } },
+    '/h/status': { status: 200, body: { ingest: { state: 'ok', failures: 0, error: null, ...ingest }, alarms: { badRecords: 0 }, events: '9', provinces: 2, ws: { open: 1 }, ...(live === undefined ? {} : { live }) } },
+  });
+  const lasCases = [{}, { lastArchivedSlot: null }, { lastArchivedSlot: '1234' }, { lastArchivedSlot: true }, { lastArchivedSlot: 950 }];
+  const prevCases = [undefined, {}, { herald: {} }, { herald: { lastArchivedSlot: null } }, { herald: { lastArchivedSlot: '900' } }, { herald: { lastArchivedSlot: 900 } }];
+  const liveCases = [[995, 0], undefined, [], ['x'], 'nope'];
+  for (const backlog of [1587, 0]) {
+    for (const las of lasCases) {
+      for (const prevState of prevCases) {
+        for (const live of liveCases) {
+          const r = await world({ herald: status({ backlog, ...las }, live), tunnelLog: 'x', extra: prevState === undefined ? {} : { prevState } });
+          const c = r.by['herald.lag'];
+          const what = JSON.stringify({ backlog, las, prevState, live });
+          assert.doesNotMatch(c.detail, /NaN|undefined|Infinity/, `${what}: ${c.detail}`);
+          // the level is exactly heraldLag's on the raw numbers (runChecks' own parsing, as before this fix)
+          const liveN = Array.isArray(live) ? Number(live[0]) : NaN;
+          const lastArchived = typeof las.lastArchivedSlot === 'number' ? las.lastArchivedSlot : NaN;
+          const want = heraldLag({ lag: 1000 - liveN, backlog, lastArchived, prevArchived: prevState?.herald?.lastArchivedSlot }).level;
+          assert.equal(c.level, want, what);
+        }
+      }
+    }
+  }
+  // the reported case: a fresh herald (no lastArchivedSlot yet) behind a previous run
+  const r = await world({ herald: status({ backlog: 1587, lastArchivedSlot: null }, [995, 0]), tunnelLog: 'x', extra: { prevState: { herald: { lastArchivedSlot: 900 } } } });
+  assert.equal(r.by['herald.lag'].level, 'FAIL');
+  assert.match(r.by['herald.lag'].detail, /lag 5 slots .*behind, NOT progressing: backlog 1587 txs, archived through slot \? \(same as the last run\)/);
+  const nolive = await world({ herald: status({ backlog: 0 }, undefined), tunnelLog: 'x' });
+  assert.equal(nolive.by['herald.lag'].level, 'FAIL', 'no live slot: lagLevel(NaN) is FAIL, as before');
+  assert.match(nolive.by['herald.lag'].detail, /^herald live slot \?, rpc 1000, lag \? slots \(≈\? s at 0\.4 s\/slot\)$/);
 });
