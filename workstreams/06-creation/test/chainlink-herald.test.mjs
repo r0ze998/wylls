@@ -195,3 +195,12 @@ test("a dropped upload is counted, not thrown; the read then shows the JSON miss
   assert.equal(states(r)["tidy-cart@1.0.0"], "ok");
 });
 
+
+test("serve.mjs --herald takes only a loopback http origin (local play only)", async () => {
+  const { loopbackHerald } = await import("../proto/serve.mjs");
+  assert.equal(loopbackHerald(null), null);
+  for (const ok of ["http://127.0.0.1:41551", "http://localhost:41551/", "http://[::1]:41551"]) assert.equal(loopbackHerald(ok).protocol, "http:", ok);
+  for (const bad of ["https://127.0.0.1:41551", "http://10.0.0.1:41551", "http://api.devnet.solana.com", "http://127.0.0.1.evil.test:1", "http://127.0.0.1:41551/h/", "http://u@127.0.0.1:1", "127.0.0.1:41551"]) {
+    assert.throws(() => loopbackHerald(bad), /herald/, bad);
+  }
+});
