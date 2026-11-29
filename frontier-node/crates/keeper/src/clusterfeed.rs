@@ -33,13 +33,35 @@
 //! full read into a fresh store. A missing store is a first start: today's
 //! full read.
 //!
+//! **A full read in chunks (keeper-firstread-chunk).** One poll fetches at
+//! most `feed_pull_max` transactions (default 500; findex
+//! `RpcPoll::max_batch`, the herald's `--pull-max`), oldest first; the rest
+//! stay listed for the next polls. Each chunk is appended to the store
+//! (with the cursor after it) before it is served, so a keeper killed
+//! mid-read restarts from its last stored chunk (`Restored`, the checked
+//! tail read) instead of from 0. Before this a first read was ONE poll of
+//! the whole history and nothing was stored until it returned (world 3:
+//! ≈ 10 h for 20,970 transactions, all lost on a restart). The records,
+//! their numbers and the final cursor are the same as one unchunked poll's.
+//! While chunks remain the feed answers `Unavailable` at the head (never an
+//! empty page, so game writes stay held), the tick ends there, and the next
+//! tick fetches the next chunk: in between every tick runs what it runs
+//! before the feed (outcome polls, payer care, the beacon's anchors and
+//! seed caches), so those no longer wait for the whole read. A progress
+//! line is logged at most once per [`PROGRESS_LOG_EVERY`].
+//!
 //! **Rate limits.** A poll happens only when the keeper reads at the head
 //! of the log, at most once per `feed_poll_ms`; a failed poll waits a
 //! doubling backoff (up to `feed_max_backoff_ms`) during which the feed
 //! answers `Unavailable` (never an empty page: an empty page means "caught
 //! up", and a keeper that is caught up may write). Every JSON-RPC call of
 //! the keeper (feed, reads, sends) goes through one [`Pacer`]
-//! (`rpc_min_gap_ms`), which also backs everyone off on HTTP 429/503.
+//! (`rpc_min_gap_ms`), which also backs a method off on HTTP 429 and
+//! every method on 503. The feed's own methods ([`FEED_METHODS`]) are also
+//! spaced `rpc_feed_gap_ms` per method (default 1,050 ms on `https://`):
+//! the public devnet RPC allows ≈ 10 calls of one method per 10 s, and the
+//! 400 ms gap alone read ≈ 0.58 tx/s (a 429 + `Retry-After: 10` every
+//! ≈ 17 s) where 1,050 ms reads ≈ 0.95 tx/s with none.
 //!
 //! **Limits (documented, not hidden).** The log is in memory (one program's
 //! history; a long season holds every transaction); finalized commitment
@@ -224,7 +246,15 @@ pub struct Polled {
     /// A restored log not yet checked against the node (the first poll
     /// after a restart): nothing of it is served.
     unproven: bool,
+    /// The last poll stopped at `RpcPoll::max_batch` with more listed
+    /// (a read in chunks: keeper-firstread-chunk).
+    chunked: bool,
+    /// When the last chunk progress line was written.
+    progress_at: Option<Instant>,
 }
+
+/// At most one chunk progress line per this long.
+pub const PROGRESS_LOG_EVERY: Duration = Duration::from_secs(60);
 
 impl Polled {
     pub fn new(poll: RpcPoll, pacing: FeedPacing) -> Polled {
@@ -238,6 +268,8 @@ impl Polled {
             held_back: 0,
             store: None,
             unproven: false,
+            chunked: false,
+            progress_at: None,
         }
     }
 
@@ -310,6 +342,14 @@ impl Polled {
                 self.backoff.as_millis()
             )));
         }
+        if self.held_back > 0 && self.chunked {
+            return Err(PortError::Unavailable(format!(
+                "cluster feed: reading the history in chunks of {}: {} records read, {} listed still to fetch",
+                self.poll.max_batch,
+                self.log.len(),
+                self.held_back
+            )));
+        }
         if self.held_back > 0 {
             return Err(PortError::Unavailable(format!(
                 "cluster feed: {} listed signatures not retrievable yet",
@@ -344,8 +384,12 @@ impl Polled {
             return self.at_head();
         }
         let before = self.store.as_ref().map(|_| self.poll.cursor());
+        let mut got = 0;
         let pulled = match self.poll.pull().await {
-            Ok(recs) => self.keep(recs, before),
+            Ok(recs) => {
+                got = recs.len();
+                self.keep(recs, before)
+            }
             Err(e) => Err(e),
         };
         match pulled {
@@ -354,7 +398,9 @@ impl Polled {
                 self.backoff = Duration::ZERO;
                 self.last_err = None;
                 self.held_back = self.poll.held_back();
+                self.chunked = self.held_back > 0 && got >= self.poll.max_batch;
                 self.next = Some(Instant::now() + self.pacing.poll);
+                self.note_progress();
                 if a < self.log.len() {
                     Ok(self.page(a))
                 } else {
@@ -379,6 +425,33 @@ impl Polled {
                 self.last_err = Some(e.to_string());
                 Err(e)
             }
+        }
+    }
+
+    /// One stderr line per [`PROGRESS_LOG_EVERY`] while the history is read
+    /// in chunks, and one when the chunked read ends (D-keeper-tick-eta-4:
+    /// the log showed no progress during a first read).
+    fn note_progress(&mut self) {
+        let now = Instant::now();
+        if self.chunked {
+            if self
+                .progress_at
+                .is_none_or(|t| now.duration_since(t) >= PROGRESS_LOG_EVERY)
+            {
+                self.progress_at = Some(now);
+                eprintln!(
+                    "frontier-keeper: feed: reading the history in chunks of {}: {} records read{}, {} listed still to fetch",
+                    self.poll.max_batch,
+                    self.log.len(),
+                    if self.store.is_some() { " and stored" } else { "" },
+                    self.held_back
+                );
+            }
+        } else if self.progress_at.take().is_some() {
+            eprintln!(
+                "frontier-keeper: feed: chunked read done: {} records read",
+                self.log.len()
+            );
         }
     }
 
@@ -466,6 +539,7 @@ impl Polled {
         self.backoff = Duration::ZERO;
         self.last_err = None;
         self.held_back = 0;
+        self.chunked = false;
         Ok(aside)
     }
 }
@@ -480,10 +554,19 @@ pub struct ClusterPort {
 /// The longest penalty a 429/503 imposes on the keeper's RPC calls.
 pub const MAX_PENALTY: Duration = Duration::from_secs(30);
 
-/// The one pacer of `cfg`'s RPC calls (`None`: unpaced).
+/// The feed's methods that get `rpc_feed_gap_ms` (keeper-firstread-chunk).
+pub const FEED_METHODS: [&str; 2] = ["getTransaction", "getSignaturesForAddress"];
+
+/// The one pacer of `cfg`'s RPC calls (`None`: unpaced): `rpc_min_gap_ms`
+/// between any two calls, and `rpc_feed_gap_ms` between two calls of one
+/// of [`FEED_METHODS`].
 pub fn pacer(cfg: &KeeperConfig) -> Option<Arc<Pacer>> {
-    let gap = cfg.rpc_min_gap();
-    (!gap.is_zero()).then(|| Pacer::new(gap, MAX_PENALTY))
+    pacer_of(cfg.rpc_min_gap(), cfg.rpc_feed_gap())
+}
+
+fn pacer_of(gap: Duration, feed_gap: Duration) -> Option<Arc<Pacer>> {
+    let gaps: Vec<(&str, Duration)> = FEED_METHODS.iter().map(|m| (*m, feed_gap)).collect();
+    (!gap.is_zero() || !feed_gap.is_zero()).then(|| Pacer::new_with_gaps(gap, MAX_PENALTY, &gaps))
 }
 
 fn client(url: &str, p: &Option<Arc<Pacer>>) -> RpcClient {
@@ -525,6 +608,9 @@ impl ClusterPort {
                 let mut port = RpcPort::new(rpc, cfg.program);
                 port.rpc = client(rpc, &pacer);
                 let mut poll = RpcPoll::new(rpc, cfg.program);
+                if cfg.feed_pull_max > 0 {
+                    poll = poll.with_max_batch(cfg.feed_pull_max);
+                }
                 poll.rpc = client(rpc, &pacer);
                 if let Some(o) = &cfg.feed_origin {
                     poll = poll.with_origin(
@@ -534,7 +620,7 @@ impl ClusterPort {
                 }
                 if let Some(w) = &cfg.feed_witness {
                     // Another endpoint: its own pacer (its own limit).
-                    let wp = (!gap.is_zero()).then(|| Pacer::new(gap, MAX_PENALTY));
+                    let wp = pacer_of(gap, cfg.rpc_feed_gap());
                     poll.witness = Some(client(w, &wp));
                 }
                 let pacing = FeedPacing {

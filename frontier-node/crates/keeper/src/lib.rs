@@ -249,6 +249,10 @@ fn role_of_key(key: &str) -> Option<&'static str> {
 /// are planned, and on the idle ticks of a slot (W6T-2).
 const BEACON_KINDS: [&str; 3] = ["anchor", "anchor-multi", "seed"];
 
+/// Sent before a tick ends on a feed that is not caught up (a chunked
+/// first read: keeper-firstread-chunk); otherwise with the general send.
+const BEACON_LOG_KINDS: [&str; 1] = ["beacon-log"];
+
 /// The write kinds of the tick's contested follow-up
 /// ([`PlayDuty::contested_round`]).
 const CONTESTED_KINDS: [&str; 2] = ["gather", "resolve"];
@@ -1583,6 +1587,28 @@ impl<P: ChainPort, D: DrandPort, K: PayerKey> Keeper<P, D, K> {
                 phase(&mut rep, "wide-review", plans);
             }
             self.publish(slot, now, bell);
+            if result.is_err() {
+                // keeper-firstread-chunk: the feed is not caught up (a read
+                // in chunks, a failed poll). The beacon-log posts are
+                // independent publication (`Engine::allows_write_kind`
+                // lets them through a paused feed) but went out only with
+                // the general send below: during a chunked first read they
+                // piled up, one per bell and region, and went out together
+                // at the catch-up (or were lost with a restart).
+                self.engine
+                    .send_kinds(
+                        &self.port,
+                        &mut self.payers,
+                        self.journal.as_ref(),
+                        slot,
+                        &mut r,
+                        Some(&BEACON_LOG_KINDS),
+                    )
+                    .await;
+                if r.sent > 0 {
+                    rep.chain_at_send = self.engine.last_send_chain_slot;
+                }
+            }
             result?;
             // Both indexes are gated before the land and play duties.
             if self.engine.feed_writes_allowed() && LAND_ROLES.iter().any(|r| t.cfg.has_role(r)) {
