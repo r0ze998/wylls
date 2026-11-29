@@ -1025,6 +1025,12 @@ jobs:
           # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
           # script runs at all (nothing signs, not even the preflight).
           node test-gaps-15-chip.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+          # test-gaps-16 (#345 demo-phone-layout, verify-pr345 B1/B3 and its upright matrix): the built page's HTML with every
+          # script removed, plus only the goal card and phonelayout.mjs from the sources (a fixed goal record, no world): the
+          # "turn your phone upright" notice on touch + landscape + short only (not a tablet, not a mouse; "continue" lasts the
+          # page load), the open goal card capped so one notice fits above the plate, the March card's castle rows and
+          # "March here" setting that castle's tile as the destination. Nothing signs, nothing is stored.
+          node test-gaps-16-phone.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is

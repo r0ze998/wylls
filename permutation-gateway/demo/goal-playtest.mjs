@@ -6,6 +6,11 @@
 //
 //   node goal-playtest.mjs [--games 5] [--strategy active|human|normal|slow|thin|careful|idle|turtle|all] [--nation 0..5|all] [--turns 200]
 //                          [--seeds 1,2,3] [--log] [--set key=value,...]   (DEMO_GOAL overrides, e.g. --set holdBells=12,waveEvery=6)
+//                          [--world page|bare]
+// --world page (demo-design-batch; goal-tune.mjs plays it by default): the page's own world — the bandit camps and the
+// travelers on, as boot.mjs makes it —, where the human-paced players march their first host on the nearest camp they
+// outnumber, as the guide's march step points them, and then the castles. 'bare' (the default here, what the tests and
+// the earlier reports played): the world without camps and travelers.
 // 'normal' and 'slow' are human-paced players (demo-goal-polish-1): they start late (picking a nation, reading the guide),
 // look at the game only every few turns (jittered by --seeds), do at most 3 orders a look and attack the NEAREST castle
 // they outnumber (not the best one). The game length is tuned on 'normal' (target 15–20 min = 75–100 turns at 12 s).
@@ -19,6 +24,7 @@ import { TILE_OFFSETS, tileHex, hexDistance } from '../../permutation-server/web
 const { values: opt } = parseArgs({ strict: false, args: import.meta.url === `file://${process.argv[1]}` ? process.argv.slice(2) : [], options: {
   games: { type: 'string', default: '6' }, strategy: { type: 'string', default: 'all' }, nation: { type: 'string', default: 'all' },
   turns: { type: 'string', default: '220' }, seeds: { type: 'string', default: '1' }, log: { type: 'boolean', default: false }, set: { type: 'string', default: '' }, json: { type: 'string' },
+  world: { type: 'string', default: 'bare' },
 } });
 const over = Object.fromEntries(opt.set.split(',').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return [k, Number(v)]; }));
 const TURN_SECS = 12;
@@ -29,10 +35,11 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, onLook = null }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null }) {
   let real = 1_000_000;
+  const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
@@ -41,7 +48,7 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, onLo
   const start = live.summary(), T0 = start.turn, t0 = real;
   const events = [];
   let lastHolders = null, orders = 0, refused = {};
-  const pst = { quota: 38, used: 0, day1: 144, built: new Set(), dest: new Map(), far: new Set(), t0: T0, rnd: rng(seed * 7919 + nation * 104729 + 17), next: null };
+  const pst = { quota: 38, used: 0, day1: 144, built: new Set(), dest: new Map(), far: new Set(), t0: T0, rnd: rng(seed * 7919 + nation * 104729 + 17), next: null, camp: page && camp !== 'skip' ? 'todo' : 'none', campLog: [] };
   const me = () => live.summary().me;
   const ord = (name, d, pv) => { const r = live.order(name, d, pv); if (r.ok) orders++; else refused[`${name}:${r.code}`] = (refused[`${name}:${r.code}`] ?? 0) + 1; return r; };
   for (let k = 0; k < turns; k++) {
@@ -51,14 +58,14 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, onLo
     if (lastHolders) g.castles.forEach((c, i) => { if (holders[i] !== lastHolders[i]) events.push({ turn: b - T0, castle: NAMES[c.nation], from: lastHolders[i] === null ? '-' : NAMES[lastHolders[i]], to: c.holder === null ? '-' : NAMES[c.holder] }); });
     lastHolders = holders;
     if (g.result) {
-      return { nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave') };
+      return { nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
     }
     onLook?.(live, s);   // (fix-loop35: a test's look at the world every turn, before the player's orders)
     play(live, s, ord, strategy, pst);
     step(TURN_SECS * 1000 * 0.5);
   }
   const g = live.goal();
-  return { nation: NAMES[nation], strategy, seed, result: 'none', turns, realMin: (turns * TURN_SECS / 60).toFixed(1), orders, refused, events, progress: g.progress.map(x => `${NAMES[x.nation]}:${x.captured}/${x.capturedLong}`).join(' '), waves: live.goalLog().filter(x => x.kind === 'wave') };
+  return { nation: NAMES[nation], strategy, seed, result: 'none', turns, camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]), realMin: (turns * TURN_SECS / 60).toFixed(1), orders, refused, events, progress: g.progress.map(x => `${NAMES[x.nation]}:${x.captured}/${x.capturedLong}`).join(' '), waves: live.goalLog().filter(x => x.kind === 'wave') };
 }
 
 /**
@@ -67,6 +74,9 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, onLo
  * first), keep a host on what it took and send reinforcements when one is attacked. It spends at most the relay's
  * quota (38 orders, +40 at the game day's turn).
  */
+/** The turn the player first took a castle of another nation (from the castles' changes), or null. */
+const firstCastle = (events, me) => events.find(e => e.to === me && e.castle !== me)?.turn ?? null;
+
 /** A small deterministic generator (mulberry32) for the human-paced players' jitter. */
 function rng(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -121,6 +131,23 @@ function play(live, s, ord, strategy, st) {
     if (!pace) { const h = pool.shift(); if (!h) break; send(h, c); continue; }
     let sent = ours(c);
     while (sent < guard && pool.length) { const h = pool.shift(); if (send(h, c)) sent += h.troops; }
+  }
+  // the guide's first march (the page's world, human-paced players): the nearest camp the ready hosts outnumber as they
+  // do a castle; until it is tried no castle is attacked (the guide's march step comes before its castle step)
+  if (pace && st.camp === 'todo') {
+    const camps = (live.camps?.()?.camps ?? []).filter(c => c.up).sort((a, c) => d(a) - d(c));
+    const total = pool.reduce((a, h) => a + h.troops, 0);
+    for (const c of camps) {
+      if (st.far.has(`${c.p},${c.q}`)) continue;
+      if (total < c.troops * 1.15 + 20) break;   // (the nearest camp only: wait until it can be beaten)
+      let sent = 0;
+      while (sent < c.troops * 1.15 + 20 && pool.length) { const h = pool.shift(); if (send(h, c)) sent += h.troops; }
+      if (sent > 0) { st.camp = 'done'; st.campLog.push({ turn: b - st.t0, troops: sent, camp: c.troops }); }
+      break;
+    }
+    // (a player whose nearest camp is out of reach goes on to the castles)
+    if (st.camp === 'todo' && b - st.t0 > 40) st.camp = 'skipped';
+    if (st.camp === 'todo') return;
   }
   // attack: the nearest rival castle the ready hosts together outnumber (1.3 × its standing defenders + 50), all at once
   for (const c of attack) {
