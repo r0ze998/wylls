@@ -1040,7 +1040,8 @@ jobs:
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
       # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
       # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
-      # The post-join hit-test stays in key-tests (Q-FL33-1, r0ze's).
+      # Q-FL33-1 = yes (r0ze 2026-11-29 15:03): this pre-join hit-test is part of the owner-approved exception above; smoke-hit
+      # counts signatures and private keys as smoke.mjs does. The post-join hit-test (it joins and signs) stays in key-tests.
       - name: Walletless demo, pre-join hit-test and travelers placement at 8 screen sizes (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
