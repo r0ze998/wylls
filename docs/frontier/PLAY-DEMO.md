@@ -37,7 +37,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   give it up: you keep it until another nation's host is the lone survivor there.
 - **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. It shows:
   - "Goal: the flag castles";
-  - "Your captured castles: k / 3";
+  - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
+    been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
+    "Held long k/3";
   - each castle: who holds it and its "n/20 turns" timer, or "held long ✓";
   - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
     (counts for (nation))" with that rival's timer: it counts toward the rival's win;
@@ -46,7 +48,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
   While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
   castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
-  sheet's "Nearby destinations" lists the flag castles by name ("Dunmar's castle"): above the barbarian camps from the
+  sheet's "Nearby destinations" lists the flag castles you do not hold by name ("Dunmar's castle"; the castles you hold
+  are reinforced from the goal card's "March here"): above the barbarian camps from the
   guide's "Take a flag castle" step on, below them before it. The barbarian camps your host beats even at the worst
   roll come first among the camps; every stronger camp says **"too strong"** (with the guide's troops, the camp in your
   village's own province comes first).
@@ -54,7 +57,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
   turns unless you take one back"), when a castle you already held is attacked ("Your flag castle is under attack: …";
   two at once: "Your flag castles are under attack: …, …") and when you lose one ("You lost Dunmar's castle to Cinder
-  …"; your own nation's castle: "… It now counts for Cinder"). Warnings of the same moment come as one notice, the most
+  (turn N) …"; your own nation's castle: "… It now counts for Cinder"). The turn in a loss (and in a capture) is the
+  turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
+  later; until then the card still shows the castle as yours. Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
@@ -66,7 +71,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
-    above the bottom plate (scroll inside the card for the rest).
+    above the bottom plate (scroll inside the card for the rest). This does not hold while you are choosing where a
+    host marches (the Hosts drawer open): then notices can lie over the card's castle rows, and on a small phone over
+    the whole card; close them (×) to reach "March here".
   - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it); one press opens the march order with that castle as its destination. Pressing a tile on the
     map still works.
