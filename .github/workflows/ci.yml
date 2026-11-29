@@ -257,6 +257,11 @@ jobs:
       - name: Six-nation map timelapse tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/demo/sixnation/map test/lib.test.mjs
+      # The AI-player metrics (scripts/ai-metrics, civbench-mcp-plan): pure counting over hand-made decision logs —
+      # monitoring per domain and plan follow-through (RAG@N). No world, no network, no key; nothing runs the tool itself.
+      - name: AI-player metrics tool tests (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
