@@ -4,6 +4,7 @@
 //
 //   node smoke-goal.mjs --path win|lose [--nation 1] [--lang en|ja] [--fast 4] [--shots DIR] [--reload]
 //                       [--origin https://r0ze998.github.io --prefix /wylls/] [--url https://r0ze998.github.io/wylls/]
+//                       [--mobile [--view 375x667]]  (--view: the phone's size with --mobile, default 390x844)
 //
 // win   the page's own controls only: train (village drawer), form hosts, open a march (Hosts → March), press the goal
 //       card's "March here" on a rival castle, seal and send — until the result screen says Victory.
@@ -27,7 +28,7 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'win' }, nation: { type: 'string', default: '1' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false },
+  minutes: { type: 'string', default: '60' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' },
 } });
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1), WIN = opt.path === 'win';
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -35,7 +36,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fails = [];
 const check = (ok, what) => { say(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
-const TAG = `${opt.path}-${opt.lang}${opt.mobile ? '-mobile' : ''}`;
+const TAG = `${opt.path}-${opt.lang}${opt.mobile ? `-mobile${opt.view === '390x844' ? '' : `-${opt.view}`}` : ''}`;
 const shot = async (page, name) => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-${name}.png` }).catch(() => {}); };
 
 // ------------------------------------------------------------------ the host: dist/ at the Pages origin, or a live URL
@@ -57,7 +58,8 @@ async function route(r) {
 }
 
 const browser = await chromium.launch({ headless: !opt.headed });
-const view = opt.mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
+const [vw, vh] = opt.view.split('x').map(Number);
+const view = opt.mobile ? { viewport: { width: vw, height: vh }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
 await context.route('**/*', route);
 const page = await context.newPage();
