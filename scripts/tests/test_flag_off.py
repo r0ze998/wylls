@@ -20,6 +20,9 @@ POISON = '        run: python3 scripts/ci/flag-off.py poison rust\n'
 ABI, ABI_LIB, CREATION = 'frontier-abi/Cargo.toml', 'frontier-abi/src/lib.rs', 'frontier-abi/src/creation.rs'
 PARITY = 'frontier-abi/tests/creation_parity.rs'
 WASM_TOML, WASM_LIB, PREVIEW = 'frontier-wasm/Cargo.toml', 'frontier-wasm/src/lib.rs', 'frontier-wasm/src/preview.rs'
+LOG_PARITY = 'frontier-abi/tests/creation_log_parity.rs'
+HERALD_TOML, HERALD_LIB = 'frontier-node/crates/herald/Cargo.toml', 'frontier-node/crates/herald/src/lib.rs'
+HERALD_SRV, HERALD_CREATION = 'frontier-node/crates/herald/src/server.rs', 'frontier-node/crates/herald/src/creation.rs'
 
 
 def tracked():
@@ -30,7 +33,8 @@ def tracked():
 def wanted(f):
     return (f.endswith('Cargo.toml') or f.startswith('.github/workflows/') or f.startswith(CHAIN)
             or f.startswith('scripts/build-') or f.startswith('workstreams/06-creation/proto/')
-            or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, WASM_LIB, PREVIEW, 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
+            or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, LOG_PARITY, HERALD_LIB, HERALD_SRV, HERALD_CREATION,
+                     WASM_LIB, PREVIEW, 'scripts/play-local.sh', 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
                      'permutation-server/web/frontier/app.mjs', 'permutation-gateway/demo/package.json'))
 
 
@@ -131,6 +135,18 @@ class Static(Tree):
         self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nk = { path = "../workstreams/11-extensions/ext-kernel/" }\n')
         self.named('x/Cargo.toml: [dependencies] k is wylls-ext-kernel')
 
+    def test_no_shipped_crate_reaches_ext_kernel_through_its_workstream(self):
+        # test-gaps-17 (verify-pr358 F1): creation-bridge depends on ext-kernel, so it carries the feature too
+        dep = 'permutation-rules = { path = "../permutation-rules" }'
+        self.sub('permutation-frontier/Cargo.toml', dep, dep + '\nwylls-creation-bridge = { path = "../workstreams/11-extensions/creation-bridge" }')
+        self.named('permutation-frontier/Cargo.toml: [dependencies] wylls-creation-bridge is a workstreams/11-extensions/ crate')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\ncb = { package = "wylls-creation-bridge", version = "0.1" }\n')
+        self.named('x/Cargo.toml: [dependencies] cb is a workstreams/11-extensions/ crate')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nwylls-creation-bridge = "0.1"\n')
+        self.named('x/Cargo.toml: [dependencies] wylls-creation-bridge is a workstreams/11-extensions/ crate')
+        self.write('x/y/Cargo.toml', '[package]\nname = "y"\n[target.\'cfg(unix)\'.dev-dependencies]\nz = { path = "../../workstreams/11-extensions/./creation-bridge/" }\n')
+        self.named("x/y/Cargo.toml: [target.cfg(unix).dev-dependencies] z is a workstreams/11-extensions/ crate")
+
     def test_the_cfg_stays_on_the_module(self):
         self.sub(MOD, '#[cfg(feature = "declarative-effects")]\n', ''); self.named('must stand once, directly under its cfg')
         self.sub(MOD, '#[cfg(feature = "declarative-effects")]', '#[cfg(any(feature = "declarative-effects", feature = "land-preview"))]'); self.named('must stand once')
@@ -200,6 +216,24 @@ class Static(Tree):
         self.sub_job('frontier-previews', 'node frontier-wasm/tests/ext-preview-wasm.mjs', 'true'); self.named('parity step `tests/ext-preview-wasm.mjs`')
         self.sub_job('frontier-previews', '--features ext-preview --test ext_preview)', '--test ext_preview)'); self.named('parity step `--features ext-preview --test ext_preview)`')
 
+    def test_the_herald_creation_feature_stays_test_only(self):
+        # item6-slice3: herald `creation-records` is the one bridge to creation-experimental, with exactly that list
+        bridge = 'creation-records = ["frontier-abi/creation-experimental"]'
+        self.sub(HERALD_TOML, bridge, bridge.replace(']', ', "land-preview"]')); self.named('creation-records must be exactly')
+        self.sub(HERALD_TOML, 'default = []', 'default = ["creation-records"]'); self.named('herald/Cargo.toml: feature `default` turns creation-records on')
+        self.sub(HERALD_TOML, 'rights-records = []', 'rights-records = ["frontier-abi/creation-experimental"]'); self.named('feature `rights-records` turns creation-experimental on')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nherald = { path = "../h", features = ["creation-records"] }\n'); self.named('x/Cargo.toml: [dependencies] herald turns creation-records on')
+        self.sub('scripts/play-local.sh', 'expedition-records-experimental --bin frontier-herald"', 'expedition-records-experimental,creation-records --bin frontier-herald"')
+        self.named('scripts/play-local.sh: names the test-only herald feature creation-records')
+        self.sub(HERALD_LIB, '#[cfg(feature = "creation-records")]\npub mod creation;', 'pub mod creation;'); self.named('herald/src/lib.rs: `pub mod creation;` must stand once')
+        self.sub(HERALD_SRV, '    #[cfg(feature = "creation-records")]\n    let r = r.merge', '    let r = r.merge'); self.named('the creation routes must be merged once')
+        self.sub(LOG_PARITY, '#![cfg(feature = "creation-experimental")]', ''); self.named('creation_log_parity.rs: the whole test crate must stand under')
+        self.sub_job('frontier-node', 'cargo fmt', 'cargo test --features creation-records\n          cargo fmt'); self.named('job frontier-node names creation-records')
+        self.sub_job('frontier-node', 'cargo test --locked -p herald --test creation\n', ''); self.named('frontier-node no longer runs the herald creation test without the feature')
+        self.sub_job('frontier-node-creation', '--features creation-records --test creation', '--test creation'); self.named('no longer runs the herald creation-records tests')
+        self.sub_job('frontier-node-creation', 'poison-bites cargo', 'cargo'); self.named('no longer proves that the poison stops a creation-records herald')
+        self.sub_job('frontier-previews', '--features creation-experimental --test creation_log_parity', '--test creation_log_parity'); self.named('no longer runs the creation-experimental record-body parity test')
+
     def test_ci_keeps_the_poison_first_in_every_shipping_job(self):
         for name in ('program', 'frontier-program', 'frontier-node', 'frontier-wasm', 'frontier-wasm-reference', 'prize-program', 'exec-native'):
             self.sub_job(name, POISON, '        run: "true"\n'); self.named(f'job {name} does not poison')
@@ -231,6 +265,7 @@ class Poison(Tree):
         self.assertTrue(self.read(EFFECTS).startswith('compile_error!("WYLLS-FLAG-OFF-POISON'))
         self.assertTrue(self.read(CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertEqual(self.read(PREVIEW), 'compile_error!("WYLLS-FLAG-OFF-POISON: ext-preview is merged OFF");\n')
+        self.assertTrue(self.read(HERALD_CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertIn('#![cfg(feature = "creation-experimental")]', self.read(PARITY))  # (the test crate stays: it is cfg'd out)
         self.assertNotIn('POISON', self.read(CHAIN + 'flag.mjs'))
         code, out = self.run_script('poison', 'rust', 'js', env={'CI': 'true'})

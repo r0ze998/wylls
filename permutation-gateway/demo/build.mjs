@@ -85,6 +85,9 @@ const res = await build({
   inject: [join(HERE, 'src', 'shim-globals.mjs')],
   nodePaths: [join(HERE, 'node_modules')],
   plugins: [virtual], metafile: true, logLevel: 'warning',
+  // (test-gaps-17, D-verify-pr345-1: esbuild reads the nearest tsconfig.json up the directory tree, also OUTSIDE the
+  //  repo — a "strict" one above a checkout added "use strict" and so another world id. The bundles take no tsconfig)
+  tsconfigRaw: {},
 });
 // the world's id: sha256 of the bundle as built (with the slot in it), first 16 hex
 const worldFile = join(OUT, 'frontier', 'demo-world.js');
@@ -126,7 +129,7 @@ const pageRes = await build({
   entryPoints: { 'app.bundle': join(HERE, 'src', 'page-app.mjs'), 'agent-page.bundle': join(FRONTIER, 'agent-page.mjs') },
   bundle: true, splitting: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, legalComments: 'none', charset: 'utf8',
   outdir: join(OUT, 'frontier'), entryNames: '[name]', chunkNames: 'chunk-[hash]', outExtension: { '.js': '.mjs' },
-  plugins: [rebase], metafile: true, logLevel: 'error',
+  plugins: [rebase], metafile: true, logLevel: 'error', tsconfigRaw: {},
 });
 if (configPatched !== 1) throw new Error(`walletless demo: frontier/config.mjs was bundled ${configPatched} times with the demo's Dev Wallet line (want once)`);
 // the page's style sheets, minified in place (their url(…) stay relative to the sheet)
