@@ -11,6 +11,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { FS } from '../../../permutation-server/web/frontier/fstate.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { redrawLoop } from './redraw.mjs';
 
 const CSS = `
 .demo-camp{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
@@ -35,12 +36,12 @@ export function startCampHud(doc = globalThis.document) {
   // (fix-loop32, LP32 BREAK-7: the map's markers live in the page's own <main id="frontier">, the stacking context of the map
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(layer);
-  let map = null, last = [];
+  let map = null, last = [], html = '', recKey = '';
   // the page's map instance (its draw is wrapped once to learn it, as the goal card's flags do; the wraps chain)
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
   function place() {
-    if (!map || typeof map.project !== 'function' || !last.length) { if (layer.innerHTML) layer.innerHTML = ''; return; }
+    if (!map || typeof map.project !== 'function' || !last.length) { if (html) { layer.innerHTML = ''; html = ''; } return; }
     const out = [];
     for (const c of last) {
       const h = tileHex(c.p, c.q, c.tile), w = project(h.q, h.r), s = map.project(w.x, w.y);
@@ -51,16 +52,21 @@ export function startCampHud(doc = globalThis.document) {
       if (map.canvas && doc.elementFromPoint && doc.elementFromPoint(s.x, s.y - 8) !== map.canvas) continue;
       out.push(`<div class="demo-camp" data-camp="${c.p},${c.q},${c.tile}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px">${TENT_SVG}<span>${Number(c.troops)}</span></div>`);
     }
+    // (compared with what was written, not with innerHTML: the browser writes the tent's <path/> back as <path></path>, so
+    //  that never matched and the markers were made anew every frame — demo-overlay-perf)
     const next = out.join('');
-    if (layer.innerHTML !== next) layer.innerHTML = next;
+    if (html !== next) { layer.innerHTML = next; html = next; }
   }
   async function poll() {
     try { const live = await globalThis.__wyllsDemo?.world?.(); last = markersOf(live?.camps ? live.camps() : null);
       // (fix-loop33: the tents' own numbers, for the march card — hud/marchcard.mjs: it said "Unknown" beside a tent's 300)
-      FS.campTents = new Map(last.map(c => [`${c.p},${c.q}`, { tile: c.tile, troops: Number(c.troops) }])); } catch { /* the world is not made yet (or is reloading): the next poll */ }
+      FS.campTents = new Map(last.map(c => [`${c.p},${c.q}`, { tile: c.tile, troops: Number(c.troops) }]));
+      const k = JSON.stringify(last); if (k !== recKey) { recKey = k; loop.wake(); } } catch { /* the world is not made yet (or is reloading): the next poll */ }
   }
+  // placed again only when something moved: the map's picture, the page, a camp (redraw.mjs; demo-overlay-perf — it was
+  // every frame, each with a hit test per camp)
+  const loop = redrawLoop(doc);
+  loop.add(place);
   setInterval(poll, 1000);
   poll();
-  const frame = () => { try { place(); } catch { /* the map is being rebuilt */ } globalThis.requestAnimationFrame(frame); };
-  globalThis.requestAnimationFrame(frame);
 }
