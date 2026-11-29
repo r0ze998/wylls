@@ -260,7 +260,9 @@ pub struct KeeperConfig {
     pub fallback_lag_slots: u64,
     /// Not landed after this many slots at a bid ≥ p_tip → contested.
     pub contested_slots: u64,
-    /// A seed cache not landed after this many slots switches nonce.
+    /// A seed cache not landed after this many slots switches nonce. Both
+    /// versions may land; the second cache closes after the archive too
+    /// (fix-fkfs2).
     pub nonce_switch_slots: u64,
     /// Bells scanned back for missing anchors at start.
     pub rescan_bells: u32,

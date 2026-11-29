@@ -613,6 +613,7 @@ jobs:
           cargo test --locked -p keeper --test key_free_send_pass
           # fix-keeper-float-scan: what a restarted beacon duty reads (archive delay + scan window, once, bounded, read
           # only) counted on a fake chain port. Literal accounts, a drand port serving no round: no key.
+          # fix-fkfs2: also the second-cache lookup after the archive (no request with one cache an anchor).
           cargo test --locked -p keeper --test float_scan_keyfree
           cargo test --locked -p verify --test devnet_b5_witness --test devnet_b5_program_accounts
       # verify-pr157: `scripts/play-local.sh` builds itest, herald and keeper with feature sets that no other

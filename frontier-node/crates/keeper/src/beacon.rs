@@ -140,6 +140,14 @@ pub struct BeaconDuty {
     /// `(bell, region, nonce, rent_to)`: the archive duty takes and closes
     /// them.
     pub float_caches: Vec<(u32, u8, u8, Address)>,
+    /// fix-fkfs2 (D-fix-keeper-float-scan-2): nonces of `(bell, region)`
+    /// that may hold a second cache besides the one recorded in
+    /// [`AnchorInfo::cache`]: the nonces a seed write switched away from
+    /// (both versions can land), a second cache seen in a read, and the
+    /// journal's nonces at a restart when it names more than one. Empty
+    /// unless a nonce switch (or a restart with one) happened; read once
+    /// when the bell is archived ([`Self::dup_suspects`]).
+    pub extra_nonces: BTreeMap<(u32, u8), BTreeSet<u8>>,
 }
 
 impl BeaconDuty {
@@ -161,6 +169,7 @@ impl BeaconDuty {
             float_read: 0,
             float_found: 0,
             float_caches: vec![],
+            extra_nonces: BTreeMap::new(),
         }
     }
 
@@ -220,6 +229,7 @@ impl BeaconDuty {
         self.probed.retain(|(b, _)| *b >= floor);
         self.journal_checked.retain(|(b, _)| *b >= floor);
         self.contested_bells.retain(|b| *b >= floor);
+        self.extra_nonces.retain(|(b, _), _| *b >= floor);
         Ok(())
     }
 
@@ -491,6 +501,14 @@ impl BeaconDuty {
                     .iter()
                     .filter_map(|k| k.rsplit(':').next()?.parse().ok())
                     .collect();
+                if ns.len() > 1 {
+                    // A previous process switched nonces: any of them may
+                    // hold a cache, not only the one read first.
+                    self.extra_nonces
+                        .entry((b, r))
+                        .or_default()
+                        .extend(ns.iter().copied());
+                }
                 want.extend(ns.into_iter().map(|n| ((b, r), n)));
             } else if !self.first_seen.contains_key(&b)
                 && !self.probed.contains(&(b, r))
@@ -523,6 +541,15 @@ impl BeaconDuty {
                 let Some(a) = self.anchors.get_mut(&(b, r)) else {
                     continue;
                 };
+                match a.cache {
+                    // A second cache of the same anchor in this read (both
+                    // versions of a nonce switch landed, or a probe found
+                    // another keeper's): closed after the archive too.
+                    Some(c) if c.nonce != n => {
+                        self.extra_nonces.entry((b, r)).or_default().insert(n);
+                    }
+                    _ => {}
+                }
                 if a.cache.is_none() {
                     if let Some(s) = self.seeds.get(&(b, r)) {
                         self.seed_latency
@@ -537,6 +564,14 @@ impl BeaconDuty {
                 if let Some(s) = self.seeds.remove(&(b, r)) {
                     for m in &s.nonces[..=s.idx] {
                         engine.cancel(&seed_key(b, r, *m), CancelReason::ChainStateObserved);
+                    }
+                    if s.idx > 0 {
+                        // The nonces switched away from may still land
+                        // (fix-fkfs2): no further read now, one at the archive.
+                        self.extra_nonces
+                            .entry((b, r))
+                            .or_default()
+                            .extend(s.nonces[..=s.idx].iter().copied().filter(|&m| m != n));
                     }
                 }
             }
@@ -598,6 +633,39 @@ impl BeaconDuty {
             );
         }
         Ok(())
+    }
+
+    /// The nonces of `(b, r)` other than `primary` (the cache the archive
+    /// names) that may hold a live cache once the bell is archived: the
+    /// [`Self::extra_nonces`] plus every nonce the journal names, minus
+    /// those whose attempts the chain all refused (a refused PostSeed made
+    /// no cache). Local only, no RPC; empty in the one-cache case.
+    pub fn dup_suspects(&self, b: u32, r: u8, primary: u8, journal: Option<&Journal>) -> Vec<u8> {
+        let mut ns: BTreeSet<u8> = self.extra_nonces.get(&(b, r)).cloned().unwrap_or_default();
+        if let Some(j) = journal {
+            for k in j
+                .object_keys_with_prefix(&format!("seed:{b}:{r}:"))
+                .unwrap_or_default()
+            {
+                if let Some(n) = k.rsplit(':').next().and_then(|x| x.parse().ok()) {
+                    ns.insert(n);
+                }
+            }
+        }
+        ns.remove(&primary);
+        ns.into_iter()
+            .filter(|&n| {
+                let Some(j) = journal else { return true };
+                // Unknown, landed, `done` or superseded (not chain evidence):
+                // read it. Only a definitive refusal of every attempt rules
+                // a nonce out. A nonce missing from the journal (another
+                // keeper's, seen in a read) is read too.
+                match j.attempts_of(&seed_key(b, r, n)) {
+                    Ok(at) if !at.is_empty() => !at.iter().all(|a| a.status == "failed"),
+                    _ => true,
+                }
+            })
+            .collect()
     }
 
     /// A cache may be created once the journal was consulted and, for an
