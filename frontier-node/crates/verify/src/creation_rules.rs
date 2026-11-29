@@ -115,6 +115,10 @@ pub enum Why {
     /// The runtime cut the transaction's logs (`Log truncated`): records
     /// printed after the cut are not in the archive.
     LogsTruncated,
+    /// The transaction calls the program (or names it and has no logs at
+    /// all), yet its logs show no invocation of it: its records are not in
+    /// the archive (V0's `MISSING_LOGS`, e.g. `logMessages` null).
+    LogsMissing,
     /// The record was printed by an inner frame; its signer set is unknown.
     InnerFrame,
     /// C1: the author is not among the transaction's signers.
@@ -487,17 +491,25 @@ pub fn items_from_input(inp: &Input) -> (Vec<LogItem>, Vec<Finding>) {
         // A cut log may hide creation records (as V8 treats a cut log as
         // missing, `genesis.rs`): UNVERIFIABLE, never a silent PASS; the
         // records before the cut are still judged.
+        let msg = crate::vmsg::Msg::of(rec);
         if rec.logs.iter().any(|l| l.contains("Log truncated")) {
             findings.push(tx_finding(
                 Why::LogsTruncated,
                 "the runtime cut the logs: records after the cut are not in the archive",
+            ));
+        } else if logs_missing(rec, msg.as_ref().ok(), &program) {
+            // As V0 (`MISSING_LOGS`): a call with no invocation in its
+            // logs, or a mention with no logs at all, may hide records.
+            findings.push(tx_finding(
+                Why::LogsMissing,
+                "it calls the program and its logs show no invocation of it: its records are not in the archive",
             ));
         }
         let bodies: Vec<_> = bodies.into_iter().filter(|(_, b)| is_creation(b)).collect();
         if bodies.is_empty() {
             continue;
         }
-        let signers = match crate::vmsg::Msg::of(rec) {
+        let signers = match msg {
             Ok(m) => Signers::Known(
                 m.keys
                     .iter()
@@ -521,6 +533,32 @@ pub fn items_from_input(inp: &Input) -> (Vec<LogItem>, Vec<Finding>) {
         }
     }
     (items, findings)
+}
+
+/// Whether a successful transaction's logs are missing for the program, as
+/// V0 judges it (`checks::v0_evidence`): a top-level call of the program
+/// whose logs show no invocation of it, or a transaction that names the
+/// program (or cannot be decoded) with no logs at all.
+fn logs_missing(
+    rec: &fclient::ports::TxRecord,
+    msg: Option<&crate::vmsg::Msg>,
+    program: &Address,
+) -> bool {
+    let id = program.to_string();
+    let invoked = rec.logs.iter().any(|l| {
+        l.strip_prefix("Program ")
+            .and_then(|r| r.split_once(' '))
+            .is_some_and(|(who, tail)| who == id && tail.starts_with("invoke ["))
+    });
+    let Some(m) = msg else {
+        return rec.logs.is_empty();
+    };
+    let calls = m
+        .view
+        .instructions
+        .iter()
+        .any(|ix| m.view.account_keys.get(ix.program_id_index as usize) == Some(program));
+    (calls && !invoked) || (rec.logs.is_empty() && m.keys.contains(program))
 }
 
 /// [`items_from_input`] then [`judge_with`].

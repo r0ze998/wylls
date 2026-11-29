@@ -897,15 +897,19 @@ fn the_archive_adapter_reads_records_signers_and_frames() {
             Some("InstructionError"),
         ),
         tx(&inp, 3, &[&author], top(&[s2.clone(), p3.clone()]), None),
-        // Another program's lines in the same transaction are not ours.
+        // Another program's lines in the same transaction are not ours
+        // (here it runs by CPI: a top-level call of the program always logs
+        // its invocation, or its logs are missing; verify-pr366b).
         tx(
             &inp,
             4,
             &[&payer],
             vec![
-                format!("Program {other} invoke [1]"),
+                format!("Program {prog} invoke [1]"),
+                format!("Program {other} invoke [2]"),
                 program_line(&status(a, "tidy-cart", Status::Listed, 9)),
                 format!("Program {other} success"),
+                format!("Program {prog} success"),
             ],
             None,
         ),
@@ -1048,4 +1052,68 @@ fn a_truncated_log_is_unverifiable_never_pass() {
         tx(&inp, 2, &[&payer], unsigned, None),
     ];
     assert_eq!(judge_input(&inp).verdict, Verdict::Fail);
+}
+
+/// verify-pr366b: a transaction that calls the program but whose logs show
+/// no invocation of it (`logMessages` null in the archive: V0's
+/// `MISSING_LOGS`) may hide records: UNVERIFIABLE, never PASS, and a
+/// forward gap after it is UNVERIFIABLE, not FAIL. A break it cannot
+/// explain still FAILs.
+#[test]
+fn missing_logs_are_unverifiable_never_pass() {
+    let mut inp = common::land();
+    let prog = inp.cfg.program.to_string();
+    let author = Keypair::new_from_array([0x11; 32]);
+    let a = author.pubkey().to_bytes();
+    let ok = |b: Vec<u8>| {
+        vec![
+            format!("Program {prog} invoke [1]"),
+            program_line(&b),
+            format!("Program {prog} success"),
+        ]
+    };
+    let first = ok(publish(a, "tidy-cart", ver(1, 0, 0), 1));
+    let other = fclient::Address::new_from_array([0x77; 32]).to_string();
+    for (what, lost) in [
+        ("no logs at all", vec![]),
+        (
+            "only another program's lines",
+            vec![
+                format!("Program {other} invoke [1]"),
+                format!("Program {other} success"),
+            ],
+        ),
+    ] {
+        inp.txs = vec![
+            tx(&inp, 1, &[&author], first.clone(), None),
+            tx(&inp, 2, &[&author], lost.clone(), None),
+        ];
+        let j = judge_input(&inp);
+        assert_eq!(j.verdict, Verdict::Unverifiable, "{what}: {:?}", j.findings);
+        assert!(j.has(Rule::Read, Why::LogsMissing, Verdict::Unverifiable));
+        inp.txs.push(tx(
+            &inp,
+            3,
+            &[&author],
+            ok(status(a, "tidy-cart", Status::Listed, 3)),
+            None,
+        ));
+        let j = judge_input(&inp);
+        assert_eq!(j.verdict, Verdict::Unverifiable, "{what}: {:?}", j.findings);
+        assert!(j.has(Rule::C3, Why::SeqGap, Verdict::Unverifiable));
+        inp.txs[2] = tx(
+            &inp,
+            3,
+            &[&author],
+            ok(status(a, "tidy-cart", Status::Listed, 1)),
+            None,
+        );
+        assert_eq!(judge_input(&inp).verdict, Verdict::Fail, "{what}");
+    }
+    // A failed transaction with no logs is rolled back: nothing is missing.
+    inp.txs = vec![
+        tx(&inp, 1, &[&author], first, None),
+        tx(&inp, 2, &[&author], vec![], Some("InstructionError")),
+    ];
+    assert_eq!(judge_input(&inp).verdict, Verdict::Pass);
 }
