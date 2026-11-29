@@ -182,6 +182,24 @@ Three travelers walk the map (`screens/travelers.mjs`, the world option `travele
   reload). `node smoke-hit.mjs [--view 360x640,…] [--lang en,ja] [--pre-join]`: the hit-test — on every screen no control
   lies under the Travelers button or the markers, and the main controls answer a tap at their centre.
 
+## On a phone (demo-phone-layout)
+
+`src/phonelayout.mjs`, bundled into the page next to the goal card. Layout only: nothing new is saved, nothing is sent,
+the world id is unchanged.
+
+- **Held sideways** (touch, landscape, 500 px high or less: 844×390, 932×430 …): "Please turn your phone upright" /
+  「スマートフォンを縦にしてください」 covers the page (a CSS media query alone decides it; a tablet or a desktop never
+  sees it). "Continue sideways anyway" closes it until the page is loaded again. Owner r0ze 2026-11-29 (Q-V332-1).
+- **`PHONE_LAYOUT`** — the one constant for the two layouts r0ze left to the playtest (Q-LPP-1/2; numbers in the PR and
+  in `reports/demo-phone-layout.md`). Every option stays built in; change a letter to switch back.
+  - `notices` — while the goal card is open, (a) the card folds itself when a notice would not fit under it, (b) the
+    notices lie over the card, or (c) they go under it and the open card is kept short enough for one notice above the
+    plate. Whatever the letter, a notice is never left behind the plate, the village/host card or an open drawer.
+  - `march` — the host card's March on a phone: (a) the cards step aside and a strip says "Press the destination
+    tile" (World chart · Back), (b) the March card lists the rival flag castles with "March here", (c) it opens the
+    Hosts → March order sheet; `null` = the page's own March card.
+- `node smoke-hit.mjs --view 844x390,932x430 --pre-join` checks the upright notice (and that no other size shows it).
+
 ## After a reload, and the list of clash reports (fix-loop33)
 
 "Your clash reports" is read again from the replayed world's own CLASH records (`src/clashkeep.mjs`: nothing more is

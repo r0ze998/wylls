@@ -1017,25 +1017,11 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: |
-          node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,1280x800,1920x1080 --pre-join
-          # EXPECTED FAIL, not gating: a phone held sideways (844x390) — the start button lies under the tab bar (verify-pr332 F1,
-          # owner question Q-V332-1: support landscape or say "turn your phone"). On this runner its centre answers nothing
-          # (EN), on a Mac it passes. Reported, not fixed (test-gaps-14). When it passes here, move 844x390 into the line above.
-          # verify-pr335: JA at 844x390 passes on this runner and gates; EN may fail ONLY by that one known check — any other
-          # FAIL line (a signature, a console error, another control), a crash or a different count fails the step.
-          node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 844x390 --lang ja --pre-join
-          if node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 844x390 --lang en --pre-join > hit-844x390-en.log 2>&1; then
-            cat hit-844x390-en.log
-            echo "::notice::smoke-hit 844x390 EN pre-join passes now: Q-V332-1 / F1 fixed? Put 844x390 in the gating line"
-          else
-            cat hit-844x390-en.log
-            known='FAIL [844x390 en] picker chosen: [data-stable="join-go"] answers a tap at its centre (nothing)'
-            if [ "$(grep -c '^FAIL' hit-844x390-en.log)" = 1 ] && grep -qxF "$known" hit-844x390-en.log && grep -qxF '1 check(s) failed' hit-844x390-en.log; then
-              echo "::warning::smoke-hit 844x390 EN pre-join: the known landscape start-button failure (verify-pr332 F1, Q-V332-1)"
-            else
-              echo "::error::smoke-hit 844x390 EN pre-join failed by more than the known start-button check"; exit 1
-            fi
-          fi
+          # demo-phone-layout (Q-V332-1, r0ze 11-29 12:16 "upright notice"): a phone held sideways (844x390, 932x430) now shows
+          # "turn your phone upright" over the page — smoke-hit checks it there (shown, over the start button, in the page's
+          # language, its "continue sideways" pressable) and that no other size shows it. Gating; the former expected failure
+          # (verify-pr332 F1, the start button under the tab bar) is gone with it.
+          node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,1280x800,1920x1080,844x390,932x430 --pre-join
           node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
 
   key-tests:

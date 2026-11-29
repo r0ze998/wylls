@@ -119,10 +119,14 @@ async function fillAndSubmit(formId, fold, unit, field, n, timeout = 20_000) {
 const train = n => order(`train ${n} Spearmen`, 'Train', () => fillAndSubmit('hp-train', 'v-train', 0, 'n', n));
 const muster = n => order(`form a host of ${n} Spearmen`, 'Muster', () => fillAndSubmit('hp-muster', 'v-muster', 0, 'troops', n));
 /** A march from the page: Hosts → the host's March → the goal card's "March here" on the castle → seal and send. */
+// (a phone starts with the goal card folded, #321: a player presses "Show" first — demo-phone-layout; before, --mobile read a
+//  folded card and found no "March here")
+const showGoal = async () => { if (await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'))) { await press('#demo-goal [data-dg="fold"]', { timeout: 4_000 }); await sleep(400); } };
 const marchCastle = (host, c) => order(`march host ${host} on ${c.nation}'s castle (${c.p},${c.q}/${c.tile}) from the goal card`, 'Depart', async () => {
   await tab('hosts');
   if (!(await press(`[data-act="compose"][data-host="${host}"]:not([disabled])`))) return false;
   await page.locator('#mc-title').waitFor({ timeout: 8_000 }).catch(() => {});
+  await showGoal();
   if (!(await press(`#demo-goal li[data-castle="${c.nation}"] [data-act="dest-quick"]`, { timeout: 6_000 }))) { say('      (no "March here" on the goal card)'); return false; }
   await sleep(500);
   return press('[data-act="march-send"]:not([disabled])', { timeout: 20_000 });
@@ -156,6 +160,7 @@ for (let i = 0; i < 120 && !(start?.g.posted); i++) { await sleep(250); start = 
 check(start?.g.posted !== null && start?.g.player === Number(opt.nation), `joined: the goal is posted at turn ${start?.g.posted} for nation ${start?.g.player}`);
 await sleep(2500);
 await noWalletPrompt('the village');
+await showGoal();
 const card = (await page.locator('#demo-goal').innerText()).replace(/\s+/g, ' ');
 const H = start.g.rules.holdBells;
 check(/3/.test(card) && card.includes(JA ? `${H}ターン` : `${H} turns`), `the goal card states the goal (3 castles, ${H} turns): "${card.slice(0, 160)}"`);

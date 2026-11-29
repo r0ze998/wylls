@@ -15,6 +15,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
+import { placeNotices, phoneMarch } from './phonelayout.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -260,16 +261,11 @@ export function startGoalHud(doc = globalThis.document) {
   // drawer's "March" button, so a march could not be started). With the drawer open the card keeps to the space above
   // it: just its header while nothing is composed, the castles and their "March here" while a march is; none at all
   // when the drawer leaves no room.
-  // (a phone's notices begin where the card stands: they move under it — loop-play32 BREAK-10, the card over a notice)
-  function clearFeed() {
-    const feed = doc.getElementById('feed');
-    if (!feed) return;
-    const cr = card.getClientRects().length && narrow() && feed.childElementCount ? card.getBoundingClientRect() : null;
-    const had = parseFloat(feed.style.marginTop) || 0, top = feed.getBoundingClientRect().top - had;
-    const mt = cr && top < cr.bottom + 6 && top > cr.top - 60 ? `${Math.ceil(cr.bottom + 6 - top)}px` : '';
-    if (feed.style.marginTop !== mt) feed.style.marginTop = mt;
-  }
+  // (a phone's notices begin where the card stands: they move under it — loop-play32 BREAK-10, the card over a notice —
+  //  but never behind the plate: demo-phone-layout, phonelayout.mjs placeNotices, Q-LPP-1)
+  const clearFeed = () => placeNotices(card, doc);
   function fit() {
+    phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
     const composing = !!doc.getElementById('mc-title');
     card.classList.toggle('dg-auto-fold', open && !composing);
