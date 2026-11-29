@@ -51,6 +51,13 @@ wide-world-experimental = ["frontier-abi/world-index-experimental"]
 # added, no check of the default verifier changes, no season verdict is
 # produced by it.
 wide-economy-experimental = ["frontier-abi/world-index-experimental"]
+# ⑥ chain link slice 4 (TEST-ONLY, off by default): the native rules C1–C3 of
+# the planned creation records 120/121 from the record log alone
+# (`src/creation_rules.rs`). Enables the ABI's test-only `creation` mirror and
+# nothing else; no check of the default or playable verifier changes, no
+# season verdict is produced by it. Only the `frontier-node-creation` CI job
+# builds it (scripts/ci/flag-off.py).
+creation-rules = ["frontier-abi/creation-experimental"]
 # Q16-1 = A (2026-11-18): the PLAYABLE lane, program version 0x4804 (S1 |
 # wide 0x4000 | dispatch revision 0x0800), as the devnet build
 # `devnet-playable-sbf` (conquest-dispatch-experimental + land-preview until
