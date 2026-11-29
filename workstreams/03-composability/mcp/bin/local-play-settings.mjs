@@ -20,6 +20,14 @@ export function localPlaySettings(env = {}) {
     if (!u || !loop(env.WYLLS_MCP_PAGE_ORIGIN) || u.origin !== env.WYLLS_MCP_PAGE_ORIGIN) return { error: 'WYLLS_MCP_PAGE_ORIGIN: the launcher page\'s loopback origin, nothing after the port (e.g. http://localhost:41920)' };
     pageOrigin = u.origin;
   }
-  return { ...s, pageOrigin };
+  // (civbench-impl, off by default) WYLLS_MCP_WORLD_GOALS=1: the win-state digest in get_village_status + get_world_goals
+  // (the judge is served on the launcher's origin, so it needs WYLLS_MCP_PAGE_ORIGIN). WYLLS_MCP_NARRATE=1: a short
+  // English narration made from the same JSON (P5, owner Q-CB-8 a). Any other value is refused, never guessed.
+  const onOff = k => (env[k] === undefined || env[k] === '' ? false : env[k] === '1' ? true : null);
+  const worldGoals = onOff('WYLLS_MCP_WORLD_GOALS'), narrate = onOff('WYLLS_MCP_NARRATE');
+  if (worldGoals === null) return { error: 'WYLLS_MCP_WORLD_GOALS: 1 or unset' };
+  if (narrate === null) return { error: 'WYLLS_MCP_NARRATE: 1 or unset' };
+  if (worldGoals && pageOrigin === null) return { error: 'WYLLS_MCP_WORLD_GOALS=1 needs WYLLS_MCP_PAGE_ORIGIN (the world\'s goals judge is on the launcher page\'s origin)' };
+  return { ...s, pageOrigin, ...(worldGoals ? { worldGoals } : {}), ...(narrate ? { narrate } : {}) };
 }
 
