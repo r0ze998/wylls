@@ -163,11 +163,30 @@ export function followThrough(tagged, { n = 10 } = {}) {
     lag: { p50: lags.length ? lags[Math.floor((lags.length - 1) / 2)] : null, max: lags.length ? lags[lags.length - 1] : null } };
 }
 
-/** Both, for one log's text. */
+/**
+ * (civbench-impl, 2026-11-29) A model resident's COMMITMENT LOG (⑬ `--commit-log`, resident/local/commit.mjs): the
+ * `{"step":"commit","what":"made"|"kept"|"missed"|"dropped"|"refused", …}` lines. Executed within N = kept with
+ * `lag` ≤ n, of the commitments CLOSED in the log (kept, missed, dropped); those still open at the log's end are not
+ * counted (censored, as followThrough's). → {made, kept, keptWithinN, missed, dropped, refused, open, rate, lag: {p50, max}}
+ * or null when the log has no commit line (a resident without the log).
+ */
+export function commitLog(tagged, { n = 10 } = {}) {
+  const c = tagged.map(t => t.line).filter(l => l.step === 'commit');
+  if (!c.length) return null;
+  const by = w => c.filter(l => l.what === w);
+  const kept = by('kept'), lags = kept.map(l => l.lag).filter(isTurn).sort((a, b) => a - b);
+  const keptWithinN = lags.filter(x => x <= n).length, closed = kept.length + by('missed').length + by('dropped').length;
+  return { n, made: by('made').length, kept: kept.length, keptWithinN, missed: by('missed').length, dropped: by('dropped').length, refused: by('refused').length,
+    open: Math.max(0, by('made').length - closed), rate: closed ? round3(keptWithinN / closed) : null,
+    lag: { p50: lags.length ? lags[Math.floor((lags.length - 1) / 2)] : null, max: lags.length ? lags[lags.length - 1] : null } };
+}
+
+/** Both (and the commitment log when there is one), for one log's text. */
 export function analyse(text, { window = 10, n = 10, domains = DOMAINS } = {}) {
   const { lines, bad } = parseLines(text);
   const tagged = withTurns(lines);
-  return { schema: SCHEMA, lines: lines.length, badLines: bad, monitoring: monitoring(tagged, { window, domains }), followThrough: followThrough(tagged, { n }) };
+  const cl = commitLog(tagged, { n });
+  return { schema: SCHEMA, lines: lines.length, badLines: bad, monitoring: monitoring(tagged, { window, domains }), followThrough: followThrough(tagged, { n }), ...(cl ? { commitLog: cl } : {}) };
 }
 
 /** Totals over several logs' analyses (sums; rates recomputed from the sums). */
