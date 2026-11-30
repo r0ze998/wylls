@@ -201,6 +201,44 @@ is "Great work: be the first to complete it".
 - **Saves.** The great work changed the demo's world: a save from before it starts a new world, with the one-line
   note in the nation picker (#279).
 
+## 2c. The fourth way to win: the unexplored marker (exploration, item ㉑, draft)
+
+A fourth path stands beside the castles, science and the great work: **be the first nation to found the unexplored
+marker**. The card's rule line now reads "…the flag castles, science, the great work, or the unexplored marker", its
+header adds "Marker N/65", and its lowest part is "Exploration: found the unexplored marker".
+
+- **Rule.** When you place your first village, ONE marker is posted at the edge of the world (ring 2, the demo map's
+  rim): a tile in a province with no village and no flag castle, away from every caravan road, and out of the sight
+  of every village of every nation ("unexplored"). Its place is drawn on the map through the fog — a cairn with a
+  pennant, grey while nobody holds it, its holder's colour and count ("12/65") while one does — but its land stays
+  under the fog until a host of yours sees it. March a host of at least **100 troops** onto it: with no host of
+  another nation there, your nation **holds** it. Held **65 turns in a row**, it is founded and you win. Leaving it, or
+  losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village in the
+  marker's district"; the demo has one village a player, so an expedition that holds the tile stands for it.)
+- **Where.** The marker is about **one long march (24 steps)** from your village, whatever nation you play; among
+  such tiles, the one whose distances from the nations differ least (the design's rule for a map with no centre). A
+  long march tires a host for some 60 turns, so the marker is never two marches away from your village. The card
+  says how far it is; while you compose a march, **"March here: the marker"** sends the host onto it (when a rival
+  holds it, "March here: take the marker from …"; while you hold it, "March here: reinforce the marker").
+- **Contests.** Once you have held it 8 turns, a rival marches on it every 8 turns: Dunmar (it favours exploration),
+  or the AI village nearest the marker when you are Dunmar, with three times the next castle wave's troops. Keep
+  sending troops. The AI nations do not contest each other's claims.
+- **The AI nations.** **Dunmar favours exploration** (`screens/demowin.mjs`): 50 turns after the marker is posted it
+  sends a 300-troop expedition, and a new one every 20 turns while it has none. Warnings: a rival plants a claim on
+  the marker, a rival has held it half the time, your host lost it; your own claim planted is a success notice.
+- **Timing (headless playtests, `demo/goal-playtest.mjs`, strategy `explore`).** Left alone, Dunmar plants its claim
+  around turn 56 and would found it around 121 — after science (107) or the castles end the game, so an idle game
+  lasts exactly as long as before: the same winner at the same turn in all 24 castle, human-paced and idle games we
+  compared, and in the economy player's games. With science and the great works off and Dunmar's first expedition at
+  10 turns, Dunmar wins by exploration in 81–83 turns. A player who builds, trains and sends every host to the
+  marker wins by exploration in **73–74 turns** with every nation (Ember ties with Aster's castles at 73). The castle
+  player still wins by castles (54–76 turns).
+- **The result screen** names the path: "Victory · Win path: Exploration · Your nation was the first to found the
+  unexplored marker." / "Defeat · Win path: Exploration · Dunmar founded the unexplored marker before you did."
+- **In this demo the marker only counts toward the win.** It changes nothing else.
+- **Saves.** The marker changed the demo's world: a save from before it starts a new world, with the one-line note
+  in the nation picker (#279).
+
 ## 3. The guide
 
 The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the

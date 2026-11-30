@@ -35,11 +35,11 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null, exploration = false, expOpts = null }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}) });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}), ...(exploration ? { exploration } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
@@ -48,7 +48,7 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
   const start = live.summary(), T0 = start.turn, t0 = real;
   const events = [];
   let lastHolders = null, orders = 0, refused = {};
-  const pst = { ecoOpts, quota: 38, used: 0, day1: 144, built: new Set(), dest: new Map(), far: new Set(), t0: T0, rnd: rng(seed * 7919 + nation * 104729 + 17), next: null, camp: page && camp !== 'skip' ? 'todo' : 'none', campLog: [] };
+  const pst = { ecoOpts, expOpts, quota: 38, used: 0, day1: 144, built: new Set(), dest: new Map(), far: new Set(), t0: T0, rnd: rng(seed * 7919 + nation * 104729 + 17), next: null, camp: page && camp !== 'skip' ? 'todo' : 'none', campLog: [] };
   const me = () => live.summary().me;
   const ord = (name, d, pv) => { const r = live.order(name, d, pv); if (r.ok) orders++; else refused[`${name}:${r.code}`] = (refused[`${name}:${r.code}`] ?? 0) + 1; return r; };
   for (let k = 0; k < turns; k++) {
@@ -58,10 +58,10 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
     if (lastHolders) g.castles.forEach((c, i) => { if (holders[i] !== lastHolders[i]) events.push({ turn: b - T0, castle: NAMES[c.nation], from: lastHolders[i] === null ? '-' : NAMES[lastHolders[i]], to: c.holder === null ? '-' : NAMES[c.holder] }); });
     lastHolders = holders;
     if (g.result) {
-      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
+      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), ...(g.exploration ? { exp: { ...(pst.exp ?? {}), holder: g.exploration.holder, held: g.exploration.held, log: live.explorationLog?.() ?? [] } } : {}), nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
     }
     onLook?.(live, s);   // (fix-loop35: a test's look at the world every turn, before the player's orders)
-    if (strategy === 'economy') await economyPlay(live, s, ord, pst); else play(live, s, ord, strategy, pst);
+    if (strategy === 'economy') await economyPlay(live, s, ord, pst); else if (strategy === 'explore') explorePlay(live, s, ord, pst); else play(live, s, ord, strategy, pst);
     step(TURN_SECS * 1000 * 0.5);
   }
   const g = live.goal();
@@ -107,6 +107,41 @@ export async function economyPlay(live, s, ord, st, { builds = [1, 2, 1, 2], gua
   if (e.onRoad < e.rules.maxOnRoad && load > 0 && (load >= minLoad || load >= left)) {
     const r = (await live.relay('POST', '/gw/f/sample/caravan', {})).body;
     if (r.ok) x.sent++; else x.refused[r.code] = (x.refused[r.code] ?? 0) + 1;
+  }
+}
+
+/**
+ * (item ㉑ exploration) The scripted explorer: a farm, an ore mine, a farm; trains what the stores pay for; the strongest
+ * ready host of at least `go` troops (default: the marker's least + 50, at least 300) walks the card's staging tiles to the unexplored marker and stays; every other
+ * ready host of `reinforce`+ follows it there (holding against the contests). `st.exp`: what it did.
+ */
+export function explorePlay(live, s, ord, st, { go = null, reinforce = 150, home = 0 } = st.expOpts ?? {}) {
+  const m = s.me, x = s.goal?.exploration, b = s.turn;
+  if (!m || !x?.marker) return;
+  go ??= Math.max(300, x.rules.minTroops + 50);
+  st.exp ??= { built: 0, sent: 0, legs: 0, refused: {} };
+  const e = st.exp;
+  for (const item of [0, 3, 0].slice(e.built)) { if (ord('Build', { item }, { p: m.village[0], q: m.village[1] }).ok) e.built++; else break; }
+  for (const n of [1000, 800, 600, 400, 300, 200]) if (ord('Train', { unit: 0, n }, null).ok) break;
+  const reserve = live.summary().me.reserve[0];
+  if (reserve >= 200) ord('Muster', { unit: 0, troops: Math.min(reserve, 30_000), tile: m.tile }, { p: m.village[0], q: m.village[1] });
+  const mk = x.marker, onMarker = h => h.province[0] === mk.p && h.province[1] === mk.q && h.tile === mk.tile;
+  const ready = live.summary().me.hosts.filter(h => h.state === 1 && h.unit === 0 && h.stamina >= 74 && h.readyBell <= b && !m.marches.some(z => z.host === h.id) && !onMarker(h))
+    .sort((a, c) => c.troops - a.troops);
+  const atHome = h => h.province[0] === m.village[0] && h.province[1] === m.village[1];
+  let homeLeft = ready.filter(atHome).reduce((a, h) => a + h.troops, 0);
+  // (the first expedition: every ready host at home together, once they make `go`; then each of `reinforce`+ follows)
+  const first = !e.sent && homeLeft >= go;
+  for (const h of ready) {
+    if (!(first && atHome(h)) && h.troops < (e.sent ? reinforce : go)) continue;
+    if (atHome(h) && homeLeft - h.troops < home) continue;
+    const from = tileHex(h.province[0], h.province[1], h.tile);
+    // the next staging tile: the first of the card's legs farther along than where the host stands
+    const legs = x.legs ?? [], dist = l => { const t = tileHex(l.p, l.q, l.tile); return hexDistance(t.q, t.r, from.q, from.r); };
+    const leg = atHome(h) ? legs[0] : legs.find(l => dist(l) > 0 && dist(l) <= 30 && (l.last || dist(l) > 4)) ?? legs.at(-1);
+    if (!leg) continue;
+    const r = live.testPlay.march(h.id, { p: leg.p, q: leg.q, tile: leg.tile });
+    if (r.ok) { if (atHome(h)) { e.sent++; if (!first) homeLeft -= h.troops; } e.legs++; } else e.refused[r.code] = (e.refused[r.code] ?? 0) + 1;
   }
 }
 
