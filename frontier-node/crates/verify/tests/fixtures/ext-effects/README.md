@@ -33,7 +33,8 @@ H = {"account": hex of the Holding account bytes}   (read like V7 reads them; th
   | the kernel Holding's fields: {"owner": hex32 (optional), "tier", "order", "founded_ts", "founded_day", "last_owner_action",
       "stores": [{"value","rate","cap","t0","frac"} x8], "production": [8], "upkeep": [8],
       "queue": [null | {"done_at","effect":"production"|"upkeep"|"tier_up"|"walls","resource","delta"} x4],
-      "walls", "walls_committed_before", "food_shortfall", "lent_workshops"}
+      "walls", "walls_committed_before", "food_shortfall", "lent_workshops",
+      "research" (optional: the effective tech mask, `Holding::research`; absent = 0)}
 ```
 
 `post_state` is `Instance::content_hash` (no head). The head after a step is that step's hash, and the instance's

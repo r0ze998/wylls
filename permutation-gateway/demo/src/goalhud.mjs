@@ -96,6 +96,30 @@ export const TEXT = {
     // the chronicle's flag-castle lines (fix-loop38, loop-play38 nit-4)
     chronTook: (who, c) => `${who} took ${c}`,
     chronBack: (who, c) => `${who} took back ${c}`,
+    // item ㉑ win paths (screens/demowin.mjs): any ONE path wins; science = the first nation to learn 3 techs (#232, demoscience.mjs)
+    titleAny: 'Goal: win by any one path',
+    anyRule: 'Win by ONE path before any rival nation does: the flag castles, or science.',
+    pathName: { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration', diplomacy: 'Diplomacy' },
+    sciTitle: 'Science: be the first to learn 3 techs',
+    sciRule: (need, cost) => `Contribute your village's science to your nation's research. The first nation to learn ${need} of these techs wins. A tech costs ${cost} science, 20% less for each nation that already knows it.`,
+    sciVillage: (v, h) => `Your village's science: ${num(v)} (+${num(h)} an hour; each Library adds 3)`,
+    sciYours: (k, need) => `Techs your nation knows: ${k} / ${need}`,
+    tech: ['Agriculture', 'Masonry', 'Bronze Working', 'Roads'],
+    sciKnown: 'known ✓',
+    sciFirst: who => `world first: ${who}`,
+    sciKnownBy: n => `${n} nation${n === 1 ? '' : 's'} know it`,
+    sciGive: n => `Contribute ${num(n)}`,
+    sciRival: (n, k, need) => `Rival ${n} (science): ${k}/${need} techs`,
+    sciNote: 'In this demo a tech only counts toward the win: its effect is not applied. Contributed science does not come back.',
+    sciRefused: { Insufficient: 'Your village does not have that much science.', Known: 'Your nation already knows this tech.', NotStarted: 'Research starts when you found your first village.', NoVillage: 'Found your village first.', NotFinal: 'Your village is not ready yet.', BadData: 'That contribution is not possible.', UnknownTech: 'That tech is not in this demo.' },
+    sciDone: (n, tech) => `You contributed ${num(n)} science to ${tech}.`,
+    sciLearned: tech => `Your nation learned ${tech}.`,
+    pillSci: (k, need) => `Techs ${k}/${need}`,
+    wonSci: need => `Your nation was the first in the world to learn ${need} techs.`,
+    lostSci: (who, need) => `${who} learned ${need} techs before you did.`,
+    pathLine: names => `Win path: ${names}`,
+    warnSciNear: (n, k, need) => `Warning: ${n} knows ${k} of the ${need} techs it needs to win by science.`,
+    warnSciFull: (n, need) => `Warning: ${n} knows ${need} techs and wins by science at the end of this turn.`,
   },
   ja: {
     title: '目標：旗の城',
@@ -144,6 +168,29 @@ export const TEXT = {
     dropped: (n, c, k, need) => `${n}が${c ? `${c}を` : '旗の城を一つ'}失いました。${n}の勝利への競争は止まります（${k}/${need}）。`,
     chronTook: (who, c) => `${who}が${c}を奪った`,
     chronBack: (who, c) => `${who}が${c}を取り返した`,
+    titleAny: '目標：どれか一つの道で勝つ',
+    anyRule: 'ほかの国より先に、どれか一つの道で勝てば勝利です：旗の城、または科学。',
+    pathName: { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検', diplomacy: '外交' },
+    sciTitle: '科学：技術を3つ、世界で最初に覚える',
+    sciRule: (need, cost) => `村の科学を国の研究に差し出します。これらの技術を${need}つ、世界で最初に覚えた国の勝ちです。技術の費用は科学 ${cost}。すでに覚えた国が1つあるごとに20%安くなります。`,
+    sciVillage: (v, h) => `あなたの村の科学：${num(v)}（毎時 +${num(h)}。図書館1つで +3）`,
+    sciYours: (k, need) => `あなたの国が覚えた技術：${k} / ${need}`,
+    tech: ['農耕', '石工', '青銅', '道'],
+    sciKnown: '覚えた ✓',
+    sciFirst: who => `世界初：${who}`,
+    sciKnownBy: n => `覚えた国 ${n}`,
+    sciGive: n => `${num(n)} 差し出す`,
+    sciRival: (n, k, need) => `ライバル ${n}（科学）：技術 ${k}/${need}`,
+    sciNote: 'この体験版では、技術は勝ちに数えるだけで、効果は動きません。差し出した科学は戻りません。',
+    sciRefused: { Insufficient: '村の科学が足りません。', Known: 'この技術は、あなたの国がもう覚えました。', NotStarted: '研究は、最初の村を置くと始まります。', NoVillage: '先に村を置いてください。', NotFinal: '村の準備がまだです。', BadData: 'その差し出しはできません。', UnknownTech: 'その技術はこの体験版にはありません。' },
+    sciDone: (n, tech) => `科学 ${num(n)} を「${tech}」に差し出しました。`,
+    sciLearned: tech => `あなたの国が「${tech}」を覚えました。`,
+    pillSci: (k, need) => `技術 ${k}/${need}`,
+    wonSci: need => `あなたの国が、世界で最初に技術を${need}つ覚えました。`,
+    lostSci: (who, need) => `${who}が先に、技術を${need}つ覚えました。`,
+    pathLine: names => `勝った道：${names}`,
+    warnSciNear: (n, k, need) => `警告：${n}が、科学の勝利に必要な技術${need}つのうち${k}つを覚えました。`,
+    warnSciFull: (n, need) => `警告：${n}が技術を${need}つ覚えました。このターンの終わりに科学で${n}の勝ちです。`,
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -169,7 +216,47 @@ export function cardModel(g) {
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
     //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
-    castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted };
+    castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g) };
+}
+
+/**
+ * The science path's part of the card (item ㉑; null when the world has no science path): the player's techs, its village's
+ * science, every tech's cost / pledged / first, and the rivals that favour science. Pure (tests read it).
+ */
+export function scienceModel(g) {
+  const s = g?.science;
+  if (!s || !Array.isArray(s.techs)) return null;
+  const need = s.rules?.need ?? 3, mine = Number.isInteger(g.player) ? s.known?.[g.player] ?? 0 : 0;
+  const techs = s.techs.map(x => ({ id: x.id, key: x.key, cost: x.cost ?? null, pledged: x.pledged ?? 0, known: !!x.known, left: x.known ? 0 : Math.max(0, (x.cost ?? 0) - (x.pledged ?? 0)),
+    first: x.first ?? null, knownBy: (x.knownBy ?? []).length }));
+  const rivals = (s.known ?? []).map((k, n) => ({ nation: n, k, favours: g.favours?.[n] ?? null })).filter(x => x.nation !== g.player && (x.k > 0 || x.favours === 'science'))
+    .sort((a, b) => b.k - a.k || a.nation - b.nation);
+  return { need, cost: s.rules?.cost ?? null, started: s.start !== null && s.start !== undefined, known: mine, village: s.village ?? 0, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
+}
+
+/** The science rows (HTML): one row a tech, a "Contribute N" button while the village has science and the tech is open. Pure. */
+export function scienceRows(sm, t = T(), busy = false) {
+  return sm.techs.map(x => {
+    const name = t.tech[x.id] ?? x.key, give = Math.min(sm.village, x.left);
+    const sub = [x.known ? t.sciKnown : `${num(x.pledged)} / ${num(x.cost)}`, x.first ? t.sciFirst(x.first.nations.map(nationName).join(' + ')) : null, x.knownBy ? t.sciKnownBy(x.knownBy) : null].filter(Boolean);
+    const bar = x.known || !x.cost ? '' : `<span class="dg-bar"><i style="width:${Math.round((100 * Math.min(x.pledged, x.cost)) / x.cost)}%"></i></span>`;
+    const btn = !x.known && sm.started && give > 0 ? `<button type="button" data-dg="sci" data-tech="${x.id}" data-amount="${give}" ${busy ? 'disabled' : ''}>${esc(t.sciGive(give))}</button>` : '';
+    return `<li data-dg-tech="${x.id}" data-known="${x.known ? 1 : 0}"><span class="dg-name">${esc(name)}${sub.map(w => `<span class="dg-sub">${esc(w)}</span>`).join('')}${bar}</span>${btn}</li>`;
+  }).join('');
+}
+
+/** The result screen's words for result `r` (item ㉑: which path won). → `{paths: [keys], text}`. Pure. */
+export function resultWords(m, t = T()) {
+  const r = m.result, won = r.state === 'won';
+  const paths = Array.isArray(r.paths) && r.paths.length ? r.paths : [{ path: 'territory', nations: r.nations }];
+  const shown = won ? paths.filter(p => p.nations.includes(m.player)) : paths;
+  const sciNeed = m.science?.need ?? 3;
+  const text = shown.map(p => {
+    const who = p.nations.filter(n => n !== m.player).map(nationName).join(' + ');
+    if (p.path === 'science') return won ? t.wonSci(sciNeed) : t.lostSci(who, sciNeed);
+    return won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold);
+  }).join(' ');
+  return { paths: shown.map(p => p.path), text, line: t.pathLine(shown.map(p => t.pathName[p.path] ?? p.path).join(' + ')) };
 }
 
 /** The card's castle rows (HTML) from its model `m`, the words `t`, whether a march is composed and the flashing castles. Pure. */
@@ -252,6 +339,15 @@ export function goalAlerts(prev, g, attacked = []) {
         castle: g.castles.find(c => c.holder === x.nation && c.nation !== x.nation) ?? null });
     }
   }
+  // (item ㉑ science: a rival nation one tech short of the need, or at it — the CivBench lesson, say the win path's threat)
+  if (g.science && prev.science && Array.isArray(g.science.known)) {
+    const sn = g.science.rules?.need ?? 3;
+    for (let n = 0; n < g.science.known.length; n++) {
+      if (n === g.player) continue;
+      const k = g.science.known[n], before = prev.science.known?.[n] ?? 0;
+      if (k > before && k >= sn - 1) out.push({ key: `sci:${n}:${k}`, kind: k >= sn ? 'sciFull' : 'sciNear', nation: n, k: Math.min(k, sn), need: sn, bell: g.turn, castle: null });
+    }
+  }
   // (Q-LP39-3 (a): a rival at the need that dropped below it — read from the earlier record, so a rival no longer listed
   //  in `progress` counts as 0; the castle named is one it held before and holds no more)
   if (need >= 2) for (const y of prev.progress ?? []) {
@@ -295,6 +391,8 @@ export function alertNotice(a) {
   const words = inEachLang(() => {
     const t = T(), cn = a.castle ? t.castle(nationName(a.castle.nation)) : '';
     if (a.kind === 'near') return t.warnNear(nationName(a.nation), a.k, a.need);
+    if (a.kind === 'sciNear') return t.warnSciNear(nationName(a.nation), a.k, a.need);
+    if (a.kind === 'sciFull') return t.warnSciFull(nationName(a.nation), a.need);
     if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
     if (a.kind === 'attacked') return t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
     if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
@@ -327,7 +425,7 @@ export function endWarnings(feed, end) {
 export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped';
 
 /** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
-const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, near: 3, attacked: 4 });
+const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFull: 2, near: 3, sciNear: 3, attacked: 4 });
 /**
  * The warnings of one look as ONE notice (verify-pr346): a phone shows one notice, so two warnings of the same moment —
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
@@ -418,6 +516,9 @@ const CSS = `
 #demo-goal li button{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 7px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;flex:none}
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
+#demo-goal h3.dg-path{margin:8px 0 3px;font-size:12.5px;letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
+#demo-goal .dg-any{font-weight:600}
+#demo-result .dr-path{margin:0 0 6px;font-weight:700;color:#1f4d44}
 #demo-goal.dg-auto-fold .dg-body,#demo-goal.dg-off{display:none}
 #demo-goal.composing .dg-me,#demo-goal.composing .dg-ended,#demo-goal.composing .dg-rule,#demo-goal.composing .dg-rival,#demo-goal.composing .dg-muted{display:none}
 #demo-goal li button{min-height:30px;touch-action:manipulation}
@@ -456,9 +557,10 @@ function flagSvg(n) {
  * (owner r0ze 2026-11-30 Q-LP38-1 (a): once the game has a result the pill is "You won/lost — Play again" — the demo's
  *  Play again, data-demo-reset — and a result line stands under the rule; no rival "wins in N" line, no march advice.)
  */
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now() } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '' } = {}) {
   let body;
-  if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>`;
+  const sm = m.science;
+  if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${sm ? `<p class="dg-rule">${esc(t.anyRule)}</p>` : ''}`;
   else {
     const items = castleRows(m, t, composing, alertAt, now, guards);
     // (Q-LP38-1 (a): after a result no rival "wins in N" line and no march advice — the result line stands instead;
@@ -467,8 +569,12 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}">${esc(t.ended(m.result.state, m.result.nations.filter(n => n !== m.player).map(nationName).join(' + ')))}</p>` : '';
     body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}">${esc(t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${rivals}
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
+    // (item ㉑: the science path under the castles, and the one-line "any one path" rule above them)
+    if (sm) body = `<p class="dg-rule dg-any">${esc(t.anyRule)}</p><h3 class="dg-path">${esc(t.pathName.territory)}</h3>${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p><p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>
+      <ul>${scienceRows(sm, t, sciBusy)}</ul>${sm.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
   }
-  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) : ''}</span>`}<button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') : ''}</span>`}<button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   return `${head}<div class="dg-body">${body}</div>`;
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
@@ -514,7 +620,22 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
     if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); pressing = 0; render(true); return; }
     if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); pressing = 0; render(true); }
+    if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
   });
+  // (item ㉑ science: one press contributes the amount the button says — a world input, POST /gw/f/sample/research, saved and
+  //  replayed as the travelers' trade; the card says what happened until the next press)
+  let sciBusy = false, sciSaid = '';
+  async function contribute(tech, amount) {
+    if (sciBusy) return;
+    sciBusy = true; pressing = 0; render(true);
+    const t = T(), name = t.tech[tech] ?? String(tech);
+    try {
+      const r = await (await fetch('/gw/f/sample/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tech, amount }) })).json();
+      sciSaid = r?.ok ? `${t.sciDone(r.accepted, name)}${r.learned ? ` ${t.sciLearned(name)}` : ''}` : (t.sciRefused[r?.code] ?? t.sciRefused.BadData);
+    } catch { sciSaid = t.sciRefused.BadData; }
+    sciBusy = false;
+    await poll(); render(true);
+  }
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
     if (!b) return;
@@ -536,7 +657,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const composing = !!doc.getElementById('mc-title');
     if (!force && pressing && Date.now() - pressing < 3000) return;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const next = cardHtml(m, t, { composing, alertAt, guards, folded });
+    const next = cardHtml(m, t, { composing, alertAt, guards, folded, sciBusy, sciSaid });
     if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
@@ -547,7 +668,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const box = doc.createElement('div');
       box.id = 'demo-result'; box.className = won ? 'won' : 'lost';
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.dataset.result = m.result.state;
-      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2>${esc(won ? t.won : t.lost)}</h2><p>${esc(won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
+      const rw = resultWords(m, t); box.dataset.path = rw.paths.join('+');
+      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2>${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
         <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div></div>`;
       doc.body.appendChild(box);
     }
