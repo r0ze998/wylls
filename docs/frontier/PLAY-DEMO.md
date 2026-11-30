@@ -162,6 +162,83 @@ says "Goal: win by any one path", its header shows both counts ("Held long 0/3 �
 - **Saves.** Adding science changed the demo's world, so a save from before it starts a new world, with the one-line
   note in the nation picker (#279).
 
+## 2b. The third way to win: the great work (economy, item ㉑, draft)
+
+A third path stands beside the castles and science: **be the first nation to complete its great work**. The card's
+rule line now reads "…the flag castles, science, or the great work", its header adds "Work N%", and its lowest part
+is "Great work: be the first to complete it".
+
+- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour, in the
+  province of its own flag castle (at least 3 tiles from the castle). The work needs **700 wood, 525 stone and 175
+  gold** (design 01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by
+  caravan**. The first nation whose site holds all of it wins. It starts when you place your first village.
+- **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
+  lacks most first, never more than it still lacks — and the caravan walks a fixed road to the site, 3 tiles a turn,
+  in plain sight (a small square in your colour with a ★). At most 2 of your caravans are on the road at once. On
+  arrival its whole cargo goes into the work. Lumber camps and Quarries (village → Build) make the materials.
+- **Raids.** A caravan that passes **next to a rival host** (50 troops or more; within 1 tile) is **taken**, unless a
+  host of your own nation stands within 1 tile of that place too. A host on the march raids nothing. The raider's
+  village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
+  - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it" — a caravan sent now
+    is taken. While you compose a march, "March here: clear the road" sends it onto the blocker.
+  - **Raiding a rival**: the rival works and their roads are listed; while you compose a march, "March here: raid …'s
+    road" sends it onto the middle of that road. Every caravan of that nation passing your host is yours (half of it).
+  - **The other nations raid too**: once your work is half built, a rival marches a host onto the middle of your road
+    (every 10 turns at most). A rival whose road you block sends no caravan into it and marches a host on yours.
+- **The AI nations.** **Cinder and Fjordal favour the great work** (`screens/demowin.mjs`): each starts with one extra
+  Quarry and puts half of its village's output into its work (its stock at the start counts whole). Warnings: a
+  rival's work at 75 % and at 90 %, your caravan taken; a caravan your host takes is a success notice.
+- **Timing (headless playtests, `demo/goal-playtest.mjs --economy`).** Left alone, the economy nations are 80–95 %
+  done when science (107 turns) or the castles end the game, so an idle game lasts exactly as long as before: the
+  same winner at the same turn in all 24 castle, human-paced and idle games we compared. With science off, Fjordal
+  completes at 110 turns. A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends caravans
+  and clears blockers wins by economy in 85 turns (Borealis), 92 (Cinder, a tie with Ember's castles) and 102
+  (Dunmar); Aster, Ember and Fjordal lose to science or castles first. The castle player still wins by castles
+  (54–76 turns).
+- **The result screen** names the path: "Victory · Win path: Economy · Your nation was the first in the world to
+  complete its great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
+- **In this demo the great work only counts toward the win.** It changes nothing else.
+- **Saves.** The great work changed the demo's world: a save from before it starts a new world, with the one-line
+  note in the nation picker (#279).
+
+## 2c. The fourth way to win: the unexplored marker (exploration, item ㉑, draft)
+
+A fourth path stands beside the castles, science and the great work: **be the first nation to found the unexplored
+marker**. The card's rule line now reads "…the flag castles, science, the great work, or the unexplored marker", its
+header adds "Marker N/65", and its lowest part is "Exploration: found the unexplored marker".
+
+- **Rule.** When you place your first village, ONE marker is posted at the edge of the world (ring 2, the demo map's
+  rim): a tile in a province with no village and no flag castle, away from every caravan road, and out of the sight
+  of every village of every nation ("unexplored"). Its place is drawn on the map through the fog — a cairn with a
+  pennant, grey while nobody holds it, its holder's colour and count ("12/65") while one does — but its land stays
+  under the fog until a host of yours sees it. March a host of at least **100 troops** onto it: with no host of
+  another nation there, your nation **holds** it. Held **65 turns in a row**, it is founded and you win. Leaving it, or
+  losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village in the
+  marker's district"; the demo has one village a player, so an expedition that holds the tile stands for it.)
+- **Where.** The marker is about **one long march (24 steps)** from your village, whatever nation you play; among
+  such tiles, the one whose distances from the nations differ least (the design's rule for a map with no centre). A
+  long march tires a host for some 60 turns, so the marker is never two marches away from your village. The card
+  says how far it is; while you compose a march, **"March here: the marker"** sends the host onto it (when a rival
+  holds it, "March here: take the marker from …"; while you hold it, "March here: reinforce the marker").
+- **Contests.** Once you have held it 8 turns, a rival marches on it every 8 turns: Dunmar (it favours exploration),
+  or the AI village nearest the marker when you are Dunmar, with three times the next castle wave's troops. Keep
+  sending troops. The AI nations do not contest each other's claims.
+- **The AI nations.** **Dunmar favours exploration** (`screens/demowin.mjs`): 50 turns after the marker is posted it
+  sends a 300-troop expedition, and a new one every 20 turns while it has none. Warnings: a rival plants a claim on
+  the marker, a rival has held it half the time, your host lost it; your own claim planted is a success notice.
+- **Timing (headless playtests, `demo/goal-playtest.mjs`, strategy `explore`).** Left alone, Dunmar plants its claim
+  around turn 56 and would found it around 121 — after science (107) or the castles end the game, so an idle game
+  lasts exactly as long as before: the same winner at the same turn in all 24 castle, human-paced and idle games we
+  compared, and in the economy player's games. With science and the great works off and Dunmar's first expedition at
+  10 turns, Dunmar wins by exploration in 81–83 turns. A player who builds, trains and sends every host to the
+  marker wins by exploration in **73–74 turns** with every nation (Ember ties with Aster's castles at 73). The castle
+  player still wins by castles (54–76 turns).
+- **The result screen** names the path: "Victory · Win path: Exploration · Your nation was the first to found the
+  unexplored marker." / "Defeat · Win path: Exploration · Dunmar founded the unexplored marker before you did."
+- **In this demo the marker only counts toward the win.** It changes nothing else.
+- **Saves.** The marker changed the demo's world: a save from before it starts a new world, with the one-line note
+  in the nation picker (#279).
+
 ## 3. The guide
 
 The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the

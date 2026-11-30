@@ -2,7 +2,9 @@
 // favoured path; the result screen says which path won"). PURE: the paths' own judges (demogoal.mjs flag castles,
 // demoscience.mjs science) say WHEN and WHO; this module says which result that is.
 //
-// Adding a path later (economy = great work, exploration = unexplored marker, diplomacy once its design is OKed): add its
+// (economy = the great work, demoeconomy.mjs, is live since item ㉑ economy: Cinder and Fjordal favour it; exploration =
+// the unexplored marker, demoexplore.mjs, since item ㉑ exploration: Dunmar favours it — Q-EXP-4.)
+// Adding a path later (diplomacy once its design is OKed): add its
 // key to WIN_PATHS (the order is the result screen's order on a tie), give the world a judge that returns
 // `{bell, nations}` (or null) for it, and add its words to the card (demo/src/goalhud.mjs TEXT.paths). Nothing else here
 // changes.
@@ -11,8 +13,8 @@
 export const WIN_PATHS = Object.freeze([
   Object.freeze({ key: 'territory', live: true }),
   Object.freeze({ key: 'science', live: true }),
-  Object.freeze({ key: 'economy', live: false }),
-  Object.freeze({ key: 'exploration', live: false }),
+  Object.freeze({ key: 'economy', live: true }),
+  Object.freeze({ key: 'exploration', live: true }),
   Object.freeze({ key: 'diplomacy', live: false }),
 ]);
 export const PATH_KEYS = Object.freeze(WIN_PATHS.map(p => p.key));
@@ -20,16 +22,17 @@ export const PATH_KEYS = Object.freeze(WIN_PATHS.map(p => p.key));
 /**
  * Each AI nation's favoured path (data, by nation index: Aster, Borealis, Cinder, Dunmar, Ember, Fjordal). A nation
  * favouring science contributes its village's science every turn and starts with `libraries` extra Libraries; one
- * favouring territory does not research. The flag-castle LEADER (demogoal.mjs leaderOf: two nations along from the
+ * favouring economy sends caravans to its great work and starts with `quarries` extra Quarries; one favouring exploration
+ * sends expeditions to the unexplored marker (demoexplore.mjs); one favouring territory does none of these. The flag-castle LEADER (demogoal.mjs leaderOf: two nations along from the
  * player) marches the castle waves whatever it favours — the castle race needs its rival.
  */
 export const NATION_PATHS = Object.freeze([
   Object.freeze({ path: 'territory' }),
   Object.freeze({ path: 'science', libraries: 1 }),
-  Object.freeze({ path: 'territory' }),
-  Object.freeze({ path: 'territory' }),
+  Object.freeze({ path: 'economy', quarries: 1 }),
+  Object.freeze({ path: 'exploration' }),
   Object.freeze({ path: 'science', libraries: 1 }),
-  Object.freeze({ path: 'territory' }),
+  Object.freeze({ path: 'economy', quarries: 1 }),
 ]);
 export const favours = (n, path) => NATION_PATHS[n]?.path === path;
 
