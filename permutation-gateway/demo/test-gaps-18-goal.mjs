@@ -42,7 +42,7 @@ let oks = 0;
 const check = (ok, what) => { if (ok) oks++; else { console.log(`FAIL ${what}`); fails.push(what); } };
 const say = what => console.log(`ok   ${what}`);
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/'];
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-18-goal.html`, BOOT = `${pre}__tg18/boot.mjs`, SRC = `${pre}__src/`;
 const SEASON = /season|シーズン/i;
