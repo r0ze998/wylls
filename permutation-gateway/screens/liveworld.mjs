@@ -86,6 +86,7 @@ import { settleUpkeep } from '../../permutation-server/web/frontier/landhorizon.
 import { TERRITORY_V1, territoryPlayerAddress, citizenTagOf, claimCostV1 } from '../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import * as G from './demogoal.mjs';
 import * as S from './demoscience.mjs';
+import * as E from './demoeconomy.mjs';
 import * as WP from './demowin.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
@@ -193,7 +194,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false, economy = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -671,6 +672,156 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     ME.stores[R.RES.Science].value -= r.accepted * MILLI;
     return { ...r, tech, science: science - r.accepted, turn: b };
   }
+
+  // (item ㉑ economy, demoeconomy.mjs: the great work, a third win path — off unless `economy` (the demo turns it on);
+  //  needs the goal. One site a nation, in the province of its flag castle; materials come only by caravan)
+  const ECO = GOAL && economy ? createEcon(typeof economy === 'object' ? { ...E.DEMO_ECONOMY, ...economy } : E.DEMO_ECONOMY) : null;
+  function createEcon(rules) {
+    const sites = [];
+    for (const c of GOAL.castles) {
+      const pv = provinces.get(key(c.p, c.q)), co = TILE_OFFSETS[c.tile];
+      // the site: a free passable tile of the castle's province at least 3 tiles from the castle and more than 3 from any
+      // other nation's village, nearest the province's centre (else the free tile farthest from those villages)
+      const rivals = [...holdings.values()].filter(H => H.faction !== c.nation).map(H => tileHex(H.p, H.q, H.tile));
+      const gap = x => { const h = tileHex(pv.p, pv.q, x); return Math.min(99, ...rivals.map(v => hexDistance(v.q, v.r, h.q, h.r))); };
+      const free = [...Array(61).keys()].filter(x => passable(pv, x) && siteOfTile(pv, x) < 0 && x !== c.tile && !(pv.camp.state === 1 && pv.camp.tile === x)
+        && hexDistance(TILE_OFFSETS[x].q, TILE_OFFSETS[x].r, co.q, co.r) >= 3)
+        .sort((a, b) => (gap(a) > 3 ? 0 : 1) - (gap(b) > 3 ? 0 : 1) || (gap(a) > 3 ? 0 : gap(b) - gap(a)) || hexDistance(TILE_OFFSETS[a].q, TILE_OFFSETS[a].r, 0, 0) - hexDistance(TILE_OFFSETS[b].q, TILE_OFFSETS[b].r, 0, 0) || a - b);
+      if (free.length) sites.push({ nation: c.nation, p: pv.p, q: pv.q, tile: free[0], hex: tileHex(pv.p, pv.q, free[0]) });
+    }
+    const open = TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
+    return Object.assign(E.createEconomy(rules, sites), { reach: null, open, roads: new Map(), ambushSeq: 0, marched: new Map(), budget: new Map() });
+  }
+  /** The standing hosts of the world (not on the march): `[{hex, nation, troops, host}]` — who raids or escorts a caravan. */
+  function econHosts() {
+    const list = [];
+    for (const pv of provinces.values()) for (const e of pv.entries) {
+      if (e.state !== ES.ROSTER || e.troops <= 0) continue;
+      const H = holdingOfHost(BigInt(e.id));
+      if (H && inTransit(H, e.id)) continue;
+      list.push({ hex: tileHex(pv.p, pv.q, e.tile), nation: e.faction, troops: Math.floor(e.troops / MILLI), host: String(e.id) });
+    }
+    return list;
+  }
+  /**
+   * A village's road to its nation's site: the shortest passable path that keeps out of the reach of every OTHER nation's
+   * village and flag castle (their standing guards), else the shortest passable path. Fixed for the game and public — every
+   * caravan of the village walks it, so a host standing on it is a blockade (Q-ECO-3). Cached; null when unreachable.
+   */
+  function econRoad(H) {
+    const id = `${H.p},${H.q},${H.site}`;
+    if (ECO.roads.has(id)) return ECO.roads.get(id);
+    const site = ECO.sites.find(s => s.nation === H.faction), from = tileHex(H.p, H.q, H.tile);
+    let path = null;
+    if (site) {
+      const open = new Set(ECO.open); open.add(`${from.q},${from.r}`);
+      const keep = [...all().filter(X => X.faction !== H.faction).map(X => tileHex(X.p, X.q, X.tile)), ...GOAL.castles.filter(c => c.nation !== H.faction).map(c => tileHex(c.p, c.q, c.tile))];
+      const safe = new Set([...open].filter(k => { const [q, r] = k.split(',').map(Number); return !keep.some(h => hexDistance(h.q, h.r, q, r) <= ECO.rules.reach); }));
+      safe.add(`${from.q},${from.r}`); safe.add(`${site.hex.q},${site.hex.r}`);
+      path = E.pathOn(safe, from, site.hex) ?? E.pathOn(open, from, site.hex);
+    }
+    ECO.roads.set(id, path);
+    return path;
+  }
+  /** The rival hosts standing within reach of a road: `[{hex, nation, troops, host}]` (the blockade). */
+  const econBlock = (H, road, hosts) => !road ? [] : hosts.filter(h => h.nation !== H.faction && h.troops >= ECO.rules.raidMinTroops && road.some(x => hexDistance(h.hex.q, h.hex.r, x.q, x.r) <= ECO.rules.reach));
+  const econStores = (H, t) => { R.settleHolding(H, Math.floor(t)); return E.MATERIALS.map(m => Math.max(0, Math.floor(H.stores[m.res].value / MILLI))); };
+  const econTake = (H, cargo) => E.MATERIALS.forEach((m, i) => { H.stores[m.res].value -= cargo[i] * MILLI; });
+  /** The great works start with the round: an AI nation that favours economy gets its extra Quarries (demowin.mjs NATION_PATHS). */
+  function econStart(b, t) {
+    ECO.start = b;
+    for (const H of all()) {
+      if (!(H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'economy'))) continue;
+      R.settleHolding(H, Math.floor(t));
+      const k = WP.NATION_PATHS[H.faction].quarries ?? ECO.rules.quarries ?? 0, s = H.stores[R.RES.Stone];
+      if (k > 0) { H.production[R.RES.Stone] += k * R.BUILDINGS[2].perHour * MILLI; s.rate = H.production[R.RES.Stone] - Math.max(0, H.upkeep[R.RES.Stone]); }
+      // (its budget for the work: the stock it has now, then `aiShareBps` of every turn's production — econStep)
+      ECO.budget.set(H.faction, econStores(H, t));
+    }
+    ECO.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  /** The npc step: the economy AIs send caravans (or, with their road blocked, march to clear it); once the player's work is `raidFrom` done, a rival ambushes its road. */
+  function econStep(b, t) {
+    if (!ECO || ECO.start === null || GOAL.result) return;
+    const hosts = econHosts();
+    for (const H of all().filter(X => X.npc && X.faction !== GOAL.player && WP.favours(X.faction, 'economy')).sort((a, c) => a.faction - c.faction)) {
+      const path = econRoad(H);
+      if (!path) continue;
+      const block = econBlock(H, path, hosts);
+      if (block.length) {
+        // (a blockade: no caravan walks into it; every `raidEvery` turns a host marches on the strongest blocker)
+        const x = [...block].sort((p, q) => q.troops - p.troops)[0], at = locate(x.hex.q, x.hex.r);
+        econMarch(H, `clear:${H.faction}`, { p: at.p, q: at.q, tile: at.idx }, Math.max(ECO.rules.raidTroops, Math.ceil(x.troops * 1.5)), b, t, 'clear');
+        continue;
+      }
+      const budget = ECO.budget.get(H.faction) ?? E.MATERIALS.map(() => 0);
+      E.MATERIALS.forEach((m, i) => { budget[i] += (H.stores[m.res].rate * 600 * ECO.rules.aiShareBps) / (3_600 * MILLI * 10_000); });
+      ECO.budget.set(H.faction, budget);
+      const stores = econStores(H, t).map((k, i) => Math.min(k, Math.floor(budget[i]))), lack = E.lackOf(ECO, H.faction);
+      const load = E.loadOf(ECO.rules, lack, stores), n = load.reduce((x, y) => x + y, 0), left = lack.reduce((x, y) => x + y, 0);
+      if (!n || (n < ECO.rules.aiMinLoad && n < left)) continue;
+      const r = E.send(ECO, { nation: H.faction, from: { p: H.p, q: H.q, tile: H.tile }, path, stores, bell: b });
+      if (r.ok) { econTake(H, r.cargo); r.cargo.forEach((k, i) => { budget[i] -= k; }); }
+    }
+    if (ME && E.shareOf(ECO, GOAL.player) >= ECO.rules.raidFrom) {
+      const road = econRoad(ME);
+      if (road && road.length >= 3 && !econBlock(ME, road, hosts).length) {
+        const mid = road[Math.floor(road.length / 2)], at = locate(mid.q, mid.r);
+        const d = X => { const h = tileHex(X.p, X.q, X.tile); return hexDistance(h.q, h.r, mid.q, mid.r); };
+        const H = all().filter(X => X.npc && X.faction !== GOAL.player).sort((a, c) => d(a) - d(c) || a.faction - c.faction)[0];
+        if (H) econMarch(H, 'ambush', { p: at.p, q: at.q, tile: at.idx }, ECO.rules.raidTroops, b, t, 'ambush');
+      }
+    }
+  }
+  /** One host of an AI village marched on `dest` (an ambush of the player's road, or clearing a blockade), at most once every `raidEvery` turns per `slot`. */
+  function econMarch(H, slot, dest, troops, b, t, kind) {
+    const last = ECO.marched.get(slot);
+    if (last !== undefined && b - last < ECO.rules.raidEvery) return;
+    if (!provinces.get(key(dest.p, dest.q))) return;
+    ECO.marched.set(slot, b);
+    const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
+    if (roster.length >= R.PROVINCE_HOST_CAP || roster.filter(e => e.faction === H.faction).length >= R.FACTION_RESIDENT_CAP || !pv.entries.some(e => e.state === ES.FREE) || !H.transit.some(x => !x)) {
+      ECO.log.push({ bell: b, kind, nation: H.faction, dest, ok: false, code: 'Full' }); return;
+    }
+    const id = hostId({ p: H.p, q: H.q, site: H.site, gen: 0, seq: 300 + ECO.ambushSeq++ });
+    const i = put(pv, { id, faction: H.faction, unit: 0, tile: H.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(H.faction, false), readyBell: b, fromBell: b });
+    pv.rosterEpoch++;
+    const r = scriptMarch(H, id, pv, pv.entries[i], dest, b, t);
+    ECO.log.push({ bell: b, kind, nation: H.faction, dest, troops, ok: r.ok, code: r.code ?? null, arrive: r.arrive ?? null });
+  }
+  /** The judgement after the bell's resolve: the caravans walk, are raided (loot to the raider's village) or deliver. */
+  function econJudge(b, t) {
+    const list = econHosts();
+    const r = E.step(ECO, b, E.nearFrom(list));
+    for (const x of r.taken) {
+      const H = x.host ? holdingOfHost(BigInt(x.host)) : null;
+      if (!H) continue;
+      R.settleHolding(H, Math.floor(t));
+      E.MATERIALS.forEach((m, i) => { const s = H.stores[m.res]; s.value = Math.min(Math.max(s.value, s.cap), s.value + E.lootOf(ECO.rules, x.caravan.cargo)[i] * MILLI); });
+      if (ECO.budget.has(H.faction) && H.npc) E.lootOf(ECO.rules, x.caravan.cargo).forEach((k, i) => { ECO.budget.get(H.faction)[i] += k; });
+      // (the log says whether the raider was the player's own host — not an AI village of the player's nation)
+      const rec = ECO.log.findLast(y => y.kind === 'taken' && y.caravan === x.caravan.id);
+      if (rec) rec.mine = H === ME;
+    }
+    const now = E.reachedOf(ECO);
+    if (!ECO.reach && now.length) ECO.reach = { bell: b, nations: now.map(x => x.nation) };
+  }
+  /** The player's caravan (POST /gw/f/sample/caravan `{}`): the village's load to its nation's site. */
+  function econSend(body, t) {
+    const no = code => ({ ok: false, code });
+    if (!ECO) return no('BadData');
+    if (!ME) return no('NoVillage');
+    if (ME.state !== 2) return no('NotFinal');
+    const b = bellOf(t), path = econRoad(ME);
+    R.touchHolding(ME, Math.floor(t));
+    const stores = E.MATERIALS.map(m => Math.max(0, Math.floor(ME.stores[m.res].value / MILLI)));
+    const r = E.send(ECO, { nation: ME.faction, from: { p: ME.p, q: ME.q, tile: ME.tile }, path, stores, bell: b });
+    if (!r.ok) return { ...r, turn: b };
+    econTake(ME, r.cargo);
+    return { ok: true, caravan: r.caravan.id, cargo: r.cargo, arrive: r.caravan.arrive, turn: b };
+  }
+  /** Every nation's road: where a host stands to raid (or guard) it — its middle tile — and how long it is. */
+  const econRoads = (hosts = econHosts()) => all().filter(H => H.npc ? H.faction !== GOAL.player : H === ME).map(H => { const r = econRoad(H); if (!r || r.length < 3) return null; const m = r[Math.floor(r.length / 2)], l = locate(m.q, m.r); return { nation: H.faction, own: H === ME, mid: { p: l.p, q: l.q, tile: l.idx }, length: r.length, turns: E.walkTurns(ECO.rules, r.length), blocked: econBlock(H, r, hosts).map(h => ({ nation: h.nation, troops: h.troops, ...(() => { const a = locate(h.hex.q, h.hex.r); return { p: a.p, q: a.q, tile: a.idx }; })() })) }; }).filter(Boolean);
   /** The castles as the judge reads them now: `[{nation, p, q, tile, holder, since}]`. */
   const castlesNow = () => GOAL.castles.map(c => { const fs = territoryFor(provinces.get(key(c.p, c.q))); return { ...c, holder: fs.owners[c.tile], since: fs.since[c.tile] ?? 0 }; });
   const goalProgress = b => G.progressOf({ castles: castlesNow(), bell: b, postedBell: GOAL.posted ?? b, rules: GOAL.rules });
@@ -686,6 +837,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const now = S.reachedOf(SCI);
       if (!SCI.reach && now.length) SCI.reach = { bell: b, nations: now.map(x => x.nation) };
       if (SCI.reach) found.push({ path: 'science', ...SCI.reach });
+    }
+    if (ECO && ECO.start !== null) {
+      econJudge(b, t);
+      if (ECO.reach) found.push({ path: 'economy', ...ECO.reach });
     }
     const r = WP.resultOf(WP.firstWin(found), GOAL.player);
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
@@ -751,7 +906,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player,
       castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
-      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
+      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
+      ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads() } } : {}),
       ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
   }
   // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
@@ -1278,7 +1434,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const H of all()) if (H.explore && H.explore.bell <= b) settleExplore(H, t);
       goalJudge(b, t);
     }],
-    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); }],
+    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); econStep(b, t); }],
     // (`landUpkeep`: once a turn, after the turn's resolve, as a keeper settles the land's upkeep)
     ...(landUpkeep ? [['land', b => bs(b) + LIVE.NPC_AT + 10, (b, t) => { settleLand(b, t); npcClaims(b, t); }]] : []),
   ];
@@ -1333,7 +1489,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ME = village({ p: d.p, q: d.q, site: d.site, faction: JOINED.faction, tier: 0, k, state: 2, ticketBell: b, finalTs: t, hostSeq: 0 });
       ME.flags = 2; ME.citizen.flags |= 32; ME.gen = pv.siteMirror[d.site].gen;
       JOINED.flags = ME.citizen.flags; land = true;
-      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); }
+      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); if (ECO) econStart(b, t); }
       emit(17, b, { p: ME.p, q: ME.q, site: ME.site, citizen_tag: VIEWER_TAG, gen: ME.gen, final_ts: t });
       return done();
     }
@@ -1512,6 +1668,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (method === 'GET' && path === '/gw/f/quota') return answer({ ...quota, lamportsLeft: '400000000' });
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
       if (TRAVEL && method === 'POST' && path === '/gw/f/sample/trade') { const r = travelTrade(body, now()); orders.push({ name: 'TravelerTrade', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (ECO && method === 'POST' && path === '/gw/f/sample/caravan') { const r = econSend(body, now()); orders.push({ name: 'CaravanSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (SCI && method === 'POST' && path === '/gw/f/sample/research') { const r = sciencePledge(body, now()); orders.push({ name: 'ResearchPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (landClaim && method === 'POST' && path === '/gw/f/sample/territory') { const r = claimTile(body, now()); orders.push({ name: 'TerritoryClaim', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (method === 'GET' && path.startsWith('/gw/f/tx/')) {
@@ -1567,6 +1724,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     goalLog: GOAL ? () => GOAL.log : null,
     /** The science path (`science`): its log of starts and pledges; null when it is off. */
     scienceLog: SCI ? () => SCI.log : null,
+    /** The economy path (`economy`): its log of starts, caravans, raids, deliveries and ambushes; null when it is off. */
+    economyLog: ECO ? () => ECO.log : null,
     /**
      * For tests and headless playtests only (never reached by the page): the viewer joins `faction` and places its
      * first village on the first free site of its ring-2 provinces, by the same startOrder the relay runs after the
@@ -1588,6 +1747,22 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
         const t = Math.floor(settle()), b = bellOf(t), at = [...provinces.values()].find(pv => entryOf(pv, host)), e = at && entryOf(at, host);
         if (!e) return no('NotResident');
         return scriptMarch(ME, BigInt(host), at, e, dest, b, t);
+      },
+      /** (item ㉑ economy) A host of the viewer's village of `troops` standing on `{p, q, tile}` now (a test's premise: where a march would have brought it). */
+      placeHost(dest, troops) {
+        const t = Math.floor(settle()), b = bellOf(t), pv = provinces.get(key(dest.p, dest.q));
+        if (!ME || !pv || !pv.entries.some(e => e.state === ES.FREE)) return no('BadData');
+        const id = hostId({ p: ME.p, q: ME.q, site: ME.site, gen: ME.gen ?? 0, seq: 500 + (ME.placed = (ME.placed ?? 0) + 1) });
+        put(pv, { id, faction: ME.faction, unit: 0, tile: dest.tile, state: ES.ROSTER, troops: troops * MILLI, staminaValue: R.STAMINA_CAP, staminaBell: b, dealtBps: R.dealtBps(ME.faction, false), readyBell: b, fromBell: b });
+        pv.rosterEpoch++;
+        return { ok: true, host: String(id) };
+      },
+      /** (item ㉑ economy) The viewer's nation's great work set to `share` of its cost (a test's premise). */
+      economyShare(share) {
+        if (!ECO || !ME) return no('BadData');
+        settle();
+        ECO.nations[ME.faction].delivered = ECO.rules.cost.map(c => Math.floor(c * share));
+        return { ok: true };
       },
     },
   };

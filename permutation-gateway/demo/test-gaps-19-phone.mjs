@@ -29,7 +29,7 @@ let okN = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (ok) okN++; else fails.push(what); };
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
 // (the sources a fixture module may load: the two overlays and what they import — nothing else of the repo)
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/'];
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only; as test-gaps-16-phone.mjs)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-19-phone.html`, BOOT = `${pre}__tg19/boot.mjs`, SRC = `${pre}__src/`;
 const SEASON = /season|シーズン/i;
