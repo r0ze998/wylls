@@ -133,7 +133,9 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   }
   // (item ㉒: an async provider — a model — is asked here, once, and its answer handed to the same boundary)
   let pre;
-  if (provider && typeof provider.ask === 'function' && !planned && !(plan && siteTile)) {
+  //  (verify-pr376: a charging provider is not even ASKED without allowModel — the ask is the paid call; decideLive's
+  //   refusal below then says so. Before, the call was made and only its answer refused.)
+  if (provider && typeof provider.ask === 'function' && !planned && !(plan && siteTile) && (provider.charges === false || allowModel === true)) {
     try { pre = await provider.ask({ candidates: c.candidates, obs }); } catch (e) { pre = { choice: 'wait', why: `the provider failed: ${String(e?.message ?? e).slice(0, 120)}` }; }
     if (pre?.usage) log('model', { bell: obs.bell, provider: provider.name, ...pre.usage });
   }
