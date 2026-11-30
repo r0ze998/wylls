@@ -315,6 +315,28 @@ fn every_fail_class() {
     let mut e = ev.clone();
     grants0(&mut e).after.as_mut().unwrap().calls_left += 1;
     fails(&e, "GrantStateMismatch");
+    // verify-pr372: the expiry is exclusive (ext-kernel `authorize`): a call
+    // at `expires_ts` is refused, one a second before it is not.
+    let last_t = ev.chains[0]
+        .segments
+        .iter()
+        .flat_map(|s| &s.steps)
+        .map(|s| s.now_ts)
+        .max()
+        .unwrap();
+    for (exp, pass) in [(last_t, false), (last_t + 1, true)] {
+        let mut e = ev.clone();
+        let g = grants0(&mut e);
+        for u in &mut g.updates {
+            u.1.expires_ts = exp;
+        }
+        g.after.as_mut().unwrap().expires_ts = exp;
+        if pass {
+            assert_eq!(judge(&e).verdict, Verdict::Pass, "{:?}", judge(&e).findings);
+        } else {
+            fails(&e, "GrantExpired");
+        }
+    }
 
     // Time going back between segments of one chain.
     let mut e = case("two-manifests-one-holding");
@@ -405,6 +427,41 @@ fn every_unverifiable_class_and_never_pass_on_unknown() {
     r.history = Some(vec![]);
     e.registrations.push(r);
     unverifiable(&e, "AmbiguousRegistration");
+    // verify-pr372: a registry history the registry cannot write hides a
+    // pause from `status_at`: out of time order, or a status after a final
+    // revocation. Each would PASS a call made in the pause.
+    let t = ev.chains[0].segments[0].steps[0].now_ts;
+    let h0 = ev.registrations[0].history.clone().unwrap();
+    for bad in [
+        vec![(t - 1, Status::Paused), (h0[0].0 - 10, Status::Active)],
+        vec![
+            (h0[0].0 - 10, Status::Active),
+            (h0[0].0 - 5, Status::Revoked),
+            (h0[0].0 - 1, Status::Active),
+        ],
+    ] {
+        let mut e = ev.clone();
+        e.registrations[0].history = Some(bad);
+        unverifiable(&e, "MalformedRegistryHistory");
+    }
+    // Same time twice is a history the registry writes (no finding).
+    let mut e = ev.clone();
+    e.registrations[0].history = Some(vec![(h0[0].0, Status::Paused), (h0[0].0, Status::Active)]);
+    assert_eq!(judge(&e).verdict, Verdict::Pass, "{:?}", judge(&e).findings);
+    // Grant updates out of step order.
+    let mut e = ev.clone();
+    let g = e.chains[0].grants.as_mut().unwrap();
+    assert!(!g.updates.is_empty());
+    let mut u = g.updates[0].clone();
+    u.0 = 0;
+    g.updates.insert(0, (g.updates[0].0 + 1, u.1.clone()));
+    let r = judge(&e);
+    assert_ne!(r.verdict, Verdict::Pass, "{:?}", r.findings);
+    assert!(
+        r.has(Verdict::Unverifiable, "MalformedGrantUpdates"),
+        "{:?}",
+        r.findings
+    );
     // An unreadable archive.
     for bad in [
         "",
@@ -432,6 +489,17 @@ fn every_unverifiable_class_and_never_pass_on_unknown() {
     let t = e.chains[0].segments[0].steps[0].now_ts;
     e.registrations[0].history = Some(vec![(t - 1, Status::Paused)]);
     fails(&e, "CalledWhileStopped");
+    // verify-pr372: under an unknown body, a seq-0 start that is not fresh
+    // (its head names a step) is still FAIL, and a missing final state is
+    // still named.
+    let mut e = ev.clone();
+    e.registrations[0].effect_set = 7;
+    e.chains[0].segments[0].start.0.head[0] ^= 1;
+    fails(&e, "ForgedFreshStart");
+    let mut e = ev.clone();
+    e.registrations[0].effect_set = 7;
+    e.chains[0].segments.last_mut().unwrap().end = None;
+    unverifiable(&e, "NoFinalState");
     // A broken body and a missing grant record: FAIL wins.
     let mut e = ev.clone();
     e.registrations[0].body.as_mut().unwrap()[0] ^= 1;

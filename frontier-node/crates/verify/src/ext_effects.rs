@@ -13,7 +13,9 @@
 //! * **UNVERIFIABLE**: no registration, an effect set other than 1, body
 //!   bytes absent, a body naming an op outside the kernel's slice (unknown,
 //!   or Burn/Emit), no core version, no registry history, no grant record,
-//!   a segment without its final state, an evidence file it cannot read.
+//!   a segment without its final state, an evidence file it cannot read, a
+//!   registry history the registry cannot write (out of time order, or a
+//!   status after a revocation) and grant updates out of step order.
 //! * **FAIL**: body bytes that do not hash to the id or are no valid body,
 //!   a seq that does not follow, a step the rules refuse, a step whose
 //!   deltas or post state are not what the rules produce, a final state
@@ -345,8 +347,36 @@ pub fn judge(ev: &Evidence) -> Report {
     }
 }
 
+/// Whether `history` is one the registry can write (ext-kernel
+/// `Registry::set_status`): times never go back, and nothing follows a
+/// revocation (it is final). Any other list is no archive of a registry.
+pub fn history_well_formed(history: &[(i64, Status)]) -> bool {
+    history
+        .windows(2)
+        .all(|w| w[0].0 <= w[1].0 && w[0].1 != Status::Revoked)
+}
+
 fn judge_chain(cx: &mut Cx, ev: &Evidence, ci: usize, c: &Chain, reg: &Registration) -> usize {
     let body = body_state(cx, ci, reg);
+    // verify-pr372: `status_at` reads a history in its written order, so an
+    // out-of-order one (or a status after a revocation) could hide a pause
+    // and PASS a call made in it. Not well formed (Q-11B3-4's rule):
+    // UNVERIFIABLE, never PASS; the steps are still judged against it.
+    if reg
+        .history
+        .as_deref()
+        .is_some_and(|h| !history_well_formed(h))
+    {
+        cx.unver(Some(ci), None, "MalformedRegistryHistory");
+    }
+    // Grant updates apply in step order (`updates.next_if`): a list out of
+    // that order has no one meaning.
+    if c.grants
+        .as_ref()
+        .is_some_and(|g| g.updates.windows(2).any(|w| w[0].0 > w[1].0))
+    {
+        cx.unver(Some(ci), None, "MalformedGrantUpdates");
+    }
     let mut grant = c.grants.as_ref().map(|g| g.before.clone());
     if c.grants.is_none() {
         cx.unver(Some(ci), None, "MissingGrants");
