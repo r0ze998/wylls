@@ -21,6 +21,7 @@ pub mod index;
 pub mod ingest;
 pub mod ledger;
 pub mod provenance;
+pub mod shared;
 #[cfg(feature = "wide-records-experimental")]
 pub mod wide_index;
 #[cfg(feature = "wide-records-experimental")]
