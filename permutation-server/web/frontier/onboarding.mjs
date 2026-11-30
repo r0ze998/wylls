@@ -43,6 +43,15 @@ export function demoCastles(FS) {
   return g?.kind === 'flag-castles' && Array.isArray(g.castles) && g.castles.length ? g.castles : null;
 }
 /**
+ * (owner r0ze 2026-11-30 Q-LP38-1 (a)) The walletless demo's game result once it has one: 'won' | 'lost', else null. The
+ * demo's goal card (demo/src/goalhud.mjs) sets `FS.demoEnded` from the goal record; the guide and "Things you can do" then
+ * stop advising marches. Orders are not refused: the world goes on and only the advice stops. Null outside the demo.
+ */
+export function demoEnded(FS) {
+  const s = FS?.sample?.demo ? FS.demoEnded?.state : null;
+  return s === 'won' || s === 'lost' ? s : null;
+}
+/**
  * Whether the viewer's nation holds a flag castle of another nation now (its tile's arrival-control owner): the world
  * record's own `holder` of the castle where it says one (verify-pr327: the page stops reading a castle's province once no
  * host of the viewer's is left there, so a castle lost in the clash that killed the last of them stayed "held" in the

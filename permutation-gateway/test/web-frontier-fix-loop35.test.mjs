@@ -69,14 +69,15 @@ test('nit-1 two attacks of one look: one sentence with both castles (EN + JA); o
   const att = goalAlerts(g, g, [{ p: 1, q: 1, tile: 7, bell: 114 }, { p: 2, q: 1, tile: 7, bell: 114 }]);
   assert.equal(att.length, 2);
   const n = alertsNotice(att);
-  assert.equal(n.words.en, "Your flag castles are under attack: Borealis's castle (turn 114), Cinder's castle (turn 114).");
-  assert.equal(n.words.ja, 'あなたの旗の城が攻められています：ボレアリスの城（ターン 114）、シンダーの城（ターン 114）。');
+  // (demo-endgame-notices, Q-LP37-2 (c): each attack says it held — the defenders left only when the page read them)
+  assert.equal(n.words.en, "Your flag castles are under attack: Borealis's castle (turn 114: it held), Cinder's castle (turn 114: it held).");
+  assert.equal(n.words.ja, 'あなたの旗の城が攻められています：ボレアリスの城（ターン 114、守り切りました）、シンダーの城（ターン 114、守り切りました）。');
   assert.equal((n.words.en.match(/under attack/g) ?? []).length, 1);
   assert.equal(n.lead, true);
   const lost = { key: 'lost:3:115', kind: 'lost', castle: g.castles[3], holder: 4, bell: 115 };
   const m = alertsNotice([...att, lost]);
-  assert.match(m.words.en, /^You lost Dunmar's castle to Ember .*Your flag castles are under attack: Borealis's castle \(turn 114\), Cinder's castle \(turn 114\)\.$/);
-  assert.equal(alertsNotice([att[0]]).words.en, "Your flag castle is under attack: Borealis's castle (turn 114).", 'one attack: as before');
+  assert.match(m.words.en, /^You lost Dunmar's castle to Ember .*Your flag castles are under attack: Borealis's castle \(turn 114: it held\), Cinder's castle \(turn 114: it held\)\.$/);
+  assert.equal(alertsNotice([att[0]]).words.en, "Your flag castle is under attack: Borealis's castle (turn 114): it held.", 'one attack: one sentence');
 });
 
 test('BREAK-1 the page: warnings flash the card and mark the row, a capture does neither (source pins)', () => {

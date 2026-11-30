@@ -79,7 +79,7 @@ test('a host of the open village, and the village itself in hand: as before', ()
   const own = ownHosts(FS).map(r => r.id);
   assert.equal(next(handModel(FS)).figure, `${own.indexOf(String(a1.id)) + 1}/2`);
   scene([a1], { p: 2, q: 0, idx: 21 });
-  assert.equal(next(handModel(FS)).why !== null, true, 'one host only: refused, as before');
+  assert.equal(next(handModel(FS)), undefined, 'one host only: not offered (㉔-1: only what can be done is on the bar)');
   scene([a1, a2], { p: 2, q: 0, idx: 20 });
   assert.equal(handModel(FS).kind, 'village');
   assert.equal(pressNext(1).holdingIndex, 0, 'from the village: its own hosts');
