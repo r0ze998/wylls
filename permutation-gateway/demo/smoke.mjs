@@ -322,8 +322,12 @@ async function noWalletPrompt(step) {
 // one place over 3 s; real immediate clicks (taps on a phone) at its middle open and close its card; every pointer event of
 // those clicks is the button's (none reaches the map); the nation picker is still there afterwards.
 async function relationsButton(step, picker) {
-  // (it shows once the in-page world is made: 17 s after the load on a slow CI runner)
-  const up = await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => true, () => false);
+  // (in the page from its first poll; then placed in a frame where the map is free. A layout with no free map for it — the CI
+  //  runner's phone: the picker's sheet from y 227, the goal card down to 189, 38 px for a 32 px button and its margins — keeps
+  //  it hidden, the travelers' button too: nothing to tap there, nothing to miss. That must hold still as well)
+  const born = await page.locator('#demo-rel-btn:not([hidden])').first().waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false);
+  const up = born && await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 6_000 }).then(() => true, () => false);
+  if (!born) { check(false, `${step}: the Relations button is in the page`); return; }
   if (!up) {
     // (what the page had around: the button's size, the boxes it steps aside for, what stands at the left column's points)
     const lay = await page.evaluate(() => {
@@ -333,7 +337,11 @@ async function relationsButton(step, picker) {
       const col = [160, 200, 240, 280, 320, 400, 500, 600].map(y => `${y}:${(document.elementsFromPoint(40, y)[0]?.id || document.elementsFromPoint(40, y)[0]?.className || '-').toString().slice(0, 18)}`);
       return `view ${innerWidth}x${innerHeight}; button ${b ? `${b.hidden ? 'hidden ' : ''}${b.className || '-'} ${b.offsetWidth}x${b.offsetHeight} "${b.innerText}"` : 'none'}; ${boxes.join(' ; ')}; x=40 ${col.join(' ')}`;
     });
-    check(false, `${step}: the Relations button is placed on the map (${lay})`);
+    // hidden on a free-map-less layout: it must stay hidden (no flicker into a place and out), and say why
+    const flips = await page.evaluate(() => new Promise(done => { let n = 0, was = null; const t0 = performance.now(); const tick = () => { const k = document.getElementById('demo-rel-btn')?.classList.contains('placed') ?? false; if (was !== null && k !== was) n++; was = k; if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(n); }; requestAnimationFrame(tick); }));
+    const noRoom = await page.evaluate(() => { const g = document.getElementById('demo-goal'), p = document.getElementById('panel'); if (!g?.getClientRects().length || !p?.getClientRects().length) return false; return p.getBoundingClientRect().top - g.getBoundingClientRect().bottom < document.getElementById('demo-rel-btn').offsetHeight + 16; });
+    check(noRoom && flips === 0, `${step}: no free map for the Relations button on this layout, so it stays hidden — never placed, ${flips} flips in 3 s (${lay})`);
+    if (picker) check(await page.evaluate(() => [...document.querySelectorAll('[data-act="pick-faction"]')].some(e => e.getClientRects().length > 0)), `${step}: the nation picker is there`);
     return;
   }
   check(true, `${step}: the Relations button is placed on the map`);
