@@ -1107,6 +1107,8 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .feed-list { margin: var(--s2) 0 0; gap: 0; }
 .feed-list li { display: grid; grid-template-columns: auto 1fr; gap: 3px var(--s2); align-items: start; padding: 7px 0; border-top: 1px solid rgba(60,48,20,.12); }
 .feed-list li:first-child { border-top: 0; }
+/* Q-V373-1 (a): a demo goal warning told before the game ended stays in the list, greyed */
+.feed-list li.feed-over { opacity: .55; }
 .feed-list .toast-icon { width: 24px; height: 24px; background: #1b2e28; color: #fffaf0; }
 .feed-list .toast-icon .ic { width: 14px; height: 14px; }
 .feed-list .toast-stamp { color: var(--ink-2); font-size: var(--t1); }
