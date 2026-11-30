@@ -124,7 +124,8 @@ test('the card’s HTML: every row has its mark and its word, EN and JA, no "AI"
   }
   setLang('en');
   assert.match(relationsHtml(relationsModel({ viewer: null }, 'en'), 'en'), /data-rel="nojoin"/);
-  assert.equal(TEXT.en.button(2), 'Relations · at war with 2');
+  assert.equal(TEXT.en.button(2), 'Relations · 2 fighting you', 'the button counts the nations fighting you now, not every hostile one');
+  assert.equal(TEXT.ja.button(2), '関係・2か国と交戦中');
   assert.equal(TEXT.ja.button(0), '関係');
 });
 

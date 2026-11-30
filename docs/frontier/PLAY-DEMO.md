@@ -221,6 +221,19 @@ march: "Travelers cannot be attacked and never block a march."
   flavour). The panel says it: "Small trades: a little ore or food when you are short. They will not grow an army."
 - **Talk.** Each traveler has three short lines about the demo's rules, in turn.
 
+### Who is with you, who is against you (㉔-3)
+
+Every other village's name plate and every other nation's host on the map carries a mark of its own **shape**, so it
+reads without colour (and in grayscale): **two linked rings** = an ally (your own nation's other villages and hosts, or
+a nation with a pact), **crossed swords** in a doubled ring = hostile (a nation with no pact: you fight when you meet).
+Your own village keeps its gold double rule; bandit camps keep their tents and travelers their pack marker (neutral:
+no nation's). In this world no nation makes a pact, so every other nation is hostile.
+
+The **"Relations"** button (beside "Travelers", on open map only; "Relations · 2 fighting you" while two nations are
+fighting yours) opens a card: your nation and your villages, pacts (none here), every hostile nation — the ones
+fighting you now first — with the villages of theirs the map shows, then the neutral camps and travelers. "Marks on
+the map" at its foot explains the four marks. The card lists only what the map shows; nothing in it is saved.
+
 ## 7. Saving, Start over, Play again (#308)
 
 - **Save.** Your world is saved in this browser and survives a reload: "Your progress is saved in this browser, so you

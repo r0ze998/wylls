@@ -25,7 +25,7 @@ const NATIONS = [0, 1, 2, 3, 4, 5];
 /** The card's words, English and Japanese (never "season", never "AI": Q-UX-2). The four relation words are relation.mjs's. */
 export const TEXT = {
   en: {
-    button: n => (n ? `Relations · at war with ${n}` : 'Relations'),
+    button: n => (n ? `Relations · ${n} fighting you` : 'Relations'),
     title: 'Relations',
     nation: name => `Your nation: ${name}`,
     yours: 'Your villages',
@@ -47,7 +47,7 @@ export const TEXT = {
     close: 'Close',
   },
   ja: {
-    button: n => (n ? `関係・${n}か国と敵対` : '関係'),
+    button: n => (n ? `関係・${n}か国と交戦中` : '関係'),
     title: '関係',
     nation: name => `あなたの国：${name}`,
     yours: 'あなたの村',
