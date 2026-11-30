@@ -24,8 +24,12 @@ import * as G from '../screens/demogoal.mjs';
 afterEach(() => setLang('ja'));
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-/** "AI" as a word, also full-width (ＡＩ) and the plural; never inside a longer word (FAIL, MAIN, aria). */
-export const AI_WORD = /(?<![A-Za-z0-9_])AIs?(?![A-Za-z0-9_])|ＡＩ/;
+/** "AI" as a word, also full-width (ＡＩ) and the plural; never inside a longer word (FAIL, MAIN, aria). Also the spellings
+ *  and synonyms that would slip past a bare "AI" (verify-pr380): "A.I.", "Ai", 人工知能, エーアイ, and bot / NPC / CPU
+ *  (ボット, コンピュータ). Case-sensitive, so source identifiers (`c.ai`, `e.bot`, `npc`) stay out of the source scan. */
+export const AI_WORD = /(?<![A-Za-z0-9_$])(?:A\.I\.?s?|Ai|AIs?|Bots?|NPCs?|CPUs?)(?![A-Za-z0-9_$])|ＡＩ|ａｉ|人工知能|エーアイ|ボット|コンピュータ/;
+/** The same for words a player reads (rendered tables, card/result HTML, notices): any case ("ai", "a.i.", "bot"). */
+export const AI_WORD_ANY_CASE = new RegExp(`${AI_WORD.source}|(?<![A-Za-z0-9_$])(?:a\\.?i\\.?s?|bots?|npcs?|cpus?)(?![A-Za-z0-9_$])`, 'i');
 
 // ---------------------------------------------------------------------------------------------------- rendered
 const SAMPLE = [3, 20, 'Ember', 'Aster’s castle', 5, 7];
@@ -47,7 +51,7 @@ test('every word of the goal card, result screen and notices is free of "AI" (EN
     setLang(l);
     const words = wordsOf(TEXT[l]);
     assert.ok(words.length > 60, `${l}: ${words.length} words rendered`);
-    for (const [k, w] of words) assert.doesNotMatch(w, AI_WORD, `${l}.${k}: "${w}"`);
+    for (const [k, w] of words) assert.doesNotMatch(w, AI_WORD_ANY_CASE, `${l}.${k}: "${w}"`);
   }
 });
 
@@ -79,10 +83,10 @@ test('the card and the result in every state carry no "AI" (waves, late waves, a
     setLang(l);
     for (const g of states) {
       const m = cardModel(g);
-      for (const composing of [false, true]) assert.doesNotMatch(cardHtml(m, TEXT[l], { composing }), AI_WORD, `${l} card ${JSON.stringify(g.result)}`);
+      for (const composing of [false, true]) assert.doesNotMatch(cardHtml(m, TEXT[l], { composing }), AI_WORD_ANY_CASE, `${l} card ${JSON.stringify(g.result)}`);
       if (m.result) {
         const who = m.result.nations.filter(n => n !== m.player).join(' + ');
-        assert.doesNotMatch(TEXT[l].lostText(who, 3, 20) + TEXT[l].wonText(3, 20) + TEXT[l].ended(m.result.state, who) + TEXT[l].result(m.result.state), AI_WORD);
+        assert.doesNotMatch(TEXT[l].lostText(who, 3, 20) + TEXT[l].wonText(3, 20) + TEXT[l].ended(m.result.state, who) + TEXT[l].result(m.result.state), AI_WORD_ANY_CASE);
       }
     }
   }
@@ -94,10 +98,10 @@ test('the castle notices and chronicle lines, in both languages, carry no "AI"',
   const kinds = [{ kind: 'near', nation: 2, k: 2, need: 3 }, { kind: 'full', nation: 2, k: 3, need: 3, left: 4 }, { kind: 'attacked', castle, left: 120 },
     { kind: 'lostOwn', castle: now.castles[0], holder: 3 }, { kind: 'lost', castle, holder: 4 }, { kind: 'captured', castle, hold: 20 }, { kind: 'retaken', castle: now.castles[0] }];
   const notices = [...kinds.map((a, i) => alertNotice({ key: `k${i}`, bell: 104, ...a })), alertsNotice(kinds.map((a, i) => ({ key: `k${i}`, bell: 104, ...a })))];
-  for (const n of notices) for (const w of Object.values(n.words)) assert.doesNotMatch(w, AI_WORD, w);
+  for (const n of notices) for (const w of Object.values(n.words)) assert.doesNotMatch(w, AI_WORD_ANY_CASE, w);
   const lines = castleEvents(prev, now);
   assert.ok(lines.length >= 2);
-  for (const e of lines) for (const w of Object.values(e.words)) assert.doesNotMatch(w, AI_WORD, w);
+  for (const e of lines) for (const w of Object.values(e.words)) assert.doesNotMatch(w, AI_WORD_ANY_CASE, w);
 });
 
 // ---------------------------------------------------------------------------------------------------- source
@@ -153,6 +157,16 @@ test('the comment stripper keeps strings and drops comments', () => {
   assert.match(s, /'AI \/\/ x'/); assert.match(s, /\/AI\//); assert.match(s, /} AI`/);
   assert.equal((s.match(/AI/g) ?? []).length, 3, s);
   assert.doesNotMatch(stripComments('x = a / b; // the AI\ny = 1;'), AI_WORD);
+});
+
+test('the matchers catch the spellings a bare "AI" would miss (verify-pr380), and not ordinary words', () => {
+  for (const w of ['Next A.I. attack wave', 'the AIs', 'ＡＩの波', '人工知能の国', 'エーアイ', 'ボットの国', 'コンピュータの国', 'Bots march', 'an NPC host', 'CPU nation', 'Ai wave'])
+    assert.match(w, AI_WORD, w);
+  for (const w of ['the ai waves', 'a.i. nation', 'bot attack', 'npc host', 'cpu wave', 'AI-attack'])
+    assert.match(w, AI_WORD_ANY_CASE, w);
+  for (const w of ['FAIL', 'MAIN', 'aria-label', 'Raid the caravan', 'Said', 'Aster', 'Robotic', 'bottom', 'sailing', 'Kaito', 'npcOrders'])
+    assert.doesNotMatch(w, AI_WORD_ANY_CASE, w);
+  for (const w of ['c.ai', 'e.bot', "s === 'ai'", 'npc', 'data-ai="1"']) assert.doesNotMatch(w, AI_WORD, w);   // source tokens
 });
 
 test('the demo\'s own modules (its HUD and the sample world it bundles) say "AI" nowhere a player can read', () => {
