@@ -333,7 +333,7 @@ export const TEXT = {
     dipStreakMine: (k, need) => `前の会議ではあなたの国が選ばれました（${k}/${need}）。もう1回選ばれれば勝ちです。`,
     dipStreakRival: (n, k, need) => `前の会議では${n}が選ばれました（${k}/${need}）。もう1回選ばれると${n}の勝ちです。`,
     dipNations: 'ほかの国からの見られ方',
-    dipNationRow: (n, o, v) => `${n}：${o >= 0 ? '+' : ''}${num(o)}・票は${v}へ`,
+    dipNationRow: (n, o, v) => `${n}：${o >= 0 ? '+' : ''}${num(o)}・票：${v}`,
     dipNobody: 'だれにも入れない',
     dipYou: 'あなた',
     dipRequests: 'ほかの国からの依頼',
