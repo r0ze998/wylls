@@ -4,7 +4,9 @@
 // that thing's ACTION BAR where the dock stands (bottom centre; on a phone
 // above the tab bar): bell-metal buttons of 56 px, each an icon, a word
 // and one live figure. A button that cannot be pressed now says why in
-// its own place, in the rule's numbers. The dock comes back when the
+// its own place, in the rule's numbers; an order that cannot apply to the
+// thing at all now (村へ戻す at its village, 次の軍勢 with one host, 昇格
+// at the top tier) is not on the bar (㉔-1). The dock comes back when the
 // selection goes.
 //
 //   the village   建てる · 訓練 · 編成 · 収穫 · 昇格
@@ -157,8 +159,9 @@ function villageModel(FS, sub) {
     promo ? { id: 'promote', icon: 'tierup', word: L`昇格`, act: 'hand-pop', data: { pop: 'promote' },
       figure: promo.running ? L`あと ${took(promo.doneIn)}` : promo.short.length ? L`足りない ${fmtNum(promo.short.length)}` : L`${TIERS[promo.to]}へ`, tone: promo.running ? 'busy' : promo.blocks.length ? 'warn' : '',
       hint: promo.running ? L`${TIERS[promo.to]}へ昇格中` : promo.short.length ? shortWords(promo.short) : L`${TIERS[promo.to]}へ：${costWords(promo.cost)}` }
-      : { id: 'promote', icon: 'tierup', word: L`昇格`, act: 'hand-pop', data: { pop: 'promote' }, figure: '', why: whyText('TopTier') },
-  ];
+      // (㉔-1: at the top tier there is no promotion to order — not offered, as 村へ戻す at the village)
+      : null,
+  ].filter(Boolean);
   // (the read-only expedition check asks for a host this village issued: with none yet it has nothing to check, and on
   // a first visit it read as a second, unexplained action beside Build and Train — the first-session review of 2026-11-13)
   const name = holdingName(sub.holding);
@@ -208,12 +211,16 @@ function hostModel(FS, sub) {
       why: r.inTransit ? mc.text : mLocal ? localMarchWhy(FS, r) : null, tone: waitOf(FS, r) ? 'warn' : '', hint: L`この軍勢が届く他国の砦を一覧にします。行を選ぶと、その砦への命令の紙が開きます` }] : []),
     ...(ex ? [{ id: 'explore', icon: 'scout', word: L`探索`, act: 'hand-pop', data: { pop: 'explore' }, figure: ex.ok ? L`${fmtNum(ex.targets.length)} マス` : '', pressed: pop === 'explore', why: eLocal ? localReadOnlyText() : ex.ok ? null : ex.text,
       hint: L`となりのマスを 2 つまで調べます` }] : []),
-    { id: 'return', icon: 'home', word: L`村へ戻す`, act: 'hand-return', data: { host: r.id }, figure: r.home ? '' : L`${fmtNum(away ?? 0)} マス先`, why: r.home ? whyText('AtHome') : mLocal ? localMarchWhy(FS, r) : mc.ok ? null : mc.text,
-      hint: L`村への進軍です（体力 ${fmtNum(DEPART_STAMINA)}）。封をする前に確かめます` },
+    // (㉔-1, only what this host can do: an order that is never possible for it now is not offered — Unciv's UnitActions
+    //  yields no action a unit cannot do at all, and one it can do but not right now as a disabled button; UX-DESIGN §14.2
+    //  says why in place for the second kind only. So 村へ戻す is not on the bar of a host that stands at its village, and
+    //  次の軍勢 not while there is no other host; a tired host away from home keeps its refused 村へ戻す and the reason.)
+    ...(r.home ? [] : [{ id: 'return', icon: 'home', word: L`村へ戻す`, act: 'hand-return', data: { host: r.id }, figure: L`${fmtNum(away ?? 0)} マス先`, why: mLocal ? localMarchWhy(FS, r) : mc.ok ? null : mc.text,
+      hint: L`村への進軍です（体力 ${fmtNum(DEPART_STAMINA)}）。封をする前に確かめます` }]),
     { id: 'dissolve', icon: 'disband', word: L`解散`, act: 'hand-pop', data: { pop: 'dissolve' }, figure: L`控えへ ${fmtNum(r.troops)}`, pressed: pop === 'dissolve', why: dLocal ? localReadOnlyText() : dc.ok ? null : dc.text, quiet: true,
       hint: L`このターンの決着のあと、兵は村の控えに戻ります` },
-    { id: 'next', icon: 'next', word: L`次の軍勢`, act: 'hand-next', data: {}, figure: all.length ? `${fmtNum(Math.max(0, at) + 1)}/${fmtNum(all.length)}` : '', why: all.length < 2 ? whyText('OnlyOne') : null,
-      hint: L`このターンに動かせる軍勢から順に選びます` },
+    ...(all.length < 2 ? [] : [{ id: 'next', icon: 'next', word: L`次の軍勢`, act: 'hand-next', data: {}, figure: `${fmtNum(Math.max(0, at) + 1)}/${fmtNum(all.length)}`, why: null,
+      hint: L`このターンに動かせる軍勢から順に選びます` }]),
   ];
   // the prototype rule "banners" (hud/proto.mjs; only while the sample world serves it): what this host can do with a banner where it stands, first on the bar
   const flag = FS.proto ? proto.bannerButton(FS, r, pop) : null;
