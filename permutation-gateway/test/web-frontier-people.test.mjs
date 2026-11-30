@@ -259,7 +259,7 @@ test('a granted home shows its founder immediately and preserves the founding id
     assert.equal(U.highlights(records, overview, laterOwner, { faction: (highlight.faction + 1) % 6 }).length, 0);
   }
   assert.deepEqual(eventBells(records), [{ bell: 7, events: 1, clashes: 0 }]);
-  assert.deepEqual(chronicleRows(records, r => r.citizen_tag === 9n), [{ seq: '12', bell: 7, text: 'ユリッジの村が確定した', mine: true, at: { p: 3, q: 0 }, clash: false }]);
+  assert.deepEqual(chronicleRows(records, r => r.citizen_tag === 9n), [{ seq: '12', bell: 7, text: 'ユリッジの村が確定した', mine: true, at: { p: 3, q: 0 }, clash: false, kind: 'growth' }]);
 });
 
 test('own construction badges decode queue effects and do not turn upkeep into a building', () => {

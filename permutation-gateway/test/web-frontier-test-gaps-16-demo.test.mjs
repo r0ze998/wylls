@@ -206,7 +206,8 @@ test('#346 the goal card itself over a whole idle game: each warning once (one n
   try {
     globalThis.__wyllsDemo = { world: async () => w.live, section: { get: () => null, set: () => {} } };
     const A = mk(); let inval = 0;
-    startGoalHud(h.doc, { FS: A.FS, invalidate: () => { inval++; }, read: w.read });
+    // (demo-endgame-notices: the result's own one redraw of the whole page — FS.demoEnded, Q-LP38-1 — is 'all', not a notice's)
+    startGoalHud(h.doc, { FS: A.FS, invalidate: (...parts) => { if (parts.includes('panel')) inval++; }, read: w.read });
     const poll = h.polls[0].f, card = h.doc.getElementById('demo-goal');
     await poll(); h.settle();
     // the reloaded page: started on another document at turn 60 (its first record tells nothing old)

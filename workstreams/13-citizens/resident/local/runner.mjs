@@ -26,18 +26,24 @@
 //   commits                        (optional, civbench-impl `--commit-log`, off by default) `{orders}`: an injected
 //                                  provider's commitments are taken, shown back (obs.commitments) and checked against the
 //                                  resident's landed orders (commit.mjs) — recorded in the log and the state only
+//   (item ㉒) goals.look may answer EVERY win path (permutation-gateway local-play-win-paths.mjs winPathsDigest): then
+//                                  obs.winPaths is that block, obs.worldGoals its territory digest (as before), and a
+//                                  `paths` line is logged once per turn. A provider with `ask` (async: a model,
+//                                  model.mjs) is asked first and its answer goes through the same decideLive boundary;
+//                                  a charging provider needs `allowModel` (the client's explicit flag).
 import { localCandidates, decideLocal, noteOutcome, seenOf, trackVillage, villageOre, refusedForResources, LOCAL_LIMITS, BELLS_PER_DAY } from './brain.mjs';
 import { territorySeen } from './territory.mjs';
 import { blockedWhy, beginLine, openLines, enterWorld, prune, OPEN_LINE_MS } from './journal.mjs';
-import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats } from './commit.mjs';
+import { expire as expireCommits, take as takeCommits, landed as landedCommit, openView as openCommits, commitStats, affordCheck } from './commit.mjs';
 import { digestLine } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { WIN_PATHS_SCHEMA, pathsLine } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 
 /** Relay codes that prove nothing reached the chain for a passing reason: no hold, the turn stays open. */
 export const PASSING = Object.freeze(new Set(['LocalActNoAnswer', 'LocalActFailed', 'BadLocalActContext', 'LocalActChanged', 'LocalActBusy', 'LocalActRpcUnavailable', 'ResidentTurnUnavailable']));
 
 const fieldsFor = order => (order.name === 'Join' ? { ...order.fields, session_expiry: BigInt(order.fields.session_expiry) } : order.fields);
 
-export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null, goals = null, commits = null }) {
+export async function localStep({ store, observe, send, follow, bellNow, halted = () => false, log = () => {}, provider = null, limits = LOCAL_LIMITS, nowMs = () => Date.now(), plan = null, wide = null, territory = null, goals = null, commits = null, allowModel = false }) {
   const st = store.state;
   const obs = await observe();
   if (!obs || obs.unreadable) { log('observe', { outcome: 'unreadable', why: obs?.unreadable ?? 'no answer' }); return { did: 'unreadable' }; }
@@ -89,7 +95,11 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   //  then the public posting only, as the page — and said once per turn in the log, a `goals` line)
   if (goals) {
     try { obs.worldGoals = await goals.look(obs); } catch (e) { obs.worldGoals = { on: false, why: `goals look failed: ${String(e?.message ?? e).slice(0, 160)}` }; }
-    if (st.goalsBell !== obs.bell) { st.goalsBell = obs.bell; log('goals', { bell: obs.bell, ...digestLine(obs.worldGoals) }); }
+    if (obs.worldGoals?.schema === WIN_PATHS_SCHEMA) { obs.winPaths = obs.worldGoals; obs.worldGoals = obs.winPaths.territory; }
+    if (st.goalsBell !== obs.bell) {
+      st.goalsBell = obs.bell; log('goals', { bell: obs.bell, ...digestLine(obs.worldGoals) });
+      if (obs.winPaths) log('paths', { bell: obs.bell, ...pathsLine(obs.winPaths) });
+    }
   }
   store.save();
   if (halted()) { log('stop', { why: 'halted-by-operator', bell: obs.bell }); return { did: 'halted' }; }
@@ -121,11 +131,20 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
     for (const m of expireCommits(st, obs.bell)) log('commit', { what: 'missed', bell: obs.bell, id: m.id, order: m.order, dueTurn: m.dueTurn });
     obs.commitments = openCommits(st, obs.bell);
   }
-  const asked = commits && provider ? { name: provider.name, charges: provider.charges, decide: x => (answer = provider.decide(x)) } : provider;
+  // (item ㉒: an async provider — a model — is asked here, once, and its answer handed to the same boundary)
+  let pre;
+  //  (verify-pr376: a charging provider is not even ASKED without allowModel — the ask is the paid call; decideLive's
+  //   refusal below then says so. Before, the call was made and only its answer refused.)
+  if (provider && typeof provider.ask === 'function' && !planned && !(plan && siteTile) && (provider.charges === false || allowModel === true)) {
+    try { pre = await provider.ask({ candidates: c.candidates, obs }); } catch (e) { pre = { choice: 'wait', why: `the provider failed: ${String(e?.message ?? e).slice(0, 120)}` }; }
+    if (pre?.usage) log('model', { bell: obs.bell, provider: provider.name, ...pre.usage });
+  }
+  const base = provider && typeof provider.ask === 'function' ? { name: provider.name, charges: provider.charges, decide: () => pre } : provider;
+  const asked = commits && base ? { name: base.name, charges: base.charges, decide: x => (answer = base.decide(x)) } : base;
   const d = planned ? { choice: planned.cand.id, by: 'ws04-plan', why: `${planned.plan} step ${planned.idx + 1}/${planned.of}: ${planned.cand.why}` }
-    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why } : decideLocal({ candidates: c.candidates, obs }, asked);
+    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why } : decideLocal({ candidates: c.candidates, obs }, asked, { allow: { model: allowModel === true } });
   if (commits && answer && d.by !== 'refused') {
-    const t = takeCommits(st, answer, { bell: obs.bell, orders: commits.orders });
+    const t = takeCommits(st, answer, { bell: obs.bell, orders: commits.orders, afford: affordCheck(c.candidates) });
     for (const m of t.made) log('commit', { what: 'made', bell: obs.bell, id: m.id, order: m.order, ...(m.target ? { target: m.target } : {}), dueTurn: m.dueTurn });
     for (const m of t.dropped) log('commit', { what: 'dropped', bell: obs.bell, id: m.id, order: m.order, why: m.why });
     for (const m of t.refused) log('commit', { what: 'refused', bell: obs.bell, ...m });

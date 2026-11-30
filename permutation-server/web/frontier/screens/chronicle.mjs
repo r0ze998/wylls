@@ -62,11 +62,31 @@ export function keepLineOf(e) {
   return null;
 }
 
-/** Where a record happened (the province "see" goes to), or null. A departure's is its origin: its destination is sealed. */
+/** Where a record happened (the province "see" goes to), or null. A departure's is its origin: its destination is sealed.
+ * (㉔-4 歴史) With the tile when the record carries one in the open — a departure's origin tile, an opened seal's arrival
+ * tile, a camp's tile — so a tap on the line lands on the place itself, not only its province. */
 export function placeOf(r) {
   const at = r.name === 'DEPART' ? [r.origin_p, r.origin_q] : ['PROVINCE_OPEN', 'SETTLE', 'HOME_PLACED', 'HOLDING_FINAL', 'REVEAL', 'CLASH', 'CAMP'].includes(r.name) ? [r.p, r.q] : null;
-  return at && at.every(x => Number.isInteger(Number(x))) && at.every(x => x !== undefined && x !== null) ? { p: Number(at[0]), q: Number(at[1]) } : null;
+  if (!(at && at.every(x => Number.isInteger(Number(x))) && at.every(x => x !== undefined && x !== null))) return null;
+  const tile = r.name === 'DEPART' ? r.origin_tile : r.name === 'REVEAL' || r.name === 'CAMP' ? r.tile : undefined;
+  const t = Number(tile);
+  return tile !== undefined && tile !== null && Number.isInteger(t) && t >= 0 && t < 61 ? { p: Number(at[0]), q: Number(at[1]), tile: t } : { p: Number(at[0]), q: Number(at[1]) };
 }
+
+/**
+ * (㉔-4 歴史) A line's kind for the chronicle's filter: 'war' (marches, opened seals, clashes, march results, camps, keeps
+ * and castles changing hands) or 'growth' (lands opening, newcomers, villages founded, explorations). Diplomacy has no
+ * record in the log yet (no pact or treaty kind: flog.mjs KINDS), so no line is 'diplomacy' and the filter does not offer it.
+ */
+export const CHRON_KIND = Object.freeze({
+  DEPART: 'war', REVEAL: 'war', CLASH: 'war', TRANSIT_SETTLED: 'war', CAMP: 'war',
+  RING_OPEN: 'growth', PROVINCE_OPEN: 'growth', JOIN: 'growth', SETTLE: 'growth', HOME_PLACED: 'growth', HOLDING_FINAL: 'growth', EXPLORE_RESULT: 'growth',
+});
+/** The filter's choices, in order. */
+export const CHRON_FILTERS = Object.freeze(['all', 'war', 'growth']);
+const FILTER_TEXT = { all: () => L`すべて`, war: () => L`戦い`, growth: () => L`発展` };
+/** Rows of one filter (`all`, or a row's `kind`). */
+export const inChronFilter = (r, f) => !f || f === 'all' || r.kind === f;
 
 /** Chronicle rows, newest first: `[{seq, bell, text, mine, at, clash}]`; `mine(record)` marks the viewer's own; `FS` as in `lineOf`.
  * `keeps` (conquest events, oldest first; `faction`: the viewer's nation) are set among the records by turn and stay listed beyond `limit` (a season has few).
@@ -80,7 +100,7 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     // (the local test world's fog of war, map/fog.mjs: a line whose place is out of the viewer's sight is not told)
     if (!viewRecord(record, mine)) continue;
     const text = lineOf(record, FS);
-    if (text) out.push({ seq, bell: record.bell, text, mine: !!mine(record), at: placeOf(record), clash: record.name === 'CLASH' });
+    if (text) out.push({ seq, bell: record.bell, text, mine: !!mine(record), at: placeOf(record), clash: record.name === 'CLASH', kind: CHRON_KIND[record.name] ?? 'war' });
   }
   for (const e of keeps) {
     const text = keepLineOf(e);
@@ -89,15 +109,20 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     if (Number.isInteger(e.p) && Number.isInteger(e.q) && !viewClash({ p: e.p, q: e.q, keepTile: keepTileIn(FS?.overviews, e.p, e.q), mine: !!keepEventSide(e, faction) })) continue;
     // before the first older row: the newest of a bell's lines, as the capture ends that bell
     const at = out.findIndex(r => Number(r.bell) <= e.bell);
-    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: e.bell, text, mine: !!keepEventSide(e, faction), keep: e.kind, at: Number.isInteger(e.p) && Number.isInteger(e.q) ? { p: e.p, q: e.q } : null, clash: false });
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: e.bell, text, mine: !!keepEventSide(e, faction), keep: e.kind, at: Number.isInteger(e.p) && Number.isInteger(e.q) ? { p: e.p, q: e.q } : null, clash: false, kind: 'war' });
   }
   for (const e of castles) {
     const text = e?.words?.[lang() === 'en' ? 'en' : 'ja'] ?? e?.words?.ja;
     if (!text || !Number.isFinite(Number(e.bell))) continue;
     const at = out.findIndex(r => Number(r.bell) <= Number(e.bell));
-    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: Number.isInteger(e.p) && Number.isInteger(e.q) ? { p: e.p, q: e.q } : null, clash: false });
+    // (㉔-4: the castle's own tile, so a tap on "X took Y's castle" lands on the castle, not only its province)
+    const tile = Number(e.tile), place = Number.isInteger(e.p) && Number.isInteger(e.q) ? (Number.isInteger(tile) && tile >= 0 && tile < 61 ? { p: e.p, q: e.q, tile } : { p: e.p, q: e.q }) : null;
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: 'war' });
   }
-  return out;
+  // (㉔-4: newest turn first, always. The log's records come in their sequence, and a record's turn is its block's stamp:
+  //  an opened seal stamped turn 77 could follow a clash stamped 76, and the card grouped turns by neighbours — the
+  //  playtest showed 「ターン 76」 twice with 「ターン 77」 between them. A stable sort keeps a turn's own order.)
+  return out.map((r, i) => [r, i]).sort((a, b) => (Number(b[0].bell) - Number(a[0].bell)) || (a[1] - b[1])).map(x => x[0]);
 }
 
 /** How many turns of the chronicle stand in sight before the fold. */
@@ -111,11 +136,25 @@ export const NO_TURN = 0xffffffff;
  */
 export const stampOf = bell => (Number(bell) >= NO_TURN ? L`最初のターンの前` : L`ターン ${fmtNum(bell)}`);
 
+/** Where a line goes, as the attributes of its button (the tile only when the line carries one). */
+const goAttrs = at => html`data-p="${at.p}" data-q="${at.q}"${Number.isInteger(at.tile) ? html` data-tile="${at.tile}"` : ''}`;
+/** A line's words, with the viewer's own mark. */
+const lineWords = r => html`${r.text}${r.mine ? html` <span class="mine-mark">${r.keep ? L`（あなたの国）` : L`（あなた）`}</span>` : ''}`;
+/**
+ * One line. (㉔-4 歴史) A line with a place is itself the button that flies there — the whole line, with a pin and
+ * 「見る」 at its end (Unciv's notification LocationAction, Freeciv's message window "Goto location": the entry is the way
+ * to the place); a clash keeps its 「報告」 beside it. A line with no place is plain text, no pin (Freeciv greys "Goto
+ * location" for a message without a tile).
+ */
+function lineItem(r) {
+  const mark = r.mine ? 'mine' : '';
+  if (!r.at) return html`<li class="${mark}" data-kind="${r.kind}"><span class="chron-text">${lineWords(r)}</span></li>`;
+  return html`<li class="${mark ? `${mark} chron-has-place` : 'chron-has-place'}" data-kind="${r.kind}"><button type="button" class="chron-line" data-act="chron-go" ${goAttrs(r.at)}><span class="chron-text">${lineWords(r)}</span><span class="chron-go-mark">${icon('pin')}${L`見る`}</span></button>${r.clash
+    ? html`<button type="button" class="btn small quiet chron-go" data-act="report-open" data-p="${r.at.p}" data-q="${r.at.q}" data-bell="${r.bell}">${L`報告`}</button>` : ''}</li>`;
+}
 function turnBlock(bell, rows) {
   return html`<li class="chron-turn"><h4 class="chron-stamp">${icon('bell')}${stampOf(bell)}</h4>
-    <ol class="chron-lines">${rows.map(r => html`<li class="${r.mine ? 'mine' : ''}"><span class="chron-text">${r.text}${r.mine ? html` <span class="mine-mark">${r.keep ? L`（あなたの国）` : L`（あなた）`}</span>` : ''}</span>${r.at ? (r.clash
-      ? html`<button type="button" class="btn small quiet chron-go" data-act="report-open" data-p="${r.at.p}" data-q="${r.at.q}" data-bell="${r.bell}">${L`報告`}</button>`
-      : html`<button type="button" class="btn small quiet chron-go" data-act="goto" data-p="${r.at.p}" data-q="${r.at.q}">${L`見る`}</button>`) : ''}</li>`)}</ol></li>`;
+    <ol class="chron-lines">${rows.map(lineItem)}</ol></li>`;
 }
 
 /**
@@ -145,13 +184,19 @@ export function readLine(FS) {
   return '';
 }
 export function render(FS) {
-  const rows = chronicleRows(FS.chronicle ?? [], FS.isMine ?? (() => false), 60, FS);
+  const all = chronicleRows(FS.chronicle ?? [], FS.isMine ?? (() => false), 60, FS);
+  const filter = CHRON_FILTERS.includes(FS.chronFilter) ? FS.chronFilter : 'all';
+  const rows = all.filter(r => inChronFilter(r, filter));
   const st = chronicleState(FS).state, line = readLine(FS);
-  if (!rows.length) return html`<section class="vcard" aria-labelledby="chronicle-title">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}${st === 'ok' || st === 'stale' ? html`${line}<p class="muted">${L`まだ記録はありません`}</p>` : line}</section>`;
+  if (!all.length) return html`<section class="vcard" aria-labelledby="chronicle-title">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記` })}${st === 'ok' || st === 'stale' ? html`${line}<p class="muted">${L`まだ記録はありません`}</p>` : line}</section>`;
+  // (㉔-4 歴史: the filter, as the notifications' own segmented buttons — hud/feed.mjs renderCentre — with each kind's count)
+  const count = f => all.filter(r => inChronFilter(r, f)).length;
+  const seg = html`<div class="seg chron-filter" role="group" aria-label="${L`年代記の絞り込み`}">${CHRON_FILTERS.map(f => html`<button type="button" class="seg-btn" data-act="chron-filter" data-f="${f}" aria-pressed="${f === filter ? 'true' : 'false'}">${FILTER_TEXT[f]()} <span class="seg-n">${fmtNum(count(f))}</span></button>`)}</div>`;
   const turns = [];
   for (const r of rows) { const t = turns[turns.length - 1]; if (t && t.bell === r.bell) t.rows.push(r); else turns.push({ bell: r.bell, rows: [r] }); }
   const first = turns.slice(0, TURNS_SHOWN), rest = turns.slice(TURNS_SHOWN);
-  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記`, sub: L`この世界で起きたことの記録` })}
-    ${line}<ol class="chron">${first.map(t => turnBlock(t.bell, t.rows))}</ol>
-    ${rest.length ? fold('chron-old', L`それより前の記録（${fmtNum(rest.reduce((a, t) => a + t.rows.length, 0))}）`, html`<ol class="chron">${rest.map(t => turnBlock(t.bell, t.rows))}</ol>`) : ''}</section>`;
+  return html`<section class="vcard chronicle-card" aria-labelledby="chronicle-title" data-filter="${filter}">${cardHead({ id: 'chronicle-title', ic: 'quill', title: L`年代記`, sub: L`この世界で起きたことの記録。行を押すとその場所へ移ります` })}
+    ${line}${seg}${rows.length ? html`<ol class="chron">${first.map(t => turnBlock(t.bell, t.rows))}</ol>
+    ${rest.length ? fold('chron-old', L`それより前の記録（${fmtNum(rest.reduce((a, t) => a + t.rows.length, 0))}）`, html`<ol class="chron">${rest.map(t => turnBlock(t.bell, t.rows))}</ol>`) : ''}`
+    : html`<p class="muted">${L`この絞り込みに当たる記録はまだありません`}</p>`}</section>`;
 }
