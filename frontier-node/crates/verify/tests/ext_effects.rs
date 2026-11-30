@@ -901,7 +901,11 @@ fn the_first_wrong_point_is_the_finding() {
     // segment, which starts from that wrong end, is not judged again (no
     // second finding that follows from the first).
     let ev = case("two-manifests-one-holding");
-    let c = ev.chains.iter().position(|c| c.segments.len() >= 2).unwrap();
+    let c = ev
+        .chains
+        .iter()
+        .position(|c| c.segments.len() >= 2)
+        .unwrap();
     let mut e = ev.clone();
     e.chains[c].segments[0].end.as_mut().unwrap().0.escrow[W] += 1;
     e.chains[c].segments[1].start.0.escrow[W] += 1;
