@@ -216,6 +216,7 @@ permutation-gateway/test/frontier-local-play-test-form-bounds.test.mjs
 permutation-gateway/test/frontier-local-play-wide-host.test.mjs
 permutation-gateway/test/frontier-local-play-wide-land.test.mjs
 permutation-gateway/test/frontier-local-play-wide-play.test.mjs
+permutation-gateway/test/frontier-local-play-win-paths.test.mjs
 permutation-gateway/test/frontier-playable-lane-profile.test.mjs
 permutation-gateway/test/frontier-prize-epochs.test.mjs
 permutation-gateway/test/frontier-relay-resume.test.mjs
@@ -504,6 +505,7 @@ workstreams/13-citizens/test/live-once.test.mjs
 workstreams/13-citizens/test/live-owner-mode.test.mjs
 workstreams/13-citizens/test/live-resident-state.test.mjs
 workstreams/13-citizens/test/local-civbench.test.mjs
+workstreams/13-citizens/test/local-item22.test.mjs
 workstreams/13-citizens/test/local-plan.test.mjs
 workstreams/13-citizens/test/local-resident.test.mjs
 workstreams/13-citizens/test/local-territory.test.mjs
