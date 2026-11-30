@@ -17,7 +17,9 @@ Quoted texts are the English page's own words. The top-right button switches 日
 
 Six nations share a small map: a centre (ring 0), an inner ring of provinces (ring 1) and an outer ring (ring 2). You
 pick a nation and get your first village at once. Every other nation, and your own, has an AI village. The map does not
-tell you whether a village is ruled by a person or by the AI. **One turn is 12 seconds** of real time, which is 10
+tell you whether a village is ruled by a person or by the AI, and neither does anything else once you have joined: the
+goal card, the notices, the chronicle, the village cards and the result name nations by what they did, never "AI" (only
+the note on the nation picker says it). **One turn is 12 seconds** of real time, which is 10
 minutes on the demo's game clock. The first turn begins 3 seconds after the page loads. Times on the page are game time.
 
 ## 2. The goal: take 3 rival flag castles and hold each for 20 turns
@@ -47,7 +49,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
     (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
     the result comes in a few turns" until the result screen, about 3 turns later;
-  - "Next AI attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
+  - "Next rival attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
 
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
   Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
@@ -117,7 +119,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - a wave host left at home marches again with the next wave;
   - the other AI nations stop taking their castles back from the leader.
 
-  The card then says "The AI waves now come every 5 turns and grow faster each time." The goal itself does not change.
+  The card then says "The rival waves now come every 5 turns and grow faster each time." The goal itself does not change.
   Because of this every game ends, and a game that is still open at about turn 128 now usually ends with the AI winning
   (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 

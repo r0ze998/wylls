@@ -42,17 +42,17 @@ test('nit-1: the confirm window\'s pill keeps the "Held long" / 守り切った 
 
 test('nit-2: one turn is "1 turn", a wave due now is "this turn", troops have the thousands separator (EN + JA)', () => {
   setLang('en');
-  assert.equal(TEXT.en.wave(1, 248), 'Next AI attack wave in 1 turn (about 248 troops a host)');
-  assert.equal(TEXT.en.wave(0, 2308), 'Next AI attack wave this turn (about 2,308 troops a host)');
-  assert.equal(TEXT.en.wave(5, 927), 'Next AI attack wave in 5 turns (about 927 troops a host)');
+  assert.equal(TEXT.en.wave(1, 248), 'Next rival attack wave in 1 turn (about 248 troops a host)');
+  assert.equal(TEXT.en.wave(0, 2308), 'Next rival attack wave this turn (about 2,308 troops a host)');
+  assert.equal(TEXT.en.wave(5, 927), 'Next rival attack wave in 5 turns (about 927 troops a host)');
   assert.equal(TEXT.en.rival('Borealis', 3, 3, 1), 'Rival Borealis: 3/3 — wins in 1 turn if nothing changes');
   assert.equal(TEXT.en.rival('Borealis', 3, 3, 18), 'Rival Borealis: 3/3 — wins in 18 turns if nothing changes');
   assert.equal(TEXT.en.rival('Borealis', 2, 3, null), 'Rival Borealis: 2/3');
   assert.match(TEXT.en.warnFull('Cinder', 3, 1), /wins in 1 turn unless/);
   assert.match(TEXT.en.warnFull('Cinder', 3, 18), /wins in 18 turns unless/);
   setLang('ja');
-  assert.equal(TEXT.ja.wave(0, 2308), '次の AI の攻撃の波：このターン（1軍勢 約2,308兵）');
-  assert.equal(TEXT.ja.wave(4, 2308), '次の AI の攻撃の波まで 4 ターン（1軍勢 約2,308兵）');
+  assert.equal(TEXT.ja.wave(0, 2308), 'ほかの国の次の攻撃の波：このターン（1軍勢 約2,308兵）');
+  assert.equal(TEXT.ja.wave(4, 2308), 'ほかの国の次の攻撃の波まで 4 ターン（1軍勢 約2,308兵）');
   for (const l of ['en', 'ja']) assert.doesNotMatch(TEXT[l].wave(0, 1) + TEXT[l].wave(1, 1) + TEXT[l].rival('X', 3, 3, 1), SEASON);
 });
 
