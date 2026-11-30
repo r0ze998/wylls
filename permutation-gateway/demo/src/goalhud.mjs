@@ -398,6 +398,19 @@ export function alertNotice(a) {
   //  human pace 3 of 7 warnings of an iPhone game were on screen for 0–0.4 s)
   return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind, lead: WARNING(a) };
 }
+/**
+ * (owner r0ze 2026-11-30 17:17, Q-V373-1 (a)) Once the game has a result, the goal warnings told before it — "Dunmar holds
+ * 3 of 3 flag castles and wins in 18 turns unless you take one back" — are over: closed in the notice stack (hud/feed.mjs
+ * liveToasts skips `over`), greyed in the list. Success notices (a castle taken back) stay as they are. `end`: the result
+ * ({state, bell}) or null. The same feed (same array) when nothing changes. Display only.
+ */
+export function endWarnings(feed, end) {
+  if (!end || !Array.isArray(feed)) return feed;
+  // (every warning in the feed came before the page knew the result: goalAlerts tells none after it; its bell may be past
+  //  the result's own, which the judge confirms a few turns late)
+  const past = x => x.kind === 'goal' && x.lead && !x.over;
+  return feed.some(past) ? feed.map(x => (past(x) ? { ...x, over: true } : x)) : feed;
+}
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
 export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped';
 
@@ -730,6 +743,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)
       const end = last?.result?.state === 'won' || last?.result?.state === 'lost' ? { state: last.result.state, bell: last.result.bell } : null;
+      // (Q-V373-1 (a): and the goal warnings told before it close — no "wins in N turns" over the card's castle rows)
+      if (FS?.feed && end) { const f = endWarnings(FS.feed, end); if (f !== FS.feed) { FS.feed = f; invalidate?.('panel'); } }
       if (FS && (FS.demoEnded?.state ?? null) !== (end?.state ?? null)) { FS.demoEnded = end; invalidate?.('all'); }
       guards = FS && last ? castleGuards(FS, last) : new Map();
       card.classList.toggle('dg-flash', Date.now() < flashUntil);
