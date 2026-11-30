@@ -1,0 +1,91 @@
+// The walletless demo's background music (item ㉓): which bed the game is in, from signals the demo page already has,
+// played by the page's music (web/frontier/fx/music.mjs) from the pack this build copies to frontier/bgm/ (MANIFEST.json
+// + one state-named file per bed). Bundled into the page (src/page-app.mjs). Reads only: nothing here changes the world,
+// the save or the page's state.
+//
+// The states and the signal each follows (nothing is invented: a state with no signal in the demo keeps its file in
+// the pack and is never chosen):
+//   title         the title scene stands (FS.titleUp, app.mjs markTitle)
+//   title_menu    no nation chosen yet: the nation picker (FS.land.stage 'none', hud/drawer.mjs joinKind 'nation')
+//   caravan_trade a traveler's talk / trade panel is open (travelhud.mjs #demo-trav-panel) — a screen's own bed while it
+//                 is open, as Unciv's DiplomacyScreen chooses a track when it opens
+//   castle_siege  the viewer fought a clash (FS.ownClashes, the page's own list) on a flag castle's tile (goal record)
+//   war           the viewer fought a clash anywhere else
+//                 Both last WAR_HOLD_MS after the newest such clash (0 A.D. BattleDetection: alertness falls back to
+//                 PEACE ≈ 19 s after the damage stops); see Q-BGM-1 in the report: Unciv instead follows a
+//                 diplomatic "at war", which the demo does not have.
+//   map_peace     in the world, none of the above
+//   victory / defeat  the goal's result (goal record `result`, the result screen): once per result, then the bed again
+// Not chosen (no signal in the demo; the files stay in the pack): exploration, research, diplomacy, night_ambient.
+import { createMusic } from '../../../permutation-server/web/frontier/fx/music.mjs';
+
+/** 0 A.D. BattleDetection (template_player.xml): AlertnessMax 8, one step per RecordLength 12 × TimerInterval 200 ms. */
+export const WAR_HOLD_MS = 8 * 12 * 200;
+export const WIRED = Object.freeze(['title', 'title_menu', 'map_peace', 'war', 'castle_siege', 'caravan_trade', 'victory', 'defeat']);
+export const UNWIRED = Object.freeze(['exploration', 'research', 'diplomacy', 'night_ambient']);
+
+/** The bed for what the page shows now (pure). `combat`: null | 'war' | 'siege'. */
+export function bedFor({ titleUp = false, joined = false, trader = false, combat = null } = {}) {
+  if (titleUp) return 'title';
+  if (!joined) return 'title_menu';
+  if (trader) return 'caravan_trade';
+  if (combat === 'siege') return 'castle_siege';
+  if (combat === 'war') return 'war';
+  return 'map_peace';
+}
+
+/** The one-shot for the goal's result (pure): `{state, key}` or null. */
+export function stingFor(goal) {
+  const r = goal?.result;
+  if (!r || (r.state !== 'won' && r.state !== 'lost')) return null;
+  return { state: r.state === 'won' ? 'victory' : 'defeat', key: `${goal.posted ?? ''}:${r.bell}:${r.state}` };
+}
+
+/**
+ * The viewer's fights, as the music hears them: `step({ownClashes, castles, turn, now})` → null | 'war' | 'siege'.
+ * The clashes already listed at the first look (a reload's old ones) and any older than the last turn are not a fight
+ * now; a new one starts (or keeps) the combat bed for `hold` ms; on a flag castle's tile it is a siege.
+ */
+export function combatTracker({ hold = WAR_HOLD_MS } = {}) {
+  let seen = null, lastAt = -Infinity, siege = false;
+  const keyOf = c => `${c.p},${c.q},${c.bell},${c.tile ?? ''}`;
+  return function step({ ownClashes = [], castles = [], turn = null, now = Date.now() } = {}) {
+    const list = Array.isArray(ownClashes) ? ownClashes : [];
+    if (seen === null) { seen = new Set(list.map(keyOf)); return null; }
+    for (const c of list) {
+      const k = keyOf(c);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (Number.isInteger(turn) && Number.isInteger(c.bell) && c.bell < turn - 1) continue;
+      lastAt = now;
+      siege = Number.isInteger(c.tile) && castles.some(x => x.p === c.p && x.q === c.q && x.tile === c.tile);
+    }
+    return now - lastAt < hold ? (siege ? 'siege' : 'war') : null;
+  };
+}
+
+/** Start the demo's music (once): the handle is `globalThis.__fxMusic` (the settings row's "Music" on / off). */
+export function startMusic({ FS, invalidate = null, doc = globalThis.document, demo = () => globalThis.__wyllsDemo, every = 500, base = null } = {}) {
+  if (!doc || globalThis.__fxMusic) return globalThis.__fxMusic ?? null;
+  const music = createMusic({ base: base ?? new URL('bgm/', doc.baseURI).href });
+  try { globalThis.__fxMusic = music; } catch { /* a frozen global: no music switch */ }
+  music.install(doc);
+  music.onChange(() => invalidate?.('panel'));
+  const combat = combatTracker();
+  let busy = false;
+  async function tick() {
+    if (busy) return;
+    busy = true;
+    try {
+      let goal = null;
+      try { const live = await demo()?.world?.(); goal = live?.goal ? live.goal() : null; } catch { goal = null; }
+      const panel = doc.getElementById('demo-trav-panel');
+      const fight = combat({ ownClashes: FS?.ownClashes, castles: goal?.castles ?? [], turn: goal?.turn ?? null, now: Date.now() });
+      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight });
+      music.want({ bed, sting: stingFor(goal) });
+    } finally { busy = false; }
+  }
+  setInterval(tick, every);
+  tick();
+  return music;
+}

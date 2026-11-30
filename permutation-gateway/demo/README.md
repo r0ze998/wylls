@@ -207,6 +207,24 @@ saved, the save format and the world id are unchanged). The same reading tells t
 player had no part in, which are not listed as "(you)". A fresh world forgets the page's note of the welcomed first
 village (`src/freshstart.mjs`), so Play again with the same nation welcomes again.
 
+## Music (item ㉓; r0ze 2026-11-30 09:44–09:51)
+
+`bgm/` holds the pack: `MANIFEST.json` (each take's measurements and why it was picked: `bgm/README.md`) and one file per
+state, named by the state (`map_peace.mp3`, …, 12 files, 27.0 MiB). `build.mjs` copies the manifest and the files it
+lists to `dist/frontier/bgm/`; `check.mjs` checks every file is there at its measured size and counts the pack apart from
+the bundle budget. **Swap a take**: replace `bgm/<state>.mp3` and update its manifest row (`take`, `enc_bytes`,
+`I_lufs_enc`, …); the code names states only.
+
+The page (`src/bgmhud.mjs` → `web/frontier/fx/music.mjs`) fetches nothing of it on a cold load: after the first gesture it
+fetches the manifest and the one bed the game is in (≈ 2.5–3 MiB), streamed by an `<audio>` element; each change of bed
+is a ~2 s crossfade. Beds follow signals the demo already has: `title` (the title scene), `title_menu` (the nation picker),
+`caravan_trade` (a traveler's panel open), `castle_siege` / `war` (a clash the viewer fought, on a flag castle's tile /
+elsewhere, for ~19 s after it), `map_peace` (otherwise); `victory` / `defeat` once at the goal's result, then the bed again.
+`exploration`, `research`, `diplomacy` and `night_ambient` have no signal in the demo: their files stay in the pack,
+unplayed. Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
+stingers), never boosted. Settings → **Music** on / off (next to **Sound**, the UI sounds' switch) is remembered on this
+device (`wylls-bgm:v1`, kept when the world starts fresh). `node smoke-bgm.mjs [--pre-join]` checks all of it in Chromium.
+
 ## Build options
 
 `node build.mjs [--out dist] [--live-url https://…] [--base /wylls/] [--turn 12] [--delay 3] [--land-ms 400]`
