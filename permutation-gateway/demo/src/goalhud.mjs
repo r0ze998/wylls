@@ -89,6 +89,10 @@ export const TEXT = {
     tookOwn: (c, turn) => `You took back ${c}, your nation's castle (turn ${turn}).`,
     warnLost: (c, who, turn) => `You lost ${c} to ${who} (turn ${turn}). Its hold time starts again if you take it back.`,
     warnLostOwn: (c, who, turn) => `${who} took ${c}, your nation's castle (turn ${turn}). It now counts for ${who}.`,
+    // (owner r0ze 2026-11-30 14:55 Q-LP39-2 (a): the player's own nation's castle passing from one rival to another)
+    warnOwnMoved: (c, who, from, turn) => `${who} took ${c}, your nation's castle, from ${from} (turn ${turn}). It now counts for ${who}.`,
+    // (owner r0ze 2026-11-30 14:55 Q-LP39-3 (a): a rival told "wins in N turns" dropped back below the need)
+    dropped: (n, c, k, need) => `${n} lost ${c || 'a flag castle'}: its race to win stops (${k}/${need}).`,
     // the chronicle's flag-castle lines (fix-loop38, loop-play38 nit-4)
     chronTook: (who, c) => `${who} took ${c}`,
     chronBack: (who, c) => `${who} took back ${c}`,
@@ -136,6 +140,8 @@ export const TEXT = {
     tookOwn: (c, turn) => `自分の国の城、${c}を取り返しました（ターン ${turn}）。`,
     warnLost: (c, who, turn) => `${c}を${who}に奪われました（ターン ${turn}）。取り返すと、保持の時間は最初から数えます。`,
     warnLostOwn: (c, who, turn) => `自分の国の城、${c}を${who}に取られました（ターン ${turn}）。いまは${who}の勝ちに数えます。`,
+    warnOwnMoved: (c, who, from, turn) => `自分の国の城、${c}を${who}が${from}から奪いました（ターン ${turn}）。いまは${who}の勝ちに数えます。`,
+    dropped: (n, c, k, need) => `${n}が${c ? `${c}を` : '旗の城を一つ'}失いました。${n}の勝利への競争は止まります（${k}/${need}）。`,
     chronTook: (who, c) => `${who}が${c}を奪った`,
     chronBack: (who, c) => `${who}が${c}を取り返した`,
   },
@@ -198,9 +204,16 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
  *               attack" and flashed the card);
  *   'captured'  the player's nation took a castle another nation (or nobody) held ('retaken' when it is the player's own
  *               nation's castle): a success notice, not a warning — the card does not flash for it.
+ *   'ownMoved'  the player's own nation's castle passed from one rival to another (owner r0ze 2026-11-30 Q-LP39-2 (a):
+ *               loop-play39 g1, Dunmar's turn-95 take was told and Aster's turn-98 take from Dunmar was not — the next
+ *               notice was Aster's 3/3, which counted that castle): a warning, it counts for the new holder now.
+ *   'dropped'   a rival that held the need (3/3, told 'full': "wins in N turns") holds fewer now (Q-LP39-3 (a):
+ *               loop-play39 g7/g8/g10, a "wins in 18 turns" warning came 2–3 times a game and each earlier one came to
+ *               nothing unsaid): a quiet notice — no flash, it does not lead — that its race stops.
  * `prev` null (the first record of this page — a reload) gives none: what happened before is not news. Pure.
  * → `[{key, kind, nation?, castle, holder?, k?, need?, left?, bell}]`
  */
+const isHeld = h => h !== null && h !== undefined;
 export function goalAlerts(prev, g, attacked = []) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
@@ -222,6 +235,11 @@ export function goalAlerts(prev, g, attacked = []) {
       const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
       out.push({ key: `lost:${c.nation}:${bell}`, kind: c.nation === g.player ? 'lostOwn' : 'lost', castle: c, holder: c.holder, bell });
     }
+    // (Q-LP39-2 (a): the own nation's castle from one rival to another — 'lostOwn' told only the first take)
+    if (was && c.nation === g.player && isHeld(was.holder) && was.holder !== g.player && isHeld(c.holder) && c.holder !== g.player && c.holder !== was.holder) {
+      const bell = Number.isFinite(Number(c.since)) && Number(c.since) > 0 ? Number(c.since) : g.turn;
+      out.push({ key: `moved:${c.nation}:${c.holder}:${bell}`, kind: 'ownMoved', castle: c, holder: c.holder, from: was.holder, bell });
+    }
   }
   const need = g.need;
   if (need >= 2) for (const x of g.progress) {
@@ -233,6 +251,16 @@ export function goalAlerts(prev, g, attacked = []) {
         left: full && x.reachAt !== null ? Math.max(0, x.reachAt - g.turn) : null, bell: g.turn,
         castle: g.castles.find(c => c.holder === x.nation && c.nation !== x.nation) ?? null });
     }
+  }
+  // (Q-LP39-3 (a): a rival at the need that dropped below it — read from the earlier record, so a rival no longer listed
+  //  in `progress` counts as 0; the castle named is one it held before and holds no more)
+  if (need >= 2) for (const y of prev.progress ?? []) {
+    if (y.nation === g.player || !(y.captured >= need)) continue;
+    const now = g.progress.find(x => x.nation === y.nation)?.captured ?? 0;
+    if (now >= need) continue;
+    const gone = prev.castles.find(k => k.holder === y.nation && k.nation !== y.nation && g.castles.find(c => c.p === k.p && c.q === k.q && c.tile === k.tile)?.holder !== y.nation);
+    const castle = gone ? g.castles.find(c => c.p === gone.p && c.q === gone.q && c.tile === gone.tile) ?? gone : null;
+    out.push({ key: `drop:${y.nation}:${g.turn}`, kind: 'dropped', nation: y.nation, k: now, need, castle, bell: g.turn });
   }
   return out;
 }
@@ -270,6 +298,8 @@ export function alertNotice(a) {
     if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
     if (a.kind === 'attacked') return t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
     if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
+    if (a.kind === 'ownMoved') return t.warnOwnMoved(cn, nationName(a.holder), nationName(a.from), a.bell);
+    if (a.kind === 'dropped') return t.dropped(nationName(a.nation), cn, a.k, a.need);
     if (a.kind === 'captured') return t.tookCastle(cn, a.bell, a.hold ?? 20);
     if (a.kind === 'retaken') return t.tookOwn(cn, a.bell);
     return t.warnLost(cn, nationName(a.holder), a.bell);
@@ -281,10 +311,10 @@ export function alertNotice(a) {
   return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind, lead: WARNING(a) };
 }
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
-export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken';
+export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped';
 
 /** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
-const URGENT = Object.freeze({ lostOwn: 0, lost: 1, full: 2, near: 3, attacked: 4 });
+const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, near: 3, attacked: 4 });
 /**
  * The warnings of one look as ONE notice (verify-pr346): a phone shows one notice, so two warnings of the same moment —
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.

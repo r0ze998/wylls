@@ -17,6 +17,9 @@
 //! is served; with `check_every = 1` it is caught.
 //!
 //! Test keys are fixed byte patterns (`Keypair::new_from_array`), no secret.
+//! test-gaps-19: the transactions are pre-signed in
+//! `tests/fixtures/shared-archive-wires.json`, so these tests sign nothing
+//! and run in PR CI (only the ignored `regen_signed_wires` signs).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,32 +56,68 @@ fn program() -> Address {
     Address::new_from_array([0x5c; 32])
 }
 
-/// `n` transactions starting at index `from` (deterministic).
-fn make_txs(from: usize, n: usize) -> Vec<NodeTx> {
+/// The fixture of pre-signed wires (test-gaps-19): CI signs nothing.
+/// `regen_signed_wires` (ignored; the only code that signs) wrote it with
+/// the recipe below and checks it is still that recipe's output.
+const WIRES: &str = "tests/fixtures/shared-archive-wires.json";
+const WIRES_N: usize = 420;
+
+/// Transaction `i`'s signed wire, built and signed (only `regen_signed_wires`).
+fn sign_wire(i: usize) -> Vec<u8> {
     let payer = Keypair::new_from_array([0x3d; 32]);
+    let ix = Instruction {
+        program_id: program(),
+        accounts: vec![fclient::AccountMeta::new(payer.pubkey(), true)],
+        data: (i as u32).to_le_bytes().to_vec(),
+    };
+    let bh = Hash::new_from_array([(i % 251) as u8; 32]);
+    let t = tx::sign(
+        solana_message::Message::new_with_blockhash(&[ix], Some(&payer.pubkey()), &bh),
+        &[&payer],
+    )
+    .unwrap();
+    tx::wire(&t)
+}
+
+fn fixture_wires() -> Vec<Vec<u8>> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(WIRES);
+    let v: Vec<String> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    v.iter().map(|w| B64.decode(w).unwrap()).collect()
+}
+
+#[test]
+#[ignore = "signs with a fixed test key: run by hand (REGEN=1 rewrites the fixture)"]
+fn regen_signed_wires() {
+    let w: Vec<String> = (0..WIRES_N).map(|i| B64.encode(sign_wire(i))).collect();
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(WIRES);
+    if std::env::var_os("REGEN").is_some() {
+        std::fs::write(&p, serde_json::to_string_pretty(&w).unwrap() + "\n").unwrap();
+    }
+    let got: Vec<String> = fixture_wires().iter().map(|x| B64.encode(x)).collect();
+    assert_eq!(got, w, "the fixture is not the recipe's output");
+}
+
+/// `n` transactions starting at index `from` (deterministic), from the
+/// pre-signed fixture.
+fn make_txs(from: usize, n: usize) -> Vec<NodeTx> {
+    let wires = fixture_wires();
+    assert!(
+        from + n <= wires.len(),
+        "the fixture has {} wires",
+        wires.len()
+    );
     let mut out = vec![];
     let mut slot = 1_000 + from as u64 / 2;
-    for i in from..from + n {
+    for (i, wire) in wires.into_iter().enumerate().skip(from).take(n) {
         // 1–4 per slot
         if i % ((i * 7 + 3) % 4 + 1) == 0 {
             slot += 1 + (i as u64 % 3);
         }
-        let ix = Instruction {
-            program_id: program(),
-            accounts: vec![fclient::AccountMeta::new(payer.pubkey(), true)],
-            data: (i as u32).to_le_bytes().to_vec(),
-        };
-        let bh = Hash::new_from_array([(i % 251) as u8; 32]);
-        let t = tx::sign(
-            solana_message::Message::new_with_blockhash(&[ix], Some(&payer.pubkey()), &bh),
-            &[&payer],
-        )
-        .unwrap();
         let failed = i % 7 == 3;
         out.push(NodeTx {
-            sig: tx::signature(&t),
+            sig: fclient::vtx::decode(&wire).unwrap().signature(),
             slot,
-            wire: tx::wire(&t),
+            wire,
             failed,
             logs: vec![
                 format!("Program {} invoke [1]", program()),
@@ -831,4 +870,81 @@ async fn d8_segment_is_a_unix_socket() {
         "seg-000001.log",
     )
     .await;
+}
+
+/// test-gaps-19: a herald archive of a local feed carries post-state (an RPC
+/// node serves none). The keeper takes those records without it
+/// (`as_rpc_record`): its store is still the RPC-only one and sharing stays
+/// on. (Every archive above came from an RPC poller, so no test had post.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn p1_archived_post_state_is_dropped() {
+    let (n, url) = node(N).await;
+    let (refd, _) = reference(&url, "p1").await;
+    let honest = tmp("p1-honest");
+    herald(&url, &honest, None, None).await;
+    let h = tmp("p1-herald");
+    rewrite(&honest, &h, |i, r| {
+        r.post = vec![
+            (program(), None),
+            (Address::new_from_array([(i % 250) as u8 + 1; 32]), None),
+        ]
+    });
+    assert!(
+        Archive::open(&h, 1 << 14).unwrap().read_after(0).unwrap()[MID]
+            .post
+            .len()
+            == 2
+    );
+    let before = gets(&n);
+    let k = tmp("p1-keeper");
+    let p = keeper_read(&url, &k, CHUNK, Some((h, 16)), nothing).await;
+    same_store(&refd, &k);
+    let st = shared_of(&p).stats();
+    assert!(shared_of(&p).disabled().is_none(), "{st}");
+    assert!(st["used"].as_u64().unwrap() > N as u64 / 2, "{st}");
+    assert!(gets(&n) - before < N / 4, "{st}");
+}
+
+/// test-gaps-19: OFF is for the rest of the process. A herald whose FIRST
+/// record lies (caught at once) is then repaired (the honest archive put in
+/// its place) during the read: the keeper still asks the node for every
+/// transaction and uses nothing from the archive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s4_off_stays_off_after_the_archive_is_repaired() {
+    let (n, url) = node(N).await;
+    let (refd, _) = reference(&url, "s4").await;
+    let honest = tmp("s4-honest");
+    herald(&url, &honest, None, None).await;
+    let h = tmp("s4-herald");
+    rewrite(&honest, &h, |i, r| {
+        if i == 0 {
+            r.slot += 1;
+        }
+    });
+    let before = gets(&n);
+    let k = tmp("s4-keeper");
+    let (hh, good) = (h.clone(), honest.clone());
+    let p = keeper_read(&url, &k, CHUNK, Some((h, 16)), move |pull| {
+        let (hh, good) = (hh.clone(), good.clone());
+        async move {
+            if pull == 0 {
+                // repaired: the honest archive in the lying one's place
+                std::fs::remove_dir_all(&hh).unwrap();
+                std::fs::create_dir_all(&hh).unwrap();
+                for e in std::fs::read_dir(&good).unwrap() {
+                    let e = e.unwrap();
+                    std::fs::copy(e.path(), hh.join(e.file_name())).unwrap();
+                }
+            }
+        }
+    })
+    .await;
+    same_store(&refd, &k);
+    let st = shared_of(&p).stats();
+    assert!(
+        shared_of(&p).disabled().is_some_and(|w| w.contains("slot")),
+        "{st}"
+    );
+    assert_eq!(st["used"], 0, "{st}");
+    assert_eq!(gets(&n) - before, N, "every tx asked of the node: {st}");
 }
