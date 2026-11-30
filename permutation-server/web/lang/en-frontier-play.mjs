@@ -573,6 +573,13 @@ export default {
 
   // ---- the minimap and the lenses (hud/minimap.mjs)
   '国の色': 'Nations',
+  // ㉔-3 関係 (map/relation.mjs): the relation marks' words and key
+  '味方': 'Ally',
+  '敵対': 'Hostile',
+  'あなたの村と軍勢。金の二重線で囲みます。': 'Your villages and hosts. Ruled twice in gold.',
+  'あなたの国の村と軍勢、または協定のある国。つながった輪の印です。戦いません。': 'Your nation\u2019s villages and hosts, or a nation with a pact. Two linked rings. You do not fight.',
+  '協定のない国。交差した剣の印です。出会えば戦います。': 'A nation with no pact. Crossed swords. You fight when you meet.',
+  'どの国にも属さないもの（蛮族の野営地、旅人、まだ誰のものでもない土地）。棒の入った輪の印です。': 'Nobody\u2019s: bandit camps, travelers, land no one holds yet. A ring with a bar.',
   '世界の小さな地図：押すとその場所へ移動します': 'Minimap of the world: press to move the map there',
 
   // ---- map search (hud/search.mjs)
