@@ -177,7 +177,8 @@ test('Q-LP33-2 castles in the march card: the castles not held, the own one a ri
   const castles = [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, p: n, q: 1, tile: 7, holder: n }));
   castles[0].holder = 2; castles[1].holder = 0; castles[4].holder = null;
   const FS = { sample: { demo: true, goal: { kind: 'flag-castles', holdBells: 20, need: 3, castles } }, citizen: { faction: 0 } };
-  assert.deepEqual(castleDestinations(FS).map(d => [d.kind, d.nation]), [['castle', 0], ['castle', 2], ['castle', 3], ['castle', 4], ['castle', 5]], 'not the one the player holds; the own one a rival holds, yes');
+  // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP37-5 c: the one the player holds too, marked to reinforce)
+  assert.deepEqual(castleDestinations(FS).map(d => [d.kind, d.nation, !!d.reinforce]), [['castle', 0, false], ['castle', 1, true], ['castle', 2, false], ['castle', 3, false], ['castle', 4, false], ['castle', 5, false]], 'the own one a rival holds, yes; the one the player holds, to reinforce');
   assert.deepEqual(castleDestinations({ ...FS, citizen: null }), []);
   assert.deepEqual(castleDestinations({ sample: { demo: false, goal: FS.sample.goal }, citizen: { faction: 0 } }), [], 'not outside the demo');
   assert.equal(castlesFirst({ ...FS, ui: { dismissed: ['onboarding'] } }), true, 'the guide put away: castles first');
