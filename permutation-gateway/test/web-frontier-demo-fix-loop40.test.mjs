@@ -9,6 +9,7 @@
 //   Q-LP40-5 (a)  after the result the goal card stands as it was judged, with a "Since then" line
 //   nit-2         a clash report's side of the player's whole nation says so, with the player's own hosts' part
 //   nit-4         after the result no to-do advises a march ("Hosts ready to march")
+//   merge #375    (Q-VPR389-1 (a), provisional) the end line names the winning path; the science rows freeze at the result too
 // The browser check is the playtest in the PR (headless Chrome, EN + JA, phone + PC).
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -208,8 +209,65 @@ test('Q-LP40-5 (a): the castles as judged ride the save\'s goal section, so a re
   assert.equal(GH.toldRecord(rec(120, judged)).end, undefined, 'no result: the section as before');
   assert.deepEqual(GH.restoredPrev(sec, now)?.castles, sec.castles, 'the warnings\' baseline reads the section as before');
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended\) : last;/);
-  assert.match(s, /if \(g\.result && !ended\) ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\);/);
+  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended, endedSci\) : last;/);
+  assert.match(s, /if \(g\.result && !ended\) \{ ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\); endedSci = restoredEndScience\(saved, g\) \?\? endScience\(g\); \}/);
+  assert.match(s, /const rec = toldRecord\(g, ended, endedSci\)/);
+});
+
+// ------------------------------------------------------------------ merge with item ㉑ (#375): Q-VPR389-1 (a), provisional
+/** A science record: `known` techs per nation, Masonry/agriculture rows with their knowers. */
+const sci = (known, knowers) => ({ rules: { need: 3, cost: 60 }, start: 10, village: 40, perHour: 5, known,
+  techs: [0, 1, 2, 3].map(id => ({ id, key: ['agriculture', 'masonry', 'bronze', 'roads'][id], cost: 60, pledged: (knowers[id] ?? []).includes(1) ? 60 : 10,
+    known: (knowers[id] ?? []).includes(1), first: knowers[id]?.length ? { bell: 40 + id, nations: [knowers[id][0]] } : null, knownBy: knowers[id] ?? [] })) });
+test('Q-VPR389-1 (a): a science win\'s chronicle end line names the science path (EN + JA); a castles win reads as before', () => {
+  const cs = [castle(0, 1, 50), castle(2, 3, 40), castle(4, 4, 0)];
+  const result = { state: 'lost', bell: 90, nations: [3], judgedBell: 90, paths: [{ path: 'science', nations: [3] }] };
+  const end = GH.goalEvents(rec(92, cs, { result, science: sci([0, 1, 0, 3, 0, 0], [[3], [3, 1], [3]]) })).find(e => e.key === 'end:90');
+  assert.equal(end.words.en, 'Dunmar won: it learned 3 techs first. The game is over.');
+  assert.equal(end.words.ja, 'ダンマールの勝利：技術を3つ、世界で最初に覚えました。ゲームは終わりました。');
+  assert.equal(end.mine, false);
+  assert.doesNotMatch(end.words.en, /flag castles/);
+  // the castles' path, and a result without paths (older): the castles' line
+  const terr = { ...result, paths: [{ path: 'territory', nations: [3] }] };
+  for (const r of [terr, { state: 'lost', bell: 90, nations: [3] }]) assert.match(GH.goalEvents(rec(92, cs, { result: r })).find(e => e.key === 'end:90').words.en, /^Dunmar won: it held 3 rival flag castles/);
+  // a tie on both paths: both lines
+  const both = GH.goalEvents(rec(92, cs, { result: { ...result, nations: [1, 3], state: 'won', paths: [{ path: 'territory', nations: [1] }, { path: 'science', nations: [3] }] } })).find(e => e.key === 'end:90');
+  assert.match(both.words.en, /^Borealis won: it held 3 rival flag castles .* Dunmar won: it learned 3 techs first\./);
+});
+test('Q-VPR389-1 (a): after the result the science rows stand as judged too, techs learned since go on the "Since then" line, no Contribute', () => {
+  const cs = [castle(0, 1, 50), castle(2, 3, 40), castle(4, 4, 0)];
+  const result = { state: 'lost', bell: 90, nations: [3], judgedBell: 90, paths: [{ path: 'science', nations: [3] }] };
+  const atEnd = rec(90, cs, { result, science: sci([0, 1, 0, 3, 0, 0], [[3], [3, 1], [3]]) });
+  const later = rec(97, [castle(0, 1, 50), castle(2, 2, 95), castle(4, 4, 0)], { result, science: sci([0, 2, 0, 3, 0, 0], [[3, 1], [3, 1], [3]]) });
+  const ended = GH.endCastles(later, atEnd), es = GH.endScience(atEnd);
+  assert.equal(GH.endScience(rec(80, cs, { science: atEnd.science })), null, 'no result: nothing frozen');
+  setLang('en');
+  const m = GH.cardModel(GH.frozenRecord(later, ended, es));
+  assert.equal(m.science.known, 1, 'the player\'s techs at the result, not the live 2');
+  assert.equal(m.science.frozen, true);
+  assert.deepEqual(m.since, ['Cinder took back Cinder\'s castle (turn 95)', 'Borealis learned Agriculture']);
+  const h = GH.cardHtml(m);
+  assert.match(h, /Techs your nation knew at the end \(turn 90\): 1 \/ 3/);
+  assert.match(h, /data-dg-sci-frozen="90"/);
+  assert.doesNotMatch(h, /data-dg="sci"/, 'no Contribute button on a card that stands as judged');
+  assert.match(h, /Since then: Cinder took back Cinder&#39;s castle \(turn 95\); Borealis learned Agriculture\./);
+  setLang('ja');
+  const hj = GH.cardHtml(GH.cardModel(GH.frozenRecord(later, ended, es)));
+  assert.match(hj, /終わったとき（ターン 90）にあなたの国が覚えていた技術：1 \/ 3/);
+  assert.match(hj, /ボレアリスが「農耕」を覚えた/);
+  // the live card (no freeze): the live count and the button
+  setLang('en');
+  const live = GH.cardHtml(GH.cardModel({ ...later, result: null }));
+  assert.match(live, /Techs your nation knows: 2 \/ 3/);
+  assert.match(live, /data-dg="sci"/);
+  // the science as judged rides the save's goal section with the castles
+  const sec = JSON.parse(JSON.stringify(GH.toldRecord(later, ended, es)));
+  assert.deepEqual(sec.end.science, es);
+  assert.deepEqual(GH.restoredEndScience(sec, later), es);
+  assert.equal(GH.restoredEndScience({ ...sec, posted: 11 }, later), null, 'another game');
+  assert.equal(GH.restoredEndScience(JSON.parse(JSON.stringify(GH.toldRecord(later, ended))), later), null, 'a save without it');
+  // a world without the science path: frozen as before, no science key added
+  assert.equal(GH.frozenRecord(rec(97, later.castles, { result }), ended, es).science, undefined);
 });
 
 // ------------------------------------------------------------------ nit-2
