@@ -1123,6 +1123,11 @@ jobs:
           # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted as smoke.mjs does)
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+          # item ㉓ (the music): a cold load fetches no music; the first gesture fetches the manifest and ONE bed (the nation
+          # picker's), played at the manifest's gain; Settings "Music" on / off next to "Sound", remembered over a reload; a
+          # swapped take (same state name, new file + manifest row). --pre-join: nothing is joined, only the load-time test signs
+          node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
+          node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
           # test-gaps-15 (#336, verify-pr336): the Village drawer's long shield chip wraps and its "?" stays on screen and tappable,
           # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
           # script runs at all (nothing signs, not even the preflight).
