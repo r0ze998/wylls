@@ -5,7 +5,7 @@
 //
 //   the card    top left, under the demo tag: the goal in one line, the player's captured castles with their hold
 //               timers, every castle (holder, timer, "march here" while a march is being composed), the rival's progress
-//               and the next AI wave. Folds to one line (phones start folded).
+//               and the next rival wave. Folds to one line (phones start folded).
 //   the flags   a pennant over each castle on the map, in its holder's colour, with the hold timer while it counts.
 //   the result  when a nation reaches the goal: won / lost, the time it took, "Play again" (the demo's Start over without
 //               the question) and "Keep looking".
@@ -55,8 +55,10 @@ export const TEXT = {
     // (Q-LP38-3 (a): at 0 turns left the rival's castles are all held long and its win is being judged — never "wins in 0 turns")
     rival: (n, k, need, left) => (left === 0 ? TEXT.en.rivalConfirming(n, need) : `Rival ${n}: ${k}/${need}${left !== null ? ` — wins in ${turnsEn(left)} if nothing changes` : ''}`),
     others: 'Other nations',
-    wave: (t, troops) => `Next AI attack wave ${t === 0 ? 'this turn' : `in ${turnsEn(t)}`} (about ${num(troops)} troops a host)`,
-    late: every => `The AI waves now come every ${every} turns and grow faster each time.`,
+    // (㉔-2 存在, owner r0ze 2026-11-30 Q-UX-2: opponents are never called "AI" during play — only the pre-join explainer
+    //  may say who rules the villages; the wave is the rival nations', as the card's "Rival …" and "Other nations" lines)
+    wave: (t, troops) => `Next rival attack wave ${t === 0 ? 'this turn' : `in ${turnsEn(t)}`} (about ${num(troops)} troops a host)`,
+    late: every => `The rival waves now come every ${every} turns and grow faster each time.`,
     confirming: need => `All ${need} held long ✓ Victory is being confirmed: the result comes in a few turns.`,
     // (fix-loop38, loop-play38 nit-1: the confirm window's pill says what the pill says before and after it — "Held long")
     pillConfirming: need => `Held long ${need}/${need} ✓ Confirming…`,
@@ -109,8 +111,8 @@ export const TEXT = {
     howto: '攻めるには：軍勢 → 進軍を開き、城の「ここへ進軍」を押します。',
     rival: (n, k, need, left) => (left === 0 ? TEXT.ja.rivalConfirming(n, need) : `ライバル ${n}：${k}/${need}${left !== null ? `（このままだと${left}ターン後に勝利）` : ''}`),
     others: 'ほかの国',
-    wave: (t, troops) => (t === 0 ? `次の AI の攻撃の波：このターン（1軍勢 約${num(troops)}兵）` : `次の AI の攻撃の波まで ${t} ターン（1軍勢 約${num(troops)}兵）`),
-    late: every => `AI の波は ${every} ターンごとになり、毎回より大きくなります。`,
+    wave: (t, troops) => (t === 0 ? `ほかの国の次の攻撃の波：このターン（1軍勢 約${num(troops)}兵）` : `ほかの国の次の攻撃の波まで ${t} ターン（1軍勢 約${num(troops)}兵）`),
+    late: every => `ほかの国の波は ${every} ターンごとになり、毎回より大きくなります。`,
     confirming: need => `${need}つとも守り切りました ✓ 勝利を確かめています。数ターンで結果が出ます。`,
     pillConfirming: need => `守り切った ${need}/${need} ✓ 確認中…`,
     fold: 'たたむ', unfold: 'ひらく',
