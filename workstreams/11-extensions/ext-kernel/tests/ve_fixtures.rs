@@ -25,7 +25,7 @@ use wylls_ext_kernel::exec::Key;
 use wylls_ext_kernel::grant::Grant;
 use wylls_ext_kernel::host::Host;
 use wylls_ext_kernel::manifest::{Manifest, ManifestId, Op, MAGIC};
-use wylls_ext_kernel::receipt::{Call, Receipt};
+use wylls_ext_kernel::receipt::{Call, Receipt, WITHDRAW};
 use wylls_ext_kernel::registry::Status;
 
 const OUT: &str =
@@ -58,7 +58,7 @@ fn body_bytes(m: &Manifest) -> Vec<u8> {
     all[header..].to_vec()
 }
 
-fn holding_json(h: &Holding) -> String {
+fn holding_json(h: &Holding, owner: &Key) -> String {
     let tier = match h.tier {
         Tier::Hamlet => 0,
         Tier::Town => 1,
@@ -95,7 +95,8 @@ fn holding_json(h: &Holding) -> String {
         })
         .collect();
     format!(
-        "{{\"tier\":{tier},\"order\":{},\"founded_ts\":{},\"founded_day\":{},\"last_owner_action\":{},\"stores\":[{}],\"production\":{},\"upkeep\":{},\"queue\":[{}],\"walls\":{},\"walls_committed_before\":{},\"food_shortfall\":{},\"lent_workshops\":{}}}",
+        "{{\"owner\":\"{}\",\"tier\":{tier},\"order\":{},\"founded_ts\":{},\"founded_day\":{},\"last_owner_action\":{},\"stores\":[{}],\"production\":{},\"upkeep\":{},\"queue\":[{}],\"walls\":{},\"walls_committed_before\":{},\"food_shortfall\":{},\"lent_workshops\":{}}}",
+        hex(owner),
         h.order,
         h.founded_ts,
         h.founded_day,
@@ -108,6 +109,35 @@ fn holding_json(h: &Holding) -> String {
         h.walls_committed_before,
         h.food_shortfall,
         h.lent_workshops
+    )
+}
+
+fn state_json(i: &k::Instance, closed: bool, h: &Holding, owner: &Key) -> String {
+    format!(
+        "{{\"instance\":{},\"holding\":{},\"closed\":{closed}}}",
+        inst_json(i),
+        holding_json(h, owner)
+    )
+}
+
+fn call_json(c: &Call, r: &Receipt) -> String {
+    format!(
+        "{{\"receipt_version\":{},\"effect_set\":{},\"citizen\":\"{}\",\"holding\":\"{}\",\"signer\":\"{}\",\"entry\":{},\"args\":{},\"seq\":{},\"now_ts\":{},\"burned\":{},\"events\":[{}]}}",
+        r.receipt_version,
+        r.effect_set,
+        hex(&c.citizen),
+        hex(&c.holding),
+        hex(&c.signer),
+        c.entry,
+        nums(&c.args),
+        c.seq,
+        c.now_ts,
+        nums(&r.burned),
+        r.events
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
     )
 }
 
@@ -135,6 +165,7 @@ fn grant_json(g: &Grant) -> String {
 
 /// One accepted call as the host recorded it.
 struct Rec {
+    call: Call,
     receipt: Receipt,
     holding_before: Holding,
     holding_after: Holding,
@@ -164,8 +195,13 @@ impl World {
     }
     fn call(&mut self, c: Call) {
         let hb = self.host.holdings[&c.holding].holding.clone();
-        let r = self.host.call(&c).unwrap();
+        let r = if c.entry == WITHDRAW {
+            self.host.withdraw(&c).unwrap()
+        } else {
+            self.host.call(&c).unwrap()
+        };
         self.recs.push(Rec {
+            call: c.clone(),
             receipt: r,
             holding_before: hb,
             holding_after: self.host.holdings[&c.holding].holding.clone(),
@@ -205,7 +241,7 @@ impl World {
                 })
                 .collect();
             regs.push(format!(
-                "{{\"id\":\"{}\",\"effect_set\":{},\"core\":{},\"body\":\"{}\",\"history\":[{}]}}",
+                "{{\"id\":\"{}\",\"effect_set\":{},\"core\":{},\"body\":\"{}\",\"history\":[{}],\"created_before\":0}}",
                 hex(&id),
                 r.manifest.effect_set,
                 core(&r.manifest.core),
@@ -237,26 +273,31 @@ impl World {
                 head: k::NO_STEP,
             };
             let mut segs: Vec<String> = Vec::new();
-            let mut cur: Option<(String, Vec<String>)> = None;
+            // (start, steps, calls, Holding address)
+            let mut cur: Option<(String, Vec<String>, Vec<String>, Key)> = None;
             let mut last_after: Option<&Holding> = None;
+            let mut closed = false;
             for r in &mine {
-                if last_after != Some(&r.holding_before) {
+                let owner = self.host.holdings[&r.call.holding].owner_citizen;
+                if last_after != Some(&r.holding_before)
+                    || cur.as_ref().is_some_and(|c| c.3 != r.call.holding)
+                {
                     // The Holding moved outside this chain: a new segment.
-                    if let Some((start, steps)) = cur.take() {
+                    if let Some((start, steps, calls, hk)) = cur.take() {
+                        let o = self.host.holdings[&hk].owner_citizen;
                         segs.push(format!(
-                            "{{\"start\":{start},\"steps\":[{}],\"end\":{{\"instance\":{},\"holding\":{}}}}}",
+                            "{{\"start\":{start},\"holding_key\":\"{}\",\"steps\":[{}],\"calls\":[{}],\"end\":{}}}",
+                            hex(&hk),
                             steps.join(","),
-                            inst_json(&inst),
-                            holding_json(last_after.unwrap())
+                            calls.join(","),
+                            state_json(&inst, closed, last_after.unwrap(), &o)
                         ));
                     }
                     cur = Some((
-                        format!(
-                            "{{\"instance\":{},\"holding\":{}}}",
-                            inst_json(&inst),
-                            holding_json(&r.holding_before)
-                        ),
+                        state_json(&inst, closed, &r.holding_before, &owner),
                         Vec::new(),
+                        Vec::new(),
+                        r.call.holding,
                     ));
                 }
                 let rc = &r.receipt;
@@ -278,6 +319,8 @@ impl World {
                     post_state: after.content_hash(&id),
                 };
                 after.head = step.hash();
+                cur.as_mut().unwrap().2.push(call_json(&r.call, rc));
+                closed = r.inst_after.closed;
                 cur.as_mut().unwrap().1.push(format!(
                     "{{\"prev\":\"{}\",\"entry\":{},\"args\":{},\"now_ts\":{},\"seq\":{},\"holding_delta\":{},\"escrow_delta\":{},\"post_state\":\"{}\"}}",
                     hex(&step.prev),
@@ -295,15 +338,17 @@ impl World {
             // The last segment ends in the host's final state.
             let fin = &self.host.instances[&(mid, citizen)];
             assert_eq!(
-                (fin.seq, &fin.fields, fin.escrow),
-                (inst.seq, &inst.fields, inst.escrow)
+                (fin.seq, &fin.fields, fin.escrow, fin.closed),
+                (inst.seq, &inst.fields, inst.escrow, closed)
             );
-            let (start, steps) = cur.unwrap();
+            let (start, steps, calls, hk) = cur.unwrap();
+            let o = self.host.holdings[&hk].owner_citizen;
             segs.push(format!(
-                "{{\"start\":{start},\"steps\":[{}],\"end\":{{\"instance\":{},\"holding\":{}}}}}",
+                "{{\"start\":{start},\"holding_key\":\"{}\",\"steps\":[{}],\"calls\":[{}],\"end\":{}}}",
+                hex(&hk),
                 steps.join(","),
-                inst_json(&inst),
-                holding_json(last_after.unwrap())
+                calls.join(","),
+                state_json(&inst, closed, last_after.unwrap(), &o)
             ));
             // Grants: none before the world; each update applies before the
             // chain's step that came after it in the log.
@@ -330,10 +375,27 @@ impl World {
                 segs.join(",")
             ));
         }
+        // Each citizen's keys as one record from the world's start (the
+        // host keeps one set per citizen).
+        let citizens: Vec<String> = self
+            .host
+            .citizens
+            .iter()
+            .map(|(c, k)| {
+                format!(
+                    "{{\"owner\":\"{}\",\"keys\":[[{T0},{{\"wallet\":\"{}\",\"session\":\"{}\",\"session_expiry\":{}}}]]}}",
+                    hex(c),
+                    hex(&k.wallet),
+                    hex(&k.session),
+                    k.session_expiry
+                )
+            })
+            .collect();
         format!(
-            "{{\"core\":{},\"registrations\":[{}],\"chains\":[{}]}}",
+            "{{\"core\":{},\"registrations\":[{}],\"citizens\":[{}],\"chains\":[{}]}}",
             core(&self.host.core),
             regs.join(","),
+            citizens.join(","),
             chains.join(",")
         )
     }
@@ -450,6 +512,54 @@ fn emit_vow() -> World {
     w
 }
 
+/// ⑪(b) slice 3b: B pledges with the session key, revokes the grant, and
+/// takes the escrow back through the core's exit.
+fn exit_after_grant_ended() -> World {
+    let mut w = World::new();
+    let t = T0 + 10 * BELL;
+    let m = slice_only(watch_vow(AUTHOR_A));
+    let id = w.publish(&m, t);
+    w.host
+        .set_grant(&B_WALLET, grant(B_CITIZEN, id, 10_000, 30_000))
+        .unwrap();
+    let mut c = call(id, PLEDGE, &[8_000, 6], 0, t);
+    c.signer = B_SESSION;
+    w.call(c);
+    let mut g = w.host.grants[&(B_CITIZEN, id)].clone();
+    g.revoked = true;
+    w.host.set_grant(&B_WALLET, g).unwrap();
+    w.refused(call(id, FULFIL, &[], 1, t + 6 * BELL));
+    w.call(call(id, WITHDRAW, &[], 1, t + 6 * BELL));
+    w
+}
+
+/// ⑪(b) slice 3b: the operator pauses the vow while C's wood is locked; C
+/// leaves through the exit (reason: stopped).
+fn exit_while_paused() -> World {
+    let mut w = World::new();
+    let t = T0 + 10 * BELL;
+    let m = slice_only(watch_vow(AUTHOR_A));
+    let id = w.publish(&m, t);
+    w.host
+        .set_grant(&C_WALLET, grant(C_CITIZEN, id, 10_000, 30_000))
+        .unwrap();
+    let mut c = call(id, PLEDGE, &[5_000, 4], 0, t);
+    c.citizen = C_CITIZEN;
+    c.holding = C_HOLDING;
+    c.signer = C_WALLET;
+    w.call(c.clone());
+    w.host
+        .registry
+        .set_status(&OPERATOR, &id, Status::Paused, t + BELL)
+        .unwrap();
+    c.entry = WITHDRAW;
+    c.args = vec![];
+    c.seq = 1;
+    c.now_ts = t + 2 * BELL;
+    w.call(c);
+    w
+}
+
 fn all() -> String {
     let cases = [
         case("honest-two-users", "PASS", &[], &honest_two_users()),
@@ -460,6 +570,13 @@ fn all() -> String {
             &[],
             &two_manifests_one_holding(),
         ),
+        case(
+            "exit-after-grant-ended",
+            "PASS",
+            &[],
+            &exit_after_grant_ended(),
+        ),
+        case("exit-while-paused", "PASS", &[], &exit_while_paused()),
         case(
             "emit-vow",
             "UNVERIFIABLE",
