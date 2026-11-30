@@ -136,6 +136,35 @@ Exit codes: 0 no FAIL, 1 at least one FAIL (or the run stopped on an unexpected 
 arguments (including any send flag of `dry-run.mjs`).
 
 
+## Which world the tools check (scripts-ops-fix, 2026-12-01)
+
+`preflight.mjs` and `health.mjs` pin no world of their own any more: both read it from a profile, by default
+**`devnet-new-world-profile.json` = the live world 3** (season id 3, Season `5iDH2fZy…`, `.so` 245ce1ab).
+`devnet-playable-profile.json` is season 2's (aborted) and stays only as history; pass it with `--profile` to
+reproduce an old check. What is read from the profile (and overrides this README's older lines where they differ):
+
+| Profile field | `preflight.mjs` | `health.mjs` |
+|---|---|---|
+| `program.expectedSha256`, `expectedProgramHash` (+ `expectedSoLen`, `expectedFixture`) | `so.sha256` / `so.program_hash` (`--expect-*` still win; neither given = FAIL, never a built-in hash) | — |
+| `operator.seasonId` | `--season` / `season =` of the service lines | the `world` line |
+| `operator.seasonAddress` (the Season PDA of `seasonId`) | — | the account `season.phase` reads (`--season ADDRESS` overrides) |
+| `programId` | the service lines' `--program` | the Season account's owner |
+| `services.herald.listen`, `services.relay.port` / `publicPort`, `services.keeperA.api` | `cfg.herald` / `cfg.gateway` / `cfg.keeper` ports, `ep.ports` probe list | the probe ports and the process patterns |
+
+World 3's profile records the live host's ports, herald 41140, gateway 41130 / 41133, keeper A 41150. This follows
+Q-OAU-1's recommendation, "move code to the live set". The season-2 profile keeps the runbook's first set, 41040 / 41030 /
+41033 / 41050. `test/new-world-profile.test.mjs` re-derives every pinned value: the sha256 / program_hash / so_len
+from the committed fixture `.so`, and the season address from the PDA rule.
+
+`health.mjs` options: `--profile FILE` (default: the new-world profile beside `health.mjs`; a missing, non-devnet or
+incomplete profile is exit 2), `--season ADDRESS`, `--create-at UNIX` (the CreateSeason time to quote before the
+chain was read; once read, the chain's `t_create_min` is kept in `--state`). The first output line is
+`world  season id N <address>… of program …, herald :P, gateway :P/:P, keeper A :P (profile <file>)`.
+A copy installed away from `scripts/devnet/` needs the profile beside it or `--profile`.
+
+`health-loop.sh`: with no `UNTIL` it runs until the stop file, because the world is continuous. A past `UNTIL` is
+refused (exit 2) instead of exiting silently. There is no fast window unless both `FAST_FROM` and `FAST_TO` are given.
+
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 
 Read-only monitor for the devnet stack running on the operator's Mac (reports/devnet-deploy-2.md):
