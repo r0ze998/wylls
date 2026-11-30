@@ -179,27 +179,38 @@ test('the demo\'s own modules (its HUD and the sample world it bundles) say "AI"
 const ALLOWED = [
   { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません', why: 'the pre-join explainer (nation picker, before Join)' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ruled by people or by AI, the map will not tell you', why: 'the pre-join explainer, English' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'ほかの五つの国の村を治めているのが人かAIかは、地図を見てもわかりません', why: 'the pre-join explainer: its Japanese key in the EN table' },
 ];
 /** Lines of the shared page the walletless demo never shows, each with the gate that keeps it out of the demo. */
 const NOT_IN_DEMO = [
   { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'AIあり', why: 'c.ai: FS.localPlay.aiNations (a local world launcher\'s operator AI residents, Q-LP16-4)' },
-  { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'この国にはAIの住民がいます', why: 'c.ai: FS.localPlay.aiNations' },
-  { file: 'permutation-server/web/frontier/screens/join.mjs', has: '--ai-near', why: 'FS.localPlay.aiNear (a launcher option)' },
+  { file: 'permutation-server/web/frontier/screens/join.mjs', has: 'この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。', why: 'c.ai: FS.localPlay.aiNations' },
+  { file: 'permutation-server/web/frontier/screens/join.mjs', has: '起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。', why: 'FS.localPlay.aiNear (a launcher option)' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: '"AIあり": "AI present"', why: 'EN of the local-play badge' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'この国にはAIの住民がいます', why: 'EN of the local-play badge note' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: '--ai-near', why: 'EN of the launcher option note' },
-  { file: 'permutation-server/web/frontier/screens/prize.mjs', has: 'AI市民やボット', why: 'the live game\'s prize card (g.hasInvited); the demo has no prize' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'この国にはAIの住民がいます。選ぶと、そのAIは同じ国の仲間になります。', why: 'EN of the local-play badge note' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'This nation has an AI resident. If you choose it, that AI is your nation-mate.', why: 'EN of the local-play badge note' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: '起動オプション --ai-near：あなたの最初の村が建つと、AIの住民が1人、いちばん近いほかの国に入り、近くに村を出します（その1人は、上の「AIあり」の印には入っていません）。', why: 'EN of the launcher option note' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'Launch option --ai-near: once your first village stands, one AI resident joins the nearest other nation and puts its village near yours (that one is not in the \\"AI present\\" marks above).', why: 'EN of the launcher option note' },
+  { file: 'permutation-server/web/frontier/screens/prize.mjs', has: 'AI市民やボットが取った州も、その国の州の数に入ります（勝者はチェーン上の土地の持ち主で決まります）。AI市民とボットは賞金を受け取りません。', why: 'the live game\'s prize card (g.hasInvited); the demo has no prize' },
   { file: 'permutation-server/web/frontier/screens/prize.mjs', has: 'AI市民・ボット（賞金の対象外）', why: 'the prize card\'s line of an invited resident (l.invited)' },
-  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'AI市民', why: 'EN of the prize card lines' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'AI市民やボットが取った州も、その国の州の数に入ります（勝者はチェーン上の土地の持ち主で決まります）。AI市民とボットは賞金を受け取りません。', why: 'EN of the prize card lines' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'Provinces taken by AI citizens and bots count for their nation too (the winner is decided by who holds the land on chain). AI citizens and bots receive no prize.', why: 'EN of the prize card lines' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'AI市民・ボット（賞金の対象外）', why: 'EN of the prize card\'s invited-resident line' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'AI citizen or bot (not prize-eligible)', why: 'EN of the prize card\'s invited-resident line' },
   { file: 'permutation-server/web/frontier/fi18n.mjs', has: '運営が動かす住人（AIやボット）', why: 'OperatorMember: a chain refusal of the prize window, never answered by the demo world' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: '運営が動かす住人（AIやボット）', why: 'EN of OperatorMember' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'Residents the operator runs (AI or bots)', why: 'EN of OperatorMember' },
   { file: 'permutation-server/web/frontier/hud/worldgoals.mjs', has: '運営の AI 住民', why: 'world goals prize notes (a local/devnet goals record\'s notes); the demo has its own goal card' },
   { file: 'permutation-server/web/frontier/hud/worldgoals.mjs', has: '外部の AI 住民', why: 'world goals prize notes' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: '運営の AI 住民', why: 'EN of the world goals note' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'Operator AI residents earn points and titles', why: 'EN of the world goals note' },
   { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: '外部の AI 住民', why: 'EN of the world goals note' },
+  { file: 'permutation-server/web/lang/en-frontier-play.mjs', has: 'Prizes for external AI residents', why: 'EN of the world goals note' },
   { file: 'permutation-server/web/frontier/fagent.mjs', has: '外部の AI や MCP', why: 'the agent token card of a devnet/local resident (not in the demo)' },
   { file: 'permutation-server/web/lang/en-frontier.mjs', has: '外部の AI や MCP', why: 'EN of the agent token card' },
+  { file: 'permutation-server/web/lang/en-frontier.mjs', has: 'an external AI or MCP connected with it stops', why: 'EN of the agent token card' },
   { file: 'permutation-server/web/lang/en-frontier-agent.mjs', has: '外部の AI や MCP', why: 'EN of the agent token card' },
+  { file: 'permutation-server/web/lang/en-frontier-agent.mjs', has: 'Give this token to an outside AI or MCP server', why: 'EN of the agent token card' },
 ];
 
 test('the real page\'s play modules: "AI" only in the pre-join explainer and in lines the demo cannot show', () => {
@@ -211,7 +222,10 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
   ];
   const found = hits(files);
   const known = [...ALLOWED, ...NOT_IN_DEMO];
-  const unknown = found.filter(h => !known.some(k => k.file === h.file && h.text.includes(k.has)));
+  // (test-gaps-20: an entry clears only its own words, not the whole line — a new "AI" put on the same line as an allowed
+  //  one, e.g. inside the OperatorMember string, still fails; verify-pr380's "the allow-list matches by line")
+  const rest = h => known.filter(k => k.file === h.file).sort((a, b) => b.has.length - a.has.length).reduce((t, k) => t.split(k.has).join(' '), h.text);
+  const unknown = found.filter(h => AI_WORD.test(rest(h)));
   assert.deepEqual(unknown, [], 'a new "AI" line in the page: say it by deeds (the nation\'s name, what it did), or list it here with its gate');
   // every listed line still exists (a stale entry would hide nothing, but says something untrue)
   for (const k of known) assert.ok(found.some(h => h.file === k.file && h.text.includes(k.has)), `listed but gone: ${k.file} "${k.has}"`);
@@ -220,4 +234,91 @@ test('the real page\'s play modules: "AI" only in the pre-join explainer and in 
   assert.match(join, /const ai = Array\.isArray\(FS\.localPlay\?\.aiNations\) \? FS\.localPlay\.aiNations : \[\];/);
   assert.match(join, /\$\{FS\.localPlay\?\.aiNear \? html`<p class="nc-note nc-ai-near">/);
   assert.match(join, /<p class="nc-note">\$\{FS\.sample\?\.demo \? \(FS\.sample\.demo\.save\?\.on \? L`国を選ぶだけで始められます。ほかの五つの国の村を治めているのが人かAIかは/);
+});
+
+// ---------------------------------------------------------------------------------------------------- the bundle (test-gaps-20)
+// The two scans above read fixed file sets (demo/src, eight screens/ files, web/frontier/**, five EN tables). What the demo
+// really ships is the import closure of its two bundle entries (build.mjs: demo-world.js from src/boot.mjs, app.bundle.mjs
+// from src/page-app.mjs); a module outside those sets — a new screens/ file the world bundles, web/i18n.mjs, the M1 pages'
+// EN tables — was never read. Every module of the closure is read here; a hit outside the scanned sets is allowed only
+// behind a gate this test checks.
+const imports = src => [...src.matchAll(/(?:import|export)[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"](\.[^'"]+)['"]/gm)].map(m => m[1] ?? m[2] ?? m[3]);
+function closureOf(entries) {
+  const seen = new Set();
+  const go = f => { if (seen.has(f) || f.split(path.sep).includes('node_modules')) return; let src; try { src = readFileSync(f, 'utf8'); } catch { return; } seen.add(f); for (const s of imports(src)) go(path.resolve(path.dirname(f), s)); };
+  for (const e of entries) go(path.join(ROOT, e));
+  return [...seen].map(f => path.relative(ROOT, f)).sort();
+}
+const BUNDLE = closureOf(['permutation-gateway/demo/src/boot.mjs', 'permutation-gateway/demo/src/page-app.mjs']);
+const SCANNED = r => r.startsWith('permutation-gateway/demo/src/') || /^permutation-gateway\/screens\/(liveworld|demogoal|travelers|territory|world|claimsworld|kernel|rules)\.mjs$/.test(r)
+  || (r.startsWith('permutation-server/web/frontier/') && !r.includes('/council/')) || /^permutation-server\/web\/lang\/en-(frontier[\w-]*|core|inspector)\.mjs$/.test(r);
+/** The M1 pages' EN tables the page's lang.mjs loads whole: their Japanese keys are rendered only where their source says them. */
+const M1_TABLES = ['permutation-server/web/lang/en-drawers.mjs', 'permutation-server/web/lang/en-lobby.mjs', 'permutation-server/web/lang/en-pages.mjs', 'permutation-server/web/lang/en-play.mjs'];
+/** What the bundle may take from web/i18n.mjs (the M1 page's tables; its chronicle lines name "operator AI members"). */
+const I18N_NAMES = ['CIV_COLORS', 'CIV_NAMES', 'STANDING_GLYPH', 'UNIT_GLYPH', 'cityName', 'itemGlyph'];
+
+test('the demo bundle\'s whole import closure is read: every module outside the scanned sets is free of "AI", or gated (test-gaps-20)', () => {
+  assert.ok(BUNDLE.length > 300, `${BUNDLE.length} modules`);
+  assert.ok(BUNDLE.includes('permutation-gateway/demo/src/goalhud.mjs') && BUNDLE.includes('permutation-server/web/frontier/app.mjs') && BUNDLE.includes('permutation-gateway/screens/liveworld.mjs'), 'both entries followed');
+  const outside = BUNDLE.filter(r => !SCANNED(r) && r.endsWith('.mjs'));
+  const found = hits(outside.map(r => path.join(ROOT, r)));
+  const gated = new Set([...M1_TABLES, 'permutation-server/web/i18n.mjs']);
+  assert.deepEqual(found.filter(h => !gated.has(h.file)), [], 'a bundled module outside the scanned sets says "AI": say it by deeds, or gate it here');
+  // gate 1, web/i18n.mjs: the bundle imports only these names from it, never `import * as` (its chronicle text stays out)
+  const taken = new Set();
+  for (const r of BUNDLE) {
+    const src = stripComments(readFileSync(path.join(ROOT, r), 'utf8'));
+    for (const m of src.matchAll(/import\s+([^;]*?)\s+from\s+['"](\.[^'"]+)['"]/g)) {
+      if (path.relative(ROOT, path.resolve(path.dirname(path.join(ROOT, r)), m[2])) !== 'permutation-server/web/i18n.mjs') continue;
+      assert.match(m[1], /^\{[^}]*\}$/, `${r}: ${m[1]} — a namespace import of i18n.mjs would carry its chronicle lines`);
+      for (const n of m[1].slice(1, -1).split(',').map(x => x.trim().split(/\s+as\s+/)[0]).filter(Boolean)) taken.add(n);
+    }
+  }
+  assert.deepEqual([...taken].sort(), I18N_NAMES, 'the names the bundle takes from web/i18n.mjs (a new one: check it has no "AI" line)');
+  const i18n = stripComments(readFileSync(path.join(ROOT, 'permutation-server/web/i18n.mjs'), 'utf8'));
+  for (const n of I18N_NAMES) {
+    const at = i18n.search(new RegExp(`export (?:const|function) ${n}\\b`));
+    assert.ok(at >= 0, n);
+    const body = i18n.slice(at, i18n.indexOf('\nexport ', at + 1) < 0 ? undefined : i18n.indexOf('\nexport ', at + 1));
+    assert.doesNotMatch(body, AI_WORD_ANY_CASE, `i18n.mjs ${n}`);
+  }
+  // gate 2, the M1 pages' EN tables: each "AI" entry's Japanese key (its longest piece between {n} holes) is said by no
+  // other module of the bundle, so the page never asks for it
+  const sources = BUNDLE.filter(r => !r.startsWith('permutation-server/web/lang/')).map(r => readFileSync(path.join(ROOT, r), 'utf8'));
+  let entries = 0;
+  for (const f of M1_TABLES) {
+    if (!BUNDLE.includes(f)) continue;
+    const lines = stripComments(readFileSync(path.join(ROOT, f), 'utf8')).split('\n');
+    for (const h of found.filter(x => x.file === f)) {
+      // every key on the hit line (two entries can share a line), or the entry's key on an earlier line
+      const KEY = /(['"])((?:\\.|(?!\1).)*)\1\s*:/g;
+      let keys = [...lines[h.line - 1].matchAll(KEY)].map(m => m[2]);
+      for (let i = h.line - 2; i >= 0 && !keys.length; i--) { const m = /^\s*(['"])((?:\\.|(?!\1).)*)\1\s*:/.exec(lines[i]); if (m) keys = [m[2]]; }
+      assert.ok(keys.length, `${f}:${h.line} an entry with a key`);
+      for (const key of keys) {
+        const piece = key.split(/\{\d+\}/).sort((a, b) => b.length - a.length)[0];
+        assert.ok(piece.length >= 4, `${f}:${h.line} key piece "${piece}"`);
+        const users = sources.filter(s => s.includes(piece));
+        assert.equal(users.length, 0, `${f}:${h.line} its key 「${piece}」 is said by a bundled module: the demo could show "${h.text.slice(0, 80)}"`);
+      }
+      entries++;
+    }
+  }
+  assert.ok(entries >= 10, `${entries} gated EN entries`);
+});
+
+test('the bundle scan sees what it should (test-gaps-20 self-test): an outside module, a same-line addition', () => {
+  // a module outside the old sets with an "AI" word is found (as a new screens/ file or web/ helper would be)
+  const tmp = path.join(ROOT, 'permutation-server/web/util.mjs');
+  const src = readFileSync(tmp, 'utf8');
+  assert.ok(BUNDLE.includes('permutation-server/web/util.mjs'), 'util.mjs is bundled and outside the old sets');
+  assert.equal(SCANNED('permutation-server/web/util.mjs'), false);
+  const fake = hits([tmp]).length;
+  assert.equal(fake, 0);
+  assert.ok(AI_WORD.test(stripComments(`${src}\nconst x = 'the AI wave';`)), 'the same text with an "AI" string would be a hit');
+  // an allowed entry clears only its own words
+  const k = { file: 'f', has: '運営が動かす住人（AIやボット）' };
+  const restOf = text => [k].reduce((t, e) => t.split(e.has).join(' '), text);
+  assert.doesNotMatch(restOf("x: '運営が動かす住人（AIやボット）は対象外です'"), AI_WORD);
+  assert.match(restOf("x: '運営が動かす住人（AIやボット）は対象外です。AI の波'"), AI_WORD);
 });

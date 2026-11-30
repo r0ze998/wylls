@@ -7,7 +7,6 @@ import { localCandidates, localRule, LOCAL_ORDERS, settled, storesAt, missingOf 
 import { makePlan, makePlanSteps, checkStep, PLAN_LIMITS } from '../resident/local/plan.mjs';
 import { freshState } from '../resident/local/journal.mjs';
 import { localStep } from '../resident/local/runner.mjs';
-import { parseArgs } from '../resident/local/client.mjs';
 import { take, affordCheck, ruleCommitProvider, COMMIT_LIMITS } from '../resident/local/commit.mjs';
 import { buildPrompt, parseAnswer, modelProvider, dryComplete, SYSTEM, ANSWER_SCHEMA } from '../resident/local/model.mjs';
 import { winPathsDigest } from '../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
@@ -28,7 +27,6 @@ const obsOf = (raw, extra = {}) => ({ bell: 10, nowSecs: NOW, genesisTs: NOW - 6
 const mem = (o = {}) => ({ ...freshState({ wallet: 'W', goal: 'village-first', nation: 3 }), ...o });
 const memStore = st => ({ state: st, saves: [], save() { this.saves.push(JSON.parse(JSON.stringify(this.state))); } });
 const fakeSig = n => `SIG${n}`.padEnd(88, '1');
-const LAUNCH = ['--launcher', 'http://localhost:41700', '--key', '/tmp/k', '--dir', '/tmp/d'];
 const NO_ABLATION = { ...PLAN_LIMITS, affordWithinBells: null };
 
 /**
@@ -205,19 +203,9 @@ test('P3 a model provider through the runner: its answer passes the fail-closed 
   assert.ok(d.usage.estimated && d.usage.inputTokens > 50);
 });
 
-test('P4 parseAnswer and the client flags: claude only with --allow-paid-model; dry-model needs nothing; --model/--effort only with a model provider', () => {
+test('P4 parseAnswer (the client\'s flags: local-item22-client.test.mjs)', () => {
   assert.deepEqual(parseAnswer('```json\n{"choice":"build:1","why":"w","commit":[{"order":"Build","item":1,"dueTurn":20}],"drop":[]}\n```'), { choice: 'build:1', why: 'w', commit: [{ order: 'Build', dueTurn: 20, target: { item: 1 } }], drop: [] });
   assert.equal(parseAnswer('{"why":"no choice"}').choice, 'wait');
-  assert.throws(() => parseArgs([...LAUNCH, '--provider', 'claude']), /needs --allow-paid-model/);
-  assert.throws(() => parseArgs([...LAUNCH, '--allow-paid-model']), /goes with --provider claude/);
-  assert.throws(() => parseArgs([...LAUNCH, '--model', 'claude-opus-5-5']), /go with --provider dry-model \| claude/);
-  assert.throws(() => parseArgs([...LAUNCH, '--provider', 'dry-model', '--effort', 'huge']), /--effort/);
-  const dry = parseArgs([...LAUNCH, '--provider', 'dry-model']);
-  assert.deepEqual([dry.provider, dry.model, dry.effort, dry.maxCalls, dry.allowPaidModel], ['dry-model', 'claude-opus-5-5', 'low', 150, undefined]);
-  const paid = parseArgs([...LAUNCH, '--goals', '--provider', 'claude', '--allow-paid-model', '--max-calls', '120']);
-  assert.deepEqual([paid.allowPaidModel, paid.maxCalls], [true, 120]);
-  const off = parseArgs(LAUNCH);
-  assert.ok(!('model' in off) && !('allowPaidModel' in off) && !('provider' in off), 'flag-off parse has no new keys');
 });
 
 test('P5 the win-paths block from a judge answer (main\'s: territory only) → the prompt shows territory live and science "not in this world"', () => {
