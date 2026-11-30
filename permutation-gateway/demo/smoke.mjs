@@ -322,7 +322,8 @@ async function noWalletPrompt(step) {
 // one place over 3 s; real immediate clicks (taps on a phone) at its middle open and close its card; every pointer event of
 // those clicks is the button's (none reaches the map); the nation picker is still there afterwards.
 async function relationsButton(step, picker) {
-  const up = await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false);
+  // (it shows once the in-page world is made: 17 s after the load on a slow CI runner)
+  const up = await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => true, () => false);
   check(up, `${step}: the Relations button is placed on the map`);
   if (!up) return;
   const where = () => page.evaluate(() => { const b = document.getElementById('demo-rel-btn'), r = b.getBoundingClientRect(); return b.classList.contains('placed') ? { k: `${Math.round(r.left)},${Math.round(r.top)}`, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } : { k: 'unplaced' }; });
