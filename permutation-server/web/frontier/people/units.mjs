@@ -12,9 +12,6 @@ import { tileHex, DIRECTIONS } from '../fgeo.mjs';
 import { paintMini } from './minis.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 import { characterTokens, paintCharacter, HOST_SPOT } from './onboard.mjs';
-import { paintRelationBadge } from '../map/relation.mjs';
-/** Whether a pill carries a relation mark (㉔-3): an ally's or a foe's host; your own has its gold rim. */
-const RELATION_MARKED = rel => rel === 'ally' || rel === 'hostile';
 
 export const UNIT_KINDS = Object.freeze(['spearman', 'archer', 'horseman', 'pikeman', 'crossbowman', 'knight', 'scout', 'settler']);
 const INK = '#1b1712', STEEL = '#aeb4b9', STEEL_D = '#6c7378', WOOD = '#7a5634', LEATHER = '#6b4a2e', HORSE = '#7b5636', HORSE_D = '#4e3522', SKIN = '#e2b58e';
@@ -195,20 +192,19 @@ export const troopsText = n => (n === null || n === undefined || n <= 0 ? '?' : 
  * "×n", a gold rim for the viewer's own, the status mark at its left. Returns its box.
  */
 /** A pill's text and size (screen sized by `k`). */
-export function pillSize(ctx, k, { troops, n = 1, status = null, text = null, rel = null }) {
+export function pillSize(ctx, k, { troops, n = 1, status = null, text = null }) {
   const label = text ?? `${troopsText(troops)}${n > 1 ? ` \u00d7${n}` : ''}`;
   ctx.save(); ctx.font = `700 ${12 * k}px system-ui, -apple-system, sans-serif`;
-  const w = ctx.measureText(label).width + 14 * k + (status ? 12 * k : 0) + (RELATION_MARKED(rel) ? 17 * k : 0);
+  const w = ctx.measureText(label).width + 14 * k + (status ? 12 * k : 0);
   ctx.restore();
   return { label, w, h: 18 * k };
 }
 
-export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, status = null, text = null, t = 0, dashed = false, rel = null }) {
+export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, status = null, text = null, t = 0, dashed = false }) {
   const label = text ?? `${troopsText(troops)}${n > 1 ? ` ×${n}` : ''}`;
   ctx.save();
   ctx.font = `700 ${12 * k}px system-ui, -apple-system, sans-serif`;
-  const mark = RELATION_MARKED(rel);
-  const tw = ctx.measureText(label).width, h = 18 * k, w = tw + 14 * k + (status ? 12 * k : 0) + (mark ? 17 * k : 0);
+  const tw = ctx.measureText(label).width, h = 18 * k, w = tw + 14 * k + (status ? 12 * k : 0);
   const x0 = x - w / 2, y0 = y - h;
   ctx.fillStyle = 'rgba(16,14,10,.55)'; ctx.beginPath(); ctx.roundRect?.(x0 - 1 * k, y0 + 1.5 * k, w + 2 * k, h, 9 * k); ctx.fill();
   ctx.fillStyle = FACTION_DARK[faction] ?? '#3a3a34'; ctx.beginPath(); ctx.roundRect?.(x0, y0, w, h, 9 * k); ctx.fill();
@@ -218,8 +214,6 @@ export function unitPill(ctx, x, y, k, { faction, troops, n = 1, own = false, st
   ctx.fillStyle = '#fffaf0'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText(label, x0 + 7 * k + (status ? 12 * k : 0), y0 + h / 2 + 0.5 * k);
   if (status) statusMark(ctx, x0 + 2 * k, y0 + h / 2, 9 * k, status, t);
-  // (㉔-3: an ally's or a foe's host carries its relation's mark at the pill's right end: map/relation.mjs)
-  if (mark) paintRelationBadge(ctx, rel, x0 + w - 10 * k, y0 + h / 2, 16 * k, { k });
   ctx.restore();
   return { x: x0, y: y0, w, h };
 }
