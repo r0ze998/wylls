@@ -544,7 +544,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     }
     card.classList.remove('dg-short', 'dg-forced', 'dg-tight');
     clearFeed();
-    const room = Math.floor(panel.getBoundingClientRect().top - card.getBoundingClientRect().top - 6);
+    // (verify-pr371: while the card is away — dg-off, no box — its top read 0, so the room looked big, the card came back,
+    //  measured its real top and went away again, at every fit: the card and the nations sheet's win line it hands to
+    //  (pickLine) flickered ~8 times a second on 375x667 before Join. Its own place is its CSS top, box or not.)
+    const room = Math.floor(panel.getBoundingClientRect().top - cardTop() - 6);
     card.classList.toggle('dg-off', room < 34);
     const mh = `${Math.max(34, room)}px`;
     if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
@@ -553,6 +556,11 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (demo-phone-layout2, loop-play36 nit-7: before Join on a 375x667 phone the nations sheet reaches up to the top bar, so
   //  the goal card had no room and was away — the win rule was nowhere on screen. While the card is away before Join, its
   //  sentence stands in the sheet, under the "Playable demo" tag; it goes when the card shows or a nation is joined)
+  /** The card's top (screen px): its box's, or while it has none (dg-off) its CSS top (verify-pr371). */
+  function cardTop() {
+    if (card.getClientRects?.().length ?? true) return card.getBoundingClientRect().top;
+    return parseFloat(getComputedStyle(card).top) || 150;
+  }
   function pickLine() {
     const g = last, head = doc.querySelector('#panel .nations-head');
     const want = !!g && !!head && narrow() && (g.posted === null || g.posted === undefined) && card.classList.contains('dg-off');

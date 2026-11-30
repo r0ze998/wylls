@@ -97,6 +97,15 @@ test('nit-7: before Join, when the sheet leaves the goal card no room, its sente
   assert.match(s, /#panel \.dg-pickline\{/);
 });
 
+test('verify-pr371: with the drawer open the room is measured from the card\'s own place, box or not (no flicker)', () => {
+  // (the card away — dg-off, no box — read top 0, so it came back, measured 150 and went away again at every fit: the
+  //  sheet's win line came and went ~8 times a second on 375x667 before Join; live: 77 inserts in 10 s → 1)
+  const s = src('../demo/src/goalhud.mjs');
+  assert.match(s, /const room = Math\.floor\(panel\.getBoundingClientRect\(\)\.top - cardTop\(\) - 6\);/);
+  assert.doesNotMatch(s, /panel\.getBoundingClientRect\(\)\.top - card\.getBoundingClientRect\(\)\.top/);
+  assert.match(s, /function cardTop\(\) \{\n    if \(card\.getClientRects\?\.\(\)\.length \?\? true\) return card\.getBoundingClientRect\(\)\.top;\n    return parseFloat\(getComputedStyle\(card\)\.top\) \|\| 150;/);
+});
+
 test('nit-8: a traveler stands above a village\'s name plate; the wait panel is a piece the captions keep out of', async () => {
   const { overPlate } = await import('../demo/src/travelhud.mjs');
   assert.equal(overPlate(300, 40), 254);
