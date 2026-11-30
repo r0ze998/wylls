@@ -88,6 +88,7 @@ import * as G from './demogoal.mjs';
 import * as S from './demoscience.mjs';
 import * as E from './demoeconomy.mjs';
 import * as X from './demoexplore.mjs';
+import * as D from './demodiplo.mjs';
 import { SIGHT } from '../../permutation-server/web/frontier/map/survey.mjs';
 import * as WP from './demowin.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
@@ -196,7 +197,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false, economy = false, exploration = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false, economy = false, exploration = false, diplomacy = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -973,6 +974,158 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       }
     }
   }
+  // ------------------------------------------------------------------ (item ㉑ diplomacy, demodiplo.mjs: the world council)
+  // (a fifth win path — off unless `diplomacy` (the demo turns it on); needs the goal. The AI nations post requests,
+  //  aid caravans fill them, mediators end real wars; a council every few turns elects; chosen twice in a row wins)
+  const DIP = GOAL && diplomacy ? Object.assign(D.createDiplomacy(typeof diplomacy === 'object' ? { ...D.DEMO_DIPLOMACY, ...diplomacy } : D.DEMO_DIPLOMACY),
+    { roads: new Map(), budget: new Map(), aided: new Map(), holders: null }) : null;
+  /** The AI villages, one a nation (not the player's nation's): who posts requests, who receives aid. */
+  const diploVillages = () => all().filter(H => H.npc && H.faction !== GOAL.player).sort((a, c) => a.faction - c.faction);
+  const diploVillageOf = n => (n === GOAL.player ? ME : diploVillages().find(H => H.faction === n)) ?? null;
+  const diploStores = (H, t) => { R.settleHolding(H, Math.floor(t)); return D.MATERIALS.map(m => Math.max(0, Math.floor(H.stores[m.res].value / MILLI))); };
+  /** The council starts with the round; the AI nations that aid get their budget (the stock they have now). */
+  function diploStart(b, t) {
+    DIP.start = b;
+    for (const H of diploVillages()) DIP.budget.set(H.faction, diploStores(H, t).map(k => Math.floor(k / 2)));
+    DIP.holders = castlesNow().map(c => c.holder);
+    DIP.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  /** An aid road: the shortest passable path from one village to another's (cached; null when unreachable). */
+  function diploRoad(from, to) {
+    if (!from || !to) return null;
+    const id = `${from.p},${from.q},${from.site}>${to.p},${to.q},${to.site}`;
+    if (DIP.roads.has(id)) return DIP.roads.get(id);
+    DIP.open ??= TV.passableSet((p, q, t) => { const pv = provinces.get(key(p, q)); return !!pv && passable(pv, t); });
+    const a = tileHex(from.p, from.q, from.tile), z = tileHex(to.p, to.q, to.tile), open = new Set(DIP.open);
+    open.add(`${a.q},${a.r}`); open.add(`${z.q},${z.r}`);
+    const path = E.pathOn(open, a, z);
+    DIP.roads.set(id, path);
+    return path;
+  }
+  /** The clash's losses, nation to nation (after a resolve): on each tile, a nation's loss goes to the other nations engaged there, by their strength. */
+  function diploClash(b, residents, arrivals, fighters) {
+    const of = (f, arrival) => fighters.find(x => x.arrival === arrival && same(x.id, f.id));
+    const list = [...residents.map(f => [f, of(f, false)]), ...arrivals.map(f => [f, of(f, true)])].filter(([f, fr]) => fr && fr.engaged && f.faction < D.NATIONS)
+      .map(([f, fr]) => ({ tile: f.tile, nation: f.faction, before: f.troops / MILLI, lost: Math.max(0, (f.troops - (fr.fate.kind === 'Destroyed' ? 0 : fr.troops)) / MILLI) }));
+    for (const tile of new Set(list.map(x => x.tile))) {
+      const here = list.filter(x => x.tile === tile), by = new Map();
+      for (const x of here) { const y = by.get(x.nation) ?? { before: 0, lost: 0 }; y.before += x.before; y.lost += x.lost; by.set(x.nation, y); }
+      for (const [v, y] of by) {
+        const foes = [...by].filter(([n]) => n !== v), all = foes.reduce((a, [, z]) => a + z.before, 0);
+        if (!y.lost || !all) continue;
+        for (const [n, z] of foes) D.recordLoss(DIP, b, n, v, (y.lost * z.before) / all);
+      }
+    }
+  }
+  /** The AI's choice of a request to aid: the open request of another nation that likes the sender least (it courts the
+   *  votes it lacks), then the oldest. The castle leader CONTESTS: only the requests of nations that would vote for the player now. */
+  function diploPick(n, b) {
+    const contest = n === G.leaderOf(GOAL.player) && !WP.favours(n, 'diplomacy');
+    return DIP.requests.filter(r => r.state === 'open' && r.nation !== n && r.nation !== GOAL.player && D.lackOf(DIP, r) > 0 && (!contest || D.aiVoteOf(DIP, r.nation, b) === GOAL.player))
+      .sort((a, c) => D.opinionOf(DIP, a.nation, n, b) - D.opinionOf(DIP, c.nation, n, b) || a.id - c.id)[0] ?? null;
+  }
+  /** An AI nation's aid caravan from its budget (the budget grows `aiShareBps` of its production a turn). */
+  function diploAiAid(H, b, t) {
+    const r = diploPick(H.faction, b);
+    if (!r) return;
+    const stores = diploStores(H, t), budget = DIP.budget.get(H.faction) ?? D.MATERIALS.map(() => 0);
+    const r2 = D.sendAid(DIP, { from: H.faction, request: r.id, path: diploRoad(H, diploVillageOf(r.nation)), stores: stores.map((k, i) => Math.min(k, Math.floor(budget[i]))), bell: b });
+    if (r2.ok) { H.stores[D.MATERIALS[r2.mat].res].value -= r2.units * MILLI; budget[r2.mat] -= r2.units; }
+  }
+  /** The npc step: requests are posted; the nation that favours diplomacy aids every `aiAidEvery` turns, the castle leader every `rivalAidEvery`. */
+  function diploStep(b, t) {
+    if (!DIP || DIP.start === null || GOAL.result) return;
+    D.postRequests(DIP, b, diploVillages().map(H => H.faction));
+    const leader = G.leaderOf(GOAL.player);
+    for (const H of diploVillages()) {
+      const budget = DIP.budget.get(H.faction) ?? D.MATERIALS.map(() => 0);
+      D.MATERIALS.forEach((m, i) => { budget[i] += (Math.max(0, H.stores[m.res].rate) * 600 * DIP.rules.aiShareBps) / (3_600 * MILLI * 10_000); });
+      DIP.budget.set(H.faction, budget);
+      const every = WP.favours(H.faction, 'diplomacy') ? DIP.rules.aiAidEvery : H.faction === leader ? DIP.rules.rivalAidEvery : null;
+      if (every === null || (b - DIP.start) % every !== every - 1 || (every === DIP.rules.aiAidEvery && b - DIP.start < DIP.rules.aiFromBells)) continue;
+      diploAiAid(H, b, t);
+    }
+  }
+  /** Whether an AI nation takes a mediation of its war with `foe` (design §4 D): unless it favours territory and is winning that war. */
+  function diploAccepts(n, foe, b) {
+    if (n === GOAL.player || !WP.favours(n, 'territory')) return true;
+    const w = D.warsOf(DIP, b).find(x => (x.a === n && x.b === foe) || (x.b === n && x.a === foe));
+    return !w || (w.a === n ? w.lostA : w.lostB) >= (w.a === n ? w.lostB : w.lostA);
+  }
+  /** Every nation's vote if the council met now (the AI's from its opinions; the player's from its pledge). */
+  function diploVotes(b) {
+    const out = {};
+    for (let n = 0; n < D.NATIONS; n++) out[n] = n === GOAL.player ? (DIP.pledges.get(n)?.vote ?? null) : D.aiVoteOf(DIP, n, b);
+    return out;
+  }
+  /** What the AI nations spend at a session: the one that favours diplomacy buys votes for itself once it has one; the castle leader counters whoever is nearest to being elected. */
+  function diploSpend(b, votes) {
+    const spend = {}, R0 = DIP.rules, can = n => Math.min(R0.maxSpend, Math.floor(DIP.favour[n] / R0.favourPerVote));
+    const p = DIP.pledges.get(GOAL.player);
+    if (p && (p.buy || Object.keys(p.counter).length)) spend[GOAL.player] = { buy: p.buy, counter: { ...p.counter } };
+    const { base } = D.tally(DIP, votes);
+    for (const H of diploVillages()) {
+      const n = H.faction;
+      if (WP.favours(n, 'diplomacy') && base[n] >= 1 && can(n)) spend[n] = { buy: can(n), counter: {} };
+    }
+    const leader = G.leaderOf(GOAL.player);
+    if (leader !== GOAL.player && can(leader) && !spend[leader]) {
+      // (the threat: the nation chosen last time, else the one with the most votes now, if it is near the need)
+      const streak = DIP.streak && DIP.streak.nation !== leader ? DIP.streak.nation : null;
+      const top = base.map((k, n) => ({ k, n })).filter(x => x.n !== leader && x.k >= R0.needVotes - 1).sort((a, c) => c.k - a.k || a.n - c.n)[0]?.n ?? null;
+      const threat = streak ?? top;
+      if (threat !== null) spend[leader] = { buy: 0, counter: { [threat]: can(leader) } };
+    }
+    return spend;
+  }
+  /** After the bell's resolve: castles taken (opinion), aid delivered (into the recipient's village), truces settled, the council's session. */
+  function diploJudge(b, t) {
+    const now = castlesNow().map(c => c.holder);
+    (DIP.holders ?? now).forEach((h, i) => { const x = now[i]; if (x !== h && D.NATIONS > x && D.NATIONS > h) D.recordCastle(DIP, b, x, h); });
+    DIP.holders = now;
+    for (const { caravan: c } of D.deliver(DIP, b)) {
+      const H = diploVillageOf(c.to);
+      if (!H) continue;
+      R.settleHolding(H, Math.floor(t));
+      const s = H.stores[D.MATERIALS[c.mat].res];
+      s.value = Math.min(Math.max(s.value, s.cap), s.value + c.units * MILLI);
+    }
+    D.settleTruces(DIP, b);
+    if (D.isSession(DIP, b) && !DIP.reach) { const votes = diploVotes(b); D.session(DIP, b, votes, diploSpend(b, votes)); }
+  }
+  /** The player's aid (POST /gw/f/sample/aid `{request}`): the village's load of the requested material to the requesting nation's village. */
+  function diploAid(body, t) {
+    if (!ME) return { ok: false, code: 'NoVillage' };
+    if (ME.state !== 2) return { ok: false, code: 'NotFinal' };
+    const b = bellOf(t), r = DIP.requests.find(x => x.id === body?.request);
+    R.touchHolding(ME, Math.floor(t));
+    const stores = D.MATERIALS.map(m => Math.max(0, Math.floor(ME.stores[m.res].value / MILLI)));
+    const x = D.sendAid(DIP, { from: ME.faction, request: body?.request, path: r ? diploRoad(ME, diploVillageOf(r.nation)) : null, stores, bell: b });
+    if (!x.ok) return { ...x, turn: b };
+    ME.stores[D.MATERIALS[x.mat].res].value -= x.units * MILLI;
+    return { ok: true, caravan: x.caravan.id, to: x.caravan.to, mat: x.mat, units: x.units, arrive: x.caravan.arrive, turn: b };
+  }
+  /** The player's mediation (POST /gw/f/sample/mediate `{a, b}`). */
+  function diploMediate(body, t) {
+    if (!ME) return { ok: false, code: 'NoVillage' };
+    const b = bellOf(t), a = body?.a, c = body?.b;
+    const r = D.mediate(DIP, { by: ME.faction, a, b: c, bell: b, accepts: n => diploAccepts(n, n === a ? c : a, b) });
+    return r.ok ? { ok: true, a: r.truce.a, b: r.truce.b, end: r.truce.end, turn: b } : { ...r, turn: b };
+  }
+  /** The player's council pledge (POST /gw/f/sample/council `{vote?, buy?, counter?}`): kept for the next session. */
+  function diploPledge(body, t) {
+    if (!ME) return { ok: false, code: 'NoVillage' };
+    const b = bellOf(t), r = D.pledge(DIP, ME.faction, { vote: body?.vote, buy: body?.buy, counter: body?.counter });
+    return r.ok ? { ...r, next: D.nextSession(DIP, b), turn: b } : { ...r, turn: b };
+  }
+  /** The card's diplomacy record: the pure record, the AI nations' leanings now, the player's aid roads (turns a request). */
+  function diploRecord(b) {
+    const rec = D.recordOf(DIP, GOAL.player, b, { votes: DIP.start === null ? {} : diploVotes(b) });
+    rec.village = ME ? D.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(now())) / MILLI))) : null;
+    if (ME) for (const r of rec.requests) { const p = diploRoad(ME, diploVillageOf(r.nation)); r.turns = p ? D.walkTurns(DIP.rules, p.length) : null; }
+    for (const c of rec.caravans) { const l = locate(c.at.q, c.at.r); c.at = { p: l.p, q: l.q, tile: l.idx }; }
+    return rec;
+  }
   /** The castles as the judge reads them now: `[{nation, p, q, tile, holder, since}]`. */
   const castlesNow = () => GOAL.castles.map(c => { const fs = territoryFor(provinces.get(key(c.p, c.q))); return { ...c, holder: fs.owners[c.tile], since: fs.since[c.tile] ?? 0 }; });
   const goalProgress = b => G.progressOf({ castles: castlesNow(), bell: b, postedBell: GOAL.posted ?? b, rules: GOAL.rules });
@@ -997,6 +1150,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       exploreJudge(b);
       if (EXP.reach) found.push({ path: 'exploration', ...EXP.reach });
     }
+    if (DIP && DIP.start !== null) {
+      diploJudge(b, t);
+      if (DIP.reach) found.push({ path: 'diplomacy', ...DIP.reach });
+    }
     const r = WP.resultOf(WP.firstWin(found), GOAL.player);
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
   }
@@ -1015,8 +1172,11 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       const home = tileHex(H.p, H.q, H.tile), dist = c => { const h = tileHex(c.p, c.q, c.tile); return hexDistance(h.q, h.r, home.q, home.r); };
       const strength = c => provinces.get(key(c.p, c.q)).entries.filter(e => e.state === ES.ROSTER && e.tile === c.tile && e.faction === H.faction).reduce((x, e) => x + e.troops, 0);
       const target = G.waveTarget({ castles, progress, n: H.faction, player: GOAL.player, leader, dist, strength, wave: k, rules: GOAL.rules });
-      const dests = target.castles.map(c => ({ p: c.p, q: c.q, tile: c.tile }));
+      // (item ㉑ diplomacy: a truce a mediator made holds — a wave passes over the castles the truce partner holds)
+      const truce = c => !!DIP && c.holder !== null && c.holder !== 255 && D.truceOn(DIP, H.faction, c.holder, b);
+      const dests = target.castles.filter(c => !truce(c)).map(c => ({ p: c.p, q: c.q, tile: c.tile }));
       if (target.kind === 'raid') { const x = raidTile(home); if (x) dests.push(x); }
+      if (!dests.length && target.castles.some(truce)) { GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, ok: false, code: 'Truce' }); continue; }
       if (!dests.length) { GOAL.log.push({ bell: b, kind: 'wave', nation: H.faction, wave: k, target: target.kind, ok: false, code: 'NoTarget' }); continue; }
       const pv = provinces.get(key(H.p, H.q)), roster = pv.entries.filter(e => e.state === ES.ROSTER || e.state === ES.MUSTER_PENDING);
       // a wave host left at home (no destination reached) is the next wave's: it is brought up to the wave's troops and
@@ -1061,7 +1221,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player,
       castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
       wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
-      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
+      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI) || (p.key === 'economy' && ECO) || (p.key === 'exploration' && EXP) || (p.key === 'diplomacy' && DIP)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
+      ...(DIP ? { diplomacy: diploRecord(b) } : {}),
       ...(EXP ? { exploration: { ...X.recordOf(EXP, GOAL.player, b), legs: exploreLegs() } } : {}),
       ...(ECO ? { economy: { ...E.recordOf(ECO, GOAL.player, b), reach: ECO.reach, village: ME ? E.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(t)) / MILLI))) : null, roads: econRoads() } } : {}),
       ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
@@ -1368,6 +1529,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const garrisons = built.args.garrisons.map(g => ({ ...g, site: g.faction === R.NEUTRAL && same(g.id, campId(pv.camp.gen)) ? R.CAMP_SITE : hostParts(g.id).site }));
     const camp = { ...pv.camp };
     const ap = R.applyOutcome(pv, { bell: b, residents: built.args.residents, arrivals, garrisons, arrPos, camp }, outcome, { withdrawalRestarts: !!proto });
+    if (DIP && DIP.start !== null) diploClash(b, built.args.residents, built.args.arrivals, outcome.fighters);
     R.settleBell(pv, b);
     const battleTiles = [...built.args.residents, ...built.args.arrivals].filter(f => outcome.fighters.some(x => same(x.id, f.id) && x.engaged)).map(f => f.tile);
     resolveField(fieldState, pv, b, { battleTiles,
@@ -1590,7 +1752,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const H of all()) if (H.explore && H.explore.bell <= b) settleExplore(H, t);
       goalJudge(b, t);
     }],
-    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); econStep(b, t); exploreStep(b, t); }],
+    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); econStep(b, t); exploreStep(b, t); diploStep(b, t); }],
     // (`landUpkeep`: once a turn, after the turn's resolve, as a keeper settles the land's upkeep)
     ...(landUpkeep ? [['land', b => bs(b) + LIVE.NPC_AT + 10, (b, t) => { settleLand(b, t); npcClaims(b, t); }]] : []),
   ];
@@ -1645,7 +1807,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ME = village({ p: d.p, q: d.q, site: d.site, faction: JOINED.faction, tier: 0, k, state: 2, ticketBell: b, finalTs: t, hostSeq: 0 });
       ME.flags = 2; ME.citizen.flags |= 32; ME.gen = pv.siteMirror[d.site].gen;
       JOINED.flags = ME.citizen.flags; land = true;
-      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); if (ECO) econStart(b, t); if (EXP) exploreStart(b, t); }
+      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); if (ECO) econStart(b, t); if (EXP) exploreStart(b, t); if (DIP) diploStart(b, t); }
       emit(17, b, { p: ME.p, q: ME.q, site: ME.site, citizen_tag: VIEWER_TAG, gen: ME.gen, final_ts: t });
       return done();
     }
@@ -1825,6 +1987,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
       if (TRAVEL && method === 'POST' && path === '/gw/f/sample/trade') { const r = travelTrade(body, now()); orders.push({ name: 'TravelerTrade', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (ECO && method === 'POST' && path === '/gw/f/sample/caravan') { const r = econSend(body, now()); orders.push({ name: 'CaravanSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (DIP && method === 'POST' && path === '/gw/f/sample/aid') { const r = diploAid(body, now()); orders.push({ name: 'AidSend', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (DIP && method === 'POST' && path === '/gw/f/sample/mediate') { const r = diploMediate(body, now()); orders.push({ name: 'Mediate', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (DIP && method === 'POST' && path === '/gw/f/sample/council') { const r = diploPledge(body, now()); orders.push({ name: 'CouncilPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (SCI && method === 'POST' && path === '/gw/f/sample/research') { const r = sciencePledge(body, now()); orders.push({ name: 'ResearchPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (landClaim && method === 'POST' && path === '/gw/f/sample/territory') { const r = claimTile(body, now()); orders.push({ name: 'TerritoryClaim', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (method === 'GET' && path.startsWith('/gw/f/tx/')) {
@@ -1884,6 +2049,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     economyLog: ECO ? () => ECO.log : null,
     /** The exploration path (`exploration`): its log of the posting, expeditions, contests, plants and losses; null when it is off. */
     explorationLog: EXP ? () => EXP.log : null,
+    /** The diplomacy path (`diplomacy`): its log of requests, aid, truces and council sessions; null when it is off. */
+    diplomacyLog: DIP ? () => DIP.log : null,
     /**
      * For tests and headless playtests only (never reached by the page): the viewer joins `faction` and places its
      * first village on the first free site of its ring-2 provinces, by the same startOrder the relay runs after the

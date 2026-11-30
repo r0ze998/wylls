@@ -220,6 +220,48 @@ header adds "Marker N/65", and its lowest part is "Exploration: found the unexpl
 - **Saves.** The marker changed the demo's world: a save from before it starts a new world, with the one-line note
   in the nation picker (#279).
 
+## 2d. The fifth way to win: the world council (diplomacy, item ㉑, draft)
+
+A fifth path stands beside the other four: **be chosen by the other nations**. The card's rule line now reads "…the
+unexplored marker, or the world council", its header adds "Council N/2", and its lowest part is "Diplomacy: be chosen
+by the world council". (Owner decision 2026-11-30 17:17, Q-DIP-1..8 as recommended; design
+`reports/item21-diplomacy-design.md` option B with A and D. Prior art: Civ VI's World Congress and Diplomatic Favour,
+Civ V's United Nations vote, Twilight Imperium's agenda phase.)
+
+- **Rule.** The world council first meets **50 turns** after you place your first village, then every **25 turns**.
+  Every nation casts ONE vote for **another** nation (never itself) or abstains. A nation named by **at least 3 of the
+  other five nations**, with the most votes of all, alone, is chosen (an equal top chooses nobody). Chosen at **2
+  councils in a row**, it wins. **Only one nation can win**; the nations that voted for it win nothing.
+- **Favour.** Earned only by deeds that cost you something and help another nation:
+  - **Aid**: the other nations post requests ("Cinder needs 100 wood"). The card's "Send 100 wood (6 turns)" sends an
+    aid caravan from your village (the goods really leave it) to theirs; when it arrives you get favour (6 units = 1,
+    at most 15 from one nation between two councils; aid they sent you back is taken off first).
+  - **Peace**: two nations that both lost troops (or a flag castle) to each other in the last 40 turns are "at war".
+    "Make peace: Aster – Cinder" makes a truce of 20 turns (their waves leave each other alone); if it holds, +25
+    favour and both like you more. One truce at a time; a nation that favours castles and is winning may refuse.
+  - At a council, **20 favour** buys one more vote for you or one vote against a rival, at most 2 a council
+    ("+1 vote for you", "1 vote against Ember", "Spend nothing"). Spent favour is gone.
+- **How the other nations vote.** Each votes for the nation it likes most, if it likes it enough: aid received
+  (10 units = +1) and peace made for it, minus troops lost to that nation (25 = −1) and flag castles taken (−12), over
+  the last 60 turns. The card lists what each nation thinks of you and whom it would vote for if the council met now.
+  **Nations you attack will not vote for you**: the castles and the council pull against each other.
+- **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`; its "territory" did nothing of its own):
+  75 turns after the start it sends aid every 5 turns and buys votes for itself. Your castle rival (two nations along
+  from yours) **contests**: every 6 turns it sends aid to the nations that would vote for you, and at each council it
+  spends its favour on votes against whoever is nearest to being chosen. Warnings: a rival chosen by the council;
+  your own nation chosen is a success notice.
+- **Timing (headless playtests, `demo/goal-playtest.mjs`, strategy `diplomacy`).** Every castle, human-paced, idle,
+  great-work and marker game we compared (36) ends with the same winner at the same turn as without the council.
+  With science, the great works and the marker off and Aster's aid from the start, Aster wins by diplomacy in 75–100
+  turns. A player who builds, trains at home, sends aid to every request it can and makes every peace it can wins by
+  diplomacy in **75 turns** (Cinder **100**: its rival Ember was chosen first) — Ember's player is the exception:
+  Aster's castles win at 73. The castle player still wins by castles (54–76), the explorer at 74, the great work at 85.
+- **The result screen** names the path: "Victory · Win path: Diplomacy · The world council chose your nation, again
+  and again…" / "Defeat · Win path: Diplomacy · The world council chose Aster again and again…".
+- **In this demo the council only counts toward the win.** It changes nothing else.
+- **Saves.** The council changed the demo's world: a save from before it starts a new world, with the one-line note
+  in the nation picker (#279).
+
 ## 3. The guide
 
 The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the

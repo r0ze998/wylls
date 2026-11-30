@@ -85,7 +85,7 @@ test('the world: sites in the castle provinces, fixed public roads, Cinder and F
   const { live } = await joined(0);
   const g = live.goal(), e = g.economy;
   assert.deepEqual(g.paths, ['territory', 'science', 'economy']);
-  assert.deepEqual(WP.WIN_PATHS.filter(p => p.live).map(p => p.key), ['territory', 'science', 'economy', 'exploration']);
+  assert.deepEqual(WP.WIN_PATHS.filter(p => p.live).map(p => p.key), ['territory', 'science', 'economy', 'exploration', 'diplomacy']);
   assert.deepEqual(WP.NATION_PATHS.map((x, n) => (x.path === 'economy' ? n : null)).filter(n => n !== null), [2, 5]);
   assert.equal(e.start, g.posted);
   assert.equal(e.sites.length, 6);

@@ -58,7 +58,7 @@ test('the rule: markers out of every sight, one long march away, then the design
 });
 
 test('the registry: exploration is live, Dunmar favours it; a same-turn exploration and castle win tie (Q-SCI-1 as built)', () => {
-  assert.deepEqual(WP.WIN_PATHS.filter(p => p.live).map(p => p.key), ['territory', 'science', 'economy', 'exploration']);
+  assert.deepEqual(WP.WIN_PATHS.filter(p => p.live).map(p => p.key), ['territory', 'science', 'economy', 'exploration', 'diplomacy']);
   assert.deepEqual(WP.NATION_PATHS.map((x, n) => (x.path === 'exploration' ? n : null)).filter(n => n !== null), [3]);
   const w = WP.firstWin([{ path: 'exploration', bell: 80, nations: [4] }, { path: 'territory', bell: 80, nations: [0] }, { path: 'science', bell: 81, nations: [1] }]);
   assert.deepEqual(w, { bell: 80, nations: [0, 4], paths: [{ path: 'territory', nations: [0] }, { path: 'exploration', nations: [4] }] });
@@ -172,5 +172,5 @@ test('world 3 (as #375\'s research gate): exploration lives only in the walletle
   for (const d of ['permutation-server/web', 'permutation-gateway/src', 'permutation-prize/src']) walk(d);
   assert.deepEqual(hits, [], 'the real page, the gateway routes and judges and the prize program never name it');
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demoexplore/, 'the card reads the record only (no import)');
-  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
+  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false(?:, diplomacy = false)? \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
 });
