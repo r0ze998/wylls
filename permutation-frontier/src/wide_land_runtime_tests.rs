@@ -13248,6 +13248,32 @@ mod research_tests {
         }
     }
 
+    /// item ㉑, the world-3 gate: a world whose Season authority never sent
+    /// WideStartResearch (devnet world 3) has no research record, so every
+    /// research op refuses `NotImplemented` before it reads or writes a
+    /// village, and a village's mask stays 0: no tech effect (food rate,
+    /// build time, training ore, march time) can reach it.
+    #[test]
+    fn research_without_a_start_refuses_every_op_and_leaves_villages_untouched() {
+        let _g = begin();
+        let mut r = R::new();
+        r.w.at(2, 10);
+        let a = r.a.clone_member();
+        let (food, science) = (r.rate(&a, 0), r.store(&a, 6));
+        assert_eq!(
+            r.pledge(&a, tech::AGRICULTURE, 1),
+            Err(E::NotImplemented as u32)
+        );
+        assert_eq!(
+            r.settle(a.faction, tech::AGRICULTURE),
+            Err(E::NotImplemented as u32)
+        );
+        assert_eq!(r.apply(&a), Err(E::NotImplemented as u32));
+        let m = r.mask(&a);
+        assert_eq!((m.to_le(), m.effective(a.faction)), ([0, 0], 0));
+        assert_eq!((r.rate(&a, 0), r.store(&a, 6)), (food, science));
+    }
+
     #[test]
     fn research_starts_once_by_the_authority_and_refuses_before_its_bell() {
         let _g = begin();
