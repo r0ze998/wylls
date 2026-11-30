@@ -135,3 +135,36 @@ test('the demo page starts the Relations card (page-app.mjs) and the card never 
   assert.match(app, /startRelationsHud\(\)/);
   assert.doesNotMatch(rel, /localStorage|sessionStorage|fetch\(|\.sign\(|section\?\.set/);
 });
+
+// (verify-pr381) the mark is really PAINTED on the plate and the pill, not only given room: a recording canvas counts the
+// badge's disc (an arc of the badge's dark fill) — a plate or pill that drops the paintRelationBadge call goes red here
+import { paintPlate } from '../../permutation-server/web/frontier/map/plates.mjs';
+import { unitPill } from '../../permutation-server/web/frontier/people/units.mjs';
+import { BADGE } from '../../permutation-server/web/frontier/map/relation.mjs';
+function recorder() {
+  const calls = [];
+  const state = { font: '', fillStyle: '', strokeStyle: '', globalAlpha: 1, lineWidth: 1 };
+  const g = new Proxy(state, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return s => ({ width: String(s).length * 8 });
+      return (...a) => { calls.push({ fn: k, fill: t.fillStyle, a }); return undefined; };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  return { g, discs: () => calls.filter((c, i) => c.fn === 'fill' && c.fill === BADGE.fill && calls.slice(Math.max(0, i - 3), i).some(p => p.fn === 'arc')).length };
+}
+test('the relation mark is painted on a plate and a pill for an ally or a foe, and not for your own (verify-pr381)', () => {
+  setLang('en');
+  const v = { p: 1, pq: 0, site: 2, tier: 1, garrison: 90, hosts: 0 };
+  for (const rel of ['hostile', 'ally', null]) {
+    const r = recorder(), m = plateModel({ ...v, rel });
+    paintPlate(r.g, 200, 200, m, plateSize(r.g, m, 1), { k: 1, faction: 2 });
+    assert.equal(r.discs(), rel ? 1 : 0, `plate ${rel}: badge disc painted`);
+  }
+  for (const rel of ['hostile', 'ally', 'own', null]) {
+    const r = recorder();
+    unitPill(r.g, 200, 200, 1, { faction: 2, troops: 250, rel });
+    assert.equal(r.discs(), rel === 'hostile' || rel === 'ally' ? 1 : 0, `pill ${rel}: badge disc painted`);
+  }
+});
