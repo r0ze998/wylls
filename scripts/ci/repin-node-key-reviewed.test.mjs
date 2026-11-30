@@ -390,3 +390,118 @@ test('a failing final --check is propagated (exit 5), not hidden behind exit 0',
     assert.match(res.stderr, /--check exited 5:[\s\S]*reviewed but its closure names no key API and follows every import \(remove it\): pkg\/test\/p\.test\.mjs/);
   } finally { r.rm(); }
 });
+
+// ---- verify-repin2 (2026-12-01) R1–R4: a test body (or closure file) the PR changed never inherits main's review ----
+const LIB_MAIN = { 'pkg/src/lib.mjs': `import './keys.mjs';\nexport const add = (a, b) => a + b; // main\n` };
+const MINTS = "import { mint } from '../src/keys.mjs';\nmint();\n"; // calls the key file already in a's closure: no new key-API name
+/** main re-pins a and b after a lib change, then the PR branch merges main; returns the tool's result. */
+function mainRepinsThenMerge(r) {
+  r.write(LIB_MAIN); r.reviewed(r.entry(t('a'), '[main re-pin] base review of a'), r.entry(t('b'), '[main re-pin] base review of b'));
+  r.relist(); r.commit('main: lib change, a and b re-pinned');
+  r.git('checkout', '-q', 'pr');
+  r.gitTry('merge', '--no-ff', '-q', '-m', 'merge main', 'main');
+  return r.node('repin-node-key-reviewed.mjs');
+}
+const NR = (rel, re) => new RegExp(`NEEDS REVIEW \\(not re-pinned\\) \\(1\\):\\n  ${rel.replace(/[.]/g, '\\.')}  \\(${re}`);
+
+test('R3: the PR rewrites a reviewed test and removes its line; main re-pinned it → NEEDS REVIEW, main\'s line not put back (exit 2)', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => { r.write({ [t('a')]: MINTS }); r.reviewed(r.entry(t('b'), 'base review of b')); });
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 2, res.stdout + res.stderr);
+    assert.match(res.stdout, NR(t('a'), 'the PR removed its review line while main changed it'));
+    assert.equal(entryOf(r.read(RV), t('a')), undefined, "main's review of the old body is not resurrected");
+    assert.ok(lines(r.read(LIST)).includes(t('a')), 'a stays a conservative exclusion (key-tests job)');
+    assert.ok(entryOf(r.read(RV), t('b')).includes(`closure=${r.digest(t('b'))}`), 'b (PR untouched) is still re-pinned normally');
+  } finally { r.rm(); }
+});
+
+test('R3 (test deleted): the PR deletes the test and its line, main re-pinned it → simply dropped (exit 0)', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => { r.write({ [t('a')]: null }); r.reviewed(r.entry(t('b'), 'base review of b')); });
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    assert.match(res.stdout, /dropped \(test file gone\) \(1\):\n  pkg\/test\/a\.test\.mjs/);
+  } finally { r.rm(); }
+});
+
+test('R4: the PR rewrites a reviewed test but leaves its (now stale) base line; main re-pinned it → NEEDS REVIEW (exit 2)', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => r.write({ [t('a')]: MINTS }), false); // reviewed.txt and list untouched: the PR's own CI is red
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 2, res.stdout + res.stderr);
+    assert.match(res.stdout, NR(t('a'), 'closure on the merged tree: the PR changed pkg/test/a\\.test\\.mjs, which its own version of this test reads, but has no valid entry for it'));
+    assert.ok(!entryOf(r.read(RV), t('a')).includes(`closure=${r.digest(t('a'))}`), 'a is not pinned to the rewritten body');
+    assert.notEqual(r.node('scan-node-key-tests.mjs', ['--check']).status, 0, 'the merged tree fails --check until a person reviews a');
+  } finally { r.rm(); }
+});
+
+test('R4 sibling: the PR edits a src file its own version of a reads without re-pinning a → NEEDS REVIEW; a PR change only main\'s new import reaches → re-pinned, listed', () => {
+  const UTIL0 = 'export const u = 1;\n', UTIL_PR = "import { mint } from './keys.mjs';\nexport const u = mint();\n";
+  const A_UTIL = `import '../src/util.mjs';\n${body('a')}`;
+  for (const [name, aImportsUtilInBase] of [
+    ['the PR edits util.mjs (already in a\'s closure) and does not re-pin a (its own CI red)', true],
+    // foreign to both reviews (as A1 the other way round; on real merges: main's new test reading src the PR changed)
+    ['main makes a import util.mjs, which only the PR changed (the PR\'s valid review of a never read util.mjs)', false],
+  ]) {
+    const r = repo();
+    try {
+      r.write({ 'pkg/src/util.mjs': UTIL0, [t('a')]: aImportsUtilInBase ? A_UTIL : body('a'), [t('b')]: body('b') });
+      r.reviewed(r.entry(t('a'), 'base review of a'), r.entry(t('b'), 'base review of b'));
+      r.relist(); r.commit('base');
+      r.git('checkout', '-q', '-b', 'pr');
+      r.write({ 'pkg/src/util.mjs': UTIL_PR }); r.commit('pr: util.mjs mints (a not re-pinned)');
+      r.git('checkout', '-q', 'main');
+      r.write({ ...LIB_MAIN, [t('a')]: A_UTIL });
+      r.reviewed(r.entry(t('a'), '[main re-pin] base review of a'), r.entry(t('b'), '[main re-pin] base review of b'));
+      r.relist(); r.commit('main: lib change (and a imports util.mjs), a and b re-pinned');
+      r.git('checkout', '-q', 'pr');
+      r.gitTry('merge', '--no-ff', '-q', '-m', 'merge main', 'main');
+      const res = r.node('repin-node-key-reviewed.mjs');
+      if (aImportsUtilInBase) {
+        assert.equal(res.status, 2, `${name}: ${res.stdout}${res.stderr}`);
+        assert.match(res.stdout, NR(t('a'), 'closure on the merged tree: the PR changed pkg/src/util\\.mjs, which its own version of this test reads, but has no valid entry for it'), name);
+      } else {
+        assert.equal(res.status, 0, `${name}: ${res.stdout}${res.stderr}`);
+        assert.match(res.stdout, /re-pinned[^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(closure files changed since its review: pkg\/src\/util\.mjs\)/, name);
+      }
+    } finally { r.rm(); }
+  }
+});
+
+test('R1/R2: the PR deletes and re-adds a reviewed test (fake line / no line); main re-pinned it → refused / NEEDS REVIEW', () => {
+  for (const fake of [true, false]) {
+    const r = repo();
+    try {
+      baseWithPr(r, () => {
+        r.write({ [t('a')]: null }); r.reviewed(r.entry(t('b'), 'base review of b')); r.relist(); r.commit('pr: delete a');
+        r.write({ [t('a')]: MINTS });
+        r.reviewed(...(fake ? [`${t('a')}  closure=${'0'.repeat(64)}  # re-added`] : []), r.entry(t('b'), 'base review of b'));
+        if (!fake) r.relist();
+      }, false);
+      const res = mainRepinsThenMerge(r);
+      assert.equal(res.status, 2, res.stdout + res.stderr);
+      if (fake) assert.match(res.stdout, /REFUSED[^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(closure= does not match the PR's own tree/);
+      else assert.match(res.stdout, NR(t('a'), 'the PR removed its review line while main changed it'));
+      assert.equal(entryOf(r.read(RV), t('a')), undefined, "no review of the re-added body, neither main's nor the fake one");
+    } finally { r.rm(); }
+  }
+});
+
+test('normal case kept mechanical: the PR re-pinned its own edit of a, main changed lib and re-pinned a → re-pinned (exit 0)', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => {
+      r.write({ [t('a')]: `${body('a')}// PR edit\n` });
+      r.reviewed(r.entry(t('a'), 'a reviewed again by the PR (no key path)'), r.entry(t('b'), 'base review of b'));
+    });
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    assert.ok(entryOf(r.read(RV), t('a')).includes(`closure=${r.digest(t('a'))}`));
+  } finally { r.rm(); }
+});
