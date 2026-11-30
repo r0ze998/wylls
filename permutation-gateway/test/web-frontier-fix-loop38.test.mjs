@@ -80,7 +80,7 @@ test('nit-4: every flag castle that changes hands is a chronicle line, in its tu
   const rows = chronicleRows(recs, () => false, 60, FS, [], null);
   assert.deepEqual(rows.map(r => [r.bell, r.keep ?? null, r.mine]), [[150, 'castle', false], [119, null, false], [118, 'castle', true], [71, 'castle', true], [70, null, false]]);
   assert.equal(rows[3].text, "Fjordal took Ember's castle");
-  assert.deepEqual(rows[3].at, { p: 4, q: 1 });
+  assert.deepEqual(rows[3].at, { p: 4, q: 1, tile: 7 }, '㉔-4: a castle line goes to the castle itself');
   setLang('ja');
   assert.equal(chronicleRows(recs, () => false, 60, FS, [], null)[3].text, e1[0].words.ja);
   // no demo castles (every other page): the rows are what they were
