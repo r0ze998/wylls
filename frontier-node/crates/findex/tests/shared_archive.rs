@@ -732,3 +732,103 @@ async fn d3_fifo_segment_is_a_read_error_not_a_hang() {
     );
     assert_eq!(gets(&n) - before, 60, "{st}");
 }
+
+/// verify-pr368b: `name` in a fresh herald archive replaced by `make`; the
+/// keeper's read must end (no hang), store what RPC alone stores, ask the
+/// node for all 60, and report a read error containing `want`.
+async fn bad_archive_file(tag: &str, name: &str, make: fn(&std::path::Path), want: &str) {
+    let (n, url) = node(60).await;
+    let (refd, _) = reference(&url, tag).await;
+    let h = tmp(&format!("{tag}-herald"));
+    herald(&url, &h, None, None).await;
+    let p = h.join(name);
+    std::fs::remove_file(&p).unwrap();
+    make(&p);
+    let before = gets(&n);
+    let k = tmp(&format!("{tag}-keeper"));
+    let (u, kk) = (url.clone(), k.clone());
+    let j = std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async move {
+            let p = keeper_read(&u, &kk, CHUNK, Some((h, 16)), nothing).await;
+            shared_of(&p).stats()
+        })
+    });
+    let t0 = std::time::Instant::now();
+    while !j.is_finished() {
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(30),
+            "{tag}: the read hangs on {name}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let st = j.join().unwrap();
+    same_store(&refd, &k);
+    assert!(
+        st["readError"].as_str().is_some_and(|e| e.contains(want)),
+        "{tag}: {st}"
+    );
+    assert_eq!(gets(&n) - before, 60, "{tag}: {st}");
+}
+
+fn mkfifo(p: &std::path::Path) {
+    assert!(std::process::Command::new("mkfifo")
+        .arg(p)
+        .status()
+        .unwrap()
+        .success());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d4_manifest_fifo_is_a_read_error_not_a_hang() {
+    bad_archive_file("d4", "manifest.json", mkfifo, "not a regular file").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d5_segment_symlink_to_a_fifo() {
+    bad_archive_file(
+        "d5",
+        "seg-000001.log",
+        |p| {
+            let f = p.with_file_name("elsewhere.fifo");
+            mkfifo(&f);
+            std::os::unix::fs::symlink(&f, p).unwrap();
+        },
+        "not a regular file",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d6_segment_symlink_to_a_char_device() {
+    bad_archive_file(
+        "d6",
+        "seg-000001.log",
+        |p| std::os::unix::fs::symlink("/dev/zero", p).unwrap(),
+        "not a regular file",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d7_segment_is_a_directory() {
+    bad_archive_file(
+        "d7",
+        "seg-000001.log",
+        |p| std::fs::create_dir(p).unwrap(),
+        "not a regular file",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d8_segment_is_a_unix_socket() {
+    // the listener is leaked so the socket stays bound for the read
+    bad_archive_file(
+        "d8",
+        "seg-000001.log",
+        |p| std::mem::forget(std::os::unix::net::UnixListener::bind(p).unwrap()),
+        "seg-000001.log",
+    )
+    .await;
+}

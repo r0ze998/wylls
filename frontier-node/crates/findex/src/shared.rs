@@ -147,7 +147,10 @@ impl ArchiveView {
 
     fn refresh_inner(&mut self) -> Result<usize, String> {
         let mp = self.dir.join("manifest.json");
-        let raw = match std::fs::read(&mp) {
+        let raw = match open_regular(&mp).and_then(|mut f| {
+            let mut b = vec![];
+            f.read_to_end(&mut b).map(|_| b)
+        }) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 self.reset();
@@ -287,15 +290,27 @@ impl ArchiveView {
     }
 }
 
-/// Opens a segment only if it is a regular file (after symlinks): a FIFO
-/// or a device under a `seg-*.log` name would block `open` or `read`
-/// forever, stalling the keeper's tick (verify-pr368 O9).
+/// Opens an archive file (a segment or the manifest) only if it is a
+/// regular file (after symlinks): a FIFO or a device under an archive name
+/// would block `open` or `read` forever, stalling the keeper's tick
+/// (verify-pr368 O9). The open itself never waits (`O_NONBLOCK`: a FIFO
+/// opens at once, a socket refuses) and the check is on the opened handle
+/// (`fstat`), so a file swapped for a FIFO between a check and the open
+/// cannot hang it (verify-pr368b). `O_NONBLOCK` does nothing to reads of a
+/// regular file.
 fn open_regular(path: &Path) -> std::io::Result<File> {
-    let m = std::fs::metadata(path)?;
-    if !m.is_file() {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NONBLOCK);
+    }
+    let f = o.open(path)?;
+    if !f.metadata()?.is_file() {
         return Err(std::io::Error::other("not a regular file"));
     }
-    File::open(path)
+    Ok(f)
 }
 
 fn read_frame(r: &mut impl Read) -> Result<Vec<u8>, String> {
