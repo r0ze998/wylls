@@ -414,10 +414,15 @@ jobs:
       # verify-pr375: + map_growth_runtime_tests::wide_land::research_tests (world goal 2 research through the real
       # dispatch, incl. the world-3 gate: no research record -> every research op refused, village masks stay 0). No
       # filter named them before, so they compiled here but never ran.
-      - name: Program host tests (player territory, research)
+      # test-gaps-21: the WHOLE wide lib suite (408 tests, ~3 s single-threaded), less the one muster/return test that
+      # fails on main (above). The filters ran 24 of them: #375's research effects through the program — Masonry/Bronze in
+      # the wide village's build time and training ore (wide_economy_research_masonry_and_bronze…), Roads in the host's
+      # route (roads_in_the_hosts_village_shorten…) — and ~380 other wide tests (economy, expedition, conquest, defence,
+      # garrison) never ran in PR CI; breaking either research effect was green.
+      - name: Program host tests (player territory, research, the whole wide lib suite)
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
-          cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::territory_tests proc::wide::territory:: map_growth_runtime_tests::wide_land::research_tests --test-threads=1
+          cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- --skip map_growth_runtime_tests::wide_land::wide_land_host_musters_resolves_dissolves_and_returns_through_the_envelope --test-threads=1
           cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
@@ -1170,6 +1175,11 @@ jobs:
           # since once, a second reload or another nation's/game's/newer/missing section nothing (the built page, every script
           # removed; nothing signed, nothing stored)
           node test-gaps-20-end.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+          # test-gaps-21 (item ㉑ #375/#382/#386): the result screen names the path that won, EN/JA × phone/desktop, over three
+          # real games played in Node (science; Cinder's great work tied with Ember's castles; exploration after a contested
+          # claim): data-path, "Win path: …" / 「勝った道：…」, the path's own sentence, the any-path rule and a section per
+          # path on the card, Keep looking. The built page with every script removed + goalhud.mjs only; nothing signed.
+          node test-gaps-21-paths.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
