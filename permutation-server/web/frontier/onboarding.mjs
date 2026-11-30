@@ -59,12 +59,17 @@ export function holdsRivalCastle(FS, castles = demoCastles(FS)) {
  * 「近くの行き先」: every castle the viewer's nation does not hold (a rival's, nobody's, and the viewer's own nation's
  * while a rival holds it — it counts for that rival, Q-LP33-1), as `{kind: 'castle', p, q, tile, nation, holder}` in the
  * record's order. [] outside the demo's goal world or before a nation is chosen. Pure.
+ * (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP37-5 c: the castles the viewer's nation holds too, `reinforce: true` —
+ * a march there adds to its defenders; loop-play37 D-2: on a phone the goal card's "March here" was the only way to
+ * reinforce a held castle, and notices lay over it)
  */
 export function castleDestinations(FS, castles = demoCastles(FS)) {
   const me = FS?.citizen?.faction;
   if (!castles || !Number.isInteger(me)) return [];
-  return castles.filter(c => c.holder !== me).map(c => ({ kind: 'castle', p: c.p, q: c.q, tile: c.tile, nation: c.nation, holder: c.holder ?? null }));
+  return castles.map(c => ({ kind: 'castle', p: c.p, q: c.q, tile: c.tile, nation: c.nation, holder: c.holder ?? null, ...(c.holder === me ? { reinforce: true } : {}) }));
 }
+/** The castles to take before the ones to reinforce, each part in its own order (Q-LP37-5 c). Pure. */
+export const reinforceLast = list => [...list.filter(d => !d.reinforce), ...list.filter(d => d.reinforce)];
 /**
  * Whether the castles stand ABOVE the camps in that list: from the guide's castle step on (the step itself, the guide done
  * or put away). Before it — the first march, the camp — they come after the camps (Q-LP32-1 (a): a camp first).
