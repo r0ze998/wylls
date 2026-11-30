@@ -1070,6 +1070,11 @@ The full read goes in chunks of `feed_pull_max` (default 500), each stored befor
 restart during it resumes from the last stored chunk instead of from 0, and the beacon, payer care and outcome polls run
 between chunks (game writes wait for the end). `rpc_feed_gap_ms` (default 1,050 on an `https://` rpc) keeps
 `getTransaction` / `getSignaturesForAddress` within devnet's ≈ 10 calls per method per 10 s (≈ 0.95 tx/s, no 429).
+With the herald on the same host, both draw on that one per-IP budget. `feed_shared_archive` (OFF unless set; for
+example `feed_shared_archive = "<herald data>/findex/archive"`) makes the keeper take listed transactions from the
+herald's archive first (checked per record against the keeper's own listing and signatures, and by sampling against
+the node: `feed_shared_check_every`, default 16) and call `getTransaction` only for what the archive lacks
+(keeper-herald-share). Turning it on or off is a keeper.toml change plus a restart, and an older binary refuses the key.
 
 `wide-tickets`, `expeditions`, `wide-resolve` and `wide_rings` need the keeper built with `--features playable-lane`
 (`config.rs` `check_wide`); `expeditions` needs `beacon`, `gather` and `resolve`; `wide-resolve` needs `beacon`;
