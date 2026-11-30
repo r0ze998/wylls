@@ -573,13 +573,6 @@ export default {
 
   // ---- the minimap and the lenses (hud/minimap.mjs)
   '国の色': 'Nations',
-  // ㉔-3 関係 (map/relation.mjs): the relation marks' words and key
-  '味方': 'Ally',
-  '敵対': 'Hostile',
-  'あなたの村と軍勢。金の二重線で囲みます。': 'Your villages and hosts. Ruled twice in gold.',
-  'あなたの国の村と軍勢、または協定のある国。つながった輪の印です。戦いません。': 'Your nation\u2019s villages and hosts, or a nation with a pact. Two linked rings. You do not fight.',
-  '協定のない国。交差した剣の印です。出会えば戦います。': 'A nation with no pact. Crossed swords. You fight when you meet.',
-  'どの国にも属さないもの（蛮族の野営地、旅人、まだ誰のものでもない土地）。棒の入った輪の印です。': 'Nobody\u2019s: bandit camps, travelers, land no one holds yet. A ring with a bar.',
   '世界の小さな地図：押すとその場所へ移動します': 'Minimap of the world: press to move the map there',
 
   // ---- map search (hud/search.mjs)
@@ -603,7 +596,7 @@ export default {
   '守り手の反撃で攻め手が {0} を失った': 'The defenders struck back: the attackers lost {0}',
   '与えた損害は、そのマスで相手側が失った兵の合計です（誰が誰を討ったかは記録にありません）。': '“Dealt” is the total the other sides lost on that tile (the record does not say who struck whom).',
   '戦いの演出': 'Clash scenes',
-  '動きの演出': 'Motion effects', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', 'オン': 'On',
+  '動きの演出': 'Motion effects', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'オン': 'On',
   'ふつう': 'Normal',
   '早送り': 'Fast',
   '自動では見せない': 'Only on request',
