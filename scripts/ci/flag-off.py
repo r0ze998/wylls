@@ -360,6 +360,15 @@ def workflow_findings(root, files):
                 bad.append(f'{rel}: job {name} turns the ⑥ chain link on')
         if any(s in yaml.safe_dump(wf.get('env') or {}) for s in JS_SWITCHES):
             bad.append(f'{rel}: env turns the ⑥ chain link on')
+        # test-gaps-18: the workflow's own keys (env, defaults, …) reach every job — `RUSTFLAGS: --cfg feature="…"` turns
+        # a flag-off cfg on in every crate of every job, shipped ones included — so none may name a flag-off feature
+        # (only a FEATURE_JOBS job may, in its own steps)
+        top = yaml.safe_dump({k: v for k, v in wf.items() if k != 'jobs'}, allow_unicode=True)
+        for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE, VERIFY_FEATURE, *PREVIEW_NAMES):
+            if feat in top:
+                bad.append(f'{rel}: the workflow\'s own keys (env, defaults, …) name {feat}: they reach every job')
+        if '--all-features' in top:
+            bad.append(f'{rel}: the workflow\'s own keys: --all-features')
         if not rel.endswith('/ci.yml'):
             continue
         jobs = wf.get('jobs') or {}
