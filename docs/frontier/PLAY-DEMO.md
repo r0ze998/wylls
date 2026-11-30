@@ -67,7 +67,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   turns unless you take one back"), when a castle you already held is attacked and held ("Your flag castle is under attack: Borealis's castle
   (turn N): it held, 305 left" — the defenders left when the page has read the castle after that turn, else only "it
   held"; two at once: "Your flag castles are under attack: … (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
-  (turn N) …"; your own nation's castle: "… It now counts for Cinder"). The turn in a loss (and in a capture) is the
+  (turn N) …"; your own nation's castle: "… It now counts for Cinder"). When your own nation's castle passes from one
+  rival to another, that is told too: "Aster took Ember's castle, your nation's castle, from Dunmar (turn N). It now
+  counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
+  flash) says its race stops: "Dunmar lost Aster's castle: its race to win stops (2/3)." (Q-LP39-3 a). The turn in a loss (and in a capture) is the
   turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
   later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
@@ -83,7 +86,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     "Continue sideways anyway" closes it until you reload.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
-    order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a).
+    order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
+    screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
+    you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
   - A host's card → **March** keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
