@@ -77,6 +77,7 @@ import { localCoopBoardOptions } from './hud/coopboard-local.mjs';
 import { installNationChat, sideDrawerKey, objectTokens, drawerOpened } from './hud/nationchat.mjs';
 import * as coopTitles from './hud/coopoutcomes.mjs';
 import * as worldGoals from './hud/worldgoals.mjs';
+import { researchQuery } from './hud/research.mjs';
 import { settled } from './hud/rulebook.mjs';
 import * as dialcard from './hud/dialcard.mjs';
 import { paintVillagePics } from './map/village.mjs';
@@ -192,6 +193,7 @@ import { uiKey, uiStorage, loadUi, saveUi, UI_PREFIX } from './fui.mjs';
 import * as hud from './hud/hud.mjs';
 import { landUpkeepMilli } from './landfood.mjs';
 import { horizonHudLine } from './landhorizon.mjs';
+import { withRoads, holdingTechs } from './flocalplay-research.mjs';
 import * as inspect from './hud/inspect.mjs';
 import * as feed from './hud/feed.mjs';
 import * as notify from './hud/notify.mjs';
@@ -1521,7 +1523,9 @@ function routeTo(A, to) {
   if (!r.ok) return { ok: false, code: r.code };
   // Time keeps moving even within one turn. Only the path is cached; the
   // arrival is recalculated from the current clock, rate and lead window.
-  const early = FS.clock ? earliestBell(k, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: (FS.chain?.now?.() ?? 0) + departMargin(FS.chain?.rate), secs: r.route.secs }) : null;
+  // (roads, Q-RI-1 (a): the acting village's techs shorten the walk as the composer's draft does)
+  const secs = withRoads(r.route, holdingTechs(hud.activeHolding(FS), FS.citizen?.faction)).secs;
+  const early = FS.clock ? earliestBell(k, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: (FS.chain?.now?.() ?? 0) + departMargin(FS.chain?.rate), secs }) : null;
   return { ok: true, hexes: marchCard.routeHexes({ route: r.route, origin: A.origin, host: { tile: A.origin.tile } }), arriveBell: FS.season ? arrivalWindow(FS.season, FS.nowBell ?? 0, early).min : null };
 }
 
@@ -4898,6 +4902,9 @@ export const SENDS = Object.freeze(new Set(['wide-claim', 'territory-tile', 'har
   //  toast says to look again, and the dispatcher's net below gives them no retry)
   'home-scout-train', 'home-scout-muster', 'rights-execute', 'rights-release', 'rights-revoke', 'rights-close', 'rights-deliver',
   'cap-reclaim', 'cap-revoke', 'cap-settle', 'cap-cancel', 'cap-claim', 'cap-loss', 'lot-deliver', 'lot-reconcile', 'lot-close', 'cq-outpost', 'prize-faucet',
+  // (world goal ②, research — verify-pr232: without these the refusal toast named the PREVIOUS send ("Build has not
+  //  started") and its 「もう一度」 re-ran that one: a second building instead of the research order)
+  'research-pledge', 'research-apply',
   // (orders of the prototype rule "banners": to the sample world only)
   'proto-raise', 'proto-dress', 'proto-tend', 'proto-take', 'proto-pull', 'proto-strike']));
 /** Send the refused action once more, as it was (`FS.lastAct`: its name and data, or a form's name and values). */
@@ -5713,7 +5720,7 @@ export async function boot() {
         //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
         const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);
         if (goalsDevnet && !goalsBase) { try { worldGoals.installWorldGoals({ base: worldGoals.DEVNET_GOALS_BASE, every: worldGoals.DEVNET_GOALS_EVERY_MS, changed: b => { invalidate('panel'); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
-        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
+        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, query: () => researchQuery(FS), changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
         if (!started.play) {
           started.play = true;
           startPlay({ herald, cfg }).catch(e => console.error('frontier play:', e)).then(() => { FS.playReady = true; FS.viewerMissed = !!FS.wallet && !FS.land; invalidate('panel', 'tabs', 'rail', 'chips'); }).finally(() => { viewerKnown = true; map?.invalidate(); });
