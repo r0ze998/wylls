@@ -92,7 +92,7 @@ test('Q-LP37-5 c: "Nearby destinations" lists the castles the player holds, to r
 test('nit-7: before Join, when the sheet leaves the goal card no room, its sentence stands in the sheet', () => {
   const s = src('../demo/src/goalhud.mjs');
   assert.match(s, /const want = !!g && !!head && narrow\(\) && \(g\.posted === null \|\| g\.posted === undefined\) && card\.classList\.contains\('dg-off'\);/);
-  assert.match(s, /const text = want \? T\(\)\.pick\(g\.need, g\.rules\?\.holdBells\) : '';/);
+  assert.match(s, /const text = want \? pickWords\(cardModel\(g\)\) : '';/);
   assert.match(s, /card\.classList\.toggle\('dg-off', met\); pickLine\(\); return;/);
   assert.match(s, /#panel \.dg-pickline\{/);
 });

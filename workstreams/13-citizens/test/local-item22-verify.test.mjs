@@ -1,15 +1,14 @@
 // verify-pr376 (independent verification of item ㉒): (V1) a property test over random stocks — no step of a plan is
 // one the village cannot pay for within 10 turns of the step before it, checked by the executor's own checkStep in a
 // scripted world, and the plan before ㉒ does stall on some of the same stocks; (V2) a charging model provider is never
-// CALLED without allowModel (the transport, not only the answer, is gated); (V3) the client refuses --provider claude
-// without --allow-paid-model before any read. No network, no key, no charge.
+// CALLED without allowModel (the transport, not only the answer, is gated); (V3, in local-item22-client.test.mjs) the client
+// refuses --provider claude without --allow-paid-model before any read. No network, no key, no charge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { settled, storesAt, localRule } from '../resident/local/brain.mjs';
 import { makePlan, checkStep, PLAN_LIMITS } from '../resident/local/plan.mjs';
 import { freshState } from '../resident/local/journal.mjs';
 import { localStep } from '../resident/local/runner.mjs';
-import { main } from '../resident/local/client.mjs';
 import { modelProvider } from '../resident/local/model.mjs';
 import { GOALS } from '../resident/goals.mjs';
 import { RESOURCE_ORDER } from '../../../permutation-server/web/frontier/resources.mjs';
@@ -96,18 +95,4 @@ test('V2 a charging model provider without allowModel is never CALLED (no paid r
   await localStep({ store: { state: mem(), save() {} }, observe: async () => obsOf(raw), send: async (o, { onSigned }) => { onSigned('S'.padEnd(88, '1')); return { outcome: 'landed', signature: 'S'.padEnd(88, '1') }; }, follow: async () => 'landed', bellNow: async () => 10, log: () => {},
     provider: modelProvider({ complete, name: 'paid', charges: true }), allowModel: true });
   assert.equal(calls, 1);
-});
-
-test('V3 the client: --provider claude without --allow-paid-model exits 64 before any read or file; every other spelling too', async () => {
-  const real = globalThis.fetch; let fetched = 0;
-  globalThis.fetch = async () => { fetched++; throw new Error('no network in this test'); };
-  const err = process.stderr.write; const said = []; process.stderr.write = s => { said.push(String(s)); return true; };
-  try {
-    const base = ['--launcher', 'http://127.0.0.1:41601', '--key', '/nonexistent/vpr376/k', '--dir', '/nonexistent/vpr376/d'];
-    for (const extra of [['--provider', 'claude'], ['--provider', 'claude', '--model', 'claude-opus-5-5'], ['--provider', 'claude', '--commit-log'], ['--provider', 'Claude', '--allow-paid-model'], ['--provider', 'dry-model', '--allow-paid-model'], ['--allow-paid-model'], ['--allow-paid-model=1', '--provider', 'claude']]) {
-      assert.equal(await main([...base, ...extra], { print: () => {} }), 64, extra.join(' '));
-    }
-  } finally { globalThis.fetch = real; process.stderr.write = err; }
-  assert.equal(fetched, 0);
-  assert.ok(said.length >= 7, said.join(''));
 });
