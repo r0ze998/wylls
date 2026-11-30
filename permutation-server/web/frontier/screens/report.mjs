@@ -765,24 +765,31 @@ export function sidesOf(rows) {
   const by = new Map();
   for (const r of rows) {
     const key = r.kind === 'camp' ? 'camp' : `f${r.faction}`;
-    const s = by.get(key) ?? { faction: r.faction, camp: r.kind === 'camp', mine: false, before: 0, after: 0, known: true };
+    const s = by.get(key) ?? { faction: r.faction, camp: r.kind === 'camp', mine: false, before: 0, after: 0, known: true, ownBefore: 0, ownAfter: 0, ownKnown: true, others: 0 };
     s.before += r.before; s.mine ||= r.mine;
     if (r.after === null) s.known = false; else s.after += r.after;
+    // (fix-loop40, loop-play40 nit-2: the side is the whole nation — "Fjordal (you) 680 → 616" summed the other Fjordal
+    //  villages' hosts with the player's 300, under "Your losses: 64 of 300". The player's own part is kept apart)
+    if (r.mine) { s.ownBefore += r.before; if (r.after === null) s.ownKnown = false; else s.ownAfter += r.after; } else s.others++;
     by.set(key, s);
   }
-  return [...by.values()].map(s => ({ faction: s.faction, camp: s.camp, mine: s.mine, before: s.before, after: s.known ? s.after : null, lost: s.known ? Math.max(0, s.before - s.after) : null }))
+  return [...by.values()].map(s => ({ faction: s.faction, camp: s.camp, mine: s.mine, before: s.before, after: s.known ? s.after : null, lost: s.known ? Math.max(0, s.before - s.after) : null,
+    // `own` (only on a side of the viewer's that also holds other hosts of the nation): the viewer's own hosts' part
+    ...(s.mine && s.others > 0 ? { own: { before: s.ownBefore, after: s.ownKnown ? s.ownAfter : null } } : {}) }))
     .sort((a, b) => Number(b.mine) - Number(a.mine) || b.before - a.before);
 }
 
+/** (nit-2) Under a side that is the viewer's whole nation: the viewer's own hosts' part of it. */
+const ownPart = s => (s.own ? html`<span class="side-own muted" data-own-before="${s.own.before}">${L`うちあなたの軍勢 ${fmtNum(s.own.before)} → ${s.own.after === null ? '—' : fmtNum(s.own.after)}`}</span>` : '');
 /** The troop bars: each side before and after, the loss between them. */
 export function renderSides(rows) {
   const sides = sidesOf(rows);
   if (!sides.length) return html`<p class="muted">${L`戦った軍勢はいません`}</p>`;
   const max = Math.max(1, ...sides.map(s => s.before));
   return html`<ul class="sides">${sides.map(s => html`<li class="side${s.mine ? ' mine' : ''}">
-    <span class="side-who">${s.camp ? html`${swatch(NEUTRAL)}${KIND_TEXT.camp()}` : html`${swatch(s.faction)}${factionName(s.faction)}`}${s.mine ? html` <span class="mine-mark">${L`（あなた）`}</span>` : ''}</span>
+    <span class="side-who">${s.camp ? html`${swatch(NEUTRAL)}${KIND_TEXT.camp()}` : html`${swatch(s.faction)}${factionName(s.faction)}`}${s.mine ? html` <span class="mine-mark">${s.own ? L`（あなたの国の全軍勢）` : L`（あなた）`}</span>` : ''}</span>
     ${lossBar(s.before, s.after, max, s.mine ? 'bar-own' : 'bar-foe')}
-    <span class="side-n"><span class="side-ba">${fmtNum(s.before)} → ${s.after === null ? '—' : fmtNum(s.after)}</span>${s.lost ? html`<strong class="side-lost">−${fmtNum(s.lost)}</strong>` : ''}</span></li>`)}</ul>`;
+    <span class="side-n"><span class="side-ba">${fmtNum(s.before)} → ${s.after === null ? '—' : fmtNum(s.after)}</span>${s.lost ? html`<strong class="side-lost">−${fmtNum(s.lost)}</strong>` : ''}</span>${ownPart(s)}</li>`)}</ul>`;
 }
 
 /**
@@ -797,8 +804,8 @@ export function renderVersus(rows) {
   const max = Math.max(1, ...sides.map(s => s.before));
   const face = s => (s.camp || !(s.faction >= 0 && s.faction < 6) ? html`<span class="vs-face vs-camp">${icon('tent')}</span>` : html`<span class="vs-face">${raw(playerFace(s.faction, { size: 56, own: !!s.mine }))}</span>`);
   const block = (s, cls) => html`<div class="vs-side ${cls}${s.mine ? ' mine' : ''}">${face(s)}
-    <div class="vs-text"><span class="vs-who">${s.camp ? KIND_TEXT.camp() : html`${swatch(s.faction)}${factionName(s.faction)}`}${s.mine ? html`<span class="mine-mark">${L`（あなた）`}</span>` : ''}</span>
-      <span class="vs-n"><span class="side-ba">${fmtNum(s.before)} → ${s.after === null ? '—' : fmtNum(s.after)}</span>${s.lost ? html`<strong class="side-lost">−${fmtNum(s.lost)}</strong>` : ''}</span></div>
+    <div class="vs-text"><span class="vs-who">${s.camp ? KIND_TEXT.camp() : html`${swatch(s.faction)}${factionName(s.faction)}`}${s.mine ? html`<span class="mine-mark">${s.own ? L`（あなたの国の全軍勢）` : L`（あなた）`}</span>` : ''}</span>
+      <span class="vs-n"><span class="side-ba">${fmtNum(s.before)} → ${s.after === null ? '—' : fmtNum(s.after)}</span>${s.lost ? html`<strong class="side-lost">−${fmtNum(s.lost)}</strong>` : ''}</span>${ownPart(s)}</div>
     ${lossBar(s.before, s.after, max, s.mine ? 'bar-own' : 'bar-foe')}</div>`;
   const [a, b, ...rest] = sides;
   return html`<div class="versus-band${b ? '' : ' vs-one'}">${block(a, 'vs-a')}${b ? html`<span class="vs-mark" aria-hidden="true">${icon('swords')}</span>${block(b, 'vs-b')}` : ''}</div>

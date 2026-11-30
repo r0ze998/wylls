@@ -1473,6 +1473,9 @@ export default {
   '+{0} ターン': n => plural(n, '+{0} turn', '+{0} turns'),
   // (a keep line of the chronicle is the viewer's NATION's, not the viewer's own: screens/chronicle.mjs)
   '（あなたの国）': '(your nation)',
+  // (fix-loop40, loop-play40 nit-2: a clash report's side that holds the nation's other hosts too, and the viewer's own part of it)
+  '（あなたの国の全軍勢）': ' (your nation, all its hosts)',
+  'うちあなたの軍勢 {0} → {1}': 'of which your hosts: {0} → {1}',
   // ---- the visual uplift (docs/design/uplift): the order's outlook, the stances compared, the states
   '{0}〜{1}': '{0}–{1}',
   'この命令の見通し': 'This order at a glance',

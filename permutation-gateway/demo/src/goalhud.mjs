@@ -22,6 +22,7 @@ import { project } from '../../../permutation-server/web/map.mjs';
 import { placeNotices, phoneMarch } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
+import { progressOf } from '../../screens/demogoal.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -84,7 +85,9 @@ export const TEXT = {
     // (Q-LP37-2 (c): the alarm says how the fight went — an attack is told only while the castle is still held after it, so
     //  it held; the defenders left when the page has read the castle's province after that turn. A fall is the "You lost" notice)
     warnAttacked: (c, turn, left = null) => `Your flag castle is under attack: ${c} (turn ${turn}): it held${left !== null ? `, ${num(left)} left` : ''}.`,
-    warnAttackedAll: list => `Your flag castles are under attack: ${[].concat(list).map(([c, turn, left]) => `${c} (turn ${turn}: it held${left !== null && left !== undefined ? `, ${num(left)} left` : ''})`).join(', ')}.`,
+    warnAttackedAll: list => `Your flag castles are under attack: ${[].concat(list).map(([c, turn, left, by]) => `${c}${by ? ` by ${by}` : ''} (turn ${turn}: it held${left !== null && left !== undefined ? `, ${num(left)} left` : ''})`).join(', ')}.`,
+    // (owner r0ze 2026-11-30 Q-LP40-3 (a): the alarm names who attacked — the clash report knew, the alarm never said)
+    warnAttackedBy: (by, c, turn, left = null) => `${by} attacked your flag castle: ${c} (turn ${turn}): it held${left !== null ? `, ${num(left)} left` : ''}.`,
     tookCastle: (c, turn, hold) => `You took ${c} (turn ${turn}). Hold it for ${hold} turns and it counts toward your win.`,
     tookOwn: (c, turn) => `You took back ${c}, your nation's castle (turn ${turn}).`,
     warnLost: (c, who, turn) => `You lost ${c} to ${who} (turn ${turn}). Its hold time starts again if you take it back.`,
@@ -96,6 +99,14 @@ export const TEXT = {
     // the chronicle's flag-castle lines (fix-loop38, loop-play38 nit-4)
     chronTook: (who, c) => `${who} took ${c}`,
     chronBack: (who, c) => `${who} took back ${c}`,
+    // (owner r0ze 2026-11-30 Q-LP40-4 (b): the chronicle tells the castles held long and how the game ended)
+    chronLong: (who, c, hold) => `${who} held ${c} for ${hold} turns ✓ (it counts toward ${who}'s win)`,
+    chronEnd: (who, need, hold) => `${who} won: it held ${need} rival flag castles for ${hold} turns each. The game is over.`,
+    // (owner r0ze 2026-11-30 Q-LP40-5 (a): after the result the card stands as it was judged; what changed since is one line)
+    yoursAt: (long, need, k, turn) => `Castles held long at the end (turn ${turn}): ${long} / ${need} (captured then: ${k})`,
+    since: list => `Since then: ${[].concat(list).join('; ')}.`,
+    sinceMove: (who, c, turn) => `${who} took ${c} (turn ${turn})`,
+    sinceBack: (who, c, turn) => `${who} took back ${c} (turn ${turn})`,
   },
   ja: {
     title: '目標：旗の城',
@@ -135,7 +146,8 @@ export const TEXT = {
     warnNear: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。取り返さないと、まもなく勝利へ向かいます。`,
     warnFull: (n, need, left) => `警告：${n}が旗の城を${need}つすべて持っています。取り返さないと${left}ターン後に${n}の勝ちです。`,
     warnAttacked: (c, turn, left = null) => `あなたの旗の城が攻められています：${c}（ターン ${turn}）。守り切りました${left !== null ? `（残り ${num(left)}）` : ''}。`,
-    warnAttackedAll: list => `あなたの旗の城が攻められています：${[].concat(list).map(([c, turn, left]) => `${c}（ターン ${turn}、守り切りました${left !== null && left !== undefined ? `、残り ${num(left)}` : ''}）`).join('、')}。`,
+    warnAttackedAll: list => `あなたの旗の城が攻められています：${[].concat(list).map(([c, turn, left, by]) => `${c}${by ? `を${by}が攻撃` : ''}（ターン ${turn}、守り切りました${left !== null && left !== undefined ? `、残り ${num(left)}` : ''}）`).join('、')}。`,
+    warnAttackedBy: (by, c, turn, left = null) => `${by}があなたの旗の城（${c}）を攻めました（ターン ${turn}）。守り切りました${left !== null ? `（残り ${num(left)}）` : ''}。`,
     tookCastle: (c, turn, hold) => `${c}を奪いました（ターン ${turn}）。${hold}ターン守り続けると、あなたの勝ちに数えます。`,
     tookOwn: (c, turn) => `自分の国の城、${c}を取り返しました（ターン ${turn}）。`,
     warnLost: (c, who, turn) => `${c}を${who}に奪われました（ターン ${turn}）。取り返すと、保持の時間は最初から数えます。`,
@@ -144,6 +156,12 @@ export const TEXT = {
     dropped: (n, c, k, need) => `${n}が${c ? `${c}を` : '旗の城を一つ'}失いました。${n}の勝利への競争は止まります（${k}/${need}）。`,
     chronTook: (who, c) => `${who}が${c}を奪った`,
     chronBack: (who, c) => `${who}が${c}を取り返した`,
+    chronLong: (who, c, hold) => `${who}が${c}を${hold}ターン守り切った ✓（${who}の勝ちに数える）`,
+    chronEnd: (who, need, hold) => `${who}の勝利：ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り切りました。ゲームは終わりました。`,
+    yoursAt: (long, need, k, turn) => `終わったとき（ターン ${turn}）に守り切った城：${long} / ${need}（そのとき取っていた城：${k}）`,
+    since: list => `その後：${[].concat(list).join('、')}。`,
+    sinceMove: (who, c, turn) => `${who}が${c}を奪った（ターン ${turn}）`,
+    sinceBack: (who, c, turn) => `${who}が${c}を取り返した（ターン ${turn}）`,
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -169,6 +187,7 @@ export function cardModel(g) {
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
     //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
+    frozenAt: g.frozen ? g.frozen.bell : null, since: g.frozen ? sinceLines(g.castles, g.frozen.live) : [],
     castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted };
 }
 
@@ -214,13 +233,15 @@ export function castleRows(m, t = T(), composing = false, alertAt = new Map(), n
  * → `[{key, kind, nation?, castle, holder?, k?, need?, left?, bell}]`
  */
 const isHeld = h => h !== null && h !== undefined;
+/** (Q-LP40-3 (a)) The nations that attacked (`a.by`: the factions on the castle's tile in the clash), the player's own left out, in order. Pure. */
+export const attackersOf = (a, player) => [...new Set([].concat(a?.by ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < 6 && n !== player))].sort((x, y) => x - y);
 export function goalAlerts(prev, g, attacked = []) {
   const out = [];
   if (!g || g.posted === null || g.posted === undefined || g.result) return out;
   if (!prev || prev.posted === null || prev.posted === undefined || prev.player !== g.player || prev.posted !== g.posted) return out;
   for (const a of attacked) {
     const c = g.castles.find(k => k.p === a.p && k.q === a.q && k.tile === a.tile);
-    if (c && c.holder === g.player && Number(c.since) < a.bell) out.push({ key: `att:${c.nation}:${a.bell}`, kind: 'attacked', castle: c, bell: a.bell, left: Number.isFinite(a.left) ? a.left : null });
+    if (c && c.holder === g.player && Number(c.since) < a.bell) out.push({ key: `att:${c.nation}:${a.bell}`, kind: 'attacked', castle: c, bell: a.bell, left: Number.isFinite(a.left) ? a.left : null, by: attackersOf(a, g.player) });
   }
   for (const c of g.castles) {
     const was = prev.castles.find(k => k.p === c.p && k.q === c.q && k.tile === c.tile);
@@ -290,13 +311,80 @@ export function castleEvents(prev, g) {
   return out;
 }
 
+/**
+ * (owner r0ze 2026-11-30 Q-LP40-4 (b), loop-play40: the chronicle had no line for a castle held long and none for how the
+ * game ended — g4 had 4 capture lines and 0 end lines) The goal's own lines for the chronicle: every castle a nation has
+ * held long ("✓", at its `longAt`, up to the result's turn: a castle held long after the end counts for nothing), and the
+ * result ("Dunmar won: …", at the result's turn). Keyed, so a record seen twice adds none. Pure. Same shape as castleEvents.
+ */
+export function goalEvents(g) {
+  const out = [];
+  if (!g || !Array.isArray(g.castles) || g.posted === null || g.posted === undefined) return out;
+  const endBell = g.result ? Number(g.result.bell) : Infinity, hold = g.rules?.holdBells ?? null;
+  for (const x of g.progress ?? []) {
+    for (const k of x.castles ?? []) {
+      if (!(Number(k.longAt) <= Number(g.turn)) || !(Number(k.longAt) <= endBell)) continue;
+      const c = g.castles.find(o => o.p === k.p && o.q === k.q && o.tile === k.tile);
+      if (!c) continue;
+      const words = inEachLang(() => { const t = T(); return t.chronLong(nationName(x.nation), t.castle(nationName(c.nation)), hold); });
+      out.push({ key: `long:${c.nation}:${x.nation}:${k.from}`, bell: Number(k.longAt), nation: c.nation, holder: x.nation, from: null, mine: x.nation === g.player, p: c.p, q: c.q, tile: c.tile, words });
+    }
+  }
+  if (g.result && Array.isArray(g.result.nations) && g.result.nations.length) {
+    const words = inEachLang(() => T().chronEnd(g.result.nations.map(nationName).join(' + '), g.need, hold));
+    out.push({ key: `end:${g.result.bell}`, bell: Number(g.result.bell), nation: null, holder: g.result.nations[0], from: null, mine: g.result.nations.includes(g.player), p: null, q: null, tile: null, words, end: g.result.state });
+  }
+  return out;
+}
+
+/**
+ * (owner r0ze 2026-11-30 Q-LP40-5 (a), loop-play40 nit-3: after a win judged at turn 133 a castle was lost at 134, and the
+ * card said "The game is over: you won." over "Castles held long: 2 / 3") The castles as they stood when the game was
+ * judged: a castle whose holder's `since` is at or before the result's turn stands as it is; one taken after it, as an
+ * earlier record (`earlier`: the page's last record before, the save's told record) had it, when that record had it from
+ * at or before the result's turn; else unknown (held by nobody). → `[{nation, p, q, tile, holder, since}]` or null
+ * (no result). Pure.
+ */
+export function endCastles(g, ...earlier) {
+  if (!g?.result || !Array.isArray(g.castles)) return null;
+  const bell = Number(g.result.bell), same = (a, b) => a.p === b.p && a.q === b.q && a.tile === b.tile;
+  return g.castles.map(c => {
+    if (Number(c.since ?? 0) <= bell) return { nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder ?? null, since: c.since ?? null };
+    for (const r of earlier) {
+      const k = Array.isArray(r?.castles) ? r.castles.find(o => same(o, c)) : null;
+      if (k && Number(k.since ?? 0) <= bell) return { nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: k.holder ?? null, since: k.since ?? null };
+    }
+    return { nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: null, since: null, unknown: true };
+  });
+}
+/** The goal record as it was judged (`ended`: endCastles): its turn the result's, its progress read again from those castles. Pure. */
+export function frozenRecord(g, ended) {
+  if (!g?.result || !Array.isArray(ended)) return g;
+  const bell = Number(g.result.bell);
+  const progress = progressOf({ castles: ended.map(c => ({ ...c, since: c.since ?? bell })), bell, postedBell: g.posted, rules: g.rules })
+    .map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles }));
+  return { ...g, turn: bell, castles: ended.map(({ unknown, ...c }) => c), progress, frozen: { bell, live: g } };
+}
+/** What changed among the castles since the result (`ended` vs the live record `g`), as the card's "Since then" words. Pure. */
+export function sinceLines(ended, g, t = T()) {
+  if (!Array.isArray(ended) || !g) return [];
+  const out = [];
+  for (const c of g.castles) {
+    const e = ended.find(o => o.p === c.p && o.q === c.q && o.tile === c.tile);
+    if (!e || (e.holder ?? null) === (c.holder ?? null) || c.holder === null || c.holder === undefined) continue;
+    const cn = t.castle(nationName(c.nation)), turn = Number(c.since) > 0 ? Number(c.since) : g.turn;
+    out.push({ turn, text: c.holder === c.nation ? t.sinceBack(nationName(c.holder), cn, turn) : t.sinceMove(nationName(c.holder), cn, turn) });
+  }
+  return out.sort((a, b) => a.turn - b.turn).map(x => x.text);
+}
+
 /** A warning as a notice of the page's feed (hud/feed.mjs): its words in both languages, its place, kind 'goal'. */
 export function alertNotice(a) {
   const words = inEachLang(() => {
     const t = T(), cn = a.castle ? t.castle(nationName(a.castle.nation)) : '';
     if (a.kind === 'near') return t.warnNear(nationName(a.nation), a.k, a.need);
     if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
-    if (a.kind === 'attacked') return t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
+    if (a.kind === 'attacked') return a.by?.length ? t.warnAttackedBy(a.by.map(nationName).join(' + '), cn, a.bell, Number.isFinite(a.left) ? a.left : null) : t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
     if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
     if (a.kind === 'ownMoved') return t.warnOwnMoved(cn, nationName(a.holder), nationName(a.from), a.bell);
     if (a.kind === 'dropped') return t.dropped(nationName(a.nation), cn, a.k, a.need);
@@ -324,7 +412,7 @@ export function alertsNotice(list) {
   if (as.length === 1) return alertNotice(as[0]);
   // (loop-play35 nit-1: two attacks of one look are one sentence, not the lead twice)
   const att = as.filter(a => a.kind === 'attacked'), many = att.length > 1;
-  const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell, Number.isFinite(x.left) ? x.left : null])); });
+  const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell, Number.isFinite(x.left) ? x.left : null, x.by?.length ? x.by.map(nationName).join(' + ') : null])); });
   const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a))), words = {};
   for (const l of Object.keys(ns[0].words)) words[l] = ns.map(n => n.words[l]).join(l === 'ja' ? '' : ' ');
   return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
@@ -338,6 +426,12 @@ export function castleClashTiles(scene) {
     if (f.size >= 2) out.push(t.idx);
   }
   return out;
+}
+
+/** (Q-LP40-3 (a)) The nations on a clash scene's tile `idx` (attackers and defenders, as the report lists them). Pure. */
+export function tileFactions(scene, idx) {
+  const t = (scene?.tiles ?? []).find(x => x.idx === idx);
+  return t ? [...new Set([...(t.attackers ?? []), ...(t.defenders ?? [])].map(s => s.faction).filter(Number.isInteger))] : [];
 }
 
 /**
@@ -367,11 +461,18 @@ export function castleGuards(FS, g, after = null) {
  * between the last look and the reload is told once. A save without the section (older) gives the old baseline.
  */
 export const TOLD_SECTION = 'goal';
-export function toldRecord(g) {
+export function toldRecord(g, ended = null) {
   if (!g || g.posted === null || g.posted === undefined) return null;
   return { v: 1, posted: g.posted, player: g.player, turn: g.turn,
     castles: g.castles.map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder ?? null, since: c.since ?? null })),
-    progress: (g.progress ?? []).map(x => ({ nation: x.nation, captured: x.captured })) };
+    progress: (g.progress ?? []).map(x => ({ nation: x.nation, captured: x.captured })),
+    // (Q-LP40-5 (a): the castles as judged, kept so a reload after the end shows the card as it was judged)
+    ...(g.result && Array.isArray(ended) ? { end: { bell: g.result.bell, castles: ended } } : {}) };
+}
+/** The saved castles-as-judged (toldRecord `end`) for the record `g` — the same game and result — or null. Pure. */
+export function restoredEnd(sec, g) {
+  if (!sec || sec.v !== 1 || !g?.result || sec.posted !== g.posted || sec.player !== g.player || !sec.end || sec.end.bell !== g.result.bell || !Array.isArray(sec.end.castles)) return null;
+  return sec.end.castles.length === g.castles.length ? sec.end.castles : null;
 }
 /** The saved section as a `prev` for goalAlerts against `g` — the same world, game and nation — or null. Pure. */
 export function restoredPrev(sec, g) {
@@ -406,6 +507,7 @@ const CSS = `
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
 #demo-goal.dg-auto-fold .dg-body,#demo-goal.dg-off{display:none}
+#demo-goal.dg-march-fold .dg-body{display:none}
 #demo-goal.composing .dg-me,#demo-goal.composing .dg-ended,#demo-goal.composing .dg-rule,#demo-goal.composing .dg-rival,#demo-goal.composing .dg-muted{display:none}
 #demo-goal li button{min-height:30px;touch-action:manipulation}
 #demo-goal.dg-flash{animation:dg-flash 1.1s ease-in-out 0s 6;border-color:#ff6a55}
@@ -452,7 +554,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     //  Q-LP38-3 (a): a rival whose castles are all held long is being judged, said as the player's own "confirming")
     const rivals = m.result ? '' : m.rivals.slice(0, 3).map(r => `<p class="dg-rival"${r.long >= m.need ? ' data-dg-rival-confirming="1"' : ''}>${esc(r.long >= m.need ? t.rivalConfirming(nationName(r.nation), m.need) : t.rival(nationName(r.nation), r.captured, m.need, r.left))}</p>`).join('');
     const ended = m.result ? `<p class="dg-ended" role="status" data-dg-ended="${esc(m.result.state)}">${esc(t.ended(m.result.state, m.result.nations.filter(n => n !== m.player).map(nationName).join(' + ')))}</p>` : '';
-    body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}">${esc(t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${rivals}
+    body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}"${m.frozenAt !== null && m.frozenAt !== undefined ? ` data-dg-frozen="${m.frozenAt}"` : ''}>${esc(m.frozenAt !== null && m.frozenAt !== undefined ? t.yoursAt(m.capturedLong, m.need, m.captured, m.frozenAt) : t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${m.since?.length ? `<p class="dg-muted dg-since" data-dg-since="${m.since.length}">${esc(t.since(m.since))}</p>` : ''}${rivals}
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
   }
   const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) : ''}</span>`}<button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
@@ -484,6 +586,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   const section = globalThis.__wyllsDemo?.section ?? null;
   let restored = null, toldKey = '';
   try { restored = section?.get?.(TOLD_SECTION) ?? null; } catch { restored = null; }
+  // (Q-LP40-5 (a): the castles as the game was judged — from the save after a reload, else made once at the result)
+  let saved = restored, ended = null;
   const told = new Set(), alertAt = new Map(), chron = new Set();
   // (a tap on the card's buttons must not be lost to the poll's re-render: a button replaced between pointerdown and
   //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
@@ -517,13 +621,14 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   });
 
   function render(force = false) {
-    const g = last;
+    // (Q-LP40-5 (a): once the game has a result the card stands as it was judged, with a "Since then" line)
+    const g = last?.result && ended ? frozenRecord(last, ended) : last;
     if (!g) { card.hidden = true; return; }
     const t = T(), m = cardModel(g);
     const composing = !!doc.getElementById('mc-title');
     if (!force && pressing && Date.now() - pressing < 3000) return;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const next = cardHtml(m, t, { composing, alertAt, guards, folded });
+    const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded });
     if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
@@ -577,7 +682,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
         if (!rep?.inputs_b64) continue;
         const scene = battleScene({ p, q, bell, inputs: decode('ClashInputs', fromBase64(rep.inputs_b64)), before: rep.province_before_b64 ? decode('Province', fromBase64(rep.province_before_b64)) : null, after: null });
         const tiles = castleClashTiles(scene);
-        for (const c of here) if (tiles.includes(c.tile)) out.push({ p, q, tile: c.tile, bell, left: castleGuards(FS, g, bell).get(c.nation) ?? null });
+        // (Q-LP40-3 (a): who was on the castle's tile in the clash — the clash report's own sides)
+        for (const c of here) if (tiles.includes(c.tile)) out.push({ p, q, tile: c.tile, bell, left: castleGuards(FS, g, bell).get(c.nation) ?? null, by: tileFactions(scene, c.tile) });
       } catch { /* a report not read: no warning from it */ }
     }
     return out;
@@ -585,12 +691,14 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   let liveRef = null;
   async function warn(live, g) {
     // (Play again / Start over makes a new world: nothing of the old one is compared or told)
-    if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; told.clear(); alertAt.clear(); chron.clear(); if (FS) FS.demoCastles = []; } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = null; }
+    if (live !== liveRef || prevRec?.posted !== g.posted || prevRec?.player !== g.player) { if (live !== liveRef) { clashAfter = null; told.clear(); alertAt.clear(); chron.clear(); ended = null; if (FS) FS.demoCastles = []; } liveRef = live; if (prevRec && (prevRec.posted !== g.posted || prevRec.player !== g.player)) prevRec = null; }
     // (fix-loop38, loop-play38 nit-4: the castles' changes of hands, also after a result, for the chronicle — screens/chronicle.mjs
     //  chronicleRows `castles`; oldest first, as the conquest keeps' events. No redraw is asked for them: a castle changes
     //  hands in a clash, whose own CLASH record the page's chronicle poll reads and draws — and the panel is asked to redraw
     //  once per notice only, test-gaps-16)
-    const moved = castleEvents(prevRec, g).filter(e => !chron.has(e.key));
+    if (!g.result || (ended && ended.length !== g.castles.length)) ended = null;
+    if (g.result && !ended) ended = restoredEnd(saved, g) ?? endCastles(g, prevRec, saved?.posted === g.posted ? saved : null);
+    const moved = [...castleEvents(prevRec, g), ...goalEvents(g)].filter(e => !chron.has(e.key));
     if (moved.length && FS) {
       for (const e of moved) chron.add(e.key);
       FS.demoCastles = [...(FS.demoCastles ?? []), ...moved.map(e => ({ ...e, seq: `dg-${e.key}` }))].sort((x, y) => x.bell - y.bell);
@@ -603,7 +711,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const fresh = goalAlerts(base, g, attacked).filter(a => !told.has(a.key));
     prevRec = g;
     // (what was compared — and so told — is kept for the next load; written only when it changed: the save is written whole)
-    const rec = toldRecord(g), k = rec ? JSON.stringify({ c: rec.castles, p: rec.progress, r: !!g.result }) : '';
+    const rec = toldRecord(g, ended), k = rec ? JSON.stringify({ c: rec.castles, p: rec.progress, r: !!g.result, e: rec.end ?? null }) : '';
     if (rec && k !== toldKey) { toldKey = k; try { section?.set?.(TOLD_SECTION, rec); } catch { /* no save: as before */ } }
     if (!fresh.length) return;
     for (const a of fresh) told.add(a.key);
@@ -642,6 +750,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   const clearFeed = () => placeNotices(card, doc);
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
+    // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
+    card.classList.toggle('dg-march-fold', narrow() && doc.body.classList.contains('dpl-marchup'));
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
     const composing = !!doc.getElementById('mc-title');
     card.classList.toggle('dg-auto-fold', open && !composing);

@@ -1,0 +1,251 @@
+// fix-loop40 (owner r0ze 2026-11-30 18:14, "all recommended": inbox 2026-11-30-1814-r0ze-1800-all-recommended.md) — the
+// walletless demo after loop-play40. Display only: no rule, no world id, the save's own goal section gains one field.
+//   Q-LP40-1 (a)  pressing a character standing by its village (the big figure on the gold ring) is a press on its
+//                 village — it selected the bare tile under its feet, "Plains" (BREAK-1)
+//   Q-LP40-2 (a)  a phone's March card from the host bar: the host bar steps aside, the card folds to its title + castle
+//                 row at the foot, the goal card folds to its header (BREAK-2: the two covered the map)
+//   Q-LP40-3 (a)  castle alarms name the attacker
+//   Q-LP40-4 (b)  the chronicle tells castles held long and how the game ended
+//   Q-LP40-5 (a)  after the result the goal card stands as it was judged, with a "Since then" line
+//   nit-2         a clash report's side of the player's whole nation says so, with the player's own hosts' part
+//   nit-4         after the result no to-do advises a march ("Hosts ready to march")
+// The browser check is the playtest in the PR (headless Chrome, EN + JA, phone + PC).
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import { FrontierMap } from '../../permutation-server/web/frontier/map/fmap.mjs';
+import { tileHex } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { hostId } from '../../permutation-server/web/frontier/faddr.mjs';
+import { attentionItems } from '../../permutation-server/web/frontier/hud/hud.mjs';
+import { sidesOf, renderVersus, renderSides } from '../../permutation-server/web/frontier/screens/report.mjs';
+import { chronicleRows } from '../../permutation-server/web/frontier/screens/chronicle.mjs';
+import * as GH from '../demo/src/goalhud.mjs';
+import * as PL from '../demo/src/phonelayout.mjs';
+
+afterEach(() => setLang('ja'));
+const src = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const flat = h => [h].flat(Infinity).map(String).join('');
+const AI = /\bAI\b/;
+
+// ------------------------------------------------------------------ Q-LP40-1
+/** A map that drew one character by its village at screen (200, 300), and maybe a host's figure elsewhere. */
+function fakeMap({ place = { at: 'home' }, host = null, alpha = 1 } = {}) {
+  const m = Object.create(FrontierMap.prototype);
+  Object.assign(m, {
+    drawnLod: 'tile', lod: 'tile', pick: null, keeps: { on: false }, source: () => ({}), cam: { drawn: { zoom: 1.4 } },
+    art: { tokens: [{ x: 10, y: 20, p: 1, q: -1, tile: 4, faction: 2, kind: 'character', alpha, hosts: [],
+      character: { key: 'cinder', own: true, id: 'me', at: '1,-1,9', home: true, share: 1, place: { ...place, p: 1, q: -1, tile: 9 }, host } }] },
+    standAt: () => ({ k: 1 }), project: (x, y) => (x === 10 && y === 20 ? { x: 200, y: 300 } : { x: -999, y: -999 }),
+  });
+  return m;
+}
+test('Q-LP40-1 (a): a press on the character standing by its village selects its VILLAGE\'s tile, not the tile under its feet', () => {
+  const m = fakeMap(), got = [];
+  m.onSelect = h => got.push(h);
+  const under = tileHex(1, -1, 4);
+  // the press is on the figure (a little above its feet); the board's own hit is the tile under it (4)
+  m.tap({ tileQ: under.q, tileR: under.r, p: 1, q: -1, idx: 4 }, { clientX: 203, clientY: 280 });
+  assert.equal(got.length, 1);
+  assert.equal(got[0].idx, 9, 'the village\'s tile');
+  assert.deepEqual([got[0].p, got[0].q], [1, -1]);
+  const v = tileHex(1, -1, 9);
+  assert.deepEqual([got[0].tileQ, got[0].tileR], [v.q, v.r]);
+  assert.deepEqual(got[0].lord, { p: 1, q: -1, tile: 9, own: true, faction: 2 });
+  assert.equal(m.hostTap, null, 'no host is ringed');
+  // a press away from it: the board's own hit, as before
+  got.length = 0;
+  m.tap({ tileQ: 0, tileR: 0, p: 1, q: -1, idx: 30 }, { clientX: 20, clientY: 20 });
+  assert.equal(got[0].idx, 30);
+  assert.equal(got[0].lord, undefined);
+});
+test('Q-LP40-1 (a): a character at the head of a host afield is hostAt\'s (the host), a veiled one nobody\'s; a host\'s figure still wins', () => {
+  assert.equal(fakeMap({ place: { at: 'host' }, host: '77' }).lordAt(203, 280), null);
+  assert.equal(fakeMap({ alpha: 0 }).lordAt(203, 280), null, 'given way to a scene: unseen, not pressable');
+  assert.ok(fakeMap({ place: { at: 'away' } }).lordAt(203, 280), 'its host on a march this browser holds no order of: it stands by its village');
+  const m = fakeMap(), got = [];
+  m.onSelect = h => got.push(h);
+  m.hostAt = () => ({ id: '5', p: 1, q: -1, tile: 3 });
+  m.tap({ tileQ: 0, tileR: 0, p: 1, q: -1, idx: 4 }, { clientX: 203, clientY: 280 });
+  assert.equal(got[0].idx, 3, 'the host pressed');
+  assert.equal(got[0].host.id, '5');
+  // a host's reach lit over the tile under the press: the press is a destination, as before (the figure does not take it)
+  const lit = fakeMap(), got2 = [], under = tileHex(1, -1, 4);
+  lit.onSelect = h => got2.push(h);
+  lit.source = () => ({ actions: { byHex: new Map([[`${under.q},${under.r}`, { kind: 'move' }]]) } });
+  lit.tap({ tileQ: under.q, tileR: under.r, p: 1, q: -1, idx: 4 }, { clientX: 203, clientY: 280 });
+  assert.equal(got2[0].idx, 4, 'the lit tile under the figure');
+  assert.equal(got2[0].lord, undefined);
+  // the page asks hostAt first: the village press comes only when no host is under the press
+  assert.match(src('../../permutation-server/web/frontier/map/fmap.mjs'), /if \(!host && e && Number\.isFinite\(e\.clientX\) && this\.lod === 'tile' && !litHere\(\)\) \{\n\s+const lord = this\.lordAt\(e\.clientX, e\.clientY\)/);
+});
+
+// ------------------------------------------------------------------ Q-LP40-2
+test('Q-LP40-2 (a): a phone\'s March card hides the host bar, folds to its title + castle row at the foot; the goal card folds', () => {
+  assert.equal(PL.marchUp('b', true), true);
+  assert.equal(PL.marchUp('b', false), false, 'no March card');
+  assert.equal(PL.marchUp('a', true), false, 'another layout choice keeps its own');
+  const s = src('../demo/src/phonelayout.mjs');
+  assert.match(s, /body\.dpl-marchup \.hand\{visibility:hidden!important\}/);
+  assert.match(s, /body\.dpl-marchup \.hand-pop\.dpl-march>:not\(\.pop-head\):not\(\.dpl-castles\)\{display:none!important\}/, 'title row (with its ×) and the castle row only');
+  assert.match(s, /body\.dpl-marchup \.hand-pop\.dpl-march\[data-mode="card"\]\{bottom:calc\(var\(--tabs, 56px\)/, 'at the foot, over the tabs');
+  assert.match(s, /const up = marchUp\(choice, !!far\);\n\s+if \(doc\.body\.classList\.contains\('dpl-marchup'\) !== up\) doc\.body\.classList\.toggle\('dpl-marchup', up\);/);
+  assert.equal(PL.PHONE_LAYOUT.march, 'b', 'the castle row stays (Q-LPP-2 b)');
+  const g = src('../demo/src/goalhud.mjs');
+  assert.match(g, /card\.classList\.toggle\('dg-march-fold', narrow\(\) && doc\.body\.classList\.contains\('dpl-marchup'\)\);/);
+  assert.match(g, /#demo-goal\.dg-march-fold \.dg-body\{display:none\}/);
+});
+
+// ------------------------------------------------------------------ the goal records
+const RULES = { holdBells: 20, lateEvery: 6 };
+const castle = (nation, holder, since) => ({ nation, p: nation, q: 1, tile: 12, holder, since });
+const rec = (turn, castles, extra = {}) => {
+  const progress = [0, 1, 2, 3, 4, 5].map(n => {
+    const mine = castles.filter(c => c.holder === n && c.nation !== n).map(c => ({ p: c.p, q: c.q, tile: c.tile, since: c.since, from: Math.max(c.since, 10), longAt: Math.max(c.since, 10) + 20 })).sort((a, b) => a.longAt - b.longAt);
+    return { nation: n, held: mine.length, own: 0, captured: mine.length, capturedLong: mine.filter(c => c.longAt <= turn).length, reachAt: mine.length >= 3 ? mine[2].longAt : null, castles: mine };
+  });
+  return { v: 1, kind: 'demo-goal', rules: RULES, need: 3, turn, turnSecs: 12, posted: 10, player: 1, castles, progress, nextWave: null, waveTroops: 100, leader: 3, result: null, ...extra };
+};
+
+// ------------------------------------------------------------------ Q-LP40-3
+test('Q-LP40-3 (a): the castle alarm names who attacked (EN + JA); without a known attacker it reads as before', () => {
+  const cs = [castle(0, 1, 50), castle(2, 3, 40), castle(3, 3, 0)];
+  const prev = rec(85, cs), g = rec(87, cs);
+  const [a] = GH.goalAlerts(prev, g, [{ p: 0, q: 1, tile: 12, bell: 86, left: 123, by: [1, 0, 0] }]);
+  assert.equal(a.kind, 'attacked');
+  assert.deepEqual(a.by, [0], 'the player\'s own nation left out, once each');
+  const n = GH.alertNotice(a);
+  assert.equal(n.words.en, 'Aster attacked your flag castle: Aster\'s castle (turn 86): it held, 123 left.');
+  assert.equal(n.words.ja, 'アステルがあなたの旗の城（アステルの城）を攻めました（ターン 86）。守り切りました（残り 123）。');
+  const [b] = GH.goalAlerts(prev, g, [{ p: 0, q: 1, tile: 12, bell: 86, left: null }]);
+  assert.equal(GH.alertNotice(b).words.en, 'Your flag castle is under attack: Aster\'s castle (turn 86): it held.');
+  // two attacks of one look: one sentence, each with its attacker
+  const cs2 = [castle(0, 1, 50), castle(2, 1, 40), castle(3, 3, 0)];
+  const two = GH.goalAlerts(rec(85, cs2), rec(87, cs2), [{ p: 0, q: 1, tile: 12, bell: 86, left: 5, by: [0] }, { p: 2, q: 1, tile: 12, bell: 86, left: 9, by: [2, 3] }]);
+  const w = GH.alertsNotice(two).words;
+  assert.equal(w.en, 'Your flag castles are under attack: Aster\'s castle by Aster (turn 86: it held, 5 left), Cinder\'s castle by Cinder + Dunmar (turn 86: it held, 9 left).');
+  assert.match(w.ja, /アステルの城をアステルが攻撃（ターン 86、守り切りました、残り 5）、シンダーの城をシンダー \+ ダンマールが攻撃/);
+  // the attackers come from the clash scene's own tile
+  const scene = { tiles: [{ idx: 12, attackers: [{ faction: 0 }, { faction: 4 }], defenders: [{ faction: 1 }] }, { idx: 3, attackers: [{ faction: 5 }], defenders: [] }] };
+  assert.deepEqual(GH.tileFactions(scene, 12).sort(), [0, 1, 4]);
+  assert.deepEqual(GH.attackersOf({ by: GH.tileFactions(scene, 12) }, 1), [0, 4]);
+  assert.deepEqual(GH.tileFactions(scene, 7), []);
+});
+
+// ------------------------------------------------------------------ Q-LP40-4
+test('Q-LP40-4 (b): the chronicle has a "held long ✓" line per castle and the game\'s end line (EN + JA), placed in turn order', () => {
+  const cs = [castle(0, 1, 50), castle(2, 1, 60), castle(4, 1, 70), castle(3, 3, 0), castle(5, 3, 95)];
+  const g = { ...rec(93, cs), result: { state: 'won', bell: 90, nations: [1], judgedBell: 90 } };
+  const ev = GH.goalEvents(g);
+  const longs = ev.filter(e => e.key.startsWith('long:'));
+  assert.deepEqual(longs.map(e => e.bell), [70, 80, 90], 'each at its own longAt');
+  assert.ok(longs.every(e => e.mine && e.p !== null));
+  assert.equal(longs[0].words.en, 'Borealis held Aster\'s castle for 20 turns ✓ (it counts toward Borealis\'s win)');
+  assert.equal(longs[0].words.ja, 'ボレアリスがアステルの城を20ターン守り切った ✓（ボレアリスの勝ちに数える）');
+  const end = ev.find(e => e.key === 'end:90');
+  assert.equal(end.bell, 90);
+  assert.equal(end.mine, true);
+  assert.equal(end.words.en, 'Borealis won: it held 3 rival flag castles for 20 turns each. The game is over.');
+  assert.equal(end.words.ja, 'ボレアリスの勝利：ほかの国の旗の城を3つ、それぞれ20ターン守り切りました。ゲームは終わりました。');
+  // a castle held long only after the end is not told (it counts for nothing): Fjordal's, held by Dunmar from 95
+  const late = { ...rec(140, cs), result: g.result };
+  assert.ok(!GH.goalEvents(late).some(e => e.holder === 3 && e.nation === 5), 'after the result');
+  assert.ok(!GH.goalEvents(rec(93, cs)).some(e => e.key.startsWith('end:')), 'no end line before a result');
+  // in the chronicle: the end line first at its turn, with the nation's mark; no "AI"
+  setLang('en');
+  const rows = chronicleRows([], () => false, 60, null, [], 1, ev.map(e => ({ ...e, seq: `dg-${e.key}` })));
+  assert.equal(rows[0].text, end.words.en);
+  assert.equal(rows[0].at, null, 'no place: plain text');
+  assert.deepEqual(rows.map(r => r.bell), [90, 90, 80, 70]);
+  assert.doesNotMatch(rows.map(r => r.text).join(' '), AI);
+  // wired: the card's poll adds them to the chronicle's lines with the castles' changes of hands
+  assert.match(src('../demo/src/goalhud.mjs'), /const moved = \[\.\.\.castleEvents\(prevRec, g\), \.\.\.goalEvents\(g\)\]\.filter\(e => !chron\.has\(e\.key\)\);/);
+});
+
+// ------------------------------------------------------------------ Q-LP40-5
+test('Q-LP40-5 (a): after a win judged at turn 133 and a castle lost at 134, the card stands at 3 / 3 "at the end", with a "Since then" line', () => {
+  const judged = [castle(0, 1, 100), castle(2, 1, 105), castle(3, 1, 113), castle(4, 4, 0)];
+  const result = { state: 'won', bell: 133, nations: [1], judgedBell: 133 };
+  const before = rec(133, judged, { result });
+  const now = rec(147, [castle(0, 1, 100), castle(2, 1, 105), castle(3, 3, 134), castle(4, 4, 0)], { result });
+  // the live card (the page before this fix): "2 / 3"
+  setLang('en');
+  assert.match(GH.cardHtml(GH.cardModel(now)), /Castles held long: 2 \/ 3/);
+  const ended = GH.endCastles(now, before);
+  assert.deepEqual(ended.map(c => c.holder), [1, 1, 1, 4], 'Dunmar\'s castle as it was judged, from the earlier record');
+  const m = GH.cardModel(GH.frozenRecord(now, ended));
+  assert.equal(m.capturedLong, 3);
+  assert.equal(m.frozenAt, 133);
+  assert.deepEqual(m.since, ['Dunmar took back Dunmar\'s castle (turn 134)']);
+  const h = GH.cardHtml(m);
+  assert.match(h, /Castles held long at the end \(turn 133\): 3 \/ 3 \(captured then: 3\)/);
+  assert.match(h, /data-dg-frozen="133"/);
+  assert.match(h, /Since then: Dunmar took back Dunmar&#39;s castle \(turn 134\)\./);
+  assert.match(h, /The game is over: you won\./);
+  assert.ok(!/Rival /.test(h), 'no rival race after the result');
+  setLang('ja');
+  const hj = GH.cardHtml(GH.cardModel(GH.frozenRecord(now, ended)));
+  assert.match(hj, /終わったとき（ターン 133）に守り切った城：3 \/ 3（そのとき取っていた城：3）/);
+  assert.match(hj, /その後：ダンマールがダンマールの城を取り返した（ターン 134）。/);
+  // no earlier record: a castle taken after the end is unknown — held by nobody, never the later holder
+  assert.equal(GH.endCastles(now)[2].holder, null);
+  // before a result nothing is frozen
+  assert.equal(GH.endCastles(rec(120, judged)), null);
+  assert.equal(GH.frozenRecord(rec(120, judged), null).frozen, undefined);
+});
+test('Q-LP40-5 (a): the castles as judged ride the save\'s goal section, so a reload after the end shows the same card', () => {
+  const judged = [castle(0, 1, 100), castle(2, 1, 105), castle(3, 1, 113), castle(4, 4, 0)];
+  const result = { state: 'won', bell: 133, nations: [1], judgedBell: 133 };
+  const now = rec(147, [castle(0, 1, 100), castle(2, 1, 105), castle(3, 3, 134), castle(4, 4, 0)], { result });
+  const ended = GH.endCastles(now, rec(133, judged, { result }));
+  const sec = JSON.parse(JSON.stringify(GH.toldRecord(now, ended)));
+  assert.deepEqual(sec.end, { bell: 133, castles: ended });
+  assert.deepEqual(GH.restoredEnd(sec, rec(160, now.castles, { result })), ended);
+  assert.equal(GH.restoredEnd(sec, rec(160, now.castles, { result: { ...result, bell: 140 } })), null, 'another result');
+  assert.equal(GH.restoredEnd({ ...sec, posted: 11 }, now), null, 'another game');
+  assert.equal(GH.restoredEnd({ ...sec, end: undefined }, now), null, 'an older save: made at the result instead');
+  assert.equal(GH.toldRecord(rec(120, judged)).end, undefined, 'no result: the section as before');
+  assert.deepEqual(GH.restoredPrev(sec, now)?.castles, sec.castles, 'the warnings\' baseline reads the section as before');
+  const s = src('../demo/src/goalhud.mjs');
+  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended\) : last;/);
+  assert.match(s, /if \(g\.result && !ended\) ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\);/);
+});
+
+// ------------------------------------------------------------------ nit-2
+test('nit-2: a report side of the player\'s whole nation says so, with the player\'s own hosts\' part (EN + JA)', () => {
+  const rows = [
+    { id: 'a', kind: 'arrival', faction: 5, before: 300, after: 236, mine: true },
+    { id: 'b', kind: 'arrival', faction: 5, before: 380, after: 380, mine: false },
+    { id: 'camp', kind: 'camp', faction: 6, before: 500, after: 436, mine: false },
+  ];
+  const [me] = sidesOf(rows);
+  assert.deepEqual([me.before, me.after, me.own], [680, 616, { before: 300, after: 236 }]);
+  setLang('en');
+  const v = flat(renderVersus(rows)), s = flat(renderSides(rows));
+  for (const h of [v, s]) {
+    assert.match(h, /\(your nation, all its hosts\)/);
+    assert.match(h, /of which your hosts: 300 → 236/);
+    assert.doesNotMatch(h, /\(you\)/);
+  }
+  setLang('ja');
+  assert.match(flat(renderVersus(rows)), /（あなたの国の全軍勢）[\s\S]*うちあなたの軍勢 300 → 236/);
+  // the player's hosts alone: "(you)", no part line, as before
+  const alone = [rows[0], rows[2]];
+  assert.equal(sidesOf(alone)[0].own, undefined);
+  setLang('en');
+  assert.match(flat(renderVersus(alone)), /\(you\)/);
+  assert.doesNotMatch(flat(renderVersus(alone)), /of which your hosts/);
+});
+
+// ------------------------------------------------------------------ nit-4
+test('nit-4: once the demo game has a result, "Hosts ready to march" is no longer a to-do (it opened March behind the result)', () => {
+  const store = (value, perHour, cap) => ({ value: value * 1000, frac: 0, rate: perHour * 1000, cap: cap * 1000, t0: 0 });
+  const holding = { p: 0, q: 1, site: 2, gen: 0, tier: 1, tile: 20, queue: [], transit: [], stores: [store(100, 0, 200), store(0, 0, 100), store(50, 0, 50)] };
+  const id = String(hostId({ p: 0, q: 1, site: 2, gen: 0, seq: 1 }));
+  const province = { p: 0, q: 1, entries: [{ id, state: 1, unit: 0, tile: 21, troops: 300_000, staminaValue: 120, staminaBell: 0, readyBell: 0, fromBell: 0, pendOp: 0 }] };
+  const FS = { mode: 'play', holdings: [holding], provinces: new Map([['0,1', { province }]]), nowBell: 50, chain: { now: () => 0 }, sample: { demo: { live: null } } };
+  assert.deepEqual(attentionItems(FS).filter(x => x.kind === 'idle').map(x => x.n), [1], 'while it is played');
+  for (const state of ['won', 'lost']) assert.deepEqual(attentionItems({ ...FS, demoEnded: { state, bell: 49 } }).filter(x => x.kind === 'idle'), [], state);
+  // outside the demo the flag means nothing
+  assert.equal(attentionItems({ ...FS, sample: null, demoEnded: { state: 'won', bell: 49 } }).filter(x => x.kind === 'idle').length, 1);
+});

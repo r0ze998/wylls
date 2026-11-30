@@ -54,6 +54,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
   Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
   sees while it is open: after a reload the chronicle has only the castles held by another nation at that moment.
+  It also has a line for every castle held long ("Borealis held Aster's castle for 20 turns ✓ (it counts toward
+  Borealis's win)", up to the result's turn) and, once the game has a result, the end: "Dunmar won: it held 3 rival flag
+  castles for 20 turns each. The game is over." (owner r0ze 2026-11-30 Q-LP40-4 (b)).
   The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
   (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
   explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
@@ -70,9 +73,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   village's own province comes first).
 - **Warnings.** A notice over the map and a flash of the goal card tell you when a rival nation holds 2 of the 3
   castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
-  turns unless you take one back"), when a castle you already held is attacked and held ("Your flag castle is under attack: Borealis's castle
-  (turn N): it held, 305 left" — the defenders left when the page has read the castle after that turn, else only "it
-  held"; two at once: "Your flag castles are under attack: … (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
+  turns unless you take one back"), when a castle you already held is attacked and held ("Aster attacked your flag castle: Borealis's castle
+  (turn N): it held, 305 left" — the attacker is who stood on the castle's tile in the clash (Q-LP40-3 (a)); the
+  defenders left when the page has read the castle after that turn, else only "it held"; without a known attacker the
+  line is "Your flag castle is under attack: …"; two at once: "Your flag castles are under attack: Borealis's castle by
+  Aster (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
   (turn N) …"; your own nation's castle: "… It now counts for Cinder"). When your own nation's castle passes from one
   rival to another, that is told too: "Aster took Ember's castle, your nation's castle, from Dunmar (turn N). It now
   counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
@@ -99,15 +104,26 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
     host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
-    and the order then says the arrival turn. Pressing a tile on the map still works.
+    and the order then says the arrival turn. Pressing a tile on the map still works. While that March card stands, the
+    host bar steps aside, the card is folded to its title row (its × leads back) and the castle row at the foot of the
+    screen, and the goal card folds to its header, so the lit tiles show (owner r0ze 2026-11-30 Q-LP40-2 (a)).
+- **Your character.** The large figure on the gold ring beside your village is your character, the village's lord.
+  Pressing it selects the village (its hand bar, with the village's hosts), not the tile under its feet (Q-LP40-1 (a)).
+  When it leads a host afield, pressing it selects that host.
+- **Clash reports.** When other hosts of your nation fought in the same clash, your side reads "Fjordal (your nation,
+  all its hosts) 680 → 616" with "of which your hosts: 300 → 236" under it; "Your losses" counts your own hosts.
 - **The end.** Once your nation holds all the castles the goal asks for long enough, the goal card says "All 3 held
   long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the turn is
   resolved, about 3 turns later). A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
   the map. The card then keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again")
   button, and under the rule it says "The game is over: Cinder won. Orders still go through, but they no longer change
-  the result." The rival lines and "To attack: …" are gone. The guide's march and castle steps say "Defeat: the game is
-  over" (or "Victory: …") with "Play again", and "While you wait" / "Things you can do" no longer suggest a march.
+  the result." The rival lines and "To attack: …" are gone. The card stands as the game was judged (Q-LP40-5 (a)):
+  "Castles held long at the end (turn N): k / 3 (captured then: n)" and each castle's row at that turn; a castle that
+  changed hands afterwards is one line under the rows, "Since then: Dunmar took back Dunmar's castle (turn N)." (kept
+  in the save, so a reload shows the same card). The guide's march and castle steps say "Defeat: the game is
+  over" (or "Victory: …") with "Play again", and "While you wait" / "Things you can do" / the to-do list no longer
+  suggest a march (no "Hosts ready to march" to-do after the result).
   Orders are not refused: a march you seal is still sent (owner r0ze 2026-11-30, Q-LP38-1 (a)). A reload shows the
   result screen again.
 
