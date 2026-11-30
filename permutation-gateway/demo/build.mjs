@@ -52,6 +52,17 @@ const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test
 const t0 = Date.now();
 await rm(OUT, { recursive: true, force: true });
 await cp(WEB, OUT, { recursive: true, filter: src => !SKIP.some(re => re.test(src)) });
+// the background music pack (item ㉓): MANIFEST.json and the state-named files it lists (bgm/README.md says how a take
+// was chosen and how to swap one). Fetched by the page only after the first gesture, one bed at a time (fx/music.mjs).
+{
+  const BGM = join(HERE, 'bgm'), manifest = JSON.parse(await readFile(join(BGM, 'MANIFEST.json'), 'utf8'));
+  await mkdir(join(OUT, 'frontier', 'bgm'), { recursive: true });
+  await cp(join(BGM, 'MANIFEST.json'), join(OUT, 'frontier', 'bgm', 'MANIFEST.json'));
+  for (const t of manifest.tracks) {
+    if (!/^[\w.-]+\.mp3$/.test(t.file) || t.file !== `${t.state}.mp3`) throw new Error(`walletless demo: bgm/MANIFEST.json names ${t.file} for ${t.state} (want <state>.mp3)`);
+    await cp(join(BGM, t.file), join(OUT, 'frontier', 'bgm', t.file));
+  }
+}
 
 // ------------------------------------------------------------------ the world bundle
 const embedded = {
