@@ -30,12 +30,12 @@ const AI = /\bAI\b/;
 
 // ------------------------------------------------------------------ Q-LP40-1
 /** A map that drew one character by its village at screen (200, 300), and maybe a host's figure elsewhere. */
-function fakeMap({ place = { at: 'home' }, host = null, alpha = 1 } = {}) {
+function fakeMap({ place = { at: 'home' }, host = null, alpha = 1, own = true } = {}) {
   const m = Object.create(FrontierMap.prototype);
   Object.assign(m, {
     drawnLod: 'tile', lod: 'tile', pick: null, keeps: { on: false }, source: () => ({}), cam: { drawn: { zoom: 1.4 } },
     art: { tokens: [{ x: 10, y: 20, p: 1, q: -1, tile: 4, faction: 2, kind: 'character', alpha, hosts: [],
-      character: { key: 'cinder', own: true, id: 'me', at: '1,-1,9', home: true, share: 1, place: { ...place, p: 1, q: -1, tile: 9 }, host } }] },
+      character: { key: 'cinder', own, id: 'me', at: '1,-1,9', home: true, share: 1, place: { ...place, p: 1, q: -1, tile: 9 }, host } }] },
     standAt: () => ({ k: 1 }), project: (x, y) => (x === 10 && y === 20 ? { x: 200, y: 300 } : { x: -999, y: -999 }),
   });
   return m;
@@ -62,6 +62,7 @@ test('Q-LP40-1 (a): a press on the character standing by its village selects its
 test('Q-LP40-1 (a): a character at the head of a host afield is hostAt\'s (the host), a veiled one nobody\'s; a host\'s figure still wins', () => {
   assert.equal(fakeMap({ place: { at: 'host' }, host: '77' }).lordAt(203, 280), null);
   assert.equal(fakeMap({ alpha: 0 }).lordAt(203, 280), null, 'given way to a scene: unseen, not pressable');
+  assert.equal(fakeMap({ own: false }).lordAt(203, 280), null, 'another player\'s character: as before (Q-FL40-1 open)');
   assert.ok(fakeMap({ place: { at: 'away' } }).lordAt(203, 280), 'its host on a march this browser holds no order of: it stands by its village');
   const m = fakeMap(), got = [];
   m.onSelect = h => got.push(h);
