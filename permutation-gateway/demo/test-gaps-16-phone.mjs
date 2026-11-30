@@ -37,7 +37,8 @@ const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
 // (the sources a fixture module may load: the two overlays and what they import — nothing else of the repo)
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/'];
+// (fix-loop40: goalhud.mjs reads the goal rule's pure progressOf from screens/demogoal.mjs — that one file, no import)
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demogoal.mjs'];
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-16-phone.html`, BOOT = `${pre}__tg16/boot.mjs`, SRC = `${pre}__src/`;
 const SEASON = /season|シーズン/i;
