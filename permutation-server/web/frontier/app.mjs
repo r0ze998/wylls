@@ -4432,6 +4432,16 @@ export const HUD_ACTIONS = {
     $('panel-body')?.querySelector?.('.order-body')?.scrollTo?.({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
   },
   goto: d => { leaveReport(); closeResPop(); goToItem({ p: num(d.p), q: num(d.q), tab: 'map' }); },
+  // (㉔-4 歴史) A chronicle line: to its place — the tile itself when the line knows it (a castle, an opened seal, a
+  // departure's origin). The camera aims at the part of the map nothing covers, and that part changes as the drawer turns
+  // from the chronicle to the place's card (on a phone the More sheet stood over half the map: the castle landed under the
+  // goal pill once the smaller card replaced it). So the aim is taken once more after the new drawer is laid out.
+  'chron-go': d => {
+    const at = { p: num(d.p), q: num(d.q), ...(d.tile !== undefined ? { tile: num(d.tile) } : {}) };
+    leaveReport(); closeResPop(); goToItem({ ...at, tab: 'map' });
+    const zoom = Number.isInteger(at.tile) ? 1.0 : 0.6;
+    requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
+  },
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -4474,6 +4484,8 @@ export const HUD_ACTIONS = {
     renderFeed();
   },
   'feed-filter': d => { FS.feedFilter = feed.FEED_FILTERS.includes(d.f) ? d.f : 'all'; invalidate('panel'); },
+  // (㉔-4 歴史: the chronicle's filter — a view of this page only, never saved)
+  'chron-filter': d => { FS.chronFilter = chronicleScreen.CHRON_FILTERS.includes(d.f) ? d.f : 'all'; invalidate('panel'); },
   // the status at the map: put a refusal away, or send the refused action once more
   'notice-close': () => { FS.notice = null; renderFeed(); invalidate('panel'); },
   'notice-retry': () => { const r = retryLast(); renderFeed(); return r; },

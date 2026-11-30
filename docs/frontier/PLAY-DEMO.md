@@ -54,6 +54,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
   Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
   sees while it is open: after a reload the chronicle has only the castles held by another nation at that moment.
+  The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
+  (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
+  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
+  tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
+  beside it. A line without a place (a march's result) has no pin.
 
   While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
   castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
