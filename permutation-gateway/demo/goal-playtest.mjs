@@ -35,11 +35,11 @@ export const PACE = { normal: [12, [3, 6]], slow: [18, [5, 8]], thin: [12, [3, 6
 /** The troops a human-paced player keeps on each castle it took, from the card's next wave (default: × 1.25). */
 const GUARD = { thin: () => 150, careful: w => Math.max(150, Math.round(w * 2)) };
 
-export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false }) {
+export async function game({ nation, strategy, turns, set = over, seed = 1, world = opt.world ?? 'bare', camp = 'guide', onLook = null, science = false, economy = false, ecoOpts = null }) {
   let real = 1_000_000;
   const page = world !== 'bare';
   const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
-    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(science ? { science } : {}) });
+    turn: TURN_SECS, delay: 3, landMs: 400, wall: () => real, goal: Object.keys(set).length ? set : true, ...(page ? { camps: true, travelers: true } : {}), ...(science ? { science } : {}), ...(economy ? { economy } : {}) });
   live.seen();
   const step = ms => { real += ms; live.clock(); };
   step(4_000);
@@ -48,7 +48,7 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
   const start = live.summary(), T0 = start.turn, t0 = real;
   const events = [];
   let lastHolders = null, orders = 0, refused = {};
-  const pst = { quota: 38, used: 0, day1: 144, built: new Set(), dest: new Map(), far: new Set(), t0: T0, rnd: rng(seed * 7919 + nation * 104729 + 17), next: null, camp: page && camp !== 'skip' ? 'todo' : 'none', campLog: [] };
+  const pst = { ecoOpts, quota: 38, used: 0, day1: 144, built: new Set(), dest: new Map(), far: new Set(), t0: T0, rnd: rng(seed * 7919 + nation * 104729 + 17), next: null, camp: page && camp !== 'skip' ? 'todo' : 'none', campLog: [] };
   const me = () => live.summary().me;
   const ord = (name, d, pv) => { const r = live.order(name, d, pv); if (r.ok) orders++; else refused[`${name}:${r.code}`] = (refused[`${name}:${r.code}`] ?? 0) + 1; return r; };
   for (let k = 0; k < turns; k++) {
@@ -58,10 +58,10 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
     if (lastHolders) g.castles.forEach((c, i) => { if (holders[i] !== lastHolders[i]) events.push({ turn: b - T0, castle: NAMES[c.nation], from: lastHolders[i] === null ? '-' : NAMES[lastHolders[i]], to: c.holder === null ? '-' : NAMES[c.holder] }); });
     lastHolders = holders;
     if (g.result) {
-      return { nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
+      return { ...(pst.eco ? { eco: { ...pst.eco, shares: g.economy.sites.map(x => x.share) } } : {}), nation: NAMES[nation], strategy, seed, result: g.result.state, by: g.result.nations.map(n => NAMES[n]).join('+'), paths: (g.result.paths ?? []).map(p => p.path).join('+'), turns: g.result.bell - g.posted, realMin: ((g.result.bell - g.posted) * TURN_SECS / 60).toFixed(1), orders, refused, events, waves: live.goalLog().filter(x => x.kind === 'wave'), camp: pst.campLog, firstCastle: firstCastle(events, NAMES[nation]) };
     }
     onLook?.(live, s);   // (fix-loop35: a test's look at the world every turn, before the player's orders)
-    play(live, s, ord, strategy, pst);
+    if (strategy === 'economy') await economyPlay(live, s, ord, pst); else play(live, s, ord, strategy, pst);
     step(TURN_SECS * 1000 * 0.5);
   }
   const g = live.goal();
@@ -74,6 +74,42 @@ export async function game({ nation, strategy, turns, set = over, seed = 1, worl
  * first), keep a host on what it took and send reinforcements when one is attacked. It spends at most the relay's
  * quota (38 orders, +40 at the game day's turn).
  */
+/**
+ * (item ㉑ economy) The scripted great-work player: a Woodcutter, a Quarry, a second of each; 200 Spearmen mustered at home
+ * as the caravans' escort; then a caravan from the goal card whenever it can load `minLoad` (or what the work still lacks)
+ * and its road is clear. A rival host standing on the road (the card's "blocked") is attacked by the home host when it is
+ * the stronger, else the caravans wait. `st.eco`: what it did.
+ */
+export async function economyPlay(live, s, ord, st, { builds = [1, 2, 1, 2], guard = 200, minLoad = 120 } = st.ecoOpts ?? {}) {
+  const m = s.me, e = s.goal?.economy, b = s.turn;
+  if (!m || !e) return;
+  st.eco ??= { built: 0, sent: 0, refused: {}, cleared: 0, guard: false };
+  const x = st.eco;
+  if (x.built < builds.length && ord('Build', { item: builds[x.built] }, { p: m.village[0], q: m.village[1] }).ok) x.built++;
+  if (x.built >= 2 && !x.guard && guard > 0) {
+    if (m.reserve[0] < guard) ord('Train', { unit: 0, n: guard }, null);
+    else if (ord('Muster', { unit: 0, troops: m.reserve[0], tile: m.tile }, { p: m.village[0], q: m.village[1] }).ok) x.guard = true;
+  }
+  if (x.built < builds.length) return;
+  const road = e.roads.find(r => r.own);
+  if (road?.blocked.length && guard <= 0) return;   // (a press-only player: it waits)
+  if (road?.blocked.length) {
+    const foe = [...road.blocked].sort((p, q) => q.troops - p.troops)[0];
+    const h = m.hosts.filter(y => y.state === 1 && y.troops >= 100 && !m.marches.some(z => z.host === y.id) && y.readyBell <= b).sort((p, q) => q.troops - p.troops)[0];
+    if (h && h.troops > foe.troops * 1.2) { if (live.testPlay.march(h.id, { p: foe.p, q: foe.q, tile: foe.tile }).ok) x.cleared++; return; }
+    // (too weak: train and muster a host twice the blocker's size, then attack it)
+    const want = Math.max(guard, Math.ceil((foe.troops * 2) / 100) * 100);
+    if (m.reserve[0] < want) ord('Train', { unit: 0, n: want - m.reserve[0] }, null);
+    else ord('Muster', { unit: 0, troops: m.reserve[0], tile: m.tile }, { p: m.village[0], q: m.village[1] });
+    return;
+  }
+  const left = e.lack.reduce((a, k) => a + k, 0), load = Math.min(e.rules.capacity, e.village.reduce((a, k, i) => a + Math.min(k, e.lack[i]), 0));
+  if (e.onRoad < e.rules.maxOnRoad && load > 0 && (load >= minLoad || load >= left)) {
+    const r = (await live.relay('POST', '/gw/f/sample/caravan', {})).body;
+    if (r.ok) x.sent++; else x.refused[r.code] = (x.refused[r.code] ?? 0) + 1;
+  }
+}
+
 /** The turn the player first took a castle of another nation (from the castles' changes), or null. */
 const firstCastle = (events, me) => events.find(e => e.to === me && e.castle !== me)?.turn ?? null;
 
