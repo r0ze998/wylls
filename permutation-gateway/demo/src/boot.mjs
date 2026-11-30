@@ -41,9 +41,16 @@ const NOTE_KEY = 'wylls-demo-save-note';
 const WORLD_ID = String(DEMO.worldId ?? 'dev');
 let LS = null;
 try { LS = globalThis.localStorage ?? null; } catch { LS = null; }
+/**
+ * The page's own `ps-` keys a fresh world keeps: the language, and the UI sound's mute (`ps-ffx:v1`, fx/audio.mjs
+ * MUTE_KEY: r0ze 2026-11-30 17:17 Q-BGM-3, the mute is the player's choice on this device, not the world's). Every
+ * other `ps-` key is the old guest's (its wallet, session, seal book) and goes.
+ */
+const KEEP_PS = new Set(['ps-lang', 'ps-ffx:v1']);
+const pageKey = k => k.startsWith('ps-') && !KEEP_PS.has(k);
 function freshStorage() {
   const lang = chooseLang();
-  for (const k of Object.keys(LS)) if (k.startsWith('ps-') && k !== 'ps-lang') LS.removeItem(k);
+  for (const k of Object.keys(LS)) if (pageKey(k)) LS.removeItem(k);
   // stage none: no Citizen yet (the page shows the nation picker); W.storageFor reads the viewer only for later stages
   for (const [k, v] of Object.entries(W.storageFor(null, { stage: 'none', lang, live: true }))) LS.setItem(k, v);
 }
@@ -67,7 +74,7 @@ const SAVER = createRecorder({ storage: LS, worldId: WORLD_ID, clock: CLOCK, fro
 function startOver(note = null) {
   SAVER.clear();
   try {
-    for (const k of Object.keys(LS ?? {})) if (k.startsWith('ps-') && k !== 'ps-lang') LS.removeItem(k);
+    for (const k of Object.keys(LS ?? {})) if (pageKey(k)) LS.removeItem(k);
     if (note) LS?.setItem(NOTE_KEY, note);
   } catch { /* the reload starts fresh anyway: there is no save */ }
   globalThis.location.reload();

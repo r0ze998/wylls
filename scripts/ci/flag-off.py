@@ -5,7 +5,8 @@ Guarded: ⑪(b) `declarative-effects` (#317), the ⑥ chain link JS (#329) and i
 `creation-experimental` (item6-slice2), the herald's test-only `creation-records` (item6-slice3) and the verifier's
 test-only `creation-rules` (item6-slice4), the two features allowed to turn `creation-experimental` on, and ⑪(b)'s
 page preview, frontier-wasm `ext-preview` (item11b-slice4: it turns `declarative-effects` on, and only
-scripts/build-wasm-preview.sh builds it, into a scratch module).
+scripts/build-wasm-preview.sh builds it, into a scratch module), and ⑪(b)'s verifier check VE, verify `ext-effects`
+(item11b-slice3, TEST-ONLY: the other crate that turns `declarative-effects` on).
 
   python3 scripts/ci/flag-off.py check              static rules (who may name or enable a flag; CI wiring)
   python3 scripts/ci/flag-off.py poison [rust|js]   replace every flag-off source by one that cannot be built or loaded
@@ -84,6 +85,14 @@ VERIFY_NAMERS = {
     'frontier-node/crates/verify/src/creation_rules.rs', VERIFY_GATE_FILE, VERIFY_TEST,
     'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py',
 }
+# ⑪(b) slice 3: the verifier's native check VE of declarative-extension histories, `ext-effects` (TEST-ONLY) = exactly
+# permutation-rules/declarative-effects. Only the verifier may define it, nothing may turn it on, only these files (plus
+# workstreams/11-extensions, docs and the FEATURE_JOBS) may name it, and HERALD_JOB runs its tests and poison-bites.
+VE_FEATURE = 'ext-effects'
+VE_ITEMS = ['permutation-rules/' + RUST_FEATURE]
+VE_SOURCES = ['frontier-node/crates/verify/src/ext_effects.rs']
+VE_TEST = 'frontier-node/crates/verify/tests/ext_effects.rs'
+VE_NAMERS = {VE_SOURCES[0], VERIFY_GATE_FILE, VE_TEST, 'scripts/ci/flag-off.py', 'scripts/tests/test_flag_off.py'}
 JS_DIR = 'workstreams/06-creation/src/chainlink'                      # ⑥ chain link, #329: off unless exactly "1"
 JS_SWITCHES = ('WYLLS_CREATION_CHAINLINK', 'wylls.creation.chainlink', 'chainlink=')
 # what only ⑥'s chain link says (permutation-server's own `chainlink` module, the legacy game's, is something else)
@@ -131,6 +140,13 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
     """Findings for one parsed Cargo.toml."""
     bad, own = [], rel == 'permutation-rules/Cargo.toml'
     for name, items in (data.get('features') or {}).items():
+        if name == VE_FEATURE:
+            if rel != VERIFY_TOML or items != VE_ITEMS:
+                bad.append(f'{rel}: [features] {VE_FEATURE} may only be the verifier\'s `{VE_FEATURE} = {VE_ITEMS}`')
+            continue
+        for it in items:
+            if it.split('/')[-1] == VE_FEATURE or it.split('?/')[-1] == VE_FEATURE:
+                bad.append(f'{rel}: feature `{name}` turns {VE_FEATURE} on')
         if name == PREVIEW_FEATURE:
             if rel != PREVIEW_TOML or items != PREVIEW_ITEMS:
                 bad.append(f'{rel}: [features] {PREVIEW_FEATURE} may only be frontier-wasm\'s `{PREVIEW_FEATURE} = {PREVIEW_ITEMS}`')
@@ -169,6 +185,8 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
         for dep, spec in (table or {}).items():
             if isinstance(spec, dict) and PREVIEW_FEATURE in (spec.get('features') or []):
                 bad.append(f'{rel}: [{where}] {dep} turns {PREVIEW_FEATURE} on')
+            if isinstance(spec, dict) and VE_FEATURE in (spec.get('features') or []):
+                bad.append(f'{rel}: [{where}] {dep} turns {VE_FEATURE} on')
             if isinstance(spec, dict) and CREATION_FEATURE in (spec.get('features') or []):
                 bad.append(f'{rel}: [{where}] {dep} turns {CREATION_FEATURE} on')
             if isinstance(spec, dict) and HERALD_FEATURE in (spec.get('features') or []):
@@ -205,6 +223,8 @@ def toml_rules(rel, data, ext_pkgs=frozenset()):
             bad.append(f'{rel}: [{section}.metadata] names {RUST_FEATURE}')
         if PREVIEW_FEATURE in repr(meta):
             bad.append(f'{rel}: [{section}.metadata] names {PREVIEW_FEATURE}')
+        if VE_FEATURE in repr(meta):
+            bad.append(f'{rel}: [{section}.metadata] names {VE_FEATURE}')
         if CREATION_FEATURE in repr(meta):
             bad.append(f'{rel}: [{section}.metadata] names {CREATION_FEATURE}')
         if HERALD_FEATURE in repr(meta):
@@ -256,7 +276,7 @@ def static_findings(root=None, files=None, workflows=None):
                 except tomllib.TOMLDecodeError as e:
                     bad.append(f'{rel}: unreadable ({e})')
             elif RUST_FEATURE in src or CREATION_FEATURE in src or HERALD_FEATURE in src or VERIFY_FEATURE in src \
-                    or PREVIEW_FEATURE in src:
+                    or PREVIEW_FEATURE in src or VE_FEATURE in src:
                 bad.append(f'{rel}: names a flag-off feature')
             continue
         if SKIP_TEXT.search(rel) or rel.startswith('docs/') or rel.startswith('.github/workflows/'):
@@ -273,6 +293,8 @@ def static_findings(root=None, files=None, workflows=None):
             bad.append(f'{rel}: names the test-only herald feature {HERALD_FEATURE}')
         if VERIFY_FEATURE in src and rel not in VERIFY_NAMERS and not rel.startswith('workstreams/06-creation/'):
             bad.append(f'{rel}: names the test-only verifier feature {VERIFY_FEATURE}')
+        if VE_FEATURE in src and rel not in VE_NAMERS and not rel.startswith(EXT_KERNEL_USERS):
+            bad.append(f'{rel}: names the test-only verifier feature {VE_FEATURE}')
         if re.search(r'(^|\s)--all-features(\s|$)', src, re.M) and re.search(r'\.(sh|mjs|js|py|json|ya?ml)$', rel) and rel not in RUST_NAMERS:
             bad.append(f'{rel}: --all-features turns every flag-off feature on')
         in06 = rel.startswith('workstreams/06-creation/')
@@ -313,6 +335,13 @@ def static_findings(root=None, files=None, workflows=None):
     vgate = f'#[cfg(feature = "{VERIFY_FEATURE}")]\npub mod creation_rules;\n'
     if vlib and (vlib.count(vgate) != 1 or vlib.count(VERIFY_FEATURE) != 1 or len(re.findall(r'\bmod creation_rules\b', vlib)) != 1):
         bad.append(f'{VERIFY_GATE_FILE}: `pub mod creation_rules;` must stand once, directly under its cfg, and nothing else may read the feature')
+    egate = f'#[cfg(feature = "{VE_FEATURE}")]\npub mod ext_effects;\n'
+    if vlib and (vlib.count(egate) != 1 or vlib.count(VE_FEATURE) != 1 or len(re.findall(r'\bmod ext_effects\b', vlib)) != 1
+                 or not vlib.endswith(egate)):
+        bad.append(f'{VERIFY_GATE_FILE}: `pub mod ext_effects;` must stand once, last, directly under its cfg, and nothing else may read the feature')
+    etest = text(VE_TEST, root)
+    if etest and not etest.lstrip().split('\n#![cfg', 1)[-1].startswith(f'(feature = "{VE_FEATURE}")]'):
+        bad.append(f'{VE_TEST}: the whole test crate must stand under #![cfg(feature = "{VE_FEATURE}")]')
     vtest = text(VERIFY_TEST, root)
     if vtest and not vtest.lstrip().split('\n#![cfg', 1)[-1].startswith(f'(feature = "{VERIFY_FEATURE}")]'):
         bad.append(f'{VERIFY_TEST}: the whole test crate must stand under #![cfg(feature = "{VERIFY_FEATURE}")]')
@@ -351,7 +380,7 @@ def workflow_findings(root, files):
         wf = yaml.safe_load(src) or {}
         for name, job in (wf.get('jobs') or {}).items():
             whole = yaml.safe_dump(job, allow_unicode=True)
-            for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE, VERIFY_FEATURE, *PREVIEW_NAMES):
+            for feat in (RUST_FEATURE, CREATION_FEATURE, HERALD_FEATURE, VERIFY_FEATURE, VE_FEATURE, *PREVIEW_NAMES):
                 if feat in whole and not (rel.endswith('/ci.yml') and name in FEATURE_JOBS):
                     bad.append(f'{rel}: job {name} names {feat} (only {sorted(FEATURE_JOBS)} build it, as host tests)')
             if '--all-features' in whole:
@@ -424,6 +453,10 @@ def workflow_findings(root, files):
             bad.append(f'{rel}: job {HERALD_JOB} no longer runs the verifier {VERIFY_FEATURE} tests')
         if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*-p verify [^\n]*--features {VERIFY_FEATURE}', hrun):
             bad.append(f'{rel}: job {HERALD_JOB} no longer proves that the poison stops a {VERIFY_FEATURE} verifier')
+        if f'--features {VE_FEATURE} --test ext_effects' not in hrun:
+            bad.append(f'{rel}: job {HERALD_JOB} no longer runs the verifier {VE_FEATURE} tests')
+        if not re.search(rf'flag-off\.py poison-bites cargo [^\n]*-p verify [^\n]*--features {VE_FEATURE}', hrun):
+            bad.append(f'{rel}: job {HERALD_JOB} no longer proves that the poison stops a {VE_FEATURE} verifier')
         node = '\n'.join(str(s.get('run', '')) for s in (jobs.get('frontier-node') or {}).get('steps') or [])
         if 'cargo test --locked -p herald --test creation' not in node:
             bad.append(f'{rel}: job frontier-node no longer runs the herald creation test without the feature (poisoned tree)')
@@ -440,6 +473,7 @@ def poison(kinds, force):
         todo += [(f, f'compile_error!("{MARK}: {RUST_FEATURE} is merged OFF");\n') for f in RUST_SOURCES]
         todo += [(f, f'compile_error!("{MARK}: {CREATION_FEATURE} is test-only");\n') for f in CREATION_SOURCES]
         todo += [(f, f'compile_error!("{MARK}: {PREVIEW_FEATURE} is merged OFF");\n') for f in PREVIEW_SOURCES]
+        todo += [(f, f'compile_error!("{MARK}: {VE_FEATURE} is test-only");\n') for f in VE_SOURCES]
     if 'js' in kinds:
         todo += [(f, f'// {MARK}\nthrow new Error("{MARK}: the ⑥ chain link is merged OFF, but this code loads it");\n') for f in js_sources()]
     for rel, body in todo:
