@@ -199,8 +199,8 @@ header adds "Marker N/65", and its lowest part is "Exploration: found the unexpl
 - **Where.** The marker is about **one long march (24 steps)** from your village, whatever nation you play; among
   such tiles, the one whose distances from the nations differ least (the design's rule for a map with no centre). A
   long march tires a host for some 60 turns, so the marker is never two marches away from your village. The card
-  says how far it is; while you compose a march, **"March here: the marker"** sends the host onto it (and, when a
-  rival holds it, "March here: take the marker from …").
+  says how far it is; while you compose a march, **"March here: the marker"** sends the host onto it (when a rival
+  holds it, "March here: take the marker from …"; while you hold it, "March here: reinforce the marker").
 - **Contests.** Once you have held it 8 turns, a rival marches on it every 8 turns: Dunmar (it favours exploration),
   or the AI village nearest the marker when you are Dunmar, with three times the next castle wave's troops. Keep
   sending troops. The AI nations do not contest each other's claims.

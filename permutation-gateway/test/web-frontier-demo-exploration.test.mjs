@@ -121,7 +121,7 @@ test('games: the player wins by exploration (Borealis, Dunmar; deterministic); i
 });
 
 test('the card and the result: EN + JA words, no "AI" in the new words; the alerts; the boot pin', () => {
-  const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expHowto', 'expPlantedLine', 'expLostLine', 'expNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
+  const keys = ['anyRule4', 'expTitle', 'expRule', 'expFar', 'expYours', 'expNone', 'expHeld', 'expYouHold', 'expGo', 'expStop', 'expTake', 'expReinforce', 'expHowto', 'expPlantedLine', 'expLostLine', 'expNote', 'pillExp', 'wonExp', 'lostExp', 'warnExpPlanted', 'warnExpHalf', 'warnExpLost', 'warnExpLeft', 'expPlantedOwn', 'markerLabel'];
   for (const l of ['en', 'ja']) for (const k of keys) {
     const v = TEXT[l][k];
     assert.ok(v !== undefined, `${l}.${k}`);
@@ -139,6 +139,7 @@ test('the card and the result: EN + JA words, no "AI" in the new words; the aler
   assert.match(rows, /data-act="dest-quick" data-p="1" data-q="-2" data-tile="37" data-dg-exp-go="1">March here: take the marker from (?:Dunmar|ダンマール)</);
   assert.match(rows, /(?:Dunmar|ダンマール) holds the marker: 20 \/ 65 turns/, 'the nation names follow the page\'s language (CIV_NAMES)');
   assert.doesNotMatch(explorationRows(xm, TEXT.en), /dest-quick/, 'the buttons only while a march is composed');
+  assert.match(explorationRows(explorationModel({ ...rec, exploration: { ...rec.exploration, holder: 0 } }), TEXT.en, { composing: true }), /data-dg-exp-go="1">March here: reinforce the marker</, 'holding it: reinforcements go by the same button');
   assert.match(explorationRows(xm, TEXT.ja, { composing: true }), /ここへ進軍：(?:Dunmar|ダンマール)から印を奪う/);
   assert.equal(explorationModel({ ...rec, exploration: undefined }), null);
   // the result screen

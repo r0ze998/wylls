@@ -145,6 +145,7 @@ export const TEXT = {
     expGo: 'March here: the marker',
     expStop: k => `March here: stop ${k} on the way`,
     expTake: n => `March here: take the marker from ${n}`,
+    expReinforce: 'March here: reinforce the marker',
     expHowto: 'To march: pick a host on the map, then use the button here.',
     expPlantedLine: (who, turn) => `Turn ${turn}: ${who} planted a claim on the marker.`,
     expLostLine: (who, turn, held) => `Turn ${turn}: ${who} lost the marker after ${held} turns.`,
@@ -262,6 +263,7 @@ export const TEXT = {
     expGo: 'ここへ進軍：未踏の印',
     expStop: k => `ここへ進軍：途中の休み場 ${k}`,
     expTake: n => `ここへ進軍：${n}から印を奪う`,
+    expReinforce: 'ここへ進軍：印の守りを増やす',
     expHowto: '進軍するには：地図で軍勢を選んでから、ここのボタンを押します。',
     expPlantedLine: (who, turn) => `ターン ${turn}：${who}が印に旗を立てました。`,
     expLostLine: (who, turn, held) => `ターン ${turn}：${who}が ${held} ターン守った印を失いました。`,
@@ -355,7 +357,7 @@ export function explorationRows(xm, t = T(), { composing = false } = {}) {
   if (!xm.marker) return '';
   const status = xm.holder === null ? t.expNone : xm.mine ? t.expYouHold : t.expHeld(nationName(xm.holder), xm.held, xm.hold);
   const far = xm.legs.length ? `<p class="dg-muted" data-dg-exp-legs="${xm.legs.length}">${esc(t.expFar(xm.steps, xm.legs.length))}</p>` : '';
-  const go = !composing ? `<p class="dg-muted">${esc(t.expHowto)}</p>` : xm.mine ? '' : `<p>${xm.legs.filter(l => !l.last).map((l, i) => `<button type="button" data-act="dest-quick" data-p="${l.p}" data-q="${l.q}" data-tile="${l.tile}" data-dg-exp-stop="${i + 1}">${esc(t.expStop(i + 1))}</button> `).join('')}<button type="button" data-act="dest-quick" data-p="${xm.marker.p}" data-q="${xm.marker.q}" data-tile="${xm.marker.tile}" data-dg-exp-go="1">${esc(xm.holder === null ? t.expGo : t.expTake(nationName(xm.holder)))}</button></p>`;
+  const go = !composing ? `<p class="dg-muted">${esc(t.expHowto)}</p>` : `<p>${xm.legs.filter(l => !l.last).map((l, i) => `<button type="button" data-act="dest-quick" data-p="${l.p}" data-q="${l.q}" data-tile="${l.tile}" data-dg-exp-stop="${i + 1}">${esc(t.expStop(i + 1))}</button> `).join('')}<button type="button" data-act="dest-quick" data-p="${xm.marker.p}" data-q="${xm.marker.q}" data-tile="${xm.marker.tile}" data-dg-exp-go="1">${esc(xm.mine ? t.expReinforce : xm.holder === null ? t.expGo : t.expTake(nationName(xm.holder)))}</button></p>`;
   const recent = xm.recent.slice(-3).map(y => (y.kind === 'planted' ? t.expPlantedLine(nationName(y.nation), y.bell) : y.kind === 'lost' ? t.expLostLine(nationName(y.nation), y.bell, y.held) : null)).filter(Boolean).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
   return `<p class="${xm.holder !== null && !xm.mine ? 'dg-rival' : 'dg-me'}" data-dg-exp-holder="${xm.holder ?? ''}">${esc(status)}</p>${far}${go}${recent}`;
 }
