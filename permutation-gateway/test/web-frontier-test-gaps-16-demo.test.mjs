@@ -266,7 +266,9 @@ test('#346 the goal card itself over a whole idle game: each warning once (one n
     assert.equal(flashOffOk, got.length, 'and over FLASH_MS later');
     assert.ok(rowsOn >= 1, `a castle row marked while it flashes (${rowsOn})`);
     assert.equal(rowsOff, got.length, 'no row still marked after FLASH_MS');
-    assert.equal(inval, got.length, 'the page asked to redraw its panel once per notice');
+    // (fix-v373, Q-V373-1 (a): and once at the result, which closes the warnings told before it — greyed in the list, no notice)
+    assert.equal(inval, got.length + 1, 'the page asked to redraw its panel once per notice, and once at the result');
+    assert.ok(A.s.feed.length >= got.length && A.s.feed.every(x => x.over === true), 'every warning told before the end is over');
     for (const x of got) { assert.equal(x.kind, 'goal'); assert.equal(x.lead, true); assert.doesNotMatch(`${x.words.en} ${x.words.ja}`, SEASON); }
     // the reloaded page: from turn 60 on, the same events as the first page, each once (nothing older)
     const after = got.filter(x => x.turn > 60).map(x => x.id), bIds = B.s.pushes.map(x => x.id);
