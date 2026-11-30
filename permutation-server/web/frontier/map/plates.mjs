@@ -33,7 +33,6 @@ import { VILLAGE } from './village.mjs';
 import { rowScale } from './tilt.mjs';
 import { paintActPip, paintStaminaRing } from './hostmarks.mjs';
 import { QUEUED, SCAFFOLD_SLOTS } from './villagework.mjs';
-import { paintRelationBadge, relationOf } from './relation.mjs';
 
 /**
  * The viewer's own village (world px on its tile; RADIUS is a hex's corner radius). Villages are drawn by code
@@ -106,8 +105,7 @@ export function plateModel(v, { badges = true } = {}) {
     else if (v.shield) row.push({ glyph: 'shield', text: '', tone: 'shield' });
     if (v.hosts > 0) row.push({ glyph: 'banner', text: fmtNum(v.hosts), tone: 'plain' });
   }
-  // (㉔-3: how the village stands to the viewer — 'ally' / 'hostile' carry a mark of their own shape at the row's end; map/relation.mjs)
-  return { name: villageName(v), chips, badges: row, rel: v.rel === 'ally' || v.rel === 'hostile' ? v.rel : null };
+  return { name: villageName(v), chips, badges: row };
 }
 
 /**
@@ -125,10 +123,9 @@ export function plateSize(g, m, k, { own = false, small = false } = {}) {
   g.font = `700 ${numSize}px ${SANS}`;
   const badges = m.badges.map(b => ({ ...b, w: 14 * u + (b.text ? 4 * u + (g.measureText?.(b.text)?.width ?? b.text.length * numSize * 0.6) : 0) }));
   const pad = 8 * u, sig = 16 * u, h1 = (own ? 26 : 24) * u, h2 = badges.length ? 20 * u : 0;
-  const relW = m.rel ? 5 * u + 18 * u : 0;
-  const w1 = pad + sig + 6 * u + nameW + chips.reduce((a, c) => a + 5 * u + c.w, 0) + relW + pad;
+  const w1 = pad + sig + 6 * u + nameW + chips.reduce((a, c) => a + 5 * u + c.w, 0) + pad;
   const w2 = badges.length ? badges.reduce((a, b) => a + b.w, 0) + (badges.length - 1) * 11 * u + 2 * 10 * u : 0;
-  return { u, w: Math.max(w1, w2), w1, w2, h: h1 + h2 - (h2 ? 1 * u : 0), h1, h2, pad, sig, nameW, nameSize, chipSize, numSize, chips, badges, rel: m.rel ?? null, relW };
+  return { u, w: Math.max(w1, w2), w1, w2, h: h1 + h2 - (h2 ? 1 * u : 0), h1, h2, pad, sig, nameW, nameSize, chipSize, numSize, chips, badges };
 }
 
 /**
@@ -193,8 +190,6 @@ export function paintPlate(g, ax, ay, m, S, { k = 1, faction = 0, own = false, m
     g.fillStyle = you ? YOU : BRASS_HI; g.fillText(c.text, x + 5 * u, cy + 0.5 * u);
     x += c.w;
   }
-  // the relation's mark (㉔-3): two linked rings for an ally, crossed swords for a foe — a shape, not a colour
-  if (S.rel) paintRelationBadge(g, S.rel, x + 5 * u + 9 * u, cy, 18 * u, { k, alpha: muted ? 0.8 : 1 });
   // the badges: an icon and a number each, one style
   if (r2) {
     let bx = r2.x + 10 * u;
@@ -268,10 +263,9 @@ export function plateRise(u, zoom, { rows = 2 } = {}) {
  *   constructions  `[{p, q, site, share}]`
  *   hostsOn        Map "P,Q,tile" → the whole troops of the owner's hosts standing on that village
  *   pass           the frame's label pass
- *   viewer         the viewer's nation (null: no relation marks), relationsAt(p, q) a Province's `relations` (㉔-3)
  * Returns how many plates were drawn.
  */
-export function paintPlates(g, { tiles = [], pills = [], constructions = [], hostsOn = null, zoom = 1, centre = null, pass = OPEN_PASS, t = 0, viewer = null, relationsAt = () => 0 } = {}) {
+export function paintPlates(g, { tiles = [], pills = [], constructions = [], hostsOn = null, zoom = 1, centre = null, pass = OPEN_PASS, t = 0 } = {}) {
   if (!g?.save) return 0;
   const r = RADIUS * zoom, k = 1 / zoom;
   const key = u => `${u.p},${u.pq},${u.idx}`;
@@ -304,7 +298,7 @@ export function paintPlates(g, { tiles = [], pills = [], constructions = [], hos
     if (n >= PLATE_MAX) break;
     if (pass.hiddenAt(key(u))) continue;
     const sight = u.lv === undefined || u.lv >= 3;
-    const m = plateModel({ p: u.p, pq: u.pq, site: u.site, tier: u.tier, provisional: !!u.provisional, shield: u.shield, rel: u.hero ? 'own' : relationOf(viewer, u.owner, relationsAt(u.p, u.pq)), garrison: sight ? u.garrison ?? null : null, hosts: sight ? onVillage.get(key(u)) ?? 0 : 0 }, { badges: u.hero || r >= PLATE_BADGES_R });
+    const m = plateModel({ p: u.p, pq: u.pq, site: u.site, tier: u.tier, provisional: !!u.provisional, shield: u.shield, garrison: sight ? u.garrison ?? null : null, hosts: sight ? onVillage.get(key(u)) ?? 0 : 0 }, { badges: u.hero || r >= PLATE_BADGES_R });
     const S = plateSize(g, m, k, { own: !!u.hero, small: !u.hero && r < PLATE_BADGES_R });
     const { ax, ay, leader, lean } = plateAnchor(u, S, k, rowScale(g, u.x, u.y));
     const at = pass.place(u.x, u.y, { x: ax + lean - S.w / 2, y: ay - leader * k - S.h, w: S.w, h: S.h }, { keep: false, reach: u.hero ? 150 : undefined });
@@ -350,12 +344,12 @@ export function paintPlates(g, { tiles = [], pills = [], constructions = [], hos
       else if (tok.pip) upright(g, tok.x, tok.y, () => paintActPip(g, tok.x + s * 0.3, tok.y - s * 1.0 * rowScale(g, tok.x, tok.y), k));
       continue;
     }
-    const { w, h } = pillSize(g, k, { ...tok, rel: tok.own ? 'own' : relationOf(viewer, tok.faction, relationsAt(tok.p, tok.q)) });
+    const { w, h } = pillSize(g, k, tok);
     const cy = tok.y - s * 1.08 * rowScale(g, tok.x, tok.y);
     const at = pass.place(tok.x, tok.y, { x: tok.x - w / 2, y: cy - h, w, h }, { keep: !!tok.own, reach: 60 });
     if (!at) continue;
     upright(g, tok.x, tok.y, () => {
-      const box = unitPill(g, tok.x + at.dx, cy + at.dy, k, { faction: tok.faction, troops: tok.troops, n: tok.n ?? 1, own: !!tok.own, status: tok.status ?? null, text: tok.text ?? null, t, dashed: !!tok.dashed, rel: tok.own ? 'own' : relationOf(viewer, tok.faction, relationsAt(tok.p, tok.q)) });
+      const box = unitPill(g, tok.x + at.dx, cy + at.dy, k, { faction: tok.faction, troops: tok.troops, n: tok.n ?? 1, own: !!tok.own, status: tok.status ?? null, text: tok.text ?? null, t, dashed: !!tok.dashed });
       // the viewer's own host afield: its stamina as a ring at the pill's right end (74 of 120 is a march), and a brass pip when it can act this turn
       if (tok.ring && box) paintStaminaRing(g, box.x + box.w + 14 * k, box.y + box.h / 2, k, tok.ring);
       if (tok.pip && box) paintActPip(g, box.x + box.w + (tok.ring ? 25 : 3) * k, box.y - 2 * k, k);
