@@ -324,8 +324,19 @@ async function noWalletPrompt(step) {
 async function relationsButton(step, picker) {
   // (it shows once the in-page world is made: 17 s after the load on a slow CI runner)
   const up = await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => true, () => false);
-  check(up, `${step}: the Relations button is placed on the map`);
-  if (!up) return;
+  if (!up) {
+    // (what the page had around: the button's size, the boxes it steps aside for, what stands at the left column's points)
+    const lay = await page.evaluate(() => {
+      const r = e => { if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
+      const b = document.getElementById('demo-rel-btn');
+      const boxes = [...document.querySelectorAll('#demo-trav-list,#demo-goal,#sample-tag,#panel,.sheet-handle,#tabs,.topbar,.dial,#feed > *,.toasts > *,.banner,.home-pointer,.hand,.hand-pop,#hud-tl > *,#rail > *,.map-tools > *,#minimap > *,.nchat-toggle')].map(e => `${e.id || e.className}${e.classList?.contains('placed') ? '(placed)' : ''}@${r(e)}`).filter(x => !x.endsWith('@null'));
+      const col = [160, 200, 240, 280, 320, 400, 500, 600].map(y => `${y}:${(document.elementsFromPoint(40, y)[0]?.id || document.elementsFromPoint(40, y)[0]?.className || '-').toString().slice(0, 18)}`);
+      return `view ${innerWidth}x${innerHeight}; button ${b ? `${b.hidden ? 'hidden ' : ''}${b.className || '-'} ${b.offsetWidth}x${b.offsetHeight} "${b.innerText}"` : 'none'}; ${boxes.join(' ; ')}; x=40 ${col.join(' ')}`;
+    });
+    check(false, `${step}: the Relations button is placed on the map (${lay})`);
+    return;
+  }
+  check(true, `${step}: the Relations button is placed on the map`);
   const where = () => page.evaluate(() => { const b = document.getElementById('demo-rel-btn'), r = b.getBoundingClientRect(); return b.classList.contains('placed') ? { k: `${Math.round(r.left)},${Math.round(r.top)}`, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } : { k: 'unplaced' }; });
   // Every frame for 3 s, in the page: where the button stands, and the boxes of what it steps aside for (the travelers'
   // button its slots follow, the bottom sheet, the goal card, the notices). It may move or hide only when one of those
