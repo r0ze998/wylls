@@ -63,6 +63,24 @@
 //! 400 ms gap alone read ≈ 0.58 tx/s (a 429 + `Retry-After: 10` every
 //! ≈ 17 s) where 1,050 ms reads ≈ 0.95 tx/s with none.
 //!
+//! **Shared archive (keeper-herald-share, `feed_shared_archive`, OFF by
+//! default).** The herald on the same host polls the same program on the
+//! same node from the same IP, and the node's per-method budget
+//! (≈ 10 `getTransaction` per 10 s per IP) is one budget for both
+//! (reports/rpc-load-audit.md: the herald starved this feed for hours).
+//! With `feed_shared_archive` naming the herald's findex archive, the
+//! poller still lists every signature itself (with all the checks above)
+//! and takes each listed transaction from that archive when it holds it
+//! and it checks (`findex::shared`: canonical signed bytes whose every
+//! signature verifies, the program named, slot / failed / block time as
+//! the node lists them; about one in `feed_shared_check_every` also
+//! fetched from the node and compared field by field); otherwise it asks
+//! the node as before. A failed check turns sharing off for the process.
+//! The records, their order and the store are the same as an unshared
+//! read's; what is trusted from the archive without a check is a
+//! record's metadata (logs, error text, units, fee, v0 lookup addresses)
+//! on records that were not sampled.
+//!
 //! **Limits (documented, not hidden).** The log is in memory (one program's
 //! history; a long season holds every transaction); finalized commitment
 //! lags `confirmed` by ~13 s on devnet; within one slot the order is the
@@ -440,18 +458,40 @@ impl Polled {
             {
                 self.progress_at = Some(now);
                 eprintln!(
-                    "frontier-keeper: feed: reading the history in chunks of {}: {} records read{}, {} listed still to fetch",
+                    "frontier-keeper: feed: reading the history in chunks of {}: {} records read{}, {} listed still to fetch{}",
                     self.poll.max_batch,
                     self.log.len(),
                     if self.store.is_some() { " and stored" } else { "" },
-                    self.held_back
+                    self.held_back,
+                    self.shared_note()
                 );
             }
         } else if self.progress_at.take().is_some() {
             eprintln!(
-                "frontier-keeper: feed: chunked read done: {} records read",
-                self.log.len()
+                "frontier-keeper: feed: chunked read done: {} records read{}",
+                self.log.len(),
+                self.shared_note()
             );
+        }
+    }
+
+    /// `; shared archive: …` for the progress lines (empty without one).
+    fn shared_note(&self) -> String {
+        match &self.poll.shared {
+            None => String::new(),
+            Some(sh) => {
+                let st = sh.stats();
+                format!(
+                    "; shared archive: {} taken without getTransaction, {} sampled, {} not held{}",
+                    st["used"],
+                    st["sampled"],
+                    st["missed"],
+                    match sh.disabled() {
+                        Some(w) => format!(", OFF: {w}"),
+                        None => String::new(),
+                    }
+                )
+            }
         }
     }
 
@@ -622,6 +662,10 @@ impl ClusterPort {
                     // Another endpoint: its own pacer (its own limit).
                     let wp = pacer_of(gap, cfg.rpc_feed_gap());
                     poll.witness = Some(client(w, &wp));
+                }
+                if let Some(d) = &cfg.feed_shared_archive {
+                    // keeper-herald-share (module note): off unless set.
+                    poll = poll.with_shared(d, cfg.feed_shared_check_every);
                 }
                 let pacing = FeedPacing {
                     poll: Duration::from_millis(cfg.feed_poll_ms),

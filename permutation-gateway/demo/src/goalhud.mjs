@@ -396,6 +396,7 @@ const CSS = `
 #demo-result button{border-radius:8px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer;border:1px solid #1d2a26;background:#fff}
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
+#panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 13px/1.35 system-ui,sans-serif}
 @media (max-width:700px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
 `;
 
@@ -633,14 +634,35 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       card.classList.toggle('dg-tight', tight);
       clearFeed();
       if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
-      card.classList.toggle('dg-off', met); return;
+      card.classList.toggle('dg-off', met); pickLine(); return;
     }
     card.classList.remove('dg-short', 'dg-forced', 'dg-tight');
     clearFeed();
-    const room = Math.floor(panel.getBoundingClientRect().top - card.getBoundingClientRect().top - 6);
+    // (verify-pr371: while the card is away — dg-off, no box — its top read 0, so the room looked big, the card came back,
+    //  measured its real top and went away again, at every fit: the card and the nations sheet's win line it hands to
+    //  (pickLine) flickered ~8 times a second on 375x667 before Join. Its own place is its CSS top, box or not.)
+    const room = Math.floor(panel.getBoundingClientRect().top - cardTop() - 6);
     card.classList.toggle('dg-off', room < 34);
     const mh = `${Math.max(34, room)}px`;
     if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
+    pickLine();
+  }
+  // (demo-phone-layout2, loop-play36 nit-7: before Join on a 375x667 phone the nations sheet reaches up to the top bar, so
+  //  the goal card had no room and was away — the win rule was nowhere on screen. While the card is away before Join, its
+  //  sentence stands in the sheet, under the "Playable demo" tag; it goes when the card shows or a nation is joined)
+  /** The card's top (screen px): its box's, or while it has none (dg-off) its CSS top (verify-pr371). */
+  function cardTop() {
+    if (card.getClientRects?.().length ?? true) return card.getBoundingClientRect().top;
+    return parseFloat(getComputedStyle(card).top) || 150;
+  }
+  function pickLine() {
+    const g = last, head = doc.querySelector('#panel .nations-head');
+    const want = !!g && !!head && narrow() && (g.posted === null || g.posted === undefined) && card.classList.contains('dg-off');
+    const text = want ? T().pick(g.need, g.rules?.holdBells) : '';
+    let el = doc.querySelector('#panel .dg-pickline');
+    if (!want) { el?.remove(); return; }
+    if (!el || el.previousElementSibling !== head) { el?.remove(); el = doc.createElement('p'); el.className = 'dg-pickline'; el.setAttribute('role', 'note'); head.after(el); }
+    if (el.textContent !== text) el.textContent = text;
   }
   // fitted and the flags placed again only when something moved: the map's picture, the page (the card's own render, the
   // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)

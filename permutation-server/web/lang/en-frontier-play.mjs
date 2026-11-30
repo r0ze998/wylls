@@ -748,7 +748,7 @@ export default {
   '訓練はすぐに終わり、兵は控えに入ります。': 'Training is instant; the troops join the reserve.',
   '詳細': 'Details',
   '軍勢のカードか地図の軍勢で「進軍させる」を押すと、命令を書けます。': 'Press “March” on a host\'s card or on a host on the map to write an order.',
-  '近くの行き先': 'Nearby destinations', '強すぎる': 'too strong',
+  '近くの行き先': 'Nearby destinations', '強すぎる': 'too strong', '守りを増やす': 'reinforce',
   '進軍の費用（単位：ランポート）': 'What a march costs (in lamports)',
   '進軍中': 'On the march',
   '開封のチップ': 'Tip for opening the seal',
