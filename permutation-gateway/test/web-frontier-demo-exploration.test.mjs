@@ -160,3 +160,16 @@ test('the card and the result: EN + JA words, no "AI" in the new words; the aler
   assert.match(goalAlerts(at(0, 10, 40), at(null, 0, null)).map(alertNotice)[0].words.ja, /数え直し/);
   assert.match(src('../demo/src/boot.mjs'), /goal: true, science: true, economy: true, exploration: true,/);
 });
+
+test('world 3 (as #375\'s research gate): exploration lives only in the walletless demo\'s in-page world — no judge, route, page or program reads it', async () => {
+  const { GOAL_KINDS } = await import('../src/frontier/world-goals.mjs');
+  assert.equal(GOAL_KINDS.find(k => k.id === 'unexplored-mark').live, false, 'the real (devnet / local) world-goals judge does not judge the marker');
+  // (every module of the real page, the gateway's routes and judges, and the Rust crates' JS: none names the module)
+  const { readdirSync, statSync } = await import('node:fs');
+  const root = new URL('../../', import.meta.url).pathname, hits = [];
+  const walk = d => { for (const n of readdirSync(root + d)) { const f = `${d}/${n}`; if (n === 'node_modules' || n === 'target' || n.startsWith('.')) continue; if (statSync(root + f).isDirectory()) walk(f); else if (/\.(mjs|js|rs)$/.test(n) && readFileSync(root + f, 'utf8').includes('demoexplore')) hits.push(f); } };
+  for (const d of ['permutation-server/web', 'permutation-gateway/src', 'permutation-prize/src']) walk(d);
+  assert.deepEqual(hits, [], 'the real page, the gateway routes and judges and the prize program never name it');
+  assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demoexplore/, 'the card reads the record only (no import)');
+  assert.match(src('../screens/liveworld.mjs'), /science = false, economy = false, exploration = false \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
+});
