@@ -10,21 +10,33 @@
 //      after the line it followed in the PR's file; a path only the PR changed takes the PR's line; a path both changed
 //      keeps main's line with the PR's notes (what it wrote in front of or after the base reason) around main's reason;
 //      a path the PR removed (main unchanged) is removed; a path main removed stays removed. Comment lines merge the same way, keyed by their text;
-//   3. every entry the scanner (`scan-node-key-tests.mjs --check`) reports stale gets closure= from
-//      `scan-node-key-tests.mjs --digest <path> [targets]` on the merged tree and the note
-//      `[YYYY-MM-DD re-pin on merge of origin/main <sha>; merged-tree closure]` in front of its reason;
-//   4. entries whose test file is gone from the merged tree are dropped (a reverted or deleted test);
-//   5. node-key-tests.txt (generated) is rewritten by the scanner; if it has conflict markers, main's copy (plus any
+//   3. every entry must be a review its own side's CI accepted: main's and the PR's committed trees (mainSha, prSha)
+//      are extracted and each side's own `scan-node-key-tests.mjs --check` runs there; an entry that side reports
+//      stale, malformed or with a missing target (e.g. a committed placeholder `closure=000…0  # TODO review`) is
+//      REFUSED, left out and listed (verify-repin F1);
+//   4. every entry the scanner (`--check`) reports stale on the merged tree is re-pinned ONLY when its merged closure
+//      gains nothing key-related over the closures that were reviewed (verify-repin F2 / Q-VR-1 gate): per closure file,
+//      `scan-node-key-tests.mjs --closure-report` counts key-API (PAT) and UNFOLLOWED (child_process, worker_threads,
+//      computed import, new Function) matches on the merged tree and on each side that has a valid entry for the path;
+//      a file whose count is higher than on every reviewed side → NEEDS REVIEW (the stale line is left as it was, exit 2).
+//      Otherwise closure= comes from `scan-node-key-tests.mjs --digest <path> [targets]` on the merged tree, with the
+//      note `[YYYY-MM-DD re-pin on merge of origin/main <sha>; merged-tree closure]` in front of its reason, and the
+//      summary lists the closure files whose bytes match neither reviewed side (a new CALL to a key-API file the closure
+//      already had names nothing new and cannot be seen statically: that list is what a reader checks);
+//   5. entries whose test file is gone from the merged tree are dropped (a reverted or deleted test);
+//   6. node-key-tests.txt (generated) is rewritten by the scanner; if it has conflict markers, main's copy (plus any
 //      `# seen by the guard` line only the PR had) is the starting point the scanner reads;
-//   6. `scan-node-key-tests.mjs --check` must exit 0, else this exits with its code (or 1);
-//   7. a summary (added / taken from PR / re-pinned / dropped / refused) is printed.
+//   7. a summary (added / taken from PR / re-pinned / dropped / NEEDS REVIEW / refused) is printed; exit 2 when anything
+//      was refused or needs review, else `scan-node-key-tests.mjs --check`'s exit code (0 only when the check passes).
 // It NEVER writes a review for a file that was not reviewed before: a line in the working-tree file whose path is
-// in neither the PR's nor main's committed file (typed in while resolving), or an entry without a valid closure=
-// (e.g. `<path>  # todo`), is refused, left out and listed; the run then exits 2. A brand-new test needs a human or
-// agent call-path review: write its line by hand with `scan-node-key-tests.mjs --digest`, commit it on the PR branch,
-// and run this again. A stale entry whose targets= file is gone is not re-pinned either (exit 2, review it again).
-// A re-pin only says the merged tree's closure is the one pinned; it is not a new review of what main changed.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+// in neither the PR's nor main's committed file (typed in while resolving), an entry without a well-formed closure=
+// (e.g. `<path>  # todo`) or one whose closure= its own side's tree does not produce, is refused, left out and listed.
+// A brand-new test needs a human or agent call-path review: write its line by hand with `scan-node-key-tests.mjs
+// --digest`, commit it on the PR branch (its CI checks it), and run this again. A stale entry whose targets= file is gone
+// is not re-pinned either (exit 2, review it again). A re-pin only says the merged tree's closure is the one pinned and
+// that it gained no key-API name, child process, worker or computed import; it is not a new review of what main changed.
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,21 +93,21 @@ for (const r of mainRows) {
   const p = P.get(r.key), b = B.get(r.key);
   if (!p) {
     if (b && b.line === r.line) { sum.removedByPr.push(r.key); continue; } // the PR removed it, main did not touch it
-    merged.push(r); continue;
+    merged.push({ ...r, from: ['main'] }); continue;
   }
-  if (!b && p.line !== r.line) { merged.push(r); sum.warnings.push(`both sides added ${r.key} independently; kept main's line`); continue; }
-  if (p.line === r.line || p.line === b.line) { merged.push(r); continue; } // same, or only main changed it
-  if (b.line === r.line) { merged.push(p); if (p.path) sum.fromPr.push(p.path); continue; } // only the PR changed it
+  if (!b && p.line !== r.line) { merged.push({ ...r, from: ['main'] }); sum.warnings.push(`both sides added ${r.key} independently; kept main's line`); continue; }
+  if (p.line === r.line || p.line === b.line) { merged.push({ ...r, from: ['main'] }); continue; } // same, or only main changed it
+  if (b.line === r.line) { merged.push({ ...p, from: ['pr'] }); if (p.path) sum.fromPr.push(p.path); continue; } // only the PR changed it
   // both changed: main's line, with the PR's notes around main's reason
-  if (!r.entry || !p.entry || !b.entry) { merged.push(r); sum.warnings.push(`both sides changed ${r.key}; kept main's line`); continue; }
+  if (!r.entry || !p.entry || !b.entry) { merged.push({ ...r, from: ['main'] }); sum.warnings.push(`both sides changed ${r.key}; kept main's line`); continue; }
   const at = p.entry.reason.indexOf(b.entry.reason);
-  if (at < 0) { merged.push(r); sum.warnings.push(`both sides changed ${r.path}; the PR's reason does not contain the base reason, kept main's (check by hand)`); continue; }
+  if (at < 0) { merged.push({ ...r, from: ['main'] }); sum.warnings.push(`both sides changed ${r.path}; the PR's reason does not contain the base reason, kept main's (check by hand)`); continue; }
   const has = x => !x.trim() || r.entry.reason.includes(x.trim()); // main already carries it
   const before = p.entry.reason.slice(0, at), after = p.entry.reason.slice(at + b.entry.reason.length);
   const targets = p.entry.targets.join(',') !== b.entry.targets.join(',') ? p.entry.targets : r.entry.targets;
   if (targets !== r.entry.targets && r.entry.targets.join(',') !== b.entry.targets.join(',')) sum.warnings.push(`both sides changed targets of ${r.path}; took the PR's`);
   const e = { ...r.entry, targets, reason: `${has(before) ? '' : before}${r.entry.reason}${has(after) ? '' : after}` };
-  merged.push({ ...r, line: fmt(e), entry: e }); sum.prefixed.push(r.path);
+  merged.push({ ...r, line: fmt(e), entry: e, from: ['main', 'pr'] }); sum.prefixed.push(r.path);
 }
 // the PR's keys main lacks: added only when the PR added them (main removing a key wins)
 for (let i = 0; i < prRows.length; i++) {
@@ -104,22 +116,59 @@ for (let i = 0; i < prRows.length; i++) {
   if (p.path && !p.entry) { sum.refused.push(`${p.path}  (no valid closure= on the PR side: never reviewed)`); continue; }
   let at = merged.length;
   for (let j = i - 1; j >= 0; j--) { const k = merged.findIndex(r => r.key === prRows[j].key); if (k >= 0) { at = k + 1; break; } }
-  merged.splice(at, 0, p);
+  merged.splice(at, 0, { ...p, from: ['pr'] });
   if (p.path) sum.added.push(p.path);
 }
 // refusals: paths typed into the working-tree file (the PR's lines without a valid closure were refused above)
 const kept = merged;
 for (const w of parse(workText)) if (w.path && !P.has(w.key) && !M.has(w.key)) sum.refused.push(`${w.path}  (only in the working-tree file: in neither the PR's nor main's committed file)`);
-// 4: the test file is gone
-const rows = kept.filter(r => {
+// 5: the test file is gone
+const present = kept.filter(r => {
   if (r.path && !existsSync(join(root, r.path))) { sum.dropped.push(r.path); return false; }
   return true;
+});
+
+// 3 (verify-repin F1): every entry must be a review its own side's CI accepted. Each side's committed tree (mainSha,
+// prSha) is extracted and that tree's own scanner runs `--check` there; an entry it reports stale, malformed or with a
+// missing target (a placeholder like `closure=000…0  # TODO review`, a made-up or stale digest) was never a valid review
+// on that side: refused and left out (never re-pinned into a real-looking one). An entry from both sides (both changed:
+// main's closure + the PR's notes) must pass on both.
+const tmp = mkdtempSync(join(os.tmpdir(), 'repin-sides-'));
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+const sideSha = { main: mainSha, pr: prSha }, sideName = { main: "main's", pr: "the PR's" };
+const tree = {};
+for (const side of ['main', 'pr']) {
+  const dir = join(tmp, side), tar = join(tmp, `${side}.tar`);
+  mkdirSync(dir);
+  execFileSync('git', ['archive', '--format=tar', '-o', tar, sideSha[side]], { cwd: root });
+  execFileSync('tar', ['-xf', tar, '-C', dir]);
+  rmSync(tar);
+  tree[side] = dir;
+}
+const sideEnv = dir => ({ ...process.env, WS04_SCAN_ROOT: dir, GIT_DIR: join(tmp, 'no-git'), GIT_CEILING_DIRECTORIES: tmp });
+const bad = {};
+for (const side of ['main', 'pr']) {
+  const own = join(tree[side], 'scripts/ci/scan-node-key-tests.mjs');
+  const c = spawnSync(process.execPath, [existsSync(own) ? own : scanner, '--check'], { cwd: tree[side], env: sideEnv(tree[side]), encoding: 'utf8' });
+  if (![0, 3, 5].includes(c.status)) { console.error(`cannot check ${sideName[side]} tree ${sideSha[side].slice(0, 9)} (scanner exit ${c.status}):\n${c.stderr}`); process.exit(1); }
+  bad[side] = new Set([
+    ...[...c.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]),
+    ...[...c.stderr.matchAll(/target not found \([^)]*\): (\S+)/g)].map(m => m[1]),
+    ...[...c.stderr.matchAll(/needs '[^\n]*?': (\S+)/g)].map(m => m[1]),
+  ]);
+}
+const rows = present.filter(r => {
+  if (!r.entry) return true;
+  const no = r.from.filter(side => bad[side].has(r.path));
+  if (!no.length) return true;
+  sum.refused.push(`${r.path}  (closure= does not match ${no.map(side => `${sideName[side]} own tree ${sideSha[side].slice(0, 9)}`).join(' nor ')}: never a valid review there)`);
+  return false;
 });
 
 const writeReviewed = () => { writeFileSync(join(root, REVIEWED), rows.map(r => r.line).join('\n') + '\n'); };
 writeReviewed();
 
-// 5: the generated list; unresolvable conflict markers → main's copy plus the PR's own guard lines
+// 6: the generated list; unresolvable conflict markers → main's copy plus the PR's own guard lines
 const listPath = join(root, LIST);
 if (existsSync(listPath) && readFileSync(listPath, 'utf8').split('\n').some(l => MARKER.test(l))) {
   const guard = t => t.includes('# seen by the guard') ? t.slice(t.indexOf('# seen by the guard')).split('\n').slice(1).filter(l => l && !l.startsWith('#')) : [];
@@ -128,25 +177,62 @@ if (existsSync(listPath) && readFileSync(listPath, 'utf8').split('\n').some(l =>
 }
 
 const scan = args => spawnSync(process.execPath, [scanner, ...args], { cwd: root, encoding: 'utf8' });
-// 3: stale entries, as the scanner reports them, re-pinned with --digest
+// 4: stale entries, as the scanner reports them, re-pinned with --digest
 const shortSha = mainSha.slice(0, 9);
 const note = `[${new Date().toISOString().slice(0, 10)} re-pin on merge of origin/main ${shortSha}; merged-tree closure]`;
 const first = scan(['--check']);
 const stale = new Set([...first.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => m[1]));
 for (const m of first.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)) sum.needsReview.push(`${m[2]}  (targets gone: ${m[1]})`);
+// 4 (cont., verify-repin F2, Q-VR-1 gate): a re-pin is mechanical only when the merged closure gains nothing key-related over
+// the closures that were reviewed. The sides that reviewed a path = those whose committed file has a valid entry for it
+// (checked above); their closures (with their own targets=) and the merged one are compared file by file
+// (`scan-node-key-tests.mjs --closure-report`: sha256 and the number of key-API (PAT) / UNFOLLOWED matches). A file whose
+// count is higher on the merged tree than on every reviewed side (a new file naming a key API, a new key-API name in a
+// file, a new child_process / worker_threads / computed import) → NEEDS REVIEW, not re-pinned, exit 2. Otherwise the
+// re-pin lists the closure files that differ from every reviewed side: a new call to an EXISTING key-API file (no new
+// name anywhere) is not visible statically, so that list is what a reader checks.
+let reports = 0;
+const report = (dir, args) => {
+  if (!args.length) return {};
+  const out = join(tmp, `report-${reports++}.json`);
+  const res = spawnSync(process.execPath, [scanner, '--closure-report', out, ...args], { cwd: dir, env: dir === root ? process.env : sideEnv(dir), encoding: 'utf8' });
+  if (res.status !== 0 || !existsSync(out)) { console.error(`--closure-report failed (exit ${res.status}):\n${res.stderr}`); process.exit(1); }
+  return JSON.parse(readFileSync(out, 'utf8'));
+};
+const spec = (path, targets) => (targets.length ? `${path}=${targets.join(',')}` : path);
+const todo = rows.filter(r => r.entry && stale.has(r.path));
+const reviewedBy = r => ['main', 'pr'].map(side => [side, (side === 'main' ? M : P).get(r.path)?.entry]).filter(([side, e]) => e && !bad[side].has(r.path));
+const rMerged = report(root, todo.filter(r => r.entry.targets.every(t => existsSync(join(root, t)))).map(r => spec(r.path, r.entry.targets)));
+const rSide = Object.fromEntries(['main', 'pr'].map(side => [side, report(tree[side], todo.flatMap(r => reviewedBy(r).filter(([s]) => s === side).map(([, e]) => spec(r.path, e.targets))))]));
+const changedNote = {};
 for (const r of rows) {
   if (!r.entry || !stale.has(r.path)) continue;
   const gone = r.entry.targets.filter(t => !existsSync(join(root, t)));
   if (gone.length) { sum.needsReview.push(`${r.path}  (targets gone: ${gone.join(', ')})`); continue; }
+  const sides = reviewedBy(r).map(([side, e]) => new Map((rSide[side][spec(r.path, e.targets)] ?? []).map(f => [f.file, f])));
+  const gainedKey = [], gainedUnf = [], changed = [];
+  for (const f of rMerged[spec(r.path, r.entry.targets)] ?? []) {
+    const was = sides.map(m => m.get(f.file));
+    const refKey = Math.max(0, ...was.map(w => w?.key ?? 0)), refUnf = Math.max(0, ...was.map(w => w?.unfollowed ?? 0));
+    if (f.key > refKey) gainedKey.push(`${f.file} (${refKey}→${f.key})`);
+    if (f.unfollowed > refUnf) gainedUnf.push(`${f.file} (${refUnf}→${f.unfollowed})`);
+    if (!was.some(w => w?.sha256 === f.sha256)) changed.push(was.some(Boolean) ? f.file : `${f.file} (new)`);
+  }
+  if (!sides.length || gainedKey.length || gainedUnf.length) {
+    const what = [gainedKey.length && `key-API names gained in ${gainedKey.join(', ')}`, gainedUnf.length && `child process / worker / computed import gained in ${gainedUnf.join(', ')}`, !sides.length && 'no side has a valid review of it'].filter(Boolean);
+    sum.needsReview.push(`${r.path}  (closure on the merged tree: ${what.join('; ')}; review the call path again and pin it by hand)`);
+    continue;
+  }
+  changedNote[r.path] = changed;
   const d = scan(['--digest', r.path, ...r.entry.targets]);
   const m = /^closure=([0-9a-f]{64})/.exec(d.stdout);
   if (d.status !== 0 || !m) { sum.needsReview.push(`${r.path}  (--digest failed: ${d.stderr.trim()})`); continue; }
   r.entry = { ...r.entry, closure: m[1], reason: r.entry.reason.startsWith(note) ? r.entry.reason : `${note} ${r.entry.reason}` };
   r.line = fmt(r.entry);
-  sum.repinned.push(r.path);
+  sum.repinned.push(`${r.path}${changedNote[r.path].length ? `  (closure files changed since its review: ${changedNote[r.path].join(', ')})` : ''}`);
 }
 writeReviewed();
-// 5 (cont.) + 6: rewrite the generated list, then the check
+// 6 (cont.) + 7: rewrite the generated list, then the check
 scan([]);
 const check = scan(['--check']);
 
@@ -161,10 +247,9 @@ show2('dropped (test file gone)', sum.dropped);
 show2('warnings', sum.warnings);
 show2('NEEDS REVIEW (not re-pinned)', sum.needsReview);
 show2('REFUSED (never reviewed; a call-path review must write the line by hand)', sum.refused);
-console.log(`totals: added ${sum.added.length}, re-pinned ${sum.repinned.length}, dropped ${sum.dropped.length}, refused ${sum.refused.length}`);
-if (check.status !== 0) {
-  console.error(`scan-node-key-tests.mjs --check exited ${check.status}:\n${check.stderr.trim()}`);
-  process.exit(check.status || 1);
-}
-console.log(`scan-node-key-tests.mjs --check: 0 (${check.stdout.trim()})`);
+console.log(`totals: added ${sum.added.length}, re-pinned ${sum.repinned.length}, dropped ${sum.dropped.length}, refused ${sum.refused.length}, needs review ${sum.needsReview.length}`);
+if (check.status !== 0) console.error(`scan-node-key-tests.mjs --check exited ${check.status}:\n${check.stderr.trim()}`);
+else console.log(`scan-node-key-tests.mjs --check: 0 (${check.stdout.trim()})`);
+// refusals and NEEDS REVIEW win (exit 2: a person must look); otherwise a failing final check is propagated
 if (sum.refused.length || sum.needsReview.length) process.exit(2);
+if (check.status !== 0) process.exit(check.status || 1);
