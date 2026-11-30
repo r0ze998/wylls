@@ -16,7 +16,7 @@ import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.m
 import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
 import { villageName } from '../../../permutation-server/web/frontier/map/plates.mjs';
 import { RELATION_HELP, RELATION_IDS, RELATION_TEXT, calmPair, relationOf, relationSvg } from '../../../permutation-server/web/frontier/map/relation.mjs';
-import { pickSlot } from './travelhud.mjs';
+import { mapUnder, pickSlot } from './travelhud.mjs';
 import { redrawLoop } from './redraw.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -207,7 +207,7 @@ export function startRelationsHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== btn && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, btn, panel)) return false; } return true; };
   let placedAt = 0;
   function place() {
     if (btn.hidden) return;
@@ -218,7 +218,12 @@ export function startRelationsHud(doc = globalThis.document) {
     const tb = trav && trav.classList.contains('placed') && seen(trav) ? box(trav) : null;
     const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
     const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
+    // (fix-relations2: where it stands now first, while that is still free map — it moves only when it must. Its other slots
+    //  follow the travelers' button, which steps aside when this card opens over it or the phone's sheet jumps for a
+    //  frame: following it, the button left the finger's place between two taps)
+    const now = btn.classList.contains('placed') ? { left: parseFloat(btn.style.left), top: parseFloat(btn.style.top) } : null;
     const slots = [
+      now,
       tb ? { left: tb.r + 8, top: (tb.t + tb.b - h) / 2 } : null,
       tb ? { left: tb.l, top: tb.b + 8 } : null,
       tb ? { left: tb.l, top: tb.t - h - 8 } : null,
