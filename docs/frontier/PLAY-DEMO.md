@@ -17,7 +17,9 @@ Quoted texts are the English page's own words. The top-right button switches 日
 
 Six nations share a small map: a centre (ring 0), an inner ring of provinces (ring 1) and an outer ring (ring 2). You
 pick a nation and get your first village at once. Every other nation, and your own, has an AI village. The map does not
-tell you whether a village is ruled by a person or by the AI. **One turn is 12 seconds** of real time, which is 10
+tell you whether a village is ruled by a person or by the AI, and neither does anything else once you have joined: the
+goal card, the notices, the chronicle, the village cards and the result name nations by what they did, never "AI" (only
+the note on the nation picker says it). **One turn is 12 seconds** of real time, which is 10
 minutes on the demo's game clock. The first turn begins 3 seconds after the page loads. Times on the page are game time.
 
 ## 2. The goal: take 3 rival flag castles and hold each for 20 turns
@@ -40,16 +42,24 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
     been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
     "Held long k/3" (also while a win is being confirmed: "Held long 3/3 ✓ Confirming…");
-  - each castle: who holds it and its "n/20 turns" timer, or "held long ✓";
+  - each castle: who holds it and its "n/20 turns" timer, or "held long ✓"; a castle you hold also says its defenders
+    as the page last read them ("305 on guard");
   - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
     (counts for (nation))" with that rival's timer: it counts toward the rival's win;
   - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
-    (after the last of them is held long it says "wins in 0 turns" until the result screen, about 3 turns later);
-  - "Next AI attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
+    (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
+    the result comes in a few turns" until the result screen, about 3 turns later;
+  - "Next rival attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
 
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
   Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
   sees while it is open: after a reload the chronicle has only the castles held by another nation at that moment.
+  The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
+  (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
+  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
+  tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
+  beside it. A line without a place (a march's result) has no pin.
 
   While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
   castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
@@ -60,11 +70,16 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   village's own province comes first).
 - **Warnings.** A notice over the map and a flash of the goal card tell you when a rival nation holds 2 of the 3
   castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
-  turns unless you take one back"), when a castle you already held is attacked ("Your flag castle is under attack: …";
-  two at once: "Your flag castles are under attack: …, …") and when you lose one ("You lost Dunmar's castle to Cinder
-  (turn N) …"; your own nation's castle: "… It now counts for Cinder"). The turn in a loss (and in a capture) is the
+  turns unless you take one back"), when a castle you already held is attacked and held ("Your flag castle is under attack: Borealis's castle
+  (turn N): it held, 305 left" — the defenders left when the page has read the castle after that turn, else only "it
+  held"; two at once: "Your flag castles are under attack: … (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
+  (turn N) …"; your own nation's castle: "… It now counts for Cinder"). When your own nation's castle passes from one
+  rival to another, that is told too: "Aster took Ember's castle, your nation's castle, from Dunmar (turn N). It now
+  counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
+  flash) says its race stops: "Dunmar lost Aster's castle: its race to win stops (2/3)." (Q-LP39-3 a). The turn in a loss (and in a capture) is the
   turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
-  later; until then the card still shows the castle as yours. Warnings of the same moment come as one notice, the most
+  later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
+  the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
@@ -77,7 +92,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     "Continue sideways anyway" closes it until you reload.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
-    order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a).
+    order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
+    screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
+    you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
   - A host's card → **March** keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
@@ -87,10 +104,12 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the turn is
   resolved, about 3 turns later). A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
   clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
-  the map. After that, nothing on the page says the game is over: the card keeps its last lines (the rival's "wins in
-  0 turns"), the guide and "Things you can do" still suggest marches, and a march you seal is still sent. Only "Start
-  over" (or a reload, which shows the result screen again) begins a new game. (Whether this should change is an open
-  question for the owner, Q-LP38-1.)
+  the map. The card then keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again")
+  button, and under the rule it says "The game is over: Cinder won. Orders still go through, but they no longer change
+  the result." The rival lines and "To attack: …" are gone. The guide's march and castle steps say "Defeat: the game is
+  over" (or "Victory: …") with "Play again", and "While you wait" / "Things you can do" no longer suggest a march.
+  Orders are not refused: a march you seal is still sent (owner r0ze 2026-11-30, Q-LP38-1 (a)). A reload shows the
+  result screen again.
 
 ### The AI nations
 
@@ -111,7 +130,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - a wave host left at home marches again with the next wave;
   - the other AI nations stop taking their castles back from the leader.
 
-  The card then says "The AI waves now come every 5 turns and grow faster each time." The goal itself does not change.
+  The card then says "The rival waves now come every 5 turns and grow faster each time." The goal itself does not change.
   Because of this every game ends, and a game that is still open at about turn 128 now usually ends with the AI winning
   (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 
@@ -139,7 +158,10 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 6. **"Take a flag castle"** (#327): "March a host on another nation's flag castle and take it ("March here" on the goal
    card, top left). Once you take a castle, its hold time toward the win starts." The step is done while your nation
    holds a flag castle of another nation, and it comes back if you lose that castle and hold no other. Claiming a tile
-   is no longer a guide step: "Claim a tile" stays on the village screen (§5).
+   is no longer a guide step: "Claim a tile" stays on the village screen (§5). When every host you have must rest more
+   than 5 turns before it can march (a camp fight costs stamina) and your stores pay for at least 200 troops, the step's
+   button is "Train a new host for the castle" (the village's Train card, set to what the stores pay for), then "Form
+   the new host for the castle"; otherwise "Choose land to march to" or "Check your host's readiness" (Q-LP36-2 (a)).
 
 While step 6 is done the guide shows "Next, the goal: the flag castles": "Take 3 flag castles of other nations and hold each for
 20 turns to win. The other nations want the same castles and will attack the castles you capture. They also send hosts

@@ -1123,6 +1123,16 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .chron-lines li.mine::before { background: var(--you); box-shadow: inset 0 0 0 2px #8a6a1c; }
 .chron-text { flex: 1 1 auto; min-width: 0; }
 .chron-go { flex: none; padding: 2px 8px; }
+/* ㉔-4 歴史: a line with a place is itself the button that goes there (screens/chronicle.mjs lineItem): the whole line is
+   the target, a pin and 「見る」 at its end say so without colour (an underline on hover/focus, the pin always). */
+.chron-filter { margin: 0 0 var(--s2); }
+.seg-n { font-variant-numeric: tabular-nums; opacity: .8; font-weight: 600; }
+.chron-line { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s2); min-height: var(--target); margin: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.chron-line:hover, .chron-line:focus-visible { background: rgba(31,111,103,.1); }
+.chron-line:hover .chron-text, .chron-line:focus-visible .chron-text { text-decoration: underline; text-underline-offset: 3px; }
+.chron-line:active { background: rgba(31,111,103,.22); }
+.chron-go-mark { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 600 var(--t1)/1.2 var(--ui); color: var(--teal, #1f6f67); white-space: nowrap; }
+.chron-go-mark .ic { width: 13px; height: 13px; }
 .bells { display: grid; }
 /* the turn sheet inside "More → details" (screens/bell.mjs, bare) */
 .bell-sheet { margin: var(--s2) 0; }

@@ -16,7 +16,7 @@
 //   intend(use, bell)         the intent, BEFORE anything is signed (refused: TurnUsed, OpenStep, NotDue, Fenced …)
 //   signed(use, signature)    BEFORE the one submit; a throw here means: do not submit (runner's sign hook throws)
 //   settle(use, fact)         the outcome the runner read (landed / failed by signature; refused; not-sent; unknown)
-import { makePlanSteps, planSpec, checkStep, wideSteps, PLAN_LIMITS } from './plan.mjs';
+import { makePlan, planSpec, checkStep, wideSteps, PLAN_LIMITS } from './plan.mjs';
 import { WIDE_ORDERS } from './wide.mjs';
 import { OPEN_LINE_MS } from './journal.mjs';
 import { PLAN_ITEMS, recordBehind } from './brain.mjs';
@@ -77,8 +77,12 @@ export function createPlanExecutor({ plans, owner, holder, goal, goalName, limit
         //  would be low and the plan would stop at once when the record catches up)
         const lag = PLAN_ITEMS.map(i => recordBehind(obs, mem, i)).find(Boolean);
         if (lag) return { wait: `no plan yet: ${lag}` };
-        const steps = makePlanSteps(obs, goal, { limits, mem });
-        if (!steps) return { wait: 'my village\'s record is not readable: no plan yet' };
+        const made = makePlan(obs, goal, { limits, mem });
+        if (!made) return { wait: 'my village\'s record is not readable: no plan yet' };
+        const { steps, left } = made;
+        // (item ㉒: no step the village cannot pay for is planned — nothing affordable, no plan; the brain decides, and
+        //  the missing resources are said)
+        if (!steps.length) { say('not-made', { why: 'no step my village can pay for within the plan\'s window', left }); return { none: `no plan this turn: nothing affordable (${left.map(l => `${l.name}${l.item !== undefined ? `:${l.item}` : ''} ${l.why}`).join('; ').slice(0, 300)})` }; }
         // (verify-pr148) a plan whose first step the same checks would stop at once is not made: making it would stop
         // it, and remake it the next round, until the plan cap is spent (seen live: 3 plans in 7 s on a wood shortfall
         // past the patience). The brain decides this turn instead; a plan is tried again the next round.
@@ -87,7 +91,7 @@ export function createPlanExecutor({ plans, owner, holder, goal, goalName, limit
         const replaces = cur.latest?.state === 'stopped' ? cur.latest.planId : null;
         const spec = planSpec({ planId: `${owner.slice(0, 8)}.${obs.seasonId}.${cur.plans + 1}`, owner, world, goal: goalName, steps, replaces });
         active = await plans.accept(spec);
-        say('made', { plan: active.planId, replaces, why: replaces ? (/^replan: /.test(cur.latest.stopReason ?? '') ? cur.latest.stopReason : `replan: ${cur.latest.stopReason}`) : cur.latest ? `the previous plan ${cur.latest.planId} is ${cur.latest.state}` : 'first plan', steps: steps.map(s => `${s.name}${s.name === 'Build' ? `:${s.fields.item}#${s.expect.copy}` : ''}`) });
+        say('made', { plan: active.planId, replaces, why: replaces ? (/^replan: /.test(cur.latest.stopReason ?? '') ? cur.latest.stopReason : `replan: ${cur.latest.stopReason}`) : cur.latest ? `the previous plan ${cur.latest.planId} is ${cur.latest.state}` : 'first plan', steps: steps.map(s => `${s.name}${s.name === 'Build' ? `:${s.fields.item}#${s.expect.copy}` : ''}`), ...(left.length ? { left } : {}) });
       }
       const h = await hold(active.planId);
       if (h.held) return { wait: h.held };
