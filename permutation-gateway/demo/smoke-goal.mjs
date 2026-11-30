@@ -167,7 +167,7 @@ const marchCastle = (host, c) => order(`march host ${host} on ${c.nation}'s cast
   // (the card is drawn again at its next look, ≤ 0.7 s after the order sheet opens)
   await page.locator('#demo-goal li [data-act="dest-quick"]').first().waitFor({ timeout: 4_000 }).catch(() => {});
   await sleep(800);
-  sheets.push(await page.evaluate(() => ({ quick: [...document.querySelectorAll('.quick-dest button')].map(b => b.textContent.trim()), go: document.querySelectorAll('#demo-goal li [data-act="dest-quick"]').length, reinforce: document.querySelectorAll('#demo-goal li [data-dg-reinforce]').length })));
+  sheets.push(await page.evaluate(() => ({ quick: [...document.querySelectorAll('.quick-dest button')].map(b => b.textContent.trim()), go: document.querySelectorAll('#demo-goal li [data-act="dest-quick"]:not([data-dg-raid]):not([data-dg-clear])').length, reinforce: document.querySelectorAll('#demo-goal li [data-dg-reinforce]').length })));
   if (c.holder === mineNation) reinforces++;
   if (!(await press(`#demo-goal li[data-castle="${c.nation}"] [data-act="dest-quick"]`, { timeout: 6_000 }))) { say('      (no "March here" on the goal card)'); return false; }
   await sleep(500);
