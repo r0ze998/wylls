@@ -16,8 +16,8 @@ use permutation_rules::frontier::effects::{self as k, Body, Instance, Step};
 use permutation_rules::frontier::holding::{Holding, Resource, RESOURCES};
 use permutation_rules::frontier::travel::BELL_SECS;
 use verify_core::ext_effects::{
-    evidence_from_json, judge, judge_json, Chain, CorePin, Evidence, Grant, Grants, Registration,
-    Segment, Status, Verdict,
+    evidence_from_json, history_well_formed, judge, judge_json, Chain, CorePin, Evidence, Grant,
+    Grants, Registration, Segment, Status, Verdict,
 };
 
 const FIXTURES: &str = include_str!("fixtures/ext-effects/ext-kernel-histories.json");
@@ -988,4 +988,106 @@ fn the_first_wrong_point_is_the_finding() {
     let r = judge(&e);
     assert_eq!(r.codes(), vec!["StepMismatch"], "{:?}", r.findings);
     assert_eq!(r.findings[0].step, Some(0));
+}
+
+/// test-gaps-19 (#372, verify-pr372's fix): a malformed registry history or
+/// grant log is UNVERIFIABLE, but the steps are still judged against it, so
+/// a tampered step under it stays FAIL (FAIL dominates) and its own finding
+/// is still named. An early return at the malformed check would turn every
+/// such FAIL into UNVERIFIABLE; no other test combines the two.
+#[test]
+fn a_malformed_history_never_hides_a_tampered_step() {
+    let ev = honest();
+    let t = ev.chains[0].segments[0].steps[0].now_ts;
+    let h0 = ev.registrations[0].history.clone().unwrap();
+    let bad_history = |e: &mut Evidence| {
+        e.registrations[0].history = Some(vec![
+            (t - 1, Status::Paused),
+            (h0[0].0 - 10, Status::Active),
+        ]);
+    };
+    let bad_updates = |e: &mut Evidence| {
+        // out of step order, past every step, both = the archived final
+        // grant: whatever order they apply in (VE applies leftovers after
+        // the last step), the replayed grant is the same, so alone it
+        // changes no result (the clean control below)
+        let g = e.chains[0].grants.as_mut().unwrap();
+        let a = g.after.clone().unwrap();
+        g.updates.push((1_000_001, a.clone()));
+        g.updates.push((1_000_000, a));
+    };
+    for (what, malformed, code) in [
+        (
+            "registry history",
+            &bad_history as &dyn Fn(&mut Evidence),
+            "MalformedRegistryHistory",
+        ),
+        ("grant updates", &bad_updates, "MalformedGrantUpdates"),
+    ] {
+        // the control: malformed alone is UNVERIFIABLE with its code
+        let mut e = ev.clone();
+        malformed(&mut e);
+        let r = judge(&e);
+        assert_eq!(r.verdict, Verdict::Unverifiable, "{what}: {:?}", r.findings);
+        assert!(
+            r.has(Verdict::Unverifiable, code),
+            "{what}: {:?}",
+            r.findings
+        );
+        // + a tampered step: FAIL, both findings named
+        for (tamper, fail) in [
+            ((|s: &mut Step| s.seq = 0) as fn(&mut Step), "SeqReplay"),
+            (|s| s.holding_delta[W] -= 1, "StepMismatch"),
+            (|s| s.post_state[3] ^= 1, "StepMismatch"),
+        ] {
+            let mut e = ev.clone();
+            malformed(&mut e);
+            tamper(step1(&mut e));
+            let r = judge(&e);
+            assert_eq!(
+                r.verdict,
+                Verdict::Fail,
+                "{what} + {fail}: {:?}",
+                r.findings
+            );
+            assert!(
+                r.has(Verdict::Fail, fail),
+                "{what} + {fail}: {:?}",
+                r.findings
+            );
+            assert!(
+                r.has(Verdict::Unverifiable, code),
+                "{what} + {fail}: {:?}",
+                r.findings
+            );
+        }
+    }
+}
+
+/// test-gaps-19: `history_well_formed` = what ext-kernel's
+/// `Registry::set_status` can write (times never go back, the same time
+/// twice is fine, nothing after `Revoked`, which may end a history).
+#[test]
+fn history_well_formed_is_the_registry_rule() {
+    use Status::*;
+    let ok: &[&[(i64, Status)]] = &[
+        &[],
+        &[(5, Active)],
+        &[(5, Revoked)],
+        &[(5, Active), (5, Paused), (6, Active), (9, Revoked)],
+        &[(1, Paused), (1, Paused)],
+    ];
+    for h in ok {
+        assert!(history_well_formed(h), "{h:?}");
+    }
+    let bad: &[&[(i64, Status)]] = &[
+        &[(6, Active), (5, Paused)],
+        &[(5, Revoked), (6, Active)],
+        &[(5, Revoked), (5, Revoked)],
+        &[(5, Revoked), (6, Paused)],
+        &[(1, Active), (3, Paused), (2, Active)],
+    ];
+    for h in bad {
+        assert!(!history_well_formed(h), "{h:?}");
+    }
 }

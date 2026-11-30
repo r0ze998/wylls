@@ -16,7 +16,10 @@
 //!      RPC-only keeper, sharing OFF
 //!
 //! No port is fixed (the OS picks loopback ports). Keys are fixed byte
-//! patterns (`Keypair::new_from_array`), no secret.
+//! patterns (`Keypair::new_from_array`), no secret. test-gaps-19: the
+//! transactions are pre-signed in `tests/fixtures/shared-feed-wires.json`,
+//! so these tests sign nothing and run in PR CI (only the ignored
+//! `regen_signed_wires` signs).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -54,7 +57,13 @@ struct Node {
     gets: Arc<AtomicUsize>,
 }
 
-fn make_txs(n: usize) -> Vec<NodeTx> {
+/// The fixture of pre-signed wires (test-gaps-19): CI signs nothing.
+/// `regen_signed_wires` (ignored; the only code that signs) wrote it with
+/// the recipe below and checks it is still that recipe's output.
+const WIRES: &str = "tests/fixtures/shared-feed-wires.json";
+
+/// Transaction `i`'s signed wire, built and signed (only `regen_signed_wires`).
+fn sign_wire(i: usize) -> Vec<u8> {
     let payer = Keypair::new_from_array([0x4e; 32]);
     let budget = tx::TxBudget {
         cu_limit: 200_000,
@@ -62,19 +71,44 @@ fn make_txs(n: usize) -> Vec<NodeTx> {
         loaded_limit: 64 * 1024,
         heap: None,
     };
+    let ix = Instruction {
+        program_id: program(),
+        accounts: vec![],
+        data: (i as u32).to_le_bytes().to_vec(),
+    };
+    let bh = Hash::new_from_array([(i % 199) as u8 + 1; 32]);
+    let t = tx::sign(tx::message(&[ix], &budget, &payer.pubkey(), &bh), &[&payer]).unwrap();
+    tx::wire(&t)
+}
+
+fn fixture_wires() -> Vec<Vec<u8>> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(WIRES);
+    let v: Vec<String> = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    v.iter().map(|w| B64.decode(w).unwrap()).collect()
+}
+
+#[test]
+#[ignore = "signs with a fixed test key: run by hand (REGEN=1 rewrites the fixture)"]
+fn regen_signed_wires() {
+    let w: Vec<String> = (0..N).map(|i| B64.encode(sign_wire(i))).collect();
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(WIRES);
+    if std::env::var_os("REGEN").is_some() {
+        std::fs::write(&p, serde_json::to_string_pretty(&w).unwrap() + "\n").unwrap();
+    }
+    let got: Vec<String> = fixture_wires().iter().map(|x| B64.encode(x)).collect();
+    assert_eq!(got, w, "the fixture is not the recipe's output");
+}
+
+fn make_txs(n: usize) -> Vec<NodeTx> {
+    let wires = fixture_wires();
+    assert!(n <= wires.len(), "the fixture has {} wires", wires.len());
     (0..n)
         .map(|i| {
-            let ix = Instruction {
-                program_id: program(),
-                accounts: vec![],
-                data: (i as u32).to_le_bytes().to_vec(),
-            };
-            let bh = Hash::new_from_array([(i % 199) as u8 + 1; 32]);
-            let t = tx::sign(tx::message(&[ix], &budget, &payer.pubkey(), &bh), &[&payer]).unwrap();
+            let wire = wires[i].clone();
             NodeTx {
-                sig: tx::signature(&t),
+                sig: fclient::vtx::decode(&wire).unwrap().signature(),
                 slot: 5_000 + i as u64 / 3,
-                wire: tx::wire(&t),
+                wire,
                 failed: i % 9 == 4,
                 logs: vec![format!("Program log: k {i}")],
             }
