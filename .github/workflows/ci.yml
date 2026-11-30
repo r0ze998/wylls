@@ -402,10 +402,13 @@ jobs:
       # test-gaps-territory: + proc::wide::territory:: (the program's settle_into over the shared Q-LP17-1 (b) upkeep
       # vectors frontier-abi/vectors/territory-upkeep-b.txt; frontier-abi's world_index::territory runs the (b)
       # property tests and checks the vectors are current).
-      - name: Program host tests (player territory)
+      # verify-pr375: + map_growth_runtime_tests::wide_land::research_tests (world goal 2 research through the real
+      # dispatch, incl. the world-3 gate: no research record -> every research op refused, village masks stay 0). No
+      # filter named them before, so they compiled here but never ran.
+      - name: Program host tests (player territory, research)
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
-          cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::territory_tests proc::wide::territory:: --test-threads=1
+          cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- map_growth_runtime_tests::wide_land::territory_tests proc::wide::territory:: map_growth_runtime_tests::wide_land::research_tests --test-threads=1
           cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
