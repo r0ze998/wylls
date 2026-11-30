@@ -85,6 +85,8 @@ import { buildClashArgs, resolveArgs, decodeClashOut, campId } from '../../permu
 import { settleUpkeep } from '../../permutation-server/web/frontier/landhorizon.mjs';
 import { TERRITORY_V1, territoryPlayerAddress, citizenTagOf, claimCostV1 } from '../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import * as G from './demogoal.mjs';
+import * as S from './demoscience.mjs';
+import * as WP from './demowin.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
 import * as DC from '../../permutation-server/web/frontier/democamps.mjs';
@@ -191,7 +193,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -627,13 +629,65 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     }
     return { rules, castles, posted: null, player: null, result: null, wave: -1, log: [], hostSeq: new Map(), waveIds: new Set() };
   }
+  // (item ㉑ science, demoscience.mjs: a second win path beside the castles — off unless `science` (the demo turns it on);
+  //  needs the goal. `SCI.reach`: the first judgement that saw a nation know the need's techs)
+  const SCI = GOAL && science ? Object.assign(S.createScience(typeof science === 'object' ? { ...S.DEMO_SCIENCE, ...science } : S.DEMO_SCIENCE), { reach: null }) : null;
+  /** Research starts with the round (the player's first village): every village's stored science is cut to 0 (the real
+   *  Q-RS-3 (b) cut), and an AI nation that favours science gets its extra Libraries (demowin.mjs NATION_PATHS). */
+  function scienceStart(b, t) {
+    SCI.start = b;
+    for (const H of all()) {
+      R.settleHolding(H, Math.floor(t));
+      const s = H.stores[R.RES.Science];
+      s.value = 0; s.frac = 0;
+      const libs = H.npc && H.faction !== GOAL.player && WP.favours(H.faction, 'science') ? WP.NATION_PATHS[H.faction].libraries ?? 0 : 0;
+      if (libs > 0) { H.production[R.RES.Science] += libs * R.BUILDINGS[5].perHour * MILLI; s.rate = H.production[R.RES.Science] - Math.max(0, H.upkeep[R.RES.Science]); }
+    }
+    SCI.log.push({ bell: b, kind: 'start', player: GOAL.player });
+  }
+  const scienceOf = (H, t) => { R.settleHolding(H, Math.floor(t)); return Math.max(0, Math.floor(H.stores[R.RES.Science].value / MILLI)); };
+  /** The AI nations that favour science contribute every turn (the npc step; not the player's own nation's village). */
+  function scienceStep(b, t) {
+    if (!SCI || SCI.start === null || GOAL.result) return;
+    S.settle(SCI, b);
+    for (const H of all().filter(X => X.npc && X.faction !== GOAL.player && WP.favours(X.faction, 'science')).sort((a, c) => a.faction - c.faction)) {
+      const d = S.aiPledgeOf(SCI, H.faction, scienceOf(H, t), b);
+      if (!d) continue;
+      const r = S.pledge(SCI, { nation: H.faction, tech: d.tech, amount: d.amount, science: scienceOf(H, t), bell: b });
+      if (r.ok) H.stores[R.RES.Science].value -= r.accepted * MILLI;
+    }
+  }
+  /** The player's contribution (POST /gw/f/sample/research `{tech, amount}`): the village's whole science to one tech. */
+  function sciencePledge(body, t) {
+    const no = code => ({ ok: false, code });
+    if (!SCI) return no('BadData');
+    if (!ME) return no('NoVillage');
+    if (ME.state !== 2) return no('NotFinal');
+    const b = bellOf(t), tech = Number(body?.tech), amount = Number(body?.amount);
+    R.touchHolding(ME, Math.floor(t));
+    const science = Math.max(0, Math.floor(ME.stores[R.RES.Science].value / MILLI));
+    const r = S.pledge(SCI, { nation: ME.faction, tech, amount: Number.isInteger(amount) ? amount : NaN, science, bell: b });
+    if (!r.ok) return { ...r, science, turn: b };
+    ME.stores[R.RES.Science].value -= r.accepted * MILLI;
+    return { ...r, tech, science: science - r.accepted, turn: b };
+  }
   /** The castles as the judge reads them now: `[{nation, p, q, tile, holder, since}]`. */
   const castlesNow = () => GOAL.castles.map(c => { const fs = territoryFor(provinces.get(key(c.p, c.q))); return { ...c, holder: fs.owners[c.tile], since: fs.since[c.tile] ?? 0 }; });
   const goalProgress = b => G.progressOf({ castles: castlesNow(), bell: b, postedBell: GOAL.posted ?? b, rules: GOAL.rules });
   /** After the bell's resolve: the first achievement is the game's result (the world goes on; the result stays). */
   function goalJudge(b, t) {
     if (!GOAL || GOAL.posted === null || GOAL.result) return;
-    const r = G.resultOf(G.achievementOf(goalProgress(b), b), GOAL.player);
+    // (item ㉑: every live path's first achievement; the earliest bell wins, paths at the same bell tie — demowin.mjs)
+    const found = [];
+    const terr = G.achievementOf(goalProgress(b), b);
+    if (terr) found.push({ path: 'territory', ...terr });
+    if (SCI && SCI.start !== null) {
+      S.settle(SCI, b);
+      const now = S.reachedOf(SCI);
+      if (!SCI.reach && now.length) SCI.reach = { bell: b, nations: now.map(x => x.nation) };
+      if (SCI.reach) found.push({ path: 'science', ...SCI.reach });
+    }
+    const r = WP.resultOf(WP.firstWin(found), GOAL.player);
     if (r) { GOAL.result = { ...r, judgedBell: b, judgedAt: Math.floor(t) }; GOAL.log.push({ bell: b, kind: 'result', ...r }); }
   }
   /** The AI nations' wave at bell b (the npc step): one new host a nation, marched on the target demogoal.mjs picks. */
@@ -696,7 +750,9 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const castles = castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder, since: c.since }));
     return { v: 1, kind: 'demo-goal', rules: { ...GOAL.rules }, need: G.needOf(castles.length, GOAL.rules, G.mostOwn(castles)), turn: b, turnSecs, posted: GOAL.posted, player: GOAL.player,
       castles, progress: GOAL.posted === null ? [] : goalProgress(b).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, reachAt: x.reachAt, castles: x.castles })),
-      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result };
+      wave: GOAL.wave, nextWave: GOAL.posted === null || GOAL.result ? null : nextWaveBell(b), waveTroops: G.waveTroops(nextWaveNo(b), GOAL.rules), late: GOAL.posted !== null && G.lateWave(GOAL.rules) !== null && nextWaveNo(b) > G.lateWave(GOAL.rules), leader: GOAL.player === null ? null : G.leaderOf(GOAL.player), result: GOAL.result,
+      paths: WP.WIN_PATHS.filter(p => p.key === 'territory' || (p.key === 'science' && SCI)).map(p => p.key), favours: WP.NATION_PATHS.map(x => x.path),
+      ...(SCI ? { science: { ...S.recordOf(SCI, GOAL.player, b), reach: SCI.reach, village: ME ? Math.max(0, Math.floor(R.accrualAt(ME.stores[R.RES.Science], Math.floor(t)) / MILLI)) : 0, perHour: ME ? ME.stores[R.RES.Science].rate / MILLI : 0 } } : {}) };
   }
   // the next wave not yet sent: this bell's own until its npc step has run (demo-dgp1-waves: in that part of a wave's
   // bell the card named the wave after it, with this one's troops). The card's "next wave in N turns, about M troops a
@@ -1222,7 +1278,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       for (const H of all()) if (H.explore && H.explore.bell <= b) settleExplore(H, t);
       goalJudge(b, t);
     }],
-    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); }],
+    ['npc', b => bs(b) + LIVE.NPC_AT, (b, t) => { npcOrders(b, t); proto?.script(b, t); goalWave(b, t); scienceStep(b, t); }],
     // (`landUpkeep`: once a turn, after the turn's resolve, as a keeper settles the land's upkeep)
     ...(landUpkeep ? [['land', b => bs(b) + LIVE.NPC_AT + 10, (b, t) => { settleLand(b, t); npcClaims(b, t); }]] : []),
   ];
@@ -1277,7 +1333,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       ME = village({ p: d.p, q: d.q, site: d.site, faction: JOINED.faction, tier: 0, k, state: 2, ticketBell: b, finalTs: t, hostSeq: 0 });
       ME.flags = 2; ME.citizen.flags |= 32; ME.gen = pv.siteMirror[d.site].gen;
       JOINED.flags = ME.citizen.flags; land = true;
-      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); }
+      if (GOAL && GOAL.posted === null) { GOAL.posted = b; GOAL.player = ME.faction; GOAL.log.push({ bell: b, kind: 'posted', player: ME.faction }); if (SCI) scienceStart(b, t); }
       emit(17, b, { p: ME.p, q: ME.q, site: ME.site, citizen_tag: VIEWER_TAG, gen: ME.gen, final_ts: t });
       return done();
     }
@@ -1456,6 +1512,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (method === 'GET' && path === '/gw/f/quota') return answer({ ...quota, lamportsLeft: '400000000' });
       if (proto && method === 'POST' && path === '/gw/f/proto/land') return answer(proto.route(body, Math.floor(now()), orders));
       if (TRAVEL && method === 'POST' && path === '/gw/f/sample/trade') { const r = travelTrade(body, now()); orders.push({ name: 'TravelerTrade', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (SCI && method === 'POST' && path === '/gw/f/sample/research') { const r = sciencePledge(body, now()); orders.push({ name: 'ResearchPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (landClaim && method === 'POST' && path === '/gw/f/sample/territory') { const r = claimTile(body, now()); orders.push({ name: 'TerritoryClaim', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (method === 'GET' && path.startsWith('/gw/f/tx/')) {
         const s = st.sent.get(decodeURIComponent(path.slice('/gw/f/tx/'.length)));
@@ -1508,6 +1565,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     /** The single-player goal (`goal`): its record (GET /h/demo/goal), its log of waves; null when it is off. */
     goal: GOAL ? () => { settle(); return goalRecord(); } : null,
     goalLog: GOAL ? () => GOAL.log : null,
+    /** The science path (`science`): its log of starts and pledges; null when it is off. */
+    scienceLog: SCI ? () => SCI.log : null,
     /**
      * For tests and headless playtests only (never reached by the page): the viewer joins `faction` and places its
      * first village on the first free site of its ring-2 provinces, by the same startOrder the relay runs after the

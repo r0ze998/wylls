@@ -242,7 +242,14 @@ pub(super) fn inspect(
     let cavalry = is_cavalry(unit_from_u8(t.unit).ok_or(BAD_ACCOUNT)?);
     let (raw_secs, watched_secs) = walk(&steps, &lands, cavalry)?;
     let doctrine = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?;
-    let travel_secs = u32::try_from(doctrine.travel_secs(raw_secs as u64)).map_err(|_| OVERFLOW)?;
+    // roads (Q-RI-1 (a)): the host's village's techs for the host's nation
+    let techs = crate::proc::holding::departing_techs(&hd, t.faction)?;
+    let travel_secs = u32::try_from(crate::proc::holding::march_secs(
+        doctrine,
+        techs,
+        raw_secs as u64,
+    ))
+    .map_err(|_| OVERFLOW)?;
     // world4-pacing-impl: the kernel's check (lead 2), and only when it
     // refuses the Season's minimum lead (1 in a `pacing` 1 world).
     if !frontier_abi::v2::pacing::check_arrival_bell_lazy(
@@ -325,7 +332,14 @@ pub(super) fn inspect_reverse(
         is_cavalry(unit_from_u8(t.unit).ok_or(BAD_ACCOUNT)?),
     )?;
     let doctrine = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?;
-    let travel_secs = u32::try_from(doctrine.travel_secs(raw_secs as u64)).map_err(|_| OVERFLOW)?;
+    // roads (Q-RI-1 (a)): the host's village's techs for the host's nation
+    let techs = crate::proc::holding::departing_techs(&holding.try_borrow_data()?, t.faction)?;
+    let travel_secs = u32::try_from(crate::proc::holding::march_secs(
+        doctrine,
+        techs,
+        raw_secs as u64,
+    ))
+    .map_err(|_| OVERFLOW)?;
     // world4-pacing-impl: the kernel's check (lead 2), and only when it
     // refuses the Season's minimum lead (1 in a `pacing` 1 world).
     if !frontier_abi::v2::pacing::check_arrival_bell_lazy(
