@@ -390,7 +390,7 @@ pub fn read_holding(d: &[u8]) -> R<KHolding> {
         };
         *q = Some(QueueItem { done_at, effect });
     }
-    Ok(KHolding {
+    let k = KHolding {
         tier: tier_of(r.u8(H::TIER)?)?,
         order: r.u8(H::ORDER)?,
         founded_ts: r.i64(H::FOUNDED_TS)?,
@@ -404,7 +404,33 @@ pub fn read_holding(d: &[u8]) -> R<KHolding> {
         walls_committed_before: r.i64(H::WALLS_COMMITTED_BEFORE)?,
         food_shortfall: r.i64(H::FOOD_SHORTFALL)?,
         lent_workshops: r.u32(H2::LENT_WORKSHOPS)?,
-    })
+    };
+    // test-gaps-18 (#367): `Holding::check_consistent` must never refuse a holding the program wrote — every holding
+    // a host test of this crate reads back (founded, built, lent, captured, wide-conquest edited …) is checked here.
+    // Host tests only: no SBF / release build has cfg(test), so the program is unchanged.
+    #[cfg(test)]
+    if !FIXTURE_HOLDINGS.with(|f| f.get()) {
+        assert_eq!(
+            k.check_consistent(),
+            Ok(()),
+            "the program read a holding check_consistent refuses: {k:?}"
+        );
+    }
+    Ok(k)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Set by a host test that writes a holding's store bytes itself (a fixture, not the program: one store's `t0`
+    /// moved alone), for the rest of its own test thread (libtest runs each test on a thread of its own).
+    static FIXTURE_HOLDINGS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// A host test's fixture is about to write holding bytes the program would not (see `read_holding`'s check).
+#[cfg(test)]
+#[allow(dead_code)] // (its callers, the territory fixtures, are compiled with wide-world-experimental only)
+pub(crate) fn fixture_holdings() {
+    FIXTURE_HOLDINGS.with(|f| f.set(true));
 }
 
 /// Encodes the kernel holding into a Holding account's data (every other

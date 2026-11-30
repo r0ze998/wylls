@@ -1084,7 +1084,7 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           ORIGIN: https://${{ github.repository_owner }}.github.io
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           npx playwright-core install --with-deps chromium
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
@@ -1117,6 +1117,13 @@ jobs:
           # but the language, a nation can be picked (start never pressed), a reload says nothing again. Only the load-time
           # Ed25519 test signs (counted as smoke.mjs counts it); smoke-save.mjs's joined version stays in key-tests.
           node test-gaps-17-save.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+          # test-gaps-18 (#365 fix-loop37, #369 fix-loop38; verify-pr365/369's browser claims): the built game page with every
+          # script removed, plus only the goal card (goalhud.mjs startGoalHud, its real poll) over the records of REAL games of
+          # the demo's world played in Node (keyless createLive): the pill "Held long k/3" = the win rule's count from the
+          # castles alone on every record shown, the confirm pill, the result; "in 1 turn" / "this turn" / "2,308"; every
+          # castle lost told once with the turn it changed hands; one chronicle line per change of hands; a reload tells
+          # nothing old. EN/JA × phone/desktop. Nothing signs, nothing is stored.
+          node test-gaps-18-goal.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
