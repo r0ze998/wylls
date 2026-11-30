@@ -24,7 +24,8 @@
 //
 // The page runs from its esbuild bundle: the page's modules are reached through __wyllsDemo.modules (the bundle's
 // own instances; importing fstate.mjs by URL would load a second, idle copy).
-// Asserts: cold load → the nation picker answers within 10 s; one click → a village (time measured); no request
+// Asserts: cold load → the nation picker answers within 10 s; the Relations button stands still and a real click on it is
+// its own (never the map's), before joining and after (fix-relations2); one click → a village (time measured); no request
 // leaves the static host (no devnet, no RPC, no herald/relay server: every /h and /gw read is answered in the page);
 // no console error, no page error, no HTTP error. With --loop (the 1–3 min loop): train, form a host, march it on the
 // province's camp, the clash is resolved (the rules kernel) and its report opens; the land owned by the viewer's nation.
@@ -315,6 +316,98 @@ async function noWalletPrompt(step) {
   check(!hit && buttons === 0, `${step}: no wallet prompt${hit || buttons ? ` (FOUND "${hit}", ${buttons} connect button(s))` : ''}`);
 }
 
+// ------------------------------------------------------------------ the Relations button (㉔-3; fix-relations2)
+// merge-live-381: before joining, the button jumped between two places every 200 ms (its hit test saw its own <svg> and
+// <span> as something on top of it); real clicks missed it, fell to the map and closed the nation picker. Here: it stays in
+// one place over 3 s; real immediate clicks (taps on a phone) at its middle open and close its card; every pointer event of
+// those clicks is the button's (none reaches the map); the nation picker is still there afterwards.
+async function relationsButton(step, picker) {
+  // (in the page from its first poll; then placed in a frame where the map is free. A layout with no free map for it — the CI
+  //  runner's phone: the picker's sheet from y 227, the goal card down to 189, 38 px for a 32 px button and its margins — keeps
+  //  it hidden, the travelers' button too: nothing to tap there, nothing to miss. That must hold still as well)
+  const born = await page.locator('#demo-rel-btn:not([hidden])').first().waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false);
+  const up = born && await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 6_000 }).then(() => true, () => false);
+  if (!born) { check(false, `${step}: the Relations button is in the page`); return; }
+  // (hidden on a layout with no free map for it — before its first place, or once the picker's sheet grew under it)
+  const hiddenForRoom = async () => {
+    // (what the page had around: the button's size, the boxes it steps aside for, what stands at the left column's points)
+    const lay = await page.evaluate(() => {
+      const r = e => { if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
+      const b = document.getElementById('demo-rel-btn');
+      const boxes = [...document.querySelectorAll('#demo-trav-list,#demo-goal,#sample-tag,#panel,.sheet-handle,#tabs,.topbar,.dial,#feed > *,.toasts > *,.banner,.home-pointer,.hand,.hand-pop,#hud-tl > *,#rail > *,.map-tools > *,#minimap > *,.nchat-toggle')].map(e => `${e.id || e.className}${e.classList?.contains('placed') ? '(placed)' : ''}@${r(e)}`).filter(x => !x.endsWith('@null'));
+      const col = [160, 200, 240, 280, 320, 400, 500, 600].map(y => `${y}:${(document.elementsFromPoint(40, y)[0]?.id || document.elementsFromPoint(40, y)[0]?.className || '-').toString().slice(0, 18)}`);
+      return `view ${innerWidth}x${innerHeight}; button ${b ? `${b.hidden ? 'hidden ' : ''}${b.className || '-'} ${b.offsetWidth}x${b.offsetHeight} "${b.innerText}"` : 'none'}; ${boxes.join(' ; ')}; x=40 ${col.join(' ')}`;
+    });
+    // hidden on a free-map-less layout: it must stay hidden (no flicker into a place and out), and say why
+    const flips = await page.evaluate(() => new Promise(done => { let n = 0, was = null; const t0 = performance.now(); const tick = () => { const k = document.getElementById('demo-rel-btn')?.classList.contains('placed') ?? false; if (was !== null && k !== was) n++; was = k; if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(n); }; requestAnimationFrame(tick); }));
+    const noRoom = await page.evaluate(() => { const g = document.getElementById('demo-goal'), p = document.getElementById('panel'); if (!g?.getClientRects().length || !p?.getClientRects().length) return false; return p.getBoundingClientRect().top - g.getBoundingClientRect().bottom < document.getElementById('demo-rel-btn').offsetHeight + 16; });
+    check(noRoom && flips === 0, `${step}: no free map for the Relations button on this layout, so it stays hidden — ${flips} flips in 3 s (${lay})`);
+    if (picker) check(await page.evaluate(() => [...document.querySelectorAll('[data-act="pick-faction"]')].some(e => e.getClientRects().length > 0)), `${step}: the nation picker is there`);
+  };
+  if (!up) return hiddenForRoom();
+  check(true, `${step}: the Relations button is placed on the map`);
+  const where = () => page.evaluate(() => { const b = document.getElementById('demo-rel-btn'), r = b.getBoundingClientRect(); return b.classList.contains('placed') ? { k: `${Math.round(r.left)},${Math.round(r.top)}`, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } : { k: 'unplaced' }; });
+  // Every frame for 3 s, in the page: where the button stands, and the boxes of what it steps aside for (the travelers'
+  // button its slots follow, the bottom sheet, the goal card, the notices). It may move or hide only when one of those
+  // moved within the last second (its placement runs at most every 200 ms; a slow CI runner's frames come late): the phone's pre-join sheet jumps 40 px for a
+  // frame now and then, and a notice can cover its one free slot after joining. The bug of merge-live-381 — moving every
+  // 200 ms while nothing else moved — is a move with nothing behind it.
+  const rec = await page.evaluate(() => new Promise(done => {
+    const out = [], t0 = performance.now();
+    const AROUND = '#demo-trav-list.placed,#panel,.sheet-handle,#demo-goal,#feed > *,.toasts > *,.toast,.banner,.mile-banner,.hand-pop,#tabs';
+    const r = e => { const b = e.getBoundingClientRect(); return `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.right)},${Math.round(b.bottom)}`; };
+    const tick = () => {
+      const b = document.getElementById('demo-rel-btn');
+      const k = b?.classList.contains('placed') ? r(b).split(',').slice(0, 2).join(',') : 'unplaced';
+      const lay = [...document.querySelectorAll(AROUND)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(e => `${e.id || e.className}@${r(e)}`).join(';');
+      out.push({ t: performance.now() - t0, k, lay });
+      if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(out);
+    };
+    requestAnimationFrame(tick);
+  }));
+  const at = new Set(rec.filter(x => x.k !== 'unplaced').map(x => x.k)), hid = rec.filter(x => x.k === 'unplaced').length;
+  let layAt = -Infinity;
+  const bare = [];
+  for (let i = 1; i < rec.length; i++) {
+    if (rec[i].lay !== rec[i - 1].lay) layAt = rec[i].t;
+    if (rec[i].k !== rec[i - 1].k && rec[i].t - layAt > 1000) bare.push(`${Math.round(rec[i].t)} ms ${rec[i - 1].k}→${rec[i].k}`);
+  }
+  if (!at.size) return hiddenForRoom();
+  check(rec.length > 20 && at.size >= 1 && bare.length === 0 && hid < rec.length, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
+  for (let i = 0; i < 150 && (await where()).k === 'unplaced'; i++) await sleep(100);
+  if ((await where()).k === 'unplaced') return hiddenForRoom();
+  await page.evaluate(() => {
+    globalThis.__relHeard = [];
+    if (globalThis.__relHeardOn) return;
+    globalThis.__relHeardOn = true;
+    for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchend']) document.addEventListener(ev, e => { const t = e.target; globalThis.__relHeard?.push(`${ev}:${t?.closest?.('#demo-rel-btn') ? 'button' : t?.id || t?.tagName}`); }, true);
+  });
+  const pickerUp = () => page.evaluate(() => [...document.querySelectorAll('[data-act="pick-faction"]')].some(e => e.getClientRects().length > 0));
+  const cardOpen = () => page.evaluate(() => { const p = document.getElementById('demo-rel-panel'); return !!p && !p.hidden; });
+  // (pressed where it stands, once it has stood there 300 ms: the page may move it aside for something else meanwhile)
+  const pressedAt = [];
+  const press = async () => { let w = null; for (let i = 0; i < 60; i++) { const a = await where(); await sleep(300); const b = await where(); if (a.k !== 'unplaced' && a.k === b.k) { w = b; break; } } if (!w) { check(false, `${step}: the button stood still for 300 ms to be pressed`); return; } pressedAt.push(w.k); if (opt.mobile) await page.touchscreen.tap(w.x, w.y); else await page.mouse.click(w.x, w.y); await sleep(400); };
+  await press();
+  check(await cardOpen(), `${step}: one real ${opt.mobile ? 'tap' : 'click'} on the button opens the Relations card`);
+  if (picker) check(await page.locator('#demo-rel-panel [data-rel="nojoin"]').count() === 1, `${step}: the card says to pick a nation first`);
+  await shot(page, `rel-${step}-card`);
+  if (picker) check(await pickerUp(), `${step}: the nation picker is still there with the card open`);
+  await press();
+  check(!(await cardOpen()), `${step}: a second ${opt.mobile ? 'tap' : 'click'} on the button closes the card`);
+  if (picker) check(await pickerUp(), `${step}: the nation picker is still there after both ${opt.mobile ? 'taps' : 'clicks'}`);
+  // (opening its card over the travelers' button moves that one aside; this one stays: the second tap finds it where the first
+  //  did. After joining a notice may hide it in between, and it comes back where it fits best: said, not failed)
+  const same = pressedAt.length === 2 && pressedAt[0] === pressedAt[1];
+  if (picker) check(same, `${step}: both ${opt.mobile ? 'taps' : 'clicks'} found the button in the same place (${pressedAt.join(' → ')})`);
+  else say(`${same ? 'ok  ' : 'note'} ${step}: the button for both ${opt.mobile ? 'taps' : 'clicks'}: ${pressedAt.join(' → ')}`);
+  const heard = await page.evaluate(() => globalThis.__relHeard ?? []);
+  const off = heard.filter(h => !h.endsWith(':button'));
+  // (on a miss: what stood there right after, and where the button was)
+  const after = off.length ? await page.evaluate(() => { const b = document.getElementById('demo-rel-btn'), r = b.getBoundingClientRect(); return `button ${b.className || '-'} @${Math.round(r.left)},${Math.round(r.top)}`; }) : '';
+  check(heard.length > 0 && off.length === 0, `${step}: every pointer event of those ${opt.mobile ? 'taps' : 'clicks'} was the button's, none reached the map (${heard.length} events${off.length ? `; off it: ${[...new Set(off)].join(' ')}; then ${after}` : ''})`);
+
+}
+
 // ------------------------------------------------------------------ the bandit camps (demo-npc-camps)
 const campsNow = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).camps?.() ?? null);
 const campsLog = () => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).campsLog?.() ?? null);
@@ -420,6 +513,7 @@ const pre = (await page.locator('[data-demo-label]').first().innerText().catch((
 check(JA ? pre === '体験版・ウォレット不要' : pre === 'Playable demo · no wallet needed', `the pre-join screen says what it is: "${pre}"`);
 const preText = await page.locator('body').innerText();
 check(!/1,008|1008/.test(preText), 'the pre-join screen does not show the test-world end turn (1,008)');
+await relationsButton('pre-join', true);
 const nation = Number(opt.nation);
 await page.locator('[data-act="pick-faction"]').nth(nation).click();
 const go = page.locator('[data-stable="join-go"]:not([disabled])').first();
@@ -449,6 +543,7 @@ check(tVillage <= Number(opt.budget) + 5_000, `village within ${Number(opt.budge
 await sleep(1500);
 await shot(page, '02-village');
 await noWalletPrompt('the village');
+if (me) await relationsButton('joined', false);
 const signer = await page.evaluate(() => { const w = globalThis.__wyllsDemo.modules['fstate.mjs']?.FS?.wallet; return w ? { name: w.name, dev: !!w.dev } : null; });
 check(signer?.dev === true, `the guest plays as the demo's in-browser test wallet, no extension (${JSON.stringify(signer)})`);
 if (opt.act) {
