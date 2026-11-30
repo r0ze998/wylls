@@ -12316,6 +12316,7 @@ mod territory_tests {
         /// (rate 0, T0 = ts): upkeep cannot be paid.
         fn starve(&mut self, m: &Member, ts: i64) {
             let (home, _) = self.home(m);
+            crate::proc::holding::fixture_holdings();
             let mut hd = home.try_borrow_mut_data().unwrap();
             let o = H::store(0);
             put(&mut hd, o + AC::VALUE, &0i64.to_le_bytes());
@@ -12705,6 +12706,7 @@ mod territory_tests {
         // a store set at `ts` (the production rate kept): food spent, ore plenty
         let set_store = |home: &AccountInfo<'static>, r: usize, v: i64, ts: i64| {
             let mut hd = home.try_borrow_mut_data().unwrap();
+            crate::proc::holding::fixture_holdings();
             let o = H::store(r);
             put(&mut hd, o + AC::VALUE, &v.to_le_bytes());
             if rd_i64(&hd, o + AC::CAP) < v {
@@ -12827,6 +12829,7 @@ mod territory_tests {
         let want = fits + 8;
         let set_store = |home: &AccountInfo<'static>, r: usize, v: i64, ts: i64| {
             let mut hd = home.try_borrow_mut_data().unwrap();
+            crate::proc::holding::fixture_holdings();
             let o = H::store(r);
             put(&mut hd, o + AC::VALUE, &v.to_le_bytes());
             if rd_i64(&hd, o + AC::CAP) < v {
