@@ -328,7 +328,8 @@ async function relationsButton(step, picker) {
   const born = await page.locator('#demo-rel-btn:not([hidden])').first().waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false);
   const up = born && await page.locator('#demo-rel-btn.placed').first().waitFor({ state: 'visible', timeout: 6_000 }).then(() => true, () => false);
   if (!born) { check(false, `${step}: the Relations button is in the page`); return; }
-  if (!up) {
+  // (hidden on a layout with no free map for it — before its first place, or once the picker's sheet grew under it)
+  const hiddenForRoom = async () => {
     // (what the page had around: the button's size, the boxes it steps aside for, what stands at the left column's points)
     const lay = await page.evaluate(() => {
       const r = e => { if (!e || !e.getClientRects().length) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
@@ -340,10 +341,10 @@ async function relationsButton(step, picker) {
     // hidden on a free-map-less layout: it must stay hidden (no flicker into a place and out), and say why
     const flips = await page.evaluate(() => new Promise(done => { let n = 0, was = null; const t0 = performance.now(); const tick = () => { const k = document.getElementById('demo-rel-btn')?.classList.contains('placed') ?? false; if (was !== null && k !== was) n++; was = k; if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(n); }; requestAnimationFrame(tick); }));
     const noRoom = await page.evaluate(() => { const g = document.getElementById('demo-goal'), p = document.getElementById('panel'); if (!g?.getClientRects().length || !p?.getClientRects().length) return false; return p.getBoundingClientRect().top - g.getBoundingClientRect().bottom < document.getElementById('demo-rel-btn').offsetHeight + 16; });
-    check(noRoom && flips === 0, `${step}: no free map for the Relations button on this layout, so it stays hidden — never placed, ${flips} flips in 3 s (${lay})`);
+    check(noRoom && flips === 0, `${step}: no free map for the Relations button on this layout, so it stays hidden — ${flips} flips in 3 s (${lay})`);
     if (picker) check(await page.evaluate(() => [...document.querySelectorAll('[data-act="pick-faction"]')].some(e => e.getClientRects().length > 0)), `${step}: the nation picker is there`);
-    return;
-  }
+  };
+  if (!up) return hiddenForRoom();
   check(true, `${step}: the Relations button is placed on the map`);
   const where = () => page.evaluate(() => { const b = document.getElementById('demo-rel-btn'), r = b.getBoundingClientRect(); return b.classList.contains('placed') ? { k: `${Math.round(r.left)},${Math.round(r.top)}`, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } : { k: 'unplaced' }; });
   // Every frame for 3 s, in the page: where the button stands, and the boxes of what it steps aside for (the travelers'
@@ -371,8 +372,10 @@ async function relationsButton(step, picker) {
     if (rec[i].lay !== rec[i - 1].lay) layAt = rec[i].t;
     if (rec[i].k !== rec[i - 1].k && rec[i].t - layAt > 1000) bare.push(`${Math.round(rec[i].t)} ms ${rec[i - 1].k}→${rec[i].k}`);
   }
+  if (!at.size) return hiddenForRoom();
   check(rec.length > 20 && at.size >= 1 && bare.length === 0 && hid < rec.length, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
   for (let i = 0; i < 150 && (await where()).k === 'unplaced'; i++) await sleep(100);
+  if ((await where()).k === 'unplaced') return hiddenForRoom();
   await page.evaluate(() => {
     globalThis.__relHeard = [];
     if (globalThis.__relHeardOn) return;
