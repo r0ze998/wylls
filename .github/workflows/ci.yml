@@ -808,6 +808,14 @@ jobs:
         run: |
           cargo clippy --locked -p verify --features creation-rules --all-targets -- -D warnings
           cargo test --locked -p verify --features creation-rules --test creation_rules
+      # ⑪(b) slice 3 (item11b-slice3): the verifier's TEST-ONLY native check VE (`ext-effects`: the rules kernel's
+      # effects::replay + registry windows + grants over declarative-extension histories; fixtures written by
+      # workstreams/11-extensions/ext-kernel/tests/ve_fixtures.rs, which the workstream-crates job checks are current).
+      - name: Verifier ext-effects (VE) lints and tests
+        working-directory: frontier-node
+        run: |
+          cargo clippy --locked -p verify --features ext-effects --all-targets -- -D warnings
+          cargo test --locked -p verify --features ext-effects --test ext_effects
       # the positive control (last step: it poisons the tree): the flag-on herald and verifier stop on the poison, the
       # default builds
       - name: "Flag-off guard bites: a creation-records herald stops on the poison"
@@ -816,6 +824,7 @@ jobs:
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p herald --features creation-records
           cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p herald
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features creation-rules
+          python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features ext-effects
           cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify
 
   frontier-wasm:
