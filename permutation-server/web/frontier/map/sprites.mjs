@@ -1723,7 +1723,11 @@ export class SpriteArt {
     // the next animation frame while figures move: only the animated layers repaint (onTick)
     if ((moving || fighting || this.tokensMoving) && !this.peopleTimer) this.peopleTimer = setTimeout(() => { this.peopleTimer = null; this.onTick(fighting); }, fighting ? 33 : PEOPLE_FRAME_MS);
     // what the labels need of this frame (labels()); a whole painting draws them now
-    this.liveNow = { hosts, pills, tiles, constructions: builds };
+    // (㉔-3: the viewer's nation and each province's `relations`, for the plates' and pills' relation marks: map/relation.mjs)
+    const provRel = new Map();
+    for (const t of tiles) if (!provRel.has(`${t.p},${t.pq}`)) provRel.set(`${t.p},${t.pq}`, t.rel ?? 0);
+    const relViewer = Number.isInteger(viewerFaction) ? viewerFaction : survey && !survey.showAll && Number.isInteger(survey.faction) ? survey.faction : null;
+    this.liveNow = { hosts, pills, tiles, constructions: builds, viewer: relViewer, relationsAt: (p, q) => provRel.get(`${p},${q}`) ?? 0 };
     if (part === null) this.labels(ctx, { zoom, people });
     return tiles.length;
   }
@@ -1784,7 +1788,7 @@ export class SpriteArt {
    */
   labels(ctx, { zoom, people = null, pass = OPEN_PASS }) {
     if (!this.liveNow) return;
-    const { hosts, pills, tiles, constructions } = this.liveNow;
+    const { hosts, pills, tiles, constructions, viewer = null, relationsAt = () => 0 } = this.liveNow;
     // the hosts that stand on a village of their own nation are told by that village's plate (one badge), not by a flag or a pill of their own
     const owner = new Map(), garrisoned = new Map();
     for (const u of tiles) if (u.state === 1 && u.owner < 6 && u.site !== undefined && !u.cloud) owner.set(`${u.p},${u.pq},${u.idx}`, u.owner);
@@ -1795,7 +1799,7 @@ export class SpriteArt {
     }
     this.flags(ctx, afield, zoom);
     const figures = RADIUS * zoom >= HOST_FIGURE_MIN_R;
-    paintPlates(ctx, { tiles, pills: figures ? pills : [], constructions, hostsOn: garrisoned, zoom, centre: people?.centre ?? null, pass, t: (globalThis.performance?.now?.() ?? Date.now()) / 1000 });
+    paintPlates(ctx, { tiles, pills: figures ? pills : [], constructions, hostsOn: garrisoned, zoom, centre: people?.centre ?? null, pass, t: (globalThis.performance?.now?.() ?? Date.now()) / 1000, viewer, relationsAt });
   }
 }
 
