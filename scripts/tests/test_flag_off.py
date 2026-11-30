@@ -167,6 +167,16 @@ class Static(Tree):
         self.sub_job('frontier-node', 'cargo fmt', 'cargo check --all-features\n          cargo fmt'); self.named('job frontier-node: --all-features')
         self.write('.github/workflows/new.yml', 'on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: cargo build --features declarative-effects\n'); self.named('new.yml: job a names')
 
+    def test_no_workflow_level_key_names_a_flag_off_feature(self):
+        # test-gaps-18: a workflow's own env/defaults reach every job (RUSTFLAGS --cfg turns the cfg on in every crate);
+        # before, only each job's own text was read, so these passed `check`
+        for wf in ('ci.yml', 'doctrine-balance.yml', 'pages-demo.yml'):
+            for feat in ('creation-rules', 'creation-records', 'ext-preview', 'creation-experimental', 'declarative-effects'):
+                self.sub(f'.github/workflows/{wf}', '\njobs:\n', f'\nenv:\n  RUSTFLAGS: --cfg feature="{feat}"\njobs:\n')
+                self.named(f'{wf}: the workflow\'s own keys (env, defaults, …) name {feat}')
+        self.sub(CI, '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash -c "cargo test --features creation-rules; {0}"\njobs:\n'); self.named('ci.yml: the workflow\'s own keys (env, defaults, …) name creation-rules')
+        self.sub(CI, '\njobs:\n', '\nenv:\n  CARGO_BUILD_FLAGS: --all-features\njobs:\n'); self.named("ci.yml: the workflow's own keys: --all-features")
+
     def test_the_chain_link_stays_in_its_prototype_and_off(self):
         self.sub('permutation-server/web/frontier/app.mjs', '\n', "\nimport '../../../workstreams/06-creation/src/chainlink/flag.mjs';\n"); self.named('app.mjs: names the ⑥ chain link outside')
         self.write('permutation-gateway/demo/src/x.mjs', 'export const M = "PSF6CENT";\n'); self.named('demo/src/x.mjs: names the ⑥ chain link outside')

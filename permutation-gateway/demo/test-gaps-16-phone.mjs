@@ -17,7 +17,7 @@
 //   N  Q-LPP-1 = c: on a phone the open goal card is capped so that one notice fits between it and the plate (the resting
 //      sheet at the foot); a notice in the feed lies under the card and wholly above the plate, and a tap at its centre
 //      hits it (verify-pr345 B1: the plate dropped from the clamp's foot left notices behind it).
-//   M  Q-LPP-2 = b: the March card lists every flag castle the player does not hold (the own nation's castle too while a
+//   M  Q-LPP-2 = b: the March card lists (behind one folded row, Q-LP36-1 a) every flag castle the player does not hold (the own nation's castle too while a
 //      rival holds it — Q-LP33-1) with "March here" (≥ 44 px, tappable); a tap opens the order with THAT castle's tile as
 //      its destination (verify-pr345 B3: the row no longer set the destination, 0/10 marches went to the castle).
 import { chromium } from 'playwright-core';
@@ -208,6 +208,13 @@ try {
         f.appendChild(hand); f.appendChild(pop);
       });
       await p.waitForTimeout(400); await frames(p, 4);
+      // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP36-1 a: the list is folded behind ONE row, "March on a flag castle (n) ›",
+      //  so the card stays short and the map shows above it; a tap on the row opens the list)
+      const fold = await p.evaluate(() => { const b = document.querySelector('.hand-pop .dpl-castles .dpl-fold'), r = b?.getBoundingClientRect(); return b ? { text: b.querySelector('span')?.textContent, open: b.getAttribute('aria-expanded'), h: Math.round(r.height), rows: document.querySelectorAll('.hand-pop .dpl-castles li').length } : null; });
+      check(!!fold && fold.text === TEXT[lang].castlesFold(NOT_HELD.length) && fold.open === 'false' && fold.rows === 0 && fold.h >= 44, `${tag} the castles are folded behind one row "${TEXT[lang].castlesFold(NOT_HELD.length)}" (≥ 44 px, no row shown: ${JSON.stringify(fold)})`);
+      check(await tapAt(p, '.hand-pop .dpl-castles .dpl-fold'), `${tag} tapped the folded castle row`);
+      await p.waitForTimeout(300); await frames(p, 4);
+      check(await p.evaluate(() => document.querySelector('.hand-pop .dpl-castles .dpl-fold')?.getAttribute('aria-expanded')) === 'true', `${tag} the tap opened the castle list`);
       const rows = await p.evaluate(() => [...document.querySelectorAll('.hand-pop .dpl-castles li')].map(li => {
         const b = li.querySelector('button'), r = b.getBoundingClientRect();
         return { nation: Number(li.dataset.castle), name: li.querySelector('span')?.textContent, word: b.textContent, h: Math.round(r.height), host: b.dataset.host, p: b.dataset.p, q: b.dataset.q, tile: b.dataset.tile, before: !!li.closest('.dpl-castles')?.nextElementSibling?.classList.contains('pop-far') };
