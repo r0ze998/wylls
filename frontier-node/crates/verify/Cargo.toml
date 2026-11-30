@@ -58,6 +58,13 @@ wide-economy-experimental = ["frontier-abi/world-index-experimental"]
 # season verdict is produced by it. Only the `frontier-node-creation` CI job
 # builds it (scripts/ci/flag-off.py).
 creation-rules = ["frontier-abi/creation-experimental"]
+# ⑪(b) slice 3, TEST-ONLY (off by default): the native check VE of
+# declarative-extension histories (`src/ext_effects.rs`): the rules kernel's
+# `frontier::effects::replay` plus the registry and grant rules. Turns the
+# kernel's effects module on and nothing else; no check of the default or
+# playable verifier changes, no season verdict. Only the
+# `frontier-node-creation` CI job builds it (scripts/ci/flag-off.py).
+ext-effects = ["permutation-rules/declarative-effects"]
 # Q16-1 = A (2026-11-18): the PLAYABLE lane, program version 0x4804 (S1 |
 # wide 0x4000 | dispatch revision 0x0800), as the devnet build
 # `devnet-playable-sbf` (conquest-dispatch-experimental + land-preview until
