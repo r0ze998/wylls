@@ -573,13 +573,27 @@ impl Holding {
     /// carry [`Self::full_rates`]) run an input dry: the stores' `t0` plus
     /// [`Self::dry_after`]. `None` when it makes no arms, runs limited, or
     /// no input falls.
+    ///
+    /// "Makes no arms" is read after dormancy ([`Self::arms_out`]), not
+    /// from [`Self::own_arms`]: a holding whose own arms production halves
+    /// to 0 (1 milli an hour, dormant) converts nothing, so its limited
+    /// rates are its full rates and running "limited" from the dry time
+    /// would change nothing. `settle` then found the same dry time again
+    /// and never ended (verify-pr363 F4). Every holding the program can
+    /// write has its own arms production in whole workshops
+    /// (`WORKSHOP_DELTA`), so `arms_out > 0` whenever `own_arms > 0` there,
+    /// and this changes no outcome of a `settle` that ended before.
     fn dry_at(&self) -> Option<i64> {
         if self.own_arms() <= 0 {
             return None;
         }
         let t = self.stores[0].t0;
-        let full = self.full_rates(self.is_dormant(t));
+        let dormant = self.is_dormant(t);
+        let full = self.full_rates(dormant);
         if (0..RESOURCES).any(|r| self.stores[r].rate != full[r]) {
+            return None;
+        }
+        if self.arms_out(dormant) <= 0 {
             return None;
         }
         self.dry_after(&full).map(|d| t.saturating_add(d))
@@ -876,6 +890,53 @@ impl Holding {
         self.apply_rates(now);
         Ok(())
     }
+
+    /// The kernel's own invariants of a holding, for a caller that holds
+    /// one it did not decode from a program account (a page preview, a
+    /// test harness): every holding the program writes passes. The
+    /// program never calls it (it writes only holdings that pass, so
+    /// `settle` and friends do not check).
+    ///
+    /// - production and upkeep ≥ 0 (`apply` and `set_upkeep` clamp them
+    ///   so; the tier bonus only adds);
+    /// - every store's value ≥ 0, `frac` in `0..HOUR`, and the same `t0`
+    ///   as the first store (`credit` keeps it so);
+    /// - the arms production is whole workshops (`WORKSHOP_DELTA` each,
+    ///   the only arms production there is) and `lent_workshops` at most
+    ///   the workshops built;
+    /// - `dormant_at` does not overflow.
+    pub fn check_consistent(&self) -> Result<(), Inconsistent> {
+        for r in 0..RESOURCES {
+            if self.production[r] < 0 {
+                return Err(Inconsistent::Production(Resource::ALL[r]));
+            }
+            if self.upkeep[r] < 0 {
+                return Err(Inconsistent::Upkeep(Resource::ALL[r]));
+            }
+            let s = &self.stores[r];
+            if s.value < 0 || !(0..HOUR).contains(&s.frac) || s.t0 != self.stores[0].t0 {
+                return Err(Inconsistent::Store(Resource::ALL[r]));
+            }
+        }
+        let arms = self.production[ARMS as usize];
+        if arms % WORKSHOP_DELTA != 0 || self.lent_workshops as i64 > arms / WORKSHOP_DELTA {
+            return Err(Inconsistent::Workshops);
+        }
+        if self.last_owner_action.checked_add(DORMANT_AFTER).is_none() {
+            return Err(Inconsistent::LastOwnerAction);
+        }
+        Ok(())
+    }
+}
+
+/// Which invariant [`Holding::check_consistent`] found broken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inconsistent {
+    Production(Resource),
+    Upkeep(Resource),
+    Store(Resource),
+    Workshops,
+    LastOwnerAction,
 }
 
 // ====================================================================
@@ -1098,6 +1159,10 @@ pub fn capture_effects(h: &Holding, captor_doctrine: super::doctrine::Doctrine) 
         lent_workshops: 0,
     }
 }
+
+#[cfg(test)]
+#[path = "holding_settle_tests.rs"]
+mod settle_tests;
 
 #[cfg(test)]
 mod tests {

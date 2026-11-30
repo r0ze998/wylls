@@ -114,6 +114,7 @@ fn kernel_err(e: k::EffectError) -> ExtError {
         E::TooManyOps => ExtError::TooManyOps,
         E::DuplicateEntry => ExtError::DuplicateEntry,
         E::Malformed => ExtError::Malformed,
+        E::BadHolding => ExtError::BadHolding,
     }
 }
 
@@ -288,6 +289,9 @@ pub fn run_withdraw(
     if inst.escrow.iter().all(|e| *e == 0) {
         return Err(ExtError::NothingToWithdraw);
     }
+    holding
+        .check_consistent()
+        .map_err(|_| ExtError::BadHolding)?;
     let before = holding.stock_at(now_ts);
     let mut st = inst.clone();
     let mut h = holding.clone();

@@ -111,8 +111,9 @@ pub struct DryRun {
     pub escrow_delta: [i64; RESOURCES],
     pub locked: [i64; RESOURCES],
     /// The holding's settled stock at `now_ts` after the call (before it
-    /// when refused, or when the holding cannot settle at `now_ts`: then
-    /// `error` says why).
+    /// when refused). A holding the game could not have (`BadHolding`,
+    /// `Holding::check_consistent`) is never settled: then this is its
+    /// stores' values as given.
     pub stock_after: [i64; RESOURCES],
     pub en: Vec<String>,
     pub ja: Vec<String>,
@@ -121,7 +122,7 @@ pub struct DryRun {
 // ------------------------------------------------------------------ errors
 
 /// Every `EffectError`, numbered from 1 in declaration order (0 = none).
-pub const ERRORS: [EffectError; 20] = [
+pub const ERRORS: [EffectError; 21] = [
     EffectError::TooLarge,
     EffectError::Malformed,
     EffectError::UnknownOp,
@@ -142,6 +143,7 @@ pub const ERRORS: [EffectError; 20] = [
     EffectError::EscrowInsufficient,
     EffectError::TimeReversed,
     EffectError::Overflow,
+    EffectError::BadHolding,
 ];
 
 pub fn error_code(e: EffectError) -> u8 {
@@ -167,6 +169,7 @@ pub fn error_code(e: EffectError) -> u8 {
         EffectError::EscrowInsufficient => 18,
         EffectError::TimeReversed => 19,
         EffectError::Overflow => 20,
+        EffectError::BadHolding => 21,
     }
 }
 
@@ -244,6 +247,10 @@ pub fn error_text(e: EffectError) -> (&'static str, &'static str) {
             "時刻が拠点の最後の更新より前です。",
         ),
         EffectError::Overflow => ("A number would overflow.", "数があふれます。"),
+        EffectError::BadHolding => (
+            "The holding is broken: the game could not have made it.",
+            "拠点の状態が壊れています：ゲームではありえない状態です。",
+        ),
     }
 }
 
@@ -1049,7 +1056,10 @@ fn name_line_ja(d: &Description) -> String {
 /// The dry run (pure; [`ext_dry_run`] frames it): `effects::run`, nothing
 /// else decides.
 pub fn dry_run(a: &DryRunArgs) -> DryRun {
-    let before = a.holding.stock_at(a.now_ts);
+    // A page-supplied holding is only settled once it is one the game
+    // could have (verify-pr363 F4): `effects::run` then refuses it with
+    // `BadHolding` in its own order of checks.
+    let before = before_stock(&a.holding, a.now_ts);
     let mut out = DryRun {
         ok: false,
         error: 0,
@@ -1114,6 +1124,16 @@ pub fn dry_run(a: &DryRunArgs) -> DryRun {
         }
     }
     out
+}
+
+/// The stock shown before the call: settled at `now_ts` for a consistent
+/// holding, the stores' values as given for a broken one.
+fn before_stock(h: &Holding, now_ts: i64) -> [i64; RESOURCES] {
+    if h.check_consistent().is_ok() {
+        h.stock_at(now_ts)
+    } else {
+        core::array::from_fn(|r| h.stores[r].value)
+    }
 }
 
 fn signed(m: i64) -> String {
