@@ -26,6 +26,7 @@ HERALD_TOML, HERALD_LIB = 'frontier-node/crates/herald/Cargo.toml', 'frontier-no
 HERALD_SRV, HERALD_CREATION = 'frontier-node/crates/herald/src/server.rs', 'frontier-node/crates/herald/src/creation.rs'
 VERIFY_TOML, VERIFY_LIB = 'frontier-node/crates/verify/Cargo.toml', 'frontier-node/crates/verify/src/lib.rs'
 VERIFY_RULES, VERIFY_TEST = 'frontier-node/crates/verify/src/creation_rules.rs', 'frontier-node/crates/verify/tests/creation_rules.rs'
+VE_SRC, VE_TEST = 'frontier-node/crates/verify/src/ext_effects.rs', 'frontier-node/crates/verify/tests/ext_effects.rs'
 
 
 def tracked():
@@ -37,7 +38,7 @@ def wanted(f):
     return (f.endswith('Cargo.toml') or f.startswith('.github/workflows/') or f.startswith(CHAIN)
             or f.startswith('scripts/build-') or f.startswith('workstreams/06-creation/proto/')
             or f in (MOD, EFFECTS, ABI_LIB, CREATION, PARITY, LOG_PARITY, HERALD_LIB, HERALD_SRV, HERALD_CREATION,
-                     VERIFY_LIB, VERIFY_RULES, VERIFY_TEST,
+                     VERIFY_LIB, VERIFY_RULES, VERIFY_TEST, VE_SRC, VE_TEST,
                      WASM_LIB, PREVIEW, 'scripts/play-local.sh', 'scripts/ci/flag-off.py', 'workstreams/06-creation/src/registry.mjs',
                      'permutation-server/web/frontier/app.mjs', 'permutation-gateway/demo/package.json'))
 
@@ -255,6 +256,26 @@ class Static(Tree):
         self.sub_job('frontier-node-creation', 'poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify', 'cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify')
         self.named('no longer proves that the poison stops a creation-rules verifier')
 
+    def test_the_verifier_ext_effects_stay_test_only(self):
+        # item11b-slice3: verify `ext-effects` = exactly permutation-rules/declarative-effects, never turned on
+        ve = 'ext-effects = ["permutation-rules/declarative-effects"]'
+        self.sub(VERIFY_TOML, ve, ve.replace(']', ', "playable-lane"]')); self.named('ext-effects may only be the verifier')
+        self.sub(VERIFY_TOML, 'playable-lane = [\n', 'playable-lane = [\n    "ext-effects",\n'); self.named('verify/Cargo.toml: feature `playable-lane` turns ext-effects on')
+        self.sub(VERIFY_TOML, 'mutate-v1 = []', 'mutate-v1 = ["permutation-rules/declarative-effects"]'); self.named('feature `mutate-v1` turns declarative-effects on')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[features]\next-effects = ["permutation-rules/declarative-effects"]\n'); self.named('x/Cargo.toml: [features] ext-effects may only be')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[dependencies]\nverify = { path = "../v", features = ["ext-effects"] }\n'); self.named('x/Cargo.toml: [dependencies] verify turns ext-effects on')
+        self.write('x/Cargo.toml', '[package]\nname = "x"\n[features]\nall = ["verify?/ext-effects"]\n'); self.named('feature `all` turns ext-effects on')
+        self.sub('scripts/play-local.sh', 'expedition-records-experimental --bin frontier-herald"', 'expedition-records-experimental --bin frontier-herald" # ext-effects')
+        self.named('scripts/play-local.sh: names the test-only verifier feature ext-effects')
+        # the gate: once, last, directly on the module
+        self.sub(VERIFY_LIB, '#[cfg(feature = "ext-effects")]\npub mod ext_effects;', 'pub mod ext_effects;'); self.named('`pub mod ext_effects;` must stand once, last')
+        self.write(VERIFY_LIB, self.read(VERIFY_LIB) + 'pub const X: u8 = 1;\n'); self.named('`pub mod ext_effects;` must stand once, last')
+        self.sub(VE_TEST, '#![cfg(feature = "ext-effects")]', ''); self.named('tests/ext_effects.rs: the whole test crate must stand under')
+        # CI: only the feature jobs name it; HERALD_JOB keeps its tests and positive control
+        self.sub_job('frontier-node', 'cargo fmt', 'cargo test -p verify --features ext-effects\n          cargo fmt'); self.named('job frontier-node names ext-effects')
+        self.sub_job('frontier-node-creation', '--features ext-effects --test ext_effects', '--test ext_effects'); self.named('no longer runs the verifier ext-effects tests')
+        self.sub_job('frontier-node-creation', '-p verify --features ext-effects\n', '-p verify\n'); self.named('no longer proves that the poison stops a ext-effects verifier')
+
     def test_ci_keeps_the_poison_first_in_every_shipping_job(self):
         for name in ('program', 'frontier-program', 'frontier-node', 'frontier-wasm', 'frontier-wasm-reference', 'prize-program', 'exec-native'):
             self.sub_job(name, POISON, '        run: "true"\n'); self.named(f'job {name} does not poison')
@@ -289,6 +310,8 @@ class Poison(Tree):
         self.assertTrue(self.read(HERALD_CREATION).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertTrue(self.read(VERIFY_RULES).startswith('compile_error!("WYLLS-FLAG-OFF-POISON: creation-experimental'))
         self.assertIn('#![cfg(feature = "creation-rules")]', self.read(VERIFY_TEST))  # (cfg'd out, not poisoned)
+        self.assertEqual(self.read(VE_SRC), 'compile_error!("WYLLS-FLAG-OFF-POISON: ext-effects is test-only");\n')
+        self.assertIn('#![cfg(feature = "ext-effects")]', self.read(VE_TEST))
         self.assertIn('#![cfg(feature = "creation-experimental")]', self.read(PARITY))  # (the test crate stays: it is cfg'd out)
         self.assertNotIn('POISON', self.read(CHAIN + 'flag.mjs'))
         code, out = self.run_script('poison', 'rust', 'js', env={'CI': 'true'})
