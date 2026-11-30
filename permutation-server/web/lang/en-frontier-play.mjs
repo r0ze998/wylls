@@ -695,6 +695,10 @@ export default {
   'いまは守り手がいません。': 'Nobody is defending there now.',
   'くわしく': 'Details',
   'この世界で起きたことの記録': 'The record of what has happened in this world',
+  // ㉔-4 歴史 (screens/chronicle.mjs)
+  'この世界で起きたことの記録。行を押すとその場所へ移ります': 'The record of what has happened in this world. Tap a line to go to its place',
+  '年代記の絞り込み': 'Filter the chronicle',
+  'この絞り込みに当たる記録はまだありません': 'Nothing of this kind has been recorded yet',
   'この軍勢はまだ動かせません': 'This host cannot move yet',
   'しない': 'Never',
   'そのほか': 'Other',
