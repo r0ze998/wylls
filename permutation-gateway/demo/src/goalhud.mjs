@@ -164,6 +164,7 @@ export const TEXT = {
     dipTitle: 'Diplomacy: be chosen by the world council',
     dipRule: (need, streak, every) => `Every ${every} turns the world council meets. Each nation votes for ANOTHER nation, never itself. A nation named by at least ${need} of the other five nations, with the most votes of all, is chosen. Chosen at ${streak} councils in a row, it wins. Only one nation can win.`,
     dipFavourRule: (per, max) => `Earn favour by sending aid to other nations' requests and by making peace between two other nations at war. At a council, ${per} favour buys one more vote for you, or one vote against a rival (at most ${max} a council). Nations you attack will not vote for you.`,
+    dipVoteRule: (rival, min, again) => [rival !== null ? `${rival}, your castle rival, never votes for you.` : '', `A nation votes for the nation it likes most, if it likes it at least +${min}${again > min ? `; for a nation the council already chose, at least +${again}` : ''}.`].filter(Boolean).join(' '),
     dipYours: (fav, next) => `Your favour: ${num(fav)}.${next !== null ? ` Next council in ${turnsEn(next)}.` : ''}`,
     dipLean: (k, need) => `If the council met now, ${k} of ${5} nations would vote for you (${need} needed).`,
     dipStreakMine: (k, need) => `The council chose your nation last time (${k}/${need}). Chosen once more, you win.`,
@@ -328,6 +329,7 @@ export const TEXT = {
     dipTitle: '外交：世界会議に選ばれる',
     dipRule: (need, streak, every) => `${every}ターンごとに世界会議が開かれます。どの国も、自分以外の国に1票を入れます。自分以外の5国のうち${need}国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます。${streak}回続けて選ばれた国の勝ちです。勝つのは1国だけです。`,
     dipFavourRule: (per, max) => `ほかの国の依頼に荷を届けたり、戦っている2国のあいだを取り持って戦争を止めたりすると「名声」が貯まります。会議では、名声${per}で自分への票を1つ足すか、ライバルへの反対票を1つ入れられます（1回の会議で${max}つまで）。あなたが攻めた国は、あなたに票を入れません。`,
+    dipVoteRule: (rival, min, again) => `${rival !== null ? `${rival}（城のライバル）は、あなたには票を入れません。` : ''}どの国も、好き度が +${min} 以上の国のうち、いちばん好きな国に票を入れます${again > min ? `（会議に一度選ばれた国には +${again} 以上）` : ''}。`,
     dipYours: (fav, next) => `あなたの名声：${num(fav)}。${next !== null ? `次の会議まで ${next} ターン。` : ''}`,
     dipLean: (k, need) => `いま会議が開かれたら、5国のうち${k}国があなたに票を入れます（${need}国必要）。`,
     dipStreakMine: (k, need) => `前の会議ではあなたの国が選ばれました（${k}/${need}）。もう1回選ばれれば勝ちです。`,
@@ -468,7 +470,9 @@ export function diplomacyModel(g) {
   const streak = d.streak && Number.isInteger(d.streak.nation) ? d.streak : null;
   const threat = streak && streak.nation !== me ? streak.nation : others.filter(n => votesFor(n) >= d.rules.needVotes).sort((a, c) => votesFor(c) - votesFor(a) || a - c)[0] ?? null;
   const pledge = d.pledge ?? { vote: null, buy: 0, counter: {} }, spent = (pledge.buy ?? 0) + Object.values(pledge.counter ?? {}).reduce((a, k) => a + k, 0);
-  return { rules: d.rules, started: d.start !== null && d.start !== undefined, favour: Number.isInteger(me) ? d.favour[me] ?? 0 : 0, next: Number.isInteger(d.nextSession) ? Math.max(0, d.nextSession - g.turn) : null,
+  // (Q-VDIP-1 b: the castle leader never votes for the player; a nation chosen before needs chosenAgainX × minOpinion)
+  const rival = d.rules.rivalShunsPlayer && Number.isInteger(g.leader) && g.leader !== me ? g.leader : null;
+  return { rules: d.rules, rival, minOpinion: d.rules.minOpinion, againOpinion: d.rules.minOpinion * (d.rules.chosenAgainX ?? 1), started: d.start !== null && d.start !== undefined, favour: Number.isInteger(me) ? d.favour[me] ?? 0 : 0, next: Number.isInteger(d.nextSession) ? Math.max(0, d.nextSession - g.turn) : null,
     mine: votesFor(me), need: d.rules.needVotes, streakNeed: d.rules.needStreak, streak, threat,
     nations: others.map(n => ({ nation: n, opinion: d.opinions?.[n] ?? 0, vote: lean[n] ?? null })),
     requests: (d.requests ?? []).filter(r => r.nation !== me && r.lack > 0), village: d.village ?? null, onRoad: (d.caravans ?? []).filter(c => c.from === me).length, max: d.rules.maxOnRoad,
@@ -494,7 +498,8 @@ export function diplomacyRows(dm, t = T(), { busy = false, stores = null } = {})
   const per = dm.rules.favourPerVote;
   const spend = `<p class="dg-muted" data-dg-dip-spend="${dm.spent}">${esc(t.dipSpendNow(dm.pledge.buy ?? 0, against))}</p><p>${dm.canSpend ? `<button type="button" data-dg="buy"${dis}>${esc(t.dipBuy(per))}</button> ${dm.threat !== null ? `<button type="button" data-dg="counter" data-n="${dm.threat}"${dis}>${esc(t.dipCounter(nationName(dm.threat), per))}</button> ` : ''}` : ''}${dm.spent ? `<button type="button" data-dg="nospend"${dis}>${esc(t.dipNoSpend)}</button>` : ''}</p>`;
   const recent = dm.recent.slice(-3).map(y => (y.kind === 'delivered' ? t.dipDeliveredLine(nationName(y.to), y.units, y.favour, y.bell) : y.kind === 'truce-kept' ? t.dipKeptLine(nationName(y.a), nationName(y.b), y.favour, y.bell) : y.kind === 'truce-broken' ? t.dipBrokenLine(nationName(y.a), nationName(y.b), y.bell) : y.kind === 'session' ? t.dipSessionLine(y.chosen === null ? null : nationName(y.chosen), y.bell) : null)).filter(Boolean).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
-  return `${streak}<p class="dg-me" data-dg-dip-lean="${dm.mine}">${esc(t.dipLean(dm.mine, dm.need))}</p>${nations}<h4 class="dg-sub-h">${esc(t.dipRequests)}</h4>${reqs}${wars}${vote}${spend}${recent}`;
+  const voteRule = `<p class="dg-rule" data-dg-dip-voterule="${dm.rival ?? ''}">${esc(t.dipVoteRule(dm.rival === null ? null : nationName(dm.rival), dm.minOpinion, dm.againOpinion))}</p>`;
+  return `${voteRule}${streak}<p class="dg-me" data-dg-dip-lean="${dm.mine}">${esc(t.dipLean(dm.mine, dm.need))}</p>${nations}<h4 class="dg-sub-h">${esc(t.dipRequests)}</h4>${reqs}${wars}${vote}${spend}${recent}`;
 }
 
 /** The great work's rows (HTML): the materials with their bars, the caravan button, the road, the rivals and the player's last caravans. Pure. */

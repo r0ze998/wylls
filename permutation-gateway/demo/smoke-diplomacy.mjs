@@ -3,7 +3,11 @@
 // (playwright-core): the built dist/ AT the Pages host name (routed in the browser, as smoke-exploration.mjs), a fresh
 // profile, no wallet extension.
 //
-//   node smoke-diplomacy.mjs [--nation 1] [--lang en|ja] [--fast 4] [--shots DIR] [--reload] [--mobile]
+//   node smoke-diplomacy.mjs [--nation 5] [--lang en|ja] [--fast 4] [--shots DIR] [--reload] [--mobile] [--idle]
+//
+// (fix-dip, Q-VDIP-1..3 provisional: the castle rival never votes for the player, so the scripted diplomat wins as
+//  Aster (0) or Fjordal (5), no longer as Borealis (1). `--idle` (as Dunmar, 3): the player does nothing and the result
+//  screen says Defeat · Win path: Diplomacy — Aster chosen by the council at turns 75 and 100, Q-VDIP-3 b.)
 //
 // The page's own controls only: build a woodcutter, a quarry, a farm, a woodcutter (village drawer → Build), train what
 // the stores pay for and form hosts at home (no march: nobody is attacked); on the goal card, press "Send … (N turns)"
@@ -20,7 +24,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
 
 const { values: opt } = parseArgs({ options: {
-  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '1' },
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '5' }, idle: { type: 'boolean', default: false },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
   minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
@@ -154,14 +158,30 @@ check(JA ? card.includes('外交：世界会議に選ばれる') && card.include
 const dipPart = card.slice(card.indexOf(JA ? '外交：' : 'Diplomacy:'));
 check(!/season|シーズン|\bAI\b/i.test(dipPart), 'the council part never says "season" nor "AI"');
 check((await page.locator(`#demo-goal [data-dg="vote"][data-n="${opt.nation}"]`).count()) === 0, 'no button to vote for one\'s own nation');
+// (fix-dip Q-VDIP-1 b: the card names the castle rival that never votes for the player)
+const voteRule = (await page.locator('#demo-goal [data-dg-dip-voterule]').textContent().catch(() => '')) ?? '';
+check(JA ? /（城のライバル）は、あなたには票を入れません。.*\+6.*\+12/.test(voteRule) : /, your castle rival, never votes for you\..*\+6.*\+12/.test(voteRule), `the card's vote rule: "${voteRule}"`);
+const fullAi = new Set();
+const scanAi = async () => { const t = await page.locator('body').innerText().catch(() => ''); for (const l of t.split('\n')) if (/\bAI\b|\bNPC\b|\bbot\b/i.test(l)) fullAi.add(l.trim().slice(0, 120)); };
 await shot(page, '02-village');
 
 const deadline = Date.now() + Number(opt.minutes) * 60_000;
 const BUILDS = [1, 2, 0, 1];
 let result = null, built = 0, tries = 0, aid = 0, peace = 0, votes = 0, spends = 0, aidSeen = 0, reloadedAt = 0, chosenSeen = 0, leanMax = 0, shotAid = false;
 const me = Number(opt.nation);
-while (!result && Date.now() < deadline) {
+while (opt.idle && !result && Date.now() < deadline) {
+  // (--idle: nothing but looking at the card; the council's leanings and sessions are read as they come)
+  await showGoal(); await scanAi();
+  const { g } = await W();
+  if ((g.diplomacy.sessions ?? []).some(x => x.chosen !== null && x.chosen !== me) && !chosenSeen) { chosenSeen++; await shot(page, '05-rival-chosen'); }
+  await wait(3);
+  const r = await W();
+  if (r.g.result) result = r.g.result;
+  if (!result && (Date.now() / 1000 | 0) % 20 === 0) say(`  turn ${r.g.turn - r.g.posted}: sessions ${JSON.stringify((r.g.diplomacy.sessions ?? []).map(x => x.chosen))}`);
+}
+while (!opt.idle && !result && Date.now() < deadline) {
   const { s, g } = await W();
+  await scanAi();
   const d = g.diplomacy, m = s.me;
   if (built < BUILDS.length && tries++ < 40) {
     const item = BUILDS[built];
@@ -212,6 +232,20 @@ while (!result && Date.now() < deadline) {
   if (r.g.result) result = r.g.result;
   if (!result && (Date.now() / 1000 | 0) % 15 === 0) say(`  turn ${r.g.turn}: favour ${r.g.diplomacy.favour[me]} lean ${count(me)} aid ${aid} peace ${peace}`);
 }
+if (opt.idle) {
+  check(result?.state === 'lost' && result?.paths?.some(p => p.path === 'diplomacy' && p.nations.includes(0)), `idle: Aster wins by diplomacy (${JSON.stringify(result)}; ${result ? result.bell - start.g.posted : '?'} turns)`);
+  const box = page.locator('#demo-result');
+  check(await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false), 'the result screen is shown');
+  const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check((JA ? /敗北/.test(txt) && txt.includes('勝った道：外交') && /世界会議が続けてアステルを選びました/.test(txt) : /Defeat/.test(txt) && txt.includes('Win path: Diplomacy') && /world council chose Aster again and again/.test(txt)) && !/season|シーズン|\bAI\b/i.test(txt), `the defeat screen names the path and Aster: "${txt}"`);
+  await shot(page, '07-result-idle');
+  say(`full-page "AI"/NPC/bot lines seen: ${JSON.stringify([...fullAi])}`);
+  check(problems.length === 0, `no console/page/HTTP error, no dialog (${problems.slice(0, 3).join(' | ')})`);
+  await browser.close();
+  say(fails.length ? `FAILED: ${fails.length}\n  - ${fails.join('\n  - ')}` : 'all checks passed');
+  process.exit(fails.length ? 1 : 0);
+}
+say(`full-page "AI"/NPC/bot lines seen: ${JSON.stringify([...fullAi])}`);
 check(built === 4 && aid >= 5, `the page built ${built} buildings and sent ${aid} aid caravans (${peace} peace, ${votes} votes, ${spends} favour spends)`);
 check(aidSeen >= 1, `the map drew the aid caravans (${aidSeen})`);
 check(leanMax >= 3, `three or more nations leaned to the player (best ${leanMax})`);

@@ -167,7 +167,8 @@ test('the world: the council starts with the round, requests are posted, aid rea
 });
 
 test('games: AI-only games are what they were without diplomacy (winner, path, turn); the AI nation can win by diplomacy', async () => {
-  for (const [nation, strategy] of [[0, 'idle'], [3, 'idle'], [5, 'idle'], [1, 'active'], [3, 'active'], [4, 'normal']]) {
+  // (fix-dip: Dunmar's idle game is no longer one of them — Aster wins it by diplomacy, Q-VDIP-3 b; see the F-3 test)
+  for (const [nation, strategy] of [[0, 'idle'], [5, 'idle'], [1, 'active'], [3, 'active'], [4, 'normal']]) {
     const on = await game({ nation, strategy, turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
     const off = await game({ nation, strategy, turns: 220, science: true, economy: true, exploration: true });
     assert.deepEqual([on.result, on.by, on.paths, on.turns], [off.result, off.by, off.paths, off.turns], `${strategy} ${nation}`);
@@ -180,8 +181,9 @@ test('games: AI-only games are what they were without diplomacy (winner, path, t
   assert.ok(s.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && s.at(-1).votes[0] !== 0, 'by other nations; never by itself');
 });
 
-test('games: the player wins by diplomacy (Borealis, Fjordal; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
-  for (const nation of [1, 5]) {
+test('games: the player wins by diplomacy (Aster, Fjordal; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
+  // (fix-dip: Borealis's scripted diplomat now loses to science at 107 — its rival Dunmar no longer votes for it, Q-VDIP-1 b)
+  for (const nation of [0, 5]) {
     const a = await game({ nation, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
     assert.deepEqual([a.result, a.paths], ['won', 'diplomacy'], `nation ${nation}`);
     assert.ok(a.turns >= 70 && a.turns <= 110, `not the fastest path: ${a.turns} turns`);
@@ -261,4 +263,128 @@ test('world 3 (as #375\'s research gate): the council lives only in the walletle
   assert.deepEqual(hits, [], 'the real page, the gateway routes and judges and the prize program never name it');
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /from ['"][^'"]*demodiplo/, 'the card reads the record only (no import)');
   assert.match(src('../screens/liveworld.mjs'), /exploration = false, diplomacy = false \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
+});
+
+// ---------------------------------------------------------------- fix-dip: verify-dip F-1..3 (Q-VDIP-1..3 recommended, PROVISIONAL)
+const AS_BUILT = { rivalShunsPlayer: false, chosenAgainX: 1, favourRecheck: false, aiFromBells: 75, firstSession: 50, sessionEvery: 25 };
+const vote = (...c) => Object.fromEntries(c.map((x, n) => [n, x]));
+/** One aid caravan from `from` to `to` (a request of `to` posted for it), delivered at bell `at`. */
+function gift(st, from, to, units, at) {
+  const r = { id: ++st.seq, nation: to, mat: 0, amount: units, filled: 0, posted: at - 2, until: at + 30, state: 'open', closed: null };
+  st.requests.push(r);
+  const s = D.sendAid(st, { from, request: r.id, path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], stores: [units, units, units], bell: at - 1 });
+  assert.ok(s.ok, s.code);
+  return D.deliver(st, at).find(x => x.caravan.id === s.caravan.id).favour;
+}
+
+test('fix-dip constants: each provisional answer is one named line, and DEMO_DIPLOMACY reads it', () => {
+  assert.deepEqual([D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, [...D.COUNCIL_TURNS]], [true, 2, true, false, 50, [50, 25]]);
+  const R = D.DEMO_DIPLOMACY;
+  assert.deepEqual([R.rivalShunsPlayer, R.chosenAgainX, R.favourRecheck, R.opinionNet, R.aiFromBells, R.firstSession, R.sessionEvery],
+    [D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, ...D.COUNCIL_TURNS]);
+});
+
+test('F-1 / Q-VDIP-1 (b): the castle rival never votes for the player; a nation the council chose before needs chosenAgainX × the liking', () => {
+  const st = started(), min = st.rules.minOpinion, per = st.rules.aidPerOpinion;
+  st.aid.push({ bell: 5, from: 1, to: 0, units: (min + 1) * per }, { bell: 5, from: 2, to: 0, units: min * per });
+  assert.equal(D.opinionOf(st, 0, 1, 6), min + 1);
+  assert.equal(D.aiVoteOf(st, 0, 6), 1, 'the nation it likes most');
+  assert.equal(D.aiVoteOf(st, 0, 6, { shun: 1 }), 2, 'never the shunned nation (the player, when the voter is its castle rival): the next it likes enough');
+  assert.equal(D.aiVoteOf(st, 0, 6, { shun: 2 }), 1);
+  // nation 1 chosen once: now it needs chosenAgainX × minOpinion from a voter
+  D.session(st, 50, vote(1, null, 1, 1, null, null));
+  assert.equal(st.sessions.at(-1).chosen, 1);
+  assert.ok(D.chosenBefore(st, 1) && !D.chosenBefore(st, 2));
+  assert.equal(D.needOpinion(st, 1), min * st.rules.chosenAgainX);
+  assert.equal(D.needOpinion(st, 2), min);
+  assert.equal(D.aiVoteOf(st, 0, 51), 2, 'likes 1 more (+7), but +7 < +12 for a nation chosen before: votes 2 (+6)');
+  st.aid.push({ bell: 52, from: 1, to: 0, units: (min * 2 - (min + 1)) * per });
+  assert.equal(D.aiVoteOf(st, 0, 53), 1, '+12: votes for it again');
+  // the world: the castle leader's vote never names the player, even when it likes the player best
+  const a = started({ chosenAgainX: 1 });
+  a.aid.push({ bell: 5, from: 2, to: 4, units: 20 * per });
+  assert.equal(D.aiVoteOf(a, 4, 6), 2, 'as built (a): the rival votes for the player that aids it');
+});
+
+test('F-1 in a game: the castle rival never votes for the player; the card says so (EN + JA); as built it did', async () => {
+  const leader = G.leaderOf(2);
+  const g = await game({ nation: 2, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
+  assert.ok(g.dip.sessions.length >= 1);
+  assert.ok(g.dip.sessions.every(s => s.votes[leader] !== 2), `${leader} never votes for Cinder`);
+  const old = await game({ nation: 2, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: { ...AS_BUILT } });
+  assert.ok(old.dip.sessions.some(s => s.votes[leader] === 2), 'as built (a): Ember voted for Cinder (verify-dip F-1)');
+  assert.deepEqual([old.result, old.paths, old.turns], ['won', 'diplomacy', 100], 'the as-built constants give the as-built game (verify-dip §5: Cinder 100)');
+  const { live, turn } = await joined(2);
+  turn(60);
+  const gs = live.summary().goal, dm = diplomacyModel(gs);
+  assert.equal(dm.rival, leader);
+  assert.notEqual(gs.diplomacy.leaning[leader], 2, 'the card\'s leaning row agrees');
+  const en = TEXT.en.dipVoteRule('Ember', dm.minOpinion, dm.againOpinion), ja = TEXT.ja.dipVoteRule('エンバー', dm.minOpinion, dm.againOpinion);
+  assert.equal(en, 'Ember, your castle rival, never votes for you. A nation votes for the nation it likes most, if it likes it at least +6; for a nation the council already chose, at least +12.');
+  assert.equal(ja, 'エンバー（城のライバル）は、あなたには票を入れません。どの国も、好き度が +6 以上の国のうち、いちばん好きな国に票を入れます（会議に一度選ばれた国には +12 以上）。');
+  assert.match(diplomacyRows(dm, TEXT.en), /data-dg-dip-voterule="4">[^<,]+, your castle rival, never votes for you\./);
+  assert.equal(TEXT.en.dipVoteRule(null, 6, 6), 'A nation votes for the nation it likes most, if it likes it at least +6.', 'as built: no rival line, no "again" clause');
+});
+
+test('F-2 / Q-VDIP-2 (a): aid favour is net a pair over the opinion window and re-checked at the council — a wash keeps nothing', () => {
+  // W1: both sides delivered on the same turn — the first deliverer kept 10 as built
+  const w1 = started();
+  assert.equal(gift(w1, 0, 1, 60, 10), 10);
+  assert.equal(gift(w1, 1, 0, 60, 10), 0, 'net of the first: nothing');
+  D.session(w1, 50, vote(null, null, null, null, null, null));
+  assert.deepEqual([w1.favour[0], w1.favour[1]], [0, 0], 'the council takes the first deliverer\'s 10 back');
+  assert.ok(w1.log.some(x => x.kind === 'favour-back' && x.from === 0 && x.favour === 10));
+  // W2: a 26-turn lag (out of the old 25-turn window) — both earned as built
+  const w2 = started();
+  assert.equal(gift(w2, 0, 1, 60, 10), 10);
+  assert.equal(gift(w2, 1, 0, 60, 36), 0, 'inside the 60-turn window: net 0');
+  D.session(w2, 50, vote(null, null, null, null, null, null));
+  assert.deepEqual([w2.favour[0], w2.favour[1]], [0, 0]);
+  // a gift not sent back keeps its favour; a second council takes nothing more
+  const g = started();
+  assert.equal(gift(g, 0, 1, 60, 10), 10);
+  assert.equal(gift(g, 2, 1, 30, 12), 5);
+  D.session(g, 50, vote(null, null, null, null, null, null)); D.session(g, 75, vote(null, null, null, null, null, null));
+  assert.deepEqual([g.favour[0], g.favour[2]], [10, 5]);
+  assert.deepEqual(D.recheckFavour(g, 75), [], 'idempotent');
+  // a part wash keeps the net; favour already spent is not owed (never below 0)
+  const p = started();
+  gift(p, 0, 1, 120, 10); gift(p, 1, 0, 60, 20);
+  D.session(p, 50, vote(null, null, null, null, null, null));
+  assert.equal(p.favour[0], 10, '120 − 60 = 60 net → 10');
+  const s = started();
+  gift(s, 0, 1, 120, 10); s.favour[0] = 0; gift(s, 1, 0, 120, 20);
+  D.session(s, 50, vote(null, null, null, null, null, null));
+  assert.equal(s.favour[0], 0, 'spent before the council: nothing taken, never negative');
+  // as built (b): credit final, net over sessionEvery only
+  const old = started({ favourRecheck: false });
+  gift(old, 0, 1, 60, 10); gift(old, 1, 0, 60, 36);
+  D.session(old, 50, vote(null, null, null, null, null, null));
+  assert.deepEqual([old.favour[0], old.favour[1]], [10, 10], 'as built: both kept it (verify-dip W2)');
+});
+
+test('F-3 / Q-VDIP-3 (b) by Q-DIP2-4 (b): the AI nation (Aster) can win by diplomacy in a full game with every path on', async () => {
+  const g = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
+  assert.deepEqual([g.result, g.by, g.paths, g.turns], ['lost', 'Aster', 'diplomacy', 100]);
+  assert.deepEqual(g.dip.sessions.map(s => s.chosen), [null, 0, 0], 'chosen at 75 and 100 by the others');
+  assert.ok(g.dip.sessions.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && g.dip.sessions.at(-1).votes[0] !== 0);
+  const old = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: { ...AS_BUILT } });
+  assert.deepEqual([old.result, old.by, old.paths, old.turns], ['lost', 'Fjordal', 'territory', 105], 'as built: the castles first (verify-dip F-3)');
+});
+
+test('test gaps (verify-dip B3, B18): a no-choice council breaks the streak; a kept mediation raises both sides\' opinion', () => {
+  const st = started();
+  D.session(st, 50, vote(1, null, 1, 1, null, null));
+  assert.equal(st.streak.count, 1);
+  D.session(st, 75, vote(null, null, null, null, null, null));
+  assert.equal(st.streak, null, 'nobody chosen: the streak is gone');
+  // (the voters like 1 enough twice over, so Q-VDIP-1 b does not stop it)
+  D.session(st, 100, vote(1, null, 1, 1, null, null));
+  assert.deepEqual([st.streak.count, st.reach], [1, null], 'not "twice in a row"');
+  const m = started();
+  D.recordLoss(m, 1, 1, 2, m.rules.warLoss); D.recordLoss(m, 1, 2, 1, m.rules.warLoss);
+  const before = [D.opinionOf(m, 1, 0, 2), D.opinionOf(m, 2, 0, 2)];
+  D.mediate(m, { by: 0, a: 1, b: 2, bell: 2 });
+  D.settleTruces(m, 2 + m.rules.truceBells);
+  assert.deepEqual([D.opinionOf(m, 1, 0, 30), D.opinionOf(m, 2, 0, 30)], before.map(o => o + m.rules.mediationOpinion));
 });

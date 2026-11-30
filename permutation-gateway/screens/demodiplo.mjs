@@ -21,8 +21,11 @@
 //   favour       Earned only by deeds that cost the nation something and help ANOTHER nation (Q-DIP-3 (a)):
 //                  aid      an aid caravan that fills another nation's posted REQUEST (the ① board's cross-nation request,
 //                           in the demo posted by the AI nations): `aidPerFavour` units = 1 favour, counted NET per pair
-//                           (what B gave A in the window is taken off what A gave B: washing goods to and fro earns
-//                           nothing) and at most `favourCap` a recipient per session window.
+//                           over the last `opinionWindow` turns (what B gave A there is taken off what A gave B) and at
+//                           most `favourCap` a recipient per session window; at every council the favour a pair's aid
+//                           earned in that window is checked against the window's net again and the rest taken back
+//                           (Q-VDIP-2 a, `favourRecheck`: washing goods to and fro, even turns apart, keeps nothing).
+//                           With `favourRecheck` off (as first built): net over the last `sessionEvery` turns, never taken back.
 //                  peace    mediation of a REAL war (both nations lost ≥ `warLoss` troops to each other in the last
 //                           `warWindow` turns; staged wars cost real troops): both accept, a truce of `truceBells` turns
 //                           follows (the AI nations' waves leave each other alone); kept to its end it gives the
@@ -32,8 +35,10 @@
 //   opinion      How an AI nation votes (Q-DIP-6 (a)): its opinion of each other nation over the last `opinionWindow`
 //                turns = aid received from it (`aidPerOpinion` units = 1) + kept mediations of its wars − damage taken
 //                from it (troops lost to it, `lossPerOpinion` = 1; a flag castle taken, `castleOpinion`). It votes for
-//                the nation it likes most if it likes it at least `minOpinion`, else abstains. So the nations a
-//                warmonger raids vote against it — wars stay meaningful (design §4 B Fit).
+//                the nation it likes most if it likes it at least `minOpinion` (`chosenAgainX` × that for a nation the
+//                council chose before, Q-VDIP-1 b), else abstains; the castle leader never votes for the player
+//                (`rivalShunsPlayer`, Q-VDIP-1 b). So the nations a warmonger raids vote against it — wars stay
+//                meaningful (design §4 B Fit).
 //   the AI       A nation that favours diplomacy (demowin.mjs NATION_PATHS) sends aid to the open requests every
 //                `aiAidEvery` turns and buys votes for itself; the castle LEADER (the player's rival) contests requests
 //                every `rivalAidEvery` turns and spends its favour on counter-votes against whoever is nearest to being
@@ -41,13 +46,31 @@
 // Numbers: DEMO_DIPLOMACY below (demo/goal-playtest.mjs --strategy diplomacy). [provisional]
 
 export const NATIONS = 6;
+
+// verify-dip's findings F-1..3 (fix-dip, 2026-11-30): r0ze's answers to Q-VDIP-1..3 are NOT in yet — these are the
+// RECOMMENDED options, PROVISIONAL. Each answer is one line here (the value for "as built" is in each comment).
+/** Q-VDIP-1 (b): the castle leader (the player's rival, demogoal.mjs leaderOf) never votes for the player. As built (a): false. */
+export const RIVAL_NEVER_VOTES_PLAYER = true;
+/** Q-VDIP-1 (b): an AI nation votes for a nation the council already chose at an earlier session only if it likes it at
+ *  least this many times `minOpinion`. As built (a): 1. */
+export const CHOSEN_AGAIN_OPINION_X = 2;
+/** Q-VDIP-2 (a): aid favour is net a pair over the opinion window (`opinionWindow`, 60 turns), and re-checked at every
+ *  council (favour from aid the recipient sent back is taken off again). As built (b): false (net over the last
+ *  `sessionEvery` turns only, credit never taken back). */
+export const FAVOUR_NET_OVER_OPINION_WINDOW = true;
+/** (not asked: Q-FDIP-2) Opinion counts aid NET a pair too (a wash leaves both at 0, so they do not vote for each other). As built: false. */
+export const OPINION_NET_AID = false;
+/** Q-VDIP-3 (b) by Q-DIP2-4 (b): the nation that favours diplomacy (Aster) aids from this many turns after the start. As built (Q-DIP2-4 a): 75. */
+export const AI_AID_FROM_BELLS = 50;
+/** Q-VDIP-3 (b)'s other choice, Q-DIP2-2 (c) = [40, 30]: the first council and the turns between councils. As built (Q-DIP2-2 a): [50, 25]. */
+export const COUNCIL_TURNS = Object.freeze([50, 25]);
 /** The materials a request asks for, as rules.mjs RES indices (Food, Wood, Stone) and keys. */
 export const MATERIALS = Object.freeze([Object.freeze({ res: 0, key: 'food' }), Object.freeze({ res: 1, key: 'wood' }), Object.freeze({ res: 2, key: 'stone' })]);
 
 /** The demo's numbers (a change here changes every save: the world bundle's id changes with it). [provisional] */
 export const DEMO_DIPLOMACY = Object.freeze({
   /** The council: the first session this many turns after the round starts, then every `sessionEvery`. */
-  firstSession: 50, sessionEvery: 25,
+  firstSession: COUNCIL_TURNS[0], sessionEvery: COUNCIL_TURNS[1],
   /** Chosen: at least `needVotes` of the other nations' votes; won: chosen at `needStreak` sessions in a row. */
   needVotes: 3, needStreak: 2,
   /** Favour a bought vote or counter-vote costs; at most `maxSpend` of them a nation a session. */
@@ -60,10 +83,14 @@ export const DEMO_DIPLOMACY = Object.freeze({
   aidPerFavour: 6, favourCap: 15,
   /** Opinion: over the last `opinionWindow` turns; `aidPerOpinion` units = 1; `lossPerOpinion` troops lost = −1; a castle taken −`castleOpinion`; a vote needs `minOpinion`. */
   opinionWindow: 60, aidPerOpinion: 10, lossPerOpinion: 25, castleOpinion: 12, minOpinion: 6,
+  /** Who votes how (Q-VDIP-1, Q-FDIP-2): the castle leader never for the player; a nation chosen before needs `chosenAgainX` × minOpinion; opinion nets aid a pair. */
+  rivalShunsPlayer: RIVAL_NEVER_VOTES_PLAYER, chosenAgainX: CHOSEN_AGAIN_OPINION_X, opinionNet: OPINION_NET_AID,
+  /** Aid favour (Q-VDIP-2): net a pair over `opinionWindow` and re-checked at every council (true), or over `sessionEvery` and final (false). */
+  favourRecheck: FAVOUR_NET_OVER_OPINION_WINDOW,
   /** Mediation: a war is both sides losing `warLoss` troops (or a flag castle) to each other in `warWindow` turns; a truce of `truceBells`; kept, +`mediationFavour` (and +`mediationOpinion` with both). */
   warLoss: 80, warWindow: 40, truceBells: 20, mediationFavour: 25, mediationOpinion: 8, pairGap: 40,
   /** The AI: the diplomacy nation aids every `aiAidEvery` turns from `aiFromBells` after the start, from `aiShareBps` of its production; the castle leader every `rivalAidEvery`. */
-  aiFromBells: 75, aiAidEvery: 5, rivalAidEvery: 6, aiShareBps: 6_000,
+  aiFromBells: AI_AID_FROM_BELLS, aiAidEvery: 5, rivalAidEvery: 6, aiShareBps: 6_000,
 });
 
 const isNation = n => Number.isInteger(n) && n >= 0 && n < NATIONS;
@@ -72,7 +99,7 @@ const pairKey = (a, b) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 /** A fresh state (nothing started). */
 export function createDiplomacy(rules = DEMO_DIPLOMACY) {
   return { rules: { ...rules }, start: null, seq: 0, requests: [], caravans: [], aid: [], damage: [], truces: [], favour: Array(NATIONS).fill(0), earned: Array(NATIONS).fill(0),
-    credited: new Map(), sessions: [], streak: null, pledges: new Map(), reach: null, log: [] };
+    credited: new Map(), credits: [], sessions: [], streak: null, pledges: new Map(), reach: null, log: [] };
 }
 
 /** The session bells: the first `firstSession` turns after the start, then every `sessionEvery`. Is b one? */
@@ -142,6 +169,15 @@ export const caravanAt = (st, c, b) => c.path[Math.max(0, Math.min(c.path.length
 /** The favour a delivery earns (pure): net of what the recipient gave the sender in the window, capped a recipient a window. */
 function creditOf(st, from, to, units, b) {
   const w = windowOf(st, b), k = `${from}>${to}:${w}`;
+  if (st.rules.favourRecheck) {
+    // (Q-VDIP-2 a: net over the opinion window, minus the favour this pair's aid already earned in it; the cap a recipient a council window holds)
+    const lo = b - st.rules.opinionWindow, sofar = creditedIn(st, from, to, lo);
+    const due = Math.max(0, Math.floor(netAid(st, from, to, lo) / st.rules.aidPerFavour) - sofar), had = st.credited.get(k) ?? 0;
+    const add = Math.max(0, Math.min(due, st.rules.favourCap - had));
+    st.credited.set(k, had + add);
+    if (add) (st.credits ??= []).push({ bell: b, from, to, favour: add });
+    return add;
+  }
   const lo = b - st.rules.sessionEvery;
   const given = (a, c) => st.aid.filter(x => x.from === a && x.to === c && x.bell > lo).reduce((s, x) => s + x.units, 0);
   // (the delivery is already in st.aid: the net is what this pair's aid in the window says after it)
@@ -150,6 +186,34 @@ function creditOf(st, from, to, units, b) {
   const add = Math.max(0, Math.min(st.rules.favourCap, due) - had);
   st.credited.set(k, had + add);
   return add;
+}
+
+/** Aid `from` gave `to` after bell lo (units), and the same net of what `to` gave `from` (≥ 0). */
+const aidIn = (st, from, to, lo) => st.aid.filter(x => x.from === from && x.to === to && x.bell > lo).reduce((s, x) => s + x.units, 0);
+const netAid = (st, from, to, lo) => Math.max(0, aidIn(st, from, to, lo) - aidIn(st, to, from, lo));
+/** The favour `from`'s aid to `to` earned after bell lo (what was taken back counted off). */
+const creditedIn = (st, from, to, lo) => (st.credits ?? []).filter(x => x.from === from && x.to === to && x.bell > lo).reduce((s, x) => s + x.favour, 0);
+
+/**
+ * Q-VDIP-2 (a) — at a council: for every pair, the favour its aid earned in the opinion window is at most what the NET
+ * aid of the window is worth; the rest is taken back (a wash: both sent, so neither keeps it). Favour already spent is
+ * not owed. Idempotent within a bell. → `[{from, to, favour}]` (favour taken).
+ */
+export function recheckFavour(st, b) {
+  if (!st.rules.favourRecheck || st.start === null) return [];
+  const lo = b - st.rules.opinionWindow, out = [];
+  const pairs = new Set((st.credits ?? []).filter(x => x.bell > lo).map(x => `${x.from}>${x.to}`));
+  for (const k of [...pairs].sort()) {
+    const [from, to] = k.split('>').map(Number);
+    const over = creditedIn(st, from, to, lo) - Math.floor(netAid(st, from, to, lo) / st.rules.aidPerFavour);
+    if (over <= 0) continue;
+    const take = Math.min(over, st.favour[from]);
+    st.credits.push({ bell: b, from, to, favour: -over });
+    st.favour[from] -= take; st.earned[from] -= take;
+    st.log.push({ bell: b, kind: 'favour-back', from, to, favour: take });
+    out.push({ from, to, favour: take });
+  }
+  return out;
 }
 
 /**
@@ -188,21 +252,29 @@ export function recordCastle(st, b, attacker, victim) {
 /** The opinion `voter` has of `cand` at bell b (pure). */
 export function opinionOf(st, voter, cand, b) {
   const lo = b - st.rules.opinionWindow, R = st.rules;
-  const aid = st.aid.filter(x => x.from === cand && x.to === voter && x.bell > lo).reduce((s, x) => s + x.units, 0);
+  const aid = R.opinionNet ? netAid(st, cand, voter, lo) : aidIn(st, cand, voter, lo);
   const lost = st.damage.filter(x => x.from === cand && x.to === voter && x.bell > lo);
   const peace = st.truces.filter(t => t.by === cand && t.state === 'kept' && (t.a === voter || t.b === voter) && t.end > lo).length;
   return Math.floor(aid / R.aidPerOpinion) + peace * R.mediationOpinion - Math.floor(lost.reduce((s, x) => s + x.troops, 0) / R.lossPerOpinion) - lost.reduce((s, x) => s + x.castle, 0) * R.castleOpinion;
 }
 
-/** An AI nation's vote now (pure): the nation it likes most, at least `minOpinion`, never itself; ties → more aid given, then the lower index. Null = abstain. */
-export function aiVoteOf(st, voter, b) {
+/** Whether the council chose nation c at any session so far. */
+export const chosenBefore = (st, c) => st.sessions.some(s => s.chosen === c);
+/** The opinion a voter needs of `cand` to vote for it: `minOpinion`, × `chosenAgainX` when the council chose `cand` before (Q-VDIP-1 b). */
+export const needOpinion = (st, cand) => st.rules.minOpinion * (chosenBefore(st, cand) ? st.rules.chosenAgainX ?? 1 : 1);
+/**
+ * An AI nation's vote now (pure): of the nations it likes at least `needOpinion`, the one it likes most; never itself,
+ * never `shun` (the world passes the player when the voter is the player's castle rival and `rivalShunsPlayer`, Q-VDIP-1 b).
+ * Ties → the lower index (not "more aid given": D-verify-dip-1). Null = abstain.
+ */
+export function aiVoteOf(st, voter, b, { shun = null } = {}) {
   let best = null, bo = -Infinity;
   for (let c = 0; c < NATIONS; c++) {
-    if (c === voter) continue;
+    if (c === voter || c === shun) continue;
     const o = opinionOf(st, voter, c, b);
-    if (o > bo) { best = c; bo = o; }
+    if (o >= needOpinion(st, c) && o > bo) { best = c; bo = o; }
   }
-  return bo >= st.rules.minOpinion ? best : null;
+  return best;
 }
 
 /** The wars a mediator may end (pure): pairs of nations that both lost `warLoss` to each other in the last `warWindow` turns. → `[{a, b, lostA, lostB}]`. */
@@ -297,6 +369,7 @@ export function tally(st, votes, spend = {}) {
  * → the session.
  */
 export function session(st, b, votes, spend = {}) {
+  recheckFavour(st, b);
   const ok = {};
   for (const [n, s] of Object.entries(spend)) {
     const x = Number(n);

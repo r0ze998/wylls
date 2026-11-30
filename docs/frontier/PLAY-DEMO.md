@@ -235,27 +235,36 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Favour.** Earned only by deeds that cost you something and help another nation:
   - **Aid**: the other nations post requests ("Cinder needs 100 wood"). The card's "Send 100 wood (6 turns)" sends an
     aid caravan from your village (the goods really leave it) to theirs; when it arrives you get favour (6 units = 1,
-    at most 15 from one nation between two councils; aid they sent you back is taken off first).
+    at most 15 from one nation between two councils). Aid counts **net** between two nations over the last 60 turns:
+    at every council, favour from aid the other nation sent back is taken away again, so sending goods to and fro
+    earns nothing (verify-dip Q-VDIP-2 (a), provisional).
   - **Peace**: two nations that both lost troops (or a flag castle) to each other in the last 40 turns are "at war".
     "Make peace: Aster – Cinder" makes a truce of 20 turns (their waves leave each other alone); if it holds, +25
-    favour and both like you more. One truce at a time; a nation that favours castles and is winning may refuse.
+    favour and both like you more. One truce at a time. (A nation that favours castles and is winning that war would
+    refuse; no nation favours castles in this demo now, so none refuses.)
   - At a council, **20 favour** buys one more vote for you or one vote against a rival, at most 2 a council
     ("+1 vote for you", "1 vote against Ember", "Spend nothing"). Spent favour is gone.
 - **How the other nations vote.** Each votes for the nation it likes most, if it likes it enough: aid received
   (10 units = +1) and peace made for it, minus troops lost to that nation (25 = −1) and flag castles taken (−12), over
-  the last 60 turns. The card lists what each nation thinks of you and whom it would vote for if the council met now.
+  the last 60 turns; "enough" is **+6**, and **+12** for a nation the council has already chosen once. **Your castle
+  rival never votes for you**, however much you help it (the card says so: "Ember, your castle rival, never votes for
+  you."). (verify-dip Q-VDIP-1 (b), provisional.) The card lists what each nation thinks of you and whom it would vote
+  for if the council met now.
   **Nations you attack will not vote for you**: the castles and the council pull against each other.
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`; its "territory" did nothing of its own):
-  75 turns after the start it sends aid every 5 turns and buys votes for itself. Your castle rival (two nations along
+  **50 turns** after the start (Q-DIP2-4 (b) via verify-dip Q-VDIP-3 (b), provisional) it sends aid every 5 turns
+  and buys votes for itself. Your castle rival (two nations along
   from yours) **contests**: every 6 turns it sends aid to the nations that would vote for you, and at each council it
   spends its favour on votes against whoever is nearest to being chosen. Warnings: a rival chosen by the council;
   your own nation chosen is a success notice.
-- **Timing (headless playtests, `demo/goal-playtest.mjs`, strategy `diplomacy`).** Every castle, human-paced, idle,
-  great-work and marker game we compared (36) ends with the same winner at the same turn as without the council.
-  With science, the great works and the marker off and Aster's aid from the start, Aster wins by diplomacy in 75–100
-  turns. A player who builds, trains at home, sends aid to every request it can and makes every peace it can wins by
-  diplomacy in **75 turns** (Cinder **100**: its rival Ember was chosen first) — Ember's player is the exception:
-  Aster's castles win at 73. The castle player still wins by castles (54–76), the explorer at 74, the great work at 85.
+- **Timing (headless playtests, `demo/goal-playtest.mjs`; fix-dip, the provisional Q-VDIP-1..3 answers).** Of 144
+  games where you play castles, at human pace, idle, the great work or the marker, **23 end with Aster chosen at turns
+  75 and 100 and winning by diplomacy at 100** (10 slow, 5 normal, 4 idle and 4 great-work games; Dunmar's great work at 102 loses to it); the
+  other 121 end as without the council. A player who builds, trains at home, sends aid to every request it can and
+  makes every peace it can wins by diplomacy in **75 turns** as Aster or Fjordal; as Borealis, Cinder or Dunmar the
+  council chooses it, but not twice in a row, and science wins at 107, and Ember's player loses to Aster's castles at 73. Sending aid at
+  human pace (looking every 3, 5 or 8 turns) wins by diplomacy in 1 game of 18 (it was 11 before the fix). The castle
+  player still wins by castles (54–76), the explorer at 74, the great work at 85.
 - **The result screen** names the path: "Victory · Win path: Diplomacy · The world council chose your nation, again
   and again…" / "Defeat · Win path: Diplomacy · The world council chose Aster again and again…".
 - **In this demo the council only counts toward the win.** It changes nothing else.

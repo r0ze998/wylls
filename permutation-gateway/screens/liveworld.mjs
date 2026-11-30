@@ -1021,7 +1021,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
    *  votes it lacks), then the oldest. The castle leader CONTESTS: only the requests of nations that would vote for the player now. */
   function diploPick(n, b) {
     const contest = n === G.leaderOf(GOAL.player) && !WP.favours(n, 'diplomacy');
-    return DIP.requests.filter(r => r.state === 'open' && r.nation !== n && r.nation !== GOAL.player && D.lackOf(DIP, r) > 0 && (!contest || D.aiVoteOf(DIP, r.nation, b) === GOAL.player))
+    return DIP.requests.filter(r => r.state === 'open' && r.nation !== n && r.nation !== GOAL.player && D.lackOf(DIP, r) > 0 && (!contest || diploVoteOf(r.nation, b) === GOAL.player))
       .sort((a, c) => D.opinionOf(DIP, a.nation, n, b) - D.opinionOf(DIP, c.nation, n, b) || a.id - c.id)[0] ?? null;
   }
   /** An AI nation's aid caravan from its budget (the budget grows `aiShareBps` of its production a turn). */
@@ -1052,10 +1052,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     const w = D.warsOf(DIP, b).find(x => (x.a === n && x.b === foe) || (x.b === n && x.a === foe));
     return !w || (w.a === n ? w.lostA : w.lostB) >= (w.a === n ? w.lostB : w.lostA);
   }
+  /** An AI nation's vote now: from its opinions; the castle leader (the player's rival) never names the player (Q-VDIP-1 b, `rivalShunsPlayer`). */
+  const diploVoteOf = (n, b) => D.aiVoteOf(DIP, n, b, { shun: DIP.rules.rivalShunsPlayer && n === G.leaderOf(GOAL.player) ? GOAL.player : null });
   /** Every nation's vote if the council met now (the AI's from its opinions; the player's from its pledge). */
   function diploVotes(b) {
     const out = {};
-    for (let n = 0; n < D.NATIONS; n++) out[n] = n === GOAL.player ? (DIP.pledges.get(n)?.vote ?? null) : D.aiVoteOf(DIP, n, b);
+    for (let n = 0; n < D.NATIONS; n++) out[n] = n === GOAL.player ? (DIP.pledges.get(n)?.vote ?? null) : diploVoteOf(n, b);
     return out;
   }
   /** What the AI nations spend at a session: the one that favours diplomacy buys votes for itself once it has one; the castle leader counters whoever is nearest to being elected. */
@@ -1091,7 +1093,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       s.value = Math.min(Math.max(s.value, s.cap), s.value + c.units * MILLI);
     }
     D.settleTruces(DIP, b);
-    if (D.isSession(DIP, b) && !DIP.reach) { const votes = diploVotes(b); D.session(DIP, b, votes, diploSpend(b, votes)); }
+    if (D.isSession(DIP, b) && !DIP.reach) { D.recheckFavour(DIP, b); const votes = diploVotes(b); D.session(DIP, b, votes, diploSpend(b, votes)); }
   }
   /** The player's aid (POST /gw/f/sample/aid `{request}`): the village's load of the requested material to the requesting nation's village. */
   function diploAid(body, t) {
