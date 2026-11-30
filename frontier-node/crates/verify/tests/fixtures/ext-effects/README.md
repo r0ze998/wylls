@@ -39,4 +39,5 @@ H = {"account": hex of the Holding account bytes}   (read like V7 reads them; th
 `post_state` is `Instance::content_hash` (no head). The head after a step is that step's hash, and the instance's
 `state_hash` covers it (owner Q-11B2-1 = A). A new segment starts wherever the Holding changed outside the chain.
 
-`judge_windows` / `judge_windows_json` take a list of these archives, one per window, in order.
+`judge_windows` / `judge_windows_json` take a list of these archives, one per window, in order. A window whose registration has `created_before: null` and creates nothing carries the earlier count; if it creates
+instances, the next window's count is bound to nothing and is UNVERIFIABLE `MissingCreatedCount` (verify-pr378).

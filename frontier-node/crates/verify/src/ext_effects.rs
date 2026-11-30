@@ -640,17 +640,20 @@ fn known_body(reg: &Registration) -> Option<k::Body> {
     k::Body::decode(bytes).ok()
 }
 
+/// The instances of body `id` the chains of `ev` create (one per owner).
+fn creations(ev: &Evidence, id: &BodyId) -> usize {
+    let mut seen = BTreeSet::new();
+    ev.chains
+        .iter()
+        .filter(|c| c.id == *id && seen.insert(c.owner) && creates(c))
+        .count()
+}
+
 /// The instance created by `judge`'s accounting: a chain's creations
 /// counted on top of `created_before` (for [`judge_windows`]).
 fn created_after(ev: &Evidence, id: &BodyId) -> Option<u32> {
     let reg = ev.registrations.iter().find(|r| r.id == *id)?;
-    let mut seen = BTreeSet::new();
-    let n = ev
-        .chains
-        .iter()
-        .filter(|c| c.id == *id && seen.insert(c.owner) && creates(c))
-        .count();
-    reg.created_before?.checked_add(n as u32)
+    reg.created_before?.checked_add(creations(ev, id) as u32)
 }
 
 /// Whether `history` is one the registry can write (ext-kernel
@@ -1479,7 +1482,10 @@ fn both_differ<T: PartialEq>(a: &Option<T>, b: &Option<T>) -> bool {
 ///   UNVERIFIABLE `UnchainedStart` (window 0's starts are trusted, Q-11B3-7).
 ///
 /// Per body, `created_before` is the last window's count plus the
-/// instances it created, else FAIL `WindowGap`. A registration (effect set,
+/// instances it created, else FAIL `WindowGap`; a count after a window that
+/// lost it (no count, and instances created) is UNVERIFIABLE
+/// `MissingCreatedCount` (a window without the count that creates nothing
+/// carries the earlier one). A registration (effect set,
 /// core, body, or a history that is not an extension of the earlier one)
 /// or a key history that two windows disagree about is UNVERIFIABLE
 /// (`RegistrationDiverges`, `KeysDiverge`): one of them is no archive of
@@ -1514,10 +1520,16 @@ pub fn judge_windows(windows: &[Evidence]) -> WindowsReport {
                     push(Verdict::Unverifiable, None, None, "RegistrationDiverges");
                 }
             }
-            if let (Some(Some(a)), Some(b)) = (created.get(&r.id), r.created_before) {
-                if *a != b {
+            match (created.get(&r.id), r.created_before) {
+                (Some(Some(a)), Some(b)) if *a != b => {
                     push(Verdict::Fail, None, None, "WindowGap");
                 }
+                // verify-pr378: an earlier window lost the count, so nothing
+                // binds this one (it could be lowered past the cap).
+                (Some(None), Some(_)) => {
+                    push(Verdict::Unverifiable, None, None, "MissingCreatedCount");
+                }
+                _ => {}
             }
         }
         for c in &ev.citizens {
@@ -1598,7 +1610,14 @@ pub fn judge_windows(windows: &[Evidence]) -> WindowsReport {
             here.insert(key, end);
         }
         for r in &ev.registrations {
-            created.insert(r.id, created_after(ev, &r.id));
+            // A window without the count that creates nothing carries the
+            // earlier count; one that creates loses it (verify-pr378).
+            let after = match r.created_before {
+                Some(_) => created_after(ev, &r.id),
+                None if creations(ev, &r.id) == 0 => created.get(&r.id).copied().flatten(),
+                None => None,
+            };
+            created.insert(r.id, after);
             let mut merged = r.clone();
             if let Some(old) = regs.get(&r.id) {
                 // Keep what an earlier window archived when this one did not.

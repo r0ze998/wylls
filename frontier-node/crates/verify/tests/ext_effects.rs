@@ -1993,3 +1993,106 @@ fn the_3b_boundaries_the_breaks_found() {
     e2.registrations[0].created_before = Some(1);
     assert!(!judge(&e2).has(Verdict::Unverifiable, "MalformedCreatedCount"));
 }
+
+/// verify-pr378: a window that lists a registration without its created
+/// count must not let the next window lower the count past the cap.
+#[test]
+fn a_window_without_the_created_count_breaks_the_count_chain() {
+    // Window 0: two users create instances (count 0 -> 2, max 3).
+    let w0 = honest();
+    // A fresh chain of a third user (exit-while-paused re-owned to D).
+    const D: [u8; 32] = [0xD0; 32];
+    let mut fresh = case("exit-while-paused");
+    let c0 = fresh.chains[0].owner;
+    let keys = fresh
+        .citizens
+        .iter()
+        .find(|x| x.owner == c0)
+        .unwrap()
+        .keys
+        .clone();
+    fresh.citizens = vec![Citizen { owner: D, keys }];
+    let ch = &mut fresh.chains[0];
+    ch.owner = D;
+    for s in &mut ch.segments {
+        if let Some(h) = &mut s.holding {
+            h.owner = D;
+        }
+        for c in s.calls.as_mut().unwrap() {
+            c.citizen = D;
+        }
+    }
+    let with = |n: Option<u32>, chains: bool| {
+        let mut e = w0.clone();
+        e.registrations[0].created_before = n;
+        if !chains {
+            e.chains.clear();
+        }
+        e
+    };
+    let at = |n: u32| {
+        let mut e = fresh.clone();
+        e.registrations[0].created_before = Some(n);
+        e
+    };
+    // Honest: the count carried straight, or through a count-less window
+    // that creates nothing.
+    assert_eq!(judge_windows(&[w0.clone(), at(2)]).verdict, Verdict::Pass);
+    assert_eq!(
+        judge_windows(&[w0.clone(), with(None, false), at(2)]).verdict,
+        Verdict::Pass
+    );
+    // Lowered after the count-less window: caught as before.
+    let r = judge_windows(&[w0.clone(), with(None, false), at(0)]);
+    assert_eq!(r.verdict, Verdict::Fail, "{:?}", r.joins);
+    // A count-less window that creates (already UNVERIFIABLE itself): the
+    // next count is bound to nothing, never PASS.
+    let mut mid = fresh.clone();
+    mid.registrations[0].created_before = None;
+    let mut late = case("exit-while-paused");
+    late.registrations[0].created_before = Some(0);
+    late.chains.clear();
+    let r = judge_windows(&[w0.clone(), mid, late]);
+    assert_eq!(r.verdict, Verdict::Unverifiable, "{:?}", r.joins);
+    assert!(r
+        .joins
+        .iter()
+        .any(|j| j.finding.code == "MissingCreatedCount"));
+}
+
+/// verify-pr378: an instance closed at a window's end cannot start the
+/// next window open (the join compares the `closed` flag too).
+#[test]
+fn a_closed_instance_cannot_reopen_at_the_next_window() {
+    let a = exit_case();
+    let c = &a.chains[0];
+    let last = c.segments.last().unwrap();
+    let (ei, eh) = last.end.clone().unwrap();
+    assert!(last.end_closed);
+    let mut b = a.clone();
+    b.registrations[0].created_before = Some(1);
+    let after = c.grants.as_ref().unwrap().after.clone();
+    let mut carry = last.clone();
+    carry.start = (ei.clone(), eh.clone());
+    carry.start_closed = true;
+    carry.steps.clear();
+    carry.calls = Some(vec![]);
+    carry.end = Some((ei, eh));
+    carry.end_closed = true;
+    b.chains[0].segments = vec![carry];
+    b.chains[0].grants = Some(Grants {
+        before: after.clone(),
+        updates: vec![],
+        after,
+    });
+    assert_eq!(
+        judge_windows(&[a.clone(), b.clone()]).verdict,
+        Verdict::Pass
+    );
+    let mut open = b.clone();
+    open.chains[0].segments[0].start_closed = false;
+    open.chains[0].segments[0].end_closed = false;
+    let r = judge_windows(&[a, open]);
+    assert_eq!(r.verdict, Verdict::Fail, "{:?}", r.joins);
+    assert!(r.joins.iter().any(|j| j.finding.code == "WindowGap"));
+}
