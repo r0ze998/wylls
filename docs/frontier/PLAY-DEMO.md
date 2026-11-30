@@ -134,6 +134,34 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   Because of this every game ends, and a game that is still open at about turn 128 now usually ends with the AI winning
   (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 
+## 2a. The second way to win: science (item ㉑, draft)
+
+You win by **any one path**, before any rival nation does: the flag castles above, **or science**. The goal card's title
+says "Goal: win by any one path", its header shows both counts ("Held long 0/3 · Techs 0/3"), and its lower part is
+"Science: be the first to learn 3 techs".
+
+- **Rule.** Contribute your village's science to your nation's research. The first nation to know **3** of the 4 era-1
+  techs (Agriculture, Masonry, Bronze Working, Roads) wins. This is world goal ② research (#232) compressed: a tech costs
+  **60** science (the real world: 300), 20 % less for each other nation that already knew it on an earlier turn (at most
+  −60 %). Research starts when you place your first village; science stored before that does not count.
+- **How.** Your village makes 5 science an hour (one every 6 turns at the demo's pace); each **Library** (village →
+  Build) adds 3. Each tech row has **"Contribute N"**: one press gives N science (what your village holds, up to what is
+  left to pay). Contributed science does not come back. The card says what happened ("You contributed 7 science to
+  Masonry. Your nation learned Masonry.").
+- **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
+- **The AI nations.** Each AI nation favours one path (`screens/demowin.mjs`): **Borealis and Ember favour science**.
+  Each starts with one extra Library and contributes every turn. They are not
+  your own nation's village. The card lists them ("Rival Borealis (science): 2/3 techs") and warns when a rival knows
+  2 of the 3 techs, and again at 3.
+- **Timing.** If nobody stops them, the science nations win about **108 turns (≈ 21 min)** after your first village. A
+  player who builds 3 Libraries early and contributes every few turns wins by science in about 90 turns (≈ 18 min).
+  Ember's player is the exception: Aster, its castle leader, wins on castles at 73 turns.
+- **A tie.** Paths reached in the same turn all count, and a tie is your win (as for the castles).
+- **The result screen** names the path: "Victory · Win path: Science · Your nation was the first in the world to learn 3
+  techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
+- **Saves.** Adding science changed the demo's world, so a save from before it starts a new world, with the one-line
+  note in the nation picker (#279).
+
 ## 3. The guide
 
 The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the
