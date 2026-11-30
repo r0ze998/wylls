@@ -350,3 +350,109 @@ test('a refused play is not retried per tick: once, then again at the next gestu
   assert.equal(n.plays.length, 1);
   assert.equal(n.music.log.requests.filter(x => x === 'map_peace.mp3').length, 1);
 });
+
+// ------------------------------------------------------------------ fix-bgm2: r0ze 2026-11-30 17:17 answers
+// A fake demo for the page's driver: its world's goal record (the result) and the save's sections, kept in `sections`
+// (what a reload of the same world reads back; a fresh world has none).
+function fakeDemo({ result = null, sections = new Map() } = {}) {
+  const goal = { posted: 10, turn: 140, castles: [], ...(result ? { result } : {}) };
+  return { sections, goal, demo: () => ({ world: async () => ({ goal: () => goal }), section: { get: n => (sections.has(n) ? structuredClone(sections.get(n)) : null), set: (n, v) => { sections.set(n, structuredClone(v)); return true; } } }) };
+}
+const joinedFS = () => ({ titleUp: false, land: { stage: 'holding' }, ownClashes: [] });
+const victoryPlays = h => h.plays.filter(x => x.ok && x.src.endsWith('/victory.mp3')).length;
+async function lookAt(h, tick, n = 3) { for (let i = 0; i < n; i++) { await tick(); await h.advance(500); } }
+
+test('Q-VBGM2-1 B: the result stinger plays only when the result is NEW — a reload of the finished world does not play it again; a fresh world does', async () => {
+  const { musicDriver, SECTION, toldOf, TOLD_MAX } = await import('../demo/src/bgmhud.mjs');
+  const world = fakeDemo({ result: { state: 'won', bell: 129 } });
+  // the page where the world is won: victory plays once and is told in the save's own section
+  const a = harness();
+  a.music.unlock();
+  const tickA = musicDriver({ FS: joinedFS(), music: a.music, doc: null, demo: world.demo });
+  await lookAt(a, tickA);
+  assert.equal(a.music.state, 'victory');
+  assert.equal(victoryPlays(a), 1);
+  assert.deepEqual(world.sections.get(SECTION), { v: 1, told: ['10:129:won'] }, 'told in the save section bgm');
+  // a reload of that world (same save): the bed, never the stinger again — before and after a gesture, over many looks
+  const b = harness();
+  const tickB = musicDriver({ FS: joinedFS(), music: b.music, doc: null, demo: world.demo });
+  await lookAt(b, tickB, 2);
+  b.music.unlock();
+  await lookAt(b, tickB, 6);
+  assert.equal(b.music.state, 'map_peace');
+  assert.equal(victoryPlays(b), 0, 'no victory on the reload');
+  assert.ok(b.plays.every(x => !/victory|defeat/.test(x.src)));
+  // a fresh world (Start over / Play again: no save, no section) that is won again: its own result plays
+  const fresh = fakeDemo({ result: { state: 'won', bell: 129 } });
+  const c = harness();
+  c.music.unlock();
+  await lookAt(c, musicDriver({ FS: joinedFS(), music: c.music, doc: null, demo: fresh.demo }));
+  assert.equal(victoryPlays(c), 1, 'a fresh world\'s result is new');
+  // music off when the result came: not told (it never sounded) — it plays at the next page that can play it
+  const quiet = fakeDemo({ result: { state: 'lost', bell: 156 } });
+  const storage = memStorage();
+  const d = harness({ storage });
+  d.music.setOn(false); d.music.unlock();
+  await lookAt(d, musicDriver({ FS: joinedFS(), music: d.music, doc: null, demo: quiet.demo }));
+  assert.equal(quiet.sections.has(SECTION), false, 'nothing sounded: nothing told');
+  const e = harness();
+  e.music.unlock();
+  await lookAt(e, musicDriver({ FS: joinedFS(), music: e.music, doc: null, demo: quiet.demo }));
+  assert.equal(e.plays.filter(x => x.ok && x.src.endsWith('/defeat.mp3')).length, 1);
+  assert.deepEqual(quiet.sections.get(SECTION), { v: 1, told: ['10:156:lost'] });
+  // a refused play (no gesture yet on a per-element browser) is not told either
+  const refused = fakeDemo({ result: { state: 'won', bell: 129 } });
+  const f = harness({ refuse: 'NotAllowedError' });
+  f.music.unlock();
+  await lookAt(f, musicDriver({ FS: joinedFS(), music: f.music, doc: null, demo: refused.demo }));
+  assert.equal(refused.sections.has(SECTION), false, 'a refused stinger is not told');
+  // the section's reader: only {v: 1, told: [string]}, at most TOLD_MAX
+  assert.deepEqual(toldOf(null), []); assert.deepEqual(toldOf({ v: 2, told: ['a'] }), []); assert.deepEqual(toldOf({ v: 1, told: 'a' }), []);
+  assert.deepEqual(toldOf({ v: 1, told: ['a', 3, 'b'] }), ['a', 'b']);
+  assert.equal(toldOf({ v: 1, told: Array.from({ length: 20 }, (_, i) => `k${i}`) }).length, TOLD_MAX);
+});
+
+test('Q-BGM-4: the top bar\'s speaker mutes ALL — UI sound and music; a press with anything on turns both off, with both off turns both on', async () => {
+  const { speakerOn, speakerPress } = await import('../../permutation-server/web/frontier/fx/speaker.mjs');
+  const fakeAudio = (muted = false) => ({ muted, setMuted(v) { this.muted = !!v; return this.muted; }, toggle() { return this.setMuted(!this.muted); } });
+  const storage = memStorage();
+  const h = harness({ storage });
+  h.music.unlock(); h.music.want({ bed: 'map_peace' });
+  await tick(); await tick(); await h.advance(2100);
+  const a = fakeAudio(false);
+  assert.equal(speakerOn(a, h.music), true);
+  assert.equal(speakerPress(a, h.music), false, 'press: everything off');
+  assert.equal(a.muted, true, 'UI sound muted');
+  assert.equal(h.music.on, false, 'music off too');
+  assert.deepEqual(JSON.parse(storage.getItem(BGM_KEY)), { v: 1, on: false }, 'the music\'s off is remembered as its own switch is');
+  await h.advance(500);
+  assert.equal(h.music.state, null); assert.equal(h.elements[0].paused, true, 'the bed stopped');
+  assert.equal(speakerOn(a, h.music), false);
+  assert.equal(speakerPress(a, h.music), true, 'press again: everything on');
+  assert.equal(a.muted, false); assert.equal(h.music.on, true);
+  await tick(); await tick();
+  assert.equal(h.music.state, 'map_peace', 'the bed comes back');
+  // one of the two on (the settings rows set one each): the speaker shows on, and a press turns the other off too
+  a.setMuted(true);
+  assert.equal(speakerOn(a, h.music), true, 'music alone on: the speaker shows on');
+  speakerPress(a, h.music);
+  assert.equal(a.muted, true); assert.equal(h.music.on, false);
+  h.music.setOn(false); a.setMuted(false);
+  assert.equal(speakerOn(a, h.music), true, 'UI sound alone on: on');
+  speakerPress(a, h.music);
+  assert.equal(a.muted, true); assert.equal(h.music.on, false);
+  // a page without music (the live page): the UI sound alone, as before
+  const b = fakeAudio(false);
+  assert.equal(speakerPress(b, null), false); assert.equal(b.muted, true);
+  assert.equal(speakerPress(b, null), true); assert.equal(b.muted, false);
+  // an audio handle with toggle() only still flips
+  const t = { muted: false, toggle() { this.muted = !this.muted; } };
+  speakerPress(t, null); assert.equal(t.muted, true);
+  // the page wires the button through it (and only the settings rows set one each)
+  const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
+  assert.match(app, /import \{ speakerOn, speakerPress \} from '\.\/fx\/speaker\.mjs';/);
+  assert.match(app, /  sound: \(\) => \{ try \{ const a = globalThis\.__fxAudio; if \(a\) speakerPress\(a, globalThis\.__fxMusic \?\? null\);/);
+  assert.match(app, /const on = speakerOn\(a, m\);/);
+  assert.match(app, /'fx-sound': d => \{ fxAudio\(\)\.setMuted\(d\.v !== 'on'\);/);
+  assert.match(app, /'fx-music': d => \{ globalThis\.__fxMusic\?\.setOn\(d\.v === 'on'\)/);
+});

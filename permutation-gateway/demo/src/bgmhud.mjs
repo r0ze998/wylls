@@ -15,7 +15,13 @@
 //                 PEACE ≈ 19 s after the damage stops); see Q-BGM-1 in the report: Unciv instead follows a
 //                 diplomatic "at war", which the demo does not have.
 //   map_peace     in the world, none of the above
-//   victory / defeat  the goal's result (goal record `result`, the result screen): once per result, then the bed again
+//   victory / defeat  the goal's result (goal record `result`, the result screen): once per result, then the bed again.
+//                 Only when the result is NEW (r0ze 2026-11-30 Q-VBGM2-1 = B): a result this world has already sounded is
+//                 kept in the save's own section `bgm` (`{v: 1, told: [key]}`, save.mjs sections: the page's part of
+//                 the save, no world input) and a reload of the finished world does not play it again. Per world,
+//                 not per device: a fresh world (Start over, Play again, a new world build) has no save and so no
+//                 `told`, and its own result plays. Not in `wylls-bgm:v1`: every demo world has the same guest wallet
+//                 and the same seeded rivals, so a key there could not tell two worlds' equal results apart.
 // Not chosen (no signal in the demo; the files stay in the pack): exploration, research, diplomacy, night_ambient.
 import { createMusic } from '../../../permutation-server/web/frontier/fx/music.mjs';
 
@@ -39,6 +45,16 @@ export function stingFor(goal) {
   const r = goal?.result;
   if (!r || (r.state !== 'won' && r.state !== 'lost')) return null;
   return { state: r.state === 'won' ? 'victory' : 'defeat', key: `${goal.posted ?? ''}:${r.bell}:${r.state}` };
+}
+
+/** The save's section of the music (`{v: 1, told: [result key]}`): the results this world has already sounded. */
+export const SECTION = 'bgm';
+/** At most this many told keys are kept (a world has one result; a few spare for a changed key format). */
+export const TOLD_MAX = 8;
+/** The told keys of a section; anything else reads as none told. */
+export function toldOf(section) {
+  if (!section || section.v !== 1 || !Array.isArray(section.told)) return [];
+  return section.told.filter(k => typeof k === 'string').slice(-TOLD_MAX);
 }
 
 /**
@@ -73,6 +89,39 @@ export function combatTracker({ hold = WAR_HOLD_MS, lag = LIST_LAG_TURNS } = {})
   };
 }
 
+/**
+ * One look at the page (every `every` ms): the bed it is in, and the result's stinger if this world has not sounded it
+ * yet. `driver({FS, music, demo, doc})` → `async tick()`; `demo()` is `globalThis.__wyllsDemo` (its world and its save
+ * sections).
+ */
+export function musicDriver({ FS, music, doc = globalThis.document, demo = () => globalThis.__wyllsDemo } = {}) {
+  const combat = combatTracker();
+  const section = () => { try { return demo()?.section ?? null; } catch { return null; } };
+  let told = null;   // (read at the first tick: the boot's save is there by then)
+  let busy = false;
+  return async function tick() {
+    if (busy) return;
+    busy = true;
+    try {
+      let goal = null;
+      try { const live = await demo()?.world?.(); goal = live?.goal ? live.goal() : null; } catch { goal = null; }
+      const panel = doc?.getElementById?.('demo-trav-panel');
+      const fight = combat({ ownClashes: FS?.ownClashes, castles: goal?.castles ?? [], turn: goal?.turn ?? null, now: Date.now() });
+      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight });
+      told ??= new Set(toldOf(section()?.get?.(SECTION)));
+      const sting = stingFor(goal);
+      music.want({ bed, sting: sting && !told.has(sting.key) ? sting : null });
+      // a result is told once it sounds: its element plays (music off, no gesture yet, a refused play: not told — it
+      // plays when it first can)
+      const key = music.stingKey, el = music.element;
+      if (key !== null && key !== undefined && !told.has(key) && music.sting && music.state === music.sting && el && el.paused === false) {
+        told.add(key);
+        section()?.set?.(SECTION, { v: 1, told: [...told].slice(-TOLD_MAX) });
+      }
+    } finally { busy = false; }
+  };
+}
+
 /** Start the demo's music (once): the handle is `globalThis.__fxMusic` (the settings row's "Music" on / off). */
 export function startMusic({ FS, invalidate = null, doc = globalThis.document, demo = () => globalThis.__wyllsDemo, every = 500, base = null } = {}) {
   if (!doc || globalThis.__fxMusic) return globalThis.__fxMusic ?? null;
@@ -80,20 +129,7 @@ export function startMusic({ FS, invalidate = null, doc = globalThis.document, d
   try { globalThis.__fxMusic = music; } catch { /* a frozen global: no music switch */ }
   music.install(doc);
   music.onChange(() => invalidate?.('panel'));
-  const combat = combatTracker();
-  let busy = false;
-  async function tick() {
-    if (busy) return;
-    busy = true;
-    try {
-      let goal = null;
-      try { const live = await demo()?.world?.(); goal = live?.goal ? live.goal() : null; } catch { goal = null; }
-      const panel = doc.getElementById('demo-trav-panel');
-      const fight = combat({ ownClashes: FS?.ownClashes, castles: goal?.castles ?? [], turn: goal?.turn ?? null, now: Date.now() });
-      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight });
-      music.want({ bed, sting: stingFor(goal) });
-    } finally { busy = false; }
-  }
+  const tick = musicDriver({ FS, music, doc, demo });
   setInterval(tick, every);
   tick();
   return music;

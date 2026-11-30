@@ -115,6 +115,7 @@ import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
 import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
+import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
@@ -3124,10 +3125,13 @@ function resChanges(strip, tokens) {
 
 /**
  * The speaker button: the effects track owns the sound (`globalThis.__fxAudio`: `{muted, toggle()}`).
- * The button shows only when that exists, calls its `toggle` and reflects `muted`; without it the
- * page has no sound and shows no button that would do nothing.
+ * The button shows only when that exists; without it the page has no sound and shows no button that would do nothing.
+ * It mutes ALL (r0ze 2026-11-30 Q-BGM-4): the UI sound and, on a page with music (`globalThis.__fxMusic`, the
+ * walletless demo, made after this page starts), the music too — fx/speaker.mjs: on while anything sounds, a press
+ * turns both off, or both on again.
  */
 function mountSound() { try { globalThis.__fxAudio?.onChange?.(() => { renderSound(); invalidate('panel'); }); } catch { /* no sound here */ } }
+let soundMusicWired = null;
 function renderSound() {
   const b = $('sound-btn');
   if (!b) return;
@@ -3135,7 +3139,9 @@ function renderSound() {
   const has = !!a && typeof a.toggle === 'function';
   if (b.hidden === has) b.hidden = !has;
   if (!has) return;
-  const on = !a.muted;
+  const m = globalThis.__fxMusic ?? null;
+  if (m && soundMusicWired !== m) { soundMusicWired = m; try { m.onChange?.(() => renderSound()); } catch { /* the icon follows at the next render */ } }
+  const on = speakerOn(a, m);
   const label = on ? L`音を消す` : L`音を出す`;
   if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
   if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
@@ -4379,7 +4385,7 @@ export const HUD_ACTIONS = {
     mapRef?.setView({ x: c.x, y: c.y, zoom: Math.max(mapRef.view.zoom, 1.0) });
     invalidate('map', 'panel', 'rail');
   },
-  sound: () => { try { globalThis.__fxAudio?.toggle?.(); } catch (e) { console.error('frontier sound:', e); } renderSound(); },
+  sound: () => { try { const a = globalThis.__fxAudio; if (a) speakerPress(a, globalThis.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
   'search-toggle': () => setSearch(!!$('map-search')?.hidden),
   'search-go': d => {
     const x = searchHits[num(d.i)];

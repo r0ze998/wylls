@@ -27,7 +27,8 @@
 // Its own on/off, remembered on this device (`wylls-bgm:v1`), apart from the UI sound's mute (`ps-ffx:v1`).
 // `globalThis.__fxMusic` is the handle the settings row uses: `{on, setOn(v), state, onChange(fn)}`.
 
-// (not a `ps-` key: the walletless demo clears every `ps-` key but the language when its world starts fresh, src/boot.mjs)
+// (not a `ps-` key: the walletless demo clears every `ps-` key but the language and the UI mute when its world starts
+//  fresh, src/boot.mjs)
 export const BGM_KEY = 'wylls-bgm:v1';
 /** The crossfade between two beds, in ms (howler.js fade ~2000 ms). */
 export const FADE_MS = 2000;
@@ -210,7 +211,8 @@ export function createMusic({
 
   function want({ bed: b = null, sting: s = null } = {}) {
     bed = b;
-    // a one-shot plays once per key (a reload's result screen is a new page: it plays again there)
+    // a one-shot plays once per key on this page (across reloads the caller passes only a result not yet told:
+    // the demo keeps the told ones in its save, demo/src/bgmhud.mjs, r0ze Q-VBGM2-1)
     if (s?.state && s.key !== undefined && !played.has(s.key)) { played.add(s.key); sting = s.state; stingKey = s.key; }
     settle();
   }
