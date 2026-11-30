@@ -232,7 +232,7 @@ compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `D
 - **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
   (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
   left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
-  leader (the card says "The AI waves now come every 5 turns…"). The rival leader (two nations along from yours)
+  leader (the card says "The rival waves now come every 5 turns…"). The rival leader (two nations along from yours)
   marches every wave, +20 % troops, racing for castles (retake its own,
   stop a nation one castle short, hold what it has, capture the nearest); one more AI nation a wave (they take turns)
   takes its own castle back or raids you (your castles, else your land: a raid on land only brings a host there to fight
