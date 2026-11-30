@@ -2,6 +2,8 @@
 
 **状態：決定（2026-11-25 08:56 JST、r0ze「おすすめで進めて」：Q-RS-1〜10 はすべて推奨どおり。§13 の「決定」）。実装：PR #232（ローカルの最初の一切れ、draft。devnet は変えていない）。** 以下は 2026-11-25 05:32 に main ee081238 のコードを読んで書いた計画のまま。
 
+**2026-12-01 訂正（discrepancy-sweep-3、コードが正）：** この下の「PR #232（draft）」「draft のまま保留」「研究のコードは main にまだない」「0xDA op 8、0xDC op 15・16 は main でまだ空いている」は古い。#232 は #375（686a1108b）で main にマージ済み（2026-11-30）。研究は main の wide land の lane にある：`permutation-frontier/src/proc/wide_research.rs`（0xDB op 1・2 WideStartResearch／WidePauseResearch、0xDA op 8 WidePledge、0xDC op 15 WideResearchSettle、op 16 WideResearchApply）、規則 `permutation-rules/src/frontier/research.rs`、記録 `frontier-abi/src/world_index/research.rs`。ローカルの `--wide` の世界は準備のときに研究を始める。devnet のプログラム（245ce1ab）には入っていない。タグ `we` の件（D-research-slice-plan-11）は確かめないままマージされた：世界の研究の記録は `WORLD_TAG = *b"we"` で、奪取の預かり金と同じタグのまま（`frontier-abi/src/world_index/research.rs`、`world_index/conquest.rs`）。
+
 **2026-11-29 のコードとの照合（main 704d96f90、pr-housekeeping）：** 計画の本文は書いたときのまま残し、今のコードと違う所は（2026-11-29 訂正）と書いて直した。全部の一覧は §15 の D-research-slice-plan-11〜15。PR #232 は draft のまま保留している（Q-MGR-RES-1 (a)、2026-11-26）。研究のコードは main にまだない。設計の記録 `01-proposal.ja.md`（§4.2・§5・§7・§10）で決まった「研究の最小形」を、今のコードの上にどう作るかの計画。
 
 r0ze に決めてほしい点は 10 個あった（§13）。**2026-11-25 08:56 にすべて推奨どおりに決まった**（inbox `2026-11-25-0856-r0ze-all-recommended.md`）。
@@ -76,7 +78,7 @@ GitHub にあるものは源を読んで確かめた。それ以外（この run
 - **今の `Nation` 口座は使わない。** 予備が 56 バイトしかなく、12 技術の進み（96 バイト）が入らない。最初の提案まで口座がないことも理由。
 - **住民ごとの誓約の記録は作らない。** 誰がどの技術にいくら誓約したかは、誓約の命令が出す記録（レシート）に残る。貢献の台帳はそこから作る（§7.2）。住民 × 技術の数だけ口座を作ると、家賃がかかるため。
 - 使用中の 2 文字タグ：`ld wa wc wd wh wi wm wn wo wp wr wt wu`。`we` と `wk` は空いている。
-  - **（2026-11-29 訂正）** `we` は 2026-11-09（d102a21c3）から奪取の預かり金（`world_index/conquest.rs` の `capture_escrow_seed`）が使っていて、`wq`（征服の記録）も使用中。空いているのは `wk` だけ。PR #232 は世界の研究に `we` を使っている。住所はタグの後の 15 バイトの hash も含めて決まるので同じ住所にはならないが、タグで口座の種類を見分ける読み手があれば取り違える。#232 の検証では、別のタグにするか、タグで見分ける読み手がないことを確かめる（D-research-slice-plan-11）。
+  - **（2026-11-29 訂正）** `we` は 2026-11-09（d102a21c3）から奪取の預かり金（`world_index/conquest.rs` の `capture_escrow_seed`）が使っていて、`wq`（征服の記録）も使用中。空いているのは `wk` だけ。PR #232 は世界の研究に `we` を使っている。住所はタグの後の 15 バイトの hash も含めて決まるので同じ住所にはならないが、タグで口座の種類を見分ける読み手があれば取り違える。#232 の検証では、別のタグにするか、タグで見分ける読み手がないことを確かめる（D-research-slice-plan-11）。**（2026-12-01：確かめないまま `we` でマージされた。未解決）**
 
 ### 3.2 今ある口座の予備の使い方（形は変えない）
 
@@ -440,7 +442,7 @@ AI は人と同じに数える（設計 01 §8）：国の達成・点・称号�
 | D-research-slice-plan-12 | §3.2「住民の `RSV_348` のうち 8 バイト」 | 36 バイトのうち 33 バイトは NFT 住民の資産と印（`resident_citizen.rs`、2026-11-06）。空きは 3 バイト | コード |
 | D-research-slice-plan-13 | §5.6「維持費 1 マス毎時 0.033」「農耕 +10% ≒ 120〜150 マス分」 | 維持費は ×30 で 1 マス毎時 0.99（#235）。農耕 +10% ≒ 4〜5 マス分 | コード |
 | D-research-slice-plan-14 | §1・§10・§11「devnet と同じ .so 3,517,472 B、空き 791,520 B、CU の実測」 | devnet のプログラムは 31acbb59 → db85913c → 245ce1ab と更新され、世界 3 は 245ce1ab で動く。値は古い（測り直しが要る） | コード（測り直す） |
-| D-research-slice-plan-15 | 冒頭「実装：PR #232（draft）」 | #232 は今も draft で保留（Q-MGR-RES-1 (a)）。研究のコード（`ResearchWorld`、`WidePledge` など）は main にない。0xDA op 8、0xDC op 15・16 は main でまだ空いている | コード（計画どおり、未実装） |
+| D-research-slice-plan-15 | 冒頭「実装：PR #232（draft）」 | #232 は今も draft で保留（Q-MGR-RES-1 (a)）。研究のコード（`ResearchWorld`、`WidePledge` など）は main にない。0xDA op 8、0xDC op 15・16 は main でまだ空いている。**（2026-12-01：その後 #375 で main に入った。冒頭の 12-01 訂正を参照）** | コード（計画どおり、未実装 → 12-01 実装済み） |
 
 ---
 
