@@ -582,6 +582,12 @@ jobs:
           # verify-pr158: lookup table snapshots in record frames (literal
           # records): old archives byte-identical, malformed ones refused.
           cargo test --locked -p findex --test pr158_archive_tables
+          # test-gaps-19 (#368 keeper-herald-share): the shared-archive read (a keeper taking a herald's archived txs:
+          # byte-identical store, per-record checks, sampled metadata, sticky OFF, damaged/lying archives, verify-pr368/368b's
+          # FIFO / symlink / device / directory / socket and TOCTOU guards) ran in no push/PR job: its txs were signed in
+          # the test. They are now pre-signed wires (tests/fixtures/shared-archive-wires.json; only the #[ignore]d
+          # regen_signed_wires signs). Loopback stand-in node on 127.0.0.1:0, nothing signed.
+          cargo test --locked -p findex --test shared_archive
           cargo test --locked -p herald --lib
           # test-gaps-territory: the wide routes' tests (territory + player territory routes: ETag/304/gzip per
           # revision, served tiles and summary bytes = the captured chain records, #240/#242) compile only with
@@ -752,6 +758,10 @@ jobs:
           # claims, home lookup; pure, literal records) — the filter above it never matched `territory::tests`.
           cargo test --locked -p keeper --features playable-lane --lib -- widelane:: widetickets:: wideresolve:: config:: rings:: territory::
           cargo test --locked -p keeper --features playable-lane --test wide_feed_guard
+          # test-gaps-19 (#368): keeper.toml feed_shared_archive OFF by default (no key = main's feed), the keys and their
+          # refusals, a shared first read / a kill and restart / a lying herald byte-identical to the RPC-only keeper.
+          # Pre-signed wires (tests/fixtures/shared-feed-wires.json; only the #[ignore]d regen_signed_wires signs).
+          cargo test --locked -p keeper --features playable-lane --test shared_feed
           cargo test --locked -p keeper --features playable-lane --test expedition_feed_guard
           cargo test --locked -p keeper --features playable-lane --test verify_pr121_guard_mutations
           cargo test --locked -p keeper --features playable-lane --test verify_pr124_conquest_mutations
@@ -811,6 +821,14 @@ jobs:
         run: |
           cargo clippy --locked -p verify --features creation-rules --all-targets -- -D warnings
           cargo test --locked -p verify --features creation-rules --test creation_rules
+      # ⑪(b) slice 3 (item11b-slice3): the verifier's TEST-ONLY native check VE (`ext-effects`: the rules kernel's
+      # effects::replay + registry windows + grants over declarative-extension histories; fixtures written by
+      # workstreams/11-extensions/ext-kernel/tests/ve_fixtures.rs, which the workstream-crates job checks are current).
+      - name: Verifier ext-effects (VE) lints and tests
+        working-directory: frontier-node
+        run: |
+          cargo clippy --locked -p verify --features ext-effects --all-targets -- -D warnings
+          cargo test --locked -p verify --features ext-effects --test ext_effects
       # the positive control (last step: it poisons the tree): the flag-on herald and verifier stop on the poison, the
       # default builds
       - name: "Flag-off guard bites: a creation-records herald stops on the poison"
@@ -819,6 +837,7 @@ jobs:
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p herald --features creation-records
           cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p herald
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features creation-rules
+          python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features ext-effects
           cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify
 
   frontier-wasm:
@@ -1087,7 +1106,7 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           ORIGIN: https://${{ github.repository_owner }}.github.io
-        timeout-minutes: 7
+        timeout-minutes: 9
         run: |
           npx playwright-core install --with-deps chromium
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
@@ -1104,6 +1123,11 @@ jobs:
           # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted as smoke.mjs does)
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+          # item ㉓ (the music): a cold load fetches no music; the first gesture fetches the manifest and ONE bed (the nation
+          # picker's), played at the manifest's gain; Settings "Music" on / off next to "Sound", remembered over a reload; a
+          # swapped take (same state name, new file + manifest row). --pre-join: nothing is joined, only the load-time test signs
+          node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
+          node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
           # test-gaps-15 (#336, verify-pr336): the Village drawer's long shield chip wraps and its "?" stays on screen and tappable,
           # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
           # script runs at all (nothing signs, not even the preflight).
@@ -1127,6 +1151,10 @@ jobs:
           # castle lost told once with the turn it changed hands; one chronicle line per change of hands; a reload tells
           # nothing old. EN/JA × phone/desktop. Nothing signs, nothing is stored.
           node test-gaps-18-goal.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+          # test-gaps-19 (#371 demo-phone-layout2): the castle row folds again / starts folded when the March card returns,
+          # the rule line hidden on a phone ≤ 700 px high, notices held while a march is composed and back after, the hand
+          # bar closed after the guide's order only (the built page, every script removed; nothing signed)
+          node test-gaps-19-phone.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is

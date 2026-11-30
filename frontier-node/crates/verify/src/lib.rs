@@ -418,3 +418,8 @@ fn merge(mut a: Report, b: Report) -> Report {
 /// record log alone. Not a check of [`verify`]; no season verdict.
 #[cfg(feature = "creation-rules")]
 pub mod creation_rules;
+/// ⑪(b) slice 3, TEST-ONLY (its own feature, off by default): the native
+/// check VE of declarative-extension histories (`effects::replay` + the
+/// registry and grant rules). Not a check of [`verify`]; no season verdict.
+#[cfg(feature = "ext-effects")]
+pub mod ext_effects;

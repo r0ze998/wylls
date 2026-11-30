@@ -59,7 +59,8 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
   129 and out), the camp's tile stands for the keep's, nothing is signed, and tiles do not change hands in battle.
 - A turn lasts 12 s (`--turn`), the first turn begins 3 s after load (`--delay`). A reload continues the saved
   world (see Save / resume below); without a save, or with an old or damaged one, it is a new world (same seed) and the
-  demo clears its own `ps-*` storage at load, keeping only the language.
+  demo clears its own `ps-*` storage at load, keeping only the language and the UI sound's mute (`ps-ffx:v1`, r0ze
+  Q-BGM-3).
 - The guest signs with the page's test Dev Wallet (`screens/world.mjs` `storageFor`: the sample world's fixed seed and
   `ps-wallet`, kept in this browser only; it never reaches a chain). The real page offers that wallet only on a loopback
   host (`frontier/config.mjs` `dev`), so `build.mjs` bundles `config.mjs` with `dev` true: the demo offers it on any
@@ -73,7 +74,7 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
   `--live-url https://…` is given, links the live world ("The live world / 本物の世界へ"). There is no default: the
   label promises a world to play, so it must not point at the source repository (Q-WD-1).
 - Hosting: put the demo on an origin that never serves the real page. The demo clears every `ps-*` key of
-  its origin's `localStorage` (keeping only `ps-lang`) whenever it starts a fresh world (no save, an old one, or
+  its origin's `localStorage` (keeping only `ps-lang` and `ps-ffx:v1`) whenever it starts a fresh world (no save, an old one, or
   Start over), so on a shared origin it would wipe the real page's saved wallet choice and in-game key.
 
 ## Bandit camps (demo-npc-camps)
@@ -207,6 +208,29 @@ saved, the save format and the world id are unchanged). The same reading tells t
 player had no part in, which are not listed as "(you)". A fresh world forgets the page's note of the welcomed first
 village (`src/freshstart.mjs`), so Play again with the same nation welcomes again.
 
+## Music (item ㉓; r0ze 2026-11-30 09:44–09:51)
+
+`bgm/` holds the pack: `MANIFEST.json` (each take's measurements and why it was picked: `bgm/README.md`) and one file per
+state, named by the state (`map_peace.mp3`, …, 12 files, 27.0 MiB). `build.mjs` copies the manifest and the files it
+lists to `dist/frontier/bgm/`; `check.mjs` checks every file is there at its measured size and counts the pack apart from
+the bundle budget. **Swap a take**: replace `bgm/<state>.mp3` and update its manifest row (`take`, `enc_bytes`,
+`I_lufs_enc`, …); the code names states only.
+
+The page (`src/bgmhud.mjs` → `web/frontier/fx/music.mjs`) fetches nothing of it on a cold load: after the first gesture it
+fetches the manifest and the one bed the game is in (≈ 2.5–3 MiB), streamed by an `<audio>` element; each change of bed
+is a ~2 s crossfade. Beds follow signals the demo already has: `title` (the title scene), `title_menu` (the nation picker),
+`caravan_trade` (a traveler's panel open), `castle_siege` / `war` (a clash the viewer fought, on a flag castle's tile /
+elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `map_peace` (otherwise); `victory` /
+`defeat` once at the goal's result, then the bed again — only when the result is new (r0ze Q-VBGM2-1): a result this
+world has sounded is kept in the save's section `bgm`, so reloading a finished world does not play it again (a fresh
+world has no save, and its own result plays).
+`exploration`, `research`, `diplomacy` and `night_ambient` have no signal in the demo: their files stay in the pack,
+unplayed. Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
+stingers), never boosted. Settings → **Music** on / off (next to **Sound**, the UI sounds' switch) is remembered on this
+device (`wylls-bgm:v1`, kept when the world starts fresh). The top bar's speaker mutes ALL (r0ze Q-BGM-4,
+`web/frontier/fx/speaker.mjs`): it shows on while the UI sound or the music is on; a press turns both off, or both on
+again. `node smoke-bgm.mjs [--pre-join]` checks all of it in Chromium.
+
 ## Build options
 
 `node build.mjs [--out dist] [--live-url https://…] [--base /wylls/] [--turn 12] [--delay 3] [--land-ms 400]`
@@ -232,7 +256,7 @@ compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `D
 - **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
   (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
   left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
-  leader (the card says "The AI waves now come every 5 turns…"). The rival leader (two nations along from yours)
+  leader (the card says "The rival waves now come every 5 turns…"). The rival leader (two nations along from yours)
   marches every wave, +20 % troops, racing for castles (retake its own,
   stop a nation one castle short, hold what it has, capture the nearest); one more AI nation a wave (they take turns)
   takes its own castle back or raids you (your castles, else your land: a raid on land only brings a host there to fight

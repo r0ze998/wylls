@@ -40,6 +40,9 @@ export const TEXT = {
     castlesFold: n => `March on a flag castle (${n})`,
     castle: n => `${n}'s castle`, march: 'March here',
     away: n => (n === 1 ? '1 tile away' : `${n} tiles away`),
+    // (owner r0ze 2026-11-30 14:55 Q-LP39-1 (a) + (b): more than 3 notices came while the order sheet was up)
+    heldMany: n => `While you chose: ${n} notices — More → Notifications`,
+    close: 'Close',
   },
   ja: {
     upTitle: 'スマートフォンを縦にしてください',
@@ -51,6 +54,8 @@ export const TEXT = {
     castlesFold: n => `旗の城へ進軍する（${n}）`,
     castle: n => `${n}の城`, march: 'ここへ進軍',
     away: n => `${n} マス先`,
+    heldMany: n => `選んでいるあいだに：知らせ ${n} 件 — その他 → お知らせ`,
+    close: '閉じる',
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -83,6 +88,9 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop .dpl-castles li button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
 #feed[data-dpl-hold]{visibility:hidden!important}
+#dpl-held{position:fixed;left:8px;right:8px;z-index:41;display:flex;align-items:center;gap:8px;padding:6px 8px;background:rgba(18,38,34,.94);color:#f3ead2;border:1px solid #c9a24a;border-radius:10px;font:13px/1.3 system-ui,sans-serif}
+#dpl-held p{margin:0;flex:1;min-width:0}
+#dpl-held button{flex:none;min-width:44px;min-height:44px;border-radius:8px;border:1px solid rgba(243,234,210,.45);background:none;color:inherit;font:inherit;cursor:pointer}
 .hand-pop.dpl-march .pop-far{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch}
 .hand-pop.dpl-march .pop-far>.btn{flex:1 1 130px;min-width:0;margin:0;justify-content:center}
 .hand-pop.dpl-march .pop-far>.pop-rule,.hand-pop.dpl-march>.pop-rule{flex-basis:100%;font-size:12px;line-height:1.3}
@@ -223,10 +231,71 @@ export function placeNotices(card, doc = globalThis.document) {
   if (feed.style.zIndex !== z) feed.style.zIndex = z;
 }
 
-/** Hold (hide) the notices or let them show again (Q-LP37-5 a). */
-function holdNotices(feed, hold) {
-  if (hold === feed.hasAttribute('data-dpl-hold')) return;
-  if (hold) feed.setAttribute('data-dpl-hold', ''); else feed.removeAttribute('data-dpl-hold');
+/**
+ * Q-LP39-1 (a): the notices' 45 s life (hud/feed.mjs TOAST_MS = NOTICE_MS, counted from each notice's `at`) stands still while they
+ * are held: every notice that was live when the hold began, or came during it, has its `at` moved on by the time that
+ * passed since `last` (one that came after `last` starts from `now`, so no notice is ever dated after `now`).
+ * loop-play39 BREAK-1: a hold longer than 45 s lost the notices that came meanwhile for good, unseen — "your castle is
+ * under attack" among them. `held`: the ids of the held notices (live at the hold's start, or come since). Mutates the
+ * notices' `at` only (nothing of them is saved: the demo's save holds no feed). → the number of notices moved.
+ */
+export function pauseNotices(feed, held, last, now) {
+  let n = 0;
+  if (!(now > last)) return n;
+  for (const x of feed ?? []) {
+    if (!held.has(x.id) || !Number.isFinite(x.at)) continue;
+    const at = Math.min(x.at + (now - last), now);
+    if (at !== x.at) { x.at = at; n++; }
+  }
+  return n;
+}
+/** The notices a hold takes in: the live, not quiet ones at its start, and every one that came since (by id). */
+export function heldIds(feed, ids, start, now) {
+  for (const x of feed ?? []) if (!x.quiet && Number.isFinite(x.at) && (ids.has(x.id) || x.at >= start || now - x.at < NOTICE_MS)) ids.add(x.id);
+  return ids;
+}
+/** hud/feed.mjs TOAST_MS (a notice's life), mirrored: importing feed.mjs here would pull the page's notice code into this
+ *  file's closure (scripts/ci/scan-node-key-tests.mjs); web-frontier-demo-fix-loop39.test.mjs pins the two equal. */
+export const NOTICE_MS = 45_000;
+/** Q-LP39-1 (b): more than this many notices came during a hold → one line on release. */
+export const HELD_LINE_OVER = 3;
+const HELD_LINE_MS = 12_000;
+let hold = null;
+/** Hold (hide) the notices or let them show again (Q-LP37-5 a); while held, their life stands still (Q-LP39-1 a). */
+function holdNotices(feed, on, doc = feed.ownerDocument) {
+  const now = Date.now();
+  if (on && hold) { tickHold(now); return; }
+  if (on === feed.hasAttribute('data-dpl-hold') && !hold) return;
+  if (on) {
+    const before = new Set((PAGE_FS.feed ?? []).map(x => x.id));
+    hold = { start: now, last: now, ids: heldIds(PAGE_FS.feed, new Set(), now, now), before, timer: setInterval(() => tickHold(Date.now()), 250) };
+    feed.setAttribute('data-dpl-hold', '');
+    return;
+  }
+  tickHold(now);
+  clearInterval(hold?.timer);
+  const came = hold ? (PAGE_FS.feed ?? []).filter(x => !x.quiet && !hold.before.has(x.id)).length : 0;
+  hold = null;
+  feed.removeAttribute('data-dpl-hold');
+  if (came > HELD_LINE_OVER) heldLine(doc, came);
+}
+function tickHold(now) {
+  if (!hold) return;
+  heldIds(PAGE_FS.feed, hold.ids, hold.start, now);
+  pauseNotices(PAGE_FS.feed, hold.ids, hold.last, now);
+  hold.last = now;
+}
+/** Q-LP39-1 (b): "While you chose: N notices — More → Notifications", above the foot, for a few seconds (× closes it). */
+function heldLine(doc, n) {
+  doc.getElementById('dpl-held')?.remove();
+  const el = doc.createElement('div');
+  el.id = 'dpl-held'; el.setAttribute('role', 'status'); el.dataset.n = String(n);
+  const t = T();
+  el.innerHTML = `<p>${esc(t.heldMany(n))}</p><button type="button" data-dpl="held-x" aria-label="${esc(t.close)}">×</button>`;
+  el.style.bottom = `${Math.max(8, Math.round(globalThis.innerHeight - footTop(doc) + 6))}px`;
+  (doc.body ?? doc.documentElement).appendChild(el);
+  el.addEventListener('click', e => { if (e.target.closest?.('[data-dpl="held-x"]')) el.remove(); });
+  setTimeout(() => el.remove(), HELD_LINE_MS);
 }
 
 /** Q-LPP-2 (a), (b): the March card on a phone (called from the goal card's placement; c is a press handler). */

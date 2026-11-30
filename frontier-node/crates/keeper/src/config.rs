@@ -26,6 +26,10 @@
 //! feed_pull_max = 500
 //! # least gap between two getTransaction / getSignaturesForAddress calls (default 1050 on https://)
 //! rpc_feed_gap_ms = 1050
+//! # feed = "rpc" only, OFF unless set: a herald's findex archive on this host to take
+//! # listed transactions from before getTransaction (checked; keeper-herald-share)
+//! feed_shared_archive = "/path/to/herald/findex/archive"
+//! feed_shared_check_every = 16
 //! ```
 //!
 //! The parser reads the flat subset of TOML the file uses (`key = value`
@@ -463,6 +467,20 @@ pub struct KeeperConfig {
     /// Default 1,050 ms when an `rpc` URL is `https://` (a public node),
     /// 0 (none) otherwise; 0 = none.
     pub rpc_feed_gap_ms: Option<u64>,
+    /// `feed = "rpc"`, keeper-herald-share: the directory of another
+    /// process's `findex::Archive` on this host (the herald's
+    /// `<data>/findex/archive`) to take listed transactions from before
+    /// asking the node with `getTransaction` (`findex::shared`: the listing
+    /// and its continuity checks stay the keeper's own; every record is
+    /// checked against the node's listing and its signatures, and sampled
+    /// ones against the node's own answer; any failure turns sharing off
+    /// for the process). `None` (the default): every transaction is
+    /// fetched from the node, exactly as before.
+    pub feed_shared_archive: Option<PathBuf>,
+    /// `feed_shared_archive`'s sampling: about one in this many records
+    /// taken from it is also fetched from the node and compared (default
+    /// [`findex::shared::CHECK_EVERY_DEFAULT`] 16; 1 = every record).
+    pub feed_shared_check_every: u64,
     /// Least time between two JSON-RPC calls of this keeper to its `rpc`
     /// (every client shares one pacer; an HTTP 429 backs off its method,
     /// a 503 every method: rpc-pacer-per-method).
@@ -565,6 +583,8 @@ impl KeeperConfig {
             feed_store: FeedStoreConf::BesideJournal,
             feed_pull_max: FEED_PULL_MAX_DEFAULT,
             rpc_feed_gap_ms: None,
+            feed_shared_archive: None,
+            feed_shared_check_every: findex::shared::CHECK_EVERY_DEFAULT,
             rpc_min_gap_ms: None,
             api_rpc_gap_ms: None,
         }
@@ -647,6 +667,14 @@ impl KeeperConfig {
                 if self.feed_pull_max != FEED_PULL_MAX_DEFAULT || self.rpc_feed_gap_ms.is_some() {
                     return Err("`feed_pull_max` / `rpc_feed_gap_ms` need feed = \"rpc\"".into());
                 }
+                if self.feed_shared_archive.is_some()
+                    || self.feed_shared_check_every != findex::shared::CHECK_EVERY_DEFAULT
+                {
+                    return Err(
+                        "`feed_shared_archive` / `feed_shared_check_every` need feed = \"rpc\""
+                            .into(),
+                    );
+                }
             }
             FeedSource::Rpc => {
                 if self.feed_poll_ms < 200 {
@@ -657,6 +685,21 @@ impl KeeperConfig {
                 }
                 if let Some(w) = &self.feed_witness {
                     url_ok(w, "feed_witness")?;
+                }
+                if self.feed_shared_check_every == 0 {
+                    return Err("`feed_shared_check_every` must be at least 1".into());
+                }
+                if self.feed_shared_check_every != findex::shared::CHECK_EVERY_DEFAULT
+                    && self.feed_shared_archive.is_none()
+                {
+                    return Err("`feed_shared_check_every` needs `feed_shared_archive`".into());
+                }
+                if let (Some(a), FeedStoreConf::Dir(d)) =
+                    (&self.feed_shared_archive, &self.feed_store)
+                {
+                    if a == d {
+                        return Err("`feed_shared_archive` is the keeper's own `feed_store`".into());
+                    }
                 }
             }
         }
@@ -936,6 +979,14 @@ impl KeeperConfig {
         if let Some(v) = take("feed_witness") {
             c.feed_witness = Some(s(v, "feed_witness")?);
         }
+        if let Some(v) = take("feed_shared_archive") {
+            let d = s(v, "feed_shared_archive")?;
+            if d.is_empty() {
+                return Err("`feed_shared_archive`: a directory".into());
+            }
+            c.feed_shared_archive = Some(PathBuf::from(d));
+        }
+        num!("feed_shared_check_every", feed_shared_check_every, u64);
         if let Some(v) = take("feed_store") {
             let d = s(v, "feed_store")?;
             c.feed_store = match d.as_str() {

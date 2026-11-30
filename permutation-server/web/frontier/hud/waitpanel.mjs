@@ -20,7 +20,7 @@ import { hostRows } from '../screens/host.mjs';
 import { DEPART_STAMINA, RULES } from '../fmarch.mjs';
 import { provinceName } from './place.mjs';
 import { queueSlots } from './rulebook.mjs';
-import { FLAG } from '../onboarding.mjs';
+import { FLAG, demoEnded } from '../onboarding.mjs';
 import { conquestFacts } from '../screens/conquestguide.mjs';
 import { ownLandView } from '../flocalplay-territory.mjs';
 import { villageConfirm, confirmPending } from './provisional.mjs';
@@ -57,7 +57,10 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   const ready = rows.find(r => { const w = waitOf(FS, r); return !w || (w.why === 'settling' && r.state === 1 && !settledWait(FS, r)); }) ?? null;
   // (a ready host and no report awaited: when a march sealed this turn would be reported at the earliest. Said for any
   //  march — the page forgets a march once it is settled, so "first" could not be told from the records)
-  if (!due && ready) {
+  // (Q-LP38-1 (a): the walletless demo's finished game advises no march — "seal and depart this turn", "can march now" and
+  //  the march suggestion; onboarding.mjs demoEnded. The host's own waits stay: they are facts, not advice. Orders still go)
+  const ended = !!demoEnded(FS);
+  if (!due && ready && !ended) {
     const t = earliestReportAt(FS.clock, FS.nowBell, FS.season);
     if (t !== null) timers.push({ id: 'next-report', kind: 'nextReport', at: t });
   }
@@ -95,7 +98,7 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
     //  world's real turn length by screens/shell.mjs dueHtml)
     timers.push({ id: `host:${w.id}`, kind: 'hostMarch', at: at(FS, w.turn), turn: w.turn, unit: w.unit, troops: w.troops, stamina: w.stamina ?? null });
   }
-  if (ready) timers.push({ id: `host:${ready.id}`, kind: 'hostReady', at: null, unit: ready.unit, troops: ready.troops });
+  if (ready && !ended) timers.push({ id: `host:${ready.id}`, kind: 'hostReady', at: null, unit: ready.unit, troops: ready.troops });
   // 3 land upkeep (the viewer's own land record, territory worlds)
   const player = FS.ownLand && Object.hasOwn(FS.ownLand, 'player') ? FS.ownLand.player : null;
   if (player) {
@@ -125,7 +128,7 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
     if (offer.kind === 'real') suggestions.push({ id: 'verify', act: 'report-open', data: { p: offer.p, q: offer.q, bell: offer.bell }, mine: !!offer.mine });
     else if (!flags.has(FLAG.practiceMatch)) suggestions.push({ id: 'practice', act: 'practice-first', data: {} });
   }
-  if (ready && !due) suggestions.push({ id: 'march', act: 'tab', data: { tab: 'hosts' }, unit: ready.unit, troops: ready.troops });
+  if (ready && !due && !ended) suggestions.push({ id: 'march', act: 'tab', data: { tab: 'hosts' }, unit: ready.unit, troops: ready.troops });
   const reserve = [0, 1, 2, 3, 4, 5].reduce((a, u) => a + Number(h.reserve?.[u] ?? 0), 0);
   // (no "Form a host" while the village cannot form one yet: the program refuses Muster NotFinal)
   if (!rows.length && reserve >= 100) { if (!confirmPending(vc)) suggestions.push({ id: 'muster', act: 'cg-go', data: { pop: 'muster' } }); }

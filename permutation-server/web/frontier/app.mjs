@@ -116,6 +116,7 @@ import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
 import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
+import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
@@ -456,6 +457,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`戦いの演出`}"><span class="choice-k">${L`戦いの演出`}</span><span class="seg">${['normal', 'fast', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="battle-fx" data-v="${v}" aria-pressed="${(FS.ui?.battleFx ?? 'normal') === v ? 'true' : 'false'}">${BATTLE_FX_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
+    ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
     <div class="actions"><button type="button" class="btn" data-act="practice-open">${icon('swords')}${L`練習モードを開く`}</button><button type="button" class="btn" data-act="intro-open">${L`タイトルを見る`}</button></div>
     <p class="link-row"><a href="practice.html">${L`練習ページ`}</a>${fogActive(FS) ? '' : html` · <a href="spectate.html">${L`観戦ページ`}</a>`}${FS.agentWallet ? html` · <a href="agent.html" data-agent-link="1">${L`代理人のページ（テストUSDCで自動運転を任せる）`}</a>` : ''}</p></section>`;
@@ -2737,7 +2739,8 @@ async function guideGo() {
   if (g.kind === 'train' || g.kind === 'muster') {
     selectVillage(hi, g.kind);
     // (Q-LP33-3: in the demo, enough to beat the nearest camp — hud/guide.mjs guideTroops; 200 elsewhere)
-    const n = guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
+    // (Q-LP36-2 (a): the castle step's new host comes with its own amount — what the stores pay for, or the reserve)
+    const n = Number.isInteger(g.n) && g.n > 0 ? g.n : guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
     FS.hand = { ...(FS.hand ?? {}), unit: 0, n, troops: n };
     invalidate('panel'); return;
   }
@@ -3126,10 +3129,13 @@ function resChanges(strip, tokens) {
 
 /**
  * The speaker button: the effects track owns the sound (`globalThis.__fxAudio`: `{muted, toggle()}`).
- * The button shows only when that exists, calls its `toggle` and reflects `muted`; without it the
- * page has no sound and shows no button that would do nothing.
+ * The button shows only when that exists; without it the page has no sound and shows no button that would do nothing.
+ * It mutes ALL (r0ze 2026-11-30 Q-BGM-4): the UI sound and, on a page with music (`globalThis.__fxMusic`, the
+ * walletless demo, made after this page starts), the music too — fx/speaker.mjs: on while anything sounds, a press
+ * turns both off, or both on again.
  */
 function mountSound() { try { globalThis.__fxAudio?.onChange?.(() => { renderSound(); invalidate('panel'); }); } catch { /* no sound here */ } }
+let soundMusicWired = null;
 function renderSound() {
   const b = $('sound-btn');
   if (!b) return;
@@ -3137,7 +3143,9 @@ function renderSound() {
   const has = !!a && typeof a.toggle === 'function';
   if (b.hidden === has) b.hidden = !has;
   if (!has) return;
-  const on = !a.muted;
+  const m = globalThis.__fxMusic ?? null;
+  if (m && soundMusicWired !== m) { soundMusicWired = m; try { m.onChange?.(() => renderSound()); } catch { /* the icon follows at the next render */ } }
+  const on = speakerOn(a, m);
   const label = on ? L`音を消す` : L`音を出す`;
   if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
   if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
@@ -4381,7 +4389,7 @@ export const HUD_ACTIONS = {
     mapRef?.setView({ x: c.x, y: c.y, zoom: Math.max(mapRef.view.zoom, 1.0) });
     invalidate('map', 'panel', 'rail');
   },
-  sound: () => { try { globalThis.__fxAudio?.toggle?.(); } catch (e) { console.error('frontier sound:', e); } renderSound(); },
+  sound: () => { try { const a = globalThis.__fxAudio; if (a) speakerPress(a, globalThis.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
   'search-toggle': () => setSearch(!!$('map-search')?.hidden),
   'search-go': d => {
     const x = searchHits[num(d.i)];
@@ -4435,6 +4443,16 @@ export const HUD_ACTIONS = {
     $('panel-body')?.querySelector?.('.order-body')?.scrollTo?.({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
   },
   goto: d => { leaveReport(); closeResPop(); goToItem({ p: num(d.p), q: num(d.q), tab: 'map' }); },
+  // (㉔-4 歴史) A chronicle line: to its place — the tile itself when the line knows it (a castle, an opened seal, a
+  // departure's origin). The camera aims at the part of the map nothing covers, and that part changes as the drawer turns
+  // from the chronicle to the place's card (on a phone the More sheet stood over half the map: the castle landed under the
+  // goal pill once the smaller card replaced it). So the aim is taken once more after the new drawer is laid out.
+  'chron-go': d => {
+    const at = { p: num(d.p), q: num(d.q), ...(d.tile !== undefined ? { tile: num(d.tile) } : {}) };
+    leaveReport(); closeResPop(); goToItem({ ...at, tab: 'map' });
+    const zoom = Number.isInteger(at.tile) ? 1.0 : 0.6;
+    requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
+  },
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -4477,6 +4495,8 @@ export const HUD_ACTIONS = {
     renderFeed();
   },
   'feed-filter': d => { FS.feedFilter = feed.FEED_FILTERS.includes(d.f) ? d.f : 'all'; invalidate('panel'); },
+  // (㉔-4 歴史: the chronicle's filter — a view of this page only, never saved)
+  'chron-filter': d => { FS.chronFilter = chronicleScreen.CHRON_FILTERS.includes(d.f) ? d.f : 'all'; invalidate('panel'); },
   // the status at the map: put a refusal away, or send the refused action once more
   'notice-close': () => { FS.notice = null; renderFeed(); invalidate('panel'); },
   'notice-retry': () => { const r = retryLast(); renderFeed(); return r; },
@@ -4656,6 +4676,8 @@ export const HUD_ACTIONS = {
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
+  // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
+  'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
   attn: () => {
     const items = pillItems();

@@ -365,3 +365,26 @@ test('#311 the Pages demo (dev on any host since #307) never enters local play â
   assert.match(web('flocalplay.mjs'), /if \(launcher && claimedDemo !== null\) \{ const asked = handle\.address; startDemoFortAsks\(/);
   assert.doesNotMatch(readFileSync(new URL('../demo/src/boot.mjs', HERE), 'utf8'), /local-play|demoFort/i, 'the Pages demo world answers no launcher route');
 });
+
+test('Q-BGM-3 (r0ze 2026-11-30 17:17): a fresh world keeps the UI sound\'s mute (ps-ffx:v1) â€” no save, an old or damaged save, and Start over / Play again', async () => {
+  const MUTED = JSON.stringify({ v: 1, muted: true });
+  const audio = readFileSync(new URL('frontier/fx/audio.mjs', WEB), 'utf8');
+  assert.match(audio, /export const MUTE_KEY = 'ps-ffx:v1';/, 'the key the boot keeps is the UI sound\'s own (fx/audio.mjs MUTE_KEY)');
+  for (const text of [null, '{', goodSave({ world: 'fedcba9876543210' })]) {
+    const storage = withItems({ ...STALE, 'ps-ffx:v1': MUTED, ...(text === null ? {} : { [SAVE_KEY]: text }) });
+    await load({ storage, secure: false, lang: null });
+    assert.equal(storage.getItem('ps-ffx:v1'), MUTED, `fresh world (${text}): the mute stays`);
+    assert.equal(storage.getItem('ps-session-old'), null, 'the old guest\'s keys still go');
+    assert.equal(storage.getItem('ps-wallet'), freshPs('ja')['ps-wallet']);
+  }
+  // Start over (and Play again: data-demo-reset="now"): the save and the guest's keys go, the language and the mute stay
+  for (const reset of ['1', 'now']) {
+    const storage = withItems({ 'ps-wallet': 'Dev Wallet (localnet)', 'ps-lang': 'ja', 'ps-x': '1', 'ps-ffx:v1': MUTED, unrelated: 'kept', [SAVE_KEY]: goodSave() });
+    const x = await load({ storage, secure: false, confirm: () => true, lang: null });
+    x.click({ 'data-demo-reset': reset });
+    assert.equal(x.page.reloads, 1);
+    assert.deepEqual(storage.snapshot(), { 'ps-ffx:v1': MUTED, 'ps-lang': 'ja', unrelated: 'kept' }, `reset ${reset}: only the language, the mute and other keys stay`);
+    await load({ storage, secure: false, lang: null });
+    assert.equal(storage.getItem('ps-ffx:v1'), MUTED, 'and the fresh world after it keeps it');
+  }
+});
