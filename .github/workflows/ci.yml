@@ -1106,7 +1106,7 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           ORIGIN: https://${{ github.repository_owner }}.github.io
-        timeout-minutes: 9
+        timeout-minutes: 11
         run: |
           npx playwright-core install --with-deps chromium
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
@@ -1128,6 +1128,10 @@ jobs:
           # swapped take (same state name, new file + manifest row). --pre-join: nothing is joined, only the load-time test signs
           node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join
+          # item ㉓ (the bell, BELL.md): the page's sound is the demo's 'temple' voice; no sound before the first gesture; each
+          # turn's toll strikes it (another seed each turn); Settings "Sound" off silences the next toll and is remembered,
+          # on again sounds it; 20 strikes rendered by the bundle's synth in -23 ±3 LUFS (BS.1770, lufs.mjs). Pre-join always
+          node smoke-bell.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join
           # test-gaps-15 (#336, verify-pr336): the Village drawer's long shield chip wraps and its "?" stays on screen and tappable,
           # 8 sizes x EN/JA. The built page's HTML with every script removed + the page's own chip/termButton markup: no page
           # script runs at all (nothing signs, not even the preflight).
