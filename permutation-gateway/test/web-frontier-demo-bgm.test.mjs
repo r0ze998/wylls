@@ -8,7 +8,8 @@ import { createMusic, gainFor, tracksOf, BANDS, STATE_BAND, FADE_MS, BGM_KEY } f
 // (audio.mjs is read as text, not imported: its rand.mjs comment names a key-API-like call, which puts a test that imports
 //  it on the key-scan's list — scripts/ci/scan-node-key-tests.mjs — and out of the key-free run)
 const MUTE_KEY = 'ps-ffx:v1';
-import { bedFor, stingFor, combatTracker, WAR_HOLD_MS, WIRED, UNWIRED } from '../demo/src/bgmhud.mjs';
+import { bedFor, stingFor, combatTracker, WAR_HOLD_MS, LIST_LAG_TURNS, WIRED, UNWIRED } from '../demo/src/bgmhud.mjs';
+import { ownClashesFrom } from '../../permutation-server/web/frontier/hud/feed.mjs';
 
 const PACK = new URL('../demo/bgm/', import.meta.url);
 const MANIFEST = JSON.parse(readFileSync(new URL('MANIFEST.json', PACK), 'utf8'));
@@ -16,7 +17,10 @@ const memStorage = () => { const m = new Map(); return { getItem: k => (m.has(k)
 const tick = () => new Promise(r => setImmediate(r));
 
 /** A hand-moved clock with setInterval / clearInterval, and fake <audio> elements that record what they were asked. */
-function harness({ manifest = MANIFEST, storage = memStorage() } = {}) {
+// `perElement`: Chromium's --autoplay-policy=user-gesture-required as verify-bgm measured it (and iOS Safari's rule as
+// howler.js describes it): an element plays only once a play() or load() ran on it inside a gesture (`h.gesture(fn)`).
+// `refuse`: every play() is refused with that error name.
+function harness({ manifest = MANIFEST, storage = memStorage(), perElement = false, refuse = null } = {}) {
   let t = 0, nextId = 1;
   const intervals = new Map();
   const timers = { setInterval: (fn, ms) => { const id = nextId++; intervals.set(id, { fn, ms, at: t + ms }); return id; }, clearInterval: id => intervals.delete(id) };
@@ -30,18 +34,27 @@ function harness({ manifest = MANIFEST, storage = memStorage() } = {}) {
     t = end;
     await tick();
   };
-  const fetched = [], elements = [];
+  const fetched = [], elements = [], plays = [];
+  let inGesture = false;
+  const gesture = fn => { inGesture = true; try { return fn(); } finally { inGesture = false; } };
   const fetch = async url => { fetched.push(url); return { ok: true, json: async () => manifest }; };
   const makeAudio = () => {
     const on = {};
-    const el = { preload: 'auto', loop: false, volume: 1, paused: true, src: '', played: 0, addEventListener: (k, fn) => { (on[k] ??= []).push(fn); },
-      play() { this.paused = false; this.played++; return Promise.resolve(); }, pause() { this.paused = true; }, removeAttribute(k) { if (k === 'src') this.src = ''; }, load() {},
+    const el = { preload: 'auto', loop: false, volume: 1, paused: true, src: '', played: 0, unlocked: false, addEventListener: (k, fn) => { (on[k] ??= []).push(fn); },
+      play() {
+        if (inGesture) this.unlocked = true;
+        const name = refuse ?? (perElement && !this.unlocked ? 'NotAllowedError' : null);
+        plays.push({ src: this.src, ok: !name });
+        if (name) return Promise.reject(Object.assign(new Error(name), { name }));
+        this.paused = false; this.played++; return Promise.resolve();
+      },
+      pause() { this.paused = true; }, removeAttribute(k) { if (k === 'src') this.src = ''; }, load() { if (inGesture) this.unlocked = true; },
       fire(k) { for (const fn of on[k] ?? []) fn(); } };
     elements.push(el);
     return el;
   };
   const music = createMusic({ base: 'https://r0ze998.github.io/wylls/frontier/bgm/', storage, fetch, makeAudio, AC: null, now: () => t, timers });
-  return { music, fetched, elements, advance, storage, get now() { return t; } };
+  return { music, fetched, elements, plays, advance, storage, gesture, get now() { return t; } };
 }
 
 test('gain: the manifest\'s measured I brought to Zhao 2023 bands (explore -35, combat -29, stingers -23 LUFS), never boosted', () => {
@@ -139,8 +152,9 @@ test('lazy load: nothing is fetched before the first gesture; then the manifest 
   h.music.unlock();
   await tick(); await tick();
   assert.deepEqual(h.fetched, ['https://r0ze998.github.io/wylls/frontier/bgm/MANIFEST.json']);
-  assert.equal(h.elements.length, 1);
+  assert.equal(h.elements.length, 2, 'the pool of two elements, made in the gesture');
   assert.equal(h.elements[0].src, 'https://r0ze998.github.io/wylls/frontier/bgm/title_menu.mp3');
+  assert.equal(h.elements[1].src, '', 'the other one waits with no file (nothing fetched for it)');
   assert.equal(h.elements[0].preload, 'none');
   assert.equal(h.elements[0].loop, true);
   assert.equal(h.elements[0].paused, false);
@@ -197,12 +211,12 @@ test('victory / defeat play once, then the bed comes back; the same result does 
   assert.equal(h.music.state, 'war', 'after the stinger: the bed the game is in');
   h.music.want({ bed: 'war', sting }); await tick();
   assert.equal(h.music.state, 'war', 'the same result is not played twice');
-  assert.equal(v.played, 1, 'the stinger played once');
-  assert.equal(h.elements.length, 3, 'peace, victory, war: no second victory element');
+  assert.equal(h.plays.filter(x => x.src.endsWith('/victory.mp3')).length, 1, 'the stinger played once');
+  assert.equal(h.elements.length, 2, 'peace, victory, war on the same two elements');
   // a stinger that cannot play gives the bed back
   h.music.want({ bed: 'war', sting: { state: 'defeat', key: 'x' } }); await tick();
   assert.equal(h.music.state, 'defeat');
-  h.elements.at(-1).fire('error'); await tick(); await tick();
+  h.elements.find(e => e.src.endsWith('/defeat.mp3')).fire('error'); await tick(); await tick();
   assert.equal(h.music.state, 'war');
 });
 
@@ -258,4 +272,81 @@ test('the settings row and the page wiring: "Music" next to "Sound", only where 
   const audio = readFileSync(new URL('../../permutation-server/web/frontier/fx/audio.mjs', import.meta.url), 'utf8');
   assert.match(audio, /const MASTER = 0\.5;/);
   assert.doesNotMatch(audio, /music\.mjs|\.mp3/);
+});
+
+test('combat with the page\'s REAL listing lag: a clash listed ~2 turns after its bell (hud/feed.mjs ownClashesFrom) is war (verify-bgm B1)', () => {
+  assert.equal(LIST_LAG_TURNS, 4);
+  // the page's own list, built the way app.mjs builds it: a march row whose pipeline turns 'resolved' in a later snapshot
+  const snap = (bell, marches) => ({ bell, marches: new Map(marches.map((m, i) => [`m${i}`, m])), fights: new Map() });
+  const home = { p: 0, q: 0, tile: 3 }, castle = { p: 1, q: -1, tile: 7 }, castles = [{ nation: 2, ...castle }];
+  const step = combatTracker();
+  let list = [], prev = null;
+  const at = (bell, marches, now) => { const next = snap(bell, marches); list = ownClashesFrom(list, prev, next); prev = next; return step({ ownClashes: list, castles, turn: bell, now }); };
+  assert.equal(at(120, [], 0), null, 'the first look: the baseline');
+  // a march to home province, arriving at bell 124: still pending at 124 and 125, resolved in the snapshot of turn 126
+  assert.equal(at(124, [{ dest: home, bell: 124, pipeline: 'pending' }], 1000), null);
+  assert.equal(at(125, [{ dest: home, bell: 124, pipeline: 'pending' }], 2000), null);
+  assert.equal(list.length, 0, 'nothing listed yet: the page has not seen it resolved');
+  assert.equal(at(126, [{ dest: home, bell: 124, pipeline: 'resolved' }], 3000), 'war', 'listed at turn 126 for bell 124: a fight now');
+  assert.equal(list[0].bell, 124);
+  assert.equal(step({ ownClashes: list, castles, turn: 127, now: 3000 + WAR_HOLD_MS - 1 }), 'war', 'held from when it was listed');
+  // a castle march whose row leaves the list after its turn (the other way ownClashesFrom lists a clash): bell 126 → turn 128
+  at(127, [{ dest: castle, bell: 126, pipeline: 'pending' }], 30_000);
+  assert.equal(at(129, [], 31_000), 'siege', 'gone from the rows at turn 129, bell 126: a siege now');
+  // the old guard (bell < turn - 1) would have dropped both: the regression this test is for
+  assert.ok(124 < 126 - 1 && 126 < 129 - 1);
+  // a reload's restored list arriving after the first look: old bells are still not a fight now
+  const r = combatTracker();
+  assert.equal(r({ ownClashes: [], castles, turn: 200, now: 0 }), null);
+  assert.equal(r({ ownClashes: [{ ...home, bell: 150 }, { ...castle, bell: 195 }], castles, turn: 200, now: 500 }), null);
+  assert.equal(r({ ownClashes: [{ ...home, bell: 196 }], castles, turn: 200, now: 600 }), 'war', 'within the listing lag: a fight');
+});
+
+test('per-element gesture rule (Chromium user-gesture-required / iOS): the elements unlocked at the first gesture play a change made without one (verify-bgm B2)', async () => {
+  const h = harness({ perElement: true });
+  h.music.want({ bed: 'title_menu' });
+  h.gesture(() => h.music.unlock());
+  await tick(); await tick(); await h.advance(2100);
+  assert.equal(h.music.state, 'title_menu');
+  assert.ok(h.elements.every(e => e.unlocked), 'both pooled elements unlocked in the gesture');
+  // no gesture from here on: join → peace, a fight → war, then an idle player loses → defeat, then the bed
+  for (const [bed, sting] of [['map_peace', null], ['war', null], ['castle_siege', null], ['map_peace', { state: 'defeat', key: '1:99:lost' }]]) {
+    h.music.want({ bed, sting }); await tick(); await tick(); await h.advance(2100);
+    assert.equal(h.music.state, sting?.state ?? bed, `${sting?.state ?? bed} plays with no gesture`);
+  }
+  assert.equal(h.plays.filter(x => !x.ok).length, 0, 'no play refused');
+  assert.deepEqual(h.music.log.errors, []);
+  assert.equal(h.elements.length, 2, 'never a new element');
+  const d = h.elements.find(e => e.src.endsWith('/defeat.mp3'));
+  assert.equal(d.paused, false);
+  d.fire('ended'); await tick(); await tick();
+  assert.equal(h.music.state, 'map_peace', 'the bed again after the defeat stinger');
+  // three changes inside one fade: the element still fading out is taken, no third element
+  h.music.want({ bed: 'war' }); await tick(); await h.advance(300);
+  h.music.want({ bed: 'map_peace' }); await tick(); await h.advance(300);
+  h.music.want({ bed: 'castle_siege' }); await tick(); await tick(); await h.advance(2100);
+  assert.equal(h.music.state, 'castle_siege');
+  assert.equal(h.elements.length, 2);
+  assert.equal(h.plays.filter(x => !x.ok).length, 0);
+  assert.equal(h.music.voices, 1);
+});
+
+test('a refused play is not retried per tick: once, then again at the next gesture; a file that cannot play is not asked again either', async () => {
+  const h = harness({ refuse: 'NotAllowedError' });
+  h.gesture(() => h.music.unlock()); h.music.want({ bed: 'map_peace' });
+  await tick(); await tick();
+  for (let i = 0; i < 40; i++) { h.music.want({ bed: 'map_peace', sting: i === 5 ? { state: 'defeat', key: 'k' } : null }); await tick(); await h.advance(500); }
+  assert.equal(h.plays.length, 1, `one try until a gesture (${h.plays.length})`);
+  assert.equal(h.music.state, null, 'silent, not stuck on a refused voice');
+  assert.equal(h.music.log.errors.length, 1);
+  assert.ok(h.music.log.requests.length <= 50);
+  h.gesture(() => h.music.unlock()); await tick(); await tick();
+  assert.equal(h.plays.length, 2, 'the next gesture tries again');
+  // a file that cannot play (404, NotSupportedError): not asked again per tick either
+  const n = harness({ refuse: 'NotSupportedError' });
+  n.gesture(() => n.music.unlock()); n.music.want({ bed: 'map_peace' });
+  await tick(); await tick();
+  for (let i = 0; i < 20; i++) { n.music.want({ bed: 'map_peace' }); await tick(); await n.advance(500); }
+  assert.equal(n.plays.length, 1);
+  assert.equal(n.music.log.requests.filter(x => x === 'map_peace.mp3').length, 1);
 });

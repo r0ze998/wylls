@@ -10,7 +10,10 @@
 //     `fade(from, to, 2000)`, linear in level as howler's own fade.
 //   - Streamed, never decoded whole into memory, and nothing loaded before the first user gesture (howler.js
 //     `html5: true` for large files, `preload: false`; Unciv streams music; browsers refuse audio before a gesture).
-//     An <audio> element with preload="none" fetches only when it plays. Its level goes through a WebAudio gain
+//     An <audio> element with preload="none" fetches only when it plays. Two of them, made and unlocked in the first
+//     gesture and reused for every file (howler.js html5 pool, `_unlockAudio` / `_obtainHtml5Audio`): a browser that
+//     asks a gesture of each element (iOS; Chromium --autoplay-policy=user-gesture-required) then still plays a state
+//     change no gesture came with (the result's stinger). A refused play waits for the next gesture, not a retry per tick. Its level goes through a WebAudio gain
 //     (MediaElementAudioSourceNode → GainNode) because iOS Safari ignores HTMLMediaElement.volume (howler.js README,
 //     "iOS: volume of HTML5 Audio cannot be changed"); without WebAudio the element's own volume is used.
 //   - The files are left as encoded (no second loudnorm). The playback gain is the manifest's measured integrated
@@ -76,29 +79,64 @@ export function createMusic({
   try { on = JSON.parse(store()?.getItem(BGM_KEY) ?? 'null')?.on !== false; } catch { on = true; }
   let unlocked = false, ac = null, tracks = null, loading = null;
   let bed = null, sting = null, stingKey = null, played = new Set(), playing = null;   // playing: {state, voice}
+  let waitGesture = false;   // a play the browser refused: no new try until the next gesture (no retry per tick)
+  const failed = new Set();   // states whose file could not play (missing, undecodable): skipped until the next gesture
   const voices = new Set();
   const listeners = new Set();
   const tell = () => { for (const fn of listeners) { try { fn(api); } catch { /* a listener's own fault */ } } };
+  const LOG_MAX = 50;
+  const push = (a, x) => { a.push(x); if (a.length > LOG_MAX) a.splice(0, a.length - LOG_MAX); };
   const log = { requests: [], errors: [] };
 
   function manifest() {
     loading ??= Promise.resolve().then(() => get(new URL('MANIFEST.json', base).href, { cache: 'no-cache' }))
-      .then(r => (r?.ok ? r.json() : null)).then(m => { tracks = tracksOf(m); log.requests.push('MANIFEST.json'); return tracks; })
-      .catch(e => { log.errors.push(`manifest: ${e?.message ?? e}`); tracks = new Map(); return tracks; });
+      .then(r => (r?.ok ? r.json() : null)).then(m => { tracks = tracksOf(m); push(log.requests, 'MANIFEST.json'); return tracks; })
+      .catch(e => { push(log.errors, `manifest: ${e?.message ?? e}`); tracks = new Map(); return tracks; });
     return loading;
   }
 
-  /** One playing file: its element, its gain (WebAudio or the element's volume) and a fade over it. */
-  function voice(row) {
+  // The <audio> elements, made and unlocked in the first gesture and reused for every file after it (howler.js
+  // `_unlockAudio` / `_obtainHtml5Audio`: "HTML5 Audio objects must be individually unlocked, as opposed to the WebAudio
+  // API which only needs a single activation" — a browser that asks a gesture of each element refuses a new element's
+  // play() outside one: verify-bgm B2, the defeat that never sounded). Two: the bed that fades out and the one that
+  // fades in. Each keeps its one WebAudio source and gain (an element can feed only one MediaElementAudioSourceNode).
+  const POOL = 2;
+  const slots = [];   // {el, gain, owner}
+  function makeSlot() {
     const el = makeAudio();
     el.preload = 'none';
-    el.loop = row.loop;
-    let gain = null, level = 0, fade = null;
+    let gain = null;
     if (ac) { try { const src = ac.createMediaElementSource(el); gain = ac.createGain(); gain.gain.value = 0; src.connect(gain).connect(ac.destination); } catch { gain = null; } }
-    const set = v => { level = v; if (gain) gain.gain.value = v; else el.volume = Math.max(0, Math.min(1, v)); };
+    const slot = { el, gain, owner: null };
+    // (one listener each for the element's life; it speaks for the voice that holds the element now, if any)
+    el.addEventListener?.('ended', () => slot.owner?.onEnded?.());
+    el.addEventListener?.('error', () => { if (slot.owner) { push(log.errors, `${slot.owner.row.file}: ${el.error?.code ?? 'error'}`); slot.owner.onError?.(); } });
+    slots.push(slot);
+    return slot;
+  }
+  /** In a gesture: fill the pool and unlock every idle element (howler calls load() on its nodes in the gesture). */
+  function unlockSlots() {
+    while (slots.length < POOL) { try { makeSlot(); } catch { break; } }
+    for (const s of slots) if (!s.owner) { try { s.el.load?.(); } catch { /* unlocked at the next gesture */ } }
+  }
+  /** A free element; with none free, the one fading out is stopped now and taken (a third change inside a fade). */
+  function obtain() {
+    const free = slots.find(s => !s.owner);
+    if (free) return free;
+    const fading = slots.find(s => s.owner && s.owner !== playing?.voice);
+    if (fading) { fading.owner.stop(); return fading; }
+    return makeSlot();   // (not reached with a pool of two; an element made here may need a gesture of its own)
+  }
+
+  /** One playing file on a pooled element: its gain (WebAudio or the element's volume) and a fade over it. */
+  function voice(row) {
+    const slot = obtain(), el = slot.el, gain = slot.gain;
+    el.loop = row.loop;
+    let level = 0, fade = null;
+    const set = x => { level = x; if (gain) gain.gain.value = x; else el.volume = Math.max(0, Math.min(1, x)); };
     set(0);
     const v = {
-      row, el,
+      row, el, onEnded: null, onError: null,
       get level() { return level; },
       /** Linear level ramp over `ms` (howler.js `fade`): stepped by timers so it also works without WebAudio. */
       fadeTo(to, ms, done) {
@@ -112,24 +150,28 @@ export function createMusic({
         }, 50) };
       },
       stop() {
+        if (slot.owner !== v) return;
         if (fade) { timers.clearInterval(fade.id); fade = null; }
+        slot.owner = null;
         try { el.pause(); el.removeAttribute?.('src'); el.load?.(); } catch { /* gone already */ }
+        set(0);
         voices.delete(v);
       },
     };
-    el.addEventListener?.('error', () => { log.errors.push(`${row.file}: ${el.error?.code ?? 'error'}`); });
+    slot.owner = v;
     voices.add(v);
     el.src = new URL(row.file, base).href;
-    log.requests.push(row.file);
+    push(log.requests, row.file);
     return v;
   }
 
   /** Bring what should sound now to the speakers: the sting while it lasts, else the bed. */
   async function settle() {
-    if (!on || !unlocked) return;
+    if (!on || !unlocked || waitGesture) return;
     const map = tracks ?? await manifest();
-    if (!on || !unlocked) return;
-    const target = sting && map.has(sting) ? sting : bed && map.has(bed) ? bed : null;
+    if (!on || !unlocked || waitGesture) return;
+    const ok = x => !!x && map.has(x) && !failed.has(x);
+    const target = ok(sting) ? sting : ok(bed) ? bed : null;
     if ((playing?.state ?? null) === target) return;
     const was = playing;
     playing = null;
@@ -139,9 +181,15 @@ export function createMusic({
     playing = { state: target, voice: v };
     // (a one-shot that ends — or cannot play at all — gives the speakers back to the bed)
     const over = () => { if (playing?.voice === v && sting === target) { sting = null; settle(); tell(); } };
-    if (!row.loop) { v.el.addEventListener?.('ended', over); v.el.addEventListener?.('error', over); }
-    // (a play the browser refuses — no gesture counted yet — is let go: the next gesture's unlock starts it again)
-    const refused = e => { log.errors.push(`${row.file}: ${e?.name ?? e}`); if (playing?.voice === v) { playing = null; v.stop(); tell(); } };
+    if (!row.loop) { v.onEnded = over; v.onError = over; }
+    // (a play the browser refuses is let go, and not asked again until the next gesture's unlock: one try per gesture,
+    //  not one per tick — verify-bgm B2 counted 120+ refusals of the same file)
+    const refused = e => {
+      push(log.errors, `${row.file}: ${e?.name ?? e}`);
+      if (playing?.voice !== v) return;   // (a voice already let go: AbortError of our own pause, or a late answer)
+      if (e?.name === 'NotAllowedError') waitGesture = true; else failed.add(target);
+      playing = null; v.stop(); tell();
+    };
     try { v.el.play()?.catch?.(refused); } catch (e) { refused(e); }
     v.fadeTo(row.gain, FADE_MS);
     tell();
@@ -153,6 +201,8 @@ export function createMusic({
       unlocked = true;
       if (AC) { try { ac = new AC({ latencyHint: 'playback' }); } catch { ac = null; } }
     }
+    waitGesture = false; failed.clear();
+    if (on) unlockSlots();   // (music off: no element at all; turning it on is a click, which unlocks them then)
     try { if (ac?.state === 'suspended') ac.resume?.()?.catch?.(() => {}); } catch { /* resumed at the next gesture */ }
     settle();
     return true;
@@ -169,7 +219,7 @@ export function createMusic({
     on = !!v;
     try { store()?.setItem(BGM_KEY, JSON.stringify({ v: 1, on })); } catch { /* a storage that refuses only costs the preference */ }
     if (!on) { const was = playing; playing = null; sting = null; if (was) was.voice.fadeTo(0, Math.min(400, FADE_MS), () => was.voice.stop()); }
-    else settle();
+    else { if (unlocked) { waitGesture = false; unlockSlots(); } settle(); }
     tell();
     return on;
   }
@@ -194,6 +244,8 @@ export function createMusic({
     get stingKey() { return stingKey; },
     get level() { return playing?.voice.level ?? 0; },
     get voices() { return voices.size; },
+    /** The pooled <audio> elements (made in the first gesture, reused for every file). */
+    get elements() { return slots.length; },
     /** The playing <audio> element (its src, paused, currentTime: what a test or a verifier reads). */
     get element() { return playing?.voice.el ?? null; },
     get tracks() { return tracks; },

@@ -14,7 +14,10 @@
 // map_peace; the viewer's clash → war, crossfaded in ~2 s (levels sampled); a clash on a flag castle's tile →
 // castle_siege; a result → victory once, then the bed again; the title scene → title.
 // (The clashes and the result are put into the page's own signals — FS.ownClashes, the world's goal record — so the
-//  check does not wait 15 minutes of play; the verifier plays it for real.)
+//  check does not wait 15 minutes of play; the verifier plays it for real. Each clash carries the bell the page really
+//  lists it with: two turns before the turn it is listed at (verify-bgm B1: a current-turn bell hid that the tracker
+//  dropped every real clash). The result comes with no gesture, under the per-element gesture rule this browser runs
+//  with: the stinger must really sound — element playing, its time moving, no NotAllowedError (verify-bgm B2).)
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -67,7 +70,7 @@ const watch = p => {
 };
 watch(page);
 const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/bgm-${TAG}-${name}.png` }); };
-const M = () => page.evaluate(() => { const m = globalThis.__fxMusic; if (!m) return null; const e = m.element; return { on: m.on, ready: m.ready, state: m.state, bed: m.bed, sting: m.sting, level: m.level, voices: m.voices, el: e ? { src: e.src.replace(/^.*\/bgm\//, ''), paused: e.paused, t: e.currentTime, loop: e.loop, preload: e.preload } : null, errors: m.log.errors.slice() }; });
+const M = () => page.evaluate(() => { const m = globalThis.__fxMusic; if (!m) return null; const e = m.element; return { on: m.on, ready: m.ready, state: m.state, bed: m.bed, sting: m.sting, level: m.level, voices: m.voices, elements: m.elements, el: e ? { src: e.src.replace(/^.*\/bgm\//, ''), paused: e.paused, t: e.currentTime, loop: e.loop, preload: e.preload } : null, errors: m.log.errors.slice() }; });
 const waitState = async (want, ms = 8000) => { const t0 = Date.now(); let m = null; while (Date.now() - t0 < ms) { m = await M(); if (m?.state === want) return m; await sleep(150); } return m; };
 /** A gesture on the page that changes nothing in the game: a click on the page's top bar background. */
 const gesture = async () => { await page.mouse.click(view.viewport.width / 2, 6); };
@@ -170,8 +173,9 @@ if (!opt['pre-join']) {
   await shot('04-peace');
   const fs = (expr, arg) => page.evaluate(expr, arg);
   const at = await fs(async () => { const S = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; const g = (await globalThis.__wyllsDemo.world()).goal(); const h = S.holdings?.[0]; return { home: h ? { p: h.p, q: h.q } : null, turn: g.turn, castle: g.castles[0] }; });
-  // a clash the viewer fought in, this turn, as the page lists it (hud/feed.mjs ownClashesFrom)
-  await fs(a => { const S = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; S.ownClashes = [...(S.ownClashes ?? []), { p: a.home.p, q: a.home.q, tile: 0, bell: a.turn }]; }, at);
+  // a clash the viewer fought in, as the page lists it (hud/feed.mjs ownClashesFrom): ~2 turns after its bell
+  const LAG = 2;
+  await fs(a => { const S = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; S.ownClashes = [{ p: a.home.p, q: a.home.q, tile: 0, bell: a.turn - a.lag }, ...(S.ownClashes ?? [])]; }, { ...at, lag: LAG });
   const t0 = Date.now(), levels = [];
   for (let i = 0; i < 16; i++) { const x = await M(); levels.push({ ms: Date.now() - t0, state: x.state, level: +x.level.toFixed(4), voices: x.voices }); await sleep(200); }
   out.crossfade = levels;
@@ -180,7 +184,7 @@ if (!opt['pre-join']) {
   check(!!firstWar && firstWar.ms < 1200, `a clash of the viewer's: war within ${firstWar?.ms} ms`);
   check(!!full && full.ms - firstWar.ms >= 1500 && full.ms - firstWar.ms <= 2900, `crossfade ≈ 2 s: war at its gain ${warGain.toFixed(4)} ${full ? full.ms - firstWar.ms : '?'} ms after it began, both beds sounding meanwhile (${two.length} samples)`);
   await shot('05-war');
-  await fs(a => { const S = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; S.ownClashes = [...S.ownClashes, { p: a.castle.p, q: a.castle.q, tile: a.castle.tile, bell: a.turn }]; }, at);
+  await fs(a => { const S = globalThis.__wyllsDemo.modules['fstate.mjs'].FS; S.ownClashes = [{ p: a.castle.p, q: a.castle.q, tile: a.castle.tile, bell: a.turn - a.lag + 1 }, ...S.ownClashes]; }, { ...at, lag: LAG });
   m = await waitState('castle_siege');
   check(m?.state === 'castle_siege', `a clash on a flag castle's tile: castle_siege (${m?.state})`);
   await sleep(2200);
@@ -190,6 +194,9 @@ if (!opt['pre-join']) {
   m = await waitState('victory');
   check(m?.state === 'victory' && m.el?.loop === false, `the result: victory, once (${JSON.stringify(m?.el)})`);
   await sleep(1500);
+  m = await M();
+  check(m?.state === 'victory' && m.el?.paused === false && m.el.t > 0.5 && !m.errors.some(e => /NotAllowed/.test(e)) && m.elements === 2,
+    `…and it sounds with no gesture (per-element rule): playing at ${m?.el?.t?.toFixed(2)} s on a pooled element (${m?.elements}), errors ${JSON.stringify(m?.errors)}`);
   await shot('07-victory');
   await fs(() => globalThis.__fxMusic.element.dispatchEvent(new Event('ended')));
   m = await waitState('castle_siege', 3000);
