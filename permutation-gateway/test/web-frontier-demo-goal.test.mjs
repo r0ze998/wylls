@@ -203,7 +203,7 @@ test('phones: the goal card keeps out of the open drawer and is not rebuilt unde
   const s = src('../demo/src/goalhud.mjs');
   assert.match(s, /panel\?\.dataset\.drawer === 'open'/, 'reads the drawer state');
   assert.match(s, /card\.classList\.toggle\('dg-auto-fold', open && !composing\)/, 'header only over an open drawer when nothing is composed');
-  assert.match(s, /panel\.getBoundingClientRect\(\)\.top - card\.getBoundingClientRect\(\)\.top/, 'no taller than the room above the drawer');
+  assert.match(s, /panel\.getBoundingClientRect\(\)\.top - cardTop\(\) - 6/, 'no taller than the room above the drawer (verify-pr371: measured from the card\'s own place, box or not)');
   assert.match(s, /#demo-goal\.dg-auto-fold \.dg-body,#demo-goal\.dg-off\{display:none\}/);
   // (demo-overlay-perf: no longer every frame — whenever the page changes: the drawer opening between two polls is a change
   //  of its attribute, which wakes the one redraw loop, demo/src/redraw.mjs; web-frontier-demo-redraw.test.mjs)

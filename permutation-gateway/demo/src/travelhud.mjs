@@ -102,6 +102,9 @@ export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 
   return null;
 }
 
+/** Where a marker's foot stands: at its tile's point `y`, or above a name plate `rise` px high there (6 px air). Pure. */
+export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
+
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif;background:none;border:0;padding:0;cursor:pointer;color:inherit}
 .demo-trav svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
@@ -246,6 +249,12 @@ export function startTravelHud(doc = globalThis.document) {
     panel.hidden = false;
   }
 
+  /** The name plate's height (screen px) over the trail tile the traveler stands on now, or null (map/fmap.mjs pileRise). */
+  function plateOf(x, into) {
+    if (typeof map?.pileRise !== 'function') return null;
+    const k = x.walking ? into * last.rules.speed : 0, c = x.trail[Math.min(x.trail.length - 1, Math.round(k))];
+    try { return map.pileRise({ p: c.p, q: c.q, tile: c.tile }, map.cam?.drawn?.zoom ?? map.view?.zoom); } catch { return null; }
+  }
   function placeMarks() {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
@@ -267,7 +276,9 @@ export function startTravelHud(doc = globalThis.document) {
         if (v > 0) soon = Math.min(soon, 1000 / v);
       }
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
-      want.set(x.id, { x: Math.round(s.x), y: Math.round(s.y), visiting: !!x.visiting, name: x.name[LANG()] });
+      // (demo-phone-layout2, loop-play36 nit-8: on a village's tile — a visit — the marker stands above the village's name
+      //  plate, as the map's own captions do (fx/effects.mjs tag, map/fmap.mjs pileRise); "Tamsin" lay on "Dabourne Hamlet")
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()] });
     }
     // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
     //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)

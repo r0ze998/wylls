@@ -43,7 +43,7 @@ export const HUD_PIECES = Object.freeze({
  * go between them, though the map shows there.
  */
 export const HUD_IDS = Object.freeze({
-  ghost: ['search', 'search-field', 'todo', 'todo-list', 'plate', 'lenses', 'minimap', 'map-tools'],
+  ghost: ['search', 'search-field', 'todo', 'todo-list', 'plate', 'wait', 'lenses', 'minimap', 'map-tools'],
   strip: ['plaque-left', 'plaque-right'],
   // on a phone the notices stand over the middle of the map, between its two columns of buttons: there they step
   // back for a set piece as the corner pieces do (fx.css); on a wide screen they stand at the side and stay

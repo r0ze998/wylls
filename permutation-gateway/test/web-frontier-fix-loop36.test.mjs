@@ -100,18 +100,19 @@ test('nit-3: the phone March card lists the castles nearest first, each with its
   assert.deepEqual(sorted.map(c => c.away), castles.map(d).sort((a, b) => a - b));
   assert.equal(sorted[0].nation, 4, 'main: Aster first (nation order), the farthest here');
   setLang('en');
-  const html = PL.castlesHtml(castles, '77', from);
+  // (demo-phone-layout2, Q-LP36-1 a: folded by default — `open` true shows the rows)
+  const html = PL.castlesHtml(castles, '77', from, true);
   assert.match(html, /<li data-castle="4" data-away="\d+"><span>[^<]+<small class="dpl-away"> · \d+ tiles away<\/small><\/span>/);
   assert.ok(html.indexOf('data-castle="4"') < html.indexOf('data-castle="0"'));
   setLang('ja');
-  assert.match(PL.castlesHtml(castles, '77', from), / · \d+ マス先</);
+  assert.match(PL.castlesHtml(castles, '77', from, true), / · \d+ マス先</);
   // without the host's place: nation order and no distance, as before
-  assert.doesNotMatch(PL.castlesHtml(castles, '77', null), /dpl-away/);
+  assert.doesNotMatch(PL.castlesHtml(castles, '77', null, true), /dpl-away/);
   // the host's place from the page's provinces
   const FS = { provinces: new Map([['-1,0', { province: { p: -1, q: 0, entries: [null, { id: 77n, state: 1, tile: 12 }] } }]]) };
   assert.deepEqual(PL.hostPlace(FS, '77'), { p: -1, q: 0, tile: 12 });
   assert.equal(PL.hostPlace(FS, '78'), null);
-  assert.match(read('permutation-gateway/demo/src/phonelayout.mjs'), /const html = castlesHtml\(st\.castles, host, hostPlace\(PAGE_FS, host\)\);/);
+  assert.match(read('permutation-gateway/demo/src/phonelayout.mjs'), /const html = castlesHtml\(st\.castles, host, hostPlace\(PAGE_FS, host\), st\.castlesOpen\);/);
 });
 
 // ------------------------------------------------------------------ nit-4

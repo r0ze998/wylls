@@ -36,6 +36,8 @@ export const TEXT = {
     pick: 'Press the destination tile on the map. The flags are the castles.',
     chart: 'World chart', back: 'Back',
     castles: 'Or march on a flag castle:',
+    // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP36-1 a: the castle list folded behind one row, so the map shows)
+    castlesFold: n => `March on a flag castle (${n})`,
     castle: n => `${n}'s castle`, march: 'March here',
     away: n => (n === 1 ? '1 tile away' : `${n} tiles away`),
   },
@@ -46,6 +48,7 @@ export const TEXT = {
     pick: '地図で行き先のマスを押してください。旗が城です。',
     chart: '全体図', back: '戻る',
     castles: '旗の城へ進軍する：',
+    castlesFold: n => `旗の城へ進軍する（${n}）`,
     castle: n => `${n}の城`, march: 'ここへ進軍',
     away: n => `${n} マス先`,
   },
@@ -74,8 +77,16 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop .dpl-castles p{margin:0 0 4px;font-weight:600}
 .hand-pop .dpl-castles li{display:flex;align-items:center;gap:8px;padding:2px 0}
 .hand-pop .dpl-castles li span{flex:1;min-width:0}
-.hand-pop .dpl-castles button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+.hand-pop .dpl-castles button.dpl-fold{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:4px 10px;border-radius:8px;border:1px solid rgba(201,162,74,.7);background:rgba(201,162,74,.14);color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer;touch-action:manipulation}
+.hand-pop .dpl-castles button.dpl-fold i{font-style:normal;font-size:16px;line-height:1}
+.hand-pop .dpl-castles button.dpl-fold[aria-expanded="true"]{margin-bottom:4px}
+.hand-pop .dpl-castles li button{flex:none;min-height:44px;padding:4px 12px;border-radius:8px;border:0;background:#c9a24a;color:#1a1408;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal.dpl-cap:not(.folded){max-height:var(--dpl-cap)!important}
+#feed[data-dpl-hold]{visibility:hidden!important}
+.hand-pop.dpl-march .pop-far{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch}
+.hand-pop.dpl-march .pop-far>.btn{flex:1 1 130px;min-width:0;margin:0;justify-content:center}
+.hand-pop.dpl-march .pop-far>.pop-rule,.hand-pop.dpl-march>.pop-rule{flex-basis:100%;font-size:12px;line-height:1.3}
+@media (max-height:700px){.hand-pop.dpl-march .pop-line{font-size:13px;line-height:1.3}.hand-pop.dpl-march .pop-rule{display:none}.hand-pop.dpl-march .pop-far>.btn{min-height:44px;padding-top:4px;padding-bottom:4px}}
 `;
 const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3" fill="none" stroke="#ffd24d" stroke-width="3"/><circle cx="32" cy="39" r="1.8" fill="#ffd24d"/><path d="M12 50a22 22 0 0 0 36 4" fill="none" stroke="#f3ead2" stroke-width="2.5"/><path d="M44 49l5 5-7 2" fill="none" stroke="#f3ead2" stroke-width="2.5"/></svg>';
 
@@ -83,7 +94,7 @@ let started = null;
 /** Once per page: the style, the upright notice and the press handlers of the chosen options. */
 export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
   if (!doc || started) return started;
-  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], castlesAt: 0, pending: null, frontier: () => doc.getElementById('frontier') ?? doc.body };
+  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
   started = st;
   const style = doc.createElement('style');
   style.id = 'demo-phone-style'; style.textContent = CSS;
@@ -111,10 +122,41 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
     const b = e.target.closest?.('[data-dpl]');
     if (b?.dataset.dpl === 'back') pressAct(doc, '.hand [data-act="hand-march"]');
     if (b?.dataset.dpl === 'chart') pressAct(doc, '.hand-pop [data-act="hand-far"][data-how="chart"]');
+    // (Q-LP36-1 a: the folded castle row opens / folds the list; drawn again at once)
+    if (b?.dataset.dpl === 'castles') { st.castlesOpen = !st.castlesOpen; phoneMarch(doc); }
+    // Q-LP38-2 (a): a press the guide started (the plate's guide row: its Train / Form / Build card), then that card's
+    // own order: once the order is taken (the page closes the card — app.mjs handOrder), the hand bar is closed too, so
+    // the plate and the guide's next step show again (loop-play38 BREAK-2: on a phone the plate has no box while the
+    // hand bar is up, and the guide was lost from step 3 on). A refused order keeps its card: nothing is closed.
+    if (e.target.closest?.('.next-guide .next-row-go')) st.guideAt = Date.now();
+    else if (e.target.closest?.('[data-act="hand-close"]')) st.guideAt = 0;
+    const o = e.target.closest?.(GUIDE_ORDER);
+    if (o && o.getAttribute('aria-disabled') !== 'true' && !o.disabled && guideStarted(st.guideAt, Date.now())) { st.guideAt = 0; closeHandAfterOrder(doc); }
   }, true);
   return st;
 }
 const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+/** The hand card's order buttons a guide press leads to (hud/hand.mjs: Build, Train, Form). */
+export const GUIDE_ORDER = '.hand-pop [data-act="build"], .hand-pop [data-act="train"], .hand-pop [data-act="muster"]';
+/** How long after the guide's press its card's order still counts as the guide's (ms). */
+export const GUIDE_WINDOW_MS = 120_000;
+/** Whether an order pressed at `now` follows a guide press at `at` (0: none). Pure. */
+export const guideStarted = (at, now) => at > 0 && now - at >= 0 && now - at <= GUIDE_WINDOW_MS;
+/**
+ * Whether the hand bar may be closed now, after the guide's order: the bar is up (`hand`: body[data-hand]) and its card
+ * has gone (`pop`: #hand-pop's data-pop, '' once the page closed it on the order's success). Pure.
+ */
+export const handDone = (hand, pop) => !!hand && !pop;
+/** After the guide's order: wait (≤ 8 s) for the page to take it, then close the hand bar by its own ×. */
+function closeHandAfterOrder(doc, until = Date.now() + 8000) {
+  const look = () => {
+    const pop = doc.getElementById('hand-pop'), hand = doc.body?.dataset?.hand ?? '';
+    if (handDone(hand, pop && !pop.hidden ? pop.dataset.pop ?? '' : '')) { pressAct(doc, '.hand [data-act="hand-close"]'); return; }
+    if (!hand || Date.now() > until) return;
+    setTimeout(look, 150);
+  };
+  setTimeout(look, 150);
+}
 const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
 /** Press a control of the page (its own click handler runs, as for a tap). */
 function pressAct(doc, sel) { const e = doc.querySelector(sel); if (e) e.click(); return !!e; }
@@ -136,7 +178,11 @@ export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
   const choice = st.choice.notices;
-  if (!narrow()) { if (feed.style.marginTop) feed.style.marginTop = ''; if (feed.style.zIndex) feed.style.zIndex = ''; card.classList.remove('dpl-cap'); return; }
+  if (!narrow()) { if (feed.style.marginTop) feed.style.marginTop = ''; if (feed.style.zIndex) feed.style.zIndex = ''; card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
+  // Q-LP37-5 (a): while a march is being composed (the order sheet is up), the notices are held — hidden, not dropped —
+  // until the order is sent or put away: they lay over the goal card's castle rows ("March here"), the only way to
+  // reinforce a held castle on a phone (loop-play37 BREAK-1; 375x667: the whole card). They come back as they were.
+  holdNotices(feed, !!doc.getElementById('mc-title'));
   const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off');
   const open = up && !card.classList.contains('folded') && !(card.classList.contains('dg-short') && !card.classList.contains('dg-forced')) && !card.classList.contains('dg-auto-fold');
   const notices = feed.childElementCount > 0;
@@ -177,6 +223,12 @@ export function placeNotices(card, doc = globalThis.document) {
   if (feed.style.zIndex !== z) feed.style.zIndex = z;
 }
 
+/** Hold (hide) the notices or let them show again (Q-LP37-5 a). */
+function holdNotices(feed, hold) {
+  if (hold === feed.hasAttribute('data-dpl-hold')) return;
+  if (hold) feed.setAttribute('data-dpl-hold', ''); else feed.removeAttribute('data-dpl-hold');
+}
+
 /** Q-LPP-2 (a), (b): the March card on a phone (called from the goal card's placement; c is a press handler). */
 export function phoneMarch(doc = globalThis.document) {
   const st = started;
@@ -196,9 +248,13 @@ export function phoneMarch(doc = globalThis.document) {
     st.frontier().appendChild(strip);
   } else if (!pick && strip) strip.remove();
   // (b) the flag castles the player does not hold (the own one too while a rival holds it), each with "March here", inside the March card
+  // (Q-LP36-1 a: the list is folded again whenever the March card goes; while it stands on a phone it is kept short —
+  //  its two far ways side by side, the march rule in small type — so the map shows above it)
+  if (!far) st.castlesOpen = false;
+  if (pop && pop.classList.contains('dpl-march') !== (choice === 'b' && !!far)) pop.classList.toggle('dpl-march', choice === 'b' && !!far);
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
-    const html = castlesHtml(st.castles, host, hostPlace(PAGE_FS, host));
+    const html = castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
       box?.remove();
@@ -246,8 +302,15 @@ export function castlesByDistance(castles, from) {
   const rows = castles.map((c, i) => { const b = a ? tileHex(c.p, c.q, c.tile) : null; return { ...c, away: a && b ? hexDistance(a.q, a.r, b.q, b.r) : null, i }; });
   return a ? rows.sort((x, y) => (x.away ?? 1e9) - (y.away ?? 1e9) || x.i - y.i) : rows;
 }
-export function castlesHtml(castles, host, from = null) {
+/**
+ * The March card's castles (Q-LPP-2 b). Folded (owner r0ze 2026-11-30 Q-LP36-1 a, loop-play36 BREAK-1: the list made the
+ * card cover the whole map on a phone, under "Press the destination tile"): ONE row, "March on a flag castle (n) ›";
+ * a press on it opens the list (`open`), a press again folds it. Pure.
+ */
+export function castlesHtml(castles, host, from = null, open = false) {
   if (!castles.length) return '';
   const t = T(), name = n => CIV_NAMES[KEYS[n]] ?? '—';
-  return `<p>${esc(t.castles)}</p><ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${castlesByDistance(castles, from).map(c => `<li data-castle="${c.nation}"${Number.isInteger(c.away) ? ` data-away="${c.away}"` : ''}><span>${esc(t.castle(name(c.nation)))}${Number.isInteger(c.away) ? `<small class="dpl-away"> · ${esc(t.away(c.away))}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
+  const fold = `<button type="button" class="dpl-fold" data-dpl="castles" aria-expanded="${open}"><span>${esc(t.castlesFold(castles.length))}</span><i aria-hidden="true">${open ? '⌄' : '›'}</i></button>`;
+  if (!open) return fold;
+  return `${fold}<ul class="dpl-castles-list" style="list-style:none;margin:0;padding:0">${castlesByDistance(castles, from).map(c => `<li data-castle="${c.nation}"${Number.isInteger(c.away) ? ` data-away="${c.away}"` : ''}><span>${esc(t.castle(name(c.nation)))}${Number.isInteger(c.away) ? `<small class="dpl-away"> · ${esc(t.away(c.away))}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-castle="${c.nation}" data-p="${c.p}" data-q="${c.q}" data-tile="${c.tile}">${esc(t.march)}</button></li>`).join('')}</ul>`;
 }

@@ -53,8 +53,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
   While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
   castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
-  sheet's "Nearby destinations" lists the flag castles you do not hold by name ("Dunmar's castle"; the castles you hold
-  are reinforced from the goal card's "March here"): above the barbarian camps from the
+  sheet's "Nearby destinations" lists the flag castles by name ("Dunmar's castle"), the ones you hold after the others
+  and marked "reinforce" (Q-LP37-5 c): above the barbarian camps from the
   guide's "Take a flag castle" step on, below them before it. The barbarian camps your host beats even at the worst
   roll come first among the camps; every stronger camp says **"too strong"** (with the guide's troops, the camp in your
   village's own province comes first).
@@ -76,10 +76,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
-    above the bottom plate (scroll inside the card for the rest). This does not hold while you are choosing where a
-    host marches (the Hosts drawer open): then notices can lie over the card's castle rows, and on a small phone over
-    the whole card; close them (×) to reach "March here".
-  - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle that you do not
+    above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
+    order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a).
+  - A host's card → **March** keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
+    the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
     host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
     and the order then says the arrival turn. Pressing a tile on the map still works.
@@ -147,8 +147,8 @@ says "Goal: win by any one path", its header shows both counts ("Held long 0/3 �
 
 The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the
 pill in the top bar; on a phone it is the row of the bottom plate. On a phone that row is hidden while the village's
-hand bar (Build, Train, Form) is open, and the guide's own "Train" button leaves the hand bar open: close the hand bar
-(its ×) to see the next step (open question for the owner, Q-LP38-2). Its six steps:
+hand bar (Build, Train, Form) is open; after an order you started from the guide's row (its Train, Form or Build), the
+hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does."
