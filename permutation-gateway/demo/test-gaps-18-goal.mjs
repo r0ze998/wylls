@@ -44,7 +44,7 @@ const check = (ok, what) => { if (ok) oks++; else { console.log(`FAIL ${what}`);
 const say = what => console.log(`ok   ${what}`);
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
 // (fix-loop40: goalhud.mjs reads the goal rule's pure progressOf from screens/demogoal.mjs — that one file, no import)
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demogoal.mjs'];
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-18-goal.html`, BOOT = `${pre}__tg18/boot.mjs`, SRC = `${pre}__src/`;
 const SEASON = /season|シーズン/i;

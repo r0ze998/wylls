@@ -179,7 +179,49 @@ says "Goal: win by any one path", its header shows both counts ("Held long 0/3 �
   castles: "Techs your nation knew at the end (turn N): k / 3", no "Contribute" buttons, and a tech learned afterwards
   joins the "Since then" line ("Borealis learned Masonry"). The chronicle's end line names the path: "Dunmar won: it
   learned 3 techs first. The game is over."
+  The great work (economy, below) follows the same rule: "Your great work at the end (turn N): k% built", no caravan
+  button, a rival's work that grew afterwards on the "Since then" line; an economy win's end line reads "Fjordal won: it
+  completed its great work first. The game is over."
 - **Saves.** Adding science changed the demo's world, so a save from before it starts a new world, with the one-line
+  note in the nation picker (#279).
+
+## 2b. The third way to win: the great work (economy, item ㉑, draft)
+
+A third path stands beside the castles and science: **be the first nation to complete its great work**. The card's
+rule line now reads "…the flag castles, science, or the great work", its header adds "Work N%", and its lowest part
+is "Great work: be the first to complete it".
+
+- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour, in the
+  province of its own flag castle (at least 3 tiles from the castle). The work needs **700 wood, 525 stone and 175
+  gold** (design 01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by
+  caravan**. The first nation whose site holds all of it wins. It starts when you place your first village.
+- **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
+  lacks most first, never more than it still lacks — and the caravan walks a fixed road to the site, 3 tiles a turn,
+  in plain sight (a small square in your colour with a ★). At most 2 of your caravans are on the road at once. On
+  arrival its whole cargo goes into the work. Lumber camps and Quarries (village → Build) make the materials.
+- **Raids.** A caravan that passes **next to a rival host** (50 troops or more; within 1 tile) is **taken**, unless a
+  host of your own nation stands within 1 tile of that place too. A host on the march raids nothing. The raider's
+  village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
+  - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it" — a caravan sent now
+    is taken. While you compose a march, "March here: clear the road" sends it onto the blocker.
+  - **Raiding a rival**: the rival works and their roads are listed; while you compose a march, "March here: raid …'s
+    road" sends it onto the middle of that road. Every caravan of that nation passing your host is yours (half of it).
+  - **The other nations raid too**: once your work is half built, a rival marches a host onto the middle of your road
+    (every 10 turns at most). A rival whose road you block sends no caravan into it and marches a host on yours.
+- **The AI nations.** **Cinder and Fjordal favour the great work** (`screens/demowin.mjs`): each starts with one extra
+  Quarry and puts half of its village's output into its work (its stock at the start counts whole). Warnings: a
+  rival's work at 75 % and at 90 %, your caravan taken; a caravan your host takes is a success notice.
+- **Timing (headless playtests, `demo/goal-playtest.mjs --economy`).** Left alone, the economy nations are 80–95 %
+  done when science (107 turns) or the castles end the game, so an idle game lasts exactly as long as before: the
+  same winner at the same turn in all 24 castle, human-paced and idle games we compared. With science off, Fjordal
+  completes at 110 turns. A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends caravans
+  and clears blockers wins by economy in 85 turns (Borealis), 92 (Cinder, a tie with Ember's castles) and 102
+  (Dunmar); Aster, Ember and Fjordal lose to science or castles first. The castle player still wins by castles
+  (54–76 turns).
+- **The result screen** names the path: "Victory · Win path: Economy · Your nation was the first in the world to
+  complete its great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
+- **In this demo the great work only counts toward the win.** It changes nothing else.
+- **Saves.** The great work changed the demo's world: a save from before it starts a new world, with the one-line
   note in the nation picker (#279).
 
 ## 3. The guide

@@ -23,6 +23,7 @@ import { sidesOf, renderVersus, renderSides } from '../../permutation-server/web
 import { chronicleRows } from '../../permutation-server/web/frontier/screens/chronicle.mjs';
 import * as GH from '../demo/src/goalhud.mjs';
 import * as PL from '../demo/src/phonelayout.mjs';
+import * as E from '../screens/demoeconomy.mjs';
 
 afterEach(() => setLang('ja'));
 const src = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -209,9 +210,9 @@ test('Q-LP40-5 (a): the castles as judged ride the save\'s goal section, so a re
   assert.equal(GH.toldRecord(rec(120, judged)).end, undefined, 'no result: the section as before');
   assert.deepEqual(GH.restoredPrev(sec, now)?.castles, sec.castles, 'the warnings\' baseline reads the section as before');
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended, endedSci\) : last;/);
-  assert.match(s, /if \(g\.result && !ended\) \{ ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\); endedSci = restoredEndScience\(saved, g\) \?\? endScience\(g\); \}/);
-  assert.match(s, /const rec = toldRecord\(g, ended, endedSci\)/);
+  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended, endedSci, endedEco\) : last;/);
+  assert.match(s, /if \(g\.result && !ended\) \{ ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\); endedSci = restoredEndScience\(saved, g\) \?\? endScience\(g\); endedEco = restoredEndEconomy\(saved, g\) \?\? endEconomy\(g\); \}/);
+  assert.match(s, /const rec = toldRecord\(g, ended, endedSci, endedEco\)/);
 });
 
 // ------------------------------------------------------------------ merge with item ㉑ (#375): Q-VPR389-1 (a), provisional
@@ -307,4 +308,32 @@ test('nit-4: once the demo game has a result, "Hosts ready to march" is no longe
   for (const state of ['won', 'lost']) assert.deepEqual(attentionItems({ ...FS, demoEnded: { state, bell: 49 } }).filter(x => x.kind === 'idle'), [], state);
   // outside the demo the flag means nothing
   assert.equal(attentionItems({ ...FS, sample: null, demoEnded: { state: 'won', bell: 49 } }).filter(x => x.kind === 'idle').length, 1);
+});
+
+// ------------------------------------------------------------------ merge with item ㉑ economy (#382): the same provisional rule
+test('Q-VPR389-1 (a) with ㉑ economy: an economy win\'s end line names the great work; the work freezes at the result, no caravan button', () => {
+  const cs = [castle(0, 1, 50), castle(2, 3, 40), castle(4, 4, 0)];
+  const site = (n, share) => ({ nation: n, p: 1, q: 0, tile: 6, share, done: null });
+  const eco = shares => ({ rules: E.DEMO_ECONOMY, start: 10, sites: shares.map((x, n) => site(n, x)), delivered: [300, 100, 0], lack: [400, 425, 175], onRoad: 1, village: [50, 90, 30], caravans: [], recent: [],
+    roads: [{ nation: 1, own: true, mid: { p: 1, q: 0, tile: 3 }, length: 12, turns: 4, blocked: [] }], reach: null });
+  const result = { state: 'lost', bell: 90, nations: [5], judgedBell: 90, paths: [{ path: 'economy', nations: [5] }] };
+  const atEnd = rec(90, cs, { result, economy: eco([0, 0.25, 0, 0.5, 0, 1]) });
+  const end = GH.goalEvents(atEnd).find(e => e.key === 'end:90');
+  assert.equal(end.words.en, 'Fjordal won: it completed its great work first. The game is over.');
+  assert.equal(end.words.ja, 'フィヨルダルの勝利：大建造物を世界で最初に完成させました。ゲームは終わりました。');
+  const later = rec(97, cs, { result, economy: eco([0, 0.25, 0, 0.6, 0, 1]) });
+  setLang('en');
+  const m = GH.cardModel(GH.frozenRecord(later, GH.endCastles(later, atEnd), null, GH.endEconomy(atEnd)));
+  assert.equal(m.economy.frozen, true);
+  assert.deepEqual(m.since, ['Dunmar\'s great work reached 60%']);
+  const h = GH.cardHtml(m);
+  assert.match(h, /Your great work at the end \(turn 90\): 25% built/);
+  assert.doesNotMatch(h, /data-dg="eco"/, 'no caravan button on a card that stands as judged');
+  assert.doesNotMatch(h, /data-dg-village=/);
+  // the live card: its button
+  assert.match(GH.cardHtml(GH.cardModel({ ...later, result: null })), /data-dg="eco"/);
+  // saved with the castles
+  const sec = JSON.parse(JSON.stringify(GH.toldRecord(later, GH.endCastles(later, atEnd), null, GH.endEconomy(atEnd))));
+  assert.deepEqual(GH.restoredEndEconomy(sec, later), GH.endEconomy(atEnd));
+  assert.equal(GH.restoredEndEconomy({ ...sec, posted: 11 }, later), null);
 });
