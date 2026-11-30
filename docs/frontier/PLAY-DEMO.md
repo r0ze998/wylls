@@ -247,7 +247,9 @@ hand bar (Build, Train, Form) is open; after an order you started from the guide
 hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
-   nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does."
+   nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does." and
+   "Win by ONE path before any rival nation does: the flag castles, science, the great work, or the unexplored marker."
+   Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41, loop-play41 BREAK-1).
 2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
@@ -338,6 +340,19 @@ march: "Travelers cannot be attacked and never block a march."
   The amounts are small next to a host's cost, and stay so in this version (owner r0ze 2026-11-29, Q-LP32-2:
   flavour). The panel says it: "Small trades: a little ore or food when you are short. They will not grow an army."
 - **Talk.** Each traveler has three short lines about the demo's rules, in turn.
+
+### Who is with you, who is against you (㉔-3)
+
+Every other village's name plate and every other nation's host on the map carries a mark of its own **shape**, so it
+reads without colour (and in grayscale): **two linked rings** = an ally (your own nation's other villages and hosts, or
+a nation with a pact), **crossed swords** in a doubled ring = hostile (a nation with no pact: you fight when you meet).
+Your own village keeps its gold double rule; bandit camps keep their tents and travelers their pack marker (neutral:
+no nation's). In this world no nation makes a pact, so every other nation is hostile.
+
+The **"Relations"** button (beside "Travelers", on open map only; "Relations · 2 fighting you" while two nations are
+fighting yours) opens a card: your nation and your villages, pacts (none here), every hostile nation — the ones
+fighting you now first — with the villages of theirs the map shows, then the neutral camps and travelers. "Marks on
+the map" at its foot explains the four marks. The card lists only what the map shows; nothing in it is saved.
 
 ## 7. Saving, Start over, Play again (#308)
 

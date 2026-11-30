@@ -263,6 +263,15 @@ jobs:
       - name: AI-player metrics tool tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh scripts/ai-metrics 'test/*.test.mjs'
+      # test-gaps-20 (#376 item ㉒, verify-pr376): workstream 13's local resident — no plan or promise of an order the village
+      # cannot pay for (S1–S4, V1's 400 random villages run through the executor's checkStep), every win path in the turn's
+      # block and the model's prompt (P1–P5), and a charging model provider never CALLED without allowModel (V2). No job ran
+      # any of workstream 13 before. The client's flags and its exit 64 (local-item22-client.test.mjs: its closure starts ④'s
+      # runexec) stay in key-tests. Fake transports only: no network, no key, no paid call; the gateway's npm install above
+      # serves the gateway modules these files import.
+      - name: Workstream 13 local resident, item ㉒ tests (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens test/local-item22.test.mjs test/local-item22-verify.test.mjs
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
@@ -1111,7 +1120,7 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           ORIGIN: https://${{ github.repository_owner }}.github.io
-        timeout-minutes: 9
+        timeout-minutes: 10
         run: |
           npx playwright-core install --with-deps chromium
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
@@ -1160,6 +1169,12 @@ jobs:
           # the rule line hidden on a phone ≤ 700 px high, notices held while a march is composed and back after, the hand
           # bar closed after the guide's order only (the built page, every script removed; nothing signed)
           node test-gaps-19-phone.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+          # test-gaps-20 (#373 demo-endgame-notices): through the goal card's own poll over real games of the demo's world — a
+          # real press on "Keep looking" keeps the result screen away and the card keeps "You lost — Play again" and the result
+          # line (no rival line); Play again from its three doors; a reload with the save's goal section tells a castle lost
+          # since once, a second reload or another nation's/game's/newer/missing section nothing (the built page, every script
+          # removed; nothing signed, nothing stored)
+          node test-gaps-20-end.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
           # test-gaps-21 (item ㉑ #375/#382/#386): the result screen names the path that won, EN/JA × phone/desktop, over three
           # real games played in Node (science; Cinder's great work tied with Ember's castles; exploration after a contested
           # claim): data-path, "Win path: …" / 「勝った道：…」, the path's own sentence, the any-path rule and a section per

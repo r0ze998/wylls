@@ -90,6 +90,17 @@ export function panelModel(rec, id, talk = {}, l = 'en') {
 /** Where the Travelers button stands: the first of `slots` ({left, top}) whose w × h box is inside `view` ({w, h}), clear of
  *  every `taken` box ({l, t, r, b}) by `gap`, and free by `hit` (the browser's own answer there); null = nowhere (hidden).
  *  Pure (tests read it). fix-loop33, loop-play33 BREAK-1: at a fixed place over the page it lay on the phone's March button. */
+/**
+ * Whether the map is the first thing under a point once the HUD's own pieces are set aside: `stack` is
+ * `elementsFromPoint` (topmost first), `own` the elements to look through — each WITH everything inside it (merge-live-381:
+ * the Relations button skipped itself but not its own <svg> and <span>, so it found itself "covered" at its own slot and
+ * fled to the next one every 200 ms; clicks missed it and fell to the map). Pure.
+ */
+export function mapUnder(stack, isMap, ...own) {
+  const mine = e => own.some(o => !!o && (e === o || !!o.contains?.(e)));
+  return isMap((stack ?? []).find(e => !mine(e)));
+}
+
 export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 4) {
   for (const s of slots) {
     if (!s || !Number.isFinite(s.left) || !Number.isFinite(s.top)) continue;
@@ -179,7 +190,7 @@ export function startTravelHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel)) return false; } return true; };
   let placedAt = 0;
   function placeList() {
     if (list.hidden) return;
