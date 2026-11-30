@@ -2733,7 +2733,8 @@ async function guideGo() {
   if (g.kind === 'train' || g.kind === 'muster') {
     selectVillage(hi, g.kind);
     // (Q-LP33-3: in the demo, enough to beat the nearest camp — hud/guide.mjs guideTroops; 200 elsewhere)
-    const n = guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
+    // (Q-LP36-2 (a): the castle step's new host comes with its own amount — what the stores pay for, or the reserve)
+    const n = Number.isInteger(g.n) && g.n > 0 ? g.n : guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
     FS.hand = { ...(FS.hand ?? {}), unit: 0, n, troops: n };
     invalidate('panel'); return;
   }

@@ -9,9 +9,9 @@
 import { html, raw } from '../../util.mjs';
 import { L, Lh, fmtNum } from '../../lang.mjs';
 import { PIPELINE_TEXT, errorText } from '../fi18n.mjs';
-import { STEPS, onboardingState, factsOf, reportOffer, overflowProvinces } from '../onboarding.mjs';
+import { STEPS, onboardingState, factsOf, reportOffer, overflowProvinces, demoEnded } from '../onboarding.mjs';
 import { timeHtml } from './shell.mjs';
-import { guideLevel, guideTarget, goText } from '../hud/guide.mjs';
+import { guideLevel, guideTarget, goText, castleNewHost } from '../hud/guide.mjs';
 import { sealLine } from '../hud/glossary.mjs';
 import { icon } from '../hud/icons.mjs';
 import { cardHead } from './parts.mjs';
@@ -145,6 +145,10 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
   const id = st.current, h = activeHolding(FS), now = FS.chain?.now?.() ?? 0;
   const n = st.steps.filter(s => s.status === 'done' || s.status === 'skipped').length;
   let title = TITLE[id](), text = id === 'join' ? DO.join(FS) : DO[id](FS), go = GO_ACT[id]?.(FS) ?? null;
+  // (owner r0ze 2026-11-30 Q-LP38-1 (a): the walletless demo's game has a result — the march and castle steps say so and
+  //  advise no march; "Play again" is the demo's own (data-demo-reset, demo/src/boot.mjs). Orders are not refused)
+  const ended = demoEnded(FS);
+  if (ended && (id === 'march' || id === 'castle')) return { id, n, total: st.steps.length - 1, ...endedGuide(ended) };
   if (id === 'build' || id === 'train' || id === 'muster') {
     const building = id === 'build' && (h?.queue ?? []).some(q => q && q.kind === 1 && Number(q.doneAt) > now);
     const target = guideTarget(FS);
@@ -159,7 +163,9 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
     // (walletless demo, demo-npc-camps: the bandit camps on the map pay loot)
     if (campsOn(FS)) text += L`地図のテントは蛮族の野営地で、数は守り手です。倒すと食料・鉱石・金が手に入ります（見えているマスを押すと戦利品が出ます）。`;
   } else if (id === 'castle') {
-    go = marchObjective(FS);
+    // (owner r0ze 2026-11-30 Q-LP36-2 (a): the hosts are tired for longer than ~5 turns and the stores pay for a new one)
+    const x = castleNewHost(FS, h);
+    go = x ? { act: 'ob-go', data: {}, label: x.kind === 'train' ? L`城へ向かう新しい軍勢を訓練する` : L`城へ向かう新しい軍勢を編成する` } : marchObjective(FS);
   } else if (id === 'claim') {
     title = L`到着と領土の確保を待つ`;
     go = { act: 'tab', data: { tab: 'territory' }, label: L`領土の変化を見る` };
@@ -167,11 +173,23 @@ export function arrivalObjective(FS, st = onboardingState(factsOf(FS), FS.ui?.di
   return { id, n, total: st.steps.length - 1, title, text, go };
 }
 
+/** The guide's words once the walletless demo's game has a result (Q-LP38-1 (a)): `{title, text, go}`. */
+export function endedGuide(state) {
+  return { title: state === 'won' ? L`勝利：ゲームは終わりました` : L`敗北：ゲームは終わりました`,
+    text: L`この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。`,
+    // (the demo's own Play again: demo/src/goalhud.mjs turns a press on `demo-again` into its data-demo-reset="now". No data
+    //  here — the top strip's chip writes a press's data into `dataset`, which takes no hyphenated name)
+    go: { act: 'demo-again', data: {}, label: L`もう一度遊ぶ` } };
+}
+
 function renderArrivalGuide(FS, st, open) {
   if (FS.homeGrant) return '';
   const o = arrivalObjective(FS, st);
   // (the walletless demo's goal, demo-solo-goal: after the six steps the guide points at the goal itself)
   const goal = demoGoal(FS);
+  const ended = !o && goal ? demoEnded(FS) : null;
+  if (ended) { const e = endedGuide(ended); return html`<section class="vcard onboarding" data-demo-goal-guide="1" data-demo-ended="${ended}"><h3>${e.title}</h3><p>${e.text}</p>
+    <div class="actions">${goButton(e.go, 'primary')}<button type="button" class="btn" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></div></section>`; }
   if (!o && goal) return html`<section class="vcard onboarding" data-demo-goal-guide="1"><h3>${L`次は目標：旗の城`}</h3>
     <p>${L`ほかの国の旗の城を${goal.need}つ取り、それぞれ${goal.holdBells}ターン守り続けると勝ちです。ほかの国も同じ城を狙い、あなたが取った城を攻めてきます。あなたの土地にも軍勢を送ってきますが、土地は進軍では奪われません。左上の目標カードに、城と保持の時間が出ています。`}</p>
     <button type="button" class="btn primary" data-act="ob-dismiss">${L`ガイドを閉じる`}</button></section>`;
