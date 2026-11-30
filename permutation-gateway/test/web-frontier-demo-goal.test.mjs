@@ -170,7 +170,7 @@ test('the page: the guide points at the goal in a demo world only; the card and 
   assert.doesNotMatch(text, /season|シーズン/i, 'the goal card and the result never say "season"');
   for (const k of ['won', 'lost', 'again', 'time', 'rule', 'pick', 'march']) assert.ok(/\ben: \{/.test(text) && text.split(`${k}:`).length >= 3, `EN and JA for ${k}`);
   assert.match(src('../demo/src/boot.mjs'), /if \(b\.getAttribute\('data-demo-reset'\) === 'now' \|\| globalThis\.confirm\(/, 'Play again starts over without the question');
-  assert.match(src('../demo/src/boot.mjs'), /goal: true, turn: DEMO\.turnSecs/, 'the demo world plays the goal');
+  assert.match(src('../demo/src/boot.mjs'), /goal: true, science: true, economy: true, exploration: true, turn: DEMO\.turnSecs/, 'the demo world plays the goal (and its science, economy and exploration paths, item ㉑)');
 });
 
 test('the demo clock\'s skip (a test\'s fast-forward): moves the clock the save reads; never while a POST holds it', () => {

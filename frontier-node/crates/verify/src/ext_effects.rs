@@ -1202,6 +1202,12 @@ fn holding_of(v: &Value) -> Result<(Holding, Option<Key>), String> {
             walls_committed_before: int(v, "walls_committed_before")?,
             food_shortfall: int(v, "food_shortfall")?,
             lent_workshops: small(v, "lent_workshops")?,
+            // (merge-375: #375 research) the techs in effect (`Holding::research`, the effective mask); absent = 0,
+            // no research — the field list kept before #375. The account form reads it from RSV_1258 (holding.rs).
+            research: opt(v, "research")
+                .map(|_| small(v, "research"))
+                .transpose()?
+                .unwrap_or(0),
         },
         owner,
     ))
