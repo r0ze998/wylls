@@ -27,7 +27,7 @@ test('Q-LP33-3 the defaults beat the nearest camp at the worst roll; 200 without
   // a small camp: never under 200
   assert.equal(guideTroops({ ...FS, provinces: new Map([['0,2', pv(0, 2, { state: 1, tile: 40, troops: 20 })]]) }, h), 200);
   // the press: the guide's train / form step starts the card there (app.mjs guideGo)
-  assert.match(src('../../permutation-server/web/frontier/app.mjs'), /const n = guide\.guideTroops\(FS, FS\.holdings\?\.\[hi\] \?\? hud\.activeHolding\(FS\)\);\s+FS\.hand = \{ \.\.\.\(FS\.hand \?\? \{\}\), unit: 0, n, troops: n \};/);
+  assert.match(src('../../permutation-server/web/frontier/app.mjs'), /const n = Number\.isInteger\(g\.n\) && g\.n > 0 \? g\.n : guide\.guideTroops\(FS, FS\.holdings\?\.\[hi\] \?\? hud\.activeHolding\(FS\)\);\s+FS\.hand = \{ \.\.\.\(FS\.hand \?\? \{\}\), unit: 0, n, troops: n \};/);
 });
 
 test('Q-LP33-3 in the demo\'s own world: for every nation the default beats the camp nearest its first village', async () => {
