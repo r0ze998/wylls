@@ -125,20 +125,27 @@ jobs:
           node-version: 20
           cache: npm
           cache-dependency-path: permutation-state-solana-receipt-spike/package-lock.json
+      # npm ci (never npm install) refuses a package.json <-> package-lock.json drift.
+      - name: Install JavaScript dependencies
+        run: npm ci --ignore-scripts
+      # test-gaps-30 (#420, GHSA-37g9-w4hg-h9qr): the audit reads the lockfile only, so it runs BEFORE the Rust build and a new
+      # advisory is red in seconds, not after it. scripts/ci/audit-lockfile.mjs prints one ::error per advisory (GHSA id,
+      # installed versions, fix command) and fails closed, said as "could not run", when the registry gives no answer.
+      - name: Audit JavaScript dependencies
+        working-directory: .
+        run: |
+          scripts/ci/node-keyfree.sh scripts/ci audit-lockfile.test.mjs
+          node scripts/ci/audit-lockfile.mjs permutation-state-solana-receipt-spike --level moderate
       - name: Run Rust tests
         run: |
           cargo fmt -- --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-      - name: Install JavaScript dependencies
-        run: npm ci --ignore-scripts
       # Key-free subset under the runtime guard; the listed files that use
       # keys run only in the key-tests job.
       - name: Run adapter tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh permutation-state-solana-receipt-spike 'client/*.test.mjs' 'server/*.test.mjs'
-      - name: Audit JavaScript dependencies
-        run: npm audit --audit-level=moderate
 
   program:
     name: Rules, program (host + SBF + LiteSVM), server
