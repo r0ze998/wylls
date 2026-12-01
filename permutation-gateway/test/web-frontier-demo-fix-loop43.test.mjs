@@ -84,7 +84,15 @@ test('nit-2: build.mjs writes the cover into the game page only, right after <bo
   assert.ok(html.includes(coverWords('en')) && html.includes(JSON.stringify(coverWords('ja'))), 'EN in the markup, JA by the inline script');
   assert.match(html, /searchParams|URLSearchParams/); assert.match(html, /ps-lang/, 'the same saved choice lang.mjs reads');
   assert.doesNotMatch(html, /https?:\/\//, 'nothing off the host');
-  assert.match(html, new RegExp(`animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off\\{to\\{visibility:hidden;pointer-events:none\\}\\}`), 'no script: the cover still goes by itself');
+  assert.match(html, new RegExp(`animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off\\{to\\{visibility:hidden\\}\\}`), 'no script: the cover still goes by itself');
+  // (verify-pr408 D-1: the cover is no hit target — the page's placement hit tests (travelhud/relhud pickSlot, camphud
+  //  elementFromPoint) see the page under it, so the Travelers/Relations buttons and the camp markers are placed under the
+  //  cover, not after it; a press while it stands is swallowed at the window in the capture phase, and let go once it went)
+  assert.match(html, new RegExp(`#${COVER_ID}\\{[^}]*pointer-events:none;`), 'the cover takes no hit');
+  assert.doesNotMatch(html, /pointer-events:auto/, 'the cover takes no hit');
+  for (const ev of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel', 'keydown']) assert.ok(html.includes(`'${ev}'`), `${ev} swallowed while the cover stands`);
+  assert.match(html, /O=\{capture:true,passive:false\}/); assert.match(html, /addEventListener\(E\[i\],sw,O\)/);
+  assert.match(html, /if\(up\(\)\)\{e\.preventDefault\(\);e\.stopImmediatePropagation\(\);return\}for\(var i=0;i<E\.length;i\+\+\)removeEventListener\(E\[i\],sw,O\)/, 'only while it stands; let go after');
   assert.match(html, /setTimeout\(function\(\)\{var c=document\.getElementById\('demo-cover'\);if\(c\)c\.remove\(\);\},9000\)/, 'the inline script takes the cover away at the latest even if the bundle never runs');
   assert.doesNotMatch(html, /visibility:hidden\}<\/style>|data-demo-loading/, 'the page under the cover is not hidden (hud/insets.mjs skips hidden parts: the camera would frame late)');
   // the harnesses that load the page's shell without its scripts take the cover away with them
@@ -98,9 +106,14 @@ test('nit-2: build.mjs writes the cover into the game page only, right after <bo
   assert.match(app, /const start = \(\) => \{ startLoadCover\(\{ FS: fstate\.FS \}\);/);
   // the browser check runs in CI for the phone, the PC and sideways
   const ci = src('../../.github/workflows/ci.yml');
-  assert.match(ci, /node smoke-steady\.mjs --dir dist-pages [^\n]*--view 375x667,1440x900,667x375 --lang en,ja --pre-join/);
+  assert.match(ci, /node smoke-steady\.mjs --dir dist-pages [^\n]*--view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join/, 'and 390x844, where the overlays came after the cover (verify-pr408)');
   const st = src('../demo/smoke-steady.mjs');
   for (const k of ['S0 the first painted frame is the load cover', 'S0 from the cover\'s going, nothing moved', 'S4 all 6 banners show']) assert.ok(st.includes(k), k);
+  // (verify-pr408 D-2: S0 and S1 watch the map's hit-placed overlays too — a hidden one counts as not shown)
+  assert.match(st, /const HUD = \['#demo-trav-list', '#demo-rel-btn', '#demo-camps > \.demo-camp'\];/);
+  assert.match(st, /getComputedStyle\(e\)\.visibility !== 'hidden' \? box\(e\) : '-'/);
+  assert.match(st, /return hudState\(o\);\n  \};\n  const t00/, 'S0 (the load state) includes them');
+  assert.match(st, /S\.start\(true\);\n    const t0 = performance\.now\(\);/, 'S1 (at rest) includes them');
 });
 
 test('nit-3: sideways (after "Continue sideways anyway"): one row of six banners, the confirm line beside its button', () => {

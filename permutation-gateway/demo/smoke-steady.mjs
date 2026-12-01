@@ -21,7 +21,10 @@
 //       win-rule line never goes for a frame (goalhud.mjs puts it back before the paint)
 //   S0  the load (fix-loop43, loop-play43 nit-2): from the first painted frame, the page stands under its load cover
 //       (src/loadcover.mjs) until its first screen rests; from the frame the cover goes, nothing moves for LOAD_MS —
-//       the sheet, the rail, the goal card, the dock, the minimap and the map's camera (its drawn view) included
+//       the sheet, the rail, the goal card, the dock, the minimap, the map's camera (its drawn view), the Travelers and
+//       Relations buttons and the camp markers included (verify-pr408: placed by a hit test, they came after the cover
+//       went while it took the hit: any of them shown or moved after the first uncovered frame fails). S1 watches
+//       the buttons and the markers at rest too
 //   S4  (a phone held sideways, e.g. 667x375 — fix-loop43, loop-play43 nit-3) after "Continue sideways anyway": every
 //       nation's banner shows at least SIDE_MIN px above the confirm line, the win rule shows whole, and the start
 //       button is on screen — with the sheet at its head (no scroll needed); the rest of the checks run sideways after it
@@ -58,12 +61,18 @@ const route = async r => {
 const SAMPLER = () => {
   const SEL = ['#panel', '#panel .nations-head', '#panel .dg-pickline', '#panel [data-act="pick-faction"]', '#panel .nation-confirm', '#panel .nation-confirm > *', '#panel .nc-btn', '#demo-goal'];
   const box = e => { if (!e.getClientRects().length) return '-'; const r = e.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}`; };
+  // (verify-pr408 D-1/D-2: the map's own overlays placed by a hit test — the Travelers and Relations buttons, the camp
+  //  markers. They stand `visibility: hidden` until placed, so a hidden one counts as not shown; watched in S0 and S1.
+  //  Not in S2: a nation's press glides the camera, and the markers go with the map)
+  const HUD = ['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp'];
+  const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' ? box(e) : '-';
+  const hudState = o => { for (const s of HUD) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.dataset.camp ?? e.id}@${shown(e)}`).join(' ') : 'none'; } return o; };
   const state = () => {
     const o = {};
     for (const s of SEL) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.className?.baseVal ?? e.className ?? e.tagName}@${box(e)}`).join(' ') : 'none'; }
-    return o;
+    return S.hud ? hudState(o) : o;
   };
-  const S = globalThis.__steady = { on: false, frames: 0, t0: 0, log: [], bells: [], load: [], loadOn: true };
+  const S = globalThis.__steady = { on: false, hud: false, frames: 0, t0: 0, log: [], bells: [], load: [], loadOn: true };
   const mc = new MessageChannel();
   let last = null, lastLoad = null;
   // (S0: from the first frame, a wider state — the map HUD and the camera too — and whether the load cover stands)
@@ -72,7 +81,7 @@ const SAMPLER = () => {
     const o = {};
     for (const s of LOAD_SEL) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.className?.baseVal ?? e.className ?? e.tagName}@${box(e)}`).join(' ') : 'none'; }
     const v = globalThis.__wyllsMap?.cam?.drawn; o.cam = v ? `${Math.round(v.x)},${Math.round(v.y)},${v.zoom.toFixed(4)}` : 'none';
-    return o;
+    return hudState(o);
   };
   const t00 = performance.now();
   mc.port1.onmessage = () => {
@@ -92,7 +101,7 @@ const SAMPLER = () => {
     requestAnimationFrame(() => mc.port2.postMessage(0));
   };
   requestAnimationFrame(() => mc.port2.postMessage(0));
-  S.start = () => { S.on = true; S.frames = 0; S.t0 = performance.now(); S.log = []; S.bells = []; last = null; };
+  S.start = (hud = false) => { S.hud = hud; S.on = true; S.frames = 0; S.t0 = performance.now(); S.log = []; S.bells = []; last = null; };
   S.stop = () => { S.on = false; return { frames: S.frames, ms: Math.round(performance.now() - S.t0), log: S.log, bells: S.bells }; };
 };
 // what changed between two states, in a line
@@ -135,11 +144,14 @@ async function run(view, lang, browser) {
   const lifted = await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: COVER_MS }).then(() => true, () => false);
   await page.waitForTimeout(LOAD_MS);
   const load = await page.evaluate(() => { const S = globalThis.__steady; S.loadOn = false; return S.load; });
+  // (what the first uncovered frame shows of the map's overlays: placed under the cover, they are there at once)
+  const hudAt = load.find(x => !x.cover)?.st ?? {};
   check(lifted, `S0 the load cover went (within ${COVER_MS} ms)`);
   check(load.length > 0 && load[0].cover, `S0 the first painted frame is the load cover (${load[0]?.cover ? 'cover' : 'the page itself'} at ${load[0]?.t ?? '?'} ms)`);
   const up = load.findIndex(x => !x.cover), after = up < 0 ? [] : load.slice(up);
   check(up >= 0 && !after.some(x => x.cover), `S0 the cover went once (${load.filter(x => x.cover).length} cover state(s), ${after.length} after)`);
-  check(after.length === 1, `S0 from the cover's going, nothing moved for ${LOAD_MS} ms (the sheet, rail, goal card, dock, minimap, camera)${after.length > 1 ? `: ${after.length - 1} change(s); first at ${after[1].t} ms: ${diff(after[0].st, after[1].st)}` : ''}`);
+  say(`     [${view} ${lang}] S0 overlays in the first uncovered frame: ${['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp'].map(k => `${k} ${String(hudAt[k] ?? '?').slice(0, 80)}`).join(', ')}`);
+  check(after.length === 1, `S0 from the cover's going, nothing moved for ${LOAD_MS} ms (the sheet, rail, goal card, dock, minimap, camera, Travelers/Relations buttons, camp markers)${after.length > 1 ? `: ${after.length - 1} change(s); first at ${after[1].t} ms: ${diff(after[0].st, after[1].st)}` : ''}`);
   // ---- S4: sideways — the page asks for the phone upright first; the player goes on sideways
   if (sideways) {
     const go = page.locator('[data-du="go"]');
@@ -169,7 +181,7 @@ async function run(view, lang, browser) {
 
   // ---- S1: at rest, across a turn's tick
   const rest = await page.evaluate(async ([min, cap]) => {
-    const S = globalThis.__steady; S.start();
+    const S = globalThis.__steady; S.start(true);
     const t0 = performance.now();
     for (;;) {
       await new Promise(r => setTimeout(r, 100));
