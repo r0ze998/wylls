@@ -82,7 +82,12 @@ test('the CI wiring: every job of every workflow that installs a Playwright brow
       jobs.push(`${f}:${m[1]}`);
       // the belt in the job's env, or in the env of every step that runs a browser script
       const BELT = /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/scripts\/browser\/mute-belt\.mjs\n[\s\S]*?WYLLS_MUTE_BELT_LOG: \S+|WYLLS_MUTE_BELT_LOG: \S+\n\s*NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/scripts\/browser\/mute-belt\.mjs\n/;
-      const jobEnv = /^ {4}env:\n((?: {6}.*\n)+)/m.exec(text)?.[1] ?? '';
+      const jobEnv0 = /^ {4}env:\n((?: {6}.*\n)+)/m.exec(text)?.[1] ?? '';
+      // (or set for every later step through $GITHUB_ENV — after the checkout: a job-level NODE_OPTIONS reaches the checkout
+      //  action before the file exists — together with the job's log)
+      const viaEnv = text.indexOf('echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/browser/mute-belt.mjs" >> "$GITHUB_ENV"');
+      assert.doesNotMatch(jobEnv0, /NODE_OPTIONS/, `${f} job ${m[1]}: no job-level NODE_OPTIONS (it reaches actions/checkout before the file exists)`);
+      const jobEnv = viaEnv > text.indexOf('actions/checkout') && text.indexOf('actions/checkout') > 0 && /WYLLS_MUTE_BELT_LOG: \S+/.test(jobEnv0) ? 'NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs\nWYLLS_MUTE_BELT_LOG: x\n' : '';
       const steps = text.split(/\n(?= {6}- )/);
       const rep = text.lastIndexOf('mute-belt-report.mjs');
       assert.ok(rep > 0, `${f} job ${m[1]}: a report step`);
@@ -92,6 +97,7 @@ test('the CI wiring: every job of every workflow that installs a Playwright brow
       assert.ok(browsers.length, `${f} job ${m[1]}: it runs browser scripts`);
       for (const s of browsers) {
         const last = text.lastIndexOf(`node ${s}`);
+        if (jobEnv) assert.ok(text.indexOf(`node ${s}`) > viaEnv, `${f} job ${m[1]}: ${s} runs after the belt is loaded`);
         assert.ok(last < rep, `${f} job ${m[1]}: ${s} runs before the report`);
         for (const st of steps.filter(x => report.scriptsRun(x).includes(s))) assert.match(BELT.test(jobEnv) ? jobEnv : st, BELT, `${f} job ${m[1]}: the step running ${s} loads the belt (NODE_OPTIONS + WYLLS_MUTE_BELT_LOG)`);
       }

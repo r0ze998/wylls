@@ -1121,18 +1121,20 @@ jobs:
     # Playwright play-through signs with the page's test Dev Wallet in the browser, so it runs only in key-tests.
     name: Walletless demo bundle (build + key-free checks + pre-join browser check)
     runs-on: ubuntu-24.04
-    # test-gaps-29: every Node process of this job loads the runtime mute belt (scripts/browser/mute-belt.mjs): each browser
-    # any step starts has its command line read over CDP right after it starts — no --mute-audio fails that launch — and
-    # the job's last step (mute-belt-report.mjs) fails unless every browser script the job runs logged a muted launch.
-    # (#415's smoke-muted.mjs checks one launch, smoke-bgm.mjs's options; the other scripts had the static scan only.)
     env:
-      NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
       WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 20
+      # test-gaps-29: every later Node process of this job loads the runtime mute belt (scripts/browser/mute-belt.mjs): each
+      # browser any step starts has its command line read over CDP right after it starts — no --mute-audio fails that launch
+      # — and the job's last step (mute-belt-report.mjs) fails unless every browser script the job runs logged a muted launch.
+      # (#415's smoke-muted.mjs checks one launch, smoke-bgm.mjs's options; the other scripts had the static scan only.)
+      # Set here, after the checkout: a job-level NODE_OPTIONS reached the checkout action before the file existed.
+      - name: Load the runtime mute belt into every later Node process
+        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/browser/mute-belt.mjs" >> "$GITHUB_ENV"
       - name: Build the static bundle and check it
         working-directory: permutation-gateway/demo
         run: |
