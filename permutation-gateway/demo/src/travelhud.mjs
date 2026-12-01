@@ -18,6 +18,7 @@ import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { LINES } from '../../screens/travelers.mjs';
 import { redrawLoop } from './redraw.mjs';
+import { inCover } from './loadcover.mjs';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -97,7 +98,9 @@ export function panelModel(rec, id, talk = {}, l = 'en') {
  * fled to the next one every 200 ms; clicks missed it and fell to the map). Pure.
  */
 export function mapUnder(stack, isMap, ...own) {
-  const mine = e => own.some(o => !!o && (e === o || !!o.contains?.(e)));
+  // (the load cover too — loadcover.mjs inCover: it stands over the page for the first second, and a button placed only
+  //  once it went popped in after it; verify-pr408 D-1)
+  const mine = e => inCover(e) || own.some(o => !!o && (e === o || !!o.contains?.(e)));
   return isMap((stack ?? []).find(e => !mine(e)));
 }
 

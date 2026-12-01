@@ -59,7 +59,9 @@ async function game(nation) {
 const viewOf = (g, P) => ({ ...g, player: P, leader: (P + 2) % 6, result: g.result ? { ...g.result, state: g.result.nations.includes(P) ? 'won' : 'lost' } : null });
 
 // ------------------------------------------------------------------ the page
-const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // (fix-loop43: the load cover goes with the scripts — the page bundle takes it away, src/loadcover.mjs)
+  .replace(/<style id="demo-cover-css">[\s\S]*?<\/style>/, '').replace(/<div id="demo-cover"[\s\S]*?<\/p><\/div>/, '');
 check(shell.includes('id="feed"') && !/<script/i.test(shell), 'the built game page, with no script left in the copy');
 const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`).replace('</body>', `<script type="module" src="${BOOT}"></script></body>`);
 // (the section stub: get() answers what this script put in __tg20sec before any script; set() is recorded for it to read)

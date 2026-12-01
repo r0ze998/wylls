@@ -69,7 +69,7 @@ test('smoke-steady.mjs records from load and runs S0 before S1, on the CI views;
   assert.ok(settle > 0 && s0 > settle && s1 > s0, 'S0 is judged right after the settle wait and before S1');
   assert.match(src, /check\(boot\.frames > 0 && b0\.length === 0, `S0 /);
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  assert.match(ci, /node smoke-steady\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 375x667,1440x900 --lang en,ja --pre-join/);
+  assert.match(ci, /node smoke-steady\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join/, '(fix-loop43 + verify-pr408 added 390x844 and 667x375 sideways; the settle window ends at S4\'s press there)');
 });
 
 // ---------- #404 fix-smoke-flake: smoke.mjs's Relations judge (demo/smoke-rel-judge.mjs) on the merge-live-381 jitter ----------
