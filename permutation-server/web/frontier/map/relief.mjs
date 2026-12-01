@@ -98,6 +98,28 @@ function glow(g, x, y, r0, r1, stops) {
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
 
 /**
+ * What draws a piece more finely, set from outside (workstream 07, living/detail/relief.mjs): `peak(g, o)` inside a
+ * peak's own silhouette once its wash and grain are laid, `mountain(g, o)` when a massif is whole, `fir(g, o)` after
+ * each tier of a fir, `leaf(g, o)` after a crown. Each is given the piece's own measures, and a number of its own to
+ * draw from (never the piece's stream: a finer picture does not move the coarser one). `grain` on it — `false`, or
+ * `grain(u)` that says `false` for a peak of that size: a peak's own thin lines down its faces are left out (its
+ * numbers are drawn all the same). Nothing is set by default:
+ * the pieces as they were. Setting it empties the kept bitmaps, which were made without it.
+ */
+let detail = null;
+export function setReliefDetail(d) { detail = d && typeof d === 'object' ? d : null; sprites.clear(); }
+/**
+ * Pieces of other kinds than this file's own three, set from outside (workstream 07, living/detail/flora.mjs: more
+ * kinds of tree, a thicket, a crag, reeds): `{name: {paint(g, x, y, u, {variant}), box: {left, right, top, bottom},
+ * variants}}` — a painter as `paintTree` is one (the piece's foot at (x, y), `u` the hex radius of its own scale),
+ * the box its picture needs about its foot in units of `u` (as `RELIEF.tree`), and how many variants it has.
+ * `reliefSprite` keeps their bitmaps as it keeps its own. Nothing is set by default: the three kinds as they were.
+ * A name of this file's own ('mountain', 'fir', 'leaf') is never taken from here.
+ */
+let kinds = null;
+export function setReliefKinds(k) { kinds = k && typeof k === 'object' ? k : null; sprites.clear(); }
+
+/**
  * A wash: what `draw(c)` paints (in the caller's own units, over `box` = [x0, y0, x1, y1]) is painted `coarse` times
  * coarser than the context's pixels and stretched back, so no edge inside it is hard: one face turns into the next
  * as in a soft render. The caller clips it to the form's own silhouette, which stays crisp. Without a spare canvas
@@ -155,6 +177,8 @@ function peak(g, x, y, u, P, R) {
   const lit = [...L, ...baseL.slice(1), ...ridge.slice(1, -1).reverse()];
   const whole = [...L, ...baseL.slice(1), ...baseR.slice(1), ...Rr.slice(1, -1).reverse()];
   const box = [cx - w * 1.2, top - 0.02 * u, cx + w * 1.2, y + sag + 0.02 * u];
+  /** The snow's two fields as they were laid (for what draws the peak more finely). */
+  let snow = null;
   g.save();
   path(g, whole); g.closePath(); g.clip?.();
   // ---- the form, as one wash: the shaded face under everything, the lit face over it, and what turns them
@@ -185,8 +209,10 @@ function peak(g, x, y, u, P, R) {
       };
       const l0 = along(L, s * 0.94), r0 = along(Rr, s * 0.86), m0 = along(ridge, s * 1.1);
       const upL = L.filter((p, i) => i / (L.length - 1) < s * 0.94), upR = Rr.filter((p, i) => i / (Rr.length - 1) < s * 0.86), upM = ridge.filter((p, i) => i / (ridge.length - 1) < s * 1.1);
-      poly(c, [...upM, m0, ...tongues(m0, r0, 5, 0.075), r0, ...upR.slice(1).reverse()], grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.shade], [1, SNOW.deep]]));
-      poly(c, [...upL, l0, ...tongues(l0, m0, 6, 0.085), m0, ...upM.slice(1).reverse()], grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.lit], [0.7, SNOW.mid], [1, SNOW.mid]]));
+      const shaded = [...upM, m0, ...tongues(m0, r0, 5, 0.075), r0, ...upR.slice(1).reverse()], lit = [...upL, l0, ...tongues(l0, m0, 6, 0.085), m0, ...upM.slice(1).reverse()];
+      poly(c, shaded, grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.shade], [1, SNOW.deep]]));
+      poly(c, lit, grade(c, 0, top, 0, m0[1] + 0.08 * h, [[0, SNOW.lit], [0.7, SNOW.mid], [1, SNOW.mid]]));
+      snow = { lit, shaded, line: m0[1] };
     }
   });
   // ---- the grain, fine and faint: the rock's own lines run down its faces, as the render's do
@@ -197,8 +223,13 @@ function peak(g, x, y, u, P, R) {
     const t0 = 0.1 + R() * 0.8, len = (0.06 + R() * 0.12) * h, px = lerp(a[0], b[0], t0), py = lerp(a[1], b[1], t0);
     const lean = (px - sx) / Math.max(1e-6, h) * 0.5;
     g.strokeStyle = R() < 0.55 ? rgba(ROCK.deep, 0.12 + R() * 0.14) : rgba(ROCK.top, 0.12 + R() * 0.14); g.lineWidth = lw * (0.9 + R() * 1.6);
-    g.beginPath(); g.moveTo(px, py); g.lineTo(px + lean * len, py + len); g.stroke();
+    // (`grain` on what draws the peak more finely — `false`, or a function of the peak's size that says `false`: that
+    // one lays the rock's planes itself, and these lines across them read as scratches. The numbers are drawn either
+    // way: the peak's form does not move)
+    if ((typeof detail?.grain === 'function' ? detail.grain(u) : detail?.grain) !== false) { g.beginPath(); g.moveTo(px, py); g.lineTo(px + lean * len, py + len); g.stroke(); }
   }
+  // (drawn more finely, inside its own silhouette: the living map's detail)
+  detail?.peak?.(g, { u, cx, w, h, sx, top, y, sag, L, Rr, ridge, rb, snow, n: Math.round(P.x * 1000) * 31 + Math.round(P.h * 1000) });
   g.restore();
   return { cx, w, sag, whole };
 }
@@ -265,6 +296,7 @@ export function paintMountain(g, x, y, u, { variant = 0 } = {}) {
   for (const [dx, dy, w, h] of hills.slice(0, 4 + (v === 2 ? 1 : 0))) mound(g, x + (dx + (R() - 0.5) * 0.08) * u, y + dy * u, w * u, h * u);
   for (let i = 0; i < 4; i++) boulder(g, x + (-0.7 + R() * 1.4) * u, y + (0.3 + R() * 0.14) * u, (0.035 + R() * 0.035) * u);
   if (v !== 1) paintTree(g, x + (v ? -0.42 : 0.5) * u, y + 0.42 * u, u * 0.5, { kind: 'fir', variant: v });
+  detail?.mountain?.(g, { x, y, u, v });
   g.restore();
 }
 
@@ -300,6 +332,7 @@ export function paintTree(g, x, y, u, { kind = 'fir', variant = 0 } = {}) {
       skirt(); g.fillStyle = grade(g, 0, ty, 0, yb + 0.05 * u, [[0, 'rgba(8,22,12,.34)'], [0.34, 'rgba(8,22,12,0)'], [0.8, 'rgba(8,22,12,0)'], [1, 'rgba(8,22,12,.3)']]); g.fill();
       // the light along its upper left
       g.strokeStyle = rgba(c.lit, 0.5); g.lineWidth = Math.max(0.5, 0.016 * u); g.beginPath(); g.moveTo(x - ww * 0.14, lerp(ty, yb, 0.2)); g.quadraticCurveTo(x - ww * 0.5, lerp(ty, yb, 0.66), x - ww * 0.8, yb - 0.01 * u); g.stroke();
+      detail?.fir?.(g, { u, x, ty, yb, ww, c, i, tiers, v });
     }
   } else {
     const c = LEAF[v], r = (0.2 + (v === 0 ? 0.02 : 0)) * u, cy = y - (0.29 + v * 0.03) * u;
@@ -316,6 +349,7 @@ export function paintTree(g, x, y, u, { kind = 'fir', variant = 0 } = {}) {
       g.fillStyle = gr?.addColorStop ? gr : c.mid;
       g.beginPath(); g.arc(lx, ly, lr, 0, Math.PI * 2); g.fill();
     }
+    detail?.leaf?.(g, { u, x, y, cy, r, lobes, c, v });
   }
   g.restore();
 }
@@ -381,16 +415,21 @@ const PAINT = { mountain: paintMountain, fir: (g, x, y, u, o) => paintTree(g, x,
  * A piece of relief as a bitmap for `px` device px of `u` on screen: `{cv, ox, oy, w, h}` in units of `u` (draw it at
  * `(x − ox·u, y − oy·u, w·u, h·u)` for the middle of its footprint, a tree's foot, at (x, y)), or null where no spare
  * canvas can be made (the caller paints it straight). `kind` 'mountain' | 'fir' | 'leaf'; `variant` 0..2.
+ * (A kind set from outside — `setReliefKinds` — has its own box and its own number of variants; a kind nobody
+ * knows has no picture: null.)
  * Never made smaller than it is shown.
  */
 export function reliefSprite(kind, px, variant = 0) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1], v = ((variant % 3) + 3) % 3;
+  const X = PAINT[kind] ? null : kinds?.[kind] ?? null;
+  if (!PAINT[kind] && !(typeof X?.paint === 'function' && X.box)) return null;
+  const n = X ? Math.max(1, X.variants | 0) : 3;
+  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1], v = ((variant % n) + n) % n;
   const key = `${kind}|${r}|${v}`;
   if (sprites.has(key)) return sprites.get(key);
-  const B = RELIEF[kind === 'fir' || kind === 'leaf' ? 'tree' : kind], w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
+  const B = X ? X.box : RELIEF[kind === 'fir' || kind === 'leaf' ? 'tree' : kind], w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
   const cv = spare(w, h), g = cv?.getContext?.('2d');
   if (!g) { sprites.set(key, null); return null; }
-  PAINT[kind](g, B.left * r, B.top * r, r, { variant: v });
+  (X ? X.paint : PAINT[kind])(g, B.left * r, B.top * r, r, { variant: v });
   const out = { cv, ox: B.left, oy: B.top, w: B.left + B.right, h: B.top + B.bottom };
   sprites.set(key, out);
   return out;

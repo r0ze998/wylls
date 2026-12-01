@@ -120,11 +120,19 @@ function plume(ctx, st, x0, y0, seed, P) {
   }
 }
 
+/**
+ * Which villages smoke. By default every village in view (decoration, as it always was). The living map (workstream
+ * 07, living/index.mjs) gives a rule, `tile → boolean`, so that smoke is said only by a record; null is the default.
+ */
+let smokeRule = null;
+export const setSmokeRule = fn => { smokeRule = typeof fn === 'function' ? fn : null; };
+
 /** A thin plume over every village in view; over the viewer's own, larger village (`tile.hero`) one from each of its chimneys. */
 export function paintSmoke(ctx, st) {
   let n = 0;
   for (const tile of st.tiles) {
     if (tile.site === undefined || tile.state !== 1 || !(tile.owner < 6) || !visible(tile) || !inView(st, tile.x, tile.y, R * 2)) continue;
+    if (smokeRule && !smokeRule(tile)) continue;
     n++;
     const seed = (tile.q * 73 + tile.r * 151) | 0;
     // from the chimneys the village is drawn with (map/village.mjs): the viewer's own, larger village from each of them, any other from its hall's

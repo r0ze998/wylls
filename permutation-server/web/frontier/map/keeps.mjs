@@ -301,13 +301,15 @@ function edgePath(geo, keep = null) {
 
 // ------------------------------------------------------------------ painters
 /** A keep's fortress with its foot at (x, y): `u` its unit in world px. Drawn from a kept bitmap when one can be made. */
-export function paintKeepFortress(g, x, y, u, { faction = null, mine = false, zoom = 1, dpr = 1, alpha = 1 } = {}) {
+// (`look`: a number of the keep's own, handed on to the fortress's painter — map/village.mjs paintFortress: only what
+// is set over the villages' kit does anything with it. 0 by default: the one fortress)
+export function paintKeepFortress(g, x, y, u, { faction = null, mine = false, zoom = 1, dpr = 1, alpha = 1, look = 0 } = {}) {
   if (!g?.save || !(alpha > 0)) return;
-  const sp = fortressSprite(u * zoom * dpr, { faction, mine });
+  const sp = fortressSprite(u * zoom * dpr, { faction, mine, look });
   g.save();
   g.globalAlpha = (g.globalAlpha ?? 1) * alpha;
   if (sp?.cv && g.drawImage) { g.imageSmoothingEnabled = true; g.drawImage(sp.cv, x - sp.ox * u, y - sp.oy * u, sp.w * u, sp.h * u); }
-  else paintFortress(g, x, y, u, { faction, mine });
+  else paintFortress(g, x, y, u, { faction, mine, look });
   g.restore();
 }
 /**
@@ -481,6 +483,9 @@ export class KeepBoard {
     // the near-view hit test's buckets of keep anchors (map/keepindex.mjs): rebuilt whenever the book's rows Map is
     // another one (each reading, a reset, a sample, another world), so a removed or moved keep is never answered
     this.hits = null;            // (made on the first hit test: keepIndex)
+    // (what may say a keep's own number for its fortress's picture — `fortLook(row)`, set from outside: workstream 07,
+    // living/. Unset by default: every fortress the one picture)
+    this.fortLook = null;
     this.goalFlags = new Set();  // keys "p,q" of the world goals' flag keeps (hud/worldgoals.mjs): a gold pennant beside the keep
   }
   /** The world goals' flag keeps (`[{p, q}]`, hud/worldgoals.mjs mapFlags): marked with a gold pennant. → whether they changed. */
@@ -491,6 +496,8 @@ export class KeepBoard {
     this.invalidate();
     return true;
   }
+  /** The number of `row`'s keep for its fortress's picture (`fortLook`), 0 when nothing says one. */
+  lookOf(row) { const n = typeof this.fortLook === 'function' ? this.fortLook(row) : 0; return Number.isInteger(n) && n > 0 ? n : 0; }
   /**
    * Sample records in the records' own shapes (`{recs: Map, events, viewer, bell, reach?}`; the demo switch alone,
    * fx/keep-demo.mjs), or null to take the sample away. A sample is read at once, as a reading of the records at
@@ -679,12 +686,12 @@ export class KeepBoard {
       standing(g, F.up?.(P.x, P.y) ?? null, P.x, P.y, () => {
         const su = P.u * KEEP_LOOK.standard, sx = P.x + FORTRESS.pole.x * P.u, sy = P.y - FORTRESS.pole.up * P.u;
         if (!cap) {
-          paintKeepFortress(g, P.x, P.y, P.u, { faction: holder, mine, zoom: z, dpr, alpha: dim });
+          paintKeepFortress(g, P.x, P.y, P.u, { faction: holder, mine, zoom: z, dpr, alpha: dim, look: this.lookOf(row) });
           if (nation(holder)) paintStandard(g, sx, sy, { u: su, zoom: z, faction: holder, now: fx, still, alpha: dim });
           return;
         }
         const { c, at } = cap, shown = at.raise === null ? c.from : c.to;
-        paintKeepFortress(g, P.x, P.y, P.u, { faction: shown, mine: shown !== null && shown === me, zoom: z, dpr });
+        paintKeepFortress(g, P.x, P.y, P.u, { faction: shown, mine: shown !== null && shown === me, zoom: z, dpr, look: this.lookOf(row) });
         // the old standard is struck: it tips over the wall and is gone
         if (at.strike !== null && nation(c.from)) {
           const k = inCubic(at.strike);
@@ -719,7 +726,7 @@ export class KeepBoard {
       const holder = this.book.shown(row.key);
       paintReachRing(g, (P.cx + P.x) / 2, (P.cy + P.y) / 2, { zoom: z, now: fx, still, hot: !!it.hot });
       standing(g, F.up?.(P.x, P.y) ?? null, P.x, P.y, () => {
-        paintKeepFortress(g, P.x, P.y, P.u, { faction: holder, mine: holder !== null && holder === me, zoom: z, dpr });
+        paintKeepFortress(g, P.x, P.y, P.u, { faction: holder, mine: holder !== null && holder === me, zoom: z, dpr, look: this.lookOf(row) });
         if (nation(holder)) paintStandard(g, P.x + FORTRESS.pole.x * P.u, P.y - FORTRESS.pole.up * P.u, { u: P.u * KEEP_LOOK.standard, zoom: z, faction: holder, now: fx, still });
       });
     }
@@ -833,7 +840,7 @@ export class KeepBoard {
       // (while a reach is lit the gold ring on the chart is the keeps in reach alone: the viewer's own keeps are told by their colour)
       if (lod === 'world') paintKeepMark(g, P.x, P.y, { zoom: z, faction: holder, mine: mine && !this.lit, alpha: dim });
       else standing(g, F.up?.(P.x, P.y) ?? null, P.x, P.y, () => {
-        paintKeepFortress(g, P.x, P.y, P.u, { faction: holder, mine, zoom: z, dpr, alpha: dim });
+        paintKeepFortress(g, P.x, P.y, P.u, { faction: holder, mine, zoom: z, dpr, alpha: dim, look: this.lookOf(row) });
         if (nation(holder)) paintStandard(g, P.x + FORTRESS.pole.x * P.u, P.y - FORTRESS.pole.up * P.u, { u: P.u * KEEP_LOOK.standard, zoom: z, faction: holder, now: fx, still, alpha: dim });
       });
       // a world goal's flag keep from afar: the gold pennant beside its mark

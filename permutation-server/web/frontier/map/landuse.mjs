@@ -68,15 +68,27 @@ function rng(seed) {
 const hexClip = (g, x, y, inset) => { g.beginPath(); hexPoints(x, y, inset).forEach(([px, py], j) => (j ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath(); g.clip(); };
 const CROPS = Object.freeze([['#e3c45e', 'rgba(146,112,30,.55)'], ['#9cc04e', 'rgba(70,108,30,.55)'], ['#b07f48', 'rgba(104,70,34,.55)'], ['#d6c57e', 'rgba(140,118,60,.5)'], ['#c9ad46', 'rgba(132,104,30,.55)'], ['#7fae4a', 'rgba(56,92,26,.55)']]);
 
+/**
+ * The plan of a tile's fields (centre x, y): `at(i, j)` the screen point of a place on the fields' own turned ground,
+ * the `parcels` in the order they are painted (`{crop, x0, y0, x1, y1}`: which of CROPS, its corners on that ground),
+ * a parcel's width `W` and depth `D`, and how many there are across (`cols`) and either side of the middle (`rows`).
+ * The same plan for the same seed: what paints the fields and what draws them more finely read one plan.
+ */
+export function fieldPlan(x, y, seed) {
+  const R = rng(seed), turn = (R() - 0.5) * 1.2, c = Math.cos(turn), s = Math.sin(turn);
+  const at = (i, j) => [x + (i * c - j * s), y + (i * s + j * c) * FLATTEN];
+  const W = RADIUS * 0.34, D = RADIUS * 0.55, cols = 6, rows = 2, parcels = [];
+  for (let a = -cols / 2; a < cols / 2; a++) for (let b = -rows; b < rows; b++) parcels.push({ crop: Math.floor(R() * CROPS.length), x0: a * W, y0: b * D, x1: a * W + W, y1: b * D + D });
+  return { at, parcels, W, D, cols, rows };
+}
+
 /** Fields: a patchwork of strips with furrows and hedges, lying on the ground of a tile (centre x, y). */
 export function paintFields(g, x, y, seed) {
-  const R = rng(seed), turn = (R() - 0.5) * 1.2, c = Math.cos(turn), s = Math.sin(turn);
-  g.save(); hexClip(g, x, y, RADIUS * 0.16);
   // the parcels: a grid of three to four strips across, each split once along its length
-  const at = (i, j) => [x + (i * c - j * s), y + (i * s + j * c) * FLATTEN];
-  const W = RADIUS * 0.34, cols = 6, rows = 2;
-  for (let a = -cols / 2; a < cols / 2; a++) for (let b = -rows; b < rows; b++) {
-    const crop = CROPS[Math.floor(R() * CROPS.length)], x0 = a * W, y0 = b * RADIUS * 0.55, x1 = x0 + W, y1 = y0 + RADIUS * 0.55;
+  const { at, parcels, W, cols, rows } = fieldPlan(x, y, seed);
+  g.save(); hexClip(g, x, y, RADIUS * 0.16);
+  for (const { crop: ci, x0, y0, x1, y1 } of parcels) {
+    const crop = CROPS[ci];
     g.beginPath(); [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)].forEach(([px, py], j) => (j ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath();
     g.fillStyle = crop[0]; g.globalAlpha = 0.94; g.fill();
     g.globalAlpha = 1; g.strokeStyle = 'rgba(70,56,24,.35)'; g.lineWidth = 0.7; g.stroke();

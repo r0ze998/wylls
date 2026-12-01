@@ -134,7 +134,30 @@ export const CHARACTER_UNIT = RADIUS * TOKEN_UNIT * CHARACTER_SCALE;
  * proportion to it (at the full size it stood as tall as that whole village: a giant). `villageShare(own)` is that
  * proportion; where a character stands by no village (the wait, a battle) it is 1.
  */
-export const villageShare = own => (own ? 1 : VILLAGE_SCALE / HERO.scale);
+export const villageShare = own => (own ? 1 : VILLAGE_SCALE / HERO.scale) * boardShare;
+/**
+ * How large the characters stand on the board, as a share of the one size above: 1 (the owner's decision of
+ * 2026-10-10). The living map sets another while it is on (workstream 07, living/detail/figure.mjs: the owner's word
+ * of 2026-11-19, the player's figure "placed so that it does not feel out of place"; the figure was four to five
+ * houses tall). Everything that is measured from a character's body — where it may stand, what it covers, the sheet
+ * it is drawn from — follows, because all of it asks `villageShare`.
+ */
+let boardShare = 1;
+export function setCharacterShare(k) { boardShare = Number.isFinite(k) && k > 0 ? k : 1; }
+export const characterShare = () => boardShare;
+/**
+ * What lies on the ground under a standing character, in place of its soft shadow and its ring: `fn(ctx, x, y, u,
+ * {own, alpha})`, which says `true` when it has drawn it. Null (the default): the shadow and the ring as they are.
+ */
+let groundUnder = null;
+export function setCharacterGround(fn) { groundUnder = typeof fn === 'function' ? fn : null; }
+/**
+ * What is laid under a standing character's frame before the frame is drawn (people/leader-motion.mjs
+ * paintLeaderMotion `edge`): `fn(ctx, image, sx, cell, x, y, width, devicePx)`. Null (the default): the frame as it
+ * is. (Workstream 07, living/detail/figure.mjs figureEdge: a dark edge about the figure, as the soldiers' have.)
+ */
+let edgeUnder = null;
+export function setCharacterEdge(fn) { edgeUnder = typeof fn === 'function' ? fn : null; }
 /** The unit a character is drawn in (world px) beside a village drawn at `share` of the hero's scale. */
 export const characterUnit = (share = 1) => CHARACTER_UNIT * share;
 /**
@@ -325,9 +348,33 @@ export function hexAt(x, y) { const [q, r] = String(inverseHex(x, y)).split(',')
  * last spot is on the village's own tile, where it may always stand: with water, a wood or a mountain on every side
  * the character stands at the foot of its own gate road. Returns `{x, y, hex: {q, r}, home}` (`home`: on its own tile).
  */
-export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null } = {}) {
-  const spots = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
-  const at = ([dx, dy]) => { const x = centre.x + dx * RADIUS, y = centre.y + dy * RADIUS, hex = hexAt(x, y); return { x, y, hex, home: hex.q === here.q && hex.r === here.r }; };
+/**
+ * What stands at the character's own first place beside the viewer's village, if anything: `(centre) => {x, half}`
+ * in world px (where its middle stands across the board and half its width), or null; unset — as it always was — unless something
+ * sets it. (Workstream 07, living/: the living map stands the workshop's forge beside the standard's pole, which is
+ * the character's first place; its third critique round's close picture showed the character on the forge, the fire
+ * behind the figure's back. While the forge stands there the character's first place is the same one a body's width
+ * beyond the forge — the village, its standard, its forge, its player —, and it does not stand over the forge.)
+ */
+let beside = null;
+export const setCharacterBeside = fn => { beside = typeof fn === 'function' ? fn : null; };
+/**
+ * (`beyond` `{x, half}`: something that stands at the first place — `setCharacterBeside`: the first place is then a body clear of its far side, level with where it was.
+ * `beyond.order`: the places in another order of preference, by their number in `characterSpots` — the last one, on
+ * the village's own tile, stays last whatever is asked.)
+ */
+export function characterSpot(centre, own, taken = [], tier = 1, { unit = TOKEN_UNIT, open = null, beyond = null } = {}) {
+  const usual = characterSpots(own, tier, unit), here = hexAt(centre.x, centre.y);
+  const placed = beyond && Number.isFinite(beyond.x) && beyond.half >= 0 ? [[(beyond.x + beyond.half - centre.x) / RADIUS + CHARACTER_OUT.gap + characterBody(villageShare(own)).half, usual[0][1]], ...usual.slice(1)] : usual;
+  const order = Array.isArray(beyond?.order) ? [...new Set(beyond.order.filter(i => Number.isInteger(i) && i >= 0 && i < placed.length - 1))] : null;
+  const ordered = order?.length ? [...order.map(i => placed[i]), ...placed.slice(0, -1).filter((_, i) => !order.includes(i)), placed[placed.length - 1]] : placed;
+  // (`beyond.places`: places of the asker's own, in hex radii from the tile's centre as the usual ones are, tried
+  // before any of those — and held to the same two rules: clear of the hosts, on ground a character can stand on)
+  const own_ = Array.isArray(beyond?.places) ? beyond.places.filter(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)).slice(0, 4) : [];
+  const spots = own_.length ? [...own_, ...ordered] : ordered;
+  // (`asked`: the places were asked for in another order: what speaks of where the figure stands reads its token, not the first place)
+  const asked = !!order?.length || own_.length > 0;
+  const at = ([dx, dy]) => { const x = centre.x + dx * RADIUS, y = centre.y + dy * RADIUS, hex = hexAt(x, y); return { x, y, hex, home: hex.q === here.q && hex.r === here.r, ...(asked ? { asked } : {}) }; };
   const clear = p => taken.every(t => !coversHost(p, t, unit * RADIUS, villageShare(own)));
   const ground = p => p.home || !open || !!open(p.hex.q, p.hex.r);
   const all = spots.map(at), last = all[all.length - 1];
@@ -548,7 +595,9 @@ export function characterTokens({ p, q, tokens = [], villages = new Set(), heroT
       if (!h) continue;
       const centre = project(h.q, h.r);
       share = villageShare(hero);
-      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open });
+      // (`beside`: what stands at the first place by the viewer's own village — setCharacterBeside; nothing unless it was set)
+      // (the asker is told the village's tier and the hosts' unit here: what the usual places are made from)
+      spot = characterSpot(centre, hero, tokens.filter(t => !t.character), c.tier, { unit, open, beyond: hero && beside ? beside(centre, { tier: c.tier, unit }) ?? null : null });
       taken = skipTiles.has(c.tile) || takenByScene({ key, own: c.own }, spot, onStage, { ownHosts, share });
     }
     const alpha = veil(id, taken, now, level === 'full');
@@ -570,7 +619,7 @@ export function characterTokens({ p, q, tokens = [], villages = new Set(), heroT
     stands.set(id, { x: spot.x, y: spot.y, p, q, tile: tileNow, share, dir: 1 });
     // (a character that has given way keeps its token, unseen: the map goes on asking, and it comes back when the scene has left)
     out.push({ x: spot.x, y: spot.y, p, q, tile: afield ? place.tile : c.tile, hex: spot.hex, faction: c.faction, kind: 'character', troops: null, n: 0, status: null, face: 1, alpha, own: false, hosts: [],
-      character: { key, own: c.own, id, at: `${c.p},${c.q},${c.tile}`, pending: afield ? false : c.pending, home: spot.home, share, walk: walkFrom(afield ? null : spot, afield ? null : open, share), taken, place, host: afield ? place.host : null } });
+      character: { key, own: c.own, id, at: `${c.p},${c.q},${c.tile}`, pending: afield ? false : c.pending, home: spot.home, share, walk: walkFrom(afield ? null : spot, afield ? null : open, share), taken, place, host: afield ? place.host : null, ...(spot.asked ? { asked: true } : {}) } });
   }
   return out;
 }
@@ -646,10 +695,12 @@ export function paintCharacter(ctx, tok, { s, t = 0, up = null, now = fxSecs(), 
 }
 /** A character standing at (x, y) in the unit `u`: its shadow and its ring on the ground, the figure upright on them. */
 function paintStanding(ctx, x, y, u, { key, own, pose, alpha = 1, up = null, breath = 0 }) {
-  paintContactShadow(ctx, x, y, u, alpha);
-  paintYoursRing(ctx, x, y, u, alpha, own);
+  if (!groundUnder || groundUnder(ctx, x, y, u, { own, alpha }) !== true) {
+    paintContactShadow(ctx, x, y, u, alpha);
+    paintYoursRing(ctx, x, y, u, alpha, own);
+  }
   let drawn = false;
-  standing(ctx, up?.(x, y) ?? null, x, y, () => { drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath }); });
+  standing(ctx, up?.(x, y) ?? null, x, y, () => { drawn = paintLeaderMotion(ctx, x, y, u, { leader: key, motion: pose.motion, share: pose.share, looping: pose.looping, face: 1, alpha, own: false, breath, edge: edgeUnder }); });
   return drawn;
 }
 

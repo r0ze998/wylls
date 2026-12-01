@@ -74,8 +74,13 @@ export const leaderBreath = t => (Number.isFinite(t) ? 0.5 - 0.5 * Math.cos((t /
  * Feet at x/y; height is the same token-height unit as paintToken. The sheet's set follows the size drawn on the
  * device (`px` overrides the context's own scale). `breath` (0 … 1, `leaderBreath`): the picture is drawn that much
  * of LEADER_BREATH taller and narrower about its feet; 0 is the frame as it is.
+ * `edge`: what the caller lays under the frame before the frame is drawn, if anything — `(ctx, image, sx, cell, x, y,
+ * width, devicePx)`: the sheet, the frame's place in it and the frame's size, where it is about to be drawn in
+ * `ctx`'s units and how wide, and how wide that is on the device. Nothing by default: the frame as it always was.
+ * (Workstream 07, living/detail/figure.mjs: the soldiers' miniatures have a dark edge and the characters' sheets none;
+ * the living map has the board's own painters of a character ask for one about the figure's silhouette.)
  */
-export function paintLeaderMotion(ctx, x, y, height, { leader = 'aster', motion = 'idle', share = 0, looping, face = 1, alpha = 1, own = false, px = null, breath = 0 } = {}) {
+export function paintLeaderMotion(ctx, x, y, height, { leader = 'aster', motion = 'idle', share = 0, looping, face = 1, alpha = 1, own = false, px = null, breath = 0, edge = null } = {}) {
   if (!(Number.isFinite(height) && height > 0)) return false;
   // a standing figure with a live cue plays the cue's one-shot (the victory pose) in place of its idle, once its sheet is here
   // (leader-motion-data.mjs cueLeaderMotion: whoever knows the moment sets the cue; here it is only drawn. Its sheet is
@@ -105,6 +110,8 @@ export function paintLeaderMotion(ctx, x, y, height, { leader = 'aster', motion 
   // (measured 2026-10-10, the map's own probe at rest on a 1440 screen: the figure costs 0.3 to 0.45 ms of a frame of
   // some 12.4 ms, its shadow nothing that can be measured; drawn from a copy of the frame reduced once the frame took
   // 12.7 to 12.8 ms, so the sheet is drawn directly)
+  // (an edge about the figure, where the caller asks for one: `edge`. Nothing by default: the frame as it is)
+  if (typeof edge === 'function') edge(ctx, picked.image, frame * S.cell, S.cell, -width * LEADER_SPRITE_ANCHOR[0], -width * LEADER_SPRITE_ANCHOR[1], width, devicePx);
   ctx.drawImage(picked.image, frame * S.cell, 0, S.cell, S.cell,
     -width * LEADER_SPRITE_ANCHOR[0], -width * LEADER_SPRITE_ANCHOR[1], width, width);
   if (own) {

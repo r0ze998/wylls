@@ -64,6 +64,8 @@ import { WORKED_RADIUS } from './survey.mjs';
 import { emit as fxEmit } from '../fx/bus.mjs';
 import { createLabelPass, rectOf, tileKeyOf } from './labelpass.mjs';
 import { paintWaitCharacter } from '../people/onboard.mjs';
+// (a line of its own: a test holds the line above as it is written — web-frontier-wave4-integ.test.mjs)
+import { characterBody } from '../people/onboard.mjs';
 import { leaderWords, paintCandidateLabels, paintHomeTag, paintSiteMarks, paintSurveyLines, paintWaitStandard, standardBox, waitLine, waitSpotAt, wedgeSites } from './waitview.mjs';
 import { TILT, armUpright, disarmUpright, groundBox, groundView, perspFromQuery, standing, tiltAt, tiltFromQuery, tiltGeo, tiltNear, upright } from './tilt.mjs';
 import { marchShare, watchOf } from './board.mjs';
@@ -103,6 +105,8 @@ export const BUSY_MS = 3500;
 export const AMBIENT_FRAME_MS = 70;
 /** Where the board says, by the village, that the viewer's lead host is away on a sealed march (world px from the tile's centre): where the character stands. */
 export const AWAY_AT = Object.freeze({ x: RADIUS * 1.78, y: RADIUS * 0.12 });
+/** Under a figure that stands elsewhere than the first place, those words begin this far below its toes (hex radii; they are laid 0.6 below their place). */
+export const AWAY_UNDER = 0.6 - 0.08;
 /** A pick's lit set takes this much of its colour as a wash (every tile of it may be taken: map/picktile.mjs). */
 export const PICK_WASH = 0.16;
 /** Fog levels drawn as tiles at tile LOD (a distant province stays a muted cell). */
@@ -2286,7 +2290,8 @@ export class FrontierMap {
     const px = dpr * view.zoom;
     // (the margin gives way on a very large canvas; below a quarter of it an apron is not worth its pixels)
     let M = APRON.margin;
-    while (M >= APRON.margin / 4 && (W + 2 * M) * (H + 2 * M) > APRON.pixels) M = Math.floor(M / 2);
+    // (`apronMax`, `stillMax` below: a page may give this map larger caps than the defaults on a machine that has the memory — living/budget.mjs)
+    while (M >= APRON.margin / 4 && (W + 2 * M) * (H + 2 * M) > (this.apronMax ?? APRON.pixels)) M = Math.floor(M / 2);
     if (M < APRON.margin / 4 || !(px > 0)) { this.apron = null; return null; }
     let a = this.apron;
     const scale = a ? px / a.px : 1;
@@ -2332,7 +2337,7 @@ export class FrontierMap {
    */
   stamped(ctx, name, key, W, H, dpr, paint) {
     let slot = this[name];
-    if (W * H > STILL_MAX_PIXELS) { this[name] = null; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx); return; }
+    if (W * H > (this.stillMax ?? STILL_MAX_PIXELS)) { this[name] = null; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); paint(ctx); return; }
     if (!slot || slot.cv.width !== W || slot.cv.height !== H) {
       const cv = spareCanvas(this.canvas.ownerDocument, W, H), g = cv?.getContext?.('2d');
       slot = this[name] = g ? { cv, g, key: null } : null;
@@ -2560,7 +2565,7 @@ export class FrontierMap {
       g.setTransform(...aw);
       for (const f of cells) f(g);
       const had = this.art.misses;
-      this.art.paint(g, tiles, { ...tileOpts, zoom: az, part: 'ground', between: null });
+      this.art.paint(g, tiles, { ...tileOpts, zoom: az, part: 'ground', between: null, kept: true });
       g.setTransform(...aw);
       // (while the zoom travels the sea's drifting light is left out of the kept picture, which lasts a second: the
       // light is half the sea's cost)
@@ -2621,6 +2626,9 @@ export class FrontierMap {
     const looked = !waiting && limited && Number.isInteger(src.focusNation) ? src.focusNation : null;
     // from afar: the viewer's land in its colour, and on the world chart its village as a gold beacon with its name
     const names = lod === 'world' ? this.farPass(ctx, F) : (lod === 'province' && this.farPass(ctx, F), []);
+    // (workstream 07, living/: what the living map shows from afar is painted with the far marks, in world space —
+    // `afar(ctx, {zoom, lod, now, still})`; nothing sets it unless the living map is on)
+    if (lod !== 'tile' && this.afar) { ctx.setTransform(...world); this.afar(ctx, { zoom: z, lod, now: F.fx, still: F.still }); }
     // the names a map has (drawn with the other words, upright: `over`)
     let realm = null;
     if (lod === 'world' && (artCells.length || names.length)) {
@@ -3195,9 +3203,13 @@ export class FrontierMap {
     if (pl?.at === 'away' && F.board.village) {
       const h = tileHex(F.board.village.p, F.board.village.q, F.board.village.tile);
       if (h) {
-        const c = project(h.q, h.r), at = { x: c.x + AWAY_AT.x, y: c.y + AWAY_AT.y };
+        // (where its figure stands: the first place, AWAY_AT. Another module may have asked for its places in another
+        // order — people/onboard.mjs setCharacterBeside's `order` —: then under the feet of the figure the map has drawn,
+        // as far below them as the words stand below the first place's)
+        const fig = (this.art?.tokens ?? []).find(t => t?.character?.own && t.character.asked && !t.character.leave) ?? null;
+        const c = project(h.q, h.r), at = fig ? { x: fig.x, y: fig.y + (characterBody(fig.character.share ?? 1).down - AWAY_UNDER) * RADIUS } : { x: c.x + AWAY_AT.x, y: c.y + AWAY_AT.y };
         const m = (F.board.marches ?? []).find(x => x.host === pl.host);
-        B.away = { at, arriveBell: m?.arriveBell ?? null, hex: h };
+        B.away = { at, arriveBell: m?.arriveBell ?? null, hex: h, fig };
       }
     } else B.away = null;
     for (const e of B.explores) {
@@ -3232,7 +3244,12 @@ export class FrontierMap {
     // not while the village itself is selected: its card says it, and the lens's own words stand there)
     const villageSel = !!(B.away && F.selHex && B.away.hex && F.selHex.q === B.away.hex.q && F.selHex.r === B.away.hex.r);
     // (and not while an effect plays there or a set piece has the stage: it stood over a battle's loss numbers)
-    if (B.away && !(F.selHex && F.A) && !villageSel && !this.piece && !(B.away.hex && hid(B.away.hex))) paintBellTag(ctx, B.away.at.x, B.away.at.y + RADIUS * 0.6, awayText(B.away.arriveBell, Number.isInteger(F.src?.seenBell) ? F.src.seenBell : null), { zoom: z, place: 'below', gap: 4, accent: col, anchor: B.away.at, pass, size: 12 });
+    // (a figure whose place was asked for: the words are placed clear of it, from its head to its toes, and begin
+    // under its left side and run to the right — centred under a figure that stands before the town they lay across
+    // the next village's plate, and the label pass moved them up over the figure's feet)
+    const awayFig = B.away?.fig ?? null, awayBody = awayFig ? characterBody(awayFig.character.share ?? 1) : null;
+    if (awayFig && pass?.block) pass.block(awayFig.x, awayFig.y, { x: awayFig.x - awayBody.half * RADIUS, y: awayFig.y - awayBody.up * RADIUS, w: 2 * awayBody.half * RADIUS, h: (awayBody.up + awayBody.down) * RADIUS });
+    if (B.away && !(F.selHex && F.A) && !villageSel && !this.piece && !(B.away.hex && hid(B.away.hex))) paintBellTag(ctx, awayFig ? awayFig.x - awayBody.half * RADIUS : B.away.at.x, B.away.at.y + RADIUS * 0.6, awayText(B.away.arriveBell, Number.isInteger(F.src?.seenBell) ? F.src.seenBell : null), { zoom: z, place: 'below', gap: 4, accent: col, anchor: B.away.at, pass, size: 12, start: !!awayFig });
     if (B.explores.length) {
       const e = B.explores[0], hex = tileHex(e.p, e.q, e.tile);
       // (over the flag's top: the flag itself stays in sight)
@@ -3532,7 +3549,7 @@ export class FrontierMap {
    */
   paintLayered(ctx, tiles, opts, world, now, under) {
     const W = this.ground.width, H = this.ground.height;
-    if (W * H > STILL_MAX_PIXELS) { this.layers = null; return null; }
+    if (W * H > (this.stillMax ?? STILL_MAX_PIXELS)) { this.layers = null; return null; }
     const L = this.layers ??= { key: null, at: 0 };
     for (const n of ['ground', 'props']) {
       if (L[n]?.cv.width === W && L[n].cv.height === H) continue;
@@ -3546,7 +3563,7 @@ export class FrontierMap {
     if (fresh) {
       under(L.ground.g);
       L.ground.g.setTransform(...world);
-      this.art.paint(L.ground.g, tiles, { ...opts, part: 'ground', between: null });
+      this.art.paint(L.ground.g, tiles, { ...opts, part: 'ground', between: null, kept: true });
       // the cloud sea's still part lies on the ground and is kept with it; while a piece of it waits its turn the layer is not final
       L.ground.g.setTransform(...world);
       const sea = opts.seaPass?.(L.ground.g, 'still');

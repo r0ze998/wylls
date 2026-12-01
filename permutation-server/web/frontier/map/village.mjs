@@ -59,10 +59,33 @@ const poly = (g, pts, fill, stroke = null, lw = 0) => {
 const line = (g, pts, stroke, lw) => { g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); };
 
 /**
+ * What is drawn over the kit's own pictures, or null (the pictures as they are). A set of painters, each called
+ * right after the kit has drawn the thing it names, with that thing's own geometry: `house`, `tower`, `keep`, `ring`,
+ * `gate`, `tree`, `field`, `well`, `stall`, `hay`, `ground`, `annex`; `village`, which may add what stands in a
+ * village (`add(gy, fn)`: drawn in depth order with the houses); `structure`, called by what draws with the kit
+ * a thing the kit has no piece for (map/structures.mjs); and, for one that draws the same things in more than one
+ * way, `begin(what)` and `end()` round a village or a fortress, `shape(kind, options)` before a house, a tower, a
+ * keep or a ring is drawn (the options back, changed or not) and `forms.house(g, geometry)` for a house of a form
+ * the kit has not (true: the kit draws no more of it). For the detail the living map lays on the board's
+ * buildings (workstream 07, living/detail/): nothing of a village's layout is decided there, only how finely a thing
+ * that is already there is drawn. `setVillageDetail(d)` sets it; every kept picture of a village is made anew.
+ */
+let detail = null;
+let detailStamp = 0;
+export function setVillageDetail(d) {
+  detail = d && typeof d === 'object' ? d : null;
+  detailStamp++;
+  sprites.clear(); fortSprites.clear();
+}
+/** A number that changes whenever the detail does (for a picture kept elsewhere that was drawn with the kit). */
+export const villageDetailStamp = () => detailStamp;
+
+/**
  * The drawing kit for one village: `P(gx, gy, z)` is the point `z` above ground point (gx, gy) (the ground seen from
  * above: x to the right, y toward the eye; units of `u`).
  */
 function kit(g, x, y, u, lw) {
+  const D = detail;
   const P = (gx, gy, z = 0) => [x + gx * u, y + gy * F * u - z * u];
   // a house's own axes run along the square's diagonals: `a` to the lower right, `b` to the lower left
   const Q = (cx, cy, a, b, z = 0) => P(cx + (a - b) * 0.5, cy + (a + b) * 0.5, z);
@@ -70,10 +93,18 @@ function kit(g, x, y, u, lw) {
     const d = h * 1.25;
     poly(g, [Q(cx, cy, -ha, hb), Q(cx, cy, ha + d, hb), Q(cx, cy, ha + d, -hb), Q(cx, cy, ha, -hb)], 'rgba(34,26,14,.24)');
   };
+  // (what is set over the kit may say a thing's measures before the kit draws it — `shape(kind, options)` gives the
+  // options back, changed or not: a steeper roof, a taller wall, a cap of another kind (`style`, `form`: names the
+  // kit hands on to the painters that follow it) — and may paint a house of a form the kit has not: `forms.house(g,
+  // geometry)` true, and the kit draws no more of it than its shadow. Nothing is set by default: the kit's own
+  // pieces from the options as given. Workstream 07, living/detail/styles.mjs)
+  const shape = (kind, o) => (typeof D?.shape === 'function' ? D.shape(kind, o) ?? o : o);
   /** A house: half sizes (ha, hb), walls `h` high, a gabled roof `rh` high with its ridge along `along`. */
-  const house = ({ gx, gy, ha = 0.13, hb = 0.1, h = 0.11, rh = 0.1, along = 'a', roof, wall = WALL, door = true, chimney = false, timber = false }) => {
+  const house = (asked) => {
+    const { gx, gy, ha = 0.13, hb = 0.1, h = 0.11, rh = 0.1, along = 'a', roof, wall = WALL, door = true, chimney = false, timber = false, form = null } = shape('house', asked);
     const q = (a, b, z) => Q(gx, gy, a, b, z), e = 0.028, ez = 0.012;
     shadow(gx, gy, ha, hb, h + rh * 0.5);
+    if (form && D?.forms?.house?.(g, { u, lw, q, gx, gy, ha, hb, h, rh, along, roof, wall, door, chimney, timber, form, eave: e, ez }) === true) return;
     const right = [q(ha, -hb, 0), q(ha, hb, 0), q(ha, hb, h), q(ha, -hb, h)], left = [q(-ha, hb, 0), q(ha, hb, 0), q(ha, hb, h), q(-ha, hb, h)];
     if (along === 'a') {
       poly(g, [q(-ha - e, -hb - e, h - ez), q(ha + e, -hb - e, h - ez), q(ha + e, 0, h + rh), q(-ha - e, 0, h + rh)], roof.deep, roof.line, lw);
@@ -118,9 +149,11 @@ function kit(g, x, y, u, lw) {
       poly(g, [[c[0] - w, c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] - hh], [c[0] - w, c[1] - hh]], STONE.mid, STONE.line, lw * 0.8);
       poly(g, [[c[0], c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] - hh], [c[0], c[1] - hh]], STONE.shade);
     }
+    D?.house?.(g, { u, lw, q, gx, gy, ha, hb, h, rh, along, roof, wall, door, chimney, timber, near, eave: e, form });
   };
   /** A round tower with a cone roof, its foot at ground point (gx, gy). */
-  const tower = ({ gx, gy, r = 0.075, h = 0.3, roof, cone = 0.2 }) => {
+  const tower = (asked) => {
+    const { gx, gy, r = 0.075, h = 0.3, roof, cone = 0.2, style = null } = shape('tower', asked);
     const [bx, by] = P(gx, gy), rr = r * u, ry = rr * F, top = by - h * u;
     g.fillStyle = 'rgba(34,26,14,.22)'; g.beginPath(); g.ellipse?.(bx + rr * 1.7, by + ry * 0.4, rr * 2.2, ry * 1.1, 0.25, 0, Math.PI * 2); g.fill();
     g.beginPath(); g.moveTo(bx - rr, top); g.lineTo(bx - rr, by); g.ellipse?.(bx, by, rr, ry, 0, Math.PI, 0, true); g.lineTo(bx + rr, top); g.closePath();
@@ -136,9 +169,11 @@ function kit(g, x, y, u, lw) {
     g.fill(); g.strokeStyle = roof.line; g.lineWidth = lw; g.stroke();
     line(g, [[bx - er * 0.3, top - cone * u * 0.3], [bx, top - cone * u]], roof.ridge, lw * 1.3);
     g.fillStyle = BRASS.mid; g.beginPath(); g.arc(bx, top - cone * u - 0.012 * u, 0.016 * u, 0, Math.PI * 2); g.fill();
+    D?.tower?.(g, { u, lw, bx, by, rr, ry, top, er, h, cone, roof, style });
   };
   /** A square keep seen on its corner: half width `a`, `h` high, battlements, a pyramid roof (`cap` high) or none. */
-  const keep = ({ gx, gy, a = 0.2, h = 0.42, roof, cap = 0.22, stone = STONE }) => {
+  const keep = (asked) => {
+    const { gx, gy, a = 0.2, h = 0.42, roof, cap = 0.22, stone = STONE, style = null } = shape('keep', asked);
     const q = (da, db, z) => Q(gx, gy, da, db, z);
     shadow(gx, gy, a, a, h * 0.9);
     const right = [q(a, -a, 0), q(a, a, 0), q(a, a, h), q(a, -a, h)], left = [q(-a, a, 0), q(a, a, 0), q(a, a, h), q(-a, a, h)];
@@ -169,6 +204,7 @@ function kit(g, x, y, u, lw) {
       poly(g, [q(r0, -r0, z0), q(r0, r0, z0), apex], roof.shade, roof.line, lw);
       line(g, [q(r0, r0, z0), apex], roof.ridge, lw * 1.4);
     }
+    D?.keep?.(g, { u, lw, q, a, h, cap, roof, stone, o, hb, style });
     return q(0, 0, h + 0.05 + cap);
   };
   /** A pole with a pennon in the nation's colour, its foot at screen point `at`. */
@@ -180,7 +216,8 @@ function kit(g, x, y, u, lw) {
     g.fillStyle = BRASS.lit; g.beginPath(); g.arc(bx, by - hh - 0.012 * u, 0.018 * u * s, 0, Math.PI * 2); g.fill();
   };
   /** Half of a ring fence about the ground's middle: `back` the far half, else the near half with its gate. */
-  const ring = ({ r, h, back, stone = false, gate = 0.22 }) => {
+  const ring = (asked) => {
+    const { r, h, back, stone = false, gate = 0.22, style = null } = shape('ring', asked);
     const rx = r * u, ry = r * F * u, hh = h * u;
     const a0 = back ? Math.PI : 0, a1 = back ? Math.PI * 2 : Math.PI;
     const arcs = back ? [[a0, a1]] : [[a0, Math.PI / 2 - gate], [Math.PI / 2 + gate, a1]];
@@ -213,6 +250,7 @@ function kit(g, x, y, u, lw) {
         g.strokeStyle = back ? WOOD.mid : WOOD.lit; g.lineWidth = lw * 1.3; g.beginPath(); g.ellipse?.(x, y - hh, rx, ry, 0, s, e); g.stroke();
       }
       g.restore();
+      D?.ring?.(g, { u, lw, x, y, rx, ry, hh, s, e, n, back, stone, style });
     }
     if (!back) {
       // the gate's posts
@@ -221,6 +259,7 @@ function kit(g, x, y, u, lw) {
         poly(g, [[px - w, py + w * 0.3], [px + w, py + w * 0.3], [px + w, py - hh * 1.55], [px - w, py - hh * 1.55]], stone ? STONE.lit : WOOD.lit, stone ? STONE.line : 'rgba(46,30,14,.8)', lw);
         poly(g, [[px, py + w * 0.3], [px + w, py + w * 0.3], [px + w, py - hh * 1.55], [px, py - hh * 1.55]], stone ? STONE.shade : WOOD.shade);
       }
+      D?.gate?.(g, { u, lw, x, y, rx, ry, hh, gate, stone, style });
     }
   };
   const tree = (gx, gy, s = 1) => {
@@ -229,6 +268,7 @@ function kit(g, x, y, u, lw) {
     line(g, [[tx, ty], [tx, ty - r * 0.9]], WOOD.dark, lw * 2);
     for (const [dx, dy, rr, c] of [[0.1, -1.25, 1.0, '#2f5a2c'], [-0.42, -1.05, 0.72, '#3f7436'], [0.36, -1.0, 0.66, '#356a30'], [-0.14, -1.6, 0.7, '#57903f']]) { g.fillStyle = c; g.beginPath(); g.arc(tx + dx * r, ty + dy * r, rr * r, 0, Math.PI * 2); g.fill(); }
     g.strokeStyle = 'rgba(20,36,16,.5)'; g.lineWidth = lw * 0.8; g.beginPath(); g.arc(tx + 0.1 * r, ty - 1.25 * r, r * 1.02, 0.2, Math.PI * 0.9); g.stroke();
+    D?.tree?.(g, { u, lw, tx, ty, r });
   };
   /** A strip field: ground parallelogram with furrows. */
   const field = (gx, gy, w, d, turn, colours) => {
@@ -237,6 +277,7 @@ function kit(g, x, y, u, lw) {
     g.save(); g.strokeStyle = colours[1]; g.lineWidth = Math.max(lw, 0.016 * u);
     for (let i = 1; i < 6; i++) { const j = -d + (2 * d * i) / 6; g.beginPath(); g.moveTo(...at(-w, j)); g.lineTo(...at(w, j)); g.stroke(); }
     g.restore();
+    D?.field?.(g, { u, lw, at, w, d, colours });
   };
   const well = (gx, gy) => {
     const [wx, wy] = P(gx, gy), r = 0.05 * u;
@@ -246,6 +287,7 @@ function kit(g, x, y, u, lw) {
     g.fillStyle = '#2c4650'; g.beginPath(); g.ellipse?.(wx, wy - r * 0.5, r * 0.62, r * F * 0.62, 0, 0, Math.PI * 2); g.fill();
     line(g, [[wx - r * 0.9, wy - r * 0.4], [wx - r * 0.9, wy - r * 2.1]], WOOD.dark, lw * 1.6); line(g, [[wx + r * 0.9, wy - r * 0.4], [wx + r * 0.9, wy - r * 2.1]], WOOD.dark, lw * 1.6);
     poly(g, [[wx - r * 1.3, wy - r * 2.0], [wx, wy - r * 2.9], [wx + r * 1.3, wy - r * 2.0]], WOOD.mid, 'rgba(46,30,14,.8)', lw);
+    D?.well?.(g, { u, lw, wx, wy, r });
   };
   const stall = (gx, gy, colour) => {
     const [sx, sy] = P(gx, gy), w = 0.07 * u, h = 0.085 * u;
@@ -254,14 +296,18 @@ function kit(g, x, y, u, lw) {
     poly(g, [[sx - w * 1.2, sy - h * 0.72], [sx + w * 1.2, sy - h * 0.72], [sx + w * 0.86, sy - h * 1.22], [sx - w * 0.86, sy - h * 1.22]], '#f4ead2', 'rgba(46,30,14,.7)', lw * 0.8);
     g.fillStyle = colour;
     for (let i = 0; i < 3; i++) { const k0 = -1 + i * 0.8, k1 = k0 + 0.4; g.beginPath(); g.moveTo(sx + w * 1.2 * k0, sy - h * 0.72); g.lineTo(sx + w * 1.2 * k1, sy - h * 0.72); g.lineTo(sx + w * 0.86 * k1, sy - h * 1.22); g.lineTo(sx + w * 0.86 * k0, sy - h * 1.22); g.closePath(); g.fill(); }
+    D?.stall?.(g, { u, lw, sx, sy, w, h, colour });
   };
   const hay = (gx, gy) => {
     const [hx, hy] = P(gx, gy), r = 0.04 * u;
     g.fillStyle = 'rgba(30,26,14,.2)'; g.beginPath(); g.ellipse?.(hx + r * 0.6, hy + r * 0.1, r * 1.3, r * 0.5, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#d9b860'; g.strokeStyle = 'rgba(96,70,22,.7)'; g.lineWidth = lw * 0.8;
     g.beginPath(); g.moveTo(hx - r, hy); g.quadraticCurveTo(hx - r * 0.9, hy - r * 1.8, hx, hy - r * 1.9); g.quadraticCurveTo(hx + r * 0.9, hy - r * 1.8, hx + r, hy); g.closePath(); g.fill(); g.stroke();
+    D?.hay?.(g, { u, lw, hx, hy, r });
   };
-  return { P, Q, house, tower, keep, banner, ring, tree, field, well, stall, hay };
+  // (`detail`: what is drawn over the kit's own pictures, for one who draws with the kit a thing the kit has no piece
+  // for — map/structures.mjs: `detail.structure(kind, g, geometry)`. Null by default)
+  return { P, Q, house, tower, keep, banner, ring, tree, field, well, stall, hay, detail: D };
 }
 
 /**
@@ -282,9 +328,34 @@ export const VILLAGE_PALETTE = Object.freeze({ WALL, WOOD, STONE, BRASS, F, roof
  * picture, never on a hex of their own. `k` = r / 0.78: the ring's size against a town's.
  */
 export const ANNEX_AT = Object.freeze([[-1.3, -0.16], [-1.02, -0.6], [-0.6, -1.0], [0.84, -0.86], [0.34, -1.1], [-0.2, -1.16], [1.24, -0.74]]);
+/**
+ * Where the workshop of a village of `tier` stands in its picture, in units of `u` from the ground's middle (x to the
+ * right before the layout's mirror, y down the picture): the mouth of its chimney, the four corners of its hearth's
+ * door, and the foot of the forge. For what is drawn ON the picture from outside (workstream 07, living/: the fire
+ * and the smoke of a workshop at work); the numbers are those `annexes` draws the forge with.
+ */
+export function workshopSpots(tier = 0) {
+  const [gx, gy] = workshopGround(VILLAGE.ring[Math.max(0, Math.min(3, tier | 0))] / 0.78);
+  const P = (x, y, z = 0) => [x, y * F - z], Q = (a, b, z = 0) => P(gx + (a - b) * 0.5, gy + (a + b) * 0.5, z);
+  return { chimney: Q(-0.06, -0.04, 0.32), door: [Q(-0.03, 0.09, 0), Q(0.05, 0.09, 0), Q(0.05, 0.09, 0.06), Q(-0.03, 0.09, 0.06)], foot: P(gx, gy) };
+}
+/**
+ * Where the workshop stands on the village's ground (the ground seen from above, units of `u`), for a village whose
+ * ring is `k` towns' rings: its place among the annexes, or the place the living map gave it.
+ * (Among the annexes it stands behind the standard of the viewer's own village, whose banner hides its chimney and
+ * whatever rises from it. The living map, which says by fire and smoke whether the workshop is at work, moves it
+ * beside the standard's pole: `setWorkshopPlace([x, y])`, the same for every tier as the standard's place is;
+ * `null` gives it back. Every kept picture of a village is made anew.)
+ */
+let workshopPlace = null;
+const workshopGround = k => workshopPlace ?? [ANNEX_AT[6][0] * k, ANNEX_AT[6][1] * k];
+export function setWorkshopPlace(at) {
+  workshopPlace = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? [at[0], at[1]] : null;
+  sprites.clear();
+}
 function annexes(g, K, u, lw, k, annex, roof, add) {
   const has = i => (annex?.[i] ?? 0) > 0;
-  const at = i => [ANNEX_AT[i][0] * k, ANNEX_AT[i][1] * k];
+  const at = i => (i === 6 ? workshopGround(k) : [ANNEX_AT[i][0] * k, ANNEX_AT[i][1] * k]);
   const straw = { lit: '#ecd58c', mid: '#d9b860', shade: '#b08f3e', deep: '#8a6e2c', ridge: '#f6e6ad', line: 'rgba(96,70,22,.8)' };
   const slate = { lit: '#9aa7ad', mid: '#77868d', shade: '#56646b', deep: '#3d484e', ridge: '#c3cdd1', line: 'rgba(30,38,42,.8)' };
   const brass = { lit: BRASS.lit, mid: BRASS.mid, shade: '#a67c2c', deep: BRASS.dark, ridge: '#fff0b8', line: 'rgba(70,48,12,.8)' };
@@ -366,6 +437,8 @@ function annexes(g, K, u, lw, k, annex, roof, add) {
     const [gx, gy] = at(5);
     add(gy, () => { K.tower({ gx, gy, r: 0.06, h: 0.36, cone: 0.16, roof: slate }); const [px, py] = K.P(gx, gy, 0.36 + 0.17); g.fillStyle = BRASS.lit; g.strokeStyle = BRASS.dark; g.lineWidth = lw * 0.8; g.beginPath(); g.arc(px, py, 0.018 * u, 0, Math.PI * 2); g.fill(); g.stroke(); });
   }
+  // (what the detail adds beside each: drawn after the annex itself, a step nearer the eye)
+  if (detail?.annex) for (let i = 0; i < ANNEX_AT.length; i++) if (has(i)) { const [gx, gy] = at(i); detail.annex(i, { g, K, u, lw, gx, gy, add, roof, n: annex[i] }); }
 }
 
 /** The packed earth a village stands on, and the paths that leave it. */
@@ -388,6 +461,7 @@ function ground(g, x, y, u, r, { paths = [Math.PI / 2] } = {}) {
     }
   }
   g.restore();
+  detail?.ground?.(g, { u, x, y, r, paths, F });
 }
 
 /**
@@ -397,14 +471,19 @@ function ground(g, x, y, u, r, { paths = [Math.PI / 2] } = {}) {
  *   walls     a hamlet or a town with walls built has a stone ring
  *   variant   0 or 1: the layout, or its mirror
  *   annex     `[n0, …, n5]`: how many of each building it has (map/board.mjs buildingsOf): one addition a kind
+ *   look      a number of the village's own, for what is set over the kit (`setVillageDetail`: its `begin({tier,
+ *             faction, variant, look, walls})` is called before the first piece is drawn and its `end()` after the
+ *             last, so it may draw one village's houses unlike another's). The kit itself does nothing with it:
+ *             without a detail every village of a tier and a nation is the one picture it always was
  */
-export function paintVillage(g, x, y, u, { tier = 0, faction = 0, walls = false, variant = 0, annex = null } = {}) {
+export function paintVillage(g, x, y, u, { tier = 0, faction = 0, walls = false, variant = 0, annex = null, look = 0 } = {}) {
   if (!g?.save) return;
   const t = Math.max(0, Math.min(3, tier | 0)), lw = Math.max(0.011 * u, 0.5);
   const roof = roofOf(faction), r = VILLAGE.ring[t];
   g.save();
   g.lineJoin = 'round'; g.lineCap = 'round';
   if (variant) { g.translate(x, 0); g.scale(-1, 1); g.translate(-x, 0); }
+  detail?.begin?.({ tier: t, faction, variant, look, walls });
   const K = kit(g, x, y, u, lw);
   const stone = walls || t >= 2;
   const things = [];
@@ -467,12 +546,14 @@ export function paintVillage(g, x, y, u, { tier = 0, faction = 0, walls = false,
     for (const a of [0.1, 0.3, 0.7, 0.9]) add(Math.sin(a * Math.PI) * r + 0.02, () => K.tower({ gx: Math.cos(a * Math.PI) * r, gy: Math.sin(a * Math.PI) * r, r: 0.095, h: 0.38, cone: 0.23, roof }));
   }
   if (annex?.some?.(n => n > 0)) annexes(g, K, u, lw, r / 0.78, annex, roof, add);
+  detail?.village?.({ g, K, u, lw, add, tier: t, r, roof, stone, faction, variant, annex, x, y, look });
   things.sort((a, b) => a.gy - b.gy);
   // what stands behind the near half of the ring, then the ring's near half with its gate, then what stands on it
   const nearRing = r * 0.74;
   for (const th of things) if (th.gy <= nearRing) th.fn();
   K.ring({ r, h: t === 0 ? (stone ? 0.11 : 0.085) : t === 1 ? (stone ? 0.13 : 0.1) : t === 2 ? 0.16 : 0.2, back: false, stone, gate: t >= 2 ? 0.2 : 0.26 });
   for (const th of things) if (th.gy > nearRing) th.fn();
+  detail?.end?.();
   g.restore();
 }
 
@@ -480,6 +561,9 @@ const sprites = new Map();
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
 /** The steps of resolution a village is kept at (device px per unit `u`). */
 const SIZES = Object.freeze([12, 18, 26, 36, 50, 68, 92, 124, 164, 216, 280]);
+/** With a detail set, two steps more: its joints and bars are a pixel wide, and a picture stretched from 280 to the closest view's 319 loses them. */
+const SIZES_FINE = Object.freeze([...SIZES, 340, 420]);
+const sizeFor = px => { const steps = detail ? SIZES_FINE : SIZES; return steps.find(s => s >= px * 0.97) ?? steps[steps.length - 1]; };
 
 // ------------------------------------------------------------------ a province's keep (conquest)
 /**
@@ -500,11 +584,15 @@ const SLATE = { lit: '#b9b7a8', mid: '#8d8c80', shade: '#5f5f56', deep: '#3b3b35
  * nation holds it) gilds the gate and lays the gold line at its foot. The holder's standard is not part of this
  * picture: the board flies it from `FORTRESS.pole`, alive (map/keeps.mjs), and strikes it when the keep is taken.
  */
-export function paintFortress(g, x, y, u, { faction = null, mine = false } = {}) {
+export function paintFortress(g, x, y, u, { faction = null, mine = false, look = 0 } = {}) {
   if (!g?.save) return;
   const lw = Math.max(0.013 * u, 0.5), roof = Number.isInteger(faction) && faction >= 0 && faction < 6 ? roofOf(faction) : SLATE, r = FORTRESS.ring;
   g.save();
   g.lineJoin = 'round'; g.lineCap = 'round';
+  // (`begin` and `end` of what is set over the kit: as for a village, with `fortress` — a keep nobody is known to
+  // hold has no nation, `faction` null — and `look`, a number of the keep's own as a village has one: the kit itself
+  // does nothing with it)
+  detail?.begin?.({ fortress: true, faction: Number.isInteger(faction) && faction >= 0 && faction < 6 ? faction : null, mine, tier: 3, variant: 0, look, walls: true });
   const K = kit(g, x, y, u, lw);
   // the ground it stands on: trodden earth, the road to its gate; under the viewer's own, the gold line (UX design 5: gold is "yours")
   ground(g, x, y, u, r * 1.06, { paths: [Math.PI / 2] });
@@ -527,21 +615,37 @@ export function paintFortress(g, x, y, u, { faction = null, mine = false } = {})
   const gx = x, gy = y + r * F * u, w = 0.11 * u, h = 0.2 * u;
   poly(g, [[gx - w, gy], [gx + w, gy], [gx + w, gy - h * 0.8], [gx, gy - h * 1.15], [gx - w, gy - h * 0.8]], '#3d2a16', mine ? '#ffd24d' : 'rgba(30,20,10,.9)', mine ? lw * 2.2 : lw * 1.2);
   line(g, [[gx, gy], [gx, gy - h * 1.1]], mine ? '#f6dc8a' : 'rgba(20,14,8,.8)', lw);
+  detail?.end?.();
   g.restore();
 }
 const fortSprites = new Map();
 /** A keep's fortress as a bitmap for `px` device px of `u` (as `villageSprite`): `{cv, ox, oy, w, h}` in units of `u`, or null. */
-export function fortressSprite(px, { faction = null, mine = false } = {}) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1];
-  const f = Number.isInteger(faction) && faction >= 0 && faction < 6 ? faction : 'x', key = `${r}|${f}|${mine ? 1 : 0}`;
+export function fortressSprite(px, { faction = null, mine = false, look = 0 } = {}) {
+  const r = sizeFor(px);
+  // (`look`: paintFortress's — only a detail does anything with it, so a picture is kept under it only while one is set)
+  const lk = detail && Number.isInteger(look) && look > 0 ? look : 0;
+  const f = Number.isInteger(faction) && faction >= 0 && faction < 6 ? faction : 'x', key = `${r}|${f}|${mine ? 1 : 0}${lk ? `|${lk}` : ''}`;
   if (fortSprites.has(key)) return fortSprites.get(key);
   const B = FORTRESS.box, w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
   const cv = spare(w, h), g = cv?.getContext?.('2d');
   if (!g) { fortSprites.set(key, null); return null; }
-  paintFortress(g, B.left * r, B.top * r, r, { faction, mine });
+  paintFortress(g, B.left * r, B.top * r, r, { faction, mine, look: lk });
   const v = { cv, ox: B.left, oy: B.top, w: B.left + B.right, h: B.top + B.bottom };
   fortSprites.set(key, v);
   if (fortSprites.size > 120) fortSprites.delete(fortSprites.keys().next().value);
+  return v;
+}
+
+/** A village's bitmap under a look of its own (`villageSprite` with a detail set): made and kept as the others are. */
+function lookSprite(key, r, opts) {
+  if (sprites.has(key)) return sprites.get(key);
+  const B = VILLAGE.box, w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
+  const cv = spare(w, h), g = cv?.getContext?.('2d');
+  if (!g) { sprites.set(key, null); return null; }
+  paintVillage(g, B.left * r, B.top * r, r, opts);
+  const v = { cv, ox: B.left, oy: B.top, w: B.left + B.right, h: B.top + B.bottom };
+  sprites.set(key, v);
+  if (sprites.size > 96) sprites.delete(sprites.keys().next().value);
   return v;
 }
 
@@ -550,10 +654,13 @@ export function fortressSprite(px, { faction = null, mine = false } = {}) {
  * `(x − ox·u, y − oy·u, w·u, h·u)` for the middle of its ground at (x, y)), or null where no spare canvas can
  * be made (the caller paints it straight). It is never made smaller than it is shown: no picture is stretched.
  */
-export function villageSprite(px, { tier = 0, faction = 0, walls = false, variant = 0, annex = null } = {}) {
-  const r = SIZES.find(s => s >= px * 0.97) ?? SIZES[SIZES.length - 1];
+export function villageSprite(px, { tier = 0, faction = 0, walls = false, variant = 0, annex = null, look = 0 } = {}) {
+  const r = sizeFor(px);
   const mask = (annex ?? []).reduce((m, n, i) => m | ((n > 0 ? 1 : 0) << i), 0);
   const key = `${r}|${tier}|${faction}|${walls ? 1 : 0}|${variant ? 1 : 0}|${mask}`;
+  // (`look`: paintVillage's — only a detail does anything with it, so a picture is kept under it only while one is set)
+  const lk = detail && Number.isInteger(look) && look > 0 ? look : 0;
+  if (lk) return lookSprite(`${key}|${lk}`, r, { tier, faction, walls, variant, annex: mask ? annex : null, look: lk });
   if (sprites.has(key)) return sprites.get(key);
   const B = VILLAGE.box, w = Math.ceil((B.left + B.right) * r), h = Math.ceil((B.top + B.bottom) * r);
   const cv = spare(w, h), g = cv?.getContext?.('2d');

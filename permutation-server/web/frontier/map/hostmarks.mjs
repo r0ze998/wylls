@@ -280,14 +280,16 @@ const SERIF = '"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP",
  * A short line on a small tag of bell metal (the look of the effects' captions: fx/draw.mjs canvasTag), on the
  * map's upright canvas at world point (x, y): `place` 'above' or 'below' the point by `gap` screen px, an accent
  * down its left edge. `anchor` the place on the board it belongs to; `pass` the frame's label pass (it slides out
- * from under the HUD). Returns its box in world px.
+ * from under the HUD). `start`: `x` is where the tag begins, not its middle (it runs to the right from there).
+ * Returns its box in world px.
  */
-export function paintBellTag(g, x, y, text, { zoom = 1, place = 'above', gap = 8, accent = BRASS, alpha = 1, anchor = null, pass = null, size = 13, hud = false, spare = false } = {}) {
+export function paintBellTag(g, x0, y, text, { zoom = 1, place = 'above', gap = 8, accent = BRASS, alpha = 1, anchor = null, pass = null, size = 13, hud = false, start = false, spare = false } = {}) {
   if (!g?.save || !text || alpha <= 0.01) return null;
   const k = 1 / zoom;
   g.save();
   g.font = `600 ${size * k}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
   const tw = (g.measureText?.(text)?.width ?? String(text).length * size * k) + 22 * k, th = (size + 10) * k;
+  const x = start ? x0 + tw / 2 : x0;
   const ax = anchor?.x ?? x, ay = anchor?.y ?? y;
   const top0 = place === 'below' ? y + gap * k : y - gap * k - th;
   // (`hud`: a tag that is never left out and that the player reads — when a sealed march arrives —: with no place free of

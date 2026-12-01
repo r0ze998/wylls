@@ -395,8 +395,80 @@ export function paintRoad(ctx, samples, from, faction, k, t) {
 }
 
 // ------------------------------------------------------------------ construction on a holding
-/** A scaffold beside a town: poles, planks, a crane arm; the progress ring and its label are the caller's. */
-export function scaffold(ctx, x, y, s, t) {
+/**
+ * Whether a scaffold is drawn as far along as its building is (`scaffold`'s `share`): off unless the living map
+ * (workstream 07, living/index.mjs) turns it on, so every other page draws the scaffold it always drew.
+ */
+let scaffoldStaged = false;
+export const setScaffoldStages = on => { scaffoldStaged = !!on; };
+export const scaffoldStages = () => scaffoldStaged;
+/** The four states of a building going up, by the share of its time gone: a staked plot, a frame, walls, the roof's timbers. */
+export const scaffoldStage = share => Math.min(3, Math.floor(Math.max(0, Math.min(1, Number(share) || 0)) * 4));
+
+/**
+ * A building going up, as far along as it is (`stage` 0..3: scaffoldStage): a plot staked out with its timber and
+ * stone beside it; the first course and the poles; the walls with the planks and the crane; the full walls with the
+ * roof's timbers on. The same hand as `scaffold` below (which is the third of these, as it always was).
+ */
+function scaffoldAt(ctx, x, y, s, t, stage) {
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x, y, s * 0.42, s * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+  if (stage === 0) {
+    // the plot: trodden earth, four short stakes and the line between them — ground marked out, and nothing on it.
+    // (It had the timber and the stone that were brought beside it as well; a pile under four stakes read as a frame
+    // going up, so the item that waited looked begun: the living map's third critique round.)
+    ctx.fillStyle = 'rgba(150,118,72,.55)'; ctx.beginPath(); ctx.ellipse(x, y - s * 0.02, s * 0.34, s * 0.09, 0, 0, Math.PI * 2); ctx.fill();
+    const stakes = [[-0.3, 0.02], [0.3, 0.02], [0.24, -0.1], [-0.24, -0.1]];
+    ctx.strokeStyle = 'rgba(236,224,196,.9)'; ctx.lineWidth = s * 0.012;
+    ctx.beginPath(); stakes.forEach(([dx, dy], i) => { const px = x + dx * s, py = y + dy * s - s * 0.055; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath(); ctx.stroke();
+    ctx.strokeStyle = WOOD; ctx.lineWidth = s * 0.026;
+    for (const [dx, dy] of stakes) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + dy * s); ctx.lineTo(x + dx * s, y + dy * s - s * 0.075); ctx.stroke(); }
+    ctx.restore();
+    return;
+  }
+  // the walls: a course a stage, in fresh plaster (paler than the trodden ground they stand on: the second critique
+  // round could not tell the frame from the field)
+  const wall = s * 0.1 * stage;
+  ctx.fillStyle = '#f1e7cb'; ctx.strokeStyle = INK; ctx.lineWidth = s * 0.03;
+  ctx.fillRect(x - s * 0.3, y - wall, s * 0.6, wall); ctx.strokeRect(x - s * 0.3, y - wall, s * 0.6, wall);
+  ctx.strokeStyle = 'rgba(60,40,20,.5)'; ctx.lineWidth = s * 0.012;
+  for (let i = 1; i < stage; i++) { ctx.beginPath(); ctx.moveTo(x - s * 0.3, y - s * 0.1 * i); ctx.lineTo(x + s * 0.3, y - s * 0.1 * i); ctx.stroke(); }
+  // (the door's opening, from the second course: a house, not a box)
+  if (stage >= 2) { ctx.fillStyle = 'rgba(46,34,22,.82)'; ctx.fillRect(x - s * 0.05, y - s * 0.16, s * 0.1, s * 0.16); }
+  // poles and planks: higher as the walls rise (each over a dark line, so the frame reads on pale ground: the first
+  // critique round took it for a fence)
+  const top = s * (stage === 1 ? 0.42 : 0.62);
+  for (const [colour, more] of [['rgba(29,26,22,.78)', 0.03], [WOOD, 0]]) {
+    ctx.strokeStyle = colour; ctx.lineWidth = s * (0.035 + more);
+    for (const dx of [-0.34, 0, 0.34]) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + s * 0.02); ctx.lineTo(x + dx * s, y - top); ctx.stroke(); }
+    ctx.lineWidth = s * (0.045 + more);
+    for (const dy of stage === 1 ? [0.3] : [0.3, 0.55]) { ctx.beginPath(); ctx.moveTo(x - s * 0.38, y - dy * s); ctx.lineTo(x + s * 0.38, y - dy * s); ctx.stroke(); }
+  }
+  if (stage === 3) {
+    // the roof's timbers over the full walls
+    ctx.strokeStyle = '#a9743f'; ctx.lineWidth = s * 0.035;
+    ctx.beginPath(); ctx.moveTo(x - s * 0.36, y - s * 0.3); ctx.lineTo(x, y - s * 0.58); ctx.lineTo(x + s * 0.36, y - s * 0.3); ctx.stroke();
+    ctx.lineWidth = s * 0.022;
+    for (const k of [0.34, 0.67]) { ctx.beginPath(); ctx.moveTo(x - s * 0.36 * (1 - k), y - s * (0.3 + 0.28 * k)); ctx.lineTo(x + s * 0.36 * (1 - k), y - s * (0.3 + 0.28 * k)); ctx.stroke(); }
+  }
+  // the crane arm that swings a load (from the second stage: there is something to lift onto)
+  if (stage >= 2) {
+    const sw = Math.sin(t * 0.9) * 0.15;
+    ctx.strokeStyle = WOOD; ctx.lineWidth = s * 0.03; ctx.beginPath(); ctx.moveTo(x + s * 0.34, y - s * 0.62); ctx.lineTo(x + s * 0.34 + Math.cos(-0.5 + sw) * s * 0.4, y - s * 0.62 + Math.sin(-0.5 + sw) * s * 0.4); ctx.stroke();
+    const ex = x + s * 0.34 + Math.cos(-0.5 + sw) * s * 0.4, ey = y - s * 0.62 + Math.sin(-0.5 + sw) * s * 0.4;
+    ctx.strokeStyle = '#3b3128'; ctx.lineWidth = s * 0.01; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex, ey + s * 0.2); ctx.stroke();
+    ctx.fillStyle = '#8f8a80'; ctx.fillRect(ex - s * 0.04, ey + s * 0.2, s * 0.08, s * 0.06);
+  }
+  ctx.restore();
+}
+
+/**
+ * A scaffold beside a town: poles, planks, a crane arm; the progress ring and its label are the caller's.
+ * `share` (0..1, or null): with the stages on (setScaffoldStages) and a share given, the building is drawn as far
+ * along as that; otherwise the scaffold it always was.
+ */
+export function scaffold(ctx, x, y, s, t, share = null) {
+  if (scaffoldStaged && share !== null && share !== undefined) return scaffoldAt(ctx, x, y, s, t, scaffoldStage(share));
   ctx.save(); ctx.lineCap = 'round';
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y, s * 0.42, s * 0.12, 0, 0, Math.PI * 2); ctx.fill();
   // the rising walls (a stone base growing with time is the caller's `k`; here a fixed half)

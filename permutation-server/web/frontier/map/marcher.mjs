@@ -25,8 +25,22 @@ export const MARCHER = Object.freeze({
 });
 /** How tall a character's figure stands in the unit `u`. */
 const tall = u => leaderCellWidth(u) * LEADER_FIGURE.up;
+/**
+ * The share of its one size the marching character is drawn at: 1 by default; whoever sets the standing characters'
+ * share (people/onboard.mjs setCharacterShare) sets this one with it, so that a character is one size standing and
+ * marching.
+ */
+let share = 1;
+export function setMarcherShare(k) { share = Number.isFinite(k) && k > 0 ? k : 1; }
+/**
+ * What is laid under the marching character's frame before the frame is drawn (people/leader-motion.mjs
+ * paintLeaderMotion `edge`): null by default, the frame as it is; whoever sets the standing characters' edge
+ * (people/onboard.mjs setCharacterEdge) sets this one with it, so that a character is one picture standing and marching.
+ */
+let edge = null;
+export function setMarcherEdge(fn) { edge = typeof fn === 'function' ? fn : null; }
 /** The character's unit at `zoom`: as on the board, and never under MARCHER.minPx tall on screen. */
-export const marcherUnit = zoom => Math.max(MARCHER.unit, MARCHER.minPx / (zoom * tall(1)));
+export const marcherUnit = zoom => Math.max(MARCHER.unit * share, (MARCHER.minPx * share) / (zoom * tall(1)));
 /** How tall the marching figure is drawn at `zoom` (world px): the tag over it hangs above this. */
 export const marcherTop = (zoom, lead = true) => (lead ? tall(marcherUnit(zoom)) : Math.max(MARCHER.miniUnit, MARCHER.miniMinPx / zoom) * 1.5);
 
@@ -62,7 +76,7 @@ export function paintMarcher(g, spot, { zoom = 1, faction = 0, unit = 0, now = 0
     const u = marcherUnit(zoom), key = MOTION_LEADERS[faction]?.key;
     if (!key) return false;
     paintContactShadow(g, spot.x, spot.y, u, 0.9);
-    return paintLeaderMotion(g, spot.x, spot.y, u, { leader: key, motion: go ? 'walk' : 'idle', share: go ? (t * MARCHER.pace) % 1 : 0, looping: true, face: spot.face, own: true });
+    return paintLeaderMotion(g, spot.x, spot.y, u, { leader: key, motion: go ? 'walk' : 'idle', share: go ? (t * MARCHER.pace) % 1 : 0, looping: true, face: spot.face, own: true, edge });
   }
   const s = Math.max(MARCHER.miniUnit, MARCHER.miniMinPx / zoom), kind = MINI_KINDS[unit] ?? MINI_KINDS[0];
   return paintMini(g, spot.x, spot.y, s, kind, { faction, face: spot.face, walking: go, step: go ? t * MARCHER.miniPace + spot.i * 0.37 : 0, shade: MARCHER.shade, own: true });

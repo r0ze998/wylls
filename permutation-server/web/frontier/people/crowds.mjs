@@ -24,7 +24,7 @@ import { FACTION_FILL, FACTION_DARK, shade } from './avatar.mjs';
 import { paintPlayerFace } from './faces.mjs';
 import { SKIN, HAIR } from './identity.mjs';
 import { lifeAt } from './life.mjs';
-import { paintToken, routePoints, alongPath, paintRoad, scaffold, progressBadge } from './units.mjs';
+import { paintToken, routePoints, alongPath, paintRoad, scaffold, scaffoldStages, progressBadge } from './units.mjs';
 import { paintBadge } from './activity.mjs';
 import { standing, upright } from '../map/tilt.mjs';
 
@@ -41,6 +41,12 @@ export const PEOPLE_BUDGET = 900;
 export const RESIDENTS = Object.freeze([3, 5, 8, 9]);
 /** Animation frame interval while figures are on screen (ms). */
 export const PEOPLE_FRAME_MS = 70;
+/**
+ * With the scaffold's stages on (people/units.mjs setScaffoldStages), the share of the stages' run a building being
+ * built starts from: past the first of the four, the staked plot, which is the look of an item that only waits its
+ * turn — so the one being built is never taken for one that waits (its first course is laid as it begins).
+ */
+export const BUILDING_FROM = 0.25;
 
 const CLOTH = ['#8a6a46', '#6f7a52', '#9a7a5a', '#5f6a74', '#a08a62', '#7a5a4a'];
 const hash = (a, b, c = 0) => { let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b9); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; };
@@ -331,7 +337,9 @@ export function paintPeople(ctx, { tiles = [], zoom = 1, t = (globalThis.perform
     // (`scaffoldAt(u)`: the map says where the scaffold stands on this village; `ring` false: it draws the ring itself, upright, with its labels)
     // (`c`: the viewer's own village has a scaffold for every item of its queue; one that waits its turn is smaller and fainter)
     const { x, y, scale = 1, alpha = 1 } = scaffoldAt?.(u, c) ?? { x: u.x - RADIUS * 0.44, y: u.y + RADIUS * 0.22 };
-    standing(ctx, up?.(x, y) ?? null, x, y, () => { ctx.save(); ctx.globalAlpha *= alpha; scaffold(ctx, x, y, size * 0.9 * scale, c.queued ? 0 : t); ctx.restore(); });
+    // (the living map, living/: the building as far along as it is; an item that waits is its staked plot, at full size and strength)
+    const staged = scaffoldStages();
+    standing(ctx, up?.(x, y) ?? null, x, y, () => { ctx.save(); ctx.globalAlpha *= staged ? 1 : alpha; scaffold(ctx, x, y, size * 0.9 * (staged ? Math.max(scale, 0.86) : scale), c.queued ? 0 : t, staged ? (c.queued ? 0 : BUILDING_FROM + (1 - BUILDING_FROM) * (c.share ?? 0)) : null); ctx.restore(); });
     if (ring && r >= PEOPLE_FULL_R) progressBadge(ctx, x - size * 0.1, y - size * 0.7, k, c.share ?? 0, c.label ?? '', { side: 'left' });
     n++;
   }
