@@ -6,6 +6,8 @@
 
 ## 0. いまの状態
 
+> **2026-12-01 訂正：** 下の「コードは未統合」は 10-04 の状態です。AI 市民のコードは 10-12 にこの木へ統合され、いまは `permutation-gateway/citizens/`（mind・memory・persona・social・audit など）にあります。
+
 - 【作成中】AI 市民のコードは、ブランチ frontier/ai-integ にあります。この提出用の木（frontier/unify）には、契約書とその関連文書だけが入っていて、コードは未統合です。統合は 10-12 朝の工程（I-C）です。〔出典: docs/frontier/ai-citizens/AI-CITIZENS-CONTRACT.md:865-869、docs/GAME-DESIGN.ja.md 4 章の冒頭〕
 - ブランチ上で【動いている】のは、6 体のローカルのスモークテスト smoke-b3 までです。有効な選択は 52 回中 52 回、検証（verify-minds）は合格しました。標本は小さく（6 体、全員 Conqueror、判断 52 回）、契約の合格条件の「判断 300 回以上」には届いていません。12 体の A/B テスト、18 体の本走、録画は、まだ一度も実行していません。〔出典: docs/GAME-DESIGN.ja.md 4.1、4.9、ai-integ:docs/frontier/ai-citizens/RUNS.md:28-34〕
 - 契約書の版。この木の契約書は v1.3（コミット 19fe89c）です。ai-integ にあるものには、さらに R12 の改訂（自軍の「勝ち」の定義）が入っています。〔出典: docs/GAME-DESIGN.ja.md 0.2〕
