@@ -1127,7 +1127,7 @@ jobs:
     # (#415's smoke-muted.mjs checks one launch, smoke-bgm.mjs's options; the other scripts had the static scan only.)
     env:
       NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
-      WYLLS_MUTE_BELT_LOG: ${{ runner.temp }}/mute-belt.jsonl
+      WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -1451,7 +1451,7 @@ jobs:
         # test-gaps-29: the runtime mute belt, as in walletless-demo (on this step only: the cargo and npm tests above run as before)
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
-          WYLLS_MUTE_BELT_LOG: ${{ runner.temp }}/mute-belt.jsonl
+          WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
         run: |
           npm ci --ignore-scripts
           npx playwright-core install --with-deps chromium
@@ -1478,5 +1478,5 @@ jobs:
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:
-          WYLLS_MUTE_BELT_LOG: ${{ runner.temp }}/mute-belt.jsonl
+          WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
         run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job key-tests --dir permutation-gateway/demo
