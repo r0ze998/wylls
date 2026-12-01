@@ -3699,6 +3699,13 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   //  here, not taken for "a later turn of this province" — syncBattleWorld; and only this world's scenes are compared)
   syncBattleWorld();
   if ((auto || still) && (FS.battles ?? []).some(b => (b.world === undefined || b.world === world) && b.scene.p === p && b.scene.q === q && b.scene.bell > bell && battleLive(b, performance.now() / 1000))) return null;
+  // (a scene the page starts by itself, without the camera, and then does not stage — its clash cannot be read, nothing
+  //  in it is to be staged, or it cannot be seen whole: the three `unseen()` below, each before the line that ends the
+  //  start — is told to the effects layer, `battle:unseen`: where the scene had its place in the turn's order, the
+  //  result is marked on the map instead, fx/stage.mjs. Said only of a start that is still this world's and not
+  //  overtaken — after the checks above, like every effect of this function —, and not of one with the camera)
+  const unseen = () => { if (auto && !focus) fxEmit('battle:unseen', { p, q, bell }); };
+  if (!r?.ok || !r.inputs) unseen();
   if (!r?.ok || !r.inputs) return false;
   let before = null;
   try { before = r.report?.province_before_b64 ? decodeAccount('Province', fromBase64(r.report.province_before_b64)) : null; } catch { before = null; }
@@ -3706,6 +3713,7 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   // (the viewer's own villages in the province: the map draws them larger, and a fight there is staged before them)
   const ownTiles = new Set((FS.holdings ?? []).filter(h => h.p === p && h.q === q && Number.isInteger(h.tile)).map(h => h.tile));
   const scene = battleScene({ p, q, bell, inputs: r.inputs, before, after: after && after.resolvedNext > bell ? after : null, ownTiles });
+  if (!scene) unseen();
   if (!scene) return false;
   // (a scene the page stages by itself, with no flight to it — "pan to combat" is the player's to switch on — plays
   // only where it can be seen whole: staged at the edge of the picture it was cut by the screen. Out of sight, the
@@ -3716,6 +3724,7 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
       const c = project(hx.q, hx.r), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
       const mx = Math.min(170, size.width * 0.22);
       const whole = FS.view.lod === 'tile' && at.x > (ins.left ?? 0) + mx && at.x < size.width - (ins.right ?? 0) - mx && at.y > (ins.top ?? 0) + 130 && at.y < size.height - (ins.bottom ?? 0) - 110;
+      if (!whole) unseen();
       if (!whole) return false;
     }
   }
