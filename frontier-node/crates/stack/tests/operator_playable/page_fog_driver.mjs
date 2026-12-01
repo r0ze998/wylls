@@ -17,6 +17,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { muted } from '../../../../../scripts/browser/muted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(here, '../../../../../permutation-gateway/screens/package.json'));
@@ -74,7 +75,7 @@ const postA = body => new Promise((res, rej) => {
 const pageA = { who: 'A', eval: js => postA({ js }), shot: name => postA({ shot: `fog-${name}` }) };
 
 // ---- the two observers
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 const register = (page, seedHex) => page.evaluate(async seedHex => {
   const W = await import('/frontier/wallet.mjs'); const S = await import('/frontier/session.mjs');
   const seed = Uint8Array.from(seedHex.match(/../g).map(h => parseInt(h, 16)));

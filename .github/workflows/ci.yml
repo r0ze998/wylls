@@ -101,6 +101,13 @@ jobs:
         run: |
           node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt
           scripts/ci/node-keyfree.sh scripts/ci doc-links.test.mjs
+      # mute-audio-ci (r0ze 2026-12-01: workers' headless Chromium played the demo BGM out loud): every browser start in
+      # the repository (Playwright launch, a hand-started Chrome for CDP, a shell/workflow command line) has --mute-audio,
+      # through scripts/browser/muted.mjs; the only way out is muted(…, { audible: '<why>' }), listed by the scan.
+      - name: Every browser start is muted (static scan and its own tests; no browser)
+        run: |
+          node scripts/ci/browser-mute.mjs
+          scripts/ci/node-keyfree.sh scripts/ci browser-mute.test.mjs
 
   receipt-tests:
     name: Solana receipt scaffold tests

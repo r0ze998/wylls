@@ -18,6 +18,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -59,7 +60,7 @@ const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-15-chip.html`;
 const off = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 try {
   for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     const [w, h] = v.split('x').map(Number), phone = w < 760;

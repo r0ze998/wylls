@@ -22,6 +22,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 export const IDLE_SHARE = 0.6, LAYOUT_PER_FRAME = 0.5;
 const { values: opt } = parseArgs({ options: {
@@ -169,7 +170,7 @@ async function run(view, lang, browser) {
   return { out, stats };
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 const results = [];
 // (one context at a time: the frame counts are the point)
 for (const v of opt.view.split(',')) for (const l of opt.lang.split(',')) {

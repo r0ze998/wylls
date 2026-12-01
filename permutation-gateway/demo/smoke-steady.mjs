@@ -44,6 +44,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
 import { bootProblems } from './steady-judge.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 export const REST_MS = 4000, LOAD_MS = 3000, COVER_MS = 12_000, SIDE_MIN = 40, PRESS_MS = 3000, MIN_FPS = 20, SETTLE_FRAMES = 20;
 const { values: opt } = parseArgs({ options: {
@@ -260,7 +261,7 @@ async function run(view, lang, browser) {
   return out;
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 for (const v of opt.view.split(',')) for (const l of opt.lang.split(',')) {
   const out = await run(v, l, browser).catch(e => { fails.push(`[${v} ${l}] ${e.message.split('\n')[0]}`); return [`FAIL [${v} ${l}] ${e.message.split('\n')[0]}`]; });
   for (const x of out) say(x);
