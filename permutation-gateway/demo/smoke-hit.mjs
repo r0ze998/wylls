@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -74,7 +75,7 @@ const probe = named => {
 };
 
 const VILLAGE = ['.hand-build', '.hand-train', '.hand-muster', '.hand .hand-acts button:last-child', '.hand [data-act="hand-close"]'], HOST = ['.hand-march', '.hand .hand-acts button:nth-child(2)', '.hand [data-act="hand-close"]'];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const [width, height] = view.split('x').map(Number), touch = width < 1000;
   TAG = `${view} ${lang}`;

@@ -24,6 +24,7 @@ import { syntheticPreparation } from './codex/prepare-observation.mjs';
 import { createExpeditionPrepare } from '../src/frontier/expedition-prepare.mjs';
 import { expeditionPrepareRoutes } from '../src/frontier/routes/expedition-prepare.mjs';
 import { decode as decodeFrontier } from '../../permutation-server/web/frontier/fcodec.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 // Imported only after the built-in guard above. The audited 1.58.2 launch path
 // creates no certificate: no proxy, clientCertificates or remote browser.
@@ -576,7 +577,7 @@ for (const vp of [{width:1440,height:900,name:'desktop'}, {width:390,height:844,
     const errors = [], requests = [], outDir = process.env.WYLLS_SCREEN_OUT ?? '/tmp/wylls-boundary-browser-20261110';
     let browser, ctx, page, releaseReads;
     try {
-      browser = await chromium.launch({channel:'chromium',chromiumSandbox:true});
+      browser = await chromium.launch(muted({channel:'chromium',chromiumSandbox:true}));
       ctx = await browser.newContext({viewport:{width:vp.width,height:vp.height},isMobile:phone,hasTouch:phone,locale:'ja-JP',timezoneId:'UTC',serviceWorkers:'block'});
       await NK.prepare(ctx,{wallet:GOLDEN.wallet},{lang:'ja'});
       await ctx.route('**/seal-worker.mjs',route=>route.abort('blockedbyclient'));
@@ -710,7 +711,7 @@ for (const vp of [{width:1440,height:900,name:'desktop'}, {width:390,height:844,
     const outDir=process.env.WYLLS_SCREEN_OUT??'/tmp/wylls-prepare-browser-20261110';
     let browser,ctx,page,releaseReads;
     try {
-      browser=await chromium.launch({channel:'chromium',chromiumSandbox:true});
+      browser=await chromium.launch(muted({channel:'chromium',chromiumSandbox:true}));
       ctx=await browser.newContext({viewport:{width:vp.width,height:vp.height},isMobile:phone,hasTouch:phone,locale:'ja-JP',timezoneId:'UTC',serviceWorkers:'block'});
       await NK.prepare(ctx,{wallet:GOLDEN.wallet},{lang:'ja'});
       await ctx.route('**/seal-worker.mjs',route=>route.abort('blockedbyclient'));
@@ -778,7 +779,7 @@ for (const vp of [{width:1440,height:900,name:'desktop'}, {width:390,height:844,
     const outDir=process.env.WYLLS_SCREEN_OUT??'/tmp/wylls-return-browser-20261110';
     let browser,ctx,page,releaseReads;
     try {
-      browser=await chromium.launch({channel:'chromium',chromiumSandbox:true});
+      browser=await chromium.launch(muted({channel:'chromium',chromiumSandbox:true}));
       ctx=await browser.newContext({viewport:{width:vp.width,height:vp.height},isMobile:phone,hasTouch:phone,
         locale:'ja-JP',timezoneId:'UTC',serviceWorkers:'block'});
       await NK.prepare(ctx,{wallet:GOLDEN.wallet},{lang:'ja'});
@@ -862,7 +863,7 @@ for (const vp of [{width:1440,height:900,name:'desktop'}, {width:390,height:844,
     const outDir = process.env.WYLLS_SCREEN_OUT ?? '/tmp/wylls-route-preview-20261108';
     let browser, ctx, page;
     try {
-      browser = await chromium.launch({ channel:'chromium', chromiumSandbox:true });
+      browser = await chromium.launch(muted({ channel:'chromium', chromiumSandbox:true }));
       ctx = await browser.newContext({ viewport: {width:vp.width,height:vp.height}, isMobile:phone, hasTouch:phone, locale:'ja-JP', timezoneId:'UTC', serviceWorkers:'block' });
       await mkdir(outDir, { recursive:true });
       await NK.prepare(ctx, { wallet:GOLDEN.wallet }, { lang:'ja' });

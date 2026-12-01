@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as W from './world.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const out = resolve(arg('out', '../../.local/shots/states'));
@@ -168,7 +169,7 @@ const STATES = [
 ];
 
 const srv = await startServer();
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const results = [];
 mkdirSync(out, { recursive: true });
 let failed = 0;

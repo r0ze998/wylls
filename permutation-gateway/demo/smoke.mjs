@@ -37,6 +37,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { serveStatic, TYPES } from './serve.mjs';
 import { REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations } from './smoke-rel-judge.mjs';
 import { hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 /** dist/ served at `origin` + `prefix` inside the browser (no socket): `{url, route, offsite, close()}`. */
 function routedHost(origin, prefix) {
@@ -74,7 +75,7 @@ const TAGNAME = `${opt.lang}${opt.mobile ? '-mobile' : ''}${opt.path ? '-' + opt
 const shot = async (page, name) => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAGNAME}-${name}.png` }); };
 
 const srv = opt.origin ? routedHost(opt.origin, opt.prefix) : await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
-const browser = await chromium.launch({ headless: !opt.headed });
+const browser = await chromium.launch(muted({ headless: !opt.headed }));
 const view = opt.mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: Number(opt.width), height: Number(opt.height) } };
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
 if (srv.route) await context.route('**/*', srv.route);

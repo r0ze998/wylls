@@ -19,12 +19,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const OUT = process.env.WORLD_NOT_OPEN_OUT ?? path.join(tmpdir(), 'wylls-world-not-open');
 mkdirSync(OUT, { recursive: true });
 const OPENS = 4_070_000_000;   // (2098-12-21 11:33:20 UTC = 20:33 in Tokyo: "not yet" whenever this runs)
 let srv, browser;
-before(async () => { srv = await startServer({ keyless: true, port: Number(process.env.WORLD_NOT_OPEN_PORT ?? 0) }); browser = await chromium.launch(); });
+before(async () => { srv = await startServer({ keyless: true, port: Number(process.env.WORLD_NOT_OPEN_PORT ?? 0) }); browser = await chromium.launch(muted()); });
 after(async () => { await browser?.close(); await srv?.close(); });
 
 const W = {

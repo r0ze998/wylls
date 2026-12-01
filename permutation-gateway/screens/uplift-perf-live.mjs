@@ -6,11 +6,12 @@
 //   node uplift-perf-live.mjs <runs> <label>=<url> [<label>=<url> …]
 //   e.g. before=http://127.0.0.1:41396/frontier/frontier/spectate.html?intro=0&probe=2&at=1,0,30,0.9
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const runs = Number(process.argv[2]);
 const targets = process.argv.slice(3).map(a => { const i = a.indexOf('='); return [a.slice(0, i), a.slice(i + 1)]; });
 if (!(runs > 0) || !targets.length) { console.error('usage: node uplift-perf-live.mjs <runs> <label>=<url> …'); process.exit(2); }
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const stats = s => { const a = s.slice().sort((x, y) => x - y), q = p => a[Math.min(a.length - 1, Math.floor(a.length * p))]; return a.length ? { n: a.length, p50: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), max: +a[a.length - 1].toFixed(1) } : null; };
 try {
   for (const [label, url] of targets) {

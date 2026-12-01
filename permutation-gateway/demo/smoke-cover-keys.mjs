@@ -20,6 +20,7 @@
 //   K5  after: aria-hidden / aria-busy taken back, the focus on what the page last focused (if it can take it) or the body;
 //       Tab focuses a page control, keys reach the page again, Enter on Relations (where it shows) opens its panel
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -179,7 +180,7 @@ async function run(view, lang, browser) {
   return out;
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 for (const v of opt.view.split(',')) for (const l of opt.lang.split(',')) {
   const out = await run(v, l, browser).catch(e => { fails.push(`[${v} ${l}] ${e.message.split('\n')[0]}`); return [`FAIL [${v} ${l}] ${e.message.split('\n')[0]}`]; });
   for (const x of out) say(x);

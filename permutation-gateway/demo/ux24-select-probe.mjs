@@ -5,10 +5,11 @@
 // Prints the host bar's buttons and every order's answer; the shots go to OUT.
 import { chromium } from 'playwright-core';
 import { serveStatic } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 const OUT = process.env.OUT, MOB = process.env.MOB === '1', LANG = process.env.LANG2 || 'en';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const srv = await serveStatic({ dir: new URL('dist', import.meta.url).pathname, port: Number(process.env.PORT ?? 41851), prefix: '/wylls/' });
-const b = await chromium.launch();
+const b = await chromium.launch(muted());
 const ctx = await b.newContext(MOB ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, locale: LANG==='ja'?'ja-JP':'en-US' } : { viewport: { width: 1440, height: 900 }, locale: LANG==='ja'?'ja-JP':'en-US' });
 const page = await ctx.newPage();
 page.on('pageerror', e => console.log('PAGEERR', e.message));

@@ -34,6 +34,7 @@ import { TYPES } from './serve.mjs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { TEXT } from './src/goalhud.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -100,7 +101,7 @@ globalThis.__tg18.ready = true;
 `;
 
 const off = [], nonGet = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 async function open({ w, h, touch, lang }) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch, deviceScaleFactor: touch ? 2 : 1, locale: lang === 'ja' ? 'ja-JP' : 'en-US', serviceWorkers: 'block' });
   await ctx.route('**/*', async r => {
