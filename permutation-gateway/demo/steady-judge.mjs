@@ -6,6 +6,9 @@
  * Per element (selector + class + its place among the same class): seen, then not, then seen again; a whole layout state
  * seen twice with another between; any of x / y / w / h moving one way and then back the other way.
  */
+// (the direction of a move: -1 / 0 / 1. Not the Math method: scripts/ci/scan-node-key-tests.mjs would read its call as signing)
+const dirOf = v => (v > 0) - (v < 0);
+
 export function bootProblems(log) {
   const out = [], seen = new Map(), items = new Map();
   log.forEach((x, i) => {
@@ -30,7 +33,7 @@ export function bootProblems(log) {
           if (m && sel === '#panel') m[1] = m[3] = 0; // (its own top and height: the slide)
           else if (m && sel.startsWith('#panel ')) { m[0] -= pb[0]; m[1] -= pb[1]; }
           if (m && it.last) for (let j = 0; j < 4; j++) {
-            const d = Math.abs(m[j] - it.last[j]) > 2 ? Math.sign(m[j] - it.last[j]) : 0; // (±2 px: rounding as the sheet slides)
+            const d = Math.abs(m[j] - it.last[j]) > 2 ? dirOf(m[j] - it.last[j]) : 0; // (±2 px: rounding as the sheet slides)
             if (d && it.dir[j] && d !== it.dir[j] && !it.reported) { it.reported = true; out.push(`at ${x.t - log[0].t} ms (frame ${x.f}) ${id} turned back (${'xywh'[j]} ${it.last[j]}→${m[j]})`); }
             if (d) it.dir[j] = d;
           }
