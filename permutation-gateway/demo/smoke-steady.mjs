@@ -185,11 +185,26 @@ async function run(view, lang, browser) {
       const banners = [...document.querySelectorAll('#panel [data-act="pick-faction"]')].map(e => { const b = r(e); return Math.round(Math.min(b.bottom, foot) - Math.max(b.top, top)); });
       const pl = document.querySelector('#panel .dg-pickline'), plr = r(pl);
       const btn = document.querySelector('#panel .nc-btn'), br = r(btn);
-      return { banners, rule: pl ? { top: Math.round(plr.top - top), bottom: Math.round(foot - plr.bottom), text: pl.textContent.length } : null, button: br ? [Math.round(br.top), Math.round(br.bottom), innerHeight] : null, scroll: (phoneScroller => phoneScroller ? phoneScroller.scrollTop : 0)(panel) };
+      // (test-gaps-25: one row, inside the screen's width, nothing scrolled, and what is on screen is the one a tap hits —
+      //  the banners' and the start button's centres are theirs, not under another layer)
+      const bs = [...document.querySelectorAll('#panel [data-act="pick-faction"]')].map(r);
+      const scrolled = [...document.querySelectorAll('#panel, #panel *')].filter(e => e.scrollTop > 0).map(e => `${e.id || e.className}:${e.scrollTop}`);
+      const hits = (e, b) => { const t = b && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!t && (t === e || e.contains(t)); };
+      const bannerHits = [...document.querySelectorAll('#panel [data-act="pick-faction"]')].map(e => hits(e, r(e)));
+      return { banners, rule: pl ? { top: Math.round(plr.top - top), bottom: Math.round(foot - plr.bottom), text: pl.textContent.length } : null, button: br ? [Math.round(br.top), Math.round(br.bottom), innerHeight] : null, scroll: (phoneScroller => phoneScroller ? phoneScroller.scrollTop : 0)(panel),
+        row: bs.length ? Math.round(Math.max(...bs.map(b => b.top)) - Math.min(...bs.map(b => b.top))) : -1, inside: bs.every(b => b.left >= 0 && b.right <= innerWidth) && (!br || (br.left >= 0 && br.right <= innerWidth)),
+        scrolled, bannerHits, buttonHit: !!btn && hits(btn, br), buttonH: br ? Math.round(br.height) : 0 };
     });
     check(side.banners.length === 6 && side.banners.every(h => h >= SIDE_MIN), `S4 all 6 banners show ≥ ${SIDE_MIN} px above the confirm line (${side.banners.join(', ')} px)`);
     check(!!side.rule && side.rule.top >= 0 && side.rule.bottom >= 0 && side.rule.text > 40, `S4 the win rule shows whole (${JSON.stringify(side.rule)})`);
     check(!!side.button && side.button[0] >= 0 && side.button[1] <= side.button[2], `S4 the start button is on screen (${JSON.stringify(side.button)})`);
+    // (test-gaps-25: what nit-3 promised and the lines above did not hold — 6 banners in ONE row, all inside the width, no
+    //  scroll needed, and each banner and the start button take a tap at their centre; the start button keeps 44 px)
+    check(side.banners.length === 6 && side.row >= 0 && side.row <= 2, `S4 the 6 banners stand in one row (tops differ by ${side.row} px)`);
+    check(side.inside, 'S4 every banner and the start button are inside the screen\'s width');
+    check(side.scrolled.length === 0, `S4 nothing in the sheet is scrolled (${side.scrolled.join(', ') || 'none'})`);
+    check(side.bannerHits.length === 6 && side.bannerHits.every(Boolean), `S4 a tap at each banner's centre hits that banner (${side.bannerHits.map(x => x ? 'y' : 'n').join('')})`);
+    check(side.buttonHit && side.buttonH >= 44, `S4 a tap at the start button's centre hits it, ${side.buttonH} px tall (≥ 44)`);
   }
   // (the sheet's own entrance — it slides up as it is first filled — is over once SETTLE_FRAMES frames in a row are alike)
   const settled = await page.evaluate(async n => {
