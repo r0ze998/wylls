@@ -360,9 +360,18 @@ export function villageWork(holding, now = 0, { starts = null, oreExtra = null }
   // (`oreExtra`: the village's terrain ore on S1, as buildingsOf takes it; without it a S1 village's mines read 0)
   const queue = [], built = buildingsOf(holding, { oreExtra }), ahead = [0, 0, 0, 0, 0, 0];
   let prev = null;
+  // (the record's slots are not in the order of the work: the program puts a new item in the first FREE slot and
+  // starts it when everything queued is done — holding.rs enqueue —, so a slot freed by a finished building holds the
+  // newest item. The order of the work is the order of the times: found on the sample world, 2026-11-18, where the
+  // map's first scaffold and its ring were the item that waits)
+  const under = [];
   (holding.queue ?? []).forEach((q, slot) => {
     const doneAt = Number(q?.doneAt ?? 0);
     if (!(doneAt > 0) || !(doneAt > now) || !q.kind) return;
+    under.push({ q, slot, doneAt });
+  });
+  under.sort((a, b) => a.doneAt - b.doneAt || a.slot - b.slot);
+  under.forEach(({ q, slot, doneAt }) => {
     const kind = q.kind === QUEUE_KIND.TIER_UP ? 'tier' : q.kind === QUEUE_KIND.WALLS ? 'walls' : 'build';
     const item = queueItem(q);
     // the record keeps when an item is done, not when it began. The queue is serial: an item begins when the one
