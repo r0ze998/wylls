@@ -58,13 +58,13 @@ const WORD = '(plain || !still.has(turnKey(was.dest, was.bell)))', KEPT_ENG = 'c
 const NAME_OF = 'const name = d ? named(was.destNames, was.destName) ?? destOf(m) : null;', BY_HAND = 'if (!next.kept) for (const [k, was] of prev.marches) {';
 const NAMES_NOW = 'const nameNow = dest && Number.isInteger(dest.tile) ? destPlace(FS, dest) : null;\n    // (B11 round 2: the same name in every language, kept beside it — a notice made later names the place in each)\n    const namesNow = dest && Number.isInteger(dest.tile) ? inEachLang(() => destPlace(FS, dest)) : null;';
 // (fx/stage.mjs, unit 1's mend of 2026-12-01 — a battle that had its place in the turn's order and is not staged is
-// marked instead: the cue that sets the wait, how long it lasts, the start that ends it, the mark, what was kept for
-// the scene, and when a battle without the camera is given a scene's place at all)
-const CUE_SET = 'awaited = cue.battle && !cue.focus ? { key: battleKey(cue.battle), cue, until, kept } : null;', CUE_END = `onEnd: () => { ${CUE_SET} bus.emit('turn:scene', cue); } });`;
-const UNTIL = 'const cue = pubResult(x), until = x.at + scene, kept', START = '    if (awaited && p.play.scene && awaited.key === battleKey(p.play.scene)) awaited = null;';
-const MARK = '    playResult(fx, { ...w.cue, result: w.cue.kind });', LATE = '    if (now > w.until) return;\n';
-const FREED = '    for (const [times, key] of [[held, w.kept.tile], [fought, w.kept.province]]) if (key && times.get(key) === w.until) times.set(key, now + RESULT_SECS);\n';
-const CLOSE = "return lod === undefined || lod === null || lod === 'tile'; };", GATE = 'if (!x.focus && !(w && fx.onStage(w.x, w.y) && drawnClose())) return 0;';
+// marked instead: the cue that sets the wait, how long it lasts, the start that ends it, the mark, and when a battle
+// without the camera is given a scene's place at all)
+const CUE_SET = 'awaited = cue.battle && !cue.focus ? { key: battleKey(cue.battle), cue, until } : null;', CUE_END = `onEnd: () => { ${CUE_SET} bus.emit('turn:scene', cue); } });`;
+const UNTIL = 'const cue = pubResult(x), until = x.at + scene;', START = '    if (awaited && p.play.scene && awaited.key === battleKey(p.play.scene)) awaited = null;';
+const MARK = '    if (fx.clock.now() <= w.until) playResult(fx, { ...w.cue, result: w.cue.kind });';
+const CLOSE_LINE = "const drawnClose = () => { const lod = fx.map?.lod; return lod === undefined || lod === null || lod === 'tile'; };", CLOSE = "return lod === undefined || lod === null || lod === 'tile'; };";
+const GATE = 'if (!x.focus && !(w && fx.onStage(w.x, w.y) && drawnClose())) return 0;';
 const MUTANTS = [
   // ---- what is known of the turn
   ['the summary is taken whatever its turn', 's.engagements != null && Number(s.bell) === arrive', 's.engagements != null'],
@@ -319,28 +319,28 @@ const MUTANTS = [
   ['the quiet line of the province is not made when a march of the viewer\'s arrives there in the very next turn (unit 1\'s re-check)', "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;", "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q) || [...next.marches.values()].some(m => m.pipeline !== 'resolved' && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b + 1)) continue;"],
   // (a battle that had its place in the turn's order and that the page then does not stage is marked instead:
   //  fx/stage.mjs `awaited`, `battle:unseen` — the hole the third look found, mended on the owner's word; and the
-  //  second mending, after the look at the first: no place on a map drawn back, only scenes without the camera are
-  //  awaited, what was kept for the scene is the mark's. The texts are named above: CUE_END … GATE)
-  ['a scene the page does not stage leaves no mark', MARK, '    void 0;', 'fx/stage.mjs'],
-  ['a scene the page does not stage is marked each time it is said', '    awaited = null;\n    const now = fx.clock.now();\n    if (now > w.until) return;', '    const now = fx.clock.now();\n    if (now > w.until) return;', 'fx/stage.mjs'],
+  //  second mending, after the look at the first: no place on a map drawn back, and only scenes without the camera
+  //  are awaited. The texts are named above: CUE_END … GATE)
+  ['a scene the page does not stage leaves no mark', MARK, '    if (fx.clock.now() <= w.until) void 0;', 'fx/stage.mjs'],
+  ['a scene the page does not stage is marked each time it is said', '    awaited = null;\n    if (fx.clock.now() <= w.until)', '    if (fx.clock.now() <= w.until)', 'fx/stage.mjs'],
   ['a scene that was staged is still awaited: a later word of a scene not staged marks it', START, '', 'fx/stage.mjs'],
   ['a start of any scene is the answer to the cue that is awaited', START, '    if (awaited && p.play.scene) awaited = null;', 'fx/stage.mjs'],
   ['a start with the camera is no answer to the cue (the look at the mend: S13)', START, '    if (awaited && !p.focus && p.play.scene && awaited.key === battleKey(p.play.scene)) awaited = null;', 'fx/stage.mjs'],
-  ['a scene not staged is marked however late the word comes', LATE, '', 'fx/stage.mjs'],
+  ['a scene not staged is marked however late the word comes', MARK, '    playResult(fx, { ...w.cue, result: w.cue.kind });', 'fx/stage.mjs'],
   ['a scene is awaited from the moment it is given its place, not from its cue', CUE_END, `onEnd: () => bus.emit('turn:scene', cue) }); ${CUE_SET}`, 'fx/stage.mjs'],
   ['the wait is set after the page has been told (the look at the mend: S01)', CUE_END, `onEnd: () => { bus.emit('turn:scene', cue); ${CUE_SET} } });`, 'fx/stage.mjs'],
-  ['the first cue stays awaited until it is answered: a later cue is not awaited (the look at the mend: S03)', CUE_SET, 'awaited = awaited ?? (cue.battle && !cue.focus ? { key: battleKey(cue.battle), cue, until, kept } : null);', 'fx/stage.mjs'],
-  ['a scene with the camera is awaited too: a second start\'s word marks a scene that is staged', CUE_SET, 'awaited = cue.battle ? { key: battleKey(cue.battle), cue, until, kept } : null;', 'fx/stage.mjs'],
-  ['only a scene with the camera is awaited', CUE_SET, 'awaited = cue.battle && cue.focus ? { key: battleKey(cue.battle), cue, until, kept } : null;', 'fx/stage.mjs'],
+  ['the first cue stays awaited until it is answered: a later cue is not awaited (the look at the mend: S03)', CUE_SET, 'awaited = awaited ?? (cue.battle && !cue.focus ? { key: battleKey(cue.battle), cue, until } : null);', 'fx/stage.mjs'],
+  ['a scene with the camera is awaited too: a second start\'s word marks a scene that is staged', CUE_SET, 'awaited = cue.battle ? { key: battleKey(cue.battle), cue, until } : null;', 'fx/stage.mjs'],
+  ['only a scene with the camera is awaited', CUE_SET, 'awaited = cue.battle && cue.focus ? { key: battleKey(cue.battle), cue, until } : null;', 'fx/stage.mjs'],
   ['a scene not staged is marked on the province\'s middle, not on the tile of its notice', '{ ...w.cue, result: w.cue.kind }', '{ ...w.cue, tile: null, result: w.cue.kind }', 'fx/stage.mjs'],
-  ['the mark of a scene not staged comes half a second after the word (the look at the mend: S18)', MARK, '    playResult(fx, { ...w.cue, result: w.cue.kind }, 0.5);', 'fx/stage.mjs'],
+  ['the mark of a scene not staged comes half a second after the word (the look at the mend: S18)', MARK, '    if (fx.clock.now() <= w.until) playResult(fx, { ...w.cue, result: w.cue.kind }, 0.5);', 'fx/stage.mjs'],
   ['word of any scene not staged marks the one that is awaited', '    if (!w || w.key !== battleKey(b)) return;', '    if (!w) return;', 'fx/stage.mjs'],
   ['a scene not staged in another turn of the province marks this turn\'s', 'const battleKey = b => `${b.p},${b.q},${b.bell}`;', 'const battleKey = b => `${b.p},${b.q}`;', 'fx/stage.mjs'],
   ['a scene not staged in another province marks this one\'s', 'const battleKey = b => `${b.p},${b.q},${b.bell}`;', 'const battleKey = b => `${b.bell}`;', 'fx/stage.mjs'],
-  ['a scene is awaited without end', UNTIL, 'const cue = pubResult(x), until = Infinity, kept', 'fx/stage.mjs'],
-  ['a scene is awaited for no time at all', UNTIL, 'const cue = pubResult(x), until = x.at, kept', 'fx/stage.mjs'],
-  ['a scene is awaited from the reading, not from its place in the order (the look at the mend: S11)', UNTIL, 'const cue = pubResult(x), until = now + scene, kept', 'fx/stage.mjs'],
-  ['a scene is awaited for the page\'s seconds of it, not the seconds of its place — reduced motion, effects off (the look at the mend: S08)', UNTIL, 'const cue = pubResult(x), until = x.at + x.scene, kept', 'fx/stage.mjs'],
+  ['a scene is awaited without end', UNTIL, 'const cue = pubResult(x), until = Infinity;', 'fx/stage.mjs'],
+  ['a scene is awaited for no time at all', UNTIL, 'const cue = pubResult(x), until = x.at;', 'fx/stage.mjs'],
+  ['a scene is awaited from the reading, not from its place in the order (the look at the mend: S11)', UNTIL, 'const cue = pubResult(x), until = now + scene;', 'fx/stage.mjs'],
+  ['a scene is awaited for the page\'s seconds of it, not the seconds of its place — reduced motion, effects off (the look at the mend: S08)', UNTIL, 'const cue = pubResult(x), until = x.at + x.scene;', 'fx/stage.mjs'],
   ['the bell ends the wait (the look at the mend: S25)', 'turn = p.turn ?? null; results = [];', 'turn = p.turn ?? null; results = []; awaited = null;', 'fx/stage.mjs'],
   ['other results that come meanwhile end the wait (the look at the mend: S26)', '    const ordered = orderResults(fresh);', '    const ordered = orderResults(fresh); awaited = null;', 'fx/stage.mjs'],
   ['a battle without the camera has a scene\'s place on a map drawn back', GATE, 'if (!x.focus && !(w && fx.onStage(w.x, w.y))) return 0;', 'fx/stage.mjs'],
@@ -349,12 +349,9 @@ const MUTANTS = [
   ['the province level counts as drawn close', CLOSE, "return lod === undefined || lod === null || lod === 'tile' || lod === 'province'; };", 'fx/stage.mjs'],
   ['every level but the world\'s counts as drawn close', CLOSE, "return lod !== 'world'; };", 'fx/stage.mjs'],
   ['a map that does not say how it is drawn is taken as drawn back', CLOSE, "return lod === 'tile'; };", 'fx/stage.mjs'],
-  ['what was kept for a scene stays kept when the scene is not staged', FREED, '', 'fx/stage.mjs'],
-  ['what a later scene of the tile keeps is let go with the one not staged', FREED, FREED.replace('times.get(key) === w.until', 'times.has(key)'), 'fx/stage.mjs'],
-  ['what was kept is let go at once, not when the mark is over', FREED, FREED.replace('now + RESULT_SECS', 'now'), 'fx/stage.mjs'],
-  ['what was kept is let go a scene\'s rest after the mark', FREED, FREED.replace('now + RESULT_SECS', 'now + RESULT_SECS + SCENE_REST'), 'fx/stage.mjs'],
-  ['only the tile is let go: the province stays kept', FREED, FREED.replace('[[held, w.kept.tile], [fought, w.kept.province]]', '[[held, w.kept.tile]]'), 'fx/stage.mjs'],
-  ['only the province is let go: the tile stays kept', FREED, FREED.replace('[[held, w.kept.tile], [fought, w.kept.province]]', '[[fought, w.kept.province]]'), 'fx/stage.mjs'],
+  ['the map is asked once, when the layer is installed — before it is mounted: the gate is dead on the page (the second look at the mend: N08)', CLOSE_LINE, "const lod0 = fx.map?.lod, drawnClose = () => lod0 === undefined || lod0 === null || lod0 === 'tile';", 'fx/stage.mjs'],
+  ['the map is asked for the level it last painted, which lags in a flight (the second look at the mend: N01)', CLOSE_LINE, "const drawnClose = () => { const lod = fx.map?.drawnLod ?? fx.map?.lod; return lod === undefined || lod === null || lod === 'tile'; };", 'fx/stage.mjs'],
+  ['a battle without the camera has a scene\'s place though its tile is off the stage (the second look at the mend: N23 — the main line\'s own gate, which no test of the CI set holds)', GATE, 'if (!x.focus && !(w && drawnClose())) return 0;', 'fx/stage.mjs'],
 ];
 // Known, and held by no test of the repository (the same check; they are not run above):
 //   - three rewrites of the main line's fix-loop36 lines: a host of any state counts as standing in the province
@@ -367,13 +364,17 @@ const MUTANTS = [
 //   - of the mend in fx/stage.mjs, rewrites the look at it judged to change nothing on the page, which no test holds:
 //     a cue that names no battle leaves the one before awaited (every cue the page hears names one); a later cue does
 //     not replace one still in its time (cues are a scene and a rest apart: the one before is always past its time);
-//     the wait's key from the line's province instead of the battle's (the same province); `>=` for `>` at the last
+//     the wait's key from the line's province instead of the battle's (the same province); `<` for `<=` at the last
 //     instant; a start answers the cue only inside the scene's time (a later one finds nothing to answer); the page's
 //     own {p, q, bell} laid over the mark's place (the same p, q); the wait ended only when the mark is given (a late
-//     word finds a wait that is over either way); a word that names no turn (the page always names it);
+//     word finds a wait that is over either way); a word that names no turn (the page always names it); a scene
+//     awaited only when its line names a tile (a line without one has a place only with the camera, and is not
+//     awaited);
 //   - of app.mjs, which no key-free test runs (its `playBattle` is read as text): the three `unseen()` lines, the
-//     gate of the third and the count of the word are pinned as text by the notice test; that they do what they say
-//     was seen on a page (UNIT-1-NOTICES.ja.md, 5-1).
+//     gate of the third, the import of the bus and the counts of the helper's name and of the word are pinned as
+//     text by the notice test; a line slipped in between them that changes what they are given (say, the turn) is
+//     not. That the lines do what they say was seen on a page only for the map drawn back, where the word is not
+//     needed any more, and at the first mend (UNIT-1-NOTICES.ja.md, 5-1).
 
 /**
  * Lines of the notices' code that --auto does not rewrite (each is found by a text it contains): the rounds did not

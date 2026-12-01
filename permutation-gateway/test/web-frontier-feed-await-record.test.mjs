@@ -84,26 +84,30 @@ const acts = text => [...text.matchAll(/data-act="([^"]+)"/g)].map(m => m[1]).fi
  * while the chosen battle speed is above 0: that is not varied here; and `focus` as the camera option says: false
  * here unless a test passes true, as the last test does) —, and returns what it published: the turn's results, the scenes it gave a place in the
  * turn's order (`cues`: run one and the page is told to start that battle, `turn:scene`), and those starts (`scenes`).
- * The engine sees every tile (`onStage` true) and moves at full motion — unless a test says `motion`; and no map is
- * mounted, so nothing says how the map is drawn — unless a test says `lod`, the word of map/fmap.mjs for it.
+ * The engine sees every tile (`onStage` true) and moves at full motion — unless a test says `onStage` or `motion`;
+ * and no map is mounted, so nothing says how the map is drawn — unless a test says `lod`: then the engine has a map
+ * that says it, in map/fmap.mjs's word, as the page's map does (`lod`, the level the view is at; its `drawnLod`, the
+ * level last painted, says the opposite here: it is not the one to ask). The map is mounted AFTER the layer is
+ * installed, as on the page (fx/index.mjs), and a test may change what it says: `map.lod`.
  */
-function stage({ lod, motion = 'full' } = {}) {
-  const handlers = new Map(), cues = [], waits = [], scenes = [], marks = [], delays = [], clock = { t: 100 };
+function stage({ lod, motion = 'full', onStage = true } = {}) {
+  const handlers = new Map(), cues = [], scenes = [], marks = [], delays = [], clock = { t: 100 };
   const bus = { on(t, f) { (handlers.get(t) ?? handlers.set(t, []).get(t)).push(f); return () => {}; }, emit(t, p) { for (const f of handlers.get(t) ?? []) f(p); } };
   const nothing = () => {};
+  const map = lod === undefined ? null : { lod, drawnLod: lod === 'tile' ? 'province' : 'tile' };
   // (`marks`: what the layer asks the engine to play, and where: "name@p,q,tile"; `delays`: after how many seconds, each)
-  const fx = new Proxy({ mounted: true, staged: null, clock: { now: () => clock.t }, doc: null, onStage: () => true, view: () => ({ x: 0, y: 0 }), motionLevel: () => motion, sound: nothing, map: lod === undefined ? null : { lod },
+  const fx = new Proxy({ mounted: true, staged: null, clock: { now: () => clock.t }, doc: null, onStage: () => onStage, view: () => ({ x: 0, y: 0 }), motionLevel: () => motion, sound: nothing, map: null,
     play: (name, a) => { marks.push(`${name}@${a?.p},${a?.q},${a?.tile}`); delays.push(a?.delay ?? 0); },
-    // (`cues`: the scenes given a place; `waits`: what a moment waits by — a camp's caption, fx/stage.mjs `moment`)
-    add: e => { if (e?.name === 'scene-cue') cues.push(e); else if (e?.name === 'moment-wait') waits.push(e); return e; } }, { get: (t, k) => (k in t ? t[k] : nothing), set: (t, k, v) => { t[k] = v; return true; } });
+    add: e => { if (e?.name === 'scene-cue') cues.push(e); return e; } }, { get: (t, k) => (k in t ? t[k] : nothing), set: (t, k, v) => { t[k] = v; return true; } });
   installStage(fx, { bus });
+  fx.map = map;
   let results = null;
   bus.on('turn:results', p => { results = p; });
   bus.on('turn:scene', x => { scenes.push(x); });
   // (`focus`: the camera follows battles — the page's option; false unless a test says so)
   const feed = (turn, lines, FS, focus = false) => { results = null; bus.emit('feed', { turn, fresh: lines.map(x => ({ ...x, tile: FEED.noticeTile(x, FS), faction: 0, ...(x.battle ? { scene: 7, focus } : {}) })) }); return results; };
   // (`bus`: the page's other words to the layer; `clock.t`: the effects clock's second, which a test may move on)
-  return { feed, cues, waits, scenes, marks, delays, bus, clock };
+  return { feed, cues, scenes, marks, delays, bus, clock, map };
 }
 
 test('a march seen resolved is told at that look, by the summary of its turn that its own reading carries: a battle, once; its record, read afterwards, is not a second notice', () => {
@@ -1176,6 +1180,7 @@ test('the page hands its lines to the effects layer as this file does: app.mjs t
   assert.ok(app.includes("  if (auto && !focus && mapRef) {\n    const hx = tileHex(p, q, scene.tiles[0].idx);\n    if (hx) {\n      const c = project(hx.q, hx.r), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();\n      const mx = Math.min(170, size.width * 0.22);\n      const whole = FS.view.lod === 'tile' && at.x > (ins.left ?? 0) + mx && at.x < size.width - (ins.right ?? 0) - mx && at.y > (ins.top ?? 0) + 130 && at.y < size.height - (ins.bottom ?? 0) - 110;\n      if (!whole) unseen();\n      if (!whole) return false;\n    }\n  }\n"),
     'the scene cannot be seen whole: on tiles, clear of the picture\'s edges and of the sheets');
   assert.equal(app.split('unseen();').length - 1, 3, 'three ways out say it');
+  assert.equal(app.split('unseen').length - 1, 7, '…and the helper is named nowhere else: its own line (twice: its name, the word it says), the three calls, and twice in its comment');
   assert.equal(app.split("'battle:unseen'").length - 1, 1, 'and it is said nowhere else');
 });
 
@@ -1329,7 +1334,7 @@ test('the order of a scene\'s place, its cue and the page\'s word (what the look
   assert.deepEqual(fed.marks, [...OTHER, ...SWORDS]);
 });
 
-test('on a map drawn back a battle without the camera is given no scene\'s place: it is marked at once, in a result\'s own short place — the page stages such a scene only on tiles; and what was kept for a scene that is then not staged is its mark\'s', () => {
+test('on a map drawn back a battle without the camera is given no scene\'s place: it is marked at once, in a result\'s own short place — the page stages such a scene only on tiles; the map is asked at each reading', () => {
   const R0 = reading();
   const now = state({ chronicleRead: R0, marches: [resolved(1)] });
   const told = ticker(state({ chronicleRead: R0 }))(now);
@@ -1359,44 +1364,22 @@ test('on a map drawn back a battle without the camera is given no scene\'s place
     assert.equal(flown.cues.length, 1, `with the camera, lod ${lod}`);
     assert.deepEqual(flown.marks, []);
   }
-  // what is kept for a scene until its end — its tile, its province — is the mark's when the scene is not staged: the
-  // caption of a camp the battle cleared waits for the scene (4.6 s more, and a breath), or for the mark alone
-  const camp = { kind: 'camp', p: 2, q: 0, tile: 9 };
-  const cued = lines => { const o = stage(); o.feed(49, lines, now); o.cues[0].onEnd(); return o; };
-  const kept = cued(told);
-  kept.bus.emit('moment', camp);
-  assert.equal(kept.waits.length, 1);
-  kept.clock.t += 2.4;
-  kept.waits[0].onEnd();
-  assert.equal(kept.waits.length, 2, 'the scene has its place: the caption waits on');
-  assert.ok(Math.abs(kept.waits[1].dur - 4.9) < 1e-9, `${kept.waits[1].dur}`);
-  const freed = cued(told);
-  freed.bus.emit('battle:unseen', T47);
-  assert.deepEqual(freed.marks, SWORDS);
-  freed.bus.emit('moment', camp);
-  freed.clock.t += 2.4;
-  freed.waits[0].onEnd();
-  assert.equal(freed.waits.length, 1, 'the mark is over: the caption comes');
-  assert.ok(freed.marks.includes('dust@2,0,9'));
-  // (…while the mark itself plays, 1.5 s, the caption still waits for it)
-  const during = cued(told);
-  during.bus.emit('moment', camp);
-  during.clock.t += 1;
-  during.bus.emit('battle:unseen', T47);
-  during.waits[0].onEnd();
-  assert.equal(during.waits.length, 2);
-  assert.ok(Math.abs(during.waits[1].dur - 1.8) < 1e-9, `${during.waits[1].dur}`);
-  // …but not what a later scene of the same tile keeps: an earlier turn's scene is not staged, this turn's is to come
-  const earlier = { ...told[0], id: 'rs:4248@46', battle: { ...T47, bell: 46 } };
-  const next = cued([earlier, told[0]]);
-  assert.equal(next.cues.length, 2);
-  next.bus.emit('battle:unseen', { ...T47, bell: 46 });
-  assert.deepEqual(next.marks, SWORDS);
-  next.bus.emit('moment', camp);
-  next.clock.t += 2.4;
-  next.waits[0].onEnd();
-  assert.equal(next.waits.length, 2, 'the caption waits for the scene that is still to come');
-  assert.ok(Math.abs(next.waits[1].dur - 12.3) < 1e-9, `${next.waits[1].dur}`);
+  // the map is asked at each reading, as it is drawn then — not once, when the layer is installed (it is mounted
+  // later), and not for the level it last painted (`drawnLod`, which lags in a flight: the page's own gate reads `lod`)
+  const moved = stage({ lod: 'tile' });
+  moved.map.lod = 'province';
+  assert.deepEqual(places(moved.feed(49, told, now)), [['rs:4248@47', false, 1.5, 0]], 'drawn back since the layer was installed: marked');
+  assert.equal(moved.cues.length, 0);
+  assert.deepEqual(moved.marks, SWORDS);
+  moved.map.lod = 'tile';
+  assert.deepEqual(places(moved.feed(49, [other], now)).map(r => r.slice(0, 3)), [['rs:4248@47', false, 1.5], ['rs:9999@47', true, 7]], 'drawn close at the next reading: a place');
+  assert.equal(moved.cues.length, 1);
+  assert.deepEqual(moved.marks, SWORDS);
+  // …and the scene's own tile has to be on stage, as before (the main line's gate; its own test of it is not run by CI)
+  const off = stage({ lod: 'tile', onStage: false }), unseen = off.feed(49, told, now);
+  assert.equal(off.cues.length, 0);
+  assert.deepEqual(places(unseen), [['rs:4248@47', false, 1.5, 0]]);
+  assert.deepEqual(off.marks, SWORDS);
 });
 
 test('the second line to tell of one turn of one province offers its battle wherever the first does — the notice, the turn\'s card, the turn\'s list — and the battle is played once', () => {
