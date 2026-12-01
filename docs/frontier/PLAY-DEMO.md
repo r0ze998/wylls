@@ -30,7 +30,11 @@ and the cover goes in one step once that screen has come to rest, so nothing you
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
 markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
 The keyboard does nothing under it either: the cover holds the focus, so Tab, Enter and Space reach no button, and a
-screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard).
+screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
+cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
+picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
+for a frame, and "Loading the candidate places…" shows only when reading your nation's places takes 0.5 s or more (never for
+the re-read each turn; fix-flicker).
 
 ## 2. The goal: win by any one of four paths
 

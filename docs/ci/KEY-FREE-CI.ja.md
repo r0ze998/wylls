@@ -81,6 +81,20 @@
   - `keeper` の lib の試験は、`Payers::new(&[9; 32])` で導出するので、外しました。
   - 2026-11-30 追加（test-gaps-19、#368 keeper-herald-share）：`findex --test shared_archive` と `keeper --features playable-lane --test shared_feed`。どちらも取引を試験の中で署名していたので、PR CI では 1 件も動いていませんでした。いまは署名済みの取引のバイト（`tests/fixtures/shared-archive-wires.json`・`shared-feed-wires.json`）を読むだけで、鍵の生成・導出・署名はありません（署名の検証はします）。fixture を作る `regen_signed_wires` は `#[ignore]` で、CI では動きません。
 
+### ブラウザはいつも消音（2026-12-01 追加、#412）
+
+- **規則**（r0ze 2026-12-01 20:30/20:36「開発してる時bgmなってしまうからミュートでやってほしい。必要な時だけ鳴らして」）：この repository が起動するブラウザ（Playwright、CDP 用に手で起動する Chrome、shell・workflow のコマンド行）は、どれも `--mute-audio` 付きで起動します。音そのものを確かめる検査だけが、理由を書いたうえで、短く鳴らせます。
+- **書き方**：`scripts/browser/muted.mjs` を使います。Playwright の起動の options は `muted({ headless: true })` で包み（`--mute-audio` を `args` に 1 回だけ足し、ほかはそのまま）、手で起動する Chrome の引数は `chromeArgs([...])` で包みます。import できない CommonJS・Python・shell は `--mute-audio` を自分で書きます。
+  - Playwright は headless のときだけ `--mute-audio` を足します。`--headed`・`ignoreDefaultArgs`・手で起動する Chrome には付かないので、いつも明示します。
+- **ただ 1 つの例外**：`muted(options, { audible: '<音が要る理由>' })`。理由が空なら例外を投げます。起動のたびに標準エラーへ `[browser audio ON] <理由>` を出し、`--mute-audio` を外します。CI の試験は 1 つも使いません（BGM の検査 `demo/smoke-bgm.mjs` は再生の状態・音量・位置を読むだけで、音は要りません）。
+- **CI**：`browser-smoke` job の段「Every browser start is muted (static scan and its own tests; no browser)」が `node scripts/ci/browser-mute.mjs`（`git ls-files` の静的な走査）と、その試験 `browser-mute.test.mjs`（7 件、`node-keyfree.sh` 経由）を動かします。失敗するのは次のものです（ファイルと行を出します）：
+  - JS/TS：`chromium`・`firefox`・`webkit`・`browserType` の `.launch(`・`.launchPersistentContext(`・`.launchServer(` で、括弧の中に `muted(` も `--mute-audio` もないもの。Python は同じ相手（`browser_type`）の `.launch(`・`.launch_persistent_context(`・`.launch_server(`。
+  - JS/TS と Python：`spawn`・`exec*`・`execFile*`・`execa`・`Popen`・`run`・`check_call`・`check_output` の呼び出しで、括弧の中に `--headless` か `--remote-debugging-port` があり、`chromeArgs(`・`MUTE_AUDIO`・`--mute-audio` のどれもないもの。
+  - shell と workflow（`.sh`・`.bash`・`.yml`・`.yaml`）：`--headless` か `--remote-debugging-port` を含み `--mute-audio` を含まないコマンド行（`\` の継続はつなぎ、コメント行は読まない）。
+  - `audible` の例外は失敗にせず、理由つきで一覧に出します。走査しないもの：`*.patch`、`docs/`、`node_modules/`、検査と試験と `muted.mjs` 自身。
+- **この走査が見逃すもの**（レビューで見ます）：読むのは呼び出しの括弧の中の文字だけです。旗を変数に入れてから渡す手起動（`const a = ['--headless']; spawn(chrome, a)`）は見えず、括弧の中に `muted(` の文字があれば、それが何をしていても通ります。別の名前を通した起動（`pw[name].launch(…)`）も見えません。
+- 英語の説明：[`scripts/browser/README.md`](../../scripts/browser/README.md)。
+
 ### 実行する検査と、実行しなくなる検査
 
 | 実行する（push・PR） | 実行しなくなる（`key-tests` だけ。承認があるまで未実行） |
