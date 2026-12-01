@@ -4,7 +4,7 @@
 //
 //   node smoke.mjs [--dir dist] [--port 0] [--prefix /play/] [--lang en|ja] [--shots DIR] [--loop] [--headed]
 //                  [--origin https://r0ze998.github.io --prefix /wylls/ --path frontier/index.html] [--mobile] [--act]
-//                  [--pre-join] [--camps [--reload]]
+//                  [--pre-join] [--camps [--reload]] [--cpu-throttle N]
 //
 // --origin: no server; the browser fetches dist/ AT THAT ORIGIN (Playwright routes it, a missing path gets dist/404.html
 // as GitHub Pages answers): the page runs on the real host name, not a loopback one, in a secure context. Every other
@@ -61,6 +61,7 @@ const { values: opt } = parseArgs({ options: {
   origin: { type: 'string' }, path: { type: 'string', default: '' }, mobile: { type: 'boolean', default: false }, act: { type: 'boolean', default: false }, 'pre-join': { type: 'boolean', default: false },
   camps: { type: 'boolean', default: false }, reload: { type: 'boolean', default: false },
   width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, budget: { type: 'string', default: '10000' }, nation: { type: 'string', default: '1' },
+  'cpu-throttle': { type: 'string', default: '' },
 } });
 const JA = opt.lang === 'ja';
 const say = (...a) => console.log(...a);
@@ -106,6 +107,8 @@ await context.addInitScript(() => {
   };
 });
 const page = await context.newPage();
+// --cpu-throttle N (local only, not in CI): Chromium's CPU slowed N times (CDP Emulation.setCPUThrottlingRate), a slow runner
+if (opt['cpu-throttle']) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(opt['cpu-throttle']) });
 const problems = [], offsite = [], seen = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
 page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
@@ -347,33 +350,47 @@ async function relationsButton(step, picker) {
   if (!up) return hiddenForRoom();
   check(true, `${step}: the Relations button is placed on the map`);
   const where = () => page.evaluate(() => { const b = document.getElementById('demo-rel-btn'), r = b.getBoundingClientRect(); return b.classList.contains('placed') ? { k: `${Math.round(r.left)},${Math.round(r.top)}`, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 } : { k: 'unplaced' }; });
-  // Every frame for 3 s, in the page: where the button stands, and the boxes of what it steps aside for (the travelers'
-  // button its slots follow, the bottom sheet, the goal card, the notices). It may move or hide only when one of those
-  // moved within the last second (its placement runs at most every 200 ms; a slow CI runner's frames come late): the phone's pre-join sheet jumps 40 px for a
-  // frame now and then, and a notice can cover its one free slot after joining. The bug of merge-live-381 — moving every
-  // 200 ms while nothing else moved — is a move with nothing behind it.
-  const rec = await page.evaluate(() => new Promise(done => {
+  // Every frame, in the page: where the button stands, and the boxes of what it steps aside for (the travelers' button its
+  // slots follow, the bottom sheet, the goal card, the notices). It may move or hide only when one of those moved within the
+  // last second (its placement runs at most every 200 ms; a slow CI runner's frames come late): the phone's pre-join sheet
+  // jumps 40 px for a frame now and then, and a notice can cover its one free slot after joining. The bug of merge-live-381 —
+  // moving every 200 ms while nothing else moved — is a move with nothing behind it.
+  // (fix-smoke-flake, D-merge-queue-1-1: the 3 s used to start the moment the button was first placed, with no record of what
+  //  moved just before; on a slow runner its first settle — the sheet grew, the button stepped aside a frame later — fell
+  //  91 ms into the 3 s and counted as "nothing behind it". Now the record runs from here on, and the 3 s judged start only
+  //  once the button has stood in one place (or stayed hidden) for 1 s: a moment, read from the frames, not a fixed delay.
+  //  Changes around it from before the 3 s still explain a move in them. A button that never stands still for 1 s — the bug
+  //  of merge-live-381 — never starts the 3 s and fails: its whole record is judged)
+  const SETTLE = 1000, WINDOW = 3000, LIMIT = 20_000;
+  const all = await page.evaluate(({ SETTLE, WINDOW, LIMIT }) => new Promise(done => {
     const out = [], t0 = performance.now();
     const AROUND = '#demo-trav-list.placed,#panel,.sheet-handle,#demo-goal,#feed > *,.toasts > *,.toast,.banner,.mile-banner,.hand-pop,#tabs';
     const r = e => { const b = e.getBoundingClientRect(); return `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.right)},${Math.round(b.bottom)}`; };
+    let kAt = 0, settled = null;
     const tick = () => {
+      const t = performance.now() - t0;
       const b = document.getElementById('demo-rel-btn');
       const k = b?.classList.contains('placed') ? r(b).split(',').slice(0, 2).join(',') : 'unplaced';
       const lay = [...document.querySelectorAll(AROUND)].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(e => `${e.id || e.className}@${r(e)}`).join(';');
-      out.push({ t: performance.now() - t0, k, lay });
-      if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(out);
+      if (out.length && out.at(-1).k !== k) kAt = t;
+      out.push({ t, k, lay });
+      if (settled === null && t - kAt >= SETTLE) settled = t;
+      if (settled !== null ? t - settled < WINDOW : t < LIMIT) requestAnimationFrame(tick); else done({ out, settled });
     };
     requestAnimationFrame(tick);
-  }));
+  }), { SETTLE, WINDOW, LIMIT });
+  const from = all.settled ?? 0, rec = all.out.filter(x => x.t >= from);
   const at = new Set(rec.filter(x => x.k !== 'unplaced').map(x => x.k)), hid = rec.filter(x => x.k === 'unplaced').length;
   let layAt = -Infinity;
   const bare = [];
-  for (let i = 1; i < rec.length; i++) {
-    if (rec[i].lay !== rec[i - 1].lay) layAt = rec[i].t;
-    if (rec[i].k !== rec[i - 1].k && rec[i].t - layAt > 1000) bare.push(`${Math.round(rec[i].t)} ms ${rec[i - 1].k}→${rec[i].k}`);
+  for (let i = 1; i < all.out.length; i++) {
+    const a = all.out[i - 1], x = all.out[i];
+    if (x.lay !== a.lay) layAt = x.t;
+    if (x.t > from && x.k !== a.k && x.t - layAt > 1000) bare.push(`${Math.round(x.t - from)} ms ${a.k}→${x.k}`);
   }
+  const still = all.settled === null ? `; it never stood still for ${SETTLE} ms in ${LIMIT / 1000} s` : `; judged from ${Math.round(all.settled)} ms, once it had stood still ${SETTLE} ms`;
   if (!at.size) return hiddenForRoom();
-  check(rec.length > 20 && at.size >= 1 && bare.length === 0 && hid < rec.length, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
+  check(all.settled !== null && rec.length > 20 && at.size >= 1 && bare.length === 0 && hid < rec.length, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames${still}; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
   for (let i = 0; i < 150 && (await where()).k === 'unplaced'; i++) await sleep(100);
   if ((await where()).k === 'unplaced') return hiddenForRoom();
   await page.evaluate(() => {

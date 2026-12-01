@@ -1,5 +1,7 @@
 # ⑭ 中央の大きな塔：役割を遊べる形で比べる
 
+> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の 11-19 の「R1・R2・R4・R6 は … 未マージの PR #69 にある」と、状態の節の「輪0の中立・輪1の Seat…チェーン上の規則と ruleset hash は変えていない…R1〜R6 は r0ze の OK 待ち」は古い。#69（faf1a5200、R1・R2・R4・R6：輪0は自由、Seat なし、ruleset hash の入力 v3）と #79（78b602d97、R3）は main にある。残るのは R5 だけで、[R5-PLAN.md](R5-PLAN.md) は設計のみ。中心のない規則はコードにある（`permutation-rules/src/frontier/camp.rs` の `CAMP_VERSION_CENTRE_FREE`、`control.rs` の「centre-free season every ring is its keep's holder」）。本文 §1・§12 の大協約の行（包囲の拒否など）と §4 の実行手順（`proto/batch.mjs`、`build.mjs` → tower-proto.html）は、廃止した塔の**履歴**で、今の遊び方の手順ではない。試験の件数「40件」は当時の数（今は `proto/`・`game/` で約 41）。
+
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** 廃止（所有者の決定 t333u）。画面側は main にある：塔を描かず、中心を名指さない（PR #30。`map/belltower.mjs` と `map/enginestage.mjs` は削除）。チェーン側の規則 R1・R2・R4・R6 は承認済み（t346u）で、未マージの PR #69 にある。R3・R5 は後回し。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 > **R5 の計画（2026-11-22、main `8e76a538`）：** [R5-PLAN.md](R5-PLAN.md)。R3 は #79 で main にある。R5 は「同点の決め方」（R5a、最初の devnet 季節のあと、予約バイト 83）と「開いた順の州番号」（R5b、勧めない）に分け、devnet 前にできる herald 側の作業（H1–H3）を挙げた。決めるのは r0ze（Q1–Q3）。
