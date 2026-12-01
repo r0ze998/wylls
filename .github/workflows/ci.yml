@@ -1228,6 +1228,18 @@ jobs:
           # claim): data-path, "Win path: …" / 「勝った道：…」, the path's own sentence, the any-path rule and a section per
           # path on the card, Keep looking. The built page with every script removed + goalhud.mjs only; nothing signed.
           node test-gaps-21-paths.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-27 (the runtime belt behind the static scan scripts/ci/browser-mute.mjs): the demo smoke's browser, launched
+      # as smoke-bgm.mjs launches it (and once more with ignoreDefaultArgs: ['--mute-audio'], which muted() must survive),
+      # while the demo's music and a WebAudio tone play: over CDP (Browser.getBrowserCommandLine) its command line has
+      # --mute-audio, and so does every process it runs that writes sound (SystemInfo.getProcessInfo + ps: the audio
+      # service). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs.
+      - name: Walletless demo, the smoke browser really runs muted (Playwright + CDP; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 4
+        run: node smoke-muted.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --pre-join
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the

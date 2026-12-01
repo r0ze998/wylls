@@ -3,7 +3,7 @@
 Owner rule (r0ze 2026-12-01): the demo's music must not play out loud while people work on the repository. Every
 browser this repository starts — Playwright, a Chrome started by hand for CDP, a shell or workflow command line —
 gets `--mute-audio`. Only a check whose purpose is the sound itself may play it, briefly, with its reason written down.
-Since PR #412.
+Since PR #412 (scan hardened and runtime check added in #415).
 
 ## How to start a browser
 
@@ -20,6 +20,9 @@ spawn(CHROME, chromeArgs(['--headless=new', `--remote-debugging-port=${port}`]))
 - `muted(options)` returns the options with `--mute-audio` added to `args` once; every other option and argument is
   kept as given.
 - `chromeArgs(args)` returns the argument list with `--mute-audio` added once.
+- `await assertMuted(browser)` (since #415) reads the command line of a browser this code only connects to
+  (`connectOverCDP`, `puppeteer.connect`) over CDP and throws unless it has `--mute-audio`.
+- `muted()` also takes `--mute-audio` out of an `ignoreDefaultArgs` array (since #415).
 - CommonJS files that cannot import the module, Python scripts and shell scripts write `--mute-audio` themselves.
 
 Why the flag is written out even though Playwright already mutes: Playwright adds `--mute-audio` in headless mode
@@ -38,24 +41,36 @@ player's state, gain and position, not the sound.
 ## The CI check
 
 `node scripts/ci/browser-mute.mjs` runs in the `browser-smoke` job (step "Every browser start is muted (static scan and
-its own tests; no browser)") together with its tests (`scripts/ci/browser-mute.test.mjs`, 7 tests, through
-`scripts/ci/node-keyfree.sh`). It reads the tracked files (`git ls-files`) and fails, naming file and line, on:
+its own tests; no browser)") together with its tests (`scripts/ci/browser-mute.test.mjs`, 17 tests, through
+`scripts/ci/node-keyfree.sh`). It reads the tracked files (`git ls-files`) as code — comments and string contents
+count neither as a launch nor as `--mute-audio`, and `--mute-audio` counts only as a whole string literal — and fails,
+naming file and line, on (since #415; the full list is the comment at the top of `browser-mute.mjs`):
 
-- JS/TS (`.js .mjs .cjs .ts .mts .cts`): a `chromium` / `firefox` / `webkit` / `browserType` `.launch(`,
-  `.launchPersistentContext(` or `.launchServer(` call whose argument text contains neither `muted(` nor `--mute-audio`;
-- Python: the same receivers (`browser_type` for `browserType`) with `.launch(`, `.launch_persistent_context(` or
-  `.launch_server(`;
-- JS/TS and Python: a `spawn` / `spawnSync` / `exec*` / `execFile*` / `execa` / `Popen` / `run` / `check_call` /
-  `check_output` call whose argument text names `--headless` or `--remote-debugging-port` but not `chromeArgs(`,
-  `MUTE_AUDIO` or `--mute-audio`;
-- shell scripts and workflow files (`.sh .bash .yml .yaml`): a command line (with its `\` continuations; comment
-  lines skipped) that names `--headless` or `--remote-debugging-port` without `--mute-audio`.
+- JS/TS: a `.launch(` / `.launchPersistentContext(` / `.launchServer(` (also `x['launch'](`) on any receiver whose
+  options argument is not a `muted(…)` call or an object literal (no `...spread`) whose `args` holds `'--mute-audio'`;
+- those methods (and `connectOverCDP`) taken as a value: `.bind`, assignment, destructuring, a method name in a string;
+- `connectOverCDP` / `.connect(` without `assertMuted(` in the file (a browser started elsewhere is checked at run time);
+- an `audible:` reason that is not a string literal; a `muted(` / `chromeArgs(` / `assertMuted(` that is not imported
+  from `scripts/browser/muted.mjs` or is redefined;
+- a raw browser started by hand (`spawn` / `exec*` / `execa` / `fork` / `Popen` / `run` / …) whose call — or the
+  variables it names, one level — names `--headless`, `--remote-debugging-port` or a Chrome binary without
+  `chromeArgs(` / `'--mute-audio'`, and a file with such a flag in a string and a spawn-like call but no mute anywhere;
+- Python: the same launch methods (snake_case) without `'--mute-audio'`; `connect_over_cdp` is refused;
+- shell, workflow, Makefile, Dockerfile and `package.json` scripts (and strings in code): a command line (with its `\`
+  continuations) that names `--headless` / `--remote-debugging-port`, runs a Chrome binary (`$CHROME`,
+  `chrome-headless-shell`, …), `open -a "Google Chrome"` or `playwright open|cr|ff|wk|codegen` without `--mute-audio`.
 
 Each `audible` opt-out passes but is printed with its reason. Not scanned: `*.patch`, `docs/`, `node_modules/`, the
 checker, its test and `muted.mjs` itself. Run it on chosen files with `node scripts/ci/browser-mute.mjs FILE…`.
 
-What the scan does not see (review these by hand): it reads only the text inside the call's parentheses, so a raw
-browser whose flags sit in a variable (`const a = ['--headless']; spawn(chrome, a)`) is not checked, and any argument
-text containing `muted(` passes, whatever that call does; a launch through another receiver name
-(`pw[name].launch(…)`) is not seen; a Playwright test-runner config (`use.launchOptions`) is not a launch call (the
-repository has no `playwright.config` today).
+What the scan does not see (review these by hand): code built at run time (`eval`, `pw['laun'+'ch']`), a browser
+started by a program outside the repository, a program from an env var with no browser flag
+(`spawn(process.env.X, [url])`), `.connect(` on a renamed receiver, a shell variable not named `CHROME*`, `open <url>`
+(the default browser), Playwright Test's config/fixtures (`launchOptions`) and selenium/webdriverio — none in the
+repository today.
+
+The runtime belt behind the scan: `permutation-gateway/demo/smoke-muted.mjs` (`walletless-demo` job, step "Walletless
+demo, the smoke browser really runs muted") launches the demo smoke's browser as `smoke-bgm.mjs` does, and once more with
+`ignoreDefaultArgs: ['--mute-audio']` (`muted()` takes `--mute-audio` out of such an array, because Playwright would
+strip the caller's own flag too), plays the music and a WebAudio tone, and checks over CDP that the browser and every
+process of it that writes sound run with `--mute-audio`.
