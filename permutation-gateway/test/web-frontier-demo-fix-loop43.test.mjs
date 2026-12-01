@@ -1,0 +1,110 @@
+// fix-loop43 (loop-play43's non-design nits, the walletless demo):
+//   nit-1  a tie won by the player (Q-SCI-1: every nation reaching a path on that turn wins) never says "the FIRST in the
+//          world" and names the co-winners — on the same path, and on another path the same turn (EN + JA)
+//   nit-2  the load: the game page opens under a plain cover (src/loadcover.mjs, written into the HTML by build.mjs) that
+//          goes in one step once the first screen rests (browser check: smoke-steady.mjs S0)
+//   nit-3  a phone held sideways (667x375) after "Continue sideways anyway": one row of banners, a short confirm line
+//          (browser check: smoke-steady.mjs S4)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { TEXT, resultWords } from '../demo/src/goalhud.mjs';
+import { setLang } from '../../permutation-server/web/lang.mjs';
+import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID } from '../demo/src/loadcover.mjs';
+
+const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const res = (state, paths) => ({ state, bell: 144, nations: [...new Set(paths.flatMap(p => p.nations))].sort((a, b) => a - b), paths });
+
+test('nit-1: a science tie the player shares says "the same turn as", names the co-winners, never "first in the world"', () => {
+  // loop-play43 d2: Aster (0) with Borealis (1) and Ember (4), all science at t144
+  for (const lang of ['en', 'ja']) {
+    setLang(lang);
+    const t = TEXT[lang];
+    const w = resultWords({ result: res('won', [{ path: 'science', nations: [0, 1, 4] }]), player: 0, need: 3, hold: 20, science: { need: 3 } }, t);
+    assert.deepEqual(w.paths, ['science']);
+    assert.equal(w.text, t.wonSciTie(lang === 'en' ? 'Borealis + Ember' : 'ボレアリス + エンバー', 3));
+    assert.doesNotMatch(w.text, /first in the world|世界で最初に/);
+    assert.match(w.text, lang === 'en' ? /Borealis \+ Ember: a shared win/ : /ボレアリス \+ エンバーと同じターン.*いっしょの勝ち/);
+    // alone: the "first" sentence stays (it is true then)
+    const solo = resultWords({ result: res('won', [{ path: 'science', nations: [0] }]), player: 0, need: 3, hold: 20, science: { need: 3 } }, t);
+    assert.equal(solo.text, t.wonSci(3));
+  }
+});
+
+test('nit-1: economy, exploration and castle ties too; a co-winner on another path the same turn is named', () => {
+  for (const lang of ['en', 'ja']) {
+    setLang(lang);
+    const t = TEXT[lang], m = r => ({ result: r, player: 2, need: 3, hold: 20, science: { need: 3 } });
+    const eco = resultWords(m(res('won', [{ path: 'economy', nations: [2, 5] }])), t);
+    assert.equal(eco.text, t.wonEcoTie(lang === 'en' ? 'Fjordal' : 'フィヨルダル'));
+    const exp = resultWords(m(res('won', [{ path: 'exploration', nations: [2, 3] }])), t);
+    assert.equal(exp.text, t.wonExpTie(lang === 'en' ? 'Dunmar' : 'ダンマール'));
+    const cas = resultWords(m(res('won', [{ path: 'territory', nations: [0, 2] }])), t);
+    assert.equal(cas.text, t.wonTextTie(lang === 'en' ? 'Aster' : 'アステル', 3, 20));
+    for (const x of [eco, exp, cas]) assert.doesNotMatch(x.text, /first|最初/);
+    // the player won by science alone; Fjordal reached economy on the same turn: the player's line, then Fjordal's
+    const two = resultWords(m(res('won', [{ path: 'science', nations: [2] }, { path: 'economy', nations: [5] }])), t);
+    assert.deepEqual(two.paths, ['science']);
+    assert.equal(two.text, `${t.wonSci(3)} ${t.alsoWon(lang === 'en' ? 'Fjordal' : 'フィヨルダル', t.pathName.economy)}`);
+    // a loss is as before (the winners named)
+    const lost = resultWords(m(res('lost', [{ path: 'science', nations: [1, 4] }])), t);
+    assert.equal(lost.text, t.lostSci(lang === 'en' ? 'Borealis + Ember' : 'ボレアリス + エンバー', 3));
+  }
+  for (const k of ['wonSciTie', 'wonEcoTie', 'wonExpTie', 'wonTextTie', 'alsoWon']) assert.equal(typeof TEXT.en[k], 'function', `EN ${k}`), assert.equal(typeof TEXT.ja[k], 'function', `JA ${k}`);
+  // no "AI" and no season in the new words
+  for (const lang of ['en', 'ja']) for (const k of ['wonSciTie', 'wonEcoTie', 'wonExpTie', 'wonTextTie', 'alsoWon']) {
+    const s = TEXT[lang][k]('X', 3, 20);
+    assert.doesNotMatch(s, /\bAI\b|season|シーズン/i, `${lang} ${k}`);
+  }
+});
+
+test('nit-2: the load cover goes once the page is ready, the camera rests and the layout has been still for COVER_STILL frames', () => {
+  let s = null, n = 0;
+  const step = f => { const o = coverStep(s, f); s = o.s; n++; return o.lift; };
+  // not ready: never (before the latest time), however still
+  for (let i = 0; i < 50; i++) assert.equal(step({ ready: false, moving: false, key: 'a', now: i * 16 }), false);
+  // ready, but the camera travels / the layout changes: not yet
+  s = null;
+  for (let i = 0; i < 30; i++) assert.equal(step({ ready: true, moving: true, key: 'a', now: i * 16 }), false);
+  for (let i = 0; i < 30; i++) assert.equal(step({ ready: true, moving: false, key: `k${i}`, now: 500 + i * 16 }), false);
+  // still for COVER_STILL frames after the last change: goes
+  let lifted = -1;
+  for (let i = 0; i <= COVER_STILL + 1 && lifted < 0; i++) if (step({ ready: true, moving: false, key: 'rest', now: 1000 + i * 16 })) lifted = i;
+  assert.equal(lifted, COVER_STILL);
+  // at the latest after COVER_MAX_MS whatever stands
+  s = null;
+  assert.equal(step({ ready: false, moving: true, key: 'x', now: 0 }), false);
+  assert.equal(step({ ready: false, moving: true, key: 'y', now: COVER_MAX_MS }), true);
+  assert.ok(COVER_MAX_MS <= 10_000, 'a page that never settles is not hidden long');
+});
+
+test('nit-2: build.mjs writes the cover into the game page only, right after <body>, in the page language; the bundle takes it away', () => {
+  const html = coverHtml();
+  assert.match(html, new RegExp(`<div id="${COVER_ID}"[^>]*role="status"`));
+  assert.ok(html.includes(coverWords('en')) && html.includes(JSON.stringify(coverWords('ja'))), 'EN in the markup, JA by the inline script');
+  assert.match(html, /searchParams|URLSearchParams/); assert.match(html, /ps-lang/, 'the same saved choice lang.mjs reads');
+  assert.doesNotMatch(html, /https?:\/\//, 'nothing off the host');
+  assert.doesNotMatch(coverWords('en') + coverWords('ja'), /\bAI\b|season|シーズン/i);
+  const b = src('../demo/build.mjs');
+  assert.match(b, /import \{ coverHtml \} from '\.\/src\/loadcover\.mjs'/);
+  assert.match(b, /const game = f === 'index\.html' && /, 'the game page only (not spectate / practice / council)');
+  assert.match(b, /s\.replace\(\/\(<body\[\^>\]\*>\\n\)\/, \(m, b\) => b \+ coverHtml\(\)\)/);
+  const app = src('../demo/src/page-app.mjs');
+  assert.match(app, /const start = \(\) => \{ startLoadCover\(\{ FS: fstate\.FS \}\);/);
+  // the browser check runs in CI for the phone, the PC and sideways
+  const ci = src('../../.github/workflows/ci.yml');
+  assert.match(ci, /node smoke-steady\.mjs --dir dist-pages [^\n]*--view 375x667,1440x900,667x375 --lang en,ja --pre-join/);
+  const st = src('../demo/smoke-steady.mjs');
+  for (const k of ['S0 the first painted frame is the load cover', 'S0 from the cover\'s going, nothing moved', 'S4 all 6 banners show']) assert.ok(st.includes(k), k);
+});
+
+test('nit-3: sideways (after "Continue sideways anyway"): one row of six banners, the confirm line beside its button', () => {
+  const p = src('../demo/src/phonelayout.mjs');
+  const block = p.slice(p.indexOf('fix-loop43'), p.indexOf('#demo-upright h2'));
+  assert.match(block, /@media \$\{SIDEWAYS\}\{/);
+  assert.match(block, /body\.dpl-sideways-ok \.banners\{grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+  assert.match(block, /body\.dpl-sideways-ok \.nation-confirm\{grid-template-columns:minmax\(0,1fr\) minmax\(0,auto\)/);
+  assert.match(block, /body\.dpl-sideways-ok \.nc-go \.nc-btn\{min-height:44px/, 'the start button keeps a 44 px target');
+  // only sideways and only once the player chose to go on sideways: every rule of the block is under both
+  for (const line of block.split('\n').filter(l => l.startsWith('body.'))) assert.match(line, /^body\.dpl-sideways-ok /, line);
+});

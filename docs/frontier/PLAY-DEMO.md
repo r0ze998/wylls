@@ -25,6 +25,9 @@ tell you whether a village is ruled by a person or by the AI, and neither does a
 goal card, the notices, the chronicle, the village cards and the result name nations by what they did, never "AI" (only
 the note on the nation picker says it; owner Q-UX-2, ㉔-2, #380). **One turn is 12 seconds** of real time, which is 10
 minutes on the demo's game clock. The first turn begins 3 seconds after the page loads. Times on the page are game time.
+While the page builds its first screen (about 1–2 s), it shows a plain cover — the mark and "Opening the world…" —
+and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
+(`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43).
 
 ## 2. The goal: win by any one of four paths
 
@@ -64,6 +67,10 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     before you did.";
   - exploration: "Your nation was the first to found the unexplored marker." / "Dunmar founded the unexplored marker
     before you did."
+  - a win you share (fix-loop43): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
+    Borealis + Ember: a shared win." (economy: "…completed its great work on the same turn as …", exploration:
+    "…founded the unexplored marker on the same turn as …", castles: "…for 20 turns each, on the same turn as …"), and a
+    nation that won on another path the same turn is named after it: "Fjordal also won on the same turn (Economy)."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again.
@@ -148,7 +155,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   province keeps the plain line (it did not go home).
 - **On a phone.**
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
-    "Continue sideways anyway" closes it until you reload.
+    "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
+    (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
+    all on one screen at 667x375 (fix-loop43).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on

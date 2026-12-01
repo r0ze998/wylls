@@ -66,6 +66,8 @@ export const TEXT = {
     fold: 'Fold', unfold: 'Show',
     won: 'Victory', lost: 'Defeat',
     wonText: (need, hold) => `Your nation held ${need} rival flag castles for ${hold} turns each.`,
+    wonTextTie: (who, need, hold) => `Your nation held ${need} rival flag castles for ${hold} turns each, on the same turn as ${who}: a shared win.`,
+    alsoWon: (who, paths) => `${who} also won on the same turn (${paths}).`,
     lostText: (who, need, hold) => `${who} held ${need} flag castles for ${hold} turns each before you did.`,
     time: (real, turns, clock) => `Time: ${real} (${turns} turns, ${clock} on the demo clock)`,
     again: 'Play again', look: 'Keep looking',
@@ -118,6 +120,7 @@ export const TEXT = {
     sciLearned: tech => `Your nation learned ${tech}.`,
     pillSci: (k, need) => `Techs ${k}/${need}`,
     wonSci: need => `Your nation was the first in the world to learn ${need} techs.`,
+    wonSciTie: (who, need) => `Your nation learned ${need} techs on the same turn as ${who}: a shared win.`,
     lostSci: (who, need) => `${who} learned ${need} techs before you did.`,
     pathLine: names => `Win path: ${names}`,
     warnSciNear: (n, k, need) => `Warning: ${n} knows ${k} of the ${need} techs it needs to win by science.`,
@@ -147,6 +150,7 @@ export const TEXT = {
     ecoArrivedLine: (turn, n) => `Turn ${turn}: your caravan delivered ${num(n)}.`,
     pillEco: pct => `Work ${pct}%`,
     wonEco: 'Your nation was the first in the world to complete its great work.',
+    wonEcoTie: who => `Your nation completed its great work on the same turn as ${who}: a shared win.`,
     lostEco: who => `${who} completed its great work before you did.`,
     warnEcoNear: (n, pct) => `Warning: ${n}'s great work is ${pct}% built. Raid its caravans or it will soon win by economy.`,
     warnEcoTaken: (who, turn) => `Your caravan was taken by ${who} (turn ${turn}). Clear the road or escort your caravans.`,
@@ -171,6 +175,7 @@ export const TEXT = {
     expNote: 'In this demo the marker only counts toward the win. Its land stays under the fog until a host of yours sees it.',
     pillExp: (held, hold) => `Marker ${held}/${hold}`,
     wonExp: 'Your nation was the first to found the unexplored marker.',
+    wonExpTie: who => `Your nation founded the unexplored marker on the same turn as ${who}: a shared win.`,
     lostExp: who => `${who} founded the unexplored marker before you did.`,
     warnExpPlanted: (n, hold) => `Warning: ${n} planted a claim on the unexplored marker. Held ${hold} turns, it wins. Take it from them.`,
     warnExpHalf: (n, left) => `Warning: ${n} has held the unexplored marker long: it wins in ${turnsEn(left)}.`,
@@ -204,6 +209,8 @@ export const TEXT = {
     fold: 'たたむ', unfold: 'ひらく',
     won: '勝利', lost: '敗北',
     wonText: (need, hold) => `あなたの国が、ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り切りました。`,
+    wonTextTie: (who, need, hold) => `あなたの国が、${who}と同じターンに、ほかの国の旗の城を${need}つ、それぞれ${hold}ターン守り切りました。同点で、いっしょの勝ちです。`,
+    alsoWon: (who, paths) => `同じターンに${who}も勝ちました（${paths}）。`,
     lostText: (who, need, hold) => `${who}が先に、旗の城を${need}つ、それぞれ${hold}ターン守り切りました。`,
     time: (real, turns, clock) => `かかった時間：${real}（${turns}ターン、体験版の時計で${clock}）`,
     again: 'もう一度遊ぶ', look: 'このまま見る',
@@ -245,6 +252,7 @@ export const TEXT = {
     sciLearned: tech => `あなたの国が「${tech}」を覚えました。`,
     pillSci: (k, need) => `技術 ${k}/${need}`,
     wonSci: need => `あなたの国が、世界で最初に技術を${need}つ覚えました。`,
+    wonSciTie: (who, need) => `あなたの国が、${who}と同じターンに技術を${need}つ覚えました。同点で、いっしょの勝ちです。`,
     lostSci: (who, need) => `${who}が先に、技術を${need}つ覚えました。`,
     pathLine: names => `勝った道：${names}`,
     warnSciNear: (n, k, need) => `警告：${n}が、科学の勝利に必要な技術${need}つのうち${k}つを覚えました。`,
@@ -272,6 +280,7 @@ export const TEXT = {
     ecoArrivedLine: (turn, n) => `ターン ${turn}：あなたの隊商が ${num(n)} を届けました。`,
     pillEco: pct => `建造 ${pct}%`,
     wonEco: 'あなたの国が、世界で最初に大建造物を完成させました。',
+    wonEcoTie: who => `あなたの国が、${who}と同じターンに大建造物を完成させました。同点で、いっしょの勝ちです。`,
     lostEco: who => `${who}が先に、大建造物を完成させました。`,
     warnEcoNear: (n, pct) => `警告：${n}の大建造物が ${pct}% できています。隊商を襲わないと、まもなく経済で${n}の勝ちです。`,
     warnEcoTaken: (who, turn) => `あなたの隊商が${who}に奪われました（ターン ${turn}）。道を空けるか、軍勢で守りましょう。`,
@@ -295,6 +304,7 @@ export const TEXT = {
     expNote: 'この体験版では、未踏の印は勝ちに数えるだけです。印のまわりの土地は、あなたの軍勢が見るまで霧の中です。',
     pillExp: (held, hold) => `印 ${held}/${hold}`,
     wonExp: 'あなたの国が、世界で最初に未踏の印に村を開きました。',
+    wonExpTie: who => `あなたの国が、${who}と同じターンに未踏の印に村を開きました。同点で、いっしょの勝ちです。`,
     lostExp: who => `${who}が先に、未踏の印に村を開きました。`,
     warnExpPlanted: (n, hold) => `警告：${n}が未踏の印に旗を立てました。${hold}ターン守ると${n}の勝ちです。奪いに行きましょう。`,
     warnExpHalf: (n, left) => `警告：${n}が未踏の印を長く守っています。あと${left}ターンで${n}の勝ちです。`,
@@ -446,13 +456,30 @@ export function resultWords(m, t = T()) {
   const paths = Array.isArray(r.paths) && r.paths.length ? r.paths : [{ path: 'territory', nations: r.nations }];
   const shown = won ? paths.filter(p => p.nations.includes(m.player)) : paths;
   const sciNeed = m.science?.need ?? 3;
-  const text = shown.map(p => {
-    const who = p.nations.filter(n => n !== m.player).map(nationName).join(' + ');
+  // (fix-loop43, loop-play43 nit-1: a tie is a shared win (Q-SCI-1), so a won path that other nations reached on the same
+  //  turn names them and never says "first in the world"; nations that won the same turn by another path are named too)
+  const named = new Set([m.player]);
+  const lines = shown.map(p => {
+    const others = p.nations.filter(n => n !== m.player);
+    others.forEach(n => named.add(n));
+    const who = others.map(nationName).join(' + ');
+    if (won && others.length) {
+      if (p.path === 'science') return t.wonSciTie(who, sciNeed);
+      if (p.path === 'economy') return t.wonEcoTie(who);
+      if (p.path === 'exploration') return t.wonExpTie(who);
+      return t.wonTextTie(who, m.need, m.hold);
+    }
     if (p.path === 'science') return won ? t.wonSci(sciNeed) : t.lostSci(who, sciNeed);
     if (p.path === 'economy') return won ? t.wonEco : t.lostEco(who);
     if (p.path === 'exploration') return won ? t.wonExp : t.lostExp(who);
     return won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold);
-  }).join(' ');
+  });
+  if (won) {
+    const rest = paths.filter(p => p.nations.some(n => !named.has(n)));
+    const also = [...new Set(rest.flatMap(p => p.nations.filter(n => !named.has(n))))].sort((a, b) => a - b);
+    if (also.length) lines.push(t.alsoWon(also.map(nationName).join(' + '), rest.map(p => t.pathName[p.path] ?? p.path).join(' + ')));
+  }
+  const text = lines.join(' ');
   return { paths: shown.map(p => p.path), text, line: t.pathLine(shown.map(p => t.pathName[p.path] ?? p.path).join(' + ')) };
 }
 

@@ -1211,13 +1211,16 @@ jobs:
       # sheet redrawn by the page from inside an animation frame, a nation pressed: any element moved, gone or back by even
       # 1 px fails (the win-rule line that went for one frame and jumped the sheet 56 px; the candidates' "loading" line
       # that came and went). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
+      # fix-loop43 (loop-play43 nit-2, nit-3): S0 the load itself — the page stands under its load cover from the first
+      # frame, and nothing moves from the frame it goes (the map's camera included); 667x375 sideways (S4): after "Continue
+      # sideways anyway" all 6 banners, the whole win rule and the start button are on screen.
       - name: Walletless demo, pre-join layout steady every frame (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
-        timeout-minutes: 4
-        run: node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,1440x900 --lang en,ja --pre-join
+        timeout-minutes: 7
+        run: node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,1440x900,667x375 --lang en,ja --pre-join
       # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
       # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the

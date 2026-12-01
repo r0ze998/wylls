@@ -19,6 +19,12 @@
 //       (an element gone or come back counts); at least MIN_FPS frames a second were sampled
 //   S3  the sheet redrawn by the page from inside an animation frame (the same markup, 3 times): nothing moves, the
 //       win-rule line never goes for a frame (goalhud.mjs puts it back before the paint)
+//   S0  the load (fix-loop43, loop-play43 nit-2): from the first painted frame, the page stands under its load cover
+//       (src/loadcover.mjs) until its first screen rests; from the frame the cover goes, nothing moves for LOAD_MS —
+//       the sheet, the rail, the goal card, the dock, the minimap and the map's camera (its drawn view) included
+//   S4  (a phone held sideways, e.g. 667x375 — fix-loop43, loop-play43 nit-3) after "Continue sideways anyway": every
+//       nation's banner shows at least SIDE_MIN px above the confirm line, the win rule shows whole, and the start
+//       button is on screen — with the sheet at its head (no scroll needed); the rest of the checks run sideways after it
 //   S2  a nation pressed: the layout goes from the first state to the last one in one step — no state in between, no
 //       change after it (a line shown for a frame and gone again fails), sampled PRESS_MS after the press
 import { chromium } from 'playwright-core';
@@ -27,7 +33,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
 
-export const REST_MS = 4000, PRESS_MS = 3000, MIN_FPS = 20, SETTLE_FRAMES = 20;
+export const REST_MS = 4000, LOAD_MS = 3000, COVER_MS = 12_000, SIDE_MIN = 40, PRESS_MS = 3000, MIN_FPS = 20, SETTLE_FRAMES = 20;
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
   lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '375x667,1440x900' }, 'pre-join': { type: 'boolean', default: false },
@@ -57,10 +63,24 @@ const SAMPLER = () => {
     for (const s of SEL) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.className?.baseVal ?? e.className ?? e.tagName}@${box(e)}`).join(' ') : 'none'; }
     return o;
   };
-  const S = globalThis.__steady = { on: false, frames: 0, t0: 0, log: [], bells: [] };
+  const S = globalThis.__steady = { on: false, frames: 0, t0: 0, log: [], bells: [], load: [], loadOn: true };
   const mc = new MessageChannel();
-  let last = null;
+  let last = null, lastLoad = null;
+  // (S0: from the first frame, a wider state — the map HUD and the camera too — and whether the load cover stands)
+  const LOAD_SEL = [...SEL, '#rail', '#tabs', '#minimap', '#hud-tl'];
+  const loadState = () => {
+    const o = {};
+    for (const s of LOAD_SEL) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.className?.baseVal ?? e.className ?? e.tagName}@${box(e)}`).join(' ') : 'none'; }
+    const v = globalThis.__wyllsMap?.cam?.drawn; o.cam = v ? `${Math.round(v.x)},${Math.round(v.y)},${v.zoom.toFixed(4)}` : 'none';
+    return o;
+  };
+  const t00 = performance.now();
   mc.port1.onmessage = () => {
+    if (S.loadOn && document.body) {
+      const c = document.getElementById('demo-cover'), cover = !!c && !c.hidden && c.getClientRects().length > 0;
+      const st = cover ? null : loadState(), k = cover ? 'cover' : JSON.stringify(st);
+      if (k !== lastLoad) { S.load.push({ t: Math.round(performance.now() - t00), cover, st }); lastLoad = k; }
+    }
     if (S.on) {
       S.frames++;
       const st = state(), k = JSON.stringify(st);
@@ -79,7 +99,7 @@ const SAMPLER = () => {
 const diff = (a, b) => Object.keys({ ...a, ...b }).filter(k => a[k] !== b[k]).map(k => `${k}: ${String(a[k]).slice(0, 160)} → ${String(b[k]).slice(0, 160)}`).join('; ');
 
 async function run(view, lang, browser) {
-  const [width, height] = view.split('x').map(Number), touch = width < 1000, TAG = `${view} ${lang}`, out = [];
+  const [width, height] = view.split('x').map(Number), sideways = width > height && height <= 500, touch = width < 1000 || sideways, TAG = `${view} ${lang}`, out = [];
   const check = (ok, what) => { out.push(`${ok ? 'ok  ' : 'FAIL'} [${TAG}] ${what}`); if (!ok) fails.push(`[${TAG}] ${what}`); };
   const context = await browser.newContext({ viewport: { width, height }, ...(touch ? { isMobile: true, hasTouch: true } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await context.route('**/*', route);
@@ -111,6 +131,34 @@ async function run(view, lang, browser) {
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+  // ---- S0: the load, under its cover, then still
+  const lifted = await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: COVER_MS }).then(() => true, () => false);
+  await page.waitForTimeout(LOAD_MS);
+  const load = await page.evaluate(() => { const S = globalThis.__steady; S.loadOn = false; return S.load; });
+  check(lifted, `S0 the load cover went (within ${COVER_MS} ms)`);
+  check(load.length > 0 && load[0].cover, `S0 the first painted frame is the load cover (${load[0]?.cover ? 'cover' : 'the page itself'} at ${load[0]?.t ?? '?'} ms)`);
+  const up = load.findIndex(x => !x.cover), after = up < 0 ? [] : load.slice(up);
+  check(up >= 0 && !after.some(x => x.cover), `S0 the cover went once (${load.filter(x => x.cover).length} cover state(s), ${after.length} after)`);
+  check(after.length === 1, `S0 from the cover's going, nothing moved for ${LOAD_MS} ms (the sheet, rail, goal card, dock, minimap, camera)${after.length > 1 ? `: ${after.length - 1} change(s); first at ${after[1].t} ms: ${diff(after[0].st, after[1].st)}` : ''}`);
+  // ---- S4: sideways — the page asks for the phone upright first; the player goes on sideways
+  if (sideways) {
+    const go = page.locator('[data-du="go"]');
+    check(await go.isVisible(), 'S4 the page asks to turn the phone upright, with "Continue sideways anyway"');
+    if (await go.isVisible()) await go.tap();
+    await page.waitForTimeout(800);
+    const side = await page.evaluate(() => {
+      const r = e => e?.getBoundingClientRect(), panel = document.getElementById('panel'), conf = document.querySelector('#panel .nation-confirm');
+      const pr = r(panel), cr = r(conf), head = document.querySelector('#panel .nations-head'), hr = r(head);
+      const top = Math.max(pr.top, hr ? hr.top : pr.top), foot = cr ? cr.top : pr.bottom;
+      const banners = [...document.querySelectorAll('#panel [data-act="pick-faction"]')].map(e => { const b = r(e); return Math.round(Math.min(b.bottom, foot) - Math.max(b.top, top)); });
+      const pl = document.querySelector('#panel .dg-pickline'), plr = r(pl);
+      const btn = document.querySelector('#panel .nc-btn'), br = r(btn);
+      return { banners, rule: pl ? { top: Math.round(plr.top - top), bottom: Math.round(foot - plr.bottom), text: pl.textContent.length } : null, button: br ? [Math.round(br.top), Math.round(br.bottom), innerHeight] : null, scroll: (phoneScroller => phoneScroller ? phoneScroller.scrollTop : 0)(panel) };
+    });
+    check(side.banners.length === 6 && side.banners.every(h => h >= SIDE_MIN), `S4 all 6 banners show ≥ ${SIDE_MIN} px above the confirm line (${side.banners.join(', ')} px)`);
+    check(!!side.rule && side.rule.top >= 0 && side.rule.bottom >= 0 && side.rule.text > 40, `S4 the win rule shows whole (${JSON.stringify(side.rule)})`);
+    check(!!side.button && side.button[0] >= 0 && side.button[1] <= side.button[2], `S4 the start button is on screen (${JSON.stringify(side.button)})`);
+  }
   // (the sheet's own entrance — it slides up as it is first filled — is over once SETTLE_FRAMES frames in a row are alike)
   const settled = await page.evaluate(async n => {
     const S = globalThis.__steady, fr = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
