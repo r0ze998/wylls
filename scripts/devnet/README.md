@@ -6,12 +6,10 @@
 > The world is on-chain season **3** (`5iDH2fZy…`), preset **`S1_DEVNET_TERRITORY`**, keep holder
 > `NeutralTerritoryV1`: its profile is **`devnet-new-world-profile.json`** (`operator.seasonId` 3, keeper A with role
 > `territory`). Season 2 was aborted. The live host's ports are herald 41140, gateway 41130/41133, keeper A 41150.
-> **These scripts were not updated for that** (a code follow-up): `preflight-checks.mjs` still expects
-> 67a33c92…06b3 / 3,447,064 B and the 41040/41050/41030/41033 ports, `preflight.mjs` defaults to
-> `devnet-playable-profile.json` (season 2, 16 keeper roles), `health.mjs` pins season 2's `Season` and createAt, and
-> `health-loop.sh`'s default `UNTIL` (11-25 05:00 JST) is in the past. For world 3 pass
-> `--profile scripts/devnet/devnet-new-world-profile.json` and `--private-ports 41140,41150,41130,41133`, expect the
-> `so.sha256` pin to disagree with the live program, and set `UNTIL` when starting `health-loop.sh`. The live health
+> **Since scripts-ops-fix (#400) these scripts follow world 3:** `preflight.mjs` and `health.mjs` read the world
+> from a profile and default to `devnet-new-world-profile.json` (`.so` 245ce1ab…0d34 / program_hash 96c8e677…9056,
+> season 3, ports 41140/41150/41130/41133), and `health-loop.sh` with no `UNTIL` runs until its stop file; see
+> "Which world the tools check" below. `devnet-playable-profile.json` (season 2) stays as history. The live health
 > monitor runs from the operator's own copy: **check with the operator** before relying on any value below. Steps,
 > history and rollback: [`docs/frontier/devnet/NEW-WORLD-RUNBOOK.md`](../../docs/frontier/devnet/NEW-WORLD-RUNBOOK.md).
 
@@ -139,7 +137,7 @@ their host, env assignments in the services file by name).
 | `profile.keys` | 4 | `programId`, `upgradeAuthority` | both filled with different 32-byte base58 addresses |
 | `keys.files` (+ `keys.dir` WARN) | 4 | `--keys-dir` (default `~/wylls-devnet-keys`) `deployer.json`, `program-playable.json`, `authority.json` | stat only: present, regular, mode 600, owned, outside the repo, three different files |
 | `so.build` | 6 | `--build`: the profile's build script `--twice` | exit 0 (else SKIP: the .so on disk is checked) |
-| `so.checks`, `so.sha256`, `so.program_hash`, `so.size` | 6 | `plan.mjs` `checkSo` on the .so | checks pass; sha256 / program_hash = `67a33c92…06b3` / `8dcaef87…74bb` — the FIRST deploy's; the live program is 245ce1ab…0d34 (pass `--expect-*` for it; its program_hash is not in the repo: check with the operator) (or `--expect-*`, or the profile's `program.expectedSha256` / `expectedProgramHash`); so_len ≤ cap, ProgramData ≤ 10 MiB |
+| `so.checks`, `so.sha256`, `so.program_hash`, `so.size` | 6 | `plan.mjs` `checkSo` on the .so | checks pass; sha256 / program_hash = the profile's `program.expectedSha256` / `expectedProgramHash` (world 3: `245ce1ab…0d34` / `96c8e677…9056`; the season-2 profile: the first deploy's `67a33c92…06b3` / `8dcaef87…74bb`), or `--expect-*`; neither = FAIL; so_len ≤ cap, ProgramData ≤ 10 MiB |
 | `rpc.*` | 2/3/5 | `--rpc` only | devnet genesis; rent = a SIMD-0437 step (WARN if ≠ 5,080: the planner adds that rate); BLS + SBPF v2 active, SIMD-0500 inactive; program id free; authority ≥ 57.14 SOL (WARN), `--deployer-address` ≥ the planner's deploy peak at the rate just read (21.93 at 5,080, 30.03 at 6,960; WARN) |
 | `plan.<rate>` | 2/5 | `plan.mjs`'s own dry run, offline, `--json` | totals and faucet request counts at 5,080 (and at `--measured-rate` / the rate read with `--rpc`) |
 | `faucet` | 5 | — | always SKIP (funding is r0ze's) |
@@ -156,6 +154,35 @@ herald could not reach the gateway) is its own FAIL: the bucket cannot be judged
 Exit codes: 0 no FAIL, 1 at least one FAIL (or the run stopped on an unexpected error: "NOT READY (no verdict)"), 2 bad
 arguments (including any send flag of `dry-run.mjs`).
 
+
+## Which world the tools check (scripts-ops-fix, 2026-12-01)
+
+`preflight.mjs` and `health.mjs` pin no world of their own any more: both read it from a profile, by default
+**`devnet-new-world-profile.json` = the live world 3** (season id 3, Season `5iDH2fZy…`, `.so` 245ce1ab).
+`devnet-playable-profile.json` is season 2's (aborted) and stays only as history; pass it with `--profile` to
+reproduce an old check. What is read from the profile (and overrides this README's older lines where they differ):
+
+| Profile field | `preflight.mjs` | `health.mjs` |
+|---|---|---|
+| `program.expectedSha256`, `expectedProgramHash` (+ `expectedSoLen`, `expectedFixture`) | `so.sha256` / `so.program_hash` (`--expect-*` still win; neither given = FAIL, never a built-in hash) | — |
+| `operator.seasonId` | `--season` / `season =` of the service lines | the `world` line |
+| `operator.seasonAddress` (the Season PDA of `seasonId`) | — | the account `season.phase` reads (`--season ADDRESS` overrides) |
+| `programId` | the service lines' `--program` | the Season account's owner |
+| `services.herald.listen`, `services.relay.port` / `publicPort`, `services.keeperA.api` | `cfg.herald` / `cfg.gateway` / `cfg.keeper` ports, `ep.ports` probe list | the probe ports and the process patterns |
+
+World 3's profile records the live host's ports, herald 41140, gateway 41130 / 41133, keeper A 41150. This follows
+Q-OAU-1's recommendation, "move code to the live set". The season-2 profile keeps the runbook's first set, 41040 / 41030 /
+41033 / 41050. `test/new-world-profile.test.mjs` re-derives every pinned value: the sha256 / program_hash / so_len
+from the committed fixture `.so`, and the season address from the PDA rule.
+
+`health.mjs` options: `--profile FILE` (default: the new-world profile beside `health.mjs`; a missing, non-devnet or
+incomplete profile is exit 2), `--season ADDRESS`, `--create-at UNIX` (the CreateSeason time to quote before the
+chain was read; once read, the chain's `t_create_min` is kept in `--state`). The first output line is
+`world  season id N <address>… of program …, herald :P, gateway :P/:P, keeper A :P (profile <file>)`.
+A copy installed away from `scripts/devnet/` needs the profile beside it or `--profile`.
+
+`health-loop.sh`: with no `UNTIL` it runs until the stop file, because the world is continuous. A past `UNTIL` is
+refused (exit 2) instead of exiting silently. There is no fast window unless both `FAST_FROM` and `FAST_TO` are given.
 
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 
