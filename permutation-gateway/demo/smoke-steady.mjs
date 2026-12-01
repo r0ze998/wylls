@@ -15,6 +15,12 @@
 // The layout is sampled once per painted frame (a task posted from each animation frame: it reads what the browser has
 // just painted): the sheet, its head, the win-rule line, every nation's banner, the confirm block and each of its
 // parts, the start button, the goal card. Not sampled: the travelers and the turn dial (they move by design).
+//   S0  (test-gaps-23) the first seconds after load: from the first painted frame with the picker until it has settled —
+//       the window the settle wait restarts over and S1 starts after. The sheet slides in and is filled (its own top and
+//       height are not judged; places inside it are read from its corner), but nothing it shows goes away and comes back, no
+//       layout state returns, and no element moves one way and back by more than 2 px (a line shown for a frame and gone
+//       again: everything below it goes down and up). A line that arrives late and stays (320x568: the win-rule line one
+//       frame after the nations) is one move, not judged here.
 //   S1  at rest, at least REST_MS and until a turn's tick has passed (+1 s): every sample equals the first, to the pixel
 //       (an element gone or come back counts); at least MIN_FPS frames a second were sampled
 //   S3  the sheet redrawn by the page from inside an animation frame (the same markup, 3 times): nothing moves, the
@@ -26,6 +32,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { bootProblems } from './steady-judge.mjs';
 
 export const REST_MS = 4000, PRESS_MS = 3000, MIN_FPS = 20, SETTLE_FRAMES = 20;
 const { values: opt } = parseArgs({ options: {
@@ -57,10 +64,16 @@ const SAMPLER = () => {
     for (const s of SEL) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.className?.baseVal ?? e.className ?? e.tagName}@${box(e)}`).join(' ') : 'none'; }
     return o;
   };
-  const S = globalThis.__steady = { on: false, frames: 0, t0: 0, log: [], bells: [] };
+  const S = globalThis.__steady = { on: false, frames: 0, t0: 0, log: [], bells: [], boot: { on: true, frames: 0, log: [] } };
   const mc = new MessageChannel();
-  let last = null;
+  let last = null, bootLast = null;
   mc.port1.onmessage = () => {
+    // (S0: from the first painted frame after load, apart from the windows below — until bootStop)
+    if (S.boot.on && document.querySelector('#panel [data-act="pick-faction"]')) {
+      S.boot.frames++;
+      const st = state(), k = JSON.stringify(st);
+      if (k !== bootLast) { S.boot.log.push({ t: Math.round(performance.now()), f: S.boot.frames, st }); bootLast = k; }
+    }
     if (S.on) {
       S.frames++;
       const st = state(), k = JSON.stringify(st);
@@ -73,6 +86,7 @@ const SAMPLER = () => {
   };
   requestAnimationFrame(() => mc.port2.postMessage(0));
   S.start = () => { S.on = true; S.frames = 0; S.t0 = performance.now(); S.log = []; S.bells = []; last = null; };
+  S.bootStop = () => { S.boot.on = false; return S.boot; };
   S.stop = () => { S.on = false; return { frames: S.frames, ms: Math.round(performance.now() - S.t0), log: S.log, bells: S.bells }; };
 };
 // what changed between two states, in a line
@@ -118,6 +132,13 @@ async function run(view, lang, browser) {
     return null;
   }, SETTLE_FRAMES);
   check(settled !== null, `the picker settles after it shows (${settled ?? 'never'} restarts)`);
+  // ---- S0: the first seconds after load, from the first painted frame with the picker until it has settled (the window
+  //      the settle loop above restarts over, and S1 starts after): the sheet may slide in and fill, but nothing it shows
+  //      goes away and comes back, no layout state returns, and no element turns back (a line shown for a frame and gone
+  //      again moves everything below it down and up)
+  const boot = await page.evaluate(() => globalThis.__steady.bootStop());
+  const b0 = bootProblems(boot.log);
+  check(boot.frames > 0 && b0.length === 0, `S0 from load until settled (${boot.frames} frames, ${boot.log.length} state(s), ${boot.log.length ? boot.log.at(-1).t - boot.log[0].t : 0} ms): nothing came back, returned or turned back${b0.length ? `: ${b0.slice(0, 3).join(' | ')}` : ''}`);
 
   // ---- S1: at rest, across a turn's tick
   const rest = await page.evaluate(async ([min, cap]) => {
