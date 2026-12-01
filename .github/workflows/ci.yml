@@ -1180,6 +1180,21 @@ jobs:
           # claim): data-path, "Win path: …" / 「勝った道：…」, the path's own sentence, the any-path rule and a section per
           # path on the card, Keep looking. The built page with every script removed + goalhud.mjs only; nothing signed.
           node test-gaps-21-paths.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
+      # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
+      # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
+      # nation picker stays; a phone and a desktop per language must really press. The win line names all 4 paths (375x667
+      # sheet, desktop card). Joined twice by the in-page world's keyless test join (testPlay.join: the start button is never
+      # pressed, no session key): the button still put and pressable, its count = the card's "fighting you now" = the map's
+      # war set; at the result no Contribute / Send caravan, the game-over line above "Flag castles", every goal warning
+      # closed. Only the load-time Ed25519 test signs (counted as smoke.mjs counts it).
+      - name: Walletless demo, Relations button and goal card before and after joining (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node test-gaps-22-relations.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
       # demo-overlay-perf (verify-pr336 Q-V336-1): the demo's overlays are placed again only when something moved, not every
       # frame — on a resting page no overlay layer is rebuilt with what it already shows, layouts stay under half a frame's,
       # a hidden tab runs no overlay frame, and after a pan every camp marker sits on its tile. --pre-join: the start button is
