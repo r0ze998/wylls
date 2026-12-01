@@ -159,7 +159,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   left, then "You have no host now: 200 troops can be trained by about turn N." (or "… your village can train 200 troops
   this turn.") and your own race on another path ("Your own race goes on: science 2/3 techs."). With troops in reserve:
   "You have 300 troops in reserve: form a host to answer."; with every host resting: "Your hosts can march again from
-  turn N."; with a host ready to march, the warning is as before. Without a host, when your stores do not grow toward
+  turn N." (fix-loop45: a warning told the moment the turn changes, before your hosts have settled into the new turn, gets
+  this line a moment later, in the same notice); with a host ready to march, the warning is as before. Without a host, when your stores do not grow toward
   200 troops, the line is only "You have no host now."; a reserve counts from 100 troops and is said in whole hundreds;
   a caravan taken without a host to answer is said as a fact ("Your caravan was taken by Borealis (turn N).").
   The marker's half-way warning keeps its own words and gets the same tail. Until the page has read your own village
@@ -172,7 +173,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   Farm brings it to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, and not short for
   those troops) can pay for — the Farm, Mine and Library your stores pay for now, and a caravan when one can leave now
   (no line when nothing can be paid for): "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
-  work." Display only: costs and rates are the village's own.
+  work." The line of your own path comes first: your next host when you have hosts, the science when you have none
+  (fix-loop45). Display only: costs and rates are the village's own.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
   card does not flash.
