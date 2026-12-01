@@ -30,9 +30,15 @@ export function coverWords(lang) {
 
 /** The cover's HTML and style for build.mjs (static: written into the game page right after <body>). */
 export function coverHtml() {
-  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:16px system-ui,sans-serif;pointer-events:auto}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}</style>`;
+  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:16px system-ui,sans-serif;pointer-events:auto;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden;pointer-events:none}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}</style>`;
+  // (the CSS animation hides the cover by itself COVER_MAX_MS + 1 s after the first paint even if no script of the page runs:
+  //  a page that fails to start shows its own state, never a cover for ever)
+  // (the page under the cover is NOT hidden — it lays itself out and frames its camera as it would in view: hud/insets.mjs
+  //  skips `visibility: hidden` parts, so a hidden page framed the map only after the cover went. The inline script takes
+  //  the cover away at the latest time even if the page bundle never runs; a test that reads what is under a point waits
+  //  for the cover first — window.__wyllsDemoCover.lifted, or no #demo-cover)
   // (the words are filled by the inline script below before the first paint; the English ones stand without script)
-  const script = `<script>(function(){try{var q=new URLSearchParams(location.search).get('lang'),s=null;try{s=localStorage.getItem('ps-lang')}catch(e){}var l=q==='ja'||q==='en'?q:s==='ja'||s==='en'?s:String(navigator.language||'').toLowerCase().indexOf('ja')===0?'ja':'en';var p=document.getElementById('${COVER_ID}-text');if(p)p.textContent=l==='ja'?${JSON.stringify(coverWords('ja'))}:${JSON.stringify(coverWords('en'))};}catch(e){}})();</script>`;
+  const script = `<script>(function(){try{var q=new URLSearchParams(location.search).get('lang'),s=null;try{s=localStorage.getItem('ps-lang')}catch(e){}var l=q==='ja'||q==='en'?q:s==='ja'||s==='en'?s:String(navigator.language||'').toLowerCase().indexOf('ja')===0?'ja':'en';var p=document.getElementById('${COVER_ID}-text');if(p)p.textContent=l==='ja'?${JSON.stringify(coverWords('ja'))}:${JSON.stringify(coverWords('en'))};setTimeout(function(){var c=document.getElementById('${COVER_ID}');if(c)c.remove();},${COVER_MAX_MS + 1000});}catch(e){}})();</script>`;
   return `${style}<div id="${COVER_ID}" role="status" aria-live="polite"><img src="art/ui/logo.svg" alt="" aria-hidden="true"><p id="${COVER_ID}-text">${coverWords('en')}</p></div>${script}\n`;
 }
 

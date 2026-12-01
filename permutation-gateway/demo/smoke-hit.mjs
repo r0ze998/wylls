@@ -127,6 +127,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
 
   await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+  // (fix-loop43: the page opens under its load cover, src/loadcover.mjs — every hit-test below reads the page once it went)
+  await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 15_000 }).catch(() => {});
   await page.locator('#demo-goal').waitFor({ state: 'attached', timeout: 10_000 });
   // (demo-phone-layout, Q-V332-1: a phone held sideways — touch, landscape, 500 px high or less — gets "turn your phone
   //  upright" over the page instead of its cramped layout; every other size never sees it)

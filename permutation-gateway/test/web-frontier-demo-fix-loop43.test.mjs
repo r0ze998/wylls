@@ -84,6 +84,11 @@ test('nit-2: build.mjs writes the cover into the game page only, right after <bo
   assert.ok(html.includes(coverWords('en')) && html.includes(JSON.stringify(coverWords('ja'))), 'EN in the markup, JA by the inline script');
   assert.match(html, /searchParams|URLSearchParams/); assert.match(html, /ps-lang/, 'the same saved choice lang.mjs reads');
   assert.doesNotMatch(html, /https?:\/\//, 'nothing off the host');
+  assert.match(html, new RegExp(`animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off\\{to\\{visibility:hidden;pointer-events:none\\}\\}`), 'no script: the cover still goes by itself');
+  assert.match(html, /setTimeout\(function\(\)\{var c=document\.getElementById\('demo-cover'\);if\(c\)c\.remove\(\);\},9000\)/, 'the inline script takes the cover away at the latest even if the bundle never runs');
+  assert.doesNotMatch(html, /visibility:hidden\}<\/style>|data-demo-loading/, 'the page under the cover is not hidden (hud/insets.mjs skips hidden parts: the camera would frame late)');
+  // the harnesses that load the page's shell without its scripts take the cover away with them
+  for (const f of ['15-chip', '16-phone', '18-goal', '19-phone', '20-end', '21-paths']) assert.match(src(`../demo/test-gaps-${f}.mjs`), /\.replace\(\/<div id="demo-cover"/, f);
   assert.doesNotMatch(coverWords('en') + coverWords('ja'), /\bAI\b|season|シーズン/i);
   const b = src('../demo/build.mjs');
   assert.match(b, /import \{ coverHtml \} from '\.\/src\/loadcover\.mjs'/);
