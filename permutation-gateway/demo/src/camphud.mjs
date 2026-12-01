@@ -51,7 +51,7 @@ export function startCampHud(doc = globalThis.document) {
       // (only where the map itself is on top: not over a drawer, a report, a card or the HUD — the markers take no
       //  pointer events, so the hit test sees what is under them; it looks through the load cover — loadcover.mjs
       //  topUnderCover — so the markers are there when the cover goes, verify-pr408 D-1)
-      if (map.canvas && (doc.elementsFromPoint || doc.elementFromPoint) && topUnderCover(doc, s.x, s.y - 8) !== map.canvas) continue;
+      if (map.canvas && doc.elementFromPoint && topUnderCover(doc, s.x, s.y - 8) !== map.canvas) continue;
       out.push(`<div class="demo-camp" data-camp="${c.p},${c.q},${c.tile}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px">${TENT_SVG}<span>${Number(c.troops)}</span></div>`);
     }
     // (compared with what was written, not with innerHTML: the browser writes the tent's <path/> back as <path></path>, so

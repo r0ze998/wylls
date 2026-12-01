@@ -121,6 +121,9 @@ test('verify-pr408 D-1: the placement hit tests look through the load cover (but
   assert.equal(topUnderCover(doc([text, cover, card, canvas]), 1, 1), card, 'a HUD card under the cover still counts');
   assert.equal(topUnderCover(doc([canvas]), 1, 1), canvas, 'no cover: as elementFromPoint');
   assert.equal(topUnderCover({ elementFromPoint: () => canvas }, 1, 1), canvas, 'no elementsFromPoint: elementFromPoint');
+  let deep = 0; const counted = { elementFromPoint: () => canvas, elementsFromPoint: () => { deep++; return [canvas]; } };
+  topUnderCover(counted, 1, 1); assert.equal(deep, 0, 'no cover on top: one elementFromPoint, no stack read (demo-overlay-perf)');
+  assert.equal(topUnderCover({ elementFromPoint: () => cover }, 1, 1), null, 'the cover on top and no stack to look through: nothing');
   // the three callers: travelhud.mjs mapUnder (also used by relhud.mjs) and camphud.mjs place()
   const trav = src('../demo/src/travelhud.mjs'), camp = src('../demo/src/camphud.mjs');
   assert.match(trav, /import \{ inCover \} from '\.\/loadcover\.mjs';/);

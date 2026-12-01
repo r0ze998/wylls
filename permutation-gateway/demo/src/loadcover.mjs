@@ -48,10 +48,12 @@ export function coverHtml() {
 /** Whether `e` is the load cover or inside it: a placement hit test looks through it (verify-pr408 D-1). Pure. */
 export const inCover = e => !!e && (e.id === COVER_ID || !!e.closest?.(`#${COVER_ID}`));
 
-/** The topmost element at (x, y) other than the load cover (`doc.elementFromPoint` that looks through the cover). */
+/** The topmost element at (x, y) other than the load cover (`doc.elementFromPoint` that looks through the cover): one
+ *  elementFromPoint as before, and the whole stack only while the cover is the one on top. */
 export function topUnderCover(doc, x, y) {
-  if (doc?.elementsFromPoint) return doc.elementsFromPoint(x, y).find(e => !inCover(e)) ?? null;
-  return doc?.elementFromPoint ? doc.elementFromPoint(x, y) : null;
+  const top = doc?.elementFromPoint ? doc.elementFromPoint(x, y) : null;
+  if (!inCover(top)) return top;
+  return doc.elementsFromPoint ? doc.elementsFromPoint(x, y).find(e => !inCover(e)) ?? null : null;
 }
 
 const r = n => Math.round(n);
