@@ -1121,6 +1121,12 @@ jobs:
     # Playwright play-through signs with the page's test Dev Wallet in the browser, so it runs only in key-tests.
     name: Walletless demo bundle (build + key-free checks + pre-join browser check)
     runs-on: ubuntu-24.04
+    # test-gaps-29: every browser step below loads the runtime mute belt (NODE_OPTIONS=--import=…/mute-belt.mjs in its env):
+    # each browser it starts has its command line read over CDP right after it starts — no --mute-audio fails that launch —
+    # and the job's last step (mute-belt-report.mjs) fails unless every browser script the job runs logged a muted launch.
+    # (#415's smoke-muted.mjs checks one launch, smoke-bgm.mjs's options; the other scripts had the static scan only.)
+    # Per step: a job-level NODE_OPTIONS reaches actions/checkout before the file exists, and GitHub refuses NODE_OPTIONS
+    # through $GITHUB_ENV.
     env:
       WYLLS_MUTE_BELT_LOG: /tmp/wylls-mute-belt.jsonl
     steps:
@@ -1128,13 +1134,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      # test-gaps-29: every later Node process of this job loads the runtime mute belt (scripts/browser/mute-belt.mjs): each
-      # browser any step starts has its command line read over CDP right after it starts — no --mute-audio fails that launch
-      # — and the job's last step (mute-belt-report.mjs) fails unless every browser script the job runs logged a muted launch.
-      # (#415's smoke-muted.mjs checks one launch, smoke-bgm.mjs's options; the other scripts had the static scan only.)
-      # Set here, after the checkout: a job-level NODE_OPTIONS reached the checkout action before the file existed.
-      - name: Load the runtime mute belt into every later Node process
-        run: echo "NODE_OPTIONS=--import=$GITHUB_WORKSPACE/scripts/browser/mute-belt.mjs" >> "$GITHUB_ENV"
       - name: Build the static bundle and check it
         working-directory: permutation-gateway/demo
         run: |
@@ -1176,6 +1175,7 @@ jobs:
       - name: Walletless demo at the real Pages host, pre-join (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           ORIGIN: https://${{ github.repository_owner }}.github.io
@@ -1247,6 +1247,7 @@ jobs:
       - name: Walletless demo, the smoke browser really runs muted (Playwright + CDP; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
@@ -1259,6 +1260,7 @@ jobs:
       - name: Walletless demo, race warning gets its march-again line once the hosts settle (Playwright; nothing signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
@@ -1275,6 +1277,7 @@ jobs:
       - name: Walletless demo, Relations button and goal card before and after joining (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
@@ -1286,6 +1289,7 @@ jobs:
       - name: Walletless demo, overlays redraw only on change (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
@@ -1304,6 +1308,7 @@ jobs:
       - name: Walletless demo, pre-join layout steady every frame (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 10
@@ -1316,6 +1321,7 @@ jobs:
       - name: Walletless demo, keyboard under the load cover (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 10
@@ -1328,6 +1334,7 @@ jobs:
       - name: Walletless demo, load cover held up — keyboard fence, assistive tech, latest time (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 10
@@ -1341,6 +1348,7 @@ jobs:
       - name: Walletless demo, load cover held up — overlays placed under it, taps never reach the page (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 5
@@ -1355,6 +1363,7 @@ jobs:
       - name: Walletless demo, pre-join hit-test and travelers placement at 8 screen sizes (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
