@@ -90,8 +90,12 @@ const combat = r => r && r.unit !== SCOUT && r.unit !== SETTLER;
 
 /**
  * What the viewer can answer a rival's race with now (Q-LP44-3 (a)), from its own records: `{hosts, ready, restTurn,
- * reserve, troops: {n, turn, now} | null, known: true}` — or null while the page has not read the village's own province
- * yet (then nothing is claimed about hosts). `hosts` counts its combat hosts and its marches. Display only.
+ * settling, reserve, troops: {n, turn, now} | null, known: true}` — or null while the page has not read the village's own
+ * province yet (then nothing is claimed about hosts). `hosts` counts its combat hosts and its marches.
+ * `settling` (fix-loop45, loop-play45 nit-1): no host is ready and at least one is in the province's record of the turn
+ * before (keephand.mjs waitOf 'settling': the turn has just changed and the province has not caught up), so neither
+ * `ready` nor `restTurn` is known yet — the race warnings are built at that very moment and wait for it (goalhud.mjs
+ * settleTails). Display only.
  */
 export function answerOf(FS) {
   const h = activeHolding(FS);
@@ -99,10 +103,11 @@ export function answerOf(FS) {
   let rows = [];
   try { rows = hostRows(FS).filter(combat); } catch { return null; }
   const bell = Number(FS.nowBell ?? 0);
-  let ready = false, restTurn = null;
+  let ready = false, restTurn = null, behind = false;
   for (const r of rows) {
     const w = waitOf(FS, r);
     if (!w) { ready = true; continue; }
+    if (w.why === 'settling') { behind = true; continue; }
     if (Number.isInteger(w.turn) && w.turn > bell) restTurn = restTurn === null ? w.turn : Math.min(restTurn, w.turn);
   }
   const reserve = [0, 1, 2, 3, 4, 5].reduce((a, u) => a + Number(h.reserve?.[u] ?? 0), 0);
@@ -111,7 +116,7 @@ export function answerOf(FS) {
     const m = holdingModel(FS), o = troopOutlook(m, { programVersion: Number(FS.season?.programVersion ?? 1) });
     if (o) troops = { n: o.n, now: o.secs === 0, turn: o.secs === null ? null : turnAt(FS, o.secs) };
   } catch { troops = null; }
-  return { hosts: rows.length + (FS.marches ?? []).length, ready, restTurn, reserve, troops };
+  return { hosts: rows.length + (FS.marches ?? []).length, ready, restTurn, settling: behind && !ready, reserve, troops };
 }
 
 /** The turn that runs `secs` from now on the world's clock (FS.clock), else the turn count from FS.nowBell. */
@@ -132,12 +137,17 @@ export function demoOutlook(FS, { ready = false } = {}) {
   if (!m) return [];
   const out = [], digest = FS.demoOutlook ?? null;
   const sci = scienceOutlook(digest);
-  if (sci) out.push({ kind: 'science', ...sci, turn: sci.next.secs === null ? null : turnAt(FS, sci.next.secs) });
+  const sciItem = sci ? { kind: 'science', ...sci, turn: sci.next.secs === null ? null : turnAt(FS, sci.next.secs) } : null;
   let rows = [];
   try { rows = hostRows(FS).filter(combat); } catch { rows = []; }
+  // (fix-loop45, loop-play45 nit-2: the line of the path the player is on comes first — its next host for a player with
+  //  hosts, the science for a player with none; the science line led for everyone, and on a phone the castle player's
+  //  own next host was below the fold of the raised sheet)
+  if (sciItem && !rows.length) out.push(sciItem);
   const unit = rows[0]?.unit ?? 0;
   const t = troopOutlook(m, { unit, programVersion: Number(FS.season?.programVersion ?? 1) });
   if (t && !ready) out.push({ kind: 'troops', ...t, turn: t.secs === null ? null : turnAt(FS, t.secs), leverTurn: t.lever ? turnAt(FS, t.lever.secs) : null });
+  if (sciItem && rows.length) out.push(sciItem);
   const idle = idleStores(m, t);
   if (idle.length) { const u = idleUses(m, digest); if (u.items.length || u.caravan) out.push({ kind: 'idle', idle, ...u }); }
   return out;
