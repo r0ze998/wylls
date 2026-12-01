@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const HERALD = (process.env.LIVE_HERALD ?? 'http://127.0.0.1:41340').replace(/\/$/, '');
 const PAGE = `${HERALD}/frontier/frontier/spectate.html`;
@@ -28,7 +29,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test(`spectator open ${GAME_HOURS} game hours on the local stack: retained JS heap growth ≤ ${MAX_GROWTH_MB} MB`, { timeout: WALL_LIMIT_MS + 120_000 }, async () => {
   mkdirSync(ARTIFACTS, { recursive: true });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(muted());
   const out = { page: PAGE, gameHours: GAME_HOURS, maxGrowthMb: MAX_GROWTH_MB, samples: [], errors: [] };
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ja-JP', timezoneId: 'UTC' });

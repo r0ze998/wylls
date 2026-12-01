@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createBoard, createServer, PAGE } from '../coop/board.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -48,7 +49,7 @@ try {
   const srv = createServer(board, { herald: `http://127.0.0.1:${P.herald}` });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${srv.address().port}`;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(muted());
   const page = await browser.newPage({ locale: 'ja-JP' });   // （2026-11-23）日本語の表示を確かめる（英語のブラウザでは板は英語になる：coop/lang.mjs）
   await page.goto(`${origin}${PAGE}`);
 

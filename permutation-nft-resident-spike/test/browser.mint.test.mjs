@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mockMintStack } from '../src/mint-demo.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 let pw = null;
 try { pw = createRequire(import.meta.url)('playwright'); } catch { /* not available: skipped */ }
@@ -14,7 +15,7 @@ const skip = !pw;
 async function stack() {
   const s = mockMintStack({ priceLamports: 100_000_000n });
   const { server, url } = await s.start();
-  const browser = await pw.chromium.launch();
+  const browser = await pw.chromium.launch(muted());
   const post = (p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
   const state = () => post('/mock/state', {});
   return { ...s, server, url, browser, post, state, close: async () => { await browser.close(); server.close(); } };
