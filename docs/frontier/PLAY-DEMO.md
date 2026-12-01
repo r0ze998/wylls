@@ -25,6 +25,16 @@ tell you whether a village is ruled by a person or by the AI, and neither does a
 goal card, the notices, the chronicle, the village cards and the result name nations by what they did, never "AI" (only
 the note on the nation picker says it; owner Q-UX-2, ㉔-2, #380). **One turn is 12 seconds** of real time, which is 10
 minutes on the demo's game clock. The first turn begins 3 seconds after the page loads. Times on the page are game time.
+While the page builds its first screen (about 1–2 s), it shows a plain cover — the mark and "Opening the world…" —
+and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
+(`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
+markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
+The keyboard does nothing under it either: the cover holds the focus, so Tab, Enter and Space reach no button, and a
+screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
+cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
+picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
+for a frame, and "Loading the candidate places…" shows only when reading your nation's places takes 0.5 s or more (never for
+the re-read each turn; fix-flicker).
 
 ## 2. The goal: win by any one of four paths
 
@@ -64,6 +74,10 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     before you did.";
   - exploration: "Your nation was the first to found the unexplored marker." / "Dunmar founded the unexplored marker
     before you did."
+  - a win you share (fix-loop43): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
+    Borealis + Ember: a shared win." (economy: "…completed its great work on the same turn as …", exploration:
+    "…founded the unexplored marker on the same turn as …", castles: "…for 20 turns each, on the same turn as …"), and a
+    nation that won on another path the same turn is named after it: "Fjordal also won on the same turn (Economy)."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again.
@@ -140,6 +154,25 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
+  **What you can do now** (owner Q-LP44-3 a): a rival-race warning (castles, the great work, a caravan taken, the
+  marker) ends with your own state. With no host and no reserve to form one, it asks nothing you cannot do — it says the fact and the turns
+  left, then "You have no host now: 200 troops can be trained by about turn N." (or "… your village can train 200 troops
+  this turn.") and your own race on another path ("Your own race goes on: science 2/3 techs."). With troops in reserve:
+  "You have 300 troops in reserve: form a host to answer."; with every host resting: "Your hosts can march again from
+  turn N."; with a host ready to march, the warning is as before. Without a host, when your stores do not grow toward
+  200 troops, the line is only "You have no host now."; a reserve counts from 100 troops and is said in whole hundreds;
+  a caravan taken without a host to answer is said as a fact ("Your caravan was taken by Borealis (turn N).").
+  The marker's half-way warning keeps its own words and gets the same tail. Until the page has read your own village
+  (the first moments after joining), warnings have no tail (`demo/src/goalhud.mjs` `canWords`, `hud/outlook.mjs`
+  `answerOf`).
+- **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
+  limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
+  (no line while a host can march now; "not at your village's output now" when a short store does not grow), the
+  building that brings it sooner when one is affordable and has a free place — a Farm for food, a Mine for ore ("Another
+  Farm brings it to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, and not short for
+  those troops) can pay for — the Farm, Mine and Library your stores pay for now, and a caravan when one can leave now
+  (no line when nothing can be paid for): "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
+  work." Display only: costs and rates are the village's own.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
   card does not flash.
@@ -148,7 +181,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   province keeps the plain line (it did not go home).
 - **On a phone.**
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
-    "Continue sideways anyway" closes it until you reload.
+    "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
+    (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
+    all on one screen at 667x375 (fix-loop43).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
@@ -200,6 +235,14 @@ that favour science. The header shows "Techs k/3".
   each Library adds 3)"); each **Library** (village → Build) adds 3 an hour. Each tech row has **"Contribute N"**: one
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
+- **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
+  pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
+  village until the game has a result, the card says so ("Your
+  science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
+  when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
+  127. …"; "within reach now (one press of Contribute)" when your village already holds enough, "not at your village's
+  output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~90 with 29
+  (reports/paths-balance-2 §D).
 - **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village

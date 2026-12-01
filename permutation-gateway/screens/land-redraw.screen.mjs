@@ -32,6 +32,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { statfsSync, readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const TMP = process.env.LAND_REDRAW_TMP ?? '';
 const FREE_MIN = 22 * 2 ** 30, PROFILE_MAX = 300 * 2 ** 20, MONITOR_MS = 1000;
@@ -83,7 +84,7 @@ before(async () => {
   base = srv.url;   // http://127.0.0.1:<port>
   origin = new URL(base);
   watch();
-  browser = await chromium.launch({ channel: 'chromium', chromiumSandbox: true, args: ['--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] });
+  browser = await chromium.launch(muted({ channel: 'chromium', chromiumSandbox: true, args: ['--mute-audio', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] }));
 });
 after(async () => { await closeAll(); });
 

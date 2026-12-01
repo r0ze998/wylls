@@ -107,7 +107,7 @@ import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
 // (fix-lp29-fog-fort, Q-LP29-1 (b): the TEST-ONLY capture demo's prepared fort, once its launcher named it: the lists ask again)
 import { onDemoFort } from './fdemofort.mjs';
 import * as fprize from './fprize.mjs';
-import { instantHomeEnabled, heartlandFull, noFreeHome, HOME_GRANTED, planHomes, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome, homeKey, loadHome, saveHome, grantId } from './home.mjs';
+import { instantHomeEnabled, heartlandFull, noFreeHome, HOME_GRANTED, planHomes, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome, homeKey, loadHome, saveHome, grantId, HOME_LOADING_LINE_MS, homesLoadingLine } from './home.mjs';
 // the prototype rule "banners" (a design tried in the sample world, never sent to a chain): its routes and the reading of its records
 import * as protoIo from './proto/orders.mjs';
 import * as pm from './proto/hand-model.mjs';
@@ -2705,7 +2705,10 @@ export async function refreshHomes({ force = false } = {}) {
   //  the candidates are places of that world's map)
   const request = ++homesRefresh, world = providerWorld();
   // (`reading`: whose "loading" mark this is. Only this reading takes it off again, and only while it is still its own)
-  FS.homeChoice = { ...old, faction, selected: old.selected?.faction === faction ? old.selected : null, loading: true, reading: request, error: null };
+  FS.homeChoice = { ...old, faction, selected: old.selected?.faction === faction ? old.selected : null, loading: true, reading: request, error: null,
+    loadingAt: Date.now(), quiet: old.loadedBell !== undefined && old.loadedBell !== null && old.faction === faction && !old.error && !!old.candidates?.length };
+  // (fix-flicker: the reading's line is told only once it has lasted HOME_LOADING_LINE_MS — home.mjs homesLoadingLine)
+  setTimeout(() => { const c = FS.homeChoice; if (c?.reading === request && homesLoadingLine(c)) invalidate('panel'); }, HOME_LOADING_LINE_MS);
   // (corrected 2026-11-17: an answer is applied to the choice AS IT STANDS at the answer, never to the copy taken when the
   //  reading began — that copy put an older selection back and wiped the busy / pending / error of a join or placing
   //  begun meanwhile.

@@ -10,13 +10,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localnetMintStack, mockMintStack } from '../src/mint-demo.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const pw = createRequire(import.meta.url)('playwright');
 const localnet = process.argv.includes('--localnet');
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), localnet ? 'screens-localnet' : 'screens');
 mkdirSync(out, { recursive: true });
 const s = localnet ? await localnetMintStack({}) : mockMintStack(); const { server, url } = await s.start();
-const browser = await pw.chromium.launch();
+const browser = await pw.chromium.launch(muted());
 const post = (p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
 const lines = [localnet ? `# mint 画面の記録（実 program ${s.programId} ＋実 Core、ループバック solana-test-validator、Chromium）` : '# mint 画面の記録（模擬チェーン、Chromium）', '', localnet ? '携帯の表示は Chromium の iPhone 15 ビューポートであり、実機＋実ウォレットアプリの試験ではない。' : '', '', '| ファイル | 場面 |', '|---|---|'];
 const shot = async (page, name, caption) => { await page.screenshot({ path: path.join(out, `${name}.jpg`), fullPage: true, type: 'jpeg', quality: 72 }); lines.push(`| \`${name}.jpg\` | ${caption} |`); };

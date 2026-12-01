@@ -120,7 +120,8 @@ async function flow(browser, { label, viewport, mobile = false, scheme = 'light'
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  // muted: every browser this repository starts plays no sound (scripts/browser/muted.mjs; CJS here, so the flag itself)
+  const browser = await chromium.launch({ args: ['--mute-audio'] });
   await flow(browser, { label: 'pc', viewport: { width: 1440, height: 900 }, video: true });
   await flow(browser, { label: 'phone', viewport: { width: 390, height: 844 }, mobile: true, video: true });
   // dark scheme, desk; and the comparison page in colour, greyscale and the colour-vision approximation

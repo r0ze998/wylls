@@ -16,11 +16,12 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import { storageFor } from './world.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const OUT = process.env.CONQUEST_PRESS_OUT ?? path.join(tmpdir(), 'wylls-conquest-press');
 mkdirSync(OUT, { recursive: true });
 let browser, srv;
-before(async () => { srv = await startServer(); browser = await chromium.launch(); });
+before(async () => { srv = await startServer(); browser = await chromium.launch(muted()); });
 after(async () => { await browser?.close(); await srv?.close(); });
 
 /** The play page at the fixture's `holding` stage, with one of the viewer's hosts holding a one-row fort card. */

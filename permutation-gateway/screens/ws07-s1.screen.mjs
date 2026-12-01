@@ -12,6 +12,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
@@ -26,7 +27,7 @@ before(async () => {
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}/permutation-gateway/screens/ws07/s1-parts.html`;
-  browser = await chromium.launch(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {});
+  browser = await chromium.launch(muted(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}));
   if (SHOTS) await mkdir(SHOTS, { recursive: true });
 });
 after(async () => { await browser?.close(); srv?.close(); });

@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: 'dist-pages' }, out: { type: 'string', default: 'og-shots' }, port: { type: 'string', default: '41650' },
@@ -15,7 +16,7 @@ const { values: opt } = parseArgs({ options: {
 } });
 await mkdir(opt.out, { recursive: true });
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 // the page's own panels over the map (not the map, its labels, castles, camps or travelers)
 const CLEAN = '.map-tools, #hud-tl, #feed, #rail, #minimap, #panel, #demo-goal, #demo-trav-list, #hand, #hand-pop, #tabs, #intro, #stale-banner, #error-line, .strip-r';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -25,6 +26,8 @@ try {
   const page = await ctx.newPage();
   await page.goto(srv.url);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+  // (fix-loop43: the page opens under its load cover, src/loadcover.mjs — the pictures are taken once it went)
+  await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 15_000 }).catch(() => {});
   await sleep(1500);
   await page.screenshot({ path: join(opt.out, 'a-picker.png') });
   await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();

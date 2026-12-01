@@ -17,6 +17,7 @@ import { parseTransaction } from '../../../permutation-server/web/sdk/solana-tx.
 import { verify } from '../../../permutation-server/web/session.mjs';
 import { toHex } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { encode as b58 } from '../../../permutation-server/web/sdk/base58.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -100,7 +101,7 @@ const srv = createServer(board, { herald: hurl });
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${srv.address().port}${PAGE}?to=3,0,2,1&program=${programId}&season=90`;   // (2026-11-17) the entry's world, as ⑦'s card sends it
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const errors = [], results = [], dialogs = [];
 const step = async (name, f) => { try { await f(); results.push(['ok', name]); } catch (e) { results.push(['not ok', name, e.message]); } };
 

@@ -26,6 +26,7 @@ import { ownLandView } from '../flocalplay-territory.mjs';
 import { villageConfirm, confirmPending } from './provisional.mjs';
 import { horizonFromFS } from '../screens/holding.mjs';
 import { paidAgainCase, horizonHudLine } from '../landhorizon.mjs';
+import { demoOutlook, outlookLine } from './outlook.mjs';
 
 /** How many suggestions the panel lists at most. */
 export const WAIT_SUGGESTIONS = 3;
@@ -137,7 +138,12 @@ export function waitModel(FS, { offer = null, horizon } = {}) {
   const busy = (h.queue ?? []).filter(q => q && q.kind === 1 && Number(q.doneAt) > now).length;
   if (busy < queueSlots(h.tier)) suggestions.push({ id: 'build', act: 'cg-go', data: { pop: 'build' } });
   const timed = timers.filter(t => Number.isFinite(t.at)).sort((a, b) => a.at - b.at);
-  return { timers, suggestions: suggestions.slice(0, WAIT_SUGGESTIONS), soonest: timed[0] ?? null };
+  // (lp44-display, owner Q-LP44-1 (a) / Q-LP44-2 (c): the walletless demo's outlook to the next step — what limits the next
+  //  troops and when, the building that makes it sooner, what idle stores can pay for, and the science that grows by
+  //  itself; hud/outlook.mjs. Display only)
+  let outlook = [];
+  try { outlook = demoOutlook(FS, { ready: !!ready && !ended }); } catch { outlook = []; }
+  return { timers, suggestions: suggestions.slice(0, WAIT_SUGGESTIONS), soonest: timed[0] ?? null, outlook };
 }
 
 /**
@@ -282,10 +288,11 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
   const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
+  const ahead = model.outlook?.length ? html`<h3 class="waitp-sub" id="waitp-ahead">${L`この先の見込み`}</h3><ul class="waitp-ahead" aria-labelledby="waitp-ahead">${model.outlook.map(x => html`<li class="waitp-a" data-wait-outlook="${x.kind}">${outlookLine(x)}</li>`)}</ul>` : '';
   const sugg = model.suggestions.length ? html`<h3 class="waitp-sub" id="waitp-sugg">${L`できること`}</h3><ul class="waitp-sugg" aria-labelledby="waitp-sugg">${model.suggestions.map(s => {
     const t = suggestionText(s);
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;
   })}</ul>` : '';
   // (folded: the body stays in the document, hidden, so the button's aria-controls always names an element)
-  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
+  return html`<section class="waitp${open ? '' : ' waitp-closed'}" aria-labelledby="waitp-h" data-wait-panel="${open ? 'open' : 'closed'}">${head}<div class="waitp-body" id="waitp-body" ${raw(open ? '' : 'hidden')}>${timers}${ahead}${sugg}<p class="waitp-foot muted">${L`あなた自身の記録だけから出しています。時刻は見込みです。`}</p></div></section>`;
 }

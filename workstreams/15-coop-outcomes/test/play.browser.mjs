@@ -8,13 +8,14 @@ import { createRequire } from 'node:module';
 import { serve } from '../play/serve.mjs';
 import { evaluate } from '../src/evaluate.mjs';
 import { RULESETS } from '../src/rulesets.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 // The machine's Playwright is found through require (it is not a dependency of this repo).
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const server = await serve(0);
 const url = `http://127.0.0.1:${server.address().port}/workstreams/15-coop-outcomes/play/`;
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const results = [];
 const check = async (name, f) => { try { await f(); results.push(`ok ${name}`); } catch (e) { results.push(`not ok ${name}: ${e.message}`); } };
 try {

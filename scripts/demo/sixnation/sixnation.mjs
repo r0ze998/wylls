@@ -28,6 +28,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, seedPlan, portPlan, launcherArgs, BINARIES, NATIONS, jsonLines, turnOf, summarize, summaryMarkdown, ffmpegGridArgs, gridHtml } from './lib.mjs';
+import { muted } from '../../browser/muted.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -113,7 +114,7 @@ export async function main(argv = process.argv.slice(2)) {
     if (!(await fetch(`${origin}/`, { signal: AbortSignal.timeout(3000) }).then(r => r.ok, () => false))) throw new Error(`launcher did not start: ${fs.readFileSync(path.join(out, 'launcher.err'), 'utf8').slice(-800)}`);
 
     // 3. the player page starts the world and joins the seed's nation
-    browser = await pw.chromium.launch({ headless: true });
+    browser = await pw.chromium.launch(muted({ headless: true }));
     const { w, h } = opts.tile;
     const newView = async (name, label, { follow = true } = {}) => {
       const t0 = Date.now();

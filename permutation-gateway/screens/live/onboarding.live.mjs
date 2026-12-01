@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { layout, japanese, placeholders, axe } from '../checks.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const HERALD = (process.env.LIVE_HERALD ?? 'http://127.0.0.1:41340').replace(/\/$/, '');
 // The herald serves `permutation-server/web` under /frontier/, so the game page is /frontier/frontier/.
@@ -31,7 +32,7 @@ const VP = { width: 390, height: 844 };
 
 let browser;
 const summary = { herald: HERALD, viewport: VP, runs: [] };
-before(async () => { mkdirSync(ARTIFACTS, { recursive: true }); browser = await chromium.launch(); });
+before(async () => { mkdirSync(ARTIFACTS, { recursive: true }); browser = await chromium.launch(muted()); });
 after(async () => {
   summary.chromium = browser?.version?.() ?? null;
   await browser?.close();

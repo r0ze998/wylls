@@ -24,6 +24,7 @@ import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import * as W from './world.mjs';
 import * as G from '../test/fixtures/frontier/growth-route.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 let srv, browser, base;
 before(async () => {
@@ -31,7 +32,7 @@ before(async () => {
   srv.stage('holding');
   const port = Number(new URL(srv.url).port);
   base = NK.pageBase(port);
-  browser = await chromium.launch(NK.launchOptions(port));
+  browser = await chromium.launch(muted(NK.launchOptions(port)));
 });
 after(async () => { srv?.seasonWith(null); await browser?.close(); await srv?.close(); });
 

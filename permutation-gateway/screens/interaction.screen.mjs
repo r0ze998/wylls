@@ -13,6 +13,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import { storageFor, LATEST_UNIX, HOME, CAMP_TILE, HOSTS } from './world.mjs';
 import * as NK from './ws07/nokey-page.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 // Workstream 07: WS07_KEYLESS=1 runs this file with no key anywhere (screens/ws07/nokey-page.mjs): the fixture server
 // keyless, no seed in storage, a test wallet with the viewer's address that refuses to sign, the page on wylls.test
@@ -26,7 +27,7 @@ before(async () => {
   srv = await startServer({ keyless: KEYLESS });
   const port = Number(new URL(srv.url).port);
   base = KEYLESS ? NK.pageBase(port) : srv.url;
-  browser = await chromium.launch(KEYLESS ? NK.launchOptions(port) : {});
+  browser = await chromium.launch(muted(KEYLESS ? NK.launchOptions(port) : {}));
 });
 after(async () => { await browser?.close(); await srv?.close(); });
 /** The context's storage and, keyless, its guard and test wallet; at the end (keyless) no key was used. */

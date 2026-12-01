@@ -42,6 +42,7 @@ import { ringProvinces } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { submit, track, accountsFor } from '../../permutation-server/web/frontier/fplay.mjs';
 import { keyFromSeed } from '../../permutation-server/web/session.mjs';
 import { setPin } from '../../permutation-server/web/frontier/fchainio.mjs';
+import { chromeArgs } from '../../scripts/browser/muted.mjs';
 
 // Linux (a container running as root, Playwright's Chromium): CHROME=/opt/pw-browsers/chromium-<n>/chrome-linux/chrome AGENT_PAGE_CHROME_ARGS=--no-sandbox
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -90,7 +91,7 @@ class Cdp {
   async waitFor(method, sessionId, ms = 30_000) { return new Promise((res, rej) => { const t = setTimeout(() => rej(new Error(`no ${method} in ${ms} ms`)), ms); const h = m => { if (m.method === method && (!sessionId || m.sessionId === sessionId)) { clearTimeout(t); this.handlers = this.handlers.filter(x => x !== h); res(m.params); } }; this.on(h); }); }
 }
 const profile = mkdtempSync(path.join(os.tmpdir(), 'agent-page-chrome-'));
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${devtoolsPort}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--window-size=1100,1500', ...(process.env.AGENT_PAGE_CHROME_ARGS ?? '').split(' ').filter(Boolean), 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CHROME, chromeArgs(['--headless=new', `--remote-debugging-port=${devtoolsPort}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--window-size=1100,1500', ...(process.env.AGENT_PAGE_CHROME_ARGS ?? '').split(' ').filter(Boolean)]).concat('about:blank'), { stdio: 'ignore' });
 let version = null;
 for (let i = 0; i < 60 && !version; i++) { await sleep(500); version = await fetch(`http://127.0.0.1:${devtoolsPort}/json/version`).then(r => r.json()).catch(() => null); }
 assert.ok(version?.webSocketDebuggerUrl, 'Chrome did not open its DevTools port');

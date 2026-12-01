@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const tree = resolve(arg('tree', '../..'));
@@ -130,7 +131,7 @@ const SCENES = [
 ];
 
 const srv = await startServer();
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const shots = [];
 mkdirSync(out, { recursive: true });
 try {

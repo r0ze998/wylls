@@ -16,6 +16,7 @@ import { encode as toBase58 } from '../../permutation-server/web/sdk/base58.mjs'
 import { fromBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
 import { keyFromSeed } from '../../permutation-server/web/session.mjs';
 import { CONTRAST } from './contrast.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const PORT = Number(process.env.REKEY_PORT ?? 0); // (0: the system's; a run held to a range sets it)
 const OUT = process.env.REKEY_OUT ?? null;
@@ -24,7 +25,7 @@ const AGENT = toBase58(Uint8Array.from([0x58, ...new Array(31).fill(0x66)]));
 const JP = /[぀-ヿ一-鿿]/;
 
 let srv, browser;
-before(async () => { srv = await startServer({ port: PORT }); browser = await chromium.launch(); });
+before(async () => { srv = await startServer({ port: PORT }); browser = await chromium.launch(muted()); });
 after(async () => { await browser?.close(); await srv?.close(); });
 
 const viewOf = (session, capability = true) => ({ ok: true, agentId: 'a1', agentKey: AGENT, village: [2, 0, 3], mode: 'manual', modeEpoch: 2, owner: 'x',

@@ -9,13 +9,14 @@
 import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const arg = name => process.argv[process.argv.indexOf(name) + 1];
 const port = Number(arg('--port')), out = path.resolve(arg('--out'));
 if (!Number.isInteger(port) || port < 47000 || port > 47999 || !arg('--out')) { console.error('--port 47000-47999 --out <dir>'); process.exit(2); }
 await mkdir(out, { recursive: true });
 const SIZES = [['desktop', 1280, 900, false], ['mobile', 390, 844, true]];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 const report = { fixture: true, note: 'states written by hand; nothing prepared, signed or sent', port, shots: [], requests: [], cases: {} };
 try {
   for (const lang of ['ja', 'en']) for (const [name, width, height, isMobile] of SIZES) {

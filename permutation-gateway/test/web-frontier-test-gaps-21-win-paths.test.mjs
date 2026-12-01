@@ -147,8 +147,9 @@ test('W1 any one path wins, ties count every path reached that turn: Cinder\'s g
   const m = cardModel(g), nm = n => CIV_NAMES[['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'][n]];
   assert.ok(m.need === 3 && m.hold === g.rules.holdBells);
   const view = (P, lang) => resultWords({ ...m, player: P, result: { ...res, state: res.nations.includes(P) ? 'won' : 'lost' } }, TEXT[lang]);
-  assert.deepEqual(view(2, 'en'), { paths: ['economy'], text: TEXT.en.wonEco, line: 'Win path: Economy' });
-  assert.deepEqual(view(2, 'ja'), { paths: ['economy'], text: TEXT.ja.wonEco, line: '勝った道：経済' });
+  // (fix-loop43, loop-play43 nit-1: Ember won the same turn by another path — it is named after the player's sentence)
+  assert.deepEqual(view(2, 'en'), { paths: ['economy'], text: `${TEXT.en.wonEco} ${TEXT.en.alsoWon(nm(4), TEXT.en.pathName.territory)}`, line: 'Win path: Economy' });
+  assert.deepEqual(view(2, 'ja'), { paths: ['economy'], text: `${TEXT.ja.wonEco} ${TEXT.ja.alsoWon(nm(4), TEXT.ja.pathName.territory)}`, line: '勝った道：経済' });
   assert.deepEqual(view(4, 'en').paths, ['territory']);
   assert.equal(view(4, 'en').line, 'Win path: Flag castles');
   assert.equal(view(4, 'ja').line, '勝った道：旗の城');

@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 function playwright() {
   for (const from of [import.meta.url, join(process.cwd(), "noop.js")]) {
@@ -31,7 +32,7 @@ mkdirSync(shots, { recursive: true });
 const server = spawn(process.execPath, [join(here, "serve.mjs"), String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((ok) => server.stdout.once("data", ok));
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const errors = [];
 const step = [];
 const ok = (cond, what) => { step.push(`${cond ? "ok  " : "FAIL"} ${what}`); if (!cond) process.exitCode = 1; };

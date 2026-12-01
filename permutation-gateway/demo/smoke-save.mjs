@@ -19,6 +19,7 @@ import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { serveStatic } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, port: { type: 'string', default: '0' }, prefix: { type: 'string', default: '/wylls/' },
@@ -35,7 +36,7 @@ if (opt.shots) mkdirSync(opt.shots, { recursive: true });
 const result = { lang: opt.lang };
 
 const srv = await serveStatic({ dir: opt.dir, port: Number(opt.port), prefix: opt.prefix });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 
 /** A fresh browser profile (its own localStorage) with the request and error watch of smoke.mjs. */
 async function open({ init = null } = {}) {

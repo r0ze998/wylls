@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, simArgs, frameCount, bellAt, stillFrames, dayOf, ffmpegEncodeArgs, ffmpegStillArgs } from './lib.mjs';
+import { muted } from '../../../browser/muted.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORIGIN = 'http://sixmap.test';
@@ -69,7 +70,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   // 2. the pictures
   const { chromium } = loadPlaywright(root);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch(muted({ headless: true }));
   let enc;
   const video = path.join(out, 'map.mp4');
   const stats = [];

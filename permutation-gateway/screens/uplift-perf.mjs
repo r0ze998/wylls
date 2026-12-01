@@ -7,6 +7,7 @@
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const tree = resolve(arg('tree', '../..'));
@@ -18,7 +19,7 @@ const { startServer } = await import(pathToFileURL(join(S, 'server.mjs')).href);
 const W = await import(pathToFileURL(join(S, 'world.mjs')).href);
 
 const srv = await startServer();
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const phone = VP.width < 760;
 const results = {};
 const scen = {

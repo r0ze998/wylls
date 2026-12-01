@@ -132,6 +132,9 @@ export function worldFrom(profile, { season, createAt, src = 'profile' } = {}) {
   const s = profile?.services ?? {};
   const ports = { herald: portOf(s.herald?.listen), gateway: Number(s.relay?.port) || null, gatewayPublic: Number(s.relay?.publicPort) || null, keeper: portOf(s.keeperA?.api) };
   for (const [k, v] of Object.entries(ports)) if (!(Number.isInteger(v) && v > 0 && v < 65536)) bad.push(`services: no ${k} port`);
+  // (test-gaps-23, verify-scriptsops F3: two services on one port would make one process answer for both checks)
+  const pk = Object.keys(ports);
+  for (const [i, k] of pk.entries()) { const j = pk.findIndex((o) => ports[o] === ports[k]); if (ports[k] && j < i) bad.push(`services: the ${k} port ${ports[k]} is also the ${pk[j]} port`); }
   if (createAt != null && !(Number.isInteger(createAt) && createAt > 0)) bad.push(`--create-at ${createAt} is not a unix time`);
   if (bad.length) throw Object.assign(new Error(`${src}: ${bad.join('; ')}`), { code: 'HEALTH_CONFIG' });
   return Object.freeze({ program: profile.programId, seasonId: id, season: addr, ports: Object.freeze(ports), createAt: createAt ?? null, src });

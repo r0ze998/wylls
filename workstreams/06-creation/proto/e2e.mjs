@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -22,7 +23,7 @@ const port = 8600 + Math.floor(Math.random() * 300);
 const server = spawn(process.execPath, [join(here, "serve.mjs"), String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((ok) => server.stdout.once("data", ok));
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));

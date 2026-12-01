@@ -29,6 +29,7 @@ import { TYPES } from './serve.mjs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { TEXT } from './src/goalhud.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -59,7 +60,9 @@ async function game(nation) {
 const viewOf = (g, P) => ({ ...g, player: P, leader: (P + 2) % 6, result: g.result ? { ...g.result, state: g.result.nations.includes(P) ? 'won' : 'lost' } : null });
 
 // ------------------------------------------------------------------ the page
-const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // (fix-loop43: the load cover goes with the scripts — the page bundle takes it away, src/loadcover.mjs)
+  .replace(/<style id="demo-cover-css">[\s\S]*?<\/style>/, '').replace(/<div id="demo-cover"[\s\S]*?<\/p><\/div>/, '');
 check(shell.includes('id="feed"') && !/<script/i.test(shell), 'the built game page, with no script left in the copy');
 const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`).replace('</body>', `<script type="module" src="${BOOT}"></script></body>`);
 // (the section stub: get() answers what this script put in __tg20sec before any script; set() is recorded for it to read)
@@ -77,7 +80,7 @@ globalThis.__tg20.ready = true;
 `;
 
 const off = [], nonGet = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 /** section: undefined = the page has no save section API at all; null = a save without the `goal` section; else its value. */
 async function open({ w, h, touch, lang }, section = null) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch, deviceScaleFactor: touch ? 2 : 1, locale: lang === 'ja' ? 'ja-JP' : 'en-US', serviceWorkers: 'block' });

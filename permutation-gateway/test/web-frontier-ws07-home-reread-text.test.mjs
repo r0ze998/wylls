@@ -44,14 +44,14 @@ test('H1 the button under a failed or empty reading, on both join screens', () =
   // (fix-loop6, LP6-11: a press waiting for the candidates reading is busy too — FS.homeConfirmWait)
   order(nat, "const busy = !!FS.homeChoice?.busy || !!FS.homeChoice?.pending || FS.inFlight > 0 || !!FS.homeConfirmWait;",
     'instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}`',
-    'instant && FS.homeChoice?.loading ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>`');
+    'instant && homesLoadingLine(FS.homeChoice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>`');
   // (fix-devnet-join-wait: under an error, homeErrorActions — the reread button as before, or 「もう一度確かめる」 when the
   //  error is a landed send's record not shown yet (`retry`): reading the candidates again would not help there)
   const acts = join.slice(join.indexOf('const homeErrorActions = (FS, busy) =>'), join.indexOf('\n\n', join.indexOf('const homeErrorActions = (FS, busy) =>')));
   order(acts, 'FS.homeChoice?.error?.retry', 'data-act="home-confirm"', 'L`もう一度確かめる`', ': homeReread(FS, busy)');
   assert.equal(join.split('${homeErrorActions(FS, busy)}').length - 1, 2, 'the nations screen and the placing screen');
   assert.ok(join.includes('${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : \'\'}'));
-  assert.ok(join.includes('${choice.loading ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : \'\'}'));
+  assert.ok(join.includes('${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : \'\'}'));
 });
 
 test('H2 the action is the pure re-read', () => {
@@ -78,7 +78,7 @@ test('H4 rereadHomes saves nothing, clears no choice, sends nothing', () => {
 const LET_GO = "const letGo = () => { const c = FS.homeChoice; if (c && c.reading === request) { c.loading = false; c.reading = null; invalidate('panel'); } };";
 
 test('H5 a slow answer writes nothing for another reading or another world', () => {
-  order(rh, 'const request = ++homesRefresh, world = providerWorld();', 'loading: true, reading: request, error: null };', LET_GO, 'const standing = () => {',
+  order(rh, 'const request = ++homesRefresh, world = providerWorld();', 'loading: true, reading: request, error: null,', 'loadingAt: Date.now(), quiet:', LET_GO, 'const standing = () => {',
     'if (request !== homesRefresh || providerWorld() !== world) { letGo(); return null; }', 'const c = FS.homeChoice ?? null;', 'if (!c || c.busy) { letGo(); return null; }', 'return c;',
     'await refreshOverviews(nowBell());', 'const result = await planHomes({', 'const cur = standing();', 'if (!cur) return;', 'FS.homeChoice = { ...cur, ...result,',
     '} catch (e) {', 'const cur = standing();', 'if (!cur) return;', 'FS.homeChoice = { ...cur, faction, loading: false, reading: null,');

@@ -25,6 +25,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import { storageFor, LATEST_UNIX } from './world.mjs';
 import { fullHeartland, heartland, SITES } from './ws08/full-heartland.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const OUT = process.env.WS08_FALLBACK_OUT ?? path.join(tmpdir(), 'wylls-ws08-home-fallback');
 const PORT = Number(process.env.WS08_FALLBACK_PORT ?? 41700);
@@ -34,7 +35,7 @@ let srv, browser;
 before(async () => {
   srv = await startServer({ port: PORT });
   srv.openRings(4);
-  browser = await chromium.launch();
+  browser = await chromium.launch(muted());
 });
 after(async () => { srv?.heraldWith(null); await browser?.close(); await srv?.close(); });
 

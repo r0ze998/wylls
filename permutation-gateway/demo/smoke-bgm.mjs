@@ -24,6 +24,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -57,7 +58,7 @@ const route = async r => {
 const music = () => reqs.filter(x => x.rel.startsWith('frontier/bgm/'));
 
 // Chromium's own autoplay rule (a gesture is required), as a player's browser has it
-const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=user-gesture-required'] });
+const browser = await chromium.launch(muted({ headless: true, args: ['--autoplay-policy=user-gesture-required'] }));
 const view = opt.mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
 await context.route('**/*', route);

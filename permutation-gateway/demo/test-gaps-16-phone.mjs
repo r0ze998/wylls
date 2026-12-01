@@ -28,6 +28,7 @@ import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
 import * as G from '../screens/demogoal.mjs';
 import { TEXT } from './src/phonelayout.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -49,7 +50,9 @@ const progress = G.progressOf({ castles, bell: 100, postedBell: 40, rules: G.DEM
 const REC = { v: 1, kind: 'demo-goal', rules: { ...G.DEMO_GOAL }, need: 3, turn: 100, turnSecs: 12, posted: 40, player: 0, castles, progress, nextWave: 104, waveTroops: 200, late: false, leader: 2, result: null };
 const NOT_HELD = castles.filter(c => c.holder !== REC.player).map(c => c.nation);   // [0, 2, 3, 4, 5]
 
-const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // (fix-loop43: the load cover goes with the scripts — the page bundle takes it away, src/loadcover.mjs)
+  .replace(/<style id="demo-cover-css">[\s\S]*?<\/style>/, '').replace(/<div id="demo-cover"[\s\S]*?<\/p><\/div>/, '');
 check(shell.includes('id="panel"') && shell.includes('id="feed"') && shell.includes('<div id="panel-body"></div>') && !/<script/i.test(shell), 'the built game page has #feed, #panel and its body, and no script is left in the copy');
 // the resting plate: #panel with its drawer closed, the phone's peek sheet with a line in it (as the page's plate)
 const PLATE = '<div class="plate-acts" style="padding:10px 12px"><p style="margin:0 0 8px">Hamlet · Aster</p><button type="button" class="btn">Build</button> <button type="button" class="btn">Train</button></div>';
@@ -70,7 +73,7 @@ globalThis.__tg16.ready = true;
 `;
 
 const off = [], nonGet = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 async function open({ w, h, touch, lang }) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch, deviceScaleFactor: touch ? 2 : 1, locale: lang === 'ja' ? 'ja-JP' : 'en-US', serviceWorkers: 'block' });
   await ctx.route('**/*', async r => {

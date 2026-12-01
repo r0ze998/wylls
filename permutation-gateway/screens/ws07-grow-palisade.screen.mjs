@@ -28,6 +28,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import * as G from '../test/fixtures/frontier/growth-route.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const GOLDEN = JSON.parse(readFileSync(new URL('../../frontier-node/crates/herald/tests/golden/ws19-map-growth-s1-palisade.json', import.meta.url)));
 const HOST_TILE = { p: 4, q: 0, tile: 0 }, TARGET = { p: 5, q: 0, tile: 0 };
@@ -54,7 +55,7 @@ before(async () => {
   });
   await new Promise(r => relay.listen(0, r));
   base = NK.pageBase(relay.address().port);
-  browser = await chromium.launch(NK.launchOptions(relay.address().port));
+  browser = await chromium.launch(muted(NK.launchOptions(relay.address().port)));
 });
 after(async () => { await browser?.close(); relay?.close(); await srv?.close(); });
 

@@ -12,6 +12,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.WS07_SHOTS ?? null;
 const SIZES = [{ name: 'phone', width: 390, height: 844 }, { name: 'pc', width: 1440, height: 900 }];
@@ -19,7 +20,7 @@ let srv, browser, base;
 before(async () => {
   srv = await startServer({ keyless: true });
   base = `http://wylls.test:${new URL(srv.url).port}/frontier/index.html`;
-  browser = await chromium.launch({ args: ['--host-resolver-rules=MAP wylls.test 127.0.0.1'], ...(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}) });
+  browser = await chromium.launch(muted({ args: ['--host-resolver-rules=MAP wylls.test 127.0.0.1'], ...(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}) }));
   if (SHOTS) await mkdir(SHOTS, { recursive: true });
 });
 after(async () => { await browser?.close(); await srv?.close(); });

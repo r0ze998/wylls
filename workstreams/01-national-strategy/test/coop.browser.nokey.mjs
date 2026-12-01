@@ -23,6 +23,7 @@ import { buildShape } from '../../../permutation-server/web/frontier/fplay.mjs';
 import { parseTransaction, wireTransaction } from '../../../permutation-server/web/sdk/solana-tx.mjs';
 import { toBase64 } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { encode as b58 } from '../../../permutation-server/web/sdk/base58.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -82,7 +83,7 @@ await new Promise(r => srv.listen(0, '127.0.0.1', r));
 // （2026-11-23）入口の村は、その世界（program・season）と一緒に渡す（2026-11-17 から、世界が同じときだけ届け先に入る：coop-ui.mjs sameWorld）
 const urlOf = (s, q = `to=3,0,2,1&program=${programId}&season=${season.seasonId}`) => `http://127.0.0.1:${s.address().port}${PAGE}?${q}&follow=2`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const errors = [], results = [];
 const step = async (name, f) => { try { await f(); results.push(['ok', name]); } catch (e) { results.push(['not ok', name, e.message]); } };
 

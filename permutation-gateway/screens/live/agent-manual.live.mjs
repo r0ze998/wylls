@@ -22,6 +22,7 @@ import { chromium } from 'playwright-core';
 import { toHex } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { createHerald } from '../../../permutation-server/web/frontier/herald.mjs';
 import { setPin } from '../../../permutation-server/web/frontier/fchainio.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const HERALD = (process.env.LIVE_HERALD ?? 'http://127.0.0.1:41340').replace(/\/$/, '');
 const RPC = process.env.LIVE_RPC ?? HERALD.replace(/:(\d+)$/, (_, p) => `:${Number(p) - 30}`);
@@ -33,7 +34,7 @@ const report = { herald: HERALD, steps: [], console: [] };
 
 let browser;
 let ctx;
-before(async () => { mkdirSync(OUT, { recursive: true }); browser = await chromium.launch(); ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP' }); });
+before(async () => { mkdirSync(OUT, { recursive: true }); browser = await chromium.launch(muted()); ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP' }); });
 after(async () => { report.chromium = browser?.version?.() ?? null; writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 2)); await browser?.close(); });
 
 const json = async (url, body) => (await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();

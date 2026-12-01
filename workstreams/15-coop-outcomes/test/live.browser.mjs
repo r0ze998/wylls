@@ -14,6 +14,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createBoard, createServer } from '../../01-national-strategy/coop/board.mjs';
 import { heraldRows, sampleWorld } from './ps2.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const HERALD = process.env.HERALD ?? 'http://127.0.0.1:41260';
 const PORT = Number(process.env.PORT ?? 41261);
@@ -49,7 +50,7 @@ const answer = await (await fetch(`${base}/coop/outcomes`)).json();
 fs.writeFileSync(path.join(OUT, 'coop-outcomes.json'), JSON.stringify(answer, null, 2));
 console.log(`/coop/outcomes: ruleset ${answer.ruleset?.id}, ${answer.entries?.length} titles, effects ${JSON.stringify(answer.effects)}`);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const shots = [];
 try {
   for (const [lang, w, h] of [['ja', 1280, 900], ['en', 1280, 900], ['ja', 390, 844]]) {

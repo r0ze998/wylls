@@ -26,6 +26,7 @@ import { toHex } from '../../../permutation-server/web/sdk/bytes.mjs';
 import { createHerald } from '../../../permutation-server/web/frontier/herald.mjs';
 import { setPin } from '../../../permutation-server/web/frontier/fchainio.mjs';
 import { ata } from '../../../permutation-server/web/sdk/frontier/prize.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const HERALD = (process.env.LIVE_HERALD ?? 'http://127.0.0.1:41740').replace(/\/$/, '');
 const RPC = process.env.LIVE_RPC ?? HERALD.replace(/:(\d+)$/, (_, p) => `:${Number(p) - 30}`);
@@ -46,7 +47,7 @@ const answerNext = (...a) => answers.push(...a);
 
 before(async () => {
   mkdirSync(OUT, { recursive: true });
-  browser = await chromium.launch();
+  browser = await chromium.launch(muted());
   ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP' });
   await ctx.exposeBinding('__testExtension', async ({ page }, kind, b64) => prompt(page, kind, Buffer.from(b64, 'base64')));
   await ctx.addInitScript(extensionScript, { address: owner, publicKey: [...key.publicKey.toBytes()], name: EXT });

@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 function playwright() {
   for (const from of [import.meta.url, join(process.cwd(), "noop.js")]) {
@@ -78,7 +79,7 @@ try {
   ok((await fetch(`${H}/h/creation`)).status === 200, "the herald built with creation-records answers /h/creation");
   await start(process.execPath, [join(here, "serve.mjs"), String(pagePort), "--herald", H], /prototype:/);
 
-  browser = await chromium.launch();
+  browser = await chromium.launch(muted());
   async function open(ctx, query) {
     const page = await ctx.newPage({ viewport: { width: 1280, height: 1000 } });
     page.on("pageerror", (e) => errors.push(String(e)));

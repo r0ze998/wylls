@@ -5,12 +5,13 @@
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { serveStatic } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 const OUT = process.env.OUT, MOB = process.env.MOB === '1', LANG = process.env.LANG2 || 'en', TURNS = Number(process.env.TURNS ?? 40);
 mkdirSync(OUT, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const say = (...a) => console.log(...a);
 const srv = await serveStatic({ dir: new URL(process.env.DIST ?? 'dist', import.meta.url).pathname, port: Number(process.env.PORT ?? 41852), prefix: '/wylls/' });
-const b = await chromium.launch();
+const b = await chromium.launch(muted());
 const ctx = await b.newContext(MOB ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, locale: LANG === 'ja' ? 'ja-JP' : 'en-US' } : { viewport: { width: 1440, height: 900 }, locale: LANG === 'ja' ? 'ja-JP' : 'en-US' });
 const page = await ctx.newPage();
 let errs = 0;
