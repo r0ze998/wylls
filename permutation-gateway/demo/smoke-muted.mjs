@@ -109,7 +109,10 @@ for (const [name, options] of RUNS) {
     check(browserProc.length === 1 && browserProc[0].mute, `${name}: the browser process's own command line (ps) has ${MUTE_AUDIO}`);
     check(audio.every(p => p.mute), `${name}: every audio service has ${MUTE_AUDIO} (${audio.length} seen: ${audio.map(p => `${p.pid}${p.mute ? '+mute' : ' UNMUTED'}`).join(' ') || 'none'})`);
     run.audioServices = audio.length;
-    if (!audio.length) say(`     note: no out-of-process audio service seen; the output then runs in the browser process, whose ${MUTE_AUDIO} is checked above`);
+    // Linux (CI, run 46674165552): the audio service runs out of process and is seen every time, so it must be — a
+    // check over zero services would pass on nothing. Elsewhere (macOS, where a host tool may kill it) a note only.
+    if (process.platform === 'linux') check(audio.length >= 1, `${name}: the audio service was seen while the sound played (${audio.length})`);
+    else if (!audio.length) say(`     note: no out-of-process audio service seen on ${process.platform}; the browser process's ${MUTE_AUDIO} is checked above`);
   } finally { await browser.close(); }
   out.runs.push(run);
 }
