@@ -35,6 +35,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { serveStatic, TYPES } from './serve.mjs';
+import { REL_LIMIT, REL_SETTLE, REL_WINDOW, judgeRelations } from './smoke-rel-judge.mjs';
 import { hexDistance } from '../../permutation-server/web/frontier/fgeo.mjs';
 
 /** dist/ served at `origin` + `prefix` inside the browser (no socket): `{url, route, offsite, close()}`. */
@@ -361,7 +362,8 @@ async function relationsButton(step, picker) {
   //  once the button has stood in one place (or stayed hidden) for 1 s: a moment, read from the frames, not a fixed delay.
   //  Changes around it from before the 3 s still explain a move in them. A button that never stands still for 1 s — the bug
   //  of merge-live-381 — never starts the 3 s and fails: its whole record is judged)
-  const SETTLE = 1000, WINDOW = 3000, LIMIT = 20_000;
+  //  (the judge itself is smoke-rel-judge.mjs; test-gaps-23 unit-tests it on the merge-live-381 jitter)
+  const SETTLE = REL_SETTLE, WINDOW = REL_WINDOW, LIMIT = REL_LIMIT;
   const all = await page.evaluate(({ SETTLE, WINDOW, LIMIT }) => new Promise(done => {
     const out = [], t0 = performance.now();
     const AROUND = '#demo-trav-list.placed,#panel,.sheet-handle,#demo-goal,#feed > *,.toasts > *,.toast,.banner,.mile-banner,.hand-pop,#tabs';
@@ -379,18 +381,12 @@ async function relationsButton(step, picker) {
     };
     requestAnimationFrame(tick);
   }), { SETTLE, WINDOW, LIMIT });
-  const from = all.settled ?? 0, rec = all.out.filter(x => x.t >= from);
-  const at = new Set(rec.filter(x => x.k !== 'unplaced').map(x => x.k)), hid = rec.filter(x => x.k === 'unplaced').length;
-  let layAt = -Infinity;
-  const bare = [];
-  for (let i = 1; i < all.out.length; i++) {
-    const a = all.out[i - 1], x = all.out[i];
-    if (x.lay !== a.lay) layAt = x.t;
-    if (x.t > from && x.k !== a.k && x.t - layAt > 1000) bare.push(`${Math.round(x.t - from)} ms ${a.k}→${x.k}`);
-  }
+  // (the page's settle and the judge's are the same rule over the same frames: smoke-rel-judge.mjs relSettled)
+  const { ok: steady, settled, rec, at, hid, bare } = judgeRelations(all.out, { settle: SETTLE });
+  if (settled !== all.settled) problems.push(`relations judge: settle ${settled} ≠ the page's ${all.settled}`);
   const still = all.settled === null ? `; it never stood still for ${SETTLE} ms in ${LIMIT / 1000} s` : `; judged from ${Math.round(all.settled)} ms, once it had stood still ${SETTLE} ms`;
   if (!at.size) return hiddenForRoom();
-  check(all.settled !== null && rec.length > 20 && at.size >= 1 && bare.length === 0 && hid < rec.length, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames${still}; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
+  check(steady, `${step}: the Relations button never moves or hides unless something around it moved (${rec.length} frames${still}; places ${[...at].join(' | ') || 'none'}${hid ? `; hidden ${hid} frames` : ''}${bare.length ? `; moved with nothing behind it: ${bare.slice(0, 4).join(', ')}` : ''})`);
   for (let i = 0; i < 150 && (await where()).k === 'unplaced'; i++) await sleep(100);
   if ((await where()).k === 'unplaced') return hiddenForRoom();
   await page.evaluate(() => {
