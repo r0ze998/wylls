@@ -31,7 +31,18 @@ export function tileWhat(FS, p, q, tile) {
   if (m?.state === 5 && (!FS?.survey || FS.survey.showAll || FS.survey.levelOf(p, q, tile) >= 2)) {
     return { kind: 'freeCity', name: L`自由都市`, terrain };
   }
+  // (demo-design-batch, loop-play33 BREAK-7: the walletless demo's flag castle is named as one — 「アスターの城」 — in the
+  //  march card's list, the Marches list and the notices; it was its terrain, "Hills", in every one of them)
+  const castle = demoCastleAt(FS, p, q, tile);
+  if (castle) return { kind: 'castle', name: L`${factionName(castle.nation)}の城`, terrain, nation: castle.nation };
   return { kind: 'land', name: terrain, terrain };
+}
+
+/** The walletless demo's flag castle on a tile (its world record's `sample.goal.castles`), or null. */
+function demoCastleAt(FS, p, q, tile) {
+  const g = FS?.sample?.demo ? FS.sample.goal : null;
+  if (g?.kind !== 'flag-castles' || !Array.isArray(g.castles) || !Number.isInteger(tile)) return null;
+  return g.castles.find(c => c.p === p && c.q === q && c.tile === tile) ?? null;
 }
 
 /** A tile's name alone: 「蛮族の野営地」, 「ラマールの町」, 「森」; 「土地」 when nothing is known. */

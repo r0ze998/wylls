@@ -76,8 +76,19 @@ export function decodeRecord(body) {
     out[name] = !BYTES.has(name) && [1, 2, 4, 8].includes(len) ? readInt(b, o, len, SIGNED.has(name)) : b.slice(o, o + len);
     o += len;
   }
+  // (fix-loop36, loop-play36 BREAK-2) the walletless demo's world writes a TRANSIT_SETTLED outcome from 0 (Stays 0 …
+  // BadSeal 7: permutation-gateway/screens/rules.mjs OUTCOME, liveworld.mjs settleTransit `rec.fate - 1`); the program's
+  // codes begin at 1 (frontier-abi log.rs `transit_outcome`), and every reader here reads them so — the chronicle said
+  // 「進軍の結果：0」. Read as the program's on the demo page only (its world stands on globalThis.__wyllsDemo); the world
+  // is left as it is: its bundle's hash is the demo save's world id (demo/build.mjs), and a change there resets every save
+  if (spec.name === 'TRANSIT_SETTLED' && demoOutcomesFromZero()) out.outcome = demoTransitOutcome(out.outcome);
   return out;
 }
+
+/** Whether this page plays the walletless demo's world (its records' TRANSIT_SETTLED outcomes begin at 0). */
+export const demoOutcomesFromZero = () => globalThis.__wyllsDemo !== undefined && globalThis.__wyllsDemo !== null;
+/** A demo world's TRANSIT_SETTLED outcome (0 Stays … 7 BadSeal) as the program's code (1 Stays … 8 BadSeal); any other value as it is. */
+export const demoTransitOutcome = v => (Number.isInteger(v) && v >= 0 && v < TRANSIT_OUTCOMES.length ? v + 1 : v);
 
 /**
  * The records of an events page (`[{seq, slot, sig, body_b64}]`) this page

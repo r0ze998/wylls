@@ -241,18 +241,19 @@ test('the village\'s bar: five orders, each an icon, a word and one live figure;
   assert.deepEqual([b.figure, b.rings.map(r => r.on)], ['あと 1時間', [true, false, false]]);
 });
 
-test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, the next host; a tired host says its stamina and the turn it is back', () => {
+test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, the next host — only what this host can do (㉔-1); a tired host says its stamina and the turn it is back', () => {
   setLang('ja');
   const { FS } = world();
   FS.selected = { kind: 'tile', p: 2, q: 0, idx: 30 }; FS.hand = { host: String(id(7)) };
   const m = hand.handModel(FS);
-  assert.deepEqual(m.buttons.map(b => b.id), ['march', 'return', 'dissolve', 'next']);
+  // (㉔-1: it stands at its village — 村へ戻す is not offered, rather than refused with 「村にいます」)
+  assert.deepEqual(m.buttons.map(b => b.id), ['march', 'dissolve', 'next']);
   assert.deepEqual([m.buttons[0].figure, m.buttons[0].pressed, m.armed], ['体力 112/120', true, true]);
-  assert.equal(m.buttons[1].why, '村にいます', 'it is at the village already');
-  assert.equal(m.buttons[3].figure, '1/2');
+  assert.ok(m.buttons.every(b => b.why !== '村にいます'), 'no refused button for an order that is never possible here');
+  assert.equal(m.buttons[2].figure, '1/2');
   FS.hand = { host: String(id(8)) };
   const s = hand.handModel(FS);
-  assert.deepEqual(s.buttons.map(b => b.id), ['march', 'explore', 'return', 'dissolve', 'next'], 'a Scout host explores');
+  assert.deepEqual(s.buttons.map(b => b.id), ['march', 'explore', 'dissolve', 'next'], 'a Scout host explores');
   assert.equal(s.buttons[1].figure, '6 マス');
   // 46 of the 74 a march takes: back at turn 42 + 28
   const tired = world({ entries: [{ ID: id(7), FACTION: 0, UNIT: 0, TILE: 12, STATE: 1, TROOPS: 600_000, STAMINA_VALUE: 46, STAMINA_BELL: 42, READY_BELL: 0 }] }).FS;
@@ -262,17 +263,18 @@ test('a host\'s bar: march armed at once, explore for Scouts, home, dissolve, th
   assert.equal(t.buttons[0].why, '体力 46/74 — ターン 70 から');
   assert.equal(t.armed, false);
   assert.match(t.buttons[1].figure, /^\d+ マス先$/, 'how far home is');
-  assert.equal(t.buttons[3].why, 'ほかに軍勢はいません');
+  // (㉔-1: the only host — 次の軍勢 is not offered; 村へ戻す, possible but not with this stamina, stays and is refused)
+  assert.deepEqual(t.buttons.map(b => b.id), ['march', 'return', 'dissolve']);
   // (the English recording of 2026-10-11: one reason that two buttons share is said once, on the bar's own line under the
   // host's name, and those buttons keep their figures — the same sentence stood on each of them in two lines, and the bar
   // grew wider than its place: its last button was cut off)
   assert.equal(hand.sharedWhy(t.buttons), '体力 46/74 — ターン 70 から');
-  assert.equal(t.note, '体力 46/74 — ターン 70 から'); assert.deepEqual(t.buttons.map(b => !!b.said), [true, true, false, false]);
+  assert.equal(t.note, '体力 46/74 — ターン 70 から'); assert.deepEqual(t.buttons.map(b => !!b.said), [true, true, false]);
   const tb = flat(hand.renderHand(t));
   assert.equal(tb.split('体力 46/74 — ターン 70 から').length - 1, 3, 'once on the bar\'s line, and in the two buttons\' titles');
   assert.match(tb, /<p class="hand-note hand-note-why">体力 46\/74 — ターン 70 から<\/p>/);
   assert.match(tb, /class="hand-btn hand-march off"[^>]*aria-disabled="true"[^>]*title="体力 46\/74 — ターン 70 から">[\s\S]*?<span class="hand-fig">[\s\S]*?体力 46\/120/, 'the button is off, says why in its title, and shows its figure');
-  assert.match(tb, /class="hand-btn hand-next off"[\s\S]*?<span class="hand-why">ほかに軍勢はいません<\/span>/, 'a reason of one button alone stays on it');
+  assert.doesNotMatch(tb, /hand-next|ほかに軍勢はいません/, 'no 次の軍勢 with one host (㉔-1)');
   assert.equal(hand.sharedWhy([{ why: 'a' }, { why: 'b' }, { why: null }]), null);
   setLang('en');
   assert.equal(hand.handModel(tired).note, 'A march needs 74 stamina (it has 46): from turn 70');
@@ -444,4 +446,34 @@ test('the truth of the words: nothing a rule does not make territory is called t
   assert.deepEqual(hits, []);
   assert.ok(files.includes(PROTO_ONLY), 'the prototype\'s module is among the files looked at');
   assert.doesNotMatch(readFileSync(new URL('controller.mjs', WEB), 'utf8'), /L`[^`]*チェーンに記録/);
+});
+
+// ㉔-1 選択 (select → see → command → confirm): the bar offers only what can be done. An order never possible for this
+// thing now is not on it (Unciv UnitActions: no action the unit cannot do at all; a disabled one for "can, but not right
+// now"); an order possible but blocked now keeps its button and says why in place (UX-DESIGN §14.2).
+test('㉔-1: only what can be done — no 村へ戻す at the village, no 次の軍勢 with one host, no 昇格 at the top tier; blocked-now orders keep their reason (JA + EN)', () => {
+  for (const lang of ['ja', 'en']) {
+    setLang(lang);
+    const one = world({ entries: [{ ID: id(7), FACTION: 0, UNIT: 0, TILE: 30, STATE: 1, TROOPS: 600_000, STAMINA_VALUE: 112, STAMINA_BELL: 42, READY_BELL: 0 }] }).FS;
+    one.selected = { kind: 'tile', p: 2, q: 0, idx: 30 }; one.hand = { host: String(id(7)) };
+    const m = hand.handModel(one);
+    assert.deepEqual(m.buttons.map(b => b.id), ['march', 'dissolve'], `${lang}: at its village, the only host`);
+    const markup = flat(hand.renderHand(m));
+    assert.doesNotMatch(markup, /hand-return|hand-next|村にいます|ほかに軍勢はいません|at the village already|no other host/i, `${lang}: no refused button for an order never possible here`);
+    // away from home and short of stamina: 村へ戻す is possible in itself, so it stays — refused, with the reason
+    const away = world({ entries: [{ ID: id(7), FACTION: 0, UNIT: 0, TILE: 12, STATE: 1, TROOPS: 600_000, STAMINA_VALUE: 46, STAMINA_BELL: 42, READY_BELL: 0 }] }).FS;
+    away.selected = { kind: 'tile', p: 2, q: 0, idx: 12 };
+    const a = hand.handModel(away), ret = a.buttons.find(b => b.id === 'return');
+    assert.ok(ret && ret.why, `${lang}: 村へ戻す refused now, with its reason`);
+    assert.equal(ret.why, a.buttons[0].why, `${lang}: the same stamina reason as March`);
+    // the top tier: no promotion to order
+    const top = world({ tier: 3 }).FS;
+    top.selected = { kind: 'tile', p: 2, q: 0, idx: 30 };
+    const v = hand.handModel(top);
+    assert.deepEqual(v.buttons.map(b => b.id), ['build', 'train', 'muster', 'harvest'], `${lang}: a stronghold has no 昇格 button`);
+    // (its card, if the page asks for it, still says why: hand.mjs promotePop)
+    top.hand = { pop: 'promote' };
+    assert.match(flat(hand.renderPop(top, hand.handModel(top)) ?? ''), lang === 'ja' ? /いちばん上の段階です/ : /This is the highest tier/);
+  }
+  setLang('ja');
 });

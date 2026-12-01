@@ -72,6 +72,16 @@ r0ze の答え（Q-CB-1〜8、inbox 2026-11-29-1216）のとおり。ローカ�
 - `--goal flag-aware`（`--goals` と一緒のときだけ）：3 つ目の目標（Q-CB-3 b）。`village-first` と同じ経済に、警告への重みを足す：包囲されたら部隊の編成、次に訓練。相手があと 1 つなら余った在庫で訓練。`village-first`・`surplus-use` は変わらない。⑬ は砦へ進軍できないので、旗の砦を自分で取りには行かない。
 - `--commit-log`：モデルの住民（差し込んだ provider）の約束を記録して確かめる（Q-CB-4、`commit.mjs`）。開いた約束は 3 つまで、期限は 10 ターン以内。毎ターン「開いた約束」を provider に見せる。着地した命令が合えば kept、期限を過ぎたら missed、理由付きの drop。**ログと状態ファイルだけ**（ページや年代記には出さない）。`--provider rule-commit` は試験用の代わり（モデルなし、課金なし）。
 
+## すべての勝ち方・払えない計画をしない・本物のモデル（item ㉒、2026-11-30、どれも既定は off）
+
+r0ze 09:27（inbox 2026-11-30-0927-r0ze-items-21-22.md）。CivBench（arXiv 2609.02459 §7.2）の 2 つの改善案（大事な情報を自分から見せる・約束をはっきり追う）と、civ6-mcp の `end_turn`（毎ターン、すべての勝利条件の状態を押し込む）に合わせた。
+
+- `--goals`：旗の砦だけでなく、**すべての勝ち方**を毎ターンの観測に入れる（`obs.winPaths`。作るのは `permutation-gateway/src/frontier/local-play-win-paths.mjs`）。順番は決まっていて、領土（旗の砦、#341 の要約そのまま）・科学（判定が研究を答えるとき＝PR #375。それまでは「この世界では研究が始まっていない」）・経済・探検・外交（まだ作っていない、と言う）。勝ち方は `WIN_PATHS` に 1 行足すと全部の住民に届く。警告にはどの勝ち方のものかが付く。ログには 1 ターンに 1 行の `paths`。`obs.worldGoals`（領土の要約）と `flag-aware` の重みは前のまま。科学の自国の数（`?nation=`）は、研究を答える判定にだけ聞く（main の判定は問い合わせ付きの URL に 404 を返すため）。③ の読み取り専用 MCP（`WYLLS_MCP_WORLD_GOALS=1`）の `get_village_status` にも同じ `winPaths` が入る。
+- 払えない計画をしない（④ の計画、`plan.mjs` `makePlan`）：計画の手を順に在庫で払ってみて（待つターンの生産を足す）、前の手から 10 ターン以内に払えない手は**計画に入れない**。入れなかった手は足りない資源と一緒に `plan made` の行の `left` に書く。同じ建物のあとの数も入れない。編成は計画の訓練が残す予備兵で数える。払える手が無ければ計画を作らず（`not-made`、足りない資源つき）、頭脳が決める。広い土地の手は前のまま（貯める決まりがあるため）。`affordWithinBells: null` は ㉒ の前の計画（比べるためだけ）。
+- 保留の候補に足りない資源を付ける（`brain.mjs` `missingOf`）：建物と訓練の候補に `short`（例 `{Ore: 340}`）と `coverTurns`（生産で埋まるターン数、作っていない資源なら null）。モデルにはこれが「MISSING Ore 340 — production covers it in 25 turn(s)」と見える。
+- 約束（`--commit-log`）：期限までに払えない命令の約束は断る（`commit.mjs` `affordCheck`、理由に足りない資源）。試験用の `rule-commit` も払えない建物を約束しない（#341 の外れ 9 個は全部これだった）。
+- `--provider dry-model`：モデルへの問いの道（`model.mjs`）を、モデル無しで通す（答えは規則の選択、問いの大きさだけ数える。ネットワーク無し、料金無し）。`--provider claude --allow-paid-model [--model claude-opus-5-5] [--effort low] [--max-calls 150]`：本物のモデル（Anthropic の SDK、**有料**。r0ze の OK の後だけ。`--allow-paid-model` が無いと起動しない）。答えは ⑬ の境界（`decideLive`）を通る：出した候補で保留でないものか `wait`。料金のかかる provider は `--allow-paid-model` が無いと断られる。呼び出しごとに `model` の行（API の使ったトークン数）。
+
 ## できないこと
 
 - 隊商・掲示板の返答と送り・環の砦への行軍・投票：住民は送らない（送るのは 6 つの命令と、次の行の広い土地の命令だけ）。隊商は Q4（r0ze の判断待ち）。

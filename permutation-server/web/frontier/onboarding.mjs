@@ -43,6 +43,15 @@ export function demoCastles(FS) {
   return g?.kind === 'flag-castles' && Array.isArray(g.castles) && g.castles.length ? g.castles : null;
 }
 /**
+ * (owner r0ze 2026-11-30 Q-LP38-1 (a)) The walletless demo's game result once it has one: 'won' | 'lost', else null. The
+ * demo's goal card (demo/src/goalhud.mjs) sets `FS.demoEnded` from the goal record; the guide and "Things you can do" then
+ * stop advising marches. Orders are not refused: the world goes on and only the advice stops. Null outside the demo.
+ */
+export function demoEnded(FS) {
+  const s = FS?.sample?.demo ? FS.demoEnded?.state : null;
+  return s === 'won' || s === 'lost' ? s : null;
+}
+/**
  * Whether the viewer's nation holds a flag castle of another nation now (its tile's arrival-control owner): the world
  * record's own `holder` of the castle where it says one (verify-pr327: the page stops reading a castle's province once no
  * host of the viewer's is left there, so a castle lost in the clash that killed the last of them stayed "held" in the
@@ -53,6 +62,32 @@ export function holdsRivalCastle(FS, castles = demoCastles(FS)) {
   if (!castles || !Number.isInteger(me)) return false;
   const holderOf = c => ('holder' in c ? c.holder : FS.provinces?.get?.(`${c.p},${c.q}`)?.sampleTerritory?.owners?.[c.tile]);
   return castles.some(c => c.nation !== me && holderOf(c) === me);
+}
+/**
+ * (demo-design-batch, owner r0ze 2026-11-29 15:03 Q-LP33-2 "castles first") The flag castles the march card offers under
+ * 「近くの行き先」: every castle the viewer's nation does not hold (a rival's, nobody's, and the viewer's own nation's
+ * while a rival holds it — it counts for that rival, Q-LP33-1), as `{kind: 'castle', p, q, tile, nation, holder}` in the
+ * record's order. [] outside the demo's goal world or before a nation is chosen. Pure.
+ * (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP37-5 c: the castles the viewer's nation holds too, `reinforce: true` —
+ * a march there adds to its defenders; loop-play37 D-2: on a phone the goal card's "March here" was the only way to
+ * reinforce a held castle, and notices lay over it)
+ */
+export function castleDestinations(FS, castles = demoCastles(FS)) {
+  const me = FS?.citizen?.faction;
+  if (!castles || !Number.isInteger(me)) return [];
+  return castles.map(c => ({ kind: 'castle', p: c.p, q: c.q, tile: c.tile, nation: c.nation, holder: c.holder ?? null, ...(c.holder === me ? { reinforce: true } : {}) }));
+}
+/** The castles to take before the ones to reinforce, each part in its own order (Q-LP37-5 c). Pure. */
+export const reinforceLast = list => [...list.filter(d => !d.reinforce), ...list.filter(d => d.reinforce)];
+/**
+ * Whether the castles stand ABOVE the camps in that list: from the guide's castle step on (the step itself, the guide done
+ * or put away). Before it — the first march, the camp — they come after the camps (Q-LP32-1 (a): a camp first).
+ */
+export function castlesFirst(FS) {
+  if (!demoCastles(FS)) return false;
+  let st;
+  try { st = onboardingState(factsOf(FS), FS.ui?.dismissed ?? [], FS.clock ?? null); } catch { return true; }
+  return !!st.dismissed || st.current === 'castle' || st.current === 'done';
 }
 /** Local flags (in ps-fui `dismissed`). */
 export const FLAG = Object.freeze({

@@ -13,18 +13,17 @@ license = "MIT"
 [workspace]
 
 [dependencies]
-# The core's own rules kernel: Holding::pay / Holding::credit are the only
-# way the prototype moves a core resource, and `hash::sha256` is the one the
-# program uses (sol_sha256 on Solana, bit-identical).
-permutation-rules = { path = "../../../permutation-rules" }
+# The core's own rules kernel. ⑪(b) slice 2: its `frontier::effects::run`
+# (feature `declarative-effects`, off everywhere that ships; this host
+# prototype and the crates under workstreams/11-extensions that use it are
+# the only ones that turn it on, scripts/ci/flag-off.py) is the ONE
+# interpreter `exec::run_entry` wraps; Holding::pay / Holding::credit are the
+# only way a core resource moves, and `hash::sha256` is the one the program
+# uses (sol_sha256 on Solana, bit-identical).
+permutation-rules = { path = "../../../permutation-rules", features = ["declarative-effects"] }
 # The core's version constants (PROGRAM_VERSION_S1, RULESET_HASH_V3) that a
 # manifest pins.
 frontier-abi = { path = "../../../frontier-abi" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
-
-[dev-dependencies]
-# tests/kernel_slice.rs: the rules kernel's ⑪(b) slice (`frontier::effects`)
-# against this prototype's interpreter on the ops they share.
-permutation-rules = { path = "../../../permutation-rules", features = ["declarative-effects"] }

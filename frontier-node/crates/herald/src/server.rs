@@ -310,7 +310,7 @@ pub type Shared = Arc<App>;
 /// The router (callers serve it with `into_make_service_with_connect_info`).
 pub fn router(app: Shared) -> Router {
     let guard = app.clone();
-    Router::new()
+    let r = Router::new()
         .route("/h/season", get(season))
         .route("/h/status", get(status))
         .route("/h/world", get(world))
@@ -340,8 +340,12 @@ pub fn router(app: Shared) -> Router {
         .merge(crate::cqroutes::mount())
         // MC hook end
         // nation chat (owner Q-PT-11 (a) / Q-PT-12; off without --chat-dir: 404 ChatOff)
-        .merge(crate::chat::mount())
-        .route("/", get(|| async { redirect("/frontier/") }))
+        .merge(crate::chat::mount());
+    // ⑥ creation records + manifests (`creation.rs`; feature `creation-records`, TEST-ONLY):
+    // without the feature nothing is added, so those paths answer 404 NotFound as before.
+    #[cfg(feature = "creation-records")]
+    let r = r.merge(crate::creation::mount());
+    r.route("/", get(|| async { redirect("/frontier/") }))
         .route("/frontier", get(|| async { redirect("/frontier/") }))
         .route("/frontier/", get(web))
         .route("/frontier/{*path}", get(web))

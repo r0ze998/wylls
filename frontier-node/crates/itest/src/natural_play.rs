@@ -447,7 +447,12 @@ pub async fn prepare_with(
                 .into(),
         );
     }
-    let p = if o.wide {
+    if o.pacing && !o.wide {
+        return Err("--pacing is accepted only together with --wide-land".into());
+    }
+    let p = if o.wide && o.pacing {
+        crate::wide_land::params_paced()
+    } else if o.wide {
         crate::wide_land::params()
     } else {
         params_for(o.continuous)
@@ -617,6 +622,25 @@ pub async fn prepare_with(
         let (summary, rim) =
             crate::wide_land::grow(&state, &a, &upgrade, &payer, &homes, send, advance_to).await?;
         crate::wide_land::wide_metadata(&mut metadata, &summary);
+        // (TEST-ONLY research, world goal ②, owner 2026-11-25 08:56: started by the Season authority at the bell the
+        //  growth left the clock on — before any player or resident joins, so every nation starts from 0 science at
+        //  the same bell, Q-RS-3 (b); the crank is `wide_research::run`. Not bell 0: the growth's synthetic clock is
+        //  past it by now and the program refuses a start bell in the past — verify-pr232)
+        let start_bell = {
+            let c = lock(&state);
+            let clock = crate::local_keeper::season_clock(&c, &a)?;
+            clock.bell_at(c.unix_timestamp()).unwrap_or(0)
+        };
+        send(
+            &state,
+            &[&upgrade],
+            &[crate::wide_research::start_ix(
+                &a,
+                upgrade.pubkey(),
+                start_bell,
+            )],
+            "WideStartResearch",
+        )?;
         homes.extend(rim);
     }
     // (TEST-ONLY local rules: the centre free; its ring-1 provinces opened, never PlaceHome targets: the program's
@@ -644,6 +668,9 @@ pub async fn prepare_with(
                 },
                 o.wide,
             );
+            if o.pacing {
+                crate::wide_play::add_pacing_metadata(&mut v);
+            }
             v["centre_provinces"] = json!(centre
                 .iter()
                 .map(|(p, q, n)| json!({"p": p, "q": q, "nation": n}))
@@ -929,6 +956,7 @@ mod resume {
             persist: Some(dir.clone()),
             map_origin: None,
             wide: false,
+            pacing: false,
         };
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -1032,6 +1060,7 @@ mod resume {
                 persist: Some(dir.clone()),
                 map_origin: None,
                 wide: false,
+                pacing: false,
             };
             assert!(prepare_with(&art, w, 41_380, 41_381, &other)
                 .await

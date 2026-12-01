@@ -177,3 +177,8 @@ exports!(
     reachable,
     accrual_at,
 );
+
+// ⑪(b) slice 4: the page preview of a declarative extension. Off in every
+// committed module; this line stays last so no line above it moves.
+#[cfg(feature = "ext-preview")]
+pub mod preview;

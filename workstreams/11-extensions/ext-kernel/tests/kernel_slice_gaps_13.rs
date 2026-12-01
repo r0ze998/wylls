@@ -919,8 +919,10 @@ fn a_shifted_time_fails_the_kernels_replay_in_every_step() {
     assert_eq!(kclass(&shifted(2).1), "FAIL");
 }
 
-/// A step's `post_state` is the state's own hash, and the hash tells apart
-/// a change of any one part: seq, each field, each resource's escrow.
+/// A step's `post_state` is the state's own hash (every part but the step
+/// chain's head, which the step itself becomes: slice 2, Q-FTG13-1 = A), and
+/// the hash tells apart a change of any one part: seq, each field, each
+/// resource's escrow.
 #[test]
 fn the_post_state_binds_every_part_of_the_state() {
     let m = one(&[(0, 9, 3), (0, 9, 3)], 9_000, &[ANY], vec![Op::Pay(W, A0)]);
@@ -943,17 +945,23 @@ fn the_post_state_binds_every_part_of_the_state() {
     for st in &states {
         let o = k::run(&body, 0, &[5], T0, st, &stocked(10)).unwrap();
         let step = k::Step::of(k::NO_STEP, 0, &[5], T0, st.seq, &o, &id);
-        assert_eq!(step.post_state, o.instance.state_hash(&id));
+        assert_eq!(step.post_state, o.instance.content_hash(&id));
         assert!(seen.insert(step.post_state), "two states, one hash");
         assert!(
-            seen.insert(o.instance.state_hash(&[7; 32])),
+            seen.insert(o.instance.content_hash(&[7; 32])),
             "the body is bound"
         );
+        // The account's hash covers the head too.
+        assert_eq!(o.instance.head, step.hash());
+        assert!(seen.insert(o.instance.state_hash(&id)), "the head is bound");
     }
 }
 
-/// The two hashes a verifier archives, computed outside this code (Python
-/// hashlib over the bytes the doc comments name).
+/// The hashes a verifier archives, computed outside this code (Python
+/// hashlib over the bytes the doc comments name). STATE_HASH is slice 1's
+/// state hash, now `content_hash` (the same bytes); INSTANCE_HASH and
+/// INSTANCE_HASH_5A are slice 2's `state_hash` = SHA-256("WYLLS-EFFECTS-
+/// INSTANCE\0" ‖ id ‖ the same content ‖ head), head zero / 0x5a × 32.
 #[test]
 fn body_id_and_state_hash_known_answers() {
     let m = one(&[(0, 9, 3)], 5, &[(1, 2)], vec![Op::Pay(W, A0)]);
@@ -965,8 +973,15 @@ fn body_id_and_state_hash_known_answers() {
     let mut st = fresh(&m);
     st.seq = 0x0102;
     st.escrow[W as usize] = 4;
-    assert_eq!(hex(&st.state_hash(&id)), STATE_HASH);
+    assert_eq!(hex(&st.content_hash(&id)), STATE_HASH);
+    assert_eq!(st.head, k::NO_STEP);
+    assert_eq!(hex(&st.state_hash(&id)), INSTANCE_HASH);
+    st.head = [0x5a; 32];
+    assert_eq!(hex(&st.state_hash(&id)), INSTANCE_HASH_5A);
+    assert_eq!(hex(&st.content_hash(&id)), STATE_HASH);
 }
 const BODY_HEX: &str = "01000000000000000009000000000000000300000000000000030000000500000000000000050000000000000005000000000000000500000000000000050000000000000005000000000000000500000000000000050000000000000001000101000000000000000200000000000000010401010000000000000000";
 const BODY_ID: &str = "98a5045a3c6b4265ea5f04eb3f3ecb51e6a4b239e6784965f1c8a8b02ef21318";
 const STATE_HASH: &str = "58047b712a8bc176fc2c8b164f9d91439713f0eb9f271f6588e47041fe9a9827";
+const INSTANCE_HASH: &str = "bbf51fec2303645196a9610829669e2a81f1689559c0d0bab5293b9544baede2";
+const INSTANCE_HASH_5A: &str = "818a5ce761568f526157651cc7811bab58babcaf0297e80b2a99a3322859804a";

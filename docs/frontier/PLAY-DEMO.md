@@ -4,12 +4,16 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-11-29 (through #325, #324 and #327). Every number below is read from the code:
+Matches main as of 2026-12-01 (through #391). Every number below is read from the code:
 
-- `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs`;
+- `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
+- `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
+- `DEMO_SCIENCE` in `permutation-gateway/screens/demoscience.mjs`, `DEMO_ECONOMY` in `…/demoeconomy.mjs`,
+  `DEMO_EXPLORATION` in `…/demoexplore.mjs` (the other three paths);
 - `DEMO_CAMPS` in `permutation-server/web/frontier/democamps.mjs`;
 - `TRAVELERS_V1` in `permutation-gateway/screens/travelers.mjs`;
-- `TERRITORY_V1` in `permutation-server/web/frontier/flocalplay-territory.mjs`.
+- `TERRITORY_V1` in `permutation-server/web/frontier/flocalplay-territory.mjs`;
+- the music: `permutation-gateway/demo/src/bgmhud.mjs`, `permutation-server/web/frontier/fx/music.mjs` and `fx/speaker.mjs`.
 
 Quoted texts are the English page's own words. The top-right button switches 日本語 ⇄ English.
 
@@ -17,10 +21,66 @@ Quoted texts are the English page's own words. The top-right button switches 日
 
 Six nations share a small map: a centre (ring 0), an inner ring of provinces (ring 1) and an outer ring (ring 2). You
 pick a nation and get your first village at once. Every other nation, and your own, has an AI village. The map does not
-tell you whether a village is ruled by a person or by the AI. **One turn is 12 seconds** of real time, which is 10
+tell you whether a village is ruled by a person or by the AI, and neither does anything else once you have joined: the
+goal card, the notices, the chronicle, the village cards and the result name nations by what they did, never "AI" (only
+the note on the nation picker says it; owner Q-UX-2, ㉔-2, #380). **One turn is 12 seconds** of real time, which is 10
 minutes on the demo's game clock. The first turn begins 3 seconds after the page loads. Times on the page are game time.
 
-## 2. The goal: take 3 rival flag castles and hold each for 20 turns
+## 2. The goal: win by any one of four paths
+
+You win when your nation reaches **any one** of four goals before any rival nation does (owner r0ze 2026-11-30,
+item ㉑; `screens/demowin.mjs`). All four are on in the demo:
+
+| path | the goal (the first nation to …) | section |
+|---|---|---|
+| Flag castles | hold **3** flag castles of other nations, each for **20 turns** | §2a |
+| Science | learn **3** of the 4 era-1 techs (a tech costs 60 science) | §2b |
+| Economy | complete its **great work** (700 wood, 525 stone, 175 gold, hauled by caravan) | §2c |
+| Exploration | hold the **unexplored marker** with a host of 100 troops or more, alone, for **65 turns in a row** | §2d |
+
+- **The goal card** (top left) is titled "Goal: win by any one path". Its first line is "Win by ONE path before any
+  rival nation does: the flag castles, science, the great work, or the unexplored marker." Then come one part per path,
+  in this order: "Flag castles", "Science: be the first to learn 3 techs", "Great work: be the first to complete it",
+  "Exploration: found the unexplored marker". The folded line (the header) shows all four counts: "Held long 0/3 ·
+  Techs 0/3 · Work 0% · Marker 0/65" (the marker count is your own hold; it is 0 while a rival holds it).
+- **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
+- **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
+  the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along
+  from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
+  own parts of the card.
+- **The first win ends the game.** The world judges every path after each turn's battles. The earliest turn wins.
+  **A tie:** every path reached on that same turn counts and its nations all win together; if your nation is among
+  them, the result is **your** win (as for the castles alone). One nation that reaches two paths on one turn wins by
+  both.
+- **The result screen** says "Victory" or "Defeat", then the path: "Win path: Flag castles" (or "Science", "Economy",
+  "Exploration"; two at once: "Win path: Flag castles + Economy"), then one sentence for each path named, and how long
+  the game took ("Time: … (N turns, … on the demo clock)"). On a win it names the path(s) your nation reached; on a
+  defeat, the winners' path(s). The sentences:
+  - castles: "Your nation held 3 rival flag castles for 20 turns each." / "Cinder held 3 flag castles for 20 turns each
+    before you did.";
+  - science: "Your nation was the first in the world to learn 3 techs." / "Borealis + Ember learned 3 techs before you
+    did.";
+  - economy: "Your nation was the first in the world to complete its great work." / "Fjordal completed its great work
+    before you did.";
+  - exploration: "Your nation was the first to found the unexplored marker." / "Dunmar founded the unexplored marker
+    before you did."
+- **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
+  - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
+    A reload shows the result screen again.
+  - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
+    under the rule it says "The game is over: Cinder won. Orders still go through, but they no longer change the
+    result." The rival lines and "To attack: …" are gone.
+  - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
+    you wait" / "Things you can do" no longer suggest a march.
+  - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
+    of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
+    stay as they were.
+  - The rival nations stop: no more castle waves, contributions, caravans or expeditions.
+  - Orders are not refused: a march you seal is still sent.
+- **Every path changed the demo's world.** A save from before a path was added starts a new world, with the one-line
+  note in the nation picker (#279).
+
+## 2a. Flag castles: take 3 rival castles and hold each for 20 turns
 
 This is the real flag-keeps win condition of the continuous world, made smaller.
 
@@ -31,33 +91,79 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   the 6 castles. Your own nation's castle never counts, even if you lose it and take it back. Each castle's 20 turns
   start when you take it. If another nation takes it from you, its timer starts again from zero the next time you
   take it.
-- **Lose.** An AI nation reaches the same goal first. If you and an AI reach it on the same turn, you win.
+- **Lose.** A rival nation reaches this goal first, or reaches another path first (§2). If you and a rival reach it
+  on the same turn, you win.
 - **How a castle changes hands.** Castle tiles are the only tiles that change hands by battle. After a turn's battles,
   if one nation's host is the only one left standing on a castle, that nation holds it. Leaving the castle does not
   give it up: you keep it until another nation's host is the lone survivor there.
-- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. It shows:
-  - "Goal: the flag castles";
-  - "Your captured castles: k / 3";
-  - each castle: who holds it and its "n/20 turns" timer, or "held long ✓";
-  - your own castle: "your nation’s (does not count)";
-  - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough;
-  - "Next AI attack wave in N turns (about N troops a host)".
+- **The goal card** is at the top left. It is folded to one line on a phone; press "Show" to open it. Its first part,
+  "Flag castles", shows:
+  - "Castles held long: k / 3 (captured now: n)": k is what the win counts (castles of other nations you hold that have
+    been held for 20 turns), n is every castle of another nation you hold now. The folded card's line says the same k:
+    "Held long k/3" (also while a win is being confirmed: "Held long 3/3 ✓ Confirming…");
+  - each castle: who holds it and its "n/20 turns" timer, or "held long ✓"; a castle you hold also says its defenders
+    as the page last read them ("305 on guard");
+  - your own castle: "your nation’s (does not count)". If a rival takes it, the row says "held by rival (nation)
+    (counts for (nation))" with that rival's timer: it counts toward the rival's win;
+  - the rival leader: "Rival (nation): k/3", with "— wins in N turns if nothing changes" when its castles are enough
+    (k counts the castles it holds now). Once the last of them is held long the line says "Rival (nation) has held 3 —
+    the result comes in a few turns" until the result screen, about 3 turns later;
+  - "Next rival attack wave in N turns (about N troops a host)" ("in 1 turn"; "this turn" when the wave is due now).
 
-  While you are choosing where a host marches (Hosts → march a host), each castle of another nation that you do not
-  hold has **"March here"**.
+  More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
+  Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
+  sees while it is open: after a reload the chronicle has only the castles held by another nation at that moment.
+  The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
+  (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
+  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
+  tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
+  beside it. A line without a place (a march's result) has no pin.
+
+  While you are choosing where a host marches (Hosts → march a host), **every** castle has **"March here"**: a rival's
+  castle, your own nation's castle while a rival holds it, and the castles you hold (to reinforce them). The order
+  sheet's "Nearby destinations" lists the flag castles by name ("Dunmar's castle"), the ones you hold after the others
+  and marked "reinforce" (Q-LP37-5 c): above the barbarian camps from the
+  guide's "Take a flag castle" step on, below them before it. The barbarian camps your host beats even at the worst
+  roll come first among the camps; every stronger camp says **"too strong"** (with the guide's troops, the camp in your
+  village's own province comes first).
+- **Warnings.** A notice over the map and a flash of the goal card tell you when a rival nation holds 2 of the 3
+  castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
+  turns unless you take one back"), when a castle you already held is attacked and held ("Your flag castle is under attack: Borealis's castle
+  (turn N): it held, 305 left" — the defenders left when the page has read the castle after that turn, else only "it
+  held"; two at once: "Your flag castles are under attack: … (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
+  (turn N) …"; your own nation's castle: "… It now counts for Cinder"). When your own nation's castle passes from one
+  rival to another, that is told too: "Aster took Ember's castle, your nation's castle, from Dunmar (turn N). It now
+  counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
+  flash) says its race stops: "Dunmar lost Aster's castle: its race to win stops (2/3)." (Q-LP39-3 a). The turn in a loss (and in a capture) is the
+  turn the castle changed hands. The notice itself comes once the page has read that turn's battle, usually 1–2 turns
+  later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
+  the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
+  urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
+  Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
+  (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
+  card does not flash.
+  A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
+  pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
+  province keeps the plain line (it did not go home).
 - **On a phone.**
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload.
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
-    above the bottom plate (scroll inside the card for the rest).
-  - A host's card → **March** lists "Or march on a flag castle:" with **"March here"** on each castle of another nation
-    that you do not hold; one press opens the march order with that castle as its destination. Pressing a tile on the
-    map still works.
-- **The end.** A result screen says "Victory" or "Defeat" and how long the game took ("Time: … (N turns, … on the demo
-  clock)"). "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on
-  the map.
+    above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
+    order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
+    screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
+    you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
+  - A host's card → **March** keeps the castles behind one row, **"March on a flag castle (5) ›"**, so the map shows above
+    the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
+    hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
+    host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
+    and the order then says the arrival turn. Pressing a tile on the map still works.
+- **The end by castles.** Once your nation holds all the castles the goal asks for long enough, the goal card says
+  "All 3 held long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the
+  turn is resolved, about 3 turns later). The result screen and what follows it are in §2.
 
-### The AI nations
+### The rival nations' castle waves
 
 - **Grace.** For 28 turns after your first village no wave comes.
 - **Waves.** Then a wave comes every 10 turns: turns 28, 38, 48 and so on after your village. Each wave's host has
@@ -76,19 +182,131 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - a wave host left at home marches again with the next wave;
   - the other AI nations stop taking their castles back from the leader.
 
-  The card then says "The AI waves now come every 5 turns and grow faster each time." The goal itself does not change.
+  The card then says "The rival waves now come every 5 turns and grow faster each time." The goal itself does not change.
   Because of this every game ends, and a game that is still open at about turn 128 now usually ends with the AI winning
-  (reports/verify-pr325.md; owner question Q-V325-1 is open, so this may change).
+  (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
+
+## 2b. Science: be the first to learn 3 techs (#375)
+
+The card's part "Science: be the first to learn 3 techs" lists the four techs, your village's science and the rivals
+that favour science. The header shows "Techs k/3".
+
+- **Rule.** Contribute your village's science to your nation's research. The first nation to know **3** of the 4 era-1
+  techs (Agriculture, Masonry, Bronze Working, Roads) wins. This is world goal ② research (#232) compressed: a tech costs
+  **60** science (the real world: 300), 20 % less for each other nation that already knows it (at most 3 nations, so at
+  most −60 %; the nations that were the world's first to learn it on this very turn do not lower it). Research starts when you place
+  your first village; science stored before that is cut to 0 for every nation.
+- **How.** Your village makes 5 science a game hour, which is 5 every 6 turns ("Your village's science: N (+5 an hour;
+  each Library adds 3)"); each **Library** (village → Build) adds 3 an hour. Each tech row has **"Contribute N"**: one
+  press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
+  The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
+- **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
+- **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
+  its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
+  never does. The card lists them ("Rival Borealis (science): 2/3 techs") and warns when a rival knows 2 of the 3 techs
+  ("Warning: Borealis knows 2 of the 3 techs it needs to win by science.") and at 3 ("… wins by science at the end of
+  this turn.").
+- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with all four paths, main ef9fa734f). Left alone,
+  Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
+  nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
+  Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
+- **The result screen** names the path (§2): "Victory · Win path: Science · Your nation was the first in the world to
+  learn 3 techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
+
+## 2c. The great work: be the first to complete it (economy, #382)
+
+The card's part "Great work: be the first to complete it" shows your work's materials, your village's stock, your
+caravans and the rivals' works. The header shows "Work N%".
+
+- **Rule.** Every nation has one great-work site, a stepped monument on the map in its nation's colour with its share
+  built ("42%"), in the province of its own flag castle. The work needs **700 wood, 525 stone and 175 gold** (design
+  01 §4.3's 20,000 : 15,000 : 5,000, compressed; provisional). Materials reach the site **only by caravan**. The first
+  nation whose site holds all of it wins. It starts when you place your first village.
+- **How.** The card's **"Send caravan: … (N turns)"** loads up to 240 units from your village — the material the work
+  lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
+  road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small square in your
+  colour with a ★). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
+  Lumber camps and Quarries (village → Build) make the materials.
+- **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
+  of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
+  raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
+  - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it. A caravan sent now is
+    taken. …". While you compose a march, "March here: clear the road" sends it onto the blocker.
+  - **Raiding a rival**: the rival works and their roads are listed; while you compose a march, "March here: raid …'s
+    road" sends it onto the middle of that road. Every caravan of that nation passing your host is taken (your village
+    gets half).
+  - **The rivals raid too**: once your work is half built, the rival village nearest the middle of your road marches a
+    150-troop host onto it, at most once every 10 turns. A rival whose road you block sends no caravan into it; every
+    10 turns at most it marches a host of 150 troops, or 1.5 × the blocker's troops if that is more, onto your blocker.
+- **The rivals.** **Cinder and Fjordal favour the great work.** Each starts with one extra Quarry and puts its stock at
+  the start plus half of its village's output into its work. Warnings: a rival's work at 75 % and at 90 % ("Warning:
+  Fjordal's great work is 75% built. …"), your caravan taken. A caravan your host takes is a success notice.
+- **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
+  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
+  92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
+  castles end the game first (107, 73, 90). Left alone, no great work is finished before science or the castles end the
+  game.
+- **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
+  great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
+- **In this demo the great work only counts toward the win.** It changes nothing else.
+
+## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
+
+The card's part "Exploration: found the unexplored marker" says who holds the marker, how far it is and the last
+claims. The header shows "Marker N/65" (your own hold).
+
+- **Rule.** When you place your first village, ONE marker is posted at the edge of the world (ring 2, the demo map's
+  rim): a tile in a province with no village and no flag castle, out of the sight of every village of every nation
+  ("unexplored"). Its place is drawn on the map through the fog — a cairn with a pennant, grey with "?" while nobody
+  holds it, its holder's colour and count ("12/65") while one does — but its land stays under the fog until a host of
+  yours sees it. March a host of at least **100 troops** onto it: when your nation's hosts are the only ones standing
+  there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, it is founded and you win.
+  Leaving it, or losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village
+  in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
+- **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
+  is at most 32), whatever nation you play; among such tiles, the one whose distances from the nations differ least
+  (the design's rule for a map with no centre). A long march tires a host for some 60 turns, so the marker is never
+  two marches away from your village. The card says how far it is ("The marker is N steps from your village: one long
+  march."); while you compose a march, **"March here: the marker"** sends the host onto it (when a rival holds it,
+  "March here: take the marker from …"; while you hold it, "March here: reinforce the marker").
+- **Contests.** Once you have held it 8 turns, a rival marches on it every 8 turns: Dunmar (it favours exploration), or
+  the rival village nearest the marker when you are Dunmar, with three times the next castle wave's troops (at least
+  100). Keep sending troops. Only your claim is contested this way.
+- **The rivals.** **Dunmar favours exploration**: 50 turns after the marker is posted it sends a 300-troop expedition,
+  and a new one every 20 turns while it has none on the way and does not hold the marker. Warnings: a rival plants a
+  claim on the marker, a rival has held it half the time ("… it wins in N turns"), your host lost it, no host of yours
+  holds it any more. Your own claim planted is a success notice.
+- **Timing** (headless, as above). A player who builds, trains and sends every host to the marker (strategy
+  `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles.
+  Left alone, Dunmar's claim does not found before science or the castles end the game.
+- **The result screen** (§2): "Victory · Win path: Exploration · Your nation was the first to found the unexplored
+  marker." / "Defeat · Win path: Exploration · Dunmar founded the unexplored marker before you did."
+- **In this demo the marker only counts toward the win.** It changes nothing else.
+
+The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
+numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
+of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`).
 
 ## 3. The guide
 
-The guide is in the side drawer as "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). Its six steps:
+The guide is "Guide n/6: …" (n counts the steps already done, so the last step reads 5/6). On a wide screen it is the
+pill in the top bar; on a phone it is the row of the bottom plate. On a phone that row is hidden while the village's
+hand bar (Build, Train, Form) is open; after an order you started from the guide's row (its Train, Form or Build), the
+hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
-   nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does."
-2. **"First build"**: "On the Village tab, build a Farm and a Lumber camp."
+   nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
+   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, or the
+   unexplored marker." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
+   loop-play41 BREAK-1). The guide's steps themselves lead to the castles only.
+2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
 4. **"Form a host"**: "Muster your reserve troops into a host. Once it is ready, you can move it on the map."
+
+   The guide's button opens the train and form cards set to enough troops to beat the nearest bandit camp even at the
+   worst roll, rounded up to a hundred and never under 200 (owner r0ze 2026-11-29, Q-LP33-3): 300 for every nation on
+   today's map, where each village's own province has a 300-defender camp. The cards still cap it at what your stores
+   pay for and what your reserve holds. (Before: 200, which lost to that camp.)
 5. **"Your first march to empty land"**: "Select a host, then choose an empty tile within reach or another nation's
    flag castle ("March here" on the goal card, top left). Once you take a castle, its hold toward victory starts
    counting." The same step also explains the camps: "The tents on the map are barbarian camps, with their defenders:
@@ -96,7 +314,10 @@ The guide is in the side drawer as "Guide n/6: …" (n counts the steps already 
 6. **"Take a flag castle"** (#327): "March a host on another nation's flag castle and take it ("March here" on the goal
    card, top left). Once you take a castle, its hold time toward the win starts." The step is done while your nation
    holds a flag castle of another nation, and it comes back if you lose that castle and hold no other. Claiming a tile
-   is no longer a guide step: "Claim a tile" stays on the village screen (§5).
+   is no longer a guide step: "Claim a tile" stays on the village screen (§5). When every host you have must rest more
+   than 5 turns before it can march (a camp fight costs stamina) and your stores pay for at least 200 troops, the step's
+   button is "Train a new host for the castle" (the village's Train card, set to what the stores pay for), then "Form
+   the new host for the castle"; otherwise "Choose land to march to" or "Check your host's readiness" (Q-LP36-2 (a)).
 
 While step 6 is done the guide shows "Next, the goal: the flag castles": "Take 3 flag castles of other nations and hold each for
 20 turns to win. The other nations want the same castles and will attack the castles you capture. They also send hosts
@@ -104,6 +325,16 @@ onto your land, but marching never takes land. The goal card at the top left sho
 
 Every march costs the host 74 stamina. Stamina comes back 1 a turn, up to 120, so the same host can march again only
 after about 28 turns. The AI's wave hosts start with full stamina. To defend a castle you hold, train and send a new host.
+
+## 3a. Select, then command (㉔-1, #377)
+
+Press your village or one of your hosts and its **action bar** replaces the dock at the bottom. The bar offers only
+the orders that this thing can ever do here: a host at its village has no "Send home", a lone host has no "Next host",
+and a village at the highest tier has no "Promote". An order that applies but cannot be given right now keeps its
+button, disabled, with the reason in place (the host's stamina and the turn it is back, the province still resolving the
+last turn, a march whose result is not collected yet). A host's march lights the tiles it can reach, each target
+marked by a glyph as well as a colour. A tap on a tile it cannot reach is answered on the map by an ember ring with a
+bar through it, so it reads without colour.
 
 ## 4. Bandit camps (#319)
 
@@ -126,8 +357,9 @@ the fog.
   defenders). It comes back only once nobody stands on the tile and no march is heading there, so a host left on the
   tile keeps it away. The report says "From turn N, once nobody stands on its tile, the camp comes back stronger."
 - **Is a camp worth it?** A camp is not on the way to the goal. Its loot is small next to a castle race: the castles'
-  guards are 110 troops, and a camp costs the same 74 stamina as any march. loop-play32 found this, and owner question
-  Q-LP32-1 is open. These are today's numbers; they may change.
+  guards are 110 troops, and a camp costs the same 74 stamina as any march. loop-play32 found this. r0ze chose (a),
+  stronger castle guards, "tuned by playtest" (Q-LP32-1); the playtests found no guard that keeps the game's length and
+  win rates (reports/demo-design-batch.md), and r0ze chose to keep them at 110 (Q-DDB-1 = a1, 2026-11-29 16:33).
 
 ## 5. Your land
 
@@ -164,10 +396,59 @@ march: "Travelers cannot be attacked and never block a march."
   - Buying always costs more food than selling brings.
   - The buttons read "Buy 10 ore for N food" and "Sell 10 ore for N food".
 
-  The amounts are small next to a host's cost: Q-LP32-2 asks whether they should matter more, and is open.
+  The amounts are small next to a host's cost, and stay so in this version (owner r0ze 2026-11-29, Q-LP32-2:
+  flavour). The panel says it: "Small trades: a little ore or food when you are short. They will not grow an army."
 - **Talk.** Each traveler has three short lines about the demo's rules, in turn.
 
-## 7. Saving, Start over, Play again (#308)
+### Who is with you, who is against you (㉔-3)
+
+Every other village's name plate and every other nation's host on the map carries a mark of its own **shape**, so it
+reads without colour (and in grayscale): **two linked rings** = an ally (your own nation's other villages and hosts, or
+a nation with a pact), **crossed swords** in a doubled ring = hostile (a nation with no pact: you fight when you meet).
+Your own village keeps its gold double rule; bandit camps keep their tents and travelers their pack marker (neutral:
+no nation's). In this world no nation makes a pact, so every other nation is hostile.
+
+The **"Relations"** button (beside "Travelers", on open map only; "Relations · 2 fighting you" while two nations are
+fighting yours) opens a card: your nation and your villages, pacts (none here), every hostile nation — the ones
+fighting you now first — with the villages of theirs the map shows, then the neutral camps and travelers. "Marks on
+the map" at its foot explains the four marks. The card lists only what the map shows; nothing in it is saved.
+
+## 7. Music and sound (item ㉓, #374)
+
+The demo has background music: one piece for each moment of the game, crossfaded over about 2 s when the moment
+changes (`demo/src/bgmhud.mjs`):
+
+| when | piece |
+|---|---|
+| the title scene | `title` |
+| no nation chosen yet (the nation picker) | `title_menu` |
+| a traveler's panel is open | `caravan_trade` |
+| you are fighting: a clash of yours on a flag castle's tile | `castle_siege` |
+| you are fighting: a clash of yours anywhere else | `war` |
+| otherwise | `map_peace` |
+| the result: once | `victory` or `defeat` |
+
+- **War music only while you fight.** A clash your nation fought starts the war (or siege) piece when the page lists
+  it, about 2 turns after the battle, and it plays for about 19 s after the newest such clash; then the peace piece
+  comes back. Old clashes put back after a reload do not start it, and neither do battles between other nations.
+- **The result's music once.** "Victory" or "Defeat" plays once when the game first has its result, then the piece of
+  the moment comes back. It plays once per result **per world**: the world's save remembers it, so reloading a finished
+  world does not play it again. A new world (Play again, Start over, a new demo version) plays its own result. If the
+  music is off, or the browser has not let it play yet, it plays the first time it can.
+- **On / off.** More → Settings has **Music: On / Off**, next to **Sound: On / Off** (the page's own short effect sounds). Each
+  switches only its own. Music is on by default and its choice is remembered in this browser, also across Start over.
+- **The speaker button** in the top bar mutes **everything** (owner r0ze 2026-11-30, Q-BGM-4): it shows "on" while the
+  sound or the music is on; a press turns both off ("Mute sound"), and a press while both are off turns both on again
+  ("Unmute sound").
+- **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
+  fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
+  (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
+  27 MB; four of them (`exploration`, `research`, `diplomacy`, `night_ambient`) are in the pack but never played: the
+  demo has no moment for them yet.
+- **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
+  result loudest), never boosted.
+
+## 8. Saving, Start over, Play again (#308)
 
 - **Save.** Your world is saved in this browser and survives a reload: "Your progress is saved in this browser, so you
   can reopen the page and carry on." The demo stores the world's inputs (your orders, trades and their times) and replays
@@ -183,7 +464,7 @@ march: "Travelers cannot be attacked and never block a march."
   dropped. The tag then stops offering "Start over" and says that reloading starts over. A short session is a few KB.
 - Every new world is the same map and the same start: the demo's world has a fixed seed.
 
-## 8. Browsers that cannot run the demo
+## 9. Browsers that cannot run the demo
 
 The demo signs your orders in the browser with WebCrypto Ed25519 and tests this when the page loads. If the browser
 cannot do it, the picker says "This browser can't start the demo" in place of the join button, with one of two reasons:
@@ -195,28 +476,33 @@ cannot do it, the picker says "This browser can't start the demo" in place of th
 
 Nothing is saved or replayed then.
 
-## 9. What the demo is not
+## 10. What the demo is not
 
 - **Not the devnet world.** Nothing is signed by a real wallet, no SOL is used, and no other player is in your world.
   The devnet game is [PLAY-DEVNET.md](PLAY-DEVNET.md); the full local game is [PLAY-LOCAL.md](PLAY-LOCAL.md).
 - **Some rules exist only in the demo:**
   - the castles, the waves and the result screen;
+  - the four win paths as they are here: science compressed (a tech costs 60, its effect is not applied), the great
+    work, its caravans and their raids, and the unexplored marker (the real world has the research goal of #232; the
+    great work and the marker are the demo's first slice of design 01 §4.3–4.4);
   - the camps' placement, defenders, loot and comeback;
-  - the travelers.
+  - the travelers;
+  - the music.
 
   The marches, battles, buildings, training and the tile claim are the real game's rules, computed by the same
   `frontier.wasm`.
 - **No "Records" view.** The map's "Records" button is hidden. The sample world does have a last turn for orders, as
   every test world does, but the page does not show it while it is ahead (turn 1,008; the demo opens at turn 42, so about 965 turns, 3 h 13 min of play, are left: a game normally ends with
   the result screen long before).
-- **Not decided yet** (open owner questions, so these may change):
-  - Q-LP32-1: whether camps should matter more for the goal;
-  - Q-LP32-2: the traders' trade size;
-  - Q-LP32-3: what you are told when a rival nears 3 castles, or when your castle is attacked or lost. Today (#327) a
-    clash of a host of yours where it stands, such as on a castle you hold, gives a toast and a notice and is listed
-    under "Your clash reports". The notice tells the clash and, when the page knows them, your losses; it does not
-    say that the castle was lost. Nothing tells you that a rival nears 3 castles: only the goal card's rival line changes;
-  - Q-V325-1/2: whether a comeback should still be possible after turn 128, and the win rate of careful players.
+- **Decided by r0ze** (2026-11-29 15:03, "all as recommended"):
+  - Q-LP32-2: the traders' trades stay small (flavour) in this version;
+  - Q-LP32-3 and Q-FL33-2: the warnings above (a notice and the goal card's flash), and "the rest went home";
+  - Q-LP33-1 and Q-LP33-2: "March here" on every castle, the own castle a rival holds said to count for it, and the
+    castles in the order sheet's list (above the camps from the castle step on);
+  - Q-V325-1 (a) and Q-V325-2: the late escalation stays as it is;
+  - Q-LP33-3 (the guide's train and form numbers beat the nearest camp) is #347. Q-LP32-1 (a) (stronger castle guards,
+    so that a camp comes first) was tuned by playtest there and no guard kept the game's length and win rates: the
+    guards stay 110 (r0ze, Q-DDB-1 = a1, 2026-11-29 16:33).
 - **Known rough edge** (loop-play32): when the turn changes while the march order card is open, "Seal and depart" can
   answer "Time has moved on: the host now arrives on turn N (until a moment ago it was turn M)." instead of sending:
   the host has not left, so press again.

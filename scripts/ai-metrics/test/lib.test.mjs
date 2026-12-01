@@ -151,3 +151,20 @@ test('commit log (civbench-impl): kept within N of the closed commitments; open 
   assert.ok(!('commitLog' in analyse(jl([{ step: 'decide', bell: 1 }]))), 'a log without commit lines: the analysis as before');
   assert.equal(analyse(jl(log)).commitLog.made, 4);
 });
+
+test('item ㉒: a model resident\'s spend (model lines, priced with --prices) and the plan steps left out as unaffordable; absent otherwise', async () => {
+  const { modelUsage, leftOut } = await import('../lib.mjs');
+  const log = [{ step: 'decide', bell: 5 }, { step: 'model', what: 'provider', name: 'm' }, { step: 'model', bell: 5, call: 1, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 300, cacheWriteTokens: 0 },
+    { step: 'model', bell: 6, call: 2, inputTokens: 900, outputTokens: 100, cacheReadTokens: 300, cacheWriteTokens: 0, bad: true },
+    { step: 'plan', what: 'made', plan: 'p1', steps: ['Build:0#1'], left: [{ name: 'Build', item: 3, missing: { Wood: 135 } }, { name: 'Muster', missing: { spearmen: 100 } }] },
+    { step: 'plan', what: 'not-made', left: [{ name: 'Train', missing: { Food: 20, Ore: 5 } }] }];
+  const t = withTurns(log);
+  assert.deepEqual(modelUsage(t, { prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } }), { calls: 2, estimated: false, bad: 1, inputTokens: 1900, outputTokens: 300, cacheReadTokens: 600, cacheWriteTokens: 0, dollars: 0.0137 });
+  assert.equal(modelUsage(t).dollars, undefined);
+  assert.deepEqual(leftOut(t), { plans: 1, notMade: 1, steps: 3, missingBy: { Wood: 1, spearmen: 1, Food: 1, Ore: 1 } });
+  const a = analyse(jl(log));
+  assert.equal(a.model.calls, 2); assert.equal(a.leftOut.steps, 3);
+  const none = analyse(jl([{ step: 'decide', bell: 1 }]));
+  assert.ok(!('model' in none) && !('leftOut' in none), 'a log without them: the analysis as before');
+  assert.equal(domainOf({ step: 'paths', bell: 1 }), 'win', 'the every-path line is a win look');
+});

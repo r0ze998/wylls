@@ -203,6 +203,9 @@ test('#309 CI wiring: the PR job runs the smoke at the real Pages host, 2 entrie
     'node smoke.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --path "$entry" --lang "$lang" $view --pre-join',
     'node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
     'node smoke-travelers.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join',
+    // (item ㉓ demo BGM: the music's smoke, two more runs on the same bundle and host, both --pre-join)
+    'node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang en --pre-join',
+    'node smoke-bgm.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --lang ja --mobile --pre-join',
   ]);
   // the travelers' smoke under --pre-join never presses the start button: the join is only in its else branch
   const TRAV = text('permutation-gateway/demo/smoke-travelers.mjs');

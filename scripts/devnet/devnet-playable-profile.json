@@ -1,6 +1,6 @@
 {
   "schema": "wylls-devnet-profile-v1",
-  "note": "DRAFT devnet profile of the PLAYABLE lane (owner decision B7, 2026-11-18: expedition / wide land + the land preview, program_version 0x4804; the Free City conquest kinds 12-18 are NOT in this build since P14 (b), owner decision 2026-11-22). Deployed on devnet 2026-11-23 (devnet-deploy-2, slot 525401809, .so sha256 67a33c92...06b3); programId and upgradeAuthority are the live public keys. A different program from the S1 profile (its own program id, its own seasons). A <SET-BY-R0ZE...> value would be a placeholder; the dry-run refuses to send while any placeholder is left. No key material is ever stored here.",
+  "note": "HISTORICAL (scripts-ops-fix 2026-12-01): this profile describes season 2 (aborted) on the first devnet .so 67a33c92. The live world is world 3: scripts/devnet/devnet-new-world-profile.json, the default of preflight.mjs and health.mjs. Original note: DRAFT devnet profile of the PLAYABLE lane (owner decision B7, 2026-11-18: expedition / wide land + the land preview, program_version 0x4804; the Free City conquest kinds 12-18 are NOT in this build since P14 (b), owner decision 2026-11-22). Deployed on devnet 2026-11-23 (devnet-deploy-2, slot 525401809, .so sha256 67a33c92...06b3); programId and upgradeAuthority are the live public keys. A different program from the S1 profile (its own program id, its own seasons). A <SET-BY-R0ZE...> value would be a placeholder; the dry-run refuses to send while any placeholder is left. No key material is ever stored here.",
   "cluster": "devnet",
   "rpcUrl": "https://api.devnet.solana.com",
   "allowedRpcHosts": [
@@ -38,7 +38,12 @@
     "features": "devnet-playable-sbf = expedition-dispatch-experimental + land-preview (the land lane localnet-land-sbf without the [0x45; 32] id check and, P14 b, without conquest-dispatch-experimental: wrapper kinds 12-18 refused BadData)",
     "requiredMarkers": [
       "PSF_DEVNET_PLAYABLE_BUILD"
-    ]
+    ],
+    "expectedSha256": "67a33c9231560fe95280d00d56b02dc778213c83030e403e3d853ebb651206b3",
+    "expectedProgramHash": "8dcaef873758b981df191a33f5e38bfb90afbf9ae673d2589641adf9f40174bb",
+    "expectedSoLen": 3447064,
+    "expectedFixture": "frontier-node/fixtures/verify/devnet-playable-67a33c92.so.gz",
+    "expectedWhy": "HISTORICAL: the .so of the first devnet deploy (devnet-deploy-2, 2026-11-23; P14 b, #139), which ran season 2. The live program has been upgraded since (now 245ce1ab, devnet-new-world-profile.json); this .so cannot read world 3."
   },
   "rent": {
     "formula": "rent_exempt(len) = (128 + len) x lamports_per_byte",
@@ -165,8 +170,9 @@
   },
   "operator": {
     "seasonId": 2,
+    "seasonAddress": "47GBAC71CZXDMBsrGLntFDWJbLPRPwtcD2wXGfsXDxnP",
     "beacon": "quicknet",
-    "note": "frontier-operator --preset S1_DEVNET_WIDE_CONTINUOUS (or S1_DEVNET_WIDE_7D; frontier-node/crates/stack, built --features playable-lane; devnet blocker B3) reads this block with rpcUrl, allowedRpcHosts, refusedRpcHostPatterns, programId, upgradeAuthority, rent.assume, season.preset, program.programVersion and program.required/refusedMarkers. seasonId: the Season PDA id AnnounceSeason uses (never reusable; 1 = the 7-day season announced 2026-11-23, never created, 2 = the continuous world). beacon: quicknet (the devnet build has no test beacon). The setup is AnnounceSeason, the 24 h lead, CreateSeason, InitBeaconLogs, InitShards x 6, then WideSetRules once keeper A has seeded the season (DEVNET-DEPLOY-RUNBOOK section 6b)."
+    "note": "frontier-operator --preset S1_DEVNET_WIDE_CONTINUOUS (or S1_DEVNET_WIDE_7D; frontier-node/crates/stack, built --features playable-lane; devnet blocker B3) reads this block with rpcUrl, allowedRpcHosts, refusedRpcHostPatterns, programId, upgradeAuthority, rent.assume, season.preset, program.programVersion and program.required/refusedMarkers. seasonId: the Season PDA id AnnounceSeason uses (never reusable; 1 = the 7-day season announced 2026-11-23, never created, 2 = the continuous world). beacon: quicknet (the devnet build has no test beacon). The setup is AnnounceSeason, the 24 h lead, CreateSeason, InitBeaconLogs, InitShards x 6, then WideSetRules once keeper A has seeded the season (DEVNET-DEPLOY-RUNBOOK section 6b). seasonAddress = the Season PDA of seasonId 2 under programId. HISTORICAL: season 2 was aborted; the live world is devnet-new-world-profile.json (season 3)."
   },
   "services": {
     "herald": {

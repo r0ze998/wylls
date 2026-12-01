@@ -139,7 +139,8 @@ test('BREAK-6 nearby destinations: nearest first by the road, no route last, not
   assert.ok(asked < list.length, 'the time is bounded');
   assert.deepEqual(nearestFirst(from, [], () => null), []);
   const ctl = src('../../permutation-server/web/frontier/controller.mjs');
-  assert.match(ctl, /c\.quick = nearestFirst\(from, c\.quick, FS\.kernel \? to => planRoute\(FS\.kernel, \{ from, to, unit: c\.host\.unit, seeds, blocked, closed: closedPlaceOf\(FS\) \}\) : null\);/);
+  // (demo-design-batch: the route question is named routeOf, as the demo's flag castles are sorted by it too)
+  assert.match(ctl, /const routeOf = FS\.kernel \? to => planRoute\(FS\.kernel, \{ from, to, unit: c\.host\.unit, seeds, blocked, closed: closedPlaceOf\(FS\) \}\) : null;\s+c\.quick = nearestFirst\(from, c\.quick, routeOf\);/);
 });
 
 test('BREAK-6 the march card says a camp\'s troops where the demo\'s tent shows them (EN for it, never "season")', () => {

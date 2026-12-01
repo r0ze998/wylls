@@ -43,6 +43,7 @@ import { pathToFileURL } from 'node:url';
 import { encode } from '../../../permutation-server/web/sdk/base58.mjs';
 import { parseTransaction, wireTransaction } from '../../../permutation-server/web/sdk/solana-tx.mjs';
 import { decodePrefix } from '../../../permutation-server/web/frontier/fcodec.mjs';
+import { pacingOf } from '../../../permutation-server/web/frontier/fpacing.mjs';
 import { submitLocalAct, postLocalAct, followLocalAct } from '../../../permutation-server/web/frontier/flocalplay-act.mjs';
 import { postLocalMarch } from '../../../permutation-server/web/frontier/flocalplay-march.mjs';
 import { RESIDENT_ALREADY_ACTED } from './resident-turns.mjs';
@@ -192,7 +193,8 @@ export function parseArgs(argv) {
   if (ports.length !== count || ports.some(p => !Number.isInteger(p) || p < 41000 || p > 41999)) throw new Error('--relay-ports');
   if (!/^http:\/\/(localhost|127\.0\.0\.1):\d{4,5}$/.test(o.herald ?? '')) throw new Error('--herald (loopback only)');
   // (flag-keeps-ai, TEST-ONLY: the launcher's world-goals judge of THIS world — the page's 「世界の目標」 read; war worlds only)
-  if (o.goals !== undefined && (!war || !/^http:\/\/(localhost|127\.0\.0\.1):\d{4,5}\/goals-world\/\d{5}\/goals\/state$/.test(o.goals))) throw new Error('--goals (loopback goals state of a war world only)');
+  // (world goal ②, research: every world with the judge — not only a war world — reads its research view for each nation)
+  if (o.goals !== undefined && !/^http:\/\/(localhost|127\.0\.0\.1):\d{4,5}\/goals-world\/\d{5}\/goals\/state$/.test(o.goals)) throw new Error('--goals (loopback goals state of this world)');
   const homes = JSON.parse(o.homes ?? 'null');
   if (!Array.isArray(homes) || !homes.length) throw new Error('--homes');
   const num = (k, d) => { if (o[k] === undefined) return d; const n = Number(o[k]); if (!Number.isSafeInteger(n) || n < 0) throw new Error(`--${k}`); return n; };
@@ -224,6 +226,18 @@ export function genesisOf(record, rulesetHash = null, decode = decodePrefix) {
 }
 
 /**
+ * world4-pacing-impl: whether the Season places a first village at once on a settled rim province (`pacing` 1, the
+ * page's fpacing.mjs `pacingOf`), from the same `/h/season` record; false when unreadable (every world before the byte).
+ */
+export function firstHomeAtOnceOf(record, rulesetHash = null, decode = decodePrefix) {
+  try {
+    if (!record || record.v !== 1 || typeof record.bytes_b64 !== 'string') return false;
+    const s = decode('Season', Buffer.from(record.bytes_b64, 'base64'), { profile: profileForHash(rulesetHash) ?? 2 });
+    return pacingOf(s).firstHomeAtOnce;
+  } catch { return false; }
+}
+
+/**
  * The turn a war resident's sent action is booked on (owner Q16-2): the later of the bell it was decided at and the
  * bell the chain is in when the send and its follow are over (`deps.liveBell`). A send started at the very end of a
  * turn runs on the chain in the NEXT one (seen 2026-11-19, verify-pr68: a Depart decided at bell 26 ran — and was
@@ -242,7 +256,7 @@ export function spentBell(nowBell, deps) {
  */
 /** Whether the resident plays a territory world (a target carries territory facts, or it owns a tile already). */
 const territoryWorld = (targets, memory) => (memory.ownTiles ?? []).length > 0 || (Array.isArray(targets) && targets.some(t => t?.territory));
-export async function residentTurn(r, { homes, deps, bell = null, wideTargets = null }) {
+export async function residentTurn(r, { homes, deps, bell = null, wideTargets = null, atOnce = false }) {
   const t = deps.now();
   // (a war resident's bell is the one its eyes read this round — the same chain clock —; its budget is asked after the
   //  decision, so a held turn (the settle wait) and the war rule's own "already acted" are said as what they are)
@@ -352,7 +366,19 @@ export async function residentTurn(r, { homes, deps, bell = null, wideTargets = 
         ...(code ? { code } : {}), ...(signature ? { signature } : {}), ...(detail ? { detail: JSON.stringify(detail).slice(0, 400) } : {}), budget: r.budget.state() };
     }
   }
-  const d = decideNext(r.memory, view, { homes, wide, nowSecs: view?.joined === false ? await deps.nowSecs().catch(() => null) : null,
+  // (world goal ②: the judge's research view for this resident's nation, and the village's science now)
+  let research = null;
+  if (deps.research && view?.holding && Number.isInteger(view.faction)) {
+    try {
+      const rv = await deps.research(view.faction);
+      if (rv) {
+        const secs = await deps.nowSecs().catch(() => null);
+        const science = Number.isSafeInteger(secs) ? Number(storesAt(view.holding.decoded, secs, RESOURCE_ORDER)[RESOURCE_ORDER.indexOf('Science')]?.value ?? 0) : 0;
+        research = { view: rv, science };
+      }
+    } catch { research = null; }
+  }
+  const d = decideNext(r.memory, view, { homes, wide, atOnce, research, nowSecs: view?.joined === false ? await deps.nowSecs().catch(() => null) : null,
     war: snap ? { nowBell, reserve: snap.reserve, hostCount: snap.hostCount, march: snap.march, settling: snap.settling, army: snap.army, threatened: snap.threatened } : null });
   const seen = { joined: view?.joined ?? null, faction: view?.faction ?? null, village: view?.holding ? `${view.holding.p},${view.holding.q},${view.holding.site}` : null,
     ...(wide?.land ? { land: { food_per_hour: wide.land.foodMilliPerHour / 1000, upkeep_per_hour: wide.land.upkeepMilliPerHour / 1000, tiles: wide.land.tiles, remembered: (r.memory.ownTiles ?? []).length } } : {}),
@@ -422,7 +448,7 @@ export async function residentTurn(r, { homes, deps, bell = null, wideTargets = 
   }
   // (the runner's definite rejection — LocalActRejected, 2026-11-19 — counts as before, when it was LocalActSendRefused: failed)
   let programCode = null;
-  if (!sent.ok) { outcome = sent.code === 'LocalActRejected' ? 'failed' : 'refused'; code = sent.code; programCode = Number.isInteger(sent.programCode) ? sent.programCode : null; }
+  if (!sent.ok) { outcome = sent.code === 'LocalActRejected' ? 'failed' : 'refused'; code = sent.code; programCode = Number.isInteger(sent.programCode) ? sent.programCode : Number.isInteger(sent.detail?.program_code) ? sent.detail.program_code : Number.isInteger(r.lastRefusal?.detail?.program_code) ? r.lastRefusal.detail.program_code : null; }
   else {
     signature = sent.signature;
     const f = await deps.follow(signature, r);
@@ -504,6 +530,18 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   if (o.wide) deps.wideHost = createWideHost({ herald: o.herald });
   // (expansion-gameplay-1: the live wide land for the reach rule's claim targets)
   if (o.wide) deps.wideLand = createWideLandReader({ herald: o.herald });
+  // (world goal ②: the research view of a nation, read once per round per nation — the page's card read, `?nation=`)
+  if (o.goals) {
+    const cache = new Map();
+    deps.research = async faction => {
+      const k = `${faction}`, now = Date.now(), c = cache.get(k);
+      if (c && now - c.at < Math.max(1000, o.cadenceMs)) return c.view;
+      const j = await getJson(`${o.goals}?nation=${faction}`);
+      const view = j?.research?.view?.techs ? j.research.view : null;
+      cache.set(k, { at: now, view });
+      return view;
+    };
+  }
   // (TEST-ONLY war world: the world's eyes, read once per loop; the march opened per resident by its own relay)
   const eyes = o.war ? createWarEyes({ herald: o.herald, goals: o.goals ?? null }) : null;
   if (eyes) {
@@ -521,12 +559,16 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     } }));
     return marchPosts.get(r.origin);
   }
-  let why = null, genesis = null;
+  let why = null, genesis = null, atOnce = false;
   const quiet = createQuietLog();
   while (!stop.signal.aborted) {
     // (the bell, once a round, for every resident's one action: the Season's genesis read until known, then the chain
     //  time; either unknown = nobody sends this round)
-    if (genesis === null) genesis = genesisOf(await deps.season().catch(() => null), residents[0]?.rulesetHash);
+    if (genesis === null) {
+      const rec = await deps.season().catch(() => null);
+      genesis = genesisOf(rec, residents[0]?.rulesetHash);
+      if (genesis !== null) atOnce = firstHomeAtOnceOf(rec, residents[0]?.rulesetHash);
+    }
     const bell = bellOf(genesis, await deps.nowSecs().catch(() => null));
     if (eyes) {
       try { await eyes.refresh(); } catch (e) { print(JSON.stringify({ at: new Date().toISOString(), turn: turns, step: 'eyes', outcome: 'no-answer', why: String(e?.message ?? e).slice(0, 120) })); await delay(o.cadenceMs, stop.signal); continue; }
@@ -536,7 +578,7 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     }
     const one = async r => {
       if (stop.signal.aborted || r.budget.state().stopped) return;   // (stopped for good: said once, when it stopped)
-      const line = await residentTurn(r, { homes: o.homes, deps, bell, wideTargets: o.wide ?? null });
+      const line = await residentTurn(r, { homes: o.homes, deps, bell, wideTargets: o.wide ?? null, atOnce });
       if (quiet.fresh(line)) print(JSON.stringify({ at: new Date().toISOString(), turn: turns, bell, ...line }));
     };
     // (a war world: every resident takes its turn at once — each has its own relay and its own wallet, and a refused

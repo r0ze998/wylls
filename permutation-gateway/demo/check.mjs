@@ -13,7 +13,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' } } });
+const { values: opt } = parseArgs({ options: { dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, 'site-url': { type: 'string', default: '' }, 'max-mib': { type: 'string', default: '60' }, 'max-js-kib': { type: 'string', default: '4608' }, 'max-bgm-mib': { type: 'string', default: '32' } } });
 const D = opt.dir;
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
@@ -129,9 +129,24 @@ for (const f of ['wasm/frontier.wasm', 'wasm/frontier.wasm.sha256', 'app.mjs', '
   let ok = false; try { ok = (await stat(join(D, 'frontier', f))).isFile(); } catch { ok = false; }
   check(ok, `frontier/${f} is in the bundle`);
 }
+// (item ㉓) the music pack: every track the manifest lists is there at its measured size, named by its state; it is
+// counted apart (fetched one bed at a time after the first gesture, never in a cold load: smoke-bgm.mjs)
+const BGM_DIR = join(D, 'frontier', 'bgm');
+let bgmBytes = 0;
+{
+  let m = null; try { m = JSON.parse(await readFile(join(BGM_DIR, 'MANIFEST.json'), 'utf8')); } catch { m = null; }
+  check(m?.schema === 1 && Array.isArray(m.tracks) && m.tracks.length > 0, `frontier/bgm/MANIFEST.json is there (${m?.tracks?.length ?? 0} tracks)`);
+  for (const t of m?.tracks ?? []) {
+    let size = -1; try { size = (await stat(join(BGM_DIR, t.file))).size; } catch { size = -1; }
+    check(t.file === `${t.state}.mp3` && size === t.enc_bytes && Number.isFinite(Number(t.I_lufs_enc)), `bgm ${t.state}: ${t.file} ${size} bytes (manifest ${t.enc_bytes}), I ${t.I_lufs_enc} LUFS`);
+    bgmBytes += Math.max(0, size);
+  }
+  check(bgmBytes / 1048576 <= Number(opt['max-bgm-mib']), `music pack ${(bgmBytes / 1048576).toFixed(1)} MiB (≤ ${opt['max-bgm-mib']} MiB)`);
+  check(!(await readFile(join(D, 'frontier', 'index.html'), 'utf8')).includes('.mp3'), 'frontier/index.html names no music file (nothing to preload)');
+}
 let bytes = 0, files = 0;
-async function walk(d) { for (const e of await readdir(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) await walk(p); else { files++; bytes += (await stat(p)).size; } } }
+async function walk(d) { for (const e of await readdir(d, { withFileTypes: true })) { const p = join(d, e.name); if (p === BGM_DIR) continue; if (e.isDirectory()) await walk(p); else { files++; bytes += (await stat(p)).size; } } }
 await walk(D);
-check(bytes / 1048576 <= Number(opt['max-mib']), `bundle ${files} files, ${(bytes / 1048576).toFixed(1)} MiB (≤ ${opt['max-mib']} MiB)`);
+check(bytes / 1048576 <= Number(opt['max-mib']), `bundle ${files} files, ${(bytes / 1048576).toFixed(1)} MiB without the music pack (≤ ${opt['max-mib']} MiB)`);
 console.log(fails.length ? `\n${fails.length} check(s) failed` : '\nall checks passed');
 process.exit(fails.length ? 1 : 0);

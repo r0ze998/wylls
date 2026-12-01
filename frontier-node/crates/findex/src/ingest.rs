@@ -577,6 +577,13 @@ pub struct RpcPoll {
     /// The balances the last pulls read ([`RpcPoll::keep_balances`]), one
     /// per handed-back record (`None`: served without them).
     balances: Vec<(Signature, TxBalances)>,
+    /// keeper-herald-share: another process's archive on this host to take
+    /// listed transactions from before asking the node
+    /// ([`crate::shared`]: checked per record and by sampling; listing,
+    /// continuity, origin and witness checks are unchanged). `None` (the
+    /// default): every transaction is fetched from the node. Not used with
+    /// [`RpcPoll::keep_balances`] (an archive holds no balances).
+    pub shared: Option<crate::shared::SharedTxs>,
 }
 
 /// A transaction's `(preBalances, postBalances)`; `None`: served without
@@ -624,7 +631,15 @@ impl RpcPoll {
             backlog: None,
             keep_balances: false,
             balances: vec![],
+            shared: None,
         }
+    }
+
+    /// Takes listed transactions from the archive in `dir` first
+    /// ([`RpcPoll::shared`]), sampling every `check_every`-th against the node.
+    pub fn with_shared(mut self, dir: impl Into<std::path::PathBuf>, check_every: u64) -> RpcPoll {
+        self.shared = Some(crate::shared::SharedTxs::new(dir, check_every));
+        self
     }
 
     /// Caps one pull at `n` transactions ([`RpcPoll::max_batch`]; 0 = 1).
@@ -952,16 +967,48 @@ impl RpcPoll {
         // Nothing fetched yet: everything listed (and held back) is behind.
         self.backlog = Some(self.held_back + listed);
         let cap = self.max_batch.max(1);
+        let sharing = !self.keep_balances && listed > 0;
+        if sharing {
+            if let Some(sh) = self.shared.as_mut() {
+                sh.refresh();
+            }
+        }
         for s in newest_first.into_iter().rev() {
             if out.len() >= cap {
                 // herald-pull-chunk: the rest is fetched by the next pulls.
                 break;
             }
+            // keeper-herald-share: the other archive's record, checked
+            // against this listing; a sampled one is fetched too.
+            let shared = match self.shared.as_mut() {
+                Some(sh) if sharing => sh.take(&s, &self.program),
+                _ => crate::shared::Shared::Fetch,
+            };
+            let ready = match shared {
+                crate::shared::Shared::Use(r) => Some(r),
+                crate::shared::Shared::Sample(r) => {
+                    // Exactly the node fetch an unshared poll makes here.
+                    match self.rpc.get_finalized_transaction(&s.signature).await {
+                        Ok(Some(node)) => {
+                            if let Some(sh) = self.shared.as_mut() {
+                                sh.compare(&r, &node);
+                            }
+                            Some(node)
+                        }
+                        Ok(None) => break,
+                        Err(e) if out.is_empty() => return Err(e),
+                        Err(_) => break,
+                    }
+                }
+                crate::shared::Shared::Fetch => None,
+            };
             // The cursor advances with each transaction handed back, so a
             // failure after some of them returns those (they are archived,
             // the failing one is retried next pull); returning the error
             // instead would drop them while the cursor had moved past.
-            let got = if self.keep_balances {
+            let got = if let Some(r) = ready {
+                Ok(Some((r, None)))
+            } else if self.keep_balances {
                 self.rpc
                     .get_finalized_transaction_with_balances(&s.signature)
                     .await

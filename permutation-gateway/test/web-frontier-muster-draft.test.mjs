@@ -20,9 +20,11 @@ const checked = f => [...f.matchAll(/<input type="radio" name="unit" value="(\d+
 const submitDisabled = f => /<button type="submit" class="btn primary" disabled>/.test(f);
 const typed = (FS, unit, troops) => assert.equal(keepMusterDraft(FS, FS.holdings[0], { unit, troops }), true);
 
-test('no draft: the first kind in reserve and 100, as before', () => {
+// (fix-loop36, loop-play36 nit-2: the default was 100 — a host of 100 right after training 500; now all of the kind, as the hand bar's card)
+const DEFAULT = 300;   // the first kind's whole reserve (reserveOf: 300 Spearmen)
+test('no draft: the first kind in reserve and all of it (fix-loop36 nit-2; it was 100)', () => {
   const f = musterHtml(fs());
-  assert.equal(count(f), 100); assert.deepEqual(checked(f), [0]); assert.equal(submitDisabled(f), false);
+  assert.equal(count(f), DEFAULT); assert.deepEqual(checked(f), [0]); assert.equal(submitDisabled(f), false);
 });
 
 test('a typed 200 stays 200 through every re-render (the 200 → 100 defect)', () => {
@@ -46,7 +48,7 @@ test('the chosen kind stays chosen; changing only the count keeps it', () => {
 test('another village, another generation, another wallet or another world starts from the defaults', () => {
   const FS = fs();
   typed(FS, 2, '200');
-  const fresh = f => { assert.equal(count(f), 100); assert.deepEqual(checked(f), [0]); };
+  const fresh = f => { assert.equal(count(f), DEFAULT); assert.deepEqual(checked(f), [0]); };
   fresh(musterHtml({ ...FS, holdings: [h({ site: 3 })] }));
   fresh(musterHtml({ ...FS, holdings: [h({ gen: 1 })] }));
   fresh(musterHtml({ ...FS, wallet: { address: 'Wal222' } }));
@@ -62,13 +64,13 @@ test('local play: a replaced world with the same wallet and genesis (another ver
   typed(FS, 2, '200');
   assert.equal(count(musterHtml(FS)), 200, 'the same instance keeps it');
   const swapped = { ...FS, localPlay: { address: 'Wal111', march: { instance: inst('b'), trialEntry: true } } };
-  assert.equal(count(musterHtml(swapped)), 100); assert.deepEqual(checked(musterHtml(swapped)), [0]);
+  assert.equal(count(musterHtml(swapped)), DEFAULT); assert.deepEqual(checked(musterHtml(swapped)), [0]);
   // (local play without a verified instance keeps nothing: fail-closed)
   for (const localPlay of [{ address: 'Wal111' }, { address: 'Wal111', march: { instance: 'xyz' } }, { address: 'Wal111', march: { instance: inst('A') } }]) {
     const x = { ...FS, localPlay, musterDraft: undefined };
     assert.equal(musterScope(x, x.holdings[0]), null, JSON.stringify(localPlay));
     assert.equal(keepMusterDraft(x, x.holdings[0], { unit: 0, troops: 200 }), false);
-    assert.equal(count(musterHtml({ ...x, musterDraft: FS.musterDraft })), 100, 'a draft from a verified world is not shown here');
+    assert.equal(count(musterHtml({ ...x, musterDraft: FS.musterDraft })), DEFAULT, 'a draft from a verified world is not shown here');
   }
 });
 

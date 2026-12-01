@@ -15,7 +15,8 @@ import { storesAt } from '../../../../permutation-server/web/frontier/fland.mjs'
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { parseWideInventory } from '../../../../permutation-server/web/frontier/fwide.mjs';
 import { bellAt } from '../../../../permutation-server/web/frontier/clock.mjs';
-import { createGoalsEyes, goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { createGoalsEyes, goalsUrlFor, goalsDigest } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { winPathsDigest } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const readOnly = () => ({ status: 403, json: { code: 'ReadOnly', error: 'this MCP server observes a local-play world read-only: it sends nothing' } });
@@ -46,6 +47,16 @@ export class LocalPlayGame extends Game {
    * the launcher's judge (GET, loopback) and the herald's public control/overview reads, as the page.
    */
   async worldGoals(principal) {
+    return goalsDigest(await this.goalsCtx(principal));
+  }
+
+  /** (item ㉒) The world's goals AND every win path (local-play-win-paths.mjs), from one read. → {worldGoals, winPaths}. */
+  async goalsAndPaths(principal) {
+    const ctx = await this.goalsCtx(principal);
+    return { worldGoals: goalsDigest(ctx), winPaths: winPathsDigest(ctx) };
+  }
+
+  async goalsCtx(principal) {
     if (!this.worldGoalsOn) throw new GameError('WorldGoalsOff', 'this server was started without WYLLS_MCP_WORLD_GOALS=1 (and the page origin): the world\'s goals are not read');
     if (principal.agentId !== principal.owner) throw new GameError('NotOwner', 'a local-play link is the resident\'s own (agentId = owner)');
     await this.context();
@@ -54,9 +65,10 @@ export class LocalPlayGame extends Game {
     if (!me.ok) throw new GameError('HeraldUnavailable', `the owner's record: ${me.code ?? me.error}`, { retryable: true });
     const ring = h => Math.max(Math.abs(Number(h.p)), Math.abs(Number(h.q)), Math.abs(Number(h.p) + Number(h.q)));
     const villages = (me.holdings ?? []).filter(h => ring(h) <= 128).map(h => ({ p: Number(h.p), q: Number(h.q), tile: Number(h.tile), tier: Number(h.tier ?? 0) }));
-    if (!this.goalsEyes) this.goalsEyes = createGoalsEyes({ herald: this.heraldBase, goalsUrl: this.goalsUrl ?? goalsUrlFor(this.pageOrigin, this.heraldBase), fetch: (...a) => this.fetch(...a) });
+    // (item ㉒ nationView: the asking nation's research view, only from a judge that already answers research — #375)
+    if (!this.goalsEyes) this.goalsEyes = createGoalsEyes({ herald: this.heraldBase, goalsUrl: this.goalsUrl ?? goalsUrlFor(this.pageOrigin, this.heraldBase), fetch: (...a) => this.fetch(...a), nationView: true });
     const faction = me.citizen ? Number(me.citizen.faction) : null;
-    return this.goalsEyes.look({ wallet: principal.owner, faction, villages: me.citizen ? villages : [], bell: bellAt(Number(season.genesisTs), now) });
+    return this.goalsEyes.lookCtx({ wallet: principal.owner, faction, villages: me.citizen ? villages : [], bell: bellAt(Number(season.genesisTs), now) });
   }
 
   /** The relay's read-only account read → `[Uint8Array | null]` (an account of another program is answered as absent). */

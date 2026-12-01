@@ -1445,6 +1445,7 @@ dependencies = [
  "flate2",
  "frontier-abi",
  "hex",
+ "libc",
  "localnet",
  "rusqlite",
  "serde_json",

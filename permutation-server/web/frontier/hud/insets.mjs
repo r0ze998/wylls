@@ -107,6 +107,9 @@ export const NO_GO = Object.freeze([
   ['wide-legend', '#wide-legend'],
   // (the prototype rule "banners": its fixed chip and its score, present only in a sample world that serves it)
   ['proto-chip', '#proto-chip'], ['proto-chip-map', '.proto-chip-map'], ['proto-score', '#proto-score'], ['drawer', '#panel'],
+  // (demo-phone-layout2, loop-play36 nit-8: the left column's "While you wait" panel had no piece — a map caption,
+  //  「軍勢を編成」 / "Host formed", stood over its open card)
+  ['wait', '#rail .waitp'],
 ]);
 export function noGoRects(doc = globalThis.document) {
   if (!doc?.querySelector) return [];

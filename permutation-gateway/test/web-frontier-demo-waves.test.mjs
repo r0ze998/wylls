@@ -97,8 +97,8 @@ test('the world: the leader\'s waves never pile up at home; the card\'s "next wa
 
 test('the card says when the late waves begin, in EN and JA, and never "season"', async () => {
   const { TEXT, cardModel } = await import('../demo/src/goalhud.mjs');
-  assert.equal(TEXT.en.late(5), 'The AI waves now come every 5 turns and grow faster each time.');
-  assert.equal(TEXT.ja.late(5), 'AI の波は 5 ターンごとになり、毎回より大きくなります。');
+  assert.equal(TEXT.en.late(5), 'The rival waves now come every 5 turns and grow faster each time.');
+  assert.equal(TEXT.ja.late(5), 'ほかの国の波は 5 ターンごとになり、毎回より大きくなります。');
   for (const l of ['en', 'ja']) assert.doesNotMatch(TEXT[l].late(5), /season|シーズン/i);
   const g = { posted: 10, player: 2, leader: 4, need: 3, turn: 150, turnSecs: 12, rules: { ...G.DEMO_GOAL }, castles: [], progress: [{ nation: 2, captured: 0, capturedLong: 0, reachAt: null, castles: [] }], nextWave: 153, waveTroops: 500, result: null };
   assert.equal(cardModel({ ...g, late: true }).late, 5);

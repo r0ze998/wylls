@@ -412,3 +412,14 @@ fn merge(mut a: Report, b: Report) -> Report {
     );
     a
 }
+
+/// ⑥ chain link slice 4, TEST-ONLY (its own feature, off by default): the
+/// native rules C1–C3 of the planned creation records 120/121 from the
+/// record log alone. Not a check of [`verify`]; no season verdict.
+#[cfg(feature = "creation-rules")]
+pub mod creation_rules;
+/// ⑪(b) slice 3, TEST-ONLY (its own feature, off by default): the native
+/// check VE of declarative-extension histories (`effects::replay` + the
+/// registry and grant rules). Not a check of [`verify`]; no season verdict.
+#[cfg(feature = "ext-effects")]
+pub mod ext_effects;

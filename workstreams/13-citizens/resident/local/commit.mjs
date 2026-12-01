@@ -43,7 +43,7 @@ export function expire(st, bell) {
  * Take a provider answer's `commit` and `drop`. `orders`: the order names the resident has. → `{made, dropped, refused}`
  * (refused: each with why — never stored, never guessed into shape).
  */
-export function take(st, answer, { bell, orders, limits = COMMIT_LIMITS } = {}) {
+export function take(st, answer, { bell, orders, limits = COMMIT_LIMITS, afford = null } = {}) {
   const r = commitsOf(st), made = [], dropped = [], refused = [];
   for (const d of Array.isArray(answer?.drop) ? answer.drop : []) {
     const i = r.open.findIndex(c => c.id === d?.id);
@@ -55,7 +55,10 @@ export function take(st, answer, { bell, orders, limits = COMMIT_LIMITS } = {}) 
   for (const c of Array.isArray(answer?.commit) ? answer.commit : []) {
     const why = !c || typeof c !== 'object' ? 'not an object' : !orders.includes(c.order) ? `order ${String(c.order).slice(0, 40)} is not one of mine`
       : !int(c.dueTurn) || c.dueTurn <= bell || c.dueTurn > bell + limits.dueTurns ? `dueTurn must be after turn ${bell} and at most ${bell + limits.dueTurns}`
-        : !targetOk(c.target) ? 'target: at most 4 plain fields' : r.open.length >= limits.maxOpen ? `already ${limits.maxOpen} open` : null;
+        : !targetOk(c.target) ? 'target: at most 4 plain fields' : r.open.length >= limits.maxOpen ? `already ${limits.maxOpen} open`
+          // (item ㉒: a promise the village cannot pay for by its due turn is refused, with what it misses — #341's 9 of 9
+          //  misses were one build that production could not cover in 10 turns)
+          : typeof afford === 'function' ? afford(c, bell) : null;
     if (why) { refused.push({ commit: c?.order ?? null, why }); continue; }
     const x = { id: `c${++r.seq}`, order: c.order, ...(c.target ? { target: { ...c.target } } : {}), madeTurn: bell, dueTurn: c.dueTurn };
     r.open.push(x); made.push(x);
@@ -85,6 +88,21 @@ export function commitStats(st, { n = COMMIT_LIMITS.dueTurns } = {}) {
 }
 
 /**
+ * (item ㉒) The `afford` check of take() over this turn's candidates (brain.mjs localCandidates: `short`, `coverTurns`):
+ * a commitment to an order whose candidate lacks resources that production does not cover by the due turn is refused
+ * — "short Ore 340: production covers it in 25 turn(s), after due turn 20". Orders without a priced candidate pass.
+ */
+export function affordCheck(candidates) {
+  return (c, bell) => {
+    const cand = (candidates ?? []).find(x => x.order?.name === c.order && (!c.target || Object.entries(c.target).every(([k, v]) => x.order.fields?.[k] === v)));
+    if (!cand?.short || !Object.keys(cand.short).length) return null;
+    const by = c.dueTurn - bell;
+    if (cand.coverTurns !== null && cand.coverTurns !== undefined && cand.coverTurns <= by) return null;
+    return `short ${Object.entries(cand.short).map(([r, n]) => `${r} ${n}`).join(', ')}: production covers it in ${cand.coverTurns ?? 'no'} turn(s), after due turn ${c.dueTurn}`;
+  };
+}
+
+/**
  * (TEST stand-in for a model, no network, no charge) `rule-commit`: chooses what the local rule chooses and, when its
  * choice is not the next build of its plan, commits to that build within the due limit — a provider shape to run the
  * log live without a model. Never used unless the client is started with `--provider rule-commit --commit-log`.
@@ -95,7 +113,9 @@ export function ruleCommitProvider({ localRule }) {
       const d = localRule({ candidates });
       const open = obs?.commitments ?? [];
       const next = candidates.find(c => c.kind === 'build' && /the next of my plan/.test(c.why ?? ''));
-      const commit = next && d.choice !== next.id && !open.some(c => c.order === 'Build' && c.target?.item === next.order.fields.item) && Number.isInteger(obs?.bell)
+      // (item ㉒: never a promise the village cannot pay for in the due limit — the build's missing resources, said)
+      const payable = next && (!next.short || !Object.keys(next.short).length || (Number.isInteger(next.coverTurns) && next.coverTurns <= COMMIT_LIMITS.dueTurns));
+      const commit = payable && d.choice !== next.id && !open.some(c => c.order === 'Build' && c.target?.item === next.order.fields.item) && Number.isInteger(obs?.bell)
         ? [{ order: 'Build', target: { item: next.order.fields.item }, dueTurn: obs.bell + COMMIT_LIMITS.dueTurns }] : [];
       return { choice: d.choice, why: d.why, commit };
     } };

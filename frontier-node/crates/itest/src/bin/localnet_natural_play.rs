@@ -28,8 +28,14 @@ fn main() {
         if wide_scale.is_some() && !wide {
             return Err("--wide-scale is accepted only together with --wide-land".into());
         }
+        // (TEST-ONLY world4-pacing-impl: the next world's pacing bytes, only with the wide land)
+        let (rest, pacing) = itest::wide_land::take_pacing_args(rest)?;
+        if pacing && !wide {
+            return Err("--pacing is accepted only together with --wide-land".into());
+        }
         let mut world_opts = world_opts;
         world_opts.wide = wide;
+        world_opts.pacing = pacing;
         let (rest, demo) = itest::capture_demo::take_demo_args(rest)?;
         if wide && demo.is_some() {
             return Err("--wide-land is not accepted with --capture-demo".into());
@@ -152,6 +158,15 @@ fn main() {
                 tokio::spawn(async move {
                     if let Err(e) = itest::wide_territory::run(st, a, rx, |v| println!("{v}")).await {
                         println!("{}", serde_json::json!({"schema": itest::wide_territory::TERRITORY_SCHEMA, "wide_territory_step": "stopped", "test_only": true, "why": e}));
+                    }
+                });
+            }
+            // (TEST-ONLY research, world goal ②: the class-D crank of settles and applies — the devnet keeper's role to be)
+            if wide {
+                let (st, a, rx) = (world.state.clone(), world.a.clone(), stop_rx.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = itest::wide_research::run(st, a, rx, |v| println!("{v}")).await {
+                        println!("{}", serde_json::json!({"schema": itest::wide_research::RESEARCH_SCHEMA, "wide_research_step": "stopped", "test_only": true, "why": e}));
                     }
                 });
             }

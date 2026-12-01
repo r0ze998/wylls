@@ -9,6 +9,7 @@
 import { conquestEnabled, kernelFile, territoryStandings, keepFromProvince, applyControl, outpostOffer, mergeKeepEvents } from './fconquest.mjs';
 import { mergeDonorReturns } from './fconquest.mjs';
 import { holdingByRef } from './fland.mjs';
+import { withRoads, holdingTechs } from './flocalplay-research.mjs';
 import { createPollLoop } from './poll-loop.mjs';
 import * as fwide from './fwide.mjs';
 import * as expedition from './fexpedition.mjs';
@@ -24,6 +25,7 @@ import { AGENTS_REFRESH_MS, delegatedTo, delegationOf, loadAgents, refusalNote, 
 import * as book from './marchbook.mjs';
 import { submit, track, accountsFor, campMaskOf, campWinner } from './fplay.mjs';
 import { sendMarch, sendMarchRetrying, planRoute, earliestBell, arrivalWindow, tipOptions, incomingWarnings, departMargin, RETREAT_CHOICES, checkMarch } from './fmarch.mjs';
+import { minLeadOf, pacingOf } from './fpacing.mjs';
 import { landState, hostsIn, TICKET_SEEN_BELLS, FIRST_TICKET_RING, BUILD_ITEMS, buildItemOf, UNIT_ORDER, trainingCost } from './fland.mjs';
 import { BUILDINGS, TIERS, unitCount, failureText, departRefusedReason } from './fi18n.mjs';
 import { villageInUse } from './hud/rulebook.mjs';
@@ -38,6 +40,8 @@ import { handModel as handModelOf, musterDraft } from './hud/hand.mjs';
 import { sealMarch, unpack, ctHash as ctHashOf, sealRoot as sealRootOf } from './seal.mjs';
 import { bellAt, bellStart, BELL_SECS, pipeline, archivePartOf, pollCap, roundTime, tlockRound } from './clock.mjs';
 import { regionOf, ringOf, ringProvinces, homeNation, hexDistance } from './fgeo.mjs';
+import { researchRefusalText, techName } from './hud/research.mjs';
+import { TECHS } from './flocalplay-research.mjs';
 import { territoryOfRoute, nearerOwnVillage, tileStillMine } from './flocalplay-territory.mjs';
 import { landClaimOn } from './territory.mjs';
 import { sampleClaimRows, nextClaimOre, tileUpkeepV1 } from './sampleland.mjs';
@@ -95,7 +99,9 @@ import { raidOffers, domesticRaidOffers, s1VillageModel, s1PlanOffers, s1TileMod
 import { placeData, raidProvinces, cargoBytes, RAID_CHOICE } from './fplay.mjs';
 import { cachedReach, reachKey, reachableKeeps, provinceInReach } from './fkeepreach.mjs';
 import { campInBounds } from './hud/firstbattle.mjs';
-import { nearestFirst } from './hud/firstbattle.mjs';
+import { nearestFirst, beatenCampsFirst, demoCampOf } from './hud/firstbattle.mjs';
+import { roughAt } from './hud/keephand.mjs';
+import { castleDestinations, castlesFirst, reinforceLast } from './onboarding.mjs';
 // the local test world's fog of war (map/fog.mjs): the keep lists and the incoming warnings show only what was seen
 import { fogNow, viewTile, guideKeeps } from './map/fog.mjs';
 // (fix-lp29-fog-fort, Q-LP29-1 (b): the TEST-ONLY capture demo's prepared fort, once its launcher named it: the lists ask again)
@@ -468,6 +474,15 @@ const territoryRefusalText = pc => (pc === 29 ? L`このターンはもう1マ�
 //  turn" and under "upkeep is unpaid" — in that turn the same press can only be refused again. No retry button for the
 //  turn limit and for unpaid upkeep; the card's own "Claim a tile" stays, for the next turn or once the food is back.)
 const territoryNoRetry = pc => pc === 29 || pc === 43;
+const researchRefused = (ans, { apply = false } = {}) => {
+  const pc = ans && ans.ok === false ? Number(ans.programCode) : NaN;
+  // (verify-pr232: AlreadyDone (52) to an apply means the village already has its nation's techs — the runner or keeper
+  //  delivers them every turn —, not "your nation already knows this tech")
+  const text = apply && pc === 52 ? () => L`国が覚えた技術の効果は、もうこの村に届いています（毎ターンの見回りが先に届けました）。` : researchRefusalText(pc) ? () => researchRefusalText(pc) : null;
+  // (a refused pledge is not sent again by 「もう一度」: it needs its two presses again, with the amount shown first)
+  if (text) failed({ ...ans, text, ...(apply ? {} : { retry: false }) });
+  else if (!apply && ans && ans.ok === false) failed({ ...ans, retry: false });
+};
 const territoryRefused = ans => {
   const pc = ans && ans.ok === false ? Number(ans.programCode) : NaN;
   if (territoryRefusalText(pc)) failed({ ...ans, ...(territoryNoRetry(pc) ? { retry: false } : {}), text: () => territoryRefusalText(pc) });
@@ -995,7 +1010,7 @@ function resetViewer({ wallet: walletChanged = true } = {}) {
   //  LP10-1); now that tab presses keep it, a viewer change drops it here. The stored preferences stay)
   if (FS.ui) {
     if (FS.ui.wideHost) wideHostStopWait(FS.ui.wideHost);
-    const { wideHost: _h, wideHostSay: _s, wideHostReady: _r, wideHostWhy: _w, wideHostAct: _a, custodyPair: _c, wideTried: _t, ownTiles: _o, ...kept } = FS.ui;
+    const { wideHost: _h, wideHostSay: _s, wideHostReady: _r, wideHostWhy: _w, wideHostAct: _a, custodyPair: _c, wideTried: _t, ownTiles: _o, researchArm: _ra, ...kept } = FS.ui;
     FS.ui = kept;
   }
   FS.notice = null;
@@ -3033,7 +3048,13 @@ export async function confirmHome() {
     //  r_max (16) even on a grown map; the world's runner settles it on the bell's beacon at the turn's end)
     // (and a wide devnet season, devnet gap P1: an opened rim province of the player's nation, settled by keeper A's
     //  `tickets` role on the bell's beacon)
-    if (wideHomes() && ringOf(site.p, site.q) > Number(FS.season?.conquestParams?.heartlandMaxRing ?? 3)) {
+    // (world4-pacing-impl, owner Q-PM2-2 (a): a world whose Season has `pacing` 1 places the first village at once with
+    //  PlaceHome on a SETTLED rim province — the program bounds it by the map's effective r_max there and ⑭ R3 needs the
+    //  province settled; any other rim province, and every world before the byte (world 3), keeps the request lottery)
+    const atOnce = pacingOf(FS.season).firstHomeAtOnce
+      && Number((await loadEnvelope(site.p, site.q).catch(() => null))?.province?.nSitesUsed ?? 0) > 0;
+    if (!mine()) return;
+    if (!atOnce && wideHomes() && ringOf(site.p, site.q) > Number(FS.season?.conquestParams?.heartlandMaxRing ?? 3)) {
       const one = [{ p: site.p, q: site.q, site: site.site }];
       const filed = await act('FileTicket', { v: { sites: one }, fields: { sites: one }, label: () => L`辺境の村を申し込んでいます…`, say: () => L`辺境の村を申し込みました。ターンの終わりに決まります。`,
         // (fix-devnet-join-wait: the request is noted as the Join and PlaceHome are — a press after a reload or after a
@@ -3279,7 +3300,10 @@ async function setDestination(dest) {
     if (!r.ok) { c.routeError = r.code; invalidate('panel'); return; }
     // (the route, the earliest turn and the arrival turn are worked out first and set together: a throw between them
     //  no longer leaves a route beside an arrival turn that was not made from it)
-    const earliest = earliestBell(k, { genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: r.route.secs });
+    // (world goal ② roads, Q-RI-1 (a): a host leaving a village that has roads marches 5 % faster — the route's secs
+    //  carry it, so every later earliest turn of this draft, and its send's, is the same one)
+    r.route = withRoads(r.route, holdingTechs(c.holding ? holdingByRef(FS.holdings, c.holding) : activeHolding(FS), FS.citizen?.faction ?? c.host?.faction));
+    const earliest = earliestBell(k, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: r.route.secs });
     const arrive = arrivalWindow(FS.season, nowBell(), earliest).min;
     c.route = r.route; c.earliest = earliest; c.arriveBell = arrive;
     checkRouteOpen(c, dest, r.route);
@@ -3306,7 +3330,7 @@ export function composeTick() {
   const c = FS.compose;
   if (!c || c.sending || !c.route || !c.dest || !FS.season || !FS.clock) return false;
   // (the earliest turn only ever moves on)
-  const fresh = FS.kernel ? earliestBell(FS.kernel, { genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null;
+  const fresh = FS.kernel ? earliestBell(FS.kernel, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null;
   const earliest = fresh !== null && fresh > (c.earliest ?? 0) ? fresh : c.earliest;
   const w = arrivalWindow(FS.season, nowBell(), earliest);
   const arrive = Number.isInteger(c.arriveBell) ? Math.min(w.max, Math.max(w.min, c.arriveBell)) : c.arriveBell;
@@ -3658,18 +3682,18 @@ async function sendTheMarch() {
       seal: req => sealMarch(req), clock: FS.clock, publicKey: FS.beacon?.publicKey, accounts: null, session: null,
       ...devnetDeps,
       onStep: s => { c.step = s; invalidate('panel'); },
-      earliestAtSend: () => (FS.kernel && c.route ? earliestBell(FS.kernel, { genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null),
+      earliestAtSend: () => (FS.kernel && c.route ? earliestBell(FS.kernel, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null),
     }) : localPlay ? await sendMarch(m, {
       seal: req => sealMarch(req), clock: FS.clock, publicKey: FS.beacon?.publicKey, accounts: null, session: null,
       ...localMarchSenderNow().depsFor({ holding: { p: h.p, q: h.q, site: h.site }, province: { p: c.origin.p, q: c.origin.q } }),
       onStep: s => { c.step = s; invalidate('panel'); },
-      earliestAtSend: () => (FS.kernel && c.route ? earliestBell(FS.kernel, { genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null),
+      earliestAtSend: () => (FS.kernel && c.route ? earliestBell(FS.kernel, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null),
     }) : await sendMarchRetrying(m, {
       seal: req => sealMarch(req), clock: FS.clock, publicKey: FS.beacon?.publicKey,
       storage: book.browserStorage, bookKey: bookKey(), session: FS.session,
       accounts: accountsFor('Depart', ctx({ holding: { p: h.p, q: h.q, site: h.site }, province: c.origin })),
       submit, track, onStep: s => { c.step = s; invalidate('panel'); },
-      earliestAtSend: () => (FS.kernel && c.route ? earliestBell(FS.kernel, { genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null),
+      earliestAtSend: () => (FS.kernel && c.route ? earliestBell(FS.kernel, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: now() + margin(), secs: c.route.secs }) : null),
       refresh: async () => { await loadEnvelope(c.origin.p, c.origin.q).catch(() => null); FS.nowBell = nowBell(); return { nowBell: nowBell(), now: now(), resolvedNext: origin()?.resolvedNext ?? null, province: origin() }; },
       nudge: () => io.nudge(c.origin.p, c.origin.q, origin()?.resolvedNext ?? nowBell()),
       onRetry: x => {
@@ -4949,6 +4973,35 @@ export const ACTIONS = {
   // one a turn — whatever the next village's cost. The same reach witness as the row's village; the nearest own
   // village names the upkeep distance (TQ-2). A tile another player owns moves the next press on; "already yours"
   // is remembered.
+  // (world goal ②, research — hud/research.mjs villageResearchCard: the first press says what is given and that it does
+  //  not come back; the second signs and sends. The apply copies the nation's techs into the village (anyone may send it))
+  'research-arm': d => {
+    const h = activeHolding(FS);
+    if (!h) return;
+    FS.ui = { ...(FS.ui ?? {}), researchArm: { at: `${h.p},${h.q},${h.site}`, tech: num(d.tech), amount: num(d.amount) } };
+    invalidate('panel');
+  },
+  'research-cancel': () => { FS.ui = { ...(FS.ui ?? {}), researchArm: null }; invalidate('panel'); },
+  'research-pledge': async d => {
+    const h = activeHolding(FS), me = FS.citizen?.faction;
+    const arm = FS.ui?.researchArm ?? null;
+    FS.ui = { ...(FS.ui ?? {}), researchArm: null };
+    if (!h || !Number.isInteger(me) || !arm || arm.at !== `${h.p},${h.q},${h.site}` || arm.tech !== num(d.tech) || arm.amount !== num(d.amount)) { invalidate('panel'); return; }
+    const name = techName(TECHS[arm.tech]?.key);
+    const t = await act('ResearchPledge', { v: { holding: { p: h.p, q: h.q, site: h.site }, nation: me }, fields: { tech: arm.tech, amount: arm.amount },
+      say: () => L`科学 ${fmtNum(arm.amount)} を「${name}」に差し出しました（残りの費用を超える分は村に残ります）。` });
+    researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null));
+    invalidate('panel');
+    return t;
+  },
+  'research-apply': async () => {
+    const h = activeHolding(FS), me = FS.citizen?.faction;
+    if (!h || !Number.isInteger(me)) return;
+    const t = await act('ResearchApply', { v: { holding: { p: h.p, q: h.q, site: h.site }, nation: me }, fields: {}, say: () => L`国が覚えた技術の効果が、この村に届きました。` });
+    researchRefused(t ?? (FS.notice?.ok === false ? FS.notice : null), { apply: true });
+    invalidate('panel');
+    return t;
+  },
   'territory-tile': async d => {
     if (!localPlay && landClaimOn(FS)) return sampleTileClaim(d);
     const h = activeHolding(FS);
@@ -5190,7 +5243,15 @@ export const ACTIONS = {
       tip: String(tips[0].lamports), quick: quickDestinations({ p: r.p, q: r.q, tile: r.tile }), dest: null, route: null, arriveBell: arrivalWindow(FS.season, nowBell()).min };
     // (fix-loop33, loop-play33 BREAK-6: nearest first by the road, the unreachable last; it was the provinces' own order)
     { const c = FS.compose, seeds = (FS.record?.rings ?? []).map(x => ({ ring: x.d, seed: x.seed })), blocked = palisadeHexes(FS), from = { p: r.p, q: r.q, tile: r.tile };
-      c.quick = nearestFirst(from, c.quick, FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null); }
+      const routeOf = FS.kernel ? to => planRoute(FS.kernel, { from, to, unit: c.host.unit, seeds, blocked, closed: closedPlaceOf(FS) }) : null;
+      c.quick = nearestFirst(from, c.quick, routeOf);
+      // (fix-loop35, Q-V347-1 (b): in the walletless demo, the camps this host beats first; the stronger ones "too strong"; fix-loop35b: by the tents' troops)
+      if (FS.sample?.demo) c.quick = beatenCampsFirst(c.quick, c.host, { campOf: d => demoCampOf(FS, d), rough: d => roughAt(FS, d.p, d.q, d.tile) });
+      // (demo-design-batch, Q-LP33-2 "castles first": the walletless demo's flag castles are destinations too — above the
+      //  camps from the guide's castle step on, after them before it; loop-play33 BREAK-5 followed the camp list into an
+      //  1,100 camp while the step said "take a flag castle")
+      const castles = castleDestinations(FS).filter(d => campInBounds(from, d));
+      if (castles.length) { const cs = reinforceLast(nearestFirst(from, castles, routeOf)); c.quick = castlesFirst(FS) ? [...cs, ...c.quick] : [...c.quick, ...cs]; } }
     // from the map (the inspector) the march is composed on the map; from the Hosts tab, on the Marches tab
     if (d.stay !== 'map') FS.tab = 'marches';
     invalidate('panel', 'tabs', 'map');

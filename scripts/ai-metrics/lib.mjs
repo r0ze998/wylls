@@ -37,7 +37,7 @@ export const SCHEMA = 'wylls-ai-metrics/1';
  * AI resident logs such a read (plan §2 P1 would add one: `goals` lines and the proposed `get_world_goals` tool).
  */
 export const DOMAINS = Object.freeze({
-  win: Object.freeze({ steps: ['goals'], tools: ['get_world_goals', 'get_sieges', 'get_standings', 'get_season_final'] }),
+  win: Object.freeze({ steps: ['goals', 'paths'], tools: ['get_world_goals', 'get_sieges', 'get_standings', 'get_season_final'] }),
   own: Object.freeze({ steps: ['decide', 'observe', 'village'], tools: ['get_village_status', 'check_resource_shortfall'] }),
   land: Object.freeze({ steps: ['territory', 'wide'], tools: ['get_territory_status'] }),
 });
@@ -181,12 +181,36 @@ export function commitLog(tagged, { n = 10 } = {}) {
     lag: { p50: lags.length ? lags[Math.floor((lags.length - 1) / 2)] : null, max: lags.length ? lags[lags.length - 1] : null } };
 }
 
-/** Both (and the commitment log when there is one), for one log's text. */
-export function analyse(text, { window = 10, n = 10, domains = DOMAINS } = {}) {
+/**
+ * (item ㉒) A model resident's spend: ⑬'s `model` lines (one per call: inputTokens, outputTokens, cacheReadTokens,
+ * cacheWriteTokens; `estimated` on a dry run), and the calls whose answer was not usable (`bad`). Priced here when
+ * `prices` ($ per million tokens: {input, output, cacheRead, cacheWrite}) is given; null without model lines.
+ */
+export function modelUsage(tagged, { prices = null } = {}) {
+  const m = tagged.map(t => t.line).filter(l => l.step === 'model' && Number.isSafeInteger(l.call));
+  if (!m.length) return null;
+  const sum = k => m.reduce((a, l) => a + (Number.isSafeInteger(l[k]) ? l[k] : 0), 0);
+  const u = { calls: m.length, estimated: m.some(l => l.estimated === true), bad: m.filter(l => l.bad === true).length,
+    inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), cacheReadTokens: sum('cacheReadTokens'), cacheWriteTokens: sum('cacheWriteTokens') };
+  if (prices) u.dollars = Math.round(1e4 * ((u.inputTokens * prices.input + u.outputTokens * prices.output + u.cacheReadTokens * (prices.cacheRead ?? prices.input) + u.cacheWriteTokens * (prices.cacheWrite ?? prices.input)) / 1e6)) / 1e4;
+  return u;
+}
+
+/** (item ㉒) Plan steps left out as unaffordable (⑬ plan.mjs makePlan `left`), and plans not made for want of resources. */
+export function leftOut(tagged) {
+  const p = tagged.map(t => t.line).filter(l => l.step === 'plan' && Array.isArray(l.left));
+  if (!p.length) return null;
+  const by = {};
+  for (const l of p) for (const x of l.left) for (const r of Object.keys(x.missing ?? {})) by[r] = (by[r] ?? 0) + 1;
+  return { plans: p.filter(l => l.what === 'made').length, notMade: p.filter(l => l.what === 'not-made').length, steps: p.reduce((a, l) => a + l.left.length, 0), missingBy: by };
+}
+
+/** Both (and the commitment log, the model's spend and the left-out steps when there are), for one log's text. */
+export function analyse(text, { window = 10, n = 10, domains = DOMAINS, prices = null } = {}) {
   const { lines, bad } = parseLines(text);
   const tagged = withTurns(lines);
-  const cl = commitLog(tagged, { n });
-  return { schema: SCHEMA, lines: lines.length, badLines: bad, monitoring: monitoring(tagged, { window, domains }), followThrough: followThrough(tagged, { n }), ...(cl ? { commitLog: cl } : {}) };
+  const cl = commitLog(tagged, { n }), mu = modelUsage(tagged, { prices }), lo = leftOut(tagged);
+  return { schema: SCHEMA, lines: lines.length, badLines: bad, monitoring: monitoring(tagged, { window, domains }), followThrough: followThrough(tagged, { n }), ...(cl ? { commitLog: cl } : {}), ...(mu ? { model: mu } : {}), ...(lo ? { leftOut: lo } : {}) };
 }
 
 /** Totals over several logs' analyses (sums; rates recomputed from the sums). */

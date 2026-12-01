@@ -112,16 +112,27 @@ export function digestLine(d) {
  * every 3 s, and the keeps a page reads (herald control + the ring overviews within reach of the resident's villages),
  * at most once per turn. One fog memory per wallet (the page's device memory: gone with the process).
  * `look({wallet, faction, villages: [{p, q, tile, tier}], bell})` → digest. Reads only; nothing is signed or sent.
+ * `lookCtx(same)` → the digest's own arguments `{answer, faction, hasVillage, seenKeeps, bell}` (item ㉒: every win path,
+ * local-play-win-paths.mjs, is made from them). `nationView` (item ㉒, off by default): when the plain answer carries
+ * `research` (PR #375's judge), the answer is read again as `?nation=<faction>` — the asking nation's research totals,
+ * exactly the page card's read (#375 hud/research.mjs researchQuery). A judge without research is never asked with a
+ * query (main's judge answers `/goals/state` only).
  */
-export function createGoalsEyes({ herald: base, goalsUrl, fetch: f = (...a) => globalThis.fetch(...a), nowMs = () => Date.now() }) {
+export function createGoalsEyes({ herald: base, goalsUrl, fetch: f = (...a) => globalThis.fetch(...a), nowMs = () => Date.now(), nationView = false }) {
   const herald = createHerald({ base, fetch: f });
   const fogs = new Map(), homeRings = new Set();
   let goals = null, goalsAt = -Infinity, keeps = new Map(), control = null, keepsBell = null, keepsRings = '';
   const ring = (p, q) => Math.max(Math.abs(p), Math.abs(q), Math.abs(p + q));
-  async function look({ wallet, faction, villages = [], bell = null }) {
+  let mineAt = -Infinity, mine = null, mineOf = null;
+  async function lookCtx({ wallet, faction, villages = [], bell = null }) {
     if (nowMs() - goalsAt >= 3000) { goalsAt = nowMs(); goals = await readGoals(goalsUrl, { fetch: f }); }
+    let answer = goals;
+    if (nationView && goals?.research && nation(faction)) {
+      if (mineOf !== faction || nowMs() - mineAt >= 3000) { mineAt = nowMs(); mineOf = faction; mine = await readNationGoals(goalsUrl, faction, { fetch: f }); }
+      if (mine) answer = mine;
+    }
     const hasVillage = villages.length > 0;
-    if (!goals || !hasVillage || !nation(faction)) return goalsDigest({ answer: goals, faction, hasVillage, seenKeeps: null, bell });
+    if (!answer || !hasVillage || !nation(faction)) return { answer, faction, hasVillage, seenKeeps: null, bell };
     for (const v of villages) if (int(v.p) && int(v.q)) homeRings.add(ring(v.p, v.q));
     const rk = [...homeRings].sort((a, b) => a - b).join(',');
     if (keepsBell !== bell || keepsRings !== rk) {
@@ -137,9 +148,23 @@ export function createGoalsEyes({ herald: base, goalsUrl, fetch: f = (...a) => g
     const fog = fogs.get(wallet) ?? fogs.set(wallet, createResidentFog()).get(wallet);
     const territory = (control?.provinces ?? []).filter(c => c.control === faction).map(c => ({ p: c.p, q: c.q }));
     const seen = residentSeenKeeps(keeps, { villages: villages.filter(v => int(v.tile)), hosts: [], territory, faction, fog });
-    return goalsDigest({ answer: goals, faction, hasVillage, seenKeeps: seen, bell });
+    return { answer, faction, hasVillage, seenKeeps: seen, bell };
   }
-  return { look };
+  return { look: async a => goalsDigest(await lookCtx(a)), lookCtx };
+}
+
+/**
+ * (item ㉒) The judge's answer for one nation: `<goalsUrl>?nation=<0-5>` (PR #375's query; loopback judge URL only, as
+ * readGoals). → the answer, or null (anything else: refused, unread).
+ */
+export async function readNationGoals(url, faction, { fetch: f = (...a) => globalThis.fetch(...a) } = {}) {
+  if (!nation(faction) || typeof url !== 'string' || !/^http:\/\/(127\.0\.0\.1|localhost):\d{4,5}\/goals-world\/\d{5}\/goals\/state$/.test(url)) return null;
+  try {
+    const r = await f(`${url}?nation=${faction}`, { signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j?.ok === true && j.kind === 'world-goals' ? j : null;
+  } catch { return null; }
 }
 
 /** The launcher's judge URL for the world behind a loopback world proxy `herald`, on the launcher `origin`; or null. */

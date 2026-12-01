@@ -14,8 +14,8 @@
 //                                production will not cover in the goal's patience) is a replan, never a blind send;
 //                                a copy my landed builds say exists but the record does not show yet is a wait, and
 //                                a Build the chain refused for resources waits until the stock has grown (LP9-4).
-import { planBuildsReal, PLAN_ITEMS, LOCAL_LIMITS, recordBehind, refusalHold, buildSpend } from './brain.mjs';
-import { buildOffers, trainCost, HOST_TROOPS, TRANSIT_SLOTS, copyNumber } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
+import { planBuildsReal, PLAN_ITEMS, LOCAL_LIMITS, recordBehind, refusalHold, buildSpend, missingOf } from './brain.mjs';
+import { buildOffers, trainCost, HOST_TROOPS, TRANSIT_SLOTS, copyNumber, duplicateCost } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { BUILD_ITEMS } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { WIDE_ORDERS, WIDE_HOST_ORDERS, WIDE_LIMITS, EXPEDITION, saveHold, claimNotDue, claimSettling, claimNotFinal, claimCost, claimOrder, expeditionNotDue, wideHostDecision, departMeta, expeditionFields } from './wide.mjs';
@@ -33,6 +33,9 @@ export const PLAN_LIMITS = Object.freeze({
   /** spearmen per training step, and the host's size */
   trainN: 100,
   musterTroops: 100,
+  /** (item ㉒) a step is planned only when the stock the plan leaves, plus production, pays for it within this many turns
+   *  after the step before it (CivBench's RAG@K window K = 10; the commitment log's due limit, owner Q-CB-4) */
+  affordWithinBells: 10,
 });
 
 const stockOf = obs => (obs?.stores ?? []).map(s => s.value);
@@ -45,7 +48,25 @@ const vOf = obs => ({ holding: { p: obs.holding.p, q: obs.holding.q, site: obs.h
  *   B B B Harvest Train B B Train B … Muster
  * → `[{name, fields, expect, note}]` (p04-plan/0.1 steps), or null when the village is not readable.
  */
-export function makePlanSteps(obs, goal, { limits = PLAN_LIMITS, mem = null } = {}) {
+export function makePlanSteps(obs, goal, opts = {}) {
+  return makePlan(obs, goal, opts)?.steps ?? null;
+}
+
+/**
+ * (item ㉒, CivBench problem 2 — "plans not executed": every miss of #341's log was a build the village could not pay
+ * for in 10 turns, Ore copy 3) makePlanSteps' plan, with NO step the village cannot afford: the stock is carried
+ * through the steps (each step's cost taken, production added for the turns waited), and a step whose missing
+ * resources production does not cover within `limits.affordWithinBells` turns of the step before it is LEFT OUT —
+ * with what it misses (`left`), so the log, the model and the owner see why (as Voyager's failedCraftFeedback says
+ * "I cannot make X because I need: N more Y"). A build left out takes its later copies with it (their copy numbers
+ * would be wrong). A Muster needs the reserve the plan's own trainings leave. GOAP's rule (Orkin, F.E.A.R.): an
+ * action is planned only when its preconditions hold in the state the plan before it leaves.
+ * Production is counted at today's rates (a building's own production is not counted before it is built: low, never
+ * high). The wide land's front steps (wideSteps) are kept as they are (their own save rule); a WideClaim among them
+ * takes its settler cost from the stock first. A plan of nothing but a Harvest or a Muster is no plan (`steps: []`).
+ * → `{steps, left: [{name, item?, copy?, missing: {Ore: 340}, turns, why}]}`, or null when the village is not readable.
+ */
+export function makePlan(obs, goal, { limits = PLAN_LIMITS, mem = null } = {}) {
   if (!obs?.holding || !obs.settled || !Array.isArray(obs.stores) || obs.stores.length < 6) return null;
   const n = Math.max(4, limits.steps);
   const builds = n - 4;   // + Harvest, Train, Train, Muster
@@ -67,10 +88,47 @@ export function makePlanSteps(obs, goal, { limits = PLAN_LIMITS, mem = null } = 
   if (held(steps[0])) { const i = steps.findIndex(st => !held(st)); if (i > 0) steps.unshift(...steps.splice(i, 1)); }
   // (external-wide-orders: the wide land's steps first, each followed by two of the village's own — wideSteps)
   const front = mem ? wideSteps(obs, mem, { limits }) : [];
+  const { kept, left } = affordable(obs, steps, { limits, front });
+  if (!kept.some(st => st.name === 'Build' || st.name === 'Train') && !front.length) return { steps: [], left };
   // (a touch before its claim stays next to it: builds between them would spend the saved cost — live run2)
-  if (front[0]?.name === 'Harvest') steps.unshift(...front); else front.forEach((w, k) => steps.splice(k * 3, 0, w));
-  return steps;
+  if (front[0]?.name === 'Harvest') kept.unshift(...front); else front.forEach((w, k) => kept.splice(k * 3, 0, w));
+  return { steps: kept, left };
 }
+
+/** (item ㉒) The village's steps a plan can pay for, in order, and the ones left out with what they miss. Pure. */
+export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [] } = {}) {
+  const stock = [...stockOf(obs)], pv = Number(obs.programVersion ?? 1), win = limits.affordWithinBells;
+  // (`affordWithinBells: null`: the plan before item ㉒, nothing left out — an ABLATION for measurements and tests only)
+  if (win === null) return { kept: [...steps], left: [], turns: null };
+  const rate = rateOf(obs);
+  let reserve = Number(obs.settled?.reserve?.[0] ?? 0);
+  if (front.some(st => st.name === 'WideClaim')) (claimCost(obs).need ?? []).forEach((c, r) => { stock[r] -= c; });
+  const kept = [], left = [], gone = new Set();
+  let t = 0;
+  const leave = (st, missing, turns, why) => left.push({ name: st.name, ...(st.name === 'Build' ? { item: st.fields.item, copy: st.expect?.copy ?? null } : {}), missing, turns, why });
+  for (const st of steps) {
+    if (st.name === 'Build' && gone.has(st.fields.item)) { leave(st, {}, null, `an earlier copy of ${BUILD_ITEMS[st.fields.item].resource} was left out`); continue; }
+    if (st.name === 'Muster') {
+      if (reserve < st.fields.troops) { leave(st, { spearmen: st.fields.troops - reserve }, null, `the plan's reserve ${reserve} spearmen: the host needs ${st.fields.troops}`); continue; }
+      reserve -= st.fields.troops; kept.push(st); t += 1; continue;
+    }
+    const cost = st.name === 'Build' ? BUILD_ITEMS[st.fields.item].cost.map((c, r) => planCost(st, r, c)) : st.name === 'Train' ? trainCost(st.fields.unit, st.fields.n, pv) : null;
+    if (!cost) { kept.push(st); t += 1; continue; }
+    const m = missingOf({ stores: rate.map(perHour => ({ perHour })) }, cost, stock);
+    const wait = m.turns === null ? null : Math.max(1, m.turns);
+    if (wait === null || wait > win) {
+      leave(st, m.short, m.turns, `${Object.entries(m.short).map(([r, n]) => `${r} ${n}`).join(', ')} missing: production covers it in ${m.turns === null ? 'no' : m.turns} turn(s), past ${win}`);
+      if (st.name === 'Build') gone.add(st.fields.item);
+      continue;
+    }
+    rate.forEach((ph, r) => { stock[r] += (ph * wait) / 6 - (cost[r] ?? 0); });
+    if (st.name === 'Train') reserve += st.fields.n;
+    t += wait; kept.push(st);
+  }
+  return { kept, left, turns: t };
+}
+// (a Build step's cost: the chain's copy price — BUILD_ITEMS cost at the step's copy number, as planBuildsReal prices it)
+const planCost = (st, r, c) => (Number.isInteger(st.expect?.copy) ? duplicateCost(c, st.expect.copy) : c);
 
 /**
  * (external-wide-orders) The wide land's steps of a new plan, in a local wide-land world with `obs.wideLand` (wide.mjs):

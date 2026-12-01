@@ -296,7 +296,6 @@ permutation-gateway/test/web-frontier-fog-local-leak4.test.mjs
 permutation-gateway/test/web-frontier-fx3.test.mjs
 permutation-gateway/test/web-frontier-garrison-checks.test.mjs
 permutation-gateway/test/web-frontier-hand-press.test.mjs
-permutation-gateway/test/web-frontier-hand.test.mjs
 permutation-gateway/test/web-frontier-held-march-guide.test.mjs
 permutation-gateway/test/web-frontier-herald.test.mjs
 permutation-gateway/test/web-frontier-hero.test.mjs
@@ -316,7 +315,6 @@ permutation-gateway/test/web-frontier-keep-records.test.mjs
 permutation-gateway/test/web-frontier-land-chip-settled.test.mjs
 permutation-gateway/test/web-frontier-land-marks.test.mjs
 permutation-gateway/test/web-frontier-land-preview.test.mjs
-permutation-gateway/test/web-frontier-land.test.mjs
 permutation-gateway/test/web-frontier-lang-contexts.test.mjs
 permutation-gateway/test/web-frontier-leader-art.test.mjs
 permutation-gateway/test/web-frontier-leader-demo.test.mjs
@@ -354,11 +352,11 @@ permutation-gateway/test/web-frontier-marches.test.mjs
 permutation-gateway/test/web-frontier-minimap-cache.test.mjs
 permutation-gateway/test/web-frontier-muster-draft.test.mjs
 permutation-gateway/test/web-frontier-muster-province-full.test.mjs
-permutation-gateway/test/web-frontier-next-host-other-village.test.mjs
 permutation-gateway/test/web-frontier-onboarding.test.mjs
 permutation-gateway/test/web-frontier-opening-world.test.mjs
 permutation-gateway/test/web-frontier-outbound-arrival-pick.test.mjs
 permutation-gateway/test/web-frontier-outbound-clock.test.mjs
+permutation-gateway/test/web-frontier-pacing.test.mjs
 permutation-gateway/test/web-frontier-pending-vs-formed-host.test.mjs
 permutation-gateway/test/web-frontier-placement.test.mjs
 permutation-gateway/test/web-frontier-players.test.mjs
@@ -378,6 +376,7 @@ permutation-gateway/test/web-frontier-ready-again-card.test.mjs
 permutation-gateway/test/web-frontier-ready-again.test.mjs
 permutation-gateway/test/web-frontier-recorded.test.mjs
 permutation-gateway/test/web-frontier-rent-live.test.mjs
+permutation-gateway/test/web-frontier-research-toast.test.mjs
 permutation-gateway/test/web-frontier-resident.test.mjs
 permutation-gateway/test/web-frontier-route-bounded.test.mjs
 permutation-gateway/test/web-frontier-rules-vectors.test.mjs
@@ -511,6 +510,7 @@ workstreams/13-citizens/test/live-once.test.mjs
 workstreams/13-citizens/test/live-owner-mode.test.mjs
 workstreams/13-citizens/test/live-resident-state.test.mjs
 workstreams/13-citizens/test/local-civbench.test.mjs
+workstreams/13-citizens/test/local-item22-client.test.mjs
 workstreams/13-citizens/test/local-plan.test.mjs
 workstreams/13-citizens/test/local-resident.test.mjs
 workstreams/13-citizens/test/local-territory.test.mjs

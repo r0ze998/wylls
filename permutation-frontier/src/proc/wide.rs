@@ -171,8 +171,7 @@ use permutation_rules::frontier::siege;
 use permutation_rules::frontier::stance::{Posture, Stance};
 use permutation_rules::frontier::terrain::wide::generate_province_wide;
 use permutation_rules::frontier::travel::{
-    check_arrival_bell, is_cavalry, FLAT_HEX_SECS, MAX_PATH_PROVINCES, MAX_PATH_STEPS,
-    ROUGH_HEX_SECS,
+    is_cavalry, FLAT_HEX_SECS, MAX_PATH_PROVINCES, MAX_PATH_STEPS, ROUGH_HEX_SECS,
 };
 
 use crate::addr::{self, AddrCtx};
@@ -247,6 +246,11 @@ pub fn dispatch(p: &Pubkey, a: &[AccountInfo], data: &[u8]) -> R<()> {
         C::TerritorySettle(_) => territory::settle(p, a),
         C::TerritoryDecay(x) => territory::decay(p, a, &x),
         C::TerritoryConquer(_) => territory::conquer(p, a),
+        C::Pledge(x) => research::pledge_as(p, a, &x, &Auth::Wallet),
+        C::ResearchSettle(x) => research::settle(p, a, &x),
+        C::ResearchApply(_) => research::apply(p, a),
+        C::StartResearch(x) => research::start(p, a, &x),
+        C::PauseResearch(x) => research::pause(p, a, &x),
         command @ (C::DeclareSiege(_) | C::SettleCapture(_) | C::ResolveWithConquest(_)) => {
             require_conquest_lifecycle()?;
             conquest_draft::execute_command(p, a, command)
@@ -2871,6 +2875,7 @@ pub fn resident_act(p: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> R<()> {
         C::Economy(e) => economy_exec::economy_as(p, a, &e, &auth),
         C::Garrison(x) => garrison_exec::garrison_as(p, a, &x, &auth),
         C::ClaimTile(x) => territory::claim_tile_as(p, a, &x, &auth),
+        C::Pledge(x) => research::pledge_as(p, a, &x, &auth),
         C::DeclareSiege(_) => conquest_exec::declare_siege_resident(p, accounts, d),
         _ => Err(FrontierError::BadData.into()),
     }
@@ -2896,6 +2901,12 @@ mod garrison_exec;
 /// (0xDC ops 12–14).
 #[path = "wide_territory.rs"]
 mod territory;
+
+/// Research, world-first technology (world goal ②, owner 2026-11-25
+/// 08:56): WidePledge (0xDA op 8), WideResearchSettle / Apply (0xDC ops
+/// 15–16), WideStartResearch / PauseResearch (0xDB ops 1–2).
+#[path = "wide_research.rs"]
+mod research;
 
 #[cfg(feature = "expedition-dispatch-experimental")]
 #[path = "wide_expedition_dispatch.rs"]
@@ -4407,7 +4418,9 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) ->
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), true),
     )?;
-    let transit = WideTransit::depart(
+    // world4-pacing-impl: the Season's Depart stamina and minimum lead.
+    let pace = crate::layout::conquest::season_pacing(&season_ai.try_borrow_data()?)?;
+    let transit = WideTransit::depart_with_lead(
         h.host_identity,
         host,
         e.unit,
@@ -4417,12 +4430,13 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) ->
         x.arrive_bell,
         now.ts,
         e.troops,
-        super::host::DEPART_STAMINA,
+        pace.depart_stamina,
         dealt,
         seal_root,
         x.tip,
         T::FLAG_FEE_ESCROWED | T::FLAG_BOND_ESCROWED,
         key(payer),
+        pace.min_lead,
     )
     .map_err(march_err)?;
     if e.state != E::STATE_ROSTER {
@@ -4432,7 +4446,7 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) ->
         return Err(FrontierError::HostBusy.into());
     }
     let mut kh = e.to_host().map_err(|_| BAD_ACCOUNT)?;
-    kh.depart(now_bell, super::host::DEPART_STAMINA, rn)
+    kh.depart(now_bell, pace.depart_stamina, rn)
         .map_err(|er| super::host::host_err(er, FrontierError::NotResident))?;
     // 4. a bell of the season (the window is step 3's).
     if x.arrive_bell >= hdr.end_bell {
@@ -4571,7 +4585,7 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) ->
             now_bell,
             x.arrive_bell,
             e.troops,
-            super::host::DEPART_STAMINA,
+            pace.depart_stamina,
             x.tip,
             fee,
             bond,
@@ -5445,8 +5459,25 @@ pub fn reveal(p: &Pubkey, a: &[AccountInfo], x: &wix::Reveal) -> R<()> {
     let unit = unit_from_u8(t.unit).ok_or(BAD_ACCOUNT)?;
     let raw = walk_wide(&plain, t.origin, &lands, is_cavalry(unit))?;
     let doctrine = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?;
-    let secs = u32::try_from(doctrine.travel_secs(raw as u64)).map_err(|_| OVERFLOW)?;
-    if check_arrival_bell(hdr.genesis_ts, t.depart_ts, secs, arrive).is_err() {
+    // roads (Q-RI-1 (a)): the host's village's techs for the host's nation
+    let techs = super::holding::departing_techs(&holding.try_borrow_data()?, t.faction)?;
+    let secs = u32::try_from(super::holding::march_secs(doctrine, techs, raw as u64))
+        .map_err(|_| OVERFLOW)?;
+    // world4-pacing-impl: the kernel's check (lead 2), and only when it
+    // refuses the Season's minimum lead (1 in a `pacing` 1 world).
+    if !frontier_abi::v2::pacing::check_arrival_bell_lazy(
+        hdr.genesis_ts,
+        t.depart_ts,
+        secs,
+        arrive,
+        || {
+            season_ai
+                .try_borrow_data()
+                .ok()
+                .and_then(|d| crate::layout::conquest::season_pacing(&d).ok())
+                .map(|p| p.min_lead)
+        },
+    ) {
         return Err(FrontierError::ArrivalBell.into());
     }
     if let Some((state, owner, shield_bell)) = dest_site {

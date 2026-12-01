@@ -16,12 +16,18 @@ workstream ⑬'s local resident, `workstreams/13-citizens/resident/local/runner.
   lines: made, kept with its lag, missed, dropped). Executed within N = kept with lag ≤ N, of the closed ones (open
   ones at the log's end are not counted). Shown only for a log that has commit lines.
 
+- **Model spend** (item ㉒): ⑬'s `model` lines (one per model call: the API's own token usage; `estimated` on a
+  `--provider dry-model` run, which calls no model). `--prices <input>,<output>[,<cacheRead>,<cacheWrite>]` ($ per
+  million tokens) prices them. Shown only for a log that has model lines.
+- **Left out as unaffordable** (item ㉒): plan steps ⑬'s planner did not plan because the village could not pay for
+  them within 10 turns of the step before (`plan made` / `not-made` lines with `left`), counted by missing resource.
+
 The idea comes from [lmwilki/civ6-mcp](https://github.com/lmwilki/civ6-mcp) (`scripts/analyze.py` `cmd_sensorium`,
 `cmd_reflection_gap`). There is one deliberate difference: a look covers only the turns **after** it, not ±5 turns
 around it.
 
 ```sh
-node scripts/ai-metrics/civbench-metrics.mjs [--window 10] [--n 10] [--json] <decisions.jsonl | directory> …
+node scripts/ai-metrics/civbench-metrics.mjs [--window 10] [--n 10] [--json] [--prices 4,20,0.2,5] <decisions.jsonl | directory> …
 ```
 
 It only reads the files you pass it. It starts nothing, makes no network request, and needs no key. Nothing in the game

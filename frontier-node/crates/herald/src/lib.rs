@@ -114,3 +114,7 @@ mod tests {
 
 #[cfg(feature = "wide-index-read-experimental")]
 pub mod wide_read;
+
+/// Opt-in, TEST-ONLY (⑥ chain link slice 3): the creation records and manifests (`/h/creation*`).
+#[cfg(feature = "creation-records")]
+pub mod creation;

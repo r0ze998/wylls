@@ -5,7 +5,14 @@
 //     [--new-key] [--goal village-first|surplus-use] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp] [--cadence-ms 3000] [--rounds 0]
 //     [--plan --runexec <runexec binary> [--plan-db <abs sqlite>] [--plan-steps 12]]
 //     [--goals [--goals-url <launcher>/goals-world/<world proxy port>/goals/state]] [--goal flag-aware (with --goals)]
-//     [--commit-log [--provider rule-commit]]
+//     [--commit-log [--provider rule-commit]] [--provider dry-model|claude [--model <id>] [--effort low] [--max-calls 150]]
+//     [--allow-paid-model (with --provider claude only)]
+//
+// (item ㉒) --goals now pushes EVERY win path (permutation-gateway local-play-win-paths.mjs: territory live; science once
+// the judge has research, PR #375; economy/exploration/diplomacy said "not built"), a `paths` log line per turn.
+// --provider dry-model: the model's prompt and answer path without a model (the local rule's choice; counts the prompt,
+// no network, no charge). --provider claude: a REAL model through the Anthropic SDK — PAID, refused without
+// --allow-paid-model; run only with r0ze's OK (inbox *-item22-measure-OK.md). --max-calls caps the calls of one process.
 //
 // (civbench-impl, all off by default) --goals: the world's goals as this resident's page shows them (the launcher's
 // judge under its fog: permutation-gateway local-play-goals-digest.mjs) are put on every turn's observation and logged as
@@ -44,7 +51,9 @@ import { bellOf } from '../../../../permutation-gateway/src/frontier/local-play-
 import { GOALS } from '../goals.mjs';
 import { LOCAL_GOAL_NAMES, goalOf } from './winaware.mjs';
 import { ruleCommitProvider } from './commit.mjs';
-import { createGoalsEyes, goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { modelProvider, dryComplete, anthropicComplete } from './model.mjs';
+import { goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { createWinPathsEyes } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 import { createObserver } from './observe.mjs';
 import { openState, settleIntendedOnOpen } from './journal.mjs';
 import { localStep } from './runner.mjs';
@@ -57,7 +66,7 @@ import { randomBytes } from 'node:crypto';
 const loopback = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname); } catch { return false; } };
 
 export function parseArgs(argv) {
-  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url'];
+  const o = {}, flags = new Set(['new-key', 'plan', 'goals', 'commit-log', 'allow-paid-model']), keys = ['launcher', 'key', 'dir', 'goal', 'nation', 'mcp', 'cadence-ms', 'rounds', 'admit-wait-ms', 'runexec', 'plan-db', 'plan-steps', 'provider', 'goals-url', 'model', 'effort', 'max-calls'];
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (k && flags.has(k)) { o[k] = true; continue; }
@@ -72,8 +81,15 @@ export function parseArgs(argv) {
   if (!Object.hasOwn(GOALS, goal) && !(o.goals && LOCAL_GOAL_NAMES.includes(goal))) throw new Error(o.goals || !LOCAL_GOAL_NAMES.includes(goal) ? `--goal: one of ${(o.goals ? LOCAL_GOAL_NAMES : Object.keys(GOALS)).join(', ')}` : `--goal ${goal} needs --goals (it weighs the world's goals)`);
   if (o['goals-url'] !== undefined && !o.goals) throw new Error('--goals-url goes with --goals');
   if (o['goals-url'] !== undefined) { let u = null; try { u = new URL(o['goals-url']); } catch { u = null; } if (!u || u.origin !== new URL(o.launcher).origin || !/^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname) || u.search || u.hash) throw new Error('--goals-url: <launcher>/goals-world/<world proxy port>/goals/state'); }
-  if (o.provider !== undefined && o.provider !== 'rule-commit') throw new Error('--provider: rule-commit (a TEST stand-in; a real model is injected in code)');
-  if (o.provider !== undefined && !o['commit-log']) throw new Error('--provider rule-commit goes with --commit-log');
+  // (item ㉒: `dry-model` = the model's prompt and answer path with no model (no network, no charge: counts the prompt);
+  //  `claude` = a real model, PAID — only with --allow-paid-model, which r0ze's OK covers (never in tests or CI))
+  if (o.provider !== undefined && !['rule-commit', 'dry-model', 'claude'].includes(o.provider)) throw new Error('--provider: rule-commit | dry-model | claude');
+  if (o.provider === 'rule-commit' && !o['commit-log']) throw new Error('--provider rule-commit goes with --commit-log');
+  if (o.provider === 'claude' && !o['allow-paid-model']) throw new Error('--provider claude calls a paid API: it needs --allow-paid-model (owner OK first)');
+  if (o['allow-paid-model'] && o.provider !== 'claude') throw new Error('--allow-paid-model goes with --provider claude');
+  if ((o.model !== undefined || o.effort !== undefined || o['max-calls'] !== undefined) && !['dry-model', 'claude'].includes(o.provider)) throw new Error('--model / --effort / --max-calls go with --provider dry-model | claude');
+  if (o.model !== undefined && !/^claude-[a-z0-9-]+$/.test(o.model)) throw new Error('--model: a Claude model id');
+  if (o.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(o.effort)) throw new Error('--effort: low | medium | high | xhigh | max');
   const num = (k, d, lo, hi) => { if (o[k] === undefined) return d; const n = Number(o[k]); if (!/^[0-9]+$/.test(o[k]) || n < lo || n > hi) throw new Error(`--${k}`); return n; };
   if (o.plan && (!o.runexec || !path.isAbsolute(o.runexec))) throw new Error('--plan needs --runexec <absolute path of the runexec binary>');
   if (!o.plan && (o.runexec || o['plan-db'] || o['plan-steps'])) throw new Error('--runexec / --plan-db / --plan-steps go with --plan');
@@ -81,7 +97,8 @@ export function parseArgs(argv) {
   return { plan: o.plan === true, runexec: o.runexec ?? null, planDb: o['plan-db'] ?? (o.plan ? path.join(o.dir, 'plans.sqlite') : null), planSteps: num('plan-steps', PLAN_LIMITS.steps, 4, 64),
     launcher: new URL(o.launcher).origin, key: o.key, newKey: o['new-key'] === true, dir: o.dir, goal, nation: num('nation', 3, 0, 5), mcp: o.mcp ?? null,
     cadenceMs: num('cadence-ms', 3000, 200, 600000), rounds: num('rounds', 0, 0, 1e9), admitWaitMs: num('admit-wait-ms', 600000, 0, 864e5),
-    ...(o.goals ? { goals: true } : {}), ...(o['goals-url'] ? { goalsUrl: new URL(o['goals-url']).href } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}) };
+    ...(o.goals ? { goals: true } : {}), ...(o['goals-url'] ? { goalsUrl: new URL(o['goals-url']).href } : {}), ...(o['commit-log'] ? { commitLog: true } : {}), ...(o.provider ? { provider: o.provider } : {}),
+    ...(['dry-model', 'claude'].includes(o.provider) ? { model: o.model ?? 'claude-opus-5-5', effort: o.effort ?? 'low', maxCalls: num('max-calls', 150, 1, 2000) } : {}), ...(o['allow-paid-model'] ? { allowPaidModel: true } : {}) };
 }
 
 const delay = (ms, signal) => new Promise(r => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
@@ -165,15 +182,19 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   // (civbench-impl --goals: the launcher's judge of THIS world — its loopback URL from the launcher's origin and the
   //  world proxy's port, as the page's localGoalsBase — and the page's public keep reads; reads only)
   const goalsUrl = o.goalsUrl ?? goalsUrlFor(o.launcher, herald);
-  const goalsEyes = o.goals ? createGoalsEyes({ herald, goalsUrl }) : null;
+  // (item ㉒: every win path, the territory digest inside it as before)
+  const goalsEyes = o.goals ? createWinPathsEyes({ herald, goalsUrl }) : null;
   const goals = goalsEyes ? { look: obs => goalsEyes.look({ wallet: key.address, faction: obs.joined ? obs.faction : null, villages: obs.holding && Number.isInteger(obs.holding.tile) ? [{ p: obs.holding.p, q: obs.holding.q, tile: obs.holding.tile, tier: 0 }] : [], bell: obs.bell }) } : null;
-  if (goals) out('world', { what: 'goals-eyes', url: goalsUrl, fog: 'the page card\'s: public posting before a village; flag keeps in sight live' });
+  if (goals) out('world', { what: 'goals-eyes', url: goalsUrl, paths: 'every win path (territory, science, economy, exploration, diplomacy)', fog: 'the page card\'s: public posting before a village; flag keeps in sight live' });
   const commits = o.commitLog ? { orders: [...new Set([...Object.values(ORDER_KINDS), WIDE_HOME_ORDER, 'WideTrain', 'WideMuster', 'WideDepart'])] } : null;
-  const provider = o.provider === 'rule-commit' ? ruleCommitProvider({ localRule }) : null;
+  const provider = o.provider === 'rule-commit' ? ruleCommitProvider({ localRule })
+    : o.provider === 'dry-model' ? modelProvider({ complete: dryComplete(), name: `ws13-dry-model (no model, no charge; prompt for ${o.model})`, charges: false, maxCalls: o.maxCalls })
+      : o.provider === 'claude' && o.allowPaidModel ? modelProvider({ complete: await anthropicComplete({ model: o.model, effort: o.effort }), name: `ws13-model ${o.model} effort ${o.effort}`, charges: true, maxCalls: o.maxCalls }) : null;
+  if (provider?.ask) out('model', { what: 'provider', name: provider.name, charges: provider.charges, maxCalls: o.maxCalls });
   let misses = 0, quietSince = null, round = 0;
   for (; !stop.signal.aborted && (o.rounds === 0 || round < o.rounds); round++) {
     let r;
-    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}) }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
+    try { r = await localStep({ store, observe, send, follow, bellNow, halted, log: out, plan, wide: wideEyes, territory: territoryEyes, ...(goals ? { goals } : {}), ...(commits ? { commits } : {}), ...(provider ? { provider } : {}), allowModel: o.allowPaidModel === true }); } catch (e) { r = { did: 'error' }; out('error', { why: String(e?.stack ?? e).slice(0, 400) }); }
     if (r.did === 'unreadable' || r.did === 'error') { if (++misses >= 20) { out('stop', { why: 'world-gone' }); break; } } else misses = 0;
     // (quiet steps — asleep or blocked — are logged once per turn, not every round)
     if (r.did === 'blocked' || r.did === 'asleep') { if (quietSince !== r.bell) { quietSince = r.bell; out('quiet', { bell: r.bell, did: r.did, why: r.why ?? `asleep until turn ${r.until}` }); } }
@@ -188,6 +209,7 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
     await delay(o.cadenceMs, stop.signal);
   }
   await mcp?.close().catch(() => {});
+  if (provider?.ask) out('model', { what: 'totals', ...provider.calls() });
   const st = store.state;
   out('stopped', { why: String(stop.signal.reason ?? 'done'), wallet: key.address, decisions: st.decisions, acted: st.acted, lines: Object.fromEntries(Object.entries(st.journal).map(([k, l]) => [k, `${l.order}:${l.state}`])) });
   return 0;

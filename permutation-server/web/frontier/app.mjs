@@ -69,7 +69,7 @@ import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/over
 import * as hand from './hud/hand.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
-import { battleOffer } from './hud/firstbattle.mjs';
+import { battleOffer, ownEngagements } from './hud/firstbattle.mjs';
 import { createCamKeep } from './hud/camkeep.mjs';
 import { openCoop as coopEntryOpen } from './hud/coopentry.mjs';
 import { installCoopBoard } from './hud/coopboard.mjs';
@@ -77,6 +77,7 @@ import { localCoopBoardOptions } from './hud/coopboard-local.mjs';
 import { installNationChat, sideDrawerKey, objectTokens, drawerOpened } from './hud/nationchat.mjs';
 import * as coopTitles from './hud/coopoutcomes.mjs';
 import * as worldGoals from './hud/worldgoals.mjs';
+import { researchQuery } from './hud/research.mjs';
 import { settled } from './hud/rulebook.mjs';
 import * as dialcard from './hud/dialcard.mjs';
 import { paintVillagePics } from './map/village.mjs';
@@ -115,6 +116,7 @@ import { createTerrain } from './map/terrain.mjs';
 import { provincePixel } from './map/layers.mjs';
 import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
+import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
@@ -186,11 +188,13 @@ import { createRouteCache } from './map/routecache.mjs';
 import { scope } from './fchainio.mjs';
 import { hostParts } from './faddr.mjs';
 import { RETREAT_CHOICES, retreatBps, DEPART_STAMINA, departMargin, planRoute, earliestBell, arrivalWindow, marchCosts } from './fmarch.mjs';
+import { minLeadOf } from './fpacing.mjs';
 import { MAX_PATH_STEPS } from './seal.mjs';
 import { uiKey, uiStorage, loadUi, saveUi, UI_PREFIX } from './fui.mjs';
 import * as hud from './hud/hud.mjs';
 import { landUpkeepMilli } from './landfood.mjs';
 import { horizonHudLine } from './landhorizon.mjs';
+import { withRoads, holdingTechs } from './flocalplay-research.mjs';
 import * as inspect from './hud/inspect.mjs';
 import * as feed from './hud/feed.mjs';
 import * as notify from './hud/notify.mjs';
@@ -453,6 +457,7 @@ function settingsMarkup(FS) {
     <div class="choice-row" role="group" aria-label="${L`戦いの演出`}"><span class="choice-k">${L`戦いの演出`}</span><span class="seg">${['normal', 'fast', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="battle-fx" data-v="${v}" aria-pressed="${(FS.ui?.battleFx ?? 'normal') === v ? 'true' : 'false'}">${BATTLE_FX_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`動きの演出`}"><span class="choice-k">${L`動きの演出`}</span><span class="seg">${['full', 'reduced', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-level" data-v="${v}" aria-pressed="${(FS.ui?.effects ?? 'full') === v ? 'true' : 'false'}">${FX_LEVEL_TEXT[v]()}</button>`)}</span></div>
     <div class="choice-row" role="group" aria-label="${L`音`}"><span class="choice-k">${L`音`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-sound" data-v="${v}" aria-pressed="${(fxAudio().muted ? 'off' : 'on') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>
+    ${globalThis.__fxMusic ? html`<div class="choice-row" role="group" aria-label="${L`音楽`}"><span class="choice-k">${L`音楽`}</span><span class="seg">${['on', 'off'].map(v => html`<button type="button" class="seg-btn" data-act="fx-music" data-v="${v}" aria-pressed="${(globalThis.__fxMusic.on ? 'on' : 'off') === v ? 'true' : 'false'}">${v === 'on' ? L`オン` : L`オフ`}</button>`)}</span></div>` : ''}
     ${onboardingCard.renderRestore(FS)}
     <div class="actions"><button type="button" class="btn" data-act="practice-open">${icon('swords')}${L`練習モードを開く`}</button><button type="button" class="btn" data-act="intro-open">${L`タイトルを見る`}</button></div>
     <p class="link-row"><a href="practice.html">${L`練習ページ`}</a>${fogActive(FS) ? '' : html` · <a href="spectate.html">${L`観戦ページ`}</a>`}${FS.agentWallet ? html` · <a href="agent.html" data-agent-link="1">${L`代理人のページ（テストUSDCで自動運転を任せる）`}</a>` : ''}</p></section>`;
@@ -526,7 +531,8 @@ function waitMarkup(F = FS) {
   let offer = null;
   try {
     const visible = F === FS ? reportScreen.clashesFrom(shownChronicle() ?? [], 12).filter(c => clashHere(c.p, c.q, c.bell)) : [];
-    offer = battleOffer({ own: myReports(F), visible });
+    // (fix-loop26: an own arrival the CLASH record says nobody fought is no battle to offer — hud/firstbattle.mjs ownEngagements)
+    offer = battleOffer({ own: myReports(F).filter(c => ownEngagements(F, c.p, c.q, c.bell) !== 0), visible });
   } catch { offer = null; }
   try {
     // (fix-loop24, BREAK-5: what the panel last said stands until new data is in — hud/waitpanel.mjs steadyWaitModel)
@@ -1519,7 +1525,9 @@ function routeTo(A, to) {
   if (!r.ok) return { ok: false, code: r.code };
   // Time keeps moving even within one turn. Only the path is cached; the
   // arrival is recalculated from the current clock, rate and lead window.
-  const early = FS.clock ? earliestBell(k, { genesisTs: FS.clock.genesisTs, departTs: (FS.chain?.now?.() ?? 0) + departMargin(FS.chain?.rate), secs: r.route.secs }) : null;
+  // (roads, Q-RI-1 (a): the acting village's techs shorten the walk as the composer's draft does)
+  const secs = withRoads(r.route, holdingTechs(hud.activeHolding(FS), FS.citizen?.faction)).secs;
+  const early = FS.clock ? earliestBell(k, { lead: minLeadOf(FS.season), genesisTs: FS.clock.genesisTs, departTs: (FS.chain?.now?.() ?? 0) + departMargin(FS.chain?.rate), secs }) : null;
   return { ok: true, hexes: marchCard.routeHexes({ route: r.route, origin: A.origin, host: { tile: A.origin.tile } }), arriveBell: FS.season ? arrivalWindow(FS.season, FS.nowBell ?? 0, early).min : null };
 }
 
@@ -2730,7 +2738,10 @@ async function guideGo() {
   if (g.kind === 'build') { selectVillage(hi, 'build'); return; }
   if (g.kind === 'train' || g.kind === 'muster') {
     selectVillage(hi, g.kind);
-    FS.hand = { ...(FS.hand ?? {}), unit: 0, n: 200, troops: 200 };
+    // (Q-LP33-3: in the demo, enough to beat the nearest camp — hud/guide.mjs guideTroops; 200 elsewhere)
+    // (Q-LP36-2 (a): the castle step's new host comes with its own amount — what the stores pay for, or the reserve)
+    const n = Number.isInteger(g.n) && g.n > 0 ? g.n : guide.guideTroops(FS, FS.holdings?.[hi] ?? hud.activeHolding(FS));
+    FS.hand = { ...(FS.hand ?? {}), unit: 0, n, troops: n };
     invalidate('panel'); return;
   }
   if (g.kind === 'scout') {
@@ -3118,10 +3129,13 @@ function resChanges(strip, tokens) {
 
 /**
  * The speaker button: the effects track owns the sound (`globalThis.__fxAudio`: `{muted, toggle()}`).
- * The button shows only when that exists, calls its `toggle` and reflects `muted`; without it the
- * page has no sound and shows no button that would do nothing.
+ * The button shows only when that exists; without it the page has no sound and shows no button that would do nothing.
+ * It mutes ALL (r0ze 2026-11-30 Q-BGM-4): the UI sound and, on a page with music (`globalThis.__fxMusic`, the
+ * walletless demo, made after this page starts), the music too — fx/speaker.mjs: on while anything sounds, a press
+ * turns both off, or both on again.
  */
 function mountSound() { try { globalThis.__fxAudio?.onChange?.(() => { renderSound(); invalidate('panel'); }); } catch { /* no sound here */ } }
+let soundMusicWired = null;
 function renderSound() {
   const b = $('sound-btn');
   if (!b) return;
@@ -3129,7 +3143,9 @@ function renderSound() {
   const has = !!a && typeof a.toggle === 'function';
   if (b.hidden === has) b.hidden = !has;
   if (!has) return;
-  const on = !a.muted;
+  const m = globalThis.__fxMusic ?? null;
+  if (m && soundMusicWired !== m) { soundMusicWired = m; try { m.onChange?.(() => renderSound()); } catch { /* the icon follows at the next render */ } }
+  const on = speakerOn(a, m);
   const label = on ? L`音を消す` : L`音を出す`;
   if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
   if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
@@ -4059,6 +4075,8 @@ function notifyMarkup(FS) {
   const st = typeof globalThis.Notification === 'function' ? globalThis.Notification.permission : (FS.notifyPermission ?? 'unsupported');
   const on = notifyPrefs.enabled, refused = st === 'unsupported' || st === 'denied';
   const evs = calendar.calendarEvents(FS), blocked = calendar.calendarBlocked(FS);
+  // (fix-loop36, loop-play36 nit-6: the walletless demo's keeps are its flag castles — the settings say so there)
+  const castles = !!onboardingCard.demoGoal(FS);
   const when = e => { try { return new Date(e.startMs).toLocaleString(lang() === 'en' ? 'en' : 'ja', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
   return html`<section class="vcard notify-card" aria-labelledby="notify-title">${cardHead({ id: 'notify-title', ic: 'bell', title: L`お知らせ（ページの外）` })}
     <p class="hint" data-notify-state="${st}">${notify.permissionText(st, notifyPrefs.enabled)}</p>
@@ -4067,11 +4085,11 @@ function notifyMarkup(FS) {
       : html`<button type="button" class="btn primary" data-act="notify-enable">${icon('bell')}${refused ? L`タブの題名で知らせる` : L`ブラウザ通知をオンにする`}</button>`}
       <button type="button" class="btn small" data-act="notify-test">${L`テスト`}</button></div>
     <fieldset class="notify-kinds"><legend>${L`知らせる出来事`}</legend>
-      ${notify.NOTIFY_KINDS.map(k => html`<label class="choice"><input type="checkbox" data-act="notify-kind" data-k="${k}" ${notifyPrefs.on[k] ? 'checked' : ''}>${notify.KIND_LABEL[k]()}</label>`)}
+      ${notify.NOTIFY_KINDS.map(k => html`<label class="choice"><input type="checkbox" data-act="notify-kind" data-k="${k}" ${notifyPrefs.on[k] ? 'checked' : ''}>${notify.KIND_LABEL[k](castles)}</label>`)}
     </fieldset>
     <p class="hint">${L`知らせるのは、このページが読んでいるあなたの出来事だけです。何もこのブラウザの外へは送りません。`}</p>
     <h4>${L`カレンダー（.ics）`}</h4>
-    <p class="hint">${blocked === 'stopped' ? L`この世界の時計が止まっているため、予定の時刻を出せません。` : blocked === 'paceUnknown' ? L`この世界の時計の速さを測っています。速さが分かるまで、予定の時刻は出しません。` : blocked ? L`世界の時刻を読み込み中です。` : evs.length ? L`これからの予定 ${fmtNum(evs.length)} 件（軍勢の出陣・進軍の到着・報告・砦）。ファイルをカレンダーのアプリに読み込んでください。時刻は目安です。予定が変わったら、もう一度書き出して読み込むと同じ予定が動きます。` : L`いまカレンダーに入れる予定はありません（出陣を待つ軍勢・進軍・砦の攻防があると出ます）。`}</p>
+    <p class="hint">${blocked === 'stopped' ? L`この世界の時計が止まっているため、予定の時刻を出せません。` : blocked === 'paceUnknown' ? L`この世界の時計の速さを測っています。速さが分かるまで、予定の時刻は出しません。` : blocked ? L`世界の時刻を読み込み中です。` : evs.length ? (castles ? L`これからの予定 ${fmtNum(evs.length)} 件（軍勢の出陣・進軍の到着・報告・旗の城）。ファイルをカレンダーのアプリに読み込んでください。時刻は目安です。予定が変わったら、もう一度書き出して読み込むと同じ予定が動きます。` : L`これからの予定 ${fmtNum(evs.length)} 件（軍勢の出陣・進軍の到着・報告・砦）。ファイルをカレンダーのアプリに読み込んでください。時刻は目安です。予定が変わったら、もう一度書き出して読み込むと同じ予定が動きます。`) : castles ? L`いまカレンダーに入れる予定はありません（出陣を待つ軍勢・進軍・旗の城の攻防があると出ます）。` : L`いまカレンダーに入れる予定はありません（出陣を待つ軍勢・進軍・砦の攻防があると出ます）。`}</p>
     ${evs.length ? html`<ul class="notify-ics">${evs.slice(0, 5).map(e => html`<li>${when(e)} · ${e.title[lang()] ?? e.title.ja}</li>`)}</ul>` : ''}
     <div class="actions"><button type="button" class="btn" data-act="ics-download" ${evs.length ? '' : 'disabled'}>${L`カレンダーのファイルを保存`}</button>${FS.icsLast ? html`<span class="hint">${L`保存しました（${fmtNum(FS.icsLast.n)} 件）`}</span>` : ''}</div>
   </section>`;
@@ -4371,7 +4389,7 @@ export const HUD_ACTIONS = {
     mapRef?.setView({ x: c.x, y: c.y, zoom: Math.max(mapRef.view.zoom, 1.0) });
     invalidate('map', 'panel', 'rail');
   },
-  sound: () => { try { globalThis.__fxAudio?.toggle?.(); } catch (e) { console.error('frontier sound:', e); } renderSound(); },
+  sound: () => { try { const a = globalThis.__fxAudio; if (a) speakerPress(a, globalThis.__fxMusic ?? null); } catch (e) { console.error('frontier sound:', e); } renderSound(); invalidate('panel'); },
   'search-toggle': () => setSearch(!!$('map-search')?.hidden),
   'search-go': d => {
     const x = searchHits[num(d.i)];
@@ -4425,6 +4443,16 @@ export const HUD_ACTIONS = {
     $('panel-body')?.querySelector?.('.order-body')?.scrollTo?.({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
   },
   goto: d => { leaveReport(); closeResPop(); goToItem({ p: num(d.p), q: num(d.q), tab: 'map' }); },
+  // (㉔-4 歴史) A chronicle line: to its place — the tile itself when the line knows it (a castle, an opened seal, a
+  // departure's origin). The camera aims at the part of the map nothing covers, and that part changes as the drawer turns
+  // from the chronicle to the place's card (on a phone the More sheet stood over half the map: the castle landed under the
+  // goal pill once the smaller card replaced it). So the aim is taken once more after the new drawer is laid out.
+  'chron-go': d => {
+    const at = { p: num(d.p), q: num(d.q), ...(d.tile !== undefined ? { tile: num(d.tile) } : {}) };
+    leaveReport(); closeResPop(); goToItem({ ...at, tab: 'map' });
+    const zoom = Number.isInteger(at.tile) ? 1.0 : 0.6;
+    requestAnimationFrame(() => requestAnimationFrame(() => mapRef?.flyTo({ ...at, zoom })));
+  },
   'intro-close': () => closeIntro(),
   'intro-open': () => openIntro(),
   'feed-go': d => { const x = (FS.feed ?? []).find(y => y.id === d.id); if (x?.banner && flyToBanner(x.banner)) return; goToItem(x); },
@@ -4467,6 +4495,8 @@ export const HUD_ACTIONS = {
     renderFeed();
   },
   'feed-filter': d => { FS.feedFilter = feed.FEED_FILTERS.includes(d.f) ? d.f : 'all'; invalidate('panel'); },
+  // (㉔-4 歴史: the chronicle's filter — a view of this page only, never saved)
+  'chron-filter': d => { FS.chronFilter = chronicleScreen.CHRON_FILTERS.includes(d.f) ? d.f : 'all'; invalidate('panel'); },
   // the status at the map: put a refusal away, or send the refused action once more
   'notice-close': () => { FS.notice = null; renderFeed(); invalidate('panel'); },
   'notice-retry': () => { const r = retryLast(); renderFeed(); return r; },
@@ -4646,6 +4676,8 @@ export const HUD_ACTIONS = {
   // how much may move (fx/motion.mjs reads FS.ui.effects) and the sound's mute (fx/audio.mjs, remembered on this device)
   'fx-level': d => { if (!['full', 'reduced', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { effects: d.v }) : { ...(FS.ui ?? {}), effects: d.v }; invalidate('panel', 'map'); },
   'fx-sound': d => { fxAudio().setMuted(d.v !== 'on'); renderSound(); invalidate('panel'); },
+  // the background music's own on / off (fx/music.mjs; only a page with a music pack has `__fxMusic`: the walletless demo)
+  'fx-music': d => { globalThis.__fxMusic?.setOn(d.v === 'on'); invalidate('panel'); },
   'battle-fx': d => { if (!['normal', 'fast', 'off'].includes(d.v)) return; const sc = scope(); FS.ui = sc ? saveUiOver(sc, { battleFx: d.v }) : { ...(FS.ui ?? {}), battleFx: d.v }; invalidate('panel'); },
   attn: () => {
     const items = pillItems();
@@ -4791,7 +4823,11 @@ async function verifyReport() {
   rep.verifying = false;
   if (FS.report === rep) { rep.verify = v; invalidate('panel'); }
   // (pt-first-battle: the first 「一致」 this browser saw is kept, so the "While you wait" panel stops offering a battle to check)
-  if (v?.result === 'match' && FS.mode === 'play' && !(FS.ui?.dismissed ?? []).includes(FLAG.verified)) { setFlag(FLAG.verified); invalidate('rail'); }
+  // (fix-loop26, loop-play26 BREAK-1: not the 「一致」 of a turn nobody fought — screens/report.mjs noFightOf —: the panel
+  //  goes on offering a real battle to check)
+  let noFight = false;
+  try { noFight = FS.report === rep && !!reportScreen.noFightOf(rep, reportScreen.reportRows(rep, mineOf(FS.holdings)))?.noFight; } catch { noFight = false; }
+  if (v?.result === 'match' && FS.mode === 'play' && !noFight && !(FS.ui?.dismissed ?? []).includes(FLAG.verified)) { setFlag(FLAG.verified); invalidate('rail'); }
 }
 
 const retreatChoiceOf = bps => (RETREAT_CHOICES.find(c => c.bps === (bps ?? 0))?.id ?? 'never');
@@ -4888,6 +4924,9 @@ export const SENDS = Object.freeze(new Set(['wide-claim', 'territory-tile', 'har
   //  toast says to look again, and the dispatcher's net below gives them no retry)
   'home-scout-train', 'home-scout-muster', 'rights-execute', 'rights-release', 'rights-revoke', 'rights-close', 'rights-deliver',
   'cap-reclaim', 'cap-revoke', 'cap-settle', 'cap-cancel', 'cap-claim', 'cap-loss', 'lot-deliver', 'lot-reconcile', 'lot-close', 'cq-outpost', 'prize-faucet',
+  // (world goal ②, research — verify-pr232: without these the refusal toast named the PREVIOUS send ("Build has not
+  //  started") and its 「もう一度」 re-ran that one: a second building instead of the research order)
+  'research-pledge', 'research-apply',
   // (orders of the prototype rule "banners": to the sample world only)
   'proto-raise', 'proto-dress', 'proto-tend', 'proto-take', 'proto-pull', 'proto-strike']));
 /** Send the refused action once more, as it was (`FS.lastAct`: its name and data, or a form's name and values). */
@@ -5705,7 +5744,7 @@ export async function boot() {
         //  shows the goals as planned until a good answer comes — a relay without the judge answers 404 and is not asked again)
         const goalsDevnet = !cfg.localPlay && worldGoals.devnetGoalsPage(FS);
         if (goalsDevnet && !goalsBase) { try { worldGoals.installWorldGoals({ base: worldGoals.DEVNET_GOALS_BASE, every: worldGoals.DEVNET_GOALS_EVERY_MS, changed: b => { invalidate('panel'); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
-        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
+        if (goalsBase) { try { worldGoals.installWorldGoals({ base: goalsBase, query: () => researchQuery(FS), changed: b => { invalidate('panel'); mapRef?.keeps?.setGoalFlags?.(worldGoals.mapFlags(FS, b)); try { goalNews(b); } catch (e) { console.error('frontier world goals news:', e); } } }); } catch (e) { console.error('frontier world goals:', e); } }
         if (!started.play) {
           started.play = true;
           startPlay({ herald, cfg }).catch(e => console.error('frontier play:', e)).then(() => { FS.playReady = true; FS.viewerMissed = !!FS.wallet && !FS.land; invalidate('panel', 'tabs', 'rail', 'chips'); }).finally(() => { viewerKnown = true; map?.invalidate(); });

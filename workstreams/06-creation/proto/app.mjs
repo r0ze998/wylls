@@ -25,6 +25,8 @@ import { chainLinkEnabled } from "../src/chainlink/flag.mjs";
 import { LocalChain } from "../src/chainlink/localchain.mjs";
 import { LinkedRegistry } from "../src/chainlink/linked.mjs";
 import { crossCheck, readCatalog } from "../src/chainlink/catalog.mjs";
+import { feedHerald, readHerald } from "../src/chainlink/herald.mjs";
+import { contentHash } from "../src/canonical.mjs";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -539,7 +541,62 @@ function renderChain() {
   const rows = entries.map((e) => `<tr data-chain-entry="${esc(e.name)}"><td><code>${esc(e.name)}</code><br><small>${esc(personName(whoIs(e.author)))}</small></td><td>${esc(STATUSES[e.status])}<br><small>番号 ${esc(e.statusSeq)}・slot ${esc(e.statusSlot)}</small></td><td>${e.versions.map((v) => `${esc(v.version)} <code>${esc(v.hash.slice(0, 10))}…</code>${v.derivedFromHash ? ` <small>元 <code>${esc(v.derivedFromHash.slice(0, 10))}…</code></small>` : ""}`).join("<br>")}</td></tr>`).join("");
   $("chainlink").innerHTML = `<p><span class="badge mock">模擬</span> どのチェーンにも送っていない。world 4 の program が持つ予定の口座の形（PSF6CENT・PSF6CVER）を、このブラウザの中だけで書いたもの。slot ${esc(chain.data.slot)}。</p>`
     + (rows ? `<div class="scroll"><table><tr><th>名前・作者</th><th>状態</th><th>版・内容ハッシュ</th></tr>${rows}</table></div>` : "<p>まだありません。</p>")
-    + `<p id="chainlink-check">${diffs.length ? `一覧との食い違い ${diffs.length} 件：</p><ul>${diffs.map((d) => `<li>${esc(d.name)}${d.version ? `@${esc(d.version)}` : ""}：${esc(CROSS_JA[d.code] ?? d.code)}</li>`).join("")}</ul>` : "一覧と一致（名前・版・内容ハッシュ・状態・番号）。</p>"}`;
+    + `<p id="chainlink-check">${diffs.length ? `一覧との食い違い ${diffs.length} 件：</p><ul>${diffs.map((d) => `<li>${esc(d.name)}${d.version ? `@${esc(d.version)}` : ""}：${esc(CROSS_JA[d.code] ?? d.code)}</li>`).join("")}</ul>` : "一覧と一致（名前・版・内容ハッシュ・状態・番号）。</p>"}`
+    + `<div id="chainlink-herald"><p>herald：確かめています…</p></div>`;
+  refreshHerald();
+}
+
+// ⑥ chain link, slice 3 (flag on only): the herald's index and manifest store, local play only.
+// proto/serve.mjs --herald http://127.0.0.1:PORT passes /h/creation* to a loopback herald built
+// with `creation-records`; without it the paths are 404 and the page says so. The page feeds the
+// stand-in's records and the manifests, then accepts a manifest only if its contentHash is the
+// stand-in chain's hash for that version.
+const HERALD_JA = {
+  ok: "JSON 一致（内容ハッシュがチェーンの記録と同じ）",
+  missing: "JSON がまだ herald にない",
+  not_indexed: "herald の目録にない",
+  too_large: "JSON が大きすぎるので受け取らない",
+  not_json: "JSON として読めないので受け取らない",
+  hash_differs: "内容ハッシュが違うので受け取らない",
+  index_hash_differs: "herald の目録のハッシュがチェーンの記録と違う",
+  not_on_chain: "herald の目録にあるがチェーンの記録にない",
+  error: "読めなかった",
+};
+const HERALD_DIFF_JA = {
+  HERALD_ENTRY_NOT_ON_CHAIN: "herald にあるがチェーンの記録にない",
+  HERALD_STATUS_DIFFERS: "herald と状態が違う",
+  HERALD_SEQ_DIFFERS: "herald と状態の番号が違う",
+  HERALD_VERSION_NOT_ON_CHAIN: "herald の版がチェーンの記録にない",
+  HERALD_HASH_DIFFERS: "herald の版のハッシュが違う",
+  CHAIN_ENTRY_NOT_IN_HERALD: "チェーンの記録にあるが herald にない",
+  HERALD_SHAPE: "herald の答えの形が違う",
+};
+let heraldRun = 0;
+async function refreshHerald() {
+  const run = ++heraldRun;
+  const el = () => (run === heraldRun ? $("chainlink-herald") : null);
+  try {
+    const link = await fetch("herald-link.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const probe = link?.herald === true ? await fetch("/h/creation", { cache: "no-store" }) : null;
+    if (!probe?.ok) { const e = el(); if (e) e.innerHTML = `<p data-herald="off">herald：つながっていない（proto/serve.mjs を <code>--herald http://127.0.0.1:PORT</code> で起動したときだけ読む。ローカルだけ）。</p>`; return; }
+    const manifests = [];
+    for (const e of Object.values(registry.toJSON().entries ?? {})) {
+      for (const env of Object.values(e.versions ?? {})) { try { manifests.push([contentHash(env.manifest), env.manifest]); } catch { /* shown by the cross-check */ } }
+    }
+    const fed = await feedHerald({ fetch, chainData: chain.toJSON(), manifests });
+    const r = await readHerald({ fetch, chain });
+    const e = el();
+    if (!e) return;
+    if (!r.reachable) { e.innerHTML = `<p data-herald="off">herald：読めなかった。</p>`; return; }
+    const rows = r.entries.map((x) => `<tr data-herald-entry="${esc(x.name)}"><td><code>${esc(x.name)}</code></td><td>${esc(STATUSES[x.status] ?? x.status)}<br><small>番号 ${esc(x.statusSeq)}</small></td><td>${x.versions.map((v) => `<span data-herald-version="${esc(v.version)}" data-state="${esc(v.state)}">${esc(v.version)}：${esc(HERALD_JA[v.state] ?? v.state)}</span>`).join("<br>")}</td></tr>`).join("");
+    e.innerHTML = `<h3>herald の目録（ローカルの herald・world 4 の案）</h3>`
+      + `<p data-herald="on"><span class="badge mock">模擬</span> 記録 ${esc(fed.records)} 件を送った（重複 ${esc(fed.duplicates)}・拒否 ${esc(fed.refused.length)}）、JSON ${esc(fed.stored)} 件を預けた（預け済み ${esc(fed.kept)}・拒否 ${esc(fed.storeRefused.length)}）。</p>`
+      + (rows ? `<div class="scroll"><table><tr><th>名前</th><th>状態</th><th>版・JSON</th></tr>${rows}</table></div>` : "<p>herald の目録は空です。</p>")
+      + `<p id="chainlink-herald-check">${r.diffs.length ? `チェーンの記録との食い違い ${r.diffs.length} 件：</p><ul>${r.diffs.map((d) => `<li>${esc(d.name ?? "")}${d.version ? `@${esc(d.version)}` : ""}：${esc(HERALD_DIFF_JA[d.code] ?? d.code)}</li>`).join("")}</ul>` : "チェーンの記録と一致。</p>"}`;
+  } catch {
+    const e = el();
+    if (e) e.innerHTML = `<p data-herald="off">herald：つながっていない。</p>`;
+  }
 }
 
 function renderAll() {

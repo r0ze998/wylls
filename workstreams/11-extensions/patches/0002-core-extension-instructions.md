@@ -37,6 +37,8 @@ v2 の最大タグは `FastForward = 0xC0`（`frontier-abi/src/v2/tags.rs`）。
 | ExtGrant `xg‖citizen_tag,id` | 214 B（magic 8＋citizen 32＋id 32＋entries 1＋per_call 64＋budget 64＋calls 4＋expiry 8＋revoked 1） | `grant.rs` の欄 | 2,380,320 lamports（利用者負担。取消で閉じて戻る案） |
 | ExtInstance `xi‖citizen_tag,id` | 240 B（`examples/sizes.rs`） | seq、fields[8]、escrow[8]、last_receipt | 2,561,280 lamports（利用者負担） |
 
+> **⑪(b) 切片 2（2026-11-29）。** 規則カーネルの `Instance` にも同じ位置に手順の鎖の先頭 `head`（32 B、Q-FTG13-1 = A）が入った。大きさは 240 B のまま（ここの `last_receipt` の 32 B がその場所）。配置の表は `docs/design/extensions/item11b-plan.md` §6.2。`closed`（出口の 1 B）はこの 240 B に入っていない。
+
 **閉じる操作は未設計。** 預かりが 0 で停止・取消済みの instance を閉じて rent を戻す命令が要る（`max_instances` の数え方も「作られた数」から「生きている数」へ変える必要がある）。
 
 ## 3. 記録（PS2 の新しい種別、案）

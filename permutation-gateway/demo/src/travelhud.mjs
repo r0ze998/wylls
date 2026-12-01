@@ -41,6 +41,8 @@ export const TEXT = {
       Away: 'This traveler has moved on.', NotFinal: 'Your village is not ready yet.', NoVillage: 'Found your village first.', BadData: 'That trade is not possible.' },
     stores: (food, ore) => `Your village: ${food} food · ${ore} ore`,
     notice: 'Travelers cannot be attacked and never block a march.',
+    // (owner r0ze 2026-11-29 Q-LP32-2 "flavour": the trades stay small in v1, and the panel says so — it promises no more)
+    scale: 'Small trades: a little ore or food when you are short. They will not grow an army.',
   },
   ja: {
     list: n => (n ? `旅人・${n}人が来訪中` : '旅人'),
@@ -60,6 +62,7 @@ export const TEXT = {
       Away: 'この旅人はもう先へ進みました。', NotFinal: '村の準備がまだです。', NoVillage: '先に村を作ってください。', BadData: 'その取り引きはできません。' },
     stores: (food, ore) => `あなたの村：食料${food}・鉱石${ore}`,
     notice: '旅人は攻撃できず、進軍の邪魔にもなりません。',
+    scale: '少しの鉱石や食料が足りないときの、小さな取り引きです。軍勢を大きくするほどの量はありません。',
   },
 };
 const LANG = () => (lang() === 'en' ? 'en' : 'ja');
@@ -87,6 +90,17 @@ export function panelModel(rec, id, talk = {}, l = 'en') {
 /** Where the Travelers button stands: the first of `slots` ({left, top}) whose w × h box is inside `view` ({w, h}), clear of
  *  every `taken` box ({l, t, r, b}) by `gap`, and free by `hit` (the browser's own answer there); null = nowhere (hidden).
  *  Pure (tests read it). fix-loop33, loop-play33 BREAK-1: at a fixed place over the page it lay on the phone's March button. */
+/**
+ * Whether the map is the first thing under a point once the HUD's own pieces are set aside: `stack` is
+ * `elementsFromPoint` (topmost first), `own` the elements to look through — each WITH everything inside it (merge-live-381:
+ * the Relations button skipped itself but not its own <svg> and <span>, so it found itself "covered" at its own slot and
+ * fled to the next one every 200 ms; clicks missed it and fell to the map). Pure.
+ */
+export function mapUnder(stack, isMap, ...own) {
+  const mine = e => own.some(o => !!o && (e === o || !!o.contains?.(e)));
+  return isMap((stack ?? []).find(e => !mine(e)));
+}
+
 export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 4) {
   for (const s of slots) {
     if (!s || !Number.isFinite(s.left) || !Number.isFinite(s.top)) continue;
@@ -98,6 +112,9 @@ export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 
   }
   return null;
 }
+
+/** Where a marker's foot stands: at its tile's point `y`, or above a name plate `rise` px high there (6 px air). Pure. */
+export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
 
 const CSS = `
 .demo-trav{position:fixed;z-index:3;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif;background:none;border:0;padding:0;cursor:pointer;color:inherit}
@@ -173,7 +190,7 @@ export function startTravelHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { const top = doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy).find(e => e !== list && !panel.contains(e)); if (!isMap(top)) return false; } return true; };
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel)) return false; } return true; };
   let placedAt = 0;
   function placeList() {
     if (list.hidden) return;
@@ -230,7 +247,7 @@ export function startTravelHud(doc = globalThis.document) {
       const trade = m.visiting && m.rates ? `<div class="dt-acts" data-dt-trade="${m.left}">
           <button type="button" class="primary" data-dt="trade" data-side="buy" ${m.left && !busy ? '' : 'disabled'}>${esc(t.buy(m.lot, m.rates.buy))}</button>
           <button type="button" data-dt="trade" data-side="sell" ${m.left && !busy ? '' : 'disabled'}>${esc(t.sell(m.lot, m.rates.sell))}</button></div>
-        <p class="dt-muted">${esc(t.left(m.left, m.max))}</p>` : '';
+        <p class="dt-muted">${esc(t.left(m.left, m.max))}</p><p class="dt-muted" data-dt-scale="1">${esc(t.scale)}</p>` : '';
       const stores = msg?.stores ? `<p class="dt-muted">${esc(t.stores(msg.stores.food, msg.stores.ore))}</p>` : '';
       next = `<header>${packSvg(m.visiting).replace('width="24" height="26"', 'width="18" height="20"')}<span data-dt-name="${esc(m.id)}">${esc(m.name)}</span><button type="button" data-dt="close">${esc(t.close)}</button></header>
         <div class="dt-body"><p class="dt-muted">${esc(m.route)} (${esc(rec.walking ? t.walking : t.resting)})</p><p data-dt-status="${m.visiting ? 'visiting' : last.home ? 'away' : 'nojoin'}">${esc(m.status)}</p>
@@ -243,6 +260,12 @@ export function startTravelHud(doc = globalThis.document) {
     panel.hidden = false;
   }
 
+  /** The name plate's height (screen px) over the trail tile the traveler stands on now, or null (map/fmap.mjs pileRise). */
+  function plateOf(x, into) {
+    if (typeof map?.pileRise !== 'function') return null;
+    const k = x.walking ? into * last.rules.speed : 0, c = x.trail[Math.min(x.trail.length - 1, Math.round(k))];
+    try { return map.pileRise({ p: c.p, q: c.q, tile: c.tile }, map.cam?.drawn?.zoom ?? map.view?.zoom); } catch { return null; }
+  }
   function placeMarks() {
     if (!last || !map || typeof map.project !== 'function') { if (marks.innerHTML) marks.innerHTML = ''; return; }
     // (between two reads of the world: the traveler walks on along its trail, at its speed)
@@ -264,7 +287,9 @@ export function startTravelHud(doc = globalThis.document) {
         if (v > 0) soon = Math.min(soon, 1000 / v);
       }
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
-      want.set(x.id, { x: Math.round(s.x), y: Math.round(s.y), visiting: !!x.visiting, name: x.name[LANG()] });
+      // (demo-phone-layout2, loop-play36 nit-8: on a village's tile — a visit — the marker stands above the village's name
+      //  plate, as the map's own captions do (fx/effects.mjs tag, map/fmap.mjs pileRise); "Tamsin" lay on "Dabourne Hamlet")
+      want.set(x.id, { x: Math.round(s.x), y: Math.round(overPlate(s.y, plateOf(x, into))), visiting: !!x.visiting, name: x.name[LANG()] });
     }
     // (each marker is one element for as long as it is on screen, moved in place: a walking traveler's marker was made anew
     //  at every step, so a press that began on it could end on its replacement and not count — verify-pr332)

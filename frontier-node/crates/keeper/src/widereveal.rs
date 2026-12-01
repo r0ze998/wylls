@@ -97,8 +97,7 @@ use frontier_abi::world_index::{
 use permutation_rules::frontier::doctrine::of_faction_v3;
 use permutation_rules::frontier::seal::{path_step, salt_of};
 use permutation_rules::frontier::travel::{
-    check_arrival_bell, is_cavalry, FLAT_HEX_SECS, MAX_PATH_PROVINCES, MAX_PATH_STEPS,
-    ROUGH_HEX_SECS,
+    is_cavalry, FLAT_HEX_SECS, MAX_PATH_PROVINCES, MAX_PATH_STEPS, ROUGH_HEX_SECS,
 };
 use serde_json::{json, Value};
 use solana_address::Address;
@@ -881,9 +880,37 @@ pub fn plan_reveal(
     let unit = tri!(unit_from_u8(t.unit).ok_or(Block::Unreadable("transit")));
     let raw = tri!(walk(&plain, t.origin, &lands, is_cavalry(unit)));
     let doctrine = tri!(of_faction_v3(t.faction).ok_or(Block::Unreadable("transit")));
-    let secs = tri!(u32::try_from(doctrine.travel_secs(raw as u64))
-        .map_err(|_| Block::Overflow("travel seconds")));
-    if check_arrival_bell(season.genesis_ts, t.depart_ts, secs, arrive).is_err() {
+    // roads (Q-RI-1 (a)): the host's village's techs for its nation, as the
+    // handler reads them (`proc::holding::departing_techs` / `march_secs`)
+    let techs = {
+        let o = frontier_abi::v2::layout::player::holding::RSV_1258;
+        match (hd.get(o), hd.get(o + 1)) {
+            (Some(&a), Some(&b)) => {
+                permutation_rules::frontier::research::VillageResearch::from_le([a, b])
+                    .effective(t.faction)
+            }
+            _ => 0,
+        }
+    };
+    let secs = tri!(
+        u32::try_from(permutation_rules::frontier::research::march_secs(
+            &permutation_rules::frontier::research::RESEARCH_V1,
+            techs,
+            doctrine.travel_bps,
+            raw as u64,
+        ))
+        .map_err(|_| Block::Overflow("travel seconds"))
+    );
+    // world4-pacing-impl: the Season's minimum lead, as the program's wide Reveal.
+    if frontier_abi::v2::pacing::check_arrival_bell(
+        season.genesis_ts,
+        t.depart_ts,
+        secs,
+        arrive,
+        season.pacing().min_lead,
+    )
+    .is_err()
+    {
         return Step::Done(Err(Block::ArrivalBell));
     }
     // The destination site under the committed tile, and the shield.

@@ -8,7 +8,9 @@
 //   off    no card, no highlight, no pill (the rail's list stays)
 import { L } from '../../lang.mjs';
 import { activeHolding } from '../fstate.mjs';
-import { onboardingState, factsOf } from '../onboarding.mjs';
+import { onboardingState, factsOf, demoCastles, demoEnded } from '../onboarding.mjs';
+import { holdingModel } from '../screens/holding.mjs';
+import { maxTrain } from './rulebook.mjs';
 import { hostRows } from '../screens/host.mjs';
 import { SCOUT, SETTLER } from '../fland.mjs';
 import { territoryEnabled } from '../territory.mjs';
@@ -16,6 +18,7 @@ import { ringOf } from '../fgeo.mjs';
 import { conquestOn, waitOf, roughAt, choosableWait } from './keephand.mjs';
 import { campChoice, campFights, ownProvinceOf } from './firstbattle.mjs';
 import { viewTile } from '../map/fog.mjs';
+import { campsOn } from '../democamps.mjs';
 import { conquestObjective, campReach } from '../screens/conquestguide.mjs';
 
 export const GUIDE_LEVELS = Object.freeze(['all', 'warn', 'off']);
@@ -61,6 +64,8 @@ export function guideTarget(FS) {
     const building = (h.queue ?? []).some(q => q && q.kind === 1 && Number(q.doneAt) > (FS.chain?.now?.() ?? 0));
     const kind = step === 'build' && building ? 'train' : step;
     if (kind === 'train' || kind === 'muster') return { step, kind, p: h.p, q: h.q, tile: h.tile };
+    // (Q-LP36-2 (a): the castle step with only tired hosts and stores for a new one: the village, with its amount)
+    if (step === 'castle') { const x = castleNewHost(FS, h); if (x) return { step, kind: x.kind, p: h.p, q: h.q, tile: h.tile, n: x.n }; }
     if (step === 'march' || step === 'claim' || step === 'castle') return null;
   }
   if (step === 'build') return { step, kind: 'build', p: h.p, q: h.q, tile: h.tile };
@@ -80,6 +85,36 @@ export function guideTarget(FS) {
   return null;
 }
 
+/** How soon a host must be able to march for the castle step to wait for it (turns), and the new host's least troops. */
+export const CASTLE_SOON_TURNS = 5;
+export const CASTLE_NEW_HOST = 200;
+/**
+ * (owner r0ze 2026-11-30 Q-LP36-2 (a); loop-play36: after the camp win the only host was tired for ~9 minutes while the
+ * stores could train 500–800, and the castle step said 「軍勢の準備を確かめる」) In the walletless demo's goal world, when every
+ * combat host of the viewer waits to march (resting or short of stamina) more than CASTLE_SOON_TURNS turns and the village
+ * can make a host of at least CASTLE_NEW_HOST troops: `{kind: 'muster', n}` when its reserve already holds them (trained:
+ * the host is formed next), else `{kind: 'train', n}` with what the stores pay for; null otherwise (and when the game has a
+ * result). Guidance only: Train and Form check and refuse as before.
+ */
+export function castleNewHost(FS, h = activeHolding(FS)) {
+  if (!h || !demoCastles(FS) || demoEnded(FS)) return null;
+  const bell = FS.nowBell ?? 0;
+  const rows = hostRows(FS).filter(r => r.unit !== SCOUT && r.unit !== SETTLER);
+  if (!rows.length) return null;
+  for (const r of rows) {
+    const w = waitOf(FS, r);
+    if (!w || (w.why !== 'resting' && w.why !== 'stamina') || !(Number(w.turn) > bell + CASTLE_SOON_TURNS)) return null;
+  }
+  const reserve = Number(h.reserve?.[0] ?? 0);
+  if (reserve >= CASTLE_NEW_HOST) return { kind: 'muster', n: Math.floor(reserve / 100) * 100 };
+  let m = null;
+  try { m = holdingModel(FS); } catch { m = null; }
+  if (!m || m.blocks?.Train?.length) return null;
+  let n = 0;
+  try { n = maxTrain(0, m.have ?? [], FS.season?.programVersion); } catch { n = 0; }
+  return n >= CASTLE_NEW_HOST ? { kind: 'train', n } : null;
+}
+
 /** (pt-first-battle) The camp the conquest guide's camp step names, with the ready host: `{p, q, tile, host}` or null. */
 export function campTarget(FS) {
   const host = hostRows(FS).find(r => r.unit !== SCOUT && r.unit !== SETTLER && choosableWait(waitOf(FS, r), r)) ?? null;
@@ -88,6 +123,25 @@ export function campTarget(FS) {
   //  with the same one fog exception, a camp in a province of the viewer's own village — hud/firstbattle.mjs ownProvinceOf)
   const c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), own: ownProvinceOf(FS), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) });
   return c?.winnable ? { p: c.camp.p, q: c.camp.q, tile: c.camp.tile, host: String(host.id) } : null;
+}
+
+/** The troops the guide's train and form cards start at (outside a world with bandit camps). */
+export const GUIDE_TROOPS = 200;
+/**
+ * (demo-design-batch, owner r0ze 2026-11-29 15:03 Q-LP33-3 "defaults win") The troops the guide's train and form cards
+ * start at: in a world with bandit camps (democamps.mjs campsOn: the walletless demo) the troops that beat the nearest
+ * camp the guide would point the village's first host at even at the worst roll — campChoice's own `need`, with the
+ * guide's fog and its care for rough terrain —, rounded up to a hundred and never under GUIDE_TROOPS; else GUIDE_TROOPS.
+ * loop-play33 game 1: the defaults 200 / 200 met a 300 camp and retreated. The cards still cap it at what the stores
+ * pay for and what the reserve holds.
+ */
+export function guideTroops(FS, h = activeHolding(FS)) {
+  if (!h || !campsOn(FS) || !Number.isInteger(h.p) || !Number.isInteger(h.q)) return GUIDE_TROOPS;
+  // (as every call: the march card's route question too — a camp no march from the village reaches is not the one)
+  let c = null;
+  const host = { unit: 0, troops: 100, p: h.p, q: h.q, tile: h.tile };
+  try { c = campChoice(FS, host, { seen: (p, q, t) => viewTile(p, q, t, 2), own: ownProvinceOf(FS), rough: (p, q, t) => roughAt(FS, p, q, t), reach: camp => campReach(FS, host, camp) }); } catch { c = null; }
+  return Number.isInteger(c?.need) && c.need > 0 ? Math.max(GUIDE_TROOPS, Math.ceil(c.need / 100) * 100) : GUIDE_TROOPS;
 }
 
 /** The guide card's button for a target. */

@@ -73,11 +73,22 @@ pub const PUBLIC_RETRIES: u32 = 6;
 /// every method, as before. [`PacerScope::Process`] (or
 /// `FCLIENT_PACER_SCOPE=process` in the environment when the pacer is
 /// built) restores the old behaviour: every 429 pushes back every method.
+///
+/// Per-method minimum gaps (keeper-firstread-chunk, [`Pacer::with_gaps`]):
+/// a method given its own gap G is also spaced G from its previous call of
+/// the same method (turn start to turn start), waiting outside the turn
+/// queue like a penalty so the other methods keep their `min_gap` turns. A
+/// public node's per-method budget (devnet ≈ 10 calls per 10 s) is then
+/// never exceeded in the first place: one `getTransaction` per 1,050 ms
+/// reads ≈ 0.95 tx/s with no 429, where the 400 ms process gap read ≈ 0.58
+/// tx/s (a 429 every ≈ 17 s, each costing `Retry-After: 10` + jitter).
 #[derive(Debug)]
 pub struct Pacer {
     pub min_gap: Duration,
     pub max_penalty: Duration,
     pub scope: PacerScope,
+    /// Methods with their own minimum gap ([`Pacer::with_gaps`]).
+    method_gaps: Vec<(String, Duration)>,
     /// The process-wide turn (FIFO: held across the gap wait).
     gap: tokio::sync::Mutex<Option<tokio::time::Instant>>,
     /// Penalties by method ([`ALL_METHODS`]: every method); never held
@@ -125,6 +136,8 @@ struct MethodState {
     /// Throttles not yet logged, and when the last line was written.
     unlogged: u64,
     logged_at: Option<tokio::time::Instant>,
+    /// The method's own gap is over at ([`Pacer::with_gaps`]).
+    paced_until: Option<tokio::time::Instant>,
 }
 
 /// One method's counters ([`Pacer::methods`]).
@@ -142,11 +155,37 @@ impl Pacer {
         Pacer::with_scope(min_gap, max_penalty, PacerScope::from_env())
     }
 
+    /// [`Pacer::new`] with per-method gaps ([`Pacer::with_gaps`]).
+    pub fn new_with_gaps(
+        min_gap: Duration,
+        max_penalty: Duration,
+        gaps: &[(&str, Duration)],
+    ) -> Arc<Pacer> {
+        Pacer::with_gaps(min_gap, max_penalty, PacerScope::from_env(), gaps)
+    }
+
     pub fn with_scope(min_gap: Duration, max_penalty: Duration, scope: PacerScope) -> Arc<Pacer> {
+        Pacer::with_gaps(min_gap, max_penalty, scope, &[])
+    }
+
+    /// [`Pacer::with_scope`] where each `(method, gap)` of `gaps` is also
+    /// spaced `gap` from its own previous call (type note). A zero gap, or
+    /// one not above `min_gap`, changes nothing for that method.
+    pub fn with_gaps(
+        min_gap: Duration,
+        max_penalty: Duration,
+        scope: PacerScope,
+        gaps: &[(&str, Duration)],
+    ) -> Arc<Pacer> {
         Arc::new(Pacer {
             min_gap,
             max_penalty: max_penalty.max(Duration::from_millis(1)),
             scope,
+            method_gaps: gaps
+                .iter()
+                .filter(|(m, g)| *m != ALL_METHODS && *g > min_gap)
+                .map(|(m, g)| (m.to_string(), *g))
+                .collect(),
             gap: tokio::sync::Mutex::new(None),
             penalties: std::sync::Mutex::new(Default::default()),
             calls: AtomicU64::new(0),
@@ -159,14 +198,23 @@ impl Pacer {
     }
 
     /// When `method` may go next because of penalties (its own or the
-    /// every-method one), if that is later than `now`.
+    /// every-method one) or its own gap, if that is later than `now`.
     fn held_until(&self, method: &str, now: tokio::time::Instant) -> Option<tokio::time::Instant> {
         let m = self.map();
         [method, ALL_METHODS]
             .iter()
             .filter_map(|k| m.get(*k).and_then(|s| s.until))
+            .chain(m.get(method).and_then(|s| s.paced_until))
             .filter(|u| *u > now)
             .max()
+    }
+
+    /// `method`'s own minimum gap ([`Pacer::with_gaps`]; zero: none).
+    pub fn gap_of(&self, method: &str) -> Duration {
+        self.method_gaps
+            .iter()
+            .find(|(m, _)| m == method)
+            .map_or(Duration::ZERO, |(_, g)| *g)
     }
 
     /// Waits for a turn of any method (as [`Pacer::turn_for`] of a method
@@ -201,9 +249,15 @@ impl Pacer {
                     continue;
                 }
             }
-            *next = Some(tokio::time::Instant::now() + self.min_gap);
+            let at = tokio::time::Instant::now();
+            *next = Some(at + self.min_gap);
+            let own = self.gap_of(method);
             let mut m = self.map();
-            m.entry(method.to_string()).or_default().calls += 1;
+            let st = m.entry(method.to_string()).or_default();
+            st.calls += 1;
+            if !own.is_zero() {
+                st.paced_until = Some(at + own);
+            }
             return;
         }
     }

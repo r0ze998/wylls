@@ -22,6 +22,14 @@
 //! backup_delay_slots = 0                      # W6T-2: a backup keeper's settle delay
 //! # feed = "rpc" only: where the polled feed persists (default "<journal>.feed"; "off": in memory only)
 //! feed_store = "keeper.journal.sqlite.feed"
+//! # feed = "rpc" only: transactions one poll fetches (the first read in chunks; 0 = all at once)
+//! feed_pull_max = 500
+//! # least gap between two getTransaction / getSignaturesForAddress calls (default 1050 on https://)
+//! rpc_feed_gap_ms = 1050
+//! # feed = "rpc" only, OFF unless set: a herald's findex archive on this host to take
+//! # listed transactions from before getTransaction (checked; keeper-herald-share)
+//! feed_shared_archive = "/path/to/herald/findex/archive"
+//! feed_shared_check_every = 16
 //! ```
 //!
 //! The parser reads the flat subset of TOML the file uses (`key = value`
@@ -38,6 +46,18 @@ use solana_address::Address;
 /// The default ExtendFrontier cap of the keeper: `permutation_prize::MAX_RING`
 /// (17), restated here: the keeper does not link the prize program.
 pub const EXTEND_MAX_RING_DEFAULT: u16 = 17;
+
+/// `keeper.toml` `feed_pull_max`'s default (keeper-firstread-chunk): one
+/// chunk ≈ 9 min of `getTransaction` at the devnet budget, so a restart
+/// mid-read loses at most that much. Smaller chunks cost more listing: each
+/// poll lists the node's whole remaining history newest first (1,000 per
+/// `getSignaturesForAddress` page), so a 21k-transaction first read lists
+/// ≈ 483 pages at 500 per chunk but ≈ 4,600 at the herald's 50.
+pub const FEED_PULL_MAX_DEFAULT: usize = 500;
+
+/// `rpc_feed_gap_ms`'s default on an `https://` RPC: ≤ 10 calls of one
+/// method in any 10 s with a 5 % margin (≈ 0.95 calls/s).
+pub const RPC_FEED_GAP_PUBLIC_MS: u64 = 1_050;
 
 /// The largest `rim_per_wedge`: a wedge's arc on ring 129 has 129
 /// provinces.
@@ -260,7 +280,9 @@ pub struct KeeperConfig {
     pub fallback_lag_slots: u64,
     /// Not landed after this many slots at a bid ≥ p_tip → contested.
     pub contested_slots: u64,
-    /// A seed cache not landed after this many slots switches nonce.
+    /// A seed cache not landed after this many slots switches nonce. Both
+    /// versions may land; the second cache closes after the archive too
+    /// (fix-fkfs2).
     pub nonce_switch_slots: u64,
     /// Bells scanned back for missing anchors at start.
     pub rescan_bells: u32,
@@ -427,6 +449,38 @@ pub struct KeeperConfig {
     /// `<journal>.feed` beside the journal; `"off"`: in memory only (every
     /// restart re-reads the whole history, as before).
     pub feed_store: FeedStoreConf,
+    /// `feed = "rpc"`: the most transactions one poll fetches and hands
+    /// back (keeper-firstread-chunk; `findex::RpcPoll::max_batch`). A
+    /// first read (no store, or one moved aside) then proceeds in chunks,
+    /// each appended to the feed store before the next is fetched: a
+    /// restart mid-read resumes after the last stored chunk instead of
+    /// starting over, and every tick between two chunks runs the duties
+    /// that do not wait for the feed (payer care, the beacon, outcome
+    /// polls). Default 500; 0 = no cap (the whole backlog in one poll, as
+    /// before).
+    pub feed_pull_max: usize,
+    /// `feed = "rpc"`: least time between two calls of the SAME feed
+    /// method (`getTransaction`, `getSignaturesForAddress`) on top of
+    /// `rpc_min_gap_ms` (keeper-firstread-chunk, `fclient::rpc::Pacer::
+    /// with_gaps`): the public devnet RPC allows ≈ 10 calls of one method
+    /// per 10 s per IP and answers more with 429 + `Retry-After: 10`.
+    /// Default 1,050 ms when an `rpc` URL is `https://` (a public node),
+    /// 0 (none) otherwise; 0 = none.
+    pub rpc_feed_gap_ms: Option<u64>,
+    /// `feed = "rpc"`, keeper-herald-share: the directory of another
+    /// process's `findex::Archive` on this host (the herald's
+    /// `<data>/findex/archive`) to take listed transactions from before
+    /// asking the node with `getTransaction` (`findex::shared`: the listing
+    /// and its continuity checks stay the keeper's own; every record is
+    /// checked against the node's listing and its signatures, and sampled
+    /// ones against the node's own answer; any failure turns sharing off
+    /// for the process). `None` (the default): every transaction is
+    /// fetched from the node, exactly as before.
+    pub feed_shared_archive: Option<PathBuf>,
+    /// `feed_shared_archive`'s sampling: about one in this many records
+    /// taken from it is also fetched from the node and compared (default
+    /// [`findex::shared::CHECK_EVERY_DEFAULT`] 16; 1 = every record).
+    pub feed_shared_check_every: u64,
     /// Least time between two JSON-RPC calls of this keeper to its `rpc`
     /// (every client shares one pacer; an HTTP 429 backs off its method,
     /// a 503 every method: rpc-pacer-per-method).
@@ -527,6 +581,10 @@ impl KeeperConfig {
             feed_origin: None,
             feed_witness: None,
             feed_store: FeedStoreConf::BesideJournal,
+            feed_pull_max: FEED_PULL_MAX_DEFAULT,
+            rpc_feed_gap_ms: None,
+            feed_shared_archive: None,
+            feed_shared_check_every: findex::shared::CHECK_EVERY_DEFAULT,
             rpc_min_gap_ms: None,
             api_rpc_gap_ms: None,
         }
@@ -547,6 +605,17 @@ impl KeeperConfig {
                 Some(PathBuf::from(p))
             }
         }
+    }
+
+    /// The per-method gap of the feed's methods ([`Self::rpc_feed_gap_ms`]).
+    pub fn rpc_feed_gap(&self) -> std::time::Duration {
+        let public = self.rpc.iter().any(|u| u.starts_with("https://"));
+        std::time::Duration::from_millis(self.rpc_feed_gap_ms.unwrap_or(
+            match (self.feed, public) {
+                (FeedSource::Rpc, true) => RPC_FEED_GAP_PUBLIC_MS,
+                _ => 0,
+            },
+        ))
     }
 
     /// The pacing gap of this keeper's RPC calls ([`Self::rpc_min_gap_ms`]).
@@ -595,6 +664,17 @@ impl KeeperConfig {
                 if self.feed_store != FeedStoreConf::BesideJournal {
                     return Err("`feed_store` needs feed = \"rpc\"".into());
                 }
+                if self.feed_pull_max != FEED_PULL_MAX_DEFAULT || self.rpc_feed_gap_ms.is_some() {
+                    return Err("`feed_pull_max` / `rpc_feed_gap_ms` need feed = \"rpc\"".into());
+                }
+                if self.feed_shared_archive.is_some()
+                    || self.feed_shared_check_every != findex::shared::CHECK_EVERY_DEFAULT
+                {
+                    return Err(
+                        "`feed_shared_archive` / `feed_shared_check_every` need feed = \"rpc\""
+                            .into(),
+                    );
+                }
             }
             FeedSource::Rpc => {
                 if self.feed_poll_ms < 200 {
@@ -605,6 +685,21 @@ impl KeeperConfig {
                 }
                 if let Some(w) = &self.feed_witness {
                     url_ok(w, "feed_witness")?;
+                }
+                if self.feed_shared_check_every == 0 {
+                    return Err("`feed_shared_check_every` must be at least 1".into());
+                }
+                if self.feed_shared_check_every != findex::shared::CHECK_EVERY_DEFAULT
+                    && self.feed_shared_archive.is_none()
+                {
+                    return Err("`feed_shared_check_every` needs `feed_shared_archive`".into());
+                }
+                if let (Some(a), FeedStoreConf::Dir(d)) =
+                    (&self.feed_shared_archive, &self.feed_store)
+                {
+                    if a == d {
+                        return Err("`feed_shared_archive` is the keeper's own `feed_store`".into());
+                    }
                 }
             }
         }
@@ -868,6 +963,10 @@ impl KeeperConfig {
         if let Some(v) = take("rpc_min_gap_ms") {
             c.rpc_min_gap_ms = Some(int(v, "rpc_min_gap_ms")?);
         }
+        if let Some(v) = take("rpc_feed_gap_ms") {
+            c.rpc_feed_gap_ms = Some(int(v, "rpc_feed_gap_ms")?);
+        }
+        num!("feed_pull_max", feed_pull_max, usize);
         if let Some(v) = take("api_rpc_gap_ms") {
             c.api_rpc_gap_ms = Some(int(v, "api_rpc_gap_ms")?);
         }
@@ -880,6 +979,14 @@ impl KeeperConfig {
         if let Some(v) = take("feed_witness") {
             c.feed_witness = Some(s(v, "feed_witness")?);
         }
+        if let Some(v) = take("feed_shared_archive") {
+            let d = s(v, "feed_shared_archive")?;
+            if d.is_empty() {
+                return Err("`feed_shared_archive`: a directory".into());
+            }
+            c.feed_shared_archive = Some(PathBuf::from(d));
+        }
+        num!("feed_shared_check_every", feed_shared_check_every, u64);
         if let Some(v) = take("feed_store") {
             let d = s(v, "feed_store")?;
             c.feed_store = match d.as_str() {

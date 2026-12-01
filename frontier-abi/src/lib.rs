@@ -80,3 +80,9 @@ pub const ABI_VERSION: u16 = 1;
 /// (`--features feature-coexist`) only.
 #[cfg(any(test, feature = "feature-coexist"))]
 pub mod feature_registry;
+
+/// ⑥ creation chain link, slice 2 (TEST-ONLY, the feature below): the Rust
+/// mirror of the planned publication accounts. Absent from every default
+/// build; nothing routes it (`scripts/ci/flag-off.py` holds the gate).
+#[cfg(feature = "creation-experimental")]
+pub mod creation;

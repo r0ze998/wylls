@@ -261,7 +261,7 @@ roster is `operators.json` and their log `operators.out` in the world's director
     page shows no send button). Requests and answers are records only; a caravan is sent from the village card.
 
 ### (7) Operator AI residents at war (TEST-ONLY, owner t359u 2026-11-19)
-Add to the capture demo command (both words are refused without `--operator-residents` and the capture demo):
+Add to the capture demo command (2026-12-01: `--operator-war` is refused only without `--operator-residents` and `--march-trial`; it works on any natural world — kept, wide or the capture demo — and `scripts/play-local.sh` adds it to every world with AI residents by default; `local-play-launcher.mjs` `OperatorWarNeedsResidentsTrial`):
 ```bash
 --operator-residents 12 --operator-war operator-war-v1 --demo-scale 15
 ```

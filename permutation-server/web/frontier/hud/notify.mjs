@@ -31,14 +31,18 @@ export const NOTIFY_KEY = 'ps-fnotify:v1';
 /** An event's key is not told again for this many turns. */
 export const DEDUP_BELLS = 6;
 
-/** The settings' words for each kind (a function: the language can change). */
+/**
+ * The settings' words for each kind (a function: the language can change). `castles` true: the world's keeps are the
+ * walletless demo's flag castles (screens/onboarding.mjs demoGoal), and the words say so (fix-loop36, loop-play36 nit-6:
+ * the demo's settings said 「砦」 / "keep" for what every other line of it calls a flag castle).
+ */
 export const KIND_LABEL = Object.freeze({
-  attacked: () => L`攻撃を受けたとき（村の包囲・砦への攻撃・村や領地を奪われた・隊商や貯蔵庫を奪われた・軍勢が襲われた）`,
+  attacked: (castles = false) => (castles ? L`攻撃を受けたとき（村の包囲・旗の城への攻撃・村や領地を奪われた・隊商や貯蔵庫を奪われた・軍勢が襲われた）` : L`攻撃を受けたとき（村の包囲・砦への攻撃・村や領地を奪われた・隊商や貯蔵庫を奪われた・軍勢が襲われた）`),
   report: () => L`戦いの報告が届いたとき`,
   incoming: () => L`敵の軍勢が村に来るかもしれないとき`,
   hostReady: () => L`軍勢がまた出陣できるようになったとき`,
   upkeep: () => L`土地の維持費が払えていないとき`,
-  keepHeld: () => L`砦を取り終えたとき`,
+  keepHeld: (castles = false) => (castles ? L`旗の城を取り終えたとき` : L`砦を取り終えたとき`),
 });
 /** A system notification's title per kind. */
 export const KIND_TITLE = Object.freeze({

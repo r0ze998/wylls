@@ -344,6 +344,23 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
       if (done > 0) (done <= now ? builds : pendingBuilds).add(`${h.p},${h.q},${h.site},${queueItem(q) ?? -1},${done}`);
     }
   }
+  // (fix-loop36, loop-play36 nit-4) Whose hosts arrived where nobody fought, and which hosts stand in the viewer's
+  // provinces now. "A host arrived in Province 2,-2. Nobody fought" came turn after turn and never said whose: the
+  // province's own entries say it — an arrival stands from the turn after its clash (`fromBell` = bell + 1) — and a host
+  // that already stood in the province at the last look is not news when it moves to another of its tiles
+  const arrivers = new Map(), present = new Set();
+  for (const key of own) {
+    const entries = FS.provinces?.get?.(key)?.province?.entries;
+    if (!Array.isArray(entries)) continue;
+    for (const e of entries) if (e && Number(e.state) > 0 && e.id !== undefined && e.id !== null) present.add(`${key},${String(e.id)}`);
+  }
+  for (const k of clashes) {
+    if (fights.get(k) !== 0) continue;
+    const [p, q, b] = k.split(',').map(Number), entries = FS.provinces?.get?.(`${p},${q}`)?.province?.entries;
+    if (!Array.isArray(entries)) continue;
+    arrivers.set(k, entries.filter(e => e && Number(e.state) > 0 && Number(e.fromBell) === b + 1 && Number.isInteger(Number(e.faction)))
+      .map(e => ({ id: String(e.id), faction: Number(e.faction) })));
+  }
   // (the results of the viewer's own explorations, from the log's EXPLORE_RESULT records: "host:turn" → Works earned)
   const explored = new Map();
   for (const x of FS.chronicle ?? []) {
@@ -375,7 +392,9 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   const returns = Array.isArray(FS.conquest?.events) ? new Map((FS.conquest.returns ?? []).filter(e => homes.has(`${e.p},${e.q},${e.site}`)).map(e => [String(e.seq), e])) : null;
   // (`chron`, `seen`: the measure of what is news among the records of the viewer's provinces — this look's own,
   // or, under a chronicle of another world than the villages' (`away`), the look before's, handed on: see above)
-  const next = { bell: FS.nowBell ?? null, now, who, chron: away ? prev.chron : FS.chronicleWorld, keeps, returns, territory, territoryKnown, territorySeen, marches, kept, said: new Set(), held: new Set(), builds, pendingBuilds, holdings, clashes, seen: away ? seenAt(prev) : clashes, fights, still, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
+  // (`arrivers`, `present`: the main line's fix-loop36, above — whose hosts arrived where nobody fought, and which
+  // hosts stand in the viewer's provinces at this look)
+  const next = { bell: FS.nowBell ?? null, now, who, chron: away ? prev.chron : FS.chronicleWorld, keeps, returns, territory, territoryKnown, territorySeen, marches, kept, said: new Set(), held: new Set(), builds, pendingBuilds, holdings, clashes, seen: away ? seenAt(prev) : clashes, fights, still, arrivers, present, explored, incoming: new Set((FS.incoming ?? []).map(w => `${w.bell},${w.holding.p},${w.holding.q}`)) };
   if (prev) {
     // (what diffFeed tells between `prev` and this snapshot, by its own two readers: the turns its lines tell of
     // join `said`, the records it holds back are `held`)
@@ -400,7 +419,16 @@ export function ownClashesFrom(list, prev, next) {
   const add = (d, bell) => { if (d && Number.isInteger(bell) && !out.some(x => x.p === d.p && x.q === d.q && x.bell === bell)) out.unshift({ p: d.p, q: d.q, tile: d.tile ?? null, bell }); };
   for (const m of next?.marches?.values() ?? []) if (m.pipeline === 'resolved') add(m.dest, m.bell);
   for (const [k, m] of prev?.marches ?? []) if (!next?.marches?.has(k) && Number.isInteger(next?.bell) && Number.isInteger(m.bell) && next.bell > m.bell) add(m.dest, m.bell);
-  return out.sort((a, b) => b.bell - a.bell).slice(0, OWN_CLASHES_MAX);
+  // (fix-loop26: each keeps the engagements of its CLASH record once one is read — the snapshot's `fights` —, so a turn
+  //  nobody fought stays known as that after the record has left the page's chronicle (its last 400 records: at ×60 with
+  //  AI residents the record of the first march was gone by turn 69, and the guide counted the no-battle arrival as the
+  //  first battle again). Only a number the record gave is kept; nothing is said of a clash whose record was never read)
+  const kept = out.map(x => {
+    if (Number.isFinite(x.engagements)) return x;
+    const n = next?.fights?.get?.(`${x.p},${x.q},${x.bell}`);
+    return Number.isFinite(n) ? { ...x, engagements: n } : x;
+  });
+  return kept.sort((a, b) => b.bell - a.bell).slice(0, OWN_CLASHES_MAX);
 }
 
 /** The marches whose resolution line is made between two snapshots — those in the list, then those kept while off it —, each with what it is compared with. */
@@ -580,7 +608,15 @@ function diffFeedNow(prev, next) {
     // with neighbours it would be raised every turn)
     if (next.still?.has(c)) continue;   // (LP14-7: nobody arrived and nobody fought — a host only stood there: not news)
     if (next.fights?.get(c) === 0) {
-      if (!out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) out.push({ id: `cl:${c}`, kind: 'march', bell, p, q, quiet: true, text: L`${noticeProvince(p, q)}に軍勢が着きました。戦いはありませんでした（ターン ${fmtNum(b)}）` });
+      if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;
+      // (fix-loop36, loop-play36 nit-4: said with whose hosts they were, and only for a host that was not standing in the
+      //  province at the last look; with no entries read — or no arrival found in them — as before)
+      const who = next.arrivers?.get(c) ?? [], fresh = who.filter(a => !prev.present?.has(`${p},${q},${a.id}`));
+      if (who.length && !fresh.length) continue;
+      const nations = [...new Set(fresh.map(a => a.faction))].map(f => factionName(f));
+      out.push({ id: `cl:${c}`, kind: 'march', bell, p, q, quiet: true, text: nations.length
+        ? L`${noticeProvince(p, q)}に${nations.join(L`・`)}の軍勢が着きました。戦いはありませんでした（ターン ${fmtNum(b)}）`
+        : L`${noticeProvince(p, q)}に軍勢が着きました。戦いはありませんでした（ターン ${fmtNum(b)}）` });
       continue;
     }
     out.push({ id: `cl:${c}`, kind: 'battle', bell, p, q, battle: { p, q, bell: b }, text: L`${noticeProvince(p, q)}で戦いがありました（ターン ${fmtNum(b)}）` });
@@ -712,11 +748,14 @@ export function liveToasts(feed, { dismissed = new Set(), now = Date.now(), stan
   // (an alarm whose threat stands no longer is no notice any more: on real records a banner was taken and, under the
   // line that said so, 「いつ取られてもおかしくありません」 still stood with its 軍勢を送る for as long as a fresh notice lives)
   const live0 = feed.filter(x => !x.quiet && !dismissed.has(x.id) && now - (x.at ?? 0) < TOAST_MS && !(x.alarm && standing && !standing.has(x.id)));
+  // (`over`, Q-V373-1 (a): a warning told before the game ended — the walletless demo's "… wins in 18 turns unless you take
+  //  one back" — is no notice once the game has a result; it stays in the list, greyed. demo/src/goalhud.mjs endWarnings)
+  const live0b = live0.filter(x => !x.over);
   // (a turn's summary that sums nothing but lines of the prototype rule "banners" which are themselves still notices
   // says less than they do: on a phone, which shows one notice, 「ターン 203 のまとめ：旗（試作） 1」 stood in place of
   // 「あなたの旗がほつれました」 and of 「あなたの旗が倒されました」. It is in the list; it is no notice while they are.)
-  const shown = new Map(live0.map(x => [x.id, x]));
-  const live = live0.filter(x => !(x.kind === 'summary' && x.items?.length && x.items.every(id => shown.get(id)?.proto)));
+  const shown = new Map(live0b.map(x => [x.id, x]));
+  const live = live0b.filter(x => !(x.kind === 'summary' && x.items?.length && x.items.every(id => shown.get(id)?.proto)));
   // (`standing`: the ids of alarms that still stand — a banner under threat, prototype rule "banners" —: such a notice
   // stays, first, for as long as its threat does, whatever newer notices come; a phone shows one notice, and a threat
   // that came while a sheet was open was pushed out by the next line and told only in the turn's summary)
@@ -781,7 +820,7 @@ export const CENTRE_SHOWN = 5;
 /** The notification list ("More"): the newest in sight, the rest behind a fold. */
 export function renderCentre(feed, filter = 'all') {
   const list = feed.filter(x => inFilter(x, filter));
-  const rowOf = x => html`<li class="feed-${x.kind}"><span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span><span class="feed-text">${lineText(x)}${sideTag(x)} ${stamp(x)}</span>${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}</li>`;
+  const rowOf = x => html`<li class="feed-${x.kind}${x.over ? ' feed-over' : ''}"><span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span><span class="feed-text">${lineText(x)}${sideTag(x)} ${stamp(x)}</span>${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}</li>`;
   const first = list.slice(0, CENTRE_SHOWN), rest = list.slice(CENTRE_SHOWN);
   return html`<section class="vcard" aria-labelledby="feed-title">${cardHead({ id: 'feed-title', ic: 'bell', title: L`お知らせ`, side: list.length ? chip(fmtNum(list.length)) : '' })}
     <div class="seg" role="group" aria-label="${L`絞り込み`}">${FEED_FILTERS.map(f => html`<button type="button" class="seg-btn" data-act="feed-filter" data-f="${f}" aria-pressed="${f === filter ? 'true' : 'false'}">${FILTER_TEXT[f]()}</button>`)}</div>

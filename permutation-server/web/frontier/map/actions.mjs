@@ -688,7 +688,17 @@ export function paintTag(g, x, y, text, { zoom = 1, tone = 'plain', place = 'abo
   return { x: cx - tw / 2, y: top, w: tw, h: th };
 }
 
-/** The mark of a refusal on its tile: an ember ring with a bar through it, fading. */
+/**
+ * How the bar of a refusal crosses its tile: from `from` to `to` of the tile's own size (×RADIUS, upper left to lower
+ * right, the no-entry sign's stroke), and how wide its pale line and its dark underlay are (screen px).
+ */
+export const REFUSAL_BAR = Object.freeze({ from: [-0.42, -0.3], to: [0.42, 0.3], line: 3.4, under: 7 });
+/**
+ * The mark of a refusal on its tile: an ember ring with a bar through it, fading. (㉔-1: the bar was in this comment but
+ * not drawn; in grayscale and for a red-green colour-blind eye the ember ring alone sank into the land — WCAG 2.2 SC 1.4.1,
+ * colour is not the only sign, as the targets' glyphs already do. The bar is a pale line on a dark underlay: it reads by
+ * light and shape, not by hue.)
+ */
 export function paintRefusal(g, hex, { zoom = 1, age = 0, still = false } = {}) {
   if (!hex || !g?.save) return;
   const k = lineScale(zoom), c = project(hex.q, hex.r);
@@ -700,6 +710,11 @@ export function paintRefusal(g, hex, { zoom = 1, age = 0, still = false } = {}) 
   g.globalAlpha = 0.3 * fade * pop; g.fillStyle = 'rgba(226,85,61,1)'; g.fill();
   g.globalAlpha = fade; g.strokeStyle = 'rgba(14,22,20,.8)'; g.lineWidth = 5.5 * k; g.stroke();
   g.strokeStyle = '#ff8a6a'; g.lineWidth = 2.6 * k; g.stroke();
+  // the bar through it
+  const [fx, fy] = REFUSAL_BAR.from, [tx, ty] = REFUSAL_BAR.to, s = RADIUS * pop;
+  g.beginPath(); g.moveTo(c.x + fx * s, c.y + fy * s); g.lineTo(c.x + tx * s, c.y + ty * s);
+  g.globalAlpha = 0.85 * fade; g.strokeStyle = 'rgba(14,22,20,1)'; g.lineWidth = REFUSAL_BAR.under * k; g.stroke();
+  g.globalAlpha = fade; g.strokeStyle = '#ffe9e2'; g.lineWidth = REFUSAL_BAR.line * k; g.stroke();
   g.restore();
 }
 

@@ -650,3 +650,22 @@ test('nothing is "fighting" for history: a clash is told only while it is this b
   FS.overviews = new Map([[2, { bell: 41, provinces: [{ ...REC, clash: true }] }]]);
   assert.equal(inspect.inspectModel(FS, () => TERRAIN).clash, true);
 });
+
+// ㉔-1: a refused tap's mark is not colour alone (WCAG 2.2 SC 1.4.1): the bar its comment promised is drawn, a pale line on a
+// dark underlay, so it reads in grayscale and for a red-green colour-blind eye.
+test('㉔-1: the refusal mark has its bar through the tile — pale over dark, not hue alone', () => {
+  const g = recorder();
+  ACT.paintRefusal(g, home, { zoom: 1.3, age: 300 });
+  const c = g.calls, at = project(home.q, home.r);
+  const moves = c.filter(x => x[0] === 'moveTo'), lines = c.filter(x => x[0] === 'lineTo');
+  const bar = moves.find(m => Math.abs(m[1] - (at.x + ACT.REFUSAL_BAR.from[0] * RADIUS)) < 1e-6 && Math.abs(m[2] - (at.y + ACT.REFUSAL_BAR.from[1] * RADIUS)) < 1e-6);
+  assert.ok(bar, 'the bar starts at the upper left of the tile');
+  assert.ok(lines.some(l => Math.abs(l[1] - (at.x + ACT.REFUSAL_BAR.to[0] * RADIUS)) < 1e-6), 'and ends at its lower right');
+  const strokes = c.map((x, i) => [x, i]).filter(([x]) => x[0] === '=' && x[1] === 'strokeStyle').map(([x]) => x[2]);
+  assert.deepEqual(strokes.slice(-2), ['rgba(14,22,20,1)', '#ffe9e2'], 'a dark underlay, then the pale line');
+  assert.ok(ACT.REFUSAL_BAR.under > ACT.REFUSAL_BAR.line, 'the underlay is wider than the line');
+  // (fading out with the note, as the ring)
+  const late = recorder(); ACT.paintRefusal(late, home, { zoom: 1.3, age: ACT.NOTE_MS + 10 });
+  assert.ok(late.calls.filter(x => x[0] === '=' && x[1] === 'globalAlpha').every(x => x[2] === 0), 'gone with its note');
+});
+

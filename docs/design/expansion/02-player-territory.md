@@ -139,6 +139,12 @@ Options and recommendations: the inbox file named at the top.
 
 ## 10. Devnet upgrade and the new world (do not deploy without r0ze; never 01:30–03:30 JST)
 
+**Status 2026-12-01: all of this is done.** The program was upgraded (live `.so` 245ce1ab… since 2026-11-26), world 3
+was created with `S1_DEVNET_TERRITORY` and `NeutralTerritoryV1` on 2026-11-26, `stack/src/operator.rs` takes the keep
+holder from the profile's `wide.keepHolder`, keeper A runs the `territory` role (`keeper/src/territory.rs`, #221), and
+the gateway's devnet act list carries `TerritoryClaim`. The steps below are the record of the plan
+(`../../frontier/devnet/NEW-WORLD-RUNBOOK.md`).
+
 1. Build: `scripts/build-frontier-devnet-playable-sbf.sh --twice` on the merged commit. Measured on this branch
    (2f1dc354 + later JS-only commits): 3,511,888 B, under the deployed `max_len` 4,308,992 (≈ 797 KB spare; no
    extend needed). sha256 of that build: 603544700edb… (report territory-impl). Rebuild on the merged commit.

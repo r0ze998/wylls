@@ -56,6 +56,11 @@ feature-coexist = []
 # (0x4804, V3) through `world_index::expedition_dispatch_ix::{PROGRAM_VERSION, LANE_RULESET_HASH}`. No program build
 # enables it (the program's coexist lane is `permutation-frontier` `localnet-coexist-sbf`); off by default.
 coexist-lane = ["world-index-experimental"]
+# TEST-ONLY, ⑥ creation chain link slice 2 (docs/design/creation/item6-chainlink-plan.md §4): `creation`, the Rust
+# mirror of the JS-pinned CreationEntry / CreationVersion layouts, seeds and addresses, with parity tests against
+# workstreams/06-creation. Not routed by the program; no build that ships enables it (scripts/ci/flag-off.py poisons
+# its source); off by default, no new dependency.
+creation-experimental = []
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

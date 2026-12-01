@@ -146,10 +146,14 @@ export function createWyllsMcp({ auth, game, store, now = Date.now, log = () => 
     // pushed into the answer every resident reads first, so a resident that never asks for them still sees them (CivBench:
     // "not asking" was the failure). A failed goals read is said, never a stale or made-up digest.
     if (worldGoalsOn) {
-      let g;
-      try { g = await game.worldGoals(principal); } catch (e) { g = { on: false, why: `${e.code ?? 'Error'}: ${String(e.message ?? e).slice(0, 160)}` }; }
+      let g, w = null;
+      try {
+        if (typeof game.goalsAndPaths === 'function') ({ worldGoals: g, winPaths: w } = await game.goalsAndPaths(principal)); else g = await game.worldGoals(principal);
+      } catch (e) { g = { on: false, why: `${e.code ?? 'Error'}: ${String(e.message ?? e).slice(0, 160)}` }; }
       body.worldGoals = g;
       body.warnings = g?.on ? g.warnings : [];
+      // (item ㉒: EVERY win path, each with live/why, its warnings tagged by path — territory's are the `warnings` above)
+      if (w) { const { territory, ...rest } = w; body.winPaths = rest; }
     }
     // (P5, off by default: WYLLS_MCP_NARRATE=1) a short English narration made only from this same answer
     if (readOnly && game.narrate === true) body.narration = narrate({ status: body, goals: body.worldGoals ?? null });

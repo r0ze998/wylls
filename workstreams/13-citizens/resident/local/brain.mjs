@@ -101,6 +101,23 @@ export function planBuildsReal(h, perHour, depth, now = 0) {
 }
 
 /**
+ * (item ㉒, CivBench problem 2: plans stalled on resources the village could not pay) What `cost` (by resource index) is
+ * MISSING from the stock of `obs`, and the turns production alone needs to cover it (6 turns an hour; null: never —
+ * a missing resource the village does not make). → `{short: {Ore: 340, …}, turns}` ({} and 0 when affordable now).
+ * Said to the model with every held candidate (Voyager's failedCraftFeedback: "I cannot make X because I need: …").
+ */
+export function missingOf(obs, cost, stock = have(obs)) {
+  const perHour = (obs?.stores ?? []).map(s => s.perHour);
+  const short = {};
+  let turns = 0;
+  (cost ?? []).forEach((c, r) => {
+    const s = c - (stock[r] ?? 0);
+    if (s > 0) { short[RESOURCE_ORDER[r]] = s; const perBell = (perHour[r] ?? 0) / 6; turns = turns === null || perBell <= 0 ? null : Math.max(turns, Math.ceil(s / perBell)); }
+  });
+  return { short, turns };
+}
+
+/**
  * ⑬ goals.mjs assess, on the real village: the plan, what it needs, the stock beyond the plan and the goal's reserve
  * (`idle`, by resource index), the next build's shortfall and the bells production alone needs to cover it.
  */
@@ -405,7 +422,9 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
     const fh = failureHold(mem, `Build:${item}`, bell); if (fh) held.push(fh);
     const rh = refusalHold(mem, obs, item); if (rh) held.push(rh);
     const rb = recordBehind(obs, mem, item); if (rb) held.push(rb);
-    out.push({ id: `build:${item}`, kind: 'build', order: { name: 'Build', v: { ...v, item }, fields: { item } }, ...(held.length ? { held } : {}),
+    // (item ㉒: the missing resources, structured — the model sees what it lacks and how long production takes)
+    const miss = o && o.blocks.includes('Insufficient') ? missingOf(obs, o.cost, stock) : null;
+    out.push({ id: `build:${item}`, kind: 'build', order: { name: 'Build', v: { ...v, item }, fields: { item } }, ...(held.length ? { held } : {}), ...(miss ? { short: miss.short, coverTurns: miss.turns } : {}),
       score: goal.growth * (isNext ? 1 : inPlan ? 0.6 : 0.3) + 0.1,
       why: `${BUILD_ITEMS[item].resource} building copy ${o?.n ?? '?'}: ${isNext ? 'the next of my plan (what my village makes least of)' : inPlan ? 'in my plan' : 'not in my plan'}` });
   }
@@ -416,7 +435,9 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
     const held = [];
     if (n < 100) held.push(`idle stock beyond my plan and reserve ${goal.reserve} pays for no hundred (food ${a.idle[0]}, ore ${a.idle[3]}, gold ${a.idle[5]})`);
     const fh = failureHold(mem, 'Train', bell); if (fh) held.push(fh);
-    out.push({ id: 'train:0', kind: 'train', order: { name: 'Train', v, fields: { unit: 0, n: Math.max(100, n) } }, ...(held.length ? { held } : {}),
+    // (item ㉒: a hundred's cost missing from the IDLE stock — what Train is paid from — and production's turns to it)
+    const miss = n < 100 ? missingOf(obs, trainCost(0, 100, pv), a.idle) : null;
+    out.push({ id: 'train:0', kind: 'train', order: { name: 'Train', v, fields: { unit: 0, n: Math.max(100, n) } }, ...(held.length ? { held } : {}), ...(miss ? { short: miss.short, coverTurns: miss.turns } : {}),
       score: goal.use * 0.9 * Math.min(1, n / 300) + (a.affordable ? 0 : 0.05),
       why: `train ${Math.max(100, n)} spearmen from idle stock (cost ${JSON.stringify(trainCost(0, Math.max(100, n), pv))})` });
   }

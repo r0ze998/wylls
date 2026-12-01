@@ -307,7 +307,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEPLOY, DEVNET_GENESIS, runChecks } from '../health.mjs';
+import { DEPLOY, DEVNET_GENESIS, defaultWorld, runChecks } from '../health.mjs';
 
 function stub(routes) {
   const srv = http.createServer((req, res) => {
@@ -341,11 +341,12 @@ const DRIVER_DONE = [
   '2026-11-24 20:05:00 JST setup complete (WideSetRules landed or nothing to send)',
 ].join('\n');
 
-function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = DEPLOY.program, sol = 100, status = 200, seasonData } = {}) {
+function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = defaultWorld().program, sol = 100, status = 200, seasonData } = {}) {
   const calls = [];
   const fn = async (url, init) => {
     const { method, params } = JSON.parse(init.body);
     calls.push(method);
+    if (method === 'getAccountInfo') fn.accounts.push(params[0]);
     if (status !== 200) return { ok: false, status, json: async () => ({}) };
     const result = {
       getGenesisHash: genesis,
@@ -355,6 +356,7 @@ function fakeRpc({ genesis = DEVNET_GENESIS, slot = 1000, stored = 2, owner = DE
     }[method];
     return { ok: true, status: 200, json: async () => ({ result }) };
   };
+  fn.accounts = [];
   return { fn, calls };
 }
 
@@ -718,21 +720,21 @@ test('phaseCheck postponed: Announced past its time is OK with both deadlines; w
 
 test('mergeState / timelineText postponed: "world creation POSTPONED" while on, the span after', () => {
   const pp = { src: 'marker <logs>/devnet-create-postponed', reason: 'owner 12:07' };
-  const base = { ms: {}, season: { status: 0, statusName: 'Announced', genesisTs: 0 } };
+  const base = { ms: {}, season: { status: 0, statusName: 'Announced', genesisTs: 0, tCreateMin: T2 } };
   assert.equal(mergeState({}, { at: T2, ...base }).postponed, undefined);
-  assert.match(timelineText(mergeState({}, { at: T2, ...base })), /^last run .*\nscheduled CreateSeason opens 2026-11-25 02:20:04 JST \(driver sends at \+90 s\)/);
+  assert.match(timelineText(mergeState({}, { at: T2, ...base })), /^last run .*\nCreateSeason opens 2026-11-25 02:20:04 JST \(t_create_min read from the chain\)/);
   const s1 = mergeState({}, { at: T2 - 7200, ...base, postponed: pp });
   const s2 = mergeState(s1, { at: T2 - 3600, ...base, postponed: pp });
   assert.deepEqual(s2.postponed, { since: jst(T2 - 7200), src: pp.src, reason: 'owner 12:07' });
   const tl = timelineText(s2);
-  assert.match(tl, /world creation POSTPONED, no world yet \(first seen 2026-11-25 00:20:04 JST by this monitor; marker <logs>\/devnet-create-postponed: owner 12:07\); CreateSeason was scheduled to open 2026-11-25 02:20:04 JST — not sent/);
+  assert.match(tl, /world creation POSTPONED, no world yet \(first seen 2026-11-25 00:20:04 JST by this monitor; marker <logs>\/devnet-create-postponed: owner 12:07\); CreateSeason was scheduled to open 2026-11-25 02:20:04 JST \(t_create_min read from the chain\) — not sent/);
   assert.doesNotMatch(tl, /driver sends at/);
   assert.match(tl, /status:Announced/);
   const s3 = mergeState(s2, { at: T2 + 86400, ...base });
   assert.equal(s3.postponed.until, jst(T2 + 86400));
   const s4 = mergeState(s3, { at: T2 + 90000, ...base });
   assert.equal(s4.postponed.until, jst(T2 + 86400));
-  assert.match(timelineText(s4), /scheduled CreateSeason opens/);
+  assert.match(timelineText(s4), /\nCreateSeason opens 2026-11-25 02:20:04 JST/);
   assert.match(timelineText(s4), /creation was postponed 2026-11-25 00:20:04 JST → 2026-11-26 02:20:04 JST/);
   // postponed again later: a new span
   assert.equal(mergeState(s4, { at: T2 + 99999, ...base, postponed: pp }).postponed.since, jst(T2 + 99999));
@@ -741,7 +743,7 @@ test('mergeState / timelineText postponed: "world creation POSTPONED" while on, 
   // verify-pr214: a stale marker (the logs in the state show CreateSeason was run) does not make --timeline say "POSTPONED … not sent"
   const s5 = mergeState(s2, { at: T2 + 600, ms: { driverCreateRun: { at: '2026-11-25 02:21:34 JST', line: 'operator run (create)' } }, season: { status: 1, statusName: 'Created', genesisTs: T2 + 1300 } });
   assert.doesNotMatch(timelineText(s5, pp), /POSTPONED/);
-  assert.match(timelineText(s5, pp), /scheduled CreateSeason opens/);
+  assert.match(timelineText(s5, pp), /\nCreateSeason opens /);
   assert.match(timelineText(s5, pp), /creation was postponed .* → 2026-11-25 02:30:04 JST/);
 });
 
@@ -1247,4 +1249,75 @@ test('runChecks: world-goals judge not installed → OK lines only, no extra req
   r = await world({ tunnelLog: 'x', runFiles: { 'logs/devnet-world-goals.log': '2026-11-29 17:00:00 JST world-goals judge start\nworld goals: read 1, bell null, 0 flags, 0 achievements\n2026-11-29 17:10:00 JST world-goals judge exited rc=1\n' } });
   assert.equal(r.by['log.world-goals'].level, 'WARN');
   assert.match(r.by['log.world-goals'].detail, /1 restart/);
+});
+
+// ---------- scripts-ops-fix: the world comes from the profile, nothing about it is pinned in health.mjs ----------
+import { DEFAULT_PROFILE, createAtOf, loadWorld, worldFrom } from '../health.mjs';
+import { fileURLToPath } from 'node:url';
+
+const readJson = (f) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+
+test('world: the default profile is the live world 3 (season 5iDH2fZy…, ports 411xx); --profile / --season override it', () => {
+  assert.ok(DEFAULT_PROFILE.pathname.endsWith('/scripts/devnet/devnet-new-world-profile.json'));
+  const w = loadWorld();
+  assert.equal(w.seasonId, 3);
+  assert.equal(w.season, '5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ');
+  assert.equal(w.program, 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr');
+  assert.deepEqual({ ...w.ports }, { herald: 41140, gateway: 41130, gatewayPublic: 41133, keeper: 41150 });
+  assert.equal(w.createAt, null);
+  const old = loadWorld({ profile: fileURLToPath(new URL('../devnet-playable-profile.json', import.meta.url)) });
+  assert.equal(old.seasonId, 2); assert.equal(old.season, '47GBAC71CZXDMBsrGLntFDWJbLPRPwtcD2wXGfsXDxnP'); assert.equal(old.ports.herald, 41040);
+  const o = loadWorld({ season: 'HgP9VNZJnWGECaT1ubc8FSJdkUrWNsSG7MuKp8u5jSXk', createAt: 1795662000 });
+  assert.equal(o.season, 'HgP9VNZJnWGECaT1ubc8FSJdkUrWNsSG7MuKp8u5jSXk'); assert.equal(o.createAt, 1795662000);
+});
+
+test('world: deliberate breaks — a missing / non-devnet / incomplete profile or a bad --season is an error, never a quiet fallback', () => {
+  const p = readJson('devnet-new-world-profile.json');
+  assert.throws(() => loadWorld({ profile: '/nonexistent/profile.json' }), /profile \/nonexistent\/profile\.json: ENOENT/);
+  assert.throws(() => worldFrom({ ...p, cluster: 'mainnet-beta' }), /cluster mainnet-beta \(devnet only\)/);
+  const noAddr = structuredClone(p); delete noAddr.operator.seasonAddress;
+  assert.throws(() => worldFrom(noAddr), /operator\.seasonAddress missing/);
+  assert.equal(worldFrom(noAddr, { season: p.operator.seasonAddress }).season, p.operator.seasonAddress, '--season fills it');
+  const noPort = structuredClone(p); delete noPort.services.keeperA.api;
+  assert.throws(() => worldFrom(noPort), /services: no keeper port/);
+  assert.throws(() => worldFrom(p, { season: 'not-an-address' }), /--season not-an-address is not an address/);
+  assert.throws(() => worldFrom(p, { createAt: -5 }), /--create-at -5/);
+});
+
+test('world: health.mjs pins no season, CreateSeason time, program or service port of its own', () => {
+  const src = fs.readFileSync(new URL('../health.mjs', import.meta.url), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  for (const pin of ['47GBAC71', '5iDH2fZy', 'HgP9VNZJ', 'GGFRJr9d', '1795540804', '1795662000', '41140', '41130', '41133', '41150', '41040', '41050'])
+    assert.ok(!src.includes(pin), `health.mjs pins ${pin}`);
+});
+
+test('runChecks: reads the profile\'s Season account and judges its owner by the profile\'s program; procs by its ports', async () => {
+  const rpc = fakeRpc();
+  const r = await world({ rpc });
+  assert.deepEqual(rpc.fn.accounts, ['5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ']);
+  assert.equal(r.by.world.level, 'OK');
+  assert.match(r.by.world.detail, /^season id 3 5iDH2fZy… of program GGFRJr9d…, herald :41140, gateway :41130\/:41133, keeper A :41150 \(profile devnet-new-world-profile\.json\)$/);
+  assert.equal(r.by['proc.herald'].level, 'OK');
+  // deliberate break: season 2's profile → its address is read, and the live 41140 herald / 41130 gateway are not its processes
+  const rpc2 = fakeRpc();
+  const old = loadWorld({ profile: fileURLToPath(new URL('../devnet-playable-profile.json', import.meta.url)) });
+  const r2 = await world({ rpc: rpc2, extra: { world: old } });
+  assert.deepEqual(rpc2.fn.accounts, ['47GBAC71CZXDMBsrGLntFDWJbLPRPwtcD2wXGfsXDxnP']);
+  assert.equal(r2.by['proc.herald'].level, 'FAIL');
+  assert.equal(r2.by['proc.gateway'].level, 'FAIL');
+  // a Season account owned by another program is a FAIL
+  const r3 = await world({ rpc: fakeRpc({ owner: 'SysvarRent111111111111111111111111111111111' }) });
+  assert.equal(r3.by['season.account'].level, 'FAIL');
+});
+
+test('state / timeline: the chain\'s t_create_min and the world are remembered; without them --create-at or "not known yet"', () => {
+  const W = loadWorld();
+  assert.match(timelineText({ lastRun: 'x' }), /CreateSeason opens at a time not known yet/);
+  assert.equal(createAtOf({}, loadWorld({ createAt: 1795662000 })).t, 1795662000);
+  assert.match(timelineText({}, null, loadWorld({ createAt: 1795662000 })), /world season id 3 5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ\nCreateSeason opens 2026-11-26 12:00:00 JST \(--create-at\)/);
+  const s = mergeState({}, { at: T + 10, ms: {}, season: { status: 3, statusName: 'Running', genesisTs: T + 1300, tCreateMin: 1795662000 }, world: W });
+  assert.deepEqual(s.world, { seasonId: 3, season: W.season });
+  assert.equal(s.tCreateMin, 1795662000);
+  assert.match(timelineText(s), /CreateSeason opens 2026-11-26 12:00:00 JST \(t_create_min read from the chain\)/);
+  // the chain wins over --create-at
+  assert.equal(createAtOf(s, loadWorld({ createAt: 1 })).src, 't_create_min read from the chain');
 });

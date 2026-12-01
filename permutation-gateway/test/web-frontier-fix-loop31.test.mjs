@@ -35,7 +35,7 @@ test('LP31-3 a retreated host is counted with the troops it left with (the heral
   assert.deepEqual(ownRowAfter(row, { bell: 118, after: { resolvedNext: 119, entries: [] } }), row);
   const part = me => ({ tile: 7, me: [me], foes: [foe], keep: null, attacking: false });
   setLang('ja');
-  assert.equal(ownClashText({}, { p: -2, q: -2, bell: 118 }, part(ownRowAfter(row, { bell: 118, after: LATE, fighters }))), '州 -2,-2で、あなたの軍勢が戦いました（ターン 118・68 兵を失いました）');
+  assert.equal(ownClashText({}, { p: -2, q: -2, bell: 118 }, part(ownRowAfter(row, { bell: 118, after: LATE, fighters }))), '州 -2,-2で、あなたの軍勢が戦いました（ターン 118・68 兵を失いました）。軍勢はマスから押し出され、残りの 384 兵は村へ戻りました');   // (Q-FL33-2, #346: the rest that went home)
   assert.equal(ownClashText({}, { p: -2, q: -2, bell: 118 }, part(ownRowAfter(row, { bell: 118, after: LATE }))), '州 -2,-2で、あなたの軍勢が戦いました（ターン 118）');
   setLang('en');
   try {

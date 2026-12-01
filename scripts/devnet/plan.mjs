@@ -368,8 +368,9 @@ export const USAGE = `scripts/devnet/dry-run.mjs [--build [--twice]] [--so FILE]
   Dry run (default): checks the .so, computes the devnet cost and prints the plan. Sends nothing.
   --with-prize: also checks the test-USDC prize program (17, settlement windows; devnet only, mainnet needs a legal review)
   and adds its deploy and per-window costs. Plan only: the prize program is never sent by this tool.
-  Profiles: scripts/devnet/devnet-profile.json (default, the S1 release) or scripts/devnet/devnet-playable-profile.json
-  (the playable lane, owner decision B7: scripts/build-frontier-devnet-playable-sbf.sh, marker PSF_DEVNET_PLAYABLE_BUILD).
+  Profiles: scripts/devnet/devnet-profile.json (default, the S1 release), scripts/devnet/devnet-new-world-profile.json
+  (the playable lane's LIVE world 3) or scripts/devnet/devnet-playable-profile.json (the same lane's season 2, history;
+  owner decision B7: scripts/build-frontier-devnet-playable-sbf.sh, marker PSF_DEVNET_PLAYABLE_BUILD).
   --nft-resident (⑳, devnet/local only, no sale): plan the nft-experimental build instead
   (build-frontier.sh --features nft-experimental, marker PSF_NFT_EXPERIMENTAL_BUILD); its send gate stays closed.
   Send (r0ze only): add ${APPROVAL_FLAG} --keypair FILE --program-keypair FILE --upgrade-authority FILE --approved-sha256 HEX

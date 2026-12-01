@@ -76,7 +76,7 @@ value; no in-game key is made).”
 
 1. Open the page. The title page shows the six nations, the world's number (“World no. 3”) and one button: press
    “Choose a nation” (a wallet that has already joined sees “Back to your village” or “Back to the Frontier”). The nation screen says “To begin, connect a wallet first.” with one button per wallet, named by the wallet (for example
-   “Phantom”): press yours. Then press a nation's card and “Join <nation>” (for example “Join Dunmar”).
+   “Phantom”): press yours. Then press a nation's card and “Join <nation>” (for example “Join Cinder”).
 2. That one press asks your wallet for **two signatures**: first the Join (your resident record, 0.0026 SOL), then
    your first village (a heartland village, or the request for a rim village; its record, 0.0072 SOL). They are two separate commands of the program, and on
    devnet your wallet signs each command itself, so it asks twice. The second comes once the page sees your join,
@@ -103,9 +103,9 @@ value; no in-game key is made).”
    card (#272); and the “World goals” card (below). They are described in [PLAY-LOCAL.md](PLAY-LOCAL.md) §3 (step 5a,
    steps 6 and 7), §4.1 and §15; on devnet the times are real time (one turn is 10 minutes).
    **Still not on the devnet page:**
-   - the **nation chat** (#263, [PLAY-LOCAL.md](PLAY-LOCAL.md) §16): the page has its code, but the devnet herald has no
-     chat, so the page shows no chat button and no chat panel. It needs a herald update, which is not decided;
-   - the judging of the world goals: the card says “Planned — not judged yet” (below);
+   - the **nation chat** (#263, [PLAY-LOCAL.md](PLAY-LOCAL.md) §16): the page has its code, and the devnet herald
+     (updated 2026-11-28) has it too, but the herald runs with chat switched off, so the page shows no chat button and no
+     chat panel. Switching it on is not decided;
    - what main changed after that day. For a player: the logistics horizon's numbers and sentences of #285
      (2026-11-27, [PLAY-LOCAL.md](PLAY-LOCAL.md) §4.1 step 1). The devnet card counts the first village's food in whole
      units, so its “unpaid in …” can come early (by a few turns, and by tens of turns when production is close to the
@@ -167,13 +167,15 @@ Good to know:
   is that “world goals” are always posted in the world (holding flag keeps for 24 hours, and others) and a nation that
   achieves one receives a prize. That is a plan and is not built: the devnet world has no prize.
   The design record is [design 01](../design/win-conditions/01-proposal.ja.md) (Japanese).
-- **World goals (decision of 2026-11-26): a card, not judged.** Since the page update of 2026-11-27 the devnet page has
-  the “World goals” card (tab “Nation & territory”), but no judge of the goals runs for the devnet world (the judge is
-  merged on main, #260; starting it is not decided). So the card says “Planned — not judged yet” and the goal in words (capture a neutral keep in the wide land and hold it for 144
-  turns, 24 hours); Free Cities on a line of their own, “Free Cities: not yet possible in this world (they count as flag
-  keeps once they can be taken)” (the devnet program has no Free City conquest; wording of #267). The card's code also has the view for a judged world, “Being judged”, with your nation's flag keeps, the flag keeps in sight, and how many
-  each nation took or holds. The judging would run off chain (no money, nothing written to the chain), from what the
-  chain already records about each keep. No money is paid for a goal.
+- **World goals: judged since 2026-11-29.** The devnet page has the “World goals” card (tab “Nation & territory”,
+  since the page update of 2026-11-27), and since 2026-11-29 a judge of the goals runs for the devnet world. So the card
+  shows the judged view, “Being judged (off chain; no money moves)”: the goal in words (capture a neutral keep in the
+  wide land and hold it for 144 turns, 24 hours), your nation's flag keeps, the flag keeps in sight, and how many each
+  nation took or holds. Free Cities are on a line of their own, “Free Cities: not yet possible in this world (they count
+  as flag keeps once they can be taken)” (the devnet program has no Free City conquest; wording of #267). The judging
+  runs off chain (no money, nothing written to the chain), from what the chain already records about each keep, and it
+  is checked every 5 minutes, so the card can lag a few minutes. No money is paid for a goal. (From 2026-11-27 to
+  2026-11-29 the card said “Planned — not judged yet”.)
 
 ## 6. When something goes wrong
 

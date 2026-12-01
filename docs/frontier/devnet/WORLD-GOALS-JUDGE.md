@@ -1,7 +1,11 @@
 # The devnet world goals judge (off chain, no money) — deploy design
 
-Status: **designed and tested offline, NOT deployed.** Installing it on the live devnet host is a services swap that
-needs r0ze's OK (as every herald / gateway / page swap). Owner decisions: 2026-11-26 15:48 JST, Q-PT-6 (c) — show the
+Status: **live on devnet since 2026-11-29 16:58 JST** (PTWG-6, with r0ze's OK): the judge runs beside the herald
+(reads the herald on 127.0.0.1:41140 every 5 minutes; data dir `~/wylls-devnet-run/world-goals-3/`), and the gateway
+runs with `--world-goals-file ~/wylls-devnet-run/world-goals-3/answer.json`; the page's card shows the judged view.
+`scripts/devnet/health.mjs` checks it (`goals.*`: the running judge's `--dir`, else the highest
+`<run-dir>/world-goals-<n>`). Process ids and supervisor scripts are the operator's: **check with the operator**.
+(Before 11-29 it was designed and tested offline only.) Owner decisions: 2026-11-26 15:48 JST, Q-PT-6 (c) — show the
 goals as "planned — not judged yet" first, then run an off-chain judgement with no money; Q-PT-7 (b) — the flag keeps
 are the neutral keeps and Free Cities of the wide land, captured and held for 24 hours.
 
@@ -41,7 +45,7 @@ are the neutral keeps and Free Cities of the wide land, captured and held for 24
 | A hold the judge did not see end | if the next capture names the old holder (`last_taken_from`, `gen` + 1), the old holder's hold is [s, s₂ − 1) and counts if long enough | — |
 | Achievement | the first nation to hold a flag 144 turns takes that flag (once per flag) | Q-PTWG-2 |
 | Standings | per nation: flags taken, flags held now (not yet taken) | Q-PTWG-3 (is there a "winner") |
-| Free City | counted from the first capture that shows it held by a nation (the Province bytes have no capture bell for a site) | Q-PTWG-4; and Q-PTWG-5: **the devnet program cannot capture a Free City** (P14 (b)); the page says so: `DEVNET_FREE_CITIES_TAKEABLE = false` in `hud/worldgoals.mjs` shows “Free Cities cannot be taken yet in this world” on both cards (rec (b)) |
+| Free City | counted from the first capture that shows it held by a nation (the Province bytes have no capture bell for a site) | Q-PTWG-4; and Q-PTWG-5: **the devnet program cannot capture a Free City** (P14 (b)); the page says so: `DEVNET_FREE_CITIES_TAKEABLE = false` in `hud/worldgoals.mjs` shows “Free Cities: not yet possible in this world (they count as flag keeps once they can be taken)” on both cards (rec (b)) |
 
 The provisional rules (the recommended answers, used until r0ze answers) are one value each in
 `WIDE_FLAGS_DEFAULTS` (`permutation-gateway/src/frontier/wide-flags.mjs`): `holdBells` (144, decided), `firstOnly`
@@ -49,15 +53,18 @@ The provisional rules (the recommended answers, used until r0ze answers) are one
 archive line records the rules it was judged with, so a replay uses the same rules. Q-PTWG-3 (no winner), Q-PTWG-4 and
 Q-PTWG-7 (strict: resolved bells only) are how the code works, not values.
 
-## Install (later, with r0ze's OK)
+## Install (done 2026-11-29; for a re-install or a new world, with r0ze's OK)
+
+The run directory is `~/wylls-devnet-run` (`health.mjs --run-dir` default): put the judge's dir **there**, or
+`health.mjs`'s fallback (`<run-dir>/world-goals-<n>`) will not find it when the judge is stopped.
 
 1. On the herald/gateway host, from the source tree the gateway runs (a services swap to a commit containing this
-   change): `mkdir -p ~/wylls-devnet/world-goals-3`.
-2. Start the judge beside the herald (one process, no key):
-   `node permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:<herald port> --dir ~/wylls-devnet/world-goals-3 --every-ms 300000`
+   change): `mkdir -p ~/wylls-devnet-run/world-goals-3`.
+2. Start the judge beside the herald (one process, no key; the live herald listens on 41140):
+   `node permutation-gateway/src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:<herald port> --dir ~/wylls-devnet-run/world-goals-3 --every-ms 300000`
    under the same supervisor as the herald (restart on exit; SIGTERM stops it between reads). Its log line per read:
    `world goals: read N, bell B, F flags, A achievements`.
-3. Restart the gateway with `--world-goals-file ~/wylls-devnet/world-goals-3/answer.json` (or
+3. Restart the gateway with `--world-goals-file ~/wylls-devnet-run/world-goals-3/answer.json` (or
    `FRONTIER_WORLD_GOALS_FILE`). Until the judge has written an answer the route answers 409 `WorldGoalsNotYet` and the
    page keeps showing the planned card.
 4. Swap the page (herald `--web`) to the same commit. Without steps 2–3 the new page shows the planned card only.

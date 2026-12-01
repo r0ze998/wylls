@@ -413,3 +413,139 @@ async fn the_bill_of_a_steady_restart() {
     );
     assert!(x.duty.float_caches.is_empty());
 }
+
+/// fix-fkfs2: a restart whose journal names two nonces of a live anchor
+/// (a nonce switch whose both versions landed): the duty reads both as on
+/// main (no request more), records one, and remembers the other.
+#[tokio::test]
+async fn a_restart_remembers_a_second_nonce_of_the_journal() {
+    let mut x = Fx::new(2 * DAY, |_| {});
+    let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+    x.anchors(B_NOW - 288..B_NOW);
+    let b = B_NOW - 280;
+    for n in [12u8, 13] {
+        seed_row(&j, b, 4, n);
+        x.cache(b, 4, n);
+    }
+    seed_row(&j, b, 5, 14);
+    x.cache(b, 5, 14);
+    x.journal = Some(j);
+    let (first, keys) = x.plan().await;
+    let c12 = x.addrs.seed_cache(b, 4, 12);
+    let c13 = x.addrs.seed_cache(b, 4, 13);
+    assert_eq!(keys.iter().filter(|k| **k == c12 || **k == c13).count(), 2);
+    let primary = x.duty.anchors[&(b, 4)].cache.unwrap().nonce;
+    let other = if primary == 12 { 13 } else { 12 };
+    assert_eq!(x.duty.extra_nonces[&(b, 4)], [12u8, 13].into());
+    assert!(
+        !x.duty.extra_nonces.contains_key(&(b, 5)),
+        "one nonce: nothing"
+    );
+    let j = x.journal.as_ref();
+    assert_eq!(x.duty.dup_suspects(b, 4, primary, j), vec![other]);
+    assert!(x.duty.dup_suspects(b, 5, 14, j).is_empty());
+    println!("restart with a second nonce: {first} requests in the first pass");
+}
+
+/// fix-fkfs2: which nonces are looked at after the archive. Only a nonce
+/// whose every attempt the chain refused is ruled out; superseded (not
+/// chain evidence), unknown and landed ones are read; so is a nonce only
+/// seen in a read (not in the journal). The archived cache never.
+#[test]
+fn second_cache_suspects() {
+    let x = Fx::new(2 * DAY, |_| {});
+    let mut duty = x.duty;
+    let j = Journal::open(std::path::Path::new(":memory:")).unwrap();
+    let (b, r) = (100u32, 3u8);
+    for n in [1u8, 2, 3, 4, 6] {
+        seed_row(&j, b, r, n);
+    }
+    j.set_status(&format!("s{b}-{r}-1"), "landed", Some(2), None)
+        .unwrap();
+    j.set_status(&format!("s{b}-{r}-2"), "failed", Some(2), Some(6))
+        .unwrap();
+    j.set_status(&format!("s{b}-{r}-3"), "superseded", None, None)
+        .unwrap();
+    // 6: one refused attempt and one that landed.
+    j.set_status(&format!("s{b}-{r}-6"), "failed", Some(2), Some(6))
+        .unwrap();
+    let mut a = Attempt {
+        sig: "s6b".into(),
+        ..j.attempts_of(&format!("seed:{b}:{r}:6")).unwrap()[0].clone()
+    };
+    a.status = "sent".into();
+    a.landed_slot = None;
+    a.code = None;
+    j.record_attempt(&a).unwrap();
+    j.set_status("s6b", "landed", Some(3), None).unwrap();
+    duty.extra_nonces.insert((b, r), [5u8, 1].into());
+    assert_eq!(duty.dup_suspects(b, r, 1, Some(&j)), vec![3, 4, 5, 6]);
+    // Without a journal: what this process tried, minus the archived one.
+    assert_eq!(duty.dup_suspects(b, r, 1, None), vec![5]);
+    assert!(duty.dup_suspects(b, 7, 9, Some(&j)).is_empty());
+}
+
+/// fix-fkfs2: the lookup after the archive. Bells with one cache send no
+/// request; a second live cache is queued once (not the archived one, not
+/// a dead nonce); a failed read keeps the bells for the next pass.
+#[tokio::test]
+async fn second_caches_are_read_once_and_queued_once() {
+    use keeper_core::archive::ArchiveDuty;
+    let mut x = Fx::new(2 * DAY, |_| {});
+    let to = Address::new_from_array([0xAB; 32]);
+    let mut ar = ArchiveDuty::default();
+    // One cache: nothing to read.
+    ar.dup_check = vec![(200, 1, 7), (200, 2, 8)];
+    ar.look_for_second_caches(&x.duty, &x.port, &x.addrs, None)
+        .await
+        .unwrap();
+    assert_eq!(x.port.take().0, 0, "no request in the one-cache case");
+    assert!(ar.dup_check.is_empty() && ar.to_close.is_empty());
+    // (201, 1): nonces 7 (archived), 9 (live) and 10 (never landed).
+    x.cache(201, 1, 7);
+    x.cache(201, 1, 9);
+    x.duty.extra_nonces.insert((201, 1), [7u8, 9, 10].into());
+    ar.dup_check = vec![(201, 1, 7)];
+    *x.port.fail_on.lock().unwrap() = Some(x.addrs.seed_cache(201, 1, 9));
+    assert!(ar
+        .look_for_second_caches(&x.duty, &x.port, &x.addrs, None)
+        .await
+        .is_err());
+    assert_eq!(ar.dup_check, vec![(201, 1, 7)], "kept for the next pass");
+    *x.port.fail_on.lock().unwrap() = None;
+    x.port.take();
+    ar.look_for_second_caches(&x.duty, &x.port, &x.addrs, None)
+        .await
+        .unwrap();
+    let (requests, keys) = x.port.take();
+    assert_eq!(requests, 1);
+    assert_eq!(keys.len(), 2, "9 and 10, not the archived 7");
+    assert_eq!(ar.to_close, vec![(201, 1, 9, to)]);
+    assert_eq!((ar.dup_caches, ar.dup_requests), (1, 2));
+    // Archived again (another path): not queued twice, nothing read twice.
+    ar.close_dup(201, 1, 9, to);
+    assert_eq!(ar.to_close.len(), 1);
+    ar.look_for_second_caches(&x.duty, &x.port, &x.addrs, None)
+        .await
+        .unwrap();
+    assert_eq!(x.port.take().0, 0);
+}
+
+/// fix-fkfs2: no journal, an anchor this process did not see land: the
+/// 256-nonce probe finds two caches (another keeper's, or a previous
+/// process's): one is recorded, the other remembered for the archive.
+#[tokio::test]
+async fn a_probe_that_finds_two_caches_remembers_the_second() {
+    let mut x = Fx::new(2 * DAY, |_| {});
+    let b = B_NOW - 1;
+    x.anchors(b..B_NOW);
+    x.cache(b, 0, 3);
+    x.cache(b, 0, 200);
+    x.plan().await; // journal step (none)
+    x.plan().await; // the probe of all 256 nonces
+    let primary = x.duty.anchors[&(b, 0)].cache.unwrap().nonce;
+    assert!(primary == 3 || primary == 200);
+    let other = if primary == 3 { 200 } else { 3 };
+    assert_eq!(x.duty.extra_nonces[&(b, 0)], [other].into());
+    assert_eq!(x.duty.dup_suspects(b, 0, primary, None), vec![other]);
+}
