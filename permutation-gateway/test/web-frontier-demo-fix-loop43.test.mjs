@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TEXT, resultWords } from '../demo/src/goalhud.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
-import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID } from '../demo/src/loadcover.mjs';
+import { coverStep, coverHtml, coverWords, COVER_STILL, COVER_MAX_MS, COVER_ID, inCover, topUnderCover } from '../demo/src/loadcover.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const res = (state, paths) => ({ state, bell: 144, nations: [...new Set(paths.flatMap(p => p.nations))].sort((a, b) => a - b), paths });
@@ -84,15 +84,8 @@ test('nit-2: build.mjs writes the cover into the game page only, right after <bo
   assert.ok(html.includes(coverWords('en')) && html.includes(JSON.stringify(coverWords('ja'))), 'EN in the markup, JA by the inline script');
   assert.match(html, /searchParams|URLSearchParams/); assert.match(html, /ps-lang/, 'the same saved choice lang.mjs reads');
   assert.doesNotMatch(html, /https?:\/\//, 'nothing off the host');
-  assert.match(html, new RegExp(`animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off\\{to\\{visibility:hidden\\}\\}`), 'no script: the cover still goes by itself');
-  // (verify-pr408 D-1: the cover is no hit target — the page's placement hit tests (travelhud/relhud pickSlot, camphud
-  //  elementFromPoint) see the page under it, so the Travelers/Relations buttons and the camp markers are placed under the
-  //  cover, not after it; a press while it stands is swallowed at the window in the capture phase, and let go once it went)
-  assert.match(html, new RegExp(`#${COVER_ID}\\{[^}]*pointer-events:none;`), 'the cover takes no hit');
-  assert.doesNotMatch(html, /pointer-events:auto/, 'the cover takes no hit');
-  for (const ev of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel', 'keydown']) assert.ok(html.includes(`'${ev}'`), `${ev} swallowed while the cover stands`);
-  assert.match(html, /O=\{capture:true,passive:false\}/); assert.match(html, /addEventListener\(E\[i\],sw,O\)/);
-  assert.match(html, /if\(up\(\)\)\{e\.preventDefault\(\);e\.stopImmediatePropagation\(\);return\}for\(var i=0;i<E\.length;i\+\+\)removeEventListener\(E\[i\],sw,O\)/, 'only while it stands; let go after');
+  assert.match(html, new RegExp(`animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off\\{to\\{visibility:hidden;pointer-events:none\\}\\}`), 'no script: the cover still goes by itself');
+  assert.match(html, new RegExp(`#${COVER_ID}\\{[^}]*pointer-events:auto;`), 'while it stands the cover takes every tap: nothing unseen is pressed');
   assert.match(html, /setTimeout\(function\(\)\{var c=document\.getElementById\('demo-cover'\);if\(c\)c\.remove\(\);\},9000\)/, 'the inline script takes the cover away at the latest even if the bundle never runs');
   assert.doesNotMatch(html, /visibility:hidden\}<\/style>|data-demo-loading/, 'the page under the cover is not hidden (hud/insets.mjs skips hidden parts: the camera would frame late)');
   // the harnesses that load the page's shell without its scripts take the cover away with them
@@ -114,6 +107,27 @@ test('nit-2: build.mjs writes the cover into the game page only, right after <bo
   assert.match(st, /getComputedStyle\(e\)\.visibility !== 'hidden' \? box\(e\) : '-'/);
   assert.match(st, /return hudState\(o\);\n  \};\n  const t00/, 'S0 (the load state) includes them');
   assert.match(st, /S\.start\(true\);\n    const t0 = performance\.now\(\);/, 'S1 (at rest) includes them');
+});
+
+test('verify-pr408 D-1: the placement hit tests look through the load cover (buttons and camp markers are placed under it, not after it)', () => {
+  // stand-ins: the cover, its text, a page button and the map's canvas; elementsFromPoint is topmost first
+  const cover = { id: COVER_ID, closest: q => (q === `#${COVER_ID}` ? cover : null) };
+  const text = { id: `${COVER_ID}-text`, closest: q => (q === `#${COVER_ID}` ? cover : null) };
+  const canvas = { id: '', tagName: 'CANVAS', closest: () => null }, card = { id: 'demo-goal', closest: () => null };
+  assert.equal(inCover(cover), true); assert.equal(inCover(text), true, 'its own children too');
+  assert.equal(inCover(canvas), false); assert.equal(inCover(null), false);
+  const doc = stack => ({ elementsFromPoint: () => stack, elementFromPoint: () => stack[0] ?? null });
+  assert.equal(topUnderCover(doc([text, cover, canvas]), 1, 1), canvas, 'under the cover: the map');
+  assert.equal(topUnderCover(doc([text, cover, card, canvas]), 1, 1), card, 'a HUD card under the cover still counts');
+  assert.equal(topUnderCover(doc([canvas]), 1, 1), canvas, 'no cover: as elementFromPoint');
+  assert.equal(topUnderCover({ elementFromPoint: () => canvas }, 1, 1), canvas, 'no elementsFromPoint: elementFromPoint');
+  // the three callers: travelhud.mjs mapUnder (also used by relhud.mjs) and camphud.mjs place()
+  const trav = src('../demo/src/travelhud.mjs'), camp = src('../demo/src/camphud.mjs');
+  assert.match(trav, /import \{ inCover \} from '\.\/loadcover\.mjs';/);
+  assert.match(trav, /const mine = e => inCover\(e\) \|\| own\.some\(/);
+  assert.match(camp, /import \{ topUnderCover \} from '\.\/loadcover\.mjs';/);
+  assert.match(camp, /topUnderCover\(doc, s\.x, s\.y - 8\) !== map\.canvas\) continue;/);
+  assert.doesNotMatch(camp, /doc\.elementFromPoint\(s\.x/, 'no hit test that stops at the cover is left');
 });
 
 test('nit-3: sideways (after "Continue sideways anyway"): one row of six banners, the confirm line beside its button', () => {

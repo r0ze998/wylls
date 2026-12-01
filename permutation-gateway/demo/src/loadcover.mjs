@@ -30,22 +30,28 @@ export function coverWords(lang) {
 
 /** The cover's HTML and style for build.mjs (static: written into the game page right after <body>). */
 export function coverHtml() {
-  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:16px system-ui,sans-serif;pointer-events:none;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}</style>`;
+  const style = `<style id="${COVER_ID}-css">#${COVER_ID}{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10221f;color:#e8dfc8;font:16px system-ui,sans-serif;pointer-events:auto;animation:${COVER_ID}-off 0s ${COVER_MAX_MS + 1000}ms forwards}@keyframes ${COVER_ID}-off{to{visibility:hidden;pointer-events:none}}#${COVER_ID} img{width:56px;height:56px;opacity:.9}#${COVER_ID}[hidden]{display:none}</style>`;
   // (the CSS animation hides the cover by itself COVER_MAX_MS + 1 s after the first paint even if no script of the page runs:
   //  a page that fails to start shows its own state, never a cover for ever)
   // (the page under the cover is NOT hidden — it lays itself out and frames its camera as it would in view: hud/insets.mjs
   //  skips `visibility: hidden` parts, so a hidden page framed the map only after the cover went. The inline script takes
   //  the cover away at the latest time even if the page bundle never runs; a test that reads what is under a point waits
   //  for the cover first — window.__wyllsDemoCover.lifted, or no #demo-cover)
-  // (the cover is NOT a hit target — `pointer-events: none` — so the page's own placement hit tests (travelhud.mjs /
-  //  relhud.mjs pickSlot `hit`, camphud.mjs elementFromPoint) see the page under it and place the Travelers and
-  //  Relations buttons and the camp markers before the cover goes, as without a cover (verify-pr408: they came 10–190 ms
-  //  after it). A press while it stands still reaches nothing: the inline script swallows pointer, touch, wheel and key
-  //  input in the capture phase at the window while the cover is up, and lets go of it once the cover is gone)
+  // (the cover takes every tap while it stands, so nothing unseen is pressed; the page's OWN placement hit tests look
+  //  through it — underCover below, travelhud.mjs mapUnder, camphud.mjs — so the Travelers and Relations buttons and the
+  //  camp markers are placed under the cover as without one: verify-pr408 saw them come 10–190 ms after it went)
   // (the words are filled by the inline script below before the first paint; the English ones stand without script)
-  const block = `var E=['pointerdown','pointerup','mousedown','mouseup','click','dblclick','contextmenu','touchstart','touchmove','touchend','wheel','keydown','keyup'],O={capture:true,passive:false},up=function(){var c=document.getElementById('${COVER_ID}');return!!c&&!c.hidden&&getComputedStyle(c).visibility!=='hidden'},sw=function(e){if(up()){e.preventDefault();e.stopImmediatePropagation();return}for(var i=0;i<E.length;i++)removeEventListener(E[i],sw,O)};for(var i=0;i<E.length;i++)addEventListener(E[i],sw,O);`;
-  const script = `<script>(function(){try{${block}var q=new URLSearchParams(location.search).get('lang'),s=null;try{s=localStorage.getItem('ps-lang')}catch(e){}var l=q==='ja'||q==='en'?q:s==='ja'||s==='en'?s:String(navigator.language||'').toLowerCase().indexOf('ja')===0?'ja':'en';var p=document.getElementById('${COVER_ID}-text');if(p)p.textContent=l==='ja'?${JSON.stringify(coverWords('ja'))}:${JSON.stringify(coverWords('en'))};setTimeout(function(){var c=document.getElementById('${COVER_ID}');if(c)c.remove();},${COVER_MAX_MS + 1000});}catch(e){}})();</script>`;
+  const script = `<script>(function(){try{var q=new URLSearchParams(location.search).get('lang'),s=null;try{s=localStorage.getItem('ps-lang')}catch(e){}var l=q==='ja'||q==='en'?q:s==='ja'||s==='en'?s:String(navigator.language||'').toLowerCase().indexOf('ja')===0?'ja':'en';var p=document.getElementById('${COVER_ID}-text');if(p)p.textContent=l==='ja'?${JSON.stringify(coverWords('ja'))}:${JSON.stringify(coverWords('en'))};setTimeout(function(){var c=document.getElementById('${COVER_ID}');if(c)c.remove();},${COVER_MAX_MS + 1000});}catch(e){}})();</script>`;
   return `${style}<div id="${COVER_ID}" role="status" aria-live="polite"><img src="art/ui/logo.svg" alt="" aria-hidden="true"><p id="${COVER_ID}-text">${coverWords('en')}</p></div>${script}\n`;
+}
+
+/** Whether `e` is the load cover or inside it: a placement hit test looks through it (verify-pr408 D-1). Pure. */
+export const inCover = e => !!e && (e.id === COVER_ID || !!e.closest?.(`#${COVER_ID}`));
+
+/** The topmost element at (x, y) other than the load cover (`doc.elementFromPoint` that looks through the cover). */
+export function topUnderCover(doc, x, y) {
+  if (doc?.elementsFromPoint) return doc.elementsFromPoint(x, y).find(e => !inCover(e)) ?? null;
+  return doc?.elementFromPoint ? doc.elementFromPoint(x, y) : null;
 }
 
 const r = n => Math.round(n);

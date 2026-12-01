@@ -28,7 +28,7 @@ minutes on the demo's game clock. The first turn begins 3 seconds after the page
 While the page builds its first screen (about 1–2 s), it shows a plain cover — the mark and "Opening the world…" —
 and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
-markers are already in place under the cover. A tap or a key while the cover stands does nothing (fix-408b).
+markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
 
 ## 2. The goal: win by any one of four paths
 
