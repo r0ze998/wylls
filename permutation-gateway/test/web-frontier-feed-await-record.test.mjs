@@ -7,7 +7,7 @@
 // device's book holds a march that is neither settled nor failed (the poll's revealTick) — unless its player has
 // turned notices on: then it keeps the full refresh at the hidden pace (the main line's pt-notify, since the merge).
 //
-// Rounds 1 and 2 (commits e912ac814, 062468def) made the march's line wait for the chronicle's record. Their
+// Rounds 1 and 2 (of the living-map branch, which the main line does not hold) made the march's line wait for the chronicle's record. Their
 // independent readers found what that cannot mend: a page that reads on after a long absence no longer keeps the
 // record; the record read first told the line before the herald may serve the battle; and what the waiting had to
 // remember made three narrow cases worse than before.
@@ -1678,6 +1678,14 @@ test('what the independent check of the unit found unpinned (2026-12-01): the se
     assert.deepEqual(got.items.map(x => [x.id, x.tile, x.plays]), [['rs:4249@47', 12, false]]);
     assert.equal(alone.cues.length, 0);
     assert.deepEqual(alone.marks, ['swords@2,0,12', 'ripple@2,0,12']);
+    // (…and a second line that knows no tile — its march names its province alone, and the viewer has no village
+    // there —: marked on the province's tile 0, and not played, with the camera following either)
+    const loose = { ...told[1], p: 5, q: 1, battle: { p: 5, q: 1, bell: 47 } };
+    delete loose.tile;
+    const far = stage(), gone = far.feed(49, [loose], state({ marches: [] }), focus);
+    assert.deepEqual(gone.items.map(x => [x.id, x.tile, x.plays]), [['rs:4249@47', null, false]]);
+    assert.equal(far.cues.length, 0);
+    assert.deepEqual(far.marks, ['swords@5,1,0', 'ripple@5,1,0']);
   }
   // the line that sets a clash right (`rq:`) is a notice and no result of the turn: the arrival is not shown a second time
   const blind = ticker(state({ chronicleRead: R[0] }));
@@ -1716,11 +1724,14 @@ test('what the independent check of the unit found unpinned (2026-12-01): the se
   // province with nobody to fight is told — with whose it was — while a march of the viewer's is under way to that
   // province for a later turn (the province's entries as the page reads them: an arrival stands from the turn after)
   const entries = (...e) => ({ provinces: new Map([['2,0', { province: { entries: e } }]]) }), ember = { id: 'e7', state: 1, fromBell: 48, faction: 4 };
-  const coming = march('awaitingSeed', { entry: { host: '4248', arriveBell: 50 } });
-  const calm = ticker(state({ nowBell: 48, chronicleRead: R[0], marches: [coming] }));
-  const news = calm(state({ nowBell: 48, chronicleRead: R[1], marches: [coming], chronicle: [clash(47, 0)], ...entries(ember) }));
-  assert.deepEqual(news.map(x => [x.id, x.kind, x.quiet]), [['cl:2,0,47', 'march', true]]);
-  assert.match(news[0].text, /にエンバーの軍勢が着きました。戦いはありませんでした（ターン 47）$/);
+  // (whatever later turn the viewer's march arrives in: the very next one as well)
+  for (const turn of [48, 49, 50]) {
+    const coming = march('awaitingSeed', { entry: { host: '4248', arriveBell: turn } });
+    const calm = ticker(state({ nowBell: 48, chronicleRead: R[0], marches: [coming] }));
+    const news = calm(state({ nowBell: 48, chronicleRead: R[1], marches: [coming], chronicle: [clash(47, 0)], ...entries(ember) }));
+    assert.deepEqual(news.map(x => [x.id, x.kind, x.quiet]), [['cl:2,0,47', 'march', true]], `the viewer's march arrives in turn ${turn}`);
+    assert.match(news[0].text, /にエンバーの軍勢が着きました。戦いはありませんでした（ターン 47）$/);
+  }
   // …and beside the viewer's own arrival of that same turn there is one line, the march's: the turn of that province is told once
   const same = ticker(state({ nowBell: 48, chronicleRead: R[0] }));
   const own = same(state({ nowBell: 48, chronicleRead: R[1], marches: [resolved(0)], chronicle: [clash(47, 0)], ...entries(ember, { id: '4248', state: 1, fromBell: 48, faction: 0 }) }));
