@@ -720,8 +720,28 @@ export function canWords(can, t = T()) {
     else out.push(t.canNoHost);
     const own = [can.own?.sci ? t.ownSci(can.own.sci.k, can.own.sci.need) : null, can.own?.eco ? t.ownEco(can.own.eco) : null].filter(Boolean);
     if (own.length) out.push(t.ownRace(own));
-  } else if (!can.ready && Number.isInteger(can.restTurn)) out.push(t.canRest(can.restTurn));
+  } else if (!can.ready && !can.settling && Number.isInteger(can.restTurn)) out.push(t.canRest(can.restTurn));
   return out.join(lang() === 'ja' ? '' : ' ');
+}
+
+/**
+ * (fix-loop45, loop-play45 nit-1 / D-loop-play45-1) Whether a race warning's tail must wait: the warnings are built the
+ * moment the turn changes, when the player's own province is still a turn behind and every host reads as settling
+ * (answerOf `settling`) — "Your hosts can march again from turn N" was on 2 of 25 such warnings. The warning is told at
+ * once; its tail is written when the hosts have settled (settleTails in startGoalHud). Pure.
+ */
+export const tailWaits = can => !!can && can.hosts > 0 && !!can.settling;
+/** The turns a warning's tail waits for the hosts to settle before it is left as told (a province that never catches up). */
+export const TAIL_WAIT_TURNS = 3;
+/**
+ * The feed with the notice of `n`'s id given `n`'s words (its settled tail), the rest of it — when it arrived, `over`, its
+ * place — as it was. The same feed when that notice is not there, is over (the game has a result) or says the same. Pure.
+ */
+export function retellFeed(feed, n) {
+  if (!Array.isArray(feed) || !n) return feed;
+  const i = feed.findIndex(x => x.id === n.id);
+  if (i < 0 || feed[i].over || JSON.stringify(feed[i].words) === JSON.stringify(n.words)) return feed;
+  return feed.map((x, j) => (j === i ? { ...x, text: n.text, words: n.words } : x));
 }
 
 /**
@@ -1201,12 +1221,33 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const can = warns.some(a => RACES.has(a.kind)) && FS ? playerCan(FS, g) : null;
     const notes = [...took.map(a => alertNotice(a)), ...(warns.length ? [alertsNotice(warns, can)] : [])];
     if (FS) { FS.feed = pushFeed(FS.feed ?? [], notes); invalidate?.('panel'); }
+    // (fix-loop45, loop-play45 nit-1: told at the turn change, when the hosts have not settled; its tail follows)
+    if (FS && warns.length && tailWaits(can)) tails.push({ id: notes.at(-1).id, warns, live, until: Number(g.turn ?? 0) + TAIL_WAIT_TURNS });
+  }
+  // (fix-loop45, loop-play45 nit-1) The race warnings told while the player's hosts were settling get their "what you can do
+  //  now" tail — "Your hosts can march again from turn N" — from the settled hosts: the same notice, its words rewritten
+  //  (retellFeed), once answerOf no longer reads them as settling; left as told after TAIL_WAIT_TURNS, a new world or a result.
+  const tails = [];
+  function settleTails(live, g) {
+    if (!tails.length || !FS) return;
+    let can = null, changed = false;
+    try { can = playerCan(FS, g); } catch { can = null; }
+    for (let i = tails.length - 1; i >= 0; i--) {
+      const t = tails[i];
+      if (t.live !== live || g.result) { tails.splice(i, 1); continue; }
+      if (tailWaits(can) && Number(g.turn ?? 0) <= t.until) continue;
+      tails.splice(i, 1);
+      if (tailWaits(can)) continue;
+      const f = retellFeed(FS.feed ?? [], alertsNotice(t.warns, can));
+      if (f !== FS.feed) { FS.feed = f; changed = true; }
+    }
+    if (changed) invalidate?.('panel');
   }
   async function poll() {
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
-      if (last) await warn(live, last);
+      if (last) { await warn(live, last); settleTails(live, last); }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)
       const end = last?.result?.state === 'won' || last?.result?.state === 'lost' ? { state: last.result.state, bell: last.result.bell } : null;
