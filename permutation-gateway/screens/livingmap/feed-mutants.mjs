@@ -245,7 +245,8 @@ const MUTANTS = [
   ['a march off the list does not hold its record', '[...next.marches.values(), ...(next.kept ?? NONE).values()].some', '[...next.marches.values()].some'],
   ['every held record is told as the province\'s own at once', 'if (held) continue;', ''],
   ['a held record is told as the province\'s own as soon as the march that holds it waits (the third reader\'s)', ".some(m => m.pipeline !== 'resolved' && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b));", ".some(m => m.pipeline !== 'resolved' && !m.wait && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b));"],
-  ['the province\'s own quiet line is told also beside a march\'s line of the same look (the third reader\'s)', "if (!out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) out.push", 'if (true) out.push'],
+  // (since the third merge with the main line the line is the main line's own — its fix-loop36 turned the test round and leaves by `continue`)
+  ['the province\'s own quiet line is told also beside a march\'s line of the same look (the third reader\'s)', "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;", 'if (false) continue;'],
   ['a turn in which a host only stood — no arrival, no fight — is told as an arrival nobody met (the main line\'s fix-loop14, LP14-7)', 'if (next.still?.has(c)) continue;', ''],
   // ---- the lines
   ['the line that sets right: also when what is known says there was a fight', "was.told === 'unread' && m.told === 'quiet' && d", "was.told === 'unread' && m.told !== 'unread' && d"],
