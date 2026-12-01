@@ -272,6 +272,15 @@ jobs:
       - name: Workstream 13 local resident, item ㉒ tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens test/local-item22.test.mjs test/local-item22-verify.test.mjs
+      # test-gaps-24 (#406, verify-pr406): every other key-free local-resident file. #406's own tests ran in no job —
+      # local-res2 (R1, whole missing units) was reviewed but named by no step, local-res2-wide (R2, the tile ⇄ final
+      # deadlock: a [WideClaim, Harvest] plan waiting 49 turns and remade for ever) was listed as a key test — and
+      # local-res2-loop plays R2 over many turns through the real runner + plan executor (an in-memory ④ plan store).
+      # The glob runs only files the scan clears (node-key-reviewed.txt); the ones whose closure starts ④'s runexec
+      # (local-plan, local-wide, local-territory, local-resident, local-civbench, local-item22-client) stay key-tests.
+      - name: Workstream 13 local resident, #406 tile/final deadlock and the other reviewed local tests (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-res2*.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
@@ -296,6 +305,26 @@ jobs:
         env:
           WS13_KEYLESS: '1'
         run: scripts/ci/node-keyfree.sh workstreams/12-memory $(grep -v '^#' workstreams/12-memory/tools/keyfree-tests.txt | grep .)
+
+  # Workstream 03 (MCP server): its key-free test files (test-gaps-24: no job ran any of ③ before — test-gaps-23 D-2,
+  # #405 merged with 0 PR-CI tests of its change). The runner and guard as above: the files the scan lists (the OAuth,
+  # signing and wallet suites, test/keyfree/* through src/, the ones that start a child process) stay key-tests; the
+  # rest (28 files today: settings, dispatch, preflight, shortfall/status texts, ④ act mapping and read-via) run here.
+  # No npm install: none of them imports @modelcontextprotocol/sdk (only the listed sdk-client/coop-read-integration
+  # do). Node 22 (package.json engines). WS04_ROOT = this checkout, so ws04-mapping checks ③'s vocabulary against ④'s
+  # own source instead of skipping (node-keyfree.sh refuses any WS*_ROOT that is not this checkout). Nothing binds a port.
+  mcp03:
+    name: Workstream 03 MCP tests (key-free)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Workstream 03 MCP tests (key-free)
+        env:
+          WS04_ROOT: ${{ github.workspace }}
+        run: scripts/ci/node-keyfree.sh workstreams/03-composability/mcp 'test/*.test.mjs'
 
   # Workstream 15 (co-op outcome evaluator): its node tests through the same runner and guard. No npm install (15 has
   # no dependencies). Node 20 and 22: parseExact reads ④'s u64 tags through JSON.parse's source text on 22 and through
