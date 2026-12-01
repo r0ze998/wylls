@@ -112,7 +112,8 @@ export function missingOf(obs, cost, stock = have(obs)) {
   let turns = 0;
   (cost ?? []).forEach((c, r) => {
     const s = c - (stock[r] ?? 0);
-    if (s > 0) { short[RESOURCE_ORDER[r]] = s; const perBell = (perHour[r] ?? 0) / 6; turns = turns === null || perBell <= 0 ? null : Math.max(turns, Math.ceil(s / perBell)); }
+    // (item13-residents-local R1: whole units — the planner's simulated stock is fractional, perHour / 6 a turn)
+    if (s > 0) { short[RESOURCE_ORDER[r]] = Math.ceil(s); const perBell = (perHour[r] ?? 0) / 6; turns = turns === null || perBell <= 0 ? null : Math.max(turns, Math.ceil(s / perBell)); }
   });
   return { short, turns };
 }

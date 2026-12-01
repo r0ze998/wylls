@@ -504,6 +504,7 @@ workstreams/13-citizens/test/live-resident-state.test.mjs
 workstreams/13-citizens/test/local-civbench.test.mjs
 workstreams/13-citizens/test/local-item22-client.test.mjs
 workstreams/13-citizens/test/local-plan.test.mjs
+workstreams/13-citizens/test/local-res2-wide.test.mjs
 workstreams/13-citizens/test/local-resident.test.mjs
 workstreams/13-citizens/test/local-territory.test.mjs
 workstreams/13-citizens/test/local-wide.test.mjs
