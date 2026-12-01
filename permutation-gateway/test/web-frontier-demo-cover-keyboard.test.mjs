@@ -104,5 +104,9 @@ test('fix-cover-keyboard: the browser check (smoke-cover-keys.mjs) runs in CI be
   assert.match(ci, /\n {8}run: node smoke-cover-keys\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join\n/);
   const sm = src('../demo/smoke-cover-keys.mjs');
   assert.match(sm, /if \(!opt\['pre-join'\]\) \{/, 'refuses to run as a joining smoke');
-  for (const k of ['K1 the focus is on the cover', 'K2 no key and no click reached the page', "K3 a script's focus()", "K4 at the cover's going the page is as a load with no keys", 'K5 Enter on Relations opens its panel', 'nothing signed but the load-time preflight', 'no request left the host']) assert.ok(sm.includes(k), k);
+  for (const k of [': the focus is on the cover', 'under the cover: the focus stayed on it, no key or click reached the page', "a script's focus() on", 'K4 every key under the cover: at its going the page is as a load with no keys leaves it', 'under the cover navigated the page', 'K5 Enter on Relations opens its panel', 'nothing signed but the load-time preflight', 'no request left the host']) assert.ok(sm.includes(k), k);
+  // (a key is judged only while the cover still stood after it — CI's first run saw the cover go after Enter — and the core
+  //  keys must have been judged in at most TRIES loads)
+  assert.match(sm, /if \(!s\.cover\) \{ seen\.push\(`\$\{k\}:\(cover went\)`\); all = false; break; \}/);
+  assert.match(sm, /\['K3', 'Tab', 'Shift\+Tab', 'Enter', 'Space'\]\.every\(k => judged\.get\(k\)\)/);
 });

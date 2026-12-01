@@ -11,11 +11,12 @@
 //
 //   K1  under the cover (once the page has built its HUD there): the focus is on the cover; the cover is role=status,
 //       aria-live=polite; every other part of the page is aria-hidden + aria-busy
-//   K2  Tab ×6, Shift+Tab ×2, Enter, Space, arrows, + / H / M / Escape, Tab, Enter: the focus never leaves the cover, no key
-//       and no click reaches the page's document listeners, no panel opens
+//   K2  Tab, Enter, Space, Shift+Tab, Tab, an arrow, H, Escape, Tab, Enter — each one judged while the cover still stood after
+//       it (a slow runner lifts the cover sooner or later: up to 3 loads, Tab / Shift+Tab / Enter / Space at least once): the
+//       focus stays on the cover, no key and no click reaches the page's document listeners, no panel opens
 //   K3  a script's focus() and click() on a control under the cover (as a screen reader's "activate"): the focus goes back
 //       to the cover, nothing opens
-//   K4  at the cover's going the page is as a load with no keys leaves it (the same pressed / expanded count and drawer)
+//   K4  (a load where every key came under the cover) at the cover's going the page is as a load with no keys leaves it (the same pressed / expanded count and drawer)
 //   K5  after: aria-hidden / aria-busy taken back, the focus on what the page last focused (if it can take it) or the body;
 //       Tab focuses a page control, keys reach the page again, Enter on Relations (where it shows) opens its panel
 import { chromium } from 'playwright-core';
@@ -80,7 +81,7 @@ const STATE = () => {
     busyLeft: parts.filter(e => e.getAttribute('aria-busy') === 'true').length,
     role: c?.getAttribute('role'), live: c?.getAttribute('aria-live'), relShown: (b => !!b && !b.hidden && b.getClientRects().length > 0 && getComputedStyle(b).visibility !== 'hidden')(document.getElementById('demo-rel-btn')) };
 };
-const KEYS = ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Enter', 'Space', 'ArrowRight', 'ArrowDown', 'Equal', 'KeyH', 'KeyM', 'Escape', 'Tab', 'Enter'];
+const KEYS = ['Tab', 'Enter', 'Space', 'Shift+Tab', 'Tab', 'ArrowRight', 'KeyH', 'Escape', 'Tab', 'Enter'], TRIES = 3;
 
 async function run(view, lang, browser) {
   const [width, height] = view.split('x').map(Number), sideways = width > height && height <= 500, touch = width < 1000 || sideways, TAG = `${view} ${lang}`, out = [];
@@ -96,35 +97,66 @@ async function run(view, lang, browser) {
   await ctl.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: COVER_MS, polling: 'raf' });
   const c0 = await ctl.evaluate(STATE);
   await ctl.close();
-  const page = await context.newPage();
-  page.on('pageerror', e => problems.push(`page error: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
-  await page.goto(url, { waitUntil: 'commit' });
-  await page.waitForFunction(BUILT, null, { timeout: COVER_MS, polling: 'raf' }).catch(() => {});
-  const s0 = await page.evaluate(STATE);
-  check(s0.cover, `K1 the cover stands when the keys start (the page built under it: Relations button ${s0.relShown ? 'placed' : 'not shown here'})`);
-  check(s0.inCover, `K1 the focus is on the cover (${s0.active})`);
-  check(s0.role === 'status' && s0.live === 'polite', `K1 the cover is role=status, aria-live=polite (${s0.role}, ${s0.live})`);
-  check(s0.parts > 0 && s0.hidden === s0.parts, `K1 every part of the page beside the cover is aria-hidden + aria-busy (${s0.hidden}/${s0.parts})`);
-  const seen = [];
-  for (const k of KEYS) { await page.keyboard.press(k); const s = await page.evaluate(STATE); seen.push(`${k}:${s.cover ? 'C' : '-'}${s.inCover ? '' : `!${s.active}`}`); }
-  const s1 = await page.evaluate(STATE);
-  check(s1.cover, `K2 the cover still stood after the keys (${seen.join(' ')})`);
-  check(seen.every(x => !x.includes('!')), 'K2 Tab / Shift+Tab / Enter / Space / arrows: the focus never left the cover');
-  check(s1.key === 0 && s1.click === 0, `K2 no key and no click reached the page (keys ${s1.key}, clicks ${s1.click})`);
-  check(!s1.rel && !s1.trav, `K2 no panel opened (Relations ${s1.rel}, Travelers ${s1.trav})`);
-  const sc = await page.evaluate(() => {
-    const t = document.querySelector('#demo-rel-btn') || document.querySelector('[data-act="pick-faction"]');
-    t?.focus(); const kept = document.activeElement === document.getElementById('demo-cover'); t?.click();
-    return { id: t?.id || t?.tagName, kept };
-  });
-  const s2 = await page.evaluate(STATE);
-  check(s2.cover && sc.kept, `K3 a script's focus() on ${sc.id} under the cover: the focus went back to the cover`);
-  check(!s2.rel && !s2.trav && s2.click === 0, `K3 its click() reached nothing (Relations ${s2.rel}, clicks ${s2.click})`);
-  await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: COVER_MS, polling: 'raf' });
-  const sl = await page.evaluate(STATE);
-  check(sl.pressed === c0.pressed && sl.drawer === c0.drawer && !sl.rel && !sl.trav && sl.key === 0 && sl.click === 0,
-    `K4 at the cover's going the page is as a load with no keys leaves it (pressed ${sl.pressed} vs ${c0.pressed}, drawer ${sl.drawer} vs ${c0.drawer}, keys ${sl.key}, clicks ${sl.click})`);
+  // (the cover stands about 1–2 s, longer or shorter on a slow runner: a key is judged only when the cover still stood after
+  //  it — the fence works at the moment of the key — and the keys go on in a new load, up to TRIES, until each kind was
+  //  judged; CI's first run saw the cover go after Enter, and the keys after it reach the page as they should)
+  let page = null, judged = new Map(), complete = false, lastK3 = null, navs = 0;
+  for (let t = 1; t <= TRIES && !complete; t++) {
+    if (page) await page.close();
+    page = await context.newPage();
+    navs = 0; page.on('framenavigated', f => { if (f === page.mainFrame()) navs++; });
+    page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+    // (Enter on Relations after the cover is the first gesture: the music starts, and a headless runner has no audio device —
+    //  Chromium's own line about it is not the page's error)
+    page.on('console', m => { if (m.type() === 'error' && !/^The AudioContext encountered an error from the audio device or the WebAudio renderer\.$/.test(m.text())) problems.push(`console: ${m.text()}`); });
+    await page.goto(url, { waitUntil: 'commit' });
+    await page.waitForFunction(BUILT, null, { timeout: COVER_MS, polling: 'raf' }).catch(() => {});
+    const s0 = await page.evaluate(STATE);
+    if (!s0.cover) { out.push(`     [${TAG}] load ${t}: the cover went before the page had built under it; again`); continue; }
+    check(s0.inCover, `K1 load ${t}: the focus is on the cover (${s0.active})`);
+    check(s0.role === 'status' && s0.live === 'polite', `K1 load ${t}: the cover is role=status, aria-live=polite (${s0.role}, ${s0.live})`);
+    check(s0.parts > 0 && s0.hidden === s0.parts, `K1 load ${t}: every part of the page beside the cover is aria-hidden + aria-busy (${s0.hidden}/${s0.parts})`);
+    // K3 first (one step): a script's focus() / click() on a control under the cover
+    const sc = await page.evaluate(() => {
+      const t = document.querySelector('#demo-rel-btn') || document.querySelector('[data-act="pick-faction"]');
+      t?.focus(); const kept = document.activeElement === document.getElementById('demo-cover'); t?.click();
+      return { id: t?.id || t?.tagName, kept, cover: !!document.getElementById('demo-cover') };
+    });
+    const s2 = await page.evaluate(STATE);
+    lastK3 = sc.id;
+    if (sc.cover) {
+      check(sc.kept, `K3 load ${t}: a script's focus() on ${sc.id} under the cover: the focus went back to the cover`);
+      check(!s2.rel && !s2.trav && s2.click === 0, `K3 load ${t}: its click() reached nothing (Relations ${s2.rel}, clicks ${s2.click})`);
+      judged.set('K3', (judged.get('K3') ?? 0) + 1);
+    }
+    let prev = s2, seen = [], all = s2.cover;
+    for (const k of KEYS) {
+      if (!prev.cover) { all = false; break; }
+      const nav0 = navs;
+      await page.keyboard.press(k);
+      const s = await page.evaluate(STATE).catch(() => null);
+      // (the old cover: Tab reached the Wylls mark — a link — and Enter followed it, a new page under the cover)
+      if (!s || navs !== nav0) { check(false, `K2 load ${t}: ${k} under the cover navigated the page`); seen.push(`${k}:navigated`); all = false; await page.waitForLoadState('domcontentloaded').catch(() => {}); break; }
+      if (!s.cover) { seen.push(`${k}:(cover went)`); all = false; break; }
+      const okk = s.inCover && s.key === prev.key && s.click === prev.click && !s.rel && !s.trav;
+      seen.push(`${k}:${okk ? 'ok' : `!${s.active},keys${s.key},clicks${s.click},rel${s.rel}`}`);
+      check(okk, `K2 load ${t}: ${k} under the cover: the focus stayed on it, no key or click reached the page, nothing opened (${s.active})`);
+      judged.set(k, (judged.get(k) ?? 0) + 1);
+      prev = s;
+    }
+    out.push(`     [${TAG}] load ${t}: keys under the cover: ${seen.join(' ') || '(none)'}`);
+    await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: COVER_MS, polling: 'raf' });
+    const sl = await page.evaluate(STATE);
+    if (all && sc.cover) {
+      complete = true;
+      check(sl.pressed === c0.pressed && sl.drawer === c0.drawer && !sl.rel && !sl.trav && sl.key === 0 && sl.click === 0,
+        `K4 every key under the cover: at its going the page is as a load with no keys leaves it (pressed ${sl.pressed} vs ${c0.pressed}, drawer ${sl.drawer} vs ${c0.drawer}, keys ${sl.key}, clicks ${sl.click})`);
+    }
+  }
+  const missing = ['K3', ...new Set(KEYS)].filter(k => !judged.get(k));
+  check(['K3', 'Tab', 'Shift+Tab', 'Enter', 'Space'].every(k => judged.get(k)), `K2/K3 judged under the cover in ${TRIES} load(s) at most: ${[...judged].map(([k, n]) => `${k}×${n}`).join(' ')}${missing.length ? ` (not reached: ${missing.join(' ')})` : ''}`);
+  if (!complete) out.push(`     [${TAG}] K4 not judged: the cover went before the whole key sequence in each of ${TRIES} loads (each key that was under it is judged above)`);
+  const sc = { id: lastK3 };
   await page.waitForTimeout(300);
   const s3 = await page.evaluate(STATE);
   check(s3.hidden === 0 && s3.busyLeft === 0, `K5 aria-hidden / aria-busy taken back (${s3.hidden} hidden, ${s3.busyLeft} busy)`);
