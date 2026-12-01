@@ -1163,7 +1163,7 @@ export class SpriteArt {
     // (a site in a wood keeps its clearing: its ground is a site's on grass, and the wood stands round it)
     const coded = (t) => !RELIEF_OFF && CODE_RELIEF[t.name] === true && !t.river && !t.road && (!siteGround(t) || t.name === 'forest');
     // (`woodKinds`: what may say of which kinds a wood's trees are, and add what else stands in it — set from outside,
-    // workstream 07 living/detail/flora.mjs: `woodKinds(t, trees, {nameAt, paints, ring})` gives the list back, each
+    // workstream 07, the living map's flora: `woodKinds(t, trees, {nameAt, paints, ring})` gives the list back, each
     // entry as `woodOf`'s (`kind` a name `reliefSprite` knows). Unset by default: the wood as it always was.
     // `landStanding`: what stands on a tile that carries nothing else — `landStanding(t, {nameAt, paints, use})` gives
     // `[{x, y, s, kind, variant}]` as a wood's trees are given, or nothing. Unset by default. `standSig` names what
@@ -1256,7 +1256,7 @@ export class SpriteArt {
       const mine = new Set(list.map(t => t.pk));
       for (const pk of mine) { const e = this.luBy?.get(pk); if (e) paintLandUse(g, e.list.filter(u => list.includes(u.t)), { muted: t => t.lv === L2 }); }
       // (what lies on the land besides: `landDetail(g, tiles, {use, muted, nameAt})`, set from outside — workstream 07,
-      // living/detail/ground.mjs. Flat on the ground, so it is in the province's ground bitmap with the land use; its
+      // the living map's ground detail. Flat on the ground, so it is in the province's ground bitmap with the land use; its
       // signature `landDetailSig` is in that bitmap's key. Nothing is set by default: the land as it was)
       // (`kept`: `g` is a province's own bitmap, made once and kept — not the screen, painted with every frame;
       // `paints`: whether a hex is land this picture paints)
@@ -1438,7 +1438,7 @@ export class SpriteArt {
       if (!far && survey && !survey.showAll) { const sheet = rest.filter(t => !t.cloud && t.lv < L2); if (sheet.length) paintChart(ctx, sheet, { res: s.r / RADIUS, nameAt: chartName }); }
       // (what lies on the land, once more for the screen's own pixels where a province's bitmap is shown larger than it
       // was made: `landOver(ctx, tiles, {made, use, muted, nameAt, passing})`, set from outside like `landDetail` —
-      // workstream 07, living/detail/ground.mjs. Only in a picture that is kept, and not over the coarse stand-ins of
+      // workstream 07, the living map's ground detail. Only in a picture that is kept, and not over the coarse stand-ins of
       // the opening's dive. Nothing is set by default)
       if (!far && kept && !lo && !rush) this.landOver?.(ctx, tiles, { made: s.r / RADIUS, use: this.luBy, muted: t => t.lv === L2, nameAt: chartName, paints: paintsAt, tileAt, passing });
       if (!far) between?.(ctx);

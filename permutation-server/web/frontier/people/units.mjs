@@ -397,7 +397,7 @@ export function paintRoad(ctx, samples, from, faction, k, t) {
 // ------------------------------------------------------------------ construction on a holding
 /**
  * Whether a scaffold is drawn as far along as its building is (`scaffold`'s `share`): off unless the living map
- * (workstream 07, living/index.mjs) turns it on, so every other page draws the scaffold it always drew.
+ * (workstream 07) turns it on, so every other page draws the scaffold it always drew.
  */
 let scaffoldStaged = false;
 export const setScaffoldStages = on => { scaffoldStaged = !!on; };

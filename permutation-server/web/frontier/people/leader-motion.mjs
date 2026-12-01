@@ -77,7 +77,7 @@ export const leaderBreath = t => (Number.isFinite(t) ? 0.5 - 0.5 * Math.cos((t /
  * `edge`: what the caller lays under the frame before the frame is drawn, if anything — `(ctx, image, sx, cell, x, y,
  * width, devicePx)`: the sheet, the frame's place in it and the frame's size, where it is about to be drawn in
  * `ctx`'s units and how wide, and how wide that is on the device. Nothing by default: the frame as it always was.
- * (Workstream 07, living/detail/figure.mjs: the soldiers' miniatures have a dark edge and the characters' sheets none;
+ * (Workstream 07, the living map's figure detail: the soldiers' miniatures have a dark edge and the characters' sheets none;
  * the living map has the board's own painters of a character ask for one about the figure's silhouette.)
  */
 export function paintLeaderMotion(ctx, x, y, height, { leader = 'aster', motion = 'idle', share = 0, looping, face = 1, alpha = 1, own = false, px = null, breath = 0, edge = null } = {}) {
