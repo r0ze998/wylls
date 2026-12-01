@@ -98,3 +98,11 @@ test('fix-cover-keyboard: the page in the build — the fence script right after
   // not `inert`: it would take the canvas out of elementsFromPoint (WHATWG HTML §6.3) and bring the pop-in back
   assert.doesNotMatch(lc.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''), /\.inert\b|'inert'|"inert"/);
 });
+
+test('fix-cover-keyboard: the browser check (smoke-cover-keys.mjs) runs in CI before joining, on the phone, the PC and sideways, EN/JA', () => {
+  const ci = src('../../.github/workflows/ci.yml');
+  assert.match(ci, /\n {8}run: node smoke-cover-keys\.mjs --dir dist-pages --origin "\$ORIGIN" --prefix "\$BASE" --view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join\n/);
+  const sm = src('../demo/smoke-cover-keys.mjs');
+  assert.match(sm, /if \(!opt\['pre-join'\]\) \{/, 'refuses to run as a joining smoke');
+  for (const k of ['K1 the focus is on the cover', 'K2 no key and no click reached the page', "K3 a script's focus()", "K4 at the cover's going the page is as a load with no keys", 'K5 Enter on Relations opens its panel', 'nothing signed but the load-time preflight', 'no request left the host']) assert.ok(sm.includes(k), k);
+});
