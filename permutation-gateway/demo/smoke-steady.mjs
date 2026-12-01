@@ -15,16 +15,24 @@
 // The layout is sampled once per painted frame (a task posted from each animation frame: it reads what the browser has
 // just painted): the sheet, its head, the win-rule line, every nation's banner, the confirm block and each of its
 // parts, the start button, the goal card. Not sampled: the travelers and the turn dial (they move by design).
-//   S1  at rest, at least REST_MS and until a turn's tick has passed (+1 s): every sample equals the first, to the pixel
-//       (an element gone or come back counts); at least MIN_FPS frames a second were sampled
-//   S3  the sheet redrawn by the page from inside an animation frame (the same markup, 3 times): nothing moves, the
-//       win-rule line never goes for a frame (goalhud.mjs puts it back before the paint)
-//   S0  the load (fix-loop43, loop-play43 nit-2): from the first painted frame, the page stands under its load cover
+//   S0  the load, in two parts (one S0: fix-loop43 + test-gaps-23 merged; sideways, S0 settle ends at S4's press)
+//       S0 cover (fix-loop43, loop-play43 nit-2): from the first painted frame, the page stands under its load cover
 //       (src/loadcover.mjs) until its first screen rests; from the frame the cover goes, nothing moves for LOAD_MS —
 //       the sheet, the rail, the goal card, the dock, the minimap, the map's camera (its drawn view), the Travelers and
 //       Relations buttons and the camp markers included (verify-pr408: placed by a hit test, they came after the cover
 //       went while it took the hit: any of them shown or moved after the first uncovered frame fails). S1 watches
 //       the buttons and the markers at rest too
+//       S0 settle (test-gaps-23) the first seconds after load: from the first painted frame with the picker until it has
+//       settled — the window the settle wait restarts over and S1 starts after. The sheet slides in and is filled (its own
+//       top and height are not judged; places inside it are read from its corner), but nothing it shows goes away and
+//       comes back, no layout state returns, and no element moves one way and back by more than 2 px (a line shown for a
+//       frame and gone again: everything below it goes down and up). A line that arrives late and stays (320x568: the
+//       win-rule line one frame after the nations) is one move, not judged here. It samples under the cover too (the
+//       page lays itself out there), so it judges the layout the cover hides as well as the one shown
+//   S1  at rest, at least REST_MS and until a turn's tick has passed (+1 s): every sample equals the first, to the pixel
+//       (an element gone or come back counts); at least MIN_FPS frames a second were sampled
+//   S3  the sheet redrawn by the page from inside an animation frame (the same markup, 3 times): nothing moves, the
+//       win-rule line never goes for a frame (goalhud.mjs puts it back before the paint)
 //   S4  (a phone held sideways, e.g. 667x375 — fix-loop43, loop-play43 nit-3) after "Continue sideways anyway": every
 //       nation's banner shows at least SIDE_MIN px above the confirm line, the win rule shows whole, and the start
 //       button is on screen — with the sheet at its head (no scroll needed); the rest of the checks run sideways after it
@@ -35,6 +43,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { bootProblems } from './steady-judge.mjs';
 
 export const REST_MS = 4000, LOAD_MS = 3000, COVER_MS = 12_000, SIDE_MIN = 40, PRESS_MS = 3000, MIN_FPS = 20, SETTLE_FRAMES = 20;
 const { values: opt } = parseArgs({ options: {
@@ -72,9 +81,9 @@ const SAMPLER = () => {
     for (const s of SEL) { const all = [...document.querySelectorAll(s)]; o[s] = all.length ? all.map(e => `${e.className?.baseVal ?? e.className ?? e.tagName}@${box(e)}`).join(' ') : 'none'; }
     return S.hud ? hudState(o) : o;
   };
-  const S = globalThis.__steady = { on: false, hud: false, frames: 0, t0: 0, log: [], bells: [], load: [], loadOn: true };
+  const S = globalThis.__steady = { on: false, hud: false, frames: 0, t0: 0, log: [], bells: [], load: [], loadOn: true, boot: { on: true, frames: 0, log: [] } };
   const mc = new MessageChannel();
-  let last = null, lastLoad = null;
+  let last = null, lastLoad = null, bootLast = null;
   // (S0: from the first frame, a wider state — the map HUD and the camera too — and whether the load cover stands)
   const LOAD_SEL = [...SEL, '#rail', '#tabs', '#minimap', '#hud-tl'];
   const loadState = () => {
@@ -90,6 +99,12 @@ const SAMPLER = () => {
       const st = cover ? null : loadState(), k = cover ? 'cover' : JSON.stringify(st);
       if (k !== lastLoad) { S.load.push({ t: Math.round(performance.now() - t00), cover, st }); lastLoad = k; }
     }
+    // (S0: from the first painted frame after load, apart from the windows below — until bootStop)
+    if (S.boot.on && document.querySelector('#panel [data-act="pick-faction"]')) {
+      S.boot.frames++;
+      const st = state(), k = JSON.stringify(st);
+      if (k !== bootLast) { S.boot.log.push({ t: Math.round(performance.now()), f: S.boot.frames, st }); bootLast = k; }
+    }
     if (S.on) {
       S.frames++;
       const st = state(), k = JSON.stringify(st);
@@ -102,6 +117,7 @@ const SAMPLER = () => {
   };
   requestAnimationFrame(() => mc.port2.postMessage(0));
   S.start = (hud = false) => { S.hud = hud; S.on = true; S.frames = 0; S.t0 = performance.now(); S.log = []; S.bells = []; last = null; };
+  S.bootStop = () => { S.boot.on = false; return S.boot; };
   S.stop = () => { S.on = false; return { frames: S.frames, ms: Math.round(performance.now() - S.t0), log: S.log, bells: S.bells }; };
 };
 // what changed between two states, in a line
@@ -153,7 +169,10 @@ async function run(view, lang, browser) {
   say(`     [${view} ${lang}] S0 overlays in the first uncovered frame: ${['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp'].map(k => `${k} ${String(hudAt[k] ?? '?').slice(0, 80)}`).join(', ')}`);
   check(after.length === 1, `S0 from the cover's going, nothing moved for ${LOAD_MS} ms (the sheet, rail, goal card, dock, minimap, camera, Travelers/Relations buttons, camp markers)${after.length > 1 ? `: ${after.length - 1} change(s); first at ${after[1].t} ms: ${diff(after[0].st, after[1].st)}` : ''}`);
   // ---- S4: sideways — the page asks for the phone upright first; the player goes on sideways
+  // (S0 settle's window ends before that press: a press is judged by S2's rules, not as the load)
+  let boot = null;
   if (sideways) {
+    boot = await page.evaluate(() => globalThis.__steady.bootStop());
     const go = page.locator('[data-du="go"]');
     check(await go.isVisible(), 'S4 the page asks to turn the phone upright, with "Continue sideways anyway"');
     if (await go.isVisible()) await go.tap();
@@ -178,6 +197,13 @@ async function run(view, lang, browser) {
     return null;
   }, SETTLE_FRAMES);
   check(settled !== null, `the picker settles after it shows (${settled ?? 'never'} restarts)`);
+  // ---- S0: the first seconds after load, from the first painted frame with the picker until it has settled (the window
+  //      the settle loop above restarts over, and S1 starts after): the sheet may slide in and fill, but nothing it shows
+  //      goes away and comes back, no layout state returns, and no element turns back (a line shown for a frame and gone
+  //      again moves everything below it down and up)
+  boot ??= await page.evaluate(() => globalThis.__steady.bootStop());
+  const b0 = bootProblems(boot.log);
+  check(boot.frames > 0 && b0.length === 0, `S0 from load until settled (${boot.frames} frames, ${boot.log.length} state(s), ${boot.log.length ? boot.log.at(-1).t - boot.log[0].t : 0} ms): nothing came back, returned or turned back${b0.length ? `: ${b0.slice(0, 3).join(' | ')}` : ''}`);
 
   // ---- S1: at rest, across a turn's tick
   const rest = await page.evaluate(async ([min, cap]) => {

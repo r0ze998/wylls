@@ -29,7 +29,8 @@ async function server(w, { worldGoals = false, narrate: nar = false, pageOrigin 
   const season = seasonAddresses(fx.PROGRAM, fx.SEASON_ID).season;
   const fetch = async (url, init = {}) => {
     const u = new URL(url);
-    sent.push(`${init.method ?? 'GET'} ${u.origin === PAGE ? 'PAGE' : ''}${u.pathname}`);
+    // (test-gaps-23: with the query string — the "no ?nation= query" check below could not fail on the path alone)
+    sent.push(`${init.method ?? 'GET'} ${u.origin === PAGE ? 'PAGE' : ''}${u.pathname}${u.search}`);
     if (u.origin === RELAY && u.pathname === '/gw/f/local-play/info') return { status: 200, ok: true, json: async () => ({ localPlay: true, cluster: 'localnet', program: fx.PROGRAM, season, wallet: w.o }) };
     if (u.origin === PAGE && /^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname)) return { status: 200, ok: true, json: async () => judge(faction ?? 0) };
     if (u.origin === RELAY) return { status: 404, ok: false, json: async () => ({ error: 'not a local-play route' }) };
