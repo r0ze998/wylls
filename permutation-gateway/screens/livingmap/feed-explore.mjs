@@ -89,11 +89,10 @@
 // --rev runs sequences drawn the same way against the file of an earlier revision, served in memory (no file is
 // changed) — not the very same sequences: what is drawn at a look depends on what that revision's snapshot kept at
 // the look before (a march may leave the list, or be sent again, once the snapshot has it resolved or waiting), so
-// the counts of two revisions are not of one set of sequences. 18082d410 before the rounds, e912ac814 the first,
-// 062468def the second, 1511bcf02 the third, 1429d8142 the fourth, 38408efc9 the fifth. (A line of a march is found
-// by the host in its id, in either form: `<host>@<turn>` since the merge with the main line, `<host>` and
-// `<host>:<turn>` before it. Whether a revision before the merge still loads beside the merged modules is not
-// checked here.)
+// the counts of two revisions are not of one set of sequences. (The "rounds" and "readers" named above are the six
+// mendings of the notices in November 2026 and the independent readings of each: their revisions are of the
+// living-map branch, which the main line does not hold. A line of a march is found by the host in its id, in either
+// form: `<host>@<turn>` since the merge with the main line, `<host>` and `<host>:<turn>` before it.)
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { setLang } from '../../../permutation-server/web/lang.mjs';

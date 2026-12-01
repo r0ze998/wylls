@@ -18,14 +18,12 @@
 //                                                                                lists those no test catches (exit 1 when one is neither caught nor in
 //                                                                                EQUIVALENT: rewrites judged, each with why, to change nothing the notices
 //                                                                                say or do). Rewrites that are no program (they do not parse) are counted apart
-//   node permutation-gateway/screens/livingmap/feed-mutants.mjs --rev e912ac814  the tests against the file of an earlier revision (git show: a read):
-//                                                                                18082d410 before the rounds, e912ac814 the first, 062468def the second,
-//                                                                                1511bcf02 the third, 1429d8142 the fourth, 38408efc9 the fifth.
-//                                                                                (Since the merge the tests, and the modules that import hud/feed.mjs,
-//                                                                                want what the main line added to it — a march's line named
-//                                                                                `rs:<host>@<turn>`, marchLineId, destPlace, ownClashesFrom —: the file
-//                                                                                of a revision before the merge has none of it, and fails them whatever
-//                                                                                else it does. --rev says something only of revisions after the merge)
+//   node permutation-gateway/screens/livingmap/feed-mutants.mjs --rev <revision> the tests against the file of another revision (git show: a read). The
+//                                                                                tests want what this file exports now (noticeTile, marchLineId, …): a
+//                                                                                revision without them fails whatever else it does. (The "rounds" and
+//                                                                                "readers" named with the rewrites below are the six mendings of the
+//                                                                                notices in November 2026 and the independent readings of each; their
+//                                                                                revisions are of the living-map branch, which the main line does not hold)
 //   (from the worktree's root)
 //
 // A run that has not ended after a minute — or that ended with no count of its tests — is run once more, alone, with
@@ -42,7 +40,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, '../../..');
-const TESTS = ['feed-await-record', 'hud', 'fix-loop14', 'fix-loop22', 'fix-loop24', 'test-gaps-4-notify', 'words'].map(name => `permutation-gateway/test/web-frontier-${name}.test.mjs`);
+// (since the independent check of unit 1, 2026-12-01: the main line's tests of three more of its own fixes that this
+//  file carries — fix-loop26, the page's own clashes keep their record's count; fix-loop36, whose hosts arrived where
+//  nobody fought; demo-fix-v373, a warning after the game's end. Rewrites of those lines passed the seven files before)
+const TESTS = ['feed-await-record', 'hud', 'fix-loop14', 'fix-loop22', 'fix-loop24', 'fix-loop26', 'fix-loop36', 'demo-fix-v373', 'test-gaps-4-notify', 'words'].map(name => `permutation-gateway/test/web-frontier-${name}.test.mjs`);
 const FILE = path.join(root, 'permutation-server/web/frontier/hud/feed.mjs');
 const args = process.argv.slice(2), rev = args.includes('--rev') ? args[args.indexOf('--rev') + 1] : null, auto = args.includes('--auto');
 
@@ -284,7 +285,36 @@ const MUTANTS = [
   ['the turn\'s card is not given the battle of a result', 'battle: x.battle ?? null, at: x.at', 'battle: null, at: x.at', 'fx/stage.mjs'],
   ['a result is given the battle only when it is played', 'battle: x.battle ?? null, at: x.at', 'battle: x.plays ? x.battle ?? null : null, at: x.at', 'fx/stage.mjs'],
   ['a march\'s arrival with nobody to fight is no result of the turn', "if (id.startsWith('rs:') && x?.kind === 'march') return 'arrival';", '', 'fx/stage.mjs'],
+  // ---- what the independent check of unit 1 found (2026-12-01): each passed every test until the tests named with it were added
+  ['a line of an expedition is not placed by its row in the list (unit 1\'s check)', 'find(y => marchKey(y) === k)', "find(y => String(y.entry?.host ?? y.transit?.hostId ?? '') === k)"],
+  ['a march back in the list after it was kept as gone is told at once when its facts say resolved, with nothing known (unit 1\'s check)', "if (!was) return { pipeline: cur };", "if (!was || (was.host && !was.wait && was.pipeline !== 'resolved' && cur === 'resolved' && eng === undefined)) return { pipeline: cur };"],
+  ['the quiet line of the province is not made while any march of the viewer\'s is under way to that province (unit 1\'s check)', "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;", "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q) || [...next.marches.values()].some(m => m.pipeline !== 'resolved' && m.dest && m.dest.p === p && m.dest.q === q)) continue;"],
+  // (the main line's own lines as this file carries them — fix-loop36, fix-loop26, Q-V373-1 —: held by the main line's tests of those fixes, which TESTS names since that check)
+  ['fix-loop36: no host is ever taken as standing in the province', 'for (const e of entries) if (e && Number(e.state) > 0 && e.id !== undefined && e.id !== null) present.add(`${key},${String(e.id)}`);', ''],
+  ['fix-loop36: the arrivers are looked for in the turn of the clash, not the turn after', 'Number(e.fromBell) === b + 1', 'Number(e.fromBell) === b'],
+  ['fix-loop36: no arrivers are ever kept', 'if (fights.get(k) !== 0) continue;', 'continue;'],
+  ['fix-loop36: a host that already stood in the province at the last look is told as arrived', 'fresh = who.filter(a => !prev.present?.has(`${p},${q},${a.id}`));', 'fresh = who;'],
+  ['fix-loop36: when every arriver already stood there the line is told all the same', 'if (who.length && !fresh.length) continue;', ''],
+  ['fix-loop36: "standing at the last look" is asked of this look', '!prev.present?.has(', '!next.present?.has('],
+  ['fix-loop36: the snapshot does not hand on the arrivers', 'fights, still, arrivers, present, explored,', 'fights, still, present, explored,'],
+  ['fix-loop36: the snapshot does not hand on who stands in the province', 'fights, still, arrivers, present, explored,', 'fights, still, arrivers, explored,'],
+  ['fix-loop36: the quiet line of the province never names a nation', 'quiet: true, text: nations.length', 'quiet: true, text: false'],
+  ['fix-loop26: the page\'s own clashes never keep the engagements of their record', 'return Number.isFinite(n) ? { ...x, engagements: n } : x;', 'return x;'],
+  ['Q-V373-1: a warning told before the game ended stays a notice after it', 'const live0b = live0.filter(x => !x.over);', 'const live0b = live0;'],
+  // (fx/stage.mjs)
+  ['a line that says `again` is played a second time when the camera follows battles (unit 1\'s check)', "if (x.result !== 'battle' || x.again || !(x.scene > 0)) return 0;", "if (x.result !== 'battle' || (x.again && !x.focus) || !(x.scene > 0)) return 0;", 'fx/stage.mjs'],
+  ['the line that sets right (`rq:`) is played on the map as a second arrival (unit 1\'s check)', "if (id.startsWith('rs:') && x?.kind === 'march') return 'arrival';", "if ((id.startsWith('rs:') || id.startsWith('rq:')) && x?.kind === 'march') return 'arrival';", 'fx/stage.mjs'],
+  ['a line that says `again` leaves no mark on the map (unit 1\'s check)', "} else if (!(x.result === 'arrival' && Number.isInteger(x.tile) && now - (recent.get(`arrive|${x.p},${x.q},${x.tile}`) ?? -Infinity) < 8)) playResult(fx, x, t);", "} else if (!x.again && !(x.result === 'arrival' && Number.isInteger(x.tile) && now - (recent.get(`arrive|${x.p},${x.q},${x.tile}`) ?? -Infinity) < 8)) playResult(fx, x, t);", 'fx/stage.mjs'],
+  ['a line that says `again` is stamped as played when the camera follows (unit 1\'s check)', "      Object.assign(x, { at: now + t, secs: scene || RESULT_SECS, plays: scene > 0 });", "      Object.assign(x, { at: now + t, secs: scene || RESULT_SECS, plays: scene > 0 || (!!x.again && !!x.focus) });", 'fx/stage.mjs'],
 ];
+// Known, and held by no test of the repository (the same check; they are not run above):
+//   - three rewrites of the main line's fix-loop36 lines: a host of any state counts as standing in the province
+//     (`Number(e.state) > 0 && ` taken out of the line that fills `present`); a host that has left is named as an
+//     arriver (the same condition taken out of the `arrivers` filter); the line names the nations of hosts that
+//     already stood there (`fresh.map` → `who.map`). The main line's own rule, and its tests' to hold;
+//   - one of this file's own: a summary of the arrival turn that counts NO arrival is still the word of the march
+//     ("arrived, nobody fought": adding `&& Number(s.arrivals) !== 0` to the summary's line changes nothing a test
+//     sees). What is to be told of a march that never arrived is not decided (UNIT-1-NOTICES.ja.md, chapter 2).
 
 /**
  * Lines of the notices' code that --auto does not rewrite (each is found by a text it contains): the rounds did not
@@ -337,6 +367,7 @@ const EQUIVALENT = [
   ['named(was.destNames, was.destName) || destOf(m)', 'a place\'s name is null or a word of the dictionary: never empty'],
   ["id: marchLineId('rq', k, was.bell)", 'an `rq:` line is made only of a march compared with itself (`told` is set only then): was.bell is m.bell'],
   ['arrivedQuiet(name, was.bell) });\n', 'as above'],
+  ['next.arrivers?.get(c) || []', 'the map\'s value is an array or missing: never 0, \'\' or false (the main line\'s fix-loop36 line)'],
 ];
 
 /** The runs that are on, each by the function that stops it: none is left behind when this tool is ended from outside by a signal it can hear (for the others, run-group.mjs). */
@@ -362,7 +393,7 @@ function run(env, cap = 60000) {
     // (a run that has not ended at the cap — a minute — is stopped: `cut`. Until 2026-11-28 such a run was counted as
     // CAUGHT — "its tests do not pass" —, which a crowded machine turns into a false word: that night another session's
     // browser tests took the machine's load to several times its cores, and a run that takes four seconds could not be
-    // told from a rewrite that never returns. A stopped run is no verdict (as unseal-mutants.mjs has it): runAll runs
+    // told from a rewrite that never returns. A stopped run is no verdict (as the other mutation tools of the living-map branch have it): runAll runs
     // it once more, alone, with three times the time, and only one stopped twice is said to be STOPPED — a loop that
     // does not end —, apart from the caught and the missed)
     let cut = false;

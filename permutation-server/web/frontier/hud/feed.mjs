@@ -170,10 +170,9 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  * (refreshChronicle: `FS.chronicleWorld`, in the words of `FS.marchesRead.world` and `FS.holdingsWorld`). The
  * other way round as well: a refresh that has read its villages when the pin lands may go on to read the new
  * world's chronicle, and the new world's villages are read by the refresh after it. Two marks name one world
- * when their addresses are the same, whatever the pin's generation (`sameWorld`): rounds 4 and 5 compared the
- * marks as written, and under round 5 a page that had left its world and come back with nothing of the other
- * world read took its own chronicle for another world's, and told every old record of the viewer's province
- * again.
+ * when their addresses are the same, whatever the pin's generation (`sameWorld`): with the marks compared as
+ * written, a page that had left its world and come back with nothing of the other world read took its own
+ * chronicle for another world's, and told every old record of the viewer's province again.
  *  - `theirs`: the chronicle is of the world the marches were read for. Only then is a CLASH record the word of
  *    these marches (`known`) and are the chronicle's readings counted: a record of the same province and turn in
  *    the former world's chronicle was taken for the new world's march, and a line was made of it.
@@ -190,10 +189,9 @@ const resolvedNow = (was, m) => !!was && was.pipeline !== 'resolved' && m.pipeli
  * chronicle was of (`chron`). At a look whose chronicle is of the villages' world — and at a first look — they are
  * that look's own (`clashes`, `FS.chronicleWorld`); at a look whose chronicle is another world's than the
  * villages' they are handed on as the look before had them: such a look sees nothing of the viewer's provinces,
- * and what was seen before it is still seen after it (under round 5 a page that had left its world and come back
+ * and what was seen before it is still seen after it (without this a page that had left its world and come back
  * with the other world's villages read and its chronicle not — that reading had failed, or the pin had turned
- * back before it began — told every old record of the viewer's province again, as the code before the rounds did
- * when the other world's village lay in another province: found in the sixth round, with the real controller).
+ * back before it began — told every old record of the viewer's province again: seen with the real controller).
  * The records of another world's chronicle are no measure of what is news in this one — and there a look that
  * names a world for its chronicle beside one that names none, before it or after it, is taken for another
  * world's.
@@ -313,8 +311,8 @@ export function snapshot(FS, now = FS.chain?.now?.() ?? 0, prev = null) {
   //  One whose destination no look has named is kept as well, as it was: nothing can be told of it yet, and back in
   //  the list it is a march the page has seen before, told when its turn is resolved — not one seen for the first time.
   //  On the page a record that says nobody arrived and nobody fought — `still`, the main line's fix-loop14: a host only
-  //  stood there — is no word of this march's arrival: it is not told "arrived" by it (found by the merge's independent
-  //  reader). This is of the march kept as `gone` only: one in the list, and one kept resolved or waiting, takes such
+  //  stood there — is no word of this march's arrival: it is not told "arrived" by it. This is of the march kept as
+  //  `gone` only: one in the list, and one kept resolved or waiting, takes such
   //  a record's count as before — "arrived, nobody fought" —, as the main line does: not mended here.
   //  What all this does NOT cover: a march the page has once seen resolved — its own facts say so as soon as its
   //  province's turn is resolved, whether or not the march arrived (clock.mjs pipeline) — waits as every march does,

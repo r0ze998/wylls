@@ -1,6 +1,6 @@
 // Living map (workstream 07): a module loader hook that serves ANOTHER TEXT for web/frontier/hud/feed.mjs, in memory
 // (no file is changed) — so that the notice tests can be run against a rewrite of it, or against an earlier revision.
-// Registered by feed-mutants-hook.mjs; used by feed-mutants.mjs, feed-explore.mjs and feed-gaps.mjs. Nothing here is
+// Registered by feed-mutants-hook.mjs; used by feed-mutants.mjs and feed-explore.mjs. Nothing here is
 // part of the page.
 //
 //   FEED_MUTANT_FIND / FEED_MUTANT_PUT   the exact text to replace (it must occur exactly once) and its replacement,

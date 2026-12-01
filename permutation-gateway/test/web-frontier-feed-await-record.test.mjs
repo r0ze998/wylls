@@ -1661,3 +1661,68 @@ test('a march that left the list after its arrival turn, on the page — what th
   }
   assert.deepEqual(ticker(state({ marches: [exp('arrived')] }))(state({ marches: [exp('arrived')] })), [], 'not while it has only arrived');
 });
+
+test('what the independent check of the unit found unpinned (2026-12-01): the second line of a turn with the camera following, and its mark; the line that sets right is no result of the turn; an expedition\'s line on its tile; a march back in the list with nothing known waits; another nation\'s quiet arrival is told beside a march of the viewer\'s that is still under way', () => {
+  const R = Array.from({ length: 6 }, () => reading());
+  // the effects layer: the turn's battle is played once with the camera following as without it (the page's option)
+  const second = (pipeline, o = {}) => march(pipeline, { entry: { host: '4249', arriveBell: 47 }, dest: { p: 2, q: 0, tile: 12 }, ...o });
+  const now = state({ chronicleRead: R[0], marches: [resolved(1), second('resolved', { env: env(47, 1) })] });
+  const told = ticker(state({ chronicleRead: R[0], marches: [march('awaitingSeed'), second('awaitingSeed')] }))(now);
+  assert.deepEqual(shape(told), [['rs:4248@47', 'battle', 'battle'], ['rs:4249@47', 'battle', 'again']]);
+  for (const focus of [false, true]) {
+    const both = stage(), results = both.feed(49, told, now, focus);
+    assert.deepEqual(results.items.map(x => [x.id, x.plays]), [['rs:4248@47', true], ['rs:4249@47', false]], `camera following: ${focus}`);
+    assert.equal(both.cues.length, 1, 'one scene');
+    // (the second line alone, at a later look: not played — and marked, with the swords, on the tile its host came to)
+    const alone = stage(), got = alone.feed(49, [told[1]], now, focus);
+    assert.deepEqual(got.items.map(x => [x.id, x.tile, x.plays]), [['rs:4249@47', 12, false]]);
+    assert.equal(alone.cues.length, 0);
+    assert.deepEqual(alone.marks, ['swords@2,0,12', 'ripple@2,0,12']);
+  }
+  // the line that sets a clash right (`rq:`) is a notice and no result of the turn: the arrival is not shown a second time
+  const blind = ticker(state({ chronicleRead: R[0] }));
+  for (const r of [R[0], R[1]]) assert.deepEqual(blind(state({ chronicleRead: r, marches: [march('resolved')] })), []);
+  const first = blind(state({ chronicleRead: R[2], marches: [march('resolved')] }));
+  const quietNow = state({ chronicleRead: R[3], marches: [march('resolved')], chronicle: [clash(47, 0)] }), right = blind(quietNow);
+  assert.deepEqual([ids(first), ids(right)], [['rs:4248@47'], ['rq:4248@47']]);
+  const late = stage();
+  assert.equal(late.feed(49, right, quietNow), null, 'nothing is published as a result of the turn');
+  assert.deepEqual([late.marks, late.cues.length], [[], 0], 'and nothing is played or marked');
+  // a line without a tile of its own is placed by its host's march in the list: an expedition's too (its row has neither
+  // a book entry nor a transit; flocalplay-expedition.mjs expeditionRows gives it its destination)
+  const wide = { entry: null, transit: null, dest: AWAY, expedition: { host: '9', arriveBell: 47, stage: 'arrived', dest: AWAY }, facts: { pipeline: null, slotPresent: true, settleReady: false } };
+  assert.equal(FEED.noticeTile({ id: 'rv:9@47', p: 5, q: 1 }, { marches: [wide], holdings: [VILLAGE] }), 7);
+  assert.equal(FEED.noticeTile({ id: 'rv:9@47', p: 2, q: 0 }, { marches: [wide], holdings: [VILLAGE] }), 30, 'a line of another province than its march\'s: the village there, as ever');
+  // a march whose row left the list after its turn and is back in it, resolved, with nothing known of its turn: it
+  // waits for its record as a march that never left does — it is not told a clash at once, to be left standing wrong
+  const KEY = 'cluster|program|season|wallet', A = '1|cluster|programA|seasonA';
+  const page = o => state({ holdingsWorld: A, marchesRead: { key: KEY, world: A }, chronicleWorld: A, ...o });
+  const away = (pipeline, o = {}) => march(pipeline, { dest: AWAY, ...o });
+  const back = ticker(page({ chronicleRead: R[0], marches: [away('awaitingSeed')] }));
+  assert.deepEqual(back(page({ chronicleRead: R[1], marches: [] })), [], 'the row is gone after its turn, no record yet: kept');
+  assert.deepEqual(back(page({ chronicleRead: R[1], marches: [away('resolved')] })), [], 'back in the list and resolved, nothing known: it waits');
+  assert.deepEqual(back(page({ chronicleRead: R[2], marches: [away('resolved')], chronicle: [clash(47, 0, 5, 1)] })).map(x => [x.id, x.kind]), [['rs:4248@47', 'march']],
+    'told by its record: an arrival nobody fought');
+  assert.deepEqual(back(page({ chronicleRead: R[3], marches: [away('resolved')], chronicle: [clash(47, 0, 5, 1)] })), [], 'once');
+  // …and one that is back in the list while its own facts do not say resolved yet is a march in the list again: the
+  // record of its turn, read meanwhile, waits for the march's own line (as for a march that never left the list)
+  const back2 = ticker(page({ chronicleRead: R[0], marches: [away('awaitingSeed')] }));
+  assert.deepEqual(back2(page({ chronicleRead: R[1], marches: [] })), []);
+  assert.deepEqual(back2(page({ chronicleRead: R[2], marches: [away('awaitingSeed')], chronicle: [clash(47, 1, 5, 1)] })), [], 'its record is read while its row is back, unresolved: nothing yet');
+  assert.deepEqual(back2(page({ chronicleRead: R[3], marches: [away('resolved')], chronicle: [clash(47, 1, 5, 1)] })).map(x => [x.id, x.kind]), [['rs:4248@47', 'battle']],
+    'told when its own facts follow');
+  assert.deepEqual(back2(page({ chronicleRead: R[4], marches: [away('resolved')], chronicle: [clash(47, 1, 5, 1)] })), [], 'once');
+  // the main line's fix-loop36 beside a march of the viewer's: another nation's host that arrives in the viewer's
+  // province with nobody to fight is told — with whose it was — while a march of the viewer's is under way to that
+  // province for a later turn (the province's entries as the page reads them: an arrival stands from the turn after)
+  const entries = (...e) => ({ provinces: new Map([['2,0', { province: { entries: e } }]]) }), ember = { id: 'e7', state: 1, fromBell: 48, faction: 4 };
+  const coming = march('awaitingSeed', { entry: { host: '4248', arriveBell: 50 } });
+  const calm = ticker(state({ nowBell: 48, chronicleRead: R[0], marches: [coming] }));
+  const news = calm(state({ nowBell: 48, chronicleRead: R[1], marches: [coming], chronicle: [clash(47, 0)], ...entries(ember) }));
+  assert.deepEqual(news.map(x => [x.id, x.kind, x.quiet]), [['cl:2,0,47', 'march', true]]);
+  assert.match(news[0].text, /にエンバーの軍勢が着きました。戦いはありませんでした（ターン 47）$/);
+  // …and beside the viewer's own arrival of that same turn there is one line, the march's: the turn of that province is told once
+  const same = ticker(state({ nowBell: 48, chronicleRead: R[0] }));
+  const own = same(state({ nowBell: 48, chronicleRead: R[1], marches: [resolved(0)], chronicle: [clash(47, 0)], ...entries(ember, { id: '4248', state: 1, fromBell: 48, faction: 0 }) }));
+  assert.deepEqual(own.map(x => [x.id, x.kind]), [['rs:4248@47', 'march']]);
+});
