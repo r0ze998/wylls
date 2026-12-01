@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -118,13 +118,14 @@ Options:
 | `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14) | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
 | `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than all the flag keeps less the most one nation held when they were posted, so it can be 0; §14) | `--no-world-goals` |
+| `--pacing fast-v1` | TEST only, with `--wide` (#279): a pacing being measured for a later world — first village at once on a settled rim province, a march may arrive 1 turn after it leaves, 300-s reveal window, 36-turn keep hold, a starter host at the founding. Not a decision | refused without `--wide` |
 | `--speed N` | the clock of `--demo` / `--wide`, 10–60 (default 60) | a kept world |
 | `--minutes N` | minutes until the world's processes stop, 15–240 (default 90). A `--wide` world stops then too. To play `--wide` to the end use `--minutes 240` (§4) | |
 | `--port BASE` | the page's port (default 41920). It uses 22 ports from BASE (14 with `--ai 0`); `--external` takes 8 more and the MCP server 1 (with the defaults the MCP server is on 41950, with `--ai 0` on 41942; none with `--no-mcp`). All within 41000–41999 and clear of 41904–41907 and 41970 | |
 | `--lang ja\|en` | the language of the script's messages (the page: its top-right button) | |
 | `--no-open` `--no-build` `--rebuild` `--check-only` `--print-plan` | do not open / never build / always build / check only / print the settings and the launcher command, and exit | |
 | `--cluster NAME` | only `localnet` is accepted (any other name is refused and the script exits; it never talks to devnet or mainnet) | |
-| `--coexist-node` | the page-less ②⑨⑩ node alone (for development, not for playing) | everything but `--port` |
+| `--coexist-node` | the page-less ②⑨⑩ node alone (for development, not for playing) | `--demo` `--wide` `--two` `--resume` `--random-map` `--ai` `--speed` `--coexist` `--external` (the script refuses only these) |
 
 - The AI residents' nations are fixed: the first joins Borealis, the second Ember, the third Cinder, the fourth Fjordal.
   Pick **a nation without an AI** (with `--ai 4`: Aster or Dunmar) and you never compete with one for a village site.
@@ -1428,8 +1429,9 @@ When the title is earned (⑮'s ruleset B version 4, `workstreams/15-coop-outcom
 
 ## 14. World goals: the flag keeps (TEST-only, first slice, no money)
 
-The world is continuous: there are no seasons, and the world has no end. Instead it has four permanent goals without a deadline
-([design](../design/win-conditions/01-proposal.ja.md), Japanese; accepted by r0ze on 2026-11-24). Only the first is judged so far:
+The world is continuous and has no end. Instead it has four permanent goals without a deadline
+([design](../design/win-conditions/01-proposal.ja.md), Japanese; accepted by r0ze on 2026-11-24). Only the first is judged as a goal so far
+(research for the second runs in `--wide` worlds, below):
 
 - **Flag keeps (hegemony).** Each nation's contestable keeps (not heartland) carry flags: two per nation, border keeps
   first, ordered by the world's drand seed. A nation achieves the round when it holds flag keeps **captured from other
@@ -1439,7 +1441,8 @@ The world is continuous: there are no seasons, and the world has no end. Instead
   keep that a nation lost and took back is still its own starting flag keep and does not count for it either; it does
   count for any other nation that holds it. The next round is posted at once, drawn from what each nation holds then,
   so nobody starts a round with a captured flag keep.
-- World-first technology, wonder and unexplored mark are on the card as "coming".
+- World-first technology, wonder and unexplored mark are on the card as "coming" (in a `--wide` world the card also
+  shows the research of world-first technology: see "World-first technology (research)" below).
 
 Every play-local world has the judge (`--no-world-goals` turns it off). The launcher judges off chain in its own process.
 It reads the world's Province and Citizen accounts and serves the result read-only at
@@ -1484,6 +1487,25 @@ by a nation that holds the need minus one or more captured flag keeps (still onl
 see only wins a near tie. A resident with one march already on a flag keep gets no more of that tie-break (two for a
 close rival's flags), so its other hosts fight the ordinary war. Once ring 4 is open its keeps are contestable too
 but carry no flag in round 1, and the AI residents keep fighting over them. Their log (`operators.out`) names the reason of a march: `defend-flag`, `stop-rival` or `flag`.
+**World-first technology (research), `--wide` worlds only (#375).** Since #375 every `--wide` world starts research
+when it is set up, before anyone joins, so every nation starts from 0 at the same turn. (The card still lists the goal
+"World-first technology" as "coming": research runs and is shown, but the judge does not yet count it as a goal.) What
+you see:
+
+- **The village card "Contribute to research"** (header "Village science N"): one row per tech your nation may
+  contribute to now, with its effect and "Your nation <contributed> / <cost> (<N> to go)". The first press, "Contribute (N)",
+  asks first: "You will contribute N science to “…”. Contributed science does not come back."; "Sign and contribute"
+  sends it (the test key signs; "Cancel" drops it). Only science made after research started counts: the first
+  contribution from a village is cut down to that.
+- When your nation learns a tech, its effect reaches each village only after "Bring the effects to this village" on
+  that village's card.
+- **The "World goals" card** gets a part "World-first technology (science): era 1": the four era-1 techs
+  (Agriculture: food production +10%, Masonry, Bronze Working, Roads), which nations learned each and the world first
+  ("World first: <nation> (turn N)"); how far a nation has got is shown for your own nation only. A nation that reaches
+  a tech's cost learns it; a tech other nations already learned is 20 % cheaper per nation (at most 60 %); three techs
+  of one era open the next. "Era 2 and 3 techs are coming (they cannot be contributed to in this world yet)". Under a
+  world first the card says what the prize **would** have paid you (simulated test USDC; nothing is paid).
+- Kept worlds and `--demo` have no research.
 
 ## 15. Notifications outside the page and a calendar file (every world; owner decisions Q-PT-8 (a)+(b), Q-PT-10)
 
