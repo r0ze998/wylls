@@ -28,6 +28,7 @@ import * as W from './world.mjs';
 import { decodeAccount, encodeAccount } from '../../permutation-server/web/sdk/frontier/codec.mjs';
 import { LOGS } from '../../permutation-server/web/sdk/frontier/abi-v2-logs.mjs';
 import { toBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.WS07_SHOTS ?? null;
 let srv, relay, base, browser, viewerTag = null, boardSrv = null, boardBase = null;
@@ -86,7 +87,7 @@ before(async () => {
   boardSrv = createBoardServer(board, { herald: `http://127.0.0.1:${relay.address().port}` });
   await new Promise(r => boardSrv.listen(0, '127.0.0.1', r));
   boardBase = NK.pageBase(boardSrv.address().port);
-  browser = await chromium.launch({ ...NK.launchOptions(relay.address().port, boardSrv.address().port), ...(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}) });
+  browser = await chromium.launch(muted({ ...NK.launchOptions(relay.address().port, boardSrv.address().port), ...(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}) }));
   // the viewer's tag and village, as the page reads them (a first load with the feeds empty)
   const ctx = await context({ width: 1440, height: 900 });
   const page = await ctx.newPage();

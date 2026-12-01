@@ -27,6 +27,7 @@
 //   node test-gaps-25-cover.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--parallel 2]
 //                               [--view 375x667,390x844,667x375,1440x900] [--lang en,ja]
 import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -238,7 +239,7 @@ for (const v of opt.view.split(',').filter(Boolean)) for (const lang of opt.lang
   const [w, h] = v.split('x').map(Number);
   RUNS.push({ name: `${v} ${lang}`, lang, w, h, touch: w < 1000, slot: SLOT.has(v) });
 }
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const results = [];
 const par = Math.max(1, Number(opt.parallel) || 1);
 for (let i = 0; i < RUNS.length; i += par) results.push(...await Promise.all(RUNS.slice(i, i + par).map(r => run(browser, r))));

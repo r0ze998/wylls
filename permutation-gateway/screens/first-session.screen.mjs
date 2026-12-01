@@ -19,6 +19,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { LATEST_UNIX, HOME } from './world.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const OUT = process.env.FIRST_SESSION_OUT ?? path.join(tmpdir(), 'wylls-first-session');
 mkdirSync(OUT, { recursive: true });
@@ -27,7 +28,7 @@ before(async () => {
   srv = await startServer({ keyless: true });
   const port = Number(new URL(srv.url).port);
   base = NK.pageBase(port);
-  browser = await chromium.launch(NK.launchOptions(port));
+  browser = await chromium.launch(muted(NK.launchOptions(port)));
 });
 after(async () => { await browser?.close(); await srv?.close(); });
 

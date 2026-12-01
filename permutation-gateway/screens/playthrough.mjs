@@ -36,6 +36,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import { storageFor, HOME, CAMP_TILE } from './world.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   stage: { type: 'string', default: 'provisional' }, turn: { type: 'string', default: '10' }, turns: { type: 'string', default: '12' }, lang: { type: 'string', default: 'ja' },
@@ -49,7 +50,7 @@ const srv = await startServer();
 srv.stage(opt.stage);
 // (the first turn in full: the world starts as early in turn 42 as it may)
 const world = srv.live(true, { turn: TURN, delay: TURN, landMs: 400 });
-const browser = await chromium.launch({ headless: !opt.headed });
+const browser = await chromium.launch(muted({ headless: !opt.headed }));
 const context = await browser.newContext({ viewport: { width: Number(opt.width), height: Number(opt.height) }, locale: opt.lang === 'ja' ? 'ja-JP' : 'en-GB', timezoneId: 'UTC' });
 await context.addInitScript(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, storageFor(srv.viewer, { stage: opt.stage, lang: opt.lang }));
 const page = await context.newPage();

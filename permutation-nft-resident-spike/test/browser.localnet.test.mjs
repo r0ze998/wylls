@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { localnetAvailable, TEST_PROGRAM_ID } from '../src/localnet.mjs';
 import { keypair, fromHex } from '../src/crypto.mjs';
 import { customCode, mintResidentIx, opIx, pdas, setPriceIx, setSessionIx, signedTx, transferResidentIx, decodeResidentAccount } from '../src/resident-ix.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 let pw = null;
 try { pw = createRequire(import.meta.url)('playwright'); } catch { /* skipped */ }
@@ -24,7 +25,7 @@ async function stackUp() {
   const { localnetMintStack } = await import('../src/mint-demo.mjs');
   const st = await localnetMintStack({ priceLamports: 100_000_000n });
   const { server, url } = await st.start();
-  const browser = await pw.chromium.launch();
+  const browser = await pw.chromium.launch(muted());
   const post = (p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
   return { ...st, server, url, browser, post, close: async () => { await browser.close(); server.close(); await st.stop(); } };
 }

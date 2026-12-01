@@ -22,6 +22,7 @@ import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import * as W from './world.mjs';
 import { wideMe } from './ws07/wide-stage.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 /** The default answers of every stage, before the hook existed (recorded at 6de240aa, keyless viewer). */
 const DEFAULT_SHA = '8e00cf59e5a91705454cab58b12bccdf63c8d2aa18de08587bea64ea9cee0e5b';
@@ -31,7 +32,7 @@ before(async () => {
   srv = await startServer({ keyless: true });
   const port = Number(new URL(srv.url).port);
   base = NK.pageBase(port);
-  browser = await chromium.launch(NK.launchOptions(port));
+  browser = await chromium.launch(muted(NK.launchOptions(port)));
 });
 after(async () => { srv?.meWith(null); await browser?.close(); await srv?.close(); });
 

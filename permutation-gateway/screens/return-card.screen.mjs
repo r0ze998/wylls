@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { returnCard } from '../../permutation-server/web/frontier/hud/returncard.mjs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const css = ['base.css', 'frontier/frontier.css'].map(f => readFileSync(new URL(`../../permutation-server/web/${f}`, import.meta.url), 'utf8'));
 const S = (a, b, c) => [['dissolve', a], ['resolve-leave', b], ['return-reserve', c]].map(([id, status]) => ({ id, status }));
@@ -21,7 +22,7 @@ const MODELS = [
 const JP = /[぀-ヿ㐀-鿿]/;
 
 let browser;
-before(async () => { browser = await chromium.launch(); });
+before(async () => { browser = await chromium.launch(muted()); });
 after(async () => { await browser?.close(); });
 
 for (const lang of ['en', 'ja']) test(`the return card (${lang} @ 1440): every phase drawn, wrapped, in the shown language, no request`, { timeout: 60_000 }, async () => {

@@ -37,6 +37,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -300,7 +301,7 @@ const RUNS = [
   ...(opt.only === 'joined' ? [] : ['en', 'ja'].flatMap(lang => PRE.map(([w, h, touch]) => ({ name: `${lang} ${w}x${h}${touch ? ' touch' : ''} pre-join`, lang, w, h, touch, joined: false })))),
   ...(opt.only === 'pre' ? [] : [{ name: 'en 1280x800 joined', lang: 'en', w: 1280, h: 800, touch: false, joined: true }, { name: 'ja 430x932 touch joined', lang: 'ja', w: 430, h: 932, touch: true, joined: true }]),
 ];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 const results = [];
 try {
   const queue = [...RUNS];
