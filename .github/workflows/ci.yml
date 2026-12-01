@@ -1265,6 +1265,18 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 10
         run: node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join
+      # fix-cover-keyboard (verify-pr408b §3): while the load cover stands the KEYBOARD reaches nothing under it, as a tap does
+      # not — the focus stays on the cover through Tab / Shift+Tab / Enter / Space / arrows, no key or click reaches the page,
+      # a script's focus()/click() under it is sent back, the page is aria-hidden + aria-busy beside the role=status cover;
+      # after it the page is as a no-keys load leaves it and the keyboard works (Enter on Relations opens it). 4 sizes x EN/JA.
+      # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
+      - name: Walletless demo, keyboard under the load cover (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 10
+        run: node smoke-cover-keys.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join
       # test-gaps-25 (#408 fix-loop43 + fix-408b, verify-pr408b): the build's load cover HELD up (its own lift switched off;
       # its style and pointer-events are the build's) — A at 390x844 / PC: the Travelers and Relations buttons and the camp
       # markers are placed while it stands (their hit tests look through it: no timing), B 8 runs: taps / clicks / a drag /
