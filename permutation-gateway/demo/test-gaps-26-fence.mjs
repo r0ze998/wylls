@@ -141,8 +141,9 @@ const STATE = () => {
 // the top-level parts' aria-hidden / aria-busy (the cover and the harness's own part left out)
 const TOPARIA = () => Object.fromEntries([...document.body.children].filter(e => e.id !== 'demo-cover' && e.id !== 'tg26-late' && !/^(SCRIPT|STYLE|LINK|TEMPLATE|NOSCRIPT)$/.test(e.tagName))
   .map((e, i) => [`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : `:${i}`}`, `${e.getAttribute('aria-hidden') ?? '-'}/${e.getAttribute('aria-busy') ?? '-'}`]));
-// the travelers' own buttons come and go with the clock (who is on the road): left out of the AX comparison
-const TRAVNAMES = () => [...document.querySelectorAll('#demo-trav-list button, #demo-trav-panel button')].map(b => (b.getAttribute('aria-label') || b.textContent || '').trim());
+// the travelers' own buttons (map markers in #demo-travelers, the list and its panel) come and go with the clock — who is on
+// the road, and whether their marker is on screen: left out of the AX comparison (CI's first run: "Odo, grain dealer")
+const TRAVNAMES = () => [...document.querySelectorAll('#demo-travelers button, #demo-trav-list button, #demo-trav-panel button')].map(b => (b.getAttribute('aria-label') || b.textContent || '').trim());
 const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'slider', 'switch', 'listbox', 'option', 'spinbutton', 'treeitem']);
 async function axInteractive(cdp) {
   const { nodes } = await cdp.send('Accessibility.getFullAXTree');
