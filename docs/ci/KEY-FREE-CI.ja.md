@@ -81,6 +81,24 @@
   - `keeper` の lib の試験は、`Payers::new(&[9; 32])` で導出するので、外しました。
   - 2026-11-30 追加（test-gaps-19、#368 keeper-herald-share）：`findex --test shared_archive` と `keeper --features playable-lane --test shared_feed`。どちらも取引を試験の中で署名していたので、PR CI では 1 件も動いていませんでした。いまは署名済みの取引のバイト（`tests/fixtures/shared-archive-wires.json`・`shared-feed-wires.json`）を読むだけで、鍵の生成・導出・署名はありません（署名の検証はします）。fixture を作る `regen_signed_wires` は `#[ignore]` で、CI では動きません。
 
+### ブラウザはいつも消音（2026-12-01 追加、#412・#415）
+
+- **規則**（r0ze 2026-12-01 20:30/20:36「開発してる時bgmなってしまうからミュートでやってほしい。必要な時だけ鳴らして」）：この repository が起動するブラウザ（Playwright、CDP 用に手で起動する Chrome、shell・workflow のコマンド行）は、どれも `--mute-audio` 付きで起動します。音そのものを確かめる検査だけが、理由を書いたうえで、短く鳴らせます。
+- **書き方**：`scripts/browser/muted.mjs` を使います。Playwright の起動の options は `muted({ headless: true })` で包み（`--mute-audio` を `args` に 1 回だけ足し、ほかはそのまま）、手で起動する Chrome の引数は `chromeArgs([...])` で包みます。import できない CommonJS・Python・shell は `--mute-audio` を自分で書きます。
+  - Playwright は headless のときだけ `--mute-audio` を足します。`--headed`・`ignoreDefaultArgs`・手で起動する Chrome には付かないので、いつも明示します。
+- **ただ 1 つの例外**：`muted(options, { audible: '<音が要る理由>' })`。理由が空なら例外を投げます。起動のたびに標準エラーへ `[browser audio ON] <理由>` を出し、`--mute-audio` を外します。CI の試験は 1 つも使いません（BGM の検査 `demo/smoke-bgm.mjs` は再生の状態・音量・位置を読むだけで、音は要りません）。
+- **CI**：`browser-smoke` job の段「Every browser start is muted (static scan and its own tests; no browser)」が `node scripts/ci/browser-mute.mjs`（`git ls-files` の静的な走査）と、その試験 `browser-mute.test.mjs`（17 件、`node-keyfree.sh` 経由）を動かします。#415 から、走査は文字ではなくコードとして読みます：コメントと文字列の中身は起動にも `--mute-audio` にも数えず、`--mute-audio` は文字列リテラルまるごとのときだけ数えます。失敗するのは次のものです（ファイルと行を出します。全部は `browser-mute.mjs` 冒頭のコメント）：
+  - JS/TS：どの受け手でも `.launch(`・`.launchPersistentContext(`・`.launchServer(`（`x['launch'](` も）で、options が `muted(…)` の呼び出しでも、`args` に `'--mute-audio'` を持つ（`...spread` のない）オブジェクトリテラルでもないもの。
+  - それらのメソッドと `connectOverCDP` を値として取り出すもの（`.bind`・代入・分割代入・文字列のメソッド名）。`connectOverCDP`・`.connect(` は、ファイルに `assertMuted(` がなければ失敗（よそで起動したブラウザは実行時に確かめます）。
+  - 文字列リテラルでない `audible:` の理由。`scripts/browser/muted.mjs` から import していない、または定義し直した `muted(`・`chromeArgs(`・`assertMuted(`。
+  - 手で起動するブラウザ（`spawn`・`exec*`・`execa`・`fork`・`Popen`・`run` など）で、呼び出し（とその中の変数、1 段）が `--headless`・`--remote-debugging-port`・Chrome の実行ファイルを名指し、`chromeArgs(`・`'--mute-audio'` がないもの。旗を文字列に持ち spawn 系の呼び出しがあるのに、ファイルのどこにも消音がないものも失敗。
+  - Python：同じ起動メソッド（snake_case）で `'--mute-audio'` がないもの。`connect_over_cdp` は失敗。
+  - shell・workflow・Makefile・Dockerfile・`package.json` の scripts（とコードの中の文字列）：`--headless`・`--remote-debugging-port`、Chrome の実行ファイル（`$CHROME`・`chrome-headless-shell` など）、`open -a "Google Chrome"`、`playwright open|cr|ff|wk|codegen` を含み `--mute-audio` を含まないコマンド行（`\` の継続はつなぎます）。
+  - `audible` の例外は失敗にせず、理由つきで一覧に出します。走査しないもの：`*.patch`、`docs/`、`node_modules/`、検査と試験と `muted.mjs` 自身。
+- **この走査が見逃すもの**（レビューで見ます）：実行時に組み立てるコード（`eval`、`pw['laun'+'ch']`）、repository の外のプログラムが起動するブラウザ、ブラウザの旗のない環境変数のプログラム（`spawn(process.env.X, [url])`）、名前を変えた受け手の `.connect(`、`CHROME*` 以外の名前の shell 変数、`open <url>`（既定のブラウザ）、Playwright Test の設定・fixture（`launchOptions`）、selenium・webdriverio（どれも今の repository にはありません）。
+- **実行時の確認**（#415）：`walletless-demo` job の段「Walletless demo, the smoke browser really runs muted」が `permutation-gateway/demo/smoke-muted.mjs` を動かします。体験版の smoke のブラウザを `smoke-bgm.mjs` と同じに起動し、もう 1 回 `ignoreDefaultArgs: ['--mute-audio']` 付きで起動して（Playwright はこの配列で呼び手自身の旗も外すので、`muted()` がこの配列から `--mute-audio` を抜きます）、音楽と WebAudio の音を鳴らしながら、ブラウザと音を書くその子プロセスがどれも `--mute-audio` 付きで動いていることを CDP で確かめます。
+- 英語の説明：[`scripts/browser/README.md`](../../scripts/browser/README.md)。
+
 ### 実行する検査と、実行しなくなる検査
 
 | 実行する（push・PR） | 実行しなくなる（`key-tests` だけ。承認があるまで未実行） |
