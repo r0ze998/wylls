@@ -18,7 +18,8 @@
 //                       marching, and asked of the figure's painter itself.
 // NOT held here — and why:
 //   - that the lines the unit REWROTE draw what the main line's drew, wherever no seam's default decides it. To make
-//     room for a seam, a call or a default was written again in every one of the fourteen modules: the plan of a
+//     room for a seam, a call or a default was written again in twelve of the fourteen modules (fx/idle.mjs and
+//     map/structures.mjs only gained lines, each behind its seam's default): the plan of a
 //     tile's fields (map/landuse.mjs), a peak's snow and the painter a kept picture is made by (map/relief.mjs), a
 //     house's own defaults, the annexes' places and the step a kept picture is made at (map/village.mjs), the pixel
 //     ratio a keep's picture is made for (map/keeps.mjs), what the marching leader and the standing character are
@@ -185,7 +186,7 @@ test('THE DEFAULTS, drawn: a painter that takes an option draws with its neutral
     assert.ok(kept.every(s => s?.cv), `${kind}: its kept pictures are made`);
     assert.equal(new Set(kept.map(picture)).size, 3, `${kind}: each variant its own picture`);
   }
-  assert.equal(reliefSprite('reed', 40, 0), null, 'a kind nobody knows has no picture');
+  assert.ok(reliefSprite('reed', 40, 0) === null, 'a kind nobody knows has no picture');
   // ---- where a character stands (people/onboard.mjs): at the first of its usual places, nothing asked — and, with
   // no open ground about its village, at the last of them: on the village's own tile, told as `home`
   const centre = { x: 300, y: 200 };
@@ -275,7 +276,7 @@ test('SET AND GIVEN BACK: a seam that is set changes what its painter says or dr
   const seen = new Set();
   /** A detail that marks every piece it is called for (the last thing set before the detail is taken away: what is kept with it shows it). */
   const MARKING = { house: mark, tower: mark, keep: mark, ring: mark };
-  let keptWith = null, keptFortWith = null;
+  let keptWith = null, keptFortWith = null, stampWith = null;
   setVillageDetail({
     house: g => { seen.add('house'); mark(g); }, tower: () => { seen.add('tower'); }, keep: () => { seen.add('keep'); }, ring: () => { seen.add('ring'); }, annex: i => { seen.add(`annex ${i}`); },
     village: o => { seen.add(`village tier ${o.tier}`); }, begin: o => { seen.add(o.fortress ? 'begin a fortress' : `begin tier ${o.tier}`); }, end: () => { seen.add('end'); },
@@ -323,8 +324,9 @@ test('SET AND GIVEN BACK: a seam that is set changes what its painter says or dr
     setVillageDetail(MARKING);
     keptWith = villageSprite(100, VILLAGE_OPTS); keptFortWith = fortressSprite(61, { faction: 4, mine: true });
     assert.ok(keptWith.cv.g.calls.some(isMark) && keptFortWith.cv.g.calls.some(isMark), 'the marking detail marks what is kept');
+    stampWith = villageDetailStamp();
   } finally { setVillageDetail(null); }
-  assert.ok(villageDetailStamp() > stamp + 1, 'the stamp goes on when the detail is taken away too: a picture kept elsewhere with it is not shown without it');
+  assert.equal(villageDetailStamp(), stampWith + 1, 'the stamp goes on by one when the detail is taken away too: a picture kept elsewhere with it is not shown without it');
   assert.deepEqual(drawn(village), villageOfOld, 'the village, given back');
   assert.deepEqual(drawn(fortress), fortressOfOld, 'the fortress, given back');
   assert.deepEqual(drawn(g => paintTowerArt(g, 100, 80, 40, { faction: 0 })), towerOfOld, 'the tower, given back');
@@ -395,9 +397,9 @@ test('SET AND GIVEN BACK: a seam that is set changes what its painter says or dr
     assert.ok(reliefSprite('reed', 40, 1) !== reed, 'a kind that was set: its second variant is another picture');
     assert.deepEqual(reeds, [0, 1], 'a kind that was set: its painter is handed the variant');
     assert.ok(reliefSprite('fir', 40, 0)?.cv, 'the board\'s own fir, whatever is set under its name');
-    assert.equal(reliefSprite('rush', 40, 0), null, 'a kind nobody set has no picture');
+    assert.ok(reliefSprite('rush', 40, 0) === null, 'a kind nobody set has no picture');
   } finally { setReliefKinds(null); }
-  assert.equal(reliefSprite('reed', 40, 0), null, 'the kinds, given back');
+  assert.ok(reliefSprite('reed', 40, 0) === null, 'the kinds, given back');
 
   // ---- a keep's look (map/keeps.mjs): what `fortLook` says of a row, when it says a whole number above 0
   const keeps = new KeepBoard(), row = { key: '4,-1', p: 4, q: -1 };
