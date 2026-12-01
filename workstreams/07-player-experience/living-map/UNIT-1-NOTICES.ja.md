@@ -66,7 +66,7 @@
 
 | 何 | ファイル | 差 |
 |---|---|---|
-| ページ | `permutation-server/web/frontier/hud/feed.mjs` | +397 −58 |
+| ページ | `permutation-server/web/frontier/hud/feed.mjs` | +396 −58 |
 | ページ | `permutation-server/web/frontier/fx/stage.mjs` | +4 −2（同じターン・同じ州の 2 行目は、再生しない） |
 | ページ | `permutation-server/web/frontier/app.mjs` | +6 −6（知らせのマスを決める関数 1 つを、`hud/feed.mjs` の関数に替えた：1-2） |
 | 試験 | `permutation-gateway/test/web-frontier-feed-await-record.test.mjs` | 新しい。33 件 |
@@ -86,12 +86,12 @@
 |---|---|
 | `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test permutation-gateway/test/web-frontier-feed-await-record.test.mjs` | 33 件とも合格 |
 | `node scripts/ci/scan-node-key-tests.mjs --check` | 終わりの番号 0。「165 reviewed and runnable」 |
-| `scripts/ci/node-keyfree.sh permutation-gateway 'test/*.test.mjs' 'screens/logic.screen.mjs'` | 失敗 0（数は、5 章の下） |
+| `scripts/ci/node-keyfree.sh permutation-gateway 'test/*.test.mjs' 'screens/logic.screen.mjs'` | 312 本・2,556 件：失敗 0、保留 2（本線自身が印を付けている試験）、飛ばし 1（本線の試験。手本のファイルが、この作業ツリーの場所からは見つからないため）。知らせの試験は、この組の中で流れる |
 | `node permutation-gateway/screens/livingmap/feed-mutants.mjs`（約 4 分） | 「all 216 rewrites are caught」。`hud/feed.mjs` と `fx/stage.mjs` の、意図を書いた書き換え 216 通りに、試験 10 本（この単位の 1 本と、本線の 9 本）が、どれも気づく |
-| `node permutation-gateway/screens/livingmap/feed-mutants.mjs --auto`（約 10 分） | 機械的に作る小さな書き換え。気づかないものが、理由つきの「動きが変わらない」の一覧に全部入っていれば、終わりの番号 0（数は、5 章の下） |
+| `node permutation-gateway/screens/livingmap/feed-mutants.mjs --auto`（約 10 分） | 終わりの番号 0。機械的に作る小さな書き換え 448 通り（102 行ぶん）：プログラムとして読めない 22 を除いた 426 のうち、390 に気づき、35 は「動きが変わらない」と判じたもの（道具が、1 つずつ理由と一緒に出す）、気づかないもの 0。残る 1 つは、終わらない書き換えで、判定なし |
 | `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --import ./permutation-gateway/screens/livingmap/feed-mutants-hook.mjs permutation-gateway/screens/livingmap/feed-explore.mjs`（そのまま／`--off`／`--gone`／`--off --gone`。それぞれ 4 万通り） | 4 回とも「no rule broke」 |
-| `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test $(grep -l "hud/feed\.mjs" permutation-gateway/test/*.test.mjs)` | `hud/feed.mjs` を読む試験：1 件だけ、鍵の番人が止める（`web-frontier-live.test.mjs`：鍵を使う試験。自動の試験も流さない。本線でも同じ）。ほかは合格 |
-| デモの組み立て（`permutation-gateway/demo` で `node build.mjs --out <置き場>`）を、本線と、この枝で | 世界の番号が同じ（遊ぶ人の保存が消えない） |
+| `node --import ./permutation-gateway/screens/codex/no-key-node.mjs --test $(grep -l "hud/feed\.mjs" permutation-gateway/test/*.test.mjs)` | `hud/feed.mjs` を読む試験 34 本・438 件：437 合格。1 件だけ、鍵の番人が止める（`web-frontier-live.test.mjs`：鍵を使う試験。自動の試験も流さない。本線でも同じ） |
+| デモの組み立て（`permutation-gateway/demo` で `node build.mjs --out <置き場>`）を、本線と、この枝で | 世界の番号が同じ（どちらも `3e673f3002cc76c9`。世界の束は、1 バイトも違わない：遊ぶ人の保存は、消えない）。ファイルの数も同じ（3,734）。違うのは、ページの束と、直した 3 つのファイルだけ。デモ自身の点検は、合格 |
 
 ## 5. 見ていないこと・気づかないと分かっている書き換え
 
@@ -99,9 +99,11 @@
 - **本物の `controller.mjs` を通した試験は、ありません**（`web-frontier-live.test.mjs` は、鍵を使うので、流せません）。
 - **どの試験も気づかない、と分かっている書き換えが 4 つあります**（道具の一覧の下に書いてあります）：本線の fix-loop36 の行の 3 つ（去った軍を「立っている」と数える／去った軍を、着いた軍として名指す／前から立っていた軍の国も名指す：本線の決まりで、本線の試験の持ち場）と、この単位の 1 つ（着いた数が 0 の要約でも「着きました」と言う：2-2 の 7。オーナーの判断待ち）。
 
-## 6. 数（実装者が流した結果）
+## 6. いつ、どの木で流したか
 
-（最後の流しのあとで、ここに書きます。）
+- 4 章の結果は、この枝の `7fec15d2d`（本線 `1a00ef970` を取り込んだあと）の木で、2026-12-01 の 11 時 18 分〜11 時 34 分に流したものです（機械の時計）。デモの組み立ては、そのあと。
+- 中身（土台 `1a00ef970` との差）：11 ファイル、+3,304 −102（手引きを含む）。
+- **本線は、このあとも進みます。** 一覧の 36 行は、`hud/feed.mjs` を読み込む試験の行です。本線がその試験の読み込む先を変えるたびに、この枝では、書き直しが要ります。
 
 ## 7. 点検役（AI）の点検の記録（2026-12-01。1 回。約 47 分）
 
