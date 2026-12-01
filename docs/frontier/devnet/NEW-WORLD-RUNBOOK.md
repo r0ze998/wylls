@@ -11,11 +11,12 @@
 > | herald | de533d80 (#288, 11-28), `--season 3`, `--pull-max 50 --clock-ms 10000`, no `--chat-dir` |
 > | gateway + page source | main 7758fb983 (11-27 / 11-29); gateway runs with `--world-goals-file …/world-goals-3/answer.json` |
 > | world-goals judge | live since 11-29 16:58 ([WORLD-GOALS-JUDGE.md](WORLD-GOALS-JUDGE.md)) |
-> | Ports on the live host | herald 41140, gateway 41130 / 41133, keeper A API 41150 (not this repo's 41040 set; `scripts/devnet/health.mjs` uses 41140…) |
+> | Ports on the live host | herald 41140, gateway 41130 / 41133, keeper A API 41150 (`devnet-new-world-profile.json`'s set, which `scripts/devnet/health.mjs` and `preflight.mjs` read since #400; the season-2 profile keeps 41040…) |
 >
 > Process ids, run-directory file names and balances change: **check with the operator** before acting on any of
-> them. The repo's `scripts/devnet/health.mjs`, `preflight-checks.mjs` and `devnet-playable-profile.json` still pin
-> season 2 / 67a33c92 / the 41040 ports (§7 below was not done); do not trust their defaults for world 3.
+> them. Since scripts-ops-fix (#400) the repo's `scripts/devnet/health.mjs` and `preflight.mjs` default to this world's
+> profile `devnet-new-world-profile.json` (245ce1ab, season 3, the 411xx ports); `devnet-playable-profile.json` stays
+> season 2 / 67a33c92 / the 41040 ports as history (§7 below lists what is still open).
 > **Rollback of the program now means going back to 245ce1ab, never to 67a33c92** (§4 "Rollback").
 
 Owner decisions this follows (STATE.md): 12:07 U2 postpone the world creation and create it **after** the new rules
@@ -221,8 +222,8 @@ $B --profile $P --authority $K --yes-send --i-have-r0ze-approval --approved-sha2
 4. **gateway:** `gateway-starter.sh` with `--season 3`; it waits for `/h/season`'s rulesetHash of season 3. Fresh
    `relay/` (season 2's was never created).
 5. **health monitor:** season 3 PDA `5iDH2fZy6jstCpHRvnVxAKY5xqnS63ohAyayvVNPLBHJ`, `createAt` = T from chain
-   (the repo's `scripts/devnet/health.mjs` still hard-codes season 2 `47GBAC71…` and its createAt in its `DEPLOY`
-   block, with no flag to change it; the live host's copy is managed by the operator — **check with the operator**
+   (the repo's `scripts/devnet/health.mjs` reads them from `devnet-new-world-profile.json` since #400, with
+   `--profile` / `--season` / `--create-at`; the live host's copy is managed by the operator — **check with the operator**
    which copy runs),
    driver/keeper/herald/gateway season 3; the "postponed" mode (health-postponed-mode run) ends. `node scripts/devnet/preflight.mjs --profile scripts/devnet/devnet-new-world-profile.json`
    checks herald/gateway/keeper `--season` against the profile's `seasonId` 3.
@@ -230,8 +231,9 @@ $B --profile $P --authority $K --yes-send --i-have-r0ze-approval --approved-sha2
 
 ## 7. Repo follow-ups after the upgrade lands
 
-**Status 2026-12-01: none of these is done on main** (they are code / profile changes, listed as a follow-up in
-docs-ops-fix's report). The pins below now also need 245ce1ab, not "H", and the ports 41140/41150/41130/41133.
+**Status 2026-12-01: scripts-ops-fix (#400) did the `preflight-checks.mjs` / `preflight.mjs` and `health.mjs` parts**
+(both read the world from `devnet-new-world-profile.json`: 245ce1ab, season 3, the 411xx ports); the rest below is not
+done on main (code / profile changes, listed as a follow-up in docs-ops-fix's report). The pins below now also need 245ce1ab, not "H", and the ports 41140/41150/41130/41133.
 
 - `scripts/devnet/devnet-playable-profile.json` → the live profile becomes the new world's (or the new file replaces
   it): `program.requiredMarkers` unchanged; notes with H, slot, season 3.

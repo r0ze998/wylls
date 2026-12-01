@@ -17,10 +17,10 @@
 > | World end | §6c / §8 step 9 "season end at bell 1,008" | **never**: the world is continuous; EndSeason is refused (`ContinuousWorld`, 94) |
 > | World-goals judge | not mentioned | live since 2026-11-29 ([WORLD-GOALS-JUDGE.md](WORLD-GOALS-JUDGE.md)) |
 >
-> The repo's `scripts/devnet/preflight-checks.mjs` (expects 67a33c92 and the 41040 ports), `health.mjs` (pins season
-> 2) and `devnet-playable-profile.json` (season 2) have **not** been updated for world 3: pass
-> `--profile scripts/devnet/devnet-new-world-profile.json` and `--private-ports 41140,41150,41130,41133`, and expect
-> their artefact pin to disagree with the live program. The sections below that say "never run on devnet" were true
+> Since scripts-ops-fix (#400), `scripts/devnet/preflight.mjs` and `health.mjs` read the world from a profile and
+> default to `devnet-new-world-profile.json` (world 3: `.so` 245ce1ab…0d34, season 3, ports 41140/41150/41130/41133);
+> `devnet-playable-profile.json` (season 2) stays as history ([scripts/devnet/README.md](../../../scripts/devnet/README.md)
+> "Which world the tools check"). The sections below that say "never run on devnet" were true
 > when written: the deploy, the operator and the services have all run since.
 
 > **Status (2026-11-23): the PLAYABLE lane is deployed on devnet** — program `GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr`,
@@ -599,7 +599,7 @@ fund / 20 SOL defence pool float. The deployed program (base 6912906d, .so 67a33
 was announced with the 7-day preset; AnnounceSeason pins the params hash, so the continuous world is season **2**
 (`operator.seasonId` 2) with its own announce and 24 h lead. Season 1 was **aborted** on 2026-11-24 06:34 JST (devnet-s1-cancel-1, owner t486u): AbortSeason by the authority while Announced, bond outcome RETURNED (1,000,000,000 lamports back to the authority `7sVNs9v5…`; tx `54y4Whm3GPy7tQkvmkc9CJUYd74tD1tmUqMCgJFahvAQhdtXLASKwMrupdmfj2GndzEnhHzWJLf7BRLBKka4WujV`, slot 525,567,060). The rule (`permutation-frontier/src/proc/season.rs` `abort_season`): the authority may abort while Announced, or Created/Seeded before `genesis_ts`; the bond returns only while `now <` the genesis round time (for an Announced season the earliest round CreateSeason could fix, `genesis_seed_round(t_create_min, 60)`, about t_create_min + 660 s) and is burned to the incinerator after; anyone may abort an Announced/Created season once `now ≥ t_create_min + 7 d` (bond burns). No `frontier-operator` command sends AbortSeason; the one-off sender is `scripts/devnet/abort-season-1.mjs` (pinned to season 1 and to devnet; dry run (read + simulate) by default; a send needs `--key`, `--yes-send`, `--i-have-r0ze-approval` and `--approved-sha256` of the deployed program, as `end-season`; it refuses unless season 1 is Announced with its stored authority and t_create_min, so it refuses now that season 1 is Aborted). The aborted Season 1 account still holds its 11,054,080-lamport rent; CloseSeason's final part may shrink it to the tombstone later (optional). When the world changes season id, also
 re-point the services (herald/gateway `--season`, keeper.toml `season`, a fresh herald `--data` dir) and the health
-monitor (`scripts/devnet/health.mjs` pins the Season address and its CreateSeason time). Every "per 7-day season" fee below repeats each week.
+monitor (`scripts/devnet/health.mjs` reads the Season address from the profile's `operator.seasonAddress`, or `--season`; `--create-at` quotes the CreateSeason time before the chain is read). Every "per 7-day season" fee below repeats each week.
 If the world creation is postponed on purpose (the driver stopped by hand, CreateSeason not sent — owner decision
 2026-11-24 12:07), tell the monitor: `health.mjs --no-world-yet`, or a marker file `<run-dir>/world-postponed` /
 `<logs>/devnet-create-postponed` (scripts/devnet/README.md "World creation postponed"). It then expects no driver /
@@ -963,7 +963,7 @@ node scripts/devnet/preflight.mjs --rpc https://api.devnet.solana.com           
 node scripts/devnet/preflight.mjs --services <your start script> --keeper-config keeper-a/keeper.toml   # herald / gateway / keeper flags
 #   and from a machine OUTSIDE the host (a clone of the repository; no keys there):
 node scripts/devnet/preflight.mjs --public-url https://<host>
-#   (TLS, /h/season cluster + program, /frontier/frontier/, the §8a 15-nudge X-Forwarded-For check, closed ports 41040/41050/41030/41033 — the live host uses 41140/41150/41130/41133: pass `--private-ports 41140,41150,41130,41133`;
+#   (TLS, /h/season cluster + program, /frontier/frontier/, the §8a 15-nudge X-Forwarded-For check, closed ports = the profile's services (world 3: 41140/41150/41130/41133; `--private-ports` overrides);
 #    the offline lines FAIL there for the keys / 4.x CLI it does not have — read only the ep.* lines. Wait 20 s between two runs.
 #    Flags and checks: scripts/devnet/README.md "Deploy-day preflight")
 scripts/play-local.sh                 # the local play-check (t341u); then: scripts/play-local.sh --wide
@@ -1284,9 +1284,10 @@ body, up to axum's 2 MiB default (audit L-11). Set `client_max_body_size 64k;` a
 **The live devnet host (2026-11) runs the same four on ports 100 higher: keeper A's API on 41150**, herald 41140,
 gateway 41130 (operator) / 41133 (public) — `scripts/devnet/health.mjs` (`ports`) reads those. r0ze's 11-26 10:52 answers did not settle the port; the
 record was "follow the code (live 41150)". The values in this runbook (steps 5–7 and the table above) are
-still 41050/41040/41030/41033 because `scripts/devnet/preflight-checks.mjs` requires them (`cfg.keeper` wants
-`api = "127.0.0.1:41050"`; `ep.ports` probes 41040/41050/41030/41033 by default — pass `--private-ports 41140,41150,41130,41133`
-for the live host). Which set the repo should hold everywhere is open (owner-answers-ui report, Q-OAU-1).
+still 41050/41040/41030/41033, the season-2 profile's set. Since scripts-ops-fix (#400) `scripts/devnet/preflight-checks.mjs`
+takes the ports from the profile (`cfg.keeper` wants the profile's `services.keeperA.api`; `ep.ports` probes the profile's
+services): the default world-3 profile holds 41140/41150/41130/41133. #400 follows Q-OAU-1's recommendation ("move code
+to the live set"); whether this runbook's steps move too is still Q-OAU-1 (owner-answers-ui report).
 
 Also never public: the key files of steps 2 and 5 (`keeper.seed`, `keeper.token`, the relay's seed and invite
 secret, `FRONTIER_OPERATOR_TOKEN`) and the directories `keeper-a/`, `relay/`, `herald/`. Everything under

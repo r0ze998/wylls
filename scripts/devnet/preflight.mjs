@@ -14,7 +14,7 @@ import net from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execAllowed, formatResults, preflight } from './preflight-checks.mjs';
+import { DEFAULT_PROFILE, execAllowed, formatResults, preflight } from './preflight-checks.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // The Solana CLIs run `--version` only, with an empty HOME: they read no user config and no key.
@@ -77,7 +77,7 @@ const argv = process.argv.slice(2);
 // The build script the allow-list may start (--build only): the profile's own build line.
 try {
   const pi = argv.indexOf('--profile');
-  const prof = JSON.parse(readFileSync(pi >= 0 ? argv[pi + 1] : `${repoRoot}/scripts/devnet/devnet-playable-profile.json`, 'utf8'));
+  const prof = JSON.parse(readFileSync(pi >= 0 ? argv[pi + 1] : `${repoRoot}/${DEFAULT_PROFILE}`, 'utf8'));
   if (argv.includes('--build')) buildScript = `${repoRoot}/${prof.program.build}`;
 } catch { /* preflight() reports a bad profile */ }
 
