@@ -18,9 +18,13 @@
 //                  differ; the loaded one has none of the exports the branch added, or its painter's text is the
 //                  main line's). The pictures a painter keeps (a village, a fortress, a tree as a bitmap) are made on
 //                  a stand-in canvas and compared too.
-//   THE SAME TEXT  the modules whose default paths cannot be RUN here (the map itself, its tile painter, the keeps'
+//   THE SAME TEXT  the modules whose default paths this file does not RUN (the map itself, its tile painter, the keeps'
 //                  book, the painters of a standing character and its figure) were READ instead: hunk by hunk, each
-//                  found inert with the living map off. A reading is of a text: the branch's changes to those
+//                  found inert with the living map off. (Not because they cannot be run in node: the tools of
+//                  screens/livingmap/same/ run the tile painter, the keeps' book, the map's marks of the board's
+//                  records and the map's kept canvases beside the main line's, call for call — first written by the
+//                  independent check of unit 2, 2026-12-01. Read and not run anywhere: the map's whole `draw()`.)
+//                  A reading is of a text: the branch's changes to those
 //                  modules — the lines it added and took away since that main-line commit — are held to be line for
 //                  line the ones that were read. This says nothing of what they do; it says when they must be read
 //                  again (after any change to them: the next merge of the main line's own, too).
@@ -30,9 +34,10 @@
 //                  given the commit before the merge.
 //
 // NOT held here — and why:
-//   - what map/sprites.mjs and map/fmap.mjs DRAW (the tile painter and the map itself): they need the map's pictures
-//     and a document; their seams are hooks that are absent until the living map sets them (`this.landDetail?.(…)`,
-//     `map.afar`, `map.stillMax`). Read, not run (THE SAME TEXT, above): the independent check of 2026-11-29 found
+//   - what map/sprites.mjs and map/fmap.mjs DRAW (the tile painter and the map itself): not in this file — run beside
+//     the main line's by the tools of screens/livingmap/same/ (all but the map's whole `draw()`); their seams are
+//     hooks that are absent until the living map sets them (`this.landDetail?.(…)`, `map.afar`, `map.stillMax`).
+//     Here they are read, not run (THE SAME TEXT, above): the independent check of 2026-11-29 found
 //     every hunk of the two inert with the living map off, six of them not literally the main line's (a kept
 //     picture's key gains a `|`; a wood's tiles carry one more field; the 「留守」 line's place carries `fig: null`; a
 //     tag is asked with `start: false` said; a village's kept picture is asked for with `look: 0` said; the tile
@@ -296,7 +301,7 @@ const sumOf = text => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++
 /** The lines the branch added to a module of the page and took from it since the main-line commit it last merged: the changes themselves, without where they stand. */
 const changed = rel => git('diff', '--no-color', '--no-ext-diff', '--no-textconv', '--diff-algorithm=myers', '-U0', MAIN, '--', `permutation-server/web/frontier/${rel}`).split('\n').filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
 /**
- * The modules whose default paths this file cannot run — the map itself, its tile painter, the keeps' book, the
+ * The modules whose default paths this file does not run — the map itself, its tile painter, the keeps' book, the
  * painter of a standing character and of its figure —, each with the branch's changes to it AS THEY WERE READ:
  * hunk by hunk by the independent check of 2026-11-29 (each found inert with the living map never put on — the
  * first four at its first reading, people/leader-motion.mjs at its re-check: one option, an edge about the figure,
@@ -305,7 +310,7 @@ const changed = rel => git('diff', '--no-color', '--no-ext-diff', '--no-textconv
  */
 const READ = Object.freeze({ 'map/fmap.mjs': [25, 8, '3a3840ca'], 'map/sprites.mjs': [62, 8, '7b69bfd7'], 'map/keeps.mjs': [14, 7, '81106740'], 'people/onboard.mjs': [60, 9, '9bd3b039'], 'people/leader-motion.mjs': [8, 1, '23b9890d'] });
 
-test('THE SAME TEXT that was read: in the modules whose default paths cannot be run here, the branch\'s changes are line for line the ones that were read and found inert with the living map off', { skip: SKIP }, () => {
+test('THE SAME TEXT that was read: in the modules whose default paths are not run here, the branch\'s changes are line for line the ones that were read and found inert with the living map off', { skip: SKIP }, () => {
   for (const [rel, [added, removed, sum]] of Object.entries(READ)) {
     const lines = changed(rel), got = [lines.filter(l => l[0] === '+').length, lines.filter(l => l[0] === '-').length, sumOf(lines.join('\n'))];
     assert.deepEqual(got, [added, removed, sum], `${rel}: the branch's changes to it are not the ones that were read (a reading is of a text, and this is another): have its hunks read again — is each inert while the living map is off? — and write here what was read`);
