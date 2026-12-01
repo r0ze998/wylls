@@ -91,7 +91,12 @@ test('WG2 on: get_village_status carries worldGoals + warnings (pushed, unasked)
     assert.ok(!('territory' in st.winPaths), 'the territory digest is worldGoals, not repeated');
     assert.ok(!s.sent.some(x => x.includes('?nation=')), 'no nation query to a judge without research');
     const g = (await s.c.tool('get_world_goals')).structuredContent;
-    assert.deepEqual(strip({ ...g, owner: undefined }), strip(st.worldGoals));
+    assert.deepEqual(strip({ ...g, owner: undefined, winPaths: undefined }), strip(st.worldGoals));
+    // (item3-mcp-local) the dedicated tool answers every win path too, not only the flag keeps: a resident that asks
+    // get_world_goals (its description says it answers the world's goals) must not miss science / economy / …
+    assert.deepEqual(strip(g.winPaths), strip(st.winPaths), 'get_world_goals carries the same winPaths as get_village_status');
+    assert.ok(!('territory' in g.winPaths), 'the territory digest is the answer itself, not repeated');
+    assert.match(WORLD_GOALS_TOOL.description, /winPaths/, 'the description names winPaths');
     assert.equal((await s.c.tool('get_world_goals', { wallet: w.stranger })).structuredContent.error.code, 'BadRequest');
     assert.ok(s.sent.every(x => x.startsWith('GET ')), s.sent.join('\n'));
     assert.ok(s.sent.some(x => x.startsWith('GET PAGE/goals-world/41704/goals/state')), s.sent.join('\n'));

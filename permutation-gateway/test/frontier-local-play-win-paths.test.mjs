@@ -30,6 +30,13 @@ test('WP1 main\'s judge (territory only): five paths in a fixed order, territory
   assert.deepEqual(w.territory, goalsDigest(ctx), 'the territory digest is exactly #341\'s');
   assert.match(w.paths[1].why, /never started/);
   assert.match(w.paths[4].why, /owner/);
+  // (item3-mcp-local) economy and exploration ARE built — the walletless demo judges both since item ㉑ — but no local
+  // world's judge does: the why must say so, not "not built yet in this game" (an AI resident would take it as never)
+  for (const p of [w.paths[2], w.paths[3]]) {
+    assert.doesNotMatch(p.why, /not built yet in this game/, p.id);
+    assert.match(p.why, /not judged in this world/, p.id);
+    assert.match(p.why, /demo/, p.id);
+  }
   assert.deepEqual(w.paths[0].own, { captured: 0, capturedLong: 0, need: 2, turnsToNeed: null });
   assert.deepEqual(w.paths[0].summary.leader, { nation: 2, captured: 1, capturedLong: 0 });
   assert.deepEqual(pathsLine(w), { on: true, paths: ['territory:live', 'science:off', 'economy:off', 'exploration:off', 'diplomacy:off'], warnings: w.warnings.map(x => `${x.path}/${x.kind}`) });
