@@ -674,3 +674,82 @@ test('artefact: the default profile expects 245ce1ab (no pin in the code); no ap
   for (const pin of ['67a33c92', '245ce1ab', '8dcaef87', '96c8e677']) assert.ok(!src.includes(pin), `preflight-checks.mjs pins ${pin}`);
   for (const port of ['41040', '41050', '41140', '41150']) assert.ok(!new RegExp(`!== ${port}|\\[${port}`).test(src), `preflight-checks.mjs compares with ${port}`);
 });
+
+// ------------------------------------------------------------------ test-gaps-23 (#400 scripts-ops-fix): the guards that
+// must still FAIL now that the world comes from the profile — a wrong program in any service line or behind the proxy, the
+// real old .so against the default profile, two services on one port. Fixtures and fakes only: no network, no key, no devnet.
+import { gunzipSync } from 'node:zlib';
+import { servicePorts } from '../preflight-checks.mjs';
+
+const OTHER_PROGRAM = 'SysvarC1ock11111111111111111111111111111111'; // a valid address that is not the profile's program
+const nth = (s, find, repl, n) => { let i = -1; for (let k = 0; k <= n; k++) i = s.indexOf(find, i + 1); assert.ok(i >= 0, `${find} #${n}`); return s.slice(0, i) + repl + s.slice(i + find.length); };
+
+test('test-gaps-23: a service line naming another program FAILs its own cfg.* check (herald, gateway, keeper), the others stay PASS', async () => {
+  // the herald's --program is the first `--program ${PROGRAM}` of SERVICES3, the gateway's the second
+  const cases = [
+    ['cfg.herald', nth(SERVICES3, `--program ${PROGRAM}`, `--program ${OTHER_PROGRAM}`, 0), KEEPER3],
+    ['cfg.gateway', nth(SERVICES3, `--program ${PROGRAM}`, `--program ${OTHER_PROGRAM}`, 1), KEEPER3],
+    ['cfg.keeper', SERVICES3, KEEPER3.replace(`program = "${PROGRAM}"`, `program = "${OTHER_PROGRAM}"`)],
+  ];
+  for (const [bad, services, keeper] of cases) {
+    const rs = await checkServices(svcIo(services, keeper), filled3(), { services: '/ops/services.sh' });
+    for (const id of ['cfg.herald', 'cfg.gateway', 'cfg.keeper']) {
+      const r = byId(rs, id);
+      if (id === bad) { assert.equal(r?.status, 'FAIL', `${bad}: ${JSON.stringify(r)}`); assert.match(r.detail, new RegExp(`${OTHER_PROGRAM} ≠ profile ${PROGRAM}`)); }
+      else assert.equal(r?.status, 'PASS', `${id} with only ${bad} broken: ${JSON.stringify(r)}`);
+    }
+  }
+});
+
+test('test-gaps-23: /h/season behind the proxy serving another program → ep.season FAIL (the default world-3 profile)', async () => {
+  const io = fakeIo({ http: endpoint() }); // its /h/season answers programId PROGRAM
+  let rs = await checkEndpoint(io, filled3(), { publicUrl: 'https://play.example.org' });
+  assert.equal(byId(rs, 'ep.season').status, 'PASS');
+  rs = await checkEndpoint(fakeIo({ http: endpoint() }), { ...filled3(), programId: OTHER_PROGRAM }, { publicUrl: 'https://play.example.org' });
+  assert.equal(byId(rs, 'ep.season').status, 'FAIL');
+  assert.match(byId(rs, 'ep.season').detail, new RegExp(`programId ${PROGRAM} ≠ profile ${OTHER_PROGRAM}`));
+});
+
+test('test-gaps-23: the REAL committed .so fixtures against the default profile — 245ce1ab PASS; 67a33c92 (the old pin) and 245ce1ab + 8 zero bytes FAIL', () => {
+  const real = f => gunzipSync(readFileSync(`${REPO}/frontier-node/fixtures/verify/${f}`));
+  const so245 = real('devnet-playable-245ce1ab.so.gz'), so67 = real('devnet-playable-67a33c92.so.gz');
+  const judge = so => { const { results } = checkArtefact(fakeIo({ files: { [SO_PATH]: so } }), newProfile(), {}); return [byId(results, 'so.sha256'), byId(results, 'so.program_hash')]; };
+  let [sha, ph] = judge(so245);
+  assert.equal(sha.status, 'PASS', JSON.stringify(sha)); assert.equal(ph.status, 'PASS', JSON.stringify(ph));
+  [sha, ph] = judge(so67);
+  assert.equal(sha.status, 'FAIL'); assert.match(sha.detail, /^file_sha256 67a33c92\w+ ≠ expected 245ce1ab/);
+  assert.equal(ph.status, 'FAIL'); assert.match(ph.detail, /≠ expected 96c8e677/);
+  // the same bytes with 8 zero bytes on the end: the program hash strips trailing zeros (equal), the file hash does not
+  [sha, ph] = judge(Buffer.concat([so245, Buffer.alloc(8)]));
+  assert.equal(sha.status, 'FAIL');
+  // the season-2 profile (explicit --profile) still judges its own 67a33c92 as approved, never 245ce1ab
+  const old = checkArtefact(fakeIo({ files: { [SO_PATH]: so245 } }), profile(), {}).results;
+  assert.equal(byId(old, 'so.sha256').status, 'FAIL'); assert.match(byId(old, 'so.sha256').detail, /≠ expected 67a33c92/);
+});
+
+test('test-gaps-23 (verify-scriptsops F3): two services on one port → profile.shape FAIL naming both; the committed profiles have four distinct ports', () => {
+  for (const p of [newProfile(), profile()]) {
+    const { ports, problems } = servicePorts(p);
+    assert.deepEqual(problems, []);
+    assert.equal(new Set(Object.values(ports)).size, 4);
+  }
+  const dupKeeper = filled3(); dupKeeper.services.keeperA.api = '127.0.0.1:41140'; // = the herald's listen
+  let shape = byId(checkProfile(dupKeeper, { profilePath: 'x' }), 'profile.shape');
+  assert.equal(shape.status, 'FAIL'); assert.match(shape.detail, /services\.keeperA\.api 41140 is also services\.herald\.listen/);
+  const dupGw = filled3(); dupGw.services.relay.publicPort = dupGw.services.relay.port; // public = private gateway port
+  shape = byId(checkProfile(dupGw, { profilePath: 'x' }), 'profile.shape');
+  assert.equal(shape.status, 'FAIL'); assert.match(shape.detail, /services\.relay\.publicPort 41130 is also services\.relay\.port/);
+  assert.deepEqual(servicePorts(dupGw).problems, ['services.relay.publicPort 41130 is also services.relay.port']);
+});
+
+test('test-gaps-23 (verify-scriptsops F1): the ep.season / ep.xff fix hints name the profile\'s real ports, not a literal ${…}', async () => {
+  const down = (url, opts) => (new URL(url).pathname === '/h/season' ? { status: 502, headers: {}, body: '' } : endpoint()(url, opts));
+  let rs = await checkEndpoint(fakeIo({ http: down }), filled3(), { publicUrl: 'https://play.example.org' });
+  assert.equal(byId(rs, 'ep.season').status, 'FAIL');
+  assert.match(byId(rs, 'ep.season').fix, /check the proxy upstream 127\.0\.0\.1:41140,/);
+  const odd = (url, opts) => (new URL(url).pathname === '/gw/f/nudge' ? { status: 502, headers: {}, body: '' } : endpoint()(url, opts));
+  rs = await checkEndpoint(fakeIo({ http: odd }), filled3(), { publicUrl: 'https://play.example.org' });
+  assert.equal(byId(rs, 'ep.xff').status, 'FAIL');
+  assert.match(byId(rs, 'ep.xff').fix, /--relay 127\.0\.0\.1:41133, gateway --public-port 41133/);
+  for (const r of rs) assert.doesNotMatch(`${r.detail} ${r.fix ?? ''}`, /\$\{/, `${r.id} prints a template`);
+});

@@ -69,6 +69,27 @@ const CSS = `
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:16px/1.45 system-ui,sans-serif;text-align:center}
 #demo-upright .du-card{max-width:520px}
+/* (fix-loop43, loop-play43 nit-3: a phone held sideways after "Continue sideways anyway" — 667x375 — left the nation
+   banners a ~40 px strip between the sheet's head and the confirm line held to its foot, and the win rule needed a scroll.
+   Sideways the six banners stand in one row, the confirm line is one short row beside its button, the head's lines are
+   short: the banners, the win rule and the start button are on screen together) */
+@media ${SIDEWAYS}{
+body.dpl-sideways-ok .panel[data-kind="nation"] #panel-body{padding-top:2px}
+body.dpl-sideways-ok .nations-head{margin-bottom:2px}
+body.dpl-sideways-ok .nations-head .nh-demo{margin-bottom:2px}
+body.dpl-sideways-ok .nations-head p{display:none}
+body.dpl-sideways-ok .bn-creed{display:none}
+body.dpl-sideways-ok #panel .dg-pickline{margin:0;padding:3px 8px;font-size:12px;line-height:1.25}
+body.dpl-sideways-ok .banners{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding-top:9px}
+body.dpl-sideways-ok .bn-field{padding-top:16px;padding-bottom:calc(var(--tail) + 2px)}
+body.dpl-sideways-ok .nation-confirm{grid-template-columns:minmax(0,1fr) minmax(0,auto);grid-template-areas:'what go' 'note note';align-items:center;gap:0 10px;margin-top:4px;padding:4px 12px calc(4px + env(safe-area-inset-bottom))}
+body.dpl-sideways-ok .nation-confirm>.nc-what{grid-area:what}body.dpl-sideways-ok .nation-confirm>.nc-go{grid-area:go}
+body.dpl-sideways-ok .nation-confirm>.nc-deadline{grid-area:note;margin:0;font-size:11px;line-height:1.25;text-align:right}
+body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size:11px;line-height:1.3}
+body.dpl-sideways-ok .nc-what{min-height:0}
+body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+}
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
 #demo-upright p{margin:0 0 14px}

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
+import { coverHtml } from './src/loadcover.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -165,7 +166,11 @@ for (const f of pages) {
   const p = join(OUT, 'frontier', f);
   let s = await readFile(p, 'utf8');
   if (!/<script type="module" src="(?:app|agent-page)\.mjs"><\/script>/.test(s)) continue;
+  // (fix-loop43, loop-play43 nit-2: the game page opens under a plain cover that goes in one step once its first screen
+  //  rests — src/loadcover.mjs — so the load's own steps are never seen moving)
+  const game = f === 'index.html' && /<script type="module" src="app\.mjs"><\/script>/.test(s);
   s = s.replace(/<script type="module" src="(app|agent-page)\.mjs"><\/script>/, (m, name) => `${TAG}<script type="module" src="${name}.bundle.mjs"></script>`);
+  if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
 await writeFile(join(OUT, 'index.html'), `<!doctype html>

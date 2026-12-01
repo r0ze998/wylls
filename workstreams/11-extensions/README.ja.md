@@ -1,5 +1,7 @@
 # ⑪ 拡張方式: 利用者や AI が世界の機能を増やす方法
 
+> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の切片 2〜4 の「draft PR」は古い。4 つとも main にある：切片 2 #358（00274c320）、切片 3 #372（d58317dd1）、切片 3b #378（83b943a59）、切片 4 #363（7c257772c）。切片 3 の「署名者・Holding の持ち主・`max_instances`・出口（Withdraw）はまだ判定しない（切片 3b）」も古い：#378 で `frontier-node/crates/verify/src/ext_effects.rs` が署名者・`max_instances`・Withdraw の出口を判定する。
+
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** 検証器の穴 H1〜H4 は main で塞いだ（PR #49）。拡張そのもの（案 (b) 宣言型の効果）は、所有者の決定 t335u により最初の遊べる devnet の後で、未着手。未マージの PR は無い。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 > **状況 2026-11-28（`29dc7e695` の上、draft PR）：** ⑪(b) に着手。規則カーネル `permutation-rules` の機能フラグ `declarative-effects`（既定で無効）に最初の切片 `frontier::effects`（Lock／Release と Require／Set／Add、検証器側の `replay`）を入れ、この試作との一致を `ext-kernel/tests/kernel_slice.rs` で確かめる。program は変えていない。計画は [item11b-plan](../../docs/design/extensions/item11b-plan.md)。下の「案 B … 採用していない（2026-10-30）」は、所有者の決定 2026-11-18（⑪ = (b)、最初の遊べる devnet の後）で置き換わった。

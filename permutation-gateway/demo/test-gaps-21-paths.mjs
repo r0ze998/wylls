@@ -64,7 +64,9 @@ check(pathsOf(GAMES.science.end) === 'science' && pathsOf(GAMES.economy.end) ===
 const viewOf = (g, P) => ({ ...g, player: P, result: g.result ? { ...g.result, state: g.result.nations.includes(P) ? 'won' : 'lost' } : null });
 
 // ------------------------------------------------------------------ the page
-const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // (fix-loop43: the load cover goes with the scripts — the page bundle takes it away, src/loadcover.mjs)
+  .replace(/<style id="demo-cover-css">[\s\S]*?<\/style>/, '').replace(/<div id="demo-cover"[\s\S]*?<\/p><\/div>/, '');
 check(shell.includes('id="feed"') && !/<script/i.test(shell), 'the built game page, with no script left in the copy');
 const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`).replace('</body>', `<script type="module" src="${BOOT}"></script></body>`);
 const boot = `
@@ -146,10 +148,15 @@ async function view({ key, P, lang, w, h, touch, want }) {
     const line = t.pathLine(want.map(k => t.pathName[k]).join(' + '));
     check(r.line === line, `${tag} the path line "${r.line}" = "${line}"`);
     // the path's own sentence(s), in the registry's order — never the castle sentence for another path
-    const own = { science: won ? [() => t.wonSci(end.science?.rules?.need ?? 3)] : [n => t.lostSci(n, end.science?.rules?.need ?? 3)], economy: won ? [() => t.wonEco] : [n => t.lostEco(n)],
-      exploration: won ? [() => t.wonExp] : [n => t.lostExp(n)], territory: won ? [() => t.wonText(m.need, m.hold)] : [n => t.lostText(n, m.need, m.hold)] };
-    const pat = new RegExp(`^${want.map(k => shape(own[k][0]).source).join(' ')}$`);
+    // (fix-loop43, loop-play43 nit-1: a win shared on the same path says "on the same turn as …", never "first"; a nation
+    //  that won by another path on the same turn is named after the player's sentence)
+    const need = end.science?.rules?.need ?? 3, paths = end.result.paths ?? [], shared = k => (paths.find(x => x.path === k)?.nations ?? []).some(n => n !== m.player);
+    const own = { science: won ? [shared('science') ? n => t.wonSciTie(n, need) : () => t.wonSci(need)] : [n => t.lostSci(n, need)], economy: won ? [shared('economy') ? n => t.wonEcoTie(n) : () => t.wonEco] : [n => t.lostEco(n)],
+      exploration: won ? [shared('exploration') ? n => t.wonExpTie(n) : () => t.wonExp] : [n => t.lostExp(n)], territory: won ? [shared('territory') ? n => t.wonTextTie(n, m.need, m.hold) : () => t.wonText(m.need, m.hold)] : [n => t.lostText(n, m.need, m.hold)] };
+    const also = won && paths.some(x => !x.nations.includes(m.player)) ? [shape(n => t.alsoWon(n, '\u0000')).source] : [];
+    const pat = new RegExp(`^${[...want.map(k => shape(own[k][0]).source), ...also].join(' ')}$`);
     check(pat.test(r.text ?? ''), `${tag} the sentence "${r.text}" ~ ${pat}`);
+    if (won && want.some(shared)) check(!/first|最初/.test(r.text ?? ''), `${tag} a shared win never says "first"`);
     if (!want.includes('territory')) check(!shape(won ? () => t.wonText(m.need, m.hold) : n => t.lostText(n, m.need, m.hold)).test(r.text ?? ''), `${tag} not the castle sentence`);
     check(!BAD.test(r.all), `${tag} no "season" / "AI" on the result screen`);
     check(c.pill === t.result(end.result.state), `${tag} the pill "${c.pill}"`);

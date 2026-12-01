@@ -913,8 +913,13 @@ export function createWyllsMcp({ auth, game, store, now = Date.now, log = () => 
   const worldGoalsOn = readOnly && game.worldGoalsOn === true && typeof game.worldGoals === 'function';
   async function worldGoals(principal, args) {
     if (args !== undefined && args !== null && (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) return fail('BadRequest', 'get_world_goals takes no arguments: the owner is this connection\'s');
-    let g;
-    try { g = await game.worldGoals(principal); } catch (e) { return gameFail(e); }
+    // (item3-mcp-local) every win path too, from the same one read as get_village_status (item ㉒): the flag keeps alone
+    // left science (and later paths) out of the tool whose name says "the world's goals"
+    let g, w = null;
+    try {
+      if (typeof game.goalsAndPaths === 'function') ({ worldGoals: g, winPaths: w } = await game.goalsAndPaths(principal)); else g = await game.worldGoals(principal);
+    } catch (e) { return gameFail(e); }
+    if (w) { const { territory, ...rest } = w; return ok({ owner: principal.owner, ...g, winPaths: rest }); }
     return ok({ owner: principal.owner, ...g });
   }
 

@@ -287,7 +287,7 @@ export function checkWideStep(step, obs, mem, { patience = 36 } = {}) {
   if (step.name === 'WideClaim') {
     const no = claimNotDue(obs, mem); if (no) return { replan: no };
     const settling = claimSettling(obs, mem); if (settling) return { wait: settling };
-    const o = claimOrder(obs, mem); if (!o.order) return o.tileFirst ? { wait: o.why } : { replan: o.why };
+    const o = claimOrder(obs, mem); if (!o.order && !o.tileFirst) return { replan: o.why };
     // (the provisional → final flip is LAZY: the program applies it in the prologue of the owner's own next action
     //  (frontier-abi prologue.rs finality_due / apply_finality). A plan that only saves never acts, so the village never
     //  flips — live run2, provisional 250+ turns. Not final and untouched for a while: the plan is remade with a Harvest
@@ -297,6 +297,9 @@ export function checkWideStep(step, obs, mem, { patience = 36 } = {}) {
       const last = Number.isInteger(mem?.lastTouchBell) ? mem.lastTouchBell : -Infinity;
       return bell - last >= LOCAL_LIMITS.touchEveryBells ? { replan: `${nf}: a touch first (the program flips a due village to final on the owner's next action)` } : { wait: nf };
     }
+    // (item13-residents-local R2: the not-final touch BEFORE the tile-first wait — the brain's site-tile claim is held until
+    //  the village is final, so a plan that waited here with its Harvest behind this step waited out its whole patience)
+    if (!o.order) return { wait: o.why };
     const cost = claimCost(obs);
     if (!cost.affordable) {
       const c = coverable(obs, cost.need);

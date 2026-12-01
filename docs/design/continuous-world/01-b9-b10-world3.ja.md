@@ -20,7 +20,7 @@ A facts-only refresh of #211's B9 (dormant land) and B10 (rent that piles up) fo
 
 | 操作がない期間 | 世界 3 で起きること | #211 との違い | 根拠 |
 |---|---|---|---|
-| 3 日 | 保護中でも包囲できる（`dormant_after_secs` = 259,200。世界 3 の preset の元 `FRONTIER_7` の値） | 同じ | `frontier-abi/src/v2/presets.rs:606-608`（`FRONTIER_7`）、`:649`、`permutation-frontier/src/proc/conquest.rs:336-337` |
+| 3 日 | 保護中でも包囲できる（`dormant_after_secs` = 259,200。世界 3 の preset の元 `FRONTIER_7` の値） | 同じ | `frontier-abi/src/v2/presets.rs:606-608`（`FRONTIER_7`。2026-12-01 の main では 644 行、値は 666 行）、`:649`、`permutation-frontier/src/proc/conquest.rs:336-337` |
 | 5 日 | 生産が半分になり、保護が切れる（固定の 5 日） | 同じ | `permutation-rules/src/frontier/holding.rs:159,163`（`DORMANT_AFTER`、`DORMANT_PRODUCTION_BPS` 5,000） |
 | 7 日 | **何も起きない。** 世界 3 の preset は `release_after_secs = RELEASE_DORMANT_NEVER`（`u32::MAX`）。`ReleaseDormant` は何も読まずに `NotDormant` で断る | **変わった**（#211 では、最初の村は 7 日で誰でも解放できた） | `presets.rs:855-882`（`S1_DEVNET_TERRITORY = no_dormant_release(S1_DEVNET_WIDE_CONTINUOUS)`）、`proc/citizen.rs:2394-2395`、`frontier-node/crates/stack/src/operator.rs:158`（`NEW_WORLD_PRESET`）、`docs/frontier/devnet/NEW-WORLD-RUNBOOK.md:39-40` |
 | 領土のマス（#209、#211 の後） | 維持費は 1 マス毎時 0.99 食料（×30、#235）で、最初の村が払う。3 州より遠いマスは、1 州ごとに 0.48 増える。払えないと新しいマスを取れなくなり、24 ターン後から一番遠いマスが 1 ターンに 1 段ずつ戻る。**休眠の扱いはない**（領土のコードに dormant の語がない） | 新しい | `frontier-abi/src/world_index/territory.rs:9-10`（T-4・T-5） |
@@ -44,8 +44,8 @@ A facts-only refresh of #211's B9 (dormant land) and B10 (rent that piles up) fo
 | 口座 | 動いている世界で閉じるか | #211 との違い | 根拠 |
 |---|---|---|---|
 | ArrivalSlot／ArrivalDay／ClashInputs、BellAnchor／SeedCache | 閉じる（済んで猶予が過ぎたら・保管庫に移した後） | 同じ | `proc/beacon.rs:583-598, 721-733` |
-| **AnchorArchive**（6,144 B） | **閉じない。** 閉じるのは CloseSeason の part 9（`CLOSE_ARCHIVES`）だけで、続く世界に CloseSeason はない | 同じ（一番大きい積み上がり） | `proc/season.rs:858-866, 950` |
-| 広い土地の記録（申し込み・村・行軍の記録・州。`WideClose` what 0〜6） | **閉じない**（Ended＋72 時間、Aborted、閉じた後の印のときだけ） | 同じ | `proc/wide.rs:2089-2142` |
+| **AnchorArchive**（6,144 B） | **閉じない。** 閉じるのは CloseSeason の part 9（`CLOSE_ARCHIVES`）だけで、続く世界に CloseSeason はない | 同じ（一番大きい積み上がり） | `proc/season.rs:858-866, 950`（2026-12-01 の main では `CLOSE_ARCHIVES` は 873 行、種類の対応は 959 行） |
+| 広い土地の記録（申し込み・村・行軍の記録・州。`WideClose` what 0〜6） | **閉じない**（Ended＋72 時間、Aborted、閉じた後の印のときだけ） | 同じ | `proc/wide.rs:2089-2142`（2026-12-01 の main では WideClose の説明は 2093 行から） |
 | **領土の記録** `wn`（州ごと 672 B）・`wu`（人ごと 320 B） | **閉じる命令がない** | **新しい**（#209） | `frontier-abi/src/world_index/territory.rs:1-29`（記録の表）、`proc/wide_territory.rs`（close なし） |
 | 最初の村（Holding） | **閉じない**（解放の命令が断られるので、#211 の「休眠の解放でだけ閉じる」道もなくなった） | **変わった** | §1.1 |
 | Citizen、2 つめ以降の村、MarchState、DefenceClaim、RingSeed、広い環の種 | 閉じない | 同じ | #211 §3.1 の表 |

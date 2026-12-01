@@ -61,6 +61,10 @@ export function servicePorts(profile) {
   const ports = { herald: hostPort(s.herald?.listen), gateway: Number(s.relay?.port) || null, gatewayPublic: Number(s.relay?.publicPort) || null, keeper: hostPort(s.keeperA?.api) };
   const where = { herald: 'services.herald.listen', gateway: 'services.relay.port', gatewayPublic: 'services.relay.publicPort', keeper: 'services.keeperA.api' };
   const problems = Object.entries(ports).filter(([, v]) => !(Number.isInteger(v) && v > 0 && v < 65536)).map(([k]) => `${where[k]} has no port`);
+  // (test-gaps-23, verify-scriptsops F3: two services on one port — the second cannot listen, and the cfg.* checks would
+  //  pass both lines; each port of the set is its own listener)
+  const keys = Object.keys(ports);
+  for (const [i, k] of keys.entries()) { const j = keys.findIndex(o => ports[o] === ports[k]); if (ports[k] && j < i) problems.push(`${where[k]} ${ports[k]} is also ${where[keys[j]]}`); }
   return { ports, problems };
 }
 /** Ports that must not answer from outside (§8a table): every service port of the profile. */
@@ -476,7 +480,7 @@ export async function checkEndpoint(io, profile, opts) {
     let code = null;
     try { code = JSON.parse(s.body)?.code ?? null; } catch { code = null; }
     if (s.status === 503 && code === 'NoSeasonYet') out.push(warn('ep.season', '7b', '/h/season: the herald answers through the proxy but has no season yet (NoSeasonYet)', 'run again after §6b (CreateSeason) to check the cluster and program id it serves'));
-    else if (s.status !== 200 || !season) out.push(fail('ep.season', '7b', `/h/season answered HTTP ${s.status}`, 'the herald behind the proxy is not serving: check the proxy upstream 127.0.0.1:${servicePorts(profile).ports.herald}, the Host rule (--public-host) and the herald log'));
+    else if (s.status !== 200 || !season) out.push(fail('ep.season', '7b', `/h/season answered HTTP ${s.status}`, `the herald behind the proxy is not serving: check the proxy upstream 127.0.0.1:${servicePorts(profile).ports.herald}, the Host rule (--public-host) and the herald log`));
     else {
       const p = [];
       if (season.cluster !== 'devnet') p.push(`cluster "${season.cluster}" (herald --cluster devnet)`);
@@ -512,7 +516,7 @@ export async function checkEndpoint(io, profile, opts) {
     const n429 = statuses.filter(s => s === 429).length;
     const summary = statuses.join(' ');
     const odd = [...new Set(statuses.filter(s => s !== 400 && s !== 429))];
-    if (odd.length) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — HTTP ${odd.join(', ')} is neither the gateway's 400 (empty nudge) nor its 429 (limited): the check cannot judge the bucket`, '502/504: the herald could not reach the gateway (herald log "/gw/f/nudge: …"; --relay 127.0.0.1:${servicePorts(profile).ports.gatewayPublic}, gateway --public-port ${servicePorts(profile).ports.gatewayPublic}) — wait 20 s and run again; 404: the proxy must pass /gw/* to the herald'));
+    if (odd.length) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — HTTP ${odd.join(', ')} is neither the gateway's 400 (empty nudge) nor its 429 (limited): the check cannot judge the bucket`, `502/504: the herald could not reach the gateway (herald log "/gw/f/nudge: …"; --relay 127.0.0.1:${servicePorts(profile).ports.gatewayPublic}, gateway --public-port ${servicePorts(profile).ports.gatewayPublic}) — wait 20 s and run again; 404: the proxy must pass /gw/* to the herald`));
     else if (rest.every(s => s === 429) && first.filter(s => s === 429).length === 0) out.push(pass('ep.xff', '7b', `15 nudges with forged X-Forwarded-For: ${summary} → one bucket (burst ${XFF_BURST}, then 429). Also confirm from a SECOND outside address that it gets its own 400s (a proxy sending no header passes this one-client test too)`));
     else if (n429 === 0) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — no 429: the client's own X-Forwarded-For reaches the gateway`, 'nginx: proxy_set_header X-Forwarded-For $remote_addr; (NOT $http_x_forwarded_for) / Caddy default / HAProxy http-request set-header X-Forwarded-For %[src] (§8a); gateway with --public-proxy xff'));
     else if (first.some(s => s === 429)) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — 429 inside the first ${XFF_BURST}: the bucket was not full`, 'wait 20 s (refill 0.5/s) and run again; if it repeats, other clients share this address'));

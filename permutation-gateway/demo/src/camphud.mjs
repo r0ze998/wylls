@@ -12,6 +12,7 @@ import { FS } from '../../../permutation-server/web/frontier/fstate.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
 import { redrawLoop } from './redraw.mjs';
+import { topUnderCover } from './loadcover.mjs';
 
 const CSS = `
 .demo-camp{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
@@ -48,8 +49,9 @@ export function startCampHud(doc = globalThis.document) {
       // (not under the page's top bar, nor off screen)
       if (!s || !Number.isFinite(s.x) || s.x < 0 || s.y < 132 || s.x > innerWidth || s.y > innerHeight) continue;
       // (only where the map itself is on top: not over a drawer, a report, a card or the HUD — the markers take no
-      //  pointer events, so the hit test sees what is under them)
-      if (map.canvas && doc.elementFromPoint && doc.elementFromPoint(s.x, s.y - 8) !== map.canvas) continue;
+      //  pointer events, so the hit test sees what is under them; it looks through the load cover — loadcover.mjs
+      //  topUnderCover — so the markers are there when the cover goes, verify-pr408 D-1)
+      if (map.canvas && doc.elementFromPoint && topUnderCover(doc, s.x, s.y - 8) !== map.canvas) continue;
       out.push(`<div class="demo-camp" data-camp="${c.p},${c.q},${c.tile}" style="left:${Math.round(s.x)}px;top:${Math.round(s.y)}px">${TENT_SVG}<span>${Number(c.troops)}</span></div>`);
     }
     // (compared with what was written, not with innerHTML: the browser writes the tent's <path/> back as <path></path>, so

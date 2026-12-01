@@ -1,4 +1,4 @@
-> **置き換え済みの版です（2026-10-04）。** この要約は契約書 v1.1 の時点のものです。征服の契約書の正本は、ブランチ `frontier/cq-integ` の v1.5 で、この木にはまだ統合していません。統一した設計は [docs/GAME-DESIGN.ja.md](../../GAME-DESIGN.ja.md) の第5章です。
+> **置き換え済みの版です（2026-10-04）。** この要約は契約書 v1.1 の時点のものです。征服の契約書の正本は、ブランチ `frontier/cq-integ` の v1.5 です（10-04 の時点）。**2026-12-01 訂正：** 征服のコードは 10-12 にこの木へ統合済みです（`permutation-frontier/src/proc/conquest.rs`、`wide_conquest_*.rs`、ABI v2 のタグ 0xA0〜0xA7）。統一した設計は [docs/GAME-DESIGN.ja.md](../../GAME-DESIGN.ja.md) の第5章です。
 
 # 奪い合い（征服）マイルストーンの計画：あなた向けのまとめ（v1.1）
 

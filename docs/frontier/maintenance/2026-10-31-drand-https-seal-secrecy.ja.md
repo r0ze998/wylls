@@ -36,7 +36,7 @@
 | 時刻ずれ | keeper は chain の Clock で `round_time ≤ now` のときだけ取りに行く。早すぎても 425 で待つだけ。署名の存在が公開の証拠で、ローカル時刻は判定に使わない | `keeper/src/beacon.rs` | chain の Clock が実時間より大きく遅れると決着が遅れる |
 | 再起動 | `HttpDrand` は状態を持たない。`Rounds` は取得のたびに再検証。keeper journal の再開は既存試験 | `rounds.rs`、keeper 既存試験 | — |
 | 公開前の平文漏えい（オンチェーン） | **修正**：keeper は THE anchor（`T(arrive)` の署名が要る）が出るまで Reveal を作らない | §4、`play.rs` 試験 | 他人が自分の封印を早く公開すること（本人の情報）は防がない |
-| 公開前の平文漏えい（オフチェーン、relay・keeper 運用者） | **未修正（提案のみ）**：ブラウザは到着鐘の開始＋0〜20 秒で平文と salt を送る（`T(arrive)` の約 600 秒前） | §6、提案パッチ | 運用者を信用する設計（I-24）のままでは、運用者は最大約 10 分早く知りうる |
+| 公開前の平文漏えい（オフチェーン、relay・keeper 運用者） | **未修正（提案のみ）**：ブラウザは到着鐘の開始＋0〜20 秒で平文と salt を送る（`T(arrive)` の約 600 秒前）。**2026-12-01 追記：その後適用済み**（`permutation-server/web/frontier/marchbook.mjs` の `notBefore`＝`T(arrive)` の公開時刻＋余裕、`controller.mjs` が `notBefore: tPub` を渡す） | §6、提案パッチ | 運用者を信用する設計（I-24）のままでは、運用者は最大約 10 分早く知りうる |
 | AI 入力への漏えい | bots の AI は自分の進軍の行き先を「到着鐘の終了後かつ公開後」まで入力に入れない（既存） | `bots/src/ai/meview.rs` | gateway citizens は marchbook を入力にしない旨の記述を確認（`citizens/audit/episodes.mjs`）。全経路の網羅確認はしていない |
 | ログ | 変更箇所は平文・salt・k・σ をログに出さない。tlock の FO 失敗時の panic 表示は封印の公開点 U と誤った σ 由来の点だけ | `tlock-0.0.10/src/ibe.rs:313` | 運用ログの全量監査はしていない |
 
@@ -95,7 +95,7 @@
 | `verify --test coverage`（5 件） | 未知タグ、データ不足・過多、モデル化外命令、未知版 | PASS（V0 を外すと 4 件 FAIL＝従来は PASS 判定） |
 | `fclient`・`keeper`・`drand-replay`・`verify` の全試験（ignored を含む。公開 drand と `record_*` を除く） | 回帰 | PASS（最終コード tree `fb8dd442`、`final-run.log`。整形前の workspace 全体の実行も PASS、`workspace-test.log`） |
 
-## 6. 提案（未適用）：ブラウザの自己公開を `T(arrive)` 公開後へ
+## 6. 提案（10-31 時点で未適用。2026-12-01 追記：適用済み、`marchbook.mjs` の `notBefore`）：ブラウザの自己公開を `T(arrive)` 公開後へ
 
 `marchbook.revealStep` に `notBefore`（`T(arrive)` の round 時刻 + 5 秒）を足し、controller から渡すパッチを `proposals/browser-reveal-after-T.patch` に置いた。marchbook の単体試験は通るが、`web-frontier-marches.test.mjs` の 4 件が失敗する。原因は、試験用のサンプル世界が「到着鐘の中で Reveal が着地し、その鐘の envelope に slot が出る」前提で作られており、実プログラム（Reveal は THE anchor が要り、anchor は鐘の終わりの `T(b)` が要る）と時系列が違うこと。サンプル世界を実プログラムの時系列に合わせるのは ⑦・④ の判断と作業なので、ここでは適用しない。
 

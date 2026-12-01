@@ -159,6 +159,8 @@ try {
     check(lang === c.lang, `the page speaks the kept language: ${lang} (the browser's is ${c.lang === 'ja' ? 'en' : 'ja'})`);
     const note = page.locator(`[data-demo-restore="${c.want}"]`);
     await note.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
+    // (fix-loop43: the page opens under its load cover, src/loadcover.mjs — what is under a point is read once it went)
+    await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 15_000 }).catch(() => {});
     const n = await note.count();
     const text = n ? (await note.first().innerText()).replace(/\s+/g, ' ').trim() : '';
     check(n === 1 && NOTE[c.want][c.lang].test(text), `the picker says so once, in ${c.lang}: "${text}"`);

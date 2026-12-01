@@ -1,5 +1,7 @@
 # ⑨ 他人の工房の「加工能力」を借りる
 
+> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の「wide（遊べる lane）とは同時に build できない」「⑨ は遊べるゲームに入らない。画面・gateway の入口も無い」は古い。`permutation-frontier/src/lib.rs` の `compile_error!` は今 `not(feature = "coexist-experimental")` のときだけ効く（行番号も変わった）。② ⑨ ⑩ をまとめた lane（feature `coexist-experimental`、版 0x7805）は ⑨ を wide land と一緒に build し、`scripts/play-local.sh --coexist` で貸し出しが一件実際に入り、ページに札が出る。
+
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** コアは main にあり、`capacity-preview` の裏。wide（遊べる lane）とは同時に build できない（今の行は `permutation-frontier/src/lib.rs:326-331`）。下の 11-18 の確認の「CI はこの feature を build しない」は古い：PR #51 で CI の `frontier-previews` が host の試験を走らせる。最初の devnet の後。未マージの PR は無い。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 > **2026-11-18 の確認（main `de781916`、コードが正）：** 下の 11-08 のコア（`permutation-rules/src/frontier/capacity.rs`、`frontier-abi/src/capacity.rs`、`permutation-frontier/src/proc/capacity.rs`、`Holding.lent_workshops` @700）は main にある。ただし `capacity-preview` は `rights-experimental`・`nft-experimental`・`wide-world-experimental` と同時に build できない（`permutation-frontier/src/lib.rs:276-281` の `compile_error!`）。遊べる localnet の lane（0x4804）は wide-world を含むので、⑨ は遊べるゲームに入らない。画面・gateway の入口も無い。CI はこの feature を build しない。手元の試験（Rust 1.89）：kernel 43＋4、`permutation-rules --features capacity-preview` 524、`frontier-abi --features capacity-preview` 168、`permutation-frontier --features capacity-preview` 123、`capacity-preview,custody-preview` 126、すべて通過。SBF・LiteSVM は未実行のまま。

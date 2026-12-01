@@ -1,5 +1,7 @@
 # ③ 外部接続とコンポーザビリティ：別の作者のプログラムが WYLLS に作用できるか
 
+> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の「MCP サーバー … 7 ツール」は古い。今の `mcp/src/tools.mjs` は 8 つの基本ツール（get_connection・get_village_status・check_resource_shortfall・prepare_caravan・send_caravan・get_operation_status・get_run_status・list_operations）に、get_cooperation_status・get_territory_status・get_world_goals を足した 11。別の公開用の読取専用サーバー（`mcp/src/public-tools.mjs`）に 6 つ。「成果物の地図」には 17〜24 の文書を足した。
+
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** MCP サーバーは実際の HTTP で確認済み。待受は既定で loopback だけ、Host の許可リストあり（`mcp/bin/mcp-settings.mjs:16-27`、PR #28）。成果物は main にある（下の「コアは一行も変えていない」は 10-29 の記録）。未マージの PR は無い。次：公開の devnet の世界での公開範囲の方針。（2026-11-20 追記：方針と、決定の要らない部分の実装（公開用の読取専用サーバー、API キーとスコープ、レート制限、監査ログ。既定は無効・loopback）は [mcp/PUBLIC-EXPOSURE.md](mcp/PUBLIC-EXPOSURE.md)。r0ze の判断待ちの問いは同 §9。）全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 作業日 2026-10-29。基準 commit `4cd901de9f8e0d6c0b2016851d30595c4a70aa46`（PR #22 の統合候補。`main` 統合済みでも CI 全成功でもない）。この担当の成果物はすべてこのディレクトリにあり、コア（`permutation-frontier`、`frontier-abi`、`frontier-node`、`permutation-gateway`）は一行も変えていない。
@@ -47,7 +49,7 @@
 | [05-relay.ja.md](05-relay.ja.md) | relay が受理する形と実験の取引形の比較、使えない経路と必要な対応 |
 | [06-results.ja.md](06-results.ja.md) | テスト結果（通過/失敗/未実行）、費用・計算量の測定 |
 | [patches/](patches/) | コア・オフチェーン・relay・代理人の財布への変更案（**未適用**） |
-| [mcp/](mcp/) | **MCP サーバー**（Streamable HTTP + OAuth 2.1、7 ツール、② Grant と ④ RunReceipt の MOCK）、契約の試験、公式 SDK クライアントの試験、ローカルの実チェーン E2E |
+| [mcp/](mcp/) | **MCP サーバー**（Streamable HTTP + OAuth 2.1、7 ツール（10-29 時点。今は 11、上の 12-01 の状況を参照）、② Grant と ④ RunReceipt の MOCK）、契約の試験、公式 SDK クライアントの試験、ローカルの実チェーン E2E |
 | [07-mcp.ja.md](07-mcp.ja.md) | ChatGPT の接続方式（公式資料）、既存実装の区分、設計、既存との差分、依頼、未検証 |
 | [08-mcp-contracts.ja.md](08-mcp-contracts.ja.md) | 対応操作の一覧（ツール契約）、認証と権限、②④⑤との境界（AI staking のインターフェースを含む） |
 | [09-mcp-run-and-video.ja.md](09-mcp-run-and-video.ja.md) | テスト結果（ローカルと ChatGPT を分けて）、接続手順、撮影手順 |
@@ -57,6 +59,14 @@
 | [14-ws04-ws05-received.ja.md](14-ws04-ws05-received.ja.md) | ④⑤の実物の受領（SHA-256、復元 HEAD）、③0005 と⑤0001 の照合（両順で同じ tree、gateway 全試験、実チェーン E2E）、④の要求 ③-R1〜R9 と③の対応、不一致 M1〜M7、④向けパッチ 0007 |
 | [13-runreceipt-port.ja.md](13-runreceipt-port.ja.md) | RunReceipt port（パッチ 0006 の採用、④の adapter とは混同しない仕組み、適合試験）、⑤との予算の境界（拒否コードの照合）、0005 と⑤の 0001 の重なりうる場所、④⑤の資料に要るファイルとフィールド |
 | [12-device-runbook.ja.md](12-device-runbook.ja.md) | 実機接続の手順（Claude Code が最初）、接続の設定（redirect profile、preflight）、終了と失効の確かめ方、直前に要る承認 |
+| [17-ws04-ledger-link.ja.md](17-ws04-ledger-link.ja.md) | ④の実行台帳への接続（取消後の照会、送信済み署名と有効期限、再送しない照会） |
+| [18-ws04-seven-states.ja.md](18-ws04-seven-states.ja.md) | ④の七つの状態と Run 契約への追従 |
+| [19-ws05-e9d1551a-connected.ja.md](19-ws05-e9d1551a-connected.ja.md) | ⑤ e9d1551a と④の実登録簿への接続 |
+| [20-capability-per-sender-keyfree.ja.md](20-capability-per-sender-keyfree.ja.md) | 送り手ごとの capability と、鍵を使わない接続試験 |
+| [21-capability-lifecycle-run-ids.ja.md](21-capability-lifecycle-run-ids.ja.md) | 権限の発行・更新・取消、⑥の実行 ID |
+| [22-nft-transfer-pda-free-ws05-pending.ja.md](22-nft-transfer-pda-free-ws05-pending.ja.md) | NFT 譲渡・撤回の後の古い資格、PDA を導出しない試験、⑤ 09cd4aab 待ち |
+| [23-connect-ws05-real-for-ws04.ja.md](23-connect-ws05-real-for-ws04.ja.md) | ⑤の共有中継（実物）との接続と、④への一つの接続差分 |
+| [24-one-agent-intermittent.ja.md](24-one-agent-intermittent.ja.md) | 「③ and ⑤ on one agent」の間欠的な失敗の調査 |
 | [11-claude-chatgpt.ja.md](11-claude-chatgpt.ja.md) | Claude／ChatGPT から MCP で操作する経路：クライアントごとの接続方式（公式資料）、ツールの実装済み・模擬・未実装、④⑤との契約と同時操作の責任分担、取消の後の確認と復号失敗の保留（ローカルで実装）、取得できなかった資料、最初に実機で通すクライアントの推奨 |
 
 ## 実行手順

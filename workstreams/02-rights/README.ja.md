@@ -1,5 +1,7 @@
 # ② 他人の資源・施設を、限定した権限で使える土台
 
+> **状況 2026-12-01（main `1ad02ff4c`、コードが正。discrepancy-sweep-3 の訂正）：** 下の 11-19 の「LiteSVM の試験は無いまま」「次：遊べる build に入れる時期を決める」は古い。LiteSVM の試験は `permutation-frontier/svm-tests/tests/rights.rs`（`svm-tests/run.sh` が既定で `rights-test-beacon` を build する）。② はローカルの遊べる build に入っている：`scripts/play-local.sh --coexist`（② ⑨ ⑩ をまとめた lane、版 0x7805、feature `coexist-experimental`）。本文の「`permutation-frontier/src/proc/rights_tests.rs`」というファイルは無い：45 件の試験は `permutation-frontier/src/rights_runtime_tests.rs` にあり、`rights-experimental` を付けたときだけ `map_growth_runtime_tests::rights` として入る。走らせ方は `cargo test -p permutation-frontier --lib --features rights-experimental map_growth_runtime_tests::rights`。`run-tests.sh` と `mutate.py` は feature を付けずに `proc::rights` を選ぶので、0 件しか走らない（スクリプトの修正は別の作業。この文書の「35 通過」とその変異検査はそのままでは再現できない）。
+
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** 案 A は main にある（PR #33、所有者の決定 t335u）。`rights-experimental` の裏で、既定では入らない。devnet 用の build はこの印を拒否する（`scripts/devnet/devnet-profile.json:18`）。LiteSVM の試験は無いまま。下の「状態：採用待ちの提案」は古い。未マージの PR は無い。次：遊べる build に入れる時期を決める。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 > **2026-11-18 更新：オーナーが ② = A を採用した。** StockSwap を、受取口を施設の州にある利用者の倉（Vault）にし、隊商で運び出す形で実装した（`rights-experimental` の裏、配備不可）。発行は財布だけ、費用は金 25（仮）。詳細とテストは [13-OPTION-A.ja.md](13-OPTION-A.ja.md)。以下は第6回までの記録（村を受取口にした v1）。
