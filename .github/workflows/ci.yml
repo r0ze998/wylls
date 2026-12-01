@@ -94,6 +94,13 @@ jobs:
           python3 scripts/tests/test_flag_off.py
       - name: Local play kit (scripts/play-local.sh) arguments and refusals (no build, no world)
         run: python3 -I scripts/tests/test_play_local.py
+      # test-gaps-23 (#403 docs-dev-fix re-linked 29 documents by hand, nothing checked them): every repository link in a
+      # tracked Markdown file names a file that exists, and its #anchor a heading there (GitHub's slug). The links broken
+      # before this check are listed in the baseline, which may only shrink (a fixed link fails until its line goes).
+      - name: Docs, repository links and anchors resolve (no network)
+        run: |
+          node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt
+          scripts/ci/node-keyfree.sh scripts/ci doc-links.test.mjs
 
   receipt-tests:
     name: Solana receipt scaffold tests
@@ -343,6 +350,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
+      # test-gaps-23: test/test-gaps-23-health.test.mjs runs scripts/devnet/health-loop.sh (zsh, as on the live host) from a
+      # temp copy with a fake NODE: its UNTIL / FAST_* / INTERVAL refusals. The runner image has no zsh; the test fails (not
+      # skips) without it under CI.
+      - name: zsh for health-loop.sh
+        run: command -v zsh || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
       - name: Devnet dry-run tests (key-free)
         run: scripts/ci/node-keyfree.sh scripts/devnet 'test/*.test.mjs'
 
@@ -1210,7 +1222,9 @@ jobs:
       # sampled once per painted frame (375x667 phone + 1440x900 PC × EN/JA) — at rest across a turn's tick (≥ 4 s), the
       # sheet redrawn by the page from inside an animation frame, a nation pressed: any element moved, gone or back by even
       # 1 px fails (the win-rule line that went for one frame and jumped the sheet 56 px; the candidates' "loading" line
-      # that came and went). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
+      # that came and went). test-gaps-23: also the first seconds after load (S0: from the first painted frame of the picker
+      # until it settles, nothing it shows goes away and comes back or moves one way and back).
+      # --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
       - name: Walletless demo, pre-join layout steady every frame (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
