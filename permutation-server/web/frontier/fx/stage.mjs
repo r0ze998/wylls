@@ -10,8 +10,9 @@
 //                                               will play by itself is its own result: its scene has its place in the order)
 //   turn:urgent {turn}       app ringToll       the bell chip beats once (the last 30 s)
 //   battle {play, …}         app playBattle     the battle (fx/battle.mjs)
-//   battle:unseen {p, q, bell} app playBattle   a battle the page starts by itself and does not stage (it could not be
-//                                               seen whole): one that had its place in the turn's order is marked instead
+//   battle:unseen {p, q, bell} app playBattle   a battle the page starts by itself, without the camera, and does not
+//                                               stage (it cannot be seen whole, its clash cannot be read, …): one that
+//                                               had its place in the turn's order is marked instead
 //   moment {kind, …}         app checkMoments   built, harvest, muster, arrive, camp, village, depart
 //   action:busy | sent | landed | refused      controller act / sendTheMarch
 //   march:sealed {…}         controller         the seal and the departure
@@ -497,13 +498,23 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   let sceneUntil = -Infinity;
   /** A province in which a battle is on stage or about to be: "p,q" → the second it ends (a camp that the battle clears is told by the battle). */
   const fought = new Map();
-  // The battle whose cue has come ("p,q,turn", its cue, and the second its scene would end): from its cue on, its
-  // scene is awaited — one at a time, as the order plays them one after another. The page stages it (`battle`), or
-  // passes it over because it could not be seen whole (`battle:unseen`, app.mjs: the map is drawn back, or the fight
-  // is at the picture's edge) — then the result is marked where its notice stands after all, as a battle that was
-  // given no place is. A battle of the turn leaves a scene or a mark on the map, not neither.
+  // The battle whose cue has come without the camera ("p,q,turn", its cue, the second its scene would end, and what
+  // was kept for the scene until then: its tile and its province): from its cue on, its scene is awaited — one at a
+  // time, as the order plays them one after another. The page stages it (`battle`), or says that it does not
+  // (`battle:unseen`, app.mjs playBattle: the fight is at the picture's edge or under a sheet, the map was drawn back
+  // meanwhile, the clash cannot be read) — then the result is marked where its notice stands after all, as a battle
+  // that was given no place is. What still leaves neither scene nor mark: a start that is called off (another world
+  // was pinned; a later turn's scene of the province is playing), a page that has left play or switched battles off
+  // since the line was made, and word that comes after the scene's own seconds. A cue WITH the camera is not
+  // awaited: its start flies to the scene, and the only start that could say "not seen" would be a second one, the
+  // page's own of a province it has loaded, while the first stages the scene (a scene with the camera that the page
+  // cannot stage leaves nothing, as before).
   let awaited = null;
   const battleKey = b => `${b.p},${b.q},${b.bell}`;
+  // (the map says how it is drawn — map/fmap.mjs `lod` — and a scene without the camera is staged only on tiles: app
+  // playBattle. On a map drawn back the result is marked at once, in its own short place, not given a scene's place
+  // that would stay empty. A map that does not say — none mounted — is taken as drawn close, as before)
+  const drawnClose = () => { const lod = fx.map?.lod; return lod === undefined || lod === null || lod === 'tile'; };
   on('bell', p => {
     for (const h of resting) h.cancel?.();
     resting.clear();
@@ -518,14 +529,15 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   /**
    * How long the battle of a result plays as its own result (0: it is only marked). The page says with `scene`
    * (the scene's seconds at its playback speed) that it plays battles by itself, and with `focus` that it sends
-   * the camera; without the camera the scene plays only where the viewer is looking. A line that says `again` is
-   * not the first to tell of that turn of that province (hud/feed.mjs diffFeed): its battle is marked and offered —
-   * the card's row keeps its two buttons —, not played a second time.
+   * the camera; without the camera the scene plays only where the viewer is looking, on a map drawn close enough
+   * for tiles (`drawnClose`). A line that says `again` is not the first to tell of that turn of that province
+   * (hud/feed.mjs diffFeed): its battle is marked and offered — the card's row keeps its two buttons —, not played
+   * a second time.
    */
   const sceneSecs = x => {
     if (x.result !== 'battle' || x.again || !(x.scene > 0)) return 0;
     const w = worldOf(spot(x));
-    if (!x.focus && !(w && fx.onStage(w.x, w.y))) return 0;
+    if (!x.focus && !(w && fx.onStage(w.x, w.y) && drawnClose())) return 0;
     const level = fx.motionLevel?.() ?? 'full';
     return level === 'off' ? 3 : level === 'reduced' ? Math.min(4.2, Math.max(2.4, x.scene)) : x.scene;
   };
@@ -551,9 +563,10 @@ export function installStage(fx, { bus = defaultBus } = {}) {
         if (spot(x)) hold(`${x.p},${x.q},${x.tile}`, x.at + scene);
         if (Number.isInteger(x.p) && Number.isInteger(x.q)) fought.set(`${x.p},${x.q}`, Math.max(fought.get(`${x.p},${x.q}`) ?? -Infinity, x.at + scene));
         // (a zero-size effect is the timer: the cue follows the effects clock, as everything else of the sequence does)
-        // (from the cue on the scene is awaited, for as long as it would play: `awaited`)
-        const cue = pubResult(x), until = x.at + scene;
-        fx.add({ name: 'scene-cue', layer: 'top', dur: Math.max(0.02, t), info: true, draw() {}, onEnd: () => { awaited = cue.battle ? { key: battleKey(cue.battle), cue, until } : null; bus.emit('turn:scene', cue); } });
+        // (from the cue on a scene without the camera is awaited, for as long as it would play: `awaited` — set before
+        // the page is told)
+        const cue = pubResult(x), until = x.at + scene, kept = { tile: spot(x) ? `${x.p},${x.q},${x.tile}` : null, province: `${x.p},${x.q}` };
+        fx.add({ name: 'scene-cue', layer: 'top', dur: Math.max(0.02, t), info: true, draw() {}, onEnd: () => { awaited = cue.battle && !cue.focus ? { key: battleKey(cue.battle), cue, until, kept } : null; bus.emit('turn:scene', cue); } });
       // (an arrival whose seal the board's own record has just opened there, `board:arrival`, is not opened twice)
       } else if (!(x.result === 'arrival' && Number.isInteger(x.tile) && now - (recent.get(`arrive|${x.p},${x.q},${x.tile}`) ?? -Infinity) < 8)) playResult(fx, x, t);
       if (x.result === 'arrival' && Number.isInteger(x.tile)) recent.set(`arrive|${x.p},${x.q},${x.tile}`, x.at);
@@ -620,13 +633,18 @@ export function installStage(fx, { bus = defaultBus } = {}) {
 
   // (2026-11-17, ⑦: a play the page has ended — another pinned world's — is called off here too)
   on('battle:end', p => { if (p?.play) cancelStagedPlay(p.play); });
-  // (the page passed a scene over: one that was cued is marked instead — once, and only while its place in the order
-  // lasts. A start the order knows nothing of — the page's own of a province it has loaded — leaves no mark here)
+  // (the page does not stage a scene it started without the camera: one that was cued is marked instead — once, and
+  // only while its place in the order lasts. A start the order knows nothing of — the page's own of a province it has
+  // loaded — leaves no mark here. What was kept for the scene until its end, its tile and its province, is the mark's
+  // now: a moment there, or the caption of a camp the battle cleared, waits for the mark alone)
   on('battle:unseen', b => {
     const w = awaited;
     if (!w || w.key !== battleKey(b)) return;
     awaited = null;
-    if (fx.clock.now() <= w.until) playResult(fx, { ...w.cue, result: w.cue.kind });
+    const now = fx.clock.now();
+    if (now > w.until) return;
+    for (const [times, key] of [[held, w.kept.tile], [fought, w.kept.province]]) if (key && times.get(key) === w.until) times.set(key, now + RESULT_SECS);
+    playResult(fx, { ...w.cue, result: w.cue.kind });
   });
 
   // ---- moments: one thing is not announced twice; many at once (a bell resolving a whole view) follow one
