@@ -201,3 +201,32 @@ test('run through a symlinked path the scan still runs (it printed nothing and e
     assert.match(r.stderr, /bad\.mjs:2: \.launch/);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
+
+// ---- verify-pr415: forms test-gaps-27's scan still passed ----
+test('verify-pr415: keys the text check cannot see, a fake helper, a shadowed muted, split open -a / headed test CLI', () => {
+  // object-literal options: computed / accessor / duplicate keys can set args or ignoreDefaultArgs out of sight
+  assert.ok(bypass(IMP + "const k = 'ignoreDefaultArgs';\nawait chromium.launch({ args: ['--mute-audio'], [k]: ['--mute-audio'] });"), 'computed ignoreDefaultArgs');
+  assert.ok(bypass(IMP + "await chromium.launch({ args: ['--mute-audio'], get ignoreDefaultArgs() { return ['--mute-audio']; } });"), 'getter');
+  assert.ok(bypass(IMP + "const k = 'args';\nawait chromium.launch({ headless: false, args: ['--mute-audio'], [k]: [] });"), 'computed args after');
+  assert.ok(bypass(IMP + "await chromium.launch({ headless: false, args: ['--mute-audio'], args: [] });"), 'duplicate args');
+  assert.ok(bypass(IMP + "await chromium.launch({ args: ['--mute-audio'], ignoreDefaultArgs: [], ignoreDefaultArgs: ['--mute-audio'] });"), 'duplicate ignoreDefaultArgs');
+  assert.equal(bypass(IMP + "await chromium.launch({ headless: true, args: ['--mute-audio'], ignoreDefaultArgs: ['--hide-scrollbars'] });"), 0, 'a plain literal still passes');
+  // a re-export chain leaves the aliasing file with no browser import
+  assert.ok(bypass("import { cr } from './pw.mjs';\nexport const start = cr.launch.bind(cr);"), '.launch.bind in a non-browser file');
+  // the helper must be THE helper: not any path ending in browser/muted.mjs once the file is known, nor a decoy string
+  const here = resolve(root, 'permutation-gateway/demo/x.mjs');
+  assert.ok(scanSource("import { chromium } from 'playwright';\nimport { muted } from './fake/browser/muted.mjs';\nawait chromium.launch(muted({ headless: false }));", 'js', here).bad.length, 'fake helper path');
+  assert.equal(scanSource("import { chromium } from 'playwright';\nimport { muted } from '../../scripts/browser/muted.mjs';\nawait chromium.launch(muted({ headless: false }));", 'js', here).bad.length, 0, 'the real helper, resolved');
+  assert.ok(bypass("import { chromium } from 'playwright';\nimport { muted } from './lib.mjs';\nconst note = 'see scripts/browser/muted.mjs';\nawait chromium.launch(muted({}));"), 'decoy string + muted from elsewhere');
+  assert.ok(bypass(IMP + 'async function go(muted) { return chromium.launch(muted({ headless: false })); }\nawait go(o => o);'), 'muted shadowed by a parameter');
+  assert.ok(bypass(IMP + "const { muted: m2, muted } = await import('./lib.mjs');\nawait chromium.launch(muted({}));"), 'muted destructured from elsewhere');
+  // split argv: open -a / headed Playwright test runner
+  assert.ok(bypass("import { spawn } from 'node:child_process';\nspawn('open', ['-a', 'Google Chrome', 'https://x']);"), "spawn('open', ['-a', …])");
+  assert.ok(bypass("import { spawn } from 'node:child_process';\nspawn('npx', ['playwright', 'test', '--headed']);"), 'spawn npx playwright test --headed');
+  assert.ok(lines('npx playwright test --headed', 'sh').length, 'shell playwright test --headed');
+  assert.equal(lines('npx playwright test', 'sh').length, 0, 'headless playwright test is muted by Playwright');
+  // more file kinds read as shell lines
+  for (const f of ['Makefile', 'a/b.mk', 'package.json', 'x/Dockerfile', 'run.fish']) assert.equal(kindOf(f), 'sh', f);
+  assert.ok(lines('{"scripts":{"see":"google-chrome --headless=new https://x"}}', 'sh').length, 'package.json script');
+  assert.equal(lines('{"scripts":{"browser":"playwright-core install chromium"}}', 'sh').length, 0, 'installing a browser is not starting one');
+});

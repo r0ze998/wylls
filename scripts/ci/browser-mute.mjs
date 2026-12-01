@@ -25,8 +25,14 @@
 //   Shell scripts and workflow files: a command line (with its `\` continuations) that names `--headless` /
 //     `--remote-debugging-port`, runs a Chrome binary (`$CHROME`, chrome-headless-shell, google-chrome, chromium,
 //     …/Google Chrome), `open -a <browser>` or `playwright open|cr|ff|wk|codegen`, without --mute-audio.
-// Not seen (a static scan): code built at run time (`eval`, `pw['laun'+'ch']`), a browser started by a program outside
-// the repository. The runtime belt (permutation-gateway/demo/smoke-muted.mjs, CI) checks real launches over CDP.
+//   Also shell lines: Makefile / *.mk / Dockerfile / package.json (its scripts) / *.fish. In a literal options object a
+//     computed key, an accessor, a method or a 2nd `args` / `ignoreDefaultArgs` is refused; muted/chromeArgs/assertMuted
+//     must be imported from the helper's real path (resolved) and not shadowed (import from elsewhere, destructuring, a
+//     parameter); spawn argv split into strings is joined before the `open -a` / headed Playwright check (verify-pr415).
+// Not seen (a static scan): code built at run time (`eval`, `pw['laun'+'ch']`, `chromium[`${m}ch`]`), a browser started
+// by a program outside the repository, a program from an env var with no browser flag (`spawn(process.env.X, [url])`),
+// `.connect(` on a renamed receiver, a shell variable not named CHROME*, `open <url>` (the default browser), Playwright
+// Test's config/fixtures (`launchOptions`, `use: { headless: false }`) and selenium/webdriverio — none in the repo today. The runtime belt (permutation-gateway/demo/smoke-muted.mjs, CI) checks real launches over CDP.
 // The only way out is muted(options, { audible: '<why this check needs the sound>' }); each one is listed (not failed).
 //   node scripts/ci/browser-mute.mjs            (scan the tree: git ls-files)
 //   node scripts/ci/browser-mute.mjs FILE...    (scan these files, relative to the current directory)
@@ -43,13 +49,15 @@ const RAW_FLAG = /--headless\b|--remote-debugging-port\b/;
 // a Chrome/Chromium/Edge/Brave binary (or the conventional $CHROME variable) named as a program
 const BROWSER_BIN = /chrome-headless-shell|google-chrome|chromium-browser|chrome-linux\/chrome|Google Chrome\.app|Chromium\.app|Brave Browser|msedge|\bCHROME(?:_BIN|_PATH)?\b/;
 const OPEN_APP = /\bopen\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*a\s+["']?(?:Google Chrome|Chromium|Brave Browser|Microsoft Edge|Firefox|Arc|Safari|Opera|Vivaldi)/;
-const PW_HEADED = /\bplaywright(?:-core)?\s+(?:open|cr|ff|wk|codegen)\b/;
+const PW_HEADED = /\bplaywright(?:-core)?\s+(?:(?:open|cr|ff|wk|codegen)\b|test\b[^\n]*--(?:headed|debug|ui)\b)/;
 const MUTE_WORD = /--mute-audio(?![\w-])/;
 const SKIP = [/\.patch$/, /^docs\//, /(^|\/)node_modules\//, /^scripts\/ci\/browser-mute(\.test)?\.mjs$/, /^scripts\/browser\/muted\.mjs$/];
-const KINDS = [[/\.(?:m?js|cjs|jsx|ts|mts|cts|tsx)$/, 'js'], [/\.py$/, 'py'], [/\.(?:sh|bash|zsh|ya?ml)$/, 'sh']];
+const KINDS = [[/\.(?:m?js|cjs|jsx|ts|mts|cts|tsx)$/, 'js'], [/\.py$/, 'py'], [/\.(?:sh|bash|zsh|fish|ya?ml)$|(?:^|\/)(?:Makefile|GNUmakefile|[\w.-]+\.mk|package\.json|Dockerfile)$/, 'sh']];
 const HELPER_PATH = /scripts\/browser\/muted\.mjs['"`]/;
 const BROWSER_MODULE = /(['"`])(?:playwright(?:-core|-chromium|-firefox|-webkit|-extra)?|@playwright\/test|puppeteer(?:-core|-extra)?|selenium-webdriver|webdriverio)\1/;
 
+const realOr = p => { try { return realpathSync(p); } catch { return resolve(p); } };
+const HELPER_FILE = realOr(resolve(dirname(fileURLToPath(import.meta.url)), '../browser/muted.mjs'));
 export const kindOf = file => KINDS.find(([re]) => re.test(file))?.[1] ?? null;
 const lineAt = (src, i) => src.slice(0, i).split('\n').length;
 
@@ -129,11 +137,15 @@ function optionsMuted(arg) {
   if (!a.startsWith('{') || !a.endsWith('}')) return false;
   const props = splitTop(a.slice(1, -1));
   if (props.some(p => p.startsWith('...'))) return false;
-  const args = props.find(p => /^args\s*:/.test(p));
-  if (!args) return false;
+  // a computed key (`[k]: …`), an accessor (`get ignoreDefaultArgs() {…}`) or a method can set args / ignoreDefaultArgs
+  // where this text check cannot see it (verify-pr415)
+  if (props.some(p => /^(?:\[|(?:get|set|async)\s|\*)/.test(p) || /^[A-Za-z_$][\w$]*\s*\(/.test(p))) return false;
+  const argsProps = props.filter(p => /^['"]?args['"]?\s*(?::|$)/.test(p));
+  if (argsProps.length !== 1 || !/^args\s*:/.test(argsProps[0])) return false;   // a 2nd `args:` would win (verify-pr415)
+  const args = argsProps[0];
   // without muted() nothing strips '--mute-audio' from ignoreDefaultArgs (Playwright drops it from args too: verify-pr412)
-  const ignore = props.find(p => /^['"]?ignoreDefaultArgs\b/.test(p));
-  if (ignore && !/^['"]?ignoreDefaultArgs['"]?\s*:\s*(?:true|false)$/.test(ignore)) {
+  for (const ignore of props.filter(p => /^['"]?ignoreDefaultArgs\b/.test(p))) {   // every one: a later key wins
+    if (/^['"]?ignoreDefaultArgs['"]?\s*:\s*(?:true|false)$/.test(ignore)) continue;
     const v = ignore.replace(/^['"]?ignoreDefaultArgs['"]?\s*:?\s*/, '');
     if (!(v.startsWith('[') && v.endsWith(']') && splitTop(v.slice(1, -1)).every(e => isLiteral(e) && !/^(['"`])--mute-audio\1$/.test(e)))) return false;
   }
@@ -158,7 +170,9 @@ function declOf(code, name) {
   return text;
 }
 
-function scanJs(src, bad, audible) {
+function scanJs(src, bad, audible, file) {
+  // the helper import: resolved against the file when the scan knows it; else (unit tests) by its path's end
+  const isHelper = spec => file && spec.startsWith('.') ? realOr(resolve(dirname(file), spec)) === HELPER_FILE : /(?:^|\/)scripts\/browser\/muted\.mjs$|^\.\.?\/browser\/muted\.mjs$/.test(spec);
   const { code, strings } = lex(src, 'js');
   const flag = (i, what) => bad.push({ line: lineAt(src, i), what });
   const inString = i => strings.some(s => i > s.at && i < s.end - 1);
@@ -182,7 +196,7 @@ function scanJs(src, bad, audible) {
   for (const m of all(new RegExp(`\\.\\s*(${METHODS}|connectOverCDP)\\b(?!\\s*\\()`, 'g'))) {
     const before = code.slice(Math.max(0, m.index - 12), m.index);
     if (m[1] === 'launch' && /\bthis\s*$/.test(before) && ownLaunch) continue;
-    if (m[1] === 'launch' && !browserFile) continue;
+    if (m[1] === 'launch' && !browserFile && !/^\s*\.\s*(?:bind|call|apply)\b/.test(code.slice(m.index + m[0].length))) continue;
     flag(m.index, `.${m[1]} taken as a value (alias/bind): call it with muted(…) instead`);
   }
   for (const m of all(new RegExp(`\\{[^{}]*\\b(${METHODS}|connectOverCDP)\\b[^{}]*\\}\\s*=(?!=)`, 'g'))) {
@@ -220,6 +234,9 @@ function scanJs(src, bad, audible) {
     const programDecl = /^[A-Za-z_$][\w$]*$/.test(program) ? declOf(code, program) : '';
     const browser = RAW_FLAG.test(resolved) || BROWSER_BIN.test(program) || BROWSER_BIN.test(programDecl);
     if (browser && !muteRaw(resolved)) flag(m.index, `a browser started by hand (${m[0].replace(/\s+/g, '')}…) without chromeArgs(…) / --mute-audio`);
+    // verify-pr415: `spawn('open', ['-a', 'Google Chrome', url])` / `spawn('npx', ['playwright', 'test', '--headed'])`
+    const words = [...resolved.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)].map(w => w[2]).join(' ');
+    if (!browser && (OPEN_APP.test(words) || PW_HEADED.test(words)) && !MUTE_WORD.test(words)) flag(m.index, `a browser app / headed Playwright started by hand (${m[0].replace(/\s+/g, '')}…) without --mute-audio`);
   }
   const fileMuted = has(/\bchromeArgs\s*\(|\bMUTE_AUDIO\b/) || strings.some(s => /^--mute-audio$/.test(s.text));
   if (!fileMuted && !bad.some(b => /started by hand/.test(b.what)) && has(/\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|execa)\s*\(/)) {
@@ -230,8 +247,17 @@ function scanJs(src, bad, audible) {
   const leans = browserFile || has(/\b(?:chromeArgs|assertMuted)\s*\(/) || has(new RegExp(`(?:\\.\\s*(?:${METHODS})|\\])\\s*\\(\\s*[^()]*?\\bmuted\\s*\\(`));
   const usesHelper = has(/\b(?:muted|chromeArgs|assertMuted)\s*\(/);
   if (leans && usesHelper) {
-    if (!strings.some(s => /(?:^|\/)browser\/muted\.mjs$/.test(s.text))) flag(bare.search(/\b(?:muted|chromeArgs|assertMuted)\s*\(/), 'muted()/chromeArgs()/assertMuted() not imported from scripts/browser/muted.mjs');
+    const specs = [...code.matchAll(/\b(?:from|import\s*\(|require\s*\()\s*(['"`])([^'"`]+)\1/g)].map(m => m[2]);
+    if (!specs.some(isHelper)) flag(bare.search(/\b(?:muted|chromeArgs|assertMuted)\s*\(/), 'muted()/chromeArgs()/assertMuted() not imported from scripts/browser/muted.mjs');
     for (const m of all(/\b(?:function\s*\*?\s*(muted|chromeArgs|assertMuted)\b|(?:const|let|var)\s+(muted|chromeArgs|assertMuted)\s*=)/g)) flag(m.index, `${m[1] ?? m[2]} redefined in this file (only scripts/browser/muted.mjs's counts)`);
+    // verify-pr415: the same names bound any other way — imported from another module, destructured, or a parameter
+    const NAMES = /(?:^|[\s,{])(muted|chromeArgs|assertMuted)\s*(?=[,}=]|$)|\bas\s+(muted|chromeArgs|assertMuted)\b/;
+    for (const m of all(/\bimport\s*\{([^}]*)\}\s*from\s*(['"`])([^'"`]+)\2/g)) if (!isHelper(m[3]) && NAMES.test(m[1])) flag(m.index, `muted()/chromeArgs()/assertMuted() imported from '${m[3]}', not scripts/browser/muted.mjs`);
+    for (const m of all(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=(?!=)/g)) if (NAMES.test(m[1])) flag(m.index, 'muted/chromeArgs/assertMuted destructured from something else (a shadow)');
+    for (const m of all(/\bfunction\b\s*\*?\s*[\w$]*\s*\(([^()]*)\)|\(([^()]*)\)\s*=>|\b(muted|chromeArgs|assertMuted)\s*=>/g)) {
+      const ps = m[1] ?? m[2];
+      if (m[3] || (ps && /(?:^|[\s,{[])(?:\.\.\.)?(?:muted|chromeArgs|assertMuted)\s*(?=[,=})\]]|$)/.test(ps))) flag(m.index, 'muted/chromeArgs/assertMuted shadowed by a parameter');
+    }
   }
   // 8. strings that run a browser app / Playwright's headed CLI
   for (const s of strings) {
@@ -281,9 +307,9 @@ function scanSh(src, bad) {
 }
 
 /** Problems ({line, what}) and audible opt-outs ({line, why}) in one source text. */
-export function scanSource(src, kind) {
+export function scanSource(src, kind, file) {
   const bad = [], audible = [];
-  if (kind === 'js') scanJs(src, bad, audible);
+  if (kind === 'js') scanJs(src, bad, audible, file);
   else if (kind === 'py') scanPy(src, bad);
   else if (kind === 'sh') scanSh(src, bad);
   bad.sort((a, b) => a.line - b.line);
@@ -296,7 +322,7 @@ export function scanFiles(root, files) {
     const kind = kindOf(f);
     if (!kind || SKIP.some(re => re.test(f))) continue;
     let src; try { src = readFileSync(resolve(root, f), 'utf8'); } catch { continue; }
-    const r = scanSource(src, kind);
+    const r = scanSource(src, kind, realOr(resolve(root, f)));
     bad.push(...r.bad.map(x => ({ file: f, ...x }))); audible.push(...r.audible.map(x => ({ file: f, ...x })));
   }
   return { bad, audible };
@@ -304,7 +330,6 @@ export function scanFiles(root, files) {
 
 // realpath on both sides: through a symlinked path (macOS /tmp → /private/tmp) a plain compare was false, and the scan
 // then printed nothing and exited 0 (test-gaps-27)
-const realOr = p => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && realOr(process.argv[1]) === realOr(fileURLToPath(import.meta.url))) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const named = process.argv.slice(2);
