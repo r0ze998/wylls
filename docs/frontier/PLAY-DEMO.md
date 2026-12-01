@@ -30,7 +30,11 @@ and the cover goes in one step once that screen has come to rest, so nothing you
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
 markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
 The keyboard does nothing under it either: the cover holds the focus, so Tab, Enter and Space reach no button, and a
-screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard).
+screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
+cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
+picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
+for a frame, and "Loading the candidate places…" shows only when reading your nation's places takes 0.5 s or more (never for
+the re-read each turn; fix-flicker).
 
 ## 2. The goal: win by any one of four paths
 
@@ -150,18 +154,25 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
-  **What you can do now** (owner Q-LP44-3 a): a rival-race warning (castles, the great work, the marker) ends with
-  your own state. With no host and no reserve to form one, it asks nothing you cannot do — it says the fact and the turns
+  **What you can do now** (owner Q-LP44-3 a): a rival-race warning (castles, the great work, a caravan taken, the
+  marker) ends with your own state. With no host and no reserve to form one, it asks nothing you cannot do — it says the fact and the turns
   left, then "You have no host now: 200 troops can be trained by about turn N." (or "… your village can train 200 troops
   this turn.") and your own race on another path ("Your own race goes on: science 2/3 techs."). With troops in reserve:
   "You have 300 troops in reserve: form a host to answer."; with every host resting: "Your hosts can march again from
   turn N." (fix-loop45: a warning told the moment the turn changes, before your hosts have settled into the new turn, gets
-  this line a moment later, in the same notice); with a host ready to march, the warning is as before.
-- **Looking ahead** (owner Q-LP44-1 a; "While you wait", a phone: the raised sheet). Between orders the panel says what
-  limits your next host and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
-  (no line while a host can march now), the building that brings it sooner when one is affordable ("Another Farm brings it
-  to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, not needed for those troops) can
-  pay for: "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
+  this line a moment later, in the same notice); with a host ready to march, the warning is as before. Without a host, when your stores do not grow toward
+  200 troops, the line is only "You have no host now."; a reserve counts from 100 troops and is said in whole hundreds;
+  a caravan taken without a host to answer is said as a fact ("Your caravan was taken by Borealis (turn N).").
+  The marker's half-way warning keeps its own words and gets the same tail. Until the page has read your own village
+  (the first moments after joining), warnings have no tail (`demo/src/goalhud.mjs` `canWords`, `hud/outlook.mjs`
+  `answerOf`).
+- **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
+  limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
+  (no line while a host can march now; "not at your village's output now" when a short store does not grow), the
+  building that brings it sooner when one is affordable and has a free place — a Farm for food, a Mine for ore ("Another
+  Farm brings it to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, and not short for
+  those troops) can pay for — the Farm, Mine and Library your stores pay for now, and a caravan when one can leave now
+  (no line when nothing can be paid for): "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
   work." The line of your own path comes first: your next host when you have hosts, the science when you have none
   (fix-loop45). Display only: costs and rates are the village's own.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
@@ -227,10 +238,12 @@ that favour science. The header shows "Techs k/3".
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
-  pressing every turn gains nothing; a tech another nation learned first even costs 20 % less. The card says so ("Your
+  pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
+  village until the game has a result, the card says so ("Your
   science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
   when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
-  127. …"). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~90 with 29
+  127. …"; "within reach now (one press of Contribute)" when your village already holds enough, "not at your village's
+  output now" when it makes no science). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~90 with 29
   (reports/paths-balance-2 §D).
 - **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
