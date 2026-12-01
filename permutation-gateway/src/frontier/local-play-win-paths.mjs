@@ -10,8 +10,9 @@
 //   territory    (hegemony, flag keeps)        live: goalsDigest of local-play-goals-digest.mjs, unchanged
 //   science      (world-first technology)      live when the judge's answer carries `research` (PR #375); else said
 //                                              "not in this world"
-//   economy      (great work / wonder)         not built: said so (item ㉑, after science)
-//   exploration  (unexplored mark)             not built: said so (item ㉑, after economy)
+//   economy      (great work / wonder)         not judged in a local world: said so (item ㉑ built it in the walletless
+//                                              demo only, permutation-gateway/screens/demowin.mjs; no local judge yet)
+//   exploration  (unexplored mark)             not judged in a local world: said so (the same: demo only)
 //   diplomacy    —                             not built: its design waits for r0ze (Q-DIP-n, item ㉑)
 //
 // A path PLUGS IN by one entry of WIN_PATHS: `{id, goal, kind, adapter(ctx) → {live: true, summary, own, warnings} |
@@ -80,8 +81,8 @@ const notBuilt = why => () => ({ live: false, why });
 export const WIN_PATHS = Object.freeze([
   Object.freeze({ id: 'territory', goal: 'flag-keeps', kind: 'hegemony', adapter: territory }),
   Object.freeze({ id: 'science', goal: 'world-first-tech', kind: 'science', adapter: science }),
-  Object.freeze({ id: 'economy', goal: 'wonder', kind: 'construction', adapter: notBuilt('not built yet in this game (item ㉑: a great work hauled by caravan)') }),
-  Object.freeze({ id: 'exploration', goal: 'unexplored-mark', kind: 'exploration', adapter: notBuilt('not built yet in this game (item ㉑: first village on an unexplored mark)') }),
+  Object.freeze({ id: 'economy', goal: 'wonder', kind: 'construction', adapter: notBuilt('not judged in this world yet (item ㉑: a great work hauled by caravan; only the walletless demo judges it so far)') }),
+  Object.freeze({ id: 'exploration', goal: 'unexplored-mark', kind: 'exploration', adapter: notBuilt('not judged in this world yet (item ㉑: first village on an unexplored mark; only the walletless demo judges it so far)') }),
   Object.freeze({ id: 'diplomacy', goal: null, kind: 'diplomacy', adapter: notBuilt('not built yet: its design waits for the owner (Q-DIP)') }),
 ]);
 
