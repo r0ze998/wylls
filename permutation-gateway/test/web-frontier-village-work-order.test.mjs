@@ -6,8 +6,9 @@
 //   - the scaffolds on the map of the viewer's ACTIVE village (map/villagework.mjs scaffoldsOf, asked by the tile
 //     painter): the first is the one being built, the others wait. This is all a player sees of the change.
 //   - the tile painter also takes the fields' sheaves and what the village has built from it (not its `queue`).
-//   - NOT the queue in the village's panel, nor the "done in" of the next building: they read hud/rulebook.mjs
-//     queueNow, which told the items by their times already.
+//   - NOT the queue in the village's panel (hud/rulebook.mjs queueNow, which told the items by their times
+//     already), nor the "done in" of the next building on the rail (hud/hud.mjs holdingCountdowns: the soonest of
+//     the queue fland.mjs holdingFacts gives, sorted there).
 //   - NOT the scaffolds of the viewer's OTHER villages (app.mjs constructionsNow): one a village, the first slot
 //     that is under way — where a slot was used again, that is still the item that waits. Not changed by this unit.
 // (The main line's own test of the village at work, web-frontier-board.test.mjs, is on the list the key-free CI job
