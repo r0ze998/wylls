@@ -155,13 +155,15 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   left, then "You have no host now: 200 troops can be trained by about turn N." (or "… your village can train 200 troops
   this turn.") and your own race on another path ("Your own race goes on: science 2/3 techs."). With troops in reserve:
   "You have 300 troops in reserve: form a host to answer."; with every host resting: "Your hosts can march again from
-  turn N."; with a host ready to march, the warning is as before.
+  turn N." (fix-loop45: a warning told the moment the turn changes, before your hosts have settled into the new turn, gets
+  this line a moment later, in the same notice); with a host ready to march, the warning is as before.
 - **Looking ahead** (owner Q-LP44-1 a; "While you wait", a phone: the raised sheet). Between orders the panel says what
   limits your next host and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
   (no line while a host can march now), the building that brings it sooner when one is affordable ("Another Farm brings it
   to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, not needed for those troops) can
   pay for: "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
-  work." Display only: costs and rates are the village's own.
+  work." The line of your own path comes first: your next host when you have hosts, the science when you have none
+  (fix-loop45). Display only: costs and rates are the village's own.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
   card does not flash.
