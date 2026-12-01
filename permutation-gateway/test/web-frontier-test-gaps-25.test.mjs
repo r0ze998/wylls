@@ -115,7 +115,10 @@ test('test-gaps-25: CI runs the held-cover browser check and the sideways S4 add
   // the cover is the build's own, held only by switching its lift off (not restyled: its pointer-events stay the build's)
   assert.match(h, /c\.dataset\.watched = '1';/); assert.match(h, /c\.remove = \(\) => \{\};/); assert.match(h, /c\.style\.animation = 'none';/);
   assert.doesNotMatch(h, /pointerEvents|pointer-events\s*:/, 'the harness never touches the cover\'s pointer-events');
-  for (const k of ['A the Travelers button is placed while the cover stands', 'A the Relations button is placed while the cover stands', 'A camp markers are placed while the cover stands',
+  // (A is relative — CI's Linux fonts leave 390x844 EN no slot, cover or not — but cannot pass on hidden: each overlay is
+  //  placed under the cover in at least one run, and none shows only after the cover goes)
+  for (const k of ["check(!later[k] || placed[k], `A ${what[k]}", 'was placed under the cover in ${n} of ${placedRuns.length} run(s) with a slot (at least one)',
+    "trav: 'the Travelers button (travelhud.mjs mapUnder looks through the cover)'", "rel: 'the Relations button (relhud.mjs, the same mapUnder)'", "camp: 'the camp markers (camphud.mjs topUnderCover)'",
     'B every input event landed on the cover', 'B no nation was chosen', 'B the map\'s camera did not move', 'C without the cover, a tap on the nation banner chooses it',
     'C without the cover, the same tap on the Travelers button opens its panel', 'C without the cover, the same tap on "Continue sideways anyway" goes on sideways']) assert.ok(h.includes(k), k);
   const st = src('../demo/smoke-steady.mjs');

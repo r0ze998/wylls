@@ -102,6 +102,7 @@ function holdCover() {
 }
 
 /** One browser context: its checks are collected and printed together (runs go in parallel). */
+const placedRuns = [];
 async function run(browser, { name, lang, w, h, touch, slot }) {
   const lines = [], fails = [];
   let oks = 0;
@@ -115,7 +116,8 @@ async function run(browser, { name, lang, w, h, touch, slot }) {
   await context.addInitScript(holdCover);
   const page = await context.newPage();
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+  // (the host's audio device, not the page: a Mac with no output device logs this from the music bed's AudioContext)
+  page.on('console', m => { if (m.type() === 'error' && !/^The AudioContext encountered an error from the audio device/.test(m.text())) problems.push(`console: ${m.text()}`); });
   try {
     await page.goto(`${o}${pre}frontier/index.html?lang=${lang}`, { waitUntil: 'domcontentloaded' });
     check(await page.evaluate(() => globalThis.__tg25.held && !!document.getElementById('demo-cover')), 'the build\'s load cover is in the page and held up');
@@ -133,11 +135,10 @@ async function run(browser, { name, lang, w, h, touch, slot }) {
     if (slot) {
       placed = await page.waitForFunction(([js, A]) => { const sh = eval(js); const out = Object.fromEntries(Object.entries(A).map(([k, s]) => [k, sh(s)])); return Object.values(out).every(Boolean) ? out : null; },
         [shownJs, A], { timeout: 8000, polling: 'raf' }).then(x => x.jsonValue(), async () => page.evaluate(([js, A]) => { const sh = eval(js); return Object.fromEntries(Object.entries(A).map(([k, s]) => [k, sh(s)])); }, [shownJs, A]));
-      // A: placed while the cover still stands (their hit tests look through it)
+      // A (judged after C's lift below): what is placed once the cover goes must already be placed while it stands
       const still = await page.evaluate(() => !!document.getElementById('demo-cover') && getComputedStyle(document.getElementById('demo-cover')).visibility !== 'hidden');
-      check(still && placed.trav, `A the Travelers button is placed while the cover stands (travelhud.mjs mapUnder looks through it)${placed.trav ? '' : ': hidden'}`);
-      check(still && placed.rel, `A the Relations button is placed while the cover stands (relhud.mjs, the same mapUnder)${placed.rel ? '' : ': hidden'}`);
-      check(still && placed.camp, `A camp markers are placed while the cover stands (camphud.mjs topUnderCover)${placed.camp ? '' : ': none'}`);
+      check(still, 'A the cover still stands while the overlays are read');
+      say(`A placed under the cover: ${Object.entries(placed).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', ')}`);
     }
     await page.evaluate(async () => { // 20 painted frames with the same layout of what will be tapped
       const key = () => ['#demo-trav-list', '#demo-rel-btn', '#demo-camps > .demo-camp', '#panel [data-act="pick-faction"]'].map(s => { const e = document.querySelector(s); if (!e || !e.getClientRects().length) return '-'; const r = e.getBoundingClientRect(); return `${r.left|0},${r.top|0}`; }).join('|') + JSON.stringify(globalThis.__wyllsMap?.cam?.drawn ?? null);
@@ -161,7 +162,7 @@ async function run(browser, { name, lang, w, h, touch, slot }) {
     });
     const pts = Object.entries(before.pts).filter(([, p]) => p);
     say(`targets under the cover: ${pts.map(([k, p]) => `${k}@${p}`).join(' ')}`);
-    if (slot) check(['trav', 'rel', 'camp', 'banner', 'map'].every(k => before.pts[k]), 'B every target is on screen to tap (Travelers, Relations, a camp, a banner, the map)');
+    if (slot) check(['banner', 'map'].every(k => before.pts[k]) && ['trav', 'rel', 'camp'].every(k => !placed[k] || before.pts[k]), 'B every target is on screen to tap (the placed overlays, a banner, the map)');
     else check(!!before.pts.banner || !!before.pts.up, 'B a nation banner or the sideways notice is on screen to tap');
     if (w === 667) check(before.upright && !!before.pts.up, 'B sideways: the page\'s "turn your phone upright" notice stands under the cover');
     const tops = await page.evaluate(pts => pts.map(([k, [x, y]]) => [k, !!document.elementFromPoint(x, y)?.closest?.('#demo-cover')]), pts);
@@ -193,6 +194,15 @@ async function run(browser, { name, lang, w, h, touch, slot }) {
     // ---- C: control — the cover taken away, the same taps reach the page
     await page.evaluate(() => globalThis.__tg25.lift());
     await sleep(150);
+    if (slot) {
+      // A: nothing comes only once the cover is gone (CI's Linux fonts leave 390x844 EN no slot for the buttons, cover
+      //    or not: a button hidden both under the cover and after it is fine; one shown only after it is the D-1 pop-in)
+      await sleep(1500);
+      const later = await page.evaluate(([js, A]) => { const sh = eval(js); return Object.fromEntries(Object.entries(A).map(([k, s]) => [k, sh(s)])); }, [shownJs, A]);
+      const what = { trav: 'the Travelers button (travelhud.mjs mapUnder looks through the cover)', rel: 'the Relations button (relhud.mjs, the same mapUnder)', camp: 'the camp markers (camphud.mjs topUnderCover)' };
+      for (const k of Object.keys(A)) check(!later[k] || placed[k], `A ${what[k]}: ${later[k] ? 'shown after the cover goes, ' : 'not shown after it either, '}${placed[k] ? 'already placed while it stood' : 'not placed while it stood'}`);
+      placedRuns.push(placed);
+    }
     if (before.pts.up) {
       if (touch) await page.touchscreen.tap(...before.pts.up); else await page.mouse.click(...before.pts.up);
       await sleep(400);
@@ -234,6 +244,13 @@ const par = Math.max(1, Number(opt.parallel) || 1);
 for (let i = 0; i < RUNS.length; i += par) results.push(...await Promise.all(RUNS.slice(i, i + par).map(r => run(browser, r))));
 await browser.close();
 for (const r of results) console.log(r.lines.join('\n'));
-const fails = results.flatMap(r => r.fails), oks = results.reduce((a, r) => a + r.oks, 0);
+// (A cannot pass on hidden: each overlay must have been placed under the cover in at least one run with a slot)
+const fails = results.flatMap(r => r.fails);
+let oks = results.reduce((a, r) => a + r.oks, 0);
+if (RUNS.some(r => r.slot)) for (const [k, label] of [['trav', 'the Travelers button'], ['rel', 'the Relations button'], ['camp', 'a camp marker']]) {
+  const n = placedRuns.filter(p => p[k]).length, ok = n > 0;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} A ${label} was placed under the cover in ${n} of ${placedRuns.length} run(s) with a slot (at least one)`);
+  if (ok) oks++; else fails.push(`A ${label} placed under the cover in no run`);
+}
 console.log(`\ntest-gaps-25-cover: ${oks} ok, ${fails.length} FAIL (${RUNS.length} runs)`);
 if (fails.length) { console.log(fails.map(f => `  FAIL ${f}`).join('\n')); process.exit(1); }
