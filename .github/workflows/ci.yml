@@ -1277,6 +1277,19 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 10
         run: node smoke-cover-keys.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,390x844,1440x900,667x375 --lang en,ja --pre-join
+      # test-gaps-25 (#408 fix-loop43 + fix-408b, verify-pr408b): the build's load cover HELD up (its own lift switched off;
+      # its style and pointer-events are the build's) — A at 390x844 / PC: the Travelers and Relations buttons and the camp
+      # markers are placed while it stands (their hit tests look through it: no timing), B 8 runs: taps / clicks / a drag /
+      # a wheel at those targets, a nation banner, the map and the sideways notice land on the cover only (no panel, no
+      # nation chosen, the camera still), C the same taps reach the page once it is taken away. Only the load-time
+      # Ed25519 test signs (counted); smoke-steady S4 above also checks one row / width / no scroll / tappable sideways.
+      - name: Walletless demo, load cover held up — overlays placed under it, taps never reach the page (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 5
+        run: node test-gaps-25-cover.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,390x844,667x375,1440x900 --lang en,ja
       # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
       # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
