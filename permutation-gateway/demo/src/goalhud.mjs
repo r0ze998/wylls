@@ -1121,6 +1121,12 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (!el || el.previousElementSibling !== head) { el?.remove(); el = doc.createElement('p'); el.className = 'dg-pickline'; el.setAttribute('role', 'note'); head.after(el); }
     if (el.textContent !== text) el.textContent = text;
   }
+  // (fix-flicker, D-merge-queue-1-2: the page's own redraw of the sheet — every turn, flushed in a microtask, at a turn's
+  //  tick from inside an animation frame — writes the sheet's body anew and so drops this line; the redraw loop put it back
+  //  one frame LATER, so for one painted frame the win rule was gone and the whole sheet jumped 56 px on a 375x667 JA phone
+  //  before Join. It is put back in the same microtask checkpoint as the redraw: before the browser paints)
+  const panelEl = doc.getElementById('panel');
+  if (panelEl && globalThis.MutationObserver) new MutationObserver(rs => { if (rs.some(r => r.type === 'childList')) pickLine(); }).observe(panelEl, { childList: true, subtree: true });
   // fitted and the flags placed again only when something moved: the map's picture, the page (the card's own render, the
   // drawer, a march composed, the hand's card), the window (redraw.mjs; demo-overlay-perf — it was every frame)
   loop.add(() => { fit(); placeFlags(); });

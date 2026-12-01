@@ -1206,6 +1206,18 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
         run: node smoke-idle.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 390x844,1280x800 --lang en,ja --pre-join
+      # fix-flicker (merge-queue-1 D-merge-queue-1-2, live-check-390 D-live-check-390-1): before joining, the nation picker is
+      # sampled once per painted frame (375x667 phone + 1440x900 PC × EN/JA) — at rest across a turn's tick (≥ 4 s), the
+      # sheet redrawn by the page from inside an animation frame, a nation pressed: any element moved, gone or back by even
+      # 1 px fails (the win-rule line that went for one frame and jumped the sheet 56 px; the candidates' "loading" line
+      # that came and went). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
+      - name: Walletless demo, pre-join layout steady every frame (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 4
+        run: node smoke-steady.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,1440x900 --lang en,ja --pre-join
       # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
       # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
