@@ -6,8 +6,11 @@
 // canvases it keeps, and what it leaves on the map are compared.
 //   node --import ./permutation-gateway/screens/codex/no-key-node.mjs permutation-gateway/screens/livingmap/same/keptcanvases.mjs [<commit>]
 // The three are called on a stand-in for the map (they read a few of its own fields); the tile painter is a stand-in
-// that says what it was asked. The map's whole `draw()` is not run here — nor the one line of it that calls `afar`,
-// a hook nothing sets on the main line (read, not run).
+// that says what it was asked. NOT run here, nor by any tool of this folder: the map's `paintScene` (which `draw()`
+// calls). Two of the changed lines stand in it and are only read: the apron's own painter, which hands the tile
+// painter `kept: true` as `paintLayered` does (what the tile painter does with it is compared by ./sprites.mjs), and
+// the line that calls `afar`, a hook nothing sets on the main line. (A rewrite that calls the hook unset is caught
+// by the main line's own tests — the map throws from afar —; one that only resets the transform there, by nothing.)
 import assert from 'node:assert/strict';
 import { BASE, here, there, stillClock } from './setup.mjs';
 
@@ -93,4 +96,4 @@ const same = (what, a, b) => { assert.deepEqual(a, b, what); asked++; calls += J
     if (margin !== null) assert.deepEqual(got[0].apron.cv.spare, [W + 2 * margin, H + 2 * margin], `${where}: with a margin of ${margin}`);
   }
 }
-console.log(`the map's kept canvases (stamped, paintLayered, groundApron) against ${BASE.slice(0, 9)}: ${asked} things asked of both, some ${calls} calls compared, the same — but that the tree hands the tile painter kept: true with the ground it keeps`);
+console.log(`the map's kept canvases (stamped, paintLayered, groundApron) against ${BASE.slice(0, 9)}: ${asked} things asked of both, some ${calls} calls compared, the same — but that the tree's paintLayered hands the tile painter kept: true with the ground it keeps`);

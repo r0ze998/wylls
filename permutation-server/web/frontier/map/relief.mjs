@@ -98,7 +98,7 @@ function glow(g, x, y, r0, r1, stops) {
 const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
 
 /**
- * What draws a piece more finely, set from outside (workstream 07, living/detail/relief.mjs): `peak(g, o)` inside a
+ * What draws a piece more finely, set from outside (workstream 07, the living map's detail): `peak(g, o)` inside a
  * peak's own silhouette once its wash and grain are laid, `mountain(g, o)` when a massif is whole, `fir(g, o)` after
  * each tier of a fir, `leaf(g, o)` after a crown. Each is given the piece's own measures, and a number of its own to
  * draw from (never the piece's stream: a finer picture does not move the coarser one). `grain` on it — `false`, or
@@ -109,7 +109,7 @@ const spare = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenC
 let detail = null;
 export function setReliefDetail(d) { detail = d && typeof d === 'object' ? d : null; sprites.clear(); }
 /**
- * Pieces of other kinds than this file's own three, set from outside (workstream 07, living/detail/flora.mjs: more
+ * Pieces of other kinds than this file's own three, set from outside (workstream 07, the living map's flora: more
  * kinds of tree, a thicket, a crag, reeds): `{name: {paint(g, x, y, u, {variant}), box: {left, right, top, bottom},
  * variants}}` — a painter as `paintTree` is one (the piece's foot at (x, y), `u` the hex radius of its own scale),
  * the box its picture needs about its foot in units of `u` (as `RELIEF.tree`), and how many variants it has.

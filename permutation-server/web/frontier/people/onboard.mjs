@@ -137,7 +137,7 @@ export const CHARACTER_UNIT = RADIUS * TOKEN_UNIT * CHARACTER_SCALE;
 export const villageShare = own => (own ? 1 : VILLAGE_SCALE / HERO.scale) * boardShare;
 /**
  * How large the characters stand on the board, as a share of the one size above: 1 (the owner's decision of
- * 2026-10-10). The living map sets another while it is on (workstream 07, living/detail/figure.mjs: the owner's word
+ * 2026-10-10). The living map sets another while it is on (workstream 07, its figure detail: the owner's word
  * of 2026-11-19, the player's figure "placed so that it does not feel out of place"; the figure was four to five
  * houses tall). Everything that is measured from a character's body — where it may stand, what it covers, the sheet
  * it is drawn from — follows, because all of it asks `villageShare`.
@@ -154,7 +154,7 @@ export function setCharacterGround(fn) { groundUnder = typeof fn === 'function' 
 /**
  * What is laid under a standing character's frame before the frame is drawn (people/leader-motion.mjs
  * paintLeaderMotion `edge`): `fn(ctx, image, sx, cell, x, y, width, devicePx)`. Null (the default): the frame as it
- * is. (Workstream 07, living/detail/figure.mjs figureEdge: a dark edge about the figure, as the soldiers' have.)
+ * is. (Workstream 07, the living map's figure detail: a dark edge about the figure, as the soldiers' have.)
  */
 let edgeUnder = null;
 export function setCharacterEdge(fn) { edgeUnder = typeof fn === 'function' ? fn : null; }
@@ -341,17 +341,9 @@ export function characterPose(age, t = 0, { full = true, cycles = LANDING_WALK.c
 /** The hex a world point stands on: `{q, r}`. */
 export function hexAt(x, y) { const [q, r] = String(inverseHex(x, y)).split(',').map(Number); return { q, r }; }
 /**
- * The place of a character by a village whose tile's centre is `centre` (world px): the first of its spots
- * (`characterSpots`) at which it covers no host that stands there (`taken`: the hosts' tokens, `[{x, y}]`) and
- * whose ground it can stand on: `open(q, r)` says whether the hex is open ground (grass, plains or hills in the
- * viewer's survey with nothing built or camped on it: map/sprites.mjs; with no such function every hex is open). The
- * last spot is on the village's own tile, where it may always stand: with water, a wood or a mountain on every side
- * the character stands at the foot of its own gate road. Returns `{x, y, hex: {q, r}, home}` (`home`: on its own tile).
- */
-/**
  * What stands at the character's own first place beside the viewer's village, if anything: `(centre) => {x, half}`
  * in world px (where its middle stands across the board and half its width), or null; unset — as it always was — unless something
- * sets it. (Workstream 07, living/: the living map stands the workshop's forge beside the standard's pole, which is
+ * sets it. (Workstream 07: the living map stands the workshop's forge beside the standard's pole, which is
  * the character's first place; its third critique round's close picture showed the character on the forge, the fire
  * behind the figure's back. While the forge stands there the character's first place is the same one a body's width
  * beyond the forge — the village, its standard, its forge, its player —, and it does not stand over the forge.)
@@ -359,6 +351,12 @@ export function hexAt(x, y) { const [q, r] = String(inverseHex(x, y)).split(',')
 let beside = null;
 export const setCharacterBeside = fn => { beside = typeof fn === 'function' ? fn : null; };
 /**
+ * The place of a character by a village whose tile's centre is `centre` (world px): the first of its spots
+ * (`characterSpots`) at which it covers no host that stands there (`taken`: the hosts' tokens, `[{x, y}]`) and
+ * whose ground it can stand on: `open(q, r)` says whether the hex is open ground (grass, plains or hills in the
+ * viewer's survey with nothing built or camped on it: map/sprites.mjs; with no such function every hex is open). The
+ * last spot is on the village's own tile, where it may always stand: with water, a wood or a mountain on every side
+ * the character stands at the foot of its own gate road. Returns `{x, y, hex: {q, r}, home}` (`home`: on its own tile).
  * (`beyond` `{x, half}`: something that stands at the first place — `setCharacterBeside`: the first place is then a body clear of its far side, level with where it was.
  * `beyond.order`: the places in another order of preference, by their number in `characterSpots` — the last one, on
  * the village's own tile, stays last whatever is asked.)

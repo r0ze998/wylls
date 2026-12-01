@@ -484,7 +484,7 @@ export class KeepBoard {
     // another one (each reading, a reset, a sample, another world), so a removed or moved keep is never answered
     this.hits = null;            // (made on the first hit test: keepIndex)
     // (what may say a keep's own number for its fortress's picture — `fortLook(row)`, set from outside: workstream 07,
-    // living/. Unset by default: every fortress the one picture)
+    // the living map. Unset by default: every fortress the one picture)
     this.fortLook = null;
     this.goalFlags = new Set();  // keys "p,q" of the world goals' flag keeps (hud/worldgoals.mjs): a gold pennant beside the keep
   }

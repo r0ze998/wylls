@@ -6,8 +6,8 @@
 // The tokens a main-line page has: the viewer's own character by its village (no place was ever asked for), another's,
 // a host; the character walking out; none. In Japanese and English, at three zooms, with and without a label pass,
 // with nothing, the village or another tile selected, the host away or at home, before and after its arrival.
-// The two painters are called on a stand-in for the map (they read `this.art.tokens`, `this.piece`): the map's whole
-// `draw()` is not run here.
+// The two painters are called on a stand-in for the map (they read `this.art.tokens`, `this.piece`): the map's
+// `paintScene`, which calls them, is not run here.
 import assert from 'node:assert/strict';
 import { BASE, here, there, page, stillClock } from './setup.mjs';
 

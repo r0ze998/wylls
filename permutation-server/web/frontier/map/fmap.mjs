@@ -2290,7 +2290,7 @@ export class FrontierMap {
     const px = dpr * view.zoom;
     // (the margin gives way on a very large canvas; below a quarter of it an apron is not worth its pixels)
     let M = APRON.margin;
-    // (`apronMax`, `stillMax` below: a page may give this map larger caps than the defaults on a machine that has the memory — living/budget.mjs)
+    // (`apronMax`, `stillMax` below: a page may give this map larger caps than the defaults on a machine that has the memory — the living map's budget, workstream 07)
     while (M >= APRON.margin / 4 && (W + 2 * M) * (H + 2 * M) > (this.apronMax ?? APRON.pixels)) M = Math.floor(M / 2);
     if (M < APRON.margin / 4 || !(px > 0)) { this.apron = null; return null; }
     let a = this.apron;
@@ -2626,7 +2626,7 @@ export class FrontierMap {
     const looked = !waiting && limited && Number.isInteger(src.focusNation) ? src.focusNation : null;
     // from afar: the viewer's land in its colour, and on the world chart its village as a gold beacon with its name
     const names = lod === 'world' ? this.farPass(ctx, F) : (lod === 'province' && this.farPass(ctx, F), []);
-    // (workstream 07, living/: what the living map shows from afar is painted with the far marks, in world space —
+    // (workstream 07: what the living map shows from afar is painted with the far marks, in world space —
     // `afar(ctx, {zoom, lod, now, still})`; nothing sets it unless the living map is on)
     if (lod !== 'tile' && this.afar) { ctx.setTransform(...world); this.afar(ctx, { zoom: z, lod, now: F.fx, still: F.still }); }
     // the names a map has (drawn with the other words, upright: `over`)

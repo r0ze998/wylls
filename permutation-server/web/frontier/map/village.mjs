@@ -67,7 +67,7 @@ const line = (g, pts, stroke, lw) => { g.beginPath(); pts.forEach(([px, py], i) 
  * way, `begin(what)` and `end()` round a village or a fortress, `shape(kind, options)` before a house, a tower, a
  * keep or a ring is drawn (the options back, changed or not) and `forms.house(g, geometry)` for a house of a form
  * the kit has not (true: the kit draws no more of it). For the detail the living map lays on the board's
- * buildings (workstream 07, living/detail/): nothing of a village's layout is decided there, only how finely a thing
+ * buildings (workstream 07): nothing of a village's layout is decided there, only how finely a thing
  * that is already there is drawn. `setVillageDetail(d)` sets it; every kept picture of a village is made anew.
  */
 let detail = null;
@@ -97,7 +97,7 @@ function kit(g, x, y, u, lw) {
   // options back, changed or not: a steeper roof, a taller wall, a cap of another kind (`style`, `form`: names the
   // kit hands on to the painters that follow it) — and may paint a house of a form the kit has not: `forms.house(g,
   // geometry)` true, and the kit draws no more of it than its shadow. Nothing is set by default: the kit's own
-  // pieces from the options as given. Workstream 07, living/detail/styles.mjs)
+  // pieces from the options as given. Workstream 07: the living map's building styles)
   const shape = (kind, o) => (typeof D?.shape === 'function' ? D.shape(kind, o) ?? o : o);
   /** A house: half sizes (ha, hb), walls `h` high, a gabled roof `rh` high with its ridge along `along`. */
   const house = (asked) => {
@@ -331,7 +331,7 @@ export const ANNEX_AT = Object.freeze([[-1.3, -0.16], [-1.02, -0.6], [-0.6, -1.0
 /**
  * Where the workshop of a village of `tier` stands in its picture, in units of `u` from the ground's middle (x to the
  * right before the layout's mirror, y down the picture): the mouth of its chimney, the four corners of its hearth's
- * door, and the foot of the forge. For what is drawn ON the picture from outside (workstream 07, living/: the fire
+ * door, and the foot of the forge. For what is drawn ON the picture from outside (workstream 07, the living map: the fire
  * and the smoke of a workshop at work); the numbers are those `annexes` draws the forge with.
  */
 export function workshopSpots(tier = 0) {

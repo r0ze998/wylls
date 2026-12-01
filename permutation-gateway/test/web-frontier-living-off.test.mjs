@@ -279,6 +279,9 @@ test('THE SAME DRAWN: with the living map off, the board\'s own painters draw wh
       ['villageShare', [m.villageShare(true), m.villageShare(false)]],
       ...each([true, false], [0, 1, 2, 3]).map(([own, tier]) => [`characterSpots own ${own} tier ${tier}`, m.characterSpots(own, tier)]),
       ...each([true, false], [0, 2], [[], [{ x: 100, y: 80 }]]).map(([own, tier, taken]) => [`characterSpot own ${own} tier ${tier} with ${taken.length} taken`, m.characterSpot({ x: 100, y: 80 }, own, taken, tier)]),
+      // (…and with no open ground about the village: its last place, on the village's own tile — told as `home`.
+      // The independent check of unit 2 found that nothing asked for it: a rewrite of that word passed everything)
+      ...[true, false].map(own => [`characterSpot own ${own} with no open ground about the village`, m.characterSpot({ x: 100, y: 80 }, own, [], 1, { open: () => false })]),
       ['characterTokens: how many stand on the board', tokens.length], ['characterTokens: the two characters, each where it stands', tokens],
       // (a standing character: the soft shadow and the ring on the ground, then the figure — as it comes in, when it is there, with motion reduced, upright on a tilted board)
       ...each([0, 1], [['coming in', { now: 10 + m.FADE_IN / 2 }], ['there', { now: later }], ['with motion reduced', { now: later, level: 'reduced' }], ['on a tilted board', { now: later, up: () => ({ sh: 0.1, vs: 1.2 }) }]])
@@ -293,7 +296,7 @@ test('THE SAME DRAWN: with the living map off, the board\'s own painters draw wh
   ]);
   // ---- the smoke (fx/idle.mjs: a rule, when one is given)
   asked += await sameAsMain('fx/idle.mjs', { added: ['setSmokeRule'] }, m => [['paintSmoke', g => m.paintSmoke(g, frame([villageTile(0, 0), villageTile(1, 0, { hero: true, tier: 3 }), villageTile(2, 0, { state: 0 })]))]]);
-  assert.equal(asked, 315, 'how many things were asked of both (a number that changes with the lists above: written here so that a list that silently empties is seen)');
+  assert.equal(asked, 317, 'how many things were asked of both (a number that changes with the lists above: written here so that a list that silently empties is seen)');
 }));
 
 /** A sum over a text (FNV-1a, 32 bits): to tell whether a text is the one that was read — nothing is kept safe by it. */
@@ -308,7 +311,13 @@ const changed = rel => git('diff', '--no-color', '--no-ext-diff', '--no-textconv
  * skipped where no caller hands one).
  * `[lines added, lines taken away, the sum over them]`.
  */
-const READ = Object.freeze({ 'map/fmap.mjs': [25, 8, '3a3840ca'], 'map/sprites.mjs': [62, 8, '7b69bfd7'], 'map/keeps.mjs': [14, 7, '81106740'], 'people/onboard.mjs': [60, 9, '9bd3b039'], 'people/leader-motion.mjs': [8, 1, '23b9890d'] });
+// (2026-12-02: the sums below are of the text after a pass over COMMENTS alone — the names of the living map's
+// files taken out of the comments of these modules, which the main line does not have before the living map's own
+// units, and the doc block of `characterSpot` put back over its function, two lines of comment fewer. No line of
+// code is among the changed lines: every one begins a comment (the implementer's own look at the diff, line by
+// line and by a filter; the tools of screens/livingmap/same/ and THE SAME DRAWN pass as before). Before it: fmap
+// 3a3840ca, sprites 7b69bfd7, keeps 81106740, onboard [60, 9] 9bd3b039, leader-motion 23b9890d.)
+const READ = Object.freeze({ 'map/fmap.mjs': [25, 8, 'f2c51fa2'], 'map/sprites.mjs': [62, 8, 'b011e8b5'], 'map/keeps.mjs': [14, 7, 'e03a3612'], 'people/onboard.mjs': [58, 9, '2fbc67e2'], 'people/leader-motion.mjs': [8, 1, 'e68013d8'] });
 
 test('THE SAME TEXT that was read: in the modules whose default paths are not run here, the branch\'s changes are line for line the ones that were read and found inert with the living map off', { skip: SKIP }, () => {
   for (const [rel, [added, removed, sum]] of Object.entries(READ)) {

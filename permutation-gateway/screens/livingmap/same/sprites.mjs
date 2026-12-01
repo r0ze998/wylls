@@ -14,7 +14,7 @@
 // Three things the tree has and the commit has not, each told apart and held to its one form: a kept ground's key
 // ends with one more `|`; a wood's tile is marked with the (empty) name of what made its list; nothing else.
 import assert from 'node:assert/strict';
-import { BASE, here, there, sumOf, stillClock } from './setup.mjs';
+import { BASE, here, there, page, sumOf, stillClock } from './setup.mjs';
 
 stillClock();
 const SPARES = new Map();
@@ -49,6 +49,7 @@ class Spare { constructor(w, h) { this.width = w; this.height = h; this.calls = 
 globalThis.OffscreenCanvas = Spare;
 
 const S = await here('map/survey.mjs');
+const { RADIUS } = await page('map.mjs');
 const { PROVINCE_TILES } = await here('fgeo.mjs');
 const { baseProduction } = await here('fland.mjs');
 const mine = await here('map/sprites.mjs'), base = await there('map/sprites.mjs');
@@ -106,7 +107,9 @@ function run(mod, pic, more = {}) {
   // (a host that stands behind something is drawn on the painter's scratch, what is in front cut out of it, and the
   // scratch copied onto the map as it is: a part of it from its corner, at its own size)
   const cut = frames.map(f => f.calls.filter(c => c[0] === 'drawImage' && c.length === 10 && c[2] === 0 && c[3] === 0 && c[4] === c[8] && c[5] === c[9] && SPARES.get(c[1])?.some(x => x[0] === '=globalCompositeOperation' && x[1] === 'destination-out')).length);
-  return { frames, keys: [...(art.groundCache?.keys?.() ?? [])], far: [...(art.farCache?.keys?.() ?? [])], tiles, tokens: (art.tokens ?? []).length, cut, woodSigs: new Set((art.tiles ?? []).filter(t => t.wood).map(t => t.woodSig)) };
+  // (the hosts' tokens are made in every whole frame; they are drawn as figures only from HOST_FIGURE_MIN_R on the screen)
+  const figures = !pic.opts.far && pic.opts.part === null && RADIUS * pic.opts.zoom >= mod.HOST_FIGURE_MIN_R;
+  return { frames, keys: [...(art.groundCache?.keys?.() ?? [])], far: [...(art.farCache?.keys?.() ?? [])], tiles, tokens: (art.tokens ?? []).length, figures, cut, woodSigs: new Set((art.tiles ?? []).filter(t => t.wood).map(t => t.woodSig)) };
 }
 
 function firstDiff(a, b, where = 'canvas') {
@@ -120,7 +123,7 @@ function firstDiff(a, b, where = 'canvas') {
   }
   return a.length === b.length ? null : `${where}: ${a.length} calls against ${b.length}\n      the shorter: ${JSON.stringify((a.length < b.length ? a : b).slice(0, 26)).slice(0, 1500)}`;
 }
-let asked = 0, callsCompared = 0, keys = 0, hostsDrawn = 0, hostsCut = 0;
+let asked = 0, callsCompared = 0, keys = 0, hostsDrawn = 0, hostPictures = 0, hostsCut = 0;
 for (const pic of pictures) {
   run(mine, pic); run(base, pic);   // (what the neighbours keep is made before anything is compared)
   const a = run(mine, pic), b = run(base, pic), k = run(mine, pic, pic.opts.part === 'ground' ? { kept: true } : {}), again = run(mine, pic);
@@ -138,15 +141,16 @@ for (const pic of pictures) {
     assert.deepEqual(x.keys, b.keys.map(key => `${key}|`), `${pic.what}, ${name}: the kept ground's keys`);
     keys += x.keys.length;
     assert.deepEqual([...x.woodSigs], x.woodSigs.size ? [''] : [], `${pic.what}: a wood's tile is marked with the empty name`);
-    assert.deepEqual([x.tokens, x.cut], [b.tokens, b.cut], `${pic.what}, ${name}: the hosts drawn, and those drawn cut behind something`);
+    assert.deepEqual([x.tokens, x.figures, x.cut], [b.tokens, b.figures, b.cut], `${pic.what}, ${name}: the hosts' tokens, whether they are figures, and those drawn cut behind something`);
   }
-  hostsDrawn += a.tokens; hostsCut += a.cut[0];
+  if (a.figures) { hostsDrawn += a.tokens; hostPictures++; }
+  hostsCut += a.cut[0];
   asked++;
 }
-assert.ok(hostsDrawn > 0 && hostsCut > 0, `hosts are drawn (${hostsDrawn}), some of them cut behind what stands before them (${hostsCut}): the pictures reach that part of the painter`);
+assert.ok(hostsDrawn > 0 && hostsCut > 0, `hosts are drawn as figures (${hostsDrawn}), some of them cut behind what stands before them (${hostsCut}): the pictures reach that part of the painter`);
 assert.ok(keys > 0, 'grounds are kept');
 // how much of the painter the pictures reach: the kinds of picture one close frame draws
 const reach = run(mine, pictures.find(p => p.what.startsWith('a viewer with a village at work, zoom 2.2, part null, a transform')));
 const kinds = new Set(reach.frames[0].calls.filter(c => c[0] === 'drawImage').map(c => String(c[1]).split(' ')[0] + (String(c[1]).startsWith('img') ? ` ${String(c[1]).split(' ')[1].split('/')[0]}` : '')));
-console.log(`the tile painter against ${BASE.slice(0, 9)}: ${asked} pictures asked of both (two frames each, the tree's once more with kept: true): ${callsCompared} calls compared, the same; ${keys} kept-ground keys, each the commit's with one more "|"; ${hostsDrawn} hosts drawn, ${hostsCut} of them cut behind what stands before them`);
+console.log(`the tile painter against ${BASE.slice(0, 9)}: ${asked} pictures asked of both (two frames each, the tree's once more with kept: true): ${callsCompared} calls compared, the same; ${keys} kept-ground keys, each the commit's with one more "|"; in the ${hostPictures} pictures where hosts are figures, ${hostsDrawn} hosts drawn a frame, ${hostsCut} of them cut behind what stands before them`);
 console.log(`  one close frame draws ${reach.frames[0].calls.length} calls; kinds of picture: ${[...kinds].sort().join(', ')}`);

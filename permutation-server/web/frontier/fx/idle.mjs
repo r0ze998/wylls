@@ -122,7 +122,7 @@ function plume(ctx, st, x0, y0, seed, P) {
 
 /**
  * Which villages smoke. By default every village in view (decoration, as it always was). The living map (workstream
- * 07, living/index.mjs) gives a rule, `tile → boolean`, so that smoke is said only by a record; null is the default.
+ * 07) gives a rule, `tile → boolean`, so that smoke is said only by a record; null is the default.
  */
 let smokeRule = null;
 export const setSmokeRule = fn => { smokeRule = typeof fn === 'function' ? fn : null; };
