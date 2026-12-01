@@ -108,6 +108,8 @@ jobs:
         run: |
           node scripts/ci/browser-mute.mjs
           scripts/ci/node-keyfree.sh scripts/ci browser-mute.test.mjs
+          # test-gaps-29: the runtime belt (scripts/browser/mute-belt.mjs) and its report, and every browser job loads it
+          scripts/ci/node-keyfree.sh scripts/ci mute-belt.test.mjs
 
   receipt-tests:
     name: Solana receipt scaffold tests
@@ -1119,6 +1121,13 @@ jobs:
     # Playwright play-through signs with the page's test Dev Wallet in the browser, so it runs only in key-tests.
     name: Walletless demo bundle (build + key-free checks + pre-join browser check)
     runs-on: ubuntu-24.04
+    # test-gaps-29: every Node process of this job loads the runtime mute belt (scripts/browser/mute-belt.mjs): each browser
+    # any step starts has its command line read over CDP right after it starts — no --mute-audio fails that launch — and
+    # the job's last step (mute-belt-report.mjs) fails unless every browser script the job runs logged a muted launch.
+    # (#415's smoke-muted.mjs checks one launch, smoke-bgm.mjs's options; the other scripts had the static scan only.)
+    env:
+      NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+      WYLLS_MUTE_BELT_LOG: ${{ runner.temp }}/mute-belt.jsonl
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -1240,6 +1249,19 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 4
         run: node smoke-muted.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --pre-join
+      # test-gaps-29 (#418 fix-loop45, loop-play45 nit-1): a rival's race warning told the moment the turn changes, while the
+      # page's copy of the player's own province is a turn behind (every host settling), gets "Your hosts can march again
+      # from turn N." a moment later in the SAME toast — through the goal card's real 700 ms poll and the page's own toast
+      # renderer, EN phone + JA PC; a ready host never gets it; Play again drops a waiting tail. The built page with every
+      # script removed + goalhud.mjs only (as test-gaps-18): nothing signed, nothing stored. Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, race warning gets its march-again line once the hosts settle (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 4
+        run: |
+          node test-gaps-29-tail.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
@@ -1341,6 +1363,9 @@ jobs:
           # (verify-pr332 F1, the start button under the tab bar) is gone with it.
           node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,1280x800,1920x1080,844x390,932x430 --pre-join
           node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
+      # test-gaps-29: every browser script this job ran logged its launches, every browser muted (the belt above)
+      - name: Every browser this job started ran muted (the runtime belt's log)
+        run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo
 
   key-tests:
     name: Key-using tests (manual, owner-approved only)
@@ -1423,6 +1448,10 @@ jobs:
           npm test
       - name: Walletless demo play-through (Playwright; the page signs with its test Dev Wallet)
         working-directory: permutation-gateway/demo
+        # test-gaps-29: the runtime mute belt, as in walletless-demo (on this step only: the cargo and npm tests above run as before)
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          WYLLS_MUTE_BELT_LOG: ${{ runner.temp }}/mute-belt.jsonl
         run: |
           npm ci --ignore-scripts
           npx playwright-core install --with-deps chromium
@@ -1446,3 +1475,8 @@ jobs:
           node smoke-travelers.mjs --lang ja --mobile
           # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
           node smoke-hit.mjs
+      # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
+      - name: Every browser this job started ran muted (the runtime belt's log)
+        env:
+          WYLLS_MUTE_BELT_LOG: ${{ runner.temp }}/mute-belt.jsonl
+        run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job key-tests --dir permutation-gateway/demo
