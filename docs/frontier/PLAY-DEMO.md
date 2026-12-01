@@ -29,6 +29,8 @@ While the page builds its first screen (about 1–2 s), it shows a plain cover �
 and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
 markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
+The keyboard does nothing under it either: the cover holds the focus, so Tab, Enter and Space reach no button, and a
+screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard).
 
 ## 2. The goal: win by any one of four paths
 
