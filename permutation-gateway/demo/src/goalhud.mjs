@@ -23,11 +23,14 @@ import { placeNotices, phoneMarch } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
+import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** Science an hour → a turn's worth (a demo turn is 10 minutes of the world's clock), one decimal: 11 → "1.8". */
+export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
 const turnsEn = n => `${n} turn${Number(n) === 1 ? '' : 's'}`;
 const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
 
@@ -183,6 +186,25 @@ export const TEXT = {
     warnExpLeft: turn => `No host of yours holds the unexplored marker any more (turn ${turn}). Its count starts again.`,
     expPlantedOwn: (turn, hold) => `Your host planted your claim on the unexplored marker (turn ${turn}). Hold it ${hold} turns.`,
     markerLabel: 'Unexplored marker',
+    // (lp44-display, owner r0ze 2026-12-01 21:54 Q-LP44-2 (c): science grows by itself and waiting loses nothing — one press
+    //  gives what the village holds (scienceRows), and paths-balance-2 §D: one press a tech wins at t85 with 3 presses vs t90
+    //  with 29; a tech another nation learned first is 20% cheaper. Precedent: Nielsen #7 / Fischer, research-midgame §2)
+    sciWait: perTurn => `Your science grows on its own (+${perTurn} a turn). Nothing is lost by waiting: one press gives all your village holds, and a tech another nation learned first costs 20% less.`,
+    // (Q-LP44-3 (a): a warning says what this player can answer with now, and asks nothing of a player with no host — the
+    //  fact and the turns left, as Unciv's and Freeciv's rival alerts; the situation filter of Old World: research-midgame §3)
+    warnNearFact: (n, k, need) => `Warning: ${n} now holds ${k} of the ${need} flag castles it needs.`,
+    warnFullFact: (n, need, left) => `Warning: ${n} holds ${need} of ${need} flag castles and wins in ${turnsEn(left)} if nothing changes.`,
+    warnEcoNearFact: (n, pct) => `Warning: ${n}'s great work is ${pct}% built; it will soon win by economy.`,
+    warnExpPlantedFact: (n, hold) => `Warning: ${n} planted a claim on the unexplored marker. Held ${hold} turns, it wins.`,
+    warnEcoTakenFact: (who, turn) => `Your caravan was taken by ${who} (turn ${turn}).`,
+    canTrain: (n, turn) => `You have no host now: ${num(n)} troops can be trained by about turn ${turn}.`,
+    canTrainNow: n => `You have no host now: your village can train ${num(n)} troops this turn.`,
+    canNoHost: 'You have no host now.',
+    canReserve: n => `You have ${num(n)} troops in reserve: form a host to answer.`,
+    canRest: turn => `Your hosts can march again from turn ${turn}.`,
+    ownRace: parts => `Your own race goes on: ${[].concat(parts).join(', ')}.`,
+    ownSci: (k, need) => `science ${k}/${need} techs`,
+    ownEco: pct => `great work ${pct}%`,
   },
   ja: {
     title: '目標：旗の城',
@@ -312,6 +334,20 @@ export const TEXT = {
     warnExpLeft: turn => `未踏の印を守るあなたの軍勢がいなくなりました（ターン ${turn}）。数え直しです。`,
     expPlantedOwn: (turn, hold) => `あなたの軍勢が未踏の印に旗を立てました（ターン ${turn}）。${hold}ターン守りましょう。`,
     markerLabel: '未踏の印',
+    sciWait: perTurn => `村の科学はひとりでに増えます（1ターン +${perTurn}）。待っても損はしません。1回押すと村にある分をまとめて差し出し、ほかの国が先に覚えた技術は20%安くなります。`,
+    warnNearFact: (n, k, need) => `警告：${n}が、勝利に必要な旗の城${need}つのうち${k}つを持っています。`,
+    warnFullFact: (n, need, left) => `警告：${n}が旗の城を${need}つすべて持っています。このままなら${left}ターン後に${n}の勝ちです。`,
+    warnEcoNearFact: (n, pct) => `警告：${n}の大建造物が ${pct}% できています。まもなく経済で${n}の勝ちです。`,
+    warnExpPlantedFact: (n, hold) => `警告：${n}が未踏の印に旗を立てました。${hold}ターン守ると${n}の勝ちです。`,
+    warnEcoTakenFact: (who, turn) => `あなたの隊商が${who}に奪われました（ターン ${turn}）。`,
+    canTrain: (n, turn) => `いまあなたの軍勢はありません。兵${num(n)}はターン ${turn} ごろに訓練できます。`,
+    canTrainNow: n => `いまあなたの軍勢はありません。このターンに兵${num(n)}を訓練できます。`,
+    canNoHost: 'いまあなたの軍勢はありません。',
+    canReserve: n => `控えに兵${num(n)}がいます。軍勢にすれば応えられます。`,
+    canRest: turn => `あなたの軍勢はターン ${turn} からまた進軍できます。`,
+    ownRace: parts => `あなたの道は続いています：${[].concat(parts).join('、')}。`,
+    ownSci: (k, need) => `科学 技術${k}/${need}`,
+    ownEco: pct => `大建造物 ${pct}%`,
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -636,34 +672,75 @@ export function castleEvents(prev, g) {
   return out;
 }
 
-/** A warning as a notice of the page's feed (hud/feed.mjs): its words in both languages, its place, kind 'goal'. */
-export function alertNotice(a) {
+/** The rival-race warnings that ask for troops (Q-LP44-3 (a): said as a fact to a player with nothing to answer with). */
+export const ASKS = new Set(['near', 'full', 'ecoNear', 'expRival', 'ecoTaken']);
+/** The rival-race warnings that get the player's "what you can do now" line. */
+export const RACES = new Set([...ASKS, 'expHalf']);
+/** Whether `can` (hud/outlook.mjs answerOf, plus `own`) has nothing to answer a race with: no host, no reserve to form one. */
+export const unanswerable = can => !!can && can.hosts === 0 && !(can.reserve >= 100);
+/**
+ * (lp44-display, owner Q-LP44-3 (a)) What this player can do now, as the tail of a race warning: no host — the reserve to
+ * form, or when 200 troops are paid for, and its own race on another path; hosts all resting — when they march again;
+ * a ready host — nothing (the warning's own ask stands). '' without `can`. Pure; the current language.
+ */
+export function canWords(can, t = T()) {
+  if (!can) return '';
+  const out = [];
+  if (can.hosts === 0) {
+    if (can.reserve >= 100) out.push(t.canReserve(Math.floor(can.reserve / 100) * 100));
+    else if (can.troops?.now) out.push(t.canTrainNow(can.troops.n));
+    else if (Number.isInteger(can.troops?.turn)) out.push(t.canTrain(can.troops.n, can.troops.turn));
+    else out.push(t.canNoHost);
+    const own = [can.own?.sci ? t.ownSci(can.own.sci.k, can.own.sci.need) : null, can.own?.eco ? t.ownEco(can.own.eco) : null].filter(Boolean);
+    if (own.length) out.push(t.ownRace(own));
+  } else if (!can.ready && Number.isInteger(can.restTurn)) out.push(t.canRest(can.restTurn));
+  return out.join(lang() === 'ja' ? '' : ' ');
+}
+
+/**
+ * A warning as a notice of the page's feed (hud/feed.mjs): its words in both languages, its place, kind 'goal'. `can`: what
+ * the player can answer with now (Q-LP44-3 (a), playerCan); `tail` false leaves out its line (alertsNotice adds it once).
+ */
+export function alertNotice(a, can = null, { tail = true } = {}) {
+  const fact = ASKS.has(a.kind) && unanswerable(can);
   const words = inEachLang(() => {
-    const t = T(), cn = a.castle ? t.castle(nationName(a.castle.nation)) : '';
-    if (a.kind === 'near') return t.warnNear(nationName(a.nation), a.k, a.need);
-    if (a.kind === 'sciNear') return t.warnSciNear(nationName(a.nation), a.k, a.need);
-    if (a.kind === 'sciFull') return t.warnSciFull(nationName(a.nation), a.need);
-    if (a.kind === 'ecoNear') return t.warnEcoNear(nationName(a.nation), a.pct);
-    if (a.kind === 'ecoTaken') return t.warnEcoTaken(nationName(a.nation), a.bell);
-    if (a.kind === 'ecoRaid') return t.tookCaravan(nationName(a.nation), a.bell);
-    if (a.kind === 'expRival') return t.warnExpPlanted(nationName(a.nation), a.hold);
-    if (a.kind === 'expHalf') return t.warnExpHalf(nationName(a.nation), a.left);
-    if (a.kind === 'expLost') return a.nation === null || a.nation === undefined ? t.warnExpLeft(a.bell) : t.warnExpLost(nationName(a.nation), a.bell);
-    if (a.kind === 'expPlanted') return t.expPlantedOwn(a.bell, a.hold);
-    if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
-    if (a.kind === 'attacked') return t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
-    if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
-    if (a.kind === 'ownMoved') return t.warnOwnMoved(cn, nationName(a.holder), nationName(a.from), a.bell);
-    if (a.kind === 'dropped') return t.dropped(nationName(a.nation), cn, a.k, a.need);
-    if (a.kind === 'captured') return t.tookCastle(cn, a.bell, a.hold ?? 20);
-    if (a.kind === 'retaken') return t.tookOwn(cn, a.bell);
-    return t.warnLost(cn, nationName(a.holder), a.bell);
+    const w = alertWords(a, fact), more = tail && RACES.has(a.kind) ? canWords(can) : '';
+    return more ? `${w}${lang() === 'ja' ? '' : ' '}${more}` : w;
   });
   const at = a.castle ? { p: a.castle.p, q: a.castle.q, tile: a.castle.tile } : {};
   // (`lead`, verify-pr346: on a phone, which shows ONE notice (frontier.css `.feed .toast:nth-child(n + 2)`), a warning comes
   //  before the turn's own card and before newer plain notices, as a threat's outcome does (app.mjs `lead`); without it, at
   //  human pace 3 of 7 warnings of an iPhone game were on screen for 0–0.4 s)
   return { id: `dg:${a.key}`, kind: 'goal', bell: a.bell, ...at, text: words[lang()] ?? words.ja, words, demoGoal: a.kind, lead: WARNING(a) };
+}
+/** A warning's own sentence in the current language; `fact`: the no-ask form (Q-LP44-3 (a)). */
+function alertWords(a, fact = false) {
+  const t = T(), cn = a.castle ? t.castle(nationName(a.castle.nation)) : '';
+  if (fact) {
+    if (a.kind === 'near' || (a.kind === 'full' && a.left === null)) return t.warnNearFact(nationName(a.nation), a.k, a.need);
+    if (a.kind === 'full') return t.warnFullFact(nationName(a.nation), a.need, a.left);
+    if (a.kind === 'ecoNear') return t.warnEcoNearFact(nationName(a.nation), a.pct);
+    if (a.kind === 'expRival') return t.warnExpPlantedFact(nationName(a.nation), a.hold);
+    if (a.kind === 'ecoTaken') return t.warnEcoTakenFact(nationName(a.nation), a.bell);
+  }
+  if (a.kind === 'near') return t.warnNear(nationName(a.nation), a.k, a.need);
+  if (a.kind === 'sciNear') return t.warnSciNear(nationName(a.nation), a.k, a.need);
+  if (a.kind === 'sciFull') return t.warnSciFull(nationName(a.nation), a.need);
+  if (a.kind === 'ecoNear') return t.warnEcoNear(nationName(a.nation), a.pct);
+  if (a.kind === 'ecoTaken') return t.warnEcoTaken(nationName(a.nation), a.bell);
+  if (a.kind === 'ecoRaid') return t.tookCaravan(nationName(a.nation), a.bell);
+  if (a.kind === 'expRival') return t.warnExpPlanted(nationName(a.nation), a.hold);
+  if (a.kind === 'expHalf') return t.warnExpHalf(nationName(a.nation), a.left);
+  if (a.kind === 'expLost') return a.nation === null || a.nation === undefined ? t.warnExpLeft(a.bell) : t.warnExpLost(nationName(a.nation), a.bell);
+  if (a.kind === 'expPlanted') return t.expPlantedOwn(a.bell, a.hold);
+  if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
+  if (a.kind === 'attacked') return t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
+  if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
+  if (a.kind === 'ownMoved') return t.warnOwnMoved(cn, nationName(a.holder), nationName(a.from), a.bell);
+  if (a.kind === 'dropped') return t.dropped(nationName(a.nation), cn, a.k, a.need);
+  if (a.kind === 'captured') return t.tookCastle(cn, a.bell, a.hold ?? 20);
+  if (a.kind === 'retaken') return t.tookOwn(cn, a.bell);
+  return t.warnLost(cn, nationName(a.holder), a.bell);
 }
 /**
  * (owner r0ze 2026-11-30 17:17, Q-V373-1 (a)) Once the game has a result, the goal warnings told before it — "Dunmar holds
@@ -687,14 +764,16 @@ const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFul
  * The warnings of one look as ONE notice (verify-pr346): a phone shows one notice, so two warnings of the same moment —
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
  */
-export function alertsNotice(list) {
+export function alertsNotice(list, can = null) {
   const as = [...list].sort((a, b) => (URGENT[a.kind] ?? 9) - (URGENT[b.kind] ?? 9));
-  if (as.length === 1) return alertNotice(as[0]);
+  if (as.length === 1) return alertNotice(as[0], can);
   // (loop-play35 nit-1: two attacks of one look are one sentence, not the lead twice)
   const att = as.filter(a => a.kind === 'attacked'), many = att.length > 1;
   const attAll = () => inEachLang(() => { const t = T(); return t.warnAttackedAll(att.map(x => [t.castle(nationName(x.castle.nation)), x.bell, Number.isFinite(x.left) ? x.left : null])); });
-  const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a))), words = {};
-  for (const l of Object.keys(ns[0].words)) words[l] = ns.map(n => n.words[l]).join(l === 'ja' ? '' : ' ');
+  // (Q-LP44-3 (a): the player's "what you can do now" once, after all of them)
+  const ns = as.filter(a => !many || a.kind !== 'attacked' || a === att[0]).map(a => (many && a === att[0] ? { ...alertNotice(a), words: attAll() } : alertNotice(a, can, { tail: false }))), words = {};
+  const more = as.some(a => RACES.has(a.kind)) ? inEachLang(() => canWords(can)) : null;
+  for (const l of Object.keys(ns[0].words)) words[l] = [...ns.map(n => n.words[l]), ...(more?.[l] ? [more[l]] : [])].join(l === 'ja' ? '' : ' ');
   return { ...ns[0], id: `dg:${as.map(a => a.key).join('+')}`, text: words[lang()] ?? words.ja, words, demoGoal: as.map(a => a.kind).join('+') };
 }
 
@@ -843,7 +922,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     // (item ㉑: the science path under the castles, and the one-line "any one path" rule above them)
     if (any) body = `<p class="dg-rule dg-any">${esc(any)}</p>${ended}<h3 class="dg-path">${esc(t.pathName.territory)}</h3>${body}`;
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p><p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p><p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${sm.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>
@@ -854,6 +933,34 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   }
   const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') : ''}</span>`}<button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   return `${head}<div class="dg-body">${body}</div>`;
+}
+/**
+ * (lp44-display, Q-LP44-3 (a)) What the player can answer a rival's race with now: hud/outlook.mjs answerOf (its hosts,
+ * reserve, when 200 troops are paid for) plus its own race on the other paths (`own`: science techs, great work %), from
+ * goal record `g`. Null while the page has not read the player's own village (nothing is claimed then). Display only.
+ */
+export function playerCan(FS, g) {
+  let a = null;
+  try { a = answerOf(FS); } catch { a = null; }
+  if (!a || !g) return a;
+  const m = cardModel(g), sm = m.science, em = m.economy;
+  const sci = sm?.started && (sm.known > 0 || sm.techs.some(x => !x.known && x.pledged > 0)) ? { k: sm.known, need: sm.need } : null;
+  return { ...a, own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null } };
+}
+/**
+ * (lp44-display, Q-LP44-1 (a) / Q-LP44-2 (c)) The goal record's part the page's "While you wait" outlook reads
+ * (hud/outlook.mjs demoOutlook, as `FS.demoOutlook`): the science village, its rate and the next tech (the open one
+ * nearest to learned, named in the current language), and whether a caravan can go now. Null without a goal record. Pure.
+ */
+export function outlookDigest(g, t = T()) {
+  if (!g) return null;
+  const m = cardModel(g), sm = m.science, em = m.economy;
+  const open = sm?.techs.filter(x => !x.known && x.cost) ?? [];
+  const next = open.length ? [...open].sort((a, b) => a.left - b.left || a.id - b.id)[0] : null;
+  return {
+    science: sm && !m.result ? { started: sm.started, village: sm.village, perHour: sm.perHour, known: sm.known, need: sm.need, next: next ? { id: next.id, name: t.tech[next.id] ?? next.key, left: next.left } : null } : null,
+    economy: em ? { caravan: !m.result && em.started && em.share < 1 && em.load > 0 && em.onRoad < em.max && !em.blocked.length } : null,
+  };
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
@@ -1061,7 +1168,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const warns = fresh.filter(WARNING), took = fresh.filter(a => !WARNING(a));
     for (const a of warns) if (a.castle) alertAt.set(a.castle.nation, Date.now() + FLASH_MS);
     if (warns.length) flashUntil = Date.now() + FLASH_MS;
-    const notes = [...took.map(alertNotice), ...(warns.length ? [alertsNotice(warns)] : [])];
+    // (Q-LP44-3 (a): the warnings say what the player can answer with now — its own hosts, reserve and stores)
+    const can = warns.some(a => RACES.has(a.kind)) && FS ? playerCan(FS, g) : null;
+    const notes = [...took.map(a => alertNotice(a)), ...(warns.length ? [alertsNotice(warns, can)] : [])];
     if (FS) { FS.feed = pushFeed(FS.feed ?? [], notes); invalidate?.('panel'); }
   }
   async function poll() {
@@ -1075,6 +1184,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       // (Q-V373-1 (a): and the goal warnings told before it close — no "wins in N turns" over the card's castle rows)
       if (FS?.feed && end) { const f = endWarnings(FS.feed, end); if (f !== FS.feed) { FS.feed = f; invalidate?.('panel'); } }
       if (FS && (FS.demoEnded?.state ?? null) !== (end?.state ?? null)) { FS.demoEnded = end; invalidate?.('all'); }
+      // (Q-LP44-1 (a) / Q-LP44-2 (c): the wait panel's outlook reads the science and the caravan from here)
+      if (FS) FS.demoOutlook = outlookDigest(last);
       guards = FS && last ? castleGuards(FS, last) : new Map();
       card.classList.toggle('dg-flash', Date.now() < flashUntil);
       render();

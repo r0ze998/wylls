@@ -148,6 +148,18 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
+  **What you can do now** (owner Q-LP44-3 a): a rival-race warning (castles, the great work, the marker) ends with
+  your own state. With no host and no reserve to form one, it asks nothing you cannot do — it says the fact and the turns
+  left, then "You have no host now: 200 troops can be trained by about turn N." (or "… your village can train 200 troops
+  this turn.") and your own race on another path ("Your own race goes on: science 2/3 techs."). With troops in reserve:
+  "You have 300 troops in reserve: form a host to answer."; with every host resting: "Your hosts can march again from
+  turn N."; with a host ready to march, the warning is as before.
+- **Looking ahead** (owner Q-LP44-1 a; "While you wait", a phone: the raised sheet). Between orders the panel says what
+  limits your next host and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
+  (no line while a host can march now), the building that brings it sooner when one is affordable ("Another Farm brings it
+  to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, not needed for those troops) can
+  pay for: "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
+  work." Display only: costs and rates are the village's own.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
   card does not flash.
@@ -210,6 +222,12 @@ that favour science. The header shows "Techs k/3".
   each Library adds 3)"); each **Library** (village → Build) adds 3 an hour. Each tech row has **"Contribute N"**: one
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
+- **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
+  pressing every turn gains nothing; a tech another nation learned first even costs 20 % less. The card says so ("Your
+  science grows on its own (+1.8 a turn). Nothing is lost by waiting: …"), and "While you wait" → **Looking ahead** says
+  when the next tech is in reach ("Science: 34 in your village (+1.8 a turn). Next tech (Masonry, 48 to go): about turn
+  127. …"). Measured: one press a tech wins at turn ~85 with 3 presses, a press every turn at ~90 with 29
+  (reports/paths-balance-2 §D).
 - **In this demo a tech only counts toward the win**: its effect (food +10 %, build time −10 %, …) is not applied.
 - **The rivals.** **Borealis and Ember favour science.** Each starts with one extra Library and, every turn, contributes
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
