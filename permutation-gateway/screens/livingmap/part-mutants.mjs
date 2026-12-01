@@ -1,0 +1,169 @@
+// Living map (workstream 07): mechanical rewrites of the living map's parts, each tried against the tests that read
+// the part — to MEASURE what those tests hold and what they do not. It is a measure, not a proof: the rewrites are
+// the ones a machine can make of every line (a comparison turned, a number moved by one, a field left out, a
+// statement dropped …), and a rewrite that changes nothing a test could see is counted as "not held" all the same —
+// what is left is to be read, one by one.
+//
+// Nothing of the tree is rewritten: the files the tests read are copied to work folders (under the system's
+// temporary folder, or `--work=`), the rewrites are made there, and the folders are removed at the end.
+//
+//   node permutation-gateway/screens/livingmap/part-mutants.mjs [--parts=budget,room] [--kinds=operator,field] [--pool=6]
+//        [--not-held] [--list] [--json=<file>] [--work=<folder>] [--tests=<test file>,…] [--also=<file>,…]
+//
+//   --parts     which parts (the table PARTS below; all of them where it is not said)
+//   --kinds     which kinds of rewrite: operator (< ↔ <=, === ↔ !==, && ↔ ||, + ↔ − …), unary (a ! or a − left out),
+//               number (n + 1), index (an index + 1), boolean, string (a character more), condition (turned),
+//               statement (left out), return (nothing returned), field (one left out of an object), element (one left
+//               out of a list), call (max ↔ min, floor ↔ ceil, some ↔ every)
+//   --not-held  after the table, every rewrite no test caught: its line, its kind, what stood there and what was put
+//   --list      the rewrites, and nothing is run
+//   --tests     more files run for every part (a test, or a tool that ends with another code than 0 when it differs);
+//   --also      files whose import closures such a file reads by a path it works out (copied too)
+//
+// A rewrite is CAUGHT when a test that reads the part fails; NOT HELD when every one passes; TIMEOUT when a run did
+// not end in 25 s (told apart: a test that hangs has not asserted anything); INVALID when the rewritten file is no
+// program. Ends with 0 when it has run, 3 when the tests do not pass before any rewrite, 2 for a wrong call.
+// The tests are run under the key guard (permutation-gateway/screens/codex/no-key-node.mjs). It needs the tree's
+// typescript (permutation-gateway/node_modules), for its parser only.
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, rmSync, copyFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const LIVING = 'permutation-server/web/frontier/living', TESTS = 'permutation-gateway/test', GUARD = 'permutation-gateway/screens/codex/no-key-node.mjs';
+const test = n => `${TESTS}/web-frontier-living-${n}.test.mjs`;
+/**
+ * Each part (a module of living/) and the tests that read it. (actors.mjs reads carts.mjs, and the carts' test asks
+ * the cast too: each of the two is tried against both.)
+ */
+const PARTS = {
+  budget: ['budget'], ledger: ['ledger'], room: ['room'], carts: ['carts', 'actors'], workshop: ['workshop'], sound: ['sound'], actors: ['actors', 'carts'],
+};
+
+const flags = process.argv.slice(2);
+const flag = name => flags.find(f => f.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
+const known = ['parts', 'kinds', 'pool', 'json', 'work', 'tests', 'also'];
+const unknown = flags.filter(f => !['--not-held', '--list'].includes(f) && !known.some(k => f.startsWith(`--${k}=`)));
+const parts = flag('parts')?.split(',') ?? Object.keys(PARTS);
+if (unknown.length || parts.some(p => !PARTS[p])) { console.error(`part-mutants: ${unknown.length ? `not understood: ${unknown.join(' ')}` : `no such part: ${parts.filter(p => !PARTS[p]).join(', ')} (the parts: ${Object.keys(PARTS).join(', ')})`}`); process.exit(2); }
+const POOL = Math.max(1, Number(flag('pool') ?? 6) || 6), KINDS = flag('kinds')?.split(',') ?? null, EXTRA = flag('tests')?.split(',') ?? [];
+
+let ts;
+try { ts = createRequire(path.join(root, 'permutation-gateway/package.json'))('typescript'); } catch { console.error('part-mutants: the tree\'s typescript is not there (permutation-gateway/node_modules): its parser finds the places to rewrite'); process.exit(2); }
+const K = ts.SyntaxKind;
+const BIN = { '<': '<=', '<=': '<', '>': '>=', '>=': '>', '===': '!==', '!==': '===', '==': '!=', '!=': '==', '&&': '||', '||': '&&', '+': '-', '-': '+', '*': '/', '/': '*', '%': '*', '+=': '-=', '-=': '+=' };
+const CALLS = { max: 'min', min: 'max', floor: 'ceil', ceil: 'floor', some: 'every', every: 'some' };
+
+/** Every rewrite of a module's text: `[{file, start, end, replacement, kind, line, was}]`. */
+function rewritesOf(rel, text) {
+  const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS), out = [];
+  const add = (start, end, replacement, kind) => out.push({ file: rel, start, end, replacement, kind, line: sf.getLineAndCharacterOfPosition(start).line + 1, was: text.slice(start, end).replace(/\s+/g, ' ').slice(0, 90) });
+  // (one item of a comma list, with the comma that goes with it)
+  const dropOf = (list, i) => (i < list.length - 1 ? [list[i].getStart(sf), list[i + 1].getStart(sf)] : [list[i - 1].getEnd(), list[i].getEnd()]);
+  const visit = node => {
+    if (node.kind === K.ImportDeclaration || node.kind === K.ExportDeclaration) return;
+    switch (node.kind) {
+      case K.BinaryExpression: { const op = node.operatorToken, to = BIN[op.getText(sf)]; if (to) add(op.getStart(sf), op.getEnd(), to, 'operator'); break; }
+      case K.PrefixUnaryExpression: if (node.operator === K.ExclamationToken || node.operator === K.MinusToken) add(node.getStart(sf), node.getStart(sf) + 1, '', 'unary'); break;
+      case K.NumericLiteral:
+        if (ts.isElementAccessExpression(node.parent)) add(node.getStart(sf), node.getEnd(), `(${node.getText(sf)} + 1)`, 'index');
+        else if (!(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) add(node.getStart(sf), node.getEnd(), `(${node.getText(sf)} + 1)`, 'number');
+        break;
+      case K.BigIntLiteral: add(node.getStart(sf), node.getEnd(), `(${node.getText(sf)} + 1n)`, 'number'); break;
+      case K.TrueKeyword: add(node.getStart(sf), node.getEnd(), 'false', 'boolean'); break;
+      case K.FalseKeyword: add(node.getStart(sf), node.getEnd(), 'true', 'boolean'); break;
+      case K.StringLiteral: case K.NoSubstitutionTemplateLiteral: {
+        if (ts.isPropertyAssignment(node.parent) && node.parent.name === node) break;
+        const t = node.getText(sf);
+        add(node.getStart(sf), node.getEnd(), `${t.slice(0, -1)}~${t.slice(-1)}`, 'string');
+        break;
+      }
+      case K.IfStatement: add(node.expression.getStart(sf), node.expression.getEnd(), `!(${node.expression.getText(sf)})`, 'condition'); break;
+      case K.ConditionalExpression: add(node.condition.getStart(sf), node.condition.getEnd(), `!(${node.condition.getText(sf)})`, 'condition'); break;
+      case K.ForStatement: if (node.condition) add(node.condition.getStart(sf), node.condition.getEnd(), `!(${node.condition.getText(sf)})`, 'condition'); break;
+      case K.ExpressionStatement: case K.ContinueStatement: add(node.getStart(sf), node.getEnd(), ';', 'statement'); break;
+      case K.ReturnStatement: if (node.expression) add(node.expression.getStart(sf), node.expression.getEnd(), 'undefined', 'return'); break;
+      case K.ObjectLiteralExpression: if (node.properties.length >= 2) node.properties.forEach((_, i) => add(...dropOf(node.properties, i), '', 'field')); break;
+      case K.ArrayLiteralExpression: if (node.elements.length >= 2) node.elements.forEach((_, i) => add(...dropOf(node.elements, i), '', 'element')); break;
+      case K.PropertyAccessExpression:
+        if (CALLS[node.name.getText(sf)] && ts.isCallExpression(node.parent) && node.parent.expression === node) add(node.name.getStart(sf), node.name.getEnd(), CALLS[node.name.getText(sf)], 'call');
+        break;
+      default:
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+const parses = (rel, text) => !(ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS).parseDiagnostics?.length > 0);
+
+const jobs = [];
+for (const p of parts) {
+  const rel = `${LIVING}/${p}.mjs`;
+  for (const m of rewritesOf(rel, readFileSync(path.join(root, rel), 'utf8'))) if (!KINDS || KINDS.includes(m.kind)) jobs.push({ ...m, part: p });
+}
+const told = j => `${j.part}.mjs:${j.line}  ${j.kind.padEnd(9)}  ${j.was}  →  ${j.replacement.slice(0, 60) || '(left out)'}`;
+if (flags.includes('--list')) { for (const j of jobs) console.log(told(j)); console.log(`${jobs.length} rewrites`); process.exit(0); }
+
+// the files the tests read: the walk the key scan makes (relative specifiers, node_modules left out)
+const imports = src => [...src.matchAll(/(?:import|export)[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)|(?:^|[;\s])import\s*['"](\.[^'"]+)['"]/gm)].map(m => m[1] ?? m[2] ?? m[3]);
+function closure(file, seen) {
+  if (seen.has(file) || !existsSync(file)) return seen;
+  seen.add(file);
+  for (const spec of imports(readFileSync(file, 'utf8'))) { const t = path.resolve(path.dirname(file), spec); if (!t.split(path.sep).includes('node_modules')) closure(t, seen); }
+  return seen;
+}
+const all = new Set();
+for (const n of new Set(parts.flatMap(p => PARTS[p]))) closure(path.join(root, test(n)), all);
+for (const t of [...EXTRA, ...(flag('also')?.split(',') ?? []), GUARD]) closure(path.join(root, t), all);
+const testsOf = part => [...PARTS[part].map(test), ...EXTRA];
+
+const work = flag('work') ? path.resolve(flag('work')) : mkdtempSync(path.join(tmpdir(), 'living-part-mutants-'));
+const folders = Array.from({ length: POOL }, (_, i) => path.join(work, `w${i}`));
+const run = (cwd, file) => new Promise(resolve => {
+  const child = spawn(process.execPath, ['--import', `./${GUARD}`, file], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = '';
+  const hear = d => { if (said.length < 20000) said += d; };
+  child.stdout.on('data', hear); child.stderr.on('data', hear);
+  const timer = setTimeout(() => { child.kill('SIGKILL'); resolve({ code: null, timeout: true, said }); }, 25000);
+  child.on('exit', code => { clearTimeout(timer); resolve({ code, timeout: false, said }); });
+});
+let ended = 0;
+try {
+  for (const w of folders) { rmSync(w, { recursive: true, force: true }); for (const f of all) { const to = path.join(w, path.relative(root, f)); mkdirSync(path.dirname(to), { recursive: true }); copyFileSync(f, to); } }
+  // the tests as they stand must pass in a work folder
+  for (const t of new Set(parts.flatMap(testsOf))) { const r = await run(folders[0], t); if (r.code !== 0) { console.error(`part-mutants: the tests do not pass before any rewrite: ${t}\n${r.said.slice(-1500)}`); ended = 3; break; } }
+  if (!ended) {
+    const results = [];
+    let next = 0, done = 0;
+    const one = async w => {
+      for (let j = jobs[next++]; j; j = jobs[next++]) {
+        const at = path.join(w, j.file), text = readFileSync(path.join(root, j.file), 'utf8'), changed = text.slice(0, j.start) + j.replacement + text.slice(j.end);
+        let verdict = 'NOT HELD', by = null;
+        if (!parses(j.file, changed)) verdict = 'INVALID';
+        else {
+          writeFileSync(at, changed);
+          for (const t of testsOf(j.part)) {
+            const r = await run(w, t);
+            if (r.timeout) { verdict = 'TIMEOUT'; by = t; break; }
+            if (r.code !== 0) { verdict = /SyntaxError/.test(r.said) && !/AssertionError/.test(r.said) ? 'INVALID' : 'CAUGHT'; by = t; break; }
+          }
+          writeFileSync(at, text);
+        }
+        results.push({ part: j.part, line: j.line, kind: j.kind, was: j.was, to: j.replacement.slice(0, 80), verdict, by: by ? path.basename(by) : null, start: j.start });
+        if (++done % 200 === 0) console.error(`${done} / ${jobs.length}`);
+      }
+    };
+    await Promise.all(folders.map(one));
+    results.sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : a.start - b.start));
+    if (flag('json')) writeFileSync(path.resolve(flag('json')), JSON.stringify(results, null, 1));
+    const count = (list, v) => list.filter(r => r.verdict === v).length, cell = n => String(n).padStart(9);
+    console.log(`part       rewrites   caught  not held  timeout  invalid`);
+    for (const p of [...parts, null]) { const l = p ? results.filter(r => r.part === p) : results; console.log(`${(p ?? 'all').padEnd(9)}${cell(l.length)}${cell(count(l, 'CAUGHT'))}${cell(count(l, 'NOT HELD'))}${cell(count(l, 'TIMEOUT'))}${cell(count(l, 'INVALID'))}`); }
+    if (flags.includes('--not-held')) for (const r of results) if (r.verdict !== 'CAUGHT') console.log(`${r.verdict === 'NOT HELD' ? '' : `${r.verdict} `}${told({ ...r, replacement: r.to })}`);
+  }
+} finally { for (const w of folders) rmSync(w, { recursive: true, force: true }); if (!flag('work')) rmSync(work, { recursive: true, force: true }); }
+process.exit(ended);
