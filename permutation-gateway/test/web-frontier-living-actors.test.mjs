@@ -2,7 +2,10 @@
 // actor; nothing of another nation's march but where it left, how large it was and the turn it arrives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BUILD_STAGES, HOST_FIELDS, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, TILES, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { castOf, dueSeals, evidenceOf, newOpenings, newTrainings, buildStage, BORDER_FIELDS, BUILD_STAGES, HOST_FIELDS, LANDED_FIELDS, OPENING_FIELDS, SEAL_FIELDS, SEAL_GRACE, SIGHT, TILES, TRACE_FIELDS, UNRESOLVED } from '../../permutation-server/web/frontier/living/actors.mjs';
+import { PIPELINE } from '../../permutation-server/web/frontier/clock.mjs';
+import { PROVINCE_TILES } from '../../permutation-server/web/frontier/fgeo.mjs';
+import { L3 } from '../../permutation-server/web/frontier/map/survey.mjs';
 
 const NOW = 1_800_000_000, BELL = 42;
 const base = { now: NOW, bell: BELL, turnShare: 0.25 };
@@ -488,6 +491,220 @@ test('a training is news once: fresh and unseen, then never again', () => {
   assert.deepEqual(newTrainings(trains, { now: NOW, seen }).map(t => t.seq), ['10'], 'the fresh one only');
   assert.deepEqual(newTrainings(trains, { now: NOW + 5, seen }), [], 'not twice');
   assert.equal(seen.size, 2, 'the old one is seen too: it never plays later');
+});
+
+test('what the cast copies from the page is the page\'s: the tiles of a province, the survey\'s "in sight", the stages of a turn before its last', () => {
+  assert.equal(TILES, PROVINCE_TILES);
+  assert.equal(SIGHT, L3);
+  assert.deepEqual([...UNRESOLVED], PIPELINE.slice(0, -1));
+  assert.equal(UNRESOLVED.length, 5);
+});
+
+test('every actor of the viewer\'s own village, whole: a building, an item that waits, the reserve, the workshops, a host that forms — each field, and no other', () => {
+  const cast = castOf({ ...base,
+    builds: [
+      { own: true, ...village, slot: 1, item: 2, queued: false, share: 0.4, doneAt: NOW + 1500, doneBell: 44, order: 7, faction: 0 },
+      { own: true, ...village, slot: 0, item: 5, queued: true, share: 0.9, doneAt: NOW + 6000, doneBell: 52, order: 2, faction: 0 },
+    ],
+    reserve: { ...village, faction: 0, units: [{ unit: 0, n: 300 }, { unit: 6, n: 1 }, { unit: 2, n: 0 }] },
+    workshop: { ...village, faction: 0, copies: 1, bps: 0, state: 'cold', lacking: ['Ore', 'Wood'], perHour: 0, dormant: 1, dryBell: null, dryInput: null, t0: NOW - 500 },
+    hosts: [{ id: '11', p: 2, q: 0, tile: 1, unit: 4, troops: 300, faction: 0, forming: true, fromBell: BELL + 1 }] });
+  const place = { p: 2, q: 0, site: 3, tile: 7 };
+  assert.deepEqual(cast, [
+    { id: 'build:2,0,3:0', kind: 'build', own: true, faction: 0, place, slot: 0, item: 5, queued: true, share: 0, stage: 0, left: 6000, doneAt: NOW + 6000, doneBell: 52, order: 2, worker: false, evidence: { record: 'Holding.queue', slot: 0, doneAt: NOW + 6000 } },
+    { id: 'build:2,0,3:1', kind: 'build', own: true, faction: 0, place, slot: 1, item: 2, queued: false, share: 0.4, stage: 2, left: 1500, doneAt: NOW + 1500, doneBell: 44, order: 0, worker: true, evidence: { record: 'Holding.queue', slot: 1, doneAt: NOW + 1500 } },
+    { id: 'forming:11', kind: 'forming', own: true, faction: 0, place: { p: 2, q: 0, tile: 1 }, unit: 4, troops: 300, fromBell: BELL + 1, turnsLeft: 1, share: 0.25, evidence: { record: 'Province.entries', host: '11', state: 'forming', fromBell: BELL + 1 } },
+    { id: 'reserve:2,0,3', kind: 'reserve', own: true, faction: 0, place, units: [{ unit: 0, n: 300 }, { unit: 6, n: 1 }], total: 301, evidence: { record: 'Holding.reserve' } },
+    { id: 'workshop:2,0,3', kind: 'workshop', own: true, faction: 0, place, copies: 1, bps: 0, state: 'cold', lacking: ['Ore', 'Wood'], perHour: 0, dormant: true, dryBell: null, dryInput: null, evidence: { record: 'Holding.production+stores', settledAt: NOW - 500, arms: 0 } },
+  ]);
+  // a record that says less: what it does not say is not made up (no site: the tile names the place)
+  const bare = castOf({ now: NOW, bell: BELL,
+    builds: [{ own: true, p: 2, q: 0, tile: 7, doneAt: NOW + 1 }, { own: false, p: 1, q: 1, site: 4, doneAt: NOW + 900 }],
+    reserve: { p: 2, q: 0, site: 3, units: [{ unit: 0, n: 5 }] },
+    workshop: { p: 2, q: 0, site: 3, copies: 3, bps: 10000, state: 'full', perHour: 12000 },
+    hosts: [{ id: 12, p: 2, q: 0, tile: 9, forming: true, fromBell: BELL + 2 }, { id: 13, p: 2, q: 0, tile: 9, forming: true, fromBell: BELL - 3 }] });
+  assert.deepEqual(bare, [
+    { id: 'build:2,0,t7:0', kind: 'build', own: true, faction: null, place: { p: 2, q: 0, site: undefined, tile: 7 }, slot: 0, item: null, queued: false, share: 0, stage: 1, left: 1, doneAt: NOW + 1, doneBell: null, order: 0, worker: true, evidence: { record: 'Holding.queue', slot: 0, doneAt: NOW + 1 } },
+    { id: 'forming:12', kind: 'forming', own: true, faction: null, place: { p: 2, q: 0, tile: 9 }, unit: undefined, troops: undefined, fromBell: BELL + 2, turnsLeft: 2, share: 0, evidence: { record: 'Province.entries', host: '12', state: 'forming', fromBell: BELL + 2 } },
+    { id: 'forming:13', kind: 'forming', own: true, faction: null, place: { p: 2, q: 0, tile: 9 }, unit: undefined, troops: undefined, fromBell: BELL - 3, turnsLeft: 0, share: 0, evidence: { record: 'Province.entries', host: '13', state: 'forming', fromBell: BELL - 3 } },
+    { id: 'reserve:2,0,3', kind: 'reserve', own: true, faction: null, place: { p: 2, q: 0, site: 3, tile: null }, units: [{ unit: 0, n: 5 }], total: 5, evidence: { record: 'Holding.reserve' } },
+    { id: 'workshop:2,0,3', kind: 'workshop', own: true, faction: null, place: { p: 2, q: 0, site: 3, tile: null }, copies: 3, bps: 10000, state: 'full', lacking: [], perHour: 12000, dormant: false, dryBell: null, dryInput: null, evidence: { record: 'Holding.production+stores', settledAt: null, arms: 12000 } },
+    { id: 'build:1,1,4:0', kind: 'build', own: false, faction: null, place: { p: 1, q: 1, site: 4, tile: null }, slot: 0, item: null, queued: false, share: 0, stage: 1, left: 900, doneAt: NOW + 900, doneBell: null, order: 0, worker: true, evidence: { record: 'BUILD', bell: null, doneAt: NOW + 900 } },
+  ]);
+  // a building is done at its second — at that second it is the village's, and no actor
+  assert.deepEqual(castOf({ ...base, builds: [{ own: true, ...village, slot: 0, doneAt: NOW }] }), []);
+  // a host that forms in this very turn fills its ring with the turn; where the turn's share is not said, the ring is empty
+  assert.deepEqual([castOf({ ...base, hosts: [{ id: '14', p: 2, q: 0, tile: 9, forming: true, fromBell: BELL }] })[0].share, castOf({ now: NOW, bell: BELL, hosts: [{ id: '14', p: 2, q: 0, tile: 9, forming: true, fromBell: BELL + 1 }] })[0].share], [0.25, 0]);
+  // each of the three states the reading knows is shown
+  for (const state of ['full', 'short', 'cold']) assert.equal(castOf({ ...base, workshop: { ...village, copies: 1, state } })[0].state, state);
+  // a reserve of one soldier is a reserve; a host that forms the turn after next has an empty ring, however far this turn has run
+  assert.equal(castOf({ ...base, reserve: { ...village, units: [{ unit: 2, n: 1 }] } })[0].total, 1);
+  assert.equal(castOf({ ...base, turnShare: 0.9, hosts: [{ id: '15', p: 2, q: 0, tile: 9, forming: true, fromBell: BELL + 2 }] })[0].share, 0);
+  // where the facts say neither the moment nor the turn, they are the world's first: what is done later, or arrives later, is there
+  assert.deepEqual(castOf({ builds: [{ own: true, p: 2, q: 0, site: 3, doneAt: 1 }], departures: [{ host: '1', p: 1, q: 1, tile: 1, arriveBell: 1 }] }).map(a => a.id), ['build:2,0,3:0', 'seal:1']);
+});
+
+test('every actor of the viewer\'s own march, whole: on the road, arrived and sealed, opened and waiting — and a march that is on the road is nothing else', () => {
+  const hexes = [{ q: 0, r: 0, x: 9 }, { q: 1, r: 0 }], dest = { p: 2, q: 0, tile: 12, site: 5 };
+  const m = { host: 7n, unit: 0, troops: '300', lead: 1, hexes, departBell: BELL - 1, arriveBell: BELL + 1, share: 1.5, arrived: false, faction: 0, dest, open: false, stage: 'open' };
+  const road = [{ q: 0, r: 0 }, { q: 1, r: 0 }];
+  assert.deepEqual(castOf({ ...base, marches: [m] }), [
+    { id: 'march:7', kind: 'march', own: true, faction: 0, unit: 0, troops: 300, lead: true, hexes: road, share: 1, departBell: BELL - 1, arriveBell: BELL + 1, evidence: { record: 'marchbook+Holding.transit', host: '7', arriveBell: BELL + 1 } },
+  ], 'on the road: a march and nothing else, whatever the record says of its end; a road of two tiles is a road');
+  assert.deepEqual(castOf({ ...base, marches: [{ ...m, hexes: [{ q: 0, r: 0 }] }, { ...m, host: '8', hexes: undefined }] }), [], 'one tile, or none, is no road');
+  assert.deepEqual(castOf({ ...base, marches: [{ host: '7', hexes }] })[0], { id: 'march:7', kind: 'march', own: true, faction: null, unit: null, troops: null, lead: false, hexes: road, share: 0, departBell: undefined, arriveBell: undefined, evidence: { record: 'marchbook+Holding.transit', host: '7', arriveBell: undefined } });
+  assert.equal(castOf({ ...base, marches: [{ ...m, troops: 0 }] })[0].troops, null, 'no number is not "0 troops"');
+  assert.equal(castOf({ ...base, marches: [{ ...m, troops: 1 }] })[0].troops, 1);
+  // arrived, its seal shut
+  const there = { p: 2, q: 0, tile: 12 };
+  assert.deepEqual(castOf({ ...base, marches: [{ ...m, arrived: true, arriveBell: BELL }] }), [
+    { id: 'await:7', kind: 'await', own: true, faction: 0, unit: 0, troops: 300, lead: true, place: there, hexes: road, arriveBell: BELL, evidence: { record: 'marchbook', host: '7', arriveBell: BELL, open: false } },
+  ]);
+  assert.deepEqual(castOf({ ...base, marches: [{ ...m, arrived: true, arriveBell: BELL, hexes: undefined }] })[0].hexes, []);
+  // opened: it waits
+  assert.deepEqual(castOf({ ...base, marches: [{ ...m, arrived: true, arriveBell: BELL, open: true, stage: 'revealing', decideBell: BELL + 2, waitShare: 0.3 }] }), [
+    { id: 'pending:7', kind: 'pending', own: true, faction: 0, unit: 0, troops: 300, lead: true, place: there, arriveBell: BELL, stage: 'revealing', earliest: BELL + 2, share: 0.3, evidence: { record: 'ArrivalSlot+pipeline', host: '7', arriveBell: BELL, stage: 'revealing', earliest: BELL + 2 } },
+  ]);
+  // (where the facts say neither the wait nor how far the turn has run, the ring of the turn it arrived in is empty)
+  assert.equal(castOf({ now: NOW, bell: BELL, marches: [{ ...m, arrived: true, arriveBell: BELL, open: true, stage: 'open' }] })[0].share, 0);
+  // a destination that is no place — a province and a tile, whole numbers each — is no actor, sealed or open
+  for (const bad of [{ p: 2.5, q: 0, tile: 12 }, { p: 2, q: null, tile: 12 }, { p: 2, q: 0, tile: '12' }, { p: 2, q: 0 }, null]) {
+    assert.deepEqual(castOf({ ...base, marches: [{ ...m, arrived: true, dest: bad }, { ...m, host: '9', arrived: true, open: true, dest: bad }] }), [], JSON.stringify(bad));
+  }
+});
+
+test('another nation\'s seal and its opened host, whole — and what a record does not say is not made up', () => {
+  const d = { host: 900n, p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 };
+  assert.deepEqual(castOf({ ...base, departures: [d] }), [{ id: 'seal:900', kind: 'seal', own: false, faction: 2, place: { p: 1, q: 1, tile: 20 }, troops: 900, arriveBell: BELL + 2, due: false, evidence: { record: 'DEPART', host: '900', arriveBell: BELL + 2 } }]);
+  assert.deepEqual(castOf({ ...base, due: [{ ...d, arriveBell: BELL, opened: null }] }), [{ id: 'seal:900', kind: 'seal', own: false, faction: 2, place: { p: 1, q: 1, tile: 20 }, troops: 900, arriveBell: BELL, due: true, evidence: { record: 'DEPART', host: '900', arriveBell: BELL } }]);
+  assert.deepEqual(castOf({ ...base, departures: [{ host: '901', p: 1, q: 1, tile: 20, arriveBell: BELL + 1 }] })[0], { id: 'seal:901', kind: 'seal', own: false, faction: null, place: { p: 1, q: 1, tile: 20 }, troops: 0, arriveBell: BELL + 1, due: false, evidence: { record: 'DEPART', host: '901', arriveBell: BELL + 1 } });
+  // one seal a host: the same march listed twice among those whose turn has come is one seal
+  assert.deepEqual(castOf({ ...base, due: [{ ...d, arriveBell: BELL, opened: null }, { ...d, arriveBell: BELL, opened: null }] }).map(a => a.id), ['seal:900']);
+  // a seal of the turn before is kept through the first part of this one also where the facts do not say how far the turn has run
+  assert.equal(castOf({ now: NOW, bell: BELL, due: [{ ...d, arriveBell: BELL - 1, opened: null }] }).length, 1);
+  // opened: the host lies on the tile its record names
+  const opened = { p: 2, q: 0, tile: 12, bell: BELL - 1 };
+  assert.deepEqual(castOf({ ...base, due: [{ ...d, arriveBell: BELL - 1, opened, decideBell: BELL + 1, waitShare: 1.4 }] }), [{ id: 'landed:900', kind: 'landed', own: false, faction: 2, place: { p: 2, q: 0, tile: 12 }, troops: 900, arriveBell: BELL - 1, earliest: BELL + 1, share: 1, evidence: { record: 'REVEAL', host: '900', arriveBell: BELL - 1 } }]);
+  assert.deepEqual(castOf({ ...base, due: [{ host: '902', p: 1, q: 1, tile: 20, arriveBell: BELL - 1, opened }] })[0], { id: 'landed:902', kind: 'landed', own: false, faction: null, place: { p: 2, q: 0, tile: 12 }, troops: 0, arriveBell: BELL - 1, earliest: null, share: null, evidence: { record: 'REVEAL', host: '902', arriveBell: BELL - 1 } });
+  // a record that names no tile — a province and a tile, whole numbers each — puts no host anywhere, and its opening names no place
+  for (const bad of [{ p: 2.5, q: 0, tile: 12 }, { p: 2, q: 'x', tile: 12 }, { p: 2, q: 0, tile: null }, { p: 2, q: 0 }]) {
+    assert.deepEqual(castOf({ ...base, due: [{ ...d, arriveBell: BELL - 1, opened: bad }] }), [], JSON.stringify(bad));
+    assert.deepEqual(newOpenings({ ...base, due: [{ ...d, arriveBell: BELL, opened: bad }] }, { seen: new Set() }).map(o => o.to), [null], JSON.stringify(bad));
+  }
+  assert.equal(newOpenings({ ...base, due: [{ host: '903', p: 1, q: 1, tile: 20, arriveBell: BELL, opened }] }, { seen: new Set() })[0].troops, 0);
+});
+
+test('a nation\'s border and a battle\'s trace, whole: public records and the page\'s memory — no sight is asked, and neither carries more than it should', () => {
+  const b = { nation: 2, theirs: 0, ours: 1, land: ['1,1', 12], capital: '1,1', votes: [3, 1], strength: 9000 };
+  const [border] = castOf({ ...base, sight: () => 0, borders: [b] });
+  assert.deepEqual(border, { id: 'border:2', kind: 'border', own: false, faction: 2, theirs: 0, ours: 1, land: ['1,1', '12'], evidence: { record: 'control+nations.json', provinces: 2 } });
+  assert.deepEqual(Object.keys(border), [...BORDER_FIELDS], 'exactly the listed fields');
+  assert.notEqual(border.land, b.land, 'the actor keeps its own list');
+  // what makes no border: no nation, a stance that is none of the three, no land
+  for (const bad of [{ ...b, nation: null }, { ...b, nation: 2.5 }, { ...b, nation: '2' }, { ...b, theirs: 3 }, { ...b, theirs: -1 }, { ...b, theirs: '0' }, { ...b, theirs: undefined }, { ...b, ours: 3 }, { ...b, ours: null }, { ...b, land: [] }, { ...b, land: undefined }, null]) {
+    assert.deepEqual(castOf({ ...base, borders: [bad] }), [], JSON.stringify(bad));
+  }
+  for (const [theirs, ours] of [[0, 0], [1, 2], [2, 1], [2, 2]]) assert.deepEqual([castOf({ ...base, borders: [{ ...b, theirs, ours }] })[0].theirs, castOf({ ...base, borders: [{ ...b, theirs, ours }] })[0].ours], [theirs, ours]);
+  assert.deepEqual(castOf({ ...base, borders: [{ ...b, nation: 0, land: ['0,0'] }] }).map(a => [a.id, a.evidence.provinces]), [['border:0', 1]]);
+
+  const t = { p: 2, q: 0, tile: 12, bell: 40, age: 1, own: 1, faction: 3, host: '9', winner: 2 };
+  const [trace] = castOf({ ...base, sight: () => 0, traces: [t] });
+  assert.deepEqual(trace, { id: 'trace:2,0,12', kind: 'trace', own: true, faction: null, place: { p: 2, q: 0, tile: 12 }, bell: 40, age: 1, evidence: { record: 'ClashInputs', p: 2, q: 0, bell: 40 } });
+  assert.deepEqual(Object.keys(trace), [...TRACE_FIELDS], 'exactly the listed fields: no nation, no host');
+  assert.equal(castOf({ ...base, traces: [{ ...t, own: undefined }] })[0].own, false);
+  // what makes no trace: a place, a turn or an age that is no whole number, a tile that is none of the province's, an age before the fight
+  for (const bad of [{ ...t, p: 2.5 }, { ...t, q: null }, { ...t, tile: '12' }, { ...t, bell: undefined }, { ...t, age: 0.5 }, { ...t, tile: -1 }, { ...t, tile: 61 }, { ...t, age: -1 }, null]) {
+    assert.deepEqual(castOf({ ...base, traces: [bad] }), [], JSON.stringify(bad));
+  }
+  assert.deepEqual(castOf({ ...base, traces: [{ ...t, tile: 0, age: 0 }, { ...t, tile: 60 }] }).map(a => [a.id, a.age]), [['trace:2,0,0', 0], ['trace:2,0,60', 1]]);
+});
+
+test('a caravan and a threat at the gates, whole', () => {
+  const hexes = [{ q: 0, r: 0, x: 1 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }], cargo = [0, 0, 0, 200, 0, 0, 0, 0];
+  const c = { key: '77:3', ownerTag: 77n, seq: 3, own: 1, faction: 0, cargo, hexes, secs: [180, 360, 540, 720], depart: 1000, arriveTs: 1720, arriveBell: 3, to: { p: 2, q: 0, tile: 7, kind: 'village', site: 3, name: 'x' } };
+  const [cart] = castOf({ now: 1270, bell: 1, genesisTs: 400, carts: [c] });
+  assert.deepEqual(cart, { id: 'cart:77:3', kind: 'cart', own: true, faction: 0, cargo: [0, 0, 0, 200, 0, 0, 0, 0], hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }], k: 1, f: 0.5,
+    marks: [{ bell: 2, k: 3, f: 1 / 3 }], arriveBell: 3, to: { p: 2, q: 0, tile: 7, kind: 'village', site: 3 }, evidence: { record: 'caravans.json', ownerTag: '77', seq: 3, arriveTs: 1720 } });
+  assert.notEqual(cart.cargo, cargo, 'the actor keeps its own list');
+  // a record that says less; and the turns along the road are counted from the world's first second (0 where it is not said)
+  const [bare] = castOf({ now: 1270, bell: 1, carts: [{ key: '78:1', ownerTag: '78', seq: 1, hexes, secs: [180, 360, 540, 720], depart: 1000, arriveTs: 1720, to: { p: 2, q: 0, tile: 44 } }] });
+  assert.deepEqual(bare, { id: 'cart:78:1', kind: 'cart', own: false, faction: null, cargo: [], hexes: cart.hexes, k: 1, f: 0.5,
+    marks: [{ bell: 2, k: 1, f: 20 / 180 }], arriveBell: null, to: { p: 2, q: 0, tile: 44, kind: null, site: null }, evidence: { record: 'caravans.json', ownerTag: '78', seq: 1, arriveTs: 1720 } });
+  // a site that is no whole number is no site
+  assert.equal(castOf({ now: 1270, bell: 1, carts: [{ ...c, to: { ...c.to, site: '3' } }] })[0].to.site, null);
+
+  const threat = { ...village, stances: true, by: [{ faction: 5, troops: 400, x: 930, y: -360, host: '9', dest: 1 }, { faction: 2, x: 850, y: -300 }] };
+  assert.deepEqual(castOf({ ...base, viewerFaction: 0, threats: [threat] }), [
+    { id: 'threat:2,0,3', kind: 'threat', own: true, faction: 0, place: { p: 2, q: 0, site: 3, tile: 7 }, factions: [2, 5], troops: 400, at: [{ x: 930, y: -360, faction: 5, troops: 400 }, { x: 850, y: -300, faction: 2, troops: undefined }], evidence: { record: 'Province.entries+nations.json', hosts: 2 } },
+  ]);
+  // one host at the gates is a threat; the viewer's nation and the village's tile are said only where the facts say them
+  assert.deepEqual(castOf({ ...base, threats: [{ p: 2, q: 0, site: 3, by: [{ faction: 4, troops: 100, x: 1, y: 2 }] }] }), [
+    { id: 'threat:2,0,3', kind: 'threat', own: true, faction: null, place: { p: 2, q: 0, site: 3, tile: null }, factions: [4], troops: 100, at: [{ x: 1, y: 2, faction: 4, troops: 100 }], evidence: { record: 'Province.entries', hosts: 1 } },
+  ]);
+  assert.deepEqual(castOf({ ...base, threats: [{ ...village, by: [{ faction: 11, troops: 1 }, { faction: 3, troops: 1 }, { faction: 11, troops: 1 }] }] })[0].factions, [3, 11], 'by number, each once');
+});
+
+test('the order of a cast: the viewer\'s own first, then by name — whatever order the facts come in; and the evidence of a cast, whole', () => {
+  const hexes = [{ q: 0, r: 0 }, { q: 1, r: 0 }];
+  const facts = { ...base,
+    departures: [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }, { host: '100', p: 1, q: 1, tile: 21, faction: 3, troops: 100, arriveBell: BELL + 1 }],
+    standing: [stands('33', 22, { order: 1 }), stands('31', 20, { order: 1 }), stands('32', 21, { order: 1 })],
+    marches: [{ host: '7', hexes, arriveBell: BELL + 1 }],
+    reserve: { ...village, units: [{ unit: 0, n: 300 }] },
+    builds: [{ own: true, ...village, slot: 0, doneAt: NOW + 10 }] };
+  const cast = castOf(facts);
+  assert.deepEqual(cast.map(a => a.id), ['build:2,0,3:0', 'march:7', 'reserve:2,0,3', 'host:31', 'host:32', 'host:33', 'seal:100', 'seal:900']);
+  // (hosts that the facts place alike take their places by their names)
+  assert.deepEqual(cast.filter(a => a.kind === 'host').map(a => a.order), [0, 1, 2]);
+  assert.deepEqual(evidenceOf(cast.slice(0, 3)), [
+    { id: 'build:2,0,3:0', kind: 'build', own: true, place: { p: 2, q: 0, site: 3, tile: 7 }, evidence: { record: 'Holding.queue', slot: 0, doneAt: NOW + 10 } },
+    { id: 'march:7', kind: 'march', own: true, place: null, evidence: { record: 'marchbook+Holding.transit', host: '7', arriveBell: BELL + 1 } },
+    { id: 'reserve:2,0,3', kind: 'reserve', own: true, place: { p: 2, q: 0, site: 3, tile: 7 }, evidence: { record: 'Holding.reserve' } },
+  ]);
+});
+
+test('a host that stands, the rest: a place is a province and a tile, whole numbers each; no troops are no troops, and a stamina that is no number is not said', () => {
+  for (const bad of [{ q: 0.5 }, { q: undefined }, { p: '2' }, { tile: 20.5 }]) assert.deepEqual(castOf({ ...base, standing: [{ ...stands('38', 20), ...bad }] }), [], JSON.stringify(bad));
+  const [a] = castOf({ ...base, standing: [stands('39', 20, { troops: 0, stamina: NaN, unit: 2.5, order: -4 })] });
+  assert.deepEqual([a.troops, a.stamina, a.unit, a.order], [0, null, null, 0]);
+  assert.equal(castOf({ ...base, standing: [stands('39', 20, { troops: -5 })] })[0].troops, 0);
+  assert.equal(castOf({ ...base, standing: [stands('39', 20, { troops: '250' })] })[0].troops, 250);
+  assert.equal(castOf({ ...base, standing: [stands('39', 20, { troops: 1 })] })[0].troops, 1);
+  // a host whose place in the roster is not said stands first: before one that is said to be second, whatever their names
+  assert.deepEqual(castOf({ ...base, standing: [stands('31', 20, { order: 1 }), stands('32', 21, { order: undefined })] }).map(a => [a.id, a.order]), [['host:31', 1], ['host:32', 0]]);
+});
+
+test('the public log, the rest: only its own kinds of record are read, a reveal names a whole place, a nation is one of the six, one march a host', () => {
+  const depart = (host, arrive, o = {}) => ({ name: 'DEPART', host_id: host, origin_p: 1, origin_q: 1, origin_tile: 20, depart_bell: arrive - 2, arrive_bell: arrive, dep_mass: 900, ...o });
+  const reveal = (host, arrive, o = {}) => ({ name: 'REVEAL', p: 2, q: 0, arrive, host_id: host, tile: 12, ...o });
+  // records of other kinds that carry the same fields open nothing and tell of nothing
+  const others = [{ name: 'CLASH', p: 2, q: 0, arrive: BELL, host_id: 900n, tile: 12 }, { name: 'TRAIN', host_id: 950n, origin_p: 1, origin_q: 1, origin_tile: 20, arrive_bell: BELL, dep_mass: 5 }];
+  assert.deepEqual(dueSeals([depart(900n, BELL), ...others], BELL, { factionOf: () => 2 }), [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: null }]);
+  // a reveal that names no whole place opens nothing
+  // (what is not there is not 0: a place that is not said is not Province 0, nor tile 0)
+  for (const bad of [{ p: 2.5 }, { q: null }, { tile: undefined }, { tile: 'x' }, { p: '' }, { q: false }, { tile: true }]) assert.equal(dueSeals([depart(900n, BELL), reveal(900n, BELL, bad)], BELL, { factionOf: () => 2 })[0].opened, null, JSON.stringify(bad));
+  assert.deepEqual(dueSeals([depart(900n, BELL), reveal(900n, BELL, { p: 0, q: 0, tile: 0 })], BELL, { factionOf: () => 2 })[0].opened, { p: 0, q: 0, tile: 0, bell: BELL }, 'Province 0 and tile 0 are places, where they are said');
+  assert.deepEqual(dueSeals([depart(900n, BELL), reveal(900n, BELL)], BELL, { factionOf: () => 2 })[0].opened, { p: 2, q: 0, tile: 12, bell: BELL });
+  // a nation is one of the six
+  for (const f of [0, 5]) assert.equal(dueSeals([depart(900n, BELL)], BELL, { factionOf: () => f }).length, 1, `nation ${f}`);
+  for (const f of [-1, 6, 2.5, '2', null, undefined]) assert.deepEqual(dueSeals([depart(900n, BELL)], BELL, { factionOf: () => f }), [], `nation ${f}`);
+  assert.deepEqual(dueSeals([depart(900n, BELL)], BELL), [], 'with nobody to say whose a host is, none is told');
+  // one march a host: the first the log holds among those of these turns
+  assert.deepEqual(dueSeals([depart(905n, BELL - 1), depart(905n, BELL)], BELL, { factionOf: () => 2 }).map(d => [d.host, d.arriveBell]), [['905', BELL - 1]]);
+  // a record without its size is a march of no known size; two turns back are kept where it is not said how many
+  assert.equal(dueSeals([depart(906n, BELL, { dep_mass: undefined })], BELL, { factionOf: () => 2 })[0].troops, 0);
+  assert.deepEqual(dueSeals([depart(907n, BELL - 2), depart(908n, BELL - 3)], BELL, { factionOf: () => 2 }).map(d => d.host), ['907']);
+  assert.deepEqual(dueSeals([depart(907n, BELL - 2)], BELL, { factionOf: () => 2, back: 0 }), []);
+});
+
+test('a training, the rest: news for a quarter of an hour, whole — and a record a few seconds ahead of the page\'s clock is news too', () => {
+  const t = (seq, at) => ({ seq, p: 2, q: 0, site: 3, unit: 1, n: 300, at, more: 'x' });
+  assert.deepEqual(newTrainings([t(10, NOW - 30)], { now: NOW }), [{ seq: '10', p: 2, q: 0, site: 3, unit: 1, n: 300 }]);
+  const told = at => newTrainings([t(1, at)], { now: NOW }).length;
+  assert.deepEqual([NOW - 900, NOW - 901, NOW, NOW + 5, NOW + 6].map(told), [1, 0, 1, 1, 0]);
+  assert.equal(newTrainings([t(1, NOW - 100)], { now: NOW, fresh: 60 }).length, 0);
+  assert.deepEqual([newTrainings([t(1, 5)]).length, newTrainings([t(1, 6)]).length], [1, 0], 'where the moment is not said it is the world\'s first second');
+  assert.deepEqual(newTrainings(), []);
 });
 
 test('the same facts give the same cast, own first, and every actor names its record', () => {

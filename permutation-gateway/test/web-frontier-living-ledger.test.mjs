@@ -100,6 +100,52 @@ test('what is told: at least a tenth of a unit, the largest first, a few at most
   assert.deepEqual(ledgerLines([5_000], []), [], 'a store without a name is not told');
 });
 
+test('the bounds, by their numbers: a turn is watched from its start within its first 12 seconds; two looks are compared up to 90 seconds apart, across a turn\'s change too; four turns back are kept', () => {
+  assert.deepEqual([WATCHED_FROM, MAX_GAP], [12, 90]);
+  const firstSeen = into => { const L = createLedger(); L.sample(41, into, 'h', stores(0, 0, 0, 0)); return L.turn(41).whole; };
+  assert.deepEqual([0, 12, 13, undefined].map(firstSeen), [true, true, false, false]);
+  // 90 s apart: compared; 91: not (the first look is at the turn's very first second)
+  const grown = (gap, by = 500) => { const L = createLedger(); L.sample(41, 0, 'h', stores(1_000, 0, 0, 0)); L.sample(41, gap, 'h', stores(1_000 + by, 0, 0, 0)); return L.turn(41).gains[0]; };
+  assert.deepEqual([1, 90, 91].map(gap => grown(gap)), [500, 500, 0]);
+  // two looks in one second are compared; a look from before the last one is not (the clock stepped back)
+  assert.equal(grown(0), 500);
+  const back = createLedger();
+  back.sample(41, 100, 'h', stores(1_000, 0, 0, 0)); back.sample(41, 99, 'h', stores(1_500, 0, 0, 0));
+  assert.equal(back.turn(41).gains[0], 0);
+  // the least a store can grow by is counted
+  assert.equal(grown(60, 1), 1);
+  // across a turn's change, a turn being 600 s: from 550 s into one to 40 s into the next is 90 s — compared, and the
+  // new turn was watched from its start; a second more is neither
+  const across = into => { const L = createLedger(); L.sample(41, 550, 'h', stores(1_000, 0, 0, 0)); L.sample(42, into, 'h', stores(1_500, 0, 0, 0)); return [L.turn(42).gains[0], L.turn(42).whole]; };
+  assert.deepEqual([across(40), across(41)], [[500, true], [0, false]]);
+  // a world whose turns are 30 s says so: from 20 s into one to 5 s into the next is 15 s
+  const short = createLedger({ bellSecs: 30 });
+  short.sample(7, 20, 'h', stores(1_000, 0, 0, 0)); short.sample(8, 5, 'h', stores(1_500, 0, 0, 0));
+  assert.deepEqual([short.turn(8).gains[0], short.turn(8).whole], [500, true]);
+  // the turn before the last look's turn is "the turn before" only when it is the one before
+  const skipped = createLedger({ bellSecs: 30 });
+  skipped.sample(7, 20, 'h', stores(1_000, 0, 0, 0)); skipped.sample(9, 20, 'h', stores(1_500, 0, 0, 0));
+  assert.deepEqual([skipped.turn(9).gains[0], skipped.turn(9).whole], [500, false], '60 s apart: compared, but a turn lies between');
+  // four turns back are kept, the fifth is gone
+  const L = createLedger();
+  for (let b = 10; b <= 20; b++) L.sample(b, 0, 'h', stores(b * 1000, 0, 0, 0));
+  assert.deepEqual([15, 16, 20].map(b => L.turn(b) !== null), [false, true, true]);
+  // what a turn is told as is the reader's own: writing on it changes nothing kept
+  const kept = createLedger();
+  kept.sample(41, 0, 'h', stores(1_000, 0, 0, 0)); kept.sample(41, 60, 'h', stores(1_500, 0, 0, 0));
+  kept.turn(41).gains[0] = 9;
+  assert.equal(kept.turn(41).gains[0], 500);
+});
+
+test('what is told, at its bounds: a tenth of a unit is told and less is not; whole units from one unit on; equal makings in the stores\' own order; four at most where it is not said', () => {
+  assert.deepEqual(ledgerLines([100, 99], ORDER), [{ store: 0, resource: 'Food', n: 0.1 }]);
+  assert.deepEqual(ledgerLines([999, 1_000, 1_900, 2_000], ORDER).map(l => [l.store, l.n]), [[3, 2], [1, 1], [2, 1], [0, 0.9]]);
+  assert.deepEqual(ledgerLines([5_000, 4_000, 3_000, 2_000, 1_000], ORDER).map(l => l.store), [0, 1, 2, 3]);
+  assert.deepEqual(ledgerLines([5_000, 4_000, 3_000, 2_000, 1_000], ORDER, { most: 5 }).map(l => l.store), [0, 1, 2, 3, 4]);
+  assert.deepEqual(ledgerLines([5_000, 'x', NaN, -3_000], ORDER), [{ store: 0, resource: 'Food', n: 5 }], 'what is no making is not told');
+  assert.deepEqual(ledgerLines([5_000], null), []);
+});
+
 test('bad samples are ignored', () => {
   const L = createLedger();
   L.sample(null, 0, 'h', [1]);

@@ -132,3 +132,42 @@ test('a chip is as wide as its words ask before it is laid out', () => {
   assert.ok(chipWidth('+1,234') - chipWidth('+12') > 20);
   assert.ok(chipWidth('') > 40, 'its picture and its edges alone');
 });
+
+test('the numbers of making room, each: how far a moment hushes, how wide a chip is, what is taken where nothing is said', () => {
+  assert.equal(HUSH_REACH, 2.5);
+  // a tag exactly at the reach stands; a hair nearer it makes way; no reach — none, less than none, no number — and nothing makes way
+  const at = x => [{ id: 't', x, y: 0 }], here = [{ x: 0, y: 0 }];
+  assert.equal(tagsClearOf(at(110), here, 110).length, 1);
+  assert.equal(tagsClearOf(at(109.9), here, 110).length, 0);
+  for (const reach of [0, -5, NaN, undefined, null]) assert.equal(tagsClearOf(at(0), here, reach).length, 1, `reach ${reach}`);
+  assert.equal(tagsClearOf(at(0), here, 0.5).length, 0, 'a reach of less than a pixel is a reach');
+  // a chip: 46 px of picture and edges, 8.6 px a character — a character, whatever it takes to write it
+  assert.deepEqual([chipWidth('+12'), chipWidth(''), chipWidth(null), chipWidth(undefined), chipWidth(12), chipWidth('＋１２'), chipWidth('🂡')], [46 + 8.6 * 3, 46, 46, 46, 46 + 8.6 * 2, 46 + 8.6 * 3, 46 + 8.6]);
+  // a reserve: three kinds stand as figures where it is not said how many; one figure names one kind, and never none; a kind of one is a kind
+  const four = [{ unit: 0, n: 400 }, { unit: 1, n: 300 }, { unit: 2, n: 200 }, { unit: 6, n: 100 }];
+  assert.deepEqual(reserveSaid(four, { close: true }), { kinds: [{ unit: 0, n: 400 }, { unit: 1, n: 300 }, { unit: 2, n: 200 }], rest: 100, total: 1000 });
+  assert.deepEqual(reserveSaid(four, { close: true, figures: 1 }), { kinds: [{ unit: 0, n: 400 }], rest: 600, total: 1000 });
+  assert.deepEqual(reserveSaid(four, { close: true, figures: 0 }).kinds, [{ unit: 0, n: 400 }]);
+  assert.deepEqual(reserveSaid(four), { kinds: [], rest: 0, total: 1000 });
+  assert.deepEqual(reserveSaid([{ unit: 2, n: 1 }, null, { unit: 3, n: -4 }]), { kinds: [{ unit: 2, n: 1 }], rest: 0, total: 1 });
+  // a tag's seat where nothing is said: above, 8 screen px over its point, a world px a screen px
+  const plate = { tw: 100, th: 20 };
+  assert.deepEqual(seatOf({ x: 500, y: 300 }, plate), { x: 500, y: 300, place: 'above', gap: 8, from: { x: 500, y: 300 }, box: { x: 450, y: 272, w: 100, h: 20 } });
+  // (the gap is screen px: at half a screen px to the world px, 6 of them are 3 world px — below as above)
+  assert.deepEqual(seatOf({ x: 500, y: 300 }, plate, { place: 'below', gap: 6, k: 0.5 }).box, { x: 450, y: 303, w: 100, h: 20 });
+  assert.deepEqual(seatOf({ x: 500, y: 300 }, plate, { gap: 6, k: 0.5 }).box, { x: 450, y: 277, w: 100, h: 20 });
+  // beside: all that the tag painter is asked — a plate hung "above" with no gap, whose rectangle is beside the point
+  assert.deepEqual(seatOf({ x: 500, y: 300, side: 1, place: 'below', gap: 30 }, plate, { place: 'below', gap: 9, k: 3 }), { x: 550, y: 310, place: 'above', gap: 0, from: { x: 500, y: 300 }, box: { x: 500, y: 290, w: 100, h: 20 } });
+  assert.deepEqual(seatOf({ x: 500, y: 300, side: -2 }, plate), { x: 450, y: 310, place: 'above', gap: 0, from: { x: 500, y: 300 }, box: { x: 400, y: 290, w: 100, h: 20 } });
+  // the block: a count that is no whole number is the whole numbers in it; no count, no places
+  assert.deepEqual([blockSlots(2.9).length, blockSlots(-1), blockSlots(NaN), blockSlots('3').length], [2, [], [], 3]);
+  assert.equal(BLOCK_ROW, 3);
+  assert.deepEqual(blockSlots(7).map(s => [s.col, s.row, s.rows]), [[-1, 0, 3], [0, 0, 3], [1, 0, 3], [-1, 1, 3], [0, 1, 3], [1, 1, 3], [0, 2, 3]]);
+  // the block's room where nothing is said of its measures: plates 27 px high, standing on the village's point, no climb, no heading
+  assert.equal(blockRoom(3), null, 'no pitch said: no room');
+  assert.deepEqual(blockRoom(1, { pitch: 80 }), { x: -40, y: -13.5, w: 80, h: 27 });
+  assert.deepEqual(blockRoom(4, { pitch: 80, base: 60 }), { x: -80, y: -73.5, w: 160, h: 27 });
+  assert.deepEqual(blockRoom(1, { pitch: 0.5 }), { x: -0.25, y: -13.5, w: 0.5, h: 27 });
+  assert.deepEqual(blockRoom(1, { pitch: 80, chip: 40 }), { x: -40, y: -20, w: 80, h: 40 });
+  assert.deepEqual(blockRoom(1, { pitch: 80, head: -9 }), blockRoom(1, { pitch: 80 }), 'a heading takes room or none: never less than none');
+});

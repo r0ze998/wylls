@@ -4,8 +4,8 @@
 // layers, the dressing, the apron of a travelling picture), so that a frame in which only a figure moves, or the
 // camera travels, copies them instead of painting the land again. Each is kept only up to a fixed number of pixels
 // (11 and 12 million): enough for a window of 1440 × 900 at two device pixels a pixel, not for a larger one. Past the
-// cap nothing is kept and every frame paints the whole land: measured on 2026-11-18 (workstreams/07-player-experience/
-// living-map/AUDIT.ja.md) a drag over a crowded province at 2056 × 1200 took 33 ms a frame where the same drag at
+// cap nothing is kept and every frame paints the whole land: measured on 2026-11-18 (the living map's audit of that
+// day, workstream 07) a drag over a crowded province at 2056 × 1200 took 33 ms a frame where the same drag at
 // 1440 × 900 took 9.
 //
 // The caps are there for machines with little memory. This says what a machine with more may keep.

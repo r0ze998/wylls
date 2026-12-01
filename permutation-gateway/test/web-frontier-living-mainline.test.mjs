@@ -11,6 +11,12 @@
 //      gave it (the Holding's own record where the map has no reading): nothing of the living map reads another.
 //   7  the middle tile of a first-ring Province takes the land's detail where the season says its rings 0–1 are
 //      ordinary land (map/sprites.mjs centreLand), and not where a Seat's camp stands there.
+// And one that was found later (2026-12-02, when living/workshop.mjs was read against the rules line by line):
+//   8  research (the main line's world goal ②): the techs in effect for the viewer's own village are the main
+//      line's own reading of the mask its record carries (flocalplay-research.mjs holdingTechs), and with them the
+//      workshops of a village that knows agriculture are read. Until then the living map read every village
+//      without them: one with agriculture carries a food rate the reading did not know, and nothing was said of
+//      its workshops.
 // Not held by a test, and said in the record instead: 3 (the map moves a second column of the viewer's aside; the
 // living map's line stays where the road has it — some 40 screen px beside its column), 4 (only the map's own
 // 「留守」 line reads the turn the chain was last SEEN in; the living map takes "arrived" from the board), 5 (the
@@ -33,7 +39,8 @@ import { setCentreLand } from '../../permutation-server/web/frontier/map/sprites
 import { castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { routeHexes, turnsOnRoad } from '../../permutation-server/web/frontier/living/carts.mjs';
 import { setCentreFree, takesScatter } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
-import { readFacts, tierBaseOf } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { readFacts, techsOf, tierBaseOf } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { holdingTechs, villageMaskOf } from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 
 /** The chain second the season's turn 0 began (not the chain's zero: a turn counted from the wrong second shows), the turn now, and the chain second now. */
@@ -139,6 +146,35 @@ test('6 — the ore of a village\'s terrain: the living map reads it through the
     const bare = { ...holding, terrainOre: undefined };
     assert.equal(typeof tierBaseOf(bare)(1)[3], 'bigint');
   } finally { setOreExtraProvider(null); setS1(null); }
+});
+
+test('8 — research: the techs in effect for the viewer\'s own village are the main line\'s reading of the mask its record carries, and with them the workshops of a village that knows agriculture are read', () => {
+  // (research.rs: with agriculture the program writes a food rate a tenth above the production's. The mask is two
+  // reserved bytes of the record — the techs in bits 0–11, the nation it was written for, plus one, in bits 12–14 —,
+  // which the herald's decoding keeps beside the decoded record: herald.mjs, flocalplay-research.mjs villageMaskOf)
+  const bytes = word => { const b = new Uint8Array(1260); b[1258] = word & 0xff; b[1259] = word >> 8; return b; };
+  const t0 = BigInt(NOW - 100), store = (value, rate) => ({ value: BigInt(value), rate: BigInt(rate), cap: 2_000_000n, t0, frac: 0n });
+  // a hamlet with one workshop and plenty of ore and wood, as the program left it a hundred seconds ago: 40 food an
+  // hour are 44 with agriculture, less an upkeep of 3; 20 ore less the 8 a workshop uses, 10 wood less its 4, 4 arms
+  const record = { p: 1, q: 0, site: 2, tile: 30, tier: 0, lastOwnerAction: NOW - 100, lentWorkshops: 0, reserve: [],
+    stores: [store(0, 41_000), store(100_000, 6_000), store(0, 0), store(100_000, 12_000), store(0, 4_000), store(0, 0), store(0, 0), store(0, 0)],
+    production: [40_000n, 10_000n, 0n, 20_000n, 4_000n, 0n, 0n, 0n], upkeep: [3_000n, 0n, 0n, 0n, 0n, 0n, 0n, 0n], queue: [null, null, null, null] };
+  const withMask = (word, more = {}) => Object.defineProperty({ ...record, ...more }, 'researchMask', { value: villageMaskOf(bytes(word)), enumerable: false });
+  const AGRICULTURE = 1, mine = withMask((1 << 12) | AGRICULTURE), taken = withMask((3 << 12) | AGRICULTURE);
+  assert.deepEqual([techsOf(mine, 0), techsOf(mine, 2), techsOf(taken, 0), techsOf(record, 0)], [1, 0, 0, 0], 'the techs count for the nation the mask was written for; a record without a mask has none');
+  assert.equal(techsOf(mine, 0), holdingTechs(mine, 0));
+  /** The workshop the facts tell of the viewer's village (the viewer's nation is 0: `page`). */
+  const workshopOf = holding => { const x = page(); x.fs.holdings = [holding]; return x.facts().workshop; };
+  const w = workshopOf(mine);
+  assert.deepEqual([w.state, w.bps, w.copies, w.perHour, w.dormant, w.p, w.q, w.site, w.tile, w.t0], ['full', 10000, 1, 4000, false, 1, 0, 2, 30, NOW - 100]);
+  assert.equal(castOf(page().facts()).length, 0);
+  // the same record of a village another nation took, or read without its mask: 41 food an hour is not what its
+  // production gives without the tenth — nothing is said of its workshops (none is shown burning, none cold)
+  assert.equal(workshopOf(taken), null);
+  assert.equal(workshopOf(record), null);
+  // a village that knows no agriculture is read as it always was: 40 food an hour less 3
+  const plain = withMask(1 << 12, { stores: record.stores.map((s, i) => (i === 0 ? store(0, 37_000) : s)) });
+  assert.deepEqual([techsOf(plain, 0), workshopOf(plain).state], [0, 'full']);
 });
 
 test('7 — the middle tile of a first-ring Province takes the land\'s detail where the season says it is ordinary land, and not where a Seat\'s camp stands', () => {

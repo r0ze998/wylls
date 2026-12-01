@@ -13,8 +13,10 @@
 // second the rules slow the workshops, not when the next instruction happens to land.
 //
 // Pure, and it imports nothing: a function of the Holding it is given and a chain second. Nothing here reads the page
-// or draws. (What a promotion adds to a village's base production is the season's own table: the caller hands it in,
-// `tierBase`; living/facts.mjs gives the page's.)
+// or draws. Two things the record's decoded fields do not carry are handed in by the caller (living/facts.mjs gives
+// the page's): what a promotion adds to a village's base production — the season's own table, `tierBase` — and the
+// techs in effect for the village, `techs` (research.rs: with agriculture a village's food production is a tenth
+// more; the page reads the mask from the record's reserved bytes, flocalplay-research.mjs holdingTechs).
 
 const big = x => { try { return BigInt(x ?? 0); } catch { return 0n; } };
 /** holding.rs DORMANT_AFTER (fland.mjs ECONOMIC_DORMANT_SECS): a village whose owner gave no order for this long is dormant, seconds. */
@@ -23,6 +25,11 @@ const clamp = (n, lo, hi) => (n < lo ? lo : n > hi ? hi : n);
 const HOUR = 3600n, BPS = 10000n;
 /** holding.rs MAX_PRODUCTION_PER_HOUR, MAX_UPKEEP_PER_HOUR (thousandths an hour), DORMANT_PRODUCTION_BPS. */
 const MAX_PRODUCTION = 1_000_000n, MAX_UPKEEP = 100_000_000_000n, DORMANT_BPS = 5000n;
+/**
+ * Research (research.rs): the store food is kept in, the bit of agriculture in a village's techs in effect
+ * (tech::AGRICULTURE is 0), and what it adds to the gross food production (RESEARCH_V1.agriculture_food_bps).
+ */
+const FOOD = 0, AGRICULTURE = 1, AGRICULTURE_FOOD_BPS = 1000n;
 /** The store arms are kept in (arms.rs ARMS: the Horses slot). */
 export const ARMS = 4;
 /** What an arm is made of: `[store index, units an arm]` (holding.rs CONVERSION_INPUTS: ore, then wood). */
@@ -39,8 +46,11 @@ const STEPS = 64;
 /** Thrown inside a reading that meets a promotion without the season's table of base productions: nothing is said then. */
 const NO_TABLE = Symbol('no tierBase');
 
-/** The Holding as plain BigInt state, or null for a record without stores or production. `tierBase(tier)`: the base production of a tier, thousandths by store. */
-function stateOf(holding, tierBase = null) {
+/**
+ * The Holding as plain BigInt state, or null for a record without stores or production. `tierBase(tier)`: the base
+ * production of a tier, thousandths by store; `techs`: the techs in effect for the village, a bit a tech.
+ */
+function stateOf(holding, tierBase = null, techs = 0) {
   if (!holding?.stores?.length || !holding.production) return null;
   const n = holding.stores.length;
   return {
@@ -52,10 +62,18 @@ function stateOf(holding, tierBase = null) {
     lent: big(holding.lentWorkshops),
     dormantAt: holding.lastOwnerAction === undefined || holding.lastOwnerAction === null ? null : big(holding.lastOwnerAction) + BigInt(DORMANT_AFTER),
     tierBase: typeof tierBase === 'function' ? tierBase : null,
+    agriculture: (Number(techs) & AGRICULTURE) !== 0,
   };
 }
 const isDormant = (h, t) => h.dormantAt !== null && t >= h.dormantAt;
-const netRate = (h, r, dormant) => { const p = clamp(h.production[r], 0n, MAX_PRODUCTION); return (dormant ? (p * DORMANT_BPS) / BPS : p) - clamp(h.upkeep[r], 0n, MAX_UPKEEP); };
+/**
+ * A store's net rate (holding.rs net_rate): its production — food's a tenth more with agriculture, rounded down
+ * (research.rs food_rate), before dormancy halves it — less its upkeep.
+ */
+const netRate = (h, r, dormant) => {
+  const gross = clamp(h.production[r], 0n, MAX_PRODUCTION), p = r === FOOD && h.agriculture ? gross + (gross * AGRICULTURE_FOOD_BPS) / BPS : gross;
+  return (dormant ? (p * DORMANT_BPS) / BPS : p) - clamp(h.upkeep[r], 0n, MAX_UPKEEP);
+};
 /** The village's own arms production before dormancy: its workshops' less the lent copies'. */
 const ownArms = h => { const v = clamp(h.production[ARMS], 0n, MAX_PRODUCTION) - h.lent * WORKSHOP_ARMS; return v > 0n ? v : 0n; };
 const armsOut = (h, dormant) => { const p = ownArms(h); return dormant ? (p * DORMANT_BPS) / BPS : p; };
@@ -94,11 +112,17 @@ function dryAfter(h, rates) {
   return first;
 }
 const sameRates = (h, rates) => h.stores.every((s, r) => s.rate === rates[r]);
-/** When workshops running at full speed (the stores carry the full rates) run an input dry, or null (holding.rs dry_at). */
+/**
+ * When workshops running at full speed (the stores carry the full rates) run an input dry, or null (holding.rs
+ * dry_at). "Makes no arms" is read after dormancy, as there: own arms that halve to nothing convert nothing, and
+ * running "limited" from the dry second would change no rate (the program cannot write such a record: its arms
+ * production is whole workshops).
+ */
 function dryAt(h) {
   if (ownArms(h) <= 0n) return null;
-  const t = h.stores[0].t0, full = fullRates(h, isDormant(h, t));
+  const t = h.stores[0].t0, dormant = isDormant(h, t), full = fullRates(h, dormant);
   if (!sameRates(h, full)) return null;
+  if (armsOut(h, dormant) <= 0n) return null;
   const d = dryAfter(h, full);
   return d === null ? null : t + d;
 }
@@ -123,22 +147,17 @@ function applyItem(h, t, q) {
     const values = q.kind === KIND.production ? h.production : h.upkeep;
     if (Number.isInteger(q.arg) && q.arg >= 0 && q.arg < values.length) values[q.arg] = clamp(values[q.arg] + q.delta, 0n, q.kind === KIND.production ? MAX_PRODUCTION : MAX_UPKEEP);
   } else if (q.kind === KIND.tierUp && h.tier < 3) {
-    // (the program's settle adds the new tier's base production in place of the old one's — proc::holding
-    // settle_tiered, as fland.mjs projectedHolding does: that table is the season's, handed in)
-    if (!h.tierBase) throw NO_TABLE;
-    const before = h.tier;
-    h.tier = before + 1;
+    // (the rules' own part of a promotion: the tier and the stores' caps. Its base production is the program's to
+    // add, once everything else that second has brought is in: `settledState`)
+    h.tier += 1;
     for (const a of h.stores) { settleStore(a, t); a.cap = STORAGE_CAP[h.tier] * 1000n; }
-    const was = h.tierBase(before), now = h.tierBase(h.tier);
-    h.production = h.production.map((p, i) => p + big(now?.[i]) - big(was?.[i]));
   }
 }
-/** The Holding's state as the program's settle leaves it at `now` (holding.rs `Holding::settle`), or null. */
-function settledState(holding, now, tierBase = null) {
-  const h = stateOf(holding, tierBase);
-  if (!h) return null;
-  const time = BigInt(Math.floor(Number(now)));
-  if (time < h.stores[0].t0) return h;
+/**
+ * The stores to `time` as the rules' own settle leaves them (holding.rs `Holding::settle`): queue completions, the
+ * start of dormancy and the dry-out, each at its own second, in that order on a tie.
+ */
+function settleTo(h, time) {
   for (let step = 0; step < STEPS; step++) {
     const t = h.stores[0].t0;
     let next = null;
@@ -165,6 +184,32 @@ function settledState(holding, now, tierBase = null) {
     } else break;
   }
   settleStores(h, time);
+}
+/**
+ * The Holding's state as the program's settle leaves it at `now`, or null: the rules' settle, split at every
+ * promotion that is done (proc::holding `settle_tiered`, as fland.mjs projectedHolding has it). The new tier's base
+ * production takes the old one's place at the promotion's second, AFTER everything else that second has brought —
+ * an item done in that same second finds the old base still there —, and every store's rate is set anew at it.
+ * (That table is the season's, handed in: a promotion that is done cannot be read without it.)
+ */
+function settledState(holding, now, tierBase = null, techs = 0) {
+  const h = stateOf(holding, tierBase, techs);
+  if (!h) return null;
+  const time = BigInt(Math.floor(Number(now)));
+  if (time < h.stores[0].t0) return h;
+  for (let step = 0; step < STEPS; step++) {
+    let first = null;
+    for (const q of h.queue) if (q && q.kind === KIND.tierUp && q.doneAt <= time && (first === null || q.doneAt < first)) first = q.doneAt;
+    if (first === null) break;
+    const t = first > h.stores[0].t0 ? first : h.stores[0].t0, old = h.tier;
+    settleTo(h, t);
+    if (h.tier === old) break;
+    if (!h.tierBase) throw NO_TABLE;
+    const was = h.tierBase(old), base = h.tierBase(h.tier);
+    h.production = h.production.map((p, i) => p + big(base?.[i]) - big(was?.[i]));
+    applyRates(h, t);
+  }
+  settleTo(h, time);
   return h;
 }
 
@@ -181,12 +226,14 @@ const INPUT_NAME = Object.freeze({ 3: 'Ore', 1: 'Wood' });
  *   dormant   whether the village is dormant (its production, the workshops' with it, is halved)
  *   dryAt     at full speed, the chain second an input runs dry if nothing changes, and `dryInput`; null when none does
  *   t0        the chain second the record's stores were last settled (what the reading started from)
- * null for a village without workshops of its own at work, and for a record this cannot read (one with a promotion
- * that is done, read without `tierBase(tier)`: the season's base production of a tier, thousandths by store).
+ * null for a village without workshops of its own at work, and for a record this cannot read: one with a promotion
+ * that is done, read without `tierBase(tier)` (the season's base production of a tier, thousandths by store); and
+ * one whose stores carry rates these rules do not give — as those of a village with agriculture do when it is read
+ * without its `techs` (the techs in effect for the village, a bit a tech: bit 0 is agriculture).
  */
-export function workshopAt(holding, now, { tierBase = null } = {}) {
+export function workshopAt(holding, now, { tierBase = null, techs = 0 } = {}) {
   let h = null;
-  try { h = settledState(holding, now, tierBase); } catch { h = null; }
+  try { h = settledState(holding, now, tierBase, techs); } catch { h = null; }
   if (!h) return null;
   const copies = Number(clamp(h.production[ARMS], 0n, MAX_PRODUCTION) / WORKSHOP_ARMS);
   const time = BigInt(Math.floor(Number(now))), dormant = isDormant(h, time), out = armsOut(h, dormant);
@@ -215,12 +262,12 @@ export function workshopAt(holding, now, { tierBase = null } = {}) {
 /**
  * The Holding at `now` as the program's settle leaves it (holding.rs `Holding::settle`, with the workshops'
  * conversion): the record with its `stores` (`{value, rate, cap, t0, frac}`), `production`, `upkeep`, `queue` and
- * `tier` as they stand then (BigInt thousandths), or null for a record without stores. The page's own projection
- * (fland.mjs projectedHolding) does not know the conversion: on an S1 season its stores are right only until an input
- * runs dry or a building is finished.
+ * `tier` as they stand then (BigInt thousandths), or null for a record without stores. `tierBase`, `techs`: as for
+ * `workshopAt`. The page's own projection (fland.mjs projectedHolding) does not know the conversion: on an S1 season
+ * its stores are right only until an input runs dry or a building is finished.
  */
-export function settleS1(holding, now, { tierBase = null } = {}) {
+export function settleS1(holding, now, { tierBase = null, techs = 0 } = {}) {
   let h = null;
-  try { h = settledState(holding, now, tierBase); } catch (e) { if (e !== NO_TABLE) throw e; h = null; }
+  try { h = settledState(holding, now, tierBase, techs); } catch (e) { if (e !== NO_TABLE) throw e; h = null; }
   return h ? { ...holding, stores: h.stores.map(a => ({ ...a })), production: [...h.production], upkeep: [...h.upkeep], queue: h.queue.map(q => (q ? { ...q } : null)), tier: h.tier } : null;
 }

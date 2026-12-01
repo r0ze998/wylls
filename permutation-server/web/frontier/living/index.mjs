@@ -64,7 +64,7 @@ import { TOLL_CLEAR } from '../fx/stage.mjs';
 import { castOf, evidenceOf, newOpenings, newTrainings } from './actors.mjs';
 import { farMarkBoxes, paintAfar, paintBorders, paintFarFlags, paintFarWords, warningBoxes } from './afar.mjs';
 import { cacheBudget, machineNow } from './budget.mjs';
-import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, marchRecords, markFound, readFacts, tierBaseOf, turnNow, worldKnown } from './facts.mjs';
+import { LIVING_UNDER_FOG, asksLocalPlay, fogBars, fogOf, marchRecords, markFound, readFacts, techsOf, tierBaseOf, turnNow, worldKnown } from './facts.mjs';
 import { FORGE_HALF, FORGE_PLACE, forgeAt, hammerPhase } from './forge.mjs';
 import { createLedger, ledgerLines } from './ledger.mjs';
 import { createAmbience, sceneOf } from './sound.mjs';
@@ -852,7 +852,7 @@ export function startLiving({ map, engine: pageEngine = fx, fs = FS, fogTrial = 
     try {
       const t = turnNow(fs), mine = activeHolding(fs);
       if (!t || !mine?.stores?.length) return;
-      const s = settleS1(mine, fs.chain.now(), { tierBase: tierBaseOf(mine) });
+      const s = settleS1(mine, fs.chain.now(), { tierBase: tierBaseOf(mine), techs: techsOf(mine, fs.citizen?.faction) });
       if (!s) return;
       ledger.sample(t.bell, t.turnShare * BELL_SECS, `${mine.p},${mine.q},${mine.site}:${mine.stores[0].t0}`, s.stores.map(a => Number(a.value)));
       if (ledgerBell !== null && t.bell === ledgerBell + 1) tellTurn(ledgerBell, mine);

@@ -69,6 +69,74 @@ test('a road\'s ends may stand before a village\'s gate: only the first and the 
   assert.equal(routePoints(hexes.slice(0, 1), { last: gate }).length, 1);
 });
 
+test('what is not a path, the rest: no path at all, a count of steps that is no count, a direction of 6', () => {
+  assert.equal(unpackPath(null, 2), null);
+  assert.equal(unpackPath(undefined, 0), null);
+  for (const steps of [-1, 2.5, NaN, undefined, null, '2']) assert.equal(unpackPath([...pack([0, 1])], steps), null, `steps ${steps}`);
+  // three bits hold 6 and 7; a path does not
+  assert.equal(unpackPath([6, ...new Array(11).fill(0)], 1), null);
+  assert.deepEqual(unpackPath([5, ...new Array(11).fill(0)], 1), [5]);
+  // a step whose three bits lie across two bytes is read from both (the third step: bits 6 to 8)
+  assert.deepEqual(unpackPath([0b01_000_000, 0b0000000_1, ...new Array(10).fill(0)], 3), [0, 0, 5]);
+});
+
+test('the turns on the road, the rest: a departure in the middle of a turn, a second after one began, a world whose turns are short', () => {
+  // genesis 400, turns of 600 s: turn 1 began at 1,000 and turn 2 begins at 1,600. It left at 1,100
+  assert.deepEqual([turnsOnRoad(1100, 500, 400), turnsOnRoad(1100, 501, 400), turnsOnRoad(1100, 1101, 400)], [0, 1, 2]);
+  assert.deepEqual(turnMarks([300, 600, 900, 1200], 1100, 400), [{ bell: 2, k: 1, f: 2 / 3 }, { bell: 3, k: 3, f: 2 / 3 }]);
+  // it left a second before a turn began: that turn counts, and its mark is a second into the first step
+  assert.equal(turnsOnRoad(1599, 600, 400), 1);
+  assert.deepEqual(turnMarks([180, 360, 540, 720], 1599, 400), [{ bell: 2, k: 0, f: 1 / 180 }, { bell: 3, k: 3, f: 61 / 180 }]);
+  // a turn that begins as it arrives has no mark, one that begins a second before has
+  assert.deepEqual(turnMarks([600], 1600, 400), []);
+  assert.deepEqual(turnMarks([601], 1600, 400), [{ bell: 3, k: 0, f: 600 / 601 }]);
+  assert.deepEqual(turnMarks([], 1599.5, 400), [], 'a walk of no steps has no marks');
+  // turns of 30 s: three begin while a walk of 100 s that left as turn 20 began is on the road
+  assert.equal(turnsOnRoad(1000, 100, 400, 30), 3);
+  assert.deepEqual(turnMarks([50, 100], 1000, 400, 30), [{ bell: 21, k: 0, f: 30 / 50 }, { bell: 22, k: 1, f: 10 / 50 }, { bell: 23, k: 1, f: 40 / 50 }]);
+});
+
+test('where the cart is, the rest: a walk of one step, a second into a step, a step shorter than a second', () => {
+  assert.deepEqual(cartAt([180], 1000, 1090), { k: 0, f: 0.5, done: false });
+  assert.deepEqual(cartAt([180], 1000, 1180), { k: 1, f: 0, done: true });
+  assert.deepEqual(cartAt([180, 360], 1000, 1001), { k: 0, f: 1 / 180, done: false });
+  assert.deepEqual(cartAt([180, 360], 1000, 1000), { k: 0, f: 0, done: false });
+  // (a step is counted at least a second long: the share of it is never more than the time)
+  assert.deepEqual(cartAt([0.5, 100], 0, 0.25), { k: 0, f: 0.25, done: false });
+});
+
+test('a cart that stands at the end of its road faces the way it came; one that goes neither east nor west keeps facing as it did; one with nowhere to go faces east', () => {
+  const east = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 5 }], west = [{ x: 0, y: 0 }, { x: -10, y: 0 }, { x: -20, y: 5 }];
+  assert.deepEqual(pointOn(east, { k: 2, f: 0 }), { x: 20, y: 5, dir: 1 });
+  assert.deepEqual(pointOn(west, { k: 2, f: 0 }), { x: -20, y: 5, dir: -1 });
+  // past its last step — the walk is done —: at the end, as it came
+  assert.deepEqual(pointOn(west, { k: 3, f: 0 }), { x: -20, y: 5, dir: -1 });
+  assert.deepEqual(pointOn(east, { k: 9, f: 0.7 }), { x: 20, y: 5, dir: 1 });
+  // (the way it CAME is its last step's, not the road's: east, then back west to its end)
+  assert.deepEqual(pointOn([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 5 }], { k: 2, f: 0 }), { x: 5, y: 5, dir: -1 });
+  // a step straight down after a step west: still facing west; a road that only goes down: east
+  assert.deepEqual(pointOn([{ x: 0, y: 0 }, { x: -10, y: 0 }, { x: -10, y: 10 }], { k: 1, f: 0.5 }), { x: -10, y: 5, dir: -1 });
+  assert.deepEqual(pointOn([{ x: 0, y: 0 }, { x: 0, y: 10 }], { k: 0, f: 0.5 }), { x: 0, y: 5, dir: 1 });
+  assert.deepEqual(pointOn([{ x: 3, y: 4 }], { k: 0, f: 0 }), { x: 3, y: 4, dir: 1 });
+  // the least step east is a step east
+  assert.equal(pointOn([{ x: 0, y: 0 }, { x: 0.5, y: 10 }], { k: 0, f: 0 }).dir, 1);
+  assert.equal(pointOn([{ x: 0, y: 0 }, { x: -0.5, y: 10 }], { k: 0, f: 0 }).dir, -1);
+});
+
+test('a road\'s ends, the rest: a road of one tile has only a first point; of two, both ends may stand elsewhere; of none, nothing', () => {
+  const hexes = routeHexes({ p: 2, q: 0, tile: 30 }, [0]), plain = routePoints(hexes), yard = { x: 1, y: 2 }, gate = { x: 3, y: 4 };
+  assert.deepEqual(routePoints(hexes.slice(0, 1), { last: gate }), [plain[0]]);
+  assert.deepEqual(routePoints(hexes.slice(0, 1), { first: yard, last: gate }), [yard]);
+  assert.deepEqual(routePoints(hexes, { first: yard, last: gate }), [yard, gate]);
+  assert.deepEqual(routePoints(hexes, { last: gate }), [plain[0], gate]);
+  assert.deepEqual(routePoints([], { first: yard, last: gate }), []);
+  assert.deepEqual(routePoints(hexes, null), plain);
+  // a walk's hexes are its own: one a step, each a step from the last in its direction
+  assert.deepEqual(routeHexes({ p: 2, q: 0, tile: 30 }, []).length, 1);
+  const round = routeHexes({ p: 2, q: 0, tile: 30 }, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual([round[6].q - round[0].q, round[6].r - round[0].r], [0, 0], 'the six directions, each once, come back');
+});
+
 test('the cast has a cart for a caravan on the road, with the record it stands for, and none once it has arrived', () => {
   const hexes = routeHexes({ p: 2, q: 0, tile: 30 }, [0, 0, 0, 0]);
   const cart = { key: '77:3', ownerTag: '77', seq: 3, own: true, faction: 0, cargo: [0, 0, 0, 200, 0, 0, 0, 0], hexes, secs: [180, 360, 540, 720], depart: 1000, arriveTs: 1720, arriveBell: 3 };

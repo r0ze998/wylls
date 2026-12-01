@@ -34,10 +34,12 @@ import { cartAt, turnMarks } from './carts.mjs';
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const key = p => `${p.p},${p.q},${p.site ?? `t${p.tile}`}`;
+/** The number a record gives of a place, or NaN where it gives none: `Number(null)` is 0, and a place that is not said is not Province 0. */
+const said = v => (v === null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
 
 /** The survey level from which another player's living things show (map/survey.mjs L3: in sight). */
 export const SIGHT = 3;
-/** The tiles of a Province (fgeo.mjs PROVINCE_TILES — a test holds the two together: this part reads no other). */
+/** The tiles of a Province (fgeo.mjs PROVINCE_TILES: the cast's test holds the two together). */
 export const TILES = 61;
 /**
  * How a scaffold stands: 0 a staked plot (an item that waits its turn), then the three stages of a building being
@@ -303,7 +305,7 @@ export function dueSeals(chronicle, bell, { factionOf = () => null, back = 2 } =
   for (const x of chronicle ?? []) {
     const r = x?.record ?? x;
     if (r?.name !== 'REVEAL') continue;
-    const arrive = Number(r.arrive), at = { p: Number(r.p), q: Number(r.q), tile: Number(r.tile), bell: arrive };
+    const arrive = Number(r.arrive), at = { p: said(r.p), q: said(r.q), tile: said(r.tile), bell: arrive };
     if (near(arrive) && [at.p, at.q, at.tile].every(Number.isInteger)) reveals.set(`${r.host_id}|${arrive}`, at);
   }
   for (const x of chronicle ?? []) {

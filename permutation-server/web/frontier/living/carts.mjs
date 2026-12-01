@@ -35,7 +35,7 @@ export function routeHexes(origin, dirs) {
   return out;
 }
 
-/** How many turns begin while a walk of `total` seconds that left at `depart` is on the road (caravan.rs `schedule`: bell starts after the departure and before the arrival). */
+/** How many turns begin while a walk of `total` seconds that left at `depart` is on the road (caravan.rs `schedule`: the turns that start after the departure and before the arrival). */
 export function turnsOnRoad(depart, total, genesisTs, bellSecs = 600) {
   const first = Math.floor((depart - genesisTs) / bellSecs) + 1;
   let n = 0;

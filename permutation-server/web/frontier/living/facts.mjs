@@ -45,6 +45,7 @@ import { LOCAL_FOG, fogActive, keepTileIn } from '../map/fog.mjs';
 import { arriveBellOfTs, caravanArriveBell } from '../map/s1marks.mjs';
 import { TIER_BONUS_PCT, baseProduction, hostsIn } from '../fland.mjs';
 import { seasonBase } from '../fs1.mjs';
+import { holdingTechs } from '../flocalplay-research.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { territoryEnabled } from '../territory.mjs';
 import { bordersOf } from './borders.mjs';
@@ -218,6 +219,14 @@ export function markFound(fs, now = fs?.chain?.now?.() ?? null) {
  * terrain, the M1 base while that is not known). For living/workshop.mjs `settleS1` and `workshopAt`.
  */
 export const tierBaseOf = holding => tier => { const m1 = baseProduction(tier); return seasonBase(m1, holding, { bonusPct: TIER_BONUS_PCT[tier] ?? 0 }).map((v, i) => v ?? m1[i]); };
+/**
+ * The techs in effect for the viewer's own village `holding`, a bit a tech (research: the mask the record carries in
+ * its reserved bytes, which the herald's decoding keeps beside the record; it counts only while the village is of
+ * the nation it was written for — flocalplay-research.mjs holdingTechs). `faction`: the viewer's nation. For
+ * living/workshop.mjs `settleS1` and `workshopAt`: with agriculture a village's food rate is a tenth more, and a
+ * record read without it carries rates the reading does not know.
+ */
+export const techsOf = (holding, faction) => holdingTechs(holding, faction);
 
 /**
  * The viewer's own marches as the memory of fights reads them (living/traces.mjs): the world and the viewer the page
@@ -297,7 +306,7 @@ export function readFacts(fs, model, { oreAt = null, tokens = null, warn = null,
   // ---- its workshops (S1): how fast they run at this second, as the rules' next settle will find it (living/workshop.mjs)
   let workshop = null;
   if (mine && int(mine.tile)) {
-    const w = workshopAt(mine, now, { tierBase: tierBaseOf(mine) });
+    const w = workshopAt(mine, now, { tierBase: tierBaseOf(mine), techs: techsOf(mine, viewerFaction) });
     if (w) workshop = { p: mine.p, q: mine.q, site: mine.site, tile: mine.tile, faction: viewerFaction, ...w, dryBell: w.dryAt === null ? null : bellAt(genesisTs, w.dryAt) };
   }
   const trains = [];

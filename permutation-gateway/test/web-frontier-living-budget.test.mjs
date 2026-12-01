@@ -36,3 +36,21 @@ test('machineNow reads what the browser says, and nothing where there is no brow
   assert.deepEqual(machineNow({ deviceMemory: 4, hardwareConcurrency: 8 }, { matchMedia: () => ({ matches: true }) }), { memoryGb: 4, cores: 8, touch: true });
   assert.deepEqual(machineNow(undefined, {}), { memoryGb: undefined, cores: undefined, touch: false });
 });
+
+test('machineNow asks one thing of the browser\'s media — whether its pointer is coarse —, and a browser that will not answer is no phone', () => {
+  const asked = [];
+  const win = { matchMedia: q => { asked.push(q); return { matches: q === '(pointer: coarse)' }; } };
+  assert.equal(machineNow({}, win).touch, true);
+  assert.deepEqual(asked, ['(pointer: coarse)']);
+  assert.deepEqual(machineNow({ deviceMemory: 8, hardwareConcurrency: 8 }, { matchMedia: () => { throw new Error('no'); } }), { memoryGb: 8, cores: 8, touch: false });
+  assert.equal(machineNow({}, { matchMedia: () => null }).touch, false);
+});
+
+test('the bounds of the budget, by their numbers: 8 and 4 GB, 8 cores — a little less of either is the step below', () => {
+  assert.deepEqual([8, 7.9, 4, 3.9].map(memoryGb => cacheBudget({ memoryGb }).still), [32_000_000, 20_000_000, 20_000_000, null]);
+  assert.deepEqual([8, 7].map(cores => cacheBudget({ cores }).still), [32_000_000, null]);
+  // a memory that is no number is not said: the cores decide
+  assert.deepEqual(cacheBudget({ memoryGb: NaN, cores: 12 }), { still: 32_000_000, apron: 40_000_000 });
+  assert.deepEqual(cacheBudget({ memoryGb: '8' }), DEFAULT_BUDGET);
+  assert.ok(Object.isFrozen(DEFAULT_BUDGET));
+});
