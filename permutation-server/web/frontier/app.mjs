@@ -3709,14 +3709,15 @@ export async function playBattle(p, q, bell, { focus = false, auto = false, stil
   if (!scene) return false;
   // (a scene the page stages by itself, with no flight to it — "pan to combat" is the player's to switch on — plays
   // only where it can be seen whole: staged at the edge of the picture it was cut by the screen. Out of sight, the
-  // turn's notice keeps its 見る, which flies there and plays it)
+  // turn's notice keeps its 見る, which flies there and plays it — and the effects layer is told, `battle:unseen`:
+  // where the scene had its place in the turn's order it marks the result on the map instead, fx/stage.mjs)
   if (auto && !focus && mapRef) {
     const hx = tileHex(p, q, scene.tiles[0].idx);
     if (hx) {
       const c = project(hx.q, hx.r), at = mapRef.project(c.x, c.y, { logical: true }), size = mapRef.size(), ins = hudInsets();
       const mx = Math.min(170, size.width * 0.22);
       const whole = FS.view.lod === 'tile' && at.x > (ins.left ?? 0) + mx && at.x < size.width - (ins.right ?? 0) - mx && at.y > (ins.top ?? 0) + 130 && at.y < size.height - (ins.bottom ?? 0) - 110;
-      if (!whole) return false;
+      if (!whole) { fxEmit('battle:unseen', { p, q, bell }); return false; }
     }
   }
   // the camera flies in, to the part of the map no sheet covers (map/fmap.mjs flyTo)

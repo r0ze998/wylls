@@ -309,6 +309,20 @@ const MUTANTS = [
   // (the two the re-check of that check found: each passed every test, the new one too)
   ['a second line that knows no tile is played again (unit 1\'s re-check)', "if (x.result !== 'battle' || x.again || !(x.scene > 0)) return 0;", "if (x.result !== 'battle' || (x.again && Number.isInteger(x.tile)) || !(x.scene > 0)) return 0;", 'fx/stage.mjs'],
   ['the quiet line of the province is not made when a march of the viewer\'s arrives there in the very next turn (unit 1\'s re-check)', "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q)) continue;", "if (out.some(x => x.id.startsWith('rs:') && x.p === p && x.q === q) || [...next.marches.values()].some(m => m.pipeline !== 'resolved' && m.dest && m.dest.p === p && m.dest.q === q && m.bell === b + 1)) continue;"],
+  // (a battle that had its place in the turn's order and that the page passes over is marked instead: fx/stage.mjs
+  //  `awaited`, `battle:unseen` — the hole the third look found, mended on the owner's word)
+  ['a scene the page passed over leaves no mark', '    if (fx.clock.now() <= w.until) playResult(fx, { ...w.cue, result: w.cue.kind });', '    if (fx.clock.now() <= w.until) void 0;', 'fx/stage.mjs'],
+  ['a scene the page passed over is marked each time it is said', '    awaited = null;\n    if (fx.clock.now() <= w.until)', '    if (fx.clock.now() <= w.until)', 'fx/stage.mjs'],
+  ['a scene that was staged is still awaited: a later word of a scene passed over marks it', '    if (awaited && p.play.scene && awaited.key === battleKey(p.play.scene)) awaited = null;', '', 'fx/stage.mjs'],
+  ['a start of any scene is the answer to the cue that is awaited', '    if (awaited && p.play.scene && awaited.key === battleKey(p.play.scene)) awaited = null;', '    if (awaited && p.play.scene) awaited = null;', 'fx/stage.mjs'],
+  ['a scene passed over is marked however late the word comes', '    if (fx.clock.now() <= w.until) playResult(fx, { ...w.cue, result: w.cue.kind });', '    playResult(fx, { ...w.cue, result: w.cue.kind });', 'fx/stage.mjs'],
+  ['a scene is awaited from the moment it is given its place, not from its cue', "onEnd: () => { awaited = cue.battle ? { key: battleKey(cue.battle), cue, until } : null; bus.emit('turn:scene', cue); } });", "onEnd: () => bus.emit('turn:scene', cue) }); awaited = cue.battle ? { key: battleKey(cue.battle), cue, until } : null;", 'fx/stage.mjs'],
+  ['a scene passed over is marked on the province\'s middle, not on the tile of its notice', '{ ...w.cue, result: w.cue.kind }', '{ ...w.cue, tile: null, result: w.cue.kind }', 'fx/stage.mjs'],
+  ['word of any scene passed over marks the one that is awaited', '    if (!w || w.key !== battleKey(b)) return;', '    if (!w) return;', 'fx/stage.mjs'],
+  ['a scene passed over in another turn of the province marks this turn\'s', 'const battleKey = b => `${b.p},${b.q},${b.bell}`;', 'const battleKey = b => `${b.p},${b.q}`;', 'fx/stage.mjs'],
+  ['a scene passed over in another province marks this one\'s', 'const battleKey = b => `${b.p},${b.q},${b.bell}`;', 'const battleKey = b => `${b.bell}`;', 'fx/stage.mjs'],
+  ['a scene is awaited without end', 'const cue = pubResult(x), until = x.at + scene;', 'const cue = pubResult(x), until = Infinity;', 'fx/stage.mjs'],
+  ['a scene is awaited for no time at all', 'const cue = pubResult(x), until = x.at + scene;', 'const cue = pubResult(x), until = x.at;', 'fx/stage.mjs'],
 ];
 // Known, and held by no test of the repository (the same check; they are not run above):
 //   - three rewrites of the main line's fix-loop36 lines: a host of any state counts as standing in the province

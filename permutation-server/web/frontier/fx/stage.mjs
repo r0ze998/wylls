@@ -10,6 +10,8 @@
 //                                               will play by itself is its own result: its scene has its place in the order)
 //   turn:urgent {turn}       app ringToll       the bell chip beats once (the last 30 s)
 //   battle {play, …}         app playBattle     the battle (fx/battle.mjs)
+//   battle:unseen {p, q, bell} app playBattle   a battle the page starts by itself and does not stage (it could not be
+//                                               seen whole): one that had its place in the turn's order is marked instead
 //   moment {kind, …}         app checkMoments   built, harvest, muster, arrive, camp, village, depart
 //   action:busy | sent | landed | refused      controller act / sendTheMarch
 //   march:sealed {…}         controller         the seal and the departure
@@ -495,6 +497,13 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   let sceneUntil = -Infinity;
   /** A province in which a battle is on stage or about to be: "p,q" → the second it ends (a camp that the battle clears is told by the battle). */
   const fought = new Map();
+  // The battle whose cue has come ("p,q,turn", its cue, and the second its scene would end): from its cue on, its
+  // scene is awaited — one at a time, as the order plays them one after another. The page stages it (`battle`), or
+  // passes it over because it could not be seen whole (`battle:unseen`, app.mjs: the map is drawn back, or the fight
+  // is at the picture's edge) — then the result is marked where its notice stands after all, as a battle that was
+  // given no place is. A battle of the turn leaves a scene or a mark on the map, not neither.
+  let awaited = null;
+  const battleKey = b => `${b.p},${b.q},${b.bell}`;
   on('bell', p => {
     for (const h of resting) h.cancel?.();
     resting.clear();
@@ -542,8 +551,9 @@ export function installStage(fx, { bus = defaultBus } = {}) {
         if (spot(x)) hold(`${x.p},${x.q},${x.tile}`, x.at + scene);
         if (Number.isInteger(x.p) && Number.isInteger(x.q)) fought.set(`${x.p},${x.q}`, Math.max(fought.get(`${x.p},${x.q}`) ?? -Infinity, x.at + scene));
         // (a zero-size effect is the timer: the cue follows the effects clock, as everything else of the sequence does)
-        const cue = pubResult(x);
-        fx.add({ name: 'scene-cue', layer: 'top', dur: Math.max(0.02, t), info: true, draw() {}, onEnd: () => bus.emit('turn:scene', cue) });
+        // (from the cue on the scene is awaited, for as long as it would play: `awaited`)
+        const cue = pubResult(x), until = x.at + scene;
+        fx.add({ name: 'scene-cue', layer: 'top', dur: Math.max(0.02, t), info: true, draw() {}, onEnd: () => { awaited = cue.battle ? { key: battleKey(cue.battle), cue, until } : null; bus.emit('turn:scene', cue); } });
       // (an arrival whose seal the board's own record has just opened there, `board:arrival`, is not opened twice)
       } else if (!(x.result === 'arrival' && Number.isInteger(x.tile) && now - (recent.get(`arrive|${x.p},${x.q},${x.tile}`) ?? -Infinity) < 8)) playResult(fx, x, t);
       if (x.result === 'arrival' && Number.isInteger(x.tile)) recent.set(`arrive|${x.p},${x.q},${x.tile}`, x.at);
@@ -594,6 +604,8 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   // ---- battles (the tiles of a scene are its own for as long as it plays: a moment there waits, see below)
   on('battle', p => {
     if (!p.play) return;
+    // (a start of the awaited scene has come: its cue has its answer)
+    if (awaited && p.play.scene && awaited.key === battleKey(p.play.scene)) awaited = null;
     // (a scene that has its place in the turn's order is started by its cue alone. Who gives it that place is asked
     // first — map/ownclash.mjs: the viewer's own host fighting where it stands —, and a start it calls off is over at
     // once and never staged: the page also starts, without the camera, the clash of any province it has loaded, and
@@ -608,6 +620,14 @@ export function installStage(fx, { bus = defaultBus } = {}) {
 
   // (2026-11-17, ⑦: a play the page has ended — another pinned world's — is called off here too)
   on('battle:end', p => { if (p?.play) cancelStagedPlay(p.play); });
+  // (the page passed a scene over: one that was cued is marked instead — once, and only while its place in the order
+  // lasts. A start the order knows nothing of — the page's own of a province it has loaded — leaves no mark here)
+  on('battle:unseen', b => {
+    const w = awaited;
+    if (!w || w.key !== battleKey(b)) return;
+    awaited = null;
+    if (fx.clock.now() <= w.until) playResult(fx, { ...w.cue, result: w.cue.kind });
+  });
 
   // ---- moments: one thing is not announced twice; many at once (a bell resolving a whole view) follow one
   // another a tenth of a second apart, and past MOMENTS_AT_ONCE only the viewer's own play in full (the rest

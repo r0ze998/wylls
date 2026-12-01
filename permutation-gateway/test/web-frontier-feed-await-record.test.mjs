@@ -87,11 +87,11 @@ const acts = text => [...text.matchAll(/data-act="([^"]+)"/g)].map(m => m[1]).fi
  * The engine sees every tile (`onStage` true) and moves at full motion.
  */
 function stage() {
-  const handlers = new Map(), cues = [], scenes = [], marks = [];
+  const handlers = new Map(), cues = [], scenes = [], marks = [], clock = { t: 100 };
   const bus = { on(t, f) { (handlers.get(t) ?? handlers.set(t, []).get(t)).push(f); return () => {}; }, emit(t, p) { for (const f of handlers.get(t) ?? []) f(p); } };
   const nothing = () => {};
   // (`marks`: what the layer asks the engine to play, and where: "name@p,q,tile")
-  const fx = new Proxy({ mounted: true, staged: null, clock: { now: () => 100 }, doc: null, onStage: () => true, view: () => ({ x: 0, y: 0 }), motionLevel: () => 'full', sound: nothing, map: null,
+  const fx = new Proxy({ mounted: true, staged: null, clock: { now: () => clock.t }, doc: null, onStage: () => true, view: () => ({ x: 0, y: 0 }), motionLevel: () => 'full', sound: nothing, map: null,
     play: (name, a) => { marks.push(`${name}@${a?.p},${a?.q},${a?.tile}`); },
     add: e => { if (e?.name === 'scene-cue') cues.push(e); return e; } }, { get: (t, k) => (k in t ? t[k] : nothing), set: (t, k, v) => { t[k] = v; return true; } });
   installStage(fx, { bus });
@@ -100,7 +100,8 @@ function stage() {
   bus.on('turn:scene', x => { scenes.push(x); });
   // (`focus`: the camera follows battles — the page's option; false unless a test says so)
   const feed = (turn, lines, FS, focus = false) => { results = null; bus.emit('feed', { turn, fresh: lines.map(x => ({ ...x, tile: FEED.noticeTile(x, FS), faction: 0, ...(x.battle ? { scene: 7, focus } : {}) })) }); return results; };
-  return { feed, cues, scenes, marks };
+  // (`bus`: the page's other words to the layer; `clock.t`: the effects clock's second, which a test may move on)
+  return { feed, cues, scenes, marks, bus, clock };
 }
 
 test('a march seen resolved is told at that look, by the summary of its turn that its own reading carries: a battle, once; its record, read afterwards, is not a second notice', () => {
@@ -1146,9 +1147,9 @@ test('the tile a notification is about: a line\'s own when it knows it, else the
 });
 
 test('the page hands its lines to the effects layer as this file does: app.mjs tickFeed and feedTile', () => {
-  // (app.mjs cannot be loaded without a page: four texts of three of its functions — feedTile, tickFeed, and the
-  // listener that starts a scene — are read as text. A change of any is a change of what `stage()` above stands for,
-  // or of the tile every line is placed on)
+  // (app.mjs cannot be loaded without a page: texts of four of its functions — feedTile, tickFeed, the listener that
+  // starts a scene, and the scene's own start where it passes a scene over — are read as text. A change of any is a
+  // change of what `stage()` above stands for, or of the tile every line is placed on)
   const app = readFileSync(new URL('../../permutation-server/web/frontier/app.mjs', import.meta.url), 'utf8');
   assert.ok(app.includes('function feedTile(x) {\n  return feed.noticeTile(x, FS);\n}'), 'feedTile is hud/feed.mjs noticeTile, with the page\'s state');
   assert.ok(app.includes("if (fresh.length) fxEmit('feed', { turn: snap.bell, fresh: fresh.map(x => ({ ...x, tile: feedTile(x), faction: FS.citizen?.faction ?? null, ...(x.battle && speed > 0 ? { scene: PHASE.end / speed, focus: !!FS.ui?.autoPan } : {}) })) });"),
@@ -1157,6 +1158,81 @@ test('the page hands its lines to the effects layer as this file does: app.mjs t
   // (fix-loop22, LP22-4: between the two the page keeps the viewer's own clashes — ownClashesFrom —, from the same pair of snapshots)
   assert.ok(app.includes('if (feedPrev) FS.ownClashes = feed.ownClashesFrom(FS.ownClashes, feedPrev, snap);\n  feedPrev = snap;'), 'tickFeed: …and then the snapshot is the one the next is taken from');
   assert.ok(app.includes("fxOn('turn:scene', x => { if (FS.mode === 'play' && x?.battle) playBattle(x.battle.p, x.battle.q, x.battle.bell, { auto: true, focus: !!x.focus }); });"), 'a scene\'s start plays the battle of the line');
+  // (…and a scene the page starts by itself, without the camera, and cannot show whole is not staged — and is reported:
+  // the effects layer marks a result that had its place in the turn's order, fx/stage.mjs `battle:unseen`. The test below)
+  assert.ok(app.includes("      const whole = FS.view.lod === 'tile' && at.x > (ins.left ?? 0) + mx && at.x < size.width - (ins.right ?? 0) - mx && at.y > (ins.top ?? 0) + 130 && at.y < size.height - (ins.bottom ?? 0) - 110;\n      if (!whole) { fxEmit('battle:unseen', { p, q, bell }); return false; }\n"),
+    'a scene passed over because it could not be seen whole is reported to the effects layer');
+});
+
+test('a battle that has its place in the turn\'s order and that the page then passes over — the map drawn back, the fight at the picture\'s edge — is marked where its notice stands: once, in its time, and no other battle', () => {
+  const R0 = reading();
+  const now = state({ chronicleRead: R0, marches: [resolved(1)] });
+  const told = ticker(state({ chronicleRead: R0 }))(now);
+  assert.deepEqual(shape(told), [['rs:4248@47', 'battle', 'battle']]);
+  const SWORDS = ['swords@2,0,9', 'ripple@2,0,9'];
+  // the scene is given its place: a cue, and no mark (the scene is the result's place on the map)
+  const s = stage(), given = s.feed(49, told, now);
+  assert.deepEqual(given.items.map(x => [x.id, x.tile, x.plays]), [['rs:4248@47', 9, true]]);
+  assert.equal(s.cues.length, 1);
+  assert.deepEqual(s.marks, []);
+  // (word of a scene passed over BEFORE the cue has come is of another start — the page's own, of a province it has
+  // loaded —: no mark, and the cue still has its answer to come)
+  s.bus.emit('battle:unseen', T47);
+  assert.deepEqual(s.marks, []);
+  s.cues[0].onEnd();
+  assert.equal(s.scenes.length, 1, 'the page is told to start the battle');
+  assert.deepEqual(s.marks, [], 'the cue itself marks nothing');
+  // the page passes the scene over: the result is marked now, on the tile of its notice
+  s.bus.emit('battle:unseen', T47);
+  assert.deepEqual(s.marks, SWORDS);
+  // …once
+  s.bus.emit('battle:unseen', T47);
+  assert.deepEqual(s.marks, SWORDS);
+  // another turn of the province, another province, no battle named: no mark — and the cued one is still awaited
+  const cued = () => { const o = stage(); o.feed(49, told, now); o.cues[0].onEnd(); return o; };
+  for (const b of [{ ...T47, bell: 46 }, { ...T47, bell: 48 }, { ...T47, p: 5 }, { ...T47, q: 1 }, {}, undefined]) {
+    const o = cued();
+    o.bus.emit('battle:unseen', b);
+    assert.deepEqual(o.marks, [], `no mark for ${JSON.stringify(b ?? null)}`);
+    o.bus.emit('battle:unseen', T47);
+    assert.deepEqual(o.marks, SWORDS, `…and the cued battle is marked after ${JSON.stringify(b ?? null)}`);
+  }
+  // a start of the scene has come to the effects layer (the page staged it): what is said of a later start leaves no mark
+  const staged = cued();
+  staged.bus.on('battle:ask', a => { a.hold = true; });   // (the stub engine stages nothing: the start ends before the staging)
+  staged.bus.emit('battle', { play: { scene: { ...T47, tiles: [] } } });
+  staged.bus.emit('battle:unseen', T47);
+  assert.deepEqual(staged.marks, []);
+  // …a start of another turn's scene of the province is no answer to this cue
+  const older = cued();
+  older.bus.on('battle:ask', a => { a.hold = true; });
+  older.bus.emit('battle', { play: { scene: { ...T47, bell: 46, tiles: [] } } });
+  older.bus.emit('battle:unseen', T47);
+  assert.deepEqual(older.marks, SWORDS);
+  // the scene's own seconds are over (7 here): the order has moved on, nothing is awaited any more
+  const late = cued();
+  late.clock.t += 7.01;
+  late.bus.emit('battle:unseen', T47);
+  assert.deepEqual(late.marks, []);
+  const intime = cued();
+  intime.clock.t += 6.99;
+  intime.bus.emit('battle:unseen', T47);
+  assert.deepEqual(intime.marks, SWORDS);
+  // a line whose march names no tile (and the viewer has no village there): marked on the province's middle
+  const loose = { ...told[0], p: 5, q: 1, battle: { p: 5, q: 1, bell: 47 } };
+  delete loose.tile;
+  const far = stage();
+  far.feed(49, [loose], state({ marches: [] }), true);   // (no tile to look at: it has a place only where the camera follows)
+  assert.equal(far.cues.length, 1);
+  far.cues[0].onEnd();
+  far.bus.emit('battle:unseen', { p: 5, q: 1, bell: 47 });
+  assert.deepEqual(far.marks, ['swords@5,1,0', 'ripple@5,1,0']);
+  // a line that is only marked — the second to tell of the turn — is marked at once, as before, and awaits nothing
+  const again = stage();
+  again.feed(49, [{ ...told[0], again: true }], now);
+  assert.deepEqual(again.marks, SWORDS);
+  again.bus.emit('battle:unseen', T47);
+  assert.deepEqual(again.marks, SWORDS);
 });
 
 test('the second line to tell of one turn of one province offers its battle wherever the first does — the notice, the turn\'s card, the turn\'s list — and the battle is played once', () => {
