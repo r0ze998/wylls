@@ -51,7 +51,9 @@ const BROWSER_BIN = /chrome-headless-shell|google-chrome|chromium-browser|chrome
 const OPEN_APP = /\bopen\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*a\s+["']?(?:Google Chrome|Chromium|Brave Browser|Microsoft Edge|Firefox|Arc|Safari|Opera|Vivaldi)/;
 const PW_HEADED = /\bplaywright(?:-core)?\s+(?:(?:open|cr|ff|wk|codegen)\b|test\b[^\n]*--(?:headed|debug|ui)\b)/;
 const MUTE_WORD = /--mute-audio(?![\w-])/;
-const SKIP = [/\.patch$/, /^docs\//, /(^|\/)node_modules\//, /^scripts\/ci\/browser-mute(\.test)?\.mjs$/, /^scripts\/browser\/muted\.mjs$/];
+// (test-gaps-29: scripts/browser/mute-belt.mjs wraps BrowserType.launch by name to check every started browser at run time;
+//  it starts none itself. Skipped by its path only: the same text anywhere else is refused, mute-belt.test.mjs)
+const SKIP = [/\.patch$/, /^docs\//, /(^|\/)node_modules\//, /^scripts\/ci\/browser-mute(\.test)?\.mjs$/, /^scripts\/browser\/muted\.mjs$/, /^scripts\/browser\/mute-belt\.mjs$/];
 const KINDS = [[/\.(?:m?js|cjs|jsx|ts|mts|cts|tsx)$/, 'js'], [/\.py$/, 'py'], [/\.(?:sh|bash|zsh|fish|ya?ml)$|(?:^|\/)(?:Makefile|GNUmakefile|[\w.-]+\.mk|package\.json|Dockerfile)$/, 'sh']];
 const HELPER_PATH = /scripts\/browser\/muted\.mjs['"`]/;
 const BROWSER_MODULE = /(['"`])(?:playwright(?:-core|-chromium|-firefox|-webkit|-extra)?|@playwright\/test|puppeteer(?:-core|-extra)?|selenium-webdriver|webdriverio)\1/;
