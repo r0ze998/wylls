@@ -1,6 +1,6 @@
 // Living map (workstream 07): run one command so that nothing it starts outlives the tool that asked for it.
 //
-// The tools of this folder that run test files (unseal-mutants.mjs, feed-mutants.mjs, run-conservative.mjs) start
+// The tools of this folder that run test files (feed-mutants.mjs; on the living-map branch also unseal-mutants.mjs and run-conservative.mjs) start
 // `node --test <file>`: a runner, which starts ANOTHER process for the test file. Twice a test process was found
 // left running with no parent — where the test never ends (a rewrite that loops for ever) it then spins at full
 // load until somebody stops it by hand:
