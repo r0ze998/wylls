@@ -509,10 +509,12 @@ export function installStage(fx, { bus = defaultBus } = {}) {
   /**
    * How long the battle of a result plays as its own result (0: it is only marked). The page says with `scene`
    * (the scene's seconds at its playback speed) that it plays battles by itself, and with `focus` that it sends
-   * the camera; without the camera the scene plays only where the viewer is looking.
+   * the camera; without the camera the scene plays only where the viewer is looking. A line that says `again` is
+   * not the first to tell of that turn of that province (hud/feed.mjs diffFeed): its battle is marked and offered —
+   * the card's row keeps its two buttons —, not played a second time.
    */
   const sceneSecs = x => {
-    if (x.result !== 'battle' || !(x.scene > 0)) return 0;
+    if (x.result !== 'battle' || x.again || !(x.scene > 0)) return 0;
     const w = worldOf(spot(x));
     if (!x.focus && !(w && fx.onStage(w.x, w.y))) return 0;
     const level = fx.motionLevel?.() ?? 'full';

@@ -3341,13 +3341,13 @@ async function clashTold(x) {
   invalidate('panel');
 }
 
-/** The tile a notification is about: the march's destination, else the viewer's village in that province. */
+/**
+ * The tile a notification is about: its own when the line knows it (a battle told from its report; a march's
+ * resolution, which carries the tile the host came to — the march may have left the list since), else the march's
+ * destination, else the viewer's village in that province (hud/feed.mjs noticeTile, where it is tested).
+ */
 function feedTile(x) {
-  // (a line that knows its own tile — a battle told from its report — is about that tile)
-  if (Number.isInteger(x.tile) && String(x.id ?? '').startsWith('cl:')) return x.tile;
-  const k = String(x.id ?? '').split(':')[1];
-  const m = (FS.marches ?? []).find(y => String(y.entry?.host ?? y.transit?.hostId ?? '') === k);
-  return m?.dest && m.dest.p === x.p && m.dest.q === x.q ? m.dest.tile : (FS.holdings ?? []).find(h => h.p === x.p && h.q === x.q)?.tile ?? null;
+  return feed.noticeTile(x, FS);
 }
 
 /** When the notice in hand appeared (a landed action's chip leaves after a few seconds). */
