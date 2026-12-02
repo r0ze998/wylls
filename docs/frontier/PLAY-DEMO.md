@@ -61,7 +61,9 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
   left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  tech; from its first tech on, counted to the turn the world JUDGES the win: one turn before the turn the record stamps
+  on its third tech (a rival learns in its turn's orders, and the turn before is judged after them), at least 1 while it
+  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
