@@ -176,7 +176,8 @@ export function commitLog(tagged, { n = 10 } = {}) {
   const by = w => c.filter(l => l.what === w);
   const kept = by('kept'), lags = kept.map(l => l.lag).filter(isTurn).sort((a, b) => a - b);
   const keptWithinN = lags.filter(x => x <= n).length, closed = kept.length + by('missed').length + by('dropped').length;
-  return { n, made: by('made').length, kept: kept.length, keptWithinN, missed: by('missed').length, dropped: by('dropped').length, refused: by('refused').length,
+  // (Q-RES2-4 a: under `--plan` the plan's steps are the commitments — followThrough's RAG@N; the log says so once per world)
+  return { n, ...(by('plan-steps').length ? { byPlan: true } : {}), made: by('made').length, kept: kept.length, keptWithinN, missed: by('missed').length, dropped: by('dropped').length, refused: by('refused').length,
     open: Math.max(0, by('made').length - closed), rate: closed ? round3(keptWithinN / closed) : null,
     lag: { p50: lags.length ? lags[Math.floor((lags.length - 1) / 2)] : null, max: lags.length ? lags[lags.length - 1] : null } };
 }
@@ -198,7 +199,8 @@ export function modelUsage(tagged, { prices = null } = {}) {
 
 /** (item ㉒) Plan steps left out as unaffordable (⑬ plan.mjs makePlan `left`), and plans not made for want of resources. */
 export function leftOut(tagged) {
-  const p = tagged.map(t => t.line).filter(l => l.step === 'plan' && Array.isArray(l.left));
+  // (D-item13-residents-local-6: a plan not made because its first step would stop it at once has no `left`: counted too)
+  const p = tagged.map(t => t.line).filter(l => l.step === 'plan' && (Array.isArray(l.left) || l.what === 'not-made')).map(l => (Array.isArray(l.left) ? l : { ...l, left: [] }));
   if (!p.length) return null;
   const by = {};
   for (const l of p) for (const x of l.left) for (const r of Object.keys(x.missing ?? {})) by[r] = (by[r] ?? 0) + 1;

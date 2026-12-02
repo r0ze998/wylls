@@ -15,7 +15,7 @@
 // KEY-FREE.
 import { createHerald } from '../../../../permutation-server/web/frontier/herald.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
-import { storesAt, landState } from '../../../../permutation-server/web/frontier/fland.mjs';
+import { storesAt, landState, hostsIn } from '../../../../permutation-server/web/frontier/fland.mjs';
 import { settled } from '../../../../permutation-server/web/frontier/hud/rulebook.mjs';
 import { setS1, s1On } from '../../../../permutation-server/web/frontier/fs1.mjs';
 import { knowVillageOre, terrainOreExtra } from './brain.mjs';
@@ -87,11 +87,19 @@ export function createObserver({ base, wallet, wide = false, identity = null, de
     let stores = null, st = null;
     try { st = settled(raw, nowSecs); stores = storesAt(raw, nowSecs, RESOURCE_ORDER).map(s => ({ resource: s.resource, value: s.value, perHour: s.perHour, cap: s.cap })); } catch { stores = null; }
     reads.push('/h/province/<own>');
-    let province = null;
-    try { const pv = await h.province(holding.p, holding.q); if (pv.ok && pv.province) province = { resolvedNext: Number(pv.province.resolvedNext), passableMask: pv.province.passableMask }; } catch { province = null; }
+    let province = null, hosts = null;
+    try {
+      const pv = await h.province(holding.p, holding.q);
+      if (pv.ok && pv.province) {
+        province = { resolvedNext: Number(pv.province.resolvedNext), passableMask: pv.province.passableMask };
+        // (Q-RES2-1 a: my village's own hosts standing in its own province — its guard, with the reserve; plan.mjs guardOf.
+        //  The same province read, the page's own reader; unread stays null: never guessed)
+        try { hosts = hostsIn(pv.province, raw, bell).map(x => ({ troops: Number(x.troops), tile: Number(x.tile), state: Number(x.state) })); } catch { hosts = null; }
+      }
+    } catch { province = null; }
     const wideInv = wide && identity ? wideInventory(me.record, me.citizen, { wallet, programId: identity.programId, seasonAddress: identity.seasonAddress, seasonId: season.seasonId }) : undefined;
     // (external-wide-orders: the page's land stage of its first village — a wide claim needs it final: NotFinal, Custom 24)
     let landStage = null; try { landStage = landState(me.citizen).stage; } catch { landStage = null; }
-    return { ...base0, joined: true, faction, holding, settled: st, stores, province, landStage, ...(wideInv ? { wideInv } : {}) };
+    return { ...base0, joined: true, faction, holding, settled: st, stores, province, ...(hosts ? { hosts } : {}), landStage, ...(wideInv ? { wideInv } : {}) };
   };
 }

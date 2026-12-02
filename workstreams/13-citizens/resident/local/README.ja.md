@@ -86,3 +86,14 @@ r0ze 09:27（inbox 2026-11-30-0927-r0ze-items-21-22.md）。CivBench（arXiv 260
 
 - 隊商・掲示板の返答と送り・環の砦への行軍・投票：住民は送らない（送るのは 6 つの命令と、次の行の広い土地の命令だけ）。隊商は Q4（r0ze の判断待ち）。
 - 広い土地（`--wide`）：（external-wide 以降）住民は入れる。最初の村はページと同じく外側から選び、中心地より外は一か所の申し込み（`FileTicket`）で頼んで、ターンの終わりの決着を待つ（最大 72 ターン。`brain.mjs` `TICKET_WAIT_BELLS`）。（external-wide-orders 以降）広い土地の命令もページと同じに使う：辺境の村 → 入植の費用を貯める → 広い土地の取得 → 広い村 → 訓練・編成 → となりの州の砦への進軍、また接する広い土地への遠征（通れる道があるときだけ）。どれも 1 ターン 1 行動で、中継とプログラムがページと同じに判定する。中継はもう `--no-wide-orders` を付けられない（ランチャーが付けない。中継の選択肢としては残る）。`--plan` では ④ の計画の手にもなる（`workstreams/04-execution` `WIDE_ORDERS`）。
+
+## 建物を先に・科学を差し出す・計画の手が約束（recs-res2-mcp2、2026-12-02、Q-RES2-1・2・4・5 のおすすめ案）
+
+r0ze 12:04（inbox 2026-12-02-1204-r0ze-omakase.md）。根拠は `reports/research-res2.md`（Unciv・Freeciv・FreeCol・UAlbertaBot・CivBench の実装）と `reports/item13-residents-local.md`（実際の世界 3 回）。
+
+- **建物を先に（Q-RES2-1 a＋b、`plan.mjs` `buildFirst`）**：計画に入れなかった建物が足りない資源（例：食料）を使う訓練は、村の守り（予備兵＋自分の州に立っている自分の部隊。`guardOf`）がすでに部隊 1 つ分（100）あるあいだ、計画に入れない。入れなかった訓練は `left` に理由付きで書く（「stands aside for my builds …」）。足りないのが食料なら、食料の建物（食料を使わない）を計画の最初の建物にする。払える建物ばかりの村の計画は前と同じ。`PLAN_LIMITS.buildFirst: false` は測るときだけの前の動き。
+  - 測った結果（同じ出発の村を 240 ターン、住民自身の計画と頭脳で動かす。`evidence/recs-res2-mcp2/sim/starve2.mjs`）：建物 9 → 18、最後の建物 99 ターン目 → 232 ターン目、終わりの木 1,484 → 101・石 1,281 → 264、計画の停止 0 → 0。
+  - 自分の州に立っている自分の部隊は、観測に `hosts` として入る（`observe.mjs`、ページと同じ `hostsIn`。読めないときは予備兵だけで数える）。
+- **科学を差し出す（Q-RES2-2 a、`brain.mjs` `researchCandidate`）**：`--goals` を付け、世界が科学を判定しているとき（`obs.winPaths` の science が live）、村の余った科学（計画と蓄えを超えた分、10 以上）を、自分の国がいちばん近い開いた技術（`own.nearest`、運営の住民と同じ選び方）へ差し出す。命令はページと同じ `ResearchPledge`（同じ中継）。1 ターン 1 手。払える計画の建物が先、余った在庫での訓練・編成・収穫より前。`--plan` のときは、計画の手が待つだけのターン（在庫・建設の列・州の決着）にだけ出す。計画の手の代わりには出さない。科学が無い世界、`--goals` なしでは何も変わらない。`ResearchApply`（国の技術を村に入れる）は入れていない。
+- **計画の手が約束（Q-RES2-4 a、`runner.mjs`）**：`--plan` のとき、計画の手そのものが約束（測るのは `scripts/ai-metrics` の RAG@N）。`--commit-log` は世界ごとに 1 回そう書き（`commit` / `plan-steps`）、provider が出した別の約束は取らない（`refused` と理由）。`--plan` なしの動きは前と同じ。
+- **広い村の訓練は蔵を確かめてから（Q-RES2-5 a）**：ページ・運営の住民・この住民が共に使う計画（`permutation-server/web/frontier/flocalplay-wide-plan.mjs`）が、広い村の蔵で訓練の費用を払えないとき、命令を出さずに `wait: 'stores'`（足りない資源付き）で待つ。この住民の計画の手はそのあいだ待つ。

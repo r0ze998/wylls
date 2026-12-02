@@ -148,6 +148,7 @@ workstreams/03-composability/mcp/test/context.test.mjs
 workstreams/03-composability/mcp/test/external-resident.test.mjs
 workstreams/03-composability/mcp/test/fate.test.mjs
 workstreams/03-composability/mcp/test/local-play-readonly.test.mjs
+workstreams/03-composability/mcp/test/local-play-recs-mcp2.test.mjs
 workstreams/03-composability/mcp/test/local-play-territory.test.mjs
 workstreams/03-composability/mcp/test/local-play-world-goals.test.mjs
 workstreams/03-composability/mcp/test/lost-answer.test.mjs
@@ -573,6 +574,7 @@ permutation-gateway/test/web-sdk.test.mjs
 scripts/demo/sixnation/test/cli.test.mjs
 workstreams/01-national-strategy/test/coop.entry-focus-world.test.mjs
 workstreams/03-composability/mcp/test/initialize-params.test.mjs
+workstreams/03-composability/mcp/test/public-recs-mcp.test.mjs
 workstreams/03-composability/mcp/test/request-id-type.test.mjs
 workstreams/03-composability/mcp/test/session-id-on-success.test.mjs
 workstreams/03-composability/mcp/test/ws04-acts-settings.test.mjs

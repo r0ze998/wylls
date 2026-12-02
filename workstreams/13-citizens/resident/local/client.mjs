@@ -9,7 +9,14 @@
 //     [--allow-paid-model (with --provider claude only)]
 //
 // (item ㉒) --goals now pushes EVERY win path (permutation-gateway local-play-win-paths.mjs: territory live; science once
-// the judge has research, PR #375; economy/exploration/diplomacy said "not built"), a `paths` log line per turn.
+// the judge has research, PR #375; economy/exploration said "not in local worlds: walletless demo only", diplomacy "not
+// built"), a `paths` log line per turn.
+// (recs-res2-mcp2, r0ze 2026-12-02, Q-RES2-1..5 recommended options) With --goals in a world that judges science the
+// resident PLEDGES its idle Science to its nation's nearest open technology (ResearchPledge, the page's own; brain.mjs
+// researchCandidate; under --plan on a turn the plan's step only waits). A plan stands aside for its builds (plan.mjs
+// buildFirst: no Train that spends what a left-out Build is missing while a host already guards; the Food building
+// first when Food is what is missing). Under --plan the plan's steps ARE the commitments (--commit-log says so once;
+// a provider's own are not taken).
 // --provider dry-model: the model's prompt and answer path without a model (the local rule's choice; counts the prompt,
 // no network, no charge). --provider claude: a REAL model through the Anthropic SDK — PAID, refused without
 // --allow-paid-model; run only with r0ze's OK (inbox *-item22-measure-OK.md). --max-calls caps the calls of one process.

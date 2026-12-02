@@ -9,9 +9,12 @@
 // Nothing here can write: `submit` and `ownerCommand` answer ReadOnly without any request, there is no capability,
 // and the server is built without its write tools (server.mjs `readOnly`). The resident acts — when it acts — only by
 // signing its own transactions for the page's own route (`/gw/f/local-play/act/*`), never through this server.
-import { Game, GameError } from './game.mjs';
+import { Game, GameError, placeId } from './game.mjs';
 import { createTerritoryReader, claimNow, WIDE_READ_SCHEMA } from './local-play-territory.mjs';
 import { storesAt } from '../../../../permutation-server/web/frontier/fland.mjs';
+import { STANCE, NATIONS } from '../../../../permutation-server/web/frontier/herald.mjs';
+import { calmPair } from '../../../../permutation-server/web/frontier/map/relation.mjs';
+import { territoryPlayerAddress, citizenTagOf, heraldTerritoryPlayer } from '../../../../permutation-server/web/frontier/flocalplay-territory.mjs';
 import { RESOURCE_ORDER } from '../../../../permutation-server/web/frontier/resources.mjs';
 import { parseWideInventory } from '../../../../permutation-server/web/frontier/fwide.mjs';
 import { bellAt } from '../../../../permutation-server/web/frontier/clock.mjs';
@@ -19,6 +22,9 @@ import { createGoalsEyes, goalsUrlFor, goalsDigest } from '../../../../permutati
 import { winPathsDigest } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+/** The heartland's last ring (the wide land starts after it): a first home and its sister villages stand within it. */
+const HEARTLAND_RING = 128;
+const ringOf = h => Math.max(Math.abs(Number(h.p)), Math.abs(Number(h.q)), Math.abs(Number(h.p) + Number(h.q)));
 const readOnly = () => ({ status: 403, json: { code: 'ReadOnly', error: 'this MCP server observes a local-play world read-only: it sends nothing' } });
 
 export class LocalPlayGame extends Game {
@@ -71,6 +77,87 @@ export class LocalPlayGame extends Game {
     return this.goalsEyes.lookCtx({ wallet: principal.owner, faction, villages: me.citizen ? villages : [], bell: bellAt(Number(season.genesisTs), now) });
   }
 
+  /**
+   * (Q-MCP2-6 (b) / Q-MCP2-8 (b), owner 2026-12-02) What get_village_status adds on this server, beside the first village
+   * `view` already carries (unchanged): `villages` — every heartland village of the owner as the public herald reads its
+   * own record (GET /h/me/<owner>), each with its stores — and the first home's food NET of the upkeep of the owner's
+   * land tiles (`netFoodPerHour`, `tileUpkeep`): the upkeep is paid from the first home's food (territory rule, #209), and
+   * `perHour` does not count it. The upkeep is the owner's own territory summary (ownUpkeep): not read → null, never 0.
+   */
+  async villageExtras(principal, view) {
+    if (principal.agentId !== principal.owner) throw new GameError('NotOwner', 'a local-play link is the resident\'s own (agentId = owner)');
+    const ctx = await this.context();
+    const me = await this.herald.me(principal.owner);
+    if (!me.ok) throw new GameError('HeraldUnavailable', `the owner's record: ${me.code ?? me.error}`, { retryable: true });
+    const names = view.resources, now = view.now;
+    const homes = (me.holdings ?? []).filter(h => ringOf(h) <= HEARTLAND_RING);
+    const villages = homes.map((h, i) => {
+      const pl = { kind: 'holding', p: Number(h.p), q: Number(h.q), site: Number(h.site) };
+      return { placeId: placeId(pl), p: pl.p, q: pl.q, site: pl.site, firstHome: i === 0,
+        stores: storesAt(h, now, names).map(x => ({ resource: x.resource, have: x.value, perHour: x.perHour, cap: x.cap })) };
+    });
+    const first = villages[0] ?? null;
+    if (!first) return { villages, netFoodPerHour: null, tileUpkeep: { known: false, why: 'the owner has no village in the heartland: no first home pays an upkeep' } };
+    const foodPerHour = first.stores[0].perHour;
+    let up;
+    try { up = await this.ownUpkeep(principal, ctx); } catch (e) { up = { known: false, why: `${e?.code ?? 'Error'}: ${String(e?.message ?? e).slice(0, 160)}` }; }
+    if (!up.known) return { villages, netFoodPerHour: null, tileUpkeep: { known: false, why: up.why } };
+    return { villages, netFoodPerHour: foodPerHour - up.foodPerHour, tileUpkeep: { known: true, tiles: up.tiles, foodPerHour: up.foodPerHour, unpaid: up.unpaid, paidBy: first.placeId } };
+  }
+
+  /**
+   * The upkeep of the owner's own land tiles, food per hour, from its own territory summary: the herald's public
+   * `/h/world/wide/territory/player/<own Citizen>` (the page's read; a local world's herald answers it in every world,
+   * `player: null` when the owner never claimed a tile = no tile = 0). One GET, nothing else: get_village_status stays
+   * GETs only (the relay's account read is get_territory_status's). → `{known: true, tiles, foodPerHour, unpaid}` or
+   * `{known: false, why}` (the herald did not answer it, or its answer was not understood: not known, never 0). The same
+   * number get_territory_status answers (own.upkeepFoodPerHour).
+   */
+  async ownUpkeep(principal, ctx) {
+    const citizen = this.addresses.of('Citizen', { wallet: principal.owner }), tag = citizenTagOf(citizen);
+    const at = territoryPlayerAddress(this.addresses.season, ctx.programId, citizen);
+    const r = await this.json('GET', `${this.heraldBase}/h/world/wide/territory/player/${citizen}`);
+    const got = !r.transport && r.status === 200 ? heraldTerritoryPlayer(r.json, { citizen, address: at, tag, pins: { seasonAddress: this.addresses.season, program: ctx.programId } }) : null;
+    if (!got) return { known: false, why: `the herald did not answer the owner's territory summary (${r.transport ? 'network' : `HTTP ${r.status}`}${!r.transport && r.status === 200 ? ', an answer not understood' : ''}): the upkeep of its land is not known here` };
+    const pl = got.player;
+    return { known: true, tiles: pl?.tiles ?? 0, foodPerHour: (pl?.upkeepMilliPerHour ?? 0) / 1000, unpaid: pl?.unpaid === true };
+  }
+
+  /**
+   * (Q-MCP2-4 (b), owner 2026-12-02) The owner's nation's relations, read only, the owner's own nation's view:
+   *   nations   the herald's public nations feed (/h/nations.json, the 6 × 6 stance table the page reads): for each other
+   *             nation `stance` = row [own][other] (the owner's nation's declared stance toward it) and `theirStance` =
+   *             row [other][own]; the words are the feed's (war / pass / ally). Feed not read → stances 'unavailable'.
+   *   villages  for each of the owner's own heartland villages, its Province's `relations` bits (item ㉔-3, map/relation.mjs
+   *             calmPair: bit a*8+b set = nations a and b do not fight there) → ally | hostile for each other nation.
+   * Both are reads the page makes for anyone; nothing is proposed, voted or sent.
+   */
+  async relations(principal) {
+    if (principal.agentId !== principal.owner) throw new GameError('NotOwner', 'a local-play link is the resident\'s own (agentId = owner)');
+    await this.context();
+    const { now } = await this.season();
+    const me = await this.herald.me(principal.owner);
+    if (!me.ok) throw new GameError('HeraldUnavailable', `the owner's record: ${me.code ?? me.error}`, { retryable: true });
+    const nation = me.citizen ? Number(me.citizen.faction) : null;
+    if (!Number.isInteger(nation) || nation < 0 || nation >= NATIONS) throw new GameError('NoNation', 'the owner has not joined a nation yet (join first): relations are a nation\'s', { retryable: true });
+    const others = Array.from({ length: NATIONS }, (_, f) => f).filter(f => f !== nation);
+    const feed = await this.herald.nations();
+    const word = v => STANCE[v] ?? null;
+    const nations = others.map(f => ({ nation: f, stance: feed.ok ? word(feed.nations.stances[nation][f]) : null, theirStance: feed.ok ? word(feed.nations.stances[f][nation]) : null }));
+    const villages = [];
+    for (const h of (me.holdings ?? []).filter(x => ringOf(x) <= HEARTLAND_RING)) {
+      const p = Number(h.p), q = Number(h.q), site = Number(h.site);
+      const r = await this.herald.province(p, q);
+      const bits = r.ok ? r.province?.relations : undefined;
+      villages.push({ placeId: placeId({ kind: 'holding', p, q, site }), p, q, site,
+        relations: bits === undefined || bits === null ? null : others.map(f => ({ nation: f, relation: calmPair(bits, nation, f) ? 'ally' : 'hostile' })),
+        ...(bits === undefined || bits === null ? { why: `Province ${p},${q} could not be read: ${r.code ?? r.error ?? 'no relations in the record'}` } : {}) });
+    }
+    return { asOf: new Date(now * 1000).toISOString(), nation, stances: feed.ok ? 'ok' : 'unavailable', ...(feed.ok ? {} : { stancesWhy: `the herald's nations feed: ${feed.code ?? feed.error}` }), nations, villages,
+      notes: ['stance / theirStance are the nations\' declared stances (the herald\'s nations feed); relation is what the Province record of that village says now (ally: the two nations do not fight there; hostile: they fight when they meet there).',
+        'Nations are numbered 0-5 as the game\'s records number them (a screen may show them from 1). Read only: nothing is proposed, voted or sent from here.'] };
+  }
+
   /** The relay's read-only account read → `[Uint8Array | null]` (an account of another program is answered as absent). */
   async wideRead(addresses) {
     let res;
@@ -118,9 +205,10 @@ export class LocalPlayGame extends Game {
    * The world's context: the relay's public pins (`/f/local-play/info`: localnet only) and the herald's Season id,
    * which must derive the very Season address the relay pins (fail closed otherwise). TTL reuse as Game's.
    */
-  async context() {
+  async context({ fresh = false } = {}) {
     const t = this.now();
-    if (this.pinned && t - this.pinnedAt < this.contextTtlMs) return this.pinned;
+    // ({fresh: true}: get_cooperation_status's before / after boundaries read the world now, as Game.context — Q-MCP2-9)
+    if (!fresh && this.pinned && t - this.pinnedAt < this.contextTtlMs) return this.pinned;
     const info = await this.json('GET', `${this.relay}/f/local-play/info`);
     if (info.transport || info.status !== 200) throw new GameError('RelayUnreachable', 'the world did not answer GET /gw/f/local-play/info', { retryable: true });
     const i = info.json;

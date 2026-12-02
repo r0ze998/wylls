@@ -62,8 +62,9 @@ function science({ answer, faction }) {
   const mineRows = techs.filter(t => t.mine);
   const own = me === null ? null : {
     known: mineRows.filter(t => t.mine.known).length, worldFirsts: firstsBy[me],
-    // (the open tech the nation is nearest to: least left to pay — #375 aiTechOf's own pick)
-    nearest: (() => { const o = mineRows.filter(t => t.open && !t.mine.known && t.mine.refusal === null).sort((a, b) => a.mine.left - b.mine.left || a.id - b.id)[0]; return o ? { tech: o.key, left: o.mine.left, cost: o.mine.cost, firstTaken: int(o.firstBell) } : null; })(),
+    // (the open tech the nation is nearest to: least left to pay — #375 aiTechOf's own pick; `id`: the tech's number, what
+    //  a ResearchPledge names — Q-RES2-2 a, the resident's own pledge, workstreams/13-citizens resident/local/brain.mjs)
+    nearest: (() => { const o = mineRows.filter(t => t.open && !t.mine.known && t.mine.refusal === null).sort((a, b) => a.mine.left - b.mine.left || a.id - b.id)[0]; return o ? { tech: o.key, id: o.id, left: o.mine.left, cost: o.mine.cost, firstTaken: int(o.firstBell) } : null; })(),
   };
   const leader = firstsBy.map((n, f) => ({ nation: f, worldFirsts: n })).sort((a, b) => b.worldFirsts - a.worldFirsts || a.nation - b.nation)[0];
   // (one warning, from public facts only: a rival took a world first the resident's nation was paying toward)

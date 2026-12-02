@@ -21,12 +21,15 @@ const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const noArgs = { type: 'object', properties: {}, additionalProperties: false };
 const FOG = 'Public chain data through the public herald (the game\'s fog of war is drawn by the client and hides nothing on chain).';
 
+// (Q-MCP2-10 (a), owner 2026-12-02) Seasons were abolished on 2026-11-23: the world is continuous. The tool NAMES
+// (get_world_season, get_season_final) and the answers' fields ("season", "final") stay as they are — clients call them —
+// but the titles, descriptions and error texts speak of the world; where a text must name a wire field it quotes it.
 export const PUBLIC_TOOLS = Object.freeze([
-  { name: 'get_world_season', cost: 1, title: 'World season',
-    description: `The world's season record: season id, program, cluster, bell length, genesis and the herald's latest read time. ${FOG} No change.`,
+  { name: 'get_world_season', cost: 1, title: 'World record',
+    description: `The world's own record: its id (the answer's "season" field: the chain's name for the world's record; the world is continuous and has no rounds that end), program, cluster, turn length, genesis and the herald's latest read time. ${FOG} No change.`,
     inputSchema: noArgs },
   { name: 'get_standings', cost: 2, title: 'Standings',
-    description: `The herald's latest standings file as published (nations and villages ranked by the season's public counters). ${FOG} No change.`,
+    description: `The herald's latest standings file as published (nations and villages ranked by the world's public counters). ${FOG} No change.`,
     inputSchema: noArgs },
   { name: 'get_nations', cost: 2, title: 'Nations',
     description: `The nations' public state: stances between nations, open proposals, expelled villages, domestic raids. ${FOG} No change.`,
@@ -34,8 +37,8 @@ export const PUBLIC_TOOLS = Object.freeze([
   { name: 'get_sieges', cost: 2, title: 'Sieges',
     description: `The latest bell's sieges and keeps as the herald published them. ${FOG} No change.`,
     inputSchema: noArgs },
-  { name: 'get_season_final', cost: 1, title: 'Season results',
-    description: `The season's final results once the season has ended (NotFound before). ${FOG} No change.`,
+  { name: 'get_season_final', cost: 1, title: 'Final results',
+    description: `The world's final results, published only when a world has been closed for good: NotFound until then, which is the usual answer (the world is continuous and is not closed on a schedule). ${FOG} No change.`,
     inputSchema: noArgs },
   { name: 'get_public_holding', cost: 1, title: 'Holding',
     description: `One Holding (a village site) by its coordinates: its owner Citizen's address, order and generation, decoded from the account bytes and checked against the site asked. ${FOG} No change.`,
@@ -61,8 +64,8 @@ export class PublicError extends Error {
 }
 
 /**
- * The reads behind the tools: one herald client (public `/h/*` only). The season is pinned from `/h/season` (the
- * herald client checks decoded accounts against it) and re-read at most every `seasonTtlMs`.
+ * The reads behind the tools: one herald client (public `/h/*` only). The world's record (the Season account) is pinned
+ * from `/h/season` (the herald client checks decoded accounts against it) and re-read at most every `seasonTtlMs`.
  */
 export class PublicReader {
   constructor({ herald = null, base = null, fetch: f = globalThis.fetch, now = Date.now, seasonTtlMs = 15_000 } = {}) {
@@ -79,7 +82,7 @@ export class PublicReader {
   async pin() {
     if (this.season && this.now() - this.seasonAt < this.seasonTtlMs) return this.season;
     const r = await this.h.season();
-    if (!r.ok) throw PublicReader.fail(r, 'the season');
+    if (!r.ok) throw PublicReader.fail(r, 'the world\'s record');
     this.season = r; this.seasonAt = this.now();
     this.h.pin(String(r.record.season));
     return r;
@@ -94,7 +97,7 @@ export class PublicReader {
   async get_standings() { await this.pin(); const r = await this.h.standings(); if (!r.ok) throw PublicReader.fail(r, 'the standings'); return { standings: plain(r.standings) }; }
   async get_nations() { await this.pin(); const r = await this.h.nations(); if (!r.ok) throw PublicReader.fail(r, 'the nations'); return { nations: plain(r.nations) }; }
   async get_sieges() { await this.pin(); const r = await this.h.sieges(); if (!r.ok) throw PublicReader.fail(r, 'the sieges'); return { sieges: plain(r.sieges) }; }
-  async get_season_final() { await this.pin(); const r = await this.h.final(); if (!r.ok) throw PublicReader.fail(r, 'the season results'); return { final: plain(r.final) }; }
+  async get_season_final() { await this.pin(); const r = await this.h.final(); if (!r.ok) throw PublicReader.fail(r, 'the world\'s final results'); return { final: plain(r.final) }; }
 
   async get_public_holding(args) {
     const { p, q, site } = args;

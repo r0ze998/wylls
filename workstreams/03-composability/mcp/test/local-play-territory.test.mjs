@@ -13,7 +13,7 @@ import { Auth } from '../src/auth.mjs';
 import { createWyllsMcp } from '../src/server.mjs';
 import { createHandler, listen } from '../src/http.mjs';
 import { LocalPlayGame } from '../src/local-play-game.mjs';
-import { TOOLS, TERRITORY_TOOL } from '../src/tools.mjs';
+import { TOOLS, TERRITORY_TOOL, READ_ONLY_HIDDEN } from '../src/tools.mjs';
 import { localPlaySettings } from '../bin/local-play-settings.mjs';
 import { WIDE_READ_SCHEMA } from '../src/local-play-territory.mjs';
 import { fakeTerritoryWorld, captureBytes, provinceRecord, playerRecord, PROGRAM, WALLET, OTHER, SEASON_ID } from './territory-fixture.mjs';
@@ -40,7 +40,8 @@ async function readOnlyServer(w, { pageOrigin = PAGE, game = null } = {}) {
   handler = createHandler({ auth, mcp, rateLimit: { burst: 10_000, everySecs: 2 } });
   return { srv, issuer, auth, mcp, game: g, clock, sent, close: () => new Promise(r => srv.close(r)) };
 }
-const READ_NAMES = TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan').map(t => t.name);
+// (Q-MCP2-5 (b) / Q-MCP2-4 (b), 2026-12-02: no operation tools on the read-only server; get_relations is there)
+const READ_NAMES = [...TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan' && !READ_ONLY_HIDDEN.includes(t.name)).map(t => t.name), 'get_relations'];
 
 test('T1 the tool is listed only with the page origin; it is read-only, takes no arguments, and no write tool comes with it', async () => {
   const w = await world();

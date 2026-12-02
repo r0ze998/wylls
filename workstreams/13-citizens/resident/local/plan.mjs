@@ -7,6 +7,9 @@
 // land's own (external-wide-orders: WideClaim, WideTrain/WideMuster/WideDepart, the rim → wide Expedition; wide.mjs);
 // never a caravan (owner question Q4).
 //
+// (Q-RES2-1 a + b, r0ze 2026-12-02) BUILD FIRST: a plan never lets a Train spend what a left-out Build is missing once a
+// host guards the village, and plans the Food building first when Food is what is missing (buildFirst).
+//
 //   makePlanSteps(obs, goal)   → the steps of a new plan, each with what must still be true when it is sent (`expect`)
 //   checkStep(step, obs, mem)  → {go: candidate} | {wait: why} | {replan: why} — the same checks the page makes
 //                                (buildOffers, trainCost, the host rules, resident_ok); a step whose world changed under
@@ -36,6 +39,13 @@ export const PLAN_LIMITS = Object.freeze({
   /** (item ㉒) a step is planned only when the stock the plan leaves, plus production, pays for it within this many turns
    *  after the step before it (CivBench's RAG@K window K = 10; the commitment log's due limit, owner Q-CB-4) */
   affordWithinBells: 10,
+  /** (Q-RES2-1 a+b, r0ze 2026-12-02) BUILD FIRST: a Train that spends a resource a left-out Build is missing is left out
+   *  too while the village's guard already holds one host (`guardTroops`), and when Food is what a Build is missing the
+   *  Food building (it costs no Food) is planned first. `false`: the planner before it — an ABLATION for measurements
+   *  and tests only. */
+  buildFirst: true,
+  /** (Q-RES2-1 a) "one host": the reserve's spearmen plus the village's own hosts in its province (guardOf) */
+  guardTroops: 100,
 });
 
 const stockOf = obs => (obs?.stores ?? []).map(s => s.value);
@@ -88,20 +98,79 @@ export function makePlan(obs, goal, { limits = PLAN_LIMITS, mem = null } = {}) {
   if (held(steps[0])) { const i = steps.findIndex(st => !held(st)); if (i > 0) steps.unshift(...steps.splice(i, 1)); }
   // (external-wide-orders: the wide land's steps first, each followed by two of the village's own — wideSteps)
   const front = mem ? wideSteps(obs, mem, { limits }) : [];
-  const { kept, left } = affordable(obs, steps, { limits, front });
+  const { kept, left } = limits.buildFirst === false ? affordable(obs, steps, { limits, front }) : buildFirst(obs, steps, { limits, front, held });
   if (!kept.some(st => st.name === 'Build' || st.name === 'Train') && !front.length) return { steps: [], left };
   // (a touch before its claim stays next to it: builds between them would spend the saved cost — live run2)
   if (front[0]?.name === 'Harvest') kept.unshift(...front); else front.forEach((w, k) => kept.splice(k * 3, 0, w));
   return { steps: kept, left };
 }
 
-/** (item ㉒) The village's steps a plan can pay for, in order, and the ones left out with what they miss. Pure. */
-export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [] } = {}) {
+/** The village's guard a plan starts from: the reserve's spearmen and its own hosts standing in its own province
+ *  (observe.mjs `hosts`, the page's hostsIn; not read: the reserve alone — low, never high). */
+export const guardOf = obs => Number(obs?.settled?.reserve?.[0] ?? 0) + (obs?.hosts ?? []).reduce((n, h) => n + (Number(h?.troops) > 0 ? Number(h.troops) : 0), 0);
+
+/**
+ * (Q-RES2-1 a + b, r0ze 2026-12-02 "the recommended options"; basis reports/research-res2.md §2: Unciv "don't make any
+ * military units here. Infrastructure first!", Freeciv "no need to defend yet" without danger, FreeCol BUILDING 0.9 vs
+ * DEFENCE 0.1 and its goods wish for what a build lacks, UAlbertaBot's blocking queue — a lower item may not take the
+ * inputs of the item above it. Live, item13 g1: no build after turn 52, every plan `Harvest, Train, Train, Muster`, 25
+ * trainings, wood 1,233 / stone 1,295 idle.)
+ * `affordable()` run to a fixed point over what the left-out Builds are missing:
+ *   (b) Food among it → the Food building is the plan's first build (the chain's own first Food copy moved up, or the
+ *       next Food copy in place of the chain's last build) — it costs no Food, and it is what makes the Food;
+ *   (a) a Train whose cost uses one of the missing resources is left out too, once the guard (guardOf + the plan's own
+ *       trainings) holds `limits.guardTroops`.
+ * → affordable()'s `{kept, left, turns}`; a left-out Train says which Build it stands aside for. Pure.
+ */
+export function buildFirst(obs, steps, { limits = PLAN_LIMITS, front = [], held = () => false } = {}) {
+  let order = steps, r = affordable(obs, order, { limits, front }), seen = '';
+  for (let pass = 0; pass < 4; pass++) {
+    const spare = spareOf(r.left);
+    const key = [...spare.keys()].sort().join(',');
+    if (!spare.size || key === seen) break;
+    seen = key;
+    if (spare.has('Food')) order = foodFirst(obs, order, held);
+    r = affordable(obs, order, { limits, front, spare });
+  }
+  return r;
+}
+/** What the left-out Builds are missing: resource name → the first such Build's note ("Ore copy 3"). */
+function spareOf(left) {
+  const m = new Map();
+  for (const l of left) if (l.name === 'Build') for (const res of Object.keys(l.missing ?? {})) if (!m.has(res)) m.set(res, `${BUILD_ITEMS[l.item].resource} copy ${l.copy ?? '?'}`);
+  return m;
+}
+/** (Q-RES2-1 b) The steps with the Food building as the first Build (unless a refusal holds it, or it costs Food). */
+function foodFirst(obs, steps, held) {
+  const food = BUILD_ITEMS.find(b => b.resource === 'Food' && b.cost);
+  if (!food || !PLAN_ITEMS.includes(food.item)) return steps;
+  const isB = st => st.name === 'Build', isFood = st => isB(st) && st.fields.item === food.item;
+  const out = [...steps], firstB = out.findIndex(isB);
+  if (firstB < 0 || isFood(out[firstB])) return steps;
+  const at = out.findIndex(isFood);
+  let step;
+  if (at >= 0) [step] = out.splice(at, 1);
+  else {
+    const n = copyNumber(obs.settled, food.item);
+    step = { name: 'Build', fields: { item: food.item }, expect: { copy: n }, note: `Food copy ${n}` };
+    // (the plan keeps its length: the chain's last build — the highest copy of its item — makes room)
+    out.splice(out.map(isB).lastIndexOf(true), 1);
+  }
+  if (duplicateCost(food.cost[0], step.expect.copy) > 0 || held(step)) return steps;
+  step = { ...step, note: `${step.note}: first, Food is what my other builds are missing` };
+  out.splice(Math.min(firstB, out.length), 0, step);
+  return out;
+}
+
+/** (item ㉒) The village's steps a plan can pay for, in order, and the ones left out with what they miss. Pure.
+ *  `spare` (Q-RES2-1 a, buildFirst): the resources the left-out Builds are missing — a Train that spends one is left out
+ *  while the guard holds `limits.guardTroops`. */
+export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [], spare = null } = {}) {
   const stock = [...stockOf(obs)], pv = Number(obs.programVersion ?? 1), win = limits.affordWithinBells;
   // (`affordWithinBells: null`: the plan before item ㉒, nothing left out — an ABLATION for measurements and tests only)
   if (win === null) return { kept: [...steps], left: [], turns: null };
   const rate = rateOf(obs);
-  let reserve = Number(obs.settled?.reserve?.[0] ?? 0);
+  let reserve = Number(obs.settled?.reserve?.[0] ?? 0), guard = guardOf(obs);
   if (front.some(st => st.name === 'WideClaim')) (claimCost(obs).need ?? []).forEach((c, r) => { stock[r] -= c; });
   const kept = [], left = [], gone = new Set();
   let t = 0;
@@ -114,6 +183,10 @@ export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [] } = {}
     }
     const cost = st.name === 'Build' ? BUILD_ITEMS[st.fields.item].cost.map((c, r) => planCost(st, r, c)) : st.name === 'Train' ? trainCost(st.fields.unit, st.fields.n, pv) : null;
     if (!cost) { kept.push(st); t += 1; continue; }
+    if (st.name === 'Train' && spare?.size && guard >= limits.guardTroops) {
+      const eats = RESOURCE_ORDER.filter((res, r) => cost[r] > 0 && spare.has(res));
+      if (eats.length) { leave(st, {}, null, `stands aside for my builds: it would spend ${eats.join(', ')}, which ${spare.get(eats[0])} is missing, and my guard already holds a host (${guard} spearmen)`); continue; }
+    }
     const m = missingOf({ stores: rate.map(perHour => ({ perHour })) }, cost, stock);
     const wait = m.turns === null ? null : Math.max(1, m.turns);
     if (wait === null || wait > win) {
@@ -122,7 +195,7 @@ export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [] } = {}
       continue;
     }
     rate.forEach((ph, r) => { stock[r] += (ph * wait) / 6 - (cost[r] ?? 0); });
-    if (st.name === 'Train') reserve += st.fields.n;
+    if (st.name === 'Train') { reserve += st.fields.n; guard += st.fields.n; }
     t += wait; kept.push(st);
   }
   return { kept, left, turns: t };

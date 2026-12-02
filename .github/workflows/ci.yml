@@ -304,6 +304,13 @@ jobs:
       - name: Workstream 13 local resident, #406 tile/final deadlock and the other reviewed local tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-res2*.test.mjs'
+      # recs-res2-mcp2 (Q-RES2-1 a+b, Q-RES2-2 a, Q-RES2-4 a): the planner keeps building (no Train that spends what a
+      # left-out Build is missing while a host guards; the Food building first; a 240-turn village measured before/after),
+      # the resident's own ResearchPledge (the page's intent check takes it; under a plan only on a turn its step waits),
+      # and plan steps as the commitments. Hand-made villages and stand-in ports: no network, no key, no process.
+      - name: Workstream 13 local resident, build-first plans, the research pledge and plan-step commitments (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-recs-res2*.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse

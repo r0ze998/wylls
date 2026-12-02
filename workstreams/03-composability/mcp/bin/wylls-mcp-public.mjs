@@ -18,13 +18,13 @@ if (s.keys) {
   try { keys = new KeyRing({ file: s.keys, log }); } catch (e) { console.error(e instanceof KeyFileError ? `WYLLS_MCP_PUBLIC_KEYS: ${e.message}` : 'WYLLS_MCP_PUBLIC_KEYS: the key file could not be read'); process.exit(2); }
 }
 let audit = null;
-try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: s.auditSalt, server: 'public' }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
+try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: s.auditSalt, server: 'public', retentionDays: s.auditRetentionDays }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
 const reader = new PublicReader({ base: s.herald });
 const mcp = createPublicMcp({ reader, log });
 const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, log });
-log(`keys: ${keys ? `${keys.size} loaded` : 'none'}; anonymous: ${s.anonymous ? 'on' : 'off'}; audit: ${audit ? 'on' : 'off'}; trust proxy: ${s.trustProxy ? 'on' : 'off'}`);
+log(`keys: ${keys ? `${keys.size} loaded` : 'none'}; anonymous: ${s.anonymous ? 'on' : 'off'}; audit: ${audit ? `on (${s.auditRetentionDays ? `lines older than ${s.auditRetentionDays} days are dropped` : 'no retention limit'})` : 'off'}; trust proxy: ${s.trustProxy ? 'on' : 'off'}`);
 log(`tools: ${mcp.tools.join(', ')}`);
-if (s.remoteBind) log(`warning: listening on ${s.host}, not loopback (WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1)${s.origin.startsWith('http:') ? '; the origin is http, so keys cross the network in plaintext' : ''}`);
+if (s.remoteBind) log(`warning: listening on ${s.host}, not loopback (WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1)${s.origin.startsWith('http:') ? '; the public origin is a loopback http one, so a client reaching this host by another name sends its key in plaintext' : ''}`);
 const srv = await listen(handler, { port: s.port, host: s.host });
 log(`listening on http://${s.host}:${s.port}/public/mcp (public endpoint ${s.endpoint})`);
 const stop = () => srv.close(() => process.exit(0));
