@@ -24,6 +24,8 @@
 //       turns of Keep looking, EN + JA; the standings name the winners first;
 //   R8  PR CI runs the browser check (demo/test-gaps-33-race.mjs on the built page joined by the world's keyless test
 //       join: the line's place folded and unfolded, the count to the result, gone after it) — walletless-demo, muted;
+//   R9  two hand cases of sciLeft that no game and no earlier test tells apart: the count is rounded UP (never a turn
+//       sooner than the pace gives), and the pace is all the science paid over all the turns, not the last tech's gap;
 //   R7  (todo, D-test-gaps-33-1 / Q-TG33-1) the same exactness while the PLAYER researches: false today — a tech the
 //       player learns first makes the rivals' techs cheaper, and the count is 2–30 turns too high.
 // Each assertion fails on a deliberate break (reports/test-gaps-33.md). Nothing signs, no socket, no port.
@@ -311,4 +313,19 @@ test('R8: PR CI runs the browser check of test-gaps-33 (walletless-demo, muted, 
   assert.match(src, /testPlay\.join\(0\)/, 'joined by the keyless test join');
   assert.doesNotMatch(src, /data-act="join"|\.click\([^)]*join/i, 'the page\'s Join is never pressed');
   assert.match(src, /nothing signed but the load-time preflight/, 'and it counts what the page signs');
+});
+
+// ------------------------------------------------------------------ R9
+// (in the scripted games the AI's techs come at even gaps and the division leaves no rest, so "round to nearest" and
+//  "the last tech's gap alone" read the same there — and #429's hand cases all leave a rest of .8 or none)
+test('R9: sciLeft rounds the count up, and reads the pace from everything paid over all the turns (two hand cases)', () => {
+  const at = rows => ALL6.map(n => rows[n] ?? [null, null, null, null]);
+  const sm = rows => ({ start: 43, cost: 60, need: 3, disc: [2000, 3], at: at(rows) });
+  // Borealis learned techs 0 and 1 at 79 and 115 (120 science in 72 turns); three other nations know techs 2 and 3
+  // → its last tech costs 24: 24 × 72 ÷ 120 = 14.4 turns of pledging, d of them done → 15 − d (rounded up), never 14 − d
+  const three = { 1: [79, 115, null, null], 0: [null, null, 90, 91], 2: [null, null, 92, 93], 3: [null, null, 94, 95] };
+  for (const d of [1, 2, 5, 9]) assert.equal(GH.sciLeft(sm(three), 1, 115 + d), 15 - d, `${d} turns after its second tech`);
+  // uneven gaps: techs at 61 and 115 — still 120 science in 72 turns: 60 × 72 ÷ 120 = 36 turns for the last, one done
+  assert.equal(GH.sciLeft(sm({ 1: [61, 115, null, null] }), 1, 116), 35);
+  assert.equal(GH.sciLeft(sm({ 1: [97, 115, null, null] }), 1, 116), 35);
 });
