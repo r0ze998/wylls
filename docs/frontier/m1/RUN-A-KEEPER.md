@@ -129,7 +129,7 @@ token_file = "keeper.token"              # bearer token for the API
 master_seed_file = "keeper.seed"
 journal = "keeper.journal.sqlite"
 beneficiary_key_file = "beneficiary.key" # needed for the `claims` role
-# race_jitter_slots = 2                  # random 0..n-slot start on play writes when several keepers race
+# race_jitter_slots = 0                  # random 0..n-slot start on play writes when several keepers race (default 0 = off)
 # backup_delay_slots = 0                 # v1.12: settles wait n slots after first eligible, then re-read the transit (a backup keeper: 8)
 # contested_slots = 2
 # nonce_switch_slots = 2

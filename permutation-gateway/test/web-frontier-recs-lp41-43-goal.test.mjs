@@ -39,7 +39,8 @@ function record({ turn = 80, player = 0, castles = castlesAt(), result = null, s
 
 // ------------------------------------------------------------------ Q-LP41-1 (a)
 test('Q-LP41-1 (a): the card names the nearest rival win — path and turns — and the player\'s best path (EN + JA)', () => {
-  // Fjordal (5) holds the marker 40 of 65 turns: 25 left; Borealis (1) knows 1 tech 37 turns into research: 3 × 37 − 37 = 74 left
+  // Fjordal (5) holds the marker 40 of 65 turns: 25 left; Borealis (1) knows 1 tech but the record has no learn bells
+  // (`at`), so its science gives no count (sciLeft null) and stands only as progress
   const g = record({ turn: 80, sci: { known: [0, 1, 0, 0, 0, 0] }, exp: { holder: 5, since: 40, held: 40 } });
   const m = H.cardModel(g), race = H.raceOf(m);
   assert.deepEqual(race.near, { nation: 5, path: 'exploration', left: 25, pace: false });
@@ -75,6 +76,53 @@ test('Q-LP41-1 (a): the card names the nearest rival win — path and turns — 
   // none of it after the result, nor before the goal is posted
   assert.equal(H.raceOf(H.cardModel(record({ result: { state: 'lost', bell: 80, nations: [5], paths: [{ path: 'economy', nations: [5] }] } }))), null);
   assert.equal(H.raceOf(H.cardModel({ ...record(), posted: null })), null);
+});
+
+// ------------------------------------------------------------------ fix-427 (verify-pr427 F2): the science count
+test('fix-427: a science rival\'s turns left come from the science it paid up to its last tech, not "techs ÷ turns since the start"', () => {
+  const at = (rows = {}) => [0, 1, 2, 3, 4, 5].map(n => rows[n] ?? [null, null, null, null]);
+  const sm = (rows, extra = {}) => ({ start: 43, cost: 60, need: 3, disc: [2000, 3], at: at(rows), ...extra });
+  // verify-pr427's game (seed 1, Aster idle): Borealis learned at 79 and 115 (36 turns a tech) and won at 151; the old
+  // count said 52 / 53 / 54 at t147–t150
+  const bor = { 1: [79, 115, null, null] };
+  assert.equal(H.sciLeft(sm(bor), 1, 147), 4);
+  assert.equal(H.sciLeft(sm(bor), 1, 150), 1);
+  assert.equal(H.sciLeft(sm(bor), 1, 116), 35);
+  assert.equal(H.sciLeft(sm({ 1: [79, null, null, null] }), 1, 100), 51, 'two techs to go: 120 science at 60 / 36 a turn, 21 turns paid');
+  // a tech another nation knows costs it 20 % less (48): 120 paid in 72 turns, 25 turns since → 48 − 41.7 → 4 turns
+  assert.equal(H.sciLeft(sm({ ...bor, 0: [null, null, 100, null] }), 1, 140), 4);
+  // what it paid counts the discount it had: Aster knew tech 1 before Borealis → 60 + 48 in 72 turns (1.5 a turn)
+  assert.equal(H.sciLeft(sm({ ...bor, 0: [null, 90, null, null] }), 1, 120), 35, '(60 × 72 − 108 × 5) ÷ 108');
+  // a same-bell tie paid the full price (Q-VR232-1 (a)); 3 techs known: it wins at the end of this turn
+  assert.equal(H.sciLeft(sm({ ...bor, 4: [79, 115, null, null] }), 1, 147), 4);
+  assert.equal(H.sciLeft(sm({ 1: [79, 115, 151, null] }), 1, 151), 0);
+  // its last turn reads "this turn" without "at this pace" (EN; JA already says 「このターン」 alone)
+  assert.equal(H.TEXT.en.raceNear('Borealis', 'science', 0, true), 'Nearest rival win: Borealis by science, this turn.');
+  assert.equal(H.TEXT.en.raceNear('Borealis', 'science', 4, true), 'Nearest rival win: Borealis by science, in about 4 turns at this pace.');
+  assert.equal(H.TEXT.ja.raceNear('ボレアリス', '科学', 0, true), 'いちばん近いライバルの勝利：ボレアリス（科学）、このターン。');
+  // no count: no tech yet, no learn bells, research not started
+  assert.equal(H.sciLeft(sm({}), 1, 100), null);
+  assert.equal(H.sciLeft({ ...sm(bor), at: null }, 1, 147), null);
+  assert.equal(H.sciLeft({ ...sm(bor), start: null }, 1, 147), null);
+  // the world's record carries the bells (demoscience recordOf `at`) and the card's model keeps them
+  const st = S.createScience(); st.start = 43;
+  S.pledge(st, { nation: 1, tech: 0, amount: 60, science: 60, bell: 79 });
+  const rec = S.recordOf(st, 0, 80);
+  assert.deepEqual(rec.at[1], [79, null, null, null]);
+  assert.deepEqual(H.cardModel(record({ turn: 80, sci: rec })).science.at[1], [79, null, null, null]);
+});
+
+test('fix-427: over a whole game a rival wins by science, and its last 12 turns the card names it with the exact turns left (headless, Aster idle)', async () => {
+  const rows = [];
+  const res = await game({ nation: 0, strategy: 'idle', turns: 300, world: 'page', science: true, economy: true, exploration: true,
+    onLook: live => { const g = live.goal(); if (!g || g.posted === null || g.posted === undefined || g.result) return; rows.push({ turn: g.turn, near: H.raceOf(H.cardModel(g))?.near ?? null }); } });
+  assert.equal(res.paths, 'science', `${res.by} by ${res.paths}`);
+  const end = rows[rows.length - 1].turn, winners = res.by.split('+'), NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
+  for (const r of rows.filter(x => x.turn > end - 12)) {
+    assert.equal(r.near?.path, 'science', `t${r.turn}: ${JSON.stringify(r.near)}`);
+    assert.ok(winners.includes(NAMES[r.near.nation]), `t${r.turn}: names ${NAMES[r.near.nation]}, winners ${res.by}`);
+    assert.equal(r.turn + r.near.left, end, `t${r.turn}: ${r.near.left} turns left, the win came at t${end}`);
+  }
 });
 
 // ------------------------------------------------------------------ Q-LP41-2 (b)

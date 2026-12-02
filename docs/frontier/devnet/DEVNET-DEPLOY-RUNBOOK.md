@@ -947,6 +947,14 @@ tests pass (`frontier-node/crates/stack/tests/operator_playable.rs`). **Written 
 first deploy and season 2. For world 3 change, at least: the profile (`devnet-new-world-profile.json`), `--season 3`,
 keeper.toml `season = 3` + role `territory`, the live ports (41140 / 41130 / 41133 / 41150), and H = the live sha
 (top block). Steps 2–3 (keys, first deploy) are done and must not be repeated.
+**Step 0's preflight and the lines as printed do not agree any more (since #400).** Run without `--profile`,
+`preflight.mjs` checks against world 3 (`devnet-new-world-profile.json`): the step 5–7 lines printed below
+(`--season 2`, `season = 2`, herald 41040, gateway 41030 / 41033, keeper API 41050, 16 roles) then FAIL `cfg.herald`,
+`cfg.gateway` and `cfg.keeper`. That FAIL is right for the live world: write the lines with the world-3 values (the
+`# world 3:` comments in steps 6–7, the note before the keeper.toml, and the profile's `services` block) and the bare
+preflight passes them. Only to re-check the lines exactly as printed (history, the aborted season 2; never a reason to
+start a service) add `--profile scripts/devnet/devnet-playable-profile.json`. For the exact content of the live start
+script and keeper.toml, check with the operator.
 Steps marked **[r0ze]** need r0ze's confirmation at the time. `$RPC` is the https devnet RPC r0ze chose (H1; the
 public `https://api.devnet.solana.com` for the deploy and the operator). Ports stay in 41000–41999 on the operator
 host, and only the herald is public, behind a TLS reverse proxy (what that proxy must do, and which ports must stay
@@ -961,6 +969,8 @@ node scripts/devnet/preflight.mjs --rpc https://api.devnet.solana.com           
 #   after steps 5–7 (services up, before opening the season) — ON THE HOST, from the repository root (it stats the keeper's
 #   token / seed files there; relative paths in keeper.toml are relative to the repository root, the keeper's working directory):
 node scripts/devnet/preflight.mjs --services <your start script> --keeper-config keeper-a/keeper.toml   # herald / gateway / keeper flags
+#   (no --profile = world 3: the lines must carry season 3, ports 41140 / 41130 / 41133 / 41150 and the 17 roles; the lines
+#    as printed in steps 5–7 are season 2's and pass only with --profile scripts/devnet/devnet-playable-profile.json)
 #   and from a machine OUTSIDE the host (a clone of the repository; no keys there):
 node scripts/devnet/preflight.mjs --public-url https://<host>
 #   (TLS, /h/season cluster + program, /frontier/frontier/, the §8a 15-nudge X-Forwarded-For check, closed ports = the profile's services (world 3: 41140/41150/41130/41133; `--private-ports` overrides);

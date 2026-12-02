@@ -19,6 +19,10 @@ Written with the refactor on branch `refactor/maintainability` (cut from `fronti
 
 Regenerate after changing a source: `cargo run -p frontier-abi --bin abi-vectors` (vectors), `node permutation-gateway/scripts/sync-web-sdk.mjs` (the JS SDK and its web copy), `cargo test -p fclient writes_frontier_vectors` (fclient's vectors, when they change). CI runs each with `--check`.
 
+## Documentation links (#407)
+
+CI (`browser-smoke` job) runs `node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt`: in every tracked `*.md`, each link, image or reference definition that points into the repository must name an existing file or directory, and a `#fragment` must name a heading (GitHub's slug) or an `<a id="…">` of the target. Code spans and fenced blocks are skipped; `http(s):` and `mailto:` targets are not read (no network). `doc-links-baseline.txt` lists the links that were already broken when the check arrived: they are reported, not failed, and a baseline line that is fixed must be removed, so the list only shrinks. Run the same command locally after adding, moving or renaming a document or heading.
+
 ## Adding a conquest (ABI v2) instruction
 
 What still has to be written by hand, in order. Everything not listed follows from these.
