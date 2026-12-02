@@ -1287,6 +1287,30 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node test-gaps-31-frozen.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-32 (#389 fix-loop40, #426 fix-loop47): the WHOLE goal card stands as the game was judged, through the
+      # card's own poll (startGoalHud) over five real games — castles, science and great work taken once at the result,
+      # 60 turns of Keep looking, changes after the result on "Since then" only, the save's end section read back after a
+      # reload, one end line in the chronicle, a new world unfrozen (#389's own tests are pure functions of hand-made records)
+      - name: Walletless demo, the whole goal card stands as judged — every path, Since then, a reload, a new world (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node test-gaps-32-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
+      # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
+      # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
+      # part frozen at its turn, no rival line, no order button, one end line in the chronicle
+      - name: Walletless demo, a press on a figure selects its village; the real page's card at the result (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node test-gaps-32-real.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
