@@ -44,6 +44,7 @@ export const NEAR_FULL_SECS = 3600;
 export { activeHolding } from '../fstate.mjs';
 import { activeHolding } from '../fstate.mjs';
 import { heartlandFull } from '../home.mjs';
+import { demoEnded } from '../onboarding.mjs';
 import { withLand, signedNet, landPart, landSplit } from '../landfood.mjs';
 
 // ------------------------------------------------------------------ the bell pill
@@ -135,7 +136,10 @@ export function attentionItems(FS) {
   }
   const now = FS.chain?.now() ?? 0, bell = FS.nowBell ?? 0;
   // hosts ready to march: in the roster, rested, not on the road, nothing pending
-  const idle = FS.holdings?.length ? hostRows(FS).filter(r => r.state === 1 && !r.inTransit && !r.pending && r.stamina >= DEPART_STAMINA && !(r.readyBell > bell)) : [];
+  // (fix-loop40, loop-play40 nit-4 / D-loop-play40-1: once the walletless demo's game has a result no to-do advises a march —
+  //  "Hosts ready to march" stood in the phone's next row behind the result and opened 進軍, where PLAY-DEMO says the
+  //  advice stops; onboarding.mjs demoEnded. Orders still go through: the Hosts tab is as it was)
+  const idle = FS.holdings?.length && !demoEnded(FS) ? hostRows(FS).filter(r => r.state === 1 && !r.inTransit && !r.pending && r.stamina >= DEPART_STAMINA && !(r.readyBell > bell)) : [];
   if (idle.length) out.push({ kind: 'idle', p: idle[0].p, q: idle[0].q, tile: idle[0].tile, host: String(idle[0].id), tab: 'hosts', n: idle.length, short: L`出陣できる軍勢 ${fmtNum(idle.length)}`, text: L`出陣できる軍勢が ${fmtNum(idle.length)} あります` });
   for (const h of FS.holdings ?? []) {
     const full = resourceModel(h, now).filter(r => r.state === 'full');

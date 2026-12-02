@@ -1449,6 +1449,16 @@ export class FrontierMap {
     }
     // (the host that was pressed is ringed for as long as its tile stays selected; `selectHost` rings one whatever is
     // selected, and is the page's to set and to take away: the play page rings the host that has the hand)
+    // (owner r0ze 2026-11-30 Q-LP40-1 (a), loop-play40 BREAK-1: a player's character standing by its village — the largest
+    //  figure on the map, on its gold ring — leads no host afield, so `hostAt` passes it by and the press selected the bare
+    //  tile under its feet, 「平原」. It is the village's lord: the press is a press on its village, whose hand bar carries
+    //  the village's hosts. A host's figure over it still wins: `hostAt` is asked first. While a host's reach is lit and the
+    //  tile under the press is in it, the press is a destination, as before: the figure does not take it.)
+    const litHere = () => { try { return !!this.source?.()?.actions?.byHex?.has?.(`${hit.tileQ},${hit.tileR}`); } catch { return false; } };
+    if (!host && e && Number.isFinite(e.clientX) && this.lod === 'tile' && !litHere()) {
+      const lord = this.lordAt(e.clientX, e.clientY), h = lord ? tileHex(lord.p, lord.q, lord.tile) : null;
+      if (h) hit = { tileQ: h.q, tileR: h.r, p: lord.p, q: lord.q, idx: lord.tile, lord };
+    }
     this.hostTap = host ? String(host.id) : null;
     // a keep was pressed while a host's reach is lit (its walls stand over the tile behind it: the press is a press on
     // the keep's own tile, as a press on a host's figure is one on its tile): the board answers a keep out of reach
@@ -1664,6 +1674,33 @@ export class FrontierMap {
       if (Math.abs(dx) > hw || dy < -up || dy > down) continue;
       const d = Math.hypot(dx, dy + up * 0.4) - (tok.own || ch?.own ? 1000 : 0);
       if (d < bd) { bd = d; best = { id: ids[0], ids, own: !!(tok.own || ch?.own), faction: tok.faction, p: ch?.place?.p ?? tok.p, q: ch?.place?.q ?? tok.q, tile: ch?.place?.tile ?? tok.tile, lead: !!ch || !!tok.led, world: { x: tok.x, y: tok.y } }; }
+    }
+    return best;
+  }
+  /**
+   * (Q-LP40-1 (a); owner r0ze 2026-12-02 Q-FL40-1 (a): every figure, a rival's too) A character standing by its village
+   * under a point of the page (client px, as `hostAt`, the same hit area): `{p, q, tile (its VILLAGE's tile), own,
+   * faction}`, or null. The viewer's own wins over a rival's that overlaps it (as `hostAt`). One that leads a host afield
+   * is `hostAt`'s; one walking out with a column (no place by its village) is no one's.
+   */
+  lordAt(clientX, clientY) {
+    if (this.drawnLod !== 'tile' || !this.art) return null;
+    const toks = this.art.tokens ?? [], z = this.cam.drawn.zoom;
+    const min = globalThis.matchMedia?.('(pointer: coarse)')?.matches ? 22 : 12;
+    let best = null, bd = Infinity;
+    for (const tok of toks) {
+      const ch = tok.character ?? null;
+      // (Q-FL40-1 (a): a rival's figure is a press on ITS village — the village card, "Hostile to your nation", its lord)
+      if (!ch || ch.host || ch.leave || ch.place?.at === 'host' || ch.place?.at === 'arrived' || !(tok.alpha > 0)) continue;
+      const at3 = String(ch.at ?? '').split(',').map(Number);
+      if (at3.length !== 3 || !at3.every(Number.isInteger)) continue;
+      const k = this.standAt(tok.x, tok.y)?.k ?? 1, at = this.project(tok.x, tok.y);
+      const s = RADIUS * 0.66 * 2 * (ch.share ?? 1) * z * k;
+      const hw = Math.max(min, s * 0.34), up = Math.max(min * 2, s * 1.25), down = Math.max(min * 0.6, s * 0.22);
+      const dx = clientX - at.x, dy = clientY - at.y;
+      if (Math.abs(dx) > hw || dy < -up || dy > down) continue;
+      const d = Math.hypot(dx, dy + up * 0.4) - (ch.own ? 1000 : 0);
+      if (d < bd) { bd = d; best = { p: at3[0], q: at3[1], tile: at3[2], own: !!ch.own, faction: tok.faction }; }
     }
     return best;
   }

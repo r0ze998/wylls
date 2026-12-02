@@ -35,7 +35,7 @@ const fails = [];
 let oks = 0;
 const check = (ok, what) => { if (ok) { oks++; console.log(`ok   ${what}`); } else { console.log(`FAIL ${what}`); fails.push(what); } };
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs'];
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs'];   // (fix-loop40 #389: goalhud.mjs reads progressOf from demogoal.mjs, pure; as test-gaps-16/18/19)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-29-tail.html`, BOOT = `${pre}__tg29/boot.mjs`, SRC = `${pre}__src/`;
 const REST = { en: 'Your hosts can march again from turn 129.', ja: 'あなたの軍勢はターン 129 からまた進軍できます。' };
