@@ -10,7 +10,12 @@
 // The key file (JSON, mode 0600, written by bin/wylls-mcp-key.mjs) holds only SHA-256 hashes, never a token:
 //   {"v": 1, "keys": [{"id": "<16 hex>", "sha256": "<64 hex of the whole token>", "label": "…", "scopes": ["wylls.public"],
 //     "tools": null | ["get_world_season", …], "createdAt": ms, "expiresAt": ms | null, "revokedAt": ms | null,
-//     "rate": null | "30/1", "perDay": null | 5000}]}
+//     "rate": null | "30/1", "perDay": null | 5000, "kind": null | "ai" | "human" | "service", "operator": null | "…"}]}
+// (MCP-7, owner 2026-12-02) `kind` and `operator` are what the key's holder DECLARED when the operator issued the key:
+// what sort of caller it is (an AI agent, a person's tool, a service) and who runs it. They are labels for attribution
+// and for reading the audit log. Absent in a key file written before them (null). (finish-428, owner Q-RECS-7 (2)) A
+// public server whose world is not local (devnet first) refuses a key without both (KeyRing `requireLabels`,
+// src/public-world.mjs); nothing else is allowed or refused by them.
 // A token is `wylls_pk_<id>_<43 base64url>`: the id finds the entry, the hash of the whole token is compared in
 // constant time. The file is read again when it changes (checked at most every `recheckMs`), so a revocation needs no
 // restart.
@@ -26,6 +31,9 @@ const ID = /^[0-9a-f]{16}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const LABEL = /^[\x20-\x7e]{1,80}$/;
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+/** The kinds a key's holder may declare (MCP-7). A declaration, never a permission. */
+export const KEY_KINDS = Object.freeze(['ai', 'human', 'service']);
+const OPERATOR = /^[\x21-\x7e](?:[\x20-\x7e]{0,62}[\x21-\x7e])?$/;
 
 const sha = s => createHash('sha256').update(s).digest('hex');
 
@@ -48,16 +56,20 @@ export function parseKeyFile(json) {
     for (const f of ['createdAt', 'expiresAt', 'revokedAt']) if (k[f] != null && !Number.isSafeInteger(k[f])) throw new KeyFileError(`${at}: ${f} must be null or unix ms`);
     if (k.rate != null && !parseRate(k.rate)) throw new KeyFileError(`${at}: rate must be null or "burst/everySecs"`);
     if (k.perDay != null && !(Number.isInteger(k.perDay) && k.perDay >= 1)) throw new KeyFileError(`${at}: perDay must be null or a whole number ≥ 1`);
+    if (k.kind != null && !KEY_KINDS.includes(k.kind)) throw new KeyFileError(`${at}: kind must be null or one of ${KEY_KINDS.join(', ')}`);
+    if (k.operator != null && !(typeof k.operator === 'string' && OPERATOR.test(k.operator))) throw new KeyFileError(`${at}: operator must be null or 1–64 printable ASCII characters (no space at either end)`);
     return Object.freeze({ id: k.id, sha256: k.sha256, label: k.label, scopes: Object.freeze([...new Set(k.scopes)]), tools: k.tools ? Object.freeze([...new Set(k.tools)]) : null,
-      createdAt: k.createdAt ?? null, expiresAt: k.expiresAt ?? null, revokedAt: k.revokedAt ?? null, rate: k.rate ? parseRate(k.rate) : null, perDay: k.perDay ?? null });
+      createdAt: k.createdAt ?? null, expiresAt: k.expiresAt ?? null, revokedAt: k.revokedAt ?? null, rate: k.rate ? parseRate(k.rate) : null, perDay: k.perDay ?? null,
+      kind: k.kind ?? null, operator: k.operator ?? null });
   });
 }
 
 /** A new key: the token (shown once) and the entry to store (its hash only). */
-export function newKey({ label, tools = null, expiresAt = null, rate = null, perDay = null, now = Date.now() }) {
+export function newKey({ label, tools = null, expiresAt = null, rate = null, perDay = null, kind = null, operator = null, now = Date.now() }) {
   const id = randomBytes(8).toString('hex');
   const token = `wylls_pk_${id}_${randomBytes(32).toString('base64url')}`;
-  const entry = { id, sha256: sha(token), label, scopes: [PUBLIC_SCOPE], tools, createdAt: now, expiresAt, revokedAt: null, rate, perDay };
+  // (kind / operator are stored only when declared: a key made without them is written exactly as before)
+  const entry = { id, sha256: sha(token), label, scopes: [PUBLIC_SCOPE], tools, createdAt: now, expiresAt, revokedAt: null, rate, perDay, ...(kind != null ? { kind } : {}), ...(operator != null ? { operator } : {}) };
   parseKeyFile({ v: 1, keys: [entry] });
   return { token, entry };
 }
@@ -75,14 +87,24 @@ export function readKeyFile(file) {
   return JSON.parse(readFileSync(file, 'utf8')).keys;
 }
 
+/** The clusters where keys need no labels: the local ones (play-local's localnet, a test fixture). Any other world —
+ *  devnet first — needs `kind` and `operator` on every key (Q-RECS-7 (2)). An unread cluster needs them too. */
+export const LOCAL_CLUSTERS = Object.freeze(['localnet', 'fixture']);
+export const keyRequiresLabels = cluster => !LOCAL_CLUSTERS.includes(String(cluster ?? '').trim().toLowerCase());
+/** The ids of keys a labels-required world would refuse (for the start log). */
+export const unlabelledKeys = ring => [...ring.byId.values()].filter(k => k.kind == null || k.operator == null).map(k => k.id);
+
 export class KeyRing {
   /**
    * @param {object} o
    * @param {string|null} [o.file]  the key file (re-read when its mtime or size changes)
    * @param {object[]} [o.keys]     entries instead of a file (tests)
    */
-  constructor({ file = null, keys = null, now = Date.now, recheckMs = 5_000, log = () => {} } = {}) {
+  constructor({ file = null, keys = null, now = Date.now, recheckMs = 5_000, log = () => {}, requireLabels = false } = {}) {
     this.file = file; this.now = now; this.recheckMs = recheckMs; this.log = log;
+    // (Q-RECS-7 (2), r0ze 2026-12-02 omakase: kind and operator are REQUIRED once keys are issued for devnet — set by the
+    //  public server when the herald's world is not a local one, keyRequiresLabels: a key without both is refused)
+    this.requireLabels = requireLabels === true;
     this.checkedAt = -Infinity; this.stamp = null;
     this.byId = new Map();
     if (keys) this.#use(parseKeyFile({ v: 1, keys }));
@@ -140,6 +162,7 @@ export class KeyRing {
     if (!k || !timingSafeEqual(want, got)) return { error: 'invalid_token', message: 'unknown key' };
     if (k.revokedAt !== null && k.revokedAt <= this.now()) return { error: 'invalid_token', message: 'the key was revoked' };
     if (k.expiresAt !== null && k.expiresAt <= this.now()) return { error: 'invalid_token', message: 'the key has expired' };
+    if (this.requireLabels && (k.kind == null || k.operator == null)) return { error: 'invalid_token', message: 'this world needs a key issued with --kind and --operator' };
     return { key: k };
   }
 }

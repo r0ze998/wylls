@@ -117,11 +117,19 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   // (ws13-territory: the tile of my next village's site is the brain's own order, not a plan step — workstream 04's plan
   //  store knows no TerritoryClaim —: when it can be asked this turn, the plan is not asked for a step and stays as it is)
   const siteTile = c.candidates.find(x => x.kind === 'tile' && x.meta?.purpose === 'site' && !x.held) ?? null;
+  // (Q-RES2-2 a: a research pledge is the brain's own order too — workstream 04's plan store knows no ResearchPledge. It
+  //  never takes a plan step's turn: it goes on a turn the plan's step only WAITS (the stores, the queue, the province),
+  //  or when the brain decides anyway (no plan this turn). One order a turn, as every other.)
+  //  (Q-RECS-5: ResearchApply is the same kind of order — the nation's techs into my village — and goes first, as the
+  //   operator residents apply before they pledge)
+  const pledge = c.candidates.find(x => x.kind === 'apply' && !x.held) ?? c.candidates.find(x => x.kind === 'research' && !x.held) ?? null;
+  let pledgeTurn = false;
   if (plan && !siteTile) {
     let p;
     try { p = await plan.next({ obs, mem: st }); } catch (e) { p = { wait: `plan store: ${e.code ?? ''} ${String(e.message ?? e).slice(0, 160)}` }; }
     st.planActive = !p.none;
-    if (p.wait) { store.save(); return { did: 'plan-wait', bell: obs.bell, why: p.wait }; }
+    if (p.wait && p.step === true && pledge) pledgeTurn = true;
+    else if (p.wait) { store.save(); return { did: 'plan-wait', bell: obs.bell, why: p.wait }; }
     if (p.use && st.day.acts >= limits.actionsPerDay) { store.save(); return { did: 'plan-wait', bell: obs.bell, why: `the day's ${limits.actionsPerDay} actions are used` }; }
     if (p.use) planned = p.use;
   }
@@ -130,20 +138,30 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   if (commits) {
     for (const m of expireCommits(st, obs.bell)) log('commit', { what: 'missed', bell: obs.bell, id: m.id, order: m.order, dueTurn: m.dueTurn });
     obs.commitments = openCommits(st, obs.bell);
+    // (Q-RES2-4 a, r0ze 2026-12-02: under `--plan` the plan's steps ARE the commitments — CivBench's RAG@K reads its
+    //  commitments out of the diary's "planning" field, the plan itself; reports/research-res2.md §5 — measured as RAG@N
+    //  over the plan's steps (scripts/ai-metrics). A provider's own commitments are not taken. Said once per world.)
+    if (plan && st.planCommitsSaid !== worldKey) {
+      st.planCommitsSaid = worldKey;
+      log('commit', { what: 'plan-steps', bell: obs.bell, why: 'under --plan my plan\'s steps are my commitments (kept = a step landed, measured as RAG@N over the plan\'s steps); a provider\'s own commitments are not taken' });
+    }
   }
   // (item ㉒: an async provider — a model — is asked here, once, and its answer handed to the same boundary)
   let pre;
   //  (verify-pr376: a charging provider is not even ASKED without allowModel — the ask is the paid call; decideLive's
   //   refusal below then says so. Before, the call was made and only its answer refused.)
-  if (provider && typeof provider.ask === 'function' && !planned && !(plan && siteTile) && (provider.charges === false || allowModel === true)) {
+  if (provider && typeof provider.ask === 'function' && !planned && !(plan && siteTile) && !pledgeTurn && (provider.charges === false || allowModel === true)) {
     try { pre = await provider.ask({ candidates: c.candidates, obs }); } catch (e) { pre = { choice: 'wait', why: `the provider failed: ${String(e?.message ?? e).slice(0, 120)}` }; }
     if (pre?.usage) log('model', { bell: obs.bell, provider: provider.name, ...pre.usage });
   }
   const base = provider && typeof provider.ask === 'function' ? { name: provider.name, charges: provider.charges, decide: () => pre } : provider;
   const asked = commits && base ? { name: base.name, charges: base.charges, decide: x => (answer = base.decide(x)) } : base;
   const d = planned ? { choice: planned.cand.id, by: 'ws04-plan', why: `${planned.plan} step ${planned.idx + 1}/${planned.of}: ${planned.cand.why}` }
-    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why } : decideLocal({ candidates: c.candidates, obs }, asked, { allow: { model: allowModel === true } });
-  if (commits && answer && d.by !== 'refused') {
+    : plan && siteTile ? { choice: siteTile.id, by: 'ws13-territory', why: siteTile.why }
+      : pledgeTurn ? { choice: pledge.id, by: 'ws13-research', why: `my plan's step waits this turn: ${pledge.why}` } : decideLocal({ candidates: c.candidates, obs }, asked, { allow: { model: allowModel === true } });
+  if (commits && plan && answer && d.by !== 'refused') {
+    for (const m of Array.isArray(answer.commit) ? answer.commit : []) log('commit', { what: 'refused', bell: obs.bell, commit: m?.order ?? null, why: 'under --plan the plan\'s steps are my commitments: no separate commitment is taken' });
+  } else if (commits && answer && d.by !== 'refused') {
     const t = takeCommits(st, answer, { bell: obs.bell, orders: commits.orders, afford: affordCheck(c.candidates) });
     for (const m of t.made) log('commit', { what: 'made', bell: obs.bell, id: m.id, order: m.order, ...(m.target ? { target: m.target } : {}), dueTurn: m.dueTurn });
     for (const m of t.dropped) log('commit', { what: 'dropped', bell: obs.bell, id: m.id, order: m.order, why: m.why });

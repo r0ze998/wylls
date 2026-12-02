@@ -8,24 +8,81 @@
 // owner's wallet address, a raw IP address, a query string. (A wallet is public on chain, but tying a connection's
 // network address to a wallet is exactly what the log must not make easy.)
 //
-// The salt is random per process unless one is configured: by default hashes cannot be linked across restarts.
-// Retention is the operator's (r0ze's: reports/ws03-mcp-public.md Q6); the file is rotated once to `<file>.1` past
-// `maxBytes`, so at most two files exist.
-import { appendFileSync, renameSync, statSync } from 'node:fs';
+// The salt is random per process unless one is configured: by default hashes cannot be linked across restarts. (The
+// public server configures one per world: worldSaltFile / loadWorldSalt below, src/public-world.mjs.)
+// The file is rotated once to `<file>.1` past `maxBytes`, so at most two files exist.
+// Retention (MCP-6, owner 2026-12-02; `retentionDays`, off when null — the public server's setting decides, 14 days on
+// a public origin): at start and then at most once an hour, a rotated file last written before the cut-off is deleted,
+// and lines of the live file older than the cut-off are dropped (the file is rewritten through a 0600 temp file and a
+// rename). A line whose time cannot be read is dropped with the old ones. A retention failure never fails a request.
+import { appendFileSync, renameSync, statSync, readFileSync, writeFileSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHmac, randomBytes } from 'node:crypto';
 
 const OUTCOME = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
 const TOOL = /^[a-z][a-z0-9_]{0,63}$/;
 const RPC = /^[a-z][a-zA-Z/_]{0,47}$/;
 
-export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner' } = {}) {
+export const RETENTION_CHECK_MS = 60 * 60_000;
+
+/**
+ * Drops what is older than `cutoff` (ms) from an audit file and its rotated `<file>.1`. → {removedFile, droppedLines}.
+ * Lines are JSON with `t` (ISO time); the kept lines are written back in order. Nothing is touched when nothing is old.
+ */
+export function pruneAudit(file, cutoff) {
+  const out = { removedFile: false, droppedLines: 0 };
+  try { if (statSync(`${file}.1`).mtimeMs < cutoff) { unlinkSync(`${file}.1`); out.removedFile = true; } } catch { /* no rotated file */ }
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch { return out; }
+  const lines = text.split('\n').filter(l => l !== '');
+  const fresh = l => { try { const t = Date.parse(JSON.parse(l).t); return Number.isFinite(t) && t >= cutoff; } catch { return false; } };
+  const kept = lines.filter(fresh);
+  if (kept.length === lines.length) return out;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, kept.map(l => `${l}\n`).join(''), { mode: 0o600 });
+  renameSync(tmp, file);
+  out.droppedLines = lines.length - kept.length;
+  return out;
+}
+
+/**
+ * (Q-RECS-7 (1), r0ze 2026-12-02 omakase, MCP-6) The audit salt fixed PER WORLD: a 0600 file beside the audit log, named
+ * by the program and the world record's address (`<audit>.salt.<program>.<world>`), made once with 32 random bytes and
+ * read again on every start for that world — hashes link across restarts within one world and never across worlds. The
+ * operator destroys it (deleting the file) when the world is retired; a new file starts unlinkable hashes.
+ * → the file's path. Names are base58 addresses; anything else is refused (no path tricks).
+ */
+export function worldSaltFile(auditFile, programId, worldAddress) {
+  const ok = x => typeof x === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
+  if (!auditFile || !ok(programId) || !ok(worldAddress)) throw new Error('world salt: an audit file and base58 program / world addresses are needed');
+  return `${auditFile}.salt.${programId}.${worldAddress}`;
+}
+/** The salt in `file` (made 0600 when absent; a file readable by group or others is set back to 0600). → hex text. */
+export function loadWorldSalt(file) {
+  try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+  if ((statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
+  const s = readFileSync(file, 'utf8').trim();
+  if (!/^[0-9a-f]{64}$/.test(s)) throw new Error('world salt: the salt file is not 64 hex characters');
+  return s;
+}
+
+export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner', retentionDays = null } = {}) {
   if (!file && !write) return null;
   if (!['hash', 'off'].includes(ip)) throw new Error('audit ip: hash or off');
+  if (retentionDays !== null && !(Number.isInteger(retentionDays) && retentionDays >= 1 && retentionDays <= 366)) throw new Error('audit retention: null or 1 to 366 days');
   const key = salt ? Buffer.from(String(salt)) : randomBytes(32);
   const hash = v => createHmac('sha256', key).update(String(v)).digest('hex').slice(0, 16);
   let size = 0;
   if (file) { try { size = statSync(file).size; } catch { size = 0; } }
+  // (MCP-6) retention: only for a file this audit owns, only when asked for
+  let prunedAt = -Infinity;
+  const retain = () => {
+    if (retentionDays === null || !file || now() - prunedAt < RETENTION_CHECK_MS) return;
+    prunedAt = now();
+    try { pruneAudit(file, now() - retentionDays * 86_400_000); try { size = statSync(file).size; } catch { size = 0; } } catch { /* retention never fails a request */ }
+  };
+  retain();
   const out = write ?? (line => {
+    retain();
     if (size + line.length > maxBytes && size > 0) { try { renameSync(file, `${file}.1`); } catch { /* the next append starts a new file anyway */ } size = 0; }
     appendFileSync(file, line, { mode: 0o600 });
     size += line.length;
