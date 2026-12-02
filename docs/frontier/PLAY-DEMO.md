@@ -147,10 +147,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - The chronicle (More → Chronicle) gets a line for each castle held long ("✓") and an end line naming the path that won
     (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
     first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
-    first." (each followed by "The game is over."); a tie gives one sentence per path. **Known gap** (D-docs-diplo-1): a
-    win by the world council has no end sentence of its own yet — the chronicle's end line then uses the castles'
-    sentence ("Aster won: it held 3 rival flag castles for 20 turns each. The game is over."), which is wrong; the
-    result screen and the card are right ("Win path: Diplomacy").
+    first.", "Aster won: the world council chose it at 2 councils in a row." (each followed by "The game is over.");
+    a tie gives one sentence per path (fix-council-text, #440).
   - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
     road" button are gone (fix-loop47).
   - The result screen comes a few turns after the turn the win is reached. In those turns, once your own path is
@@ -464,8 +462,9 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   votes of other nations). Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
   with the marker's 81. A council that chooses another nation, or nobody, starts the count again.
   **Only one nation can win** by the council; the nations that voted for it win nothing.
-  - The card's own rule line says only "Every 30 turns the world council meets. …" — it does not say that the first
-    one is at turn 50. The line under it does: "Your favour: 12. Next council in 37 turns." (D-docs-diplo-2).
+  - The card's own rule line says it the same way: "The world council first meets 50 turns after you found your
+    village, then every 30 turns. …" (fix-council-text, #440). The line under it counts down: "Your favour: 12. Next
+    council in 37 turns."
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
   stays for the following councils until you change it. You cannot vote for your own nation.
