@@ -42,7 +42,8 @@ player's state, gain and position, not the sound.
 
 `node scripts/ci/browser-mute.mjs` runs in the `browser-smoke` job (step "Every browser start is muted (static scan and
 its own tests; no browser)") together with its tests (`scripts/ci/browser-mute.test.mjs`, 17 tests, through
-`scripts/ci/node-keyfree.sh`). It reads the tracked files (`git ls-files`) as code — comments and string contents
+`scripts/ci/node-keyfree.sh`) and, since #419, the runtime belt's tests (`scripts/ci/mute-belt.test.mjs`, 5 tests; "The
+runtime belt" below). It reads the tracked files (`git ls-files`) as code — comments and string contents
 count neither as a launch nor as `--mute-audio`, and `--mute-audio` counts only as a whole string literal — and fails,
 naming file and line, on (since #415; the full list is the comment at the top of `browser-mute.mjs`):
 
@@ -58,10 +59,14 @@ naming file and line, on (since #415; the full list is the comment at the top of
 - Python: the same launch methods (snake_case) without `'--mute-audio'`; `connect_over_cdp` is refused;
 - shell, workflow, Makefile, Dockerfile and `package.json` scripts (and strings in code): a command line (with its `\`
   continuations) that names `--headless` / `--remote-debugging-port`, runs a Chrome binary (`$CHROME`,
-  `chrome-headless-shell`, …), `open -a "Google Chrome"` or `playwright open|cr|ff|wk|codegen` without `--mute-audio`.
+  `chrome-headless-shell`, …), `open -a "Google Chrome"` or `playwright open|cr|ff|wk|codegen` without `--mute-audio`;
+- more forms since #412 / #415: `playwright test` with `--headed`, `--debug` or `--ui`; Python `ignore_default_args`
+  that may drop `--mute-audio`; `*.zsh`, `*.fish` and `*.mk` files are read as shell lines too. Not a browser:
+  `this.launch(` in a file that defines its own `launch(…) {` method.
 
 Each `audible` opt-out passes but is printed with its reason. Not scanned: `*.patch`, `docs/`, `node_modules/`, the
-checker, its test and `muted.mjs` itself. Run it on chosen files with `node scripts/ci/browser-mute.mjs FILE…`.
+checker, its test, `muted.mjs` itself and `mute-belt.mjs` (it wraps `launch` by name to check browsers and starts none;
+skipped by its path only). Run it on chosen files with `node scripts/ci/browser-mute.mjs FILE…`.
 
 What the scan does not see (review these by hand): code built at run time (`eval`, `pw['laun'+'ch']`), a browser
 started by a program outside the repository, a program from an env var with no browser flag
@@ -69,7 +74,26 @@ started by a program outside the repository, a program from an env var with no b
 (the default browser), Playwright Test's config/fixtures (`launchOptions`) and selenium/webdriverio — none in the
 repository today.
 
-The runtime belt behind the scan: `permutation-gateway/demo/smoke-muted.mjs` (`walletless-demo` job, step "Walletless
+## The runtime belt
+
+Two runtime checks stand behind the scan.
+
+**Every browser of a CI browser job (#419).** `scripts/browser/mute-belt.mjs` is loaded into every Node process of a
+browser step through that step's env `NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs`.
+Where `playwright-core` resolves, it wraps `launch` / `launchPersistentContext`: right after a browser starts it reads
+the browser's command line over CDP and appends one JSON line (`script`, `method`, `muted`, `argv`) to the file named
+by `WYLLS_MUTE_BELT_LOG`. A browser without `--mute-audio` is closed at once and the launch throws. It never starts a
+browser itself. `WYLLS_MUTE_BELT_VERBOSE=1` prints `mute-belt: watching <script>` on stderr. The last step of the jobs
+`walletless-demo` and `key-tests` runs `scripts/browser/mute-belt-report.mjs --log … --workflow … --job <job> --dir
+permutation-gateway/demo`: it fails unless every script the job runs that launches a browser logged at least one
+launch and every logged launch is muted (an empty log fails).
+
+Adding a CI job that installs a Playwright browser: `scripts/ci/mute-belt.test.mjs` fails CI unless the job follows
+this wiring — `NODE_OPTIONS` with the belt in the env of **each step** that runs a browser script (not at job level:
+it would reach `actions/checkout` before the file exists; not through `$GITHUB_ENV`: GitHub refuses `NODE_OPTIONS`
+there), `WYLLS_MUTE_BELT_LOG` in the job's or the step's env, and a last report step that names its own job.
+
+**One launch, checked in depth (#415).** `permutation-gateway/demo/smoke-muted.mjs` (`walletless-demo` job, step "Walletless
 demo, the smoke browser really runs muted") launches the demo smoke's browser as `smoke-bgm.mjs` does, and once more with
 `ignoreDefaultArgs: ['--mute-audio']` (`muted()` takes `--mute-audio` out of such an array, because Playwright would
 strip the caller's own flag too), plays the music and a WebAudio tone, and checks over CDP that the browser and every

@@ -26,8 +26,8 @@ its gate is open, and only r0ze opens it.
 | `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its own program-id placeholder, build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
 | `test/dry-run.test.mjs` | 40 tests (33 + 7 of ⑰ `--with-prize` / `prize.enabled`) with a fake file system and a fake Solana CLI (CI job `devnet-dry-run`, key-free) |
 | `test/playable-profile.test.mjs` | 10 tests of the playable profile (marker drift guard both ways, cap, build wiring, gate) |
-| `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 34 tests with fakes (CI job `devnet-dry-run`) |
-| `devnet-new-world-profile.json`, `test/new-world-profile.test.mjs` | **World 3's profile** (the live world): season 3, preset `S1_DEVNET_TERRITORY`, `wide.keepHolder` `NeutralTerritoryV1`, keeper A's 17 roles incl. `territory` (NEW-WORLD-RUNBOOK). Its own note line still says nothing was announced or created: that was written before 2026-11-25 |
+| `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 42 tests with fakes (CI job `devnet-dry-run`) |
+| `devnet-new-world-profile.json`, `test/new-world-profile.test.mjs` | **World 3's profile** (the live world): season 3, preset `S1_DEVNET_TERRITORY`, `wide.keepHolder` `NeutralTerritoryV1`, keeper A's 17 roles incl. `territory` (NEW-WORLD-RUNBOOK). Its own note line (rewritten by #400) says it is the live world: announced 2026-11-25 05:29 JST, created 2026-11-26 12:14 JST |
 | `health.mjs`, `health-loop.sh`, `test/health.test.mjs` | The read-only health monitor of the live stack (below, "Live-stack health check") |
 | `abort-season-1.mjs`, `abort-season-2.mjs` (+ tests) | One-off AbortSeason senders for seasons 1 and 2; both are done (seasons 1 and 2 aborted 11-24) and now refuse |
 | `verify-watch.mjs`, `verify-watch-lib.mjs` (+ 4 tests) | The verifier watch that re-verifies the live world on a timer |
@@ -133,15 +133,15 @@ their host, env assignments in the services file by name).
 | `tool.solana4` | 3 | `--solana4` (default `~/solana-4x/bin/solana`) `--version` | ≥ 4.0.0 (`plan.mjs` `MIN_SOLANA_CLI`) |
 | `tool.build-sbf` | 3/6 | `active_release/bin/cargo-build-sbf --version` | `3.1.9` + `platform-tools v1.52` (what `build-frontier.sh` requires) |
 | `tool.node`, `tool.cargo` | 3/6 | `node --version`, `cargo --version`, `rustup toolchain list` | node ≥ 20; toolchains 1.89.0 and 1.95.0 installed (the two `rust-toolchain.toml`) |
-| `profile.shape` | 4 | the profile | cluster devnet, lane playable, 0x4804, marker, preset, keeper A roles + rings duty = runbook §8 step 5 |
+| `profile.shape` | 4 | the profile | cluster devnet, lane playable, 0x4804, marker, preset, keeper A roles + rings duty = runbook §8 step 5; every service has a port and no two services share one (#407: FAIL "… is also …") |
 | `profile.keys` | 4 | `programId`, `upgradeAuthority` | both filled with different 32-byte base58 addresses |
 | `keys.files` (+ `keys.dir` WARN) | 4 | `--keys-dir` (default `~/wylls-devnet-keys`) `deployer.json`, `program-playable.json`, `authority.json` | stat only: present, regular, mode 600, owned, outside the repo, three different files |
 | `so.build` | 6 | `--build`: the profile's build script `--twice` | exit 0 (else SKIP: the .so on disk is checked) |
 | `so.checks`, `so.sha256`, `so.program_hash`, `so.size` | 6 | `plan.mjs` `checkSo` on the .so | checks pass; sha256 / program_hash = the profile's `program.expectedSha256` / `expectedProgramHash` (world 3: `245ce1ab…0d34` / `96c8e677…9056`; the season-2 profile: the first deploy's `67a33c92…06b3` / `8dcaef87…74bb`), or `--expect-*`; neither = FAIL; so_len ≤ cap, ProgramData ≤ 10 MiB |
-| `rpc.*` | 2/3/5 | `--rpc` only | devnet genesis; rent = a SIMD-0437 step (WARN if ≠ 5,080: the planner adds that rate); BLS + SBPF v2 active, SIMD-0500 inactive; program id free; authority ≥ 57.14 SOL (WARN), `--deployer-address` ≥ the planner's deploy peak at the rate just read (21.93 at 5,080, 30.03 at 6,960; WARN) |
+| `rpc.*` | 2/3/5 | `--rpc` only | devnet genesis; rent = a SIMD-0437 step (WARN if ≠ 5,080: the planner adds that rate); BLS + SBPF v2 active, SIMD-0500 inactive; **first-deploy checks:** program id free (with the default world-3 profile the program already exists, so `rpc.program` is a WARN on every run: "already exists … for an upgrade follow runbook §5" — expected, not a fault); authority ≥ 57.14 SOL (WARN; the cost of creating a world, which the world-3 profile's note says already happened — for what the authority should hold now, check with the operator), `--deployer-address` ≥ the planner's deploy peak at the rate just read (21.93 at 5,080, 30.03 at 6,960; WARN) |
 | `plan.<rate>` | 2/5 | `plan.mjs`'s own dry run, offline, `--json` | totals and faucet request counts at 5,080 (and at `--measured-rate` / the rate read with `--rpc`) |
 | `faucet` | 5 | — | always SKIP (funding is r0ze's) |
-| `ep.tls`, `ep.hsts` (WARN), `ep.season`, `ep.game`, `ep.root` (WARN), `ep.xff`, `ep.ports` | 7/7b | `--public-url` only | https with a valid certificate (`--ca` for a test CA); `/h/season` cluster devnet + the profile's program (WARN `NoSeasonYet` before §6b); `/frontier/frontier/` is the game page; §8a: 15 `POST /gw/f/nudge {}` each with a forged `X-Forwarded-For` → 10 × non-429 then 429s; 41040/41050/41030/41033 closed on the public name (the live host uses 41140/41150/41130/41133: `--private-ports`) (SKIP for a loopback URL) |
+| `ep.tls`, `ep.hsts` (WARN), `ep.season`, `ep.game`, `ep.root` (WARN), `ep.xff`, `ep.ports` | 7/7b | `--public-url` only | https with a valid certificate (`--ca` for a test CA); `/h/season` cluster devnet + the profile's program (WARN `NoSeasonYet` before §6b); `/frontier/frontier/` is the game page; §8a: 15 `POST /gw/f/nudge {}` each with a forged `X-Forwarded-For` → 10 × non-429 then 429s; the profile's service ports closed on the public name (default profile = world 3: 41140/41150/41130/41133, read from `services.*`; the season-2 profile: 41040/41050/41030/41033; `--private-ports` only for another set) (SKIP for a loopback URL) |
 | `cfg.herald`, `cfg.gateway`, `cfg.keeper` | 7b | `--services FILE` (any shell script holding the §8 step 5–7 lines), `--keeper-config FILE` | herald `--source rpc --cluster devnet --rpc-min-gap-ms 100 --poll-ms 1000`, loopback `--listen`, `--public-host`, no test flags; gateway `--public-proxy xff`, no `--dev`, `--devnet-play` + ruleset hash, pool ≥ 150, ports, and the gateway's own `loadFrontierConfig` accepts it (when its `node_modules` exist); keeper `rpc_min_gap_ms` ≥ 250, roles + rings duty = profile, api loopback, seed / token mode 600 (a relative `token_file` / `master_seed_file` is looked up from the repository root: the keeper's working directory in runbook §8) |
 | `witness` | 8 | — | always SKIP (retention is the provider's) |
 
@@ -183,6 +183,9 @@ A copy installed away from `scripts/devnet/` needs the profile beside it or `--p
 
 `health-loop.sh`: with no `UNTIL` it runs until the stop file, because the world is continuous. A past `UNTIL` is
 refused (exit 2) instead of exiting silently. There is no fast window unless both `FAST_FROM` and `FAST_TO` are given.
+
+Both tools refuse a profile in which two services share one port (#407): `preflight.mjs` prints `profile.shape` FAIL,
+`health.mjs` exits 2 (`HEALTH_CONFIG`) before any check.
 
 ## Live-stack health check (`health.mjs`, `health-loop.sh`)
 
@@ -272,10 +275,15 @@ It never stops, signals or starts a process, never reads a key, `keeper.seed` or
 a transaction. Devnet RPC: only getGenesisHash / getSlot / getBalance / getAccountInfo to
 `https://api.devnet.solana.com` (the genesis hash is checked first), one call per 1.1 s, 9 calls a run.
 
-`health-loop.sh` runs it every 10 min (every 2 min inside 02:12–03:30 JST 11-25, the scheduled CreateSeason window)
-until 05:00 JST 11-25 (**that default is in the past: started without `UNTIL` the loop exits at once — always set
-`UNTIL=<unix time>`**; env `UNTIL`, `INTERVAL`, `FAST_FROM`, `FAST_TO`, `FAST_INTERVAL`; `HEALTH_ARGS` = extra
-`health.mjs` options such as `--no-world-yet` — a marker file needs no option and no restart of the loop), appending
+`health-loop.sh` runs it every 10 min (`INTERVAL`, seconds) **until it is stopped**: with no `UNTIL` it has no end,
+because the world is continuous (since #400; the old default end, 05:00 JST 11-25, and the old default fast window,
+02:12–03:30 JST 11-25, are gone). Stop it with `touch ~/Projects/wylls-grok-state/logs/devnet-health.stop` (it exits
+before its next run). Env: `UNTIL` = an optional unix time to end at; `FAST_FROM` + `FAST_TO` = an optional window of
+unix times with a run every `FAST_INTERVAL` s (default 120); `HEALTH_ARGS` = extra `health.mjs` options, split on
+spaces, such as `--no-world-yet` (a marker file needs no option and no restart of the loop) or
+`--profile /path/to/devnet-new-world-profile.json` for a loop installed away from `scripts/devnet/`. It refuses to
+start (exit 2, before the first run) when `UNTIL` is not a number or is in the past, when only one of `FAST_FROM` /
+`FAST_TO` is given or one is not a number, or when `INTERVAL` / `FAST_INTERVAL` is not a number above 0. It writes by appending
 to `~/Projects/wylls-grok-state/logs/devnet-health.log`, keeping first-seen milestone times in
 `evidence/devnet-health/state.json` and an `ALERT` line at the top of `reports/devnet-health.md` after a FAIL.
 Stop it with `touch ~/Projects/wylls-grok-state/logs/devnet-health.stop` (or `kill $(cat …/logs/devnet-health-loop.pid)`).
