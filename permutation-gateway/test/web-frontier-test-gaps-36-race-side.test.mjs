@@ -114,7 +114,9 @@ test('[P10–P17] wideNoticeMargin: the notices move under the card only where t
   assert.equal(M({ l: 484, r: 832, t: 20, h: 80 }, c, vh), 0, '[P13] ending at the card\'s top');
   assert.equal(M({ l: 484, r: 832, t: 20, h: 81 }, c, vh), 139);
   assert.equal(M({ l: 484, r: 832, t: 120, h: 0 }, c, vh), 0, '[P16] no notice: no margin');
-  assert.equal(M({ l: 484, r: 832, t: 64, h: 330 }, c, vh), 0, '[P17] taller than the room below: never a negative margin');
+  // (verify-pr445) only "never negative": whether a column taller than the room below is lifted back over the card (0, main)
+  //  or stays under it and scrolls (95, draft #446) is the owner's open Q-FLN-1 — not pinned here
+  assert.ok(M({ l: 484, r: 832, t: 64, h: 330 }, c, vh) >= 0, '[P17] taller than the room below: never a negative margin');
 });
 
 // ---- phonelayout.mjs on a stub page: sideWide, sideLift, sideWideRoom, placeNotices -----------------------------------
@@ -202,7 +204,7 @@ function startStub() {
   try { P.startPhoneLayout(doc); } finally { if (MO) globalThis.MutationObserver = MO; else delete globalThis.MutationObserver; }
 }
 function noticePage({ card, feed, n = 1, off = false, marginTop = '' }) {
-  const feedEl = el(feed, { childElementCount: n, style: { marginTop, zIndex: '' }, hasAttribute: () => false, removeAttribute() {}, setAttribute() {} });
+  const feedEl = el(feed, { childElementCount: n, scrollHeight: feed.b - feed.t, style: { marginTop, zIndex: '' }, hasAttribute: () => false, removeAttribute() {}, setAttribute() {} });
   const cardEl = el(card, { hidden: false, classList: classes(...(off ? ['dg-off'] : [])) });
   const doc = { body: { classList: classes('dpl-sideways-ok') }, getElementById: id => (id === 'feed' ? feedEl : null), querySelectorAll: () => [] };
   feedEl.ownerDocument = doc;
