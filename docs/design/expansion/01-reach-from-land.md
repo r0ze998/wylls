@@ -2,6 +2,8 @@
 
 Status: implemented on a branch for **local play only** (draft PR #206, 2026-11-24). Not deployed anywhere.
 
+> **Correction 2026-12-01 (discrepancy-sweep-3; code wins):** #206 is merged (70da8eee), and so is the player-territory work #209 (ca317418). The devnet program was upgraded with both, and devnet world 3 (created 2026-11-26) runs `S1_DEVNET_TERRITORY` (`scripts/devnet/devnet-new-world-profile.json`). The keep holder is now `NeutralTerritoryV1`, not `Neutral`: the local wide world configures it (`frontier-node/crates/itest/src/wide_land.rs`), and its keep guard is `NEUTRAL_KEEP_GUARD_V1` = 50, not the home guard 100 (`frontier-abi/src/world_index/rules.rs`). The operator takes the keep holder from the profile's `wide.keepHolder` (`frontier-node/crates/stack/src/operator.rs`), so §8 item 2 is done. The page labels an unowned keep 「砦：どの国のものでもない」 (EN "Keep: no nation", `web/frontier/map/widemarks.mjs`). The text below is the 11-24 record.
+
 Owner answers, 2026-11-24 09:22/09:24 (STATE.md):
 - **Q-1 yes:** wide land opens unowned; implemented, §5.5.
 - **Q-3:** captured-keep reach counts for the whole nation; this was already the rule.
@@ -145,7 +147,7 @@ The new wide-rules candidate `KeepHolderRule::Neutral` (byte 3, `frontier-abi/sr
 - The keep starts with the season's home guard (100). Whether that is right is open question E-Q1.
 - The keep kernel needs no change. Every nation is hostile to the neutral holder, and a 72-turn hold hands the keep to the taker (`changes` 1).
 - So on a neutral season every coloured wide province is one a nation took, and "won" (`changes > 0`) and "held" mean the same thing for reach.
-- The local wide world now configures `Neutral`, and the page draws unowned land in the neutral colour (「どの国のものでもない土地」).
+- The local wide world now configures `Neutral`, and the page draws unowned land in the neutral colour (「どの国のものでもない土地」). *(2026-12-01: now `NeutralTerritoryV1` with keep guard 50; the label is 「砦：どの国のものでもない」. See the correction at the top.)*
 - WideSetRules is write-once, so a season already configured `MixedInterleaved` keeps its rule (E-Q4).
 
 ## 6. Disagreements and caveats (stated, not hidden)
@@ -179,7 +181,7 @@ The new wide-rules candidate `KeepHolderRule::Neutral` (byte 3, `frontier-abi/sr
 What the upgrade needs:
 1. **A program upgrade** with this branch's `proc/wide.rs`. It brings the reach witness and accepts rule byte 3. 12-account claims are byte-for-byte unchanged, so existing clients keep working.
 2. **Neutral land on devnet needs a decision (E-Q4).** The live season's wide-rules config is write-once and already interleaved, and opened provinces keep their holders. The options:
-   - a new season after the upgrade, with `stack/src/operator.rs` RULES switched to `Neutral` (deliberately not switched here: the deployed program refuses byte 3);
+   - a new season after the upgrade, with `stack/src/operator.rs` RULES switched to `Neutral` (deliberately not switched here: the deployed program refuses byte 3); *(2026-12-01: done this way. World 3 is the new world, and the operator reads the keep holder `NeutralTerritoryV1` from the profile.)*
    - a new rule-switch instruction (not built);
    - keep interleaved land on the current season.
 3. **The devnet page sends no witness yet.** The card offers reach only in local wide worlds (`localPlay.wideLand`). Turning it on for devnet is a one-line gate plus a devnet play-through.

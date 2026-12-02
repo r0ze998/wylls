@@ -16,7 +16,8 @@
 //   P  every record shown: the header pill is "Held long k/3" / 「守り切った k/3」 with k = the win rule's count from the
 //      castles alone (holder, since, posted, holdBells) — "Held long 3/3 ✓ Confirming…" / 「守り切った 3/3 ✓ 確認中…」 while
 //      all need are held long and no result yet; the card line, the confirming line iff confirming; the pill on screen.
-//   R  at the result: the result screen (Victory/Defeat in the page's language) and the winner's pill "Held long 3/3".
+//   R  at the result: the result screen (Victory/Defeat in the page's language) and the pill "You won — Play again" /
+//      "You lost — Play again" (demo-endgame-notices, Q-LP38-1 (a); it was the winner's "Held long 3/3").
 //   V  the wave line and the rival lines read "in 1 turn" / "this turn" / 「このターン」, never "1 turns" / "in 0 turns" /
 //      「まで 0 ターン」, troops with the thousands separator ("2,308", a record with 2308 troops a host).
 //   L  every castle the view's nation lost is told in the page's notices ONCE, with the turn it changed hands (the new
@@ -33,6 +34,7 @@ import { TYPES } from './serve.mjs';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import { TEXT } from './src/goalhud.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -82,7 +84,9 @@ function pick(recs) {
 }
 
 // ------------------------------------------------------------------ the page
-const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // (fix-loop43: the load cover goes with the scripts — the page bundle takes it away, src/loadcover.mjs)
+  .replace(/<style id="demo-cover-css">[\s\S]*?<\/style>/, '').replace(/<div id="demo-cover"[\s\S]*?<\/p><\/div>/, '');
 check(shell.includes('id="feed"') && !/<script/i.test(shell), 'the built game page, with no script left in the copy');
 const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`).replace('</body>', `<script type="module" src="${BOOT}"></script></body>`);
 const boot = `
@@ -97,7 +101,7 @@ globalThis.__tg18.ready = true;
 `;
 
 const off = [], nonGet = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 async function open({ w, h, touch, lang }) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch, deviceScaleFactor: touch ? 2 : 1, locale: lang === 'ja' ? 'ja-JP' : 'en-US', serviceWorkers: 'block' });
   await ctx.route('**/*', async r => {
@@ -153,7 +157,7 @@ async function finish({ ctx, p, errors }, tag) {
 }
 
 const KNOWN0 = { en: /wins in 0 turns if nothing changes$/, ja: /（このままだと0ターン後に勝利）$/ };
-const BAD_TURNS = { en: /\b1 turns\b|\bin 0 turns?\b/, ja: /まで 0 ターン|0ターン後/ };
+const BAD_TURNS = { en: /\b1 turns\b|\bin 0 turns?\b/, ja: /まで 0 ターン|(?<!\d)0ターン後/ };
 async function play({ nation, P, lang, w, h, touch }) {
   const recs = await game(nation), shown = pick(recs).map(g => viewOf(g, P));
   const winners = recs.find(g => g.result).result.nations, tag = `[${lang} ${w}x${h} game ${nation} view ${P}${winners.includes(P) ? ' (winner)' : ''}]`;
@@ -169,7 +173,8 @@ async function play({ nation, P, lang, w, h, touch }) {
     await show(x.p, g);
     c = await readCard(x.p);
     const long = longOf(g, P), confirming = !g.result && long >= g.need, at = `${tag} turn ${g.turn}`;
-    const pill = confirming ? t.pillConfirming(g.need) : t.pill(long, g.need);
+    // (demo-endgame-notices, owner r0ze 2026-11-30 Q-LP38-1 (a): at a result the pill is the "You won/lost — Play again" button)
+    const pill = g.result ? t.result(g.result.state) : confirming ? t.pillConfirming(g.need) : t.pill(long, g.need);
     check(!c.hidden && c.pill === pill, `${at} P pill "${c.pill}" = "${pill}"`);
     // (at the result its screen lies over the page: the pill is under it)
     if (!g.result) check(c.pillOnScreen, `${at} P the pill is on screen`);
@@ -179,17 +184,18 @@ async function play({ nation, P, lang, w, h, touch }) {
     // V: the wave line and the rival lines
     const wv = g.nextWave === null || g.result ? null : g.nextWave - g.turn;
     if (wv !== null) { check(c.muted.includes(t.wave(wv, g.waveTroops)), `${at} V wave "${t.wave(wv, g.waveTroops)}" in ${JSON.stringify(c.muted)}`); if (wv === 1) n.wave1++; if (wv === 0) n.wave0++; }
-    // (test-gaps-18 BREAK-1, Q-TG18-1 open: in a rival's confirm window its line reads "wins in 0 turns" / 「0ターン後に勝利」;
-    //  counted here, not failed — the words are the owner's to choose)
+    // (test-gaps-18 BREAK-1, Q-TG18-1: answered by owner r0ze 2026-11-30 Q-LP38-3 (a) — a rival's confirm window reads
+    //  "Rival X has held 3 — the result comes in a few turns"; no "wins in 0 turns" is left, so none is tolerated)
     const zero = c.rivals.filter(r => KNOWN0[lang].test(r));
     n.known0 += zero.length;
-    check(!BAD_TURNS[lang].test(zero.reduce((s, r) => s.replace(r, ''), c.text)) && !SEASON.test(c.text), `${at} V no "1 turns" / "0 turns" / season`);
+    check(zero.length === 0 && !BAD_TURNS[lang].test(c.text) && !SEASON.test(c.text), `${at} V no "1 turns" / "0 turns" / season`);
+    if (g.result) check(c.rivals.length === 0, `${at} V no rival line after the result (Q-LP38-1 (a))`);
     for (const r of c.rivals) if (/ 1 turn | 1ターン後/.test(r)) n.rival1++;
     // R: the result
     if (g.result) {
       const won = g.result.state === 'won';
       check(c.result?.state === g.result.state && c.result?.h2 === (won ? t.won : t.lost), `${at} R the result screen ${JSON.stringify(c.result)}`);
-      if (won) check(c.pill === t.pill(g.need, g.need), `${at} R the winner's pill at the result "${c.pill}"`);
+      check(c.pill === t.result(g.result.state), `${at} R the pill at the result "${c.pill}" (Q-LP38-1 (a))`);
     }
     // L: the losses since the last record shown (the view's nation held it then, another nation now), told once, at since
     if (!g.result) for (const k of g.castles) {

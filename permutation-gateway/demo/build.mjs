@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
+import { coverHtml } from './src/loadcover.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -52,6 +53,17 @@ const SKIP = [/\/art\/.*\.(?:blend|psd|kra|xcf|md)$/i, /\/README\.md$/i, /\.test
 const t0 = Date.now();
 await rm(OUT, { recursive: true, force: true });
 await cp(WEB, OUT, { recursive: true, filter: src => !SKIP.some(re => re.test(src)) });
+// the background music pack (item ㉓): MANIFEST.json and the state-named files it lists (bgm/README.md says how a take
+// was chosen and how to swap one). Fetched by the page only after the first gesture, one bed at a time (fx/music.mjs).
+{
+  const BGM = join(HERE, 'bgm'), manifest = JSON.parse(await readFile(join(BGM, 'MANIFEST.json'), 'utf8'));
+  await mkdir(join(OUT, 'frontier', 'bgm'), { recursive: true });
+  await cp(join(BGM, 'MANIFEST.json'), join(OUT, 'frontier', 'bgm', 'MANIFEST.json'));
+  for (const t of manifest.tracks) {
+    if (!/^[\w.-]+\.mp3$/.test(t.file) || t.file !== `${t.state}.mp3`) throw new Error(`walletless demo: bgm/MANIFEST.json names ${t.file} for ${t.state} (want <state>.mp3)`);
+    await cp(join(BGM, t.file), join(OUT, 'frontier', 'bgm', t.file));
+  }
+}
 
 // ------------------------------------------------------------------ the world bundle
 const embedded = {
@@ -154,7 +166,11 @@ for (const f of pages) {
   const p = join(OUT, 'frontier', f);
   let s = await readFile(p, 'utf8');
   if (!/<script type="module" src="(?:app|agent-page)\.mjs"><\/script>/.test(s)) continue;
+  // (fix-loop43, loop-play43 nit-2: the game page opens under a plain cover that goes in one step once its first screen
+  //  rests — src/loadcover.mjs — so the load's own steps are never seen moving)
+  const game = f === 'index.html' && /<script type="module" src="app\.mjs"><\/script>/.test(s);
   s = s.replace(/<script type="module" src="(app|agent-page)\.mjs"><\/script>/, (m, name) => `${TAG}<script type="module" src="${name}.bundle.mjs"></script>`);
+  if (game) { if (!/<body[^>]*>\n/.test(s)) throw new Error(`${f}: no <body> line for the load cover`); s = s.replace(/(<body[^>]*>\n)/, (m, b) => b + coverHtml()); }
   await writeFile(p, s);
 }
 await writeFile(join(OUT, 'index.html'), `<!doctype html>

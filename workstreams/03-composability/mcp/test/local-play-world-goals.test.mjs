@@ -29,7 +29,8 @@ async function server(w, { worldGoals = false, narrate: nar = false, pageOrigin 
   const season = seasonAddresses(fx.PROGRAM, fx.SEASON_ID).season;
   const fetch = async (url, init = {}) => {
     const u = new URL(url);
-    sent.push(`${init.method ?? 'GET'} ${u.origin === PAGE ? 'PAGE' : ''}${u.pathname}`);
+    // (test-gaps-23: with the query string — the "no ?nation= query" check below could not fail on the path alone)
+    sent.push(`${init.method ?? 'GET'} ${u.origin === PAGE ? 'PAGE' : ''}${u.pathname}${u.search}`);
     if (u.origin === RELAY && u.pathname === '/gw/f/local-play/info') return { status: 200, ok: true, json: async () => ({ localPlay: true, cluster: 'localnet', program: fx.PROGRAM, season, wallet: w.o }) };
     if (u.origin === PAGE && /^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname)) return { status: 200, ok: true, json: async () => judge(faction ?? 0) };
     if (u.origin === RELAY) return { status: 404, ok: false, json: async () => ({ error: 'not a local-play route' }) };
@@ -60,7 +61,7 @@ test('WG1 off (the default): tools/list and get_village_status are as before, an
     const a = await off.c.tool('get_village_status'), b = await base.c.tool('get_village_status');
     assert.equal(a.isError, false);
     assert.deepEqual(strip(a.structuredContent), strip(b.structuredContent), 'byte-identical apart from the read time');
-    assert.ok(!('worldGoals' in a.structuredContent) && !('warnings' in a.structuredContent) && !('narration' in a.structuredContent));
+    assert.ok(!('worldGoals' in a.structuredContent) && !('warnings' in a.structuredContent) && !('narration' in a.structuredContent) && !('winPaths' in a.structuredContent));
     assert.ok(!off.sent.some(x => x.includes('goals-world')), off.sent.join('\n'));
     assert.equal((await off.c.rpc('tools/call', { name: 'get_world_goals', arguments: {} })).json.error?.code, -32602, 'not a tool when off');
   } finally { await off.close(); await base.close(); }
@@ -84,8 +85,19 @@ test('WG2 on: get_village_status carries worldGoals + warnings (pushed, unasked)
     const other = st.worldGoals.flags.find(f => f.p === -9);
     assert.equal(other.seen === 'live', false, 'another nation\'s flag keep out of sight is not live');
     assert.deepEqual(st.warnings.map(x => x.kind), ['own-flag-contested', 'rival-near-need']);
+    // (item ㉒) every win path beside it, each live or with why; territory's warnings tagged with their path
+    assert.deepEqual(st.winPaths.paths.map(p => [p.id, p.live]), [['territory', true], ['science', false], ['economy', false], ['exploration', false], ['diplomacy', false]]);
+    assert.ok(st.winPaths.paths.filter(p => !p.live).every(p => typeof p.why === 'string' && p.why));
+    assert.deepEqual(st.winPaths.warnings.map(x => `${x.path}/${x.kind}`), ['territory/own-flag-contested', 'territory/rival-near-need']);
+    assert.ok(!('territory' in st.winPaths), 'the territory digest is worldGoals, not repeated');
+    assert.ok(!s.sent.some(x => x.includes('?nation=')), 'no nation query to a judge without research');
     const g = (await s.c.tool('get_world_goals')).structuredContent;
-    assert.deepEqual(strip({ ...g, owner: undefined }), strip(st.worldGoals));
+    assert.deepEqual(strip({ ...g, owner: undefined, winPaths: undefined }), strip(st.worldGoals));
+    // (item3-mcp-local) the dedicated tool answers every win path too, not only the flag keeps: a resident that asks
+    // get_world_goals (its description says it answers the world's goals) must not miss science / economy / …
+    assert.deepEqual(strip(g.winPaths), strip(st.winPaths), 'get_world_goals carries the same winPaths as get_village_status');
+    assert.ok(!('territory' in g.winPaths), 'the territory digest is the answer itself, not repeated');
+    assert.match(WORLD_GOALS_TOOL.description, /winPaths/, 'the description names winPaths');
     assert.equal((await s.c.tool('get_world_goals', { wallet: w.stranger })).structuredContent.error.code, 'BadRequest');
     assert.ok(s.sent.every(x => x.startsWith('GET ')), s.sent.join('\n'));
     assert.ok(s.sent.some(x => x.startsWith('GET PAGE/goals-world/41704/goals/state')), s.sent.join('\n'));

@@ -24,6 +24,16 @@
 //          [--restart-warn-min N]
 //          [--rpc-gap-ms N (>= 1000, default 1100)] [--timeline] [--no-world-yet]
 //          [--slot-s S (seconds a slot, for herald.lag's ≈ seconds; default 0.4)] [--goals-dir DIR]
+//          [--profile FILE] [--season ADDRESS] [--create-at UNIX]
+//   --profile FILE the devnet profile naming the world to check (default: devnet-new-world-profile.json beside this
+//                  file = the live world 3). Read from it: programId, operator.seasonId / seasonAddress (the Season PDA)
+//                  and the service ports (services.herald.listen, services.relay.port / publicPort,
+//                  services.keeperA.api). Nothing about the world is pinned in this file (scripts-ops-fix: it used to
+//                  pin season 2 and its CreateSeason time long after season 2 was aborted). A missing or bad profile
+//                  is an error (exit 2), never a silent fallback.
+//   --season ADDRESS  check this Season account instead of the profile's operator.seasonAddress
+//   --create-at UNIX  the CreateSeason time to quote before the chain was read (default: t_create_min as read from
+//                  the chain, remembered in --state; the chain's value always wins once read)
 //   --goals-dir DIR  the world-goals judge's state dir when the judge is not running (default: the running judge's
 //                  --dir, else the highest <run-dir>/world-goals-<n>)
 //   --state FILE   remember the first time each milestone was seen (CreateSeason,
@@ -89,13 +99,9 @@ export const DEVNET_RPC = 'https://api.devnet.solana.com';
 export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getSlot', 'getBalance', 'getAccountInfo']);
 
-// Public addresses only (reports/devnet-deploy-2.md). Thresholds in SOL: below warn = WARN, below fail = FAIL.
+// The operator's wallets, public addresses only (reports/devnet-deploy-2.md). Thresholds in SOL: below warn = WARN,
+// below fail = FAIL. The program, the season and the ports are the profile's (loadWorld).
 export const DEPLOY = Object.freeze({
-  program: 'GGFRJr9dwzq5g4Dj4w1gN9DdSwhVz1McfUGtekiECMrr',
-  // devnet-continuous-1: the continuous world, season 2 (S1_DEVNET_WIDE_CONTINUOUS, AnnounceSeason 2026-11-24 02:15 JST,
-  // sig HogAwvWz…dDy). Season 1 (HgP9VNZJ…jSXk, the 7-day preset) was announced, never created, and aborted 2026-11-24 (bond returned).
-  season: '47GBAC71CZXDMBsrGLntFDWJbLPRPwtcD2wXGfsXDxnP',
-  createAt: 1795540804, // CreateSeason opens (t_create_min as stored on chain), 2026-11-25 02:20:04 JST; the driver sends at +90 s of its own 1795540802 argument
   wallets: [
     { name: 'deployer', address: 'DdnUv5yCGirFwtpWiN5PzYZfmEEFnasdxT6mfKRpFQuP', warn: 5, fail: 1 },
     { name: 'authority', address: '7sVNs9v5E3Euv5A2aeZEwmzABwc6zhDHskzqo8jz9CbA', warn: 0.02, fail: 0.005, preCreateNeed: 56.13 },
@@ -104,8 +110,48 @@ export const DEPLOY = Object.freeze({
     { name: 'funder-3', address: 'F9yDQanc9QeAEySSyj7Tfk6L13xJ8MSasbUynUpwCBz4', warn: 1, fail: 0.2 },
     { name: 'funder-4', address: '4sfN5RNbj49qhna6CHgeZjZ7M2EtCNdEtsiR7cPbES8N', warn: 1, fail: 0.2 },
   ],
-  ports: { herald: 41140, gateway: 41130, gatewayPublic: 41133, keeper: 41150 },
 });
+
+/** The profile health.mjs reads without --profile: the live world (scripts/devnet/devnet-new-world-profile.json). */
+export const DEFAULT_PROFILE = new URL('./devnet-new-world-profile.json', import.meta.url);
+const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const portOf = (v) => { const m = /:(\d+)$/.exec(String(v ?? '')); return m ? Number(m[1]) : null; };
+
+/**
+ * The world to check, from a devnet profile (parsed JSON) and the overrides → {program, seasonId, season, ports,
+ * createAt, src}. Throws on anything missing or not devnet: a health check of the wrong world must not run quietly.
+ */
+export function worldFrom(profile, { season, createAt, src = 'profile' } = {}) {
+  const bad = [];
+  if (profile?.cluster !== 'devnet') bad.push(`cluster ${profile?.cluster} (devnet only)`);
+  if (!B58.test(String(profile?.programId))) bad.push('programId is not an address');
+  const id = profile?.operator?.seasonId;
+  if (!Number.isInteger(id) || id < 1) bad.push('operator.seasonId missing');
+  const addr = season ?? profile?.operator?.seasonAddress;
+  if (!B58.test(String(addr))) bad.push(season ? `--season ${season} is not an address` : 'operator.seasonAddress missing (the Season PDA of operator.seasonId; or pass --season)');
+  const s = profile?.services ?? {};
+  const ports = { herald: portOf(s.herald?.listen), gateway: Number(s.relay?.port) || null, gatewayPublic: Number(s.relay?.publicPort) || null, keeper: portOf(s.keeperA?.api) };
+  for (const [k, v] of Object.entries(ports)) if (!(Number.isInteger(v) && v > 0 && v < 65536)) bad.push(`services: no ${k} port`);
+  // (test-gaps-23, verify-scriptsops F3: two services on one port would make one process answer for both checks)
+  const pk = Object.keys(ports);
+  for (const [i, k] of pk.entries()) { const j = pk.findIndex((o) => ports[o] === ports[k]); if (ports[k] && j < i) bad.push(`services: the ${k} port ${ports[k]} is also the ${pk[j]} port`); }
+  if (createAt != null && !(Number.isInteger(createAt) && createAt > 0)) bad.push(`--create-at ${createAt} is not a unix time`);
+  if (bad.length) throw Object.assign(new Error(`${src}: ${bad.join('; ')}`), { code: 'HEALTH_CONFIG' });
+  return Object.freeze({ program: profile.programId, seasonId: id, season: addr, ports: Object.freeze(ports), createAt: createAt ?? null, src });
+}
+
+/** Read a profile file (default DEFAULT_PROFILE) and apply the overrides (worldFrom). */
+export function loadWorld({ profile, season, createAt } = {}, readFile = (p) => fs.readFileSync(p, 'utf8')) {
+  const file = profile ?? DEFAULT_PROFILE;
+  const name = file instanceof URL ? file.pathname : file;
+  let json;
+  try { json = JSON.parse(readFile(file)); } catch (e) { throw Object.assign(new Error(`profile ${name}: ${e.message}`), { code: 'HEALTH_CONFIG' }); }
+  return worldFrom(json, { season, createAt, src: `profile ${path.basename(name)}` });
+}
+let defaultWorldCache = null;
+/** The default profile's world, read once (pure helpers below use its ports when no world is passed). */
+export const defaultWorld = () => (defaultWorldCache ??= loadWorld());
+const reEsc = (n) => String(n).replace(/[^0-9]/g, '');
 
 export const STATUS_NAMES = ['Announced', 'Created', 'Seeded', 'Running', 'Ended', 'Closed', 'Aborted'];
 const LAMPORTS = 1e9;
@@ -407,7 +453,8 @@ const shRe = (name) => new RegExp(`^(?:\\S*\\/)?(?:ba|z|da|k)?sh(?:\\s+-\\S+)*\\
  * Processes the stack should have now, given what the logs say happened. Matched by command pattern only:
  * no PID is written here (a planned restart changes the PID; see procCheck for what counts as "restarted").
  */
-export function expectedProcs(ms, joinDone, postponed = null, goals = false) {
+export function expectedProcs(ms, joinDone, postponed = null, goals = false, ports = defaultWorld().ports) {
+  const P = { herald: reEsc(ports.herald), gateway: reEsc(ports.gateway) };
   const setup = Boolean(ms.setupComplete);
   const stop = Boolean(ms.driverStop);
   // creation postponed: nothing that makes or waits for the world is wanted; the driver must not run at all
@@ -419,13 +466,13 @@ export function expectedProcs(ms, joinDone, postponed = null, goals = false) {
       ...(pp && !setup ? { forbid: `RUNNING although ${off}: it would send CreateSeason — stop it, or remove the marker / flag if creation is on again` } : {}) },
     { key: 'proc.gateway-starter', re: shRe('gateway-starter'), want: !ms.gatewayStarted && !pp, gone: ms.gatewayStarted ? 'finished (gateway started)' : `not running — not needed: ${off}` },
     { key: 'proc.gateway-supervisor', re: shRe('run-gateway'), want: Boolean(ms.gatewayStarted), notYet: pp ? `not expected: ${off}` : 'not yet (starts once the herald has a rulesetHash, after CreateSeason)' },
-    { key: 'proc.gateway', re: /^(?:\S*\/)?node(?:\s+-\S+)*\s+(?:\S*\/)?permutation-gateway\/src\/frontier\/server\.mjs\s.*--port 41130(?!\d)/, want: Boolean(ms.gatewayStarted), notYet: pp ? `not expected: ${off}` : 'not yet' },
+    { key: 'proc.gateway', re: new RegExp(String.raw`^(?:\S*\/)?node(?:\s+-\S+)*\s+(?:\S*\/)?permutation-gateway\/src\/frontier\/server\.mjs\s.*--port ${P.gateway}(?!\d)`), want: Boolean(ms.gatewayStarted), notYet: pp ? `not expected: ${off}` : 'not yet' },
     { key: 'proc.herald-supervisor', re: shRe('run-herald'), want: true },
-    { key: 'proc.herald', re: /^(?:\S*\/)?frontier-herald\s.*--listen 127\.0\.0\.1:41140(?!\d)/, want: true },
+    { key: 'proc.herald', re: new RegExp(String.raw`^(?:\S*\/)?frontier-herald\s.*--listen 127\.0\.0\.1:${P.herald}(?!\d)`), want: true },
     { key: 'proc.keeper-supervisor', re: shRe('run-keeper'), want: Boolean(ms.keeperStarted), notYet: pp ? `not expected: ${off}` : 'not yet (the driver starts it after CreateSeason)' },
     { key: 'proc.keeper', re: /^(?:\S*\/)?frontier-keeper\s+--config keeper-a\/keeper\.toml(?:\s|$)/, want: Boolean(ms.keeperStarted), notYet: pp ? `not expected: ${off}` : 'not yet' },
     { key: 'proc.join-check', re: shRe('join-check'), want: !joinDone && !stop && !pp, gone: joinDone || !pp ? 'finished' : `not running — not needed: ${off}` },
-    { key: 'proc.tunnel', re: /^(?:\S*\/)?cloudflared\s+tunnel\s.*127\.0\.0\.1:41140(?!\d)/, want: true },
+    { key: 'proc.tunnel', re: new RegExp(String.raw`^(?:\S*\/)?cloudflared\s+tunnel\s.*127\.0\.0\.1:${P.herald}(?!\d)`), want: true },
     { key: 'proc.caffeinate', re: /^(?:\S*\/)?caffeinate\s+-is(?:\s|$)/, want: true },
     // PTWG-6: wanted once <run-dir>/run-world-goals.sh is installed (`goals`)
     { key: 'proc.world-goals-supervisor', re: shRe('run-world-goals'), want: Boolean(goals), notYet: `not installed (no <run-dir>/${JUDGE_SCRIPT})` },
@@ -524,7 +571,7 @@ export function procCheck(spec, procs, ctx = {}) {
 /** Season phase vs the clock → {level, detail}. */
 export function phaseCheck(season, now, ms, postponed = null) {
   if (!season) return { level: 'FAIL', detail: 'Season account not read' };
-  const t = season.tCreateMin || DEPLOY.createAt;
+  const t = season.tCreateMin;
   const mins = (now - t) / 60;
   const at = `CreateSeason opens ${jst(t)} (${mins < 0 ? `in ${fmtDur(-mins)}` : `${fmtDur(mins)} ago`})`;
   const s = season.statusName;
@@ -612,6 +659,9 @@ function parseArgs(argv) {
     else if (k === '--logs') o.logs = v();
     else if (k === '--goals-dir') o.goalsDir = path.resolve(v());
     else if (k === '--rpc-gap-ms') o.rpcGapMs = Math.max(1000, Number(v()));
+    else if (k === '--profile') o.profile = path.resolve(v());
+    else if (k === '--season') o.season = v();
+    else if (k === '--create-at') { o.createAt = Number(v()); if (!(Number.isInteger(o.createAt) && o.createAt > 0)) throw new Error('--create-at needs a unix time'); }
     else if (k === '--slot-s') { o.slotS = Number(v()); if (!(o.slotS > 0 && o.slotS < 10)) throw new Error('--slot-s needs seconds a slot (0 < S < 10)'); }
     else if (k === '-h' || k === '--help') { console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\nimport ')[0]); process.exit(0); }
     else throw new Error(`unknown option ${k}`);
@@ -676,7 +726,9 @@ export async function runChecks(o) {
   const out = [];
   const add = (level, key, detail) => out.push({ level, key, detail });
   const now = o.now ?? Math.floor(Date.now() / 1000);
-  const P = o.ports ?? DEPLOY.ports;
+  // the world (program, season, ports): the profile's, with --season / --create-at; tests may pass `world` or `ports`
+  const W = o.world ?? loadWorld(o);
+  const P = o.ports ?? W.ports;
 
   // logs and milestones (head of the small driver logs, so the first line wins)
   const texts = {};
@@ -690,6 +742,7 @@ export async function runChecks(o) {
   const postponed = marked && !postponedStale(ms) ? marked : null;
   if (postponed) add('OK', 'world.creation', `postponed, no world yet (${postponed.src}${postponed.reason ? `: ${postponed.reason}` : ''}): driver / gateway / keeper A are not expected`);
   else if (marked) add('WARN', 'world.creation', `marked postponed (${marked.src}) but the driver log shows CreateSeason was run: default checks apply — remove the marker / flag`);
+  add('OK', 'world', `season id ${W.seasonId} ${W.season.slice(0, 8)}… of program ${W.program.slice(0, 8)}…, herald :${W.ports.herald}, gateway :${W.ports.gateway}/:${W.ports.gatewayPublic}, keeper A :${W.ports.keeper} (${W.src}${o.season ? ', --season' : ''})`);
 
   // processes
   let procs = [];
@@ -702,7 +755,7 @@ export async function runChecks(o) {
   const warnMin = o.restartWarnMin ?? ov.restartWarnMin ?? RESTART_WARN_MIN;
   const procState = {};
   const goalsInstalled = readText(path.join(o.runDir, JUDGE_SCRIPT)) != null;
-  for (const spec of expectedProcs(ms, joinDone, postponed, goalsInstalled)) {
+  for (const spec of expectedProcs(ms, joinDone, postponed, goalsInstalled, W.ports)) {
     const r = procCheck(spec, procs, { expect: ov.expect[spec.key], tracked: prevState != null, prev: prevState?.procs?.[spec.key], warnMin });
     add(r.level, spec.key, r.detail);
     if (r.rec) procState[spec.key] = r.rec;
@@ -718,11 +771,11 @@ export async function runChecks(o) {
       if (g !== DEVNET_GENESIS) { add('FAIL', 'rpc.genesis', `genesis ${g} is not devnet: no further RPC`); throw new Error('stop'); }
       add('OK', 'rpc.genesis', 'devnet');
       rpcSlot = await rpc.call('getSlot', [{ commitment: 'confirmed' }]);
-      const a = await rpc.call('getAccountInfo', [DEPLOY.season, { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 384 } }]);
+      const a = await rpc.call('getAccountInfo', [W.season, { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 384 } }]);
       if (!a.value) add('FAIL', 'season.account', 'Season PDA not found');
       else {
         season = decodeSeason(Buffer.from(a.value.data[0], 'base64'), now);
-        if (a.value.owner !== DEPLOY.program) add('FAIL', 'season.account', `owner ${a.value.owner} is not the program`);
+        if (a.value.owner !== W.program) add('FAIL', 'season.account', `owner ${a.value.owner} is not the program`);
       }
       const pre = !season || season.status === 0;
       for (const w of DEPLOY.wallets) {
@@ -870,7 +923,7 @@ export async function runChecks(o) {
     add(lv, `log.${f.replace(/^devnet-|\.log$/g, '')}`, `last ${c.lines} lines: ${c.error} error, ${c.restart} restart, ${c.fatal} fatal${last ? ` | ${last.slice(0, 140)}` : ''}`);
   }
 
-  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec };
+  return { at: now, out, ms, season, procs: procState, postponed, herald: heraldRec, world: W };
 }
 
 export function overallOf(out) {
@@ -880,8 +933,11 @@ export function overallOf(out) {
 }
 
 /** Merge first-seen milestone times into the state file. */
-export function mergeState(state, { at, ms, season, procs, postponed, herald }) {
+export function mergeState(state, { at, ms, season, procs, postponed, herald, world }) {
   const s = { ...state, firstSeen: { ...(state.firstSeen ?? {}) }, fromLogs: { ...(state.fromLogs ?? {}) } };
+  // the world this state describes, and its CreateSeason time as the chain stores it (timelineText quotes it)
+  if (world) s.world = { seasonId: world.seasonId, season: world.season, ...(world.createAt ? { createAt: world.createAt } : {}) };
+  if (season?.tCreateMin) s.tCreateMin = season.tCreateMin;
   if (procs) s.procs = { ...(state.procs ?? {}), ...procs };
   // herald-pull-chunk: the archive's newest slot, so the next run can tell "progressing" from "stuck"
   if (herald) s.herald = { ...herald, at: jst(at) };
@@ -898,12 +954,23 @@ export function mergeState(state, { at, ms, season, procs, postponed, herald }) 
   return s;
 }
 
-export function timelineText(state, postponedNow = null) {
+/** The CreateSeason time to quote: the chain's t_create_min remembered in the state, else --create-at, else unknown. */
+export function createAtOf(state, world = null) {
+  if (state.tCreateMin) return { t: state.tCreateMin, src: 't_create_min read from the chain' };
+  const t = world?.createAt ?? state.world?.createAt;
+  return t ? { t, src: '--create-at' } : null;
+}
+
+export function timelineText(state, postponedNow = null, world = null) {
   // a flag / marker seen only now (postponedNow) does not count once the logs in the state show the world being made (stale marker)
   const pp = state.postponed && !state.postponed.until ? state.postponed : (postponedStale(state.fromLogs ?? {}) ? null : postponedNow);
   const L = [`last run ${state.lastRun ?? '-'}`];
-  if (pp) L.push(`world creation POSTPONED, no world yet (${pp.since ? `first seen ${pp.since} by this monitor; ` : ''}${pp.src}${pp.reason ? `: ${pp.reason}` : ''}); CreateSeason was scheduled to open ${jst(DEPLOY.createAt)} — not sent`);
-  else L.push(`scheduled CreateSeason opens ${jst(DEPLOY.createAt)} (driver sends at +90 s)`);
+  const w = state.world ?? world;
+  if (w) L.push(`world season id ${w.seasonId} ${w.season}`);
+  const c = createAtOf(state, world);
+  const at = c ? `${jst(c.t)} (${c.src})` : 'at a time not known yet (no chain read in this state; --create-at to quote one)';
+  if (pp) L.push(`world creation POSTPONED, no world yet (${pp.since ? `first seen ${pp.since} by this monitor; ` : ''}${pp.src}${pp.reason ? `: ${pp.reason}` : ''}); CreateSeason was scheduled to open ${at} — not sent`);
+  else L.push(`CreateSeason opens ${at}`);
   if (state.postponed?.until) L.push(`creation was postponed ${state.postponed.since} → ${state.postponed.until} (as seen by this monitor)`);
   for (const [k, v] of Object.entries(state.fromLogs ?? {})) L.push(`log   ${k.padEnd(18)} ${v}`);
   for (const [k, v] of Object.entries(state.firstSeen ?? {})) L.push(`chain ${k.padEnd(18)} first seen ${v} (by this monitor; ±1 poll)`);
@@ -915,7 +982,9 @@ async function main() {
   const o = parseArgs(process.argv.slice(2));
   if (o.timeline) {
     const st = o.state ? JSON.parse(readText(o.state) ?? '{}') : {};
-    console.log(timelineText(st, postponedFrom(o, readText)));
+    let world = null;
+    try { world = loadWorld(o); } catch { /* the timeline is the state's; a bad profile only drops the world line */ }
+    console.log(timelineText(st, postponedFrom(o, readText), world));
     return 0;
   }
   const r = await runChecks(o);
@@ -942,5 +1011,5 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().then((c) => process.exit(c), (e) => { console.error(`health.mjs: ${e.stack ?? e}`); process.exit(2); });
+  main().then((c) => process.exit(c), (e) => { console.error(`health.mjs: ${e.code === 'HEALTH_CONFIG' || /^(unknown option|--)/.test(e.message ?? '') ? e.message : (e.stack ?? e)}`); process.exit(2); });
 }

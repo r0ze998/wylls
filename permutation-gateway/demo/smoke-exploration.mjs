@@ -3,7 +3,11 @@
 // (playwright-core): the built dist/ AT the Pages host name (routed in the browser, as smoke-economy.mjs), a fresh
 // profile, no wallet extension.
 //
-//   node smoke-exploration.mjs [--nation 1] [--lang en|ja] [--fast 4] [--shots DIR] [--reload] [--mobile]
+//   node smoke-exploration.mjs [--nation 1] [--lang en|ja] [--fast 4] [--shots DIR] [--reload] [--mobile] [--after N]
+//
+// --after N (fix-loop46, loop-play46 nit-1): after the result screen, "Keep looking" and N more turns; the card's marker
+// part and the map's marker label stay at the result's count (65/65, never past it), with no march advice or
+// "keep sending troops", then Play again as before.
 //
 // The page's own controls only: build a farm, an ore mine, a farm (village drawer → Build), train what the stores pay
 // for and form hosts at home; once the hosts at home make 300 troops, compose a march for each (Hosts → March) and
@@ -18,12 +22,13 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'exploration' }, nation: { type: 'string', default: '1' },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
+  minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, after: { type: 'string', default: '0' }, 
 } });
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -52,7 +57,7 @@ async function route(r) {
   return r.fulfill({ status: 404, contentType: TYPES['.html'], body: await readFile(nf).catch(() => 'not found') });
 }
 
-const browser = await chromium.launch({ headless: !opt.headed });
+const browser = await chromium.launch(muted({ headless: !opt.headed }));
 const [vw, vh] = opt.view.split('x').map(Number);
 const view = opt.mobile ? { viewport: { width: vw, height: vh }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
@@ -226,7 +231,27 @@ check((JA ? /勝利/ : /Victory/).test(txt) && txt.includes((JA ? '勝った道�
 check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
 check(!/season|シーズン/i.test(txt), 'the result screen never says "season"');
 await shot(page, '07-result');
-await page.locator('#demo-result [data-demo-reset="now"]').click();
+if (Number(opt.after) > 0) {
+  // (fix-loop46, loop-play46 nit-1: "Your claim: held 119 / 65 turns · … keep sending troops" and the map label "119/65"
+  //  after the marker win — the part stands at the result's turn)
+  await page.locator('#demo-result [data-dr="look"]').click();
+  const hold = start.g.exploration.rules.holdBells, bell = result.bell;
+  await wait(Number(opt.after));
+  const g = (await W()).g;
+  check(g.turn >= bell + Number(opt.after), `kept looking ${g.turn - bell} turns past the result (turn ${bell} → ${g.turn}; the record's own count ${g.exploration.held})`);
+  await showGoal();
+  const part = (await page.locator('#demo-goal .dg-exp').textContent().catch(() => '')).replace(/\s+/g, ' ');
+  const counts = [...part.matchAll(/(\d+) \/ (\d+)/g)].map(x => Number(x[1]));
+  check(counts.length >= 1 && counts.every(n => n <= hold) && counts.includes(hold), `after the result the marker part stands at ${hold}/${hold} (${counts}): "${part.slice(0, 260)}"`);
+  check(await page.locator('#demo-goal .dg-exp').getAttribute('data-dg-exp') === String(hold), 'data-dg-exp at the hold');
+  const advice = JA ? ['兵を送り続けましょう', '進軍するには'] : ['keep sending troops', 'To march:'];
+  check(advice.every(w => !part.includes(w)) && (await page.locator('#demo-goal .dg-exp .dg-rival').count()) === 0, 'no march advice, no "keep sending troops", no rival line after the result');
+  check(part.includes(JA ? '終わったとき' : 'At the end'), 'the marker line is told as it stood at the end');
+  const label = await page.locator('#demo-castles .demo-marker span').first().innerText().catch(() => null);
+  check(label === null || label === `${hold}/${hold}`, `the map's marker label at the result's count (${label})`);
+  await shot(page, '08-after');
+  await page.locator('#demo-goal [data-demo-reset="now"]').first().click();
+} else await page.locator('#demo-result [data-demo-reset="now"]').click();
 await page.waitForEvent('load', { timeout: 30_000 }).catch(() => {});
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => check(true, 'Play again: the nation picker again'), () => check(false, 'Play again: the nation picker again'));
 const again = await W();

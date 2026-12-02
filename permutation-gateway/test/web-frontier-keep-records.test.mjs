@@ -86,8 +86,8 @@ test('the chronicle lists a contest’s start and the capture by bell, the viewe
   assert.equal(chronicleRows(records, () => false, 1, null, events(), null).filter(r => r.keep).length, 2, 'keeps stay listed beyond the record limit');
   assert.equal(chronicleRows(records).length, 4, 'without conquest events the chronicle is as before');
   const out = String(renderChronicle({ chronicle: [], conquest: { events: events() }, citizen: { faction: 1 } }));
-  assert.match(out, /ターン 228<\/h4>\s*<ol class="chron-lines"><li class="mine"><span class="chron-text">州 -3,4 の砦が奪われた/, 'under its turn\'s stamp, marked as the viewer\'s nation\'s');
-  assert.match(out, /data-act="goto" data-p="-3" data-q="4"/, 'a keep line goes to its province');
+  assert.match(out, /ターン 228<\/h4>\s*<ol class="chron-lines"><li class="mine chron-has-place" data-kind="war"><button type="button" class="chron-line" data-act="chron-go" data-p="-3" data-q="4"><span class="chron-text">州 -3,4 の砦が奪われた/, 'under its turn\'s stamp, marked as the viewer\'s nation\'s');
+  assert.match(out, /data-act="chron-go" data-p="-3" data-q="4"/, 'a keep line goes to its province');
 });
 
 test('the keep panel shows the previous holder and the history with turn numbers', () => {

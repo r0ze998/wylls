@@ -1,5 +1,7 @@
 # ⑮ 協力が達成・勝利につながる条件：評価器と比較
 
+> **2026-12-01 訂正：** PR #60 はマージ済み（f9a2f5fec）。`scripts/play-local.sh` の世界は板と ⑮ の「称号と記録」の札を既定で付けます（外すのは `--no-coop-board`）。下の「板を起動しない」「未マージの PR #60」は当時の話です。
+>
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** 案 B は main につながっている（PR #31、所有者の決定 t335u）：称号と年代記だけ、勝敗・賞金には効かない、`carryInputs` は true。CI の `coop15`（PR #26）。`scripts/play-local.sh` の世界は板を起動しないので、称号はそこでは見えない（未マージの PR #60 で直す）。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 作業日 2026-10-30。基準 commit `4cd901de9f8e0d6c0b2016851d30595c4a70aa46`。ブランチ `ws/15-coop-outcomes`（未 push）。この担当の変更はこのディレクトリの中だけ。
@@ -83,7 +85,7 @@ node workstreams/15-coop-outcomes/bin/compare.mjs
 node workstreams/15-coop-outcomes/test/long-run.mjs 160   # 長期（数十秒）
 # 画面（127.0.0.1 だけで待ち受ける）
 node workstreams/15-coop-outcomes/play/serve.mjs 8715   # → http://127.0.0.1:8715/workstreams/15-coop-outcomes/play/
-node workstreams/15-coop-outcomes/test/play.browser.mjs # Playwright と Chromium が要る
+node workstreams/15-coop-outcomes/test/play.browser.mjs # Playwright と Chromium が要る。ブラウザを起動するコードは必ず消音（`--mute-audio`）：scripts/browser/README.md
 ```
 
 ## 担当の境界

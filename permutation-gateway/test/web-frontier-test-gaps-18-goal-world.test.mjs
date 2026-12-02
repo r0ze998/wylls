@@ -184,14 +184,17 @@ test('W3: every change of hands is one chronicle line (every turn, every 3 turns
 // judged yet: ~3 turns) its card line reads "Rival Ember: 3/3 — wins in 0 turns if nothing changes" / 「（このままだと
 // 0ターン後に勝利）」 — #369 gave the wave line "this turn" but the rival line still counts 0 turns. The words are the
 // owner's choice (the result comes a few turns later, so "this turn" would not be true either): a todo until then.
-test('BREAK-1: a rival in its confirm window is not said to win "in 0 turns"', { todo: 'Q-TG18-1: the rival line\'s words in its confirm window' }, async () => {
+// (demo-endgame-notices: answered — owner r0ze 2026-11-30 Q-LP38-3 (a), "Rival X has held 3 — the result comes in a few
+//  turns"; the todo is a check now)
+test('BREAK-1: a rival in its confirm window is not said to win "in 0 turns"', async () => {
   const { recs } = await game(2);
   let seen = 0;
   for (const g of recs.filter(x => x.posted !== null && !x.result)) for (const r of cardModel(g).rivals) {
     const en = TEXT.en.rival('X', r.captured, g.need, r.left), ja = TEXT.ja.rival('X', r.captured, g.need, r.left);
     if (r.left === 0) seen++;
     assert.doesNotMatch(en, /in 0 turns/, `turn ${g.turn}: "${en}"`);
-    assert.doesNotMatch(ja, /0ターン後/, `turn ${g.turn}: "${ja}"`);
+    // (demo-endgame-notices: not "10ターン後" — the todo hid that this matched any count ending in 0)
+    assert.doesNotMatch(ja, /(?<!\d)0ターン後/, `turn ${g.turn}: "${ja}"`);
   }
   assert.ok(seen > 0);
 });

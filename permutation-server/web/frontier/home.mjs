@@ -21,6 +21,13 @@ export const instantHomeEnabled = season => ((Number(season?.layoutVersion ?? 1)
  */
 export const noFreeHome = (choice, faction) => Number.isInteger(faction) && choice?.error?.code === 'NoFreeHome' && choice.faction === faction;
 export const heartlandFull = FS => instantHomeEnabled(FS?.season) && !FS?.localPlay && !!FS?.citizen && !FS?.holdings?.length && noFreeHome(FS.homeChoice, FS.citizen.faction);
+// (fix-flicker, D-merge-queue-1-2 / D-live-check-390-1: the candidates are read again at every turn, and once when a nation
+//  is pressed; such a reading takes a frame or two, and its 「土地の候補を読み込んでいます…」 line came and went in that time
+//  — the picker sheet jumped 36–40 px for one painted frame, before Join. The line is told only for a reading that has
+//  nothing of this nation's on show yet (a nation just pressed, a re-read after a failure) and is still under way after
+//  HOME_LOADING_LINE_MS; a turn's re-read of the same nation's candidates (`quiet`) never shows it.)
+export const HOME_LOADING_LINE_MS = 500;
+export const homesLoadingLine = (choice, now = Date.now()) => !!choice?.loading && !choice.quiet && now - (choice.loadingAt ?? -Infinity) >= HOME_LOADING_LINE_MS;
 export const sameHome = (a, b) => !!a && !!b && a.p === b.p && a.q === b.q && a.site === b.site;
 export const homeKey = (scope, wallet = 'visitor') => `wylls-home:v1:${scope.cluster}:${scope.programId}:${scope.seasonId}:${wallet}`;
 const validSite = s => !!s && Number.isInteger(s.p) && Number.isInteger(s.q) && Number.isInteger(s.site) && s.site >= 0 && s.site < 12 && ringOf(s.p, s.q) >= 2;

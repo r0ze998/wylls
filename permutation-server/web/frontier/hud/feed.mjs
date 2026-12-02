@@ -408,11 +408,14 @@ export function liveToasts(feed, { dismissed = new Set(), now = Date.now(), stan
   // (an alarm whose threat stands no longer is no notice any more: on real records a banner was taken and, under the
   // line that said so, 「いつ取られてもおかしくありません」 still stood with its 軍勢を送る for as long as a fresh notice lives)
   const live0 = feed.filter(x => !x.quiet && !dismissed.has(x.id) && now - (x.at ?? 0) < TOAST_MS && !(x.alarm && standing && !standing.has(x.id)));
+  // (`over`, Q-V373-1 (a): a warning told before the game ended — the walletless demo's "… wins in 18 turns unless you take
+  //  one back" — is no notice once the game has a result; it stays in the list, greyed. demo/src/goalhud.mjs endWarnings)
+  const live0b = live0.filter(x => !x.over);
   // (a turn's summary that sums nothing but lines of the prototype rule "banners" which are themselves still notices
   // says less than they do: on a phone, which shows one notice, 「ターン 203 のまとめ：旗（試作） 1」 stood in place of
   // 「あなたの旗がほつれました」 and of 「あなたの旗が倒されました」. It is in the list; it is no notice while they are.)
-  const shown = new Map(live0.map(x => [x.id, x]));
-  const live = live0.filter(x => !(x.kind === 'summary' && x.items?.length && x.items.every(id => shown.get(id)?.proto)));
+  const shown = new Map(live0b.map(x => [x.id, x]));
+  const live = live0b.filter(x => !(x.kind === 'summary' && x.items?.length && x.items.every(id => shown.get(id)?.proto)));
   // (`standing`: the ids of alarms that still stand — a banner under threat, prototype rule "banners" —: such a notice
   // stays, first, for as long as its threat does, whatever newer notices come; a phone shows one notice, and a threat
   // that came while a sheet was open was pushed out by the next line and told only in the turn's summary)
@@ -477,7 +480,7 @@ export const CENTRE_SHOWN = 5;
 /** The notification list ("More"): the newest in sight, the rest behind a fold. */
 export function renderCentre(feed, filter = 'all') {
   const list = feed.filter(x => inFilter(x, filter));
-  const rowOf = x => html`<li class="feed-${x.kind}"><span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span><span class="feed-text">${lineText(x)}${sideTag(x)} ${stamp(x)}</span>${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}</li>`;
+  const rowOf = x => html`<li class="feed-${x.kind}${x.over ? ' feed-over' : ''}"><span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span><span class="feed-text">${lineText(x)}${sideTag(x)} ${stamp(x)}</span>${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}</li>`;
   const first = list.slice(0, CENTRE_SHOWN), rest = list.slice(CENTRE_SHOWN);
   return html`<section class="vcard" aria-labelledby="feed-title">${cardHead({ id: 'feed-title', ic: 'bell', title: L`お知らせ`, side: list.length ? chip(fmtNum(list.length)) : '' })}
     <div class="seg" role="group" aria-label="${L`絞り込み`}">${FEED_FILTERS.map(f => html`<button type="button" class="seg-btn" data-act="feed-filter" data-f="${f}" aria-pressed="${f === filter ? 'true' : 'false'}">${FILTER_TEXT[f]()}</button>`)}</div>

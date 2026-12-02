@@ -84,6 +84,13 @@ export default {
   "建設と訓練に資源を配分し、次の土地へ軍勢を送りましょう。斥候の探索や村の昇格も続けられます。": "Allocate resources to buildings and troops, then send your host to the next tile. You can also explore with Scouts and upgrade your village.",
   "移動する土地を選ぶ": "Choose land to march to",
   "軍勢の準備を確かめる": "Check your host's readiness",
+  // (walletless demo, owner r0ze 2026-11-30 Q-LP36-2 (a) / Q-LP38-1 (a): the castle step's new host; the finished game)
+  "城へ向かう新しい軍勢を訓練する": "Train a new host for the castle",
+  "城へ向かう新しい軍勢を編成する": "Form the new host for the castle",
+  "勝利：ゲームは終わりました": "Victory: the game is over",
+  "敗北：ゲームは終わりました": "Defeat: the game is over",
+  "この世界のゲームは終わりました。命令はまだ通りますが、結果は変わりません。「もう一度遊ぶ」で新しいゲームを始めます。": "This world's game is over. Orders still go through, but they no longer change the result. \"Play again\" starts a new game.",
+  "もう一度遊ぶ": "Play again",
   "最初の進軍を準備する": "Prepare your first march",
   "食料と鉱石を兵の訓練に配分し、軍勢に編成しましょう。軍勢を選ぶと、移動できる土地が地図に表示されます。": "Allocate food and ore to training, then muster a host. Select it to see where it can move.",
   "領土を広げる": "Expand your territory",
@@ -566,6 +573,13 @@ export default {
 
   // ---- the minimap and the lenses (hud/minimap.mjs)
   '国の色': 'Nations',
+  // ㉔-3 関係 (map/relation.mjs): the relation marks' words and key
+  '味方': 'Ally',
+  '敵対': 'Hostile',
+  'あなたの村と軍勢。金の二重線で囲みます。': 'Your villages and hosts. Ruled twice in gold.',
+  'あなたの国の村と軍勢、または協定のある国。つながった輪の印です。戦いません。': 'Your nation\u2019s villages and hosts, or a nation with a pact. Two linked rings. You do not fight.',
+  '協定のない国。交差した剣の印です。出会えば戦います。': 'A nation with no pact. Crossed swords. You fight when you meet.',
+  'どの国にも属さないもの（蛮族の野営地、旅人、まだ誰のものでもない土地）。棒の入った輪の印です。': 'Nobody\u2019s: bandit camps, travelers, land no one holds yet. A ring with a bar.',
   '世界の小さな地図：押すとその場所へ移動します': 'Minimap of the world: press to move the map there',
 
   // ---- map search (hud/search.mjs)
@@ -589,7 +603,7 @@ export default {
   '守り手の反撃で攻め手が {0} を失った': 'The defenders struck back: the attackers lost {0}',
   '与えた損害は、そのマスで相手側が失った兵の合計です（誰が誰を討ったかは記録にありません）。': '“Dealt” is the total the other sides lost on that tile (the record does not say who struck whom).',
   '戦いの演出': 'Clash scenes',
-  '動きの演出': 'Motion effects', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', 'オン': 'On',
+  '動きの演出': 'Motion effects', '標準': 'Standard', '控えめ': 'Reduced', '音': 'Sound', '音楽': 'Music', 'オン': 'On',
   'ふつう': 'Normal',
   '早送り': 'Fast',
   '自動では見せない': 'Only on request',
@@ -687,7 +701,10 @@ export default {
   '{0}を解散する': 'Dissolve {0}',
   'いまは守り手がいません。': 'Nobody is defending there now.',
   'くわしく': 'Details',
-  'この世界で起きたことの記録': 'The record of what has happened in this world',
+  // ㉔-4 歴史 (screens/chronicle.mjs)
+  'この世界で起きたことの記録。行を押すとその場所へ移ります': 'The record of what has happened in this world. Tap a line to go to its place',
+  '年代記の絞り込み': 'Filter the chronicle',
+  'この絞り込みに当たる記録はまだありません': 'Nothing of this kind has been recorded yet',
   'この軍勢はまだ動かせません': 'This host cannot move yet',
   'しない': 'Never',
   'そのほか': 'Other',
@@ -2944,4 +2961,17 @@ export default {
   "今の時代で、あなたの国が差し出せる技術はありません": "Your nation has no tech of this era left to contribute to",
   "科学 {0} を「{1}」に差し出しました（残りの費用を超える分は村に残ります）。": "You contributed {0} science to “{1}” (anything over the remaining cost stays in the village).",
   "国が覚えた技術の効果が、この村に届きました。": "The effects of the techs your nation learned now apply in this village.",
+  // (lp44-display, owner Q-LP44-1 (a) / Q-LP44-2 (c): the wait panel's outlook, hud/outlook.mjs)
+  "この先の見込み": "Looking ahead",
+  "いま訓練できます": "you can train them now",
+  "今の産出では貯まりません": "not at your village's output now",
+  "ターン {0} ごろにそろいます": "ready about turn {0}",
+  "{0}をもう1つ建てると、ターン {1} ごろに早まります（{2} +{3}/時）。": "Another {0} brings it to about turn {1} ({2} +{3} an hour).",
+  "次の {0}：{1} — {2}。": "Next {0}: {1} — {2}.",
+  "大建造物への隊商": "a caravan to your great work",
+  "使われずに貯まっています：{0}。使い道：{1}。": "Idle in your village: {0}. It can pay for: {1}.",
+  "いま覚えられます（「差し出す」を1回）": "within reach now (one press of Contribute)",
+  "今の産出では届きません": "not at your village's output now",
+  "ターン {0} ごろに届きます": "about turn {0}",
+  "科学：村に {0}（1ターン +{1}）。次の技術（{2}、あと {3}）は{4}。科学はひとりでに増え、待っても損はしません。": "Science: {0} in your village (+{1} a turn). Next tech ({2}, {3} to go): {4}. Science grows on its own; nothing is lost by waiting.",
 };

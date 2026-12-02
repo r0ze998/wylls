@@ -23,13 +23,9 @@ import { checkSo, isAddress, isPlaceholder, maxLenFor, MAX_PERMITTED_DATA_LENGTH
 
 // ------------------------------------------------------------------ constants (each names its source)
 
-/** The devnet .so r0ze is asked to approve (runbook §1a, NEEDS-R0ZE ARTEFACT; P14 b, #139). */
-export const EXPECTED_ARTEFACT = Object.freeze({
-  sha256: '67a33c9231560fe95280d00d56b02dc778213c83030e403e3d853ebb651206b3',
-  programHash: '8dcaef873758b981df191a33f5e38bfb90afbf9ae673d2589641adf9f40174bb',
-  soLen: 3_447_064,
-  maxLen: 4_308_992,
-});
+/** The profile the preflight reads without --profile: the LIVE devnet world (world 3, season id 3; its .so = program.expectedSha256;
+ * scripts-ops-fix). devnet-playable-profile.json is season 2's (aborted) and stays only as history. */
+export const DEFAULT_PROFILE = 'scripts/devnet/devnet-new-world-profile.json';
 /** `solana genesis-hash --url devnet` (runbook §3, measured 2026-11-18). */
 export const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 /** Feature gates the runbook §3 reads (agave feature ids). */
@@ -53,8 +49,26 @@ export const HERALD_FLAGS = Object.freeze({ 'rpc-min-gap-ms': '100', 'poll-ms': 
 /** §8a: 15 nudges, burst 10 then 0.5/s (app.mjs FRONTIER_IP_LIMITS 'POST /f/nudge'). */
 export const XFF_NUDGES = 15;
 export const XFF_BURST = 10;
-/** Ports that must not answer from outside (§8a table). */
-export const PRIVATE_PORTS = Object.freeze([41040, 41050, 41030, 41033]);
+/**
+ * The service ports a profile records (services.herald.listen, services.relay.port / publicPort,
+ * services.keeperA.api) → {ports: {herald, gateway, gatewayPublic, keeper}, problems}. The cfg.* checks and the
+ * §8a closed-port probe read them from here, so the profile is the one place the port set lives (scripts-ops-fix:
+ * the code used to pin 41040/41050/41030/41033 while the live host runs 41140/41150/41130/41133; Q-OAU-1).
+ */
+export function servicePorts(profile) {
+  const s = profile?.services ?? {};
+  const hostPort = v => { const m = /:(\d+)$/.exec(String(v ?? '')); return m ? Number(m[1]) : null; };
+  const ports = { herald: hostPort(s.herald?.listen), gateway: Number(s.relay?.port) || null, gatewayPublic: Number(s.relay?.publicPort) || null, keeper: hostPort(s.keeperA?.api) };
+  const where = { herald: 'services.herald.listen', gateway: 'services.relay.port', gatewayPublic: 'services.relay.publicPort', keeper: 'services.keeperA.api' };
+  const problems = Object.entries(ports).filter(([, v]) => !(Number.isInteger(v) && v > 0 && v < 65536)).map(([k]) => `${where[k]} has no port`);
+  // (test-gaps-23, verify-scriptsops F3: two services on one port — the second cannot listen, and the cfg.* checks would
+  //  pass both lines; each port of the set is its own listener)
+  const keys = Object.keys(ports);
+  for (const [i, k] of keys.entries()) { const j = keys.findIndex(o => ports[o] === ports[k]); if (ports[k] && j < i) problems.push(`${where[k]} ${ports[k]} is also ${where[keys[j]]}`); }
+  return { ports, problems };
+}
+/** Ports that must not answer from outside (§8a table): every service port of the profile. */
+export const privatePortsFor = profile => { const { ports: P } = servicePorts(profile); return [P.herald, P.keeper, P.gateway, P.gatewayPublic].filter(Boolean); };
 /** RPC read methods the preflight may call, and the hard budget per run. */
 export const RPC_METHODS = Object.freeze(['getGenesisHash', 'getVersion', 'getMinimumBalanceForRentExemption', 'getMultipleAccounts', 'getBalance']);
 export const RPC_BUDGET = 8;
@@ -186,6 +200,7 @@ export function checkProfile(profile, { profilePath } = {}) {
     if (!(profile.allowedRpcHosts ?? []).includes(host)) shape.push(`rpcUrl host ${host} not in allowedRpcHosts`);
     if (HARD_REFUSED_HOSTS.some(p => host.includes(p))) shape.push(`rpcUrl host ${host} is refused`);
   } catch { shape.push('rpcUrl is not a URL'); }
+  shape.push(...servicePorts(profile).problems);
   const ka = profile.services?.keeperA ?? {};
   const roles = ka.roles ?? [];
   const wantRoles = keeperRolesFor(profile);
@@ -250,10 +265,12 @@ export function checkKeyFiles(io, opts) {
 
 // ------------------------------------------------------------------ MUST 6: the artefact
 
+/** The approved artefact: --expect-sha256 / --expect-program-hash, else the profile's program.expectedSha256 /
+ * expectedProgramHash (no pin in this file: scripts-ops-fix, it used to pin the first devnet .so long after the live upgrades). */
 export function expectedArtefact(profile, opts = {}) {
   return {
-    sha256: opts.expectSha256 ?? profile.program?.expectedSha256 ?? EXPECTED_ARTEFACT.sha256,
-    programHash: opts.expectProgramHash ?? profile.program?.expectedProgramHash ?? EXPECTED_ARTEFACT.programHash,
+    sha256: opts.expectSha256 ?? profile.program?.expectedSha256 ?? null,
+    programHash: opts.expectProgramHash ?? profile.program?.expectedProgramHash ?? null,
   };
 }
 
@@ -276,9 +293,11 @@ export function checkArtefact(io, profile, opts) {
   if (so.problems.length) out.push(fail('so.checks', '6', so.problems.join('; '), `rebuild with ${profile.program.build} --twice; only that build's artefact is deployable with this profile`));
   else out.push(pass('so.checks', '6', `ELF SBPF v2, overflow checks, marker PSF_DEVNET_PLAYABLE_BUILD, no refused marker, no bad data reloc (${soPath})`));
   const want = expectedArtefact(profile, opts);
-  if (so.sha256 === want.sha256) out.push(pass('so.sha256', '6', `file_sha256 ${so.sha256} = the approved one`));
+  if (!want.sha256) out.push(fail('so.sha256', '6', `file_sha256 ${so.sha256}: no approved sha256 to compare with (profile program.expectedSha256 absent, no --expect-sha256)`, 'pass --expect-sha256 <the sha256 r0ze approved> or use a profile that records it (scripts/devnet/devnet-new-world-profile.json)'));
+  else if (so.sha256 === want.sha256) out.push(pass('so.sha256', '6', `file_sha256 ${so.sha256} = the approved one`));
   else out.push(fail('so.sha256', '6', `file_sha256 ${so.sha256} ≠ expected ${want.sha256}`, 'something the build links changed since the approval: do NOT deploy; ask r0ze to approve the new sha256 (runbook §1a), then pass --expect-sha256 <new>'));
-  if (so.programHash === want.programHash) out.push(pass('so.program_hash', '6', `program_hash ${so.programHash} (what program dump must hash to)`));
+  if (!want.programHash) out.push(fail('so.program_hash', '6', `program_hash ${so.programHash}: no approved program_hash to compare with (profile program.expectedProgramHash absent, no --expect-program-hash)`, 'pass --expect-program-hash <hex> with the approved artefact'));
+  else if (so.programHash === want.programHash) out.push(pass('so.program_hash', '6', `program_hash ${so.programHash} (what program dump must hash to)`));
   else out.push(fail('so.program_hash', '6', `program_hash ${so.programHash} ≠ expected ${want.programHash}`, 'same as above: a different build; pass --expect-program-hash only with a newly approved artefact'));
   const sizeBad = [];
   if (so.soLen > profile.program.soLenCap) sizeBad.push(`so_len ${so.soLen} > soLenCap ${profile.program.soLenCap}`);
@@ -324,7 +343,7 @@ export function checkPlanner(io, profile, { profilePath, soPath, rates }) {
       continue;
     }
     const p = planAt(io, { profilePath, soPath, rate });
-    if (p.error) { out.push(fail(id, '2/5', p.error, 'node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile.json --rate ' + rate)); continue; }
+    if (p.error) { out.push(fail(id, '2/5', p.error, `node scripts/devnet/dry-run.mjs --profile ${profilePath} --rate ${rate}`)); continue; }
     if (p.gate !== 'closed') { out.push(fail(id, '2/5', 'the dry run reports its send gate OPEN', 'the preflight never passes send flags: investigate')); continue; }
     out.push(pass(id, '2/5', `at ${rate} lamports/byte (${why}): deploy peak ${solStr(p.peak)} + season ${solStr(p.season)} = ${solStr(p.total)} SOL; faucet 5-SOL requests: ${faucetRequests(p.peak)} for the deploy, ${faucetRequests(p.total)} with one season; + keeper A fees (~3 small, ≤10 full; §4b)`));
   }
@@ -461,7 +480,7 @@ export async function checkEndpoint(io, profile, opts) {
     let code = null;
     try { code = JSON.parse(s.body)?.code ?? null; } catch { code = null; }
     if (s.status === 503 && code === 'NoSeasonYet') out.push(warn('ep.season', '7b', '/h/season: the herald answers through the proxy but has no season yet (NoSeasonYet)', 'run again after §6b (CreateSeason) to check the cluster and program id it serves'));
-    else if (s.status !== 200 || !season) out.push(fail('ep.season', '7b', `/h/season answered HTTP ${s.status}`, 'the herald behind the proxy is not serving: check the proxy upstream 127.0.0.1:41040, the Host rule (--public-host) and the herald log'));
+    else if (s.status !== 200 || !season) out.push(fail('ep.season', '7b', `/h/season answered HTTP ${s.status}`, `the herald behind the proxy is not serving: check the proxy upstream 127.0.0.1:${servicePorts(profile).ports.herald}, the Host rule (--public-host) and the herald log`));
     else {
       const p = [];
       if (season.cluster !== 'devnet') p.push(`cluster "${season.cluster}" (herald --cluster devnet)`);
@@ -497,13 +516,13 @@ export async function checkEndpoint(io, profile, opts) {
     const n429 = statuses.filter(s => s === 429).length;
     const summary = statuses.join(' ');
     const odd = [...new Set(statuses.filter(s => s !== 400 && s !== 429))];
-    if (odd.length) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — HTTP ${odd.join(', ')} is neither the gateway's 400 (empty nudge) nor its 429 (limited): the check cannot judge the bucket`, '502/504: the herald could not reach the gateway (herald log "/gw/f/nudge: …"; --relay 127.0.0.1:41033, gateway --public-port 41033) — wait 20 s and run again; 404: the proxy must pass /gw/* to the herald'));
+    if (odd.length) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — HTTP ${odd.join(', ')} is neither the gateway's 400 (empty nudge) nor its 429 (limited): the check cannot judge the bucket`, `502/504: the herald could not reach the gateway (herald log "/gw/f/nudge: …"; --relay 127.0.0.1:${servicePorts(profile).ports.gatewayPublic}, gateway --public-port ${servicePorts(profile).ports.gatewayPublic}) — wait 20 s and run again; 404: the proxy must pass /gw/* to the herald`));
     else if (rest.every(s => s === 429) && first.filter(s => s === 429).length === 0) out.push(pass('ep.xff', '7b', `15 nudges with forged X-Forwarded-For: ${summary} → one bucket (burst ${XFF_BURST}, then 429). Also confirm from a SECOND outside address that it gets its own 400s (a proxy sending no header passes this one-client test too)`));
     else if (n429 === 0) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — no 429: the client's own X-Forwarded-For reaches the gateway`, 'nginx: proxy_set_header X-Forwarded-For $remote_addr; (NOT $http_x_forwarded_for) / Caddy default / HAProxy http-request set-header X-Forwarded-For %[src] (§8a); gateway with --public-proxy xff'));
     else if (first.some(s => s === 429)) out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — 429 inside the first ${XFF_BURST}: the bucket was not full`, 'wait 20 s (refill 0.5/s) and run again; if it repeats, other clients share this address'));
     else out.push(fail('ep.xff', '7b', `15 nudges: ${summary} — only ${n429} × 429 after the burst`, 'some forged addresses got their own bucket: the proxy appends or passes the client header; set it to the address it saw (§8a)'));
   } catch (e) {
-    out.push(fail('ep.xff', '7b', `POST /gw/f/nudge: ${errText(e)}`, 'the proxy must pass /gw/* to the herald, which forwards it to the gateway (--relay 127.0.0.1:41033)'));
+    out.push(fail('ep.xff', '7b', `POST /gw/f/nudge: ${errText(e)}`, `the proxy must pass /gw/* to the herald, which forwards it to the gateway (--relay 127.0.0.1:${servicePorts(profile).ports.gatewayPublic})`));
   }
   // §8a: ports that must not be reachable from outside.
   if (opts.portsHost !== false) {
@@ -511,9 +530,10 @@ export async function checkEndpoint(io, profile, opts) {
     if (LOOPBACK.has(host) && !opts.portsHost) out.push(skip('ep.ports', '7b', `public host is loopback (${host}): closed-port probe not meaningful here`, 'run from outside the host, or pass --ports-host <public name>'));
     else {
       const open = [];
-      for (const p of opts.privatePorts ?? PRIVATE_PORTS) if (await io.tcpOpen(host, p)) open.push(p);
-      if (open.length) out.push(fail('ep.ports', '7b', `${host}: port(s) ${open.join(', ')} answer`, 'firewall: inbound 443 and 80 only; herald --listen 127.0.0.1:41040 (§8a table)'));
-      else out.push(pass('ep.ports', '7b', `${host}: ${(opts.privatePorts ?? PRIVATE_PORTS).join(', ')} closed`));
+      const probe = opts.privatePorts ?? privatePortsFor(profile);
+      for (const p of probe) if (await io.tcpOpen(host, p)) open.push(p);
+      if (open.length) out.push(fail('ep.ports', '7b', `${host}: port(s) ${open.join(', ')} answer`, `firewall: inbound 443 and 80 only; herald --listen 127.0.0.1:${servicePorts(profile).ports.herald} (§8a table)`));
+      else out.push(pass('ep.ports', '7b', `${host}: ${probe.join(', ')} closed`));
     }
   }
   return out;
@@ -604,9 +624,12 @@ const rpcValueProblem = v => {
 export function checkHeraldCmd(h, profile) {
   if (!h) return fail('cfg.herald', '7b', 'no frontier-herald command in the services file', 'add the runbook §8 step 6 line');
   const p = [];
+  const { ports: P } = servicePorts(profile);
   for (const [k, v] of Object.entries(HERALD_FLAGS)) if (h.flags.get(k) !== v) p.push(`--${k} ${h.flags.get(k) ?? '(missing)'} (runbook: ${v})`);
+  // (frontier-herald's own --listen default is 127.0.0.1:41040: an absent --listen is that value)
   const listen = h.flags.get('listen') ?? '127.0.0.1:41040';
   if (loopbackHostPort(listen) === null) p.push(`--listen ${listen}: must be loopback (only the proxy is public; the herald checks only the port)`);
+  else if (loopbackHostPort(listen) !== P.herald) p.push(`--listen ${listen} (127.0.0.1:${P.herald}, the profile's services.herald.listen)`);
   if (!h.flags.get('public-host') || h.flags.get('public-host') === true) p.push('--public-host <the public name> missing (Host / Origin rule, §8a)');
   for (const bad of ['test-key', 'fixture', 'local-play-metadata', 'drand-info']) if (h.flags.has(bad)) p.push(`--${bad} must not be set on devnet`);
   const rp = rpcValueProblem(h.flags.get('rpc'));
@@ -617,9 +640,9 @@ export function checkHeraldCmd(h, profile) {
   if (String(h.flags.get('season')) !== String(profile.operator?.seasonId ?? 1)) p.push(`--season ${h.flags.get('season')} (profile operator.seasonId ${profile.operator?.seasonId})`);
   const web = h.flags.get('web');
   if (typeof web !== 'string' || !/(^|\/)permutation-server\/web\/?$/.test(web)) p.push(`--web ${web ?? '(missing)'}: permutation-server/web and nothing wider (§8a)`);
-  if (loopbackHostPort(h.flags.get('relay')) !== 41033) p.push(`--relay ${h.flags.get('relay') ?? '(missing)'} (127.0.0.1:41033, the gateway's public listener)`);
-  if (p.length) return fail('cfg.herald', '7b', p.join('; '), 'use the runbook §8 step 6 line as written');
-  return pass('cfg.herald', '7b', `--source rpc --cluster devnet --rpc-min-gap-ms 100 --poll-ms 1000, listen ${listen}, public-host ${h.flags.get('public-host')}, relay 127.0.0.1:41033, no test flags (rpc ${h.flags.get('rpc')?.startsWith('$') ? h.flags.get('rpc') : redactUrl(h.flags.get('rpc'))})`);
+  if (loopbackHostPort(h.flags.get('relay')) !== P.gatewayPublic) p.push(`--relay ${h.flags.get('relay') ?? '(missing)'} (127.0.0.1:${P.gatewayPublic}, the gateway's public listener, services.relay.publicPort)`);
+  if (p.length) return fail('cfg.herald', '7b', p.join('; '), 'use the runbook §8 step 6 line with the profile\'s ports');
+  return pass('cfg.herald', '7b', `--source rpc --cluster devnet --rpc-min-gap-ms 100 --poll-ms 1000, listen ${listen}, public-host ${h.flags.get('public-host')}, relay 127.0.0.1:${P.gatewayPublic}, no test flags (rpc ${h.flags.get('rpc')?.startsWith('$') ? h.flags.get('rpc') : redactUrl(h.flags.get('rpc'))})`);
 }
 
 export async function checkGatewayCmd(g, profile, { gatewayConfig } = {}) {
@@ -634,9 +657,11 @@ export async function checkGatewayCmd(g, profile, { gatewayConfig } = {}) {
   if (!(typeof rh === 'string' && (/^[0-9a-f]{64}$/.test(rh) || rh.startsWith('$')))) p.push(`--devnet-play-ruleset-hash ${rh ?? '(missing)'}: the herald's /h/season rulesetHash (64 hex)`);
   const pool = Number(g.flags.get('pool-size') ?? 150);
   if (!(pool >= 150)) p.push(`--pool-size ${pool} (≥ 150 without --dev)`);
-  if (Number(g.flags.get('port') ?? 41030) !== 41030 || Number(g.flags.get('public-port')) !== 41033) p.push(`--port ${g.flags.get('port') ?? 41030} / --public-port ${g.flags.get('public-port') ?? '(missing)'} (41030 / 41033, what the herald's --relay names)`);
-  if (loopbackUrl(g.flags.get('herald')) === null) p.push(`--herald ${g.flags.get('herald') ?? '(missing)'} (http://127.0.0.1:41040)`);
-  if (loopbackUrl(g.flags.get('keeper')) === null || !g.flags.get('keeper-token-file')) p.push('--keeper http://127.0.0.1:41050 --keeper-token-file keeper-a/keeper.token missing');
+  const { ports: P } = servicePorts(profile);
+  // (server.mjs's own --port default is 41030: an absent --port is that value)
+  if (Number(g.flags.get('port') ?? 41030) !== P.gateway || Number(g.flags.get('public-port')) !== P.gatewayPublic) p.push(`--port ${g.flags.get('port') ?? '(missing: 41030)'} / --public-port ${g.flags.get('public-port') ?? '(missing)'} (${P.gateway} / ${P.gatewayPublic}, the profile's services.relay; what the herald's --relay names)`);
+  if (loopbackUrl(g.flags.get('herald')) !== P.herald) p.push(`--herald ${g.flags.get('herald') ?? '(missing)'} (http://127.0.0.1:${P.herald})`);
+  if (loopbackUrl(g.flags.get('keeper')) !== P.keeper || !g.flags.get('keeper-token-file')) p.push(`--keeper ${g.flags.get('keeper') ?? '(missing)'} --keeper-token-file ${g.flags.get('keeper-token-file') ?? '(missing)'} (http://127.0.0.1:${P.keeper} and keeper-a/keeper.token)`);
   const rp = rpcValueProblem(g.flags.get('rpc'));
   if (rp) p.push(`--rpc ${rp}`);
   const prog = g.flags.get('program');
@@ -657,7 +682,7 @@ export async function checkGatewayCmd(g, profile, { gatewayConfig } = {}) {
     }
   }
   if (p.length) out.push(fail('cfg.gateway', '7b', p.join('; '), 'use the runbook §8 step 7 line as written (--public-proxy xff, no --dev)'));
-  else out.push(pass('cfg.gateway', '7b', `--public-proxy xff, no --dev, cluster devnet, --devnet-play, pool ${pool}, ports 41030/41033, keeper link${gatewayConfig ? '; config.mjs checkFrontierConfig accepts it' : ' (gateway modules not installed: its own check skipped)'}`));
+  else out.push(pass('cfg.gateway', '7b', `--public-proxy xff, no --dev, cluster devnet, --devnet-play, pool ${pool}, ports ${P.gateway}/${P.gatewayPublic}, keeper link${gatewayConfig ? '; config.mjs checkFrontierConfig accepts it' : ' (gateway modules not installed: its own check skipped)'}`));
   if (g.env.length) out.push(pass('cfg.gateway.env', '7b', `environment set by name: ${g.env.join(', ')} (values not shown)`));
   return out;
 }
@@ -709,7 +734,8 @@ export function checkKeeperConfig(io, profile, { keeperConfig, keeperCmd } = {})
   if (!Array.isArray(k.rpc) || !k.rpc.length) p.push('rpc = ["<https devnet RPC>"] missing');
   else for (const u of k.rpc) { const e = rpcValueProblem(u); if (e && !/^<.*>$/.test(u)) p.push(`rpc ${redactUrl(u)}: ${e}`); else if (/^<.*>$/.test(u)) p.push('rpc is still a placeholder'); }
   if (!Array.isArray(k.drand) || !k.drand.every(u => String(u).startsWith('https://'))) p.push('drand must be https URLs (api.drand.sh, drand.cloudflare.com)');
-  if (loopbackHostPort(k.api) !== 41050) p.push(`api ${k.api ?? '(missing)'} (127.0.0.1:41050)`);
+  const keeperPort = servicePorts(profile).ports.keeper;
+  if (loopbackHostPort(k.api) !== keeperPort) p.push(`api ${k.api ?? '(missing)'} (127.0.0.1:${keeperPort}, the profile's services.keeperA.api)`);
   const want = profile.services?.keeperA ?? {};
   const roles = Array.isArray(k.roles) ? k.roles : [];
   const miss = (want.roles ?? RUNBOOK_KEEPER_ROLES).filter(x => !roles.includes(x));
@@ -729,7 +755,7 @@ export function checkKeeperConfig(io, profile, { keeperConfig, keeperCmd } = {})
     else if ((st.mode & 0o077) !== 0) p.push(`${key} ${k[key]} mode ${(st.mode & 0o777).toString(8)} (600)`);
   }
   if (p.length) out.push(fail('cfg.keeper', '7b', p.join('; '), 'use the runbook §8 step 5 keeper.toml as written'));
-  else out.push(pass('cfg.keeper', '7b', `rpc_min_gap_ms ${k.rpc_min_gap_ms}, feed rpc, api 127.0.0.1:41050, ${roles.length} roles + rings duty = profile, seed/token mode 600 (stat only)`));
+  else out.push(pass('cfg.keeper', '7b', `rpc_min_gap_ms ${k.rpc_min_gap_ms}, feed rpc, api 127.0.0.1:${keeperPort}, ${roles.length} roles + rings duty = profile, seed/token mode 600 (stat only)`));
   return out;
 }
 
@@ -757,10 +783,10 @@ export function checkWitness(opts) {
 // ------------------------------------------------------------------ the whole run
 
 export const USAGE = `node scripts/devnet/preflight.mjs [options]   (read-only: never sends, never reads a key, never spends SOL)
-  --profile FILE          default scripts/devnet/devnet-playable-profile.json
+  --profile FILE          default ${DEFAULT_PROFILE} (the live world 3; devnet-playable-profile.json = season 2, history)
   --so FILE               the .so to check (default: the profile's program.so)
   --build                 rebuild first: the profile's build script with --twice (key-free, cargo-build-sbf 3.1.9)
-  --expect-sha256 HEX     the approved file_sha256 (default ${EXPECTED_ARTEFACT.sha256.slice(0, 8)}…, or profile program.expectedSha256)
+  --expect-sha256 HEX     the approved file_sha256 (default: the profile's program.expectedSha256)
   --expect-program-hash HEX
   --rate N                planner rate (default: the profile's rent.assume, 5080)
   --measured-rate N       also plan at the rate read on devnet (automatic with --rpc)
@@ -772,8 +798,8 @@ export const USAGE = `node scripts/devnet/preflight.mjs [options]   (read-only: 
   --keeper-config FILE    keeper-a/keeper.toml
   --public-url URL        https://<host>: TLS, /h/season, the game page, the §8a X-Forwarded-For check, closed ports
   --ca FILE               a test CA for --public-url (loopback rehearsals)
-  --ports-host HOST       probe 41040/41050/41030/41033 on HOST (default: the public URL's host unless loopback)
-  --private-ports LIST    the ports --ports-host probes (default 41040,41050,41030,41033)
+  --ports-host HOST       probe the profile's service ports on HOST (default: the public URL's host unless loopback)
+  --private-ports LIST    the ports --ports-host probes (default: the profile's services: herald, keeper A, gateway, gateway public)
   --rpc URL               read-only devnet RPC checks (OFF by default; B5): genesis, version, rent, features, program, balance
   --deployer-address ADDR with --rpc: also read the deployer's balance
   --expect-genesis HASH   with a LOOPBACK --rpc only: the test chain's genesis instead of devnet's (rehearsals)
@@ -805,7 +831,7 @@ export async function preflight(argv, io, extra = {}) {
   try { opts = parsePreflightArgs(argv); } catch (e) { return { error: `${e.message}\n${USAGE}`, exitCode: 2, results: [] }; }
   if (opts.help) return { help: USAGE, exitCode: 0, results: [] };
   Object.assign(opts, extra);
-  const profilePath = opts.profile ?? `${io.repoRoot}/scripts/devnet/devnet-playable-profile.json`;
+  const profilePath = opts.profile ?? `${io.repoRoot}/${DEFAULT_PROFILE}`;
   let profile;
   try { profile = JSON.parse(io.readFile(profilePath).toString('utf8')); } catch (e) { return { error: `profile ${profilePath}: ${e.message}`, exitCode: 2, results: [] }; }
   const results = [];

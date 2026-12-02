@@ -18,6 +18,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -47,7 +48,9 @@ function html(cardHead, stamp, chip, termButton, L, countdown, spanWords) {
     <li>${chip(L`休眠中`, 'bad', 'moon')}${termButton('dormant')}</li></ul></section>`;
 }
 check(/Shielded for 3:59:59 \(about 4 minutes in real time\)/.test(head.en) && /保護 あと 3:59:59（実時間で約 4 分）/.test(head.ja), `the chip text is the page's own EN / JA (${head.en.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 70)}…)`);
-const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const shell = (await readFile(join(D, 'frontier', 'index.html'), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // (fix-loop43: the load cover goes with the scripts — the page bundle takes it away, src/loadcover.mjs)
+  .replace(/<style id="demo-cover-css">[\s\S]*?<\/style>/, '').replace(/<div id="demo-cover"[\s\S]*?<\/p><\/div>/, '');
 check(shell.includes('<div id="panel-body"></div>') && !/<script/i.test(shell), 'the built game page has the drawer (#panel-body) and no script is left in the copy');
 const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
   .replace(/<body([^>]*)>/, '<body$1 data-drawer="open" data-kind="holding" data-doc="">')
@@ -57,7 +60,7 @@ const page = lang => shell.replace(/<html lang="[^"]*"/, `<html lang="${lang}"`)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-15-chip.html`;
 const off = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 try {
   for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     const [w, h] = v.split('x').map(Number), phone = w < 760;

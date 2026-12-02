@@ -1,5 +1,7 @@
 # ① 国として戦略を立て、参加できる仕組み
 
+> **2026-12-01 訂正：** PR #60 はマージ済み（f9a2f5fec）。`scripts/play-local.sh` の世界は、いまは ① 協力の板を既定で付けます（`--coop-board ws01-board-v1`。外すのは `--no-coop-board`）。下の「板を起動しない」「未マージの PR #60」は当時の話です。
+>
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** 協力の画面（依頼・送り元・履歴・相互リンク）は main にある（PR #24・#25）。板は⑮の `/coop/outcomes` も返す（`coop/board.mjs`、PR #31）。ただし `scripts/play-local.sh` の世界は板を起動しないので、そこでは協力の依頼を読めない（修正は未マージの PR #60）。次：#60 のあと、ローカルの世界で協力を通しで遊ぶ。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
 WYLLS の「国のチーム戦略」を、実装に渡せるゲーム設計と、選択と失敗を試せる試作にしたもの。
@@ -66,9 +68,10 @@ node workstreams/01-national-strategy/prototype/serve.mjs --port 8080
 ## テスト
 
 ```sh
-node --test workstreams/01-national-strategy/test/*.test.mjs        # ルール20・条件15・乱数40・回帰12・配置15・供給網18・供給網の回帰11・供給網の乱数30（161件）＋国をまたぐ依頼27件（`coop.test.mjs`）・この画面から送る17件（`coop.send.test.mjs`）・④との契約7件（`coop.contract04.test.mjs`）・世界の継続3件（`coop.continuity.test.mjs`）・長期運用2件（`coop.longrun.test.mjs`）＝217件
+node --test workstreams/01-national-strategy/test/*.test.mjs        # ルール20・条件15・乱数40・回帰12・配置15・供給網18・供給網の回帰11・供給網の乱数30（161件）＋国をまたぐ依頼27件（`coop.test.mjs`）・この画面から送る17件（`coop.send.test.mjs`）・④との契約7件（`coop.contract04.test.mjs`）・世界の継続3件（`coop.continuity.test.mjs`）・長期運用2件（`coop.longrun.test.mjs`）＝217件（当時の数。2026-12-02 の main は 32 ファイル・`test(` が 271 個。grep で数えた数で、実行した数ではない）
 node workstreams/01-national-strategy/test/browser.smoke.mjs        # ブラウザで押す（14件）。--shots で screenshots/ に保存
 node workstreams/01-national-strategy/test/coop.browser.mjs         # 国をまたぐ依頼をブラウザで押す（9件）
+# ブラウザを起動するコードは必ず消音（`--mute-audio`）で書く。CI が検査する：scripts/browser/README.md
 node workstreams/01-national-strategy/test/coop.realrelay.mjs       # 本物の中継とヘラルドへの道（4件。要：gateway の npm ci、frontier-herald の build。無ければ skip）
 ```
 

@@ -196,7 +196,7 @@ test('places by name: what stands on a tile, then its terrain; pins and the chro
   assert.equal((old.match(/class="chron-turn"/g) ?? []).length, 2);
   assert.match(open, /icons\.svg#bell"\/><\/svg>ターン 41<\/h4>/, 'a turn stamp with the bell');
   assert.match(open, /data-act="report-open" data-p="2" data-q="0" data-bell="41">報告</);
-  assert.match(open, /data-act="goto" data-p="2" data-q="0">見る</);
+  assert.match(open, /data-act="chron-go" data-p="2" data-q="0"><span class="chron-text">[^<]+<\/span><span class="chron-go-mark"><svg[^]*?<\/svg>見る<\/span><\/button>/, '㉔-4: the whole line is the way to its place');
   assert.doesNotMatch(text(ch), INTERNAL);
   setLang('en');
   const en = text(chronicleScreen.render(FS));

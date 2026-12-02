@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startServer } from '../server.mjs';
 import { LATEST_UNIX } from '../world.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const HOURS = Number(process.env.LIVE_HOURS ?? 24);
 const MAX_GROWTH_MB = Number(process.env.LIVE_MAX_GROWTH_MB ?? 200);
@@ -25,7 +26,7 @@ const ARTIFACTS = fileURLToPath(new URL('../artifacts/live/', import.meta.url));
 test(`spectator: ${HOURS} wall hours of polls (fake clock, ${HOURS * 120} polls): retained JS heap growth ≤ ${MAX_GROWTH_MB} MB`, { timeout: 30 * 60_000 }, async () => {
   mkdirSync(ARTIFACTS, { recursive: true });
   const srv = await startServer();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(muted());
   const out = { hours: HOURS, maxGrowthMb: MAX_GROWTH_MB, samples: [], errors: [], requests: 0, byPath: {} };
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ja-JP', timezoneId: 'UTC' });
