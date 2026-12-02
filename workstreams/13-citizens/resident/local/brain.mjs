@@ -490,8 +490,8 @@ export const RESEARCH_SCORE = 0.3;
  * (Q-RES2-2 a, r0ze 2026-12-02; basis reports/research-res2.md §3: Unciv picks research every turn for every AI, Freeciv
  * maximises the science rate first, CivBench's wins were all science wins; no source has an AI that sees a research
  * input and cannot use it — and Wylls's own operator residents already pledge, local-play-operator-policy.mjs
- * researchDecision.) The resident's ResearchPledge: its village's IDLE Science (beyond its plan and its goal's reserve:
- * assessReal `idle`) to its nation's nearest open technology — `own.nearest` of the science win path it is shown each
+ * researchDecision.) The resident's ResearchPledge: its village's IDLE Science (beyond its plan; no reserve since Q-V428-3 (a): the stock less
+ * assessReal `needed`) to its nation's nearest open technology — `own.nearest` of the science win path it is shown each
  * turn (permutation-gateway local-play-win-paths.mjs: least left to pay, ties by id; the operator residents' own pick),
  * never more than is left to pay. ONE order, as every other (the page's own ResearchPledge through the same relay).
  * → the candidate, held with its reason when it cannot be asked; null where the world shows no live science path (the
