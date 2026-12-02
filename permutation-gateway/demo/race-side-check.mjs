@@ -115,10 +115,9 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     //    the longest prefix of the long line that wraps to two lines here (measured in the page: any fonts)
     const writeLine = async t => {
       let x = null;
-      for (let k = 0; k < 4 && x?.text !== t; k++) {   // (the card is drawn anew at a turn: written again until a poll measured it)
+      for (let k = 0; k < 10 && x?.text !== t; k++) {   // (the card is drawn anew at a turn: written again until a poll measured it)
         await page.evaluate(v => { const r = document.querySelector('#demo-goal .dg-race'); if (r) r.textContent = v; }, t);
-        await sleep(1600);
-        x = await page.evaluate(look);
+        for (let w = 0; w < 4; w++) { await sleep(400); x = await page.evaluate(look); if (x.text !== t) break; }
       }
       return x?.text === t ? x : null;
     };
