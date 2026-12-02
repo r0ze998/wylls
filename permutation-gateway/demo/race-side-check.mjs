@@ -3,18 +3,28 @@
 // line — the one line #429 keeps on screen with the card folded — lay under the resting sheet on every turn (the card stood
 // at the upright phone's 150 px, the sheet begins at 170 px). Now the card stands in the map's strip under the top row.
 //
-//   node race-side-check.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--shots DIR] [--view 667x375,375x667,390x844,1440x900] [--lang en,ja]
+// fix-432b (verify-pr432 HOLD): those rules were for every phone held sideways, but 844x390, 852x393, 896x414 (today's
+// iPhones) have the WIDE layout — no sheet, the left column: the card went to (58, 56) over "Start over", and its race line
+// was not on screen there before or after (cut off above the left column). Now the sheet's place is for 759 px and
+// narrower only, and with the wide layout the card stands right of the left column, under the top row.
+//
+//   node race-side-check.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--shots DIR] [--view 667x375,844x390,852x393,896x414,375x667,390x844,1440x900] [--lang en,ja]
 //
 // Each view × language, a fresh context: joined by the in-page world's KEYLESS test join (testPlay.join: the start button
 // is never pressed, no session key, nothing signed), 12 turns, the drawer closed (the resting sheet), then:
 //   R1  the race line is there, and the element at its centre (and at its left and right ends) is the race line itself:
 //       nothing lies over it (before: `.sheet-handle` at 667x375)
 //   R2  it ends above the resting sheet / the hand bar on a phone, and inside the window
-//   R3  667x375: the card covers none of the map's controls (search, map view, World, the demo tag's Start over) nor the
-//       sheet's handle
-//   R4  667x375: a race line of three lines (written into the card) is lifted (goalhud.mjs fit → phonelayout.mjs sideLift)
-//       and still ends above the sheet, the card under the top bar
+//   R3  every size: the folded card covers no control of the page — every visible button, link, [role=button] and the
+//       sheet's handle, the Travelers / Relations buttons too (fix-432b: it covered "Start over" at 844x390); the map's own
+//       markers (castles, camps, travelers) are map, not controls
+//   R4  sideways, sheet layout (≤ 759 px): a race line of three lines (written into the card) is lifted (goalhud.mjs
+//       fit → phonelayout.mjs sideLift) and still ends above the sheet, the card under the top bar.
+//       sideways, wide layout (fix-432b): the card stands right of the left column under the top row; a long race line
+//       stays on screen and the card still covers no control
 //   R5  the card folded and opened again (Show / Fold): the line still on screen
+//   R6  sideways, wide layout (fix-432b): with the notices shown (they stand at the top right there), nothing lies over
+//       the race line or the card's Show button
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -26,7 +36,7 @@ import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
-  prefix: { type: 'string', default: '/wylls/' }, shots: { type: 'string' }, view: { type: 'string', default: '667x375,375x667,390x844,1440x900' }, lang: { type: 'string', default: 'en,ja' },
+  prefix: { type: 'string', default: '/wylls/' }, shots: { type: 'string' }, view: { type: 'string', default: '667x375,844x390,852x393,896x414,375x667,390x844,1440x900' }, lang: { type: 'string', default: 'en,ja' },
 } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 if (opt.shots) mkdirSync(opt.shots, { recursive: true });
@@ -61,17 +71,22 @@ function look() {
   const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const card = document.getElementById('demo-goal'), race = card?.querySelector('.dg-race'), rr = R(race);
   const at = (x, y) => { const e = document.elementFromPoint(x, y); return e ? (race.contains(e) ? 'race' : `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : ''}`) : 'none'; };
-  const ctl = ['.hud-btn', '.lens-toggle', '.map-btn', '.sample-reset', '.sheet-handle'].flatMap(s => [...document.querySelectorAll(s)]).filter(shown).map(e => ({ what: e.className.split(' ')[0] + ':' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 16), ...R(e) }));
+  // (fix-432b: every control, not five kinds; the map's own markers are map)
+  const ctl = [...document.querySelectorAll('button, a[href], [role="button"], .sheet-handle')].filter(e => shown(e) && !card.contains(e) && !e.closest('#map-clip,#demo-castles,#demo-camps,#demo-travelers'))
+    .map(e => ({ what: String(e.className).split(' ')[0] + ':' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 16), ...R(e) })).filter(b => b.w > 0 && b.h > 0);
+  const fold = card?.querySelector('[data-dg="fold"]'), fr = R(fold);
   const panel = document.getElementById('panel'), hand = document.querySelector('.hand');
   const feet = [panel && panel.dataset.drawer !== 'open' && shown(panel) ? R(panel)?.t : null, shown(hand) ? R(hand)?.t : null].filter(x => x > 120);
   return { text: race?.textContent ?? '', race: rr, card: R(card), folded: card?.classList.contains('folded'), cls: card?.className ?? '',
-    hits: rr ? [at(rr.l + rr.w / 2, rr.t + rr.h / 2), at(rr.l + 6, rr.t + rr.h / 2), at(rr.r - 6, rr.t + rr.h / 2)] : [], ctl, foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, top: R(document.getElementById('topbar'))?.b ?? 0 };
+    hits: rr ? [at(rr.l + rr.w / 2, rr.t + rr.h / 2), at(rr.l + 6, rr.t + rr.h / 2), at(rr.r - 6, rr.t + rr.h / 2)] : [], ctl,
+    foldHit: fr ? (e => (e && fold.contains(e)) ? 'fold' : e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') : 'none')(document.elementFromPoint(fr.l + fr.w / 2, fr.t + fr.h / 2)) : 'none',
+    wide: matchMedia('(min-width: 760px)').matches, notices: document.getElementById('feed')?.childElementCount ?? 0, feed: R(document.getElementById('feed')), foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, top: R(document.getElementById('topbar'))?.b ?? 0 };
 }
-const meets = (a, b) => !!a && !!b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+const meets = (a, b, e = 1) => !!a && !!b && a.l < b.r - e && b.l < a.r - e && a.t < b.b - e && b.t < a.b - e;
 
 const browser = await chromium.launch(muted({ headless: true }));
 for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
-  const [w, h] = v.split('x').map(Number), touch = w < 900, side = touch && w > h, tag = `${lang} ${v}`;
+  const [w, h] = v.split('x').map(Number), touch = w < 1000, side = touch && w > h, wideSide = side && w >= 760, tag = `${lang} ${v}`;
   const context = await browser.newContext({ viewport: { width: w, height: h }, ...(touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   const offsite = [], problems = [];
   await context.route('**/*', router(offsite));
@@ -105,21 +120,55 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   check(L.hits.length === 3 && L.hits.every(x => x === 'race'), `[${tag}] R1 nothing lies over the race line (centre, left, right: ${L.hits.join(', ')})`);
   check(!!L.race && L.race.b <= Math.min(L.foot, L.vh) + 0.5 && L.race.t >= L.top - 0.5, `[${tag}] R2 it ends above the sheet / window (line ${Math.round(L.race?.t)}–${Math.round(L.race?.b)}, foot ${Math.round(L.foot)}, top bar ${Math.round(L.top)})`);
   await shot('folded');
+  {
+    // (sideways: 1 px. Upright and PC 4 px: on an upright phone the card's top, 150, meets the map-view button's foot, 154,
+    //  as it did before #432 — an edge of a 44 px button, the page's upright layout, not this check's subject)
+    const hit = L.ctl.filter(c => meets(c, L.card, side ? 1 : 4));
+    check(!hit.length, `[${tag}] R3 the card covers no control (${L.ctl.length} checked${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
+  }
+  if (wideSide) {
+    // R6 the notices shown again (they stand at the top right on the wide layout): under the card, not over it
+    // (two notices as the page's feed writes them — the feed of a test join may be empty at this moment)
+    //  the page's feed draws itself anew and drops them: an observer puts them back while this is measured. The page marks
+    //  such strangers .leaving — no opacity, no pointer — so this measures where the notices' column stands, not a tap)
+    await page.evaluate(l => {
+      const f = document.getElementById('feed'); if (!f) return; f.style.display = '';
+      const put = () => { if (f.querySelectorAll('.toast[data-rsc]').length >= 2) return; for (const t of l === 'ja' ? ['ボレアリスが野営地を取りました。', 'エンバーが進軍しています。'] : ['Borealis took a camp.', 'Ember marches.']) { const d = document.createElement('div'); d.className = 'toast toast-war'; d.dataset.rsc = ''; d.setAttribute('role', 'status'); d.innerHTML = `<span class="toast-icon"></span><span class="toast-text"><span class="toast-kind">${l === 'ja' ? '戦い' : 'Battle'}</span>${t}</span><button type="button" class="toast-x" aria-label="${l === 'ja' ? '閉じる' : 'Close'}">×</button>`; f.appendChild(d); } };
+      globalThis.__raceFeed = new MutationObserver(put); globalThis.__raceFeed.observe(f, { childList: true }); put();
+    }, lang);
+    await sleep(1600);
+    const N = await page.evaluate(look);
+    check(N.notices >= 2 && N.hits.every(x => x === 'race') && N.foldHit === 'fold' && !meets(N.feed, N.card),
+      `[${tag}] R6 ${N.notices} notice(s) shown: nothing over the race line (${N.hits.join(', ')}) or the Show button (${N.foldHit}); notices ${N.notices ? `${Math.round(N.feed.t)}–${Math.round(N.feed.b)}` : 'none'}, card ${Math.round(N.card.t)}–${Math.round(N.card.b)}`);
+    await shot('notices');
+    await page.evaluate(() => { globalThis.__raceFeed?.disconnect(); const f = document.getElementById('feed'); if (f) { for (const d of f.querySelectorAll('.toast[data-rsc]')) d.remove(); f.style.display = 'none'; } });
+    await sleep(400);
+  }
   if (side) {
-    const hit = L.ctl.filter(c => meets(c, L.card));
-    check(!hit.length, `[${tag}] R3 the card covers no map control (${L.ctl.map(c => c.what).join(', ')}${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
     // R4 a three-line race line: lifted, still above the sheet, under the top bar
     const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 1/3）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 1/3）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
       : 'Race: Fjordal (flag castles 1/3) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (flag castles 1/3) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
+    // (fix-432b: the card is drawn anew at a turn, 2–3 times in 6 s here; an observer writes the long line back into each
+    //  new drawing while it is measured — written once, it was often gone before a poll measured it: R4 read NaN)
+    await page.evaluate(t => {
+      const put = () => { const r = document.querySelector('#demo-goal .dg-race'); if (r && r.textContent !== t) r.textContent = t; };
+      globalThis.__raceLong = new MutationObserver(put); globalThis.__raceLong.observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true }); put();
+    }, long);
     let lifted = null;
-    for (let k = 0; k < 4 && !lifted; k++) {   // (the card is drawn anew at a turn: written again until a poll measured it)
-      await page.evaluate(t => { const r = document.querySelector('#demo-goal .dg-race'); if (r) r.textContent = t; }, long);
-      await sleep(1600);
+    for (let k = 0; k < 6 && !lifted; k++) {
+      await sleep(1000);
       const x = await page.evaluate(look);
-      if (x.text === long) lifted = x;
+      if (x.text === long && (wideSide || x.card.t < L.card.t)) lifted = x;
+      else if (x.text === long && k >= 3) lifted = x;
     }
-    check(!!lifted && lifted.race.h > 40 && lifted.race.b <= lifted.foot + 0.5 && lifted.card.t >= lifted.top - 0.5 && lifted.card.t < L.card.t && lifted.hits.every(x => x === 'race'),
+    await page.evaluate(() => globalThis.__raceLong?.disconnect());
+    if (!wideSide) check(!!lifted && lifted.race.h > 40 && lifted.race.b <= lifted.foot + 0.5 && lifted.card.t >= lifted.top - 0.5 && lifted.card.t < L.card.t && lifted.hits.every(x => x === 'race'),
       `[${tag}] R4 a three-line race line is lifted and ends above the sheet (card top ${Math.round(lifted?.card.t)} < ${Math.round(L.card.t)}, line ${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}, foot ${Math.round(lifted?.foot)})`);
+    else {
+      const hit = lifted ? lifted.ctl.filter(c => meets(c, lifted.card, 3)) : [];
+      check(!!lifted && L.wide && L.card.l > 200 && L.card.t >= 98 && lifted.race.b <= lifted.vh && lifted.hits.every(x => x === 'race') && !hit.length,
+        `[${tag}] R4 wide layout: the card right of the left column under the top row (${Math.round(L.card.l)},${Math.round(L.card.t)}); a long race line on screen (${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}), nothing over it, no control covered${hit.length ? ` (over: ${hit.map(c => c.what).join(', ')})` : ''}`);
+    }
     await shot('long');
   }
   // R5 Show / Fold
@@ -130,7 +179,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     check(L.hits.length === 3 && L.hits.every(x => x === 'race') && L.race.b <= Math.min(L.foot, L.vh) + 0.5, `[${tag}] R5 card ${L.folded ? 'folded' : 'open'} (${step}): the race line on screen, nothing over it (${L.hits.join(', ')})`);
     await shot(step);
   }
-  if (side) check(Math.round(L.card.t) === 98, `[${tag}] R4 the card is back at its sideways place once the line is short again (top ${Math.round(L.card.t)})`);
+  if (side && !wideSide) check(Math.round(L.card.t) === 98, `[${tag}] R4 the card is back at its sideways place once the line is short again (top ${Math.round(L.card.t)})`);
   const signs = await page.evaluate(() => globalThis.__raceSigns ?? 0);
   check(!offsite.length && !problems.length && signs === 0, `[${tag}] no off-site / non-GET request, no error, nothing signed (${offsite.length} off-site, ${problems.length} errors${problems.length ? ': ' + problems.slice(0, 2).join(' | ') : ''}, ${signs} signatures)`);
   await context.close();

@@ -73,6 +73,15 @@ export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (p
 /** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag, World), and the
  *  highest goalhud.mjs fit() may lift it to so that a long race line ends above the resting sheet (the topbar's foot). */
 export const SIDE_TOP = 98, SIDE_TOP_MIN = 56;
+/** (fix-432b, verify-pr432 HOLD) The same phone with the page's phone layout — the resting sheet at the foot (frontier.css's
+ *  breakpoint: 759 px and narrower; 667x375, 740x360, 568x320). The card's sideways place and sideLift belong to it only:
+ *  844x390, 852x393, 896x414 have the wide layout (no sheet, the left column) and kept the card over "Start over". */
+export const SIDE_SHEET = `${SIDEWAYS} and (max-width: 759px)`;
+/** (fix-432b) The same phone with the wide layout (no sheet; the left column — "While you wait", the to-do tab, the plate —
+ *  and the map's own buttons at the right): 844x390, 852x393, 896x414. There the card at its wide place (12, 112) had
+ *  room for its header only — the race line was cut off under the left column. Sideways it stands right of the column,
+ *  under the top row ("Start over", the dial, the lens row), and fit() keeps its foot above the map's controls under it. */
+export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -98,12 +107,22 @@ body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+}
+@media ${SIDE_SHEET}{
 /* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
    resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
    keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
    tag, World) and the sheet: right of the map buttons' column, left of World, its header one compact row, the race line
    under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN) */
 body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
+}
+/* (fix-432b, verify-pr432 HOLD: the rules above were for every phone held sideways; 844x390, 852x393, 896x414 have the
+   wide layout — no sheet — and the card went to (58, 56) over "Start over". With the wide layout the card stands right of
+   the left column, under the top row, its header the same compact row and the race line under it) */
+@media ${SIDE_WIDE}{
+body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:calc(var(--edge) + var(--plate-w) + 6px);width:calc(100vw - var(--plate-w) - 2 * var(--edge) - 6px);max-width:calc(100vw - var(--plate-w) - 2 * var(--edge) - 6px)}
+}
+@media ${SIDEWAYS}{
 body.dpl-sideways-ok #demo-goal.folded{width:auto}
 body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-height:1.25}
 body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -233,13 +252,45 @@ export const sideTop = (cur, raceBottom, foot) => (Number.isFinite(cur) && Numbe
 /**
  * (fix-loop48) On a phone held sideways (after "Continue sideways anyway"), the goal card's top follows sideTop: a race line
  * of three lines (a long rival and a long path of yours) is lifted over the map's strip instead of going under the sheet.
- * Anywhere else — upright, wide, the drawer open, no race line — the card keeps its CSS top.
+ * Anywhere else — upright, wide, a sideways phone with the wide layout (SIDE_SHEET: no sheet), the drawer open, no race
+ * line — the card keeps its CSS top.
  */
+/** (fix-432b) A phone held sideways with the wide layout, after "Continue sideways anyway" (SIDE_WIDE). */
+export const sideWide = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_WIDE).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
+/**
+ * (fix-432b) The card's max-height there: down to the first of the map's controls under it (the World and home buttons,
+ * the minimap, the tabs) less 8 px — an open card scrolls inside instead of lying on them. `cardTop` its top, `cardL`/`cardR`
+ * its left and right, `boxes` those controls' boxes {l, t, r}. At least 40 px (its header). Pure.
+ */
+export const wideRoom = (cardTop, cardL, cardR, boxes, vh) => {
+  const under = boxes.filter(b => b.t > cardTop && b.l < cardR && b.r > cardL).map(b => b.t);
+  return Math.max(40, Math.floor(Math.min(vh, ...under) - cardTop - 8));
+};
+/** wideRoom over the page (the controls' boxes measured now). */
+export function sideWideRoom(card, doc = globalThis.document) {
+  const c = card.getBoundingClientRect();
+  const boxes = [...doc.querySelectorAll('.map-tools > *, #minimap, .minimap, #tabs')].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right }));
+  return wideRoom(parseFloat(getComputedStyle(card).top) || c.top, c.left, c.right, boxes, globalThis.innerHeight);
+}
+/**
+ * (fix-432b) The card's top on a sideways phone with the wide layout: SIDE_TOP, or under the lowest of the top row's
+ * controls above it (`boxes` {l, t, r, b}: "Start over", the dial, the lens row — it stands lower on a taller phone:
+ * 84–120 at 896x414) that meet the card's columns `cardL`–`cardR`, + 4 px. Only boxes beginning above SIDE_TOP + 40
+ * count (the row, not the map's buttons further down). Pure.
+ */
+export const wideTop = (cardL, cardR, boxes) => Math.max(SIDE_TOP, ...boxes.filter(b => b.t < SIDE_TOP + 40 && b.l < cardR && b.r > cardL).map(b => Math.ceil(b.b) + 4));
+/** The controls wideTop keeps the card under. */
+export const WIDE_TOP_ROW = '.sample-reset, .dial, .lens, .lens-toggle, .hud-tl > *';
 export function sideLift(card, doc = globalThis.document) {
-  const side = !!globalThis.matchMedia?.(SIDEWAYS).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
+  const side = !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
   const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race');
   let top = '';
-  if (side && race && race.getClientRects().length && panel && panel.dataset.drawer !== 'open' && panel.getClientRects().length) {
+  if (!side && sideWide(doc)) {
+    const c = card.getBoundingClientRect();
+    const boxes = [...doc.querySelectorAll(WIDE_TOP_ROW)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
+    const t = wideTop(c.left, c.right, boxes);
+    if (t !== SIDE_TOP) top = `${t}px`;
+  } else if (side && race && race.getClientRects().length && panel && panel.dataset.drawer !== 'open' && panel.getClientRects().length) {
     const t = sideTop(card.getBoundingClientRect().top, race.getBoundingClientRect().bottom, panel.getBoundingClientRect().top);
     if (t !== SIDE_TOP) top = `${t}px`;
   }
@@ -250,11 +301,33 @@ export function sideLift(card, doc = globalThis.document) {
  * Q-LPP-1: where a phone's notices stand while the goal card is up (called from the goal card's placement).
  * `card` is #demo-goal. Wide pages are left as they are.
  */
+/**
+ * (fix-432b) The notices' margin-top on a sideways phone with the wide layout: under the card (+ 6 px) where the two would
+ * meet, but never past the screen's foot (8 px). `f` {l, r, t, h} the feed's box without its margin, `c` {l, r, t, b} the
+ * card's (null: no card up), `vh` the screen's height. Pure.
+ */
+export const wideNoticeMargin = (f, c, vh) => {
+  if (!c || !(f.h > 0) || f.l >= c.r || f.r <= c.l || f.t >= c.b + 6 || f.t + f.h <= c.t) return 0;
+  return Math.max(0, Math.min(Math.ceil(c.b + 6 - f.t), Math.floor(vh - 8 - f.h - f.t)));
+};
+function wideNoticeTop(card, feed) {
+  if (!feed.childElementCount) return 0;
+  const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off'), r = feed.getBoundingClientRect(), had = parseFloat(feed.style.marginTop) || 0;
+  const c = up ? card.getBoundingClientRect() : null;
+  return wideNoticeMargin({ l: r.left, r: r.right, t: r.top - had, h: r.height }, c && { l: c.left, r: c.right, t: c.top, b: c.bottom }, globalThis.innerHeight);
+}
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
   const choice = st.choice.notices;
-  if (!narrow()) { if (feed.style.marginTop) feed.style.marginTop = ''; if (feed.style.zIndex) feed.style.zIndex = ''; card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
+  if (!narrow()) {
+    // (fix-432b: a phone held sideways with the wide layout — the card in the map's strip, SIDE_WIDE — the notices, at the
+    //  top right, lay over the card's right half: its Show button and the race line's end. They begin under the card there,
+    //  lifted back over it only when they would pass the screen's foot)
+    const mt = sideWide(doc) ? wideNoticeTop(card, feed) : 0, v = mt ? `${mt}px` : '';
+    if (feed.style.marginTop !== v) feed.style.marginTop = v;
+    if (feed.style.zIndex) feed.style.zIndex = '';
+    card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
   // Q-LP37-5 (a): while a march is being composed (the order sheet is up), the notices are held — hidden, not dropped —
   // until the order is sent or put away: they lay over the goal card's castle rows ("March here"), the only way to
   // reinforce a held castle on a phone (loop-play37 BREAK-1; 375x667: the whole card). They come back as they were.
