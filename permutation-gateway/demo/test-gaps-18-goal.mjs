@@ -44,7 +44,8 @@ let oks = 0;
 const check = (ok, what) => { if (ok) oks++; else { console.log(`FAIL ${what}`); fails.push(what); } };
 const say = what => console.log(`ok   ${what}`);
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only)
+// (fix-loop40: goalhud.mjs reads the goal rule's pure progressOf from screens/demogoal.mjs — that one file, no import)
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-18-goal.html`, BOOT = `${pre}__tg18/boot.mjs`, SRC = `${pre}__src/`;
 const SEASON = /season|シーズン/i;
@@ -146,7 +147,7 @@ const readCard = p => p.evaluate(() => {
   return { hidden: !card || card.hidden, pill: pill?.textContent ?? null, pillOnScreen: !!hit && card.contains(hit), long: me ? Number(me.dataset.dgLong) : null, me: me?.textContent ?? null,
     confirming: card?.querySelector('.dg-confirming')?.textContent ?? null, muted: [...(card?.querySelectorAll('.dg-muted') ?? [])].map(e => e.textContent), rivals: [...(card?.querySelectorAll('.dg-rival') ?? [])].map(e => e.textContent),
     text: card?.textContent ?? '', result: res ? { state: res.dataset.result, h2: res.querySelector('h2')?.textContent } : null,
-    feed: globalThis.__tg18.FS.feed.map(x => ({ id: x.id, text: x.text, en: x.words?.en, ja: x.words?.ja })), castles: (globalThis.__tg18.FS.demoCastles ?? []).map(e => e.key) };
+    feed: globalThis.__tg18.FS.feed.map(x => ({ id: x.id, text: x.text, en: x.words?.en, ja: x.words?.ja })), castles: (globalThis.__tg18.FS.demoCastles ?? []).map(e => e.key).filter(k => k.startsWith('castle:')), goalLines: (globalThis.__tg18.FS.demoCastles ?? []).map(e => e.key).filter(k => !k.startsWith('castle:')) };
 });
 async function finish({ ctx, p, errors }, tag) {
   const s = await p.evaluate(() => [globalThis.__tg18signs, globalThis.__tg18stored]);
@@ -178,7 +179,9 @@ async function play({ nation, P, lang, w, h, touch }) {
     check(!c.hidden && c.pill === pill, `${at} P pill "${c.pill}" = "${pill}"`);
     // (at the result its screen lies over the page: the pill is under it)
     if (!g.result) check(c.pillOnScreen, `${at} P the pill is on screen`);
-    check(c.long === long && c.me === t.yours(long, g.need, capOf(g, P)), `${at} P the card line "${c.me}"`);
+    // (fix-loop40, owner r0ze 2026-11-30 Q-LP40-5 (a): once the game has a result the card line stands as judged, at the result's turn)
+    if (g.result) check(c.me.includes(lang === 'en' ? `Castles held long at the end (turn ${g.result.bell}): ` : `終わったとき（ターン ${g.result.bell}）に守り切った城：`), `${at} P the card line as judged "${c.me}"`);
+    else check(c.long === long && c.me === t.yours(long, g.need, capOf(g, P)), `${at} P the card line "${c.me}"`);
     check((c.confirming !== null) === confirming && (!confirming || c.confirming === t.confirming(g.need)), `${at} P confirming line ${c.confirming}`);
     n.pill++; if (confirming) n.confirm++;
     // V: the wave line and the rival lines
@@ -224,6 +227,8 @@ async function play({ nation, P, lang, w, h, touch }) {
   const castles = (await readCard(x.p)).castles;
   check(castles.length === new Set(castles).size && [...castles].sort().join() === [...expectCastles].sort().join(), `${tag} C one chronicle line per change of hands (${castles.length} / ${expectCastles.size})`);
   say(`${tag} C ${castles.length} chronicle castle lines`);
+  // (fix-loop40, Q-LP40-4 (b): with them, the castles held long and the end — one line each)
+  { const gl = (await readCard(x.p)).goalLines; check(gl.length === new Set(gl).size && gl.filter(k => k.startsWith('end:')).length === (shown.some(g => g.result) ? 1 : 0), `${tag} C the goal's own chronicle lines: ${gl.join(', ')}`); }
   await finish(x, tag);
   // L: a reload over a record after a loss: nothing told
   const after = shown.find(g => !g.result && g.castles.some(k => k.holder !== P && recs.some(r => r.castles.find(y => y.nation === k.nation)?.holder === P)));

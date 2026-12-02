@@ -217,7 +217,7 @@ test('Q-LP37-2 (c) "under attack" says it held, with the defenders left once the
   setLang('ja');
   assert.match(cardHtml(cardModel(g), TEXT.ja, { guards: castleGuards(FS, g) }), /守り手 305/);
   // the page passes the read defenders to the attack (goalhud attackedNow)
-  assert.match(read('../demo/src/goalhud.mjs'), /out\.push\(\{ p, q, tile: c\.tile, bell, left: castleGuards\(FS, g, bell\)\.get\(c\.nation\) \?\? null \}\)/);
+  assert.match(read('../demo/src/goalhud.mjs'), /out\.push\(\{ p, q, tile: c\.tile, bell, left: castleGuards\(FS, g, bell\)\.get\(c\.nation\) \?\? null, by: tileFactions\(scene, c\.tile\) \}\)/);
 });
 
 test('Q-V365-1 (b) the last told record in the save\'s section: after a reload a castle lost since is told once; an older save (no section) tells nothing old', () => {

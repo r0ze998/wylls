@@ -5,7 +5,7 @@
 //   F  Q-LP36-1 a: the castle row folds again on a second tap, and the list is folded again whenever the March card goes
 //      (a March card shown again starts folded); the folded card is shorter than the open one
 //   R  the small-screen rule line: on a phone ≤ 700 px high the March card's rule line is not shown, on a taller phone it
-//      is; the two far ways stand side by side; nothing of this on a wide page
+//      is; (fix-loop40 Q-LP40-2 a: on a phone the far ways and the rule line are put away with the folded card); nothing of this on a wide page
 //   H  Q-LP37-5 a: while a march is composed (the order sheet's #mc-title) the notices are held — hidden, the same nodes
 //      kept — and shown again when the sheet goes; never on a wide page
 //   G  Q-LP38-2 a: a guide press (plate .next-guide .next-row-go), then its card's Build / Train / Form taken (the page
@@ -30,7 +30,8 @@ let okN = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (ok) okN++; else fails.push(what); };
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
 // (the sources a fixture module may load: the two overlays and what they import — nothing else of the repo)
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only; as test-gaps-16-phone.mjs)
+// (fix-loop40: goalhud.mjs reads the goal rule's pure progressOf from screens/demogoal.mjs — that one file, no import)
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs'];   // (item ㉑ economy: goalhud.mjs reads the great work's load rule from it — pure, imports fgeo.mjs only; as test-gaps-16-phone.mjs)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-19-phone.html`, BOOT = `${pre}__tg19/boot.mjs`, SRC = `${pre}__src/`;
 const SEASON = /season|シーズン/i;
@@ -162,8 +163,10 @@ try {
         return { march: pop.classList.contains('dpl-march'), rule: getComputedStyle(rule).display !== 'none' && rule.getClientRects().length > 0, side: bs.length === 2 && Math.abs(bs[0].top - bs[1].top) < 2 && bs[1].left >= bs[0].right - 1, btnH: bs.map(b => Math.round(b.height)) };
       });
       check(r.march === phone, `${tag} the March card is ${phone ? '' : 'not '}marked dpl-march (${r.march})`);
-      check(r.rule === !short, `${tag} the rule line is ${short ? 'hidden (≤ 700 px high)' : 'shown'} (${r.rule})`);
-      if (phone) check(r.side && r.btnH.every(b => b >= 44), `${tag} the two far ways stand side by side, each ≥ 44 px (${r.btnH})`);
+      // (fix-loop40, owner r0ze 2026-11-30 Q-LP40-2 (a): on a phone the March card folds to its title row + the castle row —
+      //  the rule line and the far ways are put away so the map shows; a wide page keeps them)
+      check(r.rule === (!phone && !short), `${tag} the rule line is ${phone ? 'put away (the card folded)' : 'shown'} (${r.rule})`);
+      if (phone) check(r.btnH.every(b => b === 0), `${tag} the far ways are put away with the folded card (${r.btnH})`);
       await finish(x, tag);
     }
   }
