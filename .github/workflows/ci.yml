@@ -127,20 +127,27 @@ jobs:
           node-version: 20
           cache: npm
           cache-dependency-path: permutation-state-solana-receipt-spike/package-lock.json
+      # npm ci (never npm install) refuses a package.json <-> package-lock.json drift.
+      - name: Install JavaScript dependencies
+        run: npm ci --ignore-scripts
+      # test-gaps-30 (#420, GHSA-37g9-w4hg-h9qr): the audit reads the lockfile only, so it runs BEFORE the Rust build and a new
+      # advisory is red in seconds, not after it. scripts/ci/audit-lockfile.mjs prints one ::error per advisory (GHSA id,
+      # installed versions, fix command) and fails closed, said as "could not run", when the registry gives no answer.
+      - name: Audit JavaScript dependencies
+        working-directory: .
+        run: |
+          scripts/ci/node-keyfree.sh scripts/ci audit-lockfile.test.mjs
+          node scripts/ci/audit-lockfile.mjs permutation-state-solana-receipt-spike --level moderate
       - name: Run Rust tests
         run: |
           cargo fmt -- --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-      - name: Install JavaScript dependencies
-        run: npm ci --ignore-scripts
       # Key-free subset under the runtime guard; the listed files that use
       # keys run only in the key-tests job.
       - name: Run adapter tests (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh permutation-state-solana-receipt-spike 'client/*.test.mjs' 'server/*.test.mjs'
-      - name: Audit JavaScript dependencies
-        run: npm audit --audit-level=moderate
 
   program:
     name: Rules, program (host + SBF + LiteSVM), server
@@ -1266,6 +1273,16 @@ jobs:
         timeout-minutes: 4
         run: |
           node test-gaps-29-tail.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-31 (#421 fix-loop46): the goal card's marker part stands at the result through 60 turns of Keep looking
+      # and a reload, every path × winner / loser, EN + JA (its own check, smoke-exploration --after, joins: key-tests only)
+      - name: Walletless demo, the goal card stands at the result — 60 turns of Keep looking and a reload (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node test-gaps-31-frozen.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
