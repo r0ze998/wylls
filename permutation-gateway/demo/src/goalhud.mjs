@@ -1766,8 +1766,13 @@ export function raceModel(g) {
   //  ties (demowin.mjs firstWin). Loop-play49 game e: the player's 3rd tech at 134, Ember's castles reached 135 — the line
   //  said "Ember (flag castles 3/3) — its win is being confirmed"; the result was the player's science alone at 134.
   //  Overlap: #432 (fix-loop48) drops a rival with `left` > 0 at the same moment; this keeps that and adds the turn order.
+  //  (fix-436, verify-pr436 §2) the turn order only for a rival's castles: their `reachAt` is the judge's own bell. Science
+  //  and economy are judged by what is known NOW (liveworld.mjs goalJudge: `reach = {bell: b, nations: every nation at the
+  //  goal}` at the first judgement that sees one), and that judgement can run after the next turn's settle — a learn bell
+  //  of 151 in the record was judged a tie with castles at 150 (4 of 576 seeded games). With no result yet, a rival at its
+  //  science or economy goal now is in that stamp: it shares the win (or has won), so it stays named.
   const own = ownWinReached(g), ownAt = own ? ownReachTurn(g) : null;
-  const canWin = (n, p) => !own || (p.left === 0 && !(ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
+  const canWin = (n, p) => !own || (p.left === 0 && !(p.path === 'territory' && ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
   let rival = null;
   for (let n = 0; n < nations; n++) {
     if (n === g.player) continue;

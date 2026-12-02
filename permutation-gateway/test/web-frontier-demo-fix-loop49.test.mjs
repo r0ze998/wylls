@@ -5,11 +5,15 @@
 //           press would be refused (wars[].why, demodiplo.mjs mediateWhy) and the card shows that instead of the button.
 //  BREAK-3: right after the player's science win (3rd tech at 134) the race line said "Ember (flag castles 3/3) — its win is
 //           being confirmed": Ember's castles reached 135, after the player. The judge takes the earliest turn.
+//  fix-436 (verify-pr436 §2): that turn order holds for a rival's castles only. Science (and economy) are judged by what is
+//           known when the judge runs; a learn bell of 151 in the record was judged a tie with the player's castles at 150.
 // ① (the rule text "Nations you attack will not vote for you", Q-LP49-3) and Q-LP49-1/2 are the owner's and are not touched.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
+import { game } from '../demo/goal-playtest.mjs';
 import * as D from '../screens/demodiplo.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
@@ -136,4 +140,52 @@ test('BREAK-3 (same turn): the player\'s science reached at 134, a rival\'s cast
   const before = gameE({ turn: 135, science: { ...gameE().science, known: [0, 2, 2, 2, 0, 0], at: gameE().science.at.map((x, n) => (n === 2 ? [110, 125, null, null] : x)), reach: null } });
   assert.equal(ownWinReached(before), false);
   assert.equal(raceModel(before).rival?.nation, 4);
+});
+
+// verify-pr436 §2: the seeded game normal/Dunmar/s22/v2 (vcmp.mjs). The player (Dunmar, 3) held 3 castles long at 150;
+// Borealis (1) and Ember (4) learned their 3rd tech at bell 151 in the record. The judge for bell 150 ran after turn 151's
+// settle and stamped science {bell 150, nations [1, 4]}: result "Borealis, Dunmar, Ember — territory + science" at 150.
+// PR head e8fa8ccd7 hid both by the turn order (151 > 150); main and this fix name them.
+const S22 = JSON.parse(readFileSync(new URL('./fixtures/fix-436-race-s22-dunmar-t151.json', import.meta.url), 'utf8'));
+test('fix-436 (recorded look): a rival whose science learn bell is one after the player\'s castles still co-wins — it stays named', () => {
+  const g = S22.look, fin = S22.result;
+  assert.deepEqual([g.turn, g.player, g.result, g.science.reach], [151, 3, null, null]);
+  assert.equal(ownWinReached(g), true);
+  assert.equal(ownReachTurn(g), 150);
+  assert.equal(reachTurnOf(g, 1, 'science'), 151, 'the record\'s learn bell is later than the player\'s turn');
+  assert.deepEqual([fin.bell, fin.nations], [150, [1, 3, 4]], 'and yet the judge shared the win at 150');
+  const r = raceModel(g);
+  assert.equal(r.rival?.path, 'science');
+  assert.equal(r.rival?.left, 0);
+  assert.ok(fin.nations.includes(r.rival.nation), 'the named rival is among the winners');
+  assert.match(raceLine(r, TEXT.en), /^Race: \S+ \(science 3\/3\) — its win is being confirmed · You: flag castles 3\/3, being confirmed$/);
+  // the castles keep the turn order (their reachAt is the judge's bell): a rival's castles at 151 would not be named
+  const castles = { ...g, science: { ...g.science, at: g.science.at.map(() => [null, null, null, null]), known: g.science.known.map(() => 0) }, progress: g.progress.map(x => (x.nation === 1 ? { ...x, captured: 3, capturedLong: 3, reachAt: 151 } : x)) };
+  assert.equal(raceModel(castles).rival, null);
+});
+
+test('fix-436 (replayed game): the seeded game itself — every rival named "being confirmed" is a winner, and one is named before the result', async () => {
+  const looks = []; let built = 0, k = 0, pending = Promise.resolve(), s = 22 * 613 + 3 * 29 + 2;
+  const rnd = () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const from = Math.floor(rnd() * 25);
+  await game({ nation: 3, strategy: 'normal', seed: 22, turns: 400, world: 'page', science: true, economy: true, exploration: true, diplomacy: true, after: 3, onLook: live => {
+    const g = live.goal(); looks.push(structuredClone(g));
+    if (g.result || k++ < from) return;
+    if (built < 2 && live.order('Build', { item: 5 }, null).ok) built++;
+    const sc = g.science; if (!sc || sc.start === null || sc.start === undefined || rnd() < 0.3) return;
+    const open = sc.techs.filter(x => !x.known).map(x => ({ ...x, left: x.cost - x.pledged })).sort((a, b) => b.left - a.left || a.id - b.id);
+    if (open.length && sc.village >= Math.min(5, open[0].left)) pending = live.relay('POST', '/gw/f/sample/research', { tech: open[0].id, amount: Math.min(sc.village, open[0].left) });
+  } });
+  await pending;
+  const fin = looks.findLast(g => g.result)?.result;
+  assert.ok(fin, 'the game has a result');
+  let confirming = 0;
+  for (const g of looks.filter(g => g.posted !== null && g.posted !== undefined && !g.result)) {
+    const r = raceModel(g);
+    if (r?.rival?.left !== 0) continue;
+    confirming++;
+    assert.ok(fin.nations.includes(r.rival.nation), `turn ${g.turn}: rival ${r.rival.nation} "being confirmed" is a winner (${JSON.stringify(fin.nations)})`);
+  }
+  assert.ok(confirming >= 1, 'a rival was named "being confirmed" before the result');
+  assert.deepEqual([fin.bell, fin.nations], [150, [1, 3, 4]], 'the game still ends in the shared win verify-pr436 recorded (if the world changed, re-record the fixture)');
 });

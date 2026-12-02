@@ -69,9 +69,12 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   the next council's turn ("the council of turn 113 is being counted" for the turn or so before that council's choice is
   in the record). A rival chosen once that holds enough votes ranks by that council's turn; with fewer votes it
   ranks by how far along it is. Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
-  named only if it reached its own win too, on the same turn as yours or before (the judge takes the earliest turn; a
-  same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and Ember's castles at 135 read "Ember (flag
-  castles 3/3) — its win is being confirmed", and the result was your science alone. The line reads the world's record alone, so a reload shows the same line. Your science: your techs'
+  named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
+  (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
+  Ember's castles at 135 read "Ember (flag castles 3/3) — its win is being confirmed", and the result was your science
+  alone. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
+  which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
+  verify-pr436: 4 of 576 seeded games). The line reads the world's record alone, so a reload shows the same line. Your science: your techs'
   cost left over your village's rate; your great work: its share, no turns. "You: nothing started yet" until you capture
   a castle, give science, deliver to your work or hold the marker; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
