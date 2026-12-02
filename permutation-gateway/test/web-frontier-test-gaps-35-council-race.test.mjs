@@ -9,7 +9,7 @@
 //   K3 [G7]  `due` (the ranking's "one council from winning") needs a nation chosen ONCE with enough votes; enough votes
 //            alone, never chosen, is not due.
 //   K4 [G6]  a nation's own entry in the leanings is never a vote for itself (only OTHER nations choose).
-//   K2 also [G25]: on the council's own turn the words still say "next council turn N".
+//   K2 also [G25]: on the council's own turn the words do not say "being counted" (EN + JA; the "next council" wording is Q-LP49-2's, open).
 //   K5 [G17, G18, G19, G21, G26]  standings: a winner's row is the path it WON BY even when another path is as far along; among
 //            equal shares the path with fewer turns left; an old result with no `paths` names its `nations` as castle
 //            winners; the council words say "chosen k/need", not need/k (EN + JA).
@@ -53,9 +53,12 @@ test('K2 on the council\'s own turn, nextSession moved on and the council not co
   assert.equal(p.next, 80);
   assert.equal(p.due, 0);
   assert.match(TEXT.en.race.diplomacy(p.k, p.need, p.votes, p.needVotes, p.next, p.now + 1), /the council of turn 80 is being counted/);
-  // [G25] the words: "being counted" only once the council's turn is past; on its own turn it is still "next council turn 80"
-  assert.match(TEXT.en.race.diplomacy(p.k, p.need, p.votes, p.needVotes, 80, 80), /, next council turn 80$/);
-  assert.match(TEXT.ja.race.diplomacy(p.k, p.need, p.votes, p.needVotes, 80, 80), /・次の会議 ターン 80$/);
+  assert.match(TEXT.ja.race.diplomacy(p.k, p.need, p.votes, p.needVotes, p.next, p.now + 1), /ターン 80 の会議を数えています/);
+  // [G25] the words: "being counted" only once the council's turn is past; on its own turn it is not said, in either language.
+  //  (verify-pr441: how the "next council" part itself reads — turn N, "(in k turns)", turns only — is r0ze's open
+  //  Q-LP49-2 and is NOT pinned here; the two lines that asserted "…, next council turn 80$" went red under (a) and (b).)
+  assert.doesNotMatch(TEXT.en.race.diplomacy(p.k, p.need, p.votes, p.needVotes, 80, 80), /being counted/);
+  assert.doesNotMatch(TEXT.ja.race.diplomacy(p.k, p.need, p.votes, p.needVotes, 80, 80), /数えています/);
   // once counted (in the sessions), the next one
   assert.equal(dip({ ...g, diplomacy: { ...g.diplomacy, sessions: [{ bell: 50, chosen: 4 }, { bell: 80, chosen: null }] } }, 4).next, 110);
   // a turn before it, the record still names 80 itself (not pending): next 80
