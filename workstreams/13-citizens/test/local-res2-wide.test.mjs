@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localCandidates, settled, storesAt } from '../resident/local/brain.mjs';
 import { freshState, enterWorld } from '../resident/local/journal.mjs';
-import { checkStep, wideSteps } from '../resident/local/plan.mjs';
+import { checkStep, wideSteps, PLAN_LIMITS } from '../resident/local/plan.mjs';
 import { createTerritoryReader } from '../../03-composability/mcp/src/local-play-territory.mjs';
 import { fakeTerritoryWorld, captureBytes, provinceRecord, playerRecord, WALLET, OTHER, SEASON_ID } from '../../03-composability/mcp/test/territory-fixture.mjs';
 import { settlerCost } from '../../../permutation-server/web/frontier/flocalplay-wide.mjs';
@@ -80,9 +80,41 @@ test('R2 unchanged for a final village: the tile-first wait (TP1), and the claim
 test('R2 the live case: settler cost still short (saving), provisional, untouched: the plan\'s first step asks for a touch, so the executor makes no plan and the brain may touch', async () => {
   const st = mem(); st.lastTouchBell = BELL - 10;
   const obs = obsOf(village({ stores: [504, 453, 302, 130, 0, 176, 0, 0] }), await viewOf(world()), { landStage: 'provisional' });
+  // (finish-428, Q-L428-1 a: the settler cost ~50 turns away is past the plan's 10-turn window — no claim step, no plan;
+  //  the brain saves and touches. Before it (claimInWindow: false) the save led the plan and asked for a touch, as live)
   const steps = wideSteps(obs, st);
-  assert.equal(steps[0]?.name, 'WideClaim', 'the save leads the plan, as live');
-  assert.match(checkStep({ ...steps[0], idx: 0 }, obs, st, { patience: 48 }).replan ?? '', /a touch first/);
+  assert.equal(steps.length, 0); assert.equal(steps.save?.name, 'WideClaim'); assert.match(steps.save.why, /past 10: no plan/);
+  const old = wideSteps(obs, st, { limits: { ...PLAN_LIMITS, claimInWindow: false } });
+  assert.equal(old[0]?.name, 'WideClaim', 'before: the save led the plan, as live');
+  assert.match(checkStep({ ...old[0], idx: 0 }, obs, st, { patience: 48 }).replan ?? '', /a touch first/);
   const harvest = localCandidates(obs, st).candidates.find(x => x.kind === 'harvest');
   assert.ok(harvest && !harvest.held, JSON.stringify(harvest));
+});
+
+// finish-428, Q-L428-1 (a) (r0ze 2026-12-02 omakase; live-428 §2: main and #428 alike, [WideClaim, Harvest] waited 49 turns
+// for the settler cost, was stopped by the 48-turn patience and made again — one Harvest and one Train in 92 turns). A
+// WideClaim is a plan step only when production covers its settler cost within the plan's window (10 turns, the rule
+// item ㉒ applies to every Build); a longer save is the brain's own (its save holds), and no plan is made meanwhile.
+test('Q-L428-1 (a): the settler cost within the plan\'s window → the claim is the plan\'s step; beyond it → no plan, the brain saves', async () => {
+  const { makePlan } = await import('../resident/local/plan.mjs');
+  const { GOALS } = await import('../resident/goals.mjs');
+  const st = mem(), terr = await viewOf(world({ mine: { '-65,-64': [5] } }));
+  const need = settlerCost(1);
+  // (5 turns of production short of the cost: inside the window)
+  const near = need.map((n, r) => Math.max(0, Math.ceil(n - (PROD[r] * 5) / 6)));
+  const steps = wideSteps(obsOf(village({ stores: near }), terr), st);
+  assert.equal(steps[0]?.name, 'WideClaim', JSON.stringify(steps.save ?? steps)); assert.equal(steps.save, undefined);
+  // (half the cost: ~dozens of turns away, inside the brain's 240-turn save, outside the plan's window)
+  const far = need.map(n => Math.floor(n / 2));
+  const obs = obsOf(village({ stores: far }), terr);
+  const w = wideSteps(obs, st);
+  assert.equal(w.length, 0); assert.equal(w.save.name, 'WideClaim'); assert.ok(w.save.turns > PLAN_LIMITS.affordWithinBells, JSON.stringify(w.save));
+  const made = makePlan(obs, GOALS['village-first'], { mem: st });
+  assert.deepEqual(made.steps, []); assert.equal(made.left[0].name, 'WideClaim'); assert.match(made.left[0].why, /my brain saves meanwhile/);
+  // the brain: the claim is a candidate held for the save, and what would spend the settler cost is held too (saveHold)
+  const c = localCandidates(obs, st).candidates;
+  assert.match((c.find(x => x.kind === 'wideclaim')?.held ?? []).join(' '), /saving for the settler cost/);
+  for (const x of c.filter(y => y.kind === 'build' || y.kind === 'train')) if (!x.held) assert.fail(`${x.id} would spend the save: ${JSON.stringify(x)}`);
+  // before (ablation): the same save led a plan that waited it out
+  assert.equal(wideSteps(obs, st, { limits: { ...PLAN_LIMITS, claimInWindow: false } })[0]?.name, 'WideClaim');
 });
