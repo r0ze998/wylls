@@ -112,7 +112,7 @@ test('nit-3: the phone March card lists the castles nearest first, each with its
   const FS = { provinces: new Map([['-1,0', { province: { p: -1, q: 0, entries: [null, { id: 77n, state: 1, tile: 12 }] } }]]) };
   assert.deepEqual(PL.hostPlace(FS, '77'), { p: -1, q: 0, tile: 12 });
   assert.equal(PL.hostPlace(FS, '78'), null);
-  assert.match(read('permutation-gateway/demo/src/phonelayout.mjs'), /const html = castlesHtml\(st\.castles, host, hostPlace\(PAGE_FS, host\), st\.castlesOpen\);/);
+  assert.match(read('permutation-gateway/demo/src/phonelayout.mjs'), /const html = (?:markerHtml\(st\.marker, host, hostPlace\(PAGE_FS, host\)\) \+ )?castlesHtml\(st\.castles, host, hostPlace\(PAGE_FS, host\), st\.castlesOpen\);/);
 });
 
 // ------------------------------------------------------------------ nit-4

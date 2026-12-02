@@ -69,6 +69,7 @@ import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/over
 import * as hand from './hud/hand.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
+import { demoOutlook, outlookNext } from './hud/outlook.mjs';
 import { battleOffer, ownEngagements } from './hud/firstbattle.mjs';
 import { createCamKeep } from './hud/camkeep.mjs';
 import { openCoop as coopEntryOpen } from './hud/coopentry.mjs';
@@ -118,6 +119,7 @@ import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
+import { tollBanner } from './fx/stage.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
@@ -515,7 +517,17 @@ function moreFolds(FS) {
 export function restMarkup(FS) {
   // (without a village the plate carries its own one button: no second prompt beside it; the wide pips stand with the
   // plate here as they do in the desktop rail — hud/hud.mjs renderRest is the one composition for both widths)
-  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(nextNow()) : '', todoMax: 8, wait: waitMarkup(FS) });
+  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(restNext()) : '', todoMax: 8, wait: waitMarkup(FS) });
+}
+/**
+ * (recs-lp45-46, owner Q-LP45-1 (a)) The phone row's next thing: in the walletless demo, while the guide only says "Open the
+ * build list", the wait panel's first outlook line that can act (hud/outlook.mjs outlookNext) — the panel itself is a swipe
+ * and a scroll away on a phone (loop-play45). Elsewhere, the page's one next thing as before.
+ */
+function restNext() {
+  const next = nextNow();
+  if (!FS.sample?.demo || next?.kind !== 'guide') return next;
+  try { return outlookNext(next, demoOutlook(FS), { buildTarget: guideNow()?.kind === 'build' }); } catch { return next; }
 }
 
 /**
@@ -3516,6 +3528,8 @@ let waitRefocus = false;
 const waitFocusSel = () => {
   const a = globalThis.document?.activeElement;
   if (!a?.closest?.('.waitp')) return null;
+  // (recs-lp45-46: an outlook line's press by its `data-wait-key`)
+  if (a.dataset?.waitKey) return `[data-wait-key="${String(a.dataset.waitKey).replace(/[^\w-]/g, '')}"]`;
   return a.classList?.contains('waitp-tab') ? '.waitp-tab' : a.dataset?.waitSuggest ? `[data-wait-suggest="${String(a.dataset.waitSuggest).replace(/[^\w-]/g, '')}"]` : '.waitp-tab';
 };
 const waitRefocusTo = sel => { if (!sel) return; const d = globalThis.document; if (d?.activeElement?.closest?.('.waitp')) return; d?.querySelector?.(`.waitp ${sel}`)?.focus?.({ preventScroll: true }); };
@@ -3922,7 +3936,8 @@ function ringToll(bell, left = null) {
   if (!Number.isInteger(bell)) return;
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null });
+    // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
     const dial = $('bell-pill');
     if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
@@ -4238,6 +4253,13 @@ export const HUD_ACTIONS = {
     if (!Number.isInteger(hi) || !h) return;
     leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
     selectVillage(hi, [0, 1, 2, 3, 4, 5].some(u => Number(h.reserve?.[u] ?? 0) >= 100) ? 'muster' : 'train');
+  },
+  // (recs-lp41-43, owner Q-LP41-2 (b): the demo goal card's "How to start" — "Build a Library" / "Build a Lumber camp or
+  //  Quarry": the active village with its building cards open. Opens the card only; nothing is ordered)
+  'village-build': () => {
+    if (FS.mode !== 'play' || !(FS.holdings ?? []).length) return;
+    leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
+    selectVillage(Math.max(0, Math.min(FS.holdings.length - 1, FS.activeHolding ?? 0)), 'build');
   },
   // the conquest guide's press (screens/conquestguide.mjs): the village with the step's card open, or a host with its list of keeps
   'cg-go': d => {

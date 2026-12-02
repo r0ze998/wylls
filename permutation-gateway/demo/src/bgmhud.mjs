@@ -14,6 +14,11 @@
 //                 Both last WAR_HOLD_MS after the newest such clash (0 A.D. BattleDetection: alertness falls back to
 //                 PEACE ≈ 19 s after the damage stops); see Q-BGM-1 in the report: Unciv instead follows a
 //                 diplomatic "at war", which the demo does not have.
+//   caravan_trade also while the player's own caravan is on the road to its great work (goal record economy.onRoad;
+//                 recs-lp41-43, owner Q-LP41-5 (b)) — below a fight, above research
+//   research      the player leads in science (knows the most techs of any nation, at least one) or contributed in the
+//                 last RESEARCH_HOLD_MS (its pledged science went up; recs-lp41-43, owner Q-LP41-5 (a): a science game
+//                 heard map_peace alone for 18 minutes, loop-play41) — Civ VI / Unciv era and research cues
 //   map_peace     in the world, none of the above
 //   victory / defeat  the goal's result (goal record `result`, the result screen): once per result, then the bed again.
 //                 Only when the result is NEW (r0ze 2026-11-30 Q-VBGM2-1 = B): a result this world has already sounded is
@@ -22,22 +27,52 @@
 //                 not per device: a fresh world (Start over, Play again, a new world build) has no save and so no
 //                 `told`, and its own result plays. Not in `wylls-bgm:v1`: every demo world has the same guest wallet
 //                 and the same seeded rivals, so a key there could not tell two worlds' equal results apart.
-// Not chosen (no signal in the demo; the files stay in the pack): exploration, research, diplomacy, night_ambient.
+// Not chosen (no signal in the demo; the files stay in the pack): exploration, diplomacy, night_ambient.
+// Neither path bed plays once the game has a result (the stinger, then map_peace).
 import { createMusic } from '../../../permutation-server/web/frontier/fx/music.mjs';
 
 /** 0 A.D. BattleDetection (template_player.xml): AlertnessMax 8, one step per RecordLength 12 × TimerInterval 200 ms. */
 export const WAR_HOLD_MS = 8 * 12 * 200;
-export const WIRED = Object.freeze(['title', 'title_menu', 'map_peace', 'war', 'castle_siege', 'caravan_trade', 'victory', 'defeat']);
-export const UNWIRED = Object.freeze(['exploration', 'research', 'diplomacy', 'night_ambient']);
+export const WIRED = Object.freeze(['title', 'title_menu', 'map_peace', 'war', 'castle_siege', 'caravan_trade', 'research', 'victory', 'defeat']);
+export const UNWIRED = Object.freeze(['exploration', 'diplomacy', 'night_ambient']);
+/** How long the research bed stays after the player's Contribute (5 turns of 12 s). */
+export const RESEARCH_HOLD_MS = 60_000;
 
-/** The bed for what the page shows now (pure). `combat`: null | 'war' | 'siege'. */
-export function bedFor({ titleUp = false, joined = false, trader = false, combat = null } = {}) {
+/**
+ * The bed for what the page shows now (pure). `combat`: null | 'war' | 'siege'; `caravan`: the player's caravan is on
+ * the road; `research`: the player leads in science or has just contributed (pathCues).
+ */
+export function bedFor({ titleUp = false, joined = false, trader = false, combat = null, caravan = false, research = false } = {}) {
   if (titleUp) return 'title';
   if (!joined) return 'title_menu';
   if (trader) return 'caravan_trade';
   if (combat === 'siege') return 'castle_siege';
   if (combat === 'war') return 'war';
+  if (caravan) return 'caravan_trade';
+  if (research) return 'research';
   return 'map_peace';
+}
+
+/**
+ * The paths' signals for the music (Q-LP41-5 (a)+(b)): `step(goal, now)` → `{caravan, research}`. `caravan`: the player's
+ * own caravans on the road (economy.onRoad > 0). `research`: the player knows at least one tech and no nation knows more,
+ * or the player's pledged science rose within `hold` ms (the first look is the baseline). Both false once there is a
+ * result or before the goal is posted.
+ */
+export function pathCues({ hold = RESEARCH_HOLD_MS } = {}) {
+  let pledged = null, lastAt = -Infinity, world = null;
+  return function step(goal, now = Date.now()) {
+    if (!goal || goal.posted === null || goal.posted === undefined || goal.result) return { caravan: false, research: false };
+    const me = goal.player, sci = goal.science;
+    const p = (sci?.techs ?? []).reduce((a, x) => a + (Number(x.pledged) || 0), 0);
+    const id = `${goal.posted}:${me}`;
+    if (world !== id) { world = id; pledged = p; lastAt = -Infinity; }
+    if (p > pledged) lastAt = now;
+    pledged = p;
+    const known = Array.isArray(sci?.known) ? sci.known : [], mine = Number(known[me]) || 0;
+    const lead = mine > 0 && known.every((k, n) => n === me || (Number(k) || 0) <= mine);
+    return { caravan: (Number(goal.economy?.onRoad) || 0) > 0, research: lead || now - lastAt < hold };
+  };
 }
 
 /** The one-shot for the goal's result (pure): `{state, key}` or null. */
@@ -95,7 +130,7 @@ export function combatTracker({ hold = WAR_HOLD_MS, lag = LIST_LAG_TURNS } = {})
  * sections).
  */
 export function musicDriver({ FS, music, doc = globalThis.document, demo = () => globalThis.__wyllsDemo } = {}) {
-  const combat = combatTracker();
+  const combat = combatTracker(), cues = pathCues();
   const section = () => { try { return demo()?.section ?? null; } catch { return null; } };
   let told = null;   // (read at the first tick: the boot's save is there by then)
   let busy = false;
@@ -107,7 +142,8 @@ export function musicDriver({ FS, music, doc = globalThis.document, demo = () =>
       try { const live = await demo()?.world?.(); goal = live?.goal ? live.goal() : null; } catch { goal = null; }
       const panel = doc?.getElementById?.('demo-trav-panel');
       const fight = combat({ ownClashes: FS?.ownClashes, castles: goal?.castles ?? [], turn: goal?.turn ?? null, now: Date.now() });
-      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight });
+      const path = cues(goal, Date.now());
+      const bed = bedFor({ titleUp: !!FS?.titleUp, joined: (FS?.land?.stage ?? 'none') !== 'none', trader: !!panel && !panel.hidden, combat: fight, caravan: path.caravan, research: path.research });
       told ??= new Set(toldOf(section()?.get?.(SECTION)));
       const sting = stingFor(goal);
       music.want({ bed, sting: sting && !told.has(sting.key) ? sting : null });

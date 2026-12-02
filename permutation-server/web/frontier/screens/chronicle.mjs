@@ -117,7 +117,8 @@ export function chronicleRows(records, mine = () => false, limit = 60, FS = null
     const at = out.findIndex(r => Number(r.bell) <= Number(e.bell));
     // (㉔-4: the castle's own tile, so a tap on "X took Y's castle" lands on the castle, not only its province)
     const tile = Number(e.tile), place = Number.isInteger(e.p) && Number.isInteger(e.q) ? (Number.isInteger(tile) && tile >= 0 && tile < 61 ? { p: e.p, q: e.q, tile } : { p: e.p, q: e.q }) : null;
-    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: 'war' });
+    // (recs-lp41-43, Q-LP41-4 (a): the demo's science and economy lines (demo pathchron.mjs) come the same way, kind 'growth')
+    out.splice(at < 0 ? out.length : at, 0, { seq: e.seq, bell: Number(e.bell), text, mine: !!e.mine, keep: 'castle', at: place, clash: false, kind: e.kind === 'growth' ? 'growth' : 'war' });
   }
   // (㉔-4: newest turn first, always. The log's records come in their sequence, and a record's turn is its block's stamp:
   //  an opened seal stamped turn 77 could follow a clash stamped 76, and the card grouped turns by neighbours — the
