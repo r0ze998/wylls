@@ -232,7 +232,9 @@ export function startTravelHud(doc = globalThis.document) {
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
     const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
-    const under = seen(card) ? { left: edge, top: box(card).b + 8 } : { left: edge, top: 150 };
+    // (fix-432b: on a wide page "under the card" is under its left edge — the left edge of the screen but on a phone held
+    //  sideways with the wide layout, where the card stands right of the left column: phonelayout.mjs SIDE_WIDE)
+    const under = seen(card) ? { left: innerWidth >= 760 ? Math.max(edge, Math.round(box(card).l)) : edge, top: box(card).b + 8 } : { left: edge, top: 150 };
     const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
     // (just above whatever stands at the bottom left: the phone's card or sheet, the desktop's plate, else the tabs)
     const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));

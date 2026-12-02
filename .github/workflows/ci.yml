@@ -1324,6 +1324,30 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node test-gaps-32-real.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
+      # fix-loop48 (loop-play48 BREAK-1): the goal card's race line on screen with nothing over it — sideways 667x375 (it lay
+      # under the resting sheet), 375x667, 390x844, 1440x900, EN + JA; a three-line line is lifted above the sheet; the card
+      # covers no map control. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the race line stays on screen on every size, sideways too (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-33 (#429 recs-lp45-46 + #427, merged over #389's freeze): the goal card's ONE race line as the PAGE draws
+      # it, joined by the world's keyless test join (#429's own browser check, smoke-recs-lp45-46, joins through the page
+      # and signs: key-tests / by hand only) — one line between header and body, inside the card and on screen, card
+      # folded AND unfolded, EN desktop + JA phone; the rival science count read every third turn to the result, never
+      # going up; the last readings name the winner; Final standings; after Keep looking NO race line on #389's frozen card
+      - name: Walletless demo, the goal card's race line on the real page — folded or not, counting down, gone at the result (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node test-gaps-33-race.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
