@@ -229,9 +229,9 @@ test('Q-LP40-5 (a): the castles as judged ride the save\'s goal section, so a re
   assert.equal(GH.toldRecord(rec(120, judged)).end, undefined, 'no result: the section as before');
   assert.deepEqual(GH.restoredPrev(sec, now)?.castles, sec.castles, 'the warnings\' baseline reads the section as before');
   const s = src('../demo/src/goalhud.mjs');
-  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended, endedSci, endedEco\) : last;/);
-  assert.match(s, /if \(g\.result && !ended\) \{ ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\); endedSci = restoredEndScience\(saved, g\) \?\? endScience\(g\); endedEco = restoredEndEconomy\(saved, g\) \?\? endEconomy\(g\); \}/);
-  assert.match(s, /const rec = toldRecord\(g, ended, endedSci, endedEco\)/);
+  assert.match(s, /const g = last\?\.result && ended \? frozenRecord\(last, ended, endedSci, endedEco, endedDip\) : last;/);
+  assert.match(s, /if \(g\.result && !ended\) \{ ended = restoredEnd\(saved, g\) \?\? endCastles\(g, prevRec, saved\?\.posted === g\.posted \? saved : null\); endedSci = restoredEndScience\(saved, g\) \?\? endScience\(g\); endedEco = restoredEndEconomy\(saved, g\) \?\? endEconomy\(g\); endedDip = restoredEndDiplomacy\(saved, g\) \?\? endDiplomacy\(g\); \}/);
+  assert.match(s, /const rec = toldRecord\(g, ended, endedSci, endedEco, endedDip\)/);
 });
 
 // ------------------------------------------------------------------ merge with item ㉑ (#375): Q-VPR389-1 (a), provisional

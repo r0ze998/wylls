@@ -226,8 +226,9 @@ test('G4: the chronicle\'s goal lines of every real game — one end line naming
 
 test('G5 (#426 nit-2): ownWinReached on real games — never for a nation that did not win, the winners\' before the result; no rival warning to a winner', async () => {
   // the warnings that are a rival's race (told by goalAlerts' own words: a rival near / at the castles' need, near / at
-  // the techs' need, a great work nearly built, a rival on the marker / half its hold) — every one of them, no other
-  const RACE_KINDS = ['near', 'full', 'sciNear', 'sciFull', 'ecoNear', 'expRival', 'expHalf'];
+  // the techs' need, a great work nearly built, a rival on the marker / half its hold; and, since #392 (item21 diplomacy,
+  // merged after this test: merge-queue-22), a rival chosen by the world council) — every one of them, no other
+  const RACE_KINDS = ['near', 'full', 'sciNear', 'sciFull', 'ecoNear', 'expRival', 'expHalf', 'dipRival'];
   assert.deepEqual([...GH.RIVAL_RACES].sort(), [...RACE_KINDS].sort(), 'the rival-race warnings hidden from a winner in waiting');
   const isRace = k => RACE_KINDS.includes(k);
   let reached = 0, hidden = 0, toldLosers = 0, ownTold = 0;
