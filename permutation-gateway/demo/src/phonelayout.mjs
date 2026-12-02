@@ -126,9 +126,16 @@ body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:calc(var(--edge) + var(--
 body.dpl-sideways-ok #demo-goal.folded{width:auto}
 body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-height:1.25}
 body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap}
-body.dpl-sideways-ok #demo-goal header button{min-height:24px;padding:0 7px}
+body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.dpl-sideways-ok #demo-goal header button{min-height:24px;padding:0 7px;flex:none;white-space:nowrap}
 body.dpl-sideways-ok #demo-goal .dg-race{padding:2px 8px;line-height:1.25}
+}
+/* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
+   header grew, the lift took the card over "最初から". The header is one row — the pill ends in "…", the button never
+   wraps — and the race line at most two lines, so it ends above the sheet without a lift; the lift stays as a fallback,
+   never above the top row's controls: sideTop's floor) */
+@media ${SIDE_SHEET}{
+body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
@@ -247,8 +254,11 @@ function footTop(doc) {
  * `cur` the card's top now, `raceBottom` the race line's foot now, `foot` the sheet's top (screen px). Its sideways place
  * (SIDE_TOP) when the line fits, else lifted by what reaches the sheet, never above SIDE_TOP_MIN (the topbar's foot). Pure.
  */
-export const sideTop = (cur, raceBottom, foot) => (Number.isFinite(cur) && Number.isFinite(raceBottom) && foot > 0
-  ? Math.max(SIDE_TOP_MIN, Math.min(SIDE_TOP, Math.round(cur - (raceBottom - (foot - 2))))) : SIDE_TOP);
+export const sideTop = (cur, raceBottom, foot, floor = SIDE_TOP_MIN) => (Number.isFinite(cur) && Number.isFinite(raceBottom) && foot > 0
+  ? Math.max(floor, Math.min(SIDE_TOP, Math.round(cur - (raceBottom - (foot - 2))))) : SIDE_TOP);
+/** (fix-432b) The highest the lift may take the card: SIDE_TOP_MIN, or 4 px under the top row's controls ("Start over",
+ *  the dial, the lens row …: `boxes` {l, t, r, b}, only those beginning above SIDE_TOP + 40) that meet its columns. Pure. */
+export const rowFloor = (cardL, cardR, boxes) => Math.max(SIDE_TOP_MIN, ...boxes.filter(b => b.t < SIDE_TOP + 40 && b.l < cardR && b.r > cardL).map(b => Math.ceil(b.b) + 4));
 /**
  * (fix-loop48) On a phone held sideways (after "Continue sideways anyway"), the goal card's top follows sideTop: a race line
  * of three lines (a long rival and a long path of yours) is lifted over the map's strip instead of going under the sheet.
@@ -278,20 +288,21 @@ export function sideWideRoom(card, doc = globalThis.document) {
  * 84–120 at 896x414) that meet the card's columns `cardL`–`cardR`, + 4 px. Only boxes beginning above SIDE_TOP + 40
  * count (the row, not the map's buttons further down). Pure.
  */
-export const wideTop = (cardL, cardR, boxes) => Math.max(SIDE_TOP, ...boxes.filter(b => b.t < SIDE_TOP + 40 && b.l < cardR && b.r > cardL).map(b => Math.ceil(b.b) + 4));
+export const wideTop = (cardL, cardR, boxes) => Math.max(SIDE_TOP, rowFloor(cardL, cardR, boxes));
 /** The controls wideTop keeps the card under. */
 export const WIDE_TOP_ROW = '.sample-reset, .dial, .lens, .lens-toggle, .hud-tl > *';
 export function sideLift(card, doc = globalThis.document) {
   const side = !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
   const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race');
   let top = '';
+  const row = () => [...doc.querySelectorAll(WIDE_TOP_ROW)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
   if (!side && sideWide(doc)) {
     const c = card.getBoundingClientRect();
-    const boxes = [...doc.querySelectorAll(WIDE_TOP_ROW)].filter(shown).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0).map(r => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
-    const t = wideTop(c.left, c.right, boxes);
+    const t = wideTop(c.left, c.right, row());
     if (t !== SIDE_TOP) top = `${t}px`;
   } else if (side && race && race.getClientRects().length && panel && panel.dataset.drawer !== 'open' && panel.getClientRects().length) {
-    const t = sideTop(card.getBoundingClientRect().top, race.getBoundingClientRect().bottom, panel.getBoundingClientRect().top);
+    const c = card.getBoundingClientRect();
+    const t = sideTop(c.top, race.getBoundingClientRect().bottom, panel.getBoundingClientRect().top, Math.min(SIDE_TOP, rowFloor(c.left, c.right, row())));
     if (t !== SIDE_TOP) top = `${t}px`;
   }
   if (card.style.top !== top) card.style.top = top;

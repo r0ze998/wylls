@@ -175,6 +175,19 @@ test('fix-432b size class "sideways, sheet layout" (667x375, 740x360, 568x320): 
   const f = fakePage(PHONE(667, 375), at667);
   withScreen(PHONE(667, 375), () => P.sideLift(f.cardEl, f.doc));
   assert.equal(f.style.top, '86px');
+  // (CI on Linux, JA: the header grew, the lift took the card over "最初から" 214,71–280,93.) The lift stops 4 px under
+  // the top row's controls that meet the card's columns: never above 97 here
+  const g = fakePage(PHONE(667, 375), { ...at667, row: [{ l: 214, t: 71, r: 280, b: 93 }, { l: 8, t: 60, r: 52, b: 104 }] });
+  withScreen(PHONE(667, 375), () => P.sideLift(g.cardEl, g.doc));
+  assert.equal(g.style.top, '97px', 'lifted only to the floor, not over "Start over" (93 + 4)');
+  assert.equal(P.sideTop(98, 180, 170, 97), 97);
+  assert.equal(P.rowFloor(58, 572, [{ l: 214, t: 71, r: 280, b: 93 }]), 97);
+  assert.equal(P.rowFloor(58, 572, [{ l: 8, t: 60, r: 52, b: 104 }]), P.SIDE_TOP_MIN, 'a control beside the card does not count');
+  // and it seldom needs the lift: the header is one row (the pill ends in "…", the button never wraps — JA "ひらく" wrapped
+  // with the council's "会議 0/2") and the race line at most two lines, in the sheet layout
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal header button\{min-height:24px;padding:0 7px;flex:none;white-space:nowrap\}/);
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal header \.dg-pill\{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.equal(blockOf(pl, 'body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;'), '@media ${SIDE_SHEET}{');
 });
 
 test('fix-432b size class "sideways, wide layout" (844x390, 852x393, 896x414): the card is not lifted over "Start over"; it stands under the top row', () => {

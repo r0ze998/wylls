@@ -18,8 +18,9 @@
 //   R3  every size: the folded card covers no control of the page — every visible button, link, [role=button] and the
 //       sheet's handle, the Travelers / Relations buttons too (fix-432b: it covered "Start over" at 844x390); the map's own
 //       markers (castles, camps, travelers) are map, not controls
-//   R4  sideways, sheet layout (≤ 759 px): a race line of three lines (written into the card) is lifted (goalhud.mjs
-//       fit → phonelayout.mjs sideLift) and still ends above the sheet, the card under the top bar.
+//   R4  sideways, sheet layout (≤ 759 px): a race line of three lines (written into the card) shows two (fix-432b: the
+//       header one row, the line clamped; the lift — goalhud.mjs fit → phonelayout.mjs sideLift — never above the top
+//       row's controls) and ends above the sheet, the card under the top bar and over no control.
 //       sideways, wide layout (fix-432b): the card stands right of the left column under the top row; a long race line
 //       stays on screen and the card still covers no control
 //   R5  the card folded and opened again (Show / Fold): the line still on screen
@@ -158,13 +159,14 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     for (let k = 0; k < 6 && !lifted; k++) {
       await sleep(1000);
       const x = await page.evaluate(look);
-      if (x.text === long && (wideSide || x.card.t < L.card.t)) lifted = x;
-      else if (x.text === long && k >= 3) lifted = x;
+      if (x.text === long && k >= 1) lifted = x;
     }
     await page.evaluate(() => globalThis.__raceLong?.disconnect());
-    if (!wideSide) check(!!lifted && lifted.race.h > 40 && lifted.race.b <= lifted.foot + 0.5 && lifted.card.t >= lifted.top - 0.5 && lifted.card.t < L.card.t && lifted.hits.every(x => x === 'race'),
-      `[${tag}] R4 a three-line race line is lifted and ends above the sheet (card top ${Math.round(lifted?.card.t)} < ${Math.round(L.card.t)}, line ${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}, foot ${Math.round(lifted?.foot)})`);
-    else {
+    if (!wideSide) {
+      const hit = lifted ? lifted.ctl.filter(c => meets(c, lifted.card)) : [];
+      check(!!lifted && lifted.race.h > 20 && lifted.race.h <= 40 && lifted.race.b <= lifted.foot + 0.5 && lifted.card.t >= lifted.top - 0.5 && lifted.hits.every(x => x === 'race') && !hit.length,
+        `[${tag}] R4 a three-line race line shows two lines and ends above the sheet, the card over no control (card top ${Math.round(lifted?.card.t)}, line ${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}, foot ${Math.round(lifted?.foot)}${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
+    } else {
       const hit = lifted ? lifted.ctl.filter(c => meets(c, lifted.card, 3)) : [];
       check(!!lifted && L.wide && L.card.l > 200 && L.card.t >= 98 && lifted.race.b <= lifted.vh && lifted.hits.every(x => x === 'race') && !hit.length,
         `[${tag}] R4 wide layout: the card right of the left column under the top row (${Math.round(L.card.l)},${Math.round(L.card.t)}); a long race line on screen (${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}), nothing over it, no control covered${hit.length ? ` (over: ${hit.map(c => c.what).join(', ')})` : ''}`);
