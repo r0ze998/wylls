@@ -127,8 +127,10 @@ body.dpl-sideways-ok #demo-goal.folded{width:auto}
 body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-height:1.25}
 body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
-body.dpl-sideways-ok #demo-goal header button{min-height:24px;padding:0 7px;flex:none;white-space:nowrap}
-body.dpl-sideways-ok #demo-goal .dg-race{padding:2px 8px;line-height:1.25}
+body.dpl-sideways-ok #demo-goal header button{min-height:22px;padding:0 7px;flex:none;white-space:nowrap}
+/* (recs-lp48, kept on top of fix-432b: the race line a size smaller, so the longer words — "holds 3/3 flag castles",
+   「いちばん近いライバル：…」 — fit fix-432b's two lines on the sheet layout and are not cut by its clamp) */
+body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 /* (fix-432b, CI on Linux: with the council's "· 会議 0/2" in the pill, JA 667x375 squeezed "ひらく" into two lines, the
    header grew, the lift took the card over "最初から". The header is one row — the pill ends in "…", the button never

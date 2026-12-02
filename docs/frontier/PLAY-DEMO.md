@@ -57,18 +57,22 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
   path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
-  "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3". Turns are given only where the record
+  "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
   left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
   tech; from its first tech on. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
-  (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Race: Fjordal leads
-  (great work 47%)". The world council (merge of #392 into this line, verify-pr392c) gives exact facts only and never a
-  turn count: "council 1/2, 3 votes (3 needed), next council turn 113" — councils in a row, the nations voting for it now,
-  the next council's turn ("the council of turn 113 is being counted" for the turn or so before that council's choice is
-  in the record). A rival chosen once that holds enough votes ranks by that council's turn; with fewer votes it
-  ranks by how far along it is. The line reads the world's record alone, so a reload shows the same line. Your science: your techs'
+  (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
+  (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
+  "ahead of you"). Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
+  own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
+  11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
+  into this line, verify-pr392c) gives exact facts only and never a turn count: "council 1/2, 3 votes (3 needed), next
+  council turn 113" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
+  is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. The line reads the world's
+  record alone, so a reload shows the same line. Your science: your techs'
   cost left over your village's rate; your great work: its share, no turns. "You: nothing started yet" until you capture
   a castle, give science, deliver to your work or hold the marker; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
@@ -83,7 +87,8 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   phone layout (759 px wide and narrower, e.g. 667x375). A wider phone held sideways (844x390, 852x393, 896x414) has the
   wide layout, with no sheet: there the card stands right of the left column, under "Start over", the turn dial and the
   map's lens row, showing its header and the race line ("Show" opens the rest). The Travelers and Relations buttons stand
-  under it, and notices begin under it (fix-432b).
+  under it, and notices begin under it (fix-432b). Sideways the race line is set in 11 px, so that the longer lines
+  fit the two lines (recs-lp48).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along

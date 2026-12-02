@@ -185,7 +185,8 @@ test('fix-432b size class "sideways, sheet layout" (667x375, 740x360, 568x320): 
   assert.equal(P.rowFloor(58, 572, [{ l: 8, t: 60, r: 52, b: 104 }]), P.SIDE_TOP_MIN, 'a control beside the card does not count');
   // and it seldom needs the lift: the header is one row (the pill ends in "…", the button never wraps — JA "ひらく" wrapped
   // with the council's "会議 0/2") and the race line at most two lines, in the sheet layout
-  assert.match(pl, /body\.dpl-sideways-ok #demo-goal header button\{min-height:24px;padding:0 7px;flex:none;white-space:nowrap\}/);
+  // (recs-lp48 on top of fix-432b, verify-pr433 §4: 22 px — with 24 px the second race line went 4 px under the village hand bar at 667x375)
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal header button\{min-height:22px;padding:0 7px;flex:none;white-space:nowrap\}/);
   assert.match(pl, /body\.dpl-sideways-ok #demo-goal header \.dg-pill\{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
   assert.equal(blockOf(pl, 'body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;'), '@media ${SIDE_SHEET}{');
 });
