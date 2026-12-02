@@ -225,7 +225,13 @@ test('G4: the chronicle\'s goal lines of every real game — one end line naming
 });
 
 test('G5 (#426 nit-2): ownWinReached on real games — never for a nation that did not win, the winners\' before the result; no rival warning to a winner', async () => {
+  // the warnings that are a rival's race (told by goalAlerts' own words: a rival near / at the castles' need, near / at
+  // the techs' need, a great work nearly built, a rival on the marker / half its hold) — every one of them, no other
+  const RACE_KINDS = ['near', 'full', 'sciNear', 'sciFull', 'ecoNear', 'expRival', 'expHalf'];
+  assert.deepEqual([...GH.RIVAL_RACES].sort(), [...RACE_KINDS].sort(), 'the rival-race warnings hidden from a winner in waiting');
+  const isRace = k => RACE_KINDS.includes(k);
   let reached = 0, hidden = 0, toldLosers = 0, ownTold = 0;
+  const toldKinds = new Set();
   for (const key of Object.keys(GAMES)) {
     const G = await play(key), winners = new Set(G.end.nations);
     for (const P of ALL6) {
@@ -243,15 +249,16 @@ test('G5 (#426 nit-2): ownWinReached on real games — never for a nation that d
     // the losers are told the rival races; a winner whose path is reached is told none of them
     const now = G.before.at(-1), then = G.before.find(g => g.turn >= now.turn - 25);
     for (const P of ALL6) {
-      const kinds = GH.goalAlerts(viewOf(then, P), viewOf(now, P), []).map(a => a.kind), races = kinds.filter(k => GH.RIVAL_RACES.has(k));
+      const kinds = GH.goalAlerts(viewOf(then, P), viewOf(now, P), []).map(a => a.kind), races = kinds.filter(isRace);
       if (GH.ownWinReached(viewOf(now, P))) { assert.deepEqual(races, [], `${key} view ${P}: a winner in waiting is told no rival race`); hidden++; ownTold += kinds.length; }
-      else if (!winners.has(P)) toldLosers += races.length;
+      else if (!winners.has(P)) { toldLosers += races.length; for (const k of races) toldKinds.add(k); }
     }
     // …and one look earlier, when its path was not yet reached, the same winner was still told them
   }
   assert.ok(reached >= 6, `the window was seen in real games (${reached} looks)`);
   assert.ok(hidden >= 5, `${hidden} winners' views in the window`);
   assert.ok(toldLosers >= 10, `the losers of the same games were told ${toldLosers} rival-race warnings over the same records`);
+  assert.ok(toldKinds.size >= 4, `… of ${toldKinds.size} kinds (${[...toldKinds].sort()})`);
   // a winner still racing (one look before its path is reached) is told the rival races over the same span
   let before = 0;
   for (const key of ['science', 'marker', 'markerOwn', 'castles']) {
@@ -259,7 +266,7 @@ test('G5 (#426 nit-2): ownWinReached on real games — never for a nation that d
     for (const P of G.end.nations) {
       const i = G.before.findIndex(g => GH.ownWinReached(viewOf(g, P)));
       const now = G.before[i - 1], then = G.before.find(g => g.turn >= now.turn - 40);
-      before += GH.goalAlerts(viewOf(then, P), viewOf(now, P), []).filter(a => GH.RIVAL_RACES.has(a.kind)).length;
+      before += GH.goalAlerts(viewOf(then, P), viewOf(now, P), []).filter(a => isRace(a.kind)).length;
     }
   }
   assert.ok(before >= 3, `one look before their path was reached the winners were still told rival races (${before})`);
