@@ -95,7 +95,7 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   - **The whole card stands as the game was judged** (owner r0ze 2026-11-30 Q-LP40-5 (a); 2026-12-02 Q-VPR389-1 (a) and
     Q-V389B-1 yes): "Castles held long at the end (turn N): k / 3 (captured then: n)" with each castle's row at that
     turn; "Techs your nation knew at the end (turn N): k / 3"; "Your great work at the end (turn N): k% built"; and the
-    marker part as in the line above (fix-loop46). No "Contribute", caravan, clear-road or raid button. What changed
+    marker part as in the line above (fix-loop46). No "Contribute", caravan, clear-road or raid button, and no rival science or great-work line (Q-F389M-1 (a), as the castles' rival lines). What changed
     afterwards is one line under the castles: "Since then: Dunmar took back Dunmar's castle (turn N); Borealis learned
     Masonry; Fjordal's great work reached 60%; Ember took the marker (turn N)." It is kept in the save, so a reload shows
     the same card.

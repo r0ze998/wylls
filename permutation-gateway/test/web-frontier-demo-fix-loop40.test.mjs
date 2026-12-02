@@ -270,6 +270,9 @@ test('Q-VPR389-1 (a): after the result the science rows stand as judged too, tec
   assert.match(h, /Techs your nation knew at the end \(turn 90\): 1 \/ 3/);
   assert.match(h, /data-dg-sci-frozen="90"/);
   assert.doesNotMatch(h, /data-dg="sci"/, 'no Contribute button on a card that stands as judged');
+  // Q-F389M-1 (a), 12-02: no rival science race line after the result (the live card has one)
+  assert.doesNotMatch(h, /Rival Dunmar \(science\)/);
+  assert.match(GH.cardHtml(GH.cardModel({ ...later, result: null })), /Rival Dunmar \(science\)/);
   assert.match(h, /Since then: Cinder took back Cinder&#39;s castle \(turn 95\); Borealis learned Agriculture\./);
   setLang('ja');
   const hj = GH.cardHtml(GH.cardModel(GH.frozenRecord(later, ended, es)));
@@ -348,6 +351,9 @@ test('Q-VPR389-1 (a) with ㉑ economy: an economy win\'s end line names the grea
   const h = GH.cardHtml(m);
   assert.match(h, /Your great work at the end \(turn 90\): 25% built/);
   assert.doesNotMatch(h, /data-dg="eco"/, 'no caravan button on a card that stands as judged');
+  // Q-F389M-1 (a): no rival great-work bar after the result; the live card has them
+  assert.doesNotMatch(h, /data-dg-rivalwork=/);
+  assert.match(GH.cardHtml(GH.cardModel({ ...later, result: null })), /data-dg-rivalwork=/);
   assert.doesNotMatch(h, /data-dg-village=/);
   // the live card: its button
   assert.match(GH.cardHtml(GH.cardModel({ ...later, result: null })), /data-dg="eco"/);
