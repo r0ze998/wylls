@@ -168,6 +168,8 @@ export const TEXT = {
     expNone: 'Nobody holds the marker yet.',
     expHeld: (n, held, hold) => `${n} holds the marker: ${held} / ${hold} turns.`,
     expYouHold: 'Your host holds the marker. Rivals will try to take it: keep sending troops.',
+    // (fix-loop46: the marker as it stood at the result's turn)
+    expEnd: (n, held, hold) => (n === null ? 'At the end, nobody held the marker.' : `At the end, ${n === '' ? 'your host' : n} held the marker: ${held} / ${hold} turns.`),
     expGo: 'March here: the marker',
     expStop: k => `March here: stop ${k} on the way`,
     expTake: n => `March here: take the marker from ${n}`,
@@ -316,6 +318,7 @@ export const TEXT = {
     expNone: 'まだだれも印を守っていません。',
     expHeld: (n, held, hold) => `${n}が印を守っています：${held} / ${hold} ターン。`,
     expYouHold: 'あなたの軍勢が印を守っています。ライバルが奪いに来ます。兵を送り続けましょう。',
+    expEnd: (n, held, hold) => (n === null ? '終わったとき、印を守っている国はありませんでした。' : `終わったとき、${n === '' ? 'あなたの軍勢' : n}が印を守っていました：${held} / ${hold} ターン。`),
     expGo: 'ここへ進軍：未踏の印',
     expStop: k => `ここへ進軍：途中の休み場 ${k}`,
     expTake: n => `ここへ進軍：${n}から印を奪う`,
@@ -419,18 +422,42 @@ export function explorationModel(g) {
   const x = g?.exploration;
   if (!x || !x.rules) return null;
   const legs = Array.isArray(x.legs) ? x.legs : [];
-  return { rules: x.rules, started: x.start !== null && x.start !== undefined, marker: x.marker ?? null, holder: x.holder ?? null, held: x.held ?? 0, hold: x.rules.holdBells, min: x.rules.minTroops,
-    mine: x.holder !== null && x.holder !== undefined && x.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: x.recent ?? [], reach: x.reach ?? null, player: g.player };
+  // (fix-loop46, loop-play46 nit-1 / D-loop-play46-1: after the result the marker's count kept running — "Dunmar holds the
+  //  marker: 72 / 65 turns." after a science win, "119 / 65" on the marker winner's own card — so the part stands as it
+  //  was at the result's turn, as the other parts stop offering orders there)
+  const at = g.result && Number.isInteger(g.result.bell) ? markerAt(x, g.result.bell) : { holder: x.holder ?? null, held: x.held ?? 0, recent: x.recent ?? [] };
+  return { rules: x.rules, started: x.start !== null && x.start !== undefined, marker: x.marker ?? null, holder: at.holder, held: at.held, hold: x.rules.holdBells, min: x.rules.minTroops,
+    mine: at.holder !== null && at.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: at.recent, reach: x.reach ?? null, player: g.player, over: !!g.result };
+}
+
+/**
+ * Who held the unexplored marker at turn `bell`, and how long (capped at the hold), from exploration record `x` (its
+ * holder and `since` now, and its last plants and losses): the card's marker part frozen at the game's result
+ * (fix-loop46). A claim lost after `bell` is read from its "lost" line (`bell - held` is when it was planted); with no
+ * line that far back, nobody. Lines after `bell` are dropped. Pure. → `{holder, held, recent}`
+ */
+export function markerAt(x, bell) {
+  const hold = x.rules?.holdBells ?? Infinity, recent = (x.recent ?? []).filter(y => y.bell <= bell);
+  const cap = (who, since) => ({ holder: who, held: Math.max(0, Math.min(hold, bell - since)), recent });
+  const holder = x.holder ?? null;
+  if (holder !== null && Number.isInteger(x.since) && x.since <= bell) return cap(holder, x.since);
+  const lost = (x.recent ?? []).find(y => y.kind === 'lost' && y.bell > bell);
+  if (lost && Number.isInteger(lost.held) && lost.bell - lost.held <= bell) return cap(lost.nation, lost.bell - lost.held);
+  return { holder: null, held: 0, recent };
 }
 
 /** The marker's rows (HTML): who holds it, the way there (a "march here" button a stop while a march is composed), the last plants and losses. Pure. */
 export function explorationRows(xm, t = T(), { composing = false } = {}) {
   if (!xm.marker) return '';
-  const status = xm.holder === null ? t.expNone : xm.mine ? t.expYouHold : t.expHeld(nationName(xm.holder), xm.held, xm.hold);
-  const far = xm.legs.length ? `<p class="dg-muted" data-dg-exp-legs="${xm.legs.length}">${esc(t.expFar(xm.steps, xm.legs.length))}</p>` : '';
-  const go = !composing ? `<p class="dg-muted">${esc(t.expHowto)}</p>` : `<p>${xm.legs.filter(l => !l.last).map((l, i) => `<button type="button" data-act="dest-quick" data-p="${l.p}" data-q="${l.q}" data-tile="${l.tile}" data-dg-exp-stop="${i + 1}">${esc(t.expStop(i + 1))}</button> `).join('')}<button type="button" data-act="dest-quick" data-p="${xm.marker.p}" data-q="${xm.marker.q}" data-tile="${xm.marker.tile}" data-dg-exp-go="1">${esc(xm.mine ? t.expReinforce : xm.holder === null ? t.expGo : t.expTake(nationName(xm.holder)))}</button></p>`;
+  // (fix-loop46, loop-play46 nit-1: after the result no "keep sending troops", no march advice or march buttons — as the
+  //  castles' "To attack: …" (Q-LP38-1 (a)); a rival's hold is told as it stood, not as a rival line racing to win)
+  const over = xm.over === true;
+  const status = over ? t.expEnd(xm.holder === null ? null : xm.mine ? '' : nationName(xm.holder), xm.held, xm.hold)
+    : xm.holder === null ? t.expNone : xm.mine ? t.expYouHold : t.expHeld(nationName(xm.holder), xm.held, xm.hold);
+  const far = xm.legs.length && !over ? `<p class="dg-muted" data-dg-exp-legs="${xm.legs.length}">${esc(t.expFar(xm.steps, xm.legs.length))}</p>` : '';
+  const go = over ? '' : !composing ? `<p class="dg-muted">${esc(t.expHowto)}</p>` : `<p>${xm.legs.filter(l => !l.last).map((l, i) => `<button type="button" data-act="dest-quick" data-p="${l.p}" data-q="${l.q}" data-tile="${l.tile}" data-dg-exp-stop="${i + 1}">${esc(t.expStop(i + 1))}</button> `).join('')}<button type="button" data-act="dest-quick" data-p="${xm.marker.p}" data-q="${xm.marker.q}" data-tile="${xm.marker.tile}" data-dg-exp-go="1">${esc(xm.mine ? t.expReinforce : xm.holder === null ? t.expGo : t.expTake(nationName(xm.holder)))}</button></p>`;
   const recent = xm.recent.slice(-3).map(y => (y.kind === 'planted' ? t.expPlantedLine(nationName(y.nation), y.bell) : y.kind === 'lost' ? t.expLostLine(nationName(y.nation), y.bell, y.held) : null)).filter(Boolean).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
-  return `<p class="${xm.holder !== null && !xm.mine ? 'dg-rival' : 'dg-me'}" data-dg-exp-holder="${xm.holder ?? ''}">${esc(status)}</p>${far}${go}${recent}`;
+  return `<p class="${xm.holder !== null && !xm.mine && !over ? 'dg-rival' : over ? 'dg-muted' : 'dg-me'}" data-dg-exp-holder="${xm.holder ?? ''}">${esc(status)}</p>${far}${go}${recent}`;
 }
 
 /** The great work's rows (HTML): the materials with their bars, the caravan button, the road, the rivals and the player's last caravans. Pure. */
@@ -941,9 +968,11 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
     // (item ㉑: the science path under the castles, and the one-line "any one path" rule above them)
     if (any) body = `<p class="dg-rule dg-any">${esc(any)}</p>${ended}<h3 class="dg-path">${esc(t.pathName.territory)}</h3>${body}`;
+    // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
+    //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
       <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p><p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
-      <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${sm.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
+      <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${sm.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>
       <p class="dg-me">${esc(t.ecoYours(em.pct))}</p>${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}<p class="dg-muted">${esc(t.ecoNote)}</p></section>`;
