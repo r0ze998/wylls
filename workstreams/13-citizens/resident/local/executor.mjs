@@ -122,7 +122,8 @@ export function createPlanExecutor({ plans, owner, holder, goal, goalName, limit
         const waited = obs.bell - mem.planWait.since;
         if (waited > limits.maxWaitBells) { await stopPlan(active.planId, h.epoch, `step ${step.idx} (${step.name}) waited ${waited} turns: ${r.wait}`); return { wait: 'replanning: waited too long' }; }
         say('wait', { plan: active.planId, planStep: step.idx, order: step.name, bell: obs.bell, waited, why: r.wait });
-        return { wait: r.wait };
+        // (`step`: the plan's own step waits — nothing of the plan is open or in doubt; the brain's research pledge may go)
+        return { wait: r.wait, step: true };
       }
       return { use: { cand: r.go, plan: active.planId, idx: step.idx, epoch: h.epoch, of: active.steps.length } };
     },

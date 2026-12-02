@@ -358,6 +358,38 @@ class Refusals(unittest.TestCase):
             self.assertEqual(code, 5, err)
             self.assertIn('--two', err)
 
+    def test_mcp_goals_and_the_coop_read_of_the_read_only_mcp(self):
+        # (Q-MCP2-1 (b): --mcp-goals starts play-local's own MCP server with the world's goals — the judge on the page's
+        #  port under the WORLD's proxy port (world port + 2), not under the external resident's proxy; off by default)
+        A = 'FW2MND8oQBXS9fNF2HYewTeWCsWrEaMRYo9cpkL6eiPR'
+        off = plan('--external', A)['mcp_server']
+        self.assertNotIn('WYLLS_MCP_WORLD_GOALS', off)
+        self.assertNotIn('WYLLS_MCP_GOALS_URL', off)
+        on = plan('--external', A, '--mcp-goals')
+        self.assertIn('WYLLS_MCP_WORLD_GOALS=1 ', on['mcp_server'])
+        self.assertIn('WYLLS_MCP_GOALS_URL=http://localhost:41920/goals-world/41926/goals/state ', on['mcp_server'])
+        self.assertIn('WYLLS_MCP_PAGE_ORIGIN=http://localhost:41920 ', on['mcp_server'])
+        self.assertIn('--world-goals flag-keeps-v2', on['launcher'])
+        self.assertEqual(on['ports'], '41920-41950')   # (no port more)
+        moved = plan('--external', A, '--mcp-goals', '--port', '41600', '--wide')['mcp_server']
+        self.assertIn('WYLLS_MCP_GOALS_URL=http://localhost:41600/goals-world/41606/goals/state ', moved)
+        # (refused before any write: without --external, with --no-mcp, with --no-world-goals)
+        for args in [('--mcp-goals',), ('--external', A, '--mcp-goals', '--no-mcp'), ('--external', A, '--mcp-goals', '--no-world-goals')]:
+            code, out, err = run('--print-plan', *args)
+            self.assertEqual((code, out), (2, ''), args)
+            self.assertIn('--mcp-goals', err)
+        # (Q-MCP2-9 (b): the co-op board's read — get_cooperation_status — whenever the launcher attaches the board,
+        #  the board's mount on the page's port under the world's proxy port; nothing of it with --no-coop-board)
+        for w in ['WYLLS_MCP_COOP_PUBLIC_BOARD=1 ', 'WYLLS_MCP_COOP_BOARD=http://localhost:41920/coop-world/41926 ', 'WYLLS_MCP_COOP_CLUSTER=localnet ']:
+            self.assertIn(w, off)
+        self.assertNotIn('WYLLS_MCP_COOP', plan('--external', A, '--no-coop-board')['mcp_server'])
+        # (--help: the flag, and the tools as they are — get_territory_status is listed in every world, D-item3-mcp-local-4)
+        text = run('--help')[1]
+        self.assertIn('--mcp-goals', text)
+        self.assertNotIn('in a --wide world also get_territory_status', text)
+        for tool in ['get_relations', 'get_territory_status', 'get_cooperation_status', 'get_world_goals']:
+            self.assertIn(tool, text)
+
     def test_external_residents_are_opt_in_with_a_read_only_mcp(self):
         # (playable-2-3-4-13: ⑬ / ⑤B external AI residents and ③ read-only MCP, both already in the launcher and ③,
         #  exposed by one play-local flag; nothing of them without it)

@@ -12,7 +12,7 @@ import { Auth } from '../src/auth.mjs';
 import { createWyllsMcp } from '../src/server.mjs';
 import { createHandler, listen } from '../src/http.mjs';
 import { LocalPlayGame } from '../src/local-play-game.mjs';
-import { TOOLS, WORLD_GOALS_TOOL } from '../src/tools.mjs';
+import { TOOLS, WORLD_GOALS_TOOL, READ_ONLY_HIDDEN } from '../src/tools.mjs';
 import { narrate, NARRATION_MAX_LINES } from '../src/narrate.mjs';
 import { localPlaySettings } from '../bin/local-play-settings.mjs';
 
@@ -50,7 +50,8 @@ async function server(w, { worldGoals = false, narrate: nar = false, pageOrigin 
   s.c = client(s, tok.access_token);
   return s;
 }
-const READ_NAMES = TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan').map(t => t.name);
+// (Q-MCP2-5 (b) / Q-MCP2-4 (b), 2026-12-02: no operation tools on the read-only server; get_relations is there)
+const READ_NAMES = [...TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan' && !READ_ONLY_HIDDEN.includes(t.name)).map(t => t.name), 'get_relations'];
 const strip = v => JSON.parse(JSON.stringify(v, (k, x) => (k === 'asOf' ? undefined : x)));
 
 test('WG1 off (the default): tools/list and get_village_status are as before, and nothing is read from the goals judge', async () => {

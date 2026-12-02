@@ -12,7 +12,7 @@ import { Auth } from '../src/auth.mjs';
 import { createWyllsMcp } from '../src/server.mjs';
 import { createHandler, listen } from '../src/http.mjs';
 import { LocalPlayGame } from '../src/local-play-game.mjs';
-import { TOOLS, READ_ONLY_INSTRUCTIONS } from '../src/tools.mjs';
+import { TOOLS, READ_ONLY_INSTRUCTIONS, READ_ONLY_HIDDEN } from '../src/tools.mjs';
 import { localPlaySettings } from '../bin/local-play-settings.mjs';
 
 async function readOnlyServer(w, { season = seasonAddresses(fx.PROGRAM, fx.SEASON_ID).season } = {}) {
@@ -35,7 +35,8 @@ async function readOnlyServer(w, { season = seasonAddresses(fx.PROGRAM, fx.SEASO
   handler = createHandler({ auth, mcp, rateLimit: { burst: 10_000, everySecs: 2 } });
   return { srv, issuer, auth, mcp, game, clock, sent, close: () => new Promise(r => srv.close(r)) };
 }
-const READ_NAMES = TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan').map(t => t.name);
+// (Q-MCP2-5 (b) / Q-MCP2-4 (b), 2026-12-02: no operation tools on the read-only server; get_relations is there)
+const READ_NAMES = [...TOOLS.filter(t => t.annotations.readOnlyHint === true && t.name !== 'prepare_caravan' && !READ_ONLY_HIDDEN.includes(t.name)).map(t => t.name), 'get_relations'];
 
 test('R1 discovery offers the read scope only; a write scope is refused at authorize', async () => {
   const w = await world();
@@ -76,7 +77,7 @@ test('R2 a self link: the resident\'s own wallet signs, reads its own village; o
     const st = await c.tool('get_village_status');
     assert.equal(st.isError, false, JSON.stringify(st.structuredContent));
     assert.deepEqual([st.structuredContent.owner, st.structuredContent.village.p, st.structuredContent.village.q, st.structuredContent.village.site], [w.o, w.P, w.Q, w.SITE]);
-    assert.equal(st.structuredContent.agent.mode, 'self');
+    assert.ok(!('agent' in st.structuredContent) && !('budget' in st.structuredContent), 'no agent wallet blocks on the read-only server (Q-MCP2-5 b)');
     assert.equal((await c.tool('check_resource_shortfall', { goal: { kind: 'vault' } })).isError, false);
     // nothing but GETs left the server, and never to the agent wallet's routes
     assert.ok(s.sent.length > 0 && s.sent.every(x => x.startsWith('GET ')), s.sent.join('\n'));
