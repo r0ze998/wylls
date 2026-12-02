@@ -26,9 +26,14 @@ import { demoEnded } from '../onboarding.mjs';
 
 /** The next host the outlook counts toward (the castle step's new host: hud/guide.mjs CASTLE_NEW_HOST). */
 export const NEXT_TROOPS = 200;
-/** A store of wood, stone or gold at least this big, and not needed by the next troops, is "idle". */
+/** A store of food, wood, stone or gold at least this big, and not needed by the next troops, is "idle". */
 export const IDLE_MIN = 300;
-const IDLE_RES = [1, 2, 5];
+// (recs-lp45-46, owner Q-LP45-2 (a): food counts too — a science player's food piled up to ~800 while the line counted wood,
+//  stone and gold only and named a Farm first; reports/research-midgame-2.md §3, Unciv's top bar keeps off what the player
+//  cannot use now)
+const IDLE_RES = [0, 1, 2, 5];
+/** The Farm (build item 0): never named as a use while food itself is idle (its output would pile up too). */
+const FARM = 0;
 /** The building that raises a short resource (Food → Farm, Ore → Mine), by resource index. */
 const LEVER = new Map([[0, 0], [3, 3]]);
 /** The buildings named as uses of idle stores: Farm, Mine, Library (build items). */
@@ -66,24 +71,30 @@ export function troopOutlook(m, { unit = 0, n = NEXT_TROOPS, programVersion = 1 
   return { unit, n, parts, secs, lever };
 }
 
-/** The idle stores: `[{r, value}]` — wood, stone, gold of at least IDLE_MIN that the next troops (`out`) do not need. Pure. */
+/** The idle stores: `[{r, value}]` — food, wood, stone, gold of at least IDLE_MIN that the next troops (`out`) do not need. Pure. */
 export function idleStores(m, out = null) {
   const need = new Set((out?.parts ?? []).filter(x => x.secs !== 0).map(x => x.r));
   return IDLE_RES.filter(r => !need.has(r) && Number(m?.have?.[r] ?? 0) >= IDLE_MIN).map(r => ({ r, value: Number(m.have[r]) }));
 }
 
-/** What idle stores can pay for now: building items (Farm, Mine, Library) the stores afford, and `caravan` (the goal digest). Pure. */
-export function idleUses(m, digest = null) {
-  const items = USE_ITEMS.filter(i => { const o = (m?.offers ?? []).find(x => x.item === i); return o && !(o.short ?? []).length && !(o.blocks ?? []).includes('AboveCap'); });
-  return { items, caravan: !!digest?.economy?.caravan };
+/**
+ * What idle stores can pay for now: building items (Farm, Mine, Library) the stores afford — no Farm while food is one of
+ * the `idle` stores (Q-LP45-2 (a)) —, `caravan` (the goal digest), and `train` `{unit, n}` while food is idle and the next
+ * troops (`out`, troopOutlook) can be trained now: what food buys in the demo, a guard against a rival's castle win. Pure.
+ */
+export function idleUses(m, digest = null, { idle = [], out = null } = {}) {
+  const food = idle.some(s => s.r === 0);
+  const items = USE_ITEMS.filter(i => !(food && i === FARM)).filter(i => { const o = (m?.offers ?? []).find(x => x.item === i); return o && !(o.short ?? []).length && !(o.blocks ?? []).includes('AboveCap'); });
+  const train = food && out && out.secs === 0 ? { unit: out.unit, n: out.n } : null;
+  return { items, caravan: !!digest?.economy?.caravan, train };
 }
 
-/** The science outlook from the goal digest: `{village, perTurn, next: {name, left, secs}}` or null (no science path, not started). Pure. */
+/** The science outlook from the goal digest: `{village, perTurn, next: {id, name, left, secs}}` or null (no science path, not started). Pure. */
 export function scienceOutlook(digest) {
   const s = digest?.science;
   if (!s || !s.started || !s.next) return null;
   const perHour = Number(s.perHour ?? 0), village = Number(s.village ?? 0), left = Number(s.next.left ?? 0);
-  return { village, perHour, perTurn: (perHour * BELL_SECS) / 3600, next: { name: s.next.name ?? null, left, secs: secsTo(village, perHour, left) } };
+  return { village, perHour, perTurn: (perHour * BELL_SECS) / 3600, next: { id: Number.isInteger(s.next.id) ? s.next.id : null, name: s.next.name ?? null, left, secs: secsTo(village, perHour, left) } };
 }
 
 const combat = r => r && r.unit !== SCOUT && r.unit !== SETTLER;
@@ -149,12 +160,51 @@ export function demoOutlook(FS, { ready = false } = {}) {
   if (t && !ready) out.push({ kind: 'troops', ...t, turn: t.secs === null ? null : turnAt(FS, t.secs), leverTurn: t.lever ? turnAt(FS, t.lever.secs) : null });
   if (sciItem && rows.length) out.push(sciItem);
   const idle = idleStores(m, t);
-  if (idle.length) { const u = idleUses(m, digest); if (u.items.length || u.caravan) out.push({ kind: 'idle', idle, ...u }); }
+  if (idle.length) { const u = idleUses(m, digest, { idle, out: t }); if (u.items.length || u.caravan || u.train) out.push({ kind: 'idle', idle, ...u }); }
   return out;
 }
 
+/**
+ * (recs-lp45-46, owner Q-LP45-1 (a)) What an outlook item's line can do at once: `[{act, data, label, dg?}]` — the
+ * building that makes the next troops sooner ("Another Farm …" → Build: Farm), one press per use of idle stores (a
+ * building, the troops food buys, the caravan), and Contribute while the next tech is within reach now. `act` is a page
+ * action (app.mjs: `build` / `train` — the same orders as the village's own cards); `dg` an action of the demo's goal
+ * card (demo/src/goalhud.mjs: `sci` Contribute, `eco` the caravan). Pure; labels in the current language. Precedents:
+ * Unciv's NextTurnAction (the button names the pending decision) — reports/research-midgame.md §1.
+ */
+export function outlookActs(x) {
+  if (!x) return [];
+  if (x.kind === 'troops') return x.lever && x.leverTurn !== null ? [{ act: 'build', data: { item: x.lever.item }, label: L`${BUILDINGS[x.lever.resource]}を建てる` }] : [];
+  if (x.kind === 'idle') {
+    return [...x.items.map(i => ({ act: 'build', data: { item: i }, label: L`${BUILDINGS[BUILD_ITEMS[i].resource]}を建てる` })),
+      ...(x.train ? [{ act: 'train', data: { unit: x.train.unit, n: x.train.n }, label: L`${unitCount(UNIT_ORDER[x.train.unit], x.train.n)} を訓練する` }] : []),
+      ...(x.caravan ? [{ dg: 'eco', data: {}, label: L`隊商を送る` }] : [])];
+  }
+  if (x.kind === 'science' && x.next?.secs === 0 && Number.isInteger(x.next.id)) {
+    const n = Math.min(Math.floor(x.village), x.next.left);
+    return n > 0 ? [{ dg: 'sci', data: { tech: x.next.id, amount: n }, label: L`${fmtNum(n)} を差し出す` }] : [];
+  }
+  return [];
+}
+
+/**
+ * (Q-LP45-1 (a), on a phone) The guide row's "next thing" while the guide only says "Open the build list" — the step the
+ * middle game sat on (loop-play45: 「ガイド 5/6 · 建設をひらく」 for the whole middle game) —: the panel's first outlook item
+ * that can act, as the row's one press, the guide's kicker kept. Otherwise `next` itself. `next`: hud/hud.mjs nextThing.
+ * The build list is the conquest guide's `cg-go` {pop: 'build'}, or the map guide's `ob-go` whose target is the village's
+ * build (`buildTarget`: hud/guide.mjs guideTarget(FS).kind === 'build' — its press says goText 「建設をひらく」). Pure.
+ */
+export function outlookNext(next, outlook = [], { buildTarget = false } = {}) {
+  const buildList = next?.act === 'cg-go' ? next.data?.pop === 'build' : next?.act === 'ob-go' && buildTarget;
+  if (!next || next.kind !== 'guide' || !buildList) return next;
+  const x = (outlook ?? []).find(o => outlookActs(o).some(a => a.act));
+  if (!x) return next;
+  const a = outlookActs(x).find(y => y.act), line = String(outlookLine(x));
+  return { ...next, title: line, short: a.label, label: a.label, text: L`${next.kicker}：${line}（${a.label}）`, hint: line, act: a.act, data: a.data, outlook: x.kind };
+}
+
 const one = x => fmtNum(Math.round(x * 10) / 10, { maximumFractionDigits: 1 });
-const usesWords = x => [...x.items.map(i => BUILDINGS[BUILD_ITEMS[i].resource]), ...(x.caravan ? [L`大建造物への隊商`] : [])].join(lang() === 'ja' ? '\u30fb' : ', ');
+const usesWords = x => [...x.items.map(i => BUILDINGS[BUILD_ITEMS[i].resource]), ...(x.train ? [L`ライバルの城の勝ちに備える ${unitCount(UNIT_ORDER[x.train.unit], x.train.n)}`] : []), ...(x.caravan ? [L`大建造物への隊商`] : [])].join(lang() === 'ja' ? '\u30fb' : ', ');
 
 /** One outlook item in one line (plain text, the current language). */
 export function outlookLine(x) {

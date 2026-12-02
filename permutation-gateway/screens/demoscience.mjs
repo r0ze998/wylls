@@ -149,5 +149,9 @@ export function recordOf(st, viewer, bell) {
         ...(isNation(viewer) ? { cost: costOf(st, t.id, viewer, bell), pledged: st.nations[viewer].pledged[t.id], known: !!(st.nations[viewer].known & bit(t.id)) } : {}) };
     }),
     known: st.nations.map((_, n) => knownCount(st, n)),
+    // (fix-427, verify-pr427 F2) the bell each nation learned each tech (null: not yet) — public timing: every nation's
+    // known techs (knownBy) are shown and a page that looks each turn sees them change; the goal card's race line reads a
+    // rival's science pace from it (goalhud.mjs sciLeft). Pledged totals stay fogged.
+    at: st.nations.map(x => [...x.learnedAt]),
   };
 }

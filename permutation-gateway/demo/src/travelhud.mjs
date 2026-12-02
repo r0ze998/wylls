@@ -116,6 +116,30 @@ export function pickSlot(slots, w, h, view, taken = [], hit = () => true, gap = 
   return null;
 }
 
+/**
+ * (recs-lp41-43, owner Q-LP42-2 (b)) The Travelers button and the Relations button as ONE group, placed by one slot
+ * finder (loop-play42: on phones Relations took 12–14 places a game, on PC it parted from Travelers). `shapes`: the
+ * group's layouts to try, in order — a row (Travelers, 8 px, Relations; centred on one line) and a column (Relations
+ * 8 px under Travelers) — each `{kind, w, h, parts: [{dx, dy, w, h}, …]}` (part 0 Travelers, part 1 Relations); `slotsFor`
+ * gives the slots for a w × h box. Every slot of the first shape is tried before the next shape; `hit` is asked of each
+ * part's own box (the gap between them is map). → `{kind, left, top, parts: [{left, top}, …]}` or null. Pure.
+ */
+export function groupShapes(tw, th, rw, rh, gap = 8) {
+  const H = Math.max(th, rh), W = Math.max(tw, rw);
+  return [
+    { kind: 'row', w: tw + gap + rw, h: H, parts: [{ dx: 0, dy: Math.round((H - th) / 2), w: tw, h: th }, { dx: tw + gap, dy: Math.round((H - rh) / 2), w: rw, h: rh }] },
+    { kind: 'col', w: W, h: th + gap + rh, parts: [{ dx: 0, dy: 0, w: tw, h: th }, { dx: 0, dy: th + gap, w: rw, h: rh }] },
+  ];
+}
+export function pickGroup(shapes, slotsFor, view, taken = [], hit = () => true, gap = 4) {
+  for (const sh of shapes) {
+    const partsHit = b => sh.parts.every(p => hit({ l: b.l + p.dx, t: b.t + p.dy, r: b.l + p.dx + p.w, b: b.t + p.dy + p.h }));
+    const at = pickSlot(slotsFor(sh), sh.w, sh.h, view, taken, partsHit, gap);
+    if (at) return { kind: sh.kind, left: at.left, top: at.top, parts: sh.parts.map(p => ({ left: at.left + p.dx, top: at.top + p.dy })) };
+  }
+  return null;
+}
+
 /** Where a marker's foot stands: at its tile's point `y`, or above a name plate `rise` px high there (6 px air). Pure. */
 export const overPlate = (y, rise) => (Number.isFinite(rise) && rise > 0 ? y - rise - 6 : y);
 
@@ -193,13 +217,18 @@ export function startTravelHud(doc = globalThis.document) {
   const box = e => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
   const seen = e => { if (!e || !e.getClientRects().length) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && Number(s.opacity) > 0.05; };
   const isMap = e => !!e && (e.id === 'frontier-map' || e.id === 'frontier' || !!e.closest?.('#map-clip,#demo-castles,#demo-camps,#demo-travelers'));
-  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel)) return false; } return true; };
-  let placedAt = 0;
+  const relBtn = () => doc.getElementById('demo-rel-btn'), relPanel = () => doc.getElementById('demo-rel-panel');
+  const hit = b => { for (const fx of [0.04, 0.5, 0.96]) for (const fy of [0.1, 0.5, 0.9]) { if (!mapUnder(doc.elementsFromPoint(b.l + (b.r - b.l) * fx, b.t + (b.b - b.t) * fy), isMap, list, panel, relBtn(), relPanel())) return false; } return true; };
+  let placedAt = 0, lastSizes = '';
   function placeList() {
-    if (list.hidden) return;
+    // (Q-LP42-2 (b): with no Travelers button the Relations button places itself alone — relhud.mjs)
+    if (list.hidden) { const rb = relBtn(); if (rb?.dataset.group) delete rb.dataset.group; return; }
     // (at most every 200 ms: a change inside that time is placed when it is up)
-    if (Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
-    placedAt = Date.now();
+    // (Q-LP42-2 (b): a new width of either button — "Travelers · 1 visiting", "Relations · 2 fighting you" — is placed at
+    //  once, not up to 200 ms later: the browser showed the two buttons overlapping for that frame)
+    const rb0 = relBtn(), sizes = `${list.offsetWidth},${list.offsetHeight},${rb0 && !rb0.hidden ? `${rb0.offsetWidth},${rb0.offsetHeight}` : '-'}`;
+    if (sizes === lastSizes && Date.now() - placedAt < 200) { loop.wakeIn(200 - (Date.now() - placedAt)); return; }
+    placedAt = Date.now(); lastSizes = sizes;
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
     const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
@@ -211,7 +240,32 @@ export function startTravelHud(doc = globalThis.document) {
     // (a tablet's left column can be full from the goal card down to the plate: then beside that column, from low to high)
     const col = Math.max(edge, ...taken.filter(b => b.l < edge + 4 && b.r < innerWidth / 2).map(b => b.r)) + 8;
     const next = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - h - i * 44 }));
-    const at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+    // (recs-lp41-43, owner Q-LP42-2 (b): the Relations button is placed here WITH this one — one group, one slot finder —
+    //  so it keeps its place beside Travelers. Where the group stands now comes first while it is still free map: it
+    //  moves only when it must (fix-relations2's rule, now for both). The slots are this button's own, for the group's box)
+    const rel = relBtn(), grouped = !!rel && !rel.hidden;
+    let at;
+    if (grouped) {
+      const rw = Math.ceil(rel.offsetWidth), rh = Math.ceil(rel.offsetHeight);
+      const cur = list.classList.contains('placed') && rel.dataset.group ? { left: parseFloat(list.style.left), top: parseFloat(rel.dataset.gtop) } : null;
+      const slotsFor = sh => {
+        const ab = { left: edge, top: low - sh.h - 8 };
+        const nx = innerWidth < 760 ? [] : Array.from({ length: 8 }, (_, i) => ({ left: col, top: innerHeight - 170 - sh.h - i * 44 }));
+        const bs = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - sh.h) / 2 } : null;
+        const now = cur && rel.dataset.group === sh.kind && Number.isFinite(cur.left) && Number.isFinite(cur.top) ? cur : null;
+        return [now, ...(innerWidth < 760 ? [ab, under, bs] : [bs, under, ab, ...nx])];
+      };
+      const g = pickGroup(groupShapes(w, h, rw, rh), slotsFor, { w: innerWidth, h: innerHeight }, taken, hit);
+      at = g ? g.parts[0] : null;
+      if (g) {
+        const rl = `${g.parts[1].left}px`, rt = `${g.parts[1].top}px`;
+        if (rel.style.left !== rl) rel.style.left = rl;
+        if (rel.style.top !== rt) rel.style.top = rt;
+        if (rel.dataset.group !== g.kind) rel.dataset.group = g.kind;
+        if (rel.dataset.gtop !== String(g.top)) rel.dataset.gtop = String(g.top);
+        rel.classList.add('placed');
+      } else if (rel.dataset.group) delete rel.dataset.group;
+    } else at = pickSlot(innerWidth < 760 ? [above, under, beside] : [beside, under, above, ...next], w, h, { w: innerWidth, h: innerHeight }, taken, hit);
     list.classList.toggle('placed', !!at);
     if (at) { const l = `${at.left}px`, t = `${at.top}px`; if (list.style.left !== l) list.style.left = l; if (list.style.top !== t) list.style.top = t; }
     if (!panel.hidden) {   // the open panel: under the button where that is clear of the bottom card and the tabs, else above it

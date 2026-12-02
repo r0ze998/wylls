@@ -72,7 +72,7 @@ test('Q-LP44-1 (a) troopOutlook: what limits the next 200 troops, when they are 
   // idle: wood 630 and stone 420 (gold 155 is under the line), the uses the stores pay for
   assert.deepEqual(idleStores(m, o), [{ r: 1, value: 630 }, { r: 2, value: 420 }]);
   const offers = [{ item: 0, short: [] }, { item: 3, short: [] }, { item: 5, short: [{ resource: 'Gold', need: 5 }] }];
-  assert.deepEqual(idleUses({ offers }, { economy: { caravan: true } }), { items: [0, 3], caravan: true });
+  assert.deepEqual(idleUses({ offers }, { economy: { caravan: true } }), { items: [0, 3], caravan: true, train: null });   // (recs-lp45-46: `train` while food is idle)
 });
 
 test('Q-LP44-1 (a) the wait panel in the demo: the next 200 troops and the idle stores, EN + JA; not outside the demo, not after the result', () => {
@@ -176,8 +176,9 @@ test('Q-LP44-3 (a) a race warning to a player with no host: the fact, what it ca
   const before = TEXT.en.warnNear('Dunmar', 2, 3);
   assert.equal(alertNotice(NEAR, { hosts: 1, ready: true, restTurn: null, reserve: 0, troops: null, own: {} }).words.en, before);
   assert.equal(alertNotice(NEAR).words.en, before);
-  // a success notice and a science warning get nothing
-  assert.equal(alertNotice({ key: 'sci:3:2', kind: 'sciNear', nation: 3, k: 2, need: 3, bell: 119, castle: null }, can).words.en, TEXT.en.warnSciNear('Dunmar', 2, 3));
+  // a success notice and a science warning get no can-do line (recs-lp41-43, owner Q-LP41-7 (a): the science warning ends
+  //  with its own "To race it" line instead)
+  assert.equal(alertNotice({ key: 'sci:3:2', kind: 'sciNear', nation: 3, k: 2, need: 3, bell: 119, castle: null }, can).words.en, `${TEXT.en.warnSciNear('Dunmar', 2, 3)} ${TEXT.en.sciRace}`);
   // two warnings of one look: the can-do line once, at the end
   const two = alertsNotice([NEAR, ECO], can);
   assert.equal(two.words.en.match(/You have no host now/g)?.length, 1);

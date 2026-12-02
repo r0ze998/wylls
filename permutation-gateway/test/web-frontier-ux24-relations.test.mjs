@@ -132,7 +132,7 @@ test('the card’s HTML: every row has its mark and its word, EN and JA, no "AI"
 test('the demo page starts the Relations card (page-app.mjs) and the card never stores or sends anything', () => {
   const app = src('../demo/src/page-app.mjs'), rel = src('../demo/src/relhud.mjs');
   assert.match(app, /import \{ startRelationsHud \} from '\.\/relhud\.mjs';/);
-  assert.match(app, /startRelationsHud\(\)/);
+  assert.match(app, /startRelationsHud\(document, \{ FS: fstate\.FS \}\)/);   // (recs-lp41-43 Q-LP42-1 (a): it reads your villages from FS.holdings)
   assert.doesNotMatch(rel, /localStorage|sessionStorage|fetch\(|\.sign\(|section\?\.set/);
 });
 
