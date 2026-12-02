@@ -23,6 +23,8 @@
 //       row's controls) and ends above the sheet, the card under the top bar and over no control.
 //       sideways, wide layout (fix-432b): the card stands right of the left column under the top row; a long race line
 //       stays on screen and the card still covers no control
+//   R7  sideways, sheet layout (recs-lp48): a TWO-line race line (the longest prefix of R4's line that wraps to two
+//       lines in this browser's fonts) is whole — not cut — and leaves the card at its sideways place, not lifted
 //   R5  the card folded and opened again (Show / Fold): the line still on screen
 //   R6  sideways, wide layout (fix-432b): with the notices shown (they stand at the top right there), nothing lies over
 //       the race line or the card's Show button
@@ -78,7 +80,8 @@ function look() {
   const fold = card?.querySelector('[data-dg="fold"]'), fr = R(fold);
   const panel = document.getElementById('panel'), hand = document.querySelector('.hand');
   const feet = [panel && panel.dataset.drawer !== 'open' && shown(panel) ? R(panel)?.t : null, shown(hand) ? R(hand)?.t : null].filter(x => x > 120);
-  return { text: race?.textContent ?? '', race: rr, card: R(card), folded: card?.classList.contains('folded'), cls: card?.className ?? '',
+  const cs = race ? getComputedStyle(race) : null;
+  return { pad: cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : 0, lh: cs ? parseFloat(cs.lineHeight) || 15 : 15, cut: race ? race.scrollHeight > race.clientHeight + 1 : false, text: race?.textContent ?? '', race: rr, card: R(card), folded: card?.classList.contains('folded'), cls: card?.className ?? '',
     hits: rr ? [at(rr.l + rr.w / 2, rr.t + rr.h / 2), at(rr.l + 6, rr.t + rr.h / 2), at(rr.r - 6, rr.t + rr.h / 2)] : [], ctl,
     foldHit: fr ? (e => (e && fold.contains(e)) ? 'fold' : e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') : 'none')(document.elementFromPoint(fr.l + fr.w / 2, fr.t + fr.h / 2)) : 'none',
     wide: matchMedia('(min-width: 760px)').matches, notices: document.getElementById('feed')?.childElementCount ?? 0, feed: R(document.getElementById('feed')), foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, top: R(document.getElementById('topbar'))?.b ?? 0 };
@@ -117,7 +120,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   await page.evaluate(() => { const f = document.getElementById('feed'); if (f) f.style.display = 'none'; });   // (a notice may lie over the card by design: placeNotices)
   await sleep(1600);
   let L = await page.evaluate(look);
-  check(/^(Race: |You: |競争：|あなた：)/.test(L.text), `[${tag}] R1 the race line is there: "${L.text}" (card ${L.folded ? 'folded' : 'open'})`);
+  check(/^(Race: |Closest rival: |You: |競争：|いちばん近いライバル：|あなた：)/.test(L.text), `[${tag}] R1 the race line is there: "${L.text}" (card ${L.folded ? 'folded' : 'open'})`);
   check(L.hits.length === 3 && L.hits.every(x => x === 'race'), `[${tag}] R1 nothing lies over the race line (centre, left, right: ${L.hits.join(', ')})`);
   check(!!L.race && L.race.b <= Math.min(L.foot, L.vh) + 0.5 && L.race.t >= L.top - 0.5, `[${tag}] R2 it ends above the sheet / window (line ${Math.round(L.race?.t)}–${Math.round(L.race?.b)}, foot ${Math.round(L.foot)}, top bar ${Math.round(L.top)})`);
   await shot('folded');
@@ -147,8 +150,8 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   }
   if (side) {
     // R4 a three-line race line: lifted, still above the sheet, under the top bar
-    const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 1/3）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 1/3）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
-      : 'Race: Fjordal (flag castles 1/3) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (flag castles 1/3) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
+    const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
+      : 'Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
     // (fix-432b: the card is drawn anew at a turn, 2–3 times in 6 s here; an observer writes the long line back into each
     //  new drawing while it is measured — written once, it was often gone before a poll measured it: R4 read NaN)
     await page.evaluate(t => {
@@ -170,6 +173,26 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       const hit = lifted ? lifted.ctl.filter(c => meets(c, lifted.card, 3)) : [];
       check(!!lifted && L.wide && L.card.l > 200 && L.card.t >= 98 && lifted.race.b <= lifted.vh && lifted.hits.every(x => x === 'race') && !hit.length,
         `[${tag}] R4 wide layout: the card right of the left column under the top row (${Math.round(L.card.l)},${Math.round(L.card.t)}); a long race line on screen (${Math.round(lifted?.race.t)}–${Math.round(lifted?.race.b)}), nothing over it, no control covered${hit.length ? ` (over: ${hit.map(c => c.what).join(', ')})` : ''}`);
+    }
+    if (!wideSide) {
+      // R7 (recs-lp48) a TWO-line race line: whole (not cut by the clamp), the card at its sideways place, over no control
+      const two = await page.evaluate(t => {
+        const r = document.querySelector('#demo-goal .dg-race'); if (!r) return '';
+        const keep = r.textContent; let best = '';
+        for (let n = 1; n <= t.length; n++) { r.textContent = t.slice(0, n); if (r.scrollHeight <= r.clientHeight + 1) best = t.slice(0, n); else break; }
+        r.textContent = keep; return best;
+      }, long);
+      await page.evaluate(t => {
+        const put = () => { const r = document.querySelector('#demo-goal .dg-race'); if (r && r.textContent !== t) r.textContent = t; };
+        globalThis.__raceTwo = new MutationObserver(put); globalThis.__raceTwo.observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true }); put();
+      }, two);
+      let T2 = null;
+      for (let k = 0; k < 6 && !T2; k++) { await sleep(1000); const x = await page.evaluate(look); if (x.text === two && k >= 1) T2 = x; }
+      await page.evaluate(() => globalThis.__raceTwo?.disconnect());
+      const n2 = T2?.race ? Math.round((T2.race.h - T2.pad) / T2.lh) : 0, hit2 = T2 ? T2.ctl.filter(c => meets(c, T2.card)) : [];
+      check(!!T2 && n2 === 2 && !T2.cut && Math.round(T2.card.t) === Math.round(L.card.t) && T2.race.b <= T2.foot + 0.5 && !hit2.length && T2.hits.every(x => x === 'race'),
+        `[${tag}] R7 a two-line race line is whole and not lifted (${two.length} of ${long.length} chars, ${n2} lines, card top ${Math.round(T2?.card.t)}, line ${Math.round(T2?.race.t)}–${Math.round(T2?.race.b)}, foot ${Math.round(T2?.foot)}${hit2.length ? `; over: ${hit2.map(c => c.what).join(', ')}` : ''})`);
+      await shot('two');
     }
     await shot('long');
   }

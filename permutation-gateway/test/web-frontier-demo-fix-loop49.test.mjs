@@ -132,7 +132,7 @@ test('BREAK-3 (same turn): the player\'s science reached at 134, a rival\'s cast
   // a rival that reached on the same turn ties (the judge names both): still named
   const tie = gameE({ progress: gameE().progress.map(x => (x.nation === 4 ? { ...x, reachAt: 134 } : x)) });
   assert.equal(raceModel(tie).rival?.nation, 4);
-  assert.match(raceLine(raceModel(tie), TEXT.en), /^Race: \S+ \(flag castles 3\/3\) — its win is being confirmed · You: science 3\/3, being confirmed$/);
+  assert.match(raceLine(raceModel(tie), TEXT.en), /^Race: \S+ \(holds 3\/3 flag castles\) — its win is being confirmed · You: science 3\/3, being confirmed$/);
   // and one that reached first is named (the player's win is not the result)
   const first = gameE({ progress: gameE().progress.map(x => (x.nation === 4 ? { ...x, reachAt: 133 } : x)) });
   assert.equal(raceModel(first).rival?.nation, 4);
@@ -158,7 +158,7 @@ test('fix-436 (recorded look): a rival whose science learn bell is one after the
   assert.equal(r.rival?.path, 'science');
   assert.equal(r.rival?.left, 0);
   assert.ok(fin.nations.includes(r.rival.nation), 'the named rival is among the winners');
-  assert.match(raceLine(r, TEXT.en), /^Race: \S+ \(science 3\/3\) — its win is being confirmed · You: flag castles 3\/3, being confirmed$/);
+  assert.match(raceLine(r, TEXT.en), /^Race: \S+ \(science 3\/3\) — its win is being confirmed · You: hold 3\/3 flag castles, being confirmed$/);
   // the castles keep the turn order (their reachAt is the judge's bell): a rival's castles at 151 would not be named
   const castles = { ...g, science: { ...g.science, at: g.science.at.map(() => [null, null, null, null]), known: g.science.known.map(() => 0) }, progress: g.progress.map(x => (x.nation === 1 ? { ...x, captured: 3, capturedLong: 3, reachAt: 151 } : x)) };
   assert.equal(raceModel(castles).rival, null);
