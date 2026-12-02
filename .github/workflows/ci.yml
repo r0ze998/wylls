@@ -1200,10 +1200,14 @@ jobs:
       # ran at their usual speed (405-435 s): the time went to `playwright install --with-deps`, whose apt-get took up to
       # 386 s to fetch the same 21 MB of font / library packages from the runner's Ubuntu mirror (60-160 kB/s on a slow
       # run, 1-3 s on a good one). The .deb files apt-get fetched are kept between runs and put back into apt's own archive
-      # folder before the install: the install command is unchanged, apt-get still reads the signed package lists and
-      # checks every archive file against them (size + hashes) before it uses it, and fetches whatever is missing, changed
-      # or newer. No cache, or a cache apt refuses: the install runs exactly as before.
-      - name: Browser font / library packages kept from an earlier run (apt-get checks each file against the package lists)
+      # folder before the install: the install command is unchanged and apt-get still reads the signed package lists. It
+      # takes a kept file only when its name (package, version, architecture) and its size are those of the version it is
+      # about to install, and fetches whatever is missing, of another size or newer. apt-get does NOT hash a file that is
+      # already in its archive folder (apt-pkg/acquire-item.cc, pkgAcqArchive: "Make sure the size matches"; verify-pr443),
+      # so the content of a kept file is trusted as far as the cache is: GitHub lets a cache be written only by a run on
+      # main, or by a pull request for itself alone (its own merge ref). No cache, or files apt-get does not take: the
+      # install runs exactly as before.
+      - name: Browser font / library packages kept from an earlier run (apt-get takes a file only if its name and size match the package lists)
         id: browser-debs
         uses: actions/cache/restore@v4
         with:
