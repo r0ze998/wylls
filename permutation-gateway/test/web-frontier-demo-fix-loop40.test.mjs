@@ -377,17 +377,18 @@ test('Q-V389B-1 yes: an exploration win\'s end line names the marker (EN + JA); 
   assert.deepEqual(m.since, ['Ember took the marker (turn 130)']);
   const h = GH.cardHtml(m);
   assert.match(h, /At the end, Dunmar held the marker: 65 \/ 65 turns\./);
-  assert.match(h, /Your claim at the end \(turn 120\): held 0 \/ 65 turns/);
+  assert.match(h, /Your claim: held 0 \/ 65 turns/, 'the claim line as judged (markerAt, fix-loop46)');
   assert.match(h, /data-dg-exp-frozen="120"/);
   assert.match(h, /Since then: Ember took the marker \(turn 130\)\./);
   assert.doesNotMatch(h, /data-dg-exp-go/);
   setLang('ja');
   const hj = GH.cardHtml(GH.cardModel(GH.frozenRecord(later, GH.endCastles(later, atEnd))));
-  assert.match(hj, /終わったとき（ターン 120）のあなたの国の印：0 \/ 65 ターン守った/);
+  assert.match(hj, /終わったとき、ダンマールが印を守っていました：65 \/ 65 ターン。/);
   assert.match(hj, /その後：エンバーが印を取った（ターン 130）。/);
   // a loss with no plant after it: its own line; lines at or before the result: none
   assert.deepEqual(GH.sinceMarker({ recent: [{ bell: 120, kind: 'planted', nation: 2 }, { bell: 125, kind: 'lost', nation: 3, held: 70 }] }, 120, GH.TEXT.ja), ['ダンマールが印を失った（ターン 125）']);
   // before the result: the live line, no "at the end"
   setLang('en');
-  assert.doesNotMatch(GH.cardHtml(GH.cardModel({ ...later, result: null })), /at the end/);
+  const live = GH.cardHtml(GH.cardModel({ ...later, result: null }));
+  assert.doesNotMatch(live, /At the end|data-dg-exp-frozen/);
 });

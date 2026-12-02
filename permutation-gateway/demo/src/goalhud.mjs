@@ -123,7 +123,6 @@ export const TEXT = {
     sinceWork: (who, pct) => `${who}'s great work reached ${pct}%`,
     // (owner r0ze 2026-12-02 Q-V389B-1 yes: the marker as judged too; its end line; plants and losses since)
     chronEndExp: (who, hold) => `${who} won: it held the unexplored marker for ${hold} turns first. The game is over.`,
-    expYoursAt: (held, hold, turn) => `Your claim at the end (turn ${turn}): held ${held} / ${hold} turns`,
     sinceExpPlanted: (who, turn) => `${who} took the marker (turn ${turn})`,
     sinceExpLost: (who, turn) => `${who} lost the marker (turn ${turn})`,
     // item ㉑ win paths (screens/demowin.mjs): any ONE path wins; science = the first nation to learn 3 techs (#232, demoscience.mjs)
@@ -295,7 +294,6 @@ export const TEXT = {
     ecoYoursAt: (pct, turn) => `終わったとき（ターン ${turn}）のあなたの国の大建造物：${pct}% 完成`,
     sinceWork: (who, pct) => `${who}の大建造物が ${pct}% に`,
     chronEndExp: (who, hold) => `${who}の勝利：未踏の印を世界で最初に${hold}ターン守り切りました。ゲームは終わりました。`,
-    expYoursAt: (held, hold, turn) => `終わったとき（ターン ${turn}）のあなたの国の印：${held} / ${hold} ターン守った`,
     sinceExpPlanted: (who, turn) => `${who}が印を取った（ターン ${turn}）`,
     sinceExpLost: (who, turn) => `${who}が印を失った（ターン ${turn}）`,
     titleAny: '目標：どれか一つの道で勝つ',
@@ -1153,9 +1151,10 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>
       ${em.frozen && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-eco-frozen="${m.frozenAt}">${esc(t.ecoYoursAt(em.pct, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.ecoYours(em.pct))}</p>`}${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}<p class="dg-muted">${esc(t.ecoNote)}</p></section>`;
     // (item ㉑ exploration: the unexplored marker under the great work; owner r0ze 2026-12-02 Q-V389B-1 yes: after the result
-    //  the player's own hold is said "at the end (turn N)", as the castles, techs and great work)
-    if (xm) body = `${body}<section class="dg-exp" data-dg-exp="${xm.mine ? xm.held : 0}"><h3 class="dg-path">${esc(t.expTitle)}</h3><p class="dg-rule">${esc(t.expRule(xm.min, xm.hold))}</p>
-      ${xm.over && m.frozenAt !== null && m.frozenAt !== undefined ? `<p class="dg-me" data-dg-exp-frozen="${m.frozenAt}">${esc(t.expYoursAt(xm.mine ? xm.held : 0, xm.hold, m.frozenAt))}</p>` : `<p class="dg-me">${esc(t.expYours(xm.mine ? xm.held : 0, xm.hold))}</p>`}${explorationRows(xm, t, { composing })}<p class="dg-muted">${esc(t.expNote)}</p></section>`;
+    //  the part stands as judged — markerAt (fix-loop46) freezes the claim line and explorationRows says "At the end, …
+    //  held the marker"; what changed since is on the castles' "Since then" line, sinceMarker)
+    if (xm) body = `${body}<section class="dg-exp" data-dg-exp="${xm.mine ? xm.held : 0}"${xm.over && m.frozenAt !== null && m.frozenAt !== undefined ? ` data-dg-exp-frozen="${m.frozenAt}"` : ''}><h3 class="dg-path">${esc(t.expTitle)}</h3><p class="dg-rule">${esc(t.expRule(xm.min, xm.hold))}</p>
+      <p class="dg-me">${esc(t.expYours(xm.mine ? xm.held : 0, xm.hold))}</p>${explorationRows(xm, t, { composing })}<p class="dg-muted">${esc(t.expNote)}</p></section>`;
   }
   const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') : ''}</span>`}<button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   return `${head}<div class="dg-body">${body}</div>`;
