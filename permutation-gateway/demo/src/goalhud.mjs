@@ -260,12 +260,15 @@ export const TEXT = {
     //  and about how many turns, and the player's own best path; Civ VI World Rankings, Civ V Victory Progress, Unciv's
     //  Global status: reports/research-lategame.md §2–3)
     race: {
-      territory: (long, need) => `flag castles ${long}/${need}`,
+      // (recs-lp48, owner Q-LP48-1 (a): in a countdown the castles HELD — the warning's "holds 3 of 3 flag castles";
+      //  otherwise those held long, labelled so: "1/3 … about 17 turns to win" read as a contradiction)
+      territory: (long, need, k, timed, you) => (timed ? `${you ? 'hold' : 'holds'} ${k}/${need} flag castles` : `flag castles ${long}/${need} held long`),
       science: (k, need) => `science ${k}/${need}`,
       economy: pct => `great work ${pct}%`,
       exploration: (held, hold) => `marker ${held}/${hold}`,
     },
-    raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Race: ${who} leads (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
+    // (recs-lp48, owner Q-LP48-2 (a): no turns → "Closest rival", #427's fallback words; "leads" read as "ahead of you")
+    raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
     raceYou: (path, left) => (left === null ? `You: ${path}` : left === 0 ? `You: ${path}, being confirmed` : `You: ${path}, about ${turnsEn(left)}`),
     raceNone: 'You: nothing started yet',
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
@@ -449,12 +452,12 @@ export const TEXT = {
     warnExpInbound: (n, troops, turn, guard) => `警告：${n}の軍勢（${num(troops)}兵）があなたの印へ進軍中です${turn !== null ? `（ターン ${turn} に着きます）` : ''}。そこにいるあなたの兵：${num(guard)}。軍勢 → 進軍を開き、「ここへ進軍：印の守りを増やす」を押します。`,
     expInboundRow: (n, troops, turn, guard) => `${n}の軍勢（${num(troops)}兵）が印へ進軍中${turn !== null ? `：ターン ${turn} に着きます` : ''}。そこにいるあなたの兵：${num(guard)}。`,
     race: {
-      territory: (long, need) => `旗の城 ${long}/${need}`,
+      territory: (long, need, k, timed) => (timed ? `旗の城 ${k}/${need} を保持` : `守り切った旗の城 ${long}/${need}`),
       science: (k, need) => `科学 ${k}/${need}`,
       economy: pct => `大建造物 ${pct}%`,
       exploration: (held, hold) => `未踏の印 ${held}/${hold}`,
     },
-    raceRival: (who, path, left) => (left === 0 ? `競争：${who}（${path}）勝ちを確かめています` : left === null ? `競争：${who}が先頭（${path}）` : `競争：${who}（${path}）勝利まで約${left}ターン`),
+    raceRival: (who, path, left) => (left === 0 ? `競争：${who}（${path}）勝ちを確かめています` : left === null ? `いちばん近いライバル：${who}（${path}）` : `競争：${who}（${path}）勝利まで約${left}ターン`),
     raceYou: (path, left) => (left === null ? `あなた：${path}` : left === 0 ? `あなた：${path}（確かめています）` : `あなた：${path}（約${left}ターン）`),
     raceNone: 'あなた：まだどの道も始めていません',
     standings: '最終順位',
@@ -1448,9 +1451,12 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
   if (xm && xm.holder === n) out.push({ path: 'exploration', frac: Math.min(1, xm.held / xm.hold), left: Math.max(0, xm.hold - xm.held), held: xm.held, hold: xm.hold });
   return out;
 }
-/** The words of one path's standing in the race line (`t.race`): "great work 61%". Pure. */
-export function raceWords(p, t = T()) {
-  if (p.path === 'territory') return t.race.territory(p.long, p.need);
+/**
+ * The words of one path's standing in the race line (`t.race`): "great work 61%". Castles: held, in a countdown (`left`
+ * known), else held long (recs-lp48 Q-LP48-1 (a)); `you` the player's own part. Pure.
+ */
+export function raceWords(p, t = T(), you = false) {
+  if (p.path === 'territory') return t.race.territory(p.long, p.need, Math.min(p.need, p.k), p.left !== null, you);
   if (p.path === 'science') return t.race.science(p.k, p.need);
   if (p.path === 'economy') return t.race.economy(p.pct);
   return t.race.exploration(p.held, p.hold);
@@ -1464,7 +1470,8 @@ const sooner = (a, b) => (a.left !== null) - (b.left !== null) || (a.left !== nu
  * nation whose path wins soonest (a known `left`, the smallest; without one, the furthest along) — null while no rival is on
  * any path — and the player's own best path among those it has begun. Null before the goal is posted, after the result,
  * or with neither. Pure.
- * A rival great work is named without turns ("leads"), and only when no timed path of any rival is known (fix-429).
+ * A rival great work is named without turns (the "closest rival", recs-lp48 Q-LP48-2 (a)), and only when no timed path
+ * of any rival is known (fix-429).
  * Once the player's own path is reached (ownWinReached: the result comes in a few turns) a rival is named only if its own
  * win is reached too (`left` 0): a rival still on its way cannot win before the player (fix-loop48, loop-play48 BREAK-2;
  * the rival race warnings stop at the same moment, fix-loop47 RIVAL_RACES).
@@ -1486,7 +1493,7 @@ export function raceModel(g) {
 /** The race line's words. Pure. */
 export function raceLine(r, t = T()) {
   if (!r) return '';
-  const you = r.you ? t.raceYou(raceWords(r.you, t), r.you.left) : t.raceNone;
+  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : t.raceNone;
   return r.rival ? `${t.raceRival(nationName(r.rival.nation), raceWords(r.rival, t), r.rival.left)} · ${you}` : you;
 }
 /**

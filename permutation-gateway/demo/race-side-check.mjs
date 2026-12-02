@@ -101,7 +101,7 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
   await page.evaluate(() => { const f = document.getElementById('feed'); if (f) f.style.display = 'none'; });   // (a notice may lie over the card by design: placeNotices)
   await sleep(1600);
   let L = await page.evaluate(look);
-  check(/^(Race: |You: |競争：|あなた：)/.test(L.text), `[${tag}] R1 the race line is there: "${L.text}" (card ${L.folded ? 'folded' : 'open'})`);
+  check(/^(Race: |Closest rival: |You: |競争：|いちばん近いライバル：|あなた：)/.test(L.text), `[${tag}] R1 the race line is there: "${L.text}" (card ${L.folded ? 'folded' : 'open'})`);
   check(L.hits.length === 3 && L.hits.every(x => x === 'race'), `[${tag}] R1 nothing lies over the race line (centre, left, right: ${L.hits.join(', ')})`);
   check(!!L.race && L.race.b <= Math.min(L.foot, L.vh) + 0.5 && L.race.t >= L.top - 0.5, `[${tag}] R2 it ends above the sheet / window (line ${Math.round(L.race?.t)}–${Math.round(L.race?.b)}, foot ${Math.round(L.foot)}, top bar ${Math.round(L.top)})`);
   await shot('folded');
@@ -109,8 +109,8 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     const hit = L.ctl.filter(c => meets(c, L.card));
     check(!hit.length, `[${tag}] R3 the card covers no map control (${L.ctl.map(c => c.what).join(', ')}${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
     // R4 a three-line race line: lifted, still above the sheet, under the top bar
-    const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 1/3）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 1/3）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
-      : 'Race: Fjordal (flag castles 1/3) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (flag castles 1/3) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
+    const long = lang === 'ja' ? '競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）· 競争：フィヨルダル（旗の城 3/3 を保持）勝利まで約17ターン · あなた：未踏の印 47/65（約18ターン）'
+      : 'Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns · Race: Fjordal (holds 3/3 flag castles) — about 17 turns to win · You: unexplored marker 47/65, about 18 turns';
     let lifted = null;
     for (let k = 0; k < 4 && !lifted; k++) {   // (the card is drawn anew at a turn: written again until a poll measured it)
       await page.evaluate(t => { const r = document.querySelector('#demo-goal .dg-race'); if (r) r.textContent = t; }, long);

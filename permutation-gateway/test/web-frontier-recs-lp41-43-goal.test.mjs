@@ -72,13 +72,13 @@ test('Q-LP41-1 (a): the race line names the nearest rival win — path and turns
   setLang('en');
   assert.match(H.raceLine(m3.race, H.TEXT.en), /^You: science 1\/3, about \d+ turns?$/, "no rival on any path yet: the player's own path alone");
   assert.doesNotMatch(H.cardHtml(m3, H.TEXT.en), /data-dg-best=/);
-  // a rival great work has no turns (fix-429, verify-pr429 F1): with no timed rival it "leads" with its share
+  // a rival great work has no turns (fix-429, verify-pr429 F1): with no timed rival it is the "closest rival" with its share (recs-lp48 Q-LP48-2 (a))
   const g4 = record({ turn: 80, eco: { sites: [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, share: n === 5 ? 0.4 : 0 })) } });
   const r4 = H.raceModel(g4);
   assert.equal(r4.rival.path, 'economy');
   assert.equal(r4.rival.left, null);
-  assert.match(H.raceLine(r4, H.TEXT.en), /^Race: Fjordal leads \(great work 40%\)/);
-  assert.match(H.raceLine(r4, H.TEXT.ja), /^競争：\S+が先頭（大建造物 40%）/);
+  assert.match(H.raceLine(r4, H.TEXT.en), /^Closest rival: Fjordal \(great work 40%\)/);
+  assert.match(H.raceLine(r4, H.TEXT.ja), /^いちばん近いライバル：\S+（大建造物 40%）/);
   // none of it after the result, nor before the goal is posted
   assert.equal(H.raceModel(record({ result: { state: 'lost', bell: 80, nations: [5], paths: [{ path: 'economy', nations: [5] }] } })), null);
   assert.equal(H.raceModel({ ...record(), posted: null }), null);
