@@ -181,7 +181,7 @@ test('Q-LP40-4 (b): the chronicle has a "held long ✓" line per castle and the 
   assert.deepEqual(rows.map(r => r.bell), [90, 90, 80, 70]);
   assert.doesNotMatch(rows.map(r => r.text).join(' '), AI);
   // wired: the card's poll adds them to the chronicle's lines with the castles' changes of hands
-  assert.match(src('../demo/src/goalhud.mjs'), /const moved = \[\.\.\.castleEvents\(prevRec, g\), \.\.\.goalEvents\(g\)\]\.filter\(e => !chron\.has\(e\.key\)\);/);
+  assert.match(src('../demo/src/goalhud.mjs'), /const moved = \[\.\.\.castleEvents\(prevRec, g\), (?:\.\.\.pathEvents\(prevRec, g\), )?\.\.\.goalEvents\(g\)\]\.filter\(e => !chron\.has\(e\.key\)\);/);
 });
 
 // ------------------------------------------------------------------ Q-LP40-5

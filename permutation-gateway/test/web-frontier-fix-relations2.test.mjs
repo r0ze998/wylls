@@ -120,7 +120,7 @@ test('mapUnder: the HUD piece is looked through WITH its children (merge-live-38
 test('both demo buttons hit-test through themselves with mapUnder (relhud.mjs, travelhud.mjs); no element-only test is left', () => {
   const rel = src('../demo/src/relhud.mjs'), trav = src('../demo/src/travelhud.mjs');
   assert.match(rel, /mapUnder\(doc\.elementsFromPoint\([^;]*\), isMap, btn, panel\)/);
-  assert.match(trav, /mapUnder\(doc\.elementsFromPoint\([^;]*\), isMap, list, panel\)/);
+  assert.match(trav, /mapUnder\(doc\.elementsFromPoint\([^;]*\), isMap, list, panel, relBtn\(\), relPanel\(\)\)/);
   for (const [f, s] of [['relhud.mjs', rel], ['travelhud.mjs', trav]]) assert.doesNotMatch(s, /\.find\(e => e !== (btn|list)\b/, `${f}: no hit test that skips the element but not its children`);
 });
 

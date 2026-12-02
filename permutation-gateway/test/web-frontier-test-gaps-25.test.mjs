@@ -54,7 +54,7 @@ test('nit-1: a 6-nation tie names the five others; a player on two paths with on
     assert.equal(two.text, `${t.wonSci(3)} ${t.wonEcoTie(names([2], t))}`);
     // exploration shared, castles shared with a different nation: each sentence names its own co-winners
     const ex = resultWords(m(3, res('won', [{ path: 'exploration', nations: [3, 4] }, { path: 'territory', nations: [1, 3] }])), t);
-    assert.equal(ex.text, `${t.wonExpTie(names([4], t))} ${t.wonTextTie(names([1], t), 3, 20)}`);
+    assert.equal(ex.text, `${t.wonExpTie(names([4], t), 65)} ${t.wonTextTie(names([1], t), 3, 20)}`);   // (recs-lp45-46, Q-FL46-1 (b): the hold is said)
     // the loss side is the same as before (no shared-win words for the loser)
     const lost = resultWords(m(2, res('lost', [{ path: 'science', nations: [0, 1, 4] }, { path: 'economy', nations: [5] }])), t);
     assert.equal(lost.text, `${t.lostSci(names([0, 1, 4], t), 3)} ${t.lostEco(names([5], t))}`);
