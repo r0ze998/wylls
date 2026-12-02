@@ -77,7 +77,9 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
   map's strip under the top row, right of the map buttons and left of World, so its header and race line end above the
-  resting sheet; a race line long enough for three lines lifts the card (fix-loop48, loop-play48 BREAK-1). That is the
+  resting sheet; the header is one row and the race line at most two lines there, and the card is lifted only if they
+  would still reach the sheet, never over "Start over" or the other top-row buttons (fix-loop48, loop-play48 BREAK-1;
+  fix-432b). That is the
   phone layout (759 px wide and narrower, e.g. 667x375). A wider phone held sideways (844x390, 852x393, 896x414) has the
   wide layout, with no sheet: there the card stands right of the left column, under "Start over", the turn dial and the
   map's lens row, showing its header and the race line ("Show" opens the rest). The Travelers and Relations buttons stand
