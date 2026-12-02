@@ -85,7 +85,7 @@ node workstreams/15-coop-outcomes/bin/compare.mjs
 node workstreams/15-coop-outcomes/test/long-run.mjs 160   # 長期（数十秒）
 # 画面（127.0.0.1 だけで待ち受ける）
 node workstreams/15-coop-outcomes/play/serve.mjs 8715   # → http://127.0.0.1:8715/workstreams/15-coop-outcomes/play/
-node workstreams/15-coop-outcomes/test/play.browser.mjs # Playwright と Chromium が要る
+node workstreams/15-coop-outcomes/test/play.browser.mjs # Playwright と Chromium が要る。ブラウザを起動するコードは必ず消音（`--mute-audio`）：scripts/browser/README.md
 ```
 
 ## 担当の境界
