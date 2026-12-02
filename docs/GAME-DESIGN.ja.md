@@ -959,7 +959,7 @@ DESIGN 5.5の流入と流出のうち、M1で動いているのは、流入が�
 | 賞金の旧プール | シーズンが終わった(Ended)後に、砦を最も多く持つ国が勝者。同数は領土を持った時間、それでも同じなら等分。続く世界では使えない(`frontier-stack --continuous` が拒否する) | permutation-prize/src/lib.rs; frontier-node/crates/stack/src/config.rs:757-766 |
 | 賞金の区切りのプール | 続く世界を、運営が決めるターンで区切って払う(feature `epochs`。既定では無効)。区切りの時点で砦を最も多く持つ国が勝者。数えるのは環17まで、運営の AI 住民は払えず受け取れない。devnet の世界(環128まで)では開けない。世界の目標のプールに置き換える予定【計画】 | permutation-prize/src/epoch.rs; DECISIONS.md(Y4/Y5 の 2026-11-18 の更新); 設計 01 §10.1、§13 B4 |
 | 総合スコア | 領土を持った時間・繁栄・知識を合わせた国の得点の計算は、どこにもない | 設計 01 §14 の1 |
-| 世界の目標 | 旗の砦だけ、ローカルで遊ぶランチャーがチェーンの外で判定し(`--world-goals flag-keeps-v2`、play-local の既定。`--no-world-goals` で外す)、「国と領土」に「世界の目標」の札、地図に金の旗、達成後に「もし賞金なら」の見積もり(模擬の賞金庫。お金は動かない)を出す。ほかの3つの目標は「近日」とだけ出る。devnet にはない | 設計 01 §10; permutation-gateway/src/frontier/world-goals.mjs, local-play-world-goals.mjs; permutation-server/web/frontier/hud/worldgoals.mjs; frontier/PLAY-LOCAL.ja.md 14 節 |
+| 世界の目標 | 旗の砦だけ、ローカルで遊ぶランチャーがチェーンの外で判定し(`--world-goals flag-keeps-v2`、play-local の既定。`--no-world-goals` で外す)、「国と領土」に「世界の目標」の札、地図に金の旗、達成後に「もし賞金なら」の見積もり(模擬の賞金庫。お金は動かない)を出す。ほかの3つの目標は「近日」とだけ出る。devnet にはない(2026-12-02 訂正、コードが正:`--wide` のローカルの世界では「世界初の技術」も判定し、札に「判定中」と出る(#375)。devnet の世界にも 2026-11-29 からチェーンの外の旗の砦の判定がある(`devnet-world-goals.mjs`)) | 設計 01 §10; permutation-gateway/src/frontier/world-goals.mjs, local-play-world-goals.mjs; permutation-server/web/frontier/hud/worldgoals.mjs; frontier/PLAY-LOCAL.ja.md 14 節 |
 | ページの文言 | 続く世界では「この世界は続きます。戦期の勝敗と集計は未決定です。」と出る。終わりのある試験用の世界では「シーズンの終わりに、支配する州が最も多い国が勝ちます。」と出る。どちらも世界の目標の決定より前の文言 | permutation-server/web/frontier/screens/conquestguide.mjs:344; screens/conquest.mjs:218、:367(:367 は「戦期の区切り・勝敗・集計は未決定です」) |
 | devnet の世界 | いまは勝者も賞金もない。村、進軍、砦の奪取、広い土地を遊べるだけ | frontier/PLAY-DEVNET.ja.md |
 

@@ -232,12 +232,15 @@ $B --profile $P --authority $K --yes-send --i-have-r0ze-approval --approved-sha2
 ## 7. Repo follow-ups after the upgrade lands
 
 **Status 2026-12-01: scripts-ops-fix (#400) did the `preflight-checks.mjs` / `preflight.mjs` and `health.mjs` parts**
-(both read the world from `devnet-new-world-profile.json`: 245ce1ab, season 3, the 411xx ports); the rest below is not
-done on main (code / profile changes, listed as a follow-up in docs-ops-fix's report). The pins below now also need 245ce1ab, not "H", and the ports 41140/41150/41130/41133.
+(both read the world from `devnet-new-world-profile.json`: 245ce1ab, season 3, the 411xx ports). In the list below
+that means: **done** — the 67a33c92 pin in `preflight-checks.mjs` (the file pins no hash now) and the `health.mjs`
+DEPLOY block's season and createAt (the block holds only wallets; the world comes from the profile). **Not done on
+main** — everything else in the list (code / profile changes, a follow-up in docs-ops-fix's report); those pins need
+245ce1ab, not "H", and the ports 41140/41150/41130/41133.
 
 - `scripts/devnet/devnet-playable-profile.json` → the live profile becomes the new world's (or the new file replaces
   it): `program.requiredMarkers` unchanged; notes with H, slot, season 3.
-- 67a33c92 pins that describe "the deployed program": `preflight-checks.mjs`, `fdevnet-wide-village.mjs`,
-  `operator.rs` (doc), runbook §1a/§5a/§8; the verifier/stack tests that use the 67a33c92 fixture stay (they test that
+- 67a33c92 pins that describe "the deployed program": ~~`preflight-checks.mjs`~~ (done, #400), `fdevnet-wide-village.mjs`,
+  `operator.rs` (doc), runbook §1a/§5a/§8 (all three still name 67a33c92); the verifier/stack tests that use the 67a33c92 fixture stay (they test that
   artefact), and a new fixture of H is added for the devnet-path tests.
-- `scripts/devnet/health.mjs` DEPLOY block (season, createAt), `docs/frontier/PLAY-DEVNET*.md` times (estimates).
+- ~~`scripts/devnet/health.mjs` DEPLOY block (season, createAt)~~ (done, #400); `docs/frontier/PLAY-DEVNET*.md` times (estimates).
