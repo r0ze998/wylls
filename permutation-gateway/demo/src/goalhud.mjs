@@ -468,7 +468,9 @@ export function economyRows(em, t = T(), { busy = false, composing = false, over
   //  orders are not refused) — nor while the road is blocked: the blocked line, which says a caravan sent now is taken, stands instead)
   const send = !over && !block && em.started && em.share < 1 && em.load > 0 && em.onRoad < em.max
     ? `<p><button type="button" class="dg-eco-send" data-dg="eco" data-load="${em.load}" ${busy ? 'disabled' : ''}>${esc(t.ecoSend(em.cargo, em.turns ?? 1))}</button></p>` : '';
-  const blocked = block ? `<p class="dg-rival" data-dg-blocked="${block.nation}">${esc(t.ecoBlocked(nationName(block.nation), block.troops))}</p>${composing ? `<p><button type="button" data-act="dest-quick" data-p="${block.p}" data-q="${block.q}" data-tile="${block.tile}" data-dg-clear="1">${esc(t.ecoClear)}</button></p>` : ''}` : '';
+  // (fix-loop47, loop-play47 nit-1: after the result the blocked-road line — "A caravan sent now is taken. Clear it with a
+  //  stronger host, or wait." — stood and kept naming the blocking host, the last advice line left; it goes with its button)
+  const blocked = block && !over ? `<p class="dg-rival" data-dg-blocked="${block.nation}">${esc(t.ecoBlocked(nationName(block.nation), block.troops))}</p>${composing ? `<p><button type="button" data-act="dest-quick" data-p="${block.p}" data-q="${block.q}" data-tile="${block.tile}" data-dg-clear="1">${esc(t.ecoClear)}</button></p>` : ''}` : '';
   const rivals = em.rivals.slice(0, 3).map(r => {
     const rd = em.rivalRoads.find(x => x.nation === r.nation);
     const go = composing && rd ? `<button type="button" data-act="dest-quick" data-p="${rd.mid.p}" data-q="${rd.mid.q}" data-tile="${rd.mid.tile}" data-dg-raid="${r.nation}">${esc(t.ecoRaid(nationName(r.nation)))}</button>` : '';
@@ -671,7 +673,32 @@ export function goalAlerts(prev, g, attacked = []) {
     const castle = gone ? g.castles.find(c => c.p === gone.p && c.q === gone.q && c.tile === gone.tile) ?? gone : null;
     out.push({ key: `drop:${y.nation}:${g.turn}`, kind: 'dropped', nation: y.nation, k: now, need, castle, bell: g.turn });
   }
-  return out;
+  // (fix-loop47, loop-play47 nit-2: the result comes a few turns after the turn a path is reached — the judge runs after
+  //  that turn's resolve — and in that window rival warnings reached a player who had already won: "… wins in 32 turns.
+  //  … Your own race goes on: science 3/3." Once the record shows the player's own path reached, no rival-race warning
+  //  is told; what happens to the player's own castles, caravans and claim, and success notices, still are. The result,
+  //  when it comes, closes what was told before — endWarnings)
+  return ownWinReached(g) ? out.filter(a => !RIVAL_RACES.has(a.kind)) : out;
+}
+/** The warnings of a rival racing to win (fix-loop47): not told once the player's own path is reached. */
+export const RIVAL_RACES = new Set(['near', 'full', 'sciNear', 'sciFull', 'ecoNear', 'expRival', 'expHalf']);
+
+/**
+ * Whether goal record `g` already shows the player's own nation at a path's goal — its castles' reach turn passed, its
+ * techs at the need, its great work built, its claim on the marker held the whole hold — while the judge has not yet
+ * given the result (it runs after the turn's resolve, a few turns later). Display only: the result is the judge's. Pure.
+ */
+export function ownWinReached(g) {
+  const me = g?.player;
+  if (!Number.isInteger(me) || g.result) return false;
+  const p = (g.progress ?? []).find(x => x.nation === me);
+  if (p && p.reachAt !== null && p.reachAt !== undefined && Number.isFinite(Number(g.turn)) && p.reachAt <= g.turn) return true;
+  const s = g.science;
+  if (s && Array.isArray(s.known) && (s.known[me] ?? 0) >= (s.rules?.need ?? 3)) return true;
+  const site = (g.economy?.sites ?? []).find(x => x.nation === me);
+  if (site && ('done' in site ? site.done !== null && site.done !== undefined : site.share >= 1)) return true;   // (share is rounded: `done` when told)
+  const x = g.exploration;
+  return !!(x && x.rules && x.holder === me && (x.held ?? 0) >= x.rules.holdBells);
 }
 
 /**
