@@ -59,9 +59,12 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
-  left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
-  for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  left, and a rival's science from its first tech on — the turn its third tech comes if nobody learns another tech
+  first, worked out from the turns every nation learned each tech (fix-race-sci: the rival's research is replayed at every
+  steady pace that fits those turns; a tech another nation learned first costs it 20 % less from that moment). The count
+  is shown only when every pace that fits gives the same turn, and not while you research and still lack a tech that
+  rival lacks: a tech you learn first makes it 20 % cheaper for the rival, and the rival wins sooner. Then the line names
+  the rival without turns ("Race: Borealis leads (science 2/3)") if it may still win soonest. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Race: Fjordal leads
   (great work 47%)". The line reads the world's record alone, so a reload shows the same line. Your science: your techs'

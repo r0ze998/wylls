@@ -164,13 +164,23 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   assert.equal(raceLine(r, TEXT.en), 'Race: Fjordal leads (great work 60%) · You: science 1/3, about 19 turns');
   setLang('ja');
   assert.equal(raceLine(r, TEXT.ja), '競争：フィヨルダルが先頭（大建造物 60%） · あなた：科学 1/3（約19ターン）');
-  // Borealis learned its tech at 76 (36 turns after research opened at 40): sciLeft — 120 science for its 2 cheapest open
-  // techs at 60 / 36 a turn, 44 turns of it pledged since → 28 turns; a timed rival comes before an untimed great work
-  const at = [[70, null, null, null], [null, 76, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
-  const timed = goalRec({ science: { ...SCIENCE, at } });
-  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 28]);
+  // Borealis learned its first tech at 76 (36 turns after research opened at 40: 10 science an hour): sciLeft (fix-race-sci, a
+  // replay of the world's research) — its next two techs at 112 and 148: at turn 100, 48 turns; a timed rival comes
+  // before an untimed great work. (#427's pace said 28 at turn 120 — a turn by which this rival would already have had its
+  // second tech: that record gives no count now.) Here the player has not begun research (no tech, nothing given).
+  // (its first tech is agriculture, id 0: the world's AI takes the open tech with the least left, the lowest id on a tie)
+  const at = [[null, null, null, null], [76, null, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
+  const idle = { ...SCIENCE, at, known: [0, 1, 0, 0, 0, 0], techs: SCIENCE.techs.map(x => ({ ...x, known: false, pledged: 0 })) };
+  const timed = goalRec({ turn: 100, science: idle });
+  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 48]);
   setLang('en');
-  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 28 turns to win · /);
+  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 48 turns to win · /);
+  // the player researching (agriculture known) could learn a tech Borealis lacks first (20 % cheaper for it): no count —
+  // it is named by the soonest it may win (sciRange lo), still before the untimed great work (fix-race-sci)
+  const cut = goalRec({ turn: 100, science: { ...SCIENCE, at: [[70, null, null, null], ...at.slice(1)] } });
+  assert.deepEqual([raceModel(cut).rival.nation, raceModel(cut).rival.path, raceModel(cut).rival.left], [1, 'science', null]);
+  assert.match(raceLine(raceModel(cut), TEXT.en), /^Race: Borealis leads \(science 1\/3\) · /);
+  assert.equal(raceModel(goalRec({ science: idle })).rival.path, 'economy', 'turn 120: no replay fits (no second tech by 112) — no count, no soonest');
   // a castle rival at the need wins at its reachAt: sooner than the science
   const full = goalRec({ science: { ...SCIENCE, at }, progress: [{ nation: 3, captured: 3, capturedLong: 1, reachAt: 138, castles: [castle(1, 80, 100), castle(2, 110, 130), castle(4, 118, 138)] }] });
   assert.deepEqual([raceModel(full).rival.nation, raceModel(full).rival.path, raceModel(full).rival.left], [3, 'territory', 18]);
