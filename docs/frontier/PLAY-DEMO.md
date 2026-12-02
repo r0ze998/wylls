@@ -89,6 +89,9 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.
+  - The Exploration part stands as it was at the result's turn (fix-loop46): "At the end, Dunmar held the marker:
+    34 / 65 turns." (the map's marker label shows the same count). Its march advice, its march buttons and "keep sending
+    troops" are gone. The science part's last "You contributed …" line goes too.
   - The rival nations stop: no more castle waves, contributions, caravans or expeditions.
   - Orders are not refused: a march you seal is still sent.
 - **Every path changed the demo's world.** A save from before a path was added starts a new world, with the one-line
