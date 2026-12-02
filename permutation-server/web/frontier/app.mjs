@@ -69,6 +69,7 @@ import { readOverviews, forgetOverviewRefusals, ringMissMarks } from './map/over
 import * as hand from './hud/hand.mjs';
 import * as turnlist from './hud/turnlist.mjs';
 import * as waitPanel from './hud/waitpanel.mjs';
+import { demoOutlook, outlookNext } from './hud/outlook.mjs';
 import { battleOffer, ownEngagements } from './hud/firstbattle.mjs';
 import { createCamKeep } from './hud/camkeep.mjs';
 import { openCoop as coopEntryOpen } from './hud/coopentry.mjs';
@@ -515,7 +516,17 @@ function moreFolds(FS) {
 export function restMarkup(FS) {
   // (without a village the plate carries its own one button: no second prompt beside it; the wide pips stand with the
   // plate here as they do in the desktop rail — hud/hud.mjs renderRest is the one composition for both widths)
-  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(nextNow()) : '', todoMax: 8, wait: waitMarkup(FS) });
+  return hud.renderRest(FS, { next: holdsLand(FS) ? hud.renderNextRow(restNext()) : '', todoMax: 8, wait: waitMarkup(FS) });
+}
+/**
+ * (recs-lp45-46, owner Q-LP45-1 (a)) The phone row's next thing: in the walletless demo, while the guide only says "Open the
+ * build list", the wait panel's first outlook line that can act (hud/outlook.mjs outlookNext) — the panel itself is a swipe
+ * and a scroll away on a phone (loop-play45). Elsewhere, the page's one next thing as before.
+ */
+function restNext() {
+  const next = nextNow();
+  if (!FS.sample?.demo || next?.kind !== 'guide') return next;
+  try { return outlookNext(next, demoOutlook(FS), { buildTarget: guideNow()?.kind === 'build' }); } catch { return next; }
 }
 
 /**
@@ -3516,6 +3527,8 @@ let waitRefocus = false;
 const waitFocusSel = () => {
   const a = globalThis.document?.activeElement;
   if (!a?.closest?.('.waitp')) return null;
+  // (recs-lp45-46: an outlook line's press by its `data-wait-key`)
+  if (a.dataset?.waitKey) return `[data-wait-key="${String(a.dataset.waitKey).replace(/[^\w-]/g, '')}"]`;
   return a.classList?.contains('waitp-tab') ? '.waitp-tab' : a.dataset?.waitSuggest ? `[data-wait-suggest="${String(a.dataset.waitSuggest).replace(/[^\w-]/g, '')}"]` : '.waitp-tab';
 };
 const waitRefocusTo = sel => { if (!sel) return; const d = globalThis.document; if (d?.activeElement?.closest?.('.waitp')) return; d?.querySelector?.(`.waitp ${sel}`)?.focus?.({ preventScroll: true }); };

@@ -144,9 +144,9 @@ test('the card and the result: EN + JA words, no "AI" in the new words; the aler
   assert.equal(explorationModel({ ...rec, exploration: undefined }), null);
   // the result screen
   const won = resultWords({ result: { state: 'won', nations: [0], paths: [{ path: 'exploration', nations: [0] }] }, player: 0, need: 3, hold: 20 }, TEXT.en);
-  assert.deepEqual(won.paths, ['exploration']); assert.equal(won.line, 'Win path: Exploration'); assert.equal(won.text, TEXT.en.wonExp);
+  assert.deepEqual(won.paths, ['exploration']); assert.equal(won.line, 'Win path: Exploration'); assert.equal(won.text, TEXT.en.wonExp(65));   // (recs-lp45-46, Q-FL46-1 (b): "hold … for 65 turns")
   const lost = resultWords({ result: { state: 'lost', nations: [3], paths: [{ path: 'exploration', nations: [3] }] }, player: 0, need: 3, hold: 20 }, TEXT.ja);
-  assert.equal(lost.line, '勝った道：探検'); assert.match(lost.text, /未踏の印に村を開きました/);
+  assert.equal(lost.line, '勝った道：探検'); assert.match(lost.text, /未踏の印を65ターン守り切りました/);
   // the alerts: a rival plants; holds half the time; the player plants (a success) and loses it (a warning)
   const at = (holder, held, since, turn = 50) => ({ ...rec, turn, exploration: { ...rec.exploration, holder, held, since } });
   const kinds = (a, b) => goalAlerts(a, b).map(x => x.kind);

@@ -51,8 +51,17 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
 - **The goal card** (top left) is titled "Goal: win by any one path". Its first line is "Win by ONE path before any
   rival nation does: the flag castles, science, the great work, or the unexplored marker." Then come one part per path,
   in this order: "Flag castles", "Science: be the first to learn 3 techs", "Great work: be the first to complete it",
-  "Exploration: found the unexplored marker". The folded line (the header) shows all four counts: "Held long 0/3 ·
+  "Exploration: hold the unexplored marker". The folded line (the header) shows all four counts: "Held long 0/3 ·
   Techs 0/3 · Work 0% · Marker 0/65" (the marker count is your own hold; it is 0 while a rival holds it).
+- **The race line** (recs-lp45-46, owner Q-LP46-1 (a)) stands under the header, folded or not, once you have joined and
+  until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
+  "Race: Fjordal (great work 60%) — about 54 turns to win · You: science 1/3, about 19 turns". The turns come from the
+  castles' own hold timers (3 of 3 captured) and the marker's hold left; a rival's great work from its pace over the last
+  20 turns the page has seen (no turns while it stalls); a rival's science from its own techs, evenly spaced since
+  research opened, counted from the turn its latest one came (after a reload: from now). The page sees only the share
+  and the techs a rival knows, never its stores. Your science: your techs' cost left over your village's rate. Without a timed rival the line names the furthest along ("Race: Dunmar leads
+  (flag castles 1/3)"); "You: nothing started yet" until you capture a castle, give science, deliver to your work or hold
+  the marker. It is an estimate: "about".
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along
@@ -72,18 +81,26 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     did.";
   - economy: "Your nation was the first in the world to complete its great work." / "Fjordal completed its great work
     before you did.";
-  - exploration: "Your nation was the first to found the unexplored marker." / "Dunmar founded the unexplored marker
-    before you did."
+  - exploration: "Your nation was the first to hold the unexplored marker for 65 turns." / "Dunmar held the unexplored
+    marker for 65 turns before you did." (recs-lp45-46, owner Q-FL46-1 (b): the card's rule is "hold it", and no village
+    appears)
   - a win you share (fix-loop43): the "first" sentence becomes "Your nation learned 3 techs on the same turn as
     Borealis + Ember: a shared win." (economy: "…completed its great work on the same turn as …", exploration:
-    "…founded the unexplored marker on the same turn as …", castles: "…for 20 turns each, on the same turn as …"), and a
+    "…held the unexplored marker for 65 turns on the same turn as …", castles: "…for 20 turns each, on the same turn as …"), and a
     nation that won on another path the same turn is named after it: "Fjordal also won on the same turn (Economy)."
+  - **Final standings** (recs-lp45-46, owner Q-LP46-2 (a)): every nation with its best path at the result's turn —
+    a winner's the path it won by —, winners first, then the furthest along: "Fjordal — Great work: 100% built · won",
+    "Dunmar — Flag castles: 2/3 held long (3 captured)", "Aster (you) — Science: 1/3 techs", "Ember — no progress".
+  - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again.
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
-    under the rule it says "The game is over: Cinder won. Orders still go through, but they no longer change the
-    result." The rival lines and "To attack: …" are gone.
+    under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
+    was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
+    (a)). The rival lines, the race line and "To attack: …" are gone.
+  - Every count stands as it was at the result's turn (Q-LP46-3 (a)): the castles' hold timers and ✓, "Castles held
+    long", and the map's flag labels. The castles' holders are shown as they are now.
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
@@ -173,10 +190,17 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
   (no line while a host can march now; "not at your village's output now" when a short store does not grow), the
   building that brings it sooner when one is affordable and has a free place — a Farm for food, a Mine for ore ("Another
-  Farm brings it to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, and not short for
-  those troops) can pay for — the Farm, Mine and Library your stores pay for now, and a caravan when one can leave now
-  (no line when nothing can be paid for): "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
-  work." The line of your own path comes first: your next host when you have hosts, the science when you have none
+  Farm brings it to about turn 92 (Food +12 an hour)."), and what idle food, wood, stone or gold (300 or more, and not
+  short for those troops) can pay for — the Farm, Mine and Library your stores pay for now (no Farm while food is idle),
+  200 troops as a guard when food is idle and they can be trained now, and a caravan when one can leave now (no line
+  when nothing can be paid for): "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
+  work." A science player's piled-up food (recs-lp45-46, owner Q-LP45-2 (a)): "Idle in your village: Food 816. It can
+  pay for: Mine, Library, 200 Spearmen as a guard against a rival's castle win."
+- **The lines act** (recs-lp45-46, owner Q-LP45-1 (a)): "Another Farm …" has a **Build: Farm** button; the idle line has
+  one button per use (**Build: Mine**, **Build: Library**, **Train 200 Spearmen**, **Send a caravan**); the science line
+  has **Contribute N** while the next tech is within reach now. They send the same orders as the village's own cards and
+  the goal card. On a phone, while the guide row only says "Open the build list", it carries the first line with a
+  Build or Train button instead ("Guide 5/6 · Build: Mine"). The line of your own path comes first: your next host when you have hosts, the science when you have none
   (fix-loop45). Display only: costs and rates are the village's own.
   Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
   (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
@@ -300,7 +324,7 @@ caravans and the rivals' works. The header shows "Work N%".
 
 ## 2d. The unexplored marker: hold it 65 turns (exploration, #386)
 
-The card's part "Exploration: found the unexplored marker" says who holds the marker, how far it is and the last
+The card's part "Exploration: hold the unexplored marker" says who holds the marker, how far it is and the last
 claims. The header shows "Marker N/65" (your own hold).
 
 - **Rule.** When you place your first village, ONE marker is posted at the edge of the world (ring 2, the demo map's
@@ -308,7 +332,7 @@ claims. The header shows "Marker N/65" (your own hold).
   ("unexplored"). Its place is drawn on the map through the fog — a cairn with a pennant, grey with "?" while nobody
   holds it, its holder's colour and count ("12/65") while one does — but its land stays under the fog until a host of
   yours sees it. March a host of at least **100 troops** onto it: when your nation's hosts are the only ones standing
-  there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, it is founded and you win.
+  there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, you win.
   Leaving it, or losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village
   in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
 - **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
@@ -327,8 +351,8 @@ claims. The header shows "Marker N/65" (your own hold).
 - **Timing** (headless, as above). A player who builds, trains and sends every host to the marker (strategy
   `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles.
   Left alone, Dunmar's claim does not found before science or the castles end the game.
-- **The result screen** (§2): "Victory · Win path: Exploration · Your nation was the first to found the unexplored
-  marker." / "Defeat · Win path: Exploration · Dunmar founded the unexplored marker before you did."
+- **The result screen** (§2): "Victory · Win path: Exploration · Your nation was the first to hold the unexplored marker
+  for 65 turns." / "Defeat · Win path: Exploration · Dunmar held the unexplored marker for 65 turns before you did."
 - **In this demo the marker only counts toward the win.** It changes nothing else.
 
 The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
