@@ -82,6 +82,10 @@ export function createObserver({ base, wallet, wide = false, identity = null, de
     }
     const tile = Number(raw.tile);
     const holding = { p: Number(raw.p), q: Number(raw.q), site: Number(raw.site), ...(Number.isInteger(tile) && tile >= 0 && tile <= 60 ? { tile } : {}) };
+    // (Q-RECS-5: the village's research mask, Holding RSV_1258 — the herald's decoded holding carries it non-enumerable,
+    //  flocalplay-research.mjs villageMaskOf; not read: absent, and no ResearchApply is asked)
+    const rm = raw.researchMask;
+    if (rm && Number.isInteger(rm.techs)) holding.researchMask = { techs: rm.techs, nation: Number.isInteger(rm.nation) ? rm.nation : null };
     // (S1: the terrain ore is said before the record is projected: a promotion's base change reads it too)
     if (season.s1) { holding.oreExtra = terrainOreExtra(raw); if (holding.oreExtra !== null) knowVillageOre(holding, holding.oreExtra); }
     let stores = null, st = null;

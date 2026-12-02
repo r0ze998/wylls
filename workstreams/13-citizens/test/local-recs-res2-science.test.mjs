@@ -55,9 +55,9 @@ test('Q-RES2-2: idle Science beyond the reserve goes to the nation\'s nearest op
   const obs = obsOf(village(), { winPaths: paths(NEAR) });
   const c = localCandidates(obs, mem()).candidates.find(x => x.kind === 'research');
   assert.ok(c && !c.held, JSON.stringify(c));
-  // (village-first keeps a reserve of 60 of every resource: 100 Science → 40 idle)
-  assert.deepEqual(c.order, { name: 'ResearchPledge', v: { holding: { p: 2, q: 0, site: 3 }, nation: 3 }, fields: { tech: 2, amount: 40 } });
-  assert.match(c.why, /contribute 40 idle Science to agriculture \(my nation's nearest open technology: 300 of 300 left\)/);
+  // (finish-428, Q-V428-3 (a): Science keeps no reserve — village-first's 60 of every other resource does not apply: 100 → 100)
+  assert.deepEqual(c.order, { name: 'ResearchPledge', v: { holding: { p: 2, q: 0, site: 3 }, nation: 3 }, fields: { tech: 2, amount: 100 } });
+  assert.match(c.why, /contribute 100 idle Science to agriculture \(my nation's nearest open technology: 300 of 300 left\)/);
   assert.equal(ORDER_KINDS.research, 'ResearchPledge');
   // the page's own checks take it as it is (flocalplay-research.mjs / flocalplay-act.mjs: the relay's intent)
   assert.ok(LOCAL_ACT_NAMES.includes(c.order.name));
@@ -69,9 +69,9 @@ test('Q-RES2-2: idle Science beyond the reserve goes to the nation\'s nearest op
 test('Q-RES2-2: never more than is left to pay; held under 10 idle, with no open technology, or after a refusal', () => {
   const cand = (stores, near, m = mem()) => researchCandidate(obsOf(village({ stores }), { winPaths: paths(near) }), m);
   assert.equal(cand([500, 500, 300, 200, 0, 200, 900, 0], { ...NEAR, left: 25 }).order.fields.amount, 25);
-  const few = cand([500, 500, 300, 200, 0, 200, 60 + RESEARCH_MIN_SCIENCE - 1, 0], NEAR);
-  assert.match(few.held[0], /idle Science 9 beyond my reserve: a pledge is 10 or more/);
-  assert.equal(cand([500, 500, 300, 200, 0, 200, 60 + RESEARCH_MIN_SCIENCE, 0], NEAR).held, undefined);
+  const few = cand([500, 500, 300, 200, 0, 200, RESEARCH_MIN_SCIENCE - 1, 0], NEAR);
+  assert.match(few.held[0], /idle Science 9 beyond my plan: a pledge is 10 or more/);
+  assert.equal(cand([500, 500, 300, 200, 0, 200, RESEARCH_MIN_SCIENCE, 0], NEAR).held, undefined);
   assert.match(cand([500, 500, 300, 200, 0, 200, 900, 0], null).held[0], /no open technology/);
   const m = mem(); noteOutcome(m, cand([500, 500, 300, 200, 0, 200, 900, 0], NEAR), 'refused', { bell: 10 });
   assert.match(cand([500, 500, 300, 200, 0, 200, 900, 0], NEAR, m).held.join(' '), /held after 1 refusal/);
@@ -100,9 +100,9 @@ async function stepWith(plan, { stores = POOR, extra = {} } = {}) {
 test('Q-RES2-2 under a plan: the pledge goes on a turn the plan\'s own step only waits; never in place of a step, never when the plan is in doubt', async () => {
   // the plan's step waits for the stores (executor.mjs `step: true`): the pledge is this turn's order
   const waits = await stepWith(planPort({ wait: 'short {"Food":50} for Ore: about 8 turn(s) of production', step: true }));
-  assert.deepEqual(waits.sent.map(o => [o.name, o.fields]), [['ResearchPledge', { tech: 2, amount: 40 }]]);
+  assert.deepEqual(waits.sent.map(o => [o.name, o.fields]), [['ResearchPledge', { tech: 2, amount: 100 }]]);
   const d = waits.lines.find(([s, f]) => s === 'decide' && f.choice === 'research:2')[1];
-  assert.equal(d.by, 'ws13-research'); assert.match(d.why, /my plan's step waits this turn: contribute 40 idle Science to agriculture/);
+  assert.equal(d.by, 'ws13-research'); assert.match(d.why, /my plan's step waits this turn: contribute 100 idle Science to agriculture/);
   assert.deepEqual(waits.lines.find(([s]) => s === 'act')[1].outcome, 'landed');
   // an open step, a store error, another holder's lease (no `step`): nothing is sent
   const doubt = await stepWith(planPort({ wait: 'step 3 of plan P is signed: nothing new until it is settled' }));
@@ -113,7 +113,7 @@ test('Q-RES2-2 under a plan: the pledge goes on a turn the plan\'s own step only
   const uses = await stepWith(p);
   assert.deepEqual(uses.sent.map(o => o.name), ['Harvest']); assert.deepEqual(p.calls, ['intend', 'signed', 'settle']);
   // a plan-wait with too little idle Science: nothing is sent, as before
-  const none = await stepWith(planPort({ wait: 'the build queue is full', step: true }), { stores: [10, 10, 10, 10, 0, 10, 65, 0] });
+  const none = await stepWith(planPort({ wait: 'the build queue is full', step: true }), { stores: [10, 10, 10, 10, 0, 10, 9, 0] });
   assert.equal(none.r.did, 'plan-wait'); assert.equal(none.sent.length, 0);
 });
 

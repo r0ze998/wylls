@@ -311,6 +311,12 @@ jobs:
       - name: Workstream 13 local resident, build-first plans, the research pledge and plan-step commitments (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-recs-res2*.test.mjs'
+      # finish-428 (r0ze omakase: Q-RECS-2, Q-RECS-4 b, Q-RECS-5): no build-first under a warning on the nation's own keep, the
+      # peace cap on plan trainings, and the resident's ResearchApply (the page's intent check takes it; under a plan only on
+      # a turn its step waits). Hand-made villages and stand-in ports: no network, no key, no process.
+      - name: Workstream 13 local resident, threat and peace cap in plans, ResearchApply (key-free)
+        working-directory: .
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-finish-428.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse

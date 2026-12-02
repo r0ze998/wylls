@@ -464,6 +464,8 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
   if (obs.wideLand) wideCandidates(obs, mem, out, { bell, limits, a });
   // (Q-RES2-2 a) ResearchPledge: idle Science to my nation's nearest open technology — only where the world judges science
   { const r = researchCandidate(obs, mem, { bell, a, v }); if (r) out.push(r); }
+  // (Q-RECS-5, r0ze 2026-12-02 omakase) ResearchApply: the techs my nation knows that my village does not have yet
+  { const r = researchApplyCandidate(obs, mem, { bell, v }); if (r) out.push(r); }
   // Harvest: the owner's touch, only when the village has not been touched for touchEveryBells turns
   {
     const last = Number.isInteger(mem.lastTouchBell) ? mem.lastTouchBell : -Infinity;
@@ -499,12 +501,16 @@ export function researchCandidate(obs, mem, { bell = obs?.bell, a = null, v = nu
   const path = (obs?.winPaths?.paths ?? []).find(p => p.id === 'science');
   if (!path?.live || !obs?.holding || !Number.isInteger(obs.faction)) return null;
   const near = path.own?.nearest ?? null;
-  const idle = Math.floor(Number((a ?? assessReal(obs, goalOf(mem.goal))).idle?.[idx('Science')] ?? 0));
+  // (Q-V428-3 (a), r0ze 2026-12-02 omakase; verify-pr428 F3: nothing else spends Science, so the goal's reserve (60 / 40)
+  //  of it never reached the nation — live-428: 20 Science in 105 turns, the reserve never. Science keeps NO reserve:
+  //  idle = the stock less what my plan's builds would spend of it — none today)
+  const as = a ?? assessReal(obs, goalOf(mem.goal)), si = idx('Science');
+  const idle = Math.max(0, Math.floor(Number((obs.stores ?? [])[si]?.value ?? 0) - Number(as.needed?.[si] ?? 0)));
   const held = [];
   if (!near) held.push('no open technology my nation can pay toward now');
   else if (!Number.isInteger(near.id)) held.push('the technology\'s number was not read');
   const amount = near ? Math.min(idle, Math.max(1, Math.floor(Number(near.left) || 0))) : idle;
-  if (idle < RESEARCH_MIN_SCIENCE) held.push(`idle Science ${idle} beyond my reserve: a pledge is ${RESEARCH_MIN_SCIENCE} or more`);
+  if (idle < RESEARCH_MIN_SCIENCE) held.push(`idle Science ${idle} beyond my plan: a pledge is ${RESEARCH_MIN_SCIENCE} or more`);
   else if (near && !(Number(near.left) > 0)) held.push(`nothing is left to pay for ${near.tech}`);
   const fh = failureHold(mem, RESEARCH_PLEDGE, bell); if (fh) held.push(fh);
   const h = v?.holding ?? { p: obs.holding.p, q: obs.holding.q, site: obs.holding.site };
@@ -512,6 +518,41 @@ export function researchCandidate(obs, mem, { bell = obs?.bell, a = null, v = nu
     order: { name: RESEARCH_PLEDGE, v: { holding: h, nation: obs.faction }, fields: { tech: near?.id ?? null, amount: Math.max(1, amount) } },
     ...(held.length ? { held } : {}), score: RESEARCH_SCORE,
     why: near ? `contribute ${Math.max(1, amount)} idle Science to ${near.tech} (my nation's nearest open technology: ${near.left} of ${near.cost} left)` : 'contribute idle Science to my nation\'s research' };
+}
+
+export const RESEARCH_APPLY = 'ResearchApply';
+/** A ResearchApply's score: just above a pledge (the operator residents apply before they pledge), below a build of the plan. */
+export const RESEARCH_APPLY_SCORE = 0.32;
+/** Turns an apply that landed (or whose answer is not known) is not asked again while the village's mask still reads old:
+ *  the herald trails the chain (the same lag as recordBehind's). */
+export const RESEARCH_APPLY_WAIT_BELLS = 6;
+/**
+ * (Q-RECS-5, r0ze 2026-12-02 omakase: "add ResearchApply as one more order — the operator residents' rule: when the nation
+ * knows a technology the village does not have"; local-play-operator-policy.mjs researchDecision.) Without it a technology
+ * the nation learned never reaches the resident's village (masonry's build time, bronze's ore, agriculture's food, roads).
+ * Known: the science path's `own.knownMask` (permutation-gateway local-play-win-paths.mjs, the judge's view for the asking
+ * nation); here: the village's research mask (Holding RSV_1258, observe.mjs `holding.researchMask`; a mask stamped for
+ * another nation — a captured village — has nothing in effect). The page's own ResearchApply through the same relay
+ * (`{holding, nation}`, no fields). → the candidate (held with its reason), or null when there is nothing to bring.
+ */
+export function researchApplyCandidate(obs, mem, { bell = obs?.bell, v = null } = {}) {
+  const path = (obs?.winPaths?.paths ?? []).find(p => p.id === 'science');
+  if (!path?.live || !obs?.holding || !Number.isInteger(obs.faction)) return null;
+  const known = Number(path.own?.knownMask ?? 0), mask = obs.holding.researchMask;
+  if (!Number.isInteger(known) || known <= 0) return null;
+  const held = [];
+  if (!mask || !Number.isInteger(mask.techs)) held.push('my village\'s research mask is not read');
+  const here = mask && mask.nation === obs.faction ? mask.techs : 0;
+  const missing = known & ~here & 0x0fff;
+  if (mask && !missing) return null;
+  const last = mem?.researchApply;
+  if (last && Number.isInteger(last.bell) && bell - last.bell < RESEARCH_APPLY_WAIT_BELLS && (missing & ~Number(last.known ?? 0)) === 0)
+    held.push(`applied at turn ${last.bell}: my village's record may not show it yet (until turn ${last.bell + RESEARCH_APPLY_WAIT_BELLS})`);
+  const fh = failureHold(mem, RESEARCH_APPLY, bell); if (fh) held.push(fh);
+  const h = v?.holding ?? { p: obs.holding.p, q: obs.holding.q, site: obs.holding.site };
+  return { id: 'research-apply', kind: 'apply', order: { name: RESEARCH_APPLY, v: { holding: h, nation: obs.faction }, fields: {} },
+    meta: { known, here }, ...(held.length ? { held } : {}), score: RESEARCH_APPLY_SCORE,
+    why: `bring my nation's technologies to my village (known ${known.toString(2)}, here ${here.toString(2)})` };
 }
 
 /** The no-charge local rule: the highest-scoring candidate that is not held (ties: the first listed), else wait. */
@@ -550,10 +591,12 @@ export function noteOutcome(mem, cand, outcome, { bell, code = null, limits = LO
     const site = cand.kind === 'wideclaim' ? (cand.site ?? `${cand.order.v?.target?.p},${cand.order.v?.target?.q},${cand.order.fields?.site}`) : null;
     noteWide(mem, cand.kind, cand.order.name, outcome, { bell, site, meta: cand.meta ?? null });
   }
+  // (Q-RECS-5: an apply that landed, or whose answer is not known, is not asked again for the same techs while the herald trails)
+  if (cand.kind === 'apply' && (outcome === 'landed' || outcome === 'unknown')) mem.researchApply = { bell, known: Number(cand.meta?.known ?? 0) };
   if (outcome === 'landed') {
     delete mem.failures[key];
     // (a research pledge is the nation's record's act, not the owner's touch of the village: no touch is counted)
-    if (cand.kind !== 'join' && cand.kind !== 'research') mem.lastTouchBell = bell;
+    if (cand.kind !== 'join' && cand.kind !== 'research' && cand.kind !== 'apply') mem.lastTouchBell = bell;
     // (external-wide: a landed rim request is not a village yet — the runner settles it at a turn's end, as taken or
     //  as a village; the site is not asked for again, and the request is waited for: TICKET_WAIT_BELLS)
     if (cand.kind === 'home' && cand.order.name === WIDE_HOME_ORDER) { const site = homeSiteKey(cand.order); mem.ticket = { bell, site }; mem.triedHomes = [...(mem.triedHomes ?? []), site]; }
@@ -581,7 +624,7 @@ export function noteOutcome(mem, cand, outcome, { bell, code = null, limits = LO
   return mem;
 }
 
-export const ORDER_KINDS = Object.freeze({ tile: TERRITORY_CLAIM, join: 'Join', home: 'PlaceHome', harvest: 'Harvest', build: 'Build', train: 'Train', muster: 'Muster', wideclaim: 'WideClaim', expedition: EXPEDITION, research: RESEARCH_PLEDGE });   // (a wide world's rim home: kind 'home', order WIDE_HOME_ORDER; kind 'widehost': WideTrain / WideMuster / WideDepart)
+export const ORDER_KINDS = Object.freeze({ tile: TERRITORY_CLAIM, join: 'Join', home: 'PlaceHome', harvest: 'Harvest', build: 'Build', train: 'Train', muster: 'Muster', wideclaim: 'WideClaim', expedition: EXPEDITION, research: RESEARCH_PLEDGE, apply: RESEARCH_APPLY });   // (a wide world's rim home: kind 'home', order WIDE_HOME_ORDER; kind 'widehost': WideTrain / WideMuster / WideDepart)
 /** For logs: the observation reduced to what the brain read. */
 export function seenOf(obs) {
   if (!obs) return null;

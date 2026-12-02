@@ -130,8 +130,11 @@ rotation to `<file>.1` past 10 MB (a size bound). **Retention in days (public se
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
 the limit is deleted and older lines of the live file are dropped; the default is **14 days when the public origin is
 not loopback** and off on loopback (a number 1–366 or `off` overrides). The owner server has no retention setting.
-The salt is still random per process unless `…_AUDIT_SALT` is set: "a salt fixed per world" is **not** implemented
-(§10). Checked in the real-HTTP run: the owner wallet, the public key's token, `Bearer` and
+**The public server's salt is fixed per world (finish-428, §10 item 6):** unless `…_AUDIT_SALT` is set, it is a 0600
+file beside the audit log, `<audit>.salt.<programId>.<seasonAddress>` (the herald's `/h/season`, read once at start;
+`src/public-world.mjs`), made with 32 random bytes the first time and read again on every start in that world. A herald
+that does not answer within 10 s at start: random per process, as before (said in the start log). The owner server's
+salt is still random per process unless `WYLLS_MCP_AUDIT_SALT` is set. Checked in the real-HTTP run: the owner wallet, the public key's token, `Bearer` and
 `127.0.0.1` appear 0 times in either log.
 
 ## 7. TLS and reverse proxy (assumptions for a season)
@@ -189,14 +192,17 @@ The salt is still random per process unless `…_AUDIT_SALT` is set: "a salt fix
 Owner 2026-12-02: every recommendation above is approved. In code and tested (`test/public-exposure.test.mjs`,
 `test/public-adversarial.test.mjs`, `test/public-recs-mcp.test.mjs`): 1, 2, 3, 4, 5, 8, 9 as before, and now
 
-- **6, retention**: 14 days on a public origin (§6). **Not built: the salt fixed per world and destroyed after it.** A
-  salt must stay secret (a client address hashed with a salt anyone can derive from the world's id can be found by
-  trying every address), so it has to be a random value kept in a file per world; where that file lives, which id
-  names "the world" (the Season id alone, or program + Season), what the server does when the herald is down at start,
-  and who destroys the salt are not decided. Until then: `WYLLS_MCP_PUBLIC_AUDIT_SALT` set by the operator per world.
+- **6, retention**: 14 days on a public origin (§6). **Salt fixed per world** (finish-428, owner Q-RECS-7 (1), the
+  recommended option): a random value in a 0600 file beside the audit log, named by program + world record address
+  (`<audit>.salt.<programId>.<seasonAddress>`; never derived from the world's id, which is public). The herald down at
+  start → per process (logged). **The operator destroys it** by deleting the file when the world is retired; hashes
+  after that cannot be linked to earlier ones. `WYLLS_MCP_PUBLIC_AUDIT_SALT` still overrides.
 - **7, declared kind and operator**: `bin/wylls-mcp-key.mjs add --kind ai|human|service --operator <name>`; stored
-  with the key (`kind`, `operator`; absent = not declared), shown by `list`. A declaration only: nothing is allowed
-  or refused by it, and it is not written to the audit log (the key's id is). Both options are optional. (This
+  with the key (`kind`, `operator`; absent = not declared), shown by `list`. Not written to the audit log (the key's
+  id is). **Required outside a local world** (finish-428, owner Q-RECS-7 (2), the recommended option "required once
+  keys are issued for devnet"): when the herald's `/h/season` names a cluster other than `localnet` / `fixture` (devnet
+  first), or the record is not read at start, a key without both is refused (`invalid_token`, "this world needs a key
+  issued with --kind and --operator"); the start log lists such keys. Nothing else is allowed or refused by them. (This
   section's Q7 said `ai`/`tool`; the kinds built are `ai`, `human`, `service`.)
 - **11, https**: the public server's public URL only (§7). The owner server's issuer is unchanged
   (`bin/mcp-settings.mjs` still decides no scheme policy: it is the local TEST authorization server, loopback unless

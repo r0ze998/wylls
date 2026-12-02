@@ -120,7 +120,9 @@ export async function localStep({ store, observe, send, follow, bellNow, halted 
   // (Q-RES2-2 a: a research pledge is the brain's own order too — workstream 04's plan store knows no ResearchPledge. It
   //  never takes a plan step's turn: it goes on a turn the plan's step only WAITS (the stores, the queue, the province),
   //  or when the brain decides anyway (no plan this turn). One order a turn, as every other.)
-  const pledge = c.candidates.find(x => x.kind === 'research' && !x.held) ?? null;
+  //  (Q-RECS-5: ResearchApply is the same kind of order — the nation's techs into my village — and goes first, as the
+  //   operator residents apply before they pledge)
+  const pledge = c.candidates.find(x => x.kind === 'apply' && !x.held) ?? c.candidates.find(x => x.kind === 'research' && !x.held) ?? null;
   let pledgeTurn = false;
   if (plan && !siteTile) {
     let p;

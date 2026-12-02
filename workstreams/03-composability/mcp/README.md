@@ -95,7 +95,8 @@ Not started by anything; loopback only (`WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1` i
 `bin/public-settings.mjs`. Policy, defaults and open questions: [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md). It applies
 **no fog** (public chain data: PUBLIC-EXPOSURE §1). An http `WYLLS_MCP_PUBLIC_ORIGIN` is accepted on loopback only;
 audit lines older than 14 days are dropped when the origin is public (`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS`,
-PUBLIC-EXPOSURE §6, §10). Its tool names `get_world_season` / `get_season_final` are kept
+PUBLIC-EXPOSURE §6, §10); the audit salt is fixed per world (a 0600 file `<audit>.salt.<program>.<world record>`,
+delete it when the world is retired); outside a local world (devnet first) every key needs `--kind` and `--operator`. Its tool names `get_world_season` / `get_season_final` are kept
 (Q-MCP2-10); their texts speak of the world, which is continuous since 2026-11-23.
 
 ```sh

@@ -8,13 +8,14 @@
 // owner's wallet address, a raw IP address, a query string. (A wallet is public on chain, but tying a connection's
 // network address to a wallet is exactly what the log must not make easy.)
 //
-// The salt is random per process unless one is configured: by default hashes cannot be linked across restarts.
+// The salt is random per process unless one is configured: by default hashes cannot be linked across restarts. (The
+// public server configures one per world: worldSaltFile / loadWorldSalt below, src/public-world.mjs.)
 // The file is rotated once to `<file>.1` past `maxBytes`, so at most two files exist.
 // Retention (MCP-6, owner 2026-12-02; `retentionDays`, off when null — the public server's setting decides, 14 days on
 // a public origin): at start and then at most once an hour, a rotated file last written before the cut-off is deleted,
 // and lines of the live file older than the cut-off are dropped (the file is rewritten through a 0600 temp file and a
 // rename). A line whose time cannot be read is dropped with the old ones. A retention failure never fails a request.
-import { appendFileSync, renameSync, statSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { appendFileSync, renameSync, statSync, readFileSync, writeFileSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHmac, randomBytes } from 'node:crypto';
 
 const OUTCOME = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
@@ -41,6 +42,27 @@ export function pruneAudit(file, cutoff) {
   renameSync(tmp, file);
   out.droppedLines = lines.length - kept.length;
   return out;
+}
+
+/**
+ * (Q-RECS-7 (1), r0ze 2026-12-02 omakase, MCP-6) The audit salt fixed PER WORLD: a 0600 file beside the audit log, named
+ * by the program and the world record's address (`<audit>.salt.<program>.<world>`), made once with 32 random bytes and
+ * read again on every start for that world — hashes link across restarts within one world and never across worlds. The
+ * operator destroys it (deleting the file) when the world is retired; a new file starts unlinkable hashes.
+ * → the file's path. Names are base58 addresses; anything else is refused (no path tricks).
+ */
+export function worldSaltFile(auditFile, programId, worldAddress) {
+  const ok = x => typeof x === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
+  if (!auditFile || !ok(programId) || !ok(worldAddress)) throw new Error('world salt: an audit file and base58 program / world addresses are needed');
+  return `${auditFile}.salt.${programId}.${worldAddress}`;
+}
+/** The salt in `file` (made 0600 when absent; a file readable by group or others is set back to 0600). → hex text. */
+export function loadWorldSalt(file) {
+  try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+  if ((statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
+  const s = readFileSync(file, 'utf8').trim();
+  if (!/^[0-9a-f]{64}$/.test(s)) throw new Error('world salt: the salt file is not 64 hex characters');
+  return s;
 }
 
 export function createAudit({ file = null, write = null, salt = null, ip = 'hash', maxBytes = 10 * 1024 * 1024, now = Date.now, server = 'owner', retentionDays = null } = {}) {

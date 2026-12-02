@@ -62,6 +62,9 @@ function science({ answer, faction }) {
   const mineRows = techs.filter(t => t.mine);
   const own = me === null ? null : {
     known: mineRows.filter(t => t.mine.known).length, worldFirsts: firstsBy[me],
+    // (Q-RECS-5: the techs the nation knows as a bit mask by tech number — what a village's research mask is compared with
+    //  before a ResearchApply, workstreams/13-citizens resident/local/brain.mjs researchApplyCandidate)
+    knownMask: mineRows.filter(t => t.mine.known && t.id < 12).reduce((m, t) => m | (1 << t.id), 0),
     // (the open tech the nation is nearest to: least left to pay — #375 aiTechOf's own pick; `id`: the tech's number, what
     //  a ResearchPledge names — Q-RES2-2 a, the resident's own pledge, workstreams/13-citizens resident/local/brain.mjs)
     nearest: (() => { const o = mineRows.filter(t => t.open && !t.mine.known && t.mine.refusal === null).sort((a, b) => a.mine.left - b.mine.left || a.id - b.id)[0]; return o ? { tech: o.key, id: o.id, left: o.mine.left, cost: o.mine.cost, firstTaken: int(o.firstBell) } : null; })(),

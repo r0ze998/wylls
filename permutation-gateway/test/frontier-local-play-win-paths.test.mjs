@@ -47,7 +47,7 @@ test('WP2 a judge with research (#375): science live — own known/world firsts/
   const w = winPathsDigest({ answer: answer({ research }), faction: 3, hasVillage: true, seenKeeps: new Map(), bell: 100 });
   const s = w.paths.find(p => p.id === 'science');
   assert.equal(s.live, true);
-  assert.deepEqual(s.own, { known: 1, worldFirsts: 1, nearest: { tech: 'masonry', id: 1, left: 50, cost: 300, firstTaken: false } });   // (recs-res2-mcp2: + id, the tech's number)
+  assert.deepEqual(s.own, { known: 1, worldFirsts: 1, knownMask: 4, nearest: { tech: 'masonry', id: 1, left: 50, cost: 300, firstTaken: false } });   // (recs-res2-mcp2: + id, the tech's number; finish-428 Q-RECS-5: + knownMask, the known techs by number — tech 2 here)
   assert.deepEqual(s.summary.openTechs, ['masonry']);
   assert.deepEqual(w.warnings.filter(x => x.path === 'science'), [{ path: 'science', kind: 'tech-first-taken', tech: 'agriculture', by: [1] }]);
   // a viewer-less view (no `mine`): public facts only, no own, no warning

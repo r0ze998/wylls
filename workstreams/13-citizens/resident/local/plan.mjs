@@ -46,7 +46,30 @@ export const PLAN_LIMITS = Object.freeze({
   buildFirst: true,
   /** (Q-RES2-1 a) "one host": the reserve's spearmen plus the village's own hosts in its province (guardOf) */
   guardTroops: 100,
+  /** (Q-RECS-4 b, r0ze 2026-12-02 omakase) PEACE CAP: no Train among the village's own steps while the guard already
+   *  holds this many spearmen (N = 2 hosts) and no warning that asks for troops is shown (threatOf). `null`: no cap — the
+   *  planner before it, an ABLATION for measurements and tests only. The wide land's own trainings (an expedition's
+   *  host, wideSteps) are not the village's guard and are never capped. */
+  peaceGuardTroops: 200,
+  /** (Q-L428-1 a, r0ze 2026-12-02 omakase) a WideClaim is a plan step only when its settler cost is in the stores or
+   *  production covers it within `affordWithinBells` (the rule item ㉒ applies to every Build); a longer save is the
+   *  brain's (its save holds, wide.mjs saveHold) and no plan is made meanwhile. `false`: the planner before it (the claim
+   *  planned up to WIDE_LIMITS.savePatienceBells away, then waited out the 48-turn patience) — an ABLATION only. */
+  claimInWindow: true,
 });
+
+/** The warnings the resident is shown this turn (obs.worldGoals, client `--goals`: the page card under its fog) that ask
+ *  for troops — winaware.mjs's own kinds. `defend`: its nation's flag keep contested or keep under siege (Q-RECS-2: the
+ *  build-first rule (a) stands aside); `any`: those or a rival one flag keep from the need (Q-RECS-4: no peace cap).
+ *  Not read (no `--goals`, the judge off): no warning — the village is planned as in peace. Pure. */
+export const DEFEND_WARNINGS = Object.freeze(['own-flag-contested', 'own-keep-sieged']);
+export const TROOP_WARNINGS = Object.freeze([...DEFEND_WARNINGS, 'rival-near-need']);
+export function threatOf(obs) {
+  const w = obs?.worldGoals?.on && Array.isArray(obs.worldGoals.warnings) ? obs.worldGoals.warnings : [];
+  const kinds = new Set(w.map(x => x?.kind));
+  const defend = DEFEND_WARNINGS.filter(k => kinds.has(k)), any = TROOP_WARNINGS.filter(k => kinds.has(k));
+  return { defend: defend.length > 0, any: any.length > 0, kinds: any };
+}
 
 const stockOf = obs => (obs?.stores ?? []).map(s => s.value);
 const rateOf = obs => (obs?.stores ?? []).map(s => s.perHour);
@@ -98,7 +121,10 @@ export function makePlan(obs, goal, { limits = PLAN_LIMITS, mem = null } = {}) {
   if (held(steps[0])) { const i = steps.findIndex(st => !held(st)); if (i > 0) steps.unshift(...steps.splice(i, 1)); }
   // (external-wide-orders: the wide land's steps first, each followed by two of the village's own — wideSteps)
   const front = mem ? wideSteps(obs, mem, { limits }) : [];
-  const { kept, left } = limits.buildFirst === false ? affordable(obs, steps, { limits, front }) : buildFirst(obs, steps, { limits, front, held });
+  // (Q-L428-1 a: a claim saved for beyond the plan's window is no step; no plan is made — the brain acts, with its save)
+  if (front.save) return { steps: [], left: [front.save] };
+  const threat = threatOf(obs);
+  const { kept, left } = limits.buildFirst === false ? affordable(obs, steps, { limits, front, threat }) : buildFirst(obs, steps, { limits, front, held, threat });
   if (!kept.some(st => st.name === 'Build' || st.name === 'Train') && !front.length) return { steps: [], left };
   // (a touch before its claim stays next to it: builds between them would spend the saved cost — live run2)
   if (front[0]?.name === 'Harvest') kept.unshift(...front); else front.forEach((w, k) => kept.splice(k * 3, 0, w));
@@ -122,8 +148,8 @@ export const guardOf = obs => Number(obs?.settled?.reserve?.[0] ?? 0) + (obs?.ho
  *       trainings) holds `limits.guardTroops`.
  * → affordable()'s `{kept, left, turns}`; a left-out Train says which Build it stands aside for. Pure.
  */
-export function buildFirst(obs, steps, { limits = PLAN_LIMITS, front = [], held = () => false } = {}) {
-  let order = steps, r = affordable(obs, order, { limits, front });
+export function buildFirst(obs, steps, { limits = PLAN_LIMITS, front = [], held = () => false, threat = null } = {}) {
+  let order = steps, r = affordable(obs, order, { limits, front, threat });
   // (verify-pr428: what the Builds were missing is KEPT across the passes. Read anew each pass, a resource the Builds
   //  stopped missing once the Trains stood aside dropped out again, the Trains came back, and the plan ended as it began:
   //  a Train spending the Food a left-out Build is missing, beside a host. At most one pass per resource.)
@@ -133,7 +159,10 @@ export function buildFirst(obs, steps, { limits = PLAN_LIMITS, front = [], held 
     for (const [res, note] of spareOf(r.left)) if (!spare.has(res)) { spare.set(res, note); grew = true; }
     if (!grew) break;
     if (spare.has('Food')) order = foodFirst(obs, order, held);
-    r = affordable(obs, order, { limits, front, spare });
+    // (Q-RECS-2, r0ze 2026-12-02 omakase; research-res2 §7 — Freeciv's danger-gated defenders, Unciv's war footing: a
+    //  warning on the nation's own flag keep or keep puts the army first again: (a) stands aside on that turn's plan;
+    //  (b), the Food building first, stays — it spends no Food and takes no troops)
+    r = affordable(obs, order, { limits, front, spare: threat?.defend ? null : spare, threat });
   }
   return r;
 }
@@ -168,7 +197,7 @@ function foodFirst(obs, steps, held) {
 /** (item ㉒) The village's steps a plan can pay for, in order, and the ones left out with what they miss. Pure.
  *  `spare` (Q-RES2-1 a, buildFirst): the resources the left-out Builds are missing — a Train that spends one is left out
  *  while the guard holds `limits.guardTroops`. */
-export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [], spare = null } = {}) {
+export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [], spare = null, threat = null } = {}) {
   const stock = [...stockOf(obs)], pv = Number(obs.programVersion ?? 1), win = limits.affordWithinBells;
   // (`affordWithinBells: null`: the plan before item ㉒, nothing left out — an ABLATION for measurements and tests only)
   if (win === null) return { kept: [...steps], left: [], turns: null };
@@ -186,6 +215,11 @@ export function affordable(obs, steps, { limits = PLAN_LIMITS, front = [], spare
     }
     const cost = st.name === 'Build' ? BUILD_ITEMS[st.fields.item].cost.map((c, r) => planCost(st, r, c)) : st.name === 'Train' ? trainCost(st.fields.unit, st.fields.n, pv) : null;
     if (!cost) { kept.push(st); t += 1; continue; }
+    // (Q-RECS-4 b: the peace cap — research-res2 §2 Unciv max(7, cities × 5), FreeCol colonies + 1: no more peace-time
+    //  hosts once the guard holds N; any warning that asks for troops lifts it)
+    if (st.name === 'Train' && Number.isFinite(limits.peaceGuardTroops) && guard >= limits.peaceGuardTroops && !threat?.any) {
+      leave(st, {}, null, `peace cap: my guard already holds ${guard} spearmen (the peace cap is ${limits.peaceGuardTroops}) and no warning asks for troops`); continue;
+    }
     if (st.name === 'Train' && spare?.size && guard >= limits.guardTroops) {
       const eats = RESOURCE_ORDER.filter((res, r) => cost[r] > 0 && spare.has(res));
       if (eats.length) { leave(st, {}, null, `stands aside for my builds: it would spend ${eats.join(', ')}, which ${spare.get(eats[0])} is missing, and my guard already holds a host (${guard} spearmen)`); continue; }
@@ -235,6 +269,12 @@ export function wideSteps(obs, mem, { limits = PLAN_LIMITS } = {}) {
     const c = coverable(obs, claimCost(obs).need);
     // (a provisional first village with the cost in the stores: the owner's touch first — the lazy final flip)
     if (claimNotFinal(obs) && !Object.keys(c.short).length) return [step('Harvest', 'the owner\'s touch: the program flips my provisional village to final on my own next action'), step('WideClaim', `claim wide land (slot ${obs.wideLand.slot})`)];
+    // (Q-L428-1 a: live-428, main and #428 alike — [WideClaim, Harvest] waited 49 turns for the settler cost, past the
+    //  executor's 48-turn patience, and was remade to wait again; one Harvest and one Train in 92 turns. Beyond the plan's
+    //  window the save is the brain's: `save` says why, and makePlan makes no plan)
+    const win = limits.affordWithinBells;
+    if (limits.claimInWindow !== false && win !== null && Number.isFinite(c.bells) && c.bells > win && c.bells <= WIDE_LIMITS.savePatienceBells)
+      return Object.assign([], { save: { name: 'WideClaim', missing: c.short, turns: c.bells, why: `saving for the settler cost: ${Object.entries(c.short).map(([r, n]) => `${r} ${n}`).join(', ')} missing, production covers it in ${c.bells} turn(s), past ${win}: no plan, my brain saves meanwhile` } });
     if (Number.isFinite(c.bells) && c.bells <= WIDE_LIMITS.savePatienceBells) return [step('WideClaim', `claim wide land (slot ${obs.wideLand.slot}): the settler cost ${Object.keys(c.short).length ? `in about ${c.bells} turn(s)` : 'is in my stores'}`)];
   }
   if (!xNot && x && x.hosts === 0 && obs.holding.tile !== undefined) {

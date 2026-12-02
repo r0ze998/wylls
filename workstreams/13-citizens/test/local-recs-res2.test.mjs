@@ -28,7 +28,10 @@ function obsOf({ stores, prod = BASE, reserve = 0, hosts = null, bell = 10, now 
     ...(hosts ? { hosts } : {}) };
 }
 const mem = () => freshState({ wallet: 'W', goal: 'village-first', nation: 3 });
-const BEFORE = { ...PLAN_LIMITS, buildFirst: false };
+// (finish-428: the ablation switches off the later options too — the Q-RECS-4 peace cap and the Q-L428-1 claim window —
+//  so "before" is the planner before Q-RES2-1; NO_CAP isolates (a)/(b) from the peace cap)
+const BEFORE = { ...PLAN_LIMITS, buildFirst: false, peaceGuardTroops: null, claimInWindow: false };
+const NO_CAP = { ...PLAN_LIMITS, peaceGuardTroops: null };
 const names = steps => steps.map(s => (s.name === 'Build' ? `Build:${BUILD_ITEMS[s.fields.item].resource}#${s.expect.copy}` : s.name));
 // (item13 g1 at turn 135: Food 12, wood / stone / gold idle, a reserve of 700 and no war)
 const STARVED = { stores: [12, 553, 683, 300, 0, 495, 0, 0], prod: [52, 50, 36, 27, 0, 27, 5, 0], reserve: 700 };
@@ -40,7 +43,7 @@ test('Q-RES2-1 before (ablation buildFirst: false): the starved village plans no
 });
 
 test('Q-RES2-1 (a): a Train that would spend the Food a left-out Build is missing is left out while a host is held', () => {
-  const made = makePlan(obsOf(STARVED), GOALS['village-first'], { limits: PLAN_LIMITS, mem: mem() });
+  const made = makePlan(obsOf(STARVED), GOALS['village-first'], { limits: NO_CAP, mem: mem() });
   assert.ok(!made.steps.some(s => s.name === 'Train'), `no Train: ${names(made.steps)}`);
   const left = made.left.filter(l => l.name === 'Train');
   assert.equal(left.length, 2);
@@ -79,7 +82,7 @@ test('Q-RES2-1 (a): the guard counts the village\'s own hosts in its province, n
 });
 
 test('Q-RES2-1: a village whose builds are all payable keeps the plan it had (Trains and all)', () => {
-  const rich = { stores: [3000, 3000, 3000, 3000, 0, 3000, 0, 0], reserve: 300 };
+  const rich = { stores: [3000, 3000, 3000, 3000, 0, 3000, 0, 0], reserve: 0 };   // (reserve 0: under the peace cap's 200)
   const a = makePlan(obsOf(rich), GOALS['village-first'], { limits: PLAN_LIMITS, mem: mem() });
   const b = makePlan(obsOf(rich), GOALS['village-first'], { limits: BEFORE, mem: mem() });
   assert.deepEqual(a, b);

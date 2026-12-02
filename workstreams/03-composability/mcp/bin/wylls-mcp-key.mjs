@@ -4,7 +4,8 @@
 //
 //   node bin/wylls-mcp-key.mjs add    --file keys.json --label "agent-x" [--kind ai|human|service] [--operator <name>] [--days 30] [--tools a,b] [--rate 30/1] [--per-day 5000]
 // --kind / --operator (MCP-7): what the key's holder declared — the sort of caller and who runs it. Stored with the key
-// and shown by `list`; labels for attribution only (nothing is allowed or refused by them).
+// and shown by `list`; labels for attribution — but REQUIRED by a public server whose world is not local (devnet first:
+// src/public-world.mjs, owner Q-RECS-7 (2)); there a key without both is refused.
 //   node bin/wylls-mcp-key.mjs revoke --file keys.json --id <16 hex>
 //   node bin/wylls-mcp-key.mjs list   --file keys.json
 // A running server re-reads the file when it changes (within ~5 s): a revocation needs no restart.

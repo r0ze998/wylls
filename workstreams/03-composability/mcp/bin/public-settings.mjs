@@ -17,7 +17,9 @@
 //   WYLLS_MCP_PUBLIC_GLOBAL_RATE=200/0.02     the whole server (protects the herald)
 //   WYLLS_MCP_PUBLIC_AUDIT=<file>             the audit log (JSON lines, 0600). Off when unset
 //   WYLLS_MCP_PUBLIC_AUDIT_IP=hash|off        client addresses as salted hashes (default) or not at all
-//   WYLLS_MCP_PUBLIC_AUDIT_SALT=<text>        a fixed salt (hashes link across restarts); default random per process
+//   WYLLS_MCP_PUBLIC_AUDIT_SALT=<text>        a fixed salt (hashes link across restarts); default per WORLD: a 0600 file
+//                                             beside the audit log (<audit>.salt.<program>.<world record>, Q-RECS-7),
+//                                             per process when the world record is not read at start
 //   WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS=14  (MCP-6) audit lines and the rotated file older than this are dropped
 //                                             (1–366, or `off`). Default: 14 when the public origin is not loopback,
 //                                             off on loopback (a local run keeps its log as before)

@@ -5,6 +5,7 @@
 // bin/wylls-mcp-key.mjs. Policy: PUBLIC-EXPOSURE.md.
 import { publicSettings } from './public-settings.mjs';
 import { KeyRing, KeyFileError } from '../src/api-keys.mjs';
+import { applyWorldRecord } from '../src/public-world.mjs';
 import { PublicReader } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler } from '../src/public-mcp.mjs';
 import { createAudit } from '../src/audit.mjs';
@@ -17,12 +18,15 @@ let keys = null;
 if (s.keys) {
   try { keys = new KeyRing({ file: s.keys, log }); } catch (e) { console.error(e instanceof KeyFileError ? `WYLLS_MCP_PUBLIC_KEYS: ${e.message}` : 'WYLLS_MCP_PUBLIC_KEYS: the key file could not be read'); process.exit(2); }
 }
-let audit = null;
-try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: s.auditSalt, server: 'public', retentionDays: s.auditRetentionDays }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
 const reader = new PublicReader({ base: s.herald });
+// (Q-RECS-7, r0ze 2026-12-02 omakase) the world's record, read once at start: key labels required outside a local world,
+// the audit salt fixed per world (src/public-world.mjs)
+const { auditSalt, saltSaid } = await applyWorldRecord({ reader, keys, auditFile: s.audit, auditSalt: s.auditSalt, log });
+let audit = null;
+try { audit = createAudit({ file: s.audit, ip: s.auditIp, salt: auditSalt, server: 'public', retentionDays: s.auditRetentionDays }); } catch { console.error('WYLLS_MCP_PUBLIC_AUDIT: the audit log could not be set up'); process.exit(2); }
 const mcp = createPublicMcp({ reader, log });
 const handler = createPublicHandler({ mcp, keys, anonymous: s.anonymous, allowedHosts: s.allowedHosts, origin: s.origin, origins: s.origins, limits: s.limits, audit, trustProxy: s.trustProxy, log });
-log(`keys: ${keys ? `${keys.size} loaded` : 'none'}; anonymous: ${s.anonymous ? 'on' : 'off'}; audit: ${audit ? `on (${s.auditRetentionDays ? `lines older than ${s.auditRetentionDays} days are dropped` : 'no retention limit'})` : 'off'}; trust proxy: ${s.trustProxy ? 'on' : 'off'}`);
+log(`keys: ${keys ? `${keys.size} loaded` : 'none'}; anonymous: ${s.anonymous ? 'on' : 'off'}; audit: ${audit ? `on (${s.auditRetentionDays ? `lines older than ${s.auditRetentionDays} days are dropped` : 'no retention limit'}; salt ${saltSaid})` : 'off'}; trust proxy: ${s.trustProxy ? 'on' : 'off'}`);
 log(`tools: ${mcp.tools.join(', ')}`);
 if (s.remoteBind) log(`warning: listening on ${s.host}, not loopback (WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1)${s.origin.startsWith('http:') ? '; the public origin is a loopback http one, so a client reaching this host by another name sends its key in plaintext' : ''}`);
 const srv = await listen(handler, { port: s.port, host: s.host });
