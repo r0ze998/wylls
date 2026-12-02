@@ -38,7 +38,7 @@ test('nit-1: economy, exploration and castle ties too; a co-winner on another pa
     const eco = resultWords(m(res('won', [{ path: 'economy', nations: [2, 5] }])), t);
     assert.equal(eco.text, t.wonEcoTie(lang === 'en' ? 'Fjordal' : 'フィヨルダル'));
     const exp = resultWords(m(res('won', [{ path: 'exploration', nations: [2, 3] }])), t);
-    assert.equal(exp.text, t.wonExpTie(lang === 'en' ? 'Dunmar' : 'ダンマール'));
+    assert.equal(exp.text, t.wonExpTie(lang === 'en' ? 'Dunmar' : 'ダンマール', 65));   // (recs-lp45-46, Q-FL46-1 (b): the hold is said)
     const cas = resultWords(m(res('won', [{ path: 'territory', nations: [0, 2] }])), t);
     assert.equal(cas.text, t.wonTextTie(lang === 'en' ? 'Aster' : 'アステル', 3, 20));
     for (const x of [eco, exp, cas]) assert.doesNotMatch(x.text, /first|最初/);

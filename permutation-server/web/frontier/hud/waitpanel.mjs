@@ -26,7 +26,7 @@ import { ownLandView } from '../flocalplay-territory.mjs';
 import { villageConfirm, confirmPending } from './provisional.mjs';
 import { horizonFromFS } from '../screens/holding.mjs';
 import { paidAgainCase, horizonHudLine } from '../landhorizon.mjs';
-import { demoOutlook, outlookLine } from './outlook.mjs';
+import { demoOutlook, outlookLine, outlookActs } from './outlook.mjs';
 
 /** How many suggestions the panel lists at most. */
 export const WAIT_SUGGESTIONS = 3;
@@ -276,6 +276,19 @@ export function suggestionText(s) {
   }
 }
 
+/**
+ * (recs-lp45-46, owner Q-LP45-1 (a)) An outlook line's own presses (hud/outlook.mjs outlookActs): a page action
+ * (`data-act`, the village's own Build / Train order) or the demo goal card's (`data-dg-act`: Contribute, the caravan —
+ * demo/src/goalhud.mjs answers them). '' when the line has none.
+ */
+/** A press's stable name across the panel's redraws (app.mjs waitFocusSel finds the focused one again by it). */
+const waitKey = (x, a) => [x.kind, a.act ?? a.dg, a.data?.item ?? a.data?.tech ?? a.data?.unit ?? ''].join('-').replace(/[^\w-]/g, '');
+function outlookDo(x) {
+  const acts = outlookActs(x);
+  if (!acts.length) return '';
+  return html`<span class="waitp-do">${acts.map(a => html`<button type="button" class="btn small waitp-do-b" ${raw(a.act ? `data-act="${String(a.act).replace(/[^\w-]/g, '')}"` : `data-dg-act="${String(a.dg).replace(/[^\w-]/g, '')}"`)} ${dataAttrs(a.data)} data-wait-do="${x.kind}" data-wait-key="${waitKey(x, a)}">${a.label}</button>`)}</span>`;
+}
+
 const dataAttrs = d => raw(Object.entries(d ?? {}).map(([k, v]) => `data-${String(k).replace(/[^\w-]/g, '')}="${String(v).replace(/[^\w.,:-]/g, '')}"`).join(' '));
 
 /**
@@ -288,7 +301,7 @@ export function renderWaitPanel(FS, model, { open = waitOpen(FS) } = {}) {
   const soon = model.soonest && !open ? html`<span class="waitp-soon">${dueHtml(model.soonest.at, FS.chain?.now?.() ?? null)}</span>` : '';
   const head = html`<h2 class="waitp-h" id="waitp-h"><button type="button" class="waitp-tab" data-act="wait-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="waitp-body">${icon('hourglass')}<span>${L`待つあいだに`}</span>${soon}${icon('chevron', 'waitp-mark')}</button></h2>`;
   const timers = model.timers.length ? html`<ul class="waitp-timers">${model.timers.map(t => html`<li class="waitp-t waitp-${t.kind}" data-wait-timer="${t.kind}">${timerLine(FS, t)}</li>`)}</ul>` : html`<p class="muted">${L`いま待っているものはありません。`}</p>`;
-  const ahead = model.outlook?.length ? html`<h3 class="waitp-sub" id="waitp-ahead">${L`この先の見込み`}</h3><ul class="waitp-ahead" aria-labelledby="waitp-ahead">${model.outlook.map(x => html`<li class="waitp-a" data-wait-outlook="${x.kind}">${outlookLine(x)}</li>`)}</ul>` : '';
+  const ahead = model.outlook?.length ? html`<h3 class="waitp-sub" id="waitp-ahead">${L`この先の見込み`}</h3><ul class="waitp-ahead" aria-labelledby="waitp-ahead">${model.outlook.map(x => html`<li class="waitp-a" data-wait-outlook="${x.kind}">${outlookLine(x)}${outlookDo(x)}</li>`)}</ul>` : '';
   const sugg = model.suggestions.length ? html`<h3 class="waitp-sub" id="waitp-sugg">${L`できること`}</h3><ul class="waitp-sugg" aria-labelledby="waitp-sugg">${model.suggestions.map(s => {
     const t = suggestionText(s);
     return html`<li><button type="button" class="waitp-go" data-act="${s.act}" ${dataAttrs(s.data)} data-wait-suggest="${s.id}">${icon(SUGGEST_ICON[s.id] ?? 'next', 'waitp-ic')}<span class="waitp-go-t"><strong>${t.label}</strong><span class="waitp-note">${t.note}</span></span></button></li>`;

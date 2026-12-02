@@ -69,7 +69,8 @@ test('Q-LP38-1 (a) after the result: the pill is "You lost — Play again" (the 
     }
   }
   setLang('en');
-  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. Orders still go through, but they no longer change the result.');
+  // (recs-lp45-46, owner Q-LP46-3 (a): the rival nations' stop is said too)
+  assert.equal(TEXT.en.ended('lost', 'Dunmar'), 'The game is over: Dunmar won. The rival nations have stopped, and every count stands as it was at the result. Orders still go through, but they no longer change the result.');
   assert.equal(TEXT.en.result('lost'), 'You lost — Play again');
 });
 

@@ -277,20 +277,31 @@ test('Q-LP44-1 (a) property: the idle line — the world\'s stores, each use nam
       const p = idleLine(t), where = `${spec.player} n${spec.nation} s${spec.seed} turn ${row.turn}: ${t}`;
       const short = troops ? troopsLine(troops).parts.filter(x => !x.tick).map(x => x.r) : [];
       for (const x of p.stores) {
-        assert.ok([1, 2, 5].includes(x.r), `${where}: only wood, stone and gold are "idle" (${RES[x.r]})`);
+        // (recs-lp45-46, owner Q-LP45-2 (a): food counts as idle too)
+        assert.ok([0, 1, 2, 5].includes(x.r), `${where}: only food, wood, stone and gold are "idle" (${RES[x.r]})`);
         assert.equal(x.value, row.stores[x.r], `${where}: ${RES[x.r]}`);
         assert.ok(x.value >= 300, where);
         assert.ok(!short.includes(x.r), `${where}: ${RES[x.r]} is short for the next troops, it is not idle`);
       }
-      // every wood/stone/gold store of 300+ not short for the troops is named
-      assert.deepEqual(p.stores.map(x => x.r), [1, 2, 5].filter(r => row.stores[r] >= 300 && !short.includes(r)), where);
+      // every food/wood/stone/gold store of 300+ not short for the troops is named
+      assert.deepEqual(p.stores.map(x => x.r), [0, 1, 2, 5].filter(r => row.stores[r] >= 300 && !short.includes(r)), where);
+      const foodIdle = p.stores.some(x => x.r === 0), guard = p.uses.find(u => / as a guard against a rival's castle win$/.test(u));
+      // (Q-LP45-2 (a): no Farm while food is idle; food buys a guard of 200 exactly when the next troops can be trained now)
+      if (foodIdle) assert.ok(!p.uses.includes('Farm'), `${where}: no Farm while food is idle`);
+      const now = troops ? troopsLine(troops).now === true : false;
+      assert.equal(!!guard, foodIdle && now, `${where}: the guard use (food idle ${foodIdle}, troops now ${now})`);
       // the uses, against the world itself (a twin of the game at that moment), on a sample of the turns
       if (row.k % 30 !== 7 || row.k > 130) continue;
       for (const [name, item] of Object.entries(BUILD_OF)) {
         const g = await twin(spec, row.k), r = g.live.order('Build', { item }, null);
         forks++;
         const pays = r.ok || !['Insufficient', 'AboveCap'].includes(r.code);
-        assert.equal(p.uses.includes(name), pays, `${where}: "${name}" named ${p.uses.includes(name)}, the world: ${r.ok ? 'ok' : r.code}`);
+        assert.equal(p.uses.includes(name), pays && !(foodIdle && name === 'Farm'), `${where}: "${name}" named ${p.uses.includes(name)}, the world: ${r.ok ? 'ok' : r.code}`);
+      }
+      if (guard) {
+        const g = await twin(spec, row.k), r = g.live.order('Train', { unit: 0, n: 200 }, null);
+        forks++;
+        assert.equal(r.ok, true, `${where}: the world trains the guard (${r.code})`);
       }
       if (p.uses.includes('a caravan to your great work')) {
         const g = await twin(spec, row.k), r = await g.live.relay('POST', '/gw/f/sample/caravan', {});

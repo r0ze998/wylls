@@ -1,6 +1,6 @@
 // recs-lp41-43: owner r0ze 2026-12-02 12:04 「おまかせでがっつり」 (inbox 2026-12-02-1204-r0ze-omakase.md) — every open
 // question decided as its recommended option. This file: the goal card's and the March card's parts (display only):
-//   Q-LP41-1 (a)  the nearest rival win (path and turns) and "your best path" on the card (raceOf / raceRows)
+//   Q-LP41-1 (a)  the nearest rival win (path and turns) and "your best path" — fix-429: the one race line (raceModel / raceLine)
 //   Q-LP41-2 (b)  each path's "How to start" line with a button to the village's building cards (startRow)
 //   Q-LP41-3 (a)  "risky" when a rival host can reach the player's road (liveworld econRisk → ecoRiskRow)
 //   Q-LP41-7 (a)  a science warning says how to race it
@@ -38,44 +38,50 @@ function record({ turn = 80, player = 0, castles = castlesAt(), result = null, s
 }
 
 // ------------------------------------------------------------------ Q-LP41-1 (a)
-test('Q-LP41-1 (a): the card names the nearest rival win — path and turns — and the player\'s best path (EN + JA)', () => {
+// (fix-429: #427's "Nearest rival win" lines and #429's race line under the header were one idea twice; they are now ONE
+//  line — goalhud raceModel / raceLine (Q-LP46-1 (a)) — with this PR's science count (sciLeft) and no turns for a great
+//  work. The body keeps only "Your best path at the start" while the player has begun no path.)
+test('Q-LP41-1 (a): the race line names the nearest rival win — path and turns — and the player\'s best path (EN + JA)', () => {
   // Fjordal (5) holds the marker 40 of 65 turns: 25 left; Borealis (1) knows 1 tech but the record has no learn bells
   // (`at`), so its science gives no count (sciLeft null) and stands only as progress
   const g = record({ turn: 80, sci: { known: [0, 1, 0, 0, 0, 0] }, exp: { holder: 5, since: 40, held: 40 } });
-  const m = H.cardModel(g), race = H.raceOf(m);
-  assert.deepEqual(race.near, { nation: 5, path: 'exploration', left: 25, pace: false });
+  const m = H.cardModel(g);
+  assert.equal(m.race.rival.nation, 5);
+  assert.equal(m.race.rival.path, 'exploration');
+  assert.equal(m.race.rival.left, 25);
+  assert.equal(m.race.you, null);
   for (const l of ['en', 'ja']) {
     setLang(l);
-    const t = H.TEXT[l], card = H.cardHtml(m, t, { race });
-    assert.match(card, /data-dg-race="5\/exploration\/25"/, l);
-    const line = card.match(/data-dg-race="[^"]*">([^<]*)/)[1];
-    assert.match(line, l === 'en' ? /^Nearest rival win: \S+ by the unexplored marker, in about 25 turns\.$/ : /^いちばん近いライバルの勝利：\S+（未踏の印）、あと25ターンほど。$/, `${l}: ${line}`);
-    // nothing started by the player: the measured fastest path (paths-balance §1–2)
+    const t = H.TEXT[l], card = H.cardHtml(m, t);
+    assert.match(card, /data-dg-race="5" data-dg-race-path="exploration"/, l);
+    const line = card.match(/data-dg-race-path="[^"]*">([^<]*)/)[1];
+    assert.match(line, l === 'en' ? /^Race: \S+ \(marker 40\/65\) — about 25 turns to win · You: nothing started yet$/ : /^競争：\S+（未踏の印 40\/65）勝利まで約25ターン · あなた：まだどの道も始めていません$/, `${l}: ${line}`);
+    assert.equal((card.match(/data-dg-race=/g) ?? []).length, 1, `${l}: one race line, not two`);
+    // nothing started by the player: the measured fastest path (paths-balance §1–2), in the body
     assert.ok(card.includes(t.bestStart), `${l}: best path at the start`);
-    assert.doesNotMatch(t.bestStart + t.raceNear('X', 'y', 3, true), BANNED);
+    assert.doesNotMatch(t.bestStart + line, BANNED);
   }
-  // a castle rival at the need: its own reach turn wins over a pace guess
+  // a castle rival at the need: its own reach turn wins over the science progress
   const g2 = record({ turn: 90, castles: castlesAt([4, 1, 4, 3, 4, 4]), sci: { known: [0, 2, 0, 0, 0, 0] } });
-  const r2 = H.raceOf(H.cardModel(g2));
-  assert.equal(r2.near.path, 'territory');
-  assert.equal(r2.near.nation, 4);
-  // the player's own progress decides its best path: 1 tech + half of the next
+  assert.equal(H.raceModel(g2).rival.path, 'territory');
+  assert.equal(H.raceModel(g2).rival.nation, 4);
+  // the player's own progress decides its best path; the body's "at the start" line goes once a path is begun
   const g3 = record({ sci: { known: [1, 0, 0, 0, 0, 0], techs: [0, 1, 2, 3].map(id => ({ id, key: `t${id}`, cost: 60, pledged: id === 0 ? 60 : id === 1 ? 30 : 0, known: id === 0, first: null, knownBy: [] })) } });
-  const r3 = H.raceOf(H.cardModel(g3));
-  assert.equal(r3.best.path, 'science');
+  const m3 = H.cardModel(g3);
+  assert.equal(m3.race.you.path, 'science');
   setLang('en');
-  assert.match(H.raceRows(r3, H.TEXT.en), /data-dg-best="science">Your best path now: science \(techs 1\/3\)\./);
-  // a great work's pace leaves out its opening stock: first seen at t46, its opening caravans bring it to 18 % by t50,
-  // then 1 % a turn from t60 (20 %) — 40 % at t80 → 60 turns left (a pace read from t46 would say 54)
+  assert.match(H.raceLine(m3.race, H.TEXT.en), /^You: science 1\/3, about \d+ turns?$/, "no rival on any path yet: the player's own path alone");
+  assert.doesNotMatch(H.cardHtml(m3, H.TEXT.en), /data-dg-best=/);
+  // a rival great work has no turns (fix-429, verify-pr429 F1): with no timed rival it "leads" with its share
   const g4 = record({ turn: 80, eco: { sites: [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, share: n === 5 ? 0.4 : 0 })) } });
-  const samples = [{ turn: 46, share: 0.02 }, { turn: 50, share: 0.18 }, { turn: 56, share: 0.19 }, { turn: 60, share: 0.2 }, { turn: 70, share: 0.3 }];
-  const r4 = H.raceOf(H.cardModel(g4), new Map([[5, samples]]));
-  assert.deepEqual(r4.near, { nation: 5, path: 'economy', left: 60, pace: true });
-  assert.deepEqual(H.ecoBase(samples, 80), { turn: 60, share: 0.2 }, 'the oldest sample of the last 24 turns, 12 turns after the first');
-  assert.equal(H.ecoBase(samples.slice(0, 2), 55), null, 'no pace in the opening');
+  const r4 = H.raceModel(g4);
+  assert.equal(r4.rival.path, 'economy');
+  assert.equal(r4.rival.left, null);
+  assert.match(H.raceLine(r4, H.TEXT.en), /^Race: Fjordal leads \(great work 40%\)/);
+  assert.match(H.raceLine(r4, H.TEXT.ja), /^競争：\S+が先頭（大建造物 40%）/);
   // none of it after the result, nor before the goal is posted
-  assert.equal(H.raceOf(H.cardModel(record({ result: { state: 'lost', bell: 80, nations: [5], paths: [{ path: 'economy', nations: [5] }] } }))), null);
-  assert.equal(H.raceOf(H.cardModel({ ...record(), posted: null })), null);
+  assert.equal(H.raceModel(record({ result: { state: 'lost', bell: 80, nations: [5], paths: [{ path: 'economy', nations: [5] }] } })), null);
+  assert.equal(H.raceModel({ ...record(), posted: null }), null);
 });
 
 // ------------------------------------------------------------------ fix-427 (verify-pr427 F2): the science count
@@ -96,10 +102,10 @@ test('fix-427: a science rival\'s turns left come from the science it paid up to
   // a same-bell tie paid the full price (Q-VR232-1 (a)); 3 techs known: it wins at the end of this turn
   assert.equal(H.sciLeft(sm({ ...bor, 4: [79, 115, null, null] }), 1, 147), 4);
   assert.equal(H.sciLeft(sm({ 1: [79, 115, 151, null] }), 1, 151), 0);
-  // its last turn reads "this turn" without "at this pace" (EN; JA already says 「このターン」 alone)
-  assert.equal(H.TEXT.en.raceNear('Borealis', 'science', 0, true), 'Nearest rival win: Borealis by science, this turn.');
-  assert.equal(H.TEXT.en.raceNear('Borealis', 'science', 4, true), 'Nearest rival win: Borealis by science, in about 4 turns at this pace.');
-  assert.equal(H.TEXT.ja.raceNear('ボレアリス', '科学', 0, true), 'いちばん近いライバルの勝利：ボレアリス（科学）、このターン。');
+  // the one race line's words (fix-429: #427's "Nearest rival win" text went with its second line)
+  assert.equal(H.TEXT.en.raceRival('Borealis', 'science 2/3', 4), 'Race: Borealis (science 2/3) — about 4 turns to win');
+  assert.equal(H.TEXT.en.raceRival('Borealis', 'science 3/3', 0), 'Race: Borealis (science 3/3) — its win is being confirmed');
+  assert.equal(H.TEXT.ja.raceRival('ボレアリス', '科学 2/3', 4), '競争：ボレアリス（科学 2/3）勝利まで約4ターン');
   // no count: no tech yet, no learn bells, research not started
   assert.equal(H.sciLeft(sm({}), 1, 100), null);
   assert.equal(H.sciLeft({ ...sm(bor), at: null }, 1, 147), null);
@@ -115,7 +121,7 @@ test('fix-427: a science rival\'s turns left come from the science it paid up to
 test('fix-427: over a whole game a rival wins by science, and its last 12 turns the card names it with the exact turns left (headless, Aster idle)', async () => {
   const rows = [];
   const res = await game({ nation: 0, strategy: 'idle', turns: 300, world: 'page', science: true, economy: true, exploration: true,
-    onLook: live => { const g = live.goal(); if (!g || g.posted === null || g.posted === undefined || g.result) return; rows.push({ turn: g.turn, near: H.raceOf(H.cardModel(g))?.near ?? null }); } });
+    onLook: live => { const g = live.goal(); if (!g || g.posted === null || g.posted === undefined || g.result) return; rows.push({ turn: g.turn, near: H.raceModel(g)?.rival ?? null }); } });
   assert.equal(res.paths, 'science', `${res.by} by ${res.paths}`);
   const end = rows[rows.length - 1].turn, winners = res.by.split('+'), NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
   for (const r of rows.filter(x => x.turn > end - 12)) {

@@ -72,7 +72,7 @@ test('Q-LP44-1 (a) troopOutlook: what limits the next 200 troops, when they are 
   // idle: wood 630 and stone 420 (gold 155 is under the line), the uses the stores pay for
   assert.deepEqual(idleStores(m, o), [{ r: 1, value: 630 }, { r: 2, value: 420 }]);
   const offers = [{ item: 0, short: [] }, { item: 3, short: [] }, { item: 5, short: [{ resource: 'Gold', need: 5 }] }];
-  assert.deepEqual(idleUses({ offers }, { economy: { caravan: true } }), { items: [0, 3], caravan: true });
+  assert.deepEqual(idleUses({ offers }, { economy: { caravan: true } }), { items: [0, 3], caravan: true, train: null });   // (recs-lp45-46: `train` while food is idle)
 });
 
 test('Q-LP44-1 (a) the wait panel in the demo: the next 200 troops and the idle stores, EN + JA; not outside the demo, not after the result', () => {

@@ -2969,6 +2969,9 @@ export default {
   "{0}をもう1つ建てると、ターン {1} ごろに早まります（{2} +{3}/時）。": "Another {0} brings it to about turn {1} ({2} +{3} an hour).",
   "次の {0}：{1} — {2}。": "Next {0}: {1} — {2}.",
   "大建造物への隊商": "a caravan to your great work",
+  // (recs-lp45-46, Q-LP45-2 (a) / Q-LP45-1 (a): what idle food buys, and the outlook's Contribute press)
+  "ライバルの城の勝ちに備える {0}": "{0} as a guard against a rival's castle win",
+  "{0} を差し出す": "Contribute {0}",
   "使われずに貯まっています：{0}。使い道：{1}。": "Idle in your village: {0}. It can pay for: {1}.",
   "いま覚えられます（「差し出す」を1回）": "within reach now (one press of Contribute)",
   "今の産出では届きません": "not at your village's output now",
