@@ -13,6 +13,10 @@
 //  own world (the councils count from the village, 40 turns after it) the browser diplomat lost as Ember (Aster's castles
 //  at 73) and Borealis (Ember's science at 107) and won as Aster at 100: default nation 0. `--idle`: Aster chosen at 70
 //  and 100 after the village.)
+// (finish-392b, Q-V392B-1 (b): the first council at 50, then every 30 → the earliest diplomacy win is at 80; Aster's
+//  council no longer beats the castles in an idle game, so `--idle` checks a defeat by whatever path came first. Q-V392B-2
+//  (a): after the result, Keep looking — the council part stands as at the result (data-dg-dip-frozen, no aid / peace /
+//  vote / favour button) for 6 more turns and, with --reload, after a reload.)
 //
 // The page's own controls only: build a woodcutter, a quarry, a farm, a woodcutter (village drawer → Build), train what
 // the stores pay for and form hosts at home (no march: nobody is attacked); on the goal card, press "Send … (N turns)"
@@ -167,6 +171,29 @@ check((await page.locator(`#demo-goal [data-dg="vote"][data-n="${opt.nation}"]`)
 // (fix-dip Q-VDIP-1 b: the card names the castle rival that never votes for the player)
 const voteRule = (await page.locator('#demo-goal [data-dg-dip-voterule]').textContent().catch(() => '')) ?? '';
 check(JA ? /（城のライバル）は、あなたには票を入れません。.*\+6.*\+12/.test(voteRule) : /, your castle rival, never votes for you\..*\+6.*\+12/.test(voteRule), `the card's vote rule: "${voteRule}"`);
+/** Q-V392B-2 (a): Keep looking after the result — the council part as judged, a few turns on, and after a reload. */
+const DIP_BTN = '#demo-goal [data-dg="aid"], #demo-goal [data-dg="med"], #demo-goal [data-dg="vote"], #demo-goal [data-dg="buy"], #demo-goal [data-dg="counter"], #demo-goal [data-dg="nospend"]';
+const dipNow = () => page.evaluate(() => { const x = document.querySelector('#demo-goal section.dg-dip'); return x ? { frozen: x.getAttribute('data-dg-dip-frozen'), text: x.textContent.replace(/\s+/g, ' ') } : null; });
+async function frozenCouncil(res) {
+  await page.locator('#demo-result [data-dr="look"]').click().catch(() => {});
+  await showGoal();
+  const a = await dipNow();
+  check(a && a.frozen === String(res.bell), `Keep looking: the council part is frozen at the result's turn ${res.bell} (data-dg-dip-frozen=${a?.frozen})`);
+  check(a && (JA ? a.text.includes(`終わったとき（ターン ${res.bell}）のあなたの国`) : a.text.includes(`Your nation at the end (turn ${res.bell})`)) && !(JA ? /もし今会議が開かれたら|次の会議まで/ : /If the council met now|Next council in/).test(a.text), `the council part says "at the end": "${a?.text.slice(0, 260)}"`);
+  check((await page.locator(DIP_BTN).count()) === 0, 'no aid / peace / vote / favour button after the result');
+  await shot(page, '08-frozen');
+  await wait(6); await showGoal();
+  const b = await dipNow();
+  check(b && b.text === a.text, `6 turns later the council part is unchanged ("${b?.text.slice(0, 120)}")`);
+  if (!opt.reload) return;
+  await page.reload(); await page.waitForLoadState('load');
+  await page.locator('#demo-result').waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+  await page.locator('#demo-result [data-dr="look"]').click().catch(() => {});
+  await showGoal();
+  const c = await dipNow();
+  check(c && c.frozen === String(res.bell) && c.text === a.text, `after a reload the council part is still as at the result ("${c?.text.slice(0, 120)}")`);
+  check((await page.locator(DIP_BTN).count()) === 0, 'after a reload: no council button');
+}
 const fullAi = new Set();
 const scanAi = async () => { const t = await page.locator('body').innerText().catch(() => ''); for (const l of t.split('\n')) if (/\bAI\b|\bNPC\b|\bbot\b/i.test(l)) fullAi.add(l.trim().slice(0, 120)); };
 await shot(page, '02-village');
@@ -239,12 +266,14 @@ while (!opt.idle && !result && Date.now() < deadline) {
   if (!result && (Date.now() / 1000 | 0) % 15 === 0) say(`  turn ${r.g.turn}: favour ${r.g.diplomacy.favour[me]} lean ${count(me)} aid ${aid} peace ${peace}`);
 }
 if (opt.idle) {
-  check(result?.state === 'lost' && result?.paths?.some(p => p.path === 'diplomacy' && p.nations.includes(0)), `idle: Aster wins by diplomacy (${JSON.stringify(result)}; ${result ? result.bell - start.g.posted : '?'} turns)`);
+  check(result?.state === 'lost', `idle: a defeat (${JSON.stringify(result)}; ${result ? result.bell - start.g.posted : '?'} turns; councils chose ${JSON.stringify(((await W()).g.diplomacy.sessions ?? []).map(x => x.chosen))})`);
+  const lostBy = (result?.paths ?? []).map(p => p.path), IPN = JA ? { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検', diplomacy: '外交' } : { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration', diplomacy: 'Diplomacy' };
   const box = page.locator('#demo-result');
   check(await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false), 'the result screen is shown');
   const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
-  check((JA ? /敗北/.test(txt) && txt.includes('勝った道：外交') && /世界会議が続けてアステルを選びました/.test(txt) : /Defeat/.test(txt) && txt.includes('Win path: Diplomacy') && /world council chose Aster again and again/.test(txt)) && !/season|シーズン|\bAI\b/i.test(txt), `the defeat screen names the path and Aster: "${txt}"`);
+  check((JA ? /敗北/.test(txt) && txt.includes('勝った道：' + lostBy.map(p => IPN[p]).join(' + ')) : /Defeat/.test(txt) && txt.includes('Win path: ' + lostBy.map(p => IPN[p]).join(' + '))) && !/season|シーズン|\bAI\b/i.test(txt), `the defeat screen names the path (${lostBy}): "${txt}"`);
   await shot(page, '07-result-idle');
+  await frozenCouncil(result);
   say(`full-page "AI"/NPC/bot lines seen: ${JSON.stringify([...fullAi])}`);
   check(problems.length === 0, `no console/page/HTTP error, no dialog (${problems.slice(0, 3).join(' | ')})`);
   await browser.close();
@@ -266,7 +295,8 @@ check((JA ? /勝利/ : /Victory/).test(txt) && txt.includes((JA ? '勝った道�
 check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
 check(!/season|シーズン|\bAI\b/i.test(txt), 'the result screen never says "season" nor "AI"');
 await shot(page, '07-result');
-await page.locator('#demo-result [data-demo-reset="now"]').click();
+await frozenCouncil(result);
+await page.locator('#demo-goal [data-demo-reset="now"]').first().click();
 await page.waitForEvent('load', { timeout: 30_000 }).catch(() => {});
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => check(true, 'Play again: the nation picker again'), () => check(false, 'Play again: the nation picker again'));
 const again = await W();

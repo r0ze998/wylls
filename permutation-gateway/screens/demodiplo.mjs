@@ -64,8 +64,8 @@ export const FAVOUR_NET_OVER_OPINION_WINDOW = true;
 export const OPINION_NET_AID = false;
 /** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-4 (b) half: the nation that favours diplomacy (Aster) aids from this many turns after the start. As built (Q-DIP2-4 a): 75. */
 export const AI_AID_FROM_BELLS = 50;
-/** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-2 (c) half: the first council and the turns between councils. As built (Q-DIP2-2 a): [50, 25]. */
-export const COUNCIL_TURNS = Object.freeze([40, 30]);
+/** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-2 (c) half: the first council and the turns between councils; then Q-V392B-1 (b) (owner omakase 12-02, verify-pr392b): first council at 50, then every 30 (was [40, 30]: earliest win 70, aid-only wins 39 %). As built (Q-DIP2-2 a): [50, 25]. */
+export const COUNCIL_TURNS = Object.freeze([50, 30]);
 /** The materials a request asks for, as rules.mjs RES indices (Food, Wood, Stone) and keys. */
 export const MATERIALS = Object.freeze([Object.freeze({ res: 0, key: 'food' }), Object.freeze({ res: 1, key: 'wood' }), Object.freeze({ res: 2, key: 'stone' })]);
 

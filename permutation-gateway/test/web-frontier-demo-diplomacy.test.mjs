@@ -181,13 +181,15 @@ test('games: AI-only games are what they were without diplomacy (winner, path, t
   assert.ok(s.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && s.at(-1).votes[0] !== 0, 'by other nations; never by itself');
 });
 
-test('games: the player wins by diplomacy (Aster, Borealis, Ember; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
-  // (finish-392, Q-FDIP-1 (c) councils 40/30 + Aster from 50: the scripted diplomat wins at 70 as Aster, Borealis and Ember —
-  //  Ember could never win by diplomacy before; Cinder and Dunmar lose to science at 107, Fjordal to castles at 94)
-  for (const nation of [0, 1, 4]) {
+test('games: the player wins by diplomacy (Aster, Borealis, Fjordal; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
+  // (finish-392b, Q-V392B-1 (b) first council at 50 then every 30, Aster aids from 50: the scripted diplomat wins at 80 as
+  //  Aster, Borealis and Fjordal; Cinder and Dunmar lose to science at 107, Ember to Aster's castles at 73.
+  //  At 40/30 (finish-392) it won at 70 as Aster, Borealis and Ember)
+  for (const nation of [0, 1, 5]) {
     const a = await game({ nation, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
     assert.deepEqual([a.result, a.paths], ['won', 'diplomacy'], `nation ${nation}`);
-    assert.ok(a.turns >= 70 && a.turns <= 110, `not the fastest path: ${a.turns} turns`);
+    assert.ok(a.turns >= 80 && a.turns <= 110, `not the fastest path: ${a.turns} turns`);
+    assert.deepEqual(a.dip.sessions.map(s => s.bell - (a.dip.sessions[0].bell - D.DEMO_DIPLOMACY.firstSession)), [50, 80], 'councils at 50 and 80 after the start; won at the second');
     assert.ok(a.dip.aid >= 10 && a.dip.units >= 600, 'it gave real goods');
     const last = a.dip.sessions.at(-1);
     assert.ok(last.base[nation] >= D.DEMO_DIPLOMACY.needVotes && last.votes[nation] !== nation);
@@ -279,7 +281,7 @@ function gift(st, from, to, units, at) {
 }
 
 test('fix-dip constants: each answer is one named line, and DEMO_DIPLOMACY reads it', () => {
-  assert.deepEqual([D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, [...D.COUNCIL_TURNS]], [true, 2, true, false, 50, [40, 30]]);
+  assert.deepEqual([D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, [...D.COUNCIL_TURNS]], [true, 2, true, false, 50, [50, 30]]);
   const R = D.DEMO_DIPLOMACY;
   assert.deepEqual([R.rivalShunsPlayer, R.chosenAgainX, R.favourRecheck, R.opinionNet, R.aiFromBells, R.firstSession, R.sessionEvery],
     [D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, ...D.COUNCIL_TURNS]);
@@ -364,10 +366,13 @@ test('F-2 / Q-VDIP-2 (a): aid favour is net a pair over the opinion window and r
   assert.deepEqual([old.favour[0], old.favour[1]], [10, 10], 'as built: both kept it (verify-dip W2)');
 });
 
-test('F-3 / Q-VDIP-3 (b) by Q-DIP2-4 (b): the AI nation (Aster) can win by diplomacy in a full game with every path on', async () => {
+test('F-3 / Q-VDIP-3 (b) by Q-DIP2-4 (b), Q-V392B-1 (b): the AI nation (Aster) is chosen in a full game, and with the first council at 50 an idle player loses to the castles first', async () => {
+  // (Q-V392B-1 (b): councils 50/80/110 — Aster is chosen at 80, but Fjordal's castles at 105 come before the council at 110.
+  //  At 40/30 (finish-392) Aster won by the council at 100, beating Dunmar's great work in 10 of 20 balance games.
+  //  Aster still wins by the council where the castles are slower: the 'AI nation elected' test above)
   const g = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
-  assert.deepEqual([g.result, g.by, g.paths, g.turns], ['lost', 'Aster', 'diplomacy', 100]);
-  assert.deepEqual(g.dip.sessions.map(s => s.chosen), [null, 0, 0], 'chosen at 70 and 100 by the others (councils 40/70/100)');
+  assert.deepEqual([g.result, g.by, g.paths, g.turns], ['lost', 'Fjordal', 'territory', 105]);
+  assert.deepEqual(g.dip.sessions.map(s => s.chosen), [null, 0], 'Aster chosen at 80 by the others (councils 50/80)');
   assert.ok(g.dip.sessions.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && g.dip.sessions.at(-1).votes[0] !== 0);
   const old = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: { ...AS_BUILT } });
   assert.deepEqual([old.result, old.by, old.paths, old.turns], ['lost', 'Fjordal', 'territory', 105], 'as built: the castles first (verify-dip F-3)');
