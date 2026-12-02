@@ -30,15 +30,23 @@
 //      Otherwise closure= comes from `scan-node-key-tests.mjs --digest <path> [targets]` on the merged tree, with the
 //      note `[YYYY-MM-DD re-pin on merge of origin/main <sha>; merged-tree closure]` in front of its reason, and the
 //      summary lists the closure files whose bytes match neither reviewed side (a new CALL to a key-API file the closure
-//      already had names nothing new and cannot be seen statically: that list is what a reader checks);
+//      already had names nothing new and cannot be seen statically: that list is what a reader checks). Files whose
+//      merged bytes are in NEITHER committed tree (conflict resolutions, auto-merged unions of both sides' hunks,
+//      working-tree edits: read by neither review) are marked `(hand-merged)` there and listed again in their own
+//      HAND-MERGED section, file → the re-pinned tests reading it, for the merger to read before committing (r0ze
+//      2026-12-02 Q-VR3-1, recommended option: listed, not NEEDS REVIEW; verify-repin3 C8). Q-VR-1 (same answer):
+//      mechanical re-pins are accepted only behind the count gate above;
 //   5. entries whose test file is gone from the merged tree are dropped (a reverted or deleted test);
 //   6. node-key-tests.txt (generated) is rewritten by the scanner; if it has conflict markers, main's copy (plus any
 //      `# seen by the guard` line only the PR had) is the starting point the scanner reads;
 //   7. a summary (added / taken from PR / re-pinned / dropped / NEEDS REVIEW / refused) is printed; exit 2 when anything
 //      was refused or needs review, else `scan-node-key-tests.mjs --check`'s exit code (0 only when the check passes).
-// It NEVER writes a review for a file that was not reviewed before: a line in the working-tree file whose path is
-// in neither the PR's nor main's committed file (typed in while resolving), an entry without a well-formed closure=
-// (e.g. `<path>  # todo`) or one whose closure= its own side's tree does not produce, is refused, left out and listed.
+// It NEVER writes a first review for a test that had none: a line in the working-tree file whose path is in neither
+// the PR's nor main's committed file (typed in while resolving), an entry without a well-formed closure= (e.g.
+// `<path>  # todo`, or a line starting with whitespace) or one whose closure= its own side's tree does not produce, is
+// refused, left out and listed. It DOES re-pin an existing review over closure bytes that review did not read (main's
+// changes under a PR test, foreign changes one side's change brings in, hand-merged bytes): that is the count gate +
+// the changed / HAND-MERGED lists of step 4, not a review.
 // A brand-new test needs a human or agent call-path review: write its line by hand with `scan-node-key-tests.mjs
 // --digest`, commit it on the PR branch (its CI checks it), and run this again. A stale entry whose targets= file is gone
 // is not re-pinned either (exit 2, review it again). A re-pin only says the merged tree's closure is the one pinned and
@@ -81,7 +89,7 @@ function parse(text) {
     if (!line.trim() || MARKER.test(line)) continue;
     if (line.startsWith('#')) { out.push({ key: `#${line}`, line }); continue; }
     const m = ENTRY.exec(line);
-    const path = m ? m[1] : line.split(/\s+/)[0];
+    const path = m ? m[1] : line.trim().split(/\s+/)[0]; // ` path closure=…` (leading space) is malformed, not path '' (verify-repin3 C10)
     out.push({ key: path, line, path, entry: m ? { path, closure: m[2], targets: m[3] ? m[3].split(',') : [], reason: m[4] } : null });
   }
   return out;
@@ -222,11 +230,18 @@ const prOwnSpec = r => spec(r.path, r.entry.targets.filter(t => existsSync(join(
 const prOwnArgs = todo.filter(r => existsSync(join(tree.pr, r.path)) && !reviewedBy(r).some(([side]) => side === 'pr')).map(prOwnSpec);
 const rPrOwn = report(tree.pr, [...new Set(prOwnArgs)]);
 const changedNote = {};
-const mainHashes = new Map();
-const mainHash = file => {
-  if (!mainHashes.has(file)) { const p = join(tree.main, file); mainHashes.set(file, existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex') : null); }
-  return mainHashes.get(file);
+const treeHashes = new Map();
+const treeHash = (side, file) => {
+  const k = `${side}:${file}`;
+  if (!treeHashes.has(k)) { const p = join(tree[side], file); treeHashes.set(k, existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex') : null); }
+  return treeHashes.get(k);
 };
+const mainHash = file => treeHash('main', file);
+// Q-VR3-1 (r0ze 2026-12-02 12:04, recommended option): closure files whose merged bytes are in NEITHER committed tree —
+// a conflict resolution, an auto-merged union of both sides' hunks, or a working-tree edit — were read by neither
+// side's review. They are still re-pinned on the count gate, but listed apart (file → the re-pinned tests that read it)
+// so the merger reads exactly those bytes. Exit code unchanged.
+const handMerged = new Map();
 for (const r of rows) {
   if (!r.entry || !stale.has(r.path)) continue;
   const gone = r.entry.targets.filter(t => !existsSync(join(root, t)));
@@ -234,7 +249,7 @@ for (const r of rows) {
   const by = reviewedBy(r);
   const sides = by.map(([side, e]) => new Map((rSide[side][spec(r.path, e.targets)] ?? []).map(f => [f.file, f])));
   const prOwn = by.some(([side]) => side === 'pr') ? new Set() : new Set((rPrOwn[prOwnSpec(r)] ?? []).map(f => f.file));
-  const gainedKey = [], gainedUnf = [], changed = [], unreviewedPr = [];
+  const gainedKey = [], gainedUnf = [], changed = [], unreviewedPr = [], hm = [];
   for (const f of rMerged[spec(r.path, r.entry.targets)] ?? []) {
     // verify-repin2 R4: bytes that differ from main's tree carry the PR's change. When the PR's own version of this test
     // reads the file but the PR has no valid entry for the test, the PR's own CI never cleared that change for it: main's
@@ -245,7 +260,9 @@ for (const r of rows) {
     const refKey = Math.max(0, ...was.map(w => w?.key ?? 0)), refUnf = Math.max(0, ...was.map(w => w?.unfollowed ?? 0));
     if (f.key > refKey) gainedKey.push(`${f.file} (${refKey}→${f.key})`);
     if (f.unfollowed > refUnf) gainedUnf.push(`${f.file} (${refUnf}→${f.unfollowed})`);
-    if (!was.some(w => w?.sha256 === f.sha256)) changed.push(was.some(Boolean) ? f.file : `${f.file} (new)`);
+    const neither = f.sha256 !== treeHash('main', f.file) && f.sha256 !== treeHash('pr', f.file);
+    if (!was.some(w => w?.sha256 === f.sha256)) changed.push(`${f.file}${was.some(Boolean) ? '' : ' (new)'}${neither ? ' (hand-merged)' : ''}`);
+    if (neither) hm.push(f.file);
   }
   if (!sides.length || gainedKey.length || gainedUnf.length || unreviewedPr.length) {
     const what = [gainedKey.length && `key-API names gained in ${gainedKey.join(', ')}`, gainedUnf.length && `child process / worker / computed import gained in ${gainedUnf.join(', ')}`,
@@ -260,6 +277,7 @@ for (const r of rows) {
   if (d.status !== 0 || !m) { sum.needsReview.push(`${r.path}  (--digest failed: ${d.stderr.trim()})`); continue; }
   r.entry = { ...r.entry, closure: m[1], reason: r.entry.reason.startsWith(note) ? r.entry.reason : `${note} ${r.entry.reason}` };
   r.line = fmt(r.entry);
+  for (const f of hm) handMerged.set(f, [...(handMerged.get(f) ?? []), r.path]);
   sum.repinned.push(`${r.path}${changedNote[r.path].length ? `  (closure files changed since its review: ${changedNote[r.path].join(', ')})` : ''}`);
 }
 writeReviewed();
@@ -274,11 +292,13 @@ show2('taken from the PR (only the PR changed them)', sum.fromPr);
 show2('both changed (main\'s line + the PR\'s reason notes)', sum.prefixed);
 show2('removed (the PR removed them)', sum.removedByPr);
 show2('re-pinned (stale on the merged tree)', sum.repinned);
+show2('HAND-MERGED closure files (merged bytes in neither main\'s nor the PR\'s tree: conflict resolution / auto-merged union / working-tree edit; reviewed by NEITHER side — the merger reads these before committing)',
+  [...handMerged].map(([f, ts]) => `${f}  (re-pinned through it: ${ts.length} — ${ts.join(', ')})`));
 show2('dropped (test file gone)', sum.dropped);
 show2('warnings', sum.warnings);
 show2('NEEDS REVIEW (not re-pinned)', sum.needsReview);
 show2('REFUSED (never reviewed; a call-path review must write the line by hand)', sum.refused);
-console.log(`totals: added ${sum.added.length}, re-pinned ${sum.repinned.length}, dropped ${sum.dropped.length}, refused ${sum.refused.length}, needs review ${sum.needsReview.length}`);
+console.log(`totals: added ${sum.added.length}, re-pinned ${sum.repinned.length}, dropped ${sum.dropped.length}, refused ${sum.refused.length}, needs review ${sum.needsReview.length}, hand-merged files ${handMerged.size}`);
 if (check.status !== 0) console.error(`scan-node-key-tests.mjs --check exited ${check.status}:\n${check.stderr.trim()}`);
 else console.log(`scan-node-key-tests.mjs --check: 0 (${check.stdout.trim()})`);
 // refusals and NEEDS REVIEW win (exit 2: a person must look); otherwise a failing final check is propagated

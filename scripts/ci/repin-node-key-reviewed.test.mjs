@@ -2,8 +2,9 @@
 // tool, fixture packages written as text). Nothing here generates, derives or signs: the one key-API name in the fixture
 // src is assembled from parts and only ever read by the scan, never imported or run.
 //   node --import ./scripts/ci/no-keys-guard.mjs --test scripts/ci/repin-node-key-reviewed.test.mjs
-// Cases follow the merges re-pinned by hand on 2026-11-29/30: #354 (one new line), #361 (two entries, one changed on
-// both sides), #385 (9 entries + a test file reverted on main), and a new test nobody reviewed (refused).
+// Cases: the merges re-pinned by hand on 2026-11-29/30 (#354 one new line, #361 one entry changed on both sides, #385 9
+// entries + a test reverted on main), refusals (a new test nobody reviewed, fake closures F1, leading-space lines C10),
+// the count gate (F2, A1), the PR-side rules (R1–R4) and the HAND-MERGED list (Q-VR3-1 / verify-repin3 C8).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, unlinkSync, existsSync } from 'node:fs';
@@ -503,5 +504,82 @@ test('normal case kept mechanical: the PR re-pinned its own edit of a, main chan
     assert.equal(res.status, 0, res.stdout + res.stderr);
     finish(r, res);
     assert.ok(entryOf(r.read(RV), t('a')).includes(`closure=${r.digest(t('a'))}`));
+  } finally { r.rm(); }
+});
+
+// ---- finish-393 (2026-12-02): r0ze's Q-VR3-1 answer (recommended) — bytes neither side committed are re-pinned on the
+// count gate but listed apart as HAND-MERGED (verify-repin3 C8), and a leading-space line is refused (C10) ----
+test('Q-VR3-1 C8: a conflict on a test body resolved by hand into a call of the already-imported key file → re-pinned (exit 0) but listed HAND-MERGED', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => {
+      r.write({ [t('a')]: `${body('a')}// PR edit\n` });
+      r.reviewed(r.entry(t('a'), 'a reviewed again by the PR (no key path)'), r.entry(t('b'), 'base review of b'));
+    });
+    r.write({ ...LIB_MAIN, [t('a')]: `${body('a')}// main edit\n` });
+    r.reviewed(r.entry(t('a'), '[main re-pin] a reviewed again by main'), r.entry(t('b'), '[main re-pin] base review of b'));
+    r.relist(); r.commit('main: lib change, a edited, a and b re-pinned');
+    r.git('checkout', '-q', 'pr');
+    const unmerged = mergeConflicted(r);
+    assert.ok(unmerged.includes(t('a')), 'a conflicts too');
+    r.write({ [t('a')]: `import { mint } from '../src/keys.mjs';\n${body('a')}// PR edit + main edit\nmint();\n` }); // the merger's bytes
+    r.git('add', '--', t('a'));
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 0, res.stdout + res.stderr); // r0ze chose the recommended (a): list, not NEEDS REVIEW
+    finish(r, res);
+    assert.match(res.stdout, /HAND-MERGED closure files [^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs  \(re-pinned through it: 1 — pkg\/test\/a\.test\.mjs\)/);
+    assert.match(res.stdout, /  pkg\/test\/a\.test\.mjs  \(closure files changed since its review: [^\n]*pkg\/test\/a\.test\.mjs \(hand-merged\)/);
+    assert.match(res.stdout, /hand-merged files 1$/m);
+    assert.ok(!/HAND-MERGED[^\n]*\n(  [^\n]*\n)*  pkg\/src\/lib\.mjs/.test(res.stdout), "lib.mjs is main's bytes (one side's change): not hand-merged");
+  } finally { r.rm(); }
+});
+
+test('Q-VR3-1 C8: an auto-merged union of both sides\' hunks in a src file is HAND-MERGED for every re-pinned test that reads it; one side\'s change is not', () => {
+  const lib = (l2, l5) => `import './keys.mjs';\n${l2}\nexport const one = 1;\nexport const two = 2;\n${l5}\n`;
+  const r = repo();
+  try {
+    r.write({ 'pkg/src/lib.mjs': lib('export const add = (a, b) => a + b;', 'export const end = 0;') });
+    r.commit('lib with room for two disjoint hunks');
+    baseWithPr(r, () => {
+      r.write({ 'pkg/src/lib.mjs': lib('export const add = (a, b) => a + b; // PR', 'export const end = 0;') });
+      r.reviewed(r.entry(t('a'), '[PR re-pin] base review of a'), r.entry(t('b'), '[PR re-pin] base review of b'));
+    });
+    r.write({ 'pkg/src/lib.mjs': lib('export const add = (a, b) => a + b;', 'export const end = 0; // main') });
+    r.reviewed(r.entry(t('a'), '[main re-pin] base review of a'), r.entry(t('b'), '[main re-pin] base review of b'));
+    r.relist(); r.commit('main: other hunk of lib, a and b re-pinned');
+    r.git('checkout', '-q', 'pr');
+    const unmerged = mergeConflicted(r);
+    assert.ok(!unmerged.includes('pkg/src/lib.mjs'), 'lib.mjs auto-merges');
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    finish(r, res);
+    assert.match(res.stdout, /HAND-MERGED closure files [^\n]*\(1\):\n  pkg\/src\/lib\.mjs  \(re-pinned through it: 2 — pkg\/test\/a\.test\.mjs, pkg\/test\/b\.test\.mjs\)/);
+  } finally { r.rm(); }
+  // control: only main changed lib (the normal case) → re-pinned, nothing hand-merged
+  const c = repo();
+  try {
+    baseWithPr(c, () => {
+      c.write({ [t('a')]: `${body('a')}// PR edit\n` });
+      c.reviewed(c.entry(t('a'), 'a reviewed again by the PR (no key path)'), c.entry(t('b'), 'base review of b'));
+    });
+    const res = mainRepinsThenMerge(c);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.ok(!res.stdout.includes('HAND-MERGED'), res.stdout);
+    assert.match(res.stdout, /re-pinned [^\n]*\(1\):\n  pkg\/test\/a\.test\.mjs\n/, 'each closure file matches a reviewed side: nothing listed');
+    assert.match(res.stdout, /hand-merged files 0$/m);
+  } finally { c.rm(); }
+});
+
+test('C10: a PR line with leading whitespace is refused and listed (not written as path \'\')', () => {
+  const r = repo();
+  try {
+    baseWithPr(r, () => {
+      r.write({ [t('n')]: body('n') });
+      r.reviewed(r.entry(t('a'), 'base review of a'), r.entry(t('b'), 'base review of b'), `  ${r.entry(t('n'), 'indented')}`);
+    }, false); // the PR's own scanner already rejects the line (malformed): its CI is red
+    const res = mainRepinsThenMerge(r);
+    assert.equal(res.status, 2, res.stdout + res.stderr);
+    assert.match(res.stdout, /REFUSED[^\n]*\(1\):\n  pkg\/test\/n\.test\.mjs  \(no valid closure= on the PR side: never reviewed\)/);
+    assert.ok(!r.read(RV).split('\n').some(l => /^\s+\S/.test(l)), 'the indented line is not written');
   } finally { r.rm(); }
 });
