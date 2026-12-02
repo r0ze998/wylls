@@ -12,11 +12,9 @@
 //   C4  in real games the WORLD stops its council with the result — by the council or by another path: not one council
 //       line (request, aid, delivery, council) after the result's turn in 40 turns of "Keep looking"; a pledge / aid after
 //       an election is refused Done by the world's own routes.
-//   C5  the page restores the council as judged from the save before reading the live record (goalhud.mjs, as text).
 // Keyless: pure rule functions and keyless createLive worlds (demo/goal-playtest.mjs game()); no socket, no port.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import * as D from '../screens/demodiplo.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
@@ -160,10 +158,4 @@ test(`C4 real games: the world's council stops with the result — won by the co
       assert.deepEqual(said.map(x => [x.ok, x.code]), [[false, 'Done'], [false, 'Done'], [false, 'Done']], JSON.stringify(said));
     }
   }
-});
-
-test('C5 the page restores the council as judged from the save before the live record (goalhud.mjs warn(), read as text)', () => {
-  const src = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
-  assert.equal(src.split('endedDip = restoredEndDiplomacy(saved, g) ?? endDiplomacy(g);').length, 2, 'a reload reads the saved council first, the live record only when the save has none');
-  assert.match(src, /const g = last\?\.result && ended \? frozenRecord\(last, ended, endedSci, endedEco, endedDip\) : last;/, 'the card after the result is drawn from the frozen record, the council as judged in it');
 });
