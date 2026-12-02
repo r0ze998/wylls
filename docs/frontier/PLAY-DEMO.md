@@ -87,8 +87,11 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   phone layout (759 px wide and narrower, e.g. 667x375). A wider phone held sideways (844x390, 852x393, 896x414) has the
   wide layout, with no sheet: there the card stands right of the left column, under "Start over", the turn dial and the
   map's lens row, showing its header and the race line ("Show" opens the rest). The Travelers and Relations buttons stand
-  under it, and notices begin under it (fix-432b). Sideways the race line is set in 11 px, so that the longer lines
-  fit the two lines (recs-lp48).
+  under it, and notices begin under it (fix-432b); with many notices up their column stops above the screen's foot and
+  the tabs and scrolls inside, so they never go back over the card (fix-landscape-notice). On the phone layout held
+  sideways (667x375) a notice appears under the card, over the top of the resting sheet (or of a half-open drawer, under its
+  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)). Sideways the race line is set in
+  11 px, so that the longer lines fit the two lines (recs-lp48).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along
