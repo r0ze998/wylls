@@ -20,7 +20,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as X from '../screens/demoexplore.mjs';
-import { TEXT, cardModel, cardHtml, explorationModel } from '../demo/src/goalhud.mjs';
+import { TEXT, cardModel, cardHtml, explorationModel, endCastles, endScience, endEconomy, frozenRecord } from '../demo/src/goalhud.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
 const AFTER = 60, HOLD = X.DEMO_EXPLORATION.holdBells;
@@ -108,11 +108,19 @@ test('F2 PR CI runs the browser check of the frozen card (walletless-demo, Keep 
   assert.match(h, /reload/);
 });
 
-test('Q-VPR389-1 (blocked on r0ze, draft #389): every other part of the card stands at the result too — castle rows, science, great work', { todo: 'Q-VPR389-1 / Q-F389M-1 unanswered: castle hold timers, village science/stores and the blocked-road count still change after the result on main' }, async () => {
+// (finish-389: owner r0ze 2026-12-02 decided Q-VPR389-1 (a), Q-V389B-1 yes and Q-F389M-1 (a). The page builds the card
+//  from frozenRecord over the castles / science / great work taken from the first record with the result (startGoalHud);
+//  the "Since then" line is the one part allowed to grow. Was a TODO against cardModel of the live record.)
+const noSince = h => h.replace(/<p class="dg-muted dg-since"[^>]*>[\s\S]*?<\/p>/, '');
+test('Q-VPR389-1 (a) / Q-F389M-1 (a): every part of the card stands at the result — castle rows, science, great work, marker; no rival race line', async () => {
   for (const key of ['science', 'marker']) {
     const G = await play(key);
-    const first = cardHtml(cardModel(viewOf(G.after[0], 0)), TEXT.en), last = cardHtml(cardModel(viewOf(G.after.at(-1), 0)), TEXT.en);
-    assert.equal(last, first, `${key}: the whole card at +${G.after.at(-1).turn - G.end.bell} as at the result`);
+    const at = viewOf(G.after[0], 0), ended = endCastles(at), sci = endScience(at), eco = endEconomy(at);
+    const card = g => cardHtml(cardModel(frozenRecord(viewOf(g, 0), endCastles(viewOf(g, 0), at) ?? ended, sci, eco)), TEXT.en);
+    const first = card(G.after[0]), last = card(G.after.at(-1));
+    assert.equal(noSince(last), noSince(first), `${key}: the whole card at +${G.after.at(-1).turn - G.end.bell} as at the result (but "Since then")`);
+    assert.doesNotMatch(first, /class="dg-rival"/, `${key}: no rival race line after the result`);
+    assert.doesNotMatch(first, /data-dg-rivalwork=/, `${key}: no rival great-work bar after the result`);
   }
 });
 

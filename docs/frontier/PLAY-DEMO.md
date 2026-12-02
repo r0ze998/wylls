@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-01 (through #391). Every number below is read from the code:
+Matches main as of 2026-12-02 (through #421). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -29,7 +29,8 @@ While the page builds its first screen (about 1–2 s), it shows a plain cover �
 and the cover goes in one step once that screen has come to rest, so nothing you see moves while it loads
 (`demo/src/loadcover.mjs`; at the latest after 8 s; fix-loop43). The Travelers and Relations buttons and the camp
 markers are already in place under the cover. A tap while the cover stands lands on the cover and does nothing (fix-408b).
-The keyboard does nothing under it either: the cover holds the focus, so Tab, Enter and Space reach no button, and a
+The keyboard reaches nothing under it either (the browser's own shortcuts — keys with Ctrl, ⌘ or Alt, and the F
+keys: reload, find, zoom — still work): the cover holds the focus, so Tab, Enter and Space reach no button, and a
 screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
 cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
 picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
@@ -83,15 +84,35 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     A reload shows the result screen again.
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. Orders still go through, but they no longer change the
-    result." The rival lines and "To attack: …" are gone.
+    result." The castle part's rival lines and "To attack: …" are gone, and so are the science part's rival lines and
+    the great work's rival bars (Q-F389M-1 (a)). The buttons that would still spend are gone too: no "Contribute N" in the science part and
+    no "Send caravan" in the great-work part (#396; "Send caravan" is also hidden while your road is blocked).
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
     of the 3 …") are closed: they leave the notice stack, and More → Notifications keeps them greyed. Success notices
     stay as they were.
   - The Exploration part stands as it was at the result's turn (fix-loop46): "At the end, Dunmar held the marker:
-    34 / 65 turns." (the map's marker label shows the same count). Its march advice, its march buttons and "keep sending
+    34 / 65 turns." (the map's marker label shows the same count; when it was your host, "At the end, your host held
+    the marker: N / 65 turns."; when nobody held it, "At the end, nobody held the marker."). Its march advice, its march buttons and "keep sending
     troops" are gone. The science part's last "You contributed …" line goes too.
+  - **The whole card stands as the game was judged** (owner r0ze 2026-11-30 Q-LP40-5 (a); 2026-12-02 Q-VPR389-1 (a) and
+    Q-V389B-1 yes): "Castles held long at the end (turn N): k / 3 (captured then: n)" with each castle's row at that
+    turn; "Techs your nation knew at the end (turn N): k / 3"; "Your great work at the end (turn N): k% built"; and the
+    marker part as in the line above (fix-loop46). No "Contribute", caravan, clear-road or raid button, and no rival science or great-work line (Q-F389M-1 (a), as the castles' rival lines). What changed
+    afterwards is one line under the castles: "Since then: Dunmar took back Dunmar's castle (turn N); Borealis learned
+    Masonry; Fjordal's great work reached 60%; Ember took the marker (turn N)." It is kept in the save, so a reload shows
+    the same card.
+  - The chronicle (More → Chronicle) gets a line for each castle held long ("✓") and an end line naming the path that won
+    (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
+    first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
+    first." (each followed by "The game is over."); a tie gives one sentence per path.
+  - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
+    road" button are gone (fix-loop47).
+  - The result screen comes a few turns after the turn the win is reached. In those turns, once your own path is
+    reached (your castles held long enough, 3 techs, your great work built, or the marker held 65 turns), no rival-race
+    warning ("… wins in N turns unless you take one back", "…'s great work is 83% built") is told any more. Attacks on your own castles still are (fix-loop47).
+  - "Looking ahead" (below) is gone from the "While you wait" panel: all of it, not only its science sentence (#414).
   - The rival nations stop: no more castle waves, contributions, caravans or expeditions.
   - Orders are not refused: a march you seal is still sent.
 - **Every path changed the demo's world.** A save from before a path was added starts a new world, with the one-line
@@ -130,6 +151,9 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   More → Chronicle lists every flag castle that changes hands, by turn: "Borealis took Ember's castle", "Ember took back
   Ember's castle" (marked "(your nation)" when your nation took or lost it). The page writes these lines from what it
   sees while it is open: after a reload the chronicle has only the castles held by another nation at that moment.
+  It also has a line for every castle held long ("Borealis held Aster's castle for 20 turns ✓ (it counts toward
+  Borealis's win)", up to the result's turn) and, once the game has a result, the end: "Dunmar won: it held 3 rival flag
+  castles for 20 turns each. The game is over." (owner r0ze 2026-11-30 Q-LP40-4 (b)).
   The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
   (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
   explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
@@ -146,9 +170,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   village's own province comes first).
 - **Warnings.** A notice over the map and a flash of the goal card tell you when a rival nation holds 2 of the 3
   castles it needs ("Warning: Cinder now holds 2 of the 3 flag castles it needs …"), when it holds all 3 ("… wins in N
-  turns unless you take one back"), when a castle you already held is attacked and held ("Your flag castle is under attack: Borealis's castle
-  (turn N): it held, 305 left" — the defenders left when the page has read the castle after that turn, else only "it
-  held"; two at once: "Your flag castles are under attack: … (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
+  turns unless you take one back"), when a castle you already held is attacked and held ("Aster attacked your flag castle: Borealis's castle
+  (turn N): it held, 305 left" — the attacker is who stood on the castle's tile in the clash (Q-LP40-3 (a)); the
+  defenders left when the page has read the castle after that turn, else only "it held"; without a known attacker the
+  line is "Your flag castle is under attack: …"; two at once: "Your flag castles are under attack: Borealis's castle by
+  Aster (turn N: it held, …), …") and when you lose one ("You lost Dunmar's castle to Cinder
   (turn N) …"; your own nation's castle: "… It now counts for Cinder"). When your own nation's castle passes from one
   rival to another, that is told too: "Aster took Ember's castle, your nation's castle, from Dunmar (turn N). It now
   counts for Aster." (Q-LP39-2 a). When a rival that was told to win in N turns drops back below 3, a quiet notice (no
@@ -157,13 +183,19 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   later; until then the card still shows the castle as yours. A reload in that window does not lose it: the page keeps
   the last goal state it told in the save, and the first look after the reload tells what changed since (once). Warnings of the same moment come as one notice, the most
   urgent first; on a phone (one notice at a time) a warning comes before the turn's own card.
+  Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
+  (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
+  card does not flash.
+  A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
+  pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
+  province keeps the plain line (it did not go home).
   **What you can do now** (owner Q-LP44-3 a): a rival-race warning (castles, the great work, a caravan taken, the
   marker) ends with your own state. With no host and no reserve to form one, it asks nothing you cannot do — it says the fact and the turns
   left, then "You have no host now: 200 troops can be trained by about turn N." (or "… your village can train 200 troops
   this turn.") and your own race on another path ("Your own race goes on: science 2/3 techs."). With troops in reserve:
   "You have 300 troops in reserve: form a host to answer."; with every host resting: "Your hosts can march again from
   turn N." (fix-loop45: a warning told the moment the turn changes, before your hosts have settled into the new turn, gets
-  this line a moment later, in the same notice); with a host ready to march, the warning is as before. Without a host, when your stores do not grow toward
+  this line a moment later, in the same notice; if your hosts have not settled within 3 turns, or the game gets a result first, the line is not added); with a host ready to march, the warning is as before. Without a host, when your stores do not grow toward
   200 troops, the line is only "You have no host now."; a reserve counts from 100 troops and is said in whole hundreds;
   a caravan taken without a host to answer is said as a fact ("Your caravan was taken by Borealis (turn N).").
   The marker's half-way warning keeps its own words and gets the same tail. Until the page has read your own village
@@ -171,19 +203,14 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   `answerOf`).
 - **Looking ahead** (owner Q-LP44-1 a; in the "While you wait" panel). Between orders the panel says what
   limits your next 200 troops (of the kind of your first host; Spearmen without one) and when: "Next 200 Spearmen: Food 81/120 · Ore 45/40 ✓ · Gold 155/20 ✓ — ready about turn 95."
-  (no line while a host can march now; "not at your village's output now" when a short store does not grow), the
+  (no line while a host can march now; "— you can train them now." when every store already covers them; "not at your
+  village's output now" when a short store does not grow), the
   building that brings it sooner when one is affordable and has a free place — a Farm for food, a Mine for ore ("Another
   Farm brings it to about turn 92 (Food +12 an hour)."), and what idle wood, stone or gold (300 or more, and not short for
   those troops) can pay for — the Farm, Mine and Library your stores pay for now, and a caravan when one can leave now
   (no line when nothing can be paid for): "Idle in your village: Wood 630 · Stone 420. It can pay for: Farm, Mine, Library, a caravan to your great
   work." The line of your own path comes first: your next host when you have hosts, the science when you have none
   (fix-loop45). Display only: costs and rates are the village's own.
-  Taking a castle is not an attack on it: the turn you capture one, a plain notice says "You took Borealis's castle
-  (turn N). Hold it for 20 turns and it counts toward your win." (your own nation's castle: "You took back …"), and the
-  card does not flash.
-  A host pushed off its tile is told with what it lost and with the rest that went home ("… 30 troops lost). It was
-  pushed off the tile, and the other 112 went home"). A host that only fell back to a nearby tile of the same
-  province keeps the plain line (it did not go home).
 - **On a phone.**
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
@@ -198,7 +225,16 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     the card (Q-LP36-1 a); press it to list them, with **"March here"** on each castle that you do not
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
     host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
-    and the order then says the arrival turn. Pressing a tile on the map still works.
+    and the order then says the arrival turn. Pressing a tile on the map still works. While that March card stands, the
+    host bar steps aside, the card is folded to its title row (its × leads back) and the castle row at the foot of the
+    screen, and the goal card folds to its header, so the lit tiles show (owner r0ze 2026-11-30 Q-LP40-2 (a)).
+- **Your character.** The large figure on the gold ring beside your village is your character, the village's lord.
+  Pressing it selects the village (its hand bar, with the village's hosts), not the tile under its feet (Q-LP40-1 (a)).
+  When it leads a host afield, pressing it selects that host. A rival nation's figure beside its village works the same
+  way: pressing it selects that village (its card: "Hostile to your nation", its lord), not the bare tile (owner r0ze
+  2026-12-02 Q-FL40-1 (a)).
+- **Clash reports.** When other hosts of your nation fought in the same clash, your side reads "Fjordal (your nation,
+  all its hosts) 680 → 616" with "of which your hosts: 300 → 236" under it; "Your losses" counts your own hosts.
 - **The end by castles.** Once your nation holds all the castles the goal asks for long enough, the goal card says
   "All 3 held long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the
   turn is resolved, about 3 turns later). The result screen and what follows it are in §2.

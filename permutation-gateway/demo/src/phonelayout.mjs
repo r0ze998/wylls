@@ -116,6 +116,9 @@ body.dpl-pick .hand,body.dpl-pick .hand-pop,body.dpl-pick #demo-goal{visibility:
 .hand-pop.dpl-march .pop-far>.btn{flex:1 1 130px;min-width:0;margin:0;justify-content:center}
 .hand-pop.dpl-march .pop-far>.pop-rule,.hand-pop.dpl-march>.pop-rule{flex-basis:100%;font-size:12px;line-height:1.3}
 @media (max-height:700px){.hand-pop.dpl-march .pop-line{font-size:13px;line-height:1.3}.hand-pop.dpl-march .pop-rule{display:none}.hand-pop.dpl-march .pop-far>.btn{min-height:44px;padding-top:4px;padding-bottom:4px}}
+body.dpl-marchup .hand{visibility:hidden!important}
+body.dpl-marchup .hand-pop.dpl-march[data-mode="card"]{bottom:calc(var(--tabs, 56px) + env(safe-area-inset-bottom) + 6px)!important;max-height:46vh}
+body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:none!important}
 `;
 const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3" fill="none" stroke="#ffd24d" stroke-width="3"/><circle cx="32" cy="39" r="1.8" fill="#ffd24d"/><path d="M12 50a22 22 0 0 0 36 4" fill="none" stroke="#f3ead2" stroke-width="2.5"/><path d="M44 49l5 5-7 2" fill="none" stroke="#f3ead2" stroke-width="2.5"/></svg>';
 
@@ -342,6 +345,13 @@ export function phoneMarch(doc = globalThis.document) {
   //  its two far ways side by side, the march rule in small type — so the map shows above it)
   if (!far) st.castlesOpen = false;
   if (pop && pop.classList.contains('dpl-march') !== (choice === 'b' && !!far)) pop.classList.toggle('dpl-march', choice === 'b' && !!far);
+  // (owner r0ze 2026-11-30 Q-LP40-2 (a), loop-play40 BREAK-2: on a 375x667 phone the March card (175–425 px) and the host
+  //  bar under it (425–609 px) covered the whole map, under "Press the destination tile", and a blind press in the strip
+  //  left composed an order to a tile no one could see. While the March card stands on a phone the host bar steps aside —
+  //  as on the guide's own path — and the card folds to its title row (its × leads back) and the castle row, at the foot;
+  //  the goal card folds to its header (goalhud.mjs fit, `marchUp`). Layout only.)
+  const up = marchUp(choice, !!far);
+  if (doc.body.classList.contains('dpl-marchup') !== up) doc.body.classList.toggle('dpl-marchup', up);
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
     const html = castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
@@ -364,6 +374,8 @@ export function phoneMarch(doc = globalThis.document) {
     }
   }
 }
+/** Q-LP40-2 (a): whether the March card stands folded over a hidden host bar (a phone's March card, `far`: its far ways are in it). Pure. */
+export const marchUp = (choice, far) => choice === 'b' && !!far;
 async function loadCastles(st) {
   try {
     const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.();

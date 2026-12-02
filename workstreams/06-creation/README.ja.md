@@ -1,6 +1,6 @@
 # ⑥ 住人が仕組みを作り、公開し、他の人が使い直す
 
-> **2026-12-01 訂正：** 下の 11-19 の状況の「`.github/workflows/ci.yml:254`」は行がずれた。CI の job `creation06:` は今 ci.yml の 322 行目。
+> **2026-12-01 訂正：** 下の 11-19 の状況の「`.github/workflows/ci.yml:254`」は行がずれた。CI の job は ci.yml の `creation06:`（行番号は ci.yml を直すたびにずれるので、job の名前で探す）。
 
 > **状況 2026-11-29（main `e3b7055d5` から、コードが正）：** チェーンにつなぐ計画（Q6-1 A、world 3 が動いているので着手）を [docs/design/creation/item6-chainlink-plan.md](../../docs/design/creation/item6-chainlink-plan.md) に書いた。最初の切片は**ローカルだけ・旗は既定で無効**（`src/chainlink/`、ページは `?chainlink=1`）：公開の記録を計画した口座の形で「チェーンの代わり」に書き、ページが読み戻して一覧と照らし合わせる。program・devnet は触っていない。Q-6CL-1〜7 は 11-29 15:03 に推奨どおり決まった（world 4 に入れる、登録簿は別々、JSON は herald、公開はウォレットだけ、記録は世界ごと、ゲームのページは読むだけの一覧、Q6-2〜5 は推奨どおり。一覧は計画の「Decisions」）。program の build・deploy は world 4 の upgrade の時に r0ze さんの OK が要る。④ での実行（Q4）は r0ze さん待ち。**2026-11-30 切片 2：** 同じ口座の形を Rust（`frontier-abi` の `creation`、feature `creation-experimental`、試験だけ）に写し、`fixtures/chainlink/parity-js.txt`（JS が書く）と `frontier-abi/vectors/creation-rust.txt`（Rust が書く）で両向きに同じ byte・seed・address を確かめた（`test/chainlink-parity.test.mjs`）。**2026-11-30 切片 3：** PS2 の記録 120/121 の byte を JS（`src/chainlink/logrec.mjs`）と Rust（`creation::log`）で決め、`fixtures/chainlink/parity-log-js.txt` と `frontier-abi/vectors/creation-log-rust.txt` で両向きに確かめた。herald に試験だけの feature `creation-records`（既定で無効、既定の build には経路が一つも増えない）を足し、記録の目録と「ハッシュで預かる JSON」を持たせた。旗を立てたページは `proto/serve.mjs --herald http://127.0.0.1:PORT`（ループバックだけ）越しに herald に記録と JSON を送り、読み戻した JSON の内容ハッシュがチェーンの代わりの記録と同じときだけ受け取る（違う・大きすぎる・JSON でない・まだ無い、はそのまま見せる）。end-to-end は `proto/e2e-chainlink-herald.mjs`（ローカルだけ）。**2026-11-30 切片 4：** verifier に試験だけの feature `creation-rules`（既定で無効）を足し、記録 120/121 の並びだけから C1（署名したのが作者）・C2（版は一度だけ書かれ、必ず新しくなる）・C3（状態の番号は 1 ずつ増える）を判定する（`frontier-node/crates/verify/src/creation_rules.rs`）。読めない記録は「確かめられない」で、決して「合格」にしない。チェーンの代わりの記録の並びは `fixtures/chainlink/verify-log-js.txt`（`test/chainlink-verify-vectors.mjs` が書く）で Rust に渡し、正直な並びは合格、わざと壊した並びは不合格になることを確かめた。下の「テストの結果」の件数は古い（今は 267 件、260 通過・7 skip、鍵なし CI は 161 件）。
 
@@ -81,7 +81,7 @@ node workstreams/06-creation/cli/demo.mjs
 
 # ブラウザの試作（127.0.0.1 だけで待ち受け）
 node workstreams/06-creation/proto/serve.mjs      # → http://127.0.0.1:8606/proto/
-# ブラウザの通し確認（Playwright が要る。開発用コンテナにはある）
+# ブラウザの通し確認（Playwright が要る。開発用コンテナにはある）。ブラウザを起動するコードは必ず消音（`--mute-audio`）：scripts/browser/README.md
 node workstreams/06-creation/proto/e2e.mjs [画像の保存先]
 ```
 

@@ -116,7 +116,7 @@ Options:
 | `--no-mcp` | with `--external`: do not start the MCP server | refused without `--external` |
 | `--mcp-goals` | with `--external`: the MCP server also tells the world's goals as the resident's own page shows them (`get_world_goals`, and `worldGoals` / `warnings` / `winPaths` in `get_village_status`; §11). Off by default | refused without `--external`; `--no-mcp` `--no-world-goals` |
 | `--no-coop-board` | leave out the ① co-op board and ⑮'s "Titles and records" card (attached by default, §13) | |
-| `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14) | `--flag-keeps-hold` `--flag-keeps-need` |
+| `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14). In a `--wide` world also no "Contribute to research" card in the village: research is shown only with the judge | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
 | `--flag-keeps-need N` | TEST only: how many **captured** flag keeps one nation must hold, 1–12 (default: half of the flag keeps, rounded up; never more than all the flag keeps less the most one nation held when they were posted, so it can be 0; §14) | `--no-world-goals` |
 | `--pacing fast-v1` | TEST only, with `--wide` (#279): a pacing being measured for a later world — first village at once on a settled rim province, a march may arrive 1 turn after it leaves, 300-s reveal window, 36-turn keep hold, a starter host at the founding. Not a decision | refused without `--wide` |
@@ -1446,8 +1446,8 @@ When the title is earned (⑮'s ruleset B version 4, `workstreams/15-coop-outcom
 ## 14. World goals: the flag keeps (TEST-only, first slice, no money)
 
 The world is continuous and has no end. Instead it has four permanent goals without a deadline
-([design](../design/win-conditions/01-proposal.ja.md), Japanese; accepted by r0ze on 2026-11-24). Only the first is judged as a goal so far
-(research for the second runs in `--wide` worlds, below):
+([design](../design/win-conditions/01-proposal.ja.md), Japanese; accepted by r0ze on 2026-11-24). A kept world and `--demo` judge only the first. A `--wide` world judges two: the flag keeps and world-first technology
+(research, below). The card says "judged now" beside a judged goal and "coming" beside the others:
 
 - **Flag keeps (hegemony).** Each nation's contestable keeps (not heartland) carry flags: two per nation, border keeps
   first, ordered by the world's drand seed. A nation achieves the round when it holds flag keeps **captured from other
@@ -1457,8 +1457,9 @@ The world is continuous and has no end. Instead it has four permanent goals with
   keep that a nation lost and took back is still its own starting flag keep and does not count for it either; it does
   count for any other nation that holds it. The next round is posted at once, drawn from what each nation holds then,
   so nobody starts a round with a captured flag keep.
-- World-first technology, wonder and unexplored mark are on the card as "coming" (in a `--wide` world the card also
-  shows the research of world-first technology: see "World-first technology (research)" below).
+- Wonder and unexplored mark are on the card as "coming" in every world. World-first technology is "coming" in a kept
+  world and in `--demo`, and "judged now" in a `--wide` world, where the card also shows its research: see
+  "World-first technology (research)" below.
 
 Every play-local world has the judge (`--no-world-goals` turns it off). The launcher judges off chain in its own process.
 It reads the world's Province and Citizen accounts and serves the result read-only at
@@ -1504,9 +1505,9 @@ see only wins a near tie. A resident with one march already on a flag keep gets 
 close rival's flags), so its other hosts fight the ordinary war. Once ring 4 is open its keeps are contestable too
 but carry no flag in round 1, and the AI residents keep fighting over them. Their log (`operators.out`) names the reason of a march: `defend-flag`, `stop-rival` or `flag`.
 **World-first technology (research), `--wide` worlds only (#375).** Since #375 every `--wide` world starts research
-when it is set up, before anyone joins, so every nation starts from 0 at the same turn. (The card still lists the goal
-"World-first technology" as "coming": research runs and is shown, but the judge does not yet count it as a goal.) What
-you see:
+when it is set up, before anyone joins, so every nation starts from 0 at the same turn. The judge counts it: in the
+card's list of goals "World-first technology" says "judged now" (in a world started with `--no-world-goals` there is no
+judge, so no card and no research card either). What you see:
 
 - **The village card "Contribute to research"** (header "Village science N"): one row per tech your nation may
   contribute to now, with its effect and "Your nation <contributed> / <cost> (<N> to go)". The first press, "Contribute (N)",
@@ -1521,6 +1522,13 @@ you see:
   a tech's cost learns it; a tech other nations already learned is 20 % cheaper per nation (at most 60 %); three techs
   of one era open the next. "Era 2 and 3 techs are coming (they cannot be contributed to in this world yet)". Under a
   world first the card says what the prize **would** have paid you (simulated test USDC; nothing is paid).
+- **The simulated prize in a `--wide` world.** With research judged, the simulated prize is split 80 % to the flag keeps
+  (hegemony) and 20 % to science (in a kept world or `--demo` all of it stays with the flag keeps). A world first of an
+  era-1 tech pays 5 % of the science part (era 2: 10 %, era 3: 20 %; those eras are not open yet). As with the flag
+  keeps, nothing is paid and the chain is not changed.
+- **Operator AI residents research too.** With `--ai N` in a `--wide` world with the judge, each AI resident with a
+  village contributes its village's science (once the village has 10 or more) to the tech its nation is closest to learning, and
+  brings the techs its nation knows to its village. It reads the same research view as a player of its nation.
 - Kept worlds and `--demo` have no research.
 
 ## 15. Notifications outside the page and a calendar file (every world; owner decisions Q-PT-8 (a)+(b), Q-PT-10)
