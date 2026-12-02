@@ -120,6 +120,11 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     34 / 65 turns." (the map's marker label shows the same count; when it was your host, "At the end, your host held
     the marker: N / 65 turns."; when nobody held it, "At the end, nobody held the marker."). Its march advice, its march buttons and "keep sending
     troops" are gone. The science part's last "You contributed …" line goes too.
+  - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
+    road" button are gone (fix-loop47).
+  - The result screen comes a few turns after the turn the win is reached. In those turns, once your own path is
+    reached (your castles held long enough, 3 techs, your great work built, or the marker held 65 turns), no rival-race
+    warning ("… wins in N turns unless you take one back", "…'s great work is 83% built") is told any more. Attacks on your own castles still are (fix-loop47).
   - "Looking ahead" (below) is gone from the "While you wait" panel: all of it, not only its science sentence (#414).
   - The rival nations stop: no more castle waves, contributions, caravans or expeditions.
   - Orders are not refused: a march you seal is still sent.
