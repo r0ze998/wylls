@@ -12,7 +12,7 @@ import { createLive } from '../screens/liveworld.mjs';
 import * as D from '../screens/demodiplo.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
-import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING } from '../demo/src/goalhud.mjs';
+import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached } from '../demo/src/goalhud.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -66,7 +66,7 @@ test('the rule: requests, aid (net a pair, capped a recipient), opinion, never a
 });
 
 test('the council: ≥ needVotes of the OTHERS, the lone top total; counter-votes block; twice in a row wins; one winner', () => {
-  const st = started();
+  const st = started({ firstSession: 50, sessionEvery: 25 });   // (the as-built schedule: the bells below; the decided one is pinned by the constants test)
   const v = (...c) => Object.fromEntries(c.map((x, n) => [n, x]));
   // nation 1 named by 0, 2, 3 (its own vote for itself never counts)
   assert.deepEqual(D.tally(st, v(1, 1, 1, 1, null, null)).base, [0, 3, 0, 0, 0, 0]);
@@ -181,9 +181,10 @@ test('games: AI-only games are what they were without diplomacy (winner, path, t
   assert.ok(s.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && s.at(-1).votes[0] !== 0, 'by other nations; never by itself');
 });
 
-test('games: the player wins by diplomacy (Aster, Fjordal; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
-  // (fix-dip: Borealis's scripted diplomat now loses to science at 107 — its rival Dunmar no longer votes for it, Q-VDIP-1 b)
-  for (const nation of [0, 5]) {
+test('games: the player wins by diplomacy (Aster, Borealis, Ember; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
+  // (finish-392, Q-FDIP-1 (c) councils 40/30 + Aster from 50: the scripted diplomat wins at 70 as Aster, Borealis and Ember —
+  //  Ember could never win by diplomacy before; Cinder and Dunmar lose to science at 107, Fjordal to castles at 94)
+  for (const nation of [0, 1, 4]) {
     const a = await game({ nation, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
     assert.deepEqual([a.result, a.paths], ['won', 'diplomacy'], `nation ${nation}`);
     assert.ok(a.turns >= 70 && a.turns <= 110, `not the fastest path: ${a.turns} turns`);
@@ -265,7 +266,7 @@ test('world 3 (as #375\'s research gate): the council lives only in the walletle
   assert.match(src('../screens/liveworld.mjs'), /exploration = false, diplomacy = false \}/, 'off unless a caller turns it on (only demo/src/boot.mjs does)');
 });
 
-// ---------------------------------------------------------------- fix-dip: verify-dip F-1..3 (Q-VDIP-1..3 recommended, PROVISIONAL)
+// ---------------------------------------------------------------- fix-dip: verify-dip F-1..3 (Q-VDIP-1..3 + Q-FDIP-1..3 recommended, r0ze 2026-12-02 12:04)
 const AS_BUILT = { rivalShunsPlayer: false, chosenAgainX: 1, favourRecheck: false, aiFromBells: 75, firstSession: 50, sessionEvery: 25 };
 const vote = (...c) => Object.fromEntries(c.map((x, n) => [n, x]));
 /** One aid caravan from `from` to `to` (a request of `to` posted for it), delivered at bell `at`. */
@@ -277,8 +278,8 @@ function gift(st, from, to, units, at) {
   return D.deliver(st, at).find(x => x.caravan.id === s.caravan.id).favour;
 }
 
-test('fix-dip constants: each provisional answer is one named line, and DEMO_DIPLOMACY reads it', () => {
-  assert.deepEqual([D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, [...D.COUNCIL_TURNS]], [true, 2, true, false, 50, [50, 25]]);
+test('fix-dip constants: each answer is one named line, and DEMO_DIPLOMACY reads it', () => {
+  assert.deepEqual([D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, [...D.COUNCIL_TURNS]], [true, 2, true, false, 50, [40, 30]]);
   const R = D.DEMO_DIPLOMACY;
   assert.deepEqual([R.rivalShunsPlayer, R.chosenAgainX, R.favourRecheck, R.opinionNet, R.aiFromBells, R.firstSession, R.sessionEvery],
     [D.RIVAL_NEVER_VOTES_PLAYER, D.CHOSEN_AGAIN_OPINION_X, D.FAVOUR_NET_OVER_OPINION_WINDOW, D.OPINION_NET_AID, D.AI_AID_FROM_BELLS, ...D.COUNCIL_TURNS]);
@@ -357,7 +358,7 @@ test('F-2 / Q-VDIP-2 (a): aid favour is net a pair over the opinion window and r
   D.session(s, 50, vote(null, null, null, null, null, null));
   assert.equal(s.favour[0], 0, 'spent before the council: nothing taken, never negative');
   // as built (b): credit final, net over sessionEvery only
-  const old = started({ favourRecheck: false });
+  const old = started({ favourRecheck: false, sessionEvery: 25 });   // (as built: net over the 25-turn session window)
   gift(old, 0, 1, 60, 10); gift(old, 1, 0, 60, 36);
   D.session(old, 50, vote(null, null, null, null, null, null));
   assert.deepEqual([old.favour[0], old.favour[1]], [10, 10], 'as built: both kept it (verify-dip W2)');
@@ -366,7 +367,7 @@ test('F-2 / Q-VDIP-2 (a): aid favour is net a pair over the opinion window and r
 test('F-3 / Q-VDIP-3 (b) by Q-DIP2-4 (b): the AI nation (Aster) can win by diplomacy in a full game with every path on', async () => {
   const g = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
   assert.deepEqual([g.result, g.by, g.paths, g.turns], ['lost', 'Aster', 'diplomacy', 100]);
-  assert.deepEqual(g.dip.sessions.map(s => s.chosen), [null, 0, 0], 'chosen at 75 and 100 by the others');
+  assert.deepEqual(g.dip.sessions.map(s => s.chosen), [null, 0, 0], 'chosen at 70 and 100 by the others (councils 40/70/100)');
   assert.ok(g.dip.sessions.at(-1).base[0] >= D.DEMO_DIPLOMACY.needVotes && g.dip.sessions.at(-1).votes[0] !== 0);
   const old = await game({ nation: 3, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: { ...AS_BUILT } });
   assert.deepEqual([old.result, old.by, old.paths, old.turns], ['lost', 'Fjordal', 'territory', 105], 'as built: the castles first (verify-dip F-3)');
@@ -387,4 +388,26 @@ test('test gaps (verify-dip B3, B18): a no-choice council breaks the streak; a k
   D.mediate(m, { by: 0, a: 1, b: 2, bell: 2 });
   D.settleTruces(m, 2 + m.rules.truceBells);
   assert.deepEqual([D.opinionOf(m, 1, 0, 30), D.opinionOf(m, 2, 0, 30)], before.map(o => o + m.rules.mediationOpinion));
+});
+
+test('finish-392: the race-line hook (diplomacyRace, for #427/#429 raceOf), the own-race tail, a rival chosen is a rival race, own win reached', () => {
+  const base = { started: true, player: 2, streakNeed: 2, need: 3, next: 12, mine: 1, threat: null, streak: null, nations: [] };
+  assert.equal(diplomacyRace(null), null);
+  assert.equal(diplomacyRace({ ...base, started: false }), null);
+  assert.deepEqual(diplomacyRace(base), { cands: [], prog: [], own: null }, 'nothing yet');
+  // a rival chosen once: one council from winning — the next council's turns, no pace
+  assert.deepEqual(diplomacyRace({ ...base, streak: { nation: 4, count: 1 } }),
+    { cands: [{ nation: 4, path: 'diplomacy', left: 12, pace: false }], prog: [{ nation: 4, path: 'diplomacy', f: 0.5, what: [1, 2] }], own: null });
+  // a rival the council would choose now (not yet chosen): progress only
+  assert.deepEqual(diplomacyRace({ ...base, threat: 0 }).prog, [{ nation: 0, path: 'diplomacy', f: 0.25, what: [0, 2] }]);
+  // the player chosen once, and leaning enough now
+  assert.deepEqual(diplomacyRace({ ...base, streak: { nation: 2, count: 1 }, mine: 4 }).own, { path: 'diplomacy', f: 0.75, what: [1, 2] });
+  assert.deepEqual([TEXT.en.racePathDip, TEXT.ja.racePathDip, TEXT.en.raceWhatDip(1, 2), TEXT.ja.raceWhatDip(1, 2)], ['the world council', '世界会議', 'chosen 1/2 councils in a row', '続けて選ばれた会議 1/2']);
+  // the "what you can do" tail names the council streak
+  assert.match(canWords({ hosts: 0, reserve: 0, troops: { now: true, n: 100 }, own: { dip: { k: 1, need: 2 } } }, TEXT.en), /Your own race goes on: council 1\/2\./);
+  assert.ok(RIVAL_RACES.has('dipRival'), 'no rival-council warning once the player has reached its own goal');
+  const g = { player: 1, result: null, progress: [], diplomacy: { rules: { needStreak: 2 }, streak: { nation: 1, count: 2 } } };
+  assert.equal(ownWinReached(g), true);
+  assert.equal(ownWinReached({ ...g, diplomacy: { ...g.diplomacy, streak: { nation: 1, count: 1 } } }), false);
+  assert.equal(ownWinReached({ ...g, diplomacy: { ...g.diplomacy, streak: { nation: 3, count: 2 } } }), false);
 });

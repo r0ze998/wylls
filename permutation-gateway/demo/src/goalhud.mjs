@@ -1214,7 +1214,7 @@ export function playerCan(FS, g) {
   const sci = sm?.started && (sm.known > 0 || sm.techs.some(x => !x.known && x.pledged > 0)) ? { k: sm.known, need: sm.need } : null;
   // (finish-392: the player's own council streak is a race too — "Your own race goes on: council 1/2.")
   const dip = dm?.streak && dm.streak.nation === m.player ? { k: dm.streak.count, need: dm.streakNeed } : null;
-  return { ...a, own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null, dip } };
+  return { ...a, own: { sci, eco: em?.started && em.pct > 0 ? em.pct : null, ...(dip ? { dip } : {}) } };
 }
 /**
  * (lp44-display, Q-LP44-1 (a) / Q-LP44-2 (c)) The goal record's part the page's "While you wait" outlook reads

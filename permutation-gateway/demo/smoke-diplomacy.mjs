@@ -8,6 +8,9 @@
 // (fix-dip, Q-VDIP-1..3 provisional: the castle rival never votes for the player, so the scripted diplomat wins as
 //  Aster (0) or Fjordal (5), no longer as Borealis (1). `--idle` (as Dunmar, 3): the player does nothing and the result
 //  screen says Defeat · Win path: Diplomacy — Aster chosen by the council at turns 75 and 100, Q-VDIP-3 b.)
+// (finish-392, r0ze 2026-12-02 omakase, Q-FDIP-1 (c): councils at 40 and every 30 → the scripted diplomat wins at 70 as
+//  Aster (0), Borealis (1) or Ember (4); Fjordal now loses to castles at 94. Default nation 4 (Ember, which could never win
+//  by diplomacy before). `--idle`: Aster chosen at 70 and 100.)
 //
 // The page's own controls only: build a woodcutter, a quarry, a farm, a woodcutter (village drawer → Build), train what
 // the stores pay for and form hosts at home (no march: nobody is attacked); on the goal card, press "Send … (N turns)"
@@ -22,9 +25,10 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
-  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '5' }, idle: { type: 'boolean', default: false },
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '4' }, idle: { type: 'boolean', default: false },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
   minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
@@ -56,7 +60,7 @@ async function route(r) {
   return r.fulfill({ status: 404, contentType: TYPES['.html'], body: await readFile(nf).catch(() => 'not found') });
 }
 
-const browser = await chromium.launch({ headless: !opt.headed });
+const browser = await chromium.launch(muted({ headless: !opt.headed }));
 const [vw, vh] = opt.view.split('x').map(Number);
 const view = opt.mobile ? { viewport: { width: vw, height: vh }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
 const context = await browser.newContext({ ...view, locale: JA ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });

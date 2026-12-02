@@ -350,11 +350,13 @@ of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`).
 
 A fifth path stands beside the other four: **be chosen by the other nations**. The card's rule line now reads "…the
 unexplored marker, or the world council", its header adds "Council N/2", and its lowest part is "Diplomacy: be chosen
-by the world council". (Owner decision 2026-11-30 17:17, Q-DIP-1..8 as recommended; design
+by the world council". (Owner decisions 2026-11-30 17:17, Q-DIP-1..8 as recommended, and 2026-12-02 12:04, every open
+question as recommended: Q-DIP2-1..10, Q-VDIP-1..3, Q-FDIP-1..3 — Q-FDIP-1 (c) sets the council times and Aster's aid; design
 `reports/item21-diplomacy-design.md` option B with A and D. Prior art: Civ VI's World Congress and Diplomatic Favour,
 Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 
-- **Rule.** The world council first meets **50 turns** after you place your first village, then every **25 turns**.
+- **Rule.** The world council first meets **40 turns** after you place your first village, then every **30 turns**
+  (Q-FDIP-1 (c): the earliest diplomacy win is at turn 70).
   Every nation casts ONE vote for **another** nation (never itself) or abstains. A nation named by **at least 3 of the
   other five nations**, with the most votes of all, alone, is chosen (an equal top chooses nobody). Chosen at **2
   councils in a row**, it wins. **Only one nation can win**; the nations that voted for it win nothing.
@@ -363,7 +365,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     aid caravan from your village (the goods really leave it) to theirs; when it arrives you get favour (6 units = 1,
     at most 15 from one nation between two councils). Aid counts **net** between two nations over the last 60 turns:
     at every council, favour from aid the other nation sent back is taken away again, so sending goods to and fro
-    earns nothing (verify-dip Q-VDIP-2 (a), provisional).
+    earns nothing (Q-VDIP-2 (a)).
   - **Peace**: two nations that both lost troops (or a flag castle) to each other in the last 40 turns are "at war".
     "Make peace: Aster – Cinder" makes a truce of 20 turns (their waves leave each other alone); if it holds, +25
     favour and both like you more. One truce at a time. (A nation that favours castles and is winning that war would
@@ -374,23 +376,27 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   (10 units = +1) and peace made for it, minus troops lost to that nation (25 = −1) and flag castles taken (−12), over
   the last 60 turns; "enough" is **+6**, and **+12** for a nation the council has already chosen once. **Your castle
   rival never votes for you**, however much you help it (the card says so: "Ember, your castle rival, never votes for
-  you."). (verify-dip Q-VDIP-1 (b), provisional.) The card lists what each nation thinks of you and whom it would vote
+  you."). (Q-VDIP-1 (b).) The card lists what each nation thinks of you and whom it would vote
   for if the council met now.
   **Nations you attack will not vote for you**: the castles and the council pull against each other.
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`; its "territory" did nothing of its own):
-  **50 turns** after the start (Q-DIP2-4 (b) via verify-dip Q-VDIP-3 (b), provisional) it sends aid every 5 turns
+  **50 turns** after the start (Q-DIP2-4 (b), through Q-VDIP-3 (b) and Q-FDIP-1 (c)) it sends aid every 5 turns
   and buys votes for itself. Your castle rival (two nations along
   from yours) **contests**: every 6 turns it sends aid to the nations that would vote for you, and at each council it
   spends its favour on votes against whoever is nearest to being chosen. Warnings: a rival chosen by the council;
   your own nation chosen is a success notice.
-- **Timing (headless playtests, `demo/goal-playtest.mjs`; fix-dip, the provisional Q-VDIP-1..3 answers).** Of 144
-  games where you play castles, at human pace, idle, the great work or the marker, **23 end with Aster chosen at turns
-  75 and 100 and winning by diplomacy at 100** (10 slow, 5 normal, 4 idle and 4 great-work games; Dunmar's great work at 102 loses to it); the
-  other 121 end as without the council. A player who builds, trains at home, sends aid to every request it can and
-  makes every peace it can wins by diplomacy in **75 turns** as Aster or Fjordal; as Borealis, Cinder or Dunmar the
-  council chooses it, but not twice in a row, and science wins at 107, and Ember's player loses to Aster's castles at 73. Sending aid at
-  human pace (looking every 3, 5 or 8 turns) wins by diplomacy in 1 game of 18 (it was 11 before the fix). The castle
-  player still wins by castles (54–76), the explorer at 74, the great work at 85.
+- **Timing (headless playtests: the paths-balance-2 harness and `demo/goal-playtest.mjs`; finish-392, 2026-12-02).**
+  - With the council on, **53 of 720** games of the four other paths (idle, castle rush, human-paced castles, science,
+    great work, marker; 6 nations × 20 world seeds) end differently, every one of them **Aster chosen at turns 70 and 100
+    and winning by diplomacy at 100**. Science (90) and the marker (81) are untouched; the castle rush still wins 116 of
+    120 at 56. 17 player wins become defeats: Dunmar's great work at 102–104 (10 of its 20 games) and 7 human-paced
+    castle wins at 101–107.
+  - A player who sends aid to **every request** and offers every peace, and does nothing else, wins by diplomacy at 70 in
+    **39 %** of games (38 % looking every 3 turns); the scripted diplomat (it also builds and votes) wins **56 %** (52 %),
+    all at 70, most often as Aster, Ember or Borealis. Aid on top of castle play: 29 % wins, 4 of them by diplomacy.
+  - The guide's own set (fix-dip's 144 games): Aster wins by diplomacy in 15; the scripted diplomat wins at **70** as
+    Aster, Borealis and Ember (Ember could never win by diplomacy before) and loses as Cinder and Dunmar (science at 107)
+    and Fjordal (castles at 94); aid at human pace (looking every 3, 5 or 8 turns) wins 5 of 18.
 - **The result screen** names the path: "Victory · Win path: Diplomacy · The world council chose your nation, again
   and again…" / "Defeat · Win path: Diplomacy · The world council chose Aster again and again…".
 - **In this demo the council only counts toward the win.** It changes nothing else.

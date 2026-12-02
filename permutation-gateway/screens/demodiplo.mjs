@@ -43,12 +43,14 @@
 //                `aiAidEvery` turns and buys votes for itself; the castle LEADER (the player's rival) contests requests
 //                every `rivalAidEvery` turns and spends its favour on counter-votes against whoever is nearest to being
 //                elected (liveworld.mjs diploStep).
-// Numbers: DEMO_DIPLOMACY below (demo/goal-playtest.mjs --strategy diplomacy). [provisional]
+// Numbers: DEMO_DIPLOMACY below (demo/goal-playtest.mjs --strategy diplomacy). [numbers provisional: Q-DIP2-9 (a), tuned after play]
 
 export const NATIONS = 6;
 
-// verify-dip's findings F-1..3 (fix-dip, 2026-11-30): r0ze's answers to Q-VDIP-1..3 are NOT in yet — these are the
-// RECOMMENDED options, PROVISIONAL. Each answer is one line here (the value for "as built" is in each comment).
+// verify-dip's findings F-1..3 (fix-dip, 2026-11-30) and r0ze's answers (2026-12-02 12:04 「おまかせ」: every open
+// question's RECOMMENDED option — Q-DIP2-1..10 (a), Q-VDIP-1 (b), Q-VDIP-2 (a), Q-VDIP-3 (b) read through Q-FDIP-1 (c)
+// "both", Q-FDIP-2 (a), Q-FDIP-3 (a)). Q-FDIP-1 (c) supersedes Q-DIP2-2 (a) and Q-DIP2-4 (a): it was asked later, about
+// exactly those two numbers. Each answer is one line here (the value for "as built" is in each comment).
 /** Q-VDIP-1 (b): the castle leader (the player's rival, demogoal.mjs leaderOf) never votes for the player. As built (a): false. */
 export const RIVAL_NEVER_VOTES_PLAYER = true;
 /** Q-VDIP-1 (b): an AI nation votes for a nation the council already chose at an earlier session only if it likes it at
@@ -58,12 +60,12 @@ export const CHOSEN_AGAIN_OPINION_X = 2;
  *  council (favour from aid the recipient sent back is taken off again). As built (b): false (net over the last
  *  `sessionEvery` turns only, credit never taken back). */
 export const FAVOUR_NET_OVER_OPINION_WINDOW = true;
-/** (not asked: Q-FDIP-2) Opinion counts aid NET a pair too (a wash leaves both at 0, so they do not vote for each other). As built: false. */
+/** Q-FDIP-2 (a): opinion does not net aid (world 4 decides it with Q-DIP2-10). Opinion counts aid NET a pair too (a wash leaves both at 0, so they do not vote for each other). As built: false. */
 export const OPINION_NET_AID = false;
-/** Q-VDIP-3 (b) by Q-DIP2-4 (b): the nation that favours diplomacy (Aster) aids from this many turns after the start. As built (Q-DIP2-4 a): 75. */
+/** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-4 (b) half: the nation that favours diplomacy (Aster) aids from this many turns after the start. As built (Q-DIP2-4 a): 75. */
 export const AI_AID_FROM_BELLS = 50;
-/** Q-VDIP-3 (b)'s other choice, Q-DIP2-2 (c) = [40, 30]: the first council and the turns between councils. As built (Q-DIP2-2 a): [50, 25]. */
-export const COUNCIL_TURNS = Object.freeze([50, 25]);
+/** Q-VDIP-3 (b) → Q-FDIP-1 (c), its Q-DIP2-2 (c) half: the first council and the turns between councils. As built (Q-DIP2-2 a): [50, 25]. */
+export const COUNCIL_TURNS = Object.freeze([40, 30]);
 /** The materials a request asks for, as rules.mjs RES indices (Food, Wood, Stone) and keys. */
 export const MATERIALS = Object.freeze([Object.freeze({ res: 0, key: 'food' }), Object.freeze({ res: 1, key: 'wood' }), Object.freeze({ res: 2, key: 'stone' })]);
 
