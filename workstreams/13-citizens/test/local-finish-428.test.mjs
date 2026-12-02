@@ -137,3 +137,18 @@ test('Q-RECS-5: one order a turn — a payable build first; the apply before a p
   assert.deepEqual(sent.map(o => o.name), ['ResearchApply']);
   assert.equal(lines.find(([s, f]) => s === 'decide' && f.choice === 'research-apply')?.[1].by, 'ws13-research');
 });
+
+test('Q-RECS-5: the observer copies the village research mask the herald decodes (non-enumerable, as herald.mjs puts it); unread → absent', async () => {
+  const { createObserver } = await import('../resident/local/observe.mjs');
+  const raw = { p: 2, q: 0, site: 3, gen: 1, tile: 7, tier: 0, flags: 0, walls: 0, hostSeq: 0, lastOwnerAction: NOW,
+    stores: [500, 500, 300, 200, 0, 200, 0, 0].map((v, i) => ({ value: BigInt(v * 1000), rate: BigInt(BASE[i] * 1000), cap: 2_000_000n, t0: BigInt(NOW), frac: 0n })),
+    production: BASE.map(x => BigInt(x * 1000)), upkeep: Array(8).fill(0n), queue: [], reserve: [0, 0, 0, 0, 0, 0, 0, 0], transit: [] };
+  let mask = { techs: 0b101, nation: 3, rebased: false };
+  const herald = { season: async () => ({ ok: true, season: { genesisTs: NOW - 6000, programVersion: 1, seasonId: 11 } }), pin: () => {},
+    me: async () => { const h = { ...raw }; if (mask) Object.defineProperty(h, 'researchMask', { value: mask, enumerable: false }); return { ok: true, citizen: { faction: 3 }, holdings: [h] }; },
+    province: async () => ({ ok: true, province: { resolvedNext: 9, passableMask: 1n } }) };
+  const observe = createObserver({ base: 'http://127.0.0.1:41700', wallet: 'MINE', deps: { herald, getJson: async () => ({ live: [0, NOW] }), publicHomes: async () => [] } });
+  assert.deepEqual((await observe()).holding.researchMask, { techs: 0b101, nation: 3 });
+  mask = null;
+  assert.equal((await observe()).holding.researchMask, undefined);
+});
