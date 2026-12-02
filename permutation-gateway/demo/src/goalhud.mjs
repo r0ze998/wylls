@@ -247,6 +247,8 @@ export const TEXT = {
     dipMediate: (a, b) => `Make peace: ${a} – ${b}`,
     dipMediated: (a, b, k) => `Truce made between ${a} and ${b}. If it holds ${turnsEn(k)}, you earn favour.`,
     dipTruce: (a, b, k) => `Truce ${a} – ${b}: ${turnsEn(k)} to go.`,
+    // (fix-loop49, loop-play49 BREAK-2) a war whose peace press would be refused now: why, in place of the button
+    dipMedWhy: { Busy: 'You can make peace here once your own truce has ended.', Recent: k => (k > 0 ? `They made a truce not long ago: you can make peace here again in ${turnsEn(k)}.` : 'They made a truce not long ago: you can make peace here again next turn.'), Refused: 'One of them is winning this war: it would refuse peace now.' },
     dipVoteTitle: 'Your vote',
     dipVoteNow: v => (v === null ? 'You abstain at the next council.' : `At the next council you vote for ${v}.`),
     dipVote: n => `Vote ${n}`,
@@ -512,6 +514,7 @@ export const TEXT = {
     dipMediate: (a, b) => `和平を取り持つ：${a}と${b}`,
     dipMediated: (a, b, k) => `${a}と${b}が休戦しました。${k}ターン守られれば、あなたに名声が入ります。`,
     dipTruce: (a, b, k) => `${a}と${b}の休戦：あと${k}ターン。`,
+    dipMedWhy: { Busy: 'いまの休戦が終わると、ここで和平を取り持てます。', Recent: k => (k > 0 ? `この2国は少し前に休戦しました。あと${k}ターンで、また和平を取り持てます。` : 'この2国は少し前に休戦しました。次のターンから、また和平を取り持てます。'), Refused: '片方がこの戦争で勝っていて、いまは和平を断ります。' },
     dipVoteTitle: 'あなたの票',
     dipVoteNow: v => (v === null ? '次の会議では、だれにも票を入れません。' : `次の会議では${v}に票を入れます。`),
     dipVote: n => `${n}に入れる`,
@@ -784,7 +787,14 @@ export function diplomacyRows(dm, t = T(), { busy = false, stores = null } = {})
     const btn = r.lack <= 0 || r.turns === null || full ? '' : k > 0 ? ` <button type="button" data-dg="aid" data-request="${r.id}"${dis}>${esc(t.dipAid(k, mat, r.turns))}</button>` : ` <span class="dg-muted">${esc(t.dipAidLack(mat))}</span>`;
     return `<li data-dg-dip-req="${r.id}" data-nation="${r.nation}">${esc(t.dipReq(nationName(r.nation), r.lack, mat, Math.max(0, r.until - dm.turn)))}${btn}</li>`;
   }).join('')}</ul>`}<p class="dg-muted">${esc(t.dipOnRoad(dm.onRoad, dm.max))}</p>`;
-  const wars = dm.wars.length || dm.truces.length ? `<h4 class="dg-sub-h">${esc(t.dipWars)}</h4>${dm.wars.map(w => `<p data-dg-dip-war="${w.a}:${w.b}">${esc(t.dipWar(nationName(w.a), nationName(w.b)))} <button type="button" data-dg="med" data-a="${w.a}" data-b="${w.b}"${dis}>${esc(t.dipMediate(nationName(w.a), nationName(w.b)))}</button></p>`).join('')}${dm.truces.map(x => `<p class="dg-muted" data-dg-dip-truce="${x.a}:${x.b}">${esc(t.dipTruce(nationName(x.a), nationName(x.b), Math.max(0, x.end - dm.turn)))}</p>`).join('')}` : '';
+  // (fix-loop49, loop-play49 BREAK-2: "Make peace" stood next to a truce at its end and for the pair's gap after it, and
+  //  every press was refused — the record now says why a press would be refused, `w.why`; the button only when it would not)
+  const medWhy = w => {
+    if (!w.why) return null;
+    const f = t.dipMedWhy?.[w.why] ?? t.dipRefused[w.why] ?? t.dipRefused.BadData, k = Number.isInteger(w.again) ? Math.max(0, w.again - dm.turn) : 0;
+    return `<span class="dg-muted" data-dg-dip-medwhy="${esc(w.why)}">${esc(typeof f === 'function' ? f(k) : f)}</span>`;
+  };
+  const wars = dm.wars.length || dm.truces.length ? `<h4 class="dg-sub-h">${esc(t.dipWars)}</h4>${dm.wars.map(w => `<p data-dg-dip-war="${w.a}:${w.b}">${esc(t.dipWar(nationName(w.a), nationName(w.b)))} ${medWhy(w) ?? `<button type="button" data-dg="med" data-a="${w.a}" data-b="${w.b}"${dis}>${esc(t.dipMediate(nationName(w.a), nationName(w.b)))}</button>`}</p>`).join('')}${dm.truces.map(x => `<p class="dg-muted" data-dg-dip-truce="${x.a}:${x.b}">${esc(t.dipTruce(nationName(x.a), nationName(x.b), Math.max(0, x.end - dm.turn)))}</p>`).join('')}` : '';
   const others = dm.nations.map(x => x.nation);
   const vote = `<h4 class="dg-sub-h">${esc(t.dipVoteTitle)}</h4><p class="dg-me" data-dg-dip-vote="${dm.pledge.vote ?? ''}">${esc(t.dipVoteNow(dm.pledge.vote === null || dm.pledge.vote === undefined ? null : nationName(dm.pledge.vote)))}</p><p class="dg-dip-votes">${others.map(n => `<button type="button" data-dg="vote" data-n="${n}"${dm.pledge.vote === n ? ' aria-pressed="true"' : ''}${dis}>${esc(t.dipVote(nationName(n)))}</button>`).join(' ')} <button type="button" data-dg="vote" data-n=""${dm.pledge.vote === null ? ' aria-pressed="true"' : ''}${dis}>${esc(t.dipAbstain)}</button></p>`;
   const against = Object.entries(dm.pledge.counter ?? {}).map(([n, k]) => t.dipAgainst(nationName(Number(n)), k));
@@ -1098,6 +1108,32 @@ export function goalAlerts(prev, g, attacked = []) {
 /** The warnings of a rival racing to win (fix-loop47): not told once the player's own path is reached. */
 export const RIVAL_RACES = new Set(['near', 'full', 'sciNear', 'sciFull', 'ecoNear', 'expRival', 'expHalf', 'dipRival']);
 
+/**
+ * (fix-loop49, loop-play49 BREAK-3) The turn nation `n` reached path `path`'s goal by record `g` — the world's own judged
+ * `reach` when it has one, else the castles' `reachAt`, the bell of its need-th tech, its great work's `done` — or null when
+ * the record does not tell it. The judge takes the earliest such turn (demowin.mjs firstWin). Pure.
+ */
+export function reachTurnOf(g, n, path) {
+  const judged = r => (r && Number.isInteger(r.bell) && Array.isArray(r.nations) && r.nations.includes(n) ? r.bell : null);
+  if (path === 'territory') { const x = (g?.progress ?? []).find(y => y.nation === n); return Number.isInteger(x?.reachAt) ? x.reachAt : null; }
+  if (path === 'science') {
+    const s = g?.science, need = s?.rules?.need ?? 3;
+    if (!s) return null;
+    const at = (Array.isArray(s.at?.[n]) ? s.at[n] : []).filter(Number.isInteger).sort((a, b) => a - b);
+    return judged(s.reach) ?? (at.length >= need ? at[need - 1] : null);
+  }
+  if (path === 'economy') { const e = g?.economy, site = (e?.sites ?? []).find(x => x.nation === n); return judged(e?.reach) ?? (Number.isInteger(site?.done) ? site.done : null); }
+  if (path === 'exploration') return judged(g?.exploration?.reach);
+  if (path === 'diplomacy') return judged(g?.diplomacy?.reach);
+  return null;
+}
+/** The earliest turn the player's own nation reached any path's goal by record `g` (at or before its turn), or null. Pure. */
+export function ownReachTurn(g) {
+  const me = g?.player;
+  if (!Number.isInteger(me)) return null;
+  const ts = ['territory', 'science', 'economy', 'exploration', 'diplomacy'].map(p => reachTurnOf(g, me, p)).filter(x => x !== null && x <= Number(g.turn));
+  return ts.length ? Math.min(...ts) : null;
+}
 /**
  * Whether goal record `g` already shows the player's own nation at a path's goal — its castles' reach turn passed, its
  * techs at the need, its great work built, its claim on the marker held the whole hold — while the judge has not yet
@@ -1738,10 +1774,22 @@ const sooner = (a, b) => { const la = a.left ?? a.due ?? null, lb = b.left ?? b.
 export function raceModel(g) {
   if (!g || g.posted === null || g.posted === undefined || g.result || !Number.isInteger(g.player)) return null;
   const at = Number(g.turn), nations = Array.isArray(g.favours) && g.favours.length ? g.favours.length : KEYS.length;
+  // (fix-loop49, loop-play49 BREAK-3) once the player's own win is reached, a rival can still be named only for a path it
+  //  reached too (`left` 0) and no later than the player's own reach turn: the judge takes the earliest turn, a same turn
+  //  ties (demowin.mjs firstWin). Loop-play49 game e: the player's 3rd tech at 134, Ember's castles reached 135 — the line
+  //  said "Ember (flag castles 3/3) — its win is being confirmed"; the result was the player's science alone at 134.
+  //  Overlap: #432 (fix-loop48) drops a rival with `left` > 0 at the same moment; this keeps that and adds the turn order.
+  //  (fix-436, verify-pr436 §2) the turn order only for a rival's castles: their `reachAt` is the judge's own bell. Science
+  //  and economy are judged by what is known NOW (liveworld.mjs goalJudge: `reach = {bell: b, nations: every nation at the
+  //  goal}` at the first judgement that sees one), and that judgement can run after the next turn's settle — a learn bell
+  //  of 151 in the record was judged a tie with castles at 150 (4 of 576 seeded games). With no result yet, a rival at its
+  //  science or economy goal now is in that stamp: it shares the win (or has won), so it stays named.
+  const own = ownWinReached(g), ownAt = own ? ownReachTurn(g) : null;
+  const canWin = (n, p) => !own || (p.left === 0 && !(p.path === 'territory' && ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
   let rival = null;
   for (let n = 0; n < nations; n++) {
     if (n === g.player) continue;
-    for (const p of pathsOf(g, n, at)) if ((p.left !== null || p.frac > 0) && (!rival || sooner(p, rival) > 0)) rival = { nation: n, ...p };
+    for (const p of pathsOf(g, n, at)) if ((p.left !== null || p.frac > 0) && canWin(n, p) && (!rival || sooner(p, rival) > 0)) rival = { nation: n, ...p };
   }
   if (rival && rival.left !== 0 && ownWinReached(g)) rival = null;
   const mine = pathsOf(g, g.player, at).filter(p => begun(g, p)).sort((a, b) => sooner(b, a));

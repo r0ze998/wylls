@@ -71,7 +71,13 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   into this line, verify-pr392c) gives exact facts only and never a turn count: "council 1/2, 3 votes (3 needed), next
   council turn 113" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
   is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
-  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. The line reads the world's
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
+  named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
+  (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
+  Ember's castles at 135 read "Ember (flag castles 3/3) — its win is being confirmed", and the result was your science
+  alone. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
+  which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
+  verify-pr436: 4 of 576 seeded games). The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
   cost left over your village's rate; your great work: its share, no turns. "You: nothing started yet" until you capture
   a castle, give science, deliver to your work or hold the marker; then the card's body also drops its "Your best path at
@@ -472,8 +478,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     earns nothing (Q-VDIP-2 (a)).
   - **Peace**: two nations that both lost troops (or a flag castle) to each other in the last 40 turns are "at war".
     "Make peace: Aster – Cinder" makes a truce of 20 turns (their waves leave each other alone); if it holds, +25
-    favour and both like you more. One truce at a time. (A nation that favours castles and is winning that war would
-    refuse; no nation favours castles in this demo now, so none refuses.)
+    favour and both like you more. One truce at a time, and the same two nations once every 40 turns (counted from the
+    truce's start). (A nation that favours castles and is winning that war would refuse; no nation favours castles in
+    this demo now, so none refuses.) The button stands only while a press would make the truce (fix-loop49, loop-play49
+    BREAK-2); otherwise the war's row says why in its place: "You can make peace here once your own truce has ended."
+    (also on the truce's last turn, "Truce …: 0 turns to go."), "They made a truce not long ago: you can make peace here
+    again in 18 turns.", or "One of them is winning this war: it would refuse peace now."
   - At a council, **20 favour** buys one more vote for you or one vote against a rival, at most 2 a council
     ("+1 vote for you", "1 vote against Ember", "Spend nothing"). Spent favour is gone.
 - **How the other nations vote.** Each votes for the nation it likes most, if it likes it enough: aid received
