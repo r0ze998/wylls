@@ -151,9 +151,11 @@ async function view({ key, P, lang, w, h, touch, want }) {
     // the path's own sentence(s), in the registry's order — never the castle sentence for another path
     // (fix-loop43, loop-play43 nit-1: a win shared on the same path says "on the same turn as …", never "first"; a nation
     //  that won by another path on the same turn is named after the player's sentence)
+    // (recs-lp45-46, Q-FL46-1 (b): the exploration sentences say the hold — "… hold the unexplored marker for 65 turns")
+    const expHold = end.exploration?.rules?.holdBells ?? 65;
     const need = end.science?.rules?.need ?? 3, paths = end.result.paths ?? [], shared = k => (paths.find(x => x.path === k)?.nations ?? []).some(n => n !== m.player);
     const own = { science: won ? [shared('science') ? n => t.wonSciTie(n, need) : () => t.wonSci(need)] : [n => t.lostSci(n, need)], economy: won ? [shared('economy') ? n => t.wonEcoTie(n) : () => t.wonEco] : [n => t.lostEco(n)],
-      exploration: won ? [shared('exploration') ? n => t.wonExpTie(n) : () => t.wonExp] : [n => t.lostExp(n)], territory: won ? [shared('territory') ? n => t.wonTextTie(n, m.need, m.hold) : () => t.wonText(m.need, m.hold)] : [n => t.lostText(n, m.need, m.hold)] };
+      exploration: won ? [shared('exploration') ? n => t.wonExpTie(n, expHold) : () => t.wonExp(expHold)] : [n => t.lostExp(n, expHold)], territory: won ? [shared('territory') ? n => t.wonTextTie(n, m.need, m.hold) : () => t.wonText(m.need, m.hold)] : [n => t.lostText(n, m.need, m.hold)] };
     const also = won && paths.some(x => !x.nations.includes(m.player)) ? [shape(n => t.alsoWon(n, '\u0000')).source] : [];
     const pat = new RegExp(`^${[...want.map(k => shape(own[k][0]).source), ...also].join(' ')}$`);
     check(pat.test(r.text ?? ''), `${tag} the sentence "${r.text}" ~ ${pat}`);

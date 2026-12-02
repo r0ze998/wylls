@@ -36,6 +36,6 @@ if (globalThis.document) {
 // ㉔-3 関係: the Relations button and card (relhud.mjs) — who is with you, who is against you, what is neutral
 import { startRelationsHud } from './relhud.mjs';
 if (globalThis.document) {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(), { once: true });
-  else startRelationsHud();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => startRelationsHud(document, { FS: fstate.FS }), { once: true });
+  else startRelationsHud(document, { FS: fstate.FS });
 }

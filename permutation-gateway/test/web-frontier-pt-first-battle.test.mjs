@@ -196,7 +196,10 @@ test('the panel: always there, folded by a real button (aria-expanded / aria-con
 test('the rail and the phone sheet carry the panel; the toggle keeps focus on its button', () => {
   const app = src('app.mjs');
   assert.match(app, /hud\.renderRail\(FS, \{ todoOpen: !!FS\.todoOpen, wait: waitMarkup\(FS\) \}\)/);
-  assert.match(app, /hud\.renderRest\(FS, \{ next: holdsLand\(FS\) \? hud\.renderNextRow\(nextNow\(\)\) : '', todoMax: 8, wait: waitMarkup\(FS\) \}\)/);
+  // (recs-lp45-46, owner Q-LP45-1 (a): the phone row's next thing is restNext() — nextNow() itself, except in the
+  //  walletless demo while the guide only says "Open the build list": then the first outlook line that can act)
+  assert.match(app, /hud\.renderRest\(FS, \{ next: holdsLand\(FS\) \? hud\.renderNextRow\(restNext\(\)\) : '', todoMax: 8, wait: waitMarkup\(FS\) \}\)/);
+  assert.match(app, /function restNext\(\) \{\n  const next = nextNow\(\);/);
   assert.match(app, /'wait-toggle': \(\) => \{[^\n]*saveUiOver\(sc, \{ waitPanel: v \}\)[^\n]*waitRefocus = true;/);
   // (every redraw of the rail keeps a keyboard user's focus on the same control of the panel: its times change as turns pass)
   assert.match(app, /const focusSel = waitFocusSel\(\) \?\? \(waitRefocus \? '\.waitp-tab' : null\);/);

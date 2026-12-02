@@ -12,7 +12,7 @@ import { createLive } from '../screens/liveworld.mjs';
 import * as D from '../screens/demodiplo.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
-import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached } from '../demo/src/goalhud.mjs';
+import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached, pathsOf, raceModel, raceLine, standingsModel, standWords } from '../demo/src/goalhud.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -415,4 +415,54 @@ test('finish-392: the race-line hook (diplomacyRace, for #427/#429 raceOf), the 
   assert.equal(ownWinReached(g), true);
   assert.equal(ownWinReached({ ...g, diplomacy: { ...g.diplomacy, streak: { nation: 1, count: 1 } } }), false);
   assert.equal(ownWinReached({ ...g, diplomacy: { ...g.diplomacy, streak: { nation: 3, count: 2 } } }), false);
+});
+
+test('verify-pr392c merge: the world council in #429\'s one race line — exact facts only (streak, votes now, next council turn), no turn estimate; gone after the result; standings', () => {
+  const rules = { needStreak: 2, needVotes: 3 };
+  const g = { posted: 0, player: 2, turn: 60, need: 3, result: null, paths: ['territory', 'diplomacy'], progress: [], castles: [], rules: { holdBells: 12 },
+    favours: [0, 1, 2, 3, 4, 5], diplomacy: { rules, start: 0, nextSession: 80, streak: { nation: 4, count: 1 }, leaning: { 0: 4, 1: 4, 3: 2, 5: 4 } } };
+  // a rival chosen once with 3 votes now: on the line with its exact numbers, no "about N turns"
+  assert.deepEqual(pathsOf(g, 4).find(p => p.path === 'diplomacy'), { path: 'diplomacy', frac: 0.75, left: null, due: 20, k: 1, need: 2, votes: 3, needVotes: 3, next: 80, now: 60 });
+  const r = raceModel(g);
+  assert.equal(r.rival.nation, 4);
+  assert.equal(r.rival.path, 'diplomacy');
+  const en = raceLine(r, TEXT.en), ja = raceLine(r, TEXT.ja);
+  assert.match(en, /leads \(council 1\/2, 3 votes \(3 needed\), next council turn 80\)/);
+  assert.match(ja, /世界会議 1\/2・票 3（3票で選ばれる）・次の会議 ターン 80/);
+  assert.doesNotMatch(en, /about|to win/);
+  assert.doesNotMatch(ja, /約|勝利まで/);
+  // ranking: a rival chosen once holding enough votes is due at the next council (20 turns): it outranks a castle win 30 turns
+  //  off, not one 10 turns off — and the words still give no turn count for the council
+  const cas = reachAt => ({ ...g, progress: [{ nation: 1, captured: 3, capturedLong: 2, reachAt }] });
+  assert.equal(raceModel(cas(90)).rival.path, 'diplomacy');
+  assert.equal(raceModel(cas(70)).rival.path, 'territory');
+  assert.equal(raceModel({ ...cas(90), diplomacy: { ...g.diplomacy, leaning: { 0: 4, 1: 4, 3: 2 } } }).rival.path, 'territory', 'with 2 votes it is not due');
+  // the player's own council: one vote is "begun"; no vote and no streak is nothing started
+  assert.deepEqual(r.you, { path: 'diplomacy', frac: 0, left: null, due: null, k: 0, need: 2, votes: 1, needVotes: 3, next: 80, now: 60 });
+  assert.match(en, / · You: council 0\/2, 1 vote \(3 needed\), next council turn 80$/);
+  const noVote = { ...g, diplomacy: { ...g.diplomacy, leaning: { 0: 4, 1: 4, 5: 4 } } };
+  assert.equal(raceModel(noVote).you, null);
+  // a nation with neither streak nor a vote is not on the path; a rival with 1 vote is not named (frac 0)
+  assert.equal(pathsOf(noVote, 3).some(p => p.path === 'diplomacy'), false);
+  assert.equal(raceModel({ ...noVote, diplomacy: { ...noVote.diplomacy, streak: null, leaning: { 0: 3 } } }), null);
+  // before the first council (start null) nothing
+  assert.equal(pathsOf({ ...g, diplomacy: { ...g.diplomacy, start: null } }, 4).some(p => p.path === 'diplomacy'), false);
+  // the council of turn 80 is held in that turn's npc step: for about a turn the record's nextSession is already 110 while
+  //  turn 80's council is not counted yet — the line says it is being counted, not "next council turn 110"
+  const lag = { ...g, turn: 81, diplomacy: { ...g.diplomacy, rules: { ...rules, firstSession: 50, sessionEvery: 30 }, nextSession: 110, sessions: [{ bell: 50, chosen: 4 }] } };
+  assert.equal(pathsOf(lag, 4).find(p => p.path === 'diplomacy').next, 80);
+  assert.equal(pathsOf(lag, 4).find(p => p.path === 'diplomacy').due, 0);
+  assert.match(raceLine(raceModel(lag), TEXT.en), /council 1\/2, 3 votes \(3 needed\), the council of turn 80 is being counted\)/);
+  assert.match(raceLine(raceModel(lag), TEXT.ja), /ターン 80 の会議を数えています/);
+  const held = { ...lag, diplomacy: { ...lag.diplomacy, sessions: [{ bell: 50, chosen: 4 }, { bell: 80, chosen: null }], streak: null } };
+  assert.equal(pathsOf(held, 4).some(p => p.path === 'diplomacy'), true, 'still 3 votes');
+  assert.equal(pathsOf(held, 4).find(p => p.path === 'diplomacy').next, 110);
+  // after the result: no race line; standings use the streak only (leanings keep moving after the result)
+  const won = { ...g, turn: 81, result: { state: 'lost', bell: 80, nations: [4], paths: [{ path: 'diplomacy', nations: [4] }] }, diplomacy: { ...g.diplomacy, streak: { nation: 4, count: 2 } } };
+  assert.equal(raceModel(won), null);
+  const st = standingsModel(won);
+  assert.deepEqual([st[0].nation, st[0].won, st[0].best.path, st[0].best.votes, st[0].best.next], [4, true, 'diplomacy', 0, null]);
+  assert.equal(standWords(st[0].best, TEXT.en), 'World council: chosen 2/2 in a row');
+  assert.equal(standWords(st[0].best, TEXT.ja), '世界会議：続けて 2/2 回選ばれた');
+  assert.equal(st.find(x => x.nation === 2).best, null, 'the player\'s votes do not count after the result');
 });

@@ -37,6 +37,7 @@ import { territoryEnabled, territoryOf, territoryOwner } from '../territory.mjs'
 import { landOf, landTile, landTileLines } from '../land.mjs';
 import { s1On } from '../fs1.mjs';
 import { campsOn, lootOf } from '../democamps.mjs';
+import { RELATION_TEXT, relationSvg } from '../map/relation.mjs';
 import { renderS1Tile, raidOffers } from '../screens/s1.mjs';
 
 /** Site states as the overview carries them (herald SITE_STATE) and the v2 mirror (3 = released, free again; 5 = a Free City). */
@@ -285,7 +286,15 @@ export function render(FS, terrainOf, activities = null) {
   // "details" (UX design 11.13)
   const where = [name && terrain && name !== terrain ? terrain : null, site && site.state === 'free' ? SITE_TEXT.free() : null, t && !held ? provinceName(FS, m.p, m.q) : null].filter(Boolean).join(' · ');
   const mark = held ? 'home' : t?.camp ? 'tent' : keepHere ? 'flag' : t?.hosts?.length ? 'sword' : s1 ? 'shield' : t ? 'mountain' : 'chart';
-  const side = site?.mine ? chip(L`あなたの村`, 'you') : held ? chip(html`${raw(leaderHex(site.faction, { size: 30 }))}${swatch(site.faction)}${factionName(site.faction)}`) : t?.camp ? chip(L`${fmtNum(t.camp.troops)} 兵`, 'bad')
+  // (recs-lp41-43, owner Q-LP42-3 (a): another nation's village says how it stands to you beside its nation chip — the
+  //  relation mark and word of map/relation.mjs, as the Relations card and the map's plates draw them (Freeciv's tile text
+  //  "City: X | Y (Hostile)"). On a phone the sheet's top is all that shows at first: loop-play42 read "Selection · Town
+  //  of Lulund · Forest · [✚ Ember]" with no "Hostile" anywhere. Only when the page knows the stance (the province read
+  //  and the viewer's nation known): otherwise the chip is as before)
+  const relHere = held && !site.mine ? m.relation.find(r => r.faction === site.faction) ?? null : null;
+  const relId = relHere ? (relHere.friendly ? 'ally' : 'hostile') : null;
+  const relTag = relId ? html` <span class="rel-tag rel-tag-${relId}" data-rel-tag="${relId}">${raw(relationSvg(relId, 14))}<b>${RELATION_TEXT[relId]()}</b></span>` : '';
+  const side = site?.mine ? chip(L`あなたの村`, 'you') : held ? chip(html`${raw(leaderHex(site.faction, { size: 30 }))}${swatch(site.faction)}${factionName(site.faction)}${relTag}`) : t?.camp ? chip(L`${fmtNum(t.camp.troops)} 兵`, 'bad')
     : s1 ? (s1.own ? chip(L`あなたのもの`, 'you') : chip(html`${swatch(s1.faction)}${factionName(s1.faction)}`)) : '';
   const chips = [];
   if ((held || site?.state === 'freeCity') && site.garrison !== null) chips.push(chip(L`守備隊 ${fmtNum(site.garrison)}`, '', 'shield'));

@@ -9,8 +9,10 @@
 //
 // What it reads is what the map itself drew (`map.art.modelNow`: the village tiles with their owner and survey level,
 // the provinces' `relations`, the war set) plus the camps' and travelers' records the demo's other markers draw, so
-// the card never names a village the map does not show. The marks are map/relation.mjs's: the card and the map draw
-// the same shapes. Bundled into the page (src/page-app.mjs). Nothing is signed, saved or sent.
+// the card never names ANOTHER nation's village the map does not show. Two parts read wider (recs-lp41-43, owner
+// Q-LP42-1 (a)): your own villages always (the page's record of them, FS.holdings), and "fighting you" over every
+// province the page has read (rememberWar). The marks are map/relation.mjs's: the card and the map draw the same shapes.
+// The button stands beside the travelers' button: travelhud.mjs places the two as one group (Q-LP42-2 (b)). Bundled into the page (src/page-app.mjs). Nothing is signed, saved or sent.
 import { lang } from '../../../permutation-server/web/lang.mjs';
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { factionName } from '../../../permutation-server/web/frontier/fi18n.mjs';
@@ -36,7 +38,7 @@ export const TEXT = {
     noWars: 'None.',
     fighting: 'fighting you now',
     seen: 'on the map',
-    unseen: 'none of their villages in sight yet',
+    unseen: 'none of their villages on screen now',
     neutral: 'Neutral',
     camps: n => `Bandit camps: ${n} standing (tents on the map)`,
     travelers: 'Travelers',
@@ -58,7 +60,7 @@ export const TEXT = {
     noWars: 'ありません。',
     fighting: 'いまあなたの国と戦っています',
     seen: '地図に見えている村',
-    unseen: 'まだその国の村は見えていません',
+    unseen: 'いま画面にその国の村はありません',
     neutral: '中立',
     camps: n => `蛮族の野営地：${n}か所（地図のテント）`,
     travelers: '旅人',
@@ -82,7 +84,7 @@ const T = () => TEXT[LANG()];
  * Returns `{joined, viewer, own: [names], mates: [names], pacts: [{nation, villages}], wars: [{nation, villages, fighting}],
  *   camps, travelers: [{name, visiting}]}`.
  */
-export function relationsModel({ viewer = null, tiles = [], war = new Set(), camps = null, travelers = null }, l = 'en') {
+export function relationsModel({ viewer = null, tiles = [], war = new Set(), camps = null, travelers = null, homes = [] }, l = 'en') {
   const neutralCamps = camps?.v === 1 && Array.isArray(camps.camps) ? camps.camps.filter(c => c.up).length : 0;
   const trav = (travelers?.travelers ?? []).map(x => ({ id: x.id, name: x.name?.[l] ?? x.name?.en ?? String(x.id), visiting: !!x.visiting }));
   if (!Number.isInteger(viewer) || viewer < 0 || viewer > 5) return { joined: false, viewer: null, own: [], mates: [], pacts: [], wars: [], camps: neutralCamps, travelers: trav };
@@ -98,8 +100,18 @@ export function relationsModel({ viewer = null, tiles = [], war = new Set(), cam
     const where = home ? [home] : villages;
     return where.some(t => calmPair(t.rel ?? 0, viewer, f)) ? 'ally' : 'hostile';
   };
+  // (recs-lp41-43, owner Q-LP42-1 (a): your own villages are always listed — from the page's own record of them
+  //  (`homes`, FS.holdings), not only the ones on screen: loop-play42 read "Your villages: none in sight" two swipes away
+  //  from home while the drawer named the village. Other nations' villages stay on-screen only)
+  const ownKeys = new Set();
+  for (const h of homes ?? []) {
+    if (!h || !Number.isInteger(h.p) || !Number.isInteger(h.q) || !Number.isInteger(h.site)) continue;
+    const k = `${h.p},${h.q},${h.site}`;
+    if (ownKeys.has(k)) continue;
+    ownKeys.add(k); own.push(nameOf({ p: h.p, pq: h.q, site: h.site }));
+  }
   for (const t of villages) {
-    if (t.hero) own.push(nameOf(t));
+    if (t.hero) { const k = `${t.p},${t.pq ?? t.q},${t.site}`; if (!ownKeys.has(k)) { ownKeys.add(k); own.push(nameOf(t)); } }
     else if (t.owner === viewer) mates.push(nameOf(t));
     else by.get(t.owner).push(nameOf(t));
   }
@@ -110,6 +122,24 @@ export function relationsModel({ viewer = null, tiles = [], war = new Set(), cam
   // (the nations fighting you now first, then the order of the nations)
   wars.sort((a, b) => (b.fighting ? 1 : 0) - (a.fighting ? 1 : 0) || a.nation - b.nation);
   return { joined: true, viewer, own, mates, pacts, wars, camps: neutralCamps, travelers: trav };
+}
+
+/**
+ * (recs-lp41-43, owner Q-LP42-1 (a)) The war set over every province the page has read, not only the ones on screen:
+ * `memory` (a Map "P,Q" → Set of the map's war keys "P,Q:a-b", kept by the caller) takes the provinces of this picture
+ * (`byProv`, the map model's provinces drawn now) as they stand now — a province drawn with no war drops its old keys —
+ * and keeps every other province as it was last read (the map's own war mark lasts until that province's next clash
+ * resolves, so a kept key is what the map would draw there). Panning away no longer drops "· 2 fighting you" from the
+ * button (loop-play42). → the union Set. Pure apart from `memory`.
+ */
+export function rememberWar(memory, { byProv = null, war = new Set() } = {}) {
+  const now = new Map();
+  for (const k of war ?? []) { const pk = String(k).split(':')[0]; if (!now.has(pk)) now.set(pk, new Set()); now.get(pk).add(String(k)); }
+  const drawn = byProv && typeof byProv.keys === 'function' ? [...byProv.keys()] : [];
+  for (const pk of new Set([...drawn, ...now.keys()])) { if (now.has(pk)) memory.set(pk, now.get(pk)); else memory.delete(pk); }
+  const out = new Set();
+  for (const keys of memory.values()) for (const k of keys) out.add(k);
+  return out;
 }
 
 /** The card's HTML for a model (pure). */
@@ -157,7 +187,7 @@ body[data-doc="wide"] #demo-rel-btn{visibility:hidden}
 `;
 
 /** Start the button and the card (once; the page's document). */
-export function startRelationsHud(doc = globalThis.document) {
+export function startRelationsHud(doc = globalThis.document, { FS = null } = {}) {
   if (!doc || doc.getElementById('demo-rel-style')) return;
   const style = doc.createElement('style');
   style.id = 'demo-rel-style'; style.textContent = CSS;
@@ -171,6 +201,7 @@ export function startRelationsHud(doc = globalThis.document) {
   doc.body.appendChild(panel);
 
   let map = null, open = false, html = '', btnText = '', model = null, camps = null, travelers = null, me = null;
+  const warMemory = new Map();
   const loop = redrawLoop(doc);
   const P = FrontierMap.prototype, draw = P.draw;
   P.draw = function (...a) { map = this; return draw.apply(this, a); };
@@ -179,7 +210,10 @@ export function startRelationsHud(doc = globalThis.document) {
     const art = map?.art;
     // (the map's own viewer when it has drawn the tile view; else the joined nation of the in-page world)
     const viewer = art?.liveNow?.viewer ?? me;
-    return relationsModel({ viewer, tiles: art?.modelNow?.tiles ?? [], war: art?.modelNow?.war ?? new Set(), camps, travelers }, LANG());
+    // (Q-LP42-1 (a): the war set over every province read so far; your own villages from the page's record of them)
+    const war = rememberWar(warMemory, { byProv: art?.modelNow?.byProv ?? null, war: art?.modelNow?.war ?? new Set() });
+    const homes = Number.isInteger(viewer) && Array.isArray(FS?.holdings) ? FS.holdings : [];
+    return relationsModel({ viewer, tiles: art?.modelNow?.tiles ?? [], war, camps, travelers, homes }, LANG());
   }
   function render() {
     model = read();
@@ -232,9 +266,15 @@ export function startRelationsHud(doc = globalThis.document) {
       { left: edge, top: low - h - 8 },
       ...Array.from({ length: 8 }, (_, i) => ({ left: edge, top: innerHeight - 170 - h - i * 44 })),
     ];
-    const at = pickSlot(slots, w, h, { w: innerWidth, h: innerHeight }, taken, hit);
-    btn.classList.toggle('placed', !!at);
-    if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
+    // (recs-lp41-43, owner Q-LP42-2 (b): while the Travelers button stands, travelhud.mjs places this one WITH it — one
+    //  group, one slot finder — and marks it `data-group`; this finder only runs when there is no Travelers button)
+    let at;
+    if (btn.dataset.group && tb) at = { left: parseFloat(btn.style.left), top: parseFloat(btn.style.top) };
+    else {
+      at = pickSlot(slots, w, h, { w: innerWidth, h: innerHeight }, taken, hit);
+      btn.classList.toggle('placed', !!at);
+      if (at) { if (btn.style.left !== `${at.left}px`) btn.style.left = `${at.left}px`; if (btn.style.top !== `${at.top}px`) btn.style.top = `${at.top}px`; }
+    }
     if (!panel.hidden) {
       // under the button where it fits above the bottom cards, else above it; never under the top bar and the dial
       const ph = Math.min(panel.scrollHeight + 4, innerHeight * 0.62), floor = Math.max(120, low - 8);
