@@ -262,7 +262,7 @@ export function startRelationsHud(doc = globalThis.document, { FS = null } = {})
       tb ? { left: tb.l, top: tb.b + 8 } : null,
       tb ? { left: tb.l, top: tb.t - h - 8 } : null,
       seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null,
-      seen(card) ? { left: edge, top: box(card).b + 8 } : { left: edge, top: 150 },
+      seen(card) ? { left: innerWidth >= 760 ? Math.max(edge, Math.round(box(card).l)) : edge, top: box(card).b + 8 } : { left: edge, top: 150 },   // (fix-432b: travelhud.mjs `under`)
       { left: edge, top: low - h - 8 },
       ...Array.from({ length: 8 }, (_, i) => ({ left: edge, top: innerHeight - 170 - h - i * 44 })),
     ];

@@ -109,7 +109,9 @@ function checkLook(g, { third, lastTurn, exact, tag, seen }) {
     }
   }
   // ---- R4: who is named
-  const want = wantRival(g);
+  // #432 (fix-loop48 BREAK-2): once the player's own win is reached, a rival whose own win is not yet reached is not named
+  let want = wantRival(g);
+  if (want && want.left !== 0 && GH.ownWinReached(g)) want = null;
   if (!m) { assert.equal(want, null, `${who}: no line, and ${JSON.stringify(want)} is on a path`); seen.none++; }
   else {
     assert.deepEqual(m.rival ? [m.rival.nation, m.rival.path, m.rival.left] : null, want ? [want.nation, want.path, want.left] : null, `${who}: the rival that wins soonest`);

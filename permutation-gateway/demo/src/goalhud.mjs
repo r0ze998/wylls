@@ -19,7 +19,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
-import { placeNotices, phoneMarch } from './phonelayout.mjs';
+import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
@@ -842,7 +842,10 @@ export function ecoSaidGone(g, id) {
  * turn between steps (52 → 53 → 54 turns left while the rival was 4 turns from winning). Here the pace is the science it
  * PAID up to its last learned tech ÷ the turns that took (each tech's cost at the bell it was learned: −20 % for each
  * other nation that knew it before, at most 3); the science it has pledged since is that pace × the turns since; the rest
- * is its cheapest open techs at today's cost for it. 0 once it knows `need` techs (it wins at the end of the turn). Pure.
+ * is its cheapest open techs at today's cost for it. 0 once it knows `need` techs (it wins at the end of the turn), and only
+ * then: a nation still short of a tech is at least 1 turn away (fix-loop48, loop-play48 BREAK-2 — the estimate fell to 0 when
+ * another nation's tech made its missing one cheaper, or when it fell behind its own pace, and the race line said "its win
+ * is being confirmed" of a rival at 2/3). Pure.
  */
 export function sciLeft(sm, nation, turn) {
   const at = sm?.at;
@@ -860,7 +863,7 @@ export function sciLeft(sm, nation, turn) {
   if (!(paid > 0) || open.length < sm.need - k) return null;
   // whole numbers: (rest × span − paid × turns since) ÷ paid, rounded up — the pace is paid ÷ span science a turn
   const owe = open.reduce((a, x) => a + x, 0) * span - paid * Math.max(0, turn - last);
-  return Math.max(0, Math.ceil(owe / paid));
+  return Math.max(1, Math.ceil(owe / paid));
 }
 /**
  * (recs-lp41-43 Q-LP41-1 (a) + recs-lp45-46 Q-LP46-1 (a), unified by fix-429) The card's body keeps only the "best path at
@@ -1721,6 +1724,9 @@ const sooner = (a, b) => { const la = a.left ?? a.due ?? null, lb = b.left ?? b.
  * any path — and the player's own best path among those it has begun. Null before the goal is posted, after the result,
  * or with neither. Pure.
  * A rival great work is named without turns ("leads"), and only when no timed path of any rival is known (fix-429).
+ * Once the player's own path is reached (ownWinReached: the result comes in a few turns) a rival is named only if its own
+ * win is reached too (`left` 0): a rival still on its way cannot win before the player (fix-loop48, loop-play48 BREAK-2;
+ * the rival race warnings stop at the same moment, fix-loop47 RIVAL_RACES).
  */
 export function raceModel(g) {
   if (!g || g.posted === null || g.posted === undefined || g.result || !Number.isInteger(g.player)) return null;
@@ -1730,6 +1736,7 @@ export function raceModel(g) {
     if (n === g.player) continue;
     for (const p of pathsOf(g, n, at)) if ((p.left !== null || p.frac > 0) && (!rival || sooner(p, rival) > 0)) rival = { nation: n, ...p };
   }
+  if (rival && rival.left !== 0 && ownWinReached(g)) rival = null;
   const mine = pathsOf(g, g.player, at).filter(p => begun(g, p)).sort((a, b) => sooner(b, a));
   // (fix-429: with no rival on any path yet the line says the player's own path alone; null only with neither)
   if (!rival && !mine.length) return null;
@@ -2087,18 +2094,24 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     //  first buttons: while the two would meet, the goal card is away)
     const pop = narrow() ? doc.querySelector?.('.hand-pop') ?? null : null, pr = pop?.getClientRects?.().length ? pop.getBoundingClientRect() : null;
     const met = !!pr && pr.height > 0 && pr.top < (parseFloat(getComputedStyle(card).top) || 150) + 56;   // (its own place: it has no box while it is away)
+    sideLift(card, doc);   // (fix-loop48, loop-play48 BREAK-1: sideways, the race line ends above the resting sheet)
     if (!open) {
       // (loop-play32 BREAK-10: on a wide page the card ends above the left column — "While you wait", the to-do tab, the
       //  plate —, and scrolls inside; with too little room for a row it keeps its header)
       let mh = '';
       let short = false, tight = false;
-      if (!narrow()) {
+      // (fix-432b: a phone held sideways with the wide layout — the card right of the left column, phonelayout.mjs
+      //  SIDE_WIDE — ends above the map's controls under it, not above the column it no longer stands on; at rest it
+      //  keeps its header and the race line — the short card, "Show" opens the rest — so the map's middle stays clear)
+      const wideSide = !narrow() && sideWide(doc);
+      if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
+      else if (!narrow()) {
         const tops = [...doc.querySelectorAll('#rail > *, #rail .waitp-tab')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.height > 0 && r.width > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).map(e => e.getBoundingClientRect().top);
         const room = tops.length ? Math.floor(Math.min(...tops) - (parseFloat(getComputedStyle(card).top) || 112) - 8) : Infinity;
         if (room < innerHeight - 260) { short = room < 110; tight = composing && room < 420; mh = `${Math.max(40, room)}px`; }
       }
       if (!short) card.classList.remove('dg-forced');
-      if (card.classList.contains('dg-forced')) mh = '';
+      if (card.classList.contains('dg-forced') && !wideSide) mh = '';
       if (card.classList.contains('dg-short') !== short) { card.classList.toggle('dg-short', short); render(true); }
       card.classList.toggle('dg-tight', tight);
       clearFeed();
