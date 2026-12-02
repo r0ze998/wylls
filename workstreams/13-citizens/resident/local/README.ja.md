@@ -36,6 +36,8 @@ S1 の値は S1 の 30/時のバケットに合わせたもので、1 ターン 
 
 マスの命令（`TerritoryClaim`）は ④ の計画の手にはならない（④ の記録が知らない命令のため）。`--plan` のとき、村の場所のマスを取れるターンは頭脳がその 1 手を出し、計画はそのまま待つ。隣のマスは計画が無いターンだけ。
 
+`--wide` の世界の `--plan`（#406）：計画の `WideClaim` の手は、村がまだ確定していない（final でない）ときは、村の場所のマスを待つより**先に**、何も使わない Harvest を 1 回送る（「触る」。プログラムは、持ち主の次の行動のときに村を確定に切り替えるため）。前は、この Harvest が待ちの後ろにあり、計画が待ちの上限（36 ターン）まで待って作り直しを繰り返した。最近触ったばかりなら待つ（`plan.mjs` `checkWideStep`）。
+
 ## 数ターンの計画（④ が実行する、2026-11-22）
 
 `--plan --runexec <runexec の絶対パス>` を付けると、村ができたあと、住民は自分の村の次の命令を **12 手の計画**にし（建物の列 → 収穫 → 訓練 → 建物 → 訓練 → … → 部隊の編成。`plan.mjs`）、④ の計画の記録（`workstreams/04-execution` の `runexec plan …`、SQLite、既定は `<dir>/plans.sqlite`）がそれを 1 ターン 1 手ずつ実行する（`executor.mjs`）。6 つの命令と、広い版の世界では広い土地の命令（`WideClaim`・`WideTrain`/`WideMuster`/`WideDepart`・`Expedition`。#178）。マスの `TerritoryClaim` は計画の手にならない（下の注）。隊商は入れない（Q4、記録の側でも `NotLocalOrder` で断る）。
@@ -76,9 +78,9 @@ r0ze の答え（Q-CB-1〜8、inbox 2026-11-29-1216）のとおり。ローカ�
 
 r0ze 09:27（inbox 2026-11-30-0927-r0ze-items-21-22.md）。CivBench（arXiv 2609.02459 §7.2）の 2 つの改善案（大事な情報を自分から見せる・約束をはっきり追う）と、civ6-mcp の `end_turn`（毎ターン、すべての勝利条件の状態を押し込む）に合わせた。
 
-- `--goals`：旗の砦だけでなく、**すべての勝ち方**を毎ターンの観測に入れる（`obs.winPaths`。作るのは `permutation-gateway/src/frontier/local-play-win-paths.mjs`）。順番は決まっていて、領土（旗の砦、#341 の要約そのまま）・科学（判定が研究を答えるとき＝PR #375。それまでは「この世界では研究が始まっていない」）・経済・探検・外交（まだ作っていない、と言う）。勝ち方は `WIN_PATHS` に 1 行足すと全部の住民に届く。警告にはどの勝ち方のものかが付く。ログには 1 ターンに 1 行の `paths`。`obs.worldGoals`（領土の要約）と `flag-aware` の重みは前のまま。科学の自国の数（`?nation=`）は、研究を答える判定にだけ聞く（main の判定は問い合わせ付きの URL に 404 を返すため）。③ の読み取り専用 MCP（`WYLLS_MCP_WORLD_GOALS=1`）の `get_village_status` にも同じ `winPaths` が入る。
+- `--goals`：旗の砦だけでなく、**すべての勝ち方**を毎ターンの観測に入れる（`obs.winPaths`。作るのは `permutation-gateway/src/frontier/local-play-win-paths.mjs`）。順番は決まっていて、領土（旗の砦、#341 の要約そのまま）・科学（判定が研究を答えるとき＝PR #375。それまでは「この世界では研究が始まっていない」）・経済・探検（ローカルの世界ではまだ判定しない、と言う。どちらも財布なしのデモでだけ判定される）・外交（まだ作っていない、と言う）。勝ち方は `WIN_PATHS` に 1 行足すと全部の住民に届く。警告にはどの勝ち方のものかが付く。ログには 1 ターンに 1 行の `paths`。`obs.worldGoals`（領土の要約）と `flag-aware` の重みは前のまま。科学の自国の数（`?nation=`）は、研究を答える判定にだけ聞く（2026-12-02 訂正：以前の理由「main の判定は問い合わせ付きの URL に 404 を返すため」は #375 から古い。いまの判定は `?nation=<0〜5>` に 200 を返し、ほかの問い合わせは 400 `BadQuery` で断る。聞く相手を選ぶ動きは前のまま）。③ の読み取り専用 MCP（`WYLLS_MCP_WORLD_GOALS=1`）の `get_village_status` と `get_world_goals` にも同じ `winPaths` が入る。
 - 払えない計画をしない（④ の計画、`plan.mjs` `makePlan`）：計画の手を順に在庫で払ってみて（待つターンの生産を足す）、前の手から 10 ターン以内に払えない手は**計画に入れない**。入れなかった手は足りない資源と一緒に `plan made` の行の `left` に書く。同じ建物のあとの数も入れない。編成は計画の訓練が残す予備兵で数える。払える手が無ければ計画を作らず（`not-made`、足りない資源つき）、頭脳が決める。広い土地の手は前のまま（貯める決まりがあるため）。`affordWithinBells: null` は ㉒ の前の計画（比べるためだけ）。
-- 保留の候補に足りない資源を付ける（`brain.mjs` `missingOf`）：建物と訓練の候補に `short`（例 `{Ore: 340}`）と `coverTurns`（生産で埋まるターン数、作っていない資源なら null）。モデルにはこれが「MISSING Ore 340 — production covers it in 25 turn(s)」と見える。
+- 保留の候補に足りない資源を付ける（`brain.mjs` `missingOf`）：建物と訓練の候補に `short`（例 `{Ore: 340}`。#406 から、足りない量は切り上げた整数）と `coverTurns`（生産で埋まるターン数、作っていない資源なら null）。モデルにはこれが「MISSING Ore 340 — production covers it in 25 turn(s)」と見える。
 - 約束（`--commit-log`）：期限までに払えない命令の約束は断る（`commit.mjs` `affordCheck`、理由に足りない資源）。試験用の `rule-commit` も払えない建物を約束しない（#341 の外れ 9 個は全部これだった）。
 - `--provider dry-model`：モデルへの問いの道（`model.mjs`）を、モデル無しで通す（答えは規則の選択、問いの大きさだけ数える。ネットワーク無し、料金無し）。`--provider claude --allow-paid-model [--model claude-opus-5-5] [--effort low] [--max-calls 150]`：本物のモデル（Anthropic の SDK、**有料**。r0ze の OK の後だけ。`--allow-paid-model` が無いと起動しない）。答えは ⑬ の境界（`decideLive`）を通る：出した候補で保留でないものか `wait`。料金のかかる provider は `--allow-paid-model` が無いと断られる。呼び出しごとに `model` の行（API の使ったトークン数）。
 

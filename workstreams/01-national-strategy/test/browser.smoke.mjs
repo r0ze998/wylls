@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import { start } from '../prototype/serve.mjs';
+import { muted } from '../../../scripts/browser/muted.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -16,7 +17,7 @@ const shotDir = join(here, '..', 'screenshots');
 
 const server = await start(0);
 const url = `http://127.0.0.1:${server.address().port}/`;
-const browser = await chromium.launch();
+const browser = await chromium.launch(muted());
 const errors = [];
 const results = [];
 const step = async (name, f) => {

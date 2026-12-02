@@ -25,6 +25,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist-pages', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' },
@@ -108,7 +109,7 @@ const CASES = [
 ];
 const NOTE = { old: { en: /earlier version of the demo/i, ja: /体験版が新しくなる前/ }, corrupt: { en: /could not be (read|loaded|restored)/i, ja: /読み込めなかった/ } };
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 try {
   // what a first visit with no storage at all writes (the page's fresh guest: the same values in every fresh world)
   const FRESH = await (async () => {
@@ -159,6 +160,8 @@ try {
     check(lang === c.lang, `the page speaks the kept language: ${lang} (the browser's is ${c.lang === 'ja' ? 'en' : 'ja'})`);
     const note = page.locator(`[data-demo-restore="${c.want}"]`);
     await note.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
+    // (fix-loop43: the page opens under its load cover, src/loadcover.mjs — what is under a point is read once it went)
+    await page.waitForFunction(() => !document.getElementById('demo-cover'), null, { timeout: 15_000 }).catch(() => {});
     const n = await note.count();
     const text = n ? (await note.first().innerText()).replace(/\s+/g, ' ').trim() : '';
     check(n === 1 && NOTE[c.want][c.lang].test(text), `the picker says so once, in ${c.lang}: "${text}"`);

@@ -23,6 +23,7 @@ import { parseArgs } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { TYPES } from './serve.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
@@ -190,7 +191,7 @@ async function run(view, lang, browser) {
   return { out, stats };
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 const jobs = opt.view.split(',').flatMap(v => opt.lang.split(',').map(l => [v, l]));
 const results = [];
 for (let i = 0; i < jobs.length; i += Number(opt.parallel)) {

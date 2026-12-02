@@ -25,6 +25,7 @@ import * as W from './world.mjs';
 import { decodeAccount, encodeAccount } from '../../permutation-server/web/sdk/frontier/codec.mjs';
 import { LOGS } from '../../permutation-server/web/sdk/frontier/abi-v2-logs.mjs';
 import { toBase64 } from '../../permutation-server/web/sdk/bytes.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const SHOTS = process.env.WS07_SHOTS ?? null;
 let srv, relay, base, browser, viewerTag = null;
@@ -64,7 +65,7 @@ before(async () => {
   await new Promise(r => relay.listen(0, '127.0.0.1', r));
   // (workstream 07: the keyless whole page — ws07/nokey-page.mjs: not a loopback host, a test wallet with no key)
   base = NK.pageBase(relay.address().port);
-  browser = await chromium.launch({ ...NK.launchOptions(relay.address().port), ...(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}) });
+  browser = await chromium.launch(muted({ ...NK.launchOptions(relay.address().port), ...(process.env.WS07_CHROME ? { executablePath: process.env.WS07_CHROME } : {}) }));
   // the viewer's tag and village, as the page reads them (a first load with the feeds empty)
   const ctx = await context({ width: 1440, height: 900 });
   const page = await ctx.newPage();

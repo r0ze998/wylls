@@ -19,9 +19,15 @@ Written with the refactor on branch `refactor/maintainability` (cut from `fronti
 
 Regenerate after changing a source: `cargo run -p frontier-abi --bin abi-vectors` (vectors), `node permutation-gateway/scripts/sync-web-sdk.mjs` (the JS SDK and its web copy), `cargo test -p fclient writes_frontier_vectors` (fclient's vectors, when they change). CI runs each with `--check`.
 
+## Documentation links (#407)
+
+CI (`browser-smoke` job) runs `node scripts/ci/doc-links.mjs --baseline scripts/ci/doc-links-baseline.txt`: in every tracked `*.md`, each link, image or reference definition that points into the repository must name an existing file or directory, and a `#fragment` must name a heading (GitHub's slug) or an `<a id="…">` of the target. Code spans and fenced blocks are skipped; `http(s):` and `mailto:` targets are not read (no network). `doc-links-baseline.txt` lists the links that were already broken when the check arrived: they are reported, not failed, and a baseline line that is fixed must be removed, so the list only shrinks. Run the same command locally after adding, moving or renaming a document or heading.
+
 ## Adding a conquest (ABI v2) instruction
 
 What still has to be written by hand, in order. Everything not listed follows from these.
+
+*(2026-12-01: this list covers the conquest ABI v2 tags only. Wide-land, territory and research instructions are envelope ops of a separate enum, `WideIx` in `frontier-abi/src/world_index/wide_ix.rs`, with their numbers allocated in `frontier-abi/src/feature_registry.rs`; they are not in `MC_ROWS` (`src/v2/budgets.rs`). No checklist for them exists yet; follow an existing op such as `proc/wide_research.rs`.)*
 
 1. **frontier-abi**
    - `src/v2/tags.rs`: the `tags_v2!` row; `Ix::NEW` if it is new in v2; `relay_player_shape` / `relay_settle_shape` if the relay sponsors it.
@@ -37,13 +43,13 @@ What still has to be written by hand, in order. Everything not listed follows fr
 6. **Web client**: `fplay.mjs` `SIGNED_BY` and the builder call; the error texts in `fi18n.mjs` for new codes (a test asks for every code).
 7. **Keeper** (only if the keeper sends it): a `WriteSpec` in `keeper/src/conquest.rs` with its tag and class.
 8. **Verifier**: its check under `verify/src/checks/`, read accounts with `ix.account("name")`; its codes in `verify/src/codes.rs`; tamper classes if it can be forged.
-9. **Herald and watchers** only for a new record kind (`herald/src/conquest.rs`, `citizens/watcher/feed.mjs`).
+9. **Herald and watchers** only for a new record kind (`herald/src/conquest.rs`, `permutation-gateway/citizens/watcher/feed.mjs`).
 10. **Bots and agents** if they should use it (`bots/src/cqtx.rs`, `agents/src/cqbehave.rs`).
 11. **Docs**: the conquest contract's §5.4 / §5.5 rows.
 
 ## Changing a rule figure
 
-A cost, production or weight lives in `permutation-rules` and is part of the ruleset hash (a new season is needed).
+A cost, production or weight lives in `permutation-rules` and is part of the ruleset hash, which is bound when a world is created (`CreateSeason`), so a changed figure needs a new world (a new season id in the code; seasons as a game rule are abolished, DECISIONS AA1).
 
 - Regenerate the vectors: `web-rules.json` changes.
 - `web-frontier-rules-vectors.test.mjs` then fails until the page's copy (`fland.mjs` `trainingCost`, `fconquest.mjs` `settlerCost` / `siteWeight`) is updated.

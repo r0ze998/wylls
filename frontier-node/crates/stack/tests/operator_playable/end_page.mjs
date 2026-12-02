@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { muted } from '../../../../../scripts/browser/muted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(here, '../../../../../permutation-gateway/screens/package.json'));
@@ -18,7 +19,7 @@ const tag = arg('tag') ?? 'end';
 if (!Number.isInteger(port) || port < 41000 || port > 41999) throw new Error('--herald PORT (loopback 41000-41999)');
 fs.mkdirSync(out, { recursive: true });
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch(muted({ headless: true }));
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: process.env.LOCALE ?? 'ja-JP' });
 const page = await ctx.newPage();
 const errors = [];

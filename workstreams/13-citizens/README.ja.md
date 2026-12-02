@@ -1,5 +1,7 @@
 # ⑬ プレイヤーの代理ではない、独立したAI住民（最小実装）
 
+> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の 11-22 の追記の「命令はページと同じ 6 つ…だけ」は古い。`resident/local/plan.mjs` の `PLAN_ORDERS` は 6 つのローカルの命令に wide land の命令（`WIDE_ORDERS`）を足したもの。11-19 の状況の「遊べる世界にはつながっていない…⑬ を呼ばない」も古い：⑬ の住民は `scripts/play-local.sh --external` の外部の住民のクライアント（`resident/local/client.mjs`）。⑤ の運営の AI 住人は今も自分の方針のモジュールを使う。「試験41件」は当時の数で、今の `test/` は 57 ファイル（2026-12-02。#406・#409 の `local-res2*.test.mjs` が入った。数は増えるので `ls test/*.test.mjs` が正）。試験には `npm ci --prefix permutation-gateway` に加えて `npm ci --prefix workstreams/03-composability/mcp` も要る（`resident/local/` の一部が ③ の MCP を読む）。
+
 > **追記 2026-11-22（`grok/ws13-brain-client`、#142 の上）：** ⑬ の頭脳（`resident/goals.mjs` の目標、`resident.mjs` の上限、記憶）を、ローカルの遊べる世界の外部の住民（⑤B、#57）のクライアントとしてつないだ：[`resident/local/`](resident/local/README.ja.md)。命令はページと同じ 6 つ（Join・PlaceHome・Harvest・Build・Train・Muster）だけ、1 ターンに 1 回、公開の herald の自分の記録だけを読む。参加は ⑤B の新しい住民の道（`live/candidates.mjs` の UNSUPPORTED.join は S1 の live の道についての記述に直した）。プログラムの変更なし。
 >
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** 実際の HTTP で確認済み、修正は main にある（PR #28）。遊べる世界にはつながっていない：⑤ の AI 住人は自分の方針のモジュール（`permutation-gateway/src/frontier/local-play-operator-policy.mjs`）を使い、⑬ を呼ばない。未マージの PR は無い。全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。

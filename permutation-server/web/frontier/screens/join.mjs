@@ -11,8 +11,8 @@ import { territoryEnabled } from '../territory.mjs';
 import { html, raw } from '../../util.mjs';
 import { L, Lh, fmtNum, lang } from '../../lang.mjs';
 import { factionName, DOCTRINE_NAMES, HOLDING_STATES, failureText } from '../fi18n.mjs';
-import { freeByNation, ticketTimes } from '../fland.mjs';
-import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace } from '../home.mjs';
+import { freeByNation, ticketTimes, accrualAt } from '../fland.mjs';
+import { heartlandFull, noFreeHome, homeRingsOpen, seasonPlace, homesLoadingLine } from '../home.mjs';
 import { contiguousRings, worldOf } from '../map/world.mjs';
 import { dueHtml } from './shell.mjs';
 import { leaderFigure, leaderHex, leaderSvg, DOCTRINE_PITCH } from '../people/leaders.mjs';
@@ -152,7 +152,7 @@ export function renderNations(FS) {
     </div>
     ${instant && FS.homeChoice?.error ? html`<p class="notice error" role="alert">${FS.homeChoice.error.text ?? failureText(FS.homeChoice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
     ${instant ? ownWaitLine(FS, 'nc-early') : ''}
-    ${instant && FS.homeChoice?.loading ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
+    ${instant && homesLoadingLine(FS.homeChoice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${instant && FS.homeDropped && !busy && !FS.citizen ? html`<p class="notice" role="status" data-home-dropped="${FS.homeDropped.why ?? 'context'}">${FS.homeDropped.why === 'unread'
       ? L`土地の候補を読み終えられなかったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`
       : L`読み込みの間に世界かウォレットの状態が変わったので、さきほどの「始める」は取り消しました（何も送っていません）。もう一度押してください。`}</p>` : ''}
@@ -371,11 +371,16 @@ export function renderGrant(FS) {
   if (!h || h.state !== 2) return '';
   const stores = h.stores ?? [];
   const kit = [[0, L`食料`], [1, L`木材`], [2, L`石材`], [3, L`鉱石`], [5, L`金`]];
+  // (fix-loop47, loop-play47 nit-3: the card comes back after a reload while no first building was chosen, and showed the
+  //  stores as last written — the starting 300/300/200/100/100 — while the village held 848/711/474/305/305. They are
+  //  read as they are now, the store's accrual at the chain's time; with no clock or no accrual fields, as written)
+  const now = FS.chain?.now?.() ?? null;
+  const unitsOf = a => { const v = Number(a?.value ?? 0); try { return Number.isFinite(now) && now > 0 && a?.t0 !== undefined && a?.rate !== undefined && a?.cap !== undefined ? Number(accrualAt({ ...a, frac: a.frac ?? 0 }, now)) : v; } catch { return v; } };
   return html`<section class="vcard wait-card home-grant" aria-labelledby="join-sites">
     ${waitHead(FS, L`ここが、あなたの村です。`, 'granted')}
     <p class="home-village-name">${holdingName(h)}</p>
     <p>${L`村の旗が立ちました。最初の建物を選び、この土地での暮らしを始めましょう。`}</p>
-    ${stores.length ? html`<dl class="home-supplies">${kit.map(([i, name]) => html`<div><dt>${name}</dt><dd>${fmtNum(Math.floor(Number(stores[i]?.value ?? 0) / 1000))}</dd></div>`)}</dl>` : ''}
+    ${stores.length ? html`<dl class="home-supplies">${kit.map(([i, name]) => html`<div><dt>${name}</dt><dd>${fmtNum(Math.floor(unitsOf(stores[i]) / 1000))}</dd></div>`)}</dl>` : ''}
     ${FS.prizePayment ? html`<p class="prize-receipt">${L`参加費 ${tokenUnits(FS.prizePayment.fee)} テストUSDC を支払いました（支払い前 ${tokenUnits(FS.prizePayment.before)} → 支払い後 ${tokenUnits(FS.prizePayment.after ?? 0)}）。`}</p>` : ''}
     <div class="actions"><button type="button" class="btn primary" data-act="home-begin">${icon('hammer')}${L`最初の建設を選ぶ`}</button></div>
   </section>`;
@@ -399,7 +404,7 @@ function renderInstantPlacing(FS) {
     ${waitHead(FS, title, 'instant')}
     ${busy ? html`<p class="home-status" role="status">${(pending[choice.pending] ?? pending.confirming)()}</p>${ownWaitLine(FS)}` : html`<p>${L`選ぶのは国だけです。最初の村の場所は自動で決まります。`}</p>`}
     ${choice.error ? html`<p class="notice error" role="alert">${choice.error.text ?? failureText(choice.error)}</p>${homeErrorActions(FS, busy)}` : ''}
-    ${choice.loading ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
+    ${homesLoadingLine(choice) ? html`<p class="muted" role="status" data-homes="loading">${L`土地の候補を読み込んでいます…`}</p>` : ''}
     ${!FS.citizen ? renderJoinTerms(FS) : ''}
     ${!busy && !choice.error?.retry ? html`<div class="actions"><button type="button" class="btn primary" data-act="home-confirm">${icon('home')}${L`村を築いて始める`}</button></div>` : ''}
   </section>`;

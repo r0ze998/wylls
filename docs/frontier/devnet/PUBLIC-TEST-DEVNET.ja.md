@@ -1,5 +1,13 @@
 # 公開テストを devnet で行うための手順（草案）
 
+> **2026-12-01 注記（docs-ops-fix）：この文書は 2026-10-29 の devnet 前の草案で、いまの手順ではありません。** その後、
+> プログラムは 2026-11-23 に devnet に配備され、3 回更新され（いまの `.so` は 245ce1ab…）、世界 3（`S1_DEVNET_TERRITORY`、
+> 続く世界で終わりなし）が 2026-11-26 から動いています。下の「devnet には何もしていません」「約 7 日の世界」「S1 の 7 日の
+> preset」「program_version 4」「devnet に prize（テスト USDC）を配備」「運営の AI 住民が devnet にいる」は、どれもいまの
+> devnet と違います（devnet の道具は prize を配備しません。devnet に AI 住民はいません。devnet ではウォレットが命令ごとに
+> 署名し、ゲーム内の鍵は作りません。4.x の CLI を使っています）。いまの状態と手順は
+> [NEW-WORLD-RUNBOOK.md](NEW-WORLD-RUNBOOK.md) の冒頭、遊び方は [../PLAY-DEVNET.ja.md](../PLAY-DEVNET.ja.md) を見てください。
+
 2026-10-29。**草案です。devnet には何もしていません。** 配備、入金、季の告知、devnet の RPC への読み取りも含め、devnet に触れる手順はどれも、そのときにオーナーの個別の承認が要ります（`docs/frontier/DECISIONS.md` の常設の決まり）。
 
 ## 前提（オーナーの決定、2026-10-29）
