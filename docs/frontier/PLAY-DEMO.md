@@ -107,6 +107,11 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
     first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
     first." (each followed by "The game is over."); a tie gives one sentence per path.
+  - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
+    road" button are gone (fix-loop47).
+  - The result screen comes a few turns after the turn the win is reached. In those turns, once your own path is
+    reached (your castles held long enough, 3 techs, your great work built, or the marker held 65 turns), no rival-race
+    warning ("… wins in N turns unless you take one back", "…'s great work is 83% built") is told any more. Attacks on your own castles still are (fix-loop47).
   - "Looking ahead" (below) is gone from the "While you wait" panel: all of it, not only its science sentence (#414).
   - The rival nations stop: no more castle waves, contributions, caravans or expeditions.
   - Orders are not refused: a march you seal is still sent.
