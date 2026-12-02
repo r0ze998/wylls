@@ -156,3 +156,26 @@ test('Q-RES2-5 (a): a wide training held for the wide village\'s stores is a wai
   const go = checkWideStep({ idx: 0, name: 'WideTrain', fields: {}, expect: {}, note: 'x' }, { ...obs, wideLand: { ...wideLand, host: { decision: { name: 'WideTrain', v: { wide: wideLand.villages[0] }, fields: { unit: 0, n: 100 }, why: 'train 100' } } } }, m, { patience: 48 });
   assert.equal(go.go?.order?.name, 'WideTrain');
 });
+
+// Q-RES2-1 (a): the guard's hosts come from the resident's OWN province read (the same read as before), by the page's
+// own reader (fland hostsIn): its own hosts standing there, never another village's.
+test('Q-RES2-1 (a): the observer says my village\'s own hosts in its own province (and no other village\'s); unread stays unsaid', async () => {
+  const { createObserver } = await import('../resident/local/observe.mjs');
+  const { hostId } = await import('../../../permutation-server/web/frontier/faddr.mjs');
+  const raw = { p: 2, q: 0, site: 3, gen: 1, tile: 7, tier: 0, flags: 0, walls: 0, hostSeq: 2, lastOwnerAction: NOW,
+    stores: [500, 500, 300, 200, 0, 200, 0, 0].map((v, i) => ({ value: BigInt(v * 1000), rate: BigInt(BASE[i] * 1000), cap: 2_000_000n, t0: BigInt(NOW), frac: 0n })),
+    production: BASE.map(x => BigInt(x * 1000)), upkeep: Array(8).fill(0n), queue: [], reserve: [40, 0, 0, 0, 0, 0, 0, 0], transit: [] };
+  const entry = (id, troops, state = 1) => ({ id, unit: 0, tile: 7, state, troops: troops * 1000, readyBell: 0, pendOp: 0, fromBell: 0 });
+  const mine = hostId({ p: 2, q: 0, site: 3, gen: 1, seq: 0 }), other = hostId({ p: 2, q: 0, site: 5, gen: 1, seq: 0 }), gone = hostId({ p: 2, q: 0, site: 3, gen: 1, seq: 1 });
+  let entries = [entry(mine, 100), entry(other, 300), entry(gone, 200, 0)];
+  const herald = { season: async () => ({ ok: true, season: { genesisTs: NOW - 6000, programVersion: 1, seasonId: 11 } }), pin: () => {},
+    me: async () => ({ ok: true, citizen: { faction: 3 }, holdings: [raw] }),
+    province: async () => ({ ok: true, province: { resolvedNext: 9, passableMask: 1n, ...(entries ? { entries } : {}) } }) };
+  const observe = createObserver({ base: 'http://127.0.0.1:41700', wallet: 'MINE', deps: { herald, getJson: async () => ({ live: [0, NOW] }), publicHomes: async () => [] } });
+  const a = await observe();
+  assert.deepEqual(a.hosts, [{ troops: 100, tile: 7, state: 1 }]);
+  assert.equal(guardOf(a), 140, 'reserve 40 + my host of 100');
+  entries = null;   // (a province answer without its entries: the hosts are not read — not said, the guard is the reserve)
+  const b = await observe();
+  assert.equal(b.hosts, undefined); assert.equal(guardOf(b), 40);
+});
