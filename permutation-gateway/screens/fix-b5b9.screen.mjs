@@ -17,6 +17,7 @@ import { chromium } from 'playwright-core';
 import { startServer } from './server.mjs';
 import * as NK from './ws07/nokey-page.mjs';
 import { LATEST_UNIX, HOME } from './world.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const PORT = Number(process.env.FIX_B5B9_PORT ?? 0), SHOTS = process.env.SHOT_DIR ?? null;
 let srv, browser, base;
@@ -24,7 +25,7 @@ before(async () => {
   srv = await startServer({ keyless: true, port: PORT });
   const port = Number(new URL(srv.url).port);
   base = NK.pageBase(port);
-  browser = await chromium.launch(NK.launchOptions(port));
+  browser = await chromium.launch(muted(NK.launchOptions(port)));
 });
 after(async () => { await browser?.close(); await srv?.close(); });
 

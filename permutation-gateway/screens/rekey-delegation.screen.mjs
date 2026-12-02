@@ -15,6 +15,7 @@ import { setLang } from '../../permutation-server/web/lang.mjs';
 import { encode as toBase58 } from '../../permutation-server/web/sdk/base58.mjs';
 import { isOnCurve } from '../../permutation-server/web/sdk/solana-tx.mjs';
 import { CONTRAST } from './contrast.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 // (round 3: the play page's own stylesheets, as frontier/index.html links them — it does not load base.css, which this
 //  test once did, and which hid that the page had no `.btn.danger` of its own: verify-pr61 F4)
@@ -37,7 +38,7 @@ const CASES = [
 const VIEWS = [{ w: 1440, h: 900, card: 420 }, { w: 390, h: 844, card: 358 }];
 
 let browser;
-before(async () => { browser = await chromium.launch(); });
+before(async () => { browser = await chromium.launch(muted()); });
 after(async () => { await browser?.close(); });
 
 for (const lang of ['en', 'ja']) for (const view of VIEWS) test(`the key card over a delegation (${lang} @ ${view.w}): warned, two separate choices, wrapped, in the shown language, no request`, { timeout: 60_000 }, async () => {

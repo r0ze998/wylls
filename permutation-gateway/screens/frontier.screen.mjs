@@ -26,6 +26,7 @@ import { startServer } from './server.mjs';
 import { SCENES, VIEWPORTS } from './scenes.mjs';
 import { layout, japanese, placeholders, doubled, axe } from './checks.mjs';
 import { storageFor, LATEST_UNIX } from './world.mjs';
+import { muted } from '../../scripts/browser/muted.mjs';
 
 const ARTIFACTS = fileURLToPath(new URL('./artifacts/', import.meta.url));
 const only = (env, list, key) => { const want = (process.env[env] ?? '').split(',').map(s => s.trim()).filter(Boolean); return want.length ? list.filter(x => want.includes(x[key])) : list; };
@@ -38,7 +39,7 @@ const summary = [];
 before(async () => {
   mkdirSync(ARTIFACTS, { recursive: true });
   srv = await startServer();
-  browser = await chromium.launch();
+  browser = await chromium.launch(muted());
 });
 after(async () => {
   await browser?.close();

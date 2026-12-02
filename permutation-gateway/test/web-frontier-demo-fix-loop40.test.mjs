@@ -24,6 +24,7 @@ import { chronicleRows } from '../../permutation-server/web/frontier/screens/chr
 import * as GH from '../demo/src/goalhud.mjs';
 import * as PL from '../demo/src/phonelayout.mjs';
 import * as E from '../screens/demoeconomy.mjs';
+import { DEMO_EXPLORATION } from '../screens/demoexplore.mjs';
 
 afterEach(() => setLang('ja'));
 const src = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -64,7 +65,6 @@ test('Q-LP40-1 (a): a press on the character standing by its village selects its
 test('Q-LP40-1 (a): a character at the head of a host afield is hostAt\'s (the host), a veiled one nobody\'s; a host\'s figure still wins', () => {
   assert.equal(fakeMap({ place: { at: 'host' }, host: '77' }).lordAt(203, 280), null);
   assert.equal(fakeMap({ alpha: 0 }).lordAt(203, 280), null, 'given way to a scene: unseen, not pressable');
-  assert.equal(fakeMap({ own: false }).lordAt(203, 280), null, 'another player\'s character: as before (Q-FL40-1 open)');
   assert.ok(fakeMap({ place: { at: 'away' } }).lordAt(203, 280), 'its host on a march this browser holds no order of: it stands by its village');
   const m = fakeMap(), got = [];
   m.onSelect = h => got.push(h);
@@ -81,6 +81,25 @@ test('Q-LP40-1 (a): a character at the head of a host afield is hostAt\'s (the h
   assert.equal(got2[0].lord, undefined);
   // the page asks hostAt first: the village press comes only when no host is under the press
   assert.match(src('../../permutation-server/web/frontier/map/fmap.mjs'), /if \(!host && e && Number\.isFinite\(e\.clientX\) && this\.lod === 'tile' && !litHere\(\)\) \{\n\s+const lord = this\.lordAt\(e\.clientX, e\.clientY\)/);
+});
+
+test('Q-FL40-1 (a): a press on a RIVAL\'s figure by its village selects that village\'s tile (its card), not the bare tile', () => {
+  const m = fakeMap({ own: false }), got = [];
+  m.onSelect = h => got.push(h);
+  const under = tileHex(1, -1, 4);
+  m.tap({ tileQ: under.q, tileR: under.r, p: 1, q: -1, idx: 4 }, { clientX: 203, clientY: 280 });
+  assert.equal(got[0].idx, 9, 'the rival village\'s tile');
+  assert.deepEqual(got[0].lord, { p: 1, q: -1, tile: 9, own: false, faction: 2 });
+  // the same exceptions as the viewer's own figure: veiled, leading a host afield, a lit destination
+  assert.equal(fakeMap({ own: false, alpha: 0 }).lordAt(203, 280), null);
+  assert.equal(fakeMap({ own: false, place: { at: 'host' }, host: '77' }).lordAt(203, 280), null);
+  // the viewer's own figure wins over a rival's standing at the same spot
+  const both = fakeMap({ own: false });
+  const mine = { ...both.art.tokens[0], faction: 1, character: { ...both.art.tokens[0].character, own: true, at: '2,0,5', place: { at: 'home', p: 2, q: 0, tile: 5 } } };
+  both.art.tokens.unshift(mine);
+  assert.deepEqual(both.lordAt(203, 280), { p: 2, q: 0, tile: 5, own: true, faction: 1 });
+  both.art.tokens.reverse();
+  assert.deepEqual(both.lordAt(203, 280), { p: 2, q: 0, tile: 5, own: true, faction: 1 }, 'whatever the drawing order');
 });
 
 // ------------------------------------------------------------------ Q-LP40-2
@@ -336,4 +355,39 @@ test('Q-VPR389-1 (a) with ㉑ economy: an economy win\'s end line names the grea
   const sec = JSON.parse(JSON.stringify(GH.toldRecord(later, GH.endCastles(later, atEnd), null, GH.endEconomy(atEnd))));
   assert.deepEqual(GH.restoredEndEconomy(sec, later), GH.endEconomy(atEnd));
   assert.equal(GH.restoredEndEconomy({ ...sec, posted: 11 }, later), null);
+});
+
+test('Q-V389B-1 yes: an exploration win\'s end line names the marker (EN + JA); the claim stands "at the end", plants since go on "Since then"', () => {
+  const cs = [castle(0, 1, 50), castle(2, 3, 40), castle(4, 4, 0)];
+  const exp = (holder, since, recent) => ({ rules: DEMO_EXPLORATION, start: 12, marker: { p: 2, q: 2, tile: 20 }, holder, since, held: 0, legs: [], recent, reach: null });
+  const result = { state: 'lost', bell: 120, nations: [3], judgedBell: 120, paths: [{ path: 'exploration', nations: [3] }] };
+  const atEnd = rec(120, cs, { result, exploration: exp(3, 55, [{ bell: 40, kind: 'planted', nation: 1 }, { bell: 55, kind: 'lost', nation: 1, by: 3, held: 15 }, { bell: 55, kind: 'planted', nation: 3 }]) });
+  const end = GH.goalEvents(atEnd).find(e => e.key === 'end:120');
+  assert.equal(end.words.en, 'Dunmar won: it held the unexplored marker for 65 turns first. The game is over.');
+  assert.equal(end.words.ja, 'ダンマールの勝利：未踏の印を世界で最初に65ターン守り切りました。ゲームは終わりました。');
+  assert.doesNotMatch(end.words.en, /flag castles/);
+  // a tie of castles and the marker: both sentences
+  const tie = GH.goalEvents(rec(120, cs, { ...atEnd, result: { ...result, nations: [1, 3], state: 'won', paths: [{ path: 'territory', nations: [1] }, { path: 'exploration', nations: [3] }] } })).find(e => e.key === 'end:120');
+  assert.match(tie.words.en, /^Borealis won: it held 3 rival flag castles .* Dunmar won: it held the unexplored marker for 65 turns first\./);
+  // later: Ember took the marker from Dunmar at 130 (the loss and the plant of one turn are one line)
+  const later = rec(134, cs, { result, exploration: exp(4, 130, [...atEnd.exploration.recent, { bell: 130, kind: 'lost', nation: 3, by: 4, held: 75 }, { bell: 130, kind: 'planted', nation: 4 }]) });
+  setLang('en');
+  const m = GH.cardModel(GH.frozenRecord(later, GH.endCastles(later, atEnd)));
+  assert.equal(m.exploration.holder, 3, 'the marker as judged');
+  assert.deepEqual(m.since, ['Ember took the marker (turn 130)']);
+  const h = GH.cardHtml(m);
+  assert.match(h, /At the end, Dunmar held the marker: 65 \/ 65 turns\./);
+  assert.match(h, /Your claim at the end \(turn 120\): held 0 \/ 65 turns/);
+  assert.match(h, /data-dg-exp-frozen="120"/);
+  assert.match(h, /Since then: Ember took the marker \(turn 130\)\./);
+  assert.doesNotMatch(h, /data-dg-exp-go/);
+  setLang('ja');
+  const hj = GH.cardHtml(GH.cardModel(GH.frozenRecord(later, GH.endCastles(later, atEnd))));
+  assert.match(hj, /終わったとき（ターン 120）のあなたの国の印：0 \/ 65 ターン守った/);
+  assert.match(hj, /その後：エンバーが印を取った（ターン 130）。/);
+  // a loss with no plant after it: its own line; lines at or before the result: none
+  assert.deepEqual(GH.sinceMarker({ recent: [{ bell: 120, kind: 'planted', nation: 2 }, { bell: 125, kind: 'lost', nation: 3, held: 70 }] }, 120, GH.TEXT.ja), ['ダンマールが印を失った（ターン 125）']);
+  // before the result: the live line, no "at the end"
+  setLang('en');
+  assert.doesNotMatch(GH.cardHtml(GH.cardModel({ ...later, result: null })), /at the end/);
 });

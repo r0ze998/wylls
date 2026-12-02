@@ -1,5 +1,14 @@
 # M1 private playtest runbook (devnet configuration only)
 
+> **2026-12-01 (docs-ops-fix): a historical plan for the M1 rules, not the devnet procedure.** The devnet program that
+> exists (deployed 2026-11-23, upgraded since; world 3 running since 2026-11-26) is the *playable lane*, not this M1
+> release, and was set up by [`../devnet/NEW-WORLD-RUNBOOK.md`](../devnet/NEW-WORLD-RUNBOOK.md) (status block there).
+> Where this file differs from the code: `frontier-operator` cannot create the `M1_PLAYTEST` preset (its presets are
+> `S1_LOCAL_7D`, `S1_LOCAL_14D`, `S1_DEVNET_WIDE_7D`, `S1_DEVNET_WIDE_CONTINUOUS`, `S1_DEVNET_TERRITORY(_FAST)`,
+> `stack/src/operator.rs`); the owner abolished seasons, so the devnet world never ends (no step 13–14); the relay
+> command below now carries `--cluster devnet --public-proxy xff`, which the gateway requires off localnet; and the
+> ProgramData figure of §5 is an old build's (the S1 release is ≈ 8.99 SOL at 5,080, the playable `.so` ≈ 21.9 SOL).
+
 > **Status: not approved, not run.** The private devnet playtest (50–200 people, no money) is owner decision **O-M1-18, not approved** (DECISIONS part A). This runbook is the configuration and the order of steps the playtest would use; **no step of it has been executed**, no devnet account was created, funded or read, and nothing here authorises one. **Every devnet step — deploying, funding or airdropping, announcing a season, starting a keeper, relay or herald against devnet, even a read-only probe of a devnet RPC — needs its own owner approval at the time**, and so does any push (contract §13.8, DESIGN §12). Written by unit W6-E (contract v1.9 §11, wave 6).
 
 Related: [`RUN-A-KEEPER.md`](RUN-A-KEEPER.md) (keeper operation), [`M1-CONTRACT.md`](M1-CONTRACT.md) §8 (services), §10.3 (ports), §13.8 (after the exit), [`../DESIGN.md`](../DESIGN.md) §22 (the final C4 model, D18 and payer band).
@@ -21,7 +30,7 @@ Related: [`RUN-A-KEEPER.md`](RUN-A-KEEPER.md) (keeper operation), [`M1-CONTRACT.
 | Component | Binary / script | Where | Notes |
 |---|---|---|---|
 | Program | `permutation-frontier` release `.so` built by `scripts/build-frontier.sh` (SBPF v2; refuses the `oracle`, `trace` and `test-beacon` markers); sha256 recorded | devnet, new program id | deploy with `--max-len = round_up(1.25 × .so, 4 KiB)` (the script prints it); the **upgrade authority** is the only key that can `AnnounceSeason` (I-51): keep it offline between steps |
-| Season | preset **`M1_PLAYTEST`** = `M1_LOCAL_7D` with `join_gate` = the relay's gate public key (`frontier_abi::presets::m1_playtest(gate)`; the unset constant `PLAYTEST_GATE_UNSET` is not a valid key, so a season created without the operator's gate key refuses every Join) | on chain | 7 real days (`end_bell` 1,008), joins until bell 756 (day 5.25), genesis ring 3, `r_max` 16, reveal window 600 s, `tip_min` 14,668 lamports |
+| Season | preset **`M1_PLAYTEST`** = `M1_LOCAL_7D` with `join_gate` = the relay's gate public key (`frontier_abi::presets::m1_playtest(gate)`; the unset constant `PLAYTEST_GATE_UNSET` is not a valid key, so a season created without the operator's gate key refuses every Join) | on chain (**2026-12-01: `frontier-operator` cannot create this preset**; `scripts/devnet/devnet-profile.json` uses `S1_LOCAL_7D`) | 7 real days (`end_bell` 1,008), joins until bell 756 (day 5.25), genesis ring 3, `r_max` 16, reveal window 600 s, `tip_min` 14,668 lamports |
 | drand | quicknet, live, over HTTPS | public endpoints | the keeper and herald need a TLS path (§2 G1) |
 | Keeper A (operator roles) | `frontier-keeper` | operator host | every role (§2 of the keeper guide); ≥ 150 reveal payers, ≥ 32 delay payers, ≥ 4 funders |
 | Keeper B (public profile) | `frontier-keeper` | a second host or operator | roles `reveal`, `settle-departure`, `settle`, `claims`; its own master seed |
@@ -66,7 +75,8 @@ Each is a code change for a later unit (none is W6-E's), listed so the owner can
 
 11. Players open the herald's URL, connect a wallet, redeem an invite (Join co-signed by the relay's gate key), file a site ticket, and follow the onboarding card (first holding ≈ 11–21 minutes after filing, first clash report ≈ 31–41 minutes after the first march departs [model, DESIGN §2.3]).
 12. Watch (§6). Nightly: run `frontier-verify` over devnet (`--rpc`) into a dated report; any FAIL stops new invites until triaged.
-13. The season ends by rule at bell 1,008: anyone sends `EndSeason` (no keeper sends it: the operator does, `frontier-operator end-season`, DEVNET-DEPLOY-RUNBOOK §6c); keepers drain (every province resolved or skipped, every transit settled, cohorts closed).
+13. (Finite presets only — the owner abolished seasons on 2026-11-23 and the devnet world is continuous, so this and
+    step 14 never happen there.) The season ends by rule at bell 1,008: anyone sends `EndSeason` (no keeper sends it: the operator does, `frontier-operator end-season`, DEVNET-DEPLOY-RUNBOOK §6c); keepers drain (every province resolved or skipped, every transit settled, cohorts closed).
 
 **Phase D — wind-down**
 
@@ -78,10 +88,14 @@ Each is a code change for a later unit (none is W6-E's), listed so the owner can
 **Relay** (flags over `FRONTIER_*` environment variables over defaults; `permutation-gateway/src/frontier/config.mjs`):
 
 ```sh
+# Node's fetch speaks TLS (G1 is the Rust side). The two listeners are loopback only; the herald proxies /gw/*.
+# --cluster devnet: the default is localnet. --public-proxy is required off localnet (config.mjs): xff behind a TLS
+# proxy that sets X-Forwarded-For, none when the herald faces the browsers (DEVNET-DEPLOY-RUNBOOK §8 step 7, §8a).
 FRONTIER_OPERATOR_TOKEN=<secret> node permutation-gateway/src/frontier/server.mjs \
-  --rpc https://api.devnet.solana.com \            # Node's fetch speaks TLS; G1 is the Rust side
+  --cluster devnet --rpc https://api.devnet.solana.com \
   --program <PROGRAM_ID> --season <ID> \
-  --port 41030 --public-port 41033 \               # loopback only; the herald proxies /gw/*
+  --port 41030 --public-port 41033 \
+  --public-proxy xff \
   --herald http://127.0.0.1:41040 \
   --keeper http://127.0.0.1:41050 --keeper-token-file keeper-a/keeper.token \
   --pool-size 150 --master-seed-file relay/relay-master.seed \
@@ -89,7 +103,7 @@ FRONTIER_OPERATOR_TOKEN=<secret> node permutation-gateway/src/frontier/server.mj
   --state-file relay/relay-state.json --min-pool-sol 1
 ```
 
-Quotas (contract §8.3, defaults): 40 sponsored transactions per citizen per game day for days 0–6, then 20; burst 60; per-IP limits on `/f/relay` (40 burst, 2/s), `/f/join` (10, 0.2/s), `/f/reveal` (40, 2/s); sponsored Depart tips only at 14,668 / 22,002 / 29,336 lamports; `SetComputeUnitPrice` 0 on every sponsored shape. `X-Forwarded-For` is trusted only from the herald's loopback peer.
+Quotas (contract §8.3, defaults): 40 sponsored transactions per citizen per game day for days 0–6, then 20; burst 60; per-IP limits on `/f/relay` (40 burst, 2/s), `/f/join` (10, 0.2/s), `/f/reveal` (12, 0.5/s since fix-gw-highs; `/f/nudge` 10, 0.5/s; `permutation-gateway/src/frontier/app.mjs`); sponsored Depart tips only at 14,668 / 22,002 / 29,336 lamports; `SetComputeUnitPrice` 0 on every sponsored shape. `X-Forwarded-For` is trusted only from the herald's loopback peer.
 
 **Keeper A** (`keeper.toml`, see the keeper guide §5 for every key):
 
@@ -138,7 +152,7 @@ At 5,080 lamports per byte (mainnet since SIMD-0437); **devnet's rate was read a
 
 | Item | M1_PLAYTEST as it stands | Smaller option (a preset change, owner's choice) | Kind |
 |---|---|---|---|
-| Program ProgramData (`max_len` from the release build record, `round_up(1.25 × .so, 4 KiB)`: 1,097,728 B for the merged Phase B release `.so` of 875,768 B; 1,093,632 B for the W6-base 874,120 B) | ≈ 5.6 SOL (5.58 at 1,097,728 B) | same | float (until the program is closed) |
+| Program ProgramData (`max_len` from the release build record, `round_up(1.25 × .so, 4 KiB)`: 1,097,728 B for the merged Phase B release `.so` of 875,768 B; 1,093,632 B for the W6-base 874,120 B) | ≈ 5.6 SOL (5.58 at 1,097,728 B; 2026-12-01: today's S1 release `.so` is 1,413,240 B → `max_len` 1,769,472 → ≈ 8.99 SOL at 5,080, DEVNET-DEPLOY-RUNBOOK §1/§4) | same | float (until the program is closed) |
 | Creation bond | 1 SOL | 1 SOL | returned after a normal season |
 | ProvinceFunds (`pfund_initial`, all 817 provinces within ring 16) | 18 SOL | ≈ 2.7 SOL (rings ≤ 6: 127 provinces × 0.0215 SOL) | float |
 | DefencePool (`dpool_initial`) | 20 SOL | 2 SOL (at 200 players the model's p99 attacked bell costs < 0.002 SOL, §22.3) | returned if unspent |

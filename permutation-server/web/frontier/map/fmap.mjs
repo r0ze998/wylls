@@ -1678,9 +1678,10 @@ export class FrontierMap {
     return best;
   }
   /**
-   * (Q-LP40-1 (a)) The viewer's own character standing by its village under a point of the page (client px, as `hostAt`,
-   * the same hit area): `{p, q, tile (its VILLAGE's tile), own, faction}`, or null. One that leads a host afield is
-   * `hostAt`'s; one walking out with a column (no place by its village) is no one's.
+   * (Q-LP40-1 (a); owner r0ze 2026-12-02 Q-FL40-1 (a): every figure, a rival's too) A character standing by its village
+   * under a point of the page (client px, as `hostAt`, the same hit area): `{p, q, tile (its VILLAGE's tile), own,
+   * faction}`, or null. The viewer's own wins over a rival's that overlaps it (as `hostAt`). One that leads a host afield
+   * is `hostAt`'s; one walking out with a column (no place by its village) is no one's.
    */
   lordAt(clientX, clientY) {
     if (this.drawnLod !== 'tile' || !this.art) return null;
@@ -1689,8 +1690,8 @@ export class FrontierMap {
     let best = null, bd = Infinity;
     for (const tok of toks) {
       const ch = tok.character ?? null;
-      // (the viewer's own only: the owner's answer covers "your own figure"; another player's stays as before, Q-FL40-1)
-      if (!ch || !ch.own || ch.host || ch.leave || ch.place?.at === 'host' || ch.place?.at === 'arrived' || !(tok.alpha > 0)) continue;
+      // (Q-FL40-1 (a): a rival's figure is a press on ITS village — the village card, "Hostile to your nation", its lord)
+      if (!ch || ch.host || ch.leave || ch.place?.at === 'host' || ch.place?.at === 'arrived' || !(tok.alpha > 0)) continue;
       const at3 = String(ch.at ?? '').split(',').map(Number);
       if (at3.length !== 3 || !at3.every(Number.isInteger)) continue;
       const k = this.standAt(tok.x, tok.y)?.k ?? 1, at = this.project(tok.x, tok.y);
@@ -1698,8 +1699,8 @@ export class FrontierMap {
       const hw = Math.max(min, s * 0.34), up = Math.max(min * 2, s * 1.25), down = Math.max(min * 0.6, s * 0.22);
       const dx = clientX - at.x, dy = clientY - at.y;
       if (Math.abs(dx) > hw || dy < -up || dy > down) continue;
-      const d = Math.hypot(dx, dy + up * 0.4);
-      if (d < bd) { bd = d; best = { p: at3[0], q: at3[1], tile: at3[2], own: true, faction: tok.faction }; }
+      const d = Math.hypot(dx, dy + up * 0.4) - (ch.own ? 1000 : 0);
+      if (d < bd) { bd = d; best = { p: at3[0], q: at3[1], tile: at3[2], own: !!ch.own, faction: tok.faction }; }
     }
     return best;
   }
