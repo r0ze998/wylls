@@ -1280,6 +1280,16 @@ jobs:
         timeout-minutes: 4
         run: |
           node test-gaps-29-tail.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # test-gaps-31 (#421 fix-loop46): the goal card's marker part stands at the result through 60 turns of Keep looking
+      # and a reload, every path × winner / loser, EN + JA (its own check, smoke-exploration --after, joins: key-tests only)
+      - name: Walletless demo, the goal card stands at the result — 60 turns of Keep looking and a reload (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node test-gaps-31-frozen.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
