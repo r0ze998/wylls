@@ -118,6 +118,7 @@ import { startFx, motion as fxMotion, on as fxOn } from './fx/index.mjs';
 import { audio as fxAudio } from './fx/audio.mjs';
 import { speakerOn, speakerPress } from './fx/speaker.mjs';
 import { emit as fxEmit } from './fx/bus.mjs';
+import { tollBanner } from './fx/stage.mjs';
 import * as keephand from './hud/keephand.mjs';
 import * as provstrip from './hud/provstrip.mjs';
 import './fx/sheetfx.mjs';   // [uxs-art] the handover pack's sprite-sheet effects: they hang themselves on the effects bus (conquest seasons only)
@@ -3922,7 +3923,8 @@ function ringToll(bell, left = null) {
   if (!Number.isInteger(bell)) return;
   if (tollBell !== null && bell > tollBell) {
     const h = hud.activeHolding(FS);
-    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null });
+    // (recs-lp41-43, Q-LP43-3 (a): before Join — no nation yet, the nations sheet up — no banner; the bell and the dial only)
+    fxEmit('bell', { turn: bell, home: h && Number.isInteger(h.tile) ? { p: h.p, q: h.q, tile: h.tile } : null, banner: tollBanner(FS) });
     const dial = $('bell-pill');
     if (dial?.classList) { dial.classList.remove('toll'); void dial.offsetWidth; dial.classList.add('toll'); }
     // (a clock that runs fast: the page reads again now and when the turn before last is resolved)
@@ -4238,6 +4240,13 @@ export const HUD_ACTIONS = {
     if (!Number.isInteger(hi) || !h) return;
     leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
     selectVillage(hi, [0, 1, 2, 3, 4, 5].some(u => Number(h.reserve?.[u] ?? 0) >= 100) ? 'muster' : 'train');
+  },
+  // (recs-lp41-43, owner Q-LP41-2 (b): the demo goal card's "How to start" — "Build a Library" / "Build a Lumber camp or
+  //  Quarry": the active village with its building cards open. Opens the card only; nothing is ordered)
+  'village-build': () => {
+    if (FS.mode !== 'play' || !(FS.holdings ?? []).length) return;
+    leaveReport(); if (FS.compose) ACTIONS['compose-close'](); FS.guideOpen = false;
+    selectVillage(Math.max(0, Math.min(FS.holdings.length - 1, FS.activeHolding ?? 0)), 'build');
   },
   // the conquest guide's press (screens/conquestguide.mjs): the village with the step's card open, or a host with its list of keeps
   'cg-go': d => {

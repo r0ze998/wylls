@@ -24,6 +24,7 @@ import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
+import { pathEvents } from './pathchron.mjs';
 
 const KEYS = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
 const nationName = n => (Number.isInteger(n) && n >= 0 && n < 6 ? CIV_NAMES[KEYS[n]] : '—');
@@ -207,6 +208,31 @@ export const TEXT = {
     ownRace: parts => `Your own race goes on: ${[].concat(parts).join(', ')}.`,
     ownSci: (k, need) => `science ${k}/${need} techs`,
     ownEco: pct => `great work ${pct}%`,
+    // (recs-lp41-43, owner r0ze 2026-12-02 omakase = each question's recommended option; basis reports/research-path-guidance.md)
+    // Q-LP41-1 (a): the nearest rival win (path and turns) and "your best path" — Unciv's Global status / Civ VII's progress
+    //  against opponents (§1); the best path from the player's own progress, else the measured fastest (paths-balance §1–2)
+    racePath: { territory: 'the flag castles', science: 'science', economy: 'its great work', exploration: 'the unexplored marker' },
+    raceNear: (n, path, left, pace) => `Nearest rival win: ${n} by ${path}, ${left === 0 ? 'this turn' : `in about ${turnsEn(left)}`}${pace ? ' at this pace' : ''}.`,
+    raceLead: (n, what) => `Closest rival: ${n} (${what}).`,
+    raceWhat: { territory: (k, need) => `flag castles ${k}/${need}`, science: (k, need) => `techs ${k}/${need}`, economy: pct => `great work ${pct}%`, exploration: (held, hold) => `marker ${held}/${hold} turns` },
+    bestPath: { territory: 'the flag castles', science: 'science', economy: 'the great work', exploration: 'the unexplored marker' },
+    bestNow: (path, what) => `Your best path now: ${path} (${what}).`,
+    bestStart: 'Your best path at the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns); science takes about 90.',
+    // Q-LP41-2 (b): each path's "How to start" line with a button that opens the village's building cards — the per-path
+    //  next step of Unciv's victory columns / Civ VII's milestones (§2), in context (Andersen et al., CHI 2012)
+    sciStart: 'How to start: build a Library (+3 science an hour), then contribute your village’s science here.',
+    sciStartGo: 'Build a Library',
+    ecoStart: 'How to start: build a Lumber camp and a Quarry (wood and stone), then send caravans from here.',
+    ecoStartGo: 'Build a Lumber camp or Quarry',
+    // Q-LP41-3 (a): "risky" before a caravan goes (Nielsen: visibility of system status; §3)
+    ecoRisky: list => `Risky: ${[].concat(list).join('; ')}. A caravan passing next to a rival host is taken unless a host of yours stands there too.`,
+    ecoRiskMarch: (n, troops, turn) => `a ${n} host (${num(troops)} troops) marches on your road, arriving turn ${turn}`,
+    ecoRiskNear: (n, troops) => `a ${n} host (${num(troops)} troops) stands near your road`,
+    // Q-LP41-7 (a): a science warning says how to race it
+    sciRace: 'To race it: contribute science to the techs you still lack, or win first by another path.',
+    // Q-LP43-2 (a): a rival host marching on the marker the player holds — as the castles' "under attack"
+    warnExpInbound: (n, troops, turn, guard) => `Warning: a ${n} host (${num(troops)} troops) marches on your marker${turn !== null ? `, arriving turn ${turn}` : ''}. Your troops there: ${num(guard)}. Hosts → march a host, then "March here: reinforce the marker".`,
+    expInboundRow: (n, troops, turn, guard) => `A ${n} host (${num(troops)} troops) marches on the marker${turn !== null ? `: arrives turn ${turn}` : ''}. Your troops there: ${num(guard)}.`,
   },
   ja: {
     title: '目標：旗の城',
@@ -351,6 +377,23 @@ export const TEXT = {
     ownRace: parts => `あなたの道は続いています：${[].concat(parts).join('、')}。`,
     ownSci: (k, need) => `科学 技術${k}/${need}`,
     ownEco: pct => `大建造物 ${pct}%`,
+    racePath: { territory: '旗の城', science: '科学', economy: '大建造物', exploration: '未踏の印' },
+    raceNear: (n, path, left, pace) => `いちばん近いライバルの勝利：${n}（${path}）、${left === 0 ? 'このターン' : `${pace ? 'このままの速さで' : ''}あと${left}ターンほど`}。`,
+    raceLead: (n, what) => `いちばん進んでいるライバル：${n}（${what}）。`,
+    raceWhat: { territory: (k, need) => `旗の城 ${k}/${need}`, science: (k, need) => `技術 ${k}/${need}`, economy: pct => `大建造物 ${pct}%`, exploration: (held, hold) => `印 ${held}/${hold}ターン` },
+    bestPath: { territory: '旗の城', science: '科学', economy: '大建造物', exploration: '未踏の印' },
+    bestNow: (path, what) => `いまのあなたのおすすめの道：${path}（${what}）。`,
+    bestStart: 'はじめのおすすめの道：旗の城。試験対局では、どの国でもいちばん早く勝てる道です（およそ56ターン）。科学はおよそ90ターンかかります。',
+    sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
+    sciStartGo: '書庫を建てる',
+    ecoStart: '始め方：伐採場と石切り場を建て（木材と石材）、ここから隊商を出します。',
+    ecoStartGo: '伐採場か石切り場を建てる',
+    ecoRisky: list => `危険：${[].concat(list).join('。')}。ライバルの軍勢の隣を通る隊商は、あなたの軍勢もそこにいないかぎり奪われます。`,
+    ecoRiskMarch: (n, troops, turn) => `${n}の軍勢（${num(troops)}兵）があなたの道へ進軍中、ターン ${turn} に着きます`,
+    ecoRiskNear: (n, troops) => `${n}の軍勢（${num(troops)}兵）があなたの道の近くにいます`,
+    sciRace: '追いかけるには：まだ覚えていない技術に科学を差し出すか、ほかの道で先に勝ちましょう。',
+    warnExpInbound: (n, troops, turn, guard) => `警告：${n}の軍勢（${num(troops)}兵）があなたの印へ進軍中です${turn !== null ? `（ターン ${turn} に着きます）` : ''}。そこにいるあなたの兵：${num(guard)}。軍勢 → 進軍を開き、「ここへ進軍：印の守りを増やす」を押します。`,
+    expInboundRow: (n, troops, turn, guard) => `${n}の軍勢（${num(troops)}兵）が印へ進軍中${turn !== null ? `：ターン ${turn} に着きます` : ''}。そこにいるあなたの兵：${num(guard)}。`,
   },
 };
 const T = () => TEXT[lang() === 'en' ? 'en' : 'ja'];
@@ -376,7 +419,7 @@ export function cardModel(g) {
     // (fix-loop36, loop-play36 nit-5: the castles the need asks for are all held long, and the world has not judged yet —
     //  its judge runs after the turn's resolve, and the result came ~3 turns (~36 s) after the third ✓ with no word)
     confirming: !g.result && posted && (me?.capturedLong ?? 0) >= g.need,
-    castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g) };
+    turn: g.turn, castles, rivals, nextWave: g.nextWave !== null && g.nextWave !== undefined ? Math.max(0, g.nextWave - g.turn) : null, waveTroops: g.waveTroops, late: g.late === true && g.nextWave !== null && g.nextWave !== undefined ? (g.rules.lateEvery ?? null) : null, result: g.result, player: g.player, turnSecs: g.turnSecs, posted_: g.posted, science: scienceModel(g), economy: economyModel(g), exploration: explorationModel(g) };
 }
 
 /**
@@ -391,7 +434,7 @@ export function scienceModel(g) {
     first: x.first ?? null, knownBy: (x.knownBy ?? []).length }));
   const rivals = (s.known ?? []).map((k, n) => ({ nation: n, k, favours: g.favours?.[n] ?? null })).filter(x => x.nation !== g.player && (x.k > 0 || x.favours === 'science'))
     .sort((a, b) => b.k - a.k || a.nation - b.nation);
-  return { need, cost: s.rules?.cost ?? null, started: s.start !== null && s.start !== undefined, known: mine, village: s.village ?? 0, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
+  return { need, cost: s.rules?.cost ?? null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, known: mine, village: s.village ?? 0, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
 }
 
 const pct = x => Math.floor(100 * Math.max(0, Math.min(1, Number(x) || 0)));
@@ -427,7 +470,9 @@ export function explorationModel(g) {
   //  was at the result's turn, as the other parts stop offering orders there)
   const at = g.result && Number.isInteger(g.result.bell) ? markerAt(x, g.result.bell) : { holder: x.holder ?? null, held: x.held ?? 0, recent: x.recent ?? [] };
   return { rules: x.rules, started: x.start !== null && x.start !== undefined, marker: x.marker ?? null, holder: at.holder, held: at.held, hold: x.rules.holdBells, min: x.rules.minTroops,
-    mine: at.holder !== null && at.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: at.recent, reach: x.reach ?? null, player: g.player, over: !!g.result };
+    mine: at.holder !== null && at.holder === g.player, legs, steps: legs.reduce((a, l) => a + (l.steps ?? 0), 0), recent: at.recent, reach: x.reach ?? null, player: g.player, over: !!g.result,
+    // (recs-lp41-43, Q-LP43-2 (a): the rival hosts marching on the marker and the player's troops on it — liveworld exploreThreat)
+    inbound: Array.isArray(x.inbound) ? x.inbound : [], guard: Number.isFinite(x.guard) ? x.guard : 0 };
 }
 
 /**
@@ -457,7 +502,7 @@ export function explorationRows(xm, t = T(), { composing = false } = {}) {
   const far = xm.legs.length && !over ? `<p class="dg-muted" data-dg-exp-legs="${xm.legs.length}">${esc(t.expFar(xm.steps, xm.legs.length))}</p>` : '';
   const go = over ? '' : !composing ? `<p class="dg-muted">${esc(t.expHowto)}</p>` : `<p>${xm.legs.filter(l => !l.last).map((l, i) => `<button type="button" data-act="dest-quick" data-p="${l.p}" data-q="${l.q}" data-tile="${l.tile}" data-dg-exp-stop="${i + 1}">${esc(t.expStop(i + 1))}</button> `).join('')}<button type="button" data-act="dest-quick" data-p="${xm.marker.p}" data-q="${xm.marker.q}" data-tile="${xm.marker.tile}" data-dg-exp-go="1">${esc(xm.mine ? t.expReinforce : xm.holder === null ? t.expGo : t.expTake(nationName(xm.holder)))}</button></p>`;
   const recent = xm.recent.slice(-3).map(y => (y.kind === 'planted' ? t.expPlantedLine(nationName(y.nation), y.bell) : y.kind === 'lost' ? t.expLostLine(nationName(y.nation), y.bell, y.held) : null)).filter(Boolean).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
-  return `<p class="${xm.holder !== null && !xm.mine && !over ? 'dg-rival' : over ? 'dg-muted' : 'dg-me'}" data-dg-exp-holder="${xm.holder ?? ''}">${esc(status)}</p>${far}${go}${recent}`;
+  return `<p class="${xm.holder !== null && !xm.mine && !over ? 'dg-rival' : over ? 'dg-muted' : 'dg-me'}" data-dg-exp-holder="${xm.holder ?? ''}">${esc(status)}</p>${expInboundRow(xm, t)}${far}${go}${recent}`;
 }
 
 /** The great work's rows (HTML): the materials with their bars, the caravan button, the road, the rivals and the player's last caravans. Pure. */
@@ -479,7 +524,7 @@ export function economyRows(em, t = T(), { busy = false, composing = false, over
     if (x.kind === 'taken') return t.ecoRaidLine(nationName(x.nation), x.bell, lootOf(em.rules, x.cargo).reduce((a, k) => a + k, 0));
     return t.ecoArrivedLine(x.bell, x.cargo.reduce((a, k) => a + k, 0));
   }).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
-  return `<ul>${mats}</ul><p class="dg-muted" data-dg-village="${em.village.join('/')}">${esc(t.ecoVillage(em.village))}</p><p class="dg-muted">${esc(t.ecoOnRoad(em.onRoad, em.max))}</p>${blocked}${send}${rivals ? `<ul>${rivals}</ul>` : ''}${em.rivalRoads.length ? `<p class="dg-muted">${esc(t.ecoRoads)}</p>` : ''}${recent}`;
+  return `<ul>${mats}</ul><p class="dg-muted" data-dg-village="${em.village.join('/')}">${esc(t.ecoVillage(em.village))}</p><p class="dg-muted">${esc(t.ecoOnRoad(em.onRoad, em.max))}</p>${blocked}${ecoRiskRow(em, t, over)}${send}${rivals ? `<ul>${rivals}</ul>` : ''}${em.rivalRoads.length ? `<p class="dg-muted">${esc(t.ecoRoads)}</p>` : ''}${recent}`;
 }
 
 /** The science rows (HTML): one row a tech, a "Contribute N" button while the village has science and the tech is open. Pure. */
@@ -511,6 +556,113 @@ export function pickWords(m, t = T()) {
 /** Whether caravan `id` (the one the card's "Caravan sent" line tells) has ended in goal record `g`: delivered or taken. Pure. */
 export function ecoSaidGone(g, id) {
   return id !== null && id !== undefined && (g?.economy?.recent ?? []).some(x => x.caravan === id && (x.kind === 'taken' || x.kind === 'delivered'));
+}
+
+/**
+ * (recs-lp41-43, owner Q-LP41-1 (a)) The race between the paths for the card's line, from the card's model `m` and the
+ * rivals' great-work shares this page has seen (`eco`: Map nation → [{turn, share}] oldest first, for a pace). Pure.
+ * - `near`: the rival win with the fewest turns left that the page can tell — a rival at the castle need (its own reach
+ *   turn), a rival holding the marker (the hold left), a science rival (its pace so far: turns per tech since research
+ *   started), a great work (its pace over the last ≤ 24 turns, leaving out its first 12 turns of building: a work's
+ *   opening stock goes in at once, and a pace read over it said "about 20 turns" for works that took 90 — ECO_PACE) — or null;
+ * - `lead`: without such a count, the rival furthest along any path (or null);
+ * - `best`: the player's path furthest along; with none started, the measured fastest (the flag castles: reports/
+ *   paths-balance.md §1–2, every nation's castle rush wins in about 56 turns; science about 90).
+ * → `{near, lead, best}`; null before the goal is posted, after a result, or in a castles-only world.
+ */
+export const ECO_PACE = Object.freeze({ skip: 12, window: 24, least: 12 });
+/** The sample a great work's pace is read from (raceOf): the oldest within the last `window` turns once `skip` turns have passed since its first share, at least `least` turns back; else null. Pure. */
+export function ecoBase(samples, turn) {
+  if (!Array.isArray(samples) || !samples.length || !Number.isInteger(turn)) return null;
+  const from = samples[0].turn + ECO_PACE.skip, ok = samples.filter(x => x.turn >= from && x.turn <= turn - ECO_PACE.least);
+  return ok.find(x => x.turn >= turn - ECO_PACE.window) ?? ok[ok.length - 1] ?? null;
+}
+export function raceOf(m, eco = new Map()) {
+  if (!m.posted || m.result || !(m.science || m.economy || m.exploration)) return null;
+  const turn = m.turn, cands = [], prog = [];
+  for (const r of m.rivals) {
+    if (r.left !== null && r.left !== undefined) cands.push({ nation: r.nation, path: 'territory', left: r.left, pace: false });
+    prog.push({ nation: r.nation, path: 'territory', f: r.captured / Math.max(1, m.need), what: [r.captured, m.need] });
+  }
+  const sm = m.science;
+  if (sm) for (const r of sm.rivals) {
+    if (r.k <= 0) continue;
+    prog.push({ nation: r.nation, path: 'science', f: r.k / sm.need, what: [r.k, sm.need] });
+    if (Number.isInteger(sm.start) && Number.isInteger(turn) && turn > sm.start) {
+      const per = (turn - sm.start) / r.k;
+      cands.push({ nation: r.nation, path: 'science', left: Math.max(0, Math.ceil(per * sm.need - (turn - sm.start))), pace: true });
+    }
+  }
+  const em = m.economy;
+  if (em) for (const r of em.rivals) {
+    if (!(r.share > 0)) continue;
+    prog.push({ nation: r.nation, path: 'economy', f: r.share, what: [r.pct] });
+    const s0 = ecoBase(eco.get(r.nation), turn);
+    if (s0 && r.share > s0.share) {
+      const pace = (r.share - s0.share) / (turn - s0.turn);
+      cands.push({ nation: r.nation, path: 'economy', left: Math.max(0, Math.ceil((1 - r.share) / pace)), pace: true });
+    }
+  }
+  const xm = m.exploration;
+  if (xm && xm.holder !== null && xm.holder !== undefined && !xm.mine) {
+    cands.push({ nation: xm.holder, path: 'exploration', left: Math.max(0, xm.hold - xm.held), pace: false });
+    prog.push({ nation: xm.holder, path: 'exploration', f: xm.held / Math.max(1, xm.hold), what: [xm.held, xm.hold] });
+  }
+  const near = cands.length ? [...cands].sort((a, b) => a.left - b.left || (a.pace ? 1 : 0) - (b.pace ? 1 : 0) || a.nation - b.nation)[0] : null;
+  const lead = !near && prog.some(x => x.f > 0) ? [...prog].sort((a, b) => b.f - a.f || a.nation - b.nation)[0] : null;
+  // the player's own progress on each path, 0..1
+  const own = [{ path: 'territory', f: (m.capturedLong + 0.5 * Math.max(0, m.captured - m.capturedLong)) / Math.max(1, m.need), what: [m.capturedLong, m.need] }];
+  if (sm) {
+    const part = Math.max(0, ...sm.techs.filter(x => !x.known && x.cost).map(x => Math.min(1, x.pledged / x.cost)));
+    own.push({ path: 'science', f: (sm.known + part) / sm.need, what: [sm.known, sm.need] });
+  }
+  if (em) own.push({ path: 'economy', f: em.share, what: [em.pct] });
+  if (xm) own.push({ path: 'exploration', f: xm.mine ? xm.held / Math.max(1, xm.hold) : 0, what: [xm.mine ? xm.held : 0, xm.hold] });
+  const top = [...own].sort((a, b) => b.f - a.f)[0];
+  return { near, lead, best: top.f > 0 ? top : null };
+}
+
+/** The card's race lines (HTML) for `race` (raceOf): the nearest rival win (or the rival furthest along), and the player's best path. Pure. */
+export function raceRows(race, t = T()) {
+  if (!race) return '';
+  const rival = race.near ? `<p class="dg-rival" data-dg-race="${race.near.nation}/${race.near.path}/${race.near.left}">${esc(t.raceNear(nationName(race.near.nation), t.racePath[race.near.path], race.near.left, race.near.pace))}</p>`
+    : race.lead ? `<p class="dg-rival" data-dg-race="${race.lead.nation}/${race.lead.path}/">${esc(t.raceLead(nationName(race.lead.nation), t.raceWhat[race.lead.path](...race.lead.what)))}</p>` : '';
+  const best = race.best ? `<p class="dg-me" data-dg-best="${race.best.path}">${esc(t.bestNow(t.bestPath[race.best.path], t.raceWhat[race.best.path](...race.best.what)))}</p>` : `<p class="dg-me" data-dg-best="start">${esc(t.bestStart)}</p>`;
+  return `${rival}${best}`;
+}
+
+/**
+ * (recs-lp41-43, owner Q-LP41-3 (a)) The "risky" line of the player's road (HTML): the rival hosts that can reach it —
+ * an ambush on its way (with its arrival turn), hosts standing near it — from the road's `risk` (liveworld econRisk).
+ * '' while the road is blocked (the blocked line stands), after the result, or with no risk. Pure.
+ */
+export function ecoRiskRow(em, t = T(), over = false) {
+  const risk = em?.road?.risk ?? [];
+  if (over || !risk.length || em.blocked.length || em.share >= 1) return '';
+  const march = risk.filter(x => Number.isInteger(x.arrive)).sort((a, b) => a.arrive - b.arrive), near = risk.filter(x => !Number.isInteger(x.arrive)).sort((a, b) => b.troops - a.troops);
+  const parts = [...march.slice(0, 2).map(x => t.ecoRiskMarch(nationName(x.nation), x.troops, x.arrive)), ...near.slice(0, 1).map(x => t.ecoRiskNear(nationName(x.nation), x.troops))];
+  return `<p class="dg-rival" data-dg-risky="${risk.length}">${esc(t.ecoRisky(parts))}</p>`;
+}
+
+/**
+ * (recs-lp41-43, owner Q-LP41-2 (b)) A path's "How to start" line with its button (HTML) — the button opens the village's
+ * building cards (the page's `village-build`, app.mjs; nothing is ordered) — shown while the player has not started that
+ * path: science with no tech known and nothing contributed, the great work at 0 % with no caravan on the road. Pure.
+ */
+export function startRow(path, part, t = T(), over = false) {
+  if (over || !part || !part.started) return '';
+  if (path === 'science' && (part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
+  if (path === 'economy' && (part.share > 0 || part.onRoad > 0 || (part.recent ?? []).length)) return '';
+  const [line, go] = path === 'science' ? [t.sciStart, t.sciStartGo] : [t.ecoStart, t.ecoStartGo];
+  return `<p class="dg-muted" data-dg-start="${path}">${esc(line)} <button type="button" data-act="village-build" data-dg-start-go="${path}">${esc(go)}</button></p>`;
+}
+
+/** (recs-lp41-43, owner Q-LP43-2 (a)) The marker part's row for the rival hosts marching on the marker the player holds (HTML). Pure. */
+export function expInboundRow(xm, t = T()) {
+  const on = (xm?.inbound ?? []).filter(i => i.moving !== false);
+  if (!xm || xm.over || !xm.mine || !on.length) return '';
+  const x = [...on].sort((a, b) => (a.arrive ?? 1e9) - (b.arrive ?? 1e9) || b.troops - a.troops)[0];
+  return `<p class="dg-rival" data-dg-exp-inbound="${x.nation}">${esc(t.expInboundRow(nationName(x.nation), x.troops, Number.isInteger(x.arrive) ? x.arrive : null, xm.guard ?? 0))}</p>`;
 }
 
 /** The result screen's words for result `r` (item ㉑: which path won). → `{paths: [keys], text}`. Pure. */
@@ -661,6 +813,12 @@ export function goalAlerts(prev, g, attacked = []) {
     if (w.holder === g.player && x.holder !== g.player) out.push({ key: `expL:${g.turn}`, kind: 'expLost', nation: x.holder, bell: g.turn, castle: null });
     if (x.holder !== null && x.holder !== undefined && x.holder !== g.player && x.holder === w.holder && (w.held ?? 0) * 2 < hold && x.held * 2 >= hold) out.push({ key: `expH:${x.holder}:${x.since}`, kind: 'expHalf', nation: x.holder, left: Math.max(0, hold - x.held), bell: g.turn, castle: null });
   }
+  // (recs-lp41-43, owner Q-LP43-2 (a): a rival host sets out for the marker the player holds — once a host, as the
+  //  castles' "under attack" — with its troops, its arrival turn when its march ends there, and the player's troops on it)
+  if (g.exploration && prev.exploration && g.exploration.holder === g.player) {
+    const had = new Set(prev.exploration.holder === g.player ? (prev.exploration.inbound ?? []).filter(i => i.moving !== false).map(i => i.host) : []);
+    for (const i of g.exploration.inbound ?? []) if (i.moving !== false && !had.has(i.host)) out.push({ key: `expIn:${i.host}`, kind: 'expInbound', nation: i.nation, troops: i.troops, arrive: Number.isInteger(i.arrive) ? i.arrive : null, guard: g.exploration.guard ?? 0, bell: g.turn, castle: null });
+  }
   // (Q-LP39-3 (a): a rival at the need that dropped below it — read from the earlier record, so a rival no longer listed
   //  in `progress` counts as 0; the castle named is one it held before and holds no more)
   if (need >= 2) for (const y of prev.progress ?? []) {
@@ -771,7 +929,9 @@ function alertWords(a, fact = false) {
     if (a.kind === 'ecoTaken') return t.warnEcoTakenFact(nationName(a.nation), a.bell);
   }
   if (a.kind === 'near') return t.warnNear(nationName(a.nation), a.k, a.need);
-  if (a.kind === 'sciNear') return t.warnSciNear(nationName(a.nation), a.k, a.need);
+  // (recs-lp41-43, owner Q-LP41-7 (a): the science warning says how to race it)
+  if (a.kind === 'sciNear') return `${t.warnSciNear(nationName(a.nation), a.k, a.need)}${lang() === 'ja' ? '' : ' '}${t.sciRace}`;
+  if (a.kind === 'expInbound') return t.warnExpInbound(nationName(a.nation), a.troops, a.arrive, a.guard);
   if (a.kind === 'sciFull') return t.warnSciFull(nationName(a.nation), a.need);
   if (a.kind === 'ecoNear') return t.warnEcoNear(nationName(a.nation), a.pct);
   if (a.kind === 'ecoTaken') return t.warnEcoTaken(nationName(a.nation), a.bell);
@@ -806,7 +966,7 @@ export function endWarnings(feed, end) {
 export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted';
 
 /** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
-const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFull: 2, near: 3, sciNear: 3, ecoNear: 3, expRival: 3, expHalf: 2, attacked: 4, ecoTaken: 4, expLost: 1 });
+const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFull: 2, near: 3, sciNear: 3, ecoNear: 3, expRival: 3, expHalf: 2, attacked: 4, ecoTaken: 4, expLost: 1, expInbound: 2 });
 /**
  * The warnings of one look as ONE notice (verify-pr346): a phone shows one notice, so two warnings of the same moment —
  * loop-play33's own castle taken together with a rival's 2/3 — hid one of them for good. One warning: alertNotice's own.
@@ -897,6 +1057,7 @@ const CSS = `
 #demo-goal li .dg-bar i{display:block;height:4px;background:#ffd24d;border-radius:2px}
 #demo-goal li.dg-rivalbar .dg-bar i{background:#e0604f}
 #demo-goal li button{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 7px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;flex:none}
+#demo-goal button[data-dg-start-go]{background:#c9a24a;color:#1a1408;border:0;border-radius:6px;padding:3px 9px;margin-top:3px;min-height:30px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
 #demo-goal .dg-rival{color:#ffb4a6;font-weight:600}
 #demo-goal .dg-muted{opacity:.8;font-size:12px}
 #demo-goal h3.dg-path{margin:8px 0 3px;font-size:12.5px;letter-spacing:.02em;color:#ffd24d;border-top:1px solid rgba(201,162,74,.4);padding-top:6px}
@@ -953,7 +1114,7 @@ function markerSvg(n) {
  * (owner r0ze 2026-11-30 Q-LP38-1 (a): once the game has a result the pill is "You won/lost — Play again" — the demo's
  *  Play again, data-demo-reset — and a result line stands under the rule; no rival "wins in N" line, no march advice.)
  */
-export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '' } = {}) {
+export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), guards = new Map(), folded = false, now = Date.now(), sciBusy = false, sciSaid = '', ecoBusy = false, ecoSaid = '', race = null } = {}) {
   let body;
   const sm = m.science, em = m.economy, xm = m.exploration, any = anyRuleOf(m, t);
   if (!m.posted) body = `<p>${esc(t.pick(m.need, m.hold))}</p>${any ? `<p class="dg-rule">${esc(any)}</p>` : ''}`;
@@ -967,15 +1128,15 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     body = `<p class="dg-rule">${esc(t.rule(m.need, m.hold))}</p>${any ? '' : ended}<p class="dg-me" data-dg-me="${m.captured}" data-dg-long="${m.capturedLong}">${esc(t.yours(m.capturedLong, m.need, m.captured))}</p>${m.confirming ? `<p class="dg-me dg-confirming" role="status">${esc(t.confirming(m.need))}</p>` : ''}<ul>${items}</ul>${rivals}
       ${m.nextWave !== null ? `<p class="dg-muted">${esc(t.wave(m.nextWave, m.waveTroops))}</p>` : ''}${m.late ? `<p class="dg-muted">${esc(t.late(m.late))}</p>` : ''}${composing || m.result ? '' : `<p class="dg-muted">${esc(t.howto)}</p>`}`;
     // (item ㉑: the science path under the castles, and the one-line "any one path" rule above them)
-    if (any) body = `<p class="dg-rule dg-any">${esc(any)}</p>${ended}<h3 class="dg-path">${esc(t.pathName.territory)}</h3>${body}`;
+    if (any) body = `<p class="dg-rule dg-any">${esc(any)}</p>${raceRows(race, t)}${ended}<h3 class="dg-path">${esc(t.pathName.territory)}</h3>${body}`;
     // (fix-loop46, loop-play46 nit-2: the last Contribute's line — "You contributed 60 science to Masonry. …" — stood from
     //  t82 through the Victory at t131 to t179; it goes at the result, as the Contribute buttons do)
     if (sm) body = `${body}<section class="dg-sci" data-dg-sci="${sm.known}"><h3 class="dg-path">${esc(t.sciTitle)}</h3>
-      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p><p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
+      <p class="dg-rule">${esc(t.sciRule(sm.need, sm.cost))}</p><p class="dg-me">${esc(t.sciYours(sm.known, sm.need))}</p><p class="dg-muted" data-dg-village="${sm.village}">${esc(t.sciVillage(sm.village, sm.perHour))}</p>${startRow('science', sm, t, !!m.result)}${sm.started && !m.result ? `<p class="dg-muted" data-dg-sci-wait="1">${esc(t.sciWait(perTurnOf(sm.perHour)))}</p>` : ''}
       <ul>${scienceRows(sm, t, sciBusy, !!m.result)}</ul>${sm.rivals.slice(0, 3).map(r => `<p class="dg-rival">${esc(t.sciRival(nationName(r.nation), r.k, sm.need))}</p>`).join('')}${sciSaid && !m.result ? `<p class="dg-me" role="status">${esc(sciSaid)}</p>` : ''}<p class="dg-muted">${esc(t.sciNote)}</p></section>`;
     // (item ㉑ economy: the great work under science)
     if (em) body = `${body}<section class="dg-eco" data-dg-eco="${em.pct}"><h3 class="dg-path">${esc(t.ecoTitle)}</h3><p class="dg-rule">${esc(t.ecoRule(...em.cost))}</p><p class="dg-rule">${esc(t.ecoRaidRule)}</p>
-      <p class="dg-me">${esc(t.ecoYours(em.pct))}</p>${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}<p class="dg-muted">${esc(t.ecoNote)}</p></section>`;
+      <p class="dg-me">${esc(t.ecoYours(em.pct))}</p>${startRow('economy', em, t, !!m.result)}${economyRows(em, t, { busy: ecoBusy, composing, over: !!m.result })}${ecoSaid ? `<p class="dg-me" role="status">${esc(ecoSaid)}</p>` : ''}<p class="dg-muted">${esc(t.ecoNote)}</p></section>`;
     // (item ㉑ exploration: the unexplored marker under the great work)
     if (xm) body = `${body}<section class="dg-exp" data-dg-exp="${xm.mine ? xm.held : 0}"><h3 class="dg-path">${esc(t.expTitle)}</h3><p class="dg-rule">${esc(t.expRule(xm.min, xm.hold))}</p>
       <p class="dg-me">${esc(t.expYours(xm.mine ? xm.held : 0, xm.hold))}</p>${explorationRows(xm, t, { composing })}<p class="dg-muted">${esc(t.expNote)}</p></section>`;
@@ -1030,6 +1191,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  and the HUD: from <body> their z-index 2 put them over everything in it — the right drawer, its report, the notices)
   (doc.getElementById('frontier') ?? doc.body).appendChild(flags);
   let map = null, last = null, dismissed = null, html = '', pressing = 0, flagsHtml = '', recKey = '';
+  const ecoSeen = new Map();
+  let ecoSeenFor = null;
   // the warnings: the last record seen (null until the first: a reload tells nothing old), the world's clash records read
   // so far, the keys told, the card's flash and the castles it marks
   let prevRec = null, clashAfter = null, flashUntil = 0, guards = new Map();
@@ -1110,7 +1273,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const composing = !!doc.getElementById('mc-title');
     if (!force && pressing && Date.now() - pressing < 3000) return;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
-    const next = cardHtml(m, t, { composing, alertAt, guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid });
+    const next = cardHtml(m, t, { composing, alertAt, guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, race: raceOf(m, ecoSeen) });
     if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
@@ -1196,7 +1359,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     //  chronicleRows `castles`; oldest first, as the conquest keeps' events. No redraw is asked for them: a castle changes
     //  hands in a clash, whose own CLASH record the page's chronicle poll reads and draws — and the panel is asked to redraw
     //  once per notice only, test-gaps-16)
-    const moved = castleEvents(prevRec, g).filter(e => !chron.has(e.key));
+    // (recs-lp41-43, Q-LP41-4 (a): the science and economy paths' lines too — techs learned, the player's caravans — under "Growth")
+    const moved = [...castleEvents(prevRec, g), ...pathEvents(prevRec, g)].filter(e => !chron.has(e.key));
     if (moved.length && FS) {
       for (const e of moved) chron.add(e.key);
       FS.demoCastles = [...(FS.demoCastles ?? []), ...moved.map(e => ({ ...e, seq: `dg-${e.key}` }))].sort((x, y) => x.bell - y.bell);
@@ -1247,6 +1411,14 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
+      // (recs-lp41-43, Q-LP41-1 (a): each rival great work's shares as this page saw them, a turn each — its pace for the race line)
+      if (last && (last.posted !== ecoSeenFor)) { ecoSeen.clear(); ecoSeenFor = last.posted; }
+      for (const x of last?.economy?.sites ?? []) {
+        if (!(x.share > 0)) continue;
+        const a = ecoSeen.get(x.nation) ?? [];
+        if (!a.length || a[a.length - 1].turn !== last.turn) { a.push({ turn: last.turn, share: x.share }); if (a.length > 60) a.splice(1, a.length - 60); }
+        ecoSeen.set(x.nation, a);
+      }
       if (last) { await warn(live, last); settleTails(live, last); }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)

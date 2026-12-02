@@ -1513,6 +1513,11 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 /* a chip: one state word */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 3px; border: 1px solid rgba(60,48,20,.4); background: rgba(255,255,255,.4); color: var(--ink); font: 650 var(--t1)/1.5 var(--ui); white-space: nowrap; }
 .chip .ic { width: 13px; height: 13px; }
+/* (recs-lp41-43, Q-LP42-3 (a)) another nation's village: its relation mark and word beside the nation (map/relation.mjs) */
+.chip .rel-tag { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; padding-left: 5px; border-left: 1px solid rgba(60,48,20,.35); }
+.chip .rel-tag b { font-size: 11px; letter-spacing: .03em; }
+.chip .rel-tag-hostile b { color: #81242c; }
+.chip .rel-tag-ally b { color: #17422c; }
 .chip-ok { border-color: #2e6b4c; background: #dcecdf; color: #17422c; }
 .chip-warn { border-color: #9a7214; background: #f6e7c0; color: #4f3a05; }
 .chip-bad { border-color: #9b2f24; background: #f3d3cc; color: #5d1c12; }

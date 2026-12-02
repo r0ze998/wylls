@@ -38,6 +38,10 @@ export const TEXT = {
     castles: 'Or march on a flag castle:',
     // (demo-phone-layout2, owner r0ze 2026-11-30 Q-LP36-1 a: the castle list folded behind one row, so the map shows)
     castlesFold: n => `March on a flag castle (${n})`,
+    // (recs-lp41-43, owner Q-LP42-4 (a): the unexplored marker in the March card's quick list — Freeciv's goto list of
+    //  destinations, research-path-guidance §7; the flag-castle list's own pattern)
+    marker: 'The unexplored marker', markerTake: n => `Take the marker from ${n}`, markerReinforce: 'Reinforce the marker',
+    markerStop: (k, n) => `stop ${k} of ${n} on the way`,
     castle: n => `${n}'s castle`, march: 'March here',
     away: n => (n === 1 ? '1 tile away' : `${n} tiles away`),
     // (owner r0ze 2026-11-30 14:55 Q-LP39-1 (a) + (b): more than 3 notices came while the order sheet was up)
@@ -52,6 +56,8 @@ export const TEXT = {
     chart: '全体図', back: '戻る',
     castles: '旗の城へ進軍する：',
     castlesFold: n => `旗の城へ進軍する（${n}）`,
+    marker: '未踏の印', markerTake: n => `${n}から印を奪う`, markerReinforce: '印の守りを増やす',
+    markerStop: (k, n) => `途中の${n}か所のうち${k}つ目`,
     castle: n => `${n}の城`, march: 'ここへ進軍',
     away: n => `${n} マス先`,
     heldMany: n => `選んでいるあいだに：知らせ ${n} 件 — その他 → お知らせ`,
@@ -123,7 +129,7 @@ let started = null;
 /** Once per page: the style, the upright notice and the press handlers of the chosen options. */
 export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
   if (!doc || started) return started;
-  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
+  const st = { doc, choice, auto: null, seen: new WeakSet(), castles: [], marker: null, castlesAt: 0, castlesOpen: false, pending: null, guideAt: 0, frontier: () => doc.getElementById('frontier') ?? doc.body };
   started = st;
   const style = doc.createElement('style');
   style.id = 'demo-phone-style'; style.textContent = CSS;
@@ -146,7 +152,7 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
     if (!narrow()) return;
     const m = e.target.closest?.('[data-act="hand-march"]');
     if (m && choice.march === 'c' && m.dataset.host && m.getAttribute('aria-disabled') !== 'true') { m.dataset.act = 'compose'; m.dataset.stay = 'map'; }
-    const c = e.target.closest?.('[data-dpl-castle]');
+    const c = e.target.closest?.('[data-dpl-castle], [data-dpl-marker]');
     if (c) st.pending = { p: c.dataset.p, q: c.dataset.q, tile: c.dataset.tile, at: Date.now() };
     const b = e.target.closest?.('[data-dpl]');
     if (b?.dataset.dpl === 'back') pressAct(doc, '.hand [data-act="hand-march"]');
@@ -344,7 +350,7 @@ export function phoneMarch(doc = globalThis.document) {
   if (pop && pop.classList.contains('dpl-march') !== (choice === 'b' && !!far)) pop.classList.toggle('dpl-march', choice === 'b' && !!far);
   if (choice === 'b' && far && host) {
     if (Date.now() - st.castlesAt > 1500) { st.castlesAt = Date.now(); loadCastles(st); }
-    const html = castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
+    const html = markerHtml(st.marker, host, hostPlace(PAGE_FS, host)) + castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
       box?.remove();
@@ -367,7 +373,8 @@ export function phoneMarch(doc = globalThis.document) {
 async function loadCastles(st) {
   try {
     const g = (await globalThis.__wyllsDemo?.world?.())?.goal?.();
-    if (!g || g.player === null || g.player === undefined) { st.castles = []; return; }
+    if (!g || g.player === null || g.player === undefined) { st.castles = []; st.marker = null; return; }
+    st.marker = markerOf(g);
     // (demo-design-batch, Q-LP33-1: the own nation's castle too while a rival holds it — it counts for that rival)
     st.castles = g.castles.filter(c => c.holder !== g.player).map(c => ({ nation: c.nation, holder: c.holder, p: c.p, q: c.q, tile: c.tile }));
   } catch { /* the world is reloading: the next look */ }
@@ -391,6 +398,26 @@ export function castlesByDistance(castles, from) {
   const a = from ? tileHex(from.p, from.q, from.tile) : null;
   const rows = castles.map((c, i) => { const b = a ? tileHex(c.p, c.q, c.tile) : null; return { ...c, away: a && b ? hexDistance(a.q, a.r, b.q, b.r) : null, i }; });
   return a ? rows.sort((x, y) => (x.away ?? 1e9) - (y.away ?? 1e9) || x.i - y.i) : rows;
+}
+/**
+ * (recs-lp41-43, owner Q-LP42-4 (a)) The unexplored marker as the March card's quick list reads it, from goal record `g`:
+ * its tile (or, when it is more than one march from the village, the first stop on the way — the goal card's own legs),
+ * who holds it, and the stop count. Null without the exploration path, before the marker is posted, or after a result. Pure.
+ */
+export function markerOf(g) {
+  const x = g?.exploration;
+  if (!x?.marker || g.result) return null;
+  const legs = Array.isArray(x.legs) ? x.legs : [], stops = legs.filter(l => !l.last);
+  const to = stops.length ? stops[0] : x.marker;
+  return { p: to.p, q: to.q, tile: to.tile, stop: stops.length ? 1 : 0, legs: legs.length, holder: x.holder ?? null, mine: x.holder !== null && x.holder !== undefined && x.holder === g.player };
+}
+/** The March card's marker row (HTML): "The unexplored marker · N tiles away" (or "Take the marker from X", "Reinforce the marker"; "stop 1 of 2 on the way") and "March here". '' without it. Pure. */
+export function markerHtml(mk, host, from = null) {
+  if (!mk) return '';
+  const t = T(), a = from ? tileHex(from.p, from.q, from.tile) : null, b = tileHex(mk.p, mk.q, mk.tile), away = a ? hexDistance(a.q, a.r, b.q, b.r) : null;
+  const name = mk.mine ? t.markerReinforce : mk.holder !== null ? t.markerTake(CIV_NAMES[KEYS[mk.holder]] ?? '—') : t.marker;
+  const sub = [mk.stop ? t.markerStop(mk.stop, mk.legs - 1) : null, Number.isInteger(away) ? t.away(away) : null].filter(Boolean).join(' · ');
+  return `<ul class="dpl-marker-list" style="list-style:none;margin:0 0 4px;padding:0"><li data-marker="${mk.stop}"${Number.isInteger(away) ? ` data-away="${away}"` : ''}><span>${esc(name)}${sub ? `<small class="dpl-away"> · ${esc(sub)}</small>` : ''}</span><button type="button" data-act="compose" data-host="${esc(host)}" data-stay="map" data-dpl-marker="1" data-p="${mk.p}" data-q="${mk.q}" data-tile="${mk.tile}">${esc(t.march)}</button></li></ul>`;
 }
 /**
  * The March card's castles (Q-LPP-2 b). Folded (owner r0ze 2026-11-30 Q-LP36-1 a, loop-play36 BREAK-1: the list made the

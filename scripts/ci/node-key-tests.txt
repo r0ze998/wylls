@@ -367,6 +367,10 @@ permutation-gateway/test/web-frontier-pt-first-battle.test.mjs
 permutation-gateway/test/web-frontier-ready-again-card.test.mjs
 permutation-gateway/test/web-frontier-ready-again.test.mjs
 permutation-gateway/test/web-frontier-recorded.test.mjs
+permutation-gateway/test/web-frontier-recs-lp41-43-cues.test.mjs
+permutation-gateway/test/web-frontier-recs-lp41-43-goal.test.mjs
+permutation-gateway/test/web-frontier-recs-lp41-43-headstart.test.mjs
+permutation-gateway/test/web-frontier-recs-lp41-43-relations.test.mjs
 permutation-gateway/test/web-frontier-rent-live.test.mjs
 permutation-gateway/test/web-frontier-research-toast.test.mjs
 permutation-gateway/test/web-frontier-resident.test.mjs

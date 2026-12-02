@@ -53,6 +53,15 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   in this order: "Flag castles", "Science: be the first to learn 3 techs", "Great work: be the first to complete it",
   "Exploration: found the unexplored marker". The folded line (the header) shows all four counts: "Held long 0/3 ·
   Techs 0/3 · Work 0% · Marker 0/65" (the marker count is your own hold; it is 0 while a rival holds it).
+- **The race line** (recs-lp41-43, owner Q-LP41-1 a; Unciv's per-path rivals list, Civ VII's progress against your
+  opponents). From your first village until the result, two lines under the "Win by ONE path" rule say how the race
+  stands. The first names the nearest rival win the page can count: "Nearest rival win: Fjordal by the unexplored
+  marker, in about 25 turns." — a rival at the castle need (its own count), a rival holding the marker (the hold left), a
+  science rival ("… at this pace": its turns per tech since research started) or a great work (its pace since the page
+  first saw it move). With nothing to count yet it names the rival furthest along ("Closest rival: Aster (flag castles
+  2/3)."). The second is your best path: the one you are furthest along ("Your best path now: science (techs 1/3)."), or,
+  before you start any, "Your best path at the start: the flag castles. In test games it is the fastest win for every
+  nation (about 56 turns); science takes about 90." (reports/paths-balance.md §1–2). Display only.
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along
@@ -199,6 +208,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     hold (your own nation's castle too, while a rival holds it), nearest first, each with its straight distance from the
     host ("Borealis's castle · 13 tiles away"); one press opens the march order with that castle as its destination,
     and the order then says the arrival turn. Pressing a tile on the map still works.
+  - Above that row, the March card lists **the unexplored marker** (recs-lp41-43, owner Q-LP42-4 a; Freeciv's goto
+    list): "The unexplored marker · 23 tiles away" (or "Take the marker from Dunmar", "Reinforce the marker"; when it is
+    two marches from your village, "· stop 1 of 1 on the way" and the press goes to that stop) with **"March here"**,
+    one press like a castle's. It is not listed after the result.
 - **The end by castles.** Once your nation holds all the castles the goal asks for long enough, the goal card says
   "All 3 held long ✓ Victory is being confirmed: the result comes in a few turns." (the world judges the win after the
   turn is resolved, about 3 turns later). The result screen and what follows it are in §2.
@@ -240,6 +253,9 @@ that favour science. The header shows "Techs k/3".
   each Library adds 3)"); each **Library** (village → Build) adds 3 an hour. Each tech row has **"Contribute N"**: one
   press gives N science (what your village holds, up to what is left to pay). Contributed science does not come back.
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
+- **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
+  Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library"** button that
+  opens your village's building cards (nothing is ordered until you press one).
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
   pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
   village until the game has a result, the card says so ("Your
@@ -253,7 +269,8 @@ that favour science. The header shows "Techs k/3".
   its village's science (5 or more at a time) to the open tech with the least left to pay. Your own nation's village
   never does. The card lists them ("Rival Borealis (science): 2/3 techs") and warns when a rival knows 2 of the 3 techs
   ("Warning: Borealis knows 2 of the 3 techs it needs to win by science.") and at 3 ("… wins by science at the end of
-  this turn.").
+  this turn."). The 2-of-3 warning ends with how to race it: "To race it: contribute science to the techs you still
+  lack, or win first by another path." (owner Q-LP41-7 a).
 - **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with all four paths, main ef9fa734f). Left alone,
   Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
@@ -274,26 +291,36 @@ caravans and the rivals' works. The header shows "Work N%".
   lacks most (as a share of its cost) first, never more than the work still lacks after the caravans already on the
   road — and the caravan walks the shortest road to the site, 3 tiles a turn, in plain sight (a small square in your
   colour with a ★). At most 2 of your caravans are on the road at once. On arrival its whole cargo goes into the work.
-  Lumber camps and Quarries (village → Build) make the materials.
+  Lumber camps and Quarries (village → Build) make the materials. Until your first caravan, the part says "How to start:
+  build a Lumber camp and a Quarry (wood and stone), then send caravans from here." with a **"Build a Lumber camp or
+  Quarry"** button that opens your village's building cards (recs-lp41-43, owner Q-LP41-2 b).
 - **Raids.** A caravan that passes **within 1 tile of a rival host of 50 troops or more** is **taken**, unless a host
   of your own nation (50 or more) stands within 1 tile of that place too. A host on the march raids nothing. The
   raider's village keeps half of the cargo; the rest is lost. Taken cargo never counts for the work.
   - **Your road blocked**: the card says "Your road is blocked: a … host (N troops) stands on it. A caravan sent now is
-    taken. …". While you compose a march, "March here: clear the road" sends it onto the blocker.
+    taken. …". While you compose a march, "March here: clear the road" sends it onto the blocker. "Send caravan" is not
+    offered while the road is blocked (#396).
+  - **Risky** (recs-lp41-43, owner Q-LP41-3 a): before it is blocked, the card says when a rival host can reach your road
+    — an ambush marching on it, or a rival host of 50 troops or more standing within 3 tiles of it: "Risky: a Cinder host
+    (150 troops) marches on your road, arriving turn 62; a Dunmar host (400 troops) stands near your road. A caravan
+    passing next to a rival host is taken unless a host of yours stands there too." "Send caravan" stays: the line only
+    warns. Display only.
   - **Raiding a rival**: the rival works and their roads are listed; while you compose a march, "March here: raid …'s
     road" sends it onto the middle of that road. Every caravan of that nation passing your host is taken (your village
     gets half).
   - **The rivals raid too**: once your work is half built, the rival village nearest the middle of your road marches a
     150-troop host onto it, at most once every 10 turns. A rival whose road you block sends no caravan into it; every
     10 turns at most it marches a host of 150 troops, or 1.5 × the blocker's troops if that is more, onto your blocker.
-- **The rivals.** **Cinder and Fjordal favour the great work.** Each starts with one extra Quarry and puts its stock at
-  the start plus half of its village's output into its work. Warnings: a rival's work at 75 % and at 90 % ("Warning:
+- **The rivals.** **Cinder and Fjordal favour the great work.** Each starts with one extra Quarry and puts the stock it had
+  when the page opened (at most) plus half of its village's output into its work, so time spent reading the nations
+  sheet gives it no head start (recs-lp41-43, owner Q-LP43-1 a). Warnings: a rival's work at 75 % and at 90 % ("Warning:
   Fjordal's great work is 75% built. …"), your caravan taken. A caravan your host takes is a success notice.
 - **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
   caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
   92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
   castles end the game first (107, 73, 90). Left alone, no great work is finished before science or the castles end the
-  game.
+  game (this holds however long you read the nations sheet: the rivals' works start from what they held when the page
+  opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
 - **In this demo the great work only counts toward the win.** It changes nothing else.
@@ -320,6 +347,11 @@ claims. The header shows "Marker N/65" (your own hold).
 - **Contests.** Once you have held it 8 turns, a rival marches on it every 8 turns: Dunmar (it favours exploration), or
   the rival village nearest the marker when you are Dunmar, with three times the next castle wave's troops (at least
   100). Keep sending troops. Only your claim is contested this way.
+  **Before it arrives** (recs-lp41-43, owner Q-LP43-2 a; as a castle's "under attack"): when a rival host sets out for
+  the marker you hold, a warning says so once — "Warning: a Dunmar host (300 troops) marches on your marker, arriving
+  turn 119. Your troops there: 420. Hosts → march a host, then "March here: reinforce the marker"." (the arrival turn
+  once its last march is under way) — and the marker part keeps the line "A Dunmar host (300 troops) marches on the
+  marker: arrives turn 119. Your troops there: 420." until it arrives.
 - **The rivals.** **Dunmar favours exploration**: 50 turns after the marker is posted it sends a 300-troop expedition,
   and a new one every 20 turns while it has none on the way and does not hold the marker. Warnings: a rival plants a
   claim on the marker, a rival has held it half the time ("… it wins in N turns"), your host lost it, no host of yours
@@ -456,10 +488,14 @@ a nation with a pact), **crossed swords** in a doubled ring = hostile (a nation 
 Your own village keeps its gold double rule; bandit camps keep their tents and travelers their pack marker (neutral:
 no nation's). In this world no nation makes a pact, so every other nation is hostile.
 
-The **"Relations"** button (beside "Travelers", on open map only; "Relations · 2 fighting you" while two nations are
-fighting yours) opens a card: your nation and your villages, pacts (none here), every hostile nation — the ones
-fighting you now first — with the villages of theirs the map shows, then the neutral camps and travelers. "Marks on
-the map" at its foot explains the four marks. The card lists only what the map shows; nothing in it is saved.
+The **"Relations"** button stands right beside "Travelers": the two move together, on open map only ("Relations · 2
+fighting you" while two nations are fighting yours; recs-lp41-43, owner Q-LP42-2 b). It opens a card: your nation and
+always your own villages, pacts (none here), every hostile nation — the ones fighting you now first — with the villages
+of theirs the map shows now ("none of their villages on screen now" when it shows none), then the neutral camps and
+travelers. "Fighting you" counts every province the page has read, not only the screen (owner Q-LP42-1 a). "Marks on
+the map" at its foot explains the four marks. Tapping another nation's village shows the same mark and word (Hostile /
+Ally) beside its nation in the selection sheet (owner Q-LP42-3 a). Nothing in the card is saved. On a sideways phone
+(667x375) neither button finds open map while the village sheet stands.
 
 ## 7. Music and sound (item ㉓, #374)
 
@@ -495,6 +531,13 @@ changes (`demo/src/bgmhud.mjs`):
   demo has no moment for them yet.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
+
+- **The paths' music and records** (recs-lp41-43, owner Q-LP41-4 a, Q-LP41-5 a+b, Q-LP43-3 a). Chronicle → Growth also
+  lists the science and economy paths: each tech a nation learns (marked "first in the world" when it was), your caravans
+  delivered to your great work or taken, and rival caravans your hosts took. Music: while your caravan is on the road you
+  hear the caravan theme; while you lead in science (or for about 5 turns after you contribute) the research theme (war
+  and siege beds still come first; none after the result). Before you join, the bell rings and the dial swings each
+  turn, but the "Turn N / A new turn" banner does not cover the nations sheet.
 
 ## 8. Saving, Start over, Play again (#308)
 

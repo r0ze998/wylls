@@ -83,8 +83,14 @@ export function orderResults(list) {
 }
 
 // ------------------------------------------------------------------ the compositions
-/** The bell tolls: `{turn, home: {p, q, tile} | null}`. */
-export function playToll(fx, { turn, home = null, wait = 0 } = {}) {
+/** Whether the toll writes its banner (Q-LP43-3 (a)): not before Join — no nation chosen, `FS.land.stage` 'none'. Pure. */
+export const tollBanner = FS => FS?.land?.stage !== 'none';
+/**
+ * The bell tolls: `{turn, home: {p, q, tile} | null, banner}`. `banner` false: the ripple, the chip and the bell only, no
+ * 「ターン N / 新しいターン」 (recs-lp41-43, owner Q-LP43-3 (a): before Join it covered the nations sheet's top on phones for
+ * ~1.2 s every turn, loop-play43).
+ */
+export function playToll(fx, { turn, home = null, wait = 0, banner = true } = {}) {
   const engineInView = fx.onStage(0, 0);
   const h = worldOf(home), v = fx.view();
   // from the Engine when it is in view; else from the viewer's own village; else from the middle of what is looked at
@@ -95,7 +101,7 @@ export function playToll(fx, { turn, home = null, wait = 0 } = {}) {
   // under the dial, at the top of the stage the HUD leaves free (a phone: between its two columns of buttons, on two lines)
   // (`wait`: a battle is on stage and its verdict stands where this banner would: the stroke and the bell are now, the
   // banner's words come when the scene has ended)
-  fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
+  if (banner !== false) fx.play('banner', { title: L`ターン ${fmtNum(turn)}`, sub: L`新しいターン`, into: fx.doc?.getElementById?.('bell-toll') ?? '#bell-toll', y: 0, dur: TOLL_BANNER_SECS, delay: TOLL_BANNER_AT + Math.max(0, wait), seed });
   fx.sound('bell', { delay: 0.2, seed });
 }
 
