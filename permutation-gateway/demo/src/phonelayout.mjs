@@ -108,8 +108,10 @@ body.dpl-sideways-ok #demo-goal.folded{width:auto}
 body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-height:1.25}
 body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap}
-body.dpl-sideways-ok #demo-goal header button{min-height:24px;padding:0 7px}
-body.dpl-sideways-ok #demo-goal .dg-race{padding:2px 8px;line-height:1.25}
+/* (recs-lp48: a TWO-line race line — the JA "いちばん近いライバル：…" and countdown lines on CI's Linux fonts — must fit
+   between SIDE_TOP and the sheet without a lift: lifted, the card covered the demo tag's "Start over") */
+body.dpl-sideways-ok #demo-goal header button{min-height:22px;padding:0 7px}
+body.dpl-sideways-ok #demo-goal .dg-race{padding:1px 8px;font-size:11px;line-height:1.15}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}

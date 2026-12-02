@@ -76,7 +76,8 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
   map's strip under the top row, right of the map buttons and left of World, so its header and race line end above the
-  resting sheet; a race line long enough for three lines lifts the card (fix-loop48, loop-play48 BREAK-1).
+  resting sheet; a race line long enough for three lines lifts the card (fix-loop48, loop-play48 BREAK-1). There the line is set
+  in 11 px so that a two-line line never needs the lift, which would put the card over the demo tag's "Start over" (recs-lp48).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along
