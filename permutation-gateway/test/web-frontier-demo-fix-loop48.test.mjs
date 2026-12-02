@@ -5,7 +5,7 @@
 //            and once the player's own win is reached a rival is named only if its own win is reached too.
 //   BREAK-1  a phone held sideways (667x375): the card stood at 150 px, the resting sheet at 170 px — the race line was
 //            always under the sheet. The card stands in the map's strip (phonelayout.mjs SIDE_TOP) and fit() lifts it when
-//            a long line would reach the sheet (sideTop / sideLift). The browser half: demo/smoke-race-side.mjs.
+//            a long line would reach the sheet (sideTop / sideLift). The browser half: demo/race-side-check.mjs.
 // Keyless: pure functions over hand-made goal records, and the sources.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';

@@ -3,7 +3,7 @@
 // line — the one line #429 keeps on screen with the card folded — lay under the resting sheet on every turn (the card stood
 // at the upright phone's 150 px, the sheet begins at 170 px). Now the card stands in the map's strip under the top row.
 //
-//   node smoke-race-side.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--shots DIR] [--view 667x375,375x667,390x844,1440x900] [--lang en,ja]
+//   node race-side-check.mjs [--dir dist-pages] [--origin https://r0ze998.github.io] [--prefix /wylls/] [--shots DIR] [--view 667x375,375x667,390x844,1440x900] [--lang en,ja]
 //
 // Each view × language, a fresh context: joined by the in-page world's KEYLESS test join (testPlay.join: the start button
 // is never pressed, no session key, nothing signed), 12 turns, the drawer closed (the resting sheet), then:
