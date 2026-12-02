@@ -138,3 +138,21 @@ test('Q-RES2-1 measured: over 240 turns the village keeps building (before: the 
   assert.ok(after.wood < 500 && after.stone < 500, `no idle pile: ${JSON.stringify(after)}`);
   assert.equal(after.stops, 0, 'no plan stopped'); assert.equal(after.refused, 0, 'no order the stores could not pay');
 });
+
+// Q-RES2-5 (a), the resident's side: the shared wide-village planner holds a training its village's stores cannot pay
+// (`wait: 'stores'`, permutation-server/web/frontier/flocalplay-wide-plan.mjs) — the resident's plan step WAITS with what
+// is short; it is not sent (live g2: 4 WideTrain sent and refused Custom(21)), and a new plan does not lead with it.
+test('Q-RES2-5 (a): a wide training held for the wide village\'s stores is a wait of the plan step, and no wide step of a new plan', async () => {
+  const { checkWideStep, wideSteps } = await import('../resident/local/plan.mjs');
+  const held = { why: 'the wide village\'s stores are short for training 100 Spearmen: Food 50, Ore 18', wait: 'stores', n: 100, cost: [60, 0, 0, 20, 0, 10, 0, 0], short: { Food: 50, Ore: 18 } };
+  const wideLand = { slot: 1, villages: [{ p: '130', q: '-1', site: 4 }], targets: [], border: [], expedition: null, host: held };
+  const obs = { ...obsOf({ stores: [500, 500, 300, 200, 0, 200, 0, 0] }), wideLand };
+  const m = mem();
+  const r = checkWideStep({ idx: 0, name: 'WideTrain', fields: {}, expect: {}, note: 'my wide village: WideTrain' }, obs, m, { patience: 48 });
+  assert.equal(r.go, undefined, 'nothing is sent'); assert.equal(r.replan, undefined);
+  assert.match(r.wait, /my wide village: the wide village's stores are short for training 100 Spearmen: Food 50, Ore 18/);
+  assert.ok(!wideSteps(obs, m).some(s => s.name === 'WideTrain'), 'a new plan does not lead with a training the stores cannot pay');
+  // (the stores pay: the planner's decision is the step again)
+  const go = checkWideStep({ idx: 0, name: 'WideTrain', fields: {}, expect: {}, note: 'x' }, { ...obs, wideLand: { ...wideLand, host: { decision: { name: 'WideTrain', v: { wide: wideLand.villages[0] }, fields: { unit: 0, n: 100 }, why: 'train 100' } } } }, m, { patience: 48 });
+  assert.equal(go.go?.order?.name, 'WideTrain');
+});
