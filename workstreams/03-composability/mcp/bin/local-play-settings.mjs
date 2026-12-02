@@ -1,5 +1,6 @@
 // The read-only local-play MCP server's settings (bin/wylls-mcp-local-play.mjs), checked before anything is opened. Pure.
 import { mcpSettings } from './mcp-settings.mjs';
+import { coopReadSettings } from './coop-read-settings.mjs';
 
 /** The read-only settings, or `{error}`: bin/wylls-mcp.mjs's own checks, then the local-play rules. Pure. */
 export function localPlaySettings(env = {}) {
@@ -37,6 +38,13 @@ export function localPlaySettings(env = {}) {
     if (!u || u.origin !== pageOrigin || !/^\/goals-world\/\d{5}\/goals\/state$/.test(u.pathname) || u.search || u.hash) return { error: 'WYLLS_MCP_GOALS_URL: <WYLLS_MCP_PAGE_ORIGIN>/goals-world/<world proxy port>/goals/state' };
     goalsUrl = u.href;
   }
-  return { ...s, pageOrigin, ...(worldGoals ? { worldGoals } : {}), ...(goalsUrl ? { goalsUrl } : {}), ...(narrate ? { narrate } : {}) };
+  // (Q-MCP2-9 (b), owner 2026-12-02; off by default) the co-op board's read, get_cooperation_status: the same three
+  // settings as the owner server's (coop-read-settings.mjs: WYLLS_MCP_COOP_PUBLIC_BOARD=1, WYLLS_MCP_COOP_BOARD,
+  // WYLLS_MCP_COOP_CLUSTER), and here the board must be a loopback http one of a localnet world — the launcher's mount of
+  // the world's board, http://localhost:<launcher port>/coop-world/<the world's proxy port>. Unset: the tool is not listed.
+  const coop = coopReadSettings(env);
+  if (coop.error) return { error: coop.error };
+  if (coop.enabled && (!loop(coop.baseUrl) || coop.cluster !== 'localnet')) return { error: 'WYLLS_MCP_COOP_BOARD / WYLLS_MCP_COOP_CLUSTER: a loopback http board of a localnet world only (e.g. http://localhost:41920/coop-world/41926 and localnet)' };
+  return { ...s, pageOrigin, ...(worldGoals ? { worldGoals } : {}), ...(goalsUrl ? { goalsUrl } : {}), ...(narrate ? { narrate } : {}), ...(coop.enabled ? { coopRead: { baseUrl: coop.baseUrl, origin: coop.origin, cluster: coop.cluster } } : {}) };
 }
 

@@ -142,6 +142,20 @@ What this still does not prove: a live board over HTTP, a real Citizen account d
   process fetch, then passes `coopRead: {adapter, cluster}` to `createWyllsMcp`. It logs `cooperation board read:
   on (<origin>, cluster <c>; …)` or `cooperation board read: off`.
 
+### The read-only local-play server (Q-MCP2-9, 2026-12-02)
+
+`bin/wylls-mcp-local-play.mjs` takes the same three settings (`bin/local-play-settings.mjs` runs
+`coopReadSettings` and then its own rule: the board must be a **loopback http** URL and the cluster `localnet`).
+For a play-local world the board is the launcher's mount of that world's board,
+`http://localhost:<launcher port>/coop-world/<the world's proxy port>` (`permutation-gateway/src/frontier/local-play-coop-board.mjs`;
+the launcher answers `…/coop/config` and `…/coop/view` there for a GET without an `Origin`). `scripts/play-local.sh
+--external` sets the three whenever it attaches the board (not with `--no-coop-board`). Unset: the tool is neither
+listed nor callable, as on the owner server. On that server the tool's description ends "this server sends nothing"
+instead of naming `send_caravan` (`READ_ONLY_DESCRIPTIONS`), and `LocalPlayGame.context({fresh: true})` reads the
+world's pins now, as the two boundaries of the read need. Evidence: `test/local-play-recs-mcp2.test.mjs` M9 / M9b
+(the real adapter and the real read-only server over a fixture board) and `scripts/tests/test_play_local.py`
+(the three settings in the plan). **Not tried against a live launcher board.**
+
 ### Server (`src/server.mjs`, `src/tools.mjs`)
 
 - **New option:** `createWyllsMcp({ …, coopRead = null })`.
