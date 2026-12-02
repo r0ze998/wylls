@@ -287,3 +287,32 @@ test('M9b the read-only server\'s settings take the co-op board read: a loopback
     assert.match(localPlaySettings({ ...base, ...bad }).error ?? '', /WYLLS_MCP_COOP/, JSON.stringify(bad));
   }
 });
+
+// (verify-pr428, found against a real server process: the new upkeep read went through Game.json, which has no time
+//  limit — a herald that took the GET and never answered left get_village_status with no answer at all, where every other
+//  herald read of the tool gives up after 12 s)
+test('M8, verify-pr428: a herald that never answers the land summary — get_village_status still answers, upkeep "not known" (never 0), within the limit', async () => {
+  const w = await world();
+  const two = twoVillages(w);
+  let hung = 0;
+  const routes = (u, init) => {
+    if (u.pathname === `/h/me/${w.o}`) return json(two.me);
+    if (!PLAYER_ROUTE.test(u.pathname)) return null;
+    hung++;
+    // (never answers; ends only when the caller's own signal gives up, as a real fetch does)
+    return new Promise((_, reject) => { init.signal?.addEventListener('abort', () => reject(init.signal.reason ?? new Error('aborted')), { once: true }); });
+  };
+  const d = await readOnlyServer(w, { routes });
+  try {
+    d.game.upkeepTimeoutMs = 150;
+    const t0 = Date.now();
+    const r = await Promise.race([d.c.tool('get_village_status'), new Promise(res => setTimeout(() => res('NO ANSWER'), 5000))]);
+    assert.notEqual(r, 'NO ANSWER', 'the tool call answers');
+    assert.ok(Date.now() - t0 < 4000);
+    assert.equal(hung, 1);
+    assert.equal(r.isError, false);
+    const st = r.structuredContent;
+    assert.deepEqual([st.netFoodPerHour, st.tileUpkeep.known, st.villages.length, st.village.stores[0].perHour], [null, false, 2, 40]);
+    assert.match(st.tileUpkeep.why, /territory summary \(network\)/);
+  } finally { d.srv.closeAllConnections?.(); await d.close(); }   // (a call left with no answer would hold the close)
+});

@@ -43,7 +43,9 @@ export class LocalPlayGame extends Game {
   // (permutation-gateway local-play-goals-digest.mjs). Off: no goals read is ever made and nothing else changes.
   constructor(o) { super(o); this.readOnly = true; this.pageOrigin = o.pageOrigin ?? null; this.territoryReader = null;
     this.worldGoalsOn = o.worldGoals === true && this.pageOrigin !== null; this.goalsEyes = null; this.narrate = o.narrate === true;
-    this.goalsUrl = o.goalsUrl ?? null; }   // (WYLLS_MCP_GOALS_URL: the judge under the world's own proxy port; readGoals takes loopback URLs only)
+    this.goalsUrl = o.goalsUrl ?? null;
+    /** How long the land-upkeep read of get_village_status may take (the herald client's own limit: 12 s). */
+    this.upkeepTimeoutMs = Number.isFinite(o.upkeepTimeoutMs) && o.upkeepTimeoutMs > 0 ? o.upkeepTimeoutMs : 12_000; }   // (WYLLS_MCP_GOALS_URL: the judge under the world's own proxy port; readGoals takes loopback URLs only)
 
   get territoryRead() { return this.pageOrigin !== null; }
 
@@ -116,7 +118,15 @@ export class LocalPlayGame extends Game {
   async ownUpkeep(principal, ctx) {
     const citizen = this.addresses.of('Citizen', { wallet: principal.owner }), tag = citizenTagOf(citizen);
     const at = territoryPlayerAddress(this.addresses.season, ctx.programId, citizen);
-    const r = await this.json('GET', `${this.heraldBase}/h/world/wide/territory/player/${citizen}`);
+    // (verify-pr428: this read has its own limit. `Game.json` has none, and every other herald read of
+    //  get_village_status gives up after 12 s: a herald that took this GET and never answered left the whole tool call
+    //  with no answer. Now it is "not known here" after `upkeepTimeoutMs`, and the village is told as before.)
+    let r;
+    try {
+      const res = await this.fetch(`${this.heraldBase}/h/world/wide/territory/player/${citizen}`, { method: 'GET', headers: {}, signal: AbortSignal.timeout(this.upkeepTimeoutMs) });
+      let j = null; try { j = await res.json(); } catch { j = null; }
+      r = { status: res.status, json: j };
+    } catch (e) { r = { transport: true, error: String(e?.message ?? e) }; }
     const got = !r.transport && r.status === 200 ? heraldTerritoryPlayer(r.json, { citizen, address: at, tag, pins: { seasonAddress: this.addresses.season, program: ctx.programId } }) : null;
     if (!got) return { known: false, why: `the herald did not answer the owner's territory summary (${r.transport ? 'network' : `HTTP ${r.status}`}${!r.transport && r.status === 200 ? ', an answer not understood' : ''}): the upkeep of its land is not known here` };
     const pl = got.player;

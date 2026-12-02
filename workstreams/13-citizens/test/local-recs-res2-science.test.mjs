@@ -137,3 +137,94 @@ test('Q-RES2-4 (a): under --plan the plan\'s steps are the commitments — said 
   assert.ok(made.length >= 1, 'the fixture makes the provider commit without a plan');
   assert.match(cl.find(f => f.what === 'refused').why, /no separate commitment is taken/);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// verify-pr428: a whole game, not one step — the REAL plan executor (createPlanExecutor over an in-memory plan store),
+// the real runner, a village whose stores follow its orders, science live, the commitment log on. Two deliberate breaks
+// had survived the one-step tests above: the executor not marking its step wait (`step: true` — then no pledge ever goes
+// under a plan), and the "plan's steps are my commitments" line written every turn instead of once per world.
+import { createPlanExecutor } from '../resident/local/executor.mjs';
+import { enterWorld } from '../resident/local/journal.mjs';
+import { goalOf } from '../resident/local/winaware.mjs';
+import { BUILD_ITEMS } from '../../../permutation-server/web/frontier/fland.mjs';
+import { trainCost, duplicateCost, copyNumber } from '../../../permutation-server/web/frontier/hud/rulebook.mjs';
+
+function memoryPlans() {
+  const plans = [], byId = id => plans.find(p => p.planId === id), view = p => structuredClone(p);
+  return {
+    plans,
+    current: async () => {
+      const active = plans.find(p => p.state === 'active') ?? null;
+      const open = plans.flatMap(p => p.steps.filter(s => s.state === 'signed' || s.state === 'unknown').map(s => ({ planId: p.planId, idx: s.idx, name: s.name, fields: s.fields, state: s.state, signature: s.signature, updatedMs: s.updatedMs })));
+      return { plans: plans.length, active: active ? view(active) : null, latest: !active && plans.length ? view(plans.at(-1)) : null, open };
+    },
+    accept: async spec => { const p = { planId: spec.planId, owner: spec.owner, world: spec.world, replaces: spec.replaces ?? null, state: 'active', stopReason: null, cursor: 0, steps: spec.steps.map((s, idx) => ({ idx, name: s.name, fields: s.fields, expect: s.expect, note: s.note, state: 'pending', attempts: 0, signature: null, updatedMs: 0 })) }; plans.push(p); return view(p); },
+    claim: async () => ({ granted: true, epoch: 1, resetIntents: 0 }),
+    stop: async ({ plan, why }) => { const p = byId(plan); p.state = 'stopped'; p.stopReason = `replan: ${why}`; return view(p); },
+    view: async ({ plan }) => view(byId(plan)),
+    intend: async ({ plan, step }) => { byId(plan).steps[step].state = 'intended'; return {}; },
+    signed: async ({ plan, step, signature }) => { const s = byId(plan).steps[step]; s.state = 'signed'; s.signature = signature; return {}; },
+    settle: async ({ plan, step, outcome }) => {
+      const p = byId(plan), s = p.steps[step];
+      s.state = outcome === 'landed' ? 'landed' : outcome === 'not-sent' ? 'pending' : outcome;
+      if (outcome === 'landed') { p.cursor += 1; if (p.cursor >= p.steps.length) p.state = 'done'; } else if (outcome !== 'not-sent') { p.state = 'stopped'; p.stopReason = `step ${step}: ${outcome}`; }
+      return { planState: p.state, cursor: p.cursor };
+    },
+  };
+}
+
+test('verify-pr428, a 160-turn game under a plan: pledges go only on turns the plan\'s own step waits, one order a turn, nothing the stores cannot pay, and the plan-steps line is said once', async () => {
+  const W = { bell: 20, stores: [306, 304, 203, 100, 0, 102, 0, 0], prod: [...PROD], reserve: 0, hosts: 0, pledged: 0 };
+  const now = () => NOW + (W.bell - 10) * 600;
+  const raw = () => ({ p: 2, q: 0, site: 3, tile: 7, tier: 0, flags: 0, walls: 0, hostSeq: 0, lastOwnerAction: now(),
+    stores: W.stores.map((v, i) => ({ value: BigInt(Math.round(Math.max(0, v) * 1000)), rate: BigInt(W.prod[i] * 1000), cap: 9_000_000n, t0: BigInt(now()), frac: 0n })),
+    production: W.prod.map(x => BigInt(x * 1000)), upkeep: Array(8).fill(0n), queue: [], reserve: [W.reserve, 0, 0, 0, 0, 0, 0, 0], transit: [] });
+  const observe = async () => { const r = raw(), t = now(); return { bell: W.bell, nowSecs: t, genesisTs: NOW - 6000, seasonId: '11', programVersion: 1, joined: true, faction: 3, holding: { p: 2, q: 0, site: 3, tile: 7 },
+    province: { resolvedNext: W.bell - 1 }, settled: settled(r, t), stores: storesAt(r, t, RESOURCE_ORDER).map(s => ({ resource: s.resource, value: s.value, perHour: s.perHour, cap: s.cap })),
+    hosts: Array.from({ length: W.hosts }, () => ({ troops: 100, tile: 7, state: 1 })) }; };
+  const st = freshState({ wallet: 'W', goal: 'village-first', nation: 3 });
+  enterWorld(st, '11:x'); st.lastTouchBell = W.bell;
+  const store = { state: st, save() {} }, logs = [], sent = [];
+  let ms = NOW * 1000, sig = 0, unpaid = 0;
+  const exec = createPlanExecutor({ plans: memoryPlans(), owner: 'W', holder: 'verify-428', goal: 'village-first', goalName: 'village-first', nowMs: () => ms, log: (k, f) => logs.push({ k, ...f }) });
+  const send = async (o, { onSigned }) => {
+    const signature = fakeSig(++sig); await onSigned(signature);
+    const h = settled(raw(), now());
+    const cost = o.name === 'Build' ? BUILD_ITEMS[o.fields.item].cost.map(c => duplicateCost(c, copyNumber(h, o.fields.item))) : o.name === 'Train' ? trainCost(0, o.fields.n, 1) : o.name === 'ResearchPledge' ? [0, 0, 0, 0, 0, 0, o.fields.amount, 0] : [];
+    if (cost.some((c, r) => c > W.stores[r] + 1e-9) || (o.name === 'Muster' && o.fields.troops > W.reserve)) { unpaid++; sent.push({ bell: W.bell, name: o.name, refused: true }); return { outcome: 'failed', code: 'Insufficient', signature }; }
+    cost.forEach((c, r) => { W.stores[r] -= c; });
+    if (o.name === 'Build') W.prod[RESOURCE_ORDER.indexOf(BUILD_ITEMS[o.fields.item].resource)] += BUILD_ITEMS[o.fields.item].perHour;
+    if (o.name === 'Train') W.reserve += o.fields.n;
+    if (o.name === 'Muster') { W.reserve -= o.fields.troops; W.hosts += 1; }
+    if (o.name === 'ResearchPledge') W.pledged += o.fields.amount;
+    sent.push({ bell: W.bell, name: o.name, fields: o.fields });
+    return { outcome: 'landed', signature };
+  };
+  // (the nation's nearest open technology: 300 to pay, less as the resident pledges; the next one opens when it is paid)
+  const goals = { look: async () => paths({ tech: 'agriculture', id: 2, left: Math.max(1, 300 - (W.pledged % 300)), cost: 300, firstTaken: false }) };
+  const commits = { orders: Object.values(ORDER_KINDS) }, provider = ruleCommitProvider({ localRule });
+  for (let i = 0; i < 160; i++) {
+    await localStep({ store, observe, send, follow: async () => 'landed', bellNow: async () => W.bell, nowMs: () => ms, plan: exec, goals, commits, provider, log: (k, f) => logs.push({ k, ...f }) });
+    W.bell += 1; ms += 30_000; W.prod.forEach((p, r) => { W.stores[r] += p / 6; });
+  }
+  const pledges = sent.filter(o => o.name === 'ResearchPledge'), builds = sent.filter(o => o.name === 'Build');
+  assert.equal(unpaid, 0, 'no order the stores could not pay');
+  assert.equal(new Set(sent.map(o => o.bell)).size, sent.length, 'one order a turn');
+  assert.ok(builds.length >= 12 && builds.at(-1).bell >= 20 + 120, `the village keeps building under the plan: ${builds.length} builds, the last at turn ${builds.at(-1).bell - 20}`);
+  assert.ok(pledges.length >= 3, `the resident pledges under its plan: ${pledges.length}`);
+
+  // every pledge decided under an active plan went on a turn the plan's own step waited (the executor's `wait` line)
+  const byPlanWait = logs.filter(l => l.k === 'decide' && l.by === 'ws13-research');
+  assert.ok(byPlanWait.length >= 1, 'at least one pledge on a turn the plan\'s step waits (executor.mjs `step: true`)');
+  for (const d of byPlanWait) assert.ok(logs.some(l => l.k === 'plan' && l.what === 'wait' && l.bell === d.bell), `turn ${d.bell}: the plan's step waited`);
+  for (const p of pledges) assert.ok(!logs.some(l => l.k === 'decide' && l.bell === p.bell && l.by === 'ws04-plan'), 'never in place of a plan step');
+  const cl = logs.filter(l => l.k === 'commit');
+  // (the floor is on the idle Science, not on the amount: the last few of a technology are paid as they are)
+  for (const p of pledges) assert.ok(p.fields.tech === 2 && p.fields.amount >= 1 && p.fields.amount <= 300, JSON.stringify(p));
+  if (process.env.VERIFY428_SHOW) console.log(JSON.stringify({ builds: builds.length, lastBuild: builds.at(-1).bell - 20, trains: sent.filter(o => o.name === 'Train').length, pledges: pledges.length, pledged: W.pledged, amounts: pledges.map(p => p.fields.amount), byPlanWait: byPlanWait.length, science: Math.round(W.stores[6]), planWaits: logs.filter(l => l.k === 'plan' && l.what === 'wait').length, plans: logs.filter(l => l.k === 'plan' && l.what === 'made').length, refusedCommits: cl.filter(l => l.what === 'refused').length }));
+  assert.equal(cl.filter(l => l.what === 'plan-steps').length, 1, 'said once per world');
+  assert.equal(cl.filter(l => l.what === 'made').length, 0, 'no separate commitment is taken under a plan');
+  // (what stays is the goal's own reserve — "beyond its plan and reserve", as for every resource — plus less than one pledge)
+  const keep = goalOf('village-first').reserve;
+  assert.ok(W.stores[6] < keep + RESEARCH_MIN_SCIENCE + 1, `Science does not pile up idle beyond the reserve ${keep}: ${Math.round(W.stores[6])} at the end, ${W.pledged} pledged`);
+});

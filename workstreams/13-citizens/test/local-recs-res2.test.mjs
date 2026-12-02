@@ -179,3 +179,22 @@ test('Q-RES2-1 (a): the observer says my village\'s own hosts in its own provinc
   const b = await observe();
   assert.equal(b.hosts, undefined); assert.equal(guardOf(b), 40);
 });
+
+// (verify-pr428: found by a fuzz over random villages — 482 of 10,000 plans at e5636946f. The passes read what the Builds
+//  were missing ANEW each time: with the Trains aside the Builds missed Wood only, Food dropped out of the list, the Trains
+//  came back, and the plan ended as the starved one began.)
+test('Q-RES2-1 (a), verify-pr428: a Build that is missing Wood AND Food keeps the Trains aside (what was missing is kept across the passes)', () => {
+  for (const v of [
+    { stores: [215, 87, 1016, 141, 0, 398, 36, 0], prod: [88, 30, 36, 27, 0, 27, 5, 0], reserve: 200, hosts: 2 },
+    { stores: [73, 29, 245, 585, 0, 518, 112, 0], prod: [40, 50, 52, 21, 0, 21, 5, 0], reserve: 0, hosts: 1 },
+    { stores: [400, 575, 771, 136, 0, 744, 180, 0], prod: [52, 30, 20, 15, 0, 15, 5, 0], reserve: 50, hosts: 2 },
+    { stores: [170, 147, 160, 392, 0, 428, 140, 0], prod: [76, 40, 36, 15, 0, 15, 5, 0], reserve: 0, hosts: 3 },
+  ]) {
+    const obs = obsOf({ ...v, hosts: Array.from({ length: v.hosts }, () => ({ troops: 100, tile: 7, state: 1 })) });
+    assert.ok(guardOf(obs) >= 100);
+    const made = makePlan(obs, GOALS['village-first'], { limits: PLAN_LIMITS, mem: mem() });
+    const missing = new Set(made.left.filter(l => l.name === 'Build').flatMap(l => Object.keys(l.missing ?? {})));
+    const eats = made.steps.filter(s => s.name === 'Train').flatMap(s => RESOURCE_ORDER.filter((res, r) => trainCost(s.fields.unit, s.fields.n, 1)[r] > 0 && missing.has(res)));
+    assert.deepEqual(eats, [], `a kept Train spends what a left-out Build is missing: ${names(made.steps)} · left ${JSON.stringify(made.left.map(l => l.missing))}`);
+  }
+});

@@ -123,12 +123,15 @@ export const guardOf = obs => Number(obs?.settled?.reserve?.[0] ?? 0) + (obs?.ho
  * → affordable()'s `{kept, left, turns}`; a left-out Train says which Build it stands aside for. Pure.
  */
 export function buildFirst(obs, steps, { limits = PLAN_LIMITS, front = [], held = () => false } = {}) {
-  let order = steps, r = affordable(obs, order, { limits, front }), seen = '';
-  for (let pass = 0; pass < 4; pass++) {
-    const spare = spareOf(r.left);
-    const key = [...spare.keys()].sort().join(',');
-    if (!spare.size || key === seen) break;
-    seen = key;
+  let order = steps, r = affordable(obs, order, { limits, front });
+  // (verify-pr428: what the Builds were missing is KEPT across the passes. Read anew each pass, a resource the Builds
+  //  stopped missing once the Trains stood aside dropped out again, the Trains came back, and the plan ended as it began:
+  //  a Train spending the Food a left-out Build is missing, beside a host. At most one pass per resource.)
+  const spare = new Map();
+  for (let pass = 0; pass < RESOURCE_ORDER.length; pass++) {
+    let grew = false;
+    for (const [res, note] of spareOf(r.left)) if (!spare.has(res)) { spare.set(res, note); grew = true; }
+    if (!grew) break;
     if (spare.has('Food')) order = foodFirst(obs, order, held);
     r = affordable(obs, order, { limits, front, spare });
   }
