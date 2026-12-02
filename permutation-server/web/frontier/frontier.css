@@ -1254,6 +1254,9 @@ p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2)
 .side .bar { grid-column: 1 / -1; grid-row: 2; height: 12px; border-radius: 3px; }
 .side-n { display: inline-flex; align-items: baseline; gap: var(--s2); font-size: var(--t2); font-variant-numeric: tabular-nums; }
 .side-lost { color: var(--bad); font: 700 var(--t3)/1 var(--ui); }
+/* fix-loop40 (loop-play40 nit-2): the viewer's own part of a side that is their whole nation */
+.side-own { font-size: var(--t1); font-variant-numeric: tabular-nums; }
+.side .side-own { grid-column: 1 / -1; grid-row: 3; }
 .side.mine .side-who { color: #0f4a43; }
 .report table .person { margin-right: 6px; vertical-align: middle; }
 .report tr.mine { background: rgba(243, 213, 138, .2); }

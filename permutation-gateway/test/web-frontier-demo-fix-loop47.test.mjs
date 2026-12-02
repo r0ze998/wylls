@@ -39,7 +39,9 @@ test('nit-1: after a result the blocked-road advice and its "clear it" button ar
     assert.doesNotMatch(over, /data-dg-blocked/, `${l}: no blocked line after the result`);
     assert.doesNotMatch(over, /data-dg-clear/, `${l}: no clear button after the result`);
     assert.ok(!text(over).includes(text(t.ecoBlocked('X', 168)).slice(-20)), `${l}: no "Clear it … or wait" text`);
-    assert.match(over, /data-dg-rivalwork="2"/, `${l}: the rival's standing is still told`);
+    // (finish-389b merge with #389: owner r0ze 2026-12-02 Q-F389M-1 (a) — after the result no rival race line either; before it the bar stands)
+    assert.match(live, /data-dg-rivalwork="2"/, `${l}: before the result the rival's standing is told`);
+    assert.doesNotMatch(over, /data-dg-rivalwork/, `${l}: no rival bar after the result (Q-F389M-1 (a))`);
   }
 });
 

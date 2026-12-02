@@ -39,7 +39,7 @@ let oks = 0;
 const check = (ok, what) => { if (ok) oks++; else { console.log(`FAIL ${what}`); fails.push(what); } };
 const say = what => console.log(`ok   ${what}`);
 const D = resolve(opt.dir) + sep, REPO = fileURLToPath(new URL('../../', import.meta.url));
-const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs'];
+const SRC_OK = ['permutation-gateway/demo/src/', 'permutation-server/web/', 'permutation-gateway/screens/demoeconomy.mjs', 'permutation-gateway/screens/demogoal.mjs'];   // (fix-loop40 #389: goalhud.mjs reads progressOf from demogoal.mjs, pure; as test-gaps-16/18/19)
 const o = new URL(opt.origin).origin, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
 const FIXTURE = `${pre}frontier/test-gaps-21-paths.html`, BOOT = `${pre}__tg21/boot.mjs`, SRC = `${pre}__src/`;
 const BAD = /season|シーズン|\bAI\b/i;
