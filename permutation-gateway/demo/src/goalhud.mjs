@@ -1474,7 +1474,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     try {
       const live = await globalThis.__wyllsDemo?.world?.();
       last = live?.goal ? live.goal() : null;
-      if (last) { pace.see(last, live); await warn(live, last); settleTails(live, last); }
+      // (recs-lp45-46, Q-LP46-1 (a): the race line's memory of what this page has seen)
+      if (last) pace.see(last, live);
+      if (last) { await warn(live, last); settleTails(live, last); }
       // (Q-LP38-1 (a): the page's guide and "Things you can do" stop advising marches once the game has a result — read
       //  from FS.demoEnded, frontier/onboarding.mjs demoEnded; orders are not refused)
       const end = last?.result?.state === 'won' || last?.result?.state === 'lost' ? { state: last.result.state, bell: last.result.bell } : null;

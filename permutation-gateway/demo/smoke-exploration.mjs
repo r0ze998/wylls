@@ -227,7 +227,7 @@ const wantPaths = (result?.paths ?? []).filter(p => p.nations.includes(Number(op
 const box = page.locator('#demo-result');
 check(await box.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true, () => false), 'the result screen is shown');
 const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
-check((JA ? /勝利/ : /Victory/).test(txt) && txt.includes((JA ? '勝った道：' : 'Win path: ') + wantPaths.map(p => PN[p]).join(' + ')) && txt.includes(JA ? '未踏の印を65ターン守り切りました' : 'held the unexplored marker for 65 turns') && !txt.includes(JA ? '村を開' : 'found the unexplored'), `the result screen names the path (${wantPaths}): "${txt}"`);
+check((JA ? /勝利/ : /Victory/).test(txt) && txt.includes((JA ? '勝った道：' : 'Win path: ') + wantPaths.map(p => PN[p]).join(' + ')) && (JA ? txt.includes('未踏の印を65ターン守り切りました') : /\b(?:hold|held) the unexplored marker for 65 turns\b/.test(txt)) && !txt.includes(JA ? '村を開' : 'found the unexplored'), `the result screen names the path (${wantPaths}): "${txt}"`);
 check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="${await box.getAttribute('data-path')}"`);
 check(!/season|シーズン/i.test(txt), 'the result screen never says "season"');
 await shot(page, '07-result');

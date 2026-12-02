@@ -295,5 +295,5 @@ test('Q-LP46-1 (a) racePace: a great work by its pace over the last 20 turns (no
   // the card reads the line through it (render: cardModel(g, { race: pace.opts(g) }); poll: pace.see(last, live))
   const g = src('../demo/src/goalhud.mjs');
   assert.match(g, /const t = T\(\), m = cardModel\(g, \{ race: pace\.opts\(g\) \}\);/);
-  assert.match(g, /if \(last\) \{ pace\.see\(last, live\);/);
+  assert.match(g, /if \(last\) pace\.see\(last, live\);/);
 });
