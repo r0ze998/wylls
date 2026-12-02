@@ -83,7 +83,8 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
     A reload shows the result screen again.
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. Orders still go through, but they no longer change the
-    result." The rival lines and "To attack: …" are gone.
+    result." The castle part's rival lines and "To attack: …" are gone. The science and great-work parts still show
+    each rival's standing ("Rival Borealis (science): 2/3 techs", "Rival Fjordal (great work): 82% built").
   - The guide's march and castle steps say "Defeat: the game is over" (or "Victory: …") with "Play again", and "While
     you wait" / "Things you can do" no longer suggest a march.
   - The goal warnings told before the end ("… wins in N turns unless you take one back", "under attack", "now holds 2
@@ -92,6 +93,11 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   - The Exploration part stands as it was at the result's turn (fix-loop46): "At the end, Dunmar held the marker:
     34 / 65 turns." (the map's marker label shows the same count). Its march advice, its march buttons and "keep sending
     troops" are gone. The science part's last "You contributed …" line goes too.
+  - The great-work part's "Your road is blocked: … Clear it with a stronger host, or wait." line and its "clear the
+    road" button are gone (fix-loop47).
+  - The result screen comes a few turns after the turn the win is reached. In those turns, once your own path is
+    reached (your castles held long enough, 3 techs, your great work built, or the marker held 65 turns), no rival-race
+    warning ("… wins in N turns unless you take one back", "…'s great work is 83% built") is told any more. Attacks on your own castles still are (fix-loop47).
   - The rival nations stop: no more castle waves, contributions, caravans or expeditions.
   - Orders are not refused: a march you seal is still sent.
 - **Every path changed the demo's world.** A save from before a path was added starts a new world, with the one-line
