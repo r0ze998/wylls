@@ -289,14 +289,20 @@ test('R2–R5 hold while the player researches too (6 seeded games): no great-wo
 });
 
 test('R7: a rival\'s science count stays exact while the player researches', { todo: 'D-test-gaps-33-1 / Q-TG33-1: false today — a tech the player learns first makes the rivals\' open techs 20 % cheaper (and what they had pledged counts in full), so the line reads 2–30 turns too high; sciLeft cannot see a rival\'s pledges' }, async () => {
+  // (verify-tg33: `after: 3` — the record that holds a rival's third tech comes with the result; with `after: 0` the
+  //  game stops short of it, no row is read and this test passes without asserting anything)
+  let rows = 0;
+  const off = [];
   for (const nation of ALL6) {
-    const { before, last } = await looksOf({ nation, strategy: 'idle', seed: 1, research: true, after: 0 });
+    const { before, last } = await looksOf({ nation, strategy: 'idle', seed: 1, research: true, after: 3 });
     const third = thirdOf(last.science.at);
     for (const g of before) for (const n of ALL6) if (n !== g.player && third[n] !== null) {
       const p = GH.pathsOf(g, n, g.turn).find(x => x.path === 'science');
-      if (p.k > 0) assert.equal(g.turn + p.left, third[n], `${NAMES.en[nation]} researching, t${g.turn}: ${NAMES.en[n]} science ${p.k}/3 "about ${p.left} turns" — its third tech came at t${third[n]}`);
+      if (p.k > 0) { rows++; if (g.turn + p.left !== third[n]) off.push(`${NAMES.en[nation]} researching, t${g.turn}: ${NAMES.en[n]} science ${p.k}/3 "about ${p.left} turns" — its third tech came at t${third[n]}`); }
     }
   }
+  assert.ok(rows > 200, `rival counts read against a third tech that came: ${rows}`);
+  assert.deepEqual(off.slice(0, 3), [], `${off.length} of ${rows} counts are not exact`);
 });
 
 // ------------------------------------------------------------------ R8
