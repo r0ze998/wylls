@@ -17,6 +17,17 @@
 //  council no longer beats the castles in an idle game, so `--idle` checks a defeat by whatever path came first. Q-V392B-2
 //  (a): after the result, Keep looking — the council part stands as at the result (data-dg-dip-frozen, no aid / peace /
 //  vote / favour button) for 6 more turns and, with --reload, after a reload.)
+// (smoke-diplo, 2026-12-03: with the council at 50/30 the browser diplomat had stopped winning reliably — on main 0872b33b6
+//  it lost as Aster at --fast 4 (science at 107, chosen at 1 of 2 councils) and won at --fast 8. The game is not at
+//  fault: replayed in Node on the page's own world, the same decisions win or lose with nothing but how many turns pass
+//  between two looks, and the council race against the castle rival's aid is that close (the rival aids the nations that
+//  would vote for the player). Two changes to the play, no rule change: (1) aid goes first to the nations that do not
+//  yet lean to the player, the castle rival's requests last (it never votes for the player); (2) a Build button the
+//  page shows disabled is not pressed (three press attempts cost ≈ 13 s of the real-time clock a look). Measured in
+//  Node for (1) (goal-playtest's world with this script's decisions, looks 2–4 turns apart, 15 seeds × 6 nations): wins
+//  29/90 → 53/90; Aster 15/15 either way (the Node model does not catch the browser's within-turn timing, where Aster
+//  did lose). Ember cannot win by the council at all — Aster's castles end the game at 73, before the earliest council
+//  win at 80.)
 //
 // The page's own controls only: build a woodcutter, a quarry, a farm, a woodcutter (village drawer → Build), train what
 // the stores pay for and form hosts at home (no march: nobody is attacked); on the goal card, press "Send … (N turns)"
@@ -76,7 +87,9 @@ const page = await context.newPage();
 //  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
 const problems = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
-page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+// (the host's audio device, not the page: a Mac with no output device logs this from the music bed's AudioContext, as
+//  test-gaps-26-fence.mjs)
+page.on('console', m => { if (m.type() === 'error' && !/^The AudioContext encountered an error from the audio device/.test(m.text())) problems.push(`console: ${m.text()}`); });
 page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 page.on('dialog', d => { problems.push(`dialog: ${d.message()}`); d.dismiss().catch(() => {}); });
 
@@ -217,8 +230,11 @@ while (!opt.idle && !result && Date.now() < deadline) {
   await scanAi();
   const d = g.diplomacy, m = s.me;
   if (built < BUILDS.length && tries++ < 40) {
-    const item = BUILDS[built];
-    if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, { timeout: 2_000 }); })) built++;
+    // (smoke-diplo: only when the page offers the button — a disabled one (the stores do not pay yet) cost three press
+    //  attempts, ≈ 13 s of the world's real-time clock a look, so the looks fell 3–5 turns apart early on)
+    const item = BUILDS[built], sel = `#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`;
+    await tab('holding'); await unfold('v-build');
+    if (await page.locator(sel).count() && await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(sel, { timeout: 2_000 }); })) built++;
     await page.keyboard.press('Escape').catch(() => {});
   }
   // train what the stores pay for (keeping food for aid), form every 200 at home
@@ -227,7 +243,10 @@ while (!opt.idle && !result && Date.now() < deadline) {
   else if ((m.reserve?.[0] ?? 0) >= 200) { await muster(m.reserve[0]); await page.keyboard.press('Escape').catch(() => {}); }
   await showGoal();
   // aid: every request the card offers a button for, while a road slot is free (the nations that like the player least first)
-  const reqs = [...d.requests].filter(r => r.nation !== me && r.lack > 0).sort((a, b) => (d.opinions[a.nation] ?? 0) - (d.opinions[b.nation] ?? 0) || a.id - b.id);
+  // (smoke-diplo: the castle rival's requests last — it never votes for the player (the card's vote rule) —, then the
+  //  nations not yet leaning to the player before those that already do, then the least opinion; as on the card)
+  const rival = g.leader, leanNow = d.leaning ?? {};
+  const reqs = [...d.requests].filter(r => r.nation !== me && r.lack > 0).sort((a, b) => (a.nation === rival) - (b.nation === rival) || (leanNow[a.nation] === me) - (leanNow[b.nation] === me) || (d.opinions[a.nation] ?? 0) - (d.opinions[b.nation] ?? 0) || a.id - b.id);
   let onRoad = d.caravans.filter(c => c.from === me).length;
   for (const r of reqs) {
     if (onRoad >= d.rules.maxOnRoad) break;
