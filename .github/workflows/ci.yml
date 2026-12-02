@@ -1196,7 +1196,21 @@ jobs:
       # (src/boot.mjs cryptoCheck; Q-FDW-2 = A, r0ze 2026-11-28 11:50). smoke.mjs counts that test apart (must be 0 or 1),
       # fails on any other signature and on any private key from another seed; check-ci-keyfree.py refuses any other
       # smoke.mjs run here. The full play-through (join, orders, battle) stays in key-tests.
+      # ci-walletless-time: the step below timed out at 10 minutes 9 times in 95 runs (12-02/03), and every time its checks
+      # ran at their usual speed (405-435 s): the time went to `playwright install --with-deps`, whose apt-get took up to
+      # 386 s to fetch the same 21 MB of font / library packages from the runner's Ubuntu mirror (60-160 kB/s on a slow
+      # run, 1-3 s on a good one). The .deb files apt-get fetched are kept between runs and put back into apt's own archive
+      # folder before the install: the install command is unchanged, apt-get still reads the signed package lists and
+      # checks every archive file against them (size + hashes) before it uses it, and fetches whatever is missing, changed
+      # or newer. No cache, or a cache apt refuses: the install runs exactly as before.
+      - name: Browser font / library packages kept from an earlier run (apt-get checks each file against the package lists)
+        id: browser-debs
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/browser-debs
+          key: walletless-browser-debs-ubuntu-24.04-${{ hashFiles('permutation-gateway/demo/package-lock.json') }}
       - name: Walletless demo at the real Pages host, pre-join (Playwright; only the load-time Ed25519 test signs)
+        id: pages-prejoin
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1205,7 +1219,19 @@ jobs:
           ORIGIN: https://${{ github.repository_owner }}.github.io
         timeout-minutes: 10
         run: |
+          # the kept packages, if any, into apt's archive folder; then note which archives were there before the install
+          if ls ~/browser-debs/*.deb >/dev/null 2>&1; then sudo cp ~/browser-debs/*.deb /var/cache/apt/archives/; fi
+          ls /var/cache/apt/archives/*.deb 2>/dev/null | sort > /tmp/browser-debs-before.txt || true
+          install_t0=$(date +%s)
           npx playwright-core install --with-deps chromium
+          echo "browser install: $(( $(date +%s) - install_t0 )) s (kept packages put back: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l))"
+          # keep what this install fetched (only when no kept set was restored; the next step saves the folder)
+          if [ "${{ steps.browser-debs.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p ~/browser-debs
+            ls /var/cache/apt/archives/*.deb 2>/dev/null | sort | comm -13 /tmp/browser-debs-before.txt - | xargs -r cp -t ~/browser-debs
+            echo "packages to keep for later runs: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l)"
+            echo "kept=$(ls ~/browser-debs/*.deb 2>/dev/null | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+          fi
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
           node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
           node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
@@ -1263,6 +1289,13 @@ jobs:
           # claim): data-path, "Win path: …" / 「勝った道：…」, the path's own sentence, the any-path rule and a section per
           # path on the card, Keep looking. The built page with every script removed + goalhud.mjs only; nothing signed.
           node test-gaps-21-paths.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # saved even when a check above failed or the step timed out (the packages were copied right after the install)
+      - name: Keep the browser font / library packages for later runs
+        if: always() && steps.browser-debs.outputs.cache-hit != 'true' && steps.pages-prejoin.outputs.kept > 0
+        uses: actions/cache/save@v4
+        with:
+          path: ~/browser-debs
+          key: ${{ steps.browser-debs.outputs.cache-primary-key }}
       # test-gaps-27 (the runtime belt behind the static scan scripts/ci/browser-mute.mjs): the demo smoke's browser, launched
       # as smoke-bgm.mjs launches it (and once more with ignoreDefaultArgs: ['--mute-audio'], which muted() must survive),
       # while the demo's music and a WebAudio tone play: over CDP (Browser.getBrowserCommandLine) its command line has
