@@ -70,6 +70,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 // a phone held sideways: touch, landscape, short. A tablet (768+ px high) and a desktop (a fine pointer) never match.
 export const SIDEWAYS = '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
+/** (fix-loop48) The goal card's top on a phone held sideways (under the top row: search, the demo tag, World), and the
+ *  highest goalhud.mjs fit() may lift it to so that a long race line ends above the resting sheet (the topbar's foot). */
+export const SIDE_TOP = 98, SIDE_TOP_MIN = 56;
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -95,6 +98,18 @@ body.dpl-sideways-ok .nation-confirm>.notice{grid-column:1/-1;margin:0;font-size
 body.dpl-sideways-ok .nc-what{min-height:0}
 body.dpl-sideways-ok .nc-what .nc-pitch{font-size:12px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 body.dpl-sideways-ok .nc-go .nc-btn{min-height:44px;padding-top:4px;padding-bottom:4px}
+/* (fix-loop48, loop-play48 BREAK-1: sideways — 667x375 — the goal card stood at the portrait phone's top, 150 px, and the
+   resting sheet begins at 170 px: the sheet covered the header's lower half and the whole race line, the one line #429
+   keeps on screen with the card folded. Sideways the card stands in the map's strip between the top row (search, the demo
+   tag, World) and the sheet: right of the map buttons' column, left of World, its header one compact row, the race line
+   under it. goalhud.mjs fit() lifts it if a long race line would still reach the sheet (SIDE_TOP_MIN) */
+body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;width:calc(100vw - 153px);max-width:calc(100vw - 153px)}
+body.dpl-sideways-ok #demo-goal.folded{width:auto}
+body.dpl-sideways-ok #demo-goal header{padding:3px 8px;font-size:12px;line-height:1.25}
+body.dpl-sideways-ok #demo-goal header>span:not(.dg-pill){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.dpl-sideways-ok #demo-goal header .dg-pill{white-space:nowrap}
+body.dpl-sideways-ok #demo-goal header button{min-height:24px;padding:0 7px}
+body.dpl-sideways-ok #demo-goal .dg-race{padding:2px 8px;line-height:1.25}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:22px;color:#ffd24d}
@@ -206,6 +221,29 @@ function footTop(doc) {
   const els = doc.querySelectorAll('#panel, #rail > *, .hand, #tabs');
   for (const e of els) { if (!shown(e)) continue; const r = e.getBoundingClientRect(); if (r.height > 0 && r.width > 0 && r.top > 120) top = Math.min(top, r.top); }
   return top;
+}
+
+/**
+ * (fix-loop48, loop-play48 BREAK-1) Where the goal card's top goes so that its race line ends above the resting sheet:
+ * `cur` the card's top now, `raceBottom` the race line's foot now, `foot` the sheet's top (screen px). Its sideways place
+ * (SIDE_TOP) when the line fits, else lifted by what reaches the sheet, never above SIDE_TOP_MIN (the topbar's foot). Pure.
+ */
+export const sideTop = (cur, raceBottom, foot) => (Number.isFinite(cur) && Number.isFinite(raceBottom) && foot > 0
+  ? Math.max(SIDE_TOP_MIN, Math.min(SIDE_TOP, Math.round(cur - (raceBottom - (foot - 2))))) : SIDE_TOP);
+/**
+ * (fix-loop48) On a phone held sideways (after "Continue sideways anyway"), the goal card's top follows sideTop: a race line
+ * of three lines (a long rival and a long path of yours) is lifted over the map's strip instead of going under the sheet.
+ * Anywhere else — upright, wide, the drawer open, no race line — the card keeps its CSS top.
+ */
+export function sideLift(card, doc = globalThis.document) {
+  const side = !!globalThis.matchMedia?.(SIDEWAYS).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
+  const panel = doc.getElementById('panel'), race = card.querySelector?.('.dg-race');
+  let top = '';
+  if (side && race && race.getClientRects().length && panel && panel.dataset.drawer !== 'open' && panel.getClientRects().length) {
+    const t = sideTop(card.getBoundingClientRect().top, race.getBoundingClientRect().bottom, panel.getBoundingClientRect().top);
+    if (t !== SIDE_TOP) top = `${t}px`;
+  }
+  if (card.style.top !== top) card.style.top = top;
 }
 
 /**
