@@ -19,7 +19,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
-import { placeNotices, phoneMarch, sideLift } from './phonelayout.mjs';
+import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
@@ -2107,13 +2107,18 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       //  plate —, and scrolls inside; with too little room for a row it keeps its header)
       let mh = '';
       let short = false, tight = false;
-      if (!narrow()) {
+      // (fix-432b: a phone held sideways with the wide layout — the card right of the left column, phonelayout.mjs
+      //  SIDE_WIDE — ends above the map's controls under it, not above the column it no longer stands on; at rest it
+      //  keeps its header and the race line — the short card, "Show" opens the rest — so the map's middle stays clear)
+      const wideSide = !narrow() && sideWide(doc);
+      if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
+      else if (!narrow()) {
         const tops = [...doc.querySelectorAll('#rail > *, #rail .waitp-tab')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.height > 0 && r.width > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).map(e => e.getBoundingClientRect().top);
         const room = tops.length ? Math.floor(Math.min(...tops) - (parseFloat(getComputedStyle(card).top) || 112) - 8) : Infinity;
         if (room < innerHeight - 260) { short = room < 110; tight = composing && room < 420; mh = `${Math.max(40, room)}px`; }
       }
       if (!short) card.classList.remove('dg-forced');
-      if (card.classList.contains('dg-forced')) mh = '';
+      if (card.classList.contains('dg-forced') && !wideSide) mh = '';
       if (card.classList.contains('dg-short') !== short) { card.classList.toggle('dg-short', short); render(true); }
       card.classList.toggle('dg-tight', tight);
       clearFeed();

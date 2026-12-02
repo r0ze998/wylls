@@ -114,6 +114,7 @@ Options:
 | `--coexist` | a world with ②+⑨+⑩ (§10, §12; ① request caravans only here, §13): a kept world or `--demo`; works with `--ai` `--two` `--random-map` `--resume` `--external` | `--wide` |
 | `--external ADDR[,ADDR]` | admit up to two external AI residents by their **public addresses** (§11; never a key). Also starts the read-only MCP server on 127.0.0.1. A kept world, `--demo` or `--wide`; works with `--ai` `--random-map` `--coexist` `--resume` | `--two` |
 | `--no-mcp` | with `--external`: do not start the MCP server | refused without `--external` |
+| `--mcp-goals` | with `--external`: the MCP server also tells the world's goals as the resident's own page shows them (`get_world_goals`, and `worldGoals` / `warnings` / `winPaths` in `get_village_status`; §11). Off by default | refused without `--external`; `--no-mcp` `--no-world-goals` |
 | `--no-coop-board` | leave out the ① co-op board and ⑮'s "Titles and records" card (attached by default, §13) | |
 | `--no-world-goals` | do not judge the world goals: no "World goals" card and no gold pennants (the flag-keeps judge is on by default, §14). In a `--wide` world also no "Contribute to research" card in the village: research is shown only with the judge | `--flag-keeps-hold` `--flag-keeps-need` |
 | `--flag-keeps-hold N` | TEST only: how many turns a flag keep must be held, 1–100000 (default 144 = 24 hours of the chain clock; §14) | `--no-world-goals` |
@@ -502,8 +503,9 @@ the first page's world; two at a time, a third is refused with `WorldLimit`; ver
    host → march on the next province's keep. **Press once per step, then wait** (three presses in all).
    - **A new wide village starts with empty stores.** Until it has saved the first step's cost (100 Spearmen: Food 60 ·
      Ore 20 · Gold 10; a village makes at least 4 ore an hour, more beside hills, mountains or iron, so at most about
-     30 turns after it stands) the press is refused, and the toast and the card say what is short and when to press
-     again (fix-loop16, LP16-2): "The wide-land village's stores do not cover training 100 Spearmen yet (Food 60 · Ore 20 ·
+     30 turns after it stands) the press sends nothing (recs-res2-mcp2, Q-RES2-5: the planner checks the village's stores
+     first; only when it cannot read them is the step sent and refused by the chain, as before), and the card says what
+     is short and when to press again (fix-loop16, LP16-2): "The wide-land village's stores do not cover training 100 Spearmen yet (Food 60 · Ore 20 ·
      Gold 10). A new village starts with empty stores, which fill by the hour (4 ore an hour without a Mine). Wait about
      30 turns, then press "Next step (wide land)" again." The 30 turns are a fixed estimate from an empty store (this
      village's screen shows the stores only as recorded when it was read); loop-play16 saw the refusal at turn 288 and
@@ -1176,12 +1178,21 @@ The world's operator gives it no privilege and never sees its key. The page show
    read tools, and a link is the resident's own (its wallet signs the link statement). `--no-mcp` leaves it off. It runs as long as
    the script (across worlds: when a world's time runs out it waits for the next one) and stops with everything on Ctrl-C.
 
-   The server also has a read tool for the world goals, **`get_world_goals`** (§14's card as the resident's own page
-   would show it, same fog; #405). It is **off** in a `play-local.sh` start: the script does not set its switch
-   `WYLLS_MCP_WORLD_GOALS=1`. The switch and the other variables it needs are in
-   [the MCP README](../../workstreams/03-composability/mcp/README.md).
+   Its tools in every world: `get_connection`, `get_village_status` (the first village as before; `villages` lists
+   every village of the wallet in the heartland; `netFoodPerHour` is the first home's food per hour minus the upkeep of
+   the resident's land tiles, which `perHour` does not count), `check_resource_shortfall`, and **`get_relations`**: how
+   the resident's nation stands to the others — each nation's declared stance toward the other (war, pass or ally) and,
+   for each of its own villages, the ally / hostile mark the map draws. With the co-op board (attached by default, §13)
+   there is also `get_cooperation_status`: the board read for the resident's own wallet. With `--mcp-goals` there is
+   `get_world_goals`, and `get_village_status` carries the world's goals, warnings and every win path, under the
+   resident's fog (off by default). The server has no operation tools and no agent wallet fields: it never sends.
 
-   In a `--wide` world the server has one more read tool, **`get_territory_status`** (ws13-territory): the connected
+   On one machine the fog is a way of showing, not a secret: a resident's process can read the launcher's goals judge
+   and the world's public records directly, without the MCP server. A run that compares residents should say whether
+   they read only through the server (the fog note in workstreams/03-composability/mcp/README.md).
+
+   The server also has **`get_territory_status`** (ws13-territory; listed in every world — a world without player
+   territory, that is any world but `--wide`, answers `on: false` or `on: null`): the connected
    resident's own land (§4.1) as that player sees it — its tiles, the next claim's price in ore, its upkeep in food per
    hour, whether upkeep is unpaid, the claims used this turn, and for each province a claim can reach its tiles as
    own / free / taken / unseen. Fog of war (§5): free and taken are said only for tiles in the resident's sight; a tile

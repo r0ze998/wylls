@@ -13,6 +13,8 @@ import { readFileSync } from 'node:fs';
 import { setLang } from '../../permutation-server/web/lang.mjs';
 import * as H from '../demo/src/goalhud.mjs';
 import * as P from '../demo/src/phonelayout.mjs';
+// fix-432b (verify-pr432 HOLD): the sideways card rules apply by size class — the sheet layout (≤ 759 px), the wide
+// layout held sideways (844x390, 852x393, 896x414: no sheet), upright phones and the PC — see the three tests at the end.
 
 // (namespace imports: on main each behaviour's test fails on its own — a missing export is undefined)
 const { TEXT, raceModel, raceLine, sciLeft, scienceModel, cardModel, cardHtml } = H;
@@ -109,8 +111,128 @@ test('fix-loop48 BREAK-1: sideways the card stands in the map\'s strip above the
   // the rules: only sideways (the media query and "Continue sideways anyway"); goalhud.mjs fit() calls it
   const pl = src('../demo/src/phonelayout.mjs'), hud = src('../demo/src/goalhud.mjs');
   assert.match(pl, /body\.dpl-sideways-ok #demo-goal\{top:\$\{SIDE_TOP\}px;left:58px;/);
-  const side = pl.indexOf('@media ${SIDEWAYS}{\nbody.dpl-sideways-ok .panel'), close = pl.indexOf('\n}\n', side);
-  assert.ok(side > 0 && pl.indexOf('body.dpl-sideways-ok #demo-goal{') > side && pl.indexOf('body.dpl-sideways-ok #demo-goal{') < close, 'inside the sideways media block');
-  assert.match(pl, /const side = !!globalThis\.matchMedia\?\.\(SIDEWAYS\)\.matches && !!doc\.body\?\.classList\.contains\('dpl-sideways-ok'\);/);
+  // (fix-432b: inside the SHEET layout's sideways block — 759 px and narrower —, not every sideways phone's)
+  assert.equal(blockOf(pl, 'body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;'), '@media ${SIDE_SHEET}{');
+  assert.match(pl, /const side = !!globalThis\.matchMedia\?\.\(SIDE_SHEET\)\.matches && !!doc\.body\?\.classList\.contains\('dpl-sideways-ok'\);/);
   assert.match(hud, /sideLift\(card, doc\);/);
+});
+
+// ---- fix-432b (verify-pr432 HOLD §1): the sideways rules hit phones with the WIDE layout --------------------------------
+// The @media line a rule of phonelayout.mjs's CSS stands under (the nearest one opened before it and not closed).
+function blockOf(text, rule) {
+  const at = text.indexOf(rule);
+  assert.ok(at > 0, rule);
+  const open = text.lastIndexOf('\n@media ', at), close = text.lastIndexOf('\n}\n', at);
+  assert.ok(open > close, `${rule}: inside a media block`);
+  return text.slice(open + 1, text.indexOf('\n', open + 1));
+}
+// A media query of the forms phonelayout.mjs writes, evaluated for a screen: `v` {w, h, coarse}.
+function matches(q, v) {
+  return q.split(' and ').every(part => {
+    const [k, x] = part.replace(/[()]/g, '').split(':').map(t => t.trim());
+    if (k === 'orientation') return (v.w > v.h ? 'landscape' : 'portrait') === x;
+    if (k === 'pointer') return (v.coarse ? 'coarse' : 'fine') === x;
+    const n = parseFloat(x);
+    return { 'max-height': v.h <= n, 'max-width': v.w <= n, 'min-width': v.w >= n }[k] ?? assert.fail(`unknown ${k}`);
+  });
+}
+const PHONE = (w, h) => ({ w, h, coarse: true });
+const SHEET_SIZES = [PHONE(667, 375), PHONE(740, 360), PHONE(568, 320)];
+const WIDE_SIDE_SIZES = [PHONE(844, 390), PHONE(852, 393), PHONE(896, 414)];
+const UPRIGHT_AND_PC = [PHONE(375, 667), PHONE(390, 844), { w: 1440, h: 900, coarse: false }];
+// A page for sideLift: the goal card, its race line, #panel (the drawer closed), the top row's controls; the sideways
+// "Continue anyway" pressed. Boxes {l, t, r, b} in screen px, as measured on the built page (fix-432b probe).
+function fakePage(v, { card, race, panel, row = [] }) {
+  const rect = b => ({ left: b.l, top: b.t, right: b.r, bottom: b.b, width: b.r - b.l, height: b.b - b.t });
+  const el = (b, extra = {}) => ({ getBoundingClientRect: () => rect(b), getClientRects: () => [1], dataset: {}, ...extra });
+  const raceEl = el(race), style = { top: '' };
+  const cardEl = el(card, { style, querySelector: s => (s === '.dg-race' ? raceEl : null) });
+  const doc = { body: { classList: { contains: c => c === 'dpl-sideways-ok' } }, getElementById: id => (id === 'panel' ? el(panel) : null), querySelectorAll: () => row.map(b => el(b)) };
+  return { cardEl, style, doc, media: q => ({ matches: matches(q, v) }) };
+}
+function withScreen(v, fn) {
+  const had = { mm: globalThis.matchMedia, cs: globalThis.getComputedStyle, ih: globalThis.innerHeight };
+  globalThis.matchMedia = q => ({ matches: matches(q, v) });
+  globalThis.getComputedStyle = () => ({ visibility: 'visible', top: '98px' });
+  globalThis.innerHeight = v.h;
+  try { return fn(); } finally { globalThis.matchMedia = had.mm; globalThis.getComputedStyle = had.cs; globalThis.innerHeight = had.ih; }
+}
+// 844x390 as measured: the wide layout's #panel is the left column region (top 64), "Start over" 250,71–326,93, the
+// dial 380,1–469,89, the lens row 574,60–832,96; the card right of the left column, its race line one line
+const AT_844 = { card: { l: 258, t: 98, r: 832, b: 151 }, race: { l: 259, t: 130, r: 831, b: 150 }, panel: { l: 476, t: 64, r: 832, b: 378 },
+  row: [{ l: 250, t: 71, r: 326, b: 93 }, { l: 380, t: 1, r: 469, b: 89 }, { l: 574, t: 60, r: 664, b: 96 }, { l: 12, t: 64, r: 48, b: 100 }] };
+
+test('fix-432b size class "sideways, sheet layout" (667x375, 740x360, 568x320): the card\'s strip place and its lift are theirs alone', () => {
+  const { SIDEWAYS, SIDE_SHEET } = P;
+  assert.equal(SIDE_SHEET, `${SIDEWAYS} and (max-width: 759px)`);
+  for (const v of SHEET_SIZES) assert.ok(matches(SIDE_SHEET, v), `${v.w}x${v.h}`);
+  for (const v of [...WIDE_SIDE_SIZES, ...UPRIGHT_AND_PC]) assert.ok(!matches(SIDE_SHEET, v), `${v.w}x${v.h}`);
+  // each placement rule of the strip stands under SIDE_SHEET (it stood under SIDEWAYS: every sideways phone)
+  const pl = src('../demo/src/phonelayout.mjs');
+  assert.equal(blockOf(pl, 'body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:58px;'), '@media ${SIDE_SHEET}{');
+  // sideLift at 667x375 still lifts a three-line line above the sheet (170): 98 → 86
+  const at667 = { card: { l: 58, t: 98, r: 572, b: 182 }, race: { l: 59, t: 130, r: 571, b: 180 }, panel: { l: 0, t: 170, r: 667, b: 375 } };
+  const f = fakePage(PHONE(667, 375), at667);
+  withScreen(PHONE(667, 375), () => P.sideLift(f.cardEl, f.doc));
+  assert.equal(f.style.top, '86px');
+  // (CI on Linux, JA: the header grew, the lift took the card over "最初から" 214,71–280,93.) The lift stops 4 px under
+  // the top row's controls that meet the card's columns: never above 97 here
+  const g = fakePage(PHONE(667, 375), { ...at667, row: [{ l: 214, t: 71, r: 280, b: 93 }, { l: 8, t: 60, r: 52, b: 104 }] });
+  withScreen(PHONE(667, 375), () => P.sideLift(g.cardEl, g.doc));
+  assert.equal(g.style.top, '97px', 'lifted only to the floor, not over "Start over" (93 + 4)');
+  assert.equal(P.sideTop(98, 180, 170, 97), 97);
+  assert.equal(P.rowFloor(58, 572, [{ l: 214, t: 71, r: 280, b: 93 }]), 97);
+  assert.equal(P.rowFloor(58, 572, [{ l: 8, t: 60, r: 52, b: 104 }]), P.SIDE_TOP_MIN, 'a control beside the card does not count');
+  // and it seldom needs the lift: the header is one row (the pill ends in "…", the button never wraps — JA "ひらく" wrapped
+  // with the council's "会議 0/2") and the race line at most two lines, in the sheet layout
+  // (recs-lp48 on top of fix-432b, verify-pr433 §4: 22 px — with 24 px the second race line went 4 px under the village hand bar at 667x375)
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal header button\{min-height:22px;padding:0 7px;flex:none;white-space:nowrap\}/);
+  assert.match(pl, /body\.dpl-sideways-ok #demo-goal header \.dg-pill\{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.equal(blockOf(pl, 'body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:2;'), '@media ${SIDE_SHEET}{');
+});
+
+test('fix-432b size class "sideways, wide layout" (844x390, 852x393, 896x414): the card is not lifted over "Start over"; it stands under the top row', () => {
+  const { SIDEWAYS, SIDE_WIDE, SIDE_TOP } = P;
+  assert.equal(SIDE_WIDE, `${SIDEWAYS} and (min-width: 760px)`);
+  for (const v of WIDE_SIDE_SIZES) assert.ok(matches(SIDE_WIDE, v), `${v.w}x${v.h}`);
+  for (const v of [...SHEET_SIZES, ...UPRIGHT_AND_PC]) assert.ok(!matches(SIDE_WIDE, v), `${v.w}x${v.h}`);
+  // verify-pr432: sideLift took the wide layout's #panel (top 64) for the sheet and lifted the card to 56, over "Start over"
+  // (250,71–326,93). Now it keeps the card under the top row's controls that meet its columns: the lens row's foot 96 + 4
+  const f = fakePage(PHONE(844, 390), AT_844);
+  withScreen(PHONE(844, 390), () => P.sideLift(f.cardEl, f.doc));
+  assert.equal(f.style.top, '100px');
+  const top = parseFloat(f.style.top);
+  for (const b of AT_844.row.slice(0, 3)) assert.ok(top >= b.b, `the card (top ${top}) is under ${JSON.stringify(b)}`);
+  // 896x414: the lens row stands lower (84–120): the card follows it
+  assert.equal(P.wideTop(258, 884, [{ l: 250, t: 71, r: 326, b: 93 }, { l: 626, t: 84, r: 716, b: 120 }]), 124);
+  // nothing in the row above it: its place; the map's buttons further down (World at 224) never count
+  assert.equal(P.wideTop(258, 832, [{ l: 576, t: 224, r: 660, b: 260 }]), SIDE_TOP);
+  // the CSS: right of the left column (the plate's width), under SIDE_WIDE
+  const pl = src('../demo/src/phonelayout.mjs');
+  assert.equal(blockOf(pl, 'body.dpl-sideways-ok #demo-goal{top:${SIDE_TOP}px;left:calc(var(--edge) + var(--plate-w) + 6px);'), '@media ${SIDE_WIDE}{');
+  // fit(): the short card there (header + race line; Show opens the rest), ending above the map's controls when opened
+  const hud = src('../demo/src/goalhud.mjs');
+  assert.match(hud, /const wideSide = !narrow\(\) && sideWide\(doc\);\n\s+if \(wideSide\) \{ short = true; mh = card\.classList\.contains\('dg-forced'\) \? `\$\{sideWideRoom\(card, doc\)\}px` : ''; \}/);
+  assert.equal(P.wideRoom(100, 258, 832, [{ l: 576, t: 224, r: 660 }, { l: 165, t: 316, r: 679 }, { l: 720, t: 192, r: 832 }], 390), 84);
+  assert.equal(P.wideRoom(100, 258, 832, [], 390), 282);
+  assert.equal(P.wideRoom(100, 258, 832, [{ l: 258, t: 120, r: 400 }], 390), 40, 'at least its header');
+  // the notices (top right, 64 down) begin under the card instead of over its Show button and the race line's end
+  assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 80 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 95);
+  assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 30 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 0, 'one that ends above the card stays');
+  assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 300 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 18, 'never past the foot');
+  assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 80 }, null, 390), 0);
+  // the Travelers / Relations buttons' "under the card" slot follows the card's left edge on a wide page
+  for (const f of ['../demo/src/travelhud.mjs', '../demo/src/relhud.mjs']) assert.match(src(f), /left: innerWidth >= 760 \? Math\.max\(edge, Math\.round\(box\(card\)\.l\)\) : edge, top: box\(card\)\.b \+ 8/, f);
+});
+
+test('fix-432b size class "upright and PC" (375x667, 390x844, 1440x900): neither sideways place applies; sideLift leaves the card\'s CSS top', () => {
+  const { SIDE_SHEET, SIDE_WIDE } = P;
+  for (const v of UPRIGHT_AND_PC) {
+    assert.ok(!matches(SIDE_SHEET, v) && !matches(SIDE_WIDE, v), `${v.w}x${v.h}`);
+    const f = fakePage(v, { card: { l: 12, t: 150, r: 300, b: 200 }, race: { l: 13, t: 180, r: 299, b: 199 }, panel: { l: 0, t: 170, r: v.w, b: v.h }, row: AT_844.row });
+    f.style.top = '56px';   // (a top left by an earlier sideways layout is cleared)
+    withScreen(v, () => P.sideLift(f.cardEl, f.doc));
+    assert.equal(f.style.top, '', `${v.w}x${v.h}`);
+    assert.equal(withScreen(v, () => P.sideWide(f.doc)), false);
+  }
 });

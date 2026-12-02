@@ -93,7 +93,8 @@ test('get_world_goals science (fog): own = the asking nation\'s `?nation=3` view
   const g = (await s.call('get_world_goals')).structuredContent;
   const sci = g.winPaths.paths.find(p => p.id === 'science');
   assert.equal(sci.live, true);
-  assert.deepEqual(sci.own, { known: 1, worldFirsts: 1, nearest: { tech: 'masonry', left: 50, cost: 300, firstTaken: false } });
+  // (recs-res2-mcp2, Q-RES2-2 a: `id` — the technology's number, what the resident's own ResearchPledge names)
+  assert.deepEqual(sci.own, { known: 1, worldFirsts: 1, knownMask: 4, nearest: { tech: 'masonry', id: 1, left: 50, cost: 300, firstTaken: false } });   // (finish-428 Q-RECS-5: knownMask = the asking nation's own known techs, tech 2)
   assert.deepEqual(sci.summary.openTechs, ['masonry']);
   assert.deepEqual(g.winPaths.warnings.filter(x => x.path === 'science').map(x => [x.kind, x.tech]), [['tech-first-taken', 'agriculture']]);
   const nationReads = s.sent.filter(x => x.includes('?nation='));
