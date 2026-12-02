@@ -427,7 +427,8 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   assert.equal(r.rival.nation, 4);
   assert.equal(r.rival.path, 'diplomacy');
   const en = raceLine(r, TEXT.en), ja = raceLine(r, TEXT.ja);
-  assert.match(en, /leads \(council 1\/2, 3 votes \(3 needed\), next council turn 80\)/);
+  // (recs-lp48, owner Q-LP48-2 (a): a rival without turns is the "Closest rival", no longer one that "leads")
+  assert.match(en, /^Closest rival: \S+ \(council 1\/2, 3 votes \(3 needed\), next council turn 80\)/);
   assert.match(ja, /世界会議 1\/2・票 3（3票で選ばれる）・次の会議 ターン 80/);
   assert.doesNotMatch(en, /about|to win/);
   assert.doesNotMatch(ja, /約|勝利まで/);

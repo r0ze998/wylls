@@ -57,23 +57,44 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
   path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
-  "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3". Turns are given only where the record
+  "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
   left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
   tech; from its first tech on. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
-  (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Race: Fjordal leads
-  (great work 47%)". The world council (merge of #392 into this line, verify-pr392c) gives exact facts only and never a
-  turn count: "council 1/2, 3 votes (3 needed), next council turn 113" — councils in a row, the nations voting for it now,
-  the next council's turn ("the council of turn 113 is being counted" for the turn or so before that council's choice is
-  in the record). A rival chosen once that holds enough votes ranks by that council's turn; with fewer votes it
-  ranks by how far along it is. The line reads the world's record alone, so a reload shows the same line. Your science: your techs'
+  (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
+  (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
+  "ahead of you"). Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
+  own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
+  11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
+  into this line, verify-pr392c) gives exact facts only and never a turn count: "council 1/2, 3 votes (3 needed), next
+  council turn 113" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
+  is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
+  named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
+  (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
+  Ember's castles at 135 read "Ember (flag castles 3/3) — its win is being confirmed", and the result was your science
+  alone. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
+  which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
+  verify-pr436: 4 of 576 seeded games). The line reads the world's
+  record alone, so a reload shows the same line. Your science: your techs'
   cost left over your village's rate; your great work: its share, no turns. "You: nothing started yet" until you capture
   a castle, give science, deliver to your work or hold the marker; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
   science takes about 90." (reports/paths-balance.md §1–2). With no rival on any path yet the line is your own part alone.
-  It is an estimate: "about".
+  It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
+  being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
+  too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
+  map's strip under the top row, right of the map buttons and left of World, so its header and race line end above the
+  resting sheet; the header is one row and the race line at most two lines there, and the card is lifted only if they
+  would still reach the sheet, never over "Start over" or the other top-row buttons (fix-loop48, loop-play48 BREAK-1;
+  fix-432b). That is the
+  phone layout (759 px wide and narrower, e.g. 667x375). A wider phone held sideways (844x390, 852x393, 896x414) has the
+  wide layout, with no sheet: there the card stands right of the left column, under "Start over", the turn dial and the
+  map's lens row, showing its header and the race line ("Show" opens the rest). The Travelers and Relations buttons stand
+  under it, and notices begin under it (fix-432b). Sideways the race line is set in 11 px, so that the longer lines
+  fit the two lines (recs-lp48).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster the flag castles, Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. The castle **leader** (the nation two along
@@ -454,8 +475,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     earns nothing (Q-VDIP-2 (a)).
   - **Peace**: two nations that both lost troops (or a flag castle) to each other in the last 40 turns are "at war".
     "Make peace: Aster – Cinder" makes a truce of 20 turns (their waves leave each other alone); if it holds, +25
-    favour and both like you more. One truce at a time. (A nation that favours castles and is winning that war would
-    refuse; no nation favours castles in this demo now, so none refuses.)
+    favour and both like you more. One truce at a time, and the same two nations once every 40 turns (counted from the
+    truce's start). (A nation that favours castles and is winning that war would refuse; no nation favours castles in
+    this demo now, so none refuses.) The button stands only while a press would make the truce (fix-loop49, loop-play49
+    BREAK-2); otherwise the war's row says why in its place: "You can make peace here once your own truce has ended."
+    (also on the truce's last turn, "Truce …: 0 turns to go."), "They made a truce not long ago: you can make peace here
+    again in 18 turns.", or "One of them is winning this war: it would refuse peace now."
   - At a council, **20 favour** buys one more vote for you or one vote against a rival, at most 2 a council
     ("+1 vote for you", "1 vote against Ember", "Spend nothing"). Spent favour is gone.
 - **How the other nations vote.** Each votes for the nation it likes most, if it likes it enough: aid received
