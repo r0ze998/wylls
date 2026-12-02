@@ -9,8 +9,10 @@
 //  Aster (0) or Fjordal (5), no longer as Borealis (1). `--idle` (as Dunmar, 3): the player does nothing and the result
 //  screen says Defeat · Win path: Diplomacy — Aster chosen by the council at turns 75 and 100, Q-VDIP-3 b.)
 // (finish-392, r0ze 2026-12-02 omakase, Q-FDIP-1 (c): councils at 40 and every 30 → the scripted diplomat wins at 70 as
-//  Aster (0), Borealis (1) or Ember (4); Fjordal now loses to castles at 94. Default nation 4 (Ember, which could never win
-//  by diplomacy before). `--idle`: Aster chosen at 70 and 100.)
+//  Aster (0), Borealis (1) or Ember (4) in goal-playtest's bare world; Fjordal now loses to castles at 94. In the page's
+//  own world (the councils count from the village, 40 turns after it) the browser diplomat lost as Ember (Aster's castles
+//  at 73) and Borealis (Ember's science at 107) and won as Aster at 100: default nation 0. `--idle`: Aster chosen at 70
+//  and 100 after the village.)
 //
 // The page's own controls only: build a woodcutter, a quarry, a farm, a woodcutter (village drawer → Build), train what
 // the stores pay for and form hosts at home (no march: nobody is attacked); on the goal card, press "Send … (N turns)"
@@ -28,7 +30,7 @@ import { TYPES } from './serve.mjs';
 import { muted } from '../../scripts/browser/muted.mjs';
 
 const { values: opt } = parseArgs({ options: {
-  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '4' }, idle: { type: 'boolean', default: false },
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '0' }, idle: { type: 'boolean', default: false },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
   minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
