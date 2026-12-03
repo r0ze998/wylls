@@ -810,10 +810,11 @@ export function diplomacyRows(dm, t = T(), { busy = false, stores = null } = {})
 }
 
 /**
- * (finish-392) The world council's entries for the path race line — HOOK for recs-lp41-43 (#427/#429) `raceOf(m, eco)`,
- * which is not on main yet: spread `cands` into its candidates, `prog` into its progress list and `own` (when not null)
- * into the player's own paths, and read `t.racePathDip` / `t.raceWhatDip(k, need)` as `racePath.diplomacy` /
- * `raceWhat.diplomacy`. A rival chosen last time is one council from winning: `left` = turns to the next council (no pace:
+ * (finish-392) The world council's entries for a path race line, written as a HOOK for recs-lp41-43's `raceOf(m, eco)`
+ * before that was on main. (fix-sweep5-code: NOT CALLED by the page today — the race line on main is pathsOf / raceModel
+ * below, which read the council from diplomacyModel themselves; `racePath.diplomacy` / `raceWhat.diplomacy` are in TEXT.
+ * Only web-frontier-demo-diplomacy.test.mjs calls this.) `cands` = its candidates, `prog` = its progress list, `own`
+ * (when not null) = the player's own path. A rival chosen last time is one council from winning: `left` = turns to the next council (no pace:
  * the council's turn is fixed). Progress is the streak (k / needStreak), plus half a step for a rival the council would
  * choose now (its leaning ≥ needVotes). `dm`: diplomacyModel. Pure; null without a council.
  * → `{cands: [{nation, path, left, pace}], prog: [{nation, path, f, what}], own: {path, f, what} | null}`
@@ -1690,7 +1691,7 @@ const CSS = `
 #demo-goal h4.dg-sub-h{margin:6px 0 2px;font-size:12px;color:#e8d9a8}
 #demo-goal ul.dg-dip-nations li,#demo-goal ul.dg-dip-req li{display:block}
 #demo-goal .dg-dip-votes button[aria-pressed="true"]{outline:2px solid #ffd24d}
-.demo-aid{border-radius:50%}
+.demo-caravan.demo-aid{border-radius:50%}
 #demo-goal .dg-any{font-weight:600}
 #demo-result .dr-path{margin:0 0 6px;font-weight:700;color:#1f4d44}
 #demo-goal.dg-auto-fold .dg-body,#demo-goal.dg-off{display:none}
@@ -1925,7 +1926,8 @@ export function raceModel(g) {
   // (fix-loop49, loop-play49 BREAK-3) once the player's own win is reached, a rival can still be named only for a path it
   //  reached too (`left` 0) and no later than the player's own reach turn: the judge takes the earliest turn, a same turn
   //  ties (demowin.mjs firstWin). Loop-play49 game e: the player's 3rd tech at 134, Ember's castles reached 135 — the line
-  //  said "Ember (flag castles 3/3) — its win is being confirmed"; the result was the player's science alone at 134.
+  //  said "Ember (flag castles 3/3) — its win is being confirmed" (the wording then; today "Ember (holds 3/3 flag castles)",
+  //  TEXT raceWhat.territory); the result was the player's science alone at 134.
   //  Overlap: #432 (fix-loop48) drops a rival with `left` > 0 at the same moment; this keeps that and adds the turn order.
   //  (fix-436, verify-pr436 §2) the turn order only for a rival's castles: their `reachAt` is the judge's own bell. Science
   //  and economy are judged by what is known NOW (liveworld.mjs goalJudge: `reach = {bell: b, nations: every nation at the
