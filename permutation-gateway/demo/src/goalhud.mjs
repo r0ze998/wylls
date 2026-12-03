@@ -881,6 +881,19 @@ export function sciLeft(sm, nation, turn) {
   return Math.max(1, Math.ceil(owe / paid));
 }
 /**
+ * (fix-sci-estimate, loop-play50 BREAK-1) The judge's lag on a rival's science: `sciLeft` counts the turns to the bell the
+ * record stamps on its last tech, but the race line must count to the turn the JUDGE posts. An AI nation learns in its
+ * turn's npc step (liveworld scienceStep, bell L), and that step runs before the resolve that judges the turn before
+ * (goalJudge(L − 1) runs in turn L, after the npc step), so the judge's science reach is L − 1 (every AI science win of
+ * the seeded games: reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
+ * still short of a tech stays at least 1 turn away (fix-loop48: 0 is "its win is being confirmed", only at the need), so
+ * on the last turn before the judged one the count reads 1. null stays null. Pure.
+ */
+export const SCI_JUDGE_LAG = 1;
+export function sciJudgeLeft(left) {
+  return Number.isInteger(left) ? (left <= 0 ? 0 : Math.max(1, left - SCI_JUDGE_LAG)) : null;
+}
+/**
  * (recs-lp41-43 Q-LP41-1 (a) + recs-lp45-46 Q-LP46-1 (a), unified by fix-429) The card's body keeps only the "best path at
  * the start" line — the measured fastest (the flag castles: reports/paths-balance.md §1–2, every nation's castle rush wins
  * in about 56 turns, Dunmar's in about 67; science about 90) — while the race line under the header (raceModel/raceLine)
@@ -1129,11 +1142,30 @@ export function reachTurnOf(g, n, path) {
   if (path === 'diplomacy') return judged(g?.diplomacy?.reach);
   return null;
 }
-/** The earliest turn the player's own nation reached any path's goal by record `g` (at or before its turn), or null. Pure. */
+/**
+ * (fix-loop51, loop-play51 BREAK-1) How many turns before the record's learn bell of the player's own `need`-th tech the
+ * judge stamps the player's science win while no `science.reach` is posted yet. liveworld.mjs: the player's pledge in turn
+ * L is stamped L (sciencePledge, bell = the turn it landed in), and so is a catch-up learn in turn L's npc step
+ * (scienceStep → settle(L)); the judge of bell b (goalJudge, in the resolve step) runs at bs(b + 2) + 64 s, so the first
+ * judgement after either is goalJudge(L − 1) — or goalJudge(L − 2) for a pledge in the first 64 s of turn L. A learn in the
+ * judge's own settle is stamped with the judge's bell, and the same judgement posts the reach and the result: the race
+ * line never sees it. So the judged turn is at most L − 1 whenever the line can show it. Loop-play51 g/s/t/x: 3rd tech
+ * at 135, judged 134, Ember's castles reached 135 — named "its win is being confirmed" by `135 > 135` being false.
+ */
+export const OWN_SCI_JUDGE_LAG = 1;
+/**
+ * The earliest turn the player's own nation reached any path's goal by record `g` (at or before its turn), or null — the
+ * turn the judge stamps: until the judge posts its own science `reach`, the player's science is judged by the next
+ * judgement — the record's `judgeNext` (liveworld.mjs goalRecord: the bell the next resolve's goalJudge stamps) — and
+ * never later than the learn bell less OWN_SCI_JUDGE_LAG (the bound alone when a record has no `judgeNext`; a rival
+ * hidden by either reached after the player in every case). Pure.
+ */
 export function ownReachTurn(g) {
   const me = g?.player;
   if (!Number.isInteger(me)) return null;
-  const ts = ['territory', 'science', 'economy', 'exploration', 'diplomacy'].map(p => reachTurnOf(g, me, p)).filter(x => x !== null && x <= Number(g.turn));
+  const s = g?.science, sciJudged = s?.reach && Number.isInteger(s.reach.bell) && Array.isArray(s.reach.nations) && s.reach.nations.includes(me);
+  const next = Number.isInteger(g.judgeNext) ? g.judgeNext : Infinity;
+  const ts = ['territory', 'science', 'economy', 'exploration', 'diplomacy'].map(p => { const x = reachTurnOf(g, me, p); return p === 'science' && x !== null && !sciJudged ? Math.min(x - OWN_SCI_JUDGE_LAG, next) : x; }).filter(x => x !== null && x <= Number(g.turn));
   return ts.length ? Math.min(...ts) : null;
 }
 /**
@@ -1711,7 +1743,7 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
     if (left === null && n === g.player) {
       const sm = scienceModel(g), due = sm.techs.filter(x => !x.known && x.cost).map(x => x.left).sort((a, b) => a - b).slice(0, sn - k).reduce((a, b) => a + b, 0) - Number(sm.village || 0), per = Number(sm.perHour || 0) / 6;
       left = !sm.started ? null : due <= 0 ? 1 : per > 0 ? Math.ceil(due / per) : null;
-    } else if (left === null && k > 0) left = sciLeft(scienceModel(g), n, at);
+    } else if (left === null && k > 0) left = sciJudgeLeft(sciLeft(scienceModel(g), n, at));
     out.push({ path: 'science', frac: k / sn, left, k, need: sn });
   }
   const e = g.economy;
