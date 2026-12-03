@@ -24,6 +24,8 @@ import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf } from '../../screens/demogoal.mjs';
+import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
+import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { pathEvents } from './pathchron.mjs';
 
@@ -857,7 +859,8 @@ export function ecoSaidGone(g, id) {
  * turn between steps (52 → 53 → 54 turns left while the rival was 4 turns from winning). Here the pace is the science it
  * PAID up to its last learned tech ÷ the turns that took (each tech's cost at the bell it was learned: −20 % for each
  * other nation that knew it before, at most 3); the science it has pledged since is that pace × the turns since; the rest
- * is its cheapest open techs at today's cost for it. 0 once it knows `need` techs (it wins at the end of the turn), and only
+ * is its cheapest open techs at today's cost for it. The turns are counted from where its research really started
+ * (sciStartOffset, fix-sci-pace: a start placed after its turn's npc step is one turn later). 0 once it knows `need` techs (it wins at the end of the turn), and only
  * then: a nation still short of a tech is at least 1 turn away (fix-loop48, loop-play48 BREAK-2 — the estimate fell to 0 when
  * another nation's tech made its missing one cheaper, or when it fell behind its own pace, and the race line said "its win
  * is being confirmed" of a rival at 2/3). Pure.
@@ -871,7 +874,12 @@ export function sciLeft(sm, nation, turn) {
   const k = learned.length;
   if (k >= sm.need) return 0;   // it wins at the end of this turn (warnSciFull)
   if (!k) return null;
-  const last = learned[k - 1].b, span = last - sm.start;
+  // the start offset only while no other nation's tech made one of its techs cheaper (each other nation's learn came at or
+  // after its own learn of that tech): then every tech cost it the full price and the steady pace is exact; with such a
+  // discount (a researching player, Q-TG33-1) the count stays as before (fix-sci-estimate), never sooner
+  const clean = at.every((x, n) => n === nation || !Array.isArray(x) || x.every((b, i) => !Number.isInteger(b) || (Number.isInteger(mine[i]) && mine[i] <= b)));
+  const first = learned[0], off = clean ? sciStartOffset(nation, first.b - sm.start, sm.cost) : 0;
+  const last = learned[k - 1].b, span = last - sm.start - off;
   if (!(span > 0)) return null;
   const paid = learned.reduce((a, x) => a + costAt(x.i, b => b < x.b), 0);
   const open = mine.map((b, i) => (Number.isInteger(b) ? null : costAt(i, () => true))).filter(x => x !== null).sort((a, b) => a - b).slice(0, sm.need - k);
@@ -881,11 +889,37 @@ export function sciLeft(sm, nation, turn) {
   return Math.max(1, Math.ceil(owe / paid));
 }
 /**
+ * (fix-sci-pace, loop-play50 BREAK-1 cause ②) Where an AI nation's research really starts, in whole turns after the record's
+ * `start`: 0 or 1. liveworld.mjs: research starts the moment the player's village is placed (PlaceHome → scienceStart,
+ * liveworld.mjs:1864 / 641-651: every village's science cut to 0 then); an AI pledges only in a turn's npc step, NPC_AT =
+ * 150 s into the turn (liveworld.mjs:116, STEPS 1809 → scienceStep 654-664); its village's science grows at a steady rate
+ * (tier-1 town, liveworld.mjs:507/570, + its Libraries, liveworld.mjs:648 — sciAiPerHour), so it learns a tech when the
+ * science grown since the start reaches the cost (whole science; a turn is 600 s). A start placed AFTER its turn's npc step
+ * gives the first npc step 450–600 s less growth than a start before it: the first tech then takes one turn more than the
+ * cost's whole turns at that rate (cost 60 at 10 an hour: 37 turns, the next ones 36 — game d: start 43, learns 80/116/152).
+ * sciLeft read that turn as a slower pace (+2 turns after the first tech, +1 after the second). The record keeps only the
+ * start's turn, not its moment, so the moment is read back from the first learn: 1 when it came exactly one turn after the
+ * cost's whole turns at the nation's rate (`span1` = first learn − start, `cost1` = the full cost: sciLeft asks only while no
+ * other nation's tech made any of its techs cheaper), else 0 (a cost that is not whole turns at that rate, or any other pace:
+ * the count stays as before).
+ * Pure.
+ */
+export function sciAiPerHour(nation) {
+  return Math.floor((BASE_PROD[RES.Science] * (100 + TIER_BONUS_PCT[1])) / 100) + (NATION_PATHS[nation]?.libraries ?? 0) * BUILDINGS[5].perHour;   // the Library (liveworld.mjs:648 R.BUILDINGS[5])
+}
+export function sciStartOffset(nation, span1, cost1) {
+  const per = sciAiPerHour(nation), whole = (cost1 * 6) / per;   // turns of growth a tech of cost1 takes (6 turns an hour)
+  return per > 0 && Number.isInteger(whole) && span1 === whole + 1 ? 1 : 0;
+}
+/**
  * (fix-sci-estimate, loop-play50 BREAK-1) The judge's lag on a rival's science: `sciLeft` counts the turns to the bell the
  * record stamps on its last tech, but the race line must count to the turn the JUDGE posts. An AI nation learns in its
  * turn's npc step (liveworld scienceStep, bell L), and that step runs before the resolve that judges the turn before
- * (goalJudge(L − 1) runs in turn L, after the npc step), so the judge's science reach is L − 1 (every AI science win of
- * the seeded games: reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
+ * (goalJudge(L − 1) runs after turn L's npc step), so the count ASSUMES the judge's science reach is L − 1: true when
+ * the AI learns at its own pace in the npc step. Not every win is: when the player's research makes the tech cheaper, an AI
+ * can learn inside the judge's own settle and is judged AT bell L (common in researching-player games, verify-pr444
+ * D-verify-pr444-1) — there the count reads 1 turn short of the stamp, and no early look was measured from it
+ * (reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
  * still short of a tech stays at least 1 turn away (fix-loop48: 0 is "its win is being confirmed", only at the need), so
  * on the last turn before the judged one the count reads 1. null stays null. Pure.
  */

@@ -8,7 +8,8 @@
 //   node smoke-card-focus.mjs [--dir dist] [--view 1440x900,390x844] [--lang en,ja] [--waits 300,1000,2000,3000,5000] [--per 2] [--shots DIR]
 //
 //   F1  the card IS re-written while the player waits (a MutationObserver counts childList writes of #demo-goal): a wait
-//       with no write proves nothing, so every wait of 2 s or more must see at least one
+//       with no write proves nothing, so the waits of 3 s or more of each view together must see at least one per press
+//       (a quiet 2 s can pass without a changed word; the writes come with the turn's tick and the race line)
 //   F2  Tab to a "Vote …" / "Abstain" button, wait W ms, Enter → the vote order lands (orders grow) — every press, every W;
 //       and at Enter the focus is still on a connected vote button for the same nation
 //   F3  "Show/Fold" focused by Tab, 5 s with no key: the focus is on the (new) Fold button
@@ -107,9 +108,12 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       for (let i = 0; i < 30 && o1 <= o0; i++) { await sleep(100); o1 = await orders(); }
       const sent = o1 > o0, kept = before.inCard && before.dg === 'vote' && before.n === at.n && before.conn;
       (tally[`${TAG} ${W}`] ??= [0, 0, 0]); tally[`${TAG} ${W}`][1]++; if (sent) tally[`${TAG} ${W}`][0]++; tally[`${TAG} ${W}`][2] += w1 - w0;
-      check(sent && kept && (W < 2000 || w1 > w0), `${TAG} W=${W}ms #${k + 1}: Tab×${tabs} → "${at.text}", ${w1 - w0} card writes in the wait, focus at Enter "${before.body ? 'BODY' : before.text}" → ${sent ? `SENT (${await lastOrder()})` : 'nothing'}`);
+      check(sent && kept, `${TAG} W=${W}ms #${k + 1}: Tab×${tabs} → "${at.text}", ${w1 - w0} card writes in the wait, focus at Enter "${before.body ? 'BODY' : before.text}" → ${sent ? `SENT (${await lastOrder()})` : 'nothing'}`);
       await sleep(1200);
     }
+    const longW = Object.entries(tally).filter(([k]) => k.startsWith(`${TAG} `) && Number(k.split(' ')[1]) >= 3000);
+    const longN = longW.reduce((a, [, v]) => a + v[1], 0), longWrites = longW.reduce((a, [, v]) => a + v[2], 0);
+    check(longN === 0 || longWrites >= longN, `${TAG}: the card was re-written during the long waits (${longWrites} writes over ${longN} waits of 3 s or more)`);
     const after = await AE();
     check(!after.body, `${TAG}: after the last vote the focus is not on <body> ("${after.card ? 'the card' : after.text}")`);
     // F3: Fold with no key for 5 s
