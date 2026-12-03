@@ -1909,8 +1909,9 @@ export function cardFocusKey(el) {
   return parts.length ? `${el.tagName}|${parts.join('|')}` : null;
 }
 /**
- * After the card's write: the focus back on the control named `key` (cardFocusKey) — or, while that control is not there
- * or cannot take it (disabled while its order is on its way: Contribute, the caravan, a vote), on the card itself
+ * After the card's write (fix-460: with cardMorph the focused control is normally the same node and this does nothing —
+ * it acts on the writes that really replaced or disabled it): the focus back on the control named `key` (cardFocusKey) —
+ * or, while that control is not there or cannot take it (disabled while its order is on its way: Contribute, the caravan, a vote), on the card itself
  * (tabindex="-1": no Tab stop of its own; Tab goes on from the card's place, not from the top of the page) so that it
  * is not lost to <body>; the next write that has the control enabled gives it back (the caller keeps the key).
  * → 'control' | 'card' | null (nothing to do: no key, or the focus is already somewhere in the card's new markup).
