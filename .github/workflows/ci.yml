@@ -1323,6 +1323,18 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node test-gaps-32-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-loop55 (loop-play55 nit-1): on a phone a march drafted when the result came (or after Keep looking) hid the
+      # frozen card's ended line and every "at the end (turn N)" row (#demo-goal.composing trimmed it); now they stand.
+      # 390x844 / 667x375, EN + JA, the draft before the result and after Keep looking, the drawer shut and open; desktop
+      # never composing. The card's own poll over one real keyless game; nothing signs; muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the frozen goal card keeps its ended line and end counts while a march is drafted on a phone (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-loop55-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
@@ -1574,9 +1586,17 @@ jobs:
           for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
             node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --path "$entry" --lang "$lang" $view --act
           done; done; done
+          # fix-kb2 (LP21 KB-2): Join and Build by keyboard — the focus never falls to <body> across the drawer's change of
+          # view; one Tab after Join reaches "Choose your first building", Build keeps its button (or its card while disabled);
+          # fix-462: Enter ×4 on every drawer form sends no order of another kind, ≤ 1 focus event in 30 s idle
+          node smoke-drawer-focus.mjs --view 1440x900,390x844 --lang en,ja
           # the travelers played through (demo-npc-merchants): join, trade with a visiting traveler to its limit, reload
           node smoke-travelers.mjs --lang en
           node smoke-travelers.mjs --lang ja --mobile
+          # fix-loop54-kb (loop-play54 BREAK-1): the goal card by keyboard at a person's pace — Tab to a vote, wait
+          # 0.3/1/2/3/5 s while the card is re-written, Enter → the vote lands; Fold kept 5 s; Contribute/caravan/outlook; mouse as before;
+          # fix-460: 0 focus events while resting on a button (the card patched in place, the same node — no screen-reader re-announce)
+          node smoke-card-focus.mjs --view 1440x900,390x844 --lang en,ja --per 1
           # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
           node smoke-hit.mjs
           # fix-458 (verify-pr458 BREAK-1/2): a finished world reloaded — the result screen under the load cover and, sideways,
