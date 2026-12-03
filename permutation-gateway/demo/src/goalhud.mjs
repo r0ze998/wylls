@@ -903,8 +903,11 @@ export function sciStartOffset(nation, span1, cost1) {
  * (fix-sci-estimate, loop-play50 BREAK-1) The judge's lag on a rival's science: `sciLeft` counts the turns to the bell the
  * record stamps on its last tech, but the race line must count to the turn the JUDGE posts. An AI nation learns in its
  * turn's npc step (liveworld scienceStep, bell L), and that step runs before the resolve that judges the turn before
- * (goalJudge(L − 1) runs in turn L, after the npc step), so the judge's science reach is L − 1 (every AI science win of
- * the seeded games: reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
+ * (goalJudge(L − 1) runs after turn L's npc step), so the count ASSUMES the judge's science reach is L − 1: true when
+ * the AI learns at its own pace in the npc step. Not every win is: when the player's research makes the tech cheaper, an AI
+ * can learn inside the judge's own settle and is judged AT bell L (common in researching-player games, verify-pr444
+ * D-verify-pr444-1) — there the count reads 1 turn short of the stamp, and no early look was measured from it
+ * (reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
  * still short of a tech stays at least 1 turn away (fix-loop48: 0 is "its win is being confirmed", only at the need), so
  * on the last turn before the judged one the count reads 1. null stays null. Pure.
  */
