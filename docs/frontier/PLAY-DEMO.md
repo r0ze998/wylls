@@ -188,7 +188,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 
 - **Flag castles.** There are 6, one per nation. Each stands on the tile nearest the centre of that nation's ring-1
   province. A pennant on the map marks each castle in its holder's colour. At the start each castle is guarded by 110
-  troops of its own nation's AI village.
+  troops of the village its nation has from the start.
 - **Win.** Hold **3** flag castles of **other** nations, each for **20 turns** (4 minutes of real time). 3 is half of
   the 6 castles. Your own nation's castle never counts, even if you lose it and take it back. Each castle's 20 turns
   start when you take it. If another nation takes it from you, its timer starts again from zero the next time you
@@ -322,19 +322,19 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **The rival leader** is the nation two along from yours. It marches every wave with 20 % more troops. It races you
   for castles. It takes back its own castle, stops a nation that has captured 2 or more castles (yours first), strengthens what it holds,
   and otherwise marches on the nearest castle it does not hold.
-- **The other nations.** One more AI nation marches each wave (they take turns). It takes its own castle back, or
+- **The other nations.** One more of the other nations marches each wave (they take turns). It takes its own castle back, or
   raids you: your castles first, otherwise your land. A raid on land only brings a host to fight yours. Land never
   changes hands by marching.
-- **Your own nation's AI village** sends no wave. Its 110 troops stand on your nation's castle.
+- **The village your own nation has from the start** sends no wave. Its 110 troops stand on your nation's castle.
 - **Late escalation** (#325). The wave at turn 128 after your village is the last on the 10-turn rhythm; it is the
   first wave at or after turn 120. After it:
   - waves come every 5 turns (turns 133, 138 …);
   - each wave is 1.2 × the one before, up to 30,000 troops a host;
   - a wave host left at home marches again with the next wave;
-  - the other AI nations stop taking their castles back from the leader.
+  - the other rival nations stop taking their castles back from the leader.
 
   The card then says "The rival waves now come every 5 turns and grow faster each time." The goal itself does not change.
-  Because of this every game ends, and a game that is still open at about turn 128 now usually ends with the AI winning
+  Because of this every game ends, and a game that is still open at about turn 128 now usually ends with a rival nation winning
   (reports/verify-pr325.md; r0ze chose to keep it so on 2026-11-29: Q-V325-1 (a)).
 
 ## 2b. Science: be the first to learn 3 techs (#375)
@@ -607,7 +607,7 @@ While step 6 is done the guide shows "Next, the goal: the flag castles": "Take 3
 onto your land, but marching never takes land. The goal card at the top left shows the castles and their hold times."
 
 Every march costs the host 74 stamina. Stamina comes back 1 a turn, up to 120, so the same host can march again only
-after about 28 turns. The AI's wave hosts start with full stamina. To defend a castle you hold, train and send a new host.
+after about 28 turns. The rival wave hosts start with full stamina. To defend a castle you hold, train and send a new host.
 
 ## 3a. Select, then command (㉔-1, #377)
 
@@ -629,7 +629,7 @@ the fog.
   map is the same every time.
 - **Defenders.** 300 + 200 for each province the camp is away from your first village: 300, 500, 700, 900 or 1,100.
   Before you have a village, every camp has 700.
-- **Fighting.** A camp fights like any battle of the game: march a host onto it. The AI nations never march on a camp,
+- **Fighting.** A camp fights like any battle of the game: march a host onto it. The other nations never march on a camp,
   and camps never leave their tile.
 - **Loot.** Beat a camp and the winning host's village (your first village) gets, for each defender the camp had when the battle began, 0.3 food,
   0.1 ore and 0.05 gold. A camp of 300 gives 90 food, 30 ore and 15 gold.
@@ -660,7 +660,7 @@ Three travelers walk the map:
 
 - "Tamsin, ore carrier" walks the outer ring;
 - "Odo, grain dealer" walks the inner ring;
-- "Lio, peddler" walks from AI village to AI village.
+- "Lio, peddler" walks between the villages the nations have from the start.
 
 They walk 3 tiles a turn and rest 2 turns at each stop. A traveler cannot be attacked and never blocks or meets a
 march: "Travelers cannot be attacked and never block a march."
