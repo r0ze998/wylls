@@ -300,7 +300,9 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
 - The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
   `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
-  on a phone held sideways).
+  on a phone held sideways), `fix-loop55-card.mjs` and `fix-desktop-judged-card.mjs` (the frozen goal card keeps its
+  ended line and its "at the end (turn N)" rows while a march is drafted, on a phone and on a tight desktop rail; PR CI's
+  `walletless-demo` job, nothing signs).
 - `node smoke-card-focus.mjs [--view 1440x900,390x844] [--lang en,ja] [--waits 300,1000,2000,3000,5000]` (fix-loop54-kb):
   the goal card by keyboard at a person's pace — Tab to a vote, wait while the card is re-written, Enter: the vote
   lands; the focused button stays the same node across the card's re-render (goalhud.mjs cardMorph patches it in place;
