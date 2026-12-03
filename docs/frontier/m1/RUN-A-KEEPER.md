@@ -22,7 +22,7 @@ This guide describes the keeper built in M1 (`frontier-node/crates/keeper`, bina
 
 `roles` in `keeper.toml` selects duties. The stack runs keeper A with every role (the operator's keeper) and keeper B with the **public profile** `["reveal", "settle-departure", "settle", "claims"]` (the duties that earn tips and fees, and the ones whose liveness matters to players).
 
-"Every role" is the 16 roles of `keeper/src/config.rs` `ROLES`. The playable lane (devnet, `program_version` 0x4804) adds four roles outside that list, `wide-tickets`, `expeditions`, `wide-resolve` and `territory` (`WIDE_ROLES`; `territory` is needed by the devnet world 3, `S1_DEVNET_TERRITORY`, only in a keeper built with `--features playable-lane`), and the `rings` duty's `rim_per_wedge`, `provinces_reach` and `wide_rings` keys; the devnet keeper A's full `keeper.toml` is in [`../devnet/DEVNET-DEPLOY-RUNBOOK.md`](../devnet/DEVNET-DEPLOY-RUNBOOK.md) §8.
+"Every role" is the 16 roles of `keeper/src/config.rs` `ROLES`. The playable lane (devnet, `program_version` 0x4804) adds four roles outside that list, `wide-tickets`, `expeditions`, `wide-resolve` and `territory` (`WIDE_ROLES`; `territory` is needed by the devnet world 3, `S1_DEVNET_TERRITORY`, only in a keeper built with `--features playable-lane`), and the `rings` duty's `rim_per_wedge`, `provinces_reach` and `wide_rings` keys; the devnet keeper A's full `keeper.toml` is in [`../devnet/DEVNET-DEPLOY-RUNBOOK.md`](../devnet/DEVNET-DEPLOY-RUNBOOK.md) §8 (printed there with season 2's values; for world 3 follow the ⚠ comments in that block: `season = 3`, `api` 41150, `"territory"` appended to `roles`).
 
 | Role | Duty (contract §8.2) | Instructions | Class |
 |---|---|---|---|

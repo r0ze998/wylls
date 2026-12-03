@@ -1,6 +1,6 @@
 # ③ 外部接続とコンポーザビリティ：別の作者のプログラムが WYLLS に作用できるか
 
-> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の「MCP サーバー … 7 ツール」は古い。今の `mcp/src/tools.mjs` は 8 つの基本ツール（get_connection・get_village_status・check_resource_shortfall・prepare_caravan・send_caravan・get_operation_status・get_run_status・list_operations）に、get_cooperation_status・get_territory_status・get_world_goals を足した 11。別の公開用の読取専用サーバー（`mcp/src/public-tools.mjs`）に 6 つ。「成果物の地図」には 17〜24 の文書を足した。
+> **状況 2026-12-01（コードが正。discrepancy-sweep-3 の訂正）：** 下の「MCP サーバー … 7 ツール」は古い。今の `mcp/src/tools.mjs` は 8 つの基本ツール（get_connection・get_village_status・check_resource_shortfall・prepare_caravan・send_caravan・get_operation_status・get_run_status・list_operations）に、get_cooperation_status・get_territory_status・get_world_goals・get_relations（2026-12-02、#428）を足した 12。別の公開用の読取専用サーバー（`mcp/src/public-tools.mjs`）に 6 つ。「成果物の地図」には 17〜24 の文書を足した。
 
 > **状況 2026-11-19（main `1d6c0039`、コードが正）：** MCP サーバーは実際の HTTP で確認済み。待受は既定で loopback だけ、Host の許可リストあり（`mcp/bin/mcp-settings.mjs:16-27`、PR #28）。成果物は main にある（下の「コアは一行も変えていない」は 10-29 の記録）。未マージの PR は無い。次：公開の devnet の世界での公開範囲の方針。（2026-11-20 追記：方針と、決定の要らない部分の実装（公開用の読取専用サーバー、API キーとスコープ、レート制限、監査ログ。既定は無効・loopback）は [mcp/PUBLIC-EXPOSURE.md](mcp/PUBLIC-EXPOSURE.md)。r0ze の判断待ちの問いは同 §9。）全体の表は [台帳](../../docs/integration/CLAUDE-WORKSTREAMS-1-20-LEDGER-20261116.md) の「Status 2026-11-19 JST」。下の本文は当時の記録で、書き換えていない。
 
@@ -49,7 +49,7 @@
 | [05-relay.ja.md](05-relay.ja.md) | relay が受理する形と実験の取引形の比較、使えない経路と必要な対応 |
 | [06-results.ja.md](06-results.ja.md) | テスト結果（通過/失敗/未実行）、費用・計算量の測定 |
 | [patches/](patches/) | コア・オフチェーン・relay・代理人の財布への変更案（**未適用**） |
-| [mcp/](mcp/) | **MCP サーバー**（Streamable HTTP + OAuth 2.1、7 ツール（10-29 時点。今は 11、上の 12-01 の状況を参照）、② Grant と ④ RunReceipt の MOCK）、契約の試験、公式 SDK クライアントの試験、ローカルの実チェーン E2E |
+| [mcp/](mcp/) | **MCP サーバー**（Streamable HTTP + OAuth 2.1、7 ツール（10-29 時点。今は 12、上の 12-01 の状況を参照）、② Grant と ④ RunReceipt の MOCK）、契約の試験、公式 SDK クライアントの試験、ローカルの実チェーン E2E |
 | [07-mcp.ja.md](07-mcp.ja.md) | ChatGPT の接続方式（公式資料）、既存実装の区分、設計、既存との差分、依頼、未検証 |
 | [08-mcp-contracts.ja.md](08-mcp-contracts.ja.md) | 対応操作の一覧（ツール契約）、認証と権限、②④⑤との境界（AI staking のインターフェースを含む） |
 | [09-mcp-run-and-video.ja.md](09-mcp-run-and-video.ja.md) | テスト結果（ローカルと ChatGPT を分けて）、接続手順、撮影手順 |
