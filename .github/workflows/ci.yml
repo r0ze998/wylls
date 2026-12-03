@@ -1566,8 +1566,16 @@ jobs:
           # the travelers played through (demo-npc-merchants): join, trade with a visiting traveler to its limit, reload
           node smoke-travelers.mjs --lang en
           node smoke-travelers.mjs --lang ja --mobile
+          # fix-loop54-kb (loop-play54 BREAK-1): the goal card by keyboard at a person's pace — Tab to a vote, wait
+          # 0.3/1/2/3/5 s while the card is re-written, Enter → the vote lands; Fold kept 5 s; Contribute/caravan/outlook; mouse as before;
+          # fix-460: 0 focus events while resting on a button (the card patched in place, the same node — no screen-reader re-announce)
+          node smoke-card-focus.mjs --view 1440x900,390x844 --lang en,ja --per 1
           # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
           node smoke-hit.mjs
+          # fix-458 (verify-pr458 BREAK-1/2): a finished world reloaded — the result screen under the load cover and, sideways,
+          # under the upright notice: the one on top holds the focus, no page error ("Maximum call stack size exceeded"),
+          # then "Keep looking" takes it. Joins through the page (signs), so here: a keyless test join is not saved
+          node smoke-result-reload.mjs --view 390x844,1440x900,667x375 --lang en,ja
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:

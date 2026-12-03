@@ -299,6 +299,7 @@ async function run(browser, v) {
       busy: document.querySelectorAll('[aria-busy]').length,
       target: (t => t ? (document.activeElement === t) : null)(document.querySelector('[data-tg26="target"]')),
       targetShown: (t => !!t && !t.hidden && t.getClientRects().length > 0 && getComputedStyle(t).visibility !== 'hidden')(document.querySelector('[data-tg26="target"]')),
+      up: (u => !!u && getComputedStyle(u).display !== 'none')(document.getElementById('demo-upright')), onGo: !!document.activeElement?.closest?.('#demo-upright [data-du="go"]'),
     }), own);
     check(JSON.stringify(kinds) === '["cover","fence"]' && !s4.cover && s4.fence === false, `F7 at the latest time (both 9 s timers fired) the cover is gone and the fence is off (${kinds}; cover ${s4.cover}, fence ${s4.fence})`);
     check(left.late === '-/-', `F7 the part added under the cover is neither aria-hidden nor aria-busy after it (${left.late})`);
@@ -308,7 +309,11 @@ async function run(browser, v) {
     if (own) { delete ctlA[`div#${own}`]; delete aftA[`div#${own}`]; for (const k of Object.keys(aftA)) if (k.endsWith(`#${own}`)) { delete aftA[k]; delete ctlA[k]; } }
     const diff = [...new Set([...Object.keys(ctlA), ...Object.keys(aftA)])].filter(k => ctlA[k] !== aftA[k]);
     check(diff.length === 0, `F7 the top-level aria attributes are a no-cover load's (${Object.keys(aftA).length} parts${diff.length ? `; differ: ${diff.map(k => `${k} ${aftA[k] ?? 'absent'} vs ${ctlA[k] ?? 'absent'}`).join(' ')}` : ''})`);
-    if (left.targetShown) check(left.target === true, `F7 the focus went to the control the script focused under the cover (${tgt?.id}; now ${s4.active})`);
+    // (#458 a11y-audit A11Y-1: sideways the upright notice — a modal dialog over the page, under the cover only — stands when
+    //  the cover goes and takes the focus on its one button, phonelayout.mjs uprightFence; what the script focused lies
+    //  under it. fix-458: CI's 667x375 run)
+    if (left.up) check(left.onGo, `F7 the upright notice stands: the focus is on "Continue sideways anyway", not under it (${s4.active})`);
+    else if (left.targetShown) check(left.target === true, `F7 the focus went to the control the script focused under the cover (${tgt?.id}; now ${s4.active})`);
     else check(s4.active === 'BODY', `F7 the control focused under the cover is hidden now: the focus is on the body (${s4.active})`);
     const ax1 = await axInteractive(cdp);
     check(ax1.n > 0, `F7 the accessibility tree has interactive nodes again (${ax1.n}; a no-cover load ${ctl.ax.n})`);
