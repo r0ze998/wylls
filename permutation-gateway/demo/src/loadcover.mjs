@@ -41,7 +41,10 @@ export function coverHtml() {
   //  through it — underCover below, travelhud.mjs mapUnder, camphud.mjs — so the Travelers and Relations buttons and the
   //  camp markers are placed under the cover as without one: verify-pr408 saw them come 10–190 ms after it went)
   // (the words are filled by the inline script below before the first paint; the English ones stand without script)
-  const script = `<script>(function(){try{var q=new URLSearchParams(location.search).get('lang'),s=null;try{s=localStorage.getItem('ps-lang')}catch(e){}var l=q==='ja'||q==='en'?q:s==='ja'||s==='en'?s:String(navigator.language||'').toLowerCase().indexOf('ja')===0?'ja':'en';var p=document.getElementById('${COVER_ID}-text');if(p)p.textContent=l==='ja'?${JSON.stringify(coverWords('ja'))}:${JSON.stringify(coverWords('en'))};setTimeout(function(){var c=document.getElementById('${COVER_ID}');if(c)c.remove();},${COVER_MAX_MS + 1000});}catch(e){}})();</script>`;
+  // (a11y-audit A11Y-7: and <html lang> with them — the game page is written lang="ja" and lang.mjs set the player's language
+  //  only once the bundle ran, so an English cover was read as Japanese until then: WCAG 2.2 SC 3.1.1. The same choice as
+  //  lang.mjs detectLang, which sets the same value again)
+  const script = `<script>(function(){try{var q=new URLSearchParams(location.search).get('lang'),s=null;try{s=localStorage.getItem('ps-lang')}catch(e){}var l=q==='ja'||q==='en'?q:s==='ja'||s==='en'?s:String(navigator.language||'').toLowerCase().indexOf('ja')===0?'ja':'en';try{document.documentElement.lang=l}catch(e){}var p=document.getElementById('${COVER_ID}-text');if(p)p.textContent=l==='ja'?${JSON.stringify(coverWords('ja'))}:${JSON.stringify(coverWords('en'))};setTimeout(function(){var c=document.getElementById('${COVER_ID}');if(c)c.remove();},${COVER_MAX_MS + 1000});}catch(e){}})();</script>`;
   // (fix-cover-keyboard: the keyboard, focus and assistive-tech half of `inert` — coverFence below, started by the same
   //  inline script so it holds from the first paint even if the bundle never runs; the cover takes the focus (tabindex -1)
   //  and gives it back when it goes)

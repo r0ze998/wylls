@@ -3178,7 +3178,11 @@ function renderSound() {
   const on = speakerOn(a, m);
   const label = on ? L`音を消す` : L`音を出す`;
   if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
-  if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+  // (a11y-audit A11Y-4: the label says the action — "Mute sound" / "Unmute sound" — so the button carries no aria-pressed
+  //  too: "Mute sound, pressed" read as muted while the sound played. A toggle's label must not change with its state
+  //  (WAI-ARIA APG button pattern, https://www.w3.org/WAI/ARIA/apg/patterns/button/); SC 4.1.2. The icon follows data-on)
+  if (b.hasAttribute('aria-pressed')) b.removeAttribute('aria-pressed');
+  if (b.dataset.on !== String(on)) b.dataset.on = String(on);
 }
 
 // ------------------------------------------------------------------ notifications (hud/feed.mjs)
