@@ -24,6 +24,8 @@ import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
 import { progressOf } from '../../screens/demogoal.mjs';
+import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
+import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
 import { pathEvents } from './pathchron.mjs';
 
@@ -862,7 +864,7 @@ export function ecoSaidGone(g, id) {
  * another nation's tech made its missing one cheaper, or when it fell behind its own pace, and the race line said "its win
  * is being confirmed" of a rival at 2/3). Pure.
  */
-export function sciLeft(sm, nation, turn) {
+export function sciLeft(sm, nation, turn, floor = true) {
   const at = sm?.at;
   if (!Array.isArray(at) || !Array.isArray(at[nation]) || !Number.isInteger(sm.start) || !Number.isInteger(turn) || !(sm.cost > 0)) return null;
   const [bps, max] = sm.disc ?? [0, 0], mine = at[nation];
@@ -878,7 +880,7 @@ export function sciLeft(sm, nation, turn) {
   if (!(paid > 0) || open.length < sm.need - k) return null;
   // whole numbers: (rest × span − paid × turns since) ÷ paid, rounded up — the pace is paid ÷ span science a turn
   const owe = open.reduce((a, x) => a + x, 0) * span - paid * Math.max(0, turn - last);
-  return Math.max(1, Math.ceil(owe / paid));
+  return floor ? Math.max(1, Math.ceil(owe / paid)) : Math.ceil(owe / paid);   // (fix-loop52: unfloored for sciRank only)
 }
 /**
  * (fix-sci-estimate, loop-play50 BREAK-1) The judge's lag on a rival's science: `sciLeft` counts the turns to the bell the
@@ -892,6 +894,81 @@ export function sciLeft(sm, nation, turn) {
 export const SCI_JUDGE_LAG = 1;
 export function sciJudgeLeft(left) {
   return Number.isInteger(left) ? (left <= 0 ? 0 : Math.max(1, left - SCI_JUDGE_LAG)) : null;
+}
+/**
+ * (fix-loop52, loop-play52 nit-2) The turn the judge would post nation `n`'s science, less `at`, for RANKING the race
+ * line's rivals only (raceModel `sooner`; the words still read pathsOf's `left`, floored at 1 while short of a tech). The
+ * floor made a rival that learns its last tech in this very turn's npc step read "about 1 turn" (→ the next turn) in the
+ * seconds before that step, so it tied a council or a castle reach of the next turn and lost the tie (loop-play52 za/zd
+ * t152: Aster's council 153 for ~4 s; zc: Dunmar's castles 153); and at the need its stamp L is judged L − 1 (sciJudgeLeft),
+ * so a castle reach of this turn tied it at 0 and won by nation order (zc t153 "Dunmar … its win is being confirmed",
+ * judged: Ember at 151). Here: at the need, its learn bell − SCI_JUDGE_LAG − at (may be < 0: judged already, the result
+ * still to post); short of it, the unfloored count less the lag, but never before at − SCI_JUDGE_LAG (a learn still to
+ * come is stamped this turn at the earliest). null when sciLeft has no count. Pure.
+ */
+export function sciRank(sm, n, at) {
+  const mine = sm?.at?.[n];
+  if (!Array.isArray(mine) || !Number.isInteger(at)) return null;
+  const bells = mine.filter(Number.isInteger).sort((a, b) => a - b);
+  if (bells.length >= sm.need) return bells[sm.need - 1] - SCI_JUDGE_LAG - at;
+  const raw = sciLeft(sm, n, at, false);
+  return Number.isInteger(raw) ? Math.max(-SCI_JUDGE_LAG, raw - SCI_JUDGE_LAG) : null;
+}
+/**
+ * (fix-loop52, loop-play52 nit-1) The player's own science: the turn the judge would post its `need`-th tech, by a short
+ * forward play of the research from the record — or null (not started, no rate). The old count was (the cheapest open
+ * techs' cost left at TODAY's price − its banked science) ÷ its village's rate, so every tech another nation learned first
+ * later (−20 % each, demoscience.mjs costOf) made it fall in a step: loop-play52 a/e/g/n/s/ya/zg read t179 at t44–59, 145 at
+ * t60–99, 136 at t100–133 — judged 134 (45 and 11 turns long), while the card's "science takes about 90" was right.
+ * The play, turn by turn from `at`: the player's village grows `perHour` ÷ 6 a turn (a turn is 600 s) and all of it goes
+ * to its open tech with the least left (ties: the lower id; its pledged totals are its own record) — learned when the total
+ * reaches that tech's cost at that turn; each AI nation that favours science (the only ones that research, liveworld.mjs
+ * scienceStep) learns its cheapest open tech (ties: the lower id, demoscience.mjs aiPledgeOf) when the science its village
+ * grew since its last learn (or the research start) — at its own rate, the tier-1 town + its Libraries
+ * (liveworld.mjs:507/570/648: 10 an hour, 36 turns a tech; what it pledges is fogged, and a whole tech's worth leaves
+ * nothing over) — covers that tech's price; the start's place in its turn (a start after the turn's npc step costs the
+ * first tech one turn: fix-sci-pace, #450) is read from its first learn once there is one (else taken as after, the
+ * commoner case). Each learn makes that tech cheaper for the other
+ * nations from the next turn. A pledge in turn L is stamped L and judged L − 1 (fix-loop51, #448: OWN_SCI_JUDGE_LAG) —
+ * SCI_JUDGE_LAG here. A forecast for display only: who wins is the judge's.
+ */
+const sciAiRate = n => Math.floor((BASE_PROD[RES.Science] * (100 + TIER_BONUS_PCT[1])) / 100) + (NATION_PATHS[n]?.libraries ?? 0) * BUILDINGS[5].perHour;
+export function ownSciJudged(g, at = Number(g?.turn)) {
+  const sm = scienceModel(g), me = g?.player, per = Number(sm?.perHour || 0) / 6;
+  if (!sm?.started || !Number.isInteger(me) || !(sm.cost > 0) || !(per > 0) || !Number.isInteger(at)) return null;
+  const [bps, max] = sm.disc, nT = sm.techs.length, need = sm.need, nN = Math.max(sm.at?.length ?? 0, g.favours?.length ?? 0, me + 1);
+  // (a record without learn bells: the player's own known techs as learned long ago, no other nation's)
+  const L = Array.from({ length: nN }, (_, n) => (Array.isArray(sm.at?.[n]) ? sm.at[n].map(b => (Number.isInteger(b) ? b : null)) : sm.techs.map(x => (n === me && x.known ? -Infinity : null))));
+  // (the player's own price: the record's, until a learn played after `at` makes it cheaper — then from its knownBy now
+  //  plus those learns; another nation's: from the learn bells)
+  const price = k => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, k))) / 10_000);
+  const costAt = (n, i, T) => {
+    if (n !== me) return price(L.filter((x, m) => m !== n && x[i] !== null && x[i] < T).length);
+    const extra = L.filter((x, m) => m !== me && x[i] !== null && x[i] > at && x[i] < T).length;
+    return extra || !Number.isFinite(sm.techs[i].cost) ? price(sm.techs[i].knownBy + extra) : sm.techs[i].cost;
+  };
+  const cheapest = (n, T, left) => { let best = -1; for (let i = 0; i < nT; i++) if (L[n][i] === null && (best < 0 || left(i) < left(best))) best = i; return best; };
+  const ais = L.map((_, n) => n).filter(n => n !== me && g.favours?.[n] === 'science').map(n => {
+    const rate = sciAiRate(n) / 6, learned = L[n].map((b, i) => ({ b, i })).filter(x => x.b !== null).sort((a, b) => a.b - b.b);
+    const first = learned[0], off = first ? (first.b - sm.start === Math.ceil(sm.cost / rate) + 1 ? 1 : 0) : 1;
+    return { n, rate, from: learned.length ? learned.at(-1).b : sm.start + off };
+  });
+  const pledged = sm.techs.map(x => (x.known ? 0 : x.pledged)), mine = () => L[me].filter(b => b !== null).length;
+  let held = Number(sm.village || 0);
+  for (let T = at; T <= at + 400; T++) {
+    if (T > at) held += per;
+    for (let i; held > 0 && mine() < need && (i = cheapest(me, T, j => costAt(me, j, T) - pledged[j])) >= 0;) {
+      const give = Math.min(held, Math.max(0, costAt(me, i, T) - pledged[i]));
+      pledged[i] += give; held -= give;
+      if (pledged[i] >= costAt(me, i, T)) L[me][i] = T; else break;
+    }
+    if (mine() >= need) return T - SCI_JUDGE_LAG;
+    if (T > at) for (const a of ais) {
+      const i = cheapest(a.n, T, j => costAt(a.n, j, T));
+      if (i >= 0 && a.rate * (T - a.from) >= costAt(a.n, i, T)) { L[a.n][i] = T; a.from = T; }
+    }
+  }
+  return null;
 }
 /**
  * (recs-lp41-43 Q-LP41-1 (a) + recs-lp45-46 Q-LP46-1 (a), unified by fix-429) The card's body keeps only the "best path at
@@ -1715,17 +1792,22 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
     const x0 = (g.progress ?? []).find(y => y.nation === n), x = x0 ? countsAt(x0, at) : null;
     const k = Math.min(need, x?.captured ?? 0), long = Math.min(need, x?.capturedLong ?? 0);
     const left = x && Number.isInteger(x.reachAt) && k >= need ? Math.max(0, x.reachAt - at) : null;
-    out.push({ path: 'territory', frac: (long + 0.5 * (k - long)) / need, left, long, k: x?.captured ?? 0, need });
+    // (fix-loop52) `rank`: the reach turn (the judge's own bell) less `at`, unfloored — raceModel's order only
+    out.push({ path: 'territory', frac: (long + 0.5 * (k - long)) / need, left, long, k: x?.captured ?? 0, need, ...(left !== null && x.reachAt - at !== left ? { rank: x.reachAt - at } : {}) });
   }
   const sc = g.science;
   if (paths.includes('science') && sc && Array.isArray(sc.known)) {
     const sn = sc.rules?.need ?? 3, k = Math.min(sn, Number(sc.known[n] ?? 0));
     let left = k >= sn ? 0 : null;
     if (left === null && n === g.player) {
-      const sm = scienceModel(g), due = sm.techs.filter(x => !x.known && x.cost).map(x => x.left).sort((a, b) => a - b).slice(0, sn - k).reduce((a, b) => a + b, 0) - Number(sm.village || 0), per = Number(sm.perHour || 0) / 6;
-      left = !sm.started ? null : due <= 0 ? 1 : per > 0 ? Math.ceil(due / per) : null;
+      // (fix-loop52, loop-play52 nit-1) to the judge's turn by a forward play of the research (ownSciJudged), not at
+      //  today's prices; at least 1 while short of a tech, as before
+      const j = ownSciJudged(g, at);
+      left = j === null ? null : Math.max(1, j - at);
     } else if (left === null && k > 0) left = sciJudgeLeft(sciLeft(scienceModel(g), n, at));
-    out.push({ path: 'science', frac: k / sn, left, k, need: sn });
+    // (fix-loop52, loop-play52 nit-2) `rank`: the judge's turn less `at`, unfloored — raceModel's order only (sciRank)
+    const rank = n === g.player ? (k >= sn ? 0 : left) : sciRank(scienceModel(g), n, at);
+    out.push({ path: 'science', frac: k / sn, left, k, need: sn, ...(rank !== null && rank !== undefined && rank !== left ? { rank } : {}) });
   }
   const e = g.economy;
   if (paths.includes('economy') && e && Array.isArray(e.sites)) {
@@ -1773,8 +1855,8 @@ export function raceWords(p, t = T(), you = false) {
 }
 /** A path the player has begun: a castle taken, a tech known or science given, any of its great work, the marker held. */
 const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science' ? p.k > 0 || (scienceModel(g)?.techs ?? []).some(x => !x.known && x.pledged > 0) : p.path === 'diplomacy' ? p.k > 0 || p.votes > 0 : p.frac > 0);
-/** The sooner of two paths: a known `left` first, the smaller; then the further along. */
-const sooner = (a, b) => { const la = a.left ?? a.due ?? null, lb = b.left ?? b.due ?? null; return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || a.frac - b.frac; };
+/** The sooner of two paths: a known `left` first, the smaller (fix-loop52: `rank`, the unfloored judge's turn, when the path has one); then the further along. */
+const sooner = (a, b) => { const la = a.rank ?? a.left ?? a.due ?? null, lb = b.rank ?? b.left ?? b.due ?? null; return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || a.frac - b.frac; };
 /**
  * (recs-lp45-46, owner Q-LP46-1 (a)) The card's one race line: `{rival: {nation, …path}, you: path | null}` — the rival
  * nation whose path wins soonest (a known `left`, the smallest; without one, the furthest along) — null while no rival is on
