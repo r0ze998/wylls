@@ -77,7 +77,11 @@ export function landFocus(root, name, doc = root?.ownerDocument) {
   if (a && a !== doc.body) return { how: null, name };   // already waiting on a part or the body
   const part = name.ids.map(id => root.querySelector(`#${CSS_ESCAPE(id)}`)).find(p => p && canHold(p));
   const to = part ?? root;
-  if (to.getAttribute('tabindex') == null) { to.setAttribute('tabindex', '-1'); to.dataset.kbLand = '1'; }
+  if (to.getAttribute('tabindex') == null) {
+    to.setAttribute('tabindex', '-1'); to.dataset.kbLand = '1';
+    // taken back when the focus leaves it: the drawer's body must not become a click target that holds the focus
+    to.addEventListener?.('blur', () => { to.removeAttribute?.('tabindex'); delete to.dataset.kbLand; }, { once: true });
+  }
   to.focus({ preventScroll: true });
   return { how: part ? 'part' : 'body', name };
 }

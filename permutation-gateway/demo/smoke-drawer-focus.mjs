@@ -105,7 +105,8 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     check((await orders(page)) > o0 && bodyN === 0 && atReady.inPanel, `${TAG}: Join by Enter → ${await lastOrder(page)}; focus on <body> in ${bodyN}/${seen.length} samples until the First village card; then on ${say1(atReady)}`);
     await page.keyboard.press('Tab');
     const t1 = await AE(page);
-    check(t1.act === 'home-begin' && t1.fv, `${TAG}: one Tab after Join → ${say1(t1)} (expected "Choose your first building", with the keyboard ring)`);
+    const pbTab = await page.evaluate(() => document.getElementById('panel-body')?.getAttribute('tabindex'));
+    check(t1.act === 'home-begin' && t1.fv && pbTab == null, `${TAG}: one Tab after Join → ${say1(t1)} (expected "Choose your first building", with the keyboard ring); the drawer body's tabindex given back: ${pbTab == null}`);
     // B1/B2: home-begin, then the first Build by Enter
     if (t1.act !== 'home-begin') await tabTo(page, '#panel-body [data-act="home-begin"]', 40);
     await page.keyboard.press('Enter'); await sleep(800);

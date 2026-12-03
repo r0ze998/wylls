@@ -29,7 +29,14 @@ function fakeDom() {
       getClientRects() { return this.isConnected && !this.closest('[hidden]') ? [1] : []; },
       getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; },
       setAttribute(k, v) { this.attrs.set(k, String(v)); },
-      focus() { if (this.isConnected && !this.disabled && !this.closest('[hidden]') && (CONTROL.has(this.tagName) || this.attrs.has('tabindex'))) doc.activeElement = this; },
+      removeAttribute(k) { this.attrs.delete(k); },
+      ls: [],
+      addEventListener(t, f) { this.ls.push([t, f]); },
+      focus() {
+        if (!(this.isConnected && !this.disabled && !this.closest('[hidden]') && (CONTROL.has(this.tagName) || this.attrs.has('tabindex')))) return;
+        const was = doc.activeElement; doc.activeElement = this;
+        if (was && was !== this) { const b = was.ls.filter(([t]) => t === 'blur'); was.ls = was.ls.filter(([t]) => t !== 'blur'); for (const [, f] of b) f(); }
+      },
       write(list) { for (const k of this.kids) k.parentElement = null; this.kids = []; for (const k of list) { k.parentElement = this; this.kids.push(k); } if (doc.activeElement !== doc.body && !doc.activeElement.isConnected) doc.activeElement = doc.body; },
     };
     for (const k of kids) { k.parentElement = n; n.kids.push(k); }
@@ -79,6 +86,10 @@ test('Join: the pressed button leaves with the join sheet → the drawer body, a
   panel.write(firstVillage(node));
   assert.equal(doc.activeElement, panel, 'a write that leaves the body in place keeps the focus there');
   assert.equal(landFocus(panel, again, doc).how, null);
+  // Tab on: the focus leaves the body, which gives its tabindex back (no click target that holds the focus)
+  panel.querySelectorAll('BUTTON')[0].focus();
+  assert.equal(panel.getAttribute('tabindex'), null);
+  assert.equal(panel.dataset.kbLand, undefined);
 });
 
 test('Build: the same Build in the new view (first Build turns the card into the Village drawer)', () => {
