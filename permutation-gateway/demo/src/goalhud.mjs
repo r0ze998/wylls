@@ -1971,6 +1971,103 @@ export function standingsModel(g) {
   }
   return rows.sort((a, b) => b.won - a.won || (b.best?.frac ?? 0) - (a.best?.frac ?? 0) || a.nation - b.nation);
 }
+/**
+ * (fix-loop54-kb, loop-play54 BREAK-1) The keyboard's place on the card across its re-render. The card is written anew
+ * (innerHTML) whenever a word in it changes — the race line, a count: about every 1.5 s — and the button a Tab had reached
+ * left the page with it, the focus falling to <body> within 1–2 s: an Enter pressed after reading the button did nothing.
+ * As the page's "While you wait" panel does (app.mjs waitFocusSel / waitRefocusTo, pt-first-battle), the focused control
+ * is named before the write by what it does, and the same control in the new markup takes the focus again; the card stays
+ * as fresh as before (a hold while the focus is inside, like the pointer's `pressing`, would freeze it for as long as a
+ * keyboard player rests on a button).
+ *
+ * The name: the tag and the control's identifying attributes — its order (`data-dg`, `data-act`, `data-demo-reset`), its
+ * target (tech, nation, request, tile …) and its `data-dg-*` marks — but not what changes with the stocks (`data-amount`
+ * of Contribute, `data-load` of the caravan), so "Contribute 40" that became "Contribute 55" is still the same button.
+ * null when the element is no control of the card's (the card itself, a text).
+ */
+const FOCUS_SKIP = new Set(['amount', 'load']);
+export function cardFocusKey(el) {
+  if (!el || !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName ?? '')) return null;
+  const parts = Object.entries(el.dataset ?? {}).filter(([k]) => !FOCUS_SKIP.has(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`);
+  return parts.length ? `${el.tagName}|${parts.join('|')}` : null;
+}
+/**
+ * After the card's write (fix-460: with cardMorph the focused control is normally the same node and this does nothing —
+ * it acts on the writes that really replaced or disabled it): the focus back on the control named `key` (cardFocusKey) —
+ * or, while that control is not there or cannot take it (disabled while its order is on its way: Contribute, the caravan, a vote), on the card itself
+ * (tabindex="-1": no Tab stop of its own; Tab goes on from the card's place, not from the top of the page) so that it
+ * is not lost to <body>; the next write that has the control enabled gives it back (the caller keeps the key).
+ * → 'control' | 'card' | null (nothing to do: no key, or the focus is already somewhere in the card's new markup).
+ */
+export function cardRefocus(card, key, doc = card?.ownerDocument) {
+  if (!card || !key) return null;
+  const a = doc?.activeElement;
+  if (a && a !== card && card.contains?.(a)) return null;
+  const hit = [...(card.querySelectorAll?.('button,a,input,select,textarea') ?? [])].find(e => cardFocusKey(e) === key);
+  if (hit && !hit.disabled && !hit.hidden) { hit.focus({ preventScroll: true }); if (doc?.activeElement === hit) return 'control'; }
+  if (card.getAttribute?.('tabindex') == null) card.setAttribute('tabindex', '-1');
+  if (doc?.activeElement !== card) card.focus({ preventScroll: true });
+  return 'card';
+}
+/**
+ * (fix-460, verify-pr460 HOLD) The card's new markup written INTO the nodes already on the page, while the focus is on a
+ * control of the card. innerHTML made a new button on every write (about every 1.5 s) and cardRefocus focused it: a new
+ * focus event each time (38–39 a minute), which a screen reader announces anew — "Vote Borealis, button" over and over,
+ * cutting into everything else it reads. Patched in place (the morphdom / idiomorph way: github.com/patrick-steele-idem/
+ * morphdom, github.com/bigskysoftware/idiomorph), the focused button is the SAME node before and after: no focus event,
+ * nothing to announce, the Enter goes where it went; only its words and attributes change. A control is matched only by
+ * its name (cardFocusKey: never "Vote Ember" patched into "Vote Borealis"), other elements by tag and id, preferring the
+ * same class and the same controls inside; a node holding the focus is never removed to reach a later match. When the
+ * focused control is gone after all (the tech learned, a row rebuilt), cardRefocus does as before.
+ * `card`: the element whose children are replaced; `next`: the markup; → true (patched), false (no template: caller
+ * writes innerHTML).
+ */
+const CARD_CTRL = /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/;
+function morphPair(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return 0;
+  if (a.nodeType !== 1) return 2;
+  if (CARD_CTRL.test(a.tagName ?? '')) return cardFocusKey(a) === cardFocusKey(b) ? 2 : 0;
+  if ((a.getAttribute('id') ?? '') !== (b.getAttribute('id') ?? '')) return 0;
+  if ((a.getAttribute('class') ?? '') !== (b.getAttribute('class') ?? '')) return 1;
+  // the same row only when it holds the same controls (or none): the row of "Vote 1" is not the row of "Vote 4"
+  const ka = morphKeys(a), kb = morphKeys(b);
+  return (!ka.size && !kb.size) || [...ka].some(k => kb.has(k)) ? 2 : 1;   // 2 strong, 1 soft
+}
+function morphKeys(n, out = new Set()) {
+  for (const c of n.childNodes) if (c.nodeType === 1) { const k = CARD_CTRL.test(c.tagName ?? '') ? cardFocusKey(c) : null; if (k) out.add(k); else morphKeys(c, out); }
+  return out;
+}
+function morphInto(a, b, focus) {
+  if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  morphKids(a, b, focus);
+}
+function morphKids(a, b, focus) {
+  const holds = n => !!focus && (n === focus || (n.nodeType === 1 && !!n.contains?.(focus)));
+  const want = [...b.childNodes];
+  let o = a.firstChild;
+  for (let i = 0; i < want.length; i++) {
+    const n = want[i];
+    const p = o ? morphPair(o, n) : 0;
+    if (p === 2) { morphInto(o, n, focus); o = o.nextSibling; continue; }
+    // a later old node that is this one (strong), with nothing holding the focus in between: the ones before it go
+    let m = o?.nextSibling ?? null, crosses = !!o && holds(o);
+    while (m && morphPair(m, n) !== 2) { crosses ||= holds(m); m = m.nextSibling; }
+    if (m && !crosses) { while (o !== m) { const x = o.nextSibling; a.removeChild(o); o = x; } morphInto(o, n, focus); o = o.nextSibling; continue; }
+    // the old node like this one (soft), unless a later new node is that old node exactly
+    if (p === 1 && !want.slice(i + 1).some(w => morphPair(o, w) === 2)) { morphInto(o, n, focus); o = o.nextSibling; continue; }
+    a.insertBefore(n, o);
+  }
+  while (o) { const x = o.nextSibling; a.removeChild(o); o = x; }
+}
+export function cardMorph(card, next, doc = card?.ownerDocument) {
+  const t = doc?.createElement?.('template');
+  if (!card || !t || !('content' in t)) return false;
+  t.innerHTML = next;
+  morphKids(card, t.content, doc.activeElement);
+  return true;
+}
 /** One standing in words (`t.standPath`). Pure. */
 export function standWords(p, t = T()) {
   if (!p) return t.standNone;
@@ -2156,6 +2253,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     doc.body.appendChild(go); go.click(); go.remove();
   });
 
+  // (fix-loop54-kb BREAK-1: the card control the keyboard is on, by name — cardFocusKey — kept while the focus waits on the
+  //  card itself for that control to come back enabled)
+  let kbKey = null;
   function render(force = false) {
     // (Q-LP40-5 (a): once the game has a result the card stands as it was judged, with a "Since then" line)
     const g = last?.result && ended ? frozenRecord(last, ended, endedSci, endedEco, endedDip) : last;
@@ -2164,14 +2264,20 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (ecoSaid && ecoSaidGone(g, ecoSaidId)) { ecoSaid = ''; ecoSaidId = null; }
     const composing = !!doc.getElementById('mc-title');
     if (!force && pressing && Date.now() - pressing < 3000) return;
+    const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
+    if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
+    // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
+    //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
+    if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }
     if (next !== html || force) { card.innerHTML = next; html = next; }
     // (a11y-audit A11Y-3: the card's name is its own title in the page's language — it was the English word 'goal' in
     //  Japanese too: SC 2.4.6, SC 3.1.2)
     const name = m.science || m.economy || m.exploration || m.diplomacy ? t.titleAny : t.title;
     if (card.getAttribute('aria-label') !== name) card.setAttribute('aria-label', name);
     card.hidden = false;
+    if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
     if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result')) {
       const turns = m.result.bell - m.posted_, e = elapsed(turns, m.turnSecs, t);
