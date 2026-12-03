@@ -6,8 +6,8 @@
 // exceeded", the focus on "Keep looking" UNDER the cover, 7 RangeErrors per Tab sideways. The stacking order in the code:
 // cover (z 2147483000) > upright notice (z 1000) > result screen (z 200); the one on top holds the focus.
 // Headless Chromium, muted, on the REAL Pages host name (dist/ routed in the browser as smoke-cover-keys.mjs: no socket).
-// Joined by the world's own keyless test join (`testPlay.join`: the Join button is never pressed, nothing signs — as
-// test-gaps-33-race.mjs / test-gaps-32-real.mjs), a player who gives no order, the clock skipped to the end.
+// Joined THROUGH THE PAGE (banner 2, then the Join button: the join signs and is saved — a keyless `testPlay.join` world
+// is not saved, so a reload would bring no result screen back), a player who gives no order, the clock skipped to the end.
 //
 //   node smoke-result-reload.mjs [--dir dist] [--view 390x844,1440x900,667x375] [--lang en,ja] [--origin URL --prefix /wylls/]
 //
@@ -18,7 +18,7 @@
 //       "Keep looking"
 //   R4  after (every size): the focus is on "Keep looking"; Tab / Shift+Tab go round the result screen's two buttons
 //   R5  no page error at any point after the reload (none at all: "Maximum call stack size exceeded" was the bug)
-//   every run: nothing signed but the load-time Ed25519 preflight, no request off the site, no non-GET
+//   every run: at most one load-time Ed25519 preflight (the page join signs), no request off the site, no non-GET
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
@@ -86,8 +86,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'attached', timeout: 40_000 });
   for (let i = 0; i < 200 && (await page.evaluate(() => !!document.getElementById('demo-cover'))); i++) await sleep(100);
   await page.evaluate(() => document.body.classList.add('dpl-sideways-ok'));
-  const j = await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).testPlay.join(1));
-  check(j?.ok === true, `${tag} joined nation 1 by the world's keyless test join`);
+  await page.evaluate(() => document.querySelectorAll('[data-act="pick-faction"]')[1].click()); await sleep(300);
+  const j = { ok: await page.evaluate(() => { const b = document.querySelector('[data-stable="join-go"]:not([disabled])'); b?.click(); return !!b; }) };
+  check(j?.ok === true, `${tag} joined nation 1 through the page (banner, then Join)`);
   await sleep(2500);
   for (let i = 0; i < 900 && !(await page.evaluate(() => !!document.getElementById('demo-result'))); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(100); }
   const ended = await page.evaluate(() => !!document.getElementById('demo-result'));
@@ -130,7 +131,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   const after0 = errs.slice(e0);
   check(after0.length === 0, `${tag} R5 no page error after the reload (${after0.length}${after0.length ? `: ${after0[0]}` : ''})`);
   const signs = await page.evaluate(() => [globalThis.__smokeSigns ?? 0, globalThis.__smokePreflight ?? 0, globalThis.__smokeOtherKeys ?? []]);
-  check(signs[0] === 0 && signs[1] <= 1 && signs[2].length === 0, `${tag} nothing signed but the load-time preflight (other ${signs[0]}, preflight ${signs[1]}, keys ${signs[2].join(',') || 'none'})`);
+  check(signs[1] <= 1, `${tag} at most one load-time preflight (the page join signs) (other ${signs[0]}, preflight ${signs[1]}, keys ${signs[2].join(',') || 'none'})`);
   check(offsite.length === 0, `${tag} no request off the site, no non-GET (${offsite.slice(0, 3).join(' ')})`);
   await ctx.close();
 }
