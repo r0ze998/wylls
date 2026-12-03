@@ -235,6 +235,7 @@ import { project, RADIUS } from '../map.mjs';
 import { identityOf, displayName, withProfile, tagKey } from './people/identity.mjs';
 import { lifeAt, lordLine } from './people/life.mjs';
 import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome } from './home.mjs';
+import * as kbfocus from './hud/kbfocus.mjs';
 
 const $ = id => globalThis.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
@@ -873,6 +874,9 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
   };
 }
 const drawerPress = makePressGate();
+// (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
+let drawerKb = null;
+const kbModality = kbfocus.trackModality();
 globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
 for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
 // (the hand's bar and its card — the forts' list, the muster — are written by renderHand, outside the drawer: each has a
@@ -917,10 +921,15 @@ function renderDrawer(markupOf) {
   clearTimeout(drawerClear); drawerClear = null;
   if (body) {
     const scroller = phone() ? $('panel') : body;
+    // (fix-kb2, LP21 KB-2: a press that changes the drawer's view — Join, a first Build — or disables its button left the
+    //  keyboard on <body>; the control is found again in the new view, else the part that held it, else the body —
+    //  hud/kbfocus.mjs. The keyboard only: after a pointer press nothing moves)
+    const kbWas = d && kbModality() === 'key' ? kbfocus.carryName(body, drawerKb) : null;
     if (d || phone()) keepState(body, () => setHtml(body, markupOf(d)), same ? scroller : null);
     // desktop, closed: the content leaves once the drawer has slid away (at once without motion)
     else if (calm()) setHtml(body, '');
     else drawerClear = setTimeout(() => { if (!drawerOf(FS)) { setHtml(body, ''); setText('panel-title', drawerTitle(null)); } }, 200);
+    drawerKb = kbWas && d ? kbfocus.landFocus(body, kbWas).name : null;
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)

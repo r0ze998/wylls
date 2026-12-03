@@ -290,6 +290,10 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
   the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
+- `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
+  keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
+  focus goes to the same control in the new view, else to the card that held it (`#hp-build`), else to the drawer's body
+  (`web/frontier/hud/kbfocus.mjs`). One Tab after Join reaches "Choose your first building". A click moves nothing. Joins (the page signs).
 - The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
   `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line

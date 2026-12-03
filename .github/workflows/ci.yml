@@ -1563,6 +1563,9 @@ jobs:
           for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
             node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --path "$entry" --lang "$lang" $view --act
           done; done; done
+          # fix-kb2 (LP21 KB-2): Join and Build by keyboard — the focus never falls to <body> across the drawer's change of
+          # view; one Tab after Join reaches "Choose your first building", Build keeps its button (or its card while disabled)
+          node smoke-drawer-focus.mjs --view 1440x900,390x844 --lang en,ja
           # the travelers played through (demo-npc-merchants): join, trade with a visiting traveler to its limit, reload
           node smoke-travelers.mjs --lang en
           node smoke-travelers.mjs --lang ja --mobile

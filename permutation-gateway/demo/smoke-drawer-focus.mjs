@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// fix-kb2 (LP21 KB-2; loop-play54: after Join 1/1 and after Build 3/3 the focus fell to <body>). Join and a first Build
+// change the drawer's VIEW (join sheet → "First village" card → Village drawer); app.mjs keepState finds a focused button
+// again only within one view, and a button disabled while its order is on its way drops the focus too. Now
+// hud/kbfocus.mjs carries the control's name over the write: the same control, else the part that held it (#hp-build),
+// else the drawer's body (tabindex=-1). Headless Chromium (muted) on the REAL Pages host name (dist/ routed in the browser,
+// as smoke-card-focus.mjs: no socket, every other request refused and counted). Every judged press is a real key.
+//
+//   node smoke-drawer-focus.mjs [--dir dist] [--view 1440x900,390x844] [--lang en,ja] [--shots DIR]
+//
+//   J1  Join by keyboard (Tab to a nation, Enter, Tab to "Join …", Enter): from then until the "First village" card stands
+//       the focus is never on <body>; when it stands the focus is on the drawer's body, and ONE Tab reaches
+//       "Choose your first building" (the first useful control of the new view)
+//   B1  Enter on "Choose your first building" → the first enabled "Build" (the existing rule, app.mjs 'home-begin')
+//   B2  Enter on that "Build" (the view turns into the Village drawer): never on <body> for 4 s; on the same Build (same
+//       data-item) or on its card #hp-build while that button cannot take it; and back on that Build once it can (or, at
+//       the end, still on #hp-build while that Build stays disabled: a second Farm is queued for 2 h)
+//   B3  a second Build by Enter in the Village drawer (same view): the same, never <body>
+//   M1  the mouse as before: a click on a Build sends it, and afterwards nothing shows a keyboard ring (:focus-visible)
+//       and nothing was moved onto the drawer's body or a card (no `data-kb-land` focus)
+//   E1  no page error, no request off the host
+import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
+import { parseArgs } from 'node:util';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { TYPES } from './serve.mjs';
+
+const { values: opt } = parseArgs({ options: {
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
+  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '1440x900,390x844' }, shots: { type: 'string' },
+} });
+const say = (...a) => console.log(...a);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fails = [];
+const check = (ok, what) => { say(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
+const o = new URL(opt.origin).origin, root = resolve(opt.dir) + sep, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
+const offsite = [];
+const route = async r => {
+  const u = new URL(r.request().url());
+  if (u.origin !== o) { if (!/^(?:data|blob):/.test(u.protocol)) offsite.push(u.href); return r.abort('blockedbyclient'); }
+  let rel = u.pathname.startsWith(pre) ? decodeURIComponent(u.pathname.slice(pre.length)) : null;
+  if (rel !== null && (rel === '' || rel.endsWith('/'))) rel += 'index.html';
+  const full = rel === null ? null : normalize(join(root, rel));
+  if (full && full.startsWith(root) && (await stat(full).catch(() => null))?.isFile()) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
+  return r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
+};
+const browser = await chromium.launch(muted({ headless: true }));
+
+/** A fresh context and page at the Pages host, past the load cover (and, sideways, the upright notice). */
+async function open(view, lang) {
+  const [vw, vh] = view.split('x').map(Number), phone = vw < 700;
+  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  await ctx.route('**/*', route);
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !/AudioContext encountered an error/.test(m.text())) problems.push(`console: ${m.text()}`); });
+  await page.goto(`${o}${pre}?lang=${lang}`);
+  await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+  for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
+  if (phone && vw > vh) await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {});
+  return { ctx, page, problems };
+}
+const AE = page => page.evaluate(() => {
+  const a = document.activeElement, pb = document.getElementById('panel-body');
+  return { body: !a || a === document.body, panelBody: a === pb, land: a?.dataset?.kbLand === '1', id: a?.id ?? '', act: a?.dataset?.act ?? null, item: a?.dataset?.item ?? null,
+    inPanel: !!pb && pb.contains(a), fv: !!a?.matches?.(':focus-visible'), anyRing: !!document.querySelector(':focus-visible'),
+    text: (a?.innerText || a?.getAttribute?.('aria-label') || a?.tagName || '').replace(/\s+/g, ' ').trim().slice(0, 40) };
+});
+const say1 = a => (a.body ? 'BODY' : a.panelBody ? '#panel-body' : `${a.id ? `#${a.id}` : a.act ?? ''} "${a.text}"`);
+/** Tab (real keys) until the focus is on `sel`; how many Tabs (-1: not reached). */
+async function tabTo(page, sel, max = 200) {
+  for (let i = 0; i < max; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(s => !!document.activeElement?.matches?.(s), sel)) return i + 1; }
+  return -1;
+}
+const orders = page => page.evaluate(async () => (await globalThis.__wyllsDemo.world()).orders.length);
+const lastOrder = page => page.evaluate(async () => { const x = (await globalThis.__wyllsDemo.world()).orders.at(-1); return x ? `${x.name}${x.ok ? '' : ` REFUSED ${x.code}`}` : null; });
+/** Sample the focus every 100 ms for `ms`: the samples. */
+async function watch(page, ms, until = null) {
+  const seen = [];
+  for (let t = 0; t < ms; t += 100) { seen.push(await AE(page)); if (until && await page.evaluate(until)) break; await sleep(100); }
+  return seen;
+}
+
+for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
+  const TAG = `${lang}-${view}`;
+  say(`\n== ${TAG}`);
+  const { ctx, page, problems } = await open(view, lang);
+  const shot = async name => { if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-${name}.png` }).catch(() => {}); };
+  try {
+    // J1: join by keyboard
+    const tn = await tabTo(page, '[data-act="pick-faction"]');
+    await page.keyboard.press('Enter'); await sleep(600);
+    const tj = await tabTo(page, '[data-stable="join-go"]:not([disabled])');
+    check(tn > 0 && tj > 0, `${TAG}: Tab reached a nation (×${tn}) and "Join" (×${tj})`);
+    const o0 = await orders(page);
+    await page.keyboard.press('Enter');
+    const READY = () => !!document.querySelector('#panel-body [data-act="home-begin"]');
+    const seen = await watch(page, 15_000, READY);
+    const bodyN = seen.filter(a => a.body).length;
+    await sleep(300);
+    const atReady = await AE(page);
+    await shot('01-joined');
+    check((await orders(page)) > o0 && bodyN === 0 && atReady.inPanel, `${TAG}: Join by Enter → ${await lastOrder(page)}; focus on <body> in ${bodyN}/${seen.length} samples until the First village card; then on ${say1(atReady)}`);
+    await page.keyboard.press('Tab');
+    const t1 = await AE(page);
+    check(t1.act === 'home-begin' && t1.fv, `${TAG}: one Tab after Join → ${say1(t1)} (expected "Choose your first building", with the keyboard ring)`);
+    // B1/B2: home-begin, then the first Build by Enter
+    if (t1.act !== 'home-begin') await tabTo(page, '#panel-body [data-act="home-begin"]', 40);
+    await page.keyboard.press('Enter'); await sleep(800);
+    const b0 = await AE(page);
+    check(b0.act === 'build' && b0.item != null, `${TAG}: "Choose your first building" by Enter → ${say1(b0)} (item ${b0.item})`);
+    for (const [step, label] of [['B2', 'first Build (the view turns into the Village drawer)'], ['B3', 'second Build (same view)']]) {
+      if (step === 'B3') {
+        // the next Build the village can pay for, by Tab
+        const sel = `#panel-body [data-act="build"]:not([disabled])`;
+        const ok = await page.locator(sel).count();
+        if (!ok) { say(`  --   ${TAG}: no affordable Build left now (B3 not judged)`); break; }
+        const a = await AE(page);
+        if (!(a.act === 'build' && await page.evaluate(() => !document.activeElement.disabled))) await tabTo(page, sel, 120);
+      }
+      const at = await AE(page), ob = await orders(page);
+      await page.keyboard.press('Enter');
+      const s = await watch(page, 4000);
+      const after = await AE(page);
+      const bad = s.filter(a => a.body).length, wrong = s.filter(a => !a.body && !(a.act === 'build' && a.item === at.item) && a.id !== 'hp-build' && !a.panelBody).length;
+      // back on the same control once it can take it (within 8 s more); while it cannot (disabled: the queue holds that
+      // building, or the stocks are short), on its card #hp-build — "its panel"
+      const sameOn = x => x.act === 'build' && x.item === at.item;
+      const canTake = () => page.evaluate(i => !!document.querySelector(`#panel-body [data-act="build"][data-item="${i}"]:not([disabled])`), at.item);
+      let back = sameOn(after);
+      for (let i = 0; i < 40 && !back; i++) { await sleep(200); const x = await AE(page); back = sameOn(x) || (x.id === 'hp-build' && !(await canTake())); }
+      await shot(`0${step === 'B2' ? 2 : 3}-${step}`);
+      check((await orders(page)) > ob && bad === 0 && wrong === 0 && back, `${TAG}: ${label} on item ${at.item} by Enter → ${await lastOrder(page)}; <body> ${bad}/${s.length}, elsewhere ${wrong}; places: ${[...new Set(s.map(say1))].join(' → ')}; on the same Build, or its card while that Build is disabled: ${back}`);
+    }
+  } catch (e) { check(false, `${TAG}: run error ${e.message}`); }
+  check(problems.length === 0, `${TAG}: no page error${problems.length ? ` (${problems.slice(0, 3).join(' | ')})` : ''}`);
+  await ctx.close();
+
+  // M1: the mouse as before (a new world: join and build by clicks)
+  const m = await open(view, lang);
+  try {
+    const p = m.page;
+    await p.locator('[data-act="pick-faction"]').first().click();
+    await p.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
+    await p.locator('#panel-body [data-act="home-begin"]').first().waitFor({ state: 'visible', timeout: 20_000 });
+    const j = await AE(p);
+    await p.locator('#panel-body [data-act="home-begin"]').first().click();
+    await sleep(800);
+    const ob = await orders(p);
+    await p.locator('#panel-body [data-act="build"]:not([disabled])').first().click({ timeout: 5_000 });
+    await sleep(3000);
+    const a = await AE(p);
+    check((await orders(p)) > ob && !j.land && !j.panelBody && !a.land && !a.panelBody && !a.anyRing, `${TAG}: mouse — Join and Build by click (${await lastOrder(p)}); after Join focus ${say1(j)}, after Build ${say1(a)}; a keyboard ring shown: ${a.anyRing}`);
+  } catch (e) { check(false, `${TAG}: mouse run error ${e.message}`); }
+  check(m.problems.length === 0, `${TAG}: mouse — no page error${m.problems.length ? ` (${m.problems.slice(0, 3).join(' | ')})` : ''}`);
+  await m.ctx.close();
+}
+await browser.close();
+check(offsite.length === 0, `no request off the host${offsite.length ? ` (${offsite.slice(0, 3).join(' ')})` : ''}`);
+say(fails.length ? `\n${fails.length} FAILED` : '\nall passed');
+process.exit(fails.length ? 1 : 0);
