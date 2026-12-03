@@ -13,9 +13,16 @@
 //       "Choose your first building" (the first useful control of the new view)
 //   B1  Enter on "Choose your first building" → the first enabled "Build" (the existing rule, app.mjs 'home-begin')
 //   B2  Enter on that "Build" (the view turns into the Village drawer): never on <body> for 4 s; on the same Build (same
-//       data-item) or on its card #hp-build while that button cannot take it; and back on that Build once it can (or, at
-//       the end, still on #hp-build while that Build stays disabled: a second Farm is queued for 2 h)
+//       data-item) or on its card #hp-build (fix-462: once the focus rests on the card it stays there — a Build that
+//       comes back enabled no longer pulls the focus to itself while the person rests)
 //   B3  a second Build by Enter in the Village drawer (same view): the same, never <body>
+//   T1  (fix-462, verify-pr462 F1) every form of the Village drawer — Train, Muster, Garrison, Vigil, and every other
+//       `#panel-body form` with an enabled submit — pressed by Tab + Enter, then Enter pressed 3 more times without
+//       moving: no order but the first press's own is ever sent (a wrong-target press: "Train" landing on Muster's
+//       "Form" sent Muster), and the focus never moves by itself onto another control. After Join and after Build the
+//       same: Enter pressed again sends no order of another kind
+//   I1  (fix-462, verify-pr462 F2) 30 s with no input after Build, and after the forms: at most 1 focus event each
+//       (was 61–69 a minute: the countdown's write re-created #hp-build and focused it again)
 //   M1  the mouse as before: a click on a Build sends it, and afterwards nothing shows a keyboard ring (:focus-visible)
 //       and nothing was moved onto the drawer's body or a card (no `data-kb-land` focus)
 //   E1  no page error, no request off the host
@@ -55,6 +62,13 @@ async function open(view, lang) {
   const page = await ctx.newPage();
   const problems = [];
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+  // every focus event (capturing focusin), and every key: I1 counts the ones with no key before them
+  await page.addInitScript(() => {
+    const desc = el => !el || el === document.body ? 'BODY' : el.id === 'panel-body' ? '#panel-body'
+      : `${el.tagName}${el.id ? `#${el.id}` : ''}${el.dataset?.act ? `[act=${el.dataset.act}]` : ''}${el.closest?.('form') ? ` in form ${el.closest('form').dataset.form || el.closest('form').id}` : ''}`;
+    globalThis.__kbfx = { ev: [], desc };
+    document.addEventListener('focusin', e => __kbfx.ev.push({ t: performance.now(), d: desc(e.target) }), true);
+  });
   page.on('console', m => { if (m.type() === 'error' && !/AudioContext encountered an error/.test(m.text())) problems.push(`console: ${m.text()}`); });
   await page.goto(`${o}${pre}?lang=${lang}`);
   await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
@@ -68,6 +82,13 @@ const AE = page => page.evaluate(() => {
     inPanel: !!pb && pb.contains(a), fv: !!a?.matches?.(':focus-visible'), anyRing: !!document.querySelector(':focus-visible'),
     text: (a?.innerText || a?.getAttribute?.('aria-label') || a?.tagName || '').replace(/\s+/g, ' ').trim().slice(0, 40) };
 });
+/** I1: `ms` with no input — the focus events in that time (at most 1: a write that really replaced the focused node). */
+async function idle(page, what, ms = 30_000) {
+  const t0 = await page.evaluate(() => performance.now());
+  await sleep(ms);
+  const ev = await page.evaluate(t => __kbfx.ev.filter(e => e.t > t).map(e => e.d), t0);
+  check(ev.length <= 1, `${what}: ${ms / 1000} s with no input → ${ev.length} focus event(s)${ev.length ? ` (${[...new Set(ev)].slice(0, 4).join(' | ')})` : ''}`);
+}
 const say1 = a => (a.body ? 'BODY' : a.panelBody ? '#panel-body' : `${a.id ? `#${a.id}` : a.act ?? ''} "${a.text}"`);
 /** Tab (real keys) until the focus is on `sel`; how many Tabs (-1: not reached). */
 async function tabTo(page, sel, max = 200) {
@@ -103,6 +124,12 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     const atReady = await AE(page);
     await shot('01-joined');
     check((await orders(page)) > o0 && bodyN === 0 && atReady.inPanel, `${TAG}: Join by Enter → ${await lastOrder(page)}; focus on <body> in ${bodyN}/${seen.length} samples until the First village card; then on ${say1(atReady)}`);
+    { // T1 after Join: Enter pressed twice more where the focus rests sends nothing
+      const n0 = await orders(page);
+      for (let k = 0; k < 2; k++) { await page.keyboard.press('Enter'); await sleep(800); }
+      const a2 = await AE(page);
+      check((await orders(page)) === n0 && a2.inPanel && !a2.act, `${TAG}: after Join, Enter ×2 where the focus rests (${say1(a2)}) → ${(await orders(page)) - n0} new order(s)`);
+    }
     await page.keyboard.press('Tab');
     const t1 = await AE(page);
     const pbTab = await page.evaluate(() => document.getElementById('panel-body')?.getAttribute('tabindex'));
@@ -130,11 +157,36 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       // building, or the stocks are short), on its card #hp-build — "its panel"
       const sameOn = x => x.act === 'build' && x.item === at.item;
       const canTake = () => page.evaluate(i => !!document.querySelector(`#panel-body [data-act="build"][data-item="${i}"]:not([disabled])`), at.item);
-      let back = sameOn(after);
-      for (let i = 0; i < 40 && !back; i++) { await sleep(200); const x = await AE(page); back = sameOn(x) || (x.id === 'hp-build' && !(await canTake())); }
+      let back = sameOn(after) || after.id === 'hp-build';
+      for (let i = 0; i < 40 && !back; i++) { await sleep(200); const x = await AE(page); back = sameOn(x) || x.id === 'hp-build'; }
+      void canTake;
       await shot(`0${step === 'B2' ? 2 : 3}-${step}`);
-      check((await orders(page)) > ob && bad === 0 && wrong === 0 && back, `${TAG}: ${label} on item ${at.item} by Enter → ${await lastOrder(page)}; <body> ${bad}/${s.length}, elsewhere ${wrong}; places: ${[...new Set(s.map(say1))].join(' → ')}; on the same Build, or its card while that Build is disabled: ${back}`);
+      check((await orders(page)) > ob && bad === 0 && wrong === 0 && back, `${TAG}: ${label} on item ${at.item} by Enter → ${await lastOrder(page)}; <body> ${bad}/${s.length}, elsewhere ${wrong}; places: ${[...new Set(s.map(say1))].join(' → ')}; on the same Build, or its card: ${back}`);
     }
+    // I1 after Build: no input for 30 s
+    await idle(page, `${TAG}: after Build`);
+    // T1: every form by Tab + Enter, then Enter ×3 more without moving
+    const forms = await page.evaluate(() => [...document.querySelectorAll('#panel-body form')].map(f => f.id ? `form#${f.id}` : f.dataset.form ? `form[data-form="${f.dataset.form}"]` : null).filter(Boolean));
+    let pressed = 0;
+    for (const f of [...new Set(['form#hp-train', 'form#hp-muster', 'form#hp-garrison', 'form[data-form="vigil"]', ...forms])]) {
+      // its fold opened (not a user input: the modality stays the keyboard's; keepState keeps a fold as it is)
+      await page.evaluate(sel => { const x = document.querySelector(`#panel-body ${sel}`); for (let d = x?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true; }, f);
+      const sel = `#panel-body ${f} button[type="submit"]:not([disabled])`;
+      if (!(await page.locator(sel).count())) { say(`  --   ${TAG}: ${f}: no enabled submit now (not pressed)`); continue; }
+      if ((await tabTo(page, sel, 300)) < 0) { check(false, `${TAG}: ${f}: Tab did not reach its submit`); continue; }
+      const n0 = await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).orders.length);
+      await page.keyboard.press('Enter'); await sleep(2500);
+      const path = [await AE(page)];
+      for (let k = 0; k < 3; k++) { await page.keyboard.press('Enter'); await sleep(1200); path.push(await AE(page)); }
+      await sleep(1500);
+      const got = await page.evaluate(async n => (await globalThis.__wyllsDemo.world()).orders.slice(n).map(x => x.name), n0);
+      const first = got[0] ?? null, other = got.filter(x => x !== first);
+      const moved = path.filter(a => !a.body && !a.panelBody && !a.land && a.act !== null && a.act !== 'submit').length;
+      pressed++;
+      check(other.length === 0, `${TAG}: ${f} Enter, then Enter ×3 → orders ${got.join(', ') || 'none'}; another kind sent: ${other.length}; focus ${[...new Set(path.map(say1))].join(' → ')}${moved ? ` (on a data-act control ${moved}×)` : ''}`);
+    }
+    check(pressed > 0, `${TAG}: T1 pressed ${pressed} form(s)`);
+    await idle(page, `${TAG}: after the forms`);
   } catch (e) { check(false, `${TAG}: run error ${e.message}`); }
   check(problems.length === 0, `${TAG}: no page error${problems.length ? ` (${problems.slice(0, 3).join(' | ')})` : ''}`);
   await ctx.close();

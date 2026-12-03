@@ -6,45 +6,65 @@
 // the Village drawer — a new view, so `keepState` (rightly) did not look, and the pressed button left the page with the
 // old markup. A press whose button is disabled while its order is on its way loses the focus the same way.
 //
-// The rule (as fix-loop54-kb `cardFocusKey` / `cardRefocus` on the goal card, #460, and app.mjs `focusDrawerHead`):
-//   1. the control is named by what it does before the write (tag + its data- attributes, and its place among its like);
-//   2. after the write, the same control takes the focus again when it is there and can take it ("Build" a Farm: the
-//      Village drawer has the same Farm "Build");
-//   3. else the nearest part of the drawer that held it and is still there (`id`: the build card #hp-build), else the
-//      drawer's body — each `tabindex="-1"`: no Tab stop of its own, Tab goes on from there into the new view (after Join:
-//      "Choose your first building"), never from the top of the page;
+// The rule (as fix-loop54-kb `cardFocusKey` / `cardMorph` / `cardRefocus` on the goal card, #460, and app.mjs
+// `focusDrawerHead`):
+//   1. the control is named by what it does before the write: its tag, its data- attributes, its name/id/type and the
+//      form and fold it sits in (`controlKey`). A name that more than one control of the drawer answers to is no name:
+//      only the parts that hold the control are carried (fix-462, verify-pr462 F1: the drawer's bare submit buttons —
+//      Train, Muster, Garrison … — all read `BUTTON|#`, and "the first of its like" after Train was Muster's "Form": the
+//      next Enter sent a Muster order. A press on another control is worse than a focus lost: never a lookalike);
+//   2. while the focus is in the drawer, a write of the SAME view is patched into the nodes already on the page
+//      (`morphHtml`, the morphdom / idiomorph way, as #460's cardMorph): the focused node — a button, or the part the
+//      focus waits on — stays the same node, so no focus event fires and nothing is re-announced (fix-462, verify-pr462
+//      F2: #hp-build was written anew about once a second by its countdown and focused again each time, 61–69 focus
+//      events a minute with no input);
+//   3. after a write, and only when the focus really fell to <body> (its node was replaced or taken away), it is put
+//      back ONCE: on the same control when exactly one control answers to its name and can take the focus ("Build" a
+//      Farm: the Village drawer has the same Farm "Build"), else on the nearest part of the drawer that held it and is
+//      still there (`id`: the build card #hp-build), else on the drawer's body — a part or the body with
+//      `tabindex="-1"`: no Tab stop of its own, Tab goes on from there into the new view (after Join: "Choose your first
+//      building"), never from the top of the page. A focus already somewhere in the drawer is never moved: a control
+//      that comes back enabled later does not pull the focus to itself while the person rests;
 //   4. only for the keyboard: after a pointer press nothing is moved (no focus ring after a click), as before.
 // Pure but for the DOM it is given; no module state (app.mjs keeps the name between writes).
 
 const CONTROL = 'button, summary, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-/** The name of a focused control inside `root`: { key, nth, ids } — or null when `el` is no control of `root`'s. */
+/** The name of a focused control inside `root`: { key, ids, el } — `key` null when the control is not the only one
+ *  of the drawer's with that name (then only the parts holding it are carried) —, or null when `el` is no control. */
 export function nameControl(el, root) {
   if (!el || !root || el === root || !root.contains?.(el) || !el.matches?.(CONTROL)) return null;
-  const key = controlKey(el);
-  const nth = [...root.querySelectorAll(el.tagName)].filter(y => controlKey(y) === key).indexOf(el);
+  const k = controlKey(el);
+  const key = [...root.querySelectorAll(el.tagName)].filter(y => controlKey(y) === k).length === 1 ? k : null;
   // the parts that hold it, nearest first (a part with an id is one the next markup may have again)
   const ids = [];
   for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (p.id) ids.push(p.id);
-  return { key, nth, ids, el };
+  return { key, ids, el };
 }
 
-/** What a control does: its tag and its data- attributes (sorted), else its name/id/label. */
+/** What a control does: its tag, its data- attributes (sorted), its name, id and type, and the form and the fold it is
+ *  in (a form by its data-form, else its id) — "Train" (form#hp-train) is not "Form" (form#hp-muster). */
 export function controlKey(el) {
   const data = Object.entries(el.dataset ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`);
-  return `${el.tagName}|${data.length ? data.join('|') : `${el.getAttribute?.('name') ?? ''}#${el.id ?? ''}`}`;
+  const form = el.closest?.('form');
+  const at = form ? form.dataset?.form || form.id || '?' : '';
+  const fold = el.closest?.('[data-fold]')?.dataset?.fold ?? '';
+  return `${el.tagName}|${data.join('|')}|${el.getAttribute?.('name') ?? ''}#${el.id ?? ''}|${el.getAttribute?.('type') ?? ''}|${at}|${fold}`;
 }
 
-/** Whether a control can hold the focus now (connected, enabled, not hidden, laid out). */
+/** Whether a control can hold the focus now (connected, enabled, not hidden, laid out, rendered). */
 export function canHold(el) {
   if (!el?.isConnected || el.disabled || el.closest?.('[hidden], [inert]')) return false;
-  return !el.getClientRects || el.getClientRects().length > 0;
+  if (el.getClientRects && el.getClientRects().length === 0) return false;
+  // (fix-462: Chromium lays out a closed <details>' content under content-visibility: hidden — it has boxes, so
+  //  getClientRects answers, but it takes no focus: Train moved behind the closed fold "v-train" was "holdable")
+  return typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true });
 }
 
 /**
  * Before a drawer write: the name to carry over it, or null. `was` is the name carried from the write before.
  *  - the focus is on a control in the drawer → that control's name;
- *  - the focus is on the drawer's body or a part this module put it on (waiting for the control to come back) → `was`;
+ *  - the focus is on the drawer's body or a part this module put it on (waiting there) → `was`;
  *  - the focus fell to <body> because the page took its control away (removed, disabled, hidden) → `was`;
  *  - anything else (the focus is elsewhere; the person moved it) → null.
  */
@@ -60,30 +80,96 @@ export function carryName(root, was, doc = root?.ownerDocument) {
 }
 
 /**
- * After a drawer write: put the focus back by the name (see the rule above). Does nothing when the focus already sits on
- * something other than <body> (the write kept it, or other code placed it).
+ * After a drawer write: put the focus back by the name (see the rule above) — only when the focus is on <body>. A focus
+ * anywhere else (the write kept it, other code placed it, or it waits on a part or the drawer's body) is left where it is.
  * → 'control' | 'part' | 'body' | null, and the name to carry on (its `el` the control found, if any).
  */
 export function landFocus(root, name, doc = root?.ownerDocument) {
   if (!root || !name) return { how: null, name: null };
   const a = doc?.activeElement;
-  if (a && a !== doc.body && a !== root && a.dataset?.kbLand !== '1') return { how: null, name: root.contains(a) ? nameControl(a, root) : null };
-  const like = [...root.querySelectorAll(name.el?.tagName ?? '*')].filter(y => controlKey(y) === name.key);
-  const hit = like[Math.max(0, name.nth)] ?? like[0];
+  if (a && a !== doc.body) return { how: null, name: root.contains(a) ? (a === root || a.dataset?.kbLand === '1' ? name : nameControl(a, root)) : null };
+  // exactly one control answers to the name, or none is taken (never "the first of its like")
+  const like = name.key ? [...root.querySelectorAll(name.el?.tagName ?? '*')].filter(y => controlKey(y) === name.key) : [];
+  const hit = like.length === 1 ? like[0] : null;
   if (hit && canHold(hit)) {
     hit.focus({ preventScroll: true });
     if (doc.activeElement === hit) return { how: 'control', name: { ...name, el: hit } };
   }
-  if (a && a !== doc.body) return { how: null, name };   // already waiting on a part or the body
   const part = name.ids.map(id => root.querySelector(`#${CSS_ESCAPE(id)}`)).find(p => p && canHold(p));
-  const to = part ?? root;
-  if (to.getAttribute('tabindex') == null) {
-    to.setAttribute('tabindex', '-1'); to.dataset.kbLand = '1';
-    // taken back when the focus leaves it: the drawer's body must not become a click target that holds the focus
-    to.addEventListener?.('blur', () => { to.removeAttribute?.('tabindex'); delete to.dataset.kbLand; }, { once: true });
-  }
+  if (part && rest(part, doc)) return { how: 'part', name };
+  rest(root, doc);
+  return { how: 'body', name };
+}
+/** The focus put on a part or the drawer's body (tabindex -1 while it is there) → whether it took it. */
+function rest(to, doc) {
+  const own = to.getAttribute('tabindex') == null;
+  if (own) { to.setAttribute('tabindex', '-1'); to.dataset.kbLand = '1'; }
   to.focus({ preventScroll: true });
-  return { how: part ? 'part' : 'body', name };
+  const took = doc?.activeElement === to;
+  // taken back when the focus leaves it: the drawer's body must not become a click target that holds the focus
+  if (own && took) to.addEventListener?.('blur', () => { to.removeAttribute?.('tabindex'); delete to.dataset.kbLand; }, { once: true });
+  else if (own) { to.removeAttribute('tabindex'); delete to.dataset.kbLand; }
+  return took;
+}
+
+/**
+ * (fix-462, verify-pr462 F2) Write `markup` (a string) into `root` by patching the nodes already there, as #460's
+ * cardMorph does for the goal card (github.com/patrick-steele-idem/morphdom, github.com/bigskysoftware/idiomorph): a
+ * node in both is kept and brought up to the new markup (attributes, text), so the focused node stays the same node. A
+ * control is matched only by its `controlKey` (never Train patched into Muster), other elements by tag and id, preferring
+ * the same class and the same controls inside; a node holding the focus is never removed to reach a later match. The
+ * part the focus waits on keeps the `tabindex` / `data-kb-land` this module gave it. → false without <template>.
+ */
+export function morphHtml(root, markup, doc = root?.ownerDocument) {
+  const t = doc?.createElement?.('template');
+  if (!root || !t || !('content' in t)) return false;
+  t.innerHTML = markup;
+  morphKids(root, t.content, doc.activeElement);
+  return true;
+}
+const CTRL = /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/;
+function morphPair(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return 0;
+  if (a.nodeType !== 1) return 2;
+  if ((a.getAttribute('id') ?? '') !== (b.getAttribute('id') ?? '')) return 0;
+  if (CTRL.test(a.tagName)) return selfKey(a) === selfKey(b) ? 2 : 0;
+  if ((a.getAttribute('data-fold') ?? '') !== (b.getAttribute('data-fold') ?? '') || (a.getAttribute('data-form') ?? '') !== (b.getAttribute('data-form') ?? '')) return 0;
+  if ((a.getAttribute('class') ?? '') !== (b.getAttribute('class') ?? '')) return 1;
+  // the same row only when it holds the same controls (or none)
+  const ka = morphKeys(a), kb = morphKeys(b);
+  return (!ka.size && !kb.size) || [...ka].some(k => kb.has(k)) ? 2 : 1;   // 2 strong, 1 soft
+}
+// a control's own part of controlKey (its form and fold are its parents', matched on the way down)
+const selfKey = el => { const data = [...el.attributes].filter(x => x.name.startsWith('data-')).map(x => `${x.name}=${x.value}`).sort(); return `${el.tagName}|${data.join('|')}|${el.getAttribute('name') ?? ''}#${el.getAttribute('id') ?? ''}|${el.getAttribute('type') ?? ''}`; };
+function morphKeys(n, out = new Set()) {
+  for (const c of n.childNodes) if (c.nodeType === 1) { if (CTRL.test(c.tagName)) out.add(selfKey(c)); else morphKeys(c, out); }
+  return out;
+}
+const KEEP = new Set(['tabindex', 'data-kb-land']);
+function morphInto(a, b, focus) {
+  if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+  const landed = a.getAttribute('data-kb-land') === '1';
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !(landed && KEEP.has(name))) a.removeAttribute(name);
+  for (const x of [...b.attributes]) if (a.getAttribute(x.name) !== x.value && !(landed && KEEP.has(x.name))) a.setAttributeNS(x.namespaceURI, x.name, x.value);
+  morphKids(a, b, focus);
+}
+function morphKids(a, b, focus) {
+  const holds = n => !!focus && (n === focus || (n.nodeType === 1 && !!n.contains?.(focus)));
+  const want = [...b.childNodes];
+  let o = a.firstChild;
+  for (let i = 0; i < want.length; i++) {
+    const n = want[i];
+    const p = o ? morphPair(o, n) : 0;
+    if (p === 2) { morphInto(o, n, focus); o = o.nextSibling; continue; }
+    // a later old node that is this one (strong), with nothing holding the focus in between: the ones before it go
+    let m = o?.nextSibling ?? null, crosses = !!o && holds(o);
+    while (m && morphPair(m, n) !== 2) { crosses ||= holds(m); m = m.nextSibling; }
+    if (m && !crosses) { while (o !== m) { const x = o.nextSibling; a.removeChild(o); o = x; } morphInto(o, n, focus); o = o.nextSibling; continue; }
+    // the old node like this one (soft), unless a later new node is that old node exactly
+    if (p === 1 && !want.slice(i + 1).some(w => morphPair(o, w) === 2)) { morphInto(o, n, focus); o = o.nextSibling; continue; }
+    a.insertBefore(n, o);
+  }
+  while (o) { const x = o.nextSibling; a.removeChild(o); o = x; }
 }
 
 const CSS_ESCAPE = s => (globalThis.CSS?.escape ? globalThis.CSS.escape(s) : String(s).replace(/[^\w-]/g, c => `\\${c}`));
