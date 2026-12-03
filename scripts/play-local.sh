@@ -115,7 +115,8 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
                   (seize a storehouse, stop a caravan and take or burn it): PLAY-LOCAL §12
   --coexist-node  TEST-ONLY, no page: the node localnet-coexist-play alone serves a ②+⑨+⑩ chain on 127.0.0.1:BASE
                   (RPC) and BASE+1 (WebSocket), lands a StockSwap, a capacity loan and a custody lot in it, prints its
-                  metadata (one JSON line) and runs until Ctrl-C. Memory-only, alone (no other option but --port)
+                  metadata (one JSON line) and runs until Ctrl-C. Memory-only; not with --demo, --wide, --two, --resume,
+                  --random-map, --ai, --speed, --coexist or --external (--port chooses BASE)
   --external ADDR[,ADDR]
                   TEST-ONLY: admit up to two EXTERNAL AI residents (⑬ independent residents, ⑤ option B; launcher
                   option --external-residents) by their PUBLIC addresses. Each runs in its own process with its own

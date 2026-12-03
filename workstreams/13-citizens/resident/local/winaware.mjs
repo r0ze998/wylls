@@ -11,7 +11,8 @@
 //   prepare  a warning `rival-near-need` (another nation holds need − 1 captured flag keeps): Train from idle stock above
 //            the next build (troops for the hosts that would stop it); never from the plan's own stock (Train is
 //            offered only from stock beyond the plan and the reserve, brain.mjs).
-// ⑬'s orders cannot march on an ordinary keep (the page's six orders + the wide land's): it does not capture flag keeps
+// ⑬'s orders cannot march on an ordinary keep (brain.mjs ORDER_KINDS: the village's orders, research, a land tile, and
+// the wide land's claim and expedition — no march at a keep of the home rings): it does not capture flag keeps
 // itself. Held candidates stay held (a weight never un-holds an order); the choice is still the local rule's.
 import { GOALS } from '../goals.mjs';
 

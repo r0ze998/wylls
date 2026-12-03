@@ -115,8 +115,9 @@ export function digestLine(d) {
  * `lookCtx(same)` → the digest's own arguments `{answer, faction, hasVillage, seenKeeps, bell}` (item ㉒: every win path,
  * local-play-win-paths.mjs, is made from them). `nationView` (item ㉒, off by default): when the plain answer carries
  * `research` (PR #375's judge), the answer is read again as `?nation=<faction>` — the asking nation's research totals,
- * exactly the page card's read (#375 hud/research.mjs researchQuery). A judge without research is never asked with a
- * query (main's judge answers `/goals/state` only).
+ * exactly the page card's read (#375 hud/research.mjs researchQuery). A judge whose answer has no research is never
+ * asked with a query (main's judge answers `?nation=<0-5>` in every world since #375; without research the second read
+ * would add nothing).
  */
 export function createGoalsEyes({ herald: base, goalsUrl, fetch: f = (...a) => globalThis.fetch(...a), nowMs = () => Date.now(), nationView = false }) {
   const herald = createHerald({ base, fetch: f });
