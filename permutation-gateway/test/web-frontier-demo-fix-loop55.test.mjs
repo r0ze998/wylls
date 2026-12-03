@@ -45,8 +45,9 @@ test('nit-1: the composing trim stops at the result — the CSS rule skips a car
   // the layout of composing is left as it was: the class itself still follows #mc-title on a narrow page
   assert.match(SRC, /card\.classList\.toggle\('composing', composing && narrow\(\)\);/);
   assert.match(SRC, /#demo-goal\.composing\{z-index:37\}/);
-  // the desktop trim (dg-tight, a short rail while composing) is not this change's (brief: desktop unchanged)
-  assert.match(SRC, /#demo-goal\.dg-tight \.dg-me,#demo-goal\.dg-tight \.dg-ended/);
+  // the desktop trim (dg-tight, a short rail while composing) stops at the result too since fix-desktop-judged
+  //  (D-verify-pr463-1; pinned by web-frontier-demo-fix-desktop-judged.test.mjs)
+  assert.match(SRC, /#demo-goal\.dg-tight:not\(\.dg-judged\) \.dg-me,#demo-goal\.dg-tight:not\(\.dg-judged\) \.dg-ended/);
 });
 
 test('nit-1: with a march drafted after the result the card HTML holds the ended line and the "at the end (turn N)" line; "March here" per castle as merged (Q-TG32-1)', () => {
