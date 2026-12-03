@@ -881,6 +881,19 @@ export function sciLeft(sm, nation, turn) {
   return Math.max(1, Math.ceil(owe / paid));
 }
 /**
+ * (fix-sci-estimate, loop-play50 BREAK-1) The judge's lag on a rival's science: `sciLeft` counts the turns to the bell the
+ * record stamps on its last tech, but the race line must count to the turn the JUDGE posts. An AI nation learns in its
+ * turn's npc step (liveworld scienceStep, bell L), and that step runs before the resolve that judges the turn before
+ * (goalJudge(L − 1) runs in turn L, after the npc step), so the judge's science reach is L − 1 (every AI science win of
+ * the seeded games: reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
+ * still short of a tech stays at least 1 turn away (fix-loop48: 0 is "its win is being confirmed", only at the need), so
+ * on the last turn before the judged one the count reads 1. null stays null. Pure.
+ */
+export const SCI_JUDGE_LAG = 1;
+export function sciJudgeLeft(left) {
+  return Number.isInteger(left) ? (left <= 0 ? 0 : Math.max(1, left - SCI_JUDGE_LAG)) : null;
+}
+/**
  * (recs-lp41-43 Q-LP41-1 (a) + recs-lp45-46 Q-LP46-1 (a), unified by fix-429) The card's body keeps only the "best path at
  * the start" line — the measured fastest (the flag castles: reports/paths-balance.md §1–2, every nation's castle rush wins
  * in about 56 turns, Dunmar's in about 67; science about 90) — while the race line under the header (raceModel/raceLine)
@@ -1711,7 +1724,7 @@ export function pathsOf(g, n, at = turnOfCount(g)) {
     if (left === null && n === g.player) {
       const sm = scienceModel(g), due = sm.techs.filter(x => !x.known && x.cost).map(x => x.left).sort((a, b) => a - b).slice(0, sn - k).reduce((a, b) => a + b, 0) - Number(sm.village || 0), per = Number(sm.perHour || 0) / 6;
       left = !sm.started ? null : due <= 0 ? 1 : per > 0 ? Math.ceil(due / per) : null;
-    } else if (left === null && k > 0) left = sciLeft(scienceModel(g), n, at);
+    } else if (left === null && k > 0) left = sciJudgeLeft(sciLeft(scienceModel(g), n, at));
     out.push({ path: 'science', frac: k / sn, left, k, need: sn });
   }
   const e = g.economy;
