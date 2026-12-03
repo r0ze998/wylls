@@ -6,7 +6,7 @@
 //   node smoke-recs-lp45-46.mjs [--lang en|ja] [--view 1440x900] [--mobile] [--nation 1] [--fast 8] [--shots DIR] [--result]
 //
 // A player who joins and gives no order (a science-free, host-free middle game, as loop-play45's idle/science players):
-//   1  the goal card's race line stands under its header — folded too — "Race: … · You: …" / 「競争：… · あなた：…」
+//   1  the goal card's race line stands under its header — folded too — "Race: … · You: …" / 「競争：… · あなた：…」 (or "Closest rival: …" / 「いちばん近いライバル：…」, recs-lp48)
 //   2  "While you wait" → Looking ahead: an idle food line names no Farm; its buttons are page orders (Build / Train) that
 //      the world takes when pressed (the order log), and a phone's guide row stuck on "Open the build list" carries one
 //   3  --result: on to the result (a rival's win): the result screen's "Final standings" (6 rows, the winner first) and
@@ -93,7 +93,7 @@ await panelOpen();
 const race = await text('#demo-goal .dg-race');
 const folded = await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'));
 const raceBox = await page.evaluate(() => { const r = document.querySelector('#demo-goal .dg-race')?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, top: r.top, bottom: r.bottom } : null; });
-check(JA ? /^競争：.+ · あなた：/.test(race) : /^Race: .+ · You: /.test(race), `1 the race line: "${race}" (card ${folded ? 'folded' : 'open'})`);
+check(JA ? /^(競争|いちばん近いライバル)：.+ · あなた：/.test(race) : /^(Race|Closest rival): .+ · You: /.test(race), `1 the race line: "${race}" (card ${folded ? 'folded' : 'open'})`);
 check(!!raceBox && raceBox.h > 0 && raceBox.w > 0 && raceBox.bottom <= vh, `1 the race line is on screen ${JSON.stringify(raceBox)}`);
 check(!BANNED.test(race), '1 the race line says no banned word');
 await shot(page, '01-race');
