@@ -135,7 +135,8 @@ test('render: the name taken before the write, the focus given back after the ca
   const at = s => { const i = body.indexOf(s); assert.ok(i >= 0, s); return i; };
   const hold = at("if (!force && pressing && Date.now() - pressing < 3000) return;");
   const name = at('if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;');
-  const write = at('if (next !== html || force) { if (!(wasIn && was !== card && cardMorph(card, next, doc))) card.innerHTML = next; html = next; }');
+  const write = at('if (next !== html || force) { card.innerHTML = next; html = next; }');
+  assert.ok(at('if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }') < write, 'the patch is tried before the write');
   const shown = at('card.hidden = false;');
   const back = at('if (wasIn && kbKey) cardRefocus(card, kbKey, doc);');
   assert.ok(hold < name && name < write && write < shown && shown < back, 'hold → name → write → shown → focus back');
@@ -261,6 +262,6 @@ test('fix-460: a vote is never patched into another nation\'s vote (controls mat
 
 test('fix-460: render patches only while the focus is on a card control — the mouse/idle path still writes innerHTML', () => {
   const body = src.slice(src.indexOf('  function render(force = false) {'), src.indexOf('  function placeFlags() {'));
-  assert.match(body, /if \(!\(wasIn && was !== card && cardMorph\(card, next, doc\)\)\) card\.innerHTML = next;/);
+  assert.match(body, /if \(\(next !== html \|\| force\) && wasIn && was !== card && cardMorph\(card, next, doc\)\) \{ html = next; force = false; \}\n    if \(next !== html \|\| force\) \{ card\.innerHTML = next; html = next; \}/);
   assert.equal(typeof cardMorph(null, ''), 'boolean');
 });

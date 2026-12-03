@@ -2137,7 +2137,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
     // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
     //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
-    if (next !== html || force) { if (!(wasIn && was !== card && cardMorph(card, next, doc))) card.innerHTML = next; html = next; }
+    if ((next !== html || force) && wasIn && was !== card && cardMorph(card, next, doc)) { html = next; force = false; }
+    if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
     if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
