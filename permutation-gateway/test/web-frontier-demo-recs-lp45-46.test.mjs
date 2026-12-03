@@ -154,16 +154,16 @@ test('Q-LP45-2 (a) food ≥ 300 not needed by the next troops is idle; no Farm t
 // ================================================================== Q-LP46-1 (a)
 test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft, castles by the world\'s reachAt, a great work with no turns (fix-429) — and your best path', () => {
   // Fjordal's great work 60 % has no turns (fix-429, verify-pr429 F1); Dunmar 2/3 castles has none; Borealis science 1/3
-  // without learn bells (`at`) has none: no timed rival → the furthest along "leads"
+  // without learn bells (`at`) has none: no timed rival → the furthest along is the "closest rival" (recs-lp48 Q-LP48-2 (a))
   const g = goalRec();
   const r = raceModel(g);
   assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left], [5, 'economy', null]);
   // your best path: science 1/3, the techs' cost left over the village's rate (48 + 50 − 60 = 38 at 2 a turn = 19)
   assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 19);
   setLang('en');
-  assert.equal(raceLine(r, TEXT.en), 'Race: Fjordal leads (great work 60%) · You: science 1/3, about 19 turns');
+  assert.equal(raceLine(r, TEXT.en), 'Closest rival: Fjordal (great work 60%) · You: science 1/3, about 19 turns');
   setLang('ja');
-  assert.equal(raceLine(r, TEXT.ja), '競争：フィヨルダルが先頭（大建造物 60%） · あなた：科学 1/3（約19ターン）');
+  assert.equal(raceLine(r, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約19ターン）');
   // Borealis learned its tech at 76 (36 turns after research opened at 40): sciLeft — 120 science for its 2 cheapest open
   // techs at 60 / 36 a turn, 44 turns of it pledged since → 28 turns; a timed rival comes before an untimed great work
   const at = [[70, null, null, null], [null, 76, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];

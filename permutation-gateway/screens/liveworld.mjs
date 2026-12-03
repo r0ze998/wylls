@@ -1174,7 +1174,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The card's diplomacy record: the pure record, the AI nations' leanings now, the player's aid roads (turns a request). */
   function diploRecord(b) {
-    const rec = D.recordOf(DIP, GOAL.player, b, { votes: DIP.start === null ? {} : diploVotes(b) });
+    const rec = D.recordOf(DIP, GOAL.player, b, { votes: DIP.start === null ? {} : diploVotes(b), acceptsOf: (n, foe) => diploAccepts(n, foe, b) });
     rec.village = ME ? D.MATERIALS.map(m => Math.max(0, Math.floor(R.accrualAt(ME.stores[m.res], Math.floor(now())) / MILLI))) : null;
     if (ME) for (const r of rec.requests) { const p = diploRoad(ME, diploVillageOf(r.nation)); r.turns = p ? D.walkTurns(DIP.rules, p.length) : null; }
     for (const c of rec.caravans) { const l = locate(c.at.q, c.at.r); c.at = { p: l.p, q: l.q, tile: l.idx }; }
