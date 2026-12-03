@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-02 (through #421). Every number below is read from the code:
+Matches main as of 2026-12-03 (through #437). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -65,17 +65,20 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
-  "ahead of you"). Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
+  "ahead of you"). Every rival named without a turn count begins "Closest rival:" and not "Race:" — a great work, castles
+  still short of 3 captured ("Closest rival: Dunmar (flag castles 1/3 held long)"), the council. Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
   own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
   11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
-  into this line, verify-pr392c) gives exact facts only and never a turn count: "council 1/2, 3 votes (3 needed), next
-  council turn 113" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
+  into this line, verify-pr392c) gives exact facts only and never a turn count: "Closest rival: Aster (council 1/2, 3 votes
+  (3 needed), next council turn 113)" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
   is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
   enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
   (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
-  Ember's castles at 135 read "Ember (flag castles 3/3) — its win is being confirmed", and the result was your science
-  alone. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
+  Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds 3/3 flag
+  castles) — its win is being confirmed"), and the result was your science
+  alone. The turn order is checked for a rival's castles only: a rival at its science or great-work goal (or with the
+  marker held 65 turns, or chosen at 2 councils) stays named: the judge counts every nation at that goal when it runs,
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
   verify-pr436: 4 of 576 seeded games). The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
@@ -480,7 +483,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     this demo now, so none refuses.) The button stands only while a press would make the truce (fix-loop49, loop-play49
     BREAK-2); otherwise the war's row says why in its place: "You can make peace here once your own truce has ended."
     (also on the truce's last turn, "Truce …: 0 turns to go."), "They made a truce not long ago: you can make peace here
-    again in 18 turns.", or "One of them is winning this war: it would refuse peace now."
+    again in 18 turns.", or "One of them is winning this war: it would refuse peace now." (this last one cannot come up
+    while no nation favours castles). The card lists only wars between two other nations, never one your own nation is in.
   - At a council, **20 favour** buys one more vote for you or one vote against a rival, at most 2 a council
     ("+1 vote for you", "1 vote against Ember", "Spend nothing"). Spent favour is gone.
 - **How the other nations vote.** Each votes for the nation it likes most, if it likes it enough: aid received
