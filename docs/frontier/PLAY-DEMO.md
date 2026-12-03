@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-03 (through #434: #389, #392, #421, #426, #429 are in). Every number below is read from the code:
+Matches main as of 2026-12-03 (through #448: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448 are in). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -64,22 +64,33 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
   left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  tech; from its first tech on, counted to the turn the world JUDGES the win: one turn before the turn the record stamps
+  on its third tech (a rival learns in its turn's orders, and the turn before is judged after them), at least 1 while it
+  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns are counted from where its research
+  really started: a village placed after that turn's AI orders gives a rival's first tech one turn more (37 turns, then 36
+  each), and the count no longer reads that turn as a slower pace — unless another nation's tech made one of its techs
+  cheaper, when it stays as it was (fix-sci-pace). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
-  "ahead of you"). Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
+  "ahead of you"). Every rival named without a turn count begins "Closest rival:" and not "Race:" — a great work, castles
+  still short of 3 captured ("Closest rival: Dunmar (flag castles 1/3 held long)"), the council. Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
   own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
   11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
-  into this line, verify-pr392c) gives exact facts only and never a turn count: "council 1/2, 3 votes (3 needed), next
-  council turn 113" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
+  into this line, verify-pr392c) gives exact facts only and never a turn count: "Closest rival: Aster (council 1/2, 3 votes (3 needed), next
+  council turn 113)" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
   is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
   enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
   (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
-  Ember's castles at 135 read "Ember (flag castles 3/3) — its win is being confirmed", and the result was your science
-  alone. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
+  Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds 3/3 flag
+  castles) — its win is being confirmed"), and the result was your science
+  alone. Your own science counts at the turn the judge will give it, not the turn the record says your 3rd tech came: the
+  judge of a turn runs about a turn later, so a tech you learn on turn 135 is judged at 134 (or 133 when you learn it in
+  the first minute of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
+  next to Ember's castles at 135 still named Ember after #436. The turn order is checked for a rival's castles only: a
+  rival at its science or great-work goal (or with the marker held 65 turns, or chosen at 2 councils) stays named: the judge counts every nation at that goal when it runs,
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
   verify-pr436: 4 of 576 seeded games). The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
@@ -220,7 +231,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   castles for 20 turns each. The game is over." (owner r0ze 2026-11-30 Q-LP40-4 (b)).
   The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
   (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
-  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  explorations, techs learned and great-work caravans (§7); there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
   (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
   tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
   beside it. A line without a place (a march's result) has no pin.
@@ -369,7 +380,9 @@ that favour science. The header shows "Techs k/3".
   ("Warning: Borealis knows 2 of the 3 techs it needs to win by science.") and at 3 ("… wins by science at the end of
   this turn."). The 2-of-3 warning ends with how to race it: "To race it: contribute science to the techs you still
   lack, or win first by another path." (owner Q-LP41-7 a).
-- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with all four paths, main ef9fa734f). Left alone,
+- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with the castles, science, the great work and
+  the marker; measured at main ef9fa734f, before the world council was added — §2e: with the council on, none of 720
+  games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
   Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
@@ -463,7 +476,8 @@ claims. The header shows "Marker N/65" (your own hold).
 
 The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
 numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
-of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`).
+of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`) — without `diplomacy: true`: they were
+measured before the world council (§2e has the games with it).
 
 ## 2e. The world council: be chosen at 2 councils in a row (diplomacy, #392)
 
@@ -511,7 +525,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     The button stands only while a press would make the truce (fix-loop49, loop-play49 BREAK-2); otherwise the war's
     row says why in its place: "You can make peace here once your own truce has ended." (also on the truce's last
     turn, "Truce …: 0 turns to go."), "They made a truce not long ago: you can make peace here again in 18 turns.", or
-    "One of them is winning this war: it would refuse peace now."
+    "One of them is winning this war: it would refuse peace now." (this last one cannot come up while no nation favours
+    castles). The card lists only wars between two other nations, never one your own nation is in.
   - At a council, **20 favour** buys one more vote for you or one vote against a rival, at most 2 a council in all
     ("+1 vote for you (20 favour)", "1 vote against Ember (20 favour)", "Spend nothing"). The "against" button names
     the nation the council chose last time, or else a rival that 3 or more nations would vote for now. What you set is
@@ -579,8 +594,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
-   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, or the
-   unexplored marker." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
+   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
+   unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
    loop-play41 BREAK-1). The guide's steps themselves lead to the castles only.
 2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
@@ -712,6 +727,8 @@ changes (`demo/src/bgmhud.mjs`):
 | a traveler's panel is open | `caravan_trade` |
 | you are fighting: a clash of yours on a flag castle's tile | `castle_siege` |
 | you are fighting: a clash of yours anywhere else | `war` |
+| a caravan of yours is on the road to your great work | `caravan_trade` |
+| you lead in science (you know at least one tech and no nation knows more), or you contributed science in the last 5 turns | `research` |
 | otherwise | `map_peace` |
 | the result: once | `victory` or `defeat` |
 
@@ -730,7 +747,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; four of them (`exploration`, `research`, `diplomacy`, `night_ambient`) are in the pack but never played: the
+  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
   demo has no moment for them yet.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
