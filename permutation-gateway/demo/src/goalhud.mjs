@@ -1854,6 +1854,43 @@ export function standingsModel(g) {
   }
   return rows.sort((a, b) => b.won - a.won || (b.best?.frac ?? 0) - (a.best?.frac ?? 0) || a.nation - b.nation);
 }
+/**
+ * (fix-loop54-kb, loop-play54 BREAK-1) The keyboard's place on the card across its re-render. The card is written anew
+ * (innerHTML) whenever a word in it changes — the race line, a count: about every 1.5 s — and the button a Tab had reached
+ * left the page with it, the focus falling to <body> within 1–2 s: an Enter pressed after reading the button did nothing.
+ * As the page's "While you wait" panel does (app.mjs waitFocusSel / waitRefocusTo, pt-first-battle), the focused control
+ * is named before the write by what it does, and the same control in the new markup takes the focus again; the card stays
+ * as fresh as before (a hold while the focus is inside, like the pointer's `pressing`, would freeze it for as long as a
+ * keyboard player rests on a button).
+ *
+ * The name: the tag and the control's identifying attributes — its order (`data-dg`, `data-act`, `data-demo-reset`), its
+ * target (tech, nation, request, tile …) and its `data-dg-*` marks — but not what changes with the stocks (`data-amount`
+ * of Contribute, `data-load` of the caravan), so "Contribute 40" that became "Contribute 55" is still the same button.
+ * null when the element is no control of the card's (the card itself, a text).
+ */
+const FOCUS_SKIP = new Set(['amount', 'load']);
+export function cardFocusKey(el) {
+  if (!el || !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName ?? '')) return null;
+  const parts = Object.entries(el.dataset ?? {}).filter(([k]) => !FOCUS_SKIP.has(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`);
+  return parts.length ? `${el.tagName}|${parts.join('|')}` : null;
+}
+/**
+ * After the card's write: the focus back on the control named `key` (cardFocusKey) — or, while that control is not there
+ * or cannot take it (disabled while its order is on its way: Contribute, the caravan, a vote), on the card itself
+ * (tabindex="-1": no Tab stop of its own; Tab goes on from the card's place, not from the top of the page) so that it
+ * is not lost to <body>; the next write that has the control enabled gives it back (the caller keeps the key).
+ * → 'control' | 'card' | null (nothing to do: no key, or the focus is already somewhere in the card's new markup).
+ */
+export function cardRefocus(card, key, doc = card?.ownerDocument) {
+  if (!card || !key) return null;
+  const a = doc?.activeElement;
+  if (a && a !== card && card.contains?.(a)) return null;
+  const hit = [...(card.querySelectorAll?.('button,a,input,select,textarea') ?? [])].find(e => cardFocusKey(e) === key);
+  if (hit && !hit.disabled && !hit.hidden) { hit.focus({ preventScroll: true }); if (doc?.activeElement === hit) return 'control'; }
+  if (card.getAttribute?.('tabindex') == null) card.setAttribute('tabindex', '-1');
+  if (doc?.activeElement !== card) card.focus({ preventScroll: true });
+  return 'card';
+}
 /** One standing in words (`t.standPath`). Pure. */
 export function standWords(p, t = T()) {
   if (!p) return t.standNone;
@@ -1989,6 +2026,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     doc.body.appendChild(go); go.click(); go.remove();
   });
 
+  // (fix-loop54-kb BREAK-1: the card control the keyboard is on, by name — cardFocusKey — kept while the focus waits on the
+  //  card itself for that control to come back enabled)
+  let kbKey = null;
   function render(force = false) {
     // (Q-LP40-5 (a): once the game has a result the card stands as it was judged, with a "Since then" line)
     const g = last?.result && ended ? frozenRecord(last, ended, endedSci, endedEco, endedDip) : last;
@@ -1997,10 +2037,13 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (ecoSaid && ecoSaidGone(g, ecoSaidId)) { ecoSaid = ''; ecoSaidId = null; }
     const composing = !!doc.getElementById('mc-title');
     if (!force && pressing && Date.now() - pressing < 3000) return;
+    const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
+    if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
     if (next !== html || force) { card.innerHTML = next; html = next; }
     card.hidden = false;
+    if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
     if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result')) {
       const turns = m.result.bell - m.posted_, e = elapsed(turns, m.turnSecs, t);
