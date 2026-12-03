@@ -4,7 +4,7 @@ The playable version of Wylls (villages, marches, keep capture, the wide land) w
 2026-11-23. **Its world was created on 2026-11-26 and you can join it now** (the title page says “World no. 3”).
 Devnet is a test network: the SOL used here has no value and no real money is involved.
 Japanese: [PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md). To play on your own Mac only, see [PLAY-LOCAL.md](PLAY-LOCAL.md).
-The walletless demo in your browser (no wallet, no devnet, one player against the AI) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page.
+The walletless demo in your browser (no wallet, no devnet, one player against the other nations) is a different page: [PLAY-DEMO.md](PLAY-DEMO.md). Nothing in it is on the devnet page.
 
 | | |
 |---|---|
