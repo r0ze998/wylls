@@ -146,7 +146,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
-    A reload shows the result screen again.
+    A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
+    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
@@ -294,7 +295,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
     (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
-    all on one screen at 667x375 (fix-loop43).
+    all on one screen at 667x375 (fix-loop43). While the notice stands, the keyboard stays on "Continue sideways anyway"
+    (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
