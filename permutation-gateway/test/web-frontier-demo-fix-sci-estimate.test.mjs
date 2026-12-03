@@ -3,7 +3,8 @@
 // learns in its turn's npc step (liveworld scienceStep, bell L) and that step runs before the resolve that judges the
 // turn before (goalJudge(L − 1)), so the result reads L − 1 (research-tiebreak finding (a); Q-VP436-1 is r0ze's and
 // open — today's rule is kept). On the page the count was 2 late in 3/3 games (d, u, v: "153", judged 151): 1 from that
-// lag, 1 from the start's place in its turn (the first tech's ramp, which sciLeft's pace reads in; #435 replays it).
+// lag, 1 from the start's place in its turn (the first tech's ramp, which sciLeft's pace read in; fixed by fix-sci-pace:
+// sciStartOffset, test/web-frontier-demo-fix-sci-pace.test.mjs).
 // In game d the late count tied Cinder's council turn 153, and the tie went to the council: Borealis + Ember, who won
 // at 151, were never named for 27 turns. The count is now to the judged turn (goalhud sciJudgeLeft in pathsOf).
 // Keyless: hand-made goal records and seeded games of the page's own world (no socket, no port, nothing signed).
@@ -63,9 +64,9 @@ test('BREAK-1 (loop-play50 game d): the council turn 153 no longer stands in fro
     assert.ok(r.rival.left < 153 - t, `t${t}: the science count (${r.rival.left}) comes before the council (${153 - t})`);
   }
   setLang('en');
-  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 26 turns to win · /);
+  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 25 turns to win · /);
   setLang('ja');
-  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.ja), /^競争：ボレアリス（科学 2\/3）勝利まで約26ターン/);
+  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.ja), /^競争：ボレアリス（科学 2\/3）勝利まで約25ターン/);
 });
 
 /** One idle game of the page's world, the player placing its village `phase` seconds into a turn; every look of every turn at `look` of it. */
@@ -98,14 +99,13 @@ test('seeded games: every look\'s rival science count against the judged turn �
       const err = g.turn + p.left - Math.max(g.turn + 1, fin.bell);
       assert.ok(p.left >= 1, `${tag} t${g.turn}: short of a tech, not "confirming"`);
       assert.ok(err >= 0, `${tag} t${g.turn}: ${NAMES[n]} "about ${p.left} turns" — before the judged t${fin.bell}`);
-      // (the ramp: a start after its turn's npc step leaves sciLeft's pace up to 1 turn slow a tech — at most 2 at 1/3,
-      //  1 at 2/3; the even pace is exact. #435's replay reads the ramp: with it every count is exact, reports/fix-sci-estimate.md)
-      assert.ok(err <= (p.k === 1 ? 2 : 1), `${tag} t${g.turn}: ${NAMES[n]} ${p.k}/3 "about ${p.left} turns", judged t${fin.bell}`);
-      if (phase === 0) assert.equal(err, 0, `${tag} t${g.turn}: the even pace is exact`);
+      // (the ramp — a start after its turn's npc step — once left sciLeft's pace up to 2 turns slow; fix-sci-pace counts
+      //  from where research really started, sciStartOffset: every count is exact at both phases)
+      assert.equal(err, 0, `${tag} t${g.turn}: ${NAMES[n]} ${p.k}/3 "about ${p.left} turns", judged t${fin.bell}`);
       seen[err ? 'late' : 'exact']++;
     }
   }
-  assert.ok(seen.exact > 250 && seen.late > 200, JSON.stringify(seen));
+  assert.ok(seen.exact > 450 && seen.late === 0, JSON.stringify(seen));
 });
 
 test('the headless game of fix-427 (Aster idle, goal-playtest): the last 30 looks name a science winner with the judged turn', async () => {
