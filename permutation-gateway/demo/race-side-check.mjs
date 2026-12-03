@@ -158,6 +158,9 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       let moved = null;
       if (sc.sh > sc.ch + 1) {
         // (a real wheel over the column's middle: the browser scrolls it — its notices take pointers, the column itself not)
+        // (verify-pr446: the page's feed redraw marks these written notices .leaving + inert, which take no pointer — the
+        //  wheel then went through to the map, 0 px, in 4 of 18 runs. They take pointers again here, as the page's own do)
+        await page.evaluate(() => { for (const d of document.querySelectorAll('#feed .toast[data-rsc]')) { Object.defineProperty(d, 'inert', { configurable: true, get: () => false, set: () => {} }); d.removeAttribute('inert'); d.style.pointerEvents = 'auto'; } });
         await page.mouse.move(N.feed.l + N.feed.w / 2, N.feed.t + N.feed.h / 2); await page.mouse.wheel(0, 120); await sleep(500);
         moved = await page.evaluate(() => document.getElementById('feed').scrollTop);
         await page.evaluate(() => { document.getElementById('feed').scrollTop = 0; });
