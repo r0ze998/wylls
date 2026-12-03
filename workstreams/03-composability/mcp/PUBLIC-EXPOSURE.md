@@ -1,8 +1,8 @@
 # ③ MCP public exposure for a devnet season (policy + what is implemented)
 
 2026-11-20. Status: **design + implementation behind settings, default OFF, loopback only. Nothing is exposed.**
-The decisions only r0ze can take are listed at the end (§9) with recommendations; until they are taken the code
-keeps the safest choice (keys only, no anonymous access, public scope only, loopback bind).
+The decisions only r0ze can take are listed at the end (§9) with recommendations; all were approved on 2026-12-02
+and §10 says what of them is in code. The defaults stay the safest choice (keys only, no anonymous access, public scope only, loopback bind).
 
 Code wins over this text. Files: `src/public-mcp.mjs`, `src/public-tools.mjs`, `src/api-keys.mjs`,
 `src/rate-limit.mjs`, `src/audit.mjs`, `src/exposure.mjs`, `bin/wylls-mcp-public.mjs`, `bin/public-settings.mjs`,
@@ -16,11 +16,11 @@ Code wins over this text. Files: `src/public-mcp.mjs`, `src/public-tools.mjs`, `
 |---|---|---|---|---|
 | **P — public world data** | `bin/wylls-mcp-public.mjs` (new, separate process) | any agent with a public API key (anonymous only if r0ze allows it) | read the public herald: season, standings, nations, sieges, final results, one Holding by coordinates | **may be public** (§9 Q1). It serves nothing the herald does not already serve to anyone |
 | **O-read — an owner's own view** | `bin/wylls-mcp.mjs` (existing) | an OAuth link the **owner's wallet signed** | the owner's village, storehouses, operations, the agent's budget (off-chain data of the relay and this server) | owner-only, never public |
-| **O-write — acting** | `bin/wylls-mcp.mjs`, `send_caravan` only | the same link **plus** `wylls.caravan`, the owner-signed grant limits and the owner-signed relay capability command | send a caravan between the owner's own places through the agent wallet | **not reachable on devnet today**: the relay refuses `--agent-wallet` off localnet (`permutation-gateway/src/frontier/config.mjs:249`), and the playable lane's page actions are localnet-only (devnet runbook P1/P4) |
+| **O-write — acting** | `bin/wylls-mcp.mjs`, `send_caravan` only | the same link **plus** `wylls.caravan`, the owner-signed grant limits and the owner-signed relay capability command | send a caravan between the owner's own places through the agent wallet | **not reachable on devnet today**: the relay refuses `--agent-wallet` off localnet (`permutation-gateway/src/frontier/config.mjs`: "--agent-wallet: the test custody exists on localnet only"), and the playable lane's page actions are localnet-only (devnet runbook P1/P4) |
 
 Never through MCP, on any surface: anything signed with a player's key (the servers hold no player key: the owner
 server holds a sealed relay *capability*, not a session key), any `NEVER_DELEGATED` action (`Join`, `SetSession`,
-`PlaceHome`, `FileTicket`, `FileOutpost`, `DeclareSiege`, `RetireHost` — refused by the agent policy whatever a policy
+`PlaceHome`, `FileTicket`, `FileOutpost`, `DeclareSiege`, `RetireHost`, `IssueGrant`, `RevokeGrant`, `GrantCapacity`, `RevokeCapacity`, `OpenLot` (`permutation-gateway/src/frontier/agent/contract.mjs` `NEVER_DELEGATED`) — refused by the agent policy whatever a policy
 lists: `policy.mjs` `normalisePolicy`/`checkAllowed`, re-checked by test E10), relay sponsorship, operator or time
 controls. An external AI (⑤ B) acts only by signing its own transactions with its own wallet, under the same rules as a
 person; MCP only lets it observe.
@@ -125,7 +125,7 @@ public directly, so these limits do not protect it from direct scraping: the rev
 (no query; a path the server does not serve is written `(other)`), status, duration, who (`key` + the key's id, or `link` + an HMAC of the link id), client address as an
 HMAC (or nothing with `…_AUDIT_IP=off`), JSON-RPC method, tool name (a name that is not one of the server's tools is written `(unknown)`), outcome code, answer size. Never: the
 Authorization header, tokens, codes, signatures, bodies, tool arguments, an owner's wallet address, a raw address.
-The HMAC salt is random per process unless `…_AUDIT_SALT` is set (then hashes link across restarts). Mode 0600; one
+The HMAC salt is random per process unless `…_AUDIT_SALT` is set (then hashes link across restarts); the public server's is fixed per world when it reads the world record at start (§10). Mode 0600; one
 rotation to `<file>.1` past 10 MB (a size bound). **Retention in days (public server, 2026-12-02, §9 Q6):**
 `WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS` — at start and then at most once an hour, a rotated file last written before
 the limit is deleted and older lines of the live file are dropped; the default is **14 days when the public origin is
@@ -190,7 +190,7 @@ salt is still random per process unless `WYLLS_MCP_AUDIT_SALT` is set. Checked i
 ## 10. What of §9 is in code (2026-12-02)
 
 Owner 2026-12-02: every recommendation above is approved. In code and tested (`test/public-exposure.test.mjs`,
-`test/public-adversarial.test.mjs`, `test/public-recs-mcp.test.mjs`): 1, 2, 3, 4, 5, 8, 9 as before, and now
+`test/public-adversarial.test.mjs`, `test/public-recs-mcp.test.mjs`, `test/public-finish-428.test.mjs`, `test/test-gaps-34-public.test.mjs`): 1, 2, 3, 4, 5, 8, 9 as before, and now
 
 - **6, retention**: 14 days on a public origin (§6). **Salt fixed per world** (finish-428, owner Q-RECS-7 (1), the
   recommended option): a random value in a 0600 file beside the audit log, named by program + world record address
