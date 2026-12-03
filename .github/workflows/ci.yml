@@ -1435,14 +1435,14 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 5
         run: node test-gaps-25-cover.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,390x844,667x375,1440x900 --lang en,ja
-      # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
+      # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at the 9 screen sizes listed below (verify-pr332 had 8) × EN/JA — the hit-test
       # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
       # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
       # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
       # Q-FL33-1 = yes (r0ze 2026-11-29 15:03): this pre-join hit-test is part of the owner-approved exception above; smoke-hit
       # counts signatures and private keys as smoke.mjs does. The post-join hit-test (it joins and signs) stays in key-tests.
-      - name: Walletless demo, pre-join hit-test and travelers placement at 8 screen sizes (Playwright; only the load-time Ed25519 test signs)
+      - name: Walletless demo, pre-join hit-test and travelers placement at 9 screen sizes (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1572,6 +1572,10 @@ jobs:
           node smoke-card-focus.mjs --view 1440x900,390x844 --lang en,ja --per 1
           # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
           node smoke-hit.mjs
+          # fix-458 (verify-pr458 BREAK-1/2): a finished world reloaded — the result screen under the load cover and, sideways,
+          # under the upright notice: the one on top holds the focus, no page error ("Maximum call stack size exceeded"),
+          # then "Keep looking" takes it. Joins through the page (signs), so here: a keyless test join is not saved
+          node smoke-result-reload.mjs --view 390x844,1440x900,667x375 --lang en,ja
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:

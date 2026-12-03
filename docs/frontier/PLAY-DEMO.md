@@ -32,7 +32,8 @@ markers are already in place under the cover. A tap while the cover stands lands
 The keyboard reaches nothing under it either (the browser's own shortcuts — keys with Ctrl, ⌘ or Alt, and the F
 keys: reload, find, zoom — still work): the cover holds the focus, so Tab, Enter and Space reach no button, and a
 screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
-cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
+cover asks for the focus meanwhile, it gets the focus when the cover goes (unless the turn-your-phone notice stands
+then: the notice keeps the focus on its button; fix-458). After the cover, nothing on the nation
 picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
 for a frame, and "Loading the candidate places…" shows only when reading your nation's places takes 0.5 s or more (never for
 the re-read each turn; fix-flicker).
@@ -66,10 +67,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
   tech; from its first tech on, counted to the turn the world JUDGES the win: one turn before the turn the record stamps
   on its third tech (a rival learns in its turn's orders, and the turn before is judged after them), at least 1 while it
-  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns are counted from where its research
-  really started: a village placed after that turn's AI orders gives a rival's first tech one turn more (37 turns, then 36
-  each), and the count no longer reads that turn as a slower pace — unless another nation's tech made one of its techs
-  cheaper, when it stays as it was (fix-sci-pace). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns
+  are counted from where its research really started: when your village was placed after that turn's rival orders, a
+  rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
+  when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
+  read 1–2 turns high). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
@@ -80,7 +82,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   into this line, verify-pr392c) gives exact facts only and never a turn count: "Closest rival: Aster (council 1/2, 3 votes (3 needed), next
   council turn 113)" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
   is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
-  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
   (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
@@ -88,13 +90,16 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   castles) — its win is being confirmed"), and the result was your science
   alone. Your own science counts at the turn the judge will give it, not the turn the record says your 3rd tech came: the
   judge of a turn runs about a turn later, so a tech you learn on turn 135 is judged at 134 (or 133 when you learn it in
-  the first minute of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
+  the first minute or so of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
   next to Ember's castles at 135 still named Ember after #436. The turn order is checked for a rival's castles only: a
   rival at its science or great-work goal (or with the marker held 65 turns, or chosen at 2 councils) stays named: the judge counts every nation at that goal when it runs,
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
   verify-pr436: 4 of 576 seeded games). The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
-  cost left over your village's rate ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
+  research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
+  learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
+  ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turns ("You: council 1/2, 3 votes (3 needed), next council turn
   113"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
@@ -149,7 +154,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
-    A reload shows the result screen again.
+    A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
+    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
@@ -297,7 +304,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
     (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
-    all on one screen at 667x375 (fix-loop43).
+    all on one screen at 667x375 (fix-loop43). While the notice stands, the keyboard stays on "Continue sideways anyway"
+    (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
@@ -508,8 +516,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     time and posts the next at the earliest 8 turns after the last. Your own nation's village posts none. "Send 60
     stone (6 turns)" sends an aid caravan from your village (the goods really leave it) to theirs: at most 120 units a
     caravan, never more than the request still lacks or your village holds, 3 tiles a turn, at most 2 of your aid
-    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small square
-    in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
+    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small round
+    marker in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
     favour: 6 units = 1, at most 15 from one nation between two councils ("Turn 71: your aid reached Cinder (60; +10
     favour)."). Aid counts **net** between two nations over the last 60 turns: at every council, favour from aid the
     other nation sent back is taken away again, so sending goods to and fro earns nothing (Q-VDIP-2 (a)).
