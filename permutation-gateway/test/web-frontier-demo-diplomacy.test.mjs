@@ -12,7 +12,7 @@ import { createLive } from '../screens/liveworld.mjs';
 import * as D from '../screens/demodiplo.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
-import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached, pathsOf, raceModel, raceLine, standingsModel, standWords } from '../demo/src/goalhud.mjs';
+import { TEXT, diplomacyModel, diplomacyRows, resultWords, goalAlerts, alertNotice, WARNING, diplomacyRace, canWords, RIVAL_RACES, ownWinReached, pathsOf, raceModel, raceLine, standingsModel, standWords, goalEvents, cardModel, cardHtml } from '../demo/src/goalhud.mjs';
 import { game } from '../demo/goal-playtest.mjs';
 
 const src = f => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -466,4 +466,65 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   assert.equal(standWords(st[0].best, TEXT.en), 'World council: chosen 2/2 in a row');
   assert.equal(standWords(st[0].best, TEXT.ja), '世界会議：続けて 2/2 回選ばれた');
   assert.equal(st.find(x => x.nation === 2).best, null, 'the player\'s votes do not count after the result');
+});
+
+// ------------------------------------------------------------------ fix-council-text (D-docs-diplo-1, D-docs-diplo-2)
+test('D-docs-diplo-1: a council win\'s chronicle end line names the council (EN + JA), in a real game and by hand; a castles win reads as before', async () => {
+  const need = D.DEMO_DIPLOMACY.needStreak;
+  // a real game: the scripted diplomat wins by the council as Aster — the page's own record a few turns after the result
+  let seen = null;
+  const a = await game({ nation: 0, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: true, after: 5, onLook: (live, s) => { if (s.goal.result) seen = s.goal; } });
+  assert.deepEqual([a.result, a.paths], ['won', 'diplomacy']);
+  assert.ok(seen && seen.result.paths.some(p => p.path === 'diplomacy'), 'the record of a council win');
+  const ends = goalEvents(seen).filter(e => e.key.startsWith('end:'));
+  assert.equal(ends.length, 1, 'one end line');
+  assert.equal(ends[0].words.en, `Aster won: the world council chose it at ${need} councils in a row. The game is over.`);
+  assert.equal(ends[0].words.ja, `アステルの勝利：世界会議に${need}回続けて選ばれました。ゲームは終わりました。`);
+  assert.equal(ends[0].mine, true);
+  for (const l of ['en', 'ja']) assert.doesNotMatch(ends[0].words[l], /flag castles|旗の城|\bAI\b|season|シーズン/i, `${l}: not the castles' sentence; no "AI", no season`);
+  // by hand: another nation's council win seen by the player; the number is the rule's
+  const base = { posted: 10, player: 1, turn: 92, need: 3, rules: G.DEMO_GOAL, castles: [], progress: [] };
+  const lost = { ...base, result: { state: 'lost', bell: 90, nations: [4], paths: [{ path: 'diplomacy', nations: [4] }] }, diplomacy: { rules: { ...D.DEMO_DIPLOMACY, needStreak: 3 } } };
+  const e = goalEvents(lost).find(x => x.key === 'end:90');
+  assert.equal(e.words.en, 'Ember won: the world council chose it at 3 councils in a row. The game is over.');
+  assert.equal(e.words.ja, 'エンバーの勝利：世界会議に3回続けて選ばれました。ゲームは終わりました。');
+  assert.equal(e.mine, false);
+  // the castles' path, and a result without paths (older): the castles' line, word for word as before
+  for (const r of [{ state: 'lost', bell: 90, nations: [4], paths: [{ path: 'territory', nations: [4] }] }, { state: 'lost', bell: 90, nations: [4] }]) {
+    const c = goalEvents({ ...base, result: r, diplomacy: { rules: D.DEMO_DIPLOMACY } }).find(x => x.key === 'end:90');
+    assert.equal(c.words.en, `Ember won: it held 3 rival flag castles for ${G.DEMO_GOAL.holdBells} turns each. The game is over.`);
+    assert.equal(c.words.ja, `エンバーの勝利：ほかの国の旗の城を3つ、それぞれ${G.DEMO_GOAL.holdBells}ターン守り切りました。ゲームは終わりました。`);
+  }
+  // a tie of the castles and the council: both sentences
+  const both = goalEvents({ ...base, result: { state: 'won', bell: 90, nations: [1, 4], paths: [{ path: 'territory', nations: [1] }, { path: 'diplomacy', nations: [4] }] }, diplomacy: { rules: D.DEMO_DIPLOMACY } }).find(x => x.key === 'end:90');
+  assert.match(both.words.en, /^Borealis won: it held 3 rival flag castles .* Ember won: the world council chose it at 2 councils in a row\. The game is over\.$/);
+});
+
+test('D-docs-diplo-2: the card\'s council rule says when the council really meets — first COUNCIL_TURNS[0] turns after the village, then every COUNCIL_TURNS[1] (EN + JA), from the rule itself', async () => {
+  const [first, every] = D.COUNCIL_TURNS;
+  assert.notEqual(first, every, 'the decided schedule has a later first council');
+  assert.deepEqual([D.DEMO_DIPLOMACY.firstSession, D.DEMO_DIPLOMACY.sessionEvery], [first, every]);
+  const en = TEXT.en.dipRule(3, 2, every, first), ja = TEXT.ja.dipRule(3, 2, every, first);
+  assert.ok(en.startsWith(`The world council first meets ${first} turns after you found your village, then every ${every} turns. Each nation votes for ANOTHER nation`), en);
+  assert.ok(ja.startsWith(`世界会議は、あなたが村を開いてから${first}ターン後に初めて開かれ、そのあとは${every}ターンごとに開かれます。どの国も、自分以外の国に1票を入れます。`), ja);
+  for (const s of [en, ja]) { assert.doesNotMatch(s, /^Every |^\d+ターンごとに/, 'not "every N turns" alone'); assert.doesNotMatch(s, /\bAI\b|season|シーズン/i); }
+  // a schedule whose first council is one interval after the start reads as plain "every N turns"
+  assert.ok(TEXT.en.dipRule(3, 2, 25, 25).startsWith('Every 25 turns the world council meets. Each nation'));
+  assert.ok(TEXT.ja.dipRule(3, 2, 25, 25).startsWith('25ターンごとに世界会議が開かれます。どの国も'));
+  // the rule's own words are true of the rule: the session bells of a round started at 0
+  const st = started();
+  const bells = []; for (let b = 0; b <= first + 2 * every; b++) if (D.isSession(st, b)) bells.push(b);
+  assert.deepEqual(bells, [first, first + every, first + 2 * every]);
+  // the card of a live world prints it with the world's own numbers (both languages)
+  const { live, turn } = await joined(1); turn(2);
+  const g = live.summary().goal, m = cardModel(g);
+  assert.deepEqual([m.diplomacy.rules.firstSession, m.diplomacy.rules.sessionEvery], [first, every]);
+  assert.equal(g.diplomacy.nextSession - g.diplomacy.start, first, 'the first council of this world');
+  for (const l of ['en', 'ja']) {
+    const html = cardHtml(m, TEXT[l]);
+    assert.ok(html.includes(TEXT[l].dipRule(m.diplomacy.need, m.diplomacy.streakNeed, every, first).replace(/&/g, '&amp;')), `${l}: the card's rule line`);
+    assert.doesNotMatch(html, l === 'en' ? /Every \d+ turns the world council meets/ : />\d+ターンごとに世界会議が開かれます/, `${l}: the old line is gone`);
+  }
+  // the page passes the rule's first council, not a number of its own
+  assert.match(src('../demo/src/goalhud.mjs'), /t\.dipRule\(dm\.need, dm\.streakNeed, dm\.rules\.sessionEvery, dm\.rules\.firstSession\)/);
 });
