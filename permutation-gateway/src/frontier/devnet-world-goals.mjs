@@ -4,7 +4,7 @@
 // only reads are the herald's public routes on loopback (`/h/season`, `/h/world/wide`, `/h/world/wide/page`), which
 // the herald answers from its own fold. The relay serves the answer it writes (`--world-goals-file`, GET /f/goals/state).
 //
-//   node src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:41040 --dir <state dir>
+//   node src/frontier/devnet-world-goals.mjs --herald http://127.0.0.1:41140 --dir <state dir>   (41140: the live host's herald, devnet-new-world-profile.json)
 //        [--every-ms 300000]      how often the herald is read (default 5 min; a turn is 10 min)
 //        [--once]                 one read, then exit
 //   node src/frontier/devnet-world-goals.mjs --replay <dir>/archive.jsonl [--print]

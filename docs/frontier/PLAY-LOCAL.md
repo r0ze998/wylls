@@ -1273,7 +1273,10 @@ The world's operator gives it no privilege and never sees its key. The page show
      `--goals`: its nation's flag keep contested or its keep under siege lifts the first for that turn's plan, and those
      two or a rival one flag keep short of the need lift the peace cap. Without `--goals` it sees no warning and always plans
      as in peace.
-   - **Research** (the same PR; only with the resident's `--goals`, in a world whose judge has research, §14): the resident
+   - **Research** (the same PR; only with the resident's `--goals`, in a world whose judge has research, §14; an
+     external resident needs `--goals-url <launcher>/goals-world/<world proxy port>/goals/state` as well — the launcher
+     serves the judge under the world's own proxy port only, so with `--goals` alone it reads no warnings and no
+     research and acts as without `--goals`): the resident
      first brings its nation's known techs into its village (`ResearchApply`), then contributes the village's Science to
      its nation's nearest open tech (`ResearchPledge`, 10 or more at once, no Science kept back) — the page's own two
      orders through the same relay, one a turn. They are not plan steps: under `--plan` they go only on a turn the

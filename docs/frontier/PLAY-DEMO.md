@@ -80,7 +80,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   into this line, verify-pr392c) gives exact facts only and never a turn count: "Closest rival: Aster (council 1/2, 3 votes (3 needed), next
   council turn 113)" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
   is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
-  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
   (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
@@ -94,7 +94,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
   verify-pr436: 4 of 576 seeded games). The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
-  cost left over your village's rate ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
+  research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
+  learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
+  ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turns ("You: council 1/2, 3 votes (3 needed), next council turn
   113"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
@@ -231,7 +234,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   castles for 20 turns each. The game is over." (owner r0ze 2026-11-30 Q-LP40-4 (b)).
   The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
   (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
-  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  explorations, techs learned and great-work caravans (§7); there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
   (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
   tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
   beside it. A line without a place (a march's result) has no pin.
@@ -380,7 +383,9 @@ that favour science. The header shows "Techs k/3".
   ("Warning: Borealis knows 2 of the 3 techs it needs to win by science.") and at 3 ("… wins by science at the end of
   this turn."). The 2-of-3 warning ends with how to race it: "To race it: contribute science to the techs you still
   lack, or win first by another path." (owner Q-LP41-7 a).
-- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with all four paths, main ef9fa734f). Left alone,
+- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with the castles, science, the great work and
+  the marker; measured at main ef9fa734f, before the world council was added — §2e: with the council on, none of 720
+  games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
   Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
@@ -474,7 +479,8 @@ claims. The header shows "Marker N/65" (your own hold).
 
 The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
 numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
-of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`).
+of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`) — without `diplomacy: true`: they were
+measured before the world council (§2e has the games with it).
 
 ## 2e. The world council: be chosen at 2 councils in a row (diplomacy, #392)
 
@@ -505,8 +511,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     time and posts the next at the earliest 8 turns after the last. Your own nation's village posts none. "Send 60
     stone (6 turns)" sends an aid caravan from your village (the goods really leave it) to theirs: at most 120 units a
     caravan, never more than the request still lacks or your village holds, 3 tiles a turn, at most 2 of your aid
-    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small square
-    in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
+    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small round
+    marker in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
     favour: 6 units = 1, at most 15 from one nation between two councils ("Turn 71: your aid reached Cinder (60; +10
     favour)."). Aid counts **net** between two nations over the last 60 turns: at every council, favour from aid the
     other nation sent back is taken away again, so sending goods to and fro earns nothing (Q-VDIP-2 (a)).
@@ -591,8 +597,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
-   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, or the
-   unexplored marker." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
+   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
+   unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
    loop-play41 BREAK-1). The guide's steps themselves lead to the castles only.
 2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
@@ -724,6 +730,8 @@ changes (`demo/src/bgmhud.mjs`):
 | a traveler's panel is open | `caravan_trade` |
 | you are fighting: a clash of yours on a flag castle's tile | `castle_siege` |
 | you are fighting: a clash of yours anywhere else | `war` |
+| a caravan of yours is on the road to your great work | `caravan_trade` |
+| you lead in science (you know at least one tech and no nation knows more), or you contributed science in the last 5 turns | `research` |
 | otherwise | `map_peace` |
 | the result: once | `victory` or `defeat` |
 
@@ -742,7 +750,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; four of them (`exploration`, `research`, `diplomacy`, `night_ambient`) are in the pack but never played: the
+  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
   demo has no moment for them yet.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
