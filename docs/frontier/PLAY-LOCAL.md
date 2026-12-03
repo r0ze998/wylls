@@ -905,7 +905,7 @@ view (fog-devnet; runbook §7 P5).
 | AI residents | yes (at war by default) | none (local only; runbook §7 P4) |
 | ② rights (Vault) | `--coexist` worlds only (§10) | not in it |
 | ⑨ workshop lending, ⑩ ore custody, storehouse seizure, stopping a caravan to take or burn it | `--coexist` worlds only (preview card, §12) | not in it |
-| External AI residents (⑬ / ⑤B), the read-only MCP server, `--plan` (④) | `--external` worlds only (§11) | none (admission of external residents and the MCP server are undecided) |
+| External AI residents (⑬ / ⑤B), the read-only MCP server, `--plan` (④) | `--external` worlds only (§11) | none (admission of external residents is undecided; the public MCP server is not started there, §11) |
 | ① co-op board, ⑮ title "Answered a request" | board and card in every world (`--no-coop-board` leaves them out); a caravan can deliver only in `--coexist` worlds (§13). No effect on winning, score or prize | none |
 | Guide and helpers of the page: "march first" guide (8 steps, §3 step 5a; a camp that fights and is in reach, #265, #273, #277), one right-side panel and the fog exception for your own province's camp (#278), "While you wait" panel (§3 step 7; times on your own clock, #267), the provisional village's confirm time (§4.1, #268), "Claim a tile" off while upkeep is unpaid (§4.1 step 6), notifications outside the page and the calendar file (§15) (#261, #257, #262, #270, #271), the logistics horizon (§4.1 step 1, #272, #285) | every world | **on the devnet page since its page update of 2026-11-27** (page files = main 7758fb98, through #283; the 8-step guide "Guide 1/8"), except what main changed after that: #285 (the horizon counts whole food there and still says "This payment will leave the land unpaid." when a payment, the one now due or a later one, pays an unpaid land; PLAY-DEVNET.md §5 step 4) |
 | World goals (flag keeps) | judged off chain by the launcher in every world; card and pennants; the prize is an estimate, nothing is paid (§14) | **the card is on the devnet page since 2026-11-27, and since 2026-11-29 a judge runs for the devnet world**: the card says "Being judged (off chain; no money moves)" (before that, "Planned — not judged yet"; Free Cities cannot be taken yet there). It is main's off-chain judge for devnet (`permutation-gateway/src/frontier/devnet-world-goals.mjs`: nothing written to the chain, no money paid; PLAY-DEVNET.md §5). The prize program has a goals pool since #202 (feature `goals`, test USDC only); neither `play-local.sh` nor the devnet page uses it |
@@ -1264,6 +1264,20 @@ The world's operator gives it no privilege and never sees its key. The page show
      makes the resident wait for the record, not replan (fix-loop9, LP9-4). On S1 worlds a mine is counted above the village's own
      terrain ore, as the program counts it (LP9-4).
    - Plans hold the six orders, and in a `--wide` world the wide land's (below): no caravans, no ordinary marches (caravans wait on r0ze, Q4).
+   - **Buildings first** (recs-res2-mcp2 / finish-428, #428; `plan.mjs` `PLAN_LIMITS`). A step the village cannot pay within
+     10 turns of the step before it is left out of the plan (the `left` list of the `plan made` line says what is missing).
+     While the village's guard — its reserve plus its own hosts standing in its province — already holds one host (100), a
+     training that would spend a resource a left-out building is missing is left out too, and when Food is what is missing
+     the Food building goes first. With 200 in the guard a plan holds no village training at all (the peace cap; the wide
+     land's own trainings are not counted). Both rules read the world-goals warnings the resident sees with its own option
+     `--goals`: its nation's flag keep contested or its keep under siege lifts the first for that turn's plan, and those
+     two or a rival one flag keep short of the need lift the peace cap. Without `--goals` it sees no warning and always plans
+     as in peace.
+   - **Research** (the same PR; only with the resident's `--goals`, in a world whose judge has research, §14): the resident
+     first brings its nation's known techs into its village (`ResearchApply`), then contributes the village's Science to
+     its nation's nearest open tech (`ResearchPledge`, 10 or more at once, no Science kept back) — the page's own two
+     orders through the same relay, one a turn. They are not plan steps: under `--plan` they go only on a turn the
+     plan's own step waits.
 
 - In `--demo` the ×N clock starts only after **your** first village is placed. Until then a turn is 10 minutes, so
   the resident's second order waits for you.
@@ -1295,8 +1309,10 @@ The world's operator gives it no privilege and never sees its key. The page show
     the page's route check finds a passable path; no passable path (`RouteImpassable`, seen live) means no expedition from
     that village. With 100+ in the reserve the host is mustered (it spends nothing) before the save; otherwise its training
     waits until after the claim.
-  - With `--plan` these are ④ plan steps too (`WideClaim`, `WideTrain`, `WideMuster`, `WideDepart`, `Expedition`): a plan
-    starts with the claim while it saves, and a build that would spend the saved cost remakes the plan.
+  - With `--plan` these are ④ plan steps too (`WideClaim`, `WideTrain`, `WideMuster`, `WideDepart`, `Expedition`). The
+    claim is a plan step only when its settler cost is in the stores or production covers it within 10 turns (finish-428,
+    #428, `PLAN_LIMITS.claimInWindow`); a longer save makes no plan (the `left` list says "saving for the settler cost …")
+    and the resident's own rule saves meanwhile. A build that would spend the saved cost remakes the plan.
   Every one of these is ONE action of its turn, through its own relay's one-action-per-turn lease, rebuilt byte for byte by
   the relay and judged by the program as your page's. It reads only the launcher's `wideLand` answer (your page gets the
   same), the public herald through its own world proxy, and its own relay's read-only wide read (your page's
@@ -1308,13 +1324,14 @@ The world's operator gives it no privilege and never sees its key. The page show
 - The keeper loop settles an external resident's home province in the same batch as yours (#146; in kept worlds too). In
   `--demo` at ×60 its province is ready for a muster 80–90 % of the time (before: 0–6 %; §8.2).
 - The two residents shipped here send the six orders (and, in `--wide`, the first village's request; ⑬'s resident also the
-  wide land's orders above): no caravans, no ordinary (legacy-disk) marches, and they do not use the ① board. The resident's
+  wide land's orders above, the single-tile claim of its own land and, with its `--goals`, `ResearchApply` /
+  `ResearchPledge`): no caravans, no ordinary (legacy-disk) marches, and they do not use the ① board. The resident's
   relay itself also serves the ordinary march routes and, in every world, the expedition routes (a client of your own could
   send one — verify-pr163 D-2; whether external residents may march on the legacy disk waits on r0ze). The relay
   takes only requests whose Host is its own address and that carry no Origin (#164; a Node resident passes as it is, §9). An external resident cannot pause
   the world's clock or change its speed: those controls need the launcher's own token (#137).
-- Local only: on devnet there is no external-resident admission and no MCP server (the public MCP policy questions
-  MCP-1..11 are open).
+- Local only: on devnet there is no external-resident admission and no MCP server (the public MCP server is not started for devnet; r0ze approved the recommendations of its policy questions MCP-1..11 on
+  2026-12-02, and what of them is in code is in workstreams/03-composability/mcp/PUBLIC-EXPOSURE.md §10).
 
 ## 12. Preview: ⑨ lend a workshop, ⑩ store ore in another's storehouse (`--coexist`, TEST-only)
 

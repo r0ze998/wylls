@@ -133,7 +133,10 @@ not loopback** and off on loopback (a number 1–366 or `off` overrides). The ow
 **The public server's salt is fixed per world (finish-428, §10 item 6):** unless `…_AUDIT_SALT` is set, it is a 0600
 file beside the audit log, `<audit>.salt.<programId>.<seasonAddress>` (the herald's `/h/season`, read once at start;
 `src/public-world.mjs`), made with 32 random bytes the first time and read again on every start in that world. A herald
-that does not answer within 10 s at start: random per process, as before (said in the start log). The owner server's
+that does not answer within 10 s at start, or a salt file that cannot be made or read (its content must be 64 hex
+characters): random per process, as before (the start log says which: `salt per world (<file>)`, `per process (the
+world record was not read)`, `per process (the per-world salt file could not be made)` or `configured`). A salt file
+found readable by group or others is set back to 0600. No audit file (`…_AUDIT` unset): no salt file. The owner server's
 salt is still random per process unless `WYLLS_MCP_AUDIT_SALT` is set. Checked in the real-HTTP run: the owner wallet, the public key's token, `Bearer` and
 `127.0.0.1` appear 0 times in either log.
 
@@ -202,7 +205,10 @@ Owner 2026-12-02: every recommendation above is approved. In code and tested (`t
   id is). **Required outside a local world** (finish-428, owner Q-RECS-7 (2), the recommended option "required once
   keys are issued for devnet"): when the herald's `/h/season` names a cluster other than `localnet` / `fixture` (devnet
   first), or the record is not read at start, a key without both is refused (`invalid_token`, "this world needs a key
-  issued with --kind and --operator"); the start log lists such keys. Nothing else is allowed or refused by them. (This
+  issued with --kind and --operator"); the start log lists such keys. The rule is decided **once, at start** (the
+  record is waited for 10 s): a herald that was down then keeps the server on "required" until a restart, also for a
+  local world. `--operator` is 1–64 printable ASCII characters with no space at either end (`api-keys.mjs` `OPERATOR`);
+  `list` prints `kind=… operator=…` (`-` when not declared). Anonymous access, where it is on, is not affected. Nothing else is allowed or refused by them. (This
   section's Q7 said `ai`/`tool`; the kinds built are `ai`, `human`, `service`.)
 - **11, https**: the public server's public URL only (§7). The owner server's issuer is unchanged
   (`bin/mcp-settings.mjs` still decides no scheme policy: it is the local TEST authorization server, loopback unless

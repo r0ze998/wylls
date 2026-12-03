@@ -77,7 +77,7 @@
   - 2026-12-02 追加（#406・#409）：workstream 13 の鍵なしの段がもう 1 つあります。「Workstream 13 local resident, #406 tile/final deadlock and the other reviewed local tests (key-free)」が `test/local-res2*.test.mjs` を動かします（`node-key-reviewed.txt` で認めたファイルだけ。runexec を起動するものは `key-tests` のまま）。
   - #373：新しい `web-frontier-test-gaps-20-end`（城の手順の 5 ターン・200 兵が、PLAY-DEMO の英日の文と同じこと）。
   - どれも、no-keys-guard の下で NoKeysGuard 0 回、fetch・接続・子プロセス 0 回でした（`wylls-grok-state/evidence/test-gaps-20/trap-run.txt`）。
-- **PR に main をマージする人へ（2026-12-02 追加、#393）**：`git merge origin/main` で `scripts/ci/node-key-reviewed.txt` がぶつかったら、ほかのファイルの衝突を先に解いてから `node scripts/ci/repin-node-key-reviewed.mjs` を走らせ、出力（re-pinned・HAND-MERGED の一覧）を読んでから commit します。exit 2（NEEDS REVIEW・REFUSED）のときは止めて、その試験を読み直します（この道具は初めてのレビューを書きません）。最後に `node scripts/ci/scan-node-key-tests.mjs --check` が 0 であることを確かめます。
+- **PR に main をマージする人へ（2026-12-02 追加、#393）**：`git merge origin/main` のあとは、ほかのファイルの衝突を先に解いてから `node scripts/ci/repin-node-key-reviewed.mjs` を走らせ、出力（re-pinned・HAND-MERGED の一覧）を読んでから commit します。`scripts/ci/node-key-reviewed.txt` がぶつかっていなくても走らせます（マージ後の木では `closure=` が古くなることがあるため）。exit 2（NEEDS REVIEW・REFUSED）のときは止めて、その試験を読み直します（この道具は初めてのレビューを書きません）。手順・終了コード・出力の読み方は、下の「PR に main をマージしたあとの re-pin」にあります。
 - **frontier-node**：fmt と clippy（全 target を compile するが、実行はしない）、それに `findex` と `herald` の lib の試験だけを動かします（これは 2026-11-06 の姿です。**いまの job はもっと多くを動かします**。下の「2026-12-02 の姿」）。
   - **2026-12-02 の姿（main b894632e9 の ci.yml。コードが正）**：`findex`・`herald`・`fclient` の lib の試験、名前で選んだ `keeper` の lib の試験（`cargo test -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_`。`--features playable-lane` では `widelane::`・`widetickets::`・`wideresolve::`・`config::`・`rings::`・`territory::` も）、鍵を使わない結合試験（`findex`・`herald`・`fclient`・`keeper`・`verify` の `--test …`）、play-local の feature の build、検証器と keeper と operator の playable lane の段。どれも鍵の生成・導出・署名をしない試験だけです。全部の一覧は ci.yml の `frontier-node` job が正です。
   - 2026-11-19 追加（Q16-1、賞金の関門）：検証器の `playable-lane` feature の clippy と、記録済み fixture だけを読む試験 5 ファイル（`playable_lane`、`playable_wide_land`、`playable_wide_claims`、`playable_wide_next`、`wallet_finals`）。同日、`playable_wide_march`（集結・鐘の解決・広域の砦奪取）を追加して 6 ファイル。鍵の生成・導出・署名はありません（記録を作る試験はすべて `#[ignore]` で、CI では動きません）。
@@ -85,6 +85,73 @@
   - 2026-11-19 追加（Q16-1、遠征ラッパーと自由都市の征服）：`playable_expedition`（記録済み fixture と、固定した playable lane の `.so`（`fixtures/verify/devnet-playable-da3dc1aa.so.gz`）を読み、LiteSVM で取引を再実行する試験）。署名の検証はしますが、鍵の生成・導出・署名はありません。記録を作る試験は `#[ignore]` で、CI では動きません。
   - `keeper` の lib の試験は、`Payers::new(&[9; 32])` で導出するので、外しました（2026-11-06。いまは、鍵に届かない試験だけを名前で選んで動かします。上の「2026-12-02 の姿」）。
   - 2026-11-30 追加（test-gaps-19、#368 keeper-herald-share）：`findex --test shared_archive` と `keeper --features playable-lane --test shared_feed`。どちらも取引を試験の中で署名していたので、PR CI では 1 件も動いていませんでした。いまは署名済みの取引のバイト（`tests/fixtures/shared-archive-wires.json`・`shared-feed-wires.json`）を読むだけで、鍵の生成・導出・署名はありません（署名の検証はします）。fixture を作る `regen_signed_wires` は `#[ignore]` で、CI では動きません。
+
+### PR に main をマージしたあとの re-pin（2026-12-02 追加、#393。コードが正：`scripts/ci/repin-node-key-reviewed.mjs`）
+
+`scripts/ci/node-key-reviewed.txt` は、main の re-pin と PR の re-pin が同じ行を触るので、ほぼ毎回のマージでぶつかります。ぶつからなくても、マージ後の木では `closure=` が古くなります。この道具がその 2 つを機械的に直します。
+
+**手順**
+
+1. PR の branch で `git fetch origin` → `git merge origin/main`。
+2. `node-key-reviewed.txt` と `node-key-tests.txt` **以外**の衝突を、先に全部解きます（道具は作業木を「マージ済みの木」として読み、digest を計算します）。この 2 つのファイルの衝突の印は、そのままで構いません。
+3. `node scripts/ci/repin-node-key-reviewed.mjs` を走らせます。引数は要りません。
+   - マージの途中（`MERGE_HEAD` がある）：main = `MERGE_HEAD`、PR = `HEAD`。
+   - マージの commit のあと（`HEAD` の親が 2 つ）：main = `HEAD^2`、PR = `HEAD^1`。もう一度走らせても、何も変わりません。
+   - どちらでもないとき：`--main <ref> --pr <ref>` を渡します（渡さないと exit 64）。`--base <ref>` は省くと `git merge-base` です。引数はこの 3 つだけで、試しに走らせるだけの引数（dry-run）はありません。
+4. 出力を読みます（下の表）。exit 0 なら、`git add scripts/ci/node-key-reviewed.txt scripts/ci/node-key-tests.txt` をして commit します。道具が書くのはこの 2 ファイルだけで、`git add` も commit もしません。
+5. commit の文には、main の sha と、最後の `totals:` の行を写しておきます（あとで読む人が、re-pin が機械的だったと分かります）。
+
+**道具がすること**
+
+- main の `node-key-reviewed.txt` を土台にします（行と順番）。
+- PR の行を、merge base と比べて path ごとに 3 方向で入れます。
+  - PR だけが足した行：PR のファイルで直前にあった行のあとに入れます。
+  - PR だけが変えた行：PR の行を取ります。
+  - 両方が変えた行：main の行を残し、PR が理由の前後に足した注記を main の理由のまわりに付けます。PR の理由に base の理由がそのまま残っていないときは main の行だけを残し、`warnings` に出します（理由を手で確かめます）。
+  - PR が消した行：main が触っていなければ消します。main が消した行は、消えたままです。
+  - PR が消して main が変えた行：入れません。試験ファイルがまだあれば NEEDS REVIEW です。
+- どの行も、**その側の CI が認めたレビュー**でなければなりません。main と PR の commit 済みの木を `git archive` で取り出し、それぞれの木の `scan-node-key-tests.mjs --check` を走らせます。その側で古い・形が違う・`targets=` のファイルが無い行（たとえば `closure=000…0  # TODO review`）は REFUSED です。
+- マージ後の木で古くなった行を、`scan-node-key-tests.mjs --digest <path> [targets]` で re-pin します。理由の先頭に `[YYYY-MM-DD re-pin on merge of origin/main <sha9>; merged-tree closure]` が付きます（日付は日本時間）。ただし、次のときは re-pin せず NEEDS REVIEW にします。
+  - closure のどれかのファイルで、鍵の API の名前、または辿れないもの（`child_process`・`worker_threads`・計算した import・`new Function`）の数が、レビュー済みのどの側よりも増えた（`--closure-report` で数えます）。
+  - PR が変えたファイルを PR 自身の版の試験が読むのに、PR にその試験の有効な行が無い。
+  - どちらの側にも有効なレビューが無い。`targets=` のファイルが無い。`--digest` が失敗した。
+- 試験ファイルがマージ後の木に無い行は、落とします（dropped）。
+- `node-key-tests.txt`（生成物）は scanner が書き直します。衝突の印があれば、main の写しに、PR だけにあった `# seen by the guard` の行を足したものから始めます。
+- 最後に `scan-node-key-tests.mjs --check` を走らせ、結果を出力します。
+
+**出力の読み方**
+
+| 見出し | 意味 | すること |
+|---|---|---|
+| `added` / `taken from the PR` / `both changed` / `removed` | 3 方向のマージの結果 | 数が PR の変更と合うかを見る |
+| `re-pinned (stale on the merged tree)` | 機械的に re-pin した行。`closure files changed since its review:` に、どのレビューも読んでいないバイトのファイルが並ぶ（`(new)` = どの側の closure にも無かったファイル） | 並んだファイルを見る。すでに closure にある鍵の API のファイルへの**新しい呼び出し**は、数では見つからないので、ここを読むしかない |
+| `HAND-MERGED closure files` | マージ後のバイトが main の木にも PR の木にも無いファイル（衝突を手で解いた・両側の変更が自動で合わさった・作業木で直した）と、それを通って re-pin した試験 | **commit の前に、そのファイルを読む**。終了コードは変わらない（Q-VR3-1） |
+| `dropped (test file gone)` | 試験ファイルが無くなった行 | 消したのが意図どおりかを見る |
+| `warnings` | main の行を残したが、PR の側にも変更があった | 理由の文・`targets=` を手で確かめる |
+| `NEEDS REVIEW (not re-pinned)` | 上の条件で re-pin しなかった行 | 呼び出しの道すじを読み直し、`--digest` で手で固定する |
+| `REFUSED` | 一度も有効なレビューでなかった行。書き出したファイルからは外してある | 下の「初めてのレビュー」 |
+| `totals: added N, re-pinned N, dropped N, refused N, needs review N, hand-merged files N` | 件数（`taken from the PR` と `both changed` の件数は、上の見出しの括弧の中） | commit の文に写す |
+
+**終了コード**
+
+| exit | 意味 | すること |
+|---|---|---|
+| 0 | REFUSED も NEEDS REVIEW も無く、最後の `--check` が 0 | 一覧を読んで commit |
+| 2 | REFUSED か NEEDS REVIEW が 1 件以上（`--check` の結果より優先）。2 つのファイルは書き換え済み | commit せず、挙がった試験を読み直す |
+| 3 / 5 / その他 | REFUSED・NEEDS REVIEW は無いが、最後の `--check` が失敗（3 = `node-key-tests.txt` が古い、5 = `node-key-reviewed.txt` に問題）。scanner の stderr も出る | stderr の行を直して、もう一度 |
+| 64 | マージの途中でも、マージの commit でもなく、`--main`・`--pr` も無い。何も書かない | 引数を渡す |
+| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git の失敗（ref が無いなど） | stderr を読む |
+
+**初めてのレビューは書きません**
+
+- 次の行は REFUSED です：作業木のファイルにだけある path（衝突を解く途中で手で打った行）、PR の側で `closure=` の形が整っていない行（`<path>  # todo`、空白で始まる行）、その側の木では出ない `closure=` の行。
+- 新しい試験には、人か agent が呼び出しの道すじを読むレビューが要ります。`node scripts/ci/scan-node-key-tests.mjs --digest <試験> [targets…]` の出力で行を手で書き、**PR の branch に commit** してから（PR の CI がそれを検査します）、道具をもう一度走らせます。
+
+**この道具が見ないもの**
+
+- re-pin は「マージ後の木の closure が固定した値である」ことと、「鍵の API の名前・子プロセス・worker・計算した import が増えていない」ことだけを言います。main が変えた中身の、新しいレビューではありません。
+- 片側の変更が、もう片側の変更によって初めて試験に届く場合（main の新しい import が PR の変えた src に届く、など）は、どちらのレビューも読んでいません。数の関門と `closure files changed` の一覧だけが頼りです。
+- 道具の試験は `scripts/ci/repin-node-key-reviewed.test.mjs` です。CI では `devnet-dry-run` job の「Re-pin tool tests (key-free)」（`scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs`）が動かします。一時 repository の中で本物の `git merge` をするだけで、build・署名・通信はありません。
 
 ### ブラウザはいつも消音（2026-12-01 追加、#412・#415）
 
