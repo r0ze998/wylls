@@ -640,7 +640,7 @@ export function scienceModel(g) {
     first: x.first ?? null, knownBy: (x.knownBy ?? []).length }));
   const rivals = (s.known ?? []).map((k, n) => ({ nation: n, k, favours: g.favours?.[n] ?? null })).filter(x => x.nation !== g.player && (x.k > 0 || x.favours === 'science'))
     .sort((a, b) => b.k - a.k || a.nation - b.nation);
-  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
+  return { need, cost: s.rules?.cost ?? null, disc: [s.rules?.discountBpsPerNation ?? 0, s.rules?.discountMaxNations ?? 0], at: Array.isArray(s.at) ? s.at : null, started: s.start !== null && s.start !== undefined, start: Number.isInteger(s.start) ? s.start : null, frozen: !!g.frozen, known: mine, village: s.village ?? 0, villageEnd: Number.isFinite(s.villageEnd) ? s.villageEnd : null, perHour: s.perHour ?? 0, techs, rivals, reach: s.reach ?? null };
 }
 
 const pct = x => Math.floor(100 * Math.max(0, Math.min(1, Number(x) || 0)));
@@ -954,7 +954,12 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
     return { n, rate, from: learned.length ? learned.at(-1).b : sm.start + off };
   });
   const pledged = sm.techs.map(x => (x.known ? 0 : x.pledged)), mine = () => L[me].filter(b => b !== null).length;
-  let held = Number(sm.village || 0);
+  // (fix-own-sci-remainder, D-verify-pr455-1) the turn `at` itself: what the village holds at its end (the record's
+  //  `villageEnd`, liveworld.mjs goalRecord: the same accrual at the turn's last second), not only what it banked by
+  //  now — without it the play gave a full turn's growth only from at + 1, and the line read 1 turn long in ~59 % of the
+  //  looks (verify-pr455 §2). Only when the record counts the turn `at` (else the bank: a record without the field,
+  //  or a result's turn); never less than the bank.
+  let held = Math.max(Number(sm.village || 0), at === Number(g.turn) && Number.isFinite(sm.villageEnd) ? sm.villageEnd : 0);
   for (let T = at; T <= at + 400; T++) {
     if (T > at) held += per;
     for (let i; held > 0 && mine() < need && (i = cheapest(me, T, j => costAt(me, j, T) - pledged[j])) >= 0;) {

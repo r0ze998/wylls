@@ -93,7 +93,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   record alone, so a reload shows the same line. Your science: your techs'
   research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
-  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
+  posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start); this
+  turn counts what your village will hold at its end, not only what it holds now, as if you contribute by each turn's end
+  (fix-own-sci-remainder: it read 1 turn long in about half the looks; a player who contributes at random moments can
+  now see it 1 turn early in about 1 look in 6)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
   council path: the same exact facts as a rival's, no turns ("You: council 1/2, 3 votes (3 needed), next council turn
   113"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" until you capture
