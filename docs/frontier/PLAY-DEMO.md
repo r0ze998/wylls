@@ -769,8 +769,9 @@ changes (`demo/src/bgmhud.mjs`):
 
 ## 7a. Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
 
-- **Map keys.** `.` and `,` select the next / previous host of yours that is ready to march (the map flies to it); `]` and
-  `[` go to the next / previous of your villages. These four work once you have joined. `1`–`4` switch the map view —
+- **Map keys.** `.` and `,` select the next / previous host of the village you have open — every standing host of
+  that village (or of the village of the host in hand), the ones that can act this turn first (the map flies to it);
+  `]` and `[` go to the next / previous of your villages. These four work once you have joined. `1`–`4` switch the map view —
   1 "Nations", 2 "Military", 3 "Terrain", 4 "Free sites" — before you join too; each view button shows its number in
   its tooltip ("Nations (1)"). No key does anything while you type in a field, or with Ctrl, ⌘ or Alt held.
 - **Escape** closes the map-view list on a phone, closes the map search, with the focus on the map lets the selected tile go, and on a
