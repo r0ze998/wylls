@@ -75,7 +75,10 @@ item ㉑; `screens/demowin.mjs`). All four are on in the demo:
   named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
   (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
   Ember's castles at 135 read "Ember (flag castles 3/3) — its win is being confirmed", and the result was your science
-  alone. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
+  alone. Your own science counts at the turn the judge will give it, not the turn the record says your 3rd tech came: the
+  judge of a turn runs about a turn later, so a tech you learn on turn 135 is judged at 134 (or 133 when you learn it in
+  the first minute of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
+  next to Ember's castles at 135 still named Ember after #436. A rival at its science or great-work goal stays named: the judge counts every nation at that goal when it runs,
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
   verify-pr436: 4 of 576 seeded games). The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
