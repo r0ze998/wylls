@@ -11,7 +11,7 @@ function fakeDoc({ display = 'flex' } = {}) {
   const listeners = {}, observers = [];
   const doc = { activeElement: null, cover: null, body: { children: [] } };
   const el = (name, kids = []) => {
-    const e = { name, kids, parent: null, clicked: 0, disabled: false,
+    const e = { name, kids, parent: null, clicked: 0, disabled: false, nodeType: 1,
       focus() { doc.activeElement = e; doc.fire('focusin', { target: e }); },
       click() { e.clicked++; },
       contains(x) { for (let y = x; y; y = y.parent) if (y === e) return true; return false; },
@@ -25,8 +25,9 @@ function fakeDoc({ display = 'flex' } = {}) {
   };
   doc.el = el;
   doc.addEventListener = (type, fn) => { (listeners[type] ??= []).push(fn); };
-  doc.fire = (type, ev) => { for (const fn of listeners[type] ?? []) fn(ev); };
-  doc.getElementById = id => (id === 'demo-cover' ? doc.cover : id === 'demo-result' ? doc.result ?? null : null);
+  doc.off = (type, fn) => { listeners[type] = (listeners[type] ?? []).filter(f => f !== fn); };
+  doc.fire = (type, ev) => { for (const fn of [...(listeners[type] ?? [])]) fn(ev); };
+  doc.getElementById = id => (id === 'demo-cover' ? doc.cover : id === 'demo-result' ? doc.result ?? null : id === 'demo-upright' ? doc.upright ?? null : null);
   doc.state = { display };
   doc.defaultView = {
     getComputedStyle: () => ({ display: doc.state.display }),
@@ -36,7 +37,7 @@ function fakeDoc({ display = 'flex' } = {}) {
   doc.mutate = () => { for (const o of observers) o.fn([]); };
   return doc;
 }
-const key = (k, shiftKey = false) => { const ev = { key: k, shiftKey, prevented: false, preventDefault() { ev.prevented = true; } }; return ev; };
+const key = (k, shiftKey = false) => { const ev = { key: k, shiftKey, prevented: false, stopped: false, preventDefault() { ev.prevented = true; }, stopImmediatePropagation() { ev.stopped = true; } }; return ev; };
 
 test('A11Y-1: the upright notice holds the focus on its button while shown, not under the load cover', async () => {
   const { uprightFence } = await import('../demo/src/phonelayout.mjs');
@@ -79,7 +80,72 @@ test('A11Y-6: the result screen — Tab goes round its buttons, Escape is "Keep 
   const src = read('../demo/src/goalhud.mjs');
   assert.match(src, /box\.setAttribute\('aria-labelledby', 'demo-result-title'\)/, 'the dialog is named by its heading');
   assert.match(src, /<h2 id="demo-result-title">/);
-  assert.match(src, /box\.querySelector\('\[data-dr="look"\]'\)\?\.focus\?\.\(\{ preventScroll: true \}\);/, 'it opens with the focus on "Keep looking"');
+  assert.match(src, /const rkeys = resultKeys\(doc\);/);
+  assert.match(src, /doc\.body\.appendChild\(box\);\n(?:\s*\/\/.*\n)+\s*rkeys\?\.pull\(\);/, 'it opens with the focus on "Keep looking" (resultKeys\' pull: not under a modal above it)');
+  doc.result = null; map.focus();
+  doc.result = box; resultKeys(doc).pull();
+  assert.equal(doc.activeElement, look, 'pull: the screen\'s first focus goes to "Keep looking"');
+});
+
+// (fix-458, verify-pr458 BREAK-1) the page's real cover fence (loadcover.mjs coverFence, #408/#411) on the fake page: its
+// window listeners are the document's
+function coverOn(doc) {
+  const cover = doc.el('cover');
+  doc.body.children.push(cover); cover.parentNode = doc.body; cover.hidden = false;
+  doc.cover = cover;
+  const win = Object.assign(doc.defaultView, { addEventListener: (t, fn) => doc.addEventListener(t, fn), removeEventListener: (t, fn) => doc.removeEventListener(t, fn), setTimeout() {} });
+  return { cover, win };
+}
+
+test('fix-458 BREAK-1: a finished world reloaded — the result screen gives no focus under the load cover, then takes it when the cover goes', async () => {
+  const { resultKeys } = await import('../demo/src/goalhud.mjs');
+  const { coverFence } = await import('../demo/src/loadcover.mjs');
+  const doc = fakeDoc();
+  doc.removeEventListener = (t, fn) => doc.off(t, fn);
+  const { cover, win } = coverOn(doc);
+  const fence = coverFence(win, doc, cover);
+  assert.equal(doc.activeElement, cover, 'the cover holds the focus (K1)');
+  const rk = resultKeys(doc);
+  const again = doc.el('again'), look = doc.el('look'), box = doc.el('box', [again, look]), map = doc.el('map');
+  doc.result = box;
+  // the screen's first focus (startGoalHud) and any script's focus() of "Keep looking" under the cover
+  assert.doesNotThrow(() => { rk?.pull?.(); look.focus(); map.focus(); }, 'no "Maximum call stack size exceeded"');
+  assert.equal(doc.activeElement, cover, 'the focus stays on the cover while it stands (#408/#411 K1)');
+  for (const k of ['Tab', 'Escape']) { const ev = key(k); doc.fire('keydown', ev); assert.equal(doc.activeElement, cover, k); }
+  assert.equal(look.clicked, 0, 'Escape under the cover presses nothing');
+  // the cover goes (startLoadCover lift: removed, then the fence released)
+  doc.cover = null; fence.release(); doc.mutate();
+  assert.equal(doc.activeElement, look, 'the cover gone: "Keep looking" has the focus');
+  doc.fire('keydown', key('Tab')); assert.equal(doc.activeElement, again, 'and Tab goes round the screen');
+});
+
+test('fix-458 BREAK-2: sideways phone — the upright notice (z 1000) leads over the result screen (z 200); the result takes the focus when it goes', async () => {
+  const { resultKeys } = await import('../demo/src/goalhud.mjs');
+  const { uprightFence } = await import('../demo/src/phonelayout.mjs');
+  const doc = fakeDoc();
+  const go = doc.el('go'), up = doc.el('up', [go]);
+  const again = doc.el('again'), look = doc.el('look'), box = doc.el('box', [again, look]), map = doc.el('map');
+  doc.upright = up;
+  uprightFence(doc, up);
+  const rk = resultKeys(doc);
+  doc.result = box;
+  assert.doesNotThrow(() => { rk?.pull?.(); look.focus(); }, 'no RangeError');
+  assert.equal(doc.activeElement, go, 'the notice on top holds the focus');
+  for (const ev of [key('Tab'), key('Tab', true), key('Tab')]) assert.doesNotThrow(() => doc.fire('keydown', ev), 'no RangeError per Tab');
+  assert.equal(doc.activeElement, go, 'Tab stays on "Continue sideways anyway"');
+  const esc = key('Escape'); doc.fire('keydown', esc);
+  assert.equal(look.clicked, 0, 'Escape does not press the hidden screen\'s button under the notice');
+  map.focus(); assert.equal(doc.activeElement, go);
+  // "Continue sideways anyway" (body class) or the phone turned upright: the notice is display:none
+  doc.state.display = 'none'; doc.mutate();
+  assert.equal(doc.activeElement, look, 'the notice gone: the result screen takes the focus');
+  doc.fire('keydown', key('Tab')); assert.equal(doc.activeElement, again);
+});
+
+test('fix-458 NIT-1: the playing speaker keeps its brass colour without aria-pressed', () => {
+  const css = read('../../permutation-server/web/frontier/frontier.css');
+  assert.match(css, /\n#sound-btn\[data-on="true"\] \{ color: var\(--brass-hi\); \}\n/);
+  assert.match(css, /\.strip-r \.hud-btn \{ width: 36px; height: 36px; border-color: transparent;/, 'the strip keeps its transparent border');
 });
 
 test('A11Y-3 / A11Y-8: the goal card and the travelers\' panel are named in the page\'s language; Show/Fold says its state', async () => {
@@ -119,4 +185,16 @@ test('A11Y-7: the load cover sets <html lang> with its words, before the bundle 
   const { coverHtml } = await import('../demo/src/loadcover.mjs');
   const html = coverHtml();
   assert.match(html, /try\{document\.documentElement\.lang=l\}catch\(e\)\{\}var p=document\.getElementById\('demo-cover-text'\);/);
+});
+
+test('fix-458: the finished-world reload browser check runs in key-tests (it joins through the page and signs), muted', () => {
+  const ci = read('../../.github/workflows/ci.yml');
+  const keyTests = ci.slice(ci.indexOf('\n  key-tests:'));
+  assert.match(keyTests, /\n {10}node smoke-result-reload\.mjs --view 390x844,1440x900,667x375 --lang en,ja\n/);
+  const sm = read('../demo/smoke-result-reload.mjs');
+  assert.match(sm, /chromium\.launch\(muted\(\{ headless: true \}\)\)/);
+  for (const k of ['R2 under the cover: the focus stays on the cover', 'R3 the upright notice holds the focus over the result screen', 'R4 after the cover: the focus is on "Keep looking"', 'R5 no page error after the reload']) assert.ok(sm.includes(k), k);
+  // (#458 A11Y-1 with the cover: sideways, the upright notice takes the focus when the cover goes — the cover checks say so)
+  assert.ok(read('../demo/smoke-cover-keys.mjs').includes('K5 the upright notice stands: the focus is on "Continue sideways anyway"'));
+  assert.ok(read('../demo/test-gaps-26-fence.mjs').includes('F7 the upright notice stands: the focus is on "Continue sideways anyway", not under it'));
 });

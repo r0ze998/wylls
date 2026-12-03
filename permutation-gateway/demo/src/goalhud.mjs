@@ -1875,14 +1875,35 @@ export function standingsHtml(rows, t = T()) {
  * "Keep looking" (it only closes the screen; the game stays as judged) — the WAI-ARIA APG modal dialog pattern
  * (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), WCAG 2.2 SC 2.4.3 Focus Order and SC 2.1.2 (Escape leaves).
  * Once per document; does nothing while there is no #demo-result.
+ * (fix-458, verify-pr458 BREAK-1/2) It stands down while a modal ABOVE it stands — the page's own stacking order: the load
+ * cover (loadcover.mjs, z-index 2147483000), then the upright notice (phonelayout.mjs #demo-upright, z-index 1000), then the
+ * result screen (z-index 200, the CSS above). Each of those holds the focus itself (coverFence, uprightFence); a second
+ * focusin fence pulling the other way recursed ("Maximum call stack size exceeded") and left the focus on "Keep looking"
+ * under the cover. So: no key, no focus while one of them stands; when the last one goes (the cover leaves <body>, the
+ * phone is turned upright or "Continue sideways anyway" is pressed) the focus comes to "Keep looking" — `pull`, also the
+ * result screen's own first focus. → `{pull, above}`, or undefined without a document.
  */
-export function resultKeys(doc) {
+export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upright' } = {}) {
   if (!doc?.addEventListener) return;
+  const win = doc.defaultView;
   const box = () => doc.getElementById('demo-result');
   const look = b => b.querySelector('[data-dr="look"]');
+  const above = () => {
+    const c = doc.getElementById(coverId);
+    if (c && !c.hidden) return true;
+    const up = doc.getElementById(uprightId);
+    return !!up && !up.hidden && !!win?.getComputedStyle && win.getComputedStyle(up).display !== 'none';
+  };
+  let pulling = false;
+  const pull = () => {
+    const b = box();
+    if (!b || pulling || above() || b.contains(doc.activeElement)) return;
+    pulling = true;
+    try { look(b)?.focus({ preventScroll: true }); } finally { pulling = false; }
+  };
   doc.addEventListener('keydown', e => {
     const b = box();
-    if (!b) return;
+    if (!b || above()) return;
     if (e.key === 'Escape') { e.preventDefault(); look(b)?.click(); return; }
     if (e.key !== 'Tab') return;
     const all = [...b.querySelectorAll('button:not([disabled])')];
@@ -1891,7 +1912,11 @@ export function resultKeys(doc) {
     e.preventDefault();
     all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true });
   }, true);
-  doc.addEventListener('focusin', e => { const b = box(); if (b && !b.contains(e.target)) look(b)?.focus({ preventScroll: true }); }, true);
+  doc.addEventListener('focusin', e => { const b = box(); if (b && !b.contains(e.target)) pull(); }, true);
+  // (what lifts a modal above it: the cover leaving <body>, the body class "Continue sideways anyway" sets, a turn of the phone)
+  if (win?.MutationObserver && doc.body) new win.MutationObserver(pull).observe(doc.body, { childList: true, attributes: true, attributeFilter: ['class'] });
+  win?.addEventListener?.('resize', pull);
+  return { pull, above };
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
@@ -2000,7 +2025,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (b.dataset.dgAct === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dgAct === 'eco') sendCaravan();
   });
-  resultKeys(doc);
+  const rkeys = resultKeys(doc);
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
     if (!b) return;
@@ -2045,8 +2070,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       doc.body.appendChild(box);
       // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
       //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
-      //  https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/; SC 2.4.3. resultKeys below holds it there)
-      box.querySelector('[data-dr="look"]')?.focus?.({ preventScroll: true });
+      //  https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/; SC 2.4.3. resultKeys holds it there — and gives it only once
+      //  no load cover or upright notice stands above the screen: fix-458)
+      rkeys?.pull();
     }
   }
 

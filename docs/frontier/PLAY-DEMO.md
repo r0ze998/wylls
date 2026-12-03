@@ -32,7 +32,8 @@ markers are already in place under the cover. A tap while the cover stands lands
 The keyboard reaches nothing under it either (the browser's own shortcuts — keys with Ctrl, ⌘ or Alt, and the F
 keys: reload, find, zoom — still work): the cover holds the focus, so Tab, Enter and Space reach no button, and a
 screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
-cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
+cover asks for the focus meanwhile, it gets the focus when the cover goes (unless the turn-your-phone notice stands
+then: the notice keeps the focus on its button; fix-458). After the cover, nothing on the nation
 picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
 for a frame, and "Loading the candidate places…" shows only when reading your nation's places takes 0.5 s or more (never for
 the re-read each turn; fix-flicker).
@@ -147,7 +148,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
     A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
-    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit).
+    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
