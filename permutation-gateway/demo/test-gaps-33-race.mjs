@@ -78,7 +78,8 @@ function countSigns() {
 
 const AI = /\bA\.?I\.?\b|人工知能|\bNPC\b|\bCPU\b|\bbot\b|season|シーズン/i;
 const NAMES = { en: ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'], ja: ['アステル', 'ボレアリス', 'シンダー', 'ダンマー', 'エンバー', 'フィヨルダル'] };
-const LINE = { en: /^Race: .+ · You: .+$/, ja: /^競争：.+ · あなた：.+$/ };
+// (#433 recs-lp48, owner Q-LP48-2 (a): an untimed great-work rival is "Closest rival: …" / 「いちばん近いライバル：…」)
+const LINE = { en: /^(?:Race|Closest rival): .+ · You: .+$/, ja: /^(?:競争|いちばん近いライバル)：.+ · あなた：.+$/ };
 const COUNT = { en: /\(science (\d)\/3\) — about (\d+) turns? to win/, ja: /（科学 (\d)\/3）勝利まで約(\d+)ターン/ };
 const DONE = { en: /\(science [23]\/3\) — its win is being confirmed/, ja: /（科学 [23]\/3）勝ちを確かめています/ };   // (at 2/3 for one turn: D-verify-race-5)
 

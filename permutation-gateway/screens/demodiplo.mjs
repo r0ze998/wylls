@@ -299,18 +299,35 @@ export const truceOn = (st, a, c, b) => isNation(a) && isNation(c) && st.truces.
  * → `{ok: true, truce}` or `{ok: false, code}` (NotStarted, BadData, Done, Party, NoWar, Busy, Recent, Refused).
  */
 export function mediate(st, { by, a, b: c, bell, accepts = () => true }) {
-  if (st.start === null) return { ok: false, code: 'NotStarted' };
-  if (![by, a, c].every(isNation) || a === c || !Number.isInteger(bell)) return { ok: false, code: 'BadData' };
-  if (st.reach) return { ok: false, code: 'Done' };
-  if (by === a || by === c) return { ok: false, code: 'Party' };
-  if (!warsOf(st, bell).some(w => pairKey(w.a, w.b) === pairKey(a, c))) return { ok: false, code: 'NoWar' };
-  if (st.truces.some(t => t.state === 'on' && t.by === by)) return { ok: false, code: 'Busy' };
-  if (st.truces.some(t => pairKey(t.a, t.b) === pairKey(a, c) && bell - t.bell < st.rules.pairGap)) return { ok: false, code: 'Recent' };
-  if (!accepts(a) || !accepts(c)) { st.log.push({ bell, kind: 'mediation-refused', by, a: Math.min(a, c), b: Math.max(a, c) }); return { ok: false, code: 'Refused' }; }
+  const why = mediateWhy(st, { by, a, b: c, bell, accepts });
+  if (why === 'Refused') st.log.push({ bell, kind: 'mediation-refused', by, a: Math.min(a, c), b: Math.max(a, c) });
+  if (why) return { ok: false, code: why };
   const t = { by, a: Math.min(a, c), b: Math.max(a, c), bell, end: bell + st.rules.truceBells, state: 'on' };
   st.truces.push(t);
   st.log.push({ bell, kind: 'truce', by, a: t.a, b: t.b, end: t.end });
   return { ok: true, truce: { ...t } };
+}
+
+/**
+ * Why mediate() would refuse `{by, a, b, bell, accepts}` now — its codes in its own order — or null when a press would make
+ * the truce. Pure: no log, nothing changed (fix-loop49, loop-play49 BREAK-2: the card asks it before it offers the button).
+ */
+export function mediateWhy(st, { by, a, b: c, bell, accepts = () => true }) {
+  if (st.start === null) return 'NotStarted';
+  if (![by, a, c].every(isNation) || a === c || !Number.isInteger(bell)) return 'BadData';
+  if (st.reach) return 'Done';
+  if (by === a || by === c) return 'Party';
+  if (!warsOf(st, bell).some(w => pairKey(w.a, w.b) === pairKey(a, c))) return 'NoWar';
+  // (a truce at its end stays 'on' until settleTruces runs in that turn's npc step: still the mediator's one truce)
+  if (st.truces.some(t => t.state === 'on' && t.by === by)) return 'Busy';
+  if (st.truces.some(t => pairKey(t.a, t.b) === pairKey(a, c) && bell - t.bell < st.rules.pairGap)) return 'Recent';
+  if (!accepts(a) || !accepts(c)) return 'Refused';
+  return null;
+}
+/** The first bell the pair a–c may be mediated again (`pairGap` after its last truce), or null when no truce stops it. */
+export function pairAgainAt(st, a, c) {
+  const last = st.truces.filter(t => pairKey(t.a, t.b) === pairKey(a, c)).reduce((m, t) => Math.max(m, t.bell), -Infinity);
+  return Number.isFinite(last) ? last + st.rules.pairGap : null;
 }
 
 /** Truces that reached their end unbroken are KEPT: the mediator's favour. → the kept truces. */
@@ -395,7 +412,7 @@ export function session(st, b, votes, spend = {}) {
 }
 
 /** What the page's goal card reads (inside GET /h/demo/goal): favour, opinions of the player, requests, wars, the next session, the last sessions. */
-export function recordOf(st, player, b, { votes = null } = {}) {
+export function recordOf(st, player, b, { votes = null, acceptsOf = () => true } = {}) {
   const others = Array.from({ length: NATIONS }, (_, n) => n).filter(n => n !== player);
   return { rules: { ...st.rules }, start: st.start, reach: st.reach, nextSession: st.reach ? null : nextSession(st, b), streak: st.streak ? { ...st.streak } : null,
     favour: [...st.favour], earned: [...st.earned],
@@ -403,7 +420,13 @@ export function recordOf(st, player, b, { votes = null } = {}) {
     leaning: votes ?? {}, pledge: isNation(player) ? { ...(st.pledges.get(player) ?? { vote: null, buy: 0, counter: {} }) } : null,
     requests: st.requests.filter(r => r.state === 'open').map(r => ({ id: r.id, nation: r.nation, mat: r.mat, amount: r.amount, filled: r.filled, lack: lackOf(st, r), until: r.until })),
     caravans: st.caravans.filter(c => c.state === 'road').map(c => ({ id: c.id, from: c.from, to: c.to, units: c.units, mat: c.mat, arrive: c.arrive, at: caravanAt(st, c, b) })),
-    wars: warsOf(st, b), truces: st.truces.filter(t => t.state === 'on').map(t => ({ ...t })),
+    // (fix-loop49, loop-play49 BREAK-2) each war carries why the player's press would be refused now (null: it would make
+    //  the truce; `acceptsOf(n, foe)` = the world's AI answer), and for 'Recent' the turn the pair may be mediated again
+    wars: warsOf(st, b).map(w => {
+      if (!isNation(player)) return w;
+      const why = mediateWhy(st, { by: player, a: w.a, b: w.b, bell: b, accepts: n => acceptsOf(n, n === w.a ? w.b : w.a) });
+      return { ...w, why, ...(why === 'Recent' ? { again: pairAgainAt(st, w.a, w.b) } : {}) };
+    }), truces: st.truces.filter(t => t.state === 'on').map(t => ({ ...t })),
     sessions: st.sessions.slice(-3).map(s => ({ bell: s.bell, no: s.no, base: [...s.base], total: [...s.total], chosen: s.chosen, streak: s.streak, votes: { ...s.votes } })),
     recent: st.log.filter(x => ['delivered', 'truce', 'truce-kept', 'truce-broken', 'mediation-refused', 'session'].includes(x.kind) && (x.kind === 'session' || x.from === player || x.by === player)).slice(-6).map(x => ({ ...x })) };
 }
