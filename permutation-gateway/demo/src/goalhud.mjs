@@ -2096,6 +2096,26 @@ export function standingsHtml(rows, t = T()) {
  * phone is turned upright or "Continue sideways anyway" is pressed) the focus comes to "Keep looking" — `pull`, also the
  * result screen's own first focus. → `{pull, above}`, or undefined without a document.
  */
+/**
+ * (fix-loop56, loop-play56 BREAK-1) The result card is its own scroll box (`.dr-card`, max-height 92vh): on a short window
+ * (a phone sideways, 667x375) its buttons start below the fold. resultKeys focuses with preventScroll — for the PAGE and the
+ * map behind the dialog, which must not move — so the browser did not scroll the card either, and "Keep looking" took the
+ * focus out of sight (y 493-532 of 375; Tab to "Play again" the same) — WCAG 2.2 SC 2.4.11 Focus Not Obscured. This scrolls
+ * the card ITSELF, only as far as needed to show `el` (the `block: 'nearest'` of scrollIntoView, without its walk up the
+ * ancestors: scrollTop of this one box, nothing else), `pad` px clear of its edge; an element taller than the box shows its top.
+ * → the scrollTop change asked (0: already in sight, or no layout — node, a fake page).
+ */
+export function revealInCard(card, el, pad = 8) {
+  if (!card?.getBoundingClientRect || !el?.getBoundingClientRect || card === el || !card.contains?.(el)) return 0;
+  const c = card.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const top = c.top + (card.clientTop || 0), bottom = top + card.clientHeight;
+  let d = 0;
+  if (r.bottom + pad > bottom) d = r.bottom + pad - bottom;
+  if (r.top - d - pad < top) d = r.top - pad - top;
+  d = Math.round(d);
+  if (d) card.scrollTop += d;
+  return d;
+}
 export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upright' } = {}) {
   if (!doc?.addEventListener) return;
   const win = doc.defaultView;
@@ -2125,10 +2145,15 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
     e.preventDefault();
     all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true });
   }, true);
-  doc.addEventListener('focusin', e => { const b = box(); if (b && !b.contains(e.target)) pull(); }, true);
+  // (fix-loop56 BREAK-1: a button of the screen that takes the focus — its first focus, the Tab ring, a click — is scrolled
+  //  into the card's own view: revealInCard; the page and the map stay as they are)
+  const reveal = (b, el) => revealInCard(b.querySelector('.dr-card'), el);
+  doc.addEventListener('focusin', e => { const b = box(); if (!b) return; if (!b.contains(e.target)) pull(); else reveal(b, e.target); }, true);
   // (what lifts a modal above it: the cover leaving <body>, the body class "Continue sideways anyway" sets, a turn of the phone)
   if (win?.MutationObserver && doc.body) new win.MutationObserver(pull).observe(doc.body, { childList: true, attributes: true, attributeFilter: ['class'] });
-  win?.addEventListener?.('resize', pull);
+  // (a turn of the phone changes the card's height: the focused button back in its view — on resize only, not on every
+  //  body change, so a player who scrolled the card up to read it is not pulled back down by a notice)
+  win?.addEventListener?.('resize', () => { pull(); const b = box(); if (b && !above() && b.contains(doc.activeElement)) reveal(b, doc.activeElement); });
   return { pull, above };
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
