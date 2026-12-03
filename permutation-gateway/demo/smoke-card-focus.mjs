@@ -7,7 +7,8 @@
 //
 //   node smoke-card-focus.mjs [--dir dist] [--view 1440x900,390x844] [--lang en,ja] [--waits 300,1000,2000,3000,5000] [--per 2] [--shots DIR]
 //
-//   F1  the card IS re-written while the player waits (a MutationObserver counts childList writes of #demo-goal): a wait
+//   F1  the card IS re-written while the player waits (a MutationObserver counts write batches anywhere in #demo-goal —
+//       childList, text or attributes: with the focus on a control the card is patched in place, fix-460): a wait
 //       with no write proves nothing, so the waits of 3 s or more of each view together must see at least one per press
 //       (a quiet 2 s can pass without a changed word; the writes come with the turn's tick and the race line)
 //   F2  Tab to a "Vote …" / "Abstain" button, wait W ms, Enter → the vote order lands (orders grow) — every press, every W;
@@ -18,6 +19,9 @@
 //   F5  the mouse as before: a click on a vote button lands (orders grow), the click shows no keyboard focus ring
 //       (:focus-visible false on what has the focus)
 //   F6  no page error, no request off the host
+//   F7  (fix-460, verify-pr460 HOLD) no focus event while the player rests on a button: the focused control stays the SAME
+//       node across the writes (cardMorph), so a screen reader has nothing to announce again — focusin events counted
+//       during every wait (F2) and the 5 s Fold rest (F3) must be 0, and the node at Enter is the node Tab reached
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
@@ -68,6 +72,11 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       fv: !!a?.matches?.(':focus-visible'), text: (a?.innerText || a?.getAttribute?.('aria-label') || a?.tagName || '').replace(/\s+/g, ' ').trim().slice(0, 40) };
   });
   const writes = () => page.evaluate(() => globalThis.__cardWrites ?? 0);
+  const focusins = () => page.evaluate(() => globalThis.__focusins ?? 0);
+  /** Mark the focused node; later: is the focus still on that very node (not a copy put in its place)? */
+  const markFocus = () => page.evaluate(() => { globalThis.__marked = document.activeElement; });
+  const sameNode = () => page.evaluate(() => document.activeElement === globalThis.__marked);
+  let parkedFocusins = 0, parkedMs = 0, sameAtEnter = 0, pressesN = 0;
   /** Tab (real keys) until the focus is on a card control matching `sel`; how many Tabs (-1: not reached). */
   const tabTo = async (sel, max = 260) => {
     for (let i = 0; i < max; i++) {
@@ -80,8 +89,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     await page.goto(`${o}${pre}?lang=${lang}`);
     await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
     for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
-    if (phone && vw > vh) await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {});
-    await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).click();
+    for (let i = 0; i < 6 && phone && vw > vh && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); }
+    // (the join is not what is judged: a DOM click — at 667x375 the bottom sheet covers the banner's centre, verify-pr460)
+    await page.locator('[data-act="pick-faction"]').nth(Number(opt.nation)).evaluate(e => e.click());
     await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
     for (let i = 0; i < 120; i++) { if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.posted != null)) break; await sleep(250); }
     await sleep(2500);
@@ -89,9 +99,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open' || document.body.dataset.drawer === 'open'); i++) {
       await page.locator('[data-act="drawer-close"]').first().click({ timeout: 2_000 }).catch(() => {}); await sleep(600);
     }
-    if (await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'))) { await page.locator('#demo-goal [data-dg="fold"]').click(); await sleep(400); }
+    if (await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('folded'))) { await page.locator('#demo-goal [data-dg="fold"]').evaluate(e => e.click()); await sleep(400); }
     await page.mouse.click(Math.round(vw / 2), 6).catch(() => {});   // the top edge: no control, the focus off the fold button
-    await page.evaluate(() => { document.activeElement?.blur?.(); globalThis.__cardWrites = 0; new MutationObserver(r => { globalThis.__cardWrites += r.filter(x => x.type === 'childList').length ? 1 : 0; }).observe(document.getElementById('demo-goal'), { childList: true }); });
+    await page.evaluate(() => { document.activeElement?.blur?.(); globalThis.__cardWrites = 0; new MutationObserver(() => { globalThis.__cardWrites++; }).observe(document.getElementById('demo-goal'), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'disabled', 'aria-pressed', 'data-amount', 'data-load', 'hidden'] }); globalThis.__focusins = 0; document.addEventListener('focusin', () => { globalThis.__focusins++; }, true); });
     await shot('01-joined');
     // F1/F2: the votes at a person's pace
     const VOTE = '#demo-goal [data-dg="vote"]';
@@ -101,8 +111,10 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
       if (tabs < 0) { check(false, `${TAG} W=${W}: Tab reached a vote button`); continue; }
       const at = await AE(), o0 = await orders(), w0 = await writes();
       if (k === 0 && W === WAITS[0]) await shot('02-vote-focused');
+      await markFocus(); const fi0 = await focusins();
       await sleep(W);
-      const before = await AE(), w1 = await writes();
+      const before = await AE(), w1 = await writes(), fi1 = await focusins(), same = await sameNode();
+      parkedFocusins += fi1 - fi0; parkedMs += W; pressesN++; if (same) sameAtEnter++;
       await page.keyboard.press('Enter');
       let o1 = o0;
       for (let i = 0; i < 30 && o1 <= o0; i++) { await sleep(100); o1 = await orders(); }
@@ -114,12 +126,16 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     const longW = Object.entries(tally).filter(([k]) => k.startsWith(`${TAG} `) && Number(k.split(' ')[1]) >= 3000);
     const longN = longW.reduce((a, [, v]) => a + v[1], 0), longWrites = longW.reduce((a, [, v]) => a + v[2], 0);
     check(longN === 0 || longWrites >= longN, `${TAG}: the card was re-written during the long waits (${longWrites} writes over ${longN} waits of 3 s or more)`);
+    check(parkedFocusins === 0 && sameAtEnter === pressesN, `${TAG}: F7 parked on vote buttons ${(parkedMs / 1000).toFixed(1)} s: ${parkedFocusins} focus events (${(parkedFocusins * 60000 / Math.max(1, parkedMs)).toFixed(1)}/min); the node at Enter was the node Tab reached ${sameAtEnter}/${pressesN}`);
     const after = await AE();
     check(!after.body, `${TAG}: after the last vote the focus is not on <body> ("${after.card ? 'the card' : after.text}")`);
     // F3: Fold with no key for 5 s
     const ft = await tabTo('#demo-goal [data-dg="fold"]');
-    const fw0 = await writes(); await sleep(5000);
-    const fa = await AE();
+    await markFocus();
+    const fw0 = await writes(), ffi0 = await focusins(); await sleep(5000);
+    const fa = await AE(), ffi = (await focusins()) - ffi0, fsame = await sameNode();
+    parkedFocusins += ffi; parkedMs += 5000;
+    check(ffi === 0 && fsame, `${TAG}: F7 the 5 s Fold rest: ${ffi} focus events, the same node ${fsame}`);
     check(ft > 0 && fa.dg === 'fold' && fa.conn && (await writes()) > fw0, `${TAG}: "Show/Fold" by Tab×${ft}, 5 s with no key (${(await writes()) - fw0} writes): focus "${fa.body ? 'BODY' : fa.text}"`);
     // F4: Contribute / caravan by Enter, when offered
     for (const [what, sel] of [['Contribute', '#demo-goal [data-dg="sci"]:not([disabled])'], ['caravan', '#demo-goal [data-dg="eco"]:not([disabled])']]) {

@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cardFocusKey, cardRefocus, cardHtml } from '../demo/src/goalhud.mjs';
+import { cardFocusKey, cardRefocus, cardHtml, cardMorph } from '../demo/src/goalhud.mjs';
 
 const src = readFileSync(new URL('../demo/src/goalhud.mjs', import.meta.url), 'utf8');
 
@@ -135,11 +135,132 @@ test('render: the name taken before the write, the focus given back after the ca
   const at = s => { const i = body.indexOf(s); assert.ok(i >= 0, s); return i; };
   const hold = at("if (!force && pressing && Date.now() - pressing < 3000) return;");
   const name = at('if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;');
-  const write = at('if (next !== html || force) { card.innerHTML = next; html = next; }');
+  const write = at('if (next !== html || force) { if (!(wasIn && was !== card && cardMorph(card, next, doc))) card.innerHTML = next; html = next; }');
   const shown = at('card.hidden = false;');
   const back = at('if (wasIn && kbKey) cardRefocus(card, kbKey, doc);');
   assert.ok(hold < name && name < write && write < shown && shown < back, 'hold → name → write → shown → focus back');
   // the pointer's hold (demo-goal-polish-1) as it was
   assert.match(src, /card\.addEventListener\('pointerdown', \(\) => \{ pressing = Date\.now\(\); \}\);/);
   assert.match(src, /for \(const ev of \['pointerup', 'pointercancel'\]\) card\.addEventListener\(ev, \(\) => setTimeout\(\(\) => \{ pressing = 0; \}, 400\)\);/);
+});
+
+// ---- fix-460 (verify-pr460 HOLD): the write while the focus is on a control patches the nodes in place (cardMorph) ----
+/** A small DOM: element/text nodes, attributes, data-* → dataset, a template whose innerHTML parses plain markup. Every
+ *  node that leaves the tree is counted (a focused one leaving = the browser's focus falling to <body>). */
+function miniDom() {
+  const doc = { removed: 0, inserted: 0 };
+  const node = (props) => Object.defineProperties({ parentNode: null, childNodes: [],
+    get firstChild() { return this.childNodes[0] ?? null; },
+    get nextSibling() { const k = this.parentNode?.childNodes; return k ? k[k.indexOf(this) + 1] ?? null : null; },
+    contains(x) { for (let n = x; n; n = n.parentNode) if (n === this) return true; return false; },
+    insertBefore(n, ref) { n.parentNode?.childNodes.splice(n.parentNode.childNodes.indexOf(n), 1); n.parentNode = this; const i = ref ? this.childNodes.indexOf(ref) : -1; if (i < 0) this.childNodes.push(n); else this.childNodes.splice(i, 0, n); doc.inserted++; return n; },
+    removeChild(n) { this.childNodes.splice(this.childNodes.indexOf(n), 1); n.parentNode = null; doc.removed++; if (n.contains(doc.activeElement)) doc.activeElement = doc.body; return n; },
+  }, Object.getOwnPropertyDescriptors(props));
+  const elem = (tag) => { const e = node({ nodeType: 1, nodeName: tag.toUpperCase(), tagName: tag.toUpperCase(), attributes: [],
+    getAttribute(k) { return this.attributes.find(a => a.name === k)?.value ?? null; },
+    hasAttribute(k) { return this.attributes.some(a => a.name === k); },
+    setAttribute(k, v) { const a = this.attributes.find(x => x.name === k); if (a) a.value = String(v); else this.attributes.push({ name: k, value: String(v) }); },
+    removeAttribute(k) { this.attributes = this.attributes.filter(a => a.name !== k); },
+    get dataset() { return Object.fromEntries(this.attributes.filter(a => a.name.startsWith('data-')).map(a => [a.name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase()), a.value])); },
+    get disabled() { return this.hasAttribute('disabled'); },
+    get text() { return this.childNodes.map(c => c.nodeType === 3 ? c.data : c.text).join(''); },
+    focus() { if (!this.disabled) doc.activeElement = this; } }); return e; };
+  const parse = (html, into) => {
+    const stack = [into];
+    for (const [, close, tag, attrs, text] of html.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/g)) {
+      const top = stack.at(-1);
+      if (text !== undefined) { const t = node({ nodeType: 3, nodeName: '#text', data: text }); t.parentNode = top; top.childNodes.push(t); continue; }
+      if (close) { stack.pop(); continue; }
+      const e = elem(tag); for (const [, k, v] of attrs.matchAll(/([a-z-]+)(?:="([^"]*)")?/g)) e.setAttribute(k, v ?? '');
+      e.parentNode = top; top.childNodes.push(e); if (!/^(br|img|input)$/.test(tag)) stack.push(e);
+    }
+  };
+  doc.body = elem('body');
+  doc.activeElement = doc.body;
+  doc.createElement = tag => { const e = elem(tag); if (tag === 'template') { e.content = node({ nodeType: 11, nodeName: '#document-fragment' }); Object.defineProperty(e, 'innerHTML', { set(h) { parse(h, e.content); } }); } return e; };
+  const card = elem('section'); card.ownerDocument = doc; card.parentNode = doc.body;
+  card.write = h => { card.childNodes = []; parse(h, card); };
+  return { doc, card, find: sel => { const out = []; const walk = n => { for (const c of n.childNodes) { if (c.nodeType === 1) { if (sel(c)) out.push(c); walk(c); } } }; walk(card); return out; } };
+}
+const cardMarkup = ({ race = 'Ember leads 2/3', turn = 12, busy = '', extra = false, pressed = 4, sciAmt = 40, sci = true } = {}) =>
+  `<header><b>Goal</b><span class="dg-pill">turn ${turn}</span><button type="button" data-dg="fold">Fold</button></header>` +
+  `<p class="dg-race">${race}</p>${extra ? '<p class="dg-alert">Rival near your keep</p>' : ''}<div class="dg-body"><ul>` +
+  [1, 4, ''].map(n => `<li><span class="dg-name">Vote ${n || 'abstain'}</span><button type="button" data-dg="vote" data-n="${n}"${pressed === n ? ' aria-pressed="true"' : ''}${busy === 'vote' ? ' disabled' : ''}>Vote</button></li>`).join('') +
+  `</ul>${sci ? `<p class="dg-sci">Tech <button type="button" data-dg="sci" data-tech="2" data-amount="${sciAmt}">Contribute ${sciAmt}</button></p>` : ''}</div>`;
+
+test('fix-460: 40 writes (words, counts, a line in and out, Contribute 40→55) with the focus on "Vote 4" — the SAME node throughout, no refocus needed', () => {
+  const { doc, card, find } = miniDom();
+  card.write(cardMarkup());
+  const vote4 = find(e => e.dataset.n === '4')[0];
+  vote4.focus();
+  let refocus = 0;
+  for (let i = 0; i < 40; i++) {
+    const key = cardFocusKey(doc.activeElement);
+    assert.equal(cardMorph(card, cardMarkup({ race: `Ember leads ${i}/9`, turn: 12 + i, extra: i % 3 === 1, sciAmt: 40 + i, pressed: i % 2 ? 1 : 4 }), doc), true);
+    if (cardRefocus(card, key, doc) !== null) refocus++;
+    assert.equal(doc.activeElement, vote4, `write ${i + 1}: still the very node`);
+    assert.equal(card.contains(vote4), true);
+  }
+  assert.equal(refocus, 0, 'no .focus() at all: no focus event for a screen reader to announce');
+  // the card really changed: the words and attributes of the last markup
+  assert.equal(find(e => e.getAttribute('class') === 'dg-race')[0].text, 'Ember leads 39/9');
+  assert.equal(find(e => e.dataset.dg === 'sci')[0].text, 'Contribute 79');
+  assert.equal(find(e => e.dataset.dg === 'sci')[0].getAttribute('data-amount'), '79');
+  assert.equal(find(e => e.getAttribute('aria-pressed') === 'true')[0].dataset.n, '1');
+  assert.equal(find(e => e.getAttribute('class') === 'dg-alert').length, 0, 'a line gone is gone');
+});
+
+test('fix-460: the patched card equals a fresh write of the same markup (same tags, attributes, words, order)', () => {
+  const shape = n => n.nodeType === 3 ? `#${n.data}` : `<${n.tagName} ${n.attributes.map(a => `${a.name}=${a.value}`).sort().join(' ')}>${n.childNodes.map(shape).join('')}`;
+  const steps = [{}, { extra: true }, { extra: true, sci: false }, { busy: 'vote' }, { sci: true, sciAmt: 55 }, { extra: true, race: 'x' }, {}];
+  const { doc, card, find } = miniDom();
+  card.write(cardMarkup());
+  find(e => e.dataset.n === '1')[0].focus();
+  for (const st of steps) {
+    cardMorph(card, cardMarkup(st), doc);
+    const fresh = miniDom(); fresh.card.write(cardMarkup(st));
+    assert.equal(card.childNodes.map(shape).join(''), fresh.card.childNodes.map(shape).join(''), JSON.stringify(st));
+  }
+});
+
+test('fix-460: a line inserted ABOVE the focused row keeps the row (the old rows are not re-used for the new line)', () => {
+  const { doc, card, find } = miniDom();
+  card.write(cardMarkup());
+  const sci = find(e => e.dataset.dg === 'sci')[0];
+  sci.focus();
+  cardMorph(card, cardMarkup({ extra: true, sciAmt: 41 }), doc);
+  assert.equal(doc.activeElement, sci);
+  cardMorph(card, cardMarkup({ extra: false, sciAmt: 42 }), doc);
+  assert.equal(doc.activeElement, sci);
+  assert.equal(sci.text, 'Contribute 42');
+});
+
+test('fix-460: the focused control gone (tech learned) — it leaves, the focus is put on the card by cardRefocus, never on another button', () => {
+  const { doc, card, find } = miniDom();
+  card.write(cardMarkup());
+  find(e => e.dataset.dg === 'sci')[0].focus();
+  const key = cardFocusKey(doc.activeElement);
+  cardMorph(card, cardMarkup({ sci: false }), doc);
+  assert.equal(doc.activeElement, doc.body, 'the browser drops it with the node');
+  assert.equal(cardRefocus(card, key, doc), 'card');
+  assert.equal(doc.activeElement, card);
+});
+
+test('fix-460: a vote is never patched into another nation\'s vote (controls match by name only)', () => {
+  const { doc, card, find } = miniDom();
+  card.write('<ul><li><button type="button" data-dg="vote" data-n="1">Vote 1</button></li><li><button type="button" data-dg="vote" data-n="4">Vote 4</button></li></ul>');
+  const v4 = find(e => e.dataset.n === '4')[0];
+  v4.focus();
+  // nation 1 gone from the list: the row of 1 must not become the row of 4 by position
+  cardMorph(card, '<ul><li><button type="button" data-dg="vote" data-n="4">Vote 4 (2)</button></li></ul>', doc);
+  assert.equal(doc.activeElement, v4);
+  assert.equal(v4.dataset.n, '4');
+  assert.equal(v4.text, 'Vote 4 (2)');
+  assert.equal(find(e => e.dataset.n === '1').length, 0);
+});
+
+test('fix-460: render patches only while the focus is on a card control — the mouse/idle path still writes innerHTML', () => {
+  const body = src.slice(src.indexOf('  function render(force = false) {'), src.indexOf('  function placeFlags() {'));
+  assert.match(body, /if \(!\(wasIn && was !== card && cardMorph\(card, next, doc\)\)\) card\.innerHTML = next;/);
+  assert.equal(typeof cardMorph(null, ''), 'boolean');
 });

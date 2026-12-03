@@ -1925,6 +1925,65 @@ export function cardRefocus(card, key, doc = card?.ownerDocument) {
   if (doc?.activeElement !== card) card.focus({ preventScroll: true });
   return 'card';
 }
+/**
+ * (fix-460, verify-pr460 HOLD) The card's new markup written INTO the nodes already on the page, while the focus is on a
+ * control of the card. innerHTML made a new button on every write (about every 1.5 s) and cardRefocus focused it: a new
+ * focus event each time (38–39 a minute), which a screen reader announces anew — "Vote Borealis, button" over and over,
+ * cutting into everything else it reads. Patched in place (the morphdom / idiomorph way: github.com/patrick-steele-idem/
+ * morphdom, github.com/bigskysoftware/idiomorph), the focused button is the SAME node before and after: no focus event,
+ * nothing to announce, the Enter goes where it went; only its words and attributes change. A control is matched only by
+ * its name (cardFocusKey: never "Vote Ember" patched into "Vote Borealis"), other elements by tag and id, preferring the
+ * same class and the same controls inside; a node holding the focus is never removed to reach a later match. When the
+ * focused control is gone after all (the tech learned, a row rebuilt), cardRefocus does as before.
+ * `card`: the element whose children are replaced; `next`: the markup; → true (patched), false (no template: caller
+ * writes innerHTML).
+ */
+const CARD_CTRL = /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/;
+function morphPair(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return 0;
+  if (a.nodeType !== 1) return 2;
+  if (CARD_CTRL.test(a.tagName ?? '')) return cardFocusKey(a) === cardFocusKey(b) ? 2 : 0;
+  if ((a.getAttribute('id') ?? '') !== (b.getAttribute('id') ?? '')) return 0;
+  if ((a.getAttribute('class') ?? '') !== (b.getAttribute('class') ?? '')) return 1;
+  // the same row only when it holds the same controls (or none): the row of "Vote 1" is not the row of "Vote 4"
+  const ka = morphKeys(a), kb = morphKeys(b);
+  return (!ka.size && !kb.size) || [...ka].some(k => kb.has(k)) ? 2 : 1;   // 2 strong, 1 soft
+}
+function morphKeys(n, out = new Set()) {
+  for (const c of n.childNodes) if (c.nodeType === 1) { const k = CARD_CTRL.test(c.tagName ?? '') ? cardFocusKey(c) : null; if (k) out.add(k); else morphKeys(c, out); }
+  return out;
+}
+function morphInto(a, b, focus) {
+  if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  morphKids(a, b, focus);
+}
+function morphKids(a, b, focus) {
+  const holds = n => !!focus && (n === focus || (n.nodeType === 1 && !!n.contains?.(focus)));
+  const want = [...b.childNodes];
+  let o = a.firstChild;
+  for (let i = 0; i < want.length; i++) {
+    const n = want[i];
+    const p = o ? morphPair(o, n) : 0;
+    if (p === 2) { morphInto(o, n, focus); o = o.nextSibling; continue; }
+    // a later old node that is this one (strong), with nothing holding the focus in between: the ones before it go
+    let m = o?.nextSibling ?? null, crosses = !!o && holds(o);
+    while (m && morphPair(m, n) !== 2) { crosses ||= holds(m); m = m.nextSibling; }
+    if (m && !crosses) { while (o !== m) { const x = o.nextSibling; a.removeChild(o); o = x; } morphInto(o, n, focus); o = o.nextSibling; continue; }
+    // the old node like this one (soft), unless a later new node is that old node exactly
+    if (p === 1 && !want.slice(i + 1).some(w => morphPair(o, w) === 2)) { morphInto(o, n, focus); o = o.nextSibling; continue; }
+    a.insertBefore(n, o);
+  }
+  while (o) { const x = o.nextSibling; a.removeChild(o); o = x; }
+}
+export function cardMorph(card, next, doc = card?.ownerDocument) {
+  const t = doc?.createElement?.('template');
+  if (!card || !t || !('content' in t)) return false;
+  t.innerHTML = next;
+  morphKids(card, t.content, doc.activeElement);
+  return true;
+}
 /** One standing in words (`t.standPath`). Pure. */
 export function standWords(p, t = T()) {
   if (!p) return t.standNone;
@@ -2075,7 +2134,9 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
-    if (next !== html || force) { card.innerHTML = next; html = next; }
+    // (fix-460: with the focus on a control of the card, the new markup is patched into the nodes on the page — cardMorph —
+    //  so that control stays the same node: no new focus event, nothing re-announced; otherwise written anew as before)
+    if (next !== html || force) { if (!(wasIn && was !== card && cardMorph(card, next, doc))) card.innerHTML = next; html = next; }
     card.hidden = false;
     if (wasIn && kbKey) cardRefocus(card, kbKey, doc);
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
