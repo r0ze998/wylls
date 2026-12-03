@@ -75,6 +75,7 @@
   - #377（㉔-1）：`web-frontier-hand`・`web-frontier-land`・`web-frontier-next-host-other-village` と、新しい `web-frontier-test-gaps-20-ux24-1`。
   - #376（㉒）：`frontier-local-play-win-paths`。それに workstream 13 の `local-item22`・`local-item22-verify`。workstream 13 の試験を動かす段はそれまで 1 つもなかったので、gateway job に段「Workstream 13 local resident, item ㉒ tests (key-free)」を足しました。client の引数と exit 64 の 2 件（`local-item22-client.test.mjs`。import の先で ④ の runexec を起動する）は分けて、`key-tests` に残します。
   - 2026-12-02 追加（#406・#409）：workstream 13 の鍵なしの段がもう 1 つあります。「Workstream 13 local resident, #406 tile/final deadlock and the other reviewed local tests (key-free)」が `test/local-res2*.test.mjs` を動かします（`node-key-reviewed.txt` で認めたファイルだけ。runexec を起動するものは `key-tests` のまま）。
+  - 2026-12-03 追加（#428）：workstream 13 の鍵なしの段がさらに 2 つあります（合わせて 4 つ）。「Workstream 13 local resident, build-first plans, the research pledge and plan-step commitments (key-free)」と「Workstream 13 local resident, threat and peace cap in plans, ResearchApply (key-free)」です。動かす試験のファイルは ci.yml のその段が正です。
   - #373：新しい `web-frontier-test-gaps-20-end`（城の手順の 5 ターン・200 兵が、PLAY-DEMO の英日の文と同じこと）。
   - どれも、no-keys-guard の下で NoKeysGuard 0 回、fetch・接続・子プロセス 0 回でした（`wylls-grok-state/evidence/test-gaps-20/trap-run.txt`）。
 - **PR に main をマージする人へ（2026-12-02 追加、#393）**：`git merge origin/main` のあとは、ほかのファイルの衝突を先に解いてから `node scripts/ci/repin-node-key-reviewed.mjs` を走らせ、出力（re-pinned・HAND-MERGED の一覧）を読んでから commit します。`scripts/ci/node-key-reviewed.txt` がぶつかっていなくても走らせます（マージ後の木では `closure=` が古くなることがあるため）。exit 2（NEEDS REVIEW・REFUSED）のときは止めて、その試験を読み直します（この道具は初めてのレビューを書きません）。手順・終了コード・出力の読み方は、下の「PR に main をマージしたあとの re-pin」にあります。
@@ -96,7 +97,7 @@
 2. `node-key-reviewed.txt` と `node-key-tests.txt` **以外**の衝突を、先に全部解きます（道具は作業木を「マージ済みの木」として読み、digest を計算します）。この 2 つのファイルの衝突の印は、そのままで構いません。
 3. `node scripts/ci/repin-node-key-reviewed.mjs` を走らせます。引数は要りません。
    - マージの途中（`MERGE_HEAD` がある）：main = `MERGE_HEAD`、PR = `HEAD`。
-   - マージの commit のあと（`HEAD` の親が 2 つ）：main = `HEAD^2`、PR = `HEAD^1`。もう一度走らせても、何も変わりません。
+   - マージの commit のあと（`HEAD` の親が 2 つ）：main = `HEAD^2`、PR = `HEAD^1`。同じ日（日本時間）のうちなら、もう一度走らせても何も変わりません（re-pin した行の注記には走らせた日の日付が入るので、別の日に走らせると注記の日付が変わります）。
    - どちらでもないとき：`--main <ref> --pr <ref>` を渡します（渡さないと exit 64）。`--base <ref>` は省くと `git merge-base` です。引数はこの 3 つだけで、試しに走らせるだけの引数（dry-run）はありません。
 4. 出力を読みます（下の表）。exit 0 なら、`git add scripts/ci/node-key-reviewed.txt scripts/ci/node-key-tests.txt` をして commit します。道具が書くのはこの 2 ファイルだけで、`git add` も commit もしません。
 5. commit の文には、main の sha と、最後の `totals:` の行を写しておきます（あとで読む人が、re-pin が機械的だったと分かります）。

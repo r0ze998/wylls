@@ -220,7 +220,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   castles for 20 turns each. The game is over." (owner r0ze 2026-11-30 Q-LP40-4 (b)).
   The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
   (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
-  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  explorations, techs learned and great-work caravans (§7); there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
   (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
   tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
   beside it. A line without a place (a march's result) has no pin.
@@ -369,7 +369,9 @@ that favour science. The header shows "Techs k/3".
   ("Warning: Borealis knows 2 of the 3 techs it needs to win by science.") and at 3 ("… wins by science at the end of
   this turn."). The 2-of-3 warning ends with how to race it: "To race it: contribute science to the techs you still
   lack, or win first by another path." (owner Q-LP41-7 a).
-- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with all four paths, main ef9fa734f). Left alone,
+- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with the castles, science, the great work and
+  the marker; measured at main ef9fa734f, before the world council was added — §2e: with the council on, none of 720
+  games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
   Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
@@ -463,7 +465,8 @@ claims. The header shows "Marker N/65" (your own hold).
 
 The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
 numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
-of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`).
+of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`) — without `diplomacy: true`: they were
+measured before the world council (§2e has the games with it).
 
 ## 2e. The world council: be chosen at 2 councils in a row (diplomacy, #392)
 
@@ -579,8 +582,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
-   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, or the
-   unexplored marker." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
+   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
+   unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
    loop-play41 BREAK-1). The guide's steps themselves lead to the castles only.
 2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
@@ -712,6 +715,8 @@ changes (`demo/src/bgmhud.mjs`):
 | a traveler's panel is open | `caravan_trade` |
 | you are fighting: a clash of yours on a flag castle's tile | `castle_siege` |
 | you are fighting: a clash of yours anywhere else | `war` |
+| a caravan of yours is on the road to your great work | `caravan_trade` |
+| you lead in science (you know at least one tech and no nation knows more), or you contributed science in the last 5 turns | `research` |
 | otherwise | `map_peace` |
 | the result: once | `victory` or `defeat` |
 
@@ -730,7 +735,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; four of them (`exploration`, `research`, `diplomacy`, `night_ambient`) are in the pack but never played: the
+  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
   demo has no moment for them yet.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.

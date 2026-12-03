@@ -92,7 +92,8 @@ carries one, must be the issuer's own origin or `https://chatgpt.com`: that seco
 ### Public read-only server and audit (2026-11-20)
 
 Not started by anything; loopback only (`WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1` is a decision for r0ze). Settings:
-`bin/public-settings.mjs`. Policy, defaults and open questions: [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md). It applies
+`bin/public-settings.mjs`. Policy, defaults and r0ze's
+questions (§9; every recommendation approved 2026-12-02): [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md). It applies
 **no fog** (public chain data: PUBLIC-EXPOSURE §1). An http `WYLLS_MCP_PUBLIC_ORIGIN` is accepted on loopback only;
 audit lines older than 14 days are dropped when the origin is public (`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS`,
 PUBLIC-EXPOSURE §6, §10); the audit salt is fixed per world (a 0600 file `<audit>.salt.<program>.<world record>`,
