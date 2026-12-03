@@ -105,6 +105,7 @@ test('seeded games (idle and active, start before and after its turn\'s npc step
     for (const g of L.filter(x => !x.result && x.science?.start != null)) for (const n of fin.nations) {
       const p = sciOf(g, n);
       if (!p || p.k === 0 || p.k >= 3) continue;
+      if (p.left === null && g.turn >= fin.bell) continue;   // (combined with #435: its replay gives no count once the judged turn has passed)
       assert.equal(g.turn + p.left, Math.max(g.turn + 1, fin.bell), `${tag} t${g.turn}: ${NAMES[n]} ${p.k}/3 "about ${p.left} turns", judged t${fin.bell}`);
       looks++;
     }
