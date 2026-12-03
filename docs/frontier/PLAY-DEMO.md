@@ -787,8 +787,8 @@ changes (`demo/src/bgmhud.mjs`):
   button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
   sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch.
 
-Code: `permutation-server/web/frontier/app.mjs:5054`–`5058` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3822` (the number in the tooltip), `app.mjs:5035`–`5052` (Escape), `app.mjs:3162`–`3167` (the speaker's name),
+Code: `permutation-server/web/frontier/app.mjs:5081`–`5085` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3841` (the number in the tooltip), `app.mjs:5061`–`5080` (Escape), `app.mjs:3180`–`3185` (the speaker's name),
 `permutation-gateway/demo/src/goalhud.mjs:1989`–`2069` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
 `goalhud.mjs:2099` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 

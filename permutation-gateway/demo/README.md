@@ -322,7 +322,7 @@ The focus helpers, by who holds the keyboard (top of the stacking order first):
   disabled: the focus waits on the card, `tabindex="-1"`, and goes back when the control is enabled).
 
 The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, Escape) are in
-`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5034).
+`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5060).
 
 Tests:
 

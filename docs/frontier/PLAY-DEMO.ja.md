@@ -656,8 +656,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
   カードが開いているかどうかを伝えます。上の帯のスピーカーのボタンの名前は、押すと何が起きるか（「音を消す」か「音を出す」。
   7 章）で、押された／押されていないの切り替えではありません。
 
-コード：`permutation-server/web/frontier/app.mjs:5054`〜`5058`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
-`app.mjs:3822`（吹き出しの番号）、`app.mjs:5035`〜`5052`（Esc）、`app.mjs:3162`〜`3167`（スピーカーの名前）、
+コード：`permutation-server/web/frontier/app.mjs:5081`〜`5085`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
+`app.mjs:3841`（吹き出しの番号）、`app.mjs:5061`〜`5080`（Esc）、`app.mjs:3180`〜`3185`（スピーカーの名前）、
 `permutation-gateway/demo/src/goalhud.mjs:1989`〜`2069`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
 `goalhud.mjs:2099`（`resultKeys`）、`permutation-gateway/demo/src/phonelayout.mjs:186`（`uprightFence`）。
 
