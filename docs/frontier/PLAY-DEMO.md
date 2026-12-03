@@ -66,10 +66,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
   tech; from its first tech on, counted to the turn the world JUDGES the win: one turn before the turn the record stamps
   on its third tech (a rival learns in its turn's orders, and the turn before is judged after them), at least 1 while it
-  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns are counted from where its research
-  really started: a village placed after that turn's AI orders gives a rival's first tech one turn more (37 turns, then 36
-  each), and the count no longer reads that turn as a slower pace — unless another nation's tech made one of its techs
-  cheaper, when it stays as it was (fix-sci-pace). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns
+  are counted from where its research really started: when your village was placed after that turn's rival orders, a
+  rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
+  when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
+  read 1–2 turns high). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
@@ -88,7 +89,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   castles) — its win is being confirmed"), and the result was your science
   alone. Your own science counts at the turn the judge will give it, not the turn the record says your 3rd tech came: the
   judge of a turn runs about a turn later, so a tech you learn on turn 135 is judged at 134 (or 133 when you learn it in
-  the first minute of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
+  the first minute or so of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
   next to Ember's castles at 135 still named Ember after #436. The turn order is checked for a rival's castles only: a
   rival at its science or great-work goal (or with the marker held 65 turns, or chosen at 2 councils) stays named: the judge counts every nation at that goal when it runs,
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
