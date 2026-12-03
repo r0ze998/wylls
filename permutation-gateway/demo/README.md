@@ -293,7 +293,10 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
 - `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
   keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
   focus goes to the same control in the new view, else to the card that held it (`#hp-build`), else to the drawer's body
-  (`web/frontier/hud/kbfocus.mjs`). One Tab after Join reaches "Choose your first building". A click moves nothing. Joins (the page signs).
+  (`web/frontier/hud/kbfocus.mjs`). One Tab after Join reaches "Choose your first building". A click moves nothing.
+  fix-462: every drawer form (Train, Muster, Garrison, Vigil …) pressed by Enter and then Enter ×3 more sends no order
+  of another kind (never a lookalike control), and 30 s with no input after Build and after the forms make at most 1
+  focus event (the same view is patched in place while the focus is in the drawer). Joins (the page signs).
 - The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
   `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
   `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line

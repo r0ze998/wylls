@@ -152,6 +152,12 @@ function morphInto(a, b, focus) {
   for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !(landed && KEEP.has(name))) a.removeAttribute(name);
   for (const x of [...b.attributes]) if (a.getAttribute(x.name) !== x.value && !(landed && KEEP.has(x.name))) a.setAttributeNS(x.namespaceURI, x.name, x.value);
   morphKids(a, b, focus);
+  // (an attribute is not the live state: a control bound to the store — data-bind, data-act — shows what the new markup
+  //  says, as a new node would; a field the person typed in is keepState's to restore)
+  if ((a.tagName === 'INPUT' || a.tagName === 'SELECT') && (a.dataset?.bind || a.dataset?.act)) {
+    if (a.type === 'radio' || a.type === 'checkbox') a.checked = a.hasAttribute('checked');
+    else if (a.tagName === 'SELECT') { const o = [...a.options].find(x => x.defaultSelected) ?? a.options[0]; if (o && !o.selected) o.selected = true; }
+  }
 }
 function morphKids(a, b, focus) {
   const holds = n => !!focus && (n === focus || (n.nodeType === 1 && !!n.contains?.(focus)));
