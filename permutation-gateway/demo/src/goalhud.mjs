@@ -1697,7 +1697,7 @@ const CSS = `
 #demo-result .dr-path{margin:0 0 6px;font-weight:700;color:#1f4d44}
 #demo-goal.dg-auto-fold .dg-body,#demo-goal.dg-off{display:none}
 #demo-goal.dg-march-fold .dg-body{display:none}
-#demo-goal.composing .dg-me,#demo-goal.composing .dg-ended,#demo-goal.composing .dg-rule,#demo-goal.composing .dg-rival,#demo-goal.composing .dg-muted{display:none}
+#demo-goal.composing:not(.dg-judged) .dg-me,#demo-goal.composing:not(.dg-judged) .dg-ended,#demo-goal.composing:not(.dg-judged) .dg-rule,#demo-goal.composing:not(.dg-judged) .dg-rival,#demo-goal.composing:not(.dg-judged) .dg-muted{display:none}
 #demo-goal li button{min-height:30px;touch-action:manipulation}
 #demo-goal.dg-flash{animation:dg-flash 1.1s ease-in-out 0s 6;border-color:#ff6a55}
 #demo-goal li.dg-alert{background:rgba(224,96,79,.28);outline:1px solid #e0604f;border-radius:4px}
@@ -1706,7 +1706,7 @@ const CSS = `
 #demo-goal.composing{z-index:37}
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
-#demo-goal.dg-tight .dg-me,#demo-goal.dg-tight .dg-ended,#demo-goal.dg-tight .dg-rule,#demo-goal.dg-tight .dg-rival,#demo-goal.dg-tight .dg-muted{display:none}
+#demo-goal.dg-tight:not(.dg-judged) .dg-me,#demo-goal.dg-tight:not(.dg-judged) .dg-ended,#demo-goal.dg-tight:not(.dg-judged) .dg-rule,#demo-goal.dg-tight:not(.dg-judged) .dg-rival,#demo-goal.dg-tight:not(.dg-judged) .dg-muted{display:none}
 .demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px system-ui,sans-serif;color:#fff;text-align:center}
@@ -2288,6 +2288,12 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const t = T(), m = cardModel(g);
     if (ecoSaid && ecoSaidGone(g, ecoSaidId)) { ecoSaid = ''; ecoSaidId = null; }
     const composing = !!doc.getElementById('mc-title');
+    // (fix-loop55, loop-play55 nit-1: a phone composing a march trims the card to its castles — `composing` hides the
+    //  claim, rule and muted lines —, but once the game has a result the card stands as judged (PLAY-DEMO "After the
+    //  result"): the ended line and every "at the end (turn N)" row stay, with a march drafted too)
+    // (fix-desktop-judged, D-verify-pr463-1: the same holds for a desktop's tight rail — `dg-tight`, a march drafted with
+    //  under 420px above the rail's top item, e.g. "While you wait" standing — the card keeps them and scrolls inside)
+    card.classList.toggle('dg-judged', !!m.result);
     if (!force && pressing && Date.now() - pressing < 3000) return;
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
