@@ -2,7 +2,9 @@
 // JUDGE posts: goalhud sciJudgeLeft in pathsOf) that no PR-CI test saw (reports/test-gaps-38.md). One deliberate break at
 // a time on main with the unmerged test-gaps-35/36/37b files laid over: these stayed green.
 // Hand-made goal records at the world's even pace (research from 43, a rival's techs at 79 and 115 → its third at 151,
-// judged 150), an idle player. Not pinned here, on purpose: which of two rivals with the SAME turn is named (Q-LP50-1),
+// judged 150), an idle player. Not pinned here, on purpose: which of two rivals with the SAME turn is named, whether
+// nations on one path are named together and which of two rivals within 2 turns stands first (Q-LP50-1, open — so every
+// record whose rival is NAMED has one science rival, and a castle rival is not put within 2 turns AHEAD of it: T4),
 // the count of a rival whose techs a researching player made cheaper (Q-TG33-1, #435), the pace after a start late in
 // its turn (#450), the player's own science turn (#448), a learn inside the judge's delay (Q-VP436-1: the lag's size is
 // read from SCI_JUDGE_LAG, pinned once by fix-sci-estimate's own test).
@@ -23,8 +25,9 @@ const RULES = { need: 3, cost: 60, discountBpsPerNation: 2000, discountMaxNation
 const techs = () => [0, 1, 2, 3].map(i => ({ id: i, key: `t${i}`, cost: 60, pledged: 0, known: false, first: null, knownBy: [] }));
 const none = () => [null, null, null, null];
 const FAV = ['diplomacy', 'science', 'diplomacy', 'territory', 'science', 'territory'];
-/** Aster (0) the idle player; `who` the nations researching at the even pace (learn bells `sci`); `extra` laid over the record. */
-const rec = ({ turn, sci = turn >= 115 ? [79, 115, null, null] : [79, null, null, null], who = [1, 4], start = 43, extra = {} }) => {
+/** Aster (0) the idle player; `who` the nations researching at the even pace (learn bells `sci`); `extra` laid over the record.
+ *  (verify-pr456: one researching rival by default — two at the same pace would pin Q-LP50-1's "named together".) */
+const rec = ({ turn, sci = turn >= 115 ? [79, 115, null, null] : [79, null, null, null], who = [1], start = 43, extra = {} }) => {
   const at = [0, 1, 2, 3, 4, 5].map(n => (who.includes(n) ? [...sci] : none()));
   return { v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn, turnSecs: 12, posted: start, player: 0,
     castles: [], progress: [], leader: null, nextWave: null, waveTroops: 0, late: false, result: null,
@@ -44,7 +47,7 @@ test('T1 sciJudgeLeft: every whole count above the lag is moved by it (2 … 400
 });
 
 test('T2 pathsOf counts a rival\'s science from the turn it is ASKED for, not the record\'s own turn', () => {
-  const g = rec({ turn: 120 });
+  const g = rec({ turn: 120, who: [1, 4] });   // (two nations' counts are read here; no rival is named)
   assert.equal(sciOf(g, 1).left, 151 - LAG - 120, 'at the record\'s turn');
   for (const at of [116, 121, 125, 140, 149]) {
     assert.equal(sciOf(g, 1, at).left, Math.max(1, 151 - LAG - at), `asked for t${at}`);
@@ -76,14 +79,15 @@ test('T3 the judged turn is counted for any rival nation that researches, in any
 
 test('T4 the race line RANKS a science rival by the same judged-turn count it shows (castles one turn later are not named)', () => {
   // Dunmar holds 3/3 castles (2 held long: further along than science 2/3) and reaches its win one turn AFTER the judge
-  // posts Borealis's science — or one turn before it
+  // posts Borealis's science — or three turns before it (verify-pr456: not one turn before — Q-LP50-1 (a) would put a
+  // science estimate in front of an exact count within 2 turns; science first when it is the sooner holds under every answer)
   const castlesAt = reachAt => ({ progress: [{ nation: 3, held: 3, own: 1, captured: 3, capturedLong: 2, reachAt }] });   // (no `castles` list: the row's counts stand as given, countsAt)
-  for (const t of [120, 135, 147]) {
+  for (const t of [120, 135, 145]) {
     const sciTurn = 151 - LAG;   // the turn the judge posts the science win
     let r = H.raceModel(rec({ turn: t, extra: castlesAt(sciTurn + 1) }));
     assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left], [1, 'science', sciTurn - t], `t${t}: science (judged t${sciTurn}) before castles at t${sciTurn + 1}`);
-    r = H.raceModel(rec({ turn: t, extra: castlesAt(sciTurn - 1) }));
-    assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left], [3, 'territory', sciTurn - 1 - t], `t${t}: castles at t${sciTurn - 1} before the science win`);
+    r = H.raceModel(rec({ turn: t, extra: castlesAt(sciTurn - 3) }));
+    assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left], [3, 'territory', sciTurn - 3 - t], `t${t}: castles at t${sciTurn - 3} before the science win`);
   }
   // a counted science rival stands before a rival that is further along but has no count (a great work at 90 %)
   const eco = { economy: { rules: {}, sites: [{ nation: 2, share: 0.9 }] }, paths: ['territory', 'science', 'economy'] };
