@@ -494,8 +494,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     time and posts the next at the earliest 8 turns after the last. Your own nation's village posts none. "Send 60
     stone (6 turns)" sends an aid caravan from your village (the goods really leave it) to theirs: at most 120 units a
     caravan, never more than the request still lacks or your village holds, 3 tiles a turn, at most 2 of your aid
-    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small square
-    in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
+    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small round
+    marker in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
     favour: 6 units = 1, at most 15 from one nation between two councils ("Turn 71: your aid reached Cinder (60; +10
     favour)."). Aid counts **net** between two nations over the last 60 turns: at every council, favour from aid the
     other nation sent back is taken away again, so sending goods to and fro earns nothing (Q-VDIP-2 (a)).
