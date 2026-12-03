@@ -117,11 +117,11 @@ test('TG40-6 raceModel: a castle reach ON the rival\'s learn bell loses to the s
     const r = H.raceModel(rec({ turn: t, player: 1, at: atOf({ 4: [80, 116, 152, null] }), progress: [castles3(3, 152)] }));
     assert.equal(r.rival.nation, 4, `t${t}: ${JSON.stringify(r.rival)}`);
   }
-  // castles reached at 158 / 159 while Ember (2/3) is late: castles first (Ember judged 159 at the earliest)
-  for (const reach of [158, 159]) {
-    const r = H.raceModel(rec({ turn: 160, player: 1, at: atOf({ 4: [80, 116, null, null] }), progress: [castles3(3, reach)] }));
-    assert.equal(r.rival.nation, 3, `reach ${reach}: ${JSON.stringify(r.rival)}`);
-  }
+  // castles reached at 158 while Ember (2/3) is late: castles first (Ember judged 159 at the earliest). Not 159: there
+  // both rank −1 (a dead tie, broken today by `frac`); who the line names in a tie is owner question Q-LP50-1 (fix-464,
+  // verify-pr464 nit)
+  const r = H.raceModel(rec({ turn: 160, player: 1, at: atOf({ 4: [80, 116, null, null] }), progress: [castles3(3, 158)] }));
+  assert.equal(r.rival.nation, 3, `reach 158: ${JSON.stringify(r.rival)}`);
 });
 
 test('TG40-7 pathsOf: `rank` is added only where it differs from `left` (breaks P2, P3)', () => {

@@ -320,8 +320,13 @@ jobs:
       # test-gaps-40: #454 (fix-sweep5-code) added local-fix-sweep5-goals-url.test.mjs (the `--goals` warning without
       # `--goals-url`) with a reviewed line, but no step named it, so it ran in no job; test-gaps-40 pins the warning's
       # hint against play-local.sh's default ports. Stand-in reads only: no network, no key, no process.
+      # Both files import resident/local/client.mjs (for goalsUrlProblem only), whose closure reaches ③'s mcp-client.mjs
+      # and so `@modelcontextprotocol/sdk`, which no PR-CI job installs (fix-464, verify-pr464 HOLD): the step preloads
+      # scripts/ci/mcp-sdk-absent.mjs, a stand-in for the SDK whose classes throw if anything constructs them.
       - name: Workstream 13 local resident, the --goals judge URL warning (key-free)
         working-directory: .
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/ci/mcp-sdk-absent.mjs
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-fix-sweep5-*.test.mjs' 'test/local-test-gaps-40-*.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
