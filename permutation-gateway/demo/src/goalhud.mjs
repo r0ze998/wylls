@@ -1670,6 +1670,7 @@ const CSS = `
 #demo-goal header .dg-again{color:#ffd24d;border-color:#c9a24a}
 #demo-goal header button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
 #demo-goal .dg-body{padding:7px 10px 9px}
+#demo-goal :focus-visible{outline-color:#f0d48a}
 #demo-goal .dg-race{margin:0;padding:4px 10px;border-bottom:1px solid rgba(201,162,74,.3);font-size:12px;line-height:1.3;color:#ffd2c8}
 #demo-goal.folded .dg-body{display:none}
 #demo-goal p{margin:0 0 6px}
@@ -1789,7 +1790,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
     if (dm) body = `${body}<section class="dg-dip" data-dg-dip="${dm.mine}"${dipAt ? ` data-dg-dip-frozen="${m.frozenAt}"` : ''}><h3 class="dg-path">${esc(t.dipTitle)}</h3><p class="dg-rule">${esc(t.dipRule(dm.need, dm.streakNeed, dm.rules.sessionEvery, dm.rules.firstSession))}</p><p class="dg-rule">${esc(t.dipFavourRule(dm.rules.favourPerVote, dm.rules.maxSpend))}</p>
       ${dipAt ? `<p class="dg-me" data-dg-dip-favour="${dm.favour}">${esc(t.dipYoursAt(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed, dm.favour, m.frozenAt))}</p>` : `<p class="dg-me" data-dg-dip-favour="${dm.favour}">${esc(t.dipYours(dm.favour, dm.next))}</p>`}${diplomacyRows(dm, t, { busy: dipBusy || !!m.result })}${dipSaid && !m.result ? `<p class="dg-me" role="status">${esc(dipSaid)}</p>` : ''}<p class="dg-muted">${esc(t.dipNote)}</p></section>`;
   }
-  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold">${esc(folded ? t.unfold : t.fold)}</button></header>`;
+  const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
   const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}" data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${esc(raceLine(m.race, t))}</p>` : '';
   return `${head}${race}<div class="dg-body">${body}</div>`;
@@ -1984,6 +1985,55 @@ export function standingsHtml(rows, t = T()) {
   if (!rows.length) return '';
   return `<section class="dr-stand" aria-labelledby="dr-stand-h"><h3 id="dr-stand-h">${esc(t.standings)}</h3><ol>${rows.map(r => `<li data-dr-stand="${r.nation}"${r.won ? ' data-dr-won="1"' : ''}${r.you ? ' class="dr-you"' : ''}><span class="dr-flag" style="background:${NATION_FILL[r.nation]}"></span><span class="dr-who">${esc(r.you ? t.standYou(nationName(r.nation)) : nationName(r.nation))}</span><span class="dr-what">${esc(standWords(r.best, t))}${r.won ? ` · <b>${esc(t.standWon)}</b>` : ''}</span></li>`).join('')}</ol></section>`;
 }
+/**
+ * (a11y-audit A11Y-6) The result screen is a modal dialog (role="dialog" aria-modal="true"): while it stands, Tab and
+ * Shift+Tab go round its own buttons only, a focus() of anything behind it comes back to "Keep looking", and Escape is
+ * "Keep looking" (it only closes the screen; the game stays as judged) — the WAI-ARIA APG modal dialog pattern
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), WCAG 2.2 SC 2.4.3 Focus Order and SC 2.1.2 (Escape leaves).
+ * Once per document; does nothing while there is no #demo-result.
+ * (fix-458, verify-pr458 BREAK-1/2) It stands down while a modal ABOVE it stands — the page's own stacking order: the load
+ * cover (loadcover.mjs, z-index 2147483000), then the upright notice (phonelayout.mjs #demo-upright, z-index 1000), then the
+ * result screen (z-index 200, the CSS above). Each of those holds the focus itself (coverFence, uprightFence); a second
+ * focusin fence pulling the other way recursed ("Maximum call stack size exceeded") and left the focus on "Keep looking"
+ * under the cover. So: no key, no focus while one of them stands; when the last one goes (the cover leaves <body>, the
+ * phone is turned upright or "Continue sideways anyway" is pressed) the focus comes to "Keep looking" — `pull`, also the
+ * result screen's own first focus. → `{pull, above}`, or undefined without a document.
+ */
+export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upright' } = {}) {
+  if (!doc?.addEventListener) return;
+  const win = doc.defaultView;
+  const box = () => doc.getElementById('demo-result');
+  const look = b => b.querySelector('[data-dr="look"]');
+  const above = () => {
+    const c = doc.getElementById(coverId);
+    if (c && !c.hidden) return true;
+    const up = doc.getElementById(uprightId);
+    return !!up && !up.hidden && !!win?.getComputedStyle && win.getComputedStyle(up).display !== 'none';
+  };
+  let pulling = false;
+  const pull = () => {
+    const b = box();
+    if (!b || pulling || above() || b.contains(doc.activeElement)) return;
+    pulling = true;
+    try { look(b)?.focus({ preventScroll: true }); } finally { pulling = false; }
+  };
+  doc.addEventListener('keydown', e => {
+    const b = box();
+    if (!b || above()) return;
+    if (e.key === 'Escape') { e.preventDefault(); look(b)?.click(); return; }
+    if (e.key !== 'Tab') return;
+    const all = [...b.querySelectorAll('button:not([disabled])')];
+    if (!all.length) return;
+    const i = all.indexOf(doc.activeElement);
+    e.preventDefault();
+    all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true });
+  }, true);
+  doc.addEventListener('focusin', e => { const b = box(); if (b && !b.contains(e.target)) pull(); }, true);
+  // (what lifts a modal above it: the cover leaving <body>, the body class "Continue sideways anyway" sets, a turn of the phone)
+  if (win?.MutationObserver && doc.body) new win.MutationObserver(pull).observe(doc.body, { childList: true, attributes: true, attributeFilter: ['class'] });
+  win?.addEventListener?.('resize', pull);
+  return { pull, above };
+}
 /** Start the card, the flags and the result screen (once; the page's document). */
 export function startGoalHud(doc = globalThis.document, { FS = null, invalidate = null, read = (p, q, b) => fetch(`/h/clash/${p},${q}/${b}`).then(r => (r.ok ? r.json() : null)) } = {}) {
   if (!doc || doc.getElementById('demo-goal-style')) return;
@@ -1991,7 +2041,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   style.id = 'demo-goal-style'; style.textContent = CSS;
   doc.head.appendChild(style);
   const card = doc.createElement('section');
-  card.id = 'demo-goal'; card.setAttribute('aria-label', 'goal');
+  card.id = 'demo-goal'; card.setAttribute('aria-label', T().title);
   card.hidden = true;
   if (globalThis.matchMedia?.('(max-width: 700px)').matches) card.classList.add('folded');
   // (fix-loop33, loop-play32 BREAK-10: in the page's <main> and under its notices, the turn's banner and the hand's cards;
@@ -2091,6 +2141,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     if (b.dataset.dgAct === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dgAct === 'eco') sendCaravan();
   });
+  const rkeys = resultKeys(doc);
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
     if (!b) return;
@@ -2116,6 +2167,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const folded = card.classList.contains('folded') || (card.classList.contains('dg-short') && !card.classList.contains('dg-forced'));
     const next = cardHtml(m, t, { composing, alertAt, guards: g.frozen ? new Map() : guards, folded, sciBusy, sciSaid, ecoBusy, ecoSaid, dipBusy, dipSaid });
     if (next !== html || force) { card.innerHTML = next; html = next; }
+    // (a11y-audit A11Y-3: the card's name is its own title in the page's language — it was the English word 'goal' in
+    //  Japanese too: SC 2.4.6, SC 3.1.2)
+    const name = m.science || m.economy || m.exploration || m.diplomacy ? t.titleAny : t.title;
+    if (card.getAttribute('aria-label') !== name) card.setAttribute('aria-label', name);
     card.hidden = false;
     // the result screen, once per result (Keep looking hides it until the page is loaded again)
     if (m.result && dismissed !== m.result.bell && !doc.getElementById('demo-result')) {
@@ -2124,11 +2179,16 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const who = m.result.nations.filter(n => n !== m.player).map(nationName).join(' + ');
       const box = doc.createElement('div');
       box.id = 'demo-result'; box.className = won ? 'won' : 'lost';
-      box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.dataset.result = m.result.state;
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'demo-result-title'); box.dataset.result = m.result.state;
       const rw = resultWords(m, t); box.dataset.path = rw.paths.join('+');
-      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2>${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
+      box.innerHTML = `<div class="dr-card">${flagSvg(won ? m.player : m.result.nations[0])}<h2 id="demo-result-title">${esc(won ? t.won : t.lost)}</h2><p class="dr-path" data-dr-path="${esc(rw.paths.join('+'))}">${esc(rw.line)}</p><p>${esc(m.result.paths ? rw.text : won ? t.wonText(m.need, m.hold) : t.lostText(who, m.need, m.hold))}</p>
         <p data-dr-time="${turns}">${esc(t.time(e.real, e.turns, e.clock))}</p>${standingsHtml(standingsModel(g), t)}<p class="dr-note" data-dr-note="1">${esc(t.lookNote)}</p><div class="dr-acts"><button type="button" class="primary" data-demo-reset="now">${esc(t.again)}</button><button type="button" data-dr="look">${esc(t.look)}</button></div></div>`;
       doc.body.appendChild(box);
+      // (a11y-audit A11Y-6: the modal result takes the focus — on "Keep looking", the action that loses nothing: "Play again"
+      //  starts a new world, and the APG modal dialog pattern puts the first focus on the least destructive action —
+      //  https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/; SC 2.4.3. resultKeys holds it there — and gives it only once
+      //  no load cover or upright notice stands above the screen: fix-458)
+      rkeys?.pull();
     }
   }
 
