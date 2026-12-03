@@ -76,6 +76,9 @@ without starting any process:
   path to a regular file with mode 600, owned by you and outside the repository. The script never reads these files;
   the Solana CLI does;
 - `--approved-sha256 HEX`, equal to the `.so`'s `file_sha256`. The approval is for one artefact;
+- when the profile records `program.expectedSha256` (both playable-lane profiles do), the `.so`'s `file_sha256` must
+  equal it too: a different build needs a reviewed profile change, not just another `--approved-sha256`;
+- if given, `--upgrade-existing-program PROGRAM_ID` must name the profile's `programId` (see step 3 below);
 - `programId` and `upgradeAuthority` filled in the profile with real base58 addresses;
 - an `https` RPC URL whose host is in `allowedRpcHosts`. Hosts naming mainnet or testnet are refused by the code
   itself, whatever a `--profile` file allows;
@@ -87,10 +90,16 @@ With the gate open, it runs these steps in order and stops at the first failure:
    (`sol_curve_decompress`, `sol_curve_pairing_map`) and would stop with an ELF error. The build stays on
    `cargo-build-sbf` 3.1.9.
 2. `solana address` on both key files. Each address must match the profile.
-3. `solana balance`.
-4. `solana program deploy … --max-len <round_up(1.25 × .so, 4 KiB)> --max-sign-attempts 50` (no `--use-rpc`: the public endpoint throttles `sendTransaction`, so the buffer writes go to the TPUs; runbook §5).
-5. `solana program show`.
-6. `solana program dump`. The dumped bytes, with trailing zeros removed, must hash to the `.so`'s `program_hash`.
+3. `solana program show <programId>`, the existence probe (the only network read before the deploy; a dry run never
+   makes it). A program that already exists is refused, because `solana program deploy` onto it **upgrades it in
+   place** with the `.so` on disk — unless `--upgrade-existing-program <programId>` was given (an upgrade r0ze
+   approved). That flag on a program that does not exist is refused too, and so is a probe that fails without the
+   CLI's `Unable to find the account` (RPC error, throttling, closed program). Both playable-lane profiles name the
+   LIVE world-3 program, so with them only an approved upgrade can pass.
+4. `solana balance`.
+5. `solana program deploy … --max-len <round_up(1.25 × .so, 4 KiB)> --max-sign-attempts 50` (no `--use-rpc`: the public endpoint throttles `sendTransaction`, so the buffer writes go to the TPUs; runbook §5).
+6. `solana program show`.
+7. `solana program dump`. The dumped bytes, with trailing zeros removed, must hash to the `.so`'s `program_hash`.
 
 **Cost.** A first deploy needs ProgramData rent + Program rent + fees at its peak (8.99 SOL at 5,080 lamports per
 byte, devnet's rate as read on 2026-11-18, for today's `.so`; 12.31 SOL at the old 6,960), not twice that: the CLI funds the buffer with the ProgramData rent and the deploy returns it

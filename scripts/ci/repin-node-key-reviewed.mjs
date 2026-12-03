@@ -1,6 +1,7 @@
 // Re-pins scripts/ci/node-key-reviewed.txt after `git merge origin/main` into a PR branch (the step that conflicts on
 // almost every merge: main's re-pins and the PR's re-pins touch the same file, and the merged tree makes closure= stale).
 //   node scripts/ci/repin-node-key-reviewed.mjs [--main <ref>] [--pr <ref>] [--base <ref>]
+// (no other option exists — no --dry-run: any other argument is refused with exit 64 and nothing is written)
 //
 // Refs (defaults): during an unfinished merge (MERGE_HEAD exists) main = MERGE_HEAD, PR = HEAD; after the merge commit
 // (HEAD has two parents) main = HEAD^2, PR = HEAD^1; otherwise give --main and --pr. base = git merge-base main PR.
@@ -65,8 +66,25 @@ const scanner = join(root, 'scripts/ci/scan-node-key-tests.mjs');
 const ENTRY = /^(\S+)\s+closure=([0-9a-f]{64})(?:\s+targets=(\S+))?\s+#\s*(\S.*)$/;
 const MARKER = /^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)/;
 
-const argv = process.argv.slice(2);
-const opt = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+// Arguments: only --main/--pr/--base <ref>, each at most once. Anything else (a typo, `--dry-run`, `--check`, a bare
+// word) is refused with exit 64 BEFORE any file is read or written: an ignored `--dry-run` used to write for real
+// (docs-sweep-5 code hole 2).
+const KNOWN = ['--main', '--pr', '--base'];
+const USAGE = 'usage: node scripts/ci/repin-node-key-reviewed.mjs [--main <ref>] [--pr <ref>] [--base <ref>]  (there is no dry-run mode: it always writes)';
+const opts = new Map();
+{
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    let problem = null;
+    if (!KNOWN.includes(a)) problem = `unknown argument ${JSON.stringify(a)}`;
+    else if (opts.has(a)) problem = `${a} given twice`;
+    else if (i + 1 >= argv.length || argv[i + 1].startsWith('-')) problem = `${a} needs a <ref> value`;
+    if (problem) { console.error(`${problem}: nothing written\n${USAGE}`); process.exit(64); }
+    opts.set(a, argv[++i]);
+  }
+}
+const opt = name => opts.get(name);
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
 const tryGit = (...a) => { try { return git(...a); } catch { return null; } };
 const show = (ref, path) => { try { return execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; } };

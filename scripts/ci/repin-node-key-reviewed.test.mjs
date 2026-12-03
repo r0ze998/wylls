@@ -217,6 +217,41 @@ test('outside a merge, without --main/--pr, it refuses to guess (exit 64)', () =
   } finally { r.rm(); }
 });
 
+test('fix-tool-guards: an unknown option (--dry-run, a typo, a bare word) or a missing/duplicate value exits 64 and writes nothing', () => {
+  const r = repo();
+  try {
+    r.write({ [t('a')]: body('a') });
+    r.reviewed(r.entry(t('a'), 'base review of a'));
+    r.relist(); r.commit('base');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ [t('new')]: body('new') });
+    r.reviewed(r.entry(t('a'), 'base review of a'), r.entry(t('new'), 'PR review of new'));
+    r.relist(); r.commit('pr');
+    r.git('checkout', '-q', 'main');
+    r.write({ [t('a')]: body('a') + '// main edit\n' });
+    r.reviewed(r.entry(t('a'), 'main re-pin of a'));
+    r.relist(); r.commit('main');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const before = { rv: r.read(RV), list: r.read(LIST) };
+    for (const args of [['--dry-run'], ['--dryrun'], ['--check'], ['main'], ['--main', 'main', '--pr', 'pr', '--dry-run'], ['--dry-run', '--main', 'main'],
+      ['--main'], ['--main', '--pr', 'pr'], ['--main', 'main', '--main', 'main'], ['--help']]) {
+      const res = r.node('repin-node-key-reviewed.mjs', args);
+      assert.equal(res.status, 64, `${args.join(' ')}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stderr, /nothing written/, args.join(' '));
+      assert.equal(r.read(RV), before.rv, `${args.join(' ')}: node-key-reviewed.txt untouched (conflict markers still there)`);
+      assert.equal(r.read(LIST), before.list, `${args.join(' ')}: node-key-tests.txt untouched`);
+    }
+    assert.match(r.read(RV), /^<<<<<<< /m);
+    // the known options still work: explicit --main/--pr/--base on the same unfinished merge
+    const base = r.git('merge-base', 'main', 'pr').trim();
+    const ok = r.node('repin-node-key-reviewed.mjs', ['--main', 'main', '--pr', 'pr', '--base', base]);
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    finish(r, ok);
+    assert.ok(entryOf(r.read(RV), t('new')), 'the PR line merged in');
+  } finally { r.rm(); }
+});
+
 // ---- verify-repin (2026-11-30) F1 / F2 / F3 ----
 const SIGN = '.si' + 'gn(', SPAWN = 'node:child' + '_process';
 /** base: a and b reviewed; PR branch `pr` created; returns to main. */
