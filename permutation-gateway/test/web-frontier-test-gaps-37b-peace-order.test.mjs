@@ -2,13 +2,15 @@
 // else the reason and the turns left; a rival hidden after the player's own win by turn order — castles only) and of #440
 // (fix-council-text: the council's end sentence and the card's "first council … then every …") that no test caught.
 // Each test names the deliberate breaks it catches ([M..] demodiplo.mjs, [C..] the card's peace rows, [R..] the race line's
-// turn order, [T..] the council text; evidence/test-gaps-37b/scripts/muts.py). Hand-made states and records only: no world,
-// no relay, no network, no process. Key-free.
+// turn order, [T..] the council text, [L..] liveworld.mjs; evidence/test-gaps-37b/scripts/muts.py). Hand-made states and
+// records; one test (L1) plays the keyless in-memory demo world as fix-loop49's does. No network, no process. Key-free.
 // Not pinned on purpose: the player's OWN science reach turn before the judge stamps it (open PR #448 changes it — every
 // record here has the stamp, or the player's win is by another path), any rival science turn count (#435 #444 #450), whom
 // the line names among several rivals that can all win (Q-LP50-1), a tech learned a turn after another win (Q-VP436-1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as W from '../screens/world.mjs';
+import { createLive } from '../screens/liveworld.mjs';
 import * as D from '../screens/demodiplo.mjs';
 import * as WP from '../screens/demowin.mjs';
 import * as G from '../screens/demogoal.mjs';
@@ -223,4 +225,29 @@ test('T1 [T4 T5 T8–T12]: the council rule\'s numbers each stand in their own p
   const end = (player, state) => goalEvents({ ...base, player, result: result(state) }).find(x => x.key === 'end:90');
   assert.deepEqual([end(1, 'won').mine, end(4, 'won').mine, end(3, 'lost').mine], [true, true, false]);
   assert.equal(end(4, 'won').words.ja, `ボレアリスの勝利：ほかの国の旗の城を3つ、それぞれ${G.DEMO_GOAL.holdBells}ターン守り切りました。ゲームは終わりました。 エンバーの勝利：世界会議に${R.needStreak}回続けて選ばれました。ゲームは終わりました。`, 'JA: both sentences, the castles\' then the council\'s');
+});
+
+test('L1 [L8 L9]: the world\'s peace route — "found your village first" before Join; a press that makes a truce answers with its own turn and the truce\'s end', async () => {
+  let real = 1_000_000;
+  const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
+    turn: 12, delay: 3, landMs: 400, wall: () => real, goal: true, science: true, economy: true, exploration: true, diplomacy: true });
+  const step = ms => { real += ms; live.clock(); };
+  live.seen(); step(4_000);
+  const early = (await live.relay('POST', '/gw/f/sample/mediate', { a: 1, b: 2 })).body;
+  assert.deepEqual([early.ok, early.code], [false, 'NoVillage'], '[L9] before the player has a village');
+  assert.equal(live.testPlay.join(0).ok, true);
+  step(6_000);
+  let made = null;
+  for (let k = 0; k < 200 && !made; k++) {
+    step(12_000);
+    const g = live.summary().goal;
+    if (g.result) break;
+    const w = (g.diplomacy?.wars ?? []).find(x => x.a !== g.player && x.b !== g.player && x.why === null);
+    if (!w) continue;
+    const r = (await live.relay('POST', '/gw/f/sample/mediate', { a: w.b, b: w.a })).body;
+    made = { r, turn: g.turn, w, truce: live.summary().goal.diplomacy.truces.find(x => x.a === w.a && x.b === w.b) };
+  }
+  assert.ok(made, 'a war the player could end came up');
+  assert.deepEqual(made.r, { ok: true, a: made.w.a, b: made.w.b, end: made.turn + R.truceBells, turn: made.turn }, '[L8] the answer the card counts "if it holds N turns" from');
+  assert.deepEqual([made.truce?.by, made.truce?.bell, made.truce?.end, made.truce?.state], [0, made.turn, made.turn + R.truceBells, 'on']);
 });
