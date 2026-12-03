@@ -235,6 +235,7 @@ import { project, RADIUS } from '../map.mjs';
 import { identityOf, displayName, withProfile, tagKey } from './people/identity.mjs';
 import { lifeAt, lordLine } from './people/life.mjs';
 import { instantHomeEnabled, homeSites, homeRingsOpen, seasonPlace, homePlaceOf, homeRingsOf, sameHome } from './home.mjs';
+import * as kbfocus from './hud/kbfocus.mjs';
 
 const $ = id => globalThis.document?.getElementById(id);
 const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
@@ -873,6 +874,9 @@ export function makePressGate({ maxHoldMs = 2000, now = () => Date.now() } = {})
   };
 }
 const drawerPress = makePressGate();
+// (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
+let drawerKb = null;
+const kbModality = kbfocus.trackModality();
 globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
 for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
 // (the hand's bar and its card — the forts' list, the muster — are written by renderHand, outside the drawer: each has a
@@ -896,6 +900,11 @@ export function drawerHeadFor(d, selected, shown, fromDrawer = false) {
   const selection = d && (d.kind === 'spectate' || d.kind === 'inspect') ? selected ?? null : null;
   return { selection, toHead: selection !== null && selection !== shown && !fromDrawer };
 }
+/** (fix-462) setHtml's write, patched in place (hud/kbfocus.mjs morphHtml) — setHtml's cache follows. */
+function morphDrawer(el, markup) {
+  const s = String(html`${markup}`);
+  if (el.__html !== s) { if (!kbfocus.morphHtml(el, s)) el.innerHTML = s; el.__html = s; }
+}
 /** Write the drawer: its state, title and body (the same view keeps its scroll and typed values). */
 function renderDrawer(markupOf) {
   // (a press in the drawer is under way: this write waits for its release, so the pressed button is not replaced)
@@ -917,10 +926,19 @@ function renderDrawer(markupOf) {
   clearTimeout(drawerClear); drawerClear = null;
   if (body) {
     const scroller = phone() ? $('panel') : body;
-    if (d || phone()) keepState(body, () => setHtml(body, markupOf(d)), same ? scroller : null);
+    // (fix-kb2, LP21 KB-2: a press that changes the drawer's view — Join, a first Build — or disables its button left the
+    //  keyboard on <body>; the control is found again in the new view, else the part that held it, else the body —
+    //  hud/kbfocus.mjs. The keyboard only: after a pointer press nothing moves)
+    const kbWas = d && kbModality() === 'key' ? kbfocus.carryName(body, drawerKb) : null;
+    // (fix-462, verify-pr462 F2: with the keyboard's focus inside the drawer, a write of the same view is patched into the
+    //  nodes on the page — kbfocus.morphHtml — so the focused node stays the same node: no focus event each second)
+    const act = globalThis.document?.activeElement;
+    const morph = !!kbWas && same && !!act && act !== body && body.contains(act);
+    if (d || phone()) keepState(body, () => (morph ? morphDrawer(body, markupOf(d)) : setHtml(body, markupOf(d))), same ? scroller : null);
     // desktop, closed: the content leaves once the drawer has slid away (at once without motion)
     else if (calm()) setHtml(body, '');
     else drawerClear = setTimeout(() => { if (!drawerOf(FS)) { setHtml(body, ''); setText('panel-title', drawerTitle(null)); } }, 200);
+    drawerKb = kbWas && d ? kbfocus.landFocus(body, kbWas).name : null;
     if (!same && scroller) scroller.scrollTop = 0;
     // (a new choice's card heads this view: the scroll's owner — the sheet itself on a phone, the paper under the bar on a
     // desktop — starts at its head, at once and without a glide: a later re-render must never find it half-way)
@@ -4438,11 +4456,19 @@ export const HUD_ACTIONS = {
   },
   'home-begin': () => {
     ACTIONS['home-begin']();
-    requestAnimationFrame(() => {
+    // (fix-462: the frame may come before the drawer's write that brings the build card — then the press landed on the
+    //  drawer's body, timing-dependent (D-fix-kb2-4). A few frames are waited for the card; the focus is taken only while
+    //  it still rests where the press left it: <body>, the pressed button, or the drawer's body / a part kbfocus put it on)
+    const go = tries => requestAnimationFrame(() => {
       const panel = $('hp-build');
+      const b = panel?.querySelector?.('button:not(:disabled)');
+      if (!b) { if (tries > 0) go(tries - 1); return; }
+      const a = globalThis.document?.activeElement;
+      if (a && a !== globalThis.document.body && a.isConnected && a.dataset?.act !== 'home-begin' && a.dataset?.kbLand !== '1') return;
       panel?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
-      panel?.querySelector?.('button:not(:disabled)')?.focus({ preventScroll: true });
+      b.focus({ preventScroll: true });
     });
+    go(8);
   },
   lens: d => setLens(d.lens),
   'lens-menu': () => setLensMenu($('lenses')?.dataset.open !== 'true'),
