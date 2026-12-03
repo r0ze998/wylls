@@ -1312,6 +1312,18 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node test-gaps-32-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-loop55 (loop-play55 nit-1): on a phone a march drafted when the result came (or after Keep looking) hid the
+      # frozen card's ended line and every "at the end (turn N)" row (#demo-goal.composing trimmed it); now they stand.
+      # 390x844 / 667x375, EN + JA, the draft before the result and after Keep looking, the drawer shut and open; desktop
+      # never composing. The card's own poll over one real keyless game; nothing signs; muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the frozen goal card keeps its ended line and end counts while a march is drafted on a phone (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-loop55-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every

@@ -1697,7 +1697,7 @@ const CSS = `
 #demo-result .dr-path{margin:0 0 6px;font-weight:700;color:#1f4d44}
 #demo-goal.dg-auto-fold .dg-body,#demo-goal.dg-off{display:none}
 #demo-goal.dg-march-fold .dg-body{display:none}
-#demo-goal.composing .dg-me,#demo-goal.composing .dg-ended,#demo-goal.composing .dg-rule,#demo-goal.composing .dg-rival,#demo-goal.composing .dg-muted{display:none}
+#demo-goal.composing:not(.dg-judged) .dg-me,#demo-goal.composing:not(.dg-judged) .dg-ended,#demo-goal.composing:not(.dg-judged) .dg-rule,#demo-goal.composing:not(.dg-judged) .dg-rival,#demo-goal.composing:not(.dg-judged) .dg-muted{display:none}
 #demo-goal li button{min-height:30px;touch-action:manipulation}
 #demo-goal.dg-flash{animation:dg-flash 1.1s ease-in-out 0s 6;border-color:#ff6a55}
 #demo-goal li.dg-alert{background:rgba(224,96,79,.28);outline:1px solid #e0604f;border-radius:4px}
@@ -2263,6 +2263,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const t = T(), m = cardModel(g);
     if (ecoSaid && ecoSaidGone(g, ecoSaidId)) { ecoSaid = ''; ecoSaidId = null; }
     const composing = !!doc.getElementById('mc-title');
+    // (fix-loop55, loop-play55 nit-1: a phone composing a march trims the card to its castles — `composing` hides the
+    //  claim, rule and muted lines —, but once the game has a result the card stands as judged (PLAY-DEMO "After the
+    //  result"): the ended line and every "at the end (turn N)" row stay, with a march drafted too)
+    card.classList.toggle('dg-judged', !!m.result);
     if (!force && pressing && Date.now() - pressing < 3000) return;
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
     if (was !== card) kbKey = wasIn ? cardFocusKey(was) : null;
