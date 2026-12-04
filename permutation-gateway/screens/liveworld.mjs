@@ -1149,7 +1149,12 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     if (D.isSession(DIP, b) && !DIP.reach) { D.recheckFavour(DIP, b); const votes = diploVotes(b); D.session(DIP, b, votes, diploSpend(b, votes)); }
   }
   /** The player's aid (POST /gw/f/sample/aid `{request}`): the village's load of the requested material to the requesting nation's village. */
+  // (Q-TG34-1 (a), owner 12-04: once ANY result is in — the council's or another path's — the three council routes answer
+  //  `Done`, as after an election (demodiplo.mjs st.reach). Before, a pledge and an aid were taken after a castle win and
+  //  the caravan never arrived: the world stops judging the council with the result. Nothing leaves the village.)
+  const diploOver = t => (GOAL?.result ? { ok: false, code: 'Done', turn: bellOf(t) } : null);
   function diploAid(body, t) {
+    const over = diploOver(t); if (over) return over;
     if (!ME) return { ok: false, code: 'NoVillage' };
     if (ME.state !== 2) return { ok: false, code: 'NotFinal' };
     const b = bellOf(t), r = DIP.requests.find(x => x.id === body?.request);
@@ -1162,6 +1167,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The player's mediation (POST /gw/f/sample/mediate `{a, b}`). */
   function diploMediate(body, t) {
+    const over = diploOver(t); if (over) return over;
     if (!ME) return { ok: false, code: 'NoVillage' };
     const b = bellOf(t), a = body?.a, c = body?.b;
     const r = D.mediate(DIP, { by: ME.faction, a, b: c, bell: b, accepts: n => diploAccepts(n, n === a ? c : a, b) });
@@ -1169,6 +1175,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   /** The player's council pledge (POST /gw/f/sample/council `{vote?, buy?, counter?}`): kept for the next session. */
   function diploPledge(body, t) {
+    const over = diploOver(t); if (over) return over;
     if (!ME) return { ok: false, code: 'NoVillage' };
     const b = bellOf(t), r = D.pledge(DIP, ME.faction, { vote: body?.vote, buy: body?.buy, counter: body?.counter });
     return r.ok ? { ...r, next: D.nextSession(DIP, b), turn: b } : { ...r, turn: b };
