@@ -2125,13 +2125,13 @@ export function revealInCard(card, el, pad = 8) {
  * was just reading about, whose name says the result — not to <body> (5/5 keyboard games: the next Tab started again from
  * the top bar). The WAI-ARIA APG modal dialog pattern: on close the focus goes to the element that invoked the dialog, or
  * to "a logical work flow" element when that one is gone (here no control opened the screen: the game's end did);
- * WCAG 2.2 SC 2.4.3 Focus Order. No scroll of the page (preventScroll); nothing moved when the button is not on screen.
+ * WCAG 2.2 SC 2.4.3 Focus Order. No scroll of the page (preventScroll); the card itself scrolls to show it (verify-pr475).
  * → whether the button took the focus.
  */
 export function resultClosedFocus(card, doc = card?.ownerDocument) {
   const again = card && !card.hidden ? card.querySelector?.('header .dg-again[data-demo-reset]') : null;
   if (!again || again.disabled || again.hidden) return false;
-  again.focus({ preventScroll: true });
+  again.focus({ preventScroll: true }); revealInCard(card, again);
   return doc?.activeElement === again;
 }
 export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upright' } = {}) {

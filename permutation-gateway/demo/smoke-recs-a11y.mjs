@@ -239,6 +239,9 @@ async function a5(TAG, page) {
 async function r56(TAG, page, lang, vh) {
   for (let i = 0; i < 900 && !(await page.evaluate(() => !!document.getElementById('demo-result'))); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(100); }
   if (!(await page.evaluate(() => !!document.getElementById('demo-result')))) { check(false, `${TAG} R56 the world ended (#demo-result)`); return; }
+  // (verify-pr475: a goal card the player had scrolled — Tab through its rows, or the wheel — keeps its scrollTop under the
+  //  result screen; the result button in its header must still come into sight when it takes the focus)
+  await page.evaluate(() => { const g = document.getElementById('demo-goal'); if (g) g.scrollTop = g.scrollHeight; });
   await sleep(800);
   const how = lang === 'ja' ? 'Enter on "Keep looking"' : 'Escape';
   if (lang === 'ja') { await tabTo(page, '#demo-result [data-dr="look"]', 4); await page.keyboard.press('Enter'); } else await page.keyboard.press('Escape');
