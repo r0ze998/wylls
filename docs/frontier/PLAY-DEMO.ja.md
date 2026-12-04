@@ -685,8 +685,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 `app.mjs:3885`（吹き出しの番号）、`app.mjs:5114`〜`5133`（Esc）、`app.mjs:3194`〜`3199`（スピーカーの名前）、
 `app.mjs:4243`（`giveBackDrawerFocus`）と `hud/kbfocus.mjs:228`〜`237`（`nameOpener`・`findOpener`）、`app.mjs:3469`
 （`sayFeed`）と `hud/feed.mjs:444`（`said`）、`app.mjs:810`（`syncMotionClass`）と `frontier.css:878`、
-`permutation-gateway/demo/src/goalhud.mjs:2142`〜`2222`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2281`（`resultClosedFocus`）、`goalhud.mjs:2287`（`resultKeys`）、`permutation-gateway/demo/src/skiplinks.mjs`、
+`permutation-gateway/demo/src/goalhud.mjs:2158`〜`2238`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2297`（`resultClosedFocus`）、`goalhud.mjs:2303`（`resultKeys`）、`permutation-gateway/demo/src/skiplinks.mjs`、
 `permutation-gateway/demo/src/phonelayout.mjs:186`（`uprightFence`）。
 
 ## 8. 保存・「最初から」・「もう一度遊ぶ」（#308）
