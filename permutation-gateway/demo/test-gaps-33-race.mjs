@@ -121,8 +121,8 @@ async function run(browser, { name, lang, w, h, touch }) {
       beforeBody: !!body && !!(p.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING) && !body.contains(p), shown: getComputedStyle(p).display !== 'none' && getComputedStyle(p).visibility !== 'hidden' };
   });
   const placed = r => r.n === 1 && r.afterHeader && r.beforeBody && r.shown && r.h > 0 && r.inView && r.inCard && r.top;
-  // (D-test-gaps-33-2 / Q-TG33-2: squeezed to its header by the open left column — a desktop, "While you wait" — the card
-  //  is 41 px high and the race line is cut off under it until "Show" is pressed; said, not failed, in that state)
+  // (D-test-gaps-33-2 / owner Q-TG33-2 (a), recs-race: squeezed by the open left column — a desktop, "While you wait" — the
+  //  card keeps its header AND the race line, and the column starts under it: checked like any other state)
   const squeezed = r => /\bdg-short\b/.test(r.cls ?? '') && !/\bdg-forced\b|\bfolded\b/.test(r.cls ?? '');
   try {
     await page.goto(`${o}${pre}?lang=${lang}`);
@@ -143,8 +143,8 @@ async function run(browser, { name, lang, w, h, touch }) {
       check(await fold(want), `the card is ${want ? 'folded' : 'unfolded'}`);
       await sleep(900);
       r = await race();
-      if (squeezed(r)) { say(`KNOWN (D-test-gaps-33-2): the card is squeezed to its header by the left column and the race line is cut off (in the card ${r.inCard}, on top ${r.top}, over it ${r.over}) — ${JSON.stringify(r).slice(0, 200)}`); seenSqueezed++; await shot('1-squeezed'); }
-      else check(placed(r), `1: one race line under the header, before the body, inside the card, on screen and on top — card ${want ? 'FOLDED' : 'unfolded'} (${JSON.stringify(r)})`);
+      if (squeezed(r)) { seenSqueezed++; await shot('1-squeezed'); }
+      check(placed(r), `1: one race line under the header, before the body, inside the card, on screen and on top — card ${want ? 'FOLDED' : 'unfolded'} (${JSON.stringify(r)})`);
       check(LINE[lang].test(r.text ?? ''), `1: "${r.text}"`);
       await shot(`1-${want ? 'folded' : 'unfolded'}`);
     }
@@ -167,7 +167,7 @@ async function run(browser, { name, lang, w, h, touch }) {
     const at = await world(x => x.goal().science.at);
     const third = at.map(row => { const b = row.filter(Number.isInteger).sort((x, y) => x - y); return b.length >= 3 ? b[2] : null; });
     check(reads.length >= 15 && reads.every(placed), `2: ${reads.length} readings on the way, each one line in its place (${reads.filter(x => !placed(x)).length} not: ${JSON.stringify(reads.find(x => !placed(x)) ?? null)})`);
-    if (seenSqueezed) say(`the squeezed card hid the line ${seenSqueezed} time(s) in step 1`);
+    if (seenSqueezed) say(`the card was squeezed by the left column ${seenSqueezed} time(s) in step 1, the race line in sight each time`);
     check(reads.every(x => LINE[lang].test(x.text) && !AI.test(x.text)), `2: every reading is the race line, no "AI"/"season"`);
     const counts = reads.map(x => { const m = x.text.match(COUNT[lang]); return m ? { turn: x.turn, nation: Number(x.nation), k: Number(m[1]), n: Number(m[2]), path: x.path } : null; }).filter(Boolean);
     // (headless, mid-turn, the count is exact — the Node test; in a page whose own clock also runs between the skips and
@@ -213,7 +213,8 @@ async function run(browser, { name, lang, w, h, touch }) {
 }
 
 const ONLY = process.env.TG33_ONLY;
-const RUNS_ALL = [{ name: 'en 1440x900', lang: 'en', w: 1440, h: 900, touch: false }, { name: 'ja 390x844 touch', lang: 'ja', w: 390, h: 844, touch: true }];
+// (owner Q-TG33-2 (a), recs-race: 1280×800 added — "While you wait" open squeezes the card there)
+const RUNS_ALL = [{ name: 'en 1440x900', lang: 'en', w: 1440, h: 900, touch: false }, { name: 'en 1280x800', lang: 'en', w: 1280, h: 800, touch: false }, { name: 'ja 390x844 touch', lang: 'ja', w: 390, h: 844, touch: true }];
 const RUNS = RUNS_ALL.filter(r => !ONLY || r.name.startsWith(ONLY));
 const browser = await chromium.launch(muted({ headless: true }));
 const results = [];

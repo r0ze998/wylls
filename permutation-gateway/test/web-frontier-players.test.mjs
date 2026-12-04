@@ -824,7 +824,8 @@ test('the card of the turn\'s own results is headed by the viewer\'s own face; t
   setLang('ja');
   const strip = { turn: 43, items: [{ id: 'a', kind: 'arrival', p: 2, q: 0, tile: 7, text: 'x' }] };
   const mine = flat(feed.renderTurnStrip(strip, { faction: 3 }));
-  assert.match(mine, /<div class="toast turn-strip" role="status">\s*<span class="toast-face"><svg [^>]*width="34" height="34" class="leader leader-hex leader-own" data-leader="dunmar" data-own="1"/);
+  // (recs-a11y, owner Q-A11Y-3 (b): a toast has no role="status" of its own any more — app.mjs sayFeed says a text copy in #feed-say)
+  assert.match(mine, /<div class="toast turn-strip">\s*<span class="toast-face"><svg [^>]*width="34" height="34" class="leader leader-hex leader-own" data-leader="dunmar" data-own="1"/);
   assert.doesNotMatch(mine, /class="toast-icon"/);
   assert.match(flat(feed.renderTurnStrip(strip)), /<span class="toast-icon"><svg[^>]*><use href="art\/ui\/icons\.svg#bell"\/><\/svg><\/span>/);
 });
