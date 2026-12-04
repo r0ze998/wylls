@@ -405,11 +405,14 @@ export function session(st, b, votes, spend = {}) {
   st.streak = t.chosen === null ? null : { nation: t.chosen, count: prev && prev.nation === t.chosen ? prev.count + 1 : 1 };
   const s = { bell: b, no: st.sessions.length + 1, votes: { ...votes }, spend: ok, base: t.base, total: t.total, chosen: t.chosen, streak: st.streak?.count ?? 0 };
   st.sessions.push(s);
-  st.log.push({ bell: b, kind: 'session', chosen: t.chosen, base: [...t.base], total: [...t.total], streak: s.streak, votes: { ...votes } });
+  st.log.push({ bell: b, kind: 'session', chosen: t.chosen, base: [...t.base], total: [...t.total], streak: s.streak, votes: { ...votes }, spend: spendCopy(ok) });
   if (st.streak && st.streak.count >= st.rules.needStreak && !st.reach) { st.reach = { bell: b, nations: [st.streak.nation] }; st.log.push({ bell: b, kind: 'elected', nation: st.streak.nation }); }
   for (const n of Object.keys(ok)) { const p = st.pledges.get(Number(n)); if (p) st.pledges.set(Number(n), { ...p, buy: 0, counter: {} }); }
   return s;
 }
+
+/** (recs-race, owner Q-LP49-1 (a)) A session's favour spend as the card shows it: `{nation: {buy, counter: {nation: k}}}`. */
+const spendCopy = sp => Object.fromEntries(Object.entries(sp ?? {}).map(([n, x]) => [n, { buy: x.buy ?? 0, counter: { ...(x.counter ?? {}) } }]));
 
 /** What the page's goal card reads (inside GET /h/demo/goal): favour, opinions of the player, requests, wars, the next session, the last sessions. */
 export function recordOf(st, player, b, { votes = null, acceptsOf = () => true } = {}) {
@@ -427,6 +430,6 @@ export function recordOf(st, player, b, { votes = null, acceptsOf = () => true }
       const why = mediateWhy(st, { by: player, a: w.a, b: w.b, bell: b, accepts: n => acceptsOf(n, n === w.a ? w.b : w.a) });
       return { ...w, why, ...(why === 'Recent' ? { again: pairAgainAt(st, w.a, w.b) } : {}) };
     }), truces: st.truces.filter(t => t.state === 'on').map(t => ({ ...t })),
-    sessions: st.sessions.slice(-3).map(s => ({ bell: s.bell, no: s.no, base: [...s.base], total: [...s.total], chosen: s.chosen, streak: s.streak, votes: { ...s.votes } })),
+    sessions: st.sessions.slice(-3).map(s => ({ bell: s.bell, no: s.no, base: [...s.base], total: [...s.total], chosen: s.chosen, streak: s.streak, votes: { ...s.votes }, spend: spendCopy(s.spend) })),
     recent: st.log.filter(x => ['delivered', 'truce', 'truce-kept', 'truce-broken', 'mediation-refused', 'session'].includes(x.kind) && (x.kind === 'session' || x.from === player || x.by === player)).slice(-6).map(x => ({ ...x })) };
 }

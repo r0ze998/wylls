@@ -216,3 +216,28 @@ export function trackModality(doc = globalThis.document) {
   doc?.addEventListener?.('pointerdown', () => { last = 'pointer'; }, true);
   return () => last;
 }
+
+// (recs-a11y, owner Q-A11Y-4 (b), loop-play57 nit-2) The drawer's opener. Escape and the drawer's own "Close" put the
+// keyboard back on the control that opened the drawer (the dock's tab, the map, the hand's button), not on the map
+// canvas or <body>: WAI-ARIA APG dialog / disclosure pattern ("when a dialog closes, focus returns to the element that
+// invoked it", https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), WCAG 2.2 SC 2.4.3 Focus Order.
+
+/** The opener of a drawer that is opening (or changing view): the control the focus is on, outside the drawer — `{ el,
+ *  key, tag }` — or `keep` when the focus is inside the drawer (a press there changed its view: the opener stays), or
+ *  null (the focus is on <body>: no opener is known). */
+export function nameOpener(panel, keep = null, doc = panel?.ownerDocument) {
+  const a = doc?.activeElement;
+  if (!a || a === doc.body) return keep ?? null;
+  if (panel?.contains?.(a)) return keep;
+  return { el: a, key: a.matches?.(CONTROL) ? controlKey(a) : null, tag: a.tagName };
+}
+
+/** Where the opener is now: the same node if it can hold the focus, else the one control outside the drawer that does
+ *  what it did (the dock's keys are written anew at every render), else null — never "the first of its like". */
+export function findOpener(name, panel, doc) {
+  if (!name) return null;
+  if (canHold(name.el) && !panel?.contains?.(name.el)) return name.el;
+  if (!name.key || !doc?.querySelectorAll) return null;
+  const like = [...doc.querySelectorAll(name.tag)].filter(y => !panel?.contains?.(y) && controlKey(y) === name.key);
+  return like.length === 1 && canHold(like[0]) ? like[0] : null;
+}

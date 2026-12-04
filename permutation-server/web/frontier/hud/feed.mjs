@@ -433,12 +433,22 @@ export function stackOrder(strip, toasts, { alarmsFirst = false } = {}) {
   return [...toasts.filter(x => x.alarm), ...strip, ...toasts.filter(x => !x.alarm)];
 }
 
+/**
+ * (recs-a11y, owner Q-A11Y-3 (b)) What a notice says to a screen reader. A toast is no live region of its own any more
+ * (it was role="status" inside the live #feed: a live region in a live region, said twice by some readers); the page
+ * says a TEXT COPY of each new notice in one polite region (app.mjs sayFeed → #feed-say), so its "Close" / "View" button
+ * names are not read as part of it. Between the kind, the turn and the sentence stand separators only a reader sees
+ * (`said`) — "World goals: Turn 75. Aster attacked…" was "World goalsTurn 75Aster attacked… View".
+ * WAI-ARIA APG / MDN live regions ("use sparingly", one region per message stream); WCAG 2.2 SC 4.1.3 Status Messages.
+ */
+export const said = s => html`<span class="visually-hidden">${s}</span>`;
 /** One toast ("what happened this turn": at most three cards over the map, each with "see"). */
 export function renderToast(x) {
   // (fix-loop7, LP7-8: a short sentence on the toast; its careful account, when the item has one, as the hover title)
-  return html`<div class="toast toast-${x.kind}" role="status"${x.hint ? html` title="${x.hint}"` : ''}>
+  const kind = KIND_TEXT[x.kind]?.() ?? '', st = stamp(x);
+  return html`<div class="toast toast-${x.kind}"${x.hint ? html` title="${x.hint}"` : ''}>
     <span class="toast-icon">${icon(KIND_ICON[x.kind] ?? 'flag')}</span>
-    <span class="toast-text"><span class="toast-kind">${KIND_TEXT[x.kind]?.() ?? ''}${stamp(x)}</span>${noticeText(x)}${sideTag(x)}</span>
+    <span class="toast-text"><span class="toast-kind">${kind}${kind ? said(': ') : ''}${st}${st ? said('. ') : ''}</span>${noticeText(x)}${sideTag(x)}</span>
     <button type="button" class="toast-x" data-act="feed-dismiss" data-id="${x.id}" aria-label="${L`閉じる`}">${icon('close')}</button>
     ${itemActions(x).length ? html`<span class="toast-acts">${itemActions(x)}</span>` : ''}
   </div>`;
@@ -458,11 +468,11 @@ export function renderTurnStrip(strip, { now = -1, faction = null } = {}) {
   const see = x => (x.battle ? html`<button type="button" class="btn small go" data-act="battle-play" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`見る`}${icon('chevron', 'go-ic')}</button><button type="button" class="btn small" data-act="report-open" data-p="${x.battle.p}" data-q="${x.battle.q}" data-bell="${x.battle.bell}">${L`報告`}</button>`
     : Number.isInteger(x.p) ? html`<button type="button" class="btn small go" data-act="turn-go" data-id="${x.id}">${L`見る`}${icon('chevron', 'go-ic')}</button>` : '');
   const face = playerFace(faction, { size: 34, own: true });
-  return html`<div class="toast turn-strip" role="status">
+  return html`<div class="toast turn-strip">
     ${face ? html`<span class="toast-face">${raw(face)}</span>` : html`<span class="toast-icon">${icon('bell')}</span>`}
-    <span class="toast-text"><span class="toast-kind">${L`このターンのできごと`}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span></span></span>
+    <span class="toast-text"><span class="toast-kind">${L`このターンのできごと`}${said(': ')}<span class="toast-stamp">${icon('bell')}${L`ターン ${fmtNum(strip.turn)}`}</span>${said('. ')}</span></span>
     <button type="button" class="toast-x" data-act="turn-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button>
-    <ol class="turn-rows">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
+    <ol class="turn-rows">${strip.items.map((x, i) => html`<li class="turn-row turn-${x.kind}${i === now ? ' now' : ''}"><span class="turn-ic">${icon(RESULT_ICON[x.kind] ?? 'flag')}</span><span class="turn-text">${noticeText(x)}${said('. ')}</span><span class="turn-acts">${see(x)}</span></li>`)}</ol>
   </div>`;
 }
 
