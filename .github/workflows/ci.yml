@@ -317,6 +317,17 @@ jobs:
       - name: Workstream 13 local resident, threat and peace cap in plans, ResearchApply (key-free)
         working-directory: .
         run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-finish-428.test.mjs'
+      # test-gaps-40: #454 (fix-sweep5-code) added local-fix-sweep5-goals-url.test.mjs (the `--goals` warning without
+      # `--goals-url`) with a reviewed line, but no step named it, so it ran in no job; test-gaps-40 pins the warning's
+      # hint against play-local.sh's default ports. Stand-in reads only: no network, no key, no process.
+      # Both files import resident/local/client.mjs (for goalsUrlProblem only), whose closure reaches ③'s mcp-client.mjs
+      # and so `@modelcontextprotocol/sdk`, which no PR-CI job installs (fix-464, verify-pr464 HOLD): the step preloads
+      # scripts/ci/mcp-sdk-absent.mjs, a stand-in for the SDK whose classes throw if anything constructs them.
+      - name: Workstream 13 local resident, the --goals judge URL warning (key-free)
+        working-directory: .
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/ci/mcp-sdk-absent.mjs
+        run: scripts/ci/node-keyfree.sh workstreams/13-citizens 'test/local-fix-sweep5-*.test.mjs' 'test/local-test-gaps-40-*.test.mjs'
 
   # Workstream 12 (memory): its audited key-free test files (workstreams/12-memory/tools/keyfree-tests.txt) through
   # the same runner and guard as the gateway job. Node 22: node:sqlite (reading workstream 4's store) and JSON.parse
@@ -1349,6 +1360,29 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node test-gaps-32-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-loop55 (loop-play55 nit-1): on a phone a march drafted when the result came (or after Keep looking) hid the
+      # frozen card's ended line and every "at the end (turn N)" row (#demo-goal.composing trimmed it); now they stand.
+      # 390x844 / 667x375, EN + JA, the draft before the result and after Keep looking, the drawer shut and open; desktop
+      # never composing. The card's own poll over one real keyless game; nothing signs; muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the frozen goal card keeps its ended line and end counts while a march is drafted on a phone (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-loop55-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-desktop-judged (D-verify-pr463-1): the desktop variant — at 1440x900 with "While you wait" standing, a march
+      # drafted at the result (or after Keep looking) made the card dg-tight, which hid the ended line and every "at the
+      # end (turn N)" row; now they stand and the card scrolls inside its room. EN + JA, the rail at two heights and absent.
+      - name: Walletless demo, the frozen goal card keeps its ended line and end counts on a tight desktop rail while a march is drafted (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node fix-desktop-judged-card.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-32 (#389 Q-LP40-1 / Q-FL40-1 (a)): on the built page joined by the world's keyless test join, a REAL click
       # (desktop) and tap (phone) on the player's own figure and on a rival's figure select that figure's village, not the
       # tile under it (#389's map tests press a fake map with one hand-made token); then the result on the real page: every
@@ -1361,6 +1395,17 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
         run: node test-gaps-32-real.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
+      # fix-loop48 (loop-play48 BREAK-1): the goal card's race line on screen with nothing over it — sideways 667x375 (it lay
+      # under the resting sheet), 375x667, 390x844, 1440x900, EN + JA; a three-line line is lifted above the sheet; the card
+      # covers no map control. Joined by the world's keyless test join (nothing signs). Muted (scripts/browser/muted.mjs).
+      - name: Walletless demo, the race line stays on screen on every size, sideways too (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 6
+        run: node race-side-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-33 (#429 recs-lp45-46 + #427, merged over #389's freeze): the goal card's ONE race line as the PAGE draws
       # it, joined by the world's keyless test join (#429's own browser check, smoke-recs-lp45-46, joins through the page
       # and signs: key-tests / by hand only) — one line between header and body, inside the card and on screen, card
@@ -1461,14 +1506,14 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 5
         run: node test-gaps-25-cover.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 375x667,390x844,667x375,1440x900 --lang en,ja
-      # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at verify-pr332's 8 screen sizes × EN/JA — the hit-test
+      # test-gaps-14 (#332 fix-loop33, verify-pr332): before joining, at the 9 screen sizes listed below (verify-pr332 had 8) × EN/JA — the hit-test
       # (no control under a demo overlay, the Travelers button pressable or hidden; smoke-hit.mjs's pre-join screens), and
       # the travelers panel and markers (smoke-trav-place.mjs: verify-pr332's fixes 1-4 — the button keeps its place with the
       # list open, the panel never under the top bar / dial and its Close answers, placed within two frames of Talk, a walking
       # marker one element). --pre-join: the start button is never pressed, only the load-time Ed25519 test signs (counted).
       # Q-FL33-1 = yes (r0ze 2026-11-29 15:03): this pre-join hit-test is part of the owner-approved exception above; smoke-hit
       # counts signatures and private keys as smoke.mjs does. The post-join hit-test (it joins and signs) stays in key-tests.
-      - name: Walletless demo, pre-join hit-test and travelers placement at 8 screen sizes (Playwright; only the load-time Ed25519 test signs)
+      - name: Walletless demo, pre-join hit-test and travelers placement at 9 screen sizes (Playwright; only the load-time Ed25519 test signs)
         working-directory: permutation-gateway/demo
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
@@ -1589,11 +1634,23 @@ jobs:
           for entry in '' frontier/index.html; do for lang in en ja; do for view in '' --mobile; do
             node smoke.mjs --origin https://r0ze998.github.io --prefix /wylls/ --path "$entry" --lang "$lang" $view --act
           done; done; done
+          # fix-kb2 (LP21 KB-2): Join and Build by keyboard — the focus never falls to <body> across the drawer's change of
+          # view; one Tab after Join reaches "Choose your first building", Build keeps its button (or its card while disabled);
+          # fix-462: Enter ×4 on every drawer form sends no order of another kind, ≤ 1 focus event in 30 s idle
+          node smoke-drawer-focus.mjs --view 1440x900,390x844 --lang en,ja
           # the travelers played through (demo-npc-merchants): join, trade with a visiting traveler to its limit, reload
           node smoke-travelers.mjs --lang en
           node smoke-travelers.mjs --lang ja --mobile
+          # fix-loop54-kb (loop-play54 BREAK-1): the goal card by keyboard at a person's pace — Tab to a vote, wait
+          # 0.3/1/2/3/5 s while the card is re-written, Enter → the vote lands; Fold kept 5 s; Contribute/caravan/outlook; mouse as before;
+          # fix-460: 0 focus events while resting on a button (the card patched in place, the same node — no screen-reader re-announce)
+          node smoke-card-focus.mjs --view 1440x900,390x844 --lang en,ja --per 1
           # the hit-test on every screen (fix-loop33, loop-play33 BREAK-1): village, host card, order sheet, drawers
           node smoke-hit.mjs
+          # fix-458 (verify-pr458 BREAK-1/2): a finished world reloaded — the result screen under the load cover and, sideways,
+          # under the upright notice: the one on top holds the focus, no page error ("Maximum call stack size exceeded"),
+          # then "Keep looking" takes it. Joins through the page (signs), so here: a keyless test join is not saved
+          node smoke-result-reload.mjs --view 390x844,1440x900,667x375 --lang en,ja
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:

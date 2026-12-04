@@ -2,9 +2,11 @@
 // ⑬ RESIDENT as an EXTERNAL AI RESIDENT of a local-play TEST world (2026-11-22; ⑤ option B path, #57/#142).
 //
 //   node workstreams/13-citizens/resident/local/client.mjs --launcher http://localhost:41550 --key <file> --dir <abs dir> \
-//     [--new-key] [--goal village-first|surplus-use] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp] [--cadence-ms 3000] [--rounds 0]
+//     [--new-key] [--goal village-first|surplus-use|flag-aware (flag-aware: with --goals)] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp] [--cadence-ms 3000] [--rounds 0]
 //     [--plan --runexec <runexec binary> [--plan-db <abs sqlite>] [--plan-steps 12]]
-//     [--goals [--goals-url <launcher>/goals-world/<world proxy port>/goals/state]] [--goal flag-aware (with --goals)]
+//     [--goals --goals-url <launcher>/goals-world/<world proxy port>/goals/state]   (an external resident needs both:
+//       without --goals-url the judge is asked under the resident's own proxy port, where the launcher serves none —
+//       one `warn` line and a stderr line at the start say so, goalsUrlProblem)
 //     [--commit-log [--provider rule-commit]] [--provider dry-model|claude [--model <id>] [--effort low] [--max-calls 150]]
 //     [--allow-paid-model (with --provider claude only)]
 //
@@ -60,6 +62,7 @@ import { LOCAL_GOAL_NAMES, goalOf } from './winaware.mjs';
 import { ruleCommitProvider } from './commit.mjs';
 import { modelProvider, dryComplete, anthropicComplete } from './model.mjs';
 import { goalsUrlFor } from '../../../../permutation-gateway/src/frontier/local-play-goals-digest.mjs';
+import { readGoals } from '../../../../permutation-gateway/src/frontier/local-play-operator-goals.mjs';
 import { createWinPathsEyes } from '../../../../permutation-gateway/src/frontier/local-play-win-paths.mjs';
 import { createObserver } from './observe.mjs';
 import { openState, settleIntendedOnOpen } from './journal.mjs';
@@ -110,6 +113,24 @@ export function parseArgs(argv) {
 
 const delay = (ms, signal) => new Promise(r => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 const plain = v => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x)));
+
+/**
+ * (fix-sweep5-code, docs-sweep-5 code finding 3) `--goals` asked once at the start: does the judge answer at `goalsUrl`?
+ * The launcher serves the judge under the WORLD's proxy port only (local-play-world-goals.mjs), never under an external
+ * resident's own proxy, so `--goals` without `--goals-url` read nothing there and said nothing: no warnings, no win
+ * paths, no research pledge, and a `goals` line `on: false` that looks like a world without goals. → null when the judge
+ * answers, else `{url, explicit, why, fix}` for one `warn` line (the run goes on as before: the judge may come later).
+ * `read`: readGoals (loopback judge URL only → the answer or null). Reads only.
+ */
+export async function goalsUrlProblem({ goalsUrl, explicit = false, launcher, read = readGoals }) {
+  if (typeof goalsUrl === 'string' && await read(goalsUrl)) return null;
+  const want = `${String(launcher).replace(/\/$/, '')}/goals-world/<world proxy port>/goals/state`;
+  return { url: goalsUrl ?? null, explicit,
+    why: explicit ? 'the world\'s goals judge did not answer at --goals-url: this resident sees no goals (no warnings, no win paths, no research) until it does'
+      : 'the world\'s goals judge did not answer under this resident\'s own proxy port (the launcher serves it under the WORLD\'s proxy port only): --goals sees no goals (no warnings, no win paths, no research)',
+    fix: explicit ? `check the port in --goals-url (${want}) and that the launcher judges the world's goals (not --no-world-goals)`
+      : `add --goals-url ${want} (play-local.sh: the world port + 2; with its defaults http://localhost:41920/goals-world/41926/goals/state)` };
+}
 
 export async function main(argv = process.argv.slice(2), { print = s => process.stdout.write(`${s}\n`) } = {}) {
   let o; try { o = parseArgs(argv); } catch (e) { process.stderr.write(`ws13 local resident: ${e.message}\n`); return 64; }
@@ -192,6 +213,10 @@ export async function main(argv = process.argv.slice(2), { print = s => process.
   // (item ㉒: every win path, the territory digest inside it as before)
   const goalsEyes = o.goals ? createWinPathsEyes({ herald, goalsUrl }) : null;
   const goals = goalsEyes ? { look: obs => goalsEyes.look({ wallet: key.address, faction: obs.joined ? obs.faction : null, villages: obs.holding && Number.isInteger(obs.holding.tile) ? [{ p: obs.holding.p, q: obs.holding.q, tile: obs.holding.tile, tier: 0 }] : [], bell: obs.bell }) } : null;
+  if (goals) {
+    const bad = await goalsUrlProblem({ goalsUrl, explicit: o.goalsUrl !== undefined, launcher: o.launcher });
+    if (bad) { out('warn', { what: 'goals-url', ...bad }); process.stderr.write(`ws13 local resident: WARNING --goals: ${bad.why}. ${bad.fix}\n`); }
+  }
   if (goals) out('world', { what: 'goals-eyes', url: goalsUrl, paths: 'every win path (territory, science, economy, exploration, diplomacy)', fog: 'the page card\'s: public posting before a village; flag keeps in sight live' });
   const commits = o.commitLog ? { orders: [...new Set([...Object.values(ORDER_KINDS), WIDE_HOME_ORDER, 'WideTrain', 'WideMuster', 'WideDepart'])] } : null;
   const provider = o.provider === 'rule-commit' ? ruleCommitProvider({ localRule })

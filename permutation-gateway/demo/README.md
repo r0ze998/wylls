@@ -45,7 +45,7 @@ It works from any static host and any path prefix (`/`, `/play/`, `/wylls/`). It
 
 ## The world
 
-- `createLive({opening, territory, nations, landUpkeep, landClaim})`: the guest picks one of six nations and gets a
+- `createLive({opening, territory, nations, landUpkeep, landClaim, …})` (the page's full list is in `src/boot.mjs`: also `travelers`, `camps`, `goal`, `science`, `economy`, `exploration`, `diplomacy`): the guest picks one of six nations and gets a
   first village at once; every nation has an AI village (`nations`) that marches into the guest's province.
 - Land is the live game's single-tile claim (`landClaim`, demo-claim-1, Q-WD-4): no tile is taken on arrival. The
   village card's "Your land / あなたの土地" card (`web/frontier/screens/sampleclaim.mjs`, built from the real card's
@@ -219,13 +219,13 @@ the bundle budget. **Swap a take**: replace `bgm/<state>.mp3` and update its man
 The page (`src/bgmhud.mjs` → `web/frontier/fx/music.mjs`) fetches nothing of it on a cold load: after the first gesture it
 fetches the manifest and the one bed the game is in (≈ 2.5–3 MiB), streamed by an `<audio>` element; each change of bed
 is a ~2 s crossfade. Beds follow signals the demo already has: `title` (the title scene), `title_menu` (the nation picker),
-`caravan_trade` (a traveler's panel open), `castle_siege` / `war` (a clash the viewer fought, on a flag castle's tile /
-elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `map_peace` (otherwise); `victory` /
+`caravan_trade` (a traveler's panel open; below a fight, also while the viewer's own caravan is on the road to its great work), `castle_siege` / `war` (a clash the viewer fought, on a flag castle's tile /
+elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `research` (the viewer leads in science or contributed in the last 60 s; not after the result), `map_peace` (otherwise); `victory` /
 `defeat` once at the goal's result, then the bed again — only when the result is new (r0ze Q-VBGM2-1): a result this
 world has sounded is kept in the save's section `bgm`, so reloading a finished world does not play it again (a fresh
 world has no save, and its own result plays).
-`exploration`, `research`, `diplomacy` and `night_ambient` have no signal in the demo: their files stay in the pack,
-unplayed. Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
+`exploration`, `diplomacy` and `night_ambient` have no signal in the demo: their files stay in the pack,
+unplayed (`UNWIRED` in `src/bgmhud.mjs`). Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
 stingers), never boosted. Settings → **Music** on / off (next to **Sound**, the UI sounds' switch) is remembered on this
 device (`wylls-bgm:v1`, kept when the world starts fresh). The top bar's speaker mutes ALL (r0ze Q-BGM-4,
 `web/frontier/fx/speaker.mjs`): it shows on while the UI sound or the music is on; a press turns both off, or both on
@@ -242,8 +242,10 @@ named `_*.mjs`, which a Jekyll pass would drop).
 
 ## The goal: win or lose (demo-solo-goal; owner 2026-11-28 14:32, Option A "本番の縮小版")
 
-The demo is a complete single-player game: the real flag-keeps win condition (`src/frontier/world-goals.mjs`),
-compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `DEMO_GOAL` there.
+The demo is a complete single-player game. Its first win path is the real flag-keeps win condition (`src/frontier/world-goals.mjs`),
+compressed (`screens/demogoal.mjs`, liveworld option `goal`); every number is `DEMO_GOAL` there. Four more paths were added and
+any one of the five wins (`screens/demowin.mjs` `WIN_PATHS`): science (`demoscience.mjs`), the great work, the unexplored
+marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontier/PLAY-DEMO.md` §2; this section is the castles.
 
 - **Flag castles**: one per nation (6), each on the tile nearest the centre of the nation's ring-1 province, guarded
   from the start by 110 troops of the nation's AI village. A castle's holder is its tile's owner. Castle tiles are the only
@@ -252,7 +254,7 @@ compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `D
 - **Win**: hold **3** castles of other nations, each for **20 turns** (4 min at 12 s a turn), as the real rule counts:
   only captured castles (never your own nation's), each from when it was taken, a capture resets that castle's timer.
   Need = half of the 6 castles (the real `needOf`) = half of the 5 rivals' rounded up.
-- **Lose**: an AI nation meets the same rule first (a same-turn tie is your win).
+- **Lose**: another nation meets the same rule first, or wins by one of the other four paths first (a same-turn tie is your win).
 - **The AI**: 28 turns of grace after your village, then a wave every 10 turns (100 troops ×1.12 a wave); after the first wave at or after turn 120
   (`lateWave`: the wave of turn 128; Q-DGP-1 (c): the AI only, so that every game ends) a wave every 5 turns (133, 138, …), ×1.2 a wave (capped at 30,000), a wave host
   left at home marches again with the next wave, and the other AI nations no longer take their castles back from the
@@ -282,9 +284,53 @@ compressed (`screens/demogoal.mjs`, liveworld option `goal`). Every number is `D
   losses / no result within --turns, median minutes. `--world page` (its default) plays the page's own world, camps and
   travelers on, the human-paced players marching first on the nearest camp as the guide points them (`--camp skip`:
   straight to the castles).
-- `node goal-playtest.mjs [--strategy active,human,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
+- `node goal-playtest.mjs [--strategy active,human,normal,slow,thin,careful,idle,turtle] [--set holdBells=15,...] [--world bare|page]`: headless games in Node
   (the same world and kernel, a scripted player) — the tuning tool.
 - `node smoke-goal.mjs --path win|lose [--lang ja] [--fast 4] [--reload] [--url https://r0ze998.github.io/wylls/]`:
   Playwright, at the Pages host name, played to the result screen through the page's controls (manual key-tests job:
   the page signs with its test Dev Wallet). `--fast` steps the demo's clock (`__wyllsDemo.skip`, the clock the save
   reads) while no march of yours is out; `--reload` reloads mid-hold and checks every castle and timer.
+- `node smoke-drawer-focus.mjs [--view 1440x900,390x844] [--lang en,ja]` (fix-kb2, LP21 KB-2): Join and Build by
+  keyboard. Both change the drawer's view, and the pressed button used to take the focus to `<body>` with it. Now the
+  focus goes to the same control in the new view, else to the card that held it (`#hp-build`), else to the drawer's body
+  (`web/frontier/hud/kbfocus.mjs`). One Tab after Join reaches "Choose your first building". A click moves nothing.
+  fix-462: every drawer form (Train, Muster, Garrison, Vigil …) pressed by Enter and then Enter ×3 more sends no order
+  of another kind (never a lookalike control), and 30 s with no input after Build and after the forms make at most 1
+  focus event (the same view is patched in place while the focus is in the drawer). Joins (the page signs).
+- The other four paths and the later fixes have their own Playwright checks, each with its options in the file's header:
+  `smoke-science.mjs`, `smoke-economy.mjs`, `smoke-exploration.mjs`, `smoke-diplomacy.mjs`, `smoke-recs-lp45-46.mjs`,
+  `peace-check.mjs` (the "Make peace" button stands only while a press would work), `race-side-check.mjs` (the race line
+  on a phone held sideways).
+- `node smoke-card-focus.mjs [--view 1440x900,390x844] [--lang en,ja] [--waits 300,1000,2000,3000,5000]` (fix-loop54-kb):
+  the goal card by keyboard at a person's pace — Tab to a vote, wait while the card is re-written, Enter: the vote
+  lands; the focused button stays the same node across the card's re-render (goalhud.mjs cardMorph patches it in place;
+  cardFocusKey / cardRefocus when the control is gone) — no focus event while the player rests on it (F7, fix-460). Joins (the page signs).
+
+## Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
+
+The player's side is in [PLAY-DEMO.md §7a](../../docs/frontier/PLAY-DEMO.md#7a-keyboard-and-screen-readers-a11y-audit-458-fix-loop54-kb-460).
+The focus helpers, by who holds the keyboard (top of the stacking order first):
+
+- the load cover: `src/loadcover.mjs` `coverFence` (z-index 2147483000; fix-cover-keyboard #411);
+- the turn-your-phone notice: `src/phonelayout.mjs` `uprightFence` (z-index 1000; the focus stays on "Continue sideways
+  anyway");
+- the result screen: `src/goalhud.mjs` `resultKeys` (z-index 200; a modal dialog — Tab goes round its buttons, Escape is
+  "Keep looking"; it stands down while the cover or the notice is above it and takes the focus when they go, fix-458);
+- the goal card: `src/goalhud.mjs` `cardFocusKey` (a control's stable name: tag + `data-*`, without `data-amount` /
+  `data-load`), `cardMorph` (the new markup patched into the nodes on the page while a card control has the focus, so
+  the focused button stays the same node and nothing is re-announced), `cardRefocus` (when that control is gone or
+  disabled: the focus waits on the card, `tabindex="-1"`, and goes back when the control is enabled).
+
+The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, Escape) are in
+`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5060).
+
+Tests:
+
+- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (11 tests: A11Y-1 … A11Y-8 and fix-458) and
+  `permutation-gateway/test/web-frontier-demo-fix-loop54-kb.test.mjs` (14 tests: `cardFocusKey` / `cardRefocus` /
+  `cardMorph`). Both are in `scripts/ci/node-key-reviewed.txt`, so they run key-free in push / PR CI.
+- `node smoke-cover-keys.mjs … --pre-join`: the keyboard under the load cover, 4 sizes × EN/JA (`walletless-demo` job,
+  key-free: only the load-time Ed25519 self-test signs).
+- `node smoke-card-focus.mjs` (above) and `node smoke-result-reload.mjs [--view 390x844,1440x900,667x375] [--lang en,ja]`
+  (a finished world reloaded: the cover, then the upright notice, then the result screen holds the focus; no page
+  error). Both join through the page, which signs, so they run in the play-through step of `key-tests` only.
