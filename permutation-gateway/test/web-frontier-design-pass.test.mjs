@@ -346,7 +346,8 @@ test('the drawer through a sitting, as the page runs it: only a new choice from 
 
 test('the page wires the hook to the drawer\'s own scroll owner, at once and without a glide, and it reads no state of the game', () => {
   const fn = appSrc.slice(appSrc.indexOf('function renderDrawer(markupOf)'), appSrc.indexOf('function renderPlay()'));
-  assert.ok(fn.length > 400 && fn.length < 3000, 'renderDrawer is found');
+  // (test-gaps-42: #462 fix-kb2 grew renderDrawer to ~3,530 characters — the keyboard name carried over the write)
+  assert.ok(fn.length > 400 && fn.length < 5000, 'renderDrawer is found');
   assert.match(fn, /const scroller = phone\(\) \? \$\('panel'\) : body;/, 'the sheet itself on a phone, the paper under the bar on a desktop');
   assert.match(fn, /const head = drawerHeadFor\(d, FS\.selected, lastHeadSelection, inputInDrawer\);\n  lastHeadSelection = head\.selection;/);
   assert.match(fn, /if \(!same && scroller\) scroller\.scrollTop = 0;\n[\s\S]{0,400}if \(head\.toHead && scroller && scroller\.scrollTop !== 0\) scroller\.scrollTop = 0;/, 'after the view\'s own rule, on the same owner');
