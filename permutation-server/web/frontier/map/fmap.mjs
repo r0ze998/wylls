@@ -88,6 +88,8 @@ import { syncProtoChip } from './protochip.mjs';
 import { setProtoLegend } from './legend.mjs';
 // the keeps of a conquest season (the program's version 3): map/keeps.mjs
 import { KeepBoard } from './keeps.mjs';
+// the unexplored marker of a local world with --unexplored-marker (recs1m3-display): map/goalmarker.mjs
+import { paintGoalMarker, markerTag } from './goalmarker.mjs';
 import { keepRowsNear } from './keepscreen.mjs';
 import { paintS1Marks, caravanTagText } from './s1marks.mjs';
 import { paintOutboundRoute } from './outboundroute.mjs';
@@ -1494,6 +1496,20 @@ export class FrontierMap {
    * called the board no longer lights a reach by itself (map/keepmount.mjs). Returns whether anything changed.
    */
   setKeepReach(list = null) { return this.keeps.setReach(list, { own: true }); }
+  /**
+   * (recs1m3-display, Q-RECS1M-3 (a)) The unexplored marker of a local world with `--unexplored-marker`
+   * (`{p, q, tile, holder, held, hold}`, hud/worldgoals.mjs mapMarker), or null: painted by map/goalmarker.mjs over the
+   * board at every distance, through the fog (its place is posted). → whether it changed.
+   */
+  setGoalMarker(m = null) {
+    const next = m && Number.isInteger(m.p) && Number.isInteger(m.q) && Number.isInteger(m.tile) && tileHex(m.p, m.q, m.tile) ? { p: m.p, q: m.q, tile: m.tile, holder: Number.isInteger(m.holder) ? m.holder : null, held: Number.isInteger(m.held) ? m.held : 0, hold: Number.isInteger(m.hold) ? m.hold : 0 } : null;
+    const was = this.goalMarker ?? null;
+    if (JSON.stringify(was) === JSON.stringify(next)) return false;
+    this.goalMarker = next;
+    if (!next) this.goalMarkerAt = null;
+    this.invalidate();
+    return true;
+  }
   /**
    * The keep under a point of the page (client px, as `hostAt`): its fortress standing over its tile, or the tile
    * itself. `{p, q}` (with `tile`, the keep's tile), or null. Read from the last picture painted, at any zoom.
@@ -3461,6 +3477,14 @@ export class FrontierMap {
     const plateScreen = pass?.bounds ? { screen: (x, y) => this.project(x, y, { box: true }), bounds: pass.bounds } : {};
     const wideNames = src.wideLand?.count && F.seen ? () => paintWideNames(ctx, src.wideLand, { seen: F.seen, zoom: z, level: wideLevel(F.lod, false), viewer: F.faction ?? src.viewerFaction ?? null, pass, ...plateScreen }) : () => 0;
     if (F.lod !== 'tile') wideNames();
+    // (recs1m3-display: the unexplored marker of a local world with --unexplored-marker, at every distance — map/goalmarker.mjs;
+    //  `goalMarkerAt`: where it stood on the screen this frame, for the page's own checks)
+    if (this.goalMarker) {
+      const gm = this.goalMarker, h = tileHex(gm.p, gm.q, gm.tile), c = h ? project(h.q, h.r) : null;
+      const box = c ? upright(ctx, c.x, c.y, () => paintGoalMarker(ctx, c.x, c.y, gm, { zoom: z, size: F.lod === 'world' ? 24 : 30 })) : null;
+      const sp = c ? this.project(c.x, c.y) : null;
+      this.goalMarkerAt = box && sp ? { x: sp.x, y: sp.y, tag: markerTag(gm), lod: F.lod } : null;
+    }
     // (at the tile view a provisional village's plate carries 仮: map/plates.mjs)
     if (F.lod === 'province') for (const land of F.lands()) paintProvisionalTag(ctx, land, { zoom: z });
     if (F.lod !== 'tile') return;
