@@ -664,8 +664,8 @@ Q-LP42-1 a）。下の「地図の印」で 4 つの印の意味が読めます�
 
 コード：`permutation-server/web/frontier/app.mjs:5081`〜`5085`（キー）、`hud/minimap.mjs:22`〜`23`（4 つの表示）、
 `app.mjs:3841`（吹き出しの番号）、`app.mjs:5061`〜`5080`（Esc）、`app.mjs:3180`〜`3185`（スピーカーの名前）、
-`permutation-gateway/demo/src/goalhud.mjs:2118`〜`2198`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
-`goalhud.mjs:2248`（`resultKeys`）、`permutation-gateway/demo/src/phonelayout.mjs:186`（`uprightFence`）。
+`permutation-gateway/demo/src/goalhud.mjs:2121`〜`2201`（`cardFocusKey`・`cardRefocus`・`cardMorph`）、
+`goalhud.mjs:2251`（`resultKeys`）、`permutation-gateway/demo/src/phonelayout.mjs:186`（`uprightFence`）。
 
 ## 8. 保存・「最初から」・「もう一度遊ぶ」（#308）
 
