@@ -959,7 +959,7 @@ jobs:
       #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
       #  actions/cache did in its post step.)
       - name: Save the Rust cache (main only)
-        if: success() && (github.ref == 'refs/heads/main' || github.head_ref == 'grok/ci-cache-node') && steps.rust-cache-frontier-node.outputs.cache-hit != 'true'  # TEMP measure, reverted before review
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-node.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
