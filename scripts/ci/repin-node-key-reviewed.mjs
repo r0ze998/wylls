@@ -1,6 +1,7 @@
 // Re-pins scripts/ci/node-key-reviewed.txt after `git merge origin/main` into a PR branch (the step that conflicts on
 // almost every merge: main's re-pins and the PR's re-pins touch the same file, and the merged tree makes closure= stale).
 //   node scripts/ci/repin-node-key-reviewed.mjs [--main <ref>] [--pr <ref>] [--base <ref>]
+// (no other option exists — no --dry-run: any other argument is refused with exit 64 and nothing is written)
 //
 // Refs (defaults): during an unfinished merge (MERGE_HEAD exists) main = MERGE_HEAD, PR = HEAD; after the merge commit
 // (HEAD has two parents) main = HEAD^2, PR = HEAD^1; otherwise give --main and --pr. base = git merge-base main PR.
@@ -41,6 +42,9 @@
 //      `# seen by the guard` line only the PR had) is the starting point the scanner reads;
 //   7. a summary (added / taken from PR / re-pinned / dropped / NEEDS REVIEW / refused) is printed; exit 2 when anything
 //      was refused or needs review, else `scan-node-key-tests.mjs --check`'s exit code (0 only when the check passes).
+//   Exit 1 (both files put back as they were, nothing written) when any child process fails: git/tar/scanner cannot
+//   start, is killed, overflows its buffer, or git exits non-zero for anything but a path absent from a resolvable
+//   commit (fix-repin-buffer 2026-12-04: a swallowed ENOBUFS once read main's > 1 MiB file as empty).
 // It NEVER writes a first review for a test that had none: a line in the working-tree file whose path is in neither
 // the PR's nor main's committed file (typed in while resolving), an entry without a well-formed closure= (e.g.
 // `<path>  # todo`, or a line starting with whitespace) or one whose closure= its own side's tree does not produce, is
@@ -54,7 +58,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -65,11 +69,56 @@ const scanner = join(root, 'scripts/ci/scan-node-key-tests.mjs');
 const ENTRY = /^(\S+)\s+closure=([0-9a-f]{64})(?:\s+targets=(\S+))?\s+#\s*(\S.*)$/;
 const MARKER = /^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)( |$)/;
 
-const argv = process.argv.slice(2);
-const opt = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
-const tryGit = (...a) => { try { return git(...a); } catch { return null; } };
-const show = (ref, path) => { try { return execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; } };
+// Arguments: only --main/--pr/--base <ref>, each at most once. Anything else (a typo, `--dry-run`, `--check`, a bare
+// word) is refused with exit 64 BEFORE any file is read or written: an ignored `--dry-run` used to write for real
+// (docs-sweep-5 code hole 2).
+const KNOWN = ['--main', '--pr', '--base'];
+const USAGE = 'usage: node scripts/ci/repin-node-key-reviewed.mjs [--main <ref>] [--pr <ref>] [--base <ref>]  (there is no dry-run mode: it always writes)';
+const opts = new Map();
+{
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    let problem = null;
+    if (!KNOWN.includes(a)) problem = `unknown argument ${JSON.stringify(a)}`;
+    else if (opts.has(a)) problem = `${a} given twice`;
+    else if (i + 1 >= argv.length || argv[i + 1].startsWith('-')) problem = `${a} needs a <ref> value`;
+    if (problem) { console.error(`${problem}: nothing written\n${USAGE}`); process.exit(64); }
+    opts.set(a, argv[++i]);
+  }
+}
+const opt = name => opts.get(name);
+// Every child process gets a large maxBuffer: Node's default is 1 MiB, and node-key-reviewed.txt passed 1 MiB on
+// 2026-12-04 (#465/#466). With the default, `git show main:…` died with ENOBUFS, the error was swallowed into '' and
+// main's side was read as EMPTY (merge-queue-33 §#468). A child that cannot run, is killed or overflows is fatal (exit 1,
+// nothing written); only a path that git says is absent from a resolvable commit reads as ''.
+const MAX_BUFFER = 256 << 20;
+// the two files this tool writes, as they were before it ran: a fatal error after a write puts them back
+const originals = new Map(['scripts/ci/node-key-reviewed.txt', 'scripts/ci/node-key-tests.txt'].map(f => [f, existsSync(join(root, f)) ? readFileSync(join(root, f)) : null]));
+const die = msg => {
+  for (const [f, buf] of originals) { if (buf === null) rmSync(join(root, f), { force: true }); else writeFileSync(join(root, f), buf); }
+  console.error(`repin-node-key-reviewed: ${msg}\nnothing was written (${[...originals.keys()].join(', ')} left as they were)`);
+  process.exit(1);
+};
+const run = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', maxBuffer: MAX_BUFFER, ...opts });
+  if (r.error) die(`${cmd} ${args.join(' ')} failed: ${r.error.code ?? ''} ${r.error.message}`);
+  if (r.signal) die(`${cmd} ${args.join(' ')} was killed by ${r.signal}`);
+  return r;
+};
+const runOk = (cmd, args, opts) => { const r = run(cmd, args, opts); if (r.status !== 0) die(`${cmd} ${args.join(' ')} exited ${r.status}:\n${r.stderr}`); return r.stdout; };
+const git = (...a) => runOk('git', a).trim();
+const tryGit = (...a) => { const r = run('git', a); return r.status === 0 ? r.stdout.trim() : null; };
+const show = (ref, path) => {
+  const r = run('git', ['show', `${ref}:${path}`]);
+  if (r.status === 0) return r.stdout;
+  // absent from that commit (e.g. a base before the file existed) is the one non-zero exit that means '' — and only when
+  // the commit itself resolves and `git cat-file -e` agrees the blob is not there
+  const commitOk = run('git', ['rev-parse', '-q', '--verify', `${ref}^{commit}`]).status === 0;
+  const blobMissing = run('git', ['cat-file', '-e', `${ref}:${path}`]).status !== 0;
+  if (commitOk && blobMissing && /does not exist|exists on disk, but not in/.test(r.stderr)) return '';
+  die(`git show ${ref}:${path} exited ${r.status}:\n${r.stderr}`);
+};
 
 let mainRef = opt('--main'), prRef = opt('--pr');
 if (!mainRef || !prRef) {
@@ -161,8 +210,8 @@ const tree = {};
 for (const side of ['main', 'pr']) {
   const dir = join(tmp, side), tar = join(tmp, `${side}.tar`);
   mkdirSync(dir);
-  execFileSync('git', ['archive', '--format=tar', '-o', tar, sideSha[side]], { cwd: root });
-  execFileSync('tar', ['-xf', tar, '-C', dir]);
+  runOk('git', ['archive', '--format=tar', '-o', tar, sideSha[side]]);
+  runOk('tar', ['-xf', tar, '-C', dir]);
   rmSync(tar);
   tree[side] = dir;
 }
@@ -170,8 +219,8 @@ const sideEnv = dir => ({ ...process.env, WS04_SCAN_ROOT: dir, GIT_DIR: join(tmp
 const bad = {};
 for (const side of ['main', 'pr']) {
   const own = join(tree[side], 'scripts/ci/scan-node-key-tests.mjs');
-  const c = spawnSync(process.execPath, [existsSync(own) ? own : scanner, '--check'], { cwd: tree[side], env: sideEnv(tree[side]), encoding: 'utf8' });
-  if (![0, 3, 5].includes(c.status)) { console.error(`cannot check ${sideName[side]} tree ${sideSha[side].slice(0, 9)} (scanner exit ${c.status}):\n${c.stderr}`); process.exit(1); }
+  const c = run(process.execPath, [existsSync(own) ? own : scanner, '--check'], { cwd: tree[side], env: sideEnv(tree[side]) });
+  if (![0, 3, 5].includes(c.status)) die(`cannot check ${sideName[side]} tree ${sideSha[side].slice(0, 9)} (scanner exit ${c.status}):\n${c.stderr}`);
   bad[side] = new Map([ // path → why that side's own check rejects it
     ...[...c.stderr.matchAll(/stale review \(what it read changed; review again\): (\S+)/g)].map(m => [m[1], 'closure= does not match']),
     ...[...c.stderr.matchAll(/target not found \(([^)]*)\): (\S+)/g)].map(m => [m[2], `targets= file missing (${m[1]}) in`]),
@@ -197,7 +246,7 @@ if (existsSync(listPath) && readFileSync(listPath, 'utf8').split('\n').some(l =>
   writeFileSync(listPath, mainList.replace(/\n?$/, '\n') + extra.map(l => `${l}\n`).join(''));
 }
 
-const scan = args => spawnSync(process.execPath, [scanner, ...args], { cwd: root, encoding: 'utf8' });
+const scan = args => run(process.execPath, [scanner, ...args]);
 // 4: stale entries, as the scanner reports them, re-pinned with --digest
 const shortSha = mainSha.slice(0, 9);
 const note = `[${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })} re-pin on merge of origin/main ${shortSha}; merged-tree closure]`;
@@ -216,8 +265,8 @@ let reports = 0;
 const report = (dir, args) => {
   if (!args.length) return {};
   const out = join(tmp, `report-${reports++}.json`);
-  const res = spawnSync(process.execPath, [scanner, '--closure-report', out, ...args], { cwd: dir, env: dir === root ? process.env : sideEnv(dir), encoding: 'utf8' });
-  if (res.status !== 0 || !existsSync(out)) { console.error(`--closure-report failed (exit ${res.status}):\n${res.stderr}`); process.exit(1); }
+  const res = run(process.execPath, [scanner, '--closure-report', out, ...args], { cwd: dir, env: dir === root ? process.env : sideEnv(dir) });
+  if (res.status !== 0 || !existsSync(out)) die(`--closure-report failed (exit ${res.status}):\n${res.stderr}`);
   return JSON.parse(readFileSync(out, 'utf8'));
 };
 const spec = (path, targets) => (targets.length ? `${path}=${targets.join(',')}` : path);

@@ -48,8 +48,12 @@ const live_ = g => g && g.posted !== null && g.posted !== undefined;
 const thirdOf = at => at.map(r => { const b = r.filter(Number.isInteger).sort((x, y) => x - y); return b.length >= 3 ? b[2] : null; });
 const rivalPaths = (g, t) => ALL6.filter(n => n !== g.player).flatMap(n => GH.pathsOf(g, n, t).map(p => ({ nation: n, ...p })));
 /** The rival the line must name — written apart from goalhud's: the smallest count, then the furthest along, then the first. */
+// (fix-474) Q-VP436-1 (b): once the player's own win is reached, a rival whose castles or 3rd tech came AFTER the player's
+// reach turn cannot share the win (the judge compares turns) — it is not a candidate. Seen since settle stopped back-dating
+// learns (verify-pr474 F-1): research/Aster's 3rd tech 144, Borealis/Ember's 145 (they were stamped 144 by the future discount).
+const lateReach = (g, p) => { const own = GH.ownWinReached(g) ? GH.ownReachTurn(g) : null; return own !== null && (p.path === 'territory' || p.path === 'science') && (GH.reachTurnOf(g, p.nation, p.path) ?? -Infinity) > own; };
 function wantRival(g) {
-  const ps = rivalPaths(g, g.turn).filter(p => p.left !== null || p.frac > 0);
+  const ps = rivalPaths(g, g.turn).filter(p => (p.left !== null || p.frac > 0) && !lateReach(g, p));
   if (!ps.length) return null;
   const timed = ps.filter(p => p.left !== null);
   const first = list => { const min = Math.min(...list.map(p => p.left)), tie = list.filter(p => p.left === min), far = Math.max(...tie.map(p => p.frac)); return tie.find(p => p.frac === far); };
@@ -106,7 +110,9 @@ function checkLook(g, { third, lastTurn, exact, tag, seen }) {
         // (fix-sci-estimate, loop-play50 BREAK-1: the count is to the turn the JUDGE posts — an AI's third tech stamped L is
         //  judged L − 1 (its npc step runs before the resolve that judges the turn before; R1b pins that) — at least 1
         //  while it is short of a tech; it was to L, 1 late in every game and 2 in the browser's)
-        if (exact && third[n] !== null) { assert.equal(p.left, p.k >= 3 ? 0 : Math.max(1, third[n] - 1 - t), `${who}: ${NAMES.en[n]} science ${p.k}/3 "about ${p.left} turns" — its third tech came at t${third[n]}, judged t${third[n] - 1}`); seen.sciExact++; }
+        //  (Q-VP436-1 (b), owner 12-04: the judge compares learn bells — L is judged AT L; the count is to L again, now
+        //  because the judge moved, and R1b pins the new judge)
+        if (exact && third[n] !== null) { assert.equal(p.left, p.k >= 3 ? 0 : Math.max(1, third[n] - t), `${who}: ${NAMES.en[n]} science ${p.k}/3 "about ${p.left} turns" — its third tech came at t${third[n]}, judged t${third[n]}`); seen.sciExact++; }
         else if (exact) { assert.ok(t + p.left + 1 > lastTurn, `${who}: ${NAMES.en[n]} "about ${p.left} turns" ran out at t${t + p.left} with no third tech (the game went on to t${lastTurn})`); seen.sciOpen++; }
       }
     }
@@ -188,9 +194,9 @@ test(`R1–R4, R6: every look of ${GAMES.length} seeded games — rival science 
       assert.equal(fin.rival.left, 0, `${tag}: its win is being confirmed`);
       // … and a science winner was named, exactly, in every look of the last 20 turns (recs-race, owner Q-LP51-1 (a): beyond
       //  the hold a rival one capture from a castle countdown is named instead of a far estimate — was 30)
-      if (by === 'science') for (const g of before.filter(x => x.turn > lastTurn - 20)) { const m = GH.raceModel(g); assert.ok(R.nations.includes(m.rival.nation) && m.rival.path === 'science' && m.rival.left === (g === before[before.length - 1] ? 0 : Math.max(1, R.bell - g.turn)), `${tag} t${g.turn}: ${JSON.stringify(m.rival)}`); }
-      // R1b (fix-sci-estimate): the judge's lag the count reads — every science winner's third tech came one turn after the result's turn
-      if (by === 'science') for (const n of R.paths.find(p => p.path === 'science').nations) assert.equal(R.bell, third[n] - 1, `${tag}: ${NAMES.en[n]}'s third tech at t${third[n]}, judged t${R.bell}`);
+      if (by === 'science') for (const g of before.filter(x => x.turn > lastTurn - 20)) { const m = GH.raceModel(g); assert.ok(R.nations.includes(m.rival.nation) && m.rival.path === 'science' && m.rival.left === (g === before[before.length - 1] || m.rival.k >= 3 ? 0 : Math.max(1, R.bell - g.turn)), `${tag} t${g.turn}: ${JSON.stringify(m.rival)}`); }   // (Q-VP436-1 (b): judged on the learn turn — 0 from the look that shows the third tech)
+      // R1b (fix-sci-estimate; Q-VP436-1 (b)): the judge's stamp the count reads — every science winner's third tech came ON the result's turn
+      if (by === 'science') for (const n of R.paths.find(p => p.path === 'science').nations) assert.equal(R.bell, third[n], `${tag}: ${NAMES.en[n]}'s third tech at t${third[n]}, judged t${R.bell}`);
     } else seen.wins++;
     // ---- R6: after the result — the page's frozen card (#389) and no race line, every look of Keep looking
     const ended = GH.endCastles(end[0]), sci = GH.endScience(end[0]), eco = GH.endEconomy(end[0]);

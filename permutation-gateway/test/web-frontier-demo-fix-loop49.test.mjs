@@ -125,9 +125,10 @@ test('BREAK-3 (same turn): the player\'s science reached at 134, a rival\'s cast
   assert.equal(raceLine(r, TEXT.en), 'You: science 3/3, being confirmed');
   assert.equal(raceLine(r, TEXT.ja), raceLine({ rival: null, you: r.you }, TEXT.ja));
   assert.doesNotMatch(raceLine(r, TEXT.ja), /アステル|エンバー|確かめています.*·/);
-  // the same before the world's judge has run (no science.reach yet): the 3rd tech's learn turn tells it (less one: fix-loop51)
+  // the same before the world's judge has run (no science.reach yet): the 3rd tech's learn turn tells it (less one under
+  // fix-loop51's judge; the learn turn itself since Q-VP436-1 (b), owner 12-04: the judge compares learn bells)
   const early = gameE({ science: { ...gameE().science, reach: null } });
-  assert.equal(ownReachTurn(early), 133, 'the turn the judge stamps: a learn stamped 134 is judged at 133 at the latest (fix-loop51)');
+  assert.equal(ownReachTurn(early), 134, 'the turn the judge stamps: a learn stamped 134 is judged at 134 (Q-VP436-1 (b))');
   assert.equal(raceModel(early).rival, null);
   // a rival that reached on the same turn ties (the judge names both): still named
   const tie = gameE({ progress: gameE().progress.map(x => (x.nation === 4 ? { ...x, reachAt: 134 } : x)) });
@@ -146,27 +147,32 @@ test('BREAK-3 (same turn): the player\'s science reached at 134, a rival\'s cast
 // Borealis (1) and Ember (4) learned their 3rd tech at bell 151 in the record. The judge for bell 150 ran after turn 151's
 // settle and stamped science {bell 150, nations [1, 4]}: result "Borealis, Dunmar, Ember — territory + science" at 150.
 // PR head e8fa8ccd7 hid both by the turn order (151 > 150); main and this fix name them.
+// (Q-VP436-1 (b), owner 12-04: the judge now compares learn bells — a learn at 151 does not share a win reached at 150.
+//  The same game now ends "Dunmar — territory" at 150 (research-tiebreak: "(b) Dunmar alone at 150"), and the race line
+//  hides Borealis and Ember by the turn order, as e8fa8ccd7 did. The recorded look is kept: it is the record at turn 151;
+//  `S22.result` is what the OLD judge gave.)
 const S22 = JSON.parse(readFileSync(new URL('./fixtures/fix-436-race-s22-dunmar-t151.json', import.meta.url), 'utf8'));
-test('fix-436 (recorded look): a rival whose science learn bell is one after the player\'s castles still co-wins — it stays named', () => {
+test('fix-436 (recorded look) under Q-VP436-1 (b): a rival whose science learn bell is one after the player\'s castles does not co-win — it is not named', () => {
   const g = S22.look, fin = S22.result;
   assert.deepEqual([g.turn, g.player, g.result, g.science.reach], [151, 3, null, null]);
   assert.equal(ownWinReached(g), true);
   assert.equal(ownReachTurn(g), 150);
   assert.equal(reachTurnOf(g, 1, 'science'), 151, 'the record\'s learn bell is later than the player\'s turn');
-  assert.deepEqual([fin.bell, fin.nations], [150, [1, 3, 4]], 'and yet the judge shared the win at 150');
+  assert.deepEqual([fin.bell, fin.nations], [150, [1, 3, 4]], 'the OLD judge shared the win at 150 (the fixture as recorded)');
   const r = raceModel(g);
-  assert.equal(r.rival?.path, 'science');
-  assert.equal(r.rival?.left, 0);
-  assert.ok(fin.nations.includes(r.rival.nation), 'the named rival is among the winners');
-  // (recs-race, owner Q-LP50-1 (a)) both rival co-winners on science are named together: "Borealis + Ember"
-  assert.deepEqual([r.rival.nation, r.rival.with], [1, [4]], 'every rival winner named');
-  assert.match(raceLine(r, TEXT.en), /^Race: \S+ \+ \S+ \(science 3\/3\) — its win is being confirmed · You: hold 3\/3 flag castles, being confirmed$/);
+  assert.equal(r.rival, null, 'Q-VP436-1 (b): a science learn at 151 does not share the castles\' 150 — no rival is "being confirmed"');
+  assert.equal(raceLine(r, TEXT.en), 'You: hold 3/3 flag castles, being confirmed');
+  // a rival whose third tech came on the player's own turn (150) ties and stays named
+  const tie = { ...g, science: { ...g.science, at: g.science.at.map((x, n) => (n === 1 ? x.map(b => (b === 151 ? 150 : b)) : x)) } };
+  assert.equal(reachTurnOf(tie, 1, 'science'), 150);
+  assert.equal(raceModel(tie).rival?.nation, 1);
+  assert.equal(raceModel(tie).rival?.left, 0);
   // the castles keep the turn order (their reachAt is the judge's bell): a rival's castles at 151 would not be named
   const castles = { ...g, science: { ...g.science, at: g.science.at.map(() => [null, null, null, null]), known: g.science.known.map(() => 0) }, progress: g.progress.map(x => (x.nation === 1 ? { ...x, captured: 3, capturedLong: 3, reachAt: 151 } : x)) };
   assert.equal(raceModel(castles).rival, null);
 });
 
-test('fix-436 (replayed game): the seeded game itself — every rival named "being confirmed" is a winner, and one is named before the result', async () => {
+test('fix-436 (replayed game): the seeded game itself — every rival named "being confirmed" is a winner; under Q-VP436-1 (b) the late learners do not win and are never named', async () => {
   const looks = []; let built = 0, k = 0, pending = Promise.resolve(), s = 22 * 613 + 3 * 29 + 2;
   const rnd = () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
   const from = Math.floor(rnd() * 25);
@@ -188,6 +194,8 @@ test('fix-436 (replayed game): the seeded game itself — every rival named "bei
     confirming++;
     assert.ok(fin.nations.includes(r.rival.nation), `turn ${g.turn}: rival ${r.rival.nation} "being confirmed" is a winner (${JSON.stringify(fin.nations)})`);
   }
-  assert.ok(confirming >= 1, 'a rival was named "being confirmed" before the result');
-  assert.deepEqual([fin.bell, fin.nations], [150, [1, 3, 4]], 'the game still ends in the shared win verify-pr436 recorded (if the world changed, re-record the fixture)');
+  // (was `confirming >= 1` and [150, [1, 3, 4]]: the old judge shared the castles' 150 with Borealis and Ember's learns
+  //  at 151. Q-VP436-1 (b): the player alone at 150 — research-tiebreak's check game — and no rival is "being confirmed")
+  assert.equal(confirming, 0, 'no rival is named "being confirmed": none shares the win');
+  assert.deepEqual([fin.bell, fin.nations], [150, [3]], 'the game ends in Dunmar\'s win alone at 150, as research-tiebreak measured rule (b)');
 });
