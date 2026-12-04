@@ -84,17 +84,18 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
   enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
-  named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
-  (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech at 134 and
-  Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds 3/3 flag
-  castles) — its win is being confirmed"), and the result was your science
-  alone. Your own science counts at the turn the judge will give it, not the turn the record says your 3rd tech came: the
-  judge of a turn runs about a turn later, so a tech you learn on turn 135 is judged at 134 (or 133 when you learn it in
-  the first minute or so of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
-  next to Ember's castles at 135 still named Ember after #436. The turn order is checked for a rival's castles only: a
-  rival at its science or great-work goal (or with the marker held 65 turns, or chosen at 2 councils) stays named: the judge counts every nation at that goal when it runs,
-  which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
-  verify-pr436: 4 of 576 seeded games). The line reads the world's
+  named only if it reached its own win too, and its castles or its science only if they reached on the same turn as
+  yours or before (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech
+  at 134 and Ember's castles at 135 named Ember with "its win is being confirmed" (in today's words "Race: Ember (holds
+  3/3 flag castles) — its win is being confirmed"), and the result was your science
+  alone. **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
+  turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
+  judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
+  turn it judges. A rival's 3rd tech on turn 151 no longer shares a win reached on turn 150 (it did before: fix-436,
+  verify-pr436, 4 of 576 seeded games; research-tiebreak measured 223 of 3,072 seeded games whose winners this changes).
+  Your 3rd tech on 135 and Ember's castles on 135 are the same turn: a tie, both win, and the line names Ember "its win is
+  being confirmed" (loop-play51 BREAK-1's game). A rival at its great-work goal (or with the marker held 65 turns, or
+  chosen at 2 councils) stays named: those paths are judged by who is there when the judgement runs. The line reads the world's
   record alone, so a reload shows the same line. Your science: your techs'
   research played forward at your village's rate, all of it to your cheapest tech each turn, while the science nations
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
@@ -122,7 +123,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
   own parts of the card.
-- **The first win ends the game.** The world judges every path after each turn's battles. The earliest turn wins.
+- **The first win ends the game.** The world judges every path after each turn's battles. The earliest turn wins (for
+  science: the turn each nation's 3rd tech came, owner Q-VP436-1 (b)).
   **A tie:** every path reached on that same turn counts and its nations all win together; if your nation is among
   them, the result is **your** win (as for the castles alone). One nation that reaches two paths on one turn wins by
   both. The council chooses one nation at a time, so two nations never win by diplomacy together (§2e); a council win

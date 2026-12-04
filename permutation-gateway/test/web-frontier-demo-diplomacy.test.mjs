@@ -183,7 +183,7 @@ test('games: AI-only games are what they were without diplomacy (winner, path, t
 
 test('games: the player wins by diplomacy (Aster, Borealis, Fjordal; deterministic), contested by the rival; other paths still win with diplomacy on', async () => {
   // (finish-392b, Q-V392B-1 (b) first council at 50 then every 30, Aster aids from 50: the scripted diplomat wins at 80 as
-  //  Aster, Borealis and Fjordal; Cinder and Dunmar lose to science at 107, Ember to Aster's castles at 73.
+  //  Aster, Borealis and Fjordal; Cinder and Dunmar lose to science at 107 (108 since Q-VP436-1 (b): the judge posts the third tech's own turn), Ember to Aster's castles at 73.
   //  At 40/30 (finish-392) it won at 70 as Aster, Borealis and Ember)
   for (const nation of [0, 1, 5]) {
     const a = await game({ nation, strategy: 'diplomacy', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
@@ -205,7 +205,7 @@ test('games: the player wins by diplomacy (Aster, Borealis, Fjordal; determinist
   const x = await game({ nation: 1, strategy: 'explore', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
   assert.deepEqual([x.result, x.paths, x.turns], ['won', 'exploration', 74], 'the marker');
   const sci = await game({ nation: 0, strategy: 'idle', turns: 220, science: true, economy: true, exploration: true, diplomacy: true });
-  assert.deepEqual([sci.result, sci.paths, sci.turns], ['lost', 'science', 107], 'science');
+  assert.deepEqual([sci.result, sci.paths, sci.turns], ['lost', 'science', 108], 'science (Q-VP436-1 (b): the learn turn, was 107)');
 });
 
 test('the card and the result: EN + JA words, no "AI" in the new words; rows and buttons; the alerts; the boot pin', () => {

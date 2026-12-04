@@ -923,8 +923,11 @@ export function sciStartOffset(nation, span1, cost1) {
  * (reports/fix-sci-estimate.md; research-tiebreak finding (a), Q-VP436-1 open: today's rule). A nation
  * still short of a tech stays at least 1 turn away (fix-loop48: 0 is "its win is being confirmed", only at the need), so
  * on the last turn before the judged one the count reads 1. null stays null. Pure.
+ * (Q-VP436-1 (b), owner 12-04: the judge compares learn bells — liveworld.mjs goalJudge stamps a nation's science at the
+ *  bell of its need-th tech and never counts a learn later than the bell it judges. The judged turn IS the learn bell:
+ *  the lag is 0, and the count reads the turns to the learn bell.)
  */
-export const SCI_JUDGE_LAG = 1;
+export const SCI_JUDGE_LAG = 0;
 export function sciJudgeLeft(left) {
   return Number.isInteger(left) ? (left <= 0 ? 0 : Math.max(1, left - SCI_JUDGE_LAG)) : null;
 }
@@ -945,7 +948,7 @@ export function sciRank(sm, n, at) {
   const bells = mine.filter(Number.isInteger).sort((a, b) => a - b);
   if (bells.length >= sm.need) return bells[sm.need - 1] - SCI_JUDGE_LAG - at;
   const raw = sciLeft(sm, n, at, false);
-  return Number.isInteger(raw) ? Math.max(-SCI_JUDGE_LAG, raw - SCI_JUDGE_LAG) : null;
+  return Number.isInteger(raw) ? Math.max(0 - SCI_JUDGE_LAG, raw - SCI_JUDGE_LAG) : null;   // (0 − lag: never −0)
 }
 /**
  * (fix-loop52, loop-play52 nit-1) The player's own science: the turn the judge would post its `need`-th tech, by a short
@@ -1261,21 +1264,22 @@ export function reachTurnOf(g, n, path) {
  * judge's own settle is stamped with the judge's bell, and the same judgement posts the reach and the result: the race
  * line never sees it. So the judged turn is at most L − 1 whenever the line can show it. Loop-play51 g/s/t/x: 3rd tech
  * at 135, judged 134, Ember's castles reached 135 — named "its win is being confirmed" by `135 > 135` being false.
+ * (Q-VP436-1 (b), owner 12-04: that was the old judge. goalJudge now compares learn bells — a learn of turn L is counted
+ *  only by the judgement of bell L and stamped L — so the player's science is judged at its learn bell: lag 0, and the
+ *  record's `judgeNext` no longer moves it. Game x under (b): 3rd tech 135 and Ember's castles 135 tie at 135.)
  */
-export const OWN_SCI_JUDGE_LAG = 1;
+export const OWN_SCI_JUDGE_LAG = 0;
 /**
  * The earliest turn the player's own nation reached any path's goal by record `g` (at or before its turn), or null — the
- * turn the judge stamps: until the judge posts its own science `reach`, the player's science is judged by the next
- * judgement — the record's `judgeNext` (liveworld.mjs goalRecord: the bell the next resolve's goalJudge stamps) — and
- * never later than the learn bell less OWN_SCI_JUDGE_LAG (the bound alone when a record has no `judgeNext`; a rival
- * hidden by either reached after the player in every case). Pure.
+ * turn the judge stamps: until the judge posts its own science `reach`, the player's science is judged at the learn bell
+ * of its need-th tech less OWN_SCI_JUDGE_LAG (0 since Q-VP436-1 (b): the judge compares learn bells; the record's
+ * `judgeNext` — the bell the next resolve's goalJudge runs for — no longer moves the stamp). Pure.
  */
 export function ownReachTurn(g) {
   const me = g?.player;
   if (!Number.isInteger(me)) return null;
   const s = g?.science, sciJudged = s?.reach && Number.isInteger(s.reach.bell) && Array.isArray(s.reach.nations) && s.reach.nations.includes(me);
-  const next = Number.isInteger(g.judgeNext) ? g.judgeNext : Infinity;
-  const ts = ['territory', 'science', 'economy', 'exploration', 'diplomacy'].map(p => { const x = reachTurnOf(g, me, p); return p === 'science' && x !== null && !sciJudged ? Math.min(x - OWN_SCI_JUDGE_LAG, next) : x; }).filter(x => x !== null && x <= Number(g.turn));
+  const ts = ['territory', 'science', 'economy', 'exploration', 'diplomacy'].map(p => { const x = reachTurnOf(g, me, p); return p === 'science' && x !== null && !sciJudged ? x - OWN_SCI_JUDGE_LAG : x; }).filter(x => x !== null && x <= Number(g.turn));
   return ts.length ? Math.min(...ts) : null;
 }
 /**
@@ -1935,8 +1939,12 @@ export function raceModel(g) {
   //  goal}` at the first judgement that sees one), and that judgement can run after the next turn's settle — a learn bell
   //  of 151 in the record was judged a tie with castles at 150 (4 of 576 seeded games). With no result yet, a rival at its
   //  science or economy goal now is in that stamp: it shares the win (or has won), so it stays named.
+  //  (Q-VP436-1 (b), owner 12-04: the judge now compares science learn bells — a rival whose need-th tech came after the
+  //  player's own reach turn does not share, so science takes the turn order too, as the castles do. Economy is still
+  //  judged by what is known now: unchanged.)
   const own = ownWinReached(g), ownAt = own ? ownReachTurn(g) : null;
-  const canWin = (n, p) => !own || (p.left === 0 && !(p.path === 'territory' && ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
+  const TURN_ORDER = new Set(['territory', 'science']);
+  const canWin = (n, p) => !own || (p.left === 0 && !(TURN_ORDER.has(p.path) && ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
   let rival = null;
   for (let n = 0; n < nations; n++) {
     if (n === g.player) continue;

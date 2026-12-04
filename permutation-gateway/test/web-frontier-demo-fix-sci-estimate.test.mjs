@@ -6,7 +6,10 @@
 // lag, 1 from the start's place in its turn (the first tech's ramp, which sciLeft's pace read in; fixed by fix-sci-pace:
 // sciStartOffset, test/web-frontier-demo-fix-sci-pace.test.mjs).
 // In game d the late count tied Cinder's council turn 153, and the tie went to the council: Borealis + Ember, who won
-// at 151, were never named for 27 turns. The count is now to the judged turn (goalhud sciJudgeLeft in pathsOf).
+// at 151 under the old judge (152 under Q-VP436-1 (b)), were never named for 27 turns. The count is now to the judged turn (goalhud sciJudgeLeft in pathsOf).
+// (Q-VP436-1 (b), owner 12-04 — the judge now compares learn bells: a rival's science is judged AT its third tech's
+//  bell, so the lag is 0 and every count below is to that bell. The structure of each check is kept; the numbers move
+//  one turn: judged 150 → 151 at the even pace, 151 → 152 in game d.)
 // Keyless: hand-made goal records and seeded games of the page's own world (no socket, no port, nothing signed).
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,23 +34,23 @@ const rec = ({ turn, sci, start = 43, diplomacy = null }) => {
 };
 const sciOf = (g, n) => H.pathsOf(g, n, g.turn).find(p => p.path === 'science');
 
-test('sciJudgeLeft: one turn before the learn\'s stamp, at least 1 while short of a tech, 0 stays 0, null stays null', () => {
+test('sciJudgeLeft: the learn\'s own stamp (Q-VP436-1 (b): lag 0), at least 1 while short of a tech, 0 stays 0, null stays null', () => {
   assert.equal(typeof H.sciJudgeLeft, 'function');
-  assert.equal(H.SCI_JUDGE_LAG, 1);
-  assert.deepEqual([28, 2, 1, 0, null, undefined].map(H.sciJudgeLeft), [27, 1, 1, 0, null, null]);
+  assert.equal(H.SCI_JUDGE_LAG, 0);
+  assert.deepEqual([28, 2, 1, 0, null, undefined].map(H.sciJudgeLeft), [28, 2, 1, 0, null, null]);
 });
 
-test('a rival\'s count is to the turn the judge posts (the world\'s even pace: start 43, techs at 79 and 115 → third at 151, judged 150)', () => {
-  for (const [t, want] of [[80, 70], [116, 34], [125, 25], [148, 2], [149, 1], [150, 1]]) {
+test('a rival\'s count is to the turn the judge posts (the world\'s even pace: start 43, techs at 79 and 115 → third at 151, judged 151)', () => {
+  for (const [t, want] of [[80, 71], [116, 35], [125, 26], [148, 3], [149, 2], [150, 1]]) {
     const g = rec({ turn: t, sci: t < 115 ? [79, null, null, null] : [79, 115, null, null] });
-    assert.equal(sciOf(g, 1).left, want, `t${t}: Borealis — judged t150`);
+    assert.equal(sciOf(g, 1).left, want, `t${t}: Borealis — judged t151`);
     assert.equal(sciOf(g, 4).left, want, `t${t}: Ember, the same pace, the same count`);
   }
   // at the need: 0 — "its win is being confirmed" (unchanged)
   assert.equal(sciOf(rec({ turn: 151, sci: [79, 115, 151, null] }), 1).left, 0);
 });
 
-test('BREAK-1 (loop-play50 game d): the council turn 153 no longer stands in front of the science win the judge posts at 151', () => {
+test('BREAK-1 (loop-play50 game d): the council turn 153 no longer stands in front of the science win the judge posts at 152', () => {
   // the page's own record of game d: research from 43, Borealis and Ember learned techs at 80 and 116 (the start fell
   // after its turn's npc step: the first tech took 37 turns, the next 36); Cinder chosen at the council of 123 and holding
   // 3 votes (Dunmar, Ember, the player) for the council of 153
@@ -59,14 +62,14 @@ test('BREAK-1 (loop-play50 game d): the council turn 153 no longer stands in fro
     assert.equal(cinder.due, 153 - t, `t${t}: Cinder one council from winning, at 153`);
     const r = H.raceModel(g);
     // was Cinder (council 1/2) every turn: the science count read 153 − t, the tie went to the council (further along)
-    assert.equal(r.rival.nation, 1, `t${t}: ${NAMES[r.rival.nation]} ${r.rival.path} named — Borealis + Ember win by science at 151`);
+    assert.equal(r.rival.nation, 1, `t${t}: ${NAMES[r.rival.nation]} ${r.rival.path} named — Borealis + Ember win by science at 152`);
     assert.equal(r.rival.path, 'science');
     assert.ok(r.rival.left < 153 - t, `t${t}: the science count (${r.rival.left}) comes before the council (${153 - t})`);
   }
   setLang('en');
-  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 25 turns to win · /);
+  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 26 turns to win · /);
   setLang('ja');
-  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.ja), /^競争：ボレアリス（科学 2\/3）勝利まで約25ターン/);
+  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.ja), /^競争：ボレアリス（科学 2\/3）勝利まで約26ターン/);
 });
 
 /** One idle game of the page's world, the player placing its village `phase` seconds into a turn; every look of every turn at `look` of it. */
@@ -91,7 +94,7 @@ test('seeded games: every look\'s rival science count against the judged turn �
     const looks = await idleGame(nation, phase, look), fin = looks.at(-1).result, tag = `${NAMES[nation]} phase ${phase} look ${look}`;
     assert.equal(fin?.paths?.[0]?.path, 'science', `${tag}: ${JSON.stringify(fin)}`);
     const at = looks.at(-1).science.at;
-    for (const n of fin.nations) assert.equal(fin.bell, at[n].filter(Number.isInteger).sort((a, b) => a - b)[2] - 1, `${tag}: ${NAMES[n]} judged one turn before its third tech's stamp`);
+    for (const n of fin.nations) assert.equal(fin.bell, at[n].filter(Number.isInteger).sort((a, b) => a - b)[2], `${tag}: ${NAMES[n]} judged at its third tech's stamp (Q-VP436-1 (b))`);
     for (const g of looks.filter(x => !x.result && x.science?.start != null)) for (const n of fin.nations) {
       const p = sciOf(g, n);
       if (!p || p.k === 0) continue;
@@ -116,6 +119,7 @@ test('the headless game of fix-427 (Aster idle, goal-playtest): the last 30 look
   const judged = posted + res.turns, winners = res.by.split('+');
   for (const { turn, r } of rows.filter(x => x.turn > judged - 30)) {
     assert.ok(winners.includes(NAMES[r.rival.nation]) && r.rival.path === 'science', `t${turn}: ${JSON.stringify(r.rival)}`);
-    assert.equal(r.rival.left, turn > judged ? 0 : Math.max(1, judged - turn), `t${turn}: judged t${judged}`);
+    // (Q-VP436-1 (b): judged AT the third tech's bell — in that turn 0 once the record shows the tech, 1 before its npc step)
+    assert.equal(r.rival.left, turn > judged ? 0 : turn === judged ? (r.rival.k >= 3 ? 0 : 1) : judged - turn, `t${turn}: judged t${judged}`);
   }
 });
