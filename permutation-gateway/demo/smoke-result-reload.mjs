@@ -18,6 +18,9 @@
 //       "Keep looking"
 //   R4  after (every size): the focus is on "Keep looking"; Tab / Shift+Tab go round the result screen's two buttons
 //   R5  no page error at any point after the reload (none at all: "Maximum call stack size exceeded" was the bug)
+//   R6  (fix-loop56, loop-play56 BREAK-1) every focused button of the result screen is IN SIGHT: its box inside the window
+//       and inside the card's own scroll box (.dr-card, max-height 92vh) — at 667x375 the card scrolls, and the focus came
+//       with preventScroll so "Keep looking" / "Play again" sat below its fold (y 493-532 of 375); the page itself unscrolled
 //   every run: at most one load-time Ed25519 preflight (the page join signs), no request off the site, no non-GET
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -71,6 +74,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ACTIVE = () => { const a = document.activeElement; return a?.id || (a?.dataset?.dr && `dr:${a.dataset.dr}`) || (a?.dataset?.du && `du:${a.dataset.du}`) || (a?.dataset?.demoReset && 'again') || a?.tagName; };
 const STATE = () => { const u = document.getElementById('demo-upright'); const a = document.activeElement; return { cover: !!document.getElementById('demo-cover'), result: !!document.getElementById('demo-result'), up: !!u && getComputedStyle(u).display !== 'none', active: a?.id || (a?.dataset?.dr && `dr:${a.dataset.dr}`) || (a?.dataset?.du && `du:${a.dataset.du}`) || (a?.dataset?.demoReset && 'again') || a?.tagName, clicks: globalThis.__clicks.slice() }; };
 
+// the focused element's box against the window and the card's visible box (a 1-px slack for sub-pixel layout)
+const SIGHT = () => {
+  const a = document.activeElement, card = document.querySelector('#demo-result .dr-card');
+  if (!a || !card || !card.contains(a)) return { ok: false, why: `focus not in the card (${a?.tagName})` };
+  const r = a.getBoundingClientRect(), c = card.getBoundingClientRect(), top = c.top + card.clientTop, bot = top + card.clientHeight;
+  const inWin = r.top >= -1 && r.bottom <= innerHeight + 1 && r.left >= -1 && r.right <= innerWidth + 1;
+  const inCard = r.top >= top - 1 && r.bottom <= bot + 1;
+  const page = Math.round(scrollY || document.scrollingElement?.scrollTop || 0);
+  return { ok: inWin && inCard && page === 0, why: `y ${Math.round(r.top)}-${Math.round(r.bottom)} of ${innerHeight}, card ${Math.round(top)}-${Math.round(bot)} scrollTop ${Math.round(card.scrollTop)}/${card.scrollHeight - card.clientHeight}, page ${page}` };
+};
 const browser = await chromium.launch(muted({ headless: true }));
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const [vw, vh] = view.split('x').map(Number), phone = vw < 1000, sideways = phone && vw > vh, tag = `${view} ${lang}`;
@@ -93,6 +106,9 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   for (let i = 0; i < 900 && !(await page.evaluate(() => !!document.getElementById('demo-result'))); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(100); }
   const ended = await page.evaluate(() => !!document.getElementById('demo-result'));
   await sleep(1500);
+  // R6 on the first open too (no reload: no cover, sideways already continued) — the screen's own first focus
+  const s1 = ended ? await page.evaluate(SIGHT) : { ok: false, why: 'no result' };
+  check(s1.ok && (await page.evaluate(ACTIVE)) === 'dr:look', `${tag} R6 first open: "Keep looking" focused and in sight (${s1.why})`);
   const e0 = errs.length;
   await page.reload();
   const seen = [];
@@ -124,9 +140,12 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     after = await page.evaluate(STATE);
     check(!after.up && after.active === 'dr:look', `${tag} R3 "Continue sideways anyway" pressed: the focus goes to "Keep looking" (${after.active})`);
   } else check(after.active === 'dr:look', `${tag} R4 after the cover: the focus is on "Keep looking" (${after.active})`);
-  const ring = [];
-  for (const k of ['Tab', 'Tab', 'Shift+Tab']) { await page.keyboard.press(k); ring.push(await page.evaluate(ACTIVE)); }
+  const s0 = await page.evaluate(SIGHT);
+  check(s0.ok, `${tag} R6 "Keep looking" focused in sight: in the window and the card's box, page unscrolled (${s0.why})`);
+  const ring = [], sights = [];
+  for (const k of ['Tab', 'Tab', 'Shift+Tab']) { await page.keyboard.press(k); ring.push(await page.evaluate(ACTIVE)); sights.push(await page.evaluate(SIGHT)); }
   check(ring.join() === 'again,dr:look,again', `${tag} R4 Tab / Shift+Tab go round the result screen (${ring})`);
+  check(sights.every(x => x.ok), `${tag} R6 after each Tab / Shift+Tab the focused button is in sight (${sights.map(x => x.why).join(' | ')})`);
   if (opt.shots) await page.screenshot({ path: join(opt.shots, `${view}-${lang}.png`) });
   const after0 = errs.slice(e0);
   check(after0.length === 0, `${tag} R5 no page error after the reload (${after0.length}${after0.length ? `: ${after0[0]}` : ''})`);
