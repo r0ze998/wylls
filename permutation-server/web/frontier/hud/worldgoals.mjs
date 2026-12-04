@@ -366,6 +366,56 @@ function wideAchievementNews(FS, g, { first }) {
   });
 }
 
+// ------------------------------------------------------------------ the unexplored marker (recs1m3-display)
+// (owner r0ze 2026-12-04 15:00, Q-RECS1M-3 (a): a local world started with the launcher's TEST flag `--unexplored-marker`
+//  — its judge's answer carries `marker`, permutation-gateway src/frontier/local-play-marker.mjs markerAnswerOf — shows the
+//  marker's PLACE and its HOLDER on this card and on the map, as the walletless demo shows its own marker: the demo's card
+//  rows permutation-gateway/demo/src/goalhud.mjs explorationRows (expHeld / expYours / expNone, the "64 / 65 turns" count)
+//  and its map mark goalhud.mjs placeFlags (markerSvg, the "held/hold" label, shown through the fog: the place is posted).
+//  Without the flag the answer has no `marker` key: nothing below draws anything and the card is main's, byte for byte.)
+const goodMarkerNations = a => Array.isArray(a) && a.every(nation);
+/** The answer's marker part when it is well formed and posted: `{p, q, tile, ring, holder, held, hold, left, min, founded, recent}`; else `{posted: false}` / null. */
+export function markerOf(g) {
+  const m = g?.marker;
+  if (!m || typeof m !== 'object') return null;
+  const rules = m.rules ?? {};
+  if (!m.posted) return { posted: false, hold: int(rules.holdBells) ? rules.holdBells : null, min: int(rules.minTroops) ? rules.minTroops : null };
+  const x = m.posted;
+  if (!int(x.p) || !int(x.q) || !int(x.tile) || x.tile < 0 || x.tile > 60 || !int(x.holdBells) || x.holdBells <= 0) return null;
+  const holder = nation(m.holder) ? m.holder : null;
+  const founded = m.founded && int(m.founded.bell) && goodMarkerNations(m.founded.nations) ? { bell: m.founded.bell, nations: [...m.founded.nations] } : null;
+  const recent = (Array.isArray(m.recent) ? m.recent : []).filter(y => y && int(y.bell) && nation(y.nation) && ['planted', 'lost', 'founded'].includes(y.kind));
+  return { posted: true, p: x.p, q: x.q, tile: x.tile, ring: int(x.ring) ? x.ring : null, holder, held: holder !== null && int(m.held) ? Math.min(m.held, x.holdBells) : 0, hold: x.holdBells,
+    left: holder !== null && int(m.left) ? m.left : null, min: int(x.minTroops) ? x.minTroops : 100, founded, recent };
+}
+
+/** The marker's part of the card (HTML; '' without a marker in the answer). The demo's words (goalhud.mjs TEXT exp*), the local hold. */
+export function markerMarkup(FS, g) {
+  const m = markerOf(g);
+  if (!m) return '';
+  const me = nation(FS?.citizen?.faction) ? FS.citizen.faction : null;
+  const head = html`<h4 class="goal-marker-title">${L`探検：未踏の印を守り切る`}</h4>`;
+  if (!m.posted) return html`<div class="goal-marker" data-marker="unposted">${head}<p class="muted small">${L`未踏の印はまだ立っていません。最初の村ができると、世界の端に立ちます`}</p></div>`;
+  const rule = html`<p class="goal-rule">${L`世界の端に「未踏の印」が立てられています。${fmtNum(m.min)}兵以上の軍勢を印の上へ進め、ほかの国の軍勢がいない状態で${turnsText(m.hold)}続けて守りましょう。最初にそうした国が達成します`}</p>`;
+  const place = html`<p class="goal-marker-place" data-marker-at="${m.p},${m.q},${m.tile}">${L`場所：`}<button type="button" class="link" data-act="goto" data-p="${m.p}" data-q="${m.q}">${L`州 ${m.p},${m.q}`}</button>${m.ring !== null ? html` · <small class="muted">${L`世界の端（第 ${fmtNum(m.ring)} 環）`}</small>` : ''}</p>`;
+  let status;
+  if (m.founded) {
+    const mine = me !== null && m.founded.nations.includes(me);
+    status = html`<p class="${mine ? 'goal-mine' : 'muted'}" data-marker-founded="${m.founded.nations.join('+')}">${mine ? L`あなたの国が、世界で最初に未踏の印を${fmtNum(m.hold)}ターン守り切りました（ターン ${fmtNum(m.founded.bell)}）` : L`${m.founded.nations.map(n => factionName(n)).join(L`、`)}が先に、未踏の印を${fmtNum(m.hold)}ターン守り切りました（ターン ${fmtNum(m.founded.bell)}）`}</p>`;
+  } else if (m.holder === null) status = html`<p data-marker-holder="">${L`まだだれも印を守っていません。`}</p>`;
+  else if (m.holder === me) status = html`<p class="goal-mine" data-marker-holder="${m.holder}" data-marker-held="${m.held}"><b>${L`あなたの国の印：${fmtNum(m.held)} / ${fmtNum(m.hold)} ターン守った`}</b>${m.left !== null ? html`<br><span class="goal-timer" data-left="${m.left}">${L`このまま守れば あと ${turnsText(m.left)} で達成`}</span>` : ''}<br><small class="muted">${L`あなたの軍勢が印を守っています。ライバルが奪いに来ます。兵を送り続けましょう。`}</small></p>`;
+  else status = html`<p class="warn" data-marker-holder="${m.holder}" data-marker-held="${m.held}">${L`${factionName(m.holder)}が印を守っています：${fmtNum(m.held)} / ${fmtNum(m.hold)} ターン。`}</p>`;
+  const recent = m.recent.filter(y => y.kind !== 'founded').slice(-3).map(y => html`<li>${y.kind === 'planted' ? L`ターン ${fmtNum(y.bell)}：${factionName(y.nation)}が印に旗を立てました。` : L`ターン ${fmtNum(y.bell)}：${factionName(y.nation)}が ${fmtNum(int(y.held) ? y.held : 0)} ターン守った印を失いました。`}</li>`);
+  return html`<div class="goal-marker" data-marker="posted">${head}${rule}${place}${status}${recent.length ? html`<ul class="muted small goal-marker-recent">${recent}</ul>` : ''}<p class="muted small">${L`未踏の印は地図に石塚と旗で出ています（持っている国の色。数は守ったターン）。達成は記録だけで、お金もチェーンも動きません`}</p></div>`;
+}
+
+/** The marker the map marks (map/goalmarker.mjs): `{p, q, tile, holder, held, hold}` of a posted marker of this world, else null. */
+export function mapMarker(FS, b) {
+  if (b?.read !== 'ok' || !sameWorld(FS, b.goals)) return null;
+  const m = markerOf(b.goals);
+  return m?.posted ? { p: m.p, q: m.q, tile: m.tile, holder: m.founded ? m.founded.nations[0] ?? null : m.holder, held: m.founded ? m.hold : m.held, hold: m.hold } : null;
+}
+
 /** The card for a read `b` (probeGoals' answer, or null before the first read): '' when there is nothing to show. */
 export function render(FS, b) {
   // (pt-world-goals-devnet: a devnet page shows the goals as planned until a good answer of its own world comes)
@@ -397,7 +447,9 @@ export function render(FS, b) {
   const ach = done.length ? html`<ol class="goal-achievements">${done.slice(0, 4).map(a => achievementMarkup(a, FS))}</ol>` : '';
   // (world goal ②, research: its own part of the card when the world's research started — hud/research.mjs)
   const research = renderResearch(FS, g);
-  return html`<section class="vcard world-goals" aria-labelledby="world-goals-title" data-round="${fk?.round ?? 0}">${head}${goals}${body}${ach}${research}
+  // (recs1m3-display: the unexplored marker's part, '' unless the answer carries `marker` — the launcher's --unexplored-marker)
+  const marker = markerMarkup(FS, g);
+  return html`<section class="vcard world-goals" aria-labelledby="world-goals-title" data-round="${fk?.round ?? 0}">${head}${goals}${body}${ach}${research}${marker}
     <p class="muted small">${L`世界の目標の賞金は、まだ払われません（出ている金額は試算です）。お金もチェーンも動きません`}</p></section>`;
 }
 
