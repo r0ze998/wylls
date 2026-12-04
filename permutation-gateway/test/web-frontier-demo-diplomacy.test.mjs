@@ -428,8 +428,10 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   assert.equal(r.rival.path, 'diplomacy');
   const en = raceLine(r, TEXT.en), ja = raceLine(r, TEXT.ja);
   // (recs-lp48, owner Q-LP48-2 (a): a rival without turns is the "Closest rival", no longer one that "leads")
-  assert.match(en, /^Closest rival: \S+ \(council 1\/2, 3 votes \(3 needed\), next council turn 80\)/);
-  assert.match(ja, /世界会議 1\/2・票 3（3票で選ばれる）・次の会議 ターン 80/);
+  // (recs-race, owner Q-LP49-2 (a): a rival one council from winning — "wins if chosen at turn 80 (in 20 turns)", no
+  //  nested brackets, no "leads"; the player's own "next council turn 80 (in 20 turns)")
+  assert.match(en, /^Race: \S+ \(council 1\/2\) — wins if chosen at turn 80 \(in 20 turns\) · /);
+  assert.match(ja, /^競争：\S+（世界会議 1\/2）ターン 80 の会議で選ばれると勝ち（あと20ターン） · /);
   assert.doesNotMatch(en, /about|to win/);
   assert.doesNotMatch(ja, /約|勝利まで/);
   // ranking: a rival chosen once holding enough votes is due at the next council (20 turns): it outranks a castle win 30 turns
@@ -440,7 +442,12 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   assert.equal(raceModel({ ...cas(90), diplomacy: { ...g.diplomacy, leaning: { 0: 4, 1: 4, 3: 2 } } }).rival.path, 'territory', 'with 2 votes it is not due');
   // the player's own council: one vote is "begun"; no vote and no streak is nothing started
   assert.deepEqual(r.you, { path: 'diplomacy', frac: 0, left: null, due: null, k: 0, need: 2, votes: 1, needVotes: 3, next: 80, now: 60 });
-  assert.match(en, / · You: council 0\/2, 1 vote \(3 needed\), next council turn 80$/);
+  assert.match(en, / · You: council 0\/2, 1 vote \(3 needed\), next council turn 80 \(in 20 turns\)$/);
+  assert.match(ja, / · あなた：世界会議 0\/2・票 1（3票で選ばれる）・次の会議 ターン 80（あと20ターン）$/);
+  // a rival with the votes but no streak yet is not one council from winning: its words as before (no countdown inside
+  //  its brackets, which would nest a third pair)
+  const noStreak = raceLine(raceModel({ ...g, diplomacy: { ...g.diplomacy, streak: null } }), TEXT.en);
+  assert.match(noStreak, /^Closest rival: \S+ \(council 0\/2, 3 votes \(3 needed\), next council turn 80\) · You: .*\(in 20 turns\)$/);
   const noVote = { ...g, diplomacy: { ...g.diplomacy, leaning: { 0: 4, 1: 4, 5: 4 } } };
   assert.equal(raceModel(noVote).you, null);
   // a nation with neither streak nor a vote is not on the path; a rival with 1 vote is not named (frac 0)
@@ -453,8 +460,8 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   const lag = { ...g, turn: 81, diplomacy: { ...g.diplomacy, rules: { ...rules, firstSession: 50, sessionEvery: 30 }, nextSession: 110, sessions: [{ bell: 50, chosen: 4 }] } };
   assert.equal(pathsOf(lag, 4).find(p => p.path === 'diplomacy').next, 80);
   assert.equal(pathsOf(lag, 4).find(p => p.path === 'diplomacy').due, 0);
-  assert.match(raceLine(raceModel(lag), TEXT.en), /council 1\/2, 3 votes \(3 needed\), the council of turn 80 is being counted\)/);
-  assert.match(raceLine(raceModel(lag), TEXT.ja), /ターン 80 の会議を数えています/);
+  assert.match(raceLine(raceModel(lag), TEXT.en), /\(council 1\/2\) — wins if chosen by the council of turn 80 \(being counted\)/);
+  assert.match(raceLine(raceModel(lag), TEXT.ja), /ターン 80 の会議で選ばれると勝ち（数えています）/);
   const held = { ...lag, diplomacy: { ...lag.diplomacy, sessions: [{ bell: 50, chosen: 4 }, { bell: 80, chosen: null }], streak: null } };
   assert.equal(pathsOf(held, 4).some(p => p.path === 'diplomacy'), true, 'still 3 votes');
   assert.equal(pathsOf(held, 4).find(p => p.path === 'diplomacy').next, 110);

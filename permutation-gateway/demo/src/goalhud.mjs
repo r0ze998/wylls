@@ -328,8 +328,15 @@ export const TEXT = {
       exploration: (held, hold) => `marker ${held}/${hold}`,
       // (verify-pr392c merge: the world council in #429's one race line — only exact facts: chosen k/need councils in a row,
       //  the nations voting for it now, the next council's turn; no "about N turns" — being chosen is not certain)
-      diplomacy: (k, need, votes, needVotes, next, now) => `council ${k}/${need}, ${votes} vote${votes === 1 ? '' : 's'} (${needVotes} needed)${next === null ? '' : next < now ? `, the council of turn ${next} is being counted` : `, next council turn ${next}`}`,
+      // (recs-race, owner Q-LP49-2 (a): the next council's turn AND its countdown — "next council turn 161 (in 12 turns)" —
+      //  as the card's "Next council in 12 turns" and the rivals' "about N turns": one unit next to the other)
+      diplomacy: (k, need, votes, needVotes, next, now, you = false) => `council ${k}/${need}, ${votes} vote${votes === 1 ? '' : 's'} (${needVotes} needed)${next === null ? '' : next < now ? `, the council of turn ${next} is being counted` : `, next council turn ${next}${!you ? '' : ` (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`}`,
+      // (Q-LP49-2 (a)) a rival chosen at need − 1 councils in a row: its streak alone in the brackets, the council after
+      dipDue: (k, need) => `council ${k}/${need}`,
     },
+    // (Q-LP49-2 (a)) "Race: Aster (council 1/2) — wins if chosen at turn 157 (in 21 turns)": one council from winning, no
+    //  "leads" and no nested brackets; still no turn estimate — being chosen is not certain
+    raceDip: (who, path, next, now) => `Race: ${who} (${path}) — ${next < now ? `wins if chosen by the council of turn ${next} (being counted)` : `wins if chosen at turn ${next} (${next === now ? 'this turn' : `in ${turnsEn(next - now)}`})`}`,
     // (recs-lp48, owner Q-LP48-2 (a): no turns → "Closest rival", #427's fallback words; "leads" read as "ahead of you")
     raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
     raceYou: (path, left) => (left === null ? `You: ${path}` : left === 0 ? `You: ${path}, being confirmed` : `You: ${path}, about ${turnsEn(left)}`),
@@ -574,8 +581,10 @@ export const TEXT = {
       science: (k, need) => `科学 ${k}/${need}`,
       economy: pct => `大建造物 ${pct}%`,
       exploration: (held, hold) => `未踏の印 ${held}/${hold}`,
-      diplomacy: (k, need, votes, needVotes, next, now) => `世界会議 ${k}/${need}・票 ${votes}（${needVotes}票で選ばれる）${next === null ? '' : next < now ? `・ターン ${next} の会議を数えています` : `・次の会議 ターン ${next}`}`,
+      diplomacy: (k, need, votes, needVotes, next, now, you = false) => `世界会議 ${k}/${need}・票 ${votes}（${needVotes}票で選ばれる）${next === null ? '' : next < now ? `・ターン ${next} の会議を数えています` : `・次の会議 ターン ${next}${!you ? '' : `（${next === now ? 'このターン' : `あと${next - now}ターン`}）`}`}`,
+      dipDue: (k, need) => `世界会議 ${k}/${need}`,
     },
+    raceDip: (who, path, next, now) => `競争：${who}（${path}）${next < now ? `ターン ${next} の会議で選ばれると勝ち（数えています）` : `ターン ${next} の会議で選ばれると勝ち（${next === now ? 'このターン' : `あと${next - now}ターン`}）`}`,
     raceRival: (who, path, left) => (left === 0 ? `競争：${who}（${path}）勝ちを確かめています` : left === null ? `いちばん近いライバル：${who}（${path}）` : `競争：${who}（${path}）勝利まで約${left}ターン`),
     raceYou: (path, left) => (left === null ? `あなた：${path}` : left === 0 ? `あなた：${path}（確かめています）` : `あなた：${path}（約${left}ターン）`),
     raceNone: 'あなた：まだどの道も始めていません',
@@ -1903,7 +1912,7 @@ export function raceWords(p, t = T(), you = false) {
   if (p.path === 'territory') return t.race.territory(p.long, p.need, Math.min(p.need, p.k), p.left !== null, you);
   if (p.path === 'science') return t.race.science(p.k, p.need);
   if (p.path === 'economy') return t.race.economy(p.pct);
-  if (p.path === 'diplomacy') return t.race.diplomacy(p.k, p.need, p.votes, p.needVotes, p.next, p.now);
+  if (p.path === 'diplomacy') return t.race.diplomacy(p.k, p.need, p.votes, p.needVotes, p.next, p.now, you);
   return t.race.exploration(p.held, p.hold);
 }
 /** A path the player has begun: a castle taken, a tech known or science given, any of its great work, the marker held. */
@@ -1952,7 +1961,14 @@ export function raceModel(g) {
 export function raceLine(r, t = T()) {
   if (!r) return '';
   const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : t.raceNone;
-  return r.rival ? `${t.raceRival(nationName(r.rival.nation), raceWords(r.rival, t), r.rival.left)} · ${you}` : you;
+  return r.rival ? `${rivalWords(r.rival, t)} · ${you}` : you;
+}
+/** (recs-race) The rival's half of the race line. Pure. */
+function rivalWords(rv, t) {
+  const who = nationName(rv.nation);
+  // (Q-LP49-2 (a)) a rival one council from winning (chosen need − 1 times in a row, the next council known)
+  if (rv.path === 'diplomacy' && rv.left === null && rv.k === rv.need - 1 && Number.isInteger(rv.next)) return t.raceDip(who, t.race.dipDue(rv.k, rv.need), rv.next, rv.now);
+  return t.raceRival(who, raceWords(rv, t), rv.left);
 }
 /**
  * (recs-lp45-46, owner Q-LP46-2 (a)) The result screen's "Final standings": every nation's best path at the result's turn —

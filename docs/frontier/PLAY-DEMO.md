@@ -79,9 +79,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   still short of 3 captured ("Closest rival: Dunmar (flag castles 1/3 held long)"), the council. Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
   own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
   11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
-  into this line, verify-pr392c) gives exact facts only and never a turn count: "Closest rival: Aster (council 1/2, 3 votes (3 needed), next
-  council turn 113)" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
-  is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
+  into this line, verify-pr392c) gives exact facts only and never a turn estimate. A rival chosen once (one council from winning) reads "Race: Aster
+  (council 1/2) — wins if chosen at turn 113 (in 21 turns)" (owner Q-LP49-2 (a), recs-race); a rival with the votes but no
+  streak yet "Closest rival: Aster (council 0/2, 3 votes (3 needed), next council turn 113)" — councils in a row, the
+  nations voting for it now, the next council's turn ("… by the council of turn 113 (being counted)" / "the council of
+  turn 113 is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
   enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles only if they reached on the same turn as yours or before
@@ -100,8 +102,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
   posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
-  council path: the same exact facts as a rival's, no turns ("You: council 1/2, 3 votes (3 needed), next council turn
-  113"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" until you capture
+  council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
+  113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
   science takes about 90." (reports/paths-balance.md §1–2). With no rival on any path yet the line is your own part alone.
@@ -557,8 +559,9 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   Chosen once more, it wins. Win its voters over, or vote against it."). It has no "what you can do now" tail (that
   tail is for the warnings that ask for troops, §2a); when your own council count stands at 1/2, the tails of the other
   warnings name it ("Your own race goes on: council 1/2.").
-- **In the race line** (§2) the council gives exact facts and never a turn count: "Closest rival: Aster (council 1/2,
-  3 votes (3 needed), next council turn 113)" (recs-lp48's words).
+- **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
+  chosen at turn 113 (in 21 turns)"; yours "You: council 1/2, 3 votes (3 needed), next council turn 113 (in 12 turns)"
+  (owner Q-LP49-2 (a), recs-race).
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
