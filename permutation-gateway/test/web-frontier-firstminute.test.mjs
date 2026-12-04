@@ -182,7 +182,8 @@ test('the status at the map: a ring while it is tracked, a check when it landed,
   assert.equal(status.statusOf({}), null);
   const busy = status.statusOf({ notice: { busy: true, text: () => '送信中…' } });
   assert.deepEqual([busy.state, busy.share, busy.text], ['busy', null, '送信中…']);
-  assert.match(String(status.renderStatus(busy)), /^<div class="toast tx tx-busy" role="status">\s*<span class="tx-ring"><svg class="ring ring-wait"/);
+  // (recs-a11y, owner Q-A11Y-3 (b): a toast has no role="status" of its own any more — app.mjs sayFeed says a text copy in #feed-say)
+  assert.match(String(status.renderStatus(busy)), /^<div class="toast tx tx-busy">\s*<span class="tx-ring"><svg class="ring ring-wait"/);
   // a march being sent: its four steps are the ring's share
   const sending = status.statusOf({ compose: { sending: true, step: 'sent' }, notice: null });
   assert.deepEqual([sending.state, sending.step, sending.steps, sending.share], ['busy', 3, 4, 0.625]);
@@ -190,7 +191,7 @@ test('the status at the map: a ring while it is tracked, a check when it landed,
   // landed: the check, for a few seconds
   const done = status.statusOf({ notice: { ok: true, text: 'チェーンに記録されました' } }, { age: 0 });
   assert.equal(done.state, 'done');
-  assert.match(String(status.renderStatus(done)), /class="toast tx tx-done" role="status"[\s\S]*icons\.svg#check/);
+  assert.match(String(status.renderStatus(done)), /class="toast tx tx-done">[\s\S]*icons\.svg#check/);
   assert.equal(status.statusOf({ notice: { ok: true } }, { age: status.DONE_MS + 1 }), null, 'it leaves by itself');
   // refused: an alert at the map that stays, names the reason and offers the action again
   const refused = status.statusOf({ notice: { ok: false, code: 'Unavailable' } }, { age: 60_000, canRetry: true });

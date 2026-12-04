@@ -874,6 +874,8 @@ legend { padding: 0 4px; font-weight: 600; }
 .unit-card.f2 { --uc: #f2e4c5; --ucd: #c28f2c; border-color: #7d5a14; } .unit-card.f3 { --uc: #e2daf0; --ucd: #7a5fb0; border-color: #4b3874; }
 .unit-card.f4 { --uc: #d6e2f3; --ucd: #3f78c2; border-color: #24497b; } .unit-card.f5 { --uc: #f0d6e2; --ucd: #b5527f; border-color: #6f2d4c; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+/* recs-a11y (owner Q-A11Y-5 (b)): the player's own "Motion: Reduced / Off" (More → Settings) — the same rule (app.mjs syncMotionClass) */
+html.motion-calm, html.motion-calm * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 
 /* ---- the selection inspector (hud/inspect.mjs): a compact card, the name first */
 p.fact-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin: var(--s2) 0; }

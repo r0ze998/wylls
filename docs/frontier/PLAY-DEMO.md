@@ -792,22 +792,40 @@ changes (`demo/src/bgmhud.mjs`):
   1 "Nations", 2 "Military", 3 "Terrain", 4 "Free sites" — before you join too; each view button shows its number in
   its tooltip ("Nations (1)"). No key does anything while you type in a field, or with Ctrl, ⌘ or Alt held.
 - **Escape** closes the map-view list on a phone, closes the map search, with the focus on the map lets the selected tile go, and on a
-  wider screen puts the side drawer away (never out of a field you are typing in).
+  wider screen puts the side drawer away (never out of a field you are typing in). When the drawer closes by Escape, or
+  by its "Close" button pressed with the keyboard (on a phone too), the focus goes back to what opened it — the dock's
+  tab, the map, the hand's button — not to the map or the top of the page (Q-A11Y-4).
+- **Skip links.** Once you have joined, the first Tab on the page shows "Skip to the goal card" and the second "Skip to the
+  village tabs" (each hidden until it has the focus). Enter on the first puts the focus on the goal card (the next Tab
+  goes into it); Enter on the second puts it on the dock's Village tab (Q-LP54-1).
 - **Tab and Enter** reach the page's buttons in order. While the loading cover, the turn-your-phone notice or the result
   screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
-  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking".
+  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking". When it
+  closes, the focus goes to the goal card's result button ("You won — Play again" / "You lost — Play again"), so the next
+  Tab goes on from the card (Q-LP56-1).
 - **The goal card keeps your place.** The card re-writes its words about every 1.5 seconds; a button you reached with
   Tab stays the same button, so Enter after a pause still presses it (fix-loop54-kb). While that button is greyed out
   because its order is on the way (Contribute, the caravan, a vote), the focus waits on the card itself and goes back
   to the button when it can be pressed again.
 - **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
   button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
-  sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch.
+  sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch. A notice is read once, as a short
+  sentence — "World goals: Turn 75. Aster attacked your flag castle" — without the names of its "Close" / "View" buttons;
+  a refusal is still read at once. The race line on the card is not read out each time it changes: read it on the card
+  when you want it (Q-A11Y-3, Q-A11Y-1).
+- **Focus ring.** The buttons and markers standing on the map (Travelers, Relations, a traveler, the map tools) show a
+  light brass ring inside a dark edge, so the ring shows on light ground and dark tiles alike (Q-A11Y-2).
+- **Motion.** "Motion effects" under More set to "Reduced" or "Off" stops the page's animations too (the dial's swing, the
+  resource bump, the card's warning flash, a visiting traveler's bob), as the system's "reduce motion" setting does
+  (Q-A11Y-5).
 
-Code: `permutation-server/web/frontier/app.mjs:5081`–`5085` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
-`app.mjs:3841` (the number in the tooltip), `app.mjs:5061`–`5080` (Escape), `app.mjs:3180`–`3185` (the speaker's name),
+Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
+`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
+(`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
 `permutation-gateway/demo/src/goalhud.mjs:2121`–`2201` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2251` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
+`goalhud.mjs:2260` (`resultClosedFocus`), `goalhud.mjs:2266` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
+`permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 
 ## 8. Saving, Start over, Play again (#308)
 
