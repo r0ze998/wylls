@@ -804,6 +804,14 @@ let sheetRef = null;
 const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
+/** (recs-a11y, owner Q-A11Y-5 (b)) The player's own "Motion: Reduced / Off" stills the page's CSS animations as the
+ *  system's reduce-motion setting does: a class on <html> (frontier.css `html.motion-calm`, the same rule as its
+ *  `prefers-reduced-motion: reduce` block) — WCAG 2.2 SC 2.2.2 Pause, Stop, Hide (the visiting traveler's bob loops). */
+function syncMotionClass() {
+  const root = globalThis.document?.documentElement;
+  const on = ['reduced', 'off'].includes(FS.ui?.effects);
+  if (root && root.classList.contains('motion-calm') !== on) root.classList.toggle('motion-calm', on);
+}
 let drawerKind;            // the kind applied last (undefined before the first render)
 let drawerClear = null;    // the timer that empties a closed drawer after it has slid away
 /** Where the camera was before a drawer or a battle took it (hud/camkeep.mjs). */
@@ -960,6 +968,7 @@ function renderDrawer(markupOf) {
 
 function renderPlay() {
   nationChatTick();
+  syncMotionClass();
   wideModeRef?.validateFocus();
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
@@ -1017,6 +1026,7 @@ function focusDrawerHead() {
 }
 
 function renderMode() {
+  syncMotionClass();
   renderDrawer(() => modePanel(FS));
   renderRail();
   renderMinimap();

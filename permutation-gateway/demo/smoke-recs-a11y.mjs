@@ -15,6 +15,8 @@
 //       by Tab show the two-colour ring of WCAG C40, as the page's own map tools already did (frontier.css
 //       .map-btn:focus-visible): a light brass outline (#f0d48a) inside a dark halo (box-shadow rgba(8,18,16,.8) 7 px, which
 //       reaches 2 px past the ring); brass against the halo laid on white ≥ 3:1
+//   A5  (Q-A11Y-5 (b)) More → Settings → Motion "Off", then "Reduced": no CSS animation runs (document.getAnimations(),
+//       running CSS animations/transitions = 0, as with the system's reduce-motion setting); "Full" again: they run again
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
@@ -133,6 +135,30 @@ async function a2(TAG, page) {
   }
 }
 
+/** A5: the in-game motion setting stills the CSS animations. */
+async function a5(TAG, page) {
+  const running = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && (a instanceof CSSAnimation || a instanceof CSSTransition)).map(a => `${a.effect?.target?.id || a.effect?.target?.className?.baseVal || a.effect?.target?.className || '?'}:${a.animationName ?? a.transitionProperty}`));
+  // (something that loops must be running first: the demo's own looping animations — the visiting traveler's bob, the
+  //  dial — come and go; the clock is skipped until one runs)
+  let before = await running();
+  for (let i = 0; i < 60 && !before.length; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(3_000)); await sleep(300); before = await running(); }
+  const set = async v => {
+    for (let i = 0; i < 3 && !(await page.locator(`[data-act="fx-level"][data-v="${v}"]`).count()); i++) { await page.locator('#tabs [data-act="tab"][data-tab="more"]').evaluate(e => e.click()).catch(() => {}); await sleep(700); }
+    await page.locator(`[data-act="fx-level"][data-v="${v}"]`).first().evaluate(e => e.click());
+    await sleep(500);
+    await page.evaluate(() => globalThis.__wyllsDemo.skip(3_000)); await sleep(800);
+  };
+  for (const v of ['off', 'reduced']) {
+    await set(v);
+    const now = await running(), cls = await page.evaluate(() => document.documentElement.classList.contains('motion-calm'));
+    check(before.length > 0 && now.length === 0 && cls, `${TAG} A5 Motion "${v}": running CSS animations ${before.length} → ${now.length}${now.length ? ` (${[...new Set(now)].slice(0, 4).join(' ')})` : ''}; <html class="motion-calm"> ${cls}`);
+  }
+  await set('full');
+  const cls = await page.evaluate(() => document.documentElement.classList.contains('motion-calm'));
+  check(!cls, `${TAG} A5 Motion "full" again: the class is gone`);
+  for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.locator('[data-act="drawer-close"]').first().evaluate(e => e.click()).catch(() => {}); await sleep(500); }
+}
+
 /** R56: after the result screen, the card's result button. */
 async function r56(TAG, page, lang, vh) {
   for (let i = 0; i < 900 && !(await page.evaluate(() => !!document.getElementById('demo-result'))); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(100); }
@@ -158,6 +184,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   try {
     if (on('a4')) await a4(TAG, page, phone);
     if (on('a2')) await a2(TAG, page);
+    if (on('a5')) await a5(TAG, page);
     if (on('r56')) await r56(TAG, page, lang, Number(view.split('x')[1]));
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-end.png` }).catch(() => {});
     check(problems.length === 0, `${TAG}: no page error${problems.length ? ` (${problems.slice(0, 3).join(' | ')})` : ''}`);

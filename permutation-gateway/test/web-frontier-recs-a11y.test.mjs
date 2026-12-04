@@ -80,3 +80,15 @@ test('Q-A11Y-2 (c): the demo\'s controls standing on the map draw the two-colour
   assert.match(css, /--brass-hi: #f0d48a;/, 'the ring is the theme\'s own light brass');
   assert.match(css, /\.map-btn:focus-visible, [^{]*\{ box-shadow: 0 0 0 7px rgba\(8,18,16,\.8\); \}/, 'the page\'s map tools: the same halo');
 });
+
+test('Q-A11Y-5 (b): the in-game "Motion: Reduced / Off" sets <html class="motion-calm">, the same rule as the system\'s reduce-motion', () => {
+  const css = read('../../permutation-server/web/frontier/frontier.css'), app = read(APP);
+  const sys = css.match(/@media \(prefers-reduced-motion: reduce\) \{ \* \{ ([^}]*) \} \}/)?.[1];
+  assert.ok(sys, 'frontier.css keeps its system rule');
+  assert.ok(css.includes(`html.motion-calm, html.motion-calm * { ${sys} }`), 'the class applies the very same declarations');
+  assert.match(app, /const on = \['reduced', 'off'\]\.includes\(FS\.ui\?\.effects\);/);
+  assert.match(app, /function renderPlay\(\) \{\n  nationChatTick\(\);\n  syncMotionClass\(\);/);
+  assert.match(app, /function renderMode\(\) \{\n  syncMotionClass\(\);/);
+  // the setting's own press re-renders the panel (and so the class follows at once)
+  assert.match(app, /'fx-level': d => \{[^\n]*effects: d\.v[^\n]*invalidate\('panel', 'map'\); \},/);
+});
