@@ -163,3 +163,44 @@ test('seeded games, the player researching: no count shown is wrong; with no res
   assert.ok(plain.shown >= 100, `no research: the counts are still shown (${plain.shown})`);
   t.diagnostic(`counts shown ${sum.shown} (exact ${sum.exact}; while the player researched ${sum.researching}; read before the player began researching and cut by its later learn ${sum.afterLearn}); no count ${sum.dropped}`);
 });
+
+// ------------------------------------------------------------------ verify-pr435 F1: three guards no test pinned
+// (verify-pr435 mutations M4b, M2 and M7 survived the key-free tests: each test below fails when its line is broken)
+test('pathsOf: an idle player sees no count for a rival whose fitting replays disagree — exact or not shown (verify-pr435 M4b)', () => {
+  // test-gaps-33's learns a turn apart (Aster 78 / 110, Borealis and Ember 79 / 109) fit more than one pace; the player is
+  // Cinder, who has learned nothing and given nothing (playerMayCut is false): the count is still not shown, Borealis is
+  // ranked by the soonest it may win (lo 25 to the stamp, 24 to the judged turn)
+  const RULES = { need: 3, cost: 60, discountBpsPerNation: 2000, discountMaxNations: 3, aiMinPledge: 5 };
+  const a = at({ 0: [78, 110, null, null], 1: [79, 109, null, null], 4: [79, 109, null, null] });
+  const g = { v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn: 120, turnSecs: 12, posted: 40, player: 2, castles: [],
+    progress: [], leader: null, nextWave: null, waveTroops: 0, late: false, result: null,
+    science: { rules: RULES, start: 43, at: a, known: a.map(x => x.filter(Number.isInteger).length), village: 0, perHour: 5, techs: [0, 1, 2, 3].map(i => ({ id: i, key: `t${i}`, cost: 60, pledged: 0, known: false, first: null, knownBy: [] })) },
+    paths: ['territory', 'science'], favours: ['science', 'science', 'territory', 'territory', 'science', 'territory'] };
+  const sm = H.scienceModel(g);
+  assert.equal(H.playerMayCut(sm, 1), false, 'the idle player cannot cut it');
+  assert.deepEqual(H.sciRange(sm, 1, 120), { lo: 25, hi: 30, exact: false });
+  const p = H.pathsOf(g, 1, 120).find(x => x.path === 'science');
+  assert.deepEqual([p.left, p.soon], [null, 24], JSON.stringify(p));
+  setLang('en');
+  assert.doesNotMatch(H.raceLine(H.raceModel(g), H.TEXT.en), /turns? to win/);
+});
+
+test('sciReplay: the player\'s own learn may take effect SCI_PLAYER_EARLY turns before its stamp — an AI\'s never (verify-pr435 M2)', () => {
+  assert.equal(H.SCI_PLAYER_EARLY, 2);
+  // the browser's case: Aster's tech 1 "at 111" made Borealis's "at 109" (the page's world catches up lazily). Borealis at
+  // 10 an hour holds 50 of tech 1's 60 by 109: only the 20 % off (48) learns it there, so the player's learn came by 109
+  const rows = { 0: [null, 111, null, null], 1: [79, 109, null, null] };
+  const x = H.sciRange(sm(rows, { player: 0 }), 1, 112);
+  assert.ok(x && x.lo === 32, `a replay fits with the player's learn two turns early: ${JSON.stringify(x)}`);
+  // the same bells from an AI nation (stamped when it came): no steady replay fits — no count, no soonest
+  assert.equal(H.sciRange(sm(rows, { player: 2 }), 1, 112), null);
+});
+
+test('sciReplay: nations that learn a tech FIRST at the same bell do not make it cheaper for each other there — the tie rule (verify-pr435 M7)', () => {
+  // Borealis and Ember both learn tech 1 first at 109. At 10 an hour Borealis holds 50 of its 60 by then: only Ember's
+  // discount (48) would learn it at 109, and the world's tie rule (demoscience.mjs othersOf) gives none at that bell — no
+  // steady replay fits this record
+  assert.equal(H.sciRange(sm({ 1: [79, 109, null, null], 4: [79, 109, null, null] }), 1, 112), null);
+  // tied at the demo's own pace (79 / 115, no discount needed): exact, as test 1
+  assert.deepEqual(H.sciRange(sm({ 1: [79, 115, null, null], 4: [79, 115, null, null] }), 1, 116), { lo: 35, hi: 35, exact: true, raw: 35 });
+});
