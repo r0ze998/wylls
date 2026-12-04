@@ -13,7 +13,10 @@
 //            'c'  notices go under the card, and the open card is kept short enough that a notice fits above the
 //                 bottom plate (the card scrolls inside)
 //            whichever is chosen, a notice is never left behind the plate, the village/host card or an open drawer: if
-//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except on a
+//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except with an
+//            open drawer on an upright phone (fix-lp59-upright, Q-LP59-1 (a)): a notice that would pass the drawer's top
+//            lies under the card and under the drawer's head row (its title and ×), over the top of its content, cut above
+//            the tabs and scrolling inside — never over the race line or Show/Fold; and on a
 //            phone held sideways (fix-landscape-notice, Q-FLN-1 (a)): with the sheet layout (667x375) the notice lies over
 //            the resting sheet's top under the card, with the wide layout (844x390 …) it begins under the card and the
 //            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show (fix-loop59:
@@ -436,11 +439,13 @@ export function placeNotices(card, doc = globalThis.document) {
   const notices = feed.childElementCount > 0;
   // (fix-loop59: sideways with the sheet layout a tall column is cut and scrolls inside — not uncut here each pass, which
   //  would throw its scroll back to the top; its whole height is read from scrollHeight instead)
-  const sheet = choice !== 'b' && notices && sideSheet(doc);
+  // (fix-lp59-upright, Q-LP59-1 (a): an upright phone with the drawer open takes the same rule — `upDrawer`)
+  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
+  const side = sideSheet(doc), upDrawer = choice !== 'b' && notices && drawer && !side && !globalThis.matchMedia?.(SIDEWAYS).matches;
+  const sheet = choice !== 'b' && notices && (side || upDrawer);
   if (!sheet) capFeed(feed, 0);
   const foot = footTop(doc);
   // (c) the open card ends where one notice still fits above the foot (it scrolls inside)
-  const drawer = doc.getElementById('panel')?.dataset.drawer === 'open';
   if (choice === 'c' && open && !drawer) {
     const reserve = Math.max(84, notices ? feed.getBoundingClientRect().height : 0);
     const cap = Math.max(90, Math.floor(foot - card.getBoundingClientRect().top - 6 - reserve - 6));
@@ -474,8 +479,14 @@ export function placeNotices(card, doc = globalThis.document) {
   //  With the drawer open there (half up, 146 px, the card folded to its header at 98–129) a notice that would meet the card
   //  goes under the card and under the drawer's head row (its title and ×), over the drawer's content.
   const headB = sheet && drawer ? Math.max(0, ...[...doc.querySelectorAll('#panel .panel-head, #panel [data-act="drawer-close"]')].filter(shown).map(e => e.getBoundingClientRect().bottom)) : 0;
+  // (fix-lp59-upright, Q-LP59-1 (a), r0ze 2026-12-04 17:59: upright — 390x844, 375x667 — with the village / host drawer half
+  //  open, a long notice that did not fit between the auto-folded card's foot and the drawer was lifted here over the card's
+  //  race line and "Show" (loop-play59: d 30/1,423 samples, f 34/1,060, k5 18 + 9 on Fold). As sideways (Q-FLN-1 (a)): one
+  //  that would pass the drawer's top goes under the card and under the drawer's head row (title, ×), over the top of its
+  //  content, cut above the tabs / the hand bar and scrolling inside; nothing is held, so an attack warning is not delayed)
+  const crosses = notices && top + mt + h > foot;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
-  const overSheet = sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  const overSheet = upDrawer ? crosses : sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
   let cap = 0;
   if (overSheet) { const sf = footTop(doc, false); mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, sf); cap = sheetNoticeCap(top, mt, h, sf); }
   if (sheet) capFeed(feed, cap);

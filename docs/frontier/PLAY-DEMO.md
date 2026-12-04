@@ -314,7 +314,11 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     all on one screen at 667x375 (fix-loop43). While the notice stands, the keyboard stays on "Continue sideways anyway"
     (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
-    above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
+    above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
+    e.g. 390x844 or 375x667), a notice that does not fit between the card and the drawer appears under the card and under
+    the drawer's title and ×, over the top of the drawer's content, for its 45 s or until you press ×: never over the
+    card's race line or "Show"/"Fold"; the rest of the drawer still scrolls, a tall notice is cut above the tabs and
+    scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
