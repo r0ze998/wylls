@@ -804,10 +804,10 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
-`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:202`–`211` (`nameOpener` / `findOpener`), `app.mjs:3469`
+`app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:1989`–`2069` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2128` (`resultClosedFocus`), `goalhud.mjs:2134` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
+`permutation-gateway/demo/src/goalhud.mjs:1992`–`2072` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2131` (`resultClosedFocus`), `goalhud.mjs:2137` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
 `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 
 ## 8. Saving, Start over, Play again (#308)
