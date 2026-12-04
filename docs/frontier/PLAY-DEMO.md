@@ -511,7 +511,10 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     council in 37 turns."
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
-  stays for the following councils until you change it. You cannot vote for your own nation.
+  stays for the following councils until you change it. You cannot vote for your own nation. When your vote decides the pick as the votes stand
+  now (with it that nation has the lone most votes and at least 3; without it, not), one more line says so: "Your vote is
+  one of Cinder's 3 votes: without it Cinder is not chosen." and, for a nation chosen once already, "Chosen again at turn
+  153, Cinder wins." (owner Q-LP50-2 (a), recs-race; favour votes are not known before the council and are not counted).
 - **Favour.** Earned only by deeds that cost you something and help another nation:
   - **Aid**: the other nations post requests under "Requests from other nations" — "Cinder needs 60 stone (22 turns
     left)." A request asks for 60–120 food, wood or stone and stays open 30 turns; a nation has one open request at a

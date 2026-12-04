@@ -254,6 +254,8 @@ export const TEXT = {
     dipMedWhy: { Busy: 'You can make peace here once your own truce has ended.', Recent: k => (k > 0 ? `They made a truce not long ago: you can make peace here again in ${turnsEn(k)}.` : 'They made a truce not long ago: you can make peace here again next turn.'), Refused: 'One of them is winning this war: it would refuse peace now.' },
     dipVoteTitle: 'Your vote',
     dipVoteNow: v => (v === null ? 'You abstain at the next council.' : `At the next council you vote for ${v}.`),
+    // (recs-race, owner Q-LP50-2 (a): only when the player's vote decides — post-vote counts in all five sources, research-lp50 V1–V5)
+    dipVoteDecides: (n, votes, wins) => `Your vote is one of ${n}'s ${votes} votes: without it ${n} is not chosen.${wins === null ? '' : ` Chosen again at turn ${wins}, ${n} wins.`}`,
     dipVote: n => `Vote ${n}`,
     dipAbstain: 'Abstain',
     dipSpendNow: (buy, list) => ((a => (buy || a.length ? `At the next council you spend favour on: ${[buy ? `${buy} vote${buy > 1 ? 's' : ''} for you` : '', ...a].filter(Boolean).join(', ')}.` : 'You spend no favour at the next council.'))(Array.isArray(list) ? list : [])),
@@ -530,6 +532,7 @@ export const TEXT = {
     dipMedWhy: { Busy: 'いまの休戦が終わると、ここで和平を取り持てます。', Recent: k => (k > 0 ? `この2国は少し前に休戦しました。あと${k}ターンで、また和平を取り持てます。` : 'この2国は少し前に休戦しました。次のターンから、また和平を取り持てます。'), Refused: '片方がこの戦争で勝っていて、いまは和平を断ります。' },
     dipVoteTitle: 'あなたの票',
     dipVoteNow: v => (v === null ? '次の会議では、だれにも票を入れません。' : `次の会議では${v}に票を入れます。`),
+    dipVoteDecides: (n, votes, wins) => `あなたの票は${n}の${votes}票のうちの1票です。あなたの票がなければ${n}は選ばれません。${wins === null ? '' : `ターン ${wins} にもう一度選ばれると、${n}の勝ちです。`}`,
     dipVote: n => `${n}に入れる`,
     dipAbstain: '入れない',
     dipSpendNow: (buy, list) => ((a => (buy || a.length ? `次の会議で名声を使います：${[buy ? `自分に${buy}票` : '', ...a].filter(Boolean).join('、')}。` : '次の会議では名声を使いません。'))(Array.isArray(list) ? list : [])),
@@ -781,7 +784,29 @@ export function diplomacyModel(g) {
     nations: others.map(n => ({ nation: n, opinion: d.opinions?.[n] ?? 0, vote: lean[n] ?? null })),
     requests: (d.requests ?? []).filter(r => r.nation !== me && r.lack > 0), village: d.village ?? null, onRoad: (d.caravans ?? []).filter(c => c.from === me).length, max: d.rules.maxOnRoad,
     caravans: d.caravans ?? [], wars: (d.wars ?? []).filter(w => w.a !== me && w.b !== me), truces: d.truces ?? [], pledge, spent, canSpend: spent < d.rules.maxSpend && (spent + 1) * d.rules.favourPerVote <= (d.favour?.[me] ?? 0),
-    recent: d.recent ?? [], sessions: d.sessions ?? [], reach: d.reach ?? null, player: me, turn: g.turn, frozen: !!g.frozen };
+    recent: d.recent ?? [], sessions: d.sessions ?? [], reach: d.reach ?? null, player: me, turn: g.turn, frozen: !!g.frozen, decides: voteDecides(d, me, g.turn) };
+}
+/**
+ * (recs-race, owner Q-LP50-2 (a), inbox 2026-12-03-0654) Whether the player's own vote decides its nation's council pick,
+ * as the votes stand now (the leanings, the player's pledge among them): with it the nation is chosen (the lone most
+ * votes, at least needVotes), without it not. `{nation, votes, wins}` — `wins` the next council's turn when that nation
+ * was chosen need − 1 times in a row (chosen again, it wins) — or null. Favour votes are not known before the council
+ * and are not counted. Loop-play50 d: Cinder chosen at t123 by exactly 3 votes, the player's one of them, and nothing
+ * said so. Pure.
+ */
+export function voteDecides(d, me, turn) {
+  const lean = d?.leaning ?? {}, x = lean[me];
+  if (!d?.rules || !Number.isInteger(me) || !Number.isInteger(x) || x === me || d.reach) return null;
+  const pick = votes => {
+    const base = Array(6).fill(0);
+    for (const [v, c] of Object.entries(votes)) if (Number.isInteger(c) && Number(v) !== c) base[c]++;
+    const top = Math.max(...base), at = base.flatMap((k, n) => (k === top ? [n] : []));
+    return { chosen: at.length === 1 && base[at[0]] >= d.rules.needVotes ? at[0] : null, base };
+  };
+  const now = pick(lean), without = pick({ ...lean, [me]: null });
+  if (now.chosen !== x || without.chosen === x) return null;
+  const again = d.streak && d.streak.nation === x && (d.streak.count ?? 0) === (d.rules.needStreak ?? 2) - 1 && Number.isInteger(d.nextSession) ? d.nextSession : null;
+  return { nation: x, votes: now.base[x], wins: again !== null && again >= turn ? again : null };
 }
 
 /** The council's rows (HTML): the nations' leanings, the requests with their aid buttons, the wars with their peace buttons, the player's vote and favour spend, the last events. Pure. */
@@ -812,7 +837,7 @@ export function diplomacyRows(dm, t = T(), { busy = false, stores = null } = {})
   };
   const wars = dm.wars.length || dm.truces.length ? `<h4 class="dg-sub-h">${esc(t.dipWars)}</h4>${dm.wars.map(w => `<p data-dg-dip-war="${w.a}:${w.b}">${esc(t.dipWar(nationName(w.a), nationName(w.b)))} ${medWhy(w) ?? `<button type="button" data-dg="med" data-a="${w.a}" data-b="${w.b}"${dis}>${esc(t.dipMediate(nationName(w.a), nationName(w.b)))}</button>`}</p>`).join('')}${dm.truces.map(x => `<p class="dg-muted" data-dg-dip-truce="${x.a}:${x.b}">${esc(t.dipTruce(nationName(x.a), nationName(x.b), Math.max(0, x.end - dm.turn)))}</p>`).join('')}` : '';
   const others = dm.nations.map(x => x.nation);
-  const vote = `<h4 class="dg-sub-h">${esc(t.dipVoteTitle)}</h4><p class="dg-me" data-dg-dip-vote="${dm.pledge.vote ?? ''}">${esc(t.dipVoteNow(dm.pledge.vote === null || dm.pledge.vote === undefined ? null : nationName(dm.pledge.vote)))}</p><p class="dg-dip-votes">${others.map(n => `<button type="button" data-dg="vote" data-n="${n}"${dm.pledge.vote === n ? ' aria-pressed="true"' : ''}${dis}>${esc(t.dipVote(nationName(n)))}</button>`).join(' ')} <button type="button" data-dg="vote" data-n=""${dm.pledge.vote === null ? ' aria-pressed="true"' : ''}${dis}>${esc(t.dipAbstain)}</button></p>`;
+  const vote = `<h4 class="dg-sub-h">${esc(t.dipVoteTitle)}</h4><p class="dg-me" data-dg-dip-vote="${dm.pledge.vote ?? ''}">${esc(t.dipVoteNow(dm.pledge.vote === null || dm.pledge.vote === undefined ? null : nationName(dm.pledge.vote)))}</p>${dm.decides ? `<p class="dg-rival" data-dg-dip-decides="${dm.decides.nation}">${esc(t.dipVoteDecides(nationName(dm.decides.nation), dm.decides.votes, dm.decides.wins))}</p>` : ''}<p class="dg-dip-votes">${others.map(n => `<button type="button" data-dg="vote" data-n="${n}"${dm.pledge.vote === n ? ' aria-pressed="true"' : ''}${dis}>${esc(t.dipVote(nationName(n)))}</button>`).join(' ')} <button type="button" data-dg="vote" data-n=""${dm.pledge.vote === null ? ' aria-pressed="true"' : ''}${dis}>${esc(t.dipAbstain)}</button></p>`;
   const against = Object.entries(dm.pledge.counter ?? {}).map(([n, k]) => t.dipAgainst(nationName(Number(n)), k));
   const per = dm.rules.favourPerVote;
   const spend = `<p class="dg-muted" data-dg-dip-spend="${dm.spent}">${esc(t.dipSpendNow(dm.pledge.buy ?? 0, against))}</p><p>${dm.canSpend ? `<button type="button" data-dg="buy"${dis}>${esc(t.dipBuy(per))}</button> ${dm.threat !== null ? `<button type="button" data-dg="counter" data-n="${dm.threat}"${dis}>${esc(t.dipCounter(nationName(dm.threat), per))}</button> ` : ''}` : ''}${dm.spent ? `<button type="button" data-dg="nospend"${dis}>${esc(t.dipNoSpend)}</button>` : ''}</p>`;

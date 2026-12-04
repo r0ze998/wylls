@@ -535,3 +535,27 @@ test('D-docs-diplo-2: the card\'s council rule says when the council really meet
   // the page passes the rule's first council, not a number of its own
   assert.match(src('../demo/src/goalhud.mjs'), /t\.dipRule\(dm\.need, dm\.streakNeed, dm\.rules\.sessionEvery, dm\.rules\.firstSession\)/);
 });
+
+test('recs-race Q-LP50-2 (a): one line under "your vote" only when the player\'s vote decides the council\'s pick (loop-play50 d)', async () => {
+  const { voteDecides, diplomacyModel, diplomacyRows } = await import('../demo/src/goalhud.mjs');
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  const rules = { needStreak: 2, needVotes: 3, sessionEvery: 30, firstSession: 50, maxSpend: 2, favourPerVote: 20, minOpinion: 0, maxOnRoad: 2, capacity: 50 };
+  // game d at t126: Dunmar, Ember and the player (Aster, 0) lean to Cinder (2), chosen once at 123; council 153
+  const d = { rules, start: 43, streak: { nation: 2, count: 1 }, leaning: { 0: 2, 1: null, 2: null, 3: 2, 4: 2, 5: null }, nextSession: 153, favour: [0, 0, 0, 0, 0, 0], pledge: { vote: 2, buy: 0, counter: {} } };
+  assert.deepEqual(voteDecides(d, 0, 126), { nation: 2, votes: 3, wins: 153 });
+  // not decisive: a fourth voter, or the player's vote elsewhere, or abstaining, or Cinder short even with it
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 5: 2 } }, 0, 126), null);
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 0: 1 } }, 0, 126), null);
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 0: null } }, 0, 126), null);
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 4: 1 } }, 0, 126), null);
+  // not chosen before: decisive, no "wins"
+  assert.deepEqual(voteDecides({ ...d, streak: null }, 0, 126), { nation: 2, votes: 3, wins: null });
+  const g = { player: 0, turn: 126, diplomacy: d };
+  setLang('en');
+  const en = diplomacyRows(diplomacyModel(g), TEXT.en);
+  assert.match(en, /data-dg-dip-decides="2">Your vote is one of Cinder&#39;s 3 votes: without it Cinder is not chosen\. Chosen again at turn 153, Cinder wins\.</);
+  setLang('ja');
+  assert.match(diplomacyRows(diplomacyModel(g), TEXT.ja), /あなたの票はシンダーの3票のうちの1票です。あなたの票がなければシンダーは選ばれません。ターン 153 にもう一度選ばれると、シンダーの勝ちです。/);
+  assert.doesNotMatch(diplomacyRows(diplomacyModel({ ...g, diplomacy: { ...d, leaning: { ...d.leaning, 5: 2 } } }), TEXT.en), /data-dg-dip-decides/);
+  setLang('ja');
+});
