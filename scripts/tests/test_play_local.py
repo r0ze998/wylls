@@ -390,6 +390,24 @@ class Refusals(unittest.TestCase):
         for tool in ['get_relations', 'get_territory_status', 'get_cooperation_status', 'get_world_goals']:
             self.assertIn(tool, text)
 
+    def test_unexplored_marker_is_a_test_flag_off_by_default(self):
+        # (Q-RECS-1 (1), owner r0ze 2026-12-04 09:02: the local unexplored marker, judged by the world goals judge, only with
+        #  --unexplored-marker; without it the launcher's arguments are exactly as before; --flag-keeps-hold never turns it on)
+        norm = lambda t: re.sub(r'\d{6}(?=\D|$)', 'T', t)   # (the run's time in its data directory)
+        plain = norm(plan()['launcher'])
+        self.assertNotIn('--unexplored-marker', plain)
+        self.assertNotIn('--unexplored-marker', plan('--flag-keeps-hold', '6')['launcher'])
+        self.assertEqual(norm(plan('--flag-keeps-hold', '6')['launcher']), plain.replace('--world-goals flag-keeps-v2', '--world-goals flag-keeps-v2 --flag-keeps-hold 6'))
+        on = norm(plan('--unexplored-marker')['launcher'])
+        self.assertIn('--world-goals flag-keeps-v2 --unexplored-marker local-v1', on)
+        self.assertEqual(on.replace(' --unexplored-marker local-v1', ''), plain)
+        self.assertIn('--world-goals flag-keeps-v2 --flag-keeps-hold 6 --unexplored-marker local-v1', plan('--unexplored-marker', '--flag-keeps-hold', '6')['launcher'])
+        self.assertEqual(plan('--unexplored-marker')['ports'], plan()['ports'])   # (no port more)
+        code, out, err = run('--print-plan', '--unexplored-marker', '--no-world-goals')
+        self.assertEqual((code, out), (2, ''))
+        self.assertIn('--unexplored-marker', err)
+        self.assertIn('--unexplored-marker', run('--help')[1])
+
     def test_external_residents_are_opt_in_with_a_read_only_mcp(self):
         # (playable-2-3-4-13: ⑬ / ⑤B external AI residents and ③ read-only MCP, both already in the launcher and ③,
         #  exposed by one play-local flag; nothing of them without it)
