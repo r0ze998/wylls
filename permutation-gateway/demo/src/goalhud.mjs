@@ -268,6 +268,12 @@ export const TEXT = {
     dipKeptLine: (a, b, f, turn) => `Turn ${turn}: the truce ${a} – ${b} held (+${f} favour).`,
     dipBrokenLine: (a, b, turn) => `Turn ${turn}: the truce ${a} – ${b} was broken.`,
     dipSessionLine: (n, turn) => (n === null ? `Turn ${turn}: the council chose nobody.` : `Turn ${turn}: the council chose ${n}.`),
+    // (recs-race, owner Q-LP49-1 (a)) what the council counted; `chosen` 'you', a name, or null
+    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes) => {
+      const parts = [...(buy ? [`+${buy} bought`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `−${v} against by ${n}`)];
+      return `Turn ${turn} council: you ${mine} vote${mine === 1 ? '' : 's'}${parts.length ? ` (${parts.join(', ')})` : ''}${tops?.length ? ` · ${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}`).join(', ')}` : ''} → ${chosen === null ? `nobody chosen (${needVotes} nations needed)` : chosen === 'you' ? `your nation chosen (${k}/${need})` : `${chosen} chosen (${k}/${need})`}`;
+    },
+    dipStreakEnded: (need) => `Your council streak ended (0/${need}).`,
     dipNote: 'In this demo the council only counts toward the win. Aid really leaves your village.',
     dipMat: ['food', 'wood', 'stone'],
     pillDip: (k, need) => `Council ${k}/${need}`,
@@ -545,6 +551,11 @@ export const TEXT = {
     dipKeptLine: (a, b, f, turn) => `ターン ${turn}：${a}と${b}の休戦が守られました（名声 +${f}）。`,
     dipBrokenLine: (a, b, turn) => `ターン ${turn}：${a}と${b}の休戦が破られました。`,
     dipSessionLine: (n, turn) => (n === null ? `ターン ${turn}：会議はだれも選びませんでした。` : `ターン ${turn}：会議は${n}を選びました。`),
+    dipCountLine: (turn, mine, buy, against, tops, chosen, k, need, needVotes) => {
+      const parts = [...(buy ? [`買った票 +${buy}`] : []), ...[].concat(against ?? []).filter(Array.isArray).map(([n, v]) => `${n}の反対票 −${v}`)];
+      return `ターン ${turn} の会議：あなた ${mine}票${parts.length ? `（${parts.join('・')}）` : ''}${tops?.length ? `・${[].concat(tops).filter(Array.isArray).map(([n, v]) => `${n} ${v}票`).join('、')}` : ''} → ${chosen === null ? `だれも選ばれず（${needVotes}国の票が必要）` : chosen === 'you' ? `あなたの国が選ばれた（${k}/${need}）` : `${chosen}が選ばれた（${k}/${need}）`}`;
+    },
+    dipStreakEnded: (need) => `世界会議に続けて選ばれていたのが途切れました（0/${need}）。`,
     dipNote: 'この体験版では、世界会議は勝ちに数えるだけです。届けた荷は本当にあなたの村から出ていきます。',
     dipMat: ['食料', '木', '石'],
     pillDip: (k, need) => `会議 ${k}/${need}`,
@@ -809,10 +820,27 @@ export function voteDecides(d, me, turn) {
   return { nation: x, votes: now.base[x], wins: again !== null && again >= turn ? again : null };
 }
 
+/**
+ * (recs-race, owner Q-LP49-1 (a), inbox 2026-12-03-0008) What a council counted, in one line: the player's votes with the
+ * favour votes it bought and those cast against it (by whom), the other nation(s) with the most votes, and who was chosen —
+ * "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)".
+ * Civ VI's World Congress results / Civ V's UN counts (loop-play49: in 8 of 10 councils the bought votes were cancelled
+ * unseen). `x`: a session of the record (`total`, `spend`, `chosen`, `streak`). Pure.
+ */
+export function councilCountLine(x, me, rules, t = T()) {
+  const total = x.total ?? [], sp = x.spend ?? {}, mine = Number.isInteger(me) ? total[me] ?? 0 : 0;
+  const buy = Number.isInteger(me) ? sp[me]?.buy ?? 0 : 0;
+  const against = Object.entries(sp).flatMap(([n, s]) => (Number(n) !== me && (s.counter?.[me] ?? 0) > 0 ? [[Number(n), s.counter[me]]] : []));
+  const others = total.map((v, n) => [n, v]).filter(([n]) => n !== me), top = others.length ? Math.max(...others.map(([, v]) => v)) : 0;
+  const tops = top > 0 ? others.filter(([, v]) => v === top).map(([n, v]) => [nationName(n), v]) : [];
+  const chosen = x.chosen === null || x.chosen === undefined ? null : x.chosen === me ? 'you' : nationName(x.chosen);
+  return t.dipCountLine(x.bell, mine, buy, against.map(([n, k]) => [nationName(n), k]), tops, chosen, x.streak ?? 0, rules?.needStreak ?? 2, rules?.needVotes ?? 3);
+}
+
 /** The council's rows (HTML): the nations' leanings, the requests with their aid buttons, the wars with their peace buttons, the player's vote and favour spend, the last events. Pure. */
 export function diplomacyRows(dm, t = T(), { busy = false, stores = null } = {}) {
   const dis = busy ? ' disabled' : '';
-  const recentOf = () => dm.recent.slice(-3).map(y => (y.kind === 'delivered' ? t.dipDeliveredLine(nationName(y.to), y.units, y.favour, y.bell) : y.kind === 'truce-kept' ? t.dipKeptLine(nationName(y.a), nationName(y.b), y.favour, y.bell) : y.kind === 'truce-broken' ? t.dipBrokenLine(nationName(y.a), nationName(y.b), y.bell) : y.kind === 'session' ? t.dipSessionLine(y.chosen === null ? null : nationName(y.chosen), y.bell) : null)).filter(Boolean).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
+  const recentOf = () => dm.recent.slice(-3).map(y => (y.kind === 'delivered' ? t.dipDeliveredLine(nationName(y.to), y.units, y.favour, y.bell) : y.kind === 'truce-kept' ? t.dipKeptLine(nationName(y.a), nationName(y.b), y.favour, y.bell) : y.kind === 'truce-broken' ? t.dipBrokenLine(nationName(y.a), nationName(y.b), y.bell) : y.kind === 'session' ? (Array.isArray(y.total) ? councilCountLine(y, dm.player, dm.rules, t) : t.dipSessionLine(y.chosen === null ? null : nationName(y.chosen), y.bell)) : null)).filter(Boolean).map(w => `<p class="dg-muted">${esc(w)}</p>`).join('');
   // (Q-V392B-2 (a), owner omakase 12-02: after the result the council part stands as it was judged, as the other parts do
   //  since #389 — no requests, wars, vote or favour buttons, no "if the council met now"; a later council's choice is on the
   //  card's "Since then" line, sinceCouncils)
@@ -1255,8 +1283,15 @@ export function goalAlerts(prev, g, attacked = []) {
   // (item ㉑ diplomacy: a council session — a rival chosen (a warning), the player's nation chosen (a success))
   if (g.diplomacy && prev.diplomacy && g.diplomacy.rules) {
     const seen = new Set((prev.diplomacy.sessions ?? []).map(x => x.bell)), need = g.diplomacy.rules.needStreak;
-    for (const x of g.diplomacy.sessions ?? []) {
-      if (seen.has(x.bell) || x.chosen === null || x.chosen === undefined) continue;
+    const all = g.diplomacy.sessions ?? [];
+    for (const [i, x] of all.entries()) {
+      if (seen.has(x.bell)) continue;
+      // (recs-race, owner Q-LP49-1 (a)) the player's streak broken (1/2 → 0/2) is a notice; a council that chose nobody
+      //  is one too, with what it counted (a council that chose a nation has its own notice below; the card's line counts it)
+      const before = i > 0 ? all[i - 1] : null;
+      if (before && before.chosen === g.player && x.chosen !== g.player) out.push({ key: `dipE:${x.bell}`, kind: 'dipEnded', bell: x.bell, need, castle: null });
+      if ((x.chosen === null || x.chosen === undefined) && Array.isArray(x.total)) out.push({ key: `dipN:${x.bell}`, kind: 'dipNobody', bell: x.bell, session: x, me: g.player, rules: g.diplomacy.rules, castle: null });
+      if (x.chosen === null || x.chosen === undefined) continue;
       out.push(x.chosen === g.player ? { key: `dipC:${x.bell}`, kind: 'dipChosen', bell: x.bell, k: x.streak, need, castle: null } : { key: `dipR:${x.bell}`, kind: 'dipRival', nation: x.chosen, bell: x.bell, k: x.streak, need, castle: null });
     }
   }
@@ -1578,6 +1613,8 @@ function alertWords(a, fact = false) {
   if (a.kind === 'expPlanted') return t.expPlantedOwn(a.bell, a.hold);
   if (a.kind === 'dipRival') return t.warnDipRival(nationName(a.nation), a.k, a.need);
   if (a.kind === 'dipChosen') return t.dipChosenOwn(a.k, a.need);
+  if (a.kind === 'dipEnded') return t.dipStreakEnded(a.need);
+  if (a.kind === 'dipNobody') return councilCountLine(a.session, a.me, a.rules, t);
   if (a.kind === 'full') return a.left !== null ? t.warnFull(nationName(a.nation), a.need, a.left) : t.warnNear(nationName(a.nation), a.k, a.need);
   if (a.kind === 'attacked') return a.by?.length ? t.warnAttackedBy(a.by.map(nationName).join(' + '), cn, a.bell, Number.isFinite(a.left) ? a.left : null) : t.warnAttacked(cn, a.bell, Number.isFinite(a.left) ? a.left : null);
   if (a.kind === 'lostOwn') return t.warnLostOwn(cn, nationName(a.holder), a.bell);
@@ -1601,7 +1638,7 @@ export function endWarnings(feed, end) {
   return feed.some(past) ? feed.map(x => (past(x) ? { ...x, over: true } : x)) : feed;
 }
 /** Whether an alert is a warning (a notice that leads and flashes the card), not a success notice (a capture). */
-export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen';
+export const WARNING = a => a.kind !== 'captured' && a.kind !== 'retaken' && a.kind !== 'dropped' && a.kind !== 'ecoRaid' && a.kind !== 'expPlanted' && a.kind !== 'dipChosen' && a.kind !== 'dipNobody';
 
 /** The most urgent first: the own nation's castle taken, a castle lost, a rival at the need, one short of it, an attack. */
 const URGENT = Object.freeze({ lostOwn: 0, ownMoved: 0, lost: 1, full: 2, sciFull: 2, near: 3, sciNear: 3, ecoNear: 3, expRival: 3, expHalf: 2, attacked: 4, ecoTaken: 4, expLost: 1, expInbound: 2, dipRival: 2 });

@@ -559,3 +559,37 @@ test('recs-race Q-LP50-2 (a): one line under "your vote" only when the player\'s
   assert.doesNotMatch(diplomacyRows(diplomacyModel({ ...g, diplomacy: { ...d, leaning: { ...d.leaning, 5: 2 } } }), TEXT.en), /data-dg-dip-decides/);
   setLang('ja');
 });
+
+test('recs-race Q-LP49-1 (a): each council shows what it counted (card line + notice when nobody is chosen); a broken streak of yours is a notice', async () => {
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  const { councilCountLine } = await import('../demo/src/goalhud.mjs');
+  // a real session: the player (1) is named by 0, 2, 3 and buys 2 favour votes; Ember (4) casts 2 against it
+  const st = started({ firstSession: 50, sessionEvery: 25 });
+  st.favour[4] = st.rules.favourPerVote * 2; st.favour[1] = st.rules.favourPerVote * 2;
+  const s = D.session(st, 50, { 0: 1, 1: 2, 2: 1, 3: 1, 4: 2, 5: 2 }, { 4: { counter: { 1: 2 } }, 1: { buy: 2 } });
+  const rec = D.recordOf(st, 1, 51);
+  assert.deepEqual(rec.sessions[0].spend, { 1: { buy: 2, counter: {} }, 4: { buy: 0, counter: { 1: 2 } } }, 'the record carries what each nation spent');
+  assert.deepEqual(rec.recent.find(x => x.kind === 'session').spend, rec.sessions[0].spend);
+  setLang('en');
+  const line = councilCountLine(rec.sessions[0], 1, st.rules, TEXT.en);
+  assert.equal(s.chosen, null);
+  assert.equal(line, `Turn 50 council: you ${s.total[1]} votes (+2 bought, −2 against by Ember) · Cinder ${s.total[2]} → nobody chosen (${st.rules.needVotes} nations needed)`);
+  setLang('ja');
+  assert.match(councilCountLine(rec.sessions[0], 1, st.rules, TEXT.ja), /^ターン 50 の会議：あなた \d票（買った票 \+2・エンバーの反対票 −2）・シンダー \d票 → だれも選ばれず（3国の票が必要）$/);
+  setLang('en');
+  // the card's recent lines use it
+  const g = { player: 1, turn: 51, need: 3, posted: 0, result: null, castles: [], progress: [], rules: { holdBells: 20 }, diplomacy: rec };
+  assert.match(diplomacyRows(diplomacyModel(g), TEXT.en), /Turn 50 council: you \d votes \(\+2 bought, −2 against by Ember\)/);
+  // notices: nobody chosen → the count line (not a warning); your streak ended → a notice
+  const at = sessions => ({ ...g, diplomacy: { ...rec, sessions } });
+  const chosenMe = { bell: 20, chosen: 1, streak: 1, total: [0, 3, 0, 0, 0, 0], spend: {} };
+  const a1 = goalAlerts(at([chosenMe]), at([chosenMe, rec.sessions[0]]));
+  assert.deepEqual(a1.map(x => x.kind), ['dipEnded', 'dipNobody']);
+  assert.equal(alertNotice(a1[0]).words.en, 'Your council streak ended (0/2).');
+  assert.match(alertNotice(a1[1]).words.en, /^Turn 50 council: you \d votes/);
+  assert.equal(WARNING(a1[1]), false);
+  // a council that chose the player keeps its own notice only; one that chose a rival breaks the streak too
+  const rival = { bell: 50, chosen: 4, streak: 1, total: [0, 0, 0, 0, 3, 0], spend: {} };
+  assert.deepEqual(goalAlerts(at([chosenMe]), at([chosenMe, rival])).map(x => x.kind), ['dipEnded', 'dipRival']);
+  setLang('ja');
+});

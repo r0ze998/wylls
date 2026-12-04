@@ -515,6 +515,11 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   now (with it that nation has the lone most votes and at least 3; without it, not), one more line says so: "Your vote is
   one of Cinder's 3 votes: without it Cinder is not chosen." and, for a nation chosen once already, "Chosen again at turn
   153, Cinder wins." (owner Q-LP50-2 (a), recs-race; favour votes are not known before the council and are not counted).
+- **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
+  "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
+  votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
+  and who was chosen. A council that chose nobody brings the same line as a notice (one that chose a nation has its own
+  notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
   - **Aid**: the other nations post requests under "Requests from other nations" — "Cinder needs 60 stone (22 turns
     left)." A request asks for 60–120 food, wood or stone and stays open 30 turns; a nation has one open request at a
