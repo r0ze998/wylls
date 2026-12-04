@@ -192,7 +192,10 @@ export function startTravelHud(doc = globalThis.document) {
   // (fix-loop33: in the page's <main>, under its HUD — the drawer, the cards, the notices and the tabs are drawn over it)
   (doc.getElementById('frontier') ?? doc.body).appendChild(list);
   const panel = doc.createElement('section');
-  panel.id = 'demo-trav-panel'; panel.hidden = true; panel.setAttribute('aria-label', 'traveler');
+  panel.id = 'demo-trav-panel'; panel.hidden = true; panel.setAttribute('aria-label', T().listTitle);
+  // (a11y-audit A11Y-3: the panel's name in the page's language — it was the English word 'traveler' in Japanese too —
+  //  and the Travelers button says whether its panel is open, as the Relations button does: SC 4.1.2, SC 3.1.2)
+  list.setAttribute('aria-controls', 'demo-trav-panel'); list.setAttribute('aria-expanded', 'false');
   doc.body.appendChild(panel);
 
   let map = null, last = null, polledAt = 0, open = null, msg = null, busy = false, html = '', recKey = '';
@@ -232,7 +235,9 @@ export function startTravelHud(doc = globalThis.document) {
     const w = Math.ceil(list.offsetWidth), h = Math.ceil(list.offsetHeight);
     const tag = doc.getElementById('sample-tag'), card = doc.getElementById('demo-goal'), edge = innerWidth <= 700 ? 8 : 12;
     const beside = seen(tag) ? { left: box(tag).r + 8, top: (box(tag).t + box(tag).b - h) / 2 } : null;
-    const under = seen(card) ? { left: edge, top: box(card).b + 8 } : { left: edge, top: 150 };
+    // (fix-432b: on a wide page "under the card" is under its left edge — the left edge of the screen but on a phone held
+    //  sideways with the wide layout, where the card stands right of the left column: phonelayout.mjs SIDE_WIDE)
+    const under = seen(card) ? { left: innerWidth >= 760 ? Math.max(edge, Math.round(box(card).l)) : edge, top: box(card).b + 8 } : { left: edge, top: 150 };
     const taken = [...doc.querySelectorAll(HUD)].filter(seen).map(box).filter(b => b.r > b.l && b.b > b.t);
     // (just above whatever stands at the bottom left: the phone's card or sheet, the desktop's plate, else the tabs)
     const low = Math.min(innerHeight, ...taken.filter(b => b.l < edge + w + 4 && b.b > innerHeight - 140 && b.t > 0).map(b => b.t));
@@ -291,15 +296,17 @@ export function startTravelHud(doc = globalThis.document) {
   }
 
   function renderPanel(force = false) {
+    if (list.getAttribute('aria-expanded') !== String(!!(open && last))) list.setAttribute('aria-expanded', String(!!(open && last)));
     if (!open || !last) { if (!panel.hidden) { panel.hidden = true; html = ''; } return; }
     const t = T(), l = LANG();
-    let next;
+    let next, name = t.listTitle;
     if (open === '*') {
       const items = last.travelers.map(x => `<li><button type="button" data-dt="open" data-id="${esc(x.id)}">${esc(x.name[l])}${x.visiting ? ` · ${esc(t.visitingShort)}` : ''}</button></li>`).join('');
       next = `<header><span>${esc(t.listTitle)}</span><button type="button" data-dt="close">${esc(t.close)}</button></header><div class="dt-body"><ul>${items}</ul><p class="dt-muted">${esc(t.notice)}</p></div>`;
     } else {
       const m = panelModel(last, open, talk, l);
       if (!m) { open = null; return renderPanel(); }
+      name = m.name;
       const rec = last.travelers.find(x => x.id === open);
       const trade = m.visiting && m.rates ? `<div class="dt-acts" data-dt-trade="${m.left}">
           <button type="button" class="primary" data-dt="trade" data-side="buy" ${m.left && !busy ? '' : 'disabled'}>${esc(t.buy(m.lot, m.rates.buy))}</button>
@@ -314,6 +321,7 @@ export function startTravelHud(doc = globalThis.document) {
     }
     // (new content = a new height: placed again on the next frame, not up to 200 ms later — a tap in between missed, verify-pr332)
     if (next !== html || force) { panel.innerHTML = next; html = next; placedAt = 0; }
+    if (panel.getAttribute('aria-label') !== name) panel.setAttribute('aria-label', name);
     panel.hidden = false;
   }
 

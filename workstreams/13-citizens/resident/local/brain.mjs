@@ -484,7 +484,10 @@ export function localCandidates(obs, mem, { limits = LOCAL_LIMITS } = {}) {
 /** The least Science pledged at once (the operator residents' own floor: local-play-operator-policy.mjs RESEARCH_MIN_SCIENCE). */
 export const RESEARCH_PLEDGE = 'ResearchPledge';
 export const RESEARCH_MIN_SCIENCE = 10;
-/** A ResearchPledge's score: above the idle orders (Train from idle stock, Muster, Harvest), below a build of the plan. */
+/** A ResearchPledge's score. Under `village-first` (and `flag-aware` with no warning): above the idle orders (Train from
+ *  idle stock ≤ 0.23, Muster 0.12, Harvest ≤ 0.13), below every build (≥ 0.4). Under `surplus-use` it is NOT above them:
+ *  Muster is 0.40 and Train from about 100 idle units up is ≥ 0.30; only the plan's builds that are next (0.45) or in
+ *  the plan (0.31) are above it. Under `flag-aware` with a warning, winaware.mjs adds 1.05–1.3 to Train / Muster. */
 export const RESEARCH_SCORE = 0.3;
 /**
  * (Q-RES2-2 a, r0ze 2026-12-02; basis reports/research-res2.md §3: Unciv picks research every turn for every AI, Freeciv
@@ -521,7 +524,8 @@ export function researchCandidate(obs, mem, { bell = obs?.bell, a = null, v = nu
 }
 
 export const RESEARCH_APPLY = 'ResearchApply';
-/** A ResearchApply's score: just above a pledge (the operator residents apply before they pledge), below a build of the plan. */
+/** A ResearchApply's score: just above a pledge (the operator residents apply before they pledge). Below every build
+ *  under `village-first` (≥ 0.4); under `surplus-use` below the plan's next build only (0.45; a later build of the plan is 0.31). */
 export const RESEARCH_APPLY_SCORE = 0.32;
 /** Turns an apply that landed (or whose answer is not known) is not asked again while the village's mask still reads old:
  *  the herald trails the chain (the same lag as recordBehind's). */

@@ -27,7 +27,7 @@ The design and the facts are in [../07-mcp.ja.md](../07-mcp.ja.md) (Japanese). T
 | `src/local-play-game.mjs`, `bin/wylls-mcp-local-play.mjs` | (⑤ B, 2026-11-18) The **read-only** observation server of one local-play TEST world: `wylls.read` only, read tools only, a link is the resident's own (agentId = owner). Its tools and what it does not hide: "Read-only local-play server" below. |
 | `src/narrate.mjs` + `WYLLS_MCP_WORLD_GOALS=1` / `WYLLS_MCP_GOALS_URL` / `WYLLS_MCP_NARRATE=1` | (civbench-impl, 2026-11-29, **off by default**, local-play read-only server only) The world's goals as the owner's page shows them (same fog; permutation-gateway `local-play-goals-digest.mjs`) inside every `get_village_status` answer (`worldGoals`, `warnings`, and item ㉒'s `winPaths`: every win path, live or with why) and alone as `get_world_goals` (the digest + `winPaths`); needs `WYLLS_MCP_PAGE_ORIGIN`; `WYLLS_MCP_GOALS_URL` = `<page origin>/goals-world/<the world's proxy port>/goals/state` when `WYLLS_MCP_HERALD` is an external resident's proxy (the launcher mounts the judge under the world's own proxy port, not under an external resident's; it is still on the launcher's origin, which every process on the machine reaches — see "Fog is advisory on loopback" below). `scripts/play-local.sh --external … --mcp-goals` sets both for play-local's own server. `WYLLS_MCP_NARRATE=1`: `narration`, ≤ 12 English lines made only from the same JSON. The public (devnet) server is unchanged. |
 | `examples/external-resident/` | (⑤ B) A reference external AI resident with its own TEST key: discovers its world like a page, observes over this server, acts on the page's own route. [README](examples/external-resident/README.md) — how to plug in your own AI. |
-| `PUBLIC-EXPOSURE.md` | (2026-11-20) The public-exposure policy for a devnet season and r0ze's open questions. |
+| `PUBLIC-EXPOSURE.md` | (2026-11-20) The public-exposure policy for a devnet season, r0ze's questions (§9; every recommendation approved 2026-12-02) and what of them is in code (§10). |
 | `bin/wylls-mcp-public.mjs`, `src/public-mcp.mjs`, `src/public-tools.mjs` | (2026-11-20) The **public read-only** server: `POST /public/mcp`, public herald data only, per-agent API keys (`src/api-keys.mjs`, `bin/wylls-mcp-key.mjs`), rate limits and quotas (`src/rate-limit.mjs`), audit log (`src/audit.mjs`). Off unless started; loopback only. |
 | `e2e/external-resident-probes.mjs` | (⑤ B) What an external resident cannot do, checked against a running local world. |
 
@@ -92,11 +92,12 @@ carries one, must be the issuer's own origin or `https://chatgpt.com`: that seco
 ### Public read-only server and audit (2026-11-20)
 
 Not started by anything; loopback only (`WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1` is a decision for r0ze). Settings:
-`bin/public-settings.mjs`. Policy, defaults and open questions: [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md). It applies
+`bin/public-settings.mjs`. Policy, defaults and r0ze's
+questions (§9; every recommendation approved 2026-12-02): [PUBLIC-EXPOSURE.md](PUBLIC-EXPOSURE.md). It applies
 **no fog** (public chain data: PUBLIC-EXPOSURE §1). An http `WYLLS_MCP_PUBLIC_ORIGIN` is accepted on loopback only;
 audit lines older than 14 days are dropped when the origin is public (`WYLLS_MCP_PUBLIC_AUDIT_RETENTION_DAYS`,
 PUBLIC-EXPOSURE §6, §10); the audit salt is fixed per world (a 0600 file `<audit>.salt.<program>.<world record>`,
-delete it when the world is retired); outside a local world (devnet first) every key needs `--kind` and `--operator`. Its tool names `get_world_season` / `get_season_final` are kept
+delete it when the world is retired; per process when the herald's `/h/season` does not answer within 10 s at start); outside a local world (the record's cluster is not `localnet` / `fixture`, or it was not read at start — decided once, at start) every key needs `--kind` and `--operator`. Its tool names `get_world_season` / `get_season_final` are kept
 (Q-MCP2-10); their texts speak of the world, which is continuous since 2026-11-23.
 
 ```sh

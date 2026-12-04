@@ -72,13 +72,13 @@ test('Q-LP41-1 (a): the race line names the nearest rival win — path and turns
   setLang('en');
   assert.match(H.raceLine(m3.race, H.TEXT.en), /^You: science 1\/3, about \d+ turns?$/, "no rival on any path yet: the player's own path alone");
   assert.doesNotMatch(H.cardHtml(m3, H.TEXT.en), /data-dg-best=/);
-  // a rival great work has no turns (fix-429, verify-pr429 F1): with no timed rival it "leads" with its share
+  // a rival great work has no turns (fix-429, verify-pr429 F1): with no timed rival it is the "closest rival" with its share (recs-lp48 Q-LP48-2 (a))
   const g4 = record({ turn: 80, eco: { sites: [0, 1, 2, 3, 4, 5].map(n => ({ nation: n, share: n === 5 ? 0.4 : 0 })) } });
   const r4 = H.raceModel(g4);
   assert.equal(r4.rival.path, 'economy');
   assert.equal(r4.rival.left, null);
-  assert.match(H.raceLine(r4, H.TEXT.en), /^Race: Fjordal leads \(great work 40%\)/);
-  assert.match(H.raceLine(r4, H.TEXT.ja), /^競争：\S+が先頭（大建造物 40%）/);
+  assert.match(H.raceLine(r4, H.TEXT.en), /^Closest rival: Fjordal \(great work 40%\)/);
+  assert.match(H.raceLine(r4, H.TEXT.ja), /^いちばん近いライバル：\S+（大建造物 40%）/);
   // none of it after the result, nor before the goal is posted
   assert.equal(H.raceModel(record({ result: { state: 'lost', bell: 80, nations: [5], paths: [{ path: 'economy', nations: [5] }] } })), null);
   assert.equal(H.raceModel({ ...record(), posted: null }), null);
@@ -122,14 +122,19 @@ test('fix-427: a science rival\'s turns left come from the science it paid up to
 
 test('fix-427: over a whole game a rival wins by science, and its last 12 turns the card names it with the exact turns left (headless, Aster idle)', async () => {
   const rows = [];
+  let posted = null;
   const res = await game({ nation: 0, strategy: 'idle', turns: 300, world: 'page', science: true, economy: true, exploration: true,
-    onLook: live => { const g = live.goal(); if (!g || g.posted === null || g.posted === undefined || g.result) return; rows.push({ turn: g.turn, near: H.raceModel(g)?.rival ?? null }); } });
+    onLook: live => { const g = live.goal(); if (Number.isInteger(g?.posted)) posted = g.posted; if (!g || g.posted === null || g.posted === undefined || g.result) return; rows.push({ turn: g.turn, near: H.raceModel(g)?.rival ?? null }); } });
   assert.equal(res.paths, 'science', `${res.by} by ${res.paths}`);
   const end = rows[rows.length - 1].turn, winners = res.by.split('+'), NAMES = ['Aster', 'Borealis', 'Cinder', 'Dunmar', 'Ember', 'Fjordal'];
   for (const r of rows.filter(x => x.turn > end - 12)) {
     assert.equal(r.near?.path, 'science', `t${r.turn}: ${JSON.stringify(r.near)}`);
     assert.ok(winners.includes(NAMES[r.near.nation]), `t${r.turn}: names ${NAMES[r.near.nation]}, winners ${res.by}`);
-    assert.equal(r.turn + r.near.left, end, `t${r.turn}: ${r.near.left} turns left, the win came at t${end}`);
+    // (fix-sci-estimate, loop-play50 BREAK-1: to the turn the judge posts — one before the third tech's stamp `end` —, at
+    //  least 1 while it is short of a tech, 0 once it knows 3 — was to `end`, one turn late)
+    const judged = posted + res.turns;   // (game(): turns = the result's turn − the posted turn)
+    assert.equal(judged, end - 1, `the judge posted t${judged}, the third tech came at t${end}`);
+    assert.equal(r.near.left, r.turn === end ? 0 : Math.max(1, judged - r.turn), `t${r.turn}: ${r.near.left} turns left, the win was judged at t${judged}`);
   }
 });
 

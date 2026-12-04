@@ -57,13 +57,14 @@
     - 例外 2（読み込み時の自己テストの署名。Q-FDW-2 = A、r0ze 2026-11-28 11:50、`wylls-grok-state/inbox/2026-11-28-1150-r0ze-fdw2-answer.md`）：`permutation-gateway/demo/src/boot.mjs` の `cryptoCheck()` が、**使い捨ての固定の seed（0x07 が 32 byte）**から鍵を作り、**固定の文 `Wylls demo preflight`** に **1 回だけ**署名して検証します（ブラウザが Ed25519 で署名できるかの確認。#308 から）。ページの読み込み 1 回につき多くて 1 回です。外へは何も送らず、チェーン・ウォレット・資金のどれにもつながりません。
     - それ以外の署名はしません：国を選び、開始ボタンが出たところで止めます（押しません）。参加（session 鍵）・命令・戦いの通し試験は、これまでどおり `key-tests` だけです。
     - smoke.mjs の数え方（`--pre-join`）：`crypto.subtle.sign` の呼び出しのうち、**文がちょうど `Wylls demo preflight` で、かつ鍵が 0x07 の seed から import されたもの**だけを自己テストとして別に数え、0 か 1 でなければ失敗します。それ以外の署名は 1 回でもあれば失敗します。秘密鍵の import は seed が 0x07・0x11・0x22 のものだけを認め、ほかの seed・秘密鍵の JWK・`generateKey` が 1 回でもあれば失敗します。
-    - 同じ job のほかの pre-join の段（同じ例外の中。開始ボタンは押さず、署名は読み込み時の自己テストだけ。数え方は smoke.mjs と同じで、どれも自分で数えます）：`smoke-travelers.mjs --pre-join`（旅人）、`smoke-idle.mjs --pre-join`（重ね絵の描き直し）、`smoke-steady.mjs --pre-join`（2026-12-01、fix-flicker：参加前の国選びを毎フレーム測り、1 px でも動く・消える・戻るものがあれば失敗。test-gaps-23 から読み込み直後の数秒（国選びが最初に描かれてから落ち着くまで）も測り、消えて戻るもの・行って戻るものがあれば失敗。判定は `steady-judge.mjs`、何も署名しません）、`smoke-trav-place.mjs --pre-join`（旅人の置き場所）、`test-gaps-15-chip.mjs`（ページの script を全部外した HTML。何も署名しません）、`test-gaps-19-phone.mjs`（2026-11-30、#371 のスマホの配置。同じく script を全部外した HTML で、何も署名しません）、`test-gaps-20-end.mjs`（2026-11-30、#373 の体験版の終わり：「このまま見る」のあとのカード、「もう一度遊ぶ」の 3 つの入口、再読み込みで失った城を 1 回だけ知らせる。同じく script を全部外した HTML で、何も署名しません）、`test-gaps-21-paths.mjs`（2026-12-01、㉑ の結果の画面が勝った道を言うこと。Node で遊んだ 3 つの本物のゲームの記録を、script を全部外した HTML の目標カードに見せます。何も署名しません）、`test-gaps-22-relations.mjs`（2026-12-01、#391 関係ボタン・#396・#388。参加前は 8 サイズ×日英でボタンが行き来しないこと、すぐ押す実クリック・実タップがすべてボタンに当たること。参加後の 2 回は、ページの「始める」ボタンを押さず、ページ内の世界のテスト用参加 `testPlay.join` を使います。これは署名を通さない入口で、セッション鍵も作りません。読み込み時の自己テスト以外の署名・秘密鍵の読み込み・鍵の生成が 1 回でもあれば、このスクリプトが落ちます）。2026-12-02 追加（どれも同じ例外の中。開始ボタンは押しません）：`smoke-cover-keys.mjs --pre-join`（#411、読み込みの覆いの下のキーボード。署名は読み込み時の自己テストだけ）、`test-gaps-25-cover.mjs`（#410、覆いが出ているあいだ、重なる札が覆いの下にあり、タップがページに届かないこと。署名は読み込み時の自己テストだけ）、`test-gaps-26-fence.mjs`（#413、覆いのあいだのキーボードの柵・支援技術・いちばん遅い時刻。署名は読み込み時の自己テストだけ）、`test-gaps-29-tail.mjs`（#419、競争の警告に「また出陣できる」の行があとから付くこと。script を全部外した HTML で、何も署名しません）。ここに名前のない段もありえます。いまの全部は ci.yml の `walletless-demo` job が正です。
+    - 同じ job のほかの pre-join の段（同じ例外の中。開始ボタンは押さず、署名は読み込み時の自己テストだけ。数え方は smoke.mjs と同じで、どれも自分で数えます）：`smoke-travelers.mjs --pre-join`（旅人）、`smoke-idle.mjs --pre-join`（重ね絵の描き直し）、`smoke-steady.mjs --pre-join`（2026-12-01、fix-flicker：参加前の国選びを毎フレーム測り、1 px でも動く・消える・戻るものがあれば失敗。test-gaps-23 から読み込み直後の数秒（国選びが最初に描かれてから落ち着くまで）も測り、消えて戻るもの・行って戻るものがあれば失敗。判定は `steady-judge.mjs`、何も署名しません）、`smoke-trav-place.mjs --pre-join`（旅人の置き場所）、`test-gaps-15-chip.mjs`（ページの script を全部外した HTML。何も署名しません）、`test-gaps-19-phone.mjs`（2026-11-30、#371 のスマホの配置。同じく script を全部外した HTML で、何も署名しません）、`test-gaps-20-end.mjs`（2026-11-30、#373 の体験版の終わり：「このまま見る」のあとのカード、「もう一度遊ぶ」の 3 つの入口、再読み込みで失った城を 1 回だけ知らせる。同じく script を全部外した HTML で、何も署名しません）、`test-gaps-21-paths.mjs`（2026-12-01、㉑ の結果の画面が勝った道を言うこと。Node で遊んだ 3 つの本物のゲームの記録を、script を全部外した HTML の目標カードに見せます。何も署名しません）、`test-gaps-22-relations.mjs`（2026-12-01、#391 関係ボタン・#396・#388。参加前は 8 サイズ×日英でボタンが行き来しないこと、すぐ押す実クリック・実タップがすべてボタンに当たること。参加後の 2 回は、ページの「始める」ボタンを押さず、ページ内の世界のテスト用参加 `testPlay.join` を使います。これは署名を通さない入口で、セッション鍵も作りません。読み込み時の自己テスト以外の署名・秘密鍵の読み込み・鍵の生成が 1 回でもあれば、このスクリプトが落ちます）。2026-12-02 追加（どれも同じ例外の中。開始ボタンは押しません）：`smoke-cover-keys.mjs --pre-join`（#411、読み込みの覆いの下のキーボード。署名は読み込み時の自己テストだけ）、`test-gaps-25-cover.mjs`（#410、覆いが出ているあいだ、重なる札が覆いの下にあり、タップがページに届かないこと。署名は読み込み時の自己テストだけ）、`test-gaps-26-fence.mjs`（#413、覆いのあいだのキーボードの柵・支援技術・いちばん遅い時刻。署名は読み込み時の自己テストだけ）、`test-gaps-29-tail.mjs`（#419、競争の警告に「また出陣できる」の行があとから付くこと。script を全部外した HTML で、何も署名しません）。2026-12-03 追加（どれも同じ `walletless-demo` job の段）：`test-gaps-31-frozen.mjs`（#424、結果のあと目標カードが動かないこと）、`test-gaps-32-card.mjs` と `test-gaps-32-real.mjs`（#430、目標カードが判定のとおりに立つこと、人物を押すとその村が選ばれること）、`race-side-check.mjs`（#432、競争の行がどの画面サイズでも横向きでも隠れないこと）、`test-gaps-33-race.mjs`（#434、目標カードの競争の 1 行）。ここに名前のない段もありえます。いまの全部は ci.yml の `walletless-demo` job が正です。
     - 2026-11-29 追加（Q-FL33-1 = yes、r0ze 2026-11-29 15:03、問いは `wylls-grok-state/inbox/2026-11-29-0530-fix-loop33-questions.md`）：当たり判定 `smoke-hit.mjs --pre-join`（国の選択画面 → 開始ボタンまで、9 つの画面サイズ × 日英。#335・#345 から PR CI で動いています）も、この例外の中です。数え方を smoke.mjs と同じにしました（fl33-1-ci。前は文だけで自己テストを見分け、ほかの秘密鍵を数えていませんでした）。参加してからの当たり判定（`smoke-hit.mjs` の旗なし）は、これまでどおり `key-tests` だけです。
+    - キーボードと支援技術（2026-12-04 にまとめて記録。a11y-audit #458、fix-loop54-kb #460）：Node の試験 `permutation-gateway/test/web-frontier-a11y-audit.test.mjs`（11 件：A11Y-1〜8 と fix-458）と `web-frontier-demo-fix-loop54-kb.test.mjs`（14 件：目標カードのフォーカスの `cardFocusKey`・`cardRefocus`・`cardMorph`）は `node-key-reviewed.txt` にあり、push・PR の鍵なしの段で動きます。ブラウザの検査は、`smoke-cover-keys.mjs --pre-join`（読み込みの覆いの下のキーボード）だけがこの例外の中の `walletless-demo` job です。`smoke-card-focus.mjs`（Tab で選んだカードのボタンが書き直しのあとも同じボタン）と `smoke-result-reload.mjs`（終わった世界を読み込み直したとき、覆い → 縦向きの案内 → 結果の画面の順にフォーカスを持つ）は、ページから参加して署名するので `key-tests` のプレイスルーの段だけです。体験版の側の説明は `permutation-gateway/demo/README.md` の「Keyboard and screen readers」です。
     - 機械的な検査：`check-ci-keyfree.py` は、`key-tests` 以外の job で `smoke.mjs`（または `npm run smoke`、`smoke-save.mjs` などほかの体験版の smoke）を動かすコマンドに `--pre-join` がない、または `--act`・`--loop`・`--claim` があると失敗します。行ごとではなくシェルと同じ読み方をします（Q-TG10-1 = a、r0ze 2026-11-28 19:45、fix-tg10）：`\` の行継続はつなぎ、引用符の外で単語の頭にある `# …` は行末までコメントとして捨て、改行・`;`・`&`・`|` でコマンドに分け、引用符を外した単語で旗を読みます（`node "smoke.mjs" --act`、`--pre-join \` の次の行の `--act`、行末コメントの中だけの `--pre-join` はどれも失敗）。`npm run smoke` は `--` の後ろの `--pre-join` だけを数えます（`npm run smoke --pre-join` の旗は npm が受け取り、smoke.mjs には届きません）。package.json の `smoke` を別の入口で動かすものも smoke として読みます（verify-pr323）：`npm --prefix … run smoke`・`npm run --silent smoke`・`npm rum smoke` のように npm の別名やオプションをはさむもの（これも `--` の後ろだけを数えます）、そして `node --run smoke`（Node 22 以降）・`pnpm`・`yarn`・`bun` は旗にかかわらず失敗です（鍵なしの job はどれも使いません）。さらに、smoke のコマンドに `$(…)`・バッククォート・`<(…)`・`${{ … }}`・`eval`・`xargs` があると失敗し、smoke を動かす段の中（ほかのコマンドや `for` の並び）や workflow・job・段の `env:` の値に `--act`・`--loop`・`--claim` があっても失敗します（変数ごしの旗）。`X=smoke.mjs` も smoke を動かすコマンドとして読みます。**この検査が見逃すもの**（レビューで見ます）：実行時に部品から組み立てた名前や旗（`N=smoke` で `node "${N}.mjs"`、`A=act` で `--$A`、smoke のコマンドの外の `F=--a""ct`）、別の段が計算した文を `$GITHUB_ENV` に書いた旗、smoke が読むファイルの中の旗（今の smoke.mjs はファイルから旗を読みません）。Node の試験の走査（`scan-node-key-tests.mjs --check`）と実行時の guard（`no-keys-guard.mjs`）は、この例外とは関係なく、どの seed の鍵も止めます。
     - smoke 以外の禁止も単語で読みます（Q-TG13-5 = A、r0ze 2026-11-29 15:03、fix-tg13）：各コマンドを引用符・`\` を外した単語にして 1 つの空白でつないだ文にも同じ禁止を当て（`npm  test`・`npm "test"`・`cargo test \` ＋改行＋`--workspace`・`cargo-build-"sbf"`・`solana  program deploy`）、単語でしか見えない書き方も止めます：`npm t`・`npm tst`・`npm --prefix … test`・`pnpm`/`yarn`/`bun test`・`node --run test`、`cargo +ツールチェーン test`・`cargo t` と `--workspace`/`--all`、`solana` の下位コマンド全部（`--version` と `help` だけ可）。glob や `{a,b}` の単語が smoke や `build-frontier*`・`build-prize*`・`build-program*` の .sh に展開しうるとき（`smok*.mjs`・`{smoke,x}.mjs`・`build-front*.sh`）もその名前として数え、smoke は `--pre-join` があっても失敗です。inline script の中の smoke（`node -e "import('./smoke.mjs')"`）も失敗です。段の名前が `#` で始まっても禁止は外れません。job と workflow の `defaults.run.working-directory`、job の `strategy.matrix` の値も読みます。`run` 以外で動くもの──`actions/github-script`、`docker://` の action、sh/bash 以外の `shell`（job・workflow の既定も）、ローカル action（`uses: ./…`）、別の workflow を呼ぶ job（`jobs.<id>.uses`）──は、push/PR の job では使えません（検査が中身を読めないため）。さらに（verify-pr349）：npm の「入れてから試験」の別名（`npm it`・`npm cit`・`npm install-test`・`npm install-ci-test`・`npm clean-install-test`）も Node の試験全体として止め、引用符・括弧・`,` を空白にした run の文にも同じ禁止を当てます（`python3 -c "os.system('npm test')"`・`node -e "execSync('npm test')"`・`perl -e 'system("cargo","test","--workspace")'` のような別の言語の inline script の中のコマンド）。action の名前は大文字・小文字を区別せずに読み（`actions/GitHub-Script`・`Docker://`）、`shell` は sh/bash に `c` を含まない短いオプション・`-o 名前`・`--noprofile`/`--norc`/`--posix`/`--login`・`{0}` だけのときに限ります（`bash -c "python3 {0}"`・`bash --rcfile x {0}` は失敗）。
   - 現状の ci.yml では 14 件、提案では 0 件です。
 - **Node の試験**：`scripts/ci/node-keyfree.sh` で動かします。仕組みは三段です。
-  1. 一覧 `scripts/ci/node-key-tests.txt`にあるファイルは動かしません（2026-11-06 の時点で 98 件：`scripts/ci/scan-node-key-tests.mjs` が、ファイルと、それが import する test helper を辿って作った 87 件と、guard が実行中に止めた 11 件。**2026-12-02 の main では 579 件**です。数は増え続けるので、いまの数は一覧そのものを見てください）。一覧にあっても、呼び出しの道すじを人が読んで鍵に届かないと確かめたファイルは、`scripts/ci/node-key-reviewed.txt`（2026-12-02 で 181 件。1 件ごとに `closure=` で読んだ範囲の digest を固定）に書けば動きます。
+  1. 一覧 `scripts/ci/node-key-tests.txt`にあるファイルは動かしません（2026-11-06 の時点で 98 件：`scripts/ci/scan-node-key-tests.mjs` が、ファイルと、それが import する test helper を辿って作った 87 件と、guard が実行中に止めた 11 件。**2026-12-03 の main（3d570a545）では 581 件**です。数は増え続けるので、いまの数は一覧そのものを見てください）。一覧にあっても、呼び出しの道すじを人が読んで鍵に届かないと確かめたファイルは、`scripts/ci/node-key-reviewed.txt`（2026-12-03 で 206 件。1 件ごとに `closure=` で読んだ範囲の digest を固定）に書けば動きます。
      - `node-keyfree.sh` はほかにも断ります。走査が読まない場所のファイルは exit 4（`scan-node-key-tests.mjs --covers`）。この checkout ではない木を指す `WS*_ROOT`、`<変数>_SHA256` のない `RUNEXEC_BIN`・`RUNEXEC_VIEW_BIN` は exit 6 です（走査が読めないコードを動かさないため）。
   2. 一覧が古い（走査の結果と違う）か、一覧にないのに鍵の API の名前を含むファイルがあれば、その時点で失敗します。
   3. 動かす全ファイルに `scripts/ci/no-keys-guard.mjs` を先に読み込ませます。import の先で鍵の操作に届いても、その場で `NoKeysGuard` として拒否されます。
@@ -75,9 +76,10 @@
   - #377（㉔-1）：`web-frontier-hand`・`web-frontier-land`・`web-frontier-next-host-other-village` と、新しい `web-frontier-test-gaps-20-ux24-1`。
   - #376（㉒）：`frontier-local-play-win-paths`。それに workstream 13 の `local-item22`・`local-item22-verify`。workstream 13 の試験を動かす段はそれまで 1 つもなかったので、gateway job に段「Workstream 13 local resident, item ㉒ tests (key-free)」を足しました。client の引数と exit 64 の 2 件（`local-item22-client.test.mjs`。import の先で ④ の runexec を起動する）は分けて、`key-tests` に残します。
   - 2026-12-02 追加（#406・#409）：workstream 13 の鍵なしの段がもう 1 つあります。「Workstream 13 local resident, #406 tile/final deadlock and the other reviewed local tests (key-free)」が `test/local-res2*.test.mjs` を動かします（`node-key-reviewed.txt` で認めたファイルだけ。runexec を起動するものは `key-tests` のまま）。
+  - 2026-12-03 追加（#428）：workstream 13 の鍵なしの段がさらに 2 つあります（合わせて 4 つ）。「Workstream 13 local resident, build-first plans, the research pledge and plan-step commitments (key-free)」と「Workstream 13 local resident, threat and peace cap in plans, ResearchApply (key-free)」です。動かす試験のファイルは ci.yml のその段が正です。
   - #373：新しい `web-frontier-test-gaps-20-end`（城の手順の 5 ターン・200 兵が、PLAY-DEMO の英日の文と同じこと）。
   - どれも、no-keys-guard の下で NoKeysGuard 0 回、fetch・接続・子プロセス 0 回でした（`wylls-grok-state/evidence/test-gaps-20/trap-run.txt`）。
-- **PR に main をマージする人へ（2026-12-02 追加、#393）**：`git merge origin/main` で `scripts/ci/node-key-reviewed.txt` がぶつかったら、ほかのファイルの衝突を先に解いてから `node scripts/ci/repin-node-key-reviewed.mjs` を走らせ、出力（re-pinned・HAND-MERGED の一覧）を読んでから commit します。exit 2（NEEDS REVIEW・REFUSED）のときは止めて、その試験を読み直します（この道具は初めてのレビューを書きません）。最後に `node scripts/ci/scan-node-key-tests.mjs --check` が 0 であることを確かめます。
+- **PR に main をマージする人へ（2026-12-02 追加、#393）**：`git merge origin/main` のあとは、ほかのファイルの衝突を先に解いてから `node scripts/ci/repin-node-key-reviewed.mjs` を走らせ、出力（re-pinned・HAND-MERGED の一覧）を読んでから commit します。`scripts/ci/node-key-reviewed.txt` がぶつかっていなくても走らせます（マージ後の木では `closure=` が古くなることがあるため）。exit 2（NEEDS REVIEW・REFUSED）のときは止めて、その試験を読み直します（この道具は初めてのレビューを書きません）。手順・終了コード・出力の読み方は、下の「PR に main をマージしたあとの re-pin」にあります。
 - **frontier-node**：fmt と clippy（全 target を compile するが、実行はしない）、それに `findex` と `herald` の lib の試験だけを動かします（これは 2026-11-06 の姿です。**いまの job はもっと多くを動かします**。下の「2026-12-02 の姿」）。
   - **2026-12-02 の姿（main b894632e9 の ci.yml。コードが正）**：`findex`・`herald`・`fclient` の lib の試験、名前で選んだ `keeper` の lib の試験（`cargo test -p keeper --lib -- tg6_ fkc_ v290_ test_gaps_6_`。`--features playable-lane` では `widelane::`・`widetickets::`・`wideresolve::`・`config::`・`rings::`・`territory::` も）、鍵を使わない結合試験（`findex`・`herald`・`fclient`・`keeper`・`verify` の `--test …`）、play-local の feature の build、検証器と keeper と operator の playable lane の段。どれも鍵の生成・導出・署名をしない試験だけです。全部の一覧は ci.yml の `frontier-node` job が正です。
   - 2026-11-19 追加（Q16-1、賞金の関門）：検証器の `playable-lane` feature の clippy と、記録済み fixture だけを読む試験 5 ファイル（`playable_lane`、`playable_wide_land`、`playable_wide_claims`、`playable_wide_next`、`wallet_finals`）。同日、`playable_wide_march`（集結・鐘の解決・広域の砦奪取）を追加して 6 ファイル。鍵の生成・導出・署名はありません（記録を作る試験はすべて `#[ignore]` で、CI では動きません）。
@@ -85,6 +87,73 @@
   - 2026-11-19 追加（Q16-1、遠征ラッパーと自由都市の征服）：`playable_expedition`（記録済み fixture と、固定した playable lane の `.so`（`fixtures/verify/devnet-playable-da3dc1aa.so.gz`）を読み、LiteSVM で取引を再実行する試験）。署名の検証はしますが、鍵の生成・導出・署名はありません。記録を作る試験は `#[ignore]` で、CI では動きません。
   - `keeper` の lib の試験は、`Payers::new(&[9; 32])` で導出するので、外しました（2026-11-06。いまは、鍵に届かない試験だけを名前で選んで動かします。上の「2026-12-02 の姿」）。
   - 2026-11-30 追加（test-gaps-19、#368 keeper-herald-share）：`findex --test shared_archive` と `keeper --features playable-lane --test shared_feed`。どちらも取引を試験の中で署名していたので、PR CI では 1 件も動いていませんでした。いまは署名済みの取引のバイト（`tests/fixtures/shared-archive-wires.json`・`shared-feed-wires.json`）を読むだけで、鍵の生成・導出・署名はありません（署名の検証はします）。fixture を作る `regen_signed_wires` は `#[ignore]` で、CI では動きません。
+
+### PR に main をマージしたあとの re-pin（2026-12-02 追加、#393。コードが正：`scripts/ci/repin-node-key-reviewed.mjs`）
+
+`scripts/ci/node-key-reviewed.txt` は、main の re-pin と PR の re-pin が同じ行を触るので、ほぼ毎回のマージでぶつかります。ぶつからなくても、マージ後の木では `closure=` が古くなります。この道具がその 2 つを機械的に直します。
+
+**手順**
+
+1. PR の branch で `git fetch origin` → `git merge origin/main`。
+2. `node-key-reviewed.txt` と `node-key-tests.txt` **以外**の衝突を、先に全部解きます（道具は作業木を「マージ済みの木」として読み、digest を計算します）。この 2 つのファイルの衝突の印は、そのままで構いません。
+3. `node scripts/ci/repin-node-key-reviewed.mjs` を走らせます。引数は要りません。
+   - マージの途中（`MERGE_HEAD` がある）：main = `MERGE_HEAD`、PR = `HEAD`。
+   - マージの commit のあと（`HEAD` の親が 2 つ）：main = `HEAD^2`、PR = `HEAD^1`。同じ日（日本時間）のうちなら、もう一度走らせても何も変わりません（re-pin した行の注記には走らせた日の日付が入るので、別の日に走らせると注記の日付が変わります）。
+   - どちらでもないとき：`--main <ref> --pr <ref>` を渡します（渡さないと exit 64）。`--base <ref>` は省くと `git merge-base` です。引数はこの 3 つだけで、試しに走らせるだけの引数（dry-run）はありません。
+4. 出力を読みます（下の表）。exit 0 なら、`git add scripts/ci/node-key-reviewed.txt scripts/ci/node-key-tests.txt` をして commit します。道具が書くのはこの 2 ファイルだけで、`git add` も commit もしません。
+5. commit の文には、main の sha と、最後の `totals:` の行を写しておきます（あとで読む人が、re-pin が機械的だったと分かります）。
+
+**道具がすること**
+
+- main の `node-key-reviewed.txt` を土台にします（行と順番）。
+- PR の行を、merge base と比べて path ごとに 3 方向で入れます。
+  - PR だけが足した行：PR のファイルで直前にあった行のあとに入れます。
+  - PR だけが変えた行：PR の行を取ります。
+  - 両方が変えた行：main の行を残し、PR が理由の前後に足した注記を main の理由のまわりに付けます。PR の理由に base の理由がそのまま残っていないときは main の行だけを残し、`warnings` に出します（理由を手で確かめます）。
+  - PR が消した行：main が触っていなければ消します。main が消した行は、消えたままです。
+  - PR が消して main が変えた行：入れません。試験ファイルがまだあれば NEEDS REVIEW です。
+- どの行も、**その側の CI が認めたレビュー**でなければなりません。main と PR の commit 済みの木を `git archive` で取り出し、それぞれの木の `scan-node-key-tests.mjs --check` を走らせます。その側で古い・形が違う・`targets=` のファイルが無い行（たとえば `closure=000…0  # TODO review`）は REFUSED です。
+- マージ後の木で古くなった行を、`scan-node-key-tests.mjs --digest <path> [targets]` で re-pin します。理由の先頭に `[YYYY-MM-DD re-pin on merge of origin/main <sha9>; merged-tree closure]` が付きます（日付は日本時間）。ただし、次のときは re-pin せず NEEDS REVIEW にします。
+  - closure のどれかのファイルで、鍵の API の名前、または辿れないもの（`child_process`・`worker_threads`・計算した import・`new Function`）の数が、レビュー済みのどの側よりも増えた（`--closure-report` で数えます）。
+  - PR が変えたファイルを PR 自身の版の試験が読むのに、PR にその試験の有効な行が無い。
+  - どちらの側にも有効なレビューが無い。`targets=` のファイルが無い。`--digest` が失敗した。
+- 試験ファイルがマージ後の木に無い行は、落とします（dropped）。
+- `node-key-tests.txt`（生成物）は scanner が書き直します。衝突の印があれば、main の写しに、PR だけにあった `# seen by the guard` の行を足したものから始めます。
+- 最後に `scan-node-key-tests.mjs --check` を走らせ、結果を出力します。
+
+**出力の読み方**
+
+| 見出し | 意味 | すること |
+|---|---|---|
+| `added` / `taken from the PR` / `both changed` / `removed` | 3 方向のマージの結果 | 数が PR の変更と合うかを見る |
+| `re-pinned (stale on the merged tree)` | 機械的に re-pin した行。`closure files changed since its review:` に、どのレビューも読んでいないバイトのファイルが並ぶ（`(new)` = どの側の closure にも無かったファイル） | 並んだファイルを見る。すでに closure にある鍵の API のファイルへの**新しい呼び出し**は、数では見つからないので、ここを読むしかない |
+| `HAND-MERGED closure files` | マージ後のバイトが main の木にも PR の木にも無いファイル（衝突を手で解いた・両側の変更が自動で合わさった・作業木で直した）と、それを通って re-pin した試験 | **commit の前に、そのファイルを読む**。終了コードは変わらない（Q-VR3-1） |
+| `dropped (test file gone)` | 試験ファイルが無くなった行 | 消したのが意図どおりかを見る |
+| `warnings` | main の行を残したが、PR の側にも変更があった | 理由の文・`targets=` を手で確かめる |
+| `NEEDS REVIEW (not re-pinned)` | 上の条件で re-pin しなかった行 | 呼び出しの道すじを読み直し、`--digest` で手で固定する |
+| `REFUSED` | 一度も有効なレビューでなかった行。書き出したファイルからは外してある | 下の「初めてのレビュー」 |
+| `totals: added N, re-pinned N, dropped N, refused N, needs review N, hand-merged files N` | 件数（`taken from the PR` と `both changed` の件数は、上の見出しの括弧の中） | commit の文に写す |
+
+**終了コード**
+
+| exit | 意味 | すること |
+|---|---|---|
+| 0 | REFUSED も NEEDS REVIEW も無く、最後の `--check` が 0 | 一覧を読んで commit |
+| 2 | REFUSED か NEEDS REVIEW が 1 件以上（`--check` の結果より優先）。2 つのファイルは書き換え済み | commit せず、挙がった試験を読み直す |
+| 3 / 5 / その他 | REFUSED・NEEDS REVIEW は無いが、最後の `--check` が失敗（3 = `node-key-tests.txt` が古い、5 = `node-key-reviewed.txt` に問題）。scanner の stderr も出る | stderr の行を直して、もう一度 |
+| 64 | マージの途中でも、マージの commit でもなく、`--main`・`--pr` も無い。何も書かない | 引数を渡す |
+| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git の失敗（ref が無いなど） | stderr を読む |
+
+**初めてのレビューは書きません**
+
+- 次の行は REFUSED です：作業木のファイルにだけある path（衝突を解く途中で手で打った行）、PR の側で `closure=` の形が整っていない行（`<path>  # todo`、空白で始まる行）、その側の木では出ない `closure=` の行。
+- 新しい試験には、人か agent が呼び出しの道すじを読むレビューが要ります。`node scripts/ci/scan-node-key-tests.mjs --digest <試験> [targets…]` の出力で行を手で書き、**PR の branch に commit** してから（PR の CI がそれを検査します）、道具をもう一度走らせます。
+
+**この道具が見ないもの**
+
+- re-pin は「マージ後の木の closure が固定した値である」ことと、「鍵の API の名前・子プロセス・worker・計算した import が増えていない」ことだけを言います。main が変えた中身の、新しいレビューではありません。
+- 片側の変更が、もう片側の変更によって初めて試験に届く場合（main の新しい import が PR の変えた src に届く、など）は、どちらのレビューも読んでいません。数の関門と `closure files changed` の一覧だけが頼りです。
+- 道具の試験は `scripts/ci/repin-node-key-reviewed.test.mjs` です。CI では `devnet-dry-run` job の「Re-pin tool tests (key-free)」（`scripts/ci/node-keyfree.sh scripts/ci repin-node-key-reviewed.test.mjs`）が動かします。一時 repository の中で本物の `git merge` をするだけで、build・署名・通信はありません。
 
 ### ブラウザはいつも消音（2026-12-01 追加、#412・#415）
 

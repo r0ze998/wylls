@@ -10,7 +10,7 @@
 //     nations' learns may have fallen in their turns; it is said only when every replay that fits the record gives the
 //     same bell (with no further learn by anyone);
 //   - while the player researches and does not know a tech the rival still lacks, no count (the player may learn it first
-//     and make the rival sooner); the line names the rival without one ("leads"), by the soonest it may win;
+//     and make the rival sooner); the line names the rival without one ("Closest rival", recs-lp48 Q-LP48-2 (a)), by the soonest it may win;
 //   - a player who gives no science never cuts a count (exact, as before: 2,376 of 2,376 in 144 seeded games).
 // Keyless: pure functions over hand-made records, and seeded games of the real sample world (goal-playtest.mjs) graded
 // against the bells the rivals' third techs came.
@@ -28,7 +28,7 @@ const sm = (rows, extra = {}) => ({ start: 43, cost: 60, need: 3, disc: [2000, 3
 
 test('sciRange: the demo pace (10 science an hour, a tech every 36 turns from 43) gives one exact bell', () => {
   const bor = { 1: [79, 115, null, null], 4: [79, 115, null, null] };   // Borealis and Ember, tied each time
-  for (const t of [80, 116, 130, 150]) assert.deepEqual(H.sciRange(sm(bor), 1, t), { lo: 151 - t, hi: 151 - t, exact: true }, `turn ${t}`);
+  for (const t of [80, 116, 130, 150]) assert.deepEqual(H.sciRange(sm(bor), 1, t), { lo: 151 - t, hi: 151 - t, exact: true, raw: 151 - t }, `turn ${t}`);
   assert.equal(H.sciLeft(sm({ 1: [79, null, null, null] }), 1, 100), 51);
   // a tech another nation learned long before costs 48: 168 science by turn 144, and the AI gives only once it holds 5 → 145
   assert.equal(H.sciLeft(sm({ 1: [79, 115, null, null], 0: [null, null, 100, null] }), 1, 140), 5);
@@ -74,7 +74,7 @@ test('playerMayCut: a researching player who lacks a tech the rival lacks may ma
   assert.equal(H.playerMayCut({ ...base, known: 2, techs: techs([2, 3]) }, 1), false);
 });
 
-test('raceModel: a science rival without a count is named "leads" by the soonest it may win, before a later castle rival', () => {
+test('raceModel: a science rival without a count is named "Closest rival" by the soonest it may win, before a later castle rival', () => {
   const RULES = { need: 3, cost: 60, discountBpsPerNation: 2000, discountMaxNations: 3, aiMinPledge: 5 };
   const techs = known => [0, 1, 2, 3].map(i => ({ id: i, key: `t${i}`, cost: 60, pledged: 0, known: known.includes(i), first: null, knownBy: [] }));
   const rec = ({ turn, mine, rival, reachAt }) => {
@@ -85,22 +85,23 @@ test('raceModel: a science rival without a count is named "leads" by the soonest
       paths: ['territory', 'science'], favours: ['science', 'science', 'territory', 'territory', 'science', 'territory'] };
   };
   // the player researches (knows agriculture) and lacks bronze / roads, as Borealis does: no count for Borealis; its
-  // soonest (with no one learning again) is 151 − 140 = 11 turns, before Dunmar's castles at 160
+  // soonest (with no one learning again) is its third tech at 151, judged 150 (sciJudgeLeft, fix-sci-estimate): 10 turns,
+  // before Dunmar's castles at 160
   const g = rec({ turn: 140, mine: [90, null, null, null], rival: [79, 115, null, null], reachAt: 160 });
   const r = H.raceModel(g);
-  assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left, r.rival.soon], [1, 'science', null, 11]);
+  assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left, r.rival.soon], [1, 'science', null, 10]);
   setLang('en');
-  assert.equal(H.raceLine(r, H.TEXT.en).split(' · ')[0], 'Race: Borealis leads (science 2/3)');
+  assert.equal(H.raceLine(r, H.TEXT.en).split(' · ')[0], 'Closest rival: Borealis (science 2/3)');
   setLang('ja');
-  assert.equal(H.raceLine(r, H.TEXT.ja).split(' · ')[0], '競争：ボレアリスが先頭（科学 2/3）');
+  assert.equal(H.raceLine(r, H.TEXT.ja).split(' · ')[0], 'いちばん近いライバル：ボレアリス（科学 2/3）');
   // Dunmar's castles sooner (reachAt 145: 5 turns): Dunmar is named, with its count
   const c = H.raceModel(rec({ turn: 140, mine: [90, null, null, null], rival: [79, 115, null, null], reachAt: 145 }));
   assert.deepEqual([c.rival.nation, c.rival.path, c.rival.left], [3, 'territory', 5]);
-  // the player gives no science: Borealis's count is exact and said
+  // the player gives no science: Borealis's count is exact and said, to the judged turn 150
   const idle = rec({ turn: 140, mine: none(), rival: [79, 115, null, null], reachAt: 160 });
-  assert.deepEqual([H.raceModel(idle).rival.nation, H.raceModel(idle).rival.left], [1, 11]);
+  assert.deepEqual([H.raceModel(idle).rival.nation, H.raceModel(idle).rival.left], [1, 10]);
   setLang('en');
-  assert.match(H.raceLine(H.raceModel(idle), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 11 turns to win · /);
+  assert.match(H.raceLine(H.raceModel(idle), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 10 turns to win · /);
 });
 
 // ------------------------------------------------------------------ seeded games of the real sample world
@@ -139,7 +140,8 @@ function grade(looks) {
       const later = fin.some((row, m) => m !== n && row.some((b, i) => Number.isInteger(b) && !Number.isInteger(g.science.at[m][i]) && b <= end + 1 && !(Number.isInteger(fin[n][i]) && fin[n][i] + 1 < b)));
       out.shown++;
       if (researching) out.researching++;
-      const ok = third[n] !== null ? g.turn + p.left === third[n] : !(R && g.turn + p.left <= R.bell);
+      // (to the turn the judge posts: the third tech's stamp less SCI_JUDGE_LAG, at least 1 — fix-sci-estimate)
+      const ok = third[n] !== null ? p.left === Math.max(1, third[n] - H.SCI_JUDGE_LAG - g.turn) : !(R && g.turn + p.left <= R.bell);
       if (ok) out.exact++;
       else if (later && !researching) out.afterLearn++;
       else out.wrong.push({ turn: g.turn, n, left: p.left, third: third[n], later, researching });

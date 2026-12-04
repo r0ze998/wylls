@@ -3,7 +3,7 @@
 // (playwright-core): the built dist/ AT the Pages host name (routed in the browser, as smoke-exploration.mjs), a fresh
 // profile, no wallet extension.
 //
-//   node smoke-diplomacy.mjs [--nation 5] [--lang en|ja] [--fast 4] [--shots DIR] [--reload] [--mobile] [--idle]
+//   node smoke-diplomacy.mjs [--nation 5] [--lang en|ja] [--fast 4] [--shots DIR] [--reload] [--mobile] [--idle] [--view 360x640] [--stand-in 3]
 //
 // (fix-dip, Q-VDIP-1..3 provisional: the castle rival never votes for the player, so the scripted diplomat wins as
 //  Aster (0) or Fjordal (5), no longer as Borealis (1). `--idle` (as Dunmar, 3): the player does nothing and the result
@@ -17,6 +17,17 @@
 //  council no longer beats the castles in an idle game, so `--idle` checks a defeat by whatever path came first. Q-V392B-2
 //  (a): after the result, Keep looking — the council part stands as at the result (data-dg-dip-frozen, no aid / peace /
 //  vote / favour button) for 6 more turns and, with --reload, after a reload.)
+// (smoke-diplo, 2026-12-03: with the council at 50/30 the browser diplomat had stopped winning reliably — on main 0872b33b6
+//  it lost as Aster at --fast 4 (science at 107, chosen at 1 of 2 councils) and won at --fast 8. The game is not at
+//  fault: replayed in Node on the page's own world, the same decisions win or lose with nothing but how many turns pass
+//  between two looks, and the council race against the castle rival's aid is that close (the rival aids the nations that
+//  would vote for the player). Two changes to the play, no rule change: (1) aid goes first to the nations that do not
+//  yet lean to the player, the castle rival's requests last (it never votes for the player); (2) a Build button the
+//  page shows disabled is not pressed (three press attempts cost ≈ 13 s of the real-time clock a look). Measured in
+//  Node for (1) (goal-playtest's world with this script's decisions, looks 2–4 turns apart, 15 seeds × 6 nations): wins
+//  29/90 → 53/90; Aster 15/15 either way (the Node model does not catch the browser's within-turn timing, where Aster
+//  did lose). Ember cannot win by the council at all — Aster's castles end the game at 73, before the earliest council
+//  win at 80.)
 //
 // The page's own controls only: build a woodcutter, a quarry, a farm, a woodcutter (village drawer → Build), train what
 // the stores pay for and form hosts at home (no march: nobody is attacked); on the goal card, press "Send … (N turns)"
@@ -37,8 +48,9 @@ const { values: opt } = parseArgs({ options: {
   dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, path: { type: 'string', default: 'diplomacy' }, nation: { type: 'string', default: '0' }, idle: { type: 'boolean', default: false },
   lang: { type: 'string', default: 'en' }, fast: { type: 'string', default: '4' }, shots: { type: 'string' }, reload: { type: 'boolean', default: false },
   origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' }, url: { type: 'string' },
-  minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 
+  minutes: { type: 'string', default: '45' }, headed: { type: 'boolean', default: false }, mobile: { type: 'boolean', default: false }, view: { type: 'string', default: '390x844' }, 'stand-in': { type: 'string', default: '' }, 
 } });
+const STAND = Math.max(0, Number(opt['stand-in']) || 0);
 const JA = opt.lang === 'ja', FAST = Math.max(1, Number(opt.fast) || 1);
 const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -76,7 +88,8 @@ const page = await context.newPage();
 //  map — is noted as it happens, so that a short-lived toast is not missed between two looks)
 const problems = [];
 page.on('pageerror', e => problems.push(`page error: ${e.message}`));
-page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+// (the host's audio device, not the page: a Mac with no output device logs this from the music bed's AudioContext — as smoke-recs-lp45-46.mjs)
+page.on('console', m => { if (m.type() === 'error' && !/^The AudioContext encountered an error from the audio device/.test(m.text())) problems.push(`console: ${m.text()}`); });
 page.on('response', r => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 page.on('dialog', d => { problems.push(`dialog: ${d.message()}`); d.dismiss().catch(() => {}); });
 
@@ -164,6 +177,7 @@ await noWalletPrompt('the village');
 await showGoal();
 const card = (await page.locator('#demo-goal').textContent()).replace(/\s+/g, ' ');
 check((await page.locator('#demo-goal .dg-dip').count()) === 1 && (await page.locator('#demo-goal .dg-exp').count()) === 1 && (await page.locator('#demo-goal .dg-eco li[data-dg-mat]').count()) === 3, 'the card shows the council beside the marker and the great work');
+await councilRuleLine(start.g.diplomacy.rules);
 check(JA ? card.includes('外交：世界会議に選ばれる') && card.includes('会議 0/2') : card.includes('Diplomacy: be chosen by the world council') && card.includes('Council 0/2'), `the diplomacy part states its goal: "${card.slice(card.indexOf(JA ? '外交：' : 'Diplomacy:'), card.indexOf(JA ? '外交：' : 'Diplomacy:') + 260)}"`);
 const dipPart = card.slice(card.indexOf(JA ? '外交：' : 'Diplomacy:'));
 check(!/season|シーズン|\bAI\b/i.test(dipPart), 'the council part never says "season" nor "AI"');
@@ -171,6 +185,50 @@ check((await page.locator(`#demo-goal [data-dg="vote"][data-n="${opt.nation}"]`)
 // (fix-dip Q-VDIP-1 b: the card names the castle rival that never votes for the player)
 const voteRule = (await page.locator('#demo-goal [data-dg-dip-voterule]').textContent().catch(() => '')) ?? '';
 check(JA ? /（城のライバル）は、あなたには票を入れません。.*\+6.*\+12/.test(voteRule) : /, your castle rival, never votes for you\..*\+6.*\+12/.test(voteRule), `the card's vote rule: "${voteRule}"`);
+/** fix-council-text (D-docs-diplo-2): the card's council rule line says when the council really meets — the first
+ *  `firstSession` turns after the village, then every `sessionEvery` (the world's own numbers) — and fits the card. */
+async function councilRuleLine(rules) {
+  const want = JA ? `世界会議は、あなたが村を開いてから${rules.firstSession}ターン後に初めて開かれ、そのあとは${rules.sessionEvery}ターンごとに開かれます。` : `The world council first meets ${rules.firstSession} turns after you found your village, then every ${rules.sessionEvery} turns.`;
+  // (on a phone the card's body is away while a drawer is open — dg-auto-fold: the village drawer right after the village)
+  for (let i = 0; i < 6 && await page.evaluate(() => document.getElementById('demo-goal')?.classList.contains('dg-auto-fold')); i++) { await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => document.querySelector('#panel [data-act="drawer-close"], #panel .drawer-close')?.click()); await sleep(500); }
+  await showGoal();
+  const r = await page.evaluate(() => {
+    const p = document.querySelector('#demo-goal section.dg-dip > p.dg-rule'), card = document.getElementById('demo-goal');
+    if (!p || !card) return null;
+    p.scrollIntoView({ block: 'center' });
+    const a = p.getBoundingClientRect(), c = card.getBoundingClientRect();
+    return { text: p.textContent, fits: p.scrollWidth <= p.clientWidth + 1 && a.left >= c.left - 0.5 && a.right <= c.right + 0.5 && a.right <= innerWidth + 0.5 && a.left >= -0.5 && card.scrollWidth <= card.clientWidth + 1 && a.width > 0 && a.height > 0,
+      box: [a.left, a.right, a.width, a.height].map(Math.round), card: [c.left, c.right].map(Math.round), vw: innerWidth, sw: [p.scrollWidth, p.clientWidth, card.scrollWidth, card.clientWidth], cls: card.className, hid: (() => { for (let e = p; e && e !== document.body; e = e.parentElement) { const st = getComputedStyle(e); if (st.display === 'none' || (e.tagName === 'DETAILS' && !e.open)) return `${e.tagName}.${e.className}`; } return null; })() };
+  });
+  check(!!r && r.text.startsWith(want) && rules.firstSession !== rules.sessionEvery, `the card's council rule tells the first council and the interval (${rules.firstSession}, then every ${rules.sessionEvery}): "${r?.text.slice(0, 110)}"`);
+  check(!!r && r.fits, `the council rule line fits the card and the screen (line ${JSON.stringify(r?.box)}, card ${JSON.stringify(r?.card)}, screen ${r?.vw}, scroll ${JSON.stringify(r?.sw)}${r?.hid ? `; hidden by ${r.hid}; card ${r.cls}` : ''})`);
+  await shot(page, '02b-council-rule');
+}
+/** fix-council-text (D-docs-diplo-1): a council win's end line in the chronicle names the council, not the castles. */
+async function councilEndLine(res) {
+  const need = (await W()).g.diplomacy.rules.needStreak;
+  const tail = JA ? `の勝利：世界会議に${need}回続けて選ばれました。ゲームは終わりました。` : ` won: the world council chose it at ${need} councils in a row. The game is over.`;
+  const ends = await page.evaluate(() => (globalThis.__wyllsDemo.modules['fstate.mjs'].FS.demoCastles ?? []).filter(e => String(e.seq).startsWith('dg-end:')).map(e => ({ seq: e.seq, words: e.words })));
+  const said = ends[0]?.words?.[JA ? 'ja' : 'en'] ?? '';
+  check(ends.length === 1 && ends[0].seq === `dg-end:${res.bell}` && said.endsWith(tail) && said.length > tail.length && !/flag castles|旗の城|season|シーズン|\bAI\b/i.test(said), `the chronicle got one end line, the council's: "${said}"`);
+  check(await tab('more'), 'the More tab opens');
+  await sleep(800);
+  const c = await page.evaluate(sentence => {
+    const card = document.querySelector('.chronicle-card') ?? document.querySelector('[aria-labelledby="chronicle-title"]');
+    if (!card) return null;
+    card.querySelectorAll('details').forEach(d => { d.open = true; });
+    const el = [...card.querySelectorAll('li, p, span, button')].filter(e => e.textContent.includes(sentence)).at(-1) ?? null;
+    if (!el) return { text: card.innerText.slice(0, 600), found: false };
+    el.scrollIntoView({ block: 'center' });
+    const a = el.getBoundingClientRect(), k = card.getBoundingClientRect();
+    return { found: true, line: el.innerText.replace(/\s+/g, ' '), castles: /flag castles for|旗の城を/.test(card.innerText.split('\n').filter(l => /won:|の勝利：/.test(l)).join(' ')),
+      fits: a.width > 0 && a.height > 0 && a.left >= -0.5 && a.right <= innerWidth + 0.5 && a.left >= k.left - 0.5 && a.right <= k.right + 0.5 && el.scrollWidth <= el.clientWidth + 1, box: [a.left, a.right, a.width, a.height].map(Math.round), vw: innerWidth };
+  }, said);
+  check(!!c && c.found, `the chronicle shows the council's end line: "${c?.line ?? c?.text}"`);
+  check(!!c && c.found && !c.castles, 'the chronicle has no castles\' end sentence for this council win');
+  check(!!c && c.found && c.fits, `the end line fits the chronicle and the screen (${JSON.stringify(c?.box)}, screen ${c?.vw})`);
+  await shot(page, '09-chronicle-end');
+}
 /** Q-V392B-2 (a): Keep looking after the result — the council part as judged, a few turns on, and after a reload. */
 const DIP_BTN = '#demo-goal [data-dg="aid"], #demo-goal [data-dg="med"], #demo-goal [data-dg="vote"], #demo-goal [data-dg="buy"], #demo-goal [data-dg="counter"], #demo-goal [data-dg="nospend"]';
 const dipNow = () => page.evaluate(() => { const x = document.querySelector('#demo-goal section.dg-dip'); return x ? { frozen: x.getAttribute('data-dg-dip-frozen'), text: x.textContent.replace(/\s+/g, ' ') } : null; });
@@ -212,13 +270,31 @@ while (opt.idle && !result && Date.now() < deadline) {
   if (r.g.result) result = r.g.result;
   if (!result && (Date.now() / 1000 | 0) % 20 === 0) say(`  turn ${r.g.turn - r.g.posted}: sessions ${JSON.stringify((r.g.diplomacy.sessions ?? []).map(x => x.chosen))}`);
 }
+if (STAND && !opt.idle) {
+  // (fix-council-text, --stand-in N: a TEXT check, not a played win. After N turns of the real page the record the goal
+  //  card reads — the world's own goal(), nothing else — says the council chose the player `needStreak` times in a row
+  //  and the game is won by diplomacy at that turn; the card, the result screen, the save and the chronicle then run as
+  //  the page runs them. For the screen sizes where a played win is not at hand; the played game is this script without it.)
+  await wait(STAND);
+  await page.evaluate(async me => {
+    const live = await globalThis.__wyllsDemo.world(), goal = live.goal.bind(live);
+    let at = null;
+    live.goal = (...a) => { const g = goal(...a); if (!g || g.posted === null || !g.diplomacy) return g; at ??= g.turn; return { ...g, result: g.result ?? { state: 'won', bell: at, nations: [me], paths: [{ path: 'diplomacy', nations: [me] }], judgedBell: at }, diplomacy: { ...g.diplomacy, streak: { nation: me, count: g.diplomacy.rules.needStreak } } }; };
+  }, me);
+  result = (await W()).g.result;
+  say(`--stand-in: the record now says a council win at turn ${result?.bell} (not played)`);
+  await sleep(2500);
+}
 while (!opt.idle && !result && Date.now() < deadline) {
   const { s, g } = await W();
   await scanAi();
   const d = g.diplomacy, m = s.me;
   if (built < BUILDS.length && tries++ < 40) {
-    const item = BUILDS[built];
-    if (await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(`#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`, { timeout: 2_000 }); })) built++;
+    // (smoke-diplo: only when the page offers the button — a disabled one (the stores do not pay yet) cost three press
+    //  attempts, ≈ 13 s of the world's real-time clock a look, so the looks fell 3–5 turns apart early on)
+    const item = BUILDS[built], sel = `#hp-build [data-act="build"][data-item="${item}"]:not([disabled])`;
+    await tab('holding'); await unfold('v-build');
+    if (await page.locator(sel).count() && await order(`build item ${item}`, 'Build', async () => { await tab('holding'); await unfold('v-build'); return press(sel, { timeout: 2_000 }); })) built++;
     await page.keyboard.press('Escape').catch(() => {});
   }
   // train what the stores pay for (keeping food for aid), form every 200 at home
@@ -227,7 +303,10 @@ while (!opt.idle && !result && Date.now() < deadline) {
   else if ((m.reserve?.[0] ?? 0) >= 200) { await muster(m.reserve[0]); await page.keyboard.press('Escape').catch(() => {}); }
   await showGoal();
   // aid: every request the card offers a button for, while a road slot is free (the nations that like the player least first)
-  const reqs = [...d.requests].filter(r => r.nation !== me && r.lack > 0).sort((a, b) => (d.opinions[a.nation] ?? 0) - (d.opinions[b.nation] ?? 0) || a.id - b.id);
+  // (smoke-diplo: the castle rival's requests last — it never votes for the player (the card's vote rule) —, then the
+  //  nations not yet leaning to the player before those that already do, then the least opinion; as on the card)
+  const rival = g.leader, leanNow = d.leaning ?? {};
+  const reqs = [...d.requests].filter(r => r.nation !== me && r.lack > 0).sort((a, b) => (a.nation === rival) - (b.nation === rival) || (leanNow[a.nation] === me) - (leanNow[b.nation] === me) || (d.opinions[a.nation] ?? 0) - (d.opinions[b.nation] ?? 0) || a.id - b.id);
   let onRoad = d.caravans.filter(c => c.from === me).length;
   for (const r of reqs) {
     if (onRoad >= d.rules.maxOnRoad) break;
@@ -281,9 +360,9 @@ if (opt.idle) {
   process.exit(fails.length ? 1 : 0);
 }
 say(`full-page "AI"/NPC/bot lines seen: ${JSON.stringify([...fullAi])}`);
-check(built === 4 && aid >= 5, `the page built ${built} buildings and sent ${aid} aid caravans (${peace} peace, ${votes} votes, ${spends} favour spends)`);
-check(aidSeen >= 1, `the map drew the aid caravans (${aidSeen})`);
-check(leanMax >= 3, `three or more nations leaned to the player (best ${leanMax})`);
+if (!STAND) check(built === 4 && aid >= 5, `the page built ${built} buildings and sent ${aid} aid caravans (${peace} peace, ${votes} votes, ${spends} favour spends)`);
+if (!STAND) check(aidSeen >= 1, `the map drew the aid caravans (${aidSeen})`);
+if (!STAND) check(leanMax >= 3, `three or more nations leaned to the player (best ${leanMax})`);
 check(!!result, `the game ended: ${JSON.stringify(result)}`);
 check(result?.state === 'won' && result?.paths?.some(p => p.path === 'diplomacy' && p.nations.includes(me)), `a win by diplomacy (${JSON.stringify(result?.paths)})`);
 const PN = JA ? { territory: '旗の城', science: '科学', economy: '経済', exploration: '探検', diplomacy: '外交' } : { territory: 'Flag castles', science: 'Science', economy: 'Economy', exploration: 'Exploration', diplomacy: 'Diplomacy' };
@@ -296,6 +375,7 @@ check(await box.getAttribute('data-path') === wantPaths.join('+'), `data-path="$
 check(!/season|シーズン|\bAI\b/i.test(txt), 'the result screen never says "season" nor "AI"');
 await shot(page, '07-result');
 await frozenCouncil(result);
+await councilEndLine(result);
 await page.locator('#demo-goal [data-demo-reset="now"]').first().click();
 await page.waitForEvent('load', { timeout: 30_000 }).catch(() => {});
 await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 }).then(() => check(true, 'Play again: the nation picker again'), () => check(false, 'Play again: the nation picker again'));
