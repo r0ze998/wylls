@@ -55,3 +55,28 @@ test('Q-LP48-2 (a): a rival with no turns is the "closest rival", not one that "
   assert.equal(line(g, 'ja'), 'いちばん近いライバル：フィヨルダル（大建造物 47%） · あなた：まだどの道も始めていません');
   for (const l of ['en', 'ja']) assert.doesNotMatch(line(g, l), /leads|先頭/);
 });
+
+test('recs-race Q-LP54-2 (b): after losing the marker "You:" says so until another path starts, and the start row stays hidden (loop-play54 j)', () => {
+  // the player (Aster, 0) held the marker 64/65; Dunmar (3) took it at t120
+  const X = (recent, holder = 3, since = 120) => ({ rules: { holdBells: 65, minTroops: 300 }, start: 40, marker: { p: 9, q: 2, tile: 11 }, holder, since, held: 122 - since, recent });
+  const lostAt120 = [{ bell: 55, kind: 'planted', nation: 0 }, { bell: 120, kind: 'lost', nation: 0, by: 3, held: 64 }, { bell: 120, kind: 'planted', nation: 3 }];
+  const g = { ...rec({ turn: 122, progress: [], economy: null }), paths: ['territory', 'exploration'], exploration: X(lostAt120) };
+  assert.equal(line(g, 'en'), 'Race: Dunmar (marker 2/65) — about 63 turns to win · You: marker lost (held 64/65)');
+  assert.equal(line(g, 'ja'), '競争：ダンマール（未踏の印 2/65）勝利まで約63ターン · あなた：未踏の印を失いました（64/65 まで守りました）');
+  const m = H.cardModel(g);
+  assert.equal(H.bestStartRow(m, TEXT.en), '', 'no "best path at the start" once a path was started');
+  // a fresh player who never held it: unchanged
+  const fresh = { ...g, exploration: X([{ bell: 120, kind: 'planted', nation: 3 }]) };
+  assert.match(line(fresh, 'en'), / · You: nothing started yet$/);
+  // planted again by the player: back on the path
+  const again = { ...g, exploration: X([...lostAt120, { bell: 121, kind: 'lost', nation: 3, by: 0, held: 1 }, { bell: 121, kind: 'planted', nation: 0 }], 0, 121) };
+  assert.equal(line(again, "en"), "You: marker 1/65, about 64 turns");
+  // another path begun (a castle captured) takes over
+  const castled = { ...g, progress: [{ nation: 0, captured: 1, capturedLong: 0, reachAt: null, castles: [castle(2, 121, 141)] }] };
+  assert.match(line(castled, 'en'), / · You: flag castles 0\/3 held long$/);
+  // a council streak the player had and lost
+  const dip = { rules: { needStreak: 2, needVotes: 3, sessionEvery: 30, firstSession: 50 }, start: 40, streak: null, leaning: {}, nextSession: 150, sessions: [{ bell: 90, chosen: 0, streak: 1 }, { bell: 120, chosen: null, streak: 0 }] };
+  const council = { ...rec({ turn: 122, progress: [], economy: null }), paths: ['territory', 'diplomacy'], diplomacy: dip };
+  assert.equal(line(council, 'en'), 'You: council streak lost (chosen 1/2)');
+  assert.equal(line(council, 'ja'), 'あなた：世界会議の連続が途切れました（1/2 まで選ばれました）');
+});

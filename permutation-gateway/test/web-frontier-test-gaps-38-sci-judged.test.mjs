@@ -151,19 +151,22 @@ test('T8 the player\'s science is "begun" once it has given science to a tech, b
   assert.match(H.raceLine(r, H.TEXT.ja), / · あなた：科学 0\/3/);
 });
 
-test('T9 ownReachTurn: only a whole-turn `judgeNext` is read — anything else leaves the bound (the learn turn less the lag)', () => {
+// (Q-VP436-1 (b), owner 12-04: the judge compares learn bells, so the player's science is judged AT its learn turn —
+//  OWN_SCI_JUDGE_LAG 0 and `judgeNext` is no longer read by ownReachTurn. T9 pins that no judgeNext moves the reach.)
+test('T9 ownReachTurn: no `judgeNext` moves the reach — it is the learn turn (Q-VP436-1 (b): lag 0)', () => {
   // the player (Aster) learned its third tech at 135; the judge has posted nothing yet
   const own = judgeNext => { const g = rec({ turn: 135, who: [] }); g.science.at[0] = [79, 109, 135, null]; g.science.known[0] = 3; return { ...g, judgeNext }; };
+  assert.equal(H.OWN_SCI_JUDGE_LAG, 0);
   const bound = 135 - H.OWN_SCI_JUDGE_LAG;
   assert.equal(H.ownWinReached(own(undefined)), true);
   for (const x of [undefined, null, NaN, Infinity, '133', 133.5, {}, []]) assert.equal(H.ownReachTurn(own(x)), bound, `judgeNext ${String(x)}`);
-  assert.equal(H.ownReachTurn(own(bound - 1)), bound - 1, 'a whole turn before the bound is the judge\'s');
+  assert.equal(H.ownReachTurn(own(bound - 1)), bound, 'a whole turn before the learn turn does not move it (was the judge\'s under the old rule)');
   assert.equal(H.ownReachTurn(own(bound + 3)), bound, 'a whole turn after it never moves the reach later');
   // the same for a player whose nation favours science (Borealis, Ember), with and without `judgeNext`
   for (const me of [1, 4]) for (const jn of [undefined, bound - 1]) {
     const g = { ...rec({ turn: 135, who: [] }), player: me, judgeNext: jn };
     g.science.at[me] = [79, 109, 135, null]; g.science.known[me] = 3;
-    assert.equal(H.ownReachTurn(g), jn ?? bound, `player ${me}, judgeNext ${jn}`);
+    assert.equal(H.ownReachTurn(g), bound, `player ${me}, judgeNext ${jn}`);
   }
   // a reach on the record's very turn is the player's own already (its castles' reach turn is this turn)
   const castles = rec({ turn: 100, who: [], extra: { progress: [{ nation: 0, held: 3, own: 1, captured: 3, capturedLong: 3, reachAt: 100 }] } });

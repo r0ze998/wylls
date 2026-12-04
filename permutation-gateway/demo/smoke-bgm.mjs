@@ -150,7 +150,10 @@ check(m?.state === 'title_menu' && m.on, `Music on again: title_menu (${m?.state
   let s2 = null;
   for (let i = 0; i < 40; i++) { await sleep(200); s2 = await p2.evaluate(() => ({ state: __fxMusic.state, level: __fxMusic.level, src: __fxMusic.element?.src ?? '', t: __fxMusic.element?.currentTime ?? 0 })); if (s2.state === 'title_menu' && s2.level >= gainOf(row, -35) - 1e-6 && s2.t > 0.3) break; }
   const got = reqs.slice(mark).filter(x => x.rel === 'frontier/bgm/title_menu.mp3');
-  check(got.length === 1 && got[0].n === war.length && /\/bgm\/title_menu\.mp3$/.test(s2.src), `swapped take: the page asked for title_menu.mp3 and got the new file (${got.map(x => x.n).join(',')} bytes)`);
+  // (Q-CWT-1, owner 2026-12-04 09:02: at least one request, every one of them the NEW file — the point of the check is
+  //  that no old take is served. In 3 of 95 CI runs the browser asked twice, both times the new file ("979014,979014
+  //  bytes"), on the slower runner; a media element may re-request its source. A request that got any other size fails.)
+  check(got.length >= 1 && got.every(x => x.n === war.length) && /\/bgm\/title_menu\.mp3$/.test(s2.src), `swapped take: the page asked for title_menu.mp3 and got the new file every time (${got.map(x => x.n).join(',')} bytes)`);
   check(Math.abs(s2.level - gainOf(row, -35)) < 1e-6 && s2.t > 0.3, `…and plays it at the new row's gain ${s2.level.toFixed(4)} (I ${row.I_lufs_enc})`);
   swap = null;
   await ctx2.close();
