@@ -1336,6 +1336,28 @@ jobs:
         with:
           path: ~/browser-debs
           key: walletless-browser-debs-ubuntu-24.04-${{ hashFiles('permutation-gateway/demo/package-lock.json') }}
+      # (Q-CWT-2, owner 2026-12-04 09:02: the browser install is its own step with its own limit, so the checks' 10 minutes
+      #  measure the checks only — every time-out of the step below was the apt download inside the install, up to 386 s,
+      #  never the checks (405-435 s). The checks' limit is unchanged; the install gets 8 minutes: the slowest install seen
+      #  was about 420 s.)
+      - name: Browser for the pre-join checks (Playwright's Chromium and its font / library packages)
+        id: pages-browser
+        working-directory: permutation-gateway/demo
+        timeout-minutes: 8
+        run: |
+          # the kept packages, if any, into apt's archive folder; then note which archives were there before the install
+          if ls ~/browser-debs/*.deb >/dev/null 2>&1; then sudo cp ~/browser-debs/*.deb /var/cache/apt/archives/; fi
+          ls /var/cache/apt/archives/*.deb 2>/dev/null | sort > /tmp/browser-debs-before.txt || true
+          install_t0=$(date +%s)
+          npx playwright-core install --with-deps chromium
+          echo "browser install: $(( $(date +%s) - install_t0 )) s (kept packages put back: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l))"
+          # keep what this install fetched (only when no kept set was restored; a later step saves the folder)
+          if [ "${{ steps.browser-debs.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p ~/browser-debs
+            ls /var/cache/apt/archives/*.deb 2>/dev/null | sort | comm -13 /tmp/browser-debs-before.txt - | xargs -r cp -t ~/browser-debs
+            echo "packages to keep for later runs: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l)"
+            echo "kept=$(ls ~/browser-debs/*.deb 2>/dev/null | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+          fi
       - name: Walletless demo at the real Pages host, pre-join (Playwright; only the load-time Ed25519 test signs)
         id: pages-prejoin
         working-directory: permutation-gateway/demo
@@ -1346,19 +1368,6 @@ jobs:
           ORIGIN: https://${{ github.repository_owner }}.github.io
         timeout-minutes: 10
         run: |
-          # the kept packages, if any, into apt's archive folder; then note which archives were there before the install
-          if ls ~/browser-debs/*.deb >/dev/null 2>&1; then sudo cp ~/browser-debs/*.deb /var/cache/apt/archives/; fi
-          ls /var/cache/apt/archives/*.deb 2>/dev/null | sort > /tmp/browser-debs-before.txt || true
-          install_t0=$(date +%s)
-          npx playwright-core install --with-deps chromium
-          echo "browser install: $(( $(date +%s) - install_t0 )) s (kept packages put back: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l))"
-          # keep what this install fetched (only when no kept set was restored; the next step saves the folder)
-          if [ "${{ steps.browser-debs.outputs.cache-hit }}" != "true" ]; then
-            mkdir -p ~/browser-debs
-            ls /var/cache/apt/archives/*.deb 2>/dev/null | sort | comm -13 /tmp/browser-debs-before.txt - | xargs -r cp -t ~/browser-debs
-            echo "packages to keep for later runs: $(ls ~/browser-debs/*.deb 2>/dev/null | wc -l)"
-            echo "kept=$(ls ~/browser-debs/*.deb 2>/dev/null | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
-          fi
           # (demo-ogp) with the link-preview tags, as pages-demo.yml builds it: check.mjs checks them and the image
           node build.mjs --out dist-pages --base "$BASE" --live-url "$LIVE_URL" --site-url "$ORIGIN$BASE"
           node check.mjs --dir dist-pages --site-url "$ORIGIN$BASE"
@@ -1416,9 +1425,9 @@ jobs:
           # claim): data-path, "Win path: …" / 「勝った道：…」, the path's own sentence, the any-path rule and a section per
           # path on the card, Keep looking. The built page with every script removed + goalhud.mjs only; nothing signed.
           node test-gaps-21-paths.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
-      # saved even when a check above failed or the step timed out (the packages were copied right after the install)
+      # saved even when a check above failed or timed out (the packages were copied right after the install)
       - name: Keep the browser font / library packages for later runs
-        if: always() && steps.browser-debs.outputs.cache-hit != 'true' && steps.pages-prejoin.outputs.kept > 0
+        if: always() && steps.browser-debs.outputs.cache-hit != 'true' && steps.pages-browser.outputs.kept > 0
         uses: actions/cache/save@v4
         with:
           path: ~/browser-debs
