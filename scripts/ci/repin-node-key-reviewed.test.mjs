@@ -252,6 +252,39 @@ test('fix-tool-guards: an unknown option (--dry-run, a typo, a bare word) or a m
   } finally { r.rm(); }
 });
 
+test('test-gaps-45: an option whose value is another option, a --opt=value form, or any refusal prints the usage; nothing written', () => {
+  const r = repo();
+  try {
+    r.write({ [t('a')]: body('a') });
+    r.reviewed(r.entry(t('a'), 'base review of a'));
+    r.relist(); r.commit('base');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ [t('new')]: body('new') });
+    r.reviewed(r.entry(t('a'), 'base review of a'), r.entry(t('new'), 'PR review of new'));
+    r.relist(); r.commit('pr');
+    r.git('checkout', '-q', 'main');
+    r.write({ [t('a')]: body('a') + '// main edit\n' });
+    r.reviewed(r.entry(t('a'), 'main re-pin of a'));
+    r.relist(); r.commit('main');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const before = { rv: r.read(RV), list: r.read(LIST) };
+    for (const [args, why] of [
+      [['--main', 'main', '--pr', '--base'], /--pr needs a <ref> value/],
+      [['--main', 'main', '--pr', '-x'], /--pr needs a <ref> value/],
+      [['--pr=pr', 'main'], /unknown argument "--pr=pr"/],
+      [['--main=main', 'pr'], /unknown argument "--main=main"/],
+    ]) {
+      const res = r.node('repin-node-key-reviewed.mjs', args);
+      assert.equal(res.status, 64, `${args.join(' ')}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stderr, why, args.join(' '));
+      assert.match(res.stderr, /: nothing written\nusage: node scripts\/ci\/repin-node-key-reviewed\.mjs \[--main <ref>\] \[--pr <ref>\] \[--base <ref>\]/, `${args.join(' ')}: usage follows`);
+      assert.equal(r.read(RV), before.rv, `${args.join(' ')}: node-key-reviewed.txt untouched`);
+      assert.equal(r.read(LIST), before.list, `${args.join(' ')}: node-key-tests.txt untouched`);
+    }
+  } finally { r.rm(); }
+});
+
 // ---- verify-repin (2026-11-30) F1 / F2 / F3 ----
 const SIGN = '.si' + 'gn(', SPAWN = 'node:child' + '_process';
 /** base: a and b reviewed; PR branch `pr` created; returns to main. */
