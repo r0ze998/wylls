@@ -48,8 +48,12 @@ const live_ = g => g && g.posted !== null && g.posted !== undefined;
 const thirdOf = at => at.map(r => { const b = r.filter(Number.isInteger).sort((x, y) => x - y); return b.length >= 3 ? b[2] : null; });
 const rivalPaths = (g, t) => ALL6.filter(n => n !== g.player).flatMap(n => GH.pathsOf(g, n, t).map(p => ({ nation: n, ...p })));
 /** The rival the line must name — written apart from goalhud's: the smallest count, then the furthest along, then the first. */
+// (fix-474) Q-VP436-1 (b): once the player's own win is reached, a rival whose castles or 3rd tech came AFTER the player's
+// reach turn cannot share the win (the judge compares turns) — it is not a candidate. Seen since settle stopped back-dating
+// learns (verify-pr474 F-1): research/Aster's 3rd tech 144, Borealis/Ember's 145 (they were stamped 144 by the future discount).
+const lateReach = (g, p) => { const own = GH.ownWinReached(g) ? GH.ownReachTurn(g) : null; return own !== null && (p.path === 'territory' || p.path === 'science') && (GH.reachTurnOf(g, p.nation, p.path) ?? -Infinity) > own; };
 function wantRival(g) {
-  const ps = rivalPaths(g, g.turn).filter(p => p.left !== null || p.frac > 0);
+  const ps = rivalPaths(g, g.turn).filter(p => (p.left !== null || p.frac > 0) && !lateReach(g, p));
   if (!ps.length) return null;
   const timed = ps.filter(p => p.left !== null);
   if (timed.length) { const min = Math.min(...timed.map(p => p.left)), tie = timed.filter(p => p.left === min), far = Math.max(...tie.map(p => p.frac)); return tie.find(p => p.frac === far); }

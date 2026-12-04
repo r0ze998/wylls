@@ -91,8 +91,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   alone. **Science is judged at the turn of the 3rd tech** (owner Q-VP436-1 (b), 2026-12-04): the judge compares learn
   turns, so only the nations whose 3rd tech came on the earliest turn win by science, and a tech learned on turn 135 is
   judged at 135 — even though the judgement of a turn runs about a turn later, it never counts a tech learned after the
-  turn it judges. A rival's 3rd tech on turn 151 no longer shares a win reached on turn 150 (it did before: fix-436,
-  verify-pr436, 4 of 576 seeded games; research-tiebreak measured 223 of 3,072 seeded games whose winners this changes).
+  turn it judges, and a tech whose price fell only through another nation's learn of a later turn is not learned at the
+  earlier turn (fix-474, verify-pr474 F-1: the catch-up settle prices a turn from the learns before it). A rival's 3rd
+  tech on turn 151 no longer shares a win reached on turn 150 (it did before: fix-436, verify-pr436, 4 of 576 seeded
+  games; fix-474 measured 240 of 3,072 seeded games whose winners this changes — player wins 65.4 % → 62.9 %).
   Your 3rd tech on 135 and Ember's castles on 135 are the same turn: a tie, both win, and the line names Ember "its win is
   being confirmed" (loop-play51 BREAK-1's game). A rival at its great-work goal (or with the marker held 65 turns, or
   chosen at 2 councils) stays named: those paths are judged by who is there when the judgement runs. The line reads the world's
