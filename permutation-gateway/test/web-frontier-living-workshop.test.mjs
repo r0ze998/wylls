@@ -13,16 +13,24 @@ import { decodePrefix } from '../../permutation-server/web/frontier/fcodec.mjs';
 
 const T0 = 1_000_000, HOUR = 3600, DAY = 86400, FOOD = 0, ORE = 3, WOOD = 1;
 /**
+ * A queue's free slots as the page's own codec gives them (fcodec.mjs): the queue of a Holding whose bytes are all
+ * zero — four free slots, each a record of zeros and not nothing. (Until the second check of unit 3a every fixture
+ * here wrote a free slot as `null`, which no record the page reads carries; a few tests below still do, on purpose:
+ * the reading takes both as free.)
+ */
+const FREE = decodePrefix('Holding', new Uint8Array(1280), { profile: 2 }).queue;
+/**
  * A hamlet founded at T0 with `ore` and `wood` in stock (whole units), making `orePh` and `woodPh` an hour and nothing
  * else, with `k` workshops (arms.rs `converting`). `rates`: `[ore, wood, arms]` as the program's `touch_owner(T0)`
- * leaves the stores' rates (thousandths an hour), worked by hand for each case below.
+ * leaves the stores' rates (thousandths an hour), worked by hand for each case below. `queue`: its items, in its
+ * first slots; the rest are free, as the codec gives them.
  */
 function converting(ore, wood, orePh, woodPh, k, rates, { queue = [] } = {}) {
   const stores = Array.from({ length: 8 }, () => ({ value: 0n, rate: 0n, cap: 2_000_000n, t0: BigInt(T0), frac: 0n }));
   stores[ORE].value = BigInt(ore) * 1000n; stores[WOOD].value = BigInt(wood) * 1000n;
   stores[ORE].rate = BigInt(rates[0]); stores[WOOD].rate = BigInt(rates[1]); stores[ARMS].rate = BigInt(rates[2]);
   const production = [0n, BigInt(woodPh) * 1000n, 0n, BigInt(orePh) * 1000n, BigInt(k) * 4000n, 0n, 0n, 0n];
-  return { stores, production, upkeep: Array(8).fill(0n), queue: [...queue, null, null, null, null].slice(0, 4), tier: 0, lastOwnerAction: T0 };
+  return { stores, production, upkeep: Array(8).fill(0n), queue: [...queue, ...FREE].slice(0, FREE.length), tier: 0, lastOwnerAction: T0 };
 }
 const stock = (h, r) => h.stores[r].value, rate = (h, r) => h.stores[r].rate;
 
@@ -451,13 +459,9 @@ test('a reading leaves the record as it was, keeps what it does not read, and ta
   assert.deepEqual(settleS1(unsaid, T0).upkeep, Array(8).fill(0n));
 });
 
-/**
- * A queue as the page's own codec gives it (fcodec.mjs): the queue of a Holding whose bytes are all zero — four free
- * slots, each a record of zeros and not nothing —, with `items` in its first slots. Every fixture above writes a free
- * slot as `null`, which no record the page reads ever carries.
- */
-const FREE = decodePrefix('Holding', new Uint8Array(1280), { profile: 2 }).queue;
+/** A record with `items` in its first slots and the rest free as the codec gives them; `asNull`: the same, the free slots as `null`. */
 const decoded = (h, items = []) => ({ ...h, queue: [...items, ...FREE].slice(0, FREE.length) });
+const asNull = (h, items = []) => ({ ...h, queue: [...items, null, null, null, null].slice(0, 4) });
 
 test('a free slot as the page\'s codec gives it — a record of zeros — is no item: the record\'s own rates stand, and a record whose rates the rules do not give stays unsaid', () => {
   assert.deepEqual(FREE, Array(4).fill({ doneAt: 0n, kind: 0, arg: 0, delta: 0n }), 'what the codec gives of an empty queue');
@@ -466,7 +470,7 @@ test('a free slot as the page\'s codec gives it — a record of zeros — is no 
   // 1. limited rates left standing while both inputs have stock again (a settle that sets no rates wrote the
   //    record): the workshops wait at the share the ore's own production gives — a quarter —, not at full speed
   const standing = converting(50, 2, 2, 3, 1, [0, 2_000, 1_000]);
-  for (const h of [standing, decoded(standing)]) {
+  for (const h of [standing, decoded(standing), asNull(standing)]) {
     assert.deepEqual(workshopAt(h, T0 + HOUR), { copies: 1, bps: 2500, state: 'short', lacking: ['Ore'], perHour: 1000, dormant: false, dryAt: null, dryInput: null, t0: T0 });
     const s = settleS1(h, T0 + HOUR);
     assert.deepEqual([stock(s, ORE), stock(s, WOOD), stock(s, ARMS), rate(s, ARMS)], [50_000n, 4_000n, 1_000n, 1_000n]);

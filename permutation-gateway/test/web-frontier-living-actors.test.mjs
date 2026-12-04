@@ -679,6 +679,8 @@ test('a host that stands, the rest: a place is a province and a tile, whole numb
   const [a] = castOf({ ...base, standing: [stands('39', 20, { troops: 0, stamina: NaN, unit: 2.5, order: -4 })] });
   assert.deepEqual([a.troops, a.stamina, a.unit, a.order], [0, null, null, 0]);
   assert.equal(castOf({ ...base, standing: [stands('39', 20, { troops: -5 })] })[0].troops, 0);
+  // (no troops are 0 troops, to the sign: a record that says −0 is told as 0 — the second check of unit 3a)
+  assert.ok(Object.is(castOf({ ...base, standing: [stands('39', 20, { troops: -0 })] })[0].troops, 0));
   assert.equal(castOf({ ...base, standing: [stands('39', 20, { troops: '250' })] })[0].troops, 250);
   assert.equal(castOf({ ...base, standing: [stands('39', 20, { troops: 1 })] })[0].troops, 1);
   // a host whose place in the roster is not said stands first: before one that is said to be second, whatever their names

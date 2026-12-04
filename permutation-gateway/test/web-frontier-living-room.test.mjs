@@ -140,6 +140,10 @@ test('the numbers of making room, each: how far a moment hushes, how wide a chip
   assert.equal(tagsClearOf(at(110), here, 110).length, 1);
   assert.equal(tagsClearOf(at(109.9), here, 110).length, 0);
   for (const reach of [0, -5, NaN, undefined, null]) assert.equal(tagsClearOf(at(0), here, reach).length, 1, `reach ${reach}`);
+  // …and the list is handed back as it came, whatever it holds — nothing in it is read (the second check of unit 3a:
+  // a rewrite that read the tags at a reach of 0 changed nothing these lines held)
+  const odd = [null, { id: 't', x: 0, y: 0 }];
+  for (const reach of [0, -5, NaN]) assert.equal(tagsClearOf(odd, here, reach), odd, `reach ${reach}`);
   assert.equal(tagsClearOf(at(0), here, 0.5).length, 0, 'a reach of less than a pixel is a reach');
   // a chip: 46 px of picture and edges, 8.6 px a character — a character, whatever it takes to write it
   assert.deepEqual([chipWidth('+12'), chipWidth(''), chipWidth(null), chipWidth(undefined), chipWidth(12), chipWidth('＋１２'), chipWidth('🂡')], [46 + 8.6 * 3, 46, 46, 46, 46 + 8.6 * 2, 46 + 8.6 * 3, 46 + 8.6]);
