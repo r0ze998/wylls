@@ -8,7 +8,12 @@ import { PROVINCE_TILES } from '../../permutation-server/web/frontier/fgeo.mjs';
 import { L3 } from '../../permutation-server/web/frontier/map/survey.mjs';
 
 const NOW = 1_800_000_000, BELL = 42;
-const base = { now: NOW, bell: BELL, turnShare: 0.25 };
+/**
+ * The facts every test here starts from: a moment, a turn, and a survey that sees every tile — where no survey is
+ * handed in the cast shows nothing of another's (its own test below), so a test of anything else hands one in.
+ */
+const SEEN = () => 3;
+const base = { now: NOW, bell: BELL, turnShare: 0.25, sight: SEEN };
 /**
  * Every survey level at which a tile is NOT in sight (map/survey.mjs: 0 the cloud sea, 1 a chart never seen, 2 seen
  * before and not now; 3 is in sight). "Out of sight" is tried at each of them: a rule that held at level 2 alone would
@@ -158,11 +163,14 @@ test('the viewer\'s own march is a march, never also a seal; a march that has ar
 });
 
 test('a seal whose arrival turn has come stays where it left, due, until a record opens it — and still points nowhere', () => {
-  const due = [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: null }];
+  // (the record carries what could point somewhere — as a list a later layer makes might —: none of it is the seal's.
+  // Until the first check of unit 3a this list carried nothing of the kind, and a seal laid on `dest` passed)
+  const due = [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: null, dest: { p: 2, q: 0, tile: 7 }, to: { p: 2, q: 0, tile: 7 }, route: [1, 2, 3], hexes: [{ q: 1, r: 1 }], heading: 4, speed: 9 }];
   const [seal] = castOf({ ...base, due });
   assert.deepEqual(Object.keys(seal), [...SEAL_FIELDS], 'exactly the listed fields');
   assert.equal(seal.due, true);
   assert.deepEqual(seal.place, { p: 1, q: 1, tile: 20 }, 'where it left from: it has arrived somewhere, and nothing says where');
+  assert.deepEqual(seal, { id: 'seal:900', kind: 'seal', own: false, faction: 2, place: { p: 1, q: 1, tile: 20 }, troops: 900, arriveBell: BELL, due: true, evidence: { record: 'DEPART', host: '900', arriveBell: BELL } }, 'all of it');
   const text = JSON.stringify(seal);
   for (const word of ['dest', 'route', 'heading', 'speed', 'hexes', 'path', 'dirs', 'share', 'opened', 'to']) assert.ok(!text.includes(`"${word}"`), `no "${word}" in a seal`);
   // a seal on the road is not due
@@ -518,8 +526,8 @@ test('every actor of the viewer\'s own village, whole: a building, an item that 
     { id: 'workshop:2,0,3', kind: 'workshop', own: true, faction: 0, place, copies: 1, bps: 0, state: 'cold', lacking: ['Ore', 'Wood'], perHour: 0, dormant: true, dryBell: null, dryInput: null, evidence: { record: 'Holding.production+stores', settledAt: NOW - 500, arms: 0 } },
   ]);
   // a record that says less: what it does not say is not made up (no site: the tile names the place)
-  const bare = castOf({ now: NOW, bell: BELL,
-    builds: [{ own: true, p: 2, q: 0, tile: 7, doneAt: NOW + 1 }, { own: false, p: 1, q: 1, site: 4, doneAt: NOW + 900 }],
+  const bare = castOf({ now: NOW, bell: BELL, sight: SEEN,
+    builds: [{ own: true, p: 2, q: 0, tile: 7, doneAt: NOW + 1 }, { own: false, p: 1, q: 1, site: 4, tile: 20, doneAt: NOW + 900 }],
     reserve: { p: 2, q: 0, site: 3, units: [{ unit: 0, n: 5 }] },
     workshop: { p: 2, q: 0, site: 3, copies: 3, bps: 10000, state: 'full', perHour: 12000 },
     hosts: [{ id: 12, p: 2, q: 0, tile: 9, forming: true, fromBell: BELL + 2 }, { id: 13, p: 2, q: 0, tile: 9, forming: true, fromBell: BELL - 3 }] });
@@ -529,8 +537,11 @@ test('every actor of the viewer\'s own village, whole: a building, an item that 
     { id: 'forming:13', kind: 'forming', own: true, faction: null, place: { p: 2, q: 0, tile: 9 }, unit: undefined, troops: undefined, fromBell: BELL - 3, turnsLeft: 0, share: 0, evidence: { record: 'Province.entries', host: '13', state: 'forming', fromBell: BELL - 3 } },
     { id: 'reserve:2,0,3', kind: 'reserve', own: true, faction: null, place: { p: 2, q: 0, site: 3, tile: null }, units: [{ unit: 0, n: 5 }], total: 5, evidence: { record: 'Holding.reserve' } },
     { id: 'workshop:2,0,3', kind: 'workshop', own: true, faction: null, place: { p: 2, q: 0, site: 3, tile: null }, copies: 3, bps: 10000, state: 'full', lacking: [], perHour: 12000, dormant: false, dryBell: null, dryInput: null, evidence: { record: 'Holding.production+stores', settledAt: null, arms: 12000 } },
-    { id: 'build:1,1,4:0', kind: 'build', own: false, faction: null, place: { p: 1, q: 1, site: 4, tile: null }, slot: 0, item: null, queued: false, share: 0, stage: 1, left: 900, doneAt: NOW + 900, doneBell: null, order: 0, worker: true, evidence: { record: 'BUILD', bell: null, doneAt: NOW + 900 } },
+    { id: 'build:1,1,4:0', kind: 'build', own: false, faction: null, place: { p: 1, q: 1, site: 4, tile: 20 }, slot: 0, item: null, queued: false, share: 0, stage: 1, left: 900, doneAt: NOW + 900, doneBell: null, order: 0, worker: true, evidence: { record: 'BUILD', bell: null, doneAt: NOW + 900 } },
   ]);
+  // (the viewer's own village is placed by its site where its record says no tile; another's work that names no tile
+  // is nowhere the survey could be asked of, and is no actor: the test of that below)
+  assert.deepEqual(castOf({ now: NOW, bell: BELL, sight: SEEN, builds: [{ own: false, p: 1, q: 1, site: 4, doneAt: NOW + 900 }, { own: true, p: 2, q: 0, site: 3, doneAt: NOW + 900 }] }).map(a => a.id), ['build:2,0,3:0']);
   // a building is done at its second — at that second it is the village's, and no actor
   assert.deepEqual(castOf({ ...base, builds: [{ own: true, ...village, slot: 0, doneAt: NOW }] }), []);
   // a host that forms in this very turn fills its ring with the turn; where the turn's share is not said, the ring is empty
@@ -541,7 +552,7 @@ test('every actor of the viewer\'s own village, whole: a building, an item that 
   assert.equal(castOf({ ...base, reserve: { ...village, units: [{ unit: 2, n: 1 }] } })[0].total, 1);
   assert.equal(castOf({ ...base, turnShare: 0.9, hosts: [{ id: '15', p: 2, q: 0, tile: 9, forming: true, fromBell: BELL + 2 }] })[0].share, 0);
   // where the facts say neither the moment nor the turn, they are the world's first: what is done later, or arrives later, is there
-  assert.deepEqual(castOf({ builds: [{ own: true, p: 2, q: 0, site: 3, doneAt: 1 }], departures: [{ host: '1', p: 1, q: 1, tile: 1, arriveBell: 1 }] }).map(a => a.id), ['build:2,0,3:0', 'seal:1']);
+  assert.deepEqual(castOf({ sight: SEEN, builds: [{ own: true, p: 2, q: 0, site: 3, doneAt: 1 }], departures: [{ host: '1', p: 1, q: 1, tile: 1, arriveBell: 1 }] }).map(a => a.id), ['build:2,0,3:0', 'seal:1']);
 });
 
 test('every actor of the viewer\'s own march, whole: on the road, arrived and sealed, opened and waiting — and a march that is on the road is nothing else', () => {
@@ -581,7 +592,7 @@ test('another nation\'s seal and its opened host, whole — and what a record do
   // one seal a host: the same march listed twice among those whose turn has come is one seal
   assert.deepEqual(castOf({ ...base, due: [{ ...d, arriveBell: BELL, opened: null }, { ...d, arriveBell: BELL, opened: null }] }).map(a => a.id), ['seal:900']);
   // a seal of the turn before is kept through the first part of this one also where the facts do not say how far the turn has run
-  assert.equal(castOf({ now: NOW, bell: BELL, due: [{ ...d, arriveBell: BELL - 1, opened: null }] }).length, 1);
+  assert.equal(castOf({ now: NOW, bell: BELL, sight: SEEN, due: [{ ...d, arriveBell: BELL - 1, opened: null }] }).length, 1);
   // opened: the host lies on the tile its record names
   const opened = { p: 2, q: 0, tile: 12, bell: BELL - 1 };
   assert.deepEqual(castOf({ ...base, due: [{ ...d, arriveBell: BELL - 1, opened, decideBell: BELL + 1, waitShare: 1.4 }] }), [{ id: 'landed:900', kind: 'landed', own: false, faction: 2, place: { p: 2, q: 0, tile: 12 }, troops: 900, arriveBell: BELL - 1, earliest: BELL + 1, share: 1, evidence: { record: 'REVEAL', host: '900', arriveBell: BELL - 1 } }]);
@@ -711,9 +722,133 @@ test('the same facts give the same cast, own first, and every actor names its re
   const facts = { ...base,
     builds: [{ own: false, p: 1, q: 1, site: 4, tile: 20, slot: 0, item: 1, share: 0.5, doneAt: NOW + 900, bell: 40 }, { own: true, ...village, slot: 0, item: 0, share: 0.4, doneAt: NOW + 1500 }],
     departures: [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }] };
-  const a = castOf(facts), b = castOf(structuredClone(facts));
+  const a = castOf(facts), b = castOf({ ...structuredClone({ ...facts, sight: null }), sight: SEEN });
   assert.deepEqual(a, b);
   assert.equal(a[0].own, true);
   for (const e of evidenceOf(a)) assert.ok(typeof e.evidence?.record === 'string' && e.evidence.record.length > 0, `${e.id} names a record`);
   assert.deepEqual(castOf(), [], 'no facts, no cast');
+});
+
+/** Tiles that are none: nothing, no number, not whole, a number as a word or of another kind, out of the Province's 61. */
+const NO_TILE = Object.freeze([null, undefined, NaN, 20.5, '20', 20n, -1, 61, Infinity, {}]);
+const named = v => `${typeof v} ${String(v)}`;
+
+test('a thing of another\'s at a place that is no tile of a Province is not in the cast, and the survey is not asked of it — asked without a tile, the map\'s survey answers for the best-seen tile of the whole Province', () => {
+  // (the first check of unit 3a. Where living/facts.mjs does not know another village's tile it gives its work
+  // `tile: null`: with a survey that says "in sight" of the Province, that scaffold was in the cast — and from afar
+  // it was drawn in the Province's middle)
+  const others = (place, more = {}) => ({
+    builds: [{ own: false, p: 1, q: 1, site: 4, tile: 20, ...place, slot: 0, item: 1, queued: false, share: 0.5, doneAt: NOW + 900, bell: 40 }],
+    standing: [{ ...stands('31', 20), p: 1, q: 1, ...place }],
+    departures: [{ host: '900', p: 1, q: 1, tile: 20, ...place, faction: 2, troops: 900, arriveBell: BELL + 2 }],
+    due: [{ host: '901', p: 1, q: 1, tile: 20, ...place, faction: 2, troops: 900, arriveBell: BELL, opened: null }, { host: '902', p: 1, q: 1, tile: 21, faction: 2, troops: 900, arriveBell: BELL - 1, opened: { p: 2, q: 0, tile: 12, ...place, bell: BELL - 1 } }],
+    ...more });
+  // (in their places, each of them is there, and the survey was asked of each tile)
+  const seen = [], see = (p, q, t) => { seen.push(t); return 3; };
+  assert.deepEqual(castOf({ ...base, sight: see, ...others({}) }).map(a => a.id), ['build:1,1,4:0', 'host:31', 'landed:902', 'seal:900', 'seal:901']);
+  assert.deepEqual(seen, [20, 20, 20, 20, 12]);
+  for (const place of [...NO_TILE.map(tile => ({ tile })), { p: 1.5 }, { p: '1' }, { p: null }, { q: undefined }, { q: NaN }, { q: 1n }]) {
+    const asked = [], sight = (p, q, t) => { asked.push([p, q, t]); return 3; }, say = JSON.stringify(Object.entries(place).map(([k, v]) => [k, named(v)]));
+    assert.deepEqual(castOf({ ...base, sight, ...others(place) }), [], say);
+    assert.deepEqual(asked, [], `${say}: the survey is not asked`);
+    // an opening from a place that is none is not told; of a host that arrived on a place that is none, no place is told
+    const from = { host: '903', p: 1, q: 1, tile: 20, ...place, faction: 2, troops: 900, arriveBell: BELL, opened: { p: 2, q: 0, tile: 12, bell: BELL } };
+    assert.deepEqual([newOpenings({ ...base, sight, due: [from] }, { seen: new Set() }), asked], [[], []], say);
+    const to = { host: '904', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL, opened: { p: 2, q: 0, tile: 12, ...place, bell: BELL } };
+    assert.deepEqual([newOpenings({ ...base, sight, due: [to] }, { seen: new Set() }).map(o => o.to), asked], [[null], [[1, 1, 20]]], say);
+  }
+  // the first and the last tile of a Province are tiles
+  for (const tile of [0, 60]) assert.equal(castOf({ ...base, ...others({ tile }) }).length, 5, `tile ${tile}`);
+  // the viewer's own is not asked of at all: its village's work is placed by its site, whatever its tile says
+  const asked = [];
+  assert.deepEqual(castOf({ ...base, sight: (...at) => { asked.push(at); return 0; }, builds: [{ own: true, ...village, tile: null, slot: 0, doneAt: NOW + 10 }], reserve: { ...village, tile: undefined, units: [{ unit: 0, n: 5 }] }, standing: [stands('21', 9, { faction: 0, own: true })] }).map(a => a.id), ['build:2,0,3:0', 'host:21', 'reserve:2,0,3']);
+  assert.deepEqual(asked, []);
+});
+
+test('a survey that gives no number of a tile — nothing, a word, a thing — has not seen it: nothing of another\'s is there, and the viewer\'s own is', () => {
+  // (the first check of unit 3a: `undefined < 3` is false, and so was "out of sight" — a survey that answered
+  // nothing showed everything)
+  const facts = { ...base,
+    builds: [{ own: false, p: 1, q: 1, site: 4, tile: 20, slot: 0, item: 1, queued: false, share: 0.5, doneAt: NOW + 900, bell: 40 }, { own: true, ...village, slot: 0, item: 0, share: 0.4, doneAt: NOW + 1500 }],
+    standing: [stands('31', 20), stands('21', 9, { faction: 0, own: true })],
+    departures: [{ host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 900, arriveBell: BELL + 2 }],
+    due: [{ host: '901', p: 1, q: 1, tile: 21, faction: 2, troops: 900, arriveBell: BELL, opened: null }, { host: '902', p: 1, q: 1, tile: 22, faction: 2, troops: 900, arriveBell: BELL - 1, opened: { p: 2, q: 0, tile: 12, bell: BELL - 1 } }] };
+  const own = ['build:2,0,3:0', 'host:21'], all = [...own, 'build:1,1,4:0', 'host:31', 'landed:902', 'seal:900', 'seal:901'];
+  assert.deepEqual(castOf(facts).map(a => a.id), all, 'a survey that sees every tile: all of them');
+  for (const answer of [undefined, null, NaN, '3', 'seen', true, {}, [3], 3n, () => 3]) {
+    assert.deepEqual(castOf({ ...facts, sight: () => answer }).map(a => a.id), own, named(answer));
+    assert.deepEqual(newOpenings({ ...facts, sight: () => answer }, { seen: new Set() }), [], named(answer));
+  }
+  // a number is a number: from 3 up it is in sight, below it is not
+  for (const [answer, ids] of [[3, all], [4, all], [Infinity, all], [2.999, own], [0, own], [-Infinity, own]]) assert.deepEqual(castOf({ ...facts, sight: () => answer }).map(a => a.id), ids, named(answer));
+  // …and one tile's answer is that tile's: a survey that knows a number for one place and none for the rest shows that place alone
+  const one = (P, Q, T) => (p, q, tile) => (p === P && q === Q && tile === T ? 3 : undefined);
+  assert.deepEqual([one(1, 1, 20), one(1, 1, 21), one(2, 0, 12), one(2, 0, 20)].map(sight => castOf({ ...facts, sight }).map(a => a.id).filter(id => !own.includes(id))), [['build:1,1,4:0', 'seal:900'], ['seal:901'], ['landed:902'], ['host:31']]);
+  // with no survey to ask — none handed in, or something that is no survey — nothing is known to be seen, and
+  // nothing of another's is shown: the cast of a caller that forgot its survey is the viewer's own, not everyone's
+  // (until the first check of unit 3a it was everyone's)
+  const { sight: _all, ...unasked } = facts;
+  assert.deepEqual([castOf(unasked).map(a => a.id), newOpenings(unasked, { seen: new Set() })], [own, []], 'no survey handed in');
+  for (const sight of [null, undefined, 3, 'sight', {}, [SEEN], true]) {
+    assert.deepEqual(castOf({ ...facts, sight }).map(a => a.id), own, named(sight));
+    assert.deepEqual(newOpenings({ ...facts, sight }, { seen: new Set() }), [], named(sight));
+  }
+  // (what is not asked of the survey is there all the same: a caravan, a border, a trace — public, or the memory's to judge)
+  const open = { carts: [{ key: '77:3', ownerTag: '77', seq: 3, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], secs: [5000], depart: NOW - 1000, arriveTs: NOW + 4000 }], borders: [{ nation: 2, theirs: 0, ours: 1, land: ['1,1'] }], traces: [{ p: 2, q: 0, tile: 12, bell: 40, age: 1 }] };
+  assert.deepEqual(castOf({ ...unasked, ...open }).map(a => a.id), [...own, 'border:2', 'cart:77:3', 'trace:2,0,12']);
+  // a survey that throws is its caller's to catch: no cast is made of half an answer
+  assert.throws(() => castOf({ ...facts, sight: () => { throw new Error('no survey'); } }), /no survey/);
+});
+
+test('what a seal, a host that has arrived and an opening carry of their record is plain — one of the six nations or none, a size to the soldier or 0, a turn — and a record the facts carry twice is one actor', () => {
+  const d = { host: '900', p: 1, q: 1, tile: 20, faction: 2, troops: 257, arriveBell: BELL + 2 }, opened = { p: 2, q: 0, tile: 12, bell: BELL - 1 };
+  const three = more => [castOf({ ...base, departures: [{ ...d, ...more }] })[0], castOf({ ...base, due: [{ ...d, arriveBell: BELL - 1, opened, ...more }] })[0], newOpenings({ ...base, due: [{ ...d, arriveBell: BELL, opened, ...more }] }, { seen: new Set() })[0]];
+  assert.deepEqual(three({}).map(a => [a.kind ?? 'opening', a.troops, a.faction]), [['seal', 257, 2], ['landed', 257, 2], ['opening', 257, 2]]);
+  // a size is carried to the soldier, whatever it is — and each of the six nations by its number
+  for (const troops of [1, 99, 257, 1001, 65_535, 4_000_000_000]) assert.deepEqual(three({ troops }).map(a => a.troops), [troops, troops, troops]);
+  for (const faction of [0, 1, 5]) assert.deepEqual(three({ faction }).map(a => a.faction), [faction, faction, faction]);
+  // what is no whole number is not carried: a size is 0 then, a nation none — and a nation is one of the six
+  // (a thing is no number, also one that would read as one: a list of one number)
+  for (const bad of [-5, 12.5, NaN, 'many', '', null, undefined, {}, [1, 2], [2], [257], true, Infinity]) assert.deepEqual(three({ troops: bad, faction: bad }).map(a => [a.troops, a.faction]), [[0, null], [0, null], [0, null]], named(bad));
+  for (const faction of [6, 7, 255, -1]) assert.deepEqual(three({ faction }).map(a => a.faction), [null, null, null], `nation ${faction}`);
+  // (a number written as text, or as a BigInt, is its number)
+  assert.deepEqual(three({ troops: '257', faction: 2n }).map(a => [a.troops, a.faction]), [[257, 2], [257, 2], [257, 2]]);
+  // a march on the road arrives in a turn — a whole number, after this one —, or it is no seal
+  for (const arriveBell of [BELL + 0.5, BELL + 1.5, 'soon', null, undefined, NaN, {}, BELL, BELL - 1]) assert.deepEqual(castOf({ ...base, departures: [{ ...d, arriveBell }] }), [], named(arriveBell));
+  assert.deepEqual([BELL + 1, String(BELL + 3), BigInt(BELL + 9)].map(arriveBell => castOf({ ...base, departures: [{ ...d, arriveBell }] })[0].arriveBell), [BELL + 1, BELL + 3, BELL + 9]);
+  // a host that stands carries its nation the same way
+  assert.deepEqual([2, 5, 6, -1, 'x', null, {}].map(faction => castOf({ ...base, standing: [stands('31', 20, { faction })] })[0].faction), [2, 5, null, null, null, null, null]);
+
+  // a record the facts carry twice is one actor — the first —, whatever its kind
+  const twice = castOf({ ...base,
+    departures: [d, { ...d, troops: 999 }],
+    standing: [stands('31', 20), stands('31', 21, { troops: 999 })],
+    builds: [{ own: true, ...village, slot: 0, item: 0, share: 0.4, doneAt: NOW + 1500 }, { own: true, ...village, slot: 0, item: 5, share: 0.9, doneAt: NOW + 2500 }],
+    hosts: [{ id: '11', p: 2, q: 0, tile: 1, unit: 0, troops: 300, faction: 0, forming: true, fromBell: BELL + 1 }, { id: '11', p: 2, q: 0, tile: 2, unit: 0, troops: 999, faction: 0, forming: true, fromBell: BELL + 1 }],
+    marches: [{ host: '7', troops: 300, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], arriveBell: BELL + 1 }, { host: '7', troops: 999, hexes: [{ q: 0, r: 0 }, { q: 5, r: 0 }], arriveBell: BELL + 1 }],
+    traces: [{ p: 2, q: 0, tile: 12, bell: 40, age: 1 }, { p: 2, q: 0, tile: 12, bell: 41, age: 0 }],
+    borders: [{ nation: 2, theirs: 0, ours: 1, land: ['1,1'] }, { nation: 2, theirs: 2, ours: 2, land: ['9,9'] }],
+    carts: [{ key: '77:3', ownerTag: '77', seq: 3, hexes: [{ q: 0, r: 0 }, { q: 1, r: 0 }], secs: [5000], depart: NOW - 1000, arriveTs: NOW + 4000 }, { key: '77:3', ownerTag: '78', seq: 3, hexes: [{ q: 0, r: 0 }, { q: 9, r: 0 }], secs: [5000], depart: NOW - 1000, arriveTs: NOW + 4000 }] });
+  assert.deepEqual(twice.map(a => a.id), ['build:2,0,3:0', 'forming:11', 'march:7', 'border:2', 'cart:77:3', 'host:31', 'seal:900', 'trace:2,0,12']);
+  assert.deepEqual([twice[0].item, twice[1].troops, twice[2].troops, twice[3].theirs, twice[4].evidence.ownerTag, twice[5].place.tile, twice[6].troops, twice[7].bell], [0, 300, 300, 0, '77', 20, 257, 40], 'the first of each');
+  // (and a host told twice takes one place in its Province's order)
+  assert.deepEqual(castOf({ ...base, standing: [stands('31', 20, { order: 0 }), stands('31', 20, { order: 1 }), stands('32', 21, { order: 2 })] }).map(a => [a.id, a.order]), [['host:31', 0], ['host:32', 1]]);
+});
+
+test('the public log, the last of it: a departure that does not say where it left has no place — not Province 0, tile 0 —, and no seal lies anywhere for it; the host it brought lies where its REVEAL record says all the same', () => {
+  const depart = (host, arrive, o = {}) => ({ name: 'DEPART', host_id: host, origin_p: 1, origin_q: 1, origin_tile: 20, arrive_bell: arrive, dep_mass: 900, ...o });
+  for (const gone of [{ origin_p: null }, { origin_q: undefined }, { origin_tile: null }, { origin_tile: '' }, { origin_p: false }, { origin_tile: 'x' }]) {
+    const [due] = dueSeals([depart(900n, BELL, gone)], BELL, { factionOf: () => 2 });
+    assert.equal([due.p, due.q, due.tile].filter(Number.isNaN).length, 1, JSON.stringify(gone));
+    assert.deepEqual(castOf({ ...base, due: [due] }), [], JSON.stringify(gone));
+    assert.deepEqual(newOpenings({ ...base, due: [{ ...due, opened: { p: 2, q: 0, tile: 12, bell: BELL } }] }, { seen: new Set() }), [], JSON.stringify(gone));
+  }
+  // Province 0 and tile 0 are places, where they are said
+  assert.deepEqual(castOf({ ...base, due: dueSeals([depart(900n, BELL, { origin_p: 0, origin_q: 0, origin_tile: 0 })], BELL, { factionOf: () => 2 }) }).map(a => [a.id, a.place]), [['seal:900', { p: 0, q: 0, tile: 0 }]]);
+  // opened, the host lies where its REVEAL record says, whatever its departure left unsaid
+  const log = [depart(901n, BELL - 1, { origin_tile: null }), { name: 'REVEAL', p: 2, q: 0, arrive: BELL - 1, host_id: 901n, tile: 12 }];
+  assert.deepEqual(castOf({ ...base, due: dueSeals(log, BELL, { factionOf: () => 2 }) }).map(a => [a.id, a.place]), [['landed:901', { p: 2, q: 0, tile: 12 }]]);
+  // a size that is no whole number, or below nothing, is no known size; a size is carried to the soldier
+  for (const dep_mass of [undefined, null, 'x', 12.5, -3, {}]) assert.equal(dueSeals([depart(902n, BELL, { dep_mass })], BELL, { factionOf: () => 2 })[0].troops, 0, named(dep_mass));
+  assert.deepEqual([257, 257n, '257'].map(dep_mass => dueSeals([depart(903n, BELL, { dep_mass })], BELL, { factionOf: () => 2 })[0].troops), [257, 257, 257]);
 });

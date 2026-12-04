@@ -1,6 +1,6 @@
 // The living map's turn ledger (permutation-server/web/frontier/living/ledger.mjs): what a village made in a turn is
 // what the page saw its stores grow by in that turn — growth only, never across an order that rewrote the record, and
-// not told at all for a turn the page did not watch from its start.
+// not told at all for a turn the page did not watch whole: from its start, and without a gap.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLedger, ledgerLines, MAX_GAP, WATCHED_FROM } from '../../permutation-server/web/frontier/living/ledger.mjs';
@@ -78,6 +78,44 @@ test('two looks far apart are not compared: what grew while the page was hidden 
   L.sample(42, 300, 'h:1', stores(30_000, 0, 0, 0));
   assert.equal(L.turn(42).whole, false);
   assert.equal(L.turn(42).gains[0], 0);
+});
+
+test('a turn the page was away from for a while is not whole — a gap within it, or over its end —: what it saw grow is kept, and is not told as all the turn made', () => {
+  // (the first check of unit 3a: seen from its first second, hidden from 10 s to 500 s into it, the turn was "whole"
+  // with a sixth of what it made)
+  const L = createLedger();
+  for (const s of [0, 10, 500, 510, 599]) L.sample(41, s, 'h', stores(10_000 + s * 20, 0, 0, 0));
+  L.sample(42, 1, 'h', stores(10_000 + 601 * 20, 0, 0, 0));
+  assert.deepEqual([L.turn(41).whole, L.turn(41).gains[0]], [false, 200 + 200 + 1_780]);
+  assert.deepEqual([L.turn(42).whole, L.turn(42).gains[0]], [true, 40], 'the turn after it, seen from the look before it began, is whole');
+  // over its end: watched from its start to its middle, and the next look is early in the turn after
+  const end = createLedger();
+  for (const s of [0, 60, 120]) end.sample(41, s, 'h', stores(10_000 + s * 20, 0, 0, 0));
+  assert.equal(end.turn(41).whole, true, 'so far nothing was missed');
+  end.sample(42, 5, 'h', stores(22_100, 0, 0, 0));
+  assert.deepEqual([end.turn(41).whole, end.turn(41).gains[0], end.turn(42).whole], [false, 2_400, true]);
+  // by its number: two looks 90 s apart leave the turn whole, 91 s apart do not — within a turn, and over its end
+  const within = gap => { const l = createLedger(); l.sample(41, 0, 'h', stores(0, 0, 0, 0)); l.sample(41, gap, 'h', stores(0, 0, 0, 0)); return l.turn(41).whole; };
+  const over = into => { const l = createLedger(); l.sample(41, 0, 'h', stores(0, 0, 0, 0)); for (let s = 60; s <= 540; s += 60) l.sample(41, s, 'h', stores(0, 0, 0, 0)); l.sample(42, into, 'h', stores(0, 0, 0, 0)); return l.turn(41).whole; };
+  assert.deepEqual([within(90), within(91), over(30), over(31)], [true, false, true, false]);
+  // a clock set back a moment is no gap — that look is compared with nothing, and the turn stays whole —; set back
+  // farther than two looks may be apart, it is one
+  const back = createLedger();
+  for (const s of [0, 60, 59, 119]) back.sample(41, s, 'h', stores(10_000 + s * 20, 0, 0, 0));
+  assert.deepEqual([back.turn(41).whole, back.turn(41).gains[0]], [true, 1_200 + 1_200]);
+  const far = createLedger();
+  for (const s of [0, 60, 120, 180, 89]) far.sample(41, s, 'h', stores(10_000 + s * 20, 0, 0, 0));
+  assert.equal(far.turn(41).whole, false);
+  const near = createLedger();
+  for (const s of [0, 60, 120, 180, 90]) near.sample(41, s, 'h', stores(10_000 + s * 20, 0, 0, 0));
+  assert.equal(near.turn(41).whole, true);
+});
+
+test('within one record, a store that rose and then fell made what it rose by: a fall takes nothing back', () => {
+  const L = createLedger();
+  // food: 500 more, then 300 less (an upkeep ate it), then 400 more — it made 900, not the 600 it ends above its start
+  for (const [s, food] of [[0, 10_000], [30, 10_500], [60, 10_200], [90, 10_600]]) L.sample(41, s, 'h', stores(food, 0, 0, 0));
+  assert.equal(L.turn(41).gains[0], 900);
 });
 
 test('only a few turns are kept', () => {

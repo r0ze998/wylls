@@ -24,7 +24,14 @@
 //     the viewer sees that tile it lies there, opened (`landed`), until the map itself shows the host — the Province
 //     holds it once its arrival turn is decided — or that draw is past. It carries where it arrived, how many set
 //     out and the turn it arrived in: not where it came from, and nothing of what it will do;
-//   - what the viewer does not see is not in the cast: another village's work shows only in sight (survey level 3);
+//   - what the viewer does not see is not in the cast: another village's work, another's host, a seal and a host
+//     that has arrived show only in sight (survey level 3) — and what is asked of the survey is a TILE: a thing of
+//     another's at a place that is no tile of a Province, or of which the survey gives no number, is not in the cast
+//     (asked of a place without a tile, the map's survey answers for the best-seen tile of the whole Province) —
+//     nor is any of them where no survey is handed in at all: what is not known to be seen is not shown.
+//     Not asked here, because they are not this module's to cut: caravans and borders (public records: living/
+//     facts.mjs chooses which carts are walked), traces (the memory's, below), and what stands at the viewer's own
+//     gates (`threats`: the facts make it of hosts the viewer sees);
 //   - a tile on which a fight was decided is marked for some turns after (`trace`, the far views' alone). Whose it
 //     is to see is the memory's to say (living/traces.mjs) — a tile in sight when the page first held that clash's
 //     record, a village of the viewer's own then, or one a host of the viewer's own fought on — and is not asked
@@ -36,11 +43,27 @@ const clamp01 = x => Math.max(0, Math.min(1, x));
 const key = p => `${p.p},${p.q},${p.site ?? `t${p.tile}`}`;
 /** The number a record gives of a place, or NaN where it gives none: `Number(null)` is 0, and a place that is not said is not Province 0. */
 const said = v => (v === null || v === '' || typeof v === 'boolean' ? NaN : Number(v));
+/** A whole number a record gives, for an actor of another's to carry — or `otherwise`: never the thing the record held in its place. */
+const wholeOr = (v, otherwise) => { const n = said(typeof v === 'object' ? null : v); return Number.isInteger(n) ? n : otherwise; };
+/** The nations (the six factions: 0 to 5). */
+const NATIONS = 6;
+/** The nation a record names, for an actor of another's to carry: one of the six, or null. */
+const nationOr = v => { const n = wholeOr(v, null); return n !== null && n >= 0 && n < NATIONS ? n : null; };
 
 /** The survey level from which another player's living things show (map/survey.mjs L3: in sight). */
 export const SIGHT = 3;
 /** The tiles of a Province (fgeo.mjs PROVINCE_TILES: the cast's test holds the two together). */
 export const TILES = 61;
+/** A tile of a Province: a whole number from 0 to 60. Anything else is no tile — and nothing of another's is shown at no tile. */
+const isTile = t => Number.isInteger(t) && t >= 0 && t < TILES;
+/** A place another's thing can be shown at: a Province (two whole numbers) and a tile of it. */
+const isPlace = (p, q, tile) => Number.isInteger(p) && Number.isInteger(q) && isTile(tile);
+/**
+ * Whether the viewer sees a place, by what the survey says of it: its level there is a number, at "in sight" or
+ * above. An answer that is no number — none at all, a word, a thing — is "not seen"; and with no survey to ask
+ * (`level` is no function) nothing is seen.
+ */
+const seesWith = level => (typeof level === 'function' ? (p, q, tile) => { const l = level(p, q, tile); return typeof l === 'number' && l >= SIGHT; } : () => false);
 /**
  * How a scaffold stands: 0 a staked plot (an item that waits its turn), then the three stages of a building being
  * built by the share of its time gone — its first course, its walls, its roof's timbers. A building being built is
@@ -96,7 +119,9 @@ export const TRACE_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'plac
  * The cast for `facts` (living/facts.mjs `readFacts`; every part optional):
  *   now          chain seconds
  *   bell         the turn now; turnShare: how far the turn has run (0..1)
- *   sight(p, q, tile) → the viewer's survey level there (default: in sight)
+ *   sight(p, q, tile) → the viewer's survey level there, a number (an answer that is none is "not seen"). Where NO
+ *                `sight` is handed in, nothing is in sight: of others, only what is not asked of the survey is in
+ *                the cast then (caravans, borders, traces). living/facts.mjs hands the page's in, always
  *   builds       [{own, p, q, site, tile, slot, item, queued, share, doneAt, bell?, faction?}]
  *   reserve      {p, q, site, tile, faction, units: [{unit, n}]} — the viewer's own village's troops not in a host
  *   workshop     {p, q, site, tile, faction, copies, bps, state, lacking, perHour, dormant, dryBell, dryInput, t0} — the
@@ -131,13 +156,15 @@ export const TRACE_FIELDS = Object.freeze(['id', 'kind', 'own', 'faction', 'plac
  * takes in hosts the viewer does not see — living/facts.mjs.)
  */
 export function castOf(facts = {}) {
-  const now = Number(facts.now ?? 0), bell = Number(facts.bell ?? 0), sight = typeof facts.sight === 'function' ? facts.sight : () => SIGHT;
-  const out = [];
+  const now = Number(facts.now ?? 0), bell = Number(facts.bell ?? 0), sees = seesWith(facts.sight);
+  const out = [], ids = new Set();
+  // (one actor a record: a record the facts carry twice is one actor — the first)
+  const add = a => { if (!ids.has(a.id)) { ids.add(a.id); out.push(a); } };
   for (const b of facts.builds ?? []) {
     if (!(Number(b.doneAt) > now)) continue;                                  // done: the building is the village's now
-    if (!b.own && sight(b.p, b.q, b.tile) < SIGHT) continue;                  // another's work, out of sight
+    if (!b.own && !(isPlace(b.p, b.q, b.tile) && sees(b.p, b.q, b.tile))) continue; // another's work: out of sight, or on no tile that could be asked of
     const share = b.queued ? 0 : clamp01(b.share ?? 0);
-    out.push({
+    add({
       id: `build:${key(b)}:${b.slot ?? 0}`, kind: 'build', own: !!b.own, faction: b.faction ?? null,
       place: { p: b.p, q: b.q, site: b.site, tile: b.tile ?? null }, slot: b.slot ?? 0, item: b.item ?? null, queued: !!b.queued,
       share, stage: b.queued ? 0 : buildStage(share), left: Number(b.doneAt) - now, doneAt: Number(b.doneAt),
@@ -151,26 +178,26 @@ export function castOf(facts = {}) {
   const r = facts.reserve;
   if (r && (r.units ?? []).some(u => u.n > 0)) {
     const units = r.units.filter(u => u.n > 0).map(u => ({ unit: u.unit, n: u.n }));
-    out.push({ id: `reserve:${key(r)}`, kind: 'reserve', own: true, faction: r.faction ?? null, place: { p: r.p, q: r.q, site: r.site, tile: r.tile ?? null }, units, total: units.reduce((a, u) => a + u.n, 0), evidence: { record: 'Holding.reserve' } });
+    add({ id: `reserve:${key(r)}`, kind: 'reserve', own: true, faction: r.faction ?? null, place: { p: r.p, q: r.q, site: r.site, tile: r.tile ?? null }, units, total: units.reduce((a, u) => a + u.n, 0), evidence: { record: 'Holding.reserve' } });
   }
   // the viewer's own workshops (S1): one actor for the village's forge, with how fast it runs and what holds it back
   const w = facts.workshop;
   if (w && w.copies > 0 && ['full', 'short', 'cold'].includes(w.state)) {
-    out.push({ id: `workshop:${key(w)}`, kind: 'workshop', own: true, faction: w.faction ?? null, place: { p: w.p, q: w.q, site: w.site, tile: w.tile ?? null },
+    add({ id: `workshop:${key(w)}`, kind: 'workshop', own: true, faction: w.faction ?? null, place: { p: w.p, q: w.q, site: w.site, tile: w.tile ?? null },
       copies: w.copies, bps: w.bps, state: w.state, lacking: [...(w.lacking ?? [])], perHour: w.perHour, dormant: !!w.dormant,
       dryBell: w.dryBell ?? null, dryInput: w.dryInput ?? null,
       evidence: { record: 'Holding.production+stores', settledAt: w.t0 ?? null, arms: w.perHour } });
   }
   for (const h of facts.hosts ?? []) {
     if (!h.forming) continue;                                                 // formed: the map's own token stands there
-    out.push({ id: `forming:${h.id}`, kind: 'forming', own: true, faction: h.faction ?? null, place: { p: h.p, q: h.q, tile: h.tile }, unit: h.unit, troops: h.troops,
+    add({ id: `forming:${h.id}`, kind: 'forming', own: true, faction: h.faction ?? null, place: { p: h.p, q: h.q, tile: h.tile }, unit: h.unit, troops: h.troops,
       fromBell: h.fromBell, turnsLeft: Math.max(0, Number(h.fromBell) - bell), share: Number(h.fromBell) - bell <= 1 ? clamp01(facts.turnShare ?? 0) : 0,
       evidence: { record: 'Province.entries', host: String(h.id), state: 'forming', fromBell: h.fromBell } });
   }
   for (const m of facts.marches ?? []) {
     const who = { own: true, faction: m.faction ?? null, unit: Number.isInteger(m.unit) ? m.unit : null, troops: Number(m.troops) > 0 ? Number(m.troops) : null, lead: !!m.lead };
     if (!m.arrived) {
-      if (m.hexes?.length > 1) out.push({ id: `march:${m.host}`, kind: 'march', ...who, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
+      if (m.hexes?.length > 1) add({ id: `march:${m.host}`, kind: 'march', ...who, hexes: m.hexes.map(h => ({ q: h.q, r: h.r })), share: clamp01(m.share ?? 0), departBell: m.departBell, arriveBell: m.arriveBell,
         evidence: { record: 'marchbook+Holding.transit', host: String(m.host), arriveBell: m.arriveBell } });
       continue;
     }
@@ -180,12 +207,12 @@ export function castOf(facts = {}) {
     const place = { p: d.p, q: d.q, tile: d.tile };
     // sealed on its destination until the board says its seal is open (its ArrivalSlot is there)
     // (`hexes`: its own road, which this browser holds — what was said over its column is said at the road's end)
-    if (!m.open) out.push({ id: `await:${m.host}`, kind: 'await', ...who, place, hexes: (m.hexes ?? []).map(h => ({ q: h.q, r: h.r })), arriveBell: m.arriveBell, evidence: { record: 'marchbook', host: String(m.host), arriveBell: m.arriveBell, open: false } });
+    if (!m.open) add({ id: `await:${m.host}`, kind: 'await', ...who, place, hexes: (m.hexes ?? []).map(h => ({ q: h.q, r: h.r })), arriveBell: m.arriveBell, evidence: { record: 'marchbook', host: String(m.host), arriveBell: m.arriveBell, open: false } });
     // open: its turn's clashes are decided after the turn has ended, the seals of that turn have been taken for the
     // season's reveal window, and the draw has come (clock.mjs pipeline). Until the pipeline says so it waits.
     // `earliest`: the first turn in which that can be (living/facts.mjs `decideBell` — a bound, by the season's own
     // figures); `share`: how much of the wait until then is over (where the facts do not say: the turn it arrived in)
-    else if (UNRESOLVED.includes(m.stage)) out.push({ id: `pending:${m.host}`, kind: 'pending', ...who, place, arriveBell: m.arriveBell, stage: m.stage,
+    else if (UNRESOLVED.includes(m.stage)) add({ id: `pending:${m.host}`, kind: 'pending', ...who, place, arriveBell: m.arriveBell, stage: m.stage,
       earliest: Number.isInteger(m.decideBell) ? m.decideBell : null,
       share: Number.isFinite(m.waitShare) ? clamp01(m.waitShare) : Number(m.arriveBell) >= bell ? clamp01(facts.turnShare ?? 0) : 1,
       evidence: { record: 'ArrivalSlot+pipeline', host: String(m.host), arriveBell: m.arriveBell, stage: m.stage, ...(Number.isInteger(m.decideBell) ? { earliest: m.decideBell } : {}) } });
@@ -198,9 +225,9 @@ export function castOf(facts = {}) {
   // middle, map/opening.mjs placePoint, and the survey is then asked of the Province and not of a tile)
   const told = new Set(out.filter(a => a.kind === 'march' || a.kind === 'await' || a.kind === 'pending' || a.kind === 'forming').map(a => a.id.slice(a.id.indexOf(':') + 1)));
   for (const h of facts.standing ?? []) {
-    if (![h.p, h.q, h.tile].every(Number.isInteger) || !(h.tile >= 0 && h.tile < TILES) || told.has(String(h.id))) continue;
-    if (!h.own && sight(h.p, h.q, h.tile) < SIGHT) continue;                  // another's host — of any nation, the viewer's own too —, out of sight
-    out.push({ id: `host:${h.id}`, kind: 'host', own: !!h.own, faction: h.faction ?? null, place: { p: h.p, q: h.q, tile: h.tile },
+    if (!isPlace(h.p, h.q, h.tile) || told.has(String(h.id))) continue;
+    if (!h.own && !sees(h.p, h.q, h.tile)) continue;                          // another's host — of any nation, the viewer's own too —, out of sight
+    add({ id: `host:${h.id}`, kind: 'host', own: !!h.own, faction: nationOr(h.faction), place: { p: h.p, q: h.q, tile: h.tile },
       unit: Number.isInteger(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: Number.isFinite(h.stamina) ? h.stamina : null,
       ready: !!h.own && !!h.ready, home: !!h.own && !!h.home, garrison: !!h.garrison, forming: !h.own && !!h.forming, order: Number.isInteger(h.order) && h.order >= 0 ? h.order : 0,
       // (the viewer's own that has arrived and is in no roster yet is there by its open seal: map/board.mjs `arrivals`)
@@ -210,27 +237,28 @@ export function castOf(facts = {}) {
   // carry, a host that is no actor — one out of sight — leaves no gap in the order of those that are)
   const ranked = new Map();
   for (const a of out) { if (a.kind !== 'host') continue; const k = `${a.place.p},${a.place.q}`; if (!ranked.has(k)) ranked.set(k, []); ranked.get(k).push(a); }
-  for (const list of ranked.values()) list.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).forEach((a, i) => { a.order = i; });
+  for (const list of ranked.values()) list.sort((a, b) => a.order - b.order || byName(a, b)).forEach((a, i) => { a.order = i; });
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
-  const seal = (d, due) => ({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: d.faction ?? null, place: { p: d.p, q: d.q, tile: d.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell, due,
-    evidence: { record: 'DEPART', host: String(d.host), arriveBell: d.arriveBell } });
-  const sealed = new Set();
+  // (what a seal carries of its record is plain — one of the six nations or none, a size that is a whole number or
+  // 0, the turn —, whatever the record held in those places; and the place it left is a tile the viewer sees, or the
+  // seal is not there)
+  const seal = (d, due) => ({ id: `seal:${d.host}`, kind: 'seal', own: false, faction: nationOr(d.faction), place: { p: d.p, q: d.q, tile: d.tile }, troops: Math.max(0, wholeOr(d.troops, 0)), arriveBell: wholeOr(d.arriveBell, null), due,
+    evidence: { record: 'DEPART', host: String(d.host), arriveBell: wholeOr(d.arriveBell, null) } });
   for (const d of facts.departures ?? []) {
     if (mine.has(String(d.host))) continue;                                   // the viewer's own march is the actor above
-    if (!(Number(d.arriveBell) > bell)) continue;                             // its arrival turn has come: `due` below says what is known of it then
-    if (sight(d.p, d.q, d.tile) < SIGHT) continue;
-    sealed.add(String(d.host));
-    out.push(seal(d, false));
+    if (!(wholeOr(d.arriveBell, -Infinity) > bell)) continue;                 // its arrival turn has come: `due` below says what is known of it then (a record that names no turn is no march on the road)
+    if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;
+    add(seal(d, false));
   }
   // a seal whose arrival turn has come: where it left, until a record opens it (or, the turn after, for SEAL_GRACE of
   // that turn: the round that ended its turn opens it then). Opened, it is no actor: its opening is told once (`newOpenings`)
+  // (one seal a host: a host that has a seal already — on the road above, or from this list — keeps that one, `add`)
   for (const d of facts.due ?? []) {
     const arrive = Number(d.arriveBell);
-    if (mine.has(String(d.host)) || sealed.has(String(d.host)) || d.opened) continue;
+    if (mine.has(String(d.host)) || d.opened) continue;
     if (!(arrive === bell || (arrive === bell - 1 && (facts.turnShare ?? 0) < SEAL_GRACE))) continue;
-    if (sight(d.p, d.q, d.tile) < SIGHT) continue;
-    sealed.add(String(d.host));
-    out.push(seal(d, true));
+    if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;
+    add(seal(d, true));
   }
   // another nation's host whose seal has been opened: it has arrived on the tile its REVEAL record names, and the
   // clashes of its arrival turn are not yet decided — for a turn and more the Province does not hold it, so the map
@@ -241,17 +269,17 @@ export function castOf(facts = {}) {
   for (const d of facts.due ?? []) {
     const o = d.opened;
     if (!o || d.standing || d.over || mine.has(String(d.host))) continue;
-    if (![o.p, o.q, o.tile].every(Number.isInteger) || sight(o.p, o.q, o.tile) < SIGHT) continue;
-    out.push({ id: `landed:${d.host}`, kind: 'landed', own: false, faction: d.faction ?? null, place: { p: o.p, q: o.q, tile: o.tile }, troops: d.troops ?? 0, arriveBell: d.arriveBell,
+    if (!isPlace(o.p, o.q, o.tile) || !sees(o.p, o.q, o.tile)) continue;
+    add({ id: `landed:${d.host}`, kind: 'landed', own: false, faction: nationOr(d.faction), place: { p: o.p, q: o.q, tile: o.tile }, troops: Math.max(0, wholeOr(d.troops, 0)), arriveBell: wholeOr(d.arriveBell, null),
       earliest: Number.isInteger(d.decideBell) ? d.decideBell : null, share: Number.isFinite(d.waitShare) ? clamp01(d.waitShare) : null,
-      evidence: { record: 'REVEAL', host: String(d.host), arriveBell: d.arriveBell } });
+      evidence: { record: 'REVEAL', host: String(d.host), arriveBell: wholeOr(d.arriveBell, null) } });
   }
   // the nations' borders by their stances: one actor for every other nation that holds land — what it has declared
   // of the viewer's nation, what the viewer's has of it, and the Provinces it holds. Public records, whole: no
   // sight is asked (living/borders.mjs; the far views draw them: living/afar.mjs)
   for (const b of facts.borders ?? []) {
     if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs) || ![0, 1, 2].includes(b.ours) || !(b.land?.length > 0)) continue;
-    out.push({ id: `border:${b.nation}`, kind: 'border', own: false, faction: b.nation, theirs: b.theirs, ours: b.ours, land: b.land.map(String),
+    add({ id: `border:${b.nation}`, kind: 'border', own: false, faction: b.nation, theirs: b.theirs, ours: b.ours, land: b.land.map(String),
       evidence: { record: 'control+nations.json', provinces: b.land.length } });
   }
   // where a fight was decided (living/traces.mjs): one actor a tile. Whose it is to see is the memory's to say — a
@@ -259,15 +287,17 @@ export function castOf(facts = {}) {
   // viewer's own fought on —: no sight is asked here, and a tile that has gone out of sight since keeps its trace
   // (the far views draw them: living/afar.mjs)
   for (const t of facts.traces ?? []) {
-    if (![t?.p, t?.q, t?.tile, t?.bell, t?.age].every(Number.isInteger) || !(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;
-    out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,
+    if (!isPlace(t?.p, t?.q, t?.tile) || ![t.bell, t.age].every(Number.isInteger) || t.age < 0) continue;
+    add({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,
       evidence: { record: 'ClashInputs', p: t.p, q: t.q, bell: t.bell } });
   }
   // caravans on the road (public): where each is on its own recorded walk at this moment (living/carts.mjs)
   for (const c of facts.carts ?? []) {
+    // (a walk whose times are no numbers is no walk: no cart stands on it)
+    if (!Array.isArray(c?.secs) || !c.secs.every(Number.isFinite) || !Number.isFinite(c.depart)) continue;
     const at = cartAt(c.secs, c.depart, now);
     if (at.done) continue;                                                    // arrived: its goods are in the stores, the cart is gone
-    out.push({ id: `cart:${c.key}`, kind: 'cart', own: !!c.own, faction: c.faction ?? null, cargo: [...(c.cargo ?? [])], hexes: c.hexes.map(h => ({ q: h.q, r: h.r })), k: at.k, f: at.f,
+    add({ id: `cart:${c.key}`, kind: 'cart', own: !!c.own, faction: c.faction ?? null, cargo: [...(c.cargo ?? [])], hexes: c.hexes.map(h => ({ q: h.q, r: h.r })), k: at.k, f: at.f,
       marks: turnMarks(c.secs, c.depart, facts.genesisTs ?? 0), arriveBell: c.arriveBell ?? null,
       // (where it goes, as the public feed names it: a village — with its site, by which every village has its name — or a storehouse)
       to: c.to ? { p: c.to.p, q: c.to.q, tile: c.to.tile, kind: c.to.kind ?? null, site: Number.isInteger(c.to.site) ? c.to.site : null } : null,
@@ -279,12 +309,14 @@ export function castOf(facts = {}) {
   for (const t of facts.threats ?? []) {
     if (!(t.by?.length > 0)) continue;
     const factions = [...new Set(t.by.map(b => b.faction))].sort((a, b) => a - b);
-    out.push({ id: `threat:${key(t)}`, kind: 'threat', own: true, faction: facts.viewerFaction ?? null, place: { p: t.p, q: t.q, site: t.site, tile: t.tile ?? null },
+    add({ id: `threat:${key(t)}`, kind: 'threat', own: true, faction: facts.viewerFaction ?? null, place: { p: t.p, q: t.q, site: t.site, tile: t.tile ?? null },
       factions, troops: t.by.reduce((a, b) => a + (Number(b.troops) || 0), 0), at: t.by.map(b => ({ x: b.x, y: b.y, faction: b.faction, troops: b.troops })),
       evidence: { record: t.stances ? 'Province.entries+nations.json' : 'Province.entries', hosts: t.by.length } });
   }
-  return out.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return out.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || byName(a, b));
 }
+/** Two actors of one cast by their names (no two have one name: `add` in `castOf`). */
+const byName = (a, b) => (a.id < b.id ? -1 : 1);
 
 /** The evidence of a cast, one line an actor: what a test (or a person) reads to see that nothing is made up. */
 export const evidenceOf = cast => cast.map(a => ({ id: a.id, kind: a.kind, own: a.own, place: a.place ?? null, evidence: a.evidence }));
@@ -292,7 +324,8 @@ export const evidenceOf = cast => cast.map(a => ({ id: a.id, kind: a.kind, own: 
 /**
  * The marches of the public record whose arrival turn is `bell` or one of the `back` turns before it, each with
  * what opened it: `[{host, p, q, tile, faction, troops, arriveBell, opened}]` — `p`, `q`, `tile` where it LEFT (a
- * DEPART record says no more of where: origin, size, the turn it arrives), `opened` the REVEAL record of that host
+ * DEPART record says no more of where: origin, size, the turn it arrives; a number the record does not give is NaN
+ * here, never 0), `opened` the REVEAL record of that host
  * (`{p, q, tile, bell}`: the province and tile it arrived at) or null while it is sealed. `chronicle`: the page's
  * public log (`[{record: {name, …}} | {name, …}]`); `factionOf(host)`: the nation that holds the village the host is
  * of, or null (a host of a village nobody is known to hold is not told, as the page's own list of departures has
@@ -314,9 +347,10 @@ export function dueSeals(chronicle, bell, { factionOf = () => null, back = 2 } =
     const arrive = Number(r.arrive_bell), host = String(r.host_id);
     if (!near(arrive) || told.has(host)) continue;
     const faction = factionOf(host);
-    if (!Number.isInteger(faction) || faction < 0 || faction >= 6) continue;
+    if (!Number.isInteger(faction) || faction < 0 || faction >= NATIONS) continue;
     told.add(host);
-    out.push({ host, p: Number(r.origin_p), q: Number(r.origin_q), tile: Number(r.origin_tile), faction, troops: Number(r.dep_mass ?? 0), arriveBell: arrive, opened: reveals.get(`${host}|${arrive}`) ?? null });
+    // (a record that does not say where it left has no place: not Province 0, tile 0 — `castOf` puts no seal there)
+    out.push({ host, p: said(r.origin_p), q: said(r.origin_q), tile: said(r.origin_tile), faction, troops: Math.max(0, wholeOr(r.dep_mass, 0)), arriveBell: arrive, opened: reveals.get(`${host}|${arrive}`) ?? null });
   }
   return out;
 }
@@ -339,16 +373,16 @@ export function dueSeals(chronicle, bell, { factionOf = () => null, back = 2 } =
  */
 export const OPENING_FIELDS = Object.freeze(['host', 'faction', 'troops', 'from', 'to', 'bell', 'evidence']);
 export function newOpenings(facts = {}, { seen = new Set() } = {}) {
-  const sight = typeof facts.sight === 'function' ? facts.sight : () => SIGHT;
+  const sees = seesWith(facts.sight);
   const mine = new Set((facts.hosts ?? []).map(h => String(h.id)).concat((facts.marches ?? []).map(m => String(m.host))));
   const out = [];
   for (const d of facts.due ?? []) {
     const k = String(d.host), o = d.opened, once = `${k}|${Number(d.arriveBell)}`;
     if (!o || seen.has(once)) continue;
     seen.add(once);
-    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;
-    const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;
-    out.push({ host: k, faction: d.faction ?? null, troops: d.troops ?? 0, from: { p: d.p, q: d.q, tile: d.tile }, to: there ? { p: o.p, q: o.q, tile: o.tile } : null, bell: Number(d.arriveBell),
+    if (mine.has(k) || !isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;
+    const there = isPlace(o.p, o.q, o.tile) && sees(o.p, o.q, o.tile);
+    out.push({ host: k, faction: nationOr(d.faction), troops: Math.max(0, wholeOr(d.troops, 0)), from: { p: d.p, q: d.q, tile: d.tile }, to: there ? { p: o.p, q: o.q, tile: o.tile } : null, bell: Number(d.arriveBell),
       evidence: { record: 'REVEAL', host: k, arriveBell: Number(d.arriveBell) } });
   }
   return out;
@@ -359,6 +393,8 @@ export function newOpenings(facts = {}, { seen = new Set() } = {}) {
  * `at` the chain second the order was taken) that are no older than `fresh` chain seconds and not in `seen` (a Set of
  * seqs, which is added to). A training is over at once by the rules (the troops are in the reserve as the order is
  * taken): this is the one moment it has, played once and never again for the same record.
+ * (No sight is asked here: a TRAIN record names a village and no tile. Whose trainings are in `trains` is the
+ * caller's to choose, and where one is played it is cut by its village's own tile: living/facts.mjs, living/index.mjs.)
  */
 export function newTrainings(trains = [], { now = 0, seen = new Set(), fresh = 900 } = {}) {
   const out = [];

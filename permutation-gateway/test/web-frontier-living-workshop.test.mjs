@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ARMS, DORMANT_AFTER, INPUTS, WORKSHOP_ARMS, settleS1, workshopAt } from '../../permutation-server/web/frontier/living/workshop.mjs';
+import { decodePrefix } from '../../permutation-server/web/frontier/fcodec.mjs';
 
 const T0 = 1_000_000, HOUR = 3600, DAY = 86400, FOOD = 0, ORE = 3, WOOD = 1;
 /**
@@ -207,11 +208,7 @@ test('a queue\'s items are taken at their own seconds, the earlier first: an upk
   // an upkeep is kept between nothing and 100,000,000 an hour
   const heavy = settleS1({ ...h, queue: [{ kind: 2, arg: WOOD, delta: 200_000_000_000n, doneAt: T0 + 1000 }, null, null, null] }, T0 + 1000);
   assert.equal(heavy.upkeep[WOOD], 100_000_000_000n);
-  // an item that names no store changes none, and leaves the queue
-  for (const arg of [99, -1, 2.5, 8]) {
-    const odd = settleS1({ ...h, queue: [{ kind: 1, arg, delta: 9_000n, doneAt: T0 + 1000 }, null, null, null] }, T0 + 1000);
-    assert.deepEqual([odd.production, odd.queue[0]], [h.production, null], `arg ${arg}`);
-  }
+  // (an item that names no store: the program refuses such a record, and so does the reading — the test of that below)
   // the earlier item first, whatever its slot: at T0 + 1,500 the second slot's mine is done and the first slot's is not
   const two = { ...h, queue: [{ kind: 1, arg: ORE, delta: 6_000n, doneAt: T0 + 2000 }, { kind: 1, arg: ORE, delta: 3_000n, doneAt: T0 + 1000 }, null, null] };
   assert.deepEqual([settleS1(two, T0 + 1500).production[ORE], settleS1(two, T0 + 1500).queue.map(q => q?.delta ?? null)], [23_000n, [6_000n, null, null, null]]);
@@ -273,22 +270,22 @@ test('lent workshops leave the village as if they had never been built: its stor
   }
 });
 
-test('one of two workshops lent: the village makes one workshop\'s arms and uses one workshop\'s inputs; all lent, or more than are built: none, and nothing is said', () => {
+test('one of two workshops lent: the village makes one workshop\'s arms and uses one workshop\'s inputs; all lent: none, and nothing is said; more lent than are built is no record', () => {
   // (arms.rs lending_is_path_independent_and_bounded: 900 ore, 900 wood, 2 workshops, 1 lent — arms 4 an hour, ore −8)
   const one = { ...converting(900, 900, 0, 0, 2, [-8_000, -4_000, 4_000]), lentWorkshops: 1 };
   assert.deepEqual(workshopAt(one, T0 + HOUR), full(2, 4000, { dryAt: T0 + 405_000, dryInput: 'Ore' }));
   assert.deepEqual([stock(settleS1(one, T0 + HOUR), ARMS), stock(settleS1(one, T0 + HOUR), ORE), stock(settleS1(one, T0 + HOUR), WOOD)], [4_000n, 892_000n, 896_000n]);
   assert.deepEqual(settleS1(ratesAppliedAt0(one), T0).stores.map(a => a.rate), one.stores.map(a => a.rate), 'the rates the rules give at T0 are the record\'s');
   // (arms.rs all_lent_makes_no_arms_and_uses_no_inputs)
-  for (const lentWorkshops of [2, 5]) {
-    const all = { ...converting(100, 100, 0, 0, 2, [0, 0, 0]), lentWorkshops };
-    for (const h of [all, ratesAppliedAt0(all)]) {
-      const s = settleS1(h, T0 + 10 * HOUR);
-      assert.deepEqual([stock(s, ARMS), stock(s, ORE), stock(s, WOOD)], [0n, 100_000n, 100_000n]);
-      assert.ok(s.stores.every(a => a.rate === 0n));
-      assert.equal(workshopAt(h, T0 + 10 * HOUR), null);
-    }
+  const all = { ...converting(100, 100, 0, 0, 2, [0, 0, 0]), lentWorkshops: 2 };
+  for (const h of [all, ratesAppliedAt0(all)]) {
+    const s = settleS1(h, T0 + 10 * HOUR);
+    assert.deepEqual([stock(s, ARMS), stock(s, ORE), stock(s, WOOD)], [0n, 100_000n, 100_000n]);
+    assert.ok(s.stores.every(a => a.rate === 0n));
+    assert.equal(workshopAt(h, T0 + 10 * HOUR), null);
   }
+  // (the rules' own check of a holding: no more lent than are built)
+  for (const lentWorkshops of [3, 5]) assert.deepEqual([settleS1({ ...all, lentWorkshops }, T0 + HOUR), workshopAt({ ...all, lentWorkshops }, T0 + HOUR)], [null, null], `${lentWorkshops} of 2 lent`);
 });
 
 test('research: with agriculture a village\'s food is a tenth more, counted before dormancy halves it and rounded down — and a record read without its techs carries rates the reading does not know', () => {
@@ -318,13 +315,10 @@ test('research: with agriculture a village\'s food is a tenth more, counted befo
   assert.deepEqual(settleS1(small, T0 + 1, { techs: 0xfff }).stores.slice(1).map(a => a.rate), settleS1(small, T0 + 1).stores.slice(1).map(a => a.rate));
 });
 
-test('what the reading says, the rest: whole workshops only, the input that runs dry first, both inputs when both stand empty — and "empty" is less than one whole unit', () => {
-  // an arms production that is not whole workshops: the built ones are counted, what is made is the production's
-  const odd = converting(100, 100, 20, 10, 1, [10_000, 5_000, 5_000]);
-  odd.production[ARMS] = 5_000n;
-  assert.deepEqual(workshopAt(odd, T0 + HOUR), full(1, 5000));
-  odd.production[ARMS] = 3_999n; odd.stores[ORE].rate = 12_002n; odd.stores[WOOD].rate = 6_001n; odd.stores[ARMS].rate = 3_999n;
-  assert.equal(workshopAt(odd, T0 + HOUR), null, 'less than one workshop: no workshop');
+test('what the reading says, the rest: how many workshops, the input that runs dry first, both inputs when both stand empty — and "empty" is less than one whole unit', () => {
+  // the workshops are counted from the arms the village makes: two make 8 an hour, of 16 ore and 8 wood
+  assert.deepEqual(workshopAt(converting(100, 100, 20, 10, 2, [4_000, 2_000, 8_000]), T0 + HOUR), full(2, 8000));
+  assert.deepEqual(workshopAt(converting(100, 100, 20, 10, 250, [-1_980_000, -990_000, 1_000_000]), T0 + HOUR).copies, 250, 'as many as a production holds');
   // the wood runs dry first: 10 wood at 4 an hour is 9,000 s (the ore's 1,000 at 8 an hour would last 450,000)
   assert.deepEqual(workshopAt(converting(1000, 10, 0, 0, 1, [-8_000, -4_000, 4_000]), T0 + HOUR), full(1, 4000, { dryAt: T0 + 9_000, dryInput: 'Wood' }));
   // both at the same second: the ore is named (the rules' own order of the inputs)
@@ -349,6 +343,15 @@ test('a village without workshops: when its rates are set, each store\'s is its 
   assert.deepEqual(settleS1(plain, T0).stores.map(a => a.rate), [-2_000n, 10_000n, 0n, 20_000n, 0n, 0n, 0n, 0n]);
   assert.deepEqual(settleS1(plain, T0 + 5 * DAY).stores.map(a => a.rate), [-5_500n, 5_000n, 0n, 10_000n, 0n, 0n, 0n, 0n]);
   assert.equal(workshopAt(plain, T0 + HOUR), null);
+  // where there are no workshops, an input store that stands empty under an upkeep makes nothing "run limited":
+  // its rate is the plain one, and nothing is asked of a share
+  const drained = ratesAppliedAt0(converting(0, 100, 0, 10, 0, [0, 0, 0]));
+  drained.upkeep[ORE] = 3_000n;
+  assert.deepEqual(settleS1(drained, T0 + HOUR).stores.slice(1, 4).map(a => [a.value, a.rate]), [[110_000n, 10_000n], [0n, 0n], [0n, -3_000n]]);
+  // …nor where every workshop is lent
+  const lentOut = ratesAppliedAt0({ ...converting(0, 100, 0, 10, 2, [0, 0, 0]), lentWorkshops: 2 });
+  lentOut.upkeep[ORE] = 3_000n;
+  assert.deepEqual(settleS1(lentOut, T0 + HOUR).stores.slice(1, 5).map(a => [a.value, a.rate]), [[110_000n, 10_000n], [0n, 0n], [0n, -3_000n], [0n, 0n]]);
   // an item on the first store counts like any other; a record that does not say its tier is a hamlet's
   assert.equal(settleS1({ ...plain, queue: [{ kind: 1, arg: FOOD, delta: 5_000n, doneAt: T0 + 1000 }, null, null, null] }, T0 + 1000).production[FOOD], 12_000n);
   const { tier: _hamlet, ...untiered } = converting(100, 100, 20, 10, 0, [20_000, 10_000, 0], { queue: [{ kind: 3, arg: 0, delta: 0n, doneAt: T0 + 100 }] });
@@ -386,15 +389,44 @@ test('the bounds of running dry: an input that neither grows nor falls never doe
   assert.deepEqual([workshopAt(h, T0 + 5 * DAY - 0.5).dormant, workshopAt(h, T0 + 5 * DAY - 0.5).perHour, workshopAt(h, T0 + 5 * DAY + 0.5).dormant], [false, 4000, true]);
 });
 
-test('a record the program cannot write — arms that are not whole workshops, and halve to nothing while dormant —: the reading ends, converts nothing, and says nothing', () => {
-  // (holding.rs dry_at: "makes no arms" is read after dormancy. 4,001 thousandths of arms, one workshop lent: the
-  // village's own is 1, and dormant 0. An upkeep of 1 ore an hour on an empty store: "an input is dry" at every second)
+test('a record that is not consistent — by the rules\' own check of a holding that was not read from a program account (holding.rs check_consistent) — is no record to read', () => {
+  // (every holding the program writes passes that check; the rules' settle does not make it, and neither did this
+  // reading until the first check of unit 3a. What the reading says of a record leans on it: half of whole workshops
+  // is not nothing, every store has the one second, none holds less than nothing)
+  const sound = () => converting(100, 100, 20, 10, 1, [12_000, 6_000, 4_000]);
+  const broken = [
+    ['a production below nothing', h => { h.production[FOOD] = -1n; }],
+    ['an upkeep below nothing', h => { h.upkeep[WOOD] = -1n; }],
+    ['a store that holds less than nothing', h => { h.stores[ORE].value = -1n; }],
+    ['a carried part below nothing', h => { h.stores[2].frac = -1n; }],
+    ['a carried part of a whole hour', h => { h.stores[2].frac = 3_600n; }],
+    ['a store with a second of its own', h => { h.stores[7].t0 = BigInt(T0 + 1); }],
+    ['arms that are not whole workshops', h => { h.production[ARMS] = 4_001n; }],
+    ['arms of less than one workshop', h => { h.production[ARMS] = 3_999n; }],
+    ['more workshops lent than are built', h => { h.lentWorkshops = 2; }],
+    ['workshops lent below nothing', h => { h.lentWorkshops = -1; }],
+    ['a tier above a city', h => { h.tier = 4; }],
+    ['a tier below a hamlet', h => { h.tier = -1; }],
+    ['a tier that is no whole number', h => { h.tier = 1.5; }],
+    ['seven stores', h => { h.stores.pop(); }],
+    ['nine stores', h => { h.stores.push({ ...h.stores[0] }); }],
+  ];
+  for (const [what, breakIt] of broken) {
+    const h = sound();
+    breakIt(h);
+    assert.deepEqual([settleS1(h, T0 + HOUR), workshopAt(h, T0 + HOUR), settleS1(h, T0 - 5)], [null, null, null], what);
+  }
+  // at its bound each of these is a record: nothing in a store, a carried part one short of the hour, no upkeep,
+  // every workshop lent, a city
+  const edge = sound();
+  edge.stores[ORE].value = 0n; edge.stores[2].frac = 3_599n; edge.upkeep[WOOD] = 0n; edge.production[FOOD] = 0n; edge.tier = 3;
+  assert.equal(stock(settleS1(edge, T0 + HOUR), ARMS), 4_000n);
+  assert.notEqual(settleS1({ ...sound(), lentWorkshops: 1 }, T0 + HOUR), null);
+  // (the record the rules' own guard in dry_at is for — arms of 4,001 thousandths with a workshop lent, which halve
+  // to nothing while dormant, verify-pr363 F4 — is one of these: the reading says nothing of it, and has no such guard)
   const odd = ratesAppliedAt0({ ...converting(0, 100, 0, 0, 1, [0, 0, 0]), lentWorkshops: 1, lastOwnerAction: T0 - 5 * DAY });
   odd.production[ARMS] = 4_001n; odd.upkeep[ORE] = 1_000n;
-  const s = settleS1(odd, T0 + 10 * HOUR);
-  assert.deepEqual(s.stores.map(a => a.rate), [0n, 0n, 0n, -1_000n, 0n, 0n, 0n, 0n]);
-  assert.deepEqual([stock(s, ARMS), stock(s, ORE), stock(s, WOOD)], [0n, 0n, 100_000n]);
-  assert.equal(workshopAt(odd, T0 + 10 * HOUR), null);
+  assert.deepEqual([settleS1(odd, T0 + 10 * HOUR), workshopAt(odd, T0 + 10 * HOUR)], [null, null]);
 });
 
 test('a reading leaves the record as it was, keeps what it does not read, and takes a moment within a second as that second', () => {
@@ -417,4 +449,111 @@ test('a reading leaves the record as it was, keeps what it does not read, and ta
   const unsaid = { ...said, upkeep: undefined, production: said.production.map((p, i) => (i === 2 ? 'much' : p)) };
   assert.deepEqual(settleS1(unsaid, T0).stores.map(a => a.rate), [0n, 6_000n, 0n, 12_000n, 4_000n, 0n, 0n, 0n]);
   assert.deepEqual(settleS1(unsaid, T0).upkeep, Array(8).fill(0n));
+});
+
+/**
+ * A queue as the page's own codec gives it (fcodec.mjs): the queue of a Holding whose bytes are all zero — four free
+ * slots, each a record of zeros and not nothing —, with `items` in its first slots. Every fixture above writes a free
+ * slot as `null`, which no record the page reads ever carries.
+ */
+const FREE = decodePrefix('Holding', new Uint8Array(1280), { profile: 2 }).queue;
+const decoded = (h, items = []) => ({ ...h, queue: [...items, ...FREE].slice(0, FREE.length) });
+
+test('a free slot as the page\'s codec gives it — a record of zeros — is no item: the record\'s own rates stand, and a record whose rates the rules do not give stays unsaid', () => {
+  assert.deepEqual(FREE, Array(4).fill({ doneAt: 0n, kind: 0, arg: 0, delta: 0n }), 'what the codec gives of an empty queue');
+  // (Until the first check of unit 3a such a slot was taken as an item done at second 0, and every record the page
+  // read had its rates set anew at its own second, whatever it carried. The three cases that showed it:)
+  // 1. limited rates left standing while both inputs have stock again (a settle that sets no rates wrote the
+  //    record): the workshops wait at the share the ore's own production gives — a quarter —, not at full speed
+  const standing = converting(50, 2, 2, 3, 1, [0, 2_000, 1_000]);
+  for (const h of [standing, decoded(standing)]) {
+    assert.deepEqual(workshopAt(h, T0 + HOUR), { copies: 1, bps: 2500, state: 'short', lacking: ['Ore'], perHour: 1000, dormant: false, dryAt: null, dryInput: null, t0: T0 });
+    const s = settleS1(h, T0 + HOUR);
+    assert.deepEqual([stock(s, ORE), stock(s, WOOD), stock(s, ARMS), rate(s, ARMS)], [50_000n, 4_000n, 1_000n, 1_000n]);
+    assert.deepEqual(s.queue, [null, null, null, null], 'a free slot is told as nothing');
+  }
+  // 2. rates that are neither the full nor the limited ones: nothing is said
+  assert.equal(workshopAt(decoded(converting(100, 100, 20, 10, 1, [1, 2, 3])), T0 + HOUR), null);
+  // 3. a village with agriculture read without its techs: unsaid — not "at full speed" with its food a tenth short
+  const farm = converting(100, 100, 20, 10, 1, [12_000, 6_000, 4_000]);
+  farm.production[FOOD] = 40_000n; farm.upkeep[FOOD] = 3_000n; farm.stores[FOOD].rate = 41_000n;
+  assert.deepEqual(workshopAt(decoded(farm), T0 + HOUR, { techs: 1 }), full(1, 4000));
+  assert.equal(workshopAt(decoded(farm), T0 + HOUR), null);
+  assert.equal(rate(settleS1(decoded(farm), T0 + HOUR), FOOD), 41_000n, 'its food runs on at the record\'s own rate');
+  // an item beside free slots is taken as ever, and the free slots change nothing of it
+  const mine = { kind: 1, arg: ORE, delta: 6_000n, doneAt: BigInt(T0 + 1000) };
+  const short = converting(0, 500, 6, 20, 1, [0, 17_000, 3_000]);
+  assert.deepEqual([workshopAt(decoded(short, [mine]), T0 + 999).bps, workshopAt(decoded(short, [mine]), T0 + 1000).state], [7500, 'full']);
+  assert.deepEqual(settleS1(decoded(short, [mine]), T0 + 1000 + HOUR), settleS1({ ...short, queue: [mine, null, null, null] }, T0 + 1000 + HOUR));
+  // a free slot is free whatever else it carries (the program skips it by its kind alone)
+  const litter = { kind: 0, arg: ORE, delta: 9_000n, doneAt: BigInt(T0 + 10) };
+  assert.deepEqual(settleS1({ ...standing, queue: [litter, litter, null, FREE[0]] }, T0 + HOUR), settleS1(standing, T0 + HOUR));
+});
+
+test('a record the program itself would refuse is no record to read: an item of a kind it does not know, a production or an upkeep of no store, walls of no size', () => {
+  const h = converting(100, 100, 20, 10, 1, [12_000, 6_000, 4_000]);
+  const withItem = q => ({ ...h, queue: [q, null, null, null] });
+  const read = q => [settleS1(withItem(q), T0 + 2000), workshopAt(withItem(q), T0 + 2000)];
+  for (const kind of [1, 2]) for (const arg of [8, 99, -1, 2.5, NaN, 'x']) assert.deepEqual(read({ kind, arg, delta: 9_000n, doneAt: T0 + 1000 }), [null, null], `kind ${kind}, store ${arg}`);
+  for (const kind of [5, 9, 255, -1, 2.5, NaN]) assert.deepEqual(read({ kind, arg: 0, delta: 0n, doneAt: T0 + 1000 }), [null, null], `kind ${kind}`);
+  for (const delta of [-1n, 0x1_0000_0000n]) assert.deepEqual(read({ kind: 4, arg: 0, delta, doneAt: T0 + 1000 }), [null, null], `walls of ${delta}`);
+  // … whenever the item is done: the program reads the whole queue as it opens the record
+  assert.deepEqual(read({ kind: 9, arg: 0, delta: 0n, doneAt: T0 + 9_000_000 }), [null, null]);
+  assert.deepEqual(settleS1({ ...h, queue: [null, null, null, { kind: 1, arg: 8, delta: 1n, doneAt: T0 + 9_000_000 }] }, T0), null, 'in any slot');
+  // what it takes: each of the record's stores, walls of any size a u32 holds, a promotion whatever else its slot carries
+  for (const arg of [0, 7]) assert.notEqual(settleS1(withItem({ kind: 1, arg, delta: 1_000n, doneAt: T0 + 1000 }), T0 + 2000), null, `store ${arg}`);
+  for (const delta of [0n, 0xffff_ffffn]) assert.notEqual(settleS1(withItem({ kind: 4, arg: 0, delta, doneAt: T0 + 1000 }), T0 + 2000), null, `walls of ${delta}`);
+  assert.equal(settleS1(withItem({ kind: 3, arg: 99, delta: -5n, doneAt: T0 + 1000 }), T0 + 2000, { tierBase: () => Array(8).fill(0n) }).tier, 1);
+});
+
+test('a moment that is no number is no moment: nothing is said, and nothing is thrown', () => {
+  const h = converting(100, 100, 20, 10, 1, [12_000, 6_000, 4_000]);
+  for (const now of [NaN, undefined, null, Infinity, -Infinity, '1003600', {}, [], true]) {
+    assert.equal(settleS1(h, now), null, `settleS1 at ${typeof now} ${String(now)}`);
+    assert.equal(workshopAt(h, now), null, `workshopAt at ${typeof now} ${String(now)}`);
+  }
+  // a whole second handed in as a BigInt is that second
+  assert.deepEqual(settleS1(h, BigInt(T0 + HOUR)), settleS1(h, T0 + HOUR));
+  assert.deepEqual(workshopAt(h, BigInt(T0 + HOUR)), workshopAt(h, T0 + HOUR));
+  assert.equal(stock(settleS1(h, BigInt(T0 + HOUR)), ARMS), 4_000n);
+});
+
+test('a promotion puts the food\'s upkeep within its bounds — the program sets every rate anew there by setting that upkeep again — and no other store\'s (a record the program cannot write)', () => {
+  const up = { kind: 3, arg: 0, delta: 0n, doneAt: T0 + 500 }, tierBase = () => Array(8).fill(0n);
+  const h = converting(100, 100, 20, 10, 0, [20_000, 10_000, 0], { queue: [up] });
+  h.upkeep[FOOD] = 200_000_000_000n; h.upkeep[WOOD] = 200_000_000_000n;
+  assert.deepEqual([settleS1(h, T0 + 499, { tierBase }).upkeep[FOOD], settleS1(h, T0 + 500, { tierBase }).upkeep[FOOD]], [200_000_000_000n, 100_000_000_000n]);
+  assert.equal(settleS1(h, T0 + 500, { tierBase }).upkeep[WOOD], 200_000_000_000n);
+  // an upkeep within its bounds is left as it is — none, 5 an hour, the most there is — and the food's rate is set by it
+  for (const food of [0n, 5_000n, 100_000_000_000n]) {
+    const k = converting(100, 100, 20, 10, 0, [20_000, 10_000, 0], { queue: [up] });
+    k.upkeep[FOOD] = food; k.production[FOOD] = 7_000n;
+    const s = settleS1(k, T0 + 500, { tierBase });
+    assert.deepEqual([s.upkeep[FOOD], rate(s, FOOD)], [food, 7_000n - food], `an upkeep of ${food}`);
+  }
+});
+
+test('an input that would run dry in the very second the village goes dormant: dormancy is taken first, as the rules order a tie — the halved workshops run one second more, and use the last of the ore', () => {
+  // one workshop uses 8 ore an hour: 960 ore last 432,000 s, the five days to dormancy. With one thousandth more and
+  // 1,000 / 3,600 of a thousandth carried over, the ore would go below nothing in that very second
+  const h = converting(0, 2000, 0, 0, 1, [-8_000, -4_000, 4_000]), dorm = T0 + 5 * DAY;
+  h.stores[ORE].value = 960_001n; h.stores[ORE].frac = 1_000n;
+  assert.deepEqual(workshopAt(h, dorm - 1), full(1, 4000, { dryAt: dorm, dryInput: 'Ore' }));
+  // at that second: dormant, at a dormant village's full speed — 4 ore an hour, which the thousandth that is left
+  // (and what it carries) lasts one second
+  assert.deepEqual(workshopAt(h, dorm), full(1, 2000, { dormant: true, dryAt: dorm + 1, dryInput: 'Ore' }));
+  assert.deepEqual(workshopAt(h, dorm + 1), { copies: 1, bps: 0, state: 'cold', lacking: ['Ore'], perHour: 0, dormant: true, dryAt: null, dryInput: null, t0: T0 });
+  assert.equal(stock(settleS1(h, dorm + HOUR), ORE), 0n, 'the last thousandth was used: the dry-out taken first would have left it');
+});
+
+test('how long an input lasts is counted from what its store holds, to the thousandth: one thousandth is not nothing, nothing is not one, and what a store carries over counts with either', () => {
+  // ore: 6 an hour made and 8 used, 2 an hour short. One thousandth lasts 3,600 / 2,000 of a second: one whole second
+  const holding = (value, frac) => { const h = ratesAppliedAt0(converting(0, 500, 6, 20, 1, [0, 0, 0])); h.stores[ORE].value = value; h.stores[ORE].frac = frac; return h; };
+  const short = { copies: 1, bps: 7500, state: 'short', lacking: ['Ore'], perHour: 3000, dormant: false, dryAt: null, dryInput: null, t0: T0 };
+  assert.deepEqual(workshopAt(holding(1n, 0n), T0), full(1, 4000, { dryAt: T0 + 1, dryInput: 'Ore' }), 'one thousandth: a second at full speed');
+  assert.deepEqual(workshopAt(holding(1n, 0n), T0 + 1), short);
+  assert.deepEqual(workshopAt(holding(0n, 0n), T0), short, 'nothing: short from the first second');
+  // nothing in the store and 3,000 / 3,600 of a thousandth carried over: that lasts a second too; 1,999 / 3,600 does not
+  assert.deepEqual(workshopAt(holding(0n, 3_000n), T0), full(1, 4000, { dryAt: T0 + 1, dryInput: 'Ore' }));
+  assert.deepEqual(workshopAt(holding(0n, 1_999n), T0), short);
 });

@@ -36,6 +36,6 @@ export function cacheBudget({ memoryGb = undefined, cores = undefined, touch = f
 /** What this browser says of its machine, for `cacheBudget`. */
 export function machineNow(nav = globalThis.navigator, win = globalThis) {
   let touch = false;
-  try { touch = !!win.matchMedia?.('(pointer: coarse)')?.matches; } catch { touch = false; }
+  try { touch = !!win.matchMedia?.('(pointer: coarse)')?.matches; } catch { /* a browser that cannot be asked: not taken for a phone */ }
   return { memoryGb: nav?.deviceMemory, cores: nav?.hardwareConcurrency, touch };
 }

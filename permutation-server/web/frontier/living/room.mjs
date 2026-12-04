@@ -30,7 +30,7 @@ export function tagsClearOf(tags, hushed, reach) {
 /**
  * What the one line under a reserve's row of figures names: `{kinds: [{unit, n}], rest, total}`, or null for an empty
  * reserve. `units`: `[{unit, n}]`, the troops the village holds that are in no host; `figures`: how many kinds stand
- * there as figures (the largest first). From close, each kind that stands there and, as `rest`, the count of the kinds
+ * there as figures (the largest first). From close, each kind that stands there and, as `rest`, the troops of the kinds
  * that do not; from the opening view a reserve of one kind is named, and one of several kinds is said as its whole
  * count (`kinds` empty: 「控え 500」).
  * One line for the yard, not one a figure: two lines side by side under two figures a step apart could not both
