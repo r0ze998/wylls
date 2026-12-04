@@ -490,7 +490,7 @@ claims. The header shows "Marker N/65" (your own hold).
   holds it any more. Your own claim planted is a success notice.
 - **Timing** (headless, as above). A player who builds, trains and sends every host to the marker (strategy
   `explore`) wins by exploration in **74 turns** with every nation, Ember's player at 73 in a tie with Aster's castles (seed 1;
-  over 40 seeds and reading delays the win comes at 81 [77–85], reports/paths-balance-4).
+  over 40 seeds, with the first order 0–15 turns late, the win comes at 81 [77–85], reports/paths-balance-4).
   Left alone, Dunmar's claim does not found before science or the castles end the game.
 - **The result screen** (§2): "Victory · Win path: Exploration · Your nation was the first to hold the unexplored marker
   for 65 turns." / "Defeat · Win path: Exploration · Dunmar held the unexplored marker for 65 turns before you did."
