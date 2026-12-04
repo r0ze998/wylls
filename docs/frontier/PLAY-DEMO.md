@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-04 (through #465: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448, #450, #454, #455, #458, #463, #465 are in; the keyboard focus inside the goal card and the drawer, #460 and #462, is not described here yet). Every number below is read from the code:
+Matches main as of 2026-12-04 (through #466: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448, #450, #454, #455, #458, #463, #465, #466 are in; section 7a describes the keys and the goal card's keyboard focus (#458, #460); where the focus lands in the drawer after Join or Build by keyboard (#462) and how the result screen scrolls its focused button into view (#466) are not described here yet). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
