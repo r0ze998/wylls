@@ -116,8 +116,9 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     check(A.st > 0 && inSight(A), `[${tag}] C1 one wheel step (300 px): the body scrolled, header + race line still in sight (${where(A)})`);
     await shot('1-wheel');
     for (let i = 0; i < 30 && A.st < A.sh - A.ch - 1; i++) { await page.mouse.wheel(0, 600); await sleep(120); A = await L(); }
-    await sleep(400);
-    A = await L();
+    // (verify-fix-loop60: the card's content can grow a few px while it scrolls — a redraw — so "the end" is wheeled to
+    //  again until it holds: one run read scrollTop 2954 of 2960 after the loop and failed C2 with the race line in sight)
+    for (let k = 0; k < 5; k++) { await sleep(400); A = await L(); if (A.st >= A.sh - A.ch - 2) break; await page.mouse.wheel(0, 600); }
     check(A.st >= A.sh - A.ch - 2 && inSight(A), `[${tag}] C2 wheeled to the end: header + race line still in sight (${where(A)})`);
     await shot('2-end');
     // C3 the keyboard: from the last control back through the body (Shift+Tab), then forward again (Tab)
