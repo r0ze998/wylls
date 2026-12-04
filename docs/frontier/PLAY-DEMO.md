@@ -551,7 +551,10 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   Under "What the other nations think of you" the card lists each nation's standing and whom it would vote for if the
   council met now — "Cinder: +7 · would vote for you", "Dunmar: -3 · would vote for nobody" — and sums it up: "If the
   council met now, 2 of 5 nations would vote for you (3 needed)."
-  **Nations you attack will not vote for you**: the castles and the council pull against each other.
+  **Nations you attack like you less** — −1 for every 25 troops they lose to you and −12 for each flag castle you take
+  from them, counted over the last 60 turns; aid wins them back (owner Q-LP49-3 (a): the card says "Nations you attack
+  like you less: …. Aid wins them back."). An attacked nation still votes for you once it likes you enough again (loop-play49:
+  Aster at +20 after you took its castle), so the castles and the council pull against each other.
 - **Chosen once.** "The council chose your nation last time (1/2). Chosen once more, you win." — or, for a rival, "The
   council chose Aster last time (1/2). Chosen once more, it wins." The last councils stay listed ("Turn 80: the council
   chose Aster." / "… chose nobody."). Notices: your nation chosen is a success notice ("The world council chose your
