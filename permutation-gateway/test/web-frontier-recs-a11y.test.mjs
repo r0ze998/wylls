@@ -116,3 +116,28 @@ test('Q-A11Y-3 (b): a notice is no live region of its own; its kind, turn and se
     assert.ok(h.includes('<div class="feed" id="feed"></div>\n  <div class="visually-hidden" id="feed-say" aria-live="polite"></div>'), page);
   }
 });
+
+test('Q-LP54-1 (b): two skip links first in the Tab order — the goal card and the Village tab — in both languages, hidden until focused, none to a place not there', async () => {
+  const { skipTarget, skipTo } = await import('../demo/src/skiplinks.mjs');
+  const src = read('../demo/src/skiplinks.mjs');
+  assert.match(src, /en: \{ nav: 'Skip links', goal: 'Skip to the goal card', tabs: 'Skip to the village tabs' \}/);
+  assert.match(src, /ja: \{ nav: 'スキップリンク', goal: '目標のカードへ移る', tabs: '村のタブへ移る' \}/);
+  assert.match(src, /doc\.body\.prepend\(nav\);/, 'first in the page');
+  assert.match(src, /#demo-skip a\{position:fixed;[^}]*transform:translateY\(calc\(-100% - 16px\)\)\}\n#demo-skip a:focus\{transform:none;/, 'hidden until focused');
+  assert.match(read('../demo/src/page-app.mjs'), /import \{ startSkipLinks \} from '\.\/skiplinks\.mjs';/);
+  // a small document: the card and the dock
+  const attrs = new Map();
+  const el = (o = {}) => ({ hidden: false, dataset: {}, closest: () => null, getClientRects: () => [1], getAttribute: k => attrs.get(k) ?? null, setAttribute: (k, v) => attrs.set(k, v), focus() { doc.activeElement = this; }, ...o });
+  const card = el({ id: 'demo-goal' }), village = el({ dataset: { act: 'tab', tab: 'holding' } }), map = el({ dataset: { act: 'tab', tab: 'map' } });
+  const doc = { activeElement: null, getElementById: id => (id === 'demo-goal' ? card : null), querySelectorAll: () => [map, village] };
+  assert.equal(skipTarget(doc, 'goal'), card);
+  assert.equal(skipTarget(doc, 'tabs'), village);
+  assert.equal(skipTo(doc, 'goal'), true);
+  assert.equal(attrs.get('tabindex'), '-1', 'the card holds the focus without becoming a Tab stop');
+  assert.equal(skipTo(doc, 'tabs'), true);
+  assert.equal(doc.activeElement, village);
+  card.hidden = true;
+  const before = { ...doc, querySelectorAll: () => [map] };
+  assert.equal(skipTarget(before, 'goal'), null, 'before joining: no card shown');
+  assert.equal(skipTarget(before, 'tabs'), null, 'before joining: no Village tab');
+});

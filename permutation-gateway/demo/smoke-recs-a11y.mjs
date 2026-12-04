@@ -19,6 +19,10 @@
 //       region); #feed-say is the one polite region, and a notice that comes is said there as a text copy — the kind, the
 //       turn and the sentence with separators (": " / ". "), no button name ("Close", "View" / 「閉じる」「見る」); every
 //       notice on screen during the play has its copy said
+//   S54 (Q-LP54-1 (b), WCAG 2.4.1) from the top of the page (focus on nothing), Tab 1 = "Skip to the goal card" /
+//       「目標のカードへ移る」 and Tab 2 = "Skip to the village tabs" / 「村のタブへ移る」, each hidden until focused (off
+//       screen, then inside the window); Enter on the first → the focus on the goal card and the next Tab inside it; Enter on
+//       the second → the focus on the dock's Village tab
 //   A5  (Q-A11Y-5 (b)) More → Settings → Motion "Off", then "Reduced": no CSS animation runs (document.getAnimations(),
 //       running CSS animations/transitions = 0, as with the system's reduce-motion setting); "Full" again: they run again
 import { chromium } from 'playwright-core';
@@ -170,6 +174,43 @@ async function a3(TAG, page, lang) {
   check(r.toasts.length > 0 && missing.length === 0, `${TAG} A3 every notice shown (${r.toasts.length}) was said${missing.length ? ` — not said: ${missing.slice(0, 2).join(' | ')}` : ''}`);
 }
 
+/** The sequential-focus starting point at the very top of the document (as a page just loaded): a throw-away focusable
+ *  first child of <body> takes the focus and leaves; the next Tab goes to the first focusable thing of the page. */
+const fromTop = page => page.evaluate(() => { const x = document.createElement('span'); x.tabIndex = -1; document.body.prepend(x); x.focus(); x.remove(); });
+/** S54: the skip links. */
+async function s54(TAG, page, lang, vw, vh) {
+  const WANT = lang === 'ja' ? ['目標のカードへ移る', '村のタブへ移る'] : ['Skip to the goal card', 'Skip to the village tabs'];
+  const top = async () => { await page.evaluate(() => { document.activeElement?.blur?.(); window.getSelection?.()?.removeAllRanges?.(); }); await page.mouse.click(Math.round(vw / 2), Math.round(vh / 2)).catch(() => {}); await page.evaluate(() => { document.activeElement?.blur?.(); document.body.focus(); }); };
+  const box = sel => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, b: r.bottom, w: r.width }; }, sel);
+  const before = await box('#demo-skip [data-skip="goal"]');
+  // (from the top: Tab once and twice)
+  await page.goto(page.url()); // (a clean start of the Tab order: the page reloaded — the saved world comes back joined)
+  for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
+  for (let i = 0; i < 6 && vw < 700 && vw > vh && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); }
+  for (let i = 0; i < 30 && !(await page.evaluate(() => [...document.querySelectorAll('#demo-skip a')].every(a => !a.hidden))); i++) await sleep(300);
+  for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) { await page.locator('[data-act="drawer-close"]').first().evaluate(e => e.click()).catch(() => {}); await sleep(500); }
+  await fromTop(page);
+  const seen = [];
+  for (let k = 0; k < 2; k++) {
+    await page.keyboard.press('Tab'); await sleep(250);
+    seen.push(await page.evaluate(() => { const a = document.activeElement, r = a.getBoundingClientRect(); return { skip: a.dataset?.skip ?? null, text: (a.textContent || a.tagName).trim().slice(0, 40), inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.width > 0 }; }));
+  }
+  check(seen[0]?.skip === 'goal' && seen[0].text === WANT[0] && seen[0].inView && seen[1]?.skip === 'tabs' && seen[1].text === WANT[1] && seen[1].inView && (!before || before.b <= 0),
+    `${TAG} S54 Tab 1 → "${seen[0]?.text}", Tab 2 → "${seen[1]?.text}" (each in sight when focused: ${seen.map(s => s.inView).join('/')}); unfocused it stood off screen (bottom ${before ? Math.round(before.b) : 'none'})`);
+  // Enter on the goal link
+  await fromTop(page);
+  await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await sleep(400);
+  const g = await page.evaluate(() => document.activeElement?.id ?? '');
+  await page.keyboard.press('Tab'); await sleep(200);
+  const g2 = await page.evaluate(() => !!document.getElementById('demo-goal')?.contains(document.activeElement) && document.activeElement?.id !== 'demo-goal');
+  check(g === 'demo-goal' && g2, `${TAG} S54 Enter on "${WANT[0]}" → focus #${g || 'BODY'}; the next Tab inside the card ${g2}`);
+  // Enter on the tabs link
+  await fromTop(page);
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await sleep(400);
+  const t = await AE(page);
+  check(t.act === 'tab' && t.tab === 'holding', `${TAG} S54 Enter on "${WANT[1]}" → focus on ${say1(t)} (expected the Village tab)`);
+}
+
 /** A5: the in-game motion setting stills the CSS animations. */
 async function a5(TAG, page) {
   const running = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && (a instanceof CSSAnimation || a instanceof CSSTransition)).map(a => `${a.effect?.target?.id || a.effect?.target?.className?.baseVal || a.effect?.target?.className || '?'}:${a.animationName ?? a.transitionProperty}`));
@@ -220,6 +261,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
     if (on('a4')) await a4(TAG, page, phone);
     if (on('a2')) await a2(TAG, page);
     if (on('a3')) await a3(TAG, page, lang);
+    if (on('s54')) await s54(TAG, page, lang, ...view.split('x').map(Number));
     if (on('a5')) await a5(TAG, page);
     if (on('r56')) await r56(TAG, page, lang, Number(view.split('x')[1]));
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-end.png` }).catch(() => {});
