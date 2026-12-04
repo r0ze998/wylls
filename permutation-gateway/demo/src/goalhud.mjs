@@ -2269,6 +2269,21 @@ export function revealInCard(card, el, pad = 8) {
   if (d) card.scrollTop += d;
   return d;
 }
+/**
+ * (recs-a11y, owner Q-LP56-1 (b), loop-play56 nit-2) The result screen closed ("Keep looking", or Escape, which presses it):
+ * the focus goes to the goal card's own result button — "You won — Play again" / 「勝利 — もう一度遊ぶ」, the card the player
+ * was just reading about, whose name says the result — not to <body> (5/5 keyboard games: the next Tab started again from
+ * the top bar). The WAI-ARIA APG modal dialog pattern: on close the focus goes to the element that invoked the dialog, or
+ * to "a logical work flow" element when that one is gone (here no control opened the screen: the game's end did);
+ * WCAG 2.2 SC 2.4.3 Focus Order. No scroll of the page (preventScroll); the card itself scrolls to show it (verify-pr475).
+ * → whether the button took the focus.
+ */
+export function resultClosedFocus(card, doc = card?.ownerDocument) {
+  const again = card && !card.hidden ? card.querySelector?.('header .dg-again[data-demo-reset]') : null;
+  if (!again || again.disabled || again.hidden) return false;
+  again.focus({ preventScroll: true }); revealInCard(card, again);
+  return doc?.activeElement === again;
+}
 export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upright' } = {}) {
   if (!doc?.addEventListener) return;
   const win = doc.defaultView;
@@ -2420,7 +2435,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   doc.addEventListener('click', e => {
     const b = e.target.closest?.('[data-dr]');
     if (!b) return;
-    if (b.dataset.dr === 'look') { dismissed = last?.result?.bell ?? true; doc.getElementById('demo-result')?.remove(); }
+    if (b.dataset.dr === 'look') { dismissed = last?.result?.bell ?? true; doc.getElementById('demo-result')?.remove(); resultClosedFocus(card, doc); }
   });
   // (Q-LP38-1 (a): the page's guide offers "Play again" once the game has a result — screens/onboarding.mjs endedGuide,
   //  `data-act="demo-again"` — and it is the demo's own: a press on a data-demo-reset="now" control, which boot.mjs answers)
