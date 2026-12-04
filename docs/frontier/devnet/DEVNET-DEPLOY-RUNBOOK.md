@@ -412,6 +412,8 @@ node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile
   --program-keypair ~/wylls-devnet-keys/program-playable.json \
   --upgrade-authority ~/wylls-devnet-keys/authority.json \
   --approved-sha256 <file_sha256 from the first line>
+#   the program already exists (the live world 3): the gate refuses this unless an upgrade r0ze approved adds
+#   --upgrade-existing-program <programId>, and the .so must equal the profile's program.expectedSha256
 ```
 
 `program-playable.json` is a second program keypair, made like `program.json` in §2 (the playable lane is its own
@@ -422,7 +424,11 @@ and `--max-len 4308992` (P14 b's `.so`; it was 4575232 for `da3dc1aa…`); the a
 profile's; the playable profile's cap is 8,388,608 B.
 
 The script runs these and stops at the first failure: `solana --version` (4.0.0 or newer), `solana address` on both
-key files (they must match the profile), `solana balance`, then this deploy command:
+key files (they must match the profile), `solana program show <programId>` (the existence probe: an existing program —
+the playable profiles' `GGFRJr9d…` is the LIVE world 3 — is refused unless `--upgrade-existing-program <programId>`
+names it for an upgrade r0ze approved; the flag on a free id, or a failed probe, is refused too), `solana balance`, then
+this deploy command. Before any of them the gate also requires the `.so`'s `file_sha256` to equal the profile's
+`program.expectedSha256` when the profile records one (fix-tool-guards; the same comparison as `preflight.mjs` so.sha256):
 
 ```sh
 solana program deploy permutation-frontier/target/deploy/permutation_frontier.so --url https://api.devnet.solana.com \
