@@ -583,3 +583,63 @@ test('C10: a PR line with leading whitespace is refused and listed (not written 
     assert.ok(!r.read(RV).split('\n').some(l => /^\s+\S/.test(l)), 'the indented line is not written');
   } finally { r.rm(); }
 });
+
+// merge-queue-33 §#468: node-key-reviewed.txt passed 1 MiB on main (#465/#466). `git show main:…` with Node's default
+// 1 MiB maxBuffer died with ENOBUFS, the error was swallowed into '' and main's side was read as EMPTY (exit 2, file
+// rewritten to 1 line). Both sides here carry > 1 MiB of review text (long accumulated reasons, as on main).
+const PAD = n => `${'[earlier re-pin note; merged-tree closure] '.repeat(Math.ceil(n / 43)).slice(0, n)}`;
+test('#468 shape: a reviewed file over 1 MiB on both sides merges like a small one (no ENOBUFS → empty main side)', () => {
+  const r = repo();
+  try {
+    const ns = ['a', 'b', 'c', 'd'];
+    r.write(Object.fromEntries(ns.map(n => [t(n), body(n)])));
+    const big = n => `${PAD(300_000)} base review of ${n}`;
+    r.reviewed(...ns.map(n => r.entry(t(n), big(n))));
+    r.relist(); r.commit('base');
+    assert.ok(r.read(RV).length > 1 << 20, 'the fixture file is over 1 MiB');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ [t('new')]: body('new') });
+    r.reviewed(...ns.map(n => r.entry(t(n), big(n))), r.entry(t('new'), '[PR review] new adds only'));
+    r.relist(); r.commit('pr: one new reviewed test');
+    r.git('checkout', '-q', 'main');
+    r.write({ ...LIB_MAIN });
+    r.reviewed(...ns.map(n => r.entry(t(n), `[main re-pin] ${big(n)}`)));
+    r.relist(); r.commit('main: lib change, all re-pinned');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 0, res.stdout.slice(0, 4000) + res.stderr.slice(0, 4000));
+    finish(r, res);
+    const text = r.read(RV);
+    assert.ok(text.length > 1 << 20, 'still over 1 MiB after the merge');
+    assert.ok(text.startsWith(HEADER));
+    for (const n of ns) assert.ok(entryOf(text, t(n))?.endsWith(`[main re-pin] ${big(n)}`), `main's line for ${n} kept`);
+    assert.ok(entryOf(text, t('new'))?.endsWith('[PR review] new adds only'));
+    assert.equal(lines(text).length, ns.length + 1);
+    assert.match(res.stdout, /totals: added 1, re-pinned 1, dropped 0, refused 0, needs review 0/);
+  } finally { r.rm(); }
+});
+
+test('#468: a git failure (show / archive) exits 1 and writes nothing — never read as an empty side', () => {
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  for (const sub of ['show', 'archive']) {
+    const r = repo();
+    const bin = mkdtempSync(path.join(os.tmpdir(), 'repin-fakegit-'));
+    try {
+      baseWithPr(r, () => { r.write({ [t('a')]: `${body('a')}// PR edit\n` }); r.reviewed(r.entry(t('a'), 'a reviewed again by the PR'), r.entry(t('b'), 'base review of b')); });
+      r.git('checkout', '-q', 'main');
+      r.write({ ...LIB_MAIN });
+      r.reviewed(r.entry(t('a'), '[main re-pin] base review of a'), r.entry(t('b'), '[main re-pin] base review of b'));
+      r.relist(); r.commit('main');
+      r.git('checkout', '-q', 'pr');
+      mergeConflicted(r);
+      const before = { rv: r.read(RV), list: r.read(LIST) };
+      writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = ${sub} ] && { echo "fatal: injected ${sub} failure" >&2; exit 128; }; done\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+      const res = spawnSync(process.execPath, [path.join(r.dir, 'scripts/ci/repin-node-key-reviewed.mjs')], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      assert.equal(res.status, 1, `${sub}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stderr, new RegExp(`injected ${sub} failure[\\s\\S]*nothing was written`), sub);
+      assert.equal(r.read(RV), before.rv, `${sub}: node-key-reviewed.txt untouched (conflict markers still there)`);
+      assert.equal(r.read(LIST), before.list, `${sub}: node-key-tests.txt untouched`);
+    } finally { r.rm(); rmSync(bin, { recursive: true, force: true }); }
+  }
+});

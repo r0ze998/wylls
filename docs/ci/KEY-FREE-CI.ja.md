@@ -142,7 +142,7 @@
 | 2 | REFUSED か NEEDS REVIEW が 1 件以上（`--check` の結果より優先）。2 つのファイルは書き換え済み | commit せず、挙がった試験を読み直す |
 | 3 / 5 / その他 | REFUSED・NEEDS REVIEW は無いが、最後の `--check` が失敗（3 = `node-key-tests.txt` が古い、5 = `node-key-reviewed.txt` に問題）。scanner の stderr も出る | stderr の行を直して、もう一度 |
 | 64 | マージの途中でも、マージの commit でもなく、`--main`・`--pr` も無い。何も書かない | 引数を渡す |
-| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git の失敗（ref が無いなど） | stderr を読む |
+| 1 | どちらかの側の木を検査できなかった（scanner が 0・3・5 以外で終わった）、`--closure-report` が失敗した、または git・tar・scanner の失敗（ref が無い、起動できない、出力が buffer をあふれた、など。`git show` で失敗したときも、そのファイルを空とは読みません）。2 つのファイルは走らせる前のまま（書き換えていたら元に戻す） | stderr を読む |
 
 **初めてのレビューは書きません**
 
