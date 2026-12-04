@@ -65,9 +65,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
   left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on, counted to the turn the world JUDGES the win: one turn before the turn the record stamps
-  on its third tech (a rival learns in its turn's orders, and the turn before is judged after them), at least 1 while it
-  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns
+  tech; from its first tech on, counted to the turn the world JUDGES the win: the turn the record stamps on its third
+  tech (owner Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate,
+  loop-play50 BREAK-1, had counted to one turn before the stamp under the old judge). The turns
   are counted from where its research really started: when your village was placed after that turn's rival orders, a
   rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
   when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
