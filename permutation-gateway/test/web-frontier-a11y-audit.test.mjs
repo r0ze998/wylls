@@ -198,3 +198,35 @@ test('fix-458: the finished-world reload browser check runs in key-tests (it joi
   assert.ok(read('../demo/smoke-cover-keys.mjs').includes('K5 the upright notice stands: the focus is on "Continue sideways anyway"'));
   assert.ok(read('../demo/test-gaps-26-fence.mjs').includes('F7 the upright notice stands: the focus is on "Continue sideways anyway", not under it'));
 });
+
+test('fix-loop56 BREAK-1: a focused result button below the card\'s fold is scrolled into the card\'s own view (not the page)', async () => {
+  const { revealInCard, resultKeys } = await import('../demo/src/goalhud.mjs');
+  // a card 17–358 px (border 2) that scrolls; its buttons laid out at content y 457–499 (667x375, loop-play56)
+  const card = { scrollTop: 0, clientTop: 2, clientHeight: 339, getBoundingClientRect() { return { top: 17, bottom: 358 }; }, contains: x => x !== card && !!x?.inCard };
+  const btn = (y0, y1) => ({ inCard: true, getBoundingClientRect: () => ({ top: y0 - card.scrollTop, bottom: y1 - card.scrollTop }) });
+  const look = btn(474, 516);
+  assert.equal(revealInCard(card, look), 516 + 8 - (19 + 339), 'scrolled by just enough, 8 px clear of the bottom edge');
+  assert.equal(card.scrollTop, 166);
+  const r = look.getBoundingClientRect(); assert.ok(r.top >= 19 && r.bottom <= 358, 'now in the card\'s visible box');
+  assert.equal(revealInCard(card, look), 0, 'already in sight: no move (block "nearest")');
+  const title = btn(40, 76);
+  assert.equal(revealInCard(card, title), 40 - 8 - 19 - 166, 'above the visible part: scrolled up to it');
+  card.scrollTop = 0;
+  assert.equal(revealInCard(card, btn(10, 900)), -17, 'taller than the box: its top is shown');
+  card.scrollTop = 0;
+  assert.equal(revealInCard(card, { getBoundingClientRect: () => ({ top: 600, bottom: 640 }) }), 0, 'not inside the card: nothing');
+  assert.equal(revealInCard(null, look), 0); assert.equal(revealInCard(card, {}), 0, 'no layout (node): nothing');
+  assert.equal(card.scrollTop, 0);
+  // wired: the screen's first focus and its Tab ring reveal the button in .dr-card; the page is never scrolled (preventScroll stays)
+  const doc = fakeDoc();
+  const again = doc.el('again'), lk = doc.el('look'), box = doc.el('box', [again, lk]);
+  const dr = { scrollTop: 0, clientTop: 0, clientHeight: 100, getBoundingClientRect: () => ({ top: 0, bottom: 100 }), contains: x => x === again || x === lk };
+  box.querySelector = sel => (sel === '.dr-card' ? dr : sel === '[data-dr="look"]' ? lk : null);
+  for (const [b, y] of [[again, 300], [lk, 300]]) b.getBoundingClientRect = () => ({ top: y - dr.scrollTop, bottom: y + 40 - dr.scrollTop });
+  doc.result = box; resultKeys(doc).pull();
+  assert.equal(doc.activeElement, lk); assert.equal(dr.scrollTop, 248, 'first focus: "Keep looking" scrolled into the card\'s view');
+  dr.scrollTop = 0; doc.fire('keydown', key('Tab'));
+  assert.equal(doc.activeElement, again); assert.equal(dr.scrollTop, 248, 'Tab: "Play again" scrolled into view as well');
+  const src = read('../demo/src/goalhud.mjs');
+  assert.doesNotMatch(src.slice(src.indexOf('export function resultKeys'), src.indexOf('export function startGoalHud')), /\.focus\(\)|scrollIntoView/, 'the dialog\'s focus() keeps preventScroll and nothing walks up to scroll the page or the map');
+});

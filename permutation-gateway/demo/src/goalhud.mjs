@@ -972,13 +972,16 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
   const [bps, max] = sm.disc, nT = sm.techs.length, need = sm.need, nN = Math.max(sm.at?.length ?? 0, g.favours?.length ?? 0, me + 1);
   // (a record without learn bells: the player's own known techs as learned long ago, no other nation's)
   const L = Array.from({ length: nN }, (_, n) => (Array.isArray(sm.at?.[n]) ? sm.at[n].map(b => (Number.isInteger(b) ? b : null)) : sm.techs.map(x => (n === me && x.known ? -Infinity : null))));
-  // (the player's own price: the record's, until a learn played after `at` makes it cheaper — then from its knownBy now
-  //  plus those learns; another nation's: from the learn bells)
+  // (the player's own price: the record's in turn `at`; from the next turn on, from its knownBy now plus the learns played
+  //  after `at` — fix-loop57, loop-play57 nit-1: a tech learned first IN turn `at` is in knownBy but not yet in the record's
+  //  cost, which drops only from the next turn (demoscience.mjs othersOf: the first learners do not discount on their own
+  //  bell), so the record's price kept for every later turn read ~10 turns long for the rest of that turn. Another
+  //  nation's price: from the learn bells)
   const price = k => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, k))) / 10_000);
   const costAt = (n, i, T) => {
     if (n !== me) return price(L.filter((x, m) => m !== n && x[i] !== null && x[i] < T).length);
     const extra = L.filter((x, m) => m !== me && x[i] !== null && x[i] > at && x[i] < T).length;
-    return extra || !Number.isFinite(sm.techs[i].cost) ? price(sm.techs[i].knownBy + extra) : sm.techs[i].cost;
+    return T > at || !Number.isFinite(sm.techs[i].cost) ? price(sm.techs[i].knownBy + extra) : sm.techs[i].cost;
   };
   const cheapest = (n, T, left) => { let best = -1; for (let i = 0; i < nT; i++) if (L[n][i] === null && (best < 0 || left(i) < left(best))) best = i; return best; };
   const ais = L.map((_, n) => n).filter(n => n !== me && g.favours?.[n] === 'science').map(n => {
@@ -1706,7 +1709,7 @@ const CSS = `
 #demo-goal.composing{z-index:37}
 #demo-goal.dg-short:not(.dg-forced) .dg-body{display:none}
 #demo-goal.dg-forced{z-index:37}
-#demo-goal.dg-tight .dg-me,#demo-goal.dg-tight .dg-ended,#demo-goal.dg-tight .dg-rule,#demo-goal.dg-tight .dg-rival,#demo-goal.dg-tight .dg-muted{display:none}
+#demo-goal.dg-tight:not(.dg-judged) .dg-me,#demo-goal.dg-tight:not(.dg-judged) .dg-ended,#demo-goal.dg-tight:not(.dg-judged) .dg-rule,#demo-goal.dg-tight:not(.dg-judged) .dg-rival,#demo-goal.dg-tight:not(.dg-judged) .dg-muted{display:none}
 .demo-castle{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 11px/1 system-ui,sans-serif}
 .demo-castle svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .demo-caravan{position:fixed;z-index:2;pointer-events:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:2px solid;box-shadow:0 1px 3px rgba(0,0,0,.6);font:700 9px/9px system-ui,sans-serif;color:#fff;text-align:center}
@@ -2096,6 +2099,26 @@ export function standingsHtml(rows, t = T()) {
  * phone is turned upright or "Continue sideways anyway" is pressed) the focus comes to "Keep looking" — `pull`, also the
  * result screen's own first focus. → `{pull, above}`, or undefined without a document.
  */
+/**
+ * (fix-loop56, loop-play56 BREAK-1) The result card is its own scroll box (`.dr-card`, max-height 92vh): on a short window
+ * (a phone sideways, 667x375) its buttons start below the fold. resultKeys focuses with preventScroll — for the PAGE and the
+ * map behind the dialog, which must not move — so the browser did not scroll the card either, and "Keep looking" took the
+ * focus out of sight (y 493-532 of 375; Tab to "Play again" the same) — WCAG 2.2 SC 2.4.11 Focus Not Obscured. This scrolls
+ * the card ITSELF, only as far as needed to show `el` (the `block: 'nearest'` of scrollIntoView, without its walk up the
+ * ancestors: scrollTop of this one box, nothing else), `pad` px clear of its edge; an element taller than the box shows its top.
+ * → the scrollTop change asked (0: already in sight, or no layout — node, a fake page).
+ */
+export function revealInCard(card, el, pad = 8) {
+  if (!card?.getBoundingClientRect || !el?.getBoundingClientRect || card === el || !card.contains?.(el)) return 0;
+  const c = card.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const top = c.top + (card.clientTop || 0), bottom = top + card.clientHeight;
+  let d = 0;
+  if (r.bottom + pad > bottom) d = r.bottom + pad - bottom;
+  if (r.top - d - pad < top) d = r.top - pad - top;
+  d = Math.round(d);
+  if (d) card.scrollTop += d;
+  return d;
+}
 export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upright' } = {}) {
   if (!doc?.addEventListener) return;
   const win = doc.defaultView;
@@ -2125,10 +2148,15 @@ export function resultKeys(doc, { coverId = 'demo-cover', uprightId = 'demo-upri
     e.preventDefault();
     all[i < 0 ? 0 : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true });
   }, true);
-  doc.addEventListener('focusin', e => { const b = box(); if (b && !b.contains(e.target)) pull(); }, true);
+  // (fix-loop56 BREAK-1: a button of the screen that takes the focus — its first focus, the Tab ring, a click — is scrolled
+  //  into the card's own view: revealInCard; the page and the map stay as they are)
+  const reveal = (b, el) => revealInCard(b.querySelector('.dr-card'), el);
+  doc.addEventListener('focusin', e => { const b = box(); if (!b) return; if (!b.contains(e.target)) pull(); else reveal(b, e.target); }, true);
   // (what lifts a modal above it: the cover leaving <body>, the body class "Continue sideways anyway" sets, a turn of the phone)
   if (win?.MutationObserver && doc.body) new win.MutationObserver(pull).observe(doc.body, { childList: true, attributes: true, attributeFilter: ['class'] });
-  win?.addEventListener?.('resize', pull);
+  // (a turn of the phone changes the card's height: the focused button back in its view — on resize only, not on every
+  //  body change, so a player who scrolled the card up to read it is not pulled back down by a notice)
+  win?.addEventListener?.('resize', () => { pull(); const b = box(); if (b && !above() && b.contains(doc.activeElement)) reveal(b, doc.activeElement); });
   return { pull, above };
 }
 /** Start the card, the flags and the result screen (once; the page's document). */
@@ -2266,6 +2294,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     // (fix-loop55, loop-play55 nit-1: a phone composing a march trims the card to its castles — `composing` hides the
     //  claim, rule and muted lines —, but once the game has a result the card stands as judged (PLAY-DEMO "After the
     //  result"): the ended line and every "at the end (turn N)" row stay, with a march drafted too)
+    // (fix-desktop-judged, D-verify-pr463-1: the same holds for a desktop's tight rail — `dg-tight`, a march drafted with
+    //  under 420px above the rail's top item, e.g. "While you wait" standing — the card keeps them and scrolls inside)
     card.classList.toggle('dg-judged', !!m.result);
     if (!force && pressing && Date.now() - pressing < 3000) return;
     const was = doc.activeElement, wasIn = !!was && (was === card || card.contains(was));
