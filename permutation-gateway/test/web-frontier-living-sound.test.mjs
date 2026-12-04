@@ -3,7 +3,7 @@
 // is unlocked by a first press.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SOUND, zoomLevel, heardAt, sceneOf, createAmbience, KNOCK_EVERY, CREAK_EVERY } from '../../permutation-server/web/frontier/living/sound.mjs';
+import { SOUND, zoomLevel, heardAt, sceneOf, createAmbience, KNOCK_EVERY, CREAK_EVERY, SETUPS } from '../../permutation-server/web/frontier/living/sound.mjs';
 
 const size = { width: 1440, height: 900 };
 const view = { x: 1000, y: -300, zoom: 1.5 };
@@ -139,9 +139,9 @@ test('what is heard, whole: the loudest of each kind whatever the order they wer
  * A stand-in for Web Audio that writes down, in order, every node that is made, every value that is set and every
  * connection: `log` — `[node, …what]`; nodes are named by their kind and the order they were made in (`gain1` is the
  * first gain). The page's clock stands at `time`. It makes no sound: what is held below is what WOULD be asked of
- * a browser.
+ * a browser. `closing()`: what a context's `close()` gives back (a browser gives a promise, which may be refused).
  */
-function standInAudio({ panner = true, state = 'running', time = 10 } = {}) {
+function standInAudio({ panner = true, state = 'running', time = 10, closing = () => undefined } = {}) {
   const log = [], made = {}, contexts = [];
   const name = kind => `${kind}${(made[kind] = (made[kind] ?? 0) + 1)}`;
   const param = (node, what) => ({
@@ -152,11 +152,11 @@ function standInAudio({ panner = true, state = 'running', time = 10 } = {}) {
     setTargetAtTime: (v, t, c) => { log.push([node, what, 'toward', v, t, c]); },
   });
   // (what a node has beyond its name and its `connect` is laid on it with its setters: a spread would lose them)
-  const node = (kind, more = () => ({})) => { const n = name(kind), o = { name: n, connect: to => { log.push([n, 'to', to.name]); } }; return Object.defineProperties(o, Object.getOwnPropertyDescriptors(more(n))); };
+  const node = (kind, more = () => ({})) => { const n = name(kind), o = { name: n, connect: to => { log.push([n, 'to', to.name]); }, disconnect: () => { log.push([n, 'off']); } }; return Object.defineProperties(o, Object.getOwnPropertyDescriptors(more(n))); };
   class Context {
     constructor(opts) { this.opts = opts; this.sampleRate = 4.25; this.currentTime = time; this.state = state; this.destination = { name: 'speakers' }; this.resumed = 0; this.closed = 0; contexts.push(this); }
     resume() { this.resumed++; return Promise.resolve(); }
-    close() { this.closed++; this.state = 'closed'; }
+    close() { this.closed++; this.state = 'closed'; return closing(); }
     createGain() { return node('gain', n => ({ gain: param(n, 'gain') })); }
     createBuffer(channels, length, rate) { const data = new Float32Array(length); this.noise = { channels, length, rate, data }; return { name: 'noise', getChannelData: c => (c === 0 ? data : null) }; }
     createBufferSource() { return node('source', n => ({ set buffer(v) { log.push([n, 'buffer', v.name]); }, set loop(v) { log.push([n, 'loop', v]); }, start: (...a) => { log.push([n, 'start', ...a]); } })); }
@@ -235,11 +235,15 @@ test('the page\'s switch is the switch: muted there the whole is at nothing — 
     a.update({ ...quiet, forge: { level: 1, pan: 0, hammer: true, phase: 0.1 } }, { now: 2.1 });
     assert.equal(a.state().played.clink, 1);
     assert.ok(audio.taken().every(l => l[2] !== 'speakers'), 'nothing goes to the speakers but through the whole');
-    // stopped: the context is closed, the switch is let go, and a later picture makes nothing
+    // stopped: the whole is taken off the speakers, the context is closed, the switch is let go — and a later
+    // picture makes nothing
     a.stop();
+    assert.deepEqual(audio.taken(), [['gain1', 'off']]);
     assert.deepEqual([ac.closed, sw.offs, sw.listening(), a.state().on, a.state().context], [1, 1, 0, false, null]);
     assert.equal(a.update({ ...quiet, cart: { level: 1, pan: 0 } }, { now: 9 }), false);
     assert.deepEqual([audio.contexts.length, audio.taken()], [1, []]);
+    a.stop();
+    assert.deepEqual([ac.closed, sw.offs, audio.taken()], [1, 1, []], 'stopped twice is stopped once');
   });
 });
 
@@ -326,6 +330,14 @@ test('the mallet and the axle: no sound at the first look, then one each time it
     early.update(build, { now: KNOCK_EVERY(0) });
     assert.equal(early.state().played.knock, 1);
     early.stop();
+    // a look that names no moment is a look at the clock's start: the knock after it comes at its time from there
+    const unsaid = createAmbience({ pageAudio: sw, random: dealt(0, 0, 0, 0, 0, 0, 0, 0, 0) });
+    unsaid.update(build);
+    unsaid.update(build, { now: KNOCK_EVERY(0) - 0.001 });
+    assert.equal(unsaid.state().played.knock, 0);
+    unsaid.update(build, { now: KNOCK_EVERY(0) });
+    assert.equal(unsaid.state().played.knock, 1);
+    unsaid.stop();
   });
   const wheels = standInAudio(), sw2 = standInSwitch();
   await withAudio(wheels.Context, () => {
@@ -370,21 +382,39 @@ test('a browser that cannot: no audio at all, one that says no, one without side
   // an older name for the same thing is taken
   const old = standInAudio();
   await withAudio(old.Context, () => { const a = createAmbience({ pageAudio: standInSwitch() }); assert.equal(a.update(quiet, { now: 1 }), true); assert.equal(old.contexts.length, 1); a.stop(); }, 'webkitAudioContext');
-  // a context that refuses to be made: nothing now, and the next picture asks again
+  // a context that refuses to be made: nothing now, the next picture asks again — and after three such tries no
+  // picture asks any more (a browser that cannot is not asked ten times a second for as long as the page is open)
+  assert.equal(SETUPS, 3);
   let tries = 0;
   await withAudio(class { constructor() { tries++; throw new Error('not allowed'); } }, () => {
     const a = createAmbience({ pageAudio: standInSwitch() });
     assert.deepEqual([a.update(quiet, { now: 1 }), a.update(quiet, { now: 2 }), tries, a.state().on], [false, false, 2, false]);
+    for (let i = 3; i < 60; i++) a.update(quiet, { now: i });
+    assert.equal(tries, 3);
   });
-  // a context that breaks while it is set up is let go: the next picture starts anew, and that one sounds
+  // a context that breaks while it is set up is let go — closed, not left to the page —: the next picture starts
+  // anew, and that one sounds
   const half = standInAudio(), makeGain = half.Context.prototype.createGain;
   let gains = 0;
   half.Context.prototype.createGain = function createGain() { if (gains++ === 0) throw new Error('once'); return makeGain.call(this); };
   await withAudio(half.Context, () => {
-    const a = createAmbience({ pageAudio: standInSwitch() });
-    assert.deepEqual([a.update(quiet, { now: 1 }), a.state().on, a.update(quiet, { now: 2 }), a.state().on, half.contexts.length], [false, false, true, true, 2]);
+    const sw = standInSwitch(), a = createAmbience({ pageAudio: sw });
+    assert.deepEqual([a.update(quiet, { now: 1 }), a.state().on, half.contexts.length, half.contexts[0].closed, sw.listening()], [false, false, 1, 1, 0]);
+    assert.deepEqual([a.update(quiet, { now: 2 }), a.state().on, half.contexts.length, half.contexts[1].closed, sw.listening()], [true, true, 2, 0, 1]);
     a.stop();
   });
+  // one that breaks at each of its later steps — its noise, the page's switch — is closed as well, every time: fifty
+  // pictures of such a browser make three contexts and leave none open, and nobody listening to the switch
+  for (const breaks of ['createBuffer', 'onChange']) {
+    const bad = standInAudio(), sw = standInSwitch();
+    if (breaks === 'createBuffer') bad.Context.prototype.createBuffer = () => { throw new Error('no room'); };
+    else sw.onChange = () => { throw new Error('no switch'); };
+    await withAudio(bad.Context, () => {
+      const a = createAmbience({ pageAudio: sw });
+      for (let i = 0; i < 50; i++) assert.equal(a.update(quiet, { now: i }), false, `${breaks}, picture ${i}`);
+      assert.deepEqual([bad.contexts.length, bad.contexts.map(c => c.closed), sw.listening(), a.state().on], [3, [1, 1, 1], 0, false], breaks);
+    });
+  }
   // no stereo: every sound goes straight to the whole
   const mono = standInAudio({ panner: false });
   await withAudio(mono.Context, () => {
@@ -417,4 +447,104 @@ test('a browser that cannot: no audio at all, one that says no, one without side
     assert.equal(a.update(quiet, { now: 1 }), false);
     a.stop();
   });
+});
+
+test('the edges of hearing, to the number: at 1.15 of the half picture a thing is still heard, a hair past it not; a thing at the quietest level exactly is not heard; of two as loud as each other the first that was drawn is the one heard', () => {
+  // (a picture four px wide and high, seen at zoom 2: a world px is one half picture, exactly — and from that close
+  // the board is heard in full)
+  const near = { x: 0, y: 0, zoom: 2 }, four = { width: 4, height: 4 }, hair = 1.1500000000000001;
+  assert.ok(hair > 1.15 && hair - 1.15 < 1e-15);
+  assert.deepEqual(heardAt(1.15, 0, near, four), { level: 1 - 1.15 * 0.7, pan: 0.6 });
+  assert.deepEqual(heardAt(-1.15, 0, near, four), { level: 1 - 1.15 * 0.7, pan: -0.6 });
+  assert.deepEqual(heardAt(0, 1.15, near, four), { level: 1 - 1.15 * 0.7, pan: 0 });
+  assert.deepEqual(heardAt(0, -1.15, near, four), { level: 1 - 1.15 * 0.7, pan: 0 });
+  assert.deepEqual([heardAt(hair, 0, near, four).level, heardAt(-hair, 0, near, four).level, heardAt(0, hair, near, four).level, heardAt(0, -hair, near, four).level], [0, 0, 0, 0]);
+  // the quietest thing that is heard is louder than 0.02: one at 0.02 to the last digit is not, one a hair nearer is.
+  // (From where the board is all but silent — zoom 0.82 —, in a picture two px wide: the place was found by trying;
+  // the first line says that it is that place on this machine too)
+  const far = { x: 0, y: 0, zoom: 0.82 }, two = { width: 2, height: 2 }, least = 0.5226480836236876, nearer = 0.52264808362368;
+  assert.deepEqual([heardAt(least, 0, far, two).level, heardAt(nearer, 0, far, two).level > 0.02], [0.02, true]);
+  assert.equal(sceneOf([{ part: 'cart', x: least, y: 0 }], far, two).cart, null);
+  assert.deepEqual(sceneOf([{ part: 'cart', x: nearer, y: 0 }], far, two).cart, heardAt(nearer, 0, far, two));
+  // two as loud as each other — one to the left, one as far to the right —: the first that was drawn
+  const left = { part: 'cart', x: view.x - 96, y: view.y }, right = { part: 'cart', x: view.x + 96, y: view.y };
+  assert.equal(heardAt(left.x, left.y, view, size).level, heardAt(right.x, right.y, view, size).level);
+  assert.deepEqual([sceneOf([left, right], view, size).cart.pan < 0, sceneOf([right, left], view, size).cart.pan > 0], [true, true]);
+});
+
+test('before the first press nothing is made, whichever way the page\'s switch stands: muted and locked is locked', async () => {
+  // (the first check of unit 3a: "nothing before the first press" was tried with the switch unmuted alone)
+  const all = phase => ({ forge: { level: 1, pan: 0.2, hammer: true, phase }, build: { level: 1, pan: -0.2 }, cart: { level: 1, pan: 0 } });
+  for (const muted of [false, true]) {
+    const audio = standInAudio(), sw = standInSwitch({ muted, ready: false });
+    await withAudio(audio.Context, () => {
+      const a = createAmbience({ pageAudio: sw, random: dealt() });
+      for (let i = 0; i < 6; i++) assert.equal(a.update(all(i % 2 ? 0.1 : 0.9), { now: i * 10 }), false, `muted ${muted}, picture ${i}`);
+      sw.mute(!muted); sw.mute(muted);
+      assert.deepEqual([audio.contexts.length, audio.log.length, sw.listening(), a.state()], [0, 0, 0, { on: false, context: null, muted, played: { clink: 0, knock: 0, creak: 0 } }], `muted ${muted}`);
+      a.stop();
+    });
+  }
+});
+
+/** Every way a page has of asking for a file, trapped while `fn` runs: gives back what was reached for (`[name, …what was handed to it]`). */
+const LOADERS = ['Audio', 'Image', 'fetch', 'XMLHttpRequest', 'Request', 'Worker', 'WebSocket', 'EventSource', 'importScripts'];
+async function withLoadersTrapped(fn) {
+  const reached = [], had = LOADERS.map(n => [n, Object.getOwnPropertyDescriptor(globalThis, n)]);
+  for (const n of LOADERS) Object.defineProperty(globalThis, n, { configurable: true, writable: true, value: function trap(...args) { reached.push([n, ...args.map(String)]); throw new Error(`${n}: not for these sounds`); } });
+  try { await fn(); } finally { for (const [n, d] of had) { if (d) Object.defineProperty(globalThis, n, d); else delete globalThis[n]; } }
+  return reached;
+}
+
+test('nothing is loaded: through every sound the map makes — the fire, the hammer, the mallet, the wheels, the axle —, muted and not, no file is asked for by any way a page has', async () => {
+  // (the first check of unit 3a: the stand-in for Web Audio could not see a file being played beside it)
+  const all = phase => ({ forge: { level: 1, pan: 0.2, hammer: true, phase }, build: { level: 1, pan: -0.2 }, cart: { level: 1, pan: 0 } });
+  for (const muted of [false, true]) {
+    const audio = standInAudio(), sw = standInSwitch({ muted }), reached = [];
+    // (and the ways a context itself has of taking a file, a media element or a module)
+    for (const m of ['decodeAudioData', 'createMediaElementSource', 'createMediaStreamSource']) audio.Context.prototype[m] = function file() { reached.push([m]); throw new Error(m); };
+    Object.defineProperty(audio.Context.prototype, 'audioWorklet', { get() { reached.push(['audioWorklet']); return undefined; } });
+    let played = null;
+    reached.push(...await withLoadersTrapped(() => withAudio(audio.Context, () => {
+      const a = createAmbience({ pageAudio: sw, random: dealt() });
+      for (let i = 0; i < 40; i++) assert.equal(a.update(all(i % 2 ? 0.1 : 0.9), { now: i }), true, `muted ${muted}, picture ${i}`);
+      played = a.state().played;
+      a.stop();
+    })));
+    assert.deepEqual(played, { clink: 20, knock: 19, creak: 9 }, 'each of its sounds was made, many times');
+    assert.deepEqual(reached, [], `muted ${muted}`);
+  }
+  // (the trap is a trap: a file reached for is seen, with what was asked — and the page's own ways are back after it)
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  assert.deepEqual(await withLoadersTrapped(() => { try { new globalThis.Audio('forge.ogg'); } catch { /* trapped */ } try { globalThis.fetch('wheels.mp3'); } catch { /* trapped */ } }), [['Audio', 'forge.ogg'], ['fetch', 'wheels.mp3']]);
+  assert.deepEqual([Object.getOwnPropertyDescriptor(globalThis, 'fetch'), 'Audio' in globalThis], [before, false]);
+});
+
+test('stopping is quiet: a context that refuses to close — a promise that is refused, or a throw — leaves nothing unhandled, and the whole is off the speakers all the same', async () => {
+  const unhandled = [], note = e => unhandled.push(String(e?.message ?? e));
+  process.on('unhandledRejection', note);
+  try {
+    for (const closing of [() => Promise.reject(new Error('already closed')), () => { throw new Error('gone'); }, () => Promise.resolve()]) {
+      const audio = standInAudio({ closing }), sw = standInSwitch();
+      await withAudio(audio.Context, () => {
+        const a = createAmbience({ pageAudio: sw, random: dealt() });
+        assert.equal(a.update(quiet, { now: 1 }), true);
+        audio.taken();
+        assert.doesNotThrow(() => a.stop());
+        assert.deepEqual([audio.taken(), audio.contexts[0].closed, sw.listening(), a.state().on], [[['gain1', 'off']], 1, 0, false]);
+      });
+    }
+    // (a context that broke while it was set up, and then refuses to close, is no news either)
+    const half = standInAudio({ closing: () => Promise.reject(new Error('already closed')) });
+    half.Context.prototype.createBuffer = () => { throw new Error('no room'); };
+    await withAudio(half.Context, () => {
+      const a = createAmbience({ pageAudio: standInSwitch() });
+      assert.equal(a.update(quiet, { now: 1 }), false);
+      assert.equal(half.contexts[0].closed, 1);
+    });
+    // (a refused promise that nobody took is told once the waiting work of this moment is through)
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+  } finally { process.off('unhandledRejection', note); }
+  assert.deepEqual(unhandled, []);
 });

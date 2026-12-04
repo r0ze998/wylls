@@ -100,7 +100,8 @@ const pathOf = (g, i) => { let from = i; while (from > 0 && g.calls[from].op !==
 const near = (a, b, eps = 1e-6) => Math.hypot(a.x - b.x, a.y - b.y) <= eps;
 
 const NOW = 42 * BELL_SECS + 150, BELL = 42;
-const base = { now: NOW, bell: BELL, turnShare: 0.25, genesisTs: 0 };
+// (a survey that sees every tile: with none handed in, the cast shows nothing of another's — living/actors.mjs)
+const base = { now: NOW, bell: BELL, turnShare: 0.25, genesisTs: 0, sight: () => 3 };
 const AT = tile => ({ p: 2, q: 0, tile });
 /** A host that stands, as living/facts.mjs lists it (its place in the order: its number, where none is said). */
 const stands = (id, tile, more = {}) => ({ id, p: 2, q: 0, tile, faction: 2, unit: 0, troops: 400, stamina: 90, own: false, ready: false, home: false, garrison: false, forming: false, order: Number(id) || 0, ...more });

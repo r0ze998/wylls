@@ -9,9 +9,10 @@
 //   - a jump between two different records is not growth (an order landed: the record was written anew), so the
 //     samples of one record are only compared with samples of the same record;
 //   - two samples far apart are not compared either (the page was hidden, or away): what grew unseen is not told;
-//   - a turn the page did not watch from its start is not told at all (half a turn's sum would be read as a poor
-//     turn). Watched from its start: the page was already looking a moment before the turn began, or looked within
-//     its first seconds.
+//   - a turn the page did not watch whole is not told at all (half a turn's sum would be read as a poor turn).
+//     Watched whole: from its start — the page was already looking a moment before the turn began, or looked within
+//     its first seconds — and without a gap: every look in it, and the first look after it, came a moment after the
+//     look before. A turn in which the page was away for a while, or whose end it did not see, is not whole.
 // Pure: a function of the samples it is given.
 
 /** A turn whose first sample came this many chain seconds or less after it began was watched from its start (whatever came before). */
@@ -24,7 +25,8 @@ const KEEP = 4;
 /**
  * `sample(bell, into, key, values)`: the stores now — `bell` the turn, `into` chain seconds since it began, `key` what
  * names the record the stores are read from (it changes when an order rewrites the record), `values` thousandths by
- * store. `turn(bell)`: `{whole, gains: [thousandths by store]}` for a turn, or null for one never sampled.
+ * store. `turn(bell)`: `{whole, gains: [thousandths by store]}` for a turn, or null for one never sampled — `whole`
+ * as far as the looks so far say: asked of a turn that has ended, after the first look of the next.
  * `bellSecs`: a turn's length in chain seconds.
  */
 export function createLedger({ bellSecs = 600 } = {}) {
@@ -33,7 +35,10 @@ export function createLedger({ bellSecs = 600 } = {}) {
   return {
     sample(bell, into, key, values) {
       if (!Number.isInteger(bell) || !Array.isArray(values)) return;
-      const at = bell * bellSecs + (Number(into) || 0), near = !!last && at - last.at >= 0 && at - last.at <= MAX_GAP;
+      const at = bell * bellSecs + (Number(into) || 0), step = last ? at - last.at : null, near = step !== null && step >= 0 && step <= MAX_GAP;
+      // (a look far from the one before it: what grew between the two was not seen, so the turn of the look before —
+      // the page was away for its end, or for some of its middle — is not whole. A clock set back a moment is no gap)
+      if (step !== null && !(Math.abs(step) <= MAX_GAP)) { const was = turns.get(last.bell); if (was) was.whole = false; }
       let t = turns.get(bell);
       if (!t) {
         // (watched from its start: the last look was just before the turn began, or this one is within its first seconds)
@@ -65,5 +70,6 @@ export function ledgerLines(gains, order, { most = 4 } = {}) {
     if (!(units >= 0.1) || !order?.[i]) return;
     out.push({ store: i, resource: order[i], n: units >= 1 ? Math.floor(units) : Math.floor(units * 10) / 10 });
   });
-  return out.sort((a, b) => b.n - a.n || a.store - b.store).slice(0, most);
+  // (the largest first; equal makings stay in the stores' own order, as they were read: a sort keeps what it does not move)
+  return out.sort((a, b) => b.n - a.n).slice(0, most);
 }

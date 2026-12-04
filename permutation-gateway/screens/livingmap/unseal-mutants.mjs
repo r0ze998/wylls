@@ -116,13 +116,19 @@ const W_OPENED = 'return { ...d, ...waitOf(Number(d.arriveBell)), standing: show
 // sight or not —, as `c`, its middle in world px; the other two are the lines of living/actors.mjs that ask the
 // viewer's sight of the place a host left)
 const X_EACH = "for (const x of fs.chronicle ?? []) { const r = x?.record ?? x; if (r?.name !== 'REVEAL') continue; const h = tileHex(Number(r.p), Number(r.q), Number(r.tile)), c = h ? project(h.q, h.r) : null;";
-const X_ROAD = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, false));', X_DUE = 'if (sight(d.p, d.q, d.tile) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, true));';
+// (the texts of living/actors.mjs as unit 3a's mending left them, 2026-12-02: the survey is asked through `sees` — a
+// number at "in sight" or above —, a place is `isPlace`, and an actor is put in the cast by `add`, one a name)
+const X_ROAD = 'if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;\n    add(seal(d, false));', X_DUE = 'if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;\n    add(seal(d, true));';
+// (the opening's own place in sight, the opened seal's place in sight; and a survey's answer as a number, where a
+// rewrite asks it at another level than "in sight": none where no survey is handed in)
+const OPEN_FROM = 'if (mine.has(k) || !isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;', LANDED_AT = 'if (!isPlace(o.p, o.q, o.tile) || !sees(o.p, o.q, o.tile)) continue;';
+const LEVEL_TO = (or = 0) => `(typeof facts.sight === 'function' ? facts.sight(o.p, o.q, o.tile) : ${or})`;
 // (the mending of 2026-11-24 — what the page remembers of an opening is the march, not the host: the lines it wrote)
 const SEAL_LAY = 'sealAt.set(d.id, { x: d.tx, y: d.ty, r: d.r, bell: Number(sealWas.get(d.id)?.arriveBell) });';
 const Y_ONCE = 'once = `${k}|${Number(d.arriveBell)}`;', Y_SPOT = 'spot = lay && lay.bell === o.bell ? lay : null,';
 // (the check of that mending: the texts its rewrites take, and the two tests it built them on — "an earlier march of
 // this host is remembered", in the rule and in the page)
-const Z_SEEN = 'seen.add(once);\n    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', Z_THERE = 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;';
+const Z_SEEN = `seen.add(once);\n    ${OPEN_FROM}`, Z_THERE = 'const there = isPlace(o.p, o.q, o.tile) && sees(o.p, o.q, o.tile);';
 const Z_LAY_BELL = 'bell: Number(sealWas.get(d.id)?.arriveBell) });', Z_CAP = 'if (openedSeen.size > 512) openedSeen.delete(openedSeen.values().next().value);';
 const Z_DID = 'const did = late || hidden() ? false : playOpening(engine, o,';
 const Z_EARLIER = '[...seen].some(s => s !== once && s.startsWith(`${k}|`))', Z_LATER = '[...openedSeen].some(s => s !== `${o.host}|${o.bell}` && s.startsWith(`${o.host}|`))';
@@ -250,11 +256,11 @@ const MUTANTS = [
   // them: three the board's test caught, one the cast's (which that check's runner did not run), and one that
   // threw where a test called it (no verdict)
   // ---- the rule itself: a host is told of only where the viewer sees (survey level 3) — living/actors.mjs
-  ['sight', AC, 'LEAK: an opening names the tile from survey level 2 (surveyed, not in sight)', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= 2;'],
-  ['sight', AC, 'LEAK: an opening names the tile where the viewer has NEVER surveyed it (levels 0 and 1), not at level 2', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) !== 2;'],
-  ['sight', AC, 'LEAK: the opened seal lies on a tile of survey level 2', '|| sight(o.p, o.q, o.tile) < SIGHT) continue;', '|| sight(o.p, o.q, o.tile) < 2) continue;'],
-  ['sight', AC, 'LEAK: the opened seal lies on a tile the viewer has never surveyed (levels 0, 1), not at level 2', '|| sight(o.p, o.q, o.tile) < SIGHT) continue;', '|| sight(o.p, o.q, o.tile) === 2) continue;'],
-  ['sight', AC, 'an opening of a seal that left from a place OUT of sight is told', 'if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', 'if (mine.has(k)) continue;'],
+  ['sight', AC, 'LEAK: an opening names the tile from survey level 2 (surveyed, not in sight)', Z_THERE, `const there = isPlace(o.p, o.q, o.tile) && ${LEVEL_TO(0)} >= 2;`],
+  ['sight', AC, 'LEAK: an opening names the tile where the viewer has NEVER surveyed it (levels 0 and 1), not at level 2', Z_THERE, `const there = isPlace(o.p, o.q, o.tile) && ${LEVEL_TO(2)} !== 2;`],
+  ['sight', AC, 'LEAK: the opened seal lies on a tile of survey level 2', LANDED_AT, `if (!isPlace(o.p, o.q, o.tile) || !(${LEVEL_TO(0)} >= 2)) continue;`],
+  ['sight', AC, 'LEAK: the opened seal lies on a tile the viewer has never surveyed (levels 0, 1), not at level 2', LANDED_AT, `if (!isPlace(o.p, o.q, o.tile) || ${LEVEL_TO(2)} === 2) continue;`],
+  ['sight', AC, 'an opening of a seal that left from a place OUT of sight is told', OPEN_FROM, 'if (mine.has(k) || !isPlace(d.p, d.q, d.tile)) continue;'],
   ['sight', IX, 'LEAK: the opening is given the tile a host arrived on OUT OF SIGHT (ring, spark and ripple go there)', 'playOpening(engine, o, { delay, trace: traceOn, spot, where, yours })', 'playOpening(engine, { ...o, to: o.to ?? facts.due.find(d => String(d.host) === o.host)?.opened ?? null }, { delay, trace: traceOn, spot, where, yours })'],
   ['sight', MO, 'motion reduced or effects off: a name handed WITHOUT a tile is said in the line', CAPTION, "openingWords(o, to || (engine.motionLevel?.() ?? 'full') !== 'full' ? where : '', yours)"],
   ['sight', MO, 'effects off: a name handed without a tile is said in the line', CAPTION, "openingWords(o, to || !piece ? where : '', yours)"],
@@ -326,7 +332,7 @@ const MUTANTS = [
   ['moved', MO, 'the landing ring is painted a hex radius to the right (ctx.transform) [N75]', RING_SAVE, 'ctx.save(); ctx.transform(1, 0, 0, 1, RADIUS, 0);\n    ctx.globalAlpha = o * 0.16;'],
   // ---- the survey's levels
   ['sight', FA, 'a survey that cannot say (it throws) counts as IN SIGHT, not as the cloud sea [N08]', '} catch { return 0; }', '} catch { return 3; }'],
-  ['sight', AC, 'LEAK: an opening names the tile from survey level 1 (a chart the viewer never had in sight) [N73]', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= 1;'],
+  ['sight', AC, 'LEAK: an opening names the tile from survey level 1 (a chart the viewer never had in sight) [N73]', Z_THERE, `const there = isPlace(o.p, o.q, o.tile) && ${LEVEL_TO(0)} >= 1;`],
   // ---- yours / where
   ['board', IX, 'ANY village a host arrives at is said to be the viewer\'s own (another nation\'s too) [N10]', "yours = what?.kind === 'holding' && (fs.holdings ?? []).some(h => h.p === o.to.p && h.q === o.to.q && h.site === what.site);", "yours = what?.kind === 'holding';"],
   ['line', MO, 'the tile is a village of the viewer\'s own (`yours`): the SPARK flies to a point beside the broken seal, not to the tile [N11]', 'b = { x: to.x, y: to.y - RADIUS * 0.12 }', 'b = yours ? { x: from.x + 60, y: from.y } : { x: to.x, y: to.y - RADIUS * 0.12 }'],
@@ -518,8 +524,8 @@ const MUTANTS = [
   ['line', MO, 'the wax flies from a point three hex radii to the right of the seal [W55]', "engine.emit?.('shard', { x, y: at.y,", "engine.emit?.('shard', { x: x + RADIUS * 3, y: at.y,"],
   ['line', MO, 'the spark is lobbed six hex radii high on its way (the page: a straight line lifted a little in its middle) [W56]', 'Math.min(RADIUS * 0.9, way * 0.16)', 'RADIUS * 6'],
   // ---- the rule itself (living/actors.mjs, held by the key-free CI job): WHICH tile the viewer's sight is asked of
-  ['sight', AC, 'LEAK: an opening names the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it arrived on, in another province, is in sight [W57]', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(o.p, o.q, o.tile) >= SIGHT;', 'const there = [o.p, o.q, o.tile].every(Number.isInteger) && sight(d.p, d.q, o.tile) >= SIGHT;'],
-  ['sight', AC, 'LEAK: the opened seal lies on the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it lies on is in sight [W58]', '|| sight(o.p, o.q, o.tile) < SIGHT) continue;', '|| sight(d.p, d.q, o.tile) < SIGHT) continue;'],
+  ['sight', AC, 'LEAK: an opening names the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it arrived on, in another province, is in sight [W57]', Z_THERE, 'const there = isPlace(o.p, o.q, o.tile) && sees(d.p, d.q, o.tile);'],
+  ['sight', AC, 'LEAK: the opened seal lies on the tile a host arrived on where the viewer sees the tile of that NUMBER in the province the host LEFT — whether or not the tile it lies on is in sight [W58]', LANDED_AT, 'if (!isPlace(o.p, o.q, o.tile) || !sees(d.p, d.q, o.tile)) continue;'],
   ['colour', SE, 'the light of every nation\'s wax is darker than its shade (a seal is darkest where the light falls on it) [W59]', 'hi: tone(c.fill, 0.36),', 'hi: tone(c.fill, -0.7),'],
   // ================ the same reviewer's re-check (2026-11-23, towards midnight; after the tests had been mended for
   // the 59): its 20 new rewrites, aimed at what the new and changed assertions claim, as it wrote them — all 20
@@ -531,8 +537,8 @@ const MUTANTS = [
   ['sight', IX, 'LEAK: the page\'s reader `drawn()` says the world point of every tile a REVEAL record names — in sight or not — (a mark `went`, with nothing painted) [X04]', "for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) {", X_EACH + " if (c) drawn.push({ id: `went:${r.host_id}`, part: 'went', x: c.x, y: c.y }); }\n      for (const d of drawn) if (d.part === 'seal' && !d.own && !held.has(d.id)) {"],
   ['sight', IX, 'where the host arrived out of sight, the frame\'s label pass is handed a box about the tile it arrived on (no line of the cast may stand there) [X05]', W_BOXES, `for (const x of fs.chronicle ?? []) { const r = x?.record ?? x; if (r?.name !== 'REVEAL') continue; let lv = 3; try { lv = model?.survey?.levelOf?.(Number(r.p), Number(r.q), Number(r.tile)) ?? 3; } catch { lv = 0; } const h = lv < 3 ? tileHex(Number(r.p), Number(r.q), Number(r.tile)) : null, c = h ? project(h.q, h.r) : null; if (c) pass?.block?.(c.x, c.y, { x: c.x - 20 / v.zoom, y: c.y - 20 / v.zoom, w: 40 / v.zoom, h: 40 / v.zoom }); }\n      ${W_BOXES}`],
   // ---- the rule itself (living/actors.mjs, in the key-free CI job): the place a host LEFT
-  ['sight', AC, 'LEAK: another nation\'s seal on the road lies over a place the viewer does NOT see, where the viewer sees any tile of that province (the sight asked is the province\'s, not the tile\'s) [X06]', X_ROAD, 'if (sight(d.p, d.q) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, false));'],
-  ['sight', AC, 'LEAK: another nation\'s seal whose turn has come lies over a place the viewer does not see, where the viewer sees any tile of that province [X07]', X_DUE, 'if (sight(d.p, d.q) < SIGHT) continue;\n    sealed.add(String(d.host));\n    out.push(seal(d, true));'],
+  ['sight', AC, 'LEAK: another nation\'s seal on the road lies over a place the viewer does NOT see, where the viewer sees any tile of that province (the sight asked is the province\'s, not the tile\'s) [X06]', X_ROAD, 'if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q)) continue;\n    add(seal(d, false));'],
+  ['sight', AC, 'LEAK: another nation\'s seal whose turn has come lies over a place the viewer does not see, where the viewer sees any tile of that province [X07]', X_DUE, 'if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q)) continue;\n    add(seal(d, true));'],
   // ---- the canvas of the words: what a list of allowed calls and sets lets through
   ['tags', IX, 'the thin line is painted at another place on the screen: the canvas is set anew under it (setTransform — a call the arming makes too) [X08]', W_LEAD, "g.lineCap = 'round'; g.setTransform(1, 0, 0, 1, 0, 0);\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
   ['tags', IX, 'the thin line casts a black shadow, 24 px soft, 30 px under it (a shadow\'s three settings are ones a plate sets too) [X09]', W_LEAD, "g.lineCap = 'round'; g.shadowColor = '#000'; g.shadowBlur = 24; g.shadowOffsetY = 30;\n          g.strokeStyle = 'rgba(14,22,20,.7)';"],
@@ -558,7 +564,7 @@ const MUTANTS = [
   ['again', AC, 'nothing is remembered of what was told: every look tells every open seal again [Y02]', 'seen.add(once);', ''],
   ['again', AC, 'what is remembered is the TURN alone: of two hosts whose seals are opened in one turn only the first is told [Y03]', Y_ONCE, 'once = `${Number(d.arriveBell)}`;'],
   ['again', AC, 'what is remembered is the host and the turn its record is READ in: a march is news again in each turn its record stays in the list [Y04]', Y_ONCE, 'once = `${k}|${facts.bell}`;'],
-  ['again', AC, 'a march is remembered only once it is TOLD: one whose seal left from a place out of sight is news when that place comes into sight [Y05]', 'seen.add(once);\n    if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', 'if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;\n    seen.add(once);'],
+  ['again', AC, 'a march is remembered only once it is TOLD: one whose seal left from a place out of sight is news when that place comes into sight [Y05]', Z_SEEN, `${OPEN_FROM}\n    seen.add(once);`],
   // ---- the page (living/index.mjs): its memory of what was told, and of where a seal lay
   ['again', IX, 'the page hands the rule a fresh memory at every look: every open seal is news with every look [Y06]', 'const fresh = newOpenings(facts, { seen: openedSeen });', 'const fresh = newOpenings(facts, { seen: new Set() });'],
   ['again', IX, 'where a seal lay is remembered by its HOST alone: a seal that is opened without having been drawn breaks where the seal of an earlier march of its host was last drawn, where the opening of that earlier march was never read (one that is read puts the place away) — the line as it was until 2026-11-24 [Y07]', Y_SPOT, 'spot = lay,'],
@@ -571,10 +577,10 @@ const MUTANTS = [
   // ---- the rule (living/actors.mjs): what is remembered, and what is hidden of a later march
   ['again', AC, 'the turn in the memory is folded (mod 128): a host that marches again 128 turns after a march already told has no opening played [Z01, the check\'s R01]', Y_ONCE, 'once = `${k}|${Number(d.arriveBell) % 128}`;'],
   ['again', AC, 'host and turn are joined with nothing between them: host 12 in turn 3 and host 1 in turn 23 are one memory — the second is never told [Z02, R02]', Y_ONCE, 'once = k + Number(d.arriveBell);'],
-  ['again', AC, 'a march of the viewer\'s OWN is not remembered: the moment it is no longer among the viewer\'s own its opening is told as another nation\'s [Z03, R06]', Z_SEEN, 'if (mine.has(k)) continue;\n    seen.add(once);\n    if (sight(d.p, d.q, d.tile) < SIGHT) continue;'],
-  ['again', AC, 'an opening told without its tile (out of sight) is told a SECOND time when that tile comes into sight within the three turns [Z04, R07]', Y_ONCE, 'once = `${k}|${Number(d.arriveBell)}|${o ? sight(o.p, o.q, o.tile) >= SIGHT : 0}`;'],
-  ['again', AC, 'LEAK: of a host that has been opened before, the opening of a later march says WHERE IT ARRIVED whatever the viewer sees: the line names the tile, the spark flies there, the ring opens there [Z05, R08]', Z_THERE, `const there = [o.p, o.q, o.tile].every(Number.isInteger) && (sight(o.p, o.q, o.tile) >= SIGHT || ${Z_EARLIER});`],
-  ['again', AC, 'LEAK: of a host that has been opened before, a later march whose seal left from a place OUT OF SIGHT is told all the same: the seal breaks and the line is said over a tile the viewer does not see [Z06, R09]', 'if (mine.has(k) || sight(d.p, d.q, d.tile) < SIGHT) continue;', `if (mine.has(k) || (sight(d.p, d.q, d.tile) < SIGHT && !${Z_EARLIER})) continue;`],
+  ['again', AC, 'a march of the viewer\'s OWN is not remembered: the moment it is no longer among the viewer\'s own its opening is told as another nation\'s [Z03, R06]', Z_SEEN, 'if (mine.has(k)) continue;\n    seen.add(once);\n    if (!isPlace(d.p, d.q, d.tile) || !sees(d.p, d.q, d.tile)) continue;'],
+  ['again', AC, 'an opening told without its tile (out of sight) is told a SECOND time when that tile comes into sight within the three turns [Z04, R07]', Y_ONCE, 'once = `${k}|${Number(d.arriveBell)}|${o && isPlace(o.p, o.q, o.tile) ? sees(o.p, o.q, o.tile) : 0}`;'],
+  ['again', AC, 'LEAK: of a host that has been opened before, the opening of a later march says WHERE IT ARRIVED whatever the viewer sees: the line names the tile, the spark flies there, the ring opens there [Z05, R08]', Z_THERE, `const there = isPlace(o.p, o.q, o.tile) && (sees(o.p, o.q, o.tile) || ${Z_EARLIER});`],
+  ['again', AC, 'LEAK: of a host that has been opened before, a later march whose seal left from a place OUT OF SIGHT is told all the same: the seal breaks and the line is said over a tile the viewer does not see [Z06, R09]', OPEN_FROM, `if (mine.has(k) || !isPlace(d.p, d.q, d.tile) || (!sees(d.p, d.q, d.tile) && !${Z_EARLIER})) continue;`],
   // ---- the page (living/index.mjs): a later opening as it is played
   ['again', IX, 'with motion REDUCED, the ring of a host\'s LATER opening opens over the place the host LEFT, not on the tile it arrived on (the line still names the right tile) [Z07, R05]', Z_DID, `const did = late || hidden() ? false : playOpening(engine, engine.motionLevel?.() === 'reduced' && o.to && ${Z_LATER} ? { ...o, to: { ...o.from } } : o,`],
   ['again', IX, 'of a host\'s LATER opening the wax does not fly and no mist rises, and nothing sounds (what the engine is asked to let fly is nothing), at every motion level [Z08, R26]', Z_DID, `const did = late || hidden() ? false : playOpening(${Z_LATER} ? new Proxy(engine, { get: (t, k) => (k === 'emit' || k === 'sound' ? () => 0 : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) }) : engine, o,`],

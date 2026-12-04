@@ -158,7 +158,7 @@ import { placePoint } from '../../permutation-server/web/frontier/map/opening.mj
 import { TILT, armUpright, tiltGeo } from '../../permutation-server/web/frontier/map/tilt.mjs';
 import { departuresAt } from '../../permutation-server/web/frontier/people/scene.mjs';
 import { BORDER } from '../../permutation-server/web/frontier/living/borders.mjs';
-import { LANDED_GRACE } from '../../permutation-server/web/frontier/living/facts.mjs';
+import { LANDED_GRACE, readFacts } from '../../permutation-server/web/frontier/living/facts.mjs';
 import { LIVING_FRAME_MS, startLiving } from '../../permutation-server/web/frontier/living/index.mjs';
 import { OPENING, playOpening, sparkSecs } from '../../permutation-server/web/frontier/living/moments.mjs';
 import { LANDED, SEAL, figureBoxes, reserveSpots } from '../../permutation-server/web/frontier/living/paint.mjs';
@@ -972,6 +972,10 @@ test('a host that arrived on a tile that is not in the viewer\'s sight — in th
       const goes = TOLL_CLEAR + (motion === 'off' ? 0 : OPENING.over), t0 = w.wall, at = ms => { w.pass(t0 + ms - w.wall); return w.picture(); };
       const read = w.picture(), mid = placePoint(FROM), id = `seal:${hosts[0]}`, shots = [read], there = placePoint(to), k = 1 / w.view.zoom;
       assert.equal(shows(read), SEAL_LIES, say);
+      // (the page's own reader of the survey says "the cloud sea" of a tile it cannot ask — 0, a number. Since
+      // 2026-12-02 the cast drops an answer that is no number on its own, so the picture alone would not show a reader
+      // that answered nothing: unseal-mutants.mjs T11)
+      if (level === 'cannot say') assert.equal(readFacts(w.fs, w.model).sight(to.p, to.q, to.tile), 0, say);
       // (the tile it arrived on is well away from the place it left, and from the world's own origin: what is
       // painted "at" it below is painted at it, not at a seal's own small numbers about its middle)
       assert.ok(Math.hypot(there.x - mid.x, there.y - mid.y) > RADIUS * 1.5 && Math.hypot(there.x, there.y) > RADIUS * 3 && Math.hypot(mid.x, mid.y) > RADIUS * 3, say);

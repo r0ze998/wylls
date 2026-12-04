@@ -8,7 +8,8 @@
 // temporary folder, or `--work=`), the rewrites are made there, and the folders are removed at the end.
 //
 //   node permutation-gateway/screens/livingmap/part-mutants.mjs [--parts=budget,room] [--kinds=operator,field] [--pool=6]
-//        [--not-held] [--list] [--json=<file>] [--work=<folder>] [--tests=<test file>,…] [--also=<file>,…]
+//        [--not-held] [--differ[=<trials, 3000>]] [--differ-all] [--list] [--json=<file>] [--work=<folder>]
+//        [--tests=<test file>,…] [--also=<file>,…]
 //
 //   --parts     which parts (the table PARTS below; all of them where it is not said)
 //   --kinds     which kinds of rewrite: operator (< ↔ <=, === ↔ !==, && ↔ ||, + ↔ − …), unary (a ! or a − left out),
@@ -16,6 +17,12 @@
 //               statement (left out), return (nothing returned), field (one left out of an object), element (one left
 //               out of a list), call (max ↔ min, floor ↔ ceil, some ↔ every)
 //   --not-held  after the table, every rewrite no test caught: its line, its kind, what stood there and what was put
+//   --differ    every rewrite no test caught is also handed to part-differ.mjs: the part as it stands and the
+//               rewritten one are dealt the same inputs, some thousands of them, and what they give back is compared.
+//               `same`: no difference in those trials (a measure: the dealers are in part-differ.mjs); `differs`:
+//               the rewrite changes an answer, and no test says so — the first trial that shows it is printed
+//   --differ-all  the rewrites the tests DID catch are handed to it too: how many of them it sees says how sharp
+//               its dealt inputs are
 //   --list      the rewrites, and nothing is run
 //   --tests     more files run for every part (a test, or a tool that ends with another code than 0 when it differs);
 //   --also      files whose import closures such a file reads by a path it works out (copied too)
@@ -45,8 +52,10 @@ const PARTS = {
 
 const flags = process.argv.slice(2);
 const flag = name => flags.find(f => f.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
-const known = ['parts', 'kinds', 'pool', 'json', 'work', 'tests', 'also'];
-const unknown = flags.filter(f => !['--not-held', '--list'].includes(f) && !known.some(k => f.startsWith(`--${k}=`)));
+const known = ['parts', 'kinds', 'pool', 'json', 'work', 'tests', 'also', 'differ'];
+const unknown = flags.filter(f => !['--not-held', '--list', '--differ', '--differ-all'].includes(f) && !known.some(k => f.startsWith(`--${k}=`)));
+const DIFFER = 'permutation-gateway/screens/livingmap/part-differ.mjs', DIFFER_ALL = flags.includes('--differ-all');
+const TRIALS = DIFFER_ALL || flags.includes('--differ') || flag('differ') !== null ? Math.max(1, Math.floor(Number(flag('differ') ?? 3000)) || 3000) : 0;
 const parts = flag('parts')?.split(',') ?? Object.keys(PARTS);
 if (unknown.length || parts.some(p => !PARTS[p])) { console.error(`part-mutants: ${unknown.length ? `not understood: ${unknown.join(' ')}` : `no such part: ${parts.filter(p => !PARTS[p]).join(', ')} (the parts: ${Object.keys(PARTS).join(', ')})`}`); process.exit(2); }
 const POOL = Math.max(1, Number(flag('pool') ?? 6) || 6), KINDS = flag('kinds')?.split(',') ?? null, EXTRA = flag('tests')?.split(',') ?? [];
@@ -123,14 +132,22 @@ const testsOf = part => [...PARTS[part].map(test), ...EXTRA];
 
 const work = flag('work') ? path.resolve(flag('work')) : mkdtempSync(path.join(tmpdir(), 'living-part-mutants-'));
 const folders = Array.from({ length: POOL }, (_, i) => path.join(work, `w${i}`));
-const run = (cwd, file) => new Promise(resolve => {
-  const child = spawn(process.execPath, ['--import', `./${GUARD}`, file], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+const run = (cwd, file, more = [], ms = 25000) => new Promise(resolve => {
+  const child = spawn(process.execPath, ['--import', `./${GUARD}`, file, ...more], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   const hear = d => { if (said.length < 20000) said += d; };
   child.stdout.on('data', hear); child.stderr.on('data', hear);
-  const timer = setTimeout(() => { child.kill('SIGKILL'); resolve({ code: null, timeout: true, said }); }, 25000);
+  const timer = setTimeout(() => { child.kill('SIGKILL'); resolve({ code: null, timeout: true, said }); }, ms);
   child.on('exit', code => { clearTimeout(timer); resolve({ code, timeout: false, said }); });
 });
+/** The part as it stands in the tree against the rewritten one in a work folder (part-differ.mjs): `same`, `differs`, or what went wrong. */
+const differOf = async (w, part) => {
+  const r = await run(w, path.join(root, DIFFER), [`--part=${part}`, '--other=.', `--count=${TRIALS}`], 120000);
+  // (0: the same; 4: differs; 2: the comparison was called wrongly, or the tree's own copy failed in it — that is
+  // this tool's fault. Anything else — it did not end, it ran out of memory, it was killed — is the rewritten
+  // copy's doing: it differs)
+  return { differ: r.code === 0 ? 'same' : r.code === 2 ? 'FAILED' : 'differs', shown: r.timeout ? 'the comparison did not end in 120 s' : r.code === 0 ? null : r.code === 4 || r.code === 2 ? r.said.trim().split('\n').slice(0, 4).join('\n').slice(0, 1800) : `the comparison died (${r.code ?? 'killed'}): the rewritten copy ran away with it` };
+};
 let ended = 0;
 try {
   for (const w of folders) { rmSync(w, { recursive: true, force: true }); for (const f of all) { const to = path.join(w, path.relative(root, f)); mkdirSync(path.dirname(to), { recursive: true }); copyFileSync(f, to); } }
@@ -142,7 +159,7 @@ try {
     const one = async w => {
       for (let j = jobs[next++]; j; j = jobs[next++]) {
         const at = path.join(w, j.file), text = readFileSync(path.join(root, j.file), 'utf8'), changed = text.slice(0, j.start) + j.replacement + text.slice(j.end);
-        let verdict = 'NOT HELD', by = null;
+        let verdict = 'NOT HELD', by = null, seen = {};
         if (!parses(j.file, changed)) verdict = 'INVALID';
         else {
           writeFileSync(at, changed);
@@ -151,9 +168,10 @@ try {
             if (r.timeout) { verdict = 'TIMEOUT'; by = t; break; }
             if (r.code !== 0) { verdict = /SyntaxError/.test(r.said) && !/AssertionError/.test(r.said) ? 'INVALID' : 'CAUGHT'; by = t; break; }
           }
+          if (TRIALS && (verdict === 'NOT HELD' || (DIFFER_ALL && verdict === 'CAUGHT'))) seen = await differOf(w, j.part);
           writeFileSync(at, text);
         }
-        results.push({ part: j.part, line: j.line, kind: j.kind, was: j.was, to: j.replacement.slice(0, 80), verdict, by: by ? path.basename(by) : null, start: j.start });
+        results.push({ part: j.part, line: j.line, kind: j.kind, was: j.was, to: j.replacement.slice(0, 80), verdict, by: by ? path.basename(by) : null, start: j.start, ...seen });
         if (++done % 200 === 0) console.error(`${done} / ${jobs.length}`);
       }
     };
@@ -161,9 +179,15 @@ try {
     results.sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : a.start - b.start));
     if (flag('json')) writeFileSync(path.resolve(flag('json')), JSON.stringify(results, null, 1));
     const count = (list, v) => list.filter(r => r.verdict === v).length, cell = n => String(n).padStart(9);
-    console.log(`part       rewrites   caught  not held  timeout  invalid`);
-    for (const p of [...parts, null]) { const l = p ? results.filter(r => r.part === p) : results; console.log(`${(p ?? 'all').padEnd(9)}${cell(l.length)}${cell(count(l, 'CAUGHT'))}${cell(count(l, 'NOT HELD'))}${cell(count(l, 'TIMEOUT'))}${cell(count(l, 'INVALID'))}`); }
-    if (flags.includes('--not-held')) for (const r of results) if (r.verdict !== 'CAUGHT') console.log(`${r.verdict === 'NOT HELD' ? '' : `${r.verdict} `}${told({ ...r, replacement: r.to })}`);
+    // (with --differ, the rewrites no test caught are told apart: `same` in the trials that were dealt, or `differs`)
+    const split = (list, v) => list.filter(r => r.verdict === 'NOT HELD' && r.differ === v).length, sharp = list => list.filter(r => r.verdict === 'CAUGHT' && r.differ === 'differs').length;
+    console.log(`part       rewrites   caught  not held  timeout  invalid${TRIALS ? `   — of the not held, in ${TRIALS} dealt trials:     same  differs${DIFFER_ALL ? '   — of the caught, the trials see' : ''}` : ''}`);
+    for (const p of [...parts, null]) {
+      const l = p ? results.filter(r => r.part === p) : results;
+      console.log(`${(p ?? 'all').padEnd(9)}${cell(l.length)}${cell(count(l, 'CAUGHT'))}${cell(count(l, 'NOT HELD'))}${cell(count(l, 'TIMEOUT'))}${cell(count(l, 'INVALID'))}${TRIALS ? `${' '.repeat(45)}${cell(split(l, 'same'))}${cell(split(l, 'differs'))}${DIFFER_ALL ? `${' '.repeat(24)}${cell(sharp(l))}` : ''}` : ''}`);
+    }
+    if (results.some(r => r.differ === 'FAILED')) { console.error(`part-mutants: the comparison itself failed for ${results.filter(r => r.differ === 'FAILED').length} rewrites — the first:\n${results.find(r => r.differ === 'FAILED').shown}`); ended = 3; }
+    if (flags.includes('--not-held')) for (const r of results) if (r.verdict !== 'CAUGHT') console.log(`${r.verdict === 'NOT HELD' ? (r.differ ? `${r.differ.padEnd(8)}` : '') : `${r.verdict} `}${told({ ...r, replacement: r.to })}${r.verdict === 'NOT HELD' && r.differ === 'differs' ? `\n    ${String(r.shown).split('\n').join('\n    ')}` : ''}`);
   }
 } finally { for (const w of folders) rmSync(w, { recursive: true, force: true }); if (!flag('work')) rmSync(work, { recursive: true, force: true }); }
 process.exit(ended);

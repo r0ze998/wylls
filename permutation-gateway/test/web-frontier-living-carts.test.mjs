@@ -10,7 +10,9 @@ test('a packed path unpacks to the directions it was packed from; what is not a 
   for (const dirs of [[0], [5, 4, 3, 2, 1, 0], [0, 1, 2, 3, 4, 5, 0, 0, 5, 5, 2], Array.from({ length: 32 }, (_, i) => i % 6)]) {
     assert.deepEqual(unpackPath([...pack(dirs)], dirs.length), dirs);
   }
-  assert.deepEqual(unpackPath([...pack([])], 0), []);
+  // a road has at least one step (caravan.rs walk refuses a path of none): twelve bytes with no step are no road
+  assert.equal(unpackPath([...pack([])], 0), null);
+  assert.deepEqual(unpackPath([...pack([3])], 1), [3]);
   assert.equal(unpackPath([1, 2, 3], 2), null, 'not 12 bytes');
   assert.equal(unpackPath(new Array(12).fill(0xff), 3), null, 'a direction above 5');
   assert.equal(unpackPath([...pack([0])], 33), null, 'more steps than a path has');
@@ -78,6 +80,19 @@ test('what is not a path, the rest: no path at all, a count of steps that is no 
   assert.deepEqual(unpackPath([5, ...new Array(11).fill(0)], 1), [5]);
   // a step whose three bits lie across two bytes is read from both (the third step: bits 6 to 8)
   assert.deepEqual(unpackPath([0b01_000_000, 0b0000000_1, ...new Array(10).fill(0)], 3), [0, 0, 5]);
+  // twelve BYTES: as the feed gives them (a typed array) or as a list — and a list with something else in it is no path
+  assert.deepEqual([unpackPath(pack([5, 4, 3]), 3), unpackPath(Uint8Array.from(pack([5, 4, 3])), 3), unpackPath(Array.from(pack([5, 4, 3])), 3)], [[5, 4, 3], [5, 4, 3], [5, 4, 3]]);
+  for (const bad of [256, -1, 1.5, '1', null, undefined, NaN, 1n]) {
+    for (const at of [0, 5, 11]) { const path = new Array(12).fill(0); path[at] = bad; assert.equal(unpackPath(path, 1), null, `${typeof bad} ${String(bad)} at ${at}`); }
+  }
+  const holed = new Array(12).fill(0); delete holed[3];
+  assert.equal(unpackPath(holed, 1), null, 'a list with a gap in it');
+  // the last step of the longest road is read from the last byte's top three bits, and nothing past it
+  assert.deepEqual(unpackPath([...new Array(11).fill(0), 0b101_000_00], 32).slice(30), [0, 5]);
+  // a byte is 0 to 255, the last of them too; and what lies past a road's steps is not read (the feed leaves nothing
+  // there, but a road is its steps)
+  assert.deepEqual([unpackPath([5, 255, 255, ...new Array(9).fill(0)], 1), unpackPath([...new Array(11).fill(255), 0], 1)], [[5], null]);
+  assert.deepEqual(unpackPath([0b00_101_101, ...new Array(10).fill(0), 255], 2), [5, 5]);
 });
 
 test('the turns on the road, the rest: a departure in the middle of a turn, a second after one began, a world whose turns are short', () => {
@@ -96,6 +111,42 @@ test('the turns on the road, the rest: a departure in the middle of a turn, a se
   assert.deepEqual(turnMarks([50, 100], 1000, 400, 30), [{ bell: 21, k: 0, f: 30 / 50 }, { bell: 22, k: 1, f: 10 / 50 }, { bell: 23, k: 1, f: 40 / 50 }]);
 });
 
+test('a record that is none does not hold the page: a walk without end, a turn of no length, a time that is no number have no turns and no marks — and no walk is counted through more than 512 turns', () => {
+  // (until the first check of unit 3a each of these counted for ever: a walk whose last step is done at Infinity
+  // filled the memory with marks)
+  for (const total of [Infinity, -Infinity, NaN]) assert.equal(turnsOnRoad(1000, total, 400), 0, `a walk of ${total} s`);
+  for (const bellSecs of [0, -600, NaN, Infinity, -Infinity]) assert.equal(turnsOnRoad(1000, 720, 400, bellSecs), 0, `turns of ${bellSecs} s`);
+  for (const depart of [NaN, Infinity, -Infinity]) assert.equal(turnsOnRoad(depart, 720, 400), 0, `left at ${depart}`);
+  for (const genesis of [NaN, Infinity, -Infinity]) assert.equal(turnsOnRoad(1000, 720, genesis), 0, `a world begun at ${genesis}`);
+  assert.deepEqual([turnMarks([180, Infinity], 1000, 400), turnMarks([180, NaN], 1000, 400), turnMarks([180, 720], 1000, 400, 0), turnMarks([180, 720], 1000, 400, -30), turnMarks([180, 720], NaN, 400), turnMarks([180, 720], 1000, Infinity)], [[], [], [], [], [], []]);
+  // a number written as a word, and nothing where a number belongs, are no numbers either — each of the four, alone
+  // (the walk itself is a walk: one turn begins while it is on the road)
+  assert.deepEqual([turnsOnRoad(1000, 720, 400, 600), turnMarks([180, 720], 1000, 400, 600).length], [1, 1]);
+  for (const none of ['1000', null, true, [1000], {}]) {
+    assert.deepEqual([turnsOnRoad(none, 720, 400, 600), turnsOnRoad(1000, none, 400, 600), turnsOnRoad(1000, 720, none, 600), turnsOnRoad(1000, 720, 400, none)], [0, 0, 0, 0], `${typeof none} ${String(none)}`);
+    assert.deepEqual([turnMarks([180, 720], none, 400, 600), turnMarks([180, none], 1000, 400, 600), turnMarks([180, 720], 1000, none, 600), turnMarks([180, 720], 1000, 400, none)], [[], [], [], []], `${typeof none} ${String(none)}`);
+  }
+  assert.deepEqual([turnsOnRoad(undefined, 720, 400), turnsOnRoad(1000, undefined, 400), turnsOnRoad(1000, 720, undefined)], [0, 0, 0]);
+  // the bound. Genesis 400, left at 1,000: turn 2 is the first on the road and turn 513 the 512th, which begins
+  // 307,200 s after the departure. A walk that long is on the road through 511 turns, a second longer through 512 —
+  // and so is every longer one
+  assert.deepEqual([307_200, 307_201, 307_800, 307_801, 1e9, Number.MAX_VALUE].map(total => turnsOnRoad(1000, total, 400)), [511, 512, 512, 512, 512, 512]);
+  assert.deepEqual([turnMarks([307_801], 1000, 400).length, turnMarks([1e9], 1000, 400).length], [512, 512]);
+  assert.deepEqual(turnMarks([1e9], 1000, 400).at(-1).bell, 513);
+  // a turn of no length is none also where the walk left before the world began (every "turn" would begin at once);
+  // a turn a second long is a turn: four begin while a walk of 5 s is on the road
+  assert.deepEqual([turnsOnRoad(-100, 720, 400, 0), turnMarks([180, 720], -100, 400, 0)], [0, []]);
+  assert.deepEqual([turnsOnRoad(1000, 5, 400, 1), turnMarks([5], 1000, 400, 1).map(m => m.bell)], [4, [601, 602, 603, 604]]);
+});
+
+test('a caravan that left before the world\'s first turn began: the first turn that counts is turn 1 (travel.rs bell_at: the turn of a second before the world is 0)', () => {
+  // genesis 400, left at −1,100: turn 1 begins 2,100 s after it left, turn 2 2,700 s, turn 3 3,300 s
+  assert.deepEqual([2100, 2101, 2701, 3301].map(total => turnsOnRoad(-1100, total, 400)), [0, 1, 2, 3]);
+  assert.deepEqual(turnMarks([1500, 3000], -1100, 400), [{ bell: 1, k: 1, f: 0.4 }, { bell: 2, k: 1, f: 0.8 }]);
+  // it left in the world's first second: turn 1, 600 s on
+  assert.deepEqual([turnsOnRoad(400, 600, 400), turnsOnRoad(400, 601, 400)], [0, 1]);
+});
+
 test('where the cart is, the rest: a walk of one step, a second into a step, a step shorter than a second', () => {
   assert.deepEqual(cartAt([180], 1000, 1090), { k: 0, f: 0.5, done: false });
   assert.deepEqual(cartAt([180], 1000, 1180), { k: 1, f: 0, done: true });
@@ -103,6 +154,10 @@ test('where the cart is, the rest: a walk of one step, a second into a step, a s
   assert.deepEqual(cartAt([180, 360], 1000, 1000), { k: 0, f: 0, done: false });
   // (a step is counted at least a second long: the share of it is never more than the time)
   assert.deepEqual(cartAt([0.5, 100], 0, 0.25), { k: 0, f: 0.25, done: false });
+  // at the second it leaves it has done no step — also where its record says a step takes no time
+  assert.deepEqual([cartAt([0, 5], 1000, 1000), cartAt([0, 5], 1000, 1001)], [{ k: 0, f: 0, done: false }, { k: 1, f: 1 / 5, done: false }]);
+  // through a step, the share of it grows from nothing to all but all of it: never the whole (then the step is done)
+  assert.deepEqual([0, 1, 90, 179].map(s => cartAt([180, 360], 1000, 1180 + s)), [0, 1, 90, 179].map(s => ({ k: 1, f: s / 180, done: false })));
 });
 
 test('a cart that stands at the end of its road faces the way it came; one that goes neither east nor west keeps facing as it did; one with nowhere to go faces east', () => {
@@ -151,4 +206,8 @@ test('the cast has a cart for a caravan on the road, with the record it stands f
   assert.deepEqual(c.to, { p: 2, q: 0, tile: 44, kind: 'vault', site: null });
   assert.deepEqual(a.marks, [{ bell: 2, k: 3, f: 1 / 3 }]);
   assert.deepEqual(castOf({ now: 1720, bell: 2, genesisTs: 400, carts: [cart] }), []);
+  // a walk whose times are no numbers is no walk: no cart stands on it (and the cast is made all the same)
+  for (const bad of [{ secs: [180, 360, 540, Infinity] }, { secs: [180, NaN, 540, 720] }, { secs: [180, '360', 540, 720] }, { secs: null }, { secs: undefined }, { depart: NaN }, { depart: Infinity }, { depart: '1000' }, { depart: 1000n }, { depart: undefined }]) {
+    assert.deepEqual(castOf({ now: 1270, bell: 1, genesisTs: 400, carts: [{ ...cart, ...bad }, { ...cart, key: '78:1' }] }).map(x => x.id), ['cart:78:1'], Object.keys(bad)[0] + ' ' + String(Object.values(bad)[0]));
+  }
 });

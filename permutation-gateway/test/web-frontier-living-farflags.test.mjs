@@ -19,7 +19,8 @@ import { readFileSync } from 'node:fs';
 import { TILES, castOf } from '../../permutation-server/web/frontier/living/actors.mjs';
 import { FLAG, FLAG_ROWS, TILES as FLAG_TILES, flagTroops, flagsOf, hangFlags, staminaColour } from '../../permutation-server/web/frontier/living/farflags.mjs';
 
-const base = { now: 25350, bell: 42, turnShare: 0.25, genesisTs: 0 };
+// (a survey that sees every tile: with none handed in, the cast shows nothing of another's — living/actors.mjs)
+const base = { now: 25350, bell: 42, turnShare: 0.25, genesisTs: 0, sight: () => 3 };
 /** A board of this test's own: a tile's middle from its numbers alone (two tiles a number apart lie 76 px apart, as two hexes side by side do). */
 const pointOf = at => ({ x: at.p * 10000 + (at.tile % 10) * 76, y: at.q * 10000 + Math.floor(at.tile / 10) * 66 });
 /** A host that stands, as living/facts.mjs lists it. */

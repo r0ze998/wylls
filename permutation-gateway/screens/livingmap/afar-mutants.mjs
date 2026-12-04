@@ -71,7 +71,11 @@ const WHENCE = 'const whence = (host, p, q, tile) => `${host}|${p},${q},${tile}`
 const OWN_ROW = 'if (!h || h.standing !== true || !int(h.p) || !int(h.q) || !onTile(h.tile) || afoot(h)) continue;', READY = 'ready: canAct(h, nowBell)';
 const MIRROR = 'if (mirror) return mirror.state === 1 ? nation(mirror.faction) : null;', OVERVIEW = 'rec.siteKinds?.[site] !== 2 && rec.sites?.[site] === 1 ? nation(rec.owners?.[site]) : null;';
 const SLIP = '} catch (e) { standing.length = 0; try { warn?.(e); } catch { /* the caller\'s own note failed */ } }';
-const CAST_SIGHT = 'if (!h.own && sight(h.p, h.q, h.tile) < SIGHT) continue;', CAST_ORDER = 'order: Number.isInteger(h.order) && h.order >= 0 ? h.order : 0,';
+// (the texts of living/actors.mjs as unit 3a's mending left them, 2026-12-02: the survey is asked through `sees` — a
+// number at "in sight" or above —, a place is `isPlace`, and an actor is put in the cast by `add`)
+const CAST_SIGHT = 'if (!h.own && !sees(h.p, h.q, h.tile)) continue;', CAST_ORDER = 'order: Number.isInteger(h.order) && h.order >= 0 ? h.order : 0,';
+const CAST_PLACE = 'if (!isPlace(h.p, h.q, h.tile) || told.has(String(h.id))) continue;';
+const TRACE_PLACE = 'if (!isPlace(t?.p, t?.q, t?.tile) || ![t.bell, t.age].every(Number.isInteger) || t.age < 0) continue;';
 const KEY = "key = `${tile}|${a.faction ?? 'x'}|${a.own ? 1 : 0}|${state ?? ''}`;", HOSTS = 'if (a.own || !a.garrison) add(';
 const SEATS = '.sort((a, b) => text(a.tile, b.tile) || a.order - b.order || (a.own === b.own ? 0 : a.own ? -1 : 1) ||';
 const PLACED_FIRST = '.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || a.y - b.y || a.x - b.x)) {', DROP = 'const drop = (t.home ? FLAG.home : FLAG.drop) * k;';
@@ -101,7 +105,7 @@ const TRACE_AT = 'const i = mid ? 0 : 1, r = (mid ? TRACE.r : TRACE.rWorld) * px
 const FADE = 'ctx.globalAlpha *= TRACE.fade[Math.min(age, TRACE.fade.length - 1)];', GOLD = 'if (a.own) { blades(); ctx.strokeStyle = YOURS.gold;', GUARD = 'if (mid) { const gx = hx + (tx - hx) * 0.3,';
 const TURNED = 'if (b !== null && b !== traceBell) { castAt = -Infinity; map.tick?.(); }', TRACES_OF = "traceBell = drawn.some(d => d.part === 'far:trace') || fought.ahead() > 0 ? castBell : null;";
 const HANDED = "clashOf: typeof model?.clashOf === 'function' ? (p, q) => model.clashOf(p, q) : null, sight,", READS = "reads: (p, q) => (typeof survey?.province === 'function' ? survey.province(p, q)?.max >= 3 : !fog)";
-const TRACE_ACTOR = "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,";
+const TRACE_ACTOR = "add({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace', own: !!t.own, faction: null, place: { p: t.p, q: t.q, tile: t.tile }, bell: t.bell, age: t.age,";
 // (the mending of what the fourth check found: texts of living/traces.mjs, living/afar.mjs and living/index.mjs more
 // than one rewrite replaces)
 const NO_FIGHT = 'if (!(Number(sum.engagements) > 0)) { judged.set(key, { ...w, from: earliest(sum.bell), tiles: [], unread: true }); continue; }';
@@ -208,15 +212,15 @@ const LIST = [
   ['N56', FA, 'another\'s host on a tile number that is no tile is listed', ' || !onTile(h.tile) || ownIds.has(String(h.id))) return;', ' || !int(h.tile) || ownIds.has(String(h.id))) return;'],
   ['N57', FA, 'the viewer\'s own host on its own village is not told as being in a village of its nation', 'own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: !!h.home, forming: false }', 'own: true, ready: canAct(h, nowBell), home: !!h.home, garrison: false, forming: false }'],
   // ---------------------------------------------------------------- living/actors.mjs: the cast
-  ['A01', AC, 'the cast asks sight of other NATIONS\' hosts only: a host of the viewer\'s own nation is an actor wherever the list has it', CAST_SIGHT, 'if (!h.own && h.faction !== facts.viewerFaction && sight(h.p, h.q, h.tile) < SIGHT) continue;'],
+  ['A01', AC, 'the cast asks sight of other NATIONS\' hosts only: a host of the viewer\'s own nation is an actor wherever the list has it', CAST_SIGHT, 'if (!h.own && h.faction !== facts.viewerFaction && !sees(h.p, h.q, h.tile)) continue;'],
   ['A02', AC, 'a host is "told already" by ANY march of the viewer\'s the facts hold — also one that is resolved', "const told = new Set(out.filter(a => a.kind === 'march' || a.kind === 'await' || a.kind === 'pending' || a.kind === 'forming').map(a => a.id.slice(a.id.indexOf(':') + 1)));", 'const told = new Set((facts.marches ?? []).map(m => String(m.host)).concat((facts.hosts ?? []).filter(h => h.forming).map(h => String(h.id))));'],
   ['A03', AC, 'the actor of a host carries no place in the order (0 for all): the flags of a tile sit by their numbers', CAST_ORDER, 'order: 0,'],
   ['M22', AC, 'another\'s host out of sight is an actor', `    ${CAST_SIGHT}`, '    if (false) continue;'],
-  ['M23', AC, 'the cast asks sight of the province alone', CAST_SIGHT, 'if (!h.own && sight(h.p, h.q) < SIGHT) continue;'],
+  ['M23', AC, 'the cast asks sight of the province alone', CAST_SIGHT, 'if (!h.own && !sees(h.p, h.q)) continue;'],
   ['M24', AC, 'a host on the road is also a host that stands', ' || told.has(String(h.id))) continue;', ') continue;'],
   ['M25', AC, 'another\'s host carries whether it is ready', 'ready: !!h.own && !!h.ready,', 'ready: !!h.ready,'],
   ['M26', AC, 'a host carries where its list says it goes', "'Province.entries', host: String(h.id) } });", "'Province.entries', host: String(h.id) }, dest: h.dest ?? null });"],
-  ['N23', AC, 'a tile number that is no tile of a Province makes an actor', ' || !(h.tile >= 0 && h.tile < TILES)', ''],
+  ['N23', AC, 'a tile number that is no tile of a Province makes an actor', CAST_PLACE, 'if (![h.p, h.q, h.tile].every(Number.isInteger) || told.has(String(h.id))) continue;'],
   ['N24', AC, 'the order is not counted again among the actors: a host that is no actor leaves a gap in it', '.forEach((a, i) => { a.order = i; });', '.forEach(() => {});'],
   ['N25', AC, 'the order is counted over all Provinces together', 'const k = `${a.place.p},${a.place.q}`; if (!ranked.has(k)) ranked.set(k, []); ranked.get(k).push(a); }', "const k = 'all'; if (!ranked.has(k)) ranked.set(k, []); ranked.get(k).push(a); }"],
   ['N26', AC, 'the viewer\'s own host that stands by its open seal names a roster as its record', "record: h.own && h.arrived ? 'ArrivalSlot' : 'Province.entries'", "record: 'Province.entries'"],
@@ -328,7 +332,7 @@ const LIST = [
   ['B21', BO, 'the inner line\'s teeth point out of the land too', 'inset: BORDER.ours, out: false, by: viewer };', 'inset: BORDER.ours, out: true, by: viewer };'],
   ['B22', BO, 'war is drawn dotted and passage with teeth', "export const LINE_OF = Object.freeze(['teeth', 'dots', 'plain']);", "export const LINE_OF = Object.freeze(['dots', 'teeth', 'plain']);"],
   ['B23', BO, 'the "inner" line lies nearer the rim than the "outer"', 'theirs: 3.6, ours: 7.6,', 'theirs: 7.6, ours: 3.6,'],
-  ['C01', AC, 'a border is an actor only where the viewer\'s survey says so (it is asked of a tile)', "    if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)", "    if (sight(0, 0, 0) < SIGHT || !Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)"],
+  ['C01', AC, 'a border is an actor only where the viewer\'s survey says so (it is asked of a tile)', "    if (!Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)", "    if (!sees(0, 0, 0) || !Number.isInteger(b?.nation) || ![0, 1, 2].includes(b.theirs)"],
   ['C02', AC, 'the actor has the two stances the wrong way round', 'theirs: b.theirs, ours: b.ours, land: b.land.map(String),', 'theirs: b.ours, ours: b.theirs, land: b.land.map(String),'],
   ['C03', AC, 'the actor holds the facts\' own list of Provinces', 'theirs: b.theirs, ours: b.ours, land: b.land.map(String),', 'theirs: b.theirs, ours: b.ours, land: b.land,'],
   ['C04', AC, 'a stance that is none is taken for one', "![0, 1, 2].includes(b.theirs) || ![0, 1, 2].includes(b.ours) || ", "![0, 1, 2].includes(b.ours) || "],
@@ -391,7 +395,7 @@ const LIST = [
   ['R13', FA, 'a slip in reading the borders empties the list of the hosts too (every flag goes with the borders)', "} catch (e) { borders = []; try { warn?.(e); } catch { /* the caller's own note failed */ } }", "} catch (e) { borders = []; standing.length = 0; try { warn?.(e); } catch { /* the caller's own note failed */ } }"],
   ['R31', FA, 'the viewer\'s own troops are read as thousandths (as a roster\'s are): its flags say a thousandth, or are gone', 'unit: int(h.unit) ? h.unit : null, troops: Number(h.troops) > 0 ? Number(h.troops) : 0, stamina: steady(h.stamina),', 'unit: int(h.unit) ? h.unit : null, troops: Math.floor(Number(h.troops) / 1000), stamina: steady(h.stamina),'],
   ['R14', AC, 'the viewer\'s own host that has arrived, still sealed, is ALSO a host that stands where a roster shows it (two flags of one host)', "a.kind === 'march' || a.kind === 'await' || a.kind === 'pending' || a.kind === 'forming'", "a.kind === 'march' || a.kind === 'pending' || a.kind === 'forming'"],
-  ['R15', AC, 'the cast asks the survey of the Province with its two numbers swapped', CAST_SIGHT, 'if (!h.own && sight(h.q, h.p, h.tile) < SIGHT) continue;'],
+  ['R15', AC, 'the cast asks the survey of the Province with its two numbers swapped', CAST_SIGHT, 'if (!h.own && !sees(h.q, h.p, h.tile)) continue;'],
   ['R16', FF, 'the hosts of TWO nations on one tile are one flag (the first one\'s colour, the troops added)', KEY, "key = `${tile}|${a.own ? 1 : 0}|${state ?? ''}`;"],
   ['R17', AF, 'a border\'s lines are stroked with flat ends: a dotted line (dots of no length) draws NOTHING — passage has no line at all', "ctx.lineJoin = 'round'; ctx.lineCap = 'round';", "ctx.lineJoin = 'round';"],
   ['R18', AF, 'a tooth\'s height is not kept in screen px: stepping back the teeth shrink to nothing (war reads as a plain line: alliance)', TOOTH_H, 'const h = line.out ? Math.min(BORDER.tooth, deep) : BORDER.tooth;'],
@@ -554,10 +558,10 @@ const LIST = [
   ['K68', FA, 'the world the page read its list of marches for is not handed over', 'export const marchRecords = fs => ({ world: fs?.marchesRead?.world,', 'export const marchRecords = fs => ({ world: undefined,'],
   ['K69', FA, 'the envelope is handed over in place of the clash record in it', 'inputs: m?.env?.inputs ?? null', 'inputs: m?.env ?? null'],
   // living/actors.mjs — the actor of a trace
-  ['K70', AC, 'the cast asks the survey of a trace again: one whose tile has gone out of sight is dropped', TRACE_ACTOR, `if (!t.own && sight(t.p, t.q, t.tile) < SIGHT) continue;\n    ${TRACE_ACTOR}`],
-  ['K71', AC, 'a trace on a tile number one past the Province\'s last is an actor', '!(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;', '!(t.tile >= 0 && t.tile <= TILES) || t.age < 0) continue;'],
-  ['K72', AC, 'a trace with an age below nothing is an actor', '!(t.tile >= 0 && t.tile < TILES) || t.age < 0) continue;', '!(t.tile >= 0 && t.tile < TILES)) continue;'],
-  ['K73', AC, 'the traces of one Province are one actor by name', "out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace',", "out.push({ id: `trace:${t.p},${t.q}`, kind: 'trace',"],
+  ['K70', AC, 'the cast asks the survey of a trace again: one whose tile has gone out of sight is dropped', TRACE_ACTOR, `if (!t.own && !sees(t.p, t.q, t.tile)) continue;\n    ${TRACE_ACTOR}`],
+  ['K71', AC, 'a trace on a tile number one past the Province\'s last is an actor', TRACE_PLACE, 'if (!(isPlace(t?.p, t?.q, t?.tile) || (isPlace(t?.p, t?.q, 0) && t.tile === TILES)) || ![t.bell, t.age].every(Number.isInteger) || t.age < 0) continue;'],
+  ['K72', AC, 'a trace with an age below nothing is an actor', TRACE_PLACE, 'if (!isPlace(t?.p, t?.q, t?.tile) || ![t.bell, t.age].every(Number.isInteger)) continue;'],
+  ['K73', AC, 'the traces of one Province are one actor by name', "add({ id: `trace:${t.p},${t.q},${t.tile}`, kind: 'trace',", "add({ id: `trace:${t.p},${t.q}`, kind: 'trace',"],
   ['K74', AC, 'every trace is the viewer\'s own', "kind: 'trace', own: !!t.own, faction: null,", "kind: 'trace', own: true, faction: null,"],
   ['K75', AC, 'a trace\'s actor is always new', 'bell: t.bell, age: t.age,\n', 'bell: t.bell, age: 0,\n'],
   ['K76', AC, 'a trace\'s actor carries who the memory says fought (a field that is not drawn)', "kind: 'trace', own: !!t.own, faction: null,", "kind: 'trace', own: !!t.own, faction: null, hosts: t.hosts ?? [],"],
@@ -620,7 +624,7 @@ const LIST = [
   ['Q25', IX, 'taken off, the living map goes on with its look of a second (and may ask the map for pictures)', '      if (foundTick) globalThis.clearInterval?.(foundTick);\n', ''],
   ['Q26', IX, 'the records of the viewer\'s own marches are put away only while the page is hidden', 'try { fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }', 'try { if (hidden()) fought.keep({ marches: marchRecords(fs) }); } catch (e) { warn(e); }'],
   ['Q27', IX, 'a clock that steps back a turn asks for no picture', TURNED, 'if (b !== null && b > traceBell) { castAt = -Infinity; map.tick?.(); }'],
-  ['Q28', AC, 'a trace\'s name carries its clash\'s turn', 'out.push({ id: `trace:${t.p},${t.q},${t.tile}`, kind:', 'out.push({ id: `trace:${t.p},${t.q},${t.tile}@${t.bell}`, kind:'],
+  ['Q28', AC, 'a trace\'s name carries its clash\'s turn', 'add({ id: `trace:${t.p},${t.q},${t.tile}`, kind:', 'add({ id: `trace:${t.p},${t.q},${t.tile}@${t.bell}`, kind:'],
   ['U01', FA, 'the rosters read again for a host of an old record are the OLD ones alone', 'if (!pv?.entries || old(env)) continue;', 'if (!pv?.entries || !old(env)) continue;'],
   ['U02', FA, 'a host that marched on takes its place among its tile\'s flags from the roster of the Province it LEFT', 'rosterPlace(h.p, h.q, String(h.id))', 'rosterPlace(row.p, row.q, String(row.id))'],
   ['U03', FA, 'whether a host that marched on can be given an order (the pip) is read from the OLD row', READY, 'ready: canAct(row, nowBell)'],

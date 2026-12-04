@@ -9,8 +9,9 @@
 // the near view), and what is nearer the middle of the picture is louder and sits where it is seen, left or right.
 //
 // All of it is made here, in the browser (oscillators and filtered noise): no file is loaded. The page's own audio
-// (fx/audio.mjs) keeps the switch: muted there, silent here; and nothing sounds before the first press of a key or a
-// pointer, as there. `?sound=0` leaves these sounds out (for comparing with and without).
+// (fx/audio.mjs) keeps the switch: muted there, silent here; and nothing sounds — nothing is made at all — before the
+// first press of a key or a pointer, as there. Whether these sounds are wanted at all is the caller's to say: nothing
+// here reads the page's address.
 //
 // Two parts: what is heard (`sceneOf`: a function of what the last picture drew — a test asks it), and the making of
 // the sound (`createAmbience`: Web Audio, in the browser only).
@@ -59,6 +60,11 @@ export function sceneOf(drawn, view, size, { lod = 'tile', phaseOf = () => 0 } =
 /** How long between two things of a kind, seconds: the mallet's blows, the axle's creaks (`r`: 0..1, e.g. Math.random()). */
 export const KNOCK_EVERY = r => 0.7 + r * 0.9;
 export const CREAK_EVERY = r => 2.4 + r * 2.6;
+/**
+ * How many times the making of the sound is tried. A browser that cannot make it — no room for another context, a
+ * part it lacks — is not asked again every tenth of a second for as long as the page is open.
+ */
+export const SETUPS = 3;
 
 /**
  * The ambience over the page's audio switch (`pageAudio`: fx/audio.mjs `audio()` — `{muted, ready, onChange}`).
@@ -67,25 +73,35 @@ export const CREAK_EVERY = r => 2.4 + r * 2.6;
  */
 export function createAmbience({ pageAudio = null, random = Math.random } = {}) {
   let ac = null, out = null, fire = null, wheels = null, noiseBuf = null, off = null;
-  let lastPhase = null, nextKnock = 0, nextCreak = 0, stopped = false;
+  let lastPhase = null, nextKnock = 0, nextCreak = 0, stopped = false, failed = 0;
   const played = { clink: 0, knock: 0, creak: 0 };
   const muted = () => !!pageAudio?.muted;
+  /** Let a context go: closed, and a closing that fails (it is closed already) is nobody's news. */
+  const letGo = context => { try { context?.close?.()?.catch?.(() => {}); } catch { /* closed */ } };
   function ensure() {
-    if (stopped) return false;
+    if (stopped || failed >= SETUPS) return false;
     if (ac) { if (ac.state === 'suspended') ac.resume?.()?.catch?.(() => {}); return true; }
     // (as the page's own sounds: nothing before the first press of a key or a pointer)
     if (!pageAudio?.ready) return false;
     const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (!AC) return false;
+    let made = null;
     try {
-      ac = new AC({ latencyHint: 'interactive' });
-      out = ac.createGain(); out.gain.value = muted() ? 0 : SOUND.master; out.connect(ac.destination);
-      const len = Math.floor(ac.sampleRate * 2);
-      noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
-      const d = noiseBuf.getChannelData(0);
+      made = new AC({ latencyHint: 'interactive' });
+      const gain = made.createGain(); gain.gain.value = muted() ? 0 : SOUND.master; gain.connect(made.destination);
+      const len = Math.floor(made.sampleRate * 2), buf = made.createBuffer(1, len, made.sampleRate);
+      const d = buf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = random() * 2 - 1;
-      off = pageAudio?.onChange?.(m => { try { out.gain.setTargetAtTime(m ? 0 : SOUND.master, ac.currentTime, 0.03); } catch { /* closed */ } }) ?? null;
-    } catch { ac = null; out = null; return false; }
+      // (the page's switch is asked for last: nothing after it can fail, so no listener is left behind a failed try)
+      const heard = pageAudio?.onChange?.(m => { try { gain.gain.setTargetAtTime(m ? 0 : SOUND.master, made.currentTime, 0.03); } catch { /* closed */ } }) ?? null;
+      ac = made; out = gain; noiseBuf = buf; off = heard;
+    } catch {
+      // (a context that was made and could not be set up is not left to the page: it is closed, and after SETUPS
+      // such tries no other is made)
+      failed++;
+      letGo(made);
+      return false;
+    }
     return true;
   }
   const panTo = pan => { const p = ac.createStereoPanner?.(); if (!p) return out; p.pan.value = pan; p.connect(out); return p; };
@@ -98,10 +114,10 @@ export function createAmbience({ pageAudio = null, random = Math.random } = {}) 
     src.connect(f); f.connect(g);
     if (p) { g.connect(p); p.connect(out); } else g.connect(out);
     src.start();
-    return { g, p, set(level, pan) { g.gain.setTargetAtTime(level, ac.currentTime, 0.25); if (p) p.pan.setTargetAtTime(pan, ac.currentTime, 0.25); } };
+    return { set(level, pan) { g.gain.setTargetAtTime(level, ac.currentTime, 0.25); if (p) p.pan.setTargetAtTime(pan, ac.currentTime, 0.25); } };
   }
   const burst = (t, secs, dest) => { const s = ac.createBufferSource(); s.buffer = noiseBuf; s.connect(dest); s.start(t, random() * 1.5, secs + 0.03); };
-  /** The hammer on the anvil: a bright ring that dies in a fifth of a second, struck by a click. */
+  /** The hammer on the anvil: a bright ring that dies in a quarter of a second, struck by a click. */
   function clink(level, pan) {
     const t = ac.currentTime + 0.012, dest = panTo(pan), g = ac.createGain();
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.42 * level, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
@@ -164,8 +180,10 @@ export function createAmbience({ pageAudio = null, random = Math.random } = {}) 
     stop() {
       stopped = true;
       try { off?.(); } catch { /* the page's own */ }
-      try { ac?.close?.(); } catch { /* closed */ }
-      ac = null; out = null; fire = null; wheels = null;
+      // (silent at once, whatever becomes of the closing: the output is taken off what is heard first)
+      try { out?.disconnect?.(); } catch { /* gone */ }
+      letGo(ac);
+      ac = null; out = null; fire = null; wheels = null; noiseBuf = null; off = null;
     },
   };
 }

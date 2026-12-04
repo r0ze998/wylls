@@ -12,14 +12,17 @@
 import { project } from '../../map.mjs';
 import { DIRECTIONS, tileHex } from '../fgeo.mjs';
 
-const clamp01 = x => Math.max(0, Math.min(1, x));
-
-/** The directions of a packed path (caravan.rs `pack`: 3 bits a step, little-endian over 12 bytes), or null when it is not one. */
+const isByte = b => Number.isInteger(b) && b >= 0 && b <= 255;
+/**
+ * The directions of a packed path (caravan.rs `pack`: 3 bits a step, little-endian over 12 bytes), or null when it is
+ * not a road: twelve bytes, and at least one step and at most 32 (caravan.rs `walk`).
+ */
 export function unpackPath(path, steps) {
-  if (!path || path.length !== 12 || !Number.isInteger(steps) || steps < 0 || steps > 32) return null;
+  if (!path || path.length !== 12 || !Array.from({ length: 12 }, (_, i) => path[i]).every(isByte) || !Number.isInteger(steps) || steps < 1 || steps > 32) return null;
   const out = [];
   for (let i = 0; i < steps; i++) {
-    const bit = 3 * i, at = bit >> 3, word = (path[at] ?? 0) | ((path[at + 1] ?? 0) << 8), d = (word >> (bit % 8)) & 7;
+    // (the three bits of a step may lie across two bytes; past the last byte there is nothing, and nothing is read of it)
+    const bit = 3 * i, at = bit >> 3, word = path[at] | ((path[at + 1] ?? 0) << 8), d = (word >> (bit % 8)) & 7;
     if (d > 5) return null;
     out.push(d);
   }
@@ -35,11 +38,27 @@ export function routeHexes(origin, dirs) {
   return out;
 }
 
-/** How many turns begin while a walk of `total` seconds that left at `depart` is on the road (caravan.rs `schedule`: the turns that start after the departure and before the arrival). */
+/**
+ * The most turns one walk is counted through. No walk the rules take stands through more (caravan.rs: 8 turns a
+ * Province at most, 32 steps a road): this only keeps a record that is none — a walk without end, a turn of no
+ * length — from holding the page.
+ */
+const TURNS = 512;
+/** The turn a walk's first turn on the road is counted from (travel.rs `bell_at`: the turn a second falls in, 0 before the world's first), or null where the numbers are none. */
+function firstTurn(depart, total, genesisTs, bellSecs) {
+  if (![depart, total, genesisTs, bellSecs].every(Number.isFinite) || !(bellSecs > 0)) return null;
+  return Math.max(0, Math.floor((depart - genesisTs) / bellSecs)) + 1;
+}
+/**
+ * How many turns begin while a walk of `total` seconds that left at `depart` is on the road (caravan.rs `schedule`:
+ * the turns that start after the departure and before the arrival). (Counted from the turn after the one the
+ * departure fell in, every turn begins after the departure: the rules' loop skips one that does not, and none does.)
+ */
 export function turnsOnRoad(depart, total, genesisTs, bellSecs = 600) {
-  const first = Math.floor((depart - genesisTs) / bellSecs) + 1;
+  const first = firstTurn(depart, total, genesisTs, bellSecs);
   let n = 0;
-  for (let b = first; genesisTs + bellSecs * b - depart < total; b++) if (genesisTs + bellSecs * b - depart > 0) n++;
+  if (first === null) return n;
+  for (let b = first; genesisTs + bellSecs * b - depart < total && b - first < TURNS; b++) n++;
   return n;
 }
 
@@ -55,7 +74,8 @@ export function cartAt(secs, depart, now) {
   let k = 0;
   while (k < n && secs[k] <= t) k++;
   const from = k === 0 ? 0 : secs[k - 1];
-  return { k, f: clamp01((t - from) / Math.max(1, secs[k] - from)), done: false };
+  // (the step it is on began at `from`, at or before `t`, and ends after it: 0 ≤ f < 1; a step is counted at least a second long)
+  return { k, f: (t - from) / Math.max(1, secs[k] - from), done: false };
 }
 
 /**
@@ -82,11 +102,10 @@ export const cartPoint = (hexes, at) => pointOn(routePoints(hexes), at);
 
 /** Where on its route a cart is at the start of each turn it is on the road: `[{bell, k, f}]` (the marks of the turns along the road). */
 export function turnMarks(secs, depart, genesisTs, bellSecs = 600) {
-  const out = [], total = secs.length ? secs[secs.length - 1] : 0;
-  for (let b = Math.floor((depart - genesisTs) / bellSecs) + 1; genesisTs + bellSecs * b - depart < total; b++) {
-    const t = genesisTs + bellSecs * b;
-    if (t - depart <= 0) continue;
-    const at = cartAt(secs, depart, t);
+  const out = [], total = secs.length ? secs[secs.length - 1] : 0, first = firstTurn(depart, total, genesisTs, bellSecs);
+  if (first === null) return out;
+  for (let b = first; genesisTs + bellSecs * b - depart < total && b - first < TURNS; b++) {
+    const at = cartAt(secs, depart, genesisTs + bellSecs * b);
     out.push({ bell: b, k: at.k, f: at.f });
   }
   return out;

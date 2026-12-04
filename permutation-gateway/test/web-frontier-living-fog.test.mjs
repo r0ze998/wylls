@@ -228,7 +228,7 @@ function fill(x, { hidden = true } = {}) {
 const OWN = Object.freeze(['await:912', 'cart:me:1', 'forming:910', `host:${SCOUT_ID}`, 'march:911', 'pending:913', 'reserve:1,0,2', 'trace:2,-1,23']);
 const SEEN = Object.freeze(['border:1', 'border:2', 'border:4', 'build:1,0,0:0', 'cart:x:2', 'host:31', 'host:51', `landed:${A3}`, `landed:${A5}`, `seal:${A1}`, `seal:${A2}`, `seal:${A4}`, 'trace:1,0,12', 'trace:2,-1,22']);
 /** What the same records give besides WITHOUT the fog — none of it in sight —, and the one actor they do not give then (A4's seal: without the fog the page reads that it was opened). */
-const UNFOGGED = Object.freeze(['border:3', 'border:5', 'build:0,0,4:0', 'cart:x:3', 'cart:y:4', 'cart:z:5', `landed:${B3}`, 'trace:1,1,5']);
+const UNFOGGED = Object.freeze(['border:3', 'border:5', 'cart:x:3', 'cart:y:4', 'cart:z:5', `landed:${B3}`, 'trace:1,1,5']);
 
 test('the ground these tests stand on: which tiles are in sight, and which pages are under the fog', () => {
   const x = fill(page()).look({ scout: true }), lv = o => x.model.survey.levelOf(o.p, o.q, o.tile);
@@ -375,6 +375,11 @@ test('under the fog a tile is in sight only where BOTH surveys say so — the ma
   // the fog's survey cannot be asked: nothing
   A.fs.fog = { ...view, survey: { ...view.survey, levelOf: () => { throw new Error('no survey'); } } };
   assert.deepEqual(others(A.cast()), []);
+  // (…and the facts' own reader says so: the cloud sea — 0, not "no level at all" —, and it lists no other nation's
+  // host as standing. The cast drops what the survey gives no number of on its own — living/actors.mjs, since
+  // 2026-12-02 —, so the cast alone would not show a reader that said nothing: unseal-mutants.mjs T11)
+  assert.equal(A.facts().sight(S.p, S.q, 3), 0);
+  assert.deepEqual(A.facts().standing.filter(h => !h.own), []);
   // the fog's survey says "seen before" (2) of every tile, the map's "in sight": seen before is not in sight
   A.fs.fog = { ...view, survey: { ...view.survey, levelOf: () => 2 } };
   A.model.survey = all;
@@ -403,7 +408,10 @@ test('under the fog a tile is in sight only where BOTH surveys say so — the ma
   assert.equal(f.sight(S.p, S.q, 3), 3); assert.equal(f.sight(U.p, U.q, 3), 1);
   for (const tile of [undefined, null, -1, 61, 3.5, '3']) assert.equal(f.sight(S.p, S.q, tile), 0, `no tile: ${String(tile)}`);
   assert.equal(f.sight(undefined, 0, 3), 0); assert.equal(f.sight('1', 0, 3), 0);
-  // (without the fog a place that is no tile is asked of its Province: a village whose tile the page does not know shows where the Province has a tile in sight — `UNFOGGED` has it, 'build:0,0,4:0')
+  // (without the fog the facts' reader, asked of a place that is no tile, answers for the Province. The cast does not
+  // ask it so: another village's work whose tile the page does not know — 'build:0,0,4:0' here — is no actor, with
+  // the fog or without it. Until 2026-12-02 it was one without the fog, wherever its Province had any tile in sight
+  // — and from afar it was drawn in the Province's middle: living/actors.mjs)
   const C = fill(page({ fog: null })).look({ scout: true });
   assert.equal(C.facts().sight(Q.p, Q.q, undefined), 3);
   // a host of another nation is LISTED as standing only on a tile in sight now — not on one that was seen before (what
