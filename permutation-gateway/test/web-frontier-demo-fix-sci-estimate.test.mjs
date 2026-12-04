@@ -114,13 +114,15 @@ test('seeded games: every look\'s rival science count against the judged turn �
   assert.ok(seen.exact > 450 && seen.late === 0, JSON.stringify(seen));
 });
 
-test('the headless game of fix-427 (Aster idle, goal-playtest): the last 30 looks name a science winner with the judged turn', async () => {
+// (recs-race, owner Q-LP51-1 (a): beyond the hold (20 turns) a rival one capture from a castle countdown is named instead
+//  of a far science estimate, so the science winner is pinned over the last 20 looks — was 30)
+test('the headless game of fix-427 (Aster idle, goal-playtest): the last 20 looks name a science winner with the judged turn', async () => {
   const rows = []; let posted = null;
   const res = await game({ nation: 0, strategy: 'idle', turns: 300, world: 'page', science: true, economy: true, exploration: true, diplomacy: true,
     onLook: live => { const g = live.goal(); if (Number.isInteger(g?.posted)) posted = g.posted; if (g && !g.result && g.posted !== null && g.posted !== undefined) rows.push({ turn: g.turn, r: H.raceModel(g) }); } });
   assert.equal(res.paths, 'science');
   const judged = posted + res.turns, winners = res.by.split('+');
-  for (const { turn, r } of rows.filter(x => x.turn > judged - 30)) {
+  for (const { turn, r } of rows.filter(x => x.turn > judged - 20)) {
     assert.ok(winners.includes(NAMES[r.rival.nation]) && r.rival.path === 'science', `t${turn}: ${JSON.stringify(r.rival)}`);
     // (Q-VP436-1 (b): judged AT the third tech's bell — in that turn 0 once the record shows the tech, 1 before its npc step)
     assert.equal(r.rival.left, turn > judged ? 0 : turn === judged ? (r.rival.k >= 3 ? 0 : 1) : judged - turn, `t${turn}: judged t${judged}`);
