@@ -800,8 +800,8 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5081`–`5085` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:3841` (the number in the tooltip), `app.mjs:5061`–`5080` (Escape), `app.mjs:3180`–`3185` (the speaker's name),
-`permutation-gateway/demo/src/goalhud.mjs:2121`–`2201` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2251` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
+`permutation-gateway/demo/src/goalhud.mjs:2137`–`2217` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2267` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 
 ## 8. Saving, Start over, Play again (#308)
 
