@@ -41,7 +41,7 @@ export function publicSettings(env = {}) {
   for (const [k, v] of Object.entries(map)) if (given(k)) inner[v] = env[k];
   const s = mcpSettings(inner);
   // the owner server's messages name its own settings: say ours
-  if (s.error?.startsWith('WYLLS_MCP_HOST: a loopback host')) return { error: 'WYLLS_MCP_PUBLIC_HOST: a loopback host (127.0.0.1, localhost, ::1); behind a reverse proxy or tunnel keep it on loopback; to listen elsewhere set WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1 (an owner decision for a public season)' };
+  if (s.error?.startsWith('WYLLS_MCP_HOST: a loopback host')) return { error: 'WYLLS_MCP_PUBLIC_HOST: a loopback host (127.0.0.1, localhost, ::1); behind a reverse proxy or tunnel keep it on loopback; to listen elsewhere set WYLLS_MCP_PUBLIC_ALLOW_REMOTE_BIND=1 (an owner decision for a public world)' };
   if (s.error) return { error: Object.entries(map).reduce((m, [ours, theirs]) => m.replaceAll(theirs, ours), s.error) };
   if (!given('WYLLS_MCP_PUBLIC_HERALD')) return { error: 'WYLLS_MCP_PUBLIC_HERALD: the public herald\'s http or https URL is required' };
   // (MCP-11, owner 2026-12-02) the public URL: https unless its host is this machine

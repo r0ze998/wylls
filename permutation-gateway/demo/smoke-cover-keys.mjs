@@ -17,7 +17,8 @@
 //   K3  a script's focus() and click() on a control under the cover (as a screen reader's "activate"): the focus goes back
 //       to the cover, nothing opens
 //   K4  (a load where every key came under the cover) at the cover's going the page is as a load with no keys leaves it (the same pressed / expanded count and drawer)
-//   K5  after: aria-hidden / aria-busy taken back, the focus on what the page last focused (if it can take it) or the body;
+//   K5  after: aria-hidden / aria-busy taken back, the focus on what the page last focused (if it can take it) or the body
+//       (sideways, with the upright notice standing: on its button — #458 A11Y-1);
 //       Tab focuses a page control, keys reach the page again, Enter on Relations (where it shows) opens its panel
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
@@ -80,6 +81,7 @@ const STATE = () => {
     rel: !document.getElementById('demo-rel-panel')?.hidden, trav: !document.getElementById('demo-trav-panel')?.hidden,
     parts: parts.length, hidden: parts.filter(e => e.getAttribute('aria-hidden') === 'true' && e.getAttribute('aria-busy') === 'true').length,
     busyLeft: parts.filter(e => e.getAttribute('aria-busy') === 'true').length,
+    up: (u => !!u && getComputedStyle(u).display !== 'none')(document.getElementById('demo-upright')), onGo: !!a?.closest?.('#demo-upright [data-du="go"]'),
     role: c?.getAttribute('role'), live: c?.getAttribute('aria-live'), relShown: (b => !!b && !b.hidden && b.getClientRects().length > 0 && getComputedStyle(b).visibility !== 'hidden')(document.getElementById('demo-rel-btn')) };
 };
 const KEYS = ['Tab', 'Enter', 'Space', 'Shift+Tab', 'Tab', 'ArrowRight', 'KeyH', 'Escape', 'Tab', 'Enter'], TRIES = 3;
@@ -161,7 +163,10 @@ async function run(view, lang, browser) {
   await page.waitForTimeout(300);
   const s3 = await page.evaluate(STATE);
   check(s3.hidden === 0 && s3.busyLeft === 0, `K5 aria-hidden / aria-busy taken back (${s3.hidden} hidden, ${s3.busyLeft} busy)`);
-  check(s3.active === sc.id || s3.active === 'BODY', `K5 the focus is on what the page last focused or on the body (${s3.active})`);
+  // (#458 a11y-audit A11Y-1: on a phone held sideways the upright notice — a modal dialog over the page — stands when the
+  //  cover goes and takes the focus on its one button, phonelayout.mjs uprightFence; fix-458: CI's 667x375 run)
+  if (s3.up) check(s3.onGo, `K5 the upright notice stands: the focus is on "Continue sideways anyway" (${s3.active})`);
+  else check(s3.active === sc.id || s3.active === 'BODY', `K5 the focus is on what the page last focused or on the body (${s3.active})`);
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press('Tab');
   const a1 = await page.evaluate(() => (document.activeElement && document.activeElement !== document.body ? document.activeElement.id || document.activeElement.className || document.activeElement.tagName : null));

@@ -583,3 +583,150 @@ test('C10: a PR line with leading whitespace is refused and listed (not written 
     assert.ok(!r.read(RV).split('\n').some(l => /^\s+\S/.test(l)), 'the indented line is not written');
   } finally { r.rm(); }
 });
+
+// merge-queue-33 §#468: node-key-reviewed.txt passed 1 MiB on main (#465/#466). `git show main:…` with Node's default
+// 1 MiB maxBuffer died with ENOBUFS, the error was swallowed into '' and main's side was read as EMPTY (exit 2, file
+// rewritten to 1 line). Both sides here carry > 1 MiB of review text (long accumulated reasons, as on main).
+const PAD = n => `${'[earlier re-pin note; merged-tree closure] '.repeat(Math.ceil(n / 43)).slice(0, n)}`;
+test('#468 shape: a reviewed file over 1 MiB on both sides merges like a small one (no ENOBUFS → empty main side)', () => {
+  const r = repo();
+  try {
+    const ns = ['a', 'b', 'c', 'd'];
+    r.write(Object.fromEntries(ns.map(n => [t(n), body(n)])));
+    const big = n => `${PAD(300_000)} base review of ${n}`;
+    r.reviewed(...ns.map(n => r.entry(t(n), big(n))));
+    r.relist(); r.commit('base');
+    assert.ok(r.read(RV).length > 1 << 20, 'the fixture file is over 1 MiB');
+    r.git('checkout', '-q', '-b', 'pr');
+    r.write({ [t('new')]: body('new') });
+    r.reviewed(...ns.map(n => r.entry(t(n), big(n))), r.entry(t('new'), '[PR review] new adds only'));
+    r.relist(); r.commit('pr: one new reviewed test');
+    r.git('checkout', '-q', 'main');
+    r.write({ ...LIB_MAIN });
+    r.reviewed(...ns.map(n => r.entry(t(n), `[main re-pin] ${big(n)}`)));
+    r.relist(); r.commit('main: lib change, all re-pinned');
+    r.git('checkout', '-q', 'pr');
+    mergeConflicted(r);
+    const res = r.node('repin-node-key-reviewed.mjs');
+    assert.equal(res.status, 0, res.stdout.slice(0, 4000) + res.stderr.slice(0, 4000));
+    finish(r, res);
+    const text = r.read(RV);
+    assert.ok(text.length > 1 << 20, 'still over 1 MiB after the merge');
+    assert.ok(text.startsWith(HEADER));
+    for (const n of ns) assert.ok(entryOf(text, t(n))?.endsWith(`[main re-pin] ${big(n)}`), `main's line for ${n} kept`);
+    assert.ok(entryOf(text, t('new'))?.endsWith('[PR review] new adds only'));
+    assert.equal(lines(text).length, ns.length + 1);
+    assert.match(res.stdout, /totals: added 1, re-pinned 1, dropped 0, refused 0, needs review 0/);
+  } finally { r.rm(); }
+});
+
+test('#468: a git failure (show / archive) exits 1 and writes nothing — never read as an empty side', () => {
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  for (const sub of ['show', 'archive']) {
+    const r = repo();
+    const bin = mkdtempSync(path.join(os.tmpdir(), 'repin-fakegit-'));
+    try {
+      baseWithPr(r, () => { r.write({ [t('a')]: `${body('a')}// PR edit\n` }); r.reviewed(r.entry(t('a'), 'a reviewed again by the PR'), r.entry(t('b'), 'base review of b')); });
+      r.git('checkout', '-q', 'main');
+      r.write({ ...LIB_MAIN });
+      r.reviewed(r.entry(t('a'), '[main re-pin] base review of a'), r.entry(t('b'), '[main re-pin] base review of b'));
+      r.relist(); r.commit('main');
+      r.git('checkout', '-q', 'pr');
+      mergeConflicted(r);
+      const before = { rv: r.read(RV), list: r.read(LIST) };
+      writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = ${sub} ] && { echo "fatal: injected ${sub} failure" >&2; exit 128; }; done\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+      const res = spawnSync(process.execPath, [path.join(r.dir, 'scripts/ci/repin-node-key-reviewed.mjs')], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      assert.equal(res.status, 1, `${sub}: ${res.stdout}${res.stderr}`);
+      assert.match(res.stderr, new RegExp(`injected ${sub} failure[\\s\\S]*nothing was written`), sub);
+      assert.equal(r.read(RV), before.rv, `${sub}: node-key-reviewed.txt untouched (conflict markers still there)`);
+      assert.equal(r.read(LIST), before.list, `${sub}: node-key-tests.txt untouched`);
+    } finally { r.rm(); rmSync(bin, { recursive: true, force: true }); }
+  }
+});
+
+// verify-pr473: the exit-1 paths the two tests above do not reach (each found by a deliberate break that the suite
+// missed): a failure AFTER the first write must put both files back; a child that cannot start (spawn error, not a
+// non-zero exit); a ref that does not resolve; a side tree whose own scanner fails; the scanner's ls-files killed.
+/** base a+b; the PR edits a; main changes lib and re-pins both; the PR branch merges main (conflict). */
+function conflictedRepin(r, beforeMerge = () => {}) {
+  baseWithPr(r, () => { r.write({ [t('a')]: `${body('a')}// PR edit\n` }); r.reviewed(r.entry(t('a'), 'a reviewed again by the PR'), r.entry(t('b'), 'base review of b')); });
+  r.write({ ...LIB_MAIN });
+  r.reviewed(r.entry(t('a'), '[main re-pin] base review of a'), r.entry(t('b'), '[main re-pin] base review of b'));
+  r.relist(); r.commit('main');
+  r.git('checkout', '-q', 'pr');
+  beforeMerge();
+  mergeConflicted(r);
+  return { rv: r.read(RV), list: r.read(LIST) };
+}
+const runTool = (r, args = [], env = process.env) => spawnSync(process.execPath, [path.join(r.dir, 'scripts/ci/repin-node-key-reviewed.mjs'), ...args], { cwd: r.dir, encoding: 'utf8', env });
+const untouched = (r, before, what) => {
+  assert.equal(r.read(RV), before.rv, `${what}: node-key-reviewed.txt is as it was (conflict markers still there)`);
+  assert.equal(r.read(LIST), before.list, `${what}: node-key-tests.txt is as it was`);
+};
+
+test('verify-pr473: --closure-report fails after the first write → exit 1 and BOTH files put back', () => {
+  const r = repo();
+  try {
+    const before = conflictedRepin(r);
+    const sc = path.join(r.dir, 'scripts/ci/scan-node-key-tests.mjs');
+    // the working tree's scanner (the one report() runs) fails only for --closure-report; the side trees use their own
+    writeFileSync(sc, `if (process.argv.includes('--closure-report')) { console.error('injected closure-report failure'); process.exit(7); }\n${readFileSync(sc, 'utf8')}`);
+    const res = runTool(r);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /--closure-report failed \(exit 7\)[\s\S]*injected closure-report failure[\s\S]*nothing was written/);
+    untouched(r, before, 'closure-report');
+  } finally { r.rm(); }
+});
+
+test('verify-pr473: git cannot start (not on PATH) → exit 1, nothing written', () => {
+  const r = repo();
+  const empty = mkdtempSync(path.join(os.tmpdir(), 'repin-nopath-'));
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, [], { ...process.env, PATH: empty });
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /git [^\n]*failed: ENOENT[\s\S]*nothing was written/);
+    untouched(r, before, 'no git');
+  } finally { r.rm(); rmSync(empty, { recursive: true, force: true }); }
+});
+
+test('verify-pr473: --main names a ref that does not resolve → exit 1, nothing written', () => {
+  const r = repo();
+  try {
+    const before = conflictedRepin(r);
+    const res = runTool(r, ['--main', 'no-such-ref-473', '--pr', 'HEAD']);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /git rev-parse no-such-ref-473\^\{commit\} exited 128[\s\S]*nothing was written/);
+    untouched(r, before, 'bad ref');
+  } finally { r.rm(); }
+});
+
+test('verify-pr473: the PR tree\'s own scanner fails (exit 9) → exit 1 "cannot check", nothing written', () => {
+  const r = repo();
+  try {
+    const before = conflictedRepin(r, () => {
+      const sc = path.join(r.dir, 'scripts/ci/scan-node-key-tests.mjs');
+      writeFileSync(sc, `console.error('injected broken PR scanner'); process.exit(9);\n${readFileSync(sc, 'utf8')}`);
+      r.commit('pr: broken scanner');
+    });
+    const res = runTool(r);
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stderr, /cannot check the PR's tree [0-9a-f]{9} \(scanner exit 9\)[\s\S]*nothing was written/);
+    untouched(r, before, 'broken side scanner');
+  } finally { r.rm(); }
+});
+
+test('verify-pr473: scan-node-key-tests.mjs whose git ls-files is killed fails loudly (no silent walk)', () => {
+  const r = repo();
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'repin-killgit-'));
+  try {
+    r.write({ [t('a')]: body('a') }); r.reviewed(r.entry(t('a'), 'review of a')); r.relist(); r.commit('base');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = ls-files ] && kill -KILL $$; done\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+    const ok = r.node('scan-node-key-tests.mjs', ['--check']);
+    assert.equal(ok.status, 0, ok.stderr);
+    const res = spawnSync(process.execPath, [path.join(r.dir, 'scripts/ci/scan-node-key-tests.mjs'), '--check'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    assert.notEqual(res.status, 0, `killed ls-files must not fall back to the walk: ${res.stdout}${res.stderr}`);
+    assert.match(res.stderr, /SIGKILL/);
+  } finally { r.rm(); rmSync(bin, { recursive: true, force: true }); }
+});

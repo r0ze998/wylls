@@ -125,9 +125,9 @@ test('BREAK-3 (same turn): the player\'s science reached at 134, a rival\'s cast
   assert.equal(raceLine(r, TEXT.en), 'You: science 3/3, being confirmed');
   assert.equal(raceLine(r, TEXT.ja), raceLine({ rival: null, you: r.you }, TEXT.ja));
   assert.doesNotMatch(raceLine(r, TEXT.ja), /アステル|エンバー|確かめています.*·/);
-  // the same before the world's judge has run (no science.reach yet): the 3rd tech's learn turn tells it
+  // the same before the world's judge has run (no science.reach yet): the 3rd tech's learn turn tells it (less one: fix-loop51)
   const early = gameE({ science: { ...gameE().science, reach: null } });
-  assert.equal(ownReachTurn(early), 134);
+  assert.equal(ownReachTurn(early), 133, 'the turn the judge stamps: a learn stamped 134 is judged at 133 at the latest (fix-loop51)');
   assert.equal(raceModel(early).rival, null);
   // a rival that reached on the same turn ties (the judge names both): still named
   const tie = gameE({ progress: gameE().progress.map(x => (x.nation === 4 ? { ...x, reachAt: 134 } : x)) });

@@ -90,6 +90,7 @@ const CSS = `
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
 #demo-upright{position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:16px;background:#12261f;color:#f3ead2;font:16px/1.45 system-ui,sans-serif;text-align:center}
 #demo-upright .du-card{max-width:520px}
+#demo-upright :focus-visible,#dpl-held :focus-visible{outline-color:#f0d48a}
 /* (fix-loop43, loop-play43 nit-3: a phone held sideways after "Continue sideways anyway" — 667x375 — left the nation
    banners a ~40 px strip between the sheet's head and the confirm line held to its foot, and the win rule needed a scroll.
    Sideways the six banners stand in one row, the confirm line is one short row beside its button, the head's lines are
@@ -174,6 +175,36 @@ body.dpl-marchup .hand-pop.dpl-march>:not(.pop-head):not(.dpl-castles){display:n
 `;
 const PHONE_SVG = '<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect x="22" y="8" width="20" height="36" rx="3" fill="none" stroke="#ffd24d" stroke-width="3"/><circle cx="32" cy="39" r="1.8" fill="#ffd24d"/><path d="M12 50a22 22 0 0 0 36 4" fill="none" stroke="#f3ead2" stroke-width="2.5"/><path d="M44 49l5 5-7 2" fill="none" stroke="#f3ead2" stroke-width="2.5"/></svg>';
 
+/**
+ * (a11y-audit A11Y-1) The upright notice is a modal dialog (role="dialog" aria-modal="true"), but it is shown by the media
+ * query alone and left the keyboard behind it: Tab went to the brand, the turn dial, the sound button… every one of them
+ * hidden under the notice (WCAG 2.2 SC 2.4.3 Focus Order, SC 2.4.11 Focus Not Obscured (Minimum)). While the notice is
+ * shown, the focus is held on its one button, as the WAI-ARIA APG modal dialog pattern does
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/): it goes there when the notice shows, a Tab or Shift+Tab keeps
+ * it there, and a focus() of anything behind the notice is sent back. Not while the load cover stands: the cover fences the
+ * keyboard itself until it goes (loadcover.mjs coverFence, #408/#411) — the button takes the focus when the cover goes.
+ * No `inert` here: the page sets and clears `inert` on <main> and the tabs itself (app.mjs, the title), and the notice
+ * must not clear the page's own. → `{shown, pull}`, or null without a browser window.
+ */
+export function uprightFence(doc, up, { coverId = 'demo-cover', sideways = SIDEWAYS } = {}) {
+  const win = doc?.defaultView;
+  if (!win?.getComputedStyle || !win.MutationObserver || !doc.addEventListener) return null;
+  const shown = () => up.isConnected && win.getComputedStyle(up).display !== 'none';
+  const covered = () => !!doc.getElementById(coverId);
+  const go = () => up.querySelector('[data-du="go"]');
+  const pull = () => { if (shown() && !covered() && !up.contains(doc.activeElement)) go()?.focus({ preventScroll: true }); };
+  doc.addEventListener('focusin', e => { if (!up.contains(e.target)) pull(); }, true);
+  doc.addEventListener('keydown', e => { if (e.key === 'Tab' && shown() && !covered()) { e.preventDefault(); go()?.focus({ preventScroll: true }); } }, true);
+  win.matchMedia?.(sideways)?.addEventListener?.('change', pull);
+  // (the cover going is a change of <body>'s children; the notice's own words rewritten — the language switched — drop the
+  //  focused button with them)
+  const mo = new win.MutationObserver(pull);
+  mo.observe(doc.body, { childList: true });
+  mo.observe(up, { childList: true });
+  pull();
+  return { shown, pull };
+}
+
 let started = null;
 /** Once per page: the style, the upright notice and the press handlers of the chosen options. */
 export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOUT) {
@@ -191,6 +222,7 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   fillUp();
   doc.body.appendChild(up);
   up.addEventListener('click', e => { if (e.target.closest?.('[data-du="go"]')) doc.body.classList.add('dpl-sideways-ok'); });
+  uprightFence(doc, up);
   // (the page's language may be switched: the notice follows it)
   new MutationObserver(() => { if (up.lang !== (lang() === 'en' ? 'en' : 'ja')) fillUp(); }).observe(doc.documentElement, { attributes: true, attributeFilter: ['lang'] });
 

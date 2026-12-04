@@ -34,6 +34,9 @@ created**. The ordered checklist is §0a.
 
 ## 0a. The order, start to finish (devnet-territory-dev)
 
+> **2026-12-03: ALL DONE by 2026-11-26 — a record.** Do not run any line of this table again (step 4's transfer would
+> move another 2 SOL).
+
 | Step | What | Who / gate | Notes |
 |---|---|---|---|
 | 0 | #219 (signing text "World: N") merged; this PR (keeper `territory` role, devnet tile claim) merged; P18 re-run on the merge commit | CI + independent verify | §1 |
@@ -95,6 +98,9 @@ The commands are the existing runbook's (DEVNET-DEPLOY-RUNBOOK.md §5, §6b, §8
 
 ## 2. Season 2 (announced, never created) — r0ze decides (inbox Q-NWP-1)
 
+> **2026-12-03: DONE, history.** Season 2 was aborted 2026-11-24 (status block above); `abort-season-2.mjs` now refuses
+> every run (the season is not Announced, and its 01:30 JST 11-25 limit has passed). Do not run the lines below.
+
 - Season 2 cannot become the new world while U3 is a preset parameter (above). Its 1 SOL bond returns only on an
   authority AbortSeason **before 02:31:06 JST 11-25** (its genesis round time); the owner's 01:30–03:30 rule makes the
   real deadline **01:30 JST 11-25**. After that an abort burns the bond; anyone may abort it from 12-02 02:20:04.
@@ -125,8 +131,11 @@ The commands are the existing runbook's (DEVNET-DEPLOY-RUNBOOK.md §5, §6b, §8
 
 ## 4. The upgrade **[r0ze: R2]**
 
-Timing: not 01:30–03:30 JST. Nothing live depends on the program today (Season 2 is only Announced; keeper A and the
-gateway are not running; the herald answers NoSeasonYet), so the upgrade itself interrupts no player.
+Timing: not 01:30–03:30 JST. **⚠ 2026-12-03: world 3 is Running on this program, with keeper A and the gateway live.
+An upgrade now touches the live world: it must keep `PROGRAM_VERSION` and every account layout, needs r0ze's OK for the
+exact sha256, and its rollback target is 245ce1ab ("Rollback" below).** (On 11-25, when this was written, nothing live
+depended on the program: Season 2 was only Announced, keeper A and the gateway were not running, the herald answered
+NoSeasonYet.)
 
 ```sh
 git checkout M                                            # the merged commit, in a clean checkout
@@ -169,9 +178,10 @@ the 3,514,376 B below is that local territory build, not 31acbb59's 3,517,472 B 
 territory accounts that the 67a33c92 program cannot read; deploying it would break the live world.
 
 - The program that runs world 3 today is **245ce1ab…0d34** (3,517,568 B). If a *future* upgrade has to be undone,
-  the rollback target is this build: the same deploy line with
-  `gunzip -c frontier-node/fixtures/verify/devnet-playable-245ce1ab.so.gz` (check `shasum -a 256` =
-  `245ce1abcdb48d59aaec9e74eb571f5316e89302b02ae877bd3976b9245d0d34` before sending) and a fresh buffer keypair,
+  the rollback target is this build: unpack it first
+  (`gunzip -c frontier-node/fixtures/verify/devnet-playable-245ce1ab.so.gz > /tmp/rollback-245ce1ab.so`; its
+  `shasum -a 256` must be `245ce1abcdb48d59aaec9e74eb571f5316e89302b02ae877bd3976b9245d0d34` before sending), then the
+  same deploy line with that file as the `.so` and a fresh buffer keypair,
   with r0ze's confirmation for that exact sha. A rollback past 245ce1ab (to db85913c or 31acbb59, the builds that ran
   before world 3 was created) has not been checked against world 3's accounts: **check with the operator** (and test on
   a local chain) before even proposing it; otherwise fix forward with a new upgrade.
@@ -182,6 +192,8 @@ territory accounts that the 67a33c92 program cannot read; deploying it would bre
   3,447,064 B), valid only before CreateSeason 3.
 
 ## 5. AnnounceSeason 3 **[r0ze: R3]**
+
+> **2026-12-03: DONE 2026-11-25 05:29 JST.** Today the same command sends nothing ("complete: nothing to send").
 
 Timing: the announce and the whole create window `t_create_min … t_create_min + ≈35 min` (CreateSeason, genesis
 ≈ +21 min, WideSetRules, join check) must avoid 01:30–03:30 JST: announce between about 09:00 and 22:00 JST
