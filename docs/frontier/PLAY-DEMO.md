@@ -770,6 +770,31 @@ changes (`demo/src/bgmhud.mjs`):
   and siege beds still come first; none after the result). Before you join, the bell rings and the dial swings each
   turn, but the "Turn N / A new turn" banner does not cover the nations sheet.
 
+## 7a. Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
+
+- **Map keys.** `.` and `,` select the next / previous host of the village you have open — every standing host of
+  that village (or of the village of the host in hand), the ones that can act this turn first (the map flies to it);
+  `]` and `[` go to the next / previous of your villages. These four work once you have joined. `1`–`4` switch the map view —
+  1 "Nations", 2 "Military", 3 "Terrain", 4 "Free sites" — before you join too; each view button shows its number in
+  its tooltip ("Nations (1)"). No key does anything while you type in a field, or with Ctrl, ⌘ or Alt held.
+- **Escape** closes the map-view list on a phone, closes the map search, with the focus on the map lets the selected tile go, and on a
+  wider screen puts the side drawer away (never out of a field you are typing in).
+- **Tab and Enter** reach the page's buttons in order. While the loading cover, the turn-your-phone notice or the result
+  screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
+  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking".
+- **The goal card keeps your place.** The card re-writes its words about every 1.5 seconds; a button you reached with
+  Tab stays the same button, so Enter after a pause still presses it (fix-loop54-kb). While that button is greyed out
+  because its order is on the way (Contribute, the caravan, a vote), the focus waits on the card itself and goes back
+  to the button when it can be pressed again.
+- **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
+  button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
+  sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch.
+
+Code: `permutation-server/web/frontier/app.mjs:5081`–`5085` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3841` (the number in the tooltip), `app.mjs:5061`–`5080` (Escape), `app.mjs:3180`–`3185` (the speaker's name),
+`permutation-gateway/demo/src/goalhud.mjs:1989`–`2069` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2119` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
+
 ## 8. Saving, Start over, Play again (#308)
 
 - **Save.** Your world is saved in this browser and survives a reload: "Your progress is saved in this browser, so you
