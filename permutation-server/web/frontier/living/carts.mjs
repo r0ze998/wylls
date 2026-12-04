@@ -44,10 +44,19 @@ export function routeHexes(origin, dirs) {
  * length — from holding the page.
  */
 const TURNS = 512;
-/** The turn a walk's first turn on the road is counted from (travel.rs `bell_at`: the turn a second falls in, 0 before the world's first), or null where the numbers are none. */
+/** The last turn there can be (travel.rs `bell_at`: a turn is a u32). */
+const LAST_TURN = 0xffffffff;
+/** A moment or a length a walk can have: a number, and one a double holds exactly to the second (the rules' are i64 seconds). */
+const isSeconds = x => Number.isFinite(x) && Math.abs(x) <= Number.MAX_SAFE_INTEGER;
+/**
+ * The turn a walk's first turn on the road is counted from (travel.rs `bell_at`: the turn a second falls in, 0 before
+ * the world's first), or null where the numbers are none — and where that turn is past the last there can be: no
+ * turn is counted of such a walk (a turn number past 2^53 does not even grow by one).
+ */
 function firstTurn(depart, total, genesisTs, bellSecs) {
-  if (![depart, total, genesisTs, bellSecs].every(Number.isFinite) || !(bellSecs > 0)) return null;
-  return Math.max(0, Math.floor((depart - genesisTs) / bellSecs)) + 1;
+  if (![depart, total, genesisTs].every(isSeconds) || !Number.isFinite(bellSecs) || !(bellSecs > 0)) return null;
+  const first = Math.max(0, Math.floor((depart - genesisTs) / bellSecs)) + 1;
+  return first + TURNS <= LAST_TURN ? first : null;
 }
 /**
  * How many turns begin while a walk of `total` seconds that left at `depart` is on the road (caravan.rs `schedule`:
@@ -58,7 +67,8 @@ export function turnsOnRoad(depart, total, genesisTs, bellSecs = 600) {
   const first = firstTurn(depart, total, genesisTs, bellSecs);
   let n = 0;
   if (first === null) return n;
-  for (let b = first; genesisTs + bellSecs * b - depart < total && b - first < TURNS; b++) n++;
+  // (the turns are counted by a count of their own: it ends after TURNS whatever the numbers do)
+  for (let i = 0, b = first; i < TURNS && genesisTs + bellSecs * b - depart < total; i++, b++) n++;
   return n;
 }
 
@@ -104,7 +114,7 @@ export const cartPoint = (hexes, at) => pointOn(routePoints(hexes), at);
 export function turnMarks(secs, depart, genesisTs, bellSecs = 600) {
   const out = [], total = secs.length ? secs[secs.length - 1] : 0, first = firstTurn(depart, total, genesisTs, bellSecs);
   if (first === null) return out;
-  for (let b = first; genesisTs + bellSecs * b - depart < total && b - first < TURNS; b++) {
+  for (let i = 0, b = first; i < TURNS && genesisTs + bellSecs * b - depart < total; i++, b++) {
     const at = cartAt(secs, depart, genesisTs + bellSecs * b);
     out.push({ bell: b, k: at.k, f: at.f });
   }

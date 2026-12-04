@@ -130,9 +130,18 @@ test('a record that is none does not hold the page: a walk without end, a turn o
   // the bound. Genesis 400, left at 1,000: turn 2 is the first on the road and turn 513 the 512th, which begins
   // 307,200 s after the departure. A walk that long is on the road through 511 turns, a second longer through 512 —
   // and so is every longer one
-  assert.deepEqual([307_200, 307_201, 307_800, 307_801, 1e9, Number.MAX_VALUE].map(total => turnsOnRoad(1000, total, 400)), [511, 512, 512, 512, 512, 512]);
+  assert.deepEqual([307_200, 307_201, 307_800, 307_801, 1e9, Number.MAX_SAFE_INTEGER].map(total => turnsOnRoad(1000, total, 400)), [511, 512, 512, 512, 512, 512]);
   assert.deepEqual([turnMarks([307_801], 1000, 400).length, turnMarks([1e9], 1000, 400).length], [512, 512]);
   assert.deepEqual(turnMarks([1e9], 1000, 400).at(-1).bell, 513);
+  // a moment or a length past what a double holds to the second is none (the rules' are i64 seconds): such a walk
+  // has no turns — and its count ends. (The second check of unit 3a: past 2^53 a turn number does not grow by one,
+  // and a bound counted from it never came: these three ran for ever)
+  assert.deepEqual([turnsOnRoad(9e18, 1000, 0, 600), turnMarks([600], 9e18, 0), turnMarks([600], 1.8e9, -9e18), turnsOnRoad(1000, Number.MAX_VALUE, 400), turnsOnRoad(1000, 2 ** 53, 400)], [0, [], [], 0, 0]);
+  // …and a turn is a turn the rules can count (travel.rs bell_at: a u32): a walk whose turns would run past the
+  // last there can be has none. The last walk that has them begins 512 turns before that last turn
+  const LAST = 0xffffffff, in600 = turn => 600 * turn + 1;
+  assert.deepEqual([turnsOnRoad(in600(LAST - 513), 700, 0), turnsOnRoad(in600(LAST - 512), 700, 0), turnsOnRoad(in600(LAST), 700, 0)], [1, 0, 0]);
+  assert.deepEqual(turnMarks([700], in600(LAST - 513), 0).map(m => m.bell), [LAST - 512]);
   // a turn of no length is none also where the walk left before the world began (every "turn" would begin at once);
   // a turn a second long is a turn: four begin while a walk of 5 s is on the road
   assert.deepEqual([turnsOnRoad(-100, 720, 400, 0), turnMarks([180, 720], -100, 400, 0)], [0, []]);

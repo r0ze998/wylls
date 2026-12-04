@@ -16,7 +16,8 @@
 //   budget    machines of every memory and core count a browser says, phones, browsers that say nothing or throw
 //   ledger    runs of looks at a village's stores: a look a second or a minute, gaps, a clock set back, records
 //             rewritten, turns of 600 s and of 30 s
-//   room      tags and places put away, reserves of several kinds, plates beside, above and below, blocks of numbers
+//   room      tags (and lists that hold something that is no tag) and places put away, reserves of several kinds,
+//             plates beside, above and below, blocks of numbers
 //   carts     packed roads (and lists that are none), walks with their seconds, departures before and after the
 //             world's first turn, turns of several lengths, times that are no numbers
 //   workshop  villages AS THE RULES WRITE THEM — made by settling a dealt village with this tree's own copy, so
@@ -100,7 +101,9 @@ const TRIALS = {
   },
   room(mod, d) {
     const pt = () => ({ x: d.pick([0, 10, -25, d.int(-300, 300)]), y: d.pick([0, 10, d.int(-300, 300)]) });
-    const tags = d.pick([null, undefined, d.some(5, () => ({ ...pt(), ...(d.chance(0.4) ? { anchor: pt() } : {}), ...(d.chance(0.2) ? { stay: d.pick([true, false, 1]) } : {}), text: 't' }))]);
+    // (a list that holds something that is no tag, now and then: read where nothing is put away, it is no list)
+    const list = d.some(5, () => ({ ...pt(), ...(d.chance(0.4) ? { anchor: pt() } : {}), ...(d.chance(0.2) ? { stay: d.pick([true, false, 1]) } : {}), text: 't' }));
+    const tags = d.pick([null, undefined, list, list, [null, ...list]]);
     const hushed = d.pick([null, [], d.some(3, pt), d.some(3, pt)]), reach = d.pick([0, -1, NaN, undefined, 0.5, 1, 25, 50, 100, d.int(1, 400)]);
     const units = d.pick([null, [], d.some(6, () => d.pick([null, { unit: d.int(0, 7), n: d.pick([0, 1, 100, 300, 300, d.int(-5, 900)]) }]))]), close = d.pick([false, true, undefined]), figures = d.pick([undefined, 0, 1, 2, 3, 5]);
     const c = { ...pt(), ...(d.chance(0.5) ? { side: d.pick([1, -1, 2, -0.5, 0, NaN, undefined]) } : {}), ...(d.chance(0.4) ? { place: d.pick(['above', 'below', undefined, 'beside']) } : {}), ...(d.chance(0.4) ? { gap: d.pick([0, 4, 8, 20, undefined]) } : {}) };
@@ -124,7 +127,12 @@ const TRIALS = {
     const n = d.int(0, 6), stepSecs = [];
     for (let i = 0, at = 0; i < n; i++) { at += d.pick([180, 180, 240, 600, 1, 0.5, 0, d.int(1, 2000)]); stepSecs.push(at); }
     const secs = d.pick([stepSecs, stepSecs, stepSecs, [...stepSecs, odd()], stepSecs.map((s, i) => (i === 1 ? odd() : s)), [...stepSecs].reverse(), [1e9], [307_801]]);
-    const base = d.pick([400, 1000, 1100, 1599, 1600, d.int(0, 100_000), 1_700_000_500]), depart = d.pick([base, base, base, base - 3000, -1100, odd()]), total = d.pick([secs.at(-1), 720, 600, 601, 2000, 0, -5, 307_200, 307_201, 1e9, odd()]);
+    // (now and then a walk at the last turns there can be — a turn is a u32: with the world begun at 0 and turns of
+    // 600 s, the last walk that has turns leaves in turn 2^32 − 514 —, and moments and lengths at the edge of what a
+    // double holds to the second)
+    const LAST = 0xffffffff, edge = d.pick([600 * (LAST - 514) + 1, 600 * (LAST - 513) + 1, 600 * (LAST - 512) + 1]);
+    const base = d.pick([400, 1000, 1100, 1599, 1600, d.int(0, 100_000), 1_700_000_500, edge, edge]), depart = d.pick([base, base, base, base - 3000, -1100, odd(), Number.MAX_SAFE_INTEGER, -(Number.MAX_SAFE_INTEGER + 2)]);
+    const total = d.pick([secs.at(-1), 720, 600, 601, 2000, 0, -5, 307_200, 307_201, 1e9, odd(), Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 2]);
     const now = d.pick([depart, depart + 1, depart - 100, depart + d.int(0, 3000), depart + (Number(secs.at(-1)) || 0), depart + (Number(secs.at(-1)) || 0) - 1, odd()]);
     const at = { k: d.int(0, 7), f: d.pick([0, 0.25, 0.5, 0.999, 1]) }, pts = d.some(5, () => ({ x: d.pick([0, 10, -10, 20, 0.5, -0.5]), y: d.pick([0, 5, 10]) })), ends = d.pick([undefined, null, {}, { first: { x: 1, y: 2 } }, { last: { x: 3, y: 4 } }, { first: { x: 1, y: 2 }, last: { x: 3, y: 4 } }]);
     const real = Array.isArray(hexes) ? hexes : [];
@@ -263,7 +271,7 @@ const TRIALS = {
     const whole = () => d.pick([0, 1, 2, 2, 2, -1]), tile = () => d.pick([0, 7, 9, 12, 20, 20, 21, 60, 60, d.int(0, 60)]);
     const noTile = () => d.pick([null, undefined, NaN, 20.5, '20', 20n, -1, 61, Infinity, {}]), noWhole = () => d.pick([null, undefined, 1.5, '1', NaN, 1n]);
     const place = () => (d.chance(0.9) ? { p: whole(), q: whole(), tile: tile() } : d.pick([{ p: whole(), q: whole(), tile: noTile() }, { p: noWhole(), q: whole(), tile: tile() }, { p: whole(), q: noWhole(), tile: tile() }]));
-    const nation = () => d.pick([0, 1, 2, 2, 3, 4, 5, 5, 6, -1, null, undefined, '2', 2n, 2.5, 'x', {}, [2]]), size = () => d.pick([0, 1, 99, 257, 900, 900, 65_535, -5, 12.5, '250', 250n, NaN, null, undefined, {}, [5], true]);
+    const nation = () => d.pick([0, 1, 2, 2, 3, 4, 5, 5, 6, -1, null, undefined, '2', 2n, 2.5, 'x', {}, [2]]), size = () => d.pick([0, -0, 1, 99, 257, 900, 900, 65_535, -5, 12.5, '250', 250n, NaN, null, undefined, {}, [5], true]);
     const host = () => d.pick(['7', '8', '9', '31', '32', '900', '901', '902', 900n, 31, '510']), turn = () => d.pick([bell - 3, bell - 2, bell - 1, bell - 1, bell, bell, bell + 1, bell + 2, bell + 0.5, String(bell + 1), BigInt(bell + 2), null, undefined, NaN, 'soon']);
     const village = () => ({ p: whole(), q: whole(), site: d.int(0, 6), tile: d.pick([tile(), tile(), null, undefined]) });
     const road = () => d.some(5, () => ({ q: d.int(-3, 3), r: d.int(-3, 3), x: 9 }));
