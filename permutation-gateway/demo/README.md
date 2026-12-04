@@ -305,3 +305,32 @@ marker and the world council (`demodiplo.mjs`). Their rules are in `docs/frontie
   the goal card by keyboard at a person's pace — Tab to a vote, wait while the card is re-written, Enter: the vote
   lands; the focused button stays the same node across the card's re-render (goalhud.mjs cardMorph patches it in place;
   cardFocusKey / cardRefocus when the control is gone) — no focus event while the player rests on it (F7, fix-460). Joins (the page signs).
+
+## Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
+
+The player's side is in [PLAY-DEMO.md §7a](../../docs/frontier/PLAY-DEMO.md#7a-keyboard-and-screen-readers-a11y-audit-458-fix-loop54-kb-460).
+The focus helpers, by who holds the keyboard (top of the stacking order first):
+
+- the load cover: `src/loadcover.mjs` `coverFence` (z-index 2147483000; fix-cover-keyboard #411);
+- the turn-your-phone notice: `src/phonelayout.mjs` `uprightFence` (z-index 1000; the focus stays on "Continue sideways
+  anyway");
+- the result screen: `src/goalhud.mjs` `resultKeys` (z-index 200; a modal dialog — Tab goes round its buttons, Escape is
+  "Keep looking"; it stands down while the cover or the notice is above it and takes the focus when they go, fix-458);
+- the goal card: `src/goalhud.mjs` `cardFocusKey` (a control's stable name: tag + `data-*`, without `data-amount` /
+  `data-load`), `cardMorph` (the new markup patched into the nodes on the page while a card control has the focus, so
+  the focused button stays the same node and nothing is re-announced), `cardRefocus` (when that control is gone or
+  disabled: the focus waits on the card, `tabindex="-1"`, and goes back when the control is enabled).
+
+The page's own keys (`.` `,` hosts, `]` `[` holdings, `1`–`4` the map views, Escape) are in
+`permutation-server/web/frontier/app.mjs` (the document `keydown` listener, about line 5060).
+
+Tests:
+
+- `permutation-gateway/test/web-frontier-a11y-audit.test.mjs` (11 tests: A11Y-1 … A11Y-8 and fix-458) and
+  `permutation-gateway/test/web-frontier-demo-fix-loop54-kb.test.mjs` (14 tests: `cardFocusKey` / `cardRefocus` /
+  `cardMorph`). Both are in `scripts/ci/node-key-reviewed.txt`, so they run key-free in push / PR CI.
+- `node smoke-cover-keys.mjs … --pre-join`: the keyboard under the load cover, 4 sizes × EN/JA (`walletless-demo` job,
+  key-free: only the load-time Ed25519 self-test signs).
+- `node smoke-card-focus.mjs` (above) and `node smoke-result-reload.mjs [--view 390x844,1440x900,667x375] [--lang en,ja]`
+  (a finished world reloaded: the cover, then the upright notice, then the result screen holds the focus; no page
+  error). Both join through the page, which signs, so they run in the play-through step of `key-tests` only.
