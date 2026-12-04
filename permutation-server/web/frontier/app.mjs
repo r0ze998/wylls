@@ -877,6 +877,8 @@ const drawerPress = makePressGate();
 // (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
 let drawerKb = null;
 const kbModality = kbfocus.trackModality();
+// (recs-a11y, owner Q-A11Y-4 (b)) the control that opened the drawer: Escape and "Close" give the keyboard back to it
+let drawerOpener = null;
 globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
 for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
 // (the hand's bar and its card — the forts' list, the muster — are written by renderHand, outside the drawer: each has a
@@ -917,6 +919,8 @@ function renderDrawer(markupOf) {
   const view = `${d?.kind ?? ''}|${FS.mode}`;
   const same = view === lastPanelView;
   lastPanelView = view;
+  // (Q-A11Y-4: a drawer that opens, or opens another view, learns its opener — the control the focus was on outside it)
+  if (d && !same) drawerOpener = kbfocus.nameOpener($('panel'), drawerOpener);
   // (round 21: a card's entrance plays when the drawer's view is new, not on each rewrite of the same view — the first
   //  village's welcome fades in from nothing, and a rewrite while an order was being sent restarted it again and again: the
   //  recorded ×30 world showed the drawer's paper blank under its title; frontier.css [data-fresh])
@@ -4192,7 +4196,15 @@ function shutDrawer({ focus = false } = {}) {
   if (!FS.selected) { FS.actor = null; FS.mapNote = null; }
   if (FS.mode === 'play') ACTIONS.tab({ tab: 'map' }); else invalidate('panel');
   invalidate('map', 'panel', 'tabs', 'rail');
-  if (focus) $('frontier-map')?.focus({ preventScroll: true });
+  if (focus) giveBackDrawerFocus();
+}
+/** (recs-a11y, owner Q-A11Y-4 (b), loop-play57 nit-2) The drawer closed by Escape or its "Close": the keyboard goes back
+ *  to the control that opened it (APG dialog pattern, SC 2.4.3); the map when that control is not on the page any more. */
+function giveBackDrawerFocus() {
+  const doc = globalThis.document, to = kbfocus.findOpener(drawerOpener, $('panel'), doc);
+  drawerOpener = null;
+  if (to) { to.focus({ preventScroll: true }); if (doc?.activeElement === to) return; }
+  $('frontier-map')?.focus({ preventScroll: true });
 }
 
 const LOCAL_RETURN_ACTS = Object.freeze(['local-return-prepare', 'local-return-send', 'local-return-reconcile']);
@@ -4389,7 +4401,8 @@ export const HUD_ACTIONS = {
     ACTIONS.tab(d);
     invalidate('rail');
   },
-  'drawer-close': () => shutDrawer({ focus: !phone() }),
+  // (Q-A11Y-4, loop-play57 nit-2: on a phone too when "Close" is pressed by key — after a tap nothing is moved)
+  'drawer-close': () => shutDrawer({ focus: !phone() || kbModality() === 'key' }),
   // an order is written on the map, whatever screen it was started from: the drawer shows the order, the map its reach
   compose: d => {
     // (2026-11-17, ⑦: the draft the entry returned, or nothing — a host that is not there any more opens none, and the

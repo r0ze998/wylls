@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// recs-a11y (owner 2026-12-04 09:02: every open question = its recommended option): the keyboard / screen-reader
+// answers, played with real keys in headless Chromium (muted) on the REAL Pages host name (dist/ routed in the browser, as
+// smoke-card-focus.mjs: no socket, every other request refused and counted). Joining is a click (not what is judged).
+//
+//   node smoke-recs-a11y.mjs [--dir dist] [--view 1440x900,390x844,667x375] [--lang en,ja] [--only a4,…] [--shots DIR]
+//
+//   A4  (Q-A11Y-4 (b), loop-play57 nit-2) a dock tab opened by Enter; the drawer closed by Escape (desktop: on a phone
+//       Escape only lowers the sheet, by design) and by its "Close" pressed by key (every size): the focus is back on the
+//       SAME tab — never on <body>, never on the map canvas
+import { chromium } from 'playwright-core';
+import { muted } from '../../scripts/browser/muted.mjs';
+import { parseArgs } from 'node:util';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { TYPES } from './serve.mjs';
+
+const { values: opt } = parseArgs({ options: {
+  dir: { type: 'string', default: new URL('dist', import.meta.url).pathname }, origin: { type: 'string', default: 'https://r0ze998.github.io' }, prefix: { type: 'string', default: '/wylls/' },
+  lang: { type: 'string', default: 'en,ja' }, view: { type: 'string', default: '1440x900,390x844,667x375' }, only: { type: 'string', default: '' }, shots: { type: 'string' },
+} });
+const ONLY = new Set(opt.only.split(',').filter(Boolean));
+const on = k => !ONLY.size || ONLY.has(k);
+const say = (...a) => console.log(...a);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fails = [];
+const check = (ok, what) => { say(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
+const o = new URL(opt.origin).origin, root = resolve(opt.dir) + sep, pre = `/${String(opt.prefix).replace(/^\/+|\/+$/g, '')}/`.replace('//', '/');
+const offsite = [];
+const route = async r => {
+  const u = new URL(r.request().url());
+  if (u.origin !== o) { if (!/^(?:data|blob):/.test(u.protocol)) offsite.push(u.href); return r.abort('blockedbyclient'); }
+  let rel = u.pathname.startsWith(pre) ? decodeURIComponent(u.pathname.slice(pre.length)) : null;
+  if (rel !== null && (rel === '' || rel.endsWith('/'))) rel += 'index.html';
+  const full = rel === null ? null : normalize(join(root, rel));
+  if (full && full.startsWith(root) && (await stat(full).catch(() => null))?.isFile()) return r.fulfill({ status: 200, contentType: TYPES[extname(full)] ?? 'application/octet-stream', body: await readFile(full) });
+  return r.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
+};
+const browser = await chromium.launch(muted({ headless: true }));
+
+/** A fresh page past the load cover (and, sideways, the upright notice); `join`: joined by clicks, its drawer closed. */
+async function open(view, lang, { join = true } = {}) {
+  const [vw, vh] = view.split('x').map(Number), phone = vw < 700;
+  const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  await ctx.route('**/*', route);
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', e => problems.push(`page error: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !/AudioContext encountered an error/.test(m.text())) problems.push(`console: ${m.text()}`); });
+  await page.goto(`${o}${pre}?lang=${lang}`);
+  await page.locator('[data-act="pick-faction"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+  for (let i = 0; i < 40 && await page.evaluate(() => !!document.getElementById('demo-cover')); i++) await sleep(250);
+  for (let i = 0; i < 6 && phone && vw > vh && await page.locator('#demo-upright button').first().isVisible().catch(() => false); i++) { await page.locator('#demo-upright button').first().click({ timeout: 3_000 }).catch(() => {}); await sleep(400); }
+  if (join) {
+    await page.locator('[data-act="pick-faction"]').first().evaluate(e => e.click());
+    await page.locator('[data-stable="join-go"]:not([disabled])').first().click({ timeout: 30_000 });
+    for (let i = 0; i < 120; i++) { if (await page.evaluate(async () => (await globalThis.__wyllsDemo.world()).goal()?.posted != null)) break; await sleep(250); }
+    await sleep(2000);
+    for (let i = 0; i < 4 && await page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open'); i++) {
+      await page.locator('[data-act="drawer-close"]').first().evaluate(e => e.click()).catch(() => {}); await sleep(600);
+    }
+    await page.evaluate(() => document.activeElement?.blur?.());
+  }
+  return { ctx, page, problems, phone, vw, vh };
+}
+const AE = page => page.evaluate(() => {
+  const a = document.activeElement;
+  return { body: !a || a === document.body, id: a?.id ?? '', act: a?.dataset?.act ?? null, tab: a?.dataset?.tab ?? null, inPanel: !!document.getElementById('panel')?.contains(a),
+    text: (a?.innerText || a?.getAttribute?.('aria-label') || a?.tagName || '').replace(/\s+/g, ' ').trim().slice(0, 40) };
+});
+const say1 = a => (a.body ? 'BODY' : `${a.id ? `#${a.id}` : ''}${a.act ? `[${a.act}${a.tab ? `=${a.tab}` : ''}]` : ''} "${a.text}"`);
+/** Tab (real keys) until the focus is on `sel`; how many Tabs (-1: not reached). */
+async function tabTo(page, sel, max = 160) {
+  for (let i = 0; i < max; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(s => !!document.activeElement?.matches?.(s), sel)) return i + 1; }
+  return -1;
+}
+const drawerOpen = page => page.evaluate(() => document.getElementById('panel')?.dataset.drawer === 'open');
+
+/** A4: the drawer's opener gets the focus back. */
+async function a4(TAG, page, phone) {
+  const tabs = await page.evaluate(() => [...document.querySelectorAll('#tabs [data-act="tab"]')].map(b => b.dataset.tab).filter(t => t !== 'map'));
+  const which = tabs.find(t => t === 'territory') ?? tabs[0];
+  if (!which) { check(false, `${TAG} A4 the dock shows a tab`); return; }
+  const SEL = `#tabs [data-act="tab"][data-tab="${which}"]`;
+  const ways = phone ? ['close'] : ['escape', 'close'];
+  for (const how of ways) {
+    const n = await tabTo(page, SEL);
+    await page.keyboard.press('Enter'); await sleep(900);
+    const opened = await drawerOpen(page);
+    if (how === 'escape') {
+      // (from inside the drawer: Tab once, so the Escape is not pressed on the tab itself)
+      await page.keyboard.press('Tab'); await sleep(200);
+      await page.keyboard.press('Escape');
+    } else {
+      const c = await tabTo(page, '#panel [data-act="drawer-close"]', 400);
+      if (c < 0) { check(false, `${TAG} A4 Tab reached the drawer's "Close"`); continue; }
+      await page.keyboard.press('Enter');
+    }
+    await sleep(900);
+    const a = await AE(page), shut = !(await drawerOpen(page));
+    check(n > 0 && opened && shut && a.act === 'tab' && a.tab === which, `${TAG} A4 tab "${which}" by Enter (×${n} Tab) → drawer ${opened ? 'open' : 'NOT open'}; ${how === 'escape' ? 'Escape' : '"Close" by Enter'} → ${shut ? 'closed' : 'NOT closed'}, focus on ${say1(a)} (expected the same tab)`);
+  }
+}
+
+for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
+  const TAG = `${lang}-${view}`;
+  say(`\n== ${TAG}`);
+  const { ctx, page, problems, phone } = await open(view, lang);
+  try {
+    if (on('a4')) await a4(TAG, page, phone);
+    if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-end.png` }).catch(() => {});
+    check(problems.length === 0, `${TAG}: no page error${problems.length ? ` (${problems.slice(0, 3).join(' | ')})` : ''}`);
+  } catch (e) {
+    check(false, `${TAG}: run error ${e.message}`);
+  }
+  await ctx.close();
+}
+await browser.close();
+check(offsite.length === 0, `no request off the host${offsite.length ? ` (${offsite.slice(0, 3).join(' ')})` : ''}`);
+say(fails.length ? `\n${fails.length} FAILED` : '\nall passed');
+process.exit(fails.length ? 1 : 0);

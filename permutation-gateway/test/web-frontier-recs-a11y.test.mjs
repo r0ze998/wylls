@@ -1,0 +1,61 @@
+// recs-a11y (owner 2026-12-04 09:02: every open question = its recommended option). One block per question; the browser
+// play of the same answers is demo/smoke-recs-a11y.mjs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { nameOpener, findOpener } from '../../permutation-server/web/frontier/hud/kbfocus.mjs';
+
+const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+const APP = '../../permutation-server/web/frontier/app.mjs';
+
+// a small document: elements with dataset, tagName, contains(), matches(CONTROL), a box (getClientRects)
+function fakeDoc() {
+  const doc = { activeElement: null, all: [] };
+  const el = (tagName, dataset = {}, parent = null) => {
+    const e = { tagName, dataset, parent, isConnected: true, disabled: false, id: '',
+      getAttribute: () => null, closest: () => null, getClientRects: () => [1],
+      matches: sel => /button/.test(sel) && tagName === 'BUTTON',
+      contains(x) { for (let y = x; y; y = y.parent) if (y === e) return true; return false; },
+      focus() { doc.activeElement = e; } };
+    doc.all.push(e);
+    return e;
+  };
+  doc.body = el('BODY');
+  doc.querySelectorAll = tag => doc.all.filter(x => x.isConnected && x.tagName === tag);   // (as a real document: connected nodes only)
+  doc.el = el;
+  return doc;
+}
+
+test('Q-A11Y-4 (b): the drawer learns its opener — the control outside it; a press inside keeps the one before; <body> knows none', () => {
+  const doc = fakeDoc(), panel = doc.el('SECTION'), tab = doc.el('BUTTON', { act: 'tab', tab: 'territory' }), inner = doc.el('BUTTON', { act: 'x' }, panel);
+  panel.ownerDocument = doc;
+  doc.activeElement = tab;
+  const n = nameOpener(panel, null, doc);
+  assert.equal(n.el, tab);
+  doc.activeElement = inner;
+  assert.equal(nameOpener(panel, n, doc), n, 'a press inside the drawer (its view changed) keeps the opener');
+  doc.activeElement = doc.body;
+  assert.equal(nameOpener(panel, null, doc), null);
+});
+
+test('Q-A11Y-4 (b): the opener found again — the same node, else the one control doing the same thing (the dock is written anew), never a lookalike', () => {
+  const doc = fakeDoc(), panel = doc.el('SECTION');
+  const tab = doc.el('BUTTON', { act: 'tab', tab: 'territory' });
+  doc.activeElement = tab;
+  const n = nameOpener(panel, null, doc);
+  assert.equal(findOpener(n, panel, doc), tab);
+  tab.isConnected = false;                                        // the dock written anew
+  const again = doc.el('BUTTON', { act: 'tab', tab: 'territory' });
+  assert.equal(findOpener(n, panel, doc), again);
+  doc.el('BUTTON', { act: 'tab', tab: 'territory' });             // two answer: none is taken
+  assert.equal(findOpener(n, panel, doc), null);
+  assert.equal(findOpener(null, panel, doc), null);
+});
+
+test('Q-A11Y-4 (b), loop-play57 nit-2: app.mjs — Escape and "Close" give the focus back to the opener (Close by key on a phone too)', () => {
+  const app = read(APP);
+  assert.match(app, /if \(d && !same\) drawerOpener = kbfocus\.nameOpener\(\$\('panel'\), drawerOpener\);/);
+  assert.match(app, /if \(focus\) giveBackDrawerFocus\(\);/);
+  assert.match(app, /'drawer-close': \(\) => shutDrawer\(\{ focus: !phone\(\) \|\| kbModality\(\) === 'key' \}\),/);
+  assert.doesNotMatch(app, /if \(focus\) \$\('frontier-map'\)\?\.focus\(\{ preventScroll: true \}\);\n\}/, 'the map is only the fallback now');
+});
