@@ -39,18 +39,19 @@ test('nit-1: the player\'s own science counts to the judge\'s turn through the c
   assert.equal(typeof H.ownSciJudged, 'function');
   // Aster researching from 43 at 8 an hour (its village + 1 Library), Borealis and Ember (the science nations, 10 an hour)
   // to learn at 80/116/152 (a start after the npc step): each of their learns cuts the player's next tech to 36 (−40 %),
-  // so its techs come at 81, 117, 153 — judged 152. The old count read the full 60 a tech: 180 ÷ 8/6 → t179.
+  // so its techs come at 81, 117, 153 — judged 152 by the old judge, 153 since Q-VP436-1 (b) (owner 12-04: the judge
+  // compares learn bells, the judged turn is the learn's own). The old count read the full 60 a tech: 180 ÷ 8/6 → t179.
   const g = rec({ turn: 44, player: 0, at: atOf({}) });
-  assert.equal(H.ownSciJudged(g), 152);
+  assert.equal(H.ownSciJudged(g), 153);
   const p = H.pathsOf(g, 0, 44).find(x => x.path === 'science');
-  assert.equal(p.left, 108, `t44: "about ${p.left} turns" (was 135: t179)`);
+  assert.equal(p.left, 109, `t44: "about ${p.left} turns" (was 135: t179; 108 under the old judge)`);
   // the same game later: the forecast holds (the old one fell 179 → 170 → 161 as the techs got cheaper)
   const mid = rec({ turn: 100, player: 0, at: atOf({ 0: [81, null, null, null], 1: [80, null, null, null], 4: [80, null, null, null] }) });
   mid.science.techs[1].pledged = 25;
-  assert.equal(H.ownSciJudged(mid), 152);
+  assert.equal(H.ownSciJudged(mid), 153);
   const late = rec({ turn: 130, player: 0, at: atOf({ 0: [81, 117, null, null], 1: [80, 116, null, null], 4: [80, 116, null, null] }) });
   late.science.techs[2].pledged = 17;
-  assert.equal(H.ownSciJudged(late), 152);
+  assert.equal(H.ownSciJudged(late), 153);
   // not started / no rate: no count (unchanged)
   assert.equal(H.ownSciJudged({ ...g, science: { ...g.science, start: null } }), null);
   assert.equal(H.ownSciJudged({ ...g, science: { ...g.science, perHour: 0 } }), null);
