@@ -3454,8 +3454,38 @@ function renderFeed() {
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   syncStack(el, items);
+  sayFeed(el);
   publishNoGo();
   renderAwayEntry();
+}
+/**
+ * (recs-a11y, owner Q-A11Y-3 (b)) The notices' one live region: #feed-say (visually hidden, aria-live="polite"), beside the
+ * stack. A notice that comes — or whose words change (the order's progress) — is said there as a text copy: its words
+ * with the separators only a reader sees (hud/feed.mjs `said`), without its buttons, its icons or a hidden part, as a new
+ * line of the region. A refusal
+ * (role="alert", hud/status.mjs) still speaks for itself, at once. Nothing is said twice: the copy said last per notice is kept.
+ */
+const feedSaid = new Map();
+function sayFeed(el) {
+  const out = $('feed-say');
+  if (!out || !el?.children) return;
+  const fresh = [], seen = new Set();
+  for (const node of el.children) {
+    const id = node.dataset?.key;
+    if (!id || node.classList.contains('leaving') || node.getAttribute('aria-hidden') === 'true') continue;
+    seen.add(id);
+    if (node.getAttribute('role') === 'alert') { feedSaid.set(id, null); continue; }
+    const copy = node.cloneNode(true);
+    for (const x of copy.querySelectorAll('button, a, svg, [aria-hidden="true"], .toast-acts, .turn-acts')) x.remove();
+    const text = (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text && feedSaid.get(id) !== text) fresh.push(text);
+    feedSaid.set(id, text);
+  }
+  for (const id of [...feedSaid.keys()]) if (!seen.has(id)) feedSaid.delete(id);
+  // (each copy is a line ADDED to the region — a polite region says additions; a second notice in the same moment does not
+  //  replace the first before it was said — and only the last few lines are kept)
+  for (const text of fresh) { const p = globalThis.document.createElement('p'); p.textContent = text; out.append(p); }
+  while (out.children.length > 4) out.firstElementChild.remove();
 }
 /** How long a notice of how a fight ended waits for that fight's battle to be told (ms), and the timer that shows it. */
 const OUTCOME_BEAT_MS = 1500;
@@ -3539,7 +3569,7 @@ function syncStack(el, items) {
       const tpl = globalThis.document.createElement('template');
       tpl.innerHTML = markup;
       const next = tpl.content.firstElementChild;
-      if (next) { node.className = `${next.className} shown`; node.setAttribute('role', next.getAttribute('role') ?? 'status'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
+      if (next) { node.className = `${next.className} shown`; if (next.hasAttribute('role')) node.setAttribute('role', next.getAttribute('role')); else node.removeAttribute('role'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
         // (verify-pr137: and its hover title — a caravan's careful account, LP7-8 — follows a change of language too;
         //  it stayed in the first language while the toast's words changed)
         if (next.hasAttribute('title')) node.setAttribute('title', next.getAttribute('title')); else node.removeAttribute('title'); }
@@ -4035,7 +4065,7 @@ async function playAsked(p, q, bell) {
 /** The notice of a replay asked for outside a report (FS.replayAsk): being read, or not read with the way to ask again. */
 function replayNotice(a) {
   const again = html`<button type="button" class="btn small primary" data-act="battle-play" data-p="${a.p}" data-q="${a.q}" data-bell="${a.bell}">${icon('return')}${L`もう一度読み込む`}</button>`;
-  return html`<div class="toast replay-ask" role="status" data-state="${a.state}"><span class="toast-icon">${icon(a.state === 'failed' ? 'alert' : 'hourglass')}</span>
+  return html`<div class="toast replay-ask" data-state="${a.state}"><span class="toast-icon">${icon(a.state === 'failed' ? 'alert' : 'hourglass')}</span>
     <span class="toast-text">${a.state === 'failed' ? L`戦いを読み込めませんでした（ターン ${fmtNum(a.bell)}）。戦いがなかったという意味ではありません。記録はそのままです。` : L`戦いを読み込んでいます…`}</span>
     ${a.state === 'failed' ? html`<span class="toast-acts">${again}</span>` : ''}
     <button type="button" class="toast-x" data-act="replay-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;

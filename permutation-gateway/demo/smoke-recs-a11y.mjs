@@ -15,6 +15,10 @@
 //       by Tab show the two-colour ring of WCAG C40, as the page's own map tools already did (frontier.css
 //       .map-btn:focus-visible): a light brass outline (#f0d48a) inside a dark halo (box-shadow rgba(8,18,16,.8) 7 px, which
 //       reaches 2 px past the ring); brass against the halo laid on white ≥ 3:1
+//   A3  (Q-A11Y-3 (b)) the notices: #feed is no live region and no toast in it is role="status" (no live region in a live
+//       region); #feed-say is the one polite region, and a notice that comes is said there as a text copy — the kind, the
+//       turn and the sentence with separators (": " / ". "), no button name ("Close", "View" / 「閉じる」「見る」); every
+//       notice on screen during the play has its copy said
 //   A5  (Q-A11Y-5 (b)) More → Settings → Motion "Off", then "Reduced": no CSS animation runs (document.getAnimations(),
 //       running CSS animations/transitions = 0, as with the system's reduce-motion setting); "Full" again: they run again
 import { chromium } from 'playwright-core';
@@ -53,6 +57,14 @@ async function open(view, lang, { join = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}), locale: lang === 'ja' ? 'ja-JP' : 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   await ctx.route('**/*', route);
   const page = await ctx.newPage();
+  // (A3: every line added to the notices' live region, and every notice's words, from the load on)
+  await page.addInitScript(() => {
+    globalThis.__said = []; globalThis.__toasts = new Set();
+    new MutationObserver(ms => {
+      for (const m of ms) for (const n of m.addedNodes) if (m.target?.id === 'feed-say' && n.textContent) __said.push(n.textContent);
+      for (const t of document.querySelectorAll('#feed > .toast:not(.leaving) .toast-text')) __toasts.add(t.textContent.replace(/\s+/g, ' ').trim());
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
   const problems = [];
   page.on('pageerror', e => problems.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/AudioContext encountered an error/.test(m.text())) problems.push(`console: ${m.text()}`); });
@@ -135,6 +147,29 @@ async function a2(TAG, page) {
   }
 }
 
+/** A3: the notices' one live region and its text copies. */
+async function a3(TAG, page, lang) {
+  // (every text the polite region was given, and every notice's words, from the page's load: open()'s init script)
+  for (let i = 0; i < 60 && (await page.evaluate(() => __said.length)) < 3; i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(6_000)); await sleep(500); }
+  await sleep(800);
+  const r = await page.evaluate(() => {
+    const feed = document.getElementById('feed'), out = document.getElementById('feed-say');
+    return { feedLive: feed?.getAttribute('aria-live'), statusIn: feed?.querySelectorAll('[role="status"]').length ?? -1, outLive: out?.getAttribute('aria-live'), outHidden: !!out && getComputedStyle(out).clip !== 'auto' && out.getBoundingClientRect().width <= 1,
+      said: __said.slice(), toasts: [...__toasts] };
+  });
+  say(`    said: ${JSON.stringify(r.said).slice(0, 900)}`);
+  check(r.feedLive === null && r.statusIn === 0 && r.outLive === 'polite' && r.outHidden, `${TAG} A3 #feed aria-live=${r.feedLive}, role=status inside it ${r.statusIn}; #feed-say aria-live=${r.outLive}, visually hidden ${r.outHidden}`);
+  const BTN = lang === 'ja' ? /閉じる|見る|報告/ : /\b(Close|View|Report)\b/;
+  // (every copy starts with its kind and ": "; a notice stamped with its turn reads "kind: Turn N. sentence" — a summary has
+  //  no stamp of its own, its sentence names the turn)
+  //  — the order's own progress ("Sending…", "Done.") is a status line with no kind, said as it is)
+  const notices = r.said.filter(t => /(Turn|ターン) \d/.test(t)), kinded = notices.filter(t => /^[^:：]{1,24}: \S/.test(t)), stamped = notices.filter(t => /^[^:：]{1,24}: (Turn|ターン) \d+\. \S/.test(t));
+  check(notices.length >= 1 && kinded.length === notices.length && stamped.length >= 1 && !r.said.some(t => BTN.test(t)), `${TAG} A3 ${r.said.length} copies said (${notices.length} notices), ${kinded.length} start "kind: ", ${stamped.length} "kind: Turn N. sentence", button names in none; e.g. "${(stamped[0] ?? r.said[0] ?? '').slice(0, 110)}"`);
+  const flat = s => s.replace(/[:.]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const missing = r.toasts.filter(t => t && !r.said.some(x => flat(x).includes(flat(t))));
+  check(r.toasts.length > 0 && missing.length === 0, `${TAG} A3 every notice shown (${r.toasts.length}) was said${missing.length ? ` — not said: ${missing.slice(0, 2).join(' | ')}` : ''}`);
+}
+
 /** A5: the in-game motion setting stills the CSS animations. */
 async function a5(TAG, page) {
   const running = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && (a instanceof CSSAnimation || a instanceof CSSTransition)).map(a => `${a.effect?.target?.id || a.effect?.target?.className?.baseVal || a.effect?.target?.className || '?'}:${a.animationName ?? a.transitionProperty}`));
@@ -184,6 +219,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   try {
     if (on('a4')) await a4(TAG, page, phone);
     if (on('a2')) await a2(TAG, page);
+    if (on('a3')) await a3(TAG, page, lang);
     if (on('a5')) await a5(TAG, page);
     if (on('r56')) await r56(TAG, page, lang, Number(view.split('x')[1]));
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-end.png` }).catch(() => {});

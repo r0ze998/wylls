@@ -92,3 +92,27 @@ test('Q-A11Y-5 (b): the in-game "Motion: Reduced / Off" sets <html class="motion
   // the setting's own press re-renders the panel (and so the class follows at once)
   assert.match(app, /'fx-level': d => \{[^\n]*effects: d\.v[^\n]*invalidate\('panel', 'map'\); \},/);
 });
+
+test('Q-A11Y-3 (b): a notice is no live region of its own; its kind, turn and sentence are parted for a reader; one polite region says its text copy', async () => {
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  const feed = await import('../../permutation-server/web/frontier/hud/feed.mjs');
+  const status = await import('../../permutation-server/web/frontier/hud/status.mjs');
+  setLang('en');
+  const toast = String(feed.renderToast({ id: 'g1', kind: 'goal', bell: 75, text: 'Aster attacked your flag castle', p: 1, q: 0 }));
+  assert.doesNotMatch(toast, /role="status"/);
+  const reader = toast.replace(/<button[\s\S]*?<\/button>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  assert.match(reader, /^World goals: Turn 75\. Aster attacked your flag castle/, reader);
+  assert.match(toast, /<span class="visually-hidden">: <\/span>/);
+  const strip = String(feed.renderTurnStrip({ turn: 12, items: [{ id: 'a', kind: 'arrival', p: 1, q: 0, text: 'x' }] }));
+  assert.doesNotMatch(strip, /role="status"/);
+  assert.doesNotMatch(String(status.renderStatus({ state: 'busy', text: 'Sending…', share: null })), /role=/);
+  assert.match(String(status.renderStatus({ state: 'refused', text: 'No', retry: false })), /role="alert"/, 'a refusal still speaks at once');
+  const app = read(APP);
+  assert.match(app, /  syncStack\(el, items\);\n  sayFeed\(el\);/);
+  assert.match(app, /for \(const x of copy\.querySelectorAll\('button, a, svg, \[aria-hidden="true"\], \.toast-acts, \.turn-acts'\)\) x\.remove\(\);/);
+  assert.match(app, /if \(next\.hasAttribute\('role'\)\) node\.setAttribute\('role', next\.getAttribute\('role'\)\); else node\.removeAttribute\('role'\);/);
+  for (const page of ['index.html', 'spectate.html', 'practice.html']) {
+    const h = read(`../../permutation-server/web/frontier/${page}`);
+    assert.ok(h.includes('<div class="feed" id="feed"></div>\n  <div class="visually-hidden" id="feed-say" aria-live="polite"></div>'), page);
+  }
+});
