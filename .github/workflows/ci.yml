@@ -724,12 +724,14 @@ jobs:
       - name: Restore the Rust cache (written by main only)
         id: rust-cache-frontier-node
         uses: actions/cache/restore@v4
+        # (Q-VP443b-1 (a): this job caches the crate downloads only. With frontier-node/target the entry was 10.31 GB,
+        #  over the repository's whole 10 GB Actions cache limit, so GitHub evicted it and every other cache again and
+        #  it missed on every run. New key prefix so an old 10 GB entry is never restored.)
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            frontier-node/target
-          key: frontier-node-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
+          key: frontier-node-deps-${{ hashFiles('frontier-node/Cargo.lock', 'frontier-node/rust-toolchain.toml') }}
       # In-process tests bind 127.0.0.1:0 and use the test-beacon key
       # (drand-replay --test-key, I-53); no network, no fixed ports.
       # Format and lints compile every target but run none. The tests run only
@@ -963,8 +965,11 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            frontier-node/target
           key: ${{ steps.rust-cache-frontier-node.outputs.cache-primary-key }}
+      # (Q-VP443b-1: informational only, never fails) what the cache above holds and what it no longer holds.
+      - name: Rust cache sizes (informational)
+        if: always()
+        run: du -sh ~/.cargo/registry ~/.cargo/git frontier-node/target 2>/dev/null || true
 
   # ⑥ chain link slice 3 (item6-slice3): the herald's TEST-ONLY `creation-records` (index of the records 120/121 and
   # the manifest store by hash, /h/creation*), and slice 4: the verifier's TEST-ONLY `creation-rules`. The only job
