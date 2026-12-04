@@ -104,6 +104,18 @@ test('RM2 the place: a rim province (outermost opened ring) with no site in use 
   assert.equal(M.chooseLocalMarker({ facts: factsOf(world({ extra: blocked })), rings: 3, seed: SEED_HEX }), null);
 });
 
+test('RM2b one long march first (the demo\'s walkSteps 24): with one village every rim province ties on spread — the nearest to 24 tiles wins, never the farthest (live run 12-04 posted it 49 tiles away)', () => {
+  assert.equal(M.MARKER_WALK_STEPS, 24);
+  const facts = factsOf(world({ rings: 5, villages: [{ p: 2, q: 0, nation: 3, tile: 57 }] }));
+  const m = M.chooseLocalMarker({ facts, rings: 5, seed: SEED_HEX });
+  const v = tileHex(2, 0, 57);
+  const d = h => (Math.abs(h.q - v.q) + Math.abs(h.r - v.r) + Math.abs(h.q + h.r - v.q - v.r)) / 2;
+  const all = facts.filter(f => ringOf(f.p, f.q) === 4 && !(f.p === 2 && f.q === 0)).map(f => d(tileHex(f.p, f.q, M.markerTileOf(f))));
+  assert.equal(Math.abs(d(m.hex) - 24), Math.min(...all.map(x => Math.abs(x - 24))));
+  assert.ok(d(m.hex) <= 32, 'within one march');
+  assert.ok(d(m.hex) < Math.max(...all), 'not the farthest');
+});
+
 test('RM3 posted with the first village (as the demo posts with the player\'s first village): no village, no marker', () => {
   const r = M.markerStep(null, { facts: factsOf(world({ villages: [] })), rings: 3, flags: [], seed: SEED_HEX, postedBell: 5 });
   assert.equal(r.state.posted, null);

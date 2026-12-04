@@ -18,10 +18,14 @@
 //                 scale). (The demo: 65 turns on its two-ring map.)
 //   the place     the RIM: the outermost ring the world has opened (the Frontier's ring count − 1). A province there
 //                 with no site in use (no village, no Free City, no outpost) whose keep is not a flag keep of the
-//                 posted round. Among those, the design's rule for a map with no centre (design 01 §4.4, demo
-//                 rankMarkers): the nations' distances (each from its nearest village) differ the least; then the
-//                 farther from every village; then sha256(seed ‖ "wylls-unexplored-marker" ‖ p ‖ q) (the Season's
-//                 drand-derived genesis seed, as the flag keeps' draw). The tile: a passable tile of the province that
+//                 posted round. Among those, the demo's own order (rankMarkers): first the one whose distance from the
+//                 nearest village is nearest ONE LONG MARCH (the demo's walkSteps, 24 tiles: a march is at most 32 —
+//                 a marker farther than that would need legs; live run 12-04 with "farthest first" posted it 49 tiles
+//                 away), then the design's rule for a map with no centre (design 01 §4.4): the nations' distances
+//                 (each from its nearest village) differ the least; then the farther from every village; then
+//                 sha256(seed ‖ "wylls-unexplored-marker" ‖ p ‖ q) (the Season's drand-derived genesis seed, as the
+//                 flag keeps' draw). Distances are hex distances (the demo uses the passable walk from the player's
+//                 village; a local world has many players, so the straight distance stands in for it). The tile: a passable tile of the province that
 //                 is neither its keep tile nor a site tile, nearest the province's centre, then the lower index.
 //                 Posted at the first reading that shows a village (the demo posts with the player's first village).
 //                 Its place is public (the demo shows it through the fog).
@@ -35,7 +39,7 @@
 //
 // PURE except nothing: no clock, no network, no key. KEY-FREE.
 import { createHash } from 'node:crypto';
-import { createExploration, judge as demoJudge, heldOf } from '../../screens/demoexplore.mjs';
+import { createExploration, judge as demoJudge, heldOf, DEMO_EXPLORATION } from '../../screens/demoexplore.mjs';
 import { hexDistance, tileHex, TILE_OFFSETS, PROVINCE_TILES } from '../../../permutation-server/web/frontier/fgeo.mjs';
 
 export const MARKER_RULESET = 'unexplored-marker-local-v1';
@@ -51,6 +55,8 @@ export const ENTRY_ROSTER = 1;
 /** Unit 7 = Settler (frontier-abi entry.rs UNITS): a civilian, never a host that holds ground. */
 export const UNIT_SETTLER = 7;
 export const MILLI = 1000;
+/** One long march from the nearest village, in tiles: the demo's own walkSteps (a march is at most 32 steps). */
+export const MARKER_WALK_STEPS = DEMO_EXPLORATION.walkSteps;
 
 const isNation = n => Number.isInteger(n) && n >= 0 && n < MARKER_NATIONS;
 const u32le = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
@@ -118,7 +124,8 @@ export function chooseLocalMarker({ facts, rings, flags = [], seed }) {
     const d = nations.map(n => Math.min(...villages.filter(v => v.nation === n).map(v => hexDistance(v.hex.q, v.hex.r, hex.q, hex.r))));
     out.push({ p: f.p, q: f.q, tile, hex, ring: rim, spread: Math.max(...d) - Math.min(...d), near: Math.min(...d), distances: Object.fromEntries(nations.map((n, i) => [n, d[i]])), rank: markerRank(seed, f.p, f.q) });
   }
-  out.sort((a, b) => a.spread - b.spread || b.near - a.near || (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
+  const walk = x => Math.abs(x.near - MARKER_WALK_STEPS);
+  out.sort((a, b) => walk(a) - walk(b) || a.spread - b.spread || b.near - a.near || (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0));
   if (!out.length) return null;
   const { near, ...m } = out[0];
   return m;
