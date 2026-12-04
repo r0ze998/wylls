@@ -349,6 +349,8 @@ export const TEXT = {
     raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
     raceYou: (path, left) => (left === null ? `You: ${path}` : left === 0 ? `You: ${path}, being confirmed` : `You: ${path}, about ${turnsEn(left)}`),
     raceNone: 'You: nothing started yet',
+    // (recs-race, owner Q-LP54-2 (b)) after the player's count on a path dropped to 0
+    raceLost: l => (l.path === 'exploration' ? `You: marker lost (held ${l.held}/${l.hold})` : `You: council streak lost (chosen ${l.k}/${l.need})`),
     // (recs-race Q-LP50-1 (a)) nations that would win together on one path: "Borealis + Ember"
     raceWith: names => [].concat(names).join(' + '),
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
@@ -604,6 +606,7 @@ export const TEXT = {
     raceRival: (who, path, left) => (left === 0 ? `競争：${who}（${path}）勝ちを確かめています` : left === null ? `いちばん近いライバル：${who}（${path}）` : `競争：${who}（${path}）勝利まで約${left}ターン`),
     raceYou: (path, left) => (left === null ? `あなた：${path}` : left === 0 ? `あなた：${path}（確かめています）` : `あなた：${path}（約${left}ターン）`),
     raceNone: 'あなた：まだどの道も始めていません',
+    raceLost: l => (l.path === 'exploration' ? `あなた：未踏の印を失いました（${l.held}/${l.hold} まで守りました）` : `あなた：世界会議の連続が途切れました（${l.k}/${l.need} まで選ばれました）`),
     raceWith: names => [].concat(names).join('と'),
     standings: '最終順位',
     standYou: n => `${n}（あなた）`,
@@ -1075,7 +1078,8 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
  * says "You: nothing started yet". The rival's race and the player's best path once begun are that one line. HTML. Pure.
  */
 export function bestStartRow(m, t = T()) {
-  if (!m?.posted || m.result || !(m.science || m.economy || m.exploration) || m.race?.you) return '';
+  // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
+  if (!m?.posted || m.result || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
   return `<p class="dg-me" data-dg-best="start">${esc(t.bestStart)}</p>`;
 }
 
@@ -2041,14 +2045,34 @@ export function raceModel(g) {
     if (with_.length) rival = { ...rival, with: [...new Set(with_)].sort((a, b) => a - b) };
   }
   const mine = pathsOf(g, g.player, at).filter(p => begun(g, p)).sort((a, b) => sooner(b, a));
+  // (recs-race, owner Q-LP54-2 (b)) a path the player was on and lost, while it has no path begun now
+  const lost = mine.length ? null : lostOwnPath(g);
   // (fix-429: with no rival on any path yet the line says the player's own path alone; null only with neither)
-  if (!rival && !mine.length) return null;
-  return { rival, you: mine[0] ?? null };
+  if (!rival && !mine.length && !lost) return null;
+  return { rival, you: mine[0] ?? null, ...(lost ? { lost } : {}) };
+}
+/**
+ * (recs-race, owner Q-LP54-2 (b), inbox 2026-12-03-1756) The path the player lost — its count dropped to 0 after it was
+ * above 0 — as the record still tells it: the marker's last "lost" line for the player (`held` turns of the hold), or a
+ * council that chose the player followed by one that did not. Loop-play54 j: the player held the marker 64/65 at t119,
+ * Dunmar took it at t120, and the line read "You: nothing started yet" to the end. `{path, held, hold}` /
+ * `{path: 'diplomacy', k, need}` or null. Castles are not here: the record keeps only the castles held now. Pure.
+ */
+export function lostOwnPath(g) {
+  const me = g?.player;
+  if (!Number.isInteger(me)) return null;
+  const x = g.exploration, xr = x?.recent ?? [];
+  const li = xr.findLastIndex(y => y.kind === 'lost' && y.nation === me);
+  if (li >= 0 && !xr.slice(li + 1).some(y => y.kind === 'planted' && y.nation === me) && x.holder !== me) return { path: 'exploration', held: Math.min(x.rules?.holdBells ?? Infinity, xr[li].held ?? 0), hold: x.rules?.holdBells ?? 0 };
+  const ss = g.diplomacy?.sessions ?? [];
+  const di = ss.findLastIndex(y => y.chosen === me);
+  if (di >= 0 && di < ss.length - 1 && !(g.diplomacy.streak && g.diplomacy.streak.nation === me)) return { path: 'diplomacy', k: ss[di].streak ?? 1, need: g.diplomacy.rules?.needStreak ?? 2 };
+  return null;
 }
 /** The race line's words. Pure. */
 export function raceLine(r, t = T()) {
   if (!r) return '';
-  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : t.raceNone;
+  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
   return r.rival ? `${rivalWords(r.rival, t)} · ${you}` : you;
 }
 /** (recs-race) The rival's half of the race line. Pure. */
