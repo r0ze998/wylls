@@ -12,7 +12,7 @@ node -e "import('./workstreams/03-composability/mcp/examples/external-resident/k
 scripts/play-local.sh --demo --ai 1 --external <アドレス>
 # 住民：自分のプロセス、自分の鍵
 node workstreams/13-citizens/resident/local/client.mjs --launcher http://localhost:41920 --key /path/r13.json \
-  --dir /絶対パス/r13 [--goal village-first|surplus-use] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp]
+  --dir /絶対パス/r13 [--goal village-first|surplus-use|flag-aware] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp]
 ```
 
 判断の記録は `<dir>/decisions.jsonl`、記憶は `<dir>/state.json`（rename で書く）。`touch <dir>/HALT` で一時停止。
@@ -70,7 +70,7 @@ node workstreams/13-citizens/resident/local/client.mjs --launcher http://localho
 r0ze の答え（Q-CB-1〜8、inbox 2026-11-29-1216）のとおり。ローカルの試験の世界だけ。公開の devnet の MCP は変えていない。
 
 - `--goals`：世界の目標（ランチャーの旗の砦の判定）を、**この住民のページと同じ霧**で毎ターンの観測に入れる（`obs.worldGoals`。作るのは `permutation-gateway/src/frontier/local-play-goals-digest.mjs`：運営の AI と同じ `flagSight` を `fogKeeps` の上に通す。村ができる前は公開の掲示だけ）。ログには 1 ターンに 1 行の `goals`。警告は 4 種類だけで、コードが出す（自国の旗の砦が包囲されている・自国の砦が包囲されている・相手の国があと 1 つ・保持の時間がもうすぐ満ちる）。
-- `--goals-url <ランチャー>/goals-world/<世界のプロキシのポート>/goals/state`：判定の場所。ランチャーは判定を**世界のプロキシのポートの下にだけ**出し、外部の住民のプロキシの下には出さない。付けないときは住民のプロキシのポートで探す（外部の住民では 404）。
+- `--goals-url <ランチャー>/goals-world/<世界のプロキシのポート>/goals/state`：判定の場所。ランチャーは判定を**世界のプロキシのポートの下にだけ**出し、外部の住民のプロキシの下には出さない。付けないときは住民のプロキシのポートで探す（外部の住民では 404）。判定が答えないときは、始めに記録へ `warn`（`what: "goals-url"`）を 1 行、stderr へ `ws13 local resident: WARNING --goals: …` を 1 行出し、足すべき URL を言う（#454、`client.mjs` `goalsUrlProblem`。そのまま動き続ける）。
 - `--goal flag-aware`（`--goals` と一緒のときだけ）：3 つ目の目標（Q-CB-3 b）。`village-first` と同じ経済に、警告への重みを足す：包囲されたら部隊の編成、次に訓練。相手があと 1 つなら余った在庫で訓練。`village-first`・`surplus-use` は変わらない。⑬ は砦へ進軍できないので、旗の砦を自分で取りには行かない。
 - `--commit-log`：モデルの住民（差し込んだ provider）の約束を記録して確かめる（Q-CB-4、`commit.mjs`）。開いた約束は 3 つまで、期限は 10 ターン以内。毎ターン「開いた約束」を provider に見せる。着地した命令が合えば kept、期限を過ぎたら missed、理由付きの drop。**ログと状態ファイルだけ**（ページや年代記には出さない）。`--provider rule-commit` は試験用の代わり（モデルなし、課金なし）。
 
