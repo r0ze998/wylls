@@ -158,19 +158,21 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   const g = goalRec();
   const r = raceModel(g);
   assert.deepEqual([r.rival.nation, r.rival.path, r.rival.left], [5, 'economy', null]);
-  // your best path: science 1/3, the techs' cost left over the village's rate (48 + 50 − 60 = 38 at 2 a turn = 19)
-  assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 19);
+  // your best path: science 1/3, the techs' cost left over the village's rate (48 + 50 − 60 = 38 at 2 a turn = 19: the
+  // learn at 139) — counted to the turn the judge posts, one before (fix-loop52, loop-play52 nit-1: goalhud ownSciJudged)
+  assert.equal(r.you.path, 'science'); assert.equal(r.you.left, 18);
   setLang('en');
-  assert.equal(raceLine(r, TEXT.en), 'Closest rival: Fjordal (great work 60%) · You: science 1/3, about 19 turns');
+  assert.equal(raceLine(r, TEXT.en), 'Closest rival: Fjordal (great work 60%) · You: science 1/3, about 18 turns');
   setLang('ja');
-  assert.equal(raceLine(r, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約19ターン）');
+  assert.equal(raceLine(r, TEXT.ja), 'いちばん近いライバル：フィヨルダル（大建造物 60%） · あなた：科学 1/3（約18ターン）');
   // Borealis learned its tech at 76 (36 turns after research opened at 40): sciLeft — 120 science for its 2 cheapest open
-  // techs at 60 / 36 a turn, 44 turns of it pledged since → 28 turns; a timed rival comes before an untimed great work
+  // techs at 60 / 36 a turn, 44 turns of it pledged since → 28 turns to its learn, and the judge posts it one turn before
+  // (fix-sci-estimate): 27; a timed rival comes before an untimed great work
   const at = [[70, null, null, null], [null, 76, null, null], ...Array.from({ length: 4 }, () => [null, null, null, null])];
   const timed = goalRec({ science: { ...SCIENCE, at } });
-  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 28]);
+  assert.deepEqual([raceModel(timed).rival.nation, raceModel(timed).rival.path, raceModel(timed).rival.left], [1, 'science', 27]);
   setLang('en');
-  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 28 turns to win · /);
+  assert.match(raceLine(raceModel(timed), TEXT.en), /^Race: Borealis \(science 1\/3\) — about 27 turns to win · /);
   // a castle rival at the need wins at its reachAt: sooner than the science
   const full = goalRec({ science: { ...SCIENCE, at }, progress: [{ nation: 3, captured: 3, capturedLong: 1, reachAt: 138, castles: [castle(1, 80, 100), castle(2, 110, 130), castle(4, 118, 138)] }] });
   assert.deepEqual([raceModel(full).rival.nation, raceModel(full).rival.path, raceModel(full).rival.left], [3, 'territory', 18]);
@@ -187,7 +189,7 @@ test('Q-LP46-1 (a) raceModel: the rival that wins soonest — science by sciLeft
   // no rival on any path yet, the player begun: the line is the player's own (fix-429)
   const alone = goalRec({ progress: [], economy: { ...ECONOMY, sites: [site(0, 0)] }, science: { ...SCIENCE, known: [1, 0, 0, 0, 0, 0] } });
   assert.equal(raceModel(alone).rival, null);
-  assert.equal(raceLine(raceModel(alone), TEXT.en), 'You: science 1/3, about 19 turns');
+  assert.equal(raceLine(raceModel(alone), TEXT.en), 'You: science 1/3, about 18 turns');
   // not before the goal is posted, not after the result
   assert.equal(raceModel({ ...g, posted: null }), null);
   assert.equal(raceModel(goalRec({ result: { state: 'lost', bell: 120, nations: [5], paths: [{ path: 'economy', nations: [5] }] } })), null);
