@@ -211,39 +211,55 @@ test('K3/K4/K5: the drawer\'s opener — a lookalike inside the drawer is not co
 
 // ---------- #476 Q-LP50-1 (a) raceModel: the estimate named on a tie, co-winners named together ----------
 
-const SCI_RULES = { need: 3, cost: 60, discountBpsPerNation: 2000, discountMaxNations: 3 };
+// (fix-490) The science discount is 0 here: then one rival's learns do not change another's costs, and both the current
+// pace estimate and #435's (fix-race-sci) replay give each rival an exact count. Where the two models count differently
+// (T3/T4: 14/13 vs 12/11 turns), the counts are read from the record, never fixed: what is checked is the race rule.
+const SCI_RULES = { need: 3, cost: 60, discountBpsPerNation: 0, discountMaxNations: 0 };
 const techs = () => [0, 1, 2, 3].map(i => ({ id: i, key: `t${i}`, cost: 60, pledged: 0, known: false, first: null, knownBy: [] }));
 const none = () => [null, null, null, null];
 /** Aster (0) the player, not researching; Borealis (1) and Ember (4) with their own learn bells; Dunmar's (3) castles. */
-const race = ({ turn = 126, b, e, castlesAt = null }) => {
+const race = ({ turn = 116, b, e, castlesAt = null }) => {
   const at = [none(), b, none(), none(), e, none()];
   return { v: 1, kind: 'demo-goal', rules: { holdBells: 20, perNation: 1, lateEvery: 5 }, need: 3, turn, turnSecs: 12, posted: 43, player: 0,
     castles: [], progress: castlesAt === null ? [] : [{ nation: 3, captured: 3, capturedLong: 2, reachAt: castlesAt }], leader: null, nextWave: null, waveTroops: 0, late: false, result: null,
     science: { rules: SCI_RULES, start: 43, at, known: at.map(a => a.filter(Number.isInteger).length), village: 0, perHour: 5, techs: techs() },
     paths: ['territory', 'science'], favours: ['diplomacy', 'science', 'diplomacy', 'territory', 'science', 'territory'] };
 };
-const sciLeftOf = (g, n) => H.pathsOf(g, n, g.turn).find(p => p.path === 'science').left;
+const pathOf = (g, n, path) => H.pathsOf(g, n, g.turn).find(p => p.path === path);
+const sciLeftOf = (g, n) => pathOf(g, n, 'science').left;
+/** Borealis 2/3 and Ember 2/3, Ember exactly one turn sooner (the fixture's guard). */
+const ONE_APART = { b: [74, 101, null, null], e: [73, 100, null, null] };
+const oneApart = (g) => {
+  const [lb, le] = [sciLeftOf(g, 1), sciLeftOf(g, 4)];
+  assert.ok(Number.isInteger(lb) && Number.isInteger(le), `fixture: both counted (${lb}, ${le})`);
+  assert.equal(le, lb - 1, 'fixture: Ember one turn sooner');
+  return le;
+};
 
 test('T3: two science estimates within the tie of a nearer castle reach — the SOONER estimate is named', () => {
-  // Borealis about 12 turns, Ember about 11; Dunmar's castles reach in 10 (a fixed turn, nearer than both)
-  const g = race({ b: [70, 104, null, null], e: [73, 103, null, null], castlesAt: 136 });
-  assert.deepEqual([sciLeftOf(g, 1), sciLeftOf(g, 4)], [12, 11], 'fixture');
+  const le = oneApart(race(ONE_APART));
+  // Dunmar's castles reach one turn before Ember's estimate (a fixed turn, nearer than both; both estimates within RACE_TIE)
+  const g = race({ ...ONE_APART, castlesAt: 116 + le - 1 });
+  assert.equal(pathOf(g, 3, 'territory').left, le - 1, 'fixture: castles nearer');
+  assert.ok(H.RACE_TIE >= 2, 'fixture: both estimates (one and two turns after the castles) within the tie');
+  assert.deepEqual([sciLeftOf(g, 1), sciLeftOf(g, 4)], [le + 1, le], 'fixture: the castles change no estimate');
   const r = H.raceModel(g).rival;
-  assert.deepEqual([r.nation, r.path, r.left], [4, 'science', 11]);
+  assert.deepEqual([r.nation, r.path, r.left], [4, 'science', le]);
 });
 
-test('T4: same path and same words but other turns are not "A + B" — Borealis 2/3 about 12 turns and Ember 2/3 about 11', () => {
-  const g = race({ b: [70, 104, null, null], e: [73, 103, null, null] });
+test('T4: same path and same words but other turns are not "A + B" — Borealis 2/3 and Ember 2/3 one turn sooner', () => {
+  const g = race(ONE_APART);
+  const le = oneApart(g);
   const r = H.raceModel(g).rival;
   assert.equal(r.nation, 4);
   assert.equal(r.with, undefined, 'one more turn apart: not named together');
   setLang('en');
-  assert.match(H.raceLine(H.raceModel(g), H.TEXT.en), /^Race: Ember \(science 2\/3\) — about 11 turns to win · /);
+  assert.match(H.raceLine(H.raceModel(g), H.TEXT.en), new RegExp(`^Race: Ember \\(science 2/3\\) — about ${le} turns to win · `));
 });
 
-test('T5: same turns but other words are not "A + B" — Borealis science 2/3 and Ember 1/3, both about 12 turns', () => {
-  const g = race({ b: [50, 106, null, null], e: [72, null, null, null] });
-  assert.deepEqual([sciLeftOf(g, 1), sciLeftOf(g, 4)], [12, 12], 'fixture');
+test('T5: same turns but other words are not "A + B" — Borealis science 2/3 and Ember 1/3, both about 35 turns', () => {
+  const g = race({ b: [79, 115, null, null], e: [79, null, null, null] });
+  assert.deepEqual([sciLeftOf(g, 1), sciLeftOf(g, 4)], [35, 35], 'fixture');
   const r = H.raceModel(g).rival;
   assert.equal(r.with, undefined);
   setLang('en');
