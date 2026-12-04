@@ -8,6 +8,9 @@
 //   A4  (Q-A11Y-4 (b), loop-play57 nit-2) a dock tab opened by Enter; the drawer closed by Escape (desktop: on a phone
 //       Escape only lowers the sheet, by design) and by its "Close" pressed by key (every size): the focus is back on the
 //       SAME tab — never on <body>, never on the map canvas
+//   R56 (Q-LP56-1 (b), loop-play56 nit-2) the world played to its end (the clock skipped); the result screen closed by key —
+//       Escape (en) or Enter on "Keep looking" (ja) —: the focus is on the goal card's result button ("You won — Play
+//       again" / 「勝利 — もう一度遊ぶ」, or the lost one), in sight; the next Tab leaves it for the card's next control
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
@@ -102,12 +105,31 @@ async function a4(TAG, page, phone) {
   }
 }
 
+/** R56: after the result screen, the card's result button. */
+async function r56(TAG, page, lang, vh) {
+  for (let i = 0; i < 900 && !(await page.evaluate(() => !!document.getElementById('demo-result'))); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(100); }
+  if (!(await page.evaluate(() => !!document.getElementById('demo-result')))) { check(false, `${TAG} R56 the world ended (#demo-result)`); return; }
+  await sleep(800);
+  const how = lang === 'ja' ? 'Enter on "Keep looking"' : 'Escape';
+  if (lang === 'ja') { await tabTo(page, '#demo-result [data-dr="look"]', 4); await page.keyboard.press('Enter'); } else await page.keyboard.press('Escape');
+  await sleep(600);
+  const r = await page.evaluate(() => {
+    const a = document.activeElement, box = a?.getBoundingClientRect?.();
+    return { gone: !document.getElementById('demo-result'), again: !!a?.matches?.('#demo-goal header .dg-again'), text: (a?.innerText || a?.tagName || '').trim(), top: box?.top ?? -1, bottom: box?.bottom ?? -1 };
+  });
+  check(r.gone && r.again && r.top >= 0 && r.bottom <= vh, `${TAG} R56 ${how} closes the result screen (${r.gone}) → focus on "${r.text}" (expected the card's result button), in sight ${Math.round(r.top)}–${Math.round(r.bottom)} of ${vh}`);
+  await page.keyboard.press('Tab'); await sleep(200);
+  const t = await AE(page);
+  check(!t.body, `${TAG} R56 the next Tab → ${say1(t)} (not <body>)`);
+}
+
 for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) {
   const TAG = `${lang}-${view}`;
   say(`\n== ${TAG}`);
   const { ctx, page, problems, phone } = await open(view, lang);
   try {
     if (on('a4')) await a4(TAG, page, phone);
+    if (on('r56')) await r56(TAG, page, lang, Number(view.split('x')[1]));
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-end.png` }).catch(() => {});
     check(problems.length === 0, `${TAG}: no page error${problems.length ? ` (${problems.slice(0, 3).join(' | ')})` : ''}`);
   } catch (e) {

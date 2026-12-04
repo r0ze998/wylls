@@ -59,3 +59,15 @@ test('Q-A11Y-4 (b), loop-play57 nit-2: app.mjs — Escape and "Close" give the f
   assert.match(app, /'drawer-close': \(\) => shutDrawer\(\{ focus: !phone\(\) \|\| kbModality\(\) === 'key' \}\),/);
   assert.doesNotMatch(app, /if \(focus\) \$\('frontier-map'\)\?\.focus\(\{ preventScroll: true \}\);\n\}/, 'the map is only the fallback now');
 });
+
+test('Q-LP56-1 (b), loop-play56 nit-2: the result screen closed ("Keep looking" / Escape) → the goal card\'s result button takes the focus', () => {
+  const g = read('../demo/src/goalhud.mjs');
+  assert.match(g, /if \(b\.dataset\.dr === 'look'\) \{ dismissed = last\?\.result\?\.bell \?\? true; doc\.getElementById\('demo-result'\)\?\.remove\(\); resultClosedFocus\(card, doc\); \}/);
+  assert.match(g, /export function resultClosedFocus\(card, doc = card\?\.ownerDocument\) \{\n  const again = card && !card\.hidden \? card\.querySelector\?\.\('header \.dg-again\[data-demo-reset\]'\) : null;/);
+  // (Escape is "Keep looking": the same click — resultKeys)
+  assert.match(g, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); look\(b\)\?\.click\(\); return; \}/);
+  // the button it focuses is the card's own result button, named by the result
+  assert.match(g, /class="dg-pill dg-again" data-demo-reset="now">\$\{esc\(t\.result\(m\.result\.state\)\)\}<\/button>/);
+  assert.match(g, /result: s => \(s === 'won' \? 'You won — Play again' : 'You lost — Play again'\),/);
+  assert.match(g, /result: s => \(s === 'won' \? '勝利 — もう一度遊ぶ' : '敗北 — もう一度遊ぶ'\),/);
+});
