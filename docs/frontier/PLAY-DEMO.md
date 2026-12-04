@@ -118,7 +118,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   under it, and notices begin under it (fix-432b); with many notices up their column stops above the screen's foot and
   the tabs and scrolls inside, so they never go back over the card (fix-landscape-notice). On the phone layout held
   sideways (667x375) a notice appears under the card, over the top of the resting sheet (or of a half-open drawer, under its
-  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)). Sideways the race line is set in
+  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)); a tall one (this turn's results
+  in one card, two or more rows) is cut above the tabs and scrolls inside, its × at the top (fix-loop59). Sideways the race line is set in
   11 px, so that the longer lines fit the two lines (recs-lp48).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
