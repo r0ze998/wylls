@@ -25,7 +25,9 @@
 //      `tabindex="-1"`: no Tab stop of its own, Tab goes on from there into the new view (after Join: "Choose your first
 //      building"), never from the top of the page. A focus already somewhere in the drawer is never moved: a control
 //      that comes back enabled later does not pull the focus to itself while the person rests;
-//   4. only for the keyboard: after a pointer press nothing is moved (no focus ring after a click), as before.
+//   4. only for the keyboard: after a pointer press nothing is moved (no focus ring after a click), as before;
+//   5. (fix-loop57) a part or the body the focus rests on is a group named by its heading or the drawer's title while
+//      it is there (`nameRest`): a screen reader says "First village, group", not the drawer's whole text.
 // Pure but for the DOM it is given; no module state (app.mjs keeps the name between writes).
 
 const CONTROL = 'button, summary, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -97,19 +99,42 @@ export function landFocus(root, name, doc = root?.ownerDocument) {
   }
   const part = name.ids.map(id => root.querySelector(`#${CSS_ESCAPE(id)}`)).find(p => p && canHold(p));
   if (part && rest(part, doc)) return { how: 'part', name };
-  rest(root, doc);
+  rest(root, doc, true);
   return { how: 'body', name };
 }
 /** The focus put on a part or the drawer's body (tabindex -1 while it is there) → whether it took it. */
-function rest(to, doc) {
+function rest(to, doc, body = false) {
   const own = to.getAttribute('tabindex') == null;
   if (own) { to.setAttribute('tabindex', '-1'); to.dataset.kbLand = '1'; }
+  const named = own && nameRest(to, body);
   to.focus({ preventScroll: true });
   const took = doc?.activeElement === to;
+  const back = () => { to.removeAttribute?.('tabindex'); delete to.dataset.kbLand; if (named) { to.removeAttribute?.('role'); to.removeAttribute?.('aria-labelledby'); delete to.dataset.kbName; } };
   // taken back when the focus leaves it: the drawer's body must not become a click target that holds the focus
-  if (own && took) to.addEventListener?.('blur', () => { to.removeAttribute?.('tabindex'); delete to.dataset.kbLand; }, { once: true });
-  else if (own) { to.removeAttribute('tabindex'); delete to.dataset.kbLand; }
+  if (own && took) to.addEventListener?.('blur', back, { once: true });
+  else if (own) back();
   return took;
+}
+/**
+ * (fix-loop57, loop-play57 nit-3) A part or the drawer's body that takes the focus is a plain container: with no role and
+ * no name, a screen reader read its whole text as the name of an unnamed group (k5: "Go to the hamlet of Mibourne Next:
+ * Guide 5/6: …" after a press; ARIA 1.2 gives a `generic` no name). While the focus rests on it, it is a group named by
+ * the title the drawer is named by (#panel aria-labelledby="panel-title": "First village" / 「最初の村」, in the page's
+ * language as the title is) — a part by its own heading (the first h2–h4 with an id in it), else by that title too — the way #458
+ * named the goal card and the travelers panel by their own titles. `group`, not `region`: the drawer (section#panel) is
+ * already the region of that name, and two landmarks of one role and name are one too many (axe landmark-unique). A part
+ * that already has a role or a name (the build card section#hp-build, aria-labelledby its head) is left as it is.
+ * → whether a name was given (taken back with the tabindex).
+ */
+function nameRest(to, body) {
+  if (['role', 'aria-label', 'aria-labelledby'].some(k => to.getAttribute(k) != null)) return false;
+  const head = body ? null : to.querySelector?.('h2[id], h3[id], h4[id]')?.id;
+  const title = head || to.parentElement?.closest?.('[aria-labelledby]')?.getAttribute('aria-labelledby');
+  if (!title) return false;
+  to.setAttribute('role', 'group');
+  to.setAttribute('aria-labelledby', title);
+  to.dataset.kbName = '1';
+  return true;
 }
 
 /**
@@ -145,12 +170,13 @@ function morphKeys(n, out = new Set()) {
   for (const c of n.childNodes) if (c.nodeType === 1) { if (CTRL.test(c.tagName)) out.add(selfKey(c)); else morphKeys(c, out); }
   return out;
 }
-const KEEP = new Set(['tabindex', 'data-kb-land']);
+const KEEP = new Set(['tabindex', 'data-kb-land']), KEEP_NAME = new Set(['role', 'aria-labelledby', 'data-kb-name']);
 function morphInto(a, b, focus) {
   if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
-  const landed = a.getAttribute('data-kb-land') === '1';
-  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !(landed && KEEP.has(name))) a.removeAttribute(name);
-  for (const x of [...b.attributes]) if (a.getAttribute(x.name) !== x.value && !(landed && KEEP.has(x.name))) a.setAttributeNS(x.namespaceURI, x.name, x.value);
+  const landed = a.getAttribute('data-kb-land') === '1', named = a.getAttribute('data-kb-name') === '1';
+  const keep = name => (landed && KEEP.has(name)) || (named && KEEP_NAME.has(name));   // (fix-loop57: the name given while it rests)
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !keep(name)) a.removeAttribute(name);
+  for (const x of [...b.attributes]) if (a.getAttribute(x.name) !== x.value && !keep(x.name)) a.setAttributeNS(x.namespaceURI, x.name, x.value);
   morphKids(a, b, focus);
   // (an attribute is not the live state: a control bound to the store — data-bind, data-act — shows what the new markup
   //  says, as a new node would; a field the person typed in is keepState's to restore)
