@@ -220,7 +220,13 @@ test('fix-432b size class "sideways, wide layout" (844x390, 852x393, 896x414): t
   // the notices (top right, 64 down) begin under the card instead of over its Show button and the race line's end
   assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 80 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 95);
   assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 30 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 0, 'one that ends above the card stays');
-  assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 300 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 18, 'never past the foot');
+  // (fix-landscape-notice, verify-pr432b gap 2: they were lifted back over the card here — 18 — when they would pass the
+  //  foot; now they stay under it and the column is cut at the foot, scrolling inside: wideNoticeCap)
+  assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 300 }, { l: 258, r: 832, t: 100, b: 153 }, 390), 95, 'never back over the card');
+  assert.equal(P.wideNoticeCap({ t: 64, h: 300 }, 95, 390), 223, 'cut at the foot, 8 px');
+  assert.equal(P.wideNoticeCap({ t: 64, h: 80 }, 95, 390), 0, 'no cut when it fits');
+  assert.equal(P.wideNoticeCap({ t: 64, h: 300 }, 95, 318), 151, 'above the tabs where they share its columns (tabs top 316 + 2)');
+  assert.equal(P.wideNoticeCap({ t: 64, h: 600 }, 300, 390), 40, 'at least 40 px');
   assert.equal(P.wideNoticeMargin({ l: 484, r: 832, t: 64, h: 80 }, null, 390), 0);
   // the Travelers / Relations buttons' "under the card" slot follows the card's left edge on a wide page
   for (const f of ['../demo/src/travelhud.mjs', '../demo/src/relhud.mjs']) assert.match(src(f), /left: innerWidth >= 760 \? Math\.max\(edge, Math\.round\(box\(card\)\.l\)\) : edge, top: box\(card\)\.b \+ 8/, f);
@@ -236,4 +242,37 @@ test('fix-432b size class "upright and PC" (375x667, 390x844, 1440x900): neither
     assert.equal(f.style.top, '', `${v.w}x${v.h}`);
     assert.equal(withScreen(v, () => P.sideWide(f.doc)), false);
   }
+});
+
+test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sheet layout, a notice lies over the resting sheet under the card, never over its race line or Show', () => {
+  const { SIDE_SHEET } = P;
+  for (const v of SHEET_SIZES) assert.ok(matches(SIDE_SHEET, v), `${v.w}x${v.h}`);
+  // 667x375 as measured (verify-pr432b, this run): the card 98–145 (race line 128–144), the feed's own top 108, one notice
+  // 62 high, the resting sheet at 170, the tabs at 316. Main lifted it to 108–170 (over the card: the line under it in
+  // 127/200 samples); now it begins under the card, 151–213, over the sheet's top
+  const card = { t: 98, b: 145 };
+  assert.equal(P.sheetNoticeMargin(108, 62, card, 0, 316), 43);
+  assert.ok(108 + P.sheetNoticeMargin(108, 62, card, 0, 316) >= card.b + 6);
+  // the card opened (capped at 98–188): under it still
+  assert.equal(108 + P.sheetNoticeMargin(108, 62, { t: 98, b: 188 }, 0, 316), 194);
+  // the drawer half up (head row 147–191), the card folded to its header 98–129: under the head row, over the drawer's body
+  assert.equal(212 + P.sheetNoticeMargin(212, 42, { t: 98, b: 129 }, 191, 316), 212, 'already under both: stays');
+  assert.equal(103 + P.sheetNoticeMargin(103, 42, { t: 98, b: 129 }, 191, 316), 197);
+  // lifted only past the tabs / the village card (the foot), never above the screen's top 8 px
+  assert.equal(108 + P.sheetNoticeMargin(108, 200, card, 0, 316) + 200, 316);
+  assert.equal(108 + P.sheetNoticeMargin(108, 400, card, 0, 316), 8);
+  // no card up: where it stands
+  assert.equal(P.sheetNoticeMargin(108, 62, null, 0, 316), 0);
+  // meets: the lifted place of main (108–170) meets the card; one that ends above it or starts 6 px under it does not
+  assert.equal(P.sheetMeets(108, 62, 98, 145), true);
+  assert.equal(P.sheetMeets(40, 50, 98, 145), false);
+  assert.equal(P.sheetMeets(151, 62, 98, 145), false);
+  // the page: placeNotices takes the sheet rule on SIDE_SHEET only (the foot without the resting sheet), over the sheet's z
+  const pl = src('../demo/src/phonelayout.mjs');
+  assert.match(pl, /const sheet = choice !== 'b' && notices && sideSheet\(doc\);/);
+  assert.match(pl, /if \(overSheet\) mt = sheetNoticeMargin\(top, h, cr && \{ t: cr\.top, b: cr\.bottom \}, headB, footTop\(doc, false\)\);/);
+  assert.match(pl, /function footTop\(doc, sheet = true\) \{/);
+  assert.match(pl, /export const sideSheet = \(doc = globalThis\.document\) => !!globalThis\.matchMedia\?\.\(SIDE_SHEET\)\.matches && !!doc\.body\?\.classList\.contains\('dpl-sideways-ok'\);/);
+  // no other size class takes it
+  for (const v of [...WIDE_SIDE_SIZES, ...UPRIGHT_AND_PC]) assert.ok(!matches(SIDE_SHEET, v), `${v.w}x${v.h}`);
 });

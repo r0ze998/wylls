@@ -27,7 +27,12 @@
 //       lines in this browser's fonts) is whole — not cut — and leaves the card at its sideways place, not lifted
 //   R5  the card folded and opened again (Show / Fold): the line still on screen
 //   R6  sideways, wide layout (fix-432b): with the notices shown (they stand at the top right there), nothing lies over
-//       the race line or the card's Show button
+//       the race line or the card's Show button. (fix-landscape-notice, verify-pr432b gap 2: THREE notices, long enough
+//       to pass the screen's foot — they were lifted back over the card; now the column ends above the foot, 8 px, and
+//       above the tabs where they share its columns; it scrolls inside)
+//   R8  sideways, sheet layout (fix-landscape-notice, D-verify-pr432-2): with the notices shown, nothing lies over the
+//       race line or the card's Show button (they lay over both in 127/200 samples: the notice now lies over the resting
+//       sheet's top, under the card), and a REAL tap on Show reaches it
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -84,7 +89,7 @@ function look() {
   return { pad: cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : 0, lh: cs ? parseFloat(cs.lineHeight) || 15 : 15, cut: race ? race.scrollHeight > race.clientHeight + 1 : false, text: race?.textContent ?? '', race: rr, card: R(card), folded: card?.classList.contains('folded'), cls: card?.className ?? '',
     hits: rr ? [at(rr.l + rr.w / 2, rr.t + rr.h / 2), at(rr.l + 6, rr.t + rr.h / 2), at(rr.r - 6, rr.t + rr.h / 2)] : [], ctl,
     foldHit: fr ? (e => (e && fold.contains(e)) ? 'fold' : e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') : 'none')(document.elementFromPoint(fr.l + fr.w / 2, fr.t + fr.h / 2)) : 'none',
-    wide: matchMedia('(min-width: 760px)').matches, notices: document.getElementById('feed')?.childElementCount ?? 0, feed: R(document.getElementById('feed')), foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, top: R(document.getElementById('topbar'))?.b ?? 0 };
+    wide: matchMedia('(min-width: 760px)').matches, notices: document.getElementById('feed')?.childElementCount ?? 0, feed: R(document.getElementById('feed')), foot: feet.length ? Math.min(...feet) : innerHeight, vh: innerHeight, tabs: R(document.getElementById('tabs')), top: R(document.getElementById('topbar'))?.b ?? 0 };
 }
 const meets = (a, b, e = 1) => !!a && !!b && a.l < b.r - e && b.l < a.r - e && a.t < b.b - e && b.t < a.b - e;
 
@@ -130,21 +135,46 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
     const hit = L.ctl.filter(c => meets(c, L.card, side ? 1 : 4));
     check(!hit.length, `[${tag}] R3 the card covers no control (${L.ctl.length} checked${hit.length ? `; over: ${hit.map(c => c.what).join(', ')}` : ''})`);
   }
-  if (wideSide) {
-    // R6 the notices shown again (they stand at the top right on the wide layout): under the card, not over it
+  if (side) {
+    // R6 / R8 the notices shown again (they stand at the top right on the wide layout): under the card, not over it
     // (two notices as the page's feed writes them — the feed of a test join may be empty at this moment)
     //  the page's feed draws itself anew and drops them: an observer puts them back while this is measured. The page marks
     //  such strangers .leaving — no opacity, no pointer — so this measures where the notices' column stands, not a tap)
     await page.evaluate(l => {
       const f = document.getElementById('feed'); if (!f) return; f.style.display = '';
-      const put = () => { if (f.querySelectorAll('.toast[data-rsc]').length >= 2) return; for (const t of l === 'ja' ? ['ボレアリスが野営地を取りました。', 'エンバーが進軍しています。'] : ['Borealis took a camp.', 'Ember marches.']) { const d = document.createElement('div'); d.className = 'toast toast-war'; d.dataset.rsc = ''; d.setAttribute('role', 'status'); d.innerHTML = `<span class="toast-icon"></span><span class="toast-text"><span class="toast-kind">${l === 'ja' ? '戦い' : 'Battle'}</span>${t}</span><button type="button" class="toast-x" aria-label="${l === 'ja' ? '閉じる' : 'Close'}">×</button>`; f.appendChild(d); } };
+      // (fix-landscape-notice: three, the third long — verify-pr432b gap 2 had three up at 844x390, feed 64–451)
+      const T = l === 'ja' ? ['ボレアリスが野営地を取りました。', 'エンバーが進軍しています。', 'フィヨルダルが旗の城を 3/3 保持しています。このターンの終わりに旗の城で勝ちます。あなたの軍はまだ間に合います。'] : ['Borealis took a camp.', 'Ember marches.', 'Fjordal holds 3/3 flag castles and wins by flag castles at the end of this turn. Your hosts can still reach one.'];
+      const put = () => { if (f.querySelectorAll('.toast[data-rsc]').length >= 3) return; for (const t of T) { const d = document.createElement('div'); d.className = 'toast toast-war'; d.dataset.rsc = ''; d.setAttribute('role', 'status'); d.innerHTML = `<span class="toast-icon"></span><span class="toast-text"><span class="toast-kind">${l === 'ja' ? '戦い' : 'Battle'}</span>${t}</span><button type="button" class="toast-x" aria-label="${l === 'ja' ? '閉じる' : 'Close'}">×</button>`; f.appendChild(d); } };
       globalThis.__raceFeed = new MutationObserver(put); globalThis.__raceFeed.observe(f, { childList: true }); put();
     }, lang);
     await sleep(1600);
     const N = await page.evaluate(look);
-    check(N.notices >= 2 && N.hits.every(x => x === 'race') && N.foldHit === 'fold' && !meets(N.feed, N.card),
-      `[${tag}] R6 ${N.notices} notice(s) shown: nothing over the race line (${N.hits.join(', ')}) or the Show button (${N.foldHit}); notices ${N.notices ? `${Math.round(N.feed.t)}–${Math.round(N.feed.b)}` : 'none'}, card ${Math.round(N.card.t)}–${Math.round(N.card.b)}`);
+    check(N.notices >= 3 && N.hits.every(x => x === 'race') && N.foldHit === 'fold' && !meets(N.feed, N.card) && (!wideSide || (N.feed.b <= N.vh - 8 + 0.5 && !(N.tabs && N.tabs.l < N.feed.r && N.tabs.r > N.feed.l && N.feed.b > N.tabs.t + 0.5))),
+      `[${tag}] ${wideSide ? 'R6' : 'R8'} ${N.notices} notice(s) shown: nothing over the race line (${N.hits.join(', ')}) or the Show button (${N.foldHit}); notices ${N.notices ? `${Math.round(N.feed.t)}–${Math.round(N.feed.b)}` : 'none'}, card ${Math.round(N.card.t)}–${Math.round(N.card.b)}, window ${N.vh}`);
     await shot('notices');
+    if (wideSide) {
+      // R6 a column cut at the foot scrolls inside (no notice is out of reach)
+      const sc = await page.evaluate(() => { const f = document.getElementById('feed'); return { sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY }; });
+      let moved = null;
+      if (sc.sh > sc.ch + 1) {
+        // (a real wheel over the column's middle: the browser scrolls it — its notices take pointers, the column itself not)
+        // (verify-pr446: the page's feed redraw marks these written notices .leaving + inert, which take no pointer — the
+        //  wheel then went through to the map, 0 px, in 4 of 18 runs. They take pointers again here, as the page's own do)
+        await page.evaluate(() => { for (const d of document.querySelectorAll('#feed .toast[data-rsc]')) { Object.defineProperty(d, 'inert', { configurable: true, get: () => false, set: () => {} }); d.removeAttribute('inert'); d.style.pointerEvents = 'auto'; } });
+        await page.mouse.move(N.feed.l + N.feed.w / 2, N.feed.t + N.feed.h / 2); await page.mouse.wheel(0, 120); await sleep(500);
+        moved = await page.evaluate(() => document.getElementById('feed').scrollTop);
+        await page.evaluate(() => { document.getElementById('feed').scrollTop = 0; });
+      }
+      check(sc.sh <= sc.ch + 1 || (sc.ov === 'auto' && moved > 0), `[${tag}] R6 the notices' column, ${sc.sh} px of ${sc.ch} shown, scrolls inside when cut (overflow-y ${sc.ov}; a wheel moved it ${moved ?? '-'} px)`);
+    }
+    if (!wideSide) {
+      // R8 a real tap on Show with the notices up (verify-pr432b: it timed out with two join notices up), and back. (With
+      //  the notices written here it passes on main's layout too — the page's feed redraws under them; the visibility half
+      //  above is what fails there. fix-landscape-notice's sampled probe taps with the page's own join notices up.)
+      let tapped = 'ok';
+      for (const k of [0, 1]) { try { await page.locator('#demo-goal [data-dg="fold"]').tap({ timeout: 3000 }); } catch (e) { tapped = `FAILED (${k ? 'Fold' : 'Show'}): ${String(e.message).split('\n')[0]}`; break; } await sleep(900); }
+      check(tapped === 'ok', `[${tag}] R8 a real tap on Show, then Fold, with the notices up: ${tapped}`);
+    }
     await page.evaluate(() => { globalThis.__raceFeed?.disconnect(); const f = document.getElementById('feed'); if (f) { for (const d of f.querySelectorAll('.toast[data-rsc]')) d.remove(); f.style.display = 'none'; } });
     await sleep(400);
   }
