@@ -2613,6 +2613,22 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (a phone's notices begin where the card stands: they move under it — loop-play32 BREAK-10, the card over a notice —
   //  but never behind the plate: demo-phone-layout, phonelayout.mjs placeNotices, Q-LPP-1)
   const clearFeed = () => placeNotices(card, doc);
+  /** (Q-TG33-2 (a)) The squeezed card's height: header + race line (+ its borders), never less than `mh`. */
+  function shortRoom(card, mh) {
+    const h = card.querySelector('header'), r = card.querySelector('.dg-race');
+    if (!h) return mh;
+    const need = Math.ceil(h.getBoundingClientRect().height + (r ? r.getBoundingClientRect().height + (parseFloat(getComputedStyle(r).marginTop) || 0) + (parseFloat(getComputedStyle(r).marginBottom) || 0) : 0) + 4);
+    return `${Math.max(parseFloat(mh) || 0, need)}px`;
+  }
+  /** (Q-TG33-2 (a)) Cap the left column so it starts under the squeezed card (`mh`), or let it be (null). */
+  function railFit(mh) {
+    const rail = doc.getElementById('rail');
+    if (!rail) return;
+    if (mh === null) { if (rail.style.maxHeight) { rail.style.maxHeight = ''; rail.style.overflowY = ''; } return; }
+    const top = (parseFloat(getComputedStyle(card).top) || 112) + parseFloat(mh) + 8, bottom = rail.getBoundingClientRect().bottom;
+    const want = `${Math.max(60, Math.floor(bottom - top))}px`;
+    if (rail.style.maxHeight !== want) { rail.style.maxHeight = want; rail.style.overflowY = 'auto'; }
+  }
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
     // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
@@ -2637,10 +2653,17 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       const wideSide = !narrow() && sideWide(doc);
       if (wideSide) { short = true; mh = card.classList.contains('dg-forced') ? `${sideWideRoom(card, doc)}px` : ''; }
       else if (!narrow()) {
+        // (Q-TG33-2 (a): measured at the column's own height — the cap railFit put on it would move its top under the card)
+        const rail0 = doc.getElementById('rail'), cap0 = rail0?.style.maxHeight;
+        if (cap0) { rail0.style.maxHeight = ''; rail0.style.overflowY = ''; }
         const tops = [...doc.querySelectorAll('#rail > *, #rail .waitp-tab')].filter(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.height > 0 && r.width > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).map(e => e.getBoundingClientRect().top);
         const room = tops.length ? Math.floor(Math.min(...tops) - (parseFloat(getComputedStyle(card).top) || 112) - 8) : Infinity;
         if (room < innerHeight - 260) { short = room < 110; tight = composing && room < 420; mh = `${Math.max(40, room)}px`; }
-      }
+        // (recs-race, owner Q-TG33-2 (a), inbox 2026-12-02-2232) the squeezed card is its header AND the race line — the line
+        //  the owner asked to be always in sight (Q-LP46-1 (a)); at 1280×800 with "While you wait" open it was cut under the
+        //  card's edge (41 px). The left column then starts under it: the rail keeps its bottom and scrolls inside.
+        railFit(short && !card.classList.contains('dg-forced') ? (mh = shortRoom(card, mh)) : null);
+      } else railFit(null);
       if (!short) card.classList.remove('dg-forced');
       if (card.classList.contains('dg-forced') && !wideSide) mh = '';
       if (card.classList.contains('dg-short') !== short) { card.classList.toggle('dg-short', short); render(true); }
@@ -2650,6 +2673,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
       card.classList.toggle('dg-off', met); pickLine(); return;
     }
     card.classList.remove('dg-short', 'dg-forced', 'dg-tight');
+    railFit(null);
     clearFeed();
     // (verify-pr371: while the card is away — dg-off, no box — its top read 0, so the room looked big, the card came back,
     //  measured its real top and went away again, at every fit: the card and the nations sheet's win line it hands to

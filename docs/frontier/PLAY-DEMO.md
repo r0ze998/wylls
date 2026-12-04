@@ -59,7 +59,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
-  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, once you have joined
+  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
