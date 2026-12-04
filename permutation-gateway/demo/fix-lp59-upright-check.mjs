@@ -15,7 +15,8 @@
 //   U2  the drawer's title and × are the topmost element at their own centres; the notice begins under the card and either
 //       fits above the drawer or begins under the drawer's head row, its head, × and lower body on top (z above the drawer's), its column ending above the foot
 //       (the tabs / the hand bar); a cut column scrolls inside
-//   U3  the drawer's content scrolls: a real touch drag on the content under the notice moves it
+//   U3  the drawer's content scrolls: a real touch drag (or, where the browser answers no touch scroll gesture — CI's
+//       headless Linux — a real mouse wheel) on the content under the notice moves it
 //   U4  a REAL tap on the drawer's × closes the drawer; a real tap on the notice's × dismisses it; the race line uncovered
 // Always: no request off the site, no non-GET, no page / console / HTTP error, no signature. Muted (scripts/browser/muted.mjs).
 import { chromium } from 'playwright-core';
@@ -87,6 +88,18 @@ function look() {
 const scrolled = () => [document.getElementById('panel'), ...document.querySelectorAll('#panel *')].reduce((s, e) => s + (e?.scrollTop || 0), 0);
 const scrollRoom = () => Math.max(0, ...[document.getElementById('panel'), ...document.querySelectorAll('#panel *')].filter(e => e && /auto|scroll/.test(getComputedStyle(e).overflowY)).map(e => e.scrollHeight - e.clientHeight - e.scrollTop));
 const fmt = b => (b ? `${Math.round(b.t)}–${Math.round(b.b)}` : '-');
+// a real drag at (x, y): Chromium's own touch scroll gesture; where it moves nothing (CI's headless Linux shell answered no
+// touch scroll gesture, 2026-12-04 run 47308428759), a real mouse wheel at the same point — both real input, the browser
+// picks what scrolls. → which input moved it ('touch' | 'wheel' | 'none')
+async function dragAt(context, page, x, y, dist, read) {
+  const s0 = await page.evaluate(read);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(x), y: Math.round(y), yDistance: -Math.round(dist), gestureSourceType: 'touch', speed: 600, repeatCount: 2, repeatDelayMs: 100 });
+  await cdp.detach(); await sleep(600);
+  if ((await page.evaluate(read)) !== s0) return 'touch';
+  await page.mouse.move(Math.round(x), Math.round(y)); await page.mouse.wheel(0, Math.round(dist)); await sleep(600);
+  return (await page.evaluate(read)) !== s0 ? 'wheel' : 'none';
+}
 
 const browser = await chromium.launch(muted({ headless: true }));
 for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for (const kind of opt.drawer.split(',')) {
@@ -135,26 +148,22 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) for
   await shot('up');
   if (L.sh > L.ch + 1) {
     const at = await page.evaluate(() => { const r = document.getElementById('feed').getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 200), y: r.top + r.height / 2 }; });
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(at.x), y: Math.round(at.y), yDistance: -Math.round(L.feed.h * 0.6), gestureSourceType: 'touch', speed: 600, repeatCount: 2, repeatDelayMs: 100 });
-    await cdp.detach(); await sleep(600);
+    const how = await dragAt(context, page, at.x, at.y, L.feed.h * 0.6, () => document.getElementById('feed').scrollTop);
     const st = await page.evaluate(() => document.getElementById('feed').scrollTop);
-    check(L.ov === 'auto' && st > 0, `[${tag}] U2 cut (${L.sh} px of ${L.ch} shown): a real drag scrolls it inside (${st} px)`);
+    check(L.ov === 'auto' && st > 0, `[${tag}] U2 cut (${L.sh} px of ${L.ch} shown): a real ${how === 'wheel' ? 'wheel' : 'drag'} scrolls it inside (${st} px, by ${how})`);
     await page.evaluate(() => { document.getElementById('feed').scrollTop = 0; }); await sleep(300);
   } else check(true, `[${tag}] U2 not cut (${L.sh} px, all shown)`);
   // U3 the drawer's content under the notice scrolls (a real finger drag between the notice's foot and the foot)
   const y0 = Math.max(L.feed.b, L.headRow?.b ?? 0) + 4, y1 = L.foot - 4, room = await page.evaluate(scrollRoom);
   const pt = await page.evaluate(([y0, y1]) => { const y = Math.round((y0 + y1) / 2), x = Math.round(innerWidth / 2), e = document.elementFromPoint(x, y); return { x, y, inPanel: !!e && !!document.getElementById('panel')?.contains(e), what: e ? e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0] : 'none' }; }, [y0, y1]);
-  let moved = 0;
+  let moved = 0, by = 'none';
   if (pt.inPanel && y1 - y0 > 16) {
     const s0 = await page.evaluate(scrolled);
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Input.synthesizeScrollGesture', { x: pt.x, y: pt.y, yDistance: -Math.min(160, Math.round((y1 - y0) * 0.8)), gestureSourceType: 'touch', speed: 600, repeatCount: 2, repeatDelayMs: 100 });
-    await cdp.detach(); await sleep(700);
+    by = await dragAt(context, page, pt.x, pt.y, Math.max(60, Math.min(160, Math.round((y1 - y0) * 0.8))), scrolled);
     moved = (await page.evaluate(scrolled)) - s0;
   }
   if (room < 2) check(true, `[${tag}] U3 the drawer's content fits (nothing to scroll; under the notice: ${pt.what})`);
-  else check(moved > 0, `[${tag}] U3 the drawer's content scrolls under the notice: a real drag at (${pt.x}, ${pt.y}) on ${pt.what}${pt.inPanel ? '' : ' (not the drawer)'} moved it ${moved} px (room ${Math.round(y1 - y0)} px, scrolled ${before} before)`);
+  else check(moved > 0, `[${tag}] U3 the drawer's content scrolls under the notice: real input (${by}) at (${pt.x}, ${pt.y}) on ${pt.what}${pt.inPanel ? '' : ' (not the drawer)'} moved it ${moved} px (room ${Math.round(y1 - y0)} px, scrolled ${before} before)`);
   await shot('scrolled');
   // U4 real taps: the drawer's ×, then the notice's ×
   let t1 = 'ok', t2 = 'ok';
