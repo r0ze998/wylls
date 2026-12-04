@@ -830,8 +830,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2158`–`2238` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2297` (`resultClosedFocus`), `goalhud.mjs:2303` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
+`permutation-gateway/demo/src/goalhud.mjs:2168`–`2248` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2307` (`resultClosedFocus`), `goalhud.mjs:2313` (`resultKeys`), `permutation-gateway/demo/src/skiplinks.mjs`,
 `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 
 ## 8. Saving, Start over, Play again (#308)
