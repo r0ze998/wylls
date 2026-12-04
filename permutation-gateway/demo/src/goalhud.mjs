@@ -1101,13 +1101,16 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
   const [bps, max] = sm.disc, nT = sm.techs.length, need = sm.need, nN = Math.max(sm.at?.length ?? 0, g.favours?.length ?? 0, me + 1);
   // (a record without learn bells: the player's own known techs as learned long ago, no other nation's)
   const L = Array.from({ length: nN }, (_, n) => (Array.isArray(sm.at?.[n]) ? sm.at[n].map(b => (Number.isInteger(b) ? b : null)) : sm.techs.map(x => (n === me && x.known ? -Infinity : null))));
-  // (the player's own price: the record's, until a learn played after `at` makes it cheaper — then from its knownBy now
-  //  plus those learns; another nation's: from the learn bells)
+  // (the player's own price: the record's in turn `at`; from the next turn on, from its knownBy now plus the learns played
+  //  after `at` — fix-loop57, loop-play57 nit-1: a tech learned first IN turn `at` is in knownBy but not yet in the record's
+  //  cost, which drops only from the next turn (demoscience.mjs othersOf: the first learners do not discount on their own
+  //  bell), so the record's price kept for every later turn read ~10 turns long for the rest of that turn. Another
+  //  nation's price: from the learn bells)
   const price = k => Math.ceil((sm.cost * Math.max(0, 10_000 - bps * Math.min(max, k))) / 10_000);
   const costAt = (n, i, T) => {
     if (n !== me) return price(L.filter((x, m) => m !== n && x[i] !== null && x[i] < T).length);
     const extra = L.filter((x, m) => m !== me && x[i] !== null && x[i] > at && x[i] < T).length;
-    return extra || !Number.isFinite(sm.techs[i].cost) ? price(sm.techs[i].knownBy + extra) : sm.techs[i].cost;
+    return T > at || !Number.isFinite(sm.techs[i].cost) ? price(sm.techs[i].knownBy + extra) : sm.techs[i].cost;
   };
   const cheapest = (n, T, left) => { let best = -1; for (let i = 0; i < nT; i++) if (L[n][i] === null && (best < 0 || left(i) < left(best))) best = i; return best; };
   const ais = L.map((_, n) => n).filter(n => n !== me && g.favours?.[n] === 'science').map(n => {
