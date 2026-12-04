@@ -395,8 +395,15 @@ node scripts/devnet/dry-run.mjs \
 
 ### 5a. The playable lane (B7): the same steps with its own profile and program keypair
 
+> **⚠ 2026-12-03: do NOT run this block again.** It was the FIRST deploy (done 2026-11-23). `devnet-playable-profile.json`
+> names the LIVE program `GGFRJr9d…`, so with the gate open this line is an in-place upgrade: it replaces the program that
+> runs world 3 with whatever `.so` is on disk (`dry-run.mjs` compares `--approved-sha256` with that file only, not with the
+> live `245ce1ab…0d34`: `scripts/devnet/plan.mjs` `sendProblems`). For an upgrade or a rollback use
+> [NEW-WORLD-RUNBOOK.md](NEW-WORLD-RUNBOOK.md) §4 and its "Rollback", with r0ze's OK for the exact sha256 and never
+> 01:30–03:30 JST. Never approve `67a33c92…`.
+
 ```sh
-scripts/build-frontier-devnet-playable-sbf.sh --twice                 # note file_sha256 (§1a; P14 b: 67a33c92…06b3)
+scripts/build-frontier-devnet-playable-sbf.sh --twice                 # note file_sha256 (first deploy, history: 67a33c92…06b3; live now: 245ce1ab…0d34)
 # [r0ze] confirm in chat: deploy (or redeploy / upgrade) of exactly this file_sha256
 export PATH="$HOME/solana-4x/bin:$PATH"
 node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile.json \
@@ -405,6 +412,8 @@ node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile
   --program-keypair ~/wylls-devnet-keys/program-playable.json \
   --upgrade-authority ~/wylls-devnet-keys/authority.json \
   --approved-sha256 <file_sha256 from the first line>
+#   the program already exists (the live world 3): the gate refuses this unless an upgrade r0ze approved adds
+#   --upgrade-existing-program <programId>, and the .so must equal the profile's program.expectedSha256
 ```
 
 `program-playable.json` is a second program keypair, made like `program.json` in §2 (the playable lane is its own
@@ -415,7 +424,11 @@ and `--max-len 4308992` (P14 b's `.so`; it was 4575232 for `da3dc1aa…`); the a
 profile's; the playable profile's cap is 8,388,608 B.
 
 The script runs these and stops at the first failure: `solana --version` (4.0.0 or newer), `solana address` on both
-key files (they must match the profile), `solana balance`, then this deploy command:
+key files (they must match the profile), `solana program show <programId>` (the existence probe: an existing program —
+the playable profiles' `GGFRJr9d…` is the LIVE world 3 — is refused unless `--upgrade-existing-program <programId>`
+names it for an upgrade r0ze approved; the flag on a free id, or a failed probe, is refused too), `solana balance`, then
+this deploy command. Before any of them the gate also requires the `.so`'s `file_sha256` to equal the profile's
+`program.expectedSha256` when the profile records one (fix-tool-guards; the same comparison as `preflight.mjs` so.sha256):
 
 ```sh
 solana program deploy permutation-frontier/target/deploy/permutation_frontier.so --url https://api.devnet.solana.com \
@@ -479,6 +492,9 @@ unless `--no-auto-extend` is given; `solana program extend <PROGRAM_ID> <bytes>`
 beyond its arguments]. The L(kind) loaded-data table is computed for a `.so` of at most 1,441,792 B
 (`PLACEHOLDER_SO_LEN_S1`), and the dry run refuses anything larger. The §1 build (1,413,240 B) leaves 28,552 B of headroom.
 
+**⚠ 2026-12-03: world 3 is live on this program and never ends, so no close of the world's or the players' accounts runs
+first. Closing the program ends the world for every player, strands their rent and cannot be undone — only on r0ze's
+explicit decision, never as a routine step.**
 **Ending the test:** `solana program close <PROGRAM_ID> --authority authority.json --recipient <address>
 --bypass-warning --url devnet` returns the ProgramData rent. Without `--bypass-warning` the CLI only prints its
 warning and closes nothing. The program id can then never be used again.
@@ -588,6 +604,9 @@ bell's seed (WideSettleTicket 0xDC) and finalizes the village when the program's
 change: the `.so` and its sha256 are unchanged. One 50-player season of this preset is **98.21 SOL** at 5,080 (106.24
 at 6,960), 15 SOL more float than `S1_LOCAL_7D`. `frontier-operator --preset S1_DEVNET_WIDE_7D` creates this
 season (§6b).
+
+> **2026-12-03:** the paragraph below is the 2026-11-24 state. Season 2 was aborted; the live world is season **3**
+> (`S1_DEVNET_TERRITORY`, also continuous) on `.so` `245ce1ab…0d34`, not 67a33c92 (top block).
 
 **The devnet world is continuous (devnet-continuous-1, 2026-11-24; owner 2026-11-23 22:42 JST: seasons abolished, t481u
 Q11 「変更しよう」).** The profile's preset is now `S1_DEVNET_WIDE_CONTINUOUS` = `continuous(S1_DEVNET_WIDE_7D)`
@@ -775,7 +794,7 @@ $B end-season --profile $P --rpc $RPC --authority $K --yes-send --i-have-r0ze-ap
 #    refuses every PSW1 record (UnsupportedWideRecord, "ingest store failed; reopen required") and stops at the first
 #    wide record, at the latest at the first WideClose(6) here (D-end-2; CI's PEND runs that plain build and asserts either)
 # 5. keeper A's and the relay's leftover SOL back to the operator (PLAYTEST-RUNBOOK §3 step 15), then, to end the test:
-#    solana program close <PROGRAM_ID> ... (§5)
+#    solana program close <PROGRAM_ID> ... (§5; ⚠ 2026-12-03: this destroys the live world 3 — r0ze's explicit decision only)
 ```
 
 **Expected refunds** (offline PEND, `stack/tests/operator_playable.rs`; the devnet figures are the dry run's on the
@@ -837,7 +856,7 @@ list; the table after it keeps each item's detail.
 
 | # | What is missing | Whose | State |
 |---|---|---|---|
-| P14 | Nothing left to decide. **The deploy confirmation is for the new `.so`** `67a33c92…06b3` (§1a; `da3dc1aa…b9741` must not be approved any more). Rebuilt twice by verify-pr139 on the merged tree with the same hash; nothing the build links changed after #139 (#137, merged after it, touches the page, the launcher and the local chain only) | **r0ze** (the "deploy OK" only) | (a) #124 and (b) #139 merged |
+| P14 | (⚠ 2026-12-03: done — deployed 2026-11-23 and replaced since; the live `.so` is `245ce1ab…0d34`. Do not approve 67a33c92 again.) Nothing left to decide. **The deploy confirmation is for the new `.so`** `67a33c92…06b3` (§1a; `da3dc1aa…b9741` must not be approved any more). Rebuilt twice by verify-pr139 on the merged tree with the same hash; nothing the build links changed after #139 (#137, merged after it, touches the page, the launcher and the local chain only) | **r0ze** (the "deploy OK" only) | (a) #124 and (b) #139 merged |
 | P11 (O11) | Who pays a player's fees and rent. Today the player's wallet (about 0.02 SOL, §4b) | **r0ze** (not blocking) | wallet-paid is implemented; sponsoring is not wired |
 | Q-W3 | `outpost_tier_min` 0 lets every Hamlet file an outpost, in the heartland too (as local wide play) | **r0ze** (not blocking) | implemented as 0; reverting is one preset byte, the `.so` is unaffected |
 | W1 | **The verifier's witness endpoint.** A PASS on a public-RPC season needs a second, independent RPC that serves the whole season. The only free no-sign-up second provider found (OnFinality) keeps about 7 days of history; a season is 7 days + the 24 h lead + about 21 h of map growth, so after the season ends such a witness reads UNVERIFIABLE (fail-safe, never PASS). Choices: an archival provider (sign-up), an own node, Old Faithful, or verifying while the season is still inside the witness's window | **r0ze** | measured read-only on 2026-11-21 (devnet-readonly-rpc) |
@@ -908,7 +927,7 @@ are merged). What r0ze still has to do is the deploy-day list below; W1 matters 
    After keeper A starts, check `GET /v1/status` `duties.rent`: `lamports_per_byte` = the measured rate and
    `usable` true (and no `rent-unknown` alert).
 3. Install a Solana CLI ≥ 4.0.0 beside 3.1.9 (3.1.9 cannot deploy this `.so`; §1a).
-4. Make 3 keys offline (deployer, program-playable, authority; never `--final`); put the 2 public keys into
+4. (Done 2026-11-23; do not repeat.) Make 3 keys offline (deployer, program-playable, authority; never `--final`); put the 2 public keys into
    `scripts/devnet/devnet-playable-profile.json` (`programId`, `upgradeAuthority`).
 5. Faucet (5 SOL a request): 5 requests for the deploy (7 at 6,960); about 25 (28) with one season; +1–2 for keeper A's
    fee budget (§4b).
@@ -930,7 +949,7 @@ are merged). What r0ze still has to do is the deploy-day list below; W1 matters 
 | P12 | **The legacy war on devnet (devnet-page-war).** Muster, ONE sealed Depart (onto a keep, a village or home: the return is a Depart to the home tile), the reveal, the clash, SettleTransit, a contested keep's bells, the capture and the donor's return. The page sends Muster and the Depart itself, wallet-paid (`POST /f/devnet-play/march/submit` + `/status`: local play's march validator, the Depart rebuilt for the ONE signer and the Season's id, the seal's shape, the host of THIS village, one read of Citizen, village and province, the replay barrier, ONE send); the seal is the page's own time-lock to T(arrive). Everything after the Depart is **keeper A's play roles** — `reveal`, `settle-departure`, `gather`, `resolve`, `skip`, `settle`, `close`, `claims` (`keeper/src/play.rs`, the S1 playtest keeper A's roles), now in the devnet profile: it anchors T(arrive) from the live round, opens every sealed march from that public round (anyone can, once the round is out) and reveals it before `A + W − 2` slots, gathers, resolves, settles. The page keeps the reveal half in an ENCRYPTED march book (`fdevnetbook.mjs`: IndexedDB, a non-extractable AES-GCM key, survives a reload) and hands it to keeper A (`POST /gw/f/reveal` → `/v1/reveal`, the gateway needs `--keeper` and `--keeper-token-file`) only once T(arrive) is published. Offline proof: `operator_playable` P8 (a test participant) and P9 (the page; `DEVNET_PAGE_DRIVER=1`), ports 41950+ / 41960+, genesis round 32,551,749 so that T(21) is a real round. **devnet-page-war-2 (P10, `DEVNET_PAGE_DRIVER=1`, ports 41575+):** the page's RETURN march — a Depart to its own village's tile (「村へ戻す」) arriving at the real-round bell 21 — settles at home (SettleTransit over keeper A's REAL anchor); keeper A stopped at the Depart bell: the march card no longer stands disabled while the page's read of the home province lags (NotResident) — one press arms ONE waiting send (`controller.mjs` `marchWaitOn`, the herald re-read at most every 5 s), sent once, wallet-signed then, when the read catches up; keeper A stopped across T(21) with drand-replay back WITHOUT T(21): the page's self-reveal backup (`/gw/f/reveal` → `/v1/reveal`) is refused (KeeperUnavailable), asked again every 60 s (`marchbook.mjs`: attempts that never reached a keeper do not count, at most 10 posts), accepted, and the Reveal lands inside the window once T(21) is served. Keeper A sends a Reveal (also one built from owner material) only after THE anchor exists AND it holds T(arrive)'s signature itself (`play.rs` ⑱), so on chain the page's material changes nothing for a keeper that can open the seal; it matters for a keeper that never saw the Depart's seal. **The keep's CAPTURE** (72 held bells, `Keep.required`): #118's run stood at 9/72 because keeper A sent one contested write per tick; #120's contested follow-up sends the gather and the resolve of a held keep in the same tick, and verify-pr120 then saw the keep taken after exactly 72 held bells and the host's return settled — with `AFTER_BELLS` raised from 48 to 110 by hand (the committed window of 48 bells is shorter than 72, so CI's P8 never shows a capture). **Still not reached offline:** an OUT-AND-BACK pair of marches (a march home FROM a keep): only ONE bell (21) has a real T(b) offline, and SettleTransit opens the seal with THE anchor's BLS signature (`proc/transit.rs` step 4, I-44) — over a DECLARED anchor (no real signature) it is refused (BAD_POINT), so the second march of a pair can never settle offline; on devnet every anchor is keeper A's real one | closed (code), loopback only, through the clash and SettleTransit (P9) and the return home through two keeper outages (P10, re-run by verify-pr122); the keep's capture and the return after it once, by hand (verify-pr120; not in CI). **NOT READY, open:** (1) the capture on devnet's clock (72 bells = 12 h; §7.0 P12-cap), (2) the second leg of an out-and-back pair (a march from a keep back to the village), which needs real drand rounds for several bells, i.e. a devnet run or more real-round fixtures | `permutation-gateway/src/frontier/devnet-play-act.mjs` `marchSubmit`, `permutation-server/web/frontier/flocalplay-march.mjs` `devnetMarchLane`, `fdevnetbook.mjs`, `stack/tests/operator_playable/war.rs` |
 | P13 | **The rim → wide expedition's own steps (devnet-expedition-keeper).** After the player's ExpeditionDepart (0x4804 wrapper, kind 0; the only step the player pays) keeper A's new role **`expeditions`** (`--features playable-lane`; needs `beacon`, `gather`, `resolve`) sends every later step, permissionless, from its own pools: the origin's departure bell is handed to the play duty (its skip run stops before it; GatherClash with no arrivals and ResolveFromInputs, since the Depart's pending Spend makes it NotQuiet), **ExpeditionSettleOrigin**, the wide **ExpeditionReveal** opened from the PUBLIC round T(arrive) (never at or after `A + W − 2` slots of THE anchor; a seal that does not open, a closed window or four taken slots are given up, the settlement judges them), the destination's catch-up wide **Resolve**s bell by bell (≤ 1,008), **ExpeditionGather** in packet-sized batches, the arrival's **Resolve**, **SettleMember** once `close + 600 s` passed (fates Stays, Withdrew, Bounced, Retreated, Destroyed; the camp winner and the failure / forfeit / terminal settlements are not driven). Anchors and seeds stay the `beacon` role's. One copy of the instructions and checks: `keeper/src/expedition_steps.rs`, also the local runner's drivers. Every step is planned from fresh chain reads, keyed by its object (restarts re-plan what is due); a refused step stops that transit for the process. Offline proof: `operator_playable` P11 (ports 41500+) | closed (code), loopback only | `keeper/src/expeditions.rs`, `keeper/src/expedition_steps.rs`, `stack/tests/operator_playable/expedition.rs` |
 | P15 | **The page's devnet ExpeditionDepart (devnet-p15-p9).** On a devnet wide season the page's 「境界への道を準備」 card (a rim village's resident host; the route check reads the herald's captures) sends the expedition's Depart itself, wallet-paid, in two presses: 「送る内容を確認」 seals to T(arrive), keeps the reveal half in the ENCRYPTED devnet book (`fdevnetbook.mjs`, non-extractable AES-GCM key in IndexedDB, as P12), builds the unsigned message (`fexpedition-depart-message.mjs`, byte-equal to the keyless Rust CLI's) on the gateway's blockhash and shows the transaction preview (payer, fee, tip, march fee, bond, total, arrival turn, destination, accounts, digest); 「ウォレットで署名して送る」 has the connected wallet sign that exact message and posts it once to `POST /f/devnet-play/expedition/submit` (the gateway rebuilds the canonical request and the message, byte-compares, verifies the one signature, reads the Citizen, home village and origin province, replay barrier, ONE send; `/status` as the march's). No CLI is spawned on devnet; the reveal half is never posted (keeper A's `expeditions` role reveals from the public round). Local play unchanged (its relay path). Offline proof: `operator_playable` P12 (`DEVNET_PAGE_DRIVER=1`, `page_expedition_driver.mjs`) | closed (code), loopback test only (devnet-p15-p9) | `permutation-server/web/frontier/fdevnet-depart.mjs`, `permutation-gateway/src/frontier/devnet-play-act.mjs` |
-| P14 | **Free City conquest (dispatch kinds 12–18) is NOT reachable in the devnet build since P14 (b)** (owner decision 2026-11-22 01:12 JST: P14 = (a) + (b)). Before, `CONQUEST_LIFECYCLE_ENABLED = false` (`proc/wide.rs`) closed only the RAW conquest commands while `devnet-playable-sbf` included `conquest-dispatch-experimental`, so the version-2 wrapper (`proc/wide_expedition_dispatch.rs`) reached the conquest bodies on a 0x4804 Season (the committed recordings of `da3dc1aa…` land DeclareSiege, ResolveWithConquest, SettleCapture, SettleSiege, CloseConquest, CloseCaptureEscrow and SettleReservation), and their records (PSW1 18–24 with PS2 145, PSWR, PSWC) LATCHED keeper A's feed guard. Now `devnet-playable-sbf` = `expedition-dispatch-experimental` + `land-preview`; `lib.rs` refuses to compile it with `conquest-dispatch-experimental` (any target), and the SBF conquest guard admits only `localnet-conquest-sbf`. `expedition_dispatch_ix::Kind::from_byte` has no kinds 12–18 in this build, so the wrapper answers `BadData` (custom 1) before it reads an account: no record, no account written, and keeper A's indexes skip the failed transaction (cursor advanced, not latched). Proof: `verify/tests/p14b_devnet_no_conquest.rs` re-executes all 101 recorded kind 12–18 transactions on the new `.so` (12: 4, 13: 88, 14: 2, 15: 1, 16: 2, 17: 3, 18: 1), each refused `BadData` with no `Program data:` line and fed to `LandIndex` / `PlayIndex` unlatched, while the old `.so` still lands them (control) and every recorded expedition kind 0–11 lands on the new `.so` with the recorded account states; `svm-tests/tests/devnet_playable.rs` sends kinds 12–18 to the fresh build on a seeded 0x4804 season. The local land lane keeps the conquest kinds. **Option (a), MERGED (PR #124, devnet-guard-conquest):** a `playable-lane` keeper A READS every conquest record exactly instead of latching (`feedguard.rs` P14; anything unpaired, forged, truncated or foreign still latches), loopback-tested by `operator_playable` P14 on the previous devnet `.so` `da3dc1aa…` (which still lands the kinds); on the new devnet `.so` it stays as defence in depth. The keep of a legacy province is still taken by an ordinary march (P12) | closed (code); the new `.so` (`67a33c92…`) awaits r0ze's deploy confirmation | `permutation-frontier/Cargo.toml` `devnet-playable-sbf`, `src/lib.rs`, `verify/tests/p14b_devnet_no_conquest.rs` |
+| P14 | **Free City conquest (dispatch kinds 12–18) is NOT reachable in the devnet build since P14 (b)** (owner decision 2026-11-22 01:12 JST: P14 = (a) + (b)). Before, `CONQUEST_LIFECYCLE_ENABLED = false` (`proc/wide.rs`) closed only the RAW conquest commands while `devnet-playable-sbf` included `conquest-dispatch-experimental`, so the version-2 wrapper (`proc/wide_expedition_dispatch.rs`) reached the conquest bodies on a 0x4804 Season (the committed recordings of `da3dc1aa…` land DeclareSiege, ResolveWithConquest, SettleCapture, SettleSiege, CloseConquest, CloseCaptureEscrow and SettleReservation), and their records (PSW1 18–24 with PS2 145, PSWR, PSWC) LATCHED keeper A's feed guard. Now `devnet-playable-sbf` = `expedition-dispatch-experimental` + `land-preview`; `lib.rs` refuses to compile it with `conquest-dispatch-experimental` (any target), and the SBF conquest guard admits only `localnet-conquest-sbf`. `expedition_dispatch_ix::Kind::from_byte` has no kinds 12–18 in this build, so the wrapper answers `BadData` (custom 1) before it reads an account: no record, no account written, and keeper A's indexes skip the failed transaction (cursor advanced, not latched). Proof: `verify/tests/p14b_devnet_no_conquest.rs` re-executes all 101 recorded kind 12–18 transactions on the new `.so` (12: 4, 13: 88, 14: 2, 15: 1, 16: 2, 17: 3, 18: 1), each refused `BadData` with no `Program data:` line and fed to `LandIndex` / `PlayIndex` unlatched, while the old `.so` still lands them (control) and every recorded expedition kind 0–11 lands on the new `.so` with the recorded account states; `svm-tests/tests/devnet_playable.rs` sends kinds 12–18 to the fresh build on a seeded 0x4804 season. The local land lane keeps the conquest kinds. **Option (a), MERGED (PR #124, devnet-guard-conquest):** a `playable-lane` keeper A READS every conquest record exactly instead of latching (`feedguard.rs` P14; anything unpaired, forged, truncated or foreign still latches), loopback-tested by `operator_playable` P14 on the previous devnet `.so` `da3dc1aa…` (which still lands the kinds); on the new devnet `.so` it stays as defence in depth. The keep of a legacy province is still taken by an ordinary march (P12) | closed (code); the new `.so` (`67a33c92…`) was deployed 2026-11-23 (2026-12-03: replaced since by `245ce1ab…`; never approve 67a33c92 again) | `permutation-frontier/Cargo.toml` `devnet-playable-sbf`, `src/lib.rs`, `verify/tests/p14b_devnet_no_conquest.rs` |
 | P11 | Who pays a devnet player's fees and rent (O11): the devnet play routes are wallet-paid, so each player needs devnet SOL in their wallet (about 0.02 SOL for Join, rim request and one wide claim, plus fees). A relay-sponsored path (the gateway's pool, as `POST /f/relay` sponsors S1 shapes) is not wired for the lane's wide claim | open, **r0ze** (O11) | `devnet-play-act.mjs` header |
 | P2 | First homes at the rim (owner decision Q-W1, 2026-11-20: allowed on wide devnet seasons, as in local play): PlaceHome is capped at the season's base `r_max` 16, so a rim home is a one-site FileTicket, settled by keeper A's `tickets` role, on the rim provinces its `rim_per_wedge` duty opens; `S1_DEVNET_WIDE_7D` has `outpost_tier_min` 0, so that Hamlet anchors a wide claim. The page offers it on a wide devnet season (P1, P7 test) | closed (code), loopback test only | `keeper/src/rings.rs` `rim_plan`, `stack/tests/operator_playable.rs` P4 |
 | P3 | Wide → wide marches (WideDepart) answer `NotImplemented` in the devnet build by design (§1a), so a wide keep, which only such a march can reach, cannot be captured there; local TEST only (`localnet-wide-depart`) | closed gate | `proc/wide.rs` `DEPART_DEBIT_ENABLED` |
@@ -995,9 +1014,12 @@ node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile
 # ── 2. Keys [r0ze], offline, outside the repository (§2) ─────────────────────────────────────────────────────
 #   ~/wylls-devnet-keys/{deployer,program-playable,authority}.json, mode 600
 #   their two addresses → "programId" and "upgradeAuthority" of scripts/devnet/devnet-playable-profile.json
+#   ⚠ 2026-12-03: DONE 2026-11-23. Do not make new keys and do not change the profile's addresses.
 #   faucet into the deployer (21.93 SOL at 5,080; 30.03 at 6,960) and the authority (57.14 SOL); keeper A's funders in step 5
 
 # ── 3. Deploy [r0ze: "deploy OK" for H] (§5a) ────────────────────────────────────────────────────────────────
+#   ⚠ 2026-12-03: DONE 2026-11-23 — do NOT run again. The profile names the LIVE program, so this line would replace
+#   world 3's program with the .so on disk. Upgrade / rollback: NEW-WORLD-RUNBOOK §4 (r0ze's OK for the exact sha256).
 export PATH="$HOME/solana-4x/bin:$PATH"                    # solana CLI ≥ 4.0.0, for this step only
 node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile.json \
   --i-have-r0ze-approval \
@@ -1008,6 +1030,9 @@ node scripts/devnet/dry-run.mjs --profile scripts/devnet/devnet-playable-profile
 #   → solana program deploy … --max-len 4308992 --max-sign-attempts 50 (no --use-rpc, §5); program show; program dump (hash must equal program_hash)
 
 # ── 4. Season start [r0ze] (§6b) ─────────────────────────────────────────────────────────────────────────────
+#   ⚠ 2026-12-03: world 3 is already set up. With this profile (season 2, aborted) the operator refuses ("season 2 is
+#   Aborted: past setup; use a new operator.seasonId"); with scripts/devnet/devnet-new-world-profile.json it prints
+#   "complete: nothing to send". The lines below are the record of how a world is started.
 B=frontier-node/target/release/frontier-operator
 P=scripts/devnet/devnet-playable-profile.json
 K=~/wylls-devnet-keys/authority.json
@@ -1024,10 +1049,11 @@ KP=frontier-node/target/release/frontier-keeper
 mkdir -m 700 -p keeper-a && $EDITOR keeper-a/keeper.toml   # the file below
 $KP --config keeper-a/keeper.toml --init-seed              # writes keeper-a/keeper.seed (mode 600) and exits
 (umask 077; openssl rand -hex 32 > keeper-a/keeper.token)  # the API's bearer token: the keeper only reads this file
+                                                           # (⚠ a NEW keeper only: `>` overwrites a running keeper's token)
 $KP --config keeper-a/keeper.toml --print-addresses        # its payers and funders; fund the FUNDERS (§4b: about 5.7 SOL
                                                            # of pools + the beacon's rent float + about 3 SOL of fees
                                                            # for SkipQuiet and wide-resolve); the keeper funds its payers
-$KP --config keeper-a/keeper.toml                          # runs; GET 127.0.0.1:41050/v1/status with the token
+$KP --config keeper-a/keeper.toml                          # runs; GET 127.0.0.1:41050/v1/status with the token (world 3, live host: 41150)
 
 # ── 6. Herald (the only public service, behind the TLS proxy) ────────────────────────────────────────────────
 # world 3: --season 3 --data herald-3, --listen 127.0.0.1:41140 (live host)
@@ -1080,7 +1106,8 @@ frontier-node/target/release/frontier-verify --program <PROGRAM_ID> --season 2 -
 #   (world 3: --season 3, --program-hash 245ce1ab…)
 #   NO season end on devnet: the world is continuous (S1_DEVNET_TERRITORY), EndSeason is refused ContinuousWorld (94);
 #   §6c (end-season, then every close after end + 72 h) applies only to a finite preset, which devnet does not run;
-#   ending the test: solana program close <PROGRAM_ID> --authority … --bypass-warning (§5)
+#   ending the test: solana program close <PROGRAM_ID> --authority … --bypass-warning (§5) — ⚠ 2026-12-03: destroys the live
+#   world 3 for every player and cannot be undone; r0ze's explicit decision only, never a routine step
 ```
 
 **Keeper A's `keeper.toml`** (the devnet profile's `services.keeperA`: its `roles` and `ringsDuty`; the offline P11
@@ -1092,18 +1119,18 @@ profile `devnet-new-world-profile.json` `services.keeperA.roles` has 17; the liv
 
 ```toml
 program = "<PROGRAM_ID>"
-season = 2
+season = 2                  # ⚠ world 3: season = 3
 rpc = ["<$RPC>"]
 feed = "rpc"
 drand = ["https://api.drand.sh", "https://drand.cloudflare.com"]
-roles = ["beacon", "archive", "rings", "fold", "tickets", "wide-tickets", "reveal", "settle-departure", "gather", "resolve", "skip", "settle", "close", "claims", "expeditions", "wide-resolve"]
+roles = ["beacon", "archive", "rings", "fold", "tickets", "wide-tickets", "reveal", "settle-departure", "gather", "resolve", "skip", "settle", "close", "claims", "expeditions", "wide-resolve"]   # ⚠ world 3: append "territory" (17 roles)
 reveal_pool = 150
 delay_pool = 32
 funders = 4
 r99_reveals = 150
 delay_floor = 50000000     # 0.05 SOL per delay payer (PLAYTEST-RUNBOOK §4); without it the default is 0.5 SOL and 32 payers want 24 SOL (§4b)
 beneficiary = "<the operator's beneficiary address>"
-api = "127.0.0.1:41050"
+api = "127.0.0.1:41050"     # ⚠ world 3 (live host): 127.0.0.1:41150
 token_file = "keeper-a/keeper.token"
 master_seed_file = "keeper-a/keeper.seed"
 journal = "keeper-a/keeper.journal.sqlite"
@@ -1192,8 +1219,9 @@ Notes on what is **not** tested as written:
 
 ### 8a. Public endpoint checklist (security audit 2026-11-22; read from the code on `origin/main` a193b633, i.e. with #164's fixes)
 
-No TLS proxy is configured anywhere yet, and no test has one in front of the herald: the proxy settings below have
-not been run. Each line names the code it was read from. The `nginx` words are examples of the setting meant, not a
+When this was written no TLS proxy was configured anywhere; the `nginx` settings below have still not been run as a
+file. (Since then the dress rehearsal ran the 15-nudge check through a TLS stand-in proxy, below; how the live host is
+reached today: check with the operator.) Each line names the code it was read from. The `nginx` words are examples of the setting meant, not a
 tested file. What the herald itself does (the redirects, the two pages, `HostNotAllowed` / `OriginNotAllowed`, the
 headers, no header-read timeout, the 64 KiB and 2 MiB body limits) was re-checked against a running herald on
 loopback (verify-pr165).

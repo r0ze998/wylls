@@ -12,7 +12,7 @@ node -e "import('./workstreams/03-composability/mcp/examples/external-resident/k
 scripts/play-local.sh --demo --ai 1 --external <アドレス>
 # 住民：自分のプロセス、自分の鍵
 node workstreams/13-citizens/resident/local/client.mjs --launcher http://localhost:41920 --key /path/r13.json \
-  --dir /絶対パス/r13 [--goal village-first|surplus-use] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp]
+  --dir /絶対パス/r13 [--goal village-first|surplus-use|flag-aware] [--nation 0-5] [--mcp http://127.0.0.1:<port>/mcp]
 ```
 
 判断の記録は `<dir>/decisions.jsonl`、記憶は `<dir>/state.json`（rename で書く）。`touch <dir>/HALT` で一時停止。
@@ -70,7 +70,7 @@ node workstreams/13-citizens/resident/local/client.mjs --launcher http://localho
 r0ze の答え（Q-CB-1〜8、inbox 2026-11-29-1216）のとおり。ローカルの試験の世界だけ。公開の devnet の MCP は変えていない。
 
 - `--goals`：世界の目標（ランチャーの旗の砦の判定）を、**この住民のページと同じ霧**で毎ターンの観測に入れる（`obs.worldGoals`。作るのは `permutation-gateway/src/frontier/local-play-goals-digest.mjs`：運営の AI と同じ `flagSight` を `fogKeeps` の上に通す。村ができる前は公開の掲示だけ）。ログには 1 ターンに 1 行の `goals`。警告は 4 種類だけで、コードが出す（自国の旗の砦が包囲されている・自国の砦が包囲されている・相手の国があと 1 つ・保持の時間がもうすぐ満ちる）。
-- `--goals-url <ランチャー>/goals-world/<世界のプロキシのポート>/goals/state`：判定の場所。ランチャーは判定を**世界のプロキシのポートの下にだけ**出し、外部の住民のプロキシの下には出さない。付けないときは住民のプロキシのポートで探す（外部の住民では 404）。
+- `--goals-url <ランチャー>/goals-world/<世界のプロキシのポート>/goals/state`：判定の場所。ランチャーは判定を**世界のプロキシのポートの下にだけ**出し、外部の住民のプロキシの下には出さない。付けないときは住民のプロキシのポートで探す（外部の住民では 404）。判定が答えないときは、始めに記録へ `warn`（`what: "goals-url"`）を 1 行、stderr へ `ws13 local resident: WARNING --goals: …` を 1 行出し、足すべき URL を言う（#454、`client.mjs` `goalsUrlProblem`。そのまま動き続ける）。
 - `--goal flag-aware`（`--goals` と一緒のときだけ）：3 つ目の目標（Q-CB-3 b）。`village-first` と同じ経済に、警告への重みを足す：包囲されたら部隊の編成、次に訓練。相手があと 1 つなら余った在庫で訓練。`village-first`・`surplus-use` は変わらない。⑬ は砦へ進軍できないので、旗の砦を自分で取りには行かない。
 - `--commit-log`：モデルの住民（差し込んだ provider）の約束を記録して確かめる（Q-CB-4、`commit.mjs`）。開いた約束は 3 つまで、期限は 10 ターン以内。毎ターン「開いた約束」を provider に見せる。着地した命令が合えば kept、期限を過ぎたら missed、理由付きの drop。**ログと状態ファイルだけ**（ページや年代記には出さない）。`--provider rule-commit` は試験用の代わり（モデルなし、課金なし）。
 
@@ -97,7 +97,7 @@ r0ze 12:04（inbox 2026-12-02-1204-r0ze-omakase.md）。根拠は `reports/resea
   - 測った結果（同じ出発の村を 240 ターン、住民自身の計画と頭脳で動かす。`evidence/recs-res2-mcp2/sim/starve2.mjs`）：建物 9 → 18、最後の建物 99 ターン目 → 220 ターン目、終わりの木 1,484 → 237・石 1,281 → 238、計画の停止 0 → 0。（verify-pr428 で直したあとの数字。出発の村を変えた 20 回・480 ターンの平均は、建物 9.1 → 24.7、最後の建物 110 → 461 ターン目、計画の手が待ったターン 344 → 147。`evidence/verify-pr428/sim/games.mjs`）
   - （verify-pr428）足りない資源は、計画を作り直すたびに読み直さず、持ち越す。読み直していたときは、訓練を外すと建物の足りないものが木だけになり、食料が一覧から消えて訓練が戻り、食料が足りない建物の横で訓練が食料を使う計画が残っていた（でたらめな村 10,000 のうち 482）。
   - 自分の州に立っている自分の部隊は、観測に `hosts` として入る（`observe.mjs`、ページと同じ `hostsIn`。読めないときは予備兵だけで数える）。
-- **科学を差し出す（Q-RES2-2 a、`brain.mjs` `researchCandidate`）**：`--goals` を付け、世界が科学を判定しているとき（`obs.winPaths` の science が live）、村の余った科学（計画を超えた分、10 以上）を、自分の国がいちばん近い開いた技術（`own.nearest`、運営の住民と同じ選び方）へ差し出す。命令はページと同じ `ResearchPledge`（同じ中継）。1 ターン 1 手。払える計画の建物が先、余った在庫での訓練・編成・収穫より前（点数 `RESEARCH_SCORE` 0.3。この順番は既定の目標 `village-first` と `flag-aware` のもの。`--goal surplus-use`（use 1.0・growth 0.35）では、編成 0.40 と余った在庫での訓練（100 人で 0.30、同点は先に並ぶ訓練。200 人以上は 0.60 以上）が差し出しより先になり、計画の「次」でない建物（0.31 以下）は `ResearchApply`（0.32）より後になる）。`--plan` のときは、計画の手が待つだけのターン（在庫・建設の列・州の決着）にだけ出す。計画の手の代わりには出さない。科学が無い世界、`--goals` なしでは何も変わらない。科学には蓄えを残さない（finish-428、Q-V428-3 a：ほかに科学を使うものが無く、目標の蓄え 60 / 40 が国へ届かなかった。いまは在庫から計画の建物の分だけ引いた残り）。
+- **科学を差し出す（Q-RES2-2 a、`brain.mjs` `researchCandidate`）**：`--goals` を付け、世界が科学を判定しているとき（`obs.winPaths` の science が live）、村の余った科学（計画を超えた分、10 以上）を、自分の国がいちばん近い開いた技術（`own.nearest`、運営の住民と同じ選び方）へ差し出す。命令はページと同じ `ResearchPledge`（同じ中継）。1 ターン 1 手。払える計画の建物が先、余った在庫での訓練・編成・収穫より前（点数 `RESEARCH_SCORE` 0.3。この順番は既定の目標 `village-first` と、警告が出ていないときの `flag-aware` のもの（`flag-aware` で警告が出ているターンは、編成・訓練に 1.05〜1.3 が足され（`winaware.mjs` `WIN_WEIGHTS`）、差し出しより先になる：上の `--goal flag-aware`）。`--goal surplus-use`（use 1.0・growth 0.35）では、編成 0.40 と余った在庫での訓練（100 人で 0.30、同点は先に並ぶ訓練。200 人以上は 0.60 以上）が差し出しより先になり、計画の「次」でない建物（0.31 以下）は `ResearchApply`（0.32）より後になる）。`--plan` のときは、計画の手が待つだけのターン（在庫・建設の列・州の決着）にだけ出す。計画の手の代わりには出さない。科学が無い世界、`--goals` なしでは何も変わらない。科学には蓄えを残さない（finish-428、Q-V428-3 a：ほかに科学を使うものが無く、目標の蓄え 60 / 40 が国へ届かなかった。いまは在庫から計画の建物の分だけ引いた残り）。
 - **計画の手が約束（Q-RES2-4 a、`runner.mjs`）**：`--plan` のとき、計画の手そのものが約束（測るのは `scripts/ai-metrics` の RAG@N）。`--commit-log` は世界ごとに 1 回そう書き（`commit` / `plan-steps`）、provider が出した別の約束は取らない（`refused` と理由）。`--plan` なしの動きは前と同じ。
 - **国の技術を村に入れる（finish-428、Q-RECS-5、`brain.mjs` `researchApplyCandidate`）**：自分の国が知っている技術（science の道の `own.knownMask`、`permutation-gateway` `local-play-win-paths.mjs`）のうち、村の研究の印（Holding RSV_1258、`observe.mjs` `holding.researchMask`。ほかの国の印の村＝奪われた村は 0 として数える）に無いものがあれば、ページと同じ `ResearchApply`（同じ中継、欄なし）を出す。運営の住民と同じく、差し出しより先（点数 `RESEARCH_APPLY_SCORE` 0.32）。払える計画の建物よりは後（`village-first`・`flag-aware` のとき。`surplus-use` は上の差し出しの注のとおり）。通ったあと（または答えが分からないとき）は、同じ技術について 6 ターン待つ（herald が遅れるため）。新しい技術が増えたらすぐ。印が読めないときは出さずに理由を書く。`--plan` では差し出しと同じく、計画の手が待つだけのターンに出す。村に触れたこと（収穫の代わり）には数えない。
 - **攻められているときは建物を先にしない（finish-428、Q-RECS-2、`plan.mjs` `threatOf`）**：その住民に見えている世界の目標の警告に、自分の国の旗の砦が争われている（`own-flag-contested`）か、自分の国の砦が包囲されている（`own-keep-sieged`）があるターンに作る計画では、上の (a)（訓練を建物のために外す）を使わない。(b)（食料の建物を先に）はそのまま。ほかの国が勝ちに近い（`rival-near-need`）は自分の砦の警告ではないので (a) は外さない。`--goals` なしでは警告が無いので、いつも平時として計画する。

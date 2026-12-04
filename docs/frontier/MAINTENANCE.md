@@ -17,7 +17,7 @@ Written with the refactor on branch `refactor/maintainability` (cut from `fronti
 | Rule figures the page shows (training price, settler cost, strength weight) | `permutation-rules` (`catalog`, `holding::duplicate_cost`, `laurel::strength_weight`) | | `frontier-abi/vectors/v2/web-rules.json` + `web-frontier-rules-vectors.test.mjs` |
 | Resource order in the web client | `permutation-server/web/frontier/resources.mjs` | `fi18n`, `fland`, `hud/rulebook`, `map/board` | `web-frontier-shell.test.mjs` |
 
-Regenerate after changing a source: `cargo run -p frontier-abi --bin abi-vectors` (vectors), `node permutation-gateway/scripts/sync-web-sdk.mjs` (the JS SDK and its web copy), `cargo test -p fclient writes_frontier_vectors` (fclient's vectors, when they change). CI runs each with `--check`.
+Regenerate after changing a source: `cargo run -p frontier-abi --bin abi-vectors` (vectors), `node permutation-gateway/scripts/sync-web-sdk.mjs` (the JS SDK and its web copy), `cargo test -p fclient writes_frontier_vectors` (fclient's vectors, when they change). CI checks only the first: `cargo run --locked -p frontier-abi --bin abi-vectors -- --check` (`.github/workflows/ci.yml`). The other two are not checked in PR CI: `sync-web-sdk.mjs --check` is not run there (its test `permutation-gateway/test/web-sdk.test.mjs` is in `scripts/ci/node-key-tests.txt`, so only the manual key-tests job runs it), and fclient's test fails on a stale file only with `FRONTIER_VECTORS_CHECK=1` (`scripts/cq-regen.sh`), which CI does not set. Run both by hand after a change.
 
 ## Documentation links (#407)
 

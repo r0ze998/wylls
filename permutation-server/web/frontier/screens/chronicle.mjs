@@ -75,7 +75,8 @@ export function placeOf(r) {
 
 /**
  * (㉔-4 歴史) A line's kind for the chronicle's filter: 'war' (marches, opened seals, clashes, march results, camps, keeps
- * and castles changing hands) or 'growth' (lands opening, newcomers, villages founded, explorations). Diplomacy has no
+ * and castles changing hands) or 'growth' (lands opening, newcomers, villages founded, explorations; and the lines a
+ * world hands in with kind 'growth' — the walletless demo's science and economy lines, chronicleRows below). Diplomacy has no
  * record in the log yet (no pact or treaty kind: flog.mjs KINDS), so no line is 'diplomacy' and the filter does not offer it.
  */
 export const CHRON_KIND = Object.freeze({

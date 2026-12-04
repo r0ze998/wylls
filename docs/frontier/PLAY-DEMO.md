@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-03 (through #448: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448 are in). Every number below is read from the code:
+Matches main as of 2026-12-04 (through #466: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448, #450, #454, #455, #458, #463, #465, #466 are in; section 7a describes the keys and the goal card's keyboard focus (#458, #460); where the focus lands in the drawer after Join or Build by keyboard (#462) and how the result screen scrolls its focused button into view (#466) are not described here yet). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -32,7 +32,8 @@ markers are already in place under the cover. A tap while the cover stands lands
 The keyboard reaches nothing under it either (the browser's own shortcuts — keys with Ctrl, ⌘ or Alt, and the F
 keys: reload, find, zoom — still work): the cover holds the focus, so Tab, Enter and Space reach no button, and a
 screen reader reads only the cover ("Opening the world…", a status) until it goes (fix-cover-keyboard). If something under the
-cover asks for the focus meanwhile, it gets the focus when the cover goes. After the cover, nothing on the nation
+cover asks for the focus meanwhile, it gets the focus when the cover goes (unless the turn-your-phone notice stands
+then: the notice keeps the focus on its button; fix-458). After the cover, nothing on the nation
 picker moves while you choose, at a turn's tick either: on a phone the goal line in the nations sheet never drops out
 for a frame, and "Loading the candidate places…" shows only when reading your nation's places takes 0.5 s or more (never for
 the re-read each turn; fix-flicker).
@@ -66,7 +67,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
   tech; from its first tech on, counted to the turn the world JUDGES the win: one turn before the turn the record stamps
   on its third tech (a rival learns in its turn's orders, and the turn before is judged after them), at least 1 while it
-  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  still lacks a tech (fix-sci-estimate, loop-play50 BREAK-1: the count was to the stamp, 1–2 turns late). The turns
+  are counted from where its research really started: when your village was placed after that turn's rival orders, a
+  rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
+  when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
+  read 1–2 turns high). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
@@ -85,7 +90,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   castles) — its win is being confirmed"), and the result was your science
   alone. Your own science counts at the turn the judge will give it, not the turn the record says your 3rd tech came: the
   judge of a turn runs about a turn later, so a tech you learn on turn 135 is judged at 134 (or 133 when you learn it in
-  the first minute of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
+  the first minute or so of the turn; the record's `judgeNext` says which) — fix-loop51, loop-play51 BREAK-1: the record's 135
   next to Ember's castles at 135 still named Ember after #436. The turn order is checked for a rival's castles only: a
   rival at its science or great-work goal (or with the marker held 65 turns, or chosen at 2 councils) stays named: the judge counts every nation at that goal when it runs,
   which can be after the next turn's research, so a 3rd tech learned on turn 151 shared a win at 150 (fix-436,
@@ -152,7 +157,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   - Under it: "Keep looking: the rival nations stay stopped as they are now."
 - **After the result** (#373, #388; owner r0ze 2026-11-30 Q-LP38-1 (a), Q-V373-1 (a)):
   - "Play again" starts a new world at once. "Keep looking" closes the screen and leaves the finished world on the map.
-    A reload shows the result screen again.
+    A reload shows the result screen again. With a keyboard, the screen opens with the focus on "Keep looking"; Tab
+    goes between its two buttons only, and Escape is "Keep looking" (a11y-audit). After a reload the focus comes there
+    once the loading cover has gone — on a phone held sideways, once the turn-your-phone notice has gone too (fix-458).
   - The card keeps the result: its folded line is a "You lost — Play again" (or "You won — Play again") button, and
     under the rule it says "The game is over: Cinder won. The rival nations have stopped, and every count stands as it
     was at the result. Orders still go through, but they no longer change the result." (recs-lp45-46, owner Q-LP46-3
@@ -177,7 +184,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     marker part as in the line above (fix-loop46). No "Contribute", caravan, clear-road or raid button, and no rival science or great-work line (Q-F389M-1 (a), as the castles' rival lines). What changed
     afterwards is one line under the castles: "Since then: Dunmar took back Dunmar's castle (turn N); Borealis learned
     Masonry; Fjordal's great work reached 60%; Ember took the marker (turn N)." It is kept in the save, so a reload shows
-    the same card.
+    the same card. A march drafted at the result or after "Keep looking" trims nothing: on a phone and on a desktop
+    whose right-hand rail is tight ("While you wait" standing), the ended line and every "at the end (turn N)" row stay,
+    and on the desktop the card scrolls inside its room (fix-loop55, fix-desktop-judged; before the result a drafted march
+    still hides the card's own, rival and rule lines there to make room).
   - The chronicle (More → Chronicle) gets a line for each castle held long ("✓") and an end line naming the path that won
     (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
     first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
@@ -234,7 +244,7 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   castles for 20 turns each. The game is over." (owner r0ze 2026-11-30 Q-LP40-4 (b)).
   The chronicle (㉔-4) lists the newest turn first and can be filtered: **All / War / Growth**, each with its count
   (war: marches, opened seals, clashes, march results, camps, castles; growth: new land, newcomers, villages,
-  explorations; there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
+  explorations, techs learned and great-work caravans (§7); there is no Diplomacy filter because this world has no pacts). A line with a place is itself a button
   (pin + "View"): tap it and the map goes there and selects it — the castle's own tile for a castle line, the arrival
   tile for an opened seal, the origin tile for a departure, otherwise the province. A clash line keeps its "Report"
   beside it. A line without a place (a march's result) has no pin.
@@ -300,7 +310,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
     (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
-    all on one screen at 667x375 (fix-loop43).
+    all on one screen at 667x375 (fix-loop43). While the notice stands, the keyboard stays on "Continue sideways anyway"
+    (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
@@ -383,7 +394,9 @@ that favour science. The header shows "Techs k/3".
   ("Warning: Borealis knows 2 of the 3 techs it needs to win by science.") and at 3 ("… wins by science at the end of
   this turn."). The 2-of-3 warning ends with how to race it: "To race it: contribute science to the techs you still
   lack, or win first by another path." (owner Q-LP41-7 a).
-- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with all four paths, main ef9fa734f). Left alone,
+- **Timing** (headless, `demo/goal-playtest.mjs`, the page's world with the castles, science, the great work and
+  the marker; measured at main ef9fa734f, before the world council was added — §2e: with the council on, none of 720
+  games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **107 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 107 only as Aster or Borealis; as the other nations the castle leader wins first:
   Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
@@ -477,7 +490,8 @@ claims. The header shows "Marker N/65" (your own hold).
 
 The castle player (strategy `active`) still wins by castles in 54 turns with every nation but Dunmar (76). The
 numbers are one seed each, from `game({nation, strategy, world: 'page', science: true, economy: true, exploration: true})`
-of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`).
+of `demo/goal-playtest.mjs` (strategies `idle`, `active`, `economy`, `explore`) — without `diplomacy: true`: they were
+measured before the world council (§2e has the games with it).
 
 ## 2e. The world council: be chosen at 2 councils in a row (diplomacy, #392)
 
@@ -508,8 +522,8 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     time and posts the next at the earliest 8 turns after the last. Your own nation's village posts none. "Send 60
     stone (6 turns)" sends an aid caravan from your village (the goods really leave it) to theirs: at most 120 units a
     caravan, never more than the request still lacks or your village holds, 3 tiles a turn, at most 2 of your aid
-    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small square
-    in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
+    caravans on the road at once ("Your aid caravans on the road: 1 / 2"). On the map an aid caravan is a small round
+    marker in its sender's colour with a white rim (yours with a ★). Aid caravans cannot be raided. When it arrives you get
     favour: 6 units = 1, at most 15 from one nation between two councils ("Turn 71: your aid reached Cinder (60; +10
     favour)."). Aid counts **net** between two nations over the last 60 turns: at every council, favour from aid the
     other nation sent back is taken away again, so sending goods to and fro earns nothing (Q-VDIP-2 (a)).
@@ -594,8 +608,8 @@ hand bar closes by itself, so the next step shows (Q-LP38-2 a). Its six steps:
 
 1. **"Nation and village"**: press "Choose a nation", pick one and press "Join (nation)". The pick screen says "Pick a
    nation to start. To win, hold 3 flag castles of other nations for 20 turns each, before a rival nation does.",
-   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, or the
-   unexplored marker." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
+   followed by "Win by ONE path before any rival nation does: the flag castles, science, the great work, the
+   unexplored marker, or the world council." Every screen size says both (on a 375 px phone they stand in the nations sheet; fix-loop41,
    loop-play41 BREAK-1). The guide's steps themselves lead to the castles only.
 2. **"First build"**: "On the Village tab, put up your first building: a Farm or a Lumber camp."
 3. **"Train troops"**: "Balance food, ore and gold as you train your first troops."
@@ -727,6 +741,8 @@ changes (`demo/src/bgmhud.mjs`):
 | a traveler's panel is open | `caravan_trade` |
 | you are fighting: a clash of yours on a flag castle's tile | `castle_siege` |
 | you are fighting: a clash of yours anywhere else | `war` |
+| a caravan of yours is on the road to your great work | `caravan_trade` |
+| you lead in science (you know at least one tech and no nation knows more), or you contributed science in the last 5 turns | `research` |
 | otherwise | `map_peace` |
 | the result: once | `victory` or `defeat` |
 
@@ -745,7 +761,7 @@ changes (`demo/src/bgmhud.mjs`):
 - **Nothing is loaded until you touch the page.** Browsers do not play sound before a first press or key, so the page
   fetches no music before it, and nothing while the music is off. After it, the page fetches the one piece it needs
   (about 1–3 MB) and streams it; a new piece is fetched only when the moment changes. The whole pack is 12 files,
-  27 MB; four of them (`exploration`, `research`, `diplomacy`, `night_ambient`) are in the pack but never played: the
+  27 MB; three of them (`exploration`, `diplomacy`, `night_ambient`) are in the pack but never played: the
   demo has no moment for them yet.
 - **Loudness.** Each piece is played at a level set from its measured loudness (calm pieces lower, war louder, the
   result loudest), never boosted.
@@ -756,6 +772,31 @@ changes (`demo/src/bgmhud.mjs`):
   hear the caravan theme; while you lead in science (or for about 5 turns after you contribute) the research theme (war
   and siege beds still come first; none after the result). Before you join, the bell rings and the dial swings each
   turn, but the "Turn N / A new turn" banner does not cover the nations sheet.
+
+## 7a. Keyboard and screen readers (a11y-audit #458, fix-loop54-kb #460)
+
+- **Map keys.** `.` and `,` select the next / previous host of the village you have open — every standing host of
+  that village (or of the village of the host in hand), the ones that can act this turn first (the map flies to it);
+  `]` and `[` go to the next / previous of your villages. These four work once you have joined. `1`–`4` switch the map view —
+  1 "Nations", 2 "Military", 3 "Terrain", 4 "Free sites" — before you join too; each view button shows its number in
+  its tooltip ("Nations (1)"). No key does anything while you type in a field, or with Ctrl, ⌘ or Alt held.
+- **Escape** closes the map-view list on a phone, closes the map search, with the focus on the map lets the selected tile go, and on a
+  wider screen puts the side drawer away (never out of a field you are typing in).
+- **Tab and Enter** reach the page's buttons in order. While the loading cover, the turn-your-phone notice or the result
+  screen stands, the keyboard stays on it (section 1, section 2a "On a phone", section 2 "After the result"): the result
+  screen opens with the focus on "Keep looking", Tab goes round its two buttons, and Escape is "Keep looking".
+- **The goal card keeps your place.** The card re-writes its words about every 1.5 seconds; a button you reached with
+  Tab stays the same button, so Enter after a pause still presses it (fix-loop54-kb). While that button is greyed out
+  because its order is on the way (Contribute, the caravan, a vote), the focus waits on the card itself and goes back
+  to the button when it can be pressed again.
+- **Screen readers.** The goal card and the travelers' panel are named in the page's language. The card's "Show" / "Fold"
+  button says whether the card is open. The speaker button in the top bar is named for what a press does — "Mute
+  sound" or "Unmute sound" (section 7) — and is not a pressed / not-pressed switch.
+
+Code: `permutation-server/web/frontier/app.mjs:5081`–`5085` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
+`app.mjs:3841` (the number in the tooltip), `app.mjs:5061`–`5080` (Escape), `app.mjs:3180`–`3185` (the speaker's name),
+`permutation-gateway/demo/src/goalhud.mjs:1989`–`2069` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2119` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 
 ## 8. Saving, Start over, Play again (#308)
 

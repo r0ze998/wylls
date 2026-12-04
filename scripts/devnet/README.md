@@ -23,14 +23,14 @@ its gate is open, and only r0ze opens it.
 | `devnet-profile.json` | Cluster URL, allowed RPC hosts, program-id and upgrade-authority **placeholders**, rent rates, the season cost lines (sizes from `frontier-abi/vectors/v2/layouts.json`), the `operator` block read by `frontier-operator` |
 | `plan.mjs` | The cost model, the `.so` checks (ported from `scripts/build-frontier.sh`), the send gate and the command list; no side effects of its own |
 | `dry-run.mjs` | The command line: wires the real file system and processes into `plan.mjs` |
-| `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its own program-id placeholder, build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
+| `devnet-playable-profile.json` | The **playable lane**'s profile (owner decision B7: expedition / wide land + the land preview, version 0x4804; no Free City conquest kinds since P14 b, 2026-11-22): its `programId` and `upgradeAuthority` are filled since the 2026-11-23 deploy and are the LIVE program's (the same id as the world-3 profile, so a send through this profile would touch the live program), build `scripts/build-frontier-devnet-playable-sbf.sh`, required marker `PSF_DEVNET_PLAYABLE_BUILD`, cap = the loader's 10 MiB, measured devnet rent 5,080, and the `operator` block read by `frontier-operator` (preset `S1_DEVNET_WIDE_CONTINUOUS` since devnet-continuous-1: the continuous world, season 2; `S1_DEVNET_WIDE_7D` before) |
 | `test/dry-run.test.mjs` | 40 tests (33 + 7 of ⑰ `--with-prize` / `prize.enabled`) with a fake file system and a fake Solana CLI (CI job `devnet-dry-run`, key-free) |
 | `test/playable-profile.test.mjs` | 10 tests of the playable profile (marker drift guard both ways, cap, build wiring, gate) |
 | `preflight.mjs`, `preflight-checks.mjs`, `test/preflight.test.mjs` | The **deploy-day preflight** (runbook §8 step 0): every MUST item checked read-only, one PASS / FAIL / WARN / SKIP line each with the fix; 42 tests with fakes (CI job `devnet-dry-run`) |
 | `devnet-new-world-profile.json`, `test/new-world-profile.test.mjs` | **World 3's profile** (the live world): season 3, preset `S1_DEVNET_TERRITORY`, `wide.keepHolder` `NeutralTerritoryV1`, keeper A's 17 roles incl. `territory` (NEW-WORLD-RUNBOOK). Its own note line (rewritten by #400) says it is the live world: announced 2026-11-25 05:29 JST, created 2026-11-26 12:14 JST |
 | `health.mjs`, `health-loop.sh`, `test/health.test.mjs` | The read-only health monitor of the live stack (below, "Live-stack health check") |
 | `abort-season-1.mjs`, `abort-season-2.mjs` (+ tests) | One-off AbortSeason senders for seasons 1 and 2; both are done (seasons 1 and 2 aborted 11-24) and now refuse |
-| `verify-watch.mjs`, `verify-watch-lib.mjs` (+ 4 tests) | The verifier watch that re-verifies the live world on a timer |
+| `verify-watch.mjs`, `verify-watch-lib.mjs` (+ 4 test files, 24 tests) | The verifier watch that re-verifies the live world on a timer |
 | `keeper-journal-drop-expired.py` | A keeper-journal maintenance helper (see its header) |
 | `readonly-guard.mjs`, `test/readonly-guard.test.mjs` | The loopback guard of the read-only devnet runs (B5, #123): a read-method allow-list, batches refused, devnet-only upstream with a genesis check, spacing, a hard request budget, a JSONL log; and its tests |
 
@@ -44,7 +44,7 @@ node scripts/devnet/dry-run.mjs --with-prize      # ⑰ (devnet/test USDC only):
 node scripts/devnet/dry-run.mjs --nft-resident      # ⑳ (devnet/local only, no sale): plan the nft-experimental build; the send gate stays closed
 ```
 
-**The playable lane** (B7) is a second program with its own profile:
+**The playable lane** (B7) is a second program with its own profiles — the live world 3's is `devnet-new-world-profile.json`; the lines below use the season-2 history profile and only plan (the gate stays closed). Never open the send gate with either for a routine run: both name the live program, so a send is an in-place upgrade (that goes by NEW-WORLD-RUNBOOK §4, with r0ze's OK for the exact sha256):
 
 ```sh
 scripts/build-frontier-devnet-playable-sbf.sh --twice                                   # reproducible, key-free
@@ -76,6 +76,9 @@ without starting any process:
   path to a regular file with mode 600, owned by you and outside the repository. The script never reads these files;
   the Solana CLI does;
 - `--approved-sha256 HEX`, equal to the `.so`'s `file_sha256`. The approval is for one artefact;
+- when the profile records `program.expectedSha256` (both playable-lane profiles do), the `.so`'s `file_sha256` must
+  equal it too: a different build needs a reviewed profile change, not just another `--approved-sha256`;
+- if given, `--upgrade-existing-program PROGRAM_ID` must name the profile's `programId` (see step 3 below);
 - `programId` and `upgradeAuthority` filled in the profile with real base58 addresses;
 - an `https` RPC URL whose host is in `allowedRpcHosts`. Hosts naming mainnet or testnet are refused by the code
   itself, whatever a `--profile` file allows;
@@ -87,13 +90,19 @@ With the gate open, it runs these steps in order and stops at the first failure:
    (`sol_curve_decompress`, `sol_curve_pairing_map`) and would stop with an ELF error. The build stays on
    `cargo-build-sbf` 3.1.9.
 2. `solana address` on both key files. Each address must match the profile.
-3. `solana balance`.
-4. `solana program deploy … --max-len <round_up(1.25 × .so, 4 KiB)> --max-sign-attempts 50` (no `--use-rpc`: the public endpoint throttles `sendTransaction`, so the buffer writes go to the TPUs; runbook §5).
-5. `solana program show`.
-6. `solana program dump`. The dumped bytes, with trailing zeros removed, must hash to the `.so`'s `program_hash`.
+3. `solana program show <programId>`, the existence probe (the only network read before the deploy; a dry run never
+   makes it). A program that already exists is refused, because `solana program deploy` onto it **upgrades it in
+   place** with the `.so` on disk — unless `--upgrade-existing-program <programId>` was given (an upgrade r0ze
+   approved). That flag on a program that does not exist is refused too, and so is a probe that fails without the
+   CLI's `Unable to find the account` (RPC error, throttling, closed program). Both playable-lane profiles name the
+   LIVE world-3 program, so with them only an approved upgrade can pass.
+4. `solana balance`.
+5. `solana program deploy … --max-len <round_up(1.25 × .so, 4 KiB)> --max-sign-attempts 50` (no `--use-rpc`: the public endpoint throttles `sendTransaction`, so the buffer writes go to the TPUs; runbook §5).
+6. `solana program show`.
+7. `solana program dump`. The dumped bytes, with trailing zeros removed, must hash to the `.so`'s `program_hash`.
 
-**Cost.** A first deploy needs ProgramData rent + Program rent + fees at its peak (8.99 SOL at 5,080 lamports per
-byte, devnet's rate as read on 2026-11-18, for today's `.so`; 12.31 SOL at the old 6,960), not twice that: the CLI funds the buffer with the ProgramData rent and the deploy returns it
+**Cost.** A first deploy needs ProgramData rent + Program rent + fees at its peak (9.01 SOL at 5,080 lamports per
+byte, devnet's rate as read on 2026-11-18, for the S1 release `.so` of runbook §1; 12.33 SOL at the old 6,960), not twice that: the CLI funds the buffer with the ProgramData rent and the deploy returns it
 before the ProgramData is paid. A later upgrade holds a returned buffer float (`upgrade(temp)` in the plan).
 
 There is no airdrop, no `--final` (the upgrade authority is the only `AnnounceSeason` signer, I-51, so an immutable
@@ -133,7 +142,7 @@ their host, env assignments in the services file by name).
 | `tool.solana4` | 3 | `--solana4` (default `~/solana-4x/bin/solana`) `--version` | ≥ 4.0.0 (`plan.mjs` `MIN_SOLANA_CLI`) |
 | `tool.build-sbf` | 3/6 | `active_release/bin/cargo-build-sbf --version` | `3.1.9` + `platform-tools v1.52` (what `build-frontier.sh` requires) |
 | `tool.node`, `tool.cargo` | 3/6 | `node --version`, `cargo --version`, `rustup toolchain list` | node ≥ 20; toolchains 1.89.0 and 1.95.0 installed (the two `rust-toolchain.toml`) |
-| `profile.shape` | 4 | the profile | cluster devnet, lane playable, 0x4804, marker, preset, keeper A roles + rings duty = runbook §8 step 5; every service has a port and no two services share one (#407: FAIL "… is also …") |
+| `profile.shape` | 4 | the profile | cluster devnet, lane playable, 0x4804, marker, preset, keeper A roles + rings duty = runbook §8 step 5 (for `S1_DEVNET_TERRITORY`, the default profile: those 16 roles plus `territory`); every service has a port and no two services share one (#407: FAIL "… is also …") |
 | `profile.keys` | 4 | `programId`, `upgradeAuthority` | both filled with different 32-byte base58 addresses |
 | `keys.files` (+ `keys.dir` WARN) | 4 | `--keys-dir` (default `~/wylls-devnet-keys`) `deployer.json`, `program-playable.json`, `authority.json` | stat only: present, regular, mode 600, owned, outside the repo, three different files |
 | `so.build` | 6 | `--build`: the profile's build script `--twice` | exit 0 (else SKIP: the .so on disk is checked) |
