@@ -161,7 +161,10 @@ jobs:
         # The root, crate and svm-tests rust-toolchain.toml files select them;
         # rustup may not auto-install, so both are installed explicitly.
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-program
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -198,6 +201,21 @@ jobs:
         run: |
           cargo fmt -- --check
           cargo clippy --locked --all-targets -- -D warnings
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-program.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/solana
+            permutation-chain/target
+            permutation-server/target
+            permutation-chain/svm-tests/target
+          key: ${{ steps.rust-cache-program.outputs.cache-primary-key }}
 
   frontier-sim:
     name: Frontier simulator (conservation, replay, doctrine balance gate)
@@ -209,7 +227,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust toolchain (rust-toolchain.toml pins 1.89.0)
         run: rustup toolchain install 1.89.0 --profile minimal --component rustfmt,clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-frontier-sim
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -233,6 +254,18 @@ jobs:
       # any bot choice returns >= 1.0.
       - name: Bot criterion, held-out seeds (CL-16)
         run: cargo run --locked --release -- criterion --best-response --seeds 3 --first-seed 30001 --gate
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-sim.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            frontier-sim/target
+          key: ${{ steps.rust-cache-frontier-sim.outputs.cache-primary-key }}
 
   gateway:
     name: Gateway and web client tests
@@ -450,7 +483,10 @@ jobs:
         run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchains
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-frontier-program
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -557,6 +593,20 @@ jobs:
         if: hashFiles('permutation-frontier/runtime-contract-tests/Cargo.toml') != ''
         working-directory: permutation-frontier/runtime-contract-tests
         run: cargo fmt -p runtime-contract-support -- --check
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-program.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/solana
+            target
+            permutation-frontier/svm-tests/target
+          key: ${{ steps.rust-cache-frontier-program.outputs.cache-primary-key }}
 
   # Workstreams 09 (capacity-preview) and 10 (custody-preview): host only, key-free. No other job compiles these
   # features (frontier-program builds default features and --no-default-features), so ~6.6k lines of feature-gated
@@ -571,7 +621,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust toolchain (rust-toolchain.toml pins 1.89.0)
         run: rustup toolchain install 1.89.0 --profile minimal --component clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-frontier-previews
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -644,6 +697,18 @@ jobs:
           cargo +1.95.0 check --locked --manifest-path frontier-wasm/Cargo.toml --lib
           cargo check --locked -p frontier-abi
           cargo check --locked -p permutation-rules
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-previews.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.rust-cache-frontier-previews.outputs.cache-primary-key }}
 
   frontier-node:
     name: Frontier M1 off-chain workspace (keeper, herald, verifier, localnet)
@@ -655,7 +720,10 @@ jobs:
         run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
         run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt,clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-frontier-node
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -885,6 +953,18 @@ jobs:
           # season at most one real arrival bell; public signatures verified only), PCAP's lag report and PPAIR's
           # OUT tile (pure). No key is generated, derived or signed.
           cargo test --locked -p stack --features playable-lane --test operator_playable -- p1_ p2_ pkf_
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-node.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            frontier-node/target
+          key: ${{ steps.rust-cache-frontier-node.outputs.cache-primary-key }}
 
   # ⑥ chain link slice 3 (item6-slice3): the herald's TEST-ONLY `creation-records` (index of the records 120/121 and
   # the manifest store by hash, /h/creation*), and slice 4: the verifier's TEST-ONLY `creation-rules`. The only job
@@ -897,7 +977,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust toolchain (frontier-node/rust-toolchain.toml pins 1.95.0)
         run: rustup toolchain install 1.95.0 --profile minimal --component clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-frontier-node-creation
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -938,6 +1021,18 @@ jobs:
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features creation-rules
           python3 scripts/ci/flag-off.py poison-bites cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify --features ext-effects
           cargo +1.95.0 check --locked --manifest-path frontier-node/Cargo.toml -p verify
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-frontier-node-creation.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            frontier-node/target
+          key: ${{ steps.rust-cache-frontier-node-creation.outputs.cache-primary-key }}
 
   frontier-wasm:
     name: Frontier M1 web kernels (WASM build and hash)
@@ -1036,7 +1131,10 @@ jobs:
         run: python3 scripts/ci/flag-off.py poison rust
       - name: Rust toolchains
         run: rustup toolchain install 1.89.0 1.95.0 --profile minimal --component rustfmt,clippy
-      - uses: actions/cache@v4
+      # (Q-VP443-1 (a): restore only here; the save step at the end of this job runs on main only)
+      - name: Restore the Rust cache (written by main only)
+        id: rust-cache-prize-program
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -1065,6 +1163,20 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets -- -D warnings
+      # (Q-VP443-1 (a), owner 2026-12-04: only a run on main writes the big Rust cache; pull requests only read it, so
+      #  their copies no longer push main's out of the 10 GB Actions cache. Saved after the job's steps passed, as
+      #  actions/cache did in its post step.)
+      - name: Save the Rust cache (main only)
+        if: success() && github.ref == 'refs/heads/main' && steps.rust-cache-prize-program.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/solana
+            permutation-prize/target
+            permutation-prize/svm-tests/target
+          key: ${{ steps.rust-cache-prize-program.outputs.cache-primary-key }}
 
   # Workstream 04's host runs of the real prize and game programs (no keys:
   # fixed keys and program addresses only; System, SPL Token and sysvars are
