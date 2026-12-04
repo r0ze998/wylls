@@ -38,8 +38,26 @@ test('Q-LP48-1 (a): without a countdown the count is the castles held long, labe
   // Cinder 2 captured, 1 held long, no countdown; the player took its first castle (0 held long) — no rival is timed, so
   // the castles rival is the closest by how far along it is
   const g = rec({ economy: null, progress: [{ nation: 2, captured: 2, capturedLong: 1, reachAt: null, castles: [castle(1, 80, 100), castle(3, 110, 130)] }, { nation: 0, captured: 1, capturedLong: 0, reachAt: null, castles: [castle(2, 115, 135)] }] });
-  assert.equal(line(g, 'en'), 'Closest rival: Cinder (flag castles 1/3 held long) · You: flag castles 0/3 held long');
-  assert.equal(line(g, 'ja'), 'いちばん近いライバル：シンダー（守り切った旗の城 1/3） · あなた：守り切った旗の城 0/3');
+  // (recs-race, owner Q-LP51-1 (a)) Cinder has captured 2 of 3 and no rival is timed within 20 turns: named with the
+  //  hold rule's floor, no guessed turn
+  assert.equal(line(g, 'en'), 'Race: Cinder (captured 2/3 flag castles) — one more, then 20 turns · You: flag castles 0/3 held long');
+  assert.equal(line(g, 'ja'), '競争：シンダー（旗の城 2/3 を取った）あと1つで、そこから20ターン · あなた：守り切った旗の城 0/3');
+  // one castle captured (held long): still the castles held long, labelled so
+  const one = rec({ economy: null, progress: [{ nation: 2, captured: 1, capturedLong: 1, reachAt: null, castles: [castle(1, 80, 100)] }, g.progress[1]] });
+  assert.equal(line(one, 'en'), 'Closest rival: Cinder (flag castles 1/3 held long) · You: flag castles 0/3 held long');
+  assert.equal(line(one, 'ja'), 'いちばん近いライバル：シンダー（守り切った旗の城 1/3） · あなた：守り切った旗の城 0/3');
+});
+
+test('recs-race Q-LP51-1 (a): a 2/3-castles rival is named only while no rival is timed within the hold (20 turns)', () => {
+  const two = { nation: 2, captured: 2, capturedLong: 1, reachAt: null, castles: [castle(1, 80, 100), castle(3, 110, 130)] };
+  // a castle countdown is never beyond the hold (its reach is the last capture + 20), so the timed rival here is Ember on
+  //  the marker (hold 65): 21 turns left → Cinder 2/3 is named; 20 left → Ember stays named
+  const timed = left => ({ ...rec({ economy: null, progress: [two] }), paths: ['territory', 'exploration'],
+    exploration: { rules: { holdBells: 65, minTroops: 300 }, start: 40, marker: { p: 9, q: 2, tile: 11 }, holder: 4, since: 120 - (65 - left), held: 65 - left, recent: [] } });
+  assert.equal(raceModel(timed(21)).rival.nation, 2);
+  assert.equal(raceModel(timed(21)).rival.oneMore, 20);
+  assert.equal(raceModel(timed(20)).rival.nation, 4);
+  assert.equal(raceModel(timed(20)).rival.oneMore, undefined);
 });
 
 test('Q-LP48-1 (a): the player in its own countdown is counted by the castles held too (EN + JA)', () => {

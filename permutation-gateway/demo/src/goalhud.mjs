@@ -353,6 +353,8 @@ export const TEXT = {
     raceLost: l => (l.path === 'exploration' ? `You: marker lost (held ${l.held}/${l.hold})` : `You: council streak lost (chosen ${l.k}/${l.need})`),
     // (recs-race Q-LP50-1 (a)) nations that would win together on one path: "Borealis + Ember"
     raceWith: names => [].concat(names).join(' + '),
+    // (recs-race Q-LP51-1 (a)) the rule's floor, no guessed turn
+    raceOneMore: (who, k, need, hold) => `Race: ${who} (captured ${k}/${need} flag castles) — one more, then ${turnsEn(hold)}`,
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
     //  Civ V and Civ VII show every player at the end: research-lategame §3)
     standings: 'Final standings',
@@ -608,6 +610,7 @@ export const TEXT = {
     raceNone: 'あなた：まだどの道も始めていません',
     raceLost: l => (l.path === 'exploration' ? `あなた：未踏の印を失いました（${l.held}/${l.hold} まで守りました）` : `あなた：世界会議の連続が途切れました（${l.k}/${l.need} まで選ばれました）`),
     raceWith: names => [].concat(names).join('と'),
+    raceOneMore: (who, k, need, hold) => `競争：${who}（旗の城 ${k}/${need} を取った）あと1つで、そこから${hold}ターン`,
     standings: '最終順位',
     standYou: n => `${n}（あなた）`,
     standWon: '勝ち',
@@ -2040,6 +2043,17 @@ export function raceModel(g) {
     const est = kr === null ? [] : cands.filter(c => isEstimate(c, g) && raceKey(c) !== null && Math.abs(raceKey(c) - kr) <= RACE_TIE).sort((a, b) => sooner(b, a));
     if (est.length) rival = est[0];
   }
+  // (fix-lp51r, owner Q-LP51-1 (a), inbox 2026-12-03-0913; kept despite the measured trade-off by owner Q-LP51-1R (a),
+  //  inbox 2026-12-04-1359: last-20-turn wrong names 1,717 → 383, hidden co-winners 21–30 turns out 1,275 → 6,050) A rival one capture from a castle countdown (need − 1 captured)
+  //  had no turn count and was never named while any science estimate existed, even a far one (loop-play51: 5 of 24
+  //  games, Aster/Ember at 2/3 for 9–30 turns, then won by castles). When no rival has a timed path within the hold
+  //  (20 turns) it is named with the rule's floor, no guessed turn: "Ember (captured 2/3 flag castles) — one more, then
+  //  20 turns" (counts without guessed turns: Civ VI / Civ V / Unciv, research-lp51 D1–D4; the 20 is the hold rule).
+  const hold = Number(g.rules?.holdBells) || 0;
+  if (!own && hold > 0 && (!rival || raceKey(rival) === null || raceKey(rival) > hold)) {
+    const near = cands.filter(c => c.path === 'territory' && c.left === null && c.need > 1 && Math.min(c.need, c.k) === c.need - 1).sort((a, b) => b.frac - a.frac || a.nation - b.nation)[0];
+    if (near) rival = { ...near, oneMore: hold };
+  }
   // (Q-LP50-1 (a), research-lp50 P1–P3: Freeciv "Team victory to …", Civ VI / Civ V name a team as one) Nations on the
   //  same path at the same turn win together: they are named together, "Borealis + Ember (science 2/3)" — same words,
   //  same turns.
@@ -2084,6 +2098,8 @@ function rivalWords(rv, t) {
   const who = rv.with?.length ? t.raceWith([rv.nation, ...rv.with].map(nationName)) : nationName(rv.nation);
   // (Q-LP49-2 (a)) a rival one council from winning (chosen need − 1 times in a row, the next council known)
   if (rv.path === 'diplomacy' && rv.left === null && rv.k === rv.need - 1 && Number.isInteger(rv.next)) return t.raceDip(who, t.race.dipDue(rv.k, rv.need), rv.next, rv.now);
+  // (Q-LP51-1 (a)) a rival one capture from a castle countdown
+  if (rv.oneMore) return t.raceOneMore(who, Math.min(rv.need, rv.k), rv.need, rv.oneMore);
   return t.raceRival(who, raceWords(rv, t), rv.left);
 }
 /**

@@ -57,6 +57,14 @@ function wantRival(g) {
     const w = first(timed);
     // (recs-race, owner Q-LP50-1 (a)) a fixed turn within 2 turns of a rival's science estimate: the estimate first
     const est = w.left !== 0 && w.path !== 'science' ? timed.filter(p => p.path === 'science' && p.left !== 0 && Math.abs(p.left - w.left) <= 2) : [];
+    if (w.left !== null && w.left <= (g.rules?.holdBells ?? 0)) return est.length ? first(est) : w;
+    if (est.length) { const e = first(est); if (e.left <= (g.rules?.holdBells ?? 0)) return e; }
+  }
+  // (recs-race, owner Q-LP51-1 (a)) no timed rival within the hold: a rival at need − 1 captured castles (the furthest)
+  const two = ps.filter(p => p.path === 'territory' && p.left === null && Math.min(p.need, p.k) === p.need - 1);
+  if (two.length) { const far = Math.max(...two.map(p => p.frac)); return two.find(p => p.frac === far); }
+  if (timed.length) {
+    const w = first(timed), est = w.left !== 0 && w.path !== 'science' ? timed.filter(p => p.path === 'science' && p.left !== 0 && Math.abs(p.left - w.left) <= 2) : [];
     return est.length ? first(est) : w;
   }
   const far = Math.max(...ps.map(p => p.frac));
@@ -178,8 +186,9 @@ test(`R1–R4, R6: every look of ${GAMES.length} seeded games — rival science 
       assert.ok(R.nations.includes(fin.rival.nation), `${tag}: the last line names ${NAMES.en[fin.rival.nation]}, the winners are ${R.nations.map(n => NAMES.en[n])}`);
       assert.equal(fin.rival.path, R.paths.find(p => p.nations.includes(fin.rival.nation)).path, `${tag}: by its path`);
       assert.equal(fin.rival.left, 0, `${tag}: its win is being confirmed`);
-      // … and a science winner was named, exactly, in every look of the last 30 turns
-      if (by === 'science') for (const g of before.filter(x => x.turn > lastTurn - 30)) { const m = GH.raceModel(g); assert.ok(R.nations.includes(m.rival.nation) && m.rival.path === 'science' && m.rival.left === (g === before[before.length - 1] ? 0 : Math.max(1, R.bell - g.turn)), `${tag} t${g.turn}: ${JSON.stringify(m.rival)}`); }
+      // … and a science winner was named, exactly, in every look of the last 20 turns (recs-race, owner Q-LP51-1 (a): beyond
+      //  the hold a rival one capture from a castle countdown is named instead of a far estimate — was 30)
+      if (by === 'science') for (const g of before.filter(x => x.turn > lastTurn - 20)) { const m = GH.raceModel(g); assert.ok(R.nations.includes(m.rival.nation) && m.rival.path === 'science' && m.rival.left === (g === before[before.length - 1] ? 0 : Math.max(1, R.bell - g.turn)), `${tag} t${g.turn}: ${JSON.stringify(m.rival)}`); }
       // R1b (fix-sci-estimate): the judge's lag the count reads — every science winner's third tech came one turn after the result's turn
       if (by === 'science') for (const n of R.paths.find(p => p.path === 'science').nations) assert.equal(R.bell, third[n] - 1, `${tag}: ${NAMES.en[n]}'s third tech at t${third[n]}, judged t${R.bell}`);
     } else seen.wins++;
@@ -299,7 +308,9 @@ test('R2–R5 hold while the player researches too (6 seeded games): no great-wo
     const { before, last } = await looksOf({ nation, strategy: 'idle', seed: 1, research: true, after: 0 });
     for (const g of before) { checkLook(g, { third: thirdOf(last.science.at), lastTurn: before[before.length - 1].turn, exact: false, tag: `research/${NAMES.en[nation]}`, seen: s }); if (GH.raceModel(g)?.you?.path === 'science') own++; }
   }
-  assert.ok(own > 150 && s['named:science'] > 150, `the player's own science was on the line ${own} times; ${JSON.stringify(s)}`);
+  // (recs-race Q-LP51-1 (a): far science estimates give way to 2/3-castles rivals beyond the hold — 124 of these looks
+  //  name science today, was > 150)
+  assert.ok(own > 150 && s['named:science'] > 100, `the player's own science was on the line ${own} times; ${JSON.stringify(s)}`);
 });
 
 test('R7: a rival\'s science count stays exact while the player researches', { todo: 'D-test-gaps-33-1 / Q-TG33-1: false today — a tech the player learns first makes the rivals\' open techs 20 % cheaper (and what they had pledged counts in full), so the line reads 2–30 turns too high; sciLeft cannot see a rival\'s pledges' }, async () => {
