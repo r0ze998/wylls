@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  APPROVAL_FLAG, base58Decode, checkSo, cliTooOld, deployCost, isAddress, keyFileProblems, maxLenFor, parseCliVersion, profileProblems, rentExempt,
-  rpcProblem, run, seasonCost, sol,
+  APPROVAL_FLAG, base58Decode, checkSo, cliTooOld, deployCost, existenceProblem, isAddress, keyFileProblems, maxLenFor, parseCliVersion, profileProblems,
+  programExistence, rentExempt, rpcProblem, run, seasonCost, sendProblems, sol, UPGRADE_FLAG,
 } from '../plan.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -33,7 +33,9 @@ function fakeSo({ flags = 2, overflow = true, marker = null, len = 4096, trailin
 const SO_PATH = `${REPO}/permutation-frontier/target/deploy/permutation_frontier.so`;
 const KEYS = { payer: '/keys/devnet-payer.json', program: '/keys/program.json', auth: '/keys/authority.json' };
 
-function fakeIo({ files = {}, prof = filled(), modes = {}, addresses = {}, dump = null, failStep = null, cliVersion = 'solana-cli 4.4.1 (src:00000000; feat:0, client:Agave)' } = {}) {
+// existing: what the existence probe (`solana program show`, run with capture) answers: false → the CLI's
+// "Unable to find the account" (a free id), true → exit 0, 'error' → a failure that says nothing about the account.
+function fakeIo({ files = {}, prof = filled(), modes = {}, addresses = {}, dump = null, failStep = null, cliVersion = 'solana-cli 4.4.1 (src:00000000; feat:0, client:Agave)', existing = false } = {}) {
   const fs = { [`${REPO}/scripts/devnet/devnet-profile.json`]: Buffer.from(JSON.stringify(prof)), [SO_PATH]: fakeSo(), ...files };
   const calls = [], logs = [], errs = [], writes = [], mkdirs = [];
   const io = {
@@ -46,8 +48,13 @@ function fakeIo({ files = {}, prof = filled(), modes = {}, addresses = {}, dump 
       if (!Object.values(KEYS).includes(f) && !(f in modes)) throw new Error('ENOENT');
       return { isFile: () => true, mode: 0o100000 | (modes[f] ?? 0o600), uid: 501 };
     },
-    exec: (cmd, args) => {
+    exec: (cmd, args, { capture } = {}) => {
       calls.push([cmd, args]);
+      if (capture && cmd === 'solana' && args[0] === 'program' && args[1] === 'show') {
+        if (existing === true) return { status: 0, stdout: `Program Id: ${args[2]}\n`, stderr: '' };
+        if (existing === 'error') return { status: 1, stdout: '', stderr: 'Error: RPC response error -32005: Node is behind\n' };
+        return { status: 1, stdout: '', stderr: `Error: Unable to find the account ${args[2]}\n` };
+      }
       if (failStep && args.join(' ').startsWith(failStep)) return { status: 1, stdout: '' };
       if (cmd === 'solana' && args[0] === '--version') return { status: 0, stdout: `${cliVersion}\n` };
       if (cmd === 'solana' && args[0] === 'address') return { status: 0, stdout: `${addresses[args[2]] ?? ''}\n` };
@@ -256,10 +263,11 @@ test('gate open (fake CLI): the exact command sequence, devnet only, no airdrop 
   assert.match(logs.join('\n'), /SEND GATE: OPEN/);
   assert.match(logs.join('\n'), /deployed and verified/);
   assert.deepEqual(calls.map(([c, a]) => `${c} ${a.slice(0, 2).join(' ')}`), [
-    'solana --version', 'solana address --keypair', 'solana address --keypair', 'solana balance --keypair',
+    'solana --version', 'solana address --keypair', 'solana address --keypair', 'solana program show', 'solana balance --keypair',
     'solana program deploy', 'solana program show', 'solana program dump',
   ]);
-  const deploy = calls[4][1];
+  assert.equal(calls[3][1][2], PROGRAM, 'the existence probe asks about the profile program');
+  const deploy = calls[5][1];
   assert.deepEqual(deploy.slice(deploy.indexOf('--max-len'), deploy.indexOf('--max-len') + 2), ['--max-len', String(maxLenFor(4096))]);
   assert.equal(deploy[deploy.indexOf('--program-id') + 1], KEYS.program);
   assert.equal(deploy[deploy.indexOf('--upgrade-authority') + 1], KEYS.auth);
@@ -300,7 +308,9 @@ test('each key file and the approved sha256 is required: leaving any one out kee
 test('gate open, deploy fails: no verification steps after it (exit 4)', () => {
   const { io, calls } = fakeIo({ addresses: goodAddresses, failStep: 'program deploy' });
   assert.equal(run(openArgs(), io), 4);
-  assert.ok(!calls.some(([, a]) => a[1] === 'show'));
+  // (the one `program show` before the deploy is the existence probe)
+  const d = calls.findIndex(([, a]) => a[1] === 'deploy');
+  assert.ok(d > 0 && !calls.slice(d + 1).some(([, a]) => a[1] === 'show' || a[1] === 'dump'));
 });
 
 test('on-chain bytes that differ from the .so are reported (exit 4)', () => {
@@ -467,4 +477,103 @@ test('--nft-resident --build runs build-frontier.sh with the nft-experimental fe
   assert.deepEqual(calls[0], [`${REPO}/scripts/build-frontier.sh`, ['--features', 'nft-experimental']]);
   assert.ok(!calls.some(([c]) => c === 'solana'), 'nothing is sent');
   assert.match(logs.join('\n'), /SEND GATE: CLOSED/);
+});
+
+// ------------------------------------------------------------ fix-tool-guards (docs-sweep-5 code hole 1)
+
+const LIVE_SHA = 'ab'.repeat(32);
+const withExpected = (sha256) => { const p = filled(); p.program = { ...p.program, expectedSha256: sha256 }; return p; };
+
+test('the gate refuses a .so whose sha256 is not the profile\'s program.expectedSha256, even with a matching --approved-sha256', () => {
+  const { io, calls, logs } = fakeIo({ prof: withExpected(LIVE_SHA), addresses: goodAddresses });
+  assert.equal(run(openArgs(), io), 0);
+  const text = logs.join('\n');
+  assert.match(text, /SEND GATE: CLOSED/);
+  assert.match(text, new RegExp(`is not the profile's program.expectedSha256 ${LIVE_SHA}`));
+  assert.deepEqual(calls, [], 'no Solana CLI call');
+  // the same profile with the right expectedSha256 opens the gate (the guard compares, it does not just refuse)
+  const ok = fakeIo({ prof: withExpected(sha(fakeSo())), addresses: goodAddresses });
+  assert.equal(run(openArgs(), ok.io), 0);
+  assert.match(ok.logs.join('\n'), /SEND GATE: OPEN/);
+  assert.match(ok.logs.join('\n'), /deployed and verified/);
+});
+
+test('sendProblems: expectedSha256 absent (S1 profile) adds nothing; set and different refuses', () => {
+  const so = checkSo(fakeSo(), profile());
+  const ctx = (p) => ({ profile: p, so, stat: () => ({ isFile: () => true, mode: 0o100600, uid: 501 }), repoRoot: REPO, uid: 501 });
+  const opts = { approval: true, keypair: KEYS.payer, programKeypair: KEYS.program, upgradeAuthority: KEYS.auth, approvedSha256: so.sha256 };
+  assert.deepEqual(sendProblems(opts, ctx(filled())), []);
+  assert.match(sendProblems(opts, ctx(withExpected(LIVE_SHA))).join(';'), /program.expectedSha256/);
+  assert.deepEqual(sendProblems(opts, ctx(withExpected(so.sha256))), []);
+});
+
+test('the committed playable-lane profiles name the live program and record an expectedSha256 (so the guard applies to them)', () => {
+  for (const f of ['devnet-new-world-profile.json', 'devnet-playable-profile.json']) {
+    const p = JSON.parse(readFileSync(path.join(REPO, 'scripts/devnet', f), 'utf8'));
+    assert.ok(isAddress(p.programId), f);
+    assert.match(p.program.expectedSha256, /^[0-9a-f]{64}$/, f);
+  }
+});
+
+test('an existing program is refused without the upgrade word: probe runs, nothing after it (exit 4)', () => {
+  const { io, calls, errs } = fakeIo({ addresses: goodAddresses, existing: true });
+  assert.equal(run(openArgs(), io), 4);
+  assert.match(errs.join('\n'), /already exists on devnet: deploying would UPGRADE it in place/);
+  assert.deepEqual(calls.map(([c, a]) => `${c} ${a.slice(0, 2).join(' ')}`), [
+    'solana --version', 'solana address --keypair', 'solana address --keypair', 'solana program show',
+  ]);
+});
+
+test(`${UPGRADE_FLAG} <programId> lets an existing program be upgraded; the post-deploy checks still run`, () => {
+  const { io, calls, logs } = fakeIo({ addresses: goodAddresses, existing: true });
+  assert.equal(run([...openArgs(), UPGRADE_FLAG, PROGRAM], io), 0);
+  assert.match(logs.join('\n'), /deployed and verified/);
+  assert.match(logs.join('\n'), /in-place upgrade/);
+  assert.equal(calls.filter(([, a]) => a[1] === 'deploy').length, 1);
+});
+
+test(`${UPGRADE_FLAG} on a program that does not exist is refused (the word must tell the truth, exit 4)`, () => {
+  const { io, calls, errs } = fakeIo({ addresses: goodAddresses, existing: false });
+  assert.equal(run([...openArgs(), UPGRADE_FLAG, PROGRAM], io), 4);
+  assert.match(errs.join('\n'), /does not exist on devnet/);
+  assert.ok(!calls.some(([, a]) => a[1] === 'deploy' || a[0] === 'balance'));
+});
+
+test(`${UPGRADE_FLAG} naming another program keeps the gate closed (no CLI call)`, () => {
+  const { io, calls, logs } = fakeIo({ addresses: goodAddresses, existing: true });
+  assert.equal(run([...openArgs(), UPGRADE_FLAG, AUTHORITY], io), 0);
+  assert.match(logs.join('\n'), new RegExp(`${UPGRADE_FLAG} ${AUTHORITY} is not the profile's programId`));
+  assert.match(logs.join('\n'), /SEND GATE: CLOSED/);
+  assert.deepEqual(calls, []);
+  assert.equal(run([...openArgs(), UPGRADE_FLAG], fakeIo().io), 2, 'the flag needs a value');
+});
+
+test('an existence probe that fails for another reason (RPC error) is a refusal (exit 4)', () => {
+  for (const extra of [[], [UPGRADE_FLAG, PROGRAM]]) {
+    const { io, calls, errs } = fakeIo({ addresses: goodAddresses, existing: 'error' });
+    assert.equal(run([...openArgs(), ...extra], io), 4, extra.join(' '));
+    assert.match(errs.join('\n'), /could not tell whether program/);
+    assert.ok(!calls.some(([, a]) => a[1] === 'deploy'));
+  }
+});
+
+test('a dry run never probes existence: the plan says the probe is gate-open only', () => {
+  const { io, calls, logs } = fakeIo({ existing: true });
+  assert.equal(run([], io), 0);
+  assert.deepEqual(calls, []);
+  assert.match(logs.join('\n'), /Program existence: probed only with the gate open/);
+});
+
+test('programExistence / existenceProblem read the CLI result', () => {
+  assert.equal(programExistence({ status: 0, stdout: 'Program Id: x' }, PROGRAM), 'exists');
+  assert.equal(programExistence({ status: 1, stderr: `Error: Unable to find the account ${PROGRAM}` }, PROGRAM), 'absent');
+  assert.equal(programExistence({ status: 1, stderr: `Error: Unable to find the account ${AUTHORITY}` }, PROGRAM), 'unknown', 'another account');
+  assert.equal(programExistence({ status: 1, stderr: `Error: Program ${PROGRAM} has been closed` }, PROGRAM), 'unknown');
+  const p = filled();
+  assert.equal(existenceProblem('absent', {}, p), null);
+  assert.equal(existenceProblem('exists', { upgradeExistingProgram: PROGRAM }, p), null);
+  assert.match(existenceProblem('exists', {}, p), /UPGRADE it in place/);
+  assert.match(existenceProblem('exists', { upgradeExistingProgram: AUTHORITY }, p), /UPGRADE it in place/);
+  assert.match(existenceProblem('absent', { upgradeExistingProgram: PROGRAM }, p), /does not exist/);
+  assert.match(existenceProblem('unknown', { upgradeExistingProgram: PROGRAM }, p), /could not tell/);
 });

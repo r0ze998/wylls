@@ -64,9 +64,11 @@ test('BREAK-1 (loop-play50 game d): the council turn 153 no longer stands in fro
     assert.ok(r.rival.left < 153 - t, `t${t}: the science count (${r.rival.left}) comes before the council (${153 - t})`);
   }
   setLang('en');
-  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.en), /^Race: Borealis \(science 2\/3\) — about 25 turns to win · /);
+  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.en), /^Race: Borealis \+ Ember \(science 2\/3\) — about 25 turns to win · /);
   setLang('ja');
-  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.ja), /^競争：ボレアリス（科学 2\/3）勝利まで約25ターン/);
+  assert.match(H.raceLine(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })), H.TEXT.ja), /^競争：ボレアリスとエンバー（科学 2\/3）勝利まで約25ターン/);
+  // (recs-race, owner Q-LP50-1 (a), loop-play50 game d) the two nations that won together at 151 are named together
+  assert.deepEqual(H.raceModel(rec({ turn: 126, sci: [80, 116, null, null], diplomacy })).rival.with, [4]);
 });
 
 /** One idle game of the page's world, the player placing its village `phase` seconds into a turn; every look of every turn at `look` of it. */
@@ -118,4 +120,22 @@ test('the headless game of fix-427 (Aster idle, goal-playtest): the last 30 look
     assert.ok(winners.includes(NAMES[r.rival.nation]) && r.rival.path === 'science', `t${turn}: ${JSON.stringify(r.rival)}`);
     assert.equal(r.rival.left, turn > judged ? 0 : Math.max(1, judged - turn), `t${turn}: judged t${judged}`);
   }
+});
+
+test('recs-race Q-LP50-1 (a): a fixed turn within 2 turns of a rival\'s science estimate — the estimate is named first; 3 turns apart the sooner one stays', () => {
+  // t126 of game d's science (Borealis + Ember about 25 turns, judged 151) against Dunmar's castle countdown
+  const cas = reachAt => ({ ...rec({ turn: 126, sci: [80, 116, null, null] }), progress: [{ nation: 3, captured: 3, capturedLong: 2, reachAt }] });
+  assert.equal(sciOf(cas(150), 1).left, 25);
+  for (const [reachAt, path] of [[149, 'science'], [150, 'science'], [151, 'science'], [153, 'science'], [148, 'territory']]) {
+    assert.equal(H.raceModel(cas(reachAt)).rival.path, path, `castles reach ${reachAt} (in ${reachAt - 126}) vs science about 25`);
+  }
+  // castles reached (left 0, its win is being confirmed) are never displaced by an estimate
+  const reached = { ...cas(126), progress: [{ nation: 3, captured: 3, capturedLong: 3, reachAt: 126 }] };
+  assert.equal(H.raceModel({ ...reached, turn: 126 }).rival.path, 'territory');
+  // grouping needs the same path, the same turns and the same words: Borealis alone ahead of Ember is not "Borealis + Ember"
+  const apart = rec({ turn: 126, sci: [80, 116, null, null] });
+  apart.science.at[4] = [80, null, null, null]; apart.science.known[4] = 1;
+  assert.equal(H.raceModel(apart).rival.with, undefined);
+  setLang('en');
+  assert.match(H.raceLine(H.raceModel(cas(150)), H.TEXT.en), /^Race: Borealis \+ Ember \(science 2\/3\) — about 25 turns to win · /);
 });
