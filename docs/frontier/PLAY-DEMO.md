@@ -4,7 +4,7 @@ The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wall
 is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
-Matches main as of 2026-12-03 (through #448: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448 are in). Every number below is read from the code:
+Matches main as of 2026-12-04 (through #466: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #448, #450, #454, #455, #458, #463, #465, #466 are in; section 7a describes the keys and the goal card's keyboard focus (#458, #460); where the focus lands in the drawer after Join or Build by keyboard (#462) and how the result screen scrolls its focused button into view (#466) are not described here yet). Every number below is read from the code:
 
 - `DEMO_GOAL` in `permutation-gateway/screens/demogoal.mjs` (the flag castles);
 - `WIN_PATHS` / `NATION_PATHS` / `firstWin` in `permutation-gateway/screens/demowin.mjs` (any one path, the tie rule);
@@ -59,7 +59,7 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   count is your own hold, 0 while a rival holds it; the council count is your own councils in a row, 0 while the last
   council chose another nation or nobody).
 - **The race line** (recs-lp45-46, owner Q-LP46-1 (a); also recs-lp41-43's Q-LP41-1 (a) "nearest rival win and your best
-  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not, once you have joined
+  path" — the two PRs' lines are ONE line since fix-429). It stands under the header, folded or not (on a short desktop window with "While you wait" open, the squeezed card is its header and this line, and the left column starts under it — owner Q-TG33-2 (a), recs-race), once you have joined
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
@@ -79,10 +79,12 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   still short of 3 captured ("Closest rival: Dunmar (flag castles 1/3 held long)"), the council. Castles (owner Q-LP48-1 (a)): while a countdown is shown the count is the castles held, the warning's
   own words — "Race: Cinder (holds 3/3 flag castles) — about 17 turns to win", yours "You: hold 3/3 flag castles, about
   11 turns"; otherwise the castles held long, labelled so: "flag castles 1/3 held long". The world council (merge of #392
-  into this line, verify-pr392c) gives exact facts only and never a turn count: "Closest rival: Aster (council 1/2, 3 votes (3 needed), next
-  council turn 113)" — councils in a row, the nations voting for it now, the next council's turn ("the council of turn 113
-  is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
-  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
+  into this line, verify-pr392c) gives exact facts only and never a turn estimate. A rival chosen once (one council from winning) reads "Race: Aster
+  (council 1/2) — wins if chosen at turn 113 (in 21 turns)" (owner Q-LP49-2 (a), recs-race); a rival with the votes but no
+  streak yet "Closest rival: Aster (council 0/2, 3 votes (3 needed), next council turn 113)" — councils in a row, the
+  nations voting for it now, the next council's turn ("… by the council of turn 113 (being counted)" / "the council of
+  turn 113 is being counted" for the turn or so before that council's choice is in the record). A rival chosen once that holds
+  enough votes ranks by that council's turn; with fewer votes it ranks by how far along it is. Rivals are ranked by the turn the judge would post (fix-loop52, loop-play52 nit-2: a rival's science that is learned this very turn read "about 1 turn" until its turn's orders, tied a council or castle reach of the next turn and lost the tie for ~4 s; and a castle reach of this turn outranked a science win the judge had already given the turn before). When a fixed turn (a castle reach, a council, the marker's hold) and a rival's science estimate are within 2 turns of each other, the estimate is named first — it may come sooner; nations on the same path at the same count and turns win together and are named together: "Race: Borealis + Ember (science 2/3) — about 27 turns to win" (owner Q-LP50-1 (a), recs-race; loop-play50 game d named Cinder's council turn 153 for 26 turns while Borealis and Ember won by science at 151). A path that is already reached and only waits for the result reads "Race: Cinder (holds 3/3 flag
   castles) — its win is being confirmed". Once your own win is reached ("You: science 3/3, being confirmed") a rival is still
   named only if it reached its own win too, and its castles or its science only if they reached on the same turn as
   yours or before (the judge takes the earliest turn; a same turn ties) — fix-loop49, loop-play49 BREAK-3: your 3rd tech
@@ -103,8 +105,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   learn at their own pace (36 turns a tech) and make each tech cheaper as they learn it, counted to the turn the judge
   posts (fix-loop52, loop-play52 nit-1: it was the cost left at today's prices, 45 turns too long at the start)
   ("You: science 1/3, about 40 turns"); your great work: its share, no turns; your
-  council path: the same exact facts as a rival's, no turns ("You: council 1/2, 3 votes (3 needed), next council turn
-  113"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" until you capture
+  council path: the same exact facts as a rival's, no turn estimate, with the next council's countdown ("You: council 1/2, 3 votes (3 needed), next council turn
+  113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost (held 64/65)" / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
   science takes about 90." (reports/paths-balance.md §1–2). With no rival on any path yet the line is your own part alone.
@@ -118,8 +120,11 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   phone layout (759 px wide and narrower, e.g. 667x375). A wider phone held sideways (844x390, 852x393, 896x414) has the
   wide layout, with no sheet: there the card stands right of the left column, under "Start over", the turn dial and the
   map's lens row, showing its header and the race line ("Show" opens the rest). The Travelers and Relations buttons stand
-  under it, and notices begin under it (fix-432b). Sideways the race line is set in 11 px, so that the longer lines
-  fit the two lines (recs-lp48).
+  under it, and notices begin under it (fix-432b); with many notices up their column stops above the screen's foot and
+  the tabs and scrolls inside, so they never go back over the card (fix-landscape-notice). On the phone layout held
+  sideways (667x375) a notice appears under the card, over the top of the resting sheet (or of a half-open drawer, under its
+  title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)). Sideways the race line is set in
+  11 px, so that the longer lines fit the two lines (recs-lp48).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
@@ -185,7 +190,10 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
     marker part as in the line above (fix-loop46). No "Contribute", caravan, clear-road or raid button, and no rival science or great-work line (Q-F389M-1 (a), as the castles' rival lines). What changed
     afterwards is one line under the castles: "Since then: Dunmar took back Dunmar's castle (turn N); Borealis learned
     Masonry; Fjordal's great work reached 60%; Ember took the marker (turn N)." It is kept in the save, so a reload shows
-    the same card.
+    the same card. A march drafted at the result or after "Keep looking" trims nothing: on a phone and on a desktop
+    whose right-hand rail is tight ("While you wait" standing), the ended line and every "at the end (turn N)" row stay,
+    and on the desktop the card scrolls inside its room (fix-loop55, fix-desktop-judged; before the result a drafted march
+    still hides the card's own, rival and rule lines there to make room).
   - The chronicle (More → Chronicle) gets a line for each castle held long ("✓") and an end line naming the path that won
     (Q-LP40-4 (b)): "Cinder won: it held 3 rival flag castles for 20 turns each.", "Dunmar won: it learned 3 techs
     first.", "Fjordal won: it completed its great work first.", "Dunmar won: it held the unexplored marker for 65 turns
@@ -513,7 +521,15 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
     council in 37 turns."
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
-  stays for the following councils until you change it. You cannot vote for your own nation.
+  stays for the following councils until you change it. You cannot vote for your own nation. When your vote decides the pick as the votes stand
+  now (with it that nation has the lone most votes and at least 3; without it, not), one more line says so: "Your vote is
+  one of Cinder's 3 votes: without it Cinder is not chosen." and, for a nation chosen once already, "Chosen again at turn
+  153, Cinder wins." (owner Q-LP50-2 (a), recs-race; favour votes are not known before the council and are not counted).
+- **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
+  "Turn 123 council: you 2 votes (+2 bought, −2 against by Cinder) · Cinder 2 → nobody chosen (3 nations needed)" — your
+  votes with the favour votes you bought and those cast against you (by whom), the other nation(s) with the most votes,
+  and who was chosen. A council that chose nobody brings the same line as a notice (one that chose a nation has its own
+  notice), and when the council had chosen you and the next one does not: "Your council streak ended (0/2)."
 - **Favour.** Earned only by deeds that cost you something and help another nation:
   - **Aid**: the other nations post requests under "Requests from other nations" — "Cinder needs 60 stone (22 turns
     left)." A request asks for 60–120 food, wood or stone and stays open 30 turns; a nation has one open request at a
@@ -564,8 +580,9 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
   Chosen once more, it wins. Win its voters over, or vote against it."). It has no "what you can do now" tail (that
   tail is for the warnings that ask for troops, §2a); when your own council count stands at 1/2, the tails of the other
   warnings name it ("Your own race goes on: council 1/2.").
-- **In the race line** (§2) the council gives exact facts and never a turn count: "Closest rival: Aster (council 1/2,
-  3 votes (3 needed), next council turn 113)" (recs-lp48's words).
+- **In the race line** (§2) the council gives exact facts and never a turn estimate: "Race: Aster (council 1/2) — wins if
+  chosen at turn 113 (in 21 turns)"; yours "You: council 1/2, 3 votes (3 needed), next council turn 113 (in 12 turns)"
+  (owner Q-LP49-2 (a), recs-race).
 - **The other nations.** **Aster favours diplomacy** (`screens/demowin.mjs`): from **50 turns** after the start
   (Q-FDIP-1 (c)) it sends aid every 5 turns, to the nation that likes it least first, and at each council where at
   least one nation votes for it, it buys as many votes for itself as its favour pays (at most 2). Your castle rival
@@ -796,8 +813,8 @@ changes (`demo/src/bgmhud.mjs`):
 
 Code: `permutation-server/web/frontier/app.mjs:5081`–`5085` (the keys), `hud/minimap.mjs:22`–`23` (the four views),
 `app.mjs:3841` (the number in the tooltip), `app.mjs:5061`–`5080` (Escape), `app.mjs:3180`–`3185` (the speaker's name),
-`permutation-gateway/demo/src/goalhud.mjs:1989`–`2069` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2119` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
+`permutation-gateway/demo/src/goalhud.mjs:2121`–`2201` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2251` (`resultKeys`), `permutation-gateway/demo/src/phonelayout.mjs:186` (`uprightFence`).
 
 ## 8. Saving, Start over, Play again (#308)
 

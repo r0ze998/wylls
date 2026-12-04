@@ -428,8 +428,10 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   assert.equal(r.rival.path, 'diplomacy');
   const en = raceLine(r, TEXT.en), ja = raceLine(r, TEXT.ja);
   // (recs-lp48, owner Q-LP48-2 (a): a rival without turns is the "Closest rival", no longer one that "leads")
-  assert.match(en, /^Closest rival: \S+ \(council 1\/2, 3 votes \(3 needed\), next council turn 80\)/);
-  assert.match(ja, /世界会議 1\/2・票 3（3票で選ばれる）・次の会議 ターン 80/);
+  // (recs-race, owner Q-LP49-2 (a): a rival one council from winning — "wins if chosen at turn 80 (in 20 turns)", no
+  //  nested brackets, no "leads"; the player's own "next council turn 80 (in 20 turns)")
+  assert.match(en, /^Race: \S+ \(council 1\/2\) — wins if chosen at turn 80 \(in 20 turns\) · /);
+  assert.match(ja, /^競争：\S+（世界会議 1\/2）ターン 80 の会議で選ばれると勝ち（あと20ターン） · /);
   assert.doesNotMatch(en, /about|to win/);
   assert.doesNotMatch(ja, /約|勝利まで/);
   // ranking: a rival chosen once holding enough votes is due at the next council (20 turns): it outranks a castle win 30 turns
@@ -440,7 +442,12 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   assert.equal(raceModel({ ...cas(90), diplomacy: { ...g.diplomacy, leaning: { 0: 4, 1: 4, 3: 2 } } }).rival.path, 'territory', 'with 2 votes it is not due');
   // the player's own council: one vote is "begun"; no vote and no streak is nothing started
   assert.deepEqual(r.you, { path: 'diplomacy', frac: 0, left: null, due: null, k: 0, need: 2, votes: 1, needVotes: 3, next: 80, now: 60 });
-  assert.match(en, / · You: council 0\/2, 1 vote \(3 needed\), next council turn 80$/);
+  assert.match(en, / · You: council 0\/2, 1 vote \(3 needed\), next council turn 80 \(in 20 turns\)$/);
+  assert.match(ja, / · あなた：世界会議 0\/2・票 1（3票で選ばれる）・次の会議 ターン 80（あと20ターン）$/);
+  // a rival with the votes but no streak yet is not one council from winning: its words as before (no countdown inside
+  //  its brackets, which would nest a third pair)
+  const noStreak = raceLine(raceModel({ ...g, diplomacy: { ...g.diplomacy, streak: null } }), TEXT.en);
+  assert.match(noStreak, /^Closest rival: \S+ \(council 0\/2, 3 votes \(3 needed\), next council turn 80\) · You: .*\(in 20 turns\)$/);
   const noVote = { ...g, diplomacy: { ...g.diplomacy, leaning: { 0: 4, 1: 4, 5: 4 } } };
   assert.equal(raceModel(noVote).you, null);
   // a nation with neither streak nor a vote is not on the path; a rival with 1 vote is not named (frac 0)
@@ -453,8 +460,8 @@ test('verify-pr392c merge: the world council in #429\'s one race line — exact 
   const lag = { ...g, turn: 81, diplomacy: { ...g.diplomacy, rules: { ...rules, firstSession: 50, sessionEvery: 30 }, nextSession: 110, sessions: [{ bell: 50, chosen: 4 }] } };
   assert.equal(pathsOf(lag, 4).find(p => p.path === 'diplomacy').next, 80);
   assert.equal(pathsOf(lag, 4).find(p => p.path === 'diplomacy').due, 0);
-  assert.match(raceLine(raceModel(lag), TEXT.en), /council 1\/2, 3 votes \(3 needed\), the council of turn 80 is being counted\)/);
-  assert.match(raceLine(raceModel(lag), TEXT.ja), /ターン 80 の会議を数えています/);
+  assert.match(raceLine(raceModel(lag), TEXT.en), /\(council 1\/2\) — wins if chosen by the council of turn 80 \(being counted\)/);
+  assert.match(raceLine(raceModel(lag), TEXT.ja), /ターン 80 の会議で選ばれると勝ち（数えています）/);
   const held = { ...lag, diplomacy: { ...lag.diplomacy, sessions: [{ bell: 50, chosen: 4 }, { bell: 80, chosen: null }], streak: null } };
   assert.equal(pathsOf(held, 4).some(p => p.path === 'diplomacy'), true, 'still 3 votes');
   assert.equal(pathsOf(held, 4).find(p => p.path === 'diplomacy').next, 110);
@@ -527,4 +534,62 @@ test('D-docs-diplo-2: the card\'s council rule says when the council really meet
   }
   // the page passes the rule's first council, not a number of its own
   assert.match(src('../demo/src/goalhud.mjs'), /t\.dipRule\(dm\.need, dm\.streakNeed, dm\.rules\.sessionEvery, dm\.rules\.firstSession\)/);
+});
+
+test('recs-race Q-LP50-2 (a): one line under "your vote" only when the player\'s vote decides the council\'s pick (loop-play50 d)', async () => {
+  const { voteDecides, diplomacyModel, diplomacyRows } = await import('../demo/src/goalhud.mjs');
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  const rules = { needStreak: 2, needVotes: 3, sessionEvery: 30, firstSession: 50, maxSpend: 2, favourPerVote: 20, minOpinion: 0, maxOnRoad: 2, capacity: 50 };
+  // game d at t126: Dunmar, Ember and the player (Aster, 0) lean to Cinder (2), chosen once at 123; council 153
+  const d = { rules, start: 43, streak: { nation: 2, count: 1 }, leaning: { 0: 2, 1: null, 2: null, 3: 2, 4: 2, 5: null }, nextSession: 153, favour: [0, 0, 0, 0, 0, 0], pledge: { vote: 2, buy: 0, counter: {} } };
+  assert.deepEqual(voteDecides(d, 0, 126), { nation: 2, votes: 3, wins: 153 });
+  // not decisive: a fourth voter, or the player's vote elsewhere, or abstaining, or Cinder short even with it
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 5: 2 } }, 0, 126), null);
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 0: 1 } }, 0, 126), null);
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 0: null } }, 0, 126), null);
+  assert.equal(voteDecides({ ...d, leaning: { ...d.leaning, 4: 1 } }, 0, 126), null);
+  // not chosen before: decisive, no "wins"
+  assert.deepEqual(voteDecides({ ...d, streak: null }, 0, 126), { nation: 2, votes: 3, wins: null });
+  const g = { player: 0, turn: 126, diplomacy: d };
+  setLang('en');
+  const en = diplomacyRows(diplomacyModel(g), TEXT.en);
+  assert.match(en, /data-dg-dip-decides="2">Your vote is one of Cinder&#39;s 3 votes: without it Cinder is not chosen\. Chosen again at turn 153, Cinder wins\.</);
+  setLang('ja');
+  assert.match(diplomacyRows(diplomacyModel(g), TEXT.ja), /あなたの票はシンダーの3票のうちの1票です。あなたの票がなければシンダーは選ばれません。ターン 153 にもう一度選ばれると、シンダーの勝ちです。/);
+  assert.doesNotMatch(diplomacyRows(diplomacyModel({ ...g, diplomacy: { ...d, leaning: { ...d.leaning, 5: 2 } } }), TEXT.en), /data-dg-dip-decides/);
+  setLang('ja');
+});
+
+test('recs-race Q-LP49-1 (a): each council shows what it counted (card line + notice when nobody is chosen); a broken streak of yours is a notice', async () => {
+  const { setLang } = await import('../../permutation-server/web/lang.mjs');
+  const { councilCountLine } = await import('../demo/src/goalhud.mjs');
+  // a real session: the player (1) is named by 0, 2, 3 and buys 2 favour votes; Ember (4) casts 2 against it
+  const st = started({ firstSession: 50, sessionEvery: 25 });
+  st.favour[4] = st.rules.favourPerVote * 2; st.favour[1] = st.rules.favourPerVote * 2;
+  const s = D.session(st, 50, { 0: 1, 1: 2, 2: 1, 3: 1, 4: 2, 5: 2 }, { 4: { counter: { 1: 2 } }, 1: { buy: 2 } });
+  const rec = D.recordOf(st, 1, 51);
+  assert.deepEqual(rec.sessions[0].spend, { 1: { buy: 2, counter: {} }, 4: { buy: 0, counter: { 1: 2 } } }, 'the record carries what each nation spent');
+  assert.deepEqual(rec.recent.find(x => x.kind === 'session').spend, rec.sessions[0].spend);
+  setLang('en');
+  const line = councilCountLine(rec.sessions[0], 1, st.rules, TEXT.en);
+  assert.equal(s.chosen, null);
+  assert.equal(line, `Turn 50 council: you ${s.total[1]} votes (+2 bought, −2 against by Ember) · Cinder ${s.total[2]} → nobody chosen (${st.rules.needVotes} nations needed)`);
+  setLang('ja');
+  assert.match(councilCountLine(rec.sessions[0], 1, st.rules, TEXT.ja), /^ターン 50 の会議：あなた \d票（買った票 \+2・エンバーの反対票 −2）・シンダー \d票 → だれも選ばれず（3国の票が必要）$/);
+  setLang('en');
+  // the card's recent lines use it
+  const g = { player: 1, turn: 51, need: 3, posted: 0, result: null, castles: [], progress: [], rules: { holdBells: 20 }, diplomacy: rec };
+  assert.match(diplomacyRows(diplomacyModel(g), TEXT.en), /Turn 50 council: you \d votes \(\+2 bought, −2 against by Ember\)/);
+  // notices: nobody chosen → the count line (not a warning); your streak ended → a notice
+  const at = sessions => ({ ...g, diplomacy: { ...rec, sessions } });
+  const chosenMe = { bell: 20, chosen: 1, streak: 1, total: [0, 3, 0, 0, 0, 0], spend: {} };
+  const a1 = goalAlerts(at([chosenMe]), at([chosenMe, rec.sessions[0]]));
+  assert.deepEqual(a1.map(x => x.kind), ['dipEnded', 'dipNobody']);
+  assert.equal(alertNotice(a1[0]).words.en, 'Your council streak ended (0/2).');
+  assert.match(alertNotice(a1[1]).words.en, /^Turn 50 council: you \d votes/);
+  assert.equal(WARNING(a1[1]), false);
+  // a council that chose the player keeps its own notice only; one that chose a rival breaks the streak too
+  const rival = { bell: 50, chosen: 4, streak: 1, total: [0, 0, 0, 0, 3, 0], spend: {} };
+  assert.deepEqual(goalAlerts(at([chosenMe]), at([chosenMe, rival])).map(x => x.kind), ['dipEnded', 'dipRival']);
+  setLang('ja');
 });
