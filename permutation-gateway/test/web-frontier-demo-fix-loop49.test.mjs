@@ -158,7 +158,9 @@ test('fix-436 (recorded look): a rival whose science learn bell is one after the
   assert.equal(r.rival?.path, 'science');
   assert.equal(r.rival?.left, 0);
   assert.ok(fin.nations.includes(r.rival.nation), 'the named rival is among the winners');
-  assert.match(raceLine(r, TEXT.en), /^Race: \S+ \(science 3\/3\) — its win is being confirmed · You: hold 3\/3 flag castles, being confirmed$/);
+  // (recs-race, owner Q-LP50-1 (a)) both rival co-winners on science are named together: "Borealis + Ember"
+  assert.deepEqual([r.rival.nation, r.rival.with], [1, [4]], 'every rival winner named');
+  assert.match(raceLine(r, TEXT.en), /^Race: \S+ \+ \S+ \(science 3\/3\) — its win is being confirmed · You: hold 3\/3 flag castles, being confirmed$/);
   // the castles keep the turn order (their reachAt is the judge's bell): a rival's castles at 151 would not be named
   const castles = { ...g, science: { ...g.science, at: g.science.at.map(() => [null, null, null, null]), known: g.science.known.map(() => 0) }, progress: g.progress.map(x => (x.nation === 1 ? { ...x, captured: 3, capturedLong: 3, reachAt: 151 } : x)) };
   assert.equal(raceModel(castles).rival, null);

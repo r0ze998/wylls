@@ -3,7 +3,7 @@
 How to check the playable version (expeditions, wide land, keep capture) on your own Mac. The same version is on devnet
 (its world was created on 2026-11-26: [PLAY-DEVNET.md](PLAY-DEVNET.md)).
 It uses a local chain and test keys only. No real key, SOL, devnet or paid API is ever used.
-Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02). **English is the page's primary language: every quoted text here is the
+Matches main as of 2026-11-29 (through #325, and #327, plus fix-loop34; §8 was last re-checked at #244; `--pacing` (#279) and §14's research (#375) added 2026-12-01; `--mcp-goals`, §4's stores check and §11's MCP tools (#428) added 2026-12-02; §11's external-resident `--goals-url` (#453) and its start warning (#454) added 2026-12-03). **English is the page's primary language: every quoted text here is the
 English page's own wording** (the top-right button switches 日本語 ⇄ English; the Japanese page's texts are in
 [PLAY-LOCAL.ja.md](PLAY-LOCAL.ja.md)).
 
@@ -1276,7 +1276,8 @@ The world's operator gives it no privilege and never sees its key. The page show
    - **Research** (the same PR; only with the resident's `--goals`, in a world whose judge has research, §14; an
      external resident needs `--goals-url <launcher>/goals-world/<world proxy port>/goals/state` as well — the launcher
      serves the judge under the world's own proxy port only, so with `--goals` alone it reads no warnings and no
-     research and acts as without `--goals`): the resident
+     research and acts as without `--goals`; since #454 it says so at its start, in one `warn` line of its log and one
+     `ws13 local resident: WARNING --goals: …` line on stderr with the URL to add): the resident
      first brings its nation's known techs into its village (`ResearchApply`), then contributes the village's Science to
      its nation's nearest open tech (`ResearchPledge`, 10 or more at once, no Science kept back) — the page's own two
      orders through the same relay, one a turn. They are not plan steps: under `--plan` they go only on a turn the

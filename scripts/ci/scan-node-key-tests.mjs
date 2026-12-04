@@ -73,8 +73,10 @@ function keyedIn(file, base, seen = new Set()) {
 }
 const inSets = rel => SETS.some(([dir]) => rel.startsWith(dir + '/'));
 const tracked = () => {
-  try { return execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean); }
-  catch { return walk(root, ''); }
+  // maxBuffer: Node's 1 MiB default overflows silently into the walk below (ENOBUFS); only "not a git checkout" (the
+  // side trees repin-node-key-reviewed.mjs extracts, GIT_DIR pointed nowhere) falls back to the walk
+  try { return execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'pipe'] }).split('\0').filter(Boolean); }
+  catch (e) { if (e.code === 'ENOBUFS' || e.signal) throw e; return walk(root, ''); }
 };
 function walk(dir, pre) {
   const out = [];
