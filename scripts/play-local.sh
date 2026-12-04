@@ -156,6 +156,10 @@ scripts/play-local.sh [options]     TEST-ONLY local play-check (local in-memory 
   --flag-keeps-hold N   TEST only: the hold time of the flag keeps in turns (default 144 = 24 hours of the chain clock)
   --flag-keeps-need N   TEST only: how many CAPTURED flag keeps a nation must hold (default: half of them, rounded up;
                         never more than the flag keeps of the other nations)
+  --unexplored-marker   TEST only, off by default: the world goals judge also posts ONE unexplored marker on the
+                        world's rim (a province with no village and no flag keep) — a host of at least 100 troops of one
+                        nation standing alone on its tile for 144 turns founds it (--flag-keeps-hold shortens this too);
+                        judged off chain, no money (launcher option --unexplored-marker local-v1)
   --rebuild       build even when the sources are unchanged
   --no-build      never build; use what is there (refused if a binary is missing)
   --no-open       print the address only, do not open a browser
@@ -167,7 +171,7 @@ EOF
 }
 
 # ------------------------------------------------------------------ arguments
-AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 MCP_GOALS=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED=''
+AI=2 PEACEFUL=0 AI_NEAR=0 SPEED=60 MINUTES=90 PORT=41920 DEMO=0 WIDE=0 PORT_SET=0 AI_SET=0 SPEED_SET=0 FRESH=0 RESUME=0 RANDOM_MAP=0 REBUILD=0 NOBUILD=0 NOOPEN=0 CHECKONLY=0 PLAN=0 CLUSTER=localnet TWO=0 TWO_SET=0 COEXIST=0 COEXIST_NODE=0 EXTERNAL='' NO_MCP=0 MCP_GOALS=0 COOP=1 GOALS=1 FK_HOLD='' FK_NEED='' MARKER=0
 case "${LANG:-}${LC_ALL:-}" in ja*|*ja_JP*) LANG_UI=ja ;; *) LANG_UI=en ;; esac
 
 need_val() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || { err "$1 には値が必要です" "$1 needs a value"; exit 2; }; }
@@ -207,6 +211,7 @@ while [ $# -gt 0 ]; do
     --no-world-goals) GOALS=0; shift ;;
     --flag-keeps-hold) need_val "$@"; FK_HOLD="$2"; shift 2 ;;
     --flag-keeps-need) need_val "$@"; FK_NEED="$2"; shift 2 ;;
+    --unexplored-marker) MARKER=1; shift ;;
     --rebuild) REBUILD=1; shift ;;
     --no-build) NOBUILD=1; shift ;;
     --no-open) NOOPEN=1; shift ;;
@@ -337,6 +342,8 @@ is_int "$MINUTES" && [ "$MINUTES" -ge 15 ] && [ "$MINUTES" -le 240 ] || { err "-
 if [ -n "$FK_HOLD" ]; then is_int "$FK_HOLD" && [ "$FK_HOLD" -ge 1 ] && [ "$FK_HOLD" -le 100000 ] || { err "--flag-keeps-hold は 1〜100000 です" "--flag-keeps-hold must be 1-100000"; exit 2; }; fi
 if [ -n "$FK_NEED" ]; then is_int "$FK_NEED" && [ "$FK_NEED" -ge 1 ] && [ "$FK_NEED" -le 12 ] || { err "--flag-keeps-need は 1〜12 です" "--flag-keeps-need must be 1-12"; exit 2; }; fi
 if { [ -n "$FK_HOLD" ] || [ -n "$FK_NEED" ]; } && [ "$GOALS" = 0 ]; then err "--flag-keeps-hold / --flag-keeps-need は --no-world-goals と一緒には使えません" "--flag-keeps-hold / --flag-keeps-need cannot be combined with --no-world-goals"; exit 2; fi
+if [ "$MARKER" = 1 ] && [ "$GOALS" = 0 ]; then err "--unexplored-marker は --no-world-goals と一緒には使えません (印は世界の目標の判定が判定します)" "--unexplored-marker cannot be combined with --no-world-goals (the marker is judged by the world goals judge)"; exit 2; fi
+if [ "$MARKER" = 1 ] && ! grep -q "MARKER_MODE" "$LAUNCHER" 2>/dev/null; then err "--unexplored-marker: このチェックアウトのランチャーには未踏の印がまだありません。" "--unexplored-marker: the launcher on this checkout has no unexplored marker yet."; exit 5; fi
 AI=$((10#$AI)); SPEED=$((10#$SPEED)); MINUTES=$((10#$MINUTES))
 
 # (persistence: only when the launcher on this checkout knows it — PR #38; refused, never faked, otherwise)
@@ -483,6 +490,7 @@ launcher_args() {  # the launcher command line (artifact hash filled in at start
     printf '%s\n' --world-goals flag-keeps-v2
     if [ -n "$FK_HOLD" ]; then printf '%s\n' --flag-keeps-hold "$FK_HOLD"; fi
     if [ -n "$FK_NEED" ]; then printf '%s\n' --flag-keeps-need "$FK_NEED"; fi
+    if [ "$MARKER" = 1 ]; then printf '%s\n' --unexplored-marker local-v1; fi
   fi
 }
 # (the read-only MCP server reads the first world slot's first external resident's public proxy: its own /h/* and /gw)

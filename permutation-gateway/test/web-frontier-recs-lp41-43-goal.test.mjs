@@ -130,9 +130,11 @@ test('fix-427: over a whole game a rival wins by science, and its last 12 turns 
     assert.ok(winners.includes(NAMES[r.near.nation]), `t${r.turn}: names ${NAMES[r.near.nation]}, winners ${res.by}`);
     // (fix-sci-estimate, loop-play50 BREAK-1: to the turn the judge posts — one before the third tech's stamp `end` —, at
     //  least 1 while it is short of a tech, 0 once it knows 3 — was to `end`, one turn late)
+    //  (Q-VP436-1 (b), owner 12-04: the judge compares learn bells — it posts the third tech's own turn, so `judged` is
+    //  the third tech's bell: the last look before the result may be that turn or the one after it)
     const judged = posted + res.turns;   // (game(): turns = the result's turn − the posted turn)
-    assert.equal(judged, end - 1, `the judge posted t${judged}, the third tech came at t${end}`);
-    assert.equal(r.near.left, r.turn === end ? 0 : Math.max(1, judged - r.turn), `t${r.turn}: ${r.near.left} turns left, the win was judged at t${judged}`);
+    assert.ok(judged === end || judged === end - 1, `the judge posted t${judged}, the last look before the result at t${end}`);
+    assert.equal(r.near.left, r.turn >= judged && r.near.k >= 3 ? 0 : Math.max(1, judged - r.turn), `t${r.turn}: ${r.near.left} turns left, the win was judged at t${judged}`);
   }
 });
 
