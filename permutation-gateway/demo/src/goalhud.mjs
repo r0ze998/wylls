@@ -1833,7 +1833,7 @@ const CSS = `
 #demo-result button.primary{background:#1f4d44;color:#fff;border-color:#1f4d44}
 body[data-doc="wide"] #demo-goal{visibility:hidden}
 #panel .dg-pickline{margin:6px 0 2px;padding:6px 9px;border:1px solid rgba(201,162,74,.6);border-radius:8px;background:rgba(18,38,34,.6);color:#ffd24d;font:600 13px/1.35 system-ui,sans-serif}
-@media (max-width:700px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
+@media (max-width:759px){#demo-goal{top:150px;left:8px;width:calc(100vw - 80px);max-height:52vh}#demo-goal.folded{width:auto;max-width:calc(100vw - 80px)}}
 `;
 
 function flagSvg(n) {
@@ -2349,7 +2349,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   const card = doc.createElement('section');
   card.id = 'demo-goal'; card.setAttribute('aria-label', T().title);
   card.hidden = true;
-  if (globalThis.matchMedia?.('(max-width: 700px)').matches) card.classList.add('folded');
+  if (globalThis.matchMedia?.('(max-width: 759px)').matches) card.classList.add('folded');
   // (fix-loop33, loop-play32 BREAK-10: in the page's <main> and under its notices, the turn's banner and the hand's cards;
   //  from <body> its z-index 40 lay over all of them)
   (doc.getElementById('frontier') ?? doc.body).appendChild(card);
@@ -2372,7 +2372,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (a tap on the card's buttons must not be lost to the poll's re-render: a button replaced between pointerdown and
   //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
   //  on the card, the card is not rebuilt; the next poll catches up.)
-  const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+  // (bug-hunt-goalhud-1: the page's phone layout is ≤ 759 px — frontier.css, phonelayout.mjs SIDE_SHEET; it was 700 here)
+  const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
   card.addEventListener('pointerdown', () => { pressing = Date.now(); });
   for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => setTimeout(() => { pressing = 0; }, 400));
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)

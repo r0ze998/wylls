@@ -251,7 +251,10 @@ export function startPhoneLayout(doc = globalThis.document, choice = PHONE_LAYOU
   }, true);
   return st;
 }
-const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+// (bug-hunt-goalhud-1) The page's phone layout — the resting sheet — is frontier.css's `max-width: 759px` (SIDE_SHEET above):
+//  this was 700 px, so a 701–759 px phone (740x360 sideways) had the sheet and the card's sideways place but none of the
+//  notice rules (placeNotices took the wide branch: a notice lay over the card and the sheet). goalhud.mjs reads the same.
+const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
 /** The hand card's order buttons a guide press leads to (hud/hand.mjs: Build, Train, Form). */
 export const GUIDE_ORDER = '.hand-pop [data-act="build"], .hand-pop [data-act="train"], .hand-pop [data-act="muster"]';
 /** How long after the guide's press its card's order still counts as the guide's (ms). */
@@ -577,10 +580,12 @@ export function phoneMarch(doc = globalThis.document) {
     const html = markerHtml(st.marker, host, hostPlace(PAGE_FS, host)) + castlesHtml(st.castles, host, hostPlace(PAGE_FS, host), st.castlesOpen);
     const box = pop.querySelector('.dpl-castles');
     if (html && (!box || box.dataset.html !== html)) {
+      const had = boxFocusKey(box, doc);
       box?.remove();
       const el = doc.createElement('div'); el.className = 'dpl-castles'; el.dataset.html = html; el.innerHTML = html;
       const foot = pop.querySelector('.pop-far');
       if (foot) foot.before(el); else pop.appendChild(el);
+      refocusBox(el, had);
     }
   }
   // the order sheet a castle's "March here" opened: its destination is that castle's tile
@@ -593,6 +598,26 @@ export function phoneMarch(doc = globalThis.document) {
       st.frontier().appendChild(b); b.click(); b.remove();
     }
   }
+}
+/**
+ * (bug-hunt-goalhud-1) The control of the March card's castle box that holds the keyboard's focus, as a key that survives the
+ * box being written anew (`data-dpl`, `data-dpl-castle`, `data-dpl-marker`), or null when the focus is not in `box`. The box
+ * is replaced whole when its markup changes — the fold pressed (aria-expanded), a distance or the list changed by the
+ * 1.5 s castle read — and the focused button went with it: the focus fell to <body>. Pure (reads `doc.activeElement`).
+ */
+export function boxFocusKey(box, doc = globalThis.document) {
+  const a = doc?.activeElement;
+  if (!box || !a || a === box || !box.contains?.(a)) return null;
+  const d = a.dataset ?? {};
+  return d.dpl ? `[data-dpl="${d.dpl}"]` : d.dplCastle !== undefined ? `[data-dpl-castle="${d.dplCastle}"]` : d.dplMarker !== undefined ? `[data-dpl-marker="${d.dplMarker}"]` : '[data-dpl="castles"]';
+}
+/** Focus `key`'s control in the new box (boxFocusKey); a castle row that is gone gives the focus to the list's fold row. */
+export function refocusBox(box, key) {
+  if (!key || !box) return false;
+  const el = box.querySelector?.(key) ?? box.querySelector?.('[data-dpl="castles"]') ?? null;
+  if (!el) return false;
+  el.focus?.({ preventScroll: true });
+  return true;
 }
 /** Q-LP40-2 (a): whether the March card stands folded over a hidden host bar (a phone's March card, `far`: its far ways are in it). Pure. */
 export const marchUp = (choice, far) => choice === 'b' && !!far;
