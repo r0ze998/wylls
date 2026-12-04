@@ -15,7 +15,12 @@
 //   passing every check; each key file a regular file, mode 0600, outside
 //   the repository; and the CLI's own reading of the key files matching the
 //   profile's addresses; and a Solana CLI new enough to know the program's
-//   syscalls (MIN_SOLANA_CLI). There is no airdrop, no mainnet and no --final path.
+//   syscalls (MIN_SOLANA_CLI); the .so's sha256 equal to the profile's
+//   program.expectedSha256 when the profile records one; and the program id
+//   either free on devnet (a first deploy) or, when it already exists,
+//   --upgrade-existing-program <programId> given (an in-place upgrade). The
+//   existence probe (`solana program show`) runs only once every static check
+//   passes; a dry run contacts no network. There is no airdrop, no mainnet and no --final path.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -27,6 +32,12 @@ export const PROGRAM_ACCOUNT_LEN = 36n;
 export const PROGRAMDATA_META = 45n;
 export const BUFFER_META = 37n;
 export const APPROVAL_FLAG = '--i-have-r0ze-approval';
+/**
+ * The explicit word for an in-place upgrade. `solana program deploy --program-id <keypair>` on a program id that
+ * already exists UPGRADES it with whatever .so is passed, so the gate refuses an existing program unless this flag
+ * names it (the value must be the profile's programId: like --approved-sha256 it binds the approval to one target).
+ */
+export const UPGRADE_FLAG = '--upgrade-existing-program';
 /** Host fragments refused whatever the profile says (a --profile file cannot widen this). */
 export const HARD_REFUSED_RPC_HOST_PATTERNS = ['mainnet', 'testnet'];
 /**
@@ -299,7 +310,32 @@ export function sendProblems(opts, { profile, so, stat, repoRoot, uid }) {
   if (!so || so.problems.length) out.push('the .so does not pass its checks');
   if (!opts.approvedSha256) out.push('--approved-sha256 <sha256 of the .so r0ze approved> is required');
   else if (so && opts.approvedSha256 !== so.sha256) out.push(`--approved-sha256 ${opts.approvedSha256} is not this .so (${so.sha256})`);
+  // The profile's recorded artefact (preflight-checks.mjs so.sha256 checks the same): another build needs a reviewed
+  // profile change, not just a new --approved-sha256 on the command line.
+  const want = profile.program?.expectedSha256;
+  if (want && so?.sha256 && so.sha256 !== want) out.push(`the .so (${so.sha256}) is not the profile's program.expectedSha256 ${want}: a different build; update the profile only with r0ze's approval of the new sha256`);
+  if (opts.upgradeExistingProgram !== undefined && opts.upgradeExistingProgram !== profile.programId) out.push(`${UPGRADE_FLAG} ${opts.upgradeExistingProgram} is not the profile's programId ${profile.programId}`);
   return out;
+}
+
+/**
+ * Reads `solana program show <programId>` (agave cli/src/program.rs process_show): exit 0 → 'exists'; a failure
+ * whose output says "Unable to find the account <programId>" → 'absent'; anything else (RPC down, throttled, a
+ * closed program, …) → 'unknown', which the gate treats as a refusal.
+ */
+export function programExistence(r, programId) {
+  if (r.status === 0) return 'exists';
+  if (`${r.stdout ?? ''}\n${r.stderr ?? ''}`.includes(`Unable to find the account ${programId}`)) return 'absent';
+  return 'unknown';
+}
+
+/** Whether the probed existence allows the send: null when it does, else the refusal. */
+export function existenceProblem(existence, opts, profile) {
+  const upgrade = opts.upgradeExistingProgram === profile.programId;
+  if (existence === 'exists' && !upgrade) return `program ${profile.programId} already exists on devnet: deploying would UPGRADE it in place with this .so. Refused; an upgrade needs r0ze's OK and ${UPGRADE_FLAG} ${profile.programId}`;
+  if (existence === 'absent' && upgrade) return `${UPGRADE_FLAG} given but program ${profile.programId} does not exist on devnet: this would be a first deploy; drop the flag only if a first deploy is what r0ze approved`;
+  if (existence !== 'exists' && existence !== 'absent') return `could not tell whether program ${profile.programId} exists (solana program show failed without "Unable to find the account"): refused`;
+  return null;
 }
 
 /** "solana-cli 4.4.1 (src:…)" → [4, 4, 1]; null when it is not a version line. */
@@ -321,6 +357,8 @@ export function deployCommands({ profile, so, soPath, rpcUrl, keypair, programKe
     ['solana', ['--version']],
     ['solana', ['address', '--keypair', programKeypair]],
     ['solana', ['address', '--keypair', upgradeAuthority]],
+    // the existence probe: a program that is already there would be upgraded in place (existenceProblem)
+    ['solana', ['program', 'show', profile.programId, '--url', url]],
     ['solana', ['balance', '--keypair', keypair, '--url', url]],
     ['solana', ['program', 'deploy', soPath, '--url', url, '--keypair', keypair, '--fee-payer', keypair,
       '--program-id', programKeypair, '--upgrade-authority', upgradeAuthority, '--max-len', String(so.maxLen),
@@ -357,6 +395,7 @@ export function parseArgs(argv) {
       case '--program-keypair': o.programKeypair = val(i, a); i++; break;
       case '--upgrade-authority': o.upgradeAuthority = val(i, a); i++; break;
       case '--approved-sha256': o.approvedSha256 = val(i, a); i++; break;
+      case UPGRADE_FLAG: o.upgradeExistingProgram = val(i, a); i++; break;
       case '-h': case '--help': o.help = true; break;
       default: throw new Error(`unknown argument ${a}`);
     }
@@ -374,6 +413,9 @@ export const USAGE = `scripts/devnet/dry-run.mjs [--build [--twice]] [--so FILE]
   --nft-resident (⑳, devnet/local only, no sale): plan the nft-experimental build instead
   (build-frontier.sh --features nft-experimental, marker PSF_NFT_EXPERIMENTAL_BUILD); its send gate stays closed.
   Send (r0ze only): add ${APPROVAL_FLAG} --keypair FILE --program-keypair FILE --upgrade-authority FILE --approved-sha256 HEX
+  (the .so must also equal the profile's program.expectedSha256 when it records one; before sending, the tool asks
+   devnet whether the program id exists: an existing program is refused unless ${UPGRADE_FLAG} PROGRAM_ID is given,
+   because deploying onto it upgrades it in place — and that flag is refused when the program does not exist)
   (key files: absolute paths, mode 600, outside the repository; never read by this script;
    Solana CLI ${MIN_SOLANA_CLI.join('.')} or newer: 3.1.x cannot verify this program's BLS12-381 syscalls).`;
 
@@ -393,7 +435,7 @@ function prizeText(prize, profile, rate) {
   return L;
 }
 
-function planText({ profile, so, soPath, costs, season, rate, commands, blocked, prize, nftResident }) {
+function planText({ profile, so, soPath, costs, season, rate, commands, blocked, prize, nftResident, upgrade }) {
   const L = [];
   L.push('WYLLS devnet deploy plan (DRY RUN unless the gate below says OPEN)');
   if (nftResident) {
@@ -438,6 +480,10 @@ function planText({ profile, so, soPath, costs, season, rate, commands, blocked,
   L.push('');
   L.push('Not covered here: the season setup (AnnounceSeason, CreateSeason, InitBeaconLogs, InitShards; WideSetRules for the playable lane) is frontier-operator\'s (frontier-node/crates/stack; DEVNET-DEPLOY-RUNBOOK sections 6 and 6b; G4).');
   L.push('');
+  L.push(upgrade
+    ? `Program existence: probed only with the gate open; ${UPGRADE_FLAG} given, so the send goes on only if ${profile.programId} EXISTS (in-place upgrade).`
+    : `Program existence: probed only with the gate open; an existing ${profile.programId} is refused (deploying onto it would upgrade it in place) unless ${UPGRADE_FLAG} names it.`);
+  if (profile.program?.expectedSha256) L.push(`Profile artefact: program.expectedSha256 ${profile.program.expectedSha256} (the .so must be exactly this file).`);
   L.push(blocked.length ? `SEND GATE: CLOSED\n${blocked.map(b => `  - ${b}`).join('\n')}` : 'SEND GATE: OPEN');
   return L.join('\n');
 }
@@ -499,13 +545,13 @@ export function run(argv, io) {
   const blocked = sendProblems(opts, { profile, so, stat: io.stat, repoRoot: io.repoRoot, uid: io.uid });
   if (opts.json) {
     const big = (_, v) => (typeof v === 'bigint' ? v.toString() : v);
-    io.log(JSON.stringify({ profile: { cluster: profile.cluster, rpcUrl: profile.rpcUrl, programId: profile.programId, lane: profile.lane ?? 's1' }, nftResident: opts.nftResident ? profile.nftResident : undefined, so, rate, costs, season, commands, gate: blocked.length ? 'closed' : 'open', blocked, ...(prize ? { prize } : {}) }, big, 2));
-  } else io.log(planText({ profile, so, soPath, costs, season, rate, commands, blocked, prize, nftResident: !!opts.nftResident }));
+    io.log(JSON.stringify({ profile: { cluster: profile.cluster, rpcUrl: profile.rpcUrl, programId: profile.programId, lane: profile.lane ?? 's1' }, nftResident: opts.nftResident ? profile.nftResident : undefined, so, rate, costs, season, commands, upgradeExistingProgram: opts.upgradeExistingProgram ?? null, existenceProbe: 'only with the gate open', gate: blocked.length ? 'closed' : 'open', blocked, ...(prize ? { prize } : {}) }, big, 2));
+  } else io.log(planText({ profile, so, soPath, costs, season, rate, commands, blocked, prize, nftResident: !!opts.nftResident, upgrade: opts.upgradeExistingProgram !== undefined }));
   if (so.problems.length || prize?.so.problems.length) return 3;
   if (blocked.length) return 0;
 
   // ---- the gate is open: r0ze's run. Each step must succeed before the next.
-  const [version, progAddr, authAddr, balance, deploy, show, dump] = commands;
+  const [version, progAddr, authAddr, probe, balance, deploy, show, dump] = commands;
   const step = ([c, a]) => io.exec(c, a, { cwd: io.repoRoot });
   const ver = step(version);
   if (ver.status !== 0) { io.err('solana CLI not found'); return 4; }
@@ -514,6 +560,8 @@ export function run(argv, io) {
   const pa = step(progAddr), aa = step(authAddr);
   if (pa.status !== 0 || String(pa.stdout).trim() !== profile.programId) { io.err(`--program-keypair is not ${profile.programId}`); return 4; }
   if (aa.status !== 0 || String(aa.stdout).trim() !== profile.upgradeAuthority) { io.err(`--upgrade-authority is not ${profile.upgradeAuthority}`); return 4; }
+  const ex = existenceProblem(programExistence(io.exec(probe[0], probe[1], { cwd: io.repoRoot, capture: true }), profile.programId), opts, profile);
+  if (ex) { io.err(ex); return 4; }
   if (step(balance).status !== 0) { io.err('balance check failed'); return 4; }
   for (const s of [deploy, show, dump]) if (step(s).status !== 0) { io.err(`step failed: ${s[0]} ${s[1].slice(0, 2).join(' ')}`); return 4; }
   const got = io.readFile(dumpPath);
