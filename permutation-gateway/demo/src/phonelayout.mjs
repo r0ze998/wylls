@@ -13,7 +13,10 @@
 //            'c'  notices go under the card, and the open card is kept short enough that a notice fits above the
 //                 bottom plate (the card scrolls inside)
 //            whichever is chosen, a notice is never left behind the plate, the village/host card or an open drawer: if
-//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice)
+//            it would be, it is lifted to fit, over the goal card if need be (that part is not a choice) — except on a
+//            phone held sideways (fix-landscape-notice, Q-FLN-1 (a)): with the sheet layout (667x375) the notice lies over
+//            the resting sheet's top under the card, with the wide layout (844x390 …) it begins under the card and the
+//            column scrolls inside above the screen's foot; neither goes back over the card's race line or Show
 //   march    'a'  the host card's March on a phone puts the cards away and leaves the map to press, with a strip at the
 //                 top ("Press the destination tile" · World chart · Back)
 //            'b'  the March card lists the rival flag castles with "March here" (one press opens the order with that
@@ -274,11 +277,12 @@ const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).v
 /** Press a control of the page (its own click handler runs, as for a tap). */
 function pressAct(doc, sel) { const e = doc.querySelector(sel); if (e) e.click(); return !!e; }
 
-/** The top of what stands at the foot of a phone's screen: the plate (the resting sheet) or an open drawer, the village/host card, the tabs. */
-function footTop(doc) {
+/** The top of what stands at the foot of a phone's screen: the plate (the resting sheet) or an open drawer, the village/host card, the tabs.
+ *  (fix-landscape-notice) `sheet` false: the resting sheet does not count (sideways, a notice may lie over its top: sideSheet). */
+function footTop(doc, sheet = true) {
   let top = globalThis.innerHeight;
   // (on a phone the plate is the page's resting sheet, #panel with its drawer closed: its top counts, open or not)
-  const els = doc.querySelectorAll('#panel, #rail > *, .hand, #tabs');
+  const els = doc.querySelectorAll(sheet ? '#panel, #rail > *, .hand, #tabs' : '#rail > *, .hand, #tabs');
   for (const e of els) { if (!shown(e)) continue; const r = e.getBoundingClientRect(); if (r.height > 0 && r.width > 0 && r.top > 120) top = Math.min(top, r.top); }
   return top;
 }
@@ -351,16 +355,53 @@ export function sideLift(card, doc = globalThis.document) {
  * meet, but never past the screen's foot (8 px). `f` {l, r, t, h} the feed's box without its margin, `c` {l, r, t, b} the
  * card's (null: no card up), `vh` the screen's height. Pure.
  */
+/**
+ * (fix-landscape-notice, verify-pr432b gap 2: with three notices up they were lifted back over the card — the race line under
+ * a notice in 292/896 samples at 844x390) Never back over the card now: `vh` no longer limits the margin; the column scrolls
+ * inside instead (wideNoticeCap — the card's own "scrolls inside instead of lying on them", option 'c' / wideRoom). `vh` is
+ * kept in the signature (callers and tests pass it). Pure.
+ */
 export const wideNoticeMargin = (f, c, vh) => {
   if (!c || !(f.h > 0) || f.l >= c.r || f.r <= c.l || f.t >= c.b + 6 || f.t + f.h <= c.t) return 0;
-  return Math.max(0, Math.min(Math.ceil(c.b + 6 - f.t), Math.floor(vh - 8 - f.h - f.t)));
+  return Math.max(0, Math.ceil(c.b + 6 - f.t));
 };
+/**
+ * (fix-landscape-notice) The notices' max-height once moved down by `mt`: to `vh` less 8 px (the screen's foot, or the tabs'
+ * top + 2 where the tabs share the feed's columns) when the column (`f` {t, h}: its top without the margin, its whole height)
+ * would pass it, else 0 (no cap). At least 40 px. Pure.
+ */
+export const wideNoticeCap = (f, mt, vh) => (f.h > 0 && f.t + mt + f.h > vh - 8 ? Math.max(40, Math.floor(vh - 8 - f.t - mt)) : 0);
 function wideNoticeTop(card, feed) {
-  if (!feed.childElementCount) return 0;
+  if (!feed.childElementCount) return { mt: 0, cap: 0 };
   const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off'), r = feed.getBoundingClientRect(), had = parseFloat(feed.style.marginTop) || 0;
-  const c = up ? card.getBoundingClientRect() : null;
-  return wideNoticeMargin({ l: r.left, r: r.right, t: r.top - had, h: r.height }, c && { l: c.left, r: c.right, t: c.top, b: c.bottom }, globalThis.innerHeight);
+  const c = up ? card.getBoundingClientRect() : null, f = { l: r.left, r: r.right, t: r.top - had, h: Math.max(r.height, feed.scrollHeight) };
+  const mt = wideNoticeMargin(f, c && { l: c.left, r: c.right, t: c.top, b: c.bottom }, globalThis.innerHeight);
+  // (the tabs, centred at the foot, stand over the feed: the column ends above them where the two share columns, 6 px)
+  const tabs = [...doc0(feed).querySelectorAll('#tabs')].filter(shown).map(e => e.getBoundingClientRect()).find(t => t.height > 0 && t.left < f.r && t.right > f.l);
+  return { mt, cap: wideNoticeCap(f, mt, tabs ? Math.min(globalThis.innerHeight, tabs.top + 2) : globalThis.innerHeight) };
 }
+const doc0 = e => e.ownerDocument ?? globalThis.document;
+/** (fix-landscape-notice) The feed's max-height (px, 0: none); a capped column scrolls inside. */
+function capFeed(feed, cap) {
+  const v = cap ? `${cap}px` : '';
+  if (feed.style.maxHeight !== v) { feed.style.maxHeight = v; feed.style.overflowY = cap ? 'auto' : ''; }
+}
+/** (fix-landscape-notice) Whether a notice column at `top`, `h` high, meets the card `t`–`b` (or ends less than 6 px under it). Pure. */
+export const sheetMeets = (top, h, t, b) => h > 0 && top < b + 6 && top + h > t;
+/**
+ * (fix-landscape-notice, Q-FLN-1 (a)) The notices' margin-top on a phone held sideways with the sheet layout (667x375): they
+ * begin under the card `c` {t, b} (null: none up) and under `headB` (an open drawer's head row foot, 0: none) + 6 px, over
+ * the resting sheet / the drawer; lifted only when they would pass `foot` (the tabs, the village/host card), never above
+ * the screen's top 8 px. `top` the column's top without the margin, `h` its height. Pure.
+ */
+export const sheetNoticeMargin = (top, h, c, headB, foot) => {
+  const under = Math.max(c ? c.b : 0, headB || 0);
+  let mt = under > 0 && top < under + 6 ? Math.ceil(under + 6 - top) : 0;
+  if (h > 0 && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
+  return mt;
+};
+/** (fix-landscape-notice) A phone held sideways with the sheet layout (SIDE_SHEET), after "Continue sideways anyway". */
+export const sideSheet = (doc = globalThis.document) => !!globalThis.matchMedia?.(SIDE_SHEET).matches && !!doc.body?.classList.contains('dpl-sideways-ok');
 export function placeNotices(card, doc = globalThis.document) {
   const st = started, feed = doc.getElementById('feed');
   if (!feed || !st) return;
@@ -369,8 +410,10 @@ export function placeNotices(card, doc = globalThis.document) {
     // (fix-432b: a phone held sideways with the wide layout — the card in the map's strip, SIDE_WIDE — the notices, at the
     //  top right, lay over the card's right half: its Show button and the race line's end. They begin under the card there,
     //  lifted back over it only when they would pass the screen's foot)
-    const mt = sideWide(doc) ? wideNoticeTop(card, feed) : 0, v = mt ? `${mt}px` : '';
+    // (fix-landscape-notice: never back over the card; the column scrolls inside above the screen's foot)
+    const { mt, cap } = sideWide(doc) ? wideNoticeTop(card, feed) : { mt: 0, cap: 0 }, v = mt ? `${mt}px` : '';
     if (feed.style.marginTop !== v) feed.style.marginTop = v;
+    capFeed(feed, cap);
     if (feed.style.zIndex) feed.style.zIndex = '';
     card.classList.remove('dpl-cap'); holdNotices(feed, false); return; }
   // Q-LP37-5 (a): while a march is being composed (the order sheet is up), the notices are held — hidden, not dropped —
@@ -379,6 +422,7 @@ export function placeNotices(card, doc = globalThis.document) {
   holdNotices(feed, !!doc.getElementById('mc-title'));
   const up = card.getClientRects().length > 0 && !card.hidden && !card.classList.contains('dg-off');
   const open = up && !card.classList.contains('folded') && !(card.classList.contains('dg-short') && !card.classList.contains('dg-forced')) && !card.classList.contains('dg-auto-fold');
+  capFeed(feed, 0);
   const notices = feed.childElementCount > 0;
   const foot = footTop(doc);
   // (c) the open card ends where one notice still fits above the foot (it scrolls inside)
@@ -408,12 +452,26 @@ export function placeNotices(card, doc = globalThis.document) {
   // (fix-loop35, loop-play35 BREAK-2: lifted UP when it must be — over the goal card, never above the screen's top 8 px;
   //  it was clamped at 0 and could only move down, so on a 375x667 phone with the village sheet at half a notice standing
   //  at 212..314 kept its last 34 px and "View" under the sheet's top at 280)
+  // (fix-landscape-notice, D-verify-pr432-2: a phone held sideways with the sheet layout — 667x375 — has 25 px between the
+  //  card's race line (foot 145) and the resting sheet (170): every notice was lifted back over the card, the race line under
+  //  it in 127/200 samples and a real tap on Show timed out. There the notice stays under the card and lies over the resting
+  //  sheet's top instead — the sheet's head, not its buttons, the tabs or the village/host card, which still count as the
+  //  foot; the wide layout's own rule, notices begin under the card (wideNoticeMargin). Q-FLN-1 (a), recommended)
+  //  With the drawer open there (half up, 146 px, the card folded to its header at 98–129) a notice that would meet the card
+  //  goes under the card and under the drawer's head row (its title and ×), over the drawer's content.
+  const sheet = choice !== 'b' && notices && sideSheet(doc);
+  const headB = sheet && drawer ? Math.max(0, ...[...doc.querySelectorAll('#panel .panel-head, #panel [data-act="drawer-close"]')].filter(shown).map(e => e.getBoundingClientRect().bottom)) : 0;
   if (notices && top + mt + h > foot) mt = Math.max(8 - top, Math.floor(foot - h - top));
+  const overSheet = sheet && (!drawer || (!!cr && sheetMeets(top + mt, h, cr.top, cr.bottom)));
+  if (overSheet) mt = sheetNoticeMargin(top, h, cr && { t: cr.top, b: cr.bottom }, headB, footTop(doc, false));
   const v = mt ? `${mt}px` : '';
   if (feed.style.marginTop !== v) feed.style.marginTop = v;
   // over the goal card wherever the two meet (b always; a and c when lifted to fit)
   const over = !!cr && top + mt < cr.bottom && top + mt + h > cr.top;
-  const z = over ? String((parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1) : '';
+  // (fix-landscape-notice: over the resting sheet where it meets it — the sheet stands over the feed otherwise)
+  const pr = overSheet && notices && !over ? doc.getElementById('panel')?.getBoundingClientRect() : null;
+  const onSheet = !!pr && pr.height > 0 && top + mt + h > pr.top;
+  const z = over ? String((parseInt(getComputedStyle(card).zIndex, 10) || 21) + 1) : onSheet ? String((parseInt(getComputedStyle(doc.getElementById('panel')).zIndex, 10) || 22) + 1) : '';
   if (feed.style.zIndex !== z) feed.style.zIndex = z;
 }
 

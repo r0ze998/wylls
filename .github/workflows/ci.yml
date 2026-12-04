@@ -1544,7 +1544,7 @@ jobs:
           ORIGIN: https://${{ github.repository_owner }}.github.io
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 6
-        run: node test-gaps-33-race.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2
+        run: node test-gaps-33-race.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 3
       # test-gaps-22 (#391 the ㉔-3 Relations re-land after merge-live-381's LIVE failure, #396 fix-loop41, #388 fix-v373):
       # before joining, 8 sizes x EN/JA: the Relations button never goes back and forth (raw frames, no "explained" move),
       # 6 IMMEDIATE real clicks / taps (no stillness wait) each toggle its card, every pointer event is the button's, the
@@ -1777,6 +1777,9 @@ jobs:
           # under the upright notice: the one on top holds the focus, no page error ("Maximum call stack size exceeded"),
           # then "Keep looking" takes it. Joins through the page (signs), so here: a keyless test join is not saved
           node smoke-result-reload.mjs --view 390x844,1440x900,667x375 --lang en,ja
+          # recs-a11y (owner 2026-12-04: the recommended options): the drawer's Escape / "Close" give the focus back to the
+          # tab that opened it (Q-A11Y-4), and the other keyboard / screen-reader answers listed in the script's header
+          node smoke-recs-a11y.mjs --view 1440x900,390x844,667x375 --lang en,ja
       # test-gaps-29: every browser script of the play-through logged its launches, every browser muted
       - name: Every browser this job started ran muted (the runtime belt's log)
         env:
