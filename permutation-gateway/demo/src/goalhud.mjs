@@ -341,6 +341,8 @@ export const TEXT = {
     raceRival: (who, path, left) => (left === 0 ? `Race: ${who} (${path}) — its win is being confirmed` : left === null ? `Closest rival: ${who} (${path})` : `Race: ${who} (${path}) — about ${turnsEn(left)} to win`),
     raceYou: (path, left) => (left === null ? `You: ${path}` : left === 0 ? `You: ${path}, being confirmed` : `You: ${path}, about ${turnsEn(left)}`),
     raceNone: 'You: nothing started yet',
+    // (recs-race Q-LP50-1 (a)) nations that would win together on one path: "Borealis + Ember"
+    raceWith: names => [].concat(names).join(' + '),
     // (owner Q-LP46-2 (a): the result screen's "Final standings" — every nation's best path at the result; Unciv, Freeciv,
     //  Civ V and Civ VII show every player at the end: research-lategame §3)
     standings: 'Final standings',
@@ -588,6 +590,7 @@ export const TEXT = {
     raceRival: (who, path, left) => (left === 0 ? `競争：${who}（${path}）勝ちを確かめています` : left === null ? `いちばん近いライバル：${who}（${path}）` : `競争：${who}（${path}）勝利まで約${left}ターン`),
     raceYou: (path, left) => (left === null ? `あなた：${path}` : left === 0 ? `あなた：${path}（確かめています）` : `あなた：${path}（約${left}ターン）`),
     raceNone: 'あなた：まだどの道も始めていません',
+    raceWith: names => [].concat(names).join('と'),
     standings: '最終順位',
     standYou: n => `${n}（あなた）`,
     standWon: '勝ち',
@@ -1801,7 +1804,7 @@ export function cardHtml(m, t = T(), { composing = false, alertAt = new Map(), g
   }
   const head = `<header>${flagSvg(m.player ?? null).replace('width="26" height="30"', 'width="16" height="19"')}<span>${esc(sm || em || xm || dm ? t.titleAny : t.title)}</span>${m.posted && m.result ? `<button type="button" class="dg-pill dg-again" data-demo-reset="now">${esc(t.result(m.result.state))}</button>` : `<span class="dg-pill">${m.posted ? esc(m.confirming ? t.pillConfirming(m.need) : t.pill(m.capturedLong, m.need)) + (sm ? ` · ${esc(t.pillSci(sm.known, sm.need))}` : '') + (em ? ` · ${esc(t.pillEco(em.pct))}` : '') + (xm ? ` · ${esc(t.pillExp(xm.mine ? xm.held : 0, xm.hold))}` : '') + (dm ? ` · ${esc(t.pillDip(dm.streak?.nation === m.player ? dm.streak.count : 0, dm.streakNeed))}` : '') : ''}</span>`}<button type="button" data-dg="fold" aria-expanded="${folded ? 'false' : 'true'}">${esc(folded ? t.unfold : t.fold)}</button></header>`;
   // (recs-lp45-46, Q-LP46-1 (a): the race line under the header, in the folded card too — a phone shows only the header)
-  const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}" data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${esc(raceLine(m.race, t))}</p>` : '';
+  const race = m.posted && !m.result && m.race ? `<p class="dg-race" data-dg-race="${m.race.rival?.nation ?? ''}"${m.race.rival?.with?.length ? ` data-dg-race-with="${m.race.rival.with.join(' ')}"` : ''} data-dg-race-path="${esc(m.race.rival?.path ?? '')}">${esc(raceLine(m.race, t))}</p>` : '';
   return `${head}${race}<div class="dg-body">${body}</div>`;
 }
 /**
@@ -1917,6 +1920,12 @@ export function raceWords(p, t = T(), you = false) {
 }
 /** A path the player has begun: a castle taken, a tech known or science given, any of its great work, the marker held. */
 const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science' ? p.k > 0 || (scienceModel(g)?.techs ?? []).some(x => !x.known && x.pledged > 0) : p.path === 'diplomacy' ? p.k > 0 || p.votes > 0 : p.frac > 0);
+/** (recs-race Q-LP50-1 (a)) Two rivals "about equally close": within this many turns of each other. */
+export const RACE_TIE = 2;
+/** A path's ranking turn (the unfloored judge's turn, else the turns left, else a council's due), or null. */
+const raceKey = p => p.rank ?? p.left ?? p.due ?? null;
+/** (Q-LP50-1) An estimate — a rival's science pace — rather than a fixed turn (castle reach, council, marker hold). */
+const isEstimate = (p, g) => p.path === 'science' && p.left !== 0 && p.nation !== g.player;
 /** The sooner of two paths: a known `left` first, the smaller (fix-loop52: `rank`, the unfloored judge's turn, when the path has one); then the further along. */
 const sooner = (a, b) => { const la = a.rank ?? a.left ?? a.due ?? null, lb = b.rank ?? b.left ?? b.due ?? null; return (la !== null) - (lb !== null) || (la !== null && lb !== null ? lb - la : 0) || a.frac - b.frac; };
 /**
@@ -1947,11 +1956,28 @@ export function raceModel(g) {
   const own = ownWinReached(g), ownAt = own ? ownReachTurn(g) : null;
   const canWin = (n, p) => !own || (p.left === 0 && !(p.path === 'territory' && ownAt !== null && (reachTurnOf(g, n, p.path) ?? -Infinity) > ownAt));
   let rival = null;
+  const cands = [];
   for (let n = 0; n < nations; n++) {
     if (n === g.player) continue;
-    for (const p of pathsOf(g, n, at)) if ((p.left !== null || p.frac > 0) && canWin(n, p) && (!rival || sooner(p, rival) > 0)) rival = { nation: n, ...p };
+    for (const p of pathsOf(g, n, at)) if ((p.left !== null || p.frac > 0) && canWin(n, p)) { cands.push({ nation: n, ...p }); if (!rival || sooner(p, rival) > 0) rival = { nation: n, ...p }; }
   }
   if (rival && rival.left !== 0 && ownWinReached(g)) rival = null;
+  // (recs-race, owner Q-LP50-1 (a), inbox 2026-12-03-0654) On a tie — the named rival's turn (a castle reach, a council's
+  //  turn, the marker's hold: fixed dates) within RACE_TIE turns of a rival's science ESTIMATE — the estimate is named
+  //  first: it is the one that may come sooner (loop-play50 d: council turn 153 named for 26 turns, Borealis + Ember won by
+  //  science at 151). A path already reached (`left` 0) is never displaced.
+  if (rival && rival.left !== 0 && !isEstimate(rival, g)) {
+    const kr = raceKey(rival);
+    const est = kr === null ? [] : cands.filter(c => isEstimate(c, g) && raceKey(c) !== null && Math.abs(raceKey(c) - kr) <= RACE_TIE).sort((a, b) => sooner(b, a));
+    if (est.length) rival = est[0];
+  }
+  // (Q-LP50-1 (a), research-lp50 P1–P3: Freeciv "Team victory to …", Civ VI / Civ V name a team as one) Nations on the
+  //  same path at the same turn win together: they are named together, "Borealis + Ember (science 2/3)" — same words,
+  //  same turns.
+  if (rival && rival.left !== null) {
+    const words = raceWords(rival, TEXT.en), with_ = cands.filter(c => c.nation !== rival.nation && c.path === rival.path && c.left === rival.left && raceWords(c, TEXT.en) === words).map(c => c.nation);
+    if (with_.length) rival = { ...rival, with: [...new Set(with_)].sort((a, b) => a - b) };
+  }
   const mine = pathsOf(g, g.player, at).filter(p => begun(g, p)).sort((a, b) => sooner(b, a));
   // (fix-429: with no rival on any path yet the line says the player's own path alone; null only with neither)
   if (!rival && !mine.length) return null;
@@ -1965,7 +1991,8 @@ export function raceLine(r, t = T()) {
 }
 /** (recs-race) The rival's half of the race line. Pure. */
 function rivalWords(rv, t) {
-  const who = nationName(rv.nation);
+  // (Q-LP50-1 (a)) co-winners on one path named together
+  const who = rv.with?.length ? t.raceWith([rv.nation, ...rv.with].map(nationName)) : nationName(rv.nation);
   // (Q-LP49-2 (a)) a rival one council from winning (chosen need − 1 times in a row, the next council known)
   if (rv.path === 'diplomacy' && rv.left === null && rv.k === rv.need - 1 && Number.isInteger(rv.next)) return t.raceDip(who, t.race.dipDue(rv.k, rv.need), rv.next, rv.now);
   return t.raceRival(who, raceWords(rv, t), rv.left);

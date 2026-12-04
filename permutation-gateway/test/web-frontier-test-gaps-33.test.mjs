@@ -52,11 +52,18 @@ function wantRival(g) {
   const ps = rivalPaths(g, g.turn).filter(p => p.left !== null || p.frac > 0);
   if (!ps.length) return null;
   const timed = ps.filter(p => p.left !== null);
-  if (timed.length) { const min = Math.min(...timed.map(p => p.left)), tie = timed.filter(p => p.left === min), far = Math.max(...tie.map(p => p.frac)); return tie.find(p => p.frac === far); }
+  const first = list => { const min = Math.min(...list.map(p => p.left)), tie = list.filter(p => p.left === min), far = Math.max(...tie.map(p => p.frac)); return tie.find(p => p.frac === far); };
+  if (timed.length) {
+    const w = first(timed);
+    // (recs-race, owner Q-LP50-1 (a)) a fixed turn within 2 turns of a rival's science estimate: the estimate first
+    const est = w.left !== 0 && w.path !== 'science' ? timed.filter(p => p.path === 'science' && p.left !== 0 && Math.abs(p.left - w.left) <= 2) : [];
+    return est.length ? first(est) : w;
+  }
   const far = Math.max(...ps.map(p => p.frac));
   return ps.find(p => p.frac === far);
 }
-const raceP = html => [...html.matchAll(/<p class="dg-race" data-dg-race="(\d*)" data-dg-race-path="(\w*)">([^<]*)<\/p>/g)];
+// (recs-race Q-LP50-1 (a): co-winners on one path carry data-dg-race-with, between the nation and the path)
+const raceP = html => [...html.matchAll(/<p class="dg-race" data-dg-race="(\d*)"(?: data-dg-race-with="[\d ]+")? data-dg-race-path="(\w*)">([^<]*)<\/p>/g)];
 
 /** One real game, every look kept. `research`: the player also researches (seeded: 1–3 Libraries, some turns skipped). */
 async function looksOf({ nation, strategy, seed = 1, research = false, after = AFTER + 3 }) {
