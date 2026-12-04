@@ -804,6 +804,14 @@ let sheetRef = null;
 const phone = () => !!globalThis.matchMedia?.(`(max-width: ${PHONE_MAX}px)`).matches;
 // (one answer for everything that moves: fx/motion.mjs, the system's setting and the player's own)
 const calm = () => fxMotion() !== 'full';
+/** (recs-a11y, owner Q-A11Y-5 (b)) The player's own "Motion: Reduced / Off" stills the page's CSS animations as the
+ *  system's reduce-motion setting does: a class on <html> (frontier.css `html.motion-calm`, the same rule as its
+ *  `prefers-reduced-motion: reduce` block) — WCAG 2.2 SC 2.2.2 Pause, Stop, Hide (the visiting traveler's bob loops). */
+function syncMotionClass() {
+  const root = globalThis.document?.documentElement;
+  const on = ['reduced', 'off'].includes(FS.ui?.effects);
+  if (root && root.classList.contains('motion-calm') !== on) root.classList.toggle('motion-calm', on);
+}
 let drawerKind;            // the kind applied last (undefined before the first render)
 let drawerClear = null;    // the timer that empties a closed drawer after it has slid away
 /** Where the camera was before a drawer or a battle took it (hud/camkeep.mjs). */
@@ -877,6 +885,8 @@ const drawerPress = makePressGate();
 // (fix-kb2: the name of the drawer control the keyboard was on, carried across a write — hud/kbfocus.mjs)
 let drawerKb = null;
 const kbModality = kbfocus.trackModality();
+// (recs-a11y, owner Q-A11Y-4 (b)) the control that opened the drawer: Escape and "Close" give the keyboard back to it
+let drawerOpener = null;
 globalThis.document?.addEventListener?.('pointerdown', e => { if (e.target?.closest?.('#panel-body')) drawerPress.down(); }, true);
 for (const ev of ['pointerup', 'pointercancel']) globalThis.document?.addEventListener?.(ev, () => { const redraw = drawerPress.up(); if (redraw) setTimeout(redraw, 0); }, true);
 // (the hand's bar and its card — the forts' list, the muster — are written by renderHand, outside the drawer: each has a
@@ -917,6 +927,8 @@ function renderDrawer(markupOf) {
   const view = `${d?.kind ?? ''}|${FS.mode}`;
   const same = view === lastPanelView;
   lastPanelView = view;
+  // (Q-A11Y-4: a drawer that opens, or opens another view, learns its opener — the control the focus was on outside it)
+  if (d && !same) drawerOpener = kbfocus.nameOpener($('panel'), drawerOpener);
   // (round 21: a card's entrance plays when the drawer's view is new, not on each rewrite of the same view — the first
   //  village's welcome fades in from nothing, and a rewrite while an order was being sent restarted it again and again: the
   //  recorded ×30 world showed the drawer's paper blank under its title; frontier.css [data-fresh])
@@ -956,6 +968,7 @@ function renderDrawer(markupOf) {
 
 function renderPlay() {
   nationChatTick();
+  syncMotionClass();
   wideModeRef?.validateFocus();
   // (the stage mark of the page follows the same answer as the plate, in the same render: never a village's plate over a waiting dock)
   renderChips();
@@ -1013,6 +1026,7 @@ function focusDrawerHead() {
 }
 
 function renderMode() {
+  syncMotionClass();
   renderDrawer(() => modePanel(FS));
   renderRail();
   renderMinimap();
@@ -3440,8 +3454,38 @@ function renderFeed() {
     ...(FS.replayAsk ? [{ id: 'replay', markup: replayNotice(FS.replayAsk) }] : []),
     ...feed.stackOrder(stripItem, toasts, { alarmsFirst: phone() })];
   syncStack(el, items);
+  sayFeed(el);
   publishNoGo();
   renderAwayEntry();
+}
+/**
+ * (recs-a11y, owner Q-A11Y-3 (b)) The notices' one live region: #feed-say (visually hidden, aria-live="polite"), beside the
+ * stack. A notice that comes — or whose words change (the order's progress) — is said there as a text copy: its words
+ * with the separators only a reader sees (hud/feed.mjs `said`), without its buttons, its icons or a hidden part, as a new
+ * line of the region. A refusal
+ * (role="alert", hud/status.mjs) still speaks for itself, at once. Nothing is said twice: the copy said last per notice is kept.
+ */
+const feedSaid = new Map();
+function sayFeed(el) {
+  const out = $('feed-say');
+  if (!out || !el?.children) return;
+  const fresh = [], seen = new Set();
+  for (const node of el.children) {
+    const id = node.dataset?.key;
+    if (!id || node.classList.contains('leaving') || node.getAttribute('aria-hidden') === 'true') continue;
+    seen.add(id);
+    if (node.getAttribute('role') === 'alert') { feedSaid.set(id, null); continue; }
+    const copy = node.cloneNode(true);
+    for (const x of copy.querySelectorAll('button, a, svg, [aria-hidden="true"], .toast-acts, .turn-acts')) x.remove();
+    const text = (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (text && feedSaid.get(id) !== text) fresh.push(text);
+    feedSaid.set(id, text);
+  }
+  for (const id of [...feedSaid.keys()]) if (!seen.has(id)) feedSaid.delete(id);
+  // (each copy is a line ADDED to the region — a polite region says additions; a second notice in the same moment does not
+  //  replace the first before it was said — and only the last few lines are kept)
+  for (const text of fresh) { const p = globalThis.document.createElement('p'); p.textContent = text; out.append(p); }
+  while (out.children.length > 4) out.firstElementChild.remove();
 }
 /** How long a notice of how a fight ended waits for that fight's battle to be told (ms), and the timer that shows it. */
 const OUTCOME_BEAT_MS = 1500;
@@ -3525,7 +3569,7 @@ function syncStack(el, items) {
       const tpl = globalThis.document.createElement('template');
       tpl.innerHTML = markup;
       const next = tpl.content.firstElementChild;
-      if (next) { node.className = `${next.className} shown`; node.setAttribute('role', next.getAttribute('role') ?? 'status'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
+      if (next) { node.className = `${next.className} shown`; if (next.hasAttribute('role')) node.setAttribute('role', next.getAttribute('role')); else node.removeAttribute('role'); node.replaceChildren(...next.childNodes); stackHtml.set(node, markup);
         // (verify-pr137: and its hover title — a caravan's careful account, LP7-8 — follows a change of language too;
         //  it stayed in the first language while the toast's words changed)
         if (next.hasAttribute('title')) node.setAttribute('title', next.getAttribute('title')); else node.removeAttribute('title'); }
@@ -4021,7 +4065,7 @@ async function playAsked(p, q, bell) {
 /** The notice of a replay asked for outside a report (FS.replayAsk): being read, or not read with the way to ask again. */
 function replayNotice(a) {
   const again = html`<button type="button" class="btn small primary" data-act="battle-play" data-p="${a.p}" data-q="${a.q}" data-bell="${a.bell}">${icon('return')}${L`もう一度読み込む`}</button>`;
-  return html`<div class="toast replay-ask" role="status" data-state="${a.state}"><span class="toast-icon">${icon(a.state === 'failed' ? 'alert' : 'hourglass')}</span>
+  return html`<div class="toast replay-ask" data-state="${a.state}"><span class="toast-icon">${icon(a.state === 'failed' ? 'alert' : 'hourglass')}</span>
     <span class="toast-text">${a.state === 'failed' ? L`戦いを読み込めませんでした（ターン ${fmtNum(a.bell)}）。戦いがなかったという意味ではありません。記録はそのままです。` : L`戦いを読み込んでいます…`}</span>
     ${a.state === 'failed' ? html`<span class="toast-acts">${again}</span>` : ''}
     <button type="button" class="toast-x" data-act="replay-dismiss" aria-label="${L`閉じる`}">${icon('close')}</button></div>`;
@@ -4192,7 +4236,15 @@ function shutDrawer({ focus = false } = {}) {
   if (!FS.selected) { FS.actor = null; FS.mapNote = null; }
   if (FS.mode === 'play') ACTIONS.tab({ tab: 'map' }); else invalidate('panel');
   invalidate('map', 'panel', 'tabs', 'rail');
-  if (focus) $('frontier-map')?.focus({ preventScroll: true });
+  if (focus) giveBackDrawerFocus();
+}
+/** (recs-a11y, owner Q-A11Y-4 (b), loop-play57 nit-2) The drawer closed by Escape or its "Close": the keyboard goes back
+ *  to the control that opened it (APG dialog pattern, SC 2.4.3); the map when that control is not on the page any more. */
+function giveBackDrawerFocus() {
+  const doc = globalThis.document, to = kbfocus.findOpener(drawerOpener, $('panel'), doc);
+  drawerOpener = null;
+  if (to) { to.focus({ preventScroll: true }); if (doc?.activeElement === to) return; }
+  $('frontier-map')?.focus({ preventScroll: true });
 }
 
 const LOCAL_RETURN_ACTS = Object.freeze(['local-return-prepare', 'local-return-send', 'local-return-reconcile']);
@@ -4389,7 +4441,8 @@ export const HUD_ACTIONS = {
     ACTIONS.tab(d);
     invalidate('rail');
   },
-  'drawer-close': () => shutDrawer({ focus: !phone() }),
+  // (Q-A11Y-4, loop-play57 nit-2: on a phone too when "Close" is pressed by key — after a tap nothing is moved)
+  'drawer-close': () => shutDrawer({ focus: !phone() || kbModality() === 'key' }),
   // an order is written on the map, whatever screen it was started from: the drawer shows the order, the map its reach
   compose: d => {
     // (2026-11-17, ⑦: the draft the entry returned, or nothing — a host that is not there any more opens none, and the
