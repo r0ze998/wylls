@@ -586,7 +586,10 @@ test('recs-race Q-LP49-1 (a): each council shows what it counted (card line + no
   const a1 = goalAlerts(at([chosenMe]), at([chosenMe, rec.sessions[0]]));
   assert.deepEqual(a1.map(x => x.kind), ['dipEnded', 'dipNobody']);
   assert.equal(alertNotice(a1[0]).words.en, 'Your council streak ended (0/2).');
-  assert.match(alertNotice(a1[1]).words.en, /^Turn 50 council: you \d votes/);
+  // (fix-loop60, loop-play60 nit-1: the notice has its own turn stamp, so the line does not repeat "Turn 50")
+  assert.match(alertNotice(a1[1]).words.en, /^Council: you \d votes/);
+  assert.match(alertNotice(a1[1]).words.ja, /^会議：あなた \d票/);
+  assert.doesNotMatch(alertNotice(a1[1]).words.en, /Turn 50/);
   assert.equal(WARNING(a1[1]), false);
   // a council that chose the player keeps its own notice only; one that chose a rival breaks the streak too
   const rival = { bell: 50, chosen: 4, streak: 1, total: [0, 0, 0, 0, 3, 0], spend: {} };
