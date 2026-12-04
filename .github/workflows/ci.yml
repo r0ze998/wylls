@@ -1405,6 +1405,17 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
         timeout-minutes: 8
         run: node fix-vfl59-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
+      # fix-vfl59v (Q-VFL59V-1 (a), DRAFT — waits for r0ze): the same with the goal card FOLDED — stacked world-goal warnings
+      # (3 and 5) begin under the folded card, are cut above the plate and scroll inside, never over its header or Show; a real
+      # tap on Show with the notice up opens the card (race line and Fold uncovered), a real tap on × dismisses it. EN + JA.
+      - name: Walletless demo, upright with the goal card folded stacked warnings never cover its header or Show (Playwright; nothing signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          ORIGIN: https://${{ github.repository_owner }}.github.io
+          BASE: /${{ github.event.repository.name }}/
+        timeout-minutes: 8
+        run: node fix-vfl59v-check.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE"
       # test-gaps-33 (#429 recs-lp45-46 + #427, merged over #389's freeze): the goal card's ONE race line as the PAGE draws
       # it, joined by the world's keyless test join (#429's own browser check, smoke-recs-lp45-46, joins through the page
       # and signs: key-tests / by hand only) — one line between header and body, inside the card and on screen, card

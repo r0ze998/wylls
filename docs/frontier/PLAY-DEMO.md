@@ -321,7 +321,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
     scrolls inside, and nothing waits — an attack warning is not delayed (fix-lp59-upright, Q-LP59-1 (a)). With the drawer closed (upright), notices that
     do not fit between the open card and the bottom plate (several warnings of one turn, a tall "This turn" card) begin
     under the card and are cut above the plate; scroll inside the notice for the rest. They never cover the race line or
-    "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). While you are choosing where a host marches (the
+    "Fold", and nothing waits (fix-vfl59, Q-VFL59-1 (a)). The same with the card folded: a tall notice begins under the
+    folded card and never covers its header or "Show" (fix-vfl59v, Q-VFL59V-1 (a), draft — waits for the owner's answer). While you are choosing where a host marches (the
     order sheet up), notices wait: they come back when the order is sent or cancelled (Q-LP37-5 a). Their 45 s on
     screen does not run while they wait, so a long choice loses none of them (Q-LP39-1 a). When more than 3 came while
     you chose, one line says so: "While you chose: N notices — More → Notifications" (Q-LP39-1 b).
