@@ -11,6 +11,10 @@
 //   R56 (Q-LP56-1 (b), loop-play56 nit-2) the world played to its end (the clock skipped); the result screen closed by key —
 //       Escape (en) or Enter on "Keep looking" (ja) —: the focus is on the goal card's result button ("You won — Play
 //       again" / 「勝利 — もう一度遊ぶ」, or the lost one), in sight; the next Tab leaves it for the card's next control
+//   A2  (Q-A11Y-2 (c)) the controls standing on the map — Travelers, Relations, a traveler marker, the map tools — reached
+//       by Tab show the two-colour ring of WCAG C40, as the page's own map tools already did (frontier.css
+//       .map-btn:focus-visible): a light brass outline (#f0d48a) inside a dark halo (box-shadow rgba(8,18,16,.8) 7 px, which
+//       reaches 2 px past the ring); brass against the halo laid on white ≥ 3:1
 import { chromium } from 'playwright-core';
 import { muted } from '../../scripts/browser/muted.mjs';
 import { parseArgs } from 'node:util';
@@ -105,6 +109,30 @@ async function a4(TAG, page, phone) {
   }
 }
 
+/** A2: the two-colour focus ring on the map's own controls. */
+async function a2(TAG, page) {
+  const SELS = ['#demo-trav-list', '#demo-rel-btn', '#demo-travelers .demo-trav', '.map-tools button'];
+  const lum = ([r, g, b]) => { const f = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const shows = sel => page.evaluate(s => [...document.querySelectorAll(s)].some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'), sel);
+  for (const sel of SELS) {
+    // (a traveler's marker stands on the map only while one is on the road in sight: the clock is skipped until one is)
+    for (let i = 0; i < 40 && sel.includes('.demo-trav') && !(await shows(sel)); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(400); }
+    if (!(await page.evaluate(s => [...document.querySelectorAll(s)].some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'), sel))) { say(`  (skip ${sel}: not on screen in this view)`); continue; }
+    await page.evaluate(() => document.activeElement?.blur?.());
+    const n = await tabTo(page, `${sel}`, 300);
+    await sleep(500);   // (the controls' own transitions: read the ring once it has settled)
+    const st = await page.evaluate(() => { const a = document.activeElement, c = getComputedStyle(a); return { fv: a.matches(':focus-visible'), oc: c.outlineColor, ow: c.outlineWidth, os: c.outlineStyle, bs: c.boxShadow }; });
+    const rgb = t => (t.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    const hc = st.bs.match(/rgba?\([^)]*\)/)?.[0] ?? '', alpha = Number((hc.match(/[\d.]+/g) ?? [])[3] ?? 1);
+    const spread = Number(st.bs.match(/0px 0px 0px (\d+)px/)?.[1] ?? 0);
+    // (the halo as it shows on white map ground: its colour at its alpha over #fff)
+    const halo = rgb(hc).map(c => Math.round(c * alpha + 255 * (1 - alpha))), brass = rgb(st.oc);
+    const ok = n > 0 && st.fv && st.os === 'solid' && parseFloat(st.ow) >= 2 && brass.join() === '240,212,138' && rgb(hc).join() === '8,18,16' && alpha >= 0.8 && spread >= parseFloat(st.ow) + 2 && ratio(brass, halo) >= 3;
+    check(ok, `${TAG} A2 ${sel} by Tab (×${n}): ring ${st.ow} ${st.os} ${st.oc}, halo ${st.bs}${brass.length === 3 && halo.length === 3 ? ` (brass vs halo ${ratio(brass, halo).toFixed(1)}:1)` : ''}`);
+  }
+}
+
 /** R56: after the result screen, the card's result button. */
 async function r56(TAG, page, lang, vh) {
   for (let i = 0; i < 900 && !(await page.evaluate(() => !!document.getElementById('demo-result'))); i++) { await page.evaluate(() => globalThis.__wyllsDemo.skip(12_000)); await sleep(100); }
@@ -129,6 +157,7 @@ for (const view of opt.view.split(',')) for (const lang of opt.lang.split(',')) 
   const { ctx, page, problems, phone } = await open(view, lang);
   try {
     if (on('a4')) await a4(TAG, page, phone);
+    if (on('a2')) await a2(TAG, page);
     if (on('r56')) await r56(TAG, page, lang, Number(view.split('x')[1]));
     if (opt.shots) await page.screenshot({ path: `${opt.shots}/${TAG}-end.png` }).catch(() => {});
     check(problems.length === 0, `${TAG}: no page error${problems.length ? ` (${problems.slice(0, 3).join(' | ')})` : ''}`);

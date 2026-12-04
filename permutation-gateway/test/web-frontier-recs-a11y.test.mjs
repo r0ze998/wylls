@@ -71,3 +71,12 @@ test('Q-LP56-1 (b), loop-play56 nit-2: the result screen closed ("Keep looking" 
   assert.match(g, /result: s => \(s === 'won' \? 'You won — Play again' : 'You lost — Play again'\),/);
   assert.match(g, /result: s => \(s === 'won' \? '勝利 — もう一度遊ぶ' : '敗北 — もう一度遊ぶ'\),/);
 });
+
+test('Q-A11Y-2 (c): the demo\'s controls standing on the map draw the two-colour ring (C40) the page\'s map tools draw', () => {
+  const RING = 'outline:3px solid #f0d48a;outline-offset:2px;box-shadow:0 0 0 7px rgba(8,18,16,.8)';
+  assert.ok(read('../demo/src/travelhud.mjs').includes(`#demo-trav-list:focus-visible,.demo-trav:focus-visible{${RING}}`));
+  assert.ok(read('../demo/src/relhud.mjs').includes(`#demo-rel-btn:focus-visible{${RING}}`));
+  const css = read('../../permutation-server/web/frontier/frontier.css');
+  assert.match(css, /--brass-hi: #f0d48a;/, 'the ring is the theme\'s own light brass');
+  assert.match(css, /\.map-btn:focus-visible, [^{]*\{ box-shadow: 0 0 0 7px rgba\(8,18,16,\.8\); \}/, 'the page\'s map tools: the same halo');
+});
