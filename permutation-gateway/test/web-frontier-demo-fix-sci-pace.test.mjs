@@ -47,19 +47,19 @@ test('sciStartOffset: 1 only when the first tech came exactly one turn after the
   assert.equal(H.sciStartOffset(1, 31, 50), 1, 'cost 50 = 30 turns at 10 an hour: 31 → 1');
 });
 
-test('game d (loop-play50 BREAK-1): start 43, learns 80/116 → third at 152, judged 151 — every count exact to the judged turn', () => {
+test('game d (loop-play50 BREAK-1): start 43, learns 80/116 → third at 152, judged 152 (Q-VP436-1 (b): the learn bell) — every count exact to the judged turn', () => {
   for (let t = 81; t <= 150; t++) {
     const g = rec({ turn: t, sci: t < 116 ? [80, null, null, null] : [80, 116, null, null] });
     // was 154 − t (k 1) / 153 − t (k 2) with #444 alone: the first tech's 37 turns read as a slower pace
-    assert.equal(sciOf(g, 1).left, Math.max(1, 151 - t), `t${t}: Borealis — judged t151`);
-    assert.equal(sciOf(g, 4).left, Math.max(1, 151 - t), `t${t}: Ember, the same pace, the same count`);
+    assert.equal(sciOf(g, 1).left, Math.max(1, 152 - t), `t${t}: Borealis — judged t152`);
+    assert.equal(sciOf(g, 4).left, Math.max(1, 152 - t), `t${t}: Ember, the same pace, the same count`);
   }
-  assert.equal(H.sciLeft(H.scienceModel(rec({ turn: 81, sci: [80, null, null, null] })), 1, 81), 71, 'sciLeft: to the stamp 152 (the judge lag is pathsOf\'s)');
+  assert.equal(H.sciLeft(H.scienceModel(rec({ turn: 81, sci: [80, null, null, null] })), 1, 81), 71, 'sciLeft: to the stamp 152 (the judge lag is pathsOf\'s — 0 since Q-VP436-1 (b))');
   assert.equal(H.sciLeft(H.scienceModel(rec({ turn: 117, sci: [80, 116, null, null] })), 1, 117), 35);
 });
 
-test('the even pace (start before its turn\'s npc step) is unchanged: start 43, learns 79/115 → judged 150', () => {
-  for (const [t, want] of [[80, 70], [116, 34], [149, 1]]) assert.equal(sciOf(rec({ turn: t, sci: t < 115 ? [79, null, null, null] : [79, 115, null, null] }), 1).left, want, `t${t}`);
+test('the even pace (start before its turn\'s npc step) is unchanged: start 43, learns 79/115 → judged 151 (Q-VP436-1 (b)) ', () => {
+  for (const [t, want] of [[80, 71], [116, 35], [149, 2]]) assert.equal(sciOf(rec({ turn: t, sci: t < 115 ? [79, null, null, null] : [79, 115, null, null] }), 1).left, want, `t${t}`);
 });
 
 test('no offset while another nation\'s tech made one of the rival\'s techs cheaper (a researching player): the count is as before, never sooner', () => {
