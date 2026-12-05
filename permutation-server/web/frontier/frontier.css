@@ -1939,7 +1939,8 @@ body[data-title="up"] .dial-pop { display: none; }
 .res-more-ic { width: 10px; height: 10px; }
 .map-tools { align-items: flex-end; }
 .map-btn[data-worded] { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 12px 0 9px; border-radius: 19px; }
-.map-btn-text { font-size: var(--t1); font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
+/* typography-pass: the button's own text took the UA button font (Arial), not the page's UI family */
+.map-btn-text { font-family: var(--ui); font-size: var(--t1); font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
 @media (max-width: 759px) {
   /* two tokens and the chip: nothing scrolls, nothing is cut */
   .res-strip { overflow: hidden; -webkit-mask-image: none; mask-image: none; }
