@@ -119,7 +119,12 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost (held 64/65)" / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
-  science takes about 90." (reports/paths-balance.md §1–2). With no rival on any path yet the line is your own part alone.
+  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
+  castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
+  first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
+  picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
+  Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -907,8 +912,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2335`–`2415` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2454` (`revealInCard`), `goalhud.mjs:2474` (`resultClosedFocus`), `goalhud.mjs:2480` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2369`–`2449` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2488` (`revealInCard`), `goalhud.mjs:2508` (`resultClosedFocus`), `goalhud.mjs:2514` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
