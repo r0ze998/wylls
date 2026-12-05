@@ -356,8 +356,10 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   100 troops × 1.12 for every earlier wave (100, 112, 125, 140 …).
 - **Borealis is one turn later** (owner Q-RI21-1 (d), 2026-12-05): in every game, Borealis marches on the same rhythm one
   turn after the others (turns 29, 39, 49 …; late waves too), as the leader or as the nation whose turn it is. The card's
-  "Next rival attack wave" is the others' turn, so when Borealis is your rival leader (you play Fjordal) its host comes a
-  turn after the card's wave. (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
+  "Next rival attack wave in N turns (about M troops a host)" is your rival LEADER's own wave (owner Q-RB-1 (b),
+  2026-12-05): when Borealis is your rival leader (you play Fjordal) it counts to Borealis's turn — on turn 38 it says
+  "in 1 turn", the troops of Borealis's wave. With another leader it is the others' turn; when Borealis marches there
+  as the nation whose turn it is, its host still comes a turn after the card's wave. (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
   then ties Borealis's castles at 91 and wins; Dunmar's great-work player loses to Fjordal's castles at 92.)
 - **The rival leader** is the nation two along from yours. It marches every wave with 20 % more troops. It races you
   for castles. It takes back its own castle, stops a nation that has captured 2 or more castles (yours first), strengthens what it holds,

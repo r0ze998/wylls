@@ -13,7 +13,7 @@ import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import * as G from '../screens/demogoal.mjs';
 import * as D from '../screens/demodiplo.mjs';
-import { voteDecides, TEXT } from '../demo/src/goalhud.mjs';
+import { voteDecides, cardModel, TEXT } from '../demo/src/goalhud.mjs';
 
 /** The science test player of web-frontier-demo-science.test.mjs (3 Libraries, then the open tech with the least left). */
 async function sciencePlayer(nation, goal = true) {
@@ -136,4 +136,64 @@ test('Q-I21-2 (b): the page — the record carries aidGiven; "your vote decides"
   assert.equal(voteDecides({ ...d, rules: { ...d.rules, tieBreak: 'none' } }, 0, 20), null, 'old rule: a tie chooses nobody, so the vote decides nothing');
   assert.match(TEXT.en.dipRule(3, 2, 30, 50), /with the most votes of all, is chosen \(on a tie, the one that delivered the most aid\)\./);
   assert.match(TEXT.ja.dipRule(3, 2, 30, 50), /票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。/);
+});
+
+// Q-RB-1 (b), owner r0ze 2026-12-05 11:32 (inbox 2026-12-05-1132-r0ze-rb1.md): the card's "Next rival attack wave in N
+// turns (about M troops a host)" is the rival LEADER's own next wave — Borealis's +1 counted. Display only.
+async function idleWaves(nation, goal = true, turns = 70) {
+  let real = 1_000_000;
+  const live = createLive({ viewer: await W.viewer({ keyless: true }), keyless: true, stage: 'none', opening: true, territory: true, nations: true, landUpkeep: true, landClaim: true,
+    turn: 12, delay: 3, landMs: 400, wall: () => real, goal });
+  live.seen(); real += 4_000; live.clock();
+  assert.equal(live.testPlay.join(nation).ok, true);
+  const said = [];
+  for (let i = 0; i < turns * 4; i++) {
+    real += 3_000; live.clock();
+    const g = live.goal();
+    if (g.result) break;
+    if (g.nextWave !== null) said.push({ turn: g.turn, at: g.nextWave, troops: g.waveTroops, wave: g.wave, card: cardModel(g).nextWave });
+  }
+  return { live, g: live.goal(), said };
+}
+/** Every reading against the bells the leader's own wave hosts really left (goal log): the next one not yet sent. */
+function againstLeader(live, g, said, L) {
+  const log = live.goalLog().filter(x => x.kind === 'wave' && x.nation === L), sent = [...new Set(log.map(x => x.bell))].sort((a, b) => a - b);
+  const waveOf = new Map(log.map(x => [x.bell, x.wave]));
+  let n = 0;
+  for (const x of said) {
+    const next = sent.find(b => b >= x.turn), after = sent.find(b => b > x.turn);
+    if (next === undefined || (next === x.turn && after === undefined)) continue;
+    const want = x.at === next ? next : after;
+    assert.ok(x.at === next || (next === x.turn && x.at === after), `turn ${x.turn}: the card says ${x.at}, the leader ${L} sends at ${next}`);
+    assert.equal(x.troops, G.waveTroops(waveOf.get(want)), `turn ${x.turn}: that wave's troops`);
+    assert.equal(x.card, x.at - x.turn, 'the card counts to that turn');
+    n++;
+  }
+  return { n, sent };
+}
+
+test('Q-RB-1 (b): a Fjordal player\'s card counts to Borealis\'s own (delayed) wave turn and troops', async () => {
+  const { live, g, said } = await idleWaves(5);
+  const { n, sent } = againstLeader(live, g, said, 1);
+  assert.ok(n >= 150 && sent.length >= 3, `${n} readings, ${sent.length} Borealis waves`);
+  assert.equal(sent[0] - g.posted, G.DEMO_GOAL.graceBells + 1);
+  // between an undelayed wave's step and Borealis's a turn later, the card still names Borealis's wave of that number
+  const gap = said.filter(x => G.waveAt(x.turn - g.posted) !== null && x.wave === G.waveAt(x.turn - g.posted));
+  assert.ok(gap.length > 0 && gap.every(x => x.at === x.turn + 1 && x.card === 1), JSON.stringify(gap.slice(0, 3)));
+  assert.match(TEXT.en.wave(1, 100), /^Next rival attack wave in 1 turn/);
+});
+
+test('Q-RB-1 (b): a leader with no delay (Aster → Cinder) — the card is the undelayed schedule, as before', async () => {
+  const { live, g, said } = await idleWaves(0);
+  const { n, sent } = againstLeader(live, g, said, 2);
+  assert.ok(n >= 150);
+  assert.equal(sent[0] - g.posted, G.DEMO_GOAL.graceBells);
+  for (const x of said) assert.equal(G.waveAt(x.at - g.posted), x.wave + 1, `turn ${x.turn}: the next undelayed wave`);
+});
+
+test('Q-RB-1 (b): without the delay rule, the Fjordal card is the undelayed schedule again', async () => {
+  const { live, g, said } = await idleWaves(5, { waveDelay: {} }, 40);
+  const { n, sent } = againstLeader(live, g, said, 1);
+  assert.ok(n >= 80);
+  assert.equal(sent[0] - g.posted, G.DEMO_GOAL.graceBells);
 });
