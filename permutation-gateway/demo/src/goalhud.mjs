@@ -23,7 +23,7 @@ import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './ph
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
-import { progressOf } from '../../screens/demogoal.mjs';
+import { progressOf, leaderOf } from '../../screens/demogoal.mjs';
 import { BASE_PROD, TIER_BONUS_PCT, BUILDINGS, RES } from '../../screens/rules.mjs';
 import { NATION_PATHS } from '../../screens/demowin.mjs';
 import { answerOf } from '../../../permutation-server/web/frontier/hud/outlook.mjs';
@@ -37,6 +37,22 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 export const perTurnOf = perHour => num(Math.round((Number(perHour) || 0) / 6 * 10) / 10);
 const turnsEn = n => `${n} turn${Number(n) === 1 ? '' : 's'}`;
 const num = n => (Number.isFinite(Number(n)) ? fmtNum(Number(n)) : String(n));
+
+/**
+ * (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: display only, no rule change; basis Q-LP41-1 (a) "your best path now", #427)
+ * The nations whose players, in the measured games, win only by the flag castles: by nation index, the turns after the
+ * player's first village (the goal's posting) when the player's own castle rush wins (`own`) and when its castle leader's
+ * does (`rival`). MEASURED, not rules — reports/paths-balance-4.md (main 7cab715fa, 9,000 headless games): §B `active`
+ * Ember 100 % · 56; §C / idle table: Ember's science, scilazy, eco, explore and dip players lose to Aster's castles at 73
+ * (×39 of 40; explore ×36), before science (≈ 91), the marker (≈ 81) or the council (80) can finish. Every other nation
+ * wins some other path ≥ 28 % there. Which nation races it is NOT stored: it is the rule `leaderOf` (demogoal.mjs).
+ */
+export const CASTLE_ONLY = Object.freeze({ 4: Object.freeze({ own: 56, rival: 73 }) });
+/** `CASTLE_ONLY` for a player of nation `n`, with its racing nation from the rule: `{nation, rival, own, rivalAt}` or null. Pure. */
+export function castleOnlyOf(n) {
+  const x = Number.isInteger(n) ? CASTLE_ONLY[n] : null;
+  return x ? { nation: n, rival: leaderOf(n), own: x.own, rivalAt: x.rival } : null;
+}
 
 /** The card's words, English and Japanese (never "season": the world is continuous). */
 /**
@@ -324,6 +340,10 @@ export const TEXT = {
     // Q-LP41-1 (a) "your best path" before any is begun (the race line itself is the one of Q-LP46-1 (a) below: fix-429 unified
     //  the two PRs' lines into one): the measured fastest (paths-balance §1–2)
     bestStart: 'Your best path at the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67); science takes about 90.',
+    // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55: a nation that wins only by the flag castles in test games — CASTLE_ONLY —
+    //  says so before it is chosen and on the card, in place of bestStart; `turn`: the world turn, once the village stands)
+    castleOnlyPick: (rival, at) => `Fastest path for this nation: the flag castles. ${rival} races you there: in test games it wins by them about ${at} turns after your first village, before any other path can finish.`,
+    castleOnlyCard: (rival, own, at, turn) => `Your fastest path: the flag castles (about ${own} turns in test games). ${rival} races you there: in test games it wins by them about ${at} turns after your first village${turn === null ? '' : ` (about turn ${turn})`}, before any other path can finish.`,
     // Q-LP41-2 (b): each path's "How to start" line with a button that opens the village's building cards — the per-path
     //  next step of Unciv's victory columns / Civ VII's milestones (§2), in context (Andersen et al., CHI 2012)
     sciStart: 'How to start: build a Library (+3 science an hour), then contribute your village’s science here.',
@@ -602,6 +622,8 @@ export const TEXT = {
     racePathDip: '世界会議',
     raceWhatDip: (k, need) => `続けて選ばれた会議 ${k}/${need}`,
     bestStart: 'はじめのおすすめの道：旗の城。試験対局では、どの国でもいちばん早く勝てる道です（およそ56ターン、ダンマールはおよそ67）。科学はおよそ90ターンかかります。',
+    castleOnlyPick: (rival, at) => `この国のいちばん早い道：旗の城。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターンで${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
+    castleOnlyCard: (rival, own, at, turn) => `あなたのいちばん早い道：旗の城（試験対局でおよそ${own}ターン）。${rival}も旗の城で競ってきます。試験対局では、最初の村からおよそ${at}ターン${turn === null ? '' : `（ターン ${turn} ごろ）`}で${rival}が旗の城で勝ち、ほかの道はそれまでに間に合いません。`,
     sciStart: '始め方：書庫を建て（科学 +3/時）、村の科学をここで差し出します。',
     sciStartGo: '書庫を建てる',
     ecoStart: '始め方：伐採場と石切り場を建て（木材と石材）、ここから隊商を出します。',
@@ -1241,7 +1263,19 @@ export function ownSciJudged(g, at = Number(g?.turn)) {
 export function bestStartRow(m, t = T()) {
   // (recs-race, owner Q-LP54-2 (b): hidden too once the player has started a path, even one it lost since)
   if (!m?.posted || m.result || !(m.science || m.economy || m.exploration) || m.race?.you || m.race?.lost) return '';
+  // (Q-I21-1 (b)) a castle-only nation (CASTLE_ONLY): its own line, the racing nation and its turn, in place of bestStart
+  const c = castleOnlyOf(m.player);
+  if (c) return `<p class="dg-me" data-dg-best="start" data-dg-castle-only="${c.nation}">${esc(castleOnlyCardLine(c, m.posted_, t))}</p>`;
   return `<p class="dg-me" data-dg-best="start">${esc(t.bestStart)}</p>`;
+}
+/** (Q-I21-1 (b)) The card's castle-only line for `c` (castleOnlyOf); `posted`: the goal's posting turn (null: not known). Pure. */
+export function castleOnlyCardLine(c, posted, t = T()) {
+  return t.castleOnlyCard(nationName(c.rival), c.own, c.rivalAt, Number.isInteger(posted) ? posted + c.rivalAt : null);
+}
+/** (Q-I21-1 (b)) The nation picker's castle-only line for nation `n`, or '' (not castle-only). Pure. */
+export function castleOnlyPickLine(n, t = T()) {
+  const c = castleOnlyOf(n);
+  return c ? t.castleOnlyPick(nationName(c.rival), c.rivalAt) : '';
 }
 
 /**
@@ -1451,8 +1485,8 @@ export function goalAlerts(prev, g, attacked = []) {
     const all = g.diplomacy.sessions ?? [];
     for (const [i, x] of all.entries()) {
       if (seen.has(x.bell)) continue;
-      // (recs-race, owner Q-LP49-1 (a)) the player's streak broken (1/2 → 0/2) is a notice; a council that chose nobody
-      //  is one too, with what it counted (a council that chose a nation has its own notice below; the card's line counts it)
+      // (recs-race, owner Q-LP49-1 (a); Q-BHG-2 (a) 12-05) the player's streak broken (1/2 → 0/2) is a warning (WARNING below: it flashes
+      //  the card); a council that chose nobody is a notice with what it counted (a chosen nation: its own alert below)
       const before = i > 0 ? all[i - 1] : null;
       if (before && before.chosen === g.player && x.chosen !== g.player) out.push({ key: `dipE:${x.bell}`, kind: 'dipEnded', bell: x.bell, need, castle: null });
       if ((x.chosen === null || x.chosen === undefined) && Array.isArray(x.total)) out.push({ key: `dipN:${x.bell}`, kind: 'dipNobody', bell: x.bell, session: x, me: g.player, rules: g.diplomacy.rules, castle: null });
@@ -2167,6 +2201,12 @@ const begun = (g, p) => (p.path === 'territory' ? p.k > 0 : p.path === 'science'
 /** (recs-race Q-LP50-1 (a)) Two rivals "about equally close": within this many turns of each other. */
 export const RACE_TIE = 2;
 /**
+ * (fix-lp63, owner Q-LP63-1 (a)) The paths on which the player's own reached goal shows the count only when a rival
+ * reached the same goal at an earlier turn (raceModel `you.late`). Science only: the seeded search (fix-lp63 report)
+ * found the false "being confirmed" there alone.
+ */
+export const LATE_PATHS = new Set(['science']);
+/**
  * A path's ranking turn, or null: `rank` (fix-loop52: the unfloored judge's turn, when the path has one), else `left`, else
  * `due` (#392), else — a science rival whose count is not shown (fix-race-sci) — `soon`, the fewest turns it may need.
  */
@@ -2245,7 +2285,16 @@ export function raceModel(g) {
   const lost = mine.length ? null : lostOwnPath(g);
   // (fix-429: with no rival on any path yet the line says the player's own path alone; null only with neither)
   if (!rival && !mine.length && !lost) return null;
-  return { rival, you: mine[0] ?? null, ...(lost ? { lost } : {}) };
+  // (fix-lp63, owner Q-LP63-1 (a), inbox 2026-12-05-2228) the player's own path reached, but a rival reached the same
+  //  turn-ordered goal at an EARLIER turn: the judge takes the earliest turn (demowin.mjs firstWin; Q-VP436-1 (b) for
+  //  science learn bells), so the player does not share it — its half shows the count only, no "being confirmed", no
+  //  reason. Loop-play63 k6: Ember's 3rd tech at 152, the player's at 153 — "You: science 3/3, being confirmed", the
+  //  result Ember alone. The mirror of fix-loop49 (a rival reaching after the player is not named).
+  let you = mine[0] ?? null;
+  if (you && you.left === 0 && ownAt !== null && LATE_PATHS.has(you.path)) {
+    for (let n = 0; n < nations; n++) if (n !== g.player && (reachTurnOf(g, n, you.path) ?? Infinity) < ownAt) { you = { ...you, late: true }; break; }
+  }
+  return { rival, you, ...(lost ? { lost } : {}) };
 }
 /**
  * (recs-race, owner Q-LP54-2 (b), inbox 2026-12-03-1756) The path the player lost — its count dropped to 0 after it was
@@ -2268,7 +2317,7 @@ export function lostOwnPath(g) {
 /** The race line's words. Pure. */
 export function raceLine(r, t = T()) {
   if (!r) return '';
-  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
+  const you = r.you ? t.raceYou(raceWords(r.you, t, true), r.you.late ? null : r.you.left) : r.lost ? t.raceLost(r.lost) : t.raceNone;
   return r.rival ? `${rivalWords(r.rival, t)} · ${you}` : you;
 }
 /** (recs-race) The rival's half of the race line. Pure. */
@@ -2927,12 +2976,27 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function pickLine() {
     const g = last, head = doc.querySelector('#panel .nations-head');
+    castlePick(g);
     const want = !!g && !!head && narrow() && (g.posted === null || g.posted === undefined) && card.classList.contains('dg-off');
     const text = want ? pickWords(cardModel(g)) : '';
     let el = doc.querySelector('#panel .dg-pickline');
     if (!want) { el?.remove(); return; }
     if (!el || el.previousElementSibling !== head) { el?.remove(); el = doc.createElement('p'); el.className = 'dg-pickline'; el.setAttribute('role', 'note'); head.after(el); }
     if (el.textContent !== text) el.textContent = text;
+  }
+  // (Q-I21-1 (b), owner r0ze 2026-12-05 08:55) In the nation picker, a castle-only nation's (CASTLE_ONLY) own line under
+  //  its doctrine pitch: shown wherever the page shows that nation's line (chosen, or the banner looked at — frontier.css
+  //  .nc-item), before Join only, in a world with more than the flag castles. Put back with the sheet's redraw (pickLine).
+  function castlePick(g) {
+    const on = !!g && (g.posted === null || g.posted === undefined) && !!anyRuleOf(cardModel(g));
+    for (const n of Object.keys(CASTLE_ONLY).map(Number)) {
+      const box = doc.querySelector(`#panel .nc-item[data-n="${n}"] .nc-text`);
+      let el = box?.querySelector('.dg-castle-only') ?? null;
+      if (!on || !box) { el?.remove(); continue; }
+      const text = castleOnlyPickLine(n);
+      if (!el) { el = doc.createElement('span'); el.className = 'nc-pitch dg-castle-only'; el.dataset.dgCastleOnly = String(n); box.appendChild(el); }
+      if (el.textContent !== text) el.textContent = text;
+    }
   }
   // (fix-flicker, D-merge-queue-1-2: the page's own redraw of the sheet — every turn, flushed in a microtask, at a turn's
   //  tick from inside an animation frame — writes the sheet's body anew and so drops this line; the redraw loop put it back
