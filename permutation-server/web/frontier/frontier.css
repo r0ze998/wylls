@@ -59,6 +59,11 @@
   font: var(--t2)/1.5 var(--ui);
   line-break: strict; word-break: normal; overflow-wrap: break-word;
 }
+/* typography-pass (WCAG 2.2 / JLREQ): Japanese wraps at phrase (bunsetsu) boundaries, not between any two characters —
+   a line no longer starts with a particle split from its word (「練習|の戦い」), and paragraphs avoid a one-character last
+   line (「す。」). Chromium 119+ / 117+; other engines keep the strict per-character breaking above. */
+:root:lang(ja) { word-break: auto-phrase; }
+:lang(ja) :is(p, li, dd, h2, h3, h4) { text-wrap: pretty; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #0f1f1c; color: var(--ink); }
 html { -webkit-text-size-adjust: 100%; }
@@ -173,7 +178,9 @@ body[data-urgency="crit"] main::after { box-shadow: inset 0 0 0 4px #c8412f; }
 .dial-track, .dial-arc { fill: none; stroke-width: 5; }
 .dial-track { stroke: rgba(255,255,255,.1); }
 .dial-arc { stroke: var(--brass-hi); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(var(--f, 0) * 100px); transition: stroke-dashoffset 1s linear, stroke .3s; filter: drop-shadow(0 0 3px rgba(240,212,138,.55)); }
-.dial-text { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 3px; line-height: 1; white-space: nowrap; }
+/* typography-pass (WCAG 1.4.12): the face's words paint above the ring and the bell, so a reader's own line height can push them
+   onto the ring's stroke or the bell without hiding them */
+.dial-text { position: relative; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 3px; line-height: 1; white-space: nowrap; }
 .dial-label, .dial-num { flex-basis: 100%; text-align: center; }
 /* 「残り」 / "left" beside the time, small: the time is what is left of the turn */
 .dial-word { margin-top: 3px; font: 600 8.5px/1 var(--ui); letter-spacing: 0; color: var(--brass-hi); }
@@ -2216,7 +2223,9 @@ body[data-kind="wait"] .plate .plate-go[data-act="join-open"] { display: none; }
 /* round 20: on a wide screen a bar with more buttons than its width (the expedition's two read-only buttons) wraps to a
    second row instead of running past the screen's edge (the last one was cut off at 1280 px); a phone scrolls it (below) */
 @media (min-width: 760px) { .hand-acts { flex-wrap: wrap; } }
-.hand-btn { position: relative; flex: 1 0 auto; display: grid; grid-template-columns: 26px auto; grid-template-rows: auto auto; align-content: center; justify-content: start; column-gap: 8px; row-gap: 1px; min-width: 104px; max-width: 230px; height: 56px; padding: 4px 12px 4px 10px;
+/* typography-pass (WCAG 1.4.12): min-height, not height — the text fits 56 px as set; with a reader's own line height / letter
+   spacing the button grows instead of cutting its last line ("No troops in reserve: train some first"), as .hand-btn.off already did */
+.hand-btn { position: relative; flex: 1 0 auto; display: grid; grid-template-columns: 26px auto; grid-template-rows: auto auto; align-content: center; justify-content: start; column-gap: 8px; row-gap: 1px; min-width: 104px; max-width: 230px; min-height: 56px; padding: 4px 12px 4px 10px;
   border: 1px solid rgba(201,162,74,.7); border-radius: 10px; background: linear-gradient(180deg, #27493f, #152b26); color: var(--ivory); text-align: left; cursor: pointer;
   box-shadow: inset 0 1px 0 rgba(240,212,138,.24), 0 2px 0 #06100e, 0 3px 7px rgba(0,0,0,.4); transition: transform var(--press), box-shadow var(--press), background var(--press); }
 .hand-btn:hover { border-color: var(--brass-hi); background: linear-gradient(180deg, #2f584c, #1a352f); }
