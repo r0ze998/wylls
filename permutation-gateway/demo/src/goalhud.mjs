@@ -1120,7 +1120,8 @@ export function ecoRiskRow(em, t = T(), over = false) {
 
 /**
  * (recs-lp41-43, owner Q-LP41-2 (b)) A path's "How to start" line with its button (HTML) — the button opens the village's
- * building cards (the page's `village-build`, app.mjs; nothing is ordered) — shown while the player has not started that
+ * building cards (the page's `village-build`, app.mjs; nothing is ordered — except science's "Build a Library" in a world with
+ * buildings on tiles, which builds one on the best tile, Q-BLD-11) — shown while the player has not started that
  * path: science with no tech known and nothing contributed, the great work at 0 % with no caravan on the road. Pure.
  */
 export function startRow(path, part, t = T(), over = false) {
@@ -1128,7 +1129,10 @@ export function startRow(path, part, t = T(), over = false) {
   if (path === 'science' && (part.known > 0 || part.techs.some(x => x.pledged > 0))) return '';
   if (path === 'economy' && (part.share > 0 || part.onRoad > 0 || (part.recent ?? []).length)) return '';
   const [line, go] = path === 'science' ? [t.sciStart, t.sciStartGo] : [t.ecoStart, t.ecoStartGo];
-  return `<p class="dg-muted" data-dg-start="${path}">${esc(line)} <button type="button" data-act="village-build" data-dg-start-go="${path}">${esc(go)}</button></p>`;
+  // (buildings on tiles, bld-impl-1, Q-BLD-11 (a): "Build a Library" names one building — the page builds it on the best
+  //  tile at once (app.mjs village-build `item`); "a Lumber camp or Quarry" names two, so it still opens the cards)
+  const item = path === 'science' ? ' data-item="5"' : '';
+  return `<p class="dg-muted" data-dg-start="${path}">${esc(line)} <button type="button" data-act="village-build" data-dg-start-go="${path}"${item}>${esc(go)}</button></p>`;
 }
 
 /** (recs-lp41-43, owner Q-LP43-2 (a)) The marker part's row for the rival hosts marching on the marker the player holds (HTML). Pure. */

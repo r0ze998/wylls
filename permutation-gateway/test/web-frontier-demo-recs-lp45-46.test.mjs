@@ -63,7 +63,7 @@ const goalRec = ({ turn = 120, result = null, progress = null, science = SCIENCE
 test('Q-LP45-1 (a) outlookActs: the lever line builds its building, idle stores one press a use, science within reach Contributes', () => {
   setLang('en');
   const lever = { kind: 'troops', unit: 0, n: 200, parts: [], secs: 9000, lever: { item: 0, resource: 'Food', perHour: 12, secs: 5000 }, turn: 135, leverTurn: 128 };
-  assert.deepEqual(outlookActs(lever), [{ act: 'build', data: { item: 0 }, label: 'Build: Farm' }]);
+  assert.deepEqual(outlookActs(lever), [{ act: 'build', data: { item: 0, best: 1 }, label: 'Build: Farm' }]);
   assert.deepEqual(outlookActs({ ...lever, lever: null }), [], 'no lever: no press');
   const idle = { kind: 'idle', idle: [{ r: 1, value: 640 }], items: [0, 3, 5], caravan: true, train: null };
   assert.deepEqual(outlookActs(idle).map(a => [a.act ?? `dg:${a.dg}`, a.data.item ?? '', a.label]), [['build', 0, 'Build: Farm'], ['build', 3, 'Build: Mine'], ['build', 5, 'Build: Library'], ['dg:eco', '', 'Send a caravan']]);
@@ -85,7 +85,8 @@ test('Q-LP45-1 (a) the wait panel renders the presses: page orders as data-act (
     setLang(l);
     const html = String(renderWaitPanel(fs, wm, { open: true }));
     assert.match(html, /<button type="button" class="btn small waitp-do-b" data-dg-act="sci" data-tech="1" data-amount="48" data-wait-do="science" data-wait-key="science-sci-1">/, `${l}: Contribute 48 on the science line`);
-    assert.match(html, /data-act="build" data-item="3" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
+    // (bld-impl-1, owner Q-BLD-11 (a): the quick buttons carry `best` — in a world with buildings on tiles they build on the best tile)
+    assert.match(html, /data-act="build" data-item="3" data-best="1" data-wait-do="idle" data-wait-key="idle-build-3">/, `${l}: Build: Mine on the idle line`);
     assert.doesNotMatch(html, /data-act="build" data-item="0"/, `${l}: no Farm while food is the idle store (Q-LP45-2 (a))`);
     assert.doesNotMatch(html, BANNED);
   }
@@ -105,7 +106,7 @@ test('Q-LP45-1 (a) on a phone the guide row stuck on "Open the build list" carri
   const idle = { kind: 'idle', idle: [{ r: 1, value: 640 }], items: [3], caravan: false, train: null };
   const n = outlookNext(next, [sci, idle]);
   // (the science press is the goal card's own — not a page action — so the row takes the first PAGE action: Build: Mine)
-  assert.equal(n.act, 'build'); assert.deepEqual(n.data, { item: 3 }); assert.equal(n.label, 'Build: Mine'); assert.equal(n.kicker, 'Guide 5/6');
+  assert.equal(n.act, 'build'); assert.deepEqual(n.data, { item: 3, best: 1 }); assert.equal(n.label, 'Build: Mine'); assert.equal(n.kicker, 'Guide 5/6');
   assert.equal(n.outlook, 'idle');
   assert.match(n.title, /^Idle in your village: Wood 640\./);
   // other guide steps, a to-do item, nothing to act on: as it was
