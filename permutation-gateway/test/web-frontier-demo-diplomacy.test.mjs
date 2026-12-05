@@ -581,7 +581,7 @@ test('recs-race Q-LP49-1 (a): each council shows what it counted (card line + no
   // the card's recent lines use it
   const g = { player: 1, turn: 51, need: 3, posted: 0, result: null, castles: [], progress: [], rules: { holdBells: 20 }, diplomacy: rec };
   assert.match(diplomacyRows(diplomacyModel(g), TEXT.en), /Turn 50 council: you \d votes \(\+2 bought, −2 against by Ember\)/);
-  // notices: nobody chosen → the count line (not a warning); your streak ended → a notice
+  // notices: nobody chosen → the count line (not a warning); your streak ended → a WARNING (owner Q-BHG-2 (a), 2026-12-05)
   const at = sessions => ({ ...g, diplomacy: { ...rec, sessions } });
   const chosenMe = { bell: 20, chosen: 1, streak: 1, total: [0, 3, 0, 0, 0, 0], spend: {} };
   const a1 = goalAlerts(at([chosenMe]), at([chosenMe, rec.sessions[0]]));
@@ -589,6 +589,7 @@ test('recs-race Q-LP49-1 (a): each council shows what it counted (card line + no
   assert.equal(alertNotice(a1[0]).words.en, 'Your council streak ended (0/2).');
   assert.match(alertNotice(a1[1]).words.en, /^Turn 50 council: you \d votes/);
   assert.equal(WARNING(a1[1]), false);
+  assert.equal(WARNING(a1[0]), true, 'Q-BHG-2 (a): "Your council streak ended" stays a warning');
   // a council that chose the player keeps its own notice only; one that chose a rival breaks the streak too
   const rival = { bell: 50, chosen: 4, streak: 1, total: [0, 0, 0, 0, 3, 0], spend: {} };
   assert.deepEqual(goalAlerts(at([chosenMe]), at([chosenMe, rival])).map(x => x.kind), ['dipEnded', 'dipRival']);
