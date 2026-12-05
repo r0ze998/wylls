@@ -220,12 +220,12 @@ The page (`src/bgmhud.mjs` → `web/frontier/fx/music.mjs`) fetches nothing of i
 fetches the manifest and the one bed the game is in (≈ 2.5–3 MiB), streamed by an `<audio>` element; each change of bed
 is a ~2 s crossfade. Beds follow signals the demo already has: `title` (the title scene), `title_menu` (the nation picker),
 `caravan_trade` (a traveler's panel open; below a fight, also while the viewer's own caravan is on the road to its great work), `castle_siege` / `war` (a clash the viewer fought, on a flag castle's tile /
-elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `research` (the viewer leads in science or contributed in the last 60 s; not after the result), `map_peace` (otherwise); `victory` /
+elsewhere, for ~19 s after the page lists it, which is ~2 turns after the battle), `exploration` (the viewer's nation holds the unexplored marker), `diplomacy` (the council chose the viewer's nation at its last session, the viewer's aid caravan is on the road, or a council act — vote, buy, counter-buy, truce — in the last 60 s), `research` (the viewer leads in science or contributed in the last 60 s; none of the three after the result), `map_peace` (otherwise); `victory` /
 `defeat` once at the goal's result, then the bed again — only when the result is new (r0ze Q-VBGM2-1): a result this
 world has sounded is kept in the save's section `bgm`, so reloading a finished world does not play it again (a fresh
 world has no save, and its own result plays).
-`exploration`, `diplomacy` and `night_ambient` have no signal in the demo: their files stay in the pack,
-unplayed (`UNWIRED` in `src/bgmhud.mjs`). Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
+`night_ambient` has no signal in the demo (no day / night): its file stays in the pack, unplayed (`UNWIRED` in
+`src/bgmhud.mjs`). Levels: each file's measured loudness brought to -35 LUFS (non-combat beds), -29 (war, siege) or -23 (the two
 stingers), never boosted. Settings → **Music** on / off (next to **Sound**, the UI sounds' switch) is remembered on this
 device (`wylls-bgm:v1`, kept when the world starts fresh). The top bar's speaker mutes ALL (r0ze Q-BGM-4,
 `web/frontier/fx/speaker.mjs`): it shows on while the UI sound or the music is on; a press turns both off, or both on

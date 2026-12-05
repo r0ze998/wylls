@@ -97,8 +97,8 @@ test('Q-LP41-5 (a)+(b): caravan_trade while the own caravan is on the road, rese
   assert.equal(bedFor({ joined: false, research: true, caravan: true }), 'title_menu');
   assert.equal(bedFor({ titleUp: true, joined: true, research: true }), 'title');
   const step = pathCues();
-  assert.deepEqual(step(rec(), 0), { caravan: false, research: false });
-  assert.deepEqual(step(rec({ onRoad: 1 }), 500), { caravan: true, research: false });
+  assert.deepEqual(step(rec(), 0), { caravan: false, exploration: false, diplomacy: false, research: false });
+  assert.deepEqual(step(rec({ onRoad: 1 }), 500), { caravan: true, exploration: false, diplomacy: false, research: false });
   // leading: the most techs of any nation, at least one (a shared lead counts); behind: no
   assert.equal(step(rec({ known: [0, 1, 0, 0, 1, 0] }), 1000).research, true);
   assert.equal(step(rec({ known: [0, 1, 0, 0, 2, 0] }), 1500).research, false);
@@ -107,7 +107,7 @@ test('Q-LP41-5 (a)+(b): caravan_trade while the own caravan is on the road, rese
   assert.equal(step(rec({ known: [0, 1, 0, 0, 2, 0], sci: { 2: { pledged: 30 } } }), 2000 + RESEARCH_HOLD_MS - 1).research, true);
   assert.equal(step(rec({ known: [0, 1, 0, 0, 2, 0], sci: { 2: { pledged: 30 } } }), 2000 + RESEARCH_HOLD_MS).research, false);
   // after a result: neither
-  assert.deepEqual(step(rec({ onRoad: 1, known: [0, 3, 0, 0, 0, 0], result: { state: 'won', bell: 90 } }), 99_999), { caravan: false, research: false });
+  assert.deepEqual(step(rec({ onRoad: 1, known: [0, 3, 0, 0, 0, 0], result: { state: 'won', bell: 90 } }), 99_999), { caravan: false, exploration: false, diplomacy: false, research: false });
   // a reload whose first look already has pledged science: not a Contribute now
   const fresh = pathCues();
   assert.equal(fresh(rec({ sci: { 0: { pledged: 50 } } }), 0).research, false);
