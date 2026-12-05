@@ -753,6 +753,15 @@ body[data-stage="none"] :is(.lenses, .map-btn[data-map="home"]) { display: none;
   /* the leader's line (a milestone) stands just above the sheet, never over the map's buttons (app.mjs sets --foot) */
   #mile-banner { top: auto; bottom: var(--foot, calc(var(--tabs) + var(--peek) + 8px)); width: calc(100vw - 16px); }
 }
+/* (typography-2, blocked on r0ze Q-TP2-1: a phone held sideways — 667x375 — has no room for the larger face: at 88 px it
+   stood over the goal card (race-side-check R4, the card over no control). There the face keeps 72 px and only its
+   real-time line keeps 8 px (as before) until the owner decides: grow and move the card, drop the line, or keep this) */
+@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .dial { width: var(--dial); height: var(--dial); }
+  .dial-real { font-size: 8px; }
+  /* (the 11 px 「残り」 / "left" makes the face's lines taller: they stand closer, so 「ターン」 stays off the ring) */
+  .dial-num, .dial-left, .dial-word { margin-top: 1px; }
+}
 /* the "next thing" as a line under the plate (hud/hud.mjs renderNextRow): the phone's one prompt */
 .next-row { display: flex; align-items: stretch; gap: 6px; }
 .next-row-go { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 48px; padding: 4px 8px 4px 8px; border: 1px solid rgba(240,212,138,.7); border-radius: 12px;
@@ -2987,13 +2996,4 @@ body[data-nchat="open"] .panel[data-drawer="open"][data-doc=""] { visibility: hi
   .panel[data-doc="wide"] .report.doc > .doc-head { margin-bottom: var(--s2); }
   .panel[data-doc="wide"] .report.doc .versus-band { margin-bottom: var(--s2); padding: var(--s2) var(--s3); }
   .panel[data-doc="wide"] .report.doc .report-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 var(--s1); }
-}
-/* (typography-2, blocked on r0ze Q-TP2-1: a phone held sideways — 667x375 — has no room for the larger face: at 88 px it
-   stood over the goal card (race-side-check R4, the card over no control). There the face keeps 72 px and only its
-   real-time line keeps 8 px (as before) until the owner decides: grow and move the card, drop the line, or keep this) */
-@media (max-width: 759px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
-  .dial { width: var(--dial); height: var(--dial); }
-  .dial-real { font-size: 8px; }
-  /* (the 11 px 「残り」 / "left" makes the face's lines taller: they stand closer, so 「ターン」 stays off the ring) */
-  .dial-num, .dial-left, .dial-word { margin-top: 1px; }
 }
