@@ -172,3 +172,24 @@ test('a recorded V1 → V2 world: what the cap forbids after the switch is still
   const open = { ...r.world, techs: r.world.techs.map(w => (w.id === 2 ? { ...w, firstBell: null, firstNations: [] } : w)) };
   assert.match(J.firstsOf(open, r.nations, { switchBell: 10 }).problems[0].why, /learned under V1/);
 });
+
+test('a learn AT the switch bell is judged under either rule (the bell does not order the switch against it)', () => {
+  // (fix-507c; the verifier's break B13) nation 0 holds agriculture (5) and masonry (6); the switch is at bell 8.
+  // It learned bronze at bell 8 too. Before the switch in that bell (V1): nation 0 is bronze's first — its third
+  // era-1 first, which V2's cap would forbid.
+  const before = read({ era: 2, first: { 0: 5, 1: 6, 2: 8 }, firstNations: { 0: 0b1, 1: 0b1, 2: 0b1 }, known: { 0: 0b1, 1: 0b1, 2: 0b1 } },
+    { 0: { learned: { 0: 5, 1: 6, 2: 8 } } });
+  const a = J.firstsOf(before.world, before.nations, { switchBell: 8 });
+  assert.deepEqual(a.problems, [], 'V1 at the switch bell: the capped nation may take its third first');
+  assert.deepEqual(a.firsts.map(f => [f.tech, f.bell, f.nations]), [[0, 5, [0]], [1, 6, [0]], [2, 8, [0]]]);
+  // After the switch in that bell (V2): nation 0 was capped, bronze stayed open and passed to nation 3 at bell 9.
+  const after = read({ era: 2, first: { 0: 5, 1: 6, 2: 9 }, firstNations: { 0: 0b1, 1: 0b1, 2: 0b1000 }, known: { 0: 0b1, 1: 0b1, 2: 0b1001 } },
+    { 0: { learned: { 0: 5, 1: 6, 2: 8 } }, 3: { learned: { 2: 9 } } });
+  const b = J.firstsOf(after.world, after.nations, { switchBell: 8 });
+  assert.deepEqual(b.problems, [], 'V2 at the switch bell: the capped learner leaves the first open');
+  assert.deepEqual(b.firsts.map(f => [f.tech, f.bell, f.nations]), [[0, 5, [0]], [1, 6, [0]], [2, 9, [3]]]);
+  // one bell later the same third first is past the cap under V2 only: a mismatch
+  const late = read({ era: 2, first: { 0: 5, 1: 6, 2: 9 }, firstNations: { 0: 0b1, 1: 0b1, 2: 0b1 }, known: { 0: 0b1, 1: 0b1, 2: 0b1 } },
+    { 0: { learned: { 0: 5, 1: 6, 2: 9 } } });
+  assert.deepEqual(J.firstsOf(late.world, late.nations, { switchBell: 8 }).problems.map(p => p.tech), [2]);
+});
