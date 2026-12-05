@@ -3,12 +3,17 @@
 //   Q-RI21-1 (d)  Borealis's castle waves start one turn later in EVERY game (demogoal.mjs DEMO_GOAL.waveDelay, read by
 //                 liveworld.mjs goalWave): a Fjordal science player ties Borealis's castles at 91 (a tie is the
 //                 player's win) instead of losing to them at 90.
+//   Q-I21-2 (b)   a council tie at the top goes to the tied nation that delivered the most aid since the start (to
+//                 anyone), if that is one nation — still chosen only with 3 real votes (demodiplo.mjs tally,
+//                 DEMO_DIPLOMACY.tieBreak 'aid'; measure-i21-2 variant (b)). Before: an equal top chose nobody.
 // Keyless: the keyless viewer and the world's own test join (no socket, no port, nothing signed).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../screens/world.mjs';
 import { createLive } from '../screens/liveworld.mjs';
 import * as G from '../screens/demogoal.mjs';
+import * as D from '../screens/demodiplo.mjs';
+import { voteDecides, TEXT } from '../demo/src/goalhud.mjs';
 
 /** The science test player of web-frontier-demo-science.test.mjs (3 Libraries, then the open tech with the least left). */
 async function sciencePlayer(nation, goal = true) {
@@ -62,4 +67,73 @@ test('Q-RI21-1 (d): the other nations\' science games keep their result', async 
     const { g } = await sciencePlayer(nation);
     assert.deepEqual([g.result.state, g.result.bell - g.posted], [state, turns], `nation ${nation}`);
   }
+});
+
+// ------------------------------------------------------------------ Q-I21-2 (b): the council tie
+const started = (over = {}) => { const st = D.createDiplomacy({ ...D.DEMO_DIPLOMACY, ...over }); st.start = 0; return st; };
+const vote = (...c) => Object.fromEntries(c.map((x, n) => [n, x]));
+/** Delivered aid as deliveries() records it (st.aid): `units` from `from` to `to`. */
+const gave = (st, from, to, units, bell = 10) => st.aid.push({ bell, from, to, units, mat: 0 });
+// A 3–3 top of real votes (six voters, none for itself): Aster, Borealis and Ember vote Cinder (2); Cinder, Dunmar and
+// Fjordal vote Ember (4).
+const tie33 = vote(2, 2, 4, 4, 2, 4);
+
+test('Q-I21-2 (b): the rule — tieBreak \'aid\' in the demo\'s numbers, the 3 real votes kept', () => {
+  assert.equal(D.DEMO_DIPLOMACY.tieBreak, 'aid');
+  assert.equal(D.COUNCIL_TIE_BREAK, 'aid');
+  assert.equal(D.DEMO_DIPLOMACY.needVotes, 3);
+});
+
+test('Q-I21-2 (b): a council tie at the top → the tied nation that delivered the most aid is chosen (was: nobody)', () => {
+  const st = started();
+  gave(st, 2, 0, 120); gave(st, 2, 3, 60); gave(st, 4, 1, 150);   // Cinder 180 delivered, Ember 150
+  const t = D.tally(st, tie33);
+  assert.deepEqual(t.base, [0, 0, 3, 0, 3, 0]);
+  assert.deepEqual(t.tied, [2, 4]);
+  assert.deepEqual(t.aidGiven, [0, 0, 180, 0, 150, 0]);
+  assert.equal(t.chosen, 2, 'Cinder: tied at 3, the most aid');
+  const s = D.session(st, 50, tie33);
+  assert.equal(s.chosen, 2);
+  assert.deepEqual(st.streak, { nation: 2, count: 1 });
+  const log = st.log.find(x => x.kind === 'session');
+  assert.deepEqual([log.chosen, log.tied, log.aidGiven], [2, [2, 4], [0, 0, 180, 0, 150, 0]], 'the session log says the tie and the aid');
+  // the aid of every recipient counts, from the start (aid Ember delivers later turns it)
+  gave(st, 4, 5, 40, 60);
+  assert.equal(D.tally(st, tie33).chosen, 4, 'Ember 190 > Cinder 180');
+  // 'none' is the old rule: nobody
+  const old = started({ tieBreak: 'none' });
+  gave(old, 2, 0, 180); gave(old, 4, 1, 150);
+  assert.equal(D.tally(old, tie33).chosen, null, 'as before Q-I21-2: an equal top chooses nobody');
+});
+
+test('Q-I21-2 (b): the 3 real votes stay — a tie of 2 real votes, or a tie made by favour votes for a nation of 2, chooses nobody', () => {
+  // 2–2 (Cinder 2, Ember 2): Cinder has the most aid, but only 2 real votes (research-i21 D-1: council 50's usual case)
+  const st = started();
+  gave(st, 2, 0, 480); gave(st, 4, 1, 390);
+  const t = D.tally(st, vote(2, 4, null, 2, null, 4));
+  assert.deepEqual([t.base[2], t.base[4], t.tied], [2, 2, [2, 4]]);
+  assert.equal(t.chosen, null);
+  // Cinder 3 real · Ember 2 real + 1 bought: a 3–3 top; Ember has the most aid but 2 real votes → nobody; Cinder more → Cinder
+  const v = vote(2, 2, 4, 2, null, 4), spend = { 4: { buy: 1, counter: {} } };
+  const a = started(); gave(a, 4, 1, 300); gave(a, 2, 0, 100);
+  assert.deepEqual([D.tally(a, v, spend).total[2], D.tally(a, v, spend).total[4]], [3, 3]);
+  assert.equal(D.tally(a, v, spend).chosen, null, 'Ember: the most aid, 2 real votes');
+  const b = started(); gave(b, 4, 1, 100); gave(b, 2, 0, 300);
+  assert.equal(D.tally(b, v, spend).chosen, 2, 'Cinder: the most aid, 3 real votes');
+  // equal aid (0 vs 0 is the usual case): nobody
+  assert.equal(D.tally(started(), tie33).chosen, null, 'no aid on either side');
+});
+
+test('Q-I21-2 (b): the page — the record carries aidGiven; "your vote decides" follows the tie-break; the rule line says it', () => {
+  const st = started();
+  gave(st, 2, 0, 180); gave(st, 4, 1, 150);
+  const rec = D.recordOf(st, 0, 20, { votes: tie33 });
+  assert.deepEqual(rec.aidGiven, [0, 0, 180, 0, 150, 0]);
+  assert.equal(rec.rules.tieBreak, 'aid');
+  // the player (Aster, 0) leans to Cinder: with its vote Cinder 3 = Ember 3 and Cinder delivered more → chosen; without, Ember 3 alone
+  const d = { ...rec, leaning: tie33, streak: null, reach: null, nextSession: 50 };
+  assert.deepEqual(voteDecides(d, 0, 20), { nation: 2, votes: 3, wins: null });
+  assert.equal(voteDecides({ ...d, rules: { ...d.rules, tieBreak: 'none' } }, 0, 20), null, 'old rule: a tie chooses nobody, so the vote decides nothing');
+  assert.match(TEXT.en.dipRule(3, 2, 30, 50), /with the most votes of all, is chosen \(on a tie, the one that delivered the most aid\)\./);
+  assert.match(TEXT.ja.dipRule(3, 2, 30, 50), /票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。/);
 });

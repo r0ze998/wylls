@@ -523,8 +523,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Rule.** The world council first meets **50 turns** after you place your first village, then every **30 turns**
   (turns 50, 80, 110 … after your village; Q-V392B-1 (b)). Every nation casts ONE vote for **another** nation (never
   itself) or abstains. A nation named by **at least 3 of the other five nations**, with the most votes of all, alone,
-  is **chosen** (an equal top chooses nobody; votes bought with favour count for "the most", but the 3 must be real
-  votes of other nations). Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
+  is **chosen** (votes bought with favour count for "the most", but the 3 must be real votes of other nations).
+  **A tie at the top** (owner Q-I21-2 (b), 2026-12-05) goes to the tied nation that has **delivered the most aid** since
+  the start (to any nation) — and it is still chosen only with its 3 real votes; when the tied nations delivered the
+  same aid (usually none), nobody is chosen. (It was "an equal top chooses nobody". measure-i21-2 variant (b): the
+  scripted diplomat as Cinder 0 → 5 %, Dunmar 5 → 5 %; no game outside the council strategies changes, and no rival
+  wins by the council: most council-50 ties are 2 real votes against 2, under the 3.) Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
   with the marker's 81. A council that chooses another nation, or nobody, starts the count again.
   **Only one nation can win** by the council; the nations that voted for it win nothing.
   - The card's own rule line says it the same way: "The world council first meets 50 turns after you found your
@@ -533,7 +537,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
   stays for the following councils until you change it. You cannot vote for your own nation. When your vote decides the pick as the votes stand
-  now (with it that nation has the lone most votes and at least 3; without it, not), one more line says so: "Your vote is
+  now (with it that nation has the most votes — on a tie, the most aid delivered — and at least 3; without it, not), one more line says so: "Your vote is
   one of Cinder's 3 votes: without it Cinder is not chosen." and, for a nation chosen once already, "Chosen again at turn
   153, Cinder wins." (owner Q-LP50-2 (a), recs-race; favour votes are not known before the council and are not counted).
 - **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
