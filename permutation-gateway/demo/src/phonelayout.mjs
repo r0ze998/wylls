@@ -160,11 +160,11 @@ body.dpl-sideways-ok #demo-goal .dg-race{display:-webkit-box;-webkit-line-clamp:
    spacing (WCAG 1.4.12) cut their words. A tap on the line shows it whole (sideFull: a class on <body>, so the page's
    redraws keep it; a second tap clamps it again); a keyboard's focus in its block shows it whole as well) */
 @media ${SIDEWAYS}{
-body.dpl-sideways-ok.dpl-full-pick #panel .dg-pickline,body.dpl-sideways-ok #panel:has(.banners :focus-visible) .dg-pickline{display:block;overflow:visible}
-body.dpl-sideways-ok.dpl-full-pitch .nc-what .nc-pitch,body.dpl-sideways-ok .nation-confirm:has(:focus-visible) .nc-what .nc-pitch{display:block;overflow:visible}
-body.dpl-sideways-ok.dpl-full-race #demo-goal .dg-race,body.dpl-sideways-ok #demo-goal:has(:focus-visible) .dg-race{display:block;overflow:visible}
-body.dpl-sideways-ok.dpl-full-head #demo-goal header,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header{flex-wrap:wrap}
-body.dpl-sideways-ok.dpl-full-head #demo-goal header>span,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header>span{white-space:normal;overflow:visible}
+body.dpl-sideways-ok #panel:is(.dpl-full-pick *) .dg-pickline,body.dpl-sideways-ok #panel:has(.banners :focus-visible) .dg-pickline{display:block;overflow:visible}
+body.dpl-sideways-ok .nc-what:is(.dpl-full-pitch *) .nc-pitch,body.dpl-sideways-ok .nation-confirm:has(:focus-visible) .nc-what .nc-pitch{display:block;overflow:visible}
+body.dpl-sideways-ok #demo-goal:is(.dpl-full-race *) .dg-race,body.dpl-sideways-ok #demo-goal:has(:focus-visible) .dg-race{display:block;overflow:visible}
+body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header{flex-wrap:wrap}
+body.dpl-sideways-ok #demo-goal:is(.dpl-full-head *) header>span,body.dpl-sideways-ok #demo-goal:has(:focus-visible) header>span{white-space:normal;overflow:visible}
 body.dpl-sideways-ok :is(#panel .dg-pickline,.nc-what .nc-pitch,#demo-goal .dg-race,#demo-goal header>span){cursor:pointer}
 }
 /* (typography-2, owner Q-TP-4 (a) with Q-VTP-2 (b), 12-05: 320 px wide — a 1280 px window at 400 % — with the sheet open

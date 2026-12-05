@@ -39,7 +39,8 @@ test('Q-LP36-1 a: the castles are folded behind one row with their count; a pres
   assert.match(s, /if \(b\?\.dataset\.dpl === 'castles'\) \{ st\.castlesOpen = !st\.castlesOpen; phoneMarch\(doc\); \}/);
   assert.match(s, /if \(!far\) st\.castlesOpen = false;/);
   assert.match(s, /\.hand-pop\.dpl-march \.pop-far\{display:flex;flex-wrap:wrap/);
-  assert.match(s, /@media \(max-height:700px\)\{\.hand-pop\.dpl-march \.pop-line\{font-size:13px;line-height:1\.3\}\.hand-pop\.dpl-march \.pop-rule\{display:none\}/);
+  // (typography-2, owner Q-TP-1 (a) 12-05: the one type scale — the short screen's march line is the body size, var(--t2) 14 px, not 13)
+  assert.match(s, /@media \(max-height:700px\)\{\.hand-pop\.dpl-march \.pop-line\{font-size:var\(--t2\);line-height:1\.3\}\.hand-pop\.dpl-march \.pop-rule\{display:none\}/);
   // still option b (the owner's Q-LPP-2 choice): not switched to a
   assert.equal(PL.PHONE_LAYOUT.march, 'b');
 });
