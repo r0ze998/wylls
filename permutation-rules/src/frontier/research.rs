@@ -178,6 +178,11 @@ pub struct ResearchParams {
     pub masonry_build_bps: Bps,
     pub bronze_ore_bps: Bps,
     pub roads_travel_bps: Bps,
+    /// Iron (Q-ERA-5 (a), Q-ERA-I1 (b), owner 2026-12-05 12:58): +5 % damage
+    /// dealt, attack and defence — an army leaving, or a host standing at, a
+    /// village whose techs in effect include iron. Inert under V1 (iron is an
+    /// era-2 tech, never learnable there).
+    pub iron_dealt_bps: Bps,
     /// Contribution points: one per this much science pledged (Q-RS-10 (d)).
     pub science_per_point: u32,
     /// Q-ERA-2 (b): a nation is (one of) the world's first for at most this
@@ -244,6 +249,7 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
     masonry_build_bps: 1_000,
     bronze_ore_bps: 1_000,
     roads_travel_bps: 500,
+    iron_dealt_bps: 500,
     science_per_point: 10,
     first_cap_per_era: 0,
     path_techs: 0,
@@ -582,6 +588,31 @@ pub const fn march_secs(p: &ResearchParams, techs: u16, travel_bps: Bps, raw: u6
     raw * speed_bps(p, techs, travel_bps) as u64 / BPS_ONE as u64
 }
 
+/// Iron (Q-ERA-I1 (b), owner 2026-12-05 12:58): a fighter's `dealt_bps`
+/// (the doctrine's, by posture) × (1 + 5 %), rounded down, when the techs in
+/// effect for it include iron — the village it leaves (attack) or stands at
+/// (defence). Any other techs: the doctrine's number unchanged.
+pub const fn dealt_bps(p: &ResearchParams, techs: u16, bps: Bps) -> Bps {
+    if has(techs, tech::IRON) {
+        (bps as u64 * (BPS_ONE + p.iron_dealt_bps) as u64 / BPS_ONE as u64) as Bps
+    } else {
+        bps
+    }
+}
+
+/// Iron, defence (Q-ERA-I1 (b)): the techs in effect for a host of nation
+/// `faction` standing at a village whose faction byte is `village_faction`
+/// and whose mask is `mask` — the village's own techs when it is that
+/// nation's village, else none (one rule for the program, the keeper and the
+/// verifier).
+pub const fn defending_techs(mask: VillageResearch, village_faction: u8, faction: u8) -> u16 {
+    if village_faction != faction {
+        0
+    } else {
+        mask.effective(village_faction)
+    }
+}
+
 /// Q-RS-3 (b): the science (milli) a village may keep at its first touch
 /// after the start: what it made since the start at its current net rate
 /// (milli/h), never more than it holds.
@@ -773,6 +804,30 @@ mod tests {
             for raw in [0u64, 1, 599, 6_000, 86_399] {
                 assert_eq!(march_secs(P, 0, d.travel_bps, raw), d.travel_secs(raw));
                 assert!(march_secs(P, rd, d.travel_bps, raw) <= d.travel_secs(raw));
+            }
+        }
+    }
+
+    /// Iron (Q-ERA-I1 (b)): +5 % dealt, rounded down, only with iron; every
+    /// doctrine's every posture stays within a u16 (the stored field).
+    #[test]
+    fn iron_adds_five_percent_dealt() {
+        let fe = 1 << tech::IRON;
+        assert_eq!(dealt_bps(P, fe, BPS_ONE), 10_500);
+        assert_eq!(dealt_bps(P, fe, 9_999), 10_498);
+        assert_eq!(dealt_bps(P, fe, 12_000), 12_600);
+        assert_eq!(dealt_bps(P, 0, 12_000), 12_000);
+        assert_eq!(dealt_bps(P, 0x0FFF & !fe, 12_000), 12_000);
+        assert_eq!(ResearchRule::V2.params().iron_dealt_bps, 500);
+        use super::super::doctrine::DOCTRINES_V3;
+        use super::super::stance::{Posture, Stance};
+        for d in DOCTRINES_V3.iter() {
+            for st in [Stance::Hold, Stance::Assault, Stance::Flank, Stance::Brace] {
+                for arrival in [false, true] {
+                    let base = d.dealt_bps(Posture::Stance(st), arrival);
+                    let with = dealt_bps(P, fe, base);
+                    assert!(with >= base && with <= u16::MAX as Bps, "{base} → {with}");
+                }
             }
         }
     }

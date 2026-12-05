@@ -32,7 +32,7 @@ test('V2 numbers: era 1 as V1, eras 2/3 at 8,000 / 20,000, every era open; V1 un
   assert.equal(R.researchParams(2).firstCapPerEra, 2);
   assert.equal(R.researchParams(1).firstCapPerEra, 0);
   assert.equal(R.researchParams(9), R.RESEARCH_V1, 'an unknown byte is never read as a higher rule');
-  assert.deepEqual(R.EFFECT_LIVE.map((x, i) => [i, x]).filter(([, x]) => x).map(([i]) => i), [0, 1, 2, 3]);
+  assert.deepEqual(R.EFFECT_LIVE.map((x, i) => [i, x]).filter(([, x]) => x).map(([i]) => i), [0, 1, 2, 3, 6], 'era 1 and iron (Q-ERA-I1 (b))');
 });
 
 test('the view under V2: era 2 open at 8,000, the cap marked for a nation holding two era-1 firsts', () => {

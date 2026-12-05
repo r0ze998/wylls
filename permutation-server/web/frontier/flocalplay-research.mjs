@@ -88,8 +88,12 @@ export const RESEARCH_V1 = Object.freeze({
 export const RESEARCH_V2 = Object.freeze({ ...RESEARCH_V1, eraCost: Object.freeze([300, 8000, 20000]), openEras: 3, firstCapPerEra: 2, pathTechs: 3, pathEra: 3 });
 /** The numbers of a world record's rule byte (1 V1, 2 V2; anything else: V1's, the page never guesses higher). */
 export const researchParams = rule => (rule === 2 ? RESEARCH_V2 : RESEARCH_V1);
-/** Techs whose effect the program applies (the four era-1 ones; era 2/3 effects not built: report era23-impl). */
-export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1));
+/**
+ * Techs whose effect the program applies: the four era-1 ones and iron (+5 % damage dealt, attack and defence — Q-ERA-I1
+ * (b), owner 2026-12-05 12:58: an army leaving, or a host standing at, a village whose techs include iron). The other
+ * seven era-2/3 effects are not built (report era23-impl).
+ */
+export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1 || t.key === 'iron'));
 
 /** The cost of tech `t` under rule `rule` when `others` other nations know it (rounded up), or null. */
 export function costOf(t, others, rule = 1) {

@@ -3227,7 +3227,9 @@ pub(crate) fn muster_as(p: &Pubkey, a: &[AccountInfo], x: &wix::Muster, auth: &A
     if x.tile as usize >= PV::TILES || passable & (1u64 << x.tile) == 0 {
         return Err(FrontierError::BadData.into());
     }
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), defence): the village it stands at
+    let dealt = hold::dealt_with(
+        hold::defending_techs(&holding.try_borrow_data()?, faction)?,
         of_faction_v3(faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), false),
@@ -4415,7 +4417,9 @@ pub(crate) fn depart_as(p: &Pubkey, a: &[AccountInfo], d: &[u8], auth: &Auth) ->
     // faction and the arrival window (the deployed step 4's bounds). The
     // origin is the entry's tile in the standing province, as deployed.
     let origin = TileAddress::new(skey, e.tile).map_err(|_| BAD_ACCOUNT)?;
-    let dealt = hold::bps16(
+    // iron (Q-ERA-I1 (b), attack): the village it leaves
+    let dealt = hold::dealt_with(
+        hold::departing_techs(&holding.try_borrow_data()?, e.faction)?,
         of_faction_v3(e.faction)
             .ok_or(BAD_ACCOUNT)?
             .dealt_bps(Posture::Stance(Stance::Hold), true),
@@ -5577,7 +5581,8 @@ pub fn reveal(p: &Pubkey, a: &[AccountInfo], x: &wix::Reveal) -> R<()> {
     // 9. the evidence.
     let ev = evidence::read(ix_sysvar, now.slot)?;
     let stance = Stance::from_u8(plain.stance).ok_or(FrontierError::BadPlaintext)?;
-    let dealt = hold::bps16(doctrine.dealt_bps(Posture::Stance(stance), true))?;
+    // iron (Q-ERA-I1 (b), attack): the techs of the village it left (roads' read above)
+    let dealt = hold::dealt_with(techs, doctrine.dealt_bps(Posture::Stance(stance), true))?;
     let new_slot = displaced.is_none();
     let created_day = !day_present;
     let rent_to = match rents[slot_i as usize] {
@@ -5891,7 +5896,8 @@ fn owe_wide(holding: &AccountInfo, recipient: &[u8], amount: u64, reason: u8, be
 /// The staged home re-entry of a returning host (the deployed
 /// `return_home` over the wide records): a muster-pending entry (state 2,
 /// `from_bell = now_bell + 1`, `ready_bell = max(depart + ready_off,
-/// from)`, the doctrine's `dealt` at Hold) at the first free index when
+/// from)`, the doctrine's `dealt` at Hold, through iron for `home_techs`)
+/// at the first free index when
 /// the caps allow (48 over states 1–2, 8 per faction) **and** the home
 /// roster is present, its reference claimed there under the host's alias;
 /// else `reserve[unit] += troops / 1,000` (the deployed fallback, also
@@ -5903,6 +5909,7 @@ fn stage_return_home(
     roster: Option<(&WideRoster, &mut [u8])>,
     reserve_unit: &mut u32,
     t: &WideTransit,
+    home_techs: u16,
     troops: u32,
     stamina: u16,
     stamina_bell: u32,
@@ -5911,7 +5918,11 @@ fn stage_return_home(
 ) -> R<Option<u8>> {
     let unit = unit_from_u8(t.unit).ok_or(BAD_ACCOUNT)?;
     let doctrine = of_faction_v3(t.faction).ok_or(BAD_ACCOUNT)?;
-    let dealt = hold::bps16(doctrine.dealt_bps(Posture::Stance(Stance::Hold), false))?;
+    // iron (Q-ERA-I1 (b), defence): `home_techs`, the home village's
+    let dealt = hold::dealt_with(
+        home_techs,
+        doctrine.dealt_bps(Posture::Stance(Stance::Hold), false),
+    )?;
     let from = now_bell.checked_add(1).ok_or(OVERFLOW)?;
     let ready = t
         .depart_bell
@@ -6421,13 +6432,15 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             None => None,
         };
         let mut reserve = [0u32; H::RESERVE_N];
-        {
+        let home_techs = {
             let hd = holding.try_borrow_data()?;
             let r = Ro(&hd);
             for (u, v) in reserve.iter_mut().enumerate() {
                 *v = r.u32(H::reserve(u))?;
             }
-        }
+            // iron (Q-ERA-I1 (b), defence): the home village it returns to
+            hold::defending_techs(&hd, t.faction)?
+        };
         let unit_i = t.unit as usize;
         let mut reserve_unit = *reserve.get(unit_i).ok_or(BAD_ACCOUNT)?;
         let entry = stage_return_home(
@@ -6435,6 +6448,7 @@ pub fn settle_transit(p: &Pubkey, a: &[AccountInfo], x: &wix::SettleTransit) -> 
             roster_s.as_mut().map(|(r, rd)| (&*r, &mut rd[..])),
             &mut reserve_unit,
             &t,
+            home_techs,
             troops,
             stamina,
             stamina_bell,
