@@ -19,7 +19,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
-import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY } from './phonelayout.mjs';
+import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY, SHORT_SHEET } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
@@ -2404,8 +2404,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   // (bug-hunt-goalhud-1: the page's phone layout is ≤ 759 px — frontier.css, phonelayout.mjs SIDE_SHEET; it was 700 here)
   const narrow = () => !!globalThis.matchMedia?.('(max-width: 759px)').matches;
   // (fix-503, owner Q-VTP2-1 (b), 12-05 15:16: the card is its one-line pill while the sheet is open at 360 px wide or
-  //  less OR 460 px tall or less — phonelayout.mjs PILL_ONLY. A window 460 px tall but wider than 700 px — 1440x900 at
-  //  200 % = 720x450 — starts with the card open, not folded, and its title and progress line went under the sheet: while
+  //  less OR 460 px tall or less — phonelayout.mjs PILL_ONLY. A window 460 px tall but wider than the phone layout — then
+  //  700 px, 759 px since #495 (800x450 is no longer folded by sheetFold either: its sheet stays "peek") — starts with the card open, not folded, and its title and progress line went under the sheet: while
   //  the village sheet is open there the card folds by itself (dg-sheet-fold) and opens again when it goes down. A card the
   //  player opened (Show, or a tap on the pill) stays open: byHand, until the player folds it)
   let byHand = false;
@@ -2415,6 +2415,10 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const joined = last?.posted !== null && last?.posted !== undefined;
     const want = joined && !!globalThis.matchMedia?.(PILL_ONLY).matches && (s === 'half' || s === 'full');
     const auto = card.classList.contains('dg-sheet-fold');
+    // (fix-503c, owner Q-VTP4-1 (a), 12-05 21:33: a window at 200 % — 720x450, 640x400 — with a drawer open after Join:
+    //  the card under the top row as sideways, its pill and race line above the sheet — phonelayout.mjs SHORT_SHEET.
+    //  fit() calls this first, so the room below is read at the card's new top)
+    card.classList.toggle('dg-high', joined && narrow() && doc.getElementById('panel')?.dataset.drawer === 'open' && !!globalThis.matchMedia?.(SHORT_SHEET).matches);
     if (want && !auto && !byHand && !card.classList.contains('folded')) { card.classList.add('folded', 'dg-sheet-fold'); render(true); }
     else if (!want && auto) { card.classList.remove('folded', 'dg-sheet-fold'); render(true); }
   }
@@ -2737,7 +2741,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
-    sheetFold();   // (Q-VTP2-1 (b))
+    sheetFold();   // (Q-VTP2-1 (b); and Q-VTP4-1 (a) dg-high)
     // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
     card.classList.toggle('dg-march-fold', narrow() && doc.body.classList.contains('dpl-marchup'));
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';

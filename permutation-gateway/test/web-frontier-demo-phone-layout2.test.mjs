@@ -143,3 +143,21 @@ test('Q-VTP2-1 b: pill mode at <= 360 px wide or <= 460 px tall; the open card f
   // Q-VTP2-2 (a): the open/close button never breaks inside its word, at every width
   assert.match(g, /\n#demo-goal header button\{flex:none;white-space:nowrap\}\n/);
 });
+
+// (fix-503c, owner r0ze 2026-12-05 21:33 Q-VTP4-1 (a)) a mouse's window with the phone layout (<= 759 px, #495) and 460 px
+// tall or less — 1440x900 at 200 % = 720x450 — with a drawer open after Join: the card stands under the top row where a
+// phone held sideways has it (SIDE_TOP, 98 px), its one-line pill and the race line under it above the sheet (180 px),
+// instead of being away (dg-off at 150 px). Browser numbers in the PR: 720x450@2 EN/JA card 98–157, race 139–156.
+test('Q-VTP4-1 a: 200 % window, drawer open: the card under the top row with its race line', async () => {
+  const PL = await import(PL_SRC);
+  assert.equal(PL.SHORT_SHEET, '(max-width: 759px) and (max-height: 460px) and (pointer: fine)');
+  assert.equal(PL.SIDE_TOP, 98);
+  const s = src(PL_SRC);
+  assert.match(s, /@media \$\{SHORT_SHEET\}\{\n#demo-goal\.dg-high\{top:\$\{SIDE_TOP\}px;left:58px;max-width:calc\(100vw - 153px\)\}/);
+  // (the race line PILL_ONLY hides with the sheet open is shown again there, after PILL_ONLY's rule)
+  assert.ok(s.indexOf('#demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block') > s.indexOf('#demo-goal.folded .dg-race{display:none}'));
+  // (PILL_ONLY's pill keeps its one line: nowrap + ellipsis)
+  assert.match(s, /#demo-goal\.folded header \.dg-pill\{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer\}/);
+  const g = src('../demo/src/goalhud.mjs');
+  assert.match(g, /card\.classList\.toggle\('dg-high', joined && narrow\(\) && doc\.getElementById\('panel'\)\?\.dataset\.drawer === 'open' && !!globalThis\.matchMedia\?\.\(SHORT_SHEET\)\.matches\);/);
+});

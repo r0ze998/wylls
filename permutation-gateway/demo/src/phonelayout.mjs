@@ -106,8 +106,16 @@ export const PILL_ONLY = '(max-width: 360px), (max-height: 460px) and (pointer: 
  *  card's title no longer fits above the drawer with the race line under it — with the 14 px card type the line ended
  *  10 px under the drawer's top on macOS, its middle under it on Linux. In this state only the card drops its title:
  *  flag + progress + Show on one row — one line: the progress ends in "…" when all five paths do not fit, as the
- *  pill-only card does (Q-TP-4) — the race line under it, always in sight (Q-LP46-1 (a)). 390x844 keeps its title. */
-export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and (max-width: 700px) and (max-height: 740px)';
+ *  pill-only card does (Q-TP-4) — the race line under it, always in sight (Q-LP46-1 (a)). 390x844 keeps its title.
+ *  (fix-503c) Up to 759 px wide: the page's phone layout since bug-hunt-goalhud-1 (#495, SIDE_SHEET), not 700. */
+export const UPRIGHT_SMALL = '(orientation: portrait) and (min-width: 361px) and (max-width: 759px) and (max-height: 740px)';
+/** (fix-503c, owner Q-VTP4-1 (a), 12-05 21:33) A mouse's window with the phone layout (759 px wide and narrower, #495)
+ *  and 460 px tall or lower — 1440x900 at 200 % = 720x450, 1280x800 at 200 % = 640x400. The card's phone place (150 px)
+ *  left 24 px above the open village sheet (180 px): the card was away (dg-off), its race line out of sight. While a
+ *  drawer is open there after Join (goalhud.mjs sheetFold(): dg-high) the card stands where a phone held sideways has it — under the top
+ *  row (SIDE_TOP), right of the map buttons' column, left of World — its one-line pill (PILL_ONLY) and the race line under
+ *  it (Q-LP46-1 (a)), so both end above the sheet. A phone held sideways (pointer: coarse) keeps its own rules (SIDE_SHEET). */
+export const SHORT_SHEET = '(max-width: 759px) and (max-height: 460px) and (pointer: fine)';
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}
@@ -202,6 +210,14 @@ body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded h
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header .dg-pill{margin-left:0;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded header button{flex:none;white-space:nowrap}
 body:has(#panel:is([data-sheet="half"],[data-sheet="full"])) #demo-goal.folded .dg-race{display:none}
+}
+/* (fix-503c, owner Q-VTP4-1 (a)) 720x450 / 640x400 (a window at 200 %) with a drawer open: the card under the top row,
+   as sideways (SIDE_TOP, left of World), its pill and the race line under it, a size smaller (whole: one line at 720 px,
+   two at most at 640 px; it ends 20+ px above the sheet; the card's max-height is fit()'s room, so nothing goes under) */
+@media ${SHORT_SHEET}{
+#demo-goal.dg-high{top:${SIDE_TOP}px;left:58px;max-width:calc(100vw - 153px)}
+#demo-goal.dg-high:not(.folded){width:calc(100vw - 153px)}
+body:has(#panel) #demo-goal.dg-high.folded:not(.dg-off) .dg-race{display:block;padding:1px 8px;font-size:11px;line-height:1.25}
 }
 #demo-upright svg{display:block;margin:0 auto 10px}
 #demo-upright h2{margin:0 0 6px;font-size:var(--t4);color:#ffd24d}
