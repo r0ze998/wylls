@@ -162,6 +162,38 @@ test('the card and the result: EN + JA words, no "AI" in the new words; the aler
   assert.match(src('../demo/src/boot.mjs'), /goal: true, science: true, economy: true, exploration: true,/);
 });
 
+test('Q-LP64-1 (a): the marker-lost notice names the record\'s turn (loop-play64 j2, seeded: Fjordal planted t55, Dunmar 528 v 495 at t117, plants t118; the page sees it at t119)', () => {
+  const st = X.createExploration(X.DEMO_EXPLORATION, { p: -2, q: 0, tile: 49, hex: { q: -16, r: 10 } });
+  st.start = 43;
+  const FJ = 5, DU = 3;
+  const page = turn => ({ posted: 10, player: FJ, turn, need: 3, rules: G.DEMO_GOAL, castles: [], progress: [], favours: WP.NATION_PATHS.map(x => x.path), exploration: X.recordOf(st, FJ, turn) });
+  X.judge(st, 55, [{ nation: FJ, troops: 495 }]);
+  for (let b = 56; b <= 116; b++) X.judge(st, b, [{ nation: FJ, troops: 495 }]);
+  const t118 = page(118);
+  assert.equal(t118.exploration.held, 63, 'the page counts on from `since` (the count stays as it is: 63/65 at t118)');
+  X.judge(st, 117, [{ nation: FJ, troops: 495 }, { nation: DU, troops: 528 }]);
+  const t119 = page(119);
+  assert.deepEqual(t119.exploration.recent.at(-1), { bell: 117, kind: 'lost', nation: FJ, by: null, held: 62 });
+  const lost = goalAlerts(t118, t119);
+  assert.deepEqual(lost.map(a => [a.kind, a.bell, a.key]), [['expLost', 117, 'expL:117']], 'the record\'s turn, not the page\'s 119');
+  const n = alertNotice(lost[0]);
+  assert.match(n.words.en, /No host of yours holds the unexplored marker any more \(turn 117\)/);
+  assert.match(n.words.ja, /未踏の印を守るあなたの軍勢がいなくなりました（ターン 117）/);
+  X.judge(st, 118, [{ nation: DU, troops: 528 }]);
+  const rival = goalAlerts(t119, page(120));
+  assert.deepEqual(rival.map(a => [a.kind, a.bell]), [['expRival', 118]]);
+  assert.ok(lost[0].bell < rival[0].bell, 'the loss reads before the rival\'s plant');
+  // (taken straight from the holder by a rival in one judge: the same record turn; with no `lost` entry, the page's turn)
+  const st2 = X.createExploration(X.DEMO_EXPLORATION, { p: -2, q: 0, tile: 49, hex: { q: -16, r: 10 } }); st2.start = 43;
+  X.judge(st2, 60, [{ nation: FJ, troops: 495 }]);
+  const a2 = { ...page(70), exploration: X.recordOf(st2, FJ, 70) };
+  X.judge(st2, 71, [{ nation: DU, troops: 528 }]);
+  const b2 = { ...page(73), exploration: X.recordOf(st2, FJ, 73) };
+  assert.deepEqual(goalAlerts(a2, b2).map(a => [a.kind, a.bell]), [['expRival', 71], ['expLost', 71]]);
+  assert.deepEqual(goalAlerts(a2, { ...b2, exploration: { ...b2.exploration, recent: [] } }).find(a => a.kind === 'expLost').bell, 73);
+  assert.match(src('../demo/src/goalhud.mjs'), /kind: 'expLost', nation: x\.holder, bell, castle: null/);
+});
+
 test('world 3 (as #375\'s research gate): exploration lives only in the walletless demo\'s in-page world — no judge, route, page or program reads it (Q-RECS-1: but the local TEST marker judge, behind --unexplored-marker)', async () => {
   const { GOAL_KINDS } = await import('../src/frontier/world-goals.mjs');
   assert.equal(GOAL_KINDS.find(k => k.id === 'unexplored-mark').live, false, 'the real (devnet / local) world-goals judge does not judge the marker');

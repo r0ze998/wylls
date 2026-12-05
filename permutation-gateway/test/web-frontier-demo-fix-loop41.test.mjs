@@ -83,6 +83,13 @@ test('nit-2: after the result no "Contribute" and no "Send caravan" (the orders 
     assert.match(scienceRows(sm, t), /data-dg="sci"/); assert.doesNotMatch(scienceRows(sm, t, false, true), /data-dg="sci"/);
     assert.doesNotMatch(economyRows(em, t, { over: true }), /data-dg="eco"/);
   }
+  // (owner Q-I21-5 (a), r0ze 2026-12-05 08:55: KEEP them hidden after the result — not shown disabled — as every other
+  //  after-result control; recs-i21-ui) whichever path ended the game, won or lost, the card offers neither
+  for (const l of ['en', 'ja']) for (const path of WP.PATH_KEYS) for (const state of ['won', 'lost']) {
+    const html = cardHtml(cardModel(record({ result: { state, bell: 99, nations: [state === 'won' ? 0 : 3], paths: [{ path, nations: [state === 'won' ? 0 : 3] }] } })), TEXT[l]);
+    assert.doesNotMatch(html, /data-dg="(sci|eco)"/, `Q-I21-5 ${l} ${path} ${state}: no Contribute / Send caravan`);
+    assert.doesNotMatch(html, /data-dg="(sci|eco)"[^>]*disabled/, `Q-I21-5 ${l} ${path} ${state}: not shown disabled either`);
+  }
   // the world routes still take the orders (Q-LP38-1 (a): orders are not blocked)
   const lw = src('../screens/liveworld.mjs');
   assert.match(lw, /path === '\/gw\/f\/sample\/research'/);

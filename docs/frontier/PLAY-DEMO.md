@@ -119,7 +119,12 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   113 (in 12 turns)"; it counts as begun once the council has chosen you or a nation would vote for you now). "You: nothing started yet" (after you lost the marker or a council streak and have no other path: "You: marker lost at turn 120 (held 64/65)" — the turn the hold ended: the count you saw goes on for about 2 turns until the world judges the capture, so the held count is the one of that turn (fix-loop60, loop-play60 nit-3) — / "You: council streak lost (chosen 1/2)", and the start row stays hidden — owner Q-LP54-2 (b), recs-race) until you capture
   a castle, give science, deliver to your work, hold the marker or have a council vote; then the card's body also drops its "Your best path at
   the start: the flag castles. In test games it is the fastest win for every nation (about 56 turns; Dunmar about 67);
-  science takes about 90." (reports/paths-balance.md §1–2). With no rival on any path yet the line is your own part alone.
+  science takes about 90." (reports/paths-balance.md §1–2). Playing Ember, that row says instead "Your fastest path: the flag
+  castles (about 56 turns in test games). Aster races you there: in test games it wins by them about 73 turns after your
+  first village (about turn N), before any other path can finish." (N = your first village's turn + 73), and the nation
+  picker shows "Fastest path for this nation: the flag castles. Aster races you there: …" under Ember's doctrine while
+  Ember is chosen or looked at (owner Q-I21-1 (b), recs-i21-ui, display only: in reports/paths-balance-4.md §B/§C Ember
+  wins only by the flag castles; Aster, Ember's castle leader, wins by them at 73 in 39 of 40 games). With no rival on any path yet the line is your own part alone.
   It is an estimate: "about". A rival still short of its last tech is always at least "about 1 turn" away, never "its win is
   being confirmed"; once your own win is reached (it is being confirmed) the line names a rival only if its win is reached
   too (fix-loop48, loop-play48 BREAK-2). On a phone held sideways (after "Continue sideways anyway") the card stands in the
@@ -138,6 +143,9 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   11 px, so that the longer lines fit the two lines (recs-lp48). On a screen 365 px high or less (740x360) the header is
   4 px shorter (the Show button 20 px high), so a two-line race line still ends above the sheet (fix-360h, Q-BHG-1 (a)).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
+  The picker's note ends with "A game takes about 15–25 minutes." — not the join close ("Joining is open until turn
+  756 (about 2 h 20 min left)"), which a newcomer read as the game's length (owner Q-LP64-2 (a), loop-play64 FT-1;
+  `seasonterms.mjs` `deadlineLine`). A closed join is still said; the wallet and devnet pages keep the join line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
   from yours, §2a) marches every castle wave whatever path it favours. The other paths' rivals are listed in their
@@ -412,7 +420,7 @@ that favour science. The header shows "Techs k/3".
   The card says what happened ("You contributed 7 science to Masonry. Your nation learned Masonry.").
 - **How to start** (recs-lp41-43, owner Q-LP41-2 b). Until you contribute anything, the part says "How to start: build a
   Library (+3 science an hour), then contribute your village's science here." with a **"Build a Library"** button that
-  opens your village's building cards (nothing is ordered until you press one).
+  builds one on the best tile at once (§5a).
 - **Waiting loses nothing** (owner Q-LP44-2 c). Science grows on its own, and one press gives all your village holds, so
   pressing every turn gains nothing; each other nation that learns a tech first makes it 20 % cheaper. From your first
   village until the game has a result, the card says so ("Your
@@ -499,7 +507,10 @@ claims. The header shows "Marker N/65" (your own hold).
   holds it, its holder's colour and count ("12/65") while one does — but its land stays under the fog until a host of
   yours sees it. March a host of at least **100 troops** onto it: when your nation's hosts are the only ones standing
   there after a turn's battles, your nation **holds** it. Held **65 turns in a row**, you win.
-  Leaving it, or losing the fight there, starts the count again. (Design 01 §4.4: "the first nation to place a village
+  Leaving it, or losing the fight there, starts the count again. The notice names the turn the record says the hold
+  ended — "No host of yours holds the unexplored marker any more (turn 117)." — so it comes before a rival's plant on the
+  next turn, even when the page learns of it a turn or two later (owner Q-LP64-1 (a), loop-play64 nit-1); the "Marker N/65"
+  count may run on those turns and then shows the turns held. (Design 01 §4.4: "the first nation to place a village
   in the marker's district"; the demo has one village a player, so a host that holds the tile stands for it.)
 - **Where.** The marker is the rim tile whose walk from your village is nearest **24 steps** (one long march; a march
   is at most 32), whatever nation you play; among such tiles, the one whose distances from the nations differ least
@@ -739,6 +750,31 @@ hour for each tile, plus 0.48 for each province beyond 3 from your first village
 cannot be paid you cannot claim more. 24 turns later your farthest tiles start being let go, one a turn. The village
 card's land lines and the logistics horizon follow every claim. Only castle tiles change hands by battle.
 
+## 5a. Buildings on tiles (bld-impl-1)
+
+Every building of your village (Farm, Lumber camp, Quarry, Mine, Mint, Library) stands **on a map tile you choose**
+(owner r0ze 2026-12-05; design: docs/frontier/BUILDINGS-ON-TILES.md in draft PR #505).
+
+- **Choose a building, then a tile.** Press a building on the build card (or the bar's Build fan). The map lights the tiles
+  it may stand on in wheat gold, and the card lists them, best first ("North-east of the village · Grassland · Food +15").
+  Tap or click a lit tile, or a row of the list, to build there. With the keyboard the arrows step from tile to tile
+  (starting on the best one) and Enter builds; a screen reader hears each tile ("Tile 1 of 3: Grassland, north-east of
+  the village. Farm here: Food +15/h. Best tile"). **Escape** (or **Cancel**) builds nothing and gives the build card back.
+- **Where:** the village's own tile (one kind of building there too, owner r0ze Q-BLD-I4 (c); it shows as an addition
+  to the village picture), your village's land (the tiles within its worked radius: 1 for a hamlet, 2 for a town and city,
+  3 for a stronghold) and your own claimed tiles (§5) within 3 of the village. Not on water, another village's site, a
+  camp or a flag castle; a mountain only for a Mine.
+- **One kind to a tile.** A 2nd and 3rd copy of the same kind may go on the same tile (level 2 and 3, the picture
+  grows); the 4th goes on another tile. A placed building never moves. A hamlet with few free tiles fills up: promote
+  it or claim tiles nearby to make room.
+- **The tile adds a little** to each copy on it: Farm on grassland +3 food an hour (12 → 15), on plains +2, on Wheat
+  +3 more; Lumber camp on forest +3; Quarry on hills +2; Mine on hills or a mountain +2, on Iron +2 more. Any other
+  allowed tile gives the base rate. The Mint and the Library have no tile bonus yet.
+- **Quick buttons build on the best tile at once**: the "While you wait" lines' **Build: Farm** / **Build: Mine** /
+  **Build: Library**, and the science part's **Build a Library**.
+- Building copies cost and take as long as before (the n-th copy: ×1, ×1.5, ×3, ×5.5). The other nations' buildings
+  are not on tiles yet. Devnet and local play keep today's automatic pictures.
+
 ## 6. Travelers (#318)
 
 Three travelers walk the map:
@@ -883,8 +919,8 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2340`–`2415` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2460` (`revealInCard`), `goalhud.mjs:2502` (`resultClosedFocus`), `goalhud.mjs:2508` (`resultKeys`),
+`permutation-gateway/demo/src/goalhud.mjs:2385`–`2460` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2505` (`revealInCard`), `goalhud.mjs:2547` (`resultClosedFocus`), `goalhud.mjs:2553` (`resultKeys`),
 `permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
