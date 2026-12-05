@@ -122,7 +122,7 @@ export function plotFloatChips(chips, home = null) {
   return [{ p: home.p, q: home.q, tile: home.tile, text: top.map(([, n]) => `+${fmtNum(n)}`).join(' · '), icon: PLOT_ICON[top[0][0]] ?? 'crate' }];
 }
 /**
- * (Q-BLD-9) At the turn's toll each own building tile shows what it yields an hour, "+15", for about 1.2 s, then fades:
+ * (Q-BLD-9) At the turn's toll (as its banner clears) each own building tile shows what it yields an hour, "+15", for about 1.2 s, then fades:
  * only in full motion (never under prefers-reduced-motion or the player's calmer setting), only at tile zoom. The
  * captions stand on the effects' own aria-hidden layer: a screen reader hears none of them (no live region).
  */
@@ -131,7 +131,9 @@ export function playPlotYields(fx, { chips = [], home = null, turn = null } = {}
   const zoom = fx.view?.()?.zoom ?? 1;
   if (!(zoom >= PLOT_FLOAT_ZOOM)) return 0;
   const shown = plotFloatChips(chips, home);
-  shown.forEach((c, i) => fx.play('tag', { p: c.p, q: c.q, tile: c.tile, text: c.text, icon: c.icon, tone: 'gold', lift: 0.9, rise: 18, dur: PLOT_FLOAT_SECS, delay: TOLL_BANNER_AT + 0.05 * i, seed: `plotyield|${turn}|${c.p},${c.q},${c.tile}` }));
+  // (after the toll's banner has cleared — TOLL_CLEAR —: on a short phone a caption pushed aside by the village sheet
+  //  stood over 「Turn N / A new turn」; the smoke's 667×375 shot of 2026-12-05)
+  shown.forEach((c, i) => fx.play('tag', { p: c.p, q: c.q, tile: c.tile, text: c.text, icon: c.icon, tone: 'gold', lift: 0.9, rise: 18, dur: PLOT_FLOAT_SECS, delay: TOLL_CLEAR + 0.05 * i, seed: `plotyield|${turn}|${c.p},${c.q},${c.tile}` }));
   return shown.length;
 }
 
