@@ -202,7 +202,11 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
       try {
         const rr = await reader.research();
         if (rr) {
-          const st = researchStep(rstate, rr);
+          // (fix-507: the V1 → V2 switch bell, from the world record's RULE receipt — looked up once the record reads V2,
+          // then kept; not found (null: older than the newest 1,000 transactions) = the judge infers it, see firstsOf)
+          let switchBell = rstate?.switchBell;
+          if (rr.world.rule !== 1 && switchBell === undefined) switchBell = (await reader.researchReceipts(rr.addresses[0])).find(r => r.kind === 'rule')?.bell ?? null;
+          const st = researchStep(rstate, { ...rr, switchBell: switchBell ?? null });
           let hist = st.state.history;
           if (st.fresh.length) {
             const ops = (await readJson(path.join(dir, 'operators.json')))?.wallets ?? [];
@@ -217,7 +221,7 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
               hist = [...hist, JSON.parse(jsonOut(settleFirst({ first, receipts, members, operators: ops, externals: ext, paidOut, citizenWallet, rules: RESEARCH_DEFAULTS })))];
             }
           }
-          rstate = { history: hist };
+          rstate = { history: hist, ...(switchBell !== undefined ? { switchBell } : {}) };
           research = { rr, posting: st.posting, firsts: st.firsts, problems: st.problems, path: st.path, chronicle: st.chronicle };
         } else research = null;
       } catch (e) { research = research ? { ...research, error: String(e?.code ?? e?.message ?? e).slice(0, 200) } : null; }

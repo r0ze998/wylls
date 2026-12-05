@@ -5,6 +5,7 @@
 // (Q-ERA-4 (b)). V1 views stay as they were (frontier-world-research.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as J from '../src/frontier/world-research.mjs';
 import * as R from '../../permutation-server/web/frontier/flocalplay-research.mjs';
 import { worldBytes, nationBytes } from './research-fixtures.mjs';
@@ -116,4 +117,57 @@ test('receipts: path and rule kinds, the capped flag; the switch instruction is 
   assert.equal(ix.keys.length, 9);
   assert.deepEqual(ix.keys.map(k => k.isWritable), [false, false, true, true, true, true, true, true, true]);
   assert.equal(ix.keys[0].isSigner, true);
+});
+
+// fix-507 (verify-pr507 H1): world 4 plays era 1 under V1 and switches later (Q-ERA-4 (b)). The bytes are the program's
+// own (frontier-abi world_index::research v1_firsts_then_switch_vectors_are_current writes and pins them): nation 0
+// took 3 era-1 firsts under V1, the switch came at bell 10, then the cap held (roads passed to nation 4; nation 4's
+// third era-2 first passed to nation 1). The cap is checked only at a learn under the rule of that moment, so the V1
+// firsts stay — and the judge must keep them.
+const VECTORS = readFileSync(new URL('../../frontier-abi/vectors/research-v1-then-v2.txt', import.meta.url), 'utf8');
+function recorded() {
+  const line = k => Buffer.from(VECTORS.split('\n').find(l => l.startsWith(`${k} `)).split(' ')[1], 'hex');
+  return {
+    switchBell: Number(VECTORS.split('\n').find(l => l.startsWith('switch_bell ')).split(' ')[1]),
+    world: R.decodeResearchWorld(new Uint8Array(line('world'))),
+    nations: Array.from({ length: 6 }, (_, f) => R.decodeNationResearch(new Uint8Array(line(`nation${f}`)))),
+  };
+}
+const FIRSTS = [[0, 5, [0]], [1, 6, [0]], [2, 7, [0]], [3, 13, [4]], [4, 16, [4]], [5, 17, [4]], [6, 19, [1]]];
+
+test('a recorded V1 → V2 world: the V1 firsts (3 of one nation in era 1) stay firsts and chronicle lines', () => {
+  const r = recorded();
+  assert.equal(r.world.rule, 2);
+  assert.equal(r.switchBell, 10);
+  for (const opt of [{ switchBell: r.switchBell }, {}]) {
+    const a = J.firstsOf(r.world, r.nations, opt);
+    assert.deepEqual(a.problems, [], JSON.stringify(opt));
+    assert.deepEqual(a.firsts.map(f => [f.tech, f.bell, f.nations]), FIRSTS, JSON.stringify(opt));
+  }
+  const st = J.researchStep(null, { world: r.world, nations: r.nations, switchBell: r.switchBell });
+  assert.deepEqual(st.problems, []);
+  assert.deepEqual(st.chronicle.filter(l => l.what === 'first').map(l => [l.tech, l.bell, l.nations]), FIRSTS);
+  assert.deepEqual(st.fresh.map(f => f.tech), [0, 1, 2, 3, 4, 5, 6]);
+  // read as plain V1 (the same records before the switch): the earliest-learner rule gives the V1 firsts too
+  const v1 = { world: { ...r.world, rule: 1 }, nations: r.nations };
+  assert.deepEqual(J.firstsOf(v1.world, v1.nations).firsts.slice(0, 3).map(f => [f.tech, f.bell, f.nations]), FIRSTS.slice(0, 3));
+});
+
+test('a recorded V1 → V2 world: what the cap forbids after the switch is still a mismatch', () => {
+  const r = recorded();
+  const forge = (t, bell, mask) => ({ ...r.world, techs: r.world.techs.map(w => (w.id === t ? { ...w, firstBell: bell, firstNations: [0, 1, 2, 3, 4, 5].filter(n => mask & (1 << n)) } : w)) });
+  // roads to nation 0 at bell 12 — its 4th era-1 first, after the switch: the RULE receipt's bell catches it
+  const roads = J.firstsOf(forge(3, 12, 0b1), r.nations, { switchBell: 10 });
+  assert.deepEqual(roads.problems.map(p => p.tech), [3]);
+  assert.match(roads.problems[0].why, /within the cap/);
+  // (without the receipt the judge may only ask that SOME switch bell explains the record: a switch at bell 12–18 does)
+  assert.deepEqual(J.firstsOf(forge(3, 12, 0b1), r.nations).problems, []);
+  // nation 4's third era-2 first (tactics at 18): no switch bell explains it next to roads at 13 — caught either way
+  for (const opt of [{ switchBell: 10 }, {}]) {
+    const b = J.firstsOf(forge(6, 18, 0b1_0000), r.nations, opt);
+    assert.deepEqual(b.problems.map(p => p.tech), [6], JSON.stringify(opt));
+  }
+  // a tech learned before the switch with no first recorded: under V1 every learn of an open first is the first
+  const open = { ...r.world, techs: r.world.techs.map(w => (w.id === 2 ? { ...w, firstBell: null, firstNations: [] } : w)) };
+  assert.match(J.firstsOf(open, r.nations, { switchBell: 10 }).problems[0].why, /learned under V1/);
 });

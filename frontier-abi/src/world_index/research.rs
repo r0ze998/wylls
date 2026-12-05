@@ -845,6 +845,83 @@ mod tests {
         assert_eq!(ResearchWorld::read(&d).unwrap().rule, ResearchRule::V2);
     }
 
+    /// The judge's recorded V1 → V2 world (fix-507, verify-pr507 H1):
+    /// `frontier-abi/vectors/research-v1-then-v2.txt` holds the world and
+    /// the six nations' records exactly as these functions write them — one
+    /// nation takes three era-1 world firsts under V1, the authority switches
+    /// at bell 10, then the cap holds (the program checks it only at a learn,
+    /// under the rule of that moment, counting the V1 firsts). The page judge
+    /// (permutation-gateway test frontier-world-research-v2.test.mjs) reads
+    /// the same bytes. `RESEARCH_SWITCH_WRITE=1` rewrites the file after a
+    /// deliberate change.
+    #[test]
+    fn v1_firsts_then_switch_vectors_are_current() {
+        use std::{fmt::Write as _, format, string::String};
+        let mut w = ResearchWorld::new(9, ResearchRule::V1, world(), 2, 60_000, [1; 32]);
+        let mut ns: [NationResearch; NATIONS as usize] = core::array::from_fn(|f| {
+            NationResearch::new(9, ResearchRule::V1, f as u8, world(), [2; 32])
+        });
+        let step = |w: &mut ResearchWorld, ns: &mut [NationResearch], f: u8, t: u8, bell: u32| {
+            let n = &mut ns[f as usize];
+            n.learn(t, bell).unwrap();
+            let l = w.learn(t, f, bell, n.known).unwrap();
+            (l.first, l.capped)
+        };
+        // V1: nation 0 takes agriculture, masonry and bronze (3 era-1 firsts)
+        assert_eq!(step(&mut w, &mut ns, 0, 0, 5), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 0, 1, 6), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 0, 2, 7), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 3, 0, 8), (false, false));
+        // the switch (0xDB op 3 writes the world and every nation's rule byte)
+        w.switch_rule(ResearchRule::V2).unwrap();
+        for n in ns.iter_mut() {
+            n.rule = ResearchRule::V2;
+        }
+        assert_eq!(w.firsts_in_era(0, 1), 3, "the V1 firsts stay");
+        // V2: nation 0 is past the cap, roads passes to nation 4
+        assert_eq!(step(&mut w, &mut ns, 0, 3, 12), (false, true));
+        assert_eq!(step(&mut w, &mut ns, 4, 3, 13), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 4, 1, 14), (false, false));
+        // era 2: nation 4 takes two firsts, its third passes to nation 1
+        assert_eq!(step(&mut w, &mut ns, 4, 4, 16), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 4, 5, 17), (true, false));
+        assert_eq!(step(&mut w, &mut ns, 4, 6, 18), (false, true));
+        assert_eq!(step(&mut w, &mut ns, 1, 6, 19), (true, false));
+        let mut s = String::from("# frontier-abi world_index::research v1_firsts_then_switch_vectors_are_current (switch at bell 10)\nswitch_bell 10\n");
+        let mut d = [0u8; research_world::SIZE];
+        w.write(&mut d).unwrap();
+        writeln!(
+            s,
+            "world {}",
+            d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        )
+        .unwrap();
+        for n in ns.iter() {
+            let mut d = [0u8; nation_research::SIZE];
+            n.write(&mut d).unwrap();
+            writeln!(
+                s,
+                "nation{} {}",
+                n.faction,
+                d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            )
+            .unwrap();
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/vectors/research-v1-then-v2.txt"
+        );
+        if std::env::var_os("RESEARCH_SWITCH_WRITE").is_some() {
+            std::fs::write(path, &s).unwrap();
+            return;
+        }
+        assert_eq!(
+            include_str!("../../vectors/research-v1-then-v2.txt"),
+            s,
+            "frontier-abi/vectors/research-v1-then-v2.txt is stale (RESEARCH_SWITCH_WRITE=1 rewrites it after a deliberate change)"
+        );
+    }
+
     #[test]
     fn nation_record_round_trips() {
         let mut n = NationResearch::new(9, ResearchRule::V1, 3, world(), [2; 32]);
