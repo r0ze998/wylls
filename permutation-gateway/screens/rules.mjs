@@ -192,9 +192,15 @@ export function enqueue(h, now, secs, item) {
 /** The copy number the next Build of `item` (0–5) makes (prog/holding.rs:432-451): built + queued + 1. */
 export function copyNumber(h, item) {
   const bd = BUILDINGS[item], per = bd.perHour * MILLI;
-  const built = Math.floor(Math.max(0, h.production[bd.resource] - baseProduction(h.tier)[bd.resource]) / per);
-  return built + h.queue.filter(q => q && q.kind === QK.PRODUCTION && q.arg === bd.resource).length + 1;
+  const queued = h.queue.filter(q => q && q.kind === QK.PRODUCTION && q.arg === bd.resource);
+  // (walletless demo, buildings on tiles — bld-impl-1, Q-BLD-5: a copy on a fitting tile produces more than `per`; the
+  //  tile bonus of the copies already built is taken off before the division, so the count stays the program's)
+  const bonus = Array.isArray(h.plots) ? Math.max(0, plotBonusMilli(h.plots, item) - queued.reduce((n, q) => n + Math.max(0, q.delta - per), 0)) : 0;
+  const built = Math.floor(Math.max(0, h.production[bd.resource] - baseProduction(h.tier)[bd.resource] - bonus) / per);
+  return built + queued.length + 1;
 }
+/** (buildings on tiles) The tile bonus of every copy of `item` on `plots`, milli-units an hour (fplots.mjs plotBonusOf). */
+export const plotBonusMilli = (plots, item) => (plots ?? []).filter(x => x.item === item).reduce((n, x) => n + (Array.isArray(x.copies) ? x.copies.length : Number(x.copies ?? 0)) * (Number(x.bonus) || 0) * MILLI, 0);
 /**
  * `catalog::building(item, n, doctrine)` and `tier_up_item(tier)` (catalog.rs:186-221): `{cost (milli), item, secs}`
  * of Build `item` for holding `h` of `faction`, or `{error}` as the program answers it (prog/holding.rs:568-600).

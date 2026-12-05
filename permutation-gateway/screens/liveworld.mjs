@@ -94,6 +94,7 @@ import * as WP from './demowin.mjs';
 import { judgeTileClaim, keepTileOf, nationVillageIn, provinceDistance, tileUpkeepV1 } from '../../permutation-server/web/frontier/sampleland.mjs';
 import * as TV from './travelers.mjs';
 import * as DC from '../../permutation-server/web/frontier/democamps.mjs';
+import * as PL from '../../permutation-server/web/frontier/fplots.mjs';
 
 const { GENESIS_TS, BELL, LATEST_UNIX, LATEST_SLOT, HOME, CAMP_TILE, HOSTS, PROGRAM, SEASON_ID } = W;
 const { ES, OP, TS, TF, QK, FATE, OUTCOME, NO_BELL, NO_TILE, MILLI } = R;
@@ -197,7 +198,7 @@ const REFUSED_TEXT = Object.freeze({
 /** (workstream 07) The keyless sample world's fee payer: a 32-byte name made from no key. */
 export const KEYLESS_FEE_PAYER = toBase58(new Uint8Array(32).fill(0x5c));
 
-export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, science = false, economy = false, exploration = false, diplomacy = false } = {}) {
+export function createLive({ viewer, stage = 'holding', territory = false, turn = LIVE.TURN_SECS, delay = LIVE.DELAY, landMs = LIVE.LAND_MS, wall = () => Date.now(), seed = LIVE.SEED, neighbours = true, paused = false, stores = null, opening = false, claims = false , keyless = false, nations = false, landUpkeep = false, landClaim = false, goal = false, camps = false, travelers = false, plots = false, science = false, economy = false, exploration = false, diplomacy = false } = {}) {
   // (`landClaim` plays on the land of `landUpkeep`)
   if (landClaim) landUpkeep = true;
   const K = kernel();
@@ -1389,6 +1390,44 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   }
   const done = (records = 1, extra = {}) => ({ ok: true, records, ...extra });
 
+  // ------------------------------------------------------------------ buildings on tiles (`plots`, bld-impl-1)
+  /** The rule's view of a village (fplots.mjs): its land, the viewer's claimed tiles, its plots, and what stands on a tile. */
+  function plotCtx(H) {
+    H.plots ??= [];
+    const pv = provinces.get(key(H.p, H.q));
+    const info = (p, q, tile) => {
+      const x = provinces.get(key(p, q));
+      if (!x || !(tile >= 0 && tile < 61)) return null;
+      // (no building on a village's site — taken or free: a village may still be placed there —, the camp's tile or a flag castle)
+      const blocked = x.sites.slice(0, x.siteCount).includes(tile) || (x.camp.state === 1 && x.camp.tile === tile) || (castleTiles.get(key(p, q)) ?? []).includes(tile);
+      return { terrain: x.terrain[tile], resource: x.resource[tile], blocked };
+    };
+    const own = H === ME ? [...LAND.tiles.values()] : [];
+    return { village: { p: H.p, q: H.q, tile: pv.sites[H.site], tier: H.tier }, own, plots: H.plots, info };
+  }
+  /** The tile one Build of `d.item` goes on: `d.tile` ({p, q, tile}: tests, headless), the page's choice just made, else the best. */
+  function plotFor(H, d) {
+    const ctx = plotCtx(H), pick = d.tile ?? (H.plotNext && H.plotNext.item === d.item ? H.plotNext : null);
+    if (pick) { const j = PL.plotJudge(d.item, pick, ctx); if (j.ok || d.tile) return j; }
+    return PL.bestPlot(d.item, ctx) ?? { ok: false, code: 'NoPlot' };
+  }
+  /** POST /gw/f/sample/plot `{item, p, q, tile}`: the tile the viewer's next Build of `item` stands on (judged now; the signed Build follows). */
+  function plotChoose(body) {
+    if (!ME) return { ok: false, code: 'NotOwner' };
+    // (`best: true`: the quick buttons, Q-BLD-11 — the best tile by the rule, as a Build without a choice would take)
+    const item = Number(body?.item), ctx = plotCtx(ME);
+    const j = body?.best === true ? PL.bestPlot(item, ctx) ?? { ok: false, code: PL.isPlotItem(item) ? 'NoPlot' : 'NotPlotItem' } : PL.plotJudge(item, { p: Number(body?.p), q: Number(body?.q), tile: Number(body?.tile) }, ctx);
+    if (!j.ok) return { ok: false, code: 'PlotRule', refused: j.code };
+    ME.plotNext = { item, p: j.p, q: j.q, tile: j.tile };
+    return { ok: true, item, p: j.p, q: j.q, tile: j.tile, bonus: j.bonus, level: j.level };
+  }
+  /** The viewer's plots and every item's options (best first), as /h/me carries them for the page. */
+  function plotsRecord(H) {
+    const ctx = plotCtx(H), slim = j => ({ p: j.p, q: j.q, tile: j.tile, terrain: j.terrain, resource: j.resource, bonus: j.bonus, parts: j.parts, level: j.level, stack: j.stack, land: j.land, d: j.d });
+    return { v: 1, village: ctx.village, plots: H.plots.map(x => ({ p: x.p, q: x.q, tile: x.tile, item: x.item, bonus: x.bonus, terrain: x.terrain, resource: x.resource, copies: [...x.copies] })),
+      options: Object.fromEntries(PL.PLOT_ITEMS.map(i => [i, PL.plotOptions(i, ctx).map(slim)])) };
+  }
+
   const ORDER = {
     /** 0x40 Harvest: the settle and the owner touch (prog/holding.rs:539-562). */
     Harvest(H, d, pv, t) {
@@ -1402,8 +1441,14 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       return player(H, t, walls ? pv : null, b => {
         const k = structuredClone(pickKernel(H));
         R.touchHolding(k, t);
+        // (`plots`, buildings on tiles — bld-impl-1: the copy stands on a tile — the one named, the one the page chose
+        //  just before (POST /gw/f/sample/plot), else the best — and the tile's bonus rides on its production)
+        const spot = plots && PL.isPlotItem(d.item) ? plotFor(H, d) : null;
+        if (spot && !spot.ok) return no('PlotRule', spot.code);
+        if (spot) k.plots = H.plots;
         const o = R.buildOrder(k, d.item, H.faction);
         if (o.error) return no(o.error, o.sub);
+        if (spot) o.item = { ...o.item, delta: o.item.delta + spot.bonus * R.MILLI };
         if (!R.pay(k, o.cost)) return no('Insufficient');
         const intro = opening && (H.flags & 2) && d.item < 6;
         const q = R.enqueue(k, t, intro ? 60 : o.secs, o.item);
@@ -1419,8 +1464,10 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
           m.wallsCommitted = committed;
           items.forEach((x, i) => { m[`wallItem${i}Bell`] = x.bell; m[`wallItem${i}Delta`] = x.delta; });
         }
+        delete k.plots;
         Object.assign(H, k);
         if (intro) H.flags &= ~2;
+        if (spot) { PL.plotAdd(H.plots, d.item, spot, q.doneAt); H.plotNext = null; }
         emit(21, b, { p: H.p, q: H.q, site: H.site, item: d.item, cost_digest: sha256(...o.cost.map(c => { const x = new Uint8Array(8); new DataView(x.buffer).setBigInt64(0, BigInt(c), true); return x; })), done_at: q.doneAt });
         return done(1, { doneAt: q.doneAt });
       });
@@ -2016,7 +2063,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     for (const list of st.slots.values()) for (const s of list) if (s.citizenTag === VIEWER_TAG && !s.settled) slots.push({ key: slotJson(s).key, slot: s.slot, bytes_b64: slotJson(s).bytes });
     return { v: 1, wallet: viewer.wallet, citizen: { address: viewer.citizen, bytes_b64: toBase64(citizen) }, holdings: [{ address: myHolding(), bytes_b64: toBase64(holdingBytes(ME)) }], hosts,
       transits: ME.transit.map((x, slot) => (x ? { slot, host: String(x.hostId), state: x.state, departBell: x.departBell, arriveBell: x.arriveBell } : null)).filter(Boolean), slots, seals: [],
-      quota: { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY }, latestSlot: slotNow() };
+      quota: { left: st.quota.left, resetsAt: GENESIS_TS + (st.quota.day + 1) * R.DAY }, latestSlot: slotNow(), ...(plots ? { demoPlots: plotsRecord(ME) } : {}) };
   }
   // (a record of the prototype is no PS2 record and has no body: `{seq, kind: 'PROTO_LAND', proto: true, ...}`; `slot` is its banner's slot)
   const eventJson = x => { if (x.proto) return { seq: String(x.seq), chainSlot: x.slot, kind: 'PROTO_LAND', proto: true, ...x.fields }; x.body ??= toBase64(W.record(x.kind, x.bell, x.fields)); return { seq: String(x.seq), slot: x.slot, sig: String((x.seq % 9) + 1).repeat(64), body_b64: x.body }; };
@@ -2031,7 +2078,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
   /** What the season record says of the sample world (the hook for the page: the clock's rate, 0 while it stands). */
   // (verify-pr327: the goal's castles carry their holder now — the goal card's own castlesNow — so that the guide's castle
   //  step follows a castle lost where the page no longer reads the province: it has no host left there)
-  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
+  const sampleNow = () => ({ world: 'sample', ...(territory ? { territory: { mode: 'arrival-control', authority: 'local-preview' } } : {}), turnSecs, rate: frozen ? 0 : rate, paused: frozen, seed, simpler: opening ? SIMPLER.filter(x => !x.startsWith('no joining')).concat(landClaim ? ['first-home is a local development rule; land is claimed one tile at a time by territory rule V1 (every province of this map is territory land, the camp tile is the keep tile); no chain transactions or funds'] : 'first-home and arrival-control are local development rules; no chain transactions or funds') : proto ? [...SIMPLER, ...SIMPLER_CLAIMS] : SIMPLER, ...(stores ? { stores: [...stores] } : {}), ...(proto ? { proto: { claims: proto.season() } } : {}), ...(landUpkeep ? { landUpkeep: true } : {}), ...(landClaim ? { landClaim: true } : {}), ...(plots ? { plots: true } : {}), ...(GOAL ? { goal: { kind: 'flag-castles', perNation: GOAL.rules.perNation, need: G.needOf(GOAL.castles.length, GOAL.rules, G.mostOwn(GOAL.castles)), holdBells: GOAL.rules.holdBells, castles: castlesNow().map(c => ({ nation: c.nation, p: c.p, q: c.q, tile: c.tile, holder: c.holder === 255 ? null : c.holder })) } } : {}) });
 
   return {
     orders, reveals,
@@ -2116,6 +2163,7 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
       if (DIP && method === 'POST' && path === '/gw/f/sample/mediate') { const r = diploMediate(body, now()); orders.push({ name: 'Mediate', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (DIP && method === 'POST' && path === '/gw/f/sample/council') { const r = diploPledge(body, now()); orders.push({ name: 'CouncilPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (SCI && method === 'POST' && path === '/gw/f/sample/research') { const r = sciencePledge(body, now()); orders.push({ name: 'ResearchPledge', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
+      if (plots && method === 'POST' && path === '/gw/f/sample/plot') { const r = plotChoose(body); orders.push({ name: 'PlotChoose', ok: r.ok, code: r.refused ?? null, turn: bellOf(now()) }); return answer(r); }
       if (landClaim && method === 'POST' && path === '/gw/f/sample/territory') { const r = claimTile(body, now()); orders.push({ name: 'TerritoryClaim', ok: r.ok, code: r.code ?? null, turn: bellOf(now()) }); return answer(r); }
       if (method === 'GET' && path.startsWith('/gw/f/tx/')) {
         const s = st.sent.get(decodeURIComponent(path.slice('/gw/f/tx/'.length)));
@@ -2137,6 +2185,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
     travelers: TRAVEL ? () => { settle(); return travelRecord(); } : null,
     travelLog: TRAVEL ? () => TRAVEL.log : null,
     province: (p, q) => { settle(); const pv = provinces.get(key(p, q)); return pv ? structuredClone(pv) : null; },
+    /** (`plots`, bld-impl-1) The viewer's plots and options (the record /h/me carries), or null when off or before the village. */
+    plots: () => { settle(); return plots && ME ? plotsRecord(ME) : null; },
     npcLog: st.npcLog,
     // (demo-npc-camps; kept apart from the goal's hooks below `proto`, so the two PRs merge without a conflict here)
     /** The demo's NPC camps (`camps`): their record and log; null when it is off. */
@@ -2183,6 +2233,8 @@ export function createLive({ viewer, stage = 'holding', territory = false, turn 
      * and revealed by the keeper, as the neighbours' are).
      */
     testPlay: {
+      /** (bld-impl-1) The viewer's village's kernel fields settled to now (a copy): production, stores, queue. */
+      kernel() { const t = Math.floor(settle()); if (!ME) return null; const k = structuredClone(pickKernel(ME)); R.touchHolding(k, t); return k; },
       /** (fix-tg11-since) Every province's land record as the world keeps it (not as a read shows it), `p,q` → a copy. */
       land() { settle(); return Object.fromEntries([...territories].map(([k, t]) => [k, structuredClone({ ...t, withdrawn: [...t.withdrawn].sort() })])); },
       join(faction, at = null) {
