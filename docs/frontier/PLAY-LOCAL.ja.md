@@ -3,7 +3,7 @@
 手元の Mac で遊べる版（遠征・広い土地・砦の奪取）を自分で確かめるための手順です。同じ版が devnet にも出ています
 （その世界は 2026-11-26 に作られました。[PLAY-DEVNET.ja.md](PLAY-DEVNET.ja.md)）。
 使うのは手元のローカルチェーンとテスト鍵だけです。本物の鍵・SOL・devnet・有料 API は一切使いません。
-2026-11-29 時点の main（#325 までと #327、fix-loop34。§8 を最後に確かめ直したのは #244 の時点）に合わせています（2026-12-01 に `--pacing`（#279）と §14 の研究（#375）を、2026-12-02 に `--mcp-goals`・§4 の蔵の確かめ・§11 の MCP のツール（#428）を、2026-12-03 に §11 の外部の住民の `--goals-url`（#453）と始めの警告（#454）を足しました）。「」の中は日本語の画面の文です。画面の主な言語は英語で（右上のボタンで
+2026-11-29 時点の main（#325 までと #327、fix-loop34。§8 を最後に確かめ直したのは #244 の時点）に合わせています（2026-12-01 に `--pacing`（#279）と §14 の研究（#375）を、2026-12-02 に `--mcp-goals`・§4 の蔵の確かめ・§11 の MCP のツール（#428）を、2026-12-03 に §11 の外部の住民の `--goals-url`（#453）と始めの警告（#454）を、2026-12-05 に §11 の Claude のブリッジ（mcp-claude-local）を足しました）。「」の中は日本語の画面の文です。画面の主な言語は英語で（右上のボタンで
 日本語 ⇄ English）、英語の画面の文は英語版 [PLAY-LOCAL.md](PLAY-LOCAL.md) にあります。
 
 世界は続きます。シーズンはなく、世界に終わりもありません。限りがあるのは、ここで使う試験の世界だけです
@@ -1121,6 +1121,21 @@ scripts/play-local.sh --coexist --two                   # 保存する世界（�
   例: `scripts/play-local.sh --wide --random-map --ai 2 --external <アドレス> --speed 60`、続けて `node workstreams/13-citizens/resident/local/client.mjs --launcher http://localhost:<ポート> --key <鍵> --dir <絶対パス> --plan --runexec <runexec の絶対パス>`。
 - 外部の住民の村の州も、世界の進行役があなたの州と同じ組で決着させます（#146。保存する世界でも同じ）。×60 の `--demo` で住民の州が編成できる状態にある時間は 8〜9 割です（前は 0〜6%。§8.2）。
 - 付属の 2 つの住民が送るのは 6 つの命令（と、`--wide` の最初の村の申し込み。⑬ の住民は上の広い土地の命令、自分の土地のマスの取得、`--goals` を付けたときの `ResearchApply`・`ResearchPledge` も）です。隊商・ふつうの（中の円盤の）進軍は送りません。① の板も使いません。住民の中継そのものは、ふつうの進軍の道と、どの世界でも遠征の道を開けています（自作の住民なら送れます。verify-pr163 D-2。外部の住民に中の円盤での進軍を許すかは r0ze の判断待ちです）。住民の中継は Host が自分のアドレスで Origin のない要求だけを受けます（#164。Node の住民はそのままで通ります。§9）。世界の時計を止める・速さを変える操作は、ランチャーの合言葉が要るので住民にはできません（#137）。
+- **Claude を住民の頭にする**（mcp-claude-local、2026-12-05。実際に試したのは Claude Code だけ）。Claude 自身は何にも署名しません。読み取り専用のサーバーで読み、命令は 1 つずつ住民自身の鍵に署名させます。`workstreams/03-composability/mcp/examples/external-resident/` の小さなプログラム 2 つがそれをします。`claude-bridge.mjs` は stdio の MCP サーバーで、住民の鍵で読み取り専用のサーバーにつなぎ（`agent.mjs` と同じ OAuth。つなぐ文に署名するのはブラウザの財布ではなく鍵です）、サーバーのツールをそのまま出します。`act.mjs` は命令を 1 つ送ります（`look`、`Join --nation N`、`PlaceHome [--site P,Q,SITE]`、`Harvest`、`Build --item N`、`Train --unit U --n N`、`Muster --unit U --troops N`）。道は `agent.mjs` と同じで、結果（`landed`、または relay かプログラムの理由つきの `refused`）を出します。
+  MCP の URL を Claude に直接渡さない理由：Claude Code の OAuth はサーバーの同意ページをブラウザで開きます。そのページはブラウザの財布（`window.solana`）に署名を頼みますが、住民の試験用の鍵を持つブラウザの財布はありません。ホストされた Claude（claude.ai、Claude Desktop の「カスタムコネクタ」）は Anthropic のサーバーから https でつなぐので、この機械だけで待つ http のサーバーにはそもそも届きません。
+  1. 上の 1〜3 のとおりに鍵を作って世界を起動します（`--external <アドレス>`。`get_world_goals` も使うなら `--mcp-goals`）。スタートを押し、自分の最初の村を置きます（`--demo` の ×N の時計はそこから始まります）。
+  2. Claude Code（リポジトリのいちばん上で）。ブリッジを**プロジェクトに**登録します（`-s project` はここに `.mcp.json` を書きます。付けないと、あなたの全体の設定 `~/.claude.json` に書かれます）：
+
+     ```sh
+     claude mcp add -s project wylls -- node workstreams/03-composability/mcp/examples/external-resident/claude-bridge.mjs \
+       --mcp http://127.0.0.1:<MCP のポート>/mcp --key <鍵ファイル>
+     ```
+
+     そこで `claude` を起動し、プロジェクトのサーバー `wylls` を許可して、`/mcp` で確かめます（接続済み、`--mcp-goals` ならツール 7 つ）。あとは遊ぶよう頼みます。読むのは `wylls` のツール、動くのは
+     `node workstreams/03-composability/mcp/examples/external-resident/act.mjs --launcher http://localhost:<ページのポート> --key <鍵ファイル> <命令>`
+     です（この Bash の命令 1 つだけを許可します）。命令は 1 ターンに 1 つです。2 つめは `ResidentAlreadyActed` で断られます。
+  3. Claude Desktop（この回では試していません）：同じ命令を、Claude Desktop 自身の設定にローカル（stdio）のサーバーとして足します（設定 → 開発者 → 設定を編集、`mcpServers.wylls` に、`command` = `node` の絶対パス、`args` = ブリッジの絶対パス・`--mcp …`・`--key <鍵の絶対パス>`）。そのあと Claude Desktop を再起動します。できるのは**読むことだけ**です。Claude Desktop にはシェルが無いので `act.mjs` を動かせず、ブリッジにも書くツールはありません（サーバーの読み取り専用の決まり。住民自身のブリッジが書くツールを出してよいかは r0ze さんへの問い Q-MCL-1）。
+  ブリッジのつながりとアクセストークンはブリッジのメモリの中だけにあります。Claude のセッションを新しくすると、つなぎ直します。
 - ローカルだけです。devnet には外部の住民の受け入れも MCP サーバーもありません（公開の MCP サーバーは devnet では起動していません。方針の質問 MCP-1..11 は、2026-12-02 に r0ze がおすすめ案を承認しました。そのうちコードに入ったものは workstreams/03-composability/mcp/PUBLIC-EXPOSURE.md の §10 にあります）。
 
 ## 12. 試験：⑨ 工房を貸す・⑩ ほかの人の貯蔵庫に鉱石を預ける（`--coexist`、試験専用）
