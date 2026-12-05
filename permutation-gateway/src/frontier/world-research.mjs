@@ -49,50 +49,87 @@ export function postingOf(world) {
 
 /**
  * The world firsts: `[{tech, key, era, bell, nations}]` (nations sorted), from the nations' own learned bells, checked
- * against the world record. → `{firsts, problems: [{tech, why}]}`.
+ * against the world record. → `{firsts, problems: [{tech, why}], switchBell}`.
  *
  * Without a cap (V1) the first is the earliest learner (a same-bell tie: all of them). With Q-ERA-2 (b)'s cap (V2) an
  * earlier learner may have been past its cap, so the world record names the first: it must be learners of that very
- * bell, no earlier learner may have been within its cap then (by the world's own record of firsts), and no nation may
- * hold more than the cap in one era. A tech learned only by capped nations has no first yet (still open).
+ * bell, no earlier learner may have been within its cap then (by the world's own record of firsts), and the named
+ * nations must have been within the cap at that bell. A tech learned only by capped nations has no first yet (open).
+ *
+ * The switch (Q-ERA-4 (b), V1 → V2, one way): the program checks the cap only when a nation learns, under the rule of
+ * that moment (`ResearchWorld::learn`, frontier-abi research.rs), so the firsts taken under V1 stay — a nation may hold
+ * 3+ firsts of an era from V1 — and they count toward the cap after the switch. The judge mirrors that: every learn
+ * before the switch bell `switchBell` is read under V1, every one after under V2, one AT the switch bell under either
+ * (the bell does not order the switch against learns in it). `switchBell` is the RULE receipt's bell (the caller's);
+ * without it (null) the judge accepts the record when SOME switch bell explains it (every V2 world was V1 first; a
+ * world switched before any learn is plain V2) and returns the bell it used (null: before or after every learn).
  */
-export function firstsOf(world, nations) {
-  const firsts = [], problems = [];
+export function firstsOf(world, nations, { switchBell = null } = {}) {
   const cap = researchParams(world.rule).firstCapPerEra;
+  const rows = [];
   for (let t = 0; t < TECH_COUNT; t++) {
     const learned = nations.filter(Boolean).map(n => ({ nation: n.nation, bell: n.techs[t].learnedBell })).filter(x => x.bell !== null);
     const w = world.techs[t];
     if (!learned.length) {
-      if (w.firstBell !== null || w.knownBy.length) problems.push({ tech: t, why: 'ResearchMismatch: the world record names a learner no nation record has' });
+      rows.push((w.firstBell !== null || w.knownBy.length) ? { problem: 'ResearchMismatch: the world record names a learner no nation record has' } : {});
       continue;
     }
     const known = learned.map(x => x.nation).sort((a, b) => a - b);
-    if (JSON.stringify(w.knownBy) !== JSON.stringify(known)) {
-      problems.push({ tech: t, why: 'ResearchMismatch: the world record and the nations\' records disagree' });
-      continue;
-    }
-    if (!cap) {
-      const bell = Math.min(...learned.map(x => x.bell));
-      const at = learned.filter(x => x.bell === bell).map(x => x.nation).sort((a, b) => a - b);
-      if (w.firstBell !== bell || JSON.stringify(w.firstNations) !== JSON.stringify(at)) {
-        problems.push({ tech: t, why: 'ResearchMismatch: the world record and the nations\' records disagree' });
-        continue;
-      }
-      firsts.push({ tech: t, key: TECHS[t].key, era: TECHS[t].era, bell, nations: at });
-      continue;
-    }
-    if (w.firstBell === null) continue;   // (every learner so far was past its cap: the first is still open)
+    if (JSON.stringify(w.knownBy) !== JSON.stringify(known)) { rows.push({ problem: 'ResearchMismatch: the world record and the nations\' records disagree' }); continue; }
+    rows.push({ learned });
+  }
+  if (!cap) return judgeAt(world, rows, Infinity, 0);
+  if (Number.isInteger(switchBell)) return judgeAt(world, rows, switchBell, cap);
+  // (no RULE receipt: every bell a learn or a first happened at, and "before / after them all", is a candidate switch)
+  const bells = new Set([-Infinity, Infinity]);
+  for (const r of rows) for (const x of r.learned ?? []) bells.add(x.bell);
+  let best = null;
+  for (const s of [...bells].sort((a, b) => a - b)) {
+    const j = judgeAt(world, rows, s, cap);
+    if (!j.problems.length) return j;
+    if (!best || j.problems.length < best.problems.length) best = j;
+  }
+  return best;
+}
+
+/** `firstsOf` for one switch bell `s` (−∞: V2 from the start; +∞: no learn after the switch, or V1). */
+function judgeAt(world, rows, s, cap) {
+  const firsts = [], problems = [];
+  // the nation's firsts of `era` other than tech `t` at bells `test(bell)` (the world record's, as the program counts)
+  const firstsAt = (n, era, t, test) => world.techs.filter(r => TECHS[r.id].era === era && r.id !== t && r.firstBell !== null && test(r.firstBell) && r.firstNations.includes(n)).length;
+  const v1 = (w, learned) => {
+    const bell = Math.min(...learned.map(x => x.bell));
+    const at = learned.filter(x => x.bell === bell).map(x => x.nation).sort((a, b) => a - b);
+    return w.firstBell === bell && JSON.stringify(w.firstNations) === JSON.stringify(at);
+  };
+  const v2 = (w, learned, t, era) => {
     const at = learned.filter(x => x.bell === w.firstBell).map(x => x.nation);
-    const era = TECHS[t].era;
-    // an earlier learner, within its cap at that time by the world's firsts that came before it, would have been first
-    const earlierFree = learned.some(x => x.bell < w.firstBell && world.techs.filter(r => TECHS[r.id].era === era && r.id !== t && r.firstBell !== null && r.firstBell <= x.bell && r.firstNations.includes(x.nation)).length < cap);
-    if (!w.firstNations.length || !w.firstNations.every(n => at.includes(n)) || earlierFree || w.firstNations.some(n => firstsInEra(world.techs, n, era) > cap)) {
-      problems.push({ tech: t, why: 'ResearchMismatch: the world record\'s first is not a learner of its bell within the cap' });
+    // an earlier learner would have been first: under V1 (before the switch) always, under V2 if within its cap then
+    const earlierFree = learned.some(x => x.bell < w.firstBell && (x.bell < s || firstsAt(x.nation, era, t, b => b <= x.bell) < cap));
+    // each named nation was within the cap when it learned: fewer than `cap` firsts before this bell, and this bell's
+    // firsts (this one included) do not take it past the cap
+    const within = n => firstsAt(n, era, t, b => b < w.firstBell) < cap && firstsAt(n, era, t, b => b <= w.firstBell) + 1 <= cap;
+    return w.firstNations.length > 0 && w.firstNations.every(n => at.includes(n)) && !earlierFree && w.firstNations.every(within);
+  };
+  for (let t = 0; t < TECH_COUNT; t++) {
+    const r = rows[t];
+    if (r.problem) { problems.push({ tech: t, why: r.problem }); continue; }
+    if (!r.learned) continue;
+    const w = world.techs[t], era = TECHS[t].era;
+    if (w.firstBell === null) {
+      // (every learner so far was past its cap: the first is still open — impossible for a learn before the switch)
+      if (cap && r.learned.some(x => x.bell < s)) problems.push({ tech: t, why: 'ResearchMismatch: a tech learned under V1 has no world first' });
+      else if (!cap) problems.push({ tech: t, why: 'ResearchMismatch: the world record and the nations\' records disagree' });
+      continue;
+    }
+    const ok = w.firstBell < s ? v1(w, r.learned) : w.firstBell > s ? v2(w, r.learned, t, era) : (v1(w, r.learned) || v2(w, r.learned, t, era));
+    if (!ok) {
+      problems.push({ tech: t, why: cap ? 'ResearchMismatch: the world record\'s first is not a learner of its bell within the cap' : 'ResearchMismatch: the world record and the nations\' records disagree' });
       continue;
     }
     firsts.push({ tech: t, key: TECHS[t].key, era, bell: w.firstBell, nations: [...w.firstNations].sort((a, b) => a - b) });
   }
-  return { firsts, problems };
+  return { firsts, problems, switchBell: cap && Number.isFinite(s) ? s : null };
 }
 
 /**
@@ -220,12 +257,13 @@ export function settleFirst({ first, receipts, members, operators = [], external
 }
 
 /**
- * One step of the research judge over its kept state `st` (null at first) and a reading `{world, nations}`. → `{state,
+ * One step of the research judge over its kept state `st` (null at first) and a reading `{world, nations, switchBell?}`
+ * (`switchBell`: the bell of the world's RULE receipt, V1 → V2, when the caller found it; see `firstsOf`). → `{state,
  * fresh: [first]}`: the world firsts not yet in the history (the caller settles each, which needs the receipts).
  */
-export function researchStep(st, { world, nations }) {
+export function researchStep(st, { world, nations, switchBell = null }) {
   const state = st ?? { history: [] };
-  const { firsts, problems } = firstsOf(world, nations);
+  const { firsts, problems } = firstsOf(world, nations, { switchBell });
   const path = pathOf(world, nations);
   if (path?.problem) problems.push({ tech: null, why: path.problem });
   const done = new Set(state.history.map(h => h.tech));

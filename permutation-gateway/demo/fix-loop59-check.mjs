@@ -141,12 +141,13 @@ for (const lang of opt.lang.split(',')) for (const v of opt.view.split(',')) {
       const cdp = await context.newCDPSession(page);
       await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(at.x), y: Math.round(at.y), yDistance: -Math.round(fb.h * 0.6), gestureSourceType: touch ? 'touch' : 'mouse', speed: 600, repeatCount: 2, repeatDelayMs: 100 });
       await cdp.detach(); await sleep(600);
-      // (CI's Linux headless shell did not scroll under the synthesized touch drag — 0 px in all 8 runs, while a Mac's
-      //  Chromium scrolled 73–116 px: then a real mouse wheel over the same point, as race-side-check R6 does there)
-      let how = 'touch drag';
-      if (!(await page.evaluate(() => document.getElementById('feed').scrollTop))) { how = 'mouse wheel (the touch drag moved 0 px)'; await page.mouse.move(at.x, at.y); await page.mouse.wheel(0, 400); await sleep(600); }
+      // (fix-vfl59: where the touch scroll gesture moves nothing — CI's headless Linux, run 47334917979 here as in #485's
+      //  run 47308428759 — a real mouse wheel at the same point, by the column's whole height (a touch drag flings; one wheel
+      //  turn of 60 % stopped at 73 px, the last row's View still under the tabs: run 47340934814); both are real input)
+      let by = 'drag';
+      if (!(await page.evaluate(() => document.getElementById('feed').scrollTop))) { by = 'wheel'; await page.mouse.move(Math.round(at.x), Math.round(at.y)); await page.mouse.wheel(0, Math.round(L.sh)); await sleep(600); }
       const sc = await page.evaluate(() => { const f = document.getElementById('feed'); const go = [...f.querySelectorAll('.turn-strip .turn-row')].pop()?.querySelector('.turn-acts button'); const r = go?.getBoundingClientRect(); const e = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return { top: f.scrollTop, last: !!go, hit: go && e && go.contains(e) ? 'self' : e ? e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0] : 'none', inside: r ? r.bottom <= f.getBoundingClientRect().bottom + 0.5 : false }; });
-      check(L.ov === 'auto' && sc.top > 0 && (!sc.last || (sc.hit === 'self' && sc.inside)), `[${tag} card ${want}] N2 cut (${L.sh} px of ${L.ch} shown): a real ${how} over it (at ${at.what}) scrolls it inside (${sc.top} px), its last row's View then on top (${sc.hit})`);
+      check(L.ov === 'auto' && sc.top > 0 && (!sc.last || (sc.hit === 'self' && sc.inside)), `[${tag} card ${want}] N2 cut (${L.sh} px of ${L.ch} shown): a real ${by} over it (at ${at.what}) scrolls it inside (${sc.top} px), its last row's View then on top (${sc.hit})`);
       await shot(`${want}-scrolled`);
       await page.evaluate(() => { document.getElementById('feed').scrollTop = 0; }); await sleep(300);
     } else check(true, `[${tag} card ${want}] N2 not cut (${L.sh} px, all shown)`);
