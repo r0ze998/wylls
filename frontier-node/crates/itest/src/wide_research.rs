@@ -102,15 +102,34 @@ fn ctx_of(a: &Addresses) -> AddrCtx {
 
 /// The research records and the final villages of this season.
 fn scan(c: &Chain, a: &Addresses) -> View {
+    scan_accounts(
+        a,
+        c.program_accounts(&a.program)
+            .into_iter()
+            .map(|(k, acc)| (k, acc.data)),
+    )
+}
+
+/// [`scan`] over the program's accounts `(address, data)`.
+///
+/// A village is a first home (the deployed Holding head, magic `PSF1HOLD`) or a wide village (the same Holding v2
+/// prefix under the wide magic `PSFXWHL1` with its 64-byte trailer, `world_index::holding::wide_holding`) — the program's
+/// WideResearchApply takes both (`proc/wide_research.rs` `village`). (fix-lp507, Q-LP507-4 (a), loop-play-507 B2: the
+/// scan took the first-home magic alone, so a wide village never got its nation's techs nor the science top-up.)
+fn scan_accounts(
+    a: &Addresses,
+    accounts: impl IntoIterator<Item = (fclient::Address, Vec<u8>)>,
+) -> View {
     let ctx = ctx_of(a);
     let mut v = View {
         nations: vec![None; wre::NATIONS as usize],
         ..View::default()
     };
     let magic = frontier_abi::v2::layout::player::holding::MAGIC;
-    for (k, acc) in c.program_accounts(&a.program) {
+    let wide_magic = frontier_abi::world_index::holding::wide_holding::MAGIC;
+    for (k, data) in accounts {
         let kb = k.to_bytes();
-        let d = &acc.data;
+        let d = &data;
         if let Ok(w) = ResearchWorld::read(d) {
             if w.season_id == a.season_id && kb == wre::world_address(&ctx) {
                 v.world = Some(w);
@@ -120,13 +139,14 @@ fn scan(c: &Chain, a: &Addresses) -> View {
                 let f = n.faction as usize;
                 v.nations[f] = Some(n);
             }
-        } else if d.len() >= H2::SIZE && d[..8] == magic {
-            // a first home or a wide village: the deployed Holding head
+        } else if d.len() >= H2::SIZE && (d[..8] == magic || d[..8] == wide_magic) {
+            // a first home (the deployed Holding head) or a wide village (its own magic, checked whole by
+            // WideHolding::read)
             let wide_ok = WideHolding::read(d)
                 .map(|w| w.season_id == a.season_id)
                 .unwrap_or(false);
-            let season_ok =
-                u64::from_le_bytes(d[8..16].try_into().unwrap_or_default()) == a.season_id;
+            let season_ok = d[..8] == magic
+                && u64::from_le_bytes(d[8..16].try_into().unwrap_or_default()) == a.season_id;
             if !(wide_ok || season_ok) || d[H2::STATE] != H2::STATE_FINAL {
                 continue;
             }
@@ -250,5 +270,79 @@ pub async fn run(
             _ = tokio::time::sleep(Duration::from_millis(1500)) => {}
             _ = stop.changed() => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frontier_abi::world_index::land::Decision;
+    use frontier_abi::world_index::{WideCoord, WorldId};
+
+    const SEASON: u64 = 11;
+
+    fn addrs() -> Addresses {
+        Addresses::new(fclient::Address::new_from_array([7; 32]), SEASON)
+    }
+
+    /// A final village record of `faction` owned by `owner` (the Holding v2 prefix only: the scan reads no economy).
+    fn final_village(d: &mut [u8], owner: [u8; 32], faction: u8) {
+        d[H2::STATE] = H2::STATE_FINAL;
+        d[H2::FACTION] = faction;
+        d[H2::OWNER_CITIZEN..H2::OWNER_CITIZEN + 32].copy_from_slice(&owner);
+    }
+
+    fn wide_village(season_id: u64, owner: [u8; 32], faction: u8) -> Vec<u8> {
+        let h = WideHolding::found(
+            WorldId::new([0x77; 32]).unwrap(),
+            season_id,
+            WideCoord::checked(-129, 129).unwrap(),
+            5,
+            1,
+            2,
+            owner,
+            &Decision::Decided(()),
+        )
+        .unwrap();
+        let mut d = vec![0u8; frontier_abi::world_index::holding::wide_holding::SIZE];
+        h.write_identity(&mut d).unwrap();
+        final_village(&mut d, owner, faction);
+        d
+    }
+
+    fn first_home(season_id: u64, owner: [u8; 32], faction: u8) -> Vec<u8> {
+        let mut d = vec![0u8; H2::SIZE];
+        d[..8].copy_from_slice(&H2::MAGIC);
+        d[8..16].copy_from_slice(&season_id.to_le_bytes());
+        final_village(&mut d, owner, faction);
+        d
+    }
+
+    /// loop-play-507 B2: a final wide village of this season is a village of the duty (Apply + top-up), beside the
+    /// first home; one of another season, a pending one and one without an owner are not.
+    #[test]
+    fn the_scan_takes_wide_villages_beside_first_homes() {
+        let a = addrs();
+        let home = fclient::Address::new_from_array([1; 32]);
+        let w2 = fclient::Address::new_from_array([2; 32]);
+        let other_season = fclient::Address::new_from_array([3; 32]);
+        let pending = fclient::Address::new_from_array([4; 32]);
+        let mut p = wide_village(SEASON, [0xc2; 32], 3);
+        p[H2::STATE] = H2::STATE_FINAL.wrapping_add(1);
+        let v = scan_accounts(
+            &a,
+            vec![
+                (home, first_home(SEASON, [0xc1; 32], 2)),
+                (w2, wide_village(SEASON, [0xc1; 32], 2)),
+                (other_season, wide_village(SEASON + 1, [0xc1; 32], 2)),
+                (pending, p),
+            ],
+        );
+        let got: Vec<_> = v
+            .villages
+            .iter()
+            .map(|x| (x.address, x.owner, x.faction))
+            .collect();
+        assert_eq!(got, vec![(home, [0xc1; 32], 2), (w2, [0xc1; 32], 2)]);
     }
 }
