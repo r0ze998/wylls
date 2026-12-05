@@ -913,6 +913,25 @@ pub mod research {
         )
     }
 
+    /// 0xDB op 3 WideSetResearchRule (the Season authority; Q-ERA-4 (b): the
+    /// program takes only V1 → V2): `[authority s] [season r]
+    /// [research_world w] [nation_research w] × 6`.
+    pub fn set_rule(a: &Addresses, authority: Address, rule: u8) -> Instruction {
+        let c = ctx(a);
+        let mut accounts = vec![
+            AccountMeta::new_readonly(authority, true),
+            AccountMeta::new_readonly(a.season, false),
+            AccountMeta::new(adr(wre::world_address(&c)), false),
+        ];
+        accounts
+            .extend((0..NATIONS).map(|f| AccountMeta::new(adr(wre::nation_address(&c, f)), false)));
+        ix(
+            a,
+            accounts,
+            wix::SetResearchRule { rule }.to_bytes().to_vec(),
+        )
+    }
+
     /// 0xDC op 15 WideResearchSettle: `[payer s,w] [season r] [research_world w] [nation_research w]`.
     pub fn settle(a: &Addresses, payer: Address, faction: u8, tech: u8) -> Instruction {
         let c = ctx(a);

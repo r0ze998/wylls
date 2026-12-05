@@ -544,7 +544,7 @@ jobs:
         if: hashFiles('permutation-frontier/Cargo.toml') != ''
         run: |
           cargo test --locked -p permutation-frontier --features wide-world-experimental --lib -- --skip map_growth_runtime_tests::wide_land::wide_land_host_musters_resolves_dissolves_and_returns_through_the_envelope --test-threads=1
-          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land
+          cargo test --locked -p frontier-abi --features world-index-experimental --lib -- world_index::territory world_index::rules world_index::land world_index::research world_index::wide_ix::tests::set_research_rule_encodes_and_routes
       # test-gaps-13: the .so itself is built only in key-tests, so here each feature set scripts/build-frontier*.sh hand
       # to cargo-build-sbf is type-checked on the poisoned tree (rights-test-beacon = rights-experimental,test-beacon).
       - name: "Flag-off: every program feature set the build scripts ship compiles without the flag-off sources"

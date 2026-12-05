@@ -31,8 +31,20 @@ use serde_json::{json, Value};
 pub const RESEARCH_SCHEMA: &str = "frontier-localnet-wide-research-v1";
 /// Transactions sent per bell at most (the rest wait for the next bell).
 pub const SENDS_PER_BELL: usize = 24;
-/// The research rule a local wide world plays (V1, the owner's 08:56 answers).
+/// The research rule a local wide world starts with (V1, the owner's 08:56 answers).
 pub const RULE: u8 = 1;
+/// TEST-ONLY (era23-impl; owner 2026-12-05 12:35, Q-ERA-4 (b) / Q-ERA-6 (c): eras 2/3 built locally, played locally by
+/// the owner first): with this variable set to `1` the world's preparation switches research V1 → V2 right after the
+/// start (the one-way WideSetResearchRule): eras 2/3 open at 8,000 / 20,000, 2 world firsts per nation per era, the
+/// science path. Unset (the default): V1, as before. The walletless demo never reads it (it stays era 1, Q-I21-3 (a)).
+pub const RESEARCH_V2_ENV: &str = "FRONTIER_LOCAL_RESEARCH_V2";
+/// Rule V2's byte.
+pub const RULE_V2: u8 = 2;
+
+/// Whether this process asks for V2 ([`RESEARCH_V2_ENV`] = `1` exactly).
+pub fn v2_asked() -> bool {
+    std::env::var(RESEARCH_V2_ENV).is_ok_and(|v| v == "1")
+}
 
 fn ctx_of(a: &Addresses) -> AddrCtx {
     AddrCtx {
@@ -103,6 +115,11 @@ fn ixs_of(a: &Addresses, payer: fclient::Address, s: &Step) -> Vec<Instruction> 
 /// chain's bell then — the program refuses a start bell before the current one).
 pub fn start_ix(a: &Addresses, authority: fclient::Address, start_bell: u32) -> Instruction {
     kr::start(a, authority, RULE, start_bell)
+}
+
+/// The one-way V1 → V2 switch (the Season authority), sent after [`start_ix`] when [`v2_asked`].
+pub fn set_v2_ix(a: &Addresses, authority: fclient::Address) -> Instruction {
+    kr::set_rule(a, authority, RULE_V2)
 }
 
 /// The duty (module doc), until `stop`.

@@ -13,6 +13,8 @@
 //   settle    [payer s,w] [season r] [research world w] [nation research w]      data 0xDC ‖ 0xFF ‖ 0x01 ‖ 0x0F ‖ tech u8
 //   start     [authority s,w] [season r] [research world w] [nation research w] × 6 [system]
 //             data 0xDB ‖ 0xFF ‖ 0x01 ‖ 0x01 ‖ rule u8 ‖ start bell u32 LE      (the Season authority only)
+//   set rule  [authority s] [season r] [research world w] [nation research w] × 6
+//             data 0xDB ‖ 0xFF ‖ 0x01 ‖ 0x03 ‖ rule u8      (Q-ERA-4 (b): the Season authority, V1 → V2 only)
 //   addresses with_seed(season, 'we' ‖ hex(sha256('PSF-RESEARCH-WORLD-v1')[..15]), program),
 //             with_seed(season, 'wk' ‖ hex(sha256('PSF-RESEARCH-NATION-v1' ‖ faction)[..15]), program)
 import { seasonAddresses, withSeed } from './faddr.mjs';
@@ -71,17 +73,39 @@ export const RESEARCH_V1 = Object.freeze({
   bronzeOreBps: 1000,
   roadsTravelBps: 500,
   sciencePerPoint: 10,
+  firstCapPerEra: 0,
+  pathTechs: 0,
+  pathEra: 3,
 });
 
-/** The cost of tech `t` when `others` other nations know it (rounded up), or null. */
-export function costV1(t, others) {
+/**
+ * Rule V2 (permutation-rules RESEARCH_V2; owner r0ze 2026-12-05 12:35, every Q-ERA recommendation): world 4's eras 2/3,
+ * reached only by the one-way V1 → V2 switch (Q-ERA-4 (b)). Era 1 as V1; eras 2/3 cost 8,000 / 20,000 (Q-ERA-1 (c));
+ * every era open; a nation is world first for at most 2 techs per era — the first passes to the next nation (Q-ERA-2
+ * (b)); "science path complete" = the first nation to know 3 era-3 techs, a title and a chronicle line (Q-ERA-3 (b)).
+ * The eight era-2/3 effects are not built yet (`EFFECT_LIVE`).
+ */
+export const RESEARCH_V2 = Object.freeze({ ...RESEARCH_V1, eraCost: Object.freeze([300, 8000, 20000]), openEras: 3, firstCapPerEra: 2, pathTechs: 3, pathEra: 3 });
+/** The numbers of a world record's rule byte (1 V1, 2 V2; anything else: V1's, the page never guesses higher). */
+export const researchParams = rule => (rule === 2 ? RESEARCH_V2 : RESEARCH_V1);
+/** Techs whose effect the program applies (the four era-1 ones; era 2/3 effects not built: report era23-impl). */
+export const EFFECT_LIVE = Object.freeze(TECHS.map(t => t.era === 1));
+
+/** The cost of tech `t` under rule `rule` when `others` other nations know it (rounded up), or null. */
+export function costOf(t, others, rule = 1) {
   const tc = TECHS[t];
   if (!tc) return null;
-  const base = RESEARCH_V1.eraCost[tc.era - 1];
-  const k = Math.min(Math.max(0, others | 0), RESEARCH_V1.discountMaxNations);
-  const keep = Math.max(0, 10_000 - RESEARCH_V1.discountBpsPerNation * k);
+  const P = researchParams(rule);
+  const base = P.eraCost[tc.era - 1];
+  const k = Math.min(Math.max(0, others | 0), P.discountMaxNations);
+  const keep = Math.max(0, 10_000 - P.discountBpsPerNation * k);
   return Math.ceil((base * keep) / 10_000);
 }
+/** The cost of tech `t` under V1 (`costOf(t, others, 1)`). */
+export const costV1 = (t, others) => costOf(t, others, 1);
+
+/** Q-ERA-2 (b): the techs of `era` nation `nation` is (one of) the world's first for (a world view's tech rows). */
+export const firstsInEra = (techs, nation, era) => (techs ?? []).filter(r => TECHS[r.id]?.era === era && (r.firstNations ?? []).includes(nation)).length;
 
 /**
  * How many other nations discount a tech for `nation` at `bell` (the program's `ResearchWorld::others_discounting`):
@@ -94,11 +118,11 @@ export function othersDiscounting(row, nation, bell = null) {
   return (row?.knownBy ?? []).filter(n => n !== nation && !(same && (row.firstNations ?? []).includes(n))).length;
 }
 
-/** Why tech `t` cannot be pledged by a nation knowing `known` in world era `era` (the program's order), or null. */
-export function refusalOf(t, era, known) {
+/** Why tech `t` cannot be pledged by a nation knowing `known` in world era `era` under rule `rule` (the program's order), or null. */
+export function refusalOf(t, era, known, rule = 1) {
   const tc = TECHS[t];
   if (!tc) return 'UnknownTech';
-  if (tc.era > era || tc.era > RESEARCH_V1.openEras) return 'EraClosed';
+  if (tc.era > era || tc.era > researchParams(rule).openEras) return 'EraClosed';
   if ((known & tc.prereq) !== tc.prereq) return 'Prereq';
   if (known & b(t)) return 'Known';
   return null;
@@ -238,6 +262,17 @@ export function researchSettleInstruction({ programId, seasonId, wallet, faction
   ] };
 }
 
+/** The 0xDB op 3 instruction (Q-ERA-4 (b): the Season authority switches V1 → V2; the program refuses anything else). */
+export function setResearchRuleInstruction({ programId, seasonId, authority, rule = 2 }) {
+  const A = seasonAddresses(programId, String(seasonId));
+  return { programId, data: Uint8Array.of(0xdb, 0xff, 0x01, 0x03, rule), keys: [
+    { pubkey: authority, isSigner: true, isWritable: false },
+    { pubkey: A.season, isSigner: false, isWritable: false },
+    { pubkey: researchWorldAddress(A.season, programId), isSigner: false, isWritable: true },
+    ...Array.from({ length: NATIONS }, (_, f) => ({ pubkey: nationResearchAddress(A.season, programId, f), isSigner: false, isWritable: true })),
+  ] };
+}
+
 /** The 0xDB op 1 instruction (the Season authority). */
 export function startResearchInstruction({ programId, seasonId, authority, rule = 1, startBell }) {
   const A = seasonAddresses(programId, String(seasonId));
@@ -278,6 +313,8 @@ export function decodeResearchWorld(bytes) {
   return {
     rule: bytes[18], paused: bytes[19] === 1, startBell: u32(bytes, 52), era: bytes[56], startTs: Number(i64(bytes, 60)),
     eraBell: [0, 1, 2].map(i => bell(u32(bytes, 68 + 4 * i))), learned: u32(bytes, 208), techs,
+    // (Q-ERA-3 (b): the nations that completed the science path first, and that bell; reserved zeros before V2)
+    path: bytes[216] ? { nations: nationsOf(bytes[216]), bell: u32(bytes, 212) } : null,
   };
 }
 
@@ -290,11 +327,11 @@ export function decodeNationResearch(bytes) {
 }
 
 /** A research receipt (`Program data:` base64 of 'PSR1' ‖ 57 bytes) → its fields, or null. */
-export const RECEIPT_KINDS = Object.freeze({ 1: 'pledge', 2: 'learn', 3: 'era', 4: 'start', 5: 'pause' });
+export const RECEIPT_KINDS = Object.freeze({ 1: 'pledge', 2: 'learn', 3: 'era', 4: 'start', 5: 'pause', 6: 'path', 7: 'rule' });
 export function decodeResearchReceipt(parts) {
   // `parts`: the sol_log_data fields as Uint8Arrays (the log line is 'Program data: <b64 PSR1> <b64 body>')
   if (!Array.isArray(parts) || parts.length !== 2 || !magic(parts[0], 'PSR1') || parts[0].length !== 4 || parts[1].length !== 57) return null;
   const x = parts[1];
   if (x.subarray(53).some(v => v !== 0) || !RECEIPT_KINDS[x[0]]) return null;
-  return { kind: RECEIPT_KINDS[x[0]], tech: x[1], nation: x[2], first: (x[3] & 1) === 1, flags: x[3], bell: u32(x, 4), citizen: x.slice(8, 40), amount: u32(x, 40), total: u32(x, 44), cost: u32(x, 48), era: x[52] };
+  return { kind: RECEIPT_KINDS[x[0]], tech: x[1], nation: x[2], first: (x[3] & 1) === 1, capped: x[0] === 2 && (x[3] & 2) === 2, flags: x[3], bell: u32(x, 4), citizen: x.slice(8, 40), amount: u32(x, 40), total: u32(x, 44), cost: u32(x, 48), era: x[52] };
 }

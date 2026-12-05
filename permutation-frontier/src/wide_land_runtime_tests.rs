@@ -13081,7 +13081,7 @@ mod research_tests {
     use frontier_abi::world_index::research::{
         self as wre, NationResearch, ResearchWorld, NATIONS, NO_BELL,
     };
-    use permutation_rules::frontier::research::{tech, VillageResearch};
+    use permutation_rules::frontier::research::{tech, ResearchRule, VillageResearch};
 
     const SCI: usize = 6;
     const FOOD: usize = 0;
@@ -13196,6 +13196,16 @@ mod research_tests {
                 with_writable(&m.citizen, true),
             ];
             code(run_tx(&accts, &wix::ResearchApply.to_bytes()))
+        }
+
+        fn set_rule_as(&mut self, authority: [u8; 32], rule: u8) -> Result<(), u32> {
+            let mut accts = vec![
+                wallet(authority, true, false, 0),
+                self.w.w.season.clone(),
+                self.world.clone(),
+            ];
+            accts.extend(self.nations.iter().cloned());
+            code(run_tx(&accts, &wix::SetResearchRule { rule }.to_bytes()))
         }
 
         fn world_rec(&self) -> ResearchWorld {
@@ -13535,6 +13545,90 @@ mod research_tests {
             assert_eq!(crate::proc::holding::read_holding(&d).unwrap().research, 0);
             d[H::FACTION] = f;
         }
+    }
+
+    /// Q-ERA-4 (b) (owner 2026-12-05 12:35): only the Season authority
+    /// switches a started world V1 → V2, once; the switch opens era 2 for a
+    /// world V1 already stepped to it (Q-ERA-1 (c): 8,000 for an era-2
+    /// tech), and from then on a nation is world first for at most two
+    /// techs per era (Q-ERA-2 (b)): the first passes to the next nation.
+    #[test]
+    fn the_v2_switch_opens_era_two_at_world_four_costs_and_caps_world_firsts() {
+        let _g = begin();
+        let mut r = R::new();
+        r.w.at(2, 10);
+        let (a, b) = (r.a.clone_member(), r.b.clone_member());
+        // nothing to switch before research started
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Err(E::NotImplemented as u32));
+        assert_eq!(r.start_as(AUTHORITY, 1, 2), Ok(()));
+        r.w.at(4, 0);
+        for m in [&a, &b] {
+            assert_eq!(r.pledge(m, tech::AGRICULTURE, 1), Ok(()));
+        }
+        r.fill(&a, 1_500 * MILLI);
+        r.w.at(5, 0);
+        for t in [tech::AGRICULTURE, tech::MASONRY, tech::BRONZE] {
+            assert_eq!(r.pledge(&a, t, 300), Ok(()));
+        }
+        // V1 steps the world to era 2 but keeps it closed
+        assert_eq!(r.world_rec().era, 2);
+        r.fill(&a, 1_500 * MILLI);
+        r.w.at(6, 0);
+        assert_eq!(
+            r.pledge(&a, tech::WRITING, 100),
+            Err(E::WindowClosed as u32)
+        );
+        // refusals before any write
+        assert_eq!(r.set_rule_as(PAYER2, 2), Err(E::Auth as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 1), Err(E::AlreadyDone as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 255), Err(E::BadData as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 9), Err(E::BadData as u32));
+        assert_eq!(r.world_rec().rule, ResearchRule::V1);
+        // the switch: the world and all six nations
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Ok(()));
+        assert_eq!(r.world_rec().rule, ResearchRule::V2);
+        for f in 0..NATIONS {
+            assert_eq!(r.nation_rec(f).rule, ResearchRule::V2);
+        }
+        let n = r.nation_rec(a.faction);
+        assert_eq!(n.known, 0b0111, "known techs stay");
+        // one way
+        assert_eq!(r.set_rule_as(AUTHORITY, 2), Err(E::AlreadyDone as u32));
+        assert_eq!(r.set_rule_as(AUTHORITY, 1), Err(E::BadData as u32));
+        // era 2 is open at 8,000 (one Hamlet's store at a time)
+        r.w.at(7, 0);
+        let mut bell = 7;
+        let mut left = 8_000u32;
+        while left > 0 {
+            r.fill(&a, 1_900 * MILLI);
+            let k = left.min(1_900);
+            assert_eq!(r.pledge(&a, tech::WRITING, k), Ok(()), "bell {bell}");
+            left -= k;
+            bell += 1;
+            r.w.at(bell, 0);
+        }
+        let w = r.world_rec();
+        assert_eq!(w.first_nations[tech::WRITING as usize], 1u8 << a.faction);
+        assert_eq!(
+            r.nation_rec(a.faction).pledged[tech::WRITING as usize],
+            8_000
+        );
+        // the cap: a already holds three era-1 firsts (taken under V1), so
+        // its roads is learned but is not the world first ...
+        r.fill(&a, 1_500 * MILLI);
+        assert_eq!(r.pledge(&a, tech::ROADS, 300), Ok(()));
+        let w = r.world_rec();
+        assert_eq!(w.first_bell[tech::ROADS as usize], NO_BELL);
+        assert_eq!(w.known_by[tech::ROADS as usize], 1u8 << a.faction);
+        // ... the next nation to learn it is (at the discounted price)
+        bell += 1;
+        r.w.at(bell, 0);
+        r.fill(&b, 1_500 * MILLI);
+        assert_eq!(r.pledge(&b, tech::ROADS, 240), Ok(()));
+        let w = r.world_rec();
+        assert_eq!(w.first_bell[tech::ROADS as usize], bell);
+        assert_eq!(w.first_nations[tech::ROADS as usize], 1u8 << b.faction);
+        assert_eq!(r.nation_rec(b.faction).pledged[tech::ROADS as usize], 240);
     }
 
     #[test]

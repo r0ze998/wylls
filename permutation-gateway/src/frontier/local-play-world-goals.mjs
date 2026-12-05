@@ -218,7 +218,7 @@ export async function openWorldGoals({ dir, stateDir = dir, meta, heraldPort, pa
             }
           }
           rstate = { history: hist };
-          research = { rr, posting: st.posting, firsts: st.firsts, problems: st.problems };
+          research = { rr, posting: st.posting, firsts: st.firsts, problems: st.problems, path: st.path, chronicle: st.chronicle };
         } else research = null;
       } catch (e) { research = research ? { ...research, error: String(e?.code ?? e?.message ?? e).slice(0, 200) } : null; }
       const { keeps, provinces, rings, all } = await reader.keeps();
@@ -271,6 +271,8 @@ export function answerOf({ meta, rules, state, last, error, research = null, vie
     goals: GOAL_KINDS.map(g => ({ id: g.id, kind: g.kind, live: g.live || (g.id === 'world-first-tech' && !!research) || (g.id === 'unexplored-mark' && !!marker) })),
     // (world goal ②: null in a world where research never started. Q-RS-9 (1) (b): the pledged totals only for `?nation=`)
     research: research ? { ruleset: RESEARCH_RULESET, posting: research.posting, firsts: research.firsts, problems: research.problems, ...(research.error ? { error: research.error } : {}),
+      // (Q-ERA-3 (b): "science path complete" — a title and a chronicle line, no prize and no win; the chronicle's research lines)
+      ...(research.path ? { path: research.path } : {}), ...(research.chronicle?.length ? { chronicle: research.chronicle } : {}),
       view: viewOf(research.rr.world, research.rr.nations, viewer, { bell: last?.bell ?? null }), viewer, history: research.history } : null,
     flagKeeps: cur ? { round: cur.round, postedBell: cur.postedBell, seed: cur.seed, hash: cur.hash, need: cur.need, holdBells: cur.holdBells, flags, progress: (last?.progress ?? []).map(x => ({ nation: x.nation, held: x.held, own: x.own, captured: x.captured, capturedLong: x.capturedLong, need: x.need, reachAt: x.reachAt })) } : null,
     achievements: state?.history ?? [],

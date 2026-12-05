@@ -17,6 +17,10 @@
 //! | Q-RS-6 (a) era 1 first; eras 2–3 later | [`ResearchParams::open_eras`] = 1 in V1 (eras 2–3 learnable only under a later rule byte) |
 //! | Q-RS-7 (a) costs 300 / 800 / 2,000 for the local slice | [`ResearchParams::era_cost`] |
 //! | Q-RS-10 (d) points = Σ pledged ÷ 10 per citizen | [`points`] |
+//! | Q-ERA-1 (c) (owner 2026-12-05 12:35) world 4 eras 2/3: costs 300 / 8,000 / 20,000, every era open | [`RESEARCH_V2`] |
+//! | Q-ERA-2 (b) a nation is world first for at most 2 techs per era; the first passes to the next nation | [`ResearchParams::first_cap_per_era`] |
+//! | Q-ERA-3 (b) "science path complete" = the first nation to know 3 era-3 techs (title + chronicle, no prize/win effect) | [`ResearchParams::path_techs`], [`path_complete`] |
+//! | Q-ERA-4 (b) world 4 starts V1; a later one-way V1 → V2 switch | [`ResearchRule::switch_allowed`] |
 //!
 //! A later change of any number is a new [`ResearchRule`] byte, never a
 //! reinterpretation of a stored one (the territory pattern).
@@ -176,6 +180,15 @@ pub struct ResearchParams {
     pub roads_travel_bps: Bps,
     /// Contribution points: one per this much science pledged (Q-RS-10 (d)).
     pub science_per_point: u32,
+    /// Q-ERA-2 (b): a nation is (one of) the world's first for at most this
+    /// many techs of one era; a learn past it is not a world first and the
+    /// first stays open for the next nation. 0 = no cap (V1).
+    pub first_cap_per_era: u8,
+    /// Q-ERA-3 (b): the first nation(s) to know this many techs of era
+    /// [`ResearchParams::path_era`] complete the science path (a title and a
+    /// chronicle line; no prize, no win). 0 = no such event (V1).
+    pub path_techs: u8,
+    pub path_era: u8,
 }
 
 /// The research rule a world plays (its `ResearchWorld` record's rule byte).
@@ -184,6 +197,9 @@ pub struct ResearchParams {
 pub enum ResearchRule {
     /// The 2026-11-25 08:56 decisions (every Q-RS recommendation).
     V1 = 1,
+    /// World 4's eras 2/3 (owner 2026-12-05 12:35: every Q-ERA
+    /// recommendation): reached only by the one-way switch from V1.
+    V2 = 2,
     /// Host tests only: V1 with every era open (eras 2–3 learnable, no
     /// effects). Refused by the program's StartResearch.
     TestAllEras = 255,
@@ -193,6 +209,7 @@ impl ResearchRule {
     pub const fn from_byte(b: u8) -> Option<ResearchRule> {
         match b {
             1 => Some(ResearchRule::V1),
+            2 => Some(ResearchRule::V2),
             255 => Some(ResearchRule::TestAllEras),
             _ => None,
         }
@@ -203,8 +220,14 @@ impl ResearchRule {
     pub const fn params(self) -> &'static ResearchParams {
         match self {
             ResearchRule::V1 => &RESEARCH_V1,
+            ResearchRule::V2 => &RESEARCH_V2,
             ResearchRule::TestAllEras => &RESEARCH_TEST_ALL_ERAS,
         }
+    }
+    /// Q-ERA-4 (b): the only rule change a live world takes is V1 → V2
+    /// (one way; never back, never to the host-test rule).
+    pub const fn switch_allowed(from: ResearchRule, to: ResearchRule) -> bool {
+        matches!((from, to), (ResearchRule::V1, ResearchRule::V2))
     }
 }
 
@@ -222,6 +245,23 @@ pub const RESEARCH_V1: ResearchParams = ResearchParams {
     bronze_ore_bps: 1_000,
     roads_travel_bps: 500,
     science_per_point: 10,
+    first_cap_per_era: 0,
+    path_techs: 0,
+    path_era: 3,
+};
+
+/// V2 (owner 2026-12-05 12:35, Q-ERA-1 (c), Q-ERA-2 (b), Q-ERA-3 (b)):
+/// era 1 as V1, eras 2/3 at 8,000 / 20,000, every era open, at most two
+/// world firsts per nation per era, the science path at three era-3 techs.
+/// The era-1 effects keep V1's numbers. The eight era-2/3 effects are not
+/// built (learnable, no effect yet: report era23-impl).
+pub const RESEARCH_V2: ResearchParams = ResearchParams {
+    era_cost: [300, 8_000, 20_000],
+    open_eras: 3,
+    first_cap_per_era: 2,
+    path_techs: 3,
+    path_era: 3,
+    ..RESEARCH_V1
 };
 
 const RESEARCH_TEST_ALL_ERAS: ResearchParams = ResearchParams {
@@ -399,6 +439,24 @@ pub const fn era_after(p: &ResearchParams, world_era: u8, known: u16) -> u8 {
     } else {
         world_era
     }
+}
+
+/// Q-ERA-3 (b): whether a nation that knows `known` has completed the
+/// science path (knows `path_techs` techs of `path_era`). Never under a
+/// rule without the event (`path_techs` 0).
+pub const fn path_complete(p: &ResearchParams, known: u16) -> bool {
+    if p.path_techs == 0 {
+        return false;
+    }
+    let mut n = 0u8;
+    let mut i = 0;
+    while i < TECH_COUNT {
+        if TECHS[i].era == p.path_era && known & (1 << i) != 0 {
+            n += 1;
+        }
+        i += 1;
+    }
+    n >= p.path_techs
 }
 
 // ------------------------------------------------------------ the village mask
@@ -729,6 +787,98 @@ mod tests {
         assert_eq!(rebased_science(3_000, 5_000, 1_000, 1_000 + 7_200), 3_000);
         assert_eq!(rebased_science(840_000, 5_000, 1_000, 500), 0);
         assert_eq!(rebased_science(840_000, 0, 1_000, 9_000), 0);
+    }
+
+    /// Q-ERA-1 (c) / Q-ERA-4 (b): V2's numbers, every era open, and the
+    /// one-way switch.
+    #[test]
+    fn v2_costs_open_eras_and_the_one_way_switch() {
+        let v2 = ResearchRule::V2.params();
+        assert_eq!(ResearchRule::from_byte(2), Some(ResearchRule::V2));
+        assert_eq!(ResearchRule::V2.to_byte(), 2);
+        assert_eq!(cost(v2, tech::AGRICULTURE, 0), Some(300));
+        assert_eq!(cost(v2, tech::WRITING, 0), Some(8_000));
+        assert_eq!(cost(v2, tech::CURRENCY, 0), Some(20_000));
+        assert_eq!(cost(v2, tech::CURRENCY, 3), Some(8_000)); // −60 %
+        assert_eq!(cost(v2, tech::IRON, 1), Some(6_400));
+        // era 2 pledgeable once the world reached it; era 3 not before era 3
+        let agri = 1 << tech::AGRICULTURE;
+        assert!(judge_pledge(v2, tech::WRITING, 2, &nv(agri), 0, 1, 9).is_ok());
+        assert_eq!(
+            judge_pledge(
+                v2,
+                tech::CURRENCY,
+                2,
+                &nv(agri | 1 << tech::WRITING),
+                0,
+                1,
+                9
+            ),
+            Err(ResearchRefusal::EraClosed)
+        );
+        assert!(judge_pledge(
+            v2,
+            tech::CURRENCY,
+            3,
+            &nv(agri | 1 << tech::WRITING),
+            0,
+            1,
+            9
+        )
+        .is_ok());
+        // V1 keeps its numbers: era 2 closed, no cap, no science path
+        assert_eq!(
+            judge_pledge(P, tech::WRITING, 2, &nv(agri), 0, 1, 9),
+            Err(ResearchRefusal::EraClosed)
+        );
+        assert_eq!((P.first_cap_per_era, P.path_techs), (0, 0));
+        assert_eq!(
+            (v2.first_cap_per_era, v2.path_techs, v2.path_era),
+            (2, 3, 3)
+        );
+        // the era-1 effects are V1's
+        assert_eq!(
+            (
+                v2.agriculture_food_bps,
+                v2.masonry_build_bps,
+                v2.bronze_ore_bps,
+                v2.roads_travel_bps
+            ),
+            (
+                P.agriculture_food_bps,
+                P.masonry_build_bps,
+                P.bronze_ore_bps,
+                P.roads_travel_bps
+            )
+        );
+        // one way only
+        use ResearchRule as R;
+        assert!(R::switch_allowed(R::V1, R::V2));
+        for (a, b) in [
+            (R::V2, R::V1),
+            (R::V1, R::V1),
+            (R::V2, R::V2),
+            (R::V1, R::TestAllEras),
+            (R::TestAllEras, R::V2),
+        ] {
+            assert!(!R::switch_allowed(a, b), "{a:?} → {b:?}");
+        }
+    }
+
+    /// Q-ERA-3 (b): three era-3 techs complete the science path under V2,
+    /// never under V1.
+    #[test]
+    fn science_path_needs_three_era_three_techs() {
+        let v2 = ResearchRule::V2.params();
+        let e3 = |ts: &[u8]| ts.iter().fold(0u16, |m, t| m | 1 << t);
+        assert!(!path_complete(v2, 0x0FF)); // all of eras 1 and 2
+        assert!(!path_complete(v2, e3(&[tech::CURRENCY, tech::NAVIGATION])));
+        assert!(path_complete(
+            v2,
+            e3(&[tech::CURRENCY, tech::NAVIGATION, tech::ADMINISTRATION])
+        ));
+        assert!(path_complete(v2, 0xFFF));
+        assert!(!path_complete(P, 0xFFF));
     }
 
     #[test]

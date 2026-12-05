@@ -51,9 +51,12 @@ function techRow(t, view, me, bell) {
   if (t.mine) {
     mine = t.mine.known
       ? html`<span class="tech-mine known" data-known="1">${L`あなたの国は覚えました`}</span>`
-      : html`<span class="tech-mine" data-pledged="${t.mine.pledged}" data-cost="${t.mine.cost}"><meter min="0" max="${t.mine.cost}" value="${Math.min(t.mine.pledged, t.mine.cost)}"></meter> ${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}`}${t.mine.cost < costV1(t.id, 0) ? html` <small class="muted">${L`（ほかの国が覚えたので安くなっています）`}</small>` : ''}</span>`;
+      : html`<span class="tech-mine" data-pledged="${t.mine.pledged}" data-cost="${t.mine.cost}"><meter min="0" max="${t.mine.cost}" value="${Math.min(t.mine.pledged, t.mine.cost)}"></meter> ${L`あなたの国 ${fmtNum(t.mine.pledged)} / ${fmtNum(t.mine.cost)}`}${t.mine.cost < (t.base ?? costV1(t.id, 0)) ? html` <small class="muted">${L`（ほかの国が覚えたので安くなっています）`}</small>` : ''}</span>`;
   }
-  return html`<li class="goal-tech${t.firstNations.includes(me) ? ' mine' : ''}" data-tech="${t.key}" data-first-bell="${t.firstBell ?? ''}"><b>${techName(t.key)}</b> · <small>${techEffect(t.key)}</small><br><small class="muted">${first}${known ? ` · ${known}` : ''}</small>${mine ? html`<br>${mine}` : ''}</li>`;
+  // (era23-impl: the era-2/3 effects are not built yet — said so, never shown as working; Q-ERA-2 (b): a capped learn)
+  const fx = t.effectLive === false ? html`${techEffect(t.key)} ${L`（効果は準備中）`}` : techEffect(t.key);
+  const cap = t.mine?.capped && !t.mine.known ? html`<br><small class="muted" data-capped="1">${L`あなたの国はこの時代の世界初をもう 2 つ持っています。覚えても世界初にはならず、世界初は次に覚えた国に移ります`}</small>` : '';
+  return html`<li class="goal-tech${t.firstNations.includes(me) ? ' mine' : ''}" data-tech="${t.key}" data-first-bell="${t.firstBell ?? ''}"><b>${techName(t.key)}</b> · <small>${fx}</small><br><small class="muted">${first}${known ? ` · ${known}` : ''}</small>${mine ? html`<br>${mine}` : ''}${cap}</li>`;
 }
 
 /** The research part of the card for an answer `g` (the world goals' judge), '' when research never started. */
@@ -66,7 +69,14 @@ export function renderResearch(FS, g) {
     : int(bell) && bell < v.startBell ? html`<p class="muted" data-research="soon">${L`研究はターン ${fmtNum(v.startBell)} に始まります。それまでに作った科学は差し出せません（始まった後に作った科学だけが数えられます）`}</p>` : '';
   const head = html`<h4 class="goal-research-title">${L`世界初の技術（学術）：時代 ${fmtNum(v.era)}`}</h4>`;
   const rule = html`<p class="muted small">${L`村の科学を国の研究に差し出し（村のカード）、費用に届いた国がその技術を覚えます。世界で最初に覚えた国が「世界初」です（同じターンに割引なしの費用を払い終えた国は同点）。ほかの国が前のターンまでに覚えた技術は、1 国につき 20% 安くなります（最大 60%）。国が同じ時代の技術を 3 つ覚えると、次の時代が開きます`}</p>`;
-  const later = v.techs.some(t => !t.open) ? html`<p class="muted small">${L`時代 2・3 の技術は準備中です（この世界では、まだ差し出せません）`}</p>` : '';
+  // (rule V2, Q-ERA-1/2/3: every era opens in turn; the cap of world firsts; the science path title)
+  const v2 = int(v.openEras) && v.openEras >= 3;
+  const later = !v.techs.some(t => !t.open) ? '' : v2 ? html`<p class="muted small" data-later="v2">${L`次の時代の技術は、どこかの国が今の時代の技術を 3 つ覚えると開きます`}</p>`
+    : html`<p class="muted small">${L`時代 2・3 の技術は準備中です（この世界では、まだ差し出せません）`}</p>`;
+  const capRule = int(v.firstCap) && v.firstCap > 0 ? html`<p class="muted small" data-first-cap="${v.firstCap}">${L`1 つの国が世界初になれるのは、時代ごとに ${fmtNum(v.firstCap)} つの技術までです。それより多く覚えても世界初にはならず、世界初は次に覚えた国に移ります`}</p>` : '';
+  const pathNations = Array.isArray(v.path?.nations) && v.path.nations.every(nation) && v.path.nations.length ? v.path.nations : null;
+  const path = pathNations ? html`<p class="goal-path" data-path-bell="${v.path.bell}" data-path-nations="${pathNations.join(',')}">🏛 ${L`学術の道を極めた：${pathNations.map(n => factionName(n)).join(L`、`)}（ターン ${fmtNum(v.path.bell)}）`}</p>`
+    : int(v.pathTechs) && v.pathTechs > 0 ? html`<p class="muted small" data-path="open">${L`時代 3 の技術を最初に 3 つ覚えた国が「学術の道を極めた」の称号を得ます（年代記に残ります。賞金や勝ち負けには関わりません）`}</p>` : '';
   const mine = r.history.filter(h => nation(me) && h.nations.includes(me));
   const hist = r.history.length ? html`<ul class="goal-research-firsts">${[...r.history].reverse().slice(0, 6).map(h => {
     const row = typeof FS?.wallet?.address === 'string' ? h.prize.rows.find(x => x.wallet === FS.wallet.address) : null;
@@ -74,7 +84,7 @@ export function renderResearch(FS, g) {
     const names = h.nations.map(n => factionName(n)).join(L`、`);
     return html`<li data-first="${h.tech}">${L`${techName(TECHS[h.tech]?.key)}：${names}が世界初（ターン ${fmtNum(h.bell)}）`}${you ? html`<br><small>${you}</small>` : ''}</li>`;
   })}</ul>` : '';
-  return html`<div class="goal-research" data-era="${v.era}" data-firsts="${r.history.length}" data-mine="${mine.length}">${head}${state}${rule}
+  return html`<div class="goal-research" data-era="${v.era}" data-firsts="${r.history.length}" data-mine="${mine.length}" data-rule="${int(v.rule) ? v.rule : ''}">${head}${state}${rule}${capRule}${path}
     <ol class="goal-techs">${open.map(t => techRow(t, v, me, bell))}</ol>${later}${hist}</div>`;
 }
 

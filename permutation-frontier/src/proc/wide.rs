@@ -251,6 +251,7 @@ pub fn dispatch(p: &Pubkey, a: &[AccountInfo], data: &[u8]) -> R<()> {
         C::ResearchApply(_) => research::apply(p, a),
         C::StartResearch(x) => research::start(p, a, &x),
         C::PauseResearch(x) => research::pause(p, a, &x),
+        C::SetResearchRule(x) => research::set_rule(p, a, &x),
         command @ (C::DeclareSiege(_) | C::SettleCapture(_) | C::ResolveWithConquest(_)) => {
             require_conquest_lifecycle()?;
             conquest_draft::execute_command(p, a, command)
@@ -2904,7 +2905,8 @@ mod territory;
 
 /// Research, world-first technology (world goal ②, owner 2026-11-25
 /// 08:56): WidePledge (0xDA op 8), WideResearchSettle / Apply (0xDC ops
-/// 15–16), WideStartResearch / PauseResearch (0xDB ops 1–2).
+/// 15–16), WideStartResearch / PauseResearch / SetResearchRule (0xDB ops
+/// 1–3).
 #[path = "wide_research.rs"]
 mod research;
 
