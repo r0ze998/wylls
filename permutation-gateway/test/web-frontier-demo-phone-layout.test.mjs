@@ -35,7 +35,8 @@ test('the upright notice: a touch phone held sideways only (not a tablet, not a 
 
 test('the goal card hands its phone placement to phonelayout.mjs, and the page starts it before the card', () => {
   const hud = src('../demo/src/goalhud.mjs'), app = src('../demo/src/page-app.mjs');
-  assert.match(hud, /import \{ placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom \} from '\.\/phonelayout\.mjs';/);
+  // (fix-503: + PILL_ONLY, the card's own fold while the village sheet is open — Q-VTP2-1 (b))
+  assert.match(hud, /import \{ placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY \} from '\.\/phonelayout\.mjs';/);
   assert.match(hud, /const clearFeed = \(\) => placeNotices\(card, doc\);/);
   assert.match(hud, /phoneMarch\(doc\);/);
   // (demo-design-batch: the goal card gets the page's state for its warnings — Q-LP32-3)
