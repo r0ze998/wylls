@@ -88,8 +88,13 @@ export const SIDE_SHEET = `${SIDEWAYS} and (max-width: 759px)`;
  *  under the top row ("Start over", the dial, the lens row), and fit() keeps its foot above the map's controls under it. */
 export const SIDE_WIDE = `${SIDEWAYS} and (min-width: 760px)`;
 /** (typography-2, owner Q-TP-4 (a)) The screens where the folded goal card is its one-line pill while the sheet is open:
- *  340 px wide and narrower (320 px = a 1280 px window at 400 %, WCAG 1.4.10). */
-export const PILL_ONLY = '(max-width: 340px)';
+ *  340 px wide and narrower (320 px = a 1280 px window at 400 %, WCAG 1.4.10).
+ *  (fix-503, owner Q-VTP2-1 (b), 12-05 15:16) also 360 px wide and narrower — a 360x740 phone, where the folded card took
+ *  the Travelers / Relations buttons' place — and 460 px tall and lower — a 1440x900 window at 200 % (720x450), where
+ *  the title's last letter and the progress line went under the sheet. The height rule is for a mouse's window
+ *  (pointer: fine): a phone held sideways is 360–414 px tall too, and its card keeps its own owner-decided row
+ *  (Q-LP46-1 (a) the race line in sight, Q-BHG-1) — open question Q-FIX503-1 for r0ze. */
+export const PILL_ONLY = '(max-width: 360px), (max-height: 460px) and (pointer: fine)';
 const CSS = `
 #demo-upright{display:none}
 @media ${SIDEWAYS}{body:not(.dpl-sideways-ok) #demo-upright{display:flex}}

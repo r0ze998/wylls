@@ -123,3 +123,23 @@ test('nothing saved, the world untouched', () => {
   for (const f of [PL_SRC, '../demo/src/travelhud.mjs']) assert.doesNotMatch(src(f), /localStorage|sessionStorage|indexedDB/);
   assert.doesNotMatch(src('../demo/src/goalhud.mjs'), /localStorage|sessionStorage|indexedDB/);
 });
+
+// (fix-503, owner r0ze 2026-12-05 15:16 Q-VTP2-1 (b) / Q-VTP2-2 (a)) the goal card is its one-line pill while the village
+// sheet is open at 360 px wide or less, or 460 px tall or less in a mouse's window (1440x900 at 200 %); the window that
+// starts with the card open folds it while that sheet is open and opens it again when the sheet goes down. Show / Fold
+// stays one line at every width. The browser measurement is in the PR (720x450@2 JA, 360x740 EN).
+test('Q-VTP2-1 b: pill mode at <= 360 px wide or <= 460 px tall; the open card folds with the village sheet', async () => {
+  const PL = await import(PL_SRC);
+  assert.equal(PL.PILL_ONLY, '(max-width: 360px), (max-height: 460px) and (pointer: fine)');
+  assert.match(src(PL_SRC), /@media \$\{PILL_ONLY\}\{\nbody:has\(#panel:is\(\[data-sheet="half"\],\[data-sheet="full"\]\)\) #demo-goal\.folded\{/);
+  const g = src('../demo/src/goalhud.mjs');
+  assert.match(g, /const joined = last\?\.posted !== null && last\?\.posted !== undefined;/);
+  assert.match(g, /const want = joined && !!globalThis\.matchMedia\?\.\(PILL_ONLY\)\.matches && \(s === 'half' \|\| s === 'full'\);/);
+  assert.match(g, /if \(want && !auto && !byHand && !card\.classList\.contains\('folded'\)\) \{ card\.classList\.add\('folded', 'dg-sheet-fold'\); render\(true\); \}/);
+  assert.match(g, /else if \(!want && auto\) \{ card\.classList\.remove\('folded', 'dg-sheet-fold'\); render\(true\); \}/);
+  assert.match(g, /phoneMarch\(doc\);   \/\/ \(Q-LPP-2, phonelayout\.mjs\)\n    sheetFold\(\);/);
+  // Show / Fold by hand wins over the sheet's fold until the player folds again
+  assert.match(g, /card\.classList\.toggle\('folded'\); byHand = !card\.classList\.contains\('folded'\); card\.classList\.remove\('dg-sheet-fold'\);/);
+  // Q-VTP2-2 (a): the open/close button never breaks inside its word, at every width
+  assert.match(g, /\n#demo-goal header button\{flex:none;white-space:nowrap\}\n/);
+});

@@ -19,7 +19,7 @@ import { NATION_FILL, NATION_DARK, NATION_ON } from '../../../permutation-server
 import { FrontierMap } from '../../../permutation-server/web/frontier/map/fmap.mjs';
 import { tileHex } from '../../../permutation-server/web/frontier/fgeo.mjs';
 import { project } from '../../../permutation-server/web/map.mjs';
-import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom } from './phonelayout.mjs';
+import { placeNotices, phoneMarch, sideLift, sideWide, sideWideRoom, PILL_ONLY } from './phonelayout.mjs';
 import { redrawLoop } from './redraw.mjs';
 import { loadOf, lootOf } from '../../screens/demoeconomy.mjs';
 import { troopsOf } from '../../../permutation-server/web/frontier/fmarch.mjs';
@@ -1772,7 +1772,9 @@ const CSS = `
 #demo-goal header button{background:none;border:1px solid rgba(243,234,210,.4);color:inherit;border-radius:6px;padding:1px 7px;font:inherit;font-weight:500;cursor:pointer}
 /* (typography-2, Q-VTP-2 (b) fixed with Q-TP-4 (a): Show / Fold is one word and never breaks inside it — 「ひら/く」 at 390
    JA ran its second line out of the card over the map. #503 had this alone, and at 320 px the narrower title went under the
-   open sheet; now the card is its pill there while the sheet is open (phonelayout.mjs PILL_ONLY), so nothing goes under) */
+   open sheet; now the card is its pill there while the sheet is open (phonelayout.mjs PILL_ONLY), so nothing goes under.
+   Owner Q-VTP2-2 (a), 12-05 15:16: one line at every width, not only in the pill mode — with the 14 px card type a broken
+   button made the folded card 141 px (EN) / 124 px (JA) tall instead of 101) */
 #demo-goal header button{flex:none;white-space:nowrap}
 #demo-goal .dg-body{padding:7px 10px 9px}
 #demo-goal :focus-visible{outline-color:#f0d48a}
@@ -2377,6 +2379,21 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   //  click never gets the click — demo-goal-polish-1, the "March here" a phone could not press. While a pointer is down
   //  on the card, the card is not rebuilt; the next poll catches up.)
   const narrow = () => !!globalThis.matchMedia?.('(max-width: 700px)').matches;
+  // (fix-503, owner Q-VTP2-1 (b), 12-05 15:16: the card is its one-line pill while the sheet is open at 360 px wide or
+  //  less OR 460 px tall or less — phonelayout.mjs PILL_ONLY. A window 460 px tall but wider than 700 px — 1440x900 at
+  //  200 % = 720x450 — starts with the card open, not folded, and its title and progress line went under the sheet: while
+  //  the village sheet is open there the card folds by itself (dg-sheet-fold) and opens again when it goes down. A card the
+  //  player opened (Show, or a tap on the pill) stays open: byHand, until the player folds it)
+  let byHand = false;
+  function sheetFold() {
+    const s = doc.getElementById('panel')?.dataset.sheet;
+    // (the village sheet: after Join — before it the nations sheet, where the card's pill is still empty)
+    const joined = last?.posted !== null && last?.posted !== undefined;
+    const want = joined && !!globalThis.matchMedia?.(PILL_ONLY).matches && (s === 'half' || s === 'full');
+    const auto = card.classList.contains('dg-sheet-fold');
+    if (want && !auto && !byHand && !card.classList.contains('folded')) { card.classList.add('folded', 'dg-sheet-fold'); render(true); }
+    else if (!want && auto) { card.classList.remove('folded', 'dg-sheet-fold'); render(true); }
+  }
   card.addEventListener('pointerdown', () => { pressing = Date.now(); });
   for (const ev of ['pointerup', 'pointercancel']) card.addEventListener(ev, () => setTimeout(() => { pressing = 0; }, 400));
   // the page's map instance (its draw is patched once to learn it; the flags are drawn over it)
@@ -2387,8 +2404,8 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
     const b = e.target.closest?.('[data-dg]');
     if (!b) return;
     // (squeezed to its header by the left column: "Show" opens it over the column, the player's own choice, until "Fold")
-    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); pressing = 0; render(true); return; }
-    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); pressing = 0; render(true); }
+    if (b.dataset.dg === 'fold' && card.classList.contains('dg-short') && !card.classList.contains('folded')) { card.classList.toggle('dg-forced'); byHand = card.classList.contains('dg-forced'); pressing = 0; render(true); return; }
+    if (b.dataset.dg === 'fold') { card.classList.toggle('folded'); byHand = !card.classList.contains('folded'); card.classList.remove('dg-sheet-fold'); pressing = 0; render(true); }
     if (b.dataset.dg === 'sci') contribute(Number(b.dataset.tech), Number(b.dataset.amount));
     if (b.dataset.dg === 'eco') sendCaravan();
     // (item ㉑ diplomacy: aid, peace, the vote and the favour spend — world inputs, saved and replayed as the caravans)
@@ -2690,6 +2707,7 @@ export function startGoalHud(doc = globalThis.document, { FS = null, invalidate 
   }
   function fit() {
     phoneMarch(doc);   // (Q-LPP-2, phonelayout.mjs)
+    sheetFold();   // (Q-VTP2-1 (b))
     // (Q-LP40-2 (a): the goal card folds to its header while a phone's March card stands — phonelayout.mjs marchUp)
     card.classList.toggle('dg-march-fold', narrow() && doc.body.classList.contains('dpl-marchup'));
     const panel = doc.getElementById('panel'), open = narrow() && panel?.dataset.drawer === 'open';
