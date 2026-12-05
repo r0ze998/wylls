@@ -239,7 +239,7 @@ export const TEXT = {
     // item ㉑ diplomacy (screens/demodiplo.mjs): the world council
     anyRule5: 'Win by ONE path before any rival nation does: the flag castles, science, the great work, the unexplored marker, or the world council.',
     dipTitle: 'Diplomacy: be chosen by the world council',
-    dipRule: (need, streak, every, first = every) => `${first === every ? `Every ${every} turns the world council meets.` : `The world council first meets ${first} turns after you found your village, then every ${every} turns.`} Each nation votes for ANOTHER nation, never itself. A nation named by at least ${need} of the other five nations, with the most votes of all, is chosen. Chosen at ${streak} councils in a row, it wins. Only one nation can win.`,
+    dipRule: (need, streak, every, first = every) => `${first === every ? `Every ${every} turns the world council meets.` : `The world council first meets ${first} turns after you found your village, then every ${every} turns.`} Each nation votes for ANOTHER nation, never itself. A nation named by at least ${need} of the other five nations, with the most votes of all, is chosen (on a tie, the one that delivered the most aid). Chosen at ${streak} councils in a row, it wins. Only one nation can win.`,
     dipFavourRule: (per, max, r) => `Earn favour by sending aid to other nations' requests and by making peace between two other nations at war. At a council, ${per} favour buys one more vote for you, or one vote against a rival (at most ${max} a council). ${dipAttackRule(r, 'en')}`,
     dipVoteRule: (rival, min, again) => [rival !== null ? `${rival}, your castle rival, never votes for you.` : '', `A nation votes for the nation it likes most, if it likes it at least +${min}${again > min ? `; for a nation the council already chose, at least +${again}` : ''}.`].filter(Boolean).join(' '),
     dipYours: (fav, next) => `Your favour: ${num(fav)}.${next !== null ? ` Next council in ${turnsEn(next)}.` : ''}`,
@@ -529,7 +529,7 @@ export const TEXT = {
     markerLabel: '未踏の印',
     anyRule5: 'ほかの国より先に、どれか一つの道で勝てば勝利です：旗の城、科学、大建造物、未踏の印、または世界会議。',
     dipTitle: '外交：世界会議に選ばれる',
-    dipRule: (need, streak, every, first = every) => `${first === every ? `${every}ターンごとに世界会議が開かれます。` : `世界会議は、あなたが村を開いてから${first}ターン後に初めて開かれ、そのあとは${every}ターンごとに開かれます。`}どの国も、自分以外の国に1票を入れます。自分以外の5国のうち${need}国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます。${streak}回続けて選ばれた国の勝ちです。勝つのは1国だけです。`,
+    dipRule: (need, streak, every, first = every) => `${first === every ? `${every}ターンごとに世界会議が開かれます。` : `世界会議は、あなたが村を開いてから${first}ターン後に初めて開かれ、そのあとは${every}ターンごとに開かれます。`}どの国も、自分以外の国に1票を入れます。自分以外の5国のうち${need}国以上に選ばれ、票がいちばん多い国が「盟主」に選ばれます（同票なら、援助をいちばん多く届けた国）。${streak}回続けて選ばれた国の勝ちです。勝つのは1国だけです。`,
     dipFavourRule: (per, max, r) => `ほかの国の依頼に荷を届けたり、戦っている2国のあいだを取り持って戦争を止めたりすると「名声」が貯まります。会議では、名声${per}で自分への票を1つ足すか、ライバルへの反対票を1つ入れられます（1回の会議で${max}つまで）。${dipAttackRule(r, 'ja')}`,
     dipVoteRule: (rival, min, again) => `${rival !== null ? `${rival}（城のライバル）は、あなたには票を入れません。` : ''}どの国も、好き度が +${min} 以上の国のうち、いちばん好きな国に票を入れます${again > min ? `（会議に一度選ばれた国には +${again} 以上）` : ''}。`,
     dipYours: (fav, next) => `あなたの名声：${num(fav)}。${next !== null ? `次の会議まで ${next} ターン。` : ''}`,
@@ -822,7 +822,8 @@ export function diplomacyModel(g) {
 /**
  * (recs-race, owner Q-LP50-2 (a), inbox 2026-12-03-0654) Whether the player's own vote decides its nation's council pick,
  * as the votes stand now (the leanings, the player's pledge among them): with it the nation is chosen (the lone most
- * votes, at least needVotes), without it not. `{nation, votes, wins}` — `wins` the next council's turn when that nation
+ * votes — on a tie, with `rules.tieBreak` 'aid' (Q-I21-2 b), the tied nation that delivered the most aid, the record's
+ * `aidGiven` —, at least needVotes), without it not. `{nation, votes, wins}` — `wins` the next council's turn when that nation
  * was chosen need − 1 times in a row (chosen again, it wins) — or null. Favour votes are not known before the council
  * and are not counted. Loop-play50 d: Cinder chosen at t123 by exactly 3 votes, the player's one of them, and nothing
  * said so. Pure.
@@ -834,7 +835,8 @@ export function voteDecides(d, me, turn) {
     const base = Array(6).fill(0);
     for (const [v, c] of Object.entries(votes)) if (Number.isInteger(c) && Number(v) !== c) base[c]++;
     const top = Math.max(...base), at = base.flatMap((k, n) => (k === top ? [n] : []));
-    return { chosen: at.length === 1 && base[at[0]] >= d.rules.needVotes ? at[0] : null, base };
+    const most = Math.max(...at.map(n => d.aidGiven?.[n] ?? 0)), cand = at.length > 1 && d.rules.tieBreak === 'aid' ? at.filter(n => (d.aidGiven?.[n] ?? 0) === most) : at;
+    return { chosen: cand.length === 1 && base[cand[0]] >= d.rules.needVotes ? cand[0] : null, base };
   };
   const now = pick(lean), without = pick({ ...lean, [me]: null });
   if (now.chosen !== x || without.chosen === x) return null;
