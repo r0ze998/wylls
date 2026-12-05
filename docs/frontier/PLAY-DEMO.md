@@ -63,15 +63,18 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   and until the result: the rival nation that wins soonest, its path and about how many turns, then your own best path:
   "Race: Borealis (science 2/3) — about 31 turns to win · You: flag castles 1/3 held long". Turns are given only where the record
   tells them: the castles' own hold timers once a rival has captured 3 of 3 (it can still lose one), the marker's hold
-  left, and a rival's science — the science it paid for its techs so far ÷ the turns that took (each tech's cost less 20 %
-  for every nation that knew it before), against its cheapest techs still to learn, less what it has put in since its last
-  tech; from its first tech on, counted to the turn the world JUDGES the win: the turn the record stamps on its third
-  tech (owner Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate,
-  loop-play50 BREAK-1, had counted to one turn before the stamp under the old judge). The turns
-  are counted from where its research really started: when your village was placed after that turn's rival orders, a
-  rival's first tech takes one turn more (37 turns, then 36 each), and the count does not read that turn as a slower pace;
-  when another nation's tech made one of its techs cheaper, it is counted as before (fix-sci-pace, loop-play52: the count
-  read 1–2 turns high). A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
+  left, and a rival's science from its first tech on — the turn its third tech comes if nobody learns another tech
+  first, worked out from the turns every nation learned each tech (fix-race-sci: the rival's research is replayed at every
+  steady pace and start that fits those turns — so a start placed after that turn's rival orders, whose first tech takes
+  one turn more, is not read as a slower pace (fix-sci-pace); a tech another nation learned first costs it 20 % less from
+  that moment). It is counted to the turn the world JUDGES the win: the turn the record stamps on its third tech (owner
+  Q-VP436-1 (b): the judge compares learn turns), at least 1 while it still lacks a tech (fix-sci-estimate, loop-play50
+  BREAK-1, had counted to one turn before the stamp under the old judge). The count is shown
+  only when every pace that fits gives the same turn, and not while you research (a tech known or science given) and
+  still lack a tech that rival lacks: a tech you learn first makes it 20 % cheaper for the rival, and the rival wins
+  sooner (owner 2026-12-04, Q-FRS-1 (a); a player who has not started research still sees the count, Q-FRS-2 (a)). Then
+  the line names the rival without turns ("Closest rival: Borealis (science 2/3)"), ranked by the soonest turn it may
+  win. A great work gets no turns (fix-429): its share grows in caravan steps and can wait short
   of 100 % for its last material, and no pace read from the shares was right in most of the turns it would have shown
   (reports/fix-429.md). It is named with its share only, and only when no rival has a timed path: "Closest rival: Fjordal
   (great work 47%)" (recs-lp48, owner Q-LP48-2 (a), #427's own fallback words; it said "Fjordal leads", which read as
@@ -132,7 +135,8 @@ item ㉑; `screens/demowin.mjs`). All five are on in the demo:
   sideways (667x375) a notice appears under the card, over the top of the resting sheet (or of a half-open drawer, under its
   title and ×), never over the race line or "Show" (fix-landscape-notice, Q-FLN-1 (a)); a tall one (this turn's results
   in one card, two or more rows) is cut above the tabs and scrolls inside, its × at the top (fix-loop59). Sideways the race line is set in
-  11 px, so that the longer lines fit the two lines (recs-lp48).
+  11 px, so that the longer lines fit the two lines (recs-lp48). On a screen 365 px high or less (740x360) the header is
+  4 px shorter (the Show button 20 px high), so a two-line race line still ends above the sheet (fix-360h, Q-BHG-1 (a)).
 - **Before you pick a nation** the card shows the pick sentence and the same "Win by ONE path …" line.
 - **Each rival nation favours one path** (`NATION_PATHS`, by nation): Aster diplomacy (the world council), Borealis science, Cinder
   the great work, Dunmar exploration, Ember science, Fjordal the great work. No nation favours the flag castles; the castle **leader** (the nation two along
@@ -324,7 +328,8 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
   - Hold it upright. Held sideways (a short landscape touch screen), the demo shows "Please turn your phone upright";
     "Continue sideways anyway" closes it until you reload. Sideways, the nation picker shows the six banners in one row
     (no doctrine line on them, no intro paragraph), the whole win rule and a short confirm line beside its start button,
-    all on one screen at 667x375 (fix-loop43). While the notice stands, the keyboard stays on "Continue sideways anyway"
+    all on one screen at 667x375 (fix-loop43); 365 px high or less (740x360) the win rule is a size smaller, so the
+    banners keep their names in view (fix-360h, Q-VP495-1 (a)). While the notice stands, the keyboard stays on "Continue sideways anyway"
     (Tab reaches nothing hidden under it; a11y-audit).
   - With the goal card open, notices appear under it, and the open card is kept short enough that a notice still fits
     above the bottom plate (scroll inside the card for the rest). With the village or host drawer half open (upright,
@@ -366,6 +371,13 @@ This is the real flag-keeps win condition of the continuous world, made smaller.
 - **Grace.** For 28 turns after your first village no wave comes.
 - **Waves.** Then a wave comes every 10 turns: turns 28, 38, 48 and so on after your village. Each wave's host has
   100 troops × 1.12 for every earlier wave (100, 112, 125, 140 …).
+- **Borealis is one turn later** (owner Q-RI21-1 (d), 2026-12-05): in every game, Borealis marches on the same rhythm one
+  turn after the others (turns 29, 39, 49 …; late waves too), as the leader or as the nation whose turn it is. The card's
+  "Next rival attack wave in N turns (about M troops a host)" is your rival LEADER's own wave (owner Q-RB-1 (b),
+  2026-12-05): when Borealis is your rival leader (you play Fjordal) it counts to Borealis's turn — on turn 38 it says
+  "in 1 turn", the troops of Borealis's wave. With another leader it is the others' turn; when Borealis marches there
+  as the nation whose turn it is, its host still comes a turn after the card's wave. (`DEMO_GOAL.waveDelay`; measured in reports/research-i21.md §B.1: Fjordal's science player
+  then ties Borealis's castles at 91 and wins; Dunmar's great-work player loses to Fjordal's castles at 92.)
 - **The rival leader** is the nation two along from yours. It marches every wave with 20 % more troops. It races you
   for castles. It takes back its own castle, stops a nation that has captured 2 or more castles (yours first), strengthens what it holds,
   and otherwise marches on the nearest castle it does not hold.
@@ -421,7 +433,8 @@ that favour science. The header shows "Techs k/3".
   games of these paths ends differently). Left alone,
   Borealis and Ember learn their third tech **108 turns** (≈ 21 min) after your first village. A player who does
   nothing loses by science at 108 only as Aster or Borealis; as the other nations the castle leader wins first:
-  Cinder's player at 92 turns, Dunmar's at 105, Ember's at 73, Fjordal's at 90.
+  Cinder's player at 92 turns, Dunmar's at 92, Ember's at 73, Fjordal's at 91 (Dunmar 105 and Fjordal 90 before
+  Q-RI21-1 (d), Borealis's waves a turn later; re-measured on recs-balance).
 - **The result screen** names the path (§2): "Victory · Win path: Science · Your nation was the first in the world to
   learn 3 techs." or "Defeat · Win path: Science · Borealis + Ember learned 3 techs before you did."
 
@@ -463,11 +476,13 @@ caravans and the rivals' works. The header shows "Work N%".
   sheet gives it no head start (recs-lp41-43, owner Q-LP43-1 a). Warnings: a rival's work at 75 % and at 90 % ("Warning:
   Fjordal's great work is 75% built. …"), your caravan taken. A caravan your host takes is a success notice.
 - **Timing** (headless, as above). A player who builds 2 Lumber camps and 2 Quarries, keeps 200 troops at home, sends
-  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis, 102 as Dunmar, and
-  92 as Cinder (a tie with Ember's castles, so the result names both paths); as Aster, Ember and Fjordal science or the
-  castles end the game first (108, 73, 90). Left alone, a great work is almost never finished before science or the
-  castles end the game: in 240 idle games (seeds 1–40, reports/paths-balance-4) only Fjordal's work won first, at 101 in
-  6 of them, as Aster, Borealis and Dunmar (this holds however long you read the nations sheet: the rivals' works start
+  caravans and clears blockers (strategy `economy`) wins by the great work in 85 turns as Borealis and 92 as Cinder (a
+  tie with Ember's castles, so the result names both paths); as Aster, Dunmar, Ember and Fjordal science or the castles
+  end the game first (108, 92, 73, 91). (Dunmar won at 102 before Q-RI21-1 (d): with Borealis a turn later, Dunmar's
+  rival leader Fjordal takes the castles at 92 — accepted by the owner; research-i21 §B.1: Dunmar's great work 92 → 30 %.)
+  Left alone, a great work is almost never finished before science or the castles end the game: in 240 idle games
+  (seeds 1–40, recs-balance M3; 6 before Q-RI21-1 (d), reports/paths-balance-4) only Fjordal's work won first, at 101 in
+  4 of them, as Aster and Borealis (this holds however long you read the nations sheet: the rivals' works start
   from what they held when the page opened).
 - **The result screen** (§2): "Victory · Win path: Economy · Your nation was the first in the world to complete its
   great work." / "Defeat · Win path: Economy · Fjordal completed its great work before you did."
@@ -530,8 +545,12 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Rule.** The world council first meets **50 turns** after you place your first village, then every **30 turns**
   (turns 50, 80, 110 … after your village; Q-V392B-1 (b)). Every nation casts ONE vote for **another** nation (never
   itself) or abstains. A nation named by **at least 3 of the other five nations**, with the most votes of all, alone,
-  is **chosen** (an equal top chooses nobody; votes bought with favour count for "the most", but the 3 must be real
-  votes of other nations). Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
+  is **chosen** (votes bought with favour count for "the most", but the 3 must be real votes of other nations).
+  **A tie at the top** (owner Q-I21-2 (b), 2026-12-05) goes to the tied nation that has **delivered the most aid** since
+  the start (to any nation) — and it is still chosen only with its 3 real votes; when the tied nations delivered the
+  same aid (usually none), nobody is chosen. (It was "an equal top chooses nobody". measure-i21-2 variant (b): the
+  scripted diplomat as Cinder 0 → 5 %, Dunmar 5 → 5 %; no game outside the council strategies changes, and no rival
+  wins by the council: most council-50 ties are 2 real votes against 2, under the 3.) Chosen at **2 councils in a row**, it wins — so the earliest diplomacy win is turn 80, level
   with the marker's 81. A council that chooses another nation, or nobody, starts the count again.
   **Only one nation can win** by the council; the nations that voted for it win nothing.
   - The card's own rule line says it the same way: "The world council first meets 50 turns after you found your
@@ -540,7 +559,7 @@ Civ V's United Nations vote, Twilight Imperium's agenda phase.)
 - **Your vote.** Under "Your vote" the card has one button per other nation ("Vote Cinder") and "Abstain". You abstain
   until you press one ("You abstain at the next council." / "At the next council you vote for Cinder."); the choice
   stays for the following councils until you change it. You cannot vote for your own nation. When your vote decides the pick as the votes stand
-  now (with it that nation has the lone most votes and at least 3; without it, not), one more line says so: "Your vote is
+  now (with it that nation has the most votes — on a tie, the most aid delivered — and at least 3; without it, not), one more line says so: "Your vote is
   one of Cinder's 3 votes: without it Cinder is not chosen." and, for a nation chosen once already, "Chosen again at turn
   153, Cinder wins." (owner Q-LP50-2 (a), recs-race; favour votes are not known before the council and are not counted).
 - **What each council counted** (owner Q-LP49-1 (a), recs-race). The card's last-events lines give each council's count:
@@ -863,9 +882,9 @@ Code: `permutation-server/web/frontier/app.mjs:5134`–`5138` (the keys), `hud/m
 `app.mjs:3885` (the number in the tooltip), `app.mjs:5114`–`5133` (Escape), `app.mjs:3194`–`3199` (the speaker's name),
 `app.mjs:4243` (`giveBackDrawerFocus`) and `hud/kbfocus.mjs:228`–`237` (`nameOpener` / `findOpener`), `app.mjs:3469`
 (`sayFeed`) and `hud/feed.mjs:444` (`said`), `app.mjs:810` (`syncMotionClass`) and `frontier.css:878`,
-`permutation-gateway/demo/src/goalhud.mjs:2168`–`2248` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
-`goalhud.mjs:2287` (`revealInCard`), `goalhud.mjs:2307` (`resultClosedFocus`), `goalhud.mjs:2313` (`resultKeys`),
-`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:197` (`uprightFence`),
+`permutation-gateway/demo/src/goalhud.mjs:2314`–`2389` (`cardFocusKey` / `cardRefocus` / `cardMorph`),
+`goalhud.mjs:2433` (`revealInCard`), `goalhud.mjs:2453` (`resultClosedFocus`), `goalhud.mjs:2459` (`resultKeys`),
+`permutation-gateway/demo/src/skiplinks.mjs`, `permutation-gateway/demo/src/phonelayout.mjs:211` (`uprightFence`),
 `permutation-server/web/frontier/hud/kbfocus.mjs:89`–`139` (`landFocus` / `nameRest`), `app.mjs:944`–`953` (the drawer
 write that calls them).
 
