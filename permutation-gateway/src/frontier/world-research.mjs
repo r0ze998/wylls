@@ -107,7 +107,7 @@ export function pathOf(world, nations) {
     const bells = TECHS.filter(t => t.era === P.pathEra).map(t => n.techs[t.id].learnedBell).filter(b => b !== null).sort((a, b) => a - b);
     return { nation: n.nation, bell: bells.length >= P.pathTechs ? bells[P.pathTechs - 1] : null };
   }).filter(x => x.bell !== null);
-  if (!done.length) return null;
+  if (!done.length) return world.path ? { bell: world.path.bell, nations: world.path.nations, title: 'science-path-complete', problem: 'ResearchMismatch: the world record\'s science path names nations no record supports' } : null;
   const bell = Math.min(...done.map(x => x.bell));
   const at = done.filter(x => x.bell === bell).map(x => x.nation).sort((a, b) => a - b);
   if (!world.path || world.path.bell !== bell || JSON.stringify(world.path.nations) !== JSON.stringify(at)) return { bell, nations: at, title: 'science-path-complete', problem: 'ResearchMismatch: the world record\'s science path disagrees' };
