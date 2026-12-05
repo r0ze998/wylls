@@ -5,11 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RADIUS, hexPoints } from '../../permutation-server/web/map.mjs';
-import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, INSET, KINDS, LAND_OWNS_LOW, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, setCentreFree, setPatchHaze, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
-import { ANNEX_YARD, BAY, FURNITURE, MIN_PITCH, STRUCTURE_FROM, TIERS, TOWN_DETAIL, YARD, baysOf, tierOf } from '../../permutation-server/web/frontier/living/detail/town.mjs';
+import { CALM, CELL, CLEAR, CRISP, DRIFT, FLOWERS, GRAIN, INSET, KINDS, LAND_OWNS_LOW, MOTTLE, POINTS, SCATTER, SHADE, VARIANTS, clearOf, driftAt, fieldFade, hueAt, inside, landCalm, landDetail, landOver, paintCrops, paintThing, pointTile, scatterOf, setCentreFree, setPatchHaze, shadeStep, sheetFor, takesScatter, thickAt } from '../../permutation-server/web/frontier/living/detail/ground.mjs';
+import { ANNEX_YARD, BAY, FURNITURE, MIN_PITCH, STRUCTURE_FROM, TIERS, TOWN_DETAIL, TOWN_DETAIL_PLAIN, YARD, baysOf, tierOf } from '../../permutation-server/web/frontier/living/detail/town.mjs';
 import { FLATTEN } from '../../permutation-server/web/map.mjs';
-import { VILLAGE } from '../../permutation-server/web/frontier/map/village.mjs';
+import { VILLAGE, paintFortress, paintVillage, setVillageDetail } from '../../permutation-server/web/frontier/map/village.mjs';
+import { paintFortArt, paintPalisadeArt, paintTowerArt, paintVaultArt } from '../../permutation-server/web/frontier/map/structures.mjs';
 import { fieldPlan, paintFields, paintMine, paintQuarry, paintTimber } from '../../permutation-server/web/frontier/map/landuse.mjs';
+import { checked, given, lent, markKey, reachOf, sealed, spareCanvases } from './living-context-fixtures.mjs';
 
 const tile = (q, r, name, more = {}) => ({ q, r, x: 300 + q * 76 + r * 38, y: 200 + r * 50, name, lv: 3, ...more });
 /**
@@ -753,6 +755,162 @@ test('the watchtower, the palisade and the fort are drawn more finely from the g
   TOWN_DETAIL.structure('cart', g, { u: 300, lw: 2 });
   assert.ok(!g.calls.includes('stroke') && !g.calls.includes('fill'));
   assert.doesNotThrow(() => TOWN_DETAIL.structure('tower', null, { u: 300, lw: 2, ...of.tower }));
+});
+
+test('the town\'s detail gives back the context it is lent as it found it — on a village\'s picture, on a keep\'s, and straight on the board at any zoom, where it draws about the thing it is given', () => {
+  // (all that a canvas keeps between calls: the transform, the saves, the clips, alpha, compositing, the dash, the
+  // line's ends and joins, the styles. The context is lent as a caller lends it, saved once: a save too few gives back
+  // the caller's own earlier state. And each of the detail's painters is checked as the village painter calls it,
+  // between two strokes of the village's own: it gives back all but the paint and the line's width — and those it
+  // leaves change nothing drawn after it: the picture is the same, mark for mark, with each of its painters sealed in a
+  // save and a restore of its own)
+  const both = (detail, paint, what, m = [1, 0, 0, 1, 0.5, 0.25]) => {
+    setVillageDetail(checked(detail, what));
+    const drawn = given(lent(m), paint, what);
+    setVillageDetail(sealed(detail));
+    const shut = given(lent(m), paint, `${what}, sealed`).map(markKey), keys = drawn.map(markKey), at = keys.findIndex((k, i) => k !== shut[i]);
+    assert.ok(keys.length === shut.length && at < 0, `${what}: what a painter of the detail leaves changes what is drawn after it (mark ${at} of ${keys.length})`);
+    return drawn;
+  };
+  try {
+    for (const [detail, nations] of [[TOWN_DETAIL, [0, 1, 2, 3, 4, 5]], [TOWN_DETAIL_PLAIN, [1]]]) {
+      for (const u of [150, 400]) for (let tier = 0; tier < 4; tier++) for (const faction of nations) for (const walls of [false, true]) {
+        const drawn = both(detail, g => paintVillage(g, 300, 300, u, { tier, faction, variant: (tier + faction) % 2, walls, look: (tier + faction) % 4, annex: [1, 1, 1, 1, 1, 1] }), `a village ${u} px wide, of size ${tier}, of nation ${faction}${walls ? ', walled' : ''}`);
+        assert.ok(drawn.length > 20);
+      }
+      for (const u of [150, 400]) for (const faction of [null, ...nations]) both(detail, g => paintFortress(g, 300, 300, u, { faction, mine: faction === 1, look: (faction ?? 0) % 3 }), `a keep ${u} px wide, of nation ${faction}`);
+    }
+    // the watchtower, the palisade, the fort and the vault, painted straight onto the board: at a zoom that is none,
+    // and at one where the detail is given device px (living/detail/town.mjs onDevice). Whatever is drawn lies about
+    // the thing's place: within its own painter's reach of it, in shares of `u`
+    for (const k of [1, 4.4]) for (const [name, paint] of [['watchtower', paintTowerArt], ['palisade', paintPalisadeArt], ['fort', paintFortArt], ['vault', paintVaultArt]]) for (let faction = 0; faction < 6; faction++) {
+      const drawn = both(TOWN_DETAIL, g => paint(g, 1000, 800, 41.8, { faction }), `the ${name} at a zoom of ${k}, of nation ${faction}`, [k, 0, 0, k, 600 - 1000 * k, 400 - 800 * k]);
+      const [x0, y0, x1, y1] = reachOf(drawn).map((v, i) => (v - (i % 2 ? 400 : 600)) / (k * 41.8));
+      assert.ok(x0 > -1 && y0 > -1.3 && x1 < 1 && y1 < 0.6, `the ${name} at ${k}: reaches ${[x0, y0, x1, y1].map(n => n.toFixed(2))} of u about its place`);
+    }
+  } finally { setVillageDetail(null); }
+});
+
+test('the board\'s watchtower keeps its stones as the board zooms: they are chosen by where it stands, not by its size on screen', () => {
+  // (the joints between the blocks of its footing, in world px. A stream started from the footing's place in device
+  // px gave the tower other joints at every step of the zoom: the AI check of unit 3b)
+  setVillageDetail(TOWN_DETAIL);
+  try {
+    const joints = k => given(lent([k, 0, 0, k, 600 - 1000 * k, 400 - 800 * k]), g => paintTowerArt(g, 1000, 800, 41.8, { faction: 0 }), `the watchtower at ${k}`)
+      .filter(m => m.how === 'stroke' && m.style === 'rgba(70,58,36,.15)')
+      .map(m => m.box.map((v, i) => (v - (i % 2 ? 400 : 600)) / k));
+    const near = joints(3.1);
+    assert.ok(near.length >= 3, `${near.length} joints`);
+    for (const k of [4.4, 6.6]) {
+      const at = joints(k);
+      assert.equal(at.length, near.length, `at ${k}`);
+      at.forEach((box, i) => box.forEach((v, j) => assert.ok(Math.abs(v - near[i][j]) < 1e-6, `at ${k}: joint ${i} moved`)));
+    }
+  } finally { setVillageDetail(null); }
+});
+
+test('a thing\'s picture gives back the context it is drawn through, moves with its place, and is drawn no stronger than it is lent', () => {
+  for (const kind of KINDS) for (let v = 0; v < VARIANTS; v++) {
+    const here = given(lent([3, 0, 0, 3, 7, 9]), g => paintThing(g, kind, v, 0, 0), `${kind} ${v}`);
+    const there = given(lent([3, 0, 0, 3, 7, 9]), g => paintThing(g, kind, v, 13, -7), `${kind} ${v}, moved`);
+    assert.equal(there.length, here.length, `${kind} ${v}`);
+    there.forEach((m, i) => m.box.forEach((n, j) => assert.ok(Math.abs(n - here[i].box[j] - (j % 2 ? -21 : 39)) < 1e-6, `${kind} ${v}: a part of it does not move with it`)));
+    assert.ok(here.every(m => m.alpha <= 0.9 + 1e-12), `${kind} ${v}: a part of it drawn stronger than the context was lent`);
+  }
+});
+
+test('the first pass gives back the context it is lent: the mottle and the grain blended over the land under its clip, each copy laid under no transform at whole pixels, and what lies on land out of sight laid fainter', async () => {
+  // (a module of its own: the mottle and the grain are made once, by the first pass that asks — here, with canvases
+  // whose pixels can be set — and are kept)
+  const own = await import('../../permutation-server/web/frontier/living/detail/ground.mjs?lent');
+  const { Spare } = spareCanvases(), had = { OffscreenCanvas: globalThis.OffscreenCanvas, DOMMatrix: globalThis.DOMMatrix };
+  globalThis.OffscreenCanvas = Spare;
+  // (a matrix as a page has one: the grain is laid a pixel of its own to a pixel of the bitmap)
+  globalThis.DOMMatrix = class { constructor() { Object.assign(this, { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }); } scale(k) { return Object.assign(new DOMMatrix(), { a: this.a * k, d: this.d * k }); } };
+  own.setPatchHaze(true);
+  try {
+    const all = (lv) => [tile(0, 0, 'grassland', { lv }), tile(1, 0, 'plains', { lv }), tile(2, 0, 'hills', { lv }), tile(0, 1, 'grassland', { lv }), tile(1, 1, 'plains', { lv }), tile(2, 1, 'hills', { lv }), tile(3, 0, 'grassland', { lv })];
+    const useOf = tiles => new Map([['p', { list: [{ t: tiles[1], kind: 'field', seed: 5 }, { t: tiles[2], kind: 'mine', seed: 9 }, { t: tiles[5], kind: 'quarry', seed: 4 }, { t: tiles[6], kind: 'timber', seed: 3 }] }]]);
+    const nameOf = tiles => (q, r) => tiles.find(t => t.q === q && t.r === r)?.name ?? 'grassland';
+    for (const res of [1, 2, 3.1]) {
+      const m = [res, 0, 0, res, 0, 0], tiles = all(3);
+      const drawn = given(lent(m), g => own.landDetail(g, tiles, { use: useOf(tiles), nameAt: nameOf(tiles), muted: () => false }), `the first pass at ${res}`);
+      // the mottle (and, on a bitmap finer than the world, the grain): blended over the land, under the land's clip, at
+      // their own strength, the grain a pixel of its own to a pixel of the bitmap
+      const blends = drawn.filter(d => d.style?.kind === 'pattern');
+      assert.deepEqual(blends.map(d => [d.comp, d.alpha, d.clips.length]), [['overlay', MOTTLE.alpha, 1], ...(res >= 1.5 ? [['soft-light', GRAIN.alpha, 1]] : [])], `${res}`);
+      if (res >= 1.5) assert.ok(Math.abs(blends[1].style.matrix.a - 1 / res) < 1e-12);
+      // the copies of the things: at whole pixels, the context's own transform set aside
+      const copies = drawn.filter(d => d.how === 'drawImage');
+      assert.ok(copies.length > (res >= 1.5 ? 100 : 0), `${res}: ${copies.length} copies`);
+      for (const c of copies) { assert.deepEqual(c.m, [1, 0, 0, 1, 0, 0]); assert.ok(c.at.slice(0, 2).every(Number.isInteger)); }
+      // everything over the tiles given, none of it far off
+      const [x0, y0, x1, y1] = reachOf(drawn).map((v, i) => v / res);
+      assert.ok(x0 >= Math.min(...tiles.map(t => t.x)) - RADIUS * 1.5 && x1 <= Math.max(...tiles.map(t => t.x)) + RADIUS * 1.5 && y0 >= Math.min(...tiles.map(t => t.y)) - RADIUS * 1.5 && y1 <= Math.max(...tiles.map(t => t.y)) + RADIUS * 1.5, `${res}: reaches ${[x0, y0, x1, y1].map(n => n.toFixed(0))}`);
+    }
+    // land out of sight: the copies and the patches' hazes at 0.45, what lies on a worked tile at 0.55 (the fields'
+    // plants are fainter in their own colours: strokes of a gradient)
+    const out = all(2), m = [2, 0, 0, 2, 0, 0];
+    const quiet = given(lent(m), g => own.landDetail(g, out, { use: useOf(out), nameAt: nameOf(out), muted: () => true }), 'the first pass on land out of sight')
+      .filter(d => d.comp === 'source-over' && !(d.how === 'stroke' && d.style?.kind === 'linear'));
+    assert.ok(quiet.filter(d => d.how === 'drawImage').length > 100 && quiet.some(d => d.how === 'fill' && d.style?.kind === 'radial'), 'copies and hazes');
+    for (const d of quiet) assert.ok(d.alpha <= 0.55 + 1e-12, `a ${d.how} at ${d.alpha} on land out of sight`);
+  } finally {
+    own.setPatchHaze(false);
+    for (const [k, v] of Object.entries(had)) if (v === undefined) delete globalThis[k]; else globalThis[k] = v;
+  }
+});
+
+test('the second pass gives back the context it is lent, and lays the copies and the tiles\' own pictures under no transform at whole pixels', () => {
+  const { Spare } = spareCanvases(), had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = Spare;
+  try {
+    const tiles = [tile(0, 0, 'grassland'), tile(1, 0, 'plains'), tile(2, 0, 'hills'), tile(0, 1, 'grassland', { lv: 2 }), tile(3, 0, 'grassland')];
+    const use = new Map([['p', { list: [{ t: tiles[1], kind: 'field', seed: 5 }, { t: tiles[2], kind: 'mine', seed: 9 }, { t: tiles[4], kind: 'timber', seed: 3 }] }]]);
+    for (const res of [3.3, 4.9]) {
+      const drawn = given(lent([res, 0, 0, res, 600 - 400 * res, 400 - 240 * res]), g => landOver(g, tiles, { made: 1, use, nameAt: () => 'grassland' }), `the second pass at ${res}`);
+      assert.ok(drawn.length > 50 && drawn.every(d => d.how === 'drawImage'), `${res}: ${drawn.length}`);
+      for (const d of drawn) { assert.deepEqual(d.m, [1, 0, 0, 1, 0, 0]); assert.ok(d.at.slice(0, 2).every(Number.isInteger)); }
+      assert.equal(drawn.filter(d => !d.part).length, 3, 'the three worked tiles\' own pictures, whole');
+    }
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('a sheet of pictures: each in its own cell, under that cell\'s clip; in shade, the dark laid over what is drawn and nothing else. A sprite\'s marks are painted out inside its face, and round a site\'s ground', async () => {
+  // (a module of its own: its sheets are made here, not found kept from another test's canvases)
+  const { sheetFor, landCalm } = await import('../../permutation-server/web/frontier/living/detail/ground.mjs?sheet');
+  const { Spare, canvases } = spareCanvases(), had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = Spare;
+  try {
+    const lit = sheetFor(2.71, 0), cells = new Set();
+    for (const d of lit.cv.ctx.marks) {
+      assert.equal(d.clips.length, 1, 'one clip: its cell\'s');
+      const [cx0, cy0, cx1, cy1] = d.clips[0].box, [x0, y0, x1, y1] = d.box;
+      assert.ok(x0 >= cx0 - 1e-6 && y0 >= cy0 - 1e-6 && x1 <= cx1 + 1e-6 && y1 <= cy1 + 1e-6, 'inside its cell');
+      cells.add(`${cx0} ${cy0}`);
+    }
+    KINDS.forEach((kind, k) => { const row = lit.rows[k]; for (let v = 0; v < VARIANTS; v++) assert.ok(cells.has(`${v * row.w} ${row.y}`), `${kind} ${v} drawn in its cell`); });
+    assert.equal(cells.size, KINDS.length * VARIANTS);
+    for (const level of [1, 2]) {
+      const dark = sheetFor(2.71, level).cv.ctx.marks;
+      assert.deepEqual(dark.map(d => [d.how, d.comp]), [['drawImage', 'source-over'], ['fillRect', 'source-atop']], `shade ${level}`);
+      assert.equal(dark[0].img, lit.cv);
+      assert.deepEqual(dark[1].box, [0, 0, lit.cv.width, lit.cv.height]);
+    }
+    // the sprite's face reduced inside the face (from the face's own colours), then laid back inside it: round the
+    // cleared ground of a site, a ring
+    for (const hole of [0, 0.4]) {
+      const img = { width: 176, height: 152 }, from = canvases.length;
+      assert.ok(landCalm(img, { w: 176, h: 152, cx: 88, cy: 60, k: 1.6, land: 'grassland' }, hole));
+      const [cv, small] = canvases.slice(from);
+      assert.deepEqual(small.ctx.marks.map(d => [d.img === img, d.clips.map(c => c.rule)]), [[true, ['nonzero']]]);
+      assert.deepEqual(cv.ctx.marks.map(d => [d.img === img ? 'sprite' : d.img === small ? 'reduced' : '?', d.clips.map(c => c.rule)]), [['sprite', []], ['reduced', [hole > 0 ? 'evenodd' : 'nonzero']]], `hole ${hole}`);
+    }
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
 });
 
 test('a stall\'s counter is bare: its posts and planks are drawn, nothing is laid out on it', () => {

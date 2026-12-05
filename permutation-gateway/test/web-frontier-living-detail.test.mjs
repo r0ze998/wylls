@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hash32, rng, noiseTile, poisson } from '../../permutation-server/web/frontier/living/detail/noise.mjs';
 import { EDGE, FIGURE, FIGURE_PLACES, PLINTH, SHEAF, figureEdge, figureGround, figurePlaces, figureShare } from '../../permutation-server/web/frontier/living/detail/figure.mjs';
+import { given, lent } from './living-context-fixtures.mjs';
 
 test('a hash is the same for the same three numbers and differs for near ones', () => {
   assert.equal(hash32(3, -7, 11), hash32(3, -7, 11));
@@ -55,6 +56,11 @@ test('scattered points keep their distance, keep inside, fill the room, and are 
     assert.ok(pts.some(([px, py]) => Math.hypot(px - x, py - y) < r * 2.2), `a hole at ${x},${y}`);
   }
   assert.deepEqual(poisson(rng(1), { box: [0, 0, 10, 10], r: 4, inside: () => false }), [], 'nowhere to stand: no points');
+  // in a box away from the origin (as a village's ground lays its places: living/detail/town.mjs), the same points
+  // moved with the box
+  const off = poisson(rng(7), { box: [500, 300, 620, 390], r, inside: (x, y) => inside(x - 500, y - 300) });
+  assert.equal(off.length, pts.length);
+  off.forEach(([x, y], i) => assert.ok(Math.abs(x - 500 - pts[i][0]) < 1e-9 && Math.abs(y - 300 - pts[i][1]) < 1e-9, `point ${i}`));
 });
 
 test('the figure\'s size: the living map\'s own share unless the address asks for another, kept between its bounds', () => {
@@ -216,4 +222,15 @@ test('under the figure: a shadow, a plinth with the rim of whose it is, the dark
   // a context that cannot draw an ellipse: nothing is drawn, and the caller's own shadow and ring stand
   assert.equal(figureGround({ save() {} }, 0, 0, 40), false);
   assert.equal(figureGround(null, 0, 0, 40), false);
+  // through a context that keeps all a canvas keeps: it is given back as it was lent; everything is drawn at the
+  // figure's alpha within the caller's; the shadow it casts lies off the feet as PLINTH says, as wide as it says and
+  // as flat as the plinth or flatter; the dark at the feet lies under them, as wide as PLINTH says
+  const drawn = given(lent([2, 0, 0, 2, 3, 4]), g => figureGround(g, 100, 200, 40, { own: true, alpha: 0.6 }), 'the ground under a figure');
+  assert.ok(drawn.every(d => Math.abs(d.alpha - 0.9 * 0.6) < 1e-12));
+  const world = d => [(d.box[0] - 3) / 2, (d.box[1] - 4) / 2, (d.box[2] - 3) / 2, (d.box[3] - 4) / 2];
+  const [cast, feet] = [world(drawn[0]), world(drawn.at(-1))], C = PLINTH.cast;
+  assert.ok(Math.abs((cast[0] + cast[2]) / 2 - (100 + 40 * C.dx)) < 1e-6 && Math.abs((cast[1] + cast[3]) / 2 - (200 + 40 * C.dy)) < 1e-6, 'the cast shadow off the feet');
+  assert.ok(Math.abs(cast[2] - cast[0] - 2 * 40 * C.rx) < 1e-6 && cast[3] - cast[1] <= (cast[2] - cast[0]) * PLINTH.flat + 1e-6, 'the cast shadow\'s size');
+  assert.ok(Math.hypot((feet[0] + feet[2]) / 2 - 100, (feet[1] + feet[3]) / 2 - 200) < 40 * 0.05, 'the dark under the feet');
+  assert.ok(Math.abs(feet[2] - feet[0] - 2 * 40 * PLINTH.feet.rx) < 1e-6 && Math.abs(feet[3] - feet[1] - 2 * 40 * PLINTH.feet.rx * PLINTH.flat) < 1e-6, 'the dark at the feet\'s size');
 });

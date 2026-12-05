@@ -698,7 +698,10 @@ const pebble = (g, x, y, rx, ry, R, pal) => {
   let k0 = 0;
   for (let i = 0; i < m; i++) { const a = a0 + (i / m) * Math.PI * 2; if (Math.cos(a - 0.6) > Math.cos(a0 + (k0 / m) * Math.PI * 2 - 0.6)) k0 = i; }
   path(k0 + m - 1, k0 + m + 1); g.lineTo(x + rx * (0.05 + R() * 0.2), y - ry * (0.1 + R() * 0.2)); g.closePath();
-  g.fillStyle = pal.deep; g.globalAlpha = 0.46; g.fill(); g.globalAlpha = 1;
+  // (a share of the alpha it is drawn at: set to 1 after, a stone drawn under a fainter alpha had the rest of itself
+  // at full strength)
+  const a = g.globalAlpha;
+  g.fillStyle = pal.deep; g.globalAlpha = a * 0.46; g.fill(); g.globalAlpha = a;
 };
 const stone = (g, x, y, R, s, pal, moss) => {
   const rx = (0.9 + R() * 1.2) * s, ry = rx * (0.5 + R() * 0.26);
@@ -842,7 +845,10 @@ export function paintThing(g, kind, v, x, y) {
   const paint = THINGS[kind];
   if (!paint || !g?.ellipse) return false;
   const R = rng(hash32(KIND_SEED[kind], v, LAYER.picture)), s = 0.9 + R() * 0.3;
+  // (the context is given back as it was lent: a fallen trunk's round ends were the caller's line ends after it)
+  g.save();
   paint(g, x, y, R, s, v);
+  g.restore();
   return true;
 }
 
