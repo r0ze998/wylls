@@ -1346,8 +1346,8 @@ export function goalAlerts(prev, g, attacked = []) {
     const all = g.diplomacy.sessions ?? [];
     for (const [i, x] of all.entries()) {
       if (seen.has(x.bell)) continue;
-      // (recs-race, owner Q-LP49-1 (a)) the player's streak broken (1/2 → 0/2) is a notice; a council that chose nobody
-      //  is one too, with what it counted (a council that chose a nation has its own notice below; the card's line counts it)
+      // (recs-race, owner Q-LP49-1 (a); Q-BHG-2 (a) 12-05) the player's streak broken (1/2 → 0/2) is a warning (WARNING below: it flashes
+      //  the card); a council that chose nobody is a notice with what it counted (a chosen nation: its own alert below)
       const before = i > 0 ? all[i - 1] : null;
       if (before && before.chosen === g.player && x.chosen !== g.player) out.push({ key: `dipE:${x.bell}`, kind: 'dipEnded', bell: x.bell, need, castle: null });
       if ((x.chosen === null || x.chosen === undefined) && Array.isArray(x.total)) out.push({ key: `dipN:${x.bell}`, kind: 'dipNobody', bell: x.bell, session: x, me: g.player, rules: g.diplomacy.rules, castle: null });
