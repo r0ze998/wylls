@@ -171,7 +171,8 @@ test('B11: every producer of the notices keeps its words (the source says it)', 
   assert.match(feed, /export const diffFeed = \(prev, next\) => worded\(\(\) => diffFeedNow\(prev, next\)\);/);
   assert.match(feed, /export const bellSummary = \(feed, bell\) => worded\(\(\) => bellSummaryNow\(feed, bell\)\);/);
   assert.match(feed, /<span class="toast-text">.*\$\{noticeText\(x\)\}/);
-  assert.match(feed, /<span class="turn-text">\$\{noticeText\(x\)\}<\/span>/);
+  // (recs-a11y, Q-A11Y-3 (b): a separator only a screen reader sees follows the row's words)
+  assert.match(feed, /<span class="turn-text">\$\{noticeText\(x\)\}\$\{said\('\. '\)\}<\/span>/);
   assert.match(feed, /export const lineText = x => \(x\.proto \? L`試作：\$\{noticeText\(x\)\}` : noticeText\(x\)\);/);
   assert.match(pm, /item: worded\(\(\) => newsOf\(FS, r\)\)/, 'the prototype\'s record lines');
   assert.match(app, /const now = worded\(\(\) => pm\.threatsOf\(FS\)\);/, 'the threats');

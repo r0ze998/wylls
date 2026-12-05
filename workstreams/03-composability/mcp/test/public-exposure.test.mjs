@@ -20,7 +20,7 @@ import { mkdtempSync, writeFileSync, readFileSync, chmodSync, statSync, utimesSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { TokenBuckets, DailyQuota, parseRate } from '../src/rate-limit.mjs';
-import { KeyRing, newKey, parseKeyFile, writeKeyFile, KeyFileError, PUBLIC_SCOPE } from '../src/api-keys.mjs';
+import { KeyRing, newKey, parseKeyFile, writeKeyFile, KeyFileError, PUBLIC_SCOPE, TOKEN } from '../src/api-keys.mjs';
 import { PUBLIC_TOOLS, PublicReader, plain, MAX_RESULT_BYTES } from '../src/public-tools.mjs';
 import { createPublicMcp, createPublicHandler, PUBLIC_PATH } from '../src/public-mcp.mjs';
 import { createAudit, clientAddress } from '../src/audit.mjs';
@@ -84,7 +84,7 @@ test('E2 API keys: issue, verify, refuse; acting scopes are never a key\'s', () 
   const c = newKey({ label: 'agent-c' });
   c.entry.revokedAt = clock.t - 1;
   assert.match(a.token, /^wylls_pk_[0-9a-f]{16}_[A-Za-z0-9_-]{43}$/);
-  assert.ok(!JSON.stringify(a.entry).includes(a.token.split('_').pop()), 'the entry holds no secret');
+  assert.ok(!JSON.stringify(a.entry).includes(TOKEN.exec(a.token)[2]), 'the entry holds no secret'); // (the 43-char secret: '_' is base64url, so split('_').pop() could be 1 char)
   const ring = new KeyRing({ keys: [a.entry, b.entry, c.entry], now: () => clock.t });
   assert.equal(ring.verify(a.token).key.id, a.entry.id);
   assert.deepEqual(ring.verify(a.token).key.scopes, [PUBLIC_SCOPE]);
@@ -383,7 +383,7 @@ test('E8 audit lines: who and what, never a token, an argument or a raw address'
     assert.equal(rows[0].route, `POST ${PUBLIC_PATH}`);
     assert.match(rows[0].addr, /^[0-9a-f]{16}$/);
     const all = lines.join('');
-    for (const secret of [k.token, k.token.split('_').pop(), '127.0.0.1', '::1', 'Bearer', String(pw.hold.p) === '0' ? 'never-matches' : `"p":${pw.hold.p}`]) assert.ok(!all.includes(secret), secret);
+    for (const secret of [k.token, TOKEN.exec(k.token)[2], '127.0.0.1', '::1', 'Bearer', String(pw.hold.p) === '0' ? 'never-matches' : `"p":${pw.hold.p}`]) assert.ok(!all.includes(secret), secret);
   } finally { await s.close(); }
 
   // ip off; file rotation

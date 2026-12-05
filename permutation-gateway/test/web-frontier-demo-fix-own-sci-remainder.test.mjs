@@ -32,28 +32,29 @@ const leftOf = g => H.pathsOf(g, 0, g.turn).find(x => x.path === 'science').left
 
 test('the turn being looked at counts what the village makes in the rest of it (record villageEnd), to the milli', () => {
   // 43 left at 8 an hour (4/3 a turn). Banked 0, nothing more this turn counted (#455): 43 ÷ 4/3 = 32.25 → learned t133,
-  // judged t132 — 32 turns.
-  assert.equal(H.ownSciJudged(rec()), 132);
-  assert.equal(leftOf(rec()), 32);
-  // the village will hold 1.7 at this turn's end: (43 − 1.7) ÷ 4/3 = 30.975 → learned t131, judged t130 — 30 turns.
-  // (#455 read 32 here; floored to 1 it would read 31.)
-  assert.equal(H.ownSciJudged(rec({ village: 0, villageEnd: 1.7 })), 130);
-  assert.equal(leftOf(rec({ village: 0, villageEnd: 1.7 })), 30);
-  assert.equal(leftOf(rec({ village: 1, villageEnd: 1 })), 31);
-  // enough by this turn's end: learned this turn, judged the turn before — still "about 1" (never "confirming" short of it)
-  assert.equal(H.ownSciJudged(rec({ village: 42, villageEnd: 43.004 })), 99);
+  // judged t133 — 33 turns. (merge-queue-42: #474, owner Q-VP436-1 (b), OWN_SCI_JUDGE_LAG 0 — the judged turn is the
+  //  learn's stamp itself; this PR was written under lag 1, every turn below one later than it read then)
+  assert.equal(H.ownSciJudged(rec()), 133);
+  assert.equal(leftOf(rec()), 33);
+  // the village will hold 1.7 at this turn's end: (43 − 1.7) ÷ 4/3 = 30.975 → learned t131, judged t131 — 31 turns.
+  // (#455 read 33 here; floored to 1 it would read 32.)
+  assert.equal(H.ownSciJudged(rec({ village: 0, villageEnd: 1.7 })), 131);
+  assert.equal(leftOf(rec({ village: 0, villageEnd: 1.7 })), 31);
+  assert.equal(leftOf(rec({ village: 1, villageEnd: 1 })), 32);
+  // enough by this turn's end: learned this turn, judged this turn — still "about 1" (never "confirming" short of it)
+  assert.equal(H.ownSciJudged(rec({ village: 42, villageEnd: 43.004 })), 100);
   assert.equal(leftOf(rec({ village: 42, villageEnd: 43.004 })), 1);
 });
 
 test('without the field, at another turn, or below the bank: the bank alone (what #455 counted)', () => {
-  // a record with no villageEnd (an older world, another gateway): 38 left ÷ 4/3 = 28.5 → learned t129, judged t128
-  assert.equal(H.ownSciJudged(rec({ village: 5 })), 128);
+  // a record with no villageEnd (an older world, another gateway): 38 left ÷ 4/3 = 28.5 → learned t129, judged t129 (lag 0)
+  assert.equal(H.ownSciJudged(rec({ village: 5 })), 129);
   // a count at a turn other than the record's (the field is this turn's end): the bank alone
   assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: 9 }), 99), H.ownSciJudged(rec({ village: 5 }), 99));
   // never less than the bank (a field behind the bank is ignored); not a number: ignored
-  assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: 2 })), 128);
-  assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: null })), 128);
-  assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: '9' })), 128);
+  assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: 2 })), 129);
+  assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: null })), 129);
+  assert.equal(H.ownSciJudged(rec({ village: 5, villageEnd: '9' })), 129);
 });
 
 /** A page world (keyless), Aster joining `phase` seconds into a turn of `ts` s; `step(ms)` moves the wall clock. */
