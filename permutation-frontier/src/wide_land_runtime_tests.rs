@@ -2986,7 +2986,11 @@ fn wide_ticket_settler_cost_takes_navigation_from_the_anchor() {
         crate::proc::holding::set_research_mask(&mut hd, m).unwrap();
     };
     let nav = 1u16 << tech::NAVIGATION;
-    assert_eq!(file(&mut w), Err(E::Insufficient as u32), "no navigation: 800");
+    assert_eq!(
+        file(&mut w),
+        Err(E::Insufficient as u32),
+        "no navigation: 800"
+    );
     set_mask(&mut w, VillageResearch::new(nav, (a.faction + 1) % 6, true));
     assert_eq!(
         file(&mut w),
@@ -3006,7 +3010,10 @@ fn wide_ticket_settler_cost_takes_navigation_from_the_anchor() {
     for r in 0..RESOURCES {
         let b = rd_i64(&before, H::store(r) + AC::VALUE);
         let x = rd_i64(&after, H::store(r) + AC::VALUE);
-        assert!(x <= b - cost[r] + 1_000 && x >= b - cost[r], "store {r}: {b} → {x}");
+        assert!(
+            x <= b - cost[r] + 1_000 && x >= b - cost[r],
+            "store {r}: {b} → {x}"
+        );
     }
 }
 

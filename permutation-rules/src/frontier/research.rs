@@ -931,7 +931,10 @@ mod tests {
         }
         // agriculture still +10 % food, prod_rate = food_rate for food
         let ag = 1u16 << tech::AGRICULTURE;
-        assert_eq!(prod_rate(P, ag, food, 40_000), food_rate(P, ag, food, 40_000));
+        assert_eq!(
+            prod_rate(P, ag, food, 40_000),
+            food_rate(P, ag, food, 40_000)
+        );
         assert_eq!(prod_rate(P, 0x0FFF, sci, 5_000), 5_500);
         assert_eq!(prod_rate(P, 0x0FFF, gold, 5_000), 5_500);
         // administration
