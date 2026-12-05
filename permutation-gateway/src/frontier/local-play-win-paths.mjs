@@ -17,7 +17,8 @@
 //                                              said "not in this world" (the demo has it, #386). WATCH AND WARN ONLY
 //                                              (Q-RECS-1 (3): an external resident has no ordinary march in the
 //                                              heartland, so it is told, it is given no new order)
-//   diplomacy    —                             not built: its design waits for r0ze (Q-DIP-n, item ㉑)
+//   diplomacy    (world council)               not judged in a local world: said so (the same: demo only, #392; its design
+//                                              was answered — Q-DIP2-1..9 — so it no longer "waits", items-21-24)
 //
 // A path PLUGS IN by one entry of WIN_PATHS: `{id, goal, kind, adapter(ctx) → {live: true, summary, own, warnings} |
 // {live: false, why}}`. `ctx` is the judge's answer plus the resident's own view (faction, village, fog keeps, turn).
@@ -126,7 +127,7 @@ export const WIN_PATHS = Object.freeze([
   Object.freeze({ id: 'science', goal: 'world-first-tech', kind: 'science', adapter: science }),
   Object.freeze({ id: 'economy', goal: 'wonder', kind: 'construction', adapter: notBuilt('not judged in this world yet, not in local worlds: the great work (wood, stone and gold hauled to your nation\'s site by caravan) is in the walletless demo only (#382)') }),
   Object.freeze({ id: 'exploration', goal: 'unexplored-mark', kind: 'exploration', adapter: exploration }),
-  Object.freeze({ id: 'diplomacy', goal: null, kind: 'diplomacy', adapter: notBuilt('not built yet: its design waits for the owner (Q-DIP)') }),
+  Object.freeze({ id: 'diplomacy', goal: null, kind: 'diplomacy', adapter: notBuilt('not judged in this world yet, not in local worlds: the world council (every few turns each nation votes for another; chosen at enough councils in a row wins) is in the walletless demo only (#392)') }),
 ]);
 
 /**
