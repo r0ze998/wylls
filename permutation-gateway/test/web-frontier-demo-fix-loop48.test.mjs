@@ -282,7 +282,8 @@ test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sh
   assert.equal(P.sheetMeets(151, 62, 98, 145), false);
   // the page: placeNotices takes the sheet rule on SIDE_SHEET only (the foot without the resting sheet), over the sheet's z
   const pl = src('../demo/src/phonelayout.mjs');
-  assert.match(pl, /const sheet = choice !== 'b' && notices && sideSheet\(doc\);/);
+  assert.match(pl, /const sheet = choice !== 'b' && notices && \(side \|\| upDrawer\);/);
+  assert.match(pl, /const side = sideSheet\(doc\), upDrawer = choice !== 'b' && notices && drawer && !side && !globalThis\.matchMedia\?\.\(SIDEWAYS\)\.matches;/);
   assert.match(pl, /if \(overSheet\) \{ const sf = footTop\(doc, false\); mt = sheetNoticeMargin\(top, h, cr && \{ t: cr\.top, b: cr\.bottom \}, headB, sf\); cap = sheetNoticeCap\(top, mt, h, sf\); \}/);
   // (fix-loop59, loop-play59 BREAK-1: over the sheet the z is strictly above the sheet's, even where it also meets the card)
   assert.match(pl, /const z = zc \|\| zs \? String\(Math\.max\(zc, zs\)\) : '';/);
@@ -291,4 +292,23 @@ test('fix-landscape-notice (D-verify-pr432-2, Q-FLN-1 (a)): sideways with the sh
   assert.match(pl, /export const sideSheet = \(doc = globalThis\.document\) => !!globalThis\.matchMedia\?\.\(SIDE_SHEET\)\.matches && !!doc\.body\?\.classList\.contains\('dpl-sideways-ok'\);/);
   // no other size class takes it
   for (const v of [...WIDE_SIDE_SIZES, ...UPRIGHT_AND_PC]) assert.ok(!matches(SIDE_SHEET, v), `${v.w}x${v.h}`);
+});
+
+test('fix-lp59-upright (Q-LP59-1 (a), r0ze 2026-12-04 17:59): upright with the drawer open, a notice that would pass the drawer\'s top lies under the card and the drawer\'s head row, over its content — never lifted over the race line', () => {
+  const pl = src('../demo/src/phonelayout.mjs');
+  // the upright drawer takes the sheet rule only when the notice would pass the drawer's top (one that fits above stays)
+  assert.match(pl, /const crosses = notices && top \+ mt \+ h > foot;\n  if \(notices && top \+ mt \+ h > foot\) mt = Math\.max\(8 - top, Math\.floor\(foot - h - top\)\);/);
+  assert.match(pl, /const overSheet = upDrawer \? crosses : sheet && \(!drawer \|\| \(!!cr && sheetMeets\(top \+ mt, h, cr\.top, cr\.bottom\)\)\);/);
+  // the head row is read for the upright drawer too (sheet && drawer), and no hold is added: nothing is delayed
+  assert.match(pl, /const headB = sheet && drawer \? /);
+  assert.doesNotMatch(pl, /upDrawer[^\n]*holdNotices/);
+  // loop-play59 d (390x844, village drawer half: head row 365–409, card folded 150–260, tabs 785): a 238-px grouped notice
+  // whose natural top is 212 went to 126 (over the race line 219–259); now 415, whole above the tabs
+  assert.equal(212 + P.sheetNoticeMargin(212, 238, { t: 150, b: 260 }, 409, 785), 415);
+  assert.equal(P.sheetNoticeCap(212, 203, 238, 785), 0);
+  // 375x667 hosts (head row 391–435, tabs 608): under the head row, cut at the tabs and scrolling inside
+  assert.equal(214 + P.sheetNoticeMargin(214, 238, { t: 150, b: 277 }, 435, 608), 441);
+  assert.equal(P.sheetNoticeCap(214, 227, 238, 608), 167);
+  // the header's rule text says so
+  assert.match(pl, /open drawer on an upright phone \(fix-lp59-upright, Q-LP59-1 \(a\)\)/);
 });
