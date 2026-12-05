@@ -71,6 +71,9 @@ test('the scatter is left off every tile that carries a picture of a record, and
   // nothing there either (a tuft on it stood on the paper: the second and the third check of the photographs)
   assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1 })), false);
   assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 1, fringe: true })), false);
+  // (land the viewer has seen and does not see now — the survey's second level — is painted as it was seen: it takes
+  // the scatter as land in sight does)
+  assert.equal(takesScatter(tile(0, 0, 'plains', { lv: 2 })), true);
   // a tile whose land is worked (a field, a yard, a quarry, a mine) has that picture and no scatter
   const worked = tile(1, 0, 'plains');
   assert.equal(takesScatter(worked, new Set([worked])), false);
@@ -176,6 +179,9 @@ test('where the scatter keeps clear: a border\'s line, the shore, the rim of wha
   // nothing known about the land around (no names, everything painted): no edge asks for more
   assert.deepEqual(clearOf(tile(0, 0, 'plains')), [0, 0, 0, 0, 0, 0]);
   assert.deepEqual(clearOf(tile(0, 0, 'water'), () => 'cloud', () => false), [0, 0, 0, 0, 0, 0], 'water keeps off its coast in its own way');
+  // (hexes on a slant — neither of the two steps to them nought —: the cloud to the south-west, a hex the picture does
+  // not paint to the north-east. The rim is asked for at those two edges, the third and the sixth, and at no other)
+  assert.deepEqual(clearOf(tile(0, 0, 'plains'), (q, r) => (q === -1 && r === 1 ? 'cloud' : 'plains'), (q, r) => !(q === 1 && r === -1)).map(c => +(c / RADIUS).toFixed(4)), [0, 0, CLEAR.rim, 0, 0, CLEAR.rim]);
   // the things keep that far from those edges, measured on the board before its flattening
   const away = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]].map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
   const apothem = (RADIUS * Math.sqrt(3)) / 2;
@@ -355,6 +361,57 @@ test('the land\'s detail draws nothing through a context that cannot say its sca
   assert.equal(landDetail({ save() {}, getTransform: () => ({ a: 2, b: 0 }) }, []), 0);
 });
 
+test('the first pass keeps the rules the second keeps: nothing on worked land or on a tile the caller says is bare, no plants of a tile it was not given, and a tile clear of the edge toward a hex the picture does not paint or the survey\'s fringe', () => {
+  const had = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
+  try {
+    const among = () => 'plains', t = tile(4, 4, 'plains'), beside = tile(5, 4, 'plains');
+    // (what is laid through a province's bitmap at twice the world's px: a copy a thing, as many as the call says)
+    const laid = (tiles, more = {}) => {
+      const g = Object.assign(recorder(), { canvas: { width: 4000, height: 3000 }, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }) });
+      const n = landDetail(g, tiles, { nameAt: among, ...more });
+      assert.equal(n, g.calls.filter(k => k === 'drawImage').length);
+      return n;
+    };
+    const alone = laid([t]);
+    assert.ok(alone > 0);
+    // a tile of fields: the plants the map paints, and no scatter
+    assert.equal(laid([t], { use: new Map([['p', { list: [{ t, kind: 'field', seed: 5 }] }]]) }), 0);
+    // a tile the caller says is bare (a province's keep stands on it): nothing on it; the tile beside it keeps its own
+    assert.equal(laid([t], { bare: x => x === t }), 0);
+    assert.equal(laid([t, beside], { bare: x => x === t }), laid([beside]));
+    // the plants of a field on a tile the call was not given are not painted here: the bitmap of that tile's own
+    // province paints them (the land's use is the whole picture's; the list is this bitmap's)
+    const calls = more => { const g = Object.assign(recorder(), { canvas: { width: 4000, height: 3000 }, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }) }); landDetail(g, [beside], { nameAt: among, ...more }); return g.calls; };
+    assert.deepEqual(calls({ use: new Map([['p', { list: [{ t, kind: 'field', seed: 5 }] }]]) }), calls());
+    // beside a hex the picture does not paint, on a slant: the tile's things keep clear of that edge
+    const paints = (q, r) => !(q === t.q + 1 && r === t.r - 1), rim = laid([t], { paints });
+    assert.equal(rim, scatterOf(t, { clear: clearOf(t, among, paints) }).length);
+    assert.ok(rim < alone, `${rim} things with the rim kept clear, ${alone} without it`);
+    // and the second pass is given the same answer: one list a tile
+    const top = { canvas: { width: 1200, height: 800 }, getTransform: () => ({ a: 4.4, b: 0, c: 0, d: 4.4, e: 600 - t.x * 4.4, f: 400 - t.y * 4.4 }), save() {}, restore() {}, setTransform() {}, drawImage() {} };
+    assert.equal(landOver(top, [t], { made: 2, nameAt: among, paints }), rim);
+    // the survey's fringe there is that rim as well, in both passes (its ground fades into the chart's paper across
+    // the tile: what stood at the edge toward it stood in the fade)
+    const NE = (q, r) => q === t.q + 1 && r === t.r - 1, fringe = (q, r) => (NE(q, r) ? { fringe: true } : null), unfaded = (q, r) => (NE(q, r) ? { fringe: false } : null);
+    const faded = laid([t], { tileAt: fringe });
+    assert.equal(faded, laid([t], { tileAt: unfaded, paints }));
+    assert.ok(faded < laid([t], { tileAt: unfaded }), `${faded} things beside the fringe, ${laid([t], { tileAt: unfaded })} beside land that is not`);
+    assert.equal(landOver(top, [t], { made: 2, nameAt: among, tileAt: fringe }), faded);
+  } finally {
+    if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
+  }
+});
+
+test('the mottle and the grain lie over the land\'s own hexes only: land in sight or seen, and the survey\'s fringe', () => {
+  const tiles = [tile(0, 0, 'plains'), tile(1, 0, 'grassland', { lv: 2 }), tile(2, 0, 'plains', { lv: 1, fringe: true }), tile(3, 0, 'plains', { lv: 1 }), tile(4, 0, 'plains', { cloud: true, lv: 0 }), tile(5, 0, 'water'), tile(6, 0, 'lava')];
+  // (the hexes are traced into a clip before anything is laid through it: a context with patterns, so that they are)
+  let starts = [], clipped = null;
+  const g = { save() {}, restore() {}, beginPath() { starts = []; }, closePath() {}, lineTo() {}, moveTo: (x, y) => starts.push([x, y]), clip: () => { clipped = starts; }, createPattern: () => null, getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) };
+  landDetail(g, tiles, {});
+  assert.deepEqual(clipped, tiles.slice(0, 3).map(t => hexPoints(t.x, t.y, 0)[0]));
+});
+
 test('a patch does not run on toward a site nobody holds: it thins toward that edge as toward a village\'s', () => {
   const had = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.height = h; } getContext() { return recorder(); } };
@@ -371,6 +428,14 @@ test('a patch does not run on toward a site nobody holds: it thins toward that e
     const laid = (W, q, r) => {
       const drawn = [];
       const n = landDetail({ canvas: { width: 4000, height: 3000 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, ellipse() {}, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), drawImage: (...a) => drawn.push(kindAt.get(a[2])) }, [W.all.get(id(q, r))], W.o);
+      assert.equal(n, drawn.length);
+      return drawn;
+    };
+    // and what the second pass lays on it, for the screen's own pixels at rest (its sheet's rows say the kinds there)
+    const fine = sheetFor(4.4), kindAtFine = new Map(fine.rows.map((row, k) => [row.y, KINDS[k]]));
+    const over = (W, q, r) => {
+      const t = W.all.get(id(q, r)), drawn = [];
+      const n = landOver({ canvas: { width: 1200, height: 800 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, getTransform: () => ({ a: 4.4, b: 0, c: 0, d: 4.4, e: 600 - t.x * 4.4, f: 400 - t.y * 4.4 }), drawImage: (...a) => drawn.push(kindAtFine.get(a[2])) }, [t], { made: 2, ...W.o });
       assert.equal(n, drawn.length);
       return drawn;
     };
@@ -391,6 +456,8 @@ test('a patch does not run on toward a site nobody holds: it thins toward that e
       const four = [0, 1, 2, 3].map(e => id(q + WAYS[e][0], r + WAYS[e][1]));
       const sites = country(new Map(four.map((k, i) => [k, { site: 3 + i }]))), left = want(sites, q, r);
       assert.deepEqual(laid(sites, q, r), kinds(left));
+      // (and the second pass is told so too: one list a tile)
+      assert.deepEqual(over(sites, q, r), kinds(left));
       assert.deepEqual(laid(country(new Map(four.map((k, i) => [k, { site: 3 + i, state: 1 }]))), q, r), kinds(left));
       full += sown(among); thinned += sown(left);
       // all six of them: no patch is laid on the hex at all
@@ -414,14 +481,20 @@ test('the patches\' own tone is left out unless it is asked for', () => {
     for (let q = -6; q <= 6 && !t; q++) for (let r = -6; r <= 6 && !t; r++) { const m = tile(q, r, 'grassland'), n = scatterOf(m).filter(it => it.haze).length; if (n >= 6) { t = m; sown = n; } }
     assert.ok(t, 'a tile in a patch');
     // (the tone is a round dab under each thing a patch has sown: the only arcs drawn into the bitmap itself)
-    const dabs = () => {
-      let arcs = 0;
-      landDetail({ canvas: { width: 4000, height: 3000 }, globalAlpha: 1, save() {}, restore() {}, setTransform() {}, ellipse() {}, translate() {}, scale() {}, beginPath() {}, fill() {}, arc: () => { arcs++; }, createRadialGradient: () => ({ addColorStop() {} }), getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }), drawImage() {} }, [t], { nameAt: () => 'grassland' });
-      return arcs;
+    const dabs = (tiles = [t], more = {}) => {
+      const g = Object.assign(recorder(), { canvas: { width: 4000, height: 3000 }, getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }) });
+      landDetail(g, tiles, { nameAt: () => 'grassland', ...more });
+      return g.calls.filter(k => k === 'arc').length;
     };
     assert.equal(dabs(), 0, 'no tone under a patch: its flowers are seen by themselves');
     setPatchHaze(true);
-    try { assert.equal(dabs(), sown); } finally { setPatchHaze(false); }
+    try {
+      assert.equal(dabs(), sown);
+      // (and only where the scatter is laid: none on land not surveyed or under the cloud, none on a village's site,
+      // none on worked land — the same tile, with the same list kept for it)
+      for (const more of [{ lv: 1 }, { cloud: true }, { site: 3, state: 1 }]) assert.equal(dabs([{ ...t, ...more }]), 0, JSON.stringify(more));
+      assert.equal(dabs([t], { use: new Map([['p', { list: [{ t, kind: 'field', seed: 7 }] }]]) }), 0, 'worked land');
+    } finally { setPatchHaze(false); }
     assert.equal(dabs(), 0);
     // (anything but a plain yes leaves it out)
     setPatchHaze(); assert.equal(dabs(), 0);
@@ -499,6 +572,8 @@ test('the second pass lays one copy a thing at whole pixels, only where the bitm
       // its foot within half a pixel of where the thing stands
       assert.ok(Math.abs(dx + row.fx - (want[i].x * 4.4 + 14.5)) <= 0.5 + 1e-9 && Math.abs(dy + row.fy - (want[i].y * 4.4 - 9.25)) <= 0.5 + 1e-9);
     });
+    // (land the viewer has seen and does not see now, inside the picture, keeps its quieter self: nothing is laid on it)
+    assert.equal(landOver(ctxAt(4.4), [tiles[0], tile(-1, 0, 'grassland', { lv: 2 })], { made: 2 }), want.length);
     // the sheet: a row a kind, a cell a variant, each as large as the kind's cell at that fineness
     assert.equal(sheet.rows.length, KINDS.length);
     KINDS.forEach((kind, k) => { const [l, u, r, d] = CELL[kind]; assert.equal(sheet.rows[k].w, Math.ceil((l + r) * 4.4) + 2); assert.equal(sheet.rows[k].h, Math.ceil((u + d) * 4.4) + 2); });
@@ -516,6 +591,14 @@ test('the second pass lays one copy a thing at whole pixels, only where the bitm
     assert.equal(landOver(f, [field], { made: 2, use }), 1);
     assert.equal(f.drawn.length, 1);
     assert.ok(f.drawn[0].slice(1).every(Number.isInteger));
+    // (its picture is made for the fineness it is shown at: shown coarser, a smaller bitmap — not the finer one kept)
+    const f3 = ctxAt(3);
+    assert.equal(landOver(f3, [field], { made: 2, use }), 1);
+    assert.ok(f.drawn[0][0].width > f3.drawn[0][0].width, `${f.drawn[0][0].width} px wide at 4.4, ${f3.drawn[0][0].width} at 3`);
+    // (a field on land the viewer has seen and does not see now, inside the picture: its plants are not laid either —
+    // only the scatter of the tile in sight is)
+    const old = tile(-1, 0, 'plains', { lv: 2 });
+    assert.equal(landOver(ctxAt(4.4), [tiles[0], old], { made: 2, use: new Map([['p', { list: [{ t: old, kind: 'field', seed: 77 }] }]]) }), want.length);
   } finally {
     if (had === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = had;
   }

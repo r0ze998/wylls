@@ -91,6 +91,13 @@ test('the kinds: none is a thing somebody made, each has four pictures that are 
     const pic = v => { const g = recorder(); paintFlora(g, 0, 0, 120, { kind, variant: v }); return JSON.stringify([g.box, g.calls.length]); };
     assert.ok(new Set([0, 1, 2, 3].map(pic)).size >= 2, `${kind}: its variants differ`);
     assert.equal(pic(5), pic(1));
+    // (what the relief is given paints each of them as this file does: its own kind and variant, the first without one)
+    for (let v = 0; v < FLORA_VARIANTS; v++) {
+      const a = recorder(), b = recorder();
+      K.paint(a, 10, 20, 30, { variant: v }); paintFlora(b, 10, 20, 30, { kind, variant: v });
+      assert.deepEqual([a.calls, a.box], [b.calls, b.box], `${kind} ${v}: the relief's picture is this one`);
+    }
+    { const a = recorder(), b = recorder(); K.paint(a, 10, 20, 30); paintFlora(b, 10, 20, 30, { kind, variant: 0 }); assert.deepEqual([a.calls, a.box], [b.calls, b.box], `${kind}: no variant, the first`); }
   }
   assert.equal(paintFlora(recorder(), 0, 0, 100, { kind: 'stump' }), false);
   assert.equal(paintFlora(null, 0, 0, 100, { kind: 'oak' }), false);
@@ -604,24 +611,41 @@ test('open land: something stands on some tiles, three things at most, clear of 
     for (let q = 0; q < 30; q++) assert.equal(landStanding(tile(q, 7, 'grassland', more), env), null, JSON.stringify(more));
   }
   for (let q = 0; q < 30; q++) for (const name of ['forest', 'mountain']) assert.equal(landStanding(tile(q, 2, name), env), null);
+  // land the viewer has seen and does not see now (the survey's second level) is painted as it was seen: what stands
+  // on it is what stands on it in sight
+  let seen = 0;
+  for (let q = 0; q < 30; q++) {
+    const b = landStanding(tile(q, 5, 'grassland'), env);
+    assert.deepEqual(landStanding(tile(q, 5, 'grassland', { lv: 2 }), env), b);
+    if (b) seen++;
+  }
+  assert.ok(seen > 3, `${seen} tiles with something on them`);
   // a tile whose land is worked; a tile beside the viewer's own village
   let some = null;
   for (let q = 0; q < 60 && !some; q++) { const t = tile(q, 9, 'grassland'); if (landStanding(t, env)) some = t; }
   assert.ok(some, 'a tile with something on it');
   assert.equal(landStanding(some, { ...env, use: new Map([['p', { list: [{ t: some, kind: 'field' }] }]]) }), null);
   assert.equal(landStanding(some, { ...env, tileAt: (q, r) => (q === some.q + 1 && r === some.r ? { hero: true, state: 1 } : null) }), null);
-  // beside land the picture does not paint: no corner next to that edge is used
-  for (let q = 0; q < 60; q++) {
-    const t = tile(q, 11, 'grassland'), a = landStanding(t, { ...env, paints: (qq, rr) => !(qq === t.q + 1 && rr === t.r) });
-    for (const pc of a ?? []) assert.ok(!(pc.x > 0.3 && Math.abs(pc.y) < 0.5), `nothing toward the unpainted side (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
+  // beside land the picture does not paint: no corner next to that edge is used — whichever of the six edges it is
+  // (the six ways out as the map names its edges, as unit vectors before the flattening. A thing toward an edge stands
+  // past a third of the way out to it and within half a radius, flattened, of the line from the middle to it: toward
+  // the east, x over 0.3 and y within 0.5)
+  const STEPS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
+  const OUT = STEPS.map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
+  const toward = (pc, e) => { const ux = pc.x, uy = pc.y / FLATTEN, along = ux * OUT[e][0] + uy * OUT[e][1], across = uy * OUT[e][0] - ux * OUT[e][1]; return along > 0.3 && Math.abs(across) < 0.5 / FLATTEN; };
+  const at = (t, e) => (qq, rr) => qq === t.q + STEPS[e][0] && rr === t.r + STEPS[e][1];
+  let rim = 0, beside = 0, both = 0;
+  for (let e = 0; e < 6; e++) for (let q = 0; q < 60; q++) {
+    const t = tile(q, 11, 'grassland'), off = at(t, e);
+    for (const pc of landStanding(t, { ...env, paints: (qq, rr) => !off(qq, rr) }) ?? []) { rim++; assert.ok(!toward(pc, e), `nothing toward the unpainted side, edge ${e} (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`); }
+    // beside a site (another's village, a ring of stones nobody holds): no corner next to that edge is used either
+    const u = tile(q, 13, 'grassland'), site = at(u, e);
+    for (const pc of landStanding(u, { ...env, tileAt: (qq, rr) => (site(qq, rr) ? { site: 4, state: 0 } : null) }) ?? []) { beside++; assert.ok(!toward(pc, e), `nothing toward the site, edge ${e} (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`); }
+    // (the two at once, at opposite edges: each keeps the corners next to its own edge free)
+    const o = (e + 3) % 6, w = tile(q, 19, 'grassland'), wOff = at(w, e), wSite = at(w, o);
+    for (const pc of landStanding(w, { ...env, paints: (qq, rr) => !wOff(qq, rr), tileAt: (qq, rr) => (wSite(qq, rr) ? { site: 4, state: 0 } : null) }) ?? []) { both++; assert.ok(!toward(pc, e) && !toward(pc, o), `nothing toward edge ${e} or edge ${o} (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`); }
   }
-  // beside a site (another's village, a ring of stones nobody holds): no corner next to that edge is used either
-  let beside = 0;
-  for (let q = 0; q < 60; q++) {
-    const t = tile(q, 13, 'grassland'), a = landStanding(t, { ...env, tileAt: (qq, rr) => (qq === t.q + 1 && rr === t.r ? { site: 4, state: 0 } : null) });
-    for (const pc of a ?? []) { beside++; assert.ok(!(pc.x > 0.3 && Math.abs(pc.y) < 0.5), `nothing toward the site (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`); }
-  }
-  assert.ok(beside > 5, 'the rest of such a tile is used');
+  assert.ok(rim > 30 && beside > 30 && both > 10, `${rim}, ${beside} and ${both} things: the rest of such a tile is used`);
   // a meadow's tree at a corner by the water is often a willow; no willow stands away from water
   let wet = 0, dry = 0;
   for (let q = 0; q < 200; q++) {
@@ -654,36 +678,37 @@ test('a shore: reeds are strung along an edge of water toward land, in the shall
   }
   assert.ok(shores > 40, `${shores} of 240 tiles of shore carry reeds`);
   assert.ok(stands / shores >= 3, `${(stands / shores).toFixed(1)} stands a shore: a fringe`);
-  // beside a village (a site's tile to the right): no reeds at the edge toward it — its fields reach onto the water's
+  // beside a village (a site's tile at one edge): no reeds at the edge toward it — its fields reach onto the water's
   // tile there —, and at the two edges next to that one only on the half that lies away from the village; the three
-  // edges away from it keep theirs
+  // edges away from it keep theirs. The same whichever of the six edges the village lies at
   // (the six ways out of a hex in the order the map names its edges: north-west, west, south-west, south-east, east,
   // north-east; which edge a stand belongs to: the one it is nearest; where along that edge: toward the next way round)
-  const SIX = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]].map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
-  // (the village lies to the east: edge 4; the edges on either side of it are 3 and 5. A stand at the village's end
-  // of edge 3 or 5 lies as near edge 4 as its own, and is "at edge 4" here: it is beside the village either way)
-  const beside = pc => {
-    const p = [pc.x, pc.y / FLATTEN], e = SIX.map((a, i) => [p[0] * a[0] + p[1] * a[1], i]).sort((x, y) => y[0] - x[0])[0][1];
-    if (e === 4) return true;
-    if (e !== 3 && e !== 5) return false;
-    const t = [-SIX[e][1], SIX[e][0]], along = p[0] * t[0] + p[1] * t[1], side = t[0] * SIX[4][0] + t[1] * SIX[4][1];
+  const STEPS = [[0, -1], [-1, 0], [-1, 1], [0, 1], [1, 0], [1, -1]];
+  const SIX = STEPS.map(([dq, dr]) => { const x = Math.sqrt(3) * (dq + dr / 2), y = 1.5 * dr, d = Math.hypot(x, y); return [x / d, y / d]; });
+  const nearEdge = pc => { const p = [pc.x, pc.y / FLATTEN]; return SIX.map((a, i) => [p[0] * a[0] + p[1] * a[1], i]).sort((x, y) => y[0] - x[0])[0][1]; };
+  // (the village at edge v; the edges on either side of it, v ± 1. A stand at the village's end of one of those lies
+  // as near edge v as its own, and is "at edge v" here: it is beside the village either way)
+  const beside = (pc, v) => {
+    const p = [pc.x, pc.y / FLATTEN], e = nearEdge(pc);
+    if (e === v) return true;
+    if (e !== (v + 1) % 6 && e !== (v + 5) % 6) return false;
+    const t = [-SIX[e][1], SIX[e][0]], along = p[0] * t[0] + p[1] * t[1], side = t[0] * SIX[v][0] + t[1] * SIX[v][1];
     return along * side > -SHORE.off + 1e-9;
   };
-  const nearEdge = pc => { const p = [pc.x, pc.y / FLATTEN]; return SIX.map((a, i) => [p[0] * a[0] + p[1] * a[1], i]).sort((x, y) => y[0] - x[0])[0][1]; };
   let away = 0, without = 0, next = 0;
-  for (let q = 0; q < 240; q++) {
-    const t = tile(q, 21, 'water'), land = { nameAt: () => 'grassland' };
-    for (const pc of landStanding(t, { ...land, tileAt: (qq, rr) => (qq === t.q + 1 && rr === t.r ? { site: 2, state: 1 } : null) }) ?? []) {
-      assert.ok(!beside(pc), `reeds beside the village (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
+  for (let v = 0; v < 6; v++) for (let q = 0; q < 240; q++) {
+    const t = tile(q, 21, 'water'), land = { nameAt: () => 'grassland' }, village = (qq, rr) => qq === t.q + STEPS[v][0] && rr === t.r + STEPS[v][1];
+    for (const pc of landStanding(t, { ...land, tileAt: (qq, rr) => (village(qq, rr) ? { site: 2, state: 1 } : null) }) ?? []) {
+      assert.ok(!beside(pc, v), `reeds beside the village at edge ${v} (${pc.x.toFixed(2)}, ${pc.y.toFixed(2)})`);
       away++;
-      if ([3, 5].includes(nearEdge(pc))) next++;
+      if ([(v + 1) % 6, (v + 5) % 6].includes(nearEdge(pc))) next++;
     }
     // (the same tile with no village beside it has reeds there too: the rule is the village's)
-    for (const pc of landStanding(t, land) ?? []) if (beside(pc)) without++;
+    for (const pc of landStanding(t, land) ?? []) if (beside(pc, v)) without++;
   }
-  assert.ok(away > 30, `${away} stands away from the village`);
-  assert.ok(next > 8, `${next} stands on the far halves of the two edges next to the village's (a lake by a village is not bare)`);
-  assert.ok(without > 30, `${without} stands beside where no village lies`);
+  assert.ok(away > 180, `${away} stands away from the village`);
+  assert.ok(next > 48, `${next} stands on the far halves of the two edges next to the village's (a lake by a village is not bare)`);
+  assert.ok(without > 180, `${without} stands beside where no village lies`);
 });
 
 test('what lies on a hex the picture does not paint is not read: a site there moves no reed and no tree', () => {
@@ -724,6 +749,18 @@ test('the shadows of what stands on open land are laid on the ground, one a thin
   const g = recorder();
   assert.equal(floraGround(g, tiles, env), want);
   assert.equal(g.calls.filter(k => k === 'fill').length, want);
+  // what the map hands the painter of the shadows is handed on to what says what stands, so a shadow is a thing's,
+  // one for one: none on worked land, none beside the viewer's own village, and beside a row the picture does not
+  // paint, where the things stand then
+  assert.equal(floraGround(recorder(), tiles, { ...env, use: new Map([['p', { list: tiles.map(t => ({ t, kind: 'field' })) }]]) }), 0, 'worked land');
+  assert.equal(floraGround(recorder(), tiles, { ...env, tileAt: (q, r) => (r === 1 ? { hero: true, state: 1 } : null) }), 0, 'beside the viewer\'s own village');
+  // (where each shadow is laid, on a longer row of hills: a hill carries a thing on about one tile in two. A corner
+  // next to the unpainted side stays free, so the things move to the other corners)
+  const row = Array.from({ length: 120 }, (_, q) => tile(q, 3, 'hills'));
+  const spots = (o) => { const at = [], gg = recorder(), moved = gg.translate; gg.translate = (x, y) => { at.push([x, y]); moved(x, y); }; floraGround(gg, row, o); return at; };
+  const rim = { ...env, paints: (q, r) => r !== 4 };
+  assert.deepEqual(spots(rim), spots({ ...rim, standing: t => landStanding(t, rim) }));
+  assert.notDeepEqual(spots(rim), spots(env), 'the unpainted row moves things off its corners');
   const water = tiles.map(t => ({ ...t, name: 'water' })), wet = { nameAt: (q) => (q % 2 ? 'grassland' : 'water') };
   assert.ok(water.some(t => landStanding(t, wet)), 'reeds somewhere');
   assert.equal(floraGround(recorder(), water, wet), 0);
