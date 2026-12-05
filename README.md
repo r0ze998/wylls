@@ -1,5 +1,7 @@
 # Wylls
 
+**Play in your browser:** the walletless demo at <https://wylls.xyz/> (no wallet, no sign-up; [how to play](docs/frontier/PLAY-DEMO.md)). The devnet world (a Solana devnet wallet): <https://world.wylls.xyz/frontier/frontier/> ([how to play](docs/frontier/PLAY-DEVNET.md)).
+
 **Play the agent economy.** Wylls is a strategy game where people and AI citizens can fight for one map. The AI citizens use a local Gemma 4 model, goals and records of earlier events; the game checks their choices before they reach the chain.
 
 > **Status 2026-10-26 (`main` at `d4c62ca1`):** submitted to Colosseum's Crypto World's Fair (Gaming) on 2026-10-13; [submission record](SUBMISSION.md#7-submission-record-2026-10-13). The earlier version ran 180 turns on Solana devnet with test USDC and 14 members: 12 operator-run **rule-based** members and two people. Its verifier passed 14 of 14 checks ([record](docs/earlier-prototype/devnet-season-1790355636798-verification.txt); code on `codex/magicblock-playable`). This rebuild completed a seven-game-day season with 1,000 script bots on a local test chain, and it has conquest, a local **test-USDC** entry and prize path, and AI citizens driven by locally hosted Gemma 4. All of the rebuild's runs and recorded demo scenes are local; live USDC on Solana mainnet is planned for the next public season, not launched.

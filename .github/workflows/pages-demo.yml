@@ -1,4 +1,4 @@
-# The walletless demo on GitHub Pages: https://<owner>.github.io/<repo>/
+# The walletless demo on GitHub Pages: https://<owner>.github.io/<repo>/, or https://<DEMO_DOMAIN>/ (below)
 # (r0ze998/wylls → https://r0ze998.github.io/wylls/; owner decision Q-WD-0 = A, 2026-11-28).
 #
 # What it is: the real page + the screens sample world, running in the browser
@@ -17,6 +17,15 @@
 # Variables), not a secret: DEMO_LIVE_URL = an https:// page of the live world.
 # When set, the demo's tag links it as "The live world / 本物の世界へ"; when
 # empty there is no link (Q-WD-1: the wylls-site top page once it is up).
+#
+# Optional repository variable DEMO_DOMAIN (domain-prep, docs/ops/DOMAIN-WYLLS-XYZ.md step D3), not a secret: a bare
+# apex or subdomain name such as wylls.xyz. Empty (the default) = the build above, unchanged: --base /<repo>/ and the
+# link previews at https://<owner>.github.io/<repo>/. Set = the site is served at the ROOT of that domain: --base / ,
+# link previews at https://<DEMO_DOMAIN>/, and dist/CNAME holds the name. GitHub ignores a CNAME file in an Actions
+# artifact (docs: "any existing CNAME file is ignored and is not required"); the custom domain itself is set in
+# Settings -> Pages (or the REST API). The file only records which domain the bundle was built for. Set the variable
+# ONLY together with that setting, after the DNS records resolve: a root build served at /<repo>/ sends missing
+# paths (404.html) to the owner's user site, and a /<repo>/ build served at the domain root does the reverse.
 #
 # Actions are pinned to full commit SHAs (this workflow can write to Pages and
 # mint an OIDC token); the tag each SHA was taken from is in the comment.
@@ -45,7 +54,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build the demo for /${{ github.event.repository.name }}/
+    name: Build the demo for ${{ vars.DEMO_DOMAIN || format('/{0}/', github.event.repository.name) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,14 +66,30 @@ jobs:
       - name: Build the static bundle and check it
         working-directory: permutation-gateway/demo
         env:
-          BASE: /${{ github.event.repository.name }}/
+          REPO_BASE: /${{ github.event.repository.name }}/
           LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
           # the absolute address of the site: the link-preview (Open Graph / X card) tags need it (demo-ogp)
-          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          REPO_SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          # domain-prep: empty = the github.io build exactly as before; wylls.xyz = served at https://wylls.xyz/
+          DOMAIN: ${{ vars.DEMO_DOMAIN }}
         run: |
+          if [ -n "$DOMAIN" ]; then
+            # a bare host name only (no scheme, port, path, wildcard or upper case)
+            if ! printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'; then
+              echo "DEMO_DOMAIN must be a bare lower-case host name such as wylls.xyz (got: $DOMAIN)" >&2
+              exit 1
+            fi
+            BASE=/
+            SITE_URL="https://$DOMAIN/"
+          else
+            BASE="$REPO_BASE"
+            SITE_URL="$REPO_SITE_URL"
+          fi
+          echo "building for $SITE_URL (base $BASE)"
           npm ci --ignore-scripts
           node build.mjs --base "$BASE" --live-url "$LIVE_URL" --site-url "$SITE_URL"
           node check.mjs --site-url "$SITE_URL"
+          if [ -n "$DOMAIN" ]; then printf '%s\n' "$DOMAIN" > dist/CNAME; fi
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: permutation-gateway/demo/dist

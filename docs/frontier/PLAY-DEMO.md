@@ -1,7 +1,8 @@
 # How to play the walletless demo
 
-The demo is one web page: **https://r0ze998.github.io/wylls/**. It needs no wallet, no sign-up and no install. Nothing
-is sent to a chain or a server. You play a small sample world that runs in your browser, on the real Wylls page.
+The demo is one web page: **https://wylls.xyz/**. It needs no wallet, no sign-up and no install. Nothing
+is sent to a chain or a server. (Until 2026-12 it was at https://r0ze998.github.io/wylls/; that address sends you to the
+new one.) You play a small sample world that runs in your browser, on the real Wylls page.
 Japanese: [PLAY-DEMO.ja.md](PLAY-DEMO.ja.md). How the demo is built and hosted: [permutation-gateway/demo/README.md](../../permutation-gateway/demo/README.md).
 
 Matches main as of 2026-12-04 (through #476: #389, #392, #421, #426, #429, #432, #433, #436, #440, #444, #446, #448, #450, #454, #455, #458, #462, #463, #465, #466, #469, #476 are in; section 7a describes the keys, the goal card's and the drawer's keyboard focus and the result screen's (#458, #460, #462, #466, #469)). Every number below is read from the code:

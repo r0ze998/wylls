@@ -1653,6 +1653,25 @@ jobs:
           # (verify-pr332 F1, the start button under the tab bar) is gone with it.
           node smoke-hit.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --view 320x568,360x640,390x844,430x932,768x1024,1280x800,1920x1080,844x390,932x430 --pre-join
           node smoke-trav-place.mjs --dir dist-pages --origin "$ORIGIN" --prefix "$BASE" --parallel 2 --pre-join
+      # domain-prep (r0ze 2026-12-05 13:02: the demo moves to wylls.xyz; docs/ops/DOMAIN-WYLLS-XYZ.md): pages-demo.yml builds
+      # for the ROOT of a custom domain when the repository variable DEMO_DOMAIN is set (--base /, link previews at
+      # https://<domain>/). That shape is checked here on every PR, whether the variable is set or not, at the planned
+      # host: the same build, check.mjs and the link-preview walk (every tag absolute https under https://wylls.xyz/), and the
+      # pre-join smoke at https://wylls.xyz/ (Playwright routes dist-domain/ there: no server, no socket, no DNS; the start
+      # button is not pressed, only the load-time Ed25519 test signs, as in the step above). Both entry URLs, EN desktop and
+      # JA phone. The github.io /<repo>/ checks above stay as they are (the deployed build until the variable is set).
+      - name: Walletless demo at the root of the planned custom domain wylls.xyz, pre-join (Playwright; only the load-time Ed25519 test signs)
+        working-directory: permutation-gateway/demo
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/scripts/browser/mute-belt.mjs
+          LIVE_URL: ${{ vars.DEMO_LIVE_URL }}
+        timeout-minutes: 6
+        run: |
+          node build.mjs --out dist-domain --base / --live-url "$LIVE_URL" --site-url https://wylls.xyz/
+          node check.mjs --dir dist-domain --site-url https://wylls.xyz/
+          node test-gaps-15-ogp.mjs --dir dist-domain --site-url https://wylls.xyz/
+          node smoke.mjs --dir dist-domain --origin https://wylls.xyz --prefix / --path '' --lang en --pre-join
+          node smoke.mjs --dir dist-domain --origin https://wylls.xyz --prefix / --path frontier/index.html --lang ja --mobile --pre-join
       # test-gaps-29: every browser script this job ran logged its launches, every browser muted (the belt above)
       - name: Every browser this job started ran muted (the runtime belt's log)
         run: node scripts/browser/mute-belt-report.mjs --log "$WYLLS_MUTE_BELT_LOG" --workflow .github/workflows/ci.yml --job walletless-demo --dir permutation-gateway/demo
